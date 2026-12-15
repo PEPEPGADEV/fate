@@ -10,7 +10,501 @@ namespace Fbt.View
         static readonly float[] HeiAirSlashPitches = { 14f, -12f, -16f, 18f };
         readonly Dictionary<int, Vector3> heiLastAirSlashCorner = new Dictionary<int, Vector3>(4);
 
-        void ClearHeiAirComboFx() => heiLastAirSlashCorner.Clear();
+        const int HeiAirDropRingArcCount = 20;
+        const int HeiAirDropSpokeArcCount = 10;
+        const int HeiAirDropCrestCoronaCount = 8;
+        const float HeiAirDropWaveTailFadeDuration = 0.28f;
+        const float HeiAirDropImpactPillarDuration = 0.38f;
+        const float HeiAirDropSlamSfxHold = 0.30f;
+        const float HeiAirDropSlamSfxDuration = 1.65f;
+
+        static Texture2D heiAirDropWaveRingTex;
+
+        sealed class HeiAirDropWaveRig
+        {
+            public GameObject Root;
+            public GameObject SlamAudioHost;
+            public AudioSource SlamAudio;
+            public AudioLowPassFilter SlamLowPass;
+            public ElectricQuadSlot[] RingArcs;
+            public ElectricQuadSlot[] SpokeArcs;
+            public ElectricQuadSlot[] CrestCoronas;
+            public ElectricQuadSlot ImpactPillar;
+            public ElectricQuadSlot ImpactForkA;
+            public ElectricQuadSlot ImpactForkB;
+            public int OwnerUnitId = -1;
+            public System.Numerics.Vector2 CenterSim;
+            public Vector3 CenterWorld;
+            public float RadiusSim;
+            public float MaxRadiusSim;
+            public float SpeedSim;
+            public float Elapsed;
+            public float TailFadeElapsed;
+            public float SlamAudioElapsed;
+            public float SlamAudioBaseVol;
+            public float SlamAudioTimeScale = 1f;
+            public bool SlamAudioActive;
+            public bool SlamAudioPaused;
+            public bool ReachedMax;
+            public bool LightsOut;
+            public int Seed;
+            public bool Active;
+        }
+
+        readonly List<HeiAirDropWaveRig> heiAirDropWaves = new List<HeiAirDropWaveRig>(2);
+        int heiAirDropWaveSeed;
+        float nextAirDropWaveShockSfxIn;
+
+        static void DisposeSharedHeiAirComboAssets()
+        {
+            DestroyRuntimeObj(ref heiAirDropWaveRingTex);
+        }
+
+        void ClearHeiAirComboFx()
+        {
+            heiLastAirSlashCorner.Clear();
+            for (int i = 0; i < heiAirDropWaves.Count; i++)
+            {
+                if (heiAirDropWaves[i].SlamAudio != null) heiAirDropWaves[i].SlamAudio.Stop();
+                if (heiAirDropWaves[i].SlamAudioHost != null) Destroy(heiAirDropWaves[i].SlamAudioHost);
+                if (heiAirDropWaves[i].Root != null) Destroy(heiAirDropWaves[i].Root);
+            }
+            heiAirDropWaves.Clear();
+            nextAirDropWaveShockSfxIn = 0f;
+        }
+
+        void PauseHeiAirDropAudio(bool paused)
+        {
+            for (int i = 0; i < heiAirDropWaves.Count; i++)
+            {
+                var rig = heiAirDropWaves[i];
+                if (rig == null || !rig.SlamAudioActive || rig.SlamAudio == null) continue;
+                if (paused)
+                {
+                    if (rig.SlamAudio.isPlaying) rig.SlamAudio.Pause();
+                    rig.SlamAudioPaused = true;
+                }
+                else if (rig.SlamAudioPaused)
+                {
+                    rig.SlamAudio.UnPause();
+                    rig.SlamAudioPaused = false;
+                }
+            }
+        }
+
+        static Texture2D EnsureHeiAirDropWaveRingTexture()
+        {
+            if (heiAirDropWaveRingTex != null) return heiAirDropWaveRingTex;
+            const int size = 512;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                name = "HeiAirDropWaveRingTex",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.DontSave,
+            };
+            var px = new Color[size * size];
+            float inv = 2f / (size - 1);
+            for (int y = 0; y < size; y++)
+            {
+                float ny = y * inv - 1f;
+                for (int x = 0; x < size; x++)
+                {
+                    float nx = x * inv - 1f;
+                    float r = Mathf.Sqrt(nx * nx + ny * ny);
+                    if (r >= 0.995f || r < 0.32f)
+                    {
+                        px[y * size + x] = Color.clear;
+                        continue;
+                    }
+                    float ang = Mathf.Atan2(ny, nx);
+                    // Multi-harmonic jagged electric crest modulation so the ring crackles organically.
+                    float jag = Mathf.Sin(ang * 13f + 0.4f) * 0.014f
+                        + Mathf.Sin(ang * 29f - 1.1f) * 0.008f
+                        + Mathf.Cos(ang * 47f + 2.3f) * 0.0045f;
+                    float crestR = 0.905f + jag;
+
+                    // Crisp white-hot leading edge.
+                    float dCrest = Mathf.Abs(r - crestR);
+                    float leadingCore = Mathf.Exp(-(dCrest * dCrest) / (0.017f * 0.017f));
+                    float leadingHalo = Mathf.Exp(-(dCrest * dCrest) / (0.048f * 0.048f));
+
+                    // Secondary trailing surge ring slightly behind the front.
+                    float subR = 0.805f - jag * 0.8f;
+                    float dSub = Mathf.Abs(r - subR);
+                    float subRing = Mathf.Exp(-(dSub * dSub) / (0.026f * 0.026f)) * 0.52f;
+
+                    // Ionized plasma trail & radial crackling lightning veins behind the crest.
+                    float behind = Mathf.Clamp01((crestR - r) / 0.34f);
+                    float trailEnv = r <= crestR ? Mathf.Pow(1f - behind, 1.85f) : Mathf.Exp(-((r - crestR) * (r - crestR)) / (0.028f * 0.028f));
+                    float radialWave = Mathf.Abs(Mathf.Sin(ang * 18f + r * 26f) * Mathf.Sin(ang * 31f - r * 19f));
+                    float veins = Mathf.Pow(Mathf.Clamp01(radialWave), 3.6f) * trailEnv * 0.85f;
+                    float edgeGuard = Mathf.Clamp01((0.995f - r) / 0.055f);
+
+                    float alpha = Mathf.Clamp01((leadingCore * 1.15f + leadingHalo * 0.58f + subRing + trailEnv * 0.28f + veins) * edgeGuard);
+                    float hot = Mathf.Clamp01(leadingCore * 0.95f + veins * 0.55f);
+                    Color c = Color.Lerp(new Color(0.18f, 0.78f, 1.00f, alpha), new Color(0.92f, 0.99f, 1.00f, alpha), hot);
+                    px[y * size + x] = c;
+                }
+            }
+            tex.SetPixels(px);
+            tex.Apply(false, true);
+            heiAirDropWaveRingTex = tex;
+            return tex;
+        }
+
+        HeiAirDropWaveRig AcquireHeiAirDropWaveRig(int ownerUnitId)
+        {
+            HeiAirDropWaveRig rig = null;
+            for (int i = 0; i < heiAirDropWaves.Count; i++)
+            {
+                if (heiAirDropWaves[i].OwnerUnitId == ownerUnitId)
+                {
+                    rig = heiAirDropWaves[i];
+                    break;
+                }
+            }
+            if (rig == null)
+            {
+                for (int i = 0; i < heiAirDropWaves.Count; i++)
+                {
+                    if (!heiAirDropWaves[i].Active && !heiAirDropWaves[i].SlamAudioActive)
+                    {
+                        rig = heiAirDropWaves[i];
+                        break;
+                    }
+                }
+            }
+            if (rig == null)
+            {
+                for (int i = 0; i < heiAirDropWaves.Count; i++)
+                {
+                    if (!heiAirDropWaves[i].Active)
+                    {
+                        rig = heiAirDropWaves[i];
+                        break;
+                    }
+                }
+            }
+            if (rig == null)
+            {
+                if (heiAirDropWaves.Count >= 2)
+                {
+                    rig = heiAirDropWaves[0];
+                }
+                else
+                {
+                    var root = new GameObject("HeiAirDropWaveRig");
+                    root.transform.SetParent(transform, false);
+                    var audioHost = new GameObject("HeiAirDropSlamAudio");
+                    audioHost.transform.SetParent(transform, false);
+                    var slamAudio = AddAudioSource(audioHost, spatial: true, minDist: 12f, maxDist: 95f);
+                    var slamLowPass = audioHost.AddComponent<AudioLowPassFilter>();
+                    slamLowPass.cutoffFrequency = 22000f;
+                    slamLowPass.lowpassResonanceQ = 1.15f;
+                    slamLowPass.enabled = false;
+                    rig = new HeiAirDropWaveRig
+                    {
+                        Root = root,
+                        SlamAudioHost = audioHost,
+                        SlamAudio = slamAudio,
+                        SlamLowPass = slamLowPass,
+                        RingArcs = new ElectricQuadSlot[HeiAirDropRingArcCount],
+                        SpokeArcs = new ElectricQuadSlot[HeiAirDropSpokeArcCount],
+                        CrestCoronas = new ElectricQuadSlot[HeiAirDropCrestCoronaCount],
+                        ImpactPillar = CreateElectricQuadSlot(root.transform, "ImpactPillar", heiElectricBoltMat),
+                        ImpactForkA = CreateElectricQuadSlot(root.transform, "ImpactForkA", heiElectricBoltMat),
+                        ImpactForkB = CreateElectricQuadSlot(root.transform, "ImpactForkB", heiElectricBoltMat),
+                    };
+                    for (int i = 0; i < HeiAirDropRingArcCount; i++)
+                        rig.RingArcs[i] = CreateElectricQuadSlot(root.transform, $"RingArc_{i}", heiElectricBoltMat);
+                    for (int i = 0; i < HeiAirDropSpokeArcCount; i++)
+                        rig.SpokeArcs[i] = CreateElectricQuadSlot(root.transform, $"SpokeArc_{i}", heiElectricBoltMat);
+                    for (int i = 0; i < HeiAirDropCrestCoronaCount; i++)
+                        rig.CrestCoronas[i] = CreateElectricQuadSlot(root.transform, $"CrestCorona_{i}", heiElectricCoronaMat);
+                    heiAirDropWaves.Add(rig);
+                }
+            }
+            return rig;
+        }
+
+        void PlayHeiAirDropSlamSfx(HeiLoadoutView hv, Unit unit, Vector3 worldPos, float volumeScale)
+        {
+            if (!TryConsumeHeiSfx(hv, HeiSfxChannel.HeavyImpact, -1f, out _)) return;
+            var clip = LoadClip("MetalBat/Sfx/mb_sfx_slam_grand", defaultIkkiFolder: true);
+            if (clip == null || !EnsureHeiComboElectricAssets()) return;
+            var rig = AcquireHeiAirDropWaveRig(unit != null ? unit.Id : -1);
+            if (rig?.SlamAudio == null || rig.SlamAudioHost == null) return;
+
+            if (unit != null) rig.OwnerUnitId = unit.Id;
+            rig.SlamAudioHost.transform.position = worldPos;
+            rig.SlamAudioBaseVol = volumeScale;
+            rig.SlamAudioElapsed = 0f;
+            rig.SlamAudioTimeScale = unit != null ? unit.TimeScale : 1f;
+            rig.SlamAudioActive = true;
+            rig.SlamAudioPaused = false;
+            rig.SlamAudio.clip = clip;
+            rig.SlamAudio.volume = GameSettings.Current.SfxVolume * volumeScale * ViewClock.EnvironmentSfxScale;
+            ViewClock.ApplyBulletTimeAudio(rig.SlamAudio, null, rig.SlamLowPass, rig.SlamAudioTimeScale);
+            rig.SlamAudio.Play();
+            if (wasWorldPaused)
+            {
+                rig.SlamAudio.Pause();
+                rig.SlamAudioPaused = true;
+            }
+        }
+
+        void StepHeiAirDropSlamAudio(HeiAirDropWaveRig rig, bool worldPaused)
+        {
+            if (rig == null || !rig.SlamAudioActive || rig.SlamAudio == null) return;
+            if (worldPaused)
+            {
+                if (rig.SlamAudio.isPlaying) rig.SlamAudio.Pause();
+                rig.SlamAudioPaused = true;
+                return;
+            }
+            if (rig.SlamAudioPaused)
+            {
+                rig.SlamAudio.UnPause();
+                rig.SlamAudioPaused = false;
+            }
+            if (!rig.SlamAudio.isPlaying)
+            {
+                rig.SlamAudio.volume = 0f;
+                rig.SlamAudioActive = false;
+                return;
+            }
+
+            float ts = rig.OwnerUnitId >= 0 ? ResolveUnitClock(rig.OwnerUnitId) : rig.SlamAudioTimeScale;
+            rig.SlamAudioElapsed += frameDt * Mathf.Max(0.05f, ts);
+            float pos = Mathf.Max(rig.SlamAudioElapsed, rig.SlamAudio.time);
+            float clipCap = rig.SlamAudio.clip != null
+                ? Mathf.Min(HeiAirDropSlamSfxDuration, Mathf.Max(HeiAirDropSlamSfxHold + 0.1f, rig.SlamAudio.clip.length - 0.06f))
+                : HeiAirDropSlamSfxDuration;
+            if (pos >= clipCap)
+            {
+                rig.SlamAudio.volume = 0f;
+                rig.SlamAudio.Stop();
+                rig.SlamAudioActive = false;
+                rig.SlamAudioPaused = false;
+                return;
+            }
+
+            float fadeU = Mathf.Clamp01((pos - HeiAirDropSlamSfxHold) / Mathf.Max(0.05f, clipCap - HeiAirDropSlamSfxHold));
+            float env = (1f - fadeU) * (1f - fadeU);
+            rig.SlamAudio.volume = GameSettings.Current.SfxVolume * rig.SlamAudioBaseVol * env * ViewClock.EnvironmentSfxScale;
+            ViewClock.ApplyBulletTimeAudio(rig.SlamAudio, null, rig.SlamLowPass, ts);
+        }
+
+        void SpawnHeiAirDropWave(Unit unit, HeiTAirDrop drop, System.Numerics.Vector2 centerSim, bool lightsOut)
+        {
+            if (unit == null || !EnsureHeiComboElectricAssets()) return;
+            EnsureHeiAirDropWaveRingTexture();
+            var rig = AcquireHeiAirDropWaveRig(unit.Id);
+            if (rig?.Root == null) return;
+            rig.Root.SetActive(true);
+            rig.OwnerUnitId = unit.Id;
+            rig.CenterSim = centerSim;
+            rig.CenterWorld = WorldScale.ToWorld(centerSim);
+            rig.RadiusSim = 45f;
+            rig.MaxRadiusSim = drop != null ? drop.ElectrifyRadius : HeiTalents.AirTDropElectrifyRadius;
+            rig.SpeedSim = drop != null ? drop.WaveSpeed : HeiTalents.AirTDropWaveSpeed;
+            rig.Elapsed = 0f;
+            rig.TailFadeElapsed = 0f;
+            rig.ReachedMax = false;
+            rig.LightsOut = lightsOut;
+            rig.Seed = ++heiAirDropWaveSeed;
+            rig.Active = true;
+        }
+
+        void StepHeiAirDropWaves(bool worldPaused)
+        {
+            if (!worldPaused && nextAirDropWaveShockSfxIn > 0f)
+                nextAirDropWaveShockSfxIn = Mathf.Max(0f, nextAirDropWaveShockSfxIn - frameDt);
+
+            if (heiAirDropWaves.Count == 0) return;
+            float dt = worldPaused ? 0f : frameDt * ViewClock.GlobalTimeScale;
+            Camera cam = Camera.main;
+            Vector3 camPos = cam != null ? cam.transform.position : new Vector3(0f, 18f, -14f);
+            Quaternion camRot = cam != null ? cam.transform.rotation : Quaternion.Euler(50f, 0f, 0f);
+            var waveTex = EnsureHeiAirDropWaveRingTexture();
+
+            for (int wIdx = 0; wIdx < heiAirDropWaves.Count; wIdx++)
+            {
+                var rig = heiAirDropWaves[wIdx];
+                StepHeiAirDropSlamAudio(rig, worldPaused);
+                if (!rig.Active || rig.Root == null) continue;
+
+                var ownerEntry = FindUnitEntryById(rig.OwnerUnitId);
+                var drop = ownerEntry?.CurrentUnit != null ? HeiTAirDrop.Of(ownerEntry.CurrentUnit) : null;
+                rig.Elapsed += dt;
+
+                if (drop != null && drop.WaveActive)
+                {
+                    rig.CenterSim = drop.WaveCenter;
+                    rig.CenterWorld = WorldScale.ToWorld(drop.WaveCenter);
+                    rig.MaxRadiusSim = drop.ElectrifyRadius;
+                    rig.SpeedSim = drop.WaveSpeed;
+                    float simTarget = Mathf.Max(drop.WaveRadius, rig.RadiusSim + rig.SpeedSim * dt);
+                    rig.RadiusSim = Mathf.Min(rig.MaxRadiusSim, Mathf.Lerp(rig.RadiusSim, simTarget, 0.72f));
+                    rig.ReachedMax = false;
+                    rig.TailFadeElapsed = 0f;
+                }
+                else
+                {
+                    if (!rig.ReachedMax)
+                    {
+                        rig.RadiusSim += rig.SpeedSim * dt;
+                        if (rig.RadiusSim >= rig.MaxRadiusSim)
+                        {
+                            rig.RadiusSim = rig.MaxRadiusSim;
+                            rig.ReachedMax = true;
+                        }
+                    }
+                    else
+                    {
+                        rig.TailFadeElapsed += dt;
+                        if (rig.TailFadeElapsed >= HeiAirDropWaveTailFadeDuration)
+                        {
+                            rig.Active = false;
+                            rig.Root.SetActive(false);
+                            continue;
+                        }
+                    }
+                }
+
+                float progress = Mathf.Clamp01(rig.RadiusSim / Mathf.Max(100f, rig.MaxRadiusSim));
+                float fadeOut = rig.ReachedMax
+                    ? Mathf.Pow(1f - Mathf.Clamp01(rig.TailFadeElapsed / HeiAirDropWaveTailFadeDuration), 1.55f)
+                    : Mathf.Lerp(1.00f, 0.74f, progress * progress);
+                float nightBoost = rig.LightsOut ? 1.24f : 1.04f;
+                int step = Mathf.FloorToInt(rig.Elapsed * 28f) + rig.Seed * 19;
+                float flicker = 0.84f + 0.16f * Mathf.Abs(Mathf.Sin(rig.Elapsed * 44f + rig.Seed));
+                float diamMeters = Mathf.Max(1.6f, rig.RadiusSim * 2f * WorldScale.MetersPerUnit);
+
+                // 1) Counter-rotating ground-projected electric shockwave decals (terrain-conforming & FoW-masked!).
+                if (waveTex != null && fadeOut > 0.02f)
+                {
+                    float mainAlpha = Mathf.Clamp01(0.92f * fadeOut * nightBoost);
+                    groundDecalDrawList.Add(new HoverOutlineRenderFeature.GroundDecalEntry
+                    {
+                        Center = rig.CenterWorld,
+                        Diameter = diamMeters,
+                        Height = 4.2f,
+                        YawDeg = (rig.Elapsed * 36f + rig.Seed * 41f) % 360f,
+                        Texture = waveTex,
+                        Tint = new Color(0.32f, 0.90f, 1.00f, mainAlpha),
+                        Additive = true,
+                    });
+                    groundDecalDrawList.Add(new HoverOutlineRenderFeature.GroundDecalEntry
+                    {
+                        Center = rig.CenterWorld,
+                        Diameter = diamMeters * 0.90f,
+                        Height = 4.2f,
+                        YawDeg = (-(rig.Elapsed * 52f) + rig.Seed * 77f) % 360f,
+                        Texture = waveTex,
+                        Tint = new Color(0.14f, 0.66f, 1.00f, mainAlpha * 0.72f),
+                        Additive = true,
+                    });
+                }
+
+                // Epicenter crater glow right beneath Hei's slammed palm.
+                if (heiComboGroundGlowTex != null && rig.Elapsed < 0.62f)
+                {
+                    float craterU = Mathf.Clamp01(rig.Elapsed / 0.62f);
+                    float craterAlpha = Mathf.Pow(1f - craterU, 1.45f) * (rig.LightsOut ? 0.95f : 0.80f);
+                    groundDecalDrawList.Add(new HoverOutlineRenderFeature.GroundDecalEntry
+                    {
+                        Center = rig.CenterWorld,
+                        Diameter = Mathf.Lerp(3.2f, 7.4f, Mathf.Sqrt(craterU)),
+                        Height = 3.2f,
+                        YawDeg = 0f,
+                        Texture = heiComboGroundGlowTex,
+                        Tint = new Color(0.36f, 0.92f, 1.00f, craterAlpha),
+                        Additive = true,
+                    });
+                }
+
+                // 2) Impact skyward discharge pillar + forked palm lightning bolts right at touchdown!
+                if (rig.Elapsed < HeiAirDropImpactPillarDuration)
+                {
+                    float pU = Mathf.Clamp01(rig.Elapsed / HeiAirDropImpactPillarDuration);
+                    float pFade = Mathf.Pow(1f - pU, 1.35f) * nightBoost;
+                    Vector3 basePt = rig.CenterWorld + Vector3.up * 0.08f;
+                    Vector3 topPt = rig.CenterWorld + Vector3.up * Mathf.Lerp(11.5f, 8.2f, pU)
+                        + new Vector3(Mathf.Sin(step * 2.3f) * 0.45f, 0f, Mathf.Cos(step * 2.9f) * 0.45f);
+                    PlaceElectricRibbon(rig.ImpactPillar, basePt, topPt, Mathf.Lerp(1.25f, 0.34f, pU), camPos, pullTowardCam: 0.25f, lengthPad: 1.06f);
+                    ApplyElectricBlock(rig.ImpactPillar, 2f, 4f, (step * 3) & 7, (step & 1) != 0, 3.10f * pFade * flicker, HeiTConductiveOuter, HeiTConductiveCore);
+
+                    float forkAngA = (rig.Seed * 53f + 25f) * Mathf.Deg2Rad;
+                    float forkAngB = forkAngA + 2.25f;
+                    Vector3 forkEndA = basePt + new Vector3(Mathf.Cos(forkAngA) * 3.8f, 4.8f, Mathf.Sin(forkAngA) * 3.8f);
+                    Vector3 forkEndB = basePt + new Vector3(Mathf.Cos(forkAngB) * 3.4f, 4.2f, Mathf.Sin(forkAngB) * 3.4f);
+                    PlaceElectricRibbon(rig.ImpactForkA, basePt + Vector3.up * 0.35f, forkEndA, Mathf.Lerp(0.68f, 0.20f, pU), camPos, pullTowardCam: 0.22f, lengthPad: 1.12f);
+                    ApplyElectricBlock(rig.ImpactForkA, 2f, 4f, (step * 5 + 1) & 7, (step & 1) == 0, 2.35f * pFade, HeiElecBoltOuter, HeiTConductiveCore);
+                    PlaceElectricRibbon(rig.ImpactForkB, basePt + Vector3.up * 0.35f, forkEndB, Mathf.Lerp(0.62f, 0.18f, pU), camPos, pullTowardCam: 0.22f, lengthPad: 1.12f);
+                    ApplyElectricBlock(rig.ImpactForkB, 2f, 4f, (step * 7 + 3) & 7, (step & 2) != 0, 2.20f * pFade, HeiElecBoltOuter, HeiTConductiveCore);
+                }
+                else
+                {
+                    if (rig.ImpactPillar?.Renderer != null) rig.ImpactPillar.Renderer.enabled = false;
+                    if (rig.ImpactForkA?.Renderer != null) rig.ImpactForkA.Renderer.enabled = false;
+                    if (rig.ImpactForkB?.Renderer != null) rig.ImpactForkB.Renderer.enabled = false;
+                }
+
+                // 3) 20 live 3D anime-lightning arcs racing around the terrain-conforming crest (FoW-masked via HeiElectricArc)!
+                float arcIntensity = 2.25f * fadeOut * nightBoost * flicker;
+                float ringWidth = Mathf.Lerp(0.68f, 1.18f, progress) * (0.75f + 0.25f * fadeOut);
+                float angleStep = (Mathf.PI * 2f) / HeiAirDropRingArcCount;
+                float angleDrift = rig.Elapsed * 0.45f + rig.Seed * 0.7f;
+                for (int i = 0; i < HeiAirDropRingArcCount; i++)
+                {
+                    float a0 = angleDrift + i * angleStep;
+                    float a1 = a0 + angleStep * 1.08f;
+                    float rJitter0 = rig.RadiusSim * (0.97f + 0.05f * Mathf.Sin(step * 1.9f + i * 2.7f));
+                    float rJitter1 = rig.RadiusSim * (0.97f + 0.05f * Mathf.Cos(step * 2.1f + (i + 1) * 2.7f));
+                    var sim0 = rig.CenterSim + new System.Numerics.Vector2(Mathf.Cos(a0) * rJitter0, Mathf.Sin(a0) * rJitter0);
+                    var sim1 = rig.CenterSim + new System.Numerics.Vector2(Mathf.Cos(a1) * rJitter1, Mathf.Sin(a1) * rJitter1);
+                    float y0 = 0.20f + 0.62f * Mathf.Abs(Mathf.Sin(step * 2.3f + i * 1.7f));
+                    float y1 = 0.20f + 0.62f * Mathf.Abs(Mathf.Cos(step * 2.7f + (i + 1) * 1.7f));
+                    Vector3 w0 = WorldScale.ToWorld(sim0) + Vector3.up * y0;
+                    Vector3 w1 = WorldScale.ToWorld(sim1) + Vector3.up * y1;
+                    PlaceElectricRibbon(rig.RingArcs[i], w0, w1, ringWidth, camPos, pullTowardCam: 0.24f, lengthPad: 1.14f);
+                    ApplyElectricBlock(rig.RingArcs[i], 2f, 4f, (step * 3 + i * 5) & 7, ((step + i) & 1) != 0,
+                        arcIntensity, HeiTConductiveOuter, HeiTConductiveCore);
+                }
+
+                // 4) 10 trailing ground-skimming lightning tendrils streaking behind the advancing front!
+                float spokeAngleStep = (Mathf.PI * 2f) / HeiAirDropSpokeArcCount;
+                float spokeBackR = Mathf.Max(20f, rig.RadiusSim - Mathf.Lerp(170f, 340f, progress));
+                float spokeWidth = Mathf.Lerp(0.46f, 0.78f, progress) * fadeOut;
+                for (int i = 0; i < HeiAirDropSpokeArcCount; i++)
+                {
+                    float ang = -angleDrift * 0.7f + i * spokeAngleStep + Mathf.Sin(step * 1.3f + i * 3.1f) * 0.14f;
+                    float angBack = ang + Mathf.Cos(step * 1.7f + i * 2.3f) * 0.18f;
+                    var simHead = rig.CenterSim + new System.Numerics.Vector2(Mathf.Cos(ang) * rig.RadiusSim, Mathf.Sin(ang) * rig.RadiusSim);
+                    var simTail = rig.CenterSim + new System.Numerics.Vector2(Mathf.Cos(angBack) * spokeBackR, Mathf.Sin(angBack) * spokeBackR);
+                    Vector3 wHead = WorldScale.ToWorld(simHead) + Vector3.up * 0.36f;
+                    Vector3 wTail = WorldScale.ToWorld(simTail) + Vector3.up * 0.14f;
+                    PlaceElectricRibbon(rig.SpokeArcs[i], wTail, wHead, spokeWidth, camPos, pullTowardCam: 0.20f, lengthPad: 1.16f);
+                    ApplyElectricBlock(rig.SpokeArcs[i], 2f, 4f, (step * 5 + i * 3) & 7, ((step + i) & 1) == 0,
+                        arcIntensity * 0.82f, HeiElecBoltOuter, HeiElecBoltCore);
+                }
+
+                // 5) 8 crackling electric coronas flashing along the crest!
+                float corStep = (Mathf.PI * 2f) / HeiAirDropCrestCoronaCount;
+                float corSize = Mathf.Lerp(1.20f, 2.05f, progress) * (0.72f + 0.28f * fadeOut);
+                for (int i = 0; i < HeiAirDropCrestCoronaCount; i++)
+                {
+                    float ang = angleDrift * 1.25f + i * corStep + Mathf.Sin(i * 4.1f + step * 0.9f) * 0.16f;
+                    var simPos = rig.CenterSim + new System.Numerics.Vector2(Mathf.Cos(ang) * rig.RadiusSim, Mathf.Sin(ang) * rig.RadiusSim);
+                    Vector3 wPos = WorldScale.ToWorld(simPos) + Vector3.up * 0.45f;
+                    PlaceElectricCard(rig.CrestCoronas[i], wPos, corSize, camPos, camRot, ((step * 61 + i * 47) % 360), pullTowardCam: 0.24f);
+                    ApplyElectricBlock(rig.CrestCoronas[i], 4f, 4f, (step * 3 + i * 5) & 15, ((step + i) & 1) != 0,
+                        1.65f * fadeOut * nightBoost, HeiElecCoronaOuter, HeiTConductiveCore);
+                }
+            }
+        }
 
         Vector3 ResolveHeiWAnchorWorld(HeiW w, Vector3 fallback)
         {
@@ -435,6 +929,165 @@ namespace Fbt.View
                 }
                 if (!hidden) PlayHeiSlamLandingAnim(e, unit, 0.26f);
                 if (own && !hidden) FollowCamera.Shake(3.8f, 0.16f);
+            }
+        }
+
+        void HandleHeiTAirDropCue(HeiLoadoutView hv, Entry e, Unit unit, HeiTAirDrop airDrop, in SimEvent ev, bool own, bool hidden)
+        {
+            bool spotVisible = own || !hidden || IsPointVisible(ev.Position);
+
+            if (ev.SecondaryId == HeiTAirDrop.CueDropStart)
+            {
+                // Mid-air electric palm charge-up!
+                hv.DashAfterimageRemaining = 0.28f;
+                hv.NextDashAfterimageIn = 0.036f;
+                if (spotVisible)
+                {
+                    Vector3 handW = hv.HandBone != null
+                        ? hv.HandBone.position
+                        : (e?.Transform != null ? e.Transform.position + Vector3.up * 1.45f : WorldScale.ToWorld(ev.Position) + Vector3.up * 2.5f);
+                    SpawnHeiQElectricSnap(handW, scale: 1.35f, duration: 0.22f);
+                    PlayHeiCueSfx(e, hv, unit, hidden, handW, HeiSfxChannel.ElectricShock, "Zenitsu/harpystorm_transfer_01", 0.62f, allowPositionalWhenHidden: true);
+                }
+                if (own && !hidden) FollowCamera.Shake(1.8f, 0.08f);
+                return;
+            }
+
+            if (ev.SecondaryId == HeiTAirDrop.CueDropPlunge)
+            {
+                // Explosive downward plunge!
+                hv.DashAfterimageRemaining = 0.26f;
+                hv.NextDashAfterimageIn = 0.032f;
+                if (spotVisible)
+                {
+                    Vector3 posW = e?.Transform != null ? e.Transform.position + Vector3.up * 0.9f : WorldScale.ToWorld(ev.Position) + Vector3.up * 2.2f;
+                    SpawnHeiQElectricSnap(posW, scale: 1.55f, duration: 0.20f);
+                    PlayHeiCueSfx(e, hv, unit, hidden, posW, HeiSfxChannel.CableMotion, "MetalBat/Sfx/mb_sfx_dash_wind", 0.68f, allowPositionalWhenHidden: true);
+                    PlayHeiCueSfx(e, hv, unit, hidden, posW, HeiSfxChannel.ElectricShock, "Zenitsu/zenitsu_e_lift", 0.46f, allowPositionalWhenHidden: true);
+                }
+                if (own && !hidden) FollowCamera.Shake(2.6f, 0.10f);
+                return;
+            }
+
+            if (ev.SecondaryId == HeiTAirDrop.CueWaveShock)
+            {
+                if (!spotVisible) return;
+                Vector3 victimGround = WorldScale.ToWorld(ev.Position);
+                Vector3 victimChest = victimGround + Vector3.up * 1.05f;
+                Vector3 arcOrigin = victimGround + Vector3.up * 0.22f;
+                if (airDrop != null)
+                {
+                    var fromCenter = ev.Position - airDrop.WaveCenter;
+                    if (fromCenter.LengthSquared() > 16f)
+                    {
+                        var dir = System.Numerics.Vector2.Normalize(fromCenter);
+                        arcOrigin = WorldScale.ToWorld(ev.Position - dir * 130f) + Vector3.up * 0.30f;
+                    }
+                }
+                SpawnHeiComboPropBolt(arcOrigin, -1, victimChest);
+                SpawnHeiQElectricSnap(victimChest, scale: 1.02f, duration: 0.20f);
+                if (nextAirDropWaveShockSfxIn <= 0f)
+                {
+                    nextAirDropWaveShockSfxIn = 0.065f;
+                    string clip = ((heiAirDropWaveSeed++ & 1) == 0) ? "Zenitsu/harpystorm_transfer_02" : "Zenitsu/harpystorm_transfer_03";
+                    PlayHeiCueSfx(e, hv, unit, hidden: false, victimChest, HeiSfxChannel.ElectricShock, clip, 0.56f, allowPositionalWhenHidden: true);
+                }
+                return;
+            }
+
+            if (ev.SecondaryId == HeiTAirDrop.CueWaveProp)
+            {
+                if (!spotVisible) return;
+                Vector3 propGround = WorldScale.ToWorld(ev.Position);
+                Vector3 propMid = propGround + Vector3.up * 0.95f;
+                Vector3 crestFrom = propGround + Vector3.up * 0.25f;
+                if (airDrop != null)
+                {
+                    var fromCenter = ev.Position - airDrop.WaveCenter;
+                    if (fromCenter.LengthSquared() > 16f)
+                    {
+                        var dir = System.Numerics.Vector2.Normalize(fromCenter);
+                        crestFrom = WorldScale.ToWorld(ev.Position - dir * 160f) + Vector3.up * 0.32f;
+                    }
+                }
+                SpawnHeiComboPropBolt(crestFrom, -1, propMid);
+                SpawnHeiQElectricSnap(propMid, scale: 0.82f, duration: 0.18f);
+                if (hv.NextElectrifyPropSfxIn <= 0f)
+                {
+                    hv.NextElectrifyPropSfxIn = 0.14f;
+                    PlayHeiCueSfx(e, hv, unit, hidden: false, propMid, HeiSfxChannel.ElectricShock, "Zenitsu/harpystorm_transfer_04", 0.38f, allowPositionalWhenHidden: true);
+                }
+                return;
+            }
+
+            if (ev.SecondaryId != HeiTAirDrop.CueDropLand && ev.SecondaryId != HeiTAirDrop.CueDropLandLightsOut)
+                return;
+
+            bool lightsOut = ev.SecondaryId == HeiTAirDrop.CueDropLandLightsOut;
+            hv.DashAfterimageRemaining = 0f;
+            var touchRig = EnsureHeiTContactRig(this, hv);
+            if (touchRig != null)
+            {
+                touchRig.AirDropSlamPoseRemaining = 0.46f;
+                touchRig.AirDropHandGlowRemaining = 0.42f;
+            }
+
+            SpawnHeiAirDropWave(unit, airDrop, ev.Position, lightsOut);
+
+            Vector3 ground = WorldScale.ToWorld(ev.Position);
+            if (spotVisible)
+            {
+                Quaternion randYaw = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
+                SpawnHeiComboPropBolt(ground + Vector3.up * 11.5f, -1, ground + Vector3.up * 0.10f);
+
+                if (EnsureHeiShadowAssets())
+                {
+                    SpawnHeiShadowGroundBurst(ground + Vector3.up * 0.06f, radius: lightsOut ? 3.8f : 3.2f, duration: 0.42f, intensity: 1.35f);
+                    for (int i = 0; i < 12; i++)
+                    {
+                        float a = (i / 12f) * Mathf.PI * 2f + Random.Range(-0.18f, 0.18f);
+                        Vector3 dir = new Vector3(Mathf.Cos(a), Random.Range(0.22f, 0.72f), Mathf.Sin(a)).normalized;
+                        SpawnHeiShadowShard(ground + Vector3.up * 0.30f, dir * Random.Range(6.8f, 12.2f),
+                            length: Random.Range(0.65f, 1.25f), width: Random.Range(0.11f, 0.20f),
+                            duration: Random.Range(0.24f, 0.38f), intensity: 1.22f);
+                    }
+                }
+
+                for (int i = 0; i < 4; i++)
+                {
+                    float a = (i * 0.5f + 0.25f) * Mathf.PI;
+                    SpawnHeiDustPuff(ground, new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)), isTakeoff: true);
+                }
+
+                var crack = SpawnTimed(AbilityVisual.HeiWSlamCrackFx, unit, -1, null, 1.85f,
+                    ground + Vector3.up * 0.05f, randYaw, destroyImmediate: false);
+                if (crack != null) { crack.SetUniformScale(lightsOut ? 1.22f : 1.08f); crack.BindClock(unit.Id, 1.10f); }
+
+                var ring = SpawnTimed(AbilityVisual.HeiWSlamRingFx, unit, -1, null, 0.58f,
+                    ground + Vector3.up * 0.14f, randYaw, destroyImmediate: true);
+                if (ring != null) { ring.SetUniformScale(lightsOut ? 1.18f : 1.02f); ring.SetTint(HeiComboCyanTint); ring.BindClock(unit.Id, 1.30f); }
+
+                var burst = SpawnTimed(AbilityVisual.HeiTBlueBurstFx, unit, -1, null, 0.52f,
+                    ground + Vector3.up * 0.85f, randYaw, destroyImmediate: true);
+                if (burst != null) { burst.SetUniformScale(lightsOut ? 1.12f : 0.96f); burst.BindClock(unit.Id, 1.25f); }
+
+                var discharge = SpawnTimed(AbilityVisual.HeiQDischargeRingFx, unit, -1, null, 0.54f,
+                    ground + Vector3.up * 0.10f, randYaw, destroyImmediate: true);
+                if (discharge != null) { discharge.SetUniformScale(lightsOut ? 1.32f : 1.15f); discharge.BindClock(unit.Id, 1.35f); discharge.Mdx?.Step(0.05f); }
+
+                SpawnHeiQElectricSnap(ground + Vector3.up * 0.72f, scale: lightsOut ? 2.65f : 2.30f, duration: 0.38f);
+
+                PlayHeiAirDropSlamSfx(hv, unit, ground, 0.95f);
+                PlayHeiCueSfx(e, hv, unit, hidden, ground, HeiSfxChannel.ElectricShock, "Zenitsu/zenitsu_e_drop", lightsOut ? 0.92f : 0.84f, allowPositionalWhenHidden: true);
+            }
+            if (!hidden) PlayHeiSlamLandingAnim(e, unit, 0.38f);
+            if (own && !hidden)
+            {
+                FollowCamera.Shake(lightsOut ? 8.2f : 6.6f, lightsOut ? 0.34f : 0.26f);
+                GameHud.TriggerScreenFlash(
+                    new Color(0.32f, 0.84f, 1.00f, lightsOut ? 0.24f : 0.16f),
+                    new Color(0.14f, 0.62f, 1.00f, 0f),
+                    lightsOut ? 0.22f : 0.16f);
             }
         }
 

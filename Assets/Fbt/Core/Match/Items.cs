@@ -40,6 +40,10 @@ namespace Fbt.Core
         MegaStrashilkaSquash = 34,
         MegaBlinkShroom = 35,
         MegaShadowGuard = 36,
+        DuelTagIn = 37,
+        DuelSquashRain = 38,
+        DuelSquashSquad = 39,
+        DuelTomato = 40,
     }
 
     public enum ItemCombineFailReason : byte
@@ -160,7 +164,10 @@ namespace Fbt.Core
         public const string KaleidoscopeKey = "item_kaleidoscope";
         public const string SquashKey = "item_squash";
 
-        public const ItemId MaxItemId = ItemId.MegaShadowGuard;
+        public const ItemId MaxItemId = ItemId.DuelTomato;
+
+        public static bool IsDuelExclusiveItem(ItemId id) =>
+            id == ItemId.DuelTagIn || id == ItemId.DuelSquashRain || id == ItemId.DuelSquashSquad || id == ItemId.DuelTomato;
 
         public const float MegaShadowGuardCooldown = 25f;
         public const float MegaShadowGuardDefenseDuration = 4f;
@@ -390,7 +397,7 @@ namespace Fbt.Core
             costs[(int)ItemId.TohsakaTokiomi] = (int)KvFloat(TohsakaTokiomiKey, "ItemCost", 5000f);
             costs[(int)ItemId.Bat] = (int)KvFloat(BatKey, "ItemCost", 5000f);
             costs[(int)ItemId.Kawarimi] = (int)KvFloat(KawarimiKey, "ItemCost", 5000f);
-            costs[(int)ItemId.DoomShroom] = (int)KvFloat(DoomShroomKey, "ItemCost", 5000f);
+            costs[(int)ItemId.DoomShroom] = (int)KvFloat(DoomShroomKey, "ItemCost", 7500f);
             costs[(int)ItemId.Squash] = (int)KvFloat(SquashKey, "ItemCost", 5000f);
             costs[(int)ItemId.WardObserver] = (int)KvFloat(WardObserverKey, "ItemCost", 2500f);
             costs[(int)ItemId.WardSentry] = (int)KvFloat(WardSentryKey, "ItemCost", 1500f);
@@ -417,6 +424,10 @@ namespace Fbt.Core
                 var r = SynthesisRecipes[i];
                 costs[(int)r.Result] = costs[(int)r.First] + costs[(int)r.Second];
             }
+            costs[(int)ItemId.DuelTagIn] = DuelState.TagInCost;
+            costs[(int)ItemId.DuelSquashRain] = DuelState.SquashRainCost;
+            costs[(int)ItemId.DuelSquashSquad] = DuelState.SquashSquadCost;
+            costs[(int)ItemId.DuelTomato] = DuelState.TomatoCost;
 
             Array.Clear(castRanges, 0, castRanges.Length);
             castRanges[(int)ItemId.PigBrick] = KvFloat(PigBrickKey, "AbilityCastRange", 585f);
@@ -482,6 +493,18 @@ namespace Fbt.Core
                 droppable[idx] = true;
                 shareable[idx] = true;
             }
+            sellable[(int)ItemId.DuelTagIn] = false;
+            droppable[(int)ItemId.DuelTagIn] = true;
+            shareable[(int)ItemId.DuelTagIn] = true;
+            sellable[(int)ItemId.DuelSquashRain] = false;
+            droppable[(int)ItemId.DuelSquashRain] = true;
+            shareable[(int)ItemId.DuelSquashRain] = true;
+            sellable[(int)ItemId.DuelSquashSquad] = false;
+            droppable[(int)ItemId.DuelSquashSquad] = true;
+            shareable[(int)ItemId.DuelSquashSquad] = true;
+            sellable[(int)ItemId.DuelTomato] = false;
+            droppable[(int)ItemId.DuelTomato] = true;
+            shareable[(int)ItemId.DuelTomato] = true;
         }
 
         static void CacheItemFlags(ItemId id, string key, bool defaultDroppable, bool? defaultShareable = null)
@@ -507,6 +530,9 @@ namespace Fbt.Core
             ItemId.DustOfAppearance => ItemTargetKind.NoTarget,
             ItemId.TeterivBeer => ItemTargetKind.NoTarget,
             ItemId.CraftBeer => ItemTargetKind.NoTarget,
+            ItemId.DuelTagIn => ItemTargetKind.NoTarget,
+            ItemId.DuelSquashRain => ItemTargetKind.NoTarget,
+            ItemId.DuelSquashSquad => ItemTargetKind.NoTarget,
             ItemId.Contract => ItemTargetKind.EnemyHeroPicker,
             ItemId.PigBrickPoint => ItemTargetKind.Point,
             ItemId.VanishStep => ItemTargetKind.Point,
@@ -520,6 +546,7 @@ namespace Fbt.Core
             ItemId.MegaStrashilkaSquash => ItemTargetKind.Point,
             ItemId.MegaBlinkShroom => ItemTargetKind.Point,
             ItemId.MegaShadowGuard => ItemTargetKind.Point,
+            ItemId.DuelTomato => ItemTargetKind.Point,
             ItemId.PigBrick => ItemTargetKind.UnitEnemy,
             _ => ItemTargetKind.None,
         };
@@ -539,6 +566,10 @@ namespace Fbt.Core
             ItemId.DustOfAppearance => true,
             ItemId.TeterivBeer => true,
             ItemId.CraftBeer => true,
+            ItemId.DuelTagIn => true,
+            ItemId.DuelSquashRain => true,
+            ItemId.DuelSquashSquad => true,
+            ItemId.DuelTomato => true,
             ItemId.Contract => true,
             _ => false,
         };
@@ -547,7 +578,8 @@ namespace Fbt.Core
         public static bool UsableInBuyPhase(ItemId id) => id == ItemId.Contract;
 
         /// <summary>Items forbidden from Emiya Shirou's Projection crafting.</summary>
-        public static bool IsProjectionForbidden(ItemId id) => id == ItemId.BlackMarketGuard || id == ItemId.CraftBeer;
+        public static bool IsProjectionForbidden(ItemId id) =>
+            id == ItemId.BlackMarketGuard || id == ItemId.CraftBeer || IsDuelExclusiveItem(id);
 
         /// <summary>True for items whose Shirou-projected copy is single-use and shatters with sound after one activation.</summary>
         public static bool BreaksAfterSingleUseWhenProjected(ItemId id) =>
@@ -642,7 +674,7 @@ namespace Fbt.Core
         public static bool IsStackable(ItemId id) =>
             id == ItemId.WardObserver || id == ItemId.WardSentry || id == ItemId.DustOfAppearance || id == ItemId.TeterivBeer
             || id == ItemId.PigBrick || id == ItemId.PigBrickPoint || id == ItemId.FatePig || id == ItemId.Squash
-            || id == ItemId.MegaPigShroom;
+            || id == ItemId.MegaPigShroom || IsDuelExclusiveItem(id);
 
         public static ushort MaxStackCharges(ItemId id) => IsStackable(id) ? ushort.MaxValue : InitialCharges(id);
 
@@ -680,6 +712,7 @@ namespace Fbt.Core
             ItemId.Strashilka => StrashilkaRadius,
             ItemId.Squash => SquashDetectionRadius,
             ItemId.MegaStrashilkaSquash => StrashilkaRadius,
+            ItemId.DuelTomato => 110f,
             _ => 0f,
         };
 
@@ -804,6 +837,10 @@ namespace Fbt.Core
             ItemId.MegaPigShroom => 1,
             ItemId.MegaStrashilkaSquash => 1,
             ItemId.MegaBlinkShroom => 1,
+            ItemId.DuelTagIn => 1,
+            ItemId.DuelSquashRain => 1,
+            ItemId.DuelSquashSquad => 1,
+            ItemId.DuelTomato => DuelState.TomatoCharges,
             _ => 0,
         };
 
@@ -830,6 +867,8 @@ namespace Fbt.Core
             ItemId.MegaPigShroom => FatePigCooldown,
             ItemId.MegaBlinkShroom => BlinkDaggerCooldown,
             ItemId.MegaShadowGuard => MegaShadowGuardCooldown,
+            ItemId.DuelTagIn => DuelState.TagInTeamCooldown,
+            ItemId.DuelTomato => DuelState.TomatoCooldown,
             _ => 0f,
         };
     }

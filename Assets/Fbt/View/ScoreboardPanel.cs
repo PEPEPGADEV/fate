@@ -69,7 +69,7 @@ namespace Fbt.View
         readonly GameNet net;
         readonly VisualElement bannerStack, buyCard, roundEndCard, fightCard;
         readonly ChamferFrame roundEndFrame;
-        readonly Label buyTitle, roundEndTitle, fightTitle;
+        readonly Label buyTitle, buySubtitle, roundEndTitle, fightTitle;
         readonly VisualElement killFeedRoot, pauseBackdrop, dummyCard, menuRoot;
         readonly Label pauseSubtitle, pauseHint, dummyHits, dummyDamage, dummyLast, dummyDps;
         readonly VisualElement scoreboardBackdrop, team0RowsHost, team1RowsHost;
@@ -86,8 +86,10 @@ namespace Fbt.View
 
         bool pinnedOpen, holdOpen, minimalHud, suppressWorldChrome, shownDrawerOpen, fpModeHud;
         float holdStartUnscaled = -1f, roundEndTimer, fightTimer;
-        int trackedRound = -1, shownBuyRound = -1, shownBuySec = -1, shownPauseTeam = -99;
-        bool trackedBuyPhase, trackedMatchEnded, wasFogRound1Buy;
+        int trackedRound = -1, shownBuyRound = -1, shownBuySec = -1, shownBuyMode = -1, shownPauseTeam = -99;
+        bool trackedBuyPhase, trackedDuelIntro, trackedMatchEnded, wasFogRound1Buy;
+
+        internal bool IsBannerActive => bannerStack != null && bannerStack.style.display == DisplayStyle.Flex;
         int prevFogMatchSeq = -1;
         Simulation lastFogWorld;
         long lastEventWorldTick = -1, lastFogWorldTick = -1, lastSampledFogTick = -1;
@@ -158,7 +160,8 @@ namespace Fbt.View
             roundEndTitle = AddLabel(roundEndCard, "", 15f, HudTheme.Text, bold: true, center: true, spacing: 1.2f);
             buyCard = CreateBannerCard(out _, HudTheme.Gold, HudTheme.GoldBright, 7f, 20f, 5f);
             buyTitle = AddLabel(buyCard, "", 14f, HudTheme.GoldBright, bold: true, center: true, spacing: 1.1f);
-            AddLabel(buyCard, "Лавка, тайник и Святой Грааль открыты", 11f, HudTheme.Muted, center: true).style.marginTop = 2f;
+            buySubtitle = AddLabel(buyCard, "Лавка, тайник и Святой Грааль открыты", 11f, HudTheme.Muted, center: true);
+            buySubtitle.style.marginTop = 2f;
             fightCard = CreateBannerCard(out _, HudTheme.Crimson, HudTheme.GoldBright, 8f, 24f, 0f);
             fightTitle = AddLabel(fightCard, "", 17f, HudTheme.GoldBright, bold: true, center: true, spacing: 1.6f);
             bannerStack.Add(roundEndCard); bannerStack.Add(buyCard); bannerStack.Add(fightCard);
@@ -353,12 +356,14 @@ namespace Fbt.View
             var rounds = world.Rounds;
             if (!rounds.Enabled)
             {
-                trackedRound = -1; trackedBuyPhase = trackedMatchEnded = false;
+                trackedRound = -1; trackedBuyPhase = trackedDuelIntro = trackedMatchEnded = false;
+                shownBuyMode = -1;
                 roundEndTimer = fightTimer = 0f;
                 bannerStack.style.display = DisplayStyle.None;
                 return;
             }
 
+            var duel = rounds.Duel;
             bool first = trackedRound < 0;
             if (!first && (rounds.RoundNumber > trackedRound || (!trackedMatchEnded && rounds.MatchEnded))
                 && rounds.LastEndReason != RoundEndReason.None && rounds.LastEndReason != RoundEndReason.Forced)
@@ -373,10 +378,19 @@ namespace Fbt.View
                 }
             }
 
-            bool buyEnded = !first && trackedBuyPhase && !rounds.InBuyPhase && rounds.Active && !rounds.MatchEnded;
-            bool enteredFight = rounds.Active && !rounds.InBuyPhase && !rounds.MatchEnded
+            bool inNormalBuy = rounds.InBuyPhase && !duel.IsActive;
+            bool inDuelIntro = duel.IsIntro && rounds.Active && !rounds.MatchEnded;
+            bool normalBuyEnded = !first && trackedBuyPhase && !rounds.InBuyPhase && !duel.IsActive && rounds.Active && !rounds.MatchEnded;
+            bool duelFightStarted = !first && trackedDuelIntro && duel.IsFighting && rounds.Active && !rounds.MatchEnded;
+            bool enteredFight = rounds.Active && !rounds.InBuyPhase && !duel.IsPreFight && !rounds.MatchEnded
                 && ((first && world.Tick <= 180 && rounds.RoundNumber >= 1) || (!first && rounds.RoundNumber > trackedRound));
-            if (buyEnded || enteredFight)
+            if (duelFightStarted)
+            {
+                fightTitle.text = "ДУЭЛЬ 1×1 — БОЙ!";
+                fightTimer = FightBannerDuration;
+                GameAudioManager.PlayUiClick();
+            }
+            else if (normalBuyEnded || enteredFight)
             {
                 fightTitle.text = $"РАУНД {Mathf.Max(1, rounds.RoundNumber)} — БОЙ!";
                 fightTimer = FightBannerDuration;
@@ -385,16 +399,37 @@ namespace Fbt.View
 
             trackedRound = rounds.RoundNumber;
             trackedBuyPhase = rounds.InBuyPhase;
+            trackedDuelIntro = inDuelIntro;
             trackedMatchEnded = rounds.MatchEnded;
 
-            bool showBuy = !lobbyBlocking && rounds.InBuyPhase && !rounds.MatchEnded;
-            if (showBuy)
+            bool showNormalBuy = !lobbyBlocking && inNormalBuy && !rounds.MatchEnded;
+            bool showDuelIntro = !lobbyBlocking && inDuelIntro;
+            bool showBuy = showNormalBuy || showDuelIntro;
+            if (showDuelIntro)
+            {
+                int sec = Mathf.Max(1, Mathf.CeilToInt(duel.IntroRemaining));
+                if (shownBuyMode != 2 || rounds.RoundNumber != shownBuyRound || sec != shownBuySec)
+                {
+                    shownBuyMode = 2; shownBuyRound = rounds.RoundNumber; shownBuySec = sec;
+                    buyTitle.text = $"ДУЭЛЬ 1×1 · СТАРТ ЧЕРЕЗ {sec} с";
+                    if (buySubtitle != null)
+                    {
+                        string d0 = DuelHeroShortName(world, duel.Duelist0Id);
+                        string d1 = DuelHeroShortName(world, duel.Duelist1Id);
+                        buySubtitle.text = !string.IsNullOrEmpty(d0) && !string.IsNullOrEmpty(d1)
+                            ? $"{d0}  VS  {d1} · Барьер спадёт при старте боя"
+                            : "Приготовьтесь к бою — барьер спадёт при старте";
+                    }
+                }
+            }
+            else if (showNormalBuy)
             {
                 int sec = Mathf.Max(1, Mathf.CeilToInt(rounds.BuyTimeRemaining));
-                if (rounds.RoundNumber != shownBuyRound || sec != shownBuySec)
+                if (shownBuyMode != 1 || rounds.RoundNumber != shownBuyRound || sec != shownBuySec)
                 {
-                    shownBuyRound = rounds.RoundNumber; shownBuySec = sec;
+                    shownBuyMode = 1; shownBuyRound = rounds.RoundNumber; shownBuySec = sec;
                     buyTitle.text = $"ФАЗА ЗАКУПКИ · РАУНД {rounds.RoundNumber} · {sec} с";
+                    if (buySubtitle != null) buySubtitle.text = "Лавка, тайник и Святой Грааль открыты";
                 }
             }
 
@@ -404,6 +439,15 @@ namespace Fbt.View
             SetDisplay(buyCard, showBuy ? DisplayStyle.Flex : DisplayStyle.None);
             SetDisplay(fightCard, showFight ? DisplayStyle.Flex : DisplayStyle.None);
             SetDisplay(bannerStack, (showEnd || showBuy || showFight) ? DisplayStyle.Flex : DisplayStyle.None);
+        }
+
+        static string DuelHeroShortName(Simulation world, int unitId)
+        {
+            if (world == null || unitId < 0) return null;
+            var u = world.GetUnit(unitId);
+            if (u == null) return null;
+            var vis = HeroVisual.For(u.Loadout);
+            return (vis.ShortName ?? vis.Name ?? u.Loadout ?? "").ToUpperInvariant();
         }
 
         static string FormatRoundEndBanner(sbyte winner, RoundEndReason reason)

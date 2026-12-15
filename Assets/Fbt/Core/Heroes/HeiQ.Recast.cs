@@ -356,7 +356,8 @@ namespace Fbt.Core
             {
                 if (source != null)
                     sim.ElectrifyMapProp(projectile.MapPropId, source, q.PropElectrifyDuration, q.PropShockRange,
-                        q.RawPropShockDamage(source), q.PropShockStun);
+                        q.RawPropShockDamage(source), q.PropShockStun,
+                        shockSlowPercent: q.PropShockSlowPercent, shockSlowDuration: q.PropShockSlowDuration);
                 if (q.PullingPropProjectileId == projectile.Id || q.PullingPropId == projectile.MapPropId)
                 {
                     q.PullingPropId = -1;

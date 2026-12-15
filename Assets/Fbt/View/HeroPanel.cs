@@ -436,7 +436,7 @@ namespace Fbt.View
             }
 
             string displayLoadout = unit?.Kind == UnitKind.Decoy
-                ? (world?.GetHero(unit)?.Loadout ?? unit.Loadout)
+                ? (world?.GetMasterTargetHero(unit)?.Loadout ?? unit.Loadout)
                 : unit?.Loadout;
             if (displayLoadout != loadout) Build(displayLoadout);
 

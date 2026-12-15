@@ -58,91 +58,74 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Red1_And_YellowR_CombatTargetingSplit_SelfVs450TargetVsShadowInfiltration()
+        public void Red1_ContractorJudgment_Targeting_AndAllFiveLightningConditions()
         {
-            // Case A: Both Red 1 + Yellow R outside Buy Phase.
             var sim = new Simulation(isAuthority: true);
+            sim.StartMatch(new Vector2(-2000f, 0f), new Vector2(2000f, 0f), Vector2.Zero, startRoundImmediately: true, buyTime: 0f);
             var hei = sim.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Hei);
             var nearFoe = sim.Spawn(1, new Vector2(360f, 0f), 3000f, 300f, Loadouts.Proto);
-            var farFoe = sim.Spawn(1, new Vector2(620f, 0f), 3000f, 300f, Loadouts.Proto);
-            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Yellow, 1));
-            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.PhantomStorm));
+            var nearAlly = sim.Spawn(1, new Vector2(520f, 0f), 3000f, 300f, Loadouts.Proto);
             Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Red, 1));
-            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ShadowInfiltration));
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ContractorJudgment));
 
             var r = HeiR.Of(hei);
             int rIdx = hei.Abilities.ToList().IndexOf(r);
-            Assert.IsFalse(r.UsesEnemyHeroPicker(sim, hei), "Combat R must not open Buy-Phase picker");
             Assert.AreEqual(450f, r.RangeHintFor(hei), 1e-3f);
-            Assert.AreEqual(0f, r.OptionalUnitTargetRangeFor(hei), 1e-3f, "Red 1 must allow clicking visible enemies beyond 450 u");
+            Assert.AreEqual(0f, r.OptionalUnitTargetRangeFor(hei), 1e-3f);
 
-            // 1) R on self / ground -> normal R storm centered on Hei (0.8 s cast, LockedTargetId == -1).
+            // 1) R on self / ground -> accelerated AoE R storm centered on Hei (0.8 s cast, LockedTargetId == -1, 23 s CD).
             Assert.IsTrue(sim.Apply(hei, Order.Cast(rIdx, new Vector2(50f, 0f))));
             Assert.AreSame(r, hei.Casting);
-            Assert.IsFalse(r.ShadowEntering);
+            Assert.IsFalse(r.CastIsTargeted);
             Run(sim, 0.85);
             Assert.IsTrue(r.Vanished);
             Assert.AreEqual(-1, r.LockedTargetId);
+            Assert.AreEqual(23.0f, r.CooldownRemaining, 0.15f);
             Run(sim, 1.5);
             Assert.IsFalse(r.Vanished);
             r.CooldownRemaining = 0f;
 
-            // 2) R on enemy within 450 u (with Yellow R) -> targeted R storm locked onto nearFoe.
-            hei.Position = Vector2.Zero;
-            nearFoe.Position = new Vector2(360f, 0f);
+            // 2) Verify each of the 5 conditions independently:
+            // Baseline: 0 stacks (full HP, ally within 800 u, seen, sunset/day, never targeted).
+            Assert.AreEqual(0, r.EvaluateLightningConditions(sim, hei, nearFoe, out byte m0));
+            Assert.AreEqual(0, m0);
+
+            // Cond 1: < 50% HP
+            nearFoe.Health = nearFoe.MaxHealth * 0.49f;
+            Assert.AreEqual(1, r.EvaluateLightningConditions(sim, hei, nearFoe, out byte m1));
+            Assert.AreEqual(HeiR.CondLowHp, m1);
+
+            // Cond 2: no allied hero within 800 u (700 u still counts as nearby, 840 u counts as isolated)
+            nearAlly.Position = new Vector2(1060f, 0f);
+            Assert.AreEqual(1, r.EvaluateLightningConditions(sim, hei, nearFoe, out byte m1b));
+            Assert.AreEqual(HeiR.CondLowHp, m1b);
+            nearAlly.Position = new Vector2(1200f, 0f);
+            Assert.AreEqual(2, r.EvaluateLightningConditions(sim, hei, nearFoe, out byte m2));
+            Assert.AreEqual(HeiR.CondLowHp | HeiR.CondIsolated, m2);
+
+            // Cond 3: target doesn't see Hei
+            sim.ApplyModifier<InvisibleModifier>(hei, hei, 4.0f, isDirect: true);
+            Assert.AreEqual(3, r.EvaluateLightningConditions(sim, hei, nearFoe, out byte m3));
+            Assert.AreEqual(HeiR.CondLowHp | HeiR.CondIsolated | HeiR.CondUnseen, m3);
+            Assert.AreEqual(600f, r.UnitCastRangeFor(sim, hei, nearFoe), 1e-3f, "3 stacks must use 450 + 3*50 = 600 u range");
+
+            // Cond 4: night -> reaches 4 stacks -> global cast range (0f = unlimited)!
+            sim.Rounds.RoundNumber = 2;
+            Assert.AreEqual(4, r.EvaluateLightningConditions(sim, hei, nearFoe, out byte m4));
+            Assert.AreEqual(HeiR.CondLowHp | HeiR.CondIsolated | HeiR.CondUnseen | HeiR.CondNight, m4);
+            Assert.AreEqual(0f, r.UnitCastRangeFor(sim, hei, nearFoe), 1e-3f, "4 stacks must unlock unlimited map-wide cast range");
+
+            // Cast at 4 stacks -> sinks into target's shadow (up to 5 s) and unlocks Cond 5 for the current round, clearing on OnRoundReset!
             Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, nearFoe.Id, nearFoe.Position)));
-            Assert.AreSame(r, hei.Casting);
-            Assert.IsFalse(r.ShadowEntering);
             Run(sim, 0.85);
-            Assert.IsTrue(r.Vanished);
-            Assert.AreEqual(nearFoe.Id, r.LockedTargetId);
-            Run(sim, 1.5);
-            Assert.IsFalse(r.Vanished);
-            r.CooldownRemaining = 0f;
-
-            // 3) R on enemy beyond 450 u -> Red 1 Shadow Infiltration requires enemies NOT seeing Hei!
-            hei.Position = Vector2.Zero;
-            farFoe.Position = new Vector2(620f, 0f);
-            Assert.IsTrue(sim.IsVisibleToAnyEnemy(hei), "open-vision enemy must see Hei before stealth");
-            Assert.IsFalse(sim.Apply(hei, Order.CastOn(rIdx, farFoe.Id, farFoe.Position)),
-                "Red 1 Shadow Infiltration must be rejected while enemies see Hei");
-            Assert.IsNull(hei.Casting, "rejected Red 1 shadow cast must NOT fall through to normal AoE R");
-            Assert.IsFalse(r.ShadowEntering);
-
-            // Once invisible (e.g. from E) with no enemy True Sight, Red 1 Shadow Infiltration succeeds!
-            sim.ApplyModifier<InvisibleModifier>(hei, hei, 3.0f, isDirect: true);
-            Assert.IsFalse(sim.IsVisibleToAnyEnemy(hei), "invisible Hei must be unseen by enemies without True Sight");
-            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, farFoe.Id, farFoe.Position)));
-            Assert.IsTrue(r.ShadowEntering, "Enemy beyond 450 u must trigger Red 1 Shadow Infiltration when unseen");
-            Run(sim, 0.60);
-            Assert.IsTrue(r.ShadowActive);
-            Assert.AreEqual(farFoe.Id, r.ShadowHostId);
-
-            float farHpBefore = farFoe.Health;
-            Assert.IsTrue(sim.Apply(hei, Order.Cast(rIdx, farFoe.Position + new Vector2(-300f, 0f))));
-            Assert.IsTrue(r.ShadowBursting, "Shadow exit must run 5 R strikes before dashing out");
-            Run(sim, 0.35);
-            Assert.IsTrue(r.ShadowBursting);
-            Assert.AreEqual(farHpBefore, farFoe.Health, 1e-2f, "Red 1 burst strikes must accumulate without dealing HP damage before exit");
-            Run(sim, 0.55);
-            Assert.IsFalse(r.ShadowBursting);
-            Assert.AreEqual(700f, hei.CurrentMoveSpeed, 1e-2f);
-            Assert.Less(farFoe.Health, farHpBefore);
-
-            // Case B: ONLY Red 1 (no Yellow R) -> rejected while seen, succeeds once invisible even at 300 u (<= 450 u!).
-            var simRedOnly = new Simulation(isAuthority: true);
-            var hei2 = simRedOnly.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Hei);
-            var closeFoe = simRedOnly.Spawn(1, new Vector2(300f, 0f), 3000f, 300f, Loadouts.Proto);
-            Assert.IsTrue(simRedOnly.AddTalentCurrency(hei2, TalentTier.Red, 1));
-            Assert.IsTrue(simRedOnly.UnlockTalent(hei2, HeiTalents.ShadowInfiltration));
-            var r2 = HeiR.Of(hei2);
-            int r2Idx = hei2.Abilities.ToList().IndexOf(r2);
-
-            Assert.IsFalse(simRedOnly.Apply(hei2, Order.CastOn(r2Idx, closeFoe.Id, closeFoe.Position)),
-                "Red 1 must reject shadow infiltration while openly seen by closeFoe");
-            simRedOnly.ApplyModifier<InvisibleModifier>(hei2, hei2, 3.0f, isDirect: true);
-            Assert.IsTrue(simRedOnly.Apply(hei2, Order.CastOn(r2Idx, closeFoe.Id, closeFoe.Position)));
-            Assert.IsTrue(r2.ShadowEntering, "Without Yellow R, targeting an enemy at any range must use Red 1 Shadow Infiltration when unseen");
+            Assert.IsTrue(r.ShadowActive, "4-stack targeted R must enter shadow infiltration after 0.8 s cast");
+            Assert.AreEqual(HeiTalents.RedR4ShadowMaxDuration, r.ShadowTotalDuration, 1e-3f);
+            Assert.IsTrue(r.HasTargetedEnemyBefore(nearFoe.Id));
+            r.OnRoundReset(sim, hei);
+            Assert.IsFalse(r.ShadowActive, "OnRoundReset must clear active shadow infiltration");
+            Assert.IsFalse(r.HasTargetedEnemyBefore(nearFoe.Id), "Condition 5 must reset on round reset (current round only)");
+            r.ResetSnapshotState();
+            Assert.IsFalse(r.HasTargetedEnemyBefore(nearFoe.Id), "ResetSnapshotState (fresh match) must clear Condition 5 history");
         }
 
         [Test]
@@ -167,7 +150,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(6, net.Charges, "Unlocking Yellow 4 must upgrade electric dagger charges to 6");
             Assert.AreEqual(6, net.EffectiveMaxCharges(hei));
             Assert.AreEqual(880f, net.EffectiveRange(hei), 1e-2f);
-            Assert.AreEqual(5.5f, net.EffectiveChargeRestoreTime(hei), 1e-3f);
+            Assert.AreEqual(3.0f, net.EffectiveChargeRestoreTime(hei), 1e-3f);
             Assert.IsTrue(net.HasGroundAttackReady(sim, hei));
 
             // 1) Throw Dagger #1 via ground Attack-Move to (260, -160).
@@ -514,78 +497,37 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Red1_ShadowBursting_FiresAtNormalRStrikeInterval_AndAccelerates130xWithYellow3()
+        public void Yellow3_AirVolley_MovedFromYellow4_UnlocksMidAirFWithoutYellow4()
         {
-            static (float burstTotal, int[] strikeTicks, int totalTicks) MeasureShadowBurst(bool withYellow3)
+            var nav = CreateWallAndPropsGrid(addWall: true);
+            var sim = new Simulation(isAuthority: true, nav: nav);
+            var hei = sim.Spawn(0, new Vector2(-420f, 0f), 2000f, 330f, Loadouts.Hei);
+            var w = HeiW.Of(hei);
+            var f = HeiF.Of(hei);
+            int wIdx = hei.Abilities.ToList().IndexOf(w);
+            int fIdx = hei.Abilities.ToList().IndexOf(f);
+
+            // Unlock ONLY Yellow 4 (DaggerNetwork): must NOT unlock airborne W + F anymore!
+            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Yellow, 2));
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.DaggerNetwork));
+            Assert.IsTrue(sim.Apply(hei, Order.CastVector(wIdx, new Vector2(192f, 0f), 320f)));
+            for (int t = 0; t < TestTime.Ticks(0.6); t++)
             {
-                var sim = new Simulation(isAuthority: true);
-                var hei = sim.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Hei);
-                var foe = sim.Spawn(1, new Vector2(620f, 0f), 4000f, 300f, Loadouts.Proto);
-                Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Red, 1));
-                Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ShadowInfiltration));
-                if (withYellow3)
-                {
-                    Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Yellow, 1));
-                    Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.PhantomStorm));
-                }
-
-                var r = HeiR.Of(hei);
-                int rIdx = hei.Abilities.ToList().IndexOf(r);
-                sim.ApplyModifier<InvisibleModifier>(hei, hei, 3.0f, isDirect: true);
-                Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, foe.Id, foe.Position)));
-                Run(sim, 0.60);
-                Assert.IsTrue(r.ShadowActive);
-
-                Assert.IsTrue(sim.Apply(hei, Order.Cast(rIdx, foe.Position + new Vector2(-300f, 0f))));
-                Assert.IsTrue(r.ShadowBursting);
-                float burstTotal = r.ShadowBurstTotalDuration;
-
-                var strikeTicks = new System.Collections.Generic.List<int>(HeiTalents.ShadowExitStrikeCount);
-                int ticks = 0;
-                for (int t = 1; t <= TestTime.Ticks(1.50); t++)
-                {
-                    sim.Step();
-                    for (int e = 0; e < sim.Events.Count; e++)
-                    {
-                        var ev = sim.Events[e];
-                        if (ev.Tick == sim.Tick && ev.Kind == SimEventKind.AbilityCue
-                            && ev.UnitId == hei.Id && ev.AbilityIndex == rIdx && ev.SecondaryId == HeiR.CueStrike)
-                            strikeTicks.Add(t);
-                    }
-                    if (!r.ShadowBursting)
-                    {
-                        ticks = t;
-                        break;
-                    }
-                }
-                return (burstTotal, strikeTicks.ToArray(), ticks);
+                sim.Step();
+                if (w.State == HeiGrappleState.Pulling && sim.UnitHeight(hei) > 35f) break;
             }
+            Assert.IsTrue(w.IsAirborne);
+            Assert.AreSame(f, sim.ActiveForm(hei, fIdx), "Yellow 4 alone must NO LONGER swap airborne F to HeiFAirVolley");
+            Assert.IsFalse(f.CanUseInCurrentState(sim, hei), "Airborne F must be unavailable with only Yellow 4");
 
-            var (baseTotal, baseStrikes, baseTicks) = MeasureShadowBurst(withYellow3: false);
-            var (fastTotal, fastStrikes, fastTicks) = MeasureShadowBurst(withYellow3: true);
-
-            Assert.AreEqual(HeiTalents.ShadowExitStrikeCount, baseStrikes.Length);
-            Assert.AreEqual(HeiTalents.ShadowExitStrikeCount, fastStrikes.Length);
-
-            // Base Red 1: StrikeInterval = 0.20 s, total burst = 1.00 s.
-            Assert.AreEqual(1.00f, baseTotal, 1e-4f, "Red 1 ShadowBursting total duration must be ~1.0 s");
-            float baseAvgInterval = (baseStrikes[baseStrikes.Length - 1] - baseStrikes[0]) * Simulation.TickDt / (baseStrikes.Length - 1);
-            Assert.AreEqual(0.20f, baseAvgInterval, 0.015f, "Red 1 recast strikes must fire at normal R's 0.20 s StrikeInterval");
-            Assert.AreEqual(1.00f, baseTicks * Simulation.TickDt, 0.04f, "Red 1 burst must complete in ~1.0 s");
-
-            // Red 1 + Yellow 3 (PhantomStorm): 1.30x faster (0.20 / 1.30 s per strike, ~0.77 s total).
-            float expectedFastTotal = 1.00f / HeiTalents.PhantomStormSpeedMultiplier;
-            float expectedFastInterval = 0.20f / HeiTalents.PhantomStormSpeedMultiplier;
-            Assert.AreEqual(expectedFastTotal, fastTotal, 1e-4f, "Yellow 3 must accelerate Red 1 ShadowBursting by 1.30x");
-            float fastAvgInterval = (fastStrikes[fastStrikes.Length - 1] - fastStrikes[0]) * Simulation.TickDt / (fastStrikes.Length - 1);
-            Assert.AreEqual(expectedFastInterval, fastAvgInterval, 0.015f,
-                "Red 1 + Yellow 3 recast strikes must fire 1.30x faster (0.20 / 1.30 s)");
-            Assert.AreEqual(expectedFastTotal, fastTicks * Simulation.TickDt, 0.04f);
-            Assert.Less(fastTicks, baseTicks - TestTime.Ticks(0.18), "Yellow 3 must visibly shorten Red 1 burst duration");
+            // Unlock Yellow 3 (AirVolley): immediately swaps airborne F to HeiFAirVolley!
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.AirVolley));
+            Assert.AreSame(HeiFAirVolley.Of(hei), sim.ActiveForm(hei, fIdx), "Yellow 3 must swap airborne F to HeiFAirVolley");
+            Assert.IsTrue(f.CanUseInCurrentState(sim, hei));
         }
 
         [Test]
-        public void Red2_SkyReaper_RejectsDirectEnemyTarget_AcceptsAlly_AndGrabsEnemyMidWallFlight()
+        public void Red2_SkyReaper_AcceptsDirectEnemyAndAllyTargets_BlocksHiddenEnemy_AndGrabsMidFlight()
         {
             var nav = CreateWallAndPropsGrid(addWall: true); // solid building wall at x in [128..320], y in [-512..512]
             var sim = new Simulation(isAuthority: true, nav: nav);
@@ -597,31 +539,94 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Red, 1));
             Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.SkyReaper));
 
-            // 1) W must REJECT an enemy unit as a direct grapple target (both CastOn and ResolveUnitAnchor).
+            // 1) Invisible enemy must be rejected as a direct grapple target.
+            sim.ApplyModifier<InvisibleModifier>(enemy, enemy, 2.0f, isDirect: true);
             Assert.IsFalse(w.ResolveUnitAnchor(sim, hei, enemy.Position, enemy.Id, out _, out _, out _),
-                "ResolveUnitAnchor must reject enemy heroes");
+                "ResolveUnitAnchor must reject invisible enemies");
             Assert.IsFalse(sim.Apply(hei, Order.CastOn(1, enemy.Id, enemy.Position)),
-                "Red 2 W must reject direct CastOn targeting an enemy hero");
+                "Red 2 W must reject CastOn targeting an invisible enemy");
             Assert.IsFalse(sim.Apply(hei, Order.Cast(1, enemy.Position)),
-                "Red 2 W must reject open-ground click on an enemy hero");
+                "Red 2 W must reject open-ground click on an invisible enemy");
             Assert.AreEqual(HeiGrappleState.Idle, w.State);
             Assert.AreEqual(-1, w.AnchorUnitId);
             Assert.AreEqual(2, w.Charges);
+            enemy.modifiers.Clear();
 
-            // 2) W STILL accepts an allied hero as a direct grapple target.
+            // 2) Visible enemy IS accepted as a direct grapple target, pulls Hei into grab range, and completes full 4-slash + SS combo!
+            Assert.IsTrue(w.ResolveUnitAnchor(sim, hei, enemy.Position, enemy.Id, out int enemyAnchorId, out _, out _));
+            Assert.AreEqual(enemy.Id, enemyAnchorId);
+            Assert.IsTrue(sim.Apply(hei, Order.CastOn(1, enemy.Id, enemy.Position)),
+                "Red 2 W must accept a visible enemy hero as a direct grapple target");
+
+            bool sawEnemyAnchor = false, directAirCarry = false, directAirSlash = false, directAirSlam = false;
+            int directSlashCues = 0, directSlamCues = 0;
+            for (int t = 0; t < TestTime.Ticks(2.8); t++)
+            {
+                sim.Step();
+                if (w.AnchorUnitId == enemy.Id) sawEnemyAnchor = true;
+                if (w.State == HeiGrappleState.AirCarry) directAirCarry = true;
+                if (w.State == HeiGrappleState.AirSlash) directAirSlash = true;
+                if (w.State == HeiGrappleState.AirSlamDive) directAirSlam = true;
+                for (int e = 0; e < sim.Events.Count; e++)
+                {
+                    var ev = sim.Events[e];
+                    if (ev.Tick != sim.Tick || ev.Kind != SimEventKind.AbilityCue || ev.UnitId != hei.Id) continue;
+                    if (ev.SecondaryId >= HeiW.CueAirSlashBase && ev.SecondaryId < HeiW.CueAirSlashBase + 4) directSlashCues++;
+                    if (ev.SecondaryId == HeiW.CueSlamLand) directSlamCues++;
+                }
+            }
+            Assert.IsTrue(sawEnemyAnchor, "Direct enemy W must latch AnchorUnitId onto enemy");
+            Assert.IsTrue(directAirCarry, "Direct enemy W must pull inside SkyReaperGrabRadius and trigger AirCarry");
+            Assert.IsTrue(directAirSlash);
+            Assert.IsTrue(directAirSlam);
+            Assert.AreEqual(4, directSlashCues);
+            Assert.AreEqual(1, directSlamCues);
+            Assert.IsTrue(w.IsAirComboTargetOnCooldown(enemy.Id), "Enemy must enter 3 s per-target air combo cooldown");
+
+            // 3) While enemy is on 3 s grab cooldown, direct enemy W still pulls Hei in as a gap-closer without re-grabbing or self-towing Q!
+            w.RefillCharges(hei);
+            hei.Position = new Vector2(-420f, 0f);
+            enemy.Position = new Vector2(-900f, 0f);
+            var q = HeiQ.Of(hei);
+            int qIdx = hei.Abilities.ToList().IndexOf(q);
+            Assert.IsTrue(sim.Apply(hei, Order.Cast(qIdx, enemy.Position)));
+            Run(sim, 0.45);
+            Assert.IsTrue(q.HasActiveUnitTether, "Q tether must be active on enemy before W gap-close");
+            Assert.IsTrue(sim.Apply(hei, Order.CastOn(1, enemy.Id, enemy.Position)));
+            bool sawGapCloseAnchor = false, regrabbedOnCd = false, selfTowedAnchor = false;
+            float minDistToEnemy = float.PositiveInfinity;
+            for (int t = 0; t < TestTime.Ticks(1.0); t++)
+            {
+                sim.Step();
+                if (w.AnchorUnitId == enemy.Id) sawGapCloseAnchor = true;
+                if (w.IsAirComboActive) regrabbedOnCd = true;
+                if (w.TowTargetId == enemy.Id && w.AnchorUnitId == enemy.Id) selfTowedAnchor = true;
+                float d = Vector2.Distance(hei.Position, enemy.Position);
+                if (d < minDistToEnemy) minDistToEnemy = d;
+            }
+            Assert.IsTrue(sawGapCloseAnchor, "Direct enemy W must still pull toward an enemy on air-combo cooldown");
+            Assert.IsFalse(regrabbedOnCd, "Direct enemy W must respect 3 s per-target air-combo cooldown");
+            Assert.IsFalse(selfTowedAnchor, "W anchored to the Q-tethered enemy must not tow that same enemy simultaneously");
+            Assert.Less(minDistToEnemy, 120f, "Hei must pull right into melee range of the enemy");
+
+            // 4) W STILL accepts an allied hero as a direct grapple target.
+            w.RefillCharges(hei);
+            hei.Position = new Vector2(-420f, 0f);
             Assert.IsTrue(w.ResolveUnitAnchor(sim, hei, ally.Position, ally.Id, out int allyAnchorId, out _, out _));
             Assert.AreEqual(ally.Id, allyAnchorId);
             Assert.IsTrue(sim.Apply(hei, Order.CastOn(1, ally.Id, ally.Position)),
                 "Red 2 W must accept an allied hero as a direct grapple target");
             Run(sim, 0.30);
             Assert.AreEqual(ally.Id, w.AnchorUnitId);
-            Run(sim, 1.40);
+            Run(sim, 2.80); // finish grapple + expire 3 s air-combo target cooldown
 
-            // 3) W STILL grabs an enemy mid-flight during a wall grapple!
+            // 5) W STILL grabs an enemy mid-flight during a wall grapple!
             w.RefillCharges(hei);
             hei.Position = new Vector2(-420f, 0f);
             enemy.Position = new Vector2(-120f, 0f); // directly between Hei (-420, 0) and wall [128..320]
+            enemy.Health = enemy.MaxHealth;
             ally.Position = new Vector2(-1200f, -1200f);
+            Assert.IsFalse(w.IsAirComboTargetOnCooldown(enemy.Id));
 
             Assert.IsTrue(sim.Apply(hei, Order.CastVector(1, new Vector2(192f, 0f), 280f)),
                 "wall grapple across enemy path must succeed");
@@ -876,7 +881,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1, w.Charges);
             Assert.AreEqual(1150f, q.EffectiveRange(hei), 1e-2f);
             Assert.AreEqual(35f, q.EffectiveShockSlowPercent(hei), 1e-2f);
-            Assert.AreEqual(0.55f, HeiW.EffectiveTowWallSlamBonusAgiMult(hei), 1e-4f);
+            Assert.AreEqual(1.65f, HeiW.EffectiveTowWallSlamBonusAgiMult(hei), 1e-4f);
             Assert.AreEqual(520f, e.EffectiveDashDistance(hei), 1e-2f);
             Assert.AreEqual(450f, e.EffectiveAmbushRadius(hei), 1e-2f);
             Assert.AreEqual(3.5f, e.EffectiveAmbushWindow(hei), 1e-3f);
@@ -895,10 +900,10 @@ namespace Fbt.Core.Tests
             // White 3: +200 HP & +25 MS.
             Assert.AreEqual(baseHp + HeiTalents.BulletproofCoatMaxHealthBonus, hei.MaxHealth, 1e-3f);
             Assert.AreEqual(baseMs + HeiTalents.BulletproofCoatMoveSpeedBonus, hei.CurrentMoveSpeed, 1e-2f);
-            // White 4: Q +200 range, +15% slow; Q2 wall slam +0.30x AGI (0.55 -> 0.85).
+            // White 4: Q +200 range, +15% slow; Q2 wall slam +0.30x AGI (1.65 -> 1.95).
             Assert.AreEqual(1350f, q.EffectiveRange(hei), 1e-2f);
             Assert.AreEqual(50f, q.EffectiveShockSlowPercent(hei), 1e-2f);
-            Assert.AreEqual(0.85f, HeiW.EffectiveTowWallSlamBonusAgiMult(hei), 1e-4f);
+            Assert.AreEqual(1.95f, HeiW.EffectiveTowWallSlamBonusAgiMult(hei), 1e-4f);
             // White 5: E +130 dash, +100 ambush radius, +1.0 s window.
             Assert.AreEqual(650f, e.EffectiveDashDistance(hei), 1e-2f);
             Assert.AreEqual(550f, e.EffectiveAmbushRadius(hei), 1e-2f);
@@ -1032,13 +1037,14 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Yellow4_MidAirW_DaggerVolleyTeleportElectricSS_DropsAllDaggersTeleportsAndDealsEmpoweredSlam()
+        public void Yellow3_MidAirW_DaggerVolleyTeleportElectricSS_DropsAllDaggersTeleportsAndDealsEmpoweredSlam()
         {
             var nav = CreateWallAndPropsGrid(addWall: true);
             var sim = new Simulation(isAuthority: true, nav: nav);
             var hei = sim.Spawn(0, new Vector2(-420f, 0f), 2000f, 330f, Loadouts.Hei);
             var enemy = sim.Spawn(1, new Vector2(-120f, 260f), 4000f, 300f, Loadouts.Proto);
-            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Yellow, 1));
+            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Yellow, 2));
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.AirVolley));
             Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.DaggerNetwork));
 
             var w = HeiW.Of(hei);

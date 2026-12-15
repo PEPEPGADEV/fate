@@ -41,9 +41,11 @@ Code lives under `Assets/Fbt`, one folder and `.asmdef` per assembly.
   emitting `SimEvent`s (`SimEventKind`). Hero-agnostic extension hooks live on `Ability`, `Modifier`,
   and role interfaces in `AbilityRoles.cs` (zero hero references in shared Core).
 - **Masters, items & match (`Assets/Fbt/Core/Masters`, `Assets/Fbt/Core/Match`)**: each Servant
-  pairs with a `UnitKind.Master` (`MasterCore`, shared Seal economy). `RoundState` drives rounds
-  (`120` s, `12` wins, pre-round Buy Phase, round-start haste, dynamic `5 × 3` score-shifted
-  capture zones + KOTH overtime/shrink, Holy Grail boons, Relics, `Simulation.Rematch`).
+  pairs with a `UnitKind.Master` (`MasterCore`, shared Seal economy, `Simulation.GetMasterTargetHero`
+  redirection during Round 8 Duel). `RoundState` drives rounds (`120` s, `12` wins, pre-round Buy
+  Phase, round-start haste, dynamic `5 × 3` score-shifted capture zones + KOTH overtime/shrink,
+  Holy Grail boons at Round 6, Round 8 1v1 `DuelState` event with `EventBriefingState` start pause,
+  waiting rooms & allied Master support, Relics, `Simulation.Rematch`).
   `ItemCatalog` / `Unit.Inventory` handle 6+6 slots, base-shop vs `1.5×` remote consumables,
   grace/half-price selling, and `BlackMarketState` auctions. `TalentCatalog` defines 14-node
   (8 White / 4 Yellow / 2 Red) custom-emblem trees unlocked via lost rounds, Grail shards, and Relics.
@@ -76,7 +78,7 @@ Code lives under `Assets/Fbt`, one folder and `.asmdef` per assembly.
 - **World presentation**: `UnitViews` (core lifecycle, `UnitViews.Events.cs`, `UnitViews.FxHelpers.cs`,
   `UnitViews.StatusFx.cs`, `UnitViews.IUnitLoadoutView` + per-hero views; new hero views go in
   standalone non-`partial` classes under `Assets/Fbt/View/Heroes/<Hero>/`), `PredictedEventFilter`,
-  `FogOfWarView`, `BaseZoneView`, `MapPropViews`, `ViewClock`, and `WorldScale` render units,
+  `FogOfWarView`, `BaseZoneView`, `DuelZoneView`, `DuelIntroTheaterView`, `MapPropViews`, `ViewClock`, and `WorldScale` render units,
   legacy animations, fog visibility, projectiles, 3D audio pitch/muffling, decals, bisection, and
   decapitation on the unified timeline.
 - **URP custom passes (`HoverOutlineRenderFeature`)**: ground decals (stencil depth-projected),
@@ -95,6 +97,7 @@ Code lives under `Assets/Fbt`, one folder and `.asmdef` per assembly.
   `DuelTopBar`, `HudMinimap`, `MatchMenu` (`LobbyStagePreview`, `KitInspectorView`), `CodexPanel`
   (`CodexCatalog`), `PatchNotesPanel`, `StrictRulesPanel`, `ScoreboardPanel`, `MatchPodiumStage`
   (3D end-of-match podium), `FirstPersonAimOverlay`, hero-agnostic `HeroPanel`, `BlackMarketPanel`,
+  `DuelMerchantPanel`, `EventBriefingPanel`, `EventEncyclopediaPanel` (sharing `EventEncyclopediaCatalog`),
   fullscreen `TalentTreePanel`, `UnitBars`, and procedural 3-style chrome (`HudStyleEngine`,
   `HudChrome`, `HudBars.cs`). Details: `.agents/rules/view.md`.
 
@@ -119,10 +122,10 @@ Code lives under `Assets/Fbt`, one folder and `.asmdef` per assembly.
 - **Nav grid (`Fbt.Core`)**: `MapNavGrid` loads FNAV v1 (`Assets/Data/Resources/Maps/fuyuki.nav.bytes`)
   plus the optional JUMP trailer (`MapNavGrid.CanTraverseJump`), providing 32 u ground height,
   64 u walkability/sight/dash flags, DDA sight/fog stamping (`MapNavGrid.HasLineOfSight`,
-  `MapNavGrid.StampSightMask`), dash/projectile traces, zone ids (`arena`/`aotk`/`ubw`), and
+  `MapNavGrid.StampSightMask`), dash/projectile traces, zone ids (`arena`/`aotk`/`ubw`/`snow`/`duel`), and
   smoothed A* (`NavPathfinder`).
 - **Scene & lighting (`Fbt.View`)**: `MapWorld` binds `GameNet.ActiveNav`, ground/obstacle queries,
-  zone switching, and occluder dither fades in `Assets/Scenes/Fuyuki.unity` (`Assets/Scenes/SampleScene.unity`
+  zone switching (incl. procedural `LenSnowArenaView` for `snow`), and occluder dither fades in `Assets/Scenes/Fuyuki.unity` (`Assets/Scenes/SampleScene.unity`
   stays flat fallback); `MapSky` drives round lighting presets alongside `MapNightLight` fixtures.
 - **Editor builders (`Fbt.Tools`)**: deterministic district/stairs/ground builders (`FuyukiImporter`,
   `FuyukiStairsBuilder`, `FuyukiGroundBaker`, district builders using `FuyukiMeshGen` /

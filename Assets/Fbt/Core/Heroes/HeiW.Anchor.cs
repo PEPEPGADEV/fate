@@ -51,20 +51,35 @@ namespace Fbt.Core
             return true;
         }
 
+        static bool IsSupportedAnchorUnitKind(Unit caster, Unit u) =>
+            u.Team == caster.Team
+                ? u.Kind == UnitKind.Hero
+                : (u.Kind == UnitKind.Hero
+                    || (u.Kind == UnitKind.Master && (u.MasterState == MasterState.Active || u.MasterState == MasterState.LenLastStand)));
+
         bool IsValidUnitAnchor(Simulation sim, Unit caster, Unit u, float minRangeMult = 0.45f, float maxRangeBonus = 0f)
         {
             if (caster == null || u == null || u == caster || !u.IsAlive || u.IsHiddenFromMap) return false;
-            if (u.Team != caster.Team || u.Kind != UnitKind.Hero) return false;
+            if (!IsSupportedAnchorUnitKind(caster, u)) return false;
+            bool isEnemy = u.Team != caster.Team;
+            if (isEnemy)
+            {
+                if (!u.IsTargetable || u.IsProtected || u.IsComboProtected) return false;
+                if (sim != null && (!sim.IsVisibleTo(u, caster) || sim.IsCamouflagedFrom(u, caster))) return false;
+            }
             float dist = Vector2.Distance(caster.Position, u.Position);
-            return dist >= MinRange * minRangeMult && dist <= MaxRange + maxRangeBonus;
+            float minDist = isEnemy && !IsAirComboTargetOnCooldown(u.Id) ? 0f : MinRange * minRangeMult;
+            return dist >= minDist && dist <= MaxRange + maxRangeBonus;
         }
 
         bool RefreshUnitAnchor(Simulation sim, Unit caster)
         {
             if (AnchorUnitId < 0) return true;
             var target = sim?.GetUnit(AnchorUnitId);
+            float maxFollowDist = MaxRange * 1.75f;
             if (target != null && target.IsAlive && !target.IsHiddenFromMap
-                && target.Team == caster.Team && target.Kind == UnitKind.Hero)
+                && IsSupportedAnchorUnitKind(caster, target)
+                && Vector2.DistanceSquared(caster.Position, target.Position) <= maxFollowDist * maxFollowDist)
             {
                 AnchorXY = target.Position;
                 AnchorZ = GroundAt(sim, AnchorXY) + sim.UnitHeight(target) + 105f;
@@ -200,10 +215,10 @@ namespace Fbt.Core
             if (caster == null) return false;
 
             bool onlyAirDaggers = OnlyPriorityAirAnchors(sim, caster);
-            bool wantsAllyUnit = !onlyAirDaggers && target.Unit != null && HeiTalents.HasSkyReaper(caster)
+            bool wantsUnit = !onlyAirDaggers && target.Unit != null && HeiTalents.HasSkyReaper(caster)
                 && IsValidUnitAnchor(sim, caster, target.Unit, minRangeMult: 0.40f, maxRangeBonus: 85f);
 
-            if (!wantsAllyUnit && Simulation.IsFinite(target.Point)
+            if (!wantsUnit && Simulation.IsFinite(target.Point)
                 && ResolveAirDaggerAnchor(sim, caster, target.Point, out var airXY, out float airZ, snapRadius: target.IsVector ? 125f : 225f)
                 && (!target.IsVector || !float.IsFinite(target.Angle)
                     || MathF.Abs(target.Angle - airZ) <= 135f
@@ -217,7 +232,7 @@ namespace Fbt.Core
 
             if (onlyAirDaggers) return false;
 
-            if (wantsAllyUnit)
+            if (wantsUnit)
             {
                 anchorUnitId = target.Unit.Id;
                 anchorXY = target.Unit.Position;
@@ -550,7 +565,8 @@ namespace Fbt.Core
                 | (AirComboUsedThisFlight ? 256 : 0)
                 | (hasAirCombo ? 512 : 0)
                 | (hasTowSpin ? 1024 : 0)
-                | (isGroundPull ? 2048 : 0));
+                | (isGroundPull ? 2048 : 0)
+                | (AirTDropActive ? 4096 : 0));
             w.Write(flags);
             w.Write(reverseWhipSign);
             w.Write(preCastVelXY.X);
@@ -623,6 +639,8 @@ namespace Fbt.Core
                 w.Write(DaggerVolleyNextIn);
                 w.Write(DaggerVolleyBaseAngle);
             }
+            if (AirTDropActive)
+                w.Write(AirTDropWindupRemaining);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -692,7 +710,7 @@ namespace Fbt.Core
             StartZone = r.ReadByte();
             StartComponent = r.ReadUInt16();
             ushort flags = r.ReadUInt16();
-            if ((flags & ~0x0FFF) != 0)
+            if ((flags & ~0x1FFF) != 0)
                 throw new InvalidDataException("Bad HeiW flags.");
             fromAirChainShoot = (flags & 1) != 0;
             hasPostLandMove = (flags & 2) != 0;
@@ -706,6 +724,7 @@ namespace Fbt.Core
             bool hasAirCombo = (flags & 512) != 0;
             bool hasTowSpin = (flags & 1024) != 0;
             isGroundPull = (flags & 2048) != 0;
+            AirTDropActive = (flags & 4096) != 0;
             reverseWhipSign = r.ReadSByte();
             preCastVelXY = new Vector2(r.ReadSingle(), r.ReadSingle());
             stopTapRemaining = hasStopTap ? r.ReadSingle() : 0f;
@@ -717,7 +736,7 @@ namespace Fbt.Core
                 || !(WireTension >= 0f && WireTension <= 2f)
                 || !(PhaseTime >= 0f && PhaseTime <= 60f)
                 || !(ActiveShootDuration >= 0f && ActiveShootDuration <= 10f)
-                || StartZone > MapNavGrid.ZoneUbw
+                || StartZone > MapNavGrid.MaxZoneId
                 || reverseWhipSign < -1 || reverseWhipSign > 1
                 || !Simulation.IsFinite(preCastVelXY)
                 || !(stopTapRemaining >= 0f && stopTapRemaining <= 10f)
@@ -738,7 +757,7 @@ namespace Fbt.Core
                     || (TowTargetId >= 0 && sim != null && sim.GetUnit(TowTargetId) == null)
                     || !(TowLength >= 0f && TowLength <= 10000f)
                     || !float.IsFinite(TowZ) || !Simulation.IsFinite(TowVelXY)
-                    || TowStartZone > MapNavGrid.ZoneUbw)
+                    || TowStartZone > MapNavGrid.MaxZoneId)
                     throw new InvalidDataException("Bad HeiW tow state.");
             }
             else
@@ -845,6 +864,17 @@ namespace Fbt.Core
             {
                 ClearDaggerDiveFields();
             }
+            if (AirTDropActive)
+            {
+                float windupRem = r.ReadSingle();
+                if (!float.IsFinite(windupRem) || windupRem < 0f || windupRem > 5f)
+                    throw new InvalidDataException("Bad HeiW AirTDrop windup state.");
+                AirTDropWindupRemaining = windupRem;
+            }
+            else
+            {
+                AirTDropWindupRemaining = 0f;
+            }
         }
 
         internal override void ResetSnapshotState()
@@ -882,6 +912,8 @@ namespace Fbt.Core
             postLandMovePoint = default;
             preCastVelXY = default;
             stopTapRemaining = 0f;
+            AirTDropActive = false;
+            AirTDropWindupRemaining = 0f;
             ClearTowFields();
             ClearTowSpinFields();
             ResetAirComboFields();
@@ -911,6 +943,8 @@ namespace Fbt.Core
             if (IsAirComboActive || AirComboTargetId >= 0)
                 AbortAirCombo(sim, caster, toGlide: false);
             ReleaseTow(sim, caster, launchBallistic: false);
+            AirTDropActive = false;
+            AirTDropWindupRemaining = 0f;
             ClearDaggerDiveFields();
             ClearTowSpinFields();
 

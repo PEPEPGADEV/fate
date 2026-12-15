@@ -65,7 +65,7 @@ namespace Fbt.View
         UnityEngine.TextCore.Text.FontAsset cjkFallbackFontAsset;
         UnitViews views;
         PlayerInput playerInput;
-        VisualElement root, hudRootEl, duelHeader, sessionBar, controlsPanel, worldOverlay, screenFlash, roundZoneBar, bottomDock, spectatorColorBar;
+        VisualElement root, hudRootEl, duelHeader, sessionBar, controlsPanel, worldOverlay, screenFlash, memeFlashOverlay, roundZoneBar, bottomDock, spectatorColorBar;
         Button specTeamAllBtn, specTeamBlueBtn, specTeamRedBtn;
         int shownSpectatorTeam = int.MinValue;
         Label clock, roundLabel, phaseLabel, goalLabel, zonePending, zoneAlly, zoneDivider, zoneEnemy, roundCountdown;
@@ -77,6 +77,9 @@ namespace Fbt.View
         SettingsMenu settingsMenu;
         HeroPanel hero;
         BlackMarketPanel blackMarket;
+        DuelMerchantPanel duelMerchant;
+        EventBriefingPanel eventBriefing;
+        EventEncyclopediaPanel eventEncyclopedia;
         ShiroProjectionPanel shiroProjection;
         ContractTargetPanel contractPicker;
         StrictRulesPanel strictRules;
@@ -92,7 +95,13 @@ namespace Fbt.View
         int shownConnectionState = -1, shownClientCount = -1, shownSpeedHundredths = -1;
         int lastSkyRound, shownRoundNumber = -1, shownPhaseKind = -1, shownZonePctAlly = -1, shownZonePctEnemy = -1;
         bool lastForcedNight;
+        bool lastNightLightsDisabled;
+        bool lastDuelCavernSky;
         int shownDefeatSec = -1, shownDefeatTeam = -1, shownOvertimePct = -1, shownOvertimeGraceTenths = -1, shownZoneOwnTeam = -1, shownZoneActSec = -1, shownZoneMode = -1;
+        string shownDuelBannerText;
+        byte seenDuelResultSeq;
+        float duelResultBannerUntil;
+        string duelResultBannerText;
         bool shownNoTimeLimit, shownOvertimeActive, shownZoneContested, victoryShown, realMatchEnded, shownMatchMode, shownMinimalHud, shownFpModeHud;
         float shownDockLeft = float.NaN, shownDockWidth = float.NaN, shownDockHudWidth = float.NaN, shownDockMinLeft = float.NaN;
         bool dockLayoutDirty = true;
@@ -174,6 +183,21 @@ namespace Fbt.View
             screenFlash.StretchToParentSize();
             screenFlash.style.display = DisplayStyle.None;
             hudRoot.Insert(1, screenFlash);
+
+            memeFlashOverlay = new VisualElement { name = "meme-flash-overlay", pickingMode = PickingMode.Ignore };
+            memeFlashOverlay.StretchToParentSize();
+            memeFlashOverlay.style.backgroundSize = new BackgroundSize(BackgroundSizeType.Cover);
+            memeFlashOverlay.style.backgroundPositionX = new BackgroundPosition(BackgroundPositionKeyword.Center);
+            memeFlashOverlay.style.backgroundPositionY = new BackgroundPosition(BackgroundPositionKeyword.Center);
+            memeFlashOverlay.style.display = DisplayStyle.None;
+            hudRoot.Add(memeFlashOverlay);
+
+            glassShatterOverlay = new VisualElement { pickingMode = PickingMode.Ignore };
+            glassShatterOverlay.StretchToParentSize();
+            glassShatterOverlay.style.overflow = Overflow.Hidden;
+            glassShatterOverlay.style.display = DisplayStyle.None;
+            glassShatterOverlay.generateVisualContent += DrawGlassShatter;
+            hudRoot.Insert(2, glassShatterOverlay);
             activeHud = this;
 
             duelHeader = root.Q("duel-header");
@@ -224,10 +248,22 @@ namespace Fbt.View
             bottomDock?.RegisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
             minimap?.Root?.RegisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
             talentTree = new TalentTreePanel(root, net);
+            void CloseTransientModals()
+            {
+                blackMarket?.Close();
+                duelMerchant?.Close();
+                shiroProjection?.Close();
+                contractPicker?.Close();
+                strictRules?.Close();
+                talentTree?.Close();
+                eventEncyclopedia?.Close();
+                eventBriefing?.ClosePreview();
+            }
+
             void ToggleTalentTreePanel()
             {
                 if (talentTree == null) return;
-                if (!talentTree.IsOpen) { blackMarket?.Close(); shiroProjection?.Close(); contractPicker?.Close(); strictRules?.Close(); hero?.ClosePopovers(); hero?.HideTooltip(); }
+                if (!talentTree.IsOpen) { blackMarket?.Close(); duelMerchant?.Close(); shiroProjection?.Close(); contractPicker?.Close(); strictRules?.Close(); eventEncyclopedia?.Close(); eventBriefing?.ClosePreview(); hero?.ClosePopovers(); hero?.HideTooltip(); }
                 talentTree.Toggle();
             }
             bool IsTalentTreeOpen() => talentTree?.IsOpen == true;
@@ -242,10 +278,38 @@ namespace Fbt.View
                 hero?.HideTooltip();
                 menu?.HideShowcaseTooltip();
                 talentTree?.OpenPreview(loadout);
-            }, toggleTalentTree: ToggleTalentTreePanel, isTalentTreeOpen: IsTalentTreeOpen);
-            if (bmThemeSource == null) { bmThemeSource = gameObject.AddComponent<AudioSource>(); bmThemeSource.spatialBlend = 0f; bmThemeSource.playOnAwake = false; }
-            if (bmSfxSource == null) { bmSfxSource = gameObject.AddComponent<AudioSource>(); bmSfxSource.spatialBlend = 0f; bmSfxSource.playOnAwake = false; }
+            }, toggleTalentTree: ToggleTalentTreePanel, isTalentTreeOpen: IsTalentTreeOpen,
+                openEventEncyclopedia: eventId =>
+                {
+                    hero?.HideTooltip();
+                    menu?.HideShowcaseTooltip();
+                    eventEncyclopedia?.Open(eventId);
+                },
+                previewEventBriefing: eventId =>
+                {
+                    hero?.HideTooltip();
+                    menu?.HideShowcaseTooltip();
+                    CloseTransientModals();
+                    eventBriefing?.OpenPreview(eventId);
+                });
+            var bmAudioHost = GameAudioManager.Instance != null ? GameAudioManager.Instance.MatchAudioHost : gameObject;
+            if (bmThemeSource == null) { bmThemeSource = bmAudioHost.AddComponent<AudioSource>(); bmThemeSource.spatialBlend = 0f; bmThemeSource.playOnAwake = false; }
+            if (bmSfxSource == null) { bmSfxSource = bmAudioHost.AddComponent<AudioSource>(); bmSfxSource.spatialBlend = 0f; bmSfxSource.playOnAwake = false; }
             blackMarket = new BlackMarketPanel(root, net, bmThemeSource, bmSfxSource);
+            duelMerchant = new DuelMerchantPanel(root, net);
+            eventEncyclopedia = new EventEncyclopediaPanel(root, onBeforeOpen: () =>
+            {
+                hero?.ClosePopovers();
+                hero?.HideTooltip();
+                blackMarket?.Close();
+                duelMerchant?.Close();
+                shiroProjection?.Close();
+                contractPicker?.Close();
+                strictRules?.Close();
+                talentTree?.Close();
+                eventBriefing?.ClosePreview();
+            });
+            eventBriefing = new EventBriefingPanel(root, net);
             shiroProjection = new ShiroProjectionPanel(root, net, (abilityIndex, item) => playerInput?.QueueMasterProjectionCast(abilityIndex, item));
             contractPicker = new ContractTargetPanel(
                 root,
@@ -259,7 +323,7 @@ namespace Fbt.View
                 toggleBlackMarket: () =>
                 {
                     if (blackMarket == null) return;
-                    if (!blackMarket.IsOpen) { talentTree?.Close(); shiroProjection?.Close(); contractPicker?.Close(); strictRules?.Close(); }
+                    if (!blackMarket.IsOpen) { duelMerchant?.Close(); talentTree?.Close(); shiroProjection?.Close(); contractPicker?.Close(); strictRules?.Close(); eventEncyclopedia?.Close(); eventBriefing?.ClosePreview(); }
                     blackMarket.Toggle();
                 },
                 toggleTalentTree: ToggleTalentTreePanel,
@@ -676,11 +740,24 @@ namespace Fbt.View
 
         internal bool IsPointerCaptured => isActiveAndEnabled && root?.panel?.GetCapturingElement(PointerId.mousePointerId) != null;
 
+        internal void OpenDuelMerchant()
+        {
+            if (duelMerchant == null) return;
+            blackMarket?.Close();
+            talentTree?.Close();
+            shiroProjection?.Close();
+            contractPicker?.Close();
+            strictRules?.Close();
+            hero?.ClosePopovers();
+            hero?.HideTooltip();
+            duelMerchant.Open();
+        }
+
         /// <summary>True when the screen point is over the HUD, an active pointer capture exists, or a modal is open.</summary>
         public bool BlocksWorldInput(Vector2 screenPosition)
         {
             if (!isActiveAndEnabled || root?.panel == null) return false;
-            if (menu.LobbyShown || settingsMenu.IsOpen || blackMarket?.IsOpen == true || shiroProjection?.IsOpen == true || contractPicker?.IsOpen == true || strictRules?.IsOpen == true || talentTree?.IsOpen == true || scoreboard?.IsOpen == true || victoryShown || pingController?.IsWheelOpen == true) return true;
+            if (menu.LobbyShown || settingsMenu.IsOpen || blackMarket?.IsOpen == true || duelMerchant?.IsOpen == true || eventBriefing?.IsOpen == true || eventEncyclopedia?.IsOpen == true || shiroProjection?.IsOpen == true || contractPicker?.IsOpen == true || strictRules?.IsOpen == true || talentTree?.IsOpen == true || scoreboard?.IsOpen == true || victoryShown || pingController?.IsWheelOpen == true) return true;
             if (root.panel.GetCapturingElement(PointerId.mousePointerId) != null) return true;
             var point = RuntimePanelUtils.ScreenToPanel(root.panel,
                 new Vector2(screenPosition.x, Screen.height - screenPosition.y));
@@ -688,10 +765,10 @@ namespace Fbt.View
             return picked != null && picked != root;
         }
 
-        internal bool LobbyBlocking => menu?.LobbyShown == true || settingsMenu?.IsOpen == true || blackMarket?.IsOpen == true || shiroProjection?.IsOpen == true || contractPicker?.IsOpen == true || strictRules?.IsOpen == true || talentTree?.IsOpen == true || victoryShown;
+        internal bool LobbyBlocking => menu?.LobbyShown == true || settingsMenu?.IsOpen == true || blackMarket?.IsOpen == true || duelMerchant?.IsOpen == true || eventBriefing?.IsOpen == true || eventEncyclopedia?.IsOpen == true || shiroProjection?.IsOpen == true || contractPicker?.IsOpen == true || strictRules?.IsOpen == true || talentTree?.IsOpen == true || victoryShown;
         internal bool IsStageCameraActive => (menu != null && menu.StageCameraActive) || victoryShown;
         internal bool EditingMenuText => menu?.EditingText == true || settingsMenu?.EditingText == true;
-        internal bool SuppressCombatInput => settingsMenu?.IsOpen == true || blackMarket?.IsOpen == true || shiroProjection?.IsOpen == true || contractPicker?.IsOpen == true || strictRules?.IsOpen == true || talentTree?.IsOpen == true || EditingMenuText;
+        internal bool SuppressCombatInput => settingsMenu?.IsOpen == true || blackMarket?.IsOpen == true || duelMerchant?.IsOpen == true || eventBriefing?.IsOpen == true || eventEncyclopedia?.IsOpen == true || shiroProjection?.IsOpen == true || contractPicker?.IsOpen == true || strictRules?.IsOpen == true || talentTree?.IsOpen == true || EditingMenuText;
         internal bool HasOpenHudPopover =>
             (hero != null && hero.HasOpenPopover)
             || topBar?.HasOpenPopover == true
@@ -711,7 +788,10 @@ namespace Fbt.View
             if (kb != null && kb.escapeKey.wasPressedThisFrame)
             {
                 if (pingController?.CancelGesture() == true) { }
+                else if (eventBriefing?.IsOpen == true && !eventBriefing.IsAuthoritativePause) eventBriefing.ClosePreview();
+                else if (eventEncyclopedia?.IsOpen == true) eventEncyclopedia.Close();
                 else if (blackMarket?.IsOpen == true) blackMarket.Close();
+                else if (duelMerchant?.IsOpen == true) duelMerchant.Close();
                 else if (shiroProjection?.IsOpen == true) shiroProjection.Close();
                 else if (contractPicker?.IsOpen == true) contractPicker.Close();
                 else if (strictRules?.IsOpen == true) strictRules.Close();
@@ -750,6 +830,8 @@ namespace Fbt.View
             realMatchEnded = world != null && world.Rounds.Enabled && world.Rounds.MatchEnded;
             bool minimalHud = world != null && own != null && world.HidesHud(own);
             if (minimalHud && blackMarket?.IsOpen == true) blackMarket.Close();
+            if (minimalHud && duelMerchant?.IsOpen == true) duelMerchant.Close();
+            if (minimalHud && eventEncyclopedia?.IsOpen == true) eventEncyclopedia.Close();
             if (minimalHud && shiroProjection?.IsOpen == true) shiroProjection.Close();
             if (minimalHud && contractPicker?.IsOpen == true) contractPicker.Close();
             if (minimalHud && strictRules?.IsOpen == true) strictRules.Close();
@@ -761,6 +843,9 @@ namespace Fbt.View
             if (lobbyOpen)
             {
                 if (blackMarket?.IsOpen == true) blackMarket.Close();
+                if (duelMerchant?.IsOpen == true) duelMerchant.Close();
+                if (eventEncyclopedia?.IsOpen == true) eventEncyclopedia.Close();
+                if (eventBriefing?.IsOpen == true) eventBriefing.ClosePreview();
                 if (shiroProjection?.IsOpen == true) shiroProjection.Close();
                 if (contractPicker?.IsOpen == true) contractPicker.Close();
                 if (strictRules?.IsOpen == true) strictRules.Close();
@@ -769,11 +854,25 @@ namespace Fbt.View
             if (victoryShown)
             {
                 if (blackMarket?.IsOpen == true) blackMarket.Close();
+                if (duelMerchant?.IsOpen == true) duelMerchant.Close();
+                if (eventEncyclopedia?.IsOpen == true) eventEncyclopedia.Close();
+                if (eventBriefing?.IsOpen == true) eventBriefing.ClosePreview();
                 if (shiroProjection?.IsOpen == true) shiroProjection.Close();
                 if (contractPicker?.IsOpen == true) contractPicker.Close();
                 if (strictRules?.IsOpen == true) strictRules.Close();
                 if (talentTree?.IsOpen == true) talentTree.Close();
                 if (realMatchEnded && menu.IsOpen) menu.Show(false);
+            }
+            bool briefingActive = !lobbyOpen && world != null && world.IsEventBriefingPaused;
+            if (briefingActive)
+            {
+                if (blackMarket?.IsOpen == true) blackMarket.Close();
+                if (duelMerchant?.IsOpen == true) duelMerchant.Close();
+                if (eventEncyclopedia?.IsOpen == true) eventEncyclopedia.Close();
+                if (shiroProjection?.IsOpen == true) shiroProjection.Close();
+                if (contractPicker?.IsOpen == true) contractPicker.Close();
+                if (strictRules?.IsOpen == true) strictRules.Close();
+                if (talentTree?.IsOpen == true) talentTree.Close();
             }
             ApplyMinimalHud(minimalHud || victoryShown);
             pingController?.UpdateInput(SuppressCombatInput ? null : kb, mouse, blocked: LobbyBlocking || SuppressCombatInput || minimalHud);
@@ -781,16 +880,18 @@ namespace Fbt.View
 
             int connState = net.IsSoloSandbox ? 4
                 : nm == null ? 0
-                : nm.IsHostStarted ? 3
-                : nm.ClientManager.Started ? 2
+                : nm.IsHostStarted ? (net.IsMultiplayerTestMode ? 6 : 3)
+                : nm.ClientManager.Started ? (net.IsMultiplayerTestMode ? 5 : 2)
                 : nm.ServerManager.Started ? 1
                 : 0;
-            int clientCount = connState == 3 ? nm.ServerManager.Clients.Count : 0;
+            int clientCount = (connState == 3 || connState == 6) ? nm.ServerManager.Clients.Count : 0;
             if (connState != shownConnectionState || clientCount != shownClientCount)
             {
                 shownConnectionState = connState;
                 shownClientCount = clientCount;
                 connection.text = connState == 4 ? "ПОЛИГОН"
+                    : connState == 6 ? $"ТЕСТ-МОД · {clientCount} ИГР."
+                    : connState == 5 ? "ТЕСТ-МОД · В СЕТИ"
                     : connState == 3 ? $"HOST · {clientCount} ИГР."
                     : connState == 2 ? "ПОДКЛЮЧЕНО"
                     : connState == 1 ? "ПОДКЛЮЧЕНИЕ…"
@@ -899,6 +1000,16 @@ namespace Fbt.View
                 suppressTooltip: LobbyBlocking, inspecting: inspecting, inspectedVisible: inspectedVisible,
                 canCommandInspected: canCommandInspected);
             blackMarket?.Update(commandSim, commandHero);
+            duelMerchant?.Update(commandSim, commandHero);
+            eventBriefing?.Update(lobbyOpen ? null : world, own, suppressPreview: lobbyOpen || victoryShown || minimalHud);
+            float perfWidth = perfStats != null && !float.IsNaN(perfStats.resolvedStyle.width) ? perfStats.resolvedStyle.width : 0f;
+            eventEncyclopedia?.Update(
+                hideTopLeftButton: lobbyOpen || victoryShown || minimalHud || briefingActive,
+                drawerOpen: menu?.IsOpen == true,
+                fpModeHud: fpModeHud,
+                fpBottomMinimap: settings.FirstPersonMinimapBottom,
+                perfStatsVisible: settings.ShowPerformanceStats,
+                perfStatsWidth: perfWidth);
             shiroProjection?.Update(commandSim, commandHero, commandSim?.GetMaster(commandHero));
             contractPicker?.Update(commandSim, commandHero);
             strictRules?.Update(world, own, commandHero, suppressHud: lobbyOpen || victoryShown || minimalHud);
@@ -1005,27 +1116,45 @@ namespace Fbt.View
             if (!roundsEnabled) lastSkyRound = 0;
 
             bool forcedNight = world != null && world.IsNightForced;
+            bool nightLightsDisabled = world != null && world.AreNightLightsDisabled;
+            bool duelCavernSky = MapWorld.Current != null
+                ? string.Equals(MapWorld.Current.ShownZone, MapWorld.DuelZone, System.StringComparison.Ordinal)
+                : (roundsEnabled && world.Rounds.Duel.IsActive);
             bool roundChanged = roundsEnabled && roundNumber > 0 && roundNumber != lastSkyRound;
-            if (forcedNight != lastForcedNight || roundChanged)
+            if (forcedNight != lastForcedNight || nightLightsDisabled != lastNightLightsDisabled || duelCavernSky != lastDuelCavernSky || roundChanged)
             {
+                bool lightsOnlyChange = forcedNight == lastForcedNight && duelCavernSky == lastDuelCavernSky && !roundChanged && nightLightsDisabled != lastNightLightsDisabled;
                 lastForcedNight = forcedNight;
+                lastNightLightsDisabled = nightLightsDisabled;
+                lastDuelCavernSky = duelCavernSky;
                 if (roundNumber > 0) lastSkyRound = roundNumber;
                 if (mapSky == null) mapSky = FindFirstObjectByType<MapSky>();
                 if (mapSky != null)
                 {
-                    if (forcedNight)
+                    float lampScale = nightLightsDisabled ? 0f : (forcedNight ? 0.28f : 1f);
+                    float lampFade = nightLightsDisabled ? 0.25f : 1.5f;
+                    if (duelCavernSky)
                     {
-                        mapSky.SetNightLampScale(0.28f, 1.5f);
+                        mapSky.SetNightLampScale(0f, 0.35f);
+                        mapSky.Apply("cavern", 0.65f);
+                    }
+                    else if (lightsOnlyChange)
+                    {
+                        mapSky.SetNightLampScale(lampScale, lampFade);
+                    }
+                    else if (forcedNight)
+                    {
+                        mapSky.SetNightLampScale(lampScale, lampFade);
                         mapSky.Apply("night", 1.5f);
                     }
                     else if (roundsEnabled && lastSkyRound > 0)
                     {
-                        mapSky.SetNightLampScale(1f, 2f);
+                        mapSky.SetNightLampScale(lampScale, nightLightsDisabled ? 0.25f : 2f);
                         mapSky.Apply(MapSky.PresetForRound(lastSkyRound), 2f);
                     }
                     else
                     {
-                        mapSky.SetNightLampScale(1f, 1.5f);
+                        mapSky.SetNightLampScale(lampScale, lampFade);
                         mapSky.Apply("day", 1.5f);
                     }
                 }
@@ -1060,9 +1189,32 @@ namespace Fbt.View
             }
 
             var rounds = world.Rounds;
+            var duel = rounds.Duel;
             int ownTeam = own != null ? own.Team : (HudChrome.SpectatorTeam >= 0 ? HudChrome.SpectatorTeam : 0);
 
-            int phaseKind = world.Paused ? 3 : rounds.MatchEnded ? 2 : rounds.InBuyPhase ? 1 : rounds.OvertimeActive ? 4 : 0;
+            if (duel.ResultSeq != seenDuelResultSeq)
+            {
+                bool firstSeen = seenDuelResultSeq == 0 && rounds.RoundNumber == 0;
+                seenDuelResultSeq = duel.ResultSeq;
+                if (!firstSeen && duel.ResultSeq != 0)
+                {
+                    var winUnit = duel.LastWinnerDuelistId >= 0 ? world.GetUnit(duel.LastWinnerDuelistId) : null;
+                    string winName = winUnit != null ? (HeroVisual.For(winUnit.Loadout).Name ?? winUnit.Loadout) : null;
+                    duelResultBannerText = !string.IsNullOrEmpty(winName)
+                        ? $"ПОБЕДИТЕЛЬ ДУЭЛИ: {winName.ToUpperInvariant()} · +1 ЖЁЛТЫЙ ТАЛАНТ"
+                        : "ДУЭЛЬ ЗАВЕРШИЛАСЬ ВНИЧЬЮ";
+                    duelResultBannerUntil = Time.unscaledTime + 5.5f;
+                }
+            }
+
+            int phaseKind = world.IsEventBriefingPaused ? 9
+                : world.Paused ? 3
+                : rounds.MatchEnded ? 2
+                : duel.IsSelection ? 5
+                : duel.IsIntro ? 8
+                : duel.IsFighting ? (rounds.OvertimeActive ? 7 : 6)
+                : rounds.InBuyPhase ? 1
+                : rounds.OvertimeActive ? 4 : 0;
             if (rounds.RoundNumber != shownRoundNumber || phaseKind != shownPhaseKind || !shownMatchMode)
             {
                 shownRoundNumber = rounds.RoundNumber;
@@ -1071,31 +1223,42 @@ namespace Fbt.View
                 if (roundLabel != null) roundLabel.text = $"РАУНД {rounds.RoundNumber}";
                 if (phaseLabel != null)
                 {
-                    phaseLabel.text = phaseKind == 3 ? "ПАУЗА"
+                    phaseLabel.text = phaseKind == 9 ? "ИВЕНТ · БРИФИНГ"
+                        : phaseKind == 3 ? "ПАУЗА"
                         : phaseKind == 2 ? "КОНЕЦ МАТЧА"
+                        : phaseKind == 5 ? "ДУЭЛЬ · ВЫБОР"
+                        : phaseKind == 8 ? "ДУЭЛЬ · СТАРТ"
+                        : phaseKind == 6 ? "ДУЭЛЬ 1×1"
+                        : phaseKind == 7 ? "ДУЭЛЬ · ОВЕРТАЙМ"
                         : phaseKind == 1 ? "ЗАКУПКА"
                         : phaseKind == 4 ? "ОВЕРТАЙМ"
                         : "БОЙ";
                 }
                 if (goalLabel != null)
                 {
-                    goalLabel.text = $"победа — {RoundState.RoundWinTarget} очков";
+                    goalLabel.text = duel.IsActive
+                        ? "+1 жёлтый талант"
+                        : $"победа — {RoundState.RoundWinTarget} очков";
                     HudChrome.SetDisplay(goalLabel, DisplayStyle.Flex);
                 }
             }
 
-            bool inOvertime = !rounds.InBuyPhase && !rounds.NoTimeLimit && rounds.OvertimeActive;
-            long remSec = rounds.InBuyPhase
-                ? Mathf.CeilToInt(Mathf.Max(0f, rounds.BuyTimeRemaining))
-                : rounds.NoTimeLimit ? -2
-                : inOvertime ? Mathf.FloorToInt(Mathf.Max(0f, rounds.OvertimeElapsed))
-                : Mathf.CeilToInt(Mathf.Max(0f, rounds.Remaining));
+            bool inOvertime = !rounds.InBuyPhase && !duel.IsIntro && !rounds.NoTimeLimit && rounds.OvertimeActive;
+            long remSec = duel.IsSelection
+                ? Mathf.CeilToInt(Mathf.Max(0f, duel.SelectionRemaining))
+                : duel.IsIntro
+                    ? Mathf.CeilToInt(Mathf.Max(0f, duel.IntroRemaining))
+                : rounds.InBuyPhase
+                    ? Mathf.CeilToInt(Mathf.Max(0f, rounds.BuyTimeRemaining))
+                    : rounds.NoTimeLimit ? -2
+                    : inOvertime ? Mathf.FloorToInt(Mathf.Max(0f, rounds.OvertimeElapsed))
+                    : Mathf.CeilToInt(Mathf.Max(0f, rounds.Remaining));
             if (remSec != shownSeconds || rounds.NoTimeLimit != shownNoTimeLimit || inOvertime != shownOvertimeActive)
             {
                 shownSeconds = remSec;
                 shownNoTimeLimit = rounds.NoTimeLimit;
                 shownOvertimeActive = inOvertime;
-                clock.text = !rounds.InBuyPhase && rounds.NoTimeLimit ? "∞"
+                clock.text = !rounds.InBuyPhase && !duel.IsSelection && !duel.IsIntro && rounds.NoTimeLimit ? "∞"
                     : inOvertime ? $"+{remSec / 60}:{remSec % 60:00}"
                     : $"{remSec / 60}:{remSec % 60:00}";
             }
@@ -1109,12 +1272,13 @@ namespace Fbt.View
                     int sec = Mathf.Max(1, Mathf.CeilToInt(defeatRem));
                     HudChrome.SetDisplay(roundCountdown, DisplayStyle.Flex);
                     HudChrome.SetClass(roundCountdown, "overtime", false);
-                    if (sec != shownDefeatSec || losingTeam != shownDefeatTeam || shownOvertimePct >= 0)
+                    if (sec != shownDefeatSec || losingTeam != shownDefeatTeam || shownOvertimePct >= 0 || shownDuelBannerText != null)
                     {
                         shownDefeatSec = sec;
                         shownDefeatTeam = losingTeam;
                         shownOvertimePct = -1;
                         shownOvertimeGraceTenths = -1;
+                        shownDuelBannerText = null;
                         roundCountdown.text = losingTeam == 0 ? $"ПОРАЖЕНИЕ СИНИХ: {sec}" : $"ПОРАЖЕНИЕ КРАСНЫХ: {sec}";
                     }
                 }
@@ -1125,11 +1289,12 @@ namespace Fbt.View
                     int graceTenths = burning ? Mathf.Clamp(Mathf.CeilToInt(rounds.OvertimeGraceRemaining * 10f), 0, 15) : -1;
                     HudChrome.SetDisplay(roundCountdown, DisplayStyle.Flex);
                     HudChrome.SetClass(roundCountdown, "overtime", true);
-                    if (bonusPct != shownOvertimePct || graceTenths != shownOvertimeGraceTenths || shownDefeatSec >= 0)
+                    if (bonusPct != shownOvertimePct || graceTenths != shownOvertimeGraceTenths || shownDefeatSec >= 0 || shownDuelBannerText != null)
                     {
                         shownOvertimePct = bonusPct;
                         shownOvertimeGraceTenths = graceTenths;
                         shownDefeatSec = -1;
+                        shownDuelBannerText = null;
                         if (burning)
                         {
                             string timerText = (graceTenths * 0.1f).ToString("0.0");
@@ -1145,6 +1310,79 @@ namespace Fbt.View
                         }
                     }
                 }
+                else if (duel.IsSelection && rounds.Active && !rounds.MatchEnded)
+                {
+                    string banner = BuildDuelSelectionBanner(world, own);
+                    HudChrome.SetDisplay(roundCountdown, DisplayStyle.Flex);
+                    HudChrome.SetClass(roundCountdown, "overtime", true);
+                    if (banner != shownDuelBannerText || shownDefeatSec >= 0 || shownOvertimePct >= 0)
+                    {
+                        shownDefeatSec = -1;
+                        shownOvertimePct = -1;
+                        shownOvertimeGraceTenths = -1;
+                        shownDuelBannerText = banner;
+                        roundCountdown.text = banner;
+                    }
+                }
+                else if (duel.IsIntro && rounds.Active && !rounds.MatchEnded)
+                {
+                    // Handled cleanly by ScoreboardPanel's "ДУЭЛЬ 1×1 · СТАРТ ЧЕРЕЗ X с" banner (matching Buy Phase).
+                    HudChrome.SetDisplay(roundCountdown, DisplayStyle.None);
+                    HudChrome.SetClass(roundCountdown, "overtime", false);
+                    shownDefeatSec = -1;
+                    shownOvertimePct = -1;
+                    shownOvertimeGraceTenths = -1;
+                    shownDuelBannerText = null;
+                }
+                else if (scoreboard != null && scoreboard.IsBannerActive)
+                {
+                    // Never overlap ScoreboardPanel center banners (e.g. "ДУЭЛЬ 1×1 — БОЙ!" or round-end banner).
+                    HudChrome.SetDisplay(roundCountdown, DisplayStyle.None);
+                    HudChrome.SetClass(roundCountdown, "overtime", false);
+                    shownDefeatSec = -1;
+                    shownOvertimePct = -1;
+                    shownOvertimeGraceTenths = -1;
+                    shownDuelBannerText = null;
+                }
+                else if (duel.IsFighting && rounds.Active && !rounds.MatchEnded)
+                {
+                    string banner = BuildDuelFightBanner(world, own);
+                    if (!string.IsNullOrEmpty(banner))
+                    {
+                        HudChrome.SetDisplay(roundCountdown, DisplayStyle.Flex);
+                        HudChrome.SetClass(roundCountdown, "overtime", true);
+                        if (banner != shownDuelBannerText || shownDefeatSec >= 0 || shownOvertimePct >= 0)
+                        {
+                            shownDefeatSec = -1;
+                            shownOvertimePct = -1;
+                            shownOvertimeGraceTenths = -1;
+                            shownDuelBannerText = banner;
+                            roundCountdown.text = banner;
+                        }
+                    }
+                    else
+                    {
+                        HudChrome.SetDisplay(roundCountdown, DisplayStyle.None);
+                        HudChrome.SetClass(roundCountdown, "overtime", false);
+                        shownDefeatSec = -1;
+                        shownOvertimePct = -1;
+                        shownOvertimeGraceTenths = -1;
+                        shownDuelBannerText = null;
+                    }
+                }
+                else if (!string.IsNullOrEmpty(duelResultBannerText) && Time.unscaledTime < duelResultBannerUntil)
+                {
+                    HudChrome.SetDisplay(roundCountdown, DisplayStyle.Flex);
+                    HudChrome.SetClass(roundCountdown, "overtime", true);
+                    if (duelResultBannerText != shownDuelBannerText || shownDefeatSec >= 0 || shownOvertimePct >= 0)
+                    {
+                        shownDefeatSec = -1;
+                        shownOvertimePct = -1;
+                        shownOvertimeGraceTenths = -1;
+                        shownDuelBannerText = duelResultBannerText;
+                        roundCountdown.text = duelResultBannerText;
+                    }
+                }
                 else
                 {
                     HudChrome.SetDisplay(roundCountdown, DisplayStyle.None);
@@ -1152,8 +1390,40 @@ namespace Fbt.View
                     shownDefeatSec = -1;
                     shownOvertimePct = -1;
                     shownOvertimeGraceTenths = -1;
+                    shownDuelBannerText = null;
                 }
             }
+        }
+
+        static string DuelHeroLabel(Simulation world, int unitId)
+        {
+            if (unitId < 0 || world == null) return null;
+            var u = world.GetUnit(unitId);
+            if (u == null) return null;
+            var vis = HeroVisual.For(u.Loadout);
+            return (vis.ShortName ?? vis.Name ?? u.Loadout ?? "ГЕРОЙ").ToUpperInvariant();
+        }
+
+        static string BuildDuelSelectionBanner(Simulation world, Unit own)
+        {
+            var duel = world.Rounds.Duel;
+            if (own == null)
+            {
+                string c0 = DuelHeroLabel(world, duel.Candidate0Id) ?? "СЛУЧАЙНО";
+                string c1 = DuelHeroLabel(world, duel.Candidate1Id) ?? "СЛУЧАЙНО";
+                return $"ДУЭЛЬ {world.Rounds.RoundNumber} РАУНДА · СИНИЕ: {c0}  ·  КРАСНЫЕ: {c1}";
+            }
+            string cand = DuelHeroLabel(world, duel.CandidateOf(own.Team));
+            return !string.IsNullOrEmpty(cand)
+                ? $"НА ПЕЧАТИ: {cand}"
+                : "ВСТАНЬТЕ НА ПЕЧАТЬ ВХОДА (ИНАЧЕ СЛУЧАЙНЫЙ ВЫБОР)";
+        }
+
+        static string BuildDuelFightBanner(Simulation world, Unit own)
+        {
+            if (own != null && DuelIntrusionModifier.Of(own) is DuelIntrusionModifier intr)
+                return $"ВРЫВ НА АРЕНУ! ОСТАЛОСЬ {Mathf.Max(0.1f, intr.Remaining):0.0} С";
+            return null;
         }
 
         void LateUpdate()
@@ -1175,6 +1445,8 @@ namespace Fbt.View
             ProjectWorldOverlays(world, remote, own);
             pingController?.UpdateAndProject(mainCam, world, remote, own, hideWorld: LobbyBlocking || victoryShown || shownMinimalHud);
             UpdateScreenFlash();
+            UpdateMemeFlash();
+            UpdateGlassShatter();
         }
     }
 }

@@ -241,6 +241,8 @@ namespace Fbt.Core
         static readonly int[] MasterSlots = { 0, 1, 2, 3, 4, -1, 5, 6 };
         // Q W E D F R(HeraclesCharge, unlocked by Master Upgrade) T(Provision) G(ManaRestore).
         static readonly int[] IlyasvielSlots = { 0, 1, 2, 3, 4, 8, 5, 6 };
+        // Q W E D F R(LenSleepOrb / LenSnowstorm, unlocked by Master Upgrade) T(Provision) G(ManaRestore).
+        static readonly int[] LenSlots = { 0, 1, 2, 3, 4, 10, 5, 6 };
         // Q W E D F R(Provision/Projection) [skip T] G(ManaRestore).
         static readonly int[] ShiroSlots = { 0, 1, 2, 3, 4, 5, -1, 6 };
 
@@ -257,8 +259,9 @@ namespace Fbt.Core
             Hei => HeiSlots,
             Billy => BillySlots,
             Ricardo => RicardoSlots,
-            Kiritsugu or Rin or Len => MasterSlots,
+            Kiritsugu or Rin => MasterSlots,
             Ilyasviel => IlyasvielSlots,
+            Len => LenSlots,
             Shiro => ShiroSlots,
             _ => NoSlots,
         };
@@ -412,12 +415,15 @@ namespace Fbt.Core
                     hq.Recast.CastFrom = hq;
                     unit.AddAbility(HeiR.FromData());
                     var hf = unit.AddAbility(HeiF.FromData());
-                    unit.AddAbility(HeiT.FromData());
+                    var ht = unit.AddAbility(HeiT.FromData());
                     unit.AddAbility(HeiCombo.FromData());
                     unit.AddAbility(HeiDaggerNetwork.FromData());
                     hf.AirVolley = unit.AddAbility(HeiFAirVolley.FromData());
                     hf.AirVolley.Primary = hf;
                     hf.AirVolley.CastFrom = hf;
+                    ht.AirDrop = unit.AddAbility(HeiTAirDrop.FromData());
+                    ht.AirDrop.Primary = ht;
+                    ht.AirDrop.CastFrom = ht;
                     return;
                 case Billy:
                     var billyQ = unit.AddAbility(BillyQ.FromData());
@@ -478,6 +484,11 @@ namespace Fbt.Core
                         var dream = (LenDream)masterF;
                         dream.Swap = unit.AddAbility(LenSwap.FromData());
                         dream.Swap.CastFrom = dream;
+                        var sleepOrb = unit.AddAbility(LenSleepOrb.FromData());
+                        var snowstorm = unit.AddAbility(LenSnowstorm.FromData());
+                        sleepOrb.Storm = snowstorm;
+                        snowstorm.Orb = sleepOrb;
+                        snowstorm.CastFrom = sleepOrb;
                     }
                     else if (unit.Loadout == Shiro)
                     {

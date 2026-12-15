@@ -1,0 +1,610 @@
+using System;
+using System.Collections.Generic;
+using Fbt.Core;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace Fbt.View
+{
+    /// <summary>
+    /// Renders the 5-second Round 8 Duel pre-fight theatrical intro on the cavern arena:
+    /// - Real Warcraft III Motivating Horse (<c>units/critters/packhorse/packhorse.mdx</c>) spawning before
+    ///   a buffed duelist and popping the thumbs-up horse emote (<c>war3mapimported/bq-8.mdx</c>) above its head;
+    /// - Trained Assassin (real Li Shuwen 3D model with Bodygroups &amp; <c>cqq</c> T one-inch punch stance)
+    ///   ambushing directly BEHIND the enemy duelist's back right at the start of the 5 s barrier delay,
+    ///   calling his T voice line (<c>LiShuwen/li_shuwen_t_voice</c>), charging crimson qi, and breaking the
+    ///   victim's knees with full Li Shuwen T impact VFX, layered strike SFX, and camera shake;
+    /// - Teleport-back burst VFX when a Tag-In ally returns to their waiting room after 3 s.
+    /// </summary>
+    internal static class DuelIntroTheaterView
+    {
+        internal const string HorseModelEffect = "units/critters/packhorse/packhorse.mdx";
+        internal const string HorseThumbsUpEmoteEffect = "war3mapimported/bq-8.mdx";
+        internal const string HorseThumbsDownEmoteEffect = "war3mapimported/bq-2.mdx";
+        const string AssassinVoiceSound = "LiShuwen/li_shuwen_t_voice";
+        const string DisrespectTauntSound = "LiShuwen/K-UW-DHB";
+        const string AssassinMemeFlashPath = "Hud/duel_assassin_flash";
+        const string SquashRainMusicPath = "Audio/Items/Squash/duel_squash_rain_vdv";
+        const string SmokePoofEffect = "particles/main/items/kagebunshin/naruto_kagebunshin_poof.vpcf";
+        const float SquashRainMusicVolume = 0.78f;
+        const float SquashRainFadeOutSeconds = 0.40f;
+
+        const float CqqHoldTime = 0.90f;
+        const float CqqBurstStart = 2.32f;
+        const float CqqPostJabDelay = 0.60f;
+        const float AssassinPostHitHold = 1.85f;
+        const float AssassinEmoteDuration = 1.75f;
+        const float AssassinEmoteSize = 1.42f;
+        const float AssassinEmoteHeadOffsetY = 1.25f;
+        const float AssassinEmoteFallbackOffsetY = 2.95f;
+        const float AssassinEmoteFloatY = 0.24f;
+
+        static readonly Color CrimsonTint = new Color(1.00f, 0.14f, 0.12f, 1.0f);
+        static readonly Color JabCrimsonTint = new Color(1.00f, 0.08f, 0.12f, 1.0f);
+        static readonly Color DisrespectHorseTint = new Color(1.00f, 0.74f, 0.72f, 1.0f);
+
+        sealed class HorseActor
+        {
+            public int SubjectUnitId;
+            public VfxPlayer.Effect ModelFx;
+            public VfxPlayer.Effect EmoteFx;
+            public float Remaining;
+        }
+
+        sealed class AssassinActor
+        {
+            public GameObject Go;
+            public Transform HeadAnchor;
+            public bool HasHeadAnchor;
+            public Animation Anim;
+            public Bodygroups Bodygroups;
+            public VfxPlayer.Effect ChargeOrbFx;
+            public VfxPlayer.Effect ChargeArcsFx;
+            public GameObject EmoteGo;
+            public Material EmoteMat;
+            public float EmoteElapsed;
+            public float EmoteDuration;
+            public Vector3 Dir;
+            public Vector3 VictimPos;
+            public bool Struck;
+            public float Remaining;
+        }
+
+        static readonly List<HorseActor> horses = new List<HorseActor>(2);
+        static AssassinActor assassin;
+        static GameObject rainAudioGo;
+        static AudioSource rainAudio;
+        static AudioClip rainAudioClip;
+        static bool rainAudioLoaded;
+        static bool rainAudioPaused;
+        static float rainAudioFade;
+        static bool reloadHooked;
+
+        internal static bool IsSquashRainMusicActive => rainAudio != null && rainAudio.isPlaying && rainAudioFade > 0.01f;
+
+        internal static void OnDuelCue(UnitViews views, Unit subject, SimEvent ev, GameObject assassinPrefab)
+        {
+            HookReload();
+            short cue = (short)ev.SecondaryId;
+            Vector3 subjectPos = WorldScale.ToWorld(ev.Position);
+            if (views != null && subject != null)
+            {
+                var tr = views.Drawn(subject.Id, out _);
+                if (tr != null) subjectPos = tr.position;
+            }
+
+            switch (cue)
+            {
+                case DuelState.CueHorseSpawn:
+                    SpawnDuelHorse(views, subject, subjectPos, disrespect: false);
+                    break;
+                case DuelState.CueHorseDisrespectSpawn:
+                    SpawnDuelHorse(views, subject, subjectPos, disrespect: true);
+                    break;
+                case DuelState.CueAssassinAppear:
+                    SpawnTrainedAssassin(views, subject, subjectPos, assassinPrefab);
+                    break;
+                case DuelState.CueAssassinHit:
+                    TriggerAssassinKneeBreaker(views, subject, subjectPos);
+                    break;
+                case DuelState.CueFightStart:
+                    CleanupAll();
+                    FollowCamera.Shake(4.2f, 0.16f);
+                    break;
+                case DuelState.CueTagInReturn:
+                    SpawnTagInReturnBurst(subjectPos);
+                    break;
+                case DuelState.CueBetWon:
+                    GameAudioManager.PlayUiClick();
+                    break;
+                case DuelState.CueTomatoThrow:
+                    DuelTomatoView.SpawnThrow(views, subject, ev);
+                    break;
+            }
+        }
+
+        static void SpawnDuelHorse(UnitViews views, Unit duelist, Vector3 duelistPos, bool disrespect)
+        {
+            Vector3 forward = duelist != null && duelist.Facing.LengthSquared() > 1e-4f
+                ? new Vector3(duelist.Facing.X, 0f, duelist.Facing.Y).normalized
+                : (duelist != null && duelist.Team == 1 ? Vector3.left : Vector3.right);
+            Vector3 right = Vector3.Cross(Vector3.up, forward).normalized;
+
+            // If both Motivation and Disrespect horses appear for the same duelist, offset side-by-side cleanly.
+            int subjectId = duelist?.Id ?? -1;
+            bool alreadyHasHorse = false;
+            for (int i = 0; i < horses.Count; i++)
+                if (horses[i].SubjectUnitId == subjectId) { alreadyHasHorse = true; break; }
+            float lateral = alreadyHasHorse ? (disrespect ? 1.35f : -1.35f) : (disrespect ? 0.35f : 0f);
+
+            Vector3 horsePos = duelistPos + forward * 2.25f + right * lateral;
+            horsePos.y = WorldScale.GroundY(horsePos.x, horsePos.z);
+            Vector3 toDuelist = duelistPos - horsePos;
+            toDuelist.y = 0f;
+            Quaternion faceDuelist = toDuelist.sqrMagnitude > 1e-4f
+                ? Quaternion.LookRotation(toDuelist.normalized, Vector3.up)
+                : Quaternion.LookRotation(-forward, Vector3.up);
+
+            var modelFx = VfxPlayer.Play(HorseModelEffect, horsePos, faceDuelist);
+            if (modelFx != null)
+            {
+                modelFx.Scale = 1.65f;
+                modelFx.SetSequence(12); // "Stand Victory" — nods/cheers instead of walking in place.
+                if (disrespect) modelFx.SetTint(DisrespectHorseTint);
+            }
+
+            // bq-8.mdx / bq-2.mdx carry +1.5..2.25 m vertical offset in VRTX/KGSC; +0.95 m at scale 0.92
+            // floats the thumbs-up / thumbs-down smiley cleanly above the 1.65x WC3 horse's head.
+            string emotePath = disrespect ? HorseThumbsDownEmoteEffect : HorseThumbsUpEmoteEffect;
+            Vector3 emotePos = horsePos + Vector3.up * 0.95f;
+            var emoteFx = VfxPlayer.Play(emotePath, emotePos, Quaternion.identity);
+            if (emoteFx != null)
+            {
+                emoteFx.Scale = 0.92f;
+                emoteFx.SetSequence(0);
+            }
+
+            if (disrespect)
+                views?.PlayPositionalSound(DisrespectTauntSound, horsePos, 1f, subjectId, 0.95f);
+
+            horses.Add(new HorseActor
+            {
+                SubjectUnitId = subjectId,
+                ModelFx = modelFx,
+                EmoteFx = emoteFx,
+                Remaining = DuelState.IntroDuration - DuelState.IntroHorseCueElapsed + 0.15f,
+            });
+        }
+
+        static void SpawnTrainedAssassin(UnitViews views, Unit victim, Vector3 victimPos, GameObject assassinPrefab)
+        {
+            ClearAssassin();
+            Vector3 victimForward = victim != null && victim.Facing.LengthSquared() > 1e-4f
+                ? new Vector3(victim.Facing.X, 0f, victim.Facing.Y).normalized
+                : (victim != null && victim.Team == 1 ? Vector3.left : Vector3.right);
+
+            // Ambush directly BEHIND the victim's back, facing straight forward into their back!
+            Vector3 spawnPos = victimPos - victimForward * 1.18f;
+            spawnPos.y = WorldScale.GroundY(spawnPos.x, spawnPos.z);
+            Vector3 strikeDir = victimForward;
+            Quaternion rot = Quaternion.LookRotation(strikeDir, Vector3.up);
+
+            // Crisp stealth arrival smoke burst behind the victim.
+            var appearSmoke = VfxPlayer.Play(SmokePoofEffect, spawnPos + Vector3.up * 0.85f, Quaternion.identity);
+            if (appearSmoke != null) appearSmoke.SetUniformScale(0.90f);
+
+            GameObject go = null;
+            Animation anim = null;
+            Bodygroups bg = null;
+            if (assassinPrefab != null)
+            {
+                go = Object.Instantiate(assassinPrefab, spawnPos, rot);
+                go.name = "DuelTrainedAssassin";
+                go.hideFlags = HideFlags.DontSave;
+
+                var renderers = go.GetComponentsInChildren<Renderer>(true);
+                bg = go.GetComponent<Bodygroups>() ?? go.AddComponent<Bodygroups>();
+                bg.Init(renderers);
+
+                anim = go.GetComponentInChildren<Animation>(true);
+                if (anim != null)
+                {
+                    anim.playAutomatically = false;
+                    anim.cullingType = AnimationCullingType.AlwaysAnimate;
+                    anim.Stop();
+                    if (anim["cqq"] is AnimationState st)
+                    {
+                        st.wrapMode = WrapMode.ClampForever;
+                        st.time = CqqHoldTime;
+                        st.speed = 0f;
+                        anim.Play("cqq");
+                        anim.Sample();
+                        bg.ApplyAt(st.clip, CqqHoldTime);
+                    }
+                    else if (anim.clip != null)
+                    {
+                        bg.ApplyAt(anim.clip, 0f);
+                    }
+                }
+            }
+
+            // Real Li Shuwen T voice line + crimson qi gathering at his fist behind the victim's back!
+            views?.PlayPositionalSound(AssassinVoiceSound, spawnPos, 1f, victim?.Id ?? -1, 1.0f);
+
+            Vector3 fistPos = spawnPos + Vector3.up * 1.12f + strikeDir * 0.42f;
+            var chargeOrbFx = VfxPlayer.Play(AbilityVisual.LiShuwenTCrimsonChargeEffect, fistPos, rot);
+            if (chargeOrbFx != null) chargeOrbFx.SetUniformScale(0.92f);
+
+            var chargeArcsFx = VfxPlayer.Play(AbilityVisual.LiShuwenTCrimsonArcsEffect, fistPos, rot);
+            if (chargeArcsFx != null)
+            {
+                chargeArcsFx.Scale = 0.56f;
+                chargeArcsFx.SetTint(CrimsonTint);
+                chargeArcsFx.SetSequence(0);
+            }
+
+            Transform headAnchor = go != null ? UnitViews.ResolveHeadBone(go.transform, Loadouts.LiShuwen) : null;
+            assassin = new AssassinActor
+            {
+                Go = go,
+                HeadAnchor = headAnchor,
+                HasHeadAnchor = headAnchor != null,
+                Anim = anim,
+                Bodygroups = bg,
+                ChargeOrbFx = chargeOrbFx,
+                ChargeArcsFx = chargeArcsFx,
+                Dir = strikeDir,
+                VictimPos = victimPos,
+                Struck = false,
+                Remaining = 2.60f,
+            };
+        }
+
+        static void TriggerAssassinKneeBreaker(UnitViews views, Unit victim, Vector3 victimPos)
+        {
+            Vector3 dir = assassin != null ? assassin.Dir : Vector3.right;
+            Vector3 strikeOrigin = assassin != null && assassin.Go != null
+                ? assassin.Go.transform.position
+                : victimPos - dir * 1.15f;
+            Quaternion rot = Quaternion.LookRotation(dir, Vector3.up);
+
+            if (assassin != null)
+            {
+                assassin.Struck = true;
+                assassin.Remaining = AssassinPostHitHold;
+                if (assassin.ChargeOrbFx != null)
+                {
+                    if (assassin.ChargeOrbFx.IsAlive) assassin.ChargeOrbFx.Destroy();
+                    assassin.ChargeOrbFx = null;
+                }
+                if (assassin.ChargeArcsFx != null)
+                {
+                    if (assassin.ChargeArcsFx.IsAlive) assassin.ChargeArcsFx.Destroy();
+                    assassin.ChargeArcsFx = null;
+                }
+                if (assassin.Anim != null && assassin.Anim["cqq"] is AnimationState st)
+                {
+                    st.time = CqqHoldTime;
+                    st.speed = (CqqBurstStart - CqqHoldTime) / CqqPostJabDelay;
+                    assassin.Anim.Play("cqq");
+                }
+                SpawnAssassinOverheadEmote(assassin, strikeOrigin);
+            }
+
+            // Exact close-range Li Shuwen T first punch jab ONLY (UnitViews.LiShuwenT CuePunchJab: crisp one-inch jab, no delayed blast wave).
+            Vector3 fistPos = strikeOrigin + Vector3.up * 1.28f + dir * 0.68f;
+            var rings = VfxPlayer.Play(AbilityVisual.LiShuwenTJabRingsEffect, fistPos, rot);
+            if (rings != null)
+            {
+                rings.Scale = 0.40f;
+                rings.SetTint(JabCrimsonTint);
+                rings.SetSequence(0);
+            }
+            VfxPlayer.Play(AbilityVisual.LiShuwenTJabFlashEffect, fistPos, rot);
+            VfxPlayer.Play(AbilityVisual.LiShuwenTJabFlashEffect, victimPos + Vector3.up * 0.95f, rot);
+
+            views?.PlayPositionalSound("LiShuwen/K-UW-FHit2", victimPos, 1f, victim?.Id ?? -1, 0.95f);
+            FollowCamera.Shake(5.5f, 0.16f);
+
+            // Dramatic fullscreen meme flash of Old Li Shuwen on knee-break impact!
+            GameHud.TriggerScreenFlash(new Color(0.95f, 0.14f, 0.14f, 0.28f), Color.clear, 0.35f);
+            GameHud.TriggerMemeFlash(AssassinMemeFlashPath, 0.72f);
+        }
+
+        static void SpawnTagInReturnBurst(Vector3 fromPos)
+        {
+            var fx = VfxPlayer.Play(ItemVisual.KaleidoscopeDepartMdx, fromPos, Quaternion.identity);
+            if (fx != null)
+            {
+                fx.Scale = 1.35f;
+                fx.Stop();
+            }
+        }
+
+        internal static void Update(Simulation world, bool active, float dt)
+        {
+            if (!active || world == null || !world.Rounds.Enabled || !world.Rounds.Duel.IsActive)
+            {
+                if (horses.Count > 0 || assassin != null || rainAudioGo != null) CleanupAll();
+                else DuelTomatoView.CleanupAll();
+                return;
+            }
+            UpdateSquashRainMusic(world, dt);
+            if (world.IsSimulationPaused) return;
+            DuelTomatoView.Update(world, dt);
+
+            for (int i = horses.Count - 1; i >= 0; i--)
+            {
+                var h = horses[i];
+                h.Remaining -= dt;
+                if (h.Remaining <= 0f)
+                {
+                    if (h.ModelFx != null && h.ModelFx.IsAlive) h.ModelFx.Destroy();
+                    if (h.EmoteFx != null && h.EmoteFx.IsAlive) h.EmoteFx.Destroy();
+                    horses.RemoveAt(i);
+                }
+            }
+
+            if (assassin != null)
+            {
+                assassin.Remaining -= dt;
+                if (assassin.Struck && assassin.Anim != null && assassin.Anim["cqq"] is AnimationState st)
+                {
+                    if (st.time >= CqqBurstStart) st.speed = 0f;
+                    assassin.Bodygroups?.ApplyAt(st.clip, st.time);
+                }
+                if (assassin.EmoteGo != null)
+                    UpdateAssassinOverheadEmote(assassin, dt);
+                if (assassin.Remaining <= 0f)
+                {
+                    Vector3 vanishPos = assassin.Go != null ? assassin.Go.transform.position : assassin.VictimPos;
+                    var poof = VfxPlayer.Play(SmokePoofEffect, vanishPos + Vector3.up * 0.9f, Quaternion.identity);
+                    if (poof != null) poof.SetUniformScale(0.95f);
+                    ClearAssassin();
+                }
+            }
+        }
+
+        static void SpawnAssassinOverheadEmote(AssassinActor a, Vector3 fallbackOrigin)
+        {
+            DestroyAssassinEmote(a);
+            var tex = Resources.Load<Texture2D>(AssassinMemeFlashPath);
+            if (tex == null) return;
+
+            var shader = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            if (shader == null) return;
+
+            var mat = new Material(shader) { name = "DuelAssassinOverheadEmoteMat", hideFlags = HideFlags.DontSave };
+            mat.mainTexture = tex;
+            mat.color = Color.white;
+            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
+            mat.renderQueue = 3100;
+
+            var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            quad.name = "DuelAssassinOverheadEmote";
+            quad.hideFlags = HideFlags.DontSave;
+            if (quad.TryGetComponent<Collider>(out var col)) Object.Destroy(col);
+            if (quad.TryGetComponent<MeshRenderer>(out var mr))
+            {
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+                mr.sharedMaterial = mat;
+            }
+
+            a.EmoteGo = quad;
+            a.EmoteMat = mat;
+            a.EmoteElapsed = 0f;
+            a.EmoteDuration = AssassinEmoteDuration;
+            a.EmoteGo.transform.position = ResolveAssassinEmoteOrigin(a, fallbackOrigin);
+            UpdateAssassinOverheadEmote(a, 0f);
+        }
+
+        static Vector3 ResolveAssassinEmoteOrigin(AssassinActor a, Vector3 fallbackOrigin)
+        {
+            if (a.HasHeadAnchor && a.HeadAnchor != null)
+                return a.HeadAnchor.position + Vector3.up * AssassinEmoteHeadOffsetY;
+            Vector3 rootPos = a.Go != null ? a.Go.transform.position : fallbackOrigin;
+            return rootPos + Vector3.up * AssassinEmoteFallbackOffsetY;
+        }
+
+        static void UpdateAssassinOverheadEmote(AssassinActor a, float dt)
+        {
+            if (a.EmoteGo == null) return;
+            a.EmoteElapsed += dt;
+            if (a.EmoteElapsed >= a.EmoteDuration)
+            {
+                DestroyAssassinEmote(a);
+                return;
+            }
+
+            float dur = Mathf.Max(0.01f, a.EmoteDuration);
+            float t = Mathf.Clamp01(a.EmoteElapsed / dur);
+
+            // Elastic pop-in matching Li Shuwen's F overhead emote, steady hold, crisp fade-out.
+            float scaleMult;
+            float alpha;
+            const float PopInEnd = 0.11f;
+            const float SettleEnd = 0.22f;
+            const float FadeOutWindow = 0.22f;
+            float timeLeft = dur - a.EmoteElapsed;
+
+            if (a.EmoteElapsed < PopInEnd)
+            {
+                float u = Mathf.SmoothStep(0f, 1f, a.EmoteElapsed / PopInEnd);
+                scaleMult = Mathf.Lerp(0.18f, 1.16f, u);
+                alpha = Mathf.Clamp01(a.EmoteElapsed / 0.06f);
+            }
+            else if (a.EmoteElapsed < SettleEnd)
+            {
+                float u = (a.EmoteElapsed - PopInEnd) / (SettleEnd - PopInEnd);
+                scaleMult = Mathf.Lerp(1.16f, 1.00f, u);
+                alpha = 1f;
+            }
+            else if (timeLeft < FadeOutWindow)
+            {
+                float u = Mathf.Clamp01(timeLeft / FadeOutWindow);
+                scaleMult = Mathf.Lerp(0.55f, 1.00f, u);
+                alpha = u;
+            }
+            else
+            {
+                scaleMult = 1.00f;
+                alpha = 1f;
+            }
+
+            Vector3 basePos = ResolveAssassinEmoteOrigin(a, a.VictimPos);
+            float lift = Mathf.SmoothStep(0f, AssassinEmoteFloatY, t);
+            a.EmoteGo.transform.position = basePos + Vector3.up * lift;
+
+            float worldSize = AssassinEmoteSize * scaleMult;
+            a.EmoteGo.transform.localScale = new Vector3(worldSize, worldSize, 1f);
+
+            var cam = HudChrome.MainCamera;
+            if (cam != null)
+                a.EmoteGo.transform.rotation = cam.transform.rotation;
+
+            if (a.EmoteMat != null)
+            {
+                var c = new Color(1f, 1f, 1f, alpha);
+                a.EmoteMat.color = c;
+                if (a.EmoteMat.HasProperty("_BaseColor")) a.EmoteMat.SetColor("_BaseColor", c);
+            }
+        }
+
+        static void DestroyAssassinEmote(AssassinActor a)
+        {
+            if (a == null) return;
+            if (a.EmoteGo != null) { Object.Destroy(a.EmoteGo); a.EmoteGo = null; }
+            if (a.EmoteMat != null) { Object.Destroy(a.EmoteMat); a.EmoteMat = null; }
+        }
+
+        static void ClearAssassin()
+        {
+            if (assassin == null) return;
+            if (assassin.ChargeOrbFx != null && assassin.ChargeOrbFx.IsAlive) assassin.ChargeOrbFx.Destroy();
+            if (assassin.ChargeArcsFx != null && assassin.ChargeArcsFx.IsAlive) assassin.ChargeArcsFx.Destroy();
+            DestroyAssassinEmote(assassin);
+            if (assassin.Go != null) Object.Destroy(assassin.Go);
+            assassin = null;
+        }
+
+        static void UpdateSquashRainMusic(Simulation world, float dt)
+        {
+            var duel = world.Rounds.Duel;
+            bool rainActive = duel.IsFighting && (duel.SquashRainRemaining0 > 0f || duel.SquashRainRemaining1 > 0f);
+            bool paused = world.IsSimulationPaused;
+
+            if (rainActive)
+            {
+                HookReload();
+                if (!rainAudioLoaded)
+                {
+                    rainAudioLoaded = true;
+                    rainAudioClip = Resources.Load<AudioClip>(SquashRainMusicPath);
+                }
+                if (rainAudioClip == null) return;
+
+                if (rainAudio == null)
+                {
+                    rainAudioGo = new GameObject("DuelSquashRainAudio");
+                    rainAudioGo.hideFlags = HideFlags.DontSave;
+                    rainAudio = rainAudioGo.AddComponent<AudioSource>();
+                    rainAudio.playOnAwake = false;
+                    rainAudio.spatialBlend = 0f;
+                    rainAudio.loop = true;
+                    rainAudio.clip = rainAudioClip;
+                }
+
+                if (paused)
+                {
+                    if (rainAudio.isPlaying)
+                    {
+                        rainAudio.Pause();
+                        rainAudioPaused = true;
+                    }
+                    return;
+                }
+
+                if (rainAudioPaused)
+                {
+                    rainAudioPaused = false;
+                    rainAudio.UnPause();
+                }
+                else if (!rainAudio.isPlaying)
+                {
+                    rainAudio.time = 0f;
+                    rainAudio.Play();
+                }
+
+                rainAudioFade = 1f;
+                rainAudio.volume = GameSettings.Current.SfxVolume * SquashRainMusicVolume * ViewClock.EnvironmentSfxScale;
+                return;
+            }
+
+            if (rainAudio == null) return;
+            if (paused)
+            {
+                if (rainAudio.isPlaying)
+                {
+                    rainAudio.Pause();
+                    rainAudioPaused = true;
+                }
+                return;
+            }
+            if (rainAudioPaused)
+            {
+                rainAudioPaused = false;
+                rainAudio.UnPause();
+            }
+
+            if (rainAudio.isPlaying && rainAudioFade > 0f)
+            {
+                rainAudioFade = Mathf.Max(0f, rainAudioFade - dt / SquashRainFadeOutSeconds);
+                rainAudio.volume = GameSettings.Current.SfxVolume * SquashRainMusicVolume * ViewClock.EnvironmentSfxScale * rainAudioFade;
+                if (rainAudioFade <= 0.001f)
+                    rainAudio.Stop();
+            }
+        }
+
+        static void CleanupSquashRainMusic()
+        {
+            if (rainAudio != null)
+            {
+                rainAudio.Stop();
+                rainAudio = null;
+            }
+            if (rainAudioGo != null)
+            {
+                Object.Destroy(rainAudioGo);
+                rainAudioGo = null;
+            }
+            rainAudioPaused = false;
+            rainAudioFade = 0f;
+        }
+
+        internal static void CleanupAll()
+        {
+            for (int i = 0; i < horses.Count; i++)
+            {
+                var h = horses[i];
+                if (h.ModelFx != null && h.ModelFx.IsAlive) h.ModelFx.Destroy();
+                if (h.EmoteFx != null && h.EmoteFx.IsAlive) h.EmoteFx.Destroy();
+            }
+            horses.Clear();
+            ClearAssassin();
+            CleanupSquashRainMusic();
+            DuelTomatoView.CleanupAll();
+        }
+
+        static void HookReload()
+        {
+            if (reloadHooked) return;
+            reloadHooked = true;
+            Application.quitting += CleanupAll;
+#if UNITY_EDITOR
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += CleanupAll;
+#endif
+        }
+    }
+}

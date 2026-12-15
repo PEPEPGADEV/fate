@@ -34,6 +34,8 @@ internal virtual bool NotifiesReactionOnComplete { get; }
 internal virtual bool PreservesMoveOnCast { get; }
 virtual float RangeHint { get; }
 virtual bool RequiresUnitTarget { get; }
+virtual string TargetMarkLabel { get; }
+virtual string TargetMarkStyleClass { get; }
 internal virtual bool TicksCooldownWhileDead { get; }
 internal virtual bool TicksOrdinaryCooldown { get; }
 virtual float UnitCastRange { get; }
@@ -80,6 +82,7 @@ virtual float CloseAlternateAimDistance(Unit caster)
 virtual float ConeAngleHintFor(Unit caster)
 virtual DamageKind DamageKindFor(Unit caster)
 internal virtual bool DeflectsClashingAttacks(Unit caster, DashState dash)
+virtual bool DisablesNightLightsActive(Unit owner)
 virtual int EffectiveCombatLevel(Unit caster)
 virtual float EffectiveCooldown(Unit caster)
 virtual bool ElectrifiesConductivePropsActive(Unit owner)
@@ -91,6 +94,7 @@ protected internal abstract void Execute(Simulation sim, Unit caster, CastTarget
 internal virtual void FollowAfterDashes(Simulation sim, Unit caster)
 internal virtual void ForceEndCombo(Simulation sim, Unit caster)
 virtual bool ForcesNightSkyActive(Unit owner)
+virtual void GetDisplayedCooldown(Simulation sim, Unit caster, out float remaining, out float total)
 internal virtual bool GrantsEnemyFogVisionActive(Unit caster)
 internal virtual bool GrantsFreePathingActive(Unit caster)
 internal virtual bool GrantsTrueSightInVision(Unit owner)
@@ -113,6 +117,7 @@ internal virtual bool IsHiddenFromMapActive(Unit caster)
 internal virtual bool IsHiddenSlot(Unit caster)
 virtual bool IsLocked(Simulation sim, Unit caster)
 virtual bool IsPassiveFor(Unit caster)
+virtual bool IsReadyFor(Simulation sim, Unit caster)
 virtual bool IsToggleOn(Unit caster)
 bool IsValidTarget(Simulation sim, Unit caster, CastTarget target)
 virtual bool IsolatesEnemyVisionActive(Unit owner, out float visionCap)
@@ -191,6 +196,7 @@ protected internal virtual bool TryInterceptOrder(Simulation sim, Unit caster, O
 internal virtual bool TryModifyVision(Unit owner, float baseRadius, out VisionProfile profile)
 internal virtual bool TryPreventLethalDamage(Simulation sim, Unit owner, Unit source, float remainingDamage)
 virtual float UnitCastRangeFor(Unit caster)
+virtual float UnitCastRangeFor(Simulation sim, Unit caster, Unit target)
 internal virtual float UnitHeight(Simulation sim, Unit owner, Unit unit)
 virtual bool UsableInBuyPhaseFor(Unit caster)
 internal virtual void ValidateSnapshotState(Unit caster)
@@ -203,9 +209,15 @@ internal virtual void WriteState(BinaryWriter w)
 const float AuctionDuration = 30f
 const int BidStep = 250
 const int MaxLots = 8
+const int PurpleMissBonusPerRound = 15
+const int RedMissBonusPerRound = 10
+static IReadOnlyList<ValueTuple<ItemId, BlackMarketTier>> DuelDirectCatalog { get; }
 static IReadOnlyList<BlackMarketTierInfo> TierDefinitions { get; }
+static int DuelDirectPrice(ItemId item)
 static bool IsLotItem(ItemId item)
+static bool TryGetDuelDirectTier(ItemId item, out BlackMarketTierInfo tierInfo)
 IReadOnlyList<BlackMarketLot> Lots { get; }
+int EffectiveTierChancePercent(BlackMarketTier tier)
 ```
 
 ### ClientOrderQueue
@@ -293,7 +305,7 @@ const string KawarimiKey = "item_kawarimi"
 const string LeiHengRelicKey = "item_lei_heng_relic"
 const string LiShuwenRelicKey = "item_li_shuwen_relic"
 const int MainSlotCount = 6
-const ItemId MaxItemId = ItemId.MegaShadowGuard
+const ItemId MaxItemId = ItemId.DuelTomato
 const float MegaShadowGuardCooldown = 25f
 const float MegaShadowGuardDefenseDuration = 4f
 const float MegaStrashilkaSquashPopDuration = 0.3f
@@ -427,6 +439,7 @@ static bool IsBaseShopItem(ItemId id)
 static bool IsBlackMarketExclusive(ItemId id)
 static bool IsBuyableAnywhere(ItemId id)
 static bool IsDroppable(ItemId id)
+static bool IsDuelExclusiveItem(ItemId id)
 static bool IsImmediate(ItemId id)
 static bool IsMegaItem(ItemId id)
 static bool IsProjectionForbidden(ItemId id)
@@ -492,10 +505,25 @@ static IReadOnlyList<int> Slots(string loadout)
 ### MapNavGrid
 ```csharp
 const float CliffSightHeight = 118f
+static readonly Vector2 DuelArenaCenter
+const float DuelArenaWalkRadius = 2688f
+const float DuelArenaWalkRadiusX = 3968f
+const float DuelArenaWalkRadiusY = 2688f
+static readonly Vector2 DuelLobby0Center
+static readonly Vector2 DuelLobby0MerchantCenter
+static readonly Vector2 DuelLobby0SealCenter
+static readonly Vector2 DuelLobby1Center
+static readonly Vector2 DuelLobby1MerchantCenter
+static readonly Vector2 DuelLobby1SealCenter
+const float DuelLobbyHalfSize = 960f
+const float DuelMerchantStallFrontOffset = 96f
+const float DuelMerchantStallHalfWidth = 256f
+const float DuelZoneGroundHeight = 256f
 const int HeaderSize = 40
 const int MaxMoveWaypoints = 64
 const int MaxProps = 512
 const float MaxStepHeight = 48f
+const byte MaxZoneId = 7
 const byte NavDashPassable = 8
 const byte NavRoad = 16
 const byte NavSightBlocked = 4
@@ -503,11 +531,25 @@ const byte NavTree = 2
 const byte NavWalkable = 1
 const int SmallObstacleMaxCells = 8
 const int SmallObstacleMaxSpan = 4
+static readonly Vector2 SnowArenaCenter
+const float SnowArenaGroundHeight = 256f
+const float SnowArenaWalkRadius = 1536f
 const byte ZoneAotk = 2
 const byte ZoneArena = 1
+const byte ZoneDuel = 5
+const byte ZoneDuelLobby0 = 6
+const byte ZoneDuelLobby1 = 7
 const byte ZoneOutside = 0
+const byte ZoneSnow = 4
 const byte ZoneUbw = 3
 static MapNavGrid Create(int width, int height, float cell, float originX, float originY, int heightWidth, int heightHeight, float heightCell, byte[] flags, byte[] zones, float[] heights)
+static Vector2 DuelLobbyCenter(int team)
+static Vector2 DuelLobbyMerchantCenter(int team)
+static Vector2 DuelLobbySealCenter(int team)
+static byte DuelLobbyZone(int team)
+static bool IsDuelZone(byte zoneId)
+static bool IsInsideDuelArena(float x, float y, float pad = 0f)
+static bool IsInsideDuelMerchantStall(int team, float x, float y)
 ReadOnlySpan<byte> Flags { get; }
 ReadOnlySpan<float> Heights { get; }
 int PropCount { get; }
@@ -583,6 +625,7 @@ virtual bool DisablesTeleport { get; }
 virtual bool Disarms { get; }
 virtual bool FakesDeathToEnemies { get; }
 virtual bool GrantsCamouflage { get; }
+virtual bool GrantsComboProtection { get; }
 virtual bool GrantsUncancelableInvisibility { get; }
 virtual bool IgnoresMoveSpeedSlows { get; }
 virtual float IncomingDamageAmpPercent { get; }
@@ -590,6 +633,7 @@ virtual float IncomingDamageReductionPercent { get; }
 virtual float IncomingHealingReductionPercent { get; }
 virtual bool InfiniteDuration { get; }
 virtual float IntelligenceBonus { get; }
+virtual bool IsolatesOwnerVision { get; }
 virtual float MagicResistanceBonus { get; }
 virtual float MoveSpeedAbsolute { get; }
 virtual float MoveSpeedBonus { get; }
@@ -629,6 +673,7 @@ virtual bool RevealsParentWithTrueSightToTeam(int viewerTeam)
 internal virtual bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
 internal virtual void StepPostCooldown(Simulation sim, Unit unit)
 virtual bool TryGetOverheadBadge(out string prefix, out int count, out int max)
+virtual bool TryGetPersonalTargetVisionMultiplier(Unit target, out float visionMultiplier)
 internal virtual void Write(BinaryWriter w)
 ```
 
@@ -739,7 +784,7 @@ readonly int UnitId
 
 ### SimEventKind
 ```csharp
-CastStart, CastExecute, DashEnd, Parry, Blink, DefenseBlocked, DefenseParried, DefensePierced, ItemUse, RelicAcquired, ItemEffect, HeroKilled, CastCancel, AttackClash, DashHit, AbilityCue, FakeHeroKilled, PropShocked, ItemBroken, GoldTransferred, ItemTransferred, ItemCombined
+CastStart, CastExecute, DashEnd, Parry, Blink, DefenseBlocked, DefenseParried, DefensePierced, ItemUse, RelicAcquired, ItemEffect, HeroKilled, CastCancel, AttackClash, DashHit, AbilityCue, FakeHeroKilled, PropShocked, ItemBroken, GoldTransferred, ItemTransferred, ItemCombined, DuelCue
 ```
 
 ### Simulation
@@ -780,6 +825,7 @@ internal static bool CanActForCast(Unit unit)
 internal static bool CanBufferOrder(Unit unit)
 internal static bool CanCancelDashOnCast(Unit unit)
 static bool CanUnitAct(Unit unit)
+internal static Vector2 ClampToDuelLobbyBox(int team, Vector2 point)
 internal static float? ContactDistance(DashParams p, Vector2 from, Vector2 to, Vector2 target, Vector2? fallbackForward = null)
 internal static float? ContactTime(Vector2 aFrom, Vector2 aTo, Vector2 bFrom, Vector2 bTo, float radius)
 internal static Vector2 DashPositionAt(Unit unit, float t, out int segmentIndex)
@@ -811,14 +857,19 @@ internal static bool TryStepEllipseEntry(float hitRadius, float forwardRadius, f
 internal static void WriteBufferedOrder(BinaryWriter w, Order o)
 internal static void WriteTargetIds(BinaryWriter w, IReadOnlyList<int> ids)
 bool AreConductivePropsElectrified { get; }
+bool AreNightLightsDisabled { get; }
 IReadOnlyList<DynamicMapProp> DynamicProps { get; }
 IReadOnlyList<ElectrifiedMapProp> ElectrifiedProps { get; }
 IReadOnlyList<SimEvent> Events { get; }
+bool IsEventBriefingPaused { get; }
 internal bool IsInRedirectedDamage { get; }
+bool IsNight { get; }
 bool IsNightForced { get; }
+bool IsSimulationPaused { get; }
 IReadOnlyList<Projectile> Projectiles { get; }
 IReadOnlyList<Unit> Units { get; }
 bool Wtf { get; set; }
+bool AcknowledgeEventBriefing(Unit hero)
 internal void ActivateVanishHide(Unit hero, VanishStepModifier vanish)
 Ability ActiveForm(Unit unit, int index)
 void AddHolyGrailShards(Unit hero, int amount)
@@ -838,8 +889,11 @@ internal int BatProjectilesInArc(Unit batter, Vector2 aimDirection, float radius
 internal Simulation.DamageAttributionScope BeginAbilityDamageScope(Unit owner, Ability ability)
 internal Simulation.DamageAttributionScope BeginAbilityDamageScope(Unit owner, int abilityIndex)
 internal Simulation.DamageAttributionScope BeginDamageScope(int code, bool fromMaster = false)
+bool BeginEventBriefing(RoundEventId eventId)
 DynamicMapProp BeginPropCarry(int propId, Unit owner)
 void BreakMapProp(int propId)
+bool BuyDuelBlackMarketItem(Unit hero, ItemId item)
+bool BuyDuelOffer(Unit hero, DuelMerchantOffer offer)
 bool BuyHeroRelic(Unit hero)
 bool BuyMasterSeal(Unit hero)
 bool BuyShopItem(Unit hero, ItemId id)
@@ -854,6 +908,7 @@ internal void CancelAbilityShadow(Unit unit)
 void CancelCast(Unit unit, bool startCooldown)
 internal void CancelHeroActiveState(Unit hero, bool cancelCastWithCooldown)
 internal Vector2 ClampBlink(Vector2 from, Vector2 desired)
+internal void ClearAllMasterDuelState()
 bool CombineItemSlots(Unit hero, int slotA, int slotB)
 void CompleteCast(Unit unit, bool notifyReaction = false)
 int ComputeGoldGain(Unit hero, int baseAmount)
@@ -865,11 +920,14 @@ bool DiscardItem(Unit hero, int slot)
 void Dispel(Unit target, bool strong, bool buffs = false, bool debuffs = true)
 internal void DisplaceUnit(Unit unit, Ability source = null)
 internal Unit EffectiveProjectileAttacker(Projectile p, Unit fallbackSource)
-void ElectrifyMapProp(int propId, Unit caster, float duration, float shockRange, float shockDamage, float shockStun, float shockIcd = 2f, float targetIcd = 1.4f)
+void ElectrifyMapProp(int propId, Unit caster, float duration, float shockRange, float shockDamage, float shockStun, float shockIcd = 2f, float targetIcd = 1.4f, float shockSlowPercent = 0f, float shockSlowDuration = 0f)
 internal void EmitEvent(int unitId, SimEventKind kind, int abilityIndex = -1, DashEnd dashEnd = DashEnd.Completed, Vector2 position = default, int secondaryId = -1)
 internal void EndDash(Unit unit, DashEnd reason)
 void EndRound(int winner, RoundEndReason reason = RoundEndReason.Forced)
 internal float EstimateHitDamage(Unit source, Unit target, float rawAmount, bool magical)
+internal bool ExecuteDuelSquashRain(Unit caster, int slot)
+internal bool ExecuteDuelTagIn(Unit ally, int slot)
+internal bool ExecuteDuelTomato(Unit caster, int slot, Vector2 point)
 internal void ExecuteReactionCharm(Unit parent, ReactionCharmModifier charm)
 Vector2 FindClearSpace(Unit unit, Vector2 desired)
 DynamicMapProp FindDynamicProp(int propId)
@@ -887,6 +945,7 @@ MapPropKind GetMapPropKind(int propId)
 Unit GetMaster(Unit unit)
 int GetMasterRefreshSealsCost(Unit hero)
 int GetMasterSealShopCost(Unit hero)
+Unit GetMasterTargetHero(Unit unit)
 int GetSellRefund(Unit hero, int slot, bool wholeStack = false)
 int GetShopItemStock(int team, ItemId id, out int maxStock, out float restockRemaining)
 Unit GetUnit(int id)
@@ -895,6 +954,7 @@ bool GiveBlackMarketLot(Unit hero, ItemId item)
 bool GiveHeroRelic(Unit hero)
 internal bool GrantProjectedItem(Unit hero, ItemId id)
 bool HasInteractivePropBatter()
+bool HasKiritsuguMaster(Unit hero)
 bool HasLenOrderCancel(Unit unit)
 bool HasLenStealth(Unit unit)
 bool HasModifierFogReveal(Unit target, int viewerTeam)
@@ -910,16 +970,22 @@ bool HasUpgradedLenStealth(Unit unit)
 float Heal(Unit target, float amount)
 bool HidesHud(Unit unit)
 internal void InterruptHeroForSupportTeleport(Unit hero)
+bool IsAbilityBlockedByDuelIntrusion(Unit unit, Ability ability)
+bool IsBenchedInDuel(Unit unit)
 bool IsCamouflagedFrom(Unit target, Unit viewer)
 bool IsCamouflagedFrom(Unit target, int viewerTeam)
 internal bool IsCounterBlocked(Unit attacker, Unit target)
 bool IsDirectOnlyFrom(Unit target, int attackerTeam)
+bool IsDuelDirectBlackMarketOpen(Unit hero)
+bool IsDuelistOwnMasterInDuel(Unit master)
 bool IsInBaseShop(Unit hero)
 bool IsInEnemyBase(Unit hero)
 bool IsInOwnBase(Unit hero)
+bool IsItemLockedInDuel(Unit unit, ItemSlot item)
 internal bool IsKnockbackBlocked(Unit target, Unit attacker = null)
 bool IsMapPropAtOrigin(int propId)
 bool IsMapPropAvailable(int propId)
+bool IsMasterAbilityLockedInDuel(Unit master, Ability ability)
 bool IsPhysicallyInOwnBase(Unit hero)
 bool IsPropElectrified(int propId)
 bool IsSlotVisible(Unit unit, int abilityIndex)
@@ -940,11 +1006,13 @@ internal Vector2 MasterHoldingOrigin(int slot, int team)
 internal void NotifyCastObservers(Unit caster, Ability ability)
 internal void NotifyCastStarted(Unit caster)
 internal void NotifyDefenseBlockedDamage(Unit target, DefenseModifier defense, float blockedDamage, bool parried, Ability attackerAbility = null, Unit attacker = null)
+internal void NotifyDuelMasterAbilityUsed(Unit casterMaster, MasterAbilityBase ability)
 internal void NotifyItemUsed(Unit caster, ItemId itemId = ItemId.None)
 internal bool NotifyProjectileLostClash(Projectile losing, Projectile winningProjectile, Unit winningDasher, float contactT)
 void OnRoundStart()
 internal bool ParryProjectile(Projectile p, int team, Vector2 normal, Unit parrier, Unit redirectTarget = null)
 bool PlaceBlackMarketBid(Unit hero, int lotIndex, int amount)
+bool PlaceDuelBet(Unit hero, int targetTeam, int amount)
 internal bool PredictDamageHit(Unit caster, Unit target, float amount, float preResistanceAmount = -1f, bool isDirect = true)
 internal bool ProjectileEngagesIgnoringHigherClash(Projectile p)
 Projectile ProjectileOf(Unit source, Ability ability)
@@ -970,8 +1038,10 @@ internal void ResetUnitTransientEventsAndProjectiles(Unit u)
 void ResolveBlackMarketAuction()
 DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition = null, bool isProjectile = false, float blockedDamage = 0f, Ability attackerAbility = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false)
 internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false, bool isItemAttack = false)
+internal Vector2 ResolveNearestInCurrentZone(Vector2 origin, Vector2 desired)
 void RestartRound()
 void RestoreTrainingUnits()
+internal void ReturnIntrudingDuelAlly(Unit ally)
 Vector2 SeenPosition(Unit attacker, Unit target)
 bool SelectBountyTarget(Unit unit, int targetUnitId)
 bool SelectRoundRule(Unit unit, int ruleId, int activationSeconds)
@@ -981,6 +1051,7 @@ void SetMasterLoadout(Unit master, string masterLoadout, bool refill = true)
 internal void SettleAfterFreePathing(Unit unit)
 internal Vector2 SettleOnNav(Vector2 pos, byte requiredZone = 0, ushort requiredComponent = 0)
 internal void SettleUnit(Unit unit)
+bool SkipDuelEventTimer()
 Unit Spawn(int team, Vector2 position, float maxHealth, float moveSpeed, string loadout = null)
 DynamicMapProp SpawnAirborneProp(Unit owner, MapPropKind kind, Vector2 position, float yawRad, float airDuration, float peakHeight, byte shieldLevel)
 Unit SpawnMaster(Unit hero, string masterLoadout)
@@ -989,17 +1060,20 @@ bool SpendHolyGrailShard(Unit hero, int boon)
 void StartBlackMarketAuction()
 internal void StartDash(Unit unit, Ability source, Vector2[] waypoints, float speed, DashParams p)
 void StartDash(Unit unit, Ability source, Vector2 destination, float speed, DashParams p, bool slowImmune = false)
+void StartDuelEventRound(bool showBriefing = true)
 void StartMatch(Vector2 team0Spawn, Vector2 team1Spawn, Vector2? captureZoneCenter = null, bool startRoundImmediately = true, float buyTime = 0f, IReadOnlyList<Vector2> captureZoneGrid = null, float zoneActivationDelay = 25f, uint? zoneRngSeed = null)
 void StartRound()
 void Step()
 internal bool StepChaseMove(Unit unit, Vector2 goal)
 internal bool StepFollowToward(Unit unit, Vector2 goal, float speed, float dt, out Vector2 moveDir, bool updateFacing = true)
 internal bool StepFollowToward(Unit unit, Vector2 goal, float speed, float dt, out Vector2 moveDir, ref bool hasCachedWaypoint, ref Vector2 cachedWaypoint, ref Vector2 cachedGoal, ref byte repathTicks, bool updateFacing = true)
+internal void StripDuelItems()
 internal void SummonStrashilkaHunter(Unit ownerHero, Unit mine, Unit victim)
 internal void SummonStrashilkaSquash(Unit ownerHero, Unit mine, Unit victim)
 internal bool SurvivedHit(Unit caster, Unit target, float preHitHealth, float finalDamage)
 bool SwapItemSlots(Unit hero, int fromSlot, int toSlot)
 internal void SyncAbilityDefense(Unit target, Ability source, int level, float angle)
+bool SyncEventBriefingRequiredMask(ulong connectedHumanMask)
 internal void SyncHistoryFrom(RemoteInterpolation remote, int ownUnitId)
 internal void SyncTimeScales()
 void SyncZelretchSword(Unit master)
@@ -1018,6 +1092,7 @@ bool TryFindSynthesisSlots(Unit hero, ItemId resultId, out int slotA, out int sl
 bool TryGetElectrifiedProp(int propId, out ElectrifiedMapProp entry)
 bool TryGetEnemyVisionIsolation(int team, out float visionCap)
 bool TryGetMapPropInfo(int propId, out MapPropKind kind, out Vector2 position, out float radius, out bool isAirborne)
+bool TryGetPersonalTargetVisionMultiplier(Unit viewer, Unit target, out float multiplier)
 bool TryGetResourceBar(Unit unit, out ResourceBarState state)
 bool TryGetSecondaryResourceBar(Unit unit, out ResourceBarState state)
 internal DefenseResult TryResolveAirbornePropShield(Unit target, int effectiveAttack, Unit attacker, Vector2 attackPosition, Vector2? targetPosition)
@@ -1179,10 +1254,14 @@ const float DraftHeroDuration = 30f
 const float DraftMasterDuration = 45f
 const string PlayerNamePrefKey = "Fbt.Lobby.PlayerName"
 static void ClearActiveNav(MapNavGrid nav)
+static int PackDummyConfig(bool infiniteHp, bool autoFace, bool autoHeal, TrainingLevelMode combatLevel, DummyDefenseMode mode, int defenseLevel, bool sector360)
 static void SetActiveNav(MapNavGrid nav)
+bool CanAdjustPreviewSpeed { get; }
+bool CanCommandForeignUnits { get; }
 bool CanPreview { get; }
 bool HasPendingSessionStart { get; }
 bool IsHostAuthority { get; }
+bool IsMultiplayerTestMode { get; }
 bool IsSessionActive { get; }
 bool IsSoloSandbox { get; }
 IReadOnlyList<LobbySlotInfo> LobbySlots { get; }
@@ -1196,7 +1275,10 @@ void Disconnect()
 bool IsUnitDisconnected(int unitId)
 bool Join(string address = "localhost")
 void QueueOrder(Order order, bool continuous = false, int commandUnitId = -1)
+void RequestAcknowledgeEventBriefing()
 void RequestBlackMarketBid(int lotIndex, int amount)
+void RequestBuyDuelBlackMarketItem(ItemId item)
+void RequestBuyDuelOffer(DuelMerchantOffer offer)
 void RequestBuyMasterSeal()
 void RequestBuyRelic()
 void RequestBuyShopItem(ItemId item)
@@ -1204,6 +1286,7 @@ void RequestCombineItems(int slotA, int slotB)
 void RequestDiscardItem(int slot)
 void RequestPickHero(string heroLoadout, bool lockIn)
 void RequestPickMaster(string masterLoadout, bool lockIn)
+void RequestPlaceDuelBet(int targetTeam, int amount)
 void RequestRefreshMasterSeals()
 void RequestRematch()
 void RequestReturnToDraft()
@@ -1212,10 +1295,12 @@ void RequestSelectRoundRule(int ruleId, int activationSeconds)
 void RequestSellItem(int slot, bool wholeStack = false)
 void RequestSetReady(bool ready)
 void RequestSetTeam(byte team)
+void RequestSetTestMode(bool enabled)
 void RequestSpendGrailBoon(int boon)
 void RequestStartDraft()
 void RequestStartImmediate()
 void RequestSwapItemSlots(int fromSlot, int toSlot)
+bool RequestTestAction(TestActionKind kind, int targetUnitId = -1, int arg0 = 0, int arg1 = 0, string strArg = "")
 void RequestToggleAbilityMode(int abilityIndex)
 void RequestToggleMasterPassive()
 void RequestTogglePause()
@@ -1229,6 +1314,7 @@ bool RunSoloTest(Func<Simulation, Unit, bool> action)
 bool SelectTestHero(int unitId)
 bool SendMapPing(MapPingKind kind, Vector2 simPos, int targetUnitId = -1)
 bool SetTestDummyEnabled(bool enabled)
+void SetTestWtf(bool enabled)
 bool SpawnTestAlly(string loadout, string masterLoadout = null)
 bool SpawnTestEnemy(string loadout, string masterLoadout = null)
 bool StartLobbyRoom()
@@ -1281,8 +1367,15 @@ const string KiritsuguDashEffect = "particles/main/masters/kiritsugu/kiritsugu_f
 const string KiritsuguHitEffect = "particles/main/masters/kiritsugu/kiritsugu_f/kiritsugu_hit_main.vpcf"
 const string KiritsuguMarkEffect = "particles/main/masters/kiritsugu/kiritsugu_f/phantom_assassin_mark_overhead.vpcf"
 const string LenCloneEffect = "particles/main/masters/len/len_f/len_clone.vpcf"
+const string LenCrystalNovaEffect = "war3mapimported/sb.mdx"
 const string LenDashEffect = "particles/main/masters/len/len_f/len_dash.vpcf"
 const string LenHitImpulseEffect = "particles/main/vfx/vfx_hit_impulse.vpcf"
+const string LenMirrorShatterEffect = "war3mapimported/deathanimve.mdx"
+const string LenSleepBubbleEffect = "war3mapimported/tx_paomo2.mdx"
+const string LenSleepCastEffect = "war3mapimported/tx_paomo2213.mdx"
+const string LenSleepHitEffect = "abilities/spells/undead/sleep/sleepspecialart.mdx"
+const string LenSleepMarkEffect = "abilities/spells/undead/sleep/sleeptarget.mdx"
+const string LenSleepOrbEffect = "war3mapimported/tx_paomo1.mdx"
 const string LenSweepEffect = "particles/main/masters/len/len_f/ursa_fury_sweep_right.vpcf"
 const string ParryEffect = "particles/main/vfx/parry/parry_ember.vpcf"
 const string RinShotEffect = "particles/main/masters/rin/rin_f/rin_projectile.vpcf"
@@ -1574,6 +1667,10 @@ void SetNightLampScale(float scale, float seconds = 1.5f)
 ```csharp
 const string ArenaZone = "arena"
 const float CityOccluderMarginUnits = 500f
+static readonly Rect DuelArenaOnlyWalkBounds
+const string DuelZone = "duel"
+static readonly Rect DuelZoneBounds
+static readonly Rect DuelZoneWalkBounds
 const float FadeHoldSeconds = 0.12f
 const float FadeInSpeed = 5.5f
 const float FadeOutSpeed = 10f
@@ -1584,10 +1681,14 @@ const float OccluderPadMeters = 0.12f
 const float RayMaxUnits = 12000f
 const float RaySkySkipCeilingUnits = 950f
 const float RayStepUnits = 24f
+const string SnowZone = "snow"
+static readonly Rect SnowZoneBounds
+static readonly Rect SnowZoneWalkBounds
 const float ViewInsetBottom = 260f
 const float ViewInsetSide = 420f
 const float ViewInsetTop = 300f
 const float ViewSoft = 320f
+static string ZoneNameForId(byte zoneId)
 Transform ArenaBase { get; }
 Transform CityDress { get; }
 MapMetadata Metadata { get; }
@@ -1653,6 +1754,7 @@ bool TryConsume(in SimEvent ev)
 
 ### ScoreboardPanel
 ```csharp
+internal bool IsBannerActive { get; }
 bool IsOpen { get; }
 void AttachVictoryActions(VisualElement root)
 bool Close()
@@ -1723,11 +1825,16 @@ void Stop()
 
 ### ViewClock
 ```csharp
-static void ApplyBulletTimeAudio(AudioSource primary, AudioSource secondary, AudioLowPassFilter lowPass, float unitTimeScale)
+static float EnvironmentMusicScale { get; }
+static float EnvironmentSfxScale { get; }
+static void ApplyBulletTimeAudio(AudioSource primary, AudioSource secondary, AudioLowPassFilter lowPass, float unitTimeScale, bool allowEnvironmentMuffle = true)
 static float EffectiveAudioPitch(float unitTimeScale)
-static float EffectiveLowPassCutoff(float unitTimeScale, out bool active)
+static float EffectiveEnvironmentLowPassCutoff()
+static float EffectiveLowPassCutoff(float unitTimeScale, out bool active, bool allowEnvironmentMuffle = true)
+static void ResetEnvironmentMuffle()
 static void ResetMapShaderClock()
 static float ScaledCrossFade(float baseFade, float unitTimeScale)
+static void StepEnvironmentMuffle(bool muffled, float dt)
 static void StepMapShaderClock(float deltaTime, float globalTimeScale, bool paused)
 ```
 

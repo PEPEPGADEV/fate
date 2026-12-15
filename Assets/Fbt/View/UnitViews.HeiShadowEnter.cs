@@ -7,18 +7,17 @@ namespace Fbt.View
     {
         sealed partial class HeiLoadoutView
         {
-            public int AirShadowEnterAfterimagesSpawned;
+            public int AirRCastAfterimagesSpawned;
 
             public bool TryGetDissolveVisual(Unit unit, out float alphaScale, out Color tint)
             {
-                if (HeiR.Of(unit) is HeiR r && r.ShadowEntering && r.ShadowFromW)
+                if (unit != null && unit.Casting is HeiR r && r.CastFromW)
                 {
-                    float p = HeiTalents.ShadowEnterDuration > 1e-4f
-                        ? 1f - Mathf.Clamp01(r.ShadowEnterRemaining / HeiTalents.ShadowEnterDuration)
-                        : 1f;
+                    float castTotal = Mathf.Max(0.05f, r.CastTimeFor(unit));
+                    float p = 1f - Mathf.Clamp01(unit.CastRemaining / castTotal);
                     float fadeT = SmoothStep01((p - 0.10f) / 0.90f);
                     float tintT = SmoothStep01(p / 0.65f);
-                    alphaScale = Mathf.Lerp(1f, 0.08f, fadeT);
+                    alphaScale = Mathf.Lerp(1f, r.IsShadowEntering(unit) ? 0.08f : 0.14f, fadeT);
                     tint = Color.Lerp(Color.white, new Color(0.10f, 0.24f, 0.44f, 1f), tintT);
                     return true;
                 }
@@ -30,8 +29,8 @@ namespace Fbt.View
 
         static void SyncHeiShadowEnterClip(Entry e, Unit unit, HeiR hrEnter)
         {
-            if (e?.Animation == null) return;
-            if (hrEnter.ShadowFromW)
+            if (e?.Animation == null || hrEnter == null) return;
+            if (hrEnter.CastFromW)
             {
                 string clip = e.Animation["spell_2"] != null ? "spell_2" : "spell_4";
                 if (e.Animation[clip] is AnimationState stAir)
@@ -71,14 +70,17 @@ namespace Fbt.View
 
         static void ApplyHeiShadowEnterPose(HeiPoseRig rig, Unit unit, Vector3 rRight, Vector3 rUp)
         {
-            if (!(HeiR.Of(unit) is HeiR hrSink) || !hrSink.ShadowEntering || rig?.Bip01 == null)
+            if (unit == null || !(unit.Casting is HeiR hr) || rig?.Bip01 == null)
+                return;
+            bool airCast = hr.CastFromW;
+            bool groundShadowSink = !airCast && hr.IsShadowEntering(unit);
+            if (!airCast && !groundShadowSink)
                 return;
 
-            float p = HeiTalents.ShadowEnterDuration > 1e-4f
-                ? 1f - Mathf.Clamp01(hrSink.ShadowEnterRemaining / HeiTalents.ShadowEnterDuration)
-                : 1f;
+            float castTotal = Mathf.Max(0.05f, hr.CastTimeFor(unit));
+            float p = 1f - Mathf.Clamp01(unit.CastRemaining / castTotal);
 
-            if (hrSink.ShadowFromW)
+            if (airCast)
             {
                 // Mid-air W dissolve: weightless suspended silhouette — arched back, tucked knees, coat flaring in shadow updraft.
                 float liftT = SmoothStep01(p / 0.42f);
@@ -99,6 +101,7 @@ namespace Fbt.View
                 return;
             }
 
+            // Ground 4+ shadow infiltration: crouch and sink cleanly straight into the shadow on the ground.
             float crouchT = SmoothStep01(p / 0.34f);
             float sinkT = SmoothStep01((p - 0.22f) / 0.78f);
             float sinkMeters = 1.55f * sinkT * sinkT;
@@ -121,17 +124,16 @@ namespace Fbt.View
         void StepHeiShadowEnterFx(Entry e, HeiLoadoutView hv, Unit unit, HeiR r)
         {
             float dtEnter = frameDt * Mathf.Max(0.05f, unit.TimeScale);
-            float p = HeiTalents.ShadowEnterDuration > 1e-4f
-                ? 1f - Mathf.Clamp01(r.ShadowEnterRemaining / HeiTalents.ShadowEnterDuration)
-                : 1f;
+            float castTotal = Mathf.Max(0.05f, r.CastTimeFor(unit));
+            float p = 1f - Mathf.Clamp01(unit.CastRemaining / castTotal);
 
-            if (r.ShadowFromW)
+            if (r.CastFromW)
             {
                 Vector3 center = e.Transform.position + Vector3.up * 0.98f;
                 int wantGhosts = p >= 0.62f ? 2 : (p >= 0.28f ? 1 : 0);
-                if (wantGhosts > hv.AirShadowEnterAfterimagesSpawned && e.ModelPrefab != null)
+                if (wantGhosts > hv.AirRCastAfterimagesSpawned && e.ModelPrefab != null)
                 {
-                    hv.AirShadowEnterAfterimagesSpawned = wantGhosts;
+                    hv.AirRCastAfterimagesSpawned = wantGhosts;
                     string clip = !string.IsNullOrEmpty(e.Clip) ? e.Clip : "spell_2";
                     float clipTime = e.Animation != null && e.Animation[clip] is AnimationState st ? st.time : 0.14f;
                     SpawnIkkiAfterimage(
@@ -154,14 +156,14 @@ namespace Fbt.View
                 hv.NextShadowEnterFxIn -= dtEnter;
                 if (hv.NextShadowEnterFxIn <= 0f)
                 {
-                    hv.NextShadowEnterFxIn = 0.042f;
+                    hv.NextShadowEnterFxIn = 0.045f;
                     float ang = p * 9.5f + Random.Range(-0.45f, 0.45f);
                     Vector3 rad = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
                     Vector3 tang = new Vector3(-rad.z, 0f, rad.x);
                     float orbitR = Mathf.Lerp(1.35f, 0.24f, p);
                     float yOff = Random.Range(-0.55f, 0.62f) * Mathf.Lerp(1.0f, 0.45f, p);
                     Vector3 wispPos = center + rad * orbitR + Vector3.up * yOff;
-                    Vector3 wispVel = (-rad * Random.Range(2.2f, 3.6f) + tang * Random.Range(1.4f, 2.6f) + Vector3.up * Random.Range(0.4f, 1.5f));
+                    Vector3 wispVel = -rad * Random.Range(2.2f, 3.6f) + tang * Random.Range(1.4f, 2.6f) + Vector3.up * Random.Range(0.4f, 1.5f);
                     SpawnHeiShadowWisp(wispPos, wispVel, scale: Random.Range(0.48f, 0.84f),
                         duration: Random.Range(0.22f, 0.34f), intensity: 0.84f + 0.34f * p);
 
@@ -201,9 +203,10 @@ namespace Fbt.View
         void HandleHeiShadowEnterStartCue(HeiLoadoutView hv, Entry e, Unit unit, HeiR r, in SimEvent ev, bool spotVisible, bool hidden)
         {
             hv.NextShadowEnterFxIn = 0.03f;
-            hv.AirShadowEnterAfterimagesSpawned = 0;
+            hv.AirRCastAfterimagesSpawned = 0;
 
-            bool inAir = r != null && r.ShadowFromW;
+            bool inAir = r != null && r.CastFromW;
+            float castDur = r != null ? r.CastTimeFor(unit) : HeiTalents.RedRCastTime;
             if (!hidden && e?.Animation != null)
             {
                 string clip = inAir && e.Animation["spell_2"] != null ? "spell_2" : "spell_4";
@@ -217,7 +220,7 @@ namespace Fbt.View
                     e.Bodygroups?.ApplyAt(stEnter.clip, startTime);
                     e.Clip = clip;
                     e.ActionBaseRate = inAir ? 0.28f : 0.85f;
-                    e.ActionRemaining = HeiTalents.ShadowEnterDuration + 0.12f;
+                    e.ActionRemaining = castDur + 0.12f;
                     e.PlayOutRate = -1f;
                 }
             }
@@ -227,7 +230,7 @@ namespace Fbt.View
             Vector3 ground = WorldScale.ToWorld(ev.Position);
             if (inAir)
             {
-                float hMeters = r.ShadowEnterHeight * WorldScale.MetersPerUnit;
+                float hMeters = r.CastAirHeight * WorldScale.MetersPerUnit;
                 Vector3 airCenter = ground + Vector3.up * (hMeters + 0.98f);
                 SpawnHeiQElectricSnap(airCenter, scale: 1.05f, duration: 0.24f);
                 if (EnsureHeiShadowAssets())
@@ -256,7 +259,7 @@ namespace Fbt.View
             if (EnsureHeiShadowAssets())
             {
                 SpawnHeiShadowGroundBurst(ground + Vector3.up * 0.05f, radius: 1.95f,
-                    duration: HeiTalents.ShadowEnterDuration + 0.14f, intensity: 1.05f);
+                    duration: castDur + 0.14f, intensity: 1.05f);
                 for (int i = 0; i < 5; i++)
                 {
                     float a = (i / 5f) * Mathf.PI * 2f + Random.Range(-0.25f, 0.25f);
@@ -277,7 +280,7 @@ namespace Fbt.View
             if (!spotVisible) return;
 
             Vector3 ground = WorldScale.ToWorld(ev.Position);
-            bool inAir = r != null && r.ShadowFromW;
+            bool inAir = r != null && r.ShadowEnteredFromW;
             if (inAir)
             {
                 float hMeters = r.ShadowEnterHeight * WorldScale.MetersPerUnit;

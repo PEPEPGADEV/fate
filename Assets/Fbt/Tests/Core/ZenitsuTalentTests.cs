@@ -383,7 +383,7 @@ namespace Fbt.Core.Tests
             float expectedPure = zenLight.Agility * 2.625f;
             Assert.AreEqual(2000f - expectedPure, enemyLight.Health, 0.05f, "Yellow 2 full Q deals Pure damage.");
 
-            // Full E with Yellow 2 passes straight through the building wall and carries a caught enemy across it.
+            // Full E with Yellow 2 passes straight through the building wall and drags caught enemy across it without air stun.
             var simE = new Simulation(isAuthority: true, nav: nav);
             var zenELight = simE.Spawn(0, nav.CellCenter(2, 2), 2000f, 350f, Loadouts.Zenitsu);
             var enemyELight = simE.Spawn(1, nav.CellCenter(4, 2), 2000f, 0f, Loadouts.Zenitsu);
@@ -391,10 +391,11 @@ namespace Fbt.Core.Tests
             ZenitsuD.Of(zenELight).StoredCharge = 3f;
             Assert.IsTrue(simE.Apply(zenELight, Order.Cast(3, new Vector2(1500f, zenELight.Position.Y))));
             Assert.AreEqual(DashTerrainMode.PassThroughAndSettle, zenELight.Dash.Params.TerrainMode);
-            for (int i = Ticks(1); i > 0 && zenELight.Dash != null; i--) simE.Step();
+            for (int i = Ticks(1.5); i > 0 && zenELight.Dash != null; i--) simE.Step();
             Assert.Greater(zenELight.Position.X, 8f * nav.Cell, "Yellow 2 E must pass through the building wall.");
             Assert.Greater(enemyELight.Position.X, 8f * nav.Cell, "Yellow 2 full E must drag caught enemy through the wall.");
             Assert.IsTrue(ZenitsuE.Of(zenELight).Airborne);
+            Assert.IsFalse(enemyELight.IsStunned, "Airborne E must not stun before landing");
 
             // Close T passes through obstacles by default even WITHOUT Yellow 2.
             var zenCloseT = sim.Spawn(0, nav.CellCenter(4, 2), 2000f, 350f, Loadouts.Zenitsu);
@@ -564,20 +565,21 @@ namespace Fbt.Core.Tests
             var rTarget = sim.Spawn(1, Vector2.Lerp(hit1, end2, 0.4f), 4000f, 0f, Loadouts.Zenitsu);
             Assert.IsTrue(sim.Apply(zenR, Order.CastVector(7, wallAim, bounceAngle)));
             Assert.AreEqual(2, zenR.Dash.Waypoints.Length);
-            Run(sim, 3.5);
+            Run(sim, 4.0);
             Assert.AreEqual(ThunderLaunchStage.None, ZenitsuR.Of(zenR).Stage);
             Assert.GreaterOrEqual(ZenitsuR.Of(zenR).HitTargets.Count, 2, "Vector R must land approach and final dash on leg 2 target.");
             Assert.Less(rTarget.Health, 3750f);
 
-            // Vector E hitting an enemy on Leg 1 drags them around the wall bounce to end of Leg 2 and lifts them!
+            // Vector E hitting an enemy on Leg 1 drags them around the wall bounce to end of Leg 2 and lifts them without air stun!
             var zenE = sim.Spawn(0, nav.CellCenter(14, 16), 2000f, 350f, Loadouts.Zenitsu);
             Unlock(sim, zenE, ZenitsuTalents.RicochetFlash);
             ZenitsuD.Of(zenE).StoredCharge = 3.9f;
             var eTarget = sim.Spawn(1, nav.CellCenter(18, 16), 4000f, 0f, Loadouts.Zenitsu);
             Assert.IsTrue(sim.Apply(zenE, Order.CastVector(3, wallAim, bounceAngle)));
             Assert.AreEqual(2, zenE.Dash.Waypoints.Length);
-            for (int i = Ticks(1.5); i > 0 && zenE.Dash != null; i--) sim.Step();
+            for (int i = Ticks(2.0); i > 0 && zenE.Dash != null; i--) sim.Step();
             Assert.IsTrue(ZenitsuE.Of(zenE).Airborne, "Vector full E must lift enemy caught before bounce.");
+            Assert.IsFalse(eTarget.IsStunned, "Vector full E must not stun enemy while airborne.");
             Assert.Greater(eTarget.Position.Y, zenE.Position.Y - 10f);
             Assert.Greater(eTarget.Position.Y, nav.CellCenter(18, 16).Y + 400f, "Enemy must be dragged along the bounced leg 2.");
         }

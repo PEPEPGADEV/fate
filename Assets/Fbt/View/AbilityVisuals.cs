@@ -238,6 +238,7 @@ namespace Fbt.View
                 Core.HeiFAirVolley _ => HeiFAirVolley,
                 Core.HeiR _ => HeiR,
                 Core.HeiT _ => HeiT,
+                Core.HeiTAirDrop _ => HeiTAirDrop,
                 Core.HeiCombo _ => HeiCombo,
                 Core.HeiDaggerNetwork _ => HeiDaggerNetworkVis,
                 Core.BillyQ _ => BillyQ,
@@ -289,6 +290,8 @@ namespace Fbt.View
                 LenDream _ => LenF,
                 LenCatDash _ => LenCatDashVis,
                 LenSwap _ => LenSwapVis,
+                LenSleepOrb _ => LenUpgradedR,
+                LenSnowstorm _ => LenUpgradedR2,
                 ShiroSwordBarrage _ => ShiroF,
                 ShiroProjection _ => ShiroProjectionVis,
                 _ => null,
@@ -318,8 +321,6 @@ namespace Fbt.View
                 return BillyDActive;
             if (ability is Core.HeiD && Core.HeiTalents.HasFakeDeath(caster))
                 return HeiDActive;
-            if (ability is Core.HeiR hr && hr.ShadowActive)
-                return HeiRShadowExit;
             return For(ability, caster != null && CombatBoostModifier.Of(caster) != null);
         }
 

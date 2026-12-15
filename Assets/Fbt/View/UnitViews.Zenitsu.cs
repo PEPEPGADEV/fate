@@ -471,7 +471,10 @@ namespace Fbt.View
             var zk = EnsureZenitsu(e);
             for (int i = 0; i < lightningPool.Count; i++)
                 if ((lightningOwners[i] == unit.Id || lightningOwners[i] < 0) && lightningPool[i] != null && lightningPool[i].isPlaying)
-                    ViewClock.ApplyBulletTimeAudio(lightningPool[i], null, lightningLowPassPool[i], unit.TimeScale);
+                {
+                    bool bypass = i < lightningBypassMuffle.Count && lightningBypassMuffle[i];
+                    ViewClock.ApplyBulletTimeAudio(lightningPool[i], null, lightningLowPassPool[i], unit.TimeScale, allowEnvironmentMuffle: !bypass);
+                }
             const string root = "particles/main/heroes/zenitsu/";
             bool pulsing = !hidden && unit.IsAlive && unit.Casting == g && g.LastPulseTick >= 0;
             SyncLoopEffect(ref zk.ComboPulse, pulsing, root + "zenitsu_shared/4261000_seal.vpcf",

@@ -137,6 +137,8 @@ namespace Fbt.View
             DestroyRuntimeObj(ref heiShadowHostHaloMat);
             DestroyRuntimeObj(ref heiShadowHostMarkTex);
             DestroyRuntimeObj(ref heiShadowHostHaloTex);
+            DestroyRuntimeObj(ref heiShadowElectrifyRingTex);
+            DestroyRuntimeObj(ref heiShadowPullRingTex);
         }
 
         void ClearHeiShadowPieces()
@@ -792,6 +794,121 @@ namespace Fbt.View
         static Material heiShadowHostMarkMat;
         static Texture2D heiShadowHostHaloTex;
         static Material heiShadowHostHaloMat;
+        static Texture2D heiShadowElectrifyRingTex;
+        static Texture2D heiShadowPullRingTex;
+
+        const float HeiShadowRangeRingDecalHeight = 4.6f;
+
+        static bool EnsureHeiShadowRangeRingTextures()
+        {
+            if (heiShadowElectrifyRingTex == null)
+                heiShadowElectrifyRingTex = BuildHeiShadowElectrifyRingTexture(512);
+            if (heiShadowPullRingTex == null)
+                heiShadowPullRingTex = BuildHeiShadowPullRingTexture(512);
+            return heiShadowElectrifyRingTex != null && heiShadowPullRingTex != null;
+        }
+
+        // Crisp 512x512 solid electric ring for 5-bolt Shadow R conductive prop electrify radius (750 u).
+        static Texture2D BuildHeiShadowElectrifyRingTexture(int size)
+        {
+            var px = new Color[size * size];
+            const float sectorStep = Mathf.PI * 0.25f; // 8 directional ticks
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float u = (x + 0.5f) / size * 2f - 1f;
+                float v = (y + 0.5f) / size * 2f - 1f;
+                float r = Mathf.Sqrt(u * u + v * v);
+                if (r >= 0.996f) { px[y * size + x] = Color.clear; continue; }
+
+                float ang = Mathf.Atan2(v, u);
+                float edgeClip = 1f - SmoothRange(0.968f, 0.996f, r);
+                float rimDist = Mathf.Abs(r - GroundIndicatorRimNorm);
+                float rimCore = 1f - SmoothRange(0.0055f, 0.0115f, rimDist);
+                float rimHalo = Mathf.Exp(-Mathf.Pow(rimDist / 0.022f, 2f)) * 0.44f;
+                float innerEcho = Mathf.Exp(-Mathf.Pow((r - 0.896f) / 0.0065f, 2f)) * 0.30f;
+
+                float wrapped = Mathf.Repeat(ang + sectorStep * 0.5f, sectorStep) - sectorStep * 0.5f;
+                float tickAng = 1f - SmoothRange(0.0055f, 0.0115f, Mathf.Abs(wrapped) * r);
+                float tickRad = SmoothRange(0.880f, 0.890f, r) * (1f - SmoothRange(GroundIndicatorRimNorm, GroundIndicatorRimNorm + 0.008f, r));
+                float ticks = tickAng * tickRad * 0.88f;
+
+                float insideMask = 1f - SmoothRange(GroundIndicatorRimNorm - 0.006f, GroundIndicatorRimNorm + 0.005f, r);
+                float edgeWash = SmoothRange(0.810f, GroundIndicatorRimNorm, r) * insideMask * 0.13f;
+
+                float alpha = Mathf.Clamp01(Mathf.Max(edgeWash, Mathf.Max(rimCore, Mathf.Max(rimHalo, Mathf.Max(innerEcho, ticks)))) * edgeClip);
+                px[y * size + x] = new Color(1f, 1f, 1f, alpha);
+            }
+            return CreateDecalTexture("HeiShadowElectrifyRing", size, px);
+        }
+
+        // Crisp 512x512 48-dash magnetic pull ring with 8 inward chevrons for 5-bolt Shadow R prop pull radius (1500 u).
+        static Texture2D BuildHeiShadowPullRingTexture(int size)
+        {
+            const float dashCount = 48f;
+            const float chevronStep = Mathf.PI * 0.25f; // 8 inward chevrons
+            var px = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float u = (x + 0.5f) / size * 2f - 1f;
+                float v = (y + 0.5f) / size * 2f - 1f;
+                float r = Mathf.Sqrt(u * u + v * v);
+                if (r >= 0.996f) { px[y * size + x] = Color.clear; continue; }
+
+                float ang = Mathf.Atan2(v, u);
+                float edgeClip = 1f - SmoothRange(0.968f, 0.996f, r);
+                float dashMask = SmoothRange(-0.18f, 0.12f, Mathf.Cos(ang * dashCount));
+
+                float rimDist = Mathf.Abs(r - GroundIndicatorRimNorm);
+                float rimCore = (1f - SmoothRange(0.0042f, 0.0088f, rimDist)) * dashMask;
+                float rimHalo = Mathf.Exp(-Mathf.Pow(rimDist / 0.015f, 2f)) * (0.07f + 0.34f * dashMask);
+
+                // Inward-pointing V chevrons anchored just inside the perimeter to communicate pull direction.
+                float localAng = Mathf.Repeat(ang + chevronStep * 0.5f, chevronStep) - chevronStep * 0.5f;
+                float chevDist = Mathf.Abs(Mathf.Abs(localAng) * r - (r - 0.878f) * 0.85f);
+                float chevLine = 1f - SmoothRange(0.0038f, 0.0080f, chevDist);
+                float chevRad = SmoothRange(0.874f, 0.882f, r) * (1f - SmoothRange(0.908f, 0.916f, r));
+                float chevrons = chevLine * chevRad * 0.90f;
+
+                float alpha = Mathf.Clamp01(Mathf.Max(rimCore, Mathf.Max(rimHalo, chevrons)) * edgeClip);
+                px[y * size + x] = new Color(1f, 1f, 1f, alpha);
+            }
+            return CreateDecalTexture("HeiShadowPullRing", size, px);
+        }
+
+        void PushHeiShadowRangeRingDecal(Vector3 groundCenter, float simRadius, Texture2D tex,
+            Color baseTint, Color glowTint, float yawDeg, float height = HeiShadowRangeRingDecalHeight)
+        {
+            if (tex == null || simRadius <= 1e-3f) return;
+            float diameter = SimRadiusToDecalDiameter(simRadius);
+            if (baseTint.a > 0.002f)
+            {
+                groundDecalDrawList.Add(new HoverOutlineRenderFeature.GroundDecalEntry
+                {
+                    Center = groundCenter,
+                    Diameter = diameter,
+                    Height = height,
+                    YawDeg = yawDeg,
+                    Texture = tex,
+                    Tint = baseTint,
+                    Additive = false,
+                });
+            }
+            if (glowTint.a > 0.002f)
+            {
+                groundDecalDrawList.Add(new HoverOutlineRenderFeature.GroundDecalEntry
+                {
+                    Center = groundCenter,
+                    Diameter = diameter,
+                    Height = height,
+                    YawDeg = yawDeg,
+                    Texture = tex,
+                    Tint = glowTint,
+                    Additive = true,
+                });
+            }
+        }
 
         static Texture2D GetHeiShadowHostMarkTexture()
         {
@@ -814,7 +931,6 @@ namespace Fbt.View
                     float ax = Mathf.Abs(nx);
                     float r = Mathf.Sqrt(nx * nx + ny * ny);
 
-                    // Smooth pointed Contractor mask silhouette (BK-201 inspired tapered oval, continuous at ny=0).
                     float chinT = Mathf.Clamp01(-ny / 0.80f);
                     float maskW = Mathf.Lerp(0.60f, 0.24f, chinT * chinT * (3f - 2f * chinT));
                     float mx = nx / maskW;
@@ -824,18 +940,15 @@ namespace Fbt.View
                     float maskFill = Mathf.Clamp01((-maskD) * 28f);
                     float maskRim = Mathf.Clamp01((0.11f - Mathf.Abs(maskD)) * 22f);
 
-                    // Sleek, sharp slanted BK-201 eye slits.
                     float eyeY = ny - (0.09f + ax * 0.22f);
                     float eyeX = (ax - 0.24f) / 0.19f;
                     float eyeD = Mathf.Sqrt(eyeX * eyeX + (eyeY / 0.042f) * (eyeY / 0.042f)) - 1f;
                     float eyeMask = Mathf.Clamp01((-eyeD) * 20f);
 
-                    // Sharp electric-cyan lightning bolt sigil on upper center of mask.
                     float boltDx = ny > 0.42f ? Mathf.Abs(nx - (ny - 0.54f) * 0.42f)
                         : (ny > 0.22f ? Mathf.Abs(nx + (ny - 0.34f) * 0.52f) : 1f);
                     float bolt = ny > 0.21f && ny < 0.72f ? Mathf.Clamp01((0.052f - boltDx) * 32f) * maskFill : 0f;
 
-                    // Outer dark-cyan framing crescent seal.
                     float ring = Mathf.Clamp01((0.055f - Mathf.Abs(r - 0.87f)) * 28f);
                     float notch = Mathf.Clamp01((ax - 0.16f) * 14f);
                     ring *= Mathf.Lerp(0.25f, 1f, notch);
@@ -1045,9 +1158,9 @@ namespace Fbt.View
                 rig.HaloTransform.rotation = billRot * Quaternion.Euler(0f, 0f, rig.Phase * 78f);
                 rig.HaloTransform.localScale = Vector3.one * (1.30f * popScale * (1.04f - 0.05f * Mathf.Sin(rig.Phase * 5.2f)));
             }
+            float gy = WorldScale.GroundY(hostPos.x, hostPos.z);
             if (rig.GroundTransform != null && rig.GroundRenderer != null)
             {
-                float gy = WorldScale.GroundY(hostPos.x, hostPos.z);
                 rig.GroundTransform.position = new Vector3(hostPos.x, gy + 0.045f, hostPos.z);
                 rig.GroundTransform.rotation = Quaternion.identity;
                 rig.GroundTransform.localScale = Vector3.one * (2.15f * popScale);
@@ -1056,6 +1169,31 @@ namespace Fbt.View
                 rig.GroundBlock.SetFloat(IdHeiShadowPhase, rig.Phase);
                 rig.GroundBlock.SetFloat(IdHeiShadowSeed, 1.37f);
                 rig.GroundRenderer.SetPropertyBlock(rig.GroundBlock);
+            }
+
+            // On 5-bolt Shadow R, show Hei's owner both release radii around the host:
+            // inner 750 u conductive prop electrify zone (solid electric cyan) and outer 1500 u electrified prop pull zone (dashed 5-bolt gold).
+            if (ownHeroUnit && r.ShadowLightningStacks >= 5 && EnsureHeiShadowRangeRingTextures())
+            {
+                Vector3 hostGround = new Vector3(hostPos.x, gy, hostPos.z);
+                float ringPulse = 0.88f + 0.12f * Mathf.Sin(rig.Phase * 4.4f);
+                float alphaFade = popT;
+
+                PushHeiShadowRangeRingDecal(
+                    hostGround,
+                    HeiTalents.RedR5ElectrifyRadius,
+                    heiShadowElectrifyRingTex,
+                    baseTint: new Color(0.03f, 0.16f, 0.24f, 0.44f * alphaFade),
+                    glowTint: new Color(0.26f, 0.92f, 1.00f, 0.90f * ringPulse * alphaFade),
+                    yawDeg: (rig.Phase * 7.5f) % 360f);
+
+                PushHeiShadowRangeRingDecal(
+                    hostGround,
+                    HeiTalents.RedR5PullRadius,
+                    heiShadowPullRingTex,
+                    baseTint: new Color(0.20f, 0.13f, 0.03f, 0.40f * alphaFade),
+                    glowTint: new Color(1.00f, 0.84f, 0.30f, 0.84f * ringPulse * alphaFade),
+                    yawDeg: (-rig.Phase * 5.0f) % 360f);
             }
         }
     }

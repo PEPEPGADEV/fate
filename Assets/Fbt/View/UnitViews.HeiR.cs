@@ -132,39 +132,58 @@ namespace Fbt.View
             heiShadowHasteGhosts[unit.Id] = st;
         }
 
+        void SyncHeiRMarkedEnemyHighlights(Unit heiUnit)
+        {
+            if (heiUnit == null) return;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var targetEntry = entries[i];
+                var u = targetEntry.CurrentUnit;
+                if (u == null || !u.IsAlive || u.Team == heiUnit.Team
+                    || targetEntry.HiddenByFog || targetEntry.MeshHidden || targetEntry.Renderers == null)
+                    continue;
+                var mark = HeiRMarkModifier.Of(u, heiUnit);
+                if (mark == null) continue;
+                float pulse = 0.68f + 0.32f * Mathf.Sin(heiComboAmbientTime * 5.2f + u.Id * 1.1f);
+                float intensity = Mathf.Lerp(0.48f, 0.85f, mark.Stacks / 5f) * pulse;
+                statusDrawList.Add(new HoverOutlineRenderFeature.StatusDrawEntry
+                {
+                    Renderers = targetEntry.Renderers,
+                    Skip = targetEntry.Ring,
+                    Fill = new Color(0.08f, 0.46f, 1.00f, 0.045f * intensity),
+                    Rim = new Color(0.32f, 0.92f, 1.00f, 0.76f * intensity),
+                    RimPower = 2.8f,
+                });
+            }
+        }
+
         void SyncHeiRDomain(Entry e, HeiLoadoutView hv, Unit unit, bool ownHeroUnit)
         {
             StepHeiShadowExitHasteAfterimages(e, unit);
+            SyncHeiRMarkedEnemyHighlights(unit);
 
             var r = HeiR.Of(unit);
             SyncHeiShadowHostMark(hv, unit, r, ownHeroUnit);
-            if (r != null && r.ShadowEntering)
-            {
-                HideHeiRDomainRig(hv);
-                bool visible = e?.Transform != null && (ownHeroUnit || (!e.HiddenByFog && !e.MeshHidden));
-                if (visible && !wasWorldPaused && EnsureHeiShadowAssets())
-                    StepHeiShadowEnterFx(e, hv, unit, r);
-                return;
-            }
-            if (r != null && r.ShadowActive)
-            {
-                HideHeiRDomainRig(hv);
-                SyncHeiShadowChargeVisuals(unit, r, ownHeroUnit);
-                return;
-            }
 
-            bool castingR = unit != null && unit.IsAlive && r != null && unit.Casting == r;
-            bool shadowBurstR = unit != null && unit.IsAlive && r != null && r.ShadowBursting;
-            bool stormActive = (unit != null && unit.IsAlive && r != null && r.Vanished) || shadowBurstR;
+            bool shadowEntering = unit != null && unit.IsAlive && r != null && r.IsShadowEntering(unit);
+            bool castingR = unit != null && unit.IsAlive && r != null && unit.Casting == r && !shadowEntering;
+            bool stormActive = unit != null && unit.IsAlive && r != null && r.Vanished;
             bool active = castingR || stormActive;
 
+            if (unit != null && unit.IsAlive && r != null && unit.Casting == r && (r.CastFromW || shadowEntering))
+            {
+                bool visibleEnter = e?.Transform != null && (ownHeroUnit || (!e.HiddenByFog && !e.MeshHidden));
+                if (visibleEnter && !wasWorldPaused && EnsureHeiShadowAssets())
+                    StepHeiShadowEnterFx(e, hv, unit, r);
+            }
+
             Vector3 centerWorld = hv.StormRig != null ? hv.StormRig.LastCenterWorld : Vector3.zero;
-            bool castTargetLocked = castingR && HeiTalents.HasPhantomStorm(unit)
+            bool castTargetLocked = castingR && r.CastIsTargeted
                 && unit.CastTarget.Unit is Unit lockTarget && lockTarget.IsAlive;
-            bool singleLock = (!shadowBurstR && stormActive && r.IsSingleTargetLock) || castTargetLocked;
-            float radiusM = shadowBurstR
-                ? HeiTalents.ShadowExitOriginRadius * WorldScale.MetersPerUnit
-                : (singleLock ? (stormActive ? 1.85f : 1.55f) : (r != null ? r.Radius * WorldScale.MetersPerUnit : 3.5f));
+            bool singleLock = (stormActive && r.IsSingleTargetLock) || castTargetLocked;
+            float radiusM = singleLock
+                ? (stormActive ? 1.85f : 1.55f)
+                : (r != null ? r.Radius * WorldScale.MetersPerUnit : 3.5f);
             bool spotVisible = false;
             if (active)
             {
@@ -206,7 +225,7 @@ namespace Fbt.View
             }
             else if (stormActive)
             {
-                targetIntensity = shadowBurstR ? 1.35f : 1.08f;
+                targetIntensity = 1.08f;
                 ringScale = 1.00f;
                 rig.LastCenterWorld = centerWorld;
                 rig.LastRadiusMeters = radiusM;
@@ -217,9 +236,9 @@ namespace Fbt.View
                 radiusM = rig.LastRadiusMeters;
             }
 
-            float fadeRate = shadowBurstR ? 18.0f : (active ? 8.5f : 4.2f);
+            float fadeRate = active ? 8.5f : 4.2f;
             rig.Intensity = Mathf.MoveTowards(rig.Intensity, targetIntensity, dt * fadeRate);
-            float spinRate = shadowBurstR ? 2.15f * 1.35f * speedMult : (stormActive ? 2.15f * speedMult : 1.10f);
+            float spinRate = stormActive ? 2.15f * speedMult : 1.10f;
             rig.Phase += dt * spinRate;
 
             if (rig.Intensity <= 0.005f)
@@ -237,7 +256,7 @@ namespace Fbt.View
             {
                 float discDiam = drawRadius * 2.16f;
                 rig.GroundRenderer.transform.localScale = new Vector3(discDiam, 1f, discDiam);
-                rig.GroundBlock.SetFloat(IdHeiShadowIntensity, rig.Intensity * (shadowBurstR ? 1.10f : (stormActive ? 0.96f : 0.72f)));
+                rig.GroundBlock.SetFloat(IdHeiShadowIntensity, rig.Intensity * (stormActive ? 0.96f : 0.72f));
                 rig.GroundBlock.SetFloat(IdHeiShadowProgress, 0f);
                 rig.GroundBlock.SetFloat(IdHeiShadowPhase, rig.Phase);
                 rig.GroundBlock.SetFloat(IdHeiShadowSeed, 2.7f);
@@ -248,20 +267,24 @@ namespace Fbt.View
 
             if (rig.TargetTether != null)
             {
+                bool drawTether = false;
                 if (castTargetLocked && e?.Transform != null && !e.HiddenByFog && !e.MeshHidden)
                 {
                     Vector3 from = e.Transform.position + Vector3.up * 1.10f;
                     Vector3 to = centerWorld + Vector3.up * 1.02f;
-                    var cam = Camera.main;
-                    Vector3 camPos = cam != null ? cam.transform.position : to + new Vector3(0f, 12f, -10f);
-                    int tick = Mathf.FloorToInt(rig.Phase * 28f) + unit.Id * 7;
-                    PlaceElectricRibbon(rig.TargetTether, from, to, Mathf.Lerp(0.38f, 0.68f, castFrac), camPos, pullTowardCam: 0.14f, lengthPad: 1.20f);
-                    ApplyElectricBlock(rig.TargetTether, 2f, 4f, (tick * 3) & 7, (tick & 1) != 0, 1.10f + 0.95f * castFrac, HeiElecArcOuter, HeiElecArcCore);
+                    // Skip tether ribbon on long cross-map 4/5-stack global casts so it never stretches across buildings.
+                    if ((to - from).sqrMagnitude <= 9.0f * 9.0f)
+                    {
+                        drawTether = true;
+                        var cam = Camera.main;
+                        Vector3 camPos = cam != null ? cam.transform.position : to + new Vector3(0f, 12f, -10f);
+                        int tick = Mathf.FloorToInt(rig.Phase * 28f) + unit.Id * 7;
+                        PlaceElectricRibbon(rig.TargetTether, from, to, Mathf.Lerp(0.38f, 0.68f, castFrac), camPos, pullTowardCam: 0.14f, lengthPad: 1.20f);
+                        ApplyElectricBlock(rig.TargetTether, 2f, 4f, (tick * 3) & 7, (tick & 1) != 0, 1.10f + 0.95f * castFrac, HeiElecArcOuter, HeiElecArcCore);
+                    }
                 }
-                else if (rig.TargetTether.Renderer != null && rig.TargetTether.Renderer.enabled)
-                {
+                if (!drawTether && rig.TargetTether.Renderer != null && rig.TargetTether.Renderer.enabled)
                     rig.TargetTether.Renderer.enabled = false;
-                }
             }
 
             if (!wasWorldPaused && active)
@@ -271,7 +294,7 @@ namespace Fbt.View
                 {
                     if (stormActive)
                     {
-                        rig.NextAmbientFxIn = (shadowBurstR ? 0.042f : 0.065f) / speedMult;
+                        rig.NextAmbientFxIn = 0.065f / speedMult;
                         SpawnHeiRStormAmbientFx(centerWorld, radiusM);
                     }
                     else
@@ -363,26 +386,31 @@ namespace Fbt.View
 
         void HandleHeiRCue(HeiLoadoutView hv, Entry e, Unit unit, HeiR r, in SimEvent ev, bool own, bool hidden)
         {
-            bool spotVisible = own || !hidden || IsPointVisible(ev.Position) || ((r.Vanished || r.ShadowBursting) && IsPointVisible(r.StormCenter));
+            bool spotVisible = own || !hidden || IsPointVisible(ev.Position) || (r.Vanished && IsPointVisible(r.StormCenter));
             float speedScale = HeiR.EffectiveStormSpeed(unit);
 
             if (ev.SecondaryId == HeiR.CueCastStart)
             {
+                hv.NextShadowEnterFxIn = 0.03f;
+                hv.AirRCastAfterimagesSpawned = 0;
                 if (spotVisible)
                 {
                     Vector3 ground = WorldScale.ToWorld(ev.Position);
-                    if (EnsureHeiShadowAssets())
+                    Vector3 fxPos = r.CastFromW
+                        ? ground + Vector3.up * (r.CastAirHeight * WorldScale.MetersPerUnit)
+                        : ground;
+                    if (EnsureHeiShadowAssets() && !r.CastFromW)
                         SpawnHeiShadowGroundBurst(ground + Vector3.up * 0.04f, radius: 2.15f, duration: 0.42f, intensity: 0.72f);
                     var ring = SpawnTimed(AbilityVisual.HeiQDischargeRingFx, unit, -1, null, 0.32f,
-                        ground + Vector3.up * 0.08f, Quaternion.Euler(0f, Random.Range(0f, 360f), 0f), destroyImmediate: true);
+                        fxPos + Vector3.up * 0.08f, Quaternion.Euler(0f, Random.Range(0f, 360f), 0f), destroyImmediate: true);
                     if (ring != null)
                     {
                         ring.SetUniformScale(0.46f);
                         ring.BindClock(unit.Id, 1.45f);
                         ring.Mdx?.Step(0.05f);
                     }
-                    PlayHeiCueSfx(e, hv, unit, hidden, ground, HeiSfxChannel.ElectricShock, "Zenitsu/zenitsu_d_mark2", 0.62f, allowPositionalWhenHidden: spotVisible);
-                    PlayHeiCueSfx(e, hv, unit, hidden, ground, HeiSfxChannel.BladeSlash, "Billy/Knives/karambit_draw", 0.58f, allowPositionalWhenHidden: spotVisible);
+                    PlayHeiCueSfx(e, hv, unit, hidden, fxPos, HeiSfxChannel.ElectricShock, "Zenitsu/zenitsu_d_mark2", 0.62f, allowPositionalWhenHidden: spotVisible);
+                    PlayHeiCueSfx(e, hv, unit, hidden, fxPos, HeiSfxChannel.BladeSlash, "Billy/Knives/karambit_draw", 0.58f, allowPositionalWhenHidden: spotVisible);
                 }
                 return;
             }
@@ -392,10 +420,22 @@ namespace Fbt.View
                 Vector3 centerGround = WorldScale.ToWorld(ev.Position);
                 if (spotVisible)
                 {
-                    float vanishRadiusM = r.ShadowBursting
-                        ? HeiTalents.ShadowExitOriginRadius * WorldScale.MetersPerUnit
-                        : r.Radius * WorldScale.MetersPerUnit;
-                    SpawnHeiRVanishFx(e, unit, centerGround, vanishRadiusM, r.ShadowBursting, speedScale);
+                    float vanishRadiusM = r.IsSingleTargetLock ? 2.15f : r.Radius * WorldScale.MetersPerUnit;
+                    SpawnHeiRVanishFx(e, unit, centerGround, vanishRadiusM, isShadowBurst: false, speedScale);
+                    if (r.IsSingleTargetLock && r.StormLightningStacks >= 5 && EnsureHeiShadowRangeRingTextures())
+                    {
+                        SpawnTimedAoeRingFlash(
+                            unit.Id,
+                            centerGround,
+                            HeiTalents.RedR5ElectrifyRadius,
+                            duration: 0.40f,
+                            baseTint: new Color(0.04f, 0.22f, 0.34f, 0.48f),
+                            glowTint: new Color(0.32f, 0.96f, 1.00f, 0.96f),
+                            dashed: false,
+                            endScale: 1.05f,
+                            height: HeiShadowRangeRingDecalHeight,
+                            customTexture: heiShadowElectrifyRingTex);
+                    }
                     PlayHeiCueSfx(e, hv, unit, hidden, centerGround, HeiSfxChannel.BlinkStep, "MetalBat/Sfx/mb_sfx_blink", 0.72f, allowPositionalWhenHidden: spotVisible);
                     PlayHeiCueSfx(e, hv, unit, hidden, centerGround, HeiSfxChannel.CableMotion, "Vespa/vespa_e2_dash", 0.54f, allowPositionalWhenHidden: spotVisible);
                 }
@@ -409,15 +449,11 @@ namespace Fbt.View
                 Vector3 centerGround = WorldScale.ToWorld(r.StormCenter);
                 if (spotVisible)
                 {
-                    bool shadowBurst = r.ShadowBursting;
-                    float fxRadiusM = shadowBurst
-                        ? HeiTalents.ShadowExitOriginRadius * WorldScale.MetersPerUnit
-                        : (r.IsSingleTargetLock ? 2.05f : r.Radius * WorldScale.MetersPerUnit);
-                    float fxSpeed = shadowBurst ? speedScale / 0.78f : speedScale;
-                    SpawnHeiRStrikeFx(e, unit, centerGround, strikeGround, fxRadiusM, r.StrikesFired, fxSpeed);
+                    float fxRadiusM = r.IsSingleTargetLock ? 2.05f : r.Radius * WorldScale.MetersPerUnit;
+                    SpawnHeiRStrikeFx(e, unit, centerGround, strikeGround, fxRadiusM, r.StrikesFired, speedScale);
                     PlayHeiCueSfxVariant(e, hv, unit, hidden, strikeGround, HeiSfxChannel.BladeSlash, PickHeiStormSlashClip, 0.72f, allowPositionalWhenHidden: spotVisible);
                 }
-                if (own) FollowCamera.Shake(r.ShadowBursting ? 1.55f : 1.35f, 0.06f);
+                if (own) FollowCamera.Shake(1.35f, 0.06f);
                 return;
             }
 
@@ -447,14 +483,17 @@ namespace Fbt.View
             if (ev.SecondaryId == HeiR.CueFinisher)
             {
                 Vector3 centerGround = WorldScale.ToWorld(ev.Position);
+                bool pureBurst = r.IsSingleTargetLock && r.StormLightningStacks >= 2;
                 if (spotVisible)
                 {
-                    float fxRadiusM = r.IsSingleTargetLock ? 2.35f : r.Radius * WorldScale.MetersPerUnit;
+                    float fxRadiusM = r.IsSingleTargetLock ? (pureBurst ? 2.65f : 2.35f) : r.Radius * WorldScale.MetersPerUnit;
                     SpawnHeiRFinisherFx(e, unit, centerGround, fxRadiusM, speedScale);
-                    PlayHeiCueSfx(e, hv, unit, hidden, centerGround, HeiSfxChannel.HeavyImpact, "Vespa/vespa_r_hit", 0.78f, allowPositionalWhenHidden: spotVisible);
-                    PlayHeiCueSfx(e, hv, unit, hidden, centerGround, HeiSfxChannel.ElectricShock, "Zenitsu/zenitsu_F_vfx", 0.68f, allowPositionalWhenHidden: spotVisible);
+                    if (pureBurst)
+                        SpawnHeiQElectricSnap(centerGround + Vector3.up * 1.18f, scale: 1.85f, duration: 0.34f);
+                    PlayHeiCueSfx(e, hv, unit, hidden, centerGround, HeiSfxChannel.HeavyImpact, "Vespa/vespa_r_hit", pureBurst ? 0.88f : 0.78f, allowPositionalWhenHidden: spotVisible);
+                    PlayHeiCueSfx(e, hv, unit, hidden, centerGround, HeiSfxChannel.ElectricShock, "Zenitsu/zenitsu_F_vfx", pureBurst ? 0.80f : 0.68f, allowPositionalWhenHidden: spotVisible);
                 }
-                if (own) FollowCamera.Shake(3.6f, 0.14f);
+                if (own) FollowCamera.Shake(pureBurst ? 4.4f : 3.6f, pureBurst ? 0.17f : 0.14f);
                 return;
             }
 
@@ -475,41 +514,7 @@ namespace Fbt.View
                 return;
             }
 
-            if (ev.SecondaryId == HeiR.CueShadowEnterStart)
-            {
-                HandleHeiShadowEnterStartCue(hv, e, unit, r, in ev, spotVisible, hidden);
-                return;
-            }
-
-            if (ev.SecondaryId == HeiR.CueShadowEnter)
-            {
-                HandleHeiShadowEnterCompleteCue(hv, e, unit, r, in ev, spotVisible);
-                return;
-            }
-
-            if (ev.SecondaryId == HeiR.CueShadowExitSlash)
-            {
-                Vector3 ground = e?.Transform != null && !hidden ? e.Transform.position : WorldScale.ToWorld(ev.Position);
-                hv.DashAfterimageRemaining = 0.28f;
-                hv.NextDashAfterimageIn = 0.01f;
-                if (e != null && PlayFromStart(e, "attack_2", 2.45f * unit.TimeScale, unit.TimeScale, fadeOverride: 0.02f))
-                {
-                    e.ActionBaseRate = 2.45f;
-                    e.ActionRemaining = unit.Dash != null ? float.PositiveInfinity : 0.32f;
-                    e.PlayOutRate = 1.45f;
-                }
-                if (spotVisible)
-                {
-                    SpawnHeiShadowExitDashFx(e, unit, ground);
-                    PlayHeiCueSfx(e, hv, unit, hidden, ground, HeiSfxChannel.HeavyImpact, "Vespa/vespa_r_hit", 0.82f, allowPositionalWhenHidden: spotVisible);
-                    PlayHeiCueSfx(e, hv, unit, hidden, ground, HeiSfxChannel.BladeSlash, "Billy/Knives/knife_hit_heavy", 0.68f, allowPositionalWhenHidden: spotVisible);
-                    PlayHeiCueSfx(e, hv, unit, hidden, ground, HeiSfxChannel.ElectricShock, "Zenitsu/zenitsu_F_vfx", 0.64f, allowPositionalWhenHidden: spotVisible);
-                }
-                if (own) FollowCamera.Shake(3.4f, 0.13f);
-                return;
-            }
-
-            if (ev.SecondaryId == HeiR.CueShadowPropsLaunch)
+            if (ev.SecondaryId == HeiR.CuePropsLaunch)
             {
                 if (spotVisible)
                 {
@@ -518,18 +523,32 @@ namespace Fbt.View
                         centerGround + Vector3.up * 0.12f, Quaternion.Euler(0f, Random.Range(0f, 360f), 0f), destroyImmediate: true);
                     if (discharge != null)
                     {
-                        discharge.SetUniformScale(0.95f);
+                        discharge.SetUniformScale(1.10f);
                         discharge.BindClock(unit.Id, 1.30f);
                         discharge.Mdx?.Step(0.04f);
                     }
-                    PlayHeiCueSfx(e, hv, unit, hidden, centerGround, HeiSfxChannel.HeavyImpact, "Vespa/vespa_f_thunder_tail", 0.72f, allowPositionalWhenHidden: spotVisible);
-                    PlayHeiCueSfx(e, hv, unit, hidden, centerGround, HeiSfxChannel.ElectricShock, "Zenitsu/zenitsu_e_drop", 0.62f, allowPositionalWhenHidden: spotVisible);
+                    if (EnsureHeiShadowRangeRingTextures())
+                    {
+                        SpawnTimedAoeRingFlash(
+                            unit.Id,
+                            centerGround,
+                            HeiTalents.RedR5PullRadius,
+                            duration: 0.46f,
+                            baseTint: new Color(0.24f, 0.16f, 0.04f, 0.44f),
+                            glowTint: new Color(1.00f, 0.88f, 0.36f, 0.94f),
+                            dashed: true,
+                            endScale: 0.93f,
+                            height: HeiShadowRangeRingDecalHeight,
+                            customTexture: heiShadowPullRingTex);
+                    }
+                    PlayHeiCueSfx(e, hv, unit, hidden, centerGround, HeiSfxChannel.HeavyImpact, "Vespa/vespa_f_thunder_tail", 0.76f, allowPositionalWhenHidden: spotVisible);
+                    PlayHeiCueSfx(e, hv, unit, hidden, centerGround, HeiSfxChannel.ElectricShock, "Zenitsu/zenitsu_e_drop", 0.66f, allowPositionalWhenHidden: spotVisible);
                 }
-                if (own) FollowCamera.Shake(2.6f, 0.12f);
+                if (own) FollowCamera.Shake(2.8f, 0.13f);
                 return;
             }
 
-            if (ev.SecondaryId == HeiR.CueShadowPropImpact)
+            if (ev.SecondaryId == HeiR.CuePropImpact)
             {
                 if (spotVisible)
                 {
@@ -552,7 +571,19 @@ namespace Fbt.View
                 return;
             }
 
-            if (ev.SecondaryId == HeiR.CueShadowBroken)
+            if (ev.SecondaryId == HeiR.CueShadowEnterStart)
+            {
+                HandleHeiShadowEnterStartCue(hv, e, unit, r, in ev, spotVisible, hidden);
+                return;
+            }
+
+            if (ev.SecondaryId == HeiR.CueShadowEnter)
+            {
+                HandleHeiShadowEnterCompleteCue(hv, e, unit, r, in ev, spotVisible);
+                return;
+            }
+
+            if (ev.SecondaryId == HeiR.CueDispelBroken || ev.SecondaryId == HeiR.CueShadowBroken)
             {
                 if (spotVisible)
                 {
@@ -569,60 +600,6 @@ namespace Fbt.View
                     PlayHeiCueSfx(e, hv, unit, hidden, ground, HeiSfxChannel.BlinkStep, "MetalBat/Sfx/mb_sfx_blink", 0.52f, allowPositionalWhenHidden: spotVisible);
                 }
             }
-        }
-
-        void SpawnHeiShadowExitDashFx(Entry e, Unit unit, Vector3 ground)
-        {
-            Vector3 chest = ground + Vector3.up * 1.08f;
-            Vector3 dashDir = new Vector3(unit.Facing.X, 0f, unit.Facing.Y);
-            if (dashDir.sqrMagnitude < 1e-4f)
-                dashDir = e?.Transform != null ? e.Transform.forward : Vector3.forward;
-            else
-                dashDir.Normalize();
-            Vector3 side = Vector3.Cross(Vector3.up, dashDir).normalized;
-            Quaternion dashRot = Quaternion.LookRotation(dashDir, Vector3.up);
-            Quaternion randYaw = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
-
-            if (EnsureHeiShadowAssets())
-            {
-                // Wide 360-degree AoE obsidian-cyan slash burst around emerge point + sweeping forward dash cleaves.
-                SpawnHeiShadowSlash(chest, dashRot * Quaternion.Euler(6f, 0f, -14f),
-                    radius: 2.95f, duration: 0.32f, delay: 0f, intensity: 1.32f, flipX: false);
-                SpawnHeiShadowSlash(chest + Vector3.up * 0.08f, dashRot * Quaternion.Euler(-8f, 155f, 18f),
-                    radius: 2.55f, duration: 0.28f, delay: 0.025f, intensity: 1.15f, flipX: true);
-                SpawnHeiShadowSlash(chest + dashDir * 1.15f, dashRot * Quaternion.Euler(8f, 0f, -16f),
-                    radius: 2.35f, duration: 0.26f, delay: 0.055f, intensity: 1.18f, flipX: false);
-                SpawnHeiShadowGroundBurst(ground + Vector3.up * 0.05f, radius: 2.85f, duration: 0.38f, intensity: 1.15f);
-
-                for (int i = 0; i < 8; i++)
-                {
-                    float a = (i / 8f) * Mathf.PI * 2f + Random.Range(-0.22f, 0.22f);
-                    Vector3 radial = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
-                    Vector3 dir = (radial * 0.85f + dashDir * 0.75f + Vector3.up * Random.Range(0.06f, 0.34f)).normalized;
-                    SpawnHeiShadowShard(chest, dir * Random.Range(6.2f, 9.8f),
-                        length: Random.Range(0.70f, 1.15f), width: Random.Range(0.12f, 0.20f),
-                        duration: Random.Range(0.18f, 0.28f), intensity: 1.08f);
-                }
-            }
-
-            float dashLenM = HeiTalents.ShadowExitDashDistance * WorldScale.MetersPerUnit;
-            SpawnHeiBlinkTrace(chest - dashDir * 0.35f, chest + dashDir * (dashLenM * 0.90f), duration: 0.26f);
-            SpawnHeiQElectricSnap(chest, scale: 1.35f, duration: 0.28f);
-
-            var impact = SpawnTimed(AbilityVisual.HeiEImpactFx, unit, -1, null, 0.44f, chest, randYaw, destroyImmediate: true);
-            if (impact != null) { impact.SetUniformScale(0.84f); impact.BindClock(unit.Id, 1.40f); }
-
-            var wave = SpawnTimed(AbilityVisual.HeiWSlamRingFx, unit, -1, null, 0.42f, ground + Vector3.up * 0.16f, randYaw, destroyImmediate: true);
-            if (wave != null) { wave.SetUniformScale(0.54f); wave.BindClock(unit.Id, 1.45f); }
-
-            var discharge = SpawnTimed(AbilityVisual.HeiQDischargeRingFx, unit, -1, null, 0.34f, ground + Vector3.up * 0.10f, randYaw, destroyImmediate: true);
-            if (discharge != null) { discharge.SetUniformScale(0.68f); discharge.BindClock(unit.Id, 1.50f); discharge.Mdx?.Step(0.05f); }
-
-            var razor = SpawnTimed(AbilityVisual.HeiERazorCutFx, unit, -1, null, 0.24f, chest + dashDir * 0.55f, dashRot * Quaternion.Euler(0f, 0f, -18f), destroyImmediate: true);
-            if (razor != null) { razor.SetUniformScale(0.46f); razor.BindClock(unit.Id, 1.55f); }
-
-            var blinkFx = SpawnTimed(AbilityVisual.HeiEShadowBlinkFx, unit, -1, null, 0.36f, ground, dashRot, destroyImmediate: true);
-            if (blinkFx != null) { blinkFx.SetUniformScale(1.18f); blinkFx.BindClock(unit.Id, 1.45f); }
         }
 
         void SpawnHeiRVanishFx(Entry e, Unit unit, Vector3 centerGround, float radiusM, bool isShadowBurst, float speedScale)

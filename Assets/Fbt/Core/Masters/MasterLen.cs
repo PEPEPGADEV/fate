@@ -144,7 +144,7 @@ namespace Fbt.Core
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
-            var hero = sim.GetHero(caster);
+            var hero = sim.GetMasterTargetHero(caster);
             if (hero == null || !hero.IsAlive) return;
             float duration = caster.MasterUpgraded ? UpgradedManifestDuration : ManifestDuration;
             var forward = MasterCore.SafeForward(hero);
@@ -220,6 +220,8 @@ namespace Fbt.Core
             return null;
         }
 
+        public override bool AppliesDuelTeamLockout => false;
+
         protected override bool ExtraCanCast(Simulation sim, Unit caster, Unit hero) =>
             caster.MasterState == MasterState.Active && caster.MasterIsLenCat && Stage == LenDashStage.None;
 
@@ -241,7 +243,7 @@ namespace Fbt.Core
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             var dream = LenDream.Of(caster);
-            var hero = sim.GetHero(caster);
+            var hero = sim.GetMasterTargetHero(caster);
             if (dream == null || hero == null || !hero.IsAlive) return;
 
             Direction = MasterCore.SafeDirection(caster.Position, target.Point, MasterCore.SafeForward(caster));
@@ -277,7 +279,7 @@ namespace Fbt.Core
         {
             if (Stage != LenDashStage.CatDash || FirstHit) return 0f;
             var dream = LenDream.Of(caster);
-            var hero = sim.GetHero(caster);
+            var hero = sim.GetMasterTargetHero(caster);
             return dream != null && hero != null
                 ? sim.EstimateHitDamage(hero, target, hero.Agility * dream.DashAgiMultiplier, magical: true)
                 : 0f;
@@ -287,7 +289,7 @@ namespace Fbt.Core
         {
             if (Stage != LenDashStage.CatDash || FirstHit) return;
             var dream = LenDream.Of(caster);
-            var hero = sim.GetHero(caster);
+            var hero = sim.GetMasterTargetHero(caster);
             if (dream == null || hero == null) return;
 
             FirstHit = true;
@@ -309,7 +311,7 @@ namespace Fbt.Core
 
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
         {
-            var hero = sim.GetHero(caster);
+            var hero = sim.GetMasterTargetHero(caster);
             if (hero == null || !hero.IsAlive || !caster.IsAlive || caster.MasterState != MasterState.Active)
             {
                 if (caster.MasterState != MasterState.Downed)
@@ -335,7 +337,7 @@ namespace Fbt.Core
         internal override void StepAbility(Simulation sim, Unit master, float masterDt, float heroDt)
         {
             var dream = LenDream.Of(master);
-            var hero = sim.GetHero(master);
+            var hero = sim.GetMasterTargetHero(master);
             if (dream == null) return;
 
             float trapDt = masterDt * (Stage == LenDashStage.CarryDash && master.Dash != null ? master.Dash.Clock.Scale : CarryClockScale);
@@ -448,7 +450,7 @@ namespace Fbt.Core
         protected internal override float EstimateProjectileHitDamage(Simulation sim, Unit source, Projectile projectile, Unit target)
         {
             var dream = LenDream.Of(source);
-            var hero = sim.GetHero(source);
+            var hero = sim.GetMasterTargetHero(source);
             return dream != null && hero != null
                 ? sim.EstimateHitDamage(hero, target, hero.Agility * dream.CloneAgiMultiplier, magical: true)
                 : 0f;
@@ -457,7 +459,7 @@ namespace Fbt.Core
         protected internal override void OnProjectileHit(Simulation sim, Unit source, Projectile projectile, Unit target)
         {
             var dream = LenDream.Of(source);
-            var hero = sim.GetHero(source);
+            var hero = sim.GetMasterTargetHero(source);
             if (dream == null || hero == null) return;
 
             var attacker = sim.EffectiveProjectileAttacker(projectile, hero);
@@ -610,7 +612,7 @@ namespace Fbt.Core
         }
 
         protected override bool ExtraCanCast(Simulation sim, Unit caster, Unit hero) =>
-            caster.MasterUpgraded && caster.MasterState == MasterState.Active
+            caster.MasterUpgraded && caster.MasterState == MasterState.Active && caster.MasterIsLenCat
             && !caster.PreventsMasterReturn
             && !hero.IsStunned && hero.Dash == null && hero.LockRemaining <= 0f
             && !hero.IsComboAnchored && !hero.IsComboProtected
@@ -618,7 +620,7 @@ namespace Fbt.Core
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
-            var hero = sim.GetHero(caster);
+            var hero = sim.GetMasterTargetHero(caster);
             if (hero == null || !hero.IsAlive) return;
 
             StartMasterCooldown(sim, caster);

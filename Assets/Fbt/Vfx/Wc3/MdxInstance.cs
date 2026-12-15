@@ -305,10 +305,19 @@ namespace Fbt.Vfx
                     }
                     else
                     {
-                        activeEmissionDt = Math.Clamp(Math.Max(0f, seq.EndFrame - prevFrame) / 1000f, 0f, dt);
-                        ActiveFrame = seq.EndFrame;
                         bool holdForDeath = !InEndCap && Definition.DeathSequenceIndex >= 0 && ActiveSequenceIndex != Definition.DeathSequenceIndex;
-                        if (!holdForDeath) sequenceDone = true;
+                        if (holdForDeath)
+                        {
+                            // Non-looping Birth/Stand model with no looping Stand (e.g. WC3 projectile TX_paomo1.mdx):
+                            // hold the end-frame pose alive until EndCap -> Death so continuous PE2 and ribbon trails stay attached.
+                            ActiveFrame = seq.EndFrame;
+                        }
+                        else
+                        {
+                            activeEmissionDt = Math.Clamp(Math.Max(0f, seq.EndFrame - prevFrame) / 1000f, 0f, dt);
+                            ActiveFrame = seq.EndFrame;
+                            sequenceDone = true;
+                        }
                     }
                 }
                 else ActiveFrame = nextFrame;

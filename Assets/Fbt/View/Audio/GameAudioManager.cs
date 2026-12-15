@@ -21,10 +21,15 @@ namespace Fbt.View
         readonly Dictionary<string, AudioClip> clipCache = new Dictionary<string, AudioClip>(StringComparer.Ordinal);
         readonly HashSet<string> loadingIds = new HashSet<string>(StringComparer.Ordinal);
 
+        GameObject matchAudioGo;
+        AudioLowPassFilter matchLowPass;
         AudioSource uiSource;
         AudioSource musicSource;
         AudioSource previewSource;
+        float lastAppliedMuffle = -1f;
         AudioClip uiClickClip;
+
+        internal GameObject MatchAudioHost => matchAudioGo != null ? matchAudioGo : gameObject;
         bool ownsClickClip;
         readonly AudioClip[] pingClips = new AudioClip[5];
         AudioClip goldTransferClip;
@@ -94,22 +99,30 @@ namespace Fbt.View
             }
             Instance = this;
 
-            uiSource = Create2DSource();
-            musicSource = Create2DSource();
-            previewSource = Create2DSource();
+            matchAudioGo = new GameObject("MatchAudio");
+            matchAudioGo.transform.SetParent(transform, false);
+            uiSource = Create2DSource(matchAudioGo);
+            musicSource = Create2DSource(matchAudioGo);
+            matchLowPass = matchAudioGo.AddComponent<AudioLowPassFilter>();
+            matchLowPass.cutoffFrequency = 22000f;
+            matchLowPass.lowpassResonanceQ = 1.15f;
+            matchLowPass.enabled = false;
+            previewSource = Create2DSource(gameObject);
             uiClickClip = Resources.Load<AudioClip>("Audio/Ui/buttonclick");
             if (uiClickClip == null)
             {
                 uiClickClip = CreateClickFallback();
                 ownsClickClip = true;
             }
+            for (int i = 0; i < pingClips.Length; i++)
+                pingClips[i] = CreatePingClip((MapPingKind)i);
 
             MusicLibrary.Current.Ensure();
         }
 
-        AudioSource Create2DSource()
+        static AudioSource Create2DSource(GameObject host)
         {
-            var src = gameObject.AddComponent<AudioSource>();
+            var src = host.AddComponent<AudioSource>();
             src.playOnAwake = false;
             src.spatialBlend = 0f;
             src.ignoreListenerPause = true;
@@ -303,7 +316,7 @@ namespace Fbt.View
             if (musicSource == null || !matchActive || !GameSettings.Current.MusicEnabled) return;
             musicSource.clip = clip;
             musicSource.time = 0f;
-            musicSource.volume = ComputeTrackVolume(trackId);
+            musicSource.volume = ComputeTrackVolume(trackId) * ViewClock.EnvironmentMusicScale;
             musicSource.Play();
             if (PreviewActive || PreviewLoading || SuppressMatchMusic)
                 musicSource.Pause();
@@ -331,6 +344,7 @@ namespace Fbt.View
 
         void Update()
         {
+            SyncEnvironmentMuffle();
             if (SuppressMatchMusic != wasSuppressed)
             {
                 wasSuppressed = SuppressMatchMusic;
@@ -407,10 +421,26 @@ namespace Fbt.View
             }
         }
 
+        void SyncEnvironmentMuffle()
+        {
+            float muffle = ViewClock.EnvironmentMuffle;
+            if (Mathf.Abs(muffle - lastAppliedMuffle) <= 0.0005f) return;
+            lastAppliedMuffle = muffle;
+            if (uiSource != null) uiSource.volume = ViewClock.EnvironmentSfxScale;
+            if (musicSource != null && !string.IsNullOrEmpty(MusicTrack))
+                musicSource.volume = ComputeTrackVolume(MusicTrack) * ViewClock.EnvironmentMusicScale;
+            if (matchLowPass != null)
+            {
+                bool active = muffle > 0.001f;
+                if (matchLowPass.enabled != active) matchLowPass.enabled = active;
+                if (active) matchLowPass.cutoffFrequency = ViewClock.EffectiveEnvironmentLowPassCutoff();
+            }
+        }
+
         void RefreshVolumes()
         {
             if (musicSource != null && !string.IsNullOrEmpty(MusicTrack))
-                musicSource.volume = ComputeTrackVolume(MusicTrack);
+                musicSource.volume = ComputeTrackVolume(MusicTrack) * ViewClock.EnvironmentMusicScale;
             if (previewSource != null && !string.IsNullOrEmpty(PreviewTrack))
                 previewSource.volume = ComputeTrackVolume(PreviewTrack);
         }
@@ -504,7 +534,7 @@ namespace Fbt.View
 
         static AudioClip CreatePingClip(MapPingKind kind)
         {
-            const int sr = 44100;
+            const int sr = 22050;
             float dur = kind == MapPingKind.Danger || kind == MapPingKind.Assist ? 0.34f : 0.28f;
             int n = Mathf.RoundToInt(sr * dur);
             var data = new float[n];

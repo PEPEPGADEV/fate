@@ -46,6 +46,7 @@ namespace Fbt.View
 
         MapSkyPreset currentPreset;
         MapSkyPreset toPreset;
+        MapSkyPreset runtimeCavernPreset;
         float transitionElapsed;
         float transitionDuration;
         float currentNightShare;
@@ -102,6 +103,11 @@ namespace Fbt.View
             }
 #endif
             CleanupAllGlowOverrides();
+            if (runtimeCavernPreset != null)
+            {
+                DestroyImmediate(runtimeCavernPreset);
+                runtimeCavernPreset = null;
+            }
         }
 
         void Update()
@@ -286,13 +292,36 @@ namespace Fbt.View
 
         MapSkyPreset FindPreset(string presetName)
         {
-            if (presets == null) return null;
-            foreach (var p in presets)
+            if (presets != null)
             {
-                if (p != null && string.Equals(p.PresetName, presetName, StringComparison.OrdinalIgnoreCase))
-                    return p;
+                foreach (var p in presets)
+                {
+                    if (p != null && string.Equals(p.PresetName, presetName, StringComparison.OrdinalIgnoreCase))
+                        return p;
+                }
             }
-            return presets.Length > 0 ? presets[0] : null;
+            if (string.Equals(presetName, "cavern", StringComparison.OrdinalIgnoreCase))
+                return EnsureCavernPreset();
+            return presets != null && presets.Length > 0 ? presets[0] : null;
+        }
+
+        MapSkyPreset EnsureCavernPreset()
+        {
+            if (runtimeCavernPreset != null) return runtimeCavernPreset;
+            var p = ScriptableObject.CreateInstance<MapSkyPreset>();
+            p.hideFlags = HideFlags.HideAndDontSave;
+            p.PresetName = "cavern";
+            p.SunAngles = new Vector2(74f, 198f);
+            p.SunColor = new Color(0.58f, 0.68f, 0.90f, 1f);
+            p.SunIntensity = 0.72f;
+            p.AmbientColor = new Color(0.28f, 0.32f, 0.42f, 1f);
+            p.AmbientIntensity = 1.0f;
+            p.BackgroundColor = new Color(0.03f, 0.038f, 0.062f, 1f);
+            p.FogColor = new Color(0.045f, 0.055f, 0.088f, 1f);
+            p.FogDensity = 0.0020f;
+            p.LampShare = 0f;
+            runtimeCavernPreset = p;
+            return p;
         }
 
         void PushValues()

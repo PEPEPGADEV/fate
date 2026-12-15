@@ -235,7 +235,22 @@ namespace Fbt.View
         readonly List<AudioSource> lightningPool = new List<AudioSource>();
         readonly List<AudioLowPassFilter> lightningLowPassPool = new List<AudioLowPassFilter>();
         readonly List<int> lightningOwners = new List<int>();
+        readonly List<float> lightningBaseVolumes = new List<float>();
+        readonly List<float> lightningTimeScales = new List<float>();
+        readonly List<bool> lightningBypassMuffle = new List<bool>();
         int nextLightningVoice;
+
+        struct MuffledAudioState
+        {
+            public float BaseVolume;
+            public float LastAppliedVolume;
+            public bool Seen;
+        }
+
+        readonly Dictionary<AudioSource, MuffledAudioState> muffledAudioSources = new Dictionary<AudioSource, MuffledAudioState>(32);
+        readonly List<AudioSource> muffleAudioScratch = new List<AudioSource>(16);
+        readonly List<AudioSource> muffleAudioStale = new List<AudioSource>(16);
+        readonly List<AudioLowPassFilter> envRootLowPasses = new List<AudioLowPassFilter>(16);
 
         /// <summary>
         /// Rollback-safe deduplicator for legacy monotonic <c>Last*Tick</c> markers on abilities:
@@ -263,10 +278,13 @@ namespace Fbt.View
             lightningPool.Add(source);
             lightningLowPassPool.Add(lowPass);
             lightningOwners.Add(-1);
+            lightningBaseVolumes.Add(1f);
+            lightningTimeScales.Add(1f);
+            lightningBypassMuffle.Add(false);
             return source;
         }
 
-        internal void PlayPositionalSound(string clipPath, Vector3 position, float unitTimeScale = 1f, int unitId = -1, float volumeScale = 1f, float minDist = 12f, float maxDist = 95f)
+        internal void PlayPositionalSound(string clipPath, Vector3 position, float unitTimeScale = 1f, int unitId = -1, float volumeScale = 1f, float minDist = 12f, float maxDist = 95f, bool spatial = true, bool bypassEnvironmentMuffle = false)
         {
             if (string.IsNullOrEmpty(clipPath)) return;
             var clip = LoadClip(clipPath, defaultIkkiFolder: true);
@@ -277,18 +295,164 @@ namespace Fbt.View
             if (idx < 0)
             {
                 if (lightningPool.Count < MaxLightningVoices) { CreateLightningVoice(); idx = lightningPool.Count - 1; }
-                else idx = nextLightningVoice++ % lightningPool.Count;
+                else
+                {
+                    for (int n = 0; n < lightningPool.Count; n++)
+                    {
+                        int candidate = (nextLightningVoice + n) % lightningPool.Count;
+                        if (candidate >= lightningBypassMuffle.Count || !lightningBypassMuffle[candidate])
+                        {
+                            idx = candidate;
+                            nextLightningVoice = candidate + 1;
+                            break;
+                        }
+                    }
+                    if (idx < 0) idx = nextLightningVoice++ % lightningPool.Count;
+                }
             }
             var source = lightningPool[idx];
             lightningOwners[idx] = unitId;
+            float baseVol = GameSettings.Current.SfxVolume * volumeScale;
+            lightningBaseVolumes[idx] = baseVol;
+            lightningTimeScales[idx] = unitTimeScale;
+            lightningBypassMuffle[idx] = bypassEnvironmentMuffle;
+            ConfigureAudioSource(source, spatial, minDist, maxDist);
             source.transform.position = position;
-            source.minDistance = minDist;
-            source.maxDistance = maxDist;
-            source.volume = GameSettings.Current.SfxVolume * volumeScale;
-            ViewClock.ApplyBulletTimeAudio(source, null, lightningLowPassPool[idx], unitTimeScale);
+            source.volume = bypassEnvironmentMuffle ? baseVol : baseVol * ViewClock.EnvironmentSfxScale;
+            ViewClock.ApplyBulletTimeAudio(source, null, lightningLowPassPool[idx], unitTimeScale, allowEnvironmentMuffle: !bypassEnvironmentMuffle);
             source.clip = clip;
             source.Play();
             if (wasWorldPaused) source.Pause();
+        }
+
+        void ApplyEnvironmentAudioMuffle()
+        {
+            float muffle = ViewClock.EnvironmentMuffle;
+            if (muffle <= 0.0005f)
+            {
+                if (muffledAudioSources.Count > 0 || envRootLowPasses.Count > 0)
+                    RestoreEnvironmentAudioMuffle();
+                return;
+            }
+
+            float sfxScale = ViewClock.EnvironmentSfxScale;
+            float musicScale = ViewClock.EnvironmentMusicScale;
+            float envCutoff = ViewClock.EffectiveEnvironmentLowPassCutoff();
+
+            // Mark all tracked sources unseen for this frame so destroyed/inactive ones are pruned cleanly.
+            muffleAudioStale.Clear();
+            foreach (var kv in muffledAudioSources) muffleAudioStale.Add(kv.Key);
+            for (int i = 0; i < muffleAudioStale.Count; i++)
+            {
+                var key = muffleAudioStale[i];
+                var st = muffledAudioSources[key];
+                st.Seen = false;
+                muffledAudioSources[key] = st;
+            }
+
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var e = entries[i];
+                if (e == null || e.Transform == null) continue;
+                float unitScale = e.CurrentUnit != null ? e.CurrentUnit.TimeScale : 1f;
+                ViewClock.ApplyBulletTimeAudio(e.Audio, e.StrashilkaWaitAudio, e.AudioLowPass, unitScale);
+
+                muffleAudioScratch.Clear();
+                e.Transform.GetComponentsInChildren(true, muffleAudioScratch);
+                bool hasRootAudio = false;
+                for (int s = 0; s < muffleAudioScratch.Count; s++)
+                {
+                    var src = muffleAudioScratch[s];
+                    if (src == null) continue;
+                    if (src.gameObject == e.Transform.gameObject) hasRootAudio = true;
+                    float factor = src == e.ComboMusic ? musicScale : sfxScale;
+                    ApplyMuffleToSource(src, factor);
+                }
+
+                if (hasRootAudio)
+                {
+                    var rootLp = e.Transform.GetComponent<AudioLowPassFilter>();
+                    if (rootLp == null)
+                    {
+                        rootLp = e.Transform.gameObject.AddComponent<AudioLowPassFilter>();
+                        rootLp.lowpassResonanceQ = 1.15f;
+                    }
+                    if (!envRootLowPasses.Contains(rootLp)) envRootLowPasses.Add(rootLp);
+                    if (!rootLp.enabled) rootLp.enabled = true;
+                    rootLp.cutoffFrequency = envCutoff;
+                }
+            }
+
+            for (int i = 0; i < lightningPool.Count; i++)
+            {
+                var src = lightningPool[i];
+                if (src == null || !src.isPlaying) continue;
+                bool bypass = i < lightningBypassMuffle.Count && lightningBypassMuffle[i];
+                src.volume = bypass ? lightningBaseVolumes[i] : lightningBaseVolumes[i] * sfxScale;
+                float ts = lightningOwners[i] >= 0 ? ResolveUnitClock(lightningOwners[i]) : lightningTimeScales[i];
+                ViewClock.ApplyBulletTimeAudio(src, null, lightningLowPassPool[i], ts, allowEnvironmentMuffle: !bypass);
+            }
+
+            muffleAudioStale.Clear();
+            foreach (var kv in muffledAudioSources)
+                if (kv.Key == null || !kv.Value.Seen) muffleAudioStale.Add(kv.Key);
+            for (int i = 0; i < muffleAudioStale.Count; i++)
+            {
+                var src = muffleAudioStale[i];
+                if (src != null) src.volume = muffledAudioSources[src].BaseVolume;
+                muffledAudioSources.Remove(src);
+            }
+        }
+
+        void ApplyMuffleToSource(AudioSource src, float factor)
+        {
+            float baseVol;
+            if (muffledAudioSources.TryGetValue(src, out var st)
+                && Mathf.Abs(src.volume - st.LastAppliedVolume) <= 0.002f)
+            {
+                baseVol = st.BaseVolume;
+            }
+            else
+            {
+                baseVol = src.volume;
+            }
+            float nextVol = baseVol * factor;
+            src.volume = nextVol;
+            muffledAudioSources[src] = new MuffledAudioState
+            {
+                BaseVolume = baseVol,
+                LastAppliedVolume = nextVol,
+                Seen = true,
+            };
+        }
+
+        void RestoreEnvironmentAudioMuffle()
+        {
+            foreach (var kv in muffledAudioSources)
+                if (kv.Key != null) kv.Key.volume = kv.Value.BaseVolume;
+            muffledAudioSources.Clear();
+
+            for (int i = 0; i < envRootLowPasses.Count; i++)
+                if (envRootLowPasses[i] != null) envRootLowPasses[i].enabled = false;
+            envRootLowPasses.Clear();
+
+            for (int i = 0; i < lightningPool.Count; i++)
+            {
+                var src = lightningPool[i];
+                if (src == null || !src.isPlaying) continue;
+                bool bypass = i < lightningBypassMuffle.Count && lightningBypassMuffle[i];
+                src.volume = lightningBaseVolumes[i];
+                float ts = lightningOwners[i] >= 0 ? ResolveUnitClock(lightningOwners[i]) : lightningTimeScales[i];
+                ViewClock.ApplyBulletTimeAudio(src, null, lightningLowPassPool[i], ts, allowEnvironmentMuffle: !bypass);
+            }
+
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var e = entries[i];
+                if (e == null || e.AudioLowPass == null) continue;
+                float unitScale = e.CurrentUnit != null ? e.CurrentUnit.TimeScale : 1f;
+                ViewClock.ApplyBulletTimeAudio(e.Audio, e.StrashilkaWaitAudio, e.AudioLowPass, unitScale);
+            }
         }
 
         static bool ConsumeBasicAttackLanded(Unit unit, bool rollbackEvents, ref float prevAttackCd, ref long seenAttackLandTick)

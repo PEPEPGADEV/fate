@@ -454,9 +454,9 @@ namespace Fbt.Core
         public const byte SourceShadowExit = 0;
         public const byte SourceElectricSurge = 1;
 
-        public float TotalDuration { get; internal set; } = HeiTalents.ShadowExitHasteDuration;
-        public float SpeedAbsolute { get; internal set; } = HeiTalents.ShadowExitMoveSpeed;
-        public byte SourceKind { get; internal set; } = SourceShadowExit;
+        public float TotalDuration { get; internal set; } = HeiTalents.ElectricPropSurgeDuration;
+        public float SpeedAbsolute { get; internal set; } = HeiTalents.ElectricPropSurgeMoveSpeed;
+        public byte SourceKind { get; internal set; } = SourceElectricSurge;
 
         public override float MoveSpeedAbsolute => SpeedAbsolute;
         public override bool IgnoresMoveSpeedSlows => true;
@@ -615,6 +615,74 @@ namespace Fbt.Core
             SlowPercent = r.ReadSingle();
             if (!(TotalDuration > 0f && TotalDuration <= 15f && SlowPercent >= 0f && SlowPercent <= 99f))
                 throw new InvalidDataException("Bad Hei combo prop slow modifier.");
+        }
+    }
+
+    /// <summary>
+    /// Post-R mark applied for 15 s after Hei's Red 1 targeted R (<see cref="HeiTalents.ContractorJudgment"/>):
+    /// reveals the marked enemy through Fog of War and True Sight to Hei's team, and when <see cref="Stacks"/> &gt; 0
+    /// reduces how far the victim can personally see Hei by 7.5% per lightning stack (ignoring shared team/ward/base/zone
+    /// vision for Hei, matching Master Len's R sight impairment). Dispellable debuff.
+    /// </summary>
+    public sealed class HeiRMarkModifier : Modifier
+    {
+        public sbyte ViewerTeam { get; internal set; } = -1;
+        public int HiddenHeroId { get; internal set; } = -1;
+        public byte Stacks { get; internal set; }
+        public float VisionReductionPercent { get; internal set; }
+        public float TotalDuration { get; internal set; } = HeiTalents.RedRMarkDuration;
+
+        public override bool RevealsParentThroughFogToTeam(int viewerTeam) =>
+            ViewerTeam >= 0 && viewerTeam == ViewerTeam;
+
+        public override bool RevealsParentWithTrueSightToTeam(int viewerTeam) =>
+            ViewerTeam >= 0 && viewerTeam == ViewerTeam;
+
+        public override bool TryGetPersonalTargetVisionMultiplier(Unit target, out float visionMultiplier)
+        {
+            if (VisionReductionPercent > 0f && target != null && HiddenHeroId >= 0 && target.Id == HiddenHeroId)
+            {
+                visionMultiplier = Math.Clamp(1f - VisionReductionPercent / 100f, 0f, 1f);
+                return true;
+            }
+            visionMultiplier = 1f;
+            return false;
+        }
+
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
+        internal override bool RemovedOnCasterLoadoutChange => true;
+
+        public static HeiRMarkModifier Of(Unit unit, Unit caster = null)
+        {
+            if (unit == null) return null;
+            for (int i = 0; i < unit.modifiers.Count; i++)
+                if (unit.modifiers[i] is HeiRMarkModifier m && (caster == null || m.Caster == caster))
+                    return m;
+            return null;
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(ViewerTeam);
+            w.Write(HiddenHeroId);
+            w.Write(Stacks);
+            w.Write(VisionReductionPercent);
+            w.Write(TotalDuration);
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            ViewerTeam = r.ReadSByte();
+            HiddenHeroId = r.ReadInt32();
+            Stacks = r.ReadByte();
+            VisionReductionPercent = r.ReadSingle();
+            TotalDuration = r.ReadSingle();
+            if (ViewerTeam < -1 || ViewerTeam > 1
+                || HiddenHeroId < -1
+                || Stacks > 5
+                || !(VisionReductionPercent >= 0f && VisionReductionPercent <= 100f) || float.IsNaN(VisionReductionPercent)
+                || !(TotalDuration >= 0f && TotalDuration <= 60f) || float.IsNaN(TotalDuration))
+                throw new InvalidDataException("Bad Hei R mark modifier.");
         }
     }
 }

@@ -12,6 +12,8 @@ namespace Fbt.View
         static GameHud activeHud;
         Color flashStart, flashEnd;
         float flashElapsed, flashDuration;
+        float memeFlashElapsed, memeFlashDuration;
+        Texture2D memeFlashTex;
 
         readonly List<ProjectedArc> cachedStaticZoneArcs = new List<ProjectedArc>(4);
         readonly List<Vector2> cachedStaticZonePoints = new List<Vector2>(128);
@@ -47,11 +49,71 @@ namespace Fbt.View
             activeHud.flashDuration = duration;
         }
 
+        internal static void TriggerMemeFlash(string resourcesPath, float duration = 0.72f)
+        {
+            if (activeHud == null || activeHud.memeFlashOverlay == null || duration <= 0f || string.IsNullOrEmpty(resourcesPath)) return;
+            var tex = Resources.Load<Texture2D>(resourcesPath);
+            if (tex == null) return;
+            activeHud.memeFlashTex = tex;
+            activeHud.memeFlashElapsed = 0f;
+            activeHud.memeFlashDuration = duration;
+            activeHud.memeFlashOverlay.style.backgroundImage = new StyleBackground(tex);
+            activeHud.memeFlashOverlay.BringToFront();
+            HudChrome.SetDisplay(activeHud.memeFlashOverlay, DisplayStyle.Flex);
+            activeHud.memeFlashOverlay.style.opacity = 0.94f;
+            activeHud.memeFlashOverlay.style.scale = new Scale(new Vector3(1.12f, 1.12f, 1f));
+        }
+
         internal static void ClearScreenFlash()
         {
             if (activeHud == null) return;
             activeHud.flashDuration = 0f;
+            activeHud.memeFlashDuration = 0f;
             HudChrome.SetDisplay(activeHud.screenFlash, DisplayStyle.None);
+            HudChrome.SetDisplay(activeHud.memeFlashOverlay, DisplayStyle.None);
+            ClearGlassShatter();
+        }
+
+        void UpdateMemeFlash()
+        {
+            if (memeFlashOverlay == null) return;
+            if (memeFlashDuration <= 0f)
+            {
+                HudChrome.SetDisplay(memeFlashOverlay, DisplayStyle.None);
+                return;
+            }
+            if (!VfxPlayer.Paused) memeFlashElapsed += Time.unscaledDeltaTime;
+            float t = Mathf.Clamp01(memeFlashElapsed / memeFlashDuration);
+            if (t >= 1f)
+            {
+                memeFlashDuration = 0f;
+                HudChrome.SetDisplay(memeFlashOverlay, DisplayStyle.None);
+                return;
+            }
+            HudChrome.SetDisplay(memeFlashOverlay, DisplayStyle.Flex);
+            float alpha;
+            float sc;
+            if (t < 0.08f)
+            {
+                float k = t / 0.08f;
+                alpha = Mathf.Lerp(0.35f, 0.96f, k);
+                sc = Mathf.Lerp(1.14f, 1.00f, k);
+            }
+            else if (t < 0.42f)
+            {
+                float k = (t - 0.08f) / 0.34f;
+                alpha = 0.94f;
+                sc = Mathf.Lerp(1.00f, 1.04f, k);
+            }
+            else
+            {
+                float k = (t - 0.42f) / 0.58f;
+                float fade = 1f - k;
+                alpha = 0.94f * fade * fade;
+                sc = Mathf.Lerp(1.04f, 1.09f, k);
+            }
+            memeFlashOverlay.style.opacity = alpha;
+            memeFlashOverlay.style.scale = new Scale(new Vector3(sc, sc, 1f));
         }
 
         void UpdateScreenFlash()
@@ -839,7 +901,7 @@ namespace Fbt.View
         void UpdateRoundZoneBar(RoundState rounds, int ownTeam)
         {
             if (roundZoneBar == null) return;
-            bool showZone = rounds.HasCaptureZone;
+            bool showZone = rounds.HasCaptureZone && !rounds.Duel.IsPreFight;
             HudChrome.SetDisplay(roundZoneBar, showZone);
             if (!showZone) return;
 

@@ -67,7 +67,9 @@
             </ui:VisualElement>
         </ui:VisualElement>
 
-        <ui:Label name="round-countdown" class="round-countdown" picking-mode="Ignore" />
+        <ui:VisualElement name="round-countdown-wrap" class="round-countdown-wrap" picking-mode="Ignore">
+            <ui:Label name="round-countdown" class="round-countdown" picking-mode="Ignore" />
+        </ui:VisualElement>
 
         <!-- Bottom-left Minimap -->
         <ui:VisualElement name="minimap-panel" class="minimap-panel chamfer-host">
@@ -463,6 +465,7 @@
                         <ui:Button name="drawer-tab-heroes" text="ГЕРОИ" class="drawer-tab-btn active" />
                         <ui:Button name="drawer-tab-dummy" text="МАНЕКЕН" class="drawer-tab-btn" />
                         <ui:Button name="drawer-tab-match" text="МАТЧ" class="drawer-tab-btn" />
+                        <ui:Button name="drawer-tab-events" text="ИВЕНТЫ" class="drawer-tab-btn" />
                     </ui:VisualElement>
                     <ui:ScrollView name="drawer-scroll" class="drawer-scroll" mode="Vertical" horizontal-scroller-visibility="Hidden">
                         <ui:VisualElement name="drawer-pane-heroes" class="drawer-pane">
@@ -550,6 +553,30 @@
                                     <ui:DropdownField name="bm-lot-picker" tooltip="Лот Чёрного рынка" />
                                     <ui:Button name="bm-give-lot-btn" text="+ ЛОТ" class="drawer-accent" tooltip="Выдать выбранный лот Чёрного рынка" />
                                 </ui:VisualElement>
+                            </ui:VisualElement>
+                        </ui:VisualElement>
+                        <ui:VisualElement name="drawer-pane-events" class="drawer-pane">
+                            <ui:VisualElement class="drawer-card drawer-card-first">
+                                <ui:VisualElement class="drawer-card-head">
+                                    <ui:Label text="РАУНДЫ 8 / 16 · ДУЭЛЬ 1×1" class="drawer-title" />
+                                    <ui:Label name="event-duel-status" text="НЕ АКТИВЕН" class="drawer-meta-pill" tooltip="Текущая стадия ивента дуэли" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="drawer-btn-row">
+                                    <ui:Button name="event-duel-start-btn" text="С БРИФИНГОМ" class="drawer-accent" tooltip="Запустить дуэльный раунд (8 / 16) с паузой и экраном брифинга" />
+                                    <ui:Button name="event-duel-quick-btn" text="БЫСТРЫЙ СТАРТ" tooltip="Запустить дуэльный раунд (8 / 16) сразу без паузы брифинга" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="drawer-btn-row">
+                                    <ui:Button name="event-duel-skip-btn" text="ПРОП. ТАЙМЕР" tooltip="Пропустить текущую задержку (брифинг / выбор 30 с / старт 5 с / 10 с до круга)" />
+                                    <ui:Button name="event-duel-gold-btn" text="+20К ВСЕМ" tooltip="Выдать 20 000 золота всем героям для проверки лавки Свина" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="drawer-btn-row drawer-btn-row-last">
+                                    <ui:Button name="event-duel-briefing-btn" text="БРИФИНГ" tooltip="Показать стартовый брифинг дуэли без паузы" />
+                                    <ui:Button name="event-duel-encyclopedia-btn" text="ЭНЦИКЛОПЕДИЯ" tooltip="Открыть энциклопедию ивентов" />
+                                </ui:VisualElement>
+                            </ui:VisualElement>
+                            <ui:VisualElement class="drawer-card">
+                                <ui:Label text="СПРАВОЧНИК ИВЕНТОВ" class="drawer-title" />
+                                <ui:Label text="Новые ивентовые раунды для теста добавляются в эту вкладку и в Энциклопедию ивентов слева сверху." class="drawer-hint" />
                             </ui:VisualElement>
                         </ui:VisualElement>
                     </ui:ScrollView>

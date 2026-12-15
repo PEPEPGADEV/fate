@@ -13,7 +13,7 @@ namespace Fbt.Core
     /// their radius and stretch conductive wires to every other planted dagger within <see cref="MaxLinkRange"/> in
     /// the same nav zone, heavily slowing and periodically shocking crossing enemies (without micro-stuns).
     /// </summary>
-    public sealed partial class HeiDaggerNetwork : Ability, IAttackMoveGroundAbility, IChargeAbility
+    public sealed partial class HeiDaggerNetwork : Ability, IAttackMoveGroundAbility, IChargeAbility, ITeamVisionSpotsAbility
     {
         public const string Name = "hei_dagger_network";
         public const byte VariantAirVolley = 1;
@@ -434,7 +434,7 @@ namespace Fbt.Core
                 Simulation.Face(caster, dir, instant: true);
 
             var pp = ProjectileParams.Linear(radius: 52f, level: 0, destroyOnHit: true, dieWithSource: false);
-            pp.StopOnTerrain = true;
+            pp.StopOnTerrain = !HeiTalents.HasFakeDeath(caster);
             pp.CanHitWards = true;
             pp.CollisionRadius = 36f;
 

@@ -303,11 +303,11 @@ namespace Fbt.View
 
             // 1. Twin slanted almond eyes (Red 12 Left, Red 13 Right) checked first with slight expansion.
             if (PointInPolygonOrNear(p, HeiEyeLeft, right, 0.007f))
-                return right ? HeiTalents.SkyReaper : HeiTalents.ShadowInfiltration;
+                return right ? HeiTalents.SkyReaper : HeiTalents.ContractorJudgment;
 
             // 2. Exact polygon containment across all 12 abutting porcelain plates (zero cross-seam bleed).
             if (PointInPolygon(p, HeiYellowForeheadLeft, right))
-                return right ? HeiTalents.PhantomStorm : HeiTalents.ShadowDouble;
+                return right ? HeiTalents.AirVolley : HeiTalents.ShadowDouble;
             if (PointInPolygon(p, HeiYellowCheekLeft, right))
                 return right ? HeiTalents.DaggerNetwork : HeiTalents.FakeDeath;
             for (int k = 0; k < HeiWhitePolysLeft.Length; k++)
@@ -316,7 +316,7 @@ namespace Fbt.View
 
             // 3. Slight outer mask contour forgiveness so hovering the outer porcelain edge stays responsive.
             if (PointInPolygonOrNear(p, HeiYellowForeheadLeft, right, 0.008f))
-                return right ? HeiTalents.PhantomStorm : HeiTalents.ShadowDouble;
+                return right ? HeiTalents.AirVolley : HeiTalents.ShadowDouble;
             if (PointInPolygonOrNear(p, HeiYellowCheekLeft, right, 0.008f))
                 return right ? HeiTalents.DaggerNetwork : HeiTalents.FakeDeath;
             for (int k = 0; k < HeiWhitePolysLeft.Length; k++)
@@ -373,7 +373,7 @@ namespace Fbt.View
                 bool focusPass = pass == 1;
                 DrawHeiYellowOverlay(p, space, HeiYellowForeheadLeft, false, states[HeiTalents.ShadowDouble], focusPass, scale);
                 DrawHeiYellowOverlay(p, space, HeiYellowCheekLeft, false, states[HeiTalents.FakeDeath], focusPass, scale);
-                DrawHeiYellowOverlay(p, space, HeiYellowForeheadLeft, true, states[HeiTalents.PhantomStorm], focusPass, scale);
+                DrawHeiYellowOverlay(p, space, HeiYellowForeheadLeft, true, states[HeiTalents.AirVolley], focusPass, scale);
                 DrawHeiYellowOverlay(p, space, HeiYellowCheekLeft, true, states[HeiTalents.DaggerNetwork], focusPass, scale);
             }
 
@@ -387,7 +387,7 @@ namespace Fbt.View
             DrawHeiBoltSegment(p, space, HeiBoltLowerFang, HeiBoltLowerBevel, null, states[HeiTalents.FakeDeath], scale);
 
             // 7. Sleek glossy crimson lacquer smile across the lower mask.
-            bool anyRedUnlocked = states[HeiTalents.ShadowInfiltration].Unlocked || states[HeiTalents.SkyReaper].Unlocked;
+            bool anyRedUnlocked = states[HeiTalents.ContractorJudgment].Unlocked || states[HeiTalents.SkyReaper].Unlocked;
             if (anyRedUnlocked)
                 DrawEmblemPolygonGlow(p, space, HeiSmilePoly, false, 0.72f, HeiGlowCrimson);
             StrokeEmblemPath(p, space, HeiSmileUpperGroove, false, new Color(0.24f, 0.08f, 0.12f, 0.44f), 1.6f * scale);
@@ -396,7 +396,7 @@ namespace Fbt.View
 
             // 8. Crisp porcelain outer contour hairline & twin slanted obsidian/crimson almond eyes on top.
             StrokeEmblemPolygon(p, space, HeiMaskUnified, false, new Color(0.86f, 0.91f, 0.99f, 0.56f), 1.55f * scale);
-            DrawHeiEye(p, space, false, states[HeiTalents.ShadowInfiltration], scale);
+            DrawHeiEye(p, space, false, states[HeiTalents.ContractorJudgment], scale);
             DrawHeiEye(p, space, true, states[HeiTalents.SkyReaper], scale);
 
             // 9. Post-factum constellation conduits (contrast-backed over bright porcelain) & diamond gem markers.
@@ -740,9 +740,9 @@ namespace Fbt.View
                 HeiTalents.NightEyes => "Ночной хищник",
                 HeiTalents.ShadowDouble => "Теневой двойник",
                 HeiTalents.FakeDeath => "Притворная смерть",
-                HeiTalents.PhantomStorm => "Неотвратимый шквал",
+                HeiTalents.AirVolley => "Залп клинков",
                 HeiTalents.DaggerNetwork => "Сеть клинков",
-                HeiTalents.ShadowInfiltration => "Тень Контрактора",
+                HeiTalents.ContractorJudgment => "Приговор Контрактора",
                 HeiTalents.SkyReaper => "ГРОЗА ЧЛЕНОВ",
                 _ => null,
             };
@@ -754,7 +754,7 @@ namespace Fbt.View
             int clonePct = UnityEngine.Mathf.RoundToInt(HeiTalents.ShadowDoubleDamageRatio * 100f);
             int qBonusPct = UnityEngine.Mathf.RoundToInt((HeiTalents.ShadowDoubleQDamageMult - 1f) * 100f);
             int msPct = UnityEngine.Mathf.RoundToInt(HeiTalents.FakeDeathMoveSpeedBonusPercent);
-            int stormSpeedPct = UnityEngine.Mathf.RoundToInt((HeiTalents.PhantomStormSpeedMultiplier - 1f) * 100f);
+            int stormSpeedPct = UnityEngine.Mathf.RoundToInt((HeiTalents.RedRStormSpeedMultiplier - 1f) * 100f);
             int wireSlowPct = UnityEngine.Mathf.RoundToInt(HeiTalents.DaggerWireSlowPercent);
             int fSpeedPct = UnityEngine.Mathf.RoundToInt((HeiTalents.DaggerNetworkFSpeedMultiplier - 1f) * 100f);
             int nightRDmgPct = UnityEngine.Mathf.RoundToInt((HeiTalents.NightEyesRDamageMultiplier - 1f) * 100f);
@@ -805,8 +805,8 @@ namespace Fbt.View
                 HeiTalents.NightEyes => DescriptionBlocks.Create()
                     .AbilityIcon("R", "Hud/hei_r", "Шквал Чёрного Жнеца")
                     .Summary("Расширяет обзор Хэя и усиливает урон всех ударов «Шквала Чёрного Жнеца» (R).")
-                    .Stat("Радиус обзора", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(HeiTalents.NightEyesVisionBonus, "0")}")} {DescriptionBlocks.Muted("(1100 → 1350)")}")
-                    .Stat("Урон R", $"{DescriptionBlocks.Accent($"+{nightRDmgPct}%")} {DescriptionBlocks.Muted("(шквал, финал и выход из тени)")}")
+                    .Stat("Радиус обзора", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(HeiTalents.NightEyesVisionBonus, "0")}")} {DescriptionBlocks.Muted("(1800 → 2050)")}")
+                    .Stat("Урон R", $"{DescriptionBlocks.Accent($"+{nightRDmgPct}%")} {DescriptionBlocks.Muted("(шквал, финал и притянутые объекты)")}")
                     .ToString(),
                 HeiTalents.ShadowDouble => DescriptionBlocks.Create()
                     .AbilityIcon("E", "Hud/hei_e", "Теневой рывок")
@@ -815,49 +815,49 @@ namespace Fbt.View
                     .TalentPoints("yellow", "ТЕНЕВОЙ ДВОЙНИК (E + Q)", "Hud/hei_e",
                         $"Второй рывок {DescriptionBlocks.Val("E")} в окне выпада {DescriptionBlocks.Muted("(останавливается о здания)")}.",
                         $"«Стальной трос» ({DescriptionBlocks.Val("Q")}): {DescriptionBlocks.Guard("2 заряда")}, урон Q и Q2 {DescriptionBlocks.Accent($"+{qBonusPct}%")}, трос {DescriptionBlocks.Guard($"+{DescriptionBlocks.Sec(HeiTalents.ShadowDoubleQTetherDurationBonus, "0.#")}")} {DescriptionBlocks.Muted("(3.0 → 4.0\u00A0с)")}.",
-                        $"Под {DescriptionBlocks.Val("E")} электризует ближайшие проводящие объекты (радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(HeiTalents.ShadowDoubleElectrifyRadius, "0"))}) на {DescriptionBlocks.Sec(HeiTalents.ShadowDoubleElectrifyDuration, "0.#")}: врагам в радиусе {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(HeiTalents.ShadowDoubleElectrifyShockRange, "0")}")} — {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(HeiTalents.ShadowDoubleElectrifyAgiMult, "0.##")} × ЛОВ")} и {DescriptionBlocks.Ctrl($"оглушение {DescriptionBlocks.Sec(HeiTalents.ShadowDoubleElectrifyStun, "0.##")}")}; Хэю — электрический импульс ({DescriptionBlocks.Val("D")}).",
+                        $"Под {DescriptionBlocks.Val("E")} электризует ближайшие проводящие объекты (радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(HeiTalents.ShadowDoubleElectrifyRadius, "0"))}) на {DescriptionBlocks.Sec(HeiTalents.ShadowDoubleElectrifyDuration, "0.#")}: врагам в радиусе {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(HeiTalents.ShadowDoubleElectrifyShockRange, "0")}")} — {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(HeiTalents.ShadowDoubleElectrifyAgiMult, "0.##")} × ЛОВ")} и {DescriptionBlocks.Ctrl($"замедление {Mathf.RoundToInt(HeiTalents.ElectrifiedPropSlowPercent)}% ({DescriptionBlocks.Sec(HeiTalents.ElectrifiedPropSlowDuration, "0.##")})")}; Хэю — электрический импульс ({DescriptionBlocks.Val("D")}).",
                         $"При выпаде за спину клон наносит встречный удар с противоположной стороны на {DescriptionBlocks.Accent($"{clonePct}%")} от урона выпада.")
                     .ToString(),
                 HeiTalents.FakeDeath => DescriptionBlocks.Create()
                     .AbilityIcon("D", "Hud/hei_d_active", "Притворная смерть")
-                    .Summary("Открывает активное применение на D: при получении вражеского урона Хэй инсценирует гибель, снимает ослабления и отпрыгивает под маскировкой хамелеона.")
-                    .Stat("Активация", $"окно {DescriptionBlocks.Val(DescriptionBlocks.Sec(HeiTalents.FakeDeathArmDuration, "0.#"))} · перезарядка {DescriptionBlocks.Val(DescriptionBlocks.Sec(HeiTalents.FakeDeathCooldown, "0.#"))} · {DescriptionBlocks.Guard("работает в оглушении")}")
+                    .AbilityIcon("F", "Hud/hei_f", "Стальная паутина")
+                    .Summary("Открывает активную подмену смерти на D, а также наделяет кинжалы и F прохождением сквозь стены и обзором.")
+                    .Stat("Активация D", $"окно {DescriptionBlocks.Val(DescriptionBlocks.Sec(HeiTalents.FakeDeathArmDuration, "0.#"))} · перезарядка {DescriptionBlocks.Val(DescriptionBlocks.Sec(HeiTalents.FakeDeathCooldown, "0.#"))} · {DescriptionBlocks.Guard("работает в оглушении")}")
                     .Stat("Отскок и хамелеон", $"дистанция {DescriptionBlocks.Val(DescriptionBlocks.Num(HeiTalents.FakeDeathLeapDistance, "0"))} · {DescriptionBlocks.Guard(DescriptionBlocks.Sec(HeiTalents.FakeDeathInvisDuration, "0.#"))} · {DescriptionBlocks.Accent($"+{msPct}%")} скорости")
+                    .Stat("Кинжалы и F", $"кинжалы ({DescriptionBlocks.Val("A + ЛКМ")}) и {DescriptionBlocks.Val("F")} {DescriptionBlocks.Guard("проходят сквозь здания и стены")}; кинжалы дают обзор в радиусе {DescriptionBlocks.Guard(DescriptionBlocks.Num(HeiTalents.FakeDeathDaggerVisionRadius, "0"))}")
                     .Note("Поглощает удар, оставляет тело и показывает смерть Хэя в ленте и верхней панели; маскировка спадает при получении или нанесении урона.")
                     .ToString(),
-                HeiTalents.PhantomStorm => DescriptionBlocks.Create()
-                    .AbilityIcon("R", "Hud/hei_r", "Шквал Чёрного Жнеца")
-                    .Summary("Ускоряет «Шквал Чёрного Жнеца» (R), защищает подготовку от оглушения и позволяет направить весь шквал во врага.")
-                    .Stat("Подготовка", $"{DescriptionBlocks.Val("1.0")} → {DescriptionBlocks.Guard(DescriptionBlocks.Sec(HeiTalents.PhantomStormCastTime, "0.#"))} · {DescriptionBlocks.Guard("невосприимчивость к оглушению")}")
-                    .Stat("Шквал", $"скорость ударов и длительности {DescriptionBlocks.Accent($"+{stormSpeedPct}%")}")
-                    .Stat("Применение в цель", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(HeiTalents.PhantomStormTargetRange, "0"))} · все удары и финал преследуют выбранного врага")
-                    .Note("Преследование цели сбрасывается лёгким развеиванием.")
+                HeiTalents.AirVolley => DescriptionBlocks.Create()
+                    .AbilityIcon("F", "Hud/hei_f", "Стальная паутина")
+                    .AbilityIcon("T", "Hud/hei_t", "Громовой спуск")
+                    .Summary("Открывает две отдельные воздушные способности в полёте W: залп клинков на F и громовой спуск на T.")
+                    .TalentPoints("yellow", "ЗАЛП КЛИНКОВ (W + F / W + T)", "Hud/hei_f",
+                        $"В полёте {DescriptionBlocks.Val("W")} нажатие {DescriptionBlocks.Val("F")} (отдельная перезарядка {DescriptionBlocks.Sec(HeiTalents.DaggerVolleyCooldown, "0.#")}): обрушивает в точку все оставшиеся кинжалы, переносится над центром и наносит усиленный {DescriptionBlocks.Val("SS")} (радиус {DescriptionBlocks.Val("310")}, {DescriptionBlocks.Val($"LVL {HeiTalents.DaggerVolleySlamCombatLevel}")}, {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(HeiTalents.DaggerVolleySlamBonusAgiMultPerDagger, "0.##")} × ЛОВ")} за клинок).",
+                        $"В полёте {DescriptionBlocks.Val("W")} нажатие {DescriptionBlocks.Val("T")} (отдельная перезарядка {DescriptionBlocks.Sec(HeiTalents.AirTDropCooldown, "0.#")}): Хэй бьёт заряженной рукой по земле, нанося {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(HeiTalents.AirTDropSlamAgiMult, "0.##")} × ЛОВ")} и {DescriptionBlocks.Ctrl($"оглушение {DescriptionBlocks.Sec(HeiTalents.AirTDropSlamStunDuration, "0.##")}")} в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(HeiTalents.AirTDropSlamRadius, "0"))} ({DescriptionBlocks.Val($"LVL {HeiTalents.AirTDropSlamCombatLevel}")}); затем расходится электрическая волна радиусом {DescriptionBlocks.Val(DescriptionBlocks.Num(HeiTalents.AirTDropElectrifyRadius, "0"))}, которая {DescriptionBlocks.Val($"{HeiTalents.AirTDropWaveShockHits} раза")} бьёт током врагов по {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(HeiTalents.AirTDropWaveShockAgiMult, "0.##")} × ЛОВ")} (замедление {Mathf.RoundToInt(HeiTalents.AirTDropWaveSlowPercent)}%), электризует проводящие объекты по мере прохождения, а ночью отключает городское освещение на {DescriptionBlocks.Guard(DescriptionBlocks.Sec(HeiTalents.AirTDropLightsOutDuration, "0"))}.")
                     .ToString(),
                 HeiTalents.DaggerNetwork => DescriptionBlocks.Create()
+                    .AbilityIcon("D", "Hud/hei_d", "Маска Контрактора")
                     .AbilityIcon("F", "Hud/hei_f", "Стальная паутина")
-                    .AbilityIcon("W", "Hud/hei_w", "Я вижу неотсосанные члены?!")
-                    .Summary("Усиливает электрические кинжалы и «Стальную паутину» (F), а в полёте W открывает залп всех оставшихся клинков по нажатию F.")
-                    .TalentPoints("yellow", "СЕТЬ КЛИНКОВ (D + W + F)", "Hud/hei_f",
+                    .Summary("Усиливает электрические кинжалы, проводящую сеть и наземную «Стальную паутину» (F).")
+                    .TalentPoints("yellow", "СЕТЬ КЛИНКОВ (D + F)", "Hud/hei_f",
                         $"Кинжалы ({DescriptionBlocks.Val("A + ЛКМ")}): заряды {DescriptionBlocks.Val($"{HeiTalents.DaggerBaseMaxCharges} → {HeiTalents.DaggerMaxCharges}")}, заряд за {DescriptionBlocks.Val($"{DescriptionBlocks.Num(HeiTalents.DaggerChargeRestoreTime, "0.#")} → {DescriptionBlocks.Sec(HeiTalents.DaggerTalentChargeRestoreTime, "0.#")}")}, дальность {DescriptionBlocks.Val($"{DescriptionBlocks.Num(HeiTalents.DaggerThrowRange, "0")} → {DescriptionBlocks.Num(HeiTalents.DaggerThrowRange + HeiTalents.DaggerTalentRangeBonus, "0")}")}.",
                         $"Урон электросети: {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(HeiTalents.DaggerWireShockAgiMult, "0.##")} → {DescriptionBlocks.Num(HeiTalents.DaggerWireShockAgiMult + HeiTalents.DaggerTalentShockBonusAgiMult, "0.##")} × ЛОВ")} каждые {DescriptionBlocks.Sec(HeiTalents.DaggerWireShockInterval, "0.##")} {DescriptionBlocks.Muted($"(замедление {wireSlowPct}%)")}.",
-                        $"Нажатие {DescriptionBlocks.Val("F")} в полёте {DescriptionBlocks.Val("W")} (отдельная перезарядка {DescriptionBlocks.Sec(HeiTalents.DaggerVolleyCooldown, "0.#")}) обрушивает в точку все оставшиеся клинки при замедленном падении, затем телепортирует Хэя над центром для усиленного {DescriptionBlocks.Val("SS")} (радиус {DescriptionBlocks.Val("310")}, {DescriptionBlocks.Val($"LVL {HeiTalents.DaggerVolleySlamCombatLevel}")}, {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(HeiTalents.DaggerVolleySlamBonusAgiMultPerDagger, "0.##")} × ЛОВ")} за клинок).",
                         $"«Стальная паутина» ({DescriptionBlocks.Val("F")}): дальность {DescriptionBlocks.Val("760 → 1000")}, скорость полёта {DescriptionBlocks.Accent($"+{fSpeedPct}%")}, паутина {DescriptionBlocks.Val("1.25")} → {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(HeiTalents.DaggerNetworkFWebDuration, "0.#"))}.")
                     .ToString(),
-                HeiTalents.ShadowInfiltration => DescriptionBlocks.Create()
+                HeiTalents.ContractorJudgment => DescriptionBlocks.Create()
                     .AbilityIcon("R", "Hud/hei_r", "Шквал Чёрного Жнеца")
-                    .Summary("Позволяет Хэю скрываться в тени вражеского героя и обрушивать при выходе заряженную бурю с проводящими объектами и кругом кинжалов.")
-                    .TalentPoints("red", "ТЕНЬ КОНТРАКТОРА (R)", "Hud/hei_r",
-                        $"Любая версия {DescriptionBlocks.Val("R")} раскидывает вокруг центра круг из {DescriptionBlocks.Val(HeiTalents.AoERDaggerRingCount.ToString())} кинжалов (радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(HeiTalents.AoERDaggerRingRadius, "0"))}).",
-                        $"Вход в тень врага (до {DescriptionBlocks.Sec(HeiTalents.ShadowFollowMaxDuration, "0")}): в фазе закупок, в бою по видимому врагу {DescriptionBlocks.Muted($"(дальше {DescriptionBlocks.Num(HeiTalents.PhantomStormTargetRange, "0")} с жёлтым R; на земле — вне обзора врагов)")} или в полёте {DescriptionBlocks.Val("W")} прямо в воздухе (до {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(HeiTalents.ShadowFromWMaxDuration, "0.#"))}, восполняет кинжалы).",
-                        $"В тени действует постоянное поле радиусом {DescriptionBlocks.Val(DescriptionBlocks.Num(HeiTalents.ShadowChargeMaxRadius, "0"))}: на старте выхода автоматически электризует проводящие объекты в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(HeiTalents.ShadowAutoElectrifyRadius, "0"))} (на {DescriptionBlocks.Sec(HeiTalents.ShadowPropElectrifyDuration, "0.#")}), находит все уже наэлектрилизованные в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(HeiTalents.ShadowChargeMaxRadius, "0"))} и один раз запускает их в точку носителя ({DescriptionBlocks.Accent($"{DescriptionBlocks.Num(HeiTalents.ShadowPropHeavyAgiMult, "0.##")} / {DescriptionBlocks.Num(HeiTalents.ShadowPropLightAgiMult, "0.##")} × ЛОВ")}, {DescriptionBlocks.Ctrl($"оглушение {DescriptionBlocks.Sec(HeiTalents.ShadowPropHeavyStun, "0.##")} / {DescriptionBlocks.Sec(HeiTalents.ShadowPropLightStun, "0.##")}")}).",
-                        $"Повторное {DescriptionBlocks.Val("R")} в бою проводит {DescriptionBlocks.Val(HeiTalents.ShadowExitStrikeCount.ToString())} накапливающих ударов ({DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(HeiTalents.ShadowExitStrikeAgiMult, "0.##")} × ЛОВ")} каждый; ускоряется на {DescriptionBlocks.Accent($"+{stormSpeedPct}%")} жёлтым R; {DescriptionBlocks.Ctrl("прерывается лёгким развеиванием")}).",
-                        $"Финальный разряд ({DescriptionBlocks.Val("LVL 2")}, радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(HeiTalents.ShadowExitOriginRadius, "0"))}) наносит весь накопленный урон + {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(HeiTalents.ShadowExitAgiMult, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted($"(всего до {DescriptionBlocks.Num(HeiTalents.ShadowExitStrikeCount * HeiTalents.ShadowExitStrikeAgiMult + HeiTalents.ShadowExitAgiMult, "0.##")} × ЛОВ)")} с {DescriptionBlocks.Ctrl($"оглушением {DescriptionBlocks.Sec(HeiTalents.ShadowExitStun, "0.##")}")}, вырывается рывком на {DescriptionBlocks.Val(DescriptionBlocks.Num(HeiTalents.ShadowExitDashDistance, "0"))} (ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(HeiTalents.ShadowExitHitRadius * 2f, "0"))}) и даёт скорость {DescriptionBlocks.Guard(DescriptionBlocks.Num(HeiTalents.ShadowExitMoveSpeed, "0"))} на {DescriptionBlocks.Sec(HeiTalents.ShadowExitHasteDuration, "0.#")}.")
+                    .Summary("Ускоряет R, снижает его перезарядку, даёт невосприимчивость к оглушению, позволяет применять R в цель из полёта W и открывает усиление от 0 до 5 молний.")
+                    .TalentPoints("red", "ПРИГОВОР КОНТРАКТОРА (R)", "Hud/hei_r",
+                        $"Без цели: перезарядка {DescriptionBlocks.Guard(DescriptionBlocks.Sec(HeiTalents.RedRAoECooldown, "0.#"))}, подготовка {DescriptionBlocks.Guard(DescriptionBlocks.Sec(HeiTalents.RedRCastTime, "0.#"))} с {DescriptionBlocks.Guard("невосприимчивостью к оглушению")}, скорость шквала {DescriptionBlocks.Accent($"+{stormSpeedPct}%")}, круг из {DescriptionBlocks.Val(HeiTalents.AoERDaggerRingCount.ToString())} кинжалов (радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(HeiTalents.AoERDaggerRingRadius, "0"))}).",
+                        $"Шкала молний (видна только Хэю над врагами, 5 условий; в полёте {DescriptionBlocks.Val("W")} — только в цель): здоровье цели < 50%; рядом нет союзного героя (радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(HeiTalents.RedRIsolationRadius, "0"))}); враг не видел Хэя при нажатии R; ночь; R уже применялось к этому врагу в текущем раунде.",
+                        $"Эффект в цель: {DescriptionBlocks.Val("0")} — только финальный удар; {DescriptionBlocks.Val("1")} — +7 ударов перед финалом; {DescriptionBlocks.Val("2")} — 7 ударов наносят {DescriptionBlocks.Accent("чистый урон")} в один момент с финалом; {DescriptionBlocks.Val("3")} — круг из {DescriptionBlocks.Val(HeiTalents.AoERDaggerRingCount.ToString())} кинжалов вокруг цели; {DescriptionBlocks.Val("4")} — без ограничения по дальности со всей карты и {DescriptionBlocks.Guard($"уход в тень врага до {DescriptionBlocks.Sec(HeiTalents.RedR4ShadowMaxDuration, "0")}")} (выход серией по повторному R); {DescriptionBlocks.Val("5")} — в тени до {DescriptionBlocks.Guard(DescriptionBlocks.Sec(HeiTalents.RedR5ShadowMaxDuration, "0"))}, при выходе электризует проводящие объекты в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(HeiTalents.RedR5ElectrifyRadius, "0"))} и притягивает все наэлектрилизованные в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(HeiTalents.RedR5PullRadius, "0"))}.",
+                        $"В цель: дальность {DescriptionBlocks.Val($"{DescriptionBlocks.Num(HeiTalents.RedRTargetRange, "0")} + {DescriptionBlocks.Num(HeiTalents.RedRRangePerLightning, "0")} × молнии")}, перезарядка {DescriptionBlocks.Val($"{DescriptionBlocks.Num(HeiTalents.RedRTargetBaseCooldown, "0")} + {DescriptionBlocks.Num(HeiTalents.RedRCooldownPerLightning, "0.#")} × молнии")} с. После R вешает на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(HeiTalents.RedRMarkDuration, "0"))} метку: подсвечивает врага и снижает его личный обзор на Хэя на {DescriptionBlocks.Ctrl($"{DescriptionBlocks.Num(HeiTalents.RedRVisionReductionPerStackPct, "0.#")}%")} за молнию.")
                     .ToString(),
                 HeiTalents.SkyReaper => DescriptionBlocks.Create()
                     .AbilityIcon("W", "Hud/hei_w", "Я вижу неотсосанные члены?!")
-                    .Summary("Добавляет заряд W и зацеп за союзников, а пролёт сквозь врага превращает в воздушную серию с обрушением на землю.")
+                    .Summary("Добавляет заряд W и зацеп за союзников и врагов, а пролёт сквозь врага превращает в воздушную серию с обрушением на землю.")
                     .TalentPoints("red", "ГРОЗА ЧЛЕНОВ (W)", "Hud/hei_w",
-                        $"{DescriptionBlocks.Guard($"+{HeiTalents.SkyReaperBonusWCharges}")} макс. заряд {DescriptionBlocks.Val("W")} {DescriptionBlocks.Muted("(1 → 2 · до 3 с «Запасной катушкой»)")}; трос можно цеплять за союзных героев.",
+                        $"{DescriptionBlocks.Guard($"+{HeiTalents.SkyReaperBonusWCharges}")} макс. заряд {DescriptionBlocks.Val("W")} {DescriptionBlocks.Muted("(1 → 2 · до 3 с «Запасной катушкой»)")}; трос можно цеплять за союзных героев и врагов.",
                         $"Пролёт рядом с врагом (радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(HeiTalents.SkyReaperGrabRadius, "0"))}, {DescriptionBlocks.Val("LVL 2")}) захватывает цель и подбрасывает её в небо.",
                         $"Наносит {DescriptionBlocks.Val(HeiTalents.SkyReaperSlashCount.ToString())} воздушных разреза по {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(HeiTalents.SkyReaperSlashAgiMult, "0.##")} × ЛОВ")}, затем обрушивается с целью на землю ({DescriptionBlocks.Accent($"{DescriptionBlocks.Num(HeiTalents.SkyReaperSlamVictimAgiMult, "0.##")} × ЛОВ")}, радиус {DescriptionBlocks.Val("260")}, {DescriptionBlocks.Ctrl("оглушение 0.65\u00A0с")}; повтор на цель через {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(HeiTalents.SkyReaperTargetCooldown, "0.#"))}).")
                     .ToString(),

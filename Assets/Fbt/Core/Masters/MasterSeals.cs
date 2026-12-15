@@ -52,7 +52,7 @@ namespace Fbt.Core
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
-            var hero = sim.GetHero(caster);
+            var hero = sim.GetMasterTargetHero(caster);
             if (hero == null || !hero.IsAlive) return;
             StartMasterCooldown(sim, caster);
             var rawDest = caster.MasterEmpowered ? target.Point : MasterCore.ClampTeleportLocation(hero, target.Point, MaxDistance);
@@ -67,7 +67,7 @@ namespace Fbt.Core
         internal override void StepAbility(Simulation sim, Unit master, float masterDt, float heroDt)
         {
             if (PendingRemaining <= 0f) return;
-            var hero = sim.GetHero(master);
+            var hero = sim.GetMasterTargetHero(master);
             if (hero == null || !hero.IsAlive || hero.IsStunned)
             {
                 PendingRemaining = 0f;
@@ -151,7 +151,7 @@ namespace Fbt.Core
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
-            var hero = sim.GetHero(caster);
+            var hero = sim.GetMasterTargetHero(caster);
             if (hero == null || !hero.IsAlive) return;
             StartMasterCooldown(sim, caster);
             bool empowered = caster.MasterEmpowered;
@@ -223,7 +223,7 @@ namespace Fbt.Core
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
-            var hero = sim.GetHero(caster);
+            var hero = sim.GetMasterTargetHero(caster);
             if (hero == null || !hero.IsAlive) return;
             StartMasterCooldown(sim, caster);
             bool empowered = caster.MasterEmpowered;
@@ -296,7 +296,7 @@ namespace Fbt.Core
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
-            var hero = sim.GetHero(caster);
+            var hero = sim.GetMasterTargetHero(caster);
             if (hero == null || !hero.IsAlive) return;
             StartMasterCooldown(sim, caster);
             float dur = Duration * (caster.MasterEmpowered ? 2f : 1f);

@@ -438,13 +438,30 @@ namespace Fbt.Core
             return dir;
         }
 
-        internal static Vector2 ResolveWalkable(Simulation sim, Vector2 pos) =>
-            sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.IsWalkablePoint(pos.X, pos.Y)
-                ? sim.SettleOnNav(pos)
-                : pos;
+        internal static Vector2 ResolveWalkable(Simulation sim, Vector2 pos)
+        {
+            if (sim.Nav == null || !sim.Nav.IsLoaded) return pos;
+            if (sim.Rounds.Duel.IsActive)
+                return sim.Nav.ZoneId(pos.X, pos.Y) == MapNavGrid.ZoneDuel && sim.Nav.IsWalkablePoint(pos.X, pos.Y)
+                    ? pos
+                    : sim.SettleOnNav(pos, MapNavGrid.ZoneDuel);
+            return !sim.Nav.IsWalkablePoint(pos.X, pos.Y) ? sim.SettleOnNav(pos) : pos;
+        }
 
         internal static Vector2 ClampToArena(Simulation sim, Vector2 referencePos, Vector2 pos)
         {
+            if (sim.Rounds.Duel.IsActive || (sim.Nav != null && sim.Nav.IsLoaded && sim.Nav.ZoneId(referencePos.X, referencePos.Y) == MapNavGrid.ZoneDuel))
+            {
+                var c = MapNavGrid.DuelArenaCenter;
+                float rx = MapNavGrid.DuelArenaWalkRadiusX - 64f;
+                float ry = MapNavGrid.DuelArenaWalkRadiusY - 64f;
+                float nx = (pos.X - c.X) / rx;
+                float ny = (pos.Y - c.Y) / ry;
+                float norm = MathF.Sqrt(nx * nx + ny * ny);
+                if (norm > 1f)
+                    pos = new Vector2(c.X + (nx / norm) * rx, c.Y + (ny / norm) * ry);
+                return sim.Nav != null && sim.Nav.IsLoaded ? sim.Nav.NearestFree(pos, MapNavGrid.ZoneDuel) : pos;
+            }
             if (sim.Nav == null || !sim.Nav.IsLoaded) return pos;
             sim.GetArenaBounds(referencePos, out var min, out var max);
             return new Vector2(Math.Clamp(pos.X, min.X, max.X), Math.Clamp(pos.Y, min.Y, max.Y));

@@ -25,7 +25,7 @@ namespace Fbt.View
         VisualElement lobbyRoomPanel, preMatchView;
         Label roomPhaseTitle, roomSubtitle, preMatchSummary;
         Label preMatchSpecHeader;
-        Button preMatchReadyBtn, preMatchImmediateBtn, preMatchStartDraftBtn;
+        Button preMatchReadyBtn, preMatchTestModeBtn, preMatchImmediateBtn, preMatchStartDraftBtn;
         Button joinBlueBtn, joinRedBtn, joinSpecBtn;
         VisualElement[] teamColumnLists;
         Label[] teamColumnHeaders;
@@ -374,6 +374,13 @@ namespace Fbt.View
             preMatchReadyBtn = new Button(OnToggleReadyClicked) { text = "ГОТОВ" };
             preMatchReadyBtn.AddToClassList("room-secondary-btn");
 
+            preMatchTestModeBtn = new Button(() => { GameAudioManager.PlayUiClick(); net.RequestSetTestMode(!net.IsMultiplayerTestMode); })
+            {
+                text = "ТЕСТ-МОД",
+                tooltip = "Включить режим Полигона в мультиплеере (только хост): без лимита времени, общий магазин и панель F10 для тестирования с друзьями",
+            };
+            preMatchTestModeBtn.AddToClassList("room-secondary-btn");
+
             preMatchImmediateBtn = new Button(() => { GameAudioManager.PlayUiClick(); net.RequestStartImmediate(); }) { text = "БЕЗ ДРАФТА" };
             preMatchImmediateBtn.AddToClassList("room-secondary-btn");
 
@@ -382,6 +389,7 @@ namespace Fbt.View
             preMatchStartDraftBtn.AddToClassList("room-primary-btn");
 
             actions.Add(preMatchReadyBtn);
+            actions.Add(preMatchTestModeBtn);
             actions.Add(preMatchImmediateBtn);
             actions.Add(preMatchStartDraftBtn);
 
@@ -523,6 +531,7 @@ namespace Fbt.View
         {
             ulong h = 14695981039346656037UL;
             h = MixHashInt(h, isHost ? 1 : 0);
+            h = MixHashInt(h, net != null && net.IsMultiplayerTestMode ? 1 : 0);
             h = MixHashInt(h, hasOwn ? 1 : 0);
             h = MixHashInt(h, hasOwn ? ownSlot.SlotIndex : -1);
             h = MixHashInt(h, hasOwn ? ownSlot.Team : -1);
@@ -555,11 +564,13 @@ namespace Fbt.View
             lastPreMatchSig = sig;
             lastPreMatchSlotCount = slots.Count;
 
-            roomPhaseTitle.text = "КОМНАТА КОМАНД";
+            bool testModeOn = net != null && net.IsMultiplayerTestMode;
+            roomPhaseTitle.text = testModeOn ? "КОМНАТА КОМАНД · ТЕСТ-МОД" : "КОМНАТА КОМАНД";
             string prePick = !hidePrePick && !string.IsNullOrEmpty(ownHeroId) && !string.IsNullOrEmpty(ownMasterId)
                 ? $"  ·  Предвыбор: {HeroVisual.For(ownHeroId).ShortName} + {HeroVisual.For(ownMasterId).ShortName}"
                 : "";
-            roomSubtitle.text = $"{activeMapLabel}  ·  {(isHost ? "Хост комнаты" : "Подключён к хосту")}  ·  Участников: {slots.Count}{prePick}";
+            string testTag = testModeOn ? "  ·  Режим: ТЕСТ-МОД (Полигон)" : "";
+            roomSubtitle.text = $"{activeMapLabel}  ·  {(isHost ? "Хост комнаты" : "Подключён к хосту")}  ·  Участников: {slots.Count}{prePick}{testTag}";
 
             preMatchTeamCounts[0] = 0;
             preMatchTeamCounts[1] = 0;
@@ -613,6 +624,10 @@ namespace Fbt.View
             preMatchReadyBtn.SetEnabled(hasOwn && !isSpec);
             preMatchReadyBtn.text = isReady ? "✓ ВЫ ГОТОВЫ" : "ГОТОВ";
             preMatchReadyBtn.EnableInClassList("ready-active", isReady);
+
+            preMatchTestModeBtn.style.display = isHost ? DisplayStyle.Flex : DisplayStyle.None;
+            preMatchTestModeBtn.text = testModeOn ? "✓ ТЕСТ-МОД" : "ТЕСТ-МОД";
+            preMatchTestModeBtn.EnableInClassList("ready-active", testModeOn);
 
             preMatchImmediateBtn.style.display = isHost ? DisplayStyle.Flex : DisplayStyle.None;
             preMatchStartDraftBtn.style.display = isHost ? DisplayStyle.Flex : DisplayStyle.None;

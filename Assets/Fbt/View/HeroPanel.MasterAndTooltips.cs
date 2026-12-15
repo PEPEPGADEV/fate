@@ -107,7 +107,9 @@ namespace Fbt.View
                 UpdateMasterCardKeyLabel(inMaster);
             }
             HudChrome.SetClass(masterCard, "master-active", inMaster);
-            bool downed = master.MasterState == MasterState.Downed || (inMaster && !ownHero.IsAlive);
+            bool duelPreFight = world != null && world.Rounds.Duel.IsPreFight;
+            bool duelOwnMaster = world != null && world.IsDuelistOwnMasterInDuel(master);
+            bool downed = master.MasterState == MasterState.Downed || duelPreFight || (inMaster && !ownHero.IsAlive);
             HudChrome.SetClass(masterCard, "downed", downed);
             masterFrame?.SetColors(
                 inMaster ? HudTheme.Crimson : HudTheme.FrameEdge,
@@ -131,16 +133,19 @@ namespace Fbt.View
                 masterCardName.text = (look.ShortName ?? look.Name ?? "МАСТЕР").ToUpperInvariant();
             }
 
+            bool benchSupport = inMaster && world != null && world.IsBenchedInDuel(ownHero);
             string st = inMaster
-                ? (!ownHero.IsAlive ? "ПОГИБ" : ownHero.IsStunned ? "СТАН" : "СЛУГА")
-                : (master.MasterState == MasterState.Downed ? "ПАЛ"
+                ? (benchSupport ? "ПОМОЩЬ" : !ownHero.IsAlive ? "ПОГИБ" : ownHero.IsStunned ? "СТАН" : "СЛУГА")
+                : (duelPreFight ? "БЛОК"
+                    : duelOwnMaster ? "F / R"
+                    : master.MasterState == MasterState.Downed ? "ПАЛ"
                     : master.MasterState == MasterState.LenLastStand ? "СОН"
                     : master.MasterState == MasterState.Active ? "В БОЮ" : "ЗАПАС");
             if (masterCardState != null)
             {
                 if (st != shownCardState) masterCardState.text = shownCardState = st;
-                HudChrome.SetClass(masterCardState, "danger", st == "ПАЛ" || st == "ПОГИБ" || st == "СТАН");
-                HudChrome.SetClass(masterCardState, "live", st == "В БОЮ" || st == "СЛУГА");
+                HudChrome.SetClass(masterCardState, "danger", st == "ПАЛ" || st == "ПОГИБ" || st == "СТАН" || st == "БЛОК");
+                HudChrome.SetClass(masterCardState, "live", st == "В БОЮ" || st == "СЛУГА" || st == "ПОМОЩЬ");
             }
 
             HudChrome.SetDisplay(masterSealPips, !inMaster);
@@ -315,12 +320,17 @@ namespace Fbt.View
                 HudChrome.SetClass(ms.Root, "passive-off", passiveDisabled);
                 HudChrome.SetDisplay(ms.Keycap, !passive);
 
-                float rem = ab.CooldownRemaining;
-                float cdTotal = ab.EffectiveCooldown(cardUnit);
+                bool spent = world != null && ab.IsExhausted(world, cardUnit);
+                bool lockedSlot = !passive && cardUnit.Kind == UnitKind.Master && world != null && world.IsMasterAbilityLockedInDuel(cardUnit, ab);
+                float rem = 0f, cdTotal = 0f;
+                if (world != null) ab.GetDisplayedCooldown(world, cardUnit, out rem, out cdTotal);
+                else { rem = ab.CooldownRemaining; cdTotal = ab.EffectiveCooldown(cardUnit); }
                 float cdFrac = cdTotal > 0f && rem > 0f ? rem / cdTotal : 0f;
                 ms.Progress.SetProgress(cdFrac, -1f, -1f);
-                HudChrome.SetClass(ms.Root, "cooling", rem > 0f);
-                string txt = rem >= 1f ? FormatWholeInt(Mathf.CeilToInt(rem))
+                HudChrome.SetClass(ms.Root, "cooling", rem > 0f || spent || lockedSlot);
+                string txt = lockedSlot ? "БЛОК"
+                    : spent ? "ИСП."
+                    : rem >= 1f ? FormatWholeInt(Mathf.CeilToInt(rem))
                     : rem > 0f ? FormatTenths(rem)
                     : passiveDisabled ? "G✕" : "";
                 if (txt != ms.ShownCooldown) ms.Cooldown.text = ms.ShownCooldown = txt;

@@ -72,4 +72,55 @@
 		"AbilityBehavior"                           "DOTA_ABILITY_BEHAVIOR_PASSIVE | DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE"
 		"AbilityManaCost"                           "0"
 	}
+	// Upgraded Len R: Fantasy Bubble sleep orb (jo_fbt A048) cast from cat form, piercing walls & enemies.
+	"player_support_len_sleep_orb"
+	{
+		"BaseClass"                                 "ability_lua"
+		"CombatLevel"                               "0"
+		"ScriptFile"                                "abilities/masters/len/len_r"
+		"AbilityTextureName"                        "custom/master/len/len_r"
+		"MaxLevel"                                  "1"
+		"AbilityBehavior"                           "DOTA_ABILITY_BEHAVIOR_POINT | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING | DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE"
+		"AbilityCastRange"                          "1700"
+		"AbilityCastPoint"                          "0.0"
+		"AbilityCooldown"                           "0.0"
+		"AbilityManaCost"                           "0"
+		"AbilityValues"
+		{
+			"custom_cast_time"                          "0.7"
+			"linger_duration"                           "0.5"
+			"custom_cooldown"                           "120"
+			"projectile_speed"                          "1950"
+			"projectile_range"                          "1700"
+			"projectile_radius"                         "160"
+			"projectile_lifetime"                       "1.6"
+			"mark_duration"                             "3"
+			"hero_vision_reduction_duration"            "3"
+			"hero_vision_reduction_pct"                 "75"
+		}
+	}
+	// Upgraded Len R recast: pulls own hero and chosen sleep-marked enemy into a 20 s 1v1 snowstorm arena.
+	"player_support_len_snowstorm"
+	{
+		"BaseClass"                                 "ability_lua"
+		"CombatLevel"                               "0"
+		"ScriptFile"                                "abilities/masters/len/len_r"
+		"AbilityTextureName"                        "custom/master/len/len_r2"
+		"MaxLevel"                                  "1"
+		"AbilityBehavior"                           "DOTA_ABILITY_BEHAVIOR_UNIT_TARGET | DOTA_ABILITY_BEHAVIOR_IMMEDIATE | DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING | DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE"
+		"AbilityCastRange"                          "1000"
+		"AbilityCastPoint"                          "0.0"
+		"AbilityCooldown"                           "0.0"
+		"AbilityManaCost"                           "0"
+		"AbilityValues"
+		{
+			"custom_cooldown"                           "360"
+			"cast_range"                                "1000"
+			"intro_duration"                            "1.25"
+			"storm_duration"                            "20"
+			"move_slow_pct"                             "35"
+			"enemy_vision_cap"                          "400"
+			"duel_half_spacing"                         "500"
+		}
+	}
 }

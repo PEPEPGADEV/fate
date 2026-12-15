@@ -32,6 +32,12 @@ namespace Fbt.Core
         public MapNavGrid Nav { get; set; }
         public bool Paused { get; set; }
         public sbyte PauseTeam { get; set; } = -1;
+        /// <summary>Optional bitmask of connected human hero IDs (0..63) set by the network layer so bots never block Event Briefing pauses.</summary>
+        public ulong RequiredHumanHeroMask { get; set; }
+        /// <summary>True while an event start briefing is waiting for every required player to confirm reading it.</summary>
+        public bool IsEventBriefingPaused => Rounds.Enabled && Rounds.EventBriefing.IsActive;
+        /// <summary>True when either manual/disconnect pause or an event briefing pause holds the simulation.</summary>
+        public bool IsSimulationPaused => Paused || IsEventBriefingPaused;
         public TrainingDummyState Dummy { get; } = new TrainingDummyState();
 
         internal void EmitEvent(int unitId, SimEventKind kind, int abilityIndex = -1, DashEnd dashEnd = default, Vector2 position = default, int secondaryId = -1)
@@ -86,8 +92,39 @@ namespace Fbt.Core
 
         public const float DefaultArenaHalfSize = 1500f;
 
-        internal Vector2 ClampBlink(Vector2 from, Vector2 desired) =>
-            Nav != null && Nav.IsLoaded ? Nav.ClampBlink(from, desired) : desired;
+        internal Vector2 ClampBlink(Vector2 from, Vector2 desired)
+        {
+            if (Nav != null && Nav.IsLoaded) return Nav.ClampBlink(from, desired);
+            if (Rounds.Duel.IsActive) return ClampToFallbackDuelRegion(from, desired);
+            return desired;
+        }
+
+        static Vector2 ClampToFallbackDuelRegion(Vector2 from, Vector2 desired)
+        {
+            if (DuelState.IsInTeamLobby(0, from))
+                return ClampToDuelLobbyBox(0, desired);
+            if (DuelState.IsInTeamLobby(1, from))
+                return ClampToDuelLobbyBox(1, desired);
+            var delta = desired - MapNavGrid.DuelArenaCenter;
+            float rx = MapNavGrid.DuelArenaWalkRadiusX - 24f;
+            float ry = MapNavGrid.DuelArenaWalkRadiusY - 24f;
+            float nx = delta.X / rx;
+            float ny = delta.Y / ry;
+            float n2 = nx * nx + ny * ny;
+            if (n2 > 1f)
+            {
+                float inv = 1f / MathF.Sqrt(n2);
+                return MapNavGrid.DuelArenaCenter + new Vector2(delta.X * inv, delta.Y * inv);
+            }
+            return desired;
+        }
+
+        internal static Vector2 ClampToDuelLobbyBox(int team, Vector2 point)
+        {
+            var c = MapNavGrid.DuelLobbyCenter(team);
+            float half = MapNavGrid.DuelLobbyHalfSize - 24f;
+            return new Vector2(Math.Clamp(point.X, c.X - half, c.X + half), Math.Clamp(point.Y, c.Y - half, c.Y + half));
+        }
 
         public void GetArenaBounds(Vector2 referencePos, out Vector2 min, out Vector2 max)
         {
@@ -96,6 +133,13 @@ namespace Fbt.Core
                 byte zone = Nav.ZoneId(referencePos.X, referencePos.Y);
                 if (zone == MapNavGrid.ZoneOutside) zone = MapNavGrid.ZoneArena;
                 if (Nav.TryGetZoneWalkBounds(zone, out min, out max)) return;
+            }
+            if (Rounds.Duel.IsActive)
+            {
+                var c = MapNavGrid.DuelArenaCenter;
+                min = new Vector2(c.X - MapNavGrid.DuelArenaWalkRadiusX, c.Y - MapNavGrid.DuelArenaWalkRadiusY);
+                max = new Vector2(c.X + MapNavGrid.DuelArenaWalkRadiusX, c.Y + MapNavGrid.DuelArenaWalkRadiusY);
+                return;
             }
             min = new Vector2(-DefaultArenaHalfSize);
             max = new Vector2(DefaultArenaHalfSize);
@@ -219,7 +263,7 @@ namespace Fbt.Core
 
         public void Step()
         {
-            if (Paused) return;
+            if (IsSimulationPaused) return;
             Tick++;
             SyncTimeScales();
             BeginDashTick();
@@ -248,12 +292,13 @@ namespace Fbt.Core
                 {
                     float deadDt = TickDt * unit.TimeScale;
                     float deadCdDt = unit.Kind == UnitKind.Master
-                        ? TickDt * (GetHero(unit)?.TimeScaleFor(TimeChannel.Cooldown) ?? unit.TimeScaleFor(TimeChannel.Cooldown))
+                        ? TickDt * (GetMasterTargetHero(unit)?.TimeScaleFor(TimeChannel.Cooldown) ?? unit.TimeScaleFor(TimeChannel.Cooldown))
                         : TickDt * unit.TimeScaleFor(TimeChannel.Cooldown);
                     for (int a = 0; a < unit.abilities.Count; a++)
                     {
                         var ab = unit.abilities[a];
-                        if (ab.TicksOrdinaryCooldown && !ab.TicksCooldownWhileDead && ab.CooldownRemaining > 0f)
+                        if (ab.TicksOrdinaryCooldown && !ab.TicksCooldownWhileDead && ab.CooldownRemaining > 0f
+                            && !(Rounds.Duel.IsActive && ab is MasterAbilityBase mab && mab.IsCommonSeal))
                             ab.CooldownRemaining = ab.CooldownRemaining - deadCdDt <= Epsilon ? 0f : ab.CooldownRemaining - deadCdDt;
                     }
                     bool deadMaster = unit.Kind == UnitKind.Master;
@@ -406,10 +451,11 @@ namespace Fbt.Core
                 if (!unit.IsAlive) return;
             }
             float cdDt = unit.Kind == UnitKind.Master
-                ? TickDt * (GetHero(unit)?.TimeScaleFor(TimeChannel.Cooldown) ?? unit.TimeScaleFor(TimeChannel.Cooldown))
+                ? TickDt * (GetMasterTargetHero(unit)?.TimeScaleFor(TimeChannel.Cooldown) ?? unit.TimeScaleFor(TimeChannel.Cooldown))
                 : TickDt * unit.TimeScaleFor(TimeChannel.Cooldown);
             foreach (var a in unit.abilities)
-                if (a.TicksOrdinaryCooldown && a.CooldownRemaining > 0f)
+                if (a.TicksOrdinaryCooldown && a.CooldownRemaining > 0f
+                    && !(Rounds.Duel.IsActive && a is MasterAbilityBase mab && mab.IsCommonSeal))
                     a.CooldownRemaining = a.CooldownRemaining - cdDt <= Epsilon ? 0f : a.CooldownRemaining - cdDt;
             if (unit.LockRemaining > 0f) unit.LockRemaining = unit.LockRemaining - dt <= Epsilon ? 0f : unit.LockRemaining - dt;
             for (int i = unit.modifiers.Count - 1; i >= 0; i--)

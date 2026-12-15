@@ -24,6 +24,55 @@ namespace Fbt.Core
         public const byte ZoneArena = 1;
         public const byte ZoneAotk = 2;
         public const byte ZoneUbw = 3;
+        public const byte ZoneSnow = 4;
+        public const byte ZoneDuel = 5;
+        public const byte ZoneDuelLobby0 = 6;
+        public const byte ZoneDuelLobby1 = 7;
+        public const byte MaxZoneId = ZoneDuelLobby1;
+
+        public static readonly Vector2 SnowArenaCenter = new Vector2(-5888f, -5120f);
+        public const float SnowArenaWalkRadius = 1536f;
+        public const float SnowArenaGroundHeight = 256f;
+
+        public static readonly Vector2 DuelArenaCenter = new Vector2(0f, 10880f);
+        public const float DuelArenaWalkRadiusX = 3968f;
+        public const float DuelArenaWalkRadiusY = 2688f;
+        public const float DuelArenaWalkRadius = DuelArenaWalkRadiusY;
+        public static readonly Vector2 DuelLobby0Center = new Vector2(-7296f, 10880f);
+        public static readonly Vector2 DuelLobby1Center = new Vector2(7296f, 10880f);
+        public const float DuelLobbyHalfSize = 960f;
+        public static readonly Vector2 DuelLobby0SealCenter = new Vector2(-6784f, 10880f);
+        public static readonly Vector2 DuelLobby1SealCenter = new Vector2(6784f, 10880f);
+        public static readonly Vector2 DuelLobby0MerchantCenter = new Vector2(-7296f, 11520f);
+        public static readonly Vector2 DuelLobby1MerchantCenter = new Vector2(7296f, 11520f);
+        public const float DuelMerchantStallHalfWidth = 256f;
+        public const float DuelMerchantStallFrontOffset = 96f;
+        public const float DuelZoneGroundHeight = 256f;
+
+        public static Vector2 DuelLobbyCenter(int team) => team == 1 ? DuelLobby1Center : DuelLobby0Center;
+        public static Vector2 DuelLobbySealCenter(int team) => team == 1 ? DuelLobby1SealCenter : DuelLobby0SealCenter;
+        public static Vector2 DuelLobbyMerchantCenter(int team) => team == 1 ? DuelLobby1MerchantCenter : DuelLobby0MerchantCenter;
+        public static byte DuelLobbyZone(int team) => team == 1 ? ZoneDuelLobby1 : ZoneDuelLobby0;
+        public static bool IsDuelZone(byte zoneId) =>
+            zoneId == ZoneDuel || zoneId == ZoneDuelLobby0 || zoneId == ZoneDuelLobby1;
+
+        public static bool IsInsideDuelArena(float x, float y, float pad = 0f)
+        {
+            float rx = Math.Max(1f, DuelArenaWalkRadiusX + pad);
+            float ry = Math.Max(1f, DuelArenaWalkRadiusY + pad);
+            float nx = (x - DuelArenaCenter.X) / rx;
+            float ny = (y - DuelArenaCenter.Y) / ry;
+            return nx * nx + ny * ny <= 1f;
+        }
+
+        public static bool IsInsideDuelMerchantStall(int team, float x, float y)
+        {
+            var m = DuelLobbyMerchantCenter(team);
+            var c = DuelLobbyCenter(team);
+            return MathF.Abs(x - m.X) <= DuelMerchantStallHalfWidth
+                && y >= m.Y - DuelMerchantStallFrontOffset
+                && y <= c.Y + DuelLobbyHalfSize + 64f;
+        }
         // Maximum height delta between neighboring cell centers (stairs <= 48, cliffs >= 72).
         public const float MaxStepHeight = 48f;
         public const int MaxMoveWaypoints = 64;
@@ -97,7 +146,7 @@ namespace Fbt.Core
         byte[] stepMask = Array.Empty<byte>();
         byte[] exteriorMask = Array.Empty<byte>();
         ushort[] componentIds = Array.Empty<ushort>();
-        readonly CellBounds[] zoneBounds = new CellBounds[4];
+        readonly CellBounds[] zoneBounds = new CellBounds[MaxZoneId + 1];
         CellBounds allWalkBounds;
         CellBounds[] compBounds = Array.Empty<CellBounds>();
         MapPropDef[] props = Array.Empty<MapPropDef>();

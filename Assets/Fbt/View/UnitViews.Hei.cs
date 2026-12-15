@@ -43,6 +43,7 @@ namespace Fbt.View
             DisposeSharedHeiQAssets();
             DisposeSharedHeiShadowAssets();
             DisposeSharedHeiComboAssets();
+            DisposeSharedHeiAirComboAssets();
         }
 
         void ClearHeiWorldFx()
@@ -72,6 +73,7 @@ namespace Fbt.View
             StepHeiQFx(worldPaused);
             StepHeiComboFx(worldPaused);
             StepHeiTFx(worldPaused);
+            StepHeiAirDropWaves(worldPaused);
         }
 
         sealed partial class HeiLoadoutView : IUnitLoadoutView
@@ -400,6 +402,7 @@ namespace Fbt.View
                 else if (ab is HeiF hf) owner.HandleHeiFCue(this, e, unit, hf, in ev, own, hidden);
                 else if (ab is HeiR hr) owner.HandleHeiRCue(this, e, unit, hr, in ev, own, hidden);
                 else if (ab is HeiT ht) owner.HandleHeiTCue(this, e, unit, ht, in ev, own, hidden);
+                else if (ab is HeiTAirDrop airDrop) owner.HandleHeiTAirDropCue(this, e, unit, airDrop, in ev, own, hidden);
                 else if (ab is HeiCombo) owner.HandleHeiComboCue(this, e, unit, in ev, own, hidden);
                 else if (ab is HeiDaggerNetwork) owner.HandleHeiDaggerNetCue(this, e, unit, in ev, own, hidden);
                 else if (ab is HeiW w)
@@ -1028,10 +1031,15 @@ namespace Fbt.View
                     targetBank = hv.PoseRig != null ? hv.PoseRig.AirDaggerThrowSide * 11f : 0f;
                     targetPitch = 16f;
                 }
+                else if (w.IsAirTDropWindup)
+                {
+                    targetBank = 0f;
+                    targetPitch = -18f;
+                }
                 else if (w.IsDiving || w.State == HeiGrappleState.AirSlamDive)
                 {
                     targetBank = 0f;
-                    targetPitch = w.State == HeiGrappleState.AirSlamDive ? 34f : 36f;
+                    targetPitch = w.AirTDropActive ? 38f : (w.State == HeiGrappleState.AirSlamDive ? 34f : 36f);
                 }
                 else
                 {

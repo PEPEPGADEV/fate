@@ -68,7 +68,8 @@ namespace Fbt.View
             if (aimSlot >= 0 && aimSlot < slots.Count && slots[aimSlot] >= 0)
             {
                 var activeAim = world.ActiveForm(caster, slots[aimSlot]);
-                if (activeAim.AllowsOptionalUnitTarget(caster) && activeAim.CanUseInCurrentState(world, caster))
+                if ((activeAim.AllowsOptionalUnitTarget(caster) || activeAim.RequiresUnitTargetFor(caster))
+                    && activeAim.CanUseInCurrentState(world, caster))
                     optionalTargetAb = activeAim;
             }
             else if (aimSlot < 0 && aimItemSlot < 0 && !IsAttackArmed)
@@ -90,9 +91,12 @@ namespace Fbt.View
                 && !hoveredUnit.IsProtected && !hoveredUnit.IsComboProtected
                 && optionalTargetAb.IsValidTarget(world, caster, CastTarget.On(hoveredUnit)))
             {
-                float optRange = optionalTargetAb.RangeHintFor(caster);
+                float optRange = optionalTargetAb.UnitCastRangeFor(caster) > 0f
+                    ? optionalTargetAb.UnitCastRangeFor(world, caster, hoveredUnit)
+                    : optionalTargetAb.RangeHintFor(caster);
+                var optHero = caster.Kind == UnitKind.Master ? (world.GetMasterTargetHero(caster) ?? commandHero) : commandHero;
                 var optOrigin = optionalTargetAb.CenterRangeOnOwnerHero || (caster.Kind == UnitKind.Master && caster.MasterState == MasterState.Parked)
-                    ? commandHero.Position : caster.Position;
+                    ? optHero.Position : caster.Position;
                 if (hoveredUnit.Team == caster.Team || optRange <= 0f
                     || System.Numerics.Vector2.Distance(optOrigin, hoveredUnit.Position) <= optRange)
                 {
@@ -129,6 +133,8 @@ namespace Fbt.View
 
             // Range circle (anchored to smoothly drawn unit positions so reticles glide at monitor FPS).
             var commandHeroPos = DrawnSimPos(commandHero);
+            var masterTargetHero = caster.Kind == UnitKind.Master ? (world.GetMasterTargetHero(caster) ?? commandHero) : commandHero;
+            var masterTargetPos = DrawnSimPos(masterTargetHero);
             var casterPos = DrawnSimPos(caster);
             bool showedRange = false;
             bool showedInnerRange = false;
@@ -198,12 +204,18 @@ namespace Fbt.View
                 {
                     var active = world.ActiveForm(caster, slots[inspectSlot]);
                     float hint = active.RangeHintFor(caster);
+                    if (aimSlot >= 0 && hoveredUnit != null && hoveredId != caster.Id
+                        && active.UnitCastRangeFor(caster) > 0f
+                        && active.IsValidTarget(world, caster, CastTarget.On(hoveredUnit)))
+                    {
+                        hint = active.UnitCastRangeFor(world, caster, hoveredUnit);
+                    }
                     if (hint > 0f)
                     {
                         var origin = active is ZenitsuRouteOrder ro && ro.Owner.Points.Count > 0
                             ? ro.Owner.Points[ro.Owner.Points.Count - 1]
                             : active.CenterRangeOnOwnerHero || (caster.Kind == UnitKind.Master && caster.MasterState == MasterState.Parked)
-                                ? commandHeroPos
+                                ? masterTargetPos
                                 : casterPos;
                         hud.ShowRangeCircle(origin, hint, new Color(0.45f, 0.86f, 1f, 0.52f));
                         showedRange = true;
@@ -243,8 +255,12 @@ namespace Fbt.View
             }
             else if (aimItemSlot >= 0 && aimItemSlot < ItemCatalog.MainSlotCount && !commandHero.Inventory[aimItemSlot].IsEmpty)
             {
-                float area = settings.AoeOnAim ? ItemCatalog.AreaHint(commandHero.Inventory[aimItemSlot].Id) : 0f;
-                if (worldInput && area > 0f) hud.ShowCursorRing(point, area, new Color(0.35f, 0.85f, 1f, 0.9f));
+                var aimItemId = commandHero.Inventory[aimItemSlot].Id;
+                float area = settings.AoeOnAim ? ItemCatalog.AreaHint(aimItemId) : 0f;
+                var ringCol = aimItemId == ItemId.DuelTomato
+                    ? new Color(0.96f, 0.24f, 0.18f, 0.92f)
+                    : new Color(0.35f, 0.85f, 1f, 0.9f);
+                if (worldInput && area > 0f) hud.ShowCursorRing(point, area, ringCol);
                 else hud.ClearCursorRing();
             }
             else if (worldInput && IsAttackArmed)
@@ -686,17 +702,45 @@ namespace Fbt.View
 
         bool ValidateSlotBeforeAim(Simulation world, Unit hero, Unit caster, int index, Ability active, int slot)
         {
-            if (!hero.IsAlive) { NotifyRejected(slot, "ГЕРОЙ ПОГИБ"); return false; }
+            var effectiveHero = caster.Kind == UnitKind.Master ? (world.GetMasterTargetHero(caster) ?? hero) : hero;
+            if (effectiveHero == null || !effectiveHero.IsAlive) { NotifyRejected(slot, "ГЕРОЙ ПОГИБ"); return false; }
             float abilityCdLead = RemoteAbilityBufferLeadSeconds(caster);
             var vis = AbilityVisual.For(active);
+            if (caster.Kind != UnitKind.Master)
+            {
+                if (world.IsAbilityBlockedByDuelIntrusion(caster, active))
+                {
+                    NotifyRejected(slot, "КОМБО НЕЛЬЗЯ ПРИ ВРЫВЕ");
+                    return false;
+                }
+            }
             if (caster.Kind == UnitKind.Master)
             {
+                if (world.Rounds.Duel.IsPreFight) { NotifyRejected(slot, "ДО НАЧАЛА ДУЭЛИ"); return false; }
+                if (world.Rounds.InBuyPhase) { NotifyRejected(slot, "ФАЗА ЗАКУПКИ"); return false; }
+                if (world.IsMasterAbilityLockedInDuel(caster, active))
+                {
+                    NotifyRejected(slot, world.Rounds.Duel.IsPreFight ? "ДО НАЧАЛА ДУЭЛИ" : "ПЕЧАТИ ЗАБЛОКИРОВАНЫ");
+                    return false;
+                }
                 if (caster.MasterState == MasterState.Downed) { NotifyRejected(slot, "МАСТЕР ПОВЕРЖЕН"); return false; }
                 if (IsHardStunned(caster)) { NotifyRejected(slot, "ОГЛУШЕНИЕ"); return false; }
                 if (IsHardSilenced(caster)) { NotifyRejected(slot, "БЕЗМОЛВИЕ"); return false; }
                 if (active is MasterAbilityBase mb)
                 {
-                    if (mb.IsCommonSeal ? hero.AreSealsRevoked : hero.AreMasterAbilitiesRevoked)
+                    if (world.Rounds.Duel.IsFighting && mb.AppliesDuelTeamLockout
+                        && MasterCoreAbility.Of(caster) is MasterCoreAbility duelCore
+                        && duelCore.DuelLockoutRemaining > 1e-4f)
+                    {
+                        NotifyRejected(slot, "КД СОЮЗНИКА");
+                        return false;
+                    }
+                    if (active.IsExhausted(world, caster))
+                    {
+                        NotifyRejected(slot, "ИСЧЕРПАНО");
+                        return false;
+                    }
+                    if (mb.IsCommonSeal ? effectiveHero.AreSealsRevoked : effectiveHero.AreMasterAbilitiesRevoked)
                     {
                         NotifyRejected(slot, "ПЕЧАТИ БЛОКИРОВАНЫ");
                         return false;
@@ -706,27 +750,29 @@ namespace Fbt.View
                         NotifyRejected(slot, "НЕДОСТУПНО");
                         return false;
                     }
-                    if (mb.RequiresHeroUnstunned && IsHardStunned(hero))
+                    if (mb.RequiresHeroUnstunned && IsHardStunned(effectiveHero))
                     {
                         NotifyRejected(slot, "ГЕРОЙ ОГЛУШЁН");
                         return false;
                     }
-                    if (!active.IsReady && (abilityCdLead <= 0f || active.CooldownRemaining > abilityCdLead))
+                    if (!active.IsReadyFor(world, caster) && (abilityCdLead <= 0f || active.CooldownRemaining > abilityCdLead))
                     {
                         NotifyRejected(slot, "ПЕРЕЗАРЯДКА");
                         return false;
                     }
-                    if (!world.Wtf && caster.MasterMana < mb.ManaCost(caster))
+                    if (!world.Wtf && caster.MasterMana < mb.EffectiveManaCost(world, caster))
                     {
                         NotifyRejected(slot, "НЕТ ПЕЧАТЕЙ");
                         return false;
                     }
                 }
-                string masterReason = vis?.RejectReason?.Invoke(world, hero, caster, active);
+                string masterReason = vis?.RejectReason?.Invoke(world, effectiveHero, caster, active);
                 if (masterReason != null) { NotifyRejected(slot, masterReason); return false; }
                 return true;
             }
 
+            if (world.Rounds.Duel.IsPreFight) { NotifyRejected(slot, "ДО НАЧАЛА ДУЭЛИ"); return false; }
+            if (world.IsBenchedInDuel(caster)) { NotifyRejected(slot, "ДУЭЛЬ 1×1"); return false; }
             if (world.Rounds.InBuyPhase && !active.UsableInBuyPhaseFor(caster)) { NotifyRejected(slot, "ФАЗА ЗАКУПКИ"); return false; }
             if (!active.CanUseWhileStunned && IsHardStunned(hero)) { NotifyRejected(slot, "ОГЛУШЕНИЕ"); return false; }
             if (IsHardSilenced(hero)) { NotifyRejected(slot, "БЕЗМОЛВИЕ"); return false; }

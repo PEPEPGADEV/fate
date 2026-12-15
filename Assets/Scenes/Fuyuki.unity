@@ -665,6 +665,10 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 0}
     m_Modifications:
+    - target: {fileID: 203069350172633645, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
     - target: {fileID: 225718340677642377, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 
@@ -705,6 +709,18 @@ PrefabInstance:
       propertyPath: targetLight
       value: 
       objectReference: {fileID: 1043169974}
+    - target: {fileID: 2004491216562795758, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2018886201990485740, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2109847407986887172, guid: 1375226167077844488f9c1644c291d8, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
     - target: {fileID: 2506599943132094093, guid: 1375226167077844488f9c1644c291d8, type: 3}
       propertyPath: targetLight
       value: 

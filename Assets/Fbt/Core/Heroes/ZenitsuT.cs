@@ -24,6 +24,8 @@ namespace Fbt.Core
         public float PulseRadius { get; }
         public float PulseDamage { get; }
         public float PulseStun { get; }
+        public float ClosePassSlowPercent { get; }
+        public float ClosePassSlowDuration { get; }
         public float InitialDamage { get; }
         public float AftershockRadius { get; }
         public float ChargedTime { get; }
@@ -52,9 +54,12 @@ namespace Fbt.Core
         ZenitsuT() : base("zenitsu_t")
         {
             CastRange = Kv1.Float(HeroData.Ability("zenitsu_t"), "AbilityCastRange");
-            float V(string key) => HeroData.Value("zenitsu_t", key);
+            var values = Kv1.Block(HeroData.Ability("zenitsu_t"), "AbilityValues");
+            float V(string key) => Kv1.Float(values, key);
             CloseRange = V("close_range"); MinPasses = (int)V("min_close_passes"); MaxPasses = (int)V("max_close_passes");
             closeFinalDamage = V("close_finisher_damage_multiplier"); passStun = V("close_pass_stun_duration");
+            ClosePassSlowPercent = Kv1.Float(values, "close_pass_slow_pct", 70f);
+            ClosePassSlowDuration = Kv1.Float(values, "close_pass_slow_duration", 0.6f);
             BreakDistance = V("close_pass_break_distance"); closeFinalStun = V("close_finisher_stun_duration");
             FinalRange = V("final_dash_range"); arrivalRange = V("zigzag_arrival_range");
             jumpDistance = V("zigzag_distance_per_jump"); MaxApproachSegments = (int)V("max_approach_segments");
@@ -119,6 +124,7 @@ namespace Fbt.Core
                 {
                     float openDealt = Damage(sim, caster, victim, InitialDamage);
                     if (sim.WasHitCountered(caster, victim, openDealt)) return;
+                    ApplyCloseSlow(sim, caster, victim);
                 }
                 if (Lost(sim, caster, victim) || !caster.IsAlive || caster.IsStunned) return;
                 int originalPasses = MinPasses + (int)MathF.Floor((MaxPasses - MinPasses) * progress + 1e-5f);
@@ -209,6 +215,7 @@ namespace Fbt.Core
                 float passDealt = Damage(sim, caster, target, InitialDamage);
                 if (sim.WasHitCountered(caster, target, passDealt)) return;
                 if (passStun > 0f) sim.ApplyModifier<StunModifier>(target, caster, passStun);
+                ApplyCloseSlow(sim, caster, target);
                 if (caster.Dash != null && !caster.Dash.Parried && CloseTargetLost(sim, caster)) Cancel(sim, caster);
                 return;
             }
@@ -247,6 +254,18 @@ namespace Fbt.Core
             {
                 Stage = ThunderDanceStage.None; StageRemaining = 0f; caster.LockRemaining = 0f;
                 ZenitsuD.Of(caster)?.FinishDash(sim, caster, reason);
+            }
+        }
+
+        void ApplyCloseSlow(Simulation sim, Unit caster, Unit target)
+        {
+            if (target == null || !target.IsAlive || ClosePassSlowPercent <= 0f || ClosePassSlowDuration <= 0f)
+                return;
+            var slow = sim.ApplyModifier<ZenitsuCloseTSlowModifier>(target, caster, ClosePassSlowDuration);
+            if (slow != null)
+            {
+                slow.SlowPercent = ClosePassSlowPercent;
+                slow.TotalDuration = ClosePassSlowDuration;
             }
         }
 
@@ -366,6 +385,30 @@ namespace Fbt.Core
                 || ownDash && (caster.Dash.Params.HitPerPathSegment != (Stage == ThunderDanceStage.Passes)
                     || caster.Dash.Params.NoUnitHits != (Stage == ThunderDanceStage.Approach)))
                 throw new InvalidDataException("Bad Zenitsu T sequence.");
+        }
+    }
+
+    public sealed class ZenitsuCloseTSlowModifier : Modifier
+    {
+        public float SlowPercent { get; internal set; } = 70f;
+        public float TotalDuration { get; internal set; } = 0.6f;
+
+        public static ZenitsuCloseTSlowModifier Of(Unit unit) => unit?.FindModifier<ZenitsuCloseTSlowModifier>();
+        public override float MoveSpeedPercent => -SlowPercent;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(SlowPercent);
+            w.Write(TotalDuration);
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            SlowPercent = r.ReadSingle();
+            TotalDuration = r.ReadSingle();
+            if (!(SlowPercent >= 0f && SlowPercent <= 100f) || !(TotalDuration >= 0f && TotalDuration <= 30f))
+                throw new InvalidDataException("Bad Zenitsu T slow modifier.");
         }
     }
 }

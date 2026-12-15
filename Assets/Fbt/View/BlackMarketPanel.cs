@@ -125,8 +125,23 @@ namespace Fbt.View
         static readonly Dictionary<string, Texture2D> texCache = new Dictionary<string, Texture2D>();
         static readonly Dictionary<string, AudioClip> audioCache = new Dictionary<string, AudioClip>();
 
+        sealed class DirectItemEntry
+        {
+            public ItemId Item;
+            public BlackMarketTier Tier;
+            public Button CardBtn;
+            public VisualElement Icon;
+            public Label PriceLabel;
+            public int LastPrice = int.MinValue;
+            public bool LastEnabled = true;
+            public bool LastOwned;
+        }
+
         readonly GameNet net;
         readonly VisualElement overlay, scene, shelf, timerContainer, pageContainer, goldContainer;
+        readonly VisualElement directShopRoot, directGrid;
+        readonly Label directGoldLabel;
+        readonly List<DirectItemEntry> directEntries = new List<DirectItemEntry>(16);
         readonly VisualElement tooltipBox, tooltipStructuredBody;
         readonly Label tooltipTitle, tooltipLvl, tooltipMeta, tooltipBody;
         readonly List<SlotEntry> slotEntries = new List<SlotEntry>(BlackMarketState.MaxLots);
@@ -139,6 +154,7 @@ namespace Fbt.View
         int renderedAuctionId = -1;
         bool renderedOpen;
         int renderedLotSignature;
+        bool renderedDirectMode;
         bool auctionWasOpen;
         int lastGold = int.MinValue;
         int lastTimerSec = int.MinValue;
@@ -244,6 +260,14 @@ namespace Fbt.View
 
             overlay.Add(scene);
 
+            // Duel Direct Black Market Shop (Kiritsugu Master only, during Duel Selection, no auction/discount, excludes Red/Contract/Guard).
+            overlay.RegisterCallback<PointerDownEvent>(e =>
+            {
+                if (e.target == overlay) { Close(); e.StopPropagation(); }
+            });
+            directShopRoot = BuildDirectShop(out directGrid, out directGoldLabel);
+            overlay.Add(directShopRoot);
+
             tooltipBox = new VisualElement { pickingMode = PickingMode.Ignore };
             tooltipBox.AddToClassList("ability-tooltip");
             tooltipBox.AddToClassList("panel");
@@ -292,7 +316,9 @@ namespace Fbt.View
 
         public static bool CanOwnHeroUse(Simulation world, Unit ownHero) =>
             world != null && ownHero != null && world.Rounds.Enabled
-            && world.GetMaster(ownHero) is Unit m && m.Loadout == Loadouts.Kiritsugu && m.MasterUpgraded;
+            && (world.Rounds.Duel.IsActive
+                ? world.IsDuelDirectBlackMarketOpen(ownHero)
+                : (world.GetMaster(ownHero) is Unit m && m.Loadout == Loadouts.Kiritsugu && m.MasterUpgraded));
 
         public void Toggle()
         {
@@ -364,6 +390,23 @@ namespace Fbt.View
             }
             if (!IsOpen) return;
 
+            bool directMode = world.IsDuelDirectBlackMarketOpen(ownHero);
+            if (directMode != renderedDirectMode)
+            {
+                renderedDirectMode = directMode;
+                lastGold = int.MinValue;
+                HudChrome.SetDisplay(scene, !directMode);
+                HudChrome.SetDisplay(directShopRoot, directMode);
+                hoveredItem = ItemId.None;
+                tooltipBox.style.display = DisplayStyle.None;
+            }
+
+            if (directMode)
+            {
+                UpdateDirectShop(world, ownHero);
+                return;
+            }
+
             int sig = ComputeLotSignature(bm, ownHero.Id);
             if (bm.AuctionId != renderedAuctionId || bm.Open != renderedOpen || sig != renderedLotSignature)
             {
@@ -388,6 +431,274 @@ namespace Fbt.View
             }
 
             UpdateOffers(bm, ownHero);
+        }
+
+        VisualElement BuildDirectShop(out VisualElement grid, out Label goldLbl)
+        {
+            var panel = new VisualElement { name = "duel-black-market-direct", pickingMode = PickingMode.Position };
+            panel.AddToClassList("chamfer-host");
+            panel.style.width = 860;
+            panel.style.maxWidth = Length.Percent(94);
+            panel.style.height = Length.Percent(82);
+            panel.style.maxHeight = 640;
+            panel.style.minHeight = 420;
+            panel.style.flexDirection = FlexDirection.Column;
+            panel.style.paddingLeft = 22; panel.style.paddingRight = 22;
+            panel.style.paddingTop = 18; panel.style.paddingBottom = 16;
+            panel.style.display = DisplayStyle.None;
+            ChamferFrame.Attach(panel, cut: 14f, border: HudTheme.Gold, accent: HudTheme.GoldBright, shadow: 12f, sheen: 0.06f);
+
+            var head = new VisualElement();
+            head.style.flexDirection = FlexDirection.Row;
+            head.style.justifyContent = Justify.SpaceBetween;
+            head.style.alignItems = Align.Center;
+            head.style.marginBottom = 12;
+            head.style.paddingBottom = 10;
+            head.style.flexShrink = 0;
+            head.style.borderBottomWidth = 1;
+            head.style.borderBottomColor = new Color(HudTheme.GoldLine.r, HudTheme.GoldLine.g, HudTheme.GoldLine.b, 0.42f);
+
+            var left = new VisualElement();
+            left.style.flexShrink = 1;
+            left.style.minWidth = 0;
+            var eyebrow = new Label("МАСТЕР КИРИЦУГУ · ФАЗА ВЫБОРА ДУЭЛИ");
+            eyebrow.style.fontSize = 10;
+            eyebrow.style.letterSpacing = 1.2f;
+            eyebrow.style.unityFontStyleAndWeight = FontStyle.Bold;
+            eyebrow.style.color = HudTheme.Gold;
+            var title = new Label("ЧЁРНЫЙ РЫНОК · ПРЯМАЯ ПОКУПКА");
+            title.style.fontSize = 19;
+            title.style.letterSpacing = 0.5f;
+            title.style.unityFontStyleAndWeight = FontStyle.Bold;
+            title.style.color = HudTheme.Text;
+            var sub = new Label("Без ставок · закрывается с началом дуэли · без Контракта, Стража реакции и красного пула");
+            sub.style.fontSize = 11f;
+            sub.style.color = HudTheme.Muted;
+            sub.style.whiteSpace = WhiteSpace.Normal;
+            left.Add(eyebrow);
+            left.Add(title);
+            left.Add(sub);
+
+            var right = new VisualElement();
+            right.style.flexDirection = FlexDirection.Row;
+            right.style.alignItems = Align.Center;
+            right.style.flexShrink = 0;
+
+            var goldBox = new VisualElement();
+            goldBox.style.height = 32;
+            goldBox.style.paddingLeft = 11; goldBox.style.paddingRight = 11;
+            goldBox.style.justifyContent = Justify.Center;
+            goldBox.style.alignItems = Align.Center;
+            goldBox.style.marginRight = 10;
+            goldBox.style.backgroundColor = HudTheme.PanelSoft;
+            HudChrome.Border(goldBox, 1, HudTheme.GoldLine, 6);
+
+            goldLbl = new Label("0 з.");
+            goldLbl.style.fontSize = 14;
+            goldLbl.style.unityFontStyleAndWeight = FontStyle.Bold;
+            goldLbl.style.color = HudTheme.GoldBright;
+            goldBox.Add(goldLbl);
+
+            var closeBtn = new Button(Close) { text = "✕" };
+            closeBtn.style.width = 32; closeBtn.style.height = 32;
+            closeBtn.style.fontSize = 14;
+            closeBtn.style.unityFontStyleAndWeight = FontStyle.Bold;
+            closeBtn.style.color = HudTheme.Text;
+            closeBtn.style.backgroundColor = HudTheme.PanelSoft;
+            HudChrome.Border(closeBtn, 1, HudTheme.LineStrong, 6);
+            closeBtn.RegisterCallback<PointerEnterEvent>(_ =>
+            {
+                closeBtn.style.backgroundColor = HudTheme.CrimsonDark;
+                HudChrome.BorderColor(closeBtn, HudTheme.Crimson);
+            });
+            closeBtn.RegisterCallback<PointerLeaveEvent>(_ =>
+            {
+                closeBtn.style.backgroundColor = HudTheme.PanelSoft;
+                HudChrome.BorderColor(closeBtn, HudTheme.LineStrong);
+            });
+
+            right.Add(goldBox);
+            right.Add(closeBtn);
+            head.Add(left);
+            head.Add(right);
+            panel.Add(head);
+
+            var scroll = new ScrollView(ScrollViewMode.Vertical);
+            scroll.AddToClassList("event-story-scroll");
+            scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+            scroll.style.flexGrow = 1;
+            scroll.style.flexShrink = 1;
+            scroll.style.flexBasis = 0;
+            scroll.style.minHeight = 0;
+            scroll.style.overflow = Overflow.Hidden;
+            scroll.contentViewport.style.overflow = Overflow.Hidden;
+            scroll.contentContainer.style.alignItems = Align.Stretch;
+            scroll.contentContainer.style.flexShrink = 0;
+
+            grid = new VisualElement();
+            grid.style.flexDirection = FlexDirection.Row;
+            grid.style.flexWrap = Wrap.Wrap;
+            grid.style.justifyContent = Justify.SpaceBetween;
+            grid.style.paddingRight = 6;
+            scroll.Add(grid);
+            panel.Add(scroll);
+
+            var catalog = BlackMarketState.DuelDirectCatalog;
+            for (int i = 0; i < catalog.Count; i++)
+            {
+                var (item, tier) = catalog[i];
+                var entry = CreateDirectSlot(item, tier);
+                directEntries.Add(entry);
+                grid.Add(entry.CardBtn);
+            }
+
+            return panel;
+        }
+
+        DirectItemEntry CreateDirectSlot(ItemId item, BlackMarketTier tier)
+        {
+            Color tc = TierColor(tier);
+            var btn = new Button(() =>
+            {
+                if (currentWorld == null || currentHero == null) return;
+                if (!currentWorld.IsDuelDirectBlackMarketOpen(currentHero)) return;
+                int price = BlackMarketState.DuelDirectPrice(item);
+                if (currentHero.Gold < price) return;
+                PlaySfx("coin");
+                net?.RequestBuyDuelBlackMarketItem(item);
+            });
+            btn.style.width = Length.Percent(24.1f);
+            btn.style.height = 112;
+            btn.style.marginBottom = 9;
+            btn.style.paddingLeft = 8; btn.style.paddingRight = 8;
+            btn.style.paddingTop = 8; btn.style.paddingBottom = 7;
+            btn.style.flexDirection = FlexDirection.Column;
+            btn.style.alignItems = Align.Center;
+            btn.style.justifyContent = Justify.SpaceBetween;
+            btn.style.backgroundColor = HudTheme.PanelColor;
+            HudChrome.Radius(btn, 7);
+            btn.style.borderTopWidth = 2;
+            btn.style.borderLeftWidth = 1;
+            btn.style.borderRightWidth = 1;
+            btn.style.borderBottomWidth = 1;
+            btn.style.borderTopColor = tc;
+            var dimBorder = new Color(tc.r, tc.g, tc.b, 0.42f);
+            btn.style.borderLeftColor = dimBorder;
+            btn.style.borderRightColor = dimBorder;
+            btn.style.borderBottomColor = dimBorder;
+
+            var icon = new VisualElement { pickingMode = PickingMode.Ignore };
+            icon.style.width = 48; icon.style.height = 48;
+            icon.style.backgroundColor = HudTheme.Ink;
+            HudChrome.Border(icon, 1, new Color(tc.r, tc.g, tc.b, 0.55f), 6);
+            var tex = ItemVisual.IconOf(item);
+            if (tex != null)
+            {
+                icon.style.backgroundImage = new StyleBackground(tex);
+                icon.style.backgroundSize = new BackgroundSize(BackgroundSizeType.Cover);
+            }
+
+            var nameLbl = new Label(ItemVisual.TitleOf(item)) { pickingMode = PickingMode.Ignore };
+            nameLbl.style.fontSize = 11f;
+            nameLbl.style.unityFontStyleAndWeight = FontStyle.Bold;
+            nameLbl.style.color = HudTheme.Text;
+            nameLbl.style.unityTextAlign = TextAnchor.MiddleCenter;
+            nameLbl.style.whiteSpace = WhiteSpace.Normal;
+            nameLbl.style.maxHeight = 28;
+            nameLbl.style.overflow = Overflow.Hidden;
+
+            var priceLbl = new Label("") { pickingMode = PickingMode.Ignore };
+            priceLbl.style.fontSize = 11.5f;
+            priceLbl.style.unityFontStyleAndWeight = FontStyle.Bold;
+            priceLbl.style.color = HudTheme.GoldBright;
+            priceLbl.style.unityTextAlign = TextAnchor.MiddleCenter;
+
+            btn.Add(icon);
+            btn.Add(nameLbl);
+            btn.Add(priceLbl);
+
+            btn.RegisterCallback<PointerEnterEvent>(_ =>
+            {
+                hoveredItem = item;
+                icon.style.scale = new Scale(new Vector3(1.07f, 1.07f, 1f));
+                int price = BlackMarketState.DuelDirectPrice(item);
+                ShowItemTooltip(item, tier, price, "Прямая покупка · Без ставок");
+            });
+            btn.RegisterCallback<PointerLeaveEvent>(_ =>
+            {
+                icon.style.scale = new Scale(Vector3.one);
+                if (hoveredItem == item)
+                {
+                    hoveredItem = ItemId.None;
+                    tooltipBox.style.display = DisplayStyle.None;
+                }
+            });
+
+            return new DirectItemEntry { Item = item, Tier = tier, CardBtn = btn, Icon = icon, PriceLabel = priceLbl };
+        }
+
+        void UpdateDirectShop(Simulation world, Unit hero)
+        {
+            int gold = hero.Gold;
+            if (gold != lastGold)
+            {
+                lastGold = gold;
+                directGoldLabel.text = $"{gold:N0} з.".Replace(',', ' ');
+            }
+
+            for (int i = 0; i < directEntries.Count; i++)
+            {
+                var e = directEntries[i];
+                int price = BlackMarketState.DuelDirectPrice(e.Item);
+                bool canReceive = world.CanReceiveItem(hero, e.Item, projected: false, allowStash: true);
+                bool canBuy = canReceive && gold >= price;
+
+                if (e.LastPrice != price)
+                {
+                    e.LastPrice = price;
+                    e.PriceLabel.text = $"{price:N0} з.".Replace(',', ' ');
+                    e.PriceLabel.style.color = HudTheme.GoldBright;
+                }
+                if (e.LastEnabled != canBuy)
+                {
+                    e.LastEnabled = canBuy;
+                    e.CardBtn.SetEnabled(canBuy);
+                    e.CardBtn.style.opacity = canBuy ? 1f : 0.45f;
+                }
+            }
+        }
+
+        void ShowItemTooltip(ItemId item, BlackMarketTier tier, int price, string statusSuffix)
+        {
+            tooltipTitle.text = ItemVisual.TitleOf(item);
+            int lvl = ItemCatalog.CombatLevelOf(item);
+            for (int l = 0; l <= 6; l++) tooltipLvl.EnableInClassList($"lvl-{l}", l == lvl);
+            if (lvl > 0)
+            {
+                tooltipLvl.text = $"LVL {lvl}";
+                tooltipLvl.style.display = DisplayStyle.Flex;
+            }
+            else
+            {
+                tooltipLvl.style.display = DisplayStyle.None;
+            }
+            float baseCd = ItemCatalog.BaseCooldown(item);
+            string cdPart = baseCd > 0f ? $"   ·   КД: {baseCd:0.#} с" : "";
+            tooltipMeta.text = $"Тир: {TierName(tier)}   ·   Цена: {price:N0} зол.{cdPart}   ·   {statusSuffix}";
+            string itemDesc = ItemVisual.DescribeItem(item, currentWorld, currentHero) ?? "";
+            if (DescriptionBlocks.IsStructured(itemDesc))
+            {
+                tooltipBody.style.display = DisplayStyle.None;
+                tooltipStructuredBody.style.display = DisplayStyle.Flex;
+                DescriptionBlocks.Populate(tooltipStructuredBody, itemDesc, compact: false);
+            }
+            else
+            {
+                tooltipStructuredBody.style.display = DisplayStyle.None;
+                tooltipBody.style.display = DisplayStyle.Flex;
+                tooltipBody.text = itemDesc;
+            }
+            tooltipBox.style.display = DisplayStyle.Flex;
         }
 
         static int ComputeLotSignature(BlackMarketState bm, int ownId)
@@ -761,7 +1072,7 @@ namespace Fbt.View
             if (clip == null) return;
             openThemeSource.Stop();
             openThemeSource.clip = clip;
-            openThemeSource.volume = GameSettings.Current.InterfaceVolume;
+            openThemeSource.volume = GameSettings.Current.InterfaceVolume * ViewClock.EnvironmentSfxScale;
             openThemeSource.Play();
         }
 
@@ -771,7 +1082,7 @@ namespace Fbt.View
             if (name == "tap" && !GameSettings.Current.UiClicksEnabled) return;
             var clip = LoadAudio(name);
             if (clip == null) return;
-            sfxSource.PlayOneShot(clip, GameSettings.Current.InterfaceVolume);
+            sfxSource.PlayOneShot(clip, GameSettings.Current.InterfaceVolume * ViewClock.EnvironmentSfxScale);
         }
     }
 }

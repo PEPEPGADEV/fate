@@ -61,8 +61,9 @@ namespace Fbt.Core
             && !w.IsAirComboActive
             && !w.TowSpinActive
             && !w.DaggerDiveActive
+            && !w.AirTDropActive
             && w.DaggerDiveCount <= 0
-            && HeiTalents.HasDaggerNetwork(caster)
+            && HeiTalents.HasAirVolley(caster)
             && HeiDaggerNetwork.Of(caster)?.Charges > 0;
 
         public override int BaseCombatLevel => CombatLevel;
@@ -79,7 +80,7 @@ namespace Fbt.Core
 
         protected internal override Ability ActiveForm(Simulation sim, Unit caster) =>
             AirVolley != null
-            && HeiTalents.HasDaggerNetwork(caster)
+            && HeiTalents.HasAirVolley(caster)
             && HeiW.Of(caster) is HeiW w
             && w.IsAirborne
             && !w.IsGroundPulling
@@ -87,7 +88,7 @@ namespace Fbt.Core
                 : this;
 
         public override Ability AltSlotAbility(Simulation sim, Unit caster) =>
-            AirVolley != null && HeiTalents.HasDaggerNetwork(caster) ? AirVolley : null;
+            AirVolley != null && HeiTalents.HasAirVolley(caster) ? AirVolley : null;
 
         internal override bool BlocksActions(Unit caster) => Weaving;
         internal override bool HasSnapshotState => Weaving || ActiveProjectileId >= 0;
@@ -142,7 +143,7 @@ namespace Fbt.Core
         {
             if (HeiW.Of(caster) is HeiW w && w.IsAirborne && !w.IsGroundPulling)
             {
-                if (AirVolley != null && HeiTalents.HasDaggerNetwork(caster))
+                if (AirVolley != null && HeiTalents.HasAirVolley(caster))
                     return AirVolley.CanUseInCurrentState(sim, caster);
                 return false;
             }
@@ -153,7 +154,7 @@ namespace Fbt.Core
         {
             if (HeiW.Of(caster) is HeiW w && w.IsAirborne && !w.IsGroundPulling)
             {
-                if (AirVolley != null && HeiTalents.HasDaggerNetwork(caster))
+                if (AirVolley != null && HeiTalents.HasAirVolley(caster))
                     return AirVolley.TryInterceptCast(sim, caster, target, out handled);
                 handled = false;
                 return true;
@@ -192,7 +193,7 @@ namespace Fbt.Core
             int level = EffectiveCombatLevel(caster);
             var p = ProjectileParams.Linear(HitRadius, level, destroyOnHit: true, dieWithSource: false);
             p.CollisionRadius = CollisionRadius;
-            p.StopOnTerrain = true;
+            p.StopOnTerrain = !HeiTalents.HasFakeDeath(caster);
             var proj = sim.LaunchProjectile(caster, this, dir, speed, range, duration, p);
             ActiveProjectileId = proj?.Id ?? -1;
         }
@@ -727,7 +728,7 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Separate airborne W + F skill unlocked by Yellow 4 (<see cref="HeiTalents.DaggerNetwork"/>):
+    /// Separate airborne W + F skill unlocked by Yellow 3 (<see cref="HeiTalents.AirVolley"/>):
     /// drops all remaining electric daggers into a ring around the cursor, then teleports Hei above the center for
     /// an empowered LVL 2 electric SS slam. Carries its own independent cooldown separate from ground <see cref="HeiF"/>.
     /// </summary>
@@ -743,7 +744,7 @@ namespace Fbt.Core
         public override bool AimOnHudClick => true;
         internal override bool IsHiddenSlot(Unit caster) => true;
 
-        public override float RangeHint => HeiTalents.DaggerThrowRange + HeiTalents.DaggerTalentRangeBonus;
+        public override float RangeHint => HeiTalents.DaggerThrowRange;
         public override float RangeHintFor(Unit caster) =>
             HeiDaggerNetwork.Of(caster) is HeiDaggerNetwork net ? net.EffectiveRange(caster) : RangeHint;
 

@@ -31,11 +31,13 @@ namespace Fbt.Core
         public float StageElapsed { get; private set; }
         public float StageDuration { get; private set; }
         public float LifetimeRemaining { get; private set; }
+        public float LifetimeDuration { get; private set; }
         public float ScanTimer { get; private set; }
         public int TargetUnitId { get; private set; } = -1;
         public Vector2 StartPosition { get; private set; }
         public Vector2 LandPosition { get; private set; }
         public bool LaunchedFromChest { get; private set; }
+        public bool FallingFromSky { get; private set; }
 
         public float StageProgress =>
             StageDuration > 1e-4f ? Math.Clamp(StageElapsed / StageDuration, 0f, 1f) : 1f;
@@ -55,17 +57,37 @@ namespace Fbt.Core
             return null;
         }
 
-        internal void Arm(Unit squash)
+        internal void Arm(Unit squash, float lifetime = -1f)
         {
+            float clampedLife = Math.Max(0.5f, lifetime > 0f ? lifetime : ItemCatalog.SquashLifetime);
             Stage = SquashStage.Armed;
             StageElapsed = 0f;
             StageDuration = 0f;
-            LifetimeRemaining = ItemCatalog.SquashLifetime;
+            LifetimeRemaining = clampedLife;
+            LifetimeDuration = clampedLife;
             ScanTimer = 0.12f;
             TargetUnitId = -1;
             StartPosition = squash.Position;
             LandPosition = squash.Position;
             LaunchedFromChest = false;
+            FallingFromSky = false;
+        }
+
+        internal void ArmFallingFromSky(Unit squash, Vector2 landPos, float fallDuration)
+        {
+            float dur = Math.Max(0.15f, fallDuration);
+            squash.Position = landPos;
+            Stage = SquashStage.Falling;
+            StageElapsed = 0f;
+            StageDuration = dur;
+            LifetimeRemaining = dur + 2f;
+            LifetimeDuration = dur + 2f;
+            ScanTimer = 0f;
+            TargetUnitId = -1;
+            StartPosition = landPos;
+            LandPosition = landPos;
+            LaunchedFromChest = false;
+            FallingFromSky = true;
         }
 
         internal void ArmFromChest(Simulation sim, Unit squash, Unit target)
@@ -74,6 +96,7 @@ namespace Fbt.Core
             StageElapsed = 0f;
             StageDuration = Math.Max(0.05f, ItemCatalog.MegaStrashilkaSquashPopDuration);
             LifetimeRemaining = ItemCatalog.SquashLifetime;
+            LifetimeDuration = ItemCatalog.SquashLifetime;
             ScanTimer = 0f;
             TargetUnitId = target?.Id ?? -1;
             StartPosition = squash.Position;
@@ -81,6 +104,7 @@ namespace Fbt.Core
                 ? ClampJumpDestination(sim, squash.Position, target.Position)
                 : squash.Position;
             LaunchedFromChest = true;
+            FallingFromSky = false;
             if (target != null && Simulation.TryDirection(squash.Position, target.Position, out var dir, out _))
                 Simulation.Face(squash, dir, instant: true);
             sim.EmitEvent(squash.Id, SimEventKind.ItemEffect, (int)ItemId.Squash, secondaryId: 0, position: squash.Position);
@@ -92,9 +116,11 @@ namespace Fbt.Core
             StageElapsed = 0f;
             StageDuration = 0f;
             LifetimeRemaining = 0f;
+            LifetimeDuration = 0f;
             ScanTimer = 0f;
             TargetUnitId = -1;
             LaunchedFromChest = false;
+            FallingFromSky = false;
             squash.Health = 0f;
         }
 
@@ -236,14 +262,17 @@ namespace Fbt.Core
         }
 
         internal override bool HasSnapshotState =>
-            Stage != SquashStage.Idle || StageElapsed != 0f || StageDuration != 0f || LifetimeRemaining != 0f || TargetUnitId >= 0 || LaunchedFromChest;
+            Stage != SquashStage.Idle || StageElapsed != 0f || StageDuration != 0f || LifetimeRemaining != 0f
+            || TargetUnitId >= 0 || LaunchedFromChest || FallingFromSky;
 
         internal override void WriteState(BinaryWriter w)
         {
-            w.Write((byte)((byte)Stage | (LaunchedFromChest ? 0x80 : 0)));
+            byte flags = (byte)((byte)Stage | (LaunchedFromChest ? 0x80 : 0) | (FallingFromSky ? 0x40 : 0));
+            w.Write(flags);
             w.Write(StageElapsed);
             w.Write(StageDuration);
             w.Write(LifetimeRemaining);
+            w.Write(LifetimeDuration);
             w.Write(ScanTimer);
             w.Write(TargetUnitId);
             w.Write(StartPosition.X);
@@ -256,10 +285,12 @@ namespace Fbt.Core
         {
             byte raw = r.ReadByte();
             bool fromChest = (raw & 0x80) != 0;
-            byte st = (byte)(raw & 0x7F);
+            bool fromSky = (raw & 0x40) != 0;
+            byte st = (byte)(raw & 0x3F);
             StageElapsed = r.ReadSingle();
             StageDuration = r.ReadSingle();
             LifetimeRemaining = r.ReadSingle();
+            LifetimeDuration = r.ReadSingle();
             ScanTimer = r.ReadSingle();
             TargetUnitId = r.ReadInt32();
             StartPosition = new Vector2(r.ReadSingle(), r.ReadSingle());
@@ -268,12 +299,14 @@ namespace Fbt.Core
                 || !float.IsFinite(StageElapsed) || StageElapsed < 0f || StageElapsed > 60f
                 || !float.IsFinite(StageDuration) || StageDuration < 0f || StageDuration > 60f
                 || !float.IsFinite(LifetimeRemaining) || LifetimeRemaining < -1f || LifetimeRemaining > 600f
+                || !float.IsFinite(LifetimeDuration) || LifetimeDuration < 0f || LifetimeDuration > 600f
                 || !float.IsFinite(ScanTimer) || ScanTimer < -1f || ScanTimer > 10f
                 || TargetUnitId < -1
                 || !Simulation.IsFinite(StartPosition) || !Simulation.IsFinite(LandPosition))
                 throw new InvalidDataException("Bad squash state.");
             Stage = (SquashStage)st;
             LaunchedFromChest = fromChest;
+            FallingFromSky = fromSky;
         }
 
         internal override void ResetSnapshotState()
@@ -282,11 +315,13 @@ namespace Fbt.Core
             StageElapsed = 0f;
             StageDuration = 0f;
             LifetimeRemaining = 0f;
+            LifetimeDuration = 0f;
             ScanTimer = 0f;
             TargetUnitId = -1;
             StartPosition = default;
             LandPosition = default;
             LaunchedFromChest = false;
+            FallingFromSky = false;
         }
     }
 }

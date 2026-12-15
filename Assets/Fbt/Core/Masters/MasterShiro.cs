@@ -537,9 +537,14 @@ namespace Fbt.Core
                 rejectReason = "НУЖЕН 1 ЭТАП";
                 return false;
             }
-            if (sim.Rounds.InBuyPhase)
+            if (sim.Rounds.InBuyPhase || sim.Rounds.Duel.IsPreFight)
             {
-                rejectReason = "ФАЗА ПОКУПОК";
+                rejectReason = sim.Rounds.Duel.IsPreFight ? "ДО НАЧАЛА ДУЭЛИ" : "ФАЗА ПОКУПОК";
+                return false;
+            }
+            if (sim.IsMasterAbilityLockedInDuel(caster, this))
+            {
+                rejectReason = "ЗАБЛОКИРОВАНО (ДУЭЛЬ)";
                 return false;
             }
             if (caster.MasterState == MasterState.Downed)
@@ -547,12 +552,18 @@ namespace Fbt.Core
                 rejectReason = "МАСТЕР ПАЛ";
                 return false;
             }
+            if (sim.Rounds.Duel.IsFighting && MasterCoreAbility.Of(caster) is MasterCoreAbility duelCore
+                && duelCore.DuelLockoutRemaining > Simulation.Epsilon)
+            {
+                rejectReason = "КД СОЮЗНИКА";
+                return false;
+            }
             if (caster.IsStunned || caster.IsSilenced)
             {
                 rejectReason = "НЕДОСТУПНО";
                 return false;
             }
-            var hero = sim.GetHero(caster);
+            var hero = sim.GetMasterTargetHero(caster);
             if (hero == null || !hero.IsAlive)
             {
                 rejectReason = "ГЕРОЙ ПОГИБ";
@@ -563,7 +574,7 @@ namespace Fbt.Core
                 rejectReason = "ГЕРОЙ ОГЛУШЁН";
                 return false;
             }
-            if (!IsReady)
+            if (!IsReadyFor(sim, caster))
             {
                 rejectReason = "ПЕРЕЗАРЯДКА";
                 return false;
@@ -629,7 +640,7 @@ namespace Fbt.Core
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
             base.OnCastStart(sim, caster);
-            var hero = sim.GetHero(caster);
+            var hero = sim.GetMasterTargetHero(caster);
             if (hero == null || !hero.IsAlive) return;
 
             var item = DecodeItem(caster.CastTarget.Angle);
@@ -657,7 +668,7 @@ namespace Fbt.Core
         internal override void StepAbility(Simulation sim, Unit master, float masterDt, float heroDt)
         {
             if (master.Casting != this) return;
-            var hero = sim.GetHero(master);
+            var hero = sim.GetMasterTargetHero(master);
             if (hero == null || !hero.IsAlive || ActiveItem == ItemId.None)
             {
                 sim.CancelCast(master, startCooldown: true);
@@ -687,7 +698,7 @@ namespace Fbt.Core
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
-            var hero = sim.GetHero(caster);
+            var hero = sim.GetMasterTargetHero(caster);
             if (hero != null && hero.IsAlive && ActiveItem != ItemId.None)
             {
                 if (ActivePlannedSeals == 0 && GetProgress(ActiveItem) >= CostInSeals(ActiveItem, caster))

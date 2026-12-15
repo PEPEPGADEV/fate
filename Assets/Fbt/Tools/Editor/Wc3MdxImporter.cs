@@ -36,6 +36,14 @@ namespace Fbt.Tools
             "war3mapimported/white-qiquan.mdx",
             "abilities/weapons/avengermissile/avengermissile.mdx",
             "war3mapimported/bq-8.mdx",
+            "units/critters/packhorse/packhorse.mdx",
+            "war3mapimported/tx_paomo1.mdx",
+            "war3mapimported/tx_paomo2.mdx",
+            "war3mapimported/tx_paomo2213.mdx",
+            "abilities/spells/undead/sleep/sleepspecialart.mdx",
+            "abilities/spells/undead/sleep/sleeptarget.mdx",
+            "war3mapimported/deathanimve.mdx",
+            "war3mapimported/sb.mdx",
         };
 
         // Standalone WC3 textures used by model-attached ribbons (e.g. htyh2222.mdx sword RIBB).

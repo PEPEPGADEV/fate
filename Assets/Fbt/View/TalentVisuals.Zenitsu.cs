@@ -356,7 +356,7 @@ namespace Fbt.View
                     .AbilityIcon("D", "Hud/zenitsu_d", "Громовое добивание")
                     .Summary("Взрывы меток D возвращают заряд, а все заряжаемые способности быстрее достигают максимума.")
                     .TalentPoints("yellow", "ПЕРЕГРУЗКА ЗАРЯДА", "Hud/zenitsu_d",
-                        $"Каждый взрыв метки D возвращает {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.MarkBurstChargeGain, "0.#")}")} заряда в запас {DescriptionBlocks.Muted($"(или продлевает полёт Громового комбо G на +{DescriptionBlocks.Sec(ZenitsuTalents.MarkBurstChargeGain, "0.#")})")}.",
+                        $"Каждый взрыв метки D возвращает {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.MarkBurstChargeGain, "0.#")}")} заряда в запас D.",
                         $"Снижает требуемый заряд всех способностей на {DescriptionBlocks.Val("25%")}: Q/W/E {DescriptionBlocks.Muted("3 → 2.25")}, R/T {DescriptionBlocks.Muted("6 → 4.5")}, F {DescriptionBlocks.Muted("10 → 7.5")}, порог метки D {DescriptionBlocks.Muted("1 → 0.75")}.")
                     .ToString(),
                 ZenitsuTalents.LightningForm => DescriptionBlocks.Create()

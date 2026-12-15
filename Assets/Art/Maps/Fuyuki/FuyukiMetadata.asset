@@ -97,9 +97,9 @@ MonoBehaviour:
   - {x: 5728, y: 4416}
   NavHeader:
     Width: 305
-    Height: 308
+    Height: 360
     Cell: 64
     Origin: {x: -9792, y: -8192}
     HeightWidth: 610
-    HeightHeight: 616
+    HeightHeight: 720
     HeightCell: 32

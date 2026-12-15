@@ -722,6 +722,24 @@ namespace Fbt.View
                         });
                         break;
                     }
+                    case ElectrifiedPropSlowModifier propSlow:
+                    {
+                        int slowPct = Mathf.RoundToInt(propSlow.SlowPercent);
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "electrified-prop-slow",
+                            Kind = HudBuffKind.Debuff,
+                            Glyph = "ТОК",
+                            Badge = FormatMinusPct(slowPct),
+                            Remaining = propSlow.Remaining,
+                            Fraction = propSlow.TotalDuration > 0.001f ? Mathf.Clamp01(propSlow.Remaining / propSlow.TotalDuration) : -1f,
+                            Title = "Электроразряд",
+                            Description = includeTooltipText
+                                ? $"Разряд наэлектрилизованного объекта: скорость передвижения снижена на {slowPct}% (без оглушения; снимается развеиванием)."
+                                : null,
+                        });
+                        break;
+                    }
                     case TremorModifier tremor when tremor.Stacks > 0:
                     {
                         results.Add(MakeVespaTremorDebuff(world, tremor, includeTooltipText));
@@ -797,6 +815,25 @@ namespace Fbt.View
                             Title = "Громовое добивание",
                             Description = includeTooltipText
                                 ? $"Скорость передвижения снижена на {slowPct}% после взрыва метки D."
+                                : null,
+                        });
+                        break;
+                    }
+                    case ZenitsuCloseTSlowModifier ztSlow:
+                    {
+                        int slowPct = Mathf.RoundToInt(ztSlow.SlowPercent);
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "zenitsu-t-slow",
+                            Kind = HudBuffKind.Debuff,
+                            Icon = AbilityVisual.ZenitsuTIcon,
+                            Glyph = AbilityVisual.ZenitsuTIcon == null ? "ЗАМЕДЛ" : null,
+                            Badge = FormatMinusPct(slowPct),
+                            Remaining = ztSlow.Remaining,
+                            Fraction = ztSlow.TotalDuration > 0.001f ? Mathf.Clamp01(ztSlow.Remaining / ztSlow.TotalDuration) : -1f,
+                            Title = "Громовой танец",
+                            Description = includeTooltipText
+                                ? $"Скорость передвижения снижена на {slowPct}% ударами ближней серии T."
                                 : null,
                         });
                         break;
@@ -991,6 +1028,82 @@ namespace Fbt.View
                             : null,
                     });
                 }
+            }
+
+            if (DuelHorseMotivationModifier.Of(unit) is DuelHorseMotivationModifier horseMod)
+            {
+                var horseIcon = Resources.Load<Texture2D>("wc3/bq-8");
+                results.Add(new HudBuffInfo
+                {
+                    Key = "duel-horse-motivation",
+                    Kind = HudBuffKind.Buff,
+                    Icon = horseIcon,
+                    Glyph = horseIcon == null ? "+15" : null,
+                    Badge = "+15",
+                    Remaining = horseMod.Remaining,
+                    Fraction = Mathf.Clamp01(horseMod.Remaining / DuelState.HorseBuffDuration),
+                    Title = "Мотивация коня",
+                    Description = includeTooltipText
+                        ? $"Конь одобряет: +{DuelState.HorseAllStatsBonus:0} ко всем характеристикам."
+                        : null,
+                });
+            }
+
+            if (DuelHorseDisrespectModifier.Of(unit) is DuelHorseDisrespectModifier disrespectMod)
+            {
+                var disrespectIcon = Resources.Load<Texture2D>("wc3/bq-2");
+                results.Add(new HudBuffInfo
+                {
+                    Key = "duel-horse-disrespect",
+                    Kind = HudBuffKind.Debuff,
+                    Icon = disrespectIcon,
+                    Glyph = disrespectIcon == null ? "-15" : null,
+                    Badge = "-15",
+                    Remaining = disrespectMod.Remaining,
+                    Fraction = Mathf.Clamp01(disrespectMod.Remaining / DuelState.HorseBuffDuration),
+                    Title = "Дизреспект коня",
+                    Description = includeTooltipText
+                        ? $"Конь не одобряет: −{DuelState.HorseAllStatsBonus:0} ко всем характеристикам (нельзя развеять)."
+                        : null,
+                });
+            }
+
+            if (DuelKneeBrokenModifier.Of(unit) is DuelKneeBrokenModifier kneeMod)
+            {
+                var kneeIcon = Resources.Load<Texture2D>("Hud/duel_assassin_icon") ?? Resources.Load<Texture2D>("Hud/li_shuwen_t");
+                results.Add(new HudBuffInfo
+                {
+                    Key = "duel-knee-broken",
+                    Kind = HudBuffKind.Debuff,
+                    Icon = kneeIcon,
+                    Glyph = kneeIcon == null ? "-100" : null,
+                    Badge = "-100",
+                    Remaining = kneeMod.Remaining,
+                    Fraction = Mathf.Clamp01(kneeMod.Remaining / DuelState.AssassinSlowDuration),
+                    Title = "Сломанные колени",
+                    Description = includeTooltipText
+                        ? $"Удар специально обученного ассасина: −{DuelState.AssassinSlowAmount:0} к скорости передвижения и полное раскрытие цели для врагов (нельзя развеять)."
+                        : null,
+                });
+            }
+
+            if (DuelIntrusionModifier.Of(unit) is DuelIntrusionModifier intrMod)
+            {
+                var intrIcon = ItemVisual.IconOf(ItemId.DuelTagIn);
+                results.Add(new HudBuffInfo
+                {
+                    Key = "duel-tag-in",
+                    Kind = HudBuffKind.Buff,
+                    Icon = intrIcon,
+                    Glyph = intrIcon == null ? "ВРЫВ" : null,
+                    Badge = "ВРЫВ",
+                    Remaining = intrMod.Remaining,
+                    Fraction = Mathf.Clamp01(intrMod.Remaining / DuelState.TagInDuration),
+                    Title = "Врыв на арену",
+                    Description = includeTooltipText
+                        ? "Союзник вмешался в дуэль на 3 с; по окончании времени вернётся в комнату ожидания."
+                        : null,
+                });
             }
 
             CollectIkkiAbilityBuffs(unit, results, includeTooltipText);

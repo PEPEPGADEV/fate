@@ -167,11 +167,111 @@ namespace Fbt.Core
                 HeiTalents.DaggerPropElectrifyDuration,
                 HeiTalents.DaggerPropElectrifyShockRange,
                 shockDamage,
-                HeiTalents.DaggerPropElectrifyStun);
+                HeiTalents.DaggerPropElectrifyStun,
+                shockSlowPercent: HeiTalents.ElectrifiedPropSlowPercent,
+                shockSlowDuration: HeiTalents.ElectrifiedPropSlowDuration);
             if (abilityIdx < 0)
                 abilityIdx = caster.abilities.IndexOf(this);
             if (abilityIdx >= 0)
                 sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, abilityIdx, position: propPos, secondaryId: CueDaggerPropElectrify);
+        }
+
+        // ── Shared Conductive Prop Radius Electrification ────────────────────
+
+        internal static int ElectrifyConductivePropsInRadius(
+            Simulation sim, Unit caster, Vector2 origin, float radius,
+            float duration, float shockRange, float shockDmg, float shockStun)
+        {
+            if (sim == null || caster == null || !caster.IsAlive || !(radius > 0f) || !Simulation.IsFinite(origin))
+                return 0;
+
+            float rSq = radius * radius;
+            int count = 0;
+
+            var dyn = sim.DynamicProps;
+            for (int i = 0; i < dyn.Count; i++)
+            {
+                var dp = dyn[i];
+                if (dp.State != DynamicPropState.Resting && dp.State != DynamicPropState.Airborne) continue;
+                if (!MapPropDef.IsConductiveKind(dp.Kind)) continue;
+                if (Vector2.DistanceSquared(origin, dp.Position) > rSq) continue;
+                sim.ElectrifyMapProp(
+                    dp.Id, caster, duration, shockRange, shockDmg, shockStun,
+                    shockSlowPercent: HeiTalents.ElectrifiedPropSlowPercent,
+                    shockSlowDuration: HeiTalents.ElectrifiedPropSlowDuration);
+                count++;
+            }
+
+            var staticProps = sim.Nav != null ? sim.Nav.Props : ReadOnlySpan<MapPropDef>.Empty;
+            for (int i = 0; i < staticProps.Length; i++)
+            {
+                var def = staticProps[i];
+                if (!MapPropDef.IsConductiveKind(def.Kind)) continue;
+                if (sim.FindDynamicProp(def.Id) != null || !sim.IsMapPropAvailable(def.Id)) continue;
+                if (Vector2.DistanceSquared(origin, def.Position) > rSq) continue;
+                sim.ElectrifyMapProp(
+                    def.Id, caster, duration, shockRange, shockDmg, shockStun,
+                    shockSlowPercent: HeiTalents.ElectrifiedPropSlowPercent,
+                    shockSlowDuration: HeiTalents.ElectrifiedPropSlowDuration);
+                count++;
+            }
+
+            return count;
+        }
+
+        // ── ITeamVisionSpotsAbility (Yellow 2 Fake Death) ────────────────────
+
+        public bool HasTeamVisionSpotAt(Simulation sim, Unit owner, Vector2 point)
+        {
+            if (sim == null || owner == null || !HeiTalents.HasFakeDeath(owner))
+                return false;
+            float r = HeiTalents.FakeDeathDaggerVisionRadius;
+            float rSq = r * r;
+
+            for (int i = 0; i < daggers.Count; i++)
+            {
+                if (Vector2.DistanceSquared(daggers[i].Position, point) <= rSq)
+                    return true;
+            }
+
+            var projs = sim.Projectiles;
+            int selfIdx = owner.abilities.IndexOf(this);
+            if (selfIdx >= 0)
+            {
+                for (int i = 0; i < projs.Count; i++)
+                {
+                    var p = projs[i];
+                    if (p.SourceId == owner.Id && p.AbilityIndex == selfIdx && p.PendingEnd == null
+                        && Vector2.DistanceSquared(p.Position, point) <= rSq)
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        public void CollectTeamVisionSpots(Simulation sim, Unit owner, System.Collections.Generic.List<AbilityVisionSpot> dest)
+        {
+            if (sim == null || owner == null || dest == null || !HeiTalents.HasFakeDeath(owner))
+                return;
+            float r = HeiTalents.FakeDeathDaggerVisionRadius;
+
+            for (int i = 0; i < daggers.Count; i++)
+            {
+                var d = daggers[i];
+                dest.Add(new AbilityVisionSpot(d.Seq & 0x3FFF, d.Position, r, unobstructed: true));
+            }
+
+            var projs = sim.Projectiles;
+            int selfIdx = owner.abilities.IndexOf(this);
+            if (selfIdx >= 0)
+            {
+                for (int i = 0; i < projs.Count; i++)
+                {
+                    var p = projs[i];
+                    if (p.SourceId == owner.Id && p.AbilityIndex == selfIdx && p.PendingEnd == null)
+                        dest.Add(new AbilityVisionSpot(0x4000 | (p.Id & 0x3FFF), p.Position, r, unobstructed: true));
+                }
+            }
         }
     }
 }

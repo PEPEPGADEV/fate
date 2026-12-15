@@ -166,7 +166,7 @@ namespace Fbt.View
                 HudChrome.SetClass(scoreEnemy, "team-red", !leftIsRed);
             }
             int allyAliveCount = 0, enemyAliveCount = 0;
-            bool canSelect = net != null && net.CanPreview;
+            bool canSelect = net != null && net.CanCommandForeignUnits;
             bool roundsEnabled = world != null && world.Rounds.Enabled;
             int curMatchSeq = roundsEnabled ? world.Rounds.FreshMatchSeq : -1;
             int curRoundNumber = roundsEnabled ? world.Rounds.RoundNumber : -1;
@@ -575,7 +575,7 @@ namespace Fbt.View
                     net.RequestSelectBountyTarget(card.UnitId);
                     return;
                 }
-                if (net != null && net.CanPreview && net.SelectTestHero(card.UnitId))
+                if (net != null && net.CanCommandForeignUnits && net.SelectTestHero(card.UnitId))
                 {
                     e.StopPropagation();
                     playerInput?.OnControlledHeroSwitched();

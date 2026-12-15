@@ -33,6 +33,10 @@ namespace Fbt.Core
         public float DaggerVolleyBaseAngle { get; internal set; }
         public bool DaggerVolleyThrowing => DaggerDiveCount > 0 && DaggerVolleyThrown < DaggerDiveCount;
         public bool DaggerDiveActive => DaggerVolleyThrowing || DaggerDiveWaitRemaining > 1e-4f;
+        public bool AirTDropActive { get; private set; }
+        public float AirTDropWindupRemaining { get; private set; }
+        public bool IsAirTDropWindup => AirTDropActive && State == HeiGrappleState.Diving && AirTDropWindupRemaining > 1e-4f;
+        public bool IsAirTDropPlunging => AirTDropActive && State == HeiGrappleState.Diving && AirTDropWindupRemaining <= 1e-4f;
 
         public bool IsAirComboActive =>
             State == HeiGrappleState.AirCarry
@@ -53,7 +57,8 @@ namespace Fbt.Core
                 return false;
 
             float curHeight = MathF.Max(0f, CurZ - GroundAt(sim, caster.Position));
-            if (curHeight > HeiTalents.SkyReaperMaxGrabHeight)
+            bool hasUnitAnchor = AnchorUnitId >= 0;
+            if (!hasUnitAnchor && curHeight > HeiTalents.SkyReaperMaxGrabHeight)
                 return false;
 
             float bestDistSq = HeiTalents.SkyReaperGrabRadius * HeiTalents.SkyReaperGrabRadius;
@@ -71,6 +76,15 @@ namespace Fbt.Core
                 if (IsAirComboTargetOnCooldown(u.Id)) continue;
                 if (sim.IsDirectOnlyFrom(u, caster.Team)) continue;
                 if (!sim.CanAffect(caster, u, isDirect: false) || sim.IsKnockbackBlocked(u, caster)) continue;
+                float uHeight = sim.UnitHeight(u);
+                if (u.Id == AnchorUnitId)
+                {
+                    if (MathF.Abs(curHeight - uHeight) > 220f) continue;
+                }
+                else if (curHeight > HeiTalents.SkyReaperMaxGrabHeight || MathF.Abs(curHeight - uHeight) > HeiTalents.SkyReaperMaxGrabHeight)
+                {
+                    continue;
+                }
 
                 float dSq = Vector2.DistanceSquared(caster.Position, u.Position);
                 if (dSq <= bestDistSq)
@@ -81,6 +95,7 @@ namespace Fbt.Core
             }
             if (enemy == null) return false;
 
+            bool grabbedAnchorEnemy = enemy.Id == AnchorUnitId;
             Vector2 travel = VelXY.LengthSquared() > 25f
                 ? Vector2.Normalize(VelXY)
                 : Simulation.SafeDirection(caster.Position, enemy.Position, Simulation.SafeForward(caster), out _);
@@ -91,7 +106,7 @@ namespace Fbt.Core
                 enemy, grabLevel, travel, caster.Position,
                 canParry: true, out _, isProjectile: false, blockedDamage: estDmg,
                 attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta,
-                isUnitTargeted: false);
+                isUnitTargeted: grabbedAnchorEnemy);
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried || sim.IsCounterBlocked(caster, enemy))
             {
                 AirComboUsedThisFlight = true;
@@ -444,9 +459,44 @@ namespace Fbt.Core
 
         internal bool CanStartDaggerVolleyDive(Simulation sim, Unit caster) =>
             sim != null && caster != null && caster.IsAlive && !caster.IsDisarmed && !Simulation.IsEffectivelyStunned(caster)
-            && HeiTalents.HasDaggerNetwork(caster) && IsAirborne && !isGroundPull
-            && !IsAirComboActive && !TowSpinActive && !DaggerDiveActive && DaggerDiveCount <= 0
+            && HeiTalents.HasAirVolley(caster) && IsAirborne && !isGroundPull
+            && !IsAirComboActive && !TowSpinActive && !DaggerDiveActive && !AirTDropActive && DaggerDiveCount <= 0
             && HeiDaggerNetwork.Of(caster) is HeiDaggerNetwork net && (sim.Wtf || net.Charges > 0);
+
+        internal bool CanStartAirTDrop(Unit caster) =>
+            caster != null && caster.IsAlive && !Simulation.IsEffectivelyStunned(caster)
+            && HeiTalents.HasAirVolley(caster) && IsAirborne && !isGroundPull
+            && State != HeiGrappleState.StunFall
+            && !IsAirComboActive && !TowSpinActive && !DaggerDiveActive && !AirTDropActive;
+
+        internal bool TryStartAirTDrop(Simulation sim, Unit caster)
+        {
+            if (sim == null || !CanStartAirTDrop(caster))
+                return false;
+
+            ReleaseTow(sim, caster, launchBallistic: true);
+            AnchorUnitId = -1;
+            WireTension = 0f;
+            hasGlideSteer = false;
+            hasPostLandMove = false;
+            stopTapRemaining = 0f;
+            AirTDropActive = true;
+            AirTDropWindupRemaining = HeiTalents.AirTDropWindupDuration;
+            State = HeiGrappleState.Diving;
+            PhaseTime = 0f;
+
+            // Brief dramatic mid-air cock-back & electric palm charge before slamming down!
+            float spd = VelXY.Length();
+            if (spd > 1e-3f)
+                VelXY = (VelXY / spd) * MathF.Min(spd * 0.25f, FastDropMaxHorizSpeed * 0.70f);
+            VelZ = Math.Clamp(VelZ * 0.25f + 160f, 60f, 220f);
+
+            var airDrop = HeiTAirDrop.Of(caster);
+            int dropIdx = airDrop != null ? caster.abilities.IndexOf(airDrop) : -1;
+            if (dropIdx >= 0)
+                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, dropIdx, position: caster.Position, secondaryId: HeiTAirDrop.CueDropStart);
+            return true;
+        }
 
         internal bool TryStartDaggerVolleyDive(Simulation sim, Unit caster, Vector2 targetPoint)
         {
@@ -584,7 +634,33 @@ namespace Fbt.Core
 
         void StepDiving(Simulation sim, Unit caster, float dt)
         {
-            VelZ = MathF.Max(FastDropMaxVelZ, VelZ - FastDropGravity * dt);
+            if (AirTDropActive && AirTDropWindupRemaining > 1e-4f)
+            {
+                AirTDropWindupRemaining = MathF.Max(0f, AirTDropWindupRemaining - dt);
+                VelXY *= MathF.Exp(-8.0f * dt);
+                VelZ = MathF.Max(-140f, VelZ - GlideGravity * 0.85f * dt);
+                Vector2 hoverXY = ClampInsideZone(sim, caster.Position, caster.Position + VelXY * dt);
+                caster.Position = hoverXY;
+                float hoverG = GroundAt(sim, hoverXY);
+                CurZ = MathF.Max(hoverG + 65f, CurZ + VelZ * dt);
+                PhaseTime = 0f;
+
+                if (AirTDropWindupRemaining <= 1e-4f)
+                {
+                    AirTDropWindupRemaining = 0f;
+                    VelXY *= 0.20f;
+                    VelZ = FastDropInitialVelZ * 1.45f;
+                    var airDrop = HeiTAirDrop.Of(caster);
+                    int dropIdx = airDrop != null ? caster.abilities.IndexOf(airDrop) : -1;
+                    if (dropIdx >= 0)
+                        sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, dropIdx, position: caster.Position, secondaryId: HeiTAirDrop.CueDropPlunge);
+                }
+                return;
+            }
+
+            float grav = AirTDropActive ? FastDropGravity * 1.35f : FastDropGravity;
+            float maxFall = AirTDropActive ? FastDropMaxVelZ * 1.25f : FastDropMaxVelZ;
+            VelZ = MathF.Max(maxFall, VelZ - grav * dt);
             VelXY *= MathF.Exp(-4.5f * dt);
 
             Vector2 nextXY = ClampInsideZone(sim, caster.Position, caster.Position + VelXY * dt);
@@ -639,9 +715,18 @@ namespace Fbt.Core
             State = HeiGrappleState.Idle;
 
             int diveDaggers = DaggerDiveCount;
+            bool wasAirTDrop = AirTDropActive;
+            AirTDropActive = false;
+            AirTDropWindupRemaining = 0f;
             ClearDaggerDiveFields();
             int idx = caster.abilities.IndexOf(this);
-            if (diveDaggers > 0)
+            if (wasAirTDrop)
+            {
+                if (HeiTalents.AirTDropLandLock > 0f)
+                    caster.LockRemaining = MathF.Max(caster.LockRemaining, HeiTalents.AirTDropLandLock);
+                HeiTAirDrop.Of(caster)?.OnAirDropLanded(sim, caster, caster.Position);
+            }
+            else if (diveDaggers > 0)
             {
                 if (idx >= 0)
                     sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: caster.Position, secondaryId: CueElectricSlamLand);

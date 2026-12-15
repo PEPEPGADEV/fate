@@ -558,7 +558,7 @@ namespace Fbt.Core
                 var kbOwner = GetUnit(owner);
                 if (!(duration > 0f) || float.IsInfinity(duration) || height > 5000f
                     || kbOwner == null || sourceAbility < -1 || sourceAbility >= kbOwner.abilities.Count
-                    || (passThrough && kbZone > MapNavGrid.ZoneUbw))
+                    || (passThrough && kbZone > MapNavGrid.MaxZoneId))
                 {
                     u.Knockback = null;
                     throw new InvalidDataException("Bad knockback.");
@@ -672,7 +672,7 @@ namespace Fbt.Core
                     p.TerrainMode = (DashTerrainMode)terrainByte;
                     byte startZone = r.ReadByte();
                     ushort startComp = r.ReadUInt16();
-                    if (startZone > MapNavGrid.ZoneUbw) throw new InvalidDataException("Bad dash start zone.");
+                    if (startZone > MapNavGrid.MaxZoneId) throw new InvalidDataException("Bad dash start zone.");
                     float elapsed = ReadFiniteNonNegative(r, "dash elapsed");
                     var clock = AttackClock.Read(r, this, nextAttackId);
                     bool parried = r.ReadBoolean();

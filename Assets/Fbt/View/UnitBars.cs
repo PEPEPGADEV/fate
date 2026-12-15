@@ -94,6 +94,8 @@ namespace Fbt.View
             public Vector2 ShownPos = new Vector2(float.NaN, float.NaN);
             public string ShownName;
             public int ShownMarkTenths = -2;
+            public string ShownMarkLabel;
+            public string ShownMarkStyleClass;
             public int ShownStatusKind;
             public int ShownDefLevel = -1;
             public int TeamStyle = -1;
@@ -328,6 +330,7 @@ namespace Fbt.View
             bar.ShownPos = new Vector2(float.NaN, float.NaN);
             HideAmmoDrum(bar);
             HideRoundRuleMark(bar);
+            HideConditionBar(bar);
             HideFirstPersonEffects(bar);
             SetDisplay(bar.Anchor, DisplayStyle.None);
         }
@@ -404,6 +407,7 @@ namespace Fbt.View
 
             UpdateFirstPersonEffects(bar, drawnSim, own, unit, inFirstPerson);
             UpdateRoundRuleMark(bar, world, remote, own, unit, dt);
+            UpdateConditionBar(bar, drawnSim, own, unit, dt);
             UpdateBadges(bar, world, remote, own, unit);
             UpdateHeaderAndHealth(bar, drawnSim, unit, dt, showNumbers, isWardEnemy);
             UpdateStunBar(bar, unit);
@@ -468,14 +472,23 @@ namespace Fbt.View
 
         void UpdateBadges(Bar bar, Simulation world, Simulation remote, Unit own, Unit unit)
         {
-            bool hasMark = HasAnyTargetMark(world, remote, own, unit, out float markRem);
+            bool hasMark = HasAnyTargetMark(world, remote, own, unit, out float markRem, out string markLabel, out string markStyleClass);
             int markTenths = hasMark && markRem > 0.05f ? Mathf.Max(1, Mathf.RoundToInt(markRem * 10f)) : (hasMark ? 0 : -1);
             if (hasMark)
             {
-                if (bar.ShownMarkTenths != markTenths)
+                if (bar.ShownMarkStyleClass != markStyleClass)
+                {
+                    if (!string.IsNullOrEmpty(bar.ShownMarkStyleClass))
+                        bar.MarkPill.RemoveFromClassList(bar.ShownMarkStyleClass);
+                    bar.ShownMarkStyleClass = markStyleClass;
+                    if (!string.IsNullOrEmpty(markStyleClass))
+                        bar.MarkPill.AddToClassList(markStyleClass);
+                }
+                if (bar.ShownMarkTenths != markTenths || bar.ShownMarkLabel != markLabel)
                 {
                     bar.ShownMarkTenths = markTenths;
-                    bar.MarkPill.text = markTenths > 0 ? $"МЕТКА {markTenths / 10}.{markTenths % 10}" : "МЕТКА";
+                    bar.ShownMarkLabel = markLabel;
+                    bar.MarkPill.text = markTenths > 0 ? $"{markLabel} {markTenths / 10}.{markTenths % 10}" : markLabel;
                 }
                 SetDisplay(bar.MarkPill, DisplayStyle.Flex);
             }
@@ -601,9 +614,12 @@ namespace Fbt.View
             }
         }
 
-        bool HasAnyTargetMark(Simulation world, Simulation remote, Unit own, Unit target, out float maxRemaining)
+        bool HasAnyTargetMark(Simulation world, Simulation remote, Unit own, Unit target,
+            out float maxRemaining, out string markLabel, out string markStyleClass)
         {
             maxRemaining = 0f;
+            markLabel = "МЕТКА";
+            markStyleClass = null;
             if (world == null || target == null) return false;
 
             if (!markSourcesPrepared)
@@ -616,8 +632,13 @@ namespace Fbt.View
                 if (src.Team == target.Team) continue;
                 if (src.Ability.HasTargetMark(src.Caster, target.Id, out float rem))
                 {
+                    if (!found || rem > maxRemaining)
+                    {
+                        maxRemaining = rem;
+                        markLabel = src.Ability.TargetMarkLabel ?? "МЕТКА";
+                        markStyleClass = src.Ability.TargetMarkStyleClass;
+                    }
                     found = true;
-                    if (rem > maxRemaining) maxRemaining = rem;
                 }
             }
             return found;
@@ -632,7 +653,7 @@ namespace Fbt.View
             if (unit.Kind == UnitKind.Summon)
                 return "";
             string loadout = unit.Loadout == Loadouts.HeroDecoy
-                ? sim?.GetHero(unit)?.Loadout ?? unit.Loadout
+                ? sim?.GetMasterTargetHero(unit)?.Loadout ?? unit.Loadout
                 : unit.Loadout;
             if (string.IsNullOrEmpty(loadout))
                 return "";
@@ -779,9 +800,10 @@ namespace Fbt.View
             else if (unit.Loadout == Loadouts.Squash)
             {
                 if (!isEnemy && SquashAbility.Of(unit) is SquashAbility sq && sq.Stage == SquashStage.Armed
-                    && ItemCatalog.SquashLifetime > 0f && sq.LifetimeRemaining > 0f)
+                    && sq.LifetimeRemaining > 0f)
                 {
-                    subFrac = Mathf.Clamp01(sq.LifetimeRemaining / ItemCatalog.SquashLifetime);
+                    float maxLife = sq.LifetimeDuration > 0f ? sq.LifetimeDuration : ItemCatalog.SquashLifetime;
+                    subFrac = Mathf.Clamp01(sq.LifetimeRemaining / Mathf.Max(0.1f, maxLife));
                     subStyle = 4;
                 }
             }
@@ -1082,6 +1104,7 @@ namespace Fbt.View
                 SubFill = subFill,
             };
             InitRoundRuleMark(created);
+            InitConditionBar(created);
             InitCounterBadge(created);
             InitAmmoDrum(created);
             return created;

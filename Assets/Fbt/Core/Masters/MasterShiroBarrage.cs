@@ -121,14 +121,14 @@ namespace Fbt.Core
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target)
         {
             if (target.Unit == null) return true;
-            var hero = sim?.GetHero(caster);
+            var hero = sim?.GetMasterTargetHero(caster);
             return hero != null && hero.IsAlive && ResolveMode(sim, caster, hero, target, out _) != ShiroCastMode.Point;
         }
 
         protected internal override bool CanCompleteCast(Simulation sim, Unit caster, CastTarget target)
         {
             if (ActiveMode != ShiroCastMode.EnemyHoming) return true;
-            var hero = sim?.GetHero(caster);
+            var hero = sim?.GetMasterTargetHero(caster);
             var enemy = sim?.GetUnit(AimTargetUnitId) ?? target.Unit;
             return hero != null && hero.IsAlive
                 && enemy != null && enemy.IsAlive && enemy.Team != hero.Team
@@ -210,7 +210,7 @@ namespace Fbt.Core
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
             base.OnCastStart(sim, caster);
-            var hero = sim.GetHero(caster);
+            var hero = sim.GetMasterTargetHero(caster);
             if (hero == null || !hero.IsAlive) return;
 
             AimPoint = caster.CastTarget.Point;
@@ -265,7 +265,7 @@ namespace Fbt.Core
             AimTargetUnitId = -1;
             caster.MasterCastFacingLocked = false;
 
-            var hero = sim.GetHero(caster);
+            var hero = sim.GetMasterTargetHero(caster);
             if (hero == null || !hero.IsAlive) return;
 
             bool isSword = ShiroEvolution.UsesSwords(caster);
@@ -350,7 +350,7 @@ namespace Fbt.Core
 
         internal override void StepAbility(Simulation sim, Unit master, float masterDt, float heroDt)
         {
-            var hero = sim.GetHero(master);
+            var hero = sim.GetMasterTargetHero(master);
             StepMaterializingSwords(sim, master, hero, masterDt);
             StepPendingHoming(sim, master, hero, masterDt);
             StepOrbitShield(sim, master, hero, masterDt);

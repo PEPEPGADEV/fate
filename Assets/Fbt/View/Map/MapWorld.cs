@@ -17,6 +17,33 @@ namespace Fbt.View
     public sealed partial class MapWorld : MonoBehaviour
     {
         public const string ArenaZone = "arena";
+        public const string SnowZone = "snow";
+        public const string DuelZone = "duel";
+        public static readonly Rect SnowZoneBounds = new Rect(-8192f, -7424f, 4608f, 4608f);
+        public static readonly Rect SnowZoneWalkBounds = new Rect(
+            MapNavGrid.SnowArenaCenter.X - MapNavGrid.SnowArenaWalkRadius,
+            MapNavGrid.SnowArenaCenter.Y - MapNavGrid.SnowArenaWalkRadius,
+            MapNavGrid.SnowArenaWalkRadius * 2f,
+            MapNavGrid.SnowArenaWalkRadius * 2f);
+        public static readonly Rect DuelZoneBounds = new Rect(-9216f, 7680f, 18432f, 6400f);
+        public static readonly Rect DuelZoneWalkBounds = new Rect(-8256f, 8192f, 16512f, 5376f);
+        public static readonly Rect DuelArenaOnlyWalkBounds = new Rect(
+            MapNavGrid.DuelArenaCenter.X - MapNavGrid.DuelArenaWalkRadiusX,
+            MapNavGrid.DuelArenaCenter.Y - MapNavGrid.DuelArenaWalkRadiusY,
+            MapNavGrid.DuelArenaWalkRadiusX * 2f,
+            MapNavGrid.DuelArenaWalkRadiusY * 2f);
+        public static bool DuelArenaOnlyCamera { get; set; }
+
+        public static string ZoneNameForId(byte zoneId) => zoneId switch
+        {
+            MapNavGrid.ZoneAotk => "aotk",
+            MapNavGrid.ZoneUbw => "ubw",
+            MapNavGrid.ZoneSnow => SnowZone,
+            MapNavGrid.ZoneDuel => DuelZone,
+            MapNavGrid.ZoneDuelLobby0 => DuelZone,
+            MapNavGrid.ZoneDuelLobby1 => DuelZone,
+            _ => ArenaZone,
+        };
         public const float FadedAlpha = 0.22f;
         public const float FadeOutSpeed = 10f;
         public const float FadeInSpeed = 5.5f;
@@ -541,16 +568,25 @@ namespace Fbt.View
         {
             if (metadata == null) return focusWorld;
             Rect walk = metadata.WalkBounds;
-            if (!string.IsNullOrEmpty(shownZone) && metadata.Zones != null)
+            if (!string.IsNullOrEmpty(shownZone))
             {
-                for (int i = 0; i < metadata.Zones.Length; i++)
+                bool found = false;
+                if (metadata.Zones != null)
                 {
-                    if (metadata.Zones[i].Name == shownZone && metadata.Zones[i].WalkBounds.width > 0f)
+                    for (int i = 0; i < metadata.Zones.Length; i++)
                     {
-                        walk = metadata.Zones[i].WalkBounds;
-                        break;
+                        if (metadata.Zones[i].Name == shownZone && metadata.Zones[i].WalkBounds.width > 0f)
+                        {
+                            walk = metadata.Zones[i].WalkBounds;
+                            found = true;
+                            break;
+                        }
                     }
                 }
+                if (!found && shownZone == SnowZone)
+                    walk = SnowZoneWalkBounds;
+                else if (!found && shownZone == DuelZone)
+                    walk = DuelArenaOnlyCamera ? DuelArenaOnlyWalkBounds : DuelZoneWalkBounds;
             }
             if (walk.width <= 0f || walk.height <= 0f) return focusWorld;
             float s = WorldScale.MetersPerUnit;
@@ -603,20 +639,24 @@ namespace Fbt.View
         public void UpdateView(Vector3 camPos, Vector3 watchedWorld, bool hasHero, float dt)
         {
             string zone = ArenaZone;
+            var sim = WorldScale.ToSim(watchedWorld);
+            var zonePt = new Vector2(sim.X, sim.Y);
             if (metadata != null && metadata.Zones != null)
             {
-                var sim = WorldScale.ToSim(watchedWorld);
-                var pt = new Vector2(sim.X, sim.Y);
                 for (int i = 0; i < metadata.Zones.Length; i++)
                 {
                     var z = metadata.Zones[i];
-                    if (z.Name != ArenaZone && z.Bounds.Contains(pt))
+                    if (z.Name != ArenaZone && z.Bounds.Contains(zonePt))
                     {
                         zone = z.Name;
                         break;
                     }
                 }
             }
+            if (zone == ArenaZone && SnowZoneBounds.Contains(zonePt))
+                zone = SnowZone;
+            else if (zone == ArenaZone && DuelZoneBounds.Contains(zonePt))
+                zone = DuelZone;
             ShowZone(zone);
 
             occluderTimer -= dt;

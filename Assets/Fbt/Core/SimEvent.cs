@@ -26,6 +26,7 @@ namespace Fbt.Core
         GoldTransferred,
         ItemTransferred,
         ItemCombined,
+        DuelCue,
     }
 
     /// <summary>

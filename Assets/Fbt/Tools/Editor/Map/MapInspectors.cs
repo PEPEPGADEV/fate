@@ -25,6 +25,8 @@ namespace Fbt.Tools
             if (GUILayout.Button("Show Arena")) map.ShowZone(MapWorld.ArenaZone);
             if (GUILayout.Button("Show AOTK")) map.ShowZone("aotk");
             if (GUILayout.Button("Show UBW")) map.ShowZone("ubw");
+            if (GUILayout.Button("Show Snow")) map.ShowZone(MapWorld.SnowZone);
+            if (GUILayout.Button("Show Duel")) map.ShowZone(MapWorld.DuelZone);
             EditorGUILayout.EndHorizontal();
         }
     }

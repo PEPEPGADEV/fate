@@ -179,7 +179,7 @@ namespace Fbt.Core
         {
             UpdateArenaBounds(sim);
             if (!Ready || !caster.IsAlive || caster.IsStunned || caster.LockRemaining > 0f
-                || ZenitsuD.Of(caster).Finishing || !CalculateRoute(target.Point, target.Angle, arenaMin, arenaMax, out var from, out var to)) return false;
+                || ZenitsuD.Of(caster).Finishing || !CalculateRouteForArena(sim, LaunchOrigin, target.Point, target.Angle, out var from, out var to)) return false;
             if (FlightRemaining <= DashCost)
             {
                 EndAfterDash = true;
@@ -193,6 +193,52 @@ namespace Fbt.Core
             sim.RecordCastExecute(caster, dashIdx);
             sim.NotifyCastStarted(caster);
             return true;
+        }
+
+        public static bool CalculateRouteForArena(Simulation sim, Vector2 launchOrigin, Vector2 point, float angle, out Vector2 from, out Vector2 to)
+        {
+            bool inDuel = sim != null && (sim.Rounds.Duel.IsActive
+                || (sim.Nav != null && sim.Nav.IsLoaded && sim.Nav.ZoneId(launchOrigin.X, launchOrigin.Y) == MapNavGrid.ZoneDuel));
+            if (inDuel)
+            {
+                return CalculateRouteInEllipse(
+                    point, angle,
+                    MapNavGrid.DuelArenaCenter,
+                    MapNavGrid.DuelArenaWalkRadiusX - 64f,
+                    MapNavGrid.DuelArenaWalkRadiusY - 64f,
+                    out from, out to);
+            }
+            if (sim != null)
+            {
+                sim.GetArenaBounds(launchOrigin, out var min, out var max);
+                return CalculateRoute(point, angle, min, max, out from, out to);
+            }
+            return CalculateRoute(point, angle, out from, out to);
+        }
+
+        public static bool CalculateRouteInEllipse(Vector2 point, float angle, Vector2 center, float radiusX, float radiusY, out Vector2 from, out Vector2 to)
+        {
+            from = to = default;
+            if (!Simulation.IsFinite(point) || !float.IsFinite(angle) || radiusX <= 64f || radiusY <= 64f) return false;
+            float rx2 = radiusX * radiusX;
+            float ry2 = radiusY * radiusY;
+            float px = point.X - center.X;
+            float py = point.Y - center.Y;
+            float c = (px * px) / rx2 + (py * py) / ry2 - 1f;
+            if (c >= -1e-4f) return false;
+            var dir = new Vector2(MathF.Cos(angle), MathF.Sin(angle));
+            float a = (dir.X * dir.X) / rx2 + (dir.Y * dir.Y) / ry2;
+            if (a <= 1e-12f) return false;
+            float b = 2f * ((px * dir.X) / rx2 + (py * dir.Y) / ry2);
+            float disc = b * b - 4f * a * c;
+            if (disc <= 0f) return false;
+            float sqrtD = MathF.Sqrt(disc);
+            float near = (-b - sqrtD) / (2f * a);
+            float far = (-b + sqrtD) / (2f * a);
+            if (!(near < 0f && far > 0f && far - near >= 128f)) return false;
+            from = point + dir * near;
+            to = point + dir * far;
+            return Vector2.Distance(from, to) >= 128f;
         }
 
         public static bool CalculateRoute(Vector2 point, float angle, out Vector2 from, out Vector2 to) =>
@@ -242,11 +288,18 @@ namespace Fbt.Core
 
         void UpdateArenaBounds(Simulation sim)
         {
-            if (sim?.Nav != null && sim.Nav.IsLoaded)
+            if (sim != null)
             {
                 sim.GetArenaBounds(LaunchOrigin, out arenaMin, out arenaMax);
-                ResolveLaunchNav(sim, out byte zone, out ushort comp);
-                arenaCenter = sim.Nav.NearestFree((arenaMin + arenaMax) * 0.5f, zone, comp);
+                if (sim.Nav != null && sim.Nav.IsLoaded)
+                {
+                    ResolveLaunchNav(sim, out byte zone, out ushort comp);
+                    arenaCenter = sim.Nav.NearestFree((arenaMin + arenaMax) * 0.5f, zone, comp);
+                }
+                else
+                {
+                    arenaCenter = (arenaMin + arenaMax) * 0.5f;
+                }
             }
             else
             {
@@ -254,14 +307,6 @@ namespace Fbt.Core
                 arenaMax = new Vector2(ArenaHalfSize);
                 arenaCenter = Vector2.Zero;
             }
-        }
-
-        internal bool AddFlightCharge(float amount)
-        {
-            if (!InFlight || EndAfterDash) return false;
-            FlightRemaining = Math.Min(FlightDuration, FlightRemaining + Math.Max(0f, amount));
-            ChargeRemaining = FlightRemaining;
-            return true;
         }
 
         internal void Step(Simulation sim, Unit caster, float dt)

@@ -51,26 +51,26 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void YellowR_WithoutRed1_WalksInto450RangeAndCastsLockedStorm()
+        public void Red1R_Under4Lightnings_WalksInto450RangeAndCastsLockedStorm()
         {
             var sim = new Simulation(isAuthority: true, nav: CreateOpenArenaGrid());
             var hei = sim.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Hei);
             var foe = sim.Spawn(1, new Vector2(780f, 0f), 3000f, 300f, Loadouts.Proto);
-            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Yellow, 1));
-            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.PhantomStorm));
+            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ContractorJudgment));
 
             var r = HeiR.Of(hei);
             int rIdx = hei.Abilities.ToList().IndexOf(r);
-            Assert.AreEqual(0f, r.OptionalUnitTargetRangeFor(hei), 1e-3f, "Yellow R must accept clicks beyond 450 u so Simulation can walk Hei in");
-            Assert.AreEqual(450f, r.UnitCastRangeFor(hei), 1e-3f);
+            Assert.AreEqual(0f, r.OptionalUnitTargetRangeFor(hei), 1e-3f, "Red 1 R must accept clicks beyond cast range so Simulation can walk Hei in");
+            Assert.AreEqual(500f, r.UnitCastRangeFor(sim, hei, foe), 1e-3f);
 
-            // Click enemy at 780 u (> 450 u): must queue PendingCast and walk Hei east instead of casting AoE R in place.
+            // Click isolated enemy at 780 u (> 500 u for 1 bolt) with < 4 stacks: must queue PendingCast and walk Hei east instead of casting AoE R in place.
             Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, foe.Id, foe.Position)));
-            Assert.IsTrue(hei.HasPendingCast, "Out-of-range Yellow R click must queue PendingCast walk-in");
+            Assert.IsTrue(hei.HasPendingCast, "Out-of-range Red 1 R click (<4 lightnings) must queue PendingCast walk-in");
             Assert.IsNull(hei.Casting, "Hei must NOT immediately cast stationary R at 780 u");
             Assert.IsTrue(hei.MoveTarget.HasValue);
 
-            // Step until Hei closes within 450 u (~330 u at 330 u/s ≈ 1.0 s).
+            // Step until Hei closes within 500 u (~280 u at 330 u/s ≈ 0.85 s).
             bool startedCast = false;
             float distAtCastStart = 0f;
             int maxTicks = TestTime.Ticks(2.0);
@@ -84,15 +84,15 @@ namespace Fbt.Core.Tests
                     break;
                 }
             }
-            Assert.IsTrue(startedCast, "Hei must automatically start casting Yellow R upon reaching 450 u");
-            Assert.LessOrEqual(distAtCastStart, 455f, "Yellow R must begin once inside 450 u cast range");
+            Assert.IsTrue(startedCast, "Hei must automatically start casting Red 1 R upon reaching 500 u");
+            Assert.LessOrEqual(distAtCastStart, 505f, "Red 1 R (1 stack) must begin once inside 500 u cast range");
             Assert.IsFalse(hei.HasPendingCast);
-            Assert.AreEqual(HeiTalents.PhantomStormCastTime, hei.CastRemaining, 0.05f);
+            Assert.AreEqual(HeiTalents.RedRCastTime, hei.CastRemaining, 0.05f);
 
             // Complete 0.8 s cast -> must lock storm onto foe.
             Run(sim, 0.85);
             Assert.IsTrue(r.Vanished);
-            Assert.AreEqual(foe.Id, r.LockedTargetId, "Auto-walked Yellow R must lock onto the clicked enemy");
+            Assert.AreEqual(foe.Id, r.LockedTargetId, "Auto-walked Red 1 R must lock onto the clicked enemy");
         }
 
         [Test]
@@ -124,10 +124,10 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1, net.Daggers.Count, "Dagger must launch and plant while Hei keeps walking");
             Assert.Greater(hei.Position.X, xBeforeThrow + 120f, "Hei must continue walking smoothly through the throw");
 
-            // 4) PendingCast (walking in for Yellow R) is ALSO preserved when throwing a dagger on the move.
+            // 4) PendingCast (walking in for Red 1 R) is ALSO preserved when throwing a dagger on the move.
             var foe = sim.Spawn(1, new Vector2(1200f, 0f), 3000f, 300f, Loadouts.Proto);
-            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Yellow, 1));
-            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.PhantomStorm));
+            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ContractorJudgment));
             int rIdx = hei.Abilities.ToList().IndexOf(HeiR.Of(hei));
 
             Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, foe.Id, foe.Position)));
@@ -749,7 +749,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void HeiR_BasicDispel_CancelsTargetedYellowR_AndActiveRed1ShadowBurst_WithoutBreakingIdleShadowOrGroundR()
+        public void HeiR_BasicDispel_CancelsTargetedRed1R_WithoutBreakingGroundAoER()
         {
             var nav = CreateOpenArenaGrid();
             var sim = new Simulation(isAuthority: true, nav: nav);
@@ -768,55 +768,26 @@ namespace Fbt.Core.Tests
             Run(sim, 2.0);
             Assert.IsFalse(r.Vanished);
 
-            // 2) Yellow 3 targeted R: basic dispel on locked target immediately cancels Vanished & remaining strikes!
+            // 2) Red 1 targeted R (2+ lightnings: isolated + unseen): basic dispel mid-flurry prevents 100% of single-impact burst & post-R mark!
             HeiDaggerNetwork.Of(hei).OnRoundReset(sim, hei);
-            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Yellow, 1));
-            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.PhantomStorm));
+            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ContractorJudgment));
             r.CooldownRemaining = 0f;
             foe.Health = foe.MaxHealth;
+            sim.ApplyModifier<InvisibleModifier>(hei, hei, 3.0f, isDirect: true);
             Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, foe.Id, foe.Position)));
-            Run(sim, 0.90); // past 0.8s cast + first strike
+            Run(sim, 1.05); // past 0.8s cast + first strike(s)
             Assert.IsTrue(r.Vanished);
             Assert.AreEqual(foe.Id, r.LockedTargetId);
-            int strikesBefore = r.StrikesFired;
-            float hpBeforeDispel = foe.Health;
+            Assert.AreEqual(2, r.StormLightningStacks);
+            Assert.GreaterOrEqual(r.AccumulatedStrikes, 1);
+            Assert.AreEqual(foe.MaxHealth, foe.Health, 1e-2f, "2-lightning strikes must accumulate without dealing piecemeal HP damage");
             sim.Dispel(foe, strong: false, buffs: false, debuffs: true);
-            Assert.IsFalse(r.Vanished, "Basic dispel on locked target must immediately cancel targeted Yellow 3 R");
+            Assert.IsFalse(r.Vanished, "Basic dispel on locked target must immediately cancel targeted Red 1 R");
             Assert.IsFalse(hei.IsHiddenFromMap, "Hei must immediately reappear when targeted R is dispelled");
-            Assert.Less(strikesBefore, r.StrikeCount, "Dispel must interrupt before all strikes finish");
+            Assert.IsNull(HeiRMarkModifier.Of(foe, hei), "Dispelled targeted R must not apply post-R mark");
             Run(sim, 1.50);
-            Assert.AreEqual(hpBeforeDispel, foe.Health, 1e-2f, "Dispelled targeted R must deal zero further strike or finisher damage");
-            Assert.IsFalse(foe.IsStunned, "Dispelled targeted R must not fire the finisher stun");
-
-            // 3) Red 1 ShadowActive (not striking yet) survives basic dispel, while ShadowBursting (striking) is cancelled by basic dispel!
-            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Red, 1));
-            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ShadowInfiltration));
-            r.CooldownRemaining = 0f;
-            foe.Position = new Vector2(1800f, 0f);
-            hei.Position = new Vector2(-1200f, 0f);
-            sim.Spawn(0, new Vector2(1000f, 0f), 2000f, 300f, Loadouts.Proto); // ally spots foe (800 u) while Hei stays unseen in fog
-            Assert.IsFalse(sim.IsVisibleToAnyEnemy(hei));
-            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, foe.Id, foe.Position)));
-            Run(sim, 0.62);
-            Assert.IsTrue(r.ShadowActive, "Hei must be hidden inside enemy shadow");
-
-            sim.Dispel(foe, strong: false, buffs: false, debuffs: true);
-            Assert.IsTrue(r.ShadowActive, "Basic dispel must NOT break Red 1 ShadowActive before Hei starts striking");
-
-            // Trigger Red 1 exit strikes (ShadowBursting) -> basic dispel immediately cancels burst & prevents 100% of accumulated damage!
-            foe.Health = foe.MaxHealth;
-            Assert.IsTrue(sim.Apply(hei, Order.Cast(rIdx, foe.Position + new Vector2(-300f, 0f))));
-            Assert.IsTrue(r.ShadowBursting);
-            Run(sim, 0.25); // burst strikes fire visually and accumulate hits without dealing HP damage yet
-            Assert.GreaterOrEqual(r.StrikesFired, 1, "Red 1 burst must fire at least one strike before dispel");
-            Assert.AreEqual(foe.MaxHealth, foe.Health, 1e-2f, "Red 1 burst strikes must NOT deal HP damage before shadow exit");
-            sim.Dispel(foe, strong: false, buffs: false, debuffs: true);
-            Assert.IsFalse(r.ShadowBursting, "Basic dispel while Red 1 is striking must immediately cancel ShadowBursting");
-            Assert.IsFalse(hei.IsHiddenFromMap, "Hei must emerge on the map immediately when Red 1 burst is dispelled");
-            Assert.IsNull(hei.Dash, "Dispelled Red 1 burst must NOT trigger the explosive exit dash");
-            Assert.IsNull(HeiShadowExitHasteModifier.Of(hei), "Dispelled Red 1 burst must NOT grant exit 700 MS haste");
-            Run(sim, 1.20);
-            Assert.AreEqual(foe.MaxHealth, foe.Health, 1e-2f, "Dispelled Red 1 burst must prevent 100% of accumulated strike and exit damage");
+            Assert.AreEqual(foe.MaxHealth, foe.Health, 1e-2f, "Dispelled 2-lightning targeted R must prevent 100% of accumulated pure strike and finisher damage");
         }
 
         [Test]

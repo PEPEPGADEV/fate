@@ -489,6 +489,39 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   paused during `RoundState.InBuyPhase` so the full 15 s rollout runs after Buy
   Phase without a client-prediction speed jump; rejected: ticking down during Buy
   Phase or overriding `Modifier.MoveSpeedAbsolute` holds/stances).
+- 2026-12-15 — Round 8 Duel Event (`DuelState`, `SimulationMatch.Duel.cs`, `FuyukiDuelZoneBuilder`,
+  `DuelZoneView`, `DuelMerchantPanel`, `DuelIntroTheaterView`, `MapNavGrid.ZoneDuel`,
+  `MapNavGrid.ZoneDuelLobby0`, `MapNavGrid.ZoneDuelLobby1`):
+  uses three separate `MapNavGrid` zone IDs (expanded `79.4 × 53.8 m` sculpted subterranean cavern arena
+  with far-end `±32.6 m` spawn shrines inside a `305 × 360` `fuyuki.nav.bytes` grid + two sealed cave
+  waiting rooms with no corridors, baked normal-mapped basalt PBR textures, URP point lights, and a
+  built-in `"cavern"` `MapSky` lighting preset) mapped to one visual `MapWorld.DuelZone` (`"duel"`) so `MapNavGrid.ClampBlink`
+  and `Simulation.GetArenaBounds` mathematically prevent duelists from blinking into waiting rooms
+  while benched allies pan freely onto the live Duel Arena without zone-switch flicker.
+  Separates `Simulation.GetMasterTargetHero` from structural ownership `Simulation.GetHero` so
+  benched allies' Masters, summons, and decoys redirect seamlessly onto the team's Duelist while
+  the Duelist's own Master keeps F/R open (`Simulation.IsMasterAbilityLockedInDuel` locks only
+  `MasterAbilityBase.IsCommonSeal` during Fighting, and all abilities/items during `DuelPhase.Selection`
+  and the `5` s `DuelPhase.Intro` staging); stores per-duel 1-use seal tracking
+  (`MasterCoreAbility.DuelSealUsedMask`) and the `1` s cross-ally lockout
+  (`MasterCoreAbility.DuelLockoutRemaining`) separately from `Ability.CooldownRemaining` and
+  `Unit.MasterMana` so pre-duel cooldowns/mana survive Round 8 intact. Pig Merchant offers
+  (`DuelMerchantOffer`, `Simulation.BuyDuelOffer`, `ItemId.DuelTagIn`) run authority-side with
+  non-refunded escalating Assassin buyouts (+25%, +3 s anti-snipe at `<= 5` s), one-shot
+  `SimEventKind.DuelCue` intro theater (`DuelHorseMotivationModifier` +15 stats / `DuelKneeBrokenModifier`
+  −100 MS), and `3` s `DuelIntrusionModifier` ally tag-in with `15` s allied-only team CD.
+- 2026-12-15 — Event Briefing Pause & Events Encyclopedia (`EventBriefingState`, `RoundEventId`,
+  `Simulation.IsEventBriefingPaused`, `Simulation.IsSimulationPaused`, `GameNet.RequestAcknowledgeEventBriefing`,
+  `EventEncyclopediaCatalog`, `EventBriefingPanel`, `EventEncyclopediaPanel`):
+  tracks event-start briefing pauses separately from manual `Simulation.Paused` so F9 pause never
+  collides with or prematurely clears a briefing, and `GameNet` blocks combat/shop actions while
+  permitting only `MatchActionKind.AcknowledgeEventBriefing`. Uses a connected-human bitmask
+  (`Simulation.RequiredHumanHeroMask` synced via `Simulation.SyncEventBriefingRequiredMask`) rather
+  than all spawned heroes so sandbox bots never stall briefings and player disconnects auto-unblock.
+  `EventEncyclopediaCatalog` serves as the single illustrated data/UI source shared by both
+  `EventBriefingPanel` and the top-left `EventEncyclopediaPanel`, while the F10 `"ИВЕНТЫ"` tab
+  (`MatchMenu.Drawer.cs`) centralizes event testing (`Simulation.StartDuelEventRound`,
+  `Simulation.SkipDuelEventTimer`).
 - 2026-11-28 — Base Shop & Kiritsugu Black Market (`SimulationItems.cs`,
   `BlackMarketState`, `Strashilka.cs`, PvZ `BlackMarketPanel`) port 9 items
   (`ItemId.PigBrick`, `ItemId.PigBrickPoint`, `ItemId.GuardCharm`,
@@ -775,7 +808,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     unseen invisibility; gated `BillyT.CueTrigger` snap-line and `BillyD` Wanted global SFX against fog/Len stealth.
 - 2026-12-13 — Hei kit polish: modifier-driven chameleon, E wall-pass/recast/electrify, F/T web-rip, dash slow & dashed link perimeter (`Modifier.cs`, `Unit.cs`, `SimulationCombat.cs`, `HeiD.cs`, `HeiE.cs`, `HeiF.cs`, `HeiT.cs`, `HeiR.cs`, `HeiW.Anchor.cs`, `HeiModifiers.cs`, `HeiTalents.cs`, `UnitViews.HeiDaggerNet.cs`, `UnitViews.HeiPose.cs`, `HeroVisuals.cs`, `AbilityVisuals.Hei.cs`, `TalentVisuals.Hei.cs`):
   - **Modifier chameleon hook**: added `Modifier.GrantsCamouflage` (polled in `Unit.IsCamouflaged`) and `Modifier.RemovedOnDealDamage` (stripped on `dealt > 0` in `SimulationCombat.cs`) so `HeiFakeDeathModifier` grants chameleon camouflage instead of `InvisibleModifier`, breaking on taking or dealing damage while surviving non-damaging skills/movement.
-  - **Hei E, F, T, R, W & Dagger Network**: default `HeiE` dashes use `DashTerrainMode.PassThroughAndSettle`; `HeiTalents.ShadowDouble` adds a second `DashTerrainMode.Stop` recast via `HeiE.SecondDashRemaining` + `Ability.ApplyCompleteCooldown` and pass-by electrification of conductive map props (`MapPropDef.IsConductiveKind`); `HeiF` base root lowered to `1.25` s (`2.0` s and `1.25x` speed under `HeiTalents.DaggerNetwork`); `HeiT` rips `HeiWebTrapModifier` (`HeiT.CueWebRip`) for `+50%` detonation damage and `440` u knockback; `HeiDaggerWireSlowModifier.DashSpeedPercent` slows enemy dashes (`-72%`); `HeiR.ShadowBursting` matches normal `HeiR.StrikeInterval` (`0.20` s, `+30%` under `HeiTalents.PhantomStorm`); `HeiW` under `HeiTalents.SkyReaper` grapples allied heroes only (keeping mid-flight enemy snatch) and uses user-requested meme titles (`Я вижу неотсосанные члены?!` / `ГРОЗА ЧЛЕНОВ`); Q/Q2/W icons and Hei portrait added to `Assets/Fbt/View/Resources/Hud/`; Dagger Network 560 u guide renders as a clipped dashed gold/emerald union perimeter mesh separated from the 110 u cyan shock zones, and Q→Q2 procedural poses are sub-tick interpolated with zero-snap handoffs.
+  - **Hei E, F, T, R, W & Dagger Network**: default `HeiE` dashes use `DashTerrainMode.PassThroughAndSettle`; `HeiTalents.ShadowDouble` adds a second `DashTerrainMode.Stop` recast via `HeiE.SecondDashRemaining` + `Ability.ApplyCompleteCooldown` and pass-by electrification of conductive map props (`MapPropDef.IsConductiveKind`); `HeiF` base root lowered to `1.25` s (`2.0` s and `1.25x` speed under `HeiTalents.DaggerNetwork`); `HeiT` rips `HeiWebTrapModifier` (`HeiT.CueWebRip`) for `+50%` detonation damage and `440` u knockback; `HeiDaggerWireSlowModifier.DashSpeedPercent` slows enemy dashes (`-72%`); `HeiR` normal storm `HeiR.StrikeInterval` (`0.20` s, `+30%` under Red 1, superseded by `HeiTalents.ContractorJudgment` below); `HeiW` under `HeiTalents.SkyReaper` grapples allied heroes only (keeping mid-flight enemy snatch) and uses user-requested meme titles (`Я вижу неотсосанные члены?!` / `ГРОЗА ЧЛЕНОВ`); Q/Q2/W icons and Hei portrait added to `Assets/Fbt/View/Resources/Hud/`; Dagger Network 560 u guide renders as a clipped dashed gold/emerald union perimeter mesh separated from the 110 u cyan shock zones, and Q→Q2 procedural poses are sub-tick interpolated with zero-snap handoffs.
 - 2026-12-05 (updated 2026-12-13) — Match progression, dynamic capture zones & economy
   (`RoundState`, `TalentCatalog`, `ItemCatalog`, `BlackMarketState`, `MapPropDef`):
   - Dynamic `5 × 3` score-shifted capture zones (`RoundState.DefaultZoneActivationDelay`
@@ -820,6 +853,82 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     without an extra ID list while removing the modifier on `> LVL` dash break lets high-LVL dashes escape
     cleanly. View reuses `BaseZoneView`'s terrain-draped `Fbt/BaseZoneGround` and `Fbt/BaseZoneBarrier`
     meshes/shaders instead of duplicating cylinder geometry.
+- 2026-12-15 — Master Len upgraded R (`LenSleepOrb`, `LenSnowstorm`, `LenSleepMarkModifier`,
+  `LenSleepSightModifier`, `LenSnowstormDebuffModifier`, `MapNavGrid.ZoneSnow`, `LenSnowArenaView`): adapted WC3
+  `jo_fbt` White Len Fantasy·Bubble (`'A048'`, `TX_paomo1.mdx`, `tx_paomo2213.mdx`, `SleepSpecialArt.mdx`,
+  `SleepTarget.mdx`, `0.70` s windup synced to `spell8` hand-thrust frame `f=439`, wall/enemy-piercing orb) into Len's
+  Master-Upgrade slot R (cat-only cast that exits cat form, `120` s CD, `0` seals) with a `3` s `-75%` per-target sight
+  debuff against Len's Hero (`LenSleepSightModifier`), styled "Zzz" mark (`Ability.TargetMarkLabel` /
+  `Ability.TargetMarkStyleClass`), and an R2 recast (`1000` u range centered on Len's Hero, `360` s separate CD)
+  playing a `1.25` s mirror-shatter cinematic (`LenSnowstormStage.Intro`, `LenSnowstormIntroModifier` via
+  `Modifier.GrantsComboProtection` + `LenSnowstormIntroModifier.RevealToTeam` so both duelists' `FollowCamera` push in onto Len, crisp
+  `GameHud.TriggerGlassShatter` screen-space mirror fracture/shards + `LenSnowTransitionFx` fast 0.35 s world crystal
+  snap instead of oversized `DeathAnimVE.mdx`/`SB.mdx`) before resetting Len's F cooldown (`LenDream`/`LenSwap`) and
+  pulling Len's Hero and one marked enemy into a 20 s isolated snowy duel arena (`-35%` enemy move speed, `400` u
+  isolated enemy vision).
+  - **Off-map `MapNavGrid.ZoneSnow` pocket arena (`ZoneId = 4`)**: placed in Fuyuki's empty SW quadrant
+    (`(-5888, -5120)`, walk radius `1536` u, flat height `256` u) and stamped automatically on nav load
+    when absent in `fuyuki.nav.bytes` (as well as natively in `FuyukiNavBaker`), avoiding a forced full
+    scene rebake while letting `MapWorld`, `FollowCamera`, `HudMinimap`, and `FogOfWarView` treat `"snow"`
+    like `aotk`/`ubw`. `LenSnowArenaView` builds an expansive 78 m snow-covered winter ground (512×512
+    albedo + normal map on `Fbt/Map/FuyukiBuilding` for native FoW, steep natural perimeter snowbank rim ringed
+    continuously by snow-capped cliff boulders and 2-tier winter pines so players clearly see where the clearing ends
+    without artificial barrier walls). The storm itself combines 2 soft billowing FoW-aware snow-mist
+    meshes (`Assets/Fbt/View/Resources/LenBlizzardVeil.shader`, terrain-conforming ground spindrift +
+    airborne whiteout mist with grazing-angle fade) with 3 camera-anchored depth layers of dense
+    alpha-blended matte snowflakes & laminar sleet (`Assets/Fbt/View/Resources/LenBlizzardSnow.shader`,
+    2×2 organic snow-clump atlas, camera-near fade, zero curl-noise on stretched quads, ground
+    kill-plane + world-Y soft ground fade, FoW tinting) instead of vertical ground billboards or
+    additive dots, eliminating streak jitter, glowing orbs over FoW, and floor-clipping seams. Inside
+    `MapNavGrid.ZoneSnow`, `LenSnowArenaView` drives hero-agnostic `ViewClock.StepEnvironmentMuffle` so
+    `UnitViews`, `VfxSoundPlayer`, `GameAudioManager`, and `BlackMarketPanel` heavily duck (`~7.5%` SFX,
+    `~4%` music) and low-pass filter (`~380 Hz`) all combat, ability, and UI sounds while the stereo gale
+    dominates; at most one `LenSnowstorm` duel occupies `MapNavGrid.ZoneSnow` at a time so mirror matches
+    cannot collide inside the same pocket arena.
+  - **General `Modifier.IsolatesOwnerVision` / `Modifier.TryGetPersonalTargetVisionMultiplier` hooks &
+    unclashable reflector guard**: instead of Len-specific branches in `Simulation.IsVisionIsolated` or
+    `Simulation.IsVisibleTo`, `Modifier.IsolatesOwnerVision` lets `LenSnowstormDebuffModifier` isolate only
+    the trapped enemy's vision (`400` u), while `Modifier.TryGetPersonalTargetVisionMultiplier` lets
+    `LenSleepSightModifier` cut personal sight of Len's Hero by 75% (ignoring shared ally/ward/base/zone
+    sight for that Hero while leaving normal map vision untouched). Guarding `IProjectileReflector` in
+    `SimulationProjectile.cs` on `(CollideWithAttacks || Level > 0)` ensures unclashable `Level = 0` utility
+    orbs cannot be reflected by `MetalBatF`. `Simulation.SetMasterLoadout` cancels active master abilities so
+    switching Master mid-storm cleanly returns duelists to Fuyuki.
+- 2026-12-15 — Hei Red 1 (`HeiTalents.ContractorJudgment`), Yellow 3 (`HeiTalents.AirVolley`) & passive night vision
+  (`Ability.cs`, `AbilityRoles.cs`, `SimulationOrders.cs`, `SimulationItems.Deployables.cs`, `HeiTalents.cs`,
+  `HeiD.cs`, `HeiF.cs`, `HeiW.cs`, `HeiR.cs`, `HeiR.Judgment.cs`, `HeiModifiers.cs`, `UnitBars.ConditionBar.cs`):
+  - **Pre-stealth-break Condition 3 capture**: `SimulationOrders.cs` strips `InvisibleModifier` before calling
+    `Ability.PrepareCast`; setting `HeiR.BreaksInvisibilityOnCast => false` and removing `InvisibleModifier` inside
+    `HeiR.PrepareCast` right after evaluating `HeiR.EvaluateLightningConditions` ensures invisibility counts toward
+    "enemy did not see Hei" while still breaking stealth on cast start.
+  - **Target-aware range & `Simulation.IsNight`**: extended `Ability.UnitCastRangeFor(Simulation, Unit, Unit)`
+    (defaulting to `UnitCastRangeFor(Unit)`) so 4+ lightning conditions unlock global (`0` = unlimited) targeted R
+    range while 0–3 stay at `450` u; centralized `Simulation.IsNight` (`IsNightForced || ((RoundNumber - 1) % 4 == 1)`
+    matching `MapSky.RoundOrder`) and `IPassiveStatsAbility.VisionRadiusBonus(Simulation, Unit)` so Hei's `+200` u
+    night passive and Condition 4 share one deterministic Core check.
+  - **Hero-agnostic caster-only overhead condition bar**: added `ITargetConditionBarAbility` /
+    `TargetConditionBarState` in `AbilityRoles.cs` and `UnitBars.ConditionBar.cs` (procedurally rasterized lightning
+    textures, zero per-frame Yoga dirties) evaluated strictly for `sim.GetUnit(own.Id)`, keeping `UnitBars` free of
+    hero references while hiding the bolts from allies and enemies.
+  - **Per-round Condition 5 & single-impact pure strikes**: `HeiR` tracks targeted-R victim IDs within the current round
+    (cleared on `Ability.OnRoundReset` and `Ability.ResetSnapshotState`, serialized in snapshots); at 2+ bolts the 7 strikes
+    accumulate as `DamageKind.Pure` and resolve together with the magical finisher in one impact; `HeiRMarkModifier`
+    reuses `Modifier.TryGetPersonalTargetVisionMultiplier` (`-7.5%`/stack, returning `false` at `0` stacks so shared
+    team sight stays intact at 0 bolts). Airborne W→R is target-only, while `HeiE` supports smooth airborne launches
+    from W via `HeiE.LaunchHeight` + `HeiW.CancelActiveWithoutSettle`.
+  - **4+ bolt shadow infiltration**: at 4–5 lightning stacks, `HeiR` reuses the `0.8` s cast window
+    (`HeiR.IsShadowEntering`) for the ground sink / airborne W blue-shadow dissolve VFX, then enters `HeiR.ShadowActive`
+    on the target (`HeiTalents.RedR4ShadowMaxDuration` = `5` s at 4 bolts, `HeiTalents.RedR5ShadowMaxDuration` = `10` s
+    at 5 bolts) with cooldown deferred until recast R, timer expiry (auto-releasing the 4/5-bolt storm), host death, or
+    dispel ejection (`HeiR.CueDispelBroken`).
+  - **Team vision spots & night lights-out hooks**: added hero-agnostic `ITeamVisionSpotsAbility` / `AbilityVisionSpot`
+    (polled zero-alloc in `Simulation.HasTeamSight` and cached in `FogOfWarView`) so Yellow 2 (`HeiTalents.FakeDeath`)
+    lets daggers and F pierce buildings while daggers grant `380` u unobstructed sight, and added `Ability.DisablesNightLightsActive` →
+    `Simulation.AreNightLightsDisabled` → `MapSky.SetNightLampScale(0f, 0.25f)` so Yellow 3's separate airborne W+T
+    skill (`HeiTAirDrop`) extinguishes night streetlights/windows without forcing night during daytime rounds; on
+    touchdown after a brief `0.14` s mid-air charged-palm windup (`HeiW.AirTDropWindupRemaining`), `HeiTAirDrop` drives
+    a serialized expanding electric wave (`HeiTAirDrop.WaveActive`, `1850` u/s up to `2000` u) that progressively
+    electrifies props and shocks swept enemies 3× (`HeiTAirDrop.CueWaveShock` / `HeiTAirDrop.CueWaveProp`).
 
 ## Networking
 

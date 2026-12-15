@@ -32,33 +32,36 @@ namespace Fbt.Core
         public const int ShadowDouble = 8;
 
         /// <summary>
-        /// Yellow 2 — Fake Death («Притворная смерть»): unlocks an active trigger on D; while armed, taking
-        /// enemy damage fakes Hei's death to enemies (corpse, kill feed, top bar) and leaps Hei away in
-        /// chameleon camouflage (broken on taking or dealing damage).
+        /// Yellow 2 — Fake Death («Притворная смерть»): unlocks an active trigger on D (fakes death on enemy damage
+        /// and leaps away in chameleon camouflage), makes thrown daggers (A-click) and ground F pierce buildings/walls,
+        /// and grants team vision around flying and planted daggers.
         /// </summary>
         public const int FakeDeath = 9;
 
         /// <summary>
-        /// Yellow 3 — Phantom Storm («Неотвратимый шквал»): lowers R cast time to 0.8 s, grants anti-stun during
-        /// cast, allows targeting an enemy within 450 u, and speeds up R strikes &amp; total duration by 30%.
+        /// Yellow 3 — Air Volley («Залп клинков»): while airborne on W, unlocks pressing F (separate 30 s CD) to
+        /// hurl all remaining electric daggers into a ring around the cursor, teleport above the center, and slam down
+        /// with an empowered LVL 2 electric SS impact, and pressing T (separate 30 s CD) to plunge downward, damage
+        /// and stun nearby enemies, electrify conductive props within 2000 u, and shut off arena lighting at night.
         /// </summary>
-        public const int PhantomStorm = 10;
+        public const int AirVolley = 10;
 
         /// <summary>
-        /// Yellow 4 — Dagger Network («Сеть клинков»): grants 5 rechargeable electric dagger charges thrown via
-        /// auto-attack (slowing movement and dashes + shock damage without stun), and buffs F (+25% projectile
-        /// speed, 2.0 s web trap duration).
+        /// Yellow 4 — Dagger Network («Сеть клинков»): upgrades electric dagger charges (3 → 6, 3.0 s recharge,
+        /// longer range, higher wire shock damage) and buffs ground F (+240 range, +25% projectile speed, 2.0 s web trap).
         /// </summary>
         public const int DaggerNetwork = 11;
 
         // Red talents (12..13, mutually exclusive)
         /// <summary>
-        /// Red 1 — Shadow Infiltration («Тень Контрактора»): usable both in Buy Phase (enemy picker) and in combat
-        /// (targeting an enemy beyond 450 u, or at any distance without Yellow R; R on self casts normal R).
-        /// After a short enter-shadow sink animation, Hei hides inside the enemy's shadow; recasting R fires rapid
-        /// R strikes around the host before bursting out in an AoE slash + directional dash and 700 MS for 1.5 s.
+        /// Red 1 — Contractor's Judgment («Приговор Контрактора»): upgrades non-targeted AoE R (23 s CD, 0.8 s cast
+        /// with anti-stun, +30% speed, 6-dagger ring scatter), allows casting targeted R during W, and unlocks
+        /// targeted R on an enemy whose range (+50/stack up to 3, global at 4+) and effects scale with 0–5 lightning
+        /// conditions (finisher-only → 7 strikes + finisher → pure single-impact strikes → 6-dagger ring → global
+        /// range → 750 u prop electrify + 1500 u electrified prop pull), applying a 15 s reveal + 9%/stack
+        /// Hei-specific sight reduction debuff and 20 s + 3.5 s/stack CD.
         /// </summary>
-        public const int ShadowInfiltration = 12;
+        public const int ContractorJudgment = 12;
 
         /// <summary>
         /// Red 2 — Sky Reaper («ГРОЗА ЧЛЕНОВ»): W gains +1 max charge, can grapple onto allied heroes,
@@ -83,8 +86,12 @@ namespace Fbt.Core
         public const float SteelThreadFLockBonusAgiMult = 0.55f;
         public const float NightEyesVisionBonus = 250f;
         public const float NightEyesRDamageMultiplier = 1.15f;
+        /// <summary>Basekit passive night vision bonus granted to Hei whenever <see cref="Simulation.IsNight"/> is true.</summary>
+        public const float NightPassiveVisionBonus = 200f;
 
-        // Electrified prop self-surge tuning
+        // Electrified prop self-surge & shock slow tuning
+        public const float ElectrifiedPropSlowPercent = 99f;
+        public const float ElectrifiedPropSlowDuration = 0.45f;
         public const float ElectricPropSurgeMoveSpeed = 700f;
         public const float ElectricPropSurgeDuration = 1.0f;
         public const float ElectricPropSurgeIcd = 1.15f;
@@ -97,7 +104,7 @@ namespace Fbt.Core
         public const float ShadowDoubleElectrifyDuration = 6.0f;
         public const float ShadowDoubleElectrifyShockRange = 155f;
         public const float ShadowDoubleElectrifyAgiMult = 0.55f;
-        public const float ShadowDoubleElectrifyStun = 0.20f;
+        public const float ShadowDoubleElectrifyStun = 0f;
         public const int ShadowDoubleBonusQCharges = 1;
         public const float ShadowDoubleQDamageMult = 1.25f;
         public const float ShadowDoubleQTetherDurationBonus = 1.0f;
@@ -112,18 +119,41 @@ namespace Fbt.Core
         public const float FakeDeathLeapDistance = 360f;
         public const float FakeDeathLeapSpeed = 1350f;
         public const float FakeDeathMoveSpeedBonusPercent = 25f;
+        public const float FakeDeathDaggerVisionRadius = 380f;
 
-        // Yellow 3 (Phantom Storm) tuning
-        public const float PhantomStormCastTime = 0.8f;
-        public const float PhantomStormTargetRange = 450f;
-        public const float PhantomStormSpeedMultiplier = 1.30f;
+        // Red 1 (ContractorJudgment) tuning
+        public const float RedRCastTime = 0.8f;
+        public const float RedRAoECooldown = 23.0f;
+        public const float RedRTargetRange = 450f;
+        public const float RedRRangePerLightning = 50f;
+        public const float RedRStormSpeedMultiplier = 1.30f;
+        public const float RedRTargetBaseCooldown = 20.0f;
+        public const float RedRCooldownPerLightning = 3.5f;
+        public const float RedRIsolationRadius = 800f;
+        public const float RedRMarkDuration = 15.0f;
+        public const float RedRVisionReductionPerStackPct = 9.0f;
+        public const float RedR5ElectrifyRadius = 750f;
+        public const float RedR5PullRadius = 1500f;
+        public const float RedR4ShadowMaxDuration = 5.0f;
+        public const float RedR5ShadowMaxDuration = 10.0f;
+        public const int RedR5PropMaxLaunchCount = 24;
+        public const float RedR5PropSpeedMin = 1350f;
+        public const float RedR5PropSpeedMax = 2150f;
+        public const float RedR5PropHeavyAgiMult = 0.42f;
+        public const float RedR5PropLightAgiMult = 0.30f;
+        public const float RedR5PropHeavyStun = 0f;
+        public const float RedR5PropLightStun = 0f;
+        public const float RedR5PropElectrifyDuration = 5.0f;
+        public const float RedR5PropShockRange = 155f;
+        public const float RedR5PropShockAgiMult = 0.64f;
+        public const float RedR5PropShockStun = 0f;
 
         // Basekit Dagger Network + Yellow 4 (Dagger Network) tuning
         public const int DaggerBaseMaxCharges = 3;
         public const int DaggerTalentBonusCharges = 3;
         public const int DaggerMaxCharges = DaggerBaseMaxCharges + DaggerTalentBonusCharges;
         public const float DaggerChargeRestoreTime = 7.0f;
-        public const float DaggerTalentChargeRestoreTime = 5.5f;
+        public const float DaggerTalentChargeRestoreTime = 3.0f;
         public const float DaggerThrowRange = 760f;
         public const float DaggerTalentRangeBonus = 120f;
         public const float DaggerProjectileSpeed = 2800f;
@@ -153,6 +183,28 @@ namespace Fbt.Core
         public const float DaggerVolleySlamBonusAgiMultPerDagger = 0.30f;
         public const float DaggerVolleySlamRadiusBonus = 50f;
         public const int DaggerVolleySlamCombatLevel = 2;
+
+        // Yellow 3 (AirVolley) airborne W + T plunge & expanding electric wave tuning
+        public const float AirTDropCooldown = 30.0f;
+        public const float AirTDropWindupDuration = 0.14f;
+        public const float AirTDropLandLock = 0.14f;
+        public const int AirTDropSlamCombatLevel = 2;
+        public const float AirTDropSlamRadius = 320f;
+        public const float AirTDropSlamAgiMult = 5.50f;
+        public const float AirTDropSlamStunDuration = 0.85f;
+        public const float AirTDropElectrifyRadius = 2000f;
+        public const float AirTDropElectrifyDuration = 6.0f;
+        public const float AirTDropElectrifyShockRange = 155f;
+        public const float AirTDropElectrifyAgiMult = 0.64f;
+        public const float AirTDropElectrifyStun = 0f;
+        public const float AirTDropWaveSpeed = 1850f;
+        public const float AirTDropWaveBandWidth = 280f;
+        public const int AirTDropWaveShockHits = 3;
+        public const float AirTDropWaveShockInterval = 0.085f;
+        public const float AirTDropWaveShockAgiMult = 0.26f;
+        public const float AirTDropWaveSlowPercent = 35f;
+        public const float AirTDropWaveSlowDuration = 0.30f;
+        public const float AirTDropLightsOutDuration = 12.0f;
         public const float DaggerAirHoverHeight = 380f;
         public const float DaggerAirHoverDuration = 3.2f;
         public const float DaggerAirLaunchSpeed = 2400f;
@@ -164,7 +216,7 @@ namespace Fbt.Core
         public const float DaggerPropElectrifyDuration = 6.0f;
         public const float DaggerPropElectrifyShockRange = 155f;
         public const float DaggerPropElectrifyAgiMult = 0.55f;
-        public const float DaggerPropElectrifyStun = 0.20f;
+        public const float DaggerPropElectrifyStun = 0f;
 
         // Aerial W prop spin-throw empowerment (vs ground Q2 prop throw)
         public const float AirPropThrowDamageMultiplier = 1.40f;
@@ -173,37 +225,6 @@ namespace Fbt.Core
         // Taking enemy damage during W interrupts W and knocks Hei down with a stun.
         public const float WInterruptAirStunDuration = 0.90f;
         public const float WInterruptGroundStunDuration = 0.65f;
-
-        // Red 1 tuning
-        public const float ShadowEnterDuration = 0.55f;
-        public const float ShadowFollowMaxDuration = 30.0f;
-        public const float ShadowFromWMaxDuration = 5.0f;
-        public const float ShadowChargeDuration = 3.5f;
-        public const float ShadowChargeMinRadius = 250f;
-        public const float ShadowAutoElectrifyRadius = 450f;
-        public const float ShadowChargeMaxRadius = 1000f;
-        public const int ShadowPropMaxLaunchCount = 24;
-        public const float ShadowPropSpeedMin = 1350f;
-        public const float ShadowPropSpeedMax = 2150f;
-        public const float ShadowPropHeavyAgiMult = 0.42f;
-        public const float ShadowPropLightAgiMult = 0.30f;
-        public const float ShadowPropHeavyStun = 0.25f;
-        public const float ShadowPropLightStun = 0.15f;
-        public const float ShadowPropElectrifyDuration = 5.0f;
-        public const float ShadowPropShockRange = 155f;
-        public const float ShadowPropShockAgiMult = 0.64f;
-        public const float ShadowPropShockStun = 0.22f;
-        public const int ShadowExitStrikeCount = 5;
-        public const float ShadowExitStrikeInterval = 0.075f;
-        public const float ShadowExitStrikeAgiMult = 0.38f;
-        public const float ShadowExitDashDistance = 280f;
-        public const float ShadowExitDashSpeed = 1550f;
-        public const float ShadowExitHitRadius = 185f;
-        public const float ShadowExitOriginRadius = 230f;
-        public const float ShadowExitAgiMult = 1.40f;
-        public const float ShadowExitStun = 0.35f;
-        public const float ShadowExitMoveSpeed = 700f;
-        public const float ShadowExitHasteDuration = 1.5f;
 
         // Red 2 tuning
         public const int SkyReaperBonusWCharges = 1;
@@ -233,9 +254,9 @@ namespace Fbt.Core
 
         public static bool HasShadowDouble(Unit unit) => Has(unit, ShadowDouble);
         public static bool HasFakeDeath(Unit unit) => Has(unit, FakeDeath);
-        public static bool HasPhantomStorm(Unit unit) => Has(unit, PhantomStorm);
+        public static bool HasAirVolley(Unit unit) => Has(unit, AirVolley);
         public static bool HasDaggerNetwork(Unit unit) => Has(unit, DaggerNetwork);
-        public static bool HasShadowInfiltration(Unit unit) => Has(unit, ShadowInfiltration);
+        public static bool HasContractorJudgment(Unit unit) => Has(unit, ContractorJudgment);
         public static bool HasSkyReaper(Unit unit) => Has(unit, SkyReaper);
 
         internal static void OnTalentsChanged(Simulation sim, Unit hero, int unlockedNode)

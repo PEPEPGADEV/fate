@@ -23,6 +23,8 @@ namespace Fbt.Core
         /// <summary>Blocks blinks and teleport seals while active (Dimensional Lock).</summary>
         public virtual bool DisablesTeleport => false;
         public virtual bool BlocksActions => false;
+        /// <summary>True when this modifier protects <see cref="Parent"/> like an active combo (untargetable, invulnerable, no unit collision).</summary>
+        public virtual bool GrantsComboProtection => false;
         public virtual bool Anchors => false;
         public virtual bool GrantsUncancelableInvisibility => false;
         /// <summary>True while this modifier optically blends the unit into the environment (chameleon camouflage).</summary>
@@ -64,6 +66,19 @@ namespace Fbt.Core
         public virtual float VisionRadiusBonus => 0f;
         /// <summary>Maximum vision radius cap in game units when &gt;= 0 (e.g. 200 for blind/near-sight); negative means uncapped.</summary>
         public virtual float VisionRadiusCap => -1f;
+        /// <summary>True when this modifier isolates <see cref="Parent"/> to personal-only vision (no allies, wards, base, or capture zone).</summary>
+        public virtual bool IsolatesOwnerVision => false;
+        /// <summary>
+        /// Optional per-target sight reduction applied by a debuff on the viewer: when returning true for
+        /// <paramref name="target"/>, <paramref name="visionMultiplier"/> (in [0, 1], e.g. 0.25 for -75%)
+        /// caps how far <see cref="Parent"/> can personally see <paramref name="target"/>, ignoring shared
+        /// ally, ward, base, and capture-zone sight for that target.
+        /// </summary>
+        public virtual bool TryGetPersonalTargetVisionMultiplier(Unit target, out float visionMultiplier)
+        {
+            visionMultiplier = 1f;
+            return false;
+        }
         public virtual float OutgoingDamagePercent => 0f;
         public virtual float OutgoingDamageFactor => 1f;
         public virtual float OutgoingDamageFactorAgainst(Unit target) => 1f;
@@ -726,6 +741,119 @@ namespace Fbt.Core
         }
     }
 
+    /// <summary>
+    /// Dispellable heavy movement-speed slow applied by electrified conductive map props on shock
+    /// (replaces micro-stun so casts are not interrupted while contact still punishes positioning).
+    /// </summary>
+    public sealed class ElectrifiedPropSlowModifier : Modifier
+    {
+        public float TotalDuration { get; internal set; } = 0.45f;
+        public float SlowPercent { get; internal set; } = 99f;
+
+        public override float MoveSpeedPercent => -SlowPercent;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
+        internal override bool RemovedOnCasterLoadoutChange => true;
+
+        public static ElectrifiedPropSlowModifier Of(Unit unit)
+        {
+            if (unit != null)
+                for (int i = 0; i < unit.modifiers.Count; i++)
+                    if (unit.modifiers[i] is ElectrifiedPropSlowModifier m) return m;
+            return null;
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(TotalDuration);
+            w.Write(SlowPercent);
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            TotalDuration = r.ReadSingle();
+            SlowPercent = r.ReadSingle();
+            if (!(TotalDuration > 0f && TotalDuration <= 15f && SlowPercent >= 0f && SlowPercent <= 99f))
+                throw new InvalidDataException("Bad electrified prop slow modifier.");
+        }
+    }
+
+    /// <summary>Duel Event Pig Merchant Horse Motivation (+15 all stats for 60 s, unpurgable).</summary>
+    public sealed class DuelHorseMotivationModifier : Modifier
+    {
+        public override float StrengthBonus => DuelState.HorseAllStatsBonus;
+        public override float AgilityBonus => DuelState.HorseAllStatsBonus;
+        public override float IntelligenceBonus => DuelState.HorseAllStatsBonus;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
+
+        public static DuelHorseMotivationModifier Of(Unit u)
+        {
+            if (u == null) return null;
+            for (int i = 0; i < u.modifiers.Count; i++)
+                if (u.modifiers[i] is DuelHorseMotivationModifier m) return m;
+            return null;
+        }
+    }
+
+    /// <summary>Duel Event Pig Merchant Horse Disrespect (-15 all stats for 60 s on enemy duelist, unpurgable).</summary>
+    public sealed class DuelHorseDisrespectModifier : Modifier
+    {
+        public override float StrengthBonus => -DuelState.HorseAllStatsBonus;
+        public override float AgilityBonus => -DuelState.HorseAllStatsBonus;
+        public override float IntelligenceBonus => -DuelState.HorseAllStatsBonus;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
+
+        public static DuelHorseDisrespectModifier Of(Unit u)
+        {
+            if (u == null) return null;
+            for (int i = 0; i < u.modifiers.Count; i++)
+                if (u.modifiers[i] is DuelHorseDisrespectModifier m) return m;
+            return null;
+        }
+    }
+
+    /// <summary>Duel Event Pig Merchant Trained Assassin knee-breaker (-100 flat move speed for 30 s, undispellable, reveals victim).</summary>
+    public sealed class DuelKneeBrokenModifier : Modifier
+    {
+        public override float MoveSpeedBonus => -DuelState.AssassinSlowAmount;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
+        public override bool RevealsParentThroughFogToTeam(int viewerTeam) =>
+            Parent != null && viewerTeam >= 0 && viewerTeam != Parent.Team;
+        public override bool RevealsParentWithTrueSightToTeam(int viewerTeam) =>
+            Parent != null && viewerTeam >= 0 && viewerTeam != Parent.Team;
+
+        public static DuelKneeBrokenModifier Of(Unit u)
+        {
+            if (u == null) return null;
+            for (int i = 0; i < u.modifiers.Count; i++)
+                if (u.modifiers[i] is DuelKneeBrokenModifier m) return m;
+            return null;
+        }
+    }
+
+    /// <summary>Round 8 Duel Pig Merchant Tag-In intrusion (benched ally enters ZoneDuel for 3 s, then returns to lobby).</summary>
+    public sealed class DuelIntrusionModifier : Modifier
+    {
+        public static DuelIntrusionModifier Of(Unit u)
+        {
+            if (u == null) return null;
+            for (int i = 0; i < u.modifiers.Count; i++)
+                if (u.modifiers[i] is DuelIntrusionModifier m) return m;
+            return null;
+        }
+
+        internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
+        {
+            Remaining -= dt;
+            if (Remaining <= 1e-4f)
+            {
+                if (sim != null && sim.IsAuthority && unit != null)
+                    sim.ReturnIntrudingDuelAlly(unit);
+                return true;
+            }
+            return false;
+        }
+    }
+
     // Type ids for snapshots. Ids follow registration order, so server and client
     // (same build) agree. Every modifier type must be registered here.
     public static class ModifierTypes
@@ -830,6 +958,17 @@ namespace Fbt.Core
             Register<HeiComboPropSlowModifier>();
             Register<IkkiBookEmpowerModifier>();
             Register<RinFieldLockModifier>();
+            Register<ZenitsuCloseTSlowModifier>();
+            Register<ElectrifiedPropSlowModifier>();
+            Register<LenSleepMarkModifier>();
+            Register<LenSnowstormDebuffModifier>();
+            Register<LenSleepSightModifier>();
+            Register<LenSnowstormIntroModifier>();
+            Register<HeiRMarkModifier>();
+            Register<DuelHorseMotivationModifier>();
+            Register<DuelKneeBrokenModifier>();
+            Register<DuelIntrusionModifier>();
+            Register<DuelHorseDisrespectModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

@@ -164,7 +164,6 @@ namespace Fbt.Core
                 airDuration = AirDuration + StopDistance / ChargedSpeed;
                 AirRemaining = airDuration;
                 LastAirTick = sim.Tick;
-                sim.ApplyModifier<StunModifier>(target, caster, airDuration);
             }
             else
             {
@@ -231,7 +230,10 @@ namespace Fbt.Core
             if (AirRemaining > 0f)
             {
                 AirRemaining = Math.Max(0f, AirRemaining - dt);
-                if (AirRemaining <= 1e-4f || sim.GetUnit(TargetId)?.IsTargetable != true) { AirRemaining = 0f; OwnTarget = false; }
+                var airVictim = sim.GetUnit(TargetId);
+                if (AirRemaining <= 1e-4f || airVictim?.IsTargetable != true
+                    || (OwnTarget && Vector2.DistanceSquared(airVictim.Position, targetPos) > 300f * 300f))
+                { AirRemaining = 0f; OwnTarget = false; }
             }
             if (!Sequencing) return;
             if (!caster.IsAlive || caster.IsStunned || (Stage != ThunderLaunchStage.Approach && Stage != ThunderLaunchStage.Final

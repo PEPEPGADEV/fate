@@ -53,8 +53,11 @@ namespace Fbt.View
             }
             HudChrome.SetDisplay(slot.Fallback, icon == null);
 
-            float remaining = hideEnemyCd || inspectedFogged ? 0f : ability.CooldownRemaining;
-            float cdTotal = ability.EffectiveCooldown(inspectedFogged ? null : unit);
+            float remaining = 0f, cdTotal = 0f;
+            if (!hideEnemyCd && !inspectedFogged)
+                ability.GetDisplayedCooldown(world, unit, out remaining, out cdTotal);
+            else
+                cdTotal = ability.EffectiveCooldown(inspectedFogged ? null : unit);
             var (chargeRem, chargeTotal) = hideEnemyCd || inspectedFogged ? (0f, 0f) : ability.ChargeCooldown;
             bool chargeActive = chargeRem > 0f && chargeTotal > 0f;
             bool showingChargeAsMainCd = false;
@@ -70,9 +73,11 @@ namespace Fbt.View
             float chargeFraction = chargeActive && !showingChargeAsMainCd ? Mathf.Clamp01(1f - chargeRem / chargeTotal) : -1f;
             slot.Progress.SetProgress(cdFraction, castFraction, activeWindow, chargeFraction);
 
+            bool duelMasterLocked = !inspectedFogged && !passive && unit.Kind == UnitKind.Master && world.IsMasterAbilityLockedInDuel(unit, ability);
             bool passiveOff = !inspectedFogged && ability is MasterProvisionPassive rProv
                 && rProv.MasterType == Loadouts.Rin && unit.MasterUpgraded && rProv.DisableZelretchComboRefresh;
             string text = lockedByRelic ? "РЕЛ."
+                : duelMasterLocked ? "БЛОК"
                 : spent ? "ИСП."
                 : casting ? FormatTenths(ability.CastDisplayValue(unit))
                 : remaining >= 1f ? FormatWholeInt(Mathf.CeilToInt(remaining))
@@ -91,13 +96,18 @@ namespace Fbt.View
             }
 
             var (curCount, maxCount) = hideEnemyCd || inspectedFogged ? (0, 0) : ability.SlotCounter(unit);
-            int sealCost = maxCount != 0 ? 0 : (ability is MasterAbilityBase mbCost ? mbCost.ManaCost(inspectedFogged ? null : unit) : 0);
+            bool duelFreeSeal = !inspectedFogged && !hideEnemyCd && unit.Kind == UnitKind.Master
+                && world.Rounds.Duel.IsFighting && !world.IsMasterAbilityLockedInDuel(unit, ability)
+                && ability is MasterAbilityBase mbDuel && mbDuel.IsCommonSeal && !spent;
+            int sealCost = maxCount != 0 ? 0
+                : duelFreeSeal ? -1
+                : (ability is MasterAbilityBase mbCost ? mbCost.EffectiveManaCost(inspectedFogged ? null : world, inspectedFogged ? null : unit) : 0);
             if (curCount != slot.ShownCountCur || maxCount != slot.ShownCountMax || sealCost != slot.ShownSealCost)
             {
                 slot.ShownCountCur = curCount;
                 slot.ShownCountMax = maxCount;
                 slot.ShownSealCost = sealCost;
-                string counterText = maxCount < 0 ? "∞" : maxCount > 0 ? $"{curCount}/{maxCount}" : sealCost > 0 ? FormatWholeInt(sealCost) : "";
+                string counterText = maxCount < 0 ? "∞" : maxCount > 0 ? $"{curCount}/{maxCount}" : sealCost < 0 ? "1×" : sealCost > 0 ? FormatWholeInt(sealCost) : "";
                 slot.ShownCounter = counterText;
                 slot.Counter.text = counterText;
                 SetDisplay(slot.Counter, !string.IsNullOrEmpty(counterText) ? DisplayStyle.Flex : DisplayStyle.None);

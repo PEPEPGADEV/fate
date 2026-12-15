@@ -84,9 +84,9 @@ namespace Fbt.Core.Tests
         {
             var grid = fuyukiGrid;
             Assert.AreEqual(305, grid.Width);
-            Assert.AreEqual(308, grid.Height);
+            Assert.AreEqual(360, grid.Height);
             Assert.AreEqual(610, grid.HeightWidth);
-            Assert.AreEqual(616, grid.HeightHeight);
+            Assert.AreEqual(720, grid.HeightHeight);
 
             int arenaCount = 0, aotkCount = 0, ubwCount = 0;
             for (int i = 0; i < grid.Zones.Length; i++)

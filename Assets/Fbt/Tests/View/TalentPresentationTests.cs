@@ -789,9 +789,9 @@ namespace Fbt.View.Tests
             Assert.AreEqual(HeiTalents.ShadowDouble, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, MaskPos(-0.105f, 0.08f)));
             Assert.AreEqual(HeiTalents.ShadowDouble, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, MaskPos(-0.26f, 0.23f)));
             Assert.AreEqual(HeiTalents.FakeDeath, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, MaskPos(-0.22f, 0.50f)));
-            Assert.AreEqual(HeiTalents.PhantomStorm, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, MaskPos(0.105f, 0.08f)));
+            Assert.AreEqual(HeiTalents.AirVolley, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, MaskPos(0.105f, 0.08f)));
             Assert.AreEqual(HeiTalents.DaggerNetwork, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, MaskPos(0.14f, 0.56f)));
-            Assert.AreEqual(HeiTalents.ShadowInfiltration, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, MaskPos(-0.31f, 0.37f)));
+            Assert.AreEqual(HeiTalents.ContractorJudgment, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, MaskPos(-0.31f, 0.37f)));
             Assert.AreEqual(HeiTalents.SkyReaper, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, MaskPos(0.31f, 0.37f)));
             Assert.AreEqual(-1, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, new UnityEngine.Vector2(8f, 8f)));
             Assert.AreEqual(-1, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, new UnityEngine.Vector2(stageW - 8f, stageH - 8f)));
@@ -800,10 +800,10 @@ namespace Fbt.View.Tests
             Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Yellow, 4));
             Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Red, 1));
             Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ShadowDouble));
-            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ShadowInfiltration));
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ContractorJudgment));
             panel.Update(sim, hei);
 
-            foreach (int availYellowIdx in new[] { HeiTalents.FakeDeath, HeiTalents.PhantomStorm, HeiTalents.DaggerNetwork })
+            foreach (int availYellowIdx in new[] { HeiTalents.FakeDeath, HeiTalents.AirVolley, HeiTalents.DaggerNetwork })
             {
                 var el = root.Q($"talent-node-{availYellowIdx}");
                 Assert.IsFalse(el.ClassListContains("state-excluded"), $"Hei yellow {availYellowIdx} must NOT be excluded.");

@@ -144,8 +144,178 @@ namespace Fbt.Core
                     jumpObstacleTops[i] = ReadSingleLE(data.Slice(trailerOff + 4 + i * 4, 4));
             }
             IsLoaded = true;
+            EnsureDefaultSnowZone();
+            EnsureDefaultDuelZone();
             BuildNavigationCaches();
             return true;
+        }
+
+        // Stamps the deterministic Round 8 Duel Arena (ZoneDuel) and flanking Team 0 / Team 1 waiting rooms
+        // (ZoneDuelLobby0 / ZoneDuelLobby1) into the empty north strip when loading a Fuyuki nav binary that
+        // was baked before ZoneDuel existed.
+        void EnsureDefaultDuelZone()
+        {
+            for (int i = 0; i < zones.Length; i++)
+                if (zones[i] == ZoneDuel) return;
+
+            float pad = Cell * 2f;
+            float minX = DuelLobby0Center.X - DuelLobbyHalfSize - pad;
+            float maxX = DuelLobby1Center.X + DuelLobbyHalfSize + pad;
+            float minY = DuelArenaCenter.Y - DuelArenaWalkRadiusY - pad;
+            float maxY = DuelArenaCenter.Y + DuelArenaWalkRadiusY + pad;
+            if (minX < OriginX || minY < OriginY
+                || maxX > OriginX + Width * Cell || maxY > OriginY + Height * Cell)
+                return;
+
+            // Abort only if any target region overlaps an existing baked zone.
+            int c0 = Math.Max(0, (int)MathF.Floor((minX - OriginX) / Cell));
+            int c1 = Math.Min(Width - 1, (int)MathF.Ceiling((maxX - OriginX) / Cell));
+            int r0 = Math.Max(0, (int)MathF.Floor((minY - OriginY) / Cell));
+            int r1 = Math.Min(Height - 1, (int)MathF.Ceiling((maxY - OriginY) / Cell));
+
+            float checkLobbyHalf = DuelLobbyHalfSize + Cell;
+            for (int r = r0; r <= r1; r++)
+            {
+                float cy = OriginY + (r + 0.5f) * Cell;
+                int rowOff = r * Width;
+                for (int c = c0; c <= c1; c++)
+                {
+                    float cx = OriginX + (c + 0.5f) * Cell;
+                    bool inRegion = IsInsideDuelArena(cx, cy, Cell)
+                        || (MathF.Abs(cx - DuelLobby0Center.X) <= checkLobbyHalf && MathF.Abs(cy - DuelLobby0Center.Y) <= checkLobbyHalf)
+                        || (MathF.Abs(cx - DuelLobby1Center.X) <= checkLobbyHalf && MathF.Abs(cy - DuelLobby1Center.Y) <= checkLobbyHalf);
+                    if (!inRegion) continue;
+                    int idx = rowOff + c;
+                    if (zones[idx] != ZoneOutside || (flags[idx] & NavWalkable) != 0)
+                        return;
+                }
+            }
+
+            float wallHalf = DuelLobbyHalfSize + Cell * 1.5f;
+            for (int r = r0; r <= r1; r++)
+            {
+                float cy = OriginY + (r + 0.5f) * Cell;
+                int rowOff = r * Width;
+                for (int c = c0; c <= c1; c++)
+                {
+                    float cx = OriginX + (c + 0.5f) * Cell;
+                    int idx = rowOff + c;
+                    if (IsInsideDuelArena(cx, cy))
+                    {
+                        zones[idx] = ZoneDuel;
+                        flags[idx] = NavWalkable;
+                        continue;
+                    }
+                    if (MathF.Abs(cx - DuelLobby0Center.X) <= DuelLobbyHalfSize
+                        && MathF.Abs(cy - DuelLobby0Center.Y) <= DuelLobbyHalfSize)
+                    {
+                        zones[idx] = ZoneDuelLobby0;
+                        flags[idx] = IsInsideDuelMerchantStall(0, cx, cy) ? (byte)0 : NavWalkable;
+                        continue;
+                    }
+                    if (MathF.Abs(cx - DuelLobby1Center.X) <= DuelLobbyHalfSize
+                        && MathF.Abs(cy - DuelLobby1Center.Y) <= DuelLobbyHalfSize)
+                    {
+                        zones[idx] = ZoneDuelLobby1;
+                        flags[idx] = IsInsideDuelMerchantStall(1, cx, cy) ? (byte)0 : NavWalkable;
+                        continue;
+                    }
+                    if ((MathF.Abs(cx - DuelLobby0Center.X) <= wallHalf && MathF.Abs(cy - DuelLobby0Center.Y) <= wallHalf)
+                        || (MathF.Abs(cx - DuelLobby1Center.X) <= wallHalf && MathF.Abs(cy - DuelLobby1Center.Y) <= wallHalf))
+                    {
+                        flags[idx] |= NavSightBlocked;
+                    }
+                }
+            }
+
+            float hPad = 512f;
+            int hc0 = Math.Max(0, (int)MathF.Floor((DuelLobby0Center.X - DuelLobbyHalfSize - hPad - OriginX) / HeightCell));
+            int hc1 = Math.Min(HeightWidth - 1, (int)MathF.Ceiling((DuelLobby1Center.X + DuelLobbyHalfSize + hPad - OriginX) / HeightCell));
+            int hr0 = Math.Max(0, (int)MathF.Floor((DuelArenaCenter.Y - DuelArenaWalkRadiusY - hPad - OriginY) / HeightCell));
+            int hr1 = Math.Min(HeightHeight - 1, (int)MathF.Ceiling((DuelArenaCenter.Y + DuelArenaWalkRadiusY + hPad - OriginY) / HeightCell));
+            for (int r = hr0; r <= hr1; r++)
+            {
+                int rowOff = r * HeightWidth;
+                for (int c = hc0; c <= hc1; c++)
+                    heights[rowOff + c] = DuelZoneGroundHeight;
+            }
+        }
+
+        // Stamps the deterministic off-map Len Snowstorm duel arena into the empty SW quadrant when
+        // loading a Fuyuki nav binary that was baked before ZoneSnow existed.
+        void EnsureDefaultSnowZone()
+        {
+            for (int i = 0; i < zones.Length; i++)
+                if (zones[i] == ZoneSnow) return;
+
+            float pad = Cell * 2f;
+            float minX = SnowArenaCenter.X - SnowArenaWalkRadius - pad;
+            float maxX = SnowArenaCenter.X + SnowArenaWalkRadius + pad;
+            float minY = SnowArenaCenter.Y - SnowArenaWalkRadius - pad;
+            float maxY = SnowArenaCenter.Y + SnowArenaWalkRadius + pad;
+            if (minX < OriginX || minY < OriginY
+                || maxX > OriginX + Width * Cell || maxY > OriginY + Height * Cell)
+                return;
+
+            float checkR = SnowArenaWalkRadius + Cell;
+            float checkRSq = checkR * checkR;
+            int c0 = Math.Max(0, (int)MathF.Floor((SnowArenaCenter.X - checkR - OriginX) / Cell));
+            int c1 = Math.Min(Width - 1, (int)MathF.Ceiling((SnowArenaCenter.X + checkR - OriginX) / Cell));
+            int r0 = Math.Max(0, (int)MathF.Floor((SnowArenaCenter.Y - checkR - OriginY) / Cell));
+            int r1 = Math.Min(Height - 1, (int)MathF.Ceiling((SnowArenaCenter.Y + checkR - OriginY) / Cell));
+
+            for (int r = r0; r <= r1; r++)
+            {
+                float cy = OriginY + (r + 0.5f) * Cell;
+                float dy = cy - SnowArenaCenter.Y;
+                int rowOff = r * Width;
+                for (int c = c0; c <= c1; c++)
+                {
+                    float cx = OriginX + (c + 0.5f) * Cell;
+                    float dx = cx - SnowArenaCenter.X;
+                    if (dx * dx + dy * dy > checkRSq) continue;
+                    int idx = rowOff + c;
+                    if (zones[idx] != ZoneOutside || (flags[idx] & NavWalkable) != 0)
+                        return;
+                }
+            }
+
+            float walkRSq = SnowArenaWalkRadius * SnowArenaWalkRadius;
+            for (int r = r0; r <= r1; r++)
+            {
+                float cy = OriginY + (r + 0.5f) * Cell;
+                float dy = cy - SnowArenaCenter.Y;
+                int rowOff = r * Width;
+                for (int c = c0; c <= c1; c++)
+                {
+                    float cx = OriginX + (c + 0.5f) * Cell;
+                    float dx = cx - SnowArenaCenter.X;
+                    if (dx * dx + dy * dy > walkRSq) continue;
+                    int idx = rowOff + c;
+                    zones[idx] = ZoneSnow;
+                    flags[idx] = NavWalkable;
+                }
+            }
+
+            float heightR = SnowArenaWalkRadius + 512f;
+            float heightRSq = heightR * heightR;
+            int hc0 = Math.Max(0, (int)MathF.Floor((SnowArenaCenter.X - heightR - OriginX) / HeightCell));
+            int hc1 = Math.Min(HeightWidth - 1, (int)MathF.Ceiling((SnowArenaCenter.X + heightR - OriginX) / HeightCell));
+            int hr0 = Math.Max(0, (int)MathF.Floor((SnowArenaCenter.Y - heightR - OriginY) / HeightCell));
+            int hr1 = Math.Min(HeightHeight - 1, (int)MathF.Ceiling((SnowArenaCenter.Y + heightR - OriginY) / HeightCell));
+            for (int r = hr0; r <= hr1; r++)
+            {
+                float hy = OriginY + (r + 0.5f) * HeightCell;
+                float dy = hy - SnowArenaCenter.Y;
+                int rowOff = r * HeightWidth;
+                for (int c = hc0; c <= hc1; c++)
+                {
+                    float hx = OriginX + (c + 0.5f) * HeightCell;
+                    float dx = hx - SnowArenaCenter.X;
+                    if (dx * dx + dy * dy <= heightRSq)
+                        heights[rowOff + c] = SnowArenaGroundHeight;
+                }
+            }
         }
 
         // Precompute O(1) neighbor step bitmasks, connected components, and bounding boxes.

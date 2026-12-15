@@ -101,15 +101,16 @@ namespace Fbt.Core
         public static bool Activate(Simulation sim, Unit master, float? duration, Vector2 destination)
         {
             if (master == null || master.Kind != UnitKind.Master || master.MasterState != MasterState.Parked) return false;
-            var hero = sim.GetHero(master);
+            var hero = sim.GetMasterTargetHero(master);
             if (hero == null || !hero.IsAlive) return false;
 
             var core = MasterCoreAbility.Of(master);
             if (core == null) return false;
 
-            var anchor = sim.Nav != null && sim.Nav.IsLoaded && sim.Nav.IsWalkablePoint(destination.X, destination.Y)
-                ? destination
-                : hero.Position;
+            bool sameZoneDest = sim.Nav != null && sim.Nav.IsLoaded
+                && sim.Nav.IsWalkablePoint(destination.X, destination.Y)
+                && sim.Nav.ZoneId(destination.X, destination.Y) == sim.Nav.ZoneId(hero.Position.X, hero.Position.Y);
+            var anchor = sameZoneDest ? destination : hero.Position;
             destination = sim.ClampBlink(anchor, destination);
 
             master.MasterState = MasterState.Active;
@@ -124,15 +125,16 @@ namespace Fbt.Core
         {
             if (master == null || master.Kind != UnitKind.Master) return false;
             if (master.MasterState == MasterState.Downed || master.MasterState == MasterState.LenLastStand) return false;
-            var hero = sim.GetHero(master);
+            var hero = sim.GetMasterTargetHero(master);
             if (hero == null || !hero.IsAlive) return false;
 
             if (master.MasterState == MasterState.Parked)
                 return Activate(sim, master, duration, destination);
 
-            var anchor = sim.Nav != null && sim.Nav.IsLoaded && sim.Nav.IsWalkablePoint(destination.X, destination.Y)
-                ? destination
-                : hero.Position;
+            bool sameZoneDest = sim.Nav != null && sim.Nav.IsLoaded
+                && sim.Nav.IsWalkablePoint(destination.X, destination.Y)
+                && sim.Nav.ZoneId(destination.X, destination.Y) == sim.Nav.ZoneId(hero.Position.X, hero.Position.Y);
+            var anchor = sameZoneDest ? destination : hero.Position;
             SnapUnit(sim, master, sim.ClampBlink(anchor, destination));
             var core = MasterCoreAbility.Of(master);
             if (core != null && core.HasReturnTimer)
@@ -242,10 +244,15 @@ namespace Fbt.Core
         public virtual bool IsCommonSeal => false;
         public virtual bool RequiresHeroUnstunned => false;
         public virtual bool BypassesMasterBusy => false;
+        public virtual bool AppliesDuelTeamLockout => true;
         public override bool CenterRangeOnOwnerHero => false;
 
         public int ManaCost(Unit master) =>
             IsCommonSeal && master != null && master.MasterEmpowered ? Math.Max(0, BaseManaCost - 1) : BaseManaCost;
+
+        /// <summary>Effective seal mana cost in the current match state (0 for Q/W/E/D during Round 8 Duel).</summary>
+        public int EffectiveManaCost(Simulation sim, Unit master) =>
+            IsCommonSeal && sim != null && sim.Rounds.Duel.IsFighting ? 0 : ManaCost(master);
 
         public override float EffectiveCooldown(Unit master)
         {
@@ -253,8 +260,66 @@ namespace Fbt.Core
             return master != null ? cd * master.CooldownMultiplier : cd;
         }
 
-        internal void StartMasterCooldown(Simulation sim, Unit master, float elapsed = 0f) =>
+        public override bool IsReadyFor(Simulation sim, Unit caster)
+        {
+            if (sim != null && caster != null && caster.Kind == UnitKind.Master)
+            {
+                if (sim.IsMasterAbilityLockedInDuel(caster, this)) return false;
+                if (sim.Rounds.Duel.IsFighting && MasterCoreAbility.Of(caster) is MasterCoreAbility core)
+                {
+                    if (AppliesDuelTeamLockout && core.DuelLockoutRemaining > Simulation.Epsilon) return false;
+                    if (IsCommonSeal) return !core.IsDuelSealUsed(caster, this);
+                }
+            }
+            return IsReady;
+        }
+
+        public override bool IsExhausted(Simulation sim, Unit caster) =>
+            IsCommonSeal && sim != null && sim.Rounds.Duel.IsFighting
+            && MasterCoreAbility.Of(caster) is MasterCoreAbility core
+            && core.IsDuelSealUsed(caster, this);
+
+        public override void GetDisplayedCooldown(Simulation sim, Unit caster, out float remaining, out float total)
+        {
+            if (sim != null && sim.Rounds.Duel.IsFighting && caster != null && caster.Kind == UnitKind.Master
+                && MasterCoreAbility.Of(caster) is MasterCoreAbility core)
+            {
+                if (IsCommonSeal)
+                {
+                    if (!core.IsDuelSealUsed(caster, this) && core.DuelLockoutRemaining > Simulation.Epsilon)
+                    {
+                        remaining = core.DuelLockoutRemaining;
+                        total = DuelState.AllyMasterLockoutDuration;
+                        return;
+                    }
+                    remaining = 0f;
+                    total = 0f;
+                    return;
+                }
+                float cd = CooldownRemaining;
+                float eff = EffectiveCooldown(caster);
+                if (AppliesDuelTeamLockout && core.DuelLockoutRemaining > cd)
+                {
+                    remaining = core.DuelLockoutRemaining;
+                    total = Math.Max(DuelState.AllyMasterLockoutDuration, cd > 0f ? eff : DuelState.AllyMasterLockoutDuration);
+                    return;
+                }
+                remaining = cd;
+                total = eff;
+                return;
+            }
+            base.GetDisplayedCooldown(sim, caster, out remaining, out total);
+        }
+
+        internal void StartMasterCooldown(Simulation sim, Unit master, float elapsed = 0f)
+        {
+            if (IsCommonSeal && sim != null && sim.Rounds.Duel.IsFighting)
+            {
+                if (!sim.Wtf) MasterCoreAbility.Of(master)?.MarkDuelSealUsed(master, this);
+                return;
+            }
             CooldownRemaining = sim.Wtf ? 0f : Math.Max(0f, EffectiveCooldown(master) - elapsed);
+        }
 
         protected internal override void ApplyCompleteCooldown(Simulation sim, Unit caster) { }
 
@@ -266,13 +331,19 @@ namespace Fbt.Core
         protected internal override bool CanCast(Simulation sim, Unit caster)
         {
             if (caster == null || caster.Kind != UnitKind.Master) return false;
+            if (sim.IsMasterAbilityLockedInDuel(caster, this)) return false;
             if (caster.MasterState == MasterState.Downed || caster.IsSilenced) return false;
             if (!IsCommonSeal && caster.MasterState == MasterState.LenLastStand) return false;
-            var hero = sim.GetHero(caster);
+            if (sim.Rounds.Duel.IsFighting && MasterCoreAbility.Of(caster) is MasterCoreAbility duelCore)
+            {
+                if (AppliesDuelTeamLockout && duelCore.DuelLockoutRemaining > Simulation.Epsilon) return false;
+                if (IsCommonSeal && duelCore.IsDuelSealUsed(caster, this)) return false;
+            }
+            var hero = sim.GetMasterTargetHero(caster);
             if (hero == null || !hero.IsAlive) return false;
             if (IsCommonSeal ? hero.AreSealsRevoked : hero.AreMasterAbilitiesRevoked) return false;
             if (RequiresHeroUnstunned && hero.IsStunned) return false;
-            if (!sim.Wtf && caster.MasterMana < ManaCost(caster)) return false;
+            if (!sim.Wtf && caster.MasterMana < EffectiveManaCost(sim, caster)) return false;
             return ExtraCanCast(sim, caster, hero);
         }
 
@@ -280,7 +351,7 @@ namespace Fbt.Core
 
         public override bool CanUseInCurrentState(Simulation sim, Unit caster)
         {
-            if (caster == null || !IsReady || !CanCast(sim, caster)) return false;
+            if (caster == null || !IsReadyFor(sim, caster) || !CanCast(sim, caster)) return false;
             if (caster.IsStunned) return false;
             if (BypassesMasterBusy) return true;
             return Simulation.CanAct(caster);
@@ -398,6 +469,35 @@ namespace Fbt.Core
         public bool KeepsHealth { get; private set; }
         public long LastFallTick { get; private set; } = -1;
         public int TotalManaSpent { get; internal set; }
+        /// <summary>Bitmask of common seals (bits 0..3 = Q/W/E/D) already used by this Master during the current Round 8 Duel.</summary>
+        public byte DuelSealUsedMask { get; internal set; }
+        /// <summary>Remaining seconds of the 1 s anti-overlap lockout triggered when another allied Master acts during the Round 8 Duel.</summary>
+        public float DuelLockoutRemaining { get; internal set; }
+
+        public bool IsDuelSealUsed(Unit master, Ability ability)
+        {
+            if (master == null || ability == null) return false;
+            int idx = master.abilities.IndexOf(ability);
+            return (uint)idx < 4u && (DuelSealUsedMask & (1 << idx)) != 0;
+        }
+
+        internal void MarkDuelSealUsed(Unit master, Ability ability)
+        {
+            if (master == null || ability == null) return;
+            int idx = master.abilities.IndexOf(ability);
+            if ((uint)idx < 4u) DuelSealUsedMask |= (byte)(1 << idx);
+        }
+
+        internal void ApplyDuelLockout(float duration)
+        {
+            if (duration > DuelLockoutRemaining) DuelLockoutRemaining = duration;
+        }
+
+        internal void ClearDuelState()
+        {
+            DuelSealUsedMask = 0;
+            DuelLockoutRemaining = 0f;
+        }
 
         public static MasterCoreAbility Of(Unit master)
         {
@@ -457,6 +557,13 @@ namespace Fbt.Core
 
         internal override void StepAbility(Simulation sim, Unit master, float masterDt, float heroDt)
         {
+            if (DuelLockoutRemaining > 0f)
+            {
+                float lockDt = Simulation.TickDt * sim.GlobalTimeScale;
+                DuelLockoutRemaining = DuelLockoutRemaining - lockDt <= Simulation.Epsilon
+                    ? 0f
+                    : DuelLockoutRemaining - lockDt;
+            }
             if (master.Loadout == Loadouts.Shiro) ShiroEvolution.Sync(sim, master);
             else if (master.Loadout == Loadouts.Len) LenPassive.Sync(sim, master);
             if (master.MasterState == MasterState.LenLastStand)
@@ -479,6 +586,7 @@ namespace Fbt.Core
 
         internal void OnRoundStart(Simulation sim, Unit master)
         {
+            ClearDuelState();
             int targetMax = MasterCore.MaxManaForRound(master.Loadout, sim.Rounds.RoundNumber, master.MasterUpgraded);
             if (master.Loadout == Loadouts.Shiro)
             {
@@ -509,7 +617,8 @@ namespace Fbt.Core
         }
 
         internal override bool HasSnapshotState => HoldingPosition != default || HasReturnTimer || ReturnRemaining != 0f
-            || LastStandRemaining != 0f || KeepsHealth || LastFallTick != -1 || TotalManaSpent != 0;
+            || LastStandRemaining != 0f || KeepsHealth || LastFallTick != -1 || TotalManaSpent != 0
+            || DuelSealUsedMask != 0 || DuelLockoutRemaining != 0f;
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -521,6 +630,8 @@ namespace Fbt.Core
             w.Write(KeepsHealth);
             w.Write(LastFallTick);
             w.Write(TotalManaSpent);
+            w.Write(DuelSealUsedMask);
+            w.Write(DuelLockoutRemaining);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -532,11 +643,15 @@ namespace Fbt.Core
             KeepsHealth = r.ReadBoolean();
             LastFallTick = r.ReadInt64();
             TotalManaSpent = r.ReadInt32();
+            DuelSealUsedMask = r.ReadByte();
+            DuelLockoutRemaining = r.ReadSingle();
             if (!Simulation.IsFinite(HoldingPosition)
                 || !(ReturnRemaining >= 0f) || float.IsInfinity(ReturnRemaining)
                 || !(LastStandRemaining >= 0f && LastStandRemaining <= MasterCore.LenLastStandDuration + 0.1f)
                 || LastFallTick < -1 || LastFallTick > sim.Tick
-                || TotalManaSpent < 0 || TotalManaSpent > 100000)
+                || TotalManaSpent < 0 || TotalManaSpent > 100000
+                || (DuelSealUsedMask & ~0x0F) != 0
+                || !(DuelLockoutRemaining >= 0f && DuelLockoutRemaining <= 10f) || float.IsNaN(DuelLockoutRemaining))
                 throw new InvalidDataException("Bad master core state.");
         }
 
@@ -549,6 +664,8 @@ namespace Fbt.Core
             KeepsHealth = false;
             LastFallTick = -1;
             TotalManaSpent = 0;
+            DuelSealUsedMask = 0;
+            DuelLockoutRemaining = 0f;
         }
     }
 }

@@ -1,0 +1,836 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+namespace Fbt.Core
+{
+    public sealed partial class Simulation
+    {
+        bool suppressNextEventBriefing;
+
+        /// <summary>
+        /// Immediately starts the Round 8 Duel Event (F10 Events tab &amp; test entry point).
+        /// Preserves team score/inventories/talents while cleanly entering the Round 8 waiting rooms.
+        /// </summary>
+        public void StartDuelEventRound(bool showBriefing = true)
+        {
+            if (!IsAuthority || !Rounds.Enabled) return;
+            projectiles.Clear();
+            ResetMapProps();
+            RestoreDuelZoneOverrides();
+            StripDuelItems();
+            Rounds.EventBriefing.ClearActive();
+            Rounds.Duel.EndActive(-1, recordResult: false);
+            ClearAllMasterDuelState();
+            Rounds.Active = false;
+            Rounds.PendingNextRound = false;
+            Rounds.MatchWinner = -1;
+            Rounds.DefeatRemaining0 = -1f;
+            Rounds.DefeatRemaining1 = -1f;
+            Rounds.OvertimeActive = false;
+            Rounds.OvertimeElapsed = 0f;
+            Rounds.OvertimeGraceRemaining = 0f;
+            ReturnRoundHeroes();
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind == UnitKind.Ward) { u.Health = 0f; u.modifiers.Clear(); }
+            }
+            Rounds.RoundNumber = DuelState.EventRound - 1;
+            unchecked { Rounds.FreshMatchSeq++; }
+            suppressNextEventBriefing = !showBriefing;
+            try { StartRound(); }
+            finally { suppressNextEventBriefing = false; }
+        }
+
+        /// <summary>Opens the authoritative start-of-event briefing pause until all required human heroes confirm.</summary>
+        public bool BeginEventBriefing(RoundEventId eventId)
+        {
+            if (!IsAuthority || !Rounds.Enabled || eventId == RoundEventId.None) return false;
+            ulong allHeroes = ComputeRoundHeroMask();
+            ulong required = RequiredHumanHeroMask != 0UL ? (RequiredHumanHeroMask & allHeroes) : allHeroes;
+            if (required == 0UL) required = allHeroes;
+            if (required == 0UL) return false;
+            Rounds.EventBriefing.Begin(eventId, required);
+            return Rounds.EventBriefing.IsActive;
+        }
+
+        /// <summary>Marks <paramref name="hero"/> as having read the active event briefing; resumes simulation once all required heroes confirm.</summary>
+        public bool AcknowledgeEventBriefing(Unit hero)
+        {
+            if (!IsAuthority || !Rounds.Enabled || !Rounds.EventBriefing.IsActive) return false;
+            var ownerHero = hero != null && hero.Kind != UnitKind.Hero ? GetHero(hero) : hero;
+            if (ownerHero == null) return false;
+            return Rounds.EventBriefing.Acknowledge(ownerHero.Id);
+        }
+
+        /// <summary>Updates the connected human-player bitmask so disconnected players never softlock an active event briefing.</summary>
+        public bool SyncEventBriefingRequiredMask(ulong connectedHumanMask)
+        {
+            RequiredHumanHeroMask = connectedHumanMask;
+            if (!IsAuthority || !Rounds.Enabled || !Rounds.EventBriefing.IsActive) return false;
+            ulong allHeroes = ComputeRoundHeroMask();
+            ulong required = connectedHumanMask != 0UL ? (connectedHumanMask & allHeroes) : allHeroes;
+            return Rounds.EventBriefing.SyncRequiredMask(required);
+        }
+
+        /// <summary>Sandbox F10 helper: advances the active Duel event phase (Briefing -&gt; Selection -&gt; Intro -&gt; Fight).</summary>
+        public bool SkipDuelEventTimer()
+        {
+            if (!IsAuthority || !Rounds.Enabled || !Rounds.Active) return false;
+            if (Rounds.EventBriefing.IsActive)
+            {
+                Rounds.EventBriefing.ClearActive();
+                return true;
+            }
+            if (Rounds.Duel.IsSelection)
+            {
+                BeginDuelIntro();
+                return true;
+            }
+            if (Rounds.Duel.IsIntro)
+            {
+                StepDuelIntro(DuelState.IntroDuration);
+                return true;
+            }
+            if (Rounds.Duel.IsFighting && Rounds.ZoneActivationRemaining > 0f)
+            {
+                Rounds.ZoneActivationRemaining = 0f;
+                return true;
+            }
+            return false;
+        }
+
+        ulong ComputeRoundHeroMask()
+        {
+            ulong mask = 0UL;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (IsRoundHero(u) && (uint)u.Id < 64u)
+                    mask |= 1UL << u.Id;
+            }
+            return mask;
+        }
+
+        /// <summary>
+        /// Purchases one of the Pig Merchant ("БОЛЬШИЕ ВЫИГРЫШИ") offerings during Duel Selection (Round 8 &amp; Round 16).
+        /// Assassin buyouts scale +25% each time with NO refund to the outbid buyer, and extend a &lt;=5 s timer by +3 s.
+        /// </summary>
+        public bool BuyDuelOffer(Unit hero, DuelMerchantOffer offer)
+        {
+            if (!IsAuthority || !Rounds.Enabled || !Rounds.Active || !Rounds.Duel.IsSelection) return false;
+            if (hero == null || hero.Kind != UnitKind.Hero || !hero.IsAlive) return false;
+            if (hero.Team != 0 && hero.Team != 1) return false;
+
+            switch (offer)
+            {
+                case DuelMerchantOffer.HorseMotivation:
+                {
+                    if (Rounds.Duel.HasHorseBuff(hero.Team)) return false;
+                    if (hero.Gold < DuelState.HorseCost) return false;
+                    hero.Gold -= DuelState.HorseCost;
+                    if (hero.Team == 0) Rounds.Duel.HorseBuff0 = true;
+                    else Rounds.Duel.HorseBuff1 = true;
+                    return true;
+                }
+                case DuelMerchantOffer.HorseDisrespect:
+                {
+                    if (Rounds.Duel.HasHorseDisrespect(hero.Team)) return false;
+                    if (hero.Gold < DuelState.HorseCost) return false;
+                    hero.Gold -= DuelState.HorseCost;
+                    if (hero.Team == 0) Rounds.Duel.HorseDisrespect0 = true;
+                    else Rounds.Duel.HorseDisrespect1 = true;
+                    return true;
+                }
+                case DuelMerchantOffer.TrainedAssassin:
+                {
+                    if (Rounds.Duel.AssassinOwnerTeam == hero.Team) return false;
+                    int price = Rounds.Duel.CurrentAssassinPrice;
+                    if (hero.Gold < price) return false;
+                    bool wasOutbid = Rounds.Duel.AssassinOwnerTeam >= 0;
+                    hero.Gold -= price;
+                    Rounds.Duel.AssassinOwnerTeam = (sbyte)hero.Team;
+                    if (Rounds.Duel.AssassinBidCount < byte.MaxValue)
+                        Rounds.Duel.AssassinBidCount++;
+                    if (wasOutbid && Rounds.Duel.SelectionRemaining <= DuelState.AssassinLowTimerThreshold + Epsilon)
+                        Rounds.Duel.SelectionRemaining += DuelState.AssassinLowTimerExtension;
+                    return true;
+                }
+                case DuelMerchantOffer.TagInItem:
+                {
+                    if (hero.Gold < DuelState.TagInCost) return false;
+                    int slot = TryGiveItemToUnit(hero, ItemId.DuelTagIn, 1);
+                    if (slot < 0) return false;
+                    hero.Gold -= DuelState.TagInCost;
+                    return true;
+                }
+                case DuelMerchantOffer.SquashRain:
+                {
+                    if (Rounds.Duel.HasBoughtSquashRain(hero.Team)) return false;
+                    if (hero.Gold < DuelState.SquashRainCost) return false;
+                    int slot = TryGiveItemToUnit(hero, ItemId.DuelSquashRain, 1);
+                    if (slot < 0) return false;
+                    hero.Gold -= DuelState.SquashRainCost;
+                    if (hero.Team == 0) Rounds.Duel.SquashRainBought0 = true;
+                    else Rounds.Duel.SquashRainBought1 = true;
+                    return true;
+                }
+                case DuelMerchantOffer.SquashSquad:
+                {
+                    if (Rounds.Duel.HasBoughtSquashSquad(hero.Team)) return false;
+                    if (hero.Gold < DuelState.SquashSquadCost) return false;
+                    hero.Gold -= DuelState.SquashSquadCost;
+                    if (hero.Team == 0) Rounds.Duel.SquashSquadBought0 = true;
+                    else Rounds.Duel.SquashSquadBought1 = true;
+                    return true;
+                }
+                case DuelMerchantOffer.TomatoPack:
+                {
+                    if (Rounds.Duel.HasBoughtTomato(hero.Id)) return false;
+                    if (hero.Gold < DuelState.TomatoCost) return false;
+                    int slot = TryGiveItemToUnit(hero, ItemId.DuelTomato, DuelState.TomatoCharges);
+                    if (slot < 0) return false;
+                    hero.Gold -= DuelState.TomatoCost;
+                    Rounds.Duel.MarkTomatoBought(hero.Id);
+                    return true;
+                }
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>
+        /// Places or tops up a gold bet at the Pig Merchant ("БОЛЬШИЕ ВЫИГРЫШИ") during Duel Selection.
+        /// Deducts gold immediately; pays 2× stake on the chosen team's victory (1× refund on draw).
+        /// </summary>
+        public bool PlaceDuelBet(Unit hero, int targetTeam, int amount)
+        {
+            if (!IsAuthority || !Rounds.Enabled || !Rounds.Active || !Rounds.Duel.IsSelection) return false;
+            if (hero == null || hero.Kind != UnitKind.Hero || !hero.IsAlive) return false;
+            if (hero.Team != 0 && hero.Team != 1) return false;
+            if (targetTeam != 0 && targetTeam != 1) return false;
+            if (amount <= 0) return false;
+
+            int stake = Math.Min(amount, hero.Gold);
+            if (stake <= 0) return false;
+            if (!Rounds.Duel.AddOrIncreaseBet(hero.Id, (sbyte)targetTeam, stake)) return false;
+            hero.Gold -= stake;
+            return true;
+        }
+
+        int TryGiveItemToUnit(Unit hero, ItemId id, ushort charges)
+        {
+            if (ItemCatalog.IsStackable(id))
+            {
+                for (int s = 0; s < ItemCatalog.MainSlotCount; s++)
+                {
+                    if (hero.inventory[s].Id == id)
+                    {
+                        hero.inventory[s].Charges = (ushort)Math.Min(ushort.MaxValue, hero.inventory[s].Charges + charges);
+                        return s;
+                    }
+                }
+                for (int s = ItemCatalog.MainSlotCount; s < ItemCatalog.TotalSlotCount; s++)
+                {
+                    if (hero.inventory[s].Id == id)
+                    {
+                        hero.inventory[s].Charges = (ushort)Math.Min(ushort.MaxValue, hero.inventory[s].Charges + charges);
+                        return s;
+                    }
+                }
+            }
+            for (int s = 0; s < ItemCatalog.TotalSlotCount; s++)
+            {
+                if (hero.inventory[s].IsEmpty)
+                {
+                    hero.inventory[s] = new ItemSlot
+                    {
+                        Id = id,
+                        Charges = charges,
+                        CooldownRemaining = SharedCooldownRemaining(hero, id),
+                    };
+                    return s;
+                }
+            }
+            return -1;
+        }
+
+        void BeginDuelEventSelection()
+        {
+            if (!IsAuthority || !Rounds.Enabled || !Rounds.Active) return;
+
+            if (Rounds.Duel.SavedNormalZoneActivationDuration < 0f)
+                Rounds.Duel.SavedNormalZoneActivationDuration = Rounds.ZoneActivationDuration;
+            if (Rounds.Duel.SavedNormalZoneRadius < 0f)
+                Rounds.Duel.SavedNormalZoneRadius = Rounds.BaseZoneRadius;
+
+            StripDuelItems();
+
+            Rounds.BuyTimeRemaining = 0f;
+            Rounds.HasCaptureZone = true;
+            Rounds.ZoneCenter = Nav != null && Nav.IsLoaded
+                ? Nav.NearestFree(MapNavGrid.DuelArenaCenter, MapNavGrid.ZoneDuel)
+                : MapNavGrid.DuelArenaCenter;
+            Rounds.BaseZoneRadius = DuelState.ZoneRadius;
+            Rounds.ZoneActivationDuration = DuelState.ZoneActivationDelay;
+            Rounds.ZoneActivationRemaining = DuelState.ZoneActivationDelay;
+            Rounds.ZoneColumn = -1;
+            Rounds.ZoneRow = -1;
+            Rounds.ZoneProgress0 = 0f;
+            Rounds.ZoneProgress1 = 0f;
+            Rounds.ZoneContested = false;
+            Rounds.OvertimeActive = false;
+            Rounds.OvertimeElapsed = 0f;
+            Rounds.OvertimeGraceRemaining = 0f;
+
+            Rounds.Duel.BeginSelection(DuelState.SelectionDuration);
+            ClearAllMasterDuelState();
+
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!IsRoundHero(u)) continue;
+                u.modifiers.RemoveAll(m => m is RoundStartHasteModifier || m is DuelHorseMotivationModifier || m is DuelKneeBrokenModifier || m is DuelIntrusionModifier);
+                CancelHeroActiveState(u, cancelCastWithCooldown: false);
+                SnapHeroToDuelLobby(u);
+                var towardSeal = MapNavGrid.DuelLobbySealCenter(u.Team) - u.Position;
+                Face(u, towardSeal.LengthSquared() > 1f ? towardSeal : new Vector2(u.Team == 1 ? -1f : 1f, 0f), instant: true);
+            }
+
+            UpdateDuelSealCandidates();
+            if (!suppressNextEventBriefing)
+                BeginEventBriefing(RoundEventId.Round8Duel);
+            SyncTimeScales();
+        }
+
+        void StepDuelSelection(float globalDt)
+        {
+            UpdateDuelSealCandidates();
+            Rounds.Duel.SelectionRemaining = Rounds.Duel.SelectionRemaining - globalDt <= Epsilon
+                ? 0f
+                : Rounds.Duel.SelectionRemaining - globalDt;
+            if (Rounds.Duel.SelectionRemaining <= Epsilon)
+                BeginDuelIntro();
+        }
+
+        void BeginDuelIntro()
+        {
+            if (!IsAuthority || !Rounds.Enabled || !Rounds.Active) return;
+
+            UpdateDuelSealCandidates();
+            int duelist0Id = Rounds.Duel.Candidate0Id >= 0 ? Rounds.Duel.Candidate0Id : PickRandomTeamHeroId(0);
+            int duelist1Id = Rounds.Duel.Candidate1Id >= 0 ? Rounds.Duel.Candidate1Id : PickRandomTeamHeroId(1);
+
+            Rounds.Duel.BeginIntro(duelist0Id, duelist1Id, DuelState.IntroDuration);
+            ClearAllMasterDuelState();
+
+            Rounds.Remaining = RoundState.RoundDuration;
+            Rounds.ZoneActivationRemaining = DuelState.ZoneActivationDelay;
+            Rounds.ZoneProgress0 = 0f;
+            Rounds.ZoneProgress1 = 0f;
+            Rounds.ZoneContested = false;
+            Rounds.Team0HadDeath = false;
+            Rounds.Team1HadDeath = false;
+            Rounds.DefeatRemaining0 = -1f;
+            Rounds.DefeatRemaining1 = -1f;
+            Rounds.OvertimeActive = false;
+            Rounds.OvertimeElapsed = 0f;
+            Rounds.OvertimeGraceRemaining = 0f;
+
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind == UnitKind.Master)
+                {
+                    if (u.Casting != null) CancelCast(u, startCooldown: false);
+                    for (int a = 0; a < u.abilities.Count; a++)
+                        u.abilities[a].CancelActive(this, u);
+                    if (u.MasterState == MasterState.Active || u.MasterState == MasterState.LenLastStand)
+                        MasterCore.ReturnToHolding(this, u);
+                    continue;
+                }
+                if (!IsRoundHero(u)) continue;
+                CancelHeroActiveState(u, cancelCastWithCooldown: false);
+                u.MoveTarget = null;
+                u.moveWaypoints.Clear();
+                u.Health = u.MaxHealth;
+            }
+
+            if (duelist0Id >= 0 && GetUnit(duelist0Id) is Unit d0)
+                SnapDuelistToArena(d0, 0);
+            if (duelist1Id >= 0 && GetUnit(duelist1Id) is Unit d1)
+                SnapDuelistToArena(d1, 1);
+
+            SyncTimeScales();
+        }
+
+        void StepDuelIntro(float globalDt)
+        {
+            Rounds.Duel.IntroRemaining = Rounds.Duel.IntroRemaining - globalDt <= Epsilon
+                ? 0f
+                : Rounds.Duel.IntroRemaining - globalDt;
+
+            float elapsed = DuelState.IntroDuration - Rounds.Duel.IntroRemaining;
+
+            // 1. Motivating Horse (+15 stats) & Disrespect Horse (-15 stats on enemy) cues (full 60 s starts once Fighting begins).
+            if (!Rounds.Duel.IntroHorseEmitted && elapsed >= DuelState.IntroHorseCueElapsed)
+            {
+                Rounds.Duel.IntroHorseEmitted = true;
+                for (int team = 0; team < 2; team++)
+                {
+                    if (Rounds.Duel.HasHorseBuff(team))
+                    {
+                        var duelist = GetUnit(Rounds.Duel.DuelistOf(team));
+                        if (duelist != null && duelist.IsAlive)
+                        {
+                            ApplyModifier<DuelHorseMotivationModifier>(duelist, duelist, DuelState.HorseBuffDuration + Rounds.Duel.IntroRemaining, bypassInvulnerability: true);
+                            EmitEvent(duelist.Id, SimEventKind.DuelCue, position: duelist.Position, secondaryId: DuelState.CueHorseSpawn);
+                        }
+                    }
+                    if (Rounds.Duel.HasHorseDisrespect(team))
+                    {
+                        var enemyDuelist = GetUnit(Rounds.Duel.DuelistOf(1 - team));
+                        if (enemyDuelist != null && enemyDuelist.IsAlive)
+                        {
+                            ApplyModifier<DuelHorseDisrespectModifier>(enemyDuelist, enemyDuelist, DuelState.HorseBuffDuration + Rounds.Duel.IntroRemaining, bypassInvulnerability: true);
+                            EmitEvent(enemyDuelist.Id, SimEventKind.DuelCue, position: enemyDuelist.Position, secondaryId: DuelState.CueHorseDisrespectSpawn);
+                        }
+                    }
+                }
+            }
+
+            // 2. Trained Assassin (Li Shuwen) appears in front of the enemy duelist.
+            if (!Rounds.Duel.IntroAssassinAppearEmitted && elapsed >= DuelState.IntroAssassinAppearElapsed)
+            {
+                Rounds.Duel.IntroAssassinAppearEmitted = true;
+                if (Rounds.Duel.AssassinOwnerTeam == 0 || Rounds.Duel.AssassinOwnerTeam == 1)
+                {
+                    int victimTeam = 1 - Rounds.Duel.AssassinOwnerTeam;
+                    var victim = GetUnit(Rounds.Duel.DuelistOf(victimTeam));
+                    if (victim != null && victim.IsAlive)
+                        EmitEvent(victim.Id, SimEventKind.DuelCue, position: victim.Position, secondaryId: DuelState.CueAssassinAppear);
+                }
+            }
+
+            // 3. Trained Assassin lands T one-inch knee-breaker (-100 flat MS for full 30 s once Fighting begins).
+            if (!Rounds.Duel.IntroAssassinHitEmitted && elapsed >= DuelState.IntroAssassinHitElapsed)
+            {
+                Rounds.Duel.IntroAssassinHitEmitted = true;
+                if (Rounds.Duel.AssassinOwnerTeam == 0 || Rounds.Duel.AssassinOwnerTeam == 1)
+                {
+                    int victimTeam = 1 - Rounds.Duel.AssassinOwnerTeam;
+                    var victim = GetUnit(Rounds.Duel.DuelistOf(victimTeam));
+                    if (victim != null && victim.IsAlive)
+                    {
+                        ApplyModifier<DuelKneeBrokenModifier>(victim, victim, DuelState.AssassinSlowDuration + Rounds.Duel.IntroRemaining, bypassInvulnerability: true);
+                        EmitEvent(victim.Id, SimEventKind.DuelCue, position: victim.Position, secondaryId: DuelState.CueAssassinHit);
+                    }
+                }
+            }
+
+            if (Rounds.Duel.IntroRemaining <= Epsilon)
+                BeginDuelFight();
+        }
+
+        void UpdateDuelSealCandidates()
+        {
+            Rounds.Duel.Candidate0Id = FindSealCandidateId(0);
+            Rounds.Duel.Candidate1Id = FindSealCandidateId(1);
+        }
+
+        int FindSealCandidateId(int team)
+        {
+            var seal = MapNavGrid.DuelLobbySealCenter(team);
+            float maxR2 = DuelState.SealRadius * DuelState.SealRadius;
+            int bestId = -1;
+            float bestDist2 = float.PositiveInfinity;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!IsRoundHero(u) || u.Team != team || !u.IsAlive) continue;
+                float d2 = Vector2.DistanceSquared(u.Position, seal);
+                if (d2 > maxR2) continue;
+                if (bestId < 0 || d2 < bestDist2 - 1e-3f || (MathF.Abs(d2 - bestDist2) <= 1e-3f && u.Id < bestId))
+                {
+                    bestId = u.Id;
+                    bestDist2 = d2;
+                }
+            }
+            return bestId;
+        }
+
+        int PickRandomTeamHeroId(int team)
+        {
+            var pool = new List<int>(4);
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (IsRoundHero(u) && u.Team == team && u.IsAlive)
+                    pool.Add(u.Id);
+            }
+            if (pool.Count == 0) return -1;
+            return pool[Rounds.NextRandomInt(pool.Count)];
+        }
+
+        void BeginDuelFight()
+        {
+            if (!IsAuthority || !Rounds.Enabled || !Rounds.Active) return;
+
+            int duelist0Id = Rounds.Duel.Duelist0Id;
+            int duelist1Id = Rounds.Duel.Duelist1Id;
+            Rounds.Duel.BeginFight(duelist0Id, duelist1Id);
+            ClearAllMasterDuelState();
+
+            Rounds.Remaining = RoundState.RoundDuration;
+            Rounds.ZoneActivationRemaining = DuelState.ZoneActivationDelay;
+            Rounds.ZoneProgress0 = 0f;
+            Rounds.ZoneProgress1 = 0f;
+            Rounds.ZoneContested = false;
+            Rounds.Team0HadDeath = false;
+            Rounds.Team1HadDeath = false;
+            Rounds.DefeatRemaining0 = -1f;
+            Rounds.DefeatRemaining1 = -1f;
+            Rounds.OvertimeActive = false;
+            Rounds.OvertimeElapsed = 0f;
+            Rounds.OvertimeGraceRemaining = 0f;
+
+            // Ensure full 60 s / 30 s durations run from the exact start of Fighting.
+            for (int team = 0; team < 2; team++)
+            {
+                var d = GetUnit(Rounds.Duel.DuelistOf(team));
+                if (d == null) continue;
+                if (DuelHorseMotivationModifier.Of(d) is DuelHorseMotivationModifier hm)
+                    hm.Remaining = DuelState.HorseBuffDuration;
+                if (DuelHorseDisrespectModifier.Of(d) is DuelHorseDisrespectModifier hd)
+                    hd.Remaining = DuelState.HorseBuffDuration;
+                if (DuelKneeBrokenModifier.Of(d) is DuelKneeBrokenModifier kb)
+                    kb.Remaining = DuelState.AssassinSlowDuration;
+
+                // Auto-spawn "Кабачковая братва" (8 allied Squashes guarding the capture zone for 30 s) at fight start!
+                if (Rounds.Duel.HasBoughtSquashSquad(team) && d.IsAlive)
+                    SpawnDuelSquashSquadForTeam(d);
+            }
+
+            int cueUnitId = duelist0Id >= 0 ? duelist0Id : (duelist1Id >= 0 ? duelist1Id : 0);
+            if (units.Count > cueUnitId)
+                EmitEvent(cueUnitId, SimEventKind.DuelCue, position: MapNavGrid.DuelArenaCenter, secondaryId: DuelState.CueFightStart);
+
+            SyncTimeScales();
+        }
+
+        internal bool ExecuteDuelTagIn(Unit ally, int slot)
+        {
+            if (!IsAuthority) return false;
+            if (!Rounds.Duel.IsFighting || !IsBenchedInDuel(ally)) return false;
+            var duelist = GetUnit(Rounds.Duel.DuelistOf(ally.Team));
+            if (duelist == null || !duelist.IsAlive) return false;
+
+            var fromPos = ally.Position;
+            ConsumeItemCharge(ally, slot, ItemId.DuelTagIn, DuelState.TagInTeamCooldown);
+
+            // Put 15 s cooldown on all OTHER allied heroes' Tag-In copies (enemies unaffected).
+            if (!Wtf)
+            {
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (u.Kind != UnitKind.Hero || u.Team != ally.Team || u.Id == ally.Id) continue;
+                    StartItemCooldown(u, -1, ItemId.DuelTagIn, DuelState.TagInTeamCooldown);
+                }
+            }
+
+            // Teleport immediately beside our Duelist inside ZoneDuel, facing the enemy Duelist.
+            var enemy = GetUnit(Rounds.Duel.DuelistOf(1 - ally.Team));
+            var toEnemy = enemy != null && enemy.IsAlive
+                ? enemy.Position - duelist.Position
+                : new Vector2(ally.Team == 0 ? 1f : -1f, 0f);
+            if (toEnemy.LengthSquared() < 1e-4f) toEnemy = new Vector2(ally.Team == 0 ? 1f : -1f, 0f);
+            toEnemy = Vector2.Normalize(toEnemy);
+            var side = new Vector2(-toEnemy.Y, toEnemy.X);
+            var desired = duelist.Position + side * 165f + toEnemy * 80f;
+            if (Nav != null && Nav.IsLoaded)
+                desired = Nav.NearestFree(desired, MapNavGrid.ZoneDuel);
+            else
+                desired = ClampBlink(duelist.Position, desired);
+            desired = FindClearSpace(ally, desired);
+
+            CancelHeroActiveState(ally, cancelCastWithCooldown: false);
+            MasterCore.SnapUnit(this, ally, desired);
+            Face(ally, toEnemy, instant: true);
+            ApplyModifier<DuelIntrusionModifier>(ally, ally, DuelState.TagInDuration);
+            EmitEvent(ally.Id, SimEventKind.Blink, position: fromPos);
+            EmitEvent(ally.Id, SimEventKind.ItemUse, (int)ItemId.DuelTagIn, position: desired);
+            return true;
+        }
+
+        internal void ReturnIntrudingDuelAlly(Unit ally)
+        {
+            if (!IsAuthority || ally == null || !ally.IsAlive || !Rounds.Duel.IsActive) return;
+            if (Rounds.Duel.IsDuelist(ally)) return;
+            var fromPos = ally.Position;
+            CancelHeroActiveState(ally, cancelCastWithCooldown: false);
+            SnapHeroToDuelLobby(ally);
+            EmitEvent(ally.Id, SimEventKind.DuelCue, position: fromPos, secondaryId: DuelState.CueTagInReturn);
+        }
+
+        internal bool ExecuteDuelSquashRain(Unit caster, int slot)
+        {
+            if (!IsAuthority) return false;
+            if (!Rounds.Duel.IsFighting || caster == null || (caster.Team != 0 && caster.Team != 1)) return false;
+
+            ConsumeItemCharge(caster, slot, ItemId.DuelSquashRain, 0f);
+            if (caster.Team == 0)
+            {
+                Rounds.Duel.SquashRainRemaining0 = DuelState.SquashRainDuration;
+                Rounds.Duel.SquashRainSpawnTimer0 = 0f;
+                Rounds.Duel.SquashRainOwnerUnitId0 = caster.Id;
+            }
+            else
+            {
+                Rounds.Duel.SquashRainRemaining1 = DuelState.SquashRainDuration;
+                Rounds.Duel.SquashRainSpawnTimer1 = 0f;
+                Rounds.Duel.SquashRainOwnerUnitId1 = caster.Id;
+            }
+            Rounds.Duel.SquashRainRngState ^= unchecked((uint)(Tick * 2654435761L + (caster.Id + 1) * 1013904223L));
+            EmitEvent(caster.Id, SimEventKind.ItemUse, (int)ItemId.DuelSquashRain, position: MapNavGrid.DuelArenaCenter);
+            SpawnDuelSkySquash(caster.Team, caster);
+            return true;
+        }
+
+        /// <summary>
+        /// Purely cosmetic tomato throw from the cavern stands onto the duel arena.
+        /// Consumes 1 charge and emits a one-shot DuelCue with zero damage, zero projectiles,
+        /// zero clashes, zero invisibility break, and zero enemy cast-reaction triggers.
+        /// </summary>
+        internal bool ExecuteDuelTomato(Unit caster, int slot, Vector2 point)
+        {
+            if (!IsAuthority) return false;
+            if (!Rounds.Duel.IsFighting || caster == null || (caster.Team != 0 && caster.Team != 1)) return false;
+
+            var target = ClampPointToDuelArena(point);
+            ConsumeItemCharge(caster, slot, ItemId.DuelTomato, DuelState.TomatoCooldown);
+            EmitEvent(caster.Id, SimEventKind.DuelCue, position: target, secondaryId: DuelState.CueTomatoThrow);
+            return true;
+        }
+
+        static Vector2 ClampPointToDuelArena(Vector2 point)
+        {
+            var center = MapNavGrid.DuelArenaCenter;
+            if (float.IsNaN(point.X) || float.IsNaN(point.Y) || point == default)
+                return center;
+            float rx = Math.Max(1f, MapNavGrid.DuelArenaWalkRadiusX - 120f);
+            float ry = Math.Max(1f, MapNavGrid.DuelArenaWalkRadiusY - 120f);
+            float dx = point.X - center.X;
+            float dy = point.Y - center.Y;
+            float normSq = (dx / rx) * (dx / rx) + (dy / ry) * (dy / ry);
+            if (normSq <= 1f) return point;
+            float inv = 1f / MathF.Sqrt(normSq);
+            return new Vector2(center.X + dx * inv, center.Y + dy * inv);
+        }
+
+        void SpawnDuelSquashSquadForTeam(Unit owner)
+        {
+            if (!IsAuthority || owner == null) return;
+            var center = MapNavGrid.DuelArenaCenter;
+            int count = DuelState.SquashSquadCount;
+            float ringR = DuelState.SquashSquadRingRadius;
+            for (int i = 0; i < count; i++)
+            {
+                float angle = (i / (float)count) * (MathF.PI * 2f);
+                var outward = new Vector2(MathF.Cos(angle), MathF.Sin(angle));
+                var pos = center + outward * ringR;
+                if (Nav != null && Nav.IsLoaded)
+                    pos = Nav.NearestFree(pos, MapNavGrid.ZoneDuel);
+                var squash = SpawnOrReuseStrashilkaUnit(owner, Loadouts.Squash, pos);
+                Face(squash, outward, instant: true);
+                SquashAbility.Of(squash)?.Arm(squash, DuelState.SquashSquadDuration);
+            }
+            EmitEvent(owner.Id, SimEventKind.ItemUse, (int)ItemId.DuelSquashSquad, position: center);
+        }
+
+        void StepDuelSquashRain(float globalDt)
+        {
+            if (!IsAuthority || !Rounds.Duel.IsFighting) return;
+            StepTeamSquashRain(0, globalDt);
+            StepTeamSquashRain(1, globalDt);
+        }
+
+        void StepTeamSquashRain(int team, float globalDt)
+        {
+            float rem = team == 0 ? Rounds.Duel.SquashRainRemaining0 : Rounds.Duel.SquashRainRemaining1;
+            if (rem <= 0f) return;
+
+            rem = rem - globalDt <= Epsilon ? 0f : rem - globalDt;
+            float timer = (team == 0 ? Rounds.Duel.SquashRainSpawnTimer0 : Rounds.Duel.SquashRainSpawnTimer1) + globalDt;
+
+            if (rem > 0f && timer >= DuelState.SquashRainSpawnInterval)
+            {
+                timer -= DuelState.SquashRainSpawnInterval;
+                int ownerId = team == 0 ? Rounds.Duel.SquashRainOwnerUnitId0 : Rounds.Duel.SquashRainOwnerUnitId1;
+                var owner = GetUnit(ownerId) ?? GetUnit(Rounds.Duel.DuelistOf(team));
+                if (owner != null)
+                    SpawnDuelSkySquash(team, owner);
+            }
+
+            if (team == 0)
+            {
+                Rounds.Duel.SquashRainRemaining0 = rem;
+                Rounds.Duel.SquashRainSpawnTimer0 = rem > 0f ? timer : 0f;
+            }
+            else
+            {
+                Rounds.Duel.SquashRainRemaining1 = rem;
+                Rounds.Duel.SquashRainSpawnTimer1 = rem > 0f ? timer : 0f;
+            }
+        }
+
+        void SpawnDuelSkySquash(int team, Unit owner)
+        {
+            var center = MapNavGrid.DuelArenaCenter;
+            var enemy = GetUnit(Rounds.Duel.DuelistOf(1 - team));
+            Vector2 desired;
+            // ~55% of sky squashes drop near the enemy duelist to force constant dodging; ~45% rain across the arena & center zone.
+            if (enemy != null && enemy.IsAlive && Rounds.Duel.NextRainRandom01() < 0.55f)
+            {
+                float angle = Rounds.Duel.NextRainRandom01() * MathF.PI * 2f;
+                float dist = 120f + MathF.Sqrt(Rounds.Duel.NextRainRandom01()) * 620f;
+                desired = enemy.Position + new Vector2(MathF.Cos(angle) * dist, MathF.Sin(angle) * dist);
+            }
+            else
+            {
+                float rx = (MapNavGrid.DuelArenaWalkRadiusX - 360f) * (Rounds.Duel.NextRainRandom01() * 2f - 1f);
+                float ry = (MapNavGrid.DuelArenaWalkRadiusY - 360f) * (Rounds.Duel.NextRainRandom01() * 2f - 1f);
+                desired = center + new Vector2(rx, ry);
+            }
+
+            if (Nav != null && Nav.IsLoaded)
+                desired = Nav.NearestFree(desired, MapNavGrid.ZoneDuel);
+
+            var squash = SpawnOrReuseStrashilkaUnit(owner, Loadouts.Squash, desired);
+            float faceAngle = Rounds.Duel.NextRainRandom01() * MathF.PI * 2f;
+            Face(squash, new Vector2(MathF.Cos(faceAngle), MathF.Sin(faceAngle)), instant: true);
+            SquashAbility.Of(squash)?.ArmFallingFromSky(squash, desired, DuelState.SquashRainFallDuration);
+        }
+
+        internal void StripDuelItems()
+        {
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind != UnitKind.Hero) continue;
+                for (int s = 0; s < u.inventory.Length; s++)
+                    if (ItemCatalog.IsDuelExclusiveItem(u.inventory[s].Id)) u.inventory[s].Clear();
+                ClearDuelItemCooldown(u, ItemId.DuelTagIn);
+                ClearDuelItemCooldown(u, ItemId.DuelSquashRain);
+                ClearDuelItemCooldown(u, ItemId.DuelSquashSquad);
+                ClearDuelItemCooldown(u, ItemId.DuelTomato);
+                if (ItemCatalog.IsDuelExclusiveItem(u.PendingItemId))
+                    u.ClearPendingItem();
+            }
+        }
+
+        static void ClearDuelItemCooldown(Unit u, ItemId id)
+        {
+            if ((int)id < u.itemCooldowns.Length)
+                u.itemCooldowns[(int)id] = 0f;
+        }
+
+        void SnapHeroToDuelLobby(Unit hero)
+        {
+            int slot = 0;
+            int total = 0;
+            for (int i = 0; i < units.Count; i++)
+            {
+                if (!IsRoundHero(units[i]) || units[i].Team != hero.Team) continue;
+                if (units[i].Id < hero.Id) slot++;
+                total++;
+            }
+            float yOffset = (slot - (total - 1) * 0.5f) * 140f;
+            var dest = DuelState.LobbySpawnOriginOf(hero.Team) + new Vector2(0f, yOffset);
+            dest = ClampToDuelLobbyBox(hero.Team, dest);
+            if (Nav != null && Nav.IsLoaded)
+                dest = Nav.NearestFree(dest, MapNavGrid.DuelLobbyZone(hero.Team));
+            dest = FindClearSpace(hero, dest);
+            MasterCore.SnapUnit(this, hero, dest);
+        }
+
+        void SnapDuelistToArena(Unit hero, int team)
+        {
+            var dest = DuelState.ArenaSpawnOf(team);
+            if (Nav != null && Nav.IsLoaded)
+                dest = Nav.NearestFree(dest, MapNavGrid.ZoneDuel);
+            dest = FindClearSpace(hero, dest);
+            MasterCore.SnapUnit(this, hero, dest);
+            Face(hero, new Vector2(team == 1 ? -1f : 1f, 0f), instant: true);
+        }
+
+        void RestoreDuelZoneOverrides()
+        {
+            if (Rounds.Duel.SavedNormalZoneActivationDuration >= 0f)
+            {
+                Rounds.ZoneActivationDuration = Rounds.Duel.SavedNormalZoneActivationDuration;
+                Rounds.Duel.SavedNormalZoneActivationDuration = -1f;
+            }
+            if (Rounds.Duel.SavedNormalZoneRadius > 0f)
+            {
+                Rounds.BaseZoneRadius = Rounds.Duel.SavedNormalZoneRadius;
+                Rounds.Duel.SavedNormalZoneRadius = -1f;
+            }
+        }
+
+        void FinishDuelOnRoundEnd(int winner)
+        {
+            if (!Rounds.Duel.IsActive) return;
+
+            bool wasFighting = Rounds.Duel.IsFighting;
+            int winnerDuelistId = wasFighting && (winner == 0 || winner == 1)
+                ? Rounds.Duel.DuelistOf(winner)
+                : -1;
+
+            // Pay out Pig Merchant bets before EndActive clears them (2× payout on win, 1× refund on draw).
+            if (wasFighting && Rounds.Duel.Bets.Count > 0)
+            {
+                for (int i = 0; i < Rounds.Duel.Bets.Count; i++)
+                {
+                    var bet = Rounds.Duel.Bets[i];
+                    var bettor = GetUnit(bet.UnitId);
+                    if (bettor == null || bet.Amount <= 0) continue;
+                    if (winner == 0 || winner == 1)
+                    {
+                        if (bet.TargetTeam == winner)
+                        {
+                            long payout = (long)bet.Amount * DuelState.BetPayoutMultiplier;
+                            bettor.Gold = (int)Math.Min(int.MaxValue, (long)bettor.Gold + payout);
+                            EmitEvent(bettor.Id, SimEventKind.DuelCue, position: bettor.Position, secondaryId: DuelState.CueBetWon);
+                        }
+                    }
+                    else
+                    {
+                        // Draw: refund original stake.
+                        bettor.Gold = (int)Math.Min(int.MaxValue, (long)bettor.Gold + bet.Amount);
+                    }
+                }
+            }
+
+            RestoreDuelZoneOverrides();
+            StripDuelItems();
+            ClearAllMasterDuelState();
+            Rounds.EventBriefing.ClearActive();
+            Rounds.Duel.EndActive(winnerDuelistId, recordResult: wasFighting);
+
+            if (winnerDuelistId >= 0 && GetUnit(winnerDuelistId) is Unit winnerDuelist)
+                AddTalentCurrency(winnerDuelist, TalentTier.Yellow, 1);
+        }
+
+        internal Vector2 ResolveNearestInCurrentZone(Vector2 origin, Vector2 desired)
+        {
+            if (Nav == null || !Nav.IsLoaded)
+                return Rounds.Duel.IsActive ? ClampBlink(origin, desired) : desired;
+            byte zone = Nav.ZoneId(origin.X, origin.Y);
+            if (zone == MapNavGrid.ZoneOutside)
+                zone = MapNavGrid.ZoneArena;
+            return Nav.NearestFree(desired, zone);
+        }
+    }
+}

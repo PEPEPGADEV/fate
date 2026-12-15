@@ -232,6 +232,7 @@ namespace Fbt.Core.Tests
 
             Assert.AreEqual(1, sim.Rounds.RoundNumber);
             Assert.IsTrue(combo.Active, "HeiCombo must activate immediately in Buy Phase for the current round");
+            Assert.AreEqual(0f, combo.CooldownRemaining, 1e-4f, "HeiCombo 500s cooldown must not start until the blackout round ends");
             Assert.IsTrue(sim.IsNightForced);
             Assert.IsTrue(sim.AreConductivePropsElectrified);
             Assert.IsFalse(sim.IsVisionIsolated(enemy), "HeiCombo must no longer isolate enemy team vision");
@@ -252,8 +253,9 @@ namespace Fbt.Core.Tests
             sim.Dispel(enemy, strong: true, buffs: true, debuffs: true);
             Assert.IsNotNull(HeiBlackoutModifier.Of(enemy), "round blackout debuff must be undispellable");
 
-            // End Round 1 -> Start Round 2 -> Blackout deactivates cleanly, and casting G outside Buy Phase is rejected!
+            // End Round 1 -> Start Round 2 -> Blackout deactivates cleanly, 500s cooldown starts NOW, and casting G outside Buy Phase is rejected!
             sim.EndRound(winner: 0);
+            Assert.AreEqual(combo.Cooldown, combo.CooldownRemaining, 1f, "HeiCombo 500s cooldown must start when the blackout round ends");
             sim.Step();
             Assert.AreEqual(2, sim.Rounds.RoundNumber);
             Assert.IsFalse(combo.Active, "HeiCombo must end when the combo round ends");
@@ -425,9 +427,10 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.HasSightFor(enemyA, closeHeiAlly.Position));
             Assert.IsTrue(sim.IsVisibleTo(closeHeiAlly, enemyA));
 
-            // 6) Hei's own team retains normal un-capped shared vision (1800 u).
+            // 6) Hei gains his passive night vision bonus (+200 u -> 2000 u) during forced night, while allies keep 1800 u shared vision.
             Assert.IsFalse(sim.IsVisionIsolated(hei));
-            Assert.AreEqual(Simulation.HeroVisionRange, sim.GetUnitVision(hei).Radius, 1e-3f);
+            Assert.AreEqual(Simulation.HeroVisionRange + HeiTalents.NightPassiveVisionBonus, sim.GetUnitVision(hei).Radius, 1e-3f);
+            Assert.AreEqual(Simulation.HeroVisionRange, sim.GetUnitVision(closeHeiAlly).Radius, 1e-3f);
             Assert.IsTrue(sim.IsVisibleTo(enemyA, hei), "Hei's team still shares vision via closeHeiAlly");
         }
 
@@ -492,132 +495,116 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Red1_ShadowInfiltration_BuyPhasePicker_CamoFollow_ExitCircularSlash_And700Ms()
+        public void Red1_ContractorJudgment_NightPassiveVision_LightningBar_AndPostRMarkVisionCut()
         {
             var nav = CreateArenaGrid();
             var sim = new Simulation(isAuthority: true, nav: nav);
             sim.StartMatch(new Vector2(-1100f, 0f), new Vector2(1100f, 0f), new Vector2(0f, 0f),
-                startRoundImmediately: false, buyTime: 2.0f);
+                startRoundImmediately: true, buyTime: 0f);
 
-            var hei = sim.Spawn(0, new Vector2(-1100f, 0f), 2000f, 330f, Loadouts.Hei);
-            var enemy = sim.Spawn(1, new Vector2(1100f, 0f), 2000f, 340f, Loadouts.Proto);
-            sim.StartRound();
+            var hei = sim.Spawn(0, new Vector2(-200f, 0f), 2000f, 330f, Loadouts.Hei);
+            var enemy = sim.Spawn(1, new Vector2(120f, 0f), 3000f, 340f, Loadouts.Proto);
+            var enemyAlly = sim.Spawn(1, new Vector2(220f, 0f), 3000f, 340f, Loadouts.Proto);
 
+            // Round 1 is sunset (not night): Hei base vision = 1800.
+            Assert.IsFalse(sim.IsNight);
+            Assert.AreEqual(Simulation.HeroVisionRange, sim.GetUnitVision(hei).Radius, 1e-2f);
+
+            // Round 2 is natural night: Hei gains +200 passive night vision (1800 -> 2000).
+            sim.Rounds.RoundNumber = 2;
+            Assert.IsTrue(sim.IsNight);
+            Assert.AreEqual(Simulation.HeroVisionRange + HeiTalents.NightPassiveVisionBonus, sim.GetUnitVision(hei).Radius, 1e-2f,
+                "Hei must gain passive night vision bonus during night rounds");
+            sim.Rounds.RoundNumber = 1;
+            Assert.IsFalse(sim.IsNight);
+
+            // Unlock Red 1 ContractorJudgment: overhead condition bar visible via ITargetConditionBarAbility.
             Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Red, 1));
-            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ShadowInfiltration));
-
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ContractorJudgment));
             var r = HeiR.Of(hei);
             int rIdx = hei.Abilities.ToList().IndexOf(r);
-            Assert.IsTrue(sim.Rounds.InBuyPhase);
-            Assert.IsTrue(r.UsableInBuyPhaseFor(hei));
-            Assert.IsTrue(r.UsesEnemyHeroPicker(sim, hei));
 
-            // Pick enemy across map in Fog of War during Buy Phase -> plays 0.55 s enter-shadow animation first (still visible, no mark yet)!
-            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, enemy.Id, default)));
-            Assert.IsTrue(r.ShadowEntering, "Red 1 must enter the 0.55s enter-shadow sink phase before vanishing");
-            Assert.IsFalse(r.ShadowActive, "Mark and shadow-hide must not activate until enter-shadow animation completes");
-            Assert.IsFalse(hei.IsHiddenFromMap, "Hei must remain visible on the map during enter-shadow animation");
-            Assert.AreEqual(enemy.Id, r.ShadowHostId);
+            // 0 conditions: full HP, ally nearby (100 u), enemy sees Hei, day/sunset, never targeted before -> 450 u range.
+            Assert.IsTrue(r.TryGetTargetConditionBar(sim, hei, enemy, out var bar0));
+            Assert.AreEqual(5, bar0.MaxCount);
+            Assert.AreEqual(0, bar0.ActiveCount);
+            Assert.AreEqual(450f, r.UnitCastRangeFor(sim, hei, enemy), 1e-3f);
+            Assert.IsFalse(bar0.EmpoweredTier);
+            Assert.IsFalse(bar0.MaxTier);
 
-            // Snapshot round-trip during ShadowEntering preserves entry timer cleanly!
-            var enterMirror = new Simulation(isAuthority: false, nav: nav);
-            var enterSnap = Snapshot(sim);
-            Restore(enterMirror, enterSnap);
-            CollectionAssert.AreEqual(enterSnap, Snapshot(enterMirror));
-            Assert.IsTrue(HeiR.Of(enterMirror.GetUnit(hei.Id)).ShadowEntering);
-            Assert.IsFalse(enterMirror.GetUnit(hei.Id).IsHiddenFromMap);
+            // Targeted R at 0 lightnings -> 20 s CD, finisher-only strike, applies 15 s reveal mark (0% sight cut) & unlocks Condition 5!
+            float hpBefore = enemy.Health;
+            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, enemy.Id, enemy.Position)));
+            Run(sim, 0.85);
+            Assert.IsTrue(r.Vanished);
+            Assert.AreEqual(0, r.StormLightningStacks);
+            Assert.AreEqual(r.StrikeCount, r.StrikesFired, "0-lightning targeted R must skip preliminary 7 strikes");
+            Assert.AreEqual(20.0f, r.CooldownRemaining, 0.15f, "0-lightning targeted R must start 20 s cooldown");
+            // While vanished in R, neither the active target nor bystanders may gain a fake +1 CondUnseen bolt from IsHiddenFromMap!
+            Assert.IsTrue(r.TryGetTargetConditionBar(sim, hei, enemy, out var barDuringStorm0));
+            Assert.AreEqual(0, barDuringStorm0.ActiveCount, "Overhead bar must stay at locked 0 bolts during 0-bolt R storm");
+            Assert.IsTrue(r.TryGetTargetConditionBar(sim, hei, enemyAlly, out var barBystander0));
+            Assert.AreEqual(0, barBystander0.ActiveCount, "Bystander bar must NOT gain fake +1 unseen bolt while Hei is vanished in R");
+            Run(sim, 0.30);
+            Assert.IsFalse(r.Vanished);
+            float expectedFinisher = sim.EstimateHitDamage(hei, enemy, r.RawFinisherDamage(hei), magical: true);
+            Assert.AreEqual(expectedFinisher, hpBefore - enemy.Health, 1.5f, "0-lightning targeted R must deal finisher damage only");
 
-            // Finish enter-shadow sink (0.55 s) -> Hei vanishes from map inside enemy shadow and places ally-only mark!
-            Run(sim, 0.60);
-            Assert.IsFalse(r.ShadowEntering);
-            Assert.IsTrue(r.ShadowActive);
-            Assert.AreEqual(enemy.Id, r.ShadowHostId);
-            Assert.IsTrue(hei.IsHiddenFromMap, "Red 1 shadow must hide Hei from the map inside the chosen enemy");
-            Assert.IsFalse(hei.IsCamouflaged, "Red 1 shadow must use map-hide + ally-only mark rather than optical camouflage");
-            Assert.Less(Vector2.Distance(hei.Position, enemy.Position), 5f);
+            var mark0 = HeiRMarkModifier.Of(enemy, hei);
+            Assert.IsNotNull(mark0, "Targeted R must apply 15 s HeiRMarkModifier after completing");
+            Assert.AreEqual(HeiTalents.RedRMarkDuration, mark0.Remaining, 0.3f);
+            Assert.AreEqual(0, mark0.Stacks);
+            Assert.AreEqual(0f, mark0.VisionReductionPercent, 1e-3f);
+            Assert.IsTrue(mark0.RevealsParentThroughFogToTeam(hei.Team));
+            Assert.IsFalse(mark0.TryGetPersonalTargetVisionMultiplier(hei, out _), "0-stack mark must not restrict enemy sight on Hei");
 
-            // Cannot burst out while still in Buy Phase.
-            Assert.IsFalse(sim.Apply(hei, Order.Cast(rIdx, Vector2.Zero)), "Shadow exit must be blocked during Buy Phase");
-            Assert.IsTrue(r.ShadowActive);
+            // Condition 5 is now permanently active on enemy (+50 range per bolt: 1->500, 2->550, 3->600, 4->global)!
+            Assert.AreEqual(1, r.EvaluateLightningConditions(sim, hei, enemy, out byte mask1));
+            Assert.AreNotEqual(0, mask1 & HeiR.CondPreviouslyTargeted);
+            Assert.AreEqual(500f, r.UnitCastRangeFor(sim, hei, enemy), 1e-3f);
 
-            // Snapshot round-trip preserves ShadowActive!
+            // Test 4-stack targeted R mark: -36% personal vision on Hei (9% * 4) + snapshot round-trip.
+            r.CooldownRemaining = 0f;
+            enemy.Health = enemy.MaxHealth * 0.40f; // Cond 1: < 50% HP -> 2 bolts (550 u)
+            Assert.AreEqual(550f, r.UnitCastRangeFor(sim, hei, enemy), 1e-3f);
+            enemyAlly.Position = new Vector2(-1400f, -1400f); // Cond 2: isolated (> 800 u) -> 3 bolts (600 u)
+            Assert.AreEqual(600f, r.UnitCastRangeFor(sim, hei, enemy), 1e-3f);
+            sim.Rounds.RoundNumber = 2; // Cond 4: night (plus Cond 5 already active = 4 stacks even while seen -> global!)
+            Assert.AreEqual(4, r.EvaluateLightningConditions(sim, hei, enemy, out _));
+            Assert.AreEqual(0f, r.UnitCastRangeFor(sim, hei, enemy), 1e-3f);
+            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, enemy.Id, enemy.Position)));
+            Run(sim, 0.85);
+            Assert.IsTrue(r.ShadowActive, "4-lightning targeted R must enter enemy shadow after 0.8 s cast");
+            Assert.AreEqual(HeiTalents.RedR4ShadowMaxDuration, r.ShadowTotalDuration, 1e-3f);
+            Assert.AreEqual(0f, r.CooldownRemaining, 1e-3f);
+            // Sitting inside enemy's shadow (IsHiddenFromMap) must NOT falsely turn a 4-bolt infiltration into 5 gold bolts!
+            Assert.IsTrue(r.TryGetTargetConditionBar(sim, hei, enemy, out var barShadow4));
+            Assert.AreEqual(4, barShadow4.ActiveCount, "Shadow infiltration bar must show locked 4 bolts, not 5");
+            Assert.IsFalse(barShadow4.MaxTier, "4-bolt shadow infiltration must NOT falsely display 5-bolt MaxTier");
+            Assert.IsTrue(sim.Apply(hei, Order.Cast(rIdx, Vector2.Zero)), "Recasting R must unleash 4-lightning storm from shadow");
+            Run(sim, 1.50);
+            Assert.AreEqual(34.0f - 1.50f, r.CooldownRemaining, 0.35f, "4-lightning targeted R must have 20 + 14 = 34 s cooldown");
+            var mark4 = HeiRMarkModifier.Of(enemy, hei);
+            Assert.IsNotNull(mark4);
+            Assert.AreEqual(4, mark4.Stacks);
+            Assert.AreEqual(36.0f, mark4.VisionReductionPercent, 1e-3f);
+            Assert.IsTrue(mark4.TryGetPersonalTargetVisionMultiplier(hei, out float mult4));
+            Assert.AreEqual(0.64f, mult4, 1e-3f);
+
+            // Enemy's reduced personal sight of Hei = 1800 * 0.64 = 1152 u: at 1400 u enemy cannot see Hei, while still seeing other units!
+            var heiAlly = sim.Spawn(0, new Vector2(1520f, 0f), 2000f, 330f, Loadouts.Proto);
+            enemy.Position = new Vector2(120f, 0f);
+            hei.Position = new Vector2(1520f, 0f); // 1400 u from enemy (> 1152 u, < 1800 u)
+            Assert.IsFalse(sim.IsVisibleTo(hei, enemy), "4-stack mark must cut enemy personal vision on Hei by 36% (1152 u)");
+            Assert.IsTrue(sim.IsVisibleTo(heiAlly, enemy), "4-stack mark must NOT cut enemy vision of other opponents");
+
+            // Snapshot round-trip preserves HeiRMarkModifier & targetedEnemyIds cleanly.
             var mirror = new Simulation(isAuthority: false, nav: nav);
             var snap = Snapshot(sim);
             Restore(mirror, snap);
             CollectionAssert.AreEqual(snap, Snapshot(mirror));
-            Assert.IsTrue(HeiR.Of(mirror.GetUnit(hei.Id)).ShadowActive);
-            Assert.IsTrue(mirror.GetUnit(hei.Id).IsHiddenFromMap);
-
-            // End Buy Phase and have enemy walk away -> hidden Hei tracks enemy position 1:1.
-            Run(sim, 1.6);
-            Assert.IsFalse(sim.Rounds.InBuyPhase);
-            Assert.IsTrue(sim.Apply(enemy, Order.Move(new Vector2(300f, 0f))));
-            Run(sim, 0.8);
-            Assert.Less(Vector2.Distance(hei.Position, enemy.Position), 5f, "Hidden shadow Hei must track moving enemy host 1:1");
-
-            // Press R again aimed away from enemy -> fires 5 rapid R strikes around host (ShadowBursting), THEN exits with AoE burst + ~280 u dash + 700 MS for 1.5s!
-            float hpBefore = enemy.Health;
-            var dashAim = enemy.Position + new Vector2(-450f, 0f);
-            Assert.IsTrue(sim.Apply(hei, Order.Cast(rIdx, dashAim)));
-            Assert.IsFalse(r.ShadowActive);
-            Assert.IsTrue(r.ShadowBursting, "Shadow exit must first execute rapid R strikes around the host");
-            Assert.IsTrue(hei.IsHiddenFromMap, "Hei remains hidden during the rapid R pre-exit strikes");
-
-            // Snapshot round-trip during ShadowBursting preserves state!
-            var burstMirror = new Simulation(isAuthority: false, nav: nav);
-            var burstSnap = Snapshot(sim);
-            Restore(burstMirror, burstSnap);
-            CollectionAssert.AreEqual(burstSnap, Snapshot(burstMirror));
-            Assert.IsTrue(HeiR.Of(burstMirror.GetUnit(hei.Id)).ShadowBursting);
-
-            // Step through the 5 R-cadence strikes (~1.0 s) until the exit dash triggers.
-            int rapidStrikeCues = 0;
-            bool sawDash = false;
-            Vector2 exitOrigin = default;
-            float hpAtDashStart = 0f;
-            for (int t = 0; t < TestTime.Ticks(1.30); t++)
-            {
-                sim.Step();
-                for (int ev = 0; ev < sim.Events.Count; ev++)
-                    if (sim.Events[ev].Tick == sim.Tick && sim.Events[ev].Kind == SimEventKind.AbilityCue
-                        && sim.Events[ev].UnitId == hei.Id && sim.Events[ev].AbilityIndex == rIdx && sim.Events[ev].SecondaryId == HeiR.CueStrike)
-                        rapidStrikeCues++;
-                if (!sawDash && hei.Dash != null)
-                {
-                    sawDash = true;
-                    exitOrigin = hei.Dash.From;
-                    hpAtDashStart = enemy.Health;
-                    Assert.IsFalse(r.ShadowBursting);
-                    Assert.IsFalse(hei.IsHiddenFromMap);
-                    Assert.IsNotNull(HeiShadowExitHasteModifier.Of(hei));
-                    Assert.AreEqual(700f, hei.CurrentMoveSpeed, 1e-2f, "Shadow exit must grant 700 MS");
-                    break;
-                }
-            }
-            Assert.AreEqual(HeiTalents.ShadowExitStrikeCount, rapidStrikeCues, "Must fire 5 rapid R strikes before exiting shadow");
-            Assert.IsTrue(sawDash, "After rapid R strikes, Hei must burst out in a directional dash");
-            Assert.Less(hpAtDashStart, hpBefore, "Rapid R strikes + origin AoE must damage host");
-            Assert.IsTrue(hei.Dash.HitIds.Contains(enemy.Id), "Origin AoE must pre-register hit enemy on exit dash so dash cannot double-hit");
-
-            int dashStrikeHitCues = 0;
-            for (int t = 0; t < TestTime.Ticks(0.25); t++)
-            {
-                sim.Step();
-                for (int ev = 0; ev < sim.Events.Count; ev++)
-                    if (sim.Events[ev].Tick == sim.Tick && sim.Events[ev].Kind == SimEventKind.AbilityCue
-                        && sim.Events[ev].UnitId == hei.Id && sim.Events[ev].AbilityIndex == rIdx
-                        && sim.Events[ev].SecondaryId == HeiR.CueStrikeHit)
-                        dashStrikeHitCues++;
-            }
-            Assert.IsNull(hei.Dash, "Shadow exit dash must finish cleanly within ~0.22s");
-            float dashedDist = Vector2.Distance(exitOrigin, hei.Position);
-            Assert.Greater(dashedDist, 220f, "Hei must dash cleanly ~280 u along cursor direction");
-            Assert.Less(dashedDist, 330f, "Hei must stay close to the target rather than overshooting far away");
-            Assert.AreEqual(0, dashStrikeHitCues, "Origin AoE + dash must never double-hit the same enemy");
-            Assert.IsTrue(enemy.IsStunned, "Shadow exit must stun struck enemies");
-
-            Run(sim, 1.35);
-            Assert.IsNull(HeiShadowExitHasteModifier.Of(hei), "700 MS buff must expire after 1.5s");
+            Assert.IsNotNull(HeiRMarkModifier.Of(mirror.GetUnit(enemy.Id)));
+            Assert.IsTrue(HeiR.Of(mirror.GetUnit(hei.Id)).HasTargetedEnemyBefore(enemy.Id));
         }
 
         [Test]
@@ -648,15 +635,14 @@ namespace Fbt.Core.Tests
             Assert.Greater(hei.Position.X, 150f, "Hei must pull himself toward teammate");
             Run(sim, 1.5); // land cleanly
 
-            // 2) Direct ENEMY grapple must be rejected; grappling an ALLY through an enemy snatches them mid-flight -> 4 slashes -> SS slam!
+            // 2) Direct ENEMY grapple is accepted (snatching the enemy directly); grappling an ALLY through an enemy ALSO snatches them mid-flight -> 4 slashes -> SS slam!
             w.RefillCharges(hei);
             hei.Position = new Vector2(-240f, -120f);
             enemy.Position = new Vector2(120f, -120f);
             ally.Position = new Vector2(-1200f, -1200f);
-            Assert.IsFalse(sim.Apply(hei, Order.CastOn(1, enemy.Id, enemy.Position)),
-                "Red 2 W must reject an enemy hero as a direct grapple target");
-            Assert.AreEqual(-1, w.AnchorUnitId);
-            Assert.AreEqual(HeiGrappleState.Idle, w.State);
+            Assert.IsTrue(w.ResolveUnitAnchor(sim, hei, enemy.Position, enemy.Id, out int directEnemyId, out _, out _),
+                "Red 2 W must accept a visible enemy hero as a direct grapple target");
+            Assert.AreEqual(enemy.Id, directEnemyId);
 
             ally.Position = new Vector2(520f, -120f);
             Assert.IsTrue(sim.Apply(hei, Order.CastOn(1, ally.Id, ally.Position)),
@@ -720,7 +706,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void SoloMode_WithoutBuyPhase_AllowsHeiGCombo_AndRed1RShadow()
+        public void SoloMode_WithoutBuyPhase_AllowsHeiGCombo_AndRed1RGlobalRangeAt4Lightnings()
         {
             var nav = CreateArenaGrid(addBuilding: false);
             var sim = new Simulation(isAuthority: true, nav: nav);
@@ -736,9 +722,9 @@ namespace Fbt.Core.Tests
             var enemy = sim.Spawn(1, new Vector2(500f, 0f), 2000f, 330f, Loadouts.Proto);
             Assert.IsTrue(sim.GiveHeroRelic(hei));
             Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Red, 1));
-            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ShadowInfiltration));
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ContractorJudgment));
 
-            // 1) G Combo works immediately in solo mode without Buy Phase, runs until round end, and enters 500 s cooldown.
+            // 1) G Combo works immediately in solo mode without Buy Phase, forces night, and gives Hei +200 night vision!
             var combo = HeiCombo.Of(hei);
             Assert.AreEqual(500f, combo.Cooldown, 1e-3f);
             int gIdx = hei.Abilities.ToList().IndexOf(combo);
@@ -746,26 +732,28 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(hei, Order.Cast(gIdx, Vector2.Zero)));
             Run(sim, 0.50);
             Assert.IsTrue(combo.Active);
+            Assert.IsTrue(sim.IsNight, "G Combo blackout must count as night for Hei night vision and Red R Condition 4");
+            Assert.AreEqual(Simulation.HeroVisionRange + HeiTalents.NightPassiveVisionBonus, sim.GetUnitVision(hei).Radius, 1e-2f);
             Assert.AreEqual(0f, combo.SandboxRemaining, 1e-3f);
             Assert.Greater(combo.CooldownRemaining, 495f);
-            Assert.IsFalse(combo.IsExhausted(sim, hei));
 
-            // 2) Outside Buy Phase (incl. solo), Red 1 R casts directly on a visible enemy hero while Hei is outside enemy 900 vision & capture zone.
-            hei.Position = new Vector2(-700f, 0f);
+            // 2) With 4 lightning stacks (<50% HP + isolated + unseen outside 900 u enemy blackout sight + night), Red 1 R casts globally!
+            hei.Position = new Vector2(-1100f, 0f);
+            enemy.Position = new Vector2(600f, 0f);
+            enemy.Health = enemy.MaxHealth * 0.40f;
             var r = HeiR.Of(hei);
             int rIdx = hei.Abilities.ToList().IndexOf(r);
-            Assert.IsFalse(r.UsesEnemyHeroPicker(sim, hei));
-            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, enemy.Id, enemy.Position)));
-            Assert.IsTrue(r.ShadowEntering && !r.ShadowActive);
-            Run(sim, 0.60);
-            Assert.IsTrue(r.ShadowActive && r.ShadowHostId == enemy.Id);
+            Assert.AreEqual(4, r.EvaluateLightningConditions(sim, hei, enemy, out _));
+            Assert.AreEqual(0f, r.UnitCastRangeFor(sim, hei, enemy), 1e-3f, "4+ lightning stacks must remove targeted R cast range limit");
+
             float hpBefore = enemy.Health;
-            Assert.IsTrue(sim.Apply(hei, Order.Cast(rIdx, enemy.Position + new Vector2(-400f, 0f))));
-            Assert.IsTrue(!r.ShadowActive && r.ShadowBursting);
-            Run(sim, 1.10);
-            Assert.IsFalse(r.ShadowBursting || hei.IsHiddenFromMap);
-            Assert.AreEqual(700f, hei.CurrentMoveSpeed, 1e-2f);
-            Run(sim, 0.25);
+            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, enemy.Id, enemy.Position)));
+            Assert.AreSame(r, hei.Casting, "4-stack targeted R must begin casting immediately from 1700 u away without walking in");
+            Run(sim, 0.85);
+            Assert.IsTrue(r.ShadowActive, "4-stack targeted R must enter enemy shadow after 0.8 s cast");
+            Assert.IsTrue(sim.Apply(hei, Order.Cast(rIdx, Vector2.Zero)));
+            Run(sim, 1.50);
+            Assert.IsFalse(r.Vanished);
             Assert.Less(enemy.Health, hpBefore);
 
             // 3) Solo blackout persists past 30 s until round reset.

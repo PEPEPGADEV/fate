@@ -25,6 +25,7 @@ namespace Fbt.View
         internal float NormalFov => normalFov;
         Vector3 cinematicPosition;
         bool wasCinematic, wasVespaSide, wasFirstPerson;
+        float sideExitRevealZoom, sideExitRevealFov;
         float fpYaw, fpPitch;
         Vector3 fpEntryPos;
         Quaternion fpEntryRot;
@@ -50,6 +51,9 @@ namespace Fbt.View
         internal Vector3 FocusPosition => focusPosition;
         bool hasInitializedFocus;
         bool panDrag;
+        byte lastOwnZone = Fbt.Core.MapNavGrid.ZoneOutside;
+        Fbt.Core.DuelPhase lastDuelPhase = Fbt.Core.DuelPhase.Inactive;
+        bool lastOwnIntruding;
         internal const int MinDistancePercent = GameSettings.MinCameraDistance;
         internal const int MaxDistancePercent = GameSettings.MaxCameraDistance;
 
@@ -158,6 +162,8 @@ namespace Fbt.View
                 FirstPersonMouseDelta = Vector2.zero;
                 hasSmoothedFocus = false;
                 hasInitializedFocus = false;
+                lastOwnZone = Fbt.Core.MapNavGrid.ZoneOutside;
+                lastDuelPhase = Fbt.Core.DuelPhase.Inactive;
                 velocity = Vector3.zero;
                 zoomVelocity = 0f;
                 flightZoom = 0f;
@@ -182,9 +188,15 @@ namespace Fbt.View
             bool uiBlocking = hud != null && (hud.LobbyBlocking || hud.SuppressCombatInput);
 
             var own = units.Own;
+            var duelistFocus = units.DuelistFocusTransform;
+            var focusTarget = duelistFocus ?? own;
             bool hasWorld = units.HasWorld;
             if (own == null && !hasWorld)
+            {
                 hasInitializedFocus = false;
+                lastOwnZone = Fbt.Core.MapNavGrid.ZoneOutside;
+                lastDuelPhase = Fbt.Core.DuelPhase.Inactive;
+            }
 
             bool centerHeld = false;
             bool localConsumedWheel = false;
@@ -203,7 +215,7 @@ namespace Fbt.View
                 if (centerBind.WasPressedThisFrame(kb, mouse))
                 {
                     if (centerBind.UsesWheel) localConsumedWheel = true;
-                    if (own != null) CenterOn(own.position);
+                    if (focusTarget != null) CenterOn(focusTarget.position);
                 }
             }
 
@@ -313,14 +325,87 @@ namespace Fbt.View
                     DistancePercent = Mathf.RoundToInt(DistancePercent * Mathf.Pow(1f - ZoomPerNotch, Mathf.Sign(scroll)));
             }
 
-            bool follow = own != null && (settings.CameraLock || centerHeld || combo?.Active == true || units.ActiveSideCamera.Active || units.RouteCamera.HasValue);
+            bool follow = focusTarget != null && (settings.CameraLock || centerHeld || combo?.Active == true || units.ActiveSideCamera.Active || units.RouteCamera.HasValue);
 
             bool snapInitial = false;
-            if (own != null && !hasInitializedFocus)
+            if (focusTarget != null && !hasInitializedFocus)
             {
-                focusPosition = own.position;
+                focusPosition = focusTarget.position;
                 hasInitializedFocus = true;
                 snapInitial = true;
+            }
+            var curWorld = units.ActiveWorld;
+            var ownCoreUnit = units.ActiveOwnUnit;
+            var curDuelPhase = curWorld != null && curWorld.Rounds.Enabled
+                ? curWorld.Rounds.Duel.Phase
+                : Fbt.Core.DuelPhase.Inactive;
+            MapWorld.DuelArenaOnlyCamera = curWorld != null && curWorld.Rounds.Enabled
+                && (curDuelPhase == Fbt.Core.DuelPhase.Intro || curDuelPhase == Fbt.Core.DuelPhase.Fighting)
+                && ownCoreUnit != null && curWorld.Rounds.Duel.IsDuelist(ownCoreUnit);
+            if (curDuelPhase != lastDuelPhase)
+            {
+                var prevDuelPhase = lastDuelPhase;
+                lastDuelPhase = curDuelPhase;
+                if (curDuelPhase == Fbt.Core.DuelPhase.Intro || curDuelPhase == Fbt.Core.DuelPhase.Fighting)
+                {
+                    if (MapWorld.Current != null) MapWorld.Current.ShowZone(MapWorld.DuelZone);
+                    if (prevDuelPhase != Fbt.Core.DuelPhase.Intro || curDuelPhase == Fbt.Core.DuelPhase.Intro)
+                    {
+                        if (focusTarget != null)
+                            focusPosition = focusTarget.position;
+                        else
+                            focusPosition = WorldScale.ToWorld(Fbt.Core.MapNavGrid.DuelArenaCenter);
+                        hasInitializedFocus = true;
+                        snapInitial = true;
+                    }
+                }
+                else if (curDuelPhase == Fbt.Core.DuelPhase.Selection)
+                {
+                    if (MapWorld.Current != null) MapWorld.Current.ShowZone(MapWorld.DuelZone);
+                    if (own != null) focusPosition = own.position;
+                    else focusPosition = WorldScale.ToWorld(Fbt.Core.MapNavGrid.DuelArenaCenter);
+                    hasInitializedFocus = true;
+                    snapInitial = true;
+                }
+                else if (prevDuelPhase != Fbt.Core.DuelPhase.Inactive && own != null)
+                {
+                    focusPosition = own.position;
+                    snapInitial = true;
+                }
+            }
+            bool curIntruding = ownCoreUnit != null && Fbt.Core.DuelIntrusionModifier.Of(ownCoreUnit) != null;
+            if (curIntruding != lastOwnIntruding)
+            {
+                lastOwnIntruding = curIntruding;
+                if (curIntruding && own != null)
+                {
+                    focusPosition = own.position;
+                    snapInitial = true;
+                }
+                else if (!curIntruding && focusTarget != null && curDuelPhase == Fbt.Core.DuelPhase.Fighting)
+                {
+                    focusPosition = focusTarget.position;
+                    snapInitial = true;
+                }
+            }
+            if (own != null && MapWorld.Current != null && MapWorld.Current.Nav.IsLoaded)
+            {
+                var ownSim = WorldScale.ToSim(own.position);
+                byte curZone = MapWorld.Current.Nav.ZoneId(ownSim.X, ownSim.Y);
+                if (curZone != Fbt.Core.MapNavGrid.ZoneOutside)
+                {
+                    if (lastOwnZone != Fbt.Core.MapNavGrid.ZoneOutside && curZone != lastOwnZone)
+                    {
+                        MapWorld.Current.ShowZone(MapWorld.ZoneNameForId(curZone));
+                        focusPosition = focusTarget != null ? focusTarget.position : own.position;
+                        snapInitial = true;
+                    }
+                    lastOwnZone = curZone;
+                }
+            }
+            else if (own == null)
+            {
+                lastOwnZone = Fbt.Core.MapNavGrid.ZoneOutside;
             }
 
             float camDt = Time.unscaledDeltaTime;
@@ -353,9 +438,9 @@ namespace Fbt.View
                 panDrag = false;
             }
 
-            if (own != null && follow)
+            if (focusTarget != null && follow)
             {
-                focusPosition = units.RouteCamera ?? own.position;
+                focusPosition = units.RouteCamera ?? focusTarget.position;
             }
             else if (!uiBlocking && (own != null || hasWorld))
             {
@@ -386,10 +471,21 @@ namespace Fbt.View
                 Quaternion targetRot = lookDir.sqrMagnitude > 1e-4f
                     ? Quaternion.LookRotation(lookDir.normalized, Vector3.up)
                     : transform.rotation;
+                if (Mathf.Abs(sc.Roll) > 0.001f)
+                    targetRot *= Quaternion.AngleAxis(sc.Roll, Vector3.forward);
                 transform.rotation = (sc.SnapOnEnter || sc.SnapImmediate)
                     ? targetRot
                     : Quaternion.Slerp(transform.rotation, targetRot, alpha);
                 baseRotation = transform.rotation;
+                if (cam != null)
+                {
+                    float targetFov = sc.Fov > 1f ? sc.Fov : normalFov;
+                    cam.fieldOfView = (sc.SnapOnEnter || sc.SnapImmediate)
+                        ? targetFov
+                        : Mathf.Lerp(cam.fieldOfView, targetFov, alpha);
+                }
+                sideExitRevealZoom = sc.ExitRevealZoom;
+                sideExitRevealFov = sc.ExitRevealFov;
                 hasSmoothedFocus = false;
 
                 float sideShakeDt = VfxPlayer.Paused ? 0f : Time.deltaTime * ViewClock.OwnTimeScale;
@@ -412,7 +508,23 @@ namespace Fbt.View
                     MapWorld.Current.UpdateView(transform.position, sc.LookTarget, own != null, sideDt);
                 return;
             }
-            wasVespaSide = false;
+            bool justExitedSideReveal = false;
+            float exitRevealZoom = 0f;
+            if (wasVespaSide)
+            {
+                wasVespaSide = false;
+                if (sideExitRevealZoom > 0.05f)
+                {
+                    justExitedSideReveal = true;
+                    exitRevealZoom = sideExitRevealZoom;
+                    var ne = normalRotation.eulerAngles;
+                    baseRotation = Quaternion.Euler(Mathf.Max(22f, ne.x - 18f), ne.y, 0f);
+                    if (cam != null && sideExitRevealFov > 1f)
+                        cam.fieldOfView = sideExitRevealFov;
+                }
+                sideExitRevealZoom = 0f;
+                sideExitRevealFov = 0f;
+            }
 
             bool cinematic = combo?.Stage >= Fbt.Core.ThunderComboStage.Cinematic;
             if (cinematic)
@@ -420,7 +532,22 @@ namespace Fbt.View
                 if (!wasCinematic) { cinematicPosition = transform.position; cinematicRotation = transform.rotation; }
                 float distance = Fbt.Core.ZenitsuCombo.CameraDistance * WorldScale.MetersPerUnit;
                 Vector3 targetPos = Vector3.up * distance;
-                if (MapWorld.Current != null && MapWorld.Current.Metadata != null)
+                if (curDuelPhase == Fbt.Core.DuelPhase.Fighting)
+                {
+                    var walk = MapWorld.DuelArenaOnlyWalkBounds;
+                    float halfW = walk.width * 0.5f * WorldScale.MetersPerUnit;
+                    float halfH = walk.height * 0.5f * WorldScale.MetersPerUnit;
+                    if (cam != null)
+                    {
+                        float tanHalfFov = Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+                        float neededY = Mathf.Max(halfH / tanHalfFov, halfW / (tanHalfFov * Mathf.Max(0.1f, cam.aspect)));
+                        distance = Mathf.Max(distance, neededY * 1.08f);
+                    }
+                    var c = walk.center;
+                    float groundY = WorldScale.GroundY(c.x * WorldScale.MetersPerUnit, c.y * WorldScale.MetersPerUnit);
+                    targetPos = new Vector3(c.x * WorldScale.MetersPerUnit, groundY + distance, c.y * WorldScale.MetersPerUnit);
+                }
+                else if (MapWorld.Current != null && MapWorld.Current.Metadata != null)
                 {
                     Rect walk = MapWorld.Current.Metadata.WalkBounds;
                     string zone = MapWorld.Current.ShownZone;
@@ -429,6 +556,8 @@ namespace Fbt.View
                         foreach (var z in MapWorld.Current.Metadata.Zones)
                             if (z.Name == zone && z.WalkBounds.width > 0f) { walk = z.WalkBounds; break; }
                     }
+                    if (zone == MapWorld.DuelZone)
+                        walk = MapWorld.DuelArenaOnlyCamera ? MapWorld.DuelArenaOnlyWalkBounds : MapWorld.DuelZoneWalkBounds;
                     if (walk.width > 0f && walk.height > 0f)
                     {
                         float halfW = walk.width * 0.5f * WorldScale.MetersPerUnit;
@@ -461,13 +590,23 @@ namespace Fbt.View
             }
             wasCinematic = false;
             float smooth = settings.CameraSmoothTime;
+            float rotRate = smooth > 0.0001f ? 1f - Mathf.Exp(-camDt / Mathf.Max(smooth, 0.14f)) : 1f;
             baseRotation = smooth > 0.0001f
-                ? Quaternion.Slerp(baseRotation, normalRotation, 1f - Mathf.Exp(-camDt / smooth))
+                ? Quaternion.Slerp(baseRotation, normalRotation, rotRate)
                 : normalRotation;
             transform.rotation = baseRotation * disorientRoll;
+            if (cam != null && Mathf.Abs(cam.fieldOfView - normalFov) > 0.02f)
+                cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, normalFov, 1f - Mathf.Exp(-5.5f * camDt));
             if (MapWorld.Current != null)
             {
                 focusPosition = MapWorld.Current.ClampFocus(focusPosition);
+            }
+            else if (curDuelPhase != Fbt.Core.DuelPhase.Inactive)
+            {
+                var walk = MapWorld.DuelArenaOnlyCamera ? MapWorld.DuelArenaOnlyWalkBounds : MapWorld.DuelZoneWalkBounds;
+                float s = WorldScale.MetersPerUnit;
+                focusPosition.x = Mathf.Clamp(focusPosition.x, walk.xMin * s, walk.xMax * s);
+                focusPosition.z = Mathf.Clamp(focusPosition.z, walk.yMin * s, walk.yMax * s);
             }
             else
             {
@@ -490,7 +629,15 @@ namespace Fbt.View
             renderFocus += flightLead;
             renderFocus.y = WorldScale.GroundY(renderFocus.x, renderFocus.z);
             float targetZoom = DistancePercent / 100f + flightZoom;
-            if (snapInitial || !hasSmoothedFocus || units.RouteCamera.HasValue || smooth <= 0.0001f || panDrag)
+            if (justExitedSideReveal)
+            {
+                smoothedFocus = renderFocus;
+                velocity = Vector3.zero;
+                smoothedZoom = targetZoom * exitRevealZoom;
+                zoomVelocity = 0f;
+                hasSmoothedFocus = true;
+            }
+            else if (snapInitial || !hasSmoothedFocus || units.RouteCamera.HasValue || smooth <= 0.0001f || panDrag)
             {
                 smoothedFocus = renderFocus;
                 velocity = Vector3.zero;
@@ -508,7 +655,8 @@ namespace Fbt.View
             else
             {
                 smoothedFocus = Vector3.SmoothDamp(smoothedFocus, renderFocus, ref velocity, smooth, Mathf.Infinity, camDt);
-                smoothedZoom = Mathf.SmoothDamp(smoothedZoom, targetZoom, ref zoomVelocity, smooth, Mathf.Infinity, camDt);
+                float zoomSmooth = Mathf.Abs(smoothedZoom - targetZoom) > 0.15f ? Mathf.Max(smooth, 0.22f) : smooth;
+                smoothedZoom = Mathf.SmoothDamp(smoothedZoom, targetZoom, ref zoomVelocity, zoomSmooth, Mathf.Infinity, camDt);
             }
             basePosition = smoothedFocus + offset * smoothedZoom;
             float shakeDt = VfxPlayer.Paused ? 0f : Time.deltaTime * ViewClock.OwnTimeScale;

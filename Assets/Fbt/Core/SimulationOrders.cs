@@ -34,7 +34,7 @@ namespace Fbt.Core
                 && !unit.HasActionBlocker && CanCancelDashOnCast(unit));
 
         bool IsMasterWithDeadHero(Unit unit) =>
-            unit.Kind == UnitKind.Master && GetHero(unit) is Unit h && !h.IsAlive;
+            unit.Kind == UnitKind.Master && (GetMasterTargetHero(unit) is not Unit h || !h.IsAlive);
 
         public bool ToggleAbilityMode(Unit unit, int abilityIndex)
         {
@@ -68,19 +68,36 @@ namespace Fbt.Core
             return false;
         }
 
+        /// <summary>True when an intruding ally (via Tag-In item) attempts to use their hero Combo (G), which is forbidden during 3 s intrusion.</summary>
+        public bool IsAbilityBlockedByDuelIntrusion(Unit unit, Ability ability) =>
+            ability != null && ability.IsCombo && unit != null && DuelIntrusionModifier.Of(unit) != null;
+
         public bool Apply(Unit unit, Order order)
         {
-            if (Paused || unit == null || !IsFinite(order.Point) || !float.IsFinite(order.Angle)) return false;
+            if (IsSimulationPaused || unit == null || !IsFinite(order.Point) || !float.IsFinite(order.Angle)) return false;
             if (order.Kind == OrderKind.UseItem)
-                return UseItem(unit.Kind == UnitKind.Hero ? unit : GetHero(unit), order.AbilityIndex, order.Point, order.TargetUnitId);
+            {
+                if (Rounds.Duel.IsPreFight) return false;
+                var itemHero = unit.Kind == UnitKind.Hero ? unit : GetHero(unit);
+                if (IsBenchedInDuel(itemHero))
+                {
+                    if (order.AbilityIndex < 0 || order.AbilityIndex >= ItemCatalog.MainSlotCount
+                        || !ItemCatalog.IsDuelExclusiveItem(itemHero.inventory[order.AbilityIndex].Id))
+                        return false;
+                }
+                return UseItem(itemHero, order.AbilityIndex, order.Point, order.TargetUnitId);
+            }
             if (order.ForMaster && unit.Kind == UnitKind.Hero)
             {
+                if (Rounds.Duel.IsPreFight) return false;
                 var master = GetMaster(unit);
                 if (master == null) return false;
                 master.ViewLag = unit.ViewLag;
                 unit = master;
                 order = order.WithMaster(false);
             }
+            if (Rounds.Duel.IsPreFight && unit.Kind == UnitKind.Master) return false;
+            if (Rounds.Duel.IsIntro && order.Kind != OrderKind.Stop) return false;
             if (order.Kind == OrderKind.Aim)
                 return IssueCastAim(unit, order.Point);
             if (order.Kind == OrderKind.WeaponSwitch)
@@ -141,7 +158,7 @@ namespace Fbt.Core
                         facingAngle: order.Angle,
                         jumpRequested: order.RequestsJump);
                 case OrderKind.AttackMove:
-                    if (IsMasterWithDeadHero(unit)) return false;
+                    if (Rounds.Duel.IsPreFight || IsMasterWithDeadHero(unit) || IsBenchedInDuel(unit)) return false;
                     if (!OrderCancelsCurrentAction(unit, null, allowCancel) && CanBufferOrder(unit))
                     {
                         unit.BufferOrder(order);
@@ -154,10 +171,13 @@ namespace Fbt.Core
                         return IssueAttackTarget(unit, attackTarget, allowCancel);
                     return IssueAttackMove(unit, order.Point, allowCancel);
                 case OrderKind.Cast:
+                    if (IsBenchedInDuel(unit)) return false;
                     if (order.AbilityIndex < 0 || order.AbilityIndex >= unit.abilities.Count) return false;
                     if (order.TargetUnitId < -1 || (order.TargetUnitId >= 0 && GetUnit(order.TargetUnitId) == null)) return false;
                     var slotAbility = unit.abilities[order.AbilityIndex];
                     var activeAbility = ActiveForm(unit, order.AbilityIndex);
+                    if (Rounds.Duel.IsPreFight) return false;
+                    if (IsAbilityBlockedByDuelIntrusion(unit, activeAbility)) return false;
                     if (Rounds.InBuyPhase && !activeAbility.UsableInBuyPhaseFor(unit)) return false;
                     if (activeAbility.IsPassiveFor(unit)) return false;
                     return IssueCastInternal(unit, activeAbility,
@@ -166,7 +186,7 @@ namespace Fbt.Core
                         rawOrder: order,
                         allowCancel: allowCancel);
                 case OrderKind.ReleaseCast:
-                    if (Rounds.InBuyPhase) return false;
+                    if (Rounds.InBuyPhase || Rounds.Duel.IsPreFight || IsBenchedInDuel(unit)) return false;
                     if (order.AbilityIndex < 0 || order.AbilityIndex >= unit.abilities.Count) return false;
                     var releaseAbility = ActiveForm(unit, order.AbilityIndex);
                     if (unit.Casting != releaseAbility) return false;
@@ -174,7 +194,7 @@ namespace Fbt.Core
                         return releaseAbility.TryInterceptCast(this, unit, CastTarget.At(order.Point), out bool releaseHandled)
                             && releaseHandled;
                 case OrderKind.Interact:
-                    if (Rounds.InBuyPhase || IsMasterWithDeadHero(unit)) return false;
+                    if (Rounds.InBuyPhase || Rounds.Duel.IsPreFight || IsMasterWithDeadHero(unit) || IsBenchedInDuel(unit)) return false;
                     for (int i = 0; i < unit.abilities.Count; i++)
                         if (unit.abilities[i] is IGroundZoneInteractAbility zone)
                         {
@@ -391,7 +411,19 @@ namespace Fbt.Core
             unit.AttackSwingRemaining = 0f;
             unit.ClearPendingItem();
             unit.ClearPendingCast();
-            if (Rounds.InBuyPhase && (unit.Team == 0 || unit.Team == 1))
+            if (Rounds.Duel.IsSelection && (unit.Team == 0 || unit.Team == 1))
+            {
+                point = ClampToDuelLobbyBox(unit.Team, point);
+                if (Nav != null && Nav.IsLoaded)
+                    point = Nav.NearestFree(point, MapNavGrid.DuelLobbyZone(unit.Team));
+            }
+            else if (IsBenchedInDuel(unit))
+            {
+                point = ClampToDuelLobbyBox(unit.Team, point);
+                if (Nav != null && Nav.IsLoaded)
+                    point = Nav.NearestFree(point, MapNavGrid.DuelLobbyZone(unit.Team));
+            }
+            else if (Rounds.InBuyPhase && (unit.Team == 0 || unit.Team == 1))
             {
                 var spawn = Rounds.SpawnOf(unit.Team);
                 float maxRadius = RoundState.BaseShopRadius - 40f;
@@ -399,6 +431,11 @@ namespace Fbt.Core
                     point = spawn + buyDir * maxRadius;
                 if (Nav != null && Nav.IsLoaded)
                     point = Nav.NearestFree(point, MapNavGrid.ZoneArena);
+            }
+            else if (Rounds.Duel.IsFighting && (Nav == null || !Nav.IsLoaded)
+                && (Rounds.Duel.IsDuelist(unit) || DuelIntrusionModifier.Of(unit) != null || unit.Kind == UnitKind.Master))
+            {
+                point = ClampBlink(unit.Position, point);
             }
             bool directMasterFpsMove = hasFacingAngle
                 && unit.Kind == UnitKind.Master
@@ -503,7 +540,8 @@ namespace Fbt.Core
 
         bool IssueCastInternal(Unit unit, Ability ability, CastTarget target, bool bufferOnBusy, Order rawOrder, bool allowCancel = true)
         {
-            if (Paused || (Rounds.InBuyPhase && !ability.UsableInBuyPhaseFor(unit))) return false;
+            if (IsSimulationPaused || Rounds.Duel.IsPreFight || IsBenchedInDuel(unit)
+                || (Rounds.InBuyPhase && !ability.UsableInBuyPhaseFor(unit))) return false;
             if (!unit.HasAbility(ability) || ability.IsPassiveFor(unit) || !ability.CanTarget(this, unit, target) || unit.IsSilenced) return false;
             var picker = ability as IEnemyHeroPickerAbility;
             bool enemyPickerPick = picker != null && picker.UsesEnemyHeroPicker(this, unit);
@@ -520,9 +558,20 @@ namespace Fbt.Core
             }
             if (ability is MasterAbilityBase bypass && bypass.BypassesMasterBusy)
             {
-                if (unit.HasActionBlocker || !unit.IsAlive || unit.IsStunned || !ability.IsReady || !ability.CanCast(this, unit))
+                if (unit.HasActionBlocker || !unit.IsAlive || unit.IsStunned || !ability.IsReadyFor(this, unit) || !ability.CanCast(this, unit))
                     return false;
-                MasterCore.SpendMana(unit, bypass.ManaCost(unit), Wtf);
+                float bypassRange = ability.UnitCastRangeFor(this, unit, target.Unit);
+                if ((ability.RequiresUnitTargetFor(unit) || ability.AllowsOptionalUnitTarget(unit)) && target.Unit != null && bypassRange > 0f)
+                {
+                    var bypassOrigin = ability.CenterRangeOnOwnerHero
+                        && (unit.Kind == UnitKind.Master ? GetMasterTargetHero(unit) : GetHero(unit)) is Unit bypassHero
+                        ? bypassHero.Position
+                        : unit.Position;
+                    if (Vector2.DistanceSquared(bypassOrigin, SeenPosition(unit, target.Unit)) > bypassRange * bypassRange)
+                        return false;
+                }
+                MasterCore.SpendMana(unit, bypass.EffectiveManaCost(this, unit), Wtf);
+                NotifyDuelMasterAbilityUsed(unit, bypass);
                 if (!bypass.IsCommonSeal)
                 {
                     for (int i = unit.modifiers.Count - 1; i >= 0; i--)
@@ -545,7 +594,7 @@ namespace Fbt.Core
             using (BeginAbilityDamageScope(unit, ability))
                 if (ability.TryInterceptCast(this, unit, target, out bool handled)) return handled;
             if (unit.HasModifierActionBlocker) return false;
-            bool canCast = ability.IsReady && ability.CanCast(this, unit);
+            bool canCast = ability.IsReadyFor(this, unit) && ability.CanCast(this, unit);
             if (canCast && unit.IsAlive && !unit.IsStunned && unit.LockRemaining <= 0f && !unit.HasActionBlocker)
             {
                 if (allowCancel)
@@ -577,12 +626,18 @@ namespace Fbt.Core
                 }
                 return false;
             }
-            if (!ability.IsReady || !ability.CanCast(this, unit)) return false;
+            if (!ability.IsReadyFor(this, unit) || !ability.CanCast(this, unit)) return false;
 
-            float castRange = ability.UnitCastRangeFor(unit);
+            float castRange = ability.UnitCastRangeFor(this, unit, target.Unit);
+            Vector2 rangeOrigin = ability.CenterRangeOnOwnerHero
+                && (unit.Kind == UnitKind.Master ? GetMasterTargetHero(unit) : GetHero(unit)) is Unit ownerHero
+                ? ownerHero.Position
+                : unit.Position;
             if ((ability.RequiresUnitTargetFor(unit) || ability.AllowsOptionalUnitTarget(unit)) && target.Unit != null && castRange > 0f
-                && Vector2.DistanceSquared(unit.Position, SeenPosition(unit, target.Unit)) > castRange * castRange)
+                && Vector2.DistanceSquared(rangeOrigin, SeenPosition(unit, target.Unit)) > castRange * castRange)
             {
+                if (unit.Kind == UnitKind.Master && (unit.MasterState != MasterState.Active || ability.CenterRangeOnOwnerHero))
+                    return false;
                 int abilityIndex = unit.abilities.IndexOf(ability);
                 if (IssueMove(unit, target.Unit.Position) && unit.MoveTarget.HasValue)
                 {
@@ -594,7 +649,10 @@ namespace Fbt.Core
             }
 
             if (ability is MasterAbilityBase masterAbility)
-                MasterCore.SpendMana(unit, masterAbility.ManaCost(unit), Wtf);
+            {
+                MasterCore.SpendMana(unit, masterAbility.EffectiveManaCost(this, unit), Wtf);
+                NotifyDuelMasterAbilityUsed(unit, masterAbility);
+            }
 
             // Lua modifier_custom_invisible: starting a cast breaks invisibility unless the ability preserves stealth.
             if (ability.BreaksInvisibilityOnCast)
@@ -741,8 +799,12 @@ namespace Fbt.Core
                     return false;
                 }
             }
-            float range = ability.UnitCastRangeFor(unit);
-            if (range <= 0f || Vector2.DistanceSquared(unit.Position, SeenPosition(unit, target)) <= range * range)
+            float range = ability.UnitCastRangeFor(this, unit, target);
+            Vector2 pendingOrigin = ability.CenterRangeOnOwnerHero
+                && (unit.Kind == UnitKind.Master ? GetMasterTargetHero(unit) : GetHero(unit)) is Unit pendingHero
+                ? pendingHero.Position
+                : unit.Position;
+            if (range <= 0f || Vector2.DistanceSquared(pendingOrigin, SeenPosition(unit, target)) <= range * range)
             {
                 unit.ClearPendingCast();
                 return IssueCastInternal(unit, ability, castTarget, bufferOnBusy: false, rawOrder: Order.None);
@@ -868,7 +930,7 @@ namespace Fbt.Core
         void TryResumePendingCast(Unit unit, Ability ability, CastTarget target)
         {
             if (unit == null || ability == null || !(target.Unit is Unit targetUnit)) return;
-            float range = ability.UnitCastRangeFor(unit);
+            float range = ability.UnitCastRangeFor(this, unit, targetUnit);
             if (!(ability.RequiresUnitTargetFor(unit) || ability.AllowsOptionalUnitTarget(unit)) || range <= 0f) return;
             if (Rounds.InBuyPhase || !CanAct(unit) || unit.IsSilenced) return;
             if (unit.Kind == UnitKind.Master && (unit.MasterState != MasterState.Active || unit.MasterCastFacingLocked || IsMasterWithDeadHero(unit)))

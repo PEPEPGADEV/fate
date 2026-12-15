@@ -51,6 +51,7 @@ namespace Fbt.View
             public bool SuppressStop;
             public bool Paused;
             public float BaseVolume;
+            public float LastParticleVolume = 1f;
             public float BasePitch;
             public float TimeScale;
         }
@@ -169,9 +170,11 @@ namespace Fbt.View
 
         static void ApplyAudioParams(Voice voice, float particleVolume, float particlePitch, float effectTimeScale)
         {
+            voice.LastParticleVolume = particleVolume;
             voice.BasePitch = particlePitch;
             voice.TimeScale = effectTimeScale;
-            voice.Source.volume = Mathf.Clamp01(particleVolume * voice.BaseVolume) * GameSettings.Current.SfxVolume;
+            voice.Source.volume = Mathf.Clamp01(particleVolume * voice.BaseVolume)
+                * GameSettings.Current.SfxVolume * ViewClock.EnvironmentSfxScale;
             ViewClock.ApplyBulletTimeAudio(voice.Source, null, voice.LowPass, effectTimeScale);
             voice.Source.pitch *= Mathf.Clamp(particlePitch, 0.25f, 3f);
         }
@@ -195,11 +198,13 @@ namespace Fbt.View
                 }
             }
 
-            // Pause/unpause detached suppress-stop one-shots that are still finishing.
+            // Pause/unpause detached suppress-stop one-shots and keep environment muffle synced on them.
             for (int i = 0; i < voices.Count; i++)
             {
                 var v = voices[i];
                 if (v.Bound || v.Source == null) continue;
+                if (v.Source.isPlaying)
+                    ApplyAudioParams(v, v.LastParticleVolume, v.BasePitch > 0f ? v.BasePitch : 1f, v.TimeScale > 0f ? v.TimeScale : 1f);
                 if (paused && !v.Paused && v.Source.isPlaying) { v.Source.Pause(); v.Paused = true; }
                 else if (!paused && v.Paused) { v.Source.UnPause(); v.Paused = false; }
             }

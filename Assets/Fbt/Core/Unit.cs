@@ -360,6 +360,8 @@ namespace Fbt.Core
             {
                 for (int i = 0; i < abilities.Count; i++)
                     if (abilities[i].IsComboProtectedActive(this)) return true;
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i].GrantsComboProtection) return true;
                 return false;
             }
         }

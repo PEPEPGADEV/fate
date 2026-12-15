@@ -43,6 +43,12 @@ namespace Fbt.Core
         public float AmbushExtendBudget { get; private set; }
         public float AmbushExtendCooldown { get; private set; }
         public float PendingAmbushExtend { get; private set; }
+        public float LaunchHeight { get; private set; }
+        float pendingLaunchHeight;
+        byte airStartZone;
+        ushort airStartComponent;
+        byte pendingAirStartZone;
+        ushort pendingAirStartComponent;
         public bool HasSecondDash => SecondDashRemaining > 1e-4f;
         public bool IsBackstabWindingUp => PendingBackstabTargetId >= 0 && PendingBackstabRemaining > 1e-4f;
 
@@ -53,10 +59,13 @@ namespace Fbt.Core
         public override float RangeHintFor(Unit caster) => EffectiveDashDistance(caster);
         public override bool AimOnHudClick => true;
         internal override bool BreaksInvisibilityOnCast => false;
+        internal override bool AffectsUnitHeight => true;
+        internal override bool GrantsFreePathingActive(Unit caster) =>
+            LaunchHeight > 0.5f && caster != null && caster.Casting == this;
         internal override bool HasSnapshotState =>
             PendingBackstabTargetId >= 0 || PendingBackstabRemaining > 1e-4f || PendingCloneActive
             || SecondDashRemaining > 1e-4f || AmbushExtendBudget > 1e-4f || AmbushExtendCooldown > 1e-4f
-            || PendingAmbushExtend > 1e-4f;
+            || PendingAmbushExtend > 1e-4f || LaunchHeight > 0.5f;
 
         public static HeiE FromData()
         {
@@ -133,15 +142,88 @@ namespace Fbt.Core
             }
         }
 
+        public static bool CanCastFromW(Unit caster) =>
+            HeiW.Of(caster) is HeiW w
+            && w.IsAirborne
+            && !w.IsGroundPulling
+            && w.State != HeiGrappleState.StunFall
+            && !w.IsAirComboActive
+            && !w.TowSpinActive
+            && !w.DaggerDiveActive
+            && !w.AirTDropActive;
+
+        public override bool CanUseInCurrentState(Simulation sim, Unit caster)
+        {
+            if (CanCastFromW(caster))
+                return sim != null && caster != null && caster.IsAlive
+                    && !Simulation.IsEffectivelyStunned(caster)
+                    && !caster.IsSilenced
+                    && !caster.HasModifierActionBlocker
+                    && IsReady
+                    && CanCast(sim, caster)
+                    && !HeiQ.HasNonGrappleActionBlocker(caster, HeiW.Of(caster));
+            return base.CanUseInCurrentState(sim, caster);
+        }
+
+        protected internal override bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled)
+        {
+            handled = false;
+            if (sim == null || caster == null || !CanCastFromW(caster))
+                return false;
+
+            var w = HeiW.Of(caster);
+            if (!IsReady || !CanCast(sim, caster) || !caster.IsAlive
+                || Simulation.IsEffectivelyStunned(caster) || caster.IsSilenced
+                || caster.HasModifierActionBlocker || caster.Casting != null || caster.LockRemaining > 0f
+                || HeiQ.HasNonGrappleActionBlocker(caster, w))
+            {
+                handled = false;
+                return true;
+            }
+
+            pendingLaunchHeight = MathF.Max(0f, sim.UnitHeight(caster));
+            pendingAirStartZone = w.StartZone;
+            pendingAirStartComponent = w.StartComponent;
+            w.CancelActiveWithoutSettle(sim, caster);
+            return false;
+        }
+
+        protected internal override void PrepareCast(Simulation sim, Unit caster, CastTarget target)
+        {
+            LaunchHeight = pendingLaunchHeight;
+            airStartZone = pendingAirStartZone;
+            airStartComponent = pendingAirStartComponent;
+            pendingLaunchHeight = 0f;
+            pendingAirStartZone = 0;
+            pendingAirStartComponent = 0;
+        }
+
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
             var dir = Simulation.SafeDirection(caster.Position, caster.CastTarget.Point, caster.Facing, out _);
             Simulation.Face(caster, dir, instant: true);
         }
 
+        protected internal override void OnCastInterrupted(Simulation sim, Unit caster)
+        {
+            bool wasAir = LaunchHeight > 0.5f;
+            LaunchHeight = 0f;
+            pendingLaunchHeight = 0f;
+            airStartZone = 0;
+            airStartComponent = 0;
+            pendingAirStartZone = 0;
+            pendingAirStartComponent = 0;
+            if (wasAir && sim != null && caster != null && caster.IsAlive
+                && sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.IsWalkablePoint(caster.Position.X, caster.Position.Y))
+            {
+                caster.Position = sim.FindClearSpace(caster, caster.Position);
+                caster.LastTeleportTick = sim.Tick;
+            }
+        }
+
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
-            // Cleanly end any residual grapple slide/flight before dashing so Hei stays grounded cleanly.
+            // Cleanly end any residual grapple slide/flight before dashing so ground E starts cleanly.
             if (HeiW.Of(caster) is HeiW w && w.State != HeiGrappleState.Idle)
                 w.CancelActive(sim, caster);
 
@@ -168,6 +250,11 @@ namespace Fbt.Core
             if (sim.IsAuthority && caster.IsAlive)
                 sim.ApplyModifier<InvisibleModifier>(caster, caster, ambushWindow, isDirect: true);
 
+            bool airborneLaunch = LaunchHeight > 0.5f;
+            Vector2 dest = caster.Position + dir * dashDistance;
+            if (airborneLaunch && HeiW.Of(caster) is HeiW airW)
+                dest = airW.ClampAirPoint(sim, caster.Position, dest);
+
             var dash = new DashParams
             {
                 Duration = DashSpeed > 1f ? dashDistance / DashSpeed + 0.05f : 0.30f,
@@ -177,25 +264,71 @@ namespace Fbt.Core
                 Level = 0,
                 NoUnitHits = true,
                 KeepFacing = true,
-                TerrainMode = isSecondDash ? DashTerrainMode.Stop : DashTerrainMode.PassThroughAndSettle,
+                TerrainMode = airborneLaunch
+                    ? DashTerrainMode.PassThrough
+                    : (isSecondDash ? DashTerrainMode.Stop : DashTerrainMode.PassThroughAndSettle),
             };
             caster.Knockback = null;
-            sim.StartDash(caster, this, caster.Position + dir * dashDistance, DashSpeed, dash);
+            sim.StartDash(caster, this, dest, DashSpeed, dash);
 
             int idx = caster.abilities.IndexOf(this);
             if (idx >= 0)
                 sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: caster.Position, secondaryId: CueDash);
 
-            // If pinned against a wall and StartDash could not begin, still grant the ambush window immediately.
+            // If pinned against a wall / arena edge and StartDash could not begin, keep air glide if airborne and grant ambush.
             if (caster.Dash == null)
+            {
+                float savedAirH = LaunchHeight;
+                byte savedZone = airStartZone;
+                ushort savedComp = airStartComponent;
+                LaunchHeight = 0f;
+                airStartZone = 0;
+                airStartComponent = 0;
                 GrantAmbushWindow(sim, caster);
+                if (airborneLaunch)
+                    HeiW.Of(caster)?.ResumeAirGlide(sim, caster, savedAirH, Vector2.Zero, 40f, savedZone, savedComp);
+            }
         }
 
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
         {
+            float airH = LaunchHeight;
+            byte zone = airStartZone;
+            ushort comp = airStartComponent;
+            LaunchHeight = 0f;
+            airStartZone = 0;
+            airStartComponent = 0;
             if (!caster.IsAlive) return;
-            if (reason == DashEnd.Completed || reason == DashEnd.Duration || reason == DashEnd.Blocked)
+
+            bool completed = reason == DashEnd.Completed || reason == DashEnd.Duration || reason == DashEnd.Blocked;
+            if (completed)
                 GrantAmbushWindow(sim, caster);
+
+            if (airH > 0.5f)
+            {
+                if (completed)
+                {
+                    Vector2 glideDir = dash != null
+                        ? Simulation.SafeDirection(dash.From, dash.Destination, caster.Facing, out _)
+                        : Simulation.SafeForward(caster);
+                    HeiW.Of(caster)?.ResumeAirGlide(sim, caster, airH, glideDir * 520f, velZ: 60f, zone, comp);
+                }
+                else if (sim != null && sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.IsWalkablePoint(caster.Position.X, caster.Position.Y))
+                {
+                    caster.Position = sim.FindClearSpace(caster, caster.Position);
+                    caster.LastTeleportTick = sim.Tick;
+                }
+            }
+        }
+
+        internal override float UnitHeight(Simulation sim, Unit owner, Unit unit)
+        {
+            if (unit != owner || LaunchHeight <= 0.5f) return 0f;
+            if (owner.Casting == this) return LaunchHeight;
+            if (owner.Dash is DashState d && d.AbilityIndex >= 0
+                && d.AbilityIndex < owner.abilities.Count && owner.abilities[d.AbilityIndex] == this)
+                return LaunchHeight;
+            return 0f;
         }
 
         void GrantAmbushWindow(Simulation sim, Unit caster)
@@ -334,7 +467,7 @@ namespace Fbt.Core
                 TryTriggerBackstab(sim, caster, target);
         }
 
-        bool TryTriggerBackstab(Simulation sim, Unit caster, Unit target)
+        internal bool TryTriggerBackstab(Simulation sim, Unit caster, Unit target)
         {
             if (sim == null || caster == null || target == null || !caster.IsAlive) return false;
             if (PendingBackstabTargetId >= 0) return false;
@@ -536,7 +669,9 @@ namespace Fbt.Core
                 HeiTalents.ShadowDoubleElectrifyDuration,
                 HeiTalents.ShadowDoubleElectrifyShockRange,
                 shockDamage,
-                HeiTalents.ShadowDoubleElectrifyStun);
+                HeiTalents.ShadowDoubleElectrifyStun,
+                shockSlowPercent: HeiTalents.ElectrifiedPropSlowPercent,
+                shockSlowDuration: HeiTalents.ElectrifiedPropSlowDuration);
             if (abilityIdx < 0)
                 abilityIdx = caster.abilities.IndexOf(this);
             if (abilityIdx >= 0)
@@ -558,10 +693,25 @@ namespace Fbt.Core
             AmbushExtendBudget = 0f;
             AmbushExtendCooldown = 0f;
             PendingAmbushExtend = 0f;
+            LaunchHeight = 0f;
+            pendingLaunchHeight = 0f;
+            airStartZone = 0;
+            airStartComponent = 0;
+            pendingAirStartZone = 0;
+            pendingAirStartComponent = 0;
         }
 
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => ClearAllState();
-        internal override void CancelActive(Simulation sim, Unit caster) => ClearPendingBackstab();
+        internal override void CancelActive(Simulation sim, Unit caster)
+        {
+            ClearPendingBackstab();
+            LaunchHeight = 0f;
+            pendingLaunchHeight = 0f;
+            airStartZone = 0;
+            airStartComponent = 0;
+            pendingAirStartZone = 0;
+            pendingAirStartComponent = 0;
+        }
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -577,6 +727,12 @@ namespace Fbt.Core
             w.Write(AmbushExtendBudget);
             w.Write(AmbushExtendCooldown);
             w.Write(PendingAmbushExtend);
+            w.Write(LaunchHeight);
+            if (LaunchHeight > 0.5f)
+            {
+                w.Write(airStartZone);
+                w.Write(airStartComponent);
+            }
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -589,13 +745,30 @@ namespace Fbt.Core
             AmbushExtendBudget = r.ReadSingle();
             AmbushExtendCooldown = r.ReadSingle();
             PendingAmbushExtend = r.ReadSingle();
+            LaunchHeight = r.ReadSingle();
+            pendingLaunchHeight = 0f;
+            if (!float.IsFinite(LaunchHeight) || LaunchHeight < 0f || LaunchHeight > 3000f)
+                throw new InvalidDataException("Bad HeiE snapshot state.");
+            if (LaunchHeight > 0.5f)
+            {
+                airStartZone = r.ReadByte();
+                airStartComponent = r.ReadUInt16();
+            }
+            else
+            {
+                airStartZone = 0;
+                airStartComponent = 0;
+            }
+            pendingAirStartZone = 0;
+            pendingAirStartComponent = 0;
             if (PendingBackstabTargetId < -1
                 || !(PendingBackstabRemaining >= 0f && PendingBackstabRemaining <= 5f)
                 || (PendingCloneActive && !Simulation.IsFinite(PendingClonePosition))
                 || !(SecondDashRemaining >= 0f && SecondDashRemaining <= 30f)
                 || !(AmbushExtendBudget >= 0f && AmbushExtendBudget <= 20f)
                 || !(AmbushExtendCooldown >= 0f && AmbushExtendCooldown <= 10f)
-                || !(PendingAmbushExtend >= 0f && PendingAmbushExtend <= 20f))
+                || !(PendingAmbushExtend >= 0f && PendingAmbushExtend <= 20f)
+                || airStartZone > MapNavGrid.MaxZoneId)
                 throw new InvalidDataException("Bad HeiE snapshot state.");
         }
 

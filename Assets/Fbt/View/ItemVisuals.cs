@@ -188,6 +188,10 @@ namespace Fbt.View
             ItemId.MegaPigShroom => LoadMegaIcon(ItemId.MegaPigShroom, ItemId.FatePig, ItemId.DoomShroom),
             ItemId.MegaStrashilkaSquash => LoadMegaIcon(ItemId.MegaStrashilkaSquash, ItemId.Strashilka, ItemId.Squash),
             ItemId.MegaBlinkShroom => LoadMegaIcon(ItemId.MegaBlinkShroom, ItemId.BlinkDagger, ItemId.DoomShroom),
+            ItemId.DuelTagIn => LoadIcon("Hud/item_duel_tag_in"),
+            ItemId.DuelSquashRain => LoadIcon("Hud/duel_squash_rain"),
+            ItemId.DuelSquashSquad => LoadIcon("Hud/duel_squash_squad"),
+            ItemId.DuelTomato => LoadIcon("Hud/item_duel_tomato"),
             ItemId.MegaShadowGuard => LoadMegaIcon(ItemId.MegaShadowGuard, ItemId.GuardCharm, ItemId.VanishStep),
             _ => null,
         };
@@ -229,6 +233,10 @@ namespace Fbt.View
             ItemId.MegaStrashilkaSquash => "Кабачковая Страшилка",
             ItemId.MegaBlinkShroom => "Взрывной Блинк",
             ItemId.MegaShadowGuard => "Оберег Теней",
+            ItemId.DuelTagIn => "Билет врыва на арену",
+            ItemId.DuelSquashRain => "Кабачковый дождь",
+            ItemId.DuelSquashSquad => "Кабачковая братва",
+            ItemId.DuelTomato => "Помидоры с трибуны",
             _ => "Предмет",
         };
 
@@ -357,10 +365,10 @@ namespace Fbt.View
                 }
                 case ItemId.DoomShroom:
                     return DescriptionBlocks.Create()
-                        .Summary($"Пассивно: при смерти героя на месте гибели появляется растущий гриб, который взрывается через {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.DoomShroomFuseDuration, "0.#"))}, нанося магический урон и оглушая врагов вокруг.")
+                        .Summary($"Пассивно: при смерти героя на месте гибели появляется растущий гриб, который взрывается через {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.DoomShroomFuseDuration, "0.#"))}, нанося магический урон и оглушая всех вокруг.")
                         .Stat("Центр взрыва", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.DoomShroomInnerRadius, "0"))} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Damage(ItemCatalog.DoomShroomInnerDamage, null, isPure: false)} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.DoomShroomInnerStun, "0.#"))}")
                         .Stat("Внешнее кольцо", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.DoomShroomOuterRadius, "0"))} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Damage(ItemCatalog.DoomShroomOuterDamage, null, isPure: false)} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.DoomShroomOuterStun, "0.#"))}")
-                        .Note("Расходуется при срабатывании · срабатывает только из основного инвентаря · не задевает союзников.")
+                        .Note("Расходуется при срабатывании · срабатывает только из основного инвентаря · задевает и союзников.")
                         .ToString();
                 case ItemId.Squash:
                 {
@@ -464,7 +472,7 @@ namespace Fbt.View
                     return DescriptionBlocks.Create()
                         .Summary("Запускает Свинью Судьбы с растущим на спине Взрывным грибом. По завершении полёта оба заряда взрываются вместе.")
                         .Stat("Взрыв свиньи", $"радиус до {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.FatePigMaxRadius, "0"))} {DescriptionBlocks.Muted("· до")} {DescriptionBlocks.Damage(ItemCatalog.FatePigMaxDamage, null, isPure: false)} {DescriptionBlocks.Muted("· оглушение до")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.FatePigMaxStun, "0.#"))} {DescriptionBlocks.Muted("(задевает всех)")}")
-                        .Stat("Взрыв гриба", $"центр {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.DoomShroomInnerRadius, "0"))}: {DescriptionBlocks.Damage(ItemCatalog.DoomShroomInnerDamage, null, isPure: false)} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.DoomShroomInnerStun, "0.#"))} {DescriptionBlocks.Muted($"· кольцо {DescriptionBlocks.Num(ItemCatalog.DoomShroomOuterRadius, "0")}:")} {DescriptionBlocks.Damage(ItemCatalog.DoomShroomOuterDamage, null, isPure: false)} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.DoomShroomOuterStun, "0.#"))} {DescriptionBlocks.Muted("(только враги)")}")
+                        .Stat("Взрыв гриба", $"центр {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.DoomShroomInnerRadius, "0"))}: {DescriptionBlocks.Damage(ItemCatalog.DoomShroomInnerDamage, null, isPure: false)} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.DoomShroomInnerStun, "0.#"))} {DescriptionBlocks.Muted($"· кольцо {DescriptionBlocks.Num(ItemCatalog.DoomShroomOuterRadius, "0")}:")} {DescriptionBlocks.Damage(ItemCatalog.DoomShroomOuterDamage, null, isPure: false)} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.DoomShroomOuterStun, "0.#"))} {DescriptionBlocks.Muted("(задевает и союзников)")}")
                         .Stat("Накопление", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.FatePigChargeTime, "0.#"))} {DescriptionBlocks.Muted("· всегда LVL 3 · отражается при парировании")}")
                         .Note("Мега-предмет синтеза Широ (Свинья Судьбы + Взрывной гриб) · складывается в стопку.")
                         .ToString();
@@ -481,7 +489,7 @@ namespace Fbt.View
                         .Summary($"Мгновенно переносит героя к выбранной точке с короткой невидимостью и оставляет на месте старта растущий Взрывной гриб ({DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.DoomShroomFuseDuration, "0.#"))}).")
                         .Stat("Перенос", $"до {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.BlinkDaggerRange, "0"))} {DescriptionBlocks.Muted("· невидимость")} {DescriptionBlocks.Guard(DescriptionBlocks.Sec(ItemCatalog.BlinkDaggerInvisDuration, "0.#"))}")
                         .Stat("Гриб на старте", $"центр {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.DoomShroomInnerRadius, "0"))}: {DescriptionBlocks.Damage(ItemCatalog.DoomShroomInnerDamage, null, isPure: false)} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.DoomShroomInnerStun, "0.#"))} {DescriptionBlocks.Muted($"· кольцо {DescriptionBlocks.Num(ItemCatalog.DoomShroomOuterRadius, "0")}:")} {DescriptionBlocks.Damage(ItemCatalog.DoomShroomOuterDamage, null, isPure: false)} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.DoomShroomOuterStun, "0.#"))}")
-                        .Note("Мега-предмет синтеза Широ (Блинк Даггер + Взрывной гриб) · одноразовый · не пропадает при получении урона · гриб не задевает союзников.")
+                        .Note("Мега-предмет синтеза Широ (Блинк Даггер + Взрывной гриб) · одноразовый · не пропадает при получении урона · гриб задевает и союзников.")
                         .ToString();
                 case ItemId.MegaShadowGuard:
                     return DescriptionBlocks.Create()
@@ -489,6 +497,33 @@ namespace Fbt.View
                         .Stat("Круговая защита", $"{DescriptionBlocks.Guard($"LVL {ItemCatalog.GuardCharmLevel}")} на {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.MegaShadowGuardDefenseDuration, "0.#"))} {DescriptionBlocks.Muted("(прикрывает задержку и 1 с после появления)")}")
                         .Stat("Уход в тень", $"задержка {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.VanishStepHideDelay, "0.#"))} → скрытие {DescriptionBlocks.Guard(DescriptionBlocks.Sec(ItemCatalog.VanishStepHideDuration, "0.#"))} · перенос до {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.VanishStepBlinkRange, "0"))}")
                         .Note("Мега-предмет синтеза Широ (Оберег защиты + Шаг в тень) · постоянный (не расходуется).")
+                        .ToString();
+                case ItemId.DuelTagIn:
+                    return DescriptionBlocks.Create()
+                        .Summary($"Мгновенно переносит союзного героя из комнаты ожидания к своему дуэлянту на поле боя на {DescriptionBlocks.Val(DescriptionBlocks.Sec(DuelState.TagInDuration, "0"))}, после чего возвращает обратно.")
+                        .Stat("Длительность", DescriptionBlocks.Val(DescriptionBlocks.Sec(DuelState.TagInDuration, "0")))
+                        .Stat("Общий КД союзников", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(DuelState.TagInTeamCooldown, "0"))} {DescriptionBlocks.Muted("(на врагов не действует)")}")
+                        .Note("Одноразовый предмет из лавки свина-торговца («БОЛЬШИЕ ВЫИГРЫШИ») · используется только союзником во время боя дуэли · исчезает после окончания дуэли.")
+                        .ToString();
+                case ItemId.DuelSquashRain:
+                    return DescriptionBlocks.Create()
+                        .Summary($"Обрушивает с потолка пещеры дождь из падающих кабачков на {DescriptionBlocks.Val(DescriptionBlocks.Sec(DuelState.SquashRainDuration, "0"))} — кабачки сразу падают сверху, трясут камеру и наносят урон только врагам.")
+                        .Stat("Длительность", DescriptionBlocks.Val(DescriptionBlocks.Sec(DuelState.SquashRainDuration, "0")))
+                        .Stat("Урон / оглушение", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.SquashDirectDamage, "0"))} ({DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.SquashDirectStunDuration, "0.#"))}) в центре · {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.SquashDamage, "0"))} ({DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.SquashStunDuration, "0.#"))}) по краю")
+                        .Note("Одноразовый предмет из лавки свина (макс. 1 на команду) · не бьёт союзников · используется во время боя дуэли · исчезает после дуэли.")
+                        .ToString();
+                case ItemId.DuelSquashSquad:
+                    return DescriptionBlocks.Create()
+                        .Summary($"Призывает {DescriptionBlocks.Val(DuelState.SquashSquadCount.ToString())} союзных кабачков кольцом вокруг центрального круга захвата на {DescriptionBlocks.Val(DescriptionBlocks.Sec(DuelState.SquashSquadDuration, "0"))} — охраняют зону и прыгают на врагов.")
+                        .Stat("Длительность", DescriptionBlocks.Val(DescriptionBlocks.Sec(DuelState.SquashSquadDuration, "0")))
+                        .Stat("Охрана зоны", $"{DescriptionBlocks.Val(DuelState.SquashSquadCount.ToString())} кабачков по периметру круга")
+                        .Note("Одноразовый предмет из лавки свина (макс. 1 на команду) · не бьёт союзников · используется во время боя дуэли · исчезает после дуэли.")
+                        .ToString();
+                case ItemId.DuelTomato:
+                    return DescriptionBlocks.Create()
+                        .Summary($"Швыряет сочный спелый помидор с трибуны в выбранную точку арены ({DescriptionBlocks.Val($"{DuelState.TomatoCharges} шт.")}).")
+                        .Stat("Эффект", "Чисто визуальный — без урона, без эффектов, не клэшится и не сбивает способности")
+                        .Note("Продаётся у свина-торговца («БОЛЬШИЕ ВЫИГРЫШИ») 1 раз за 500 з. · используется во время боя дуэли · исчезает после дуэли.")
                         .ToString();
                 default:
                     return "";

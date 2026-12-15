@@ -61,6 +61,10 @@ namespace Fbt.Net
         TransferGold = 16,
         TransferItem = 17,
         CombineItems = 18,
+        BuyDuelOffer = 19,
+        AcknowledgeEventBriefing = 20,
+        PlaceDuelBet = 21,
+        BuyDuelBlackMarketItem = 22,
     }
 
     /// <summary>Low-frequency reliable UI actions (shop purchase, Holy Grail boon, stash transfer/swap).</summary>
@@ -183,15 +187,22 @@ namespace Fbt.Net
         public string SelectedHero { get; set; } = Loadouts.Ikki;
         public string SelectedMaster { get; set; } = Loadouts.Kiritsugu;
 
-        /// <summary>Server-side WTF mode (no cooldowns), while hosting; clients get it in the snapshot.</summary>
+        /// <summary>Server-side WTF mode (no cooldowns); synced to all clients via snapshot and toggleable in Test Mode.</summary>
         public bool Wtf
         {
-            get => server != null && server.Wtf;
-            set { if (server != null) server.Wtf = value; }
+            get => (server ?? Client?.World)?.Wtf ?? false;
+            set => SetTestWtf(value);
         }
-        /// <summary>Slow-motion preview &amp; F10 sandbox tools are allowed in offline Polygon or a solo hosted match.</summary>
+        /// <summary>F10 sandbox tools &amp; debug inspection are allowed in offline Polygon, solo hosted matches, or host-enabled Multiplayer Test Mode.</summary>
         public bool CanPreview => soloSandboxSession
+            || multiplayerTestMode
             || (!hadRemotePeer && network != null && network.IsHostStarted && network.ServerManager.Clients.Count == 1);
+        /// <summary>Host-local Time.timeScale slow-motion preview (offline Polygon or solo host only, never desyncing remote peers).</summary>
+        public bool CanAdjustPreviewSpeed => soloSandboxSession
+            || (!hadRemotePeer && network != null && network.IsHostStarted && network.ServerManager.Clients.Count == 1);
+        /// <summary>Direct foreign-unit piloting (host in Polygon, solo host, or host in Multiplayer Test Mode for unowned bots).</summary>
+        public bool CanCommandForeignUnits => soloSandboxSession
+            || (IsHostAuthority && (multiplayerTestMode || (!hadRemotePeer && network != null && network.IsHostStarted && network.ServerManager.Clients.Count == 1)));
         public bool IsSessionActive => soloSandboxSession
             || (network != null && (network.ServerManager.Started || network.ClientManager.Started))
             || HasPendingSessionStart;
@@ -210,7 +221,7 @@ namespace Fbt.Net
             {
                 if (float.IsNaN(value) || float.IsInfinity(value) || value < 0.1f || value > 1f)
                     throw new ArgumentOutOfRangeException(nameof(value));
-                if (value != 1f && !CanPreview) return;
+                if (value != 1f && !CanAdjustPreviewSpeed) return;
                 previewSpeed = value;
                 Time.timeScale = value;
                 if (network != null && network.TimeManager != null)
@@ -236,7 +247,7 @@ namespace Fbt.Net
                 PreviewPodium = false;
             }
             FlushPendingTransportSends();
-            if (Client != null && !Client.IsLocalHost && !Client.World.Paused)
+            if (Client != null && !Client.IsLocalHost && !Client.World.IsSimulationPaused)
                 Client.Remote.Advance(NetNowSeconds);
             if (!CanPreview && network != null && network.IsHostStarted)
                 foreach (var player in players)
@@ -430,12 +441,17 @@ namespace Fbt.Net
         public void RequestTransferItem(int fromSlot, int recipientUnitId, bool wholeStack = false) =>
             SendMatchAction(MatchActionKind.TransferItem, (fromSlot & 0xFF) | (wholeStack ? 0x100 : 0), recipientUnitId);
         public void RequestCombineItems(int slotA, int slotB) => SendMatchAction(MatchActionKind.CombineItems, slotA, slotB);
+        public void RequestBuyDuelOffer(DuelMerchantOffer offer) => SendMatchAction(MatchActionKind.BuyDuelOffer, (int)offer, 0);
+        public void RequestPlaceDuelBet(int targetTeam, int amount) => SendMatchAction(MatchActionKind.PlaceDuelBet, targetTeam, amount);
+        public void RequestBuyDuelBlackMarketItem(ItemId item) => SendMatchAction(MatchActionKind.BuyDuelBlackMarketItem, (int)item, 0);
+        public void RequestAcknowledgeEventBriefing() => SendMatchAction(MatchActionKind.AcknowledgeEventBriefing, 0, 0);
 
         void SendMatchAction(MatchActionKind kind, int arg0, int arg1)
         {
             if (soloSandboxSession)
             {
                 if (server == null || server.Paused || CurrentLobbyPhase != LobbyPhase.InMatch) return;
+                if (server.IsEventBriefingPaused && kind != MatchActionKind.AcknowledgeEventBriefing) return;
                 ApplyMatchAction(FindLocalHostPlayer(), kind, arg0, arg1, isLocalClient: true);
                 return;
             }
@@ -551,7 +567,9 @@ namespace Fbt.Net
             try
             {
                 if (server == null || server.Paused || CurrentLobbyPhase != LobbyPhase.InMatch || msg.MatchEpoch != serverMatchEpoch) return;
-                ApplyMatchAction(FindPlayerByConnection(conn), (MatchActionKind)msg.Kind, msg.Arg0, msg.Arg1, conn != null && conn.IsLocalClient);
+                var kind = (MatchActionKind)msg.Kind;
+                if (server.IsEventBriefingPaused && kind != MatchActionKind.AcknowledgeEventBriefing) return;
+                ApplyMatchAction(FindPlayerByConnection(conn), kind, msg.Arg0, msg.Arg1, conn != null && conn.IsLocalClient);
             }
             catch (Exception ex)
             {
@@ -562,7 +580,18 @@ namespace Fbt.Net
         void ApplyMatchAction(Player player, MatchActionKind kind, int arg0, int arg1, bool isLocalClient)
         {
             if (player?.Unit == null) return;
-            var actionUnit = CanRunSoloTest() ? ResolveSoloActionUnit(player) : player.Unit;
+            if (kind == MatchActionKind.AcknowledgeEventBriefing)
+            {
+                SyncEventBriefingHumanMask();
+                var ackHero = player.HomeUnit ?? player.Unit;
+                if (server.AcknowledgeEventBriefing(ackHero))
+                {
+                    if (soloSandboxSession) SyncLocalHostFromServer(player, isTickStep: false);
+                    else BroadcastSnapshots();
+                }
+                return;
+            }
+            var actionUnit = isLocalClient && CanRunSoloTest() ? ResolveSoloActionUnit(player) : player.Unit;
             bool changed = kind switch
             {
                 MatchActionKind.BuyRelic => server.BuyHeroRelic(actionUnit),
@@ -586,12 +615,20 @@ namespace Fbt.Net
                 MatchActionKind.TransferItem => (arg0 & ~0x1FF) == 0 && server.GetUnit(arg1) is Unit itemTarget
                     && server.TransferItem(actionUnit, arg0 & 0xFF, itemTarget, (arg0 & 0x100) != 0),
                 MatchActionKind.CombineItems => server.CombineItemSlots(actionUnit, arg0, arg1),
+                MatchActionKind.BuyDuelOffer => arg0 >= (int)DuelMerchantOffer.HorseMotivation
+                    && arg0 <= (int)DuelMerchantOffer.TomatoPack
+                    && server.BuyDuelOffer(actionUnit, (DuelMerchantOffer)arg0),
+                MatchActionKind.PlaceDuelBet => (arg0 == 0 || arg0 == 1) && arg1 > 0
+                    && server.PlaceDuelBet(actionUnit, arg0, arg1),
+                MatchActionKind.BuyDuelBlackMarketItem => arg0 > 0 && arg0 <= (int)ItemCatalog.MaxItemId
+                    && server.BuyDuelBlackMarketItem(actionUnit, (ItemId)arg0),
                 _ => false,
             };
             if (changed)
             {
-                if (CanRunSoloTest()) RefreshTestControl(player);
+                if (isLocalClient && CanRunSoloTest()) RefreshTestControl(player);
                 else if (isLocalClient) SyncLocalHostFromServer(player, isTickStep: false);
+                if (!soloSandboxSession) BroadcastSnapshots();
             }
         }
 
@@ -645,10 +682,10 @@ namespace Fbt.Net
         {
             try
             {
-                if (server == null || server.Paused || CurrentLobbyPhase != LobbyPhase.InMatch) return;
+                if (server == null || server.IsSimulationPaused || CurrentLobbyPhase != LobbyPhase.InMatch) return;
                 var player = FindPlayerByConnection(conn);
                 if (player?.Unit == null) return;
-                TryEnqueueEpochInputs(player.Inputs, serverMatchEpoch, server.Paused, msg, receivedFrames);
+                TryEnqueueEpochInputs(player.Inputs, serverMatchEpoch, server.IsSimulationPaused, msg, receivedFrames);
             }
             catch (Exception ex)
             {
@@ -906,7 +943,7 @@ namespace Fbt.Net
         void EnqueueLocalHostInput()
         {
             if (Client == null || !hasClientMatchEpoch || CurrentLobbyPhase != LobbyPhase.InMatch) return;
-            if (server.Paused || Client.OwnUnitId < 0 || clientMatchEpoch != serverMatchEpoch)
+            if (server.IsSimulationPaused || Client.OwnUnitId < 0 || clientMatchEpoch != serverMatchEpoch)
             {
                 queuedOrders.Clear();
                 soloUnitOrders.Clear();
@@ -921,7 +958,7 @@ namespace Fbt.Net
         void ServerTick()
         {
             if (CurrentLobbyPhase != LobbyPhase.InMatch || players.Count == 0) return;
-            if (!server.Paused)
+            if (!server.IsSimulationPaused)
             {
                 pausedNetFrame = 0;
                 serverNetFrame++;
@@ -981,7 +1018,10 @@ namespace Fbt.Net
                 && lastServerSnapshotTick == server.Tick
                 && Client.OwnUnitId == ownUnitId
                 && Client.World.Paused == server.Paused
-                && Client.World.PauseTeam == pauseTeam)
+                && Client.World.PauseTeam == pauseTeam
+                && Client.World.Rounds.EventBriefing.EventId == server.Rounds.EventBriefing.EventId
+                && Client.World.Rounds.EventBriefing.RequiredMask == server.Rounds.EventBriefing.RequiredMask
+                && Client.World.Rounds.EventBriefing.AcknowledgedMask == server.Rounds.EventBriefing.AcknowledgedMask)
                 return;
 
             if (epochChanged)

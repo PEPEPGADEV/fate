@@ -1,0 +1,512 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Numerics;
+
+namespace Fbt.Core
+{
+    public enum DuelPhase : byte
+    {
+        Inactive = 0,
+        Selection = 1,
+        Intro = 2,
+        Fighting = 3,
+    }
+
+    public enum DuelMerchantOffer : byte
+    {
+        HorseMotivation = 1,
+        TrainedAssassin = 2,
+        TagInItem = 3,
+        HorseDisrespect = 4,
+        SquashRain = 5,
+        SquashSquad = 6,
+        TomatoPack = 7,
+    }
+
+    public struct DuelBetEntry
+    {
+        public int UnitId;
+        public sbyte TargetTeam; // 0 = Team 0 (Blue), 1 = Team 1 (Red)
+        public int Amount;
+    }
+
+    /// <summary>
+    /// Authoritative state for the Round 8 &amp; Round 16 1v1 Duel Event: 30 s waiting rooms with Entry Seals,
+    /// full Base Shop access, and the Pig Merchant ("БОЛЬШИЕ ВЫИГРЫШИ") with buffs, debuffs, squash items,
+    /// and 2× gold betting; 5 s pre-duel theatrical intro on the cavern arena; 1v1 arena combat with a 10 s
+    /// central capture circle, locked duelist Q/W/E/D seals (F/R allowed), allied Master redirection, and 3 s ally tag-in.
+    /// </summary>
+    public sealed class DuelState
+    {
+        public const int EventRound = 8;
+        public const int RepeatEventRound = 16;
+        public static bool IsEventRound(int roundNumber) => roundNumber == EventRound || roundNumber == RepeatEventRound;
+
+        public const float SelectionDuration = 30f;
+        public const float IntroDuration = 5f;
+        public const float ZoneActivationDelay = 10f;
+        public const float ZoneRadius = 700f;
+        public const float SealRadius = 240f;
+        public const float AllyMasterLockoutDuration = 1f;
+        public const float ArenaSpawnOffset = 3260f;
+        public const float LobbySpawnOffsetX = 320f;
+        public const float LobbyShopHalfExtent = MapNavGrid.DuelLobbyHalfSize + 64f;
+
+        // Pig Merchant ("БОЛЬШИЕ ВЫИГРЫШИ") tuning.
+        public const int HorseCost = 10000;
+        public const float HorseAllStatsBonus = 15f;
+        public const float HorseBuffDuration = 60f;
+        public const int AssassinBaseCost = 5000;
+        public const float AssassinSlowAmount = 100f;
+        public const float AssassinSlowDuration = 30f;
+        public const float AssassinLowTimerThreshold = 5f;
+        public const float AssassinLowTimerExtension = 3f;
+        public const int TagInCost = 7500;
+        public const float TagInDuration = 3f;
+        public const float TagInTeamCooldown = 15f;
+        public const int SquashRainCost = 20000;
+        public const float SquashRainDuration = 15f;
+        public const float SquashRainSpawnInterval = 0.48f;
+        public const float SquashRainFallDuration = 0.68f;
+        public const int SquashSquadCost = 20000;
+        public const float SquashSquadDuration = 30f;
+        public const int SquashSquadCount = 8;
+        public const float SquashSquadRingRadius = 600f;
+        public const int TomatoCost = 500;
+        public const byte TomatoCharges = 10;
+        public const float TomatoCooldown = 0.25f;
+        public const int BetPayoutMultiplier = 2;
+
+        // 5 s pre-duel intro cue timings (elapsed seconds since Intro started).
+        // Assassin ambushes from behind right at the start of the 5 s barrier delay; Horses motivate/disrespect alongside!
+        public const float IntroAssassinAppearElapsed = 0.15f;
+        public const float IntroHorseCueElapsed = 0.30f;
+        public const float IntroAssassinHitElapsed = 0.85f;
+
+        // SimEventKind.DuelCue secondary IDs.
+        public const short CueHorseSpawn = 1;
+        public const short CueAssassinAppear = 2;
+        public const short CueAssassinHit = 3;
+        public const short CueFightStart = 4;
+        public const short CueTagInReturn = 5;
+        public const short CueHorseDisrespectSpawn = 6;
+        public const short CueBetWon = 7;
+        public const short CueTomatoThrow = 8;
+
+        public DuelPhase Phase { get; internal set; }
+        public bool IsActive => Phase != DuelPhase.Inactive;
+        public bool IsSelection => Phase == DuelPhase.Selection;
+        public bool IsIntro => Phase == DuelPhase.Intro;
+        public bool IsPreFight => Phase == DuelPhase.Selection || Phase == DuelPhase.Intro;
+        public bool IsFighting => Phase == DuelPhase.Fighting;
+
+        /// <summary>Remaining seconds in the 30 s waiting-room champion selection phase.</summary>
+        public float SelectionRemaining { get; internal set; }
+        /// <summary>Remaining seconds in the 5 s pre-duel arena intro staging phase.</summary>
+        public float IntroRemaining { get; internal set; }
+
+        /// <summary>Unit ID of the Team 0 hero currently standing closest to Team 0's entry seal (-1 if none).</summary>
+        public int Candidate0Id { get; internal set; } = -1;
+        /// <summary>Unit ID of the Team 1 hero currently standing closest to Team 1's entry seal (-1 if none).</summary>
+        public int Candidate1Id { get; internal set; } = -1;
+
+        /// <summary>Unit ID of the selected Team 0 duelist (-1 outside Intro/Fighting).</summary>
+        public int Duelist0Id { get; internal set; } = -1;
+        /// <summary>Unit ID of the selected Team 1 duelist (-1 outside Intro/Fighting).</summary>
+        public int Duelist1Id { get; internal set; } = -1;
+
+        /// <summary>True when Team 0 / Team 1 purchased the 10 000 g Motivating Horse buff (+15 all stats) for this duel.</summary>
+        public bool HorseBuff0 { get; internal set; }
+        public bool HorseBuff1 { get; internal set; }
+
+        /// <summary>True when Team 0 / Team 1 purchased the 10 000 g Disrespect Horse debuff (-15 all stats on enemy duelist).</summary>
+        public bool HorseDisrespect0 { get; internal set; }
+        public bool HorseDisrespect1 { get; internal set; }
+
+        /// <summary>True when Team 0 / Team 1 already bought their 1-per-team Squash Rain item this duel.</summary>
+        public bool SquashRainBought0 { get; internal set; }
+        public bool SquashRainBought1 { get; internal set; }
+
+        /// <summary>True when Team 0 / Team 1 already bought their 1-per-team Squash Squad item this duel.</summary>
+        public bool SquashSquadBought0 { get; internal set; }
+        public bool SquashSquadBought1 { get; internal set; }
+
+        /// <summary>Bitmask of hero unit IDs (0..63) that already bought the 1-per-hero 10-tomato pack this duel.</summary>
+        public ulong TomatoBoughtMask { get; internal set; }
+
+        /// <summary>Active sky-falling Squash Rain remaining seconds per casting team during Fighting.</summary>
+        public float SquashRainRemaining0 { get; internal set; }
+        public float SquashRainRemaining1 { get; internal set; }
+        internal float SquashRainSpawnTimer0;
+        internal float SquashRainSpawnTimer1;
+        internal int SquashRainOwnerUnitId0 = -1;
+        internal int SquashRainOwnerUnitId1 = -1;
+        internal uint SquashRainRngState = 0x51A54123u;
+
+        /// <summary>Team currently owning the Trained Assassin (-1 = unowned, 0 = Team 0, 1 = Team 1).</summary>
+        public sbyte AssassinOwnerTeam { get; internal set; } = -1;
+        /// <summary>Total purchases/buyouts of the Trained Assassin this duel (price scales +25% per buyout).</summary>
+        public byte AssassinBidCount { get; internal set; }
+
+        internal bool IntroHorseEmitted;
+        internal bool IntroAssassinAppearEmitted;
+        internal bool IntroAssassinHitEmitted;
+
+        /// <summary>Unit ID of the winning duelist from the last completed Duel (-1 on draw or none).</summary>
+        public int LastWinnerDuelistId { get; internal set; } = -1;
+        /// <summary>Monotonic counter incremented each time a Duel finishes (drives one-shot HUD announcements).</summary>
+        public byte ResultSeq { get; internal set; }
+
+        /// <summary>Normal capture-zone activation delay saved before Duel overrides it to 10 s.</summary>
+        internal float SavedNormalZoneActivationDuration = -1f;
+        /// <summary>Normal capture-zone radius saved before Duel overrides it to 700 u.</summary>
+        internal float SavedNormalZoneRadius = -1f;
+
+        readonly List<DuelBetEntry> bets = new List<DuelBetEntry>(12);
+        public IReadOnlyList<DuelBetEntry> Bets => bets;
+
+        public int CandidateOf(int team) => team == 0 ? Candidate0Id : team == 1 ? Candidate1Id : -1;
+        public int DuelistOf(int team) => team == 0 ? Duelist0Id : team == 1 ? Duelist1Id : -1;
+        public bool HasHorseBuff(int team) => team == 0 ? HorseBuff0 : team == 1 && HorseBuff1;
+        public bool HasHorseDisrespect(int team) => team == 0 ? HorseDisrespect0 : team == 1 && HorseDisrespect1;
+        public bool HasBoughtSquashRain(int team) => team == 0 ? SquashRainBought0 : team == 1 && SquashRainBought1;
+        public bool HasBoughtSquashSquad(int team) => team == 0 ? SquashSquadBought0 : team == 1 && SquashSquadBought1;
+        public bool HasBoughtTomato(int unitId) => (uint)unitId < 64u && (TomatoBoughtMask & (1UL << unitId)) != 0UL;
+        internal void MarkTomatoBought(int unitId) { if ((uint)unitId < 64u) TomatoBoughtMask |= 1UL << unitId; }
+
+        public bool TryGetBet(int unitId, out sbyte targetTeam, out int amount)
+        {
+            for (int i = 0; i < bets.Count; i++)
+            {
+                if (bets[i].UnitId == unitId)
+                {
+                    targetTeam = bets[i].TargetTeam;
+                    amount = bets[i].Amount;
+                    return true;
+                }
+            }
+            targetTeam = -1;
+            amount = 0;
+            return false;
+        }
+
+        public int TotalBetOnTeam(int team)
+        {
+            int sum = 0;
+            for (int i = 0; i < bets.Count; i++)
+                if (bets[i].TargetTeam == team) sum += bets[i].Amount;
+            return sum;
+        }
+
+        internal bool AddOrIncreaseBet(int unitId, sbyte targetTeam, int amount)
+        {
+            if (amount <= 0 || (targetTeam != 0 && targetTeam != 1)) return false;
+            for (int i = 0; i < bets.Count; i++)
+            {
+                if (bets[i].UnitId == unitId)
+                {
+                    if (bets[i].TargetTeam != targetTeam) return false;
+                    var entry = bets[i];
+                    long next = (long)entry.Amount + amount;
+                    entry.Amount = next > int.MaxValue ? int.MaxValue : (int)next;
+                    bets[i] = entry;
+                    return true;
+                }
+            }
+            if (bets.Count >= 32) return false;
+            bets.Add(new DuelBetEntry { UnitId = unitId, TargetTeam = targetTeam, Amount = amount });
+            return true;
+        }
+
+        internal uint NextRainRandom()
+        {
+            uint x = SquashRainRngState != 0u ? SquashRainRngState : 0x51A54123u;
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            SquashRainRngState = x;
+            return x;
+        }
+
+        internal float NextRainRandom01() => (NextRainRandom() & 0x00FFFFFFu) / 16777216f;
+
+        /// <summary>Current purchase or buyout price of the Trained Assassin (5000 base, +25% per buyout).</summary>
+        public int CurrentAssassinPrice => ComputeAssassinPrice(AssassinBidCount);
+
+        public static int ComputeAssassinPrice(int bidCount)
+        {
+            int price = AssassinBaseCost;
+            int steps = Math.Clamp(bidCount, 0, 24);
+            for (int i = 0; i < steps; i++)
+                price = (price * 5 + 2) / 4;
+            return price;
+        }
+
+        public bool IsDuelist(Unit unit) =>
+            (IsIntro || IsFighting) && unit != null && unit.Kind == UnitKind.Hero
+            && (unit.Id == Duelist0Id || unit.Id == Duelist1Id);
+
+        public bool IsBenchedHero(Unit unit) =>
+            (IsIntro || IsFighting) && Simulation.IsRoundHero(unit)
+            && unit.Id != Duelist0Id && unit.Id != Duelist1Id
+            && DuelIntrusionModifier.Of(unit) == null;
+
+        public static Vector2 ArenaSpawnOf(int team) =>
+            MapNavGrid.DuelArenaCenter + new Vector2(team == 1 ? ArenaSpawnOffset : -ArenaSpawnOffset, 0f);
+
+        public static Vector2 LobbySpawnOriginOf(int team) =>
+            MapNavGrid.DuelLobbyCenter(team) + new Vector2(team == 1 ? LobbySpawnOffsetX : -LobbySpawnOffsetX, -128f);
+
+        public static bool IsInTeamLobby(int team, Vector2 pos)
+        {
+            if (team != 0 && team != 1) return false;
+            var center = MapNavGrid.DuelLobbyCenter(team);
+            return MathF.Abs(pos.X - center.X) <= LobbyShopHalfExtent
+                && MathF.Abs(pos.Y - center.Y) <= LobbyShopHalfExtent;
+        }
+
+        public static bool IsOnTeamSeal(int team, Vector2 pos)
+        {
+            if (team != 0 && team != 1) return false;
+            var seal = MapNavGrid.DuelLobbySealCenter(team);
+            return Vector2.DistanceSquared(pos, seal) <= SealRadius * SealRadius;
+        }
+
+        internal bool HasSnapshotState =>
+            Phase != DuelPhase.Inactive || SelectionRemaining != 0f || IntroRemaining != 0f
+            || Candidate0Id != -1 || Candidate1Id != -1
+            || Duelist0Id != -1 || Duelist1Id != -1
+            || HorseBuff0 || HorseBuff1 || HorseDisrespect0 || HorseDisrespect1
+            || SquashRainBought0 || SquashRainBought1 || SquashSquadBought0 || SquashSquadBought1
+            || TomatoBoughtMask != 0UL
+            || SquashRainRemaining0 > 0f || SquashRainRemaining1 > 0f
+            || AssassinOwnerTeam != -1 || AssassinBidCount != 0
+            || bets.Count > 0
+            || LastWinnerDuelistId != -1 || ResultSeq != 0
+            || SavedNormalZoneActivationDuration >= 0f || SavedNormalZoneRadius >= 0f;
+
+        void ClearRoundOffersAndRain()
+        {
+            HorseBuff0 = false;
+            HorseBuff1 = false;
+            HorseDisrespect0 = false;
+            HorseDisrespect1 = false;
+            SquashRainBought0 = false;
+            SquashRainBought1 = false;
+            SquashSquadBought0 = false;
+            SquashSquadBought1 = false;
+            TomatoBoughtMask = 0UL;
+            SquashRainRemaining0 = 0f;
+            SquashRainRemaining1 = 0f;
+            SquashRainSpawnTimer0 = 0f;
+            SquashRainSpawnTimer1 = 0f;
+            SquashRainOwnerUnitId0 = -1;
+            SquashRainOwnerUnitId1 = -1;
+            AssassinOwnerTeam = -1;
+            AssassinBidCount = 0;
+            IntroHorseEmitted = false;
+            IntroAssassinAppearEmitted = false;
+            IntroAssassinHitEmitted = false;
+            bets.Clear();
+        }
+
+        internal void BeginSelection(float duration)
+        {
+            Phase = DuelPhase.Selection;
+            SelectionRemaining = Math.Max(0f, duration);
+            IntroRemaining = 0f;
+            Candidate0Id = -1;
+            Candidate1Id = -1;
+            Duelist0Id = -1;
+            Duelist1Id = -1;
+            ClearRoundOffersAndRain();
+        }
+
+        internal void BeginIntro(int duelist0Id, int duelist1Id, float duration)
+        {
+            Phase = DuelPhase.Intro;
+            SelectionRemaining = 0f;
+            IntroRemaining = Math.Max(0f, duration);
+            Candidate0Id = -1;
+            Candidate1Id = -1;
+            Duelist0Id = duelist0Id;
+            Duelist1Id = duelist1Id;
+            IntroHorseEmitted = false;
+            IntroAssassinAppearEmitted = false;
+            IntroAssassinHitEmitted = false;
+        }
+
+        internal void BeginFight(int duelist0Id, int duelist1Id)
+        {
+            Phase = DuelPhase.Fighting;
+            SelectionRemaining = 0f;
+            IntroRemaining = 0f;
+            Candidate0Id = -1;
+            Candidate1Id = -1;
+            Duelist0Id = duelist0Id;
+            Duelist1Id = duelist1Id;
+        }
+
+        internal void EndActive(int winnerDuelistId, bool recordResult)
+        {
+            Phase = DuelPhase.Inactive;
+            SelectionRemaining = 0f;
+            IntroRemaining = 0f;
+            Candidate0Id = -1;
+            Candidate1Id = -1;
+            Duelist0Id = -1;
+            Duelist1Id = -1;
+            ClearRoundOffersAndRain();
+            if (recordResult)
+            {
+                LastWinnerDuelistId = winnerDuelistId;
+                unchecked { ResultSeq++; }
+            }
+        }
+
+        internal void Reset()
+        {
+            EndActive(-1, recordResult: false);
+            LastWinnerDuelistId = -1;
+            ResultSeq = 0;
+            SavedNormalZoneActivationDuration = -1f;
+            SavedNormalZoneRadius = -1f;
+        }
+
+        internal void Write(BinaryWriter w)
+        {
+            w.Write((byte)Phase);
+            w.Write(SelectionRemaining);
+            w.Write(IntroRemaining);
+            w.Write((short)Candidate0Id);
+            w.Write((short)Candidate1Id);
+            w.Write((short)Duelist0Id);
+            w.Write((short)Duelist1Id);
+            ushort offerFlags = 0;
+            if (HorseBuff0) offerFlags |= 1 << 0;
+            if (HorseBuff1) offerFlags |= 1 << 1;
+            if (IntroHorseEmitted) offerFlags |= 1 << 2;
+            if (IntroAssassinAppearEmitted) offerFlags |= 1 << 3;
+            if (IntroAssassinHitEmitted) offerFlags |= 1 << 4;
+            if (HorseDisrespect0) offerFlags |= 1 << 5;
+            if (HorseDisrespect1) offerFlags |= 1 << 6;
+            if (SquashRainBought0) offerFlags |= 1 << 7;
+            if (SquashRainBought1) offerFlags |= 1 << 8;
+            if (SquashSquadBought0) offerFlags |= 1 << 9;
+            if (SquashSquadBought1) offerFlags |= 1 << 10;
+            w.Write(offerFlags);
+            w.Write(TomatoBoughtMask);
+            w.Write(AssassinOwnerTeam);
+            w.Write(AssassinBidCount);
+            w.Write(SquashRainRemaining0);
+            w.Write(SquashRainRemaining1);
+            w.Write(SquashRainSpawnTimer0);
+            w.Write(SquashRainSpawnTimer1);
+            w.Write((short)SquashRainOwnerUnitId0);
+            w.Write((short)SquashRainOwnerUnitId1);
+            w.Write(SquashRainRngState);
+            w.Write((byte)bets.Count);
+            for (int i = 0; i < bets.Count; i++)
+            {
+                w.Write((short)bets[i].UnitId);
+                w.Write(bets[i].TargetTeam);
+                w.Write(bets[i].Amount);
+            }
+            w.Write((short)LastWinnerDuelistId);
+            w.Write(ResultSeq);
+            w.Write(SavedNormalZoneActivationDuration);
+            w.Write(SavedNormalZoneRadius);
+        }
+
+        internal void Read(BinaryReader r)
+        {
+            byte phaseByte = r.ReadByte();
+            float selRem = r.ReadSingle();
+            float introRem = r.ReadSingle();
+            int cand0 = r.ReadInt16();
+            int cand1 = r.ReadInt16();
+            int duel0 = r.ReadInt16();
+            int duel1 = r.ReadInt16();
+            ushort offerFlags = r.ReadUInt16();
+            ulong tomatoMask = r.ReadUInt64();
+            sbyte assTeam = r.ReadSByte();
+            byte assBids = r.ReadByte();
+            float rainRem0 = r.ReadSingle();
+            float rainRem1 = r.ReadSingle();
+            float rainT0 = r.ReadSingle();
+            float rainT1 = r.ReadSingle();
+            int rainOwn0 = r.ReadInt16();
+            int rainOwn1 = r.ReadInt16();
+            uint rainRng = r.ReadUInt32();
+            byte betCount = r.ReadByte();
+
+            if (phaseByte > (byte)DuelPhase.Fighting
+                || !(selRem >= 0f && selRem <= 300f) || float.IsNaN(selRem)
+                || !(introRem >= 0f && introRem <= 30f) || float.IsNaN(introRem)
+                || cand0 < -1 || cand1 < -1 || duel0 < -1 || duel1 < -1
+                || (offerFlags & ~0x7FF) != 0
+                || assTeam < -1 || assTeam > 1
+                || !(rainRem0 >= 0f && rainRem0 <= 60f) || float.IsNaN(rainRem0)
+                || !(rainRem1 >= 0f && rainRem1 <= 60f) || float.IsNaN(rainRem1)
+                || !(rainT0 >= 0f && rainT0 <= 10f) || float.IsNaN(rainT0)
+                || !(rainT1 >= 0f && rainT1 <= 10f) || float.IsNaN(rainT1)
+                || rainOwn0 < -1 || rainOwn1 < -1
+                || betCount > 32)
+                throw new InvalidDataException("Bad duel state.");
+
+            bets.Clear();
+            for (int i = 0; i < betCount; i++)
+            {
+                int uid = r.ReadInt16();
+                sbyte team = r.ReadSByte();
+                int amt = r.ReadInt32();
+                if (uid < 0 || (team != 0 && team != 1) || amt <= 0)
+                    throw new InvalidDataException("Bad duel bet entry.");
+                bets.Add(new DuelBetEntry { UnitId = uid, TargetTeam = team, Amount = amt });
+            }
+
+            int lastWin = r.ReadInt16();
+            byte resSeq = r.ReadByte();
+            float savedAct = r.ReadSingle();
+            float savedRad = r.ReadSingle();
+            if (lastWin < -1
+                || float.IsNaN(savedAct) || (savedAct >= 0f && savedAct > RoundState.RoundDuration + 1f)
+                || float.IsNaN(savedRad) || (savedRad >= 0f && savedRad > 20000f))
+                throw new InvalidDataException("Bad duel state tail.");
+
+            Phase = (DuelPhase)phaseByte;
+            SelectionRemaining = selRem;
+            IntroRemaining = introRem;
+            Candidate0Id = cand0;
+            Candidate1Id = cand1;
+            Duelist0Id = duel0;
+            Duelist1Id = duel1;
+            HorseBuff0 = (offerFlags & (1 << 0)) != 0;
+            HorseBuff1 = (offerFlags & (1 << 1)) != 0;
+            IntroHorseEmitted = (offerFlags & (1 << 2)) != 0;
+            IntroAssassinAppearEmitted = (offerFlags & (1 << 3)) != 0;
+            IntroAssassinHitEmitted = (offerFlags & (1 << 4)) != 0;
+            HorseDisrespect0 = (offerFlags & (1 << 5)) != 0;
+            HorseDisrespect1 = (offerFlags & (1 << 6)) != 0;
+            SquashRainBought0 = (offerFlags & (1 << 7)) != 0;
+            SquashRainBought1 = (offerFlags & (1 << 8)) != 0;
+            SquashSquadBought0 = (offerFlags & (1 << 9)) != 0;
+            SquashSquadBought1 = (offerFlags & (1 << 10)) != 0;
+            TomatoBoughtMask = tomatoMask;
+            AssassinOwnerTeam = assTeam;
+            AssassinBidCount = assBids;
+            SquashRainRemaining0 = rainRem0;
+            SquashRainRemaining1 = rainRem1;
+            SquashRainSpawnTimer0 = rainT0;
+            SquashRainSpawnTimer1 = rainT1;
+            SquashRainOwnerUnitId0 = rainOwn0;
+            SquashRainOwnerUnitId1 = rainOwn1;
+            SquashRainRngState = rainRng;
+            LastWinnerDuelistId = lastWin;
+            ResultSeq = resSeq;
+            SavedNormalZoneActivationDuration = savedAct;
+            SavedNormalZoneRadius = savedRad;
+        }
+    }
+}

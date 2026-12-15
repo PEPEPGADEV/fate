@@ -26,7 +26,7 @@ namespace Fbt.Core
         const float TowUnitMinThrowDistance = 90f;
         const float TowUnitThrowSpeed = 1850f;
         public const float TowUnitThrowAgiMult = 0.64f;
-        public const float TowUnitWallBonusAgiMult = 0.55f;
+        public const float TowUnitWallBonusAgiMult = 1.65f;
         public const float TowUnitWallStun = 0.75f;
         public const float TowUnitLandStun = 0.25f;
         public const float TowUnitBowlingAgiMult = 0.72f;
@@ -82,7 +82,7 @@ namespace Fbt.Core
             if (q.HasActiveUnitTether)
             {
                 var victim = q.GetTetheredTarget(sim, caster);
-                if (victim == null || !victim.IsAlive || victim.Kind == UnitKind.Ward) return;
+                if (victim == null || !victim.IsAlive || victim.Kind == UnitKind.Ward || victim.Id == AnchorUnitId) return;
                 if (!sim.CanAffect(caster, victim, isDirect: true) || victim.IsAnchored || sim.IsKnockbackBlocked(victim, caster))
                     return;
 
@@ -215,7 +215,8 @@ namespace Fbt.Core
                 }
                 if (!sim.IsPropElectrified(TowPropId))
                     sim.ElectrifyMapProp(TowPropId, caster, q.PropElectrifyDuration, q.PropShockRange,
-                        q.RawPropShockDamage(caster), q.PropShockStun);
+                        q.RawPropShockDamage(caster), q.PropShockStun,
+                        shockSlowPercent: q.PropShockSlowPercent, shockSlowDuration: q.PropShockSlowDuration);
 
                 if (TowSpinActive)
                 {
@@ -459,7 +460,8 @@ namespace Fbt.Core
                     q.RecastRemaining = 1.0f;
                 if (caster != null && q != null)
                     sim.ElectrifyMapProp(propId, caster, q.PropElectrifyDuration, q.PropShockRange,
-                        q.RawPropShockDamage(caster), q.PropShockStun);
+                        q.RawPropShockDamage(caster), q.PropShockStun,
+                        shockSlowPercent: q.PropShockSlowPercent, shockSlowDuration: q.PropShockSlowDuration);
             }
         }
 

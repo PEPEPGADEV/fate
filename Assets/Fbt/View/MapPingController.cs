@@ -18,6 +18,12 @@ namespace Fbt.View
         public byte Team;
         public float Age;
         public float Duration;
+
+        internal bool WorldCached;
+        internal Vector3 GroundWorld;
+        internal Vector3 CrossA1, CrossA2, CrossB1, CrossB2;
+        internal string CachedCaption;
+        internal int CachedCaptionState;
     }
 
     /// <summary>
@@ -30,15 +36,20 @@ namespace Fbt.View
     {
         public const int MaxActivePings = 12;
         public const float PingDuration = 3.0f;
-        const int RingSegments = 24;
+        const int RingSegments = 20;
+        const float StaticAnimInterval = 1f / 60f;
         const float WheelOpenDragPx = 28f;
         const float WheelCenterDeadzonePx = 24f;
         const float WheelRadiusPx = 78f;
 
         sealed class BadgeView
         {
-            public VisualElement Anchor, Emblem;
+            public VisualElement Anchor, Card, Emblem;
             public Label Glyph, Caption;
+            public Vector2 ShownPos = new Vector2(float.NaN, float.NaN);
+            public float ShownOpacity = -1f;
+            public float ShownScale = -1f;
+            public bool ShownVisible;
             public Color ShownBorder;
             public string ShownGlyph, ShownCaption;
         }
@@ -48,6 +59,7 @@ namespace Fbt.View
             public int Start, Count;
             public Color Color;
             public float Width;
+            public bool Closed;
         }
 
         struct ProjectedLine
@@ -56,6 +68,14 @@ namespace Fbt.View
             public Color Color;
             public float Width;
         }
+
+        static readonly MapPingKind[] WheelKinds =
+        {
+            MapPingKind.Danger,
+            MapPingKind.OnMyWay,
+            MapPingKind.Assist,
+            MapPingKind.Missing,
+        };
 
         readonly GameNet net;
         readonly VisualElement hudRoot;
@@ -70,7 +90,14 @@ namespace Fbt.View
         readonly List<ProjectedSegment> projectedRings = new List<ProjectedSegment>(MaxActivePings * 4);
         readonly List<Vector2> projectedRingPts = new List<Vector2>(MaxActivePings * 2 * (RingSegments + 1));
         readonly List<ProjectedLine> projectedLines = new List<ProjectedLine>(MaxActivePings * 5);
+        readonly HudMeshBuilder worldMesh = new HudMeshBuilder(1024, 3072);
 
+        bool hadWorldGeometry;
+        bool worldProjectDirty;
+        float lastWorldProjectTime = -1f;
+        Matrix4x4 lastCamWorldToCam;
+        Matrix4x4 lastCamProj;
+        Rect lastViewRect;
         bool gestureActive;
         bool gestureUsesKey;
         InputBind gestureKeyBind;
@@ -97,13 +124,11 @@ namespace Fbt.View
             worldCanvas = new VisualElement { name = "map-ping-world", pickingMode = PickingMode.Ignore };
             worldCanvas.StretchToParentSize();
             worldCanvas.style.overflow = Overflow.Hidden;
-            worldCanvas.style.display = DisplayStyle.None;
             worldCanvas.generateVisualContent += DrawWorldCanvas;
 
             badgeHost = new VisualElement { name = "map-ping-badges", pickingMode = PickingMode.Ignore };
             badgeHost.StretchToParentSize();
             badgeHost.style.overflow = Overflow.Hidden;
-            badgeHost.style.display = DisplayStyle.None;
 
             // Attach directly above worldOverlay / unit-bars and below modal overlays.
             var unitBars = hudRoot.Q("unit-bars");
@@ -119,6 +144,8 @@ namespace Fbt.View
 
             wheelRoot = new VisualElement { name = "map-ping-wheel", pickingMode = PickingMode.Ignore };
             wheelRoot.style.position = Position.Absolute;
+            wheelRoot.style.left = 0f;
+            wheelRoot.style.top = 0f;
             wheelRoot.style.width = WheelRadiusPx * 2f + 44f;
             wheelRoot.style.height = WheelRadiusPx * 2f + 44f;
             wheelRoot.style.display = DisplayStyle.None;
@@ -177,10 +204,14 @@ namespace Fbt.View
             projectedRings.Clear();
             projectedRingPts.Clear();
             projectedLines.Clear();
-            HudChrome.SetDisplay(worldCanvas, DisplayStyle.None);
-            HudChrome.SetDisplay(badgeHost, DisplayStyle.None);
+            if (hadWorldGeometry)
+            {
+                hadWorldGeometry = false;
+                worldCanvas?.MarkDirtyRepaint();
+            }
+            worldProjectDirty = true;
             for (int i = 0; i < badgePool.Length; i++)
-                HudChrome.SetDisplay(badgePool[i]?.Anchor, DisplayStyle.None);
+                SetBadgeVisible(badgePool[i], false);
         }
 
         public bool CancelGesture()
@@ -261,8 +292,7 @@ namespace Fbt.View
                 float cx = Mathf.Clamp(gestureAnchorPanel.x - rb.xMin, half + 8f, Mathf.Max(half + 8f, rb.width - half - 8f));
                 float cy = Mathf.Clamp(gestureAnchorPanel.y - rb.yMin, half + 8f, Mathf.Max(half + 8f, rb.height - half - 8f));
                 wheelCenterPanel = new Vector2(rb.xMin + cx, rb.yMin + cy);
-                wheelRoot.style.left = cx - half;
-                wheelRoot.style.top = cy - half;
+                wheelRoot.style.translate = new Translate(cx - half, cy - half);
                 HudChrome.SetDisplay(wheelRoot, DisplayStyle.Flex);
             }
 
@@ -305,74 +335,131 @@ namespace Fbt.View
             }
 
             float dt = Time.unscaledDeltaTime;
+            bool countChanged = false;
             for (int i = activePings.Count - 1; i >= 0; i--)
             {
                 var p = activePings[i];
                 p.Age += dt;
                 if (p.Age >= p.Duration)
+                {
                     activePings.RemoveAt(i);
+                    countChanged = true;
+                }
                 else
+                {
                     activePings[i] = p;
+                }
             }
 
             if (activePings.Count == 0 || hideWorld || cam == null || worldCanvas?.panel == null)
             {
-                HudChrome.SetDisplay(worldCanvas, DisplayStyle.None);
-                HudChrome.SetDisplay(badgeHost, DisplayStyle.None);
+                if (hadWorldGeometry)
+                {
+                    projectedRings.Clear();
+                    projectedRingPts.Clear();
+                    projectedLines.Clear();
+                    hadWorldGeometry = false;
+                    worldCanvas?.MarkDirtyRepaint();
+                }
+                worldProjectDirty = true;
                 for (int i = 0; i < badgePool.Length; i++)
-                    HudChrome.SetDisplay(badgePool[i]?.Anchor, DisplayStyle.None);
+                    SetBadgeVisible(badgePool[i], false);
                 return;
             }
 
-            HudChrome.SetDisplay(worldCanvas, DisplayStyle.Flex);
-            HudChrome.SetDisplay(badgeHost, DisplayStyle.Flex);
+            var panel = worldCanvas.panel;
+            var viewRect = worldCanvas.contentRect;
+            var camW2C = cam.worldToCameraMatrix;
+            var camProj = cam.projectionMatrix;
+            float now = Time.unscaledTime;
+            bool camOrViewChanged = camW2C != lastCamWorldToCam || camProj != lastCamProj || viewRect != lastViewRect;
+            if (!worldProjectDirty && !countChanged && !camOrViewChanged && (now - lastWorldProjectTime) < StaticAnimInterval)
+                return;
+
+            worldProjectDirty = false;
+            lastWorldProjectTime = now;
+            lastCamWorldToCam = camW2C;
+            lastCamProj = camProj;
+            lastViewRect = viewRect;
 
             projectedRings.Clear();
             projectedRingPts.Clear();
             projectedLines.Clear();
 
+            float cullMinX = viewRect.xMin - 380f;
+            float cullMaxX = viewRect.xMax + 380f;
+            float cullMinY = viewRect.yMin - 380f;
+            float cullMaxY = viewRect.yMax + 380f;
+            float minZ = Mathf.Max(0.35f, cam.nearClipPlane);
+            var camPos = cam.transform.position;
+
             int badgeIdx = 0;
             for (int i = 0; i < activePings.Count; i++)
             {
                 var ping = activePings[i];
+                if (!ping.WorldCached)
+                {
+                    ping.GroundWorld = WorldScale.ToWorld(ping.SimPos) + Vector3.up * 0.04f;
+                    float markR = ping.Kind == MapPingKind.Danger ? 42f : 32f;
+                    var diagA = new Num.Vector2(markR, markR);
+                    var diagB = new Num.Vector2(markR, -markR);
+                    ping.CrossA1 = WorldScale.ToWorld(ping.SimPos - diagA) + Vector3.up * 0.04f;
+                    ping.CrossA2 = WorldScale.ToWorld(ping.SimPos + diagA) + Vector3.up * 0.04f;
+                    ping.CrossB1 = WorldScale.ToWorld(ping.SimPos - diagB) + Vector3.up * 0.04f;
+                    ping.CrossB2 = WorldScale.ToWorld(ping.SimPos + diagB) + Vector3.up * 0.04f;
+                    ping.WorldCached = true;
+                    activePings[i] = ping;
+                }
+
+                // Quick frustum/distance cull: skip off-screen pings entirely (zero terrain/projection/mesh/badge cost).
+                bool hasBase = TryProjectSafe(cam, panel, ping.GroundWorld, minZ, out var basePt);
+                if (hasBase)
+                {
+                    if (basePt.x < cullMinX || basePt.x > cullMaxX || basePt.y < cullMinY || basePt.y > cullMaxY)
+                        continue;
+                }
+                else
+                {
+                    // Center is behind camera; only project rings if close enough that a 1.75m ring could clip into view.
+                    if ((ping.GroundWorld - camPos).sqrMagnitude > 16f)
+                        continue;
+                }
+
                 float t = Mathf.Clamp01(ping.Age / Mathf.Max(0.01f, ping.Duration));
                 float fade = t > 0.78f ? Mathf.Clamp01((1f - t) / 0.22f) : 1f;
                 var col = ColorOf(ping.Kind);
                 var core = CoreColorOf(ping.Kind);
 
-                // Two staggered terrain-hugging expanding ground ripples.
+                // Two staggered terrain-hugging expanding ground ripples (single projection pass shared by outer+inner strokes).
                 for (int wave = 0; wave < 2; wave++)
                 {
-                    float cycle = (ping.Age * 1.15f + wave * 0.5f) % 1f;
                     if (ping.Age < wave * 0.42f) continue;
+                    float cycle = (ping.Age * 1.15f + wave * 0.5f) % 1f;
                     float ease = 1f - (1f - cycle) * (1f - cycle);
                     float radius = Mathf.Lerp(24f, 175f, ease);
                     float waveAlpha = (1f - cycle) * (1f - cycle * 0.25f) * fade;
                     if (waveAlpha <= 0.01f) continue;
-                    ProjectGroundRing(cam, ping.SimPos, radius, new Color(col.r, col.g, col.b, waveAlpha * 0.42f), 5.0f);
-                    ProjectGroundRing(cam, ping.SimPos, radius, new Color(core.r, core.g, core.b, waveAlpha * 0.92f), 2.1f);
+                    ProjectGroundRingDual(
+                        cam, panel, minZ, ping.SimPos, radius,
+                        new Color(col.r, col.g, col.b, waveAlpha * 0.42f), 5.0f,
+                        new Color(core.r, core.g, core.b, waveAlpha * 0.92f), 2.1f);
                 }
 
                 // Ground center marker + rising vertical light pillar.
-                var groundWorld = WorldScale.ToWorld(ping.SimPos) + Vector3.up * 0.04f;
                 float pillarH = Mathf.Lerp(0.4f, 2.55f, Mathf.Clamp01(ping.Age / 0.14f));
-                var topWorld = groundWorld + Vector3.up * pillarH;
+                var topWorld = ping.GroundWorld + Vector3.up * pillarH;
 
-                if (HudChrome.TryWorldToLocal(worldCanvas, cam, groundWorld, out var basePt)
-                    && HudChrome.TryWorldToLocal(worldCanvas, cam, topWorld, out var topPt))
+                if (hasBase && TryProjectSafe(cam, panel, topWorld, minZ, out var topPt))
                 {
                     float pillarAlpha = fade * (0.76f + 0.24f * Mathf.Sin(ping.Age * 9f));
                     projectedLines.Add(new ProjectedLine { A = basePt, B = topPt, Color = new Color(col.r, col.g, col.b, pillarAlpha * 0.38f), Width = 7.0f });
                     projectedLines.Add(new ProjectedLine { A = basePt, B = topPt, Color = new Color(core.r, core.g, core.b, pillarAlpha * 0.92f), Width = 2.4f });
 
-                    // Crisp ground cross / diamond lines.
-                    float markR = ping.Kind == MapPingKind.Danger ? 42f : 32f;
-                    var diagA = new Num.Vector2(markR, markR);
-                    var diagB = new Num.Vector2(markR, -markR);
-                    if (HudChrome.TryWorldToLocal(worldCanvas, cam, WorldScale.ToWorld(ping.SimPos - diagA) + Vector3.up * 0.04f, out var p1)
-                        && HudChrome.TryWorldToLocal(worldCanvas, cam, WorldScale.ToWorld(ping.SimPos + diagA) + Vector3.up * 0.04f, out var p2)
-                        && HudChrome.TryWorldToLocal(worldCanvas, cam, WorldScale.ToWorld(ping.SimPos - diagB) + Vector3.up * 0.04f, out var p3)
-                        && HudChrome.TryWorldToLocal(worldCanvas, cam, WorldScale.ToWorld(ping.SimPos + diagB) + Vector3.up * 0.04f, out var p4))
+                    // Crisp ground cross / diamond lines (using cached terrain corners).
+                    if (TryProjectSafe(cam, panel, ping.CrossA1, minZ, out var p1)
+                        && TryProjectSafe(cam, panel, ping.CrossA2, minZ, out var p2)
+                        && TryProjectSafe(cam, panel, ping.CrossB1, minZ, out var p3)
+                        && TryProjectSafe(cam, panel, ping.CrossB2, minZ, out var p4))
                     {
                         var crossCol = new Color(col.r, col.g, col.b, fade * 0.95f);
                         float w = ping.Kind == MapPingKind.Danger ? 3.2f : 2.2f;
@@ -380,16 +467,34 @@ namespace Fbt.View
                         projectedLines.Add(new ProjectedLine { A = p3, B = p4, Color = crossCol, Width = w });
                     }
 
-                    // Pooled floating icon + sender/target badge above the beacon.
-                    if (badgeIdx < badgePool.Length)
+                    // Pooled floating icon + sender/target badge above the beacon (zero Yoga layout dirties via translate).
+                    bool badgeInView = topPt.x >= viewRect.xMin - 120f && topPt.x <= viewRect.xMax + 120f
+                        && topPt.y >= viewRect.yMin - 60f && topPt.y <= viewRect.yMax + 120f;
+                    if (badgeInView && badgeIdx < badgePool.Length)
                     {
                         var bv = badgePool[badgeIdx++];
                         float bob = Mathf.Sin(ping.Age * 6.5f) * 4.5f;
                         float popScale = ping.Age < 0.16f ? Mathf.Lerp(1.35f, 1f, ping.Age / 0.16f) : 1f;
-                        bv.Anchor.style.left = topPt.x;
-                        bv.Anchor.style.top = topPt.y - 18f + bob;
-                        bv.Anchor.style.opacity = fade;
-                        bv.Anchor.style.scale = new Scale(new Vector2(popScale, popScale));
+                        float bx = topPt.x;
+                        float by = topPt.y - 18f + bob;
+                        if (float.IsNaN(bv.ShownPos.x)
+                            || Mathf.Abs(bx - bv.ShownPos.x) >= 0.25f
+                            || Mathf.Abs(by - bv.ShownPos.y) >= 0.25f)
+                        {
+                            bv.ShownPos = new Vector2(bx, by);
+                            bv.Anchor.style.translate = new Translate(bx, by);
+                        }
+                        if (Mathf.Abs(fade - bv.ShownOpacity) >= 0.008f || (fade >= 0.999f && bv.ShownOpacity < 1f))
+                        {
+                            bv.ShownOpacity = fade >= 0.999f ? 1f : fade;
+                            bv.Card.style.opacity = bv.ShownOpacity;
+                        }
+                        float clampedScale = popScale <= 1.001f ? 1f : popScale;
+                        if (Mathf.Abs(clampedScale - bv.ShownScale) >= 0.005f)
+                        {
+                            bv.ShownScale = clampedScale;
+                            bv.Card.style.scale = new Scale(new Vector2(clampedScale, clampedScale));
+                        }
 
                         string glyph = GlyphOf(ping.Kind);
                         if (bv.ShownGlyph != glyph) { bv.ShownGlyph = glyph; bv.Glyph.text = glyph; }
@@ -399,17 +504,23 @@ namespace Fbt.View
                             HudChrome.BorderColor(bv.Emblem, col);
                             bv.Glyph.style.color = core;
                         }
-                        string caption = FormatCaption(world, remote, own, in ping);
+                        string caption = ResolveCachedCaption(world, remote, own, ref ping);
+                        activePings[i] = ping;
                         if (bv.ShownCaption != caption) { bv.ShownCaption = caption; bv.Caption.text = caption; }
-                        HudChrome.SetDisplay(bv.Anchor, DisplayStyle.Flex);
+                        SetBadgeVisible(bv, true);
                     }
                 }
             }
 
             for (int i = badgeIdx; i < badgePool.Length; i++)
-                HudChrome.SetDisplay(badgePool[i].Anchor, DisplayStyle.None);
+                SetBadgeVisible(badgePool[i], false);
 
-            worldCanvas.MarkDirtyRepaint();
+            bool hasGeom = projectedRings.Count > 0 || projectedLines.Count > 0;
+            if (hasGeom || hadWorldGeometry)
+            {
+                hadWorldGeometry = hasGeom;
+                worldCanvas.MarkDirtyRepaint();
+            }
         }
 
         void OnPingReceived(MapPingBroadcast msg)
@@ -427,19 +538,35 @@ namespace Fbt.View
                 Age = 0f,
                 Duration = PingDuration,
             });
+            worldProjectDirty = true;
             GameAudioManager.PlayMapPing(kind);
         }
 
-        void ProjectGroundRing(Camera cam, Num.Vector2 center, float radius, Color color, float width)
+        bool TryProjectSafe(Camera cam, IPanel panel, Vector3 worldPos, float minZ, out Vector2 local)
         {
+            var screen = cam.WorldToScreenPoint(worldPos);
+            if (screen.z < minZ)
+            {
+                local = default;
+                return false;
+            }
+            var panelPt = RuntimePanelUtils.ScreenToPanel(panel, new Vector2(screen.x, Screen.height - screen.y));
+            local = worldCanvas.WorldToLocal(panelPt);
+            return float.IsFinite(local.x) && float.IsFinite(local.y);
+        }
+
+        void ProjectGroundRingDual(
+            Camera cam, IPanel panel, float minZ, Num.Vector2 center, float radius,
+            Color outerColor, float outerWidth, Color innerColor, float innerWidth)
+        {
+            var unit = HudMeshBuilder.GetUnitCircle(RingSegments);
             int start = projectedRingPts.Count;
-            float step = Mathf.PI * 2f / RingSegments;
             int count = 0;
             for (int k = 0; k <= RingSegments; k++)
             {
-                float a = k * step;
-                var simPt = center + new Num.Vector2(Mathf.Cos(a), Mathf.Sin(a)) * radius;
-                if (HudChrome.TryWorldToLocal(worldCanvas, cam, WorldScale.ToWorld(simPt) + Vector3.up * 0.04f, out var local))
+                var u = unit[k];
+                var simPt = new Num.Vector2(center.X + u.x * radius, center.Y + u.y * radius);
+                if (TryProjectSafe(cam, panel, WorldScale.ToWorld(simPt) + Vector3.up * 0.04f, minZ, out var local))
                 {
                     projectedRingPts.Add(local);
                     count++;
@@ -447,42 +574,38 @@ namespace Fbt.View
                 else
                 {
                     if (count >= 2)
-                        projectedRings.Add(new ProjectedSegment { Start = start, Count = count, Color = color, Width = width });
+                    {
+                        projectedRings.Add(new ProjectedSegment { Start = start, Count = count, Color = outerColor, Width = outerWidth, Closed = false });
+                        projectedRings.Add(new ProjectedSegment { Start = start, Count = count, Color = innerColor, Width = innerWidth, Closed = false });
+                    }
                     start = projectedRingPts.Count;
                     count = 0;
                 }
             }
             if (count >= 2)
-                projectedRings.Add(new ProjectedSegment { Start = start, Count = count, Color = color, Width = width });
+            {
+                bool closed = count == RingSegments + 1;
+                projectedRings.Add(new ProjectedSegment { Start = start, Count = count, Color = outerColor, Width = outerWidth, Closed = closed });
+                projectedRings.Add(new ProjectedSegment { Start = start, Count = count, Color = innerColor, Width = innerWidth, Closed = closed });
+            }
         }
 
         void DrawWorldCanvas(MeshGenerationContext ctx)
         {
-            var p = ctx.painter2D;
-            p.lineJoin = LineJoin.Round;
-            p.lineCap = LineCap.Round;
+            if (projectedRings.Count == 0 && projectedLines.Count == 0) return;
+            worldMesh.Clear();
             for (int i = 0; i < projectedRings.Count; i++)
             {
                 var seg = projectedRings[i];
                 if (seg.Count < 2) continue;
-                p.strokeColor = seg.Color;
-                p.lineWidth = seg.Width;
-                p.BeginPath();
-                p.MoveTo(projectedRingPts[seg.Start]);
-                for (int k = 1; k < seg.Count; k++)
-                    p.LineTo(projectedRingPts[seg.Start + k]);
-                p.Stroke();
+                worldMesh.AddPolyline(projectedRingPts, seg.Start, seg.Count, seg.Width, seg.Color, seg.Closed);
             }
             for (int i = 0; i < projectedLines.Count; i++)
             {
                 var ln = projectedLines[i];
-                p.strokeColor = ln.Color;
-                p.lineWidth = ln.Width;
-                p.BeginPath();
-                p.MoveTo(ln.A);
-                p.LineTo(ln.B);
-                p.Stroke();
+                worldMesh.AddLine(ln.A, ln.B, ln.Width, ln.Color);
             }
+            worldMesh.Flush(ctx);
         }
 
         void DrawWheelCanvas(MeshGenerationContext ctx)
@@ -570,21 +693,32 @@ namespace Fbt.View
         void UpdateWheelLabels()
         {
             wheelCenterLabel.style.color = wheelSelected == MapPingKind.Normal ? CoreColorOf(MapPingKind.Normal) : HudTheme.Muted;
-            MapPingKind[] kinds = { MapPingKind.Danger, MapPingKind.OnMyWay, MapPingKind.Assist, MapPingKind.Missing };
             for (int i = 0; i < 4; i++)
             {
-                bool active = wheelSelected == kinds[i];
-                wheelSectorLabels[i].style.color = active ? CoreColorOf(kinds[i]) : HudTheme.Muted;
+                bool active = wheelSelected == WheelKinds[i];
+                wheelSectorLabels[i].style.color = active ? CoreColorOf(WheelKinds[i]) : HudTheme.Muted;
             }
+        }
+
+        static void SetBadgeVisible(BadgeView bv, bool visible)
+        {
+            if (bv?.Anchor == null || bv.ShownVisible == visible) return;
+            bv.ShownVisible = visible;
+            bv.Anchor.style.visibility = visible ? Visibility.Visible : Visibility.Hidden;
         }
 
         static BadgeView CreateBadgeView()
         {
+            // Outer anchor moves purely via transform translate (zero Yoga layout dirties), matching UnitBars.
             var anchor = new VisualElement { pickingMode = PickingMode.Ignore };
             anchor.style.position = Position.Absolute;
-            anchor.style.alignItems = Align.Center;
-            anchor.style.translate = new Translate(Length.Percent(-50f), Length.Percent(-100f));
-            anchor.style.display = DisplayStyle.None;
+            anchor.style.left = 0f;
+            anchor.style.top = 0f;
+            anchor.style.visibility = Visibility.Hidden;
+
+            var card = new VisualElement { pickingMode = PickingMode.Ignore };
+            card.style.alignItems = Align.Center;
+            card.style.translate = new Translate(Length.Percent(-50f), Length.Percent(-100f));
 
             var emblem = new VisualElement { pickingMode = PickingMode.Ignore };
             emblem.style.width = 28f;
@@ -607,9 +741,10 @@ namespace Fbt.View
             caption.style.whiteSpace = WhiteSpace.NoWrap;
             HudChrome.Border(caption, 1f, HudTheme.LineStrong, 3f);
 
-            anchor.Add(emblem);
-            anchor.Add(caption);
-            return new BadgeView { Anchor = anchor, Emblem = emblem, Glyph = glyph, Caption = caption };
+            card.Add(emblem);
+            card.Add(caption);
+            anchor.Add(card);
+            return new BadgeView { Anchor = anchor, Card = card, Emblem = emblem, Glyph = glyph, Caption = caption };
         }
 
         static Label BuildWheelLabel(string text, float fontSize, bool bold)
@@ -624,24 +759,37 @@ namespace Fbt.View
             return lbl;
         }
 
-        static string FormatCaption(Simulation world, Simulation remote, Unit own, in ActiveMapPing ping)
+        static string ResolveCachedCaption(Simulation world, Simulation remote, Unit own, ref ActiveMapPing ping)
         {
-            string label = LabelOf(ping.Kind);
-            var sender = ping.SenderUnitId >= 0 ? world.GetUnit(ping.SenderUnitId) : null;
-            string senderName = sender != null && !string.IsNullOrEmpty(sender.Loadout)
-                ? HeroVisual.For(sender.Loadout).ShortName
-                : "";
+            int state = 0;
+            Unit visibleTarget = null;
             if (ping.TargetUnitId >= 0)
             {
                 var rawTarget = (remote ?? world).GetUnit(ping.TargetUnitId) ?? world.GetUnit(ping.TargetUnitId);
                 if (rawTarget != null && !string.IsNullOrEmpty(rawTarget.Loadout)
                     && (own == null || rawTarget.Team == own.Team || (remote ?? world).IsVisibleTo(rawTarget, own)))
                 {
-                    string targetName = HeroVisual.For(rawTarget.Loadout).ShortName;
-                    return !string.IsNullOrEmpty(targetName) ? $"{label}: {targetName}" : label;
+                    state = 1;
+                    visibleTarget = rawTarget;
                 }
             }
-            return !string.IsNullOrEmpty(senderName) ? $"{label} · {senderName}" : label;
+            if (ping.CachedCaption != null && ping.CachedCaptionState == state)
+                return ping.CachedCaption;
+
+            ping.CachedCaptionState = state;
+            string label = LabelOf(ping.Kind);
+            if (visibleTarget != null)
+            {
+                string targetName = HeroVisual.For(visibleTarget.Loadout).ShortName;
+                ping.CachedCaption = !string.IsNullOrEmpty(targetName) ? $"{label}: {targetName}" : label;
+                return ping.CachedCaption;
+            }
+            var sender = ping.SenderUnitId >= 0 ? world.GetUnit(ping.SenderUnitId) : null;
+            string senderName = sender != null && !string.IsNullOrEmpty(sender.Loadout)
+                ? HeroVisual.For(sender.Loadout).ShortName
+                : "";
+            ping.CachedCaption = !string.IsNullOrEmpty(senderName) ? $"{label} · {senderName}" : label;
+            return ping.CachedCaption;
         }
 
         static bool IsTriggerBaseHeld(InputBind bind, Keyboard kb, Mouse mouse)

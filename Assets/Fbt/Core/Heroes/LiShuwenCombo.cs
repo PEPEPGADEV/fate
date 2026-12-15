@@ -754,7 +754,7 @@ namespace Fbt.Core
                 || !Simulation.IsFinite(AttackDir)
                 || !Simulation.IsFinite(ApproachPos)
                 || !Simulation.IsFinite(StrikePos)
-                || OriginZone > MapNavGrid.ZoneUbw
+                || OriginZone > MapNavGrid.MaxZoneId
                 || StrikeTicksDone > 16
                 || (flags & ~3) != 0)
                 throw new InvalidDataException("Bad LiShuwenCombo state.");

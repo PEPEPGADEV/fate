@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
 
@@ -53,6 +54,8 @@ namespace Fbt.Core
         public float KnockbackDuration { get; set; } = 0.22f;
         public float FinishLock { get; set; } = 0.10f;
 
+        public HeiTAirDrop AirDrop { get; internal set; }
+
         public float LaunchHeight { get; private set; }
         public bool CastIsCloseRange { get; private set; }
         public bool DaggerBoosted { get; private set; }
@@ -74,6 +77,24 @@ namespace Fbt.Core
         public override float RangeHint => LungeDistance;
         public override bool AimOnHudClick => true;
         public override bool SuppressesDefaultCastClip(Unit caster) => CastIsCloseRange;
+        public override bool CanBypassCooldown(Unit caster) =>
+            AirDrop != null
+            && HeiTalents.HasAirVolley(caster)
+            && HeiW.Of(caster) is HeiW w
+            && w.CanStartAirTDrop(caster)
+            && AirDrop.IsReady;
+
+        protected internal override Ability ActiveForm(Simulation sim, Unit caster) =>
+            AirDrop != null
+            && HeiTalents.HasAirVolley(caster)
+            && HeiW.Of(caster) is HeiW w
+            && w.IsAirborne
+            && !w.IsGroundPulling
+                ? (Ability)AirDrop
+                : this;
+
+        public override Ability AltSlotAbility(Simulation sim, Unit caster) =>
+            AirDrop != null && HeiTalents.HasAirVolley(caster) ? AirDrop : null;
 
         internal override bool AffectsUnitHeight => true;
         internal override bool BlocksActions(Unit caster) => Holding;
@@ -155,6 +176,30 @@ namespace Fbt.Core
             }
             remainingSeconds = 0f;
             return -1f;
+        }
+
+        public override bool CanUseInCurrentState(Simulation sim, Unit caster)
+        {
+            if (HeiW.Of(caster) is HeiW w && w.IsAirborne && !w.IsGroundPulling)
+            {
+                if (AirDrop != null && HeiTalents.HasAirVolley(caster))
+                    return AirDrop.CanUseInCurrentState(sim, caster);
+                return false;
+            }
+            return base.CanUseInCurrentState(sim, caster);
+        }
+
+        protected internal override bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled)
+        {
+            if (HeiW.Of(caster) is HeiW w && w.IsAirborne && !w.IsGroundPulling)
+            {
+                if (AirDrop != null && HeiTalents.HasAirVolley(caster))
+                    return AirDrop.TryInterceptCast(sim, caster, target, out handled);
+                handled = false;
+                return true;
+            }
+            handled = false;
+            return false;
         }
 
         protected internal override bool CanCast(Simulation sim, Unit caster) => !Holding;
@@ -739,5 +784,514 @@ namespace Fbt.Core
         }
 
         internal override void ResetSnapshotState() => ClearAll();
+    }
+
+    /// <summary>
+    /// Separate airborne W + T skill unlocked by Yellow 3 (<see cref="HeiTalents.AirVolley"/>):
+    /// plunges Hei straight down to the ground, dealing LVL 2 AoE damage and stun around impact,
+    /// electrifying all conductive map props within 2000 u, and extinguishing arena night lighting
+    /// when used at night. Carries its own independent cooldown separate from ground <see cref="HeiT"/>.
+    /// </summary>
+    public sealed class HeiTAirDrop : Ability
+    {
+        public const string Name = "hei_t_air_drop";
+
+        public const int CueDropLand = 1;
+        public const int CueDropLandLightsOut = 2;
+        public const int CueDropStart = 3;
+        public const int CueDropPlunge = 4;
+        public const int CueWaveShock = 5;
+        public const int CueWaveProp = 6;
+
+        const int MaxWaveHitEntries = 16;
+
+        struct WaveShockTarget
+        {
+            public int UnitId;
+            public byte HitsRemaining;
+            public float NextHitIn;
+        }
+
+        readonly List<WaveShockTarget> waveHits = new List<WaveShockTarget>(8);
+
+        public HeiT Primary { get; internal set; }
+
+        public int CombatLevel { get; set; } = HeiTalents.AirTDropSlamCombatLevel;
+        public float SlamRadius { get; set; } = HeiTalents.AirTDropSlamRadius;
+        public float SlamDamageAgiMult { get; set; } = HeiTalents.AirTDropSlamAgiMult;
+        public float SlamStunDuration { get; set; } = HeiTalents.AirTDropSlamStunDuration;
+        public float ElectrifyRadius { get; set; } = HeiTalents.AirTDropElectrifyRadius;
+        public float WaveSpeed { get; set; } = HeiTalents.AirTDropWaveSpeed;
+        public float WaveShockAgiMult { get; set; } = HeiTalents.AirTDropWaveShockAgiMult;
+        public int WaveShockHits { get; set; } = HeiTalents.AirTDropWaveShockHits;
+        public float WaveShockInterval { get; set; } = HeiTalents.AirTDropWaveShockInterval;
+        public float LightsOutDuration { get; set; } = HeiTalents.AirTDropLightsOutDuration;
+
+        public float LightsOutRemaining { get; internal set; }
+        public bool WaveActive { get; private set; }
+        public Vector2 WaveCenter { get; private set; }
+        public float WavePrevRadius { get; private set; }
+        public float WaveRadius { get; private set; }
+        public float WaveElapsed { get; private set; }
+        public float WaveTotalDuration => MathF.Max(0.1f, ElectrifyRadius / MathF.Max(100f, WaveSpeed));
+
+        public override int BaseCombatLevel => CombatLevel;
+        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
+        public override DamageKind DamageKind => DamageKind.Magical;
+        public override bool AimOnHudClick => false;
+        public override float RangeHint => SlamRadius;
+        public override float AreaHint => SlamRadius;
+        internal override bool IsHiddenSlot(Unit caster) => true;
+        public override bool DisablesNightLightsActive(Unit owner) => LightsOutRemaining > 1e-4f;
+        internal override bool HasSnapshotState => LightsOutRemaining > 1e-4f || WaveActive || waveHits.Count > 0;
+
+        public override Ability AltSlotAbility(Simulation sim, Unit caster) => Primary;
+
+        public float RawSlamDamage(Unit caster) => (caster?.Agility ?? 0f) * SlamDamageAgiMult;
+        public float RawWaveShockDamage(Unit caster) => (caster?.Agility ?? 0f) * WaveShockAgiMult;
+
+        public static HeiTAirDrop FromData()
+        {
+            var data = HeroData.Ability(Name);
+            var v = Kv1.Block(data, "AbilityValues");
+            return new HeiTAirDrop
+            {
+                CombatLevel = Math.Max(1, (int)Kv1.Float(data, "CombatLevel", HeiTalents.AirTDropSlamCombatLevel)),
+                CastTime = Math.Max(0f, Kv1.Float(v, "custom_cast_time", 0f)),
+                Cooldown = Math.Max(0f, Kv1.Float(v, "custom_cooldown", HeiTalents.AirTDropCooldown)),
+                SlamRadius = Math.Max(80f, Kv1.Float(v, "slam_radius", HeiTalents.AirTDropSlamRadius)),
+                SlamDamageAgiMult = Math.Max(0f, Kv1.Float(v, "slam_damage_agi_mult", HeiTalents.AirTDropSlamAgiMult)),
+                SlamStunDuration = Math.Max(0f, Kv1.Float(v, "slam_stun_duration", HeiTalents.AirTDropSlamStunDuration)),
+                ElectrifyRadius = Math.Max(200f, Kv1.Float(v, "electrify_radius", HeiTalents.AirTDropElectrifyRadius)),
+                WaveSpeed = Math.Max(200f, Kv1.Float(v, "wave_speed", HeiTalents.AirTDropWaveSpeed)),
+                WaveShockAgiMult = Math.Max(0f, Kv1.Float(v, "wave_shock_agi_mult", HeiTalents.AirTDropWaveShockAgiMult)),
+                WaveShockHits = Math.Clamp((int)Kv1.Float(v, "wave_shock_hits", HeiTalents.AirTDropWaveShockHits), 1, 8),
+                WaveShockInterval = Math.Max(0.03f, Kv1.Float(v, "wave_shock_interval", HeiTalents.AirTDropWaveShockInterval)),
+                LightsOutDuration = Math.Max(1f, Kv1.Float(v, "lights_out_duration", HeiTalents.AirTDropLightsOutDuration)),
+            };
+        }
+
+        public static HeiTAirDrop Of(Unit unit) => unit?.FindAbility<HeiTAirDrop>();
+
+        public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
+        {
+            if (LightsOutRemaining > 1e-4f && LightsOutDuration > 1e-4f)
+            {
+                remainingSeconds = LightsOutRemaining;
+                return Math.Clamp(LightsOutRemaining / LightsOutDuration, 0f, 1f);
+            }
+            remainingSeconds = 0f;
+            return -1f;
+        }
+
+        protected internal override bool CanCast(Simulation sim, Unit caster) =>
+            IsReady
+            && (Primary == null || !Primary.Holding)
+            && HeiW.Of(caster) is HeiW w
+            && w.CanStartAirTDrop(caster);
+
+        public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
+            sim != null && caster != null && caster.IsAlive
+            && !caster.IsSilenced && !caster.HasModifierActionBlocker
+            && CanCast(sim, caster);
+
+        protected internal override bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled)
+        {
+            if (sim != null && caster != null && IsReady
+                && (Primary == null || !Primary.Holding)
+                && !caster.IsSilenced && !caster.HasModifierActionBlocker
+                && HeiW.Of(caster) is HeiW w && w.CanStartAirTDrop(caster))
+            {
+                handled = w.TryStartAirTDrop(sim, caster);
+                if (handled)
+                    CooldownRemaining = sim.Wtf ? 0f : EffectiveCooldown(caster);
+                return true;
+            }
+            handled = false;
+            return true;
+        }
+
+        protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) { }
+
+        bool HasWaveHitUnit(int unitId)
+        {
+            for (int i = 0; i < waveHits.Count; i++)
+                if (waveHits[i].UnitId == unitId)
+                    return true;
+            return false;
+        }
+
+        internal void OnAirDropLanded(Simulation sim, Unit caster, Vector2 center)
+        {
+            if (sim == null || caster == null || !caster.IsAlive)
+                return;
+
+            // 1. Launch expanding electric shockwave across ElectrifyRadius (2000 u): electrifies props & multi-shocks enemies as the front passes!
+            WaveActive = true;
+            WaveCenter = center;
+            WavePrevRadius = 0f;
+            WaveRadius = 0f;
+            WaveElapsed = 0f;
+            waveHits.Clear();
+
+            // 2. If it is night, extinguish all arena streetlights and lit building windows.
+            bool turnedOffLights = false;
+            if (sim.IsNight)
+            {
+                LightsOutRemaining = LightsOutDuration;
+                turnedOffLights = true;
+            }
+
+            int idx = caster.abilities.IndexOf(this);
+            if (idx >= 0)
+                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: center,
+                    secondaryId: turnedOffLights ? CueDropLandLightsOut : CueDropLand);
+
+            // 3. Heavy charged-palm impact damage and stun right around the epicenter.
+            if (!(SlamRadius > 1f)) return;
+            float rSq = SlamRadius * SlamRadius;
+            int level = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
+            float rawDmg = RawSlamDamage(caster);
+            var fallbackDir = Simulation.SafeForward(caster);
+
+            using (sim.BeginAbilityDamageScope(caster, this))
+            {
+                var all = sim.Units;
+                for (int i = 0; i < all.Count; i++)
+                {
+                    var u = all[i];
+                    if (u == null || u == caster || !u.IsAlive || u.Team == caster.Team || u.Kind == UnitKind.Ward)
+                        continue;
+                    if (Vector2.DistanceSquared(center, u.Position) > rSq)
+                        continue;
+                    if (!sim.CanAffect(caster, u, isDirect: false))
+                        continue;
+
+                    var hitDir = Simulation.SafeDirection(center, u.Position, fallbackDir, out _);
+                    float estDmg = sim.EstimateHitDamage(caster, u, rawDmg, magical: true);
+                    var def = sim.ResolveDefense(u, level, hitDir, center,
+                        canParry: false, out _, isProjectile: false, blockedDamage: estDmg,
+                        attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta, isUnitTargeted: false);
+                    if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
+                        continue;
+
+                    if (sim.IsAuthority)
+                    {
+                        float dealt = 0f;
+                        if (rawDmg > 0f)
+                        {
+                            var prevSource = sim.activeDamageSource;
+                            sim.activeDamageSource = DamageSourceKind.Ability;
+                            try { dealt = sim.ApplyMagicalDamage(caster, u, rawDmg, isDirect: false); }
+                            finally { sim.activeDamageSource = prevSource; }
+                        }
+                        if (!sim.WasHitCountered(caster, u, dealt) && u.IsAlive && u.IsTargetable && SlamStunDuration > 0f)
+                            sim.ApplyModifier<StunModifier>(u, caster, SlamStunDuration, isDirect: false);
+                    }
+                }
+            }
+        }
+
+        void StepWave(Simulation sim, Unit caster, float dt)
+        {
+            if (sim == null || caster == null || dt <= 0f) return;
+
+            int selfIdx = caster.abilities.IndexOf(this);
+
+            if (WaveActive)
+            {
+                float prevR = WaveRadius;
+                WavePrevRadius = prevR;
+                WaveElapsed += dt;
+                float nextR = MathF.Min(ElectrifyRadius, prevR + WaveSpeed * dt);
+                WaveRadius = nextR;
+                bool finalStep = nextR >= ElectrifyRadius - 1e-3f;
+
+                // 1. Progressively electrify conductive props as the wave crest sweeps over them.
+                if (!sim.Rounds.InBuyPhase)
+                {
+                    float shockDmg = caster.Agility * HeiTalents.AirTDropElectrifyAgiMult;
+                    bool firstStep = prevR <= 1e-4f;
+                    int propCues = 0;
+
+                    var dyn = sim.DynamicProps;
+                    for (int i = 0; i < dyn.Count; i++)
+                    {
+                        var dp = dyn[i];
+                        if (dp.State != DynamicPropState.Resting && dp.State != DynamicPropState.Airborne) continue;
+                        if (!MapPropDef.IsConductiveKind(dp.Kind)) continue;
+                        float dist = Vector2.Distance(WaveCenter, dp.Position);
+                        if (dist > ElectrifyRadius) continue;
+                        float triggerR = MathF.Max(0f, dist - dp.Radius);
+                        bool entered = firstStep ? triggerR <= nextR : (triggerR > prevR && (triggerR <= nextR || finalStep));
+                        if (!entered) continue;
+                        sim.ElectrifyMapProp(
+                            dp.Id, caster, HeiTalents.AirTDropElectrifyDuration, HeiTalents.AirTDropElectrifyShockRange,
+                            shockDmg, HeiTalents.AirTDropElectrifyStun,
+                            shockSlowPercent: HeiTalents.ElectrifiedPropSlowPercent,
+                            shockSlowDuration: HeiTalents.ElectrifiedPropSlowDuration);
+                        if (selfIdx >= 0 && propCues < 6)
+                        {
+                            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: dp.Position, secondaryId: CueWaveProp);
+                            propCues++;
+                        }
+                    }
+
+                    var staticProps = sim.Nav != null ? sim.Nav.Props : ReadOnlySpan<MapPropDef>.Empty;
+                    for (int i = 0; i < staticProps.Length; i++)
+                    {
+                        var pr = staticProps[i];
+                        if (!MapPropDef.IsConductiveKind(pr.Kind)) continue;
+                        if (sim.FindDynamicProp(pr.Id) != null || !sim.IsMapPropAvailable(pr.Id)) continue;
+                        float dist = Vector2.Distance(WaveCenter, pr.Position);
+                        if (dist > ElectrifyRadius) continue;
+                        float triggerR = MathF.Max(0f, dist - pr.Radius);
+                        bool entered = firstStep ? triggerR <= nextR : (triggerR > prevR && (triggerR <= nextR || finalStep));
+                        if (!entered) continue;
+                        sim.ElectrifyMapProp(
+                            pr.Id, caster, HeiTalents.AirTDropElectrifyDuration, HeiTalents.AirTDropElectrifyShockRange,
+                            shockDmg, HeiTalents.AirTDropElectrifyStun,
+                            shockSlowPercent: HeiTalents.ElectrifiedPropSlowPercent,
+                            shockSlowDuration: HeiTalents.ElectrifiedPropSlowDuration);
+                        if (selfIdx >= 0 && propCues < 6)
+                        {
+                            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: pr.Position, secondaryId: CueWaveProp);
+                            propCues++;
+                        }
+                    }
+                }
+
+                // 2. Catch enemies swept by the advancing wave crest and trigger rapid multi-shock hits.
+                if (!sim.Rounds.InBuyPhase)
+                {
+                    float minCatchR = MathF.Max(0f, prevR - 90f);
+                    var units = sim.Units;
+                    for (int i = 0; i < units.Count; i++)
+                    {
+                        var u = units[i];
+                        if (u == null || u == caster || !u.IsAlive || u.IsHiddenFromMap || u.Team == caster.Team || u.Kind == UnitKind.Ward)
+                            continue;
+                        if (HasWaveHitUnit(u.Id))
+                            continue;
+                        float dist = Vector2.Distance(WaveCenter, u.Position);
+                        const float unitPad = 45f;
+                        if (dist > ElectrifyRadius + unitPad)
+                            continue;
+                        if (dist < minCatchR || dist > nextR + unitPad)
+                            continue;
+
+                        DeliverWaveShock(sim, caster, u, selfIdx);
+                        if (waveHits.Count < MaxWaveHitEntries)
+                        {
+                            byte remHits = (byte)Math.Max(0, WaveShockHits - 1);
+                            waveHits.Add(new WaveShockTarget
+                            {
+                                UnitId = u.Id,
+                                HitsRemaining = remHits,
+                                NextHitIn = WaveShockInterval,
+                            });
+                        }
+                    }
+                }
+
+                if (finalStep)
+                    WaveActive = false;
+            }
+
+            // 3. Deliver follow-up shock ticks to enemies currently enveloped by the passing wave.
+            for (int i = waveHits.Count - 1; i >= 0; i--)
+            {
+                var entry = waveHits[i];
+                if (entry.HitsRemaining == 0)
+                {
+                    if (!WaveActive)
+                        waveHits.RemoveAt(i);
+                    continue;
+                }
+                entry.NextHitIn -= dt;
+                int guard = 0;
+                while (entry.HitsRemaining > 0 && entry.NextHitIn <= 1e-4f && guard++ < 4)
+                {
+                    var u = sim.GetUnit(entry.UnitId);
+                    if (u == null || !u.IsAlive || u.IsHiddenFromMap || u.Team == caster.Team)
+                    {
+                        entry.HitsRemaining = 0;
+                        break;
+                    }
+                    DeliverWaveShock(sim, caster, u, selfIdx);
+                    entry.HitsRemaining--;
+                    entry.NextHitIn += WaveShockInterval;
+                }
+                if (entry.HitsRemaining == 0 && !WaveActive)
+                    waveHits.RemoveAt(i);
+                else
+                    waveHits[i] = entry;
+            }
+        }
+
+        void DeliverWaveShock(Simulation sim, Unit caster, Unit target, int selfIdx)
+        {
+            if (sim == null || caster == null || target == null || !target.IsAlive || !sim.CanAffect(caster, target, isDirect: false))
+                return;
+
+            int level = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
+            float rawDmg = RawWaveShockDamage(caster);
+            var hitDir = Simulation.SafeDirection(WaveCenter, target.Position, Simulation.SafeForward(caster), out _);
+            float estDmg = sim.EstimateHitDamage(caster, target, rawDmg, magical: true);
+
+            using (sim.BeginAbilityDamageScope(caster, this))
+            {
+                var def = sim.ResolveDefense(target, level, hitDir, WaveCenter,
+                    canParry: false, out _, isProjectile: false, blockedDamage: estDmg,
+                    attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta, isUnitTargeted: false);
+                if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
+                    return;
+
+                if (sim.IsAuthority)
+                {
+                    float dealt = 0f;
+                    if (rawDmg > 0f)
+                    {
+                        var prevSource = sim.activeDamageSource;
+                        sim.activeDamageSource = DamageSourceKind.Ability;
+                        try { dealt = sim.ApplyMagicalDamage(caster, target, rawDmg, isDirect: false); }
+                        finally { sim.activeDamageSource = prevSource; }
+                    }
+                    if (!sim.WasHitCountered(caster, target, dealt) && target.IsAlive && target.IsTargetable
+                        && HeiTalents.AirTDropWaveSlowDuration > 0f)
+                    {
+                        var slow = sim.ApplyModifier<ElectrifiedPropSlowModifier>(target, caster, HeiTalents.AirTDropWaveSlowDuration, isDirect: false);
+                        if (slow != null)
+                        {
+                            slow.TotalDuration = HeiTalents.AirTDropWaveSlowDuration;
+                            slow.SlowPercent = HeiTalents.AirTDropWaveSlowPercent;
+                        }
+                    }
+                }
+            }
+
+            if (selfIdx >= 0)
+                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: target.Position, secondaryId: CueWaveShock);
+        }
+
+        void ClearWaveState()
+        {
+            WaveActive = false;
+            WaveCenter = default;
+            WavePrevRadius = 0f;
+            WaveRadius = 0f;
+            WaveElapsed = 0f;
+            waveHits.Clear();
+        }
+
+        internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
+        {
+            if (LightsOutRemaining > 0f)
+                LightsOutRemaining = MathF.Max(0f, LightsOutRemaining - dt);
+            StepWave(sim, caster, dt);
+        }
+
+        internal override void StepWhileDead(Simulation sim, Unit caster, float dt)
+        {
+            if (LightsOutRemaining > 0f)
+                LightsOutRemaining = MathF.Max(0f, LightsOutRemaining - dt);
+            StepWave(sim, caster, dt);
+        }
+
+        internal override void OnRoundReset(Simulation sim, Unit caster)
+        {
+            LightsOutRemaining = 0f;
+            ClearWaveState();
+        }
+
+        internal override void ResetSnapshotState()
+        {
+            LightsOutRemaining = 0f;
+            ClearWaveState();
+        }
+
+        internal override void WriteState(BinaryWriter w)
+        {
+            w.Write(LightsOutRemaining);
+            int cnt = Math.Min(waveHits.Count, MaxWaveHitEntries);
+            bool hasWave = WaveActive || cnt > 0;
+            w.Write(WaveActive);
+            w.Write((byte)cnt);
+            if (hasWave)
+            {
+                w.Write(WaveCenter.X);
+                w.Write(WaveCenter.Y);
+            }
+            if (WaveActive)
+            {
+                w.Write(WavePrevRadius);
+                w.Write(WaveRadius);
+                w.Write(WaveElapsed);
+            }
+            for (int i = 0; i < cnt; i++)
+            {
+                var h = waveHits[i];
+                w.Write(h.UnitId);
+                w.Write(h.HitsRemaining);
+                w.Write(h.NextHitIn);
+            }
+        }
+
+        internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
+        {
+            float rem = r.ReadSingle();
+            if (!float.IsFinite(rem) || rem < 0f || rem > 120f)
+                throw new InvalidDataException("Bad HeiTAirDrop lightsOut snapshot state.");
+            LightsOutRemaining = rem;
+
+            bool active = r.ReadBoolean();
+            int cnt = r.ReadByte();
+            if (cnt > MaxWaveHitEntries)
+                throw new InvalidDataException("Bad HeiTAirDrop wave hit count.");
+
+            WaveActive = active;
+            if (active || cnt > 0)
+            {
+                var center = new Vector2(r.ReadSingle(), r.ReadSingle());
+                if (!Simulation.IsFinite(center))
+                    throw new InvalidDataException("Bad HeiTAirDrop wave center snapshot state.");
+                WaveCenter = center;
+            }
+            else
+            {
+                WaveCenter = default;
+            }
+
+            if (active)
+            {
+                float prevR = r.ReadSingle();
+                float curR = r.ReadSingle();
+                float elapsed = r.ReadSingle();
+                if (!float.IsFinite(prevR) || prevR < 0f || prevR > 10000f
+                    || !float.IsFinite(curR) || curR < 0f || curR > 10000f
+                    || !float.IsFinite(elapsed) || elapsed < 0f || elapsed > 30f)
+                    throw new InvalidDataException("Bad HeiTAirDrop wave snapshot state.");
+                WavePrevRadius = prevR;
+                WaveRadius = curR;
+                WaveElapsed = elapsed;
+            }
+            else
+            {
+                WavePrevRadius = 0f;
+                WaveRadius = 0f;
+                WaveElapsed = 0f;
+            }
+
+            waveHits.Clear();
+            for (int i = 0; i < cnt; i++)
+            {
+                int uid = r.ReadInt32();
+                byte hitsRem = r.ReadByte();
+                float nextIn = r.ReadSingle();
+                if (uid < 0 || hitsRem > 12 || !float.IsFinite(nextIn) || nextIn < -1f || nextIn > 10f)
+                    throw new InvalidDataException("Bad HeiTAirDrop wave hit entry.");
+                waveHits.Add(new WaveShockTarget { UnitId = uid, HitsRemaining = hitsRem, NextHitIn = nextIn });
+            }
+        }
     }
 }

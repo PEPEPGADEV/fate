@@ -167,6 +167,7 @@ namespace Fbt.View
                         case SimEventKind.DashHit:
                         case SimEventKind.AbilityCue:
                         case SimEventKind.PropShocked:
+                        case SimEventKind.DuelCue:
                             if (e.PredictedEvents.TryConsume(in ev))
                                 DispatchSimEvent(e, unit, ev, own: ownShake, hidden, boostLook);
                             break;
@@ -410,6 +411,35 @@ namespace Fbt.View
                                 new Color(0.98f, 0.78f, 0.34f, 0.88f),
                                 dashed: false, endScale: 1.50f);
                         }
+                        else if (itemId == ItemId.DuelTagIn)
+                        {
+                            var arrivePos = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
+                            var fx = SpawnTimed(ItemVisual.KaleidoscopeArriveMdx, unit, -1, null, 1.4f, arrivePos, Quaternion.identity);
+                            if (fx != null) { fx.SetUniformScale(1.45f); fx.Stop(); }
+                            SpawnTimedAoeRingFlash(
+                                unit.Id, arrivePos, 95f, 0.45f,
+                                new Color(1.00f, 0.62f, 0.20f, 0.68f),
+                                new Color(1.00f, 0.88f, 0.36f, 0.94f),
+                                dashed: false, endScale: 1.85f);
+                            PlayPositionalSound("Items/kawarimi", arrivePos, unit.TimeScale, unit.Id);
+                        }
+                        else if (itemId == ItemId.DuelSquashRain)
+                        {
+                            var rainCenter = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
+                            PlayPositionalSound("Items/Squash/squash_hmm", rainCenter, unit.TimeScale, unit.Id, volumeScale: 1.9f, minDist: 50f, maxDist: 180f);
+                            FollowCamera.Shake(7.5f, 0.26f);
+                        }
+                        else if (itemId == ItemId.DuelSquashSquad)
+                        {
+                            var zoneCenter = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
+                            SpawnTimedAoeRingFlash(
+                                unit.Id, zoneCenter, DuelState.SquashSquadRingRadius, 0.65f,
+                                new Color(0.42f, 0.96f, 0.32f, 0.58f),
+                                new Color(0.88f, 1.00f, 0.42f, 0.92f),
+                                dashed: false, endScale: 1.08f);
+                            PlayPositionalSound("Items/Squash/plant", zoneCenter, unit.TimeScale, unit.Id, volumeScale: 1.55f, minDist: 45f, maxDist: 170f);
+                            FollowCamera.Shake(5.5f, 0.20f);
+                        }
                     }
                     break;
                 }
@@ -575,7 +605,13 @@ namespace Fbt.View
                                     }
                                 }
                             }
-                            if (!posVisible && hidden) break;
+                            if (!posVisible && hidden)
+                            {
+                                // Sky-falling Duel Squash Rain still rumbles the cavern camera even across Fog of War.
+                                if ((ev.SecondaryId == 2 || ev.SecondaryId == 3) && SquashAbility.Of(unit)?.FallingFromSky == true)
+                                    FollowCamera.Shake(ev.SecondaryId == 3 ? 12f : 8.5f, 0.24f);
+                                break;
+                            }
                             if (ev.SecondaryId == 0)
                             {
                                 SpawnTimedAoeRingFlash(
@@ -681,6 +717,9 @@ namespace Fbt.View
                     break;
                 case SimEventKind.PropShocked:
                     HandlePropShockedEvent(e, unit, in ev, own);
+                    break;
+                case SimEventKind.DuelCue:
+                    DuelIntroTheaterView.OnDuelCue(this, unit, ev, ResolveHeroPrefab(Loadouts.LiShuwen));
                     break;
             }
             e.LoadoutView?.OnSimEvent(this, e, unit, in ev, own, hidden);

@@ -84,8 +84,16 @@ namespace Fbt.Core
 
             PrepareRoundHeroes();
             OnRoundStart();
-            StartBlackMarketAuction();
             OnHolyGrailRound(Rounds.RoundNumber);
+            if (DuelState.IsEventRound(Rounds.RoundNumber))
+            {
+                ResolveBlackMarketAuction();
+                BeginDuelEventSelection();
+            }
+            else
+            {
+                StartBlackMarketAuction();
+            }
         }
 
         /// <summary>Restarts the current round (test control): revives dead heroes and resets round timer/zone without changing score.</summary>
@@ -102,6 +110,14 @@ namespace Fbt.Core
             Rounds.OvertimeActive = false;
             Rounds.OvertimeElapsed = 0f;
             Rounds.OvertimeGraceRemaining = 0f;
+            if (Rounds.Duel.IsActive)
+            {
+                RestoreDuelZoneOverrides();
+                StripDuelItems();
+                Rounds.Duel.EndActive(-1, recordResult: false);
+                ClearAllMasterDuelState();
+            }
+            Rounds.EventBriefing.ClearActive();
             ReturnRoundHeroes();
             for (int i = 0; i < units.Count; i++)
             {
@@ -121,6 +137,8 @@ namespace Fbt.Core
             projectiles.Clear();
             ResetMapProps();
             Rounds.BlackMarket.Reset();
+            Rounds.Duel.Reset();
+            Rounds.EventBriefing.Reset();
             Rounds.ResetWardStock();
             ResetAllUnitsForFreshMatch();
             Rounds.RoundNumber = 0;
@@ -219,6 +237,7 @@ namespace Fbt.Core
                     u.abilities[a].OnRoundEnded(this, u, winner);
             }
 
+            FinishDuelOnRoundEnd(winner);
             ReturnRoundHeroes();
 
             bool matchEnded = false;
@@ -258,6 +277,8 @@ namespace Fbt.Core
             Rounds.OvertimeElapsed = 0f;
             Rounds.OvertimeGraceRemaining = 0f;
             Rounds.BlackMarket.Reset();
+            Rounds.Duel.Reset();
+            Rounds.EventBriefing.Reset();
             Rounds.ResetWardStock();
 
             ResetAllUnitsForFreshMatch();
@@ -487,6 +508,14 @@ namespace Fbt.Core
 
         bool IsTeamDefeated(int team)
         {
+            if (Rounds.Duel.IsPreFight) return false;
+            if (Rounds.Duel.IsFighting)
+            {
+                int duelistId = Rounds.Duel.DuelistOf(team);
+                if (duelistId < 0) return false;
+                var duelist = GetUnit(duelistId);
+                return duelist == null || (!duelist.IsAlive && !duelist.RoundRevivePending);
+            }
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
@@ -499,6 +528,8 @@ namespace Fbt.Core
         void NotifyRoundHeroKilled(Unit killed)
         {
             if (!IsAuthority || !Rounds.Enabled || !Rounds.Active || !IsRoundHero(killed)) return;
+            if (Rounds.Duel.IsPreFight) return;
+            if (Rounds.Duel.IsFighting && !Rounds.Duel.IsDuelist(killed)) return;
             int team = killed.Team;
             if (team == 0) Rounds.Team0HadDeath = true;
             else if (team == 1) Rounds.Team1HadDeath = true;
@@ -514,11 +545,24 @@ namespace Fbt.Core
             if (!Rounds.Enabled) return;
             if (!IsAuthority)
             {
-                if (Rounds.Active && Rounds.BuyTimeRemaining > 0f)
+                if (Rounds.Active)
                 {
                     float clientDt = TickDt * GlobalTimeScale;
-                    Rounds.BuyTimeRemaining = Rounds.BuyTimeRemaining - clientDt <= Epsilon
-                        ? 0f : Rounds.BuyTimeRemaining - clientDt;
+                    if (Rounds.Duel.IsSelection && Rounds.Duel.SelectionRemaining > 0f)
+                    {
+                        Rounds.Duel.SelectionRemaining = Rounds.Duel.SelectionRemaining - clientDt <= Epsilon
+                            ? 0f : Rounds.Duel.SelectionRemaining - clientDt;
+                    }
+                    else if (Rounds.Duel.IsIntro && Rounds.Duel.IntroRemaining > 0f)
+                    {
+                        Rounds.Duel.IntroRemaining = Rounds.Duel.IntroRemaining - clientDt <= Epsilon
+                            ? 0f : Rounds.Duel.IntroRemaining - clientDt;
+                    }
+                    else if (Rounds.BuyTimeRemaining > 0f)
+                    {
+                        Rounds.BuyTimeRemaining = Rounds.BuyTimeRemaining - clientDt <= Epsilon
+                            ? 0f : Rounds.BuyTimeRemaining - clientDt;
+                    }
                 }
                 return;
             }
@@ -531,6 +575,16 @@ namespace Fbt.Core
             if (!Rounds.Active) return;
 
             float globalDt = TickDt * GlobalTimeScale;
+            if (Rounds.Duel.IsSelection)
+            {
+                StepDuelSelection(globalDt);
+                return;
+            }
+            if (Rounds.Duel.IsIntro)
+            {
+                StepDuelIntro(globalDt);
+                return;
+            }
             if (Rounds.BuyTimeRemaining > 0f)
             {
                 Rounds.BuyTimeRemaining = Rounds.BuyTimeRemaining - globalDt <= Epsilon
@@ -538,6 +592,9 @@ namespace Fbt.Core
                     : Rounds.BuyTimeRemaining - globalDt;
                 return;
             }
+
+            if (Rounds.Duel.IsFighting)
+                StepDuelSquashRain(globalDt);
 
             StepBlackMarket(globalDt);
 
@@ -665,6 +722,8 @@ namespace Fbt.Core
         {
             if (hero == null || hero.Kind != UnitKind.Hero || !Rounds.Enabled) return false;
             if (hero.Team != 0 && hero.Team != 1) return false;
+            if (Rounds.Duel.IsActive && DuelState.IsInTeamLobby(hero.Team, hero.Position))
+                return true;
             var spawn = Rounds.SpawnOf(hero.Team);
             return Vector2.DistanceSquared(hero.Position, spawn) <= RoundState.BaseShopRadius * RoundState.BaseShopRadius;
         }

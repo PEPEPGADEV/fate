@@ -93,7 +93,7 @@ namespace Fbt.View
             public int SeenCastSeq, SeenExecuteSeq, SeenDashEndSeq, SeenBleedStacks;
             public readonly PredictedEventFilter PredictedEvents = new PredictedEventFilter();
             public float HitFlashRemaining, KnockbackTrailTimer = -1f, BleedBurstRemaining, BleedApplyCooldown, SquashFlattenHold, SquashFlattenElapsed;
-            public VfxPlayer.Effect StunFx, BoostFx, KiritsuguMark, BleedLoopFx, BleedBurstFx;
+            public VfxPlayer.Effect StunFx, BoostFx, KiritsuguMark, LenSleepMark, BleedLoopFx, BleedBurstFx;
             public VfxPlayer.Effect GuardCharmFx, DanteClockFx, StrashilkaBaitFx;
             public int SeenStrashilkaOpen, SeenStrashilkaSpawn, SeenStrashilkaStep, SeenStrashilkaThrow;
             public float RenderedAlpha = 1f;
@@ -260,6 +260,22 @@ namespace Fbt.View
             HoverOutlineRenderFeature.SetTarget(e.Renderers, e.Ring, hoveredOutlineColor);
         }
 
+        internal Simulation ActiveWorld => boundClient?.World;
+        internal Unit ActiveOwnUnit => boundClient?.OwnUnit;
+
+        /// <summary>During Round 8 Duel fight, returns the allied Duelist's drawn transform when the local player is benched in the waiting room.</summary>
+        internal Transform DuelistFocusTransform
+        {
+            get
+            {
+                var w = boundClient?.World;
+                var own = boundClient?.OwnUnit;
+                if (w == null || own == null || !(w.Rounds.Duel.IsIntro || w.Rounds.Duel.IsFighting) || !w.IsBenchedInDuel(own)) return null;
+                int duelistId = w.Rounds.Duel.DuelistOf(own.Team);
+                return duelistId >= 0 ? Drawn(duelistId, out _) : null;
+            }
+        }
+
         /// <summary>Drawn transform of a unit by id, null if none; hidden is true for an untargetable/fogged enemy.</summary>
         public Transform Drawn(int unitId, out bool hidden)
         {
@@ -374,7 +390,7 @@ namespace Fbt.View
                 Loadouts.HeraclesSummon => berserkerCarModel != null ? berserkerCarModel : unitModel,
                 Loadouts.Len => unit.MasterIsLenCat && lenCatModel != null ? lenCatModel : (lenModel != null ? lenModel : unitModel),
                 Loadouts.Shiro => shiroModel != null ? shiroModel : unitModel,
-                Loadouts.HeroDecoy => ResolveHeroPrefab(world?.GetHero(unit)?.Loadout),
+                Loadouts.HeroDecoy => ResolveHeroPrefab(world?.GetMasterTargetHero(unit)?.Loadout),
                 Loadouts.WardObserver or Loadouts.WardSentry => FindTableModel("models/props_gameplay/default_ward.vmdl"),
                 Loadouts.StrashilkaMine => FindTableModel("models/props_gameplay/neutral_stash.vmdl"),
                 Loadouts.StrashilkaHunter => FindTableModel("models/items/strashilka/bashenan_hei.vmdl"),
@@ -426,6 +442,7 @@ namespace Fbt.View
             }
             for (int i = 0; i < lightningPool.Count; i++)
                 PauseSource(lightningPool[i], paused);
+            PauseHeiAirDropAudio(paused);
         }
 
         static void PauseSource(AudioSource src, bool paused)
@@ -463,10 +480,13 @@ namespace Fbt.View
             FogOfWarView.Clear();
             BaseZoneView.HideAll();
             RinBoundedFieldView.HideAll();
+            LenSnowArenaView.HideAll();
+            RestoreEnvironmentAudioMuffle();
             Bind(null);
             VfxPlayer.UnitClockResolver = null;
             ViewClock.GlobalTimeScale = 1f;
             ViewClock.OwnTimeScale = 1f;
+            ViewClock.ResetEnvironmentMuffle();
             ViewClock.ResetMapShaderClock();
         }
 
@@ -476,6 +496,7 @@ namespace Fbt.View
             FogOfWarView.Dispose();
             BaseZoneView.Dispose();
             RinBoundedFieldView.Dispose();
+            LenSnowArenaView.Dispose();
             DisposeIkkiAfterimages();
             DisposeHeroTranslucentMaterials();
             DisposeSharedMangAssets();
@@ -539,9 +560,12 @@ namespace Fbt.View
                 FogOfWarView.Clear();
                 BaseZoneView.HideAll();
                 RinBoundedFieldView.HideAll();
+                LenSnowArenaView.HideAll();
+                RestoreEnvironmentAudioMuffle();
                 Bind(null);
                 ViewClock.GlobalTimeScale = 1f;
                 ViewClock.OwnTimeScale = 1f;
+                ViewClock.ResetEnvironmentMuffle();
                 ViewClock.StepMapShaderClock(Time.deltaTime, 1f, VfxPlayer.Paused);
                 return;
             }
@@ -765,6 +789,7 @@ namespace Fbt.View
                 bool lenStealthEnemy = !sameTeam && drawnWorld.HasLenStealth(unit);
                 bool masterActing = ShowMasterAndCompanions(e, drawnWorld, unit, localOwned, hidden, ownUnit, unitSpeed);
                 ShowKiritsuguMark(e, unit, hidden);
+                ShowLenSleepMark(e, unit, hidden);
                 bool heroActing = false;
                 switch (loadout)
                 {
@@ -924,9 +949,13 @@ namespace Fbt.View
             bool inMatchWorld = net.CurrentLobbyPhase == LobbyPhase.InMatch && !podiumActive;
             FogOfWarView.Update(world, ownUnit, this, inMatchWorld);
             BaseZoneView.Update(world, ownUnit, this, inMatchWorld, frameDt);
+            DuelZoneView.Update(world, ownUnit, this, inMatchWorld, frameDt);
+            DuelIntroTheaterView.Update(world, inMatchWorld, frameDt);
             RinBoundedFieldView.Update(world, ownUnit, this, inMatchWorld, frameDt);
+            LenSnowArenaView.Update(world, ownUnit, inMatchWorld, frameDt);
+            ApplyEnvironmentAudioMuffle();
             otherNonPassiveComboMusicActive = nextNonPassiveComboMusicActive;
-            GameAudioManager.SuppressMatchMusic = ownComboMusicPlaying;
+            GameAudioManager.SuppressMatchMusic = ownComboMusicPlaying || DuelIntroTheaterView.IsSquashRainMusicActive;
 
             for (int i = timedEffects.Count - 1; i >= 0; i--)
             {

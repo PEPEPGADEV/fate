@@ -277,7 +277,7 @@ namespace Fbt.Core
                 || !Simulation.IsFinite(VictimAnchor) || !Simulation.IsFinite(RushDirection)
                 || !Simulation.IsFinite(StageStartPos) || !Simulation.IsFinite(StageEndPos)
                 || PassIndex < 0 || PassIndex > 16
-                || OriginZone > MapNavGrid.ZoneUbw
+                || OriginZone > MapNavGrid.MaxZoneId
                 || deferredOverheat > 30
                 || LastFinisherVictimId < -1 || (LastFinisherVictimId >= 0 && sim.GetUnit(LastFinisherVictimId) == null)
                 || !Simulation.IsFinite(LastFinisherPos))

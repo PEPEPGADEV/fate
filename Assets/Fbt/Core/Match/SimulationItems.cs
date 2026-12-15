@@ -88,7 +88,7 @@ namespace Fbt.Core
 
         public bool UseItem(Unit unit, int slot, Vector2 point = default, int targetUnitId = -1)
         {
-            if (Paused) return false;
+            if (IsSimulationPaused) return false;
             if (unit == null || unit.Kind != UnitKind.Hero || !unit.IsAlive || unit.IsStunned
                 || unit.IsSilenced || unit.IsComboProtected
                 || unit.HasActionBlocker || unit.HasOrderBlockingAbility
@@ -97,6 +97,9 @@ namespace Fbt.Core
             if (slot < 0 || slot >= ItemCatalog.MainSlotCount) return false;
             var item = unit.inventory[slot];
             if (item.IsEmpty || !ItemCatalog.IsActive(item.Id)) return false;
+            if (Rounds.Duel.IsPreFight) return false;
+            if (IsItemLockedInDuel(unit, item)) return false;
+            if (IsBenchedInDuel(unit) && !ItemCatalog.IsDuelExclusiveItem(item.Id)) return false;
             if (Rounds.InBuyPhase && !ItemCatalog.UsableInBuyPhase(item.Id)) return false;
 
             if (item.Id == ItemId.Bat && BatRecastModifier.Of(unit) is BatRecastModifier batRecast && batRecast.CanRecastNow)
@@ -105,7 +108,7 @@ namespace Fbt.Core
             if (!item.IsReady) return false;
 
             if (ItemCatalog.IsImmediate(item.Id))
-                return ExecuteImmediateItem(unit, slot, item.Id, targetUnitId);
+                return ExecuteImmediateItem(unit, slot, item.Id, point, targetUnitId);
 
             if (unit.Casting != null || unit.Dash != null || unit.LockRemaining > 0f)
                 return false;
@@ -148,7 +151,7 @@ namespace Fbt.Core
             return ExecuteNonImmediateItem(unit, slot, item.Id, point, targetUnitId);
         }
 
-        bool ExecuteImmediateItem(Unit unit, int slot, ItemId id, int targetUnitId)
+        bool ExecuteImmediateItem(Unit unit, int slot, ItemId id, Vector2 point, int targetUnitId)
         {
             bool executed;
             switch (id)
@@ -197,10 +200,19 @@ namespace Fbt.Core
                     ExecuteDustOfAppearance(unit, slot);
                     executed = true;
                     break;
+                case ItemId.DuelTagIn:
+                    executed = ExecuteDuelTagIn(unit, slot);
+                    break;
+                case ItemId.DuelSquashRain:
+                    executed = ExecuteDuelSquashRain(unit, slot);
+                    break;
+                case ItemId.DuelTomato:
+                    executed = ExecuteDuelTomato(unit, slot, point);
+                    break;
                 default:
                     return false;
             }
-            if (executed) NotifyItemUsed(unit, id);
+            if (executed && id != ItemId.DuelTomato) NotifyItemUsed(unit, id);
             return executed;
         }
 
@@ -597,8 +609,8 @@ namespace Fbt.Core
                     {
                         var u = units[i];
                         if (!u.IsAlive || !u.IsTargetable || u.IsProtected || u.IsComboProtected || u.Kind == UnitKind.Ward) continue;
-                        if (attacker != null && u.Team == attacker.Team) continue;
-                        if (IsDirectOnlyFrom(u, attacker?.Team ?? -1)) continue;
+                        if (u == attacker) continue;
+                        if (attacker != null && u.Team != attacker.Team && IsDirectOnlyFrom(u, attacker.Team)) continue;
                         float d2 = Vector2.DistanceSquared(u.Position, p.Position);
                         if (d2 > outerR2) continue;
                         bool inner = d2 <= innerR2;
@@ -923,7 +935,7 @@ namespace Fbt.Core
             if (wasDead)
             {
                 var pos = hero.Position;
-                if (Nav != null && Nav.IsLoaded) pos = Nav.NearestFree(pos, MapNavGrid.ZoneArena);
+                pos = ResolveNearestInCurrentZone(pos, pos);
                 hero.Position = FindClearSpace(hero, pos);
                 for (int h = 0; h < hero.history.Length; h++) hero.history[h] = hero.Position;
                 hero.LastTeleportTick = Tick;
@@ -981,6 +993,32 @@ namespace Fbt.Core
             hero != null && hero.Kind == UnitKind.Hero
             && GetMaster(hero) is Unit m && m.Loadout == Loadouts.Kiritsugu && m.MasterUpgraded;
 
+        /// <summary>True when <paramref name="hero"/>'s Master is Kiritsugu (grants access to the Duel Selection Direct Black Market).</summary>
+        public bool HasKiritsuguMaster(Unit hero) =>
+            hero != null && hero.Kind == UnitKind.Hero
+            && GetMaster(hero) is Unit m && m.Loadout == Loadouts.Kiritsugu;
+
+        /// <summary>
+        /// True when the Duel Direct Black Market is open for <paramref name="hero"/>:
+        /// strictly during <see cref="DuelPhase.Selection"/> (closed on Intro/Fighting) and only for heroes with Master Kiritsugu.
+        /// </summary>
+        public bool IsDuelDirectBlackMarketOpen(Unit hero) =>
+            Rounds.Enabled && Rounds.Active && !Rounds.MatchEnded && Rounds.Duel.IsSelection
+            && hero != null && hero.Kind == UnitKind.Hero && hero.IsAlive
+            && HasKiritsuguMaster(hero);
+
+        public bool BuyDuelBlackMarketItem(Unit hero, ItemId item)
+        {
+            if (!IsAuthority || !IsDuelDirectBlackMarketOpen(hero)) return false;
+            if (!BlackMarketState.TryGetDuelDirectTier(item, out _)) return false;
+            int price = BlackMarketState.DuelDirectPrice(item);
+            if (price <= 0 || hero.Gold < price) return false;
+            if (!CanReceiveItem(hero, item, projected: false, allowStash: true)) return false;
+            if (!TryAddItem(hero, item, preferMain: true)) return false;
+            hero.Gold -= price;
+            return true;
+        }
+
         public void StartBlackMarketAuction()
         {
             if (!IsAuthority || !Rounds.Enabled) return;
@@ -990,6 +1028,7 @@ namespace Fbt.Core
 
         void StepBlackMarket(float globalDt)
         {
+            if (Rounds.Duel.IsActive) return;
             var bm = Rounds.BlackMarket;
             if (!bm.Open || bm.Frozen) return;
             bm.Remaining = Math.Max(0f, bm.Remaining - globalDt);

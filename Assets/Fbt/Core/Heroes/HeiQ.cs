@@ -46,7 +46,9 @@ namespace Fbt.Core
         public float PropElectrifyDuration { get; set; } = 6.0f;
         public float PropShockRange { get; set; } = 155f;
         public float PropShockAgiMult { get; set; } = 0.64f;
-        public float PropShockStun { get; set; } = 0.22f;
+        public float PropShockStun { get; set; } = 0f;
+        public float PropShockSlowPercent { get; set; } = 99f;
+        public float PropShockSlowDuration { get; set; } = 0.45f;
 
         public HeiQRecast Recast { get; internal set; }
 
@@ -125,7 +127,9 @@ namespace Fbt.Core
                 PropElectrifyDuration = Math.Max(0.5f, Kv1.Float(v, "prop_electrify_duration", 6.0f)),
                 PropShockRange = Math.Max(0f, Kv1.Float(v, "prop_shock_range", 155f)),
                 PropShockAgiMult = Math.Max(0f, Kv1.Float(v, "prop_shock_agi_mult", 0.64f)),
-                PropShockStun = Math.Max(0f, Kv1.Float(v, "prop_shock_stun", 0.22f)),
+                PropShockStun = Math.Max(0f, Kv1.Float(v, "prop_shock_stun", 0f)),
+                PropShockSlowPercent = Math.Clamp(Kv1.Float(v, "prop_shock_slow_pct", 99f), 0f, 99f),
+                PropShockSlowDuration = Math.Max(0f, Kv1.Float(v, "prop_shock_slow_duration", 0.45f)),
             };
         }
 
@@ -431,7 +435,8 @@ namespace Fbt.Core
             float launchRange = normalRange;
             byte variant = 0;
 
-            if (HeiDaggerNetwork.Of(caster) is HeiDaggerNetwork net)
+            if (HeiDaggerNetwork.Of(caster) is HeiDaggerNetwork net
+                && !HasEnemyOnSegment(sim, caster, caster.Position, caster.Position + dir * normalRange, HitRadius + Simulation.HullRadius))
             {
                 bool foundAir = net.TryFindAirborneDaggerNearPoint(aimPoint, 220f, out var airDagger);
                 if (!foundAir && aimDist > normalRange - 80.0)
@@ -440,7 +445,7 @@ namespace Fbt.Core
                 {
                     Vector2 airPos = airDagger.LaunchDuration > 1e-4f ? airDagger.LaunchEnd : airDagger.Position;
                     float airDist = Vector2.Distance(caster.Position, airPos);
-                    if (airDist <= airMaxRange)
+                    if (airDist <= airMaxRange && !HasEnemyCloserToPoint(sim, caster, aimPoint, airPos))
                     {
                         if (Simulation.TryDirection(caster.Position, airPos, out var toAir, out _))
                             dir = toAir;
@@ -478,7 +483,8 @@ namespace Fbt.Core
             if (!sim.TryGetMapPropInfo(propId, out var kind, out _, out _, out _))
                 return false;
 
-            sim.ElectrifyMapProp(propId, source, PropElectrifyDuration, PropShockRange, RawPropShockDamage(source), PropShockStun);
+            sim.ElectrifyMapProp(propId, source, PropElectrifyDuration, PropShockRange, RawPropShockDamage(source), PropShockStun,
+                shockSlowPercent: PropShockSlowPercent, shockSlowDuration: PropShockSlowDuration);
 
             if (MapPropDef.IsPullableKind(kind))
             {
@@ -649,6 +655,16 @@ namespace Fbt.Core
             if (HeiDaggerNetwork.Of(source) is HeiDaggerNetwork net
                 && net.TryFindDaggerOnSegment(fromPos, toPos, pastNormalRange ? 76f : 58f, out var hitDagger, airborneOnly: pastNormalRange))
             {
+                // Prefer hooking an enemy over a nearby dagger: if any valid enemy lies along the cable's
+                // remaining normal-range path, let the projectile pass over the dagger and hit the enemy.
+                if (!pastNormalRange)
+                {
+                    float remNormal = MathF.Max(0f, normalRange - projectile.Traveled);
+                    var normalEnd = toPos + projectile.Direction * remNormal;
+                    if (HasEnemyOnSegment(sim, source, fromPos, normalEnd, HitRadius + Simulation.HullRadius))
+                        return;
+                }
+
                 projectile.PendingEnd = ProjectileEnd.Blocked;
                 ActiveProjectileId = -1;
                 ClearUnitTetherOnly(sim, source);
@@ -664,6 +680,45 @@ namespace Fbt.Core
                     sim.EmitEvent(source.Id, SimEventKind.AbilityCue, qIdx, position: startPos, secondaryId: CueDaggerAirLaunch);
                 }
             }
+        }
+
+        static bool HasEnemyOnSegment(Simulation sim, Unit source, Vector2 from, Vector2 to, float hitRadius)
+        {
+            if (sim == null || source == null || hitRadius < 0f) return false;
+            float hitSq = hitRadius * hitRadius;
+            var seg = to - from;
+            float lenSq = seg.LengthSquared();
+            var units = sim.Units;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u == null || u.Kind == UnitKind.Ward || !u.IsAlive || u.IsHiddenFromMap) continue;
+                if (!sim.CanHitEnemy(source, u, isDirect: true)) continue;
+                if (sim.IsCamouflagedFrom(u, source)) continue;
+                var pos = sim.SeenPosition(source, u);
+                float t = lenSq > 1e-6f ? Math.Clamp(Vector2.Dot(pos - from, seg) / lenSq, 0f, 1f) : 0f;
+                if (Vector2.DistanceSquared(pos, from + seg * t) <= hitSq)
+                    return true;
+            }
+            return false;
+        }
+
+        static bool HasEnemyCloserToPoint(Simulation sim, Unit source, Vector2 aimPoint, Vector2 daggerPos)
+        {
+            if (sim == null || source == null) return false;
+            float daggerDistSq = Vector2.DistanceSquared(aimPoint, daggerPos);
+            var units = sim.Units;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u == null || u.Kind == UnitKind.Ward || !u.IsAlive || u.IsHiddenFromMap) continue;
+                if (!sim.CanHitEnemy(source, u, isDirect: true)) continue;
+                if (sim.IsCamouflagedFrom(u, source)) continue;
+                var pos = sim.SeenPosition(source, u);
+                if (Vector2.DistanceSquared(aimPoint, pos) < daggerDistSq)
+                    return true;
+            }
+            return false;
         }
 
         internal override void FollowAfterDashes(Simulation sim, Unit caster)

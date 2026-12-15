@@ -35,6 +35,7 @@ namespace Fbt.Net
     {
         SetTeam = 1, SetReady = 2, StartDraft = 3, StartImmediate = 4,
         PickHero = 5, PickMaster = 6, TogglePause = 7, Rematch = 8, ReturnToDraft = 9,
+        SetTestMode = 10,
     }
 
     public struct LobbyCommandBroadcast : IBroadcast
@@ -50,6 +51,7 @@ namespace Fbt.Net
         public float DraftRemaining;
         public int OwnSlotIndex;
         public int MatchEpoch;
+        public bool TestMode;
         public byte[] SlotsData;
     }
 
@@ -93,12 +95,14 @@ namespace Fbt.Net
         int lastBroadcastDraftSecond = -1;
         bool startingSession;
         bool soloSandboxSession;
+        bool multiplayerTestMode;
 
         public LobbyPhase CurrentLobbyPhase { get; private set; } = LobbyPhase.PreMatch;
         public float DraftRemaining { get; private set; }
         public int OwnSlotIndex { get; private set; } = -1;
         public IReadOnlyList<LobbySlotInfo> LobbySlots => clientLobbySlots;
         public bool IsSoloSandbox => soloSandboxSession;
+        public bool IsMultiplayerTestMode => multiplayerTestMode;
         public string PlayerName { get; set; } = DefaultPlayerName();
 
         public event Action LobbyStateChanged;
@@ -132,6 +136,7 @@ namespace Fbt.Net
         public void RequestTogglePause() => SendLobbyCommand(LobbyCommandKind.TogglePause, 0, "");
         public void RequestRematch() => SendLobbyCommand(LobbyCommandKind.Rematch, 0, "");
         public void RequestReturnToDraft() => SendLobbyCommand(LobbyCommandKind.ReturnToDraft, 0, "");
+        public void RequestSetTestMode(bool enabled) => SendLobbyCommand(LobbyCommandKind.SetTestMode, enabled ? 1 : 0, "");
 
         void SendLobbyCommand(LobbyCommandKind kind, int intArg, string strArg)
         {
@@ -152,6 +157,7 @@ namespace Fbt.Net
         {
             network.ServerManager.RegisterBroadcast<ClientHelloBroadcast>(OnClientHello);
             network.ServerManager.RegisterBroadcast<LobbyCommandBroadcast>(OnLobbyCommand);
+            network.ServerManager.RegisterBroadcast<TestActionBroadcast>(OnTestAction);
             network.ClientManager.RegisterBroadcast<LobbyStateBroadcast>(OnLobbyState);
         }
 
@@ -159,6 +165,7 @@ namespace Fbt.Net
         {
             network.ServerManager.UnregisterBroadcast<ClientHelloBroadcast>(OnClientHello);
             network.ServerManager.UnregisterBroadcast<LobbyCommandBroadcast>(OnLobbyCommand);
+            network.ServerManager.UnregisterBroadcast<TestActionBroadcast>(OnTestAction);
             network.ClientManager.UnregisterBroadcast<LobbyStateBroadcast>(OnLobbyState);
         }
 
@@ -212,6 +219,7 @@ namespace Fbt.Net
             Simulation.Face(unit, server.Rounds.SpawnOf(1) - unit.Position, instant: true);
             var joined = CreateSlotPlayer(conn: null, GetOrCreateClientToken(), safeName, 0, hero, master, true, true, true, unit);
             players.Add(joined);
+            SyncEventBriefingHumanMask();
             SyncDummyControlledUnit();
             server.StartRound();
             SetupDefaultSoloTraining();
@@ -223,6 +231,7 @@ namespace Fbt.Net
         void StopOfflineSoloSandbox()
         {
             soloSandboxSession = false;
+            multiplayerTestMode = false;
             server = null;
             Client = null;
             snapshots = null;
@@ -273,6 +282,7 @@ namespace Fbt.Net
             if (args.ConnectionState == LocalConnectionState.Started)
             {
                 soloSandboxSession = false;
+                multiplayerTestMode = false;
                 server = new Simulation(isAuthority: true, nav: ActiveNav);
                 hadRemotePeer = false;
                 serverNetFrame = 0;
@@ -300,6 +310,7 @@ namespace Fbt.Net
                 if (!startingSession && pendingStart == PendingStart.None)
                 {
                     soloSandboxSession = false;
+                    multiplayerTestMode = false;
                     CurrentLobbyPhase = LobbyPhase.PreMatch;
                     DraftRemaining = 0f;
                 }
@@ -338,6 +349,7 @@ namespace Fbt.Net
             {
                 CurrentLobbyPhase = LobbyPhase.PreMatch;
                 DraftRemaining = 0f;
+                multiplayerTestMode = false;
             }
             clientLobbySlots.Clear();
             disconnectedUnitIds.Clear();
@@ -412,6 +424,7 @@ namespace Fbt.Net
                     dropped.Connection = null;
                     int unitId = dropped.HomeUnit?.Id ?? dropped.Unit?.Id ?? -1;
                     if (unitId >= 0) disconnectedUnitIds.Add(unitId);
+                    SyncEventBriefingHumanMask();
                     if (CurrentLobbyPhase == LobbyPhase.DraftHero && AllCombatantsLocked(master: false))
                     {
                         AutoLockRemainingHeroes();
@@ -498,6 +511,7 @@ namespace Fbt.Net
                         if ((CurrentLobbyPhase == LobbyPhase.DraftHero || CurrentLobbyPhase == LobbyPhase.DraftMaster) && !existing.MasterLocked) existing.MasterLoadout = master;
                         int unitId = existing.HomeUnit?.Id ?? existing.Unit?.Id ?? -1;
                         if (unitId >= 0) disconnectedUnitIds.Remove(unitId);
+                        SyncEventBriefingHumanMask();
                         if (staleConn != null && staleConn.IsActive) staleConn.Disconnect(immediately: false);
                         BroadcastLobbyState();
                         if (CurrentLobbyPhase == LobbyPhase.InMatch) SendSnapshotChunksToPlayer(existing, SerializeSnapshotChunks());
@@ -645,6 +659,11 @@ namespace Fbt.Net
                     BroadcastLobbyState();
                     BroadcastSnapshots();
                     break;
+                case LobbyCommandKind.SetTestMode:
+                    if (!isHost || CurrentLobbyPhase != LobbyPhase.PreMatch) return;
+                    multiplayerTestMode = intArg != 0;
+                    BroadcastLobbyState();
+                    break;
                 case LobbyCommandKind.ReturnToDraft:
                     if (CurrentLobbyPhase != LobbyPhase.InMatch || !isHost || soloSandboxSession) return;
                     players.RemoveAll(p => !p.Connected);
@@ -698,10 +717,16 @@ namespace Fbt.Net
             server = new Simulation(isAuthority: true, nav: ActiveNav);
             serverMatchEpoch++;
             serverNetFrame = pausedNetFrame = 0;
-            StartServerMatch(buyTime);
+            StartServerMatch(multiplayerTestMode ? 0f : buyTime);
+            if (multiplayerTestMode)
+            {
+                server.Rounds.UniversalShop = true;
+                server.Rounds.NoTimeLimit = true;
+            }
 
             int team0Slot = 0, team1Slot = 0;
             bool hasDisconnectedCombatant = false;
+            Unit firstCombatant = null;
             for (int i = 0; i < players.Count; i++)
             {
                 var p = players[i];
@@ -712,12 +737,22 @@ namespace Fbt.Net
                 var unit = SpawnPlayerHero(p.Team, slot, ValidHeroOrFirst(p.HeroLoadout), ValidMasterOrFirst(p.MasterLoadout));
                 Simulation.Face(unit, server.Rounds.SpawnOf(p.Team == 0 ? 1 : 0) - unit.Position, instant: true);
                 p.Unit = p.HomeUnit = unit;
+                if (firstCombatant == null) firstCombatant = unit;
             }
+            SyncEventBriefingHumanMask();
             SyncDummyControlledUnit();
             RebuildDisconnectedSetOnServer();
             server.StartRound();
-            if (CanPreview && players.Count == 1 && players[0].HomeUnit != null)
+            if (multiplayerTestMode && (team0Slot == 0 || team1Slot == 0) && firstCombatant != null)
+            {
+                SpawnEnemyInFrontOf(firstCombatant, PickDefaultEnemyLoadout(), SelectedMaster);
+                server.Dummy.Enabled = true;
+                server.Dummy.InfiniteHp = true;
+            }
+            else if (!multiplayerTestMode && CanPreview && players.Count == 1 && players[0].HomeUnit != null)
+            {
                 SetupDefaultSoloTraining();
+            }
             if (hasDisconnectedCombatant)
             {
                 server.Paused = true;
@@ -727,6 +762,22 @@ namespace Fbt.Net
             DraftRemaining = 0f;
             BroadcastLobbyState();
             BroadcastSnapshots();
+        }
+
+        void SyncEventBriefingHumanMask()
+        {
+            if (server == null) return;
+            ulong mask = 0UL;
+            for (int i = 0; i < players.Count; i++)
+            {
+                var p = players[i];
+                if (!p.Connected || p.Team > 1) continue;
+                var u = p.HomeUnit ?? p.Unit;
+                if (u != null && u.Kind == UnitKind.Hero && (uint)u.Id < 64u)
+                    mask |= 1UL << u.Id;
+            }
+            if (server.SyncEventBriefingRequiredMask(mask) && !soloSandboxSession)
+                BroadcastSnapshots();
         }
 
         bool IsHostConnection(NetworkConnection conn) =>
@@ -843,6 +894,7 @@ namespace Fbt.Net
                 {
                     Phase = (byte)CurrentLobbyPhase, DraftRemaining = DraftRemaining,
                     OwnSlotIndex = recipient.SlotIndex, MatchEpoch = serverMatchEpoch,
+                    TestMode = multiplayerTestMode,
                     SlotsData = WriteLobbySlotsForViewer(recipient.Team),
                 }, channel: Channel.Reliable);
                 pendingServerSocketFlush = true;
@@ -882,6 +934,7 @@ namespace Fbt.Net
                 OwnSlotIndex = msg.OwnSlotIndex;
                 if (!isHost)
                 {
+                    multiplayerTestMode = msg.TestMode;
                     var prevPhase = CurrentLobbyPhase;
                     CurrentLobbyPhase = msg.Phase <= (byte)LobbyPhase.InMatch ? (LobbyPhase)msg.Phase : LobbyPhase.PreMatch;
                     DraftRemaining = Mathf.Max(0f, msg.DraftRemaining);

@@ -12,7 +12,7 @@ namespace Fbt.Core
         public const float FinisherRate = 1.5f;
         public const float MoveSpeedPerCharge = 5f;
         public const float BasePassiveChargePerSecond = 0.1f;
-        public const float MarkBurstSlowPercent = 80f;
+        public const float MarkBurstSlowPercent = 50f;
         public const float MarkBurstSlowDuration = 1.0f;
         public const short CueRetaliationLightningBase = 10;
         public const short CueEndlessTeleportOrigin = 20;
@@ -496,7 +496,7 @@ namespace Fbt.Core
                 bool landed = sim.PredictDamageHit(caster, target, damage, preResistanceAmount: rawDamage);
                 if (landed)
                 {
-                    if (ZenitsuCombo.Of(caster)?.AddFlightCharge(gain) != true) AddChargeFor(caster, gain);
+                    AddChargeFor(caster, gain);
                     float stunDur = EffectiveStunDuration(caster);
                     if (!suppressStun && stunDur > 0f)
                         sim.ApplyModifier<StunModifier>(target, caster, stunDur);
@@ -512,7 +512,7 @@ namespace Fbt.Core
                     if (endless)
                     {
                         float extraGain = ZenitsuTalents.EndlessMarkLightningChargeGain * caster.ResourceGainMultiplier;
-                        if (ZenitsuCombo.Of(caster)?.AddFlightCharge(extraGain) != true) AddChargeFor(caster, extraGain);
+                        AddChargeFor(caster, extraGain);
                         if (BeaconCooldownRemaining > 0f)
                             BeaconCooldownRemaining = Math.Max(0f, BeaconCooldownRemaining - ZenitsuTalents.EndlessBeaconCooldownReductionOnMark);
                         if (myIdx >= 0)

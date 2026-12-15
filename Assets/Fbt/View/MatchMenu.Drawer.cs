@@ -33,10 +33,11 @@ namespace Fbt.View
         VisualElement hostOptions, previewOptions, previewSpeedRow, testHeroes, testHeroesSection;
         Button restoreHeroesBtn, openTalentTreeBtn;
         readonly Button[] speedButtons = new Button[SpeedChoices.Length];
-        readonly Button[] drawerTabButtons = new Button[3];
-        readonly VisualElement[] drawerPanes = new VisualElement[3];
+        readonly Button[] drawerTabButtons = new Button[4];
+        readonly VisualElement[] drawerPanes = new VisualElement[4];
         ScrollView drawerScroll;
-        Label diagnostics, speedLabel, activeTargetLabel, talentSummaryLabel, matchTargetLabel;
+        Label diagnostics, speedLabel, activeTargetLabel, talentSummaryLabel, matchTargetLabel, eventDuelStatusLabel;
+        Button eventDuelSkipBtn;
         Toggle wtf, masterUpgraded, sealsEmpowered, noTimeLimit, previewPodium;
         DropdownField testHero, testMaster;
         readonly List<Button> heroButtons = new List<Button>();
@@ -57,7 +58,8 @@ namespace Fbt.View
         int shownSpeedHundredths = int.MinValue;
 
         int shownSelectedHeroId = int.MinValue;
-        string shownHeroLoadout, shownMasterLoadout, shownTargetBadgeText, shownMatchTargetText;
+        string shownHeroLoadout, shownMasterLoadout, shownTargetBadgeText, shownMatchTargetText, shownEventDuelStatus;
+        int shownEventDuelSkipEnabled = -1;
         int shownMasterUpgraded = -1, shownSealsEmpowered = -1, shownTargetIsEnemy = -1, shownMatchTargetIsEnemy = -1, shownVisibleHeroCount = -1;
         int shownTalentMask = -1, shownTalentWhite = -1, shownTalentYellow = -1, shownTalentRed = -1;
         int shownTalentUnlockable = -1, shownTalentTreeOpen = -1;
@@ -81,6 +83,8 @@ namespace Fbt.View
             activeTargetLabel = root.Q<Label>("drawer-active-target");
             talentSummaryLabel = root.Q<Label>("drawer-talent-summary");
             matchTargetLabel = root.Q<Label>("drawer-match-target");
+            eventDuelStatusLabel = root.Q<Label>("event-duel-status");
+            eventDuelSkipBtn = root.Q<Button>("event-duel-skip-btn");
             wtf = root.Q<Toggle>("wtf");
             restoreHeroesBtn = root.Q<Button>("restore-heroes");
             openTalentTreeBtn = root.Q<Button>("open-talent-tree-btn");
@@ -92,9 +96,11 @@ namespace Fbt.View
             drawerTabButtons[0] = root.Q<Button>("drawer-tab-heroes");
             drawerTabButtons[1] = root.Q<Button>("drawer-tab-dummy");
             drawerTabButtons[2] = root.Q<Button>("drawer-tab-match");
+            drawerTabButtons[3] = root.Q<Button>("drawer-tab-events");
             drawerPanes[0] = root.Q("drawer-pane-heroes");
             drawerPanes[1] = root.Q("drawer-pane-dummy");
             drawerPanes[2] = root.Q("drawer-pane-match");
+            drawerPanes[3] = root.Q("drawer-pane-events");
             for (int i = 0; i < drawerTabButtons.Length; i++)
             {
                 int tabIndex = i;
@@ -110,51 +116,26 @@ namespace Fbt.View
             {
                 if (testHero.index < 0 || testHero.index >= playable.Count) return;
                 GameAudioManager.PlayUiClick();
-                string hl = playable[testHero.index];
-                net?.RunSoloTest((sim, u) =>
-                {
-                    if (u == null || u.Kind != UnitKind.Hero || u.Loadout == hl) return false;
-                    sim.SetHeroLoadout(u, hl);
-                    return true;
-                });
+                net?.RequestTestAction(TestActionKind.SetHero, targetUnitId: CurrentDrawerTargetHeroId(), strArg: playable[testHero.index]);
             });
             testMaster = HeroPicker(root, "test-master", masters);
             testMaster?.RegisterValueChangedCallback(_ =>
             {
                 if (testMaster.index < 0 || testMaster.index >= masters.Count) return;
                 GameAudioManager.PlayUiClick();
-                string ml = masters[testMaster.index];
-                net?.RunSoloTest((sim, u) =>
-                {
-                    var m = sim.GetMaster(u);
-                    if (m == null || m.Loadout == ml) return false;
-                    sim.SetMasterLoadout(m, ml);
-                    return true;
-                });
+                net?.RequestTestAction(TestActionKind.SetMaster, targetUnitId: CurrentDrawerTargetHeroId(), strArg: masters[testMaster.index]);
             });
             masterUpgraded = root.Q<Toggle>("master-upgraded");
             masterUpgraded?.RegisterValueChangedCallback(e =>
             {
                 GameAudioManager.PlayUiClick();
-                net?.RunSoloTest((sim, u) =>
-                {
-                    var m = sim.GetMaster(u);
-                    if (m == null || m.MasterUpgraded == e.newValue) return false;
-                    m.MasterUpgraded = e.newValue;
-                    return true;
-                });
+                net?.RequestTestAction(TestActionKind.SetMasterUpgraded, targetUnitId: CurrentDrawerTargetHeroId(), arg0: e.newValue ? 1 : 0);
             });
             sealsEmpowered = root.Q<Toggle>("seals-empowered");
             sealsEmpowered?.RegisterValueChangedCallback(e =>
             {
                 GameAudioManager.PlayUiClick();
-                net?.RunSoloTest((sim, u) =>
-                {
-                    var m = sim.GetMaster(u);
-                    if (m == null || m.MasterEmpowered == e.newValue) return false;
-                    m.MasterEmpowered = e.newValue;
-                    return true;
-                });
+                net?.RequestTestAction(TestActionKind.SetSealsEmpowered, targetUnitId: CurrentDrawerTargetHeroId(), arg0: e.newValue ? 1 : 0);
             });
 
             noTimeLimit = root.Q<Toggle>("no-time-limit");
@@ -166,24 +147,31 @@ namespace Fbt.View
                 if (net != null) net.PreviewPodium = e.newValue;
                 if (e.newValue) Show(false);
             });
-            BindClick(root, "round-end-btn", () => net?.RunSoloTest((sim, _) => { if (!sim.Rounds.Enabled) return false; sim.EndRound(-1); return true; }));
-            BindClick(root, "round-restart-btn", () => net?.RunSoloTest((sim, _) => { if (!sim.Rounds.Enabled) return false; sim.RestartRound(); return true; }));
-            BindClick(root, "win-blue-btn", () => net?.RunSoloTest((sim, _) => sim.Rounds.Enabled && sim.AddRoundWin(0)));
-            BindClick(root, "win-red-btn", () => net?.RunSoloTest((sim, _) => sim.Rounds.Enabled && sim.AddRoundWin(1)));
-            BindClick(root, "give-gold-btn", () => net?.RunSoloTest((_, u) => { if (u == null) return false; u.Gold += 10000; return true; }));
-            BindClick(root, "give-shard-btn", () => net?.RunSoloTest((sim, u) => { if (u == null) return false; sim.AddHolyGrailShards(u, 1); return true; }));
-            BindClick(root, "give-relic-btn", () => net?.RunSoloTest((sim, u) => u != null && sim.GiveHeroRelic(u)));
-            BindClick(root, "give-talent-white-btn", () => net?.RunSoloTest((sim, u) => u != null && sim.AddTalentCurrency(u, TalentTier.White, 1)));
-            BindClick(root, "give-talent-yellow-btn", () => net?.RunSoloTest((sim, u) => u != null && sim.AddTalentCurrency(u, TalentTier.Yellow, 1)));
-            BindClick(root, "give-talent-red-btn", () => net?.RunSoloTest((sim, u) => u != null && sim.AddTalentCurrency(u, TalentTier.Red, 1)));
-            BindClick(root, "give-talent-all-btn", () => net?.RunSoloTest((sim, u) =>
-                u != null && (sim.AddTalentCurrency(u, TalentTier.White, TalentCatalog.WhiteCount)
-                    | sim.AddTalentCurrency(u, TalentTier.Yellow, TalentCatalog.YellowCount)
-                    | sim.AddTalentCurrency(u, TalentTier.Red, TalentCatalog.RedCount))));
-            BindClick(root, "reset-talents-btn", () => net?.RunSoloTest((sim, u) => u != null && sim.ResetTalents(u, refundCurrency: true)));
+            BindClick(root, "round-end-btn", () => net?.RequestTestAction(TestActionKind.EndRound));
+            BindClick(root, "round-restart-btn", () => net?.RequestTestAction(TestActionKind.RestartRound));
+            BindClick(root, "event-duel-start-btn", () =>
+            {
+                Show(false);
+                net?.RequestTestAction(TestActionKind.StartDuelBriefing);
+            });
+            BindClick(root, "event-duel-quick-btn", () => net?.RequestTestAction(TestActionKind.StartDuelQuick));
+            BindClick(root, "event-duel-skip-btn", () => net?.RequestTestAction(TestActionKind.SkipDuelTimer));
+            BindClick(root, "event-duel-gold-btn", () => net?.RequestTestAction(TestActionKind.DuelGold20kAll));
+            BindClick(root, "event-duel-briefing-btn", () => { Show(false); previewEventBriefing?.Invoke(RoundEventId.Round8Duel); });
+            BindClick(root, "event-duel-encyclopedia-btn", () => { Show(false); openEventEncyclopedia?.Invoke(RoundEventId.Round8Duel); });
+            BindClick(root, "win-blue-btn", () => net?.RequestTestAction(TestActionKind.AddRoundWin, arg0: 0));
+            BindClick(root, "win-red-btn", () => net?.RequestTestAction(TestActionKind.AddRoundWin, arg0: 1));
+            BindClick(root, "give-gold-btn", () => net?.RequestTestAction(TestActionKind.GiveGold10k, targetUnitId: CurrentDrawerTargetHeroId()));
+            BindClick(root, "give-shard-btn", () => net?.RequestTestAction(TestActionKind.GiveGrailShard, targetUnitId: CurrentDrawerTargetHeroId()));
+            BindClick(root, "give-relic-btn", () => net?.RequestTestAction(TestActionKind.GiveRelic, targetUnitId: CurrentDrawerTargetHeroId()));
+            BindClick(root, "give-talent-white-btn", () => net?.RequestTestAction(TestActionKind.GiveTalent, targetUnitId: CurrentDrawerTargetHeroId(), arg0: (int)TalentTier.White));
+            BindClick(root, "give-talent-yellow-btn", () => net?.RequestTestAction(TestActionKind.GiveTalent, targetUnitId: CurrentDrawerTargetHeroId(), arg0: (int)TalentTier.Yellow));
+            BindClick(root, "give-talent-red-btn", () => net?.RequestTestAction(TestActionKind.GiveTalent, targetUnitId: CurrentDrawerTargetHeroId(), arg0: (int)TalentTier.Red));
+            BindClick(root, "give-talent-all-btn", () => net?.RequestTestAction(TestActionKind.GiveAllTalents, targetUnitId: CurrentDrawerTargetHeroId()));
+            BindClick(root, "reset-talents-btn", () => net?.RequestTestAction(TestActionKind.ResetTalents, targetUnitId: CurrentDrawerTargetHeroId()));
             if (openTalentTreeBtn != null) openTalentTreeBtn.clicked += () => { GameAudioManager.PlayUiClick(); toggleTalentTree?.Invoke(); };
-            BindClick(root, "bm-resolve-btn", () => net?.RunSoloTest((sim, _) => { if (!sim.Rounds.BlackMarket.Open) return false; sim.ResolveBlackMarketAuction(); return true; }));
-            BindClick(root, "bm-restart-btn", () => net?.RunSoloTest((sim, _) => { if (!sim.Rounds.Enabled) return false; sim.StartBlackMarketAuction(); return true; }));
+            BindClick(root, "bm-resolve-btn", () => net?.RequestTestAction(TestActionKind.BmResolve));
+            BindClick(root, "bm-restart-btn", () => net?.RequestTestAction(TestActionKind.BmRestart));
 
             var bmLotPicker = root.Q<DropdownField>("bm-lot-picker");
             if (bmLotPicker != null)
@@ -197,7 +185,7 @@ namespace Fbt.View
             BindClick(root, "bm-give-lot-btn", () =>
             {
                 int idx = bmLotPicker != null ? Mathf.Clamp(bmLotPicker.index, 0, ItemCatalog.BlackMarketExclusives.Length - 1) : 0;
-                net?.RunSoloTest((sim, u) => u != null && sim.GiveBlackMarketLot(u, ItemCatalog.BlackMarketExclusives[idx]));
+                net?.RequestTestAction(TestActionKind.BmGiveLot, targetUnitId: CurrentDrawerTargetHeroId(), arg0: idx);
             });
             BindClick(root, "spawn-test-ally", () => net?.SpawnTestAlly(playable[Mathf.Clamp(enemyHero.index, 0, playable.Count - 1)]));
             BindClick(root, "spawn-test-enemy", () => net?.SpawnTestEnemy(playable[Mathf.Clamp(enemyHero.index, 0, playable.Count - 1)]));
@@ -239,6 +227,7 @@ namespace Fbt.View
             InvalidateTabCaches(0);
             InvalidateTabCaches(1);
             InvalidateTabCaches(2);
+            InvalidateTabCaches(3);
             nextDiagUpdateTime = -1f;
             shownDiagHasClient = -1;
             shownDiagPending = shownDiagPingMs = shownDiagDelayMs = int.MinValue;
@@ -272,11 +261,16 @@ namespace Fbt.View
                 shownNoTimeLimit = shownPreviewPodium = shownMatchTargetIsEnemy = -1;
                 shownMatchTargetText = null;
             }
+            else if (tab == 3)
+            {
+                shownEventDuelStatus = null;
+                shownEventDuelSkipEnabled = -1;
+            }
         }
 
         void UpdateDrawer(bool serverStarted)
         {
-            int hostStarted = serverStarted ? 1 : 0;
+            int hostStarted = (serverStarted || net.IsMultiplayerTestMode) ? 1 : 0;
             if (hostStarted != shownHostStarted)
             {
                 shownHostStarted = hostStarted;
@@ -284,13 +278,15 @@ namespace Fbt.View
             }
 
             int canPreview = net.CanPreview ? 1 : 0;
-            if (canPreview != shownCanPreview)
+            int canSpeed = net.CanAdjustPreviewSpeed ? 1 : 0;
+            int previewSig = canPreview | (canSpeed << 1);
+            if (previewSig != shownCanPreview)
             {
-                shownCanPreview = canPreview;
+                shownCanPreview = previewSig;
                 var d = canPreview != 0 ? DisplayStyle.Flex : DisplayStyle.None;
                 if (previewOptions != null) previewOptions.style.display = d;
                 if (restoreHeroesBtn != null) restoreHeroesBtn.style.display = d;
-                if (previewSpeedRow != null) previewSpeedRow.style.display = d;
+                if (previewSpeedRow != null) previewSpeedRow.style.display = canSpeed != 0 ? DisplayStyle.Flex : DisplayStyle.None;
                 if (wtf != null)
                 {
                     wtf.EnableInClassList("wtf-full", canPreview == 0);
@@ -320,7 +316,14 @@ namespace Fbt.View
                 case 0: UpdateTestHeroes(); break;
                 case 1: UpdateDummyDrawerSection(); break;
                 case 2: UpdateMatchDrawerSection(); break;
+                case 3: UpdateEventsDrawerSection(); break;
             }
+        }
+
+        int CurrentDrawerTargetHeroId()
+        {
+            if (net?.Client == null) return -1;
+            return ResolveSelectedHeroId(net.Client.World, net.Client.OwnUnitId);
         }
 
         int ResolveSelectedHeroId(Simulation world, int ownId)
@@ -497,6 +500,35 @@ namespace Fbt.View
             if (enemyFlag != shownMatchTargetIsEnemy) { shownMatchTargetIsEnemy = enemyFlag; matchTargetLabel.EnableInClassList("target-enemy", isEnemy); }
         }
 
+        void UpdateEventsDrawerSection()
+        {
+            if (net.Client == null) return;
+            var world = net.Client.World;
+            var rounds = world.Rounds;
+            var duel = rounds.Duel;
+            string status = !rounds.Enabled ? "РАУНДЫ ВЫКЛ."
+                : rounds.EventBriefing.IsActive ? $"БРИФИНГ {rounds.EventBriefing.AcknowledgedCount}/{rounds.EventBriefing.RequiredCount}"
+                : duel.IsSelection ? $"ВЫБОР · {Mathf.CeilToInt(Mathf.Max(0f, duel.SelectionRemaining))} С"
+                : duel.IsIntro ? $"СТАРТ · {Mathf.CeilToInt(Mathf.Max(0f, duel.IntroRemaining))} С"
+                : duel.IsFighting ? (rounds.ZoneActivationRemaining > 0f ? $"БОЙ · КРУГ ЧЕРЕЗ {Mathf.CeilToInt(rounds.ZoneActivationRemaining)} С" : "БОЙ 1×1")
+                : $"РАУНД {rounds.RoundNumber}";
+            if (status != shownEventDuelStatus)
+            {
+                shownEventDuelStatus = status;
+                if (eventDuelStatusLabel != null) eventDuelStatusLabel.text = status;
+            }
+
+            int canSkip = rounds.Enabled && rounds.Active && (rounds.EventBriefing.IsActive
+                || duel.IsSelection
+                || duel.IsIntro
+                || (duel.IsFighting && rounds.ZoneActivationRemaining > 0f)) ? 1 : 0;
+            if (canSkip != shownEventDuelSkipEnabled)
+            {
+                shownEventDuelSkipEnabled = canSkip;
+                eventDuelSkipBtn?.SetEnabled(canSkip != 0);
+            }
+        }
+
         void InitDummyDrawerSection(VisualElement pane)
         {
             if (pane == null) return;
@@ -545,7 +577,7 @@ namespace Fbt.View
             dummyTelemetryRow.style.display = DisplayStyle.None;
             dummyStatsLabel = new Label("Комбо: 0 уд. · 0 ур. · DPS: 0");
             dummyStatsLabel.AddToClassList("drawer-telemetry-stats");
-            var resetBtn = new Button(() => { GameAudioManager.PlayUiClick(); net?.RunSoloTest((sim, _) => sim.Dummy.ResetCombo()); })
+            var resetBtn = new Button(() => { GameAudioManager.PlayUiClick(); net?.RequestTestAction(TestActionKind.ResetDummyCombo); })
             {
                 text = "СБРОС", tooltip = "Сбросить счётчик серии и DPS",
             };
@@ -582,17 +614,15 @@ namespace Fbt.View
             if (dummyDefenseDetails != null)
                 dummyDefenseDetails.style.display = mode != DummyDefenseMode.None ? DisplayStyle.Flex : DisplayStyle.None;
             var combatLevel = (TrainingLevelMode)Mathf.Clamp(dummyCombatLevelDropdown.index, 0, (int)TrainingLevelMode.Bonus4);
-            net?.RunSoloTest((sim, _) =>
-            {
-                sim.Dummy.InfiniteHp = dummyInfiniteHpToggle.value;
-                sim.Dummy.EnemyCombatLevel = combatLevel;
-                sim.Dummy.DefenseMode = mode;
-                sim.Dummy.DefenseLevel = Mathf.Clamp(dummyLevelValue, 1, 5);
-                sim.Dummy.DefenseAngle = dummySectorIndex == 1 ? 360f : 180f;
-                sim.Dummy.AutoFace = dummyAutoFaceToggle.value;
-                sim.Dummy.AutoHeal = dummyAutoHealToggle.value;
-                sim.Dummy.SyncEnemyCombatLevels(sim);
-            });
+            int packed = GameNet.PackDummyConfig(
+                dummyInfiniteHpToggle.value,
+                dummyAutoFaceToggle.value,
+                dummyAutoHealToggle.value,
+                combatLevel,
+                mode,
+                Mathf.Clamp(dummyLevelValue, 1, 5),
+                dummySectorIndex == 1);
+            net?.RequestTestAction(TestActionKind.SetDummyConfig, arg0: packed);
         }
 
         void UpdateDummyDrawerSection()

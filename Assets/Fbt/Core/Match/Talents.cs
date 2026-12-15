@@ -329,11 +329,11 @@ namespace Fbt.Core
             // Inner facial plates & cobalt lightning bolt Yellows (8..11, all learnable)
             new TalentNodeDef(HeiTalents.ShadowDouble, "hei_shadow_double", TalentTier.Yellow, 1, Array.Empty<int>(), 0.3888f, 0.3095f, NoExclusiveGroup),
             new TalentNodeDef(HeiTalents.FakeDeath, "hei_fake_death", TalentTier.Yellow, 1, Array.Empty<int>(), 0.3888f, 0.5961f, NoExclusiveGroup),
-            new TalentNodeDef(HeiTalents.PhantomStorm, "hei_phantom_storm", TalentTier.Yellow, 1, Array.Empty<int>(), 0.6112f, 0.3095f, NoExclusiveGroup),
+            new TalentNodeDef(HeiTalents.AirVolley, "hei_air_volley", TalentTier.Yellow, 1, Array.Empty<int>(), 0.6112f, 0.3095f, NoExclusiveGroup),
             new TalentNodeDef(HeiTalents.DaggerNetwork, "hei_dagger_network", TalentTier.Yellow, 1, Array.Empty<int>(), 0.6112f, 0.5961f, NoExclusiveGroup),
 
             // Twin slanted obsidian eyes Reds (12..13, pick 1): left Contractor eye, right Contractor eye
-            new TalentNodeDef(HeiTalents.ShadowInfiltration, "hei_shadow_infiltration", TalentTier.Red, 1, Array.Empty<int>(), 0.3060f, 0.4181f, RedGroup),
+            new TalentNodeDef(HeiTalents.ContractorJudgment, "hei_contractor_judgment", TalentTier.Red, 1, Array.Empty<int>(), 0.3060f, 0.4181f, RedGroup),
             new TalentNodeDef(HeiTalents.SkyReaper, "hei_sky_reaper", TalentTier.Red, 1, Array.Empty<int>(), 0.6940f, 0.4181f, RedGroup),
         };
 

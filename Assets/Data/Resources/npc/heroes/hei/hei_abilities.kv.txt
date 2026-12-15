@@ -44,7 +44,9 @@
 			"prop_electrify_duration"	"6.0"
 			"prop_shock_range"			"155"
 			"prop_shock_agi_mult"		"0.64"
-			"prop_shock_stun"			"0.22"
+			"prop_shock_stun"			"0.0"
+			"prop_shock_slow_pct"		"99"
+			"prop_shock_slow_duration"	"0.45"
 		}
 	}
 
@@ -137,10 +139,10 @@
 			"first_strike_delay"		"0.10"
 			"strike_count"				"7"
 			"strike_interval"			"0.20"
-			"strike_agi_mult"			"0.55"
+			"strike_agi_mult"			"0.44"
 			"finisher_delay"			"0.22"
-			"finisher_agi_mult"			"1.23"
-			"finisher_stun"				"0.35"
+			"finisher_agi_mult"			"0.98"
+			"finisher_stun"				"0.0"
 			"reappear_lock"				"0.12"
 		}
 	}
@@ -209,6 +211,23 @@
 			"knockback_distance"		"240"
 			"knockback_duration"		"0.22"
 			"finish_lock"				"0.10"
+		}
+	}
+
+	"hei_t_air_drop"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_NO_TARGET"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.0"
+			"custom_cooldown"			"30.0"
+			"slam_radius"				"320"
+			"slam_damage_agi_mult"		"5.50"
+			"slam_stun_duration"		"0.85"
+			"electrify_radius"			"2000"
+			"lights_out_duration"		"12.0"
 		}
 	}
 

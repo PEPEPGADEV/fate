@@ -129,6 +129,7 @@ namespace Fbt.Core
         {
             if (target == null || !target.IsTargetable) return false;
             bool friendly = caster != null && caster.Team == target.Team;
+            if (!friendly && (Rounds.Duel.IsPreFight || IsBenchedInDuel(target))) return false;
             if (!friendly && target.IsComboProtected) return false;
             if (!friendly && target.IsProtected && !(bypassInvulnerability && target.Kind == UnitKind.Hero)) return false;
             if (caster != target && IsDirectOnlyFrom(target, caster?.Team ?? -1) && !isDirect) return false;

@@ -681,7 +681,7 @@ namespace Fbt.Core
             foreach (var other in units)
             {
                 if (other == unit || !other.IsTargetable || other.IsProtected || other.Id == dash.IgnoreId) continue;
-                if (other.IsComboProtected) continue;
+                if (other.IsComboProtected || Rounds.Duel.IsPreFight || IsBenchedInDuel(other)) continue;
                 if (IsDirectOnlyFrom(other, dash.Parried ? (other.Team == 0 ? 1 : 0) : unit.Team)
                     && !(dash.AbilityIndex >= 0 && unit.abilities[dash.AbilityIndex].IsDirectDashHitFor(dash, other.Id)))
                     continue;

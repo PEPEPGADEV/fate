@@ -66,6 +66,12 @@ namespace Fbt.Core
                     w.Write((short)ev.SecondaryId);
                     continue;
                 }
+                if (ev.Kind == SimEventKind.DuelCue)
+                {
+                    w.Write((short)ev.SecondaryId);
+                    Write(w, ev.Position);
+                    continue;
+                }
                 w.Write((sbyte)ev.AbilityIndex);
                 if (ev.Kind == SimEventKind.DashEnd) { w.Write((byte)ev.DashEnd); w.Write(ev.SecondaryId); }
                 else if (ev.Kind == SimEventKind.Blink || ev.Kind == SimEventKind.Parry || ev.Kind == SimEventKind.ItemUse
@@ -242,7 +248,7 @@ namespace Fbt.Core
                 long evTick = Tick - r.ReadUInt16();
                 int unitId = r.ReadUInt16();
                 byte kindByte = r.ReadByte();
-                if (id < 1 || id >= nextEventId || evTick < 0 || unitId >= units.Count || kindByte > (byte)SimEventKind.ItemCombined)
+                if (id < 1 || id >= nextEventId || evTick < 0 || unitId >= units.Count || kindByte > (byte)SimEventKind.DuelCue)
                     throw new InvalidDataException("Bad event.");
                 var kind = (SimEventKind)kindByte;
                 if (kind == SimEventKind.PropShocked)
@@ -276,6 +282,13 @@ namespace Fbt.Core
                             throw new InvalidDataException("Bad item transfer payload.");
                     }
                     events.Add(new SimEvent(id, evTick, unitId, kind, payload, default, default, recipientId));
+                    continue;
+                }
+                if (kind == SimEventKind.DuelCue)
+                {
+                    int cueId = r.ReadInt16();
+                    var cuePos = ReadFiniteVector(r, "duel cue position");
+                    events.Add(new SimEvent(id, evTick, unitId, kind, -1, default, cuePos, cueId));
                     continue;
                 }
                 int ability;

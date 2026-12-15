@@ -199,6 +199,28 @@ namespace Fbt.View
                     });
                     return true;
                 }
+                case HeiRMarkModifier rMark:
+                {
+                    float pct = rMark.VisionReductionPercent;
+                    string badge = pct > 0.05f ? $"-{pct:0.#}%" : "МЕТКА";
+                    results.Add(new HudBuffInfo
+                    {
+                        Key = "hei-r-mark",
+                        Kind = HudBuffKind.Debuff,
+                        Icon = AbilityVisual.HeiRIcon,
+                        Glyph = "МЕТКА",
+                        Badge = badge,
+                        Remaining = rMark.Remaining,
+                        Fraction = rMark.TotalDuration > 0f ? Mathf.Clamp01(rMark.Remaining / rMark.TotalDuration) : -1f,
+                        Title = "Клеймо Чёрного Жнеца",
+                        Description = includeTooltipText
+                            ? (pct > 0.05f
+                                ? $"Цель подсвечена для команды Хэя сквозь туман войны и невидимость; личный обзор на Хэя снижен на {pct:0.#}% ({rMark.Stacks} молн. × {HeiTalents.RedRVisionReductionPerStackPct:0.#}%; снимается развеиванием)."
+                                : "Цель подсвечена для команды Хэя сквозь туман войны и невидимость (снимается развеиванием).")
+                            : null,
+                    });
+                    return true;
+                }
                 default:
                     return false;
             }
@@ -217,7 +239,7 @@ namespace Fbt.View
                 float surgeDur = HeiTalents.ElectricPropSurgeDuration
                     + (HeiTalents.HasConductiveOverload(unit) ? HeiTalents.ConductiveOverloadPropSurgeDurationBonus : 0f);
                 bool restoring = net.Charges < maxCharges && restoreTime > 1e-4f;
-                string airExtra = HeiTalents.HasDaggerNetwork(unit)
+                string airExtra = HeiTalents.HasAirVolley(unit)
                     ? " В полёте W нажатие F обрушивает все оставшиеся клинки с телепортом и усиленным падением SS."
                     : "";
                 results.Add(new HudBuffInfo
@@ -233,56 +255,6 @@ namespace Fbt.View
                         ? $"A + ЛКМ бросает на ходу электрический кинжал (дальность {range:0}, заряд за {restoreTime:0.#}\u00A0с, живёт {net.Lifetime:0.#}\u00A0с). Связь до {net.MaxLinkRange:0} замедляет передвижение и рывки врагов на {Mathf.RoundToInt(net.WireSlowPercent)}% и бьёт током, а Хэю даёт импульс (скорость {surgeMs} на {surgeDur:0.#}\u00A0с). Попадание Q поднимает кинжал в воздух как бесплатную опору для W (Q2 перемещает его).{airExtra}"
                         : null,
                 });
-            }
-            if (HeiR.Of(unit) is HeiR heiR && heiR.ShadowActive)
-            {
-                bool inBuyPhase = world != null && world.Rounds.InBuyPhase;
-                float maxDur = HeiTalents.ShadowFollowMaxDuration;
-                results.Add(new HudBuffInfo
-                {
-                    Key = "hei-shadow-infiltration",
-                    Kind = HudBuffKind.Buff,
-                    Icon = AbilityVisual.HeiRIcon,
-                    Glyph = "ТЕНЬ",
-                    Badge = "ТЕНЬ",
-                    Remaining = inBuyPhase ? 0f : heiR.ShadowRemaining,
-                    Fraction = inBuyPhase ? 1f : (maxDur > 1e-4f ? Mathf.Clamp01(heiR.ShadowRemaining / maxDur) : -1f),
-                    Title = "Тень Контрактора",
-                    Description = includeTooltipText
-                        ? $"Скрыт с карты в тени выбранного врага. Повторное R вне фазы закупок проводит {HeiTalents.ShadowExitStrikeCount} ударов вокруг носителя, затем вырывает Хэя единым разрядом с рывком и скоростью {Mathf.RoundToInt(HeiTalents.ShadowExitMoveSpeed)}."
-                        : null,
-                });
-            }
-            if (world != null && unit.IsAlive)
-            {
-                var units = world.Units;
-                for (int i = 0; i < units.Count; i++)
-                {
-                    var u = units[i];
-                    if (u == null || !u.IsAlive || u.Team == unit.Team) continue;
-                    // Host mark is visible only to Hei and Hei's allies (never revealed to the enemy host or enemy team).
-                    if (viewer != null && viewer.Team != u.Team) continue;
-                    if (HeiR.Of(u) is HeiR hostR && hostR.ShadowActive && hostR.ShadowHostId == unit.Id)
-                    {
-                        bool inBuyPhase = world.Rounds.InBuyPhase;
-                        float maxDur = HeiTalents.ShadowFollowMaxDuration;
-                        results.Add(new HudBuffInfo
-                        {
-                            Key = "hei-shadow-host-mark",
-                            Kind = HudBuffKind.Debuff,
-                            Icon = AbilityVisual.HeiRIcon,
-                            Glyph = "ХЭЙ",
-                            Badge = "ТЕНЬ",
-                            Remaining = inBuyPhase ? 0f : hostR.ShadowRemaining,
-                            Fraction = inBuyPhase ? 1f : (maxDur > 1e-4f ? Mathf.Clamp01(hostR.ShadowRemaining / maxDur) : -1f),
-                            Title = "Метка Контрактора",
-                            Description = includeTooltipText
-                                ? $"Хэй скрыт с карты в тени этой цели и может обрушить {HeiTalents.ShadowExitStrikeCount} ударов вокруг носителя, а затем вырваться единым разрядом с рывком."
-                                : null,
-                        });
-                        break;
-                    }
-                }
             }
         }
     }

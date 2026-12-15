@@ -10,6 +10,7 @@ namespace Fbt.Core
         public const float FallEffectLead = 0.075f / 1.3f, CasterHeightOffset = 200f;
         public float AirHeight { get; }
         public float LandingDamageMultiplier { get; }
+        public float LandingStunDuration { get; }
         public int TargetId { get; private set; } = -1;
         public float AirRemaining { get; private set; }
         public bool OwnCaster { get; private set; }
@@ -25,8 +26,10 @@ namespace Fbt.Core
 
         ZenitsuE() : base("zenitsu_e")
         {
-            AirHeight = HeroData.Value("zenitsu_e", "air_height");
-            LandingDamageMultiplier = HeroData.Value("zenitsu_e", "landing_damage_multiplier");
+            var values = Kv1.Block(HeroData.Ability("zenitsu_e"), "AbilityValues");
+            AirHeight = Kv1.Float(values, "air_height");
+            LandingDamageMultiplier = Kv1.Float(values, "landing_damage_multiplier");
+            LandingStunDuration = Kv1.Float(values, "landing_stun_duration", 0.35f);
         }
 
         public static ZenitsuE FromData() => new ZenitsuE();
@@ -153,7 +156,6 @@ namespace Fbt.Core
             AirRemaining = AirDuration;
             LastAirTick = sim.Tick;
             caster.LockRemaining = AirDuration;
-            sim.ApplyModifier<StunModifier>(target, caster, AirDuration);
             ZenitsuD.Of(caster)?.FinishDash(sim, caster, reason, AirDuration);
         }
 
@@ -191,8 +193,11 @@ namespace Fbt.Core
             if (hit)
             {
                 float rawLanding = caster.Agility * LandingDamageMultiplier;
-                if (ZenitsuTalents.HasLightningForm(caster)) sim.ApplyDamage(caster, target, rawLanding, isDirect: true);
-                else sim.ApplyMagicalDamage(caster, target, rawLanding, isDirect: true);
+                float landDealt = ZenitsuTalents.HasLightningForm(caster)
+                    ? sim.ApplyDamage(caster, target, rawLanding, isDirect: true)
+                    : sim.ApplyMagicalDamage(caster, target, rawLanding, isDirect: true);
+                if (!sim.WasHitCountered(caster, target, landDealt) && target.IsAlive && LandingStunDuration > 0f)
+                    sim.ApplyModifier<StunModifier>(target, caster, LandingStunDuration, isDirect: true);
             }
             if (landed) sim.SettleUnit(caster);
         }

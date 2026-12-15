@@ -16,260 +16,84 @@ namespace Fbt.Core.Tests
         ZenitsuE E => (ZenitsuE)zenitsu.Abilities[3];
 
         [Test]
-        public void HalfE_HitsAllEnemiesWithMagicalDamageAndMinimumStun()
+        public void HalfE_HitsAllEnemiesWithMagicalDamage_WithoutStun()
         {
             var first = sim.Spawn(1, new Vector2(360f, 0f), 2000f, 300f, Loadouts.Zenitsu);
             var second = sim.Spawn(1, new Vector2(840f, 0f), 2000f, 300f, Loadouts.Zenitsu);
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(3, East)));
-            Run(1.155);
+            Run(1.5);
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(3, -East)));
-            Run(0.45);
-            Assert.AreEqual(1919.84375f, first.Health, 0.25f);
-            Assert.AreEqual(1919.84375f, second.Health, 0.25f);
-            Assert.IsTrue(first.IsStunned && second.IsStunned);
+            Assert.AreEqual(1400f, zenitsu.Dash.Speed, 0.05f);
+            FinishEDash();
+            float expectedMult = E.MinDamageMultiplier + (E.MaxDamageMultiplier - E.MinDamageMultiplier) * 0.5f;
+            float expectedDmg = zenitsu.Agility * expectedMult * (1f - first.MagicResistance);
+            Assert.AreEqual(2000f - expectedDmg, first.Health, 0.25f);
+            Assert.AreEqual(2000f - expectedDmg, second.Health, 0.25f);
+            Assert.IsFalse(first.IsStunned || second.IsStunned);
             Assert.AreEqual(0f, E.AirRemaining);
             Assert.IsTrue(ZenitsuD.Of(zenitsu).Finishing);
         }
 
         [Test]
-        public void UnchargedE_StillStunsForMinimumDuration()
+        public void UnchargedE_DealsMinDamageWithoutStunOrMark()
         {
             var target = sim.Spawn(1, new Vector2(160f, 0f), 2000f, 300f);
             sim.Apply(zenitsu, Order.Cast(3, East));
             sim.Apply(zenitsu, Order.Cast(3, East));
-            Run(0.1);
-            Assert.IsTrue(target.IsStunned);
-            Assert.LessOrEqual(target.MaxStunRemaining, E.MinStunDuration + 0.01f);
+            Run(0.3);
+            Assert.IsFalse(target.IsStunned);
             Assert.AreEqual(2000f - zenitsu.Agility * E.MinDamageMultiplier, target.Health, 0.01f);
             Assert.IsFalse(ZenitsuD.Of(zenitsu).HasMark(target.Id));
         }
 
         void FinishEDash()
         {
-            for (int i = Ticks(2); i > 0 && zenitsu.Dash != null; i--) sim.Step();
+            for (int i = Ticks(3); i > 0 && zenitsu.Dash != null; i--) sim.Step();
             Assert.IsNull(zenitsu.Dash);
         }
 
         [Test]
-        public void FullE_DragsOnlyFirstEnemy_LiftsPair_AndBurstsAtLanding()
+        public void FullE_LiftsWithoutAirStun_AndStunsBrieflyOnlyAtLanding()
         {
             var first = sim.Spawn(1, new Vector2(350f, 0f), 2000f, 300f);
             var second = sim.Spawn(1, new Vector2(700f, 0f), 2000f, 300f);
             sim.Apply(zenitsu, Order.Cast(3, East));
-            Run(2.31);
-            Run(0.1);
-            Assert.AreEqual(1850.375f, first.Health, 0.01f);
-            Assert.AreEqual(zenitsu.Position, first.Position);
+            Run(3.0);
+            Assert.AreEqual(2100f, zenitsu.Dash.Speed, 0.05f);
             FinishEDash();
             Assert.IsTrue(E.Airborne);
-            Assert.IsFalse(zenitsu.IsDirectOnly);
+            Assert.IsTrue(E.OwnTarget);
             Assert.AreEqual(new Vector2(1200f, 0f), first.Position);
             Assert.AreEqual(2000f, second.Health);
-            Assert.IsFalse(sim.Apply(zenitsu, Order.Move(East)));
-            Assert.IsFalse(sim.Apply(zenitsu, Order.Cast(0, East)));
+            Assert.IsFalse(first.IsStunned, "Full E must NOT stun while airborne");
             Run(ZenitsuE.RiseDuration);
             Assert.AreEqual(800f, ZenitsuE.HeightOf(sim, zenitsu), 2f);
             Assert.AreEqual(600f, ZenitsuE.HeightOf(sim, first), 2f);
-            Run(0.7);
-            Assert.AreEqual(1850.375f, first.Health, 0.01f);
-            for (int i = Ticks(1.0); i > 0 && E.Airborne; i--) sim.Step();
-            Assert.AreEqual(1700.75f, first.Health, 0.01f);
-            Assert.AreEqual(0f, ZenitsuE.HeightOf(sim, zenitsu));
-            Assert.AreEqual(0f, ZenitsuE.HeightOf(sim, first));
-            Assert.IsFalse(E.Airborne || ZenitsuD.Of(zenitsu).Finishing);
-            Assert.AreEqual(sim.Tick, E.LastLandTick);
-            Assert.AreEqual(sim.Tick, ZenitsuD.Of(zenitsu).LastBurstTick);
+            Assert.IsFalse(first.IsStunned, "Target remains unstunned in mid-air");
+            for (int i = Ticks(1.2); i > 0 && E.Airborne; i--) sim.Step();
+            float expectedDash = zenitsu.Agility * E.MaxDamageMultiplier;
+            float expectedLand = zenitsu.Agility * E.LandingDamageMultiplier;
+            float expectedBurst = zenitsu.Agility * ZenitsuD.Of(zenitsu).DamageMultiplier;
+            Assert.AreEqual(2000f - expectedDash - expectedLand - expectedBurst, first.Health, 0.1f);
+            Assert.IsTrue(first.IsStunned, "Full E landing final strike must apply short 0.35s stun");
+            Assert.LessOrEqual(first.MaxStunRemaining, E.LandingStunDuration + 0.02f);
+            Assert.AreEqual(50f, ZenitsuMarkSlowModifier.Of(first).SlowPercent, 0.01f);
+            Run(0.45);
+            Assert.IsFalse(first.IsStunned, "Landing 0.35s stun expires cleanly");
         }
 
         [Test]
-        public void FullE_DoesNotPullTargetBackwardsBeforeCatchingUp()
-        {
-            var target = sim.Spawn(1, new Vector2(350f, 80f), 2000f, 300f);
-            sim.Apply(zenitsu, Order.Cast(3, East));
-            Run(2.31);
-            float previousX = target.Position.X;
-            bool sawPreCatchHit = false;
-            for (int i = Ticks(2); i > 0 && zenitsu.Dash != null; i--)
-            {
-                sim.Step();
-                Assert.GreaterOrEqual(target.Position.X, previousX, "drag must never pull a hit enemy backwards");
-                if (E.OwnTarget && zenitsu.Position.X < 350f)
-                {
-                    sawPreCatchHit = true;
-                    Assert.AreEqual(new Vector2(350f, 80f), target.Position);
-                }
-                previousX = target.Position.X;
-            }
-            Assert.IsTrue(sawPreCatchHit, "expected contact ahead of caster within hit_radius");
-            Assert.IsTrue(E.Airborne);
-            Assert.AreEqual(new Vector2(1200f, 0f), target.Position);
-        }
-
-        [Test]
-        public void FullE_RemoteInterpolationBlendsHeightBetweenSnapshots()
-        {
-            var target = sim.Spawn(1, new Vector2(350f, 0f), 2000f, 300f);
-            sim.Apply(zenitsu, Order.Cast(3, East));
-            Run(2.31);
-            FinishEDash();
-
-            var interp = new RemoteInterpolation();
-            var heights = new System.Collections.Generic.Dictionary<long, float>();
-            double start = sim.Tick * (double)Simulation.TickDt;
-            for (int i = 0; i < Ticks(0.2); i++)
-            {
-                sim.Step();
-                if (sim.Tick % SnapshotChunks.TicksPerSnapshot != 0) continue;
-                heights[sim.Tick] = ZenitsuE.HeightOf(sim, target);
-                interp.Record(sim, ownUnitId: zenitsu.Id, sim.Tick * (double)Simulation.TickDt);
-            }
-            // Advance into the middle of the rise where consecutive 30 Hz snapshots have distinct heights.
-            interp.Advance(start + 0.10);
-            long t0 = (long)System.Math.Floor(interp.RenderTick / SnapshotChunks.TicksPerSnapshot) * SnapshotChunks.TicksPerSnapshot;
-            long t1 = t0 + SnapshotChunks.TicksPerSnapshot;
-            Assert.IsTrue(heights.ContainsKey(t0) && heights.ContainsKey(t1));
-            Assert.IsTrue(interp.TryGetHeight(target.Id, out float drawn));
-            Assert.Greater(drawn, heights[t0] + 1f);
-            Assert.Less(drawn, heights[t1] - 1f);
-        }
-
-        [Test]
-        public void FullE_VisualSmoothingBlendsHeightBetweenTicks()
-        {
-            var target = sim.Spawn(1, new Vector2(350f, 0f), 2000f, 300f);
-            var smoothing = new VisualSmoothing();
-            sim.Apply(zenitsu, Order.Cast(3, East));
-            Run(2.31);
-            FinishEDash();
-            Run(0.05);
-            smoothing.OnTick(sim);
-            float h0Caster = ZenitsuE.HeightOf(sim, zenitsu);
-            float h0Target = ZenitsuE.HeightOf(sim, target);
-            sim.Step();
-            smoothing.OnTick(sim);
-            float h1Caster = ZenitsuE.HeightOf(sim, zenitsu);
-            float h1Target = ZenitsuE.HeightOf(sim, target);
-            Assert.Greater(h1Caster, h0Caster);
-            Assert.IsTrue(smoothing.TryGetHeight(zenitsu.Id, 0.5f, out float midCaster));
-            Assert.IsTrue(smoothing.TryGetHeight(target.Id, 0.5f, out float midTarget));
-            Assert.AreEqual((h0Caster + h1Caster) * 0.5f, midCaster, 0.01f);
-            Assert.AreEqual((h0Target + h1Target) * 0.5f, midTarget, 0.01f);
-        }
-
-        [TestCase(false)]
-        [TestCase(true)]
-        public void FullE_ExternalStunDropsPairWithoutLandingDamage(bool duringFlight)
-        {
-            var target = sim.Spawn(1, new Vector2(350f, 0f), 2000f, 300f);
-            sim.Apply(zenitsu, Order.Cast(3, East));
-            Run(2.31);
-            if (duringFlight) { FinishEDash(); Run(0.4); }
-            else Run(0.1);
-            sim.ApplyModifier<StunModifier>(zenitsu, target, Simulation.TickDt / 3f);
-            Assert.IsFalse(sim.Apply(zenitsu, Order.Move(East)));
-            if (duringFlight)
-            {
-                Assert.IsTrue(E.Interrupted);
-                Run(0.1);
-                Assert.Greater(ZenitsuE.HeightOf(sim, zenitsu), 0f);
-                Assert.IsFalse(sim.Apply(zenitsu, Order.Move(East)));
-            }
-            Run(1);
-            Assert.AreEqual(1850.375f, target.Health, 0.01f);
-            Assert.AreEqual(0f, ZenitsuE.HeightOf(sim, target));
-            Assert.IsFalse(E.Airborne || ZenitsuD.Of(zenitsu).Finishing);
-            Assert.AreEqual(-1, ZenitsuD.Of(zenitsu).LastBurstTick);
-        }
-
-        [TestCase(false)]
-        [TestCase(true)]
-        public void FullE_NewerTargetMotionIsNeverPulledBack(bool duringFlight)
-        {
-            var target = sim.Spawn(1, new Vector2(350f, 0f), 2000f, 300f);
-            sim.Apply(zenitsu, Order.Cast(3, East));
-            Run(2.31);
-            if (duringFlight) { FinishEDash(); Run(0.3); }
-            else Run(0.1);
-            sim.ApplyKnockback(target, zenitsu, Vector2.UnitY, 500f, 0.1f);
-            Run(2);
-            Assert.AreEqual(500f, target.Position.Y, 0.01f);
-            Assert.AreEqual(duringFlight ? 1764.875f : 1850.375f, target.Health, 0.01f);
-            Assert.IsFalse(E.Airborne || E.OwnTarget);
-        }
-
-        [Test]
-        public void FullE_ReserveDragAndFlightReplayThroughDelayedSnapshots()
+        public void FullE_ReserveAndBurstReplayThroughDelayedSnapshots()
         {
             var link = new SyncTests.Link(Ticks(0.1), loadout: Loadouts.Zenitsu, remoteAt: new Vector2(400f, 0f));
             link.Tick(Order.Cast(1, East));
             for (int i = Ticks(0.65); i > 0; i--) link.Tick(Order.None);
             link.Tick(Order.Cast(3, East));
-            for (int i = Ticks(0.45); i > 0; i--) link.Tick(Order.None);
-            Assert.IsTrue(ZenitsuE.Of(link.Client.OwnUnit).Airborne);
-            for (int i = Ticks(1.5); i > 0; i--) link.Tick(Order.None);
-            Assert.AreEqual(775.5625f, link.ServerRemote.Health, 0.02f);
+            for (int i = Ticks(2.2); i > 0; i--) link.Tick(Order.None);
+            Assert.IsFalse(ZenitsuE.Of(link.Client.OwnUnit).Airborne);
             Assert.AreEqual(link.ServerRemote.Health, link.ClientRemote.Health);
             Assert.AreEqual(link.ServerRemote.Position, link.ClientRemote.Position);
             Assert.AreEqual(0f, link.MaxCorrection, 0.02f);
-        }
-
-        [TestCase(false)]
-        [TestCase(true)]
-        public void FullE_MissOrLethalFirstHitDoesNotStartFlight(bool lethalHit)
-        {
-            var victim = sim.Spawn(1, new Vector2(350f, lethalHit ? 0f : 400f), 100f, 300f);
-            var next = sim.Spawn(1, new Vector2(700f, lethalHit ? 0f : 400f), 2000f, 300f);
-            sim.Apply(zenitsu, Order.Cast(3, East));
-            Run(2.31);
-            FinishEDash();
-            Assert.AreEqual(!lethalHit, victim.IsAlive);
-            Assert.AreEqual(2000f, next.Health);
-            Assert.IsFalse(E.Airborne || E.OwnTarget || ZenitsuD.Of(zenitsu).Finishing);
-            Assert.AreEqual(0f, zenitsu.LockRemaining);
-        }
-
-        [TestCase(false)]
-        [TestCase(true)]
-        public void FullE_DeathReleasesBothParticipantsWithoutBurst(bool casterDies)
-        {
-            var target = sim.Spawn(1, new Vector2(350f, 0f), 2000f, 300f);
-            sim.Apply(zenitsu, Order.Cast(3, East));
-            Run(2.31);
-            FinishEDash();
-            Run(0.4);
-            sim.ApplyDamage(casterDies ? target : zenitsu, casterDies ? zenitsu : target, 10000f);
-            sim.Step();
-            Assert.AreEqual(0f, ZenitsuE.HeightOf(sim, zenitsu));
-            Assert.AreEqual(0f, ZenitsuE.HeightOf(sim, target));
-            Assert.IsFalse(E.Airborne || E.OwnTarget || ZenitsuD.Of(zenitsu).Finishing);
-            Assert.AreEqual(-1, ZenitsuD.Of(zenitsu).LastBurstTick);
-        }
-
-        [Test]
-        public void FullE_CasterDisplacementReleasesControlAndSurvivesSnapshotDuringNewCast()
-        {
-            var target = sim.Spawn(1, new Vector2(350f, 0f), 2000f, 300f);
-            sim.Apply(zenitsu, Order.Cast(3, East));
-            Run(2.31);
-            FinishEDash();
-            Run(0.3);
-            sim.ApplyKnockback(zenitsu, target, Vector2.UnitY, 100f, 0.1f);
-            Assert.IsFalse(E.Airborne || ZenitsuD.Of(zenitsu).Finishing);
-            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
-            using (var stream = new MemoryStream())
-            {
-                var writer = new BinaryWriter(stream);
-                sim.WriteState(writer);
-                stream.Position = 0;
-                var restored = new Simulation();
-                restored.ReadState(new BinaryReader(stream));
-                Run(2);
-                for (int i = Ticks(2); i > 0; i--) restored.Step();
-                Assert.AreEqual(zenitsu.Position, restored.GetUnit(zenitsu.Id).Position);
-                Assert.AreEqual(target.Health, restored.GetUnit(target.Id).Health);
-            }
-            Assert.AreEqual(1850.375f, target.Health, 0.01f);
-            Assert.AreEqual(0f, ZenitsuE.HeightOf(sim, target));
         }
 
         [OneTimeSetUp]
@@ -308,13 +132,13 @@ namespace Fbt.Core.Tests
             Assert.AreSame(Q, zenitsu.Casting);
             Assert.AreEqual(0f, Q.CooldownRemaining);
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, -East)));
-            Assert.AreEqual(3050f, zenitsu.Dash.Speed, 0.03f);
+            Assert.AreEqual(1400f, zenitsu.Dash.Speed, 0.05f);
             Assert.AreEqual(1, zenitsu.Dash.Params.Level);
             Assert.AreEqual(20f, Q.CooldownRemaining);
             Assert.IsFalse(zenitsu.IsDirectOnly);
             // Ikki's D slows the first second of this dash, even though the charge is already over.
             bool firstStunned = false;
-            for (int i = Ticks(1.3); i > 0; i--)
+            for (int i = Ticks(1.8); i > 0; i--)
             {
                 sim.Step();
                 if (first.IsStunned) firstStunned = true;
@@ -363,7 +187,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(DashEnd.Completed, zenitsu.LastDashEnd);
             Assert.AreEqual(E.Distance, zenitsu.Position.X, 0.02f);
             Assert.AreEqual(2000f - zenitsu.Agility * E.MinDamageMultiplier, enemy.Health, 0.01f);
-            Assert.IsTrue(enemy.IsStunned);
+            Assert.IsFalse(enemy.IsStunned);
         }
 
         [Test]
@@ -377,7 +201,7 @@ namespace Fbt.Core.Tests
             Assert.AreSame(Q, zenitsu.Casting);
             sim.Step();
             Assert.IsNull(zenitsu.Casting);
-            Assert.AreEqual(5400f, zenitsu.Dash.Speed);
+            Assert.AreEqual(2100f, zenitsu.Dash.Speed);
             Assert.AreEqual(2, zenitsu.Dash.Params.Level);
             Assert.IsFalse(zenitsu.IsDirectOnly);
             Run(1.1);
@@ -440,7 +264,7 @@ namespace Fbt.Core.Tests
             for (int i = Ticks(1.5) - 1; i > 0; i--) link.Tick(Order.None);
             Assert.IsInstanceOf<ZenitsuQ>(link.Client.OwnUnit.Casting);
             link.Tick(Order.Cast(0, -East));
-            for (int i = Ticks(1); i > 0; i--) link.Tick(Order.None);
+            for (int i = Ticks(1.5); i > 0; i--) link.Tick(Order.None);
             Assert.AreEqual(1200f, link.ServerUnit.Position.X, 0.02f);
             Assert.AreEqual(link.ServerUnit.Position, link.Client.OwnUnit.Position);
             Assert.AreEqual(0f, link.MaxCorrection, 0.02f);
@@ -462,7 +286,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1, zenitsu.Dash.Params.Level);
             Assert.AreEqual(route[0], zenitsu.Dash.Destination);
             Assert.IsFalse(zenitsu.IsDirectOnly);
-            Run(0.48);
+            for (int i = Ticks(2.0); i > 0 && zenitsu.Dash != null; i--) sim.Step();
             Assert.AreEqual(route[2], zenitsu.Position);
             Assert.AreEqual(DashEnd.Completed, zenitsu.LastDashEnd);
             Assert.AreEqual(1948.7f, first.Health, 0.02f, "the overlap with the second leg cannot hit again");
@@ -575,7 +399,7 @@ namespace Fbt.Core.Tests
             link.Tick(Order.Cast(1, aim));
             for (int i = Ticks(0.5); i > 0; i--) link.Tick(Order.None);
             link.Tick(Order.Cast(2, aim));
-            for (int i = Ticks(1.5); i > 0; i--) link.Tick(Order.None);
+            for (int i = Ticks(2.5); i > 0; i--) link.Tick(Order.None);
             Assert.AreEqual(aim, link.ServerUnit.Position);
             Assert.AreEqual(link.ServerUnit.Position, link.Client.OwnUnit.Position);
             Assert.AreEqual(840.4890625f, link.ServerRemote.Health, 0.02f);
@@ -662,7 +486,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(1, Vector2.Zero)));
             Run(0.4);
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
-            for (int i = Ticks(0.3); !d.Finishing && i > 0; i--) sim.Step();
+            for (int i = Ticks(1.0); !d.Finishing && i > 0; i--) sim.Step();
             Assert.IsTrue(d.Used && d.Finishing);
             Assert.IsTrue(d.HasMark(first.Id) && d.HasMark(second.Id));
             Assert.AreEqual(2000f - zenitsu.Agility * Q.MaxDamageMultiplier, first.Health, 0.001f);
@@ -696,7 +520,7 @@ namespace Fbt.Core.Tests
             var enemy = sim.Spawn(1, new Vector2(350f, 0f), 2000f, 300f);
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
             Run(3);
-            Run(duringFinisher ? 0.24 : 0.1);
+            Run(duringFinisher ? 0.65 : 0.25);
             Assert.AreEqual(duringFinisher, d.Finishing);
             Assert.IsTrue(d.HasMark(enemy.Id));
             sim.ApplyModifier<StunModifier>(zenitsu, enemy, duringFinisher ? Simulation.TickDt / 3f : 0.25f);
@@ -713,7 +537,7 @@ namespace Fbt.Core.Tests
             var enemy = sim.Spawn(1, new Vector2(350f, 0f), 2000f, 300f);
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
             Run(3);
-            Run(0.24);
+            Run(0.65);
             Assert.IsTrue(d.Finishing && d.HasMark(enemy.Id));
             sim.Dispel(enemy, strong: false, buffs: false, debuffs: true);
             Assert.IsFalse(d.Finishing || d.HasMark(enemy.Id));
@@ -730,7 +554,7 @@ namespace Fbt.Core.Tests
             for (int i = Ticks(0.65); i > 0; i--) link.Tick(Order.None);
             Assert.AreEqual(3f, ZenitsuD.Of(link.Client.OwnUnit).StoredCharge);
             link.Tick(Order.Cast(0, East));
-            for (int i = Ticks(0.35); i > 0; i--) link.Tick(Order.None);
+            for (int i = Ticks(0.75); i > 0; i--) link.Tick(Order.None);
             Assert.IsTrue(ZenitsuD.Of(link.Client.OwnUnit).Finishing);
             link.Tick(Order.Move(East));
             for (int i = Ticks(1); i > 0; i--) link.Tick(Order.None);

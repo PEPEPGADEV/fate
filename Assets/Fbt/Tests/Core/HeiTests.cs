@@ -939,7 +939,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1, finisherCues, "CueFinisher must fire once at storm climax");
             Assert.AreEqual(1, reappearCues, "CueReappear must fire when Hei returns to the map");
             Assert.IsTrue(checkedSnapshot, "mid-storm snapshot round-trip must execute");
-            Assert.IsTrue(sawFinisherStun, "converging finisher must stun enemies inside 350 u");
+            Assert.IsFalse(sawFinisherStun, "Hei R finisher must not stun enemies");
 
             // Damage check: near enemy ate all strikes + finisher; far enemy outside 350 u took zero damage.
             float expectedPerStrike = server.EstimateHitDamage(hei, nearEnemy, r.RawStrikeDamage(hei), magical: true);
@@ -1074,23 +1074,25 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void R_YellowPhantomStormTalent_Cast08s_AntiStunDuringCast_LocksWithin450_AndSpeedsUp30Pct()
+        public void R_RedContractorJudgmentTalent_AoECast08s_AntiStun_SpeedsUp30Pct_AndTargetedLock1Stack()
         {
-            // 1) Cast time drops from 1.0 s to 0.8 s, stun during cast does NOT cancel R, and storm finishes 30% faster.
+            // 1) Base R: 1.0 s cast, no anti-stun, non-targeted only.
             var simBase = new Simulation(isAuthority: true);
             var heiBase = simBase.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Hei);
             var rBase = HeiR.Of(heiBase);
             Assert.AreEqual(1.0f, rBase.CastTimeFor(heiBase), 1e-4f);
             Assert.IsFalse(rBase.IgnoresStunDuringCast(heiBase));
+            Assert.IsFalse(rBase.AllowsOptionalUnitTarget(heiBase));
 
+            // 2) Red 1 AoE R: 0.8 s cast, anti-stun during cast, 30% faster storm, 36 s CD.
             var sim = new Simulation(isAuthority: true);
             var hei = sim.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Hei);
             var foe = sim.Spawn(1, new Vector2(200f, 0f), 2000f, 300f, Loadouts.Proto);
-            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Yellow, 1));
-            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.PhantomStorm));
+            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ContractorJudgment));
             var r = HeiR.Of(hei);
-            Assert.AreEqual(0.8f, r.CastTimeFor(hei), 1e-4f, "Yellow R must reduce cast time to 0.8 s");
-            Assert.IsTrue(r.IgnoresStunDuringCast(hei), "Yellow R must grant anti-stun during cast");
+            Assert.AreEqual(0.8f, r.CastTimeFor(hei), 1e-4f, "Red 1 R must reduce cast time to 0.8 s");
+            Assert.IsTrue(r.IgnoresStunDuringCast(hei), "Red 1 R must grant anti-stun during cast");
             Assert.IsTrue(r.AllowsOptionalUnitTarget(hei));
             Assert.IsTrue(r.AimOnHudClickFor(hei));
 
@@ -1102,35 +1104,38 @@ namespace Fbt.Core.Tests
             // Applying stun + damage mid-cast must NOT cancel or interrupt the cast (anti-stun), and does NOT instant-complete early.
             sim.ApplyDamage(foe, hei, 100f, isDirect: true);
             sim.ApplyModifier<StunModifier>(hei, foe, 1.5f, isDirect: true);
-            Assert.AreSame(r, hei.Casting, "Yellow R must ignore stun during cast without cancelling");
-            Assert.IsFalse(r.Vanished, "Yellow R must complete normally at 0.8 s rather than instant-popping on hit");
+            Assert.AreSame(r, hei.Casting, "Red 1 R must ignore stun during cast without cancelling");
+            Assert.IsFalse(r.Vanished, "Red 1 R must complete normally at 0.8 s rather than instant-popping on hit");
 
-            // At 0.82 s total (0.57 s more) the 0.8 s cast completes and enters accelerated storm (~1.27 s vs 1.65 s).
+            // At 0.82 s total the 0.8 s cast completes and enters accelerated storm (~1.27 s vs 1.65 s).
             Run(sim, 0.58);
             Assert.IsNull(hei.Casting);
-            Assert.IsTrue(r.Vanished, "0.8 s Yellow R cast must finish cleanly even after being stunned");
-            Assert.Less(r.StormTotalDuration, rBase.EffectiveStormDuration / 1.25f, "Yellow R storm must be 30% faster");
+            Assert.IsTrue(r.Vanished, "0.8 s Red 1 R cast must finish cleanly even after being stunned");
+            Assert.AreEqual(23.0f, r.CooldownRemaining, 0.15f, "Non-targeted AoE Red 1 R must have lowered 23 s cooldown");
+            Assert.Less(r.StormTotalDuration, rBase.EffectiveStormDuration / 1.25f, "Red 1 R storm must be 30% faster");
 
             int stormTicks = 0;
             while (r.Vanished && stormTicks < TestTime.Ticks(2.5)) { sim.Step(); stormTicks++; }
             Assert.IsFalse(r.Vanished);
-            Assert.Less(stormTicks, TestTime.Ticks(1.40), "Accelerated Yellow R must finish ~30% faster (~1.27 s)");
-            Assert.IsNull(HeiRStormSlowModifier.Of(foe), "Reworked Yellow R must not apply old slow");
+            Assert.Less(stormTicks, TestTime.Ticks(1.40), "Accelerated Red 1 R must finish ~30% faster (~1.27 s)");
 
-            // 2) Unit-targeted R within 450 u locks all strikes onto the chosen moving enemy and ignores bystanders.
+            // 3) Unit-targeted Red 1 R at 1 lightning (low HP, ally nearby, seen, day, first R) -> 7 magical strikes + finisher on moving target!
             var simLock = new Simulation(isAuthority: true);
             var hei3 = simLock.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Hei);
             var bystander = simLock.Spawn(1, new Vector2(140f, 0f), 2000f, 300f, Loadouts.Proto);
             var locked = simLock.Spawn(1, new Vector2(420f, 0f), 2000f, 300f, Loadouts.Proto);
-            Assert.IsTrue(simLock.AddTalentCurrency(hei3, TalentTier.Yellow, 1));
-            Assert.IsTrue(simLock.UnlockTalent(hei3, HeiTalents.PhantomStorm));
+            locked.Health = 900f; // < 50% HP (1 stack; bystander is 280 u away so NOT isolated)
+            Assert.IsTrue(simLock.AddTalentCurrency(hei3, TalentTier.Red, 1));
+            Assert.IsTrue(simLock.UnlockTalent(hei3, HeiTalents.ContractorJudgment));
             var r3 = HeiR.Of(hei3);
 
+            Assert.AreEqual(1, r3.EvaluateLightningConditions(simLock, hei3, locked, out _));
             Assert.IsTrue(simLock.Apply(hei3, Order.CastOn(5, locked.Id, locked.Position)));
             Run(simLock, 0.85);
             Assert.IsTrue(r3.Vanished);
             Assert.AreEqual(locked.Id, r3.LockedTargetId);
-            Assert.IsTrue(r3.IsSingleTargetLock);
+            Assert.AreEqual(1, r3.StormLightningStacks);
+            Assert.AreEqual(23.5f, r3.CooldownRemaining, 0.15f, "1-lightning targeted R must start 20 + 3.5 = 23.5 s cooldown");
 
             Assert.IsTrue(simLock.Apply(locked, Order.Move(new Vector2(1400f, 0f))));
             bool checkedSnapshot = false;
@@ -1152,9 +1157,43 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(checkedSnapshot);
             float expectedPerStrike = simLock.EstimateHitDamage(hei3, locked, r3.RawStrikeDamage(hei3), magical: true);
             float expectedFinisher = simLock.EstimateHitDamage(hei3, locked, r3.RawFinisherDamage(hei3), magical: true);
-            Assert.AreEqual(expectedPerStrike * r3.StrikeCount + expectedFinisher, 2000f - locked.Health, 1.5f,
-                "every strike and finisher must land on the locked moving target");
+            Assert.AreEqual(expectedPerStrike * r3.StrikeCount + expectedFinisher, 900f - locked.Health, 1.5f,
+                "1-lightning targeted R must deal 7 magical strikes + magical finisher on locked moving target");
             Assert.AreEqual(2000f, bystander.Health, "unit-targeted R must only strike the locked target");
+        }
+
+        [Test]
+        public void Q_PrefersEnemyOverNearbyStuckDagger_WhileStillHookingIsolatedDagger()
+        {
+            var server = new Simulation(isAuthority: true);
+            var hei = server.Spawn(0, new Vector2(0f, 0f), 2000f, 340f, Loadouts.Hei);
+            // Plant a stuck dagger right in front of the enemy along the Q path (at x = 440, y = 20 vs enemy at x = 520, y = 0).
+            var enemy = server.Spawn(1, new Vector2(0f, 1500f), 2000f, 300f, Loadouts.Proto);
+            var q = HeiQ.Of(hei);
+            var net = HeiDaggerNetwork.Of(hei);
+            Assert.IsNotNull(q);
+            Assert.IsNotNull(net);
+            Assert.IsTrue(server.Apply(hei, Order.AttackMove(new Vector2(440f, 20f))));
+            Run(server, 0.55);
+            Assert.Greater(net.Daggers.Count, 0, "Dagger must be planted in front of enemy");
+
+            // Place enemy right behind the planted dagger on Q's line of fire -> Q must pass over the dagger and tether the enemy!
+            enemy.Position = new Vector2(520f, 0f);
+            Assert.IsTrue(server.Apply(hei, Order.Stop()));
+            int qIdx = hei.Abilities.ToList().IndexOf(q);
+            Assert.IsTrue(server.Apply(hei, Order.Cast(qIdx, enemy.Position)));
+            Run(server, 0.55);
+            Assert.AreEqual(enemy.Id, q.TetheredTargetId, $"Hei Q must hook enemy (pos={enemy.Position}, hei={hei.Position}, dagger={net.Daggers[0].Position}, daggerSeq={q.TetheredDaggerSeq})");
+            Assert.AreEqual(-1, q.TetheredDaggerSeq, "Hei Q must not tether the dagger when an enemy is on the cable line");
+
+            // Now move enemy far away and cast Q at an isolated dagger -> must still hook and launch the dagger.
+            enemy.Position = new Vector2(0f, 1500f);
+            q.ClearTether(server, hei);
+            server.Wtf = true;
+            var daggerPos = net.Daggers[0].Position;
+            Assert.IsTrue(server.Apply(hei, Order.Cast(qIdx, daggerPos)));
+            Run(server, 0.55);
+            Assert.Greater(q.TetheredDaggerSeq, 0, "Hei Q must still hook an isolated dagger when no enemy is on the path");
         }
     }
 }

@@ -135,6 +135,7 @@ namespace Fbt.Core
         float MoveSpeedBonus(Unit owner) => 0f;
         float MoveSpeedCap(Unit owner) => 0f;
         float VisionRadiusBonus(Unit owner) => 0f;
+        float VisionRadiusBonus(Simulation sim, Unit owner) => VisionRadiusBonus(owner);
         float MagicResistanceBonus(Unit owner) => 0f;
         bool ForcesZeroMagicResistance(Unit owner) => false;
         float HealingEfficiencyPercent(Unit owner) => 0f;
@@ -344,5 +345,54 @@ namespace Fbt.Core
     internal interface ISpatialBarrierAbility
     {
         void ResolveSpatialBarrier(Simulation sim, Unit owner);
+    }
+
+    /// <summary>Snapshot of a caster-only overhead condition pip bar displayed above an opposing unit (e.g. lightning stacks).</summary>
+    public readonly struct TargetConditionBarState
+    {
+        public readonly int MaxCount;
+        public readonly int ActiveCount;
+        public readonly byte ActiveMask;
+        public readonly bool EmpoweredTier;
+        public readonly bool MaxTier;
+
+        public TargetConditionBarState(int maxCount, int activeCount, byte activeMask, bool empoweredTier, bool maxTier)
+        {
+            MaxCount = maxCount;
+            ActiveCount = activeCount;
+            ActiveMask = activeMask;
+            EmpoweredTier = empoweredTier;
+            MaxTier = maxTier;
+        }
+    }
+
+    /// <summary>Role interface for abilities that render a private per-enemy condition bar above opposing units (visible only to the ability's owner).</summary>
+    public interface ITargetConditionBarAbility
+    {
+        bool TryGetTargetConditionBar(Simulation sim, Unit owner, Unit target, out TargetConditionBarState state);
+    }
+
+    /// <summary>Extra circular sight spot contributed to team vision by an ability (e.g. planted scouting daggers).</summary>
+    public readonly struct AbilityVisionSpot
+    {
+        public readonly int Key;
+        public readonly Vector2 Position;
+        public readonly float Radius;
+        public readonly bool Unobstructed;
+
+        public AbilityVisionSpot(int key, Vector2 position, float radius, bool unobstructed = false)
+        {
+            Key = key;
+            Position = position;
+            Radius = radius;
+            Unobstructed = unobstructed;
+        }
+    }
+
+    /// <summary>Role interface for abilities whose deployed objects/projectiles grant team sight.</summary>
+    public interface ITeamVisionSpotsAbility
+    {
+        bool HasTeamVisionSpotAt(Simulation sim, Unit owner, Vector2 point);
+        void CollectTeamVisionSpots(Simulation sim, Unit owner, List<AbilityVisionSpot> dest);
     }
 }

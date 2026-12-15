@@ -516,6 +516,7 @@ namespace Fbt.View
             e.TStage = HeavySlashStage.None;
             e.BoostFx?.Destroy(); e.BoostFx = null;
             e.KiritsuguMark?.Destroy(); e.KiritsuguMark = null;
+            e.LenSleepMark?.Destroy(); e.LenSleepMark = null;
             e.StunFx?.Destroy(); e.StunFx = null;
             e.BleedLoopFx?.Destroy(); e.BleedLoopFx = null;
             e.BleedBurstFx?.Destroy(); e.BleedBurstFx = null;
@@ -711,6 +712,7 @@ namespace Fbt.View
                     if (at.name == "attach_hand_hit") mv.HandHit = at;
                     if (at.name == "attach_hand") mv.Hand = at;
                     if (at.name == "attach_gems") mv.Gems = at;
+                    if (mv.LeftHand == null && (at.name == "Bip001 L Hand" || at.name == "Bip001_L_Hand")) mv.LeftHand = at;
                 }
             }
             if (ik != null) WrapIkkiHandAttachments(ik);

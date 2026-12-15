@@ -7,7 +7,7 @@
 	"npc_dota_hero_hei_template"
 	{
 		"AttributeBaseStrength"		"50"
-		"AttributeBaseAgility"		"68"
+		"AttributeBaseAgility"		"63"
 		"AttributeBaseIntelligence"	"52"
 		"StatusHealth"				"1500"
 		"MagicalResistance"			"25"

@@ -14,6 +14,69 @@ namespace Fbt.Core
             return unit?.Kind == UnitKind.Hero ? unit : null;
         }
 
+        /// <summary>
+        /// Hero targeted by a Master (or Master summon/decoy) when casting seals and Master abilities.
+        /// During the Round 8 Duel fight, benched allies' Masters redirect onto their team's active Duelist.
+        /// </summary>
+        public Unit GetMasterTargetHero(Unit unit)
+        {
+            var owner = GetHero(unit);
+            if (owner == null) return null;
+            if (Rounds.Duel.IsFighting && unit != null && unit.Kind != UnitKind.Hero)
+            {
+                int duelistId = Rounds.Duel.DuelistOf(owner.Team);
+                if (duelistId >= 0 && owner.Id != duelistId && GetUnit(duelistId) is Unit duelist)
+                    return duelist;
+            }
+            return owner;
+        }
+
+        /// <summary>True when <paramref name="master"/> belongs to a hero currently fighting in the Round 8/16 Duel (own Q/W/E/D seals locked; F/R allowed).</summary>
+        public bool IsDuelistOwnMasterInDuel(Unit master) =>
+            Rounds.Duel.IsFighting && master != null && master.Kind == UnitKind.Master
+            && GetHero(master) is Unit owner && Rounds.Duel.IsDuelist(owner);
+
+        /// <summary>True when <paramref name="ability"/> on <paramref name="master"/> is blocked by Duel rules (all abilities during pre-fight; Q/W/E/D seals on the duelist's own Master during Fighting).</summary>
+        public bool IsMasterAbilityLockedInDuel(Unit master, Ability ability)
+        {
+            if (master == null || master.Kind != UnitKind.Master) return false;
+            if (Rounds.Duel.IsPreFight) return true;
+            if (IsDuelistOwnMasterInDuel(master) && ability is MasterAbilityBase mb && mb.IsCommonSeal)
+                return true;
+            return false;
+        }
+
+        /// <summary>True when <paramref name="item"/> is Master Rin's passive Zelretch's Sword locked during a Duel.</summary>
+        public bool IsItemLockedInDuel(Unit unit, ItemSlot item) =>
+            Rounds.Duel.IsActive && !item.IsEmpty && item.Id == ItemId.ZelretchSword && !item.Projected;
+
+        /// <summary>True when <paramref name="unit"/> is a non-dueling ally waiting in the Round 8 Duel lobby (not currently intruding via Tag-In).</summary>
+        public bool IsBenchedInDuel(Unit unit) => Rounds.Duel.IsBenchedHero(unit);
+
+        /// <summary>Applies the 1 s anti-overlap lockout to every OTHER benched allied Master on <paramref name="casterMaster"/>'s team during the Round 8 Duel.</summary>
+        internal void NotifyDuelMasterAbilityUsed(Unit casterMaster, MasterAbilityBase ability)
+        {
+            if (!Rounds.Duel.IsFighting || casterMaster == null || casterMaster.Kind != UnitKind.Master
+                || ability == null || !ability.AppliesDuelTeamLockout
+                || IsDuelistOwnMasterInDuel(casterMaster))
+                return;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind != UnitKind.Master || u.Team != casterMaster.Team || u.Id == casterMaster.Id)
+                    continue;
+                if (IsDuelistOwnMasterInDuel(u)) continue;
+                MasterCoreAbility.Of(u)?.ApplyDuelLockout(DuelState.AllyMasterLockoutDuration);
+            }
+        }
+
+        internal void ClearAllMasterDuelState()
+        {
+            for (int i = 0; i < units.Count; i++)
+                if (units[i].Kind == UnitKind.Master)
+                    MasterCoreAbility.Of(units[i])?.ClearDuelState();
+        }
+
         public Unit GetMaster(Unit unit)
         {
             if (unit == null) return null;
@@ -92,6 +155,8 @@ namespace Fbt.Core
             if (master == null || master.Kind != UnitKind.Master || !Loadouts.IsMaster(masterLoadout)) return;
             var hold = MasterCoreAbility.Of(master)?.HoldingPosition ?? master.Position;
             if (master.Casting != null) CancelCast(master, startCooldown: false);
+            for (int i = 0; i < master.abilities.Count; i++)
+                master.abilities[i].CancelActive(this, master);
             MasterCore.StopMasterActions(this, master);
             master.ClearBufferedOrders();
             ScrubCrossUnitLoadoutReferences(master);

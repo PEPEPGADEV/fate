@@ -43,11 +43,11 @@ namespace Fbt.View
         public NavHeaderData NavHeader = new NavHeaderData
         {
             Width = 305,
-            Height = 308,
+            Height = 360,
             Cell = 64f,
             Origin = new Vector2(-9792f, -8192f),
             HeightWidth = 610,
-            HeightHeight = 616,
+            HeightHeight = 720,
             HeightCell = 32f,
         };
     }

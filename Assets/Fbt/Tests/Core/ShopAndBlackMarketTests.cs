@@ -778,6 +778,86 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void BlackMarket_PityEscalatesRedAndPurpleChancesOnMiss_ResetsOnRoll_AndSurvivesSnapshot()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Kiritsugu);
+            SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Kiritsugu);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+
+            var bm = sim.Rounds.BlackMarket;
+            bool sawRedMiss = false, sawRedHit = false, sawPurpleMiss = false, sawPurpleHit = false;
+            bool verifiedSnapshotWithStreak = false;
+
+            for (int round = 0; round < 60; round++)
+            {
+                int prevRed = bm.RedMissStreak;
+                int prevPurple = bm.PurpleMissStreak;
+                sim.StartBlackMarketAuction();
+
+                bool hasRed = false, hasPurple = false;
+                for (int i = 0; i < bm.Lots.Count; i++)
+                {
+                    if (bm.Lots[i].Tier == BlackMarketTier.Red) hasRed = true;
+                    else if (bm.Lots[i].Tier == BlackMarketTier.Purple) hasPurple = true;
+                }
+
+                if (hasRed)
+                {
+                    sawRedHit = true;
+                    Assert.AreEqual(0, bm.RedMissStreak, "Rolling a Red lot must reset RedMissStreak");
+                    Assert.AreEqual(10, bm.EffectiveTierChancePercent(BlackMarketTier.Red));
+                }
+                else
+                {
+                    sawRedMiss = true;
+                    Assert.AreEqual(prevRed + 1, bm.RedMissStreak, "Missing Red must increment RedMissStreak");
+                    int expectedRedChance = System.Math.Min(100, 10 + bm.RedMissStreak * BlackMarketState.RedMissBonusPerRound);
+                    Assert.AreEqual(expectedRedChance, bm.EffectiveTierChancePercent(BlackMarketTier.Red));
+                    Assert.LessOrEqual(bm.RedMissStreak, 9, "Red must be guaranteed once chance hits 100%");
+                }
+
+                if (hasPurple)
+                {
+                    sawPurpleHit = true;
+                    Assert.AreEqual(0, bm.PurpleMissStreak, "Rolling a Purple lot must reset PurpleMissStreak");
+                    Assert.AreEqual(25, bm.EffectiveTierChancePercent(BlackMarketTier.Purple));
+                }
+                else
+                {
+                    sawPurpleMiss = true;
+                    Assert.AreEqual(prevPurple + 1, bm.PurpleMissStreak, "Missing Purple must increment PurpleMissStreak");
+                    int expectedPurpleChance = System.Math.Min(100, 25 + bm.PurpleMissStreak * BlackMarketState.PurpleMissBonusPerRound);
+                    Assert.AreEqual(expectedPurpleChance, bm.EffectiveTierChancePercent(BlackMarketTier.Purple));
+                    Assert.LessOrEqual(bm.PurpleMissStreak, 5, "Purple must be guaranteed once chance hits 100%");
+                }
+
+                if (!verifiedSnapshotWithStreak && (bm.RedMissStreak > 0 || bm.PurpleMissStreak > 0))
+                {
+                    var mirror = new Simulation(isAuthority: false);
+                    Restore(mirror, Snapshot(sim));
+                    Assert.AreEqual(bm.RedMissStreak, mirror.Rounds.BlackMarket.RedMissStreak);
+                    Assert.AreEqual(bm.PurpleMissStreak, mirror.Rounds.BlackMarket.PurpleMissStreak);
+                    Assert.AreEqual(bm.EffectiveTierChancePercent(BlackMarketTier.Red), mirror.Rounds.BlackMarket.EffectiveTierChancePercent(BlackMarketTier.Red));
+                    Assert.AreEqual(bm.EffectiveTierChancePercent(BlackMarketTier.Purple), mirror.Rounds.BlackMarket.EffectiveTierChancePercent(BlackMarketTier.Purple));
+                    verifiedSnapshotWithStreak = true;
+                }
+            }
+
+            Assert.IsTrue(sawRedMiss && sawRedHit, "Test must cover both Red miss escalation and Red hit reset");
+            Assert.IsTrue(sawPurpleMiss && sawPurpleHit, "Test must cover both Purple miss escalation and Purple hit reset");
+            Assert.IsTrue(verifiedSnapshotWithStreak, "Snapshot must preserve non-zero miss streaks");
+
+            // Fresh match reset clears both pity streaks.
+            bm.Reset();
+            Assert.AreEqual(0, bm.RedMissStreak);
+            Assert.AreEqual(0, bm.PurpleMissStreak);
+            Assert.AreEqual(10, bm.EffectiveTierChancePercent(BlackMarketTier.Red));
+            Assert.AreEqual(25, bm.EffectiveTierChancePercent(BlackMarketTier.Purple));
+        }
+
+        [Test]
         public void ItemVfx_AllPortedEffectsParseAndStepWithoutErrors()
         {
             string[] roots =

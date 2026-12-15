@@ -105,7 +105,7 @@ namespace Fbt.Core
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
             base.OnCastStart(sim, caster);
-            var hero = sim.GetHero(caster);
+            var hero = sim.GetMasterTargetHero(caster);
             if (hero == null || !hero.IsAlive) return;
 
             EndAmbushSlow(sim);
@@ -168,7 +168,7 @@ namespace Fbt.Core
             IsAmbush = false;
             AmbushedMasterId = -1;
 
-            var hero = sim.GetHero(caster);
+            var hero = sim.GetMasterTargetHero(caster);
             if (hero == null || !hero.IsAlive) return;
 
             Vector2 dir;
@@ -205,7 +205,7 @@ namespace Fbt.Core
 
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
         {
-            if ((IsAmbush || AmbushedMasterId >= 0) && (sim.GetHero(caster) is not Unit h || !h.IsAlive))
+            if ((IsAmbush || AmbushedMasterId >= 0) && (sim.GetMasterTargetHero(caster) is not Unit h || !h.IsAlive))
             {
                 EndAmbushSlow(sim);
                 IsAmbush = false;
@@ -215,10 +215,10 @@ namespace Fbt.Core
 
         protected internal override float EstimateProjectileHitDamage(Simulation sim, Unit source, Projectile projectile, Unit target)
         {
-            var hero = sim.GetHero(source);
+            var hero = sim.GetMasterTargetHero(source);
             if (hero == null || target == null) return 0f;
             var attacker = sim.EffectiveProjectileAttacker(projectile, source);
-            var attackerHero = attacker.Kind == UnitKind.Hero ? attacker : sim.GetHero(attacker) ?? hero;
+            var attackerHero = attacker.Kind == UnitKind.Hero ? attacker : sim.GetMasterTargetHero(attacker) ?? hero;
             if (MarkedMasterId >= 0 && target.Id == MarkedMasterId)
                 return sim.EstimateHitDamage(attackerHero, target, target.MaxHealth, magical: false);
             float dmg = sim.EstimateHitDamage(attackerHero, target, hero.Intelligence * IntMultiplier, magical: true);
@@ -229,10 +229,10 @@ namespace Fbt.Core
 
         protected internal override void OnProjectileHit(Simulation sim, Unit source, Projectile projectile, Unit target)
         {
-            var hero = sim.GetHero(source);
+            var hero = sim.GetMasterTargetHero(source);
             if (hero == null) return;
             var attacker = sim.EffectiveProjectileAttacker(projectile, source);
-            var attackerHero = attacker.Kind == UnitKind.Hero ? attacker : sim.GetHero(attacker) ?? hero;
+            var attackerHero = attacker.Kind == UnitKind.Hero ? attacker : sim.GetMasterTargetHero(attacker) ?? hero;
 
             LastHitUnitId = target.Id;
             LastHitDirection = projectile.Direction;

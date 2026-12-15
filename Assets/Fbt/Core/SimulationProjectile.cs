@@ -688,6 +688,7 @@ namespace Fbt.Core
             {
                 var target = GetUnit(p.TargetUnitId);
                 bool canTarget = target != null && target.IsAlive && target.Team != p.Team && !target.IsComboProtected
+                    && !Rounds.Duel.IsPreFight && !IsBenchedInDuel(target)
                     && (target.IsTargetable || (p.Params.CanHitWards && target.Kind == UnitKind.Ward))
                     && !(target.IsProtected && !(p.Params.BypassInvulnerability && target.Kind == UnitKind.Hero));
                 if (canTarget)
@@ -706,6 +707,7 @@ namespace Fbt.Core
                     var other = units[i];
                     bool targetable = other.IsTargetable || (p.Params.CanHitWards && other.Kind == UnitKind.Ward);
                     if (!other.IsAlive || !targetable || other.Team == p.Team || other.IsComboProtected) continue;
+                    if (Rounds.Duel.IsPreFight || IsBenchedInDuel(other)) continue;
                     if (other.IsProtected && !(p.Params.BypassInvulnerability && other.Kind == UnitKind.Hero)) continue;
                     if (!p.Params.DirectOnly && IsDirectOnlyFrom(other, p.Team)) continue;
                     if (!p.Parried && other.Id == p.SourceId) continue;
@@ -728,13 +730,13 @@ namespace Fbt.Core
             {
                 if (p.PendingEnd != null) break;
                 if (!target.IsAlive || (!target.IsTargetable && !(p.Params.CanHitWards && target.Kind == UnitKind.Ward))
-                    || target.IsComboProtected
+                    || target.IsComboProtected || Rounds.Duel.IsPreFight || IsBenchedInDuel(target)
                     || (target.IsProtected && !(p.Params.BypassInvulnerability && target.Kind == UnitKind.Hero))
                     || (!p.Params.DirectOnly && IsDirectOnlyFrom(target, p.Team))) continue;
                 p.hitTimes[target.Id] = p.Elapsed;
                 var contact = p.TargetUnitId >= 0 ? p.Position : p.From + delta * HitProgress(at, p.From, delta, lengthSq);
                 bool reflectedByAbility = false;
-                if (p.Speed > 1e-4f)
+                if (p.Speed > 1e-4f && (p.Params.CollideWithAttacks || p.Params.Level > 0))
                 {
                     for (int a = 0; a < target.abilities.Count; a++)
                     {

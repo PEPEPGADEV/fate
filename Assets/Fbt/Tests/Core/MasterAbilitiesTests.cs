@@ -40,6 +40,7 @@ namespace Fbt.Core.Tests
             var (hero, kiri) = SpawnPair(Loadouts.Ikki, Loadouts.Kiritsugu);
             var (enemy, enemyMaster) = SpawnPair(Loadouts.Ikki, Loadouts.Rin, team: 1, x: 500f);
             hero.BaseIntelligence = 50f;
+            IkkiD.Of(hero).Radius = 0f;
             IkkiD.Of(enemy).Radius = 0f; // Test passive break explicitly after hit.
 
             // Give enemy E Seal RecoveryStats (unpurgable) + CombatBoost (purgable) + IlyasvielBlessing (purgable).
@@ -141,6 +142,7 @@ namespace Fbt.Core.Tests
             var blinker = sim.Spawn(1, new Vector2(500f, 0f), 2000f, 300f, Loadouts.Ikki);
             Assert.IsTrue(sim.TryAddItem(blinker, ItemId.BlinkDagger));
             hero.BaseIntelligence = 50f;
+            IkkiD.Of(hero).Radius = 0f;
             IkkiD.Of(enemy).Radius = 0f;
             IkkiD.Of(teleporter).Radius = 0f;
             IkkiD.Of(blinker).Radius = 0f;
@@ -149,6 +151,8 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(field);
             Assert.AreEqual(2, field.EffectiveCombatLevel(rin));
             Assert.AreEqual(70f, field.EffectiveCooldown(rin), 1e-3f, "Base Rin F cooldown must be 70 s");
+            Assert.AreEqual(675f, field.CastRange, 1e-3f, "Rin F cast range must be 675 (-25%)");
+            Assert.AreEqual(360f, field.FieldRadius, 1e-3f, "Rin F radius must be 360 (-15%)");
             rin.MasterUpgraded = true;
             Assert.AreEqual(60f, field.EffectiveCooldown(rin), 1e-3f, "Upgraded Rin F cooldown must be 60 s");
             rin.MasterUpgraded = false;
@@ -302,12 +306,12 @@ namespace Fbt.Core.Tests
             Assert.IsNull(RinFieldLockModifier.Of(lowDasherGap, rin));
 
             // Walker tries walking west (intact): stays contained; then walks east (breached): walks out freely!
-            walker.Position = new Vector2(120f, 0f); // near intact west rim
+            walker.Position = new Vector2(field.FieldCenter.X - (field.FieldRadius - 45f), 0f); // near intact west rim
             sim.Apply(walker, Order.Move(new Vector2(-300f, 0f)));
             Run(0.6);
             Assert.LessOrEqual(Vector2.Distance(walker.Position, field.FieldCenter), field.FieldRadius + 1f, "Walking into intact west wall stays contained");
 
-            walker.Position = new Vector2(880f, 0f); // near breached east rim
+            walker.Position = new Vector2(field.FieldCenter.X + (field.FieldRadius - 45f), 0f); // near breached east rim
             sim.Apply(walker, Order.Move(new Vector2(1400f, 0f)));
             Run(0.6);
             Assert.Greater(Vector2.Distance(walker.Position, field.FieldCenter), field.FieldRadius + 40f, "Enemy walks freely out through breached east sector");

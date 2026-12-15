@@ -33,6 +33,7 @@ namespace Fbt.View
             public int ZoneX, ZoneY, ZoneR;
             public bool HasBaseSpawn;
             public int SpawnX, SpawnY;
+            public bool DuelActive;
 
             public bool Equals(in VisionHeader other) =>
                 OwnTeam == other.OwnTeam
@@ -45,7 +46,8 @@ namespace Fbt.View
                 && ZoneR == other.ZoneR
                 && HasBaseSpawn == other.HasBaseSpawn
                 && SpawnX == other.SpawnX
-                && SpawnY == other.SpawnY;
+                && SpawnY == other.SpawnY
+                && DuelActive == other.DuelActive;
         }
 
         struct VisionSource
@@ -60,6 +62,7 @@ namespace Fbt.View
 
         static readonly Color FogColor = new Color(0.008f, 0.014f, 0.030f, 0.78f);
         static readonly Color BlackoutFogColor = new Color(0.004f, 0.007f, 0.018f, 0.90f);
+        static readonly Color SnowFogColor = new Color(0.065f, 0.115f, 0.185f, 0.86f);
 
         static readonly int IdFowTex = Shader.PropertyToID("_FbtFowTex");
         static readonly int IdFowBounds = Shader.PropertyToID("_FbtFowBounds");
@@ -83,6 +86,7 @@ namespace Fbt.View
         static int boundTeam = -1;
         static int boundOwnUnitId = -1;
         static bool boundIsolated;
+        static bool boundInSnow;
         static int boundRound = -1;
         static bool hasSnapped;
         static bool uploaded;
@@ -94,6 +98,7 @@ namespace Fbt.View
         static VisionHeader prevVisionHeader;
         static readonly List<VisionSource> prevSources = new List<VisionSource>(8);
         static readonly List<VisionSource> curSources = new List<VisionSource>(8);
+        static readonly List<AbilityVisionSpot> scratchVisionSpots = new List<AbilityVisionSpot>(16);
 
         static bool hasPrevStampRect;
         static int prevStampC0, prevStampR0, prevStampC1, prevStampR1;
@@ -169,6 +174,7 @@ namespace Fbt.View
             boundTeam = -1;
             boundOwnUnitId = -1;
             boundIsolated = false;
+            boundInSnow = false;
             boundRound = -1;
             lastStampTime = -100.0;
             lastMinimapBumpTime = -100.0;
@@ -285,9 +291,11 @@ namespace Fbt.View
             int ownTeam = ownUnit.Team;
             int ownUnitId = ownUnit.Id;
             bool isolated = world.IsVisionIsolated(ownUnit);
+            bool inSnow = nav.ZoneId(ownUnit.Position.X, ownUnit.Position.Y) == MapNavGrid.ZoneSnow
+                || (MapWorld.Current != null && MapWorld.Current.ShownZone == MapWorld.SnowZone);
             int roundNumber = world.Rounds.Enabled ? world.Rounds.RoundNumber : 0;
             bool contextChanged = world != boundWorld || nav != boundNav || ownTeam != boundTeam || roundNumber != boundRound;
-            bool viewerChanged = ownUnitId != boundOwnUnitId || isolated != boundIsolated;
+            bool viewerChanged = ownUnitId != boundOwnUnitId || isolated != boundIsolated || inSnow != boundInSnow;
             bool snap = !Application.isPlaying || !hasSnapped || contextChanged;
 
             boundWorld = world;
@@ -295,6 +303,7 @@ namespace Fbt.View
             boundTeam = ownTeam;
             boundOwnUnitId = ownUnitId;
             boundIsolated = isolated;
+            boundInSnow = inSnow;
             boundRound = roundNumber;
 
             double now = Time.unscaledTimeAsDouble;
@@ -453,7 +462,7 @@ namespace Fbt.View
 
             bool becameActive = !IsActive;
             IsActive = true;
-            var fogColor = isolated ? BlackoutFogColor : FogColor;
+            var fogColor = inSnow ? SnowFogColor : (isolated ? BlackoutFogColor : FogColor);
             if (anyByteChanged || becameActive || viewerChanged || fowBounds != lastFowBounds || fowTexelSize != lastFowTexelSize || !HoverOutlineRenderFeature.HasFogOfWar)
             {
                 lastFowBounds = fowBounds;
@@ -490,6 +499,7 @@ namespace Fbt.View
                 HasBaseSpawn = hasSpawn,
                 SpawnX = hasSpawn ? Mathf.RoundToInt(spawnPos.X * 0.5f) : 0,
                 SpawnY = hasSpawn ? Mathf.RoundToInt(spawnPos.Y * 0.5f) : 0,
+                DuelActive = world.Rounds.Duel.IsActive,
             };
 
             bool enemyFogVision = isolated
@@ -500,10 +510,41 @@ namespace Fbt.View
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u == null || !u.IsAlive || u.IsHiddenByItem) continue;
+                if (u == null) continue;
+                bool isAllied = u.Team == ownTeam;
+                if (isAllied && !isolated)
+                {
+                    var abs = u.Abilities;
+                    for (int a = 0; a < abs.Count; a++)
+                    {
+                        if (!(abs[a] is ITeamVisionSpotsAbility spots)) continue;
+                        scratchVisionSpots.Clear();
+                        spots.CollectTeamVisionSpots(world, u, scratchVisionSpots);
+                        for (int s = 0; s < scratchVisionSpots.Count; s++)
+                        {
+                            var sp = scratchVisionSpots[s];
+                            if (!(sp.Radius > 0f) || !float.IsFinite(sp.Position.X) || !float.IsFinite(sp.Position.Y)) continue;
+                            var sv = VisionProfile.Circle(sp.Radius, sp.Unobstructed);
+                            curSources.Add(new VisionSource
+                            {
+                                Id = -((u.Id + 1) * 65536 + (sp.Key & 0xFFFF)),
+                                Pos = sp.Position,
+                                Vision = sv,
+                                Qx = Mathf.RoundToInt(sp.Position.X * 0.5f),
+                                Qy = Mathf.RoundToInt(sp.Position.Y * 0.5f),
+                                Qr = Mathf.RoundToInt(sp.Radius),
+                                Qfr = 0,
+                                Qfx = 0,
+                                Qfy = 0,
+                                Unobstructed = sp.Unobstructed,
+                                IsAllied = true,
+                            });
+                        }
+                    }
+                }
+                if (!u.IsAlive || u.IsHiddenByItem) continue;
                 VisionProfile vision;
                 bool unobstructed;
-                bool isAllied = u.Team == ownTeam;
                 if (isAllied)
                 {
                     if (isolated && u.Id != ownUnitId) continue;
@@ -606,6 +647,13 @@ namespace Fbt.View
                 var spawn = world.Rounds.SpawnOf(ownTeam);
                 nav.StampCircleMask(spawn, RoundState.BaseShopRadius, targetMask, FeatherUnits);
                 ExpandStampBounds(nav, spawn, RoundState.BaseShopRadius, ref hasCurRect, ref curC0, ref curR0, ref curC1, ref curR1);
+                if (world.Rounds.Duel.IsActive && (world.Rounds.Duel.IsSelection || ownUnit == null || !world.Rounds.Duel.IsDuelist(ownUnit)))
+                {
+                    var lobby = MapNavGrid.DuelLobbyCenter(ownTeam);
+                    float lobbyR = DuelState.LobbyShopHalfExtent + 128f;
+                    nav.StampCircleMask(lobby, lobbyR, targetMask, FeatherUnits);
+                    ExpandStampBounds(nav, lobby, lobbyR, ref hasCurRect, ref curC0, ref curR0, ref curC1, ref curR1);
+                }
             }
 
             for (int i = 0; i < curSources.Count; i++)

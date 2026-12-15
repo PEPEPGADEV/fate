@@ -7,12 +7,14 @@ namespace Fbt.View
     {
         sealed partial class MasterLoadoutView : IUnitLoadoutView
         {
-            public Transform Gun, HandHit, Gems;
-            public VfxPlayer.Effect SealQPreview, IlyaCastFx, HeraclesAppearFx, HeraclesRoarFx;
+            public Transform Gun, HandHit, Gems, LeftHand;
+            public VfxPlayer.Effect SealQPreview, IlyaCastFx, HeraclesAppearFx, HeraclesRoarFx, LenCastVortexFx;
             public int SeenSealQPreview, SeenSealQArrival, SeenSealD;
             public int SeenKiritsuguDash, SeenKiritsuguShot, SeenKiritsuguHit;
             public float KiritsuguHideRemaining;
             public bool RinCastAnimActive;
+            public bool LenOrbCastAnimActive;
+            public long LastStormExitOwnTick = -1;
             public int SeenIlyaStart, SeenIlyaComplete;
             public int SeenHeraclesSummon, SeenHeraclesRoar, SeenHeraclesCharge, SeenHeraclesGrab, SeenHeraclesFollowup, SeenHeraclesSlam;
             public HeraclesStage SeenHeraclesStage;
@@ -30,7 +32,7 @@ namespace Fbt.View
                 SeenKiritsuguDash = ks?.DashEvent ?? 0;
                 SeenKiritsuguShot = ks?.ShotEvent ?? 0;
                 SeenKiritsuguHit = ks?.HitEvent ?? 0;
-                if (resetActive) { KiritsuguHideRemaining = 0f; RinCastAnimActive = false; }
+                if (resetActive) { KiritsuguHideRemaining = 0f; RinCastAnimActive = false; LenOrbCastAnimActive = false; LastStormExitOwnTick = -1; }
 
                 var ib = IlyasvielBlessing.Of(unit);
                 SeenIlyaStart = ib?.CastStartEvent ?? 0;
@@ -67,9 +69,11 @@ namespace Fbt.View
                 IlyaCastFx?.Destroy(); IlyaCastFx = null;
                 HeraclesAppearFx?.Destroy(); HeraclesAppearFx = null;
                 HeraclesRoarFx?.Destroy(); HeraclesRoarFx = null;
+                LenCastVortexFx?.Destroy(); LenCastVortexFx = null;
                 HeraclesFollowupRingSpawned = false; HeraclesDragDustAccum = 0f;
                 KiritsuguHideRemaining = 0f;
                 RinCastAnimActive = false;
+                LenOrbCastAnimActive = false;
                 CleanupShiro();
             }
 
@@ -178,6 +182,240 @@ namespace Fbt.View
                     fx.System?.Particles.Clear();
                 }
             }
+            static void HandleLenOrbCue(
+                UnitViews owner, Entry e, Unit unit, in SimEvent ev, bool own, bool hidden)
+            {
+                bool posVisible = own || ev.Position == default || owner.IsPointVisible(ev.Position);
+                var worldPos = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
+                var ownUnit = owner.boundClient?.World?.GetUnit(owner.boundClient.OwnUnitId);
+
+                switch (ev.SecondaryId)
+                {
+                    case LenSleepOrb.CueCastStart:
+                    {
+                        if (!hidden) PlaySound(e, "Masters/len_r_cast");
+                        var mv = EnsureMaster(e);
+                        mv.LenCastVortexFx?.Destroy();
+                        mv.LenCastVortexFx = null;
+                        if (posVisible)
+                        {
+                            var orbCast = LenSleepOrb.Of(unit);
+                            float castDur = orbCast != null ? Mathf.Max(0.2f, orbCast.CastTimeFor(unit)) : LenSleepOrb.DefaultCastTime;
+                            var handBone = mv.LeftHand;
+                            var handPos = handBone != null
+                                ? handBone.position
+                                : e.Transform.position + e.Transform.forward * 0.45f + Vector3.up * 1.05f;
+                            // tx_paomo2213.mdx has a 2 s Death sequence that leaves a glowing purple star floating in midair;
+                            // destroyImmediate ensures it vanishes cleanly on orb launch / cast end.
+                            var castFx = owner.SpawnTimed(
+                                AbilityVisual.LenSleepCastEffect, unit, unit.Id,
+                                handBone, castDur, handPos, e.Transform.rotation,
+                                boneAttachment: handBone != null, destroyImmediate: true);
+                            castFx?.SetUniformScale(0.78f);
+                            mv.LenCastVortexFx = castFx;
+                            owner.SpawnTimedAoeRingFlash(
+                                unit.Id, worldPos, 175f, castDur * 0.92f,
+                                new Color(0.68f, 0.34f, 0.98f, 0.58f),
+                                new Color(0.92f, 0.78f, 1.00f, 0.90f),
+                                dashed: true, endScale: 0.45f);
+                        }
+                        break;
+                    }
+                    case LenSleepOrb.CueOrbLaunch:
+                    {
+                        if (e.LoadoutView is MasterLoadoutView mvLaunch)
+                        {
+                            mvLaunch.LenCastVortexFx?.Destroy();
+                            mvLaunch.LenCastVortexFx = null;
+                        }
+                        if (posVisible)
+                        {
+                            owner.PlayPositionalSound("Masters/len_r_orb", worldPos, unit.TimeScale, unit.Id, volumeScale: 1.0f, minDist: 22f, maxDist: 105f);
+                            owner.SpawnTimedAoeRingFlash(
+                                unit.Id, worldPos, 150f, 0.34f,
+                                new Color(0.70f, 0.36f, 0.98f, 0.68f),
+                                new Color(0.95f, 0.84f, 1.00f, 0.95f),
+                                dashed: false, endScale: 1.45f);
+                        }
+                        break;
+                    }
+                    case LenSleepOrb.CueMarkApplied:
+                    {
+                        if (posVisible)
+                        {
+                            owner.PlayPositionalSound("Masters/len_r_freeze", worldPos, unit.TimeScale, unit.Id, volumeScale: 0.95f, minDist: 22f, maxDist: 105f);
+                            owner.SpawnTimed(AbilityVisual.LenSleepHitEffect, unit, -1, null, 1.40f, worldPos + Vector3.up * 0.95f, Quaternion.identity, destroyImmediate: false);
+                            var burst = owner.SpawnTimed(AbilityVisual.LenSleepBubbleEffect, unit, -1, null, 0.55f, worldPos + Vector3.up * 0.95f, Quaternion.identity, destroyImmediate: false);
+                            burst?.SetUniformScale(0.62f);
+                            owner.SpawnTimedAoeRingFlash(
+                                unit.Id, worldPos, 125f, 0.42f,
+                                new Color(0.68f, 0.32f, 0.98f, 0.72f),
+                                new Color(0.94f, 0.82f, 1.00f, 0.96f),
+                                dashed: false, endScale: 1.55f);
+                        }
+                        break;
+                    }
+                    case LenSleepOrb.CueStormIntro:
+                    {
+                        var storm = LenSnowstorm.Of(unit);
+                        var world = owner.boundClient?.World;
+                        bool isParticipant = ownUnit != null && storm != null
+                            && (ownUnit.Id == storm.HeroId || ownUnit.Id == storm.EnemyId);
+                        float introDur = storm != null ? Mathf.Max(0.4f, storm.IntroDuration) : LenSnowstorm.DefaultIntroDuration;
+                        float buildupDur = Mathf.Max(0.25f, introDur - LenSnowstorm.IntroShatterLeadTime);
+
+                        if (isParticipant)
+                        {
+                            GameHud.TriggerScreenFlash(
+                                new Color(0.76f, 0.72f, 0.98f, 0.24f),
+                                new Color(0.88f, 0.93f, 1.00f, 0.08f),
+                                buildupDur);
+                            // 2D unmuffled cinematic transition audio so Len's spoken line (1.67 s) and ice buildup
+                            // finish cleanly across the 1.25 s teleport into ZoneSnow without 3D rolloff or blizzard muffle.
+                            owner.PlayPositionalSound("Masters/len_r_cast", worldPos, unit.TimeScale, unit.Id, volumeScale: 1.0f, spatial: false, bypassEnvironmentMuffle: true);
+                            owner.PlayPositionalSound("Masters/len_r_freeze", worldPos, unit.TimeScale, unit.Id, volumeScale: 0.85f, spatial: false, bypassEnvironmentMuffle: true);
+                        }
+                        var mvIntro = EnsureMaster(e);
+                        mvIntro.LenCastVortexFx?.Destroy();
+                        mvIntro.LenCastVortexFx = null;
+                        if (posVisible || isParticipant)
+                        {
+                            var fwd = storm != null && storm.LenIntroFacing.LengthSquared() > 1e-4f
+                                ? new Vector3(storm.LenIntroFacing.X, 0f, storm.LenIntroFacing.Y).normalized
+                                : e.Transform.forward;
+                            // Gather purple dream-light right between Len's clasped hands (spell5) and destroy cleanly at shatter.
+                            var vortexPos = worldPos + fwd * 0.30f + Vector3.up * 1.12f;
+                            var vortex = owner.SpawnTimed(AbilityVisual.LenSleepCastEffect, unit, unit.Id, null, buildupDur, vortexPos, Quaternion.LookRotation(fwd), destroyImmediate: true);
+                            vortex?.SetUniformScale(0.72f);
+                            mvIntro.LenCastVortexFx = vortex;
+                        }
+                        var heroUnit = storm != null && storm.HeroId >= 0 ? world?.GetUnit(storm.HeroId) : null;
+                        if (heroUnit != null && (isParticipant || owner.IsPointVisible(heroUnit.Position)))
+                        {
+                            var heroWorld = WorldScale.ToWorld(heroUnit.Position);
+                            owner.SpawnTimedAoeRingFlash(
+                                unit.Id, heroWorld, 140f, introDur,
+                                new Color(0.66f, 0.54f, 0.98f, 0.48f),
+                                new Color(0.92f, 0.97f, 1.00f, 0.88f),
+                                dashed: true, endScale: 0.16f);
+                        }
+                        var enemyUnit = storm != null && storm.EnemyId >= 0 ? world?.GetUnit(storm.EnemyId) : null;
+                        if (enemyUnit != null && (isParticipant || owner.IsPointVisible(enemyUnit.Position)))
+                        {
+                            var enemyWorld = WorldScale.ToWorld(enemyUnit.Position);
+                            owner.SpawnTimedAoeRingFlash(
+                                unit.Id, enemyWorld, 140f, introDur,
+                                new Color(0.66f, 0.54f, 0.98f, 0.48f),
+                                new Color(0.92f, 0.97f, 1.00f, 0.88f),
+                                dashed: true, endScale: 0.16f);
+                        }
+                        break;
+                    }
+                    case LenSleepOrb.CueStormIntroShatter:
+                    {
+                        if (e.LoadoutView is MasterLoadoutView mvShatter)
+                        {
+                            mvShatter.LenCastVortexFx?.Destroy();
+                            mvShatter.LenCastVortexFx = null;
+                        }
+                        var storm = LenSnowstorm.Of(unit);
+                        bool isParticipant = ownUnit != null && storm != null
+                            && (ownUnit.Id == storm.HeroId || ownUnit.Id == storm.EnemyId);
+                        if (isParticipant)
+                        {
+                            GameHud.TriggerGlassShatter(0.56f);
+                            GameHud.TriggerScreenFlash(
+                                new Color(0.90f, 0.96f, 1.00f, 0.24f),
+                                new Color(0.97f, 0.99f, 1.00f, 0.90f),
+                                LenSnowstorm.IntroShatterLeadTime + 0.04f);
+                            owner.PlayPositionalSound("Masters/len_r_mirror_shatter", worldPos, unit.TimeScale, unit.Id, volumeScale: 1.0f, spatial: false, bypassEnvironmentMuffle: true);
+                            owner.PlayPositionalSound("Masters/len_r_shatter", worldPos, unit.TimeScale, unit.Id, volumeScale: 0.92f, spatial: false, bypassEnvironmentMuffle: true);
+                            FollowCamera.Shake(14f, 0.36f);
+                        }
+                        else if (posVisible)
+                        {
+                            // Bystanders get the crisp visual shatter snap 0.26 s later on CueStormEnterOrigin (exact vanish tick).
+                            owner.PlayPositionalSound("Masters/len_r_freeze", worldPos, unit.TimeScale, unit.Id, volumeScale: 0.55f, minDist: 22f, maxDist: 90f);
+                        }
+                        break;
+                    }
+                    case LenSleepOrb.CueStormEnterOrigin:
+                    {
+                        var storm = LenSnowstorm.Of(unit);
+                        bool isParticipant = ownUnit != null && storm != null
+                            && (ownUnit.Id == storm.HeroId || ownUnit.Id == storm.EnemyId);
+                        if (!isParticipant && posVisible)
+                        {
+                            owner.PlayPositionalSound("Masters/len_r_mirror_shatter", worldPos, unit.TimeScale, unit.Id, volumeScale: 0.90f, minDist: 26f, maxDist: 105f);
+                            LenSnowTransitionFx.SpawnShatterSnap(worldPos + Vector3.up * 1.10f, scale: 1.02f);
+                            owner.SpawnTimedAoeRingFlash(
+                                unit.Id, worldPos, 138f, 0.20f,
+                                new Color(0.74f, 0.90f, 1.00f, 0.70f),
+                                new Color(0.98f, 0.99f, 1.00f, 0.95f),
+                                dashed: false, endScale: 1.44f);
+                        }
+                        break;
+                    }
+                    case LenSleepOrb.CueStormEnter:
+                    {
+                        var storm = LenSnowstorm.Of(unit);
+                        var world = owner.boundClient?.World;
+                        bool isParticipant = ownUnit != null && storm != null
+                            && (ownUnit.Id == storm.HeroId || ownUnit.Id == storm.EnemyId);
+                        if (isParticipant)
+                        {
+                            GameHud.TriggerScreenFlash(
+                                new Color(0.95f, 0.98f, 1.00f, 0.92f),
+                                new Color(0.84f, 0.93f, 1.00f, 0.0f),
+                                0.48f);
+                            owner.PlayPositionalSound("Masters/len_r_freeze", worldPos, unit.TimeScale, unit.Id, volumeScale: 0.95f, spatial: false, bypassEnvironmentMuffle: true);
+                            FollowCamera.Shake(10f, 0.28f);
+                        }
+                        if (posVisible || isParticipant)
+                        {
+                            var hUnit = storm != null && storm.HeroId >= 0 ? world?.GetUnit(storm.HeroId) : null;
+                            var eUnit = storm != null && storm.EnemyId >= 0 ? world?.GetUnit(storm.EnemyId) : null;
+                            if (hUnit != null)
+                                LenSnowTransitionFx.SpawnShatterSnap(WorldScale.ToWorld(hUnit.Position) + Vector3.up * 1.15f, scale: 0.95f);
+                            if (eUnit != null)
+                                LenSnowTransitionFx.SpawnShatterSnap(WorldScale.ToWorld(eUnit.Position) + Vector3.up * 1.15f, scale: 0.95f);
+                        }
+                        break;
+                    }
+                    case LenSleepOrb.CueStormExit:
+                    {
+                        bool nearOwn = ownUnit != null
+                            && Vector3.Distance(WorldScale.ToWorld(ownUnit.Position), worldPos) < 3.0f;
+                        if (nearOwn)
+                        {
+                            var mvExit = EnsureMaster(e);
+                            if (mvExit.LastStormExitOwnTick != ev.Tick)
+                            {
+                                mvExit.LastStormExitOwnTick = ev.Tick;
+                                GameHud.TriggerGlassShatter(0.36f);
+                                GameHud.TriggerScreenFlash(
+                                    new Color(0.92f, 0.97f, 1.00f, 0.78f),
+                                    new Color(0.86f, 0.94f, 1.00f, 0.0f),
+                                    0.42f);
+                                FollowCamera.Shake(8f, 0.24f);
+                                owner.PlayPositionalSound("Masters/len_r_mirror_shatter", worldPos, unit.TimeScale, unit.Id, volumeScale: 0.88f, spatial: false, bypassEnvironmentMuffle: true);
+                            }
+                        }
+                        if (posVisible || nearOwn)
+                        {
+                            if (!nearOwn)
+                                owner.PlayPositionalSound("Masters/len_r_mirror_shatter", worldPos, unit.TimeScale, unit.Id, volumeScale: 0.85f, minDist: 26f, maxDist: 105f);
+                            LenSnowTransitionFx.SpawnShatterSnap(worldPos + Vector3.up * 1.10f, scale: 0.90f);
+                            owner.SpawnTimedAoeRingFlash(
+                                unit.Id, worldPos, 130f, 0.20f,
+                                new Color(0.74f, 0.90f, 1.00f, 0.68f),
+                                new Color(0.98f, 0.99f, 1.00f, 0.94f),
+                                dashed: false, endScale: 1.40f);
+                        }
+                        break;
+                    }
+                }
+            }
         }
 
         static MasterLoadoutView EnsureMaster(Entry e)
@@ -218,6 +456,66 @@ namespace Fbt.View
                 overhead, Quaternion.identity, destroyOnEnd: hidden || !unit.IsAlive);
         }
 
+        void ShowLenSleepMark(Entry e, Unit unit, bool hidden)
+        {
+            bool marked = !hidden && unit.IsTargetable && LenSleepMarkModifier.Of(unit) != null;
+            // HeadHeight includes +0.35 m bar clearance, and sleeptarget.mdx vertices start at Z=+15..+51 WC3 u above origin.
+            var overhead = e.Transform.position + Vector3.up * (e.HeadHeight - 0.42f);
+            SyncLoopEffect(ref e.LenSleepMark, marked, AbilityVisual.LenSleepMarkEffect, unit.Id,
+                overhead, Quaternion.identity, destroyOnEnd: hidden || !unit.IsAlive);
+            if (e.LenSleepMark != null) e.LenSleepMark.SetUniformScale(1.65f);
+        }
+
+        void QueueLenSnowstormIntroCamera(Simulation drawnWorld, Unit lenMaster, LenSnowstorm storm, Unit viewer)
+        {
+            if (viewer == null || storm == null || storm.Stage != LenSnowstormStage.Intro) return;
+            bool isLenPlayer = viewer.Id == storm.HeroId;
+            bool isEnemyTarget = viewer.Id == storm.EnemyId;
+            if (!isLenPlayer && !isEnemyTarget) return;
+
+            float t = Mathf.Clamp01(storm.IntroElapsed / Mathf.Max(0.1f, storm.IntroDuration));
+            float ease = t * t * (3f - 2f * t);
+
+            // Both Len's player AND the marked enemy target push in on Master Len's front 3/4 portrait.
+            var anchorSim = storm.LenIntroPos;
+            var f = storm.LenIntroFacing.LengthSquared() > 1e-4f
+                ? new Vector3(storm.LenIntroFacing.X, 0f, storm.LenIntroFacing.Y).normalized
+                : Vector3.forward;
+            float sideAngle = isLenPlayer ? 18f : -16f;
+            var lookForward = Quaternion.Euler(0f, sideAngle, 0f) * f;
+            const float distStart = 4.80f;
+            const float distEnd = 2.40f;
+            const float heightStart = 1.82f;
+            const float heightEnd = 1.42f;
+            const float lookHeight = 1.15f;
+            const float fovStart = 74f;
+            const float fovEnd = 52f;
+            float rollStart = isLenPlayer ? 8f : -7f;
+
+            Vector3 anchorWorld = WorldScale.ToWorld(anchorSim);
+            float desiredDist = Mathf.Lerp(distStart, distEnd, ease);
+            float clearance = MeasureSideCameraNavClearance(drawnWorld?.Nav, anchorSim, lookForward, desiredDist);
+            float dist = Mathf.Max(1.65f, clearance);
+            float camHeight = Mathf.Lerp(heightStart, heightEnd, ease);
+
+            Vector3 camPos = anchorWorld + lookForward * dist + Vector3.up * camHeight;
+            Vector3 lookTarget = anchorWorld + Vector3.up * lookHeight;
+
+            QueueSideComboCamera(new SideComboCamera
+            {
+                Active = true,
+                Position = camPos,
+                LookTarget = lookTarget,
+                SmoothRate = 18f,
+                SnapOnEnter = true,
+                SnapImmediate = false,
+                Fov = Mathf.Lerp(fovStart, fovEnd, ease),
+                Roll = Mathf.Lerp(rollStart, 0f, ease),
+                ExitRevealZoom = 0.66f,
+                ExitRevealFov = 70f,
+            });
+        }
+
         bool ShowMasterAndCompanions(Entry e, Simulation drawnWorld, Unit unit, bool localOwned, bool hidden, Unit viewer, float unitSpeed)
         {
             if (unit.Kind == UnitKind.Summon && unit.Loadout == Loadouts.HeraclesSummon)
@@ -227,7 +525,7 @@ namespace Fbt.View
             if (unit.Kind != UnitKind.Master) return false;
 
             var mv = EnsureMaster(e);
-            var hero = drawnWorld.GetHero(unit);
+            var hero = drawnWorld.GetMasterTargetHero(unit);
             var heroEntry = hero != null && hero.Id >= 0 && hero.Id < entries.Count ? entries[hero.Id] : null;
             bool heroVisible = heroEntry != null && !heroEntry.HiddenByFog && heroEntry.Transform.gameObject.activeSelf;
 
@@ -440,6 +738,111 @@ namespace Fbt.View
                 {
                     Play(e, "spell14", MasterCore.LenLastStandRate * unit.TimeScale, unit.TimeScale);
                     return true;
+                }
+                if (LenSnowstorm.Of(unit) is LenSnowstorm storm && storm.Stage == LenSnowstormStage.Intro)
+                {
+                    // Mirror-shatter cinematic push-in (adapted from WC3 jo_fbt Trig_BL_G / Trig_BL_G2).
+                    QueueLenSnowstormIntroCamera(drawnWorld, unit, storm, viewer);
+                    if (unit.MasterState == MasterState.Active && !unit.MasterIsLenCat)
+                    {
+                        // spell5 [325..345] (0.667 s): faces straight into the portrait camera the entire time:
+                        //   0.00..0.78*shatterAt -> f=325..331 (0.00..0.20 s): serene chest-clasp buildup
+                        //   0.78*shatterAt..shatterAt -> f=331..335.5 (0.20..0.35 s): explosive arms-wide domain release
+                        //   shatterAt..introDur -> f=335.5..344.5 (0.35..0.65 s): regal head-back sweep during shatter
+                        const string introClip = "spell5";
+                        const float claspEndClip = 0.20f;
+                        const float releaseClip = 0.35f;
+                        const float finishClip = 0.65f;
+                        float introDur = Mathf.Max(0.40f, storm.IntroDuration);
+                        float shatterAt = Mathf.Max(0.25f, introDur - LenSnowstorm.IntroShatterLeadTime);
+                        float pivotAt = shatterAt * 0.78f;
+                        float elapsed = Mathf.Clamp(storm.IntroElapsed, 0f, introDur);
+
+                        float targetTime, segRate;
+                        if (elapsed <= pivotAt)
+                        {
+                            segRate = claspEndClip / Mathf.Max(0.05f, pivotAt);
+                            targetTime = elapsed * segRate;
+                        }
+                        else if (elapsed <= shatterAt)
+                        {
+                            segRate = (releaseClip - claspEndClip) / Mathf.Max(0.05f, shatterAt - pivotAt);
+                            targetTime = claspEndClip + (elapsed - pivotAt) * segRate;
+                        }
+                        else
+                        {
+                            segRate = (finishClip - releaseClip) / Mathf.Max(0.05f, introDur - shatterAt);
+                            targetTime = releaseClip + (elapsed - shatterAt) * segRate;
+                        }
+                        float speed = segRate * unit.TimeScale;
+                        if (!mv.LenOrbCastAnimActive || e.Clip != introClip)
+                        {
+                            mv.LenOrbCastAnimActive = true;
+                            if (PlayFromStart(e, introClip, speed, unit.TimeScale, fadeOverride: 0f)
+                                && e.Animation != null && e.Animation[introClip] is AnimationState st)
+                            {
+                                st.wrapMode = WrapMode.ClampForever;
+                                st.time = targetTime;
+                            }
+                        }
+                        else if (e.Animation != null && e.Animation[introClip] is AnimationState st)
+                        {
+                            st.wrapMode = WrapMode.ClampForever;
+                            st.speed = speed;
+                            if (Mathf.Abs(st.time - targetTime) > 0.018f) st.time = targetTime;
+                        }
+                        return true;
+                    }
+                }
+                if (LenSleepOrb.Of(unit) is LenSleepOrb orb)
+                {
+                    bool activeStanding = unit.MasterState == MasterState.Active && !unit.MasterIsLenCat && !unit.IsStunned;
+                    bool castingOrb = activeStanding && unit.Casting == orb;
+                    bool lingeringOrb = activeStanding && mv.LenOrbCastAnimActive && MasterCoreAbility.Of(unit)?.HasReturnTimer == true;
+                    if (!castingOrb && mv.LenCastVortexFx != null)
+                    {
+                        mv.LenCastVortexFx.Destroy();
+                        mv.LenCastVortexFx = null;
+                    }
+                    if (castingOrb || lingeringOrb)
+                    {
+                        // spell8 [430..460] (1.0 s): pirouette f=430..438 -> exact peak forward left-hand thrust at f=439 (0.30 s)
+                        // -> follow-through & graceful stand recovery f=439..460 (0.30..1.00 s).
+                        const string orbClip = "spell8";
+                        const float releaseClipTime = 0.30f;
+                        const float followRate = 1.22f;
+                        float castDur = Mathf.Max(0.1f, orb.CastTimeFor(unit));
+                        float castRate = releaseClipTime / castDur;
+                        float speed = (castingOrb ? castRate : followRate) * unit.TimeScale;
+                        float castElapsed = castingOrb ? Mathf.Clamp(castDur - unit.CastRemaining, 0f, castDur) : castDur;
+                        float castTargetTime = castElapsed * castRate;
+                        if (!mv.LenOrbCastAnimActive || e.Clip != orbClip)
+                        {
+                            mv.LenOrbCastAnimActive = true;
+                            if (PlayFromStart(e, orbClip, speed, unit.TimeScale, fadeOverride: 0f)
+                                && e.Animation != null && e.Animation[orbClip] is AnimationState st)
+                            {
+                                st.wrapMode = WrapMode.ClampForever;
+                                st.time = castingOrb ? castTargetTime : releaseClipTime;
+                            }
+                        }
+                        else if (e.Animation != null && e.Animation[orbClip] is AnimationState st)
+                        {
+                            st.wrapMode = WrapMode.ClampForever;
+                            st.speed = speed;
+                            if (castingOrb)
+                            {
+                                if (Mathf.Abs(st.time - castTargetTime) > 0.018f)
+                                    st.time = castTargetTime;
+                            }
+                            else if (st.time < releaseClipTime)
+                            {
+                                st.time = releaseClipTime;
+                            }
+                        }
+                        return true;
+                    }
+                    mv.LenOrbCastAnimActive = false;
                 }
                 if (LenCatDash.Of(unit) is LenCatDash lcd)
                 {
@@ -800,7 +1203,7 @@ namespace Fbt.View
         {
             if (!decoy.IsAlive || hidden) return false;
             var master = drawnWorld.GetUnit(decoy.OwnerUnitId);
-            var hero = drawnWorld.GetHero(decoy);
+            var hero = drawnWorld.GetMasterTargetHero(decoy);
             var swap = LenSwap.Of(master);
             if (swap != null && hero != null && swap.DecoyCastAbilityIndex >= 0 && swap.DecoyCastAbilityIndex < hero.Abilities.Count)
             {

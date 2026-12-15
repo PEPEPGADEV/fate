@@ -821,29 +821,32 @@ namespace Fbt.View
                     HudChrome.SetDisplay(view.Charges, item.Charges > 0);
                 }
 
+                bool duelItemLocked = !item.IsEmpty && !inspectedHeroFogged && world != null && world.IsItemLockedInDuel(hero, item);
                 var batRecast = !hideEnemyCd && item.Id == ItemId.Bat ? BatRecastModifier.Of(hero) : null;
                 bool batRecastReady = batRecast != null && batRecast.CanRecastNow;
                 float cdRem = item.IsEmpty || hideEnemyCd ? 0f : item.CooldownRemaining;
                 float cdTotal = item.IsEmpty ? 0f : ItemCatalog.BaseCooldown(item.Id);
-                float cdFrac = cdRem > 0f ? (cdTotal > 0f ? Mathf.Clamp01(cdRem / cdTotal) : 1f) : 0f;
-                if (batRecastReady)
+                float cdFrac = duelItemLocked ? 1f : cdRem > 0f ? (cdTotal > 0f ? Mathf.Clamp01(cdRem / cdTotal) : 1f) : 0f;
+                if (!duelItemLocked && batRecastReady)
                 {
                     cdRem = 0f;
                     cdFrac = 0f;
                 }
-                else if (batRecast != null && batRecast.LockoutRemaining > 0f)
+                else if (!duelItemLocked && batRecast != null && batRecast.LockoutRemaining > 0f)
                 {
                     cdRem = batRecast.LockoutRemaining;
                     cdFrac = Mathf.Clamp01(batRecast.LockoutRemaining / ItemCatalog.BatGuardRecastLockout);
                 }
                 view.Progress.SetProgress(cdFrac, -1f, -1f);
 
-                int cdKey = cdRem >= 1f ? 100000 + Mathf.CeilToInt(cdRem)
+                int cdKey = duelItemLocked ? -999
+                    : cdRem >= 1f ? 100000 + Mathf.CeilToInt(cdRem)
                     : cdRem > 0f ? Mathf.Max(1, Mathf.RoundToInt(cdRem * 10f)) : 0;
                 if (cdKey != view.ShownCdKey)
                 {
                     view.ShownCdKey = cdKey;
-                    string cdText = cdRem >= 1f ? FormatWholeInt(Mathf.CeilToInt(cdRem))
+                    string cdText = duelItemLocked ? "БЛОК"
+                        : cdRem >= 1f ? FormatWholeInt(Mathf.CeilToInt(cdRem))
                         : cdRem > 0f ? FormatTenths(cdRem) : "";
                     if (cdText != view.ShownCd)
                     {
@@ -857,8 +860,8 @@ namespace Fbt.View
 
                 HudChrome.SetClass(view.Root, "filled", !item.IsEmpty);
                 HudChrome.SetClass(view.Root, "mega-item", !item.IsEmpty && ItemCatalog.IsMegaItem(item.Id));
-                HudChrome.SetClass(view.Root, "active-item", !readOnly && !item.IsEmpty && ItemCatalog.IsActive(item.Id) && i < ItemCatalog.MainSlotCount);
-                HudChrome.SetClass(view.Root, "cooling", cdRem > 0f);
+                HudChrome.SetClass(view.Root, "active-item", !readOnly && !item.IsEmpty && !duelItemLocked && ItemCatalog.IsActive(item.Id) && i < ItemCatalog.MainSlotCount);
+                HudChrome.SetClass(view.Root, "cooling", cdRem > 0f || duelItemLocked);
                 HudChrome.SetClass(view.Root, "armed", !readOnly && i < ItemCatalog.MainSlotCount
                     && ((playerInput != null && playerInput.ArmedItemSlot == i) || batRecastReady));
                 HudChrome.SetClass(view.Root, "menu-open", !readOnly && contextMenuSlot == i);
@@ -940,15 +943,20 @@ namespace Fbt.View
                 HudChrome.SetDisplay(blackMarketBtn, canBlackMarket);
                 if (canBlackMarket)
                 {
+                    bool directDuelBm = world.IsDuelDirectBlackMarketOpen(hero);
                     var bm = world.Rounds.BlackMarket;
-                    int bmSec = bm.Open ? Mathf.Max(0, Mathf.CeilToInt(bm.Remaining)) : 0;
-                    if (bmSec != shownBmSec || bm.Open != shownBmOpen)
+                    int bmSec = directDuelBm ? -2 : (bm.Open ? Mathf.Max(0, Mathf.CeilToInt(bm.Remaining)) : 0);
+                    bool bmHighlight = directDuelBm || bm.Open;
+                    if (bmSec != shownBmSec || bmHighlight != shownBmOpen)
                     {
                         shownBmSec = bmSec;
-                        shownBmOpen = bm.Open;
-                        blackMarketBtn.text = bm.Open ? $"Рынок {bmSec}с" : "Рынок";
+                        shownBmOpen = bmHighlight;
+                        blackMarketBtn.text = directDuelBm ? "Ч. Рынок" : (bm.Open ? $"Рынок {bmSec}с" : "Рынок");
+                        blackMarketBtn.tooltip = directDuelBm
+                            ? "Чёрный рынок дуэли (Мастер Кирицугу) · прямая покупка без ставок на время выбора"
+                            : "Чёрный рынок Кирицугу";
                     }
-                    HudChrome.SetClass(blackMarketBtn, "highlight", bm.Open);
+                    HudChrome.SetClass(blackMarketBtn, "highlight", bmHighlight);
                 }
             }
 

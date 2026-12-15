@@ -69,6 +69,14 @@ namespace Fbt.Core
         float IPassiveStatsAbility.VisionRadiusBonus(Unit owner) =>
             HeiTalents.HasNightEyes(owner) ? HeiTalents.NightEyesVisionBonus : 0f;
 
+        float IPassiveStatsAbility.VisionRadiusBonus(Simulation sim, Unit owner)
+        {
+            float bonus = HeiTalents.HasNightEyes(owner) ? HeiTalents.NightEyesVisionBonus : 0f;
+            if (sim != null && sim.IsNight && owner != null && !owner.ArePassivesDisabled)
+                bonus += HeiTalents.NightPassiveVisionBonus;
+            return bonus;
+        }
+
         internal override bool CanAbsorbElectrifiedPropShock(Unit owner) => owner != null && owner.IsAlive;
 
         internal override void OnElectrifiedPropShock(Simulation sim, Unit owner, int propId, Vector2 propPos)

@@ -48,6 +48,8 @@ namespace Fbt.Core
         public const float AuctionDuration = 30f;
         public const int BidStep = 250;
         public const int MaxLots = 8;
+        public const int RedMissBonusPerRound = 10;
+        public const int PurpleMissBonusPerRound = 15;
 
         static readonly BlackMarketTierInfo[] Tiers =
         {
@@ -59,6 +61,51 @@ namespace Fbt.Core
 
         public static IReadOnlyList<BlackMarketTierInfo> TierDefinitions => Tiers;
 
+        static readonly (ItemId Item, BlackMarketTier Tier)[] DuelDirectItems = BuildDuelDirectItems();
+        public static IReadOnlyList<(ItemId Item, BlackMarketTier Tier)> DuelDirectCatalog => DuelDirectItems;
+
+        static bool IsExcludedFromDuelDirect(ItemId item, BlackMarketTier tier) =>
+            tier == BlackMarketTier.Red || item == ItemId.Contract || item == ItemId.BlackMarketGuard;
+
+        static (ItemId Item, BlackMarketTier Tier)[] BuildDuelDirectItems()
+        {
+            var list = new List<(ItemId, BlackMarketTier)>(16);
+            for (int t = 0; t < Tiers.Length; t++)
+            {
+                if (Tiers[t].Tier == BlackMarketTier.Red) continue;
+                var items = Tiers[t].Items;
+                for (int i = 0; i < items.Count; i++)
+                    if (!IsExcludedFromDuelDirect(items[i], Tiers[t].Tier))
+                        list.Add((items[i], Tiers[t].Tier));
+            }
+            return list.ToArray();
+        }
+
+        public static bool TryGetDuelDirectTier(ItemId item, out BlackMarketTierInfo tierInfo)
+        {
+            for (int t = 0; t < Tiers.Length; t++)
+            {
+                if (IsExcludedFromDuelDirect(item, Tiers[t].Tier)) continue;
+                var items = Tiers[t].Items;
+                for (int i = 0; i < items.Count; i++)
+                {
+                    if (items[i] == item)
+                    {
+                        tierInfo = Tiers[t];
+                        return true;
+                    }
+                }
+            }
+            tierInfo = default;
+            return false;
+        }
+
+        public static int DuelDirectPrice(ItemId item)
+        {
+            if (!TryGetDuelDirectTier(item, out var tierInfo)) return 0;
+            return Math.Max(1, (int)MathF.Floor(ItemCatalog.Cost(item) * tierInfo.PriceScale));
+        }
+
         readonly List<BlackMarketLot> lots = new List<BlackMarketLot>(MaxLots);
         readonly List<ItemId> scratchPool = new List<ItemId>(8);
 
@@ -66,8 +113,26 @@ namespace Fbt.Core
         public bool Open { get; internal set; }
         public bool Frozen { get; set; }
         public float Remaining { get; internal set; }
+        public int RedMissStreak { get; internal set; }
+        public int PurpleMissStreak { get; internal set; }
         public IReadOnlyList<BlackMarketLot> Lots => lots;
         internal uint RngState = 0x6D2B79F5u;
+
+        public int EffectiveTierChancePercent(BlackMarketTier tier)
+        {
+            for (int t = 0; t < Tiers.Length; t++)
+            {
+                if (Tiers[t].Tier != tier) continue;
+                int bonus = tier switch
+                {
+                    BlackMarketTier.Red => RedMissStreak * RedMissBonusPerRound,
+                    BlackMarketTier.Purple => PurpleMissStreak * PurpleMissBonusPerRound,
+                    _ => 0,
+                };
+                return Math.Clamp(Tiers[t].ChancePercent + bonus, 0, 100);
+            }
+            return 0;
+        }
 
         public static bool IsLotItem(ItemId item)
         {
@@ -94,6 +159,8 @@ namespace Fbt.Core
             Open = false;
             Frozen = false;
             Remaining = 0f;
+            RedMissStreak = 0;
+            PurpleMissStreak = 0;
             lots.Clear();
             RngState = 0x6D2B79F5u;
         }
@@ -101,12 +168,15 @@ namespace Fbt.Core
         internal void RollNewAuction()
         {
             lots.Clear();
+            bool rolledRed = false;
+            bool rolledPurple = false;
             for (int t = 0; t < Tiers.Length && lots.Count < MaxLots; t++)
             {
                 var tier = Tiers[t];
+                int chance = EffectiveTierChancePercent(tier.Tier);
                 scratchPool.Clear();
                 for (int i = 0; i < tier.Items.Count; i++)
-                    if (tier.ChancePercent >= 100 || NextInt(1, 100) <= tier.ChancePercent)
+                    if (chance >= 100 || NextInt(1, 100) <= chance)
                         scratchPool.Add(tier.Items[i]);
 
                 while (scratchPool.Count > 0 && lots.Count < MaxLots)
@@ -124,8 +194,12 @@ namespace Fbt.Core
                         LeaderUnitId = -1,
                         Sold = false,
                     });
+                    if (tier.Tier == BlackMarketTier.Red) rolledRed = true;
+                    else if (tier.Tier == BlackMarketTier.Purple) rolledPurple = true;
                 }
             }
+            RedMissStreak = rolledRed ? 0 : Math.Min(byte.MaxValue, RedMissStreak + 1);
+            PurpleMissStreak = rolledPurple ? 0 : Math.Min(byte.MaxValue, PurpleMissStreak + 1);
             AuctionId++;
             Open = true;
             Remaining = AuctionDuration;
@@ -135,7 +209,7 @@ namespace Fbt.Core
 
         internal void Write(BinaryWriter w)
         {
-            bool hasData = AuctionId > 0 || Open || Frozen || lots.Count > 0;
+            bool hasData = AuctionId > 0 || Open || Frozen || lots.Count > 0 || RedMissStreak > 0 || PurpleMissStreak > 0;
             w.Write(hasData);
             if (!hasData) return;
             byte flags = 0;
@@ -145,6 +219,8 @@ namespace Fbt.Core
             w.Write((ushort)Math.Clamp(AuctionId, 0, ushort.MaxValue));
             w.Write(Remaining);
             w.Write(RngState);
+            w.Write((byte)Math.Clamp(RedMissStreak, 0, byte.MaxValue));
+            w.Write((byte)Math.Clamp(PurpleMissStreak, 0, byte.MaxValue));
             w.Write((byte)lots.Count);
             for (int i = 0; i < lots.Count; i++)
             {
@@ -170,6 +246,8 @@ namespace Fbt.Core
             AuctionId = r.ReadUInt16();
             Remaining = r.ReadSingle();
             RngState = r.ReadUInt32();
+            RedMissStreak = r.ReadByte();
+            PurpleMissStreak = r.ReadByte();
             int count = r.ReadByte();
             if (count > MaxLots || !(Remaining >= 0f && Remaining <= AuctionDuration + 1f) || float.IsNaN(Remaining))
                 throw new InvalidDataException("Bad black market state.");

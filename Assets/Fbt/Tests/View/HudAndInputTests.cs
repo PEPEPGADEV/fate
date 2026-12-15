@@ -975,7 +975,7 @@ namespace Fbt.View.Tests
                 var mBase = CodexCatalog.BuildMasterKit(master, withUpgrade: false, withEmpowered: false);
                 var mEmp = CodexCatalog.BuildMasterKit(master, withUpgrade: true, withEmpowered: true);
                 Assert.IsNotNull(mBase, $"Null CodexUnitKit for master {master}");
-                int expectedPrimary = master == Loadouts.Ilyasviel ? 3 : 2;
+                int expectedPrimary = (master == Loadouts.Ilyasviel || master == Loadouts.Len) ? 3 : 2;
                 Assert.AreEqual(expectedPrimary, mBase.PrimaryAbilities.Count);
                 Assert.AreEqual(5, mBase.SecondaryAbilities.Count);
                 Assert.IsFalse(string.IsNullOrEmpty(mBase.Visual.UpgradeSummary));
@@ -998,6 +998,13 @@ namespace Fbt.View.Tests
             Assert.AreEqual(2, lenF.Children.Count);
             Assert.IsInstanceOf<LenCatDash>(lenF.Children[0].Ability);
             Assert.IsInstanceOf<LenSwap>(lenF.Children[1].Ability);
+            var lenR = lenKit.PrimaryAbilities.First(n => n.Ability is LenSleepOrb);
+            Assert.AreEqual(5, lenR.SlotIndex);
+            Assert.IsTrue(lenR.RequiresMasterUpgrade);
+            Assert.AreEqual(CodexLinkKind.MasterUpgrade, lenR.LinkKind);
+            Assert.AreEqual(1, lenR.Children.Count);
+            Assert.IsInstanceOf<LenSnowstorm>(lenR.Children[0].Ability);
+            Assert.AreEqual("R → R", lenR.Children[0].KeyOverride);
 
             var rinBase = CodexCatalog.BuildMasterKit(Loadouts.Rin, withUpgrade: false, withEmpowered: false);
             var rinUpg = CodexCatalog.BuildMasterKit(Loadouts.Rin, withUpgrade: true, withEmpowered: false);

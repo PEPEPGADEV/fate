@@ -180,6 +180,7 @@ namespace Fbt.Core
             || TowSpinActive
             || ThrownUnitId >= 0
             || DaggerDiveCount > 0
+            || AirTDropActive
             || airComboTargetCooldowns.Count > 0;
 
         public float GrappleMaxRange(Unit caster) => MaxRange;
@@ -188,7 +189,7 @@ namespace Fbt.Core
             (sim != null && sim.Wtf) || (HeiCombo.Of(caster)?.IsActiveFor(caster) == true);
 
         public bool CanGrappleNow(Simulation sim, Unit caster) =>
-            caster != null && caster.IsAlive && !Simulation.IsEffectivelyStunned(caster) && !IsAirComboActive && !DaggerDiveActive
+            caster != null && caster.IsAlive && !Simulation.IsEffectivelyStunned(caster) && !IsAirComboActive && !DaggerDiveActive && !AirTDropActive
             && State != HeiGrappleState.GroundSpin && State != HeiGrappleState.StunFall
             && (State == HeiGrappleState.Pulling
                 || State == HeiGrappleState.Shooting
@@ -402,6 +403,11 @@ namespace Fbt.Core
                     return true;
                 return false;
             }
+
+            if (order.Kind == OrderKind.AttackMove && order.TargetUnitId >= 0 && !TowSpinActive
+                && HeiE.Of(caster) is HeiE heiE && sim.GetUnit(order.TargetUnitId) is Unit atkTarget
+                && heiE.TryTriggerBackstab(sim, caster, atkTarget))
+                return true;
 
             if (order.Kind == OrderKind.AttackMove && order.TargetUnitId < 0 && !isGroundPull && !TowSpinActive)
             {
@@ -907,6 +913,12 @@ namespace Fbt.Core
             bool hitExterior = false;
 
             bool lowAnchor = IsLowAnchor(sim);
+            Unit anchorUnit = AnchorUnitId >= 0 ? sim.GetUnit(AnchorUnitId) : null;
+            bool pullingToEnemy = anchorUnit != null && anchorUnit.Team != caster.Team;
+            // Pull inside SkyReaperGrabRadius (135 u) when grappling directly onto an enemy so the grab reliably connects.
+            float effectiveReleaseRadius = pullingToEnemy
+                ? MathF.Min(ReleaseRadius, HeiTalents.SkyReaperGrabRadius * 0.78f)
+                : ReleaseRadius;
 
             for (int s = 0; s < PhysicsSubSteps; s++)
             {
@@ -916,7 +928,7 @@ namespace Fbt.Core
 
                 if (isGroundPull)
                 {
-                    if (distXY <= ReleaseRadius)
+                    if (distXY <= effectiveReleaseRadius)
                     {
                         reachedAnchor = true;
                         break;
@@ -956,7 +968,7 @@ namespace Fbt.Core
                     posXY = nextXY;
                     posZ = GroundAt(sim, posXY);
                     velZ = 0f;
-                    if (Vector2.Distance(posXY, AnchorXY) <= ReleaseRadius)
+                    if (Vector2.Distance(posXY, AnchorXY) <= effectiveReleaseRadius)
                     {
                         reachedAnchor = true;
                         break;
@@ -968,7 +980,10 @@ namespace Fbt.Core
                 float toZ = aimZ - posZ;
                 float dist3D = MathF.Sqrt(distXY * distXY + toZ * toZ);
 
-                if (distXY <= ReleaseRadius || dist3D <= ReleaseRadius + 25f)
+                bool close3D = pullingToEnemy
+                    ? (dist3D <= effectiveReleaseRadius + 25f || (distXY <= effectiveReleaseRadius && MathF.Abs(posZ - aimZ) <= 140f))
+                    : (distXY <= effectiveReleaseRadius || dist3D <= effectiveReleaseRadius + 25f);
+                if (close3D)
                 {
                     reachedAnchor = true;
                     break;
@@ -1068,7 +1083,10 @@ namespace Fbt.Core
                 }
 
                 float postDistXY = Vector2.Distance(posXY, AnchorXY);
-                if (postDistXY <= ReleaseRadius)
+                bool postClose = pullingToEnemy
+                    ? (postDistXY <= effectiveReleaseRadius && MathF.Abs(posZ - aimZ) <= 140f)
+                    : (postDistXY <= effectiveReleaseRadius);
+                if (postClose)
                 {
                     reachedAnchor = true;
                     break;
@@ -1160,6 +1178,43 @@ namespace Fbt.Core
         internal override void CancelActive(Simulation sim, Unit caster)
         {
             if (State != HeiGrappleState.Idle || AirComboTargetId >= 0) CancelAndSettle(sim, caster);
+        }
+
+        /// <summary>Cancels an airborne W grapple without snapping the caster to ground so an airborne R/E cast stays suspended in mid-air.</summary>
+        internal void CancelActiveWithoutSettle(Simulation sim, Unit caster)
+        {
+            if (State == HeiGrappleState.Idle && AirComboTargetId < 0) return;
+            if (IsAirComboActive || AirComboTargetId >= 0)
+            {
+                AbortAirCombo(sim, caster, toGlide: false);
+                return;
+            }
+            ReleaseTow(sim, caster, launchBallistic: false);
+            State = HeiGrappleState.Idle;
+            ResetTransientFields();
+            CurZ = caster != null ? GroundAt(sim, caster.Position) : 0f;
+        }
+
+        internal Vector2 ClampAirPoint(Simulation sim, Vector2 from, Vector2 desired) =>
+            ClampInsideZone(sim, from, desired);
+
+        /// <summary>Seamlessly resumes mid-air W gliding at the exact height after an airborne E dash completes.</summary>
+        internal void ResumeAirGlide(Simulation sim, Unit caster, float heightAboveGround, Vector2 velXY, float velZ, byte zoneHint, ushort compHint)
+        {
+            if (sim == null || caster == null || !caster.IsAlive) return;
+            float groundZ = GroundAt(sim, caster.Position);
+            ResetTransientFields();
+            StartZone = zoneHint != MapNavGrid.ZoneOutside ? zoneHint : ResolveZone(sim, caster.Position);
+            StartComponent = compHint;
+            State = HeiGrappleState.Gliding;
+            PhaseTime = 0f;
+            CurZ = groundZ + MathF.Max(20f, heightAboveGround);
+            VelXY = velXY;
+            VelZ = velZ;
+            isGroundPull = false;
+            fromAirChainShoot = false;
+            WireTension = 0f;
+            AnchorUnitId = -1;
         }
 
         internal override void OnRoundReset(Simulation sim, Unit caster)

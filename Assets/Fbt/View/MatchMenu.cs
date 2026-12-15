@@ -31,6 +31,8 @@ namespace Fbt.View
         readonly Action<string> openTalentPreview;
         readonly Action toggleTalentTree;
         readonly Func<bool> isTalentTreeOpen;
+        readonly Action<RoundEventId> openEventEncyclopedia;
+        readonly Action<RoundEventId> previewEventBriefing;
         readonly Action openSettingsAction;
         readonly VisualElement hudRoot, lobby, lobbySidebar, lobbyPlayPanel, menu, tooltip, tooltipMeta, tooltipStructuredBody;
         readonly Label tooltipTitle, tooltipLvl, tooltipKey, tooltipType, tooltipCast, tooltipCd, tooltipBody;
@@ -89,7 +91,7 @@ namespace Fbt.View
             (IsOpen && FocusedPanelElement is TextField)
             || (LobbyShown && IsLobbyTextFieldFocused());
 
-        public MatchMenu(VisualElement root, GameNet net, UnitViews views, Action openSettings, PlayerInput playerInput = null, Action<string> openTalentPreview = null, Action toggleTalentTree = null, Func<bool> isTalentTreeOpen = null)
+        public MatchMenu(VisualElement root, GameNet net, UnitViews views, Action openSettings, PlayerInput playerInput = null, Action<string> openTalentPreview = null, Action toggleTalentTree = null, Func<bool> isTalentTreeOpen = null, Action<RoundEventId> openEventEncyclopedia = null, Action<RoundEventId> previewEventBriefing = null)
         {
             this.net = net;
             this.views = views;
@@ -97,6 +99,8 @@ namespace Fbt.View
             this.openTalentPreview = openTalentPreview;
             this.toggleTalentTree = toggleTalentTree;
             this.isTalentTreeOpen = isTalentTreeOpen;
+            this.openEventEncyclopedia = openEventEncyclopedia;
+            this.previewEventBriefing = previewEventBriefing;
             openSettingsAction = openSettings;
             hudRoot = root.Q("hud-root") ?? root;
             lobby = root.Q("lobby");

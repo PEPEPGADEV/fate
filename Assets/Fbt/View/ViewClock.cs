@@ -15,6 +15,33 @@ namespace Fbt.View
         public static float GlobalTimeScale { get; set; } = 1f;
         public static float OwnTimeScale { get; set; } = 1f;
 
+        /// <summary>
+        /// Environmental audio muffle factor in [0..1] (e.g. inside an isolated roaring snowstorm):
+        /// heavily ducks and low-pass filters all gameplay, unit, VFX, music, and UI audio so the ambient storm drowns them out.
+        /// </summary>
+        public static float EnvironmentMuffle { get; private set; }
+        public static float EnvironmentSfxScale => Mathf.Lerp(1f, 0.075f, EnvironmentMuffle);
+        public static float EnvironmentMusicScale => Mathf.Lerp(1f, 0.04f, EnvironmentMuffle);
+
+        public static void StepEnvironmentMuffle(bool muffled, float dt)
+        {
+            float target = muffled ? 1f : 0f;
+            if (dt <= 0f)
+            {
+                EnvironmentMuffle = target;
+                return;
+            }
+            float rate = muffled ? 5.0f : 8.5f;
+            EnvironmentMuffle = Mathf.MoveTowards(EnvironmentMuffle, target, dt * rate);
+        }
+
+        public static void ResetEnvironmentMuffle() => EnvironmentMuffle = 0f;
+
+        public static float EffectiveEnvironmentLowPassCutoff() =>
+            EnvironmentMuffle <= 0.001f
+                ? 22000f
+                : 380f * Mathf.Pow(22000f / 380f, 1f - Mathf.Clamp01(EnvironmentMuffle));
+
         public static float EffectiveAudioPitch(float unitTimeScale)
         {
             float s = unitTimeScale * Mathf.Max(0.05f, Time.timeScale);
@@ -23,26 +50,32 @@ namespace Fbt.View
                 : Mathf.Clamp(1f + (s - 1f) * 0.15f, 1f, 1.15f);
         }
 
-        public static float EffectiveLowPassCutoff(float unitTimeScale, out bool active)
+        public static float EffectiveLowPassCutoff(float unitTimeScale, out bool active, bool allowEnvironmentMuffle = true)
         {
             float s = unitTimeScale * Mathf.Max(0.05f, Time.timeScale);
-            if (s >= 0.99f)
+            float cutoff = 22000f;
+            active = false;
+            if (s < 0.99f)
             {
-                active = false;
-                return 22000f;
+                active = true;
+                cutoff = 1500f * Mathf.Pow(22000f / 1500f, Mathf.Clamp01(s));
             }
-            active = true;
-            return 1500f * Mathf.Pow(22000f / 1500f, Mathf.Clamp01(s));
+            if (allowEnvironmentMuffle && EnvironmentMuffle > 0.001f)
+            {
+                active = true;
+                cutoff = Mathf.Min(cutoff, EffectiveEnvironmentLowPassCutoff());
+            }
+            return cutoff;
         }
 
-        public static void ApplyBulletTimeAudio(AudioSource primary, AudioSource secondary, AudioLowPassFilter lowPass, float unitTimeScale)
+        public static void ApplyBulletTimeAudio(AudioSource primary, AudioSource secondary, AudioLowPassFilter lowPass, float unitTimeScale, bool allowEnvironmentMuffle = true)
         {
             float pitch = EffectiveAudioPitch(unitTimeScale);
             if (primary != null) primary.pitch = pitch;
             if (secondary != null) secondary.pitch = pitch;
             if (lowPass != null)
             {
-                float cutoff = EffectiveLowPassCutoff(unitTimeScale, out bool active);
+                float cutoff = EffectiveLowPassCutoff(unitTimeScale, out bool active, allowEnvironmentMuffle);
                 if (lowPass.enabled != active) lowPass.enabled = active;
                 if (active) lowPass.cutoffFrequency = cutoff;
             }

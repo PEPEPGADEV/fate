@@ -82,8 +82,8 @@ namespace Fbt.Core
         public int UpgradedProjectileBlockLevel { get; set; } = 2;
         public float LingerDuration { get; set; } = 0.4f;
         public float UpgradedCooldown { get; set; } = 60f;
-        public float CastRange { get; set; } = 900f;
-        public float FieldRadius { get; set; } = 425f;
+        public float CastRange { get; set; } = 675f;
+        public float FieldRadius { get; set; } = 360f;
         public float Duration { get; set; } = 3.5f;
         public float UpgradedDuration { get; set; } = 4.5f;
         public float MoveSlowPct { get; set; } = 15f;
@@ -131,7 +131,7 @@ namespace Fbt.Core
 
         public override Vector2 ClampAreaCenter(Simulation sim, Unit caster, Vector2 point)
         {
-            var hero = sim?.GetHero(caster);
+            var hero = sim?.GetMasterTargetHero(caster);
             var anchorUnit = hero ?? caster;
             if (anchorUnit == null) return point;
             var clamped = MasterCore.ClampTeleportLocation(anchorUnit, point, CastRange);
@@ -169,8 +169,8 @@ namespace Fbt.Core
                 LingerDuration = Val("linger_duration", 0.4f),
                 Cooldown = Val("custom_cooldown", 70f),
                 UpgradedCooldown = Val("upgraded_cooldown", 60f),
-                CastRange = Val("cast_range", 900f),
-                FieldRadius = Val("field_radius", 425f),
+                CastRange = Val("cast_range", 675f),
+                FieldRadius = Val("field_radius", 360f),
                 Duration = Val("duration", 3.5f),
                 UpgradedDuration = Val("upgraded_duration", 4.5f),
                 UpgradedCombatLevel = (int)Val("upgraded_combat_level", 3f),
@@ -196,7 +196,7 @@ namespace Fbt.Core
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
             base.OnCastStart(sim, caster);
-            var hero = sim.GetHero(caster);
+            var hero = sim.GetMasterTargetHero(caster);
             if (hero == null || !hero.IsAlive) return;
 
             AimCenter = ClampAreaCenter(sim, caster, caster.CastTarget.Point);
@@ -226,7 +226,7 @@ namespace Fbt.Core
         internal override void StepAbility(Simulation sim, Unit master, float masterDt, float heroDt)
         {
             if (master.Casting != this) return;
-            var hero = sim.GetHero(master);
+            var hero = sim.GetMasterTargetHero(master);
             if (hero == null || !hero.IsAlive)
                 sim.CancelCast(master, startCooldown: true);
         }
@@ -236,7 +236,7 @@ namespace Fbt.Core
             caster.MasterCastFacingLocked = false;
             StartMasterCooldown(sim, caster, CastTime);
 
-            var hero = sim.GetHero(caster);
+            var hero = sim.GetMasterTargetHero(caster);
             if (hero == null || !hero.IsAlive)
             {
                 MasterCore.ReturnWhenFree(caster);
@@ -257,7 +257,7 @@ namespace Fbt.Core
         internal override void StepAlways(Simulation sim, Unit owner)
         {
             if (!FieldActive) return;
-            var hero = sim.GetHero(owner);
+            var hero = sim.GetMasterTargetHero(owner);
             float dt = Simulation.TickDt * (hero != null && hero.IsAlive ? hero.TimeScale : owner.TimeScale);
             FieldRemaining -= dt;
             if (FieldRemaining <= Simulation.Epsilon)
@@ -267,7 +267,7 @@ namespace Fbt.Core
         void ISpatialBarrierAbility.ResolveSpatialBarrier(Simulation sim, Unit owner)
         {
             if (!FieldActive || owner == null) return;
-            var hero = sim.GetHero(owner);
+            var hero = sim.GetMasterTargetHero(owner);
             var attackerRef = hero ?? owner;
             int abilityIdx = owner.abilities.IndexOf(this);
             float r = FieldRadius;

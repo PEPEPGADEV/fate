@@ -86,12 +86,12 @@ namespace Fbt.Tools
 
             var hdr = meta.NavHeader;
             int navW = hdr.Width > 0 ? hdr.Width : 305;
-            int navH = hdr.Height > 0 ? hdr.Height : 308;
+            int navH = hdr.Height > 0 ? hdr.Height : 360;
             float cell = hdr.Cell > 0f ? hdr.Cell : 64f;
             float ox = hdr.Origin.x;
             float oy = hdr.Origin.y;
             int hw = hdr.HeightWidth > 0 ? hdr.HeightWidth : 610;
-            int hh = hdr.HeightHeight > 0 ? hdr.HeightHeight : 616;
+            int hh = hdr.HeightHeight > 0 ? hdr.HeightHeight : 720;
             float hcell = hdr.HeightCell > 0f ? hdr.HeightCell : 32f;
 
             Rect arenaWalk = FindZoneWalk(meta, MapWorld.ArenaZone, meta.WalkBounds);
@@ -293,6 +293,9 @@ namespace Fbt.Tools
                 }
             }
 
+            int snowCells = StampSnowArena(ox, oy, navW, navH, cell, hw, hh, hcell, zones, flags, hgrid);
+            int duelCells = StampDuelZone(ox, oy, navW, navH, cell, hw, hh, hcell, zones, flags, hgrid);
+
             var grid = MapNavGrid.Create(navW, navH, cell, ox, oy, hw, hh, hcell, flags, zones, hgrid);
             BakeJumpClearance(grid, map, arenaWalk, arenaBlockMeshes, arenaWaterMeshes, rawHhit, addedStairCorridor);
             var interactiveProps = ExtractInteractiveProps(map, arenaWalk, grid);
@@ -307,7 +310,7 @@ namespace Fbt.Tools
             map.ReloadNav();
             EditorUtility.SetDirty(map);
 
-            Debug.Log($"FuyukiNavBaker: baked {outPath} in {sw.ElapsedMilliseconds} ms | arena={arenaCells} (trees={treesInArena}, roads={roadCells}, sightBlocked={sightBlockedCells}, dashPassable={dashPassableCells}, props={interactiveProps.Length}), aotk={aotkCells}, ubw={ubwCells}");
+            Debug.Log($"FuyukiNavBaker: baked {outPath} in {sw.ElapsedMilliseconds} ms | arena={arenaCells} (trees={treesInArena}, roads={roadCells}, sightBlocked={sightBlockedCells}, dashPassable={dashPassableCells}, props={interactiveProps.Length}), aotk={aotkCells}, ubw={ubwCells}, snow={snowCells}, duel={duelCells}");
             return true;
         }
 
@@ -729,6 +732,146 @@ namespace Fbt.Tools
                         : (dipX ? 0.5f * (hL + hR) : 0.5f * (hD + hU));
                 }
             }
+        }
+
+        static int StampSnowArena(
+            float ox, float oy, int navW, int navH, float cell,
+            int hw, int hh, float hcell,
+            byte[] zones, byte[] flags, float[] hgrid)
+        {
+            var center = MapNavGrid.SnowArenaCenter;
+            float walkR = MapNavGrid.SnowArenaWalkRadius;
+            float walkRSq = walkR * walkR;
+            int c0 = Mathf.Max(0, Mathf.FloorToInt((center.X - walkR - ox) / cell));
+            int c1 = Mathf.Min(navW - 1, Mathf.CeilToInt((center.X + walkR - ox) / cell));
+            int r0 = Mathf.Max(0, Mathf.FloorToInt((center.Y - walkR - oy) / cell));
+            int r1 = Mathf.Min(navH - 1, Mathf.CeilToInt((center.Y + walkR - oy) / cell));
+
+            int count = 0;
+            for (int r = r0; r <= r1; r++)
+            {
+                float cy = oy + (r + 0.5f) * cell;
+                float dy = cy - center.Y;
+                int rowOff = r * navW;
+                for (int c = c0; c <= c1; c++)
+                {
+                    float cx = ox + (c + 0.5f) * cell;
+                    float dx = cx - center.X;
+                    if (dx * dx + dy * dy > walkRSq) continue;
+                    int idx = rowOff + c;
+                    if (zones[idx] != MapNavGrid.ZoneOutside) continue;
+                    zones[idx] = MapNavGrid.ZoneSnow;
+                    flags[idx] = MapNavGrid.NavWalkable;
+                    count++;
+                }
+            }
+
+            float heightR = walkR + 512f;
+            float heightRSq = heightR * heightR;
+            int hc0 = Mathf.Max(0, Mathf.FloorToInt((center.X - heightR - ox) / hcell));
+            int hc1 = Mathf.Min(hw - 1, Mathf.CeilToInt((center.X + heightR - ox) / hcell));
+            int hr0 = Mathf.Max(0, Mathf.FloorToInt((center.Y - heightR - oy) / hcell));
+            int hr1 = Mathf.Min(hh - 1, Mathf.CeilToInt((center.Y + heightR - oy) / hcell));
+            for (int r = hr0; r <= hr1; r++)
+            {
+                float hy = oy + (r + 0.5f) * hcell;
+                float dy = hy - center.Y;
+                int rowOff = r * hw;
+                for (int c = hc0; c <= hc1; c++)
+                {
+                    float hx = ox + (c + 0.5f) * hcell;
+                    float dx = hx - center.X;
+                    if (dx * dx + dy * dy <= heightRSq)
+                        hgrid[rowOff + c] = MapNavGrid.SnowArenaGroundHeight;
+                }
+            }
+            return count;
+        }
+
+        static int StampDuelZone(
+            float ox, float oy, int navW, int navH, float cell,
+            int hw, int hh, float hcell,
+            byte[] zones, byte[] flags, float[] hgrid)
+        {
+            var arenaC = MapNavGrid.DuelArenaCenter;
+            float walkRY = MapNavGrid.DuelArenaWalkRadiusY;
+            var lobby0 = MapNavGrid.DuelLobby0Center;
+            var lobby1 = MapNavGrid.DuelLobby1Center;
+            float lobbyHalf = MapNavGrid.DuelLobbyHalfSize;
+            float wallHalf = lobbyHalf + cell * 1.5f;
+
+            float pad = cell * 2f;
+            int c0 = Mathf.Max(0, Mathf.FloorToInt((lobby0.X - lobbyHalf - pad - ox) / cell));
+            int c1 = Mathf.Min(navW - 1, Mathf.CeilToInt((lobby1.X + lobbyHalf + pad - ox) / cell));
+            int r0 = Mathf.Max(0, Mathf.FloorToInt((arenaC.Y - walkRY - pad - oy) / cell));
+            int r1 = Mathf.Min(navH - 1, Mathf.CeilToInt((arenaC.Y + walkRY + pad - oy) / cell));
+
+            int count = 0;
+            for (int r = r0; r <= r1; r++)
+            {
+                float cy = oy + (r + 0.5f) * cell;
+                int rowOff = r * navW;
+                for (int c = c0; c <= c1; c++)
+                {
+                    float cx = ox + (c + 0.5f) * cell;
+                    int idx = rowOff + c;
+                    if (zones[idx] != MapNavGrid.ZoneOutside) continue;
+
+                    if (MapNavGrid.IsInsideDuelArena(cx, cy))
+                    {
+                        zones[idx] = MapNavGrid.ZoneDuel;
+                        flags[idx] = MapNavGrid.NavWalkable;
+                        count++;
+                        continue;
+                    }
+                    if (Mathf.Abs(cx - lobby0.X) <= lobbyHalf && Mathf.Abs(cy - lobby0.Y) <= lobbyHalf)
+                    {
+                        zones[idx] = MapNavGrid.ZoneDuelLobby0;
+                        if (!MapNavGrid.IsInsideDuelMerchantStall(0, cx, cy))
+                        {
+                            flags[idx] = MapNavGrid.NavWalkable;
+                            count++;
+                        }
+                        else
+                        {
+                            flags[idx] = 0;
+                        }
+                        continue;
+                    }
+                    if (Mathf.Abs(cx - lobby1.X) <= lobbyHalf && Mathf.Abs(cy - lobby1.Y) <= lobbyHalf)
+                    {
+                        zones[idx] = MapNavGrid.ZoneDuelLobby1;
+                        if (!MapNavGrid.IsInsideDuelMerchantStall(1, cx, cy))
+                        {
+                            flags[idx] = MapNavGrid.NavWalkable;
+                            count++;
+                        }
+                        else
+                        {
+                            flags[idx] = 0;
+                        }
+                        continue;
+                    }
+                    if ((Mathf.Abs(cx - lobby0.X) <= wallHalf && Mathf.Abs(cy - lobby0.Y) <= wallHalf)
+                        || (Mathf.Abs(cx - lobby1.X) <= wallHalf && Mathf.Abs(cy - lobby1.Y) <= wallHalf))
+                    {
+                        flags[idx] |= MapNavGrid.NavSightBlocked;
+                    }
+                }
+            }
+
+            float hPad = 512f;
+            int hc0 = Mathf.Max(0, Mathf.FloorToInt((lobby0.X - lobbyHalf - hPad - ox) / hcell));
+            int hc1 = Mathf.Min(hw - 1, Mathf.CeilToInt((lobby1.X + lobbyHalf + hPad - ox) / hcell));
+            int hr0 = Mathf.Max(0, Mathf.FloorToInt((arenaC.Y - walkRY - hPad - oy) / hcell));
+            int hr1 = Mathf.Min(hh - 1, Mathf.CeilToInt((arenaC.Y + walkRY + hPad - oy) / hcell));
+            for (int r = hr0; r <= hr1; r++)
+            {
+                int rowOff = r * hw;
+                for (int c = hc0; c <= hc1; c++)
+                    hgrid[rowOff + c] = MapNavGrid.DuelZoneGroundHeight;
+            }
+            return count;
         }
 
     }

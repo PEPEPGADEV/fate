@@ -31,6 +31,10 @@ namespace Fbt.View
             public float SmoothRate;
             public bool SnapOnEnter;
             public bool SnapImmediate;
+            public float Fov;
+            public float Roll;
+            public float ExitRevealZoom;
+            public float ExitRevealFov;
         }
 
         internal SideComboCamera ActiveSideCamera;

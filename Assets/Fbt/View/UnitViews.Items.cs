@@ -281,6 +281,7 @@ namespace Fbt.View
         }
 
         const float SquashJumpPeakMeters = 4.8f;
+        const float SquashSkyFallPeakMeters = 12.5f;
         const float SquashLaunchLiftMeters = 0.35f;
 
         void ShowSquash(Entry e, Simulation world, Unit unit, bool hidden, bool friendly)
@@ -384,8 +385,10 @@ namespace Fbt.View
                 }
                 case SquashStage.Falling:
                 {
-                    // PvZ STATE_SQUASH_FALLING (0.28 s): true constant-gravity parabola 4.80 * (1 - p^2) to exact 0.00 m touchdown.
-                    jumpY = SquashJumpPeakMeters * (1f - p * p);
+                    // PvZ STATE_SQUASH_FALLING: true constant-gravity parabola to exact 0.00 m touchdown
+                    // (12.5 m sky drop for Duel Squash Rain, 4.8 m for normal jumped Squash).
+                    float fallPeak = squash.FallingFromSky ? SquashSkyFallPeakMeters : SquashJumpPeakMeters;
+                    jumpY = fallPeak * (1f - p * p);
                     if (p < 0.80f)
                     {
                         float t = p / 0.80f;
@@ -397,7 +400,8 @@ namespace Fbt.View
                         float t = (p - 0.80f) / 0.20f;
                         scale = new Vector3(Mathf.Lerp(0.88f, 1f, t), Mathf.Lerp(1.22f, 1f, t), Mathf.Lerp(0.88f, 1f, t));
                     }
-                    DrawSquashLandingDecal(squash, friendly, hidden, 0.70f + p * 0.30f);
+                    float decalAlpha = squash.FallingFromSky ? (0.45f + p * 0.55f) : (0.70f + p * 0.30f);
+                    DrawSquashLandingDecal(squash, friendly, hidden, decalAlpha);
                     break;
                 }
                 case SquashStage.Slammed:

@@ -258,13 +258,33 @@ namespace Fbt.View
             }
 
             const int masterUpgradeSlot = 5;
-            if (slotIndices.Count > masterUpgradeSlot && slotIndices[masterUpgradeSlot] >= 0 && slotIndices[masterUpgradeSlot] < master.Abilities.Count
-                && master.Abilities[slotIndices[masterUpgradeSlot]] is HeraclesCharge heraclesAb)
+            if (slotIndices.Count > masterUpgradeSlot && slotIndices[masterUpgradeSlot] >= 0 && slotIndices[masterUpgradeSlot] < master.Abilities.Count)
             {
-                var heraclesNode = CreateNode(heraclesAb, master, masterUpgradeSlot, null, "УЛУЧШЕНИЕ МАСТЕРА", CodexLinkKind.MasterUpgrade);
-                heraclesNode.RequiresMasterUpgrade = true;
-                heraclesNode.Tags.Add(new CodexTag("Требует Улучшение Мастера", CodexTagKind.Upgrade));
-                kit.PrimaryAbilities.Add(heraclesNode);
+                var upgradeAb = master.Abilities[slotIndices[masterUpgradeSlot]];
+                if (upgradeAb is HeraclesCharge heraclesAb)
+                {
+                    var heraclesNode = CreateNode(heraclesAb, master, masterUpgradeSlot, null, "УЛУЧШЕНИЕ МАСТЕРА", CodexLinkKind.MasterUpgrade);
+                    heraclesNode.RequiresMasterUpgrade = true;
+                    heraclesNode.Tags.Add(new CodexTag("Требует Улучшение Мастера", CodexTagKind.Upgrade));
+                    kit.PrimaryAbilities.Add(heraclesNode);
+                }
+                else if (upgradeAb is LenSleepOrb sleepOrbAb)
+                {
+                    var orbNode = CreateNode(sleepOrbAb, master, masterUpgradeSlot, null, "УЛУЧШЕНИЕ МАСТЕРА", CodexLinkKind.MasterUpgrade);
+                    orbNode.RequiresMasterUpgrade = true;
+                    orbNode.Tags.Add(new CodexTag("Требует Улучшение Мастера", CodexTagKind.Upgrade));
+                    orbNode.Tags.Add(new CodexTag("Только в форме кошки", CodexTagKind.Synergy));
+                    orbNode.Tags.Add(new CodexTag("Сквозь стены · не сталкивается с атаками", CodexTagKind.Neutral));
+                    if (sleepOrbAb.Storm != null)
+                    {
+                        var stormNode = CreateNode(sleepOrbAb.Storm, master, -1, "R → R", "ПОВТОРНОЕ R · цель с меткой сна", CodexLinkKind.MasterUpgrade);
+                        stormNode.RequiresMasterUpgrade = true;
+                        stormNode.Tags.Add(new CodexTag("Изолированная буря 1 на 1 (20 с)", CodexTagKind.Synergy));
+                        stormNode.Tags.Add(new CodexTag($"Враг: −{sleepOrbAb.Storm.MoveSlowPct:0}% скорости · обзор {sleepOrbAb.Storm.EnemyVisionCap:0}", CodexTagKind.Upgrade));
+                        orbNode.Children.Add(stormNode);
+                    }
+                    kit.PrimaryAbilities.Add(orbNode);
+                }
             }
 
             for (int slot = 0; slot < slotIndices.Count; slot++)
@@ -272,7 +292,7 @@ namespace Fbt.View
                 int abIdx = slotIndices[slot];
                 if (abIdx < 0 || abIdx >= master.Abilities.Count) continue;
                 var ab = master.Abilities[abIdx];
-                if (ab is MasterProvisionPassive || ab is HeraclesCharge || slot == masterUniqueSlot) continue;
+                if (ab is MasterProvisionPassive || ab is HeraclesCharge || ab is LenSleepOrb || slot == masterUniqueSlot) continue;
 
                 var sealNode = CreateNode(ab, master, slot);
                 EnrichMasterSealNode(sealNode, ab, master, withUpgrade, withEmpowered);
@@ -639,8 +659,8 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag($"6-й выстрел ×{bg.FinalShotMult:0.#} · 1 раз за раунд", CodexTagKind.OncePerRound));
                     break;
                 case HeiD:
-                    node.Tags.Add(new CodexTag("Скрывает здоровье от врагов · базовые кинжалы (A + ЛКМ)", CodexTagKind.Passive));
-                    node.Tags.Add(new CodexTag("Ж2: Притворная смерть (хамелеон) · импульс от тока: скорость 700, +1 с к E", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Скрывает здоровье · ночью +200 обзора · базовые кинжалы (A + ЛКМ)", CodexTagKind.Passive));
+                    node.Tags.Add(new CodexTag("Ж2: Притворная смерть, кинжалы сквозь здания + обзор · Ж4: 6 зарядов (3 с) · импульс: скорость 700, +1 с к E", CodexTagKind.Synergy));
                     break;
                 case HeiQ hq:
                     node.Tags.Add(new CodexTag($"Привязь {hq.TetherDuration:0.#} с (запрет отхода и телепортов) · бросок Q2 в точку", CodexTagKind.Synergy));
@@ -649,22 +669,23 @@ namespace Fbt.View
                 case HeiW hw:
                     node.Tags.Add(new CodexTag($"3D-полёт до {hw.MaxRange:0} · SS падение LVL {hw.SlamCombatLevel} · урон сбивает с оглушением", CodexTagKind.Neutral));
                     node.Tags.Add(new CodexTag("Бесплатный зацеп за парящий кинжал · не снимает невидимость E", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("К2: +1 заряд · зацеп за союзников и врагов · воздушный захват LVL 2", CodexTagKind.Upgrade));
                     break;
                 case HeiE he:
-                    node.Tags.Add(new CodexTag($"Рывок сквозь здания · невидимость {he.AmbushWindow:0.#} с · выпад за спину ({he.AmbushRadius:0})", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Рывок сквозь здания и из воздуха W · невидимость {he.AmbushWindow:0.#} с · выпад ({he.AmbushRadius:0})", CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag("Ток по Хэю продлевает E и невидимость (+1 с, до +4 с)", CodexTagKind.Combo));
                     break;
                 case HeiF hf:
-                    node.Tags.Add(new CodexTag($"Обездвиживание {hf.RootDuration:0.##} с (2 с с Ж4) · в полёте W (Ж4): залп кинжалов и SS", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"Обездвиживание {hf.RootDuration:0.##} с (Ж2: сквозь стены · Ж4: 2 с) · в полёте W (Ж3): залп кинжалов и SS", CodexTagKind.Combo));
                     node.Tags.Add(new CodexTag("Подбор кинжалов обновляет дальность и даёт +25% урона", CodexTagKind.Synergy));
                     break;
                 case HeiR hr:
-                    node.Tags.Add(new CodexTag($"Неуязвимость · {hr.StrikeCount} ударов + финал (оглушение {hr.FinisherStun:0.##} с)", CodexTagKind.Combo));
-                    node.Tags.Add(new CodexTag("Ж3: 0.8 с, невосприимчивость к оглушению, в цель · К1: вход в тень врага (развеиваются при ударах)", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag($"Неуязвимость · {hr.StrikeCount} ударов + финал · восполняет кинжалы", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag("К1: 23 с без цели · в цель (в W только в цель) с 0–5 молниями (чистый урон, на 4+ уход в тень 5/10 с и вся карта, 750/1500 объекты) и меткой на 15 с", CodexTagKind.Upgrade));
                     break;
                 case HeiT ht:
                     node.Tags.Add(new CodexTag("Снимает барьеры · урон от недостающего HP · +1 заряд W при убийстве", CodexTagKind.Combo));
-                    node.Tags.Add(new CodexTag($"По тросу/сети: LVL {ht.CombatLevel + 1} · разрыв паутины F (+50% урона) · подбор кинжалов обновляет выпад и даёт +25% урона", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"По тросу/сети: LVL {ht.CombatLevel + 1} · разрыв F (+50%) · в полёте W (Ж3): удар рукой + электроволна 2000 (3 разряда, электризация объектов и блэкаут света ночью)", CodexTagKind.Synergy));
                     break;
                 case HeiCombo hg:
                     node.RequiresRelic = true;
@@ -866,7 +887,7 @@ namespace Fbt.View
             var exclusives = new CodexItemGroup
             {
                 Title = "Эксклюзивы Чёрного рынка",
-                Subtitle = "Уникальные лоты аукциона Кирицугу (100% цены старта)",
+                Subtitle = $"Уникальные лоты аукциона Кирицугу (100% цены старта). Если тир не выпал в раунде, шанс растёт в следующем (+{BlackMarketState.RedMissBonusPerRound}% красный, +{BlackMarketState.PurpleMissBonusPerRound}% фиолетовый) до выпадения.",
                 Tier = BlackMarketTier.Red,
             };
 
@@ -875,10 +896,15 @@ namespace Fbt.View
                 var spec = tiers[t];
                 if (spec.Tier == BlackMarketTier.Red || spec.Tier == BlackMarketTier.Purple)
                 {
+                    int pityStep = spec.Tier == BlackMarketTier.Red
+                        ? BlackMarketState.RedMissBonusPerRound
+                        : BlackMarketState.PurpleMissBonusPerRound;
                     for (int i = 0; i < spec.Items.Count; i++)
                     {
                         var entry = CreateItemEntry(spec.Items[i], tier: spec.Tier, chance: spec.ChancePercent, priceScale: spec.PriceScale);
-                        entry.Tags.Add(new CodexTag(spec.Tier == BlackMarketTier.Red ? $"Мифический · {spec.ChancePercent}%" : $"Эпический · {spec.ChancePercent}%", CodexTagKind.Combo));
+                        entry.Tags.Add(new CodexTag(spec.Tier == BlackMarketTier.Red
+                            ? $"Мифический · {spec.ChancePercent}% (+{pityStep}%)"
+                            : $"Эпический · {spec.ChancePercent}% (+{pityStep}%)", CodexTagKind.Combo));
                         exclusives.Items.Add(entry);
                     }
                 }

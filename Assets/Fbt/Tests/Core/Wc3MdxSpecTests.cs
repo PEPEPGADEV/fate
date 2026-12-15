@@ -941,5 +941,42 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(-97.5f, msCenterZ, 1e-2f);
             Assert.AreEqual(wsCenterZ, msCenterZ, 1e-2f);
         }
+
+        [Test]
+        public void BirthOnlyWithDeath_HoldsEndFrameAliveAndKeepsRibbonEmittingUntilEndCap()
+        {
+            // Mirrors WC3 projectile models like TX_paomo1.mdx: non-looping Birth [0..1000] + Death [1000..2000], no Stand.
+            var b = new MdxBuilder();
+            b.AddVers(800);
+            b.AddSeqs(
+                ("Birth", 0, 1000, true, Vector3.Zero, Vector3.Zero, 0f),
+                ("Death", 1000, 2000, true, Vector3.Zero, Vector3.Zero, 0f));
+            b.AddTexs((0, "Textures\\RibbonBlur1.blp", MdxTextureFlags.None));
+            b.AddSingleLayerMaterial(MdxFilterMode.Additive, MdxShadingFlags.Unshaded, 0, -1, 1f);
+            b.AddRibb(0, 45f, 45f, 1f, Vector3.One, lifeSpan: 0.6f, emissionRate: 30, materialId: 0);
+            b.AddPivots(Vector3.Zero);
+
+            var inst = new MdxInstance(MdxDefinition.Parse("birth_only_proj.mdx", b.Build()), seed: 1);
+            // Move continuously past Birth's 1.0 s end frame (out to 1.8 s, X = 1800).
+            for (int i = 0; i < 36; i++)
+            {
+                inst.SetPosition(new Vector3(i * 50f, 0f, 0f));
+                inst.Step(0.05f);
+            }
+            Assert.IsFalse(inst.IsFinished);
+
+            Wc3Vertex[] verts = null; int vCount = 0; var draws = new List<Wc3DrawCommand>();
+            inst.Fill(in Wc3MdxTests.DefaultCam, 1f, ref verts, ref vCount, draws);
+            Assert.Greater(vCount, 0, "Ribbon must still be emitting after Birth end frame while held for Death.");
+            float maxX = float.MinValue;
+            for (int i = 0; i < vCount; i++)
+                if (verts[i].Position.X > maxX) maxX = verts[i].Position.X;
+            Assert.GreaterOrEqual(maxX, 1749f, "Ribbon head must stay attached to projectile past Birth end frame.");
+
+            inst.EndCap();
+            Assert.AreEqual("Death", inst.ActiveSequenceName);
+            for (int i = 0; i < 40; i++) inst.Step(0.05f);
+            Assert.IsTrue(inst.IsFinished, "Effect must finish cleanly after EndCap plays Death and ribbon expires.");
+        }
     }
 }

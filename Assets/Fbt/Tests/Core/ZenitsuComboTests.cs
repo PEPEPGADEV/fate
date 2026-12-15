@@ -54,14 +54,14 @@ namespace Fbt.Core.Tests
             float reserveBefore = ZenitsuD.Of(caster).StoredCharge;
             Assert.AreEqual(3f + ZenitsuD.BasePassiveChargePerSecond * ZenitsuD.Of(caster).CastTime, reserveBefore, 0.02f);
             Start();
-            Assert.AreEqual(400f, G.CooldownRemaining);
+            Assert.AreEqual(1000f, G.CooldownRemaining);
             Assert.AreEqual(3f, caster.CastRemaining);
             Assert.IsFalse(sim.Apply(caster, Order.Cast(9, East)));
             Assert.IsFalse(sim.Apply(caster, Order.Move(East)));
             Run(2.9);
             Assert.AreEqual(ThunderComboStage.Charging, G.Stage);
             Until(ThunderComboStage.Overcharge);
-            Assert.AreEqual(397f, G.CooldownRemaining, 0.01f);
+            Assert.AreEqual(997f, G.CooldownRemaining, 0.01f);
             Assert.AreEqual(reserveBefore + ZenitsuD.BasePassiveChargePerSecond * 3f, ZenitsuD.Of(caster).StoredCharge, 0.05f);
         }
 
@@ -193,7 +193,7 @@ namespace Fbt.Core.Tests
         {
             Assert.AreEqual(0f, G.PulseStun);
             Assert.AreEqual(0f, G.BlastStun);
-            Assert.AreEqual(0.1f, G.LightningStun, 1e-4f);
+            Assert.AreEqual(0f, G.LightningStun, 1e-4f);
             Assert.AreEqual(0f, G.DashAbility.StunDuration);
 
             Fly();
@@ -262,7 +262,7 @@ namespace Fbt.Core.Tests
             var enemy = Enemy(East); Start(); Run(1f);
             sim.ApplyDamage(enemy, caster, 1000000f);
             Assert.IsFalse(G.Active); Assert.IsNull(caster.Casting);
-            Assert.AreEqual(399f, G.CooldownRemaining, 0.01f);
+            Assert.AreEqual(999f, G.CooldownRemaining, 0.01f);
         }
 
         [Test]
@@ -337,10 +337,10 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1, read[1].Order.TargetUnitId); Assert.AreEqual(0f, read[1].Order.Angle);
         }
 
-        // The base KV bonus is zero; upgraded D must refill the right meter.
+        // Mark charge bonuses from D never extend combo flight; they always refill ZenitsuD's normal reserve.
         [TestCase(false)]
         [TestCase(true)]
-        public void MarkChargeBonus_RefillsFlight_ThenReserveAfterLastDash(bool final)
+        public void MarkChargeBonus_DoesNotExtendFlight_AddsToReserve(bool final)
         {
             Fly(); if (final) Run(28.5);
             Enemy(Vector2.Zero);
@@ -354,8 +354,8 @@ namespace Fbt.Core.Tests
             for (int i = Ticks(1f); i > 0 && d.Finishing; i--) { before = G.FlightRemaining; sim.Step(); burstTicks++; }
             Assert.Greater(d.LastBurstTick, 0);
             float passiveGain = ZenitsuD.BasePassiveChargePerSecond * (burstTicks * Simulation.TickDt);
-            Assert.AreEqual(chargeBeforeBurst + passiveGain + (final ? 2f : 0f), d.StoredCharge, 0.02f);
-            Assert.AreEqual(final ? 0f : Math.Min(G.FlightDuration, before - Simulation.TickDt + 2f), G.FlightRemaining, 0.001f);
+            Assert.AreEqual(chargeBeforeBurst + passiveGain + 2f, d.StoredCharge, 0.02f);
+            Assert.AreEqual(final ? 0f : Math.Max(0f, before - Simulation.TickDt), G.FlightRemaining, 0.001f);
         }
 
         // Custom lifts and LVL clashes have separate motion paths from ordinary knockback.
@@ -563,7 +563,7 @@ namespace Fbt.Core.Tests
             }
 
             Assert.IsTrue(struckAlly, "Ambient Zenitsu combo lightnings must damage allies");
-            Assert.IsTrue(ally.IsStunned, "Ambient Zenitsu combo lightnings must stun hit units for 0.1s");
+            Assert.IsFalse(ally.IsStunned, "Ambient Zenitsu combo lightnings must not stun hit units");
             Assert.AreEqual(protectedAlly.MaxHealth, protectedAlly.Health, 1e-3f, "Protected ally must be spared by combo lightnings");
             Assert.AreEqual(casterBefore, caster.Health, 1e-3f, "Zenitsu himself must not be hit by his own combo lightnings");
         }

@@ -81,14 +81,14 @@ namespace Fbt.Core.Tests
             Until(charge >= 3d ? ThunderDanceStage.CloseWindup : ThunderDanceStage.None);
             Assert.AreEqual(10000f - hit * (passes + 1), target.Health, 0.03f);
             Assert.AreEqual(10000f - hit * passes, other.Health, 0.03f);
-            Assert.IsTrue(other.IsStunned);
+            Assert.IsFalse(other.IsStunned);
             Assert.IsFalse(ZenitsuD.Of(caster).HasMark(target.Id));
             Assert.IsFalse(ZenitsuD.Of(caster).Finishing);
             Assert.AreEqual(0f, ZenitsuE.HeightOf(sim, caster));
         }
 
-        [TestCase(3d, 3600f, 62.521875f)]
-        [TestCase(6d, 6000f, 83.3625f)]
+        [TestCase(3d, 1400f, 62.521875f)]
+        [TestCase(6d, 2100f, 83.3625f)]
         public void ChargedClose_HoldsThenUsesFixedFinisherDamageAndD(double charge, float speed, float damage)
         {
             if (charge >= 6d) { sim.AddTalentCurrency(caster, TalentTier.Yellow, 1); Assert.IsTrue(sim.UnlockTalent(caster, ZenitsuTalents.LightningForm)); }
@@ -119,9 +119,9 @@ namespace Fbt.Core.Tests
             if (breaks) { Assert.IsNull(caster.Dash); Run(2); Assert.IsFalse(T.Sequencing); }
         }
 
-        [TestCase(0d, 1200f, 31.2609375f)]
-        [TestCase(3d, 3600f, 78.15234375f)]
-        [TestCase(6d, 6000f, 166.725f)]
+        [TestCase(0d, 700f, 31.2609375f)]
+        [TestCase(3d, 1400f, 78.15234375f)]
+        [TestCase(6d, 2100f, 166.725f)]
         public void DistantInReach_SkipsApproach_HitsAllAndTravelsFullRange(double charge, float speed, float damage)
         {
             if (charge >= 6d) { sim.AddTalentCurrency(caster, TalentTier.Yellow, 1); Assert.IsTrue(sim.UnlockTalent(caster, ZenitsuTalents.LightningForm)); }
@@ -200,9 +200,9 @@ namespace Fbt.Core.Tests
             var target = Enemy(200f); var outside = Enemy(257f);
             sim.Apply(caster, Order.CastOn(8, target.Id, target.Position));
             Run(2.9); Assert.AreEqual(10000f, target.Health);
-            Run(0.1); Assert.AreEqual(9989.5796875f, target.Health, 0.02f); Assert.IsTrue(target.IsStunned);
+            Run(0.1); Assert.AreEqual(9989.5796875f, target.Health, 0.02f); Assert.IsFalse(target.IsStunned);
             Assert.AreEqual(10000f, outside.Health);
-            Run(0.25); Assert.AreEqual(9979.159375f, target.Health, 0.02f); Assert.IsTrue(target.IsStunned);
+            Run(0.25); Assert.AreEqual(9979.159375f, target.Health, 0.02f); Assert.IsFalse(target.IsStunned);
             Assert.GreaterOrEqual(T.LastPulseTick, 0);
             sim.Apply(caster, Order.Cast(8, -East));
             Position(target, new Vector2(3000f, 0f)); Run(0.1);
@@ -417,6 +417,29 @@ namespace Fbt.Core.Tests
             Until(ThunderDanceStage.Final);
             Until(ThunderDanceStage.None);
             Assert.Less(target.Health, 9800f);
+        }
+
+        [Test]
+        public void CloseT_AppliesStrong70PctSlowWithoutStun_AndRoundTripsSnapshot()
+        {
+            var target = Enemy(300f);
+            Start(target, 3d);
+            Assert.IsFalse(target.IsStunned, "Close T opening must not stun");
+            var slow = ZenitsuCloseTSlowModifier.Of(target);
+            Assert.IsNotNull(slow, "Close T must apply ZenitsuCloseTSlowModifier");
+            Assert.AreEqual(70f, slow.SlowPercent, 0.01f);
+            Assert.AreEqual(350f * 0.3f, target.CurrentMoveSpeed, 0.5f);
+
+            var snap = Snapshot(sim);
+            var restored = Restore(snap, authority: true);
+            CollectionAssert.AreEqual(snap, Snapshot(restored));
+            var rSlow = ZenitsuCloseTSlowModifier.Of(restored.GetUnit(target.Id));
+            Assert.IsNotNull(rSlow);
+            Assert.AreEqual(70f, rSlow.SlowPercent, 0.01f);
+
+            Until(ThunderDanceStage.CloseWindup);
+            Assert.IsFalse(target.IsStunned, "Close T passes must not stun");
+            Assert.IsNotNull(ZenitsuCloseTSlowModifier.Of(target), "Close T passes must refresh 70% slow");
         }
     }
 }

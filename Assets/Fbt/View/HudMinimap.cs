@@ -18,6 +18,7 @@ namespace Fbt.View
     {
         internal const float AspectRatio = 300f / 164f;
         internal const float ZonePad = 150f;
+        const string DuelArenaOnlyZone = "duel_arena";
         const float FallbackArenaHalf = 3000f;
         const int FogTexWidth = 180;
         const int FogTexHeight = 100;
@@ -58,6 +59,7 @@ namespace Fbt.View
         readonly Dictionary<string, Texture2D> textures = new Dictionary<string, Texture2D>(StringComparer.Ordinal);
         readonly List<Texture2D> proceduralTextures = new List<Texture2D>();
         readonly List<Marker> markers = new List<Marker>(16);
+        readonly HudMeshBuilder overlayMesh = new HudMeshBuilder(1024, 3072);
 
         Texture2D fogTex;
         byte[] fogBytes;
@@ -288,7 +290,7 @@ namespace Fbt.View
                 enemyBaseCenter = world.Rounds.SpawnOf(1 - ownTeam);
             }
 
-            hasCaptureZone = world.Rounds.Enabled && world.Rounds.HasCaptureZone;
+            hasCaptureZone = world.Rounds.Enabled && world.Rounds.HasCaptureZone && !world.Rounds.Duel.IsPreFight;
             if (hasCaptureZone)
             {
                 captureZoneActive = world.Rounds.IsCaptureZoneActive;
@@ -388,6 +390,11 @@ namespace Fbt.View
                 }
                 if (!zoneWalks.ContainsKey(MapWorld.ArenaZone) && mw.Metadata.WalkBounds.width > 0f)
                     zoneWalks[MapWorld.ArenaZone] = mw.Metadata.WalkBounds;
+                if (!zoneWalks.ContainsKey(MapWorld.SnowZone))
+                    zoneWalks[MapWorld.SnowZone] = MapWorld.SnowZoneWalkBounds;
+                if (!zoneWalks.ContainsKey(MapWorld.DuelZone))
+                    zoneWalks[MapWorld.DuelZone] = MapWorld.DuelZoneWalkBounds;
+                zoneWalks[DuelArenaOnlyZone] = MapWorld.DuelArenaOnlyWalkBounds;
             }
             else
             {
@@ -456,6 +463,28 @@ namespace Fbt.View
                 return;
             }
             var pt = new Vector2(camSimPos.X, camSimPos.Y);
+            if (zoneWalks.TryGetValue(MapWorld.SnowZone, out var snowRaw))
+            {
+                var snowRect = ComputeZoneRect(snowRaw);
+                var snowExpanded = new Rect(snowRect.xMin - 600f, snowRect.yMin - 600f, snowRect.width + 1200f, snowRect.height + 1200f);
+                if (snowExpanded.Contains(pt))
+                {
+                    activeZone = MapWorld.SnowZone;
+                    return;
+                }
+            }
+            if (zoneWalks.TryGetValue(MapWorld.DuelZone, out var duelRaw))
+            {
+                var duelRect = ComputeZoneRect(duelRaw);
+                var duelExpanded = new Rect(duelRect.xMin - 600f, duelRect.yMin - 600f, duelRect.width + 1200f, duelRect.height + 1200f);
+                if (duelExpanded.Contains(pt))
+                {
+                    activeZone = MapWorld.DuelArenaOnlyCamera && zoneWalks.ContainsKey(DuelArenaOnlyZone)
+                        ? DuelArenaOnlyZone
+                        : MapWorld.DuelZone;
+                    return;
+                }
+            }
             for (int i = 0; i < ZoneDefs.Length; i++)
             {
                 string id = ZoneDefs[i].Id;
@@ -510,8 +539,11 @@ namespace Fbt.View
                     wrapMode = TextureWrapMode.Clamp,
                 };
                 var pixels = new Color32[w * h];
-                var cGround = (Color32)GroundColor;
-                var cBlocked = (Color32)BlockedColor;
+                bool isSnow = zoneName == MapWorld.SnowZone;
+                bool isDuelArenaOnly = zoneName == DuelArenaOnlyZone;
+                bool isDuel = zoneName == MapWorld.DuelZone || isDuelArenaOnly;
+                var cGround = (Color32)(isSnow ? new Color(0.76f, 0.88f, 0.96f, 1f) : isDuel ? new Color(0.32f, 0.30f, 0.28f, 1f) : GroundColor);
+                var cBlocked = (Color32)(isSnow ? new Color(0.08f, 0.14f, 0.22f, 1f) : isDuel ? new Color(0.06f, 0.06f, 0.08f, 1f) : BlockedColor);
                 var cTree = (Color32)TreeColor;
                 for (int py = 0; py < h; py++)
                 {
@@ -520,8 +552,11 @@ namespace Fbt.View
                     for (int px = 0; px < w; px++)
                     {
                         float simX = bounds.xMin + ((px + 0.5f) / w) * bounds.width;
+                        bool walkable = isDuelArenaOnly
+                            ? nav.ZoneId(simX, simY) == MapNavGrid.ZoneDuel && nav.IsWalkablePoint(simX, simY)
+                            : nav.IsWalkablePoint(simX, simY);
                         pixels[rowOffset + px] = nav.HasTree(simX, simY) ? cTree
-                            : nav.IsWalkablePoint(simX, simY) ? cGround
+                            : walkable ? cGround
                             : cBlocked;
                     }
                 }
@@ -674,7 +709,7 @@ namespace Fbt.View
         {
             var rect = overlay.contentRect;
             if (rect.width <= 4f || rect.height <= 4f || bounds.width <= 0.001f) return;
-            var p = ctx.painter2D;
+            overlayMesh.Clear();
 
             // 0. Base shop & pre-round barrier rings.
             if (hasBaseZones)
@@ -683,33 +718,20 @@ namespace Fbt.View
                 var ownC = ToView(ownBaseCenter, bounds, rect.size);
                 if (rect.Contains(ownC))
                 {
-                    p.fillColor = baseBuyLocked
-                        ? new Color(0.28f, 0.78f, 1f, 0.16f)
-                        : new Color(0.95f, 0.78f, 0.36f, 0.13f);
-                    p.BeginPath();
-                    p.Arc(ownC, baseR, Angle.Degrees(0f), Angle.Degrees(360f));
-                    p.ClosePath();
-                    p.Fill();
-
-                    p.strokeColor = baseBuyLocked
-                        ? new Color(0.46f, 0.90f, 1f, 0.92f)
-                        : new Color(0.96f, 0.80f, 0.36f, 0.82f);
-                    p.lineWidth = baseBuyLocked ? 1.8f : 1.3f;
-                    p.BeginPath();
-                    p.Arc(ownC, baseR, Angle.Degrees(0f), Angle.Degrees(360f));
-                    p.ClosePath();
-                    p.Stroke();
+                    overlayMesh.AddDisc(ownC, baseR,
+                        baseBuyLocked ? new Color(0.28f, 0.78f, 1f, 0.16f) : new Color(0.95f, 0.78f, 0.36f, 0.13f),
+                        segments: 24);
+                    overlayMesh.AddRing(ownC, baseR, baseBuyLocked ? 1.8f : 1.3f,
+                        baseBuyLocked ? new Color(0.46f, 0.90f, 1f, 0.92f) : new Color(0.96f, 0.80f, 0.36f, 0.82f),
+                        segments: 24);
                 }
 
                 var enemyC = ToView(enemyBaseCenter, bounds, rect.size);
                 if (rect.Contains(enemyC))
                 {
-                    p.strokeColor = new Color(0.92f, 0.30f, 0.34f, baseBuyLocked ? 0.62f : 0.44f);
-                    p.lineWidth = 1.1f;
-                    p.BeginPath();
-                    p.Arc(enemyC, baseR, Angle.Degrees(0f), Angle.Degrees(360f));
-                    p.ClosePath();
-                    p.Stroke();
+                    overlayMesh.AddRing(enemyC, baseR, 1.1f,
+                        new Color(0.92f, 0.30f, 0.34f, baseBuyLocked ? 0.62f : 0.44f),
+                        segments: 24);
                 }
             }
 
@@ -720,27 +742,16 @@ namespace Fbt.View
                 if (rect.Contains(c))
                 {
                     float rx = Mathf.Max(4f, (captureZoneRadius / bounds.width) * rect.width);
-                    p.strokeColor = captureZoneColor;
                     if (captureZoneActive)
                     {
-                        p.lineWidth = 1.5f;
-                        p.BeginPath();
-                        p.Arc(c, rx, Angle.Degrees(0f), Angle.Degrees(360f));
-                        p.ClosePath();
-                        p.Stroke();
+                        overlayMesh.AddRing(c, rx, 1.5f, captureZoneColor, segments: 32);
                     }
                     else
                     {
-                        p.lineWidth = 1.2f;
                         const int dashes = 16;
                         float stepDeg = 360f / dashes;
                         for (int d = 0; d < dashes; d++)
-                        {
-                            float a0 = d * stepDeg;
-                            p.BeginPath();
-                            p.Arc(c, rx, Angle.Degrees(a0), Angle.Degrees(a0 + stepDeg * 0.55f));
-                            p.Stroke();
-                        }
+                            overlayMesh.AddArc(c, rx, 1.2f, d * stepDeg, stepDeg * 0.55f, captureZoneColor, segments: 2);
                     }
                 }
             }
@@ -756,22 +767,22 @@ namespace Fbt.View
                     : HudTheme.Enemy;
                 if (m.IsSelf)
                 {
-                    DrawDot(p, pt, 5.5f, SelfHalo);
-                    DrawDot(p, pt, 3.5f, dotColor);
+                    overlayMesh.AddDisc(pt, 5.5f, SelfHalo, segments: 12);
+                    overlayMesh.AddDisc(pt, 3.5f, dotColor, segments: 12);
                 }
                 else if (m.IsHero)
                 {
-                    DrawDot(p, pt, 4.8f, new Color(0f, 0f, 0f, 0.8f));
-                    DrawDot(p, pt, 3.8f, dotColor);
+                    overlayMesh.AddDisc(pt, 4.8f, new Color(0f, 0f, 0f, 0.8f), segments: 12);
+                    overlayMesh.AddDisc(pt, 3.8f, dotColor, segments: 12);
                 }
                 else if (m.IsMaster)
                 {
-                    DrawDot(p, pt, 3.8f, new Color(0f, 0f, 0f, 0.8f));
-                    DrawDot(p, pt, 2.8f, m.ColorKind == 2 ? HudTheme.CrimsonSoft : HudTheme.Mana);
+                    overlayMesh.AddDisc(pt, 3.8f, new Color(0f, 0f, 0f, 0.8f), segments: 12);
+                    overlayMesh.AddDisc(pt, 2.8f, m.ColorKind == 2 ? HudTheme.CrimsonSoft : HudTheme.Mana, segments: 12);
                 }
                 else
                 {
-                    DrawDot(p, pt, 2.2f, dotColor);
+                    overlayMesh.AddDisc(pt, 2.2f, dotColor, segments: 10);
                 }
             }
 
@@ -795,28 +806,18 @@ namespace Fbt.View
                         float r = Mathf.Lerp(3f, 22f, 1f - (1f - cycle) * (1f - cycle));
                         float a = (1f - cycle) * fade;
                         if (a <= 0.02f) continue;
-                        p.strokeColor = new Color(col.r, col.g, col.b, a * 0.92f);
-                        p.lineWidth = 1.6f;
-                        p.BeginPath();
-                        p.Arc(pt, r, Angle.Degrees(0f), Angle.Degrees(360f));
-                        p.ClosePath();
-                        p.Stroke();
+                        overlayMesh.AddRing(pt, r, 1.6f, new Color(col.r, col.g, col.b, a * 0.92f), segments: 20);
                     }
                     if (ping.Kind == MapPingKind.Danger)
                     {
-                        p.strokeColor = new Color(col.r, col.g, col.b, fade);
-                        p.lineWidth = 2.0f;
-                        p.BeginPath();
-                        p.MoveTo(new Vector2(pt.x - 4.5f, pt.y - 4.5f));
-                        p.LineTo(new Vector2(pt.x + 4.5f, pt.y + 4.5f));
-                        p.MoveTo(new Vector2(pt.x + 4.5f, pt.y - 4.5f));
-                        p.LineTo(new Vector2(pt.x - 4.5f, pt.y + 4.5f));
-                        p.Stroke();
+                        var crossCol = new Color(col.r, col.g, col.b, fade);
+                        overlayMesh.AddLine(new Vector2(pt.x - 4.5f, pt.y - 4.5f), new Vector2(pt.x + 4.5f, pt.y + 4.5f), 2.0f, crossCol);
+                        overlayMesh.AddLine(new Vector2(pt.x + 4.5f, pt.y - 4.5f), new Vector2(pt.x - 4.5f, pt.y + 4.5f), 2.0f, crossCol);
                     }
                     else
                     {
-                        DrawDot(p, pt, 4.4f, new Color(col.r, col.g, col.b, fade * 0.85f));
-                        DrawDot(p, pt, 2.3f, new Color(core.r, core.g, core.b, fade));
+                        overlayMesh.AddDisc(pt, 4.4f, new Color(col.r, col.g, col.b, fade * 0.85f), segments: 12);
+                        overlayMesh.AddDisc(pt, 2.3f, new Color(core.r, core.g, core.b, fade), segments: 12);
                     }
                 }
             }
@@ -826,24 +827,9 @@ namespace Fbt.View
             var br = ToView(new Num.Vector2(camSimPos.X + camHalfExtents.x, camSimPos.Y - camHalfExtents.y), bounds, rect.size);
             float bw = Mathf.Max(8f, br.x - tl.x);
             float bh = Mathf.Max(6f, br.y - tl.y);
-            p.strokeColor = CamBoxColor;
-            p.lineWidth = 1.2f;
-            p.BeginPath();
-            p.MoveTo(tl);
-            p.LineTo(new Vector2(tl.x + bw, tl.y));
-            p.LineTo(new Vector2(tl.x + bw, tl.y + bh));
-            p.LineTo(new Vector2(tl.x, tl.y + bh));
-            p.ClosePath();
-            p.Stroke();
-        }
+            overlayMesh.AddRectOutline(tl, bw, bh, 1.2f, CamBoxColor);
 
-        static void DrawDot(Painter2D p, Vector2 center, float radius, Color color)
-        {
-            p.fillColor = color;
-            p.BeginPath();
-            p.Arc(center, radius, Angle.Degrees(0f), Angle.Degrees(360f));
-            p.ClosePath();
-            p.Fill();
+            overlayMesh.Flush(ctx);
         }
     }
 }

@@ -53,6 +53,13 @@ namespace Fbt.View
         public const string LenSweepEffect = "particles/main/masters/len/len_f/ursa_fury_sweep_right.vpcf";
         public const string LenCloneEffect = "particles/main/masters/len/len_f/len_clone.vpcf";
         public const string LenHitImpulseEffect = "particles/main/vfx/vfx_hit_impulse.vpcf";
+        public const string LenSleepOrbEffect = "war3mapimported/tx_paomo1.mdx";
+        public const string LenSleepBubbleEffect = "war3mapimported/tx_paomo2.mdx";
+        public const string LenSleepCastEffect = "war3mapimported/tx_paomo2213.mdx";
+        public const string LenSleepHitEffect = "abilities/spells/undead/sleep/sleepspecialart.mdx";
+        public const string LenSleepMarkEffect = "abilities/spells/undead/sleep/sleeptarget.mdx";
+        public const string LenMirrorShatterEffect = "war3mapimported/deathanimve.mdx";
+        public const string LenCrystalNovaEffect = "war3mapimported/sb.mdx";
 
         public const string ShiroCastEffect = "particles/main/masters/shiro/shiro_f/shirou_f_main.vpcf";
 
@@ -531,6 +538,77 @@ namespace Fbt.View
                 .Stat("Невидимость", DescriptionBlocks.Guard(DescriptionBlocks.Sec(s.InvisibilityDuration, "0.#")))
                 .Stat("Исход приманки", $"если приманка выжила, на её месте на {DescriptionBlocks.Val(DescriptionBlocks.Sec(MasterCore.LenLastStandDuration, "0.#"))} проявляется Лен в «Последнем сне» с текущим HP")
                 .Note("Недоступно, пока герой оглушён, в рывке или закреплён.")
+                .ToString();
+        }
+
+        static readonly AbilityVisual LenUpgradedR = new AbilityVisual
+        {
+            Icon = "Hud/len_r",
+            Title = "Шар сна",
+            ProjectileEffect = LenSleepOrbEffect,
+            ProjectileHeight = 112f,
+            ProjectileScale = 1.20f,
+            ProjectileStopOnDestroy = true,
+            RejectReason = (world, _, caster, active) =>
+            {
+                if (caster != null && !caster.MasterUpgraded) return "НУЖНО УЛУЧШЕНИЕ МАСТЕРА";
+                if (active is LenSleepOrb o)
+                {
+                    if (o.Storm != null && o.Storm.StormActive) return "БУРЯ АКТИВНА";
+                    if (caster == null || caster.MasterState != MasterState.Active || !caster.MasterIsLenCat)
+                        return "ТОЛЬКО В КОШКЕ";
+                }
+                return null;
+            },
+            DescribeWithUnit = DescribeLenSleepOrb,
+        };
+
+        static string DescribeLenSleepOrb(Ability a, Unit _)
+        {
+            if (!(a is LenSleepOrb o)) return null;
+            var b = DescriptionBlocks.Create()
+                .Summary("Доступно только пока Лен находится в форме кошки. Выходит из кошки на её месте и после подготовки выпускает сквозь стены и врагов неблокируемый снаряд, накладывающий метку сна на всех задетых вражеских героев.")
+                .Stat("Подготовка", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(o.CastTime, "0.#"))} {DescriptionBlocks.Muted("(снимает форму кошки и невидимость)")}")
+                .Stat("Снаряд", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(o.ProjectileRange, "0"))} {DescriptionBlocks.Muted("· ширина")} {DescriptionBlocks.Val(DescriptionBlocks.Num(o.ProjectileRadius * 2f, "0"))} {DescriptionBlocks.Muted("· скорость")} {DescriptionBlocks.Val(DescriptionBlocks.Num(o.ProjectileSpeed, "0"))}")
+                .Stat("Свойства", "проходит сквозь стены и врагов, не сталкивается с атаками, не блокируется и не отражается")
+                .Stat("Пелена сна", $"на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(o.HeroVisionReductionDuration, "0.#"))} снижает дальность обнаружения вашего героя для цели на {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(o.HeroVisionReductionPct, "0")}%")} {DescriptionBlocks.Muted("(игнорирует общий обзор союзников, вардов, базы и зоны — остальную карту враг видит обычно)")}")
+                .Stat("Метка сна", $"{DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(o.MarkDuration, "0.#"))} {DescriptionBlocks.Muted("(раскрывает цель в тумане войны и невидимости; снимается сильным развеиванием)")}");
+            if (o.Storm != null)
+            {
+                var s = o.Storm;
+                string cdNote = s.CooldownRemaining > 0.05f
+                    ? $" Отдельная перезарядка: {DescriptionBlocks.Ctrl($"осталось {DescriptionBlocks.Sec(s.CooldownRemaining, "0")} из {DescriptionBlocks.Sec(s.Cooldown, "0")}")}."
+                    : $" Отдельная перезарядка: {DescriptionBlocks.Val(DescriptionBlocks.Sec(s.Cooldown, "0"))}.";
+                b.Recast("R → R · СНЕЖНАЯ БУРЯ",
+                    $"Выбирает помеченного врага в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(s.CastRange, "0"))} от вашего героя и переносит обоих в изолированную заснеженную бурю на {DescriptionBlocks.Guard(DescriptionBlocks.Sec(s.StormDuration, "0"))}: враг замедлен на {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(s.MoveSlowPct, "0")}%")}, его личный обзор ограничен до {DescriptionBlocks.Ctrl(DescriptionBlocks.Num(s.EnemyVisionCap, "0"))}, а перезарядка F Лен сбрасывается при входе на арену.{cdNote}",
+                    "Hud/len_r2");
+            }
+            return b.ToString();
+        }
+
+        static readonly AbilityVisual LenUpgradedR2 = new AbilityVisual
+        {
+            Icon = "Hud/len_r2",
+            Title = "Снежная буря",
+            RejectReason = (world, _, caster, active) =>
+                active != null && active.CooldownRemaining > 0.05f ? "ПЕРЕЗАРЯДКА"
+                : !active.CanUseInCurrentState(world, caster) ? "ГЕРОЙ ЗАНЯТ"
+                : null,
+            TargetRejectReason = (_, _, caster, _, target) => target != null && LenSleepMarkModifier.Of(target, caster) == null ? "НЕТ МЕТКИ СНА" : null,
+            DescribeWithUnit = DescribeLenSnowstorm,
+        };
+
+        static string DescribeLenSnowstorm(Ability a, Unit _)
+        {
+            if (!(a is LenSnowstorm s)) return null;
+            return DescriptionBlocks.Create()
+                .Summary($"Выбирает вражеского героя с меткой сна в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(s.CastRange, "0"))} от вашего героя и переносит обоих в изолированную заснеженную бурю.")
+                .Stat("Дальность", DescriptionBlocks.Val(DescriptionBlocks.Num(s.CastRange, "0")))
+                .Stat("Длительность", $"{DescriptionBlocks.Guard(DescriptionBlocks.Sec(s.StormDuration, "0"))} {DescriptionBlocks.Muted("(возвращает выживших на исходные позиции по таймеру или при гибели одного из героев)")}")
+                .Stat("Замедление врага", DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(s.MoveSlowPct, "0")}% к скорости передвижения"))
+                .Stat("Срез обзора врага", $"{DescriptionBlocks.Ctrl(DescriptionBlocks.Num(s.EnemyVisionCap, "0"))} {DescriptionBlocks.Muted("(только личный обзор — без союзников, вардов, базы и зоны)")}")
+                .Stat("Вход на арену", DescriptionBlocks.Guard("сбрасывает перезарядку F Лен"))
+                .Note("Поглощает все активные метки сна. Недоступно, пока герой или цель неуязвимы в комбо.")
                 .ToString();
         }
 

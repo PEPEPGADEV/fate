@@ -61,6 +61,14 @@ namespace Fbt.Core
         public float Cooldown { get; set; }
         public float CooldownRemaining { get; internal set; }
         public bool IsReady => CooldownRemaining <= 0f;
+        /// <summary>Context-aware readiness check (e.g. Round 8 Duel 1-use seals ignoring pre-duel CDs and respecting 1 s ally lockout).</summary>
+        public virtual bool IsReadyFor(Simulation sim, Unit caster) => IsReady;
+        /// <summary>Returns the cooldown values that HUD/tooltips should render for this caster in the current context.</summary>
+        public virtual void GetDisplayedCooldown(Simulation sim, Unit caster, out float remaining, out float total)
+        {
+            remaining = CooldownRemaining;
+            total = EffectiveCooldown(caster);
+        }
         // Passive slots show cooldowns but never accept cast orders unless HasActiveForm swaps them to an active ability.
         public virtual bool IsPassive => false;
         public virtual bool IsPassiveFor(Unit caster) => IsPassive;
@@ -79,6 +87,8 @@ namespace Fbt.Core
         public virtual bool AllowsSelfTarget(Unit caster) => false;
         public virtual float UnitCastRange => 0f;
         public virtual float UnitCastRangeFor(Unit caster) => UnitCastRange;
+        /// <summary>Per-target cast range override (0 = unlimited; defaults to <see cref="UnitCastRangeFor(Unit)"/>).</summary>
+        public virtual float UnitCastRangeFor(Simulation sim, Unit caster, Unit target) => UnitCastRangeFor(caster);
         protected internal virtual bool CanTarget(Simulation sim, Unit caster, CastTarget target) => !RequiresUnitTargetFor(caster) || target.Unit != null;
         public bool IsValidTarget(Simulation sim, Unit caster, CastTarget target) => CanTarget(sim, caster, target);
         /// <summary>Optional close-range forward distance used when pressing Alt + cast in first-person mode (0 = none).</summary>
@@ -327,6 +337,8 @@ namespace Fbt.Core
         public virtual bool UsableInBuyPhaseFor(Unit caster) => UsableInBuyPhase;
         /// <summary>True while this ability forces night lighting across the arena.</summary>
         public virtual bool ForcesNightSkyActive(Unit owner) => false;
+        /// <summary>True while this ability shuts off night streetlights and lit building windows across the arena.</summary>
+        public virtual bool DisablesNightLightsActive(Unit owner) => false;
         /// <summary>True while this ability electrifies conductive map props against opposing units.</summary>
         public virtual bool ElectrifiesConductivePropsActive(Unit owner) => false;
         /// <summary>True while this ability strips shared ally vision from opposing teams and caps their personal vision radius.</summary>
@@ -407,7 +419,9 @@ namespace Fbt.Core
         internal virtual bool IsHiddenSlot(Unit caster) => false;
         public virtual bool HidesHud(Unit caster) => false;
         public virtual bool CanUseInCurrentState(Simulation sim, Unit caster) =>
-            Simulation.CanActForCast(caster) && IsReady && CanCast(sim, caster);
+            Simulation.CanActForCast(caster)
+            && (sim == null || !sim.IsAbilityBlockedByDuelIntrusion(caster, this))
+            && IsReadyFor(sim, caster) && CanCast(sim, caster);
         public virtual bool TryGetResourceBar(Unit caster, out ResourceBarState state)
         {
             state = default;
@@ -423,5 +437,7 @@ namespace Fbt.Core
             remainingSeconds = 0f;
             return false;
         }
+        public virtual string TargetMarkLabel => "МЕТКА";
+        public virtual string TargetMarkStyleClass => null;
     }
 }

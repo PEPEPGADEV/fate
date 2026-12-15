@@ -596,12 +596,13 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void R_RefillsAllDaggers_AndScattersSixLinkedDaggersOnlyWithRed1_AcrossAoETargetedAndShadow()
+        public void R_RefillsAllDaggers_AndScattersSixLinkedDaggers_OnAoERed1_AndTargetedAt3PlusLightnings()
         {
             var nav = CreateGrid();
             var sim = new Simulation(isAuthority: true, nav: nav);
             var hei = sim.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Hei);
             var foe = sim.Spawn(1, new Vector2(300f, 0f), 4000f, 300f, Loadouts.Proto);
+            var foeAlly = sim.Spawn(1, new Vector2(420f, 0f), 4000f, 300f, Loadouts.Proto);
             var r = HeiR.Of(hei);
             var net = HeiDaggerNetwork.Of(hei);
             int rIdx = hei.Abilities.ToList().IndexOf(r);
@@ -614,22 +615,10 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(3, net.Charges, "executing R must still refill all dagger charges without Red 1");
             Assert.AreEqual(0, net.Daggers.Count, "AoE R WITHOUT Red 1 must NOT scatter the 6-dagger ring");
 
-            // 2) WITHOUT Red 1 + WITH Yellow 3: targeted R refills charges, but does NOT scatter the 6-dagger ring!
-            Run(sim, 1.80);
-            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Yellow, 1));
-            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.PhantomStorm));
-            r.CooldownRemaining = 0f;
-            net.Charges = 0;
-            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, foe.Id, foe.Position)));
-            Run(sim, 1.10);
-            Assert.IsTrue(r.IsSingleTargetLock);
-            Assert.AreEqual(3, net.Charges);
-            Assert.AreEqual(0, net.Daggers.Count, "targeted Yellow 3 R WITHOUT Red 1 must NOT scatter the 6-dagger ring");
-
-            // 3) WITH Red 1: AoE R scatters 6 linked perimeter daggers (with snapshot round-trip)!
+            // 2) WITH Red 1: Non-targeted AoE R scatters 6 linked perimeter daggers (with snapshot round-trip)!
             Run(sim, 1.80);
             Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Red, 1));
-            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ShadowInfiltration));
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ContractorJudgment));
             hei.Position = Vector2.Zero;
             r.CooldownRemaining = 0f;
             Assert.IsTrue(sim.Apply(hei, Order.Cast(rIdx, Vector2.Zero)));
@@ -654,52 +643,51 @@ namespace Fbt.Core.Tests
             CollectionAssert.AreEqual(snap, Snapshot(mirror));
             Assert.AreEqual(6, HeiDaggerNetwork.Of(mirror.GetUnit(hei.Id)).Daggers.Count);
 
-            // 4) WITH Red 1 + Yellow 3: targeted R (within 450 u) ALSO scatters 6 ring daggers around the target!
+            // 3) WITH Red 1: Targeted R at 2 lightnings (< 3) does NOT scatter 6 daggers!
             Run(sim, 1.80);
             net.OnRoundReset(sim, hei);
             hei.Position = Vector2.Zero;
             foe.Position = new Vector2(300f, 0f);
-            foe.Health = foe.MaxHealth;
+            foe.Health = foe.MaxHealth * 0.40f; // Cond 1: < 50% HP
+            foeAlly.Position = new Vector2(420f, 0f); // NOT isolated
+            sim.ApplyModifier<InvisibleModifier>(hei, hei, 3.0f, isDirect: true); // Cond 3: unseen = 2 stacks
             r.CooldownRemaining = 0f;
+            Assert.AreEqual(2, r.EvaluateLightningConditions(sim, hei, foe, out _));
             Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, foe.Id, foe.Position)));
             Run(sim, 1.10);
             Assert.IsTrue(r.IsSingleTargetLock);
-            Assert.AreEqual(6, net.Daggers.Count, "targeted R WITH Red 1 must ALSO scatter the 6-dagger ring around target");
-            for (int i = 0; i < net.Daggers.Count; i++)
-                Assert.AreEqual(HeiTalents.AoERDaggerRingRadius, Vector2.Distance(foe.Position, net.Daggers[i].Position), 20f);
+            Assert.AreEqual(2, r.StormLightningStacks);
+            Assert.AreEqual(0, net.Daggers.Count, "targeted Red 1 R at < 3 lightnings must NOT scatter the 6-dagger ring");
 
-            // 5) WITH Red 1: Shadow R burst recast ALSO scatters 6 ring daggers around the host!
+            // 4) WITH Red 1: Targeted R at 3 lightnings (low HP + unseen + Cond 5 already targeted!) scatters 6 daggers around target!
             Run(sim, 1.80);
             net.OnRoundReset(sim, hei);
             hei.Position = Vector2.Zero;
-            foe.Position = new Vector2(760f, 0f);
-            foe.Health = foe.MaxHealth;
-            r.CooldownRemaining = 0f;
+            foe.Position = new Vector2(300f, 0f);
+            foe.Health = foe.MaxHealth * 0.40f;
             sim.ApplyModifier<InvisibleModifier>(hei, hei, 3.0f, isDirect: true);
+            r.CooldownRemaining = 0f;
+            Assert.AreEqual(3, r.EvaluateLightningConditions(sim, hei, foe, out _));
             Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, foe.Id, foe.Position)));
-            Run(sim, 0.65);
-            Assert.IsTrue(r.ShadowActive);
-            Assert.AreEqual(0, net.Daggers.Count, "entering shadow stealthily must not scatter daggers prematurely");
-            Assert.IsTrue(sim.Apply(hei, Order.Cast(rIdx, foe.Position + new Vector2(-300f, 0f))));
-            Run(sim, 0.30);
-            Assert.AreEqual(6, net.Daggers.Count, "Red 1 shadow burst recast must scatter the 6-dagger ring around host");
+            Run(sim, 1.10);
+            Assert.IsTrue(r.IsSingleTargetLock);
+            Assert.AreEqual(3, r.StormLightningStacks);
+            Assert.AreEqual(6, net.Daggers.Count, "targeted Red 1 R at 3+ lightnings must scatter the 6-dagger ring around target");
             for (int i = 0; i < net.Daggers.Count; i++)
                 Assert.AreEqual(HeiTalents.AoERDaggerRingRadius, Vector2.Distance(foe.Position, net.Daggers[i].Position), 20f);
         }
 
         [Test]
-        public void Red1_R_CastableFromAirborneW_EvenWhenVisibleAndWithYellow3_AlwaysEntersShadowAndRefillsDaggers()
+        public void Red1_R_CastableFromAirborneW_BothTargetedAndAoE_PreservesHeightAndEnforcesRange()
         {
             var nav = CreateGrid(addWall: true);
             var sim = new Simulation(isAuthority: true, nav: nav);
             var hei = sim.Spawn(0, new Vector2(-420f, 0f), 2000f, 330f, Loadouts.Hei);
             var foe = sim.Spawn(1, new Vector2(-100f, 220f), 4000f, 300f, Loadouts.Proto);
+            var farFoe = sim.Spawn(1, new Vector2(-1200f, 0f), 4000f, 300f, Loadouts.Proto);
 
-            // Unlock BOTH Yellow 3 (PhantomStorm) and Red 1 (ShadowInfiltration).
-            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Yellow, 1));
-            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.PhantomStorm));
             Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Red, 1));
-            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ShadowInfiltration));
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ContractorJudgment));
 
             var r = HeiR.Of(hei);
             var w = HeiW.Of(hei);
@@ -707,7 +695,7 @@ namespace Fbt.Core.Tests
             int rIdx = hei.Abilities.ToList().IndexOf(r);
             net.Charges = 0;
 
-            // Launch W into airborne flight while foe openly sees Hei AND is within 450 u!
+            // Launch W into airborne flight.
             Assert.IsTrue(sim.Apply(hei, Order.CastVector(1, new Vector2(192f, 0f), 320f)));
             for (int t = 0; t < TestTime.Ticks(0.7); t++)
             {
@@ -715,217 +703,235 @@ namespace Fbt.Core.Tests
                 if (w.State == HeiGrappleState.Pulling && sim.UnitHeight(hei) > 40f) break;
             }
             Assert.IsTrue(w.IsAirborne);
-            Assert.IsTrue(sim.IsVisibleToAnyEnemy(hei), "foe must openly see Hei flying in W");
-            Assert.Less(Vector2.Distance(hei.Position, foe.Position), 450f, "foe must be inside Yellow 3's 450 u lock radius");
-            Assert.IsTrue(r.CanShadowEnterFromW(hei));
+            Assert.IsTrue(r.CanCastRFromW(hei));
             Assert.IsTrue(r.CanUseInCurrentState(sim, hei));
-            Assert.IsTrue(r.ShouldRouteToShadowInfiltration(sim, hei, foe));
 
-            // Pressing R (ground click!) while airborne in W must bypass visibility & Yellow 3 lock, cancel W,
-            // stay airborne during the mid-air dissolve (never snapping to ground!), refill daggers, and enter shadow!
+            // Non-targeted AoE R while airborne in W must be REJECTED without dropping W (airborne W -> R is strictly targeted!).
+            Assert.IsTrue(r.RequiresUnitTargetFor(hei));
+            Assert.IsFalse(r.AllowsOptionalUnitTarget(hei));
+            Assert.IsFalse(sim.Apply(hei, Order.Cast(rIdx, hei.Position)),
+                "Airborne W -> non-targeted R must be rejected without cancelling W");
+            Assert.IsTrue(w.IsAirborne);
+
+            // Out-of-range enemy (< 4 stacks) while airborne in W must reject cleanly without cancelling W!
+            Assert.Less(r.EvaluateLightningConditions(sim, hei, farFoe, out _), 4);
+            Assert.IsFalse(sim.Apply(hei, Order.CastOn(rIdx, farFoe.Id, farFoe.Position)),
+                "Airborne W -> targeted R beyond 450 u with < 4 lightnings must be rejected without dropping W");
+            Assert.IsTrue(w.IsAirborne);
+
+            // In-range enemy within 450 u while airborne in W cancels W, preserves mid-air height across 0.8 s windup, and vanishes onto foe!
             float heightBeforeR = sim.UnitHeight(hei);
             Assert.Greater(heightBeforeR, 40f);
-            Assert.IsTrue(sim.Apply(hei, Order.Cast(rIdx, foe.Position + new Vector2(30f, 0f))));
-            Assert.IsTrue(r.ShadowEntering, "Red 1 R from airborne W must ALWAYS enter shadow infiltration");
-            Assert.IsTrue(r.ShadowFromW, "ShadowEntering from airborne W must flag ShadowFromW immediately");
-            Assert.AreEqual(foe.Id, r.ShadowHostId);
-            Assert.AreEqual(HeiGrappleState.Idle, w.State, "entering shadow from W must cleanly cancel W");
-            Assert.AreEqual(heightBeforeR, sim.UnitHeight(hei), 1e-2f,
-                "entering shadow from airborne W must preserve exact mid-air height instead of teleporting to ground");
-            Assert.AreEqual(net.EffectiveMaxCharges(hei), net.Charges, "entering Red 1 shadow must refill all dagger charges");
+            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, foe.Id, foe.Position)));
+            Assert.AreSame(r, hei.Casting);
+            Assert.IsTrue(r.CastFromW, "R cast from airborne W must flag CastFromW");
+            Assert.IsTrue(r.CastIsTargeted);
+            Assert.AreEqual(HeiGrappleState.Idle, w.State, "casting R from W must cleanly cancel W");
+            Assert.AreEqual(heightBeforeR, sim.UnitHeight(hei), 1e-2f, "airborne R cast must preserve mid-air height during windup");
 
-            Run(sim, 0.25);
-            Assert.IsTrue(r.ShadowEntering);
-            Assert.Greater(sim.UnitHeight(hei), heightBeforeR, "mid-air shadow dissolve must hover/lift smoothly in air");
+            // Snapshot round-trip during mid-air R windup preserves CastFromW and CastAirHeight cleanly!
+            var castMirror = new Simulation(isAuthority: false, nav: nav);
+            var castSnap = Snapshot(sim);
+            Restore(castMirror, castSnap);
+            CollectionAssert.AreEqual(castSnap, Snapshot(castMirror));
+            Assert.IsTrue(HeiR.Of(castMirror.GetUnit(hei.Id)).CastFromW);
+            Assert.AreEqual(r.CastAirHeight, HeiR.Of(castMirror.GetUnit(hei.Id)).CastAirHeight, 1e-3f);
 
-            // Snapshot round-trip during mid-air ShadowEntering preserves ShadowEnterHeight cleanly!
-            var enterMirror = new Simulation(isAuthority: false, nav: nav);
-            var enterSnap = Snapshot(sim);
-            Restore(enterMirror, enterSnap);
-            CollectionAssert.AreEqual(enterSnap, Snapshot(enterMirror));
-            Assert.AreEqual(r.ShadowEnterHeight, HeiR.Of(enterMirror.GetUnit(hei.Id)).ShadowEnterHeight, 1e-3f);
+            Run(sim, 0.85);
+            Assert.IsTrue(r.Vanished);
+            Assert.AreEqual(foe.Id, r.LockedTargetId);
+            Assert.AreEqual(net.EffectiveMaxCharges(hei), net.Charges, "airborne Red 1 R execute must refill all dagger charges");
 
-            Run(sim, 0.35);
-            Assert.IsTrue(r.ShadowActive);
-            Assert.IsTrue(r.ShadowFromW, "Shadow entered from W must record ShadowFromW");
-            Assert.AreEqual(foe.Id, r.ShadowHostId);
-            Assert.LessOrEqual(r.ShadowRemaining, HeiTalents.ShadowFromWMaxDuration + 0.05f,
-                "Shadow entered from W must be capped at 5 seconds max");
-            Assert.Greater(r.ShadowRemaining, HeiTalents.ShadowFromWMaxDuration - 0.25f);
+            Run(sim, 1.50);
+            Assert.IsFalse(r.Vanished);
 
-            // Snapshot round-trip preserves ShadowFromW and ShadowChargeElapsed cleanly.
-            Run(sim, 1.00);
-            var mirror = new Simulation(isAuthority: false, nav: nav);
-            var snap = Snapshot(sim);
-            Restore(mirror, snap);
-            CollectionAssert.AreEqual(snap, Snapshot(mirror));
-            var mR = HeiR.Of(mirror.GetUnit(hei.Id));
-            Assert.IsTrue(mR.ShadowActive && mR.ShadowFromW);
-            Assert.AreEqual(r.ShadowChargeElapsed, mR.ShadowChargeElapsed, 1e-4f);
-
-            // W-entered shadow must expire automatically after 5 seconds!
-            Run(sim, 4.10);
-            Assert.IsFalse(r.ShadowActive, "W-entered shadow must expire after 5 seconds max");
-
-            // W's 0.2 s cast windup and post-landing Sliding must NOT trigger airborne W-shadow!
+            // W's 0.2 s cast windup and post-landing Sliding must NOT count as airborne W!
             r.CooldownRemaining = 0f;
             hei.Position = new Vector2(-420f, 0f);
             w.RefillCharges(hei);
             Assert.IsTrue(sim.Apply(hei, Order.CastVector(1, new Vector2(192f, 0f), 320f)));
-            Assert.AreSame(w, hei.Casting, "W must be in its 0.2 s cast windup");
-            Assert.IsFalse(r.CanShadowEnterFromW(hei), "W cast windup must NOT trigger airborne W-shadow");
+            Assert.AreSame(w, hei.Casting);
+            Assert.IsFalse(r.CanCastRFromW(hei), "W cast windup must NOT trigger airborne W cast");
 
             for (int t = 0; t < TestTime.Ticks(2.5); t++)
             {
                 sim.Step();
                 if (w.State == HeiGrappleState.Sliding) break;
             }
-            Assert.AreEqual(HeiGrappleState.Sliding, w.State, "Hei must reach post-W Sliding state");
-            Assert.IsFalse(r.CanShadowEnterFromW(hei), "Post-W Sliding must NOT trigger airborne W-shadow");
+            Assert.AreEqual(HeiGrappleState.Sliding, w.State);
+            Assert.IsFalse(r.CanCastRFromW(hei), "Post-W Sliding must NOT trigger airborne W cast");
+
+            // Low-anchor W pull (IsGroundPulling) must ALSO allow targeted R cleanly without getting blocked!
+            r.CooldownRemaining = 0f;
+            w.CancelActive(sim, hei);
+            w.RefillCharges(hei);
+            hei.Position = new Vector2(-420f, 0f);
+            foe.Position = new Vector2(-120f, 0f);
+            foe.Health = foe.MaxHealth;
+            Assert.IsTrue(sim.Apply(hei, Order.CastVector(1, new Vector2(192f, 0f), 95f))); // Low anchor (< 210 u) -> IsGroundPulling
+            for (int t = 0; t < TestTime.Ticks(0.7); t++)
+            {
+                sim.Step();
+                if (w.IsGroundPulling) break;
+            }
+            Assert.IsTrue(w.IsGroundPulling, "Low anchor grapple must enter ground-pull state");
+            Assert.IsTrue(r.CanCastRFromW(hei), "Low-anchor W pull must allow targeted R instead of dead-zoning it");
+            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, foe.Id, foe.Position)),
+                "Targeted R during low-anchor W pull must cancel W and start casting immediately");
+            Assert.AreSame(r, hei.Casting);
+            Assert.IsFalse(r.CastFromW, "Low-anchor ground pull R cast must settle on ground instead of floating");
         }
 
         [Test]
-        public void Red1_R_ShadowBurst_DeliversAllAccumulatedDamageInOneSingleTickAtExit_WithMidBurstSnapshotRoundTrip()
+        public void Red1_R_TwoLightnings_DeliversSevenPureStrikesPlusFinisherInOneSingleImpact_WithSnapshotRoundTrip()
         {
             var nav = CreateGrid();
             var sim = new Simulation(isAuthority: true, nav: nav);
             var hei = sim.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Hei);
-            var host = sim.Spawn(1, new Vector2(620f, 0f), 4000f, 300f, Loadouts.Proto);
-            var sideFoe = sim.Spawn(1, new Vector2(720f, 0f), 4000f, 300f, Loadouts.Proto);
+            var target = sim.Spawn(1, new Vector2(300f, 0f), 4000f, 300f, Loadouts.Proto);
+            target.BaseMagicResistance = 0.50f; // High MR (50%) proves 7 strikes deal PURE damage while finisher stays magical!
             Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Red, 1));
-            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ShadowInfiltration));
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ContractorJudgment));
 
             var r = HeiR.Of(hei);
-            var net = HeiDaggerNetwork.Of(hei);
             int rIdx = hei.Abilities.ToList().IndexOf(r);
 
+            // 2 lightnings: isolated (no ally) + unseen (invisible when R pressed; stealth breaks AFTER Cond 3 capture!).
             sim.ApplyModifier<InvisibleModifier>(hei, hei, 3.0f, isDirect: true);
-            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, host.Id, host.Position)));
-            Run(sim, 0.60);
-            Assert.IsTrue(r.ShadowActive);
+            Assert.AreEqual(2, r.EvaluateLightningConditions(sim, hei, target, out byte condMask));
+            Assert.AreNotEqual(0, condMask & HeiR.CondIsolated);
+            Assert.AreNotEqual(0, condMask & HeiR.CondUnseen);
 
-            // Spend daggers before exit recast to confirm ShadowActive -> ShadowBursting also refills charges.
-            net.Charges = 0;
-            Assert.IsTrue(sim.Apply(hei, Order.Cast(rIdx, host.Position + new Vector2(-300f, 0f))));
-            Assert.IsTrue(r.ShadowBursting);
-            Assert.AreEqual(net.EffectiveMaxCharges(hei), net.Charges, "Red 1 burst exit recast must refill all dagger charges");
+            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, target.Id, target.Position)));
+            Assert.IsFalse(hei.IsInvisible, "Stealth must still break on R cast start AFTER evaluating Condition 3");
+            Assert.AreEqual(2, r.CastLightningStacks, "Condition 3 (unseen) must be captured before stealth breaks");
 
             bool checkedMidBurstSnap = false;
-            bool movedSideFoeOut = false;
-            int hostDamageTicks = 0;
-            float prevHostHp = host.Health;
-            float hostBurstDrop = 0f;
-            float sideBurstDrop = 0f;
-            float prevSideHp = sideFoe.Health;
+            int damageTicks = 0;
+            float prevHp = target.Health;
+            float burstDrop = 0f;
 
-            for (int t = 0; t < TestTime.Ticks(1.30); t++)
+            for (int t = 0; t < TestTime.Ticks(2.30); t++)
             {
                 sim.Step();
 
-                // After 2 strikes, move sideFoe out of ShadowExitOriginRadius so they only took 2 accumulated strikes (no exit AoE!).
-                if (!movedSideFoeOut && r.ShadowBursting && r.StrikesFired == 2)
-                {
-                    sideFoe.Position = new Vector2(1400f, 0f);
-                    movedSideFoeOut = true;
-                }
-
-                if (!checkedMidBurstSnap && r.ShadowBursting && r.StrikesFired >= 3)
+                if (!checkedMidBurstSnap && r.Vanished && r.AccumulatedStrikes >= 3)
                 {
                     checkedMidBurstSnap = true;
                     var mirror = new Simulation(isAuthority: false, nav: nav);
                     var snap = Snapshot(sim);
                     Restore(mirror, snap);
                     CollectionAssert.AreEqual(snap, Snapshot(mirror));
-                    Assert.IsTrue(HeiR.Of(mirror.GetUnit(hei.Id)).ShadowBursting);
+                    Assert.AreEqual(r.AccumulatedStrikes, HeiR.Of(mirror.GetUnit(hei.Id)).AccumulatedStrikes);
+                    Assert.AreEqual(2, HeiR.Of(mirror.GetUnit(hei.Id)).StormLightningStacks);
                 }
 
-                if (r.ShadowBursting)
+                if (r.Vanished && !r.FinisherFired)
                 {
-                    Assert.AreEqual(4000f, host.Health, 1e-3f, "host must take ZERO HP damage while Red 1 strikes accumulate");
-                    Assert.AreEqual(4000f, sideFoe.Health, 1e-3f, "side enemy must take ZERO HP damage while Red 1 strikes accumulate");
+                    Assert.AreEqual(4000f, target.Health, 1e-3f, "target must take ZERO HP damage while 2-lightning strikes accumulate");
                 }
 
-                if (host.Health < prevHostHp - 1e-3f)
+                if (target.Health < prevHp - 1e-3f)
                 {
-                    hostDamageTicks++;
-                    hostBurstDrop = prevHostHp - host.Health;
-                    prevHostHp = host.Health;
-                }
-                if (sideFoe.Health < prevSideHp - 1e-3f)
-                {
-                    sideBurstDrop = prevSideHp - sideFoe.Health;
-                    prevSideHp = sideFoe.Health;
+                    damageTicks++;
+                    burstDrop = prevHp - target.Health;
+                    prevHp = target.Health;
                 }
 
-                if (!r.ShadowBursting && hei.Dash == null) break;
+                if (checkedMidBurstSnap && !r.Vanished) break;
             }
 
-            Assert.IsTrue(checkedMidBurstSnap, "must verify mid-burst snapshot round-trip with accumulated hits");
-            Assert.IsTrue(movedSideFoeOut);
-            Assert.AreEqual(1, hostDamageTicks, "ALL Red 1 accumulated strike + exit damage must land in ONE SINGLE tick on exit");
+            Assert.IsTrue(checkedMidBurstSnap, "must verify mid-storm snapshot round-trip with accumulated strikes");
+            Assert.AreEqual(1, damageTicks, "ALL 7 pure strikes + finisher must land in ONE SINGLE impact tick");
 
-            float expectedHostRaw = HeiTalents.ShadowExitStrikeCount * r.RawShadowExitStrikeDamage(hei) + r.RawShadowExitDamage(hei);
-            float expectedHostDmg = sim.EstimateHitDamage(hei, host, expectedHostRaw, magical: true);
-            Assert.AreEqual(expectedHostDmg, hostBurstDrop, 1.5f,
-                "single-tick exit burst must deliver exact 5 accumulated strikes + exit AoE damage");
-
-            float expectedSideRaw = 2 * r.RawShadowExitStrikeDamage(hei);
-            float expectedSideDmg = sim.EstimateHitDamage(hei, sideFoe, expectedSideRaw, magical: true);
-            Assert.AreEqual(expectedSideDmg, sideBurstDrop, 1.5f,
-                "enemy hit by 2 strikes who left origin radius must take exact 2 accumulated strikes on exit");
-            Assert.IsFalse(sideFoe.IsStunned, "enemy outside origin radius on exit must NOT be stunned by origin burst");
+            float expectedPureStrikes = r.StrikeCount * r.RawStrikeDamage(hei); // 100% PURE (ignores 50% MR!)
+            float expectedMagicalFinisher = r.RawFinisherDamage(hei) * (1f - target.MagicResistance); // 50% MR applies
+            Assert.AreEqual(expectedPureStrikes + expectedMagicalFinisher, burstDrop, 1.5f,
+                "2-lightning single impact must deal 7 PURE strikes + magical finisher");
+            Assert.AreEqual(27.0f - 1.27f, r.CooldownRemaining, 0.35f, "2-lightning targeted R must have 20 + 7 = 27 s cooldown");
         }
 
         [Test]
-        public void Red1_R_ShadowCharge_AutoElectrifiesWithin450_PullsElectrifiedInRadius_AndFliesLinearlyOnce()
+        public void Red1_R_FiveLightnings_ElectrifiesWithin750_PullsAllElectrifiedWithin1500_AndFliesLinearlyOnce()
         {
             var props = new[]
             {
-                new MapPropDef(0, MapPropKind.Car, new Vector2(380f, 100f), 0f, 0f, 85f, 85f, 85f, 140f),            // ~393 u <= 450 u (auto-electrified)
-                new MapPropDef(1, MapPropKind.StreetLamp, new Vector2(-700f, 120f), 0f, 0f, 40f, 40f, 40f, 420f),     // ~710 u > 450 u, NOT electrified -> ignored
-                new MapPropDef(2, MapPropKind.StreetLamp, new Vector2(-820f, -150f), 0f, 0f, 40f, 40f, 40f, 420f),    // ~834 u <= 1000 u, pre-electrified -> pulled!
-                new MapPropDef(3, MapPropKind.Bench, new Vector2(300f, -80f), 0f, 0f, 60f, 60f, 60f, 90f),            // non-conductive within 450 u -> ignored
-                new MapPropDef(4, MapPropKind.Manhole, new Vector2(1250f, 0f), 0f, 0f, 45f, 45f, 45f, 12f),           // > 1000 u even if electrified -> ignored
+                new MapPropDef(0, MapPropKind.Car, new Vector2(640f, 100f), 0f, 0f, 85f, 85f, 85f, 140f),            // ~648 u <= 750 u (auto-electrified & pulled!)
+                new MapPropDef(1, MapPropKind.StreetLamp, new Vector2(-950f, 120f), 0f, 0f, 40f, 40f, 40f, 420f),    // ~958 u > 750 u, NOT electrified -> ignored
+                new MapPropDef(2, MapPropKind.StreetLamp, new Vector2(-1320f, -150f), 0f, 0f, 40f, 40f, 40f, 420f),  // ~1328 u <= 1500 u, pre-electrified -> pulled!
+                new MapPropDef(3, MapPropKind.Bench, new Vector2(300f, -80f), 0f, 0f, 60f, 60f, 60f, 90f),           // non-conductive within 750 u -> ignored
+                new MapPropDef(4, MapPropKind.Manhole, new Vector2(1750f, 0f), 0f, 0f, 45f, 45f, 45f, 12f),          // > 1500 u even if electrified -> ignored
             };
             var nav = CreateGrid(props: props);
             var sim = new Simulation(isAuthority: true, nav: nav);
-            var hei = sim.Spawn(0, new Vector2(-600f, 0f), 2000f, 330f, Loadouts.Hei);
+            sim.StartMatch(new Vector2(-2400f, 0f), new Vector2(2400f, 0f), Vector2.Zero, startRoundImmediately: true, buyTime: 0f);
+            sim.Rounds.RoundNumber = 2; // Night (Cond 4)!
+
+            var hei = sim.Spawn(0, new Vector2(-260f, 0f), 2000f, 330f, Loadouts.Hei);
             var host = sim.Spawn(1, Vector2.Zero, 6000f, 300f, Loadouts.Proto);
             Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Red, 1));
-            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ShadowInfiltration));
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ContractorJudgment));
 
             var r = HeiR.Of(hei);
             int rIdx = hei.Abilities.ToList().IndexOf(r);
 
-            // Enter shadow cleanly while unseen -> outer search ring is immediately constant at 1000 u!
-            sim.ApplyModifier<InvisibleModifier>(hei, hei, 3.0f, isDirect: true);
+            // First targeted R cast marks host so Condition 5 ("R already cast on this enemy this round") is active!
             Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, host.Id, host.Position)));
-            Run(sim, 0.60);
-            Assert.IsTrue(r.ShadowActive);
-            Assert.AreEqual(1000f, r.CurrentShadowChargeRadius, 1e-2f,
-                "Shadow outer search radius must be constant at 1000 u immediately upon entering shadow");
+            Run(sim, 2.60);
+            Assert.IsFalse(r.Vanished, "priming targeted R storm must have completed");
+            Assert.IsTrue(r.HasTargetedEnemyBefore(host.Id));
 
-            // Pre-electrify prop #2 (834 u) and out-of-range prop #4 (1250 u); leave #0 (393 u) and #1 (710 u) un-electrified.
-            sim.ElectrifyMapProp(2, hei, HeiTalents.DaggerPropElectrifyDuration, 155f, 30f, 0.2f);
-            sim.ElectrifyMapProp(4, hei, HeiTalents.DaggerPropElectrifyDuration, 155f, 30f, 0.2f);
+            // Set up all 5 conditions: <50% HP + isolated + unseen (invis) + night (Round 2) + Cond 5!
+            r.CooldownRemaining = 0f;
+            hei.Position = new Vector2(-1800f, 0f); // cross-map cast via Cond 4+ global range!
+            host.Position = Vector2.Zero;
+            host.Health = host.MaxHealth * 0.40f;
+            sim.ApplyModifier<InvisibleModifier>(hei, hei, 3.0f, isDirect: true);
+            Assert.AreEqual(5, r.EvaluateLightningConditions(sim, hei, host, out _));
 
-            // Recast R to start exit strikes:
-            // #0 (within 450 u) auto-electrifies & launches; #2 (pre-electrified within 1000 u) launches;
-            // #1 (un-electrified > 450 u), #3 (non-conductive), and #4 (> 1000 u) stay untouched!
+            // Pre-electrify prop #2 (1328 u) and out-of-range prop #4 (1750 u); leave #0 (648 u) and #1 (958 u) un-electrified.
+            sim.ElectrifyMapProp(2, hei, HeiTalents.DaggerPropElectrifyDuration, 155f, 30f, 0f);
+            sim.ElectrifyMapProp(4, hei, HeiTalents.DaggerPropElectrifyDuration, 155f, 30f, 0f);
+
+            // Cast 5-lightning targeted R from 1800 u away -> sinks into host's shadow for up to 10 s (CD deferred until release)!
             Vector2 launchOrigin = host.Position;
-            Assert.IsTrue(sim.Apply(hei, Order.Cast(rIdx, new Vector2(-300f, 0f))));
-            Assert.IsTrue(r.ShadowBursting);
+            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, host.Id, host.Position)));
+            Run(sim, 0.85);
+            Assert.IsTrue(r.ShadowActive, "5-lightning targeted R must enter enemy shadow after 0.8 s cast");
+            Assert.IsFalse(r.Vanished);
+            Assert.AreEqual(host.Id, r.ShadowHostId);
+            Assert.AreEqual(5, r.ShadowLightningStacks);
+            Assert.AreEqual(HeiTalents.RedR5ShadowMaxDuration, r.ShadowTotalDuration, 1e-3f);
+            Assert.AreEqual(0f, r.CooldownRemaining, 1e-3f, "Cooldown must remain 0 while waiting inside host's shadow");
+            Assert.IsTrue(hei.IsHiddenFromMap);
 
-            Assert.IsTrue(sim.IsPropElectrified(0), "Car within 450 u must be auto-electrified");
-            Assert.IsFalse(sim.IsPropElectrified(1), "Un-electrified StreetLamp beyond 450 u must NOT be auto-electrified");
-            Assert.IsTrue(sim.IsPropElectrified(2), "Pre-electrified StreetLamp within 1000 u must stay electrified");
+            // Snapshot round-trip preserves active shadow infiltration state identically.
+            var shadowMirror = new Simulation(isAuthority: false, nav: nav);
+            var shadowSnap = Snapshot(sim);
+            Restore(shadowMirror, shadowSnap);
+            CollectionAssert.AreEqual(shadowSnap, Snapshot(shadowMirror));
+            var mirrorR = HeiR.Of(shadowMirror.GetUnit(hei.Id));
+            Assert.IsTrue(mirrorR.ShadowActive);
+            Assert.AreEqual(host.Id, mirrorR.ShadowHostId);
+            Assert.AreEqual(5, mirrorR.ShadowLightningStacks);
+
+            // Recast R (one-button, no targeting required) -> unleashes 5-lightning storm, starts 37.5 s CD, electrifies & pulls props!
+            Assert.IsTrue(sim.Apply(hei, Order.Cast(rIdx, Vector2.Zero)));
+            Assert.IsFalse(r.ShadowActive);
+            Assert.IsTrue(r.Vanished);
+            Assert.AreEqual(5, r.StormLightningStacks);
+            Assert.AreEqual(37.5f, r.CooldownRemaining, 0.25f, "5-lightning targeted R must have 20 + 17.5 = 37.5 s cooldown on release");
+
+            Assert.IsTrue(sim.IsPropElectrified(0), "Car within 750 u must be electrified by 5-lightning R");
+            Assert.IsFalse(sim.IsPropElectrified(1), "Un-electrified StreetLamp beyond 750 u must NOT be electrified");
+            Assert.IsTrue(sim.IsPropElectrified(2), "Pre-electrified StreetLamp within 1500 u must stay electrified");
             Assert.IsFalse(sim.IsPropElectrified(3), "Non-conductive Bench must NOT be electrified or launched");
 
-            Assert.AreEqual(DynamicPropState.InFlight, sim.FindDynamicProp(0)?.State, "Car within 450 u must launch");
-            Assert.IsNull(sim.FindDynamicProp(1), "Un-electrified StreetLamp beyond 450 u must NOT launch");
-            Assert.AreEqual(DynamicPropState.InFlight, sim.FindDynamicProp(2)?.State, "Pre-electrified StreetLamp within 1000 u must launch");
+            Assert.AreEqual(DynamicPropState.InFlight, sim.FindDynamicProp(0)?.State, "Car within 750 u must launch");
+            Assert.IsNull(sim.FindDynamicProp(1), "Un-electrified StreetLamp beyond 750 u must NOT launch");
+            Assert.AreEqual(DynamicPropState.InFlight, sim.FindDynamicProp(2)?.State, "Pre-electrified StreetLamp within 1500 u must launch");
             Assert.IsNull(sim.FindDynamicProp(3), "Bench must remain untouched");
-            Assert.IsNull(sim.FindDynamicProp(4), "Out-of-range Manhole must remain untouched");
+            Assert.IsNull(sim.FindDynamicProp(4), "Out-of-range Manhole (> 1500 u) must remain untouched");
 
             int launchedPropProjectiles = 0;
             for (int i = 0; i < sim.Projectiles.Count; i++)
@@ -933,27 +939,108 @@ namespace Fbt.Core.Tests
                 var p = sim.Projectiles[i];
                 if (p.MapPropId == 0 || p.MapPropId == 2)
                 {
-                    Assert.AreEqual(-1, p.TargetUnitId, "Launched conductive props must fly linearly once, NEVER homing/following host");
+                    Assert.AreEqual(-1, p.TargetUnitId, "Launched conductive props must fly linearly once");
                     launchedPropProjectiles++;
                 }
             }
             Assert.AreEqual(2, launchedPropProjectiles);
 
-            // Relocate host far away immediately after recast -> props must fly straight to original launchOrigin and NOT follow host!
-            Vector2 escapePos = new Vector2(0f, 1200f);
-            host.Position = escapePos;
-            Run(sim, 1.60);
+            Run(sim, 1.80);
+            Assert.AreEqual(DynamicPropState.Resting, sim.FindDynamicProp(0)?.State);
+            Assert.AreEqual(DynamicPropState.Resting, sim.FindDynamicProp(2)?.State);
+            Assert.Less(Vector2.Distance(sim.FindDynamicProp(0).Position, launchOrigin), 120f);
+            Assert.Less(Vector2.Distance(sim.FindDynamicProp(2).Position, launchOrigin), 120f);
+            Assert.IsTrue(sim.IsPropElectrified(0));
+            Assert.IsTrue(sim.IsPropElectrified(2));
+        }
 
-            var landed0 = sim.FindDynamicProp(0);
-            var landed2 = sim.FindDynamicProp(2);
-            Assert.AreEqual(DynamicPropState.Resting, landed0?.State, "Car must land cleanly after single linear flight");
-            Assert.AreEqual(DynamicPropState.Resting, landed2?.State, "StreetLamp must land cleanly after single linear flight");
-            Assert.Less(Vector2.Distance(landed0.Position, launchOrigin), 60f, "Car must land at host's original launch position, not follow escape");
-            Assert.Less(Vector2.Distance(landed2.Position, launchOrigin), 60f, "StreetLamp must land at host's original launch position, not follow escape");
-            Assert.Greater(Vector2.Distance(landed0.Position, escapePos), 900f);
-            Assert.Greater(Vector2.Distance(landed2.Position, escapePos), 900f);
-            Assert.IsTrue(sim.IsPropElectrified(0), "Car must stay electrified after landing");
-            Assert.IsTrue(sim.IsPropElectrified(2), "StreetLamp must stay electrified after landing");
+        [Test]
+        public void Red1_R_FourAndFiveLightnings_ShadowInfiltration_AutoRelease_Follow_Dispel_AndHostDeath()
+        {
+            var nav = CreateGrid();
+            var sim = new Simulation(isAuthority: true, nav: nav);
+            sim.StartMatch(new Vector2(-2400f, 0f), new Vector2(2400f, 0f), Vector2.Zero, startRoundImmediately: true, buyTime: 0f);
+            sim.Rounds.RoundNumber = 2; // Night (Cond 4)
+
+            var hei = sim.Spawn(0, new Vector2(-1200f, 0f), 2000f, 330f, Loadouts.Hei);
+            var host = sim.Spawn(1, new Vector2(300f, 0f), 6000f, 300f, Loadouts.Proto);
+            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ContractorJudgment));
+
+            var r = HeiR.Of(hei);
+            int rIdx = hei.Abilities.ToList().IndexOf(r);
+
+            // 1) 4-lightning cast: <50% HP + isolated + unseen (invis) + night -> enters shadow for up to 5.0 s, tracks host, blocks Move, auto-releases at 5.0 s!
+            host.Health = host.MaxHealth * 0.40f;
+            sim.ApplyModifier<InvisibleModifier>(hei, hei, 3.0f, isDirect: true);
+            Assert.AreEqual(4, r.EvaluateLightningConditions(sim, hei, host, out _));
+            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, host.Id, host.Position)));
+            Run(sim, 0.85);
+            Assert.IsTrue(r.ShadowActive);
+            Assert.AreEqual(HeiTalents.RedR4ShadowMaxDuration, r.ShadowTotalDuration, 1e-3f);
+            Assert.AreEqual(0f, r.CooldownRemaining, 1e-3f);
+            Assert.IsFalse(sim.Apply(hei, Order.Move(new Vector2(0f, 500f))), "Move orders must be blocked while inside host's shadow");
+
+            // Host moves away -> Hei follows inside shadow via FollowAfterDashes.
+            Assert.IsTrue(sim.Apply(host, Order.Move(new Vector2(600f, 200f))));
+            Run(sim, 0.60);
+            Assert.IsTrue(r.ShadowActive);
+            Assert.Less(Vector2.Distance(hei.Position, host.Position), 5f, "Hei must follow host while riding in their shadow");
+
+            // Wait out remaining 5.0 s shadow window -> auto-releases 4-lightning storm and starts 34.0 s cooldown!
+            float hpBeforeAutoRelease = host.Health;
+            Run(sim, 4.55);
+            Assert.IsFalse(r.ShadowActive, "Shadow infiltration must auto-release when 5.0 s timer expires");
+            Assert.IsTrue(r.Vanished, "Auto-release must launch the 4-lightning storm");
+            Assert.AreEqual(4, r.StormLightningStacks);
+            Assert.AreEqual(34.0f, r.CooldownRemaining, 0.35f, "Auto-release at 4 stacks must start 34.0 s cooldown");
+            Run(sim, 1.60);
+            Assert.IsFalse(r.Vanished);
+            Assert.Less(host.Health, hpBeforeAutoRelease);
+            Assert.AreEqual(4, HeiRMarkModifier.Of(host, hei)?.Stacks);
+
+            // 2) 5-lightning cast (Cond 5 now active): 10.0 s max shadow -> enemy Dispel ejects Hei cleanly with CueDispelBroken and 37.5 s CD!
+            r.CooldownRemaining = 0f;
+            host.Health = host.MaxHealth * 0.40f;
+            sim.ApplyModifier<InvisibleModifier>(hei, hei, 3.0f, isDirect: true);
+            Assert.AreEqual(5, r.EvaluateLightningConditions(sim, hei, host, out _));
+            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, host.Id, host.Position)));
+            Run(sim, 0.85);
+            Assert.IsTrue(r.ShadowActive);
+            Assert.AreEqual(HeiTalents.RedR5ShadowMaxDuration, r.ShadowTotalDuration, 1e-3f);
+
+            int eventsBeforeDispel = sim.Events.Count;
+            sim.Dispel(host, strong: false);
+            Assert.IsFalse(r.ShadowActive, "Dispel on host must eject Hei from shadow");
+            Assert.IsFalse(r.Vanished, "Dispel ejection must NOT unleash the storm");
+            Assert.AreEqual(37.5f, r.CooldownRemaining, 0.1f, "Dispel ejection at 5 stacks must start 37.5 s cooldown");
+            bool sawDispelCue = false;
+            for (int i = eventsBeforeDispel; i < sim.Events.Count; i++)
+                if (sim.Events[i].Kind == SimEventKind.AbilityCue && sim.Events[i].UnitId == hei.Id && sim.Events[i].SecondaryId == HeiR.CueDispelBroken)
+                    sawDispelCue = true;
+            Assert.IsTrue(sawDispelCue, "Dispel ejection must emit CueDispelBroken");
+
+            // 3) Host death while inside shadow -> BreakShadow ejects Hei with CueShadowBroken and starts cooldown.
+            Run(sim, 0.20); // wait out ReappearLock (0.12 s) from dispel ejection
+            r.CooldownRemaining = 0f;
+            host.Health = host.MaxHealth * 0.40f;
+            Assert.AreEqual(4, r.EvaluateLightningConditions(sim, hei, host, out _)); // unseen off, Cond 5 on = 4 stacks
+            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, host.Id, host.Position)));
+            Assert.AreSame(r, hei.Casting);
+            Run(sim, 0.85);
+            Assert.IsTrue(r.ShadowActive);
+
+            int eventsBeforeKill = sim.Events.Count;
+            sim.ApplyDamage(hei, host, host.Health + 100f);
+            sim.Step();
+            Assert.IsFalse(r.ShadowActive, "Host death must end shadow infiltration");
+            Assert.IsFalse(r.Vanished);
+            Assert.AreEqual(34.0f, r.CooldownRemaining, 0.25f, "Host death break at 4 stacks must start 34.0 s cooldown");
+            bool sawBrokenCue = false;
+            for (int i = eventsBeforeKill; i < sim.Events.Count; i++)
+                if (sim.Events[i].Kind == SimEventKind.AbilityCue && sim.Events[i].UnitId == hei.Id && sim.Events[i].SecondaryId == HeiR.CueShadowBroken)
+                    sawBrokenCue = true;
+            Assert.IsTrue(sawBrokenCue, "Host death must emit CueShadowBroken");
         }
 
         [Test]
@@ -973,7 +1060,14 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(6.0f, q.PropElectrifyDuration, 1e-4f, "Q prop electrification must last 6.0 s");
             Assert.AreEqual(6.0f, HeiTalents.DaggerPropElectrifyDuration, 1e-4f, "Dagger prop electrification must last 6.0 s");
             Assert.AreEqual(6.0f, HeiTalents.ShadowDoubleElectrifyDuration, 1e-4f, "E ShadowDouble prop electrification must last 6.0 s");
-            Assert.AreEqual(5.0f, HeiTalents.ShadowPropElectrifyDuration, 1e-4f, "Red 1 R prop electrification must last 5.0 s");
+            Assert.AreEqual(5.0f, HeiTalents.RedR5PropElectrifyDuration, 1e-4f, "Red 1 R prop electrification must last 5.0 s");
+            Assert.AreEqual(0f, q.PropShockStun, 1e-4f, "Q electrified props must not micro-stun");
+            Assert.AreEqual(0f, HeiTalents.DaggerPropElectrifyStun, 1e-4f, "Dagger electrified props must not micro-stun");
+            Assert.AreEqual(0f, HeiTalents.ShadowDoubleElectrifyStun, 1e-4f, "E ShadowDouble electrified props must not micro-stun");
+            Assert.AreEqual(0f, HeiTalents.RedR5PropShockStun, 1e-4f, "Red 1 R electrified props must not micro-stun");
+
+            // Enemy standing near an electrified prop takes shock damage without any StunModifier.
+            var victim = sim.Spawn(1, new Vector2(320f, 140f), 3000f, 300f, Loadouts.Proto);
 
             // Throw dagger away from Car to check 7.0 s dagger lifetime independently.
             Assert.IsTrue(sim.Apply(hei, Order.AttackMove(new Vector2(-300f, 0f))));
@@ -984,11 +1078,40 @@ namespace Fbt.Core.Tests
             Run(sim, 0.80);
             Assert.AreEqual(0, net.Daggers.Count, "Dagger must expire after 7.0 s");
 
-            // Electrify Car via Q -> lasts 6.0 s.
+            // Electrify Car via Q -> lasts 6.0 s and shocks nearby enemy with 99% slow (no micro-stun).
             int qIdx = hei.Abilities.ToList().IndexOf(q);
+            float victimHpBefore = victim.Health;
             Assert.IsTrue(sim.Apply(hei, Order.Cast(qIdx, new Vector2(320f, 0f))));
-            Run(sim, 0.40);
+            bool sawShockStun = false;
+            bool saw99Slow = false;
+            for (int tick = 0; tick < TestTime.Ticks(0.40); tick++)
+            {
+                sim.Step();
+                if (victim.IsStunned) sawShockStun = true;
+                var slow = ElectrifiedPropSlowModifier.Of(victim);
+                if (slow != null && slow.SlowPercent >= 98.9f && victim.CurrentMoveSpeed <= 5f)
+                    saw99Slow = true;
+            }
             Assert.IsTrue(sim.IsPropElectrified(0), "Car must be electrified by Q");
+            Assert.IsTrue(sim.TryGetElectrifiedProp(0, out var ep));
+            Assert.AreEqual(99f, ep.ShockSlowPercent, 1e-3f);
+            Assert.AreEqual(0.45f, ep.ShockSlowDuration, 1e-3f);
+            Assert.Less(victim.Health, victimHpBefore, "Electrified Car must still deal shock damage to nearby enemy");
+            Assert.IsFalse(sawShockStun, "Electrified Car shock must not micro-stun nearby enemy");
+            Assert.IsTrue(saw99Slow, "Electrified Car shock must apply 99% movement slow instead of micro-stun");
+
+            // Snapshot round-trip preserves electrified prop slow fields & active debuff.
+            var mirror = new Simulation(isAuthority: false, nav: nav);
+            using (var ms = new System.IO.MemoryStream())
+            {
+                using (var w = new System.IO.BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true)) sim.WriteState(w);
+                ms.Position = 0;
+                using (var r = new System.IO.BinaryReader(ms)) mirror.ReadState(r);
+            }
+            Assert.IsTrue(mirror.TryGetElectrifiedProp(0, out var mirrorEp));
+            Assert.AreEqual(99f, mirrorEp.ShockSlowPercent, 1e-3f);
+            Assert.AreEqual(0.45f, mirrorEp.ShockSlowDuration, 1e-3f);
+
             Run(sim, 5.50);
             Assert.IsTrue(sim.IsPropElectrified(0), "Car must still be electrified before 6.0 s");
             Run(sim, 0.80);
@@ -1055,6 +1178,250 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(HeiWireTetherModifier.Of(victim));
             Assert.IsTrue(victim.IsTeleportLocked, "Hei Q tether must still block teleports");
             Assert.IsFalse(sim.Apply(victim, Order.Cast(1, new Vector2(100f, 450f)).WithMaster()), "Master W seal must remain blocked during Q tether");
+        }
+
+        [Test]
+        public void HeiE_CastableFromAirborneW_StaysAirborneAndResumesGlide_GrantsAmbushAndRoundTripsSnapshot()
+        {
+            var nav = CreateGrid(addWall: true);
+            var sim = new Simulation(isAuthority: true, nav: nav);
+            var hei = sim.Spawn(0, new Vector2(-420f, 0f), 2000f, 330f, Loadouts.Hei);
+            var w = HeiW.Of(hei);
+            var e = HeiE.Of(hei);
+            int eIdx = hei.Abilities.ToList().IndexOf(e);
+
+            Assert.IsTrue(sim.Apply(hei, Order.CastVector(1, new Vector2(192f, 0f), 320f)));
+            for (int t = 0; t < TestTime.Ticks(0.7); t++)
+            {
+                sim.Step();
+                if (w.State == HeiGrappleState.Pulling && sim.UnitHeight(hei) > 85f) break;
+            }
+            Assert.IsTrue(w.IsAirborne);
+            Assert.IsTrue(HeiE.CanCastFromW(hei));
+            Assert.IsTrue(e.CanUseInCurrentState(sim, hei));
+
+            float airH = sim.UnitHeight(hei);
+            Assert.Greater(airH, 85f);
+            Assert.IsTrue(sim.Apply(hei, Order.Cast(eIdx, new Vector2(600f, 0f))));
+            Assert.AreSame(e, hei.Casting);
+            Assert.AreEqual(HeiGrappleState.Idle, w.State, "airborne E must cleanly hand off from W");
+            Assert.AreEqual(airH, e.LaunchHeight, 1e-2f);
+            Assert.AreEqual(airH, sim.UnitHeight(hei), 1e-2f);
+
+            var mirror = new Simulation(isAuthority: false, nav: nav);
+            var snap = Snapshot(sim);
+            Restore(mirror, snap);
+            CollectionAssert.AreEqual(snap, Snapshot(mirror));
+            Assert.AreEqual(airH, HeiE.Of(mirror.GetUnit(hei.Id)).LaunchHeight, 1e-2f);
+
+            // Mid-dash: Hei MUST stay at full airborne height (never dropping to ground during E)!
+            Run(sim, 0.16);
+            Assert.IsNotNull(hei.Dash, "airborne E must start mid-air shadow dash");
+            Assert.IsTrue(hei.IsInvisible);
+            Assert.AreEqual(airH, sim.UnitHeight(hei), 1e-2f, "airborne E must NOT drop to the ground during dash");
+
+            // Right after dash finishes: Hei resumes airborne W gliding at height with ambush active!
+            for (int t = 0; t < TestTime.Ticks(0.45) && hei.Dash != null; t++)
+                sim.Step();
+            Assert.IsNull(hei.Dash);
+            Assert.AreEqual(HeiGrappleState.Gliding, w.State, "airborne E must seamlessly resume W air gliding instead of dropping to ground");
+            Assert.Greater(sim.UnitHeight(hei), airH * 0.85f, "Hei must stay airborne right after airborne E completes");
+            Assert.IsNotNull(HeiAmbushModifier.Of(hei), "airborne E must grant ambush window on completion");
+            Assert.IsTrue(hei.IsInvisible, "resuming W glide after airborne E must preserve E invisibility");
+
+            // Eventually gliding naturally lands safely on walkable terrain.
+            Run(sim, 1.50);
+            Assert.AreEqual(0f, sim.UnitHeight(hei), 1e-2f);
+            Assert.IsTrue(nav.IsWalkablePoint(hei.Position.X, hei.Position.Y), "post-E glide must land on walkable terrain");
+        }
+
+        [Test]
+        public void Yellow3_AirVolley_AirborneW_T_WindupPlunges_ExpandingWaveShocks3xAndElectrifies2000_AndTurnsOffLightsAtNight()
+        {
+            var props = new[]
+            {
+                new MapPropDef(0, MapPropKind.Car, new Vector2(1500f, 0f), 0f, 0f, 85f, 85f, 85f, 140f),          // ~1800 u <= 2000 u -> electrified by passing wave
+                new MapPropDef(1, MapPropKind.StreetLamp, new Vector2(-1950f, 1850f), 0f, 0f, 40f, 40f, 40f, 420f), // > 2000 u -> ignored
+                new MapPropDef(2, MapPropKind.Bench, new Vector2(-200f, 120f), 0f, 0f, 60f, 60f, 60f, 90f),        // non-conductive -> ignored
+            };
+            var nav = CreateGrid(addWall: true, props: props);
+            var sim = new Simulation(isAuthority: true, nav: nav);
+            sim.StartMatch(new Vector2(-2400f, 0f), new Vector2(2400f, 0f), Vector2.Zero, startRoundImmediately: true, buyTime: 0f);
+            sim.Rounds.RoundNumber = 1; // Day/Sunset first
+
+            var hei = sim.Spawn(0, new Vector2(-380f, 0f), 2000f, 330f, Loadouts.Hei);
+            var foe = sim.Spawn(1, new Vector2(-220f, 60f), 4000f, 300f, Loadouts.Proto);
+            var waveFoe = sim.Spawn(1, new Vector2(680f, 0f), 4000f, 300f, Loadouts.Proto); // ~950 u away: outside 320 u slam, swept by wave!
+            var w = HeiW.Of(hei);
+            var t = HeiT.Of(hei);
+            var tAir = HeiTAirDrop.Of(hei);
+            int tIdx = hei.Abilities.ToList().IndexOf(t);
+            Assert.IsNotNull(tAir);
+            Assert.AreEqual(5.50f, tAir.SlamDamageAgiMult, 1e-4f, "Airborne T close-range slam multiplier must be 5.50x AGI");
+
+            // Launch W into airborne flight WITHOUT Yellow 3 -> T is rejected.
+            Assert.IsTrue(sim.Apply(hei, Order.CastVector(1, new Vector2(192f, 0f), 320f)));
+            for (int i = 0; i < TestTime.Ticks(0.7); i++)
+            {
+                sim.Step();
+                if (w.State == HeiGrappleState.Pulling && sim.UnitHeight(hei) > 50f) break;
+            }
+            Assert.IsTrue(w.IsAirborne);
+            Assert.IsFalse(sim.Apply(hei, Order.Cast(tIdx, hei.Position)), "Airborne W + T must be blocked without Yellow 3");
+
+            // Unlock Yellow 3 AirVolley -> T swaps to separate HeiTAirDrop skill!
+            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Yellow, 1));
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.AirVolley));
+            Assert.AreSame(tAir, t.ActiveForm(sim, hei));
+            Assert.AreSame(tAir, t.AltSlotAbility(sim, hei));
+
+            // 1) Daytime plunge: starts with brief mid-air windup -> slams -> expanding wave progressively electrifies props & multi-shocks enemies!
+            foe.Position = hei.Position + new Vector2(60f, 0f);
+            waveFoe.Position = hei.Position + new Vector2(920f, 0f);
+            float hpBefore = foe.Health;
+            float waveFoeHpBefore = waveFoe.Health;
+            Assert.IsTrue(sim.Apply(hei, Order.Cast(tIdx, hei.Position)));
+            Assert.IsTrue(w.AirTDropActive);
+            Assert.IsTrue(w.IsAirTDropWindup, "Airborne T must briefly wind up in mid-air before plunging");
+            Assert.AreEqual(HeiGrappleState.Diving, w.State);
+            Assert.AreEqual(30.0f, tAir.CooldownRemaining, 0.1f, "Airborne T must use its own 30 s cooldown");
+            Assert.AreEqual(0f, t.CooldownRemaining, 1e-4f, "Ground T cooldown must stay independent");
+
+            // Step until touchdown: wave starts at 0 u -> far prop #0 (~1800 u) and waveFoe (~920 u) are NOT hit yet!
+            bool sawPlunge = false;
+            bool landed = false;
+            for (int i = 0; i < TestTime.Ticks(0.90); i++)
+            {
+                sim.Step();
+                if (w.IsAirTDropPlunging) sawPlunge = true;
+                if (tAir.WaveActive)
+                {
+                    landed = true;
+                    break;
+                }
+            }
+            Assert.IsTrue(sawPlunge, "Windup must transition into downward plunge");
+            Assert.IsTrue(landed, "Plunge must land and launch the expanding electric wave");
+            Assert.AreEqual(HeiGrappleState.Idle, w.State);
+            Assert.IsFalse(w.AirTDropActive);
+            Assert.Less(foe.Health, hpBefore, "Airborne T slam must damage nearby enemy immediately on touchdown");
+            Assert.AreEqual(sim.EstimateHitDamage(hei, foe, hei.Agility * 5.50f, magical: true), hpBefore - foe.Health, 0.5f,
+                "Airborne T close-range slam must deal 5.50x AGI magical damage on touchdown");
+            Assert.IsTrue(foe.IsStunned, "Airborne T slam must stun nearby enemy immediately on touchdown");
+            Assert.AreEqual(waveFoeHpBefore, waveFoe.Health, 1e-3f, "Mid-range enemy must NOT take wave damage before the wave reaches them");
+            Assert.IsFalse(sim.IsPropElectrified(0), "Far conductive prop (~1800 u) must NOT be electrified before the wave sweeps over it");
+            Assert.IsFalse(sim.AreNightLightsDisabled, "Daytime plunge must NOT trigger night lights-out");
+
+            // Step the wave across the arena: track waveFoe shock hits & verify mid-wave snapshot round-trip!
+            int waveFoeDamageTicks = 0;
+            float prevWaveFoeHp = waveFoe.Health;
+            bool checkedMidWaveSnap = false;
+            for (int i = 0; i < TestTime.Ticks(1.50); i++)
+            {
+                sim.Step();
+                if (waveFoe.Health < prevWaveFoeHp - 1e-3f)
+                {
+                    waveFoeDamageTicks++;
+                    prevWaveFoeHp = waveFoe.Health;
+                    if (!checkedMidWaveSnap && tAir.WaveActive)
+                    {
+                        checkedMidWaveSnap = true;
+                        var waveMirror = new Simulation(isAuthority: false, nav: nav);
+                        var waveSnap = Snapshot(sim);
+                        Restore(waveMirror, waveSnap);
+                        CollectionAssert.AreEqual(waveSnap, Snapshot(waveMirror));
+                        Assert.IsTrue(HeiTAirDrop.Of(waveMirror.GetUnit(hei.Id)).WaveActive);
+                    }
+                }
+            }
+
+            Assert.IsTrue(checkedMidWaveSnap, "Mid-wave snapshot round-trip must preserve active wave & multi-shock targets");
+            Assert.AreEqual(HeiTalents.AirTDropWaveShockHits, waveFoeDamageTicks,
+                "Expanding electric wave must shock an enemy it passes through 3 distinct times");
+            Assert.IsFalse(waveFoe.IsStunned, "Wave shocks outside 320 u slam must slow, not stun");
+            Assert.IsFalse(tAir.WaveActive, "Wave must complete after reaching 2000 u");
+            Assert.IsTrue(sim.IsPropElectrified(0), "Conductive prop within 2000 u must be electrified once the wave passes");
+            Assert.IsFalse(sim.IsPropElectrified(1), "Conductive prop beyond 2000 u must NOT be electrified");
+            Assert.IsFalse(sim.IsPropElectrified(2), "Non-conductive prop must NOT be electrified");
+
+            // 2) Nighttime plunge (Round 2): ALSO extinguishes arena night lights + round-trips snapshot + clears on OnRoundReset!
+            sim.Rounds.RoundNumber = 2;
+            Assert.IsTrue(sim.IsNight);
+            tAir.CooldownRemaining = 0f;
+            w.RefillCharges(hei);
+            hei.Position = new Vector2(-380f, 0f);
+            Assert.IsTrue(sim.Apply(hei, Order.CastVector(1, new Vector2(192f, 0f), 320f)));
+            for (int i = 0; i < TestTime.Ticks(0.7); i++)
+            {
+                sim.Step();
+                if (w.State == HeiGrappleState.Pulling && sim.UnitHeight(hei) > 50f) break;
+            }
+            Assert.IsTrue(sim.Apply(hei, Order.Cast(tIdx, hei.Position)));
+            Run(sim, 0.85);
+            Assert.IsTrue(sim.AreNightLightsDisabled, "Nighttime plunge must shut off arena lighting");
+            Assert.Greater(tAir.LightsOutRemaining, 10f);
+
+            var mirror = new Simulation(isAuthority: false, nav: nav);
+            var snap = Snapshot(sim);
+            Restore(mirror, snap);
+            CollectionAssert.AreEqual(snap, Snapshot(mirror));
+            Assert.IsTrue(mirror.AreNightLightsDisabled);
+            Assert.AreEqual(tAir.LightsOutRemaining, HeiTAirDrop.Of(mirror.GetUnit(hei.Id)).LightsOutRemaining, 1e-2f);
+
+            tAir.OnRoundReset(sim, hei);
+            Assert.IsFalse(sim.AreNightLightsDisabled, "Round reset must clear lights-out state");
+            Assert.IsFalse(tAir.WaveActive, "Round reset must clear any active electric wave");
+        }
+
+        [Test]
+        public void Yellow2_FakeDeath_DaggersAndFPierceBuildings_AndDaggersGrantTeamVision_WhileYellow4SpeedsRecharge()
+        {
+            var nav = CreateGrid(addWall: true); // Sight-blocking building wall at x in [128, 320], y in [-512, 512]
+            var sim = new Simulation(isAuthority: true, nav: nav);
+            var hei = sim.Spawn(0, new Vector2(-80f, 0f), 2000f, 330f, Loadouts.Hei);
+            var enemy = sim.Spawn(1, new Vector2(540f, 0f), 4000f, 300f, Loadouts.Proto);
+            var net = HeiDaggerNetwork.Of(hei);
+            var f = HeiF.Of(hei);
+            int fIdx = hei.Abilities.ToList().IndexOf(f);
+
+            // Solid wall blocks sight between Hei (-80, 0) and enemy (540, 0).
+            Assert.IsFalse(sim.IsVisibleTo(enemy, hei), "Wall must block Hei's sight of enemy behind it");
+
+            // Yellow 4 (DaggerNetwork) speeds dagger recharge to 3.0 s, but does NOT grant wall-piercing or dagger vision!
+            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Yellow, 2));
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.DaggerNetwork));
+            Assert.AreEqual(3.0f, net.EffectiveChargeRestoreTime(hei), 1e-3f, "Yellow 4 dagger recharge must be 3.0 s");
+
+            Assert.IsTrue(sim.Apply(hei, Order.AttackMove(new Vector2(540f, 0f))));
+            Run(sim, 0.45);
+            Assert.AreEqual(1, net.Daggers.Count);
+            Assert.Less(net.Daggers[0].Position.X, 160f, "Without Yellow 2 (FakeDeath), dagger must stop on the building wall");
+            Assert.IsFalse(sim.IsVisibleTo(enemy, hei), "Without Yellow 2 (FakeDeath), planted dagger must NOT grant vision");
+
+            float foeHp0 = enemy.Health;
+            Assert.IsTrue(sim.Apply(hei, Order.Cast(fIdx, enemy.Position)));
+            Run(sim, 0.65);
+            Assert.AreEqual(foeHp0, enemy.Health, 1e-3f, "Without Yellow 2 (FakeDeath), ground F must stop on the building wall");
+
+            // Unlock Yellow 2 (FakeDeath): thrown daggers pierce buildings & grant vision, and ground F pierces walls!
+            net.OnRoundReset(sim, hei);
+            f.CooldownRemaining = 0f;
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.FakeDeath));
+
+            // 1) Dagger pierces the building wall to plant at (480, 120) behind the wall AND reveals enemy behind the wall!
+            Assert.IsTrue(sim.Apply(hei, Order.AttackMove(new Vector2(480f, 120f))));
+            Run(sim, 0.45);
+            Assert.AreEqual(1, net.Daggers.Count);
+            Assert.Greater(net.Daggers[0].Position.X, 400f, "With Yellow 2 (FakeDeath), dagger must pierce the building wall");
+            Assert.IsTrue(sim.HasTeamSight(enemy.Position, hei.Team), "With Yellow 2 (FakeDeath), planted dagger must grant team vision");
+            Assert.IsTrue(sim.IsVisibleTo(enemy, hei), "With Yellow 2 (FakeDeath), planted dagger must reveal enemy behind wall");
+
+            // 2) Ground F pierces the building wall and hits + webs enemy on the far side!
+            float foeHp1 = enemy.Health;
+            Assert.IsTrue(sim.Apply(hei, Order.Cast(fIdx, enemy.Position)));
+            Run(sim, 0.85);
+            Assert.Less(enemy.Health, foeHp1, "With Yellow 2 (FakeDeath), ground F must pierce the wall and hit enemy behind it");
+            Assert.IsNotNull(HeiWebTrapModifier.Of(enemy), "With Yellow 2 (FakeDeath), wall-piercing F must weave steel web on enemy");
         }
     }
 }

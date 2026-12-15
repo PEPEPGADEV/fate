@@ -91,7 +91,7 @@ namespace Fbt.Core
         public float Remaining { get; internal set; }
         public float BuyTimeDuration { get; set; }
         public float BuyTimeRemaining { get; internal set; }
-        public bool InBuyPhase => Enabled && Active && BuyTimeRemaining > 0f;
+        public bool InBuyPhase => Enabled && Active && (BuyTimeRemaining > 0f || Duel.IsSelection);
         /// <summary>True in sandbox/solo modes where matches have no Buy Phase (either rounds disabled, zero buy time, or no-time-limit training).</summary>
         public bool HasNoBuyPhase => !Enabled || BuyTimeDuration <= 1e-4f || NoTimeLimit;
         public RoundEndReason LastEndReason { get; internal set; }
@@ -150,6 +150,8 @@ namespace Fbt.Core
         /// <summary>Remaining defeat-confirm seconds for team 1 (&lt; 0 when inactive).</summary>
         public float DefeatRemaining1 { get; internal set; } = -1f;
         public BlackMarketState BlackMarket { get; } = new BlackMarketState();
+        public DuelState Duel { get; } = new DuelState();
+        public EventBriefingState EventBriefing { get; } = new EventBriefingState();
         public IReadOnlyList<PendingContract> PendingContracts => pendingContracts;
 
         public bool MatchEnded => MatchWinner >= 0;
@@ -305,15 +307,19 @@ namespace Fbt.Core
 
         internal void SeedZoneRng(uint seed) => ZoneRngState = seed == 0u ? 0x9E3779B9u : seed;
 
-        internal int NextZoneRow()
+        internal uint NextRng()
         {
             uint x = ZoneRngState == 0u ? 0x9E3779B9u : ZoneRngState;
             x ^= x << 13;
             x ^= x >> 17;
             x ^= x << 5;
             ZoneRngState = x;
-            return (int)(x % (uint)ZoneRowCount);
+            return x;
         }
+
+        internal int NextZoneRow() => (int)(NextRng() % (uint)ZoneRowCount);
+
+        internal int NextRandomInt(int exclusiveMax) => exclusiveMax > 1 ? (int)(NextRng() % (uint)exclusiveMax) : 0;
 
         internal void ConfigureCaptureZone(
             Vector2 team0Spawn,
@@ -450,6 +456,7 @@ namespace Fbt.Core
             {
                 var u = units[i];
                 if (!Simulation.IsRoundHero(u) || !u.IsAlive || u.IsHiddenFromMap
+                    || (Duel.IsFighting && !Duel.IsDuelist(u))
                     || (u.IsComboProtected && sim.UnitHeight(u) > ZoneMaxHeight)
                     || IsExcludedByAbility(u))
                     continue;
@@ -544,6 +551,8 @@ namespace Fbt.Core
             DefeatRemaining0 = -1f;
             DefeatRemaining1 = -1f;
             BlackMarket.Reset();
+            Duel.Reset();
+            EventBriefing.Reset();
             ResetWardStock();
             pendingContracts.Clear();
         }
@@ -624,13 +633,17 @@ namespace Fbt.Core
             if (UniversalShop) flags |= 1 << 3;
             if (HasCaptureZone) flags |= 1 << 4;
             if (ZoneContested) flags |= 1 << 5;
+            bool writeDuel = Duel.HasSnapshotState;
             if (OvertimeActive) flags |= 1 << 6;
+            if (writeDuel) flags |= 1 << 7;
             w.Write(flags);
+            bool writeBriefing = EventBriefing.HasSnapshotState;
             byte deathFlags = 0;
             if (Team0HadDeath) deathFlags |= 1 << 0;
             if (Team1HadDeath) deathFlags |= 1 << 1;
             if (DefeatRemaining0 >= 0f) deathFlags |= 1 << 2;
             if (DefeatRemaining1 >= 0f) deathFlags |= 1 << 3;
+            if (writeBriefing) deathFlags |= 1 << 4;
             w.Write(deathFlags);
             w.Write((ushort)Math.Clamp(RoundNumber, 0, ushort.MaxValue));
             w.Write(Remaining);
@@ -658,6 +671,8 @@ namespace Fbt.Core
                 w.Write(OvertimeGraceRemaining);
             }
             BlackMarket.Write(w);
+            if (writeDuel) Duel.Write(w);
+            if (writeBriefing) EventBriefing.Write(w);
             w.Write(BuyTimeDuration);
             w.Write(BuyTimeRemaining);
             w.Write((byte)LastEndReason);
@@ -690,12 +705,14 @@ namespace Fbt.Core
             HasCaptureZone = (flags & (1 << 4)) != 0;
             ZoneContested = (flags & (1 << 5)) != 0;
             OvertimeActive = (flags & (1 << 6)) != 0;
+            bool hasDuel = (flags & (1 << 7)) != 0;
 
             byte deathFlags = r.ReadByte();
             Team0HadDeath = (deathFlags & (1 << 0)) != 0;
             Team1HadDeath = (deathFlags & (1 << 1)) != 0;
             bool hasDefeat0 = (deathFlags & (1 << 2)) != 0;
             bool hasDefeat1 = (deathFlags & (1 << 3)) != 0;
+            bool hasBriefing = (deathFlags & (1 << 4)) != 0;
 
             RoundNumber = r.ReadUInt16();
             Remaining = r.ReadSingle();
@@ -749,6 +766,8 @@ namespace Fbt.Core
                 OvertimeGraceRemaining = 0f;
             }
             BlackMarket.Read(r);
+            if (hasDuel) Duel.Read(r); else Duel.Reset();
+            if (hasBriefing) EventBriefing.Read(r); else EventBriefing.Reset();
             BuyTimeDuration = r.ReadSingle();
             BuyTimeRemaining = r.ReadSingle();
             byte endReasonByte = r.ReadByte();

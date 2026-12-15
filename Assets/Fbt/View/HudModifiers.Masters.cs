@@ -6,8 +6,8 @@ namespace Fbt.View
 {
     public static partial class HudModifiers
     {
-        static Texture2D shiroPassiveIcon, shiroPassiveCompleteIcon, shiroFIcon, rinFIcon;
-        static bool shiroPassiveTried, shiroPassiveCompleteTried, shiroFTried, rinFTried;
+        static Texture2D shiroPassiveIcon, shiroPassiveCompleteIcon, shiroFIcon, rinFIcon, lenRIcon, lenR2Icon;
+        static bool shiroPassiveTried, shiroPassiveCompleteTried, shiroFTried, rinFTried, lenRTried, lenR2Tried;
         static readonly string[] ShiroStageBadges = { "ЭТ.0", "ЭТ.1", "ЭТ.2", "ЭТ.3", "ЭТ.4", "ЭТ.5", "ЭТ.6", "ЭТ.7" };
         static readonly string[] ShiroStageTitles =
         {
@@ -110,6 +110,66 @@ namespace Fbt.View
                     Description = includeTooltipText
                         ? $"Скорость передвижения −{slowPct}%. Нельзя выйти пешком через целую стену; рывки до LVL {lvl} останавливаются взрывом самоцвета."
                           + (rinLock.RevealsTrueSight ? " Цель раскрыта истинным зрением." : "")
+                        : null,
+                });
+            }
+
+            if (LenSleepMarkModifier.Of(unit) is LenSleepMarkModifier sleepMark)
+            {
+                var icon = LoadShiroIcon(ref lenRIcon, ref lenRTried, "Hud/len_r");
+                results.Add(new HudBuffInfo
+                {
+                    Key = "len_sleep_mark",
+                    Kind = HudBuffKind.Debuff,
+                    Icon = icon,
+                    Glyph = icon == null ? "Zzz" : null,
+                    Badge = "Zzz",
+                    Remaining = sleepMark.Remaining,
+                    Fraction = sleepMark.TotalDuration > 0f ? Mathf.Clamp01(sleepMark.Remaining / sleepMark.TotalDuration) : -1f,
+                    Title = "Метка сна Лен",
+                    Description = includeTooltipText
+                        ? "Цель помечена шаром сна Лен и раскрыта в тумане войны. Повторное применение R перенесёт героя Лен и эту цель в заснеженную бурю на 20 с."
+                        : null,
+                });
+            }
+
+            if (LenSleepSightModifier.Of(unit) is LenSleepSightModifier sleepSight)
+            {
+                var icon = LoadShiroIcon(ref lenRIcon, ref lenRTried, "Hud/len_r");
+                int pct = Mathf.RoundToInt(sleepSight.VisionReductionPercent);
+                results.Add(new HudBuffInfo
+                {
+                    Key = "len_sleep_sight",
+                    Kind = HudBuffKind.Debuff,
+                    Icon = icon,
+                    Glyph = icon == null ? "СОН" : null,
+                    Badge = $"−{pct}%",
+                    Remaining = sleepSight.Remaining,
+                    Fraction = sleepSight.TotalDuration > 0f ? Mathf.Clamp01(sleepSight.Remaining / sleepSight.TotalDuration) : -1f,
+                    Title = "Пелена сна Лен",
+                    Description = includeTooltipText
+                        ? $"Дальность обнаружения героя Лен снижена на {pct}% (не передаётся от союзников, вардов, базы и зоны). Остальную карту видно как обычно."
+                        : null,
+                });
+            }
+
+            if (LenSnowstormDebuffModifier.Of(unit) is LenSnowstormDebuffModifier stormDebuff)
+            {
+                var icon = LoadShiroIcon(ref lenR2Icon, ref lenR2Tried, "Hud/len_r2");
+                int slowPct = Mathf.RoundToInt(stormDebuff.MoveSlowPercent);
+                int visionCap = Mathf.RoundToInt(stormDebuff.VisionCap);
+                results.Add(new HudBuffInfo
+                {
+                    Key = "len_snowstorm",
+                    Kind = HudBuffKind.Debuff,
+                    Icon = icon,
+                    Glyph = icon == null ? "БУРЯ" : null,
+                    Badge = $"−{slowPct}%",
+                    Remaining = stormDebuff.Remaining,
+                    Fraction = stormDebuff.TotalDuration > 0f ? Mathf.Clamp01(stormDebuff.Remaining / stormDebuff.TotalDuration) : -1f,
+                    Title = "Снежная буря Лен",
+                    Description = includeTooltipText
+                        ? $"Заперт в заснеженной буре 1 на 1: скорость передвижения −{slowPct}%, личный обзор ограничен до {visionCap} (без обзора союзников, вардов, базы и зоны)."
                         : null,
                 });
             }

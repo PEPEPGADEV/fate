@@ -222,19 +222,19 @@ namespace Fbt.Core
 
         protected internal override float EstimateProjectileHitDamage(Simulation sim, Unit source, Projectile projectile, Unit target)
         {
-            var hero = sim.GetHero(source);
+            var hero = sim.GetMasterTargetHero(source);
             if (hero == null || target == null) return 0f;
             var attacker = sim.EffectiveProjectileAttacker(projectile, source);
-            var attackerHero = attacker.Kind == UnitKind.Hero ? attacker : sim.GetHero(attacker) ?? hero;
+            var attackerHero = attacker.Kind == UnitKind.Hero ? attacker : sim.GetMasterTargetHero(attacker) ?? hero;
             return sim.EstimateHitDamage(attackerHero, target, hero.Intelligence * (IsSwordProjectile(projectile.Params) ? SwordIntMultiplier : PipeIntMultiplier), magical: true);
         }
 
         protected internal override void OnProjectileHit(Simulation sim, Unit source, Projectile projectile, Unit target)
         {
-            var hero = sim.GetHero(source);
+            var hero = sim.GetMasterTargetHero(source);
             if (hero == null) return;
             var attacker = sim.EffectiveProjectileAttacker(projectile, source);
-            var attackerHero = attacker.Kind == UnitKind.Hero ? attacker : sim.GetHero(attacker) ?? hero;
+            var attackerHero = attacker.Kind == UnitKind.Hero ? attacker : sim.GetMasterTargetHero(attacker) ?? hero;
 
             bool isSword = IsSwordProjectile(projectile.Params);
             float mult = isSword ? SwordIntMultiplier : PipeIntMultiplier;

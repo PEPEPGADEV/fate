@@ -35,7 +35,7 @@ namespace Fbt.Core.Tests
         [Test]
         public void DoomShroom_TriggersOnDeathFromMainInventory_ExplodesInnerAndOuterAfter3s_AndRoundTrips()
         {
-            Assert.AreEqual(5000, ItemCatalog.Cost(ItemId.DoomShroom));
+            Assert.AreEqual(7500, ItemCatalog.Cost(ItemId.DoomShroom));
             Assert.IsTrue(ItemCatalog.IsBaseShopItem(ItemId.DoomShroom));
             Assert.IsFalse(ItemCatalog.IsActive(ItemId.DoomShroom));
             Assert.IsTrue(BlackMarketState.IsLotItem(ItemId.DoomShroom));
@@ -69,13 +69,14 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1, mirror.Projectiles.Count);
             Assert.AreEqual(ItemId.DoomShroom, mirror.Projectiles[0].SourceItem);
 
-            // Detonates at 3.0 s: inner (<=500) takes 1600 mag + 2s stun, outer (500..1100) takes 500 mag + 1s stun; ally & far untouched.
+            // Detonates at 3.0 s: inner (<=500) takes 1600 mag + 2s stun (allies included!), outer (500..1100) takes 500 mag + 1s stun; far untouched.
             Assert.AreEqual(1600f, ItemCatalog.DoomShroomInnerDamage, 0.01f);
             Assert.AreEqual(500f, ItemCatalog.DoomShroomOuterDamage, 0.01f);
             Run(1.6);
             Assert.AreEqual(0, sim.Projectiles.Count);
-            Assert.AreEqual(2000f, ally.Health, 0.01f, "Doom Shroom must not damage allies.");
-            Assert.IsFalse(ally.IsStunned);
+            float expectedAllyInner = 2000f - ItemCatalog.DoomShroomInnerDamage * (1f - ally.MagicResistance);
+            Assert.AreEqual(expectedAllyInner, ally.Health, 0.5f, "Doom Shroom must damage allies too.");
+            Assert.IsTrue(ally.IsStunned, "Doom Shroom must stun allies too.");
             Assert.AreEqual(2000f, enemyFar.Health, 0.01f, "Enemies outside 1100 u must not be hit.");
             Assert.IsFalse(enemyFar.IsStunned);
 

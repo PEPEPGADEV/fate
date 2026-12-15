@@ -64,7 +64,7 @@ namespace Fbt.Core
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
             base.OnCastStart(sim, caster);
-            var hero = sim.GetHero(caster);
+            var hero = sim.GetMasterTargetHero(caster);
             if (hero == null || !hero.IsAlive) return;
             var facing = MasterCore.SafeForward(hero);
             MasterCore.Manifest(sim, caster, CastTime, hero.Position - facing * 200f);
@@ -92,7 +92,7 @@ namespace Fbt.Core
             caster.MasterCastFacingLocked = false;
             StartMasterCooldown(sim, caster, CastTime);
             CastFxActive = false;
-            var hero = sim.GetHero(caster);
+            var hero = sim.GetMasterTargetHero(caster);
             if (hero == null || !hero.IsAlive) return;
 
             bool upgraded = caster.MasterUpgraded;
@@ -257,7 +257,7 @@ namespace Fbt.Core
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
-            var hero = sim.GetHero(caster);
+            var hero = sim.GetMasterTargetHero(caster);
             if (hero == null || !hero.IsAlive) return;
 
             StartMasterCooldown(sim, caster);
@@ -300,7 +300,7 @@ namespace Fbt.Core
         {
             if (Stage == HeraclesStage.None) return;
             var heracles = sim.GetUnit(HeraclesUnitId);
-            var hero = sim.GetHero(master);
+            var hero = sim.GetMasterTargetHero(master);
             if (heracles == null || !heracles.IsAlive || hero == null || !hero.IsAlive)
             {
                 Despawn(sim, heracles);
@@ -450,7 +450,7 @@ namespace Fbt.Core
         {
             if (Stage != HeraclesStage.Charge || Carried) return;
             var master = sim.GetUnit(heracles.OwnerUnitId);
-            var hero = sim.GetHero(master);
+            var hero = sim.GetMasterTargetHero(master);
             if (master == null || hero == null || !hero.IsAlive || victim == null || victim.Team == hero.Team) return;
 
             Carried = true;
@@ -771,7 +771,7 @@ namespace Fbt.Core
         protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target)
         {
             var master = sim.GetUnit(caster.OwnerUnitId);
-            var hero = sim.GetHero(master);
+            var hero = sim.GetMasterTargetHero(master);
             var hc = HeraclesCharge.Of(master);
             if (hero == null || hc == null) return 0f;
             return sim.EstimateHitDamage(hero, target, hero.Strength * (hc.StrMultiplier + hc.GrabBonusStrMultiplier), magical: true);

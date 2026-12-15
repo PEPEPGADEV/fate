@@ -110,12 +110,13 @@ namespace Fbt.Core.Tests
             float allyStartHp = ally.Health;
             Run(3.15);
 
-            // At 1800u center: enemy gets FatePig (~1500 raw) + DoomShroom inner (1600 raw); ally gets ONLY FatePig (~1300 raw), not DoomShroom.
+            // At 1800u center: both enemy and nearby ally take FatePig + DoomShroom inner detonations.
             float enemyDamage = enemyStartHp - enemy.Health;
             float allyDamage = allyStartHp - ally.Health;
-            Assert.Greater(enemyDamage, allyDamage + 800f, "Enemy takes both FatePig and DoomShroom detonations while ally avoids DoomShroom");
-            Assert.Greater(allyDamage, 500f, "Ally still takes FatePig friendly-fire blast");
+            Assert.Greater(enemyDamage, 2000f, "Enemy takes both FatePig and DoomShroom detonations");
+            Assert.Greater(allyDamage, 1800f, "Ally also takes both FatePig and DoomShroom friendly-fire blasts");
             Assert.IsTrue(enemy.IsStunned, "Enemy is stunned by explosion");
+            Assert.IsTrue(ally.IsStunned, "Ally is stunned by explosion");
         }
 
         [Test]

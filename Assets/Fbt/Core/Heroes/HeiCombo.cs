@@ -92,7 +92,7 @@ namespace Fbt.Core
         protected internal override bool CanCast(Simulation sim, Unit caster) =>
             !Active
             && (!sim.Rounds.Enabled
-                || ((sim.Rounds.InBuyPhase || sim.Rounds.HasNoBuyPhase)
+                || ((sim.Rounds.InBuyPhase || sim.Rounds.HasNoBuyPhase || (sim.Rounds.Duel.IsFighting && sim.Rounds.Duel.IsDuelist(caster)))
                     && caster.HasItem(ItemId.HeiRelic)
                     && (!UsedThisRound || sim.Wtf || sim.Rounds.HasNoBuyPhase)));
 
@@ -125,6 +125,19 @@ namespace Fbt.Core
             // ForceEndHeroCombos and Master support teleports never extinguish an active Blackout;
             // loadout swaps clear HeiBlackoutModifier via RemovedOnCasterLoadoutChange and fresh-match resets clear all state.
             ActivateBlackout(sim, caster, sandboxDuration: 0f);
+        }
+
+        protected internal override void ApplyCompleteCooldown(Simulation sim, Unit caster)
+        {
+            // In Buy-Phase round matches, the 500 s cooldown begins only after the blackout round ends (OnRoundEnded).
+            if (sim == null || !sim.Rounds.Enabled || sim.Rounds.HasNoBuyPhase)
+                base.ApplyCompleteCooldown(sim, caster);
+        }
+
+        internal override void OnRoundEnded(Simulation sim, Unit caster, int winnerTeam)
+        {
+            if (Active && sim != null && sim.Rounds.Enabled && !sim.Rounds.HasNoBuyPhase && !sim.Wtf)
+                CooldownRemaining = EffectiveCooldown(caster);
         }
 
         internal override void OnRoundReset(Simulation sim, Unit caster) => DeactivateBlackout(sim, caster);
@@ -177,7 +190,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u == null || u.Kind != UnitKind.Hero || u.Team == caster.Team) continue;
+                if (u == null || u.Kind != UnitKind.Hero || u.Team == caster.Team || sim.IsBenchedInDuel(u)) continue;
                 var existing = HeiBlackoutModifier.Of(u, caster);
                 if (existing != null)
                 {

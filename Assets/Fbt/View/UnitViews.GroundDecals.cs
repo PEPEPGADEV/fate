@@ -27,6 +27,7 @@ namespace Fbt.View
             public Color BaseTint;
             public Color GlowTint;
             public bool Dashed;
+            public Texture2D CustomTexture;
         }
 
         static Texture2D groundAoeZoneTex;
@@ -71,7 +72,9 @@ namespace Fbt.View
                 float fade = (1f - t) * (1f - t);
                 float simRadius = Mathf.Lerp(item.StartSimRadius, item.EndSimRadius, easeOut);
                 float diameter = SimRadiusToDecalDiameter(simRadius);
-                var tex = item.Dashed ? groundAoeOuterRingTex : groundAoeRimTex;
+                var tex = item.CustomTexture != null
+                    ? item.CustomTexture
+                    : (item.Dashed ? groundAoeOuterRingTex : groundAoeRimTex);
                 if (tex == null || diameter <= 1e-3f) continue;
 
                 if (item.BaseTint.a > 0.002f)
@@ -261,7 +264,7 @@ namespace Fbt.View
 
         void SpawnTimedAoeRingFlash(int clockUnitId, Vector3 groundCenter, float simRadius, float duration,
             Color baseTint, Color glowTint, bool dashed = false, float endScale = 1.04f, float yawDeg = 0f,
-            float height = DefaultGroundIndicatorHeight)
+            float height = DefaultGroundIndicatorHeight, Texture2D customTexture = null)
         {
             if (simRadius <= 1e-3f || duration <= 1e-4f) return;
             if (timedGroundDecals.Count >= MaxTimedGroundDecals)
@@ -279,6 +282,7 @@ namespace Fbt.View
                 BaseTint = baseTint,
                 GlowTint = glowTint,
                 Dashed = dashed,
+                CustomTexture = customTexture,
             });
         }
 

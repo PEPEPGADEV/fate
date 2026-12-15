@@ -18,6 +18,8 @@ namespace Fbt.Core
         public float ShockRange;
         public float ShockDamage;
         public float ShockStun;
+        public float ShockSlowPercent;
+        public float ShockSlowDuration;
         public float ShockCooldown;
         public float ShockIcd;
         public float TargetIcd;
@@ -73,9 +75,14 @@ namespace Fbt.Core
             float shockDamage,
             float shockStun,
             float shockIcd = 2.0f,
-            float targetIcd = 1.4f)
+            float targetIcd = 1.4f,
+            float shockSlowPercent = 0f,
+            float shockSlowDuration = 0f)
         {
             if (propId < 0 || caster == null || duration <= 0f) return;
+
+            float clampedSlowPct = Math.Clamp(shockSlowPercent, 0f, 99f);
+            float clampedSlowDur = MathF.Max(0f, shockSlowDuration);
 
             for (int i = 0; i < electrifiedProps.Count; i++)
             {
@@ -87,6 +94,8 @@ namespace Fbt.Core
                 existing.ShockRange = MathF.Max(existing.ShockRange, shockRange);
                 existing.ShockDamage = MathF.Max(existing.ShockDamage, shockDamage);
                 existing.ShockStun = MathF.Max(existing.ShockStun, shockStun);
+                existing.ShockSlowPercent = MathF.Max(existing.ShockSlowPercent, clampedSlowPct);
+                existing.ShockSlowDuration = MathF.Max(existing.ShockSlowDuration, clampedSlowDur);
                 existing.ShockIcd = MathF.Max(0.25f, shockIcd);
                 existing.TargetIcd = MathF.Max(0.20f, targetIcd);
                 electrifiedProps[i] = existing;
@@ -105,6 +114,8 @@ namespace Fbt.Core
                 ShockRange = MathF.Max(0f, shockRange),
                 ShockDamage = MathF.Max(0f, shockDamage),
                 ShockStun = MathF.Max(0f, shockStun),
+                ShockSlowPercent = clampedSlowPct,
+                ShockSlowDuration = clampedSlowDur,
                 ShockCooldown = 0f,
                 ShockIcd = MathF.Max(0.25f, shockIcd),
                 TargetIcd = MathF.Max(0.20f, targetIcd),
@@ -202,8 +213,20 @@ namespace Fbt.Core
                                 bool countered = entry.ShockDamage > 0f
                                     ? WasHitCountered(caster, bestEnemy, dealt)
                                     : IsCounterBlocked(caster, bestEnemy);
-                                if (!countered && entry.ShockStun > 0f && bestEnemy.IsAlive && bestEnemy.IsTargetable && !bestEnemy.IsAnchored)
-                                    ApplyModifier<StunModifier>(bestEnemy, caster, entry.ShockStun, isDirect: false);
+                                if (!countered && bestEnemy.IsAlive && bestEnemy.IsTargetable)
+                                {
+                                    if (entry.ShockStun > 0f && !bestEnemy.IsAnchored)
+                                        ApplyModifier<StunModifier>(bestEnemy, caster, entry.ShockStun, isDirect: false);
+                                    if (entry.ShockSlowPercent > 0f && entry.ShockSlowDuration > 0f)
+                                    {
+                                        var slow = ApplyModifier<ElectrifiedPropSlowModifier>(bestEnemy, caster, entry.ShockSlowDuration, isDirect: false);
+                                        if (slow != null)
+                                        {
+                                            slow.TotalDuration = entry.ShockSlowDuration;
+                                            slow.SlowPercent = entry.ShockSlowPercent;
+                                        }
+                                    }
+                                }
                                 EmitEvent(caster.Id, SimEventKind.PropShocked, abilityIndex: entry.PropId, position: propPos, secondaryId: bestEnemy.Id);
                             }
                         }
@@ -274,6 +297,8 @@ namespace Fbt.Core
                 w.Write(e.ShockRange);
                 w.Write(e.ShockDamage);
                 w.Write(e.ShockStun);
+                w.Write(e.ShockSlowPercent);
+                w.Write(e.ShockSlowDuration);
                 w.Write(e.ShockCooldown);
                 w.Write(e.ShockIcd);
                 w.Write(e.TargetIcd);
@@ -302,10 +327,13 @@ namespace Fbt.Core
                 float shockRange = ReadFiniteNonNegative(r, "electrified prop range");
                 float shockDamage = ReadFiniteNonNegative(r, "electrified prop damage");
                 float shockStun = ReadFiniteNonNegative(r, "electrified prop stun");
+                float shockSlowPct = ReadFiniteNonNegative(r, "electrified prop slow pct");
+                float shockSlowDur = ReadFiniteNonNegative(r, "electrified prop slow dur");
                 float shockCd = ReadFiniteNonNegative(r, "electrified prop cooldown");
                 float shockIcd = ReadFiniteNonNegative(r, "electrified prop icd");
                 float targetIcd = ReadFiniteNonNegative(r, "electrified prop target icd");
-                if (propId < 0 || remaining > 120f || shockRange > 2000f || shockStun > 10f)
+                if (propId < 0 || remaining > 120f || shockRange > 2000f || shockStun > 10f
+                    || shockSlowPct > 99f || shockSlowDur > 15f)
                     throw new InvalidDataException("Bad electrified prop entry.");
                 electrifiedProps.Add(new ElectrifiedMapProp
                 {
@@ -316,6 +344,8 @@ namespace Fbt.Core
                     ShockRange = shockRange,
                     ShockDamage = shockDamage,
                     ShockStun = shockStun,
+                    ShockSlowPercent = shockSlowPct,
+                    ShockSlowDuration = shockSlowDur,
                     ShockCooldown = shockCd,
                     ShockIcd = shockIcd,
                     TargetIcd = targetIcd,

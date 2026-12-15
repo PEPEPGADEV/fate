@@ -31,6 +31,8 @@ namespace Fbt.View
             public ElectricQuadSlot GroundArc;
             public float Phase;
             public float BarePalmRecoverRemaining;
+            public float AirDropSlamPoseRemaining;
+            public float AirDropHandGlowRemaining;
         }
 
         sealed class HeiTDetonationBurst
@@ -97,6 +99,8 @@ namespace Fbt.View
             StopHeiTContactLoopFx(rig);
             DisableHeiTContactSlots(rig);
             rig.BarePalmRecoverRemaining = 0f;
+            rig.AirDropSlamPoseRemaining = 0f;
+            rig.AirDropHandGlowRemaining = 0f;
         }
 
         static void StopHeiTContactLoopFx(HeiTContactRig rig)
@@ -149,14 +153,18 @@ namespace Fbt.View
 
         static bool IsHeiTUsingBarePalm(HeiLoadoutView hv, Unit unit)
         {
+            if (unit == null || !unit.IsAlive) return false;
+            if (HeiW.Of(unit) is HeiW w && w.AirTDropActive) return true;
+            if (hv?.TouchRig != null && (hv.TouchRig.AirDropHandGlowRemaining > 0f || hv.TouchRig.BarePalmRecoverRemaining > 0f))
+                return true;
             var t = HeiT.Of(unit);
-            if (t == null || unit == null || !unit.IsAlive) return false;
+            if (t == null) return false;
             if (t.Holding || unit.Casting == t) return true;
             if (unit.Dash != null && unit.Dash.AbilityIndex >= 0
                 && unit.Dash.AbilityIndex < unit.Abilities.Count
                 && unit.Abilities[unit.Dash.AbilityIndex] == t)
                 return true;
-            return hv?.TouchRig != null && hv.TouchRig.BarePalmRecoverRemaining > 0f;
+            return false;
         }
 
         void StartHeiTCloseCastClip(Entry e, Unit unit, HeiT t)
@@ -199,6 +207,39 @@ namespace Fbt.View
                 {
                     hv.TouchRig.BarePalmRecoverRemaining = Mathf.Max(0f, hv.TouchRig.BarePalmRecoverRemaining - scaledDt);
                 }
+            }
+
+            if (hv.TouchRig != null && hv.TouchRig.AirDropSlamPoseRemaining > 0f)
+            {
+                bool movedOrActed = unit.Casting != null || unit.Dash != null || unit.IsStunned
+                    || (unit.MoveTarget.HasValue && unit.LockRemaining <= 0.01f);
+                if (movedOrActed)
+                    hv.TouchRig.AirDropSlamPoseRemaining = 0f;
+                else
+                    hv.TouchRig.AirDropSlamPoseRemaining = Mathf.Max(0f, hv.TouchRig.AirDropSlamPoseRemaining - scaledDt);
+            }
+            if (hv.TouchRig != null && hv.TouchRig.AirDropHandGlowRemaining > 0f)
+                hv.TouchRig.AirDropHandGlowRemaining = Mathf.Max(0f, hv.TouchRig.AirDropHandGlowRemaining - scaledDt);
+
+            // Charged contractor Fresnel rim on Hei's coat & shoulders during airborne W+T windup, plunge, and palm-slam impact!
+            var airW = HeiW.Of(unit);
+            bool airDropCharging = !hidden && airW != null && airW.AirTDropActive;
+            float postGlowFrac = hv.TouchRig != null ? Mathf.Clamp01(hv.TouchRig.AirDropHandGlowRemaining / 0.42f) : 0f;
+            if (!hidden && (airDropCharging || postGlowFrac > 0.02f) && e.Renderers != null && e.Renderers.Length > 0)
+            {
+                float chargeAlpha = airDropCharging
+                    ? (airW.IsAirTDropWindup
+                        ? Mathf.Lerp(0.45f, 0.96f, 1f - Mathf.Clamp01(airW.AirTDropWindupRemaining / HeiTalents.AirTDropWindupDuration))
+                        : 1.00f)
+                    : postGlowFrac * 0.85f;
+                statusDrawList.Add(new HoverOutlineRenderFeature.StatusDrawEntry
+                {
+                    Renderers = e.Renderers,
+                    Skip = e.Ring,
+                    Fill = new Color(0.14f, 0.68f, 1.00f, chargeAlpha * 0.16f),
+                    Rim = new Color(0.44f, 0.94f, 1.00f, chargeAlpha),
+                    RimPower = 2.15f,
+                });
             }
 
             if (unit.Casting == t && t.CastIsCloseRange)
@@ -373,12 +414,18 @@ namespace Fbt.View
         void UpdateHeiTContactFx(HeiLoadoutView hv, Entry e, Unit unit, bool hidden)
         {
             var t = HeiT.Of(unit);
+            var w = HeiW.Of(unit);
             bool holding = !hidden && unit != null && unit.IsAlive && t != null && t.Holding;
             bool lunging = !hidden && unit != null && unit.IsAlive && t != null
                 && (unit.Casting == t || (unit.Dash != null && unit.Dash.AbilityIndex >= 0
                     && unit.Dash.AbilityIndex < unit.Abilities.Count && unit.Abilities[unit.Dash.AbilityIndex] == t));
+            bool airDropActive = !hidden && unit != null && unit.IsAlive && w != null && w.AirTDropActive;
+            float airDropPostGlow = !hidden && unit != null && unit.IsAlive && hv?.TouchRig != null
+                ? Mathf.Clamp01(hv.TouchRig.AirDropHandGlowRemaining / 0.42f)
+                : 0f;
+            bool airDropPalm = !holding && !lunging && (airDropActive || airDropPostGlow > 0.02f);
 
-            if (!holding && !lunging)
+            if (!holding && !lunging && !airDropPalm)
             {
                 var curRig = hv?.TouchRig;
                 if (curRig != null)
@@ -401,6 +448,91 @@ namespace Fbt.View
             Vector3 fwd = e.Transform.forward;
             float progress = holding ? t.HoldProgress : 0.22f;
             bool conductive = holding && t.Conductive;
+
+            if (airDropPalm)
+            {
+                float power;
+                bool plunging = airDropActive && w.IsAirTDropPlunging;
+                if (airDropActive && w.IsAirTDropWindup)
+                {
+                    float u = 1f - Mathf.Clamp01(w.AirTDropWindupRemaining / Mathf.Max(0.02f, HeiTalents.AirTDropWindupDuration));
+                    power = Mathf.Lerp(0.55f, 1.15f, u);
+                }
+                else if (plunging)
+                {
+                    power = 1.30f;
+                }
+                else
+                {
+                    power = airDropPostGlow * 1.15f;
+                }
+
+                float orbScale = Mathf.Lerp(0.14f, 0.38f, Mathf.Clamp01(power / 1.30f));
+                if (rig.PalmCoreFx == null || !rig.PalmCoreFx.IsAlive)
+                {
+                    var fx = VfxPlayer.Play(AbilityVisual.HeiTPalmOrbFx, handPos, e.Transform.rotation);
+                    if (fx != null)
+                    {
+                        fx.SetSequence(0);
+                        fx.SetUniformScale(orbScale);
+                        fx.BindClock(unit.Id, 2.05f);
+                    }
+                    rig.PalmCoreFx = fx;
+                }
+                else
+                {
+                    rig.PalmCoreFx.SetControlPoint(0, handPos, e.Transform.rotation);
+                    rig.PalmCoreFx.SetUniformScale(orbScale);
+                }
+
+                if (rig.Root == null) return;
+                if (!rig.Root.activeSelf) rig.Root.SetActive(true);
+
+                Camera camAir = Camera.main;
+                Vector3 camPosAir = camAir != null ? camAir.transform.position : handPos + new Vector3(0f, 12f, -10f);
+                Quaternion camRotAir = camAir != null ? camAir.transform.rotation : Quaternion.Euler(50f, 0f, 0f);
+                int airStep = Mathf.FloorToInt(rig.Phase * 30f);
+                float airFlicker = 0.84f + 0.16f * Mathf.Abs(Mathf.Sin(rig.Phase * 48f));
+                float spinAir = (airStep * 83) % 360;
+
+                // Blazing bare-palm starburst & corona + forearm surge arc!
+                PlaceElectricCard(rig.PalmSpark, handPos, 0.92f * power, camPosAir, camRotAir, spinAir, pullTowardCam: 0.24f);
+                ApplyElectricBlock(rig.PalmSpark, 2f, 2f, airStep & 3, (airStep & 1) != 0, 2.35f * power * airFlicker, HeiTConductiveOuter, HeiTConductiveCore);
+
+                PlaceElectricCard(rig.PalmCoronaA, handPos, 1.24f * power, camPosAir, camRotAir, -spinAir * 0.7f, pullTowardCam: 0.20f);
+                ApplyElectricBlock(rig.PalmCoronaA, 4f, 4f, (airStep * 3) & 15, (airStep & 2) != 0, 1.75f * power, HeiTConductiveOuter, HeiTConductiveCore);
+
+                PlaceElectricRibbon(rig.ArcA, armOrigin, handPos, 0.42f * power, camPosAir, pullTowardCam: 0.20f, lengthPad: 1.22f);
+                ApplyElectricBlock(rig.ArcA, 2f, 4f, (airStep * 5) & 7, (airStep & 1) != 0, 2.05f * power, HeiTConductiveOuter, HeiTConductiveCore);
+
+                if (plunging)
+                {
+                    // Vertical skyward lightning wake streaming up behind Hei's plummeting charged fist!
+                    Vector3 skyWake = handPos + Vector3.up * 4.4f + new Vector3(Mathf.Sin(airStep * 2.7f) * 0.35f, 0f, Mathf.Cos(airStep * 3.1f) * 0.35f);
+                    PlaceElectricRibbon(rig.GroundArc, handPos, skyWake, 0.62f, camPosAir, pullTowardCam: 0.22f, lengthPad: 1.10f);
+                    ApplyElectricBlock(rig.GroundArc, 2f, 4f, (airStep * 3 + 2) & 7, (airStep & 1) == 0, 2.20f * airFlicker, HeiTConductiveOuter, HeiTConductiveCore);
+                    if (rig.ArcB?.Renderer != null) rig.ArcB.Renderer.enabled = false;
+                }
+                else if (!airDropActive && airDropPostGlow > 0.05f)
+                {
+                    // Residual ground discharge arcs crackling outward from Hei's planted palm!
+                    float ang = (airStep * 57) * Mathf.Deg2Rad;
+                    Vector3 dirA = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+                    Vector3 dirB = new Vector3(-dirA.z, 0f, dirA.x);
+                    Vector3 groundPalm = new Vector3(handPos.x, e.Transform.position.y + 0.14f, handPos.z);
+                    PlaceElectricRibbon(rig.GroundArc, groundPalm, groundPalm + dirA * (2.6f * (1.2f - airDropPostGlow * 0.4f)), 0.38f * airDropPostGlow, camPosAir, pullTowardCam: 0.18f, lengthPad: 1.15f);
+                    ApplyElectricBlock(rig.GroundArc, 2f, 4f, (airStep * 3 + 1) & 7, (airStep & 1) != 0, 1.95f * airDropPostGlow, HeiTConductiveOuter, HeiTConductiveCore);
+                    PlaceElectricRibbon(rig.ArcB, groundPalm, groundPalm - dirB * (2.2f * (1.2f - airDropPostGlow * 0.4f)), 0.34f * airDropPostGlow, camPosAir, pullTowardCam: 0.18f, lengthPad: 1.15f);
+                    ApplyElectricBlock(rig.ArcB, 2f, 4f, (airStep * 5 + 4) & 7, (airStep & 1) == 0, 1.75f * airDropPostGlow, HeiElecBoltOuter, HeiTConductiveCore);
+                }
+                else
+                {
+                    if (rig.ArcB?.Renderer != null) rig.ArcB.Renderer.enabled = false;
+                    if (rig.GroundArc?.Renderer != null) rig.GroundArc.Renderer.enabled = false;
+                }
+                if (rig.PalmCoronaB?.Renderer != null) rig.PalmCoronaB.Renderer.enabled = false;
+                return;
+            }
 
             // Anchor the palm core orb directly on Hei's cocked right bare hand throughout spell_1 windup.
             float coreScale = holding

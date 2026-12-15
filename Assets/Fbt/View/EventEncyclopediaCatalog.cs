@@ -1,0 +1,801 @@
+using System.Collections.Generic;
+using Fbt.Core;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace Fbt.View
+{
+    /// <summary>
+    /// Shared illustrated catalog of Match Events (used by both the start-of-event pause briefing
+    /// <see cref="EventBriefingPanel"/> and the top-left <see cref="EventEncyclopediaPanel"/>).
+    /// Add future round events here once so briefing, encyclopedia, and F10 testing stay in sync.
+    /// </summary>
+    public static class EventEncyclopediaCatalog
+    {
+        public sealed class PictureTile
+        {
+            public string IconPath;
+            public string Title;
+            public string TagBadge;
+            public string PriceBadge;
+            public string Details;
+            public Color AccentColor;
+        }
+
+        public sealed class StageCard
+        {
+            public string StepBadge;
+            public string Title;
+            public string IconPath;
+            public string BannerPath;
+            public string Summary;
+            public string[] KeyChips;
+            public string[] Bullets;
+            public PictureTile[] Tiles;
+            public string CalloutBadge;
+            public string CalloutText;
+            public Color AccentColor;
+            public bool FullWidth;
+        }
+
+        public sealed class RoundEventEntry
+        {
+            public RoundEventId Id;
+            public int TriggerRound;
+            public string TriggerRoundLabel;
+            public string ShortTitle;
+            public string Title;
+            public string Eyebrow;
+            public string Tagline;
+            public string RewardBadge;
+            public string[] RewardChips;
+            public string[] TimelineSteps;
+            public string HeroIconPath;
+            public string BannerPath;
+            public StageCard[] Stages;
+        }
+
+        static readonly Dictionary<string, Texture2D> IconCache = new Dictionary<string, Texture2D>(16);
+
+        public static readonly RoundEventEntry[] Entries =
+        {
+            new RoundEventEntry
+            {
+                Id = RoundEventId.Round8Duel,
+                TriggerRound = DuelState.EventRound,
+                TriggerRoundLabel = "РАУНДЫ 8 И 16",
+                ShortTitle = "Дуэль 1×1",
+                Title = "ПЕЩЕРНАЯ ДУЭЛЬ 1×1",
+                Eyebrow = "ИВЕНТ 8-ГО И 16-ГО РАУНДОВ · ПОЕДИНОК ЧЕМПИОНОВ",
+                Tagline = "Команды выбирают по одному Слуге для дуэли 1 на 1 в подземной пещере. Союзники наблюдают с трибуны, поддерживают бойца своими Мастерами и заключают сделки в лавке Свина.",
+                RewardBadge = "НАГРАДА: +1 ЖЁЛТЫЙ ТАЛАНТ ПОБЕДИВШЕМУ ДУЭЛЯНТУ · +1 ОЧКО КОМАНДЕ",
+                RewardChips = new[]
+                {
+                    "★ +1 ЖЁЛТЫЙ ТАЛАНТ ПОБЕДИВШЕМУ ДУЭЛЯНТУ",
+                    "⚑ +1 ОЧКО КОМАНДЕ",
+                },
+                TimelineSteps = new[]
+                {
+                    "1. ВЫБОР · 30 С",
+                    "2. ИНТРО · 5 С",
+                    "3. БОЙ 1×1 · КРУГ ЧЕРЕЗ 10 С",
+                },
+                HeroIconPath = "Hud/len_passive",
+                BannerPath = "Hud/duel_pig_sign",
+                Stages = new[]
+                {
+                    new StageCard
+                    {
+                        StepBadge = "ЭТАП 1 · 30 С",
+                        Title = "Комната ожидания и Печать входа",
+                        IconPath = "Hud/grail_replenishment",
+                        Summary = "Обе команды попадают в пещерные залы с полным доступом к магазину базы и прямому Чёрному рынку.",
+                        Bullets = new[]
+                        {
+                            "Встаньте на светящуюся печать входа, чтобы выйти на бой (иначе выбирается случайный Слуга команды).",
+                            "До старта боя способности, атаки, предметы и Мастера отключены — можно только ходить и закупаться.",
+                            "Игрокам с Мастером Кирицугу во время выбора открыт прямой Чёрный рынок без ставок (без Контракта, Стража реакции и красного пула).",
+                            "После выбора дуэлянты переносятся на арену: 5 с задержка с барьером, Конями и ударом Ассасина.",
+                        },
+                        AccentColor = HudTheme.Mana,
+                    },
+                    new StageCard
+                    {
+                        StepBadge = "ЭТАП 2 · БОЙ 1×1",
+                        Title = "Арена и захват круга",
+                        IconPath = "Hud/cmd_seal_4",
+                        Summary = "Просторный пещерный овал без проходов — одолейте вражеского дуэлянта или захватите центр.",
+                        Bullets = new[]
+                        {
+                            "Центральный круг захвата (радиус 700) открывается спустя 10 с после старта боя.",
+                            "У собственного Мастера дуэлянта заблокированы Q/W/E/D, но разрешены F и R (повторная R «Снежная буря» Лен и Меч Зельретча Тосаки в дуэли отключены).",
+                            "Дуэлянт может применять комбо G; союзник во время 3 с врыва комбо G использовать не может, а его смерть не завершает дуэль.",
+                        },
+                        AccentColor = HudTheme.Crimson,
+                    },
+                    new StageCard
+                    {
+                        StepBadge = "ПОДДЕРЖКА КОМАНДЫ",
+                        Title = "Мастера союзников из пещеры",
+                        IconPath = "Hud/cmd_seal_1",
+                        Summary = "Союзники наблюдают за ареной и направляют печати и умения своих Мастеров прямо на вашего дуэлянта.",
+                        KeyChips = new[]
+                        {
+                            "Q/W/E/D — 1 РАЗ ЗА БОЙ",
+                            "БЛОК СОЮЗНЫМ МАСТЕРАМ — 1 С",
+                            "F / R ДУЭЛЯНТА — ДОСТУПНЫ",
+                        },
+                        Bullets = new[]
+                        {
+                            "Обычные печати Q/W/E/D союзных Мастеров бесплатны, без стандартного КД и доступны по 1 разу за бой каждому союзному Мастеру (исходные КД и мана сохраняются на следующий раунд).",
+                            "Любое применение союзного Мастера вешает 1 с перезарядку на остальных союзных Мастеров, чтобы избежать случайных накладок.",
+                        },
+                        AccentColor = HudTheme.Health,
+                        FullWidth = true,
+                    },
+                    new StageCard
+                    {
+                        StepBadge = "ЛАВКА СВИНА",
+                        Title = "«БОЛЬШИЕ ВЫИГРЫШИ»",
+                        IconPath = "Hud/item_fate_pig",
+                        BannerPath = "Hud/duel_pig_sign",
+                        Summary = "Нажмите на лавку Свина в пещере или плашку сверху HUD во время выбора, чтобы купить усиления, кабачков, помидоры или сделать ставку ×2:",
+                        Tiles = new[]
+                        {
+                            new PictureTile
+                            {
+                                IconPath = "wc3/bq-8",
+                                Title = "Конь-мотиватор",
+                                TagBadge = "БАФФ · 1 НА КОМАНДУ",
+                                PriceBadge = "10 000 з.",
+                                Details = "Перед стартом появляется конь с пальцем вверх: +15 ко всем характеристикам вашего дуэлянта на 60 с (нельзя развеять).",
+                                AccentColor = HudTheme.Gold,
+                            },
+                            new PictureTile
+                            {
+                                IconPath = "wc3/bq-2",
+                                Title = "Конь-дизреспект",
+                                TagBadge = "ДЕБАФФ · 1 НА КОМАНДУ",
+                                PriceBadge = "10 000 з.",
+                                Details = "Перед стартом появляется конь перед врагом с пальцем вниз: −15 ко всем характеристикам врага на 60 с (нельзя развеять).",
+                                AccentColor = new Color(0.95f, 0.44f, 0.46f, 1f),
+                            },
+                            new PictureTile
+                            {
+                                IconPath = "Hud/duel_assassin_icon",
+                                Title = "Специально обученный ассасин",
+                                TagBadge = "АУКЦИОН · ПЕРЕКУП +25%",
+                                PriceBadge = "5 000+ з.",
+                                Details = "В начале задержки бьёт врага со спины: −100 скорости и вижен на 30 с (нельзя развеять). Перекуп без возврата; при ≤5 с добавляет +3 с к таймеру.",
+                                AccentColor = new Color(1.00f, 0.42f, 0.34f, 1f),
+                            },
+                            new PictureTile
+                            {
+                                IconPath = "Hud/item_duel_tag_in",
+                                Title = "Билет врыва на арену",
+                                TagBadge = "ПРЕДМЕТ · СОЮЗНИК",
+                                PriceBadge = "7 500 з.",
+                                Details = "Мгновенно переносит союзника к своему дуэлянту на 3 с (без G-комбо); вешает 15 с КД копиям у союзников (врагам КД не даёт).",
+                                AccentColor = new Color(0.98f, 0.64f, 0.24f, 1f),
+                            },
+                            new PictureTile
+                            {
+                                IconPath = "Hud/duel_squash_rain",
+                                Title = "Кабачковый дождь",
+                                TagBadge = "ПРЕДМЕТ · 1 НА КОМАНДУ",
+                                PriceBadge = "20 000 з.",
+                                Details = "Одноразовый предмет боя: 15 с с потолка пещеры сразу падают кабачки с тряской камеры; не наносят урона союзникам.",
+                                AccentColor = new Color(0.56f, 0.94f, 0.36f, 1f),
+                            },
+                            new PictureTile
+                            {
+                                IconPath = "Hud/duel_squash_squad",
+                                Title = "Кабачковая братва",
+                                TagBadge = "АВТО-БАФФ · 1 НА КОМАНДУ",
+                                PriceBadge = "20 000 з.",
+                                Details = "Автоматически срабатывает на старте боя: вокруг круга захвата появляются 8 союзных кабачков на 30 с для охраны зоны.",
+                                AccentColor = new Color(0.32f, 0.88f, 0.62f, 1f),
+                            },
+                            new PictureTile
+                            {
+                                IconPath = "Hud/item_duel_tomato",
+                                Title = "Помидоры с трибуны",
+                                TagBadge = "ФАН · 1 РАЗ НА ИГРОКА · ×10 ШТ.",
+                                PriceBadge = "500 з.",
+                                Details = "Даёт 10 помидоров: бросайте их с трибуны на арену во время боя. Чисто визуальный фан — без урона, эффектов и клэшей.",
+                                AccentColor = new Color(0.96f, 0.32f, 0.26f, 1f),
+                            },
+                        },
+                        CalloutBadge = "ТОТАЛИЗАТОР ×2",
+                        CalloutText = "Каждый игрок может поставить своё золото на Синих или Красных во время выбора — при победе выбранной стороны выплата ×2, при ничьей полный возврат ставки.",
+                        AccentColor = HudTheme.Gold,
+                        FullWidth = true,
+                    },
+                },
+            },
+        };
+
+        public static RoundEventEntry Find(RoundEventId id)
+        {
+            for (int i = 0; i < Entries.Length; i++)
+                if (Entries[i].Id == id) return Entries[i];
+            return Entries.Length > 0 ? Entries[0] : null;
+        }
+
+        public static Texture2D LoadTexture(string resourcesPath)
+        {
+            if (string.IsNullOrEmpty(resourcesPath)) return null;
+            if (IconCache.TryGetValue(resourcesPath, out var cached) && cached != null)
+                return cached;
+            var loaded = Resources.Load<Texture2D>(resourcesPath);
+            IconCache[resourcesPath] = loaded;
+            return loaded;
+        }
+
+        /// <summary>
+        /// Builds the rich illustrated event story body (hero header, quick-scan timeline,
+        /// paired stage cards, and 2-column showcase tiles) shared identically between
+        /// <see cref="EventBriefingPanel"/> and <see cref="EventEncyclopediaPanel"/>.
+        /// </summary>
+        public static VisualElement BuildEventStoryView(RoundEventEntry entry)
+        {
+            var container = new VisualElement();
+            container.style.flexDirection = FlexDirection.Column;
+            container.style.flexShrink = 0;
+            if (entry == null) return container;
+
+            container.Add(BuildHeroHeader(entry));
+
+            if (entry.TimelineSteps != null && entry.TimelineSteps.Length > 0)
+                container.Add(BuildTimelineRibbon(entry.TimelineSteps));
+
+            var pendingRow = new List<VisualElement>(2);
+
+            void FlushPendingRow()
+            {
+                if (pendingRow.Count == 0) return;
+                if (pendingRow.Count == 1)
+                {
+                    pendingRow[0].style.width = Length.Percent(100);
+                    container.Add(pendingRow[0]);
+                }
+                else
+                {
+                    var row = new VisualElement();
+                    row.style.flexDirection = FlexDirection.Row;
+                    row.style.alignItems = Align.Stretch;
+                    row.style.justifyContent = Justify.SpaceBetween;
+                    row.style.flexShrink = 0;
+                    for (int k = 0; k < pendingRow.Count; k++)
+                    {
+                        pendingRow[k].style.width = Length.Percent(49.2f);
+                        pendingRow[k].style.minWidth = 0;
+                        row.Add(pendingRow[k]);
+                    }
+                    container.Add(row);
+                }
+                pendingRow.Clear();
+            }
+
+            for (int i = 0; i < entry.Stages.Length; i++)
+            {
+                var stage = entry.Stages[i];
+                bool fullWidth = stage.FullWidth || (stage.Tiles != null && stage.Tiles.Length > 0);
+                var card = BuildStageCard(stage);
+                if (fullWidth)
+                {
+                    FlushPendingRow();
+                    card.style.width = Length.Percent(100);
+                    container.Add(card);
+                }
+                else
+                {
+                    pendingRow.Add(card);
+                    if (pendingRow.Count == 2)
+                        FlushPendingRow();
+                }
+            }
+            FlushPendingRow();
+
+            return container;
+        }
+
+        static VisualElement BuildHeroHeader(RoundEventEntry entry)
+        {
+            var heroBox = new VisualElement();
+            heroBox.style.flexShrink = 0;
+            heroBox.style.paddingLeft = 16;
+            heroBox.style.paddingRight = 16;
+            heroBox.style.paddingTop = 14;
+            heroBox.style.paddingBottom = 13;
+            heroBox.style.marginBottom = 10;
+            heroBox.style.backgroundColor = HudTheme.PanelSoft;
+            HudChrome.Radius(heroBox, 9);
+            heroBox.style.borderTopWidth = 2;
+            heroBox.style.borderLeftWidth = 1;
+            heroBox.style.borderRightWidth = 1;
+            heroBox.style.borderBottomWidth = 1;
+            heroBox.style.borderTopColor = HudTheme.Gold;
+            var edge = new Color(HudTheme.GoldLine.r, HudTheme.GoldLine.g, HudTheme.GoldLine.b, 0.50f);
+            heroBox.style.borderLeftColor = edge;
+            heroBox.style.borderRightColor = edge;
+            heroBox.style.borderBottomColor = edge;
+
+            var heroRow = new VisualElement();
+            heroRow.style.flexDirection = FlexDirection.Row;
+            heroRow.style.alignItems = Align.Center;
+
+            var heroTex = LoadTexture(entry.HeroIconPath);
+            if (heroTex != null)
+            {
+                var emblem = new VisualElement();
+                emblem.style.width = 64;
+                emblem.style.height = 64;
+                emblem.style.marginRight = 14;
+                emblem.style.flexShrink = 0;
+                emblem.style.backgroundColor = HudTheme.Ink;
+                HudChrome.Border(emblem, 2, HudTheme.Gold, 8);
+                emblem.style.backgroundImage = new StyleBackground(heroTex);
+                emblem.style.backgroundSize = new BackgroundSize(BackgroundSizeType.Cover);
+                heroRow.Add(emblem);
+            }
+
+            var textCol = new VisualElement();
+            textCol.style.flexGrow = 1;
+            textCol.style.flexShrink = 1;
+            textCol.style.minWidth = 0;
+
+            var eyebrow = new Label(entry.Eyebrow);
+            eyebrow.style.fontSize = 10.5f;
+            eyebrow.style.letterSpacing = 1.1f;
+            eyebrow.style.unityFontStyleAndWeight = FontStyle.Bold;
+            eyebrow.style.color = HudTheme.Gold;
+            eyebrow.style.whiteSpace = WhiteSpace.Normal;
+            eyebrow.style.marginBottom = 2;
+
+            var title = new Label(entry.Title);
+            title.style.fontSize = 22;
+            title.style.letterSpacing = 0.5f;
+            title.style.unityFontStyleAndWeight = FontStyle.Bold;
+            title.style.color = HudTheme.Text;
+            title.style.whiteSpace = WhiteSpace.Normal;
+            title.style.marginBottom = 4;
+
+            var tagline = new Label(entry.Tagline);
+            tagline.style.fontSize = 12;
+            tagline.style.color = HudTheme.Steel;
+            tagline.style.whiteSpace = WhiteSpace.Normal;
+
+            textCol.Add(eyebrow);
+            textCol.Add(title);
+            textCol.Add(tagline);
+            heroRow.Add(textCol);
+            heroBox.Add(heroRow);
+
+            if (entry.RewardChips != null && entry.RewardChips.Length > 0)
+            {
+                var chipsRow = new VisualElement();
+                chipsRow.style.flexDirection = FlexDirection.Row;
+                chipsRow.style.flexWrap = Wrap.Wrap;
+                chipsRow.style.marginTop = 10;
+                chipsRow.style.paddingTop = 9;
+                chipsRow.style.borderTopWidth = 1;
+                chipsRow.style.borderTopColor = new Color(HudTheme.LineStrong.r, HudTheme.LineStrong.g, HudTheme.LineStrong.b, 0.55f);
+
+                for (int i = 0; i < entry.RewardChips.Length; i++)
+                {
+                    bool primary = i == 0;
+                    var chip = BuildPill(
+                        entry.RewardChips[i],
+                        primary ? HudTheme.GoldBright : HudTheme.ManaSoft,
+                        primary ? new Color(0.24f, 0.18f, 0.06f, 0.96f) : new Color(0.10f, 0.18f, 0.32f, 0.92f),
+                        primary ? new Color(HudTheme.Gold.r, HudTheme.Gold.g, HudTheme.Gold.b, 0.72f) : new Color(HudTheme.Mana.r, HudTheme.Mana.g, HudTheme.Mana.b, 0.55f),
+                        fontSize: 11f);
+                    chip.style.marginRight = 8;
+                    chip.style.marginBottom = 2;
+                    chipsRow.Add(chip);
+                }
+                heroBox.Add(chipsRow);
+            }
+            else if (!string.IsNullOrEmpty(entry.RewardBadge))
+            {
+                var reward = BuildPill(
+                    entry.RewardBadge,
+                    HudTheme.GoldBright,
+                    new Color(0.24f, 0.18f, 0.06f, 0.96f),
+                    new Color(HudTheme.Gold.r, HudTheme.Gold.g, HudTheme.Gold.b, 0.65f),
+                    fontSize: 11f);
+                reward.style.marginTop = 10;
+                heroBox.Add(reward);
+            }
+
+            return heroBox;
+        }
+
+        static VisualElement BuildTimelineRibbon(string[] steps)
+        {
+            var bar = new VisualElement();
+            bar.style.flexDirection = FlexDirection.Row;
+            bar.style.alignItems = Align.Center;
+            bar.style.justifyContent = Justify.SpaceBetween;
+            bar.style.flexShrink = 0;
+            bar.style.marginBottom = 10;
+            bar.style.paddingLeft = 10;
+            bar.style.paddingRight = 10;
+            bar.style.paddingTop = 7;
+            bar.style.paddingBottom = 7;
+            bar.style.backgroundColor = HudTheme.PanelColor;
+            HudChrome.Border(bar, 1, HudTheme.Line, 7);
+
+            for (int i = 0; i < steps.Length; i++)
+            {
+                var stepLbl = new Label(steps[i]);
+                stepLbl.style.flexGrow = 1;
+                stepLbl.style.flexBasis = 0;
+                stepLbl.style.minWidth = 0;
+                stepLbl.style.fontSize = 10.5f;
+                stepLbl.style.letterSpacing = 0.6f;
+                stepLbl.style.unityFontStyleAndWeight = FontStyle.Bold;
+                stepLbl.style.unityTextAlign = TextAnchor.MiddleCenter;
+                stepLbl.style.color = i == 0 ? HudTheme.ManaSoft : i == 1 ? HudTheme.GoldBright : HudTheme.CrimsonSoft;
+                stepLbl.style.whiteSpace = WhiteSpace.Normal;
+                bar.Add(stepLbl);
+
+                if (i < steps.Length - 1)
+                {
+                    var arrow = new Label("›");
+                    arrow.style.fontSize = 15;
+                    arrow.style.unityFontStyleAndWeight = FontStyle.Bold;
+                    arrow.style.color = HudTheme.GoldLine;
+                    arrow.style.marginLeft = 4;
+                    arrow.style.marginRight = 4;
+                    arrow.style.flexShrink = 0;
+                    bar.Add(arrow);
+                }
+            }
+
+            return bar;
+        }
+
+        static VisualElement BuildStageCard(StageCard stage)
+        {
+            var card = new VisualElement();
+            card.style.flexShrink = 0;
+            card.style.minWidth = 0;
+            card.style.marginBottom = 10;
+            card.style.paddingLeft = 14;
+            card.style.paddingRight = 14;
+            card.style.paddingTop = 11;
+            card.style.paddingBottom = 11;
+            card.style.backgroundColor = HudTheme.PanelColor;
+            HudChrome.Radius(card, 8);
+            card.style.borderLeftWidth = 3;
+            card.style.borderRightWidth = 1;
+            card.style.borderTopWidth = 1;
+            card.style.borderBottomWidth = 1;
+            card.style.borderLeftColor = stage.AccentColor;
+            card.style.borderRightColor = HudTheme.Line;
+            card.style.borderTopColor = HudTheme.Line;
+            card.style.borderBottomColor = HudTheme.Line;
+
+            // Stage header row
+            var head = new VisualElement();
+            head.style.flexDirection = FlexDirection.Row;
+            head.style.alignItems = Align.Center;
+            head.style.marginBottom = 8;
+            head.style.paddingBottom = 7;
+            head.style.borderBottomWidth = 1;
+            head.style.borderBottomColor = new Color(HudTheme.Line.r, HudTheme.Line.g, HudTheme.Line.b, 0.85f);
+
+            var iconTex = LoadTexture(stage.IconPath);
+            if (iconTex != null)
+            {
+                var icon = new VisualElement();
+                icon.style.width = 36;
+                icon.style.height = 36;
+                icon.style.marginRight = 10;
+                icon.style.flexShrink = 0;
+                icon.style.backgroundColor = HudTheme.Ink;
+                HudChrome.Border(icon, 1, new Color(stage.AccentColor.r, stage.AccentColor.g, stage.AccentColor.b, 0.55f), 6);
+                icon.style.backgroundImage = new StyleBackground(iconTex);
+                icon.style.backgroundSize = new BackgroundSize(BackgroundSizeType.Contain);
+                head.Add(icon);
+            }
+
+            var headText = new VisualElement();
+            headText.style.flexGrow = 1;
+            headText.style.flexShrink = 1;
+            headText.style.minWidth = 0;
+
+            var badge = new Label(stage.StepBadge);
+            badge.style.fontSize = 9.5f;
+            badge.style.letterSpacing = 0.9f;
+            badge.style.unityFontStyleAndWeight = FontStyle.Bold;
+            badge.style.color = stage.AccentColor;
+            badge.style.whiteSpace = WhiteSpace.Normal;
+
+            var title = new Label(stage.Title);
+            title.style.fontSize = 14.5f;
+            title.style.unityFontStyleAndWeight = FontStyle.Bold;
+            title.style.color = HudTheme.Text;
+            title.style.whiteSpace = WhiteSpace.Normal;
+
+            headText.Add(badge);
+            headText.Add(title);
+            head.Add(headText);
+
+            if (!string.IsNullOrEmpty(stage.BannerPath))
+            {
+                var bannerTex = LoadTexture(stage.BannerPath);
+                if (bannerTex != null)
+                {
+                    var banner = new VisualElement();
+                    banner.style.width = 168;
+                    banner.style.height = 42;
+                    banner.style.marginLeft = 10;
+                    banner.style.flexShrink = 0;
+                    HudChrome.Radius(banner, 5);
+                    banner.style.backgroundImage = new StyleBackground(bannerTex);
+                    banner.style.backgroundSize = new BackgroundSize(BackgroundSizeType.Contain);
+                    head.Add(banner);
+                }
+            }
+            card.Add(head);
+
+            if (stage.KeyChips != null && stage.KeyChips.Length > 0)
+            {
+                var chipsRow = new VisualElement();
+                chipsRow.style.flexDirection = FlexDirection.Row;
+                chipsRow.style.flexWrap = Wrap.Wrap;
+                chipsRow.style.marginBottom = 7;
+                for (int k = 0; k < stage.KeyChips.Length; k++)
+                {
+                    var chip = BuildPill(
+                        stage.KeyChips[k],
+                        HudTheme.Lighten(stage.AccentColor, 0.35f),
+                        new Color(stage.AccentColor.r * 0.18f, stage.AccentColor.g * 0.18f, stage.AccentColor.b * 0.18f, 0.92f),
+                        new Color(stage.AccentColor.r, stage.AccentColor.g, stage.AccentColor.b, 0.45f),
+                        fontSize: 10f);
+                    chip.style.marginRight = 6;
+                    chip.style.marginBottom = 4;
+                    chipsRow.Add(chip);
+                }
+                card.Add(chipsRow);
+            }
+
+            if (!string.IsNullOrEmpty(stage.Summary))
+            {
+                var sum = new Label(stage.Summary);
+                sum.style.fontSize = 11.5f;
+                sum.style.color = HudTheme.Muted;
+                sum.style.whiteSpace = WhiteSpace.Normal;
+                sum.style.marginBottom = 7;
+                card.Add(sum);
+            }
+
+            if (stage.Bullets != null && stage.Bullets.Length > 0)
+            {
+                for (int b = 0; b < stage.Bullets.Length; b++)
+                {
+                    var bRow = new VisualElement();
+                    bRow.style.flexDirection = FlexDirection.Row;
+                    bRow.style.alignItems = Align.FlexStart;
+                    bRow.style.marginBottom = b < stage.Bullets.Length - 1 ? 5 : 0;
+
+                    var dot = new VisualElement();
+                    dot.style.width = 5;
+                    dot.style.height = 5;
+                    dot.style.marginTop = 6;
+                    dot.style.marginRight = 8;
+                    dot.style.flexShrink = 0;
+                    HudChrome.Radius(dot, 3);
+                    dot.style.backgroundColor = stage.AccentColor;
+
+                    var line = new Label(stage.Bullets[b]);
+                    line.style.flexGrow = 1;
+                    line.style.flexShrink = 1;
+                    line.style.minWidth = 0;
+                    line.style.fontSize = 11.5f;
+                    line.style.color = HudTheme.Text;
+                    line.style.whiteSpace = WhiteSpace.Normal;
+
+                    bRow.Add(dot);
+                    bRow.Add(line);
+                    card.Add(bRow);
+                }
+            }
+
+            // 2-column grid for PictureTiles (never squeezes N tiles into one cramped horizontal row!).
+            if (stage.Tiles != null && stage.Tiles.Length > 0)
+            {
+                var grid = new VisualElement();
+                grid.style.flexDirection = FlexDirection.Column;
+                grid.style.marginTop = 2;
+
+                for (int t = 0; t < stage.Tiles.Length; t += 2)
+                {
+                    bool hasPair = t + 1 < stage.Tiles.Length;
+                    bool isLastRow = t + 2 >= stage.Tiles.Length;
+                    var row = new VisualElement();
+                    row.style.flexDirection = FlexDirection.Row;
+                    row.style.alignItems = Align.Stretch;
+                    row.style.justifyContent = Justify.SpaceBetween;
+                    if (!isLastRow) row.style.marginBottom = 8;
+
+                    var leftTile = BuildPictureTile(stage.Tiles[t]);
+                    leftTile.style.width = hasPair ? Length.Percent(49.3f) : Length.Percent(100);
+                    row.Add(leftTile);
+
+                    if (hasPair)
+                    {
+                        var rightTile = BuildPictureTile(stage.Tiles[t + 1]);
+                        rightTile.style.width = Length.Percent(49.3f);
+                        row.Add(rightTile);
+                    }
+
+                    grid.Add(row);
+                }
+                card.Add(grid);
+            }
+
+            if (!string.IsNullOrEmpty(stage.CalloutText))
+            {
+                var callout = new VisualElement();
+                callout.style.flexDirection = FlexDirection.Row;
+                callout.style.alignItems = Align.Center;
+                callout.style.marginTop = 10;
+                callout.style.paddingLeft = 11;
+                callout.style.paddingRight = 11;
+                callout.style.paddingTop = 8;
+                callout.style.paddingBottom = 8;
+                callout.style.backgroundColor = new Color(0.16f, 0.13f, 0.08f, 0.94f);
+                HudChrome.Border(callout, 1, new Color(HudTheme.Gold.r, HudTheme.Gold.g, HudTheme.Gold.b, 0.50f), 6);
+
+                if (!string.IsNullOrEmpty(stage.CalloutBadge))
+                {
+                    var badgeLbl = BuildPill(
+                        stage.CalloutBadge,
+                        HudTheme.GoldBright,
+                        new Color(0.30f, 0.21f, 0.06f, 0.98f),
+                        new Color(HudTheme.Gold.r, HudTheme.Gold.g, HudTheme.Gold.b, 0.80f),
+                        fontSize: 10f);
+                    badgeLbl.style.marginRight = 10;
+                    badgeLbl.style.flexShrink = 0;
+                    callout.Add(badgeLbl);
+                }
+
+                var txt = new Label(stage.CalloutText);
+                txt.style.flexGrow = 1;
+                txt.style.flexShrink = 1;
+                txt.style.minWidth = 0;
+                txt.style.fontSize = 11.5f;
+                txt.style.color = HudTheme.Text;
+                txt.style.whiteSpace = WhiteSpace.Normal;
+                callout.Add(txt);
+
+                card.Add(callout);
+            }
+
+            return card;
+        }
+
+        static VisualElement BuildPictureTile(PictureTile tile)
+        {
+            var box = new VisualElement();
+            box.style.flexDirection = FlexDirection.Row;
+            box.style.alignItems = Align.FlexStart;
+            box.style.minWidth = 0;
+            box.style.paddingLeft = 10;
+            box.style.paddingRight = 11;
+            box.style.paddingTop = 9;
+            box.style.paddingBottom = 9;
+            box.style.backgroundColor = HudTheme.PanelSoft;
+            HudChrome.Radius(box, 7);
+            box.style.borderLeftWidth = 3;
+            box.style.borderRightWidth = 1;
+            box.style.borderTopWidth = 1;
+            box.style.borderBottomWidth = 1;
+            box.style.borderLeftColor = tile.AccentColor;
+            box.style.borderRightColor = HudTheme.Line;
+            box.style.borderTopColor = HudTheme.Line;
+            box.style.borderBottomColor = HudTheme.Line;
+
+            var tTex = LoadTexture(tile.IconPath);
+            var iconFrame = new VisualElement();
+            iconFrame.style.width = 48;
+            iconFrame.style.height = 48;
+            iconFrame.style.marginRight = 10;
+            iconFrame.style.flexShrink = 0;
+            iconFrame.style.paddingLeft = 2;
+            iconFrame.style.paddingRight = 2;
+            iconFrame.style.paddingTop = 2;
+            iconFrame.style.paddingBottom = 2;
+            iconFrame.style.backgroundColor = HudTheme.Ink;
+            HudChrome.Border(iconFrame, 1, new Color(tile.AccentColor.r, tile.AccentColor.g, tile.AccentColor.b, 0.55f), 6);
+            if (tTex != null)
+            {
+                var img = new VisualElement();
+                img.style.width = Length.Percent(100);
+                img.style.height = Length.Percent(100);
+                HudChrome.Radius(img, 4);
+                img.style.backgroundImage = new StyleBackground(tTex);
+                img.style.backgroundSize = new BackgroundSize(BackgroundSizeType.Contain);
+                iconFrame.Add(img);
+            }
+            box.Add(iconFrame);
+
+            var content = new VisualElement();
+            content.style.flexDirection = FlexDirection.Column;
+            content.style.flexGrow = 1;
+            content.style.flexShrink = 1;
+            content.style.minWidth = 0;
+
+            var topRow = new VisualElement();
+            topRow.style.flexDirection = FlexDirection.Row;
+            topRow.style.alignItems = Align.Center;
+            topRow.style.justifyContent = Justify.SpaceBetween;
+            topRow.style.marginBottom = 2;
+
+            var nameLbl = new Label(tile.Title);
+            nameLbl.style.flexGrow = 1;
+            nameLbl.style.flexShrink = 1;
+            nameLbl.style.minWidth = 0;
+            nameLbl.style.marginRight = 6;
+            nameLbl.style.fontSize = 12.5f;
+            nameLbl.style.unityFontStyleAndWeight = FontStyle.Bold;
+            nameLbl.style.color = HudTheme.Text;
+            nameLbl.style.whiteSpace = WhiteSpace.Normal;
+            topRow.Add(nameLbl);
+
+            if (!string.IsNullOrEmpty(tile.PriceBadge))
+            {
+                var pricePill = BuildPill(
+                    tile.PriceBadge,
+                    HudTheme.Lighten(tile.AccentColor, 0.25f),
+                    new Color(tile.AccentColor.r * 0.16f, tile.AccentColor.g * 0.16f, tile.AccentColor.b * 0.16f, 0.96f),
+                    new Color(tile.AccentColor.r, tile.AccentColor.g, tile.AccentColor.b, 0.60f),
+                    fontSize: 10.5f);
+                pricePill.style.flexShrink = 0;
+                topRow.Add(pricePill);
+            }
+            content.Add(topRow);
+
+            if (!string.IsNullOrEmpty(tile.TagBadge))
+            {
+                var tagLbl = new Label(tile.TagBadge);
+                tagLbl.style.fontSize = 9.5f;
+                tagLbl.style.letterSpacing = 0.5f;
+                tagLbl.style.unityFontStyleAndWeight = FontStyle.Bold;
+                tagLbl.style.color = new Color(tile.AccentColor.r, tile.AccentColor.g, tile.AccentColor.b, 0.90f);
+                tagLbl.style.whiteSpace = WhiteSpace.Normal;
+                tagLbl.style.marginBottom = 3;
+                content.Add(tagLbl);
+            }
+
+            var descLbl = new Label(tile.Details);
+            descLbl.style.fontSize = 11f;
+            descLbl.style.color = HudTheme.Steel;
+            descLbl.style.whiteSpace = WhiteSpace.Normal;
+            content.Add(descLbl);
+
+            box.Add(content);
+            return box;
+        }
+
+        static Label BuildPill(string text, Color fg, Color bg, Color border, float fontSize)
+        {
+            var lbl = new Label(text);
+            lbl.style.fontSize = fontSize;
+            lbl.style.unityFontStyleAndWeight = FontStyle.Bold;
+            lbl.style.color = fg;
+            lbl.style.backgroundColor = bg;
+            lbl.style.whiteSpace = WhiteSpace.NoWrap;
+            lbl.style.paddingLeft = 7;
+            lbl.style.paddingRight = 7;
+            lbl.style.paddingTop = 2;
+            lbl.style.paddingBottom = 2;
+            HudChrome.Border(lbl, 1, border, 4);
+            return lbl;
+        }
+    }
+}

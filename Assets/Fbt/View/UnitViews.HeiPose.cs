@@ -405,9 +405,9 @@ namespace Fbt.View
                         && unit.Dash.AbilityIndex < unit.Abilities.Count && unit.Abilities[unit.Dash.AbilityIndex] == htCoat)
                         targetCoatWind = Mathf.Max(targetCoatWind, 0.88f);
                 }
-                if (HeiR.Of(unit) is HeiR hrEnter && hrEnter.ShadowEntering)
+                if (unit.Casting is HeiR hrEnter && (hrEnter.CastFromW || hrEnter.IsShadowEntering(unit)))
                 {
-                    targetCoatWind = Mathf.Max(targetCoatWind, hrEnter.ShadowFromW ? 0.98f : 0.85f);
+                    targetCoatWind = Mathf.Max(targetCoatWind, 0.98f);
                     SyncHeiShadowEnterClip(e, unit, hrEnter);
                 }
             }
@@ -936,8 +936,90 @@ namespace Fbt.View
                 }
             }
 
-            // 7. Red 1 R enter-shadow pose (ground crouch-sink vs weightless mid-air W dissolve).
+            // 7. Red 1 airborne W -> R suspended cast & 4+ ground shadow-infiltration sink pose.
             ApplyHeiShadowEnterPose(rig, e.CurrentUnit, rRight, rUp);
+
+            // 8. Yellow 3 airborne W + T charged-palm slam pose (mid-air cock-back -> plunging fist -> palm slammed into ground!).
+            ApplyHeiAirTDropPose(rig, hv, e.CurrentUnit, w, root, rFwd, rRight, rUp);
+        }
+
+        static void ApplyHeiAirTDropPose(
+            HeiPoseRig rig, HeiLoadoutView hv, Unit unit, HeiW w, Transform root, Vector3 rFwd, Vector3 rRight, Vector3 rUp)
+        {
+            if (rig == null || unit == null || !unit.IsAlive || root == null) return;
+
+            if (w != null && w.IsAirTDropWindup)
+            {
+                float u = 1f - Mathf.Clamp01(w.AirTDropWindupRemaining / Mathf.Max(0.02f, HeiTalents.AirTDropWindupDuration));
+                float weight = SmoothStep01(u / 0.45f);
+                RotateBoneInWorldAxis(rig.Spine1, rRight, -18f * weight);
+                RotateBoneInWorldAxis(rig.Spine1, rUp, 26f * weight);
+                RotateBoneInWorldAxis(rig.Head, rUp, -18f * weight);
+                RotateBoneInWorldAxis(rig.Head, rRight, 14f * weight);
+
+                Vector3 chest = rig.Spine1 != null ? rig.Spine1.position : root.position + rUp * 1.22f;
+                if (rig.RUpperArm != null && rig.RForearm != null && rig.RHand != null)
+                {
+                    Vector3 cockTarget = chest + rUp * 0.62f + rRight * 0.30f - rFwd * 0.20f;
+                    SolveHeiTwoBoneArmIK(rig.RUpperArm, rig.RForearm, rig.RForeTwist, rig.RHand,
+                        cockTarget, rRight * 0.7f - rFwd * 0.5f + rUp * 0.2f, weight);
+                }
+                if (rig.LUpperArm != null && rig.LForearm != null && rig.LHand != null)
+                {
+                    Vector3 braceTarget = chest + rFwd * 0.36f - rRight * 0.34f - rUp * 0.16f;
+                    SolveHeiTwoBoneArmIK(rig.LUpperArm, rig.LForearm, rig.LForeTwist, rig.LHand,
+                        braceTarget, -rRight * 0.6f - rUp * 0.5f, weight * 0.85f);
+                }
+                return;
+            }
+
+            if (w != null && w.IsAirTDropPlunging)
+            {
+                RotateBoneInWorldAxis(rig.Spine1, rRight, 20f);
+                RotateBoneInWorldAxis(rig.Spine1, rUp, -14f);
+                Vector3 chest = rig.Spine1 != null ? rig.Spine1.position : root.position + rUp * 1.22f;
+                if (rig.RUpperArm != null && rig.RForearm != null && rig.RHand != null)
+                {
+                    Vector3 strikeDown = chest + rFwd * 0.38f + rRight * 0.12f - rUp * 0.56f;
+                    SolveHeiTwoBoneArmIK(rig.RUpperArm, rig.RForearm, rig.RForeTwist, rig.RHand,
+                        strikeDown, rRight * 0.65f + rUp * 0.45f - rFwd * 0.3f, 0.96f);
+                }
+                if (rig.LUpperArm != null && rig.LForearm != null && rig.LHand != null)
+                {
+                    Vector3 trailBack = chest - rFwd * 0.36f - rRight * 0.32f + rUp * 0.32f;
+                    SolveHeiTwoBoneArmIK(rig.LUpperArm, rig.LForearm, rig.LForeTwist, rig.LHand,
+                        trailBack, -rRight * 0.5f + rUp * 0.6f, 0.85f);
+                }
+                return;
+            }
+
+            float slamRem = hv?.TouchRig != null ? hv.TouchRig.AirDropSlamPoseRemaining : 0f;
+            if (slamRem > 0.005f)
+            {
+                const float total = 0.46f;
+                float u = Mathf.Clamp01(slamRem / total);
+                float weight = SmoothStep01(u / 0.45f);
+                RotateBoneInWorldAxis(rig.Spine1, rRight, 26f * weight);
+                RotateBoneInWorldAxis(rig.Spine1, rUp, -16f * weight);
+                RotateBoneInWorldAxis(rig.Head, rRight, -18f * weight);
+                if (rig.CoatBackRoot != null)
+                    RotateBoneInWorldAxis(rig.CoatBackRoot, rRight, -28f * weight);
+
+                Vector3 chest = rig.Spine1 != null ? rig.Spine1.position : root.position + rUp * 1.05f;
+                if (rig.RUpperArm != null && rig.RForearm != null && rig.RHand != null)
+                {
+                    // Drive Hei's bare electrified right palm straight into the asphalt right in front of him!
+                    Vector3 palmGround = root.position + rFwd * 0.44f + rRight * 0.15f + rUp * 0.08f;
+                    SolveHeiTwoBoneArmIK(rig.RUpperArm, rig.RForearm, rig.RForeTwist, rig.RHand,
+                        palmGround, rRight * 0.55f + rUp * 0.70f - rFwd * 0.25f, weight);
+                }
+                if (rig.LUpperArm != null && rig.LForearm != null && rig.LHand != null)
+                {
+                    Vector3 balanceBack = chest - rFwd * 0.38f - rRight * 0.38f + rUp * 0.16f;
+                    SolveHeiTwoBoneArmIK(rig.LUpperArm, rig.LForearm, rig.LForeTwist, rig.LHand,
+                        balanceBack, -rRight * 0.6f + rUp * 0.5f, weight * 0.85f);
+                }
+            }
         }
 
         static Vector3 ResolveHeiAirQAim3D(UnitViews owner, Entry e, HeiPoseRig rig, Vector3 shoulderPos, Vector3 flatAim, Vector3 rUp, bool inFlight)
@@ -1337,6 +1419,7 @@ namespace Fbt.View
                 return true;
             }
             if (!w.IsDiving && w.DaggerDiveActive) return false;
+            if (w.IsAirTDropWindup) return false;
             float aboveGround = drawnWorld != null ? drawnWorld.UnitHeight(unit) : 0f;
             bool airSlam = w.State == HeiGrappleState.AirSlamDive;
             bool descending = w.State == HeiGrappleState.Diving || airSlam

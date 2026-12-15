@@ -224,7 +224,8 @@ namespace Fbt.Core
                     return false;
                 }
                 sim.ElectrifyMapProp(propId, caster, q.PropElectrifyDuration, q.PropShockRange,
-                    q.RawPropShockDamage(caster), q.PropShockStun);
+                    q.RawPropShockDamage(caster), q.PropShockStun,
+                    shockSlowPercent: q.PropShockSlowPercent, shockSlowDuration: q.PropShockSlowDuration);
                 q.RecastRemaining = MathF.Max(q.RecastRemaining, TowMinRemaining);
 
                 var dirToProp = Simulation.SafeDirection(caster.Position, towedPos, caster.Facing, out _);
@@ -637,7 +638,8 @@ namespace Fbt.Core
                 }
 
                 sim.ElectrifyMapProp(propId, caster, q.PropElectrifyDuration, q.PropShockRange,
-                    q.RawPropShockDamage(caster), q.PropShockStun);
+                    q.RawPropShockDamage(caster), q.PropShockStun,
+                    shockSlowPercent: q.PropShockSlowPercent, shockSlowDuration: q.PropShockSlowDuration);
             }
         }
 
