@@ -170,14 +170,47 @@ namespace Fbt.Core
         public static bool TryDecompress(byte[] src, int srcOffset, int srcLength, out byte[] output)
         {
             output = null;
-            if (src == null || srcOffset < 0 || srcLength < 5 || srcOffset + srcLength > src.Length)
-                return false;
-
-            int expectedLen = BinaryPrimitives.ReadInt32LittleEndian(src.AsSpan(srcOffset, 4));
-            if (expectedLen < 8 || expectedLen > MaxUncompressedBytes)
+            if (!TryReadUncompressedLength(src, srcOffset, srcLength, out int expectedLen))
                 return false;
 
             var dst = new byte[expectedLen];
+            if (!TryDecompressCore(src, srcOffset, srcLength, dst, expectedLen))
+                return false;
+            output = dst;
+            return true;
+        }
+
+        /// <summary>
+        /// Safely decompresses a length-prefixed LZ4 block into a caller-owned reusable <paramref name="buffer"/>,
+        /// growing it only when smaller than the uncompressed payload.
+        /// </summary>
+        internal static bool TryDecompressInto(byte[] src, int srcOffset, int srcLength, ref byte[] buffer, out int outputLength)
+        {
+            outputLength = 0;
+            if (!TryReadUncompressedLength(src, srcOffset, srcLength, out int expectedLen))
+                return false;
+
+            if (buffer == null || buffer.Length < expectedLen)
+                buffer = new byte[Math.Max(expectedLen, buffer != null ? buffer.Length * 2 : 2048)];
+
+            if (!TryDecompressCore(src, srcOffset, srcLength, buffer, expectedLen))
+                return false;
+            outputLength = expectedLen;
+            return true;
+        }
+
+        static bool TryReadUncompressedLength(byte[] src, int srcOffset, int srcLength, out int expectedLen)
+        {
+            expectedLen = 0;
+            if (src == null || srcOffset < 0 || srcLength < 5 || srcOffset + srcLength > src.Length)
+                return false;
+
+            expectedLen = BinaryPrimitives.ReadInt32LittleEndian(src.AsSpan(srcOffset, 4));
+            return expectedLen >= 8 && expectedLen <= MaxUncompressedBytes;
+        }
+
+        static bool TryDecompressCore(byte[] src, int srcOffset, int srcLength, byte[] dst, int expectedLen)
+        {
             int srcPos = srcOffset + 4;
             int srcEnd = srcOffset + srcLength;
             int dstPos = 0;
@@ -244,9 +277,7 @@ namespace Fbt.Core
                 }
             }
 
-            if (dstPos != expectedLen) return false;
-            output = dst;
-            return true;
+            return dstPos == expectedLen;
         }
 
         static uint ReadUInt32(byte[] buf, int offset) =>

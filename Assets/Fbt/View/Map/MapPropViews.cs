@@ -247,6 +247,23 @@ namespace Fbt.View
             List<HoverOutlineRenderFeature.StatusDrawEntry> statusOut = null,
             List<HoverOutlineRenderFeature.GroundDecalEntry> decalOut = null)
         {
+            int perfTok = PerfSpikeTracker.BeginScope(PerfScope.Map);
+            try { SyncCore(map, ownWorld, ownT, remoteWorld, remoteT, ownUnitId, worldPaused, samplePos, statusOut, decalOut); }
+            finally { PerfSpikeTracker.EndScope(PerfScope.Map, perfTok); }
+        }
+
+        void SyncCore(
+            MapWorld map,
+            Simulation ownWorld,
+            float ownT,
+            Simulation remoteWorld,
+            float remoteT,
+            int ownUnitId,
+            bool worldPaused,
+            ProjectilePosSampler samplePos,
+            List<HoverOutlineRenderFeature.StatusDrawEntry> statusOut,
+            List<HoverOutlineRenderFeature.GroundDecalEntry> decalOut)
+        {
             if (map == null || !map.Nav.IsLoaded || ownWorld == null)
             {
                 if (boundMap != null) Dispose();

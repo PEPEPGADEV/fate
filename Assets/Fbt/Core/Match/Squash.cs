@@ -126,15 +126,13 @@ namespace Fbt.Core
                     for (int i = 0; i < sim.Units.Count; i++)
                     {
                         var u = sim.Units[i];
-                        if (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Decoy) continue;
+                        if (!u.IsAlive || u.Team == squash.Team || (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Decoy)) continue;
+                        float d2 = Vector2.DistanceSquared(u.Position, squash.Position);
+                        if (d2 > detR2 || d2 >= bestD2) continue;
                         if (!sim.CanHitEnemy(squash, u, isDirect: false)) continue;
                         if (!sim.IsVisibleToTeam(u, squash.Team)) continue;
-                        float d2 = Vector2.DistanceSquared(u.Position, squash.Position);
-                        if (d2 <= detR2 && d2 < bestD2)
-                        {
-                            bestD2 = d2;
-                            closest = u;
-                        }
+                        bestD2 = d2;
+                        closest = u;
                     }
 
                     if (closest == null) return;

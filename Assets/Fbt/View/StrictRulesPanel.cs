@@ -61,6 +61,8 @@ namespace Fbt.View
         bool pickerBtnVisible;
         float shownBannerTop = float.NaN, shownPickerBtnTop = float.NaN;
         string shownPickerBtnText;
+        bool shownPickerBtnForNext;
+        int shownPickerBtnRule = int.MinValue, shownPickerBtnSec = int.MinValue;
 
         readonly VisualElement[] ruleCards = new VisualElement[Rules.Length];
         readonly Label[] ruleTitleLabels = new Label[Rules.Length];
@@ -69,6 +71,8 @@ namespace Fbt.View
         Label timeLabel, modalSubtitle;
         Button confirmBtn;
         string shownModalSubtitle, shownConfirmBtnText;
+        bool shownModalForNextRound;
+        int shownModalSubtitleSec = int.MinValue;
 
         VisualElement bannerRoot, bannerStack, faceFrame, goldTrimBar, placard, bannerBadge, violatorIconFrame, progressTrack, progressFill;
         Image faceImage, violatorIconImage;
@@ -82,11 +86,12 @@ namespace Fbt.View
         int shownRuleId = -1, shownWaitSec = -1, shownActivationSec = -1, shownActiveTenths = -1, shownViolatorKind = -1, shownViolatorUnitId = -1;
         string shownViolatorLoadout;
         bool shownIsFriendly, shownInBuyPhase;
-        float shownProgressPct = -1f;
+        float shownProgressFrac = -1f;
 
         float slideProgress, expandProgress, pulseTime;
         float appliedTranslateY = float.NaN, appliedOpacity = float.NaN;
         float appliedFaceW = float.NaN, appliedFaceH = float.NaN, appliedFaceTop = float.NaN, appliedPlacardW = float.NaN;
+        Color appliedRimColor = PurpleBorder, appliedProgressFillColor = PurpleAccent;
 
         public bool IsOpen { get; private set; }
 
@@ -223,15 +228,23 @@ namespace Fbt.View
 
             if (modalSubtitle != null)
             {
-                string text = state.PickingForNextRound
-                    ? NextRoundModalSubtitle
-                    : state.PickWindowRemaining >= 0f
-                        ? $"{DefaultModalSubtitle} · осталось {Mathf.CeilToInt(state.PickWindowRemaining)} с"
-                        : DefaultModalSubtitle;
-                if (!string.Equals(shownModalSubtitle, text, StringComparison.Ordinal))
+                int subtitleSec = !state.PickingForNextRound && state.PickWindowRemaining >= 0f
+                    ? Mathf.CeilToInt(state.PickWindowRemaining)
+                    : -1;
+                if (shownModalForNextRound != state.PickingForNextRound || shownModalSubtitleSec != subtitleSec)
                 {
-                    shownModalSubtitle = text;
-                    modalSubtitle.text = text;
+                    shownModalForNextRound = state.PickingForNextRound;
+                    shownModalSubtitleSec = subtitleSec;
+                    string text = state.PickingForNextRound
+                        ? NextRoundModalSubtitle
+                        : subtitleSec >= 0
+                            ? $"{DefaultModalSubtitle} · осталось {subtitleSec} с"
+                            : DefaultModalSubtitle;
+                    if (!string.Equals(shownModalSubtitle, text, StringComparison.Ordinal))
+                    {
+                        shownModalSubtitle = text;
+                        modalSubtitle.text = text;
+                    }
                 }
             }
 
@@ -262,30 +275,42 @@ namespace Fbt.View
                 pickerBtnWrap.style.top = targetTop;
             }
 
-            string text;
-            if (state.PickingForNextRound)
+            int ruleKey = state.PickingForNextRound
+                ? state.PendingNextRule
+                : (state.SelectedRule > 0 ? 1 : 0);
+            int secKey = state.PickingForNextRound
+                ? state.PendingNextActivationSeconds
+                : (state.PickWindowRemaining >= 0f ? Mathf.CeilToInt(state.PickWindowRemaining) : -1);
+            if (shownPickerBtnForNext != state.PickingForNextRound
+                || shownPickerBtnRule != ruleKey
+                || shownPickerBtnSec != secKey)
             {
-                if (state.PendingNextRule >= 1 && state.PendingNextRule <= Rules.Length)
+                shownPickerBtnForNext = state.PickingForNextRound;
+                shownPickerBtnRule = ruleKey;
+                shownPickerBtnSec = secKey;
+                string text;
+                if (state.PickingForNextRound)
                 {
-                    var opt = GetRuleOption(state.PendingNextRule);
-                    text = $"СЛЕД. РАУНД: {opt.Title.ToUpperInvariant()} ({state.PendingNextActivationSeconds} с)";
+                    if (ruleKey >= 1 && ruleKey <= Rules.Length)
+                    {
+                        var opt = GetRuleOption(ruleKey);
+                        text = $"СЛЕД. РАУНД: {opt.Title.ToUpperInvariant()} ({secKey} с)";
+                    }
+                    else
+                    {
+                        text = "ПРАВИЛО НА СЛЕД. РАУНД";
+                    }
                 }
                 else
                 {
-                    text = "ПРАВИЛО НА СЛЕД. РАУНД";
+                    string baseText = ruleKey > 0 ? "ИЗМЕНИТЬ ПРАВИЛО СРЕДНЕГО" : "ВЫБРАТЬ ПРАВИЛО СРЕДНЕГО";
+                    text = secKey >= 0 ? $"{baseText} ({secKey} с)" : baseText;
                 }
-            }
-            else
-            {
-                string baseText = state.SelectedRule > 0 ? "ИЗМЕНИТЬ ПРАВИЛО СРЕДНЕГО" : "ВЫБРАТЬ ПРАВИЛО СРЕДНЕГО";
-                text = state.PickWindowRemaining >= 0f
-                    ? $"{baseText} ({Mathf.CeilToInt(state.PickWindowRemaining)} с)"
-                    : baseText;
-            }
-            if (!string.Equals(shownPickerBtnText, text, StringComparison.Ordinal))
-            {
-                shownPickerBtnText = text;
-                pickerBtn.text = text;
+                if (!string.Equals(shownPickerBtnText, text, StringComparison.Ordinal))
+                {
+                    shownPickerBtnText = text;
+                    pickerBtn.text = text;
+                }
             }
         }
 
@@ -335,7 +360,7 @@ namespace Fbt.View
             shownMode = mode;
             shownRuleId = shownWaitSec = shownActivationSec = shownActiveTenths = shownViolatorKind = shownViolatorUnitId = -1;
             shownViolatorLoadout = null;
-            shownProgressPct = -1f;
+            shownProgressFrac = -1f;
             HudChrome.SetDisplay(progressTrack, mode == BannerMode.Active);
             if (mode != BannerMode.Violated)
             {
@@ -414,11 +439,11 @@ namespace Fbt.View
                     bannerBadgeLabel.text = $"ОСТАЛОСЬ: {tenths / 10}.{tenths % 10} с";
                 }
 
-                float pct = Mathf.Clamp01(s.ActiveRemaining / (s.ActiveDuration > 0.01f ? s.ActiveDuration : 15f)) * 100f;
-                if (Mathf.Abs(pct - shownProgressPct) > 0.15f)
+                float frac = Mathf.Clamp01(s.ActiveRemaining / (s.ActiveDuration > 0.01f ? s.ActiveDuration : 15f));
+                if (Mathf.Abs(frac - shownProgressFrac) > 0.0015f)
                 {
-                    shownProgressPct = pct;
-                    progressFill.style.width = Length.Percent(pct);
+                    shownProgressFrac = frac;
+                    progressFill.style.scale = new Scale(new Vector2(frac, 1f));
                 }
             }
             else if (mode == BannerMode.Violated)
@@ -484,15 +509,24 @@ namespace Fbt.View
             {
                 float pulse = 0.5f + 0.5f * Mathf.Sin(pulseTime * 6.0f);
                 rim = Color.Lerp(PurpleBorder, PurpleBright, pulse);
-                progressFill.style.backgroundColor = Color.Lerp(PurpleAccent, HudTheme.Hex(0xF078FF), pulse);
+                Color fillCol = Color.Lerp(PurpleAccent, HudTheme.Hex(0xF078FF), pulse);
+                if (appliedProgressFillColor != fillCol)
+                {
+                    appliedProgressFillColor = fillCol;
+                    progressFill.style.backgroundColor = fillCol;
+                }
             }
             else if (mode == BannerMode.Violated)
             {
                 float flash = 0.5f + 0.5f * Mathf.Sin(pulseTime * 14.0f);
                 rim = Color.Lerp(ViolationCrimson, PurpleBright, flash * 0.45f);
             }
-            HudChrome.BorderColor(faceFrame, rim);
-            HudChrome.BorderColor(placard, rim);
+            if (appliedRimColor != rim)
+            {
+                appliedRimColor = rim;
+                HudChrome.BorderColor(faceFrame, rim);
+                HudChrome.BorderColor(placard, rim);
+            }
         }
 
         void SnapHideBanner()
@@ -665,6 +699,7 @@ namespace Fbt.View
 
             progressFill = MakeBox(ignorePick: true);
             progressFill.style.height = progressFill.style.width = Length.Percent(100f);
+            progressFill.style.transformOrigin = new TransformOrigin(0f, Length.Percent(50f));
             progressFill.style.backgroundColor = PurpleAccent;
             progressTrack.Add(progressFill);
             placard.Add(progressTrack);

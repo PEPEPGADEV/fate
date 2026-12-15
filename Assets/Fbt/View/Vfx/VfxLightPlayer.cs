@@ -40,6 +40,8 @@ namespace Fbt.View
         readonly List<PooledLight> pool = new List<PooledLight>(MaxLights);
         readonly List<LightInstance> frameLights = new List<LightInstance>(64);
 
+        internal int ActiveLightCount { get; private set; }
+
         public VfxLightPlayer(Transform parent) => this.parent = parent;
 
         public void Prewarm(int count)
@@ -66,23 +68,23 @@ namespace Fbt.View
         {
             int count = frameLights.Count;
             if (count > MaxLights)
-            {
                 frameLights.Sort(CompareByWeightDescDelegate);
-                count = MaxLights;
-            }
-            while (pool.Count < count) pool.Add(CreateLight(pool.Count));
 
-            for (int i = 0; i < count; i++)
+            int used = 0;
+            for (int i = 0; i < count && used < MaxLights; i++)
             {
                 var inst = frameLights[i];
-                var slot = pool[i];
-                var light = slot.Light;
-                if (light == null) continue;
                 float range = Mathf.Clamp(inst.Range * WorldScale.MetersPerUnit, MinRangeMeters, MaxRangeMeters);
                 // Source 2 deferred light alpha scales up to 20–35 on flashes; softly compress high values so
                 // URP inverse-square point lights match Fuyuki's lighting without clipping bloom to solid white.
                 float compressed = inst.Intensity / (1f + inst.Intensity * 0.06f);
                 float unityIntensity = Mathf.Clamp(0.05f * compressed * range * range, 0f, MaxUnityIntensity);
+                if (unityIntensity <= 1e-4f) continue;
+
+                while (pool.Count <= used) pool.Add(CreateLight(pool.Count));
+                var slot = pool[used++];
+                var light = slot.Light;
+                if (light == null) continue;
 
                 var type = inst.IsSpot ? LightType.Spot : LightType.Point;
                 if (slot.Type != type) { light.type = type; slot.Type = type; }
@@ -134,7 +136,8 @@ namespace Fbt.View
                 if (!slot.Enabled) { light.enabled = true; slot.Enabled = true; }
             }
 
-            for (int i = count; i < pool.Count; i++)
+            ActiveLightCount = used;
+            for (int i = used; i < pool.Count; i++)
             {
                 var slot = pool[i];
                 if (slot.Enabled && slot.Light != null)

@@ -72,6 +72,10 @@ namespace Fbt.Core
         readonly List<PlantedDagger> daggers = new List<PlantedDagger>(8);
         public IReadOnlyList<PlantedDagger> Daggers => daggers;
         int nextDaggerSeq;
+        long lastStaticPropScanTick = long.MinValue;
+        ulong lastStaticPropDaggerHash;
+        int lastStaticPropDynCount = -1;
+        ulong lastStaticPropMaskHash;
 
         public HeiDaggerNetwork()
         {
@@ -856,10 +860,10 @@ namespace Fbt.Core
             if (sim == null || caster == null || sim.Rounds.InBuyPhase || daggers.Count == 0)
                 return;
 
-            ElectrifyConductivePropsFromNetwork(sim, caster);
-
             if (!sim.IsAuthority)
                 return;
+
+            ElectrifyConductivePropsFromNetwork(sim, caster);
 
             float nodeRadiusSq = NodeRadius * NodeRadius;
             if (caster.IsAlive && !caster.IsHiddenFromMap && SelfSurgeCooldown <= 1e-4f && sim.UnitHeight(caster) < 95f
@@ -1002,6 +1006,8 @@ namespace Fbt.Core
             ChargeRestoreRemaining = 0f;
             SelfSurgeCooldown = 0f;
             nextDaggerSeq = 0;
+            lastStaticPropScanTick = long.MinValue;
+            lastStaticPropDynCount = -1;
         }
 
         internal override void ResetSnapshotState()
@@ -1012,6 +1018,8 @@ namespace Fbt.Core
             ClearPendingThrow();
             daggers.Clear();
             nextDaggerSeq = 0;
+            lastStaticPropScanTick = long.MinValue;
+            lastStaticPropDynCount = -1;
         }
 
         internal override void WriteState(BinaryWriter w)
@@ -1144,6 +1152,8 @@ namespace Fbt.Core
             PendingThrowPoint = pendingPoint;
             ThrowSwingRemaining = swingRem;
             nextDaggerSeq = seq;
+            lastStaticPropScanTick = long.MinValue;
+            lastStaticPropDynCount = -1;
         }
     }
 }

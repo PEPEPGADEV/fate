@@ -53,7 +53,15 @@ namespace Fbt.View
         readonly DuelHeaderChrome headerChrome;
         readonly VisualElement alliesContainer, enemiesContainer, bountyPickBanner;
         readonly Label scoreAlly, scoreEnemy, aliveAlly, aliveEnemy, bountyPickText;
+        readonly struct BountyMarkInfo
+        {
+            public readonly bool Claimed;
+            public readonly int Gold;
+            public BountyMarkInfo(bool claimed, int gold) { Claimed = claimed; Gold = gold; }
+        }
+
         readonly List<Card> cards = new List<Card>();
+        readonly Dictionary<int, BountyMarkInfo> bountyMarksByTarget = new Dictionary<int, BountyMarkInfo>(4);
         readonly VisualElement goldPopover;
         readonly Label goldPopoverTitle, goldPopoverMeta;
         readonly Button[] goldPopoverBtns = new Button[4];
@@ -71,6 +79,8 @@ namespace Fbt.View
         int prevMatchSeq = -1;
         int lastRoundNumber = -1;
         string shownBountyBannerText;
+        bool shownBountyBannerExisting, shownBountyBannerBuyPhase;
+        int shownBountyBannerSec = int.MinValue;
 
         static void EnsureBountyTextures()
         {
@@ -179,6 +189,7 @@ namespace Fbt.View
             var ownBounty = FindBountyAbility(own);
             bool ownPickOpen = ownBounty != null && ownBounty.IsBountyPickOpen;
             UpdateBountyPickBanner(world, ownBounty, ownPickOpen);
+            CollectBountyMarks(world, remote, own);
 
             for (int i = 0; i < cards.Count; i++)
             {
@@ -287,7 +298,9 @@ namespace Fbt.View
                 bool canReturnToOwn = isOwn && playerInput != null && playerInput.InspectedUnitId >= 0;
                 HudChrome.SetClass(card.Root, "selectable", canSelect && !dead && (!isOwn || canReturnToOwn));
 
-                bool bountyMarked = FindBountyMarkFor(world, remote, own, unit.Id, out bool bountyClaimed, out int bountyGold);
+                bool bountyMarked = bountyMarksByTarget.TryGetValue(unit.Id, out var bountyMark);
+                bool bountyClaimed = bountyMarked && bountyMark.Claimed;
+                int bountyGold = bountyMarked ? bountyMark.Gold : 0;
                 HudChrome.SetClass(card.Root, "bounty-marked", bountyMarked);
                 HudChrome.SetClass(card.Root, "bounty-claimed", bountyMarked && bountyClaimed);
                 HudChrome.SetClass(card.Root, "bounty-pickable", canPickBounty);
@@ -743,11 +756,10 @@ namespace Fbt.View
             return null;
         }
 
-        static bool FindBountyMarkFor(Simulation world, Simulation remote, Unit own, int targetUnitId, out bool claimed, out int gold)
+        void CollectBountyMarks(Simulation world, Simulation remote, Unit own)
         {
-            claimed = false;
-            gold = 0;
-            if (world == null) return false;
+            bountyMarksByTarget.Clear();
+            if (world == null) return;
             var list = world.Units;
             for (int i = 0; i < list.Count; i++)
             {
@@ -755,12 +767,11 @@ namespace Fbt.View
                 if (predicted == null || predicted.Kind != UnitKind.Hero) continue;
                 var drawn = HudChrome.ResolveDrawnUnit(world, remote, own, predicted, out _);
                 var bounty = FindBountyAbility(drawn);
-                if (bounty == null || bounty.BountyTargetUnitId != targetUnitId) continue;
-                claimed = bounty.BountyClaimed;
-                gold = bounty.BountyGoldReward;
-                return true;
+                if (bounty == null) continue;
+                int targetId = bounty.BountyTargetUnitId;
+                if (targetId < 0 || bountyMarksByTarget.ContainsKey(targetId)) continue;
+                bountyMarksByTarget.Add(targetId, new BountyMarkInfo(bounty.BountyClaimed, bounty.BountyGoldReward));
             }
-            return false;
         }
 
         void UpdateBountyPickBanner(Simulation world, IBountyHunterAbility ownBounty, bool show)
@@ -770,13 +781,23 @@ namespace Fbt.View
             if (!show || bountyPickText == null || ownBounty == null) return;
 
             bool hasExisting = ownBounty.BountyTargetUnitId >= 0 && !ownBounty.BountyClaimed;
+            bool inBuyPhase = world != null && world.Rounds.Enabled && world.Rounds.InBuyPhase;
+            int remSec = inBuyPhase ? -1 : Mathf.Max(1, Mathf.CeilToInt(ownBounty.BountyPickRemaining));
+            if (shownBountyBannerExisting == hasExisting
+                && shownBountyBannerBuyPhase == inBuyPhase
+                && shownBountyBannerSec == remSec)
+                return;
+
+            shownBountyBannerExisting = hasExisting;
+            shownBountyBannerBuyPhase = inBuyPhase;
+            shownBountyBannerSec = remSec;
+
             string action = hasExisting
                 ? "Нажмите на портрет другого врага сверху, чтобы сменить цель"
                 : "Нажмите на портрет врага сверху, чтобы назначить награду";
-            string timer = world != null && world.Rounds.Enabled && world.Rounds.InBuyPhase
-                ? "фаза покупок"
-                : $"{Mathf.Max(1, Mathf.CeilToInt(ownBounty.BountyPickRemaining))} с";
-            string text = $"{action} · {timer}";
+            string text = inBuyPhase
+                ? $"{action} · фаза покупок"
+                : $"{action} · {remSec} с";
             if (text != shownBountyBannerText)
             {
                 shownBountyBannerText = text;

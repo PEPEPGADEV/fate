@@ -728,7 +728,9 @@ namespace Fbt.Core
         internal override void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source)
         {
             if (Phase == BrunoArrivederciPhase.None || source == this) return;
-            if (displaced == owner || (displaced != null && displaced.Id == VictimId))
+            var stand = Phase != BrunoArrivederciPhase.Dive ? BrunoStandController.Of(owner)?.GetActiveStand(sim) : null;
+            bool displacedStand = stand != null && displaced == stand && source != BrunoStandCore.Of(stand);
+            if (displaced == owner || displacedStand || (displaced != null && displaced.Id == VictimId))
                 Abort(sim, owner, settleVictim: true);
         }
 

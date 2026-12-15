@@ -361,7 +361,8 @@ namespace Fbt.Core
                 float duration = r.ReadSingle();
                 float traveled = r.ReadSingle();
                 float elapsed = r.ReadSingle();
-                var clock = AttackClock.Read(r, this, nextAttackId);
+                AttackClock existingClock = i < projectiles.Count ? projectiles[i].Clock : null;
+                var clock = AttackClock.ReadInto(r, this, nextAttackId, existingClock);
                 float slowAfter = r.ReadSingle();
                 float slowSpeed = r.ReadSingle();
                 if (!(speed >= 0f) || float.IsInfinity(speed) || !(distance >= 0f) || float.IsInfinity(distance)

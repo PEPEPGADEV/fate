@@ -265,11 +265,13 @@ namespace Fbt.Core
         public float ProjectileSpeedScale(Projectile p)
         {
             if (p == null) return 1f;
+            EnsureAbilityCapabilities();
+            if (!anyProjectileSpeedModifier) return 1f;
             float slowScale = 1f;
             for (int uIdx = 0; uIdx < units.Count; uIdx++)
             {
                 var u = units[uIdx];
-                if (!u.IsAlive || u.ArePassivesDisabled) continue;
+                if (!u.hasProjectileSpeedModifier || !u.IsAlive || u.ArePassivesDisabled) continue;
                 for (int aIdx = 0; aIdx < u.abilities.Count; aIdx++)
                 {
                     float s = u.abilities[aIdx].ModifyProjectileSpeedScale(this, u, p);
@@ -366,10 +368,7 @@ namespace Fbt.Core
                         var srcAb = p.SourceItem == ItemId.None && source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count
                             ? source.abilities[p.AbilityIndex]
                             : null;
-                        Func<int, MapPropKind, bool> propFilter = srcAb != null
-                            ? (pid, kind) => srcAb.ShouldStopProjectileOnProp(this, source, p, pid, kind)
-                            : null;
-                        if (TryFindPropSegmentHit(p.Position, nextPos, Math.Max(16f, p.Params.Radius * 0.5f), propFilter, out propHitId, out propHit, out propNormal))
+                        if (TryFindPropSegmentHitCore(p.Position, nextPos, Math.Max(16f, p.Params.Radius * 0.5f), filter: null, srcAb, source, p, out propHitId, out propHit, out propNormal))
                         {
                             hitProp = true;
                             propDistSq = Vector2.DistanceSquared(p.Position, propHit);
@@ -424,10 +423,12 @@ namespace Fbt.Core
         {
             exitPos = default;
             if (p == null || p.PortalTeleported) return false;
+            EnsureAbilityCapabilities();
+            if (!anyProjectilePortalRedirect) return false;
             for (int u = 0; u < units.Count; u++)
             {
                 var owner = units[u];
-                if (owner == null || !owner.IsAlive || owner.Team != p.Team) continue;
+                if (owner == null || !owner.hasProjectilePortalRedirect || !owner.IsAlive || owner.Team != p.Team) continue;
                 for (int a = 0; a < owner.abilities.Count; a++)
                 {
                     if (owner.abilities[a] is IProjectilePortalRedirectAbility redir
@@ -733,20 +734,21 @@ namespace Fbt.Core
                 for (int i = 0; i < units.Count; i++)
                 {
                     var other = units[i];
-                    bool targetable = other.IsTargetable || (p.Params.CanHitWards && other.Kind == UnitKind.Ward);
-                    if (!other.IsAlive || !targetable || other.Team == p.Team || other.IsComboProtected) continue;
-                    if (other.IsProtected && !(p.Params.BypassInvulnerability && other.Kind == UnitKind.Hero)) continue;
-                    if (!p.Params.DirectOnly && IsDirectOnlyFrom(other, p.Team)) continue;
+                    if (!other.IsAlive || other.Team == p.Team) continue;
                     if (!p.Parried && other.Id == p.SourceId) continue;
                     var at = !p.Parried && source != null ? SeenPosition(source, other) : other.Position;
                     if (DistanceToSegment(at, p.From, p.Position) > queryRadius) continue;
                     if (p.Params.FrontOnly && Vector2.Dot(at - p.From, p.Direction) < 0f) continue;
                     if (p.Params.ForwardRadius >= 0f && !IsInsideProjectileEllipse(p, at)) continue;
+                    if (!CanRehit(p, other.Id)) continue;
+                    bool targetable = other.IsTargetable || (p.Params.CanHitWards && other.Kind == UnitKind.Ward);
+                    if (!targetable || other.IsComboProtected) continue;
+                    if (other.IsProtected && !(p.Params.BypassInvulnerability && other.Kind == UnitKind.Hero)) continue;
+                    if (!p.Params.DirectOnly && IsDirectOnlyFrom(other, p.Team)) continue;
                     if (!p.Parried && p.SourceItem == ItemId.None && source != null
                         && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count
                         && !source.abilities[p.AbilityIndex].CanProjectileHitTarget(this, source, p, other))
                         continue;
-                    if (!CanRehit(p, other.Id)) continue;
                     hitCandidates.Add((other, at));
                 }
                 if (hitCandidates.Count > 1)

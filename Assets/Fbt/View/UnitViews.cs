@@ -535,6 +535,13 @@ namespace Fbt.View
 
         void Update()
         {
+            int perfTok = PerfSpikeTracker.BeginScope(PerfScope.Units);
+            try { UpdateCore(); }
+            finally { PerfSpikeTracker.EndScope(PerfScope.Units, perfTok); }
+        }
+
+        void UpdateCore()
+        {
             if (net == null) return;
             var client = net.Client;
             int activeCount = client != null ? client.World.Units.Count : 0;
@@ -567,6 +574,7 @@ namespace Fbt.View
                 FogOfWarView.Clear();
                 BaseZoneView.HideAll();
                 RinBoundedFieldView.HideAll();
+                indexedEventsWorld = null;
                 Bind(null);
                 ViewClock.GlobalTimeScale = 1f;
                 ViewClock.OwnTimeScale = 1f;
@@ -611,6 +619,7 @@ namespace Fbt.View
 
             bool podiumActive = net.CurrentLobbyPhase == LobbyPhase.InMatch
                 && ((world.Rounds.Enabled && world.Rounds.MatchEnded) || (net.CanPreview && net.PreviewPodium));
+            BuildUnitEventIndex(world);
             for (int i = 0; i < world.Units.Count; i++)
             {
                 var unit = world.Units[i];
@@ -656,6 +665,14 @@ namespace Fbt.View
                 e.CurrentUnit = unit;
                 e.CurrentTimeScale = unit.TimeScale;
                 if (e.ParticleModel != null) e.ParticleModel.UnitTimeScale = unit.TimeScale;
+                int audioPriority = ownHeroUnit ? 32 : 64;
+                if (e.Audio != null && e.Audio.priority != audioPriority) e.Audio.priority = audioPriority;
+                if (e.VoiceAudio != null && e.VoiceAudio.priority != audioPriority) e.VoiceAudio.priority = audioPriority;
+                if (e.ComboMusic != null)
+                {
+                    int musicPriority = e.ComboMusic.spatialBlend < 0.5f ? 32 : 64;
+                    if (e.ComboMusic.priority != musicPriority) e.ComboMusic.priority = musicPriority;
+                }
                 ViewClock.ApplyBulletTimeAudio(e.Audio, e.StrashilkaWaitAudio, e.AudioLowPass, unit.TimeScale);
                 float unitDt = frameDt * unit.TimeScale;
                 if (e.LoadoutView is MasterLoadoutView mv && mv.KiritsuguHideRemaining > 0f)

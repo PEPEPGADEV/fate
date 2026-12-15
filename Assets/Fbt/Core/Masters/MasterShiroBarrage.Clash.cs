@@ -368,6 +368,7 @@ namespace Fbt.Core
             PendingHomingTargetId = homTarget; PendingHomingTimer = homTimer;
             PendingHomingTotal = homTotal; PendingHomingFired = homFired; PendingHomingSeq = homSeq; PendingHomingBaseAngle = homAngle;
             orbitSpawnCooldown = spawnCd; materializingSeq = matSeq;
+            orbitMayBeActive = true;
         }
 
         internal override void ResetSnapshotState()
@@ -376,6 +377,7 @@ namespace Fbt.Core
             PendingHomingTargetId = -1; PendingHomingTimer = 0f; PendingHomingTotal = PendingHomingFired = 0;
             PendingHomingSeq = 0; PendingHomingBaseAngle = 0f; orbitSpawnCooldown = 0f; materializingSeq = 0;
             latchedSwords.Clear(); orbitInterceptors.Clear(); materializingSwords.Clear();
+            orbitMayBeActive = true;
         }
     }
 }

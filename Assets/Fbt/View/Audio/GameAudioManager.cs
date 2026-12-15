@@ -103,6 +103,10 @@ namespace Fbt.View
                 uiClickClip = CreateClickFallback();
                 ownsClickClip = true;
             }
+            else if (uiClickClip.loadType != AudioClipLoadType.Streaming && uiClickClip.loadState == AudioDataLoadState.Unloaded)
+            {
+                uiClickClip.LoadAudioData();
+            }
 
             MusicLibrary.Current.Ensure();
         }

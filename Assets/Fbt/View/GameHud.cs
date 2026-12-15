@@ -86,6 +86,7 @@ namespace Fbt.View
         MatchPodiumOverlay podiumOverlay;
         FirstPersonAimOverlay firstPersonOverlay;
         UnitBars bars;
+        PerfSpikeOverlay perfOverlay;
         MapSky mapSky;
 
         long shownSeconds = -1;
@@ -278,6 +279,7 @@ namespace Fbt.View
                     menu?.Show(false);
                 });
             bars = new UnitBars(root.Q("unit-bars"), root.Q("combat-text"));
+            perfOverlay = new PerfSpikeOverlay(root);
             firstPersonOverlay = new FirstPersonAimOverlay(root);
 
             var topSettings = root.Q<Button>("settings-button");
@@ -704,8 +706,16 @@ namespace Fbt.View
 
         void Update()
         {
+            int perfTok = PerfSpikeTracker.BeginScope(PerfScope.Hud);
+            try { UpdateCore(); }
+            finally { PerfSpikeTracker.EndScope(PerfScope.Hud, perfTok); }
+        }
+
+        void UpdateCore()
+        {
             ConsumedWheelThisFrame = false;
             var kb = Keyboard.current;
+            perfOverlay?.HandleInput(kb, EditingMenuText);
             var mouse = Mouse.current;
             var settings = GameSettings.Current;
             if (kb != null && kb.escapeKey.wasPressedThisFrame && !StartupIntroVideo.IsPlaying)
@@ -1158,23 +1168,34 @@ namespace Fbt.View
 
         void LateUpdate()
         {
-            if (root?.panel == null || bars == null) return;
-            var mainCam = HudChrome.MainCamera;
-            // Always release inactive 3D stages before activating another so camera FOV/pose handoffs never capture an overridden stage camera.
-            bool menuStageActive = menu != null && menu.StageCameraActive;
-            if (!victoryShown) podiumOverlay?.UpdateStage(mainCam, views, false);
-            if (!menuStageActive) menu?.UpdateStage(mainCam);
-            if (menuStageActive) menu?.UpdateStage(mainCam);
-            if (victoryShown) podiumOverlay?.UpdateStage(mainCam, views, true);
-            var world = net != null ? net.Client?.World : null;
-            var remote = net != null ? net.Client?.RemoteWorld : null;
-            var own = world != null ? world.GetUnit(net.Client.OwnUnitId) : null;
-            var controlled = playerInput != null && playerInput.ControllingMaster && own != null ? world.GetMaster(own) ?? own : own;
-            bars.Update(root.panel, world, remote, own, views, controlled, lobbyHidden: menu?.LobbyShown == true || victoryShown);
-            firstPersonOverlay?.RefreshTargetLockProjection(world, views);
-            ProjectWorldOverlays(world, remote, own);
-            pingController?.UpdateAndProject(mainCam, world, remote, own, hideWorld: LobbyBlocking || victoryShown || shownMinimalHud);
-            UpdateScreenFlash();
+            Simulation world = null;
+            bool inLobby = menu?.LobbyShown == true;
+            int perfTok = PerfSpikeTracker.BeginScope(PerfScope.Hud);
+            try
+            {
+                if (root?.panel == null || bars == null) return;
+                var mainCam = HudChrome.MainCamera;
+                // Always release inactive 3D stages before activating another so camera FOV/pose handoffs never capture an overridden stage camera.
+                bool menuStageActive = menu != null && menu.StageCameraActive;
+                if (!victoryShown) podiumOverlay?.UpdateStage(mainCam, views, false);
+                if (!menuStageActive) menu?.UpdateStage(mainCam);
+                if (menuStageActive) menu?.UpdateStage(mainCam);
+                if (victoryShown) podiumOverlay?.UpdateStage(mainCam, views, true);
+                world = net != null ? net.Client?.World : null;
+                var remote = net != null ? net.Client?.RemoteWorld : null;
+                var own = world != null ? world.GetUnit(net.Client.OwnUnitId) : null;
+                var controlled = playerInput != null && playerInput.ControllingMaster && own != null ? world.GetMaster(own) ?? own : own;
+                bars.Update(root.panel, world, remote, own, views, controlled, lobbyHidden: inLobby || victoryShown);
+                firstPersonOverlay?.RefreshTargetLockProjection(world, views);
+                ProjectWorldOverlays(world, remote, own);
+                pingController?.UpdateAndProject(mainCam, world, remote, own, hideWorld: LobbyBlocking || victoryShown || shownMinimalHud);
+                UpdateScreenFlash();
+            }
+            finally
+            {
+                PerfSpikeTracker.EndScope(PerfScope.Hud, perfTok);
+                perfOverlay?.EndFrame(net, world, inLobby);
+            }
         }
     }
 }

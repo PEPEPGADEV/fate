@@ -72,15 +72,29 @@ namespace Fbt.View
             int ownTeam = viewer?.Team ?? -1;
 
             // 1. Static & moved/resting map props.
+            var dyn = world.DynamicProps;
             if (showBatIndicators)
             {
+                bool hasSlotLookup = slotStamp.Length == slots.Length && syncStamp > 0;
                 for (int i = 0; i < slots.Length; i++)
                 {
                     var slot = slots[i];
                     if (slot == null) continue;
                     if (slot.IsProceduralClutter && !clutterVisible) continue;
 
-                    var dp = world.FindDynamicProp(i);
+                    DynamicMapProp dp = null;
+                    if (hasSlotLookup)
+                    {
+                        if (slotStamp[i] == syncStamp)
+                        {
+                            int dynIdx = slotDynIdx[i];
+                            if ((uint)dynIdx < (uint)dyn.Count) dp = dyn[dynIdx];
+                        }
+                    }
+                    else
+                    {
+                        dp = world.FindDynamicProp(i);
+                    }
                     if (dp != null && (dp.State == DynamicPropState.InFlight || dp.State == DynamicPropState.Broken)) continue;
 
                     Num.Vector2 simPos = dp != null ? dp.Position : slot.Def.Position;
@@ -188,7 +202,6 @@ namespace Fbt.View
             }
 
             // 2. Temporary W / R airborne & resting objects (airborne ground shadow ring for everyone + Metal Bat bat-ready indicators).
-            var dyn = world.DynamicProps;
             for (int i = 0; i < dyn.Count; i++)
             {
                 var dp = dyn[i];

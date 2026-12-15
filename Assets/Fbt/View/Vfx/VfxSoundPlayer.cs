@@ -43,6 +43,7 @@ namespace Fbt.View
         sealed class Voice
         {
             public GameObject Host;
+            public Transform Transform;
             public AudioSource Source;
             public AudioLowPassFilter LowPass;
             public SoundKey Key;
@@ -53,6 +54,12 @@ namespace Fbt.View
             public float BaseVolume;
             public float BasePitch;
             public float TimeScale;
+            public Vector3 LastPos;
+            public bool HasPos;
+            public float LastVolume = float.NaN;
+            public float LastPitch = float.NaN;
+            public float LastCutoff = 22000f;
+            public bool LastLowPassEnabled;
         }
 
         readonly struct SoundEntry
@@ -149,7 +156,7 @@ namespace Fbt.View
                 voice.SuppressStop = inst.SuppressStop;
                 voice.BaseVolume = eventVol;
                 voice.Source.clip = clip;
-                voice.Host.transform.position = worldPos;
+                SetVoicePosition(voice, worldPos);
                 ApplyAudioParams(voice, inst.Volume, inst.Pitch, effect.TimeScale);
                 voice.Source.Play();
                 voice.Paused = false;
@@ -159,7 +166,7 @@ namespace Fbt.View
             else
             {
                 voice.SuppressStop = inst.SuppressStop;
-                voice.Host.transform.position = worldPos;
+                SetVoicePosition(voice, worldPos);
                 ApplyAudioParams(voice, inst.Volume, inst.Pitch, effect.TimeScale);
                 if (paused && !voice.Paused) { voice.Source.Pause(); voice.Paused = true; }
                 else if (!paused && voice.Paused) { voice.Source.UnPause(); voice.Paused = false; }
@@ -167,13 +174,47 @@ namespace Fbt.View
             voice.Seen = true;
         }
 
+        static void SetVoicePosition(Voice voice, Vector3 worldPos)
+        {
+            if (voice.HasPos && (voice.LastPos - worldPos).sqrMagnitude <= 1e-6f) return;
+            voice.HasPos = true;
+            voice.LastPos = worldPos;
+            voice.Transform.position = worldPos;
+        }
+
         static void ApplyAudioParams(Voice voice, float particleVolume, float particlePitch, float effectTimeScale)
         {
             voice.BasePitch = particlePitch;
             voice.TimeScale = effectTimeScale;
-            voice.Source.volume = Mathf.Clamp01(particleVolume * voice.BaseVolume) * GameSettings.Current.SfxVolume;
-            ViewClock.ApplyBulletTimeAudio(voice.Source, null, voice.LowPass, effectTimeScale);
-            voice.Source.pitch *= Mathf.Clamp(particlePitch, 0.25f, 3f);
+
+            float vol = Mathf.Clamp01(particleVolume * voice.BaseVolume) * GameSettings.Current.SfxVolume;
+            if (float.IsNaN(voice.LastVolume) || Mathf.Abs(voice.LastVolume - vol) > 1e-3f)
+            {
+                voice.LastVolume = vol;
+                voice.Source.volume = vol;
+            }
+
+            float pitch = ViewClock.EffectiveAudioPitch(effectTimeScale) * Mathf.Clamp(particlePitch, 0.25f, 3f);
+            if (float.IsNaN(voice.LastPitch) || Mathf.Abs(voice.LastPitch - pitch) > 1e-3f)
+            {
+                voice.LastPitch = pitch;
+                voice.Source.pitch = pitch;
+            }
+
+            if (voice.LowPass != null)
+            {
+                float cutoff = ViewClock.EffectiveLowPassCutoff(effectTimeScale, out bool lpActive);
+                if (voice.LastLowPassEnabled != lpActive)
+                {
+                    voice.LastLowPassEnabled = lpActive;
+                    voice.LowPass.enabled = lpActive;
+                }
+                if (lpActive && Mathf.Abs(voice.LastCutoff - cutoff) > 1e-3f)
+                {
+                    voice.LastCutoff = cutoff;
+                    voice.LowPass.cutoffFrequency = cutoff;
+                }
+            }
         }
 
         public void EndFrame(bool paused)
@@ -232,6 +273,7 @@ namespace Fbt.View
             host.transform.SetParent(parent, false);
             var src = host.AddComponent<AudioSource>();
             src.playOnAwake = false;
+            src.priority = 160;
             src.spatialBlend = 1f;
             src.dopplerLevel = 0f;
             src.rolloffMode = AudioRolloffMode.Linear;
@@ -240,7 +282,7 @@ namespace Fbt.View
             var lp = host.AddComponent<AudioLowPassFilter>();
             lp.cutoffFrequency = 22000f;
             lp.enabled = false;
-            return new Voice { Host = host, Source = src, LowPass = lp };
+            return new Voice { Host = host, Transform = host.transform, Source = src, LowPass = lp };
         }
 
         internal static AudioClip ResolveClip(string soundName, out float eventVolume)
@@ -261,9 +303,13 @@ namespace Fbt.View
         static AudioClip LoadClip(string clipPath)
         {
             if (string.IsNullOrEmpty(clipPath)) return null;
-            if (ClipCache.TryGetValue(clipPath, out var cached)) return cached;
-            var clip = Resources.Load<AudioClip>("Audio/" + clipPath);
-            ClipCache[clipPath] = clip;
+            if (!ClipCache.TryGetValue(clipPath, out var clip))
+            {
+                clip = Resources.Load<AudioClip>("Audio/" + clipPath);
+                ClipCache[clipPath] = clip;
+            }
+            if (clip != null && clip.loadType != AudioClipLoadType.Streaming && clip.loadState == AudioDataLoadState.Unloaded)
+                clip.LoadAudioData();
             return clip;
         }
 

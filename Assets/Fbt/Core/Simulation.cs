@@ -29,7 +29,14 @@ namespace Fbt.Core
         MapNavGrid dynamicNav;
         bool dynamicNavActive;
         uint nextEventId = 1;
+        internal int abilityTopologyVersion;
+        int cachedTopologyVersion = -1;
         bool anyUnitHasHeightAbility;
+        bool anyProjectileSpeedModifier;
+        bool anyProjectilePortalRedirect;
+        bool anySpatialBarrier;
+        bool anyVisionIsolation;
+        bool anyInteractivePropBatter;
 
         public IReadOnlyList<SimEvent> Events => events;
         public MapNavGrid Nav
@@ -126,12 +133,11 @@ namespace Fbt.Core
         /// <summary>Recomputes <see cref="GlobalTimeScale"/> and each unit's effective <see cref="Unit.TimeScale"/>.</summary>
         internal void SyncTimeScales()
         {
+            EnsureAbilityCapabilities();
             float global = 1f;
-            bool anyHeight = false;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u.hasHeightAbility) anyHeight = true;
                 if (!u.IsAlive)
                 {
                     u.SetEffectiveTimeScale(u.BaseTimeScale);
@@ -162,7 +168,6 @@ namespace Fbt.Core
                     u.SetEffectiveTimeScale(u.BaseTimeScale * modFactor);
                 }
             }
-            anyUnitHasHeightAbility = anyHeight;
             float globalScale = Math.Max(0.0001f, global);
             GlobalTimeScale = globalScale;
             if (globalScale != 1f)
@@ -181,12 +186,37 @@ namespace Fbt.Core
             }
         }
 
+        void EnsureAbilityCapabilities()
+        {
+            if (cachedTopologyVersion != abilityTopologyVersion)
+                RefreshCachedFlags();
+        }
+
         void RefreshCachedFlags()
         {
             bool anyHeight = false;
+            bool anyProjSpeed = false;
+            bool anyPortalRedirect = false;
+            bool anyBarrier = false;
+            bool anyVisIso = false;
+            bool anyPropClutter = false;
             for (int i = 0; i < units.Count; i++)
-                if (units[i].hasHeightAbility) { anyHeight = true; break; }
+            {
+                var u = units[i];
+                if (u.hasHeightAbility) anyHeight = true;
+                if (u.hasProjectileSpeedModifier) anyProjSpeed = true;
+                if (u.hasProjectilePortalRedirect) anyPortalRedirect = true;
+                if (u.hasSpatialBarrier) anyBarrier = true;
+                if (u.hasVisionIsolation) anyVisIso = true;
+                if (u.hasPropClutterAbility) anyPropClutter = true;
+            }
             anyUnitHasHeightAbility = anyHeight;
+            anyProjectileSpeedModifier = anyProjSpeed;
+            anyProjectilePortalRedirect = anyPortalRedirect;
+            anySpatialBarrier = anyBarrier;
+            anyVisionIsolation = anyVisIso;
+            anyInteractivePropBatter = anyPropClutter;
+            cachedTopologyVersion = abilityTopologyVersion;
         }
 
         static IGlobalTimeSlowModifier FindGlobalTimeSlow(Unit unit)
@@ -223,10 +253,11 @@ namespace Fbt.Core
 
         public Unit Spawn(int team, Vector2 position, float maxHealth, float moveSpeed, string loadout = null)
         {
-            var unit = new Unit(units.Count, team, position, maxHealth, moveSpeed, loadout);
+            var unit = new Unit(units.Count, team, position, maxHealth, moveSpeed, loadout) { ownerSim = this };
             units.Add(unit);
             Loadouts.Apply(unit);
-            if (unit.hasHeightAbility) anyUnitHasHeightAbility = true;
+            abilityTopologyVersion++;
+            RefreshCachedFlags();
             return unit;
         }
 
@@ -346,9 +377,12 @@ namespace Fbt.Core
 
         void ResolveSpatialBarriers()
         {
+            EnsureAbilityCapabilities();
+            if (!anySpatialBarrier) return;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
+                if (!u.hasSpatialBarrier) continue;
                 for (int a = 0; a < u.abilities.Count; a++)
                 {
                     if (u.abilities[a] is ISpatialBarrierAbility barrier)

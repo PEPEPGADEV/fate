@@ -163,7 +163,7 @@ namespace Fbt.View
             {
                 string path = defaultIkkiFolder && !name.Contains("/") ? "Audio/Ikki/" + name : "Audio/" + name;
                 clip = Resources.Load<AudioClip>(path);
-                if (clip != null && clip.loadState == AudioDataLoadState.Unloaded)
+                if (clip != null && clip.loadType != AudioClipLoadType.Streaming && clip.loadState == AudioDataLoadState.Unloaded)
                     clip.LoadAudioData();
                 soundClips[name] = clip;
                 if (clip == null && defaultIkkiFolder) Debug.LogWarning($"Missing ability audio: {name}");
@@ -171,9 +171,10 @@ namespace Fbt.View
             return clip;
         }
 
-        internal static AudioSource ConfigureAudioSource(AudioSource source, bool spatial, float minDist = 12f, float maxDist = 95f)
+        internal static AudioSource ConfigureAudioSource(AudioSource source, bool spatial, float minDist = 12f, float maxDist = 95f, int priority = -1)
         {
             source.playOnAwake = false;
+            if (priority >= 0) source.priority = priority;
             source.spatialBlend = spatial ? 1f : 0f;
             source.dopplerLevel = 0f;
             if (spatial)
@@ -185,8 +186,8 @@ namespace Fbt.View
             return source;
         }
 
-        internal static AudioSource AddAudioSource(GameObject host, bool spatial, float minDist = 12f, float maxDist = 95f) =>
-            ConfigureAudioSource(host.AddComponent<AudioSource>(), spatial, minDist, maxDist);
+        internal static AudioSource AddAudioSource(GameObject host, bool spatial, float minDist = 12f, float maxDist = 95f, int priority = 64) =>
+            ConfigureAudioSource(host.AddComponent<AudioSource>(), spatial, minDist, maxDist, priority);
 
         static IUnitLoadoutView CreateLoadoutView(string loadout) => loadout switch
         {
@@ -261,7 +262,7 @@ namespace Fbt.View
         {
             var voiceGo = new GameObject("Positional ability sound");
             voiceGo.transform.SetParent(transform);
-            var source = AddAudioSource(voiceGo, spatial: true);
+            var source = AddAudioSource(voiceGo, spatial: true, priority: 140);
             var lowPass = voiceGo.AddComponent<AudioLowPassFilter>();
             lowPass.cutoffFrequency = 22000f;
             lowPass.lowpassResonanceQ = 1.15f;

@@ -22,6 +22,12 @@ namespace Fbt.View
         const float RevealRate = 16f;
         const float CloseRate = 9f;
         const float Inv255 = 1f / 255f;
+        const int TileShift = 4;
+        const int TileSize = 1 << TileShift;
+        const int CaptureZoneSourceId = -1;
+        const int BaseSpawnSourceId = -2;
+        const int CacheEvictStaleStamps = 30;
+        const int MaxPooledSourceCaches = 64;
 
         struct VisionHeader
         {
@@ -29,23 +35,14 @@ namespace Fbt.View
             public int OwnUnitId;
             public bool IsolatedVision;
             public bool RoundsEnabled;
-            public bool HasCaptureZone;
-            public int ZoneX, ZoneY, ZoneR;
-            public bool HasBaseSpawn;
-            public int SpawnX, SpawnY;
+            public int DynamicSightStamp;
 
             public bool Equals(in VisionHeader other) =>
                 OwnTeam == other.OwnTeam
                 && OwnUnitId == other.OwnUnitId
                 && IsolatedVision == other.IsolatedVision
                 && RoundsEnabled == other.RoundsEnabled
-                && HasCaptureZone == other.HasCaptureZone
-                && ZoneX == other.ZoneX
-                && ZoneY == other.ZoneY
-                && ZoneR == other.ZoneR
-                && HasBaseSpawn == other.HasBaseSpawn
-                && SpawnX == other.SpawnX
-                && SpawnY == other.SpawnY;
+                && DynamicSightStamp == other.DynamicSightStamp;
         }
 
         struct VisionSource
@@ -53,9 +50,24 @@ namespace Fbt.View
             public int Id;
             public Num.Vector2 Pos;
             public VisionProfile Vision;
-            public int Qx, Qy, Qr, Qfr, Qfx, Qfy;
+            public int Qx, Qy, Qr, Qfr, Qfx, Qfy, Qci, Qco;
             public bool Unobstructed;
             public bool IsAllied;
+        }
+
+        sealed class SourceMaskCache
+        {
+            public int Id;
+            public MapNavGrid Nav;
+            public int DynamicVersion;
+            public int Qx, Qy, Qr, Qfr, Qfx, Qfy, Qci, Qco;
+            public bool Unobstructed;
+            public bool IsAllied;
+
+            public bool Valid;
+            public int C0, R0, Bw, Bh;
+            public byte[] Mask;
+            public int LastUsedStamp;
         }
 
         static readonly Color FogColor = new Color(0.008f, 0.014f, 0.030f, 0.78f);
@@ -92,14 +104,23 @@ namespace Fbt.View
 
         static bool hasPrevVisionSig;
         static VisionHeader prevVisionHeader;
-        static readonly List<VisionSource> prevSources = new List<VisionSource>(8);
-        static readonly List<VisionSource> curSources = new List<VisionSource>(8);
+        static readonly List<VisionSource> prevSources = new List<VisionSource>(16);
+        static readonly List<VisionSource> curSources = new List<VisionSource>(16);
 
-        static bool hasPrevStampRect;
-        static int prevStampC0, prevStampR0, prevStampC1, prevStampR1;
+        static readonly Dictionary<int, SourceMaskCache> sourceCaches = new Dictionary<int, SourceMaskCache>(32);
+        static readonly Stack<SourceMaskCache> sourceCachePool = new Stack<SourceMaskCache>(32);
+        static readonly List<int> staleCacheKeys = new List<int>(16);
+        static int cacheStampGen;
+
+        static int tilesX, tilesY, tileCount;
+        static byte[] prevTargetTiles;
+        static byte[] curTargetTiles;
+        static byte[] prevTeamTiles;
+        static byte[] curTeamTiles;
+        static byte[] dirtyTiles;
+        static byte[] smoothingTiles;
         static bool isSmoothing;
         static float smoothUploadAccum;
-        static int smoothC0, smoothR0, smoothC1, smoothR1;
 
         static Vector4 lastFowBounds;
         static Vector4 lastFowTexelSize;
@@ -159,6 +180,21 @@ namespace Fbt.View
             return (uint)idx < (uint)smoothMask.Length ? Mathf.Clamp01(smoothMask[idx]) : 0f;
         }
 
+        static void ReleaseAllSourceCaches()
+        {
+            foreach (var kv in sourceCaches)
+            {
+                var entry = kv.Value;
+                entry.Valid = false;
+                entry.Nav = null;
+                if (sourceCachePool.Count < MaxPooledSourceCaches)
+                    sourceCachePool.Push(entry);
+            }
+            sourceCaches.Clear();
+            staleCacheKeys.Clear();
+            cacheStampGen = 0;
+        }
+
         internal static void Clear()
         {
             IsActive = false;
@@ -176,7 +212,13 @@ namespace Fbt.View
             hasPrevVisionSig = false;
             prevSources.Clear();
             curSources.Clear();
-            hasPrevStampRect = false;
+            ReleaseAllSourceCaches();
+            if (prevTargetTiles != null) Array.Clear(prevTargetTiles, 0, prevTargetTiles.Length);
+            if (curTargetTiles != null) Array.Clear(curTargetTiles, 0, curTargetTiles.Length);
+            if (prevTeamTiles != null) Array.Clear(prevTeamTiles, 0, prevTeamTiles.Length);
+            if (curTeamTiles != null) Array.Clear(curTeamTiles, 0, curTeamTiles.Length);
+            if (dirtyTiles != null) Array.Clear(dirtyTiles, 0, dirtyTiles.Length);
+            if (smoothingTiles != null) Array.Clear(smoothingTiles, 0, smoothingTiles.Length);
             isSmoothing = false;
             smoothUploadAccum = 0f;
             lastFowBounds = default;
@@ -197,6 +239,14 @@ namespace Fbt.View
             teamSightMask = null;
             smoothMask = null;
             uploadBytes = null;
+            prevTargetTiles = null;
+            curTargetTiles = null;
+            prevTeamTiles = null;
+            curTeamTiles = null;
+            dirtyTiles = null;
+            smoothingTiles = null;
+            tilesX = tilesY = tileCount = 0;
+            sourceCachePool.Clear();
             TextureVersion++;
             MinimapVersion++;
         }
@@ -210,6 +260,13 @@ namespace Fbt.View
         }
 
         internal static void Update(Simulation world, Unit ownUnit, UnitViews views = null, bool active = true)
+        {
+            int perfTok = PerfSpikeTracker.BeginScope(PerfScope.FoW);
+            try { UpdateCore(world, ownUnit, views, active); }
+            finally { PerfSpikeTracker.EndScope(PerfScope.FoW, perfTok); }
+        }
+
+        static void UpdateCore(Simulation world, Unit ownUnit, UnitViews views, bool active)
         {
             if (!active || world == null || ownUnit == null)
             {
@@ -282,11 +339,31 @@ namespace Fbt.View
                 uploaded = false;
             }
 
+            int reqTilesX = (w + TileSize - 1) >> TileShift;
+            int reqTilesY = (h + TileSize - 1) >> TileShift;
+            int reqTileCount = reqTilesX * reqTilesY;
+            if (prevTargetTiles == null || prevTargetTiles.Length != reqTileCount || tilesX != reqTilesX || tilesY != reqTilesY)
+            {
+                tilesX = reqTilesX;
+                tilesY = reqTilesY;
+                tileCount = reqTileCount;
+                prevTargetTiles = new byte[reqTileCount];
+                curTargetTiles = new byte[reqTileCount];
+                prevTeamTiles = new byte[reqTileCount];
+                curTeamTiles = new byte[reqTileCount];
+                dirtyTiles = new byte[reqTileCount];
+                smoothingTiles = new byte[reqTileCount];
+                hasSnapped = false;
+            }
+
             int ownTeam = ownUnit.Team;
             int ownUnitId = ownUnit.Id;
             bool isolated = world.IsVisionIsolated(ownUnit);
             int roundNumber = world.Rounds.Enabled ? world.Rounds.RoundNumber : 0;
-            bool contextChanged = world != boundWorld || nav != boundNav || ownTeam != boundTeam || roundNumber != boundRound;
+            bool navChanged = nav != boundNav;
+            bool navLayoutChanged = boundNav == null || nav.Width != boundNav.Width || nav.Height != boundNav.Height
+                || nav.OriginX != boundNav.OriginX || nav.OriginY != boundNav.OriginY || nav.Cell != boundNav.Cell;
+            bool contextChanged = world != boundWorld || navLayoutChanged || ownTeam != boundTeam || roundNumber != boundRound;
             bool viewerChanged = ownUnitId != boundOwnUnitId || isolated != boundIsolated;
             bool snap = !Application.isPlaying || !hasSnapped || contextChanged;
 
@@ -298,14 +375,15 @@ namespace Fbt.View
             boundRound = roundNumber;
 
             double now = Time.unscaledTimeAsDouble;
-            if (snap || viewerChanged || Math.Abs(now - lastStampTime) >= StampInterval)
+            if (snap || viewerChanged || navChanged || Math.Abs(now - lastStampTime) >= StampInterval)
             {
                 lastStampTime = now;
-                GatherVisionInputs(world, ownUnit, isolated, views, out var curHeader);
-                if (snap || !hasPrevVisionSig || !VisionInputsMatch(in curHeader))
+                int dynamicSightStamp = nav.GetDynamicSightStamp();
+                GatherVisionInputs(world, ownUnit, isolated, dynamicSightStamp, views, out var curHeader);
+                if (snap || navChanged || !hasPrevVisionSig || !VisionInputsMatch(in curHeader))
                 {
                     SaveVisionInputs(in curHeader);
-                    StampTeamVision(world, nav, ownUnit, isolated, ncells, snap);
+                    StampTeamVision(nav, dynamicSightStamp, ncells, snap);
                 }
             }
 
@@ -351,80 +429,98 @@ namespace Fbt.View
                         smoothUploadAccum = 0f;
                         float kReveal = 1f - Mathf.Exp(-RevealRate * stepDt);
                         float kClose = 1f - Mathf.Exp(-CloseRate * stepDt);
-                        int nextC0 = w, nextR0 = h, nextC1 = -1, nextR1 = -1;
+                        bool anyTileStillSmoothing = false;
+
                         if (useR8)
                         {
-                            for (int r = smoothR0; r <= smoothR1; r++)
+                            for (int ty = 0; ty < tilesY; ty++)
                             {
-                                int rowOff = r * w;
-                                for (int c = smoothC0; c <= smoothC1; c++)
+                                int tileRowOff = ty * tilesX;
+                                int r0 = ty << TileShift;
+                                int r1 = Math.Min(h, r0 + TileSize);
+                                for (int tx = 0; tx < tilesX; tx++)
                                 {
-                                    int i = rowOff + c;
-                                    float target = targetMask[i] * Inv255;
-                                    float cur = smoothMask[i];
-                                    if (cur == target) continue;
-                                    float diff = target - cur;
-                                    cur = Mathf.Abs(diff) <= 0.002f ? target : cur + diff * (diff > 0f ? kReveal : kClose);
-                                    smoothMask[i] = cur;
-                                    if (cur != target)
+                                    int t = tileRowOff + tx;
+                                    if (smoothingTiles[t] == 0) continue;
+
+                                    int c0 = tx << TileShift;
+                                    int c1 = Math.Min(w, c0 + TileSize);
+                                    bool tileStillSmoothing = false;
+                                    for (int r = r0; r < r1; r++)
                                     {
-                                        if (c < nextC0) nextC0 = c;
-                                        if (c > nextC1) nextC1 = c;
-                                        if (r < nextR0) nextR0 = r;
-                                        if (r > nextR1) nextR1 = r;
+                                        int rowOff = r * w;
+                                        for (int c = c0; c < c1; c++)
+                                        {
+                                            int i = rowOff + c;
+                                            float target = targetMask[i] * Inv255;
+                                            float cur = smoothMask[i];
+                                            if (cur == target) continue;
+                                            float diff = target - cur;
+                                            cur = Mathf.Abs(diff) <= 0.002f ? target : cur + diff * (diff > 0f ? kReveal : kClose);
+                                            smoothMask[i] = cur;
+                                            if (cur != target) tileStillSmoothing = true;
+                                            byte b = (byte)(cur * 255f + 0.5f);
+                                            if (uploadBytes[i] != b)
+                                            {
+                                                uploadBytes[i] = b;
+                                                anyByteChanged = true;
+                                            }
+                                        }
                                     }
-                                    byte b = (byte)(cur * 255f + 0.5f);
-                                    if (uploadBytes[i] != b)
-                                    {
-                                        uploadBytes[i] = b;
-                                        anyByteChanged = true;
-                                    }
+
+                                    if (tileStillSmoothing) anyTileStillSmoothing = true;
+                                    else smoothingTiles[t] = 0;
                                 }
                             }
                         }
                         else
                         {
-                            for (int r = smoothR0; r <= smoothR1; r++)
+                            for (int ty = 0; ty < tilesY; ty++)
                             {
-                                int rowOff = r * w;
-                                for (int c = smoothC0; c <= smoothC1; c++)
+                                int tileRowOff = ty * tilesX;
+                                int r0 = ty << TileShift;
+                                int r1 = Math.Min(h, r0 + TileSize);
+                                for (int tx = 0; tx < tilesX; tx++)
                                 {
-                                    int i = rowOff + c;
-                                    float target = targetMask[i] * Inv255;
-                                    float cur = smoothMask[i];
-                                    if (cur == target) continue;
-                                    float diff = target - cur;
-                                    cur = Mathf.Abs(diff) <= 0.002f ? target : cur + diff * (diff > 0f ? kReveal : kClose);
-                                    smoothMask[i] = cur;
-                                    if (cur != target)
+                                    int t = tileRowOff + tx;
+                                    if (smoothingTiles[t] == 0) continue;
+
+                                    int c0 = tx << TileShift;
+                                    int c1 = Math.Min(w, c0 + TileSize);
+                                    bool tileStillSmoothing = false;
+                                    for (int r = r0; r < r1; r++)
                                     {
-                                        if (c < nextC0) nextC0 = c;
-                                        if (c > nextC1) nextC1 = c;
-                                        if (r < nextR0) nextR0 = r;
-                                        if (r > nextR1) nextR1 = r;
+                                        int rowOff = r * w;
+                                        for (int c = c0; c < c1; c++)
+                                        {
+                                            int i = rowOff + c;
+                                            float target = targetMask[i] * Inv255;
+                                            float cur = smoothMask[i];
+                                            if (cur == target) continue;
+                                            float diff = target - cur;
+                                            cur = Mathf.Abs(diff) <= 0.002f ? target : cur + diff * (diff > 0f ? kReveal : kClose);
+                                            smoothMask[i] = cur;
+                                            if (cur != target) tileStillSmoothing = true;
+                                            byte b = (byte)(cur * 255f + 0.5f);
+                                            int o = i << 2;
+                                            if (uploadBytes[o] != b)
+                                            {
+                                                uploadBytes[o] = b;
+                                                uploadBytes[o + 1] = b;
+                                                uploadBytes[o + 2] = b;
+                                                uploadBytes[o + 3] = 255;
+                                                anyByteChanged = true;
+                                            }
+                                        }
                                     }
-                                    byte b = (byte)(cur * 255f + 0.5f);
-                                    int o = i << 2;
-                                    if (uploadBytes[o] != b)
-                                    {
-                                        uploadBytes[o] = b;
-                                        uploadBytes[o + 1] = b;
-                                        uploadBytes[o + 2] = b;
-                                        uploadBytes[o + 3] = 255;
-                                        anyByteChanged = true;
-                                    }
+
+                                    if (tileStillSmoothing) anyTileStillSmoothing = true;
+                                    else smoothingTiles[t] = 0;
                                 }
                             }
                         }
 
-                        if (nextC1 >= nextC0)
-                        {
-                            smoothC0 = nextC0;
-                            smoothR0 = nextR0;
-                            smoothC1 = nextC1;
-                            smoothR1 = nextR1;
-                        }
-                        else
+                        if (!anyTileStillSmoothing)
                         {
                             isSmoothing = false;
                             smoothUploadAccum = 0f;
@@ -468,14 +564,13 @@ namespace Fbt.View
             EnemyVisionConeView.Update(world, ownUnit, views, active: true);
         }
 
-        static void GatherVisionInputs(Simulation world, Unit ownUnit, bool isolated, UnitViews views, out VisionHeader header)
+        static void GatherVisionInputs(Simulation world, Unit ownUnit, bool isolated, int dynamicSightStamp, UnitViews views, out VisionHeader header)
         {
             int ownTeam = ownUnit.Team;
             int ownUnitId = ownUnit.Id;
             bool roundsEnabled = world.Rounds.Enabled;
             bool hasZone = !isolated && world.Rounds.IsCaptureZoneActive;
             bool hasSpawn = !isolated && roundsEnabled && (ownTeam == 0 || ownTeam == 1);
-            var spawnPos = hasSpawn ? world.Rounds.SpawnOf(ownTeam) : default;
 
             header = new VisionHeader
             {
@@ -483,19 +578,52 @@ namespace Fbt.View
                 OwnUnitId = ownUnitId,
                 IsolatedVision = isolated,
                 RoundsEnabled = roundsEnabled,
-                HasCaptureZone = hasZone,
-                ZoneX = hasZone ? Mathf.RoundToInt(world.Rounds.ZoneCenter.X * 0.5f) : 0,
-                ZoneY = hasZone ? Mathf.RoundToInt(world.Rounds.ZoneCenter.Y * 0.5f) : 0,
-                ZoneR = hasZone ? Mathf.RoundToInt(world.Rounds.ZoneRadius) : 0,
-                HasBaseSpawn = hasSpawn,
-                SpawnX = hasSpawn ? Mathf.RoundToInt(spawnPos.X * 0.5f) : 0,
-                SpawnY = hasSpawn ? Mathf.RoundToInt(spawnPos.Y * 0.5f) : 0,
+                DynamicSightStamp = dynamicSightStamp,
             };
+
+            curSources.Clear();
+            if (hasZone)
+            {
+                var zonePos = world.Rounds.ZoneCenter;
+                float zoneR = world.Rounds.ZoneRadius;
+                if (zoneR > 0f && float.IsFinite(zoneR) && float.IsFinite(zonePos.X) && float.IsFinite(zonePos.Y))
+                {
+                    curSources.Add(new VisionSource
+                    {
+                        Id = CaptureZoneSourceId,
+                        Pos = zonePos,
+                        Vision = VisionProfile.Circle(zoneR, unobstructed: true),
+                        Qx = Mathf.RoundToInt(zonePos.X * 0.5f),
+                        Qy = Mathf.RoundToInt(zonePos.Y * 0.5f),
+                        Qr = Mathf.RoundToInt(zoneR),
+                        Unobstructed = true,
+                        IsAllied = true,
+                    });
+                }
+            }
+            if (hasSpawn)
+            {
+                var spawnPos = world.Rounds.SpawnOf(ownTeam);
+                float baseR = RoundState.BaseShopRadius;
+                if (baseR > 0f && float.IsFinite(spawnPos.X) && float.IsFinite(spawnPos.Y))
+                {
+                    curSources.Add(new VisionSource
+                    {
+                        Id = BaseSpawnSourceId,
+                        Pos = spawnPos,
+                        Vision = VisionProfile.Circle(baseR, unobstructed: true),
+                        Qx = Mathf.RoundToInt(spawnPos.X * 0.5f),
+                        Qy = Mathf.RoundToInt(spawnPos.Y * 0.5f),
+                        Qr = Mathf.RoundToInt(baseR),
+                        Unobstructed = true,
+                        IsAllied = true,
+                    });
+                }
+            }
 
             bool enemyFogVision = isolated
                 ? ownUnit.IsAlive && ownUnit.GrantsEnemyFogVision
                 : world.HasTeamEnemyFogVision(ownTeam);
-            curSources.Clear();
             var units = world.Units;
             for (int i = 0; i < units.Count; i++)
             {
@@ -529,12 +657,13 @@ namespace Fbt.View
                         || (u.Kind == UnitKind.Master && u.MasterState != MasterState.Active && u.MasterState != MasterState.LenLastStand)
                         || (u.IsInvisible && !hasTrueSight)))
                         continue;
-                    vision = VisionProfile.Circle(selfRevealed ? 360f : modRevealed ? 140f : EnemyFogRevealRadius);
+                    vision = VisionProfile.Circle(selfRevealed ? 360f : modRevealed ? 140f : EnemyFogRevealRadius, unobstructed: true);
                     unobstructed = true;
                 }
                 if (vision.MaxRadius <= 0f) continue;
                 var pos = views != null && views.TryGetDrawnSimPosition(u.Id, out var drawnPos) ? drawnPos : u.Position;
                 if (!float.IsFinite(pos.X) || !float.IsFinite(pos.Y)) continue;
+                bool directional = vision.IsDirectional;
                 curSources.Add(new VisionSource
                 {
                     Id = u.Id,
@@ -543,9 +672,11 @@ namespace Fbt.View
                     Qx = Mathf.RoundToInt(pos.X * 0.5f),
                     Qy = Mathf.RoundToInt(pos.Y * 0.5f),
                     Qr = Mathf.RoundToInt(vision.Radius),
-                    Qfr = vision.IsDirectional ? Mathf.RoundToInt(vision.ForwardRadius) : 0,
-                    Qfx = vision.IsDirectional ? Mathf.RoundToInt(vision.ForwardDir.X * 256f) : 0,
-                    Qfy = vision.IsDirectional ? Mathf.RoundToInt(vision.ForwardDir.Y * 256f) : 0,
+                    Qfr = directional ? Mathf.RoundToInt(vision.ForwardRadius) : 0,
+                    Qfx = directional ? Mathf.RoundToInt(vision.ForwardDir.X * 256f) : 0,
+                    Qfy = directional ? Mathf.RoundToInt(vision.ForwardDir.Y * 256f) : 0,
+                    Qci = directional ? Mathf.RoundToInt(vision.CosInner * 256f) : 0,
+                    Qco = directional ? Mathf.RoundToInt(vision.CosOuter * 256f) : 0,
                     Unobstructed = unobstructed,
                     IsAllied = isAllied,
                 });
@@ -561,7 +692,9 @@ namespace Fbt.View
                 var a = curSources[i];
                 var b = prevSources[i];
                 if (a.Id != b.Id || a.Qx != b.Qx || a.Qy != b.Qy || a.Qr != b.Qr
-                    || a.Qfr != b.Qfr || a.Qfx != b.Qfx || a.Qfy != b.Qfy || a.Unobstructed != b.Unobstructed || a.IsAllied != b.IsAllied)
+                    || a.Qfr != b.Qfr || a.Qfx != b.Qfx || a.Qfy != b.Qfy
+                    || a.Qci != b.Qci || a.Qco != b.Qco
+                    || a.Unobstructed != b.Unobstructed || a.IsAllied != b.IsAllied)
                     return false;
             }
             return true;
@@ -576,122 +709,305 @@ namespace Fbt.View
                 prevSources.Add(curSources[i]);
         }
 
-        static void StampTeamVision(Simulation world, MapNavGrid nav, Unit ownUnit, bool isolated, int ncells, bool fullClear)
+        static void StampTeamVision(MapNavGrid nav, int dynamicSightStamp, int ncells, bool fullClear)
         {
-            int ownTeam = ownUnit.Team;
             int w = nav.Width;
+            int h = nav.Height;
+
+            int prevStampGen = cacheStampGen;
+            cacheStampGen += fullClear ? 2 : 1;
+            int curStampGen = cacheStampGen;
+
             if (fullClear)
             {
                 Array.Clear(targetMask, 0, ncells);
-                hasPrevStampRect = false;
+                Array.Clear(teamSightMask, 0, ncells);
+                Array.Clear(prevTargetTiles, 0, tileCount);
+                Array.Clear(curTargetTiles, 0, tileCount);
+                Array.Clear(prevTeamTiles, 0, tileCount);
+                Array.Clear(curTeamTiles, 0, tileCount);
+                Array.Clear(dirtyTiles, 0, tileCount);
+                Array.Clear(smoothingTiles, 0, tileCount);
                 isSmoothing = false;
             }
-            else if (hasPrevStampRect)
+            else
             {
-                int clearWidth = prevStampC1 - prevStampC0 + 1;
-                for (int r = prevStampR0; r <= prevStampR1; r++)
-                    Array.Clear(targetMask, r * w + prevStampC0, clearWidth);
+                ClearActiveTiles(targetMask, prevTargetTiles, w, h);
+                Array.Clear(curTargetTiles, 0, tileCount);
+                Array.Clear(curTeamTiles, 0, tileCount);
+                Array.Clear(dirtyTiles, 0, tileCount);
             }
 
-            bool hasCurRect = false;
-            int curC0 = 0, curR0 = 0, curC1 = -1, curR1 = -1;
-
-            if (!isolated && world.Rounds.IsCaptureZoneActive)
-            {
-                nav.StampCircleMask(world.Rounds.ZoneCenter, world.Rounds.ZoneRadius, targetMask, FeatherUnits);
-                ExpandStampBounds(nav, world.Rounds.ZoneCenter, world.Rounds.ZoneRadius, ref hasCurRect, ref curC0, ref curR0, ref curC1, ref curR1);
-            }
-            if (!isolated && world.Rounds.Enabled && (ownTeam == 0 || ownTeam == 1))
-            {
-                var spawn = world.Rounds.SpawnOf(ownTeam);
-                nav.StampCircleMask(spawn, RoundState.BaseShopRadius, targetMask, FeatherUnits);
-                ExpandStampBounds(nav, spawn, RoundState.BaseShopRadius, ref hasCurRect, ref curC0, ref curR0, ref curC1, ref curR1);
-            }
-
+            // 1. Allied sources (capture zone, base spawn, allied units) -> targetMask & curTeamTiles.
             for (int i = 0; i < curSources.Count; i++)
             {
                 var src = curSources[i];
                 if (!src.IsAllied) continue;
-                if (src.Unobstructed && !src.Vision.IsDirectional)
+                var cache = GetOrUpdateSourceCache(nav, in src, dynamicSightStamp, prevStampGen, curStampGen, fullClear);
+                if (cache.Bw > 0 && cache.Bh > 0)
                 {
-                    nav.StampCircleMask(src.Pos, src.Vision.Radius, targetMask, FeatherUnits);
-                    ExpandStampBounds(nav, src.Pos, src.Vision.Radius, ref hasCurRect, ref curC0, ref curR0, ref curC1, ref curR1);
-                }
-                else
-                {
-                    nav.StampSightMask(src.Pos, in src.Vision, targetMask, FeatherUnits);
-                    ExpandStampBounds(nav, src.Pos, in src.Vision, ref hasCurRect, ref curC0, ref curR0, ref curC1, ref curR1);
+                    CompositeLocalMask(targetMask, w, cache.Mask, cache.C0, cache.R0, cache.Bw, cache.Bh);
+                    MarkTiles(curTeamTiles, cache.C0, cache.R0, cache.Bw, cache.Bh);
+                    MarkTiles(curTargetTiles, cache.C0, cache.R0, cache.Bw, cache.Bh);
                 }
             }
+
             // Snapshot allied/personal sight before stamping enemy-reveal circles so gameplay VFX/projectile queries match Simulation.HasSightFor.
-            Buffer.BlockCopy(targetMask, 0, teamSightMask, 0, ncells);
+            SyncTeamSightTiles(targetMask, teamSightMask, curTeamTiles, prevTeamTiles, w, h, fullClear);
+
+            // 2. Enemy reveal circles -> targetMask & curTargetTiles only.
             for (int i = 0; i < curSources.Count; i++)
             {
                 var src = curSources[i];
                 if (src.IsAllied) continue;
-                nav.StampCircleMask(src.Pos, src.Vision.Radius, targetMask, FeatherUnits);
-                ExpandStampBounds(nav, src.Pos, src.Vision.Radius, ref hasCurRect, ref curC0, ref curR0, ref curC1, ref curR1);
+                var cache = GetOrUpdateSourceCache(nav, in src, dynamicSightStamp, prevStampGen, curStampGen, fullClear);
+                if (cache.Bw > 0 && cache.Bh > 0)
+                {
+                    CompositeLocalMask(targetMask, w, cache.Mask, cache.C0, cache.R0, cache.Bw, cache.Bh);
+                    MarkTiles(curTargetTiles, cache.C0, cache.R0, cache.Bw, cache.Bh);
+                }
+            }
+
+            // 3. Mark tiles for sources that disappeared since the previous stamp, and recycle long-stale cache entries.
+            staleCacheKeys.Clear();
+            foreach (var kv in sourceCaches)
+            {
+                var entry = kv.Value;
+                if (!fullClear && entry.LastUsedStamp == prevStampGen && entry.Valid && entry.Bw > 0 && entry.Bh > 0)
+                    MarkTiles(dirtyTiles, entry.C0, entry.R0, entry.Bw, entry.Bh);
+                if (curStampGen - entry.LastUsedStamp > CacheEvictStaleStamps)
+                    staleCacheKeys.Add(kv.Key);
+            }
+            for (int i = 0; i < staleCacheKeys.Count; i++)
+            {
+                int key = staleCacheKeys[i];
+                if (sourceCaches.TryGetValue(key, out var entry))
+                {
+                    sourceCaches.Remove(key);
+                    entry.Valid = false;
+                    entry.Nav = null;
+                    if (sourceCachePool.Count < MaxPooledSourceCaches)
+                        sourceCachePool.Push(entry);
+                }
             }
 
             if (!fullClear)
             {
-                if (hasPrevStampRect)
-                    IncludeRect(ref isSmoothing, ref smoothC0, ref smoothR0, ref smoothC1, ref smoothR1, prevStampC0, prevStampR0, prevStampC1, prevStampR1);
-                if (hasCurRect)
-                    IncludeRect(ref isSmoothing, ref smoothC0, ref smoothR0, ref smoothC1, ref smoothR1, curC0, curR0, curC1, curR1);
+                for (int t = 0; t < tileCount; t++)
+                {
+                    if (dirtyTiles[t] != 0)
+                    {
+                        smoothingTiles[t] = 1;
+                        isSmoothing = true;
+                    }
+                }
             }
 
-            hasPrevStampRect = hasCurRect;
-            prevStampC0 = curC0;
-            prevStampR0 = curR0;
-            prevStampC1 = curC1;
-            prevStampR1 = curR1;
+            (prevTargetTiles, curTargetTiles) = (curTargetTiles, prevTargetTiles);
+            (prevTeamTiles, curTeamTiles) = (curTeamTiles, prevTeamTiles);
         }
 
-        static void ExpandStampBounds(
-            MapNavGrid nav, Num.Vector2 center, float radius,
-            ref bool hasRect, ref int minC, ref int minR, ref int maxC, ref int maxR)
+        static SourceMaskCache GetOrUpdateSourceCache(
+            MapNavGrid nav, in VisionSource src, int dynamicSightStamp,
+            int prevStampGen, int curStampGen, bool fullClear)
         {
-            if (radius <= 0f || !float.IsFinite(radius) || !float.IsFinite(center.X) || !float.IsFinite(center.Y)) return;
-            int c0 = Math.Max(0, (int)MathF.Floor((center.X - radius - nav.OriginX) / nav.Cell));
-            int c1 = Math.Min(nav.Width - 1, (int)MathF.Floor((center.X + radius - nav.OriginX) / nav.Cell));
-            int r0 = Math.Max(0, (int)MathF.Floor((center.Y - radius - nav.OriginY) / nav.Cell));
-            int r1 = Math.Min(nav.Height - 1, (int)MathF.Floor((center.Y + radius - nav.OriginY) / nav.Cell));
-            if (c0 > c1 || r0 > r1) return;
-            IncludeRect(ref hasRect, ref minC, ref minR, ref maxC, ref maxR, c0, r0, c1, r1);
-        }
-
-        static void ExpandStampBounds(
-            MapNavGrid nav, Num.Vector2 center, in VisionProfile vision,
-            ref bool hasRect, ref int minC, ref int minR, ref int maxC, ref int maxR)
-        {
-            if (vision.MaxRadius <= 0f || !float.IsFinite(vision.MaxRadius) || !float.IsFinite(center.X) || !float.IsFinite(center.Y)) return;
-            vision.GetWorldBounds(center, out float minX, out float minY, out float maxX, out float maxY);
-            int c0 = Math.Max(0, (int)MathF.Floor((minX - nav.OriginX) / nav.Cell));
-            int c1 = Math.Min(nav.Width - 1, (int)MathF.Floor((maxX - nav.OriginX) / nav.Cell));
-            int r0 = Math.Max(0, (int)MathF.Floor((minY - nav.OriginY) / nav.Cell));
-            int r1 = Math.Min(nav.Height - 1, (int)MathF.Floor((maxY - nav.OriginY) / nav.Cell));
-            if (c0 > c1 || r0 > r1) return;
-            IncludeRect(ref hasRect, ref minC, ref minR, ref maxC, ref maxR, c0, r0, c1, r1);
-        }
-
-        static void IncludeRect(
-            ref bool hasRect, ref int minC, ref int minR, ref int maxC, ref int maxR,
-            int c0, int r0, int c1, int r1)
-        {
-            if (!hasRect)
+            if (!sourceCaches.TryGetValue(src.Id, out var cache))
             {
-                hasRect = true;
-                minC = c0;
-                minR = r0;
-                maxC = c1;
-                maxR = r1;
+                cache = sourceCachePool.Count > 0 ? sourceCachePool.Pop() : new SourceMaskCache();
+                cache.Id = src.Id;
+                cache.Valid = false;
+                cache.Nav = null;
+                cache.LastUsedStamp = -1;
+                sourceCaches[src.Id] = cache;
+            }
+
+            bool wasActivePrev = !fullClear && cache.LastUsedStamp == prevStampGen;
+            int dynVer = src.Unobstructed ? 0 : dynamicSightStamp;
+            bool cacheHit = cache.Valid
+                && ReferenceEquals(cache.Nav, nav)
+                && cache.DynamicVersion == dynVer
+                && cache.Qx == src.Qx && cache.Qy == src.Qy
+                && cache.Qr == src.Qr && cache.Qfr == src.Qfr
+                && cache.Qfx == src.Qfx && cache.Qfy == src.Qfy
+                && cache.Qci == src.Qci && cache.Qco == src.Qco
+                && cache.Unobstructed == src.Unobstructed
+                && cache.IsAllied == src.IsAllied;
+
+            if (!cacheHit)
+            {
+                if (wasActivePrev && cache.Valid && cache.Bw > 0 && cache.Bh > 0)
+                    MarkTiles(dirtyTiles, cache.C0, cache.R0, cache.Bw, cache.Bh);
+
+                ComputeSourceBounds(nav, src.Pos, in src.Vision, out int c0, out int r0, out int bw, out int bh);
+                if (bw > 0 && bh > 0)
+                {
+                    int needed = bw * bh;
+                    if (cache.Mask == null || cache.Mask.Length < needed)
+                    {
+                        int alloc = needed + 512;
+                        if (cache.Mask != null) alloc = Math.Max(alloc, cache.Mask.Length * 2);
+                        cache.Mask = new byte[alloc];
+                    }
+                    Array.Clear(cache.Mask, 0, needed);
+                    if (src.Unobstructed && !src.Vision.IsDirectional)
+                        nav.StampCircleMaskLocal(src.Pos, src.Vision.Radius, cache.Mask, c0, r0, bw, bh, FeatherUnits);
+                    else
+                        nav.StampSightMaskLocal(src.Pos, in src.Vision, cache.Mask, c0, r0, bw, bh, FeatherUnits);
+                }
+
+                cache.Nav = nav;
+                cache.DynamicVersion = dynVer;
+                cache.Qx = src.Qx;
+                cache.Qy = src.Qy;
+                cache.Qr = src.Qr;
+                cache.Qfr = src.Qfr;
+                cache.Qfx = src.Qfx;
+                cache.Qfy = src.Qfy;
+                cache.Qci = src.Qci;
+                cache.Qco = src.Qco;
+                cache.Unobstructed = src.Unobstructed;
+                cache.IsAllied = src.IsAllied;
+                cache.C0 = c0;
+                cache.R0 = r0;
+                cache.Bw = bw;
+                cache.Bh = bh;
+                cache.Valid = true;
+            }
+
+            if (!fullClear && (!cacheHit || !wasActivePrev) && cache.Bw > 0 && cache.Bh > 0)
+                MarkTiles(dirtyTiles, cache.C0, cache.R0, cache.Bw, cache.Bh);
+
+            cache.LastUsedStamp = curStampGen;
+            return cache;
+        }
+
+        static void ComputeSourceBounds(
+            MapNavGrid nav, Num.Vector2 center, in VisionProfile vision,
+            out int c0, out int r0, out int bw, out int bh)
+        {
+            float effMaxR = vision.IsDirectional ? vision.MaxRadius : vision.Radius;
+            if (effMaxR <= 0f || !float.IsFinite(effMaxR) || !float.IsFinite(center.X) || !float.IsFinite(center.Y))
+            {
+                c0 = r0 = bw = bh = 0;
                 return;
             }
-            if (c0 < minC) minC = c0;
-            if (r0 < minR) minR = r0;
-            if (c1 > maxC) maxC = c1;
-            if (r1 > maxR) maxR = r1;
+            int c1, r1;
+            if (!vision.IsDirectional)
+            {
+                float r = vision.Radius;
+                c0 = Math.Max(0, (int)MathF.Floor((center.X - r - nav.OriginX) / nav.Cell));
+                c1 = Math.Min(nav.Width - 1, (int)MathF.Floor((center.X + r - nav.OriginX) / nav.Cell));
+                r0 = Math.Max(0, (int)MathF.Floor((center.Y - r - nav.OriginY) / nav.Cell));
+                r1 = Math.Min(nav.Height - 1, (int)MathF.Floor((center.Y + r - nav.OriginY) / nav.Cell));
+            }
+            else
+            {
+                vision.GetWorldBounds(center, out float minX, out float minY, out float maxX, out float maxY);
+                c0 = Math.Max(0, (int)MathF.Floor((minX - nav.OriginX) / nav.Cell));
+                c1 = Math.Min(nav.Width - 1, (int)MathF.Floor((maxX - nav.OriginX) / nav.Cell));
+                r0 = Math.Max(0, (int)MathF.Floor((minY - nav.OriginY) / nav.Cell));
+                r1 = Math.Min(nav.Height - 1, (int)MathF.Floor((maxY - nav.OriginY) / nav.Cell));
+            }
+            if (c0 > c1 || r0 > r1)
+            {
+                c0 = r0 = bw = bh = 0;
+                return;
+            }
+            bw = c1 - c0 + 1;
+            bh = r1 - r0 + 1;
+        }
+
+        static void CompositeLocalMask(byte[] dst, int navW, byte[] src, int c0, int r0, int bw, int bh)
+        {
+            for (int lr = 0; lr < bh; lr++)
+            {
+                int dstRow = (r0 + lr) * navW + c0;
+                int srcRow = lr * bw;
+                for (int lc = 0; lc < bw; lc++)
+                {
+                    byte v = src[srcRow + lc];
+                    if (v > dst[dstRow + lc])
+                        dst[dstRow + lc] = v;
+                }
+            }
+        }
+
+        static void MarkTiles(byte[] tiles, int c0, int r0, int bw, int bh)
+        {
+            if (bw <= 0 || bh <= 0) return;
+            int tx0 = c0 >> TileShift;
+            int tx1 = (c0 + bw - 1) >> TileShift;
+            int ty0 = r0 >> TileShift;
+            int ty1 = (r0 + bh - 1) >> TileShift;
+            for (int ty = ty0; ty <= ty1; ty++)
+            {
+                int rowOff = ty * tilesX;
+                for (int tx = tx0; tx <= tx1; tx++)
+                    tiles[rowOff + tx] = 1;
+            }
+        }
+
+        static void ClearActiveTiles(byte[] mask, byte[] activeTiles, int w, int h)
+        {
+            for (int ty = 0; ty < tilesY; ty++)
+            {
+                int tileRowOff = ty * tilesX;
+                int r0 = ty << TileShift;
+                int r1 = Math.Min(h, r0 + TileSize);
+                int tx = 0;
+                while (tx < tilesX)
+                {
+                    if (activeTiles[tileRowOff + tx] == 0) { tx++; continue; }
+                    int txStart = tx;
+                    while (tx < tilesX && activeTiles[tileRowOff + tx] != 0) tx++;
+                    int c0 = txStart << TileShift;
+                    int c1 = Math.Min(w, tx << TileShift);
+                    int len = c1 - c0;
+                    for (int r = r0; r < r1; r++)
+                        Array.Clear(mask, r * w + c0, len);
+                }
+            }
+        }
+
+        static void SyncTeamSightTiles(byte[] src, byte[] dst, byte[] curTiles, byte[] prevTiles, int w, int h, bool prevCleared)
+        {
+            for (int ty = 0; ty < tilesY; ty++)
+            {
+                int tileRowOff = ty * tilesX;
+                int r0 = ty << TileShift;
+                int r1 = Math.Min(h, r0 + TileSize);
+
+                int tx = 0;
+                while (tx < tilesX)
+                {
+                    if (curTiles[tileRowOff + tx] == 0) { tx++; continue; }
+                    int txStart = tx;
+                    while (tx < tilesX && curTiles[tileRowOff + tx] != 0) tx++;
+                    int c0 = txStart << TileShift;
+                    int c1 = Math.Min(w, tx << TileShift);
+                    int len = c1 - c0;
+                    for (int r = r0; r < r1; r++)
+                    {
+                        int off = r * w + c0;
+                        Buffer.BlockCopy(src, off, dst, off, len);
+                    }
+                }
+
+                if (prevCleared) continue;
+
+                tx = 0;
+                while (tx < tilesX)
+                {
+                    if (prevTiles[tileRowOff + tx] == 0 || curTiles[tileRowOff + tx] != 0) { tx++; continue; }
+                    int txStart = tx;
+                    while (tx < tilesX && prevTiles[tileRowOff + tx] != 0 && curTiles[tileRowOff + tx] == 0) tx++;
+                    int c0 = txStart << TileShift;
+                    int c1 = Math.Min(w, tx << TileShift);
+                    int len = c1 - c0;
+                    for (int r = r0; r < r1; r++)
+                        Array.Clear(dst, r * w + c0, len);
+                }
+            }
         }
 
         internal static void SampleMinimapRect(Rect mapBounds, int width, int height, byte[] rgbaOut)

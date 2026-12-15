@@ -231,10 +231,10 @@ namespace Fbt.View
         void PrewarmWc3Batch(CameraBatch batch)
         {
             if (precachedMdxDefs.Count == 0) return;
-            const int wc3Cap = 4096;
+            const int wc3Cap = 12288;
             for (int w = 0; w < workerFills.Count; w++)
-                workerFills[w].Wc3Vertices.EnsureCapacity(1024);
-            bladeRibbonVertices.EnsureCapacity(512);
+                workerFills[w].Wc3Vertices.EnsureCapacity(2048);
+            bladeRibbonVertices.EnsureCapacity(1024);
             batch.Wc3Vertices.EnsureCapacity(wc3Cap);
             PrewarmBuffer(ref batch.Wc3Buffer, wc3Cap, Wc3Stride);
         }

@@ -711,5 +711,109 @@ namespace Fbt.Core.Tests
                 Assert.IsFalse(HasNonPersistentDefense(stand));
             }
         }
+
+        [Test]
+        public void Lvl1Shield_BypassedByLiShuwenTargetedSpells_W_R_T_OnBrunoAndStand()
+        {
+            // 1) Li Shuwen W (unit-target, LVL 0) during Bruno R Cast windup -> bypasses LVL 1 shield, deals damage, stuns & cancels cast.
+            {
+                var sim = new Simulation();
+                var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+                var victim = sim.Spawn(1, new Vector2(260f, 0f), 3000f, 330f, Loadouts.Ikki);
+                var shuwen = sim.Spawn(1, new Vector2(-120f, 0f), 2000f, 330f, Loadouts.LiShuwen);
+                var r = BrunoR.Of(bruno);
+                var w = LiShuwenW.Of(shuwen);
+                int wIdx = IndexOfAbility(shuwen, w);
+
+                // Start Shuwen W slightly before Bruno R so W lands squarely during R's 0.16 s cast windup.
+                Assert.IsTrue(sim.Apply(shuwen, Order.CastOn(wIdx, bruno.Id, bruno.Position)));
+                for (int i = 0; i < TestTime.Ticks(0.10f); i++) sim.Step();
+                Assert.IsTrue(sim.Apply(bruno, Order.Cast(IndexOfR(bruno), victim.Position)));
+                sim.Step();
+                Assert.AreSame(r, bruno.Casting, "Precondition: Bruno must be casting R with LVL 1 cast shield");
+                Assert.IsTrue(HasNonPersistentDefense(bruno));
+
+                for (int i = 0; i < TestTime.Ticks(0.16f); i++) sim.Step();
+                Assert.IsNull(bruno.Casting, "Li Shuwen W must pierce Bruno R cast LVL 1 shield and cancel the cast");
+                Assert.AreEqual(BrunoRPhase.None, r.Phase);
+                Assert.Less(bruno.Health, 2000f, "Li Shuwen W must deal damage through LVL 1 cast shield");
+                Assert.IsFalse(HasNonPersistentDefense(bruno));
+            }
+
+            // 2) Li Shuwen W (unit-target) during Bruno R Barrage on Bruno -> bypasses LVL 1 shield, stuns, aborts R, releases victim.
+            {
+                var sim = new Simulation();
+                var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+                var victim = sim.Spawn(1, new Vector2(220f, 0f), 3000f, 330f, Loadouts.Ikki);
+                var shuwen = sim.Spawn(1, new Vector2(-120f, 0f), 2000f, 330f, Loadouts.LiShuwen);
+                var r = BrunoR.Of(bruno);
+                int wIdx = IndexOfAbility(shuwen, LiShuwenW.Of(shuwen));
+
+                Assert.IsTrue(sim.Apply(bruno, Order.Cast(IndexOfR(bruno), victim.Position)));
+                for (int i = 0; i < TestTime.Ticks(0.50f) && r.Phase != BrunoRPhase.Barrage; i++) sim.Step();
+                Assert.AreEqual(BrunoRPhase.Barrage, r.Phase);
+                Assert.IsTrue(HasNonPersistentDefense(bruno));
+
+                Assert.IsTrue(sim.Apply(shuwen, Order.CastOn(wIdx, bruno.Id, bruno.Position)));
+                for (int i = 0; i < TestTime.Ticks(0.30f); i++) sim.Step();
+
+                Assert.AreEqual(BrunoRPhase.None, r.Phase, "Li Shuwen W must interrupt Bruno R barrage through LVL 1 shield");
+                Assert.Less(bruno.Health, 2000f);
+                Assert.IsNull(BrunoRushHoldModifier.Of(victim));
+                Assert.IsFalse(HasNonPersistentDefense(bruno));
+            }
+
+            // 3) Li Shuwen R (unit-target, LVL 0, 0 stun + knockback) during Bruno R Barrage on Bruno AND on Stand -> bypasses LVL 1 shield & aborts R.
+            foreach (bool targetStand in new[] { false, true })
+            {
+                var sim = new Simulation();
+                var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+                var victim = sim.Spawn(1, new Vector2(220f, 0f), 3000f, 330f, Loadouts.Ikki);
+                var shuwen = sim.Spawn(1, new Vector2(-110f, 0f), 2000f, 330f, Loadouts.LiShuwen);
+                var r = BrunoR.Of(bruno);
+                var standCtrl = BrunoStandController.Of(bruno);
+                int shuRIdx = IndexOfAbility(shuwen, LiShuwenR.Of(shuwen));
+
+                Assert.IsTrue(sim.Apply(bruno, Order.Cast(IndexOfR(bruno), victim.Position)));
+                for (int i = 0; i < TestTime.Ticks(0.50f) && r.Phase != BrunoRPhase.Barrage; i++) sim.Step();
+                Assert.AreEqual(BrunoRPhase.Barrage, r.Phase);
+                var stand = standCtrl.GetActiveStand(sim);
+                Assert.IsNotNull(stand);
+                var target = targetStand ? stand : bruno;
+                if (targetStand)
+                    shuwen.Position = stand.Position + new Vector2(-110f, 0f);
+
+                Assert.IsTrue(sim.Apply(shuwen, Order.CastOn(shuRIdx, target.Id, target.Position)));
+                for (int i = 0; i < TestTime.Ticks(0.65f); i++) sim.Step();
+
+                Assert.AreEqual(BrunoRPhase.None, r.Phase, $"Li Shuwen R targeting {(targetStand ? "Stand" : "Bruno")} must break through LVL 1 shield and abort Ari Rush");
+                Assert.Less(bruno.Health, 2000f);
+                Assert.IsNull(BrunoRushHoldModifier.Of(victim));
+                Assert.IsFalse(HasNonPersistentDefense(bruno));
+                Assert.IsFalse(HasNonPersistentDefense(stand));
+            }
+
+            // 4) Li Shuwen T (unit-target, LVL 0) during Bruno R Barrage -> bypasses LVL 1 shield, stuns & aborts R.
+            {
+                var sim = new Simulation();
+                var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+                var victim = sim.Spawn(1, new Vector2(220f, 0f), 3000f, 330f, Loadouts.Ikki);
+                var shuwen = sim.Spawn(1, new Vector2(-100f, 0f), 2000f, 330f, Loadouts.LiShuwen);
+                var r = BrunoR.Of(bruno);
+                int shuTIdx = IndexOfAbility(shuwen, LiShuwenT.Of(shuwen));
+
+                Assert.IsTrue(sim.Apply(bruno, Order.Cast(IndexOfR(bruno), victim.Position)));
+                for (int i = 0; i < TestTime.Ticks(0.50f) && r.Phase != BrunoRPhase.Barrage; i++) sim.Step();
+                Assert.AreEqual(BrunoRPhase.Barrage, r.Phase);
+
+                Assert.IsTrue(sim.Apply(shuwen, Order.CastOn(shuTIdx, bruno.Id, bruno.Position)));
+                for (int i = 0; i < TestTime.Ticks(1.15f); i++) sim.Step();
+
+                Assert.AreEqual(BrunoRPhase.None, r.Phase, "Li Shuwen T must pierce Bruno R LVL 1 shield and abort Ari Rush");
+                Assert.Less(bruno.Health, 2000f);
+                Assert.IsNull(BrunoRushHoldModifier.Of(victim));
+                Assert.IsFalse(HasNonPersistentDefense(bruno));
+            }
+        }
     }
 }

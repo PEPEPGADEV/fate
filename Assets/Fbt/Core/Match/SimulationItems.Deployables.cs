@@ -632,13 +632,15 @@ namespace Fbt.Core
         /// </summary>
         public bool TryGetEnemyVisionIsolation(int team, out float visionCap)
         {
-            bool isolated = false;
             visionCap = -1f;
             if (team < 0) return false;
+            EnsureAbilityCapabilities();
+            if (!anyVisionIsolation) return false;
+            bool isolated = false;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u == null || u.Kind != UnitKind.Hero || u.Team == team) continue;
+                if (u == null || !u.hasVisionIsolation || u.Kind != UnitKind.Hero || u.Team == team) continue;
                 for (int a = 0; a < u.abilities.Count; a++)
                 {
                     if (u.abilities[a].IsolatesEnemyVisionActive(u, out float cap))

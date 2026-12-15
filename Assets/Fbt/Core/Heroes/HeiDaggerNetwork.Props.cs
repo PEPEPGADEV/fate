@@ -20,6 +20,10 @@ namespace Fbt.Core
 
             float shockDamage = caster.Agility * HeiTalents.DaggerPropElectrifyAgiMult;
             int abilityIdx = -1;
+            float segMinX = MathF.Min(from.X, to.X) - extraRadius;
+            float segMaxX = MathF.Max(from.X, to.X) + extraRadius;
+            float segMinY = MathF.Min(from.Y, to.Y) - extraRadius;
+            float segMaxY = MathF.Max(from.Y, to.Y) + extraRadius;
 
             var dynProps = sim.DynamicProps;
             for (int i = 0; i < dynProps.Count; i++)
@@ -27,7 +31,10 @@ namespace Fbt.Core
                 var dp = dynProps[i];
                 if (dp.State != DynamicPropState.Resting && dp.State != DynamicPropState.Airborne) continue;
                 if (!MapPropDef.IsConductiveKind(dp.Kind)) continue;
-                float reach = dp.Radius + extraRadius;
+                float r = dp.Radius;
+                if (dp.Position.X + r < segMinX || dp.Position.X - r > segMaxX || dp.Position.Y + r < segMinY || dp.Position.Y - r > segMaxY)
+                    continue;
+                float reach = r + extraRadius;
                 var closest = ClosestPointOnSegment(dp.Position, from, to);
                 if (Vector2.DistanceSquared(dp.Position, closest) > reach * reach) continue;
                 TryElectrifyConductiveProp(sim, caster, dp.Id, dp.Position, shockDamage, ref abilityIdx);
@@ -35,15 +42,20 @@ namespace Fbt.Core
 
             var nav = sim.Nav;
             if (nav == null || nav.PropCount <= 0) return;
+            bool allowClutter = sim.HasInteractivePropBatter();
             var props = nav.Props;
             for (int i = 0; i < props.Length; i++)
             {
                 var pr = props[i];
                 if (!MapPropDef.IsConductiveKind(pr.Kind)) continue;
-                float reach = pr.Radius + extraRadius;
+                float r = pr.Radius;
+                if (pr.Position.X + r < segMinX || pr.Position.X - r > segMaxX || pr.Position.Y + r < segMinY || pr.Position.Y - r > segMaxY)
+                    continue;
+                if (MapPropDef.IsProceduralClutterKind(pr.Kind) && !allowClutter) continue;
+                float reach = r + extraRadius;
                 var closest = ClosestPointOnSegment(pr.Position, from, to);
                 if (Vector2.DistanceSquared(pr.Position, closest) > reach * reach) continue;
-                if (sim.FindDynamicProp(pr.Id) != null || !sim.IsMapPropAvailable(pr.Id)) continue;
+                if (sim.FindDynamicProp(pr.Id) != null) continue;
                 TryElectrifyConductiveProp(sim, caster, pr.Id, pr.Position, shockDamage, ref abilityIdx);
             }
         }
@@ -69,16 +81,27 @@ namespace Fbt.Core
 
             var nav = sim.Nav;
             if (nav == null || nav.PropCount <= 0) return;
+            bool allowClutter = sim.HasInteractivePropBatter();
             var props = nav.Props;
             for (int i = 0; i < props.Length; i++)
             {
                 var pr = props[i];
                 if (!MapPropDef.IsConductiveKind(pr.Kind)) continue;
+                if (MapPropDef.IsProceduralClutterKind(pr.Kind) && !allowClutter) continue;
                 float reach = pr.Radius + extraRadius;
                 if (Vector2.DistanceSquared(point, pr.Position) > reach * reach) continue;
-                if (sim.FindDynamicProp(pr.Id) != null || !sim.IsMapPropAvailable(pr.Id)) continue;
+                if (sim.FindDynamicProp(pr.Id) != null) continue;
                 TryElectrifyConductiveProp(sim, caster, pr.Id, pr.Position, shockDamage, ref abilityIdx);
             }
+        }
+
+        static ulong ComputeDisplacedPropMaskHash(Simulation sim)
+        {
+            var mask = sim.appliedDisplacedStaticProps;
+            ulong h = 14695981039346656037UL;
+            for (int i = 0; i < mask.Length; i++)
+                h = (h ^ mask[i]) * 1099511628211UL;
+            return h;
         }
 
         void ElectrifyConductivePropsFromNetwork(Simulation sim, Unit caster)
@@ -86,39 +109,79 @@ namespace Fbt.Core
             int count = daggers.Count;
             if (count == 0) return;
 
-            bool anyGrounded = false;
+            int groundedCount = 0;
+            float minX = float.PositiveInfinity, minY = float.PositiveInfinity;
+            float maxX = float.NegativeInfinity, maxY = float.NegativeInfinity;
+            ulong daggerHash = 14695981039346656037UL;
             for (int i = 0; i < count; i++)
             {
-                if (daggers[i].Height < 95f && daggers[i].LaunchDuration <= 1e-4f)
-                {
-                    anyGrounded = true;
-                    break;
-                }
+                var d = daggers[i];
+                if (d.Height >= 95f || d.LaunchDuration > 1e-4f) continue;
+                groundedCount++;
+                if (d.Position.X < minX) minX = d.Position.X;
+                if (d.Position.X > maxX) maxX = d.Position.X;
+                if (d.Position.Y < minY) minY = d.Position.Y;
+                if (d.Position.Y > maxY) maxY = d.Position.Y;
+                daggerHash = (daggerHash ^ (uint)d.Seq) * 1099511628211UL;
+                daggerHash = (daggerHash ^ (uint)BitConverter.SingleToInt32Bits(d.Position.X)) * 1099511628211UL;
+                daggerHash = (daggerHash ^ (uint)BitConverter.SingleToInt32Bits(d.Position.Y)) * 1099511628211UL;
             }
-            if (!anyGrounded) return;
+            if (groundedCount == 0) return;
+            daggerHash = (daggerHash ^ (uint)groundedCount) * 1099511628211UL;
+
+            float maxTouch = MathF.Max(NodeRadius, WireTouchRadius);
+            minX -= maxTouch;
+            minY -= maxTouch;
+            maxX += maxTouch;
+            maxY += maxTouch;
 
             float shockDamage = caster.Agility * HeiTalents.DaggerPropElectrifyAgiMult;
             int abilityIdx = -1;
 
             var dynProps = sim.DynamicProps;
-            for (int i = 0; i < dynProps.Count; i++)
+            int dynCount = dynProps.Count;
+            for (int i = 0; i < dynCount; i++)
             {
                 var dp = dynProps[i];
                 if (dp.State != DynamicPropState.Resting && dp.State != DynamicPropState.Airborne) continue;
                 if (!MapPropDef.IsConductiveKind(dp.Kind)) continue;
-                if (IsGroundedNetworkTouchingProp(sim, dp.Position, dp.Radius))
+                float r = dp.Radius;
+                if (dp.Position.X + r < minX || dp.Position.X - r > maxX || dp.Position.Y + r < minY || dp.Position.Y - r > maxY)
+                    continue;
+                if (IsGroundedNetworkTouchingProp(sim, dp.Position, r))
                     TryElectrifyConductiveProp(sim, caster, dp.Id, dp.Position, shockDamage, ref abilityIdx);
             }
 
             var nav = sim.Nav;
             if (nav == null || nav.PropCount <= 0) return;
+
+            ulong maskHash = ComputeDisplacedPropMaskHash(sim);
+            bool periodicRescan = lastStaticPropScanTick == long.MinValue
+                || sim.Tick < lastStaticPropScanTick
+                || sim.Tick - lastStaticPropScanTick >= 10;
+            if (!periodicRescan
+                && daggerHash == lastStaticPropDaggerHash
+                && dynCount == lastStaticPropDynCount
+                && maskHash == lastStaticPropMaskHash)
+                return;
+
+            lastStaticPropScanTick = sim.Tick;
+            lastStaticPropDaggerHash = daggerHash;
+            lastStaticPropDynCount = dynCount;
+            lastStaticPropMaskHash = maskHash;
+
+            bool allowClutter = sim.HasInteractivePropBatter();
             var props = nav.Props;
             for (int i = 0; i < props.Length; i++)
             {
                 var pr = props[i];
                 if (!MapPropDef.IsConductiveKind(pr.Kind)) continue;
-                if (!IsGroundedNetworkTouchingProp(sim, pr.Position, pr.Radius)) continue;
-                if (sim.FindDynamicProp(pr.Id) != null || !sim.IsMapPropAvailable(pr.Id)) continue;
+                float r = pr.Radius;
+                if (pr.Position.X + r < minX || pr.Position.X - r > maxX || pr.Position.Y + r < minY || pr.Position.Y - r > maxY)
+                    continue;
+                if (MapPropDef.IsProceduralClutterKind(pr.Kind) && !allowClutter) continue;
+                if (!IsGroundedNetworkTouchingProp(sim, pr.Position, r)) continue;
+                if (sim.FindDynamicProp(pr.Id) != null) continue;
                 TryElectrifyConductiveProp(sim, caster, pr.Id, pr.Position, shockDamage, ref abilityIdx);
             }
         }

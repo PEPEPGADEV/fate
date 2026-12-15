@@ -28,41 +28,34 @@ outline/decals/Sumi-E/NoirAim (`HoverOutlineRenderFeature`, `HoverOutlineRenderF
 
 ## Last session (2026-12-15)
 
-- **Bruno balance/shields/`BrunoTalents.OldOpezdalMemories` rework & Ricardo W standard dash (`0.6.7`)** (`bruno.kv.txt`,
-  `bruno_abilities.kv.txt`, `Loadouts.cs`, `BrunoStand.cs`, `BrunoT.cs`, `BrunoW.cs`, `BrunoE.cs`, `BrunoR.cs`,
-  `BrunoTArrivederci.cs`, `BrunoTalents.cs`, `BrunoD*.cs`, `RicardoW.cs`, `PlayerInput.Grapple.cs`,
-  `PlayerInput.Overlays.cs`, `UnitViews.Bruno*.cs`, `UnitViews.Ricardo*.cs`, `AbilityVisuals.*.cs`,
-  `TalentVisuals.Bruno.cs`, `CodexCatalog.cs`, `PatchNotesPanel*.cs`, `Bruno*Tests.cs`, `RicardoTests.cs`):
-  Bruno T CD `7→3` s, MR Bruno `0→10%` / Stand `40→30%`, LVL 1 breakable `360°` shield on `BrunoR` &
-  `BrunoTArrivederci`, `BrunoW` kick `0.20` s micro-stun (`BrunoW.KickMicroStunDuration`), `BrunoE`
-  `DashTerrainMode.PassThroughAndSettle` with `360→600` range (same speed & LVL 2 defense), `0.10→0.20` s rip
-  interval and `0.75→1.00 × AGI` pass damage; reworked `BrunoTalents.OldOpezdalMemories` from 1000-u temp rift to
-  placing portals while hidden (`BrunoD.PendingHiddenPlacement`, `0.26` s castpoint); converted `RicardoW` to
-  standard `Simulation.StartDash` (`DashState`, dash slows, `AttackClock`, roots, clashes/parries); archived `0.6.6`
-  and opened `0.6.7`.
-- **Ricardo R invulnerability removal & flight defense** (`RicardoR.cs`, `RicardoModifiers.cs`, `SimulationCombat.cs`,
-  `UnitViews.Ricardo.cs`, `UnitViews.RicardoVfx.cs`, `HudModifiers.cs`, `AbilityVisuals.Ricardo.cs`, `CodexCatalog.cs`,
-  `PatchNotesPanel.cs`, `RicardoInteractionTests.cs`): removed invulnerability from both Ricardo and the grabbed victim
-  during `RicardoR` `RicardoRStage.SkyCarry`/`RicardoRStage.Dive` (replaced with a breakable `360°` LVL 2 `DefenseModifier`
-  with `DefenseModifier.BypassedByUnitTarget = true` interrupted by LVL `3+` pierce, unit-targeted stun/knockback,
-  displacement, or death), ordered higher-LVL pierce before `DefenseModifier.BypassedByUnitTarget` in
-  `SimulationCombat.cs`, and updated `0.6.6`.
-- **Bruno `BrunoTalents.FreeTaxi` ally portal interaction fix** (`AbilityRoles.cs`, `BrunoD.Talents.cs`,
-  `BrunoTalentModifiers.cs`, `SimulationOrders.cs`, `PlayerInput.cs`, `PlayerInput.Overlays.cs`, `UnitViews.Bruno.cs`,
-  `UnitViews.BrunoTalents.cs`, `PatchNotesPanel.cs`, `BrunoTalentTests.cs`): preserved `BrunoAllyPortalPhase.Approaching`
-  across repeated RMB/A-clicks, wired `IAllyGroundZoneInteractAbility.AcceptsAllyAttackMoveFallback` so A-click enters
-  portals for allies like Bruno, added ally portal hover/approach/A-armed hint rings, and updated `0.6.6`.
-- **Bruno F (`BrunoD`) portal-count cast charges & Ricardo F cooldown** (`BrunoD.cs`, `BrunoD.Talents.cs`,
-  `bruno_abilities.kv.txt`, `BrunoTalents.cs`, `RicardoF.cs`, `ricardo_abilities.kv.txt`, `UnitViews.Bruno.cs`,
-  `AbilityVisuals.Bruno.cs`, `TalentVisuals.Bruno.cs`, `CodexCatalog.cs`, `PatchNotesPanel.cs`, `BrunoTests.cs`,
-  `BrunoTalentTests.cs`, `RicardoTests.cs`): gave `BrunoD` cast charges equal to `BrunoD.EffectiveMaxZippers`
-  (`3` base, `4` with `BrunoTalents.DeepPocket`, `6.0` s restore, `0.25` s inter-cast CD), raised `RicardoF`
-  cooldown `15.0 → 18.0` s, and updated `0.6.6`.
+- **Fuyuki vending machines 3D model, scale & 2K PBR upgrade** (`Tools/FuyukiVending/`,
+  `FuyukiVendingMachine.fbx`, `FuyukiVendingMachinesBuilder.cs`, `FuyukiSWParkBuilder.cs`,
+  `FuyukiWorldPolishBuilder.cs`, `FuyukiNavBaker.Props.cs`, `MapPropViews.SceneBinding.cs`,
+  `fuyuki_vending_cabinet.mat`, `fuyuki_vending_drinks.mat`, `CityDress.prefab`, `FuyukiMap.prefab`,
+  `fuyuki.nav.bytes`): replaced the 0.74 m 64×128 legacy boxes with 5 color-themed 0.90×1.58×0.58 m
+  Blender 3D Japanese jihanki (18 3D bottles/cans & push-buttons per unit, 2K PBR+Normal+Metallic+Emission
+  atlases, 2 draw calls), cleared poles/curbs across all 9 pairs, wired day/night `MapSky` emission, and
+  split `vending_machines` into 18 stitched single-machine interactive props.
+- **Fuyuki road streetlamp lights & diffuser emission** (`FuyukiWorldPolishBuilder.cs`,
+  `FuyukiMapOptimizer.cs`, `MapPropViews.SceneBinding.cs`, `StreetLamps.prefab`, `FuyukiMap.prefab`,
+  `light_pole_000.mat`, `light_pole_000_emission.png`): removed floating glow boxes, aligned all 28 road
+  lamp point lights under each `o_light_pole_*` diffuser lens, and wired diffuser `_EmissionMap` into `MapSky`.
+- **4v4 FPS-spike optimization pass across Core, FoW, VFX, HUD, and Audio** (`MapNavGrid.Sight.cs`,
+  `FogOfWarView.cs`, `MapNightLight.cs`, `RemoteInterpolation.cs`, `SnapshotCompression.cs`,
+  `VfxPlayer.cs`, `HudBars.cs`, `PerfSpikeTracker.cs`, `PerfSpikeOverlay.cs`, `SyncTests.cs`,
+  `RemoteInterpolationTests.cs`, `docs/API_INDEX.md`): per-source cached FoW stamps + 20 Hz `MapNightLight`,
+  zero-alloc snapshot reuse, cached ability flags & distance-before-vision checks, larger 4v4 `VfxPlayer`
+  buffers, 651 reimported AudioClips (-132.1 MB PCM) + audio prewarm, F8/Shift+F8 >20 ms spike overlay.
+- **Bruno balance/shields/`BrunoTalents.OldOpezdalMemories` rework & Ricardo W standard dash (`0.6.7`)**
+  (`BrunoStand.cs`, `BrunoW.cs`, `BrunoE.cs`, `BrunoR.cs`, `BrunoTArrivederci.cs`, `BrunoD*.cs`,
+  `BrunoTalents.cs`, `RicardoW.cs`, `PatchNotesPanel*.cs`, `Bruno*Tests.cs`, `RicardoTests.cs`):
+  Bruno T CD 7→3 s, MR 0→10%/30%, LVL 1 shield on `BrunoR`/`BrunoTArrivederci`, `BrunoW` 0.20 s kick stun,
+  `BrunoE` 600-u dash, hidden portal rework, `RicardoW` standard dash; opened `0.6.7`.
 
 ## Not committed
 
-- Pre-existing local `Assets/Fbt/View/Resources/Hud/Fonts/*.asset`, `Assets/Settings/PC_RPAsset.asset`,
-  `Assets/Art/Heroes/billy_kid/*.fbx.meta`, and `ProjectSettings/`.
+- Local Rohan WIP assets, VFX shaders, and showcase scripts (excluded from push).
+- Pre-existing local `Hud/Fonts/*.asset`, `PC_RPAsset.asset`, `billy_kid/*.fbx.meta`, `ProjectSettings/`.
 
 ## Open threads, in order
 

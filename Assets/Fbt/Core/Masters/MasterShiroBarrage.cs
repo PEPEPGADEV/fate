@@ -57,6 +57,7 @@ namespace Fbt.Core
         readonly List<ShiroMaterializingSword> materializingSwords = new List<ShiroMaterializingSword>(MaxMaterializingSwords);
         float orbitSpawnCooldown;
         byte materializingSeq;
+        bool orbitMayBeActive;
 
         public float LingerDuration { get; set; } = 0.6f;
         public float Range { get; set; } = 1200f;
@@ -291,6 +292,7 @@ namespace Fbt.Core
                         mod.RegenTimer = OrbitRegenInterval;
                         mod.TotalDuration = OrbitDuration;
                         mod.MasterUnitId = caster.Id;
+                        orbitMayBeActive = true;
                     }
                 }
                 sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, caster.abilities.IndexOf(this), position: orbitTarget.Position, secondaryId: CueSelfOrbit);
@@ -350,11 +352,20 @@ namespace Fbt.Core
 
         internal override void StepAbility(Simulation sim, Unit master, float masterDt, float heroDt)
         {
+            if (materializingSwords.Count == 0
+                && PendingHomingTargetId < 0
+                && latchedSwords.Count == 0
+                && orbitInterceptors.Count == 0
+                && orbitSpawnCooldown <= 0f
+                && !orbitMayBeActive)
+                return;
+
             var hero = sim.GetHero(master);
-            StepMaterializingSwords(sim, master, hero, masterDt);
-            StepPendingHoming(sim, master, hero, masterDt);
-            StepOrbitShield(sim, master, hero, masterDt);
-            StepLatchedSwords(sim, masterDt);
+            if (materializingSwords.Count > 0) StepMaterializingSwords(sim, master, hero, masterDt);
+            if (PendingHomingTargetId >= 0) StepPendingHoming(sim, master, hero, masterDt);
+            if (orbitMayBeActive || orbitInterceptors.Count > 0 || orbitSpawnCooldown > 0f)
+                StepOrbitShield(sim, master, hero, masterDt);
+            if (latchedSwords.Count > 0) StepLatchedSwords(sim, masterDt);
         }
 
         static Vector2 TurnDirectionClamped(Vector2 current, Vector2 desired, float maxRad)
@@ -455,23 +466,26 @@ namespace Fbt.Core
 
         void StepOrbitShield(Simulation sim, Unit master, Unit hero, float dt)
         {
-            StepOrbitInterceptors(sim, dt);
+            if (orbitInterceptors.Count > 0) StepOrbitInterceptors(sim, dt);
             if (orbitSpawnCooldown > 0f) orbitSpawnCooldown = MathF.Max(0f, orbitSpawnCooldown - dt);
-            if (orbitSpawnCooldown > 1e-4f) return;
+            if (!orbitMayBeActive || orbitSpawnCooldown > 1e-4f) return;
 
             int team = hero != null ? hero.Team : master.Team;
             float detectSq = OrbitDetectRadius * OrbitDetectRadius;
             const float closeDetectSq = 320f * 320f;
             bool stage7 = ShiroEvolution.HasStage(master, 7);
+            bool foundAnyOrbit = false;
 
             for (int h = 0; h < sim.Units.Count && orbitSpawnCooldown <= 1e-4f; h++)
             {
                 var orbitHolder = sim.Units[h];
-                if (!orbitHolder.IsAlive || orbitHolder.Team != team) continue;
+                if (!orbitHolder.IsAlive || orbitHolder.Team != team || orbitHolder.modifiers.Count == 0) continue;
                 for (int m = 0; m < orbitHolder.modifiers.Count && orbitSpawnCooldown <= 1e-4f; m++)
                 {
-                    if (!(orbitHolder.modifiers[m] is ShiroSwordOrbitModifier orbit) || orbit.MasterUnitId != master.Id || orbit.Swords == 0)
+                    if (!(orbitHolder.modifiers[m] is ShiroSwordOrbitModifier orbit) || orbit.MasterUnitId != master.Id)
                         continue;
+                    foundAnyOrbit = true;
+                    if (orbit.Swords == 0) continue;
 
                     // 1) Scan incoming enemy dashes — materialize 1 sword per stagger when needed.
                     for (int i = 0; i < sim.Units.Count && orbit.Swords > 0 && orbitSpawnCooldown <= 1e-4f; i++)
@@ -480,15 +494,16 @@ namespace Fbt.Core
                         if (u.Team == team || !u.IsAlive || u.Dash == null || u.Dash.Params.Level < 0
                             || (u.Dash.Params.Level == 0 && !u.Dash.Params.ClashesAtZeroLevel)
                             || u.Dash.PendingEnd != null) continue;
-                        int atkId = u.Dash.Clock.Id;
-                        int atkLevel = u.Dash.Params.Level;
-                        if (!ShouldLaunchOrbitSword(atkId, atkLevel, orbit, stage7)) continue;
 
                         var toHolder = orbitHolder.Position - u.Position;
                         float distSq = toHolder.LengthSquared();
                         if (distSq > detectSq) continue;
                         var dashDir = MasterCore.SafeDirection(u.Position, u.Dash.Destination, u.Facing);
                         if (distSq > closeDetectSq && Vector2.Dot(dashDir, Vector2.Normalize(toHolder)) < 0.15f) continue;
+
+                        int atkId = u.Dash.Clock.Id;
+                        int atkLevel = u.Dash.Params.Level;
+                        if (!ShouldLaunchOrbitSword(atkId, atkLevel, orbit, stage7)) continue;
 
                         LaunchOrbitSword(sim, master, orbitHolder, orbit, u.Position, atkId);
                         return;
@@ -499,20 +514,23 @@ namespace Fbt.Core
                     {
                         var pr = sim.Projectiles[i];
                         if (pr.Team == team || !pr.Params.CollideWithAttacks || pr.Params.Level < 0 || pr.PendingEnd != null) continue;
-                        int atkId = pr.Clock.Id;
-                        int atkLevel = pr.Params.Level;
-                        if (!ShouldLaunchOrbitSword(atkId, atkLevel, orbit, stage7)) continue;
 
                         var toHolder = orbitHolder.Position - pr.Position;
                         float distSq = toHolder.LengthSquared();
                         if (distSq > detectSq) continue;
                         if (distSq > closeDetectSq && Vector2.Dot(pr.Direction, Vector2.Normalize(toHolder)) < 0.15f) continue;
 
+                        int atkId = pr.Clock.Id;
+                        int atkLevel = pr.Params.Level;
+                        if (!ShouldLaunchOrbitSword(atkId, atkLevel, orbit, stage7)) continue;
+
                         LaunchOrbitSword(sim, master, orbitHolder, orbit, pr.Position, atkId);
                         return;
                     }
                 }
             }
+            if (!foundAnyOrbit)
+                orbitMayBeActive = false;
         }
 
         bool ShouldLaunchOrbitSword(int attackId, int attackLevel, ShiroSwordOrbitModifier orbit, bool stage7)

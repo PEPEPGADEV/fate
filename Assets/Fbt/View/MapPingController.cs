@@ -37,11 +37,19 @@ namespace Fbt.View
 
         sealed class BadgeView
         {
-            public VisualElement Anchor, Emblem;
+            public VisualElement Anchor, Body, Emblem;
             public Label Glyph, Caption;
             public Color ShownBorder;
             public string ShownGlyph, ShownCaption;
+            public Vector2 ShownPos = new Vector2(float.NaN, float.NaN);
+            public float ShownOpacity = float.NaN;
+            public float ShownScale = float.NaN;
+            public MapPingKind ShownCaptionKind = (MapPingKind)255;
+            public string ShownCaptionSender, ShownCaptionTarget;
         }
+
+        static readonly MapPingKind[] WheelSectorKinds =
+            { MapPingKind.Danger, MapPingKind.OnMyWay, MapPingKind.Assist, MapPingKind.Missing };
 
         struct ProjectedSegment
         {
@@ -119,6 +127,8 @@ namespace Fbt.View
 
             wheelRoot = new VisualElement { name = "map-ping-wheel", pickingMode = PickingMode.Ignore };
             wheelRoot.style.position = Position.Absolute;
+            wheelRoot.style.left = 0f;
+            wheelRoot.style.top = 0f;
             wheelRoot.style.width = WheelRadiusPx * 2f + 44f;
             wheelRoot.style.height = WheelRadiusPx * 2f + 44f;
             wheelRoot.style.display = DisplayStyle.None;
@@ -261,8 +271,7 @@ namespace Fbt.View
                 float cx = Mathf.Clamp(gestureAnchorPanel.x - rb.xMin, half + 8f, Mathf.Max(half + 8f, rb.width - half - 8f));
                 float cy = Mathf.Clamp(gestureAnchorPanel.y - rb.yMin, half + 8f, Mathf.Max(half + 8f, rb.height - half - 8f));
                 wheelCenterPanel = new Vector2(rb.xMin + cx, rb.yMin + cy);
-                wheelRoot.style.left = cx - half;
-                wheelRoot.style.top = cy - half;
+                wheelRoot.style.translate = new Translate(cx - half, cy - half);
                 HudChrome.SetDisplay(wheelRoot, DisplayStyle.Flex);
             }
 
@@ -386,10 +395,24 @@ namespace Fbt.View
                         var bv = badgePool[badgeIdx++];
                         float bob = Mathf.Sin(ping.Age * 6.5f) * 4.5f;
                         float popScale = ping.Age < 0.16f ? Mathf.Lerp(1.35f, 1f, ping.Age / 0.16f) : 1f;
-                        bv.Anchor.style.left = topPt.x;
-                        bv.Anchor.style.top = topPt.y - 18f + bob;
-                        bv.Anchor.style.opacity = fade;
-                        bv.Anchor.style.scale = new Scale(new Vector2(popScale, popScale));
+                        var pos = new Vector2(topPt.x, topPt.y - 18f + bob);
+                        if (float.IsNaN(bv.ShownPos.x)
+                            || Mathf.Abs(pos.x - bv.ShownPos.x) >= 0.15f
+                            || Mathf.Abs(pos.y - bv.ShownPos.y) >= 0.15f)
+                        {
+                            bv.ShownPos = pos;
+                            bv.Anchor.style.translate = new Translate(pos.x, pos.y);
+                        }
+                        if (float.IsNaN(bv.ShownOpacity) || Mathf.Abs(fade - bv.ShownOpacity) > 0.005f)
+                        {
+                            bv.ShownOpacity = fade;
+                            bv.Anchor.style.opacity = fade;
+                        }
+                        if (float.IsNaN(bv.ShownScale) || Mathf.Abs(popScale - bv.ShownScale) > 0.002f)
+                        {
+                            bv.ShownScale = popScale;
+                            bv.Body.style.scale = new Scale(new Vector2(popScale, popScale));
+                        }
 
                         string glyph = GlyphOf(ping.Kind);
                         if (bv.ShownGlyph != glyph) { bv.ShownGlyph = glyph; bv.Glyph.text = glyph; }
@@ -399,8 +422,17 @@ namespace Fbt.View
                             HudChrome.BorderColor(bv.Emblem, col);
                             bv.Glyph.style.color = core;
                         }
-                        string caption = FormatCaption(world, remote, own, in ping);
-                        if (bv.ShownCaption != caption) { bv.ShownCaption = caption; bv.Caption.text = caption; }
+                        ResolveCaptionNames(world, remote, own, in ping, out string senderName, out string targetName);
+                        if (bv.ShownCaptionKind != ping.Kind
+                            || !string.Equals(bv.ShownCaptionSender, senderName, StringComparison.Ordinal)
+                            || !string.Equals(bv.ShownCaptionTarget, targetName, StringComparison.Ordinal))
+                        {
+                            bv.ShownCaptionKind = ping.Kind;
+                            bv.ShownCaptionSender = senderName;
+                            bv.ShownCaptionTarget = targetName;
+                            string caption = FormatCaption(ping.Kind, senderName, targetName);
+                            if (bv.ShownCaption != caption) { bv.ShownCaption = caption; bv.Caption.text = caption; }
+                        }
                         HudChrome.SetDisplay(bv.Anchor, DisplayStyle.Flex);
                     }
                 }
@@ -570,21 +602,25 @@ namespace Fbt.View
         void UpdateWheelLabels()
         {
             wheelCenterLabel.style.color = wheelSelected == MapPingKind.Normal ? CoreColorOf(MapPingKind.Normal) : HudTheme.Muted;
-            MapPingKind[] kinds = { MapPingKind.Danger, MapPingKind.OnMyWay, MapPingKind.Assist, MapPingKind.Missing };
             for (int i = 0; i < 4; i++)
             {
-                bool active = wheelSelected == kinds[i];
-                wheelSectorLabels[i].style.color = active ? CoreColorOf(kinds[i]) : HudTheme.Muted;
+                bool active = wheelSelected == WheelSectorKinds[i];
+                wheelSectorLabels[i].style.color = active ? CoreColorOf(WheelSectorKinds[i]) : HudTheme.Muted;
             }
         }
 
         static BadgeView CreateBadgeView()
         {
+            // Outer anchor moves via translate (zero Yoga layout dirties); inner body keeps (-50%, -100%) bottom-center pivot + pop scale.
             var anchor = new VisualElement { pickingMode = PickingMode.Ignore };
             anchor.style.position = Position.Absolute;
-            anchor.style.alignItems = Align.Center;
-            anchor.style.translate = new Translate(Length.Percent(-50f), Length.Percent(-100f));
+            anchor.style.left = 0f;
+            anchor.style.top = 0f;
             anchor.style.display = DisplayStyle.None;
+
+            var body = new VisualElement { pickingMode = PickingMode.Ignore };
+            body.style.alignItems = Align.Center;
+            body.style.translate = new Translate(Length.Percent(-50f), Length.Percent(-100f));
 
             var emblem = new VisualElement { pickingMode = PickingMode.Ignore };
             emblem.style.width = 28f;
@@ -607,9 +643,10 @@ namespace Fbt.View
             caption.style.whiteSpace = WhiteSpace.NoWrap;
             HudChrome.Border(caption, 1f, HudTheme.LineStrong, 3f);
 
-            anchor.Add(emblem);
-            anchor.Add(caption);
-            return new BadgeView { Anchor = anchor, Emblem = emblem, Glyph = glyph, Caption = caption };
+            body.Add(emblem);
+            body.Add(caption);
+            anchor.Add(body);
+            return new BadgeView { Anchor = anchor, Body = body, Emblem = emblem, Glyph = glyph, Caption = caption };
         }
 
         static Label BuildWheelLabel(string text, float fontSize, bool bold)
@@ -624,23 +661,28 @@ namespace Fbt.View
             return lbl;
         }
 
-        static string FormatCaption(Simulation world, Simulation remote, Unit own, in ActiveMapPing ping)
+        static void ResolveCaptionNames(Simulation world, Simulation remote, Unit own, in ActiveMapPing ping, out string senderName, out string targetName)
         {
-            string label = LabelOf(ping.Kind);
             var sender = ping.SenderUnitId >= 0 ? world.GetUnit(ping.SenderUnitId) : null;
-            string senderName = sender != null && !string.IsNullOrEmpty(sender.Loadout)
+            senderName = sender != null && !string.IsNullOrEmpty(sender.Loadout)
                 ? HeroVisual.For(sender.Loadout).ShortName
                 : "";
+            targetName = "";
             if (ping.TargetUnitId >= 0)
             {
                 var rawTarget = (remote ?? world).GetUnit(ping.TargetUnitId) ?? world.GetUnit(ping.TargetUnitId);
                 if (rawTarget != null && !string.IsNullOrEmpty(rawTarget.Loadout)
                     && (own == null || rawTarget.Team == own.Team || (remote ?? world).IsVisibleTo(rawTarget, own)))
                 {
-                    string targetName = HeroVisual.For(rawTarget.Loadout).ShortName;
-                    return !string.IsNullOrEmpty(targetName) ? $"{label}: {targetName}" : label;
+                    targetName = HeroVisual.For(rawTarget.Loadout).ShortName ?? "";
                 }
             }
+        }
+
+        static string FormatCaption(MapPingKind kind, string senderName, string targetName)
+        {
+            string label = LabelOf(kind);
+            if (!string.IsNullOrEmpty(targetName)) return $"{label}: {targetName}";
             return !string.IsNullOrEmpty(senderName) ? $"{label} · {senderName}" : label;
         }
 

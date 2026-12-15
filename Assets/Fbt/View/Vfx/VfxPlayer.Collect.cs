@@ -94,23 +94,31 @@ namespace Fbt.View
                 return batch.WantsSceneColorResult;
 
             bool wants = false;
-            var list = instance.effects;
-            for (int i = 0; i < list.Count; i++)
+            if (instance.spritecardShader != null)
             {
-                var effect = list[i];
-                if (effect.Destroyed || effect.Hidden || effect.Mdx != null || effect.System.Disabled) continue;
-                var def = effect.System.Definition;
-                if (!def.TreeWantsSceneColor) continue;
-                if (!def.IsScreenSpaceEffect && !def.InfiniteBounds && effect.HasBounds)
+                var list = instance.effects;
+                for (int i = 0; i < list.Count; i++)
                 {
-                    var minU = ToUnity(effect.BoundsMin);
-                    var maxU = ToUnity(effect.BoundsMax);
-                    var bounds = new Bounds((minU + maxU) * 0.5f, Vector3.Max(maxU - minU, Vector3.zero));
-                    if (!GeometryUtility.TestPlanesAABB(planes, bounds)) continue;
+                    var effect = list[i];
+                    if (effect.Destroyed || effect.Hidden || effect.Mdx != null || effect.System.Disabled) continue;
+                    var def = effect.System.Definition;
+                    if (!def.TreeWantsSceneColor) continue;
+                    if (!def.IsScreenSpaceEffect && !def.InfiniteBounds && effect.HasBounds)
+                    {
+                        var minU = ToUnity(effect.BoundsMin);
+                        var maxU = ToUnity(effect.BoundsMax);
+                        if (float.IsFinite(minU.x) && float.IsFinite(minU.y) && float.IsFinite(minU.z)
+                            && float.IsFinite(maxU.x) && float.IsFinite(maxU.y) && float.IsFinite(maxU.z))
+                        {
+                            var ext = maxU - minU;
+                            var bounds = new Bounds((minU + maxU) * 0.5f, new Vector3(Mathf.Abs(ext.x), Mathf.Abs(ext.y), Mathf.Abs(ext.z)));
+                            if (!GeometryUtility.TestPlanesAABB(planes, bounds)) continue;
+                        }
+                    }
+                    float alpha = DrawAlpha(effect, in view, out bool within);
+                    if (!within || alpha <= 0f) continue;
+                    if (HasDrawingRefractingCard(effect.System)) { wants = true; break; }
                 }
-                DrawAlpha(effect, in view, out bool within);
-                if (!within) continue;
-                if (HasDrawingRefractingCard(effect.System)) { wants = true; break; }
             }
             batch.WantsSceneColorResult = wants;
             batch.WantsSceneColorFrame = frame;
@@ -120,11 +128,20 @@ namespace Fbt.View
 
         static bool HasDrawingRefractingCard(ParticleSystem s)
         {
-            if (s.Disabled) return false;
-            var renderers = s.Definition.Renderers;
-            for (int i = 0; i < renderers.Count; i++)
-                if (renderers[i] is SpriteCard card && card.WantsSceneColor && card.Draws(s))
-                    return true;
+            if (s.Disabled || !s.Definition.TreeWantsSceneColor) return false;
+            int pCount = s.Particles.Count;
+            if (pCount > 0)
+            {
+                var renderers = s.Definition.Renderers;
+                for (int i = 0; i < renderers.Count; i++)
+                {
+                    if (renderers[i] is SpriteCard card && card.WantsSceneColor && card.Draws(s))
+                    {
+                        if (card is RenderRopes && pCount < 2) continue;
+                        return true;
+                    }
+                }
+            }
             var children = s.Children;
             for (int i = 0; i < children.Count; i++)
                 if (HasDrawingRefractingCard(children[i])) return true;
@@ -156,13 +173,31 @@ namespace Fbt.View
 
         List<DrawCall> CollectFor(Camera camera, out CameraGlobals globals)
         {
+            bool isMainCam = ReferenceEquals(camera, HudChrome.MainCamera);
+            int perfTok = isMainCam ? Fbt.Core.PerfSpikeTracker.BeginScope(Fbt.Core.PerfScope.VfxDraw) : -1;
+            try
+            {
+                return CollectForCore(camera, isMainCam, out globals);
+            }
+            finally
+            {
+                if (perfTok >= 0) Fbt.Core.PerfSpikeTracker.EndScope(Fbt.Core.PerfScope.VfxDraw, perfTok);
+            }
+        }
+
+        List<DrawCall> CollectForCore(Camera camera, bool isMainCam, out CameraGlobals globals)
+        {
             globals = default;
             if (!batches.TryGetValue(camera, out var batch)) batches[camera] = batch = new CameraBatch();
             batch.Draws.Clear();
             batch.HasDepthWrite = false;
             TrimWc3HueBlocks(batch);
             bool hasActiveRibbons = HasActiveWc3Ribbons();
-            if (effects.Count == 0 && !hasActiveRibbons) return batch.Draws;
+            if (effects.Count == 0 && !hasActiveRibbons)
+            {
+                if (isMainCam) Fbt.Core.PerfSpikeTracker.SetVfxCounters(0, 0, 0, false, lightPlayer?.ActiveLightCount ?? 0, false);
+                return batch.Draws;
+            }
 
             var planes = GetCameraFrameState(camera, batch, out var view);
             var screenView = RenderView.ScreenSpace(view.WindowSize);
@@ -253,7 +288,11 @@ namespace Fbt.View
             }
 
             batch.Decals.Clear();
-            if (fillNodes.Count == 0 && !hasActiveRibbons && !hasVisibleProjected) return batch.Draws;
+            if (fillNodes.Count == 0 && !hasActiveRibbons && !hasVisibleProjected)
+            {
+                if (isMainCam) Fbt.Core.PerfSpikeTracker.SetVfxCounters(effects.Count, 0, 0, false, lightPlayer?.ActiveLightCount ?? 0, false);
+                return batch.Draws;
+            }
 
             activeBatchMap.Clear();
             sharedRopeStarts.Clear();
@@ -508,6 +547,13 @@ namespace Fbt.View
                 DecalBuffer = batch.Decals.Count > 0 ? batch.DecalBuffer : null,
                 HasDepthWrite = batch.HasDepthWrite,
             };
+            if (isMainCam)
+            {
+                bool refractNow = batch.WantsSceneColorResult && batch.WantsSceneColorFrame == Time.frameCount;
+                Fbt.Core.PerfSpikeTracker.SetVfxCounters(
+                    effects.Count, batch.Draws.Count, totalParticles,
+                    refractNow, lightPlayer?.ActiveLightCount ?? 0, sheetChanged);
+            }
             return batch.Draws;
         }
 

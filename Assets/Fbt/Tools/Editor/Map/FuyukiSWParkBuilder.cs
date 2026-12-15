@@ -168,17 +168,18 @@ namespace Fbt.Tools
                 railPostGen.ToMesh("swpark_rail_plinths"),
             };
 
-            // 4. SW road geometry, utility poles/wires, vending machines, and school campus & sports court
+            // 4. SW road geometry, utility poles/wires, and school campus & sports court
+            // (Vending machines are owned deterministically by FuyukiVendingMachinesBuilder.)
             var roadMeshes = BuildSWCorrectedRoadMeshes(parkMeshes);
             var polesMesh = BuildSWConnectedPolesAndWires(parkMeshes);
-            var vendingMesh = BuildSWRelocatedVendingMachines(parkMeshes);
             var schoolResult = BuildSchoolCampusAndSportsCourt(parkMeshes, in lamps, lightPositions);
             CollectUniqueSchoolMeshes(parkMeshes, in schoolResult);
 
             // 5. Wire ArenaBase, CityDress, Relief, Trees, and StreetLamps prefabs
             WireArenaBasePrefab(parkMeshes, roadMeshes, in schoolResult,
                 wallMat, copingMat, ironMat, stoneMat, woodMat, glowMat, railPostMat, railBarMat, whiteMat, courtMat);
-            WireCityDressPrefab(polesMesh, vendingMesh);
+            WireCityDressPrefab(polesMesh, null);
+            FuyukiVendingMachinesBuilder.RebuildAll();
             WireReliefPrefab(in schoolResult, stepsMat, wallMat, copingMat, railPostMat, railBarMat, handrailMat);
             UpdateParkTrees();
             FuyukiDistrictUtils.UpdateNightLights(

@@ -361,6 +361,7 @@ namespace Fbt.Core
         public float UnitHeight(Unit unit)
         {
             if (unit == null) return 0f;
+            EnsureAbilityCapabilities();
             float h = unit.Knockback?.CurrentHeight ?? 0f;
             if (!anyUnitHasHeightAbility && unit.modifiers.Count == 0)
                 return h;
@@ -1040,6 +1041,17 @@ namespace Fbt.Core
                 caster.Position = prePos;
         }
 
+        byte[] hullCollisionScratch = Array.Empty<byte>();
+
+        bool HasCachedUnitCollision(int index, Unit other)
+        {
+            byte state = hullCollisionScratch[index];
+            if (state != 0) return state == 2;
+            bool solid = HasUnitCollision(other);
+            hullCollisionScratch[index] = solid ? (byte)2 : (byte)1;
+            return solid;
+        }
+
         bool IsGoalOccupiedByBlockingUnit(Unit unit, Vector2 desired, Vector2 goal)
         {
             if (!HasUnitCollision(unit)) return false;
@@ -1048,9 +1060,11 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var other = units[i];
-                if (other == unit || !HasUnitCollision(other)) continue;
-                if (Vector2.DistanceSquared(goal, other.Position) < minDistSq
-                    && Vector2.DistanceSquared(desired, other.Position) < minDistSq)
+                if (other == unit || !other.IsAlive) continue;
+                if (Vector2.DistanceSquared(goal, other.Position) >= minDistSq
+                    || Vector2.DistanceSquared(desired, other.Position) >= minDistSq)
+                    continue;
+                if (HasUnitCollision(other))
                     return true;
             }
             return false;
@@ -1061,19 +1075,24 @@ namespace Fbt.Core
         {
             blockedByHull = false;
             if (!HasUnitCollision(unit)) return desired;
+            int unitCount = units.Count;
+            if (hullCollisionScratch.Length < unitCount)
+                hullCollisionScratch = new byte[Math.Max(unitCount, 32)];
+            Array.Clear(hullCollisionScratch, 0, unitCount);
             float minDist = HullRadius * 2f;
             float minDistSq = minDist * minDist;
             var pos = desired;
             for (int pass = 0; pass < 2; pass++)
             {
                 bool pushed = false;
-                for (int i = 0; i < units.Count; i++)
+                for (int i = 0; i < unitCount; i++)
                 {
                     var other = units[i];
-                    if (other == unit || !HasUnitCollision(other)) continue;
+                    if (other == unit || !other.IsAlive) continue;
                     var d = pos - other.Position;
                     float dSq = d.LengthSquared();
                     if (dSq >= minDistSq) continue;
+                    if (!HasCachedUnitCollision(i, other)) continue;
                     // Only resist walking closer when already overlapping from spawn.
                     float fromSq = Vector2.DistanceSquared(from, other.Position);
                     if (fromSq < minDistSq && dSq > fromSq) continue;
@@ -1103,12 +1122,16 @@ namespace Fbt.Core
         {
             Unit blocker = null;
             float closestSq = minDistSq;
-            for (int i = 0; i < units.Count; i++)
+            int unitCount = units.Count;
+            for (int i = 0; i < unitCount; i++)
             {
                 var other = units[i];
-                if (other == unit || !HasUnitCollision(other)) continue;
+                if (other == unit || !other.IsAlive) continue;
                 float d2 = Vector2.DistanceSquared(desired, other.Position);
-                if (d2 < closestSq) { closestSq = d2; blocker = other; }
+                if (d2 >= closestSq) continue;
+                if (!HasCachedUnitCollision(i, other)) continue;
+                closestSq = d2;
+                blocker = other;
             }
             if (blocker == null) { slid = from; return false; }
 
@@ -1149,11 +1172,13 @@ namespace Fbt.Core
         bool HasHullOverlapExcept(Unit unit, Unit ignored, Vector2 pos)
         {
             float minDistSq = (HullRadius * 2f - 0.1f) * (HullRadius * 2f - 0.1f);
-            for (int i = 0; i < units.Count; i++)
+            int unitCount = units.Count;
+            for (int i = 0; i < unitCount; i++)
             {
                 var other = units[i];
-                if (other == unit || other == ignored || !HasUnitCollision(other)) continue;
-                if (Vector2.DistanceSquared(other.Position, pos) < minDistSq) return true;
+                if (other == unit || other == ignored || !other.IsAlive) continue;
+                if (Vector2.DistanceSquared(other.Position, pos) >= minDistSq) continue;
+                if (HasCachedUnitCollision(i, other)) return true;
             }
             return false;
         }

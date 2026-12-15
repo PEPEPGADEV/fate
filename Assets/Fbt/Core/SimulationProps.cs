@@ -10,7 +10,7 @@ namespace Fbt.Core
         public const int MaxTemporaryDynamicProps = 32;
 
         readonly List<DynamicMapProp> dynamicProps = new List<DynamicMapProp>(16);
-        readonly ulong[] appliedDisplacedStaticProps = new ulong[MapNavGrid.StaticPropMaskWords];
+        internal readonly ulong[] appliedDisplacedStaticProps = new ulong[MapNavGrid.StaticPropMaskWords];
         readonly ulong[] scratchDisplacedStaticProps = new ulong[MapNavGrid.StaticPropMaskWords];
         int nextTempPropId = DynamicMapProp.TempIdBase;
 
@@ -95,6 +95,11 @@ namespace Fbt.Core
 
         public DynamicMapProp FindDynamicProp(int propId)
         {
+            if (dynamicProps.Count == 0) return null;
+            if (baseNav != null && baseNav.IsLoaded
+                && (uint)propId < (uint)Math.Min(baseNav.PropCount, MapNavGrid.MaxProps)
+                && (appliedDisplacedStaticProps[propId >> 6] & (1UL << (propId & 63))) == 0UL)
+                return null;
             for (int i = 0; i < dynamicProps.Count; i++)
                 if (dynamicProps[i].Id == propId) return dynamicProps[i];
             return null;
@@ -103,10 +108,12 @@ namespace Fbt.Core
         /// <summary>True when at least one hero in the match can bat interactive street props (enables extra non-blocking street clutter).</summary>
         public bool HasInteractivePropBatter()
         {
+            EnsureAbilityCapabilities();
+            if (!anyInteractivePropBatter) return false;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u == null || u.Kind != UnitKind.Hero) continue;
+                if (u == null || !u.hasPropClutterAbility || u.Kind != UnitKind.Hero) continue;
                 for (int a = 0; a < u.abilities.Count; a++)
                     if (u.abilities[a].EnablesProceduralMapClutter(u)) return true;
             }
@@ -543,13 +550,26 @@ namespace Fbt.Core
         /// returning the earliest intersection point and outward normal.
         /// </summary>
         public bool TryFindPropSegmentHit(Vector2 from, Vector2 to, float radius, out int hitPropId, out Vector2 hitPoint, out Vector2 hitNormal) =>
-            TryFindPropSegmentHit(from, to, radius, filter: null, out hitPropId, out hitPoint, out hitNormal);
+            TryFindPropSegmentHitCore(from, to, radius, filter: null, projAbility: null, projSource: null, proj: null, out hitPropId, out hitPoint, out hitNormal);
 
         public bool TryFindPropSegmentHit(
             Vector2 from,
             Vector2 to,
             float radius,
             Func<int, MapPropKind, bool> filter,
+            out int hitPropId,
+            out Vector2 hitPoint,
+            out Vector2 hitNormal) =>
+            TryFindPropSegmentHitCore(from, to, radius, filter, projAbility: null, projSource: null, proj: null, out hitPropId, out hitPoint, out hitNormal);
+
+        bool TryFindPropSegmentHitCore(
+            Vector2 from,
+            Vector2 to,
+            float radius,
+            Func<int, MapPropKind, bool> filter,
+            Ability projAbility,
+            Unit projSource,
+            Projectile proj,
             out int hitPropId,
             out Vector2 hitPoint,
             out Vector2 hitNormal)
@@ -567,11 +587,18 @@ namespace Fbt.Core
             Vector2 bestPoint = to;
             Vector2 bestNormal = default;
             float extraR = MathF.Max(0f, radius);
+            float segMinX = MathF.Min(from.X, to.X) - extraR;
+            float segMaxX = MathF.Max(from.X, to.X) + extraR;
+            float segMinY = MathF.Min(from.Y, to.Y) - extraR;
+            float segMaxY = MathF.Max(from.Y, to.Y) + extraR;
 
             void TestCircle(int id, MapPropKind kind, Vector2 center, float propRadius)
             {
-                if (propRadius < 18f) return;
-                if (filter != null)
+                if (projAbility != null)
+                {
+                    if (!projAbility.ShouldStopProjectileOnProp(this, projSource, proj, id, kind)) return;
+                }
+                else if (filter != null)
                 {
                     if (!filter(id, kind)) return;
                 }
@@ -611,7 +638,12 @@ namespace Fbt.Core
             {
                 var dp = dynamicProps[i];
                 if (dp.State == DynamicPropState.InFlight || dp.State == DynamicPropState.Broken) continue;
-                TestCircle(dp.Id, dp.Kind, dp.Position, dp.Radius);
+                float prR = dp.Radius;
+                if (prR < 18f) continue;
+                var pos = dp.Position;
+                if (pos.X + prR < segMinX || pos.X - prR > segMaxX || pos.Y + prR < segMinY || pos.Y - prR > segMaxY)
+                    continue;
+                TestCircle(dp.Id, dp.Kind, pos, prR);
             }
             if (Nav != null && Nav.PropCount > 0)
             {
@@ -620,9 +652,14 @@ namespace Fbt.Core
                 for (int i = 0; i < props.Length; i++)
                 {
                     var pr = props[i];
-                    if (FindDynamicProp(pr.Id) != null) continue;
+                    float prR = pr.Radius;
+                    if (prR < 18f) continue;
+                    var pos = pr.Position;
+                    if (pos.X + prR < segMinX || pos.X - prR > segMaxX || pos.Y + prR < segMinY || pos.Y - prR > segMaxY)
+                        continue;
                     if (MapPropDef.IsProceduralClutterKind(pr.Kind) && !allowClutter) continue;
-                    TestCircle(pr.Id, pr.Kind, pr.Position, pr.Radius);
+                    if (FindDynamicProp(pr.Id) != null) continue;
+                    TestCircle(pr.Id, pr.Kind, pos, prR);
                 }
             }
             hitPropId = bestPropId;
@@ -640,6 +677,11 @@ namespace Fbt.Core
             if (move.LengthSquared() <= 1e-6f) return false;
 
             float bestDistSq = float.MaxValue;
+            float pad = HullRadius + 8f;
+            float segMinX = MathF.Min(prevPos.X, desired.X) - pad;
+            float segMaxX = MathF.Max(prevPos.X, desired.X) + pad;
+            float segMinY = MathF.Min(prevPos.Y, desired.Y) - pad;
+            float segMaxY = MathF.Max(prevPos.Y, desired.Y) + pad;
 
             // Check dynamic resting/airborne props first (skip tiny ground clutter like flat manholes/tires/cones).
             for (int i = 0; i < dynamicProps.Count; i++)
@@ -647,18 +689,20 @@ namespace Fbt.Core
                 var dp = dynamicProps[i];
                 if (dp.State == DynamicPropState.InFlight || dp.State == DynamicPropState.Broken) continue;
                 if (!BlocksHeroKnockbackProp(dp.Kind, dp.State)) continue;
-                var toProp = dp.Position - prevPos;
+                var pos = dp.Position;
+                float prR = dp.Radius;
+                if (pos.X + prR < segMinX || pos.X - prR > segMaxX || pos.Y + prR < segMinY || pos.Y - prR > segMaxY)
+                    continue;
+                var toProp = pos - prevPos;
                 if (Vector2.Dot(toProp, move) <= 0f) continue;
-                float hitR = dp.Radius + HullRadius + 8f;
-                if (DistanceToSegment(dp.Position, prevPos, desired) <= hitR)
+                float d2 = toProp.LengthSquared();
+                if (d2 >= bestDistSq) continue;
+                float hitR = prR + pad;
+                if (DistanceToSegment(pos, prevPos, desired) <= hitR)
                 {
-                    float d2 = toProp.LengthSquared();
-                    if (d2 < bestDistSq)
-                    {
-                        bestDistSq = d2;
-                        hitPropId = dp.Id;
-                        hitPos = dp.Position;
-                    }
+                    bestDistSq = d2;
+                    hitPropId = dp.Id;
+                    hitPos = pos;
                 }
             }
 
@@ -669,20 +713,22 @@ namespace Fbt.Core
                 for (int i = 0; i < props.Length; i++)
                 {
                     var pr = props[i];
-                    if (FindDynamicProp(pr.Id) != null) continue;
                     if (!BlocksHeroKnockbackProp(pr.Kind, DynamicPropState.Resting)) continue;
-                    var toProp = pr.Position - prevPos;
+                    var pos = pr.Position;
+                    float prR = pr.Radius;
+                    if (pos.X + prR < segMinX || pos.X - prR > segMaxX || pos.Y + prR < segMinY || pos.Y - prR > segMaxY)
+                        continue;
+                    var toProp = pos - prevPos;
                     if (Vector2.Dot(toProp, move) <= 0f) continue;
-                    float hitR = pr.Radius + HullRadius + 8f;
-                    if (DistanceToSegment(pr.Position, prevPos, desired) <= hitR)
+                    float d2 = toProp.LengthSquared();
+                    if (d2 >= bestDistSq) continue;
+                    if (FindDynamicProp(pr.Id) != null) continue;
+                    float hitR = prR + pad;
+                    if (DistanceToSegment(pos, prevPos, desired) <= hitR)
                     {
-                        float d2 = toProp.LengthSquared();
-                        if (d2 < bestDistSq)
-                        {
-                            bestDistSq = d2;
-                            hitPropId = pr.Id;
-                            hitPos = pr.Position;
-                        }
+                        bestDistSq = d2;
+                        hitPropId = pr.Id;
+                        hitPos = pos;
                     }
                 }
             }
@@ -731,7 +777,6 @@ namespace Fbt.Core
             if (count > MapNavGrid.MaxProps + MaxTemporaryDynamicProps + 16)
                 throw new InvalidDataException("Bad dynamic prop count.");
 
-            dynamicProps.Clear();
             for (int i = 0; i < count; i++)
             {
                 int id = r.ReadInt32();
@@ -743,34 +788,56 @@ namespace Fbt.Core
                 if (id < 0 || kindRaw > (byte)MapPropKind.Manhole || stateRaw > (byte)DynamicPropState.Broken || !float.IsFinite(yaw))
                     throw new InvalidDataException("Bad dynamic prop header.");
 
-                var dp = new DynamicMapProp
+                var state = (DynamicPropState)stateRaw;
+                float airElapsed = 0f;
+                float airDuration = 0f;
+                float peakHeight = 0f;
+                byte shieldLevel = 0;
+                int ownerId = -1;
+                int team = -1;
+                if (state == DynamicPropState.Airborne)
                 {
-                    Id = id,
-                    Kind = (MapPropKind)kindRaw,
-                    State = (DynamicPropState)stateRaw,
-                    Position = pos,
-                    YawRad = yaw,
-                    Radius = radius,
-                };
-                if (dp.State == DynamicPropState.Airborne)
-                {
-                    dp.AirElapsed = ReadFiniteNonNegative(r, "prop air elapsed");
-                    dp.AirDuration = ReadFiniteNonNegative(r, "prop air duration");
-                    dp.PeakHeight = ReadFiniteNonNegative(r, "prop peak height");
-                    dp.ShieldLevel = r.ReadByte();
-                    dp.OwnerId = r.ReadInt32();
-                    dp.Team = r.ReadSByte();
-                    if (dp.AirDuration > 30f || dp.ShieldLevel > 6 || (dp.OwnerId != -1 && GetUnit(dp.OwnerId) == null))
+                    airElapsed = ReadFiniteNonNegative(r, "prop air elapsed");
+                    airDuration = ReadFiniteNonNegative(r, "prop air duration");
+                    peakHeight = ReadFiniteNonNegative(r, "prop peak height");
+                    shieldLevel = r.ReadByte();
+                    ownerId = r.ReadInt32();
+                    team = r.ReadSByte();
+                    if (airDuration > 30f || shieldLevel > 6 || (ownerId != -1 && GetUnit(ownerId) == null))
                         throw new InvalidDataException("Bad airborne prop state.");
                 }
-                else if (dp.State == DynamicPropState.InFlight)
+                else if (state == DynamicPropState.InFlight)
                 {
-                    dp.PeakHeight = ReadFiniteNonNegative(r, "in-flight prop start height");
-                    if (dp.PeakHeight > 3000f)
+                    peakHeight = ReadFiniteNonNegative(r, "in-flight prop start height");
+                    if (peakHeight > 3000f)
                         throw new InvalidDataException("Bad in-flight prop start height.");
                 }
-                dynamicProps.Add(dp);
+
+                DynamicMapProp dp;
+                if (i < dynamicProps.Count)
+                {
+                    dp = dynamicProps[i];
+                }
+                else
+                {
+                    dp = new DynamicMapProp();
+                    dynamicProps.Add(dp);
+                }
+                dp.Id = id;
+                dp.Kind = (MapPropKind)kindRaw;
+                dp.State = state;
+                dp.Position = pos;
+                dp.YawRad = yaw;
+                dp.Radius = radius;
+                dp.AirElapsed = airElapsed;
+                dp.AirDuration = airDuration;
+                dp.PeakHeight = peakHeight;
+                dp.ShieldLevel = shieldLevel;
+                dp.OwnerId = ownerId;
+                dp.Team = team;
             }
+            if (dynamicProps.Count > count)
+                dynamicProps.RemoveRange(count, dynamicProps.Count - count);
             SyncDynamicPropNav();
             ReadElectrifiedProps(r);
         }

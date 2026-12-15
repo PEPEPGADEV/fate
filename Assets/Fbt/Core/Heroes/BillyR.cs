@@ -266,11 +266,13 @@ namespace Fbt.Core
 
             bool IsTargetInCone(Unit unit)
             {
-                if (unit == null || !sim.CanHitEnemy(caster, unit, isDirect: true) || !sim.IsVisibleTo(unit, caster))
+                if (unit == null || !unit.IsAlive || unit.Team == caster.Team)
                     return false;
                 var s = sim.SeenPosition(caster, unit);
-                return IsInCone(caster.Position, s, Simulation.HullRadius, angle)
-                    && Vector2.DistanceSquared(caster.Position, s) <= maxRangeSq;
+                if (Vector2.DistanceSquared(caster.Position, s) > maxRangeSq
+                    || !IsInCone(caster.Position, s, Simulation.HullRadius, angle))
+                    return false;
+                return sim.CanHitEnemy(caster, unit, isDirect: true) && sim.IsVisibleTo(unit, caster);
             }
 
             for (int i = 0; i < sim.Units.Count; i++)
@@ -308,12 +310,13 @@ namespace Fbt.Core
             {
                 var mk = marks[i];
                 var u = sim.GetUnit(mk.UnitId);
-                bool inCone = u != null && sim.CanHitEnemy(caster, u, isDirect: true) && sim.IsVisibleTo(u, caster);
-                if (inCone)
+                bool inCone = false;
+                if (u != null && u.IsAlive && u.Team != caster.Team)
                 {
                     var seen = sim.SeenPosition(caster, u);
-                    inCone = IsInCone(caster.Position, seen, Simulation.HullRadius, angle)
-                        && Vector2.DistanceSquared(caster.Position, seen) <= maxRangeSq;
+                    if (Vector2.DistanceSquared(caster.Position, seen) <= maxRangeSq
+                        && IsInCone(caster.Position, seen, Simulation.HullRadius, angle))
+                        inCone = sim.CanHitEnemy(caster, u, isDirect: true) && sim.IsVisibleTo(u, caster);
                 }
                 mk.InCone = inCone;
                 marks[i] = mk;
@@ -339,14 +342,16 @@ namespace Fbt.Core
             for (int i = marks.Count - 1; i >= 0; i--)
             {
                 var u = sim.GetUnit(marks[i].UnitId);
-                if (u == null || !sim.CanHitEnemy(caster, u, isDirect: true) || !sim.IsVisibleTo(u, caster))
+                if (u == null || !u.IsAlive || u.Team == caster.Team)
                 {
                     marks.RemoveAt(i);
                     continue;
                 }
                 var seen = sim.SeenPosition(caster, u);
-                if (!IsInCone(caster.Position, seen, Simulation.HullRadius, releaseAngle)
-                    || Vector2.DistanceSquared(caster.Position, seen) > maxRangeSq)
+                if (Vector2.DistanceSquared(caster.Position, seen) > maxRangeSq
+                    || !IsInCone(caster.Position, seen, Simulation.HullRadius, releaseAngle)
+                    || !sim.CanHitEnemy(caster, u, isDirect: true)
+                    || !sim.IsVisibleTo(u, caster))
                 {
                     marks.RemoveAt(i);
                     continue;
@@ -360,11 +365,12 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (!sim.CanHitEnemy(caster, u, isDirect: true) || !sim.IsVisibleTo(u, caster)) continue;
+                if (!u.IsAlive || u.Team == caster.Team) continue;
                 var seen = sim.SeenPosition(caster, u);
-                if (!IsInCone(caster.Position, seen, Simulation.HullRadius, releaseAngle)
-                    || Vector2.DistanceSquared(caster.Position, seen) > maxRangeSq)
+                if (Vector2.DistanceSquared(caster.Position, seen) > maxRangeSq
+                    || !IsInCone(caster.Position, seen, Simulation.HullRadius, releaseAngle))
                     continue;
+                if (!sim.CanHitEnemy(caster, u, isDirect: true) || !sim.IsVisibleTo(u, caster)) continue;
                 int partnerId = sim.GetSharedHealthPartner(u)?.Id ?? -1;
                 bool exists = false;
                 for (int m = 0; m < marks.Count; m++)

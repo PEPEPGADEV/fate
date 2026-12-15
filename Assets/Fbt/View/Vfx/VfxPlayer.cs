@@ -543,7 +543,7 @@ namespace Fbt.View
             foreach (var path in paths)
             {
                 if (string.IsNullOrEmpty(path)) continue;
-                instance.PrecacheOne(path, 1);
+                instance.PrecacheOne(path, 2);
                 any = true;
             }
             if (any)
@@ -557,26 +557,27 @@ namespace Fbt.View
         {
             EnsureWorkers();
             while (workerFills.Count < MaxWorkerSlots) workerFills.Add(new WorkerFill());
-            int workerRopeCap = heavyBurst ? 8192 : 2048;
+            int workerRopeCap = heavyBurst ? 8192 : 4096;
             for (int w = 0; w < workerFills.Count; w++)
             {
-                workerFills[w].Cards.EnsureCapacity(512);
-                workerFills[w].Trails.EnsureCapacity(128);
+                workerFills[w].Cards.EnsureCapacity(1024);
+                workerFills[w].Trails.EnsureCapacity(256);
                 workerFills[w].Ropes.EnsureCapacity(workerRopeCap);
             }
-            int targetNodes = heavyBurst ? 1024 : 128;
+            int targetNodes = heavyBurst ? 1024 : 384;
             while (nodeDraws.Count < targetNodes) nodeDraws.Add(new List<FilledDraw>(4));
 
             var cam = HudChrome.MainCamera;
             if (cam == null) return;
             if (!batches.TryGetValue(cam, out var batch)) batches[cam] = batch = new CameraBatch();
-            int cardCap = heavyBurst ? 16384 : 2048;
-            int ropeCap = heavyBurst ? 65536 : 8192;
+            int cardCap = heavyBurst ? 16384 : 8192;
+            const int trailCap = 2048;
+            int ropeCap = heavyBurst ? 65536 : 32768;
             batch.Cards.EnsureCapacity(cardCap);
-            batch.Trails.EnsureCapacity(1024);
+            batch.Trails.EnsureCapacity(trailCap);
             batch.Ropes.EnsureCapacity(ropeCap);
             PrewarmBuffer(ref batch.CardBuffer, cardCap, CardStride);
-            PrewarmBuffer(ref batch.TrailBuffer, 1024, TrailStride);
+            PrewarmBuffer(ref batch.TrailBuffer, trailCap, TrailStride);
             PrewarmBuffer(ref batch.RopeBuffer, ropeCap, RopeStride);
             EnsureQuadIndexBuffer(Mathf.Max(cardCap, ropeCap / 2));
             PrewarmWc3Batch(batch);
@@ -608,7 +609,7 @@ namespace Fbt.View
                 if (!def.NeedsMainThreadStep)
                 {
                     sys.Step(1f / 60f);
-                    if (target > 1) sys.Step(0.15f);
+                    if (target >= 4) sys.Step(0.15f);
                     sys.ClearControlPointModels();
                     sys.Reset(seed++);
                 }
@@ -766,9 +767,17 @@ namespace Fbt.View
 
         void LateUpdate()
         {
-            float dt = Paused ? (stepOnce ? 1f / 60f : 0f) : Mathf.Min(Time.deltaTime, 0.1f) * TimeScale;
-            stepOnce = false;
-            StepInternal(dt);
+            int perfTok = Fbt.Core.PerfSpikeTracker.BeginScope(Fbt.Core.PerfScope.VfxStep);
+            try
+            {
+                float dt = Paused ? (stepOnce ? 1f / 60f : 0f) : Mathf.Min(Time.deltaTime, 0.1f) * TimeScale;
+                stepOnce = false;
+                StepInternal(dt);
+            }
+            finally
+            {
+                Fbt.Core.PerfSpikeTracker.EndScope(Fbt.Core.PerfScope.VfxStep, perfTok);
+            }
         }
 
         void StepInternal(float dt)

@@ -26,6 +26,9 @@ namespace Fbt.View
             DashTrack,
         }
 
+        const int CircularSegs = 48;
+        const int MaxPooledZippers = 16;
+
         sealed class ZipperInstance
         {
             public int Id;
@@ -43,6 +46,12 @@ namespace Fbt.View
             public Vector3 Center, Normal, Forward;
             public float Length, MaxHalfWidth, CurveBend, Radius, ToothScale, TapeWidth;
             public bool SampleGround, OpenBothEnds, IgnoreFow;
+
+            // Cached static ground conformance heights for circular portals (sampled once per portal)
+            public bool CircularGroundCacheValid;
+            public float CircularCenterY;
+            public readonly float[] CircularRingInY = new float[CircularSegs];
+            public readonly float[] CircularRingOutY = new float[CircularSegs];
 
             // Live dash track polyline points
             public readonly List<Vector3> DashPoints = new List<Vector3>(32);
@@ -100,7 +109,11 @@ namespace Fbt.View
 
         readonly Transform parentRoot;
         readonly List<ZipperInstance> zippers = new List<ZipperInstance>(12);
+        readonly Stack<ZipperInstance> zipperPool = new Stack<ZipperInstance>(MaxPooledZippers);
         readonly List<ZipSpark> sparks = new List<ZipSpark>(48);
+        readonly float[] linearRawY = new float[85];
+        readonly float[] linearSmoothY = new float[85];
+        readonly float[] linearTmpY = new float[85];
         int nextId = 1;
         uint rngState = 0x571C4F1Du;
 
@@ -189,7 +202,7 @@ namespace Fbt.View
             float toothScale = 1.0f, bool sampleGround = false)
         {
             if (!EnsureSharedAssets()) return default;
-            var z = CreateInstance(ZipperShape.Linear);
+            var z = AcquireInstance(ZipperShape.Linear);
             z.Center = center;
             z.Normal = surfaceNormal.sqrMagnitude > 1e-5f ? surfaceNormal.normalized : Vector3.up;
             Vector3 proj = Vector3.ProjectOnPlane(seamDirection, z.Normal);
@@ -224,7 +237,7 @@ namespace Fbt.View
             float toothScale = 1.0f, bool sampleGround = true)
         {
             if (!EnsureSharedAssets()) return default;
-            var z = CreateInstance(ZipperShape.Circular);
+            var z = AcquireInstance(ZipperShape.Circular);
             z.Center = center;
             z.Normal = surfaceNormal.sqrMagnitude > 1e-5f ? surfaceNormal.normalized : Vector3.up;
             z.Forward = forward.sqrMagnitude > 1e-5f ? forward.normalized : Vector3.forward;
@@ -263,7 +276,7 @@ namespace Fbt.View
             float maxHalfWidth = 0.44f, float toothScale = 0.95f, bool sampleGround = true)
         {
             if (!EnsureSharedAssets()) return default;
-            var z = CreateInstance(ZipperShape.DashTrack);
+            var z = AcquireInstance(ZipperShape.DashTrack);
             z.Normal = Vector3.up;
             Vector3 fwd = new Vector3(initialDir.x, 0f, initialDir.z);
             z.Forward = fwd.sqrMagnitude > 1e-5f ? fwd.normalized : Vector3.forward;
@@ -297,10 +310,16 @@ namespace Fbt.View
             int cnt = z.DashPoints.Count;
             if (cnt >= 2 && (worldPos - z.DashPoints[cnt - 1]).sqrMagnitude < 0.04f) return;
             if (cnt == 2 && (z.DashPoints[1] - z.DashPoints[0]).sqrMagnitude < 0.08f)
+            {
                 z.DashPoints[1] = worldPos;
+                BuildDashSpine(z);
+            }
             else
+            {
+                Vector3 prevPt = z.DashPoints[cnt - 1];
                 z.DashPoints.Add(worldPos);
-            BuildDashSpine(z);
+                AppendDashSpineSegment(z, prevPt, worldPos);
+            }
             z.GeometryDirty = true;
         }
 
@@ -395,7 +414,7 @@ namespace Fbt.View
             {
                 if (zippers[i].Id == handle.Id)
                 {
-                    DestroyInstance(zippers[i]);
+                    RecycleInstance(zippers[i]);
                     zippers.RemoveAt(i);
                     return;
                 }
@@ -427,7 +446,7 @@ namespace Fbt.View
                                 z.GeometryDirty = true;
                                 if (ct >= 1f)
                                 {
-                                    DestroyInstance(z);
+                                    RecycleInstance(z);
                                     zippers.RemoveAt(i);
                                     continue;
                                 }
@@ -478,7 +497,7 @@ namespace Fbt.View
                         }
                         else
                         {
-                            DestroyInstance(z);
+                            RecycleInstance(z);
                             zippers.RemoveAt(i);
                             continue;
                         }
@@ -515,8 +534,21 @@ namespace Fbt.View
 
         public void Clear()
         {
+            for (int i = 0; i < zippers.Count; i++) RecycleInstance(zippers[i]);
+            zippers.Clear();
+            for (int i = 0; i < sparks.Count; i++)
+            {
+                var sp = sparks[i];
+                sp.Active = false;
+                if (sp.Obj != null && sp.Obj.activeSelf) sp.Obj.SetActive(false);
+            }
+        }
+
+        public void Dispose()
+        {
             for (int i = 0; i < zippers.Count; i++) DestroyInstance(zippers[i]);
             zippers.Clear();
+            while (zipperPool.Count > 0) DestroyInstance(zipperPool.Pop());
             for (int i = 0; i < sparks.Count; i++)
             {
                 if (sparks[i].Obj != null) UnityEngine.Object.DestroyImmediate(sparks[i].Obj);
@@ -524,14 +556,90 @@ namespace Fbt.View
             sparks.Clear();
         }
 
-        public void Dispose() => Clear();
-
         ZipperInstance Find(ZipperHandle h)
         {
             if (!h.IsValid) return null;
             for (int i = 0; i < zippers.Count; i++)
                 if (zippers[i].Id == h.Id) return zippers[i];
             return null;
+        }
+
+        ZipperInstance AcquireInstance(ZipperShape shape)
+        {
+            while (zipperPool.Count > 0)
+            {
+                var pooled = zipperPool.Pop();
+                if (pooled.Root == null || pooled.VoidMesh == null || pooled.TapeMesh == null || pooled.TeethMesh == null)
+                {
+                    DestroyInstance(pooled);
+                    continue;
+                }
+                ResetInstance(pooled, shape);
+                if (!pooled.Root.activeSelf) pooled.Root.SetActive(true);
+                return pooled;
+            }
+            return CreateInstance(shape);
+        }
+
+        void ResetInstance(ZipperInstance z, ZipperShape shape)
+        {
+            z.Id = nextId++;
+            z.Shape = shape;
+            z.Center = Vector3.zero;
+            z.Normal = Vector3.up;
+            z.Forward = Vector3.forward;
+            z.Length = 0f;
+            z.MaxHalfWidth = 0f;
+            z.CurveBend = 0f;
+            z.Radius = 0f;
+            z.ToothScale = 1f;
+            z.TapeWidth = 0.115f;
+            z.SampleGround = false;
+            z.OpenBothEnds = false;
+            z.IgnoreFow = false;
+            z.CircularGroundCacheValid = false;
+            z.CircularCenterY = 0f;
+            z.DashPoints.Clear();
+            z.DashFinished = false;
+            z.OpenDur = 0f;
+            z.HoldDur = 0f;
+            z.CloseDur = 0f;
+            z.Elapsed = 0f;
+            z.Phase = 0f;
+            z.SparkAccum = 0f;
+            z.OpenFrontU = 0f;
+            z.CloseTailU = 0f;
+            z.Alpha = 1f;
+            z.AlphaMultiplier = 1f;
+            z.WidthScale = 1f;
+            z.CloseStartU = 0.94f;
+            z.PrevOpenFrontU = 0f;
+            z.PrevCloseTailU = 0f;
+            z.ManualProgress = false;
+            z.GeometryDirty = true;
+            z.SliderWorldPos = Vector3.zero;
+            z.SliderWorldRot = Quaternion.identity;
+            z.Spine.Clear();
+            if (!z.SliderTr.gameObject.activeSelf) z.SliderTr.gameObject.SetActive(true);
+            if (z.TailSliderTr.gameObject.activeSelf) z.TailSliderTr.gameObject.SetActive(false);
+            if (z.BottomStopTr.gameObject.activeSelf) z.BottomStopTr.gameObject.SetActive(false);
+            if (z.TopStopTr.gameObject.activeSelf) z.TopStopTr.gameObject.SetActive(false);
+        }
+
+        void RecycleInstance(ZipperInstance z)
+        {
+            if (z == null) return;
+            if (z.Root != null && z.VoidMesh != null && z.TapeMesh != null && z.TeethMesh != null && zipperPool.Count < MaxPooledZippers)
+            {
+                z.Id = 0;
+                z.DashPoints.Clear();
+                z.Spine.Clear();
+                z.CircularGroundCacheValid = false;
+                if (z.Root.activeSelf) z.Root.SetActive(false);
+                zipperPool.Push(z);
+                return;
+            }
+            DestroyInstance(z);
         }
 
         ZipperInstance CreateInstance(ZipperShape shape)
@@ -543,6 +651,9 @@ namespace Fbt.View
             z.VoidMesh = new Mesh { name = "BrunoZipperVoid", hideFlags = HideFlags.DontSave };
             z.TapeMesh = new Mesh { name = "BrunoZipperTape", hideFlags = HideFlags.DontSave };
             z.TeethMesh = new Mesh { name = "BrunoZipperTeeth", hideFlags = HideFlags.DontSave };
+            z.VoidMesh.MarkDynamic();
+            z.TapeMesh.MarkDynamic();
+            z.TeethMesh.MarkDynamic();
 
             z.VoidRenderer = CreateChildMesh(root.transform, "Void", z.VoidMesh, sharedVoidMat);
             z.TapeRenderer = CreateChildMesh(root.transform, "Tape", z.TapeMesh, sharedTapeMat);
@@ -588,8 +699,8 @@ namespace Fbt.View
             int segs = z.SampleGround ? Mathf.Clamp(Mathf.CeilToInt(z.Length / 0.16f), 36, 84) : 36;
             Vector3 right = Vector3.Cross(z.Normal, z.Forward).normalized;
 
-            float[] rawY = z.SampleGround ? new float[segs + 1] : null;
-            float[] smoothY = z.SampleGround ? new float[segs + 1] : null;
+            float[] rawY = z.SampleGround ? linearRawY : null;
+            float[] smoothY = z.SampleGround ? linearSmoothY : null;
             float probeHalfW = Mathf.Clamp(z.MaxHalfWidth * 0.58f, 0.16f, 0.34f);
 
             for (int i = 0; i <= segs; i++)
@@ -618,7 +729,7 @@ namespace Fbt.View
             // Smooth ground-height envelope across stairs/curbs so long ground zippers drape cleanly without vertical cliff tears.
             if (z.SampleGround)
             {
-                float[] tmp = new float[segs + 1];
+                float[] tmp = linearTmpY;
                 for (int pass = 0; pass < 3; pass++)
                 {
                     tmp[0] = smoothY[0];
@@ -687,10 +798,44 @@ namespace Fbt.View
             FinalizeSpineFrames(z.Spine, Vector3.up, horizontalFrame: z.SampleGround);
         }
 
-        static void FinalizeSpineFrames(List<SpineSample> spine, Vector3 fallbackNormal, bool horizontalFrame = false)
+        void AppendDashSpineSegment(ZipperInstance z, Vector3 a, Vector3 b)
+        {
+            int prevCount = z.Spine.Count;
+            if (prevCount == 0)
+            {
+                BuildDashSpine(z);
+                return;
+            }
+            Vector3 prev = z.Spine[prevCount - 1].Pos;
+            float arc = z.Spine[prevCount - 1].ArcM;
+            float segLen = Vector3.Distance(a, b);
+            int sub = Mathf.Clamp(Mathf.CeilToInt(segLen / 0.18f), 1, 16);
+            for (int k = 1; k <= sub; k++)
+            {
+                Vector3 p = Vector3.Lerp(a, b, k / (float)sub);
+                if (z.SampleGround) p.y = SampleGroundConformed(p.x, p.z);
+                arc += Vector3.Distance(prev, p);
+                prev = p;
+                z.Spine.Add(new SpineSample { Pos = p, Normal = Vector3.up, ArcM = arc });
+            }
+            float invTotal = 1f / Mathf.Max(0.05f, arc);
+            for (int i = 0; i < z.Spine.Count; i++)
+            {
+                var s = z.Spine[i];
+                s.U = s.ArcM * invTotal;
+                z.Spine[i] = s;
+            }
+            FinalizeSpineFramesRange(z.Spine, Vector3.up, horizontalFrame: z.SampleGround, startIndex: Mathf.Max(0, prevCount - 1));
+        }
+
+        static void FinalizeSpineFrames(List<SpineSample> spine, Vector3 fallbackNormal, bool horizontalFrame = false) =>
+            FinalizeSpineFramesRange(spine, fallbackNormal, horizontalFrame, 0);
+
+        static void FinalizeSpineFramesRange(List<SpineSample> spine, Vector3 fallbackNormal, bool horizontalFrame, int startIndex)
         {
             int n = spine.Count;
-            for (int i = 0; i < n; i++)
+            if (n < 2) return;
+            for (int i = startIndex; i < n; i++)
             {
                 var s = spine[i];
                 Vector3 tan = i == 0 ? (spine[1].Pos - spine[0].Pos)

@@ -242,6 +242,7 @@ namespace Fbt.Core
             var dynProps = sim.DynamicProps;
             var nav = sim.Nav;
             bool hasStaticProps = nav != null && nav.PropCount > 0;
+            bool allowClutter = hasStaticProps && sim.HasInteractivePropBatter();
             int selfIdx = caster.abilities.IndexOf(this);
 
             for (int i = 0; i < units.Count; i++)
@@ -255,8 +256,8 @@ namespace Fbt.Core
                     || (enemy.Kind == UnitKind.Master && (enemy.MasterState == MasterState.Active || enemy.MasterState == MasterState.LenLastStand))
                     || (enemy.Kind == UnitKind.Summon && enemy.Loadout != Loadouts.StrashilkaMine && enemy.Loadout != Loadouts.StrashilkaHunter && enemy.Loadout != Loadouts.Squash);
                 if (!validKind) continue;
-                if (!sim.CanAffect(caster, enemy, isDirect: false) || sim.IsCamouflagedFrom(enemy, caster)) continue;
                 if (IsTargetOnCooldown(enemy.Id)) continue;
+                if (!sim.CanAffect(caster, enemy, isDirect: false) || sim.IsCamouflagedFrom(enemy, caster)) continue;
 
                 int bestPropId = -1;
                 Vector2 bestPropPos = default;
@@ -267,15 +268,13 @@ namespace Fbt.Core
                     var dp = dynProps[d];
                     if (dp.State != DynamicPropState.Resting && dp.State != DynamicPropState.Airborne) continue;
                     if (!MapPropDef.IsConductiveKind(dp.Kind)) continue;
-                    if (sim.IsPropElectrified(dp.Id) || IsPropOnCooldown(dp.Id)) continue;
                     float reach = dp.Radius + PropShockRange;
                     float d2 = Vector2.DistanceSquared(enemy.Position, dp.Position);
-                    if (d2 <= reach * reach && d2 < bestDistSq)
-                    {
-                        bestDistSq = d2;
-                        bestPropId = dp.Id;
-                        bestPropPos = dp.Position;
-                    }
+                    if (d2 > reach * reach || d2 >= bestDistSq) continue;
+                    if (sim.IsPropElectrified(dp.Id) || IsPropOnCooldown(dp.Id)) continue;
+                    bestDistSq = d2;
+                    bestPropId = dp.Id;
+                    bestPropPos = dp.Position;
                 }
 
                 if (hasStaticProps)
@@ -285,16 +284,15 @@ namespace Fbt.Core
                     {
                         var def = staticProps[p];
                         if (!MapPropDef.IsConductiveKind(def.Kind)) continue;
-                        if (sim.FindDynamicProp(def.Id) != null || !sim.IsMapPropAvailable(def.Id)) continue;
-                        if (sim.IsPropElectrified(def.Id) || IsPropOnCooldown(def.Id)) continue;
                         float reach = def.Radius + PropShockRange;
                         float d2 = Vector2.DistanceSquared(enemy.Position, def.Position);
-                        if (d2 <= reach * reach && d2 < bestDistSq)
-                        {
-                            bestDistSq = d2;
-                            bestPropId = def.Id;
-                            bestPropPos = def.Position;
-                        }
+                        if (d2 > reach * reach || d2 >= bestDistSq) continue;
+                        if (MapPropDef.IsProceduralClutterKind(def.Kind) && !allowClutter) continue;
+                        if (sim.FindDynamicProp(def.Id) != null) continue;
+                        if (sim.IsPropElectrified(def.Id) || IsPropOnCooldown(def.Id)) continue;
+                        bestDistSq = d2;
+                        bestPropId = def.Id;
+                        bestPropPos = def.Position;
                     }
                 }
 

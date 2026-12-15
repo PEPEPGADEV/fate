@@ -30,6 +30,7 @@ namespace Fbt.View
             public int[] Tris;
         }
 
+        static readonly List<int> EmptyTris = new List<int>(0);
         static ToothTemplate toothTemplate;
         static bool toothTemplateBuilt;
         static Mesh sharedSliderMesh;
@@ -417,7 +418,6 @@ namespace Fbt.View
             mesh.SetUVs(0, uvs);
             mesh.SetColors(cols);
             mesh.SetTriangles(tris, 0, true);
-            mesh.RecalculateBounds();
             return mesh;
         }
 
@@ -535,7 +535,6 @@ namespace Fbt.View
             mesh.SetUVs(0, uvs);
             mesh.SetColors(cols);
             mesh.SetTriangles(tris, 0, true);
-            mesh.RecalculateBounds();
             return mesh;
         }
 
@@ -607,7 +606,6 @@ namespace Fbt.View
             mesh.SetUVs(0, uvs);
             mesh.SetColors(cols);
             mesh.SetTriangles(tris, 0, true);
-            mesh.RecalculateBounds();
             return mesh;
         }
 
@@ -861,6 +859,28 @@ namespace Fbt.View
             ApplyMeshData(z.TeethMesh, vPos, vNrm, null, vUv0, null, vCol, vTri);
         }
 
+        static float SampleCachedRingY(float[] ringY, float ang)
+        {
+            float u = Mathf.Repeat(ang / (Mathf.PI * 2f), 1f);
+            float f = u * CircularSegs;
+            int i0 = (int)f;
+            if (i0 >= CircularSegs) i0 = 0;
+            int i1 = i0 + 1;
+            if (i1 >= CircularSegs) i1 = 0;
+            return Mathf.Lerp(ringY[i0], ringY[i1], f - i0);
+        }
+
+        static float SampleCachedCircularGroundY(ZipperInstance z, float ang, float r, float rIn, float rOut)
+        {
+            if (r <= 1e-4f) return z.CircularCenterY;
+            float yIn = SampleCachedRingY(z.CircularRingInY, ang);
+            if (r <= rIn)
+                return Mathf.Lerp(z.CircularCenterY, yIn, r / Mathf.Max(1e-4f, rIn));
+            float yOut = SampleCachedRingY(z.CircularRingOutY, ang);
+            float span = Mathf.Max(1e-4f, rOut - rIn);
+            return Mathf.Lerp(yIn, yOut, Mathf.Clamp01((r - rIn) / span));
+        }
+
         // Circular/Oval ring hatch zipper builder (e.g. floor/wall portal where slider orbits 360 deg!).
         static void RebuildCircularZipperMeshes(
             ZipperInstance z,
@@ -880,17 +900,35 @@ namespace Fbt.View
             fwd.Normalize();
             Vector3 right = Vector3.Cross(nrm, fwd).normalized;
 
-            const int segs = 48;
+            const int segs = CircularSegs;
             float baseLipLift = 0.014f * toothScale;
             float openFrac = Mathf.Clamp01(openProgress);
             float radialOpen = openFrac * openFrac * (3f - 2f * openFrac);
+            float tapeW = tapeWidth * toothScale;
+            float rIn = radius + 0.024f * toothScale;
+            float rOut = rIn + tapeW;
 
-            // Helper to sample perimeter point (with optional 3D visual ground height conformance!)
+            if (sampleGround && !z.CircularGroundCacheValid)
+            {
+                z.CircularCenterY = SampleGroundConformed(center.x, center.z);
+                for (int i = 0; i < segs; i++)
+                {
+                    float ang = (i / (float)segs) * Mathf.PI * 2f;
+                    Vector3 dir = fwd * Mathf.Cos(ang) + right * Mathf.Sin(ang);
+                    Vector3 pIn = center + dir * rIn;
+                    Vector3 pOut = center + dir * rOut;
+                    z.CircularRingInY[i] = SampleGroundConformed(pIn.x, pIn.z);
+                    z.CircularRingOutY[i] = SampleGroundConformed(pOut.x, pOut.z);
+                }
+                z.CircularGroundCacheValid = true;
+            }
+
+            // Helper to sample perimeter point (reusing cached static ground heights across open/close frames)
             Vector3 RingPos(float ang, float r)
             {
                 Vector3 p = center + (fwd * Mathf.Cos(ang) + right * Mathf.Sin(ang)) * r;
                 if (sampleGround)
-                    p.y = SampleGroundConformed(p.x, p.z) + baseLipLift;
+                    p.y = SampleCachedCircularGroundY(z, ang, r, rIn, rOut) + baseLipLift;
                 else
                     p += nrm * baseLipLift;
                 return p;
@@ -906,7 +944,7 @@ namespace Fbt.View
             var vTri = z.ScratchTri; vTri.Clear();
 
             Vector3 cPos = sampleGround
-                ? new Vector3(center.x, SampleGroundConformed(center.x, center.z) + baseLipLift * 0.7f, center.z)
+                ? new Vector3(center.x, z.CircularCenterY + baseLipLift * 0.7f, center.z)
                 : center + nrm * (baseLipLift * 0.7f);
             Vector4 tan4 = new Vector4(fwd.x, fwd.y, fwd.z, 1f);
 
@@ -939,22 +977,33 @@ namespace Fbt.View
 
             // 2) Circular outer cloth tape trim (full rim appears cleanly as slider zips around!)
             vPos.Clear(); vNrm.Clear(); vTan.Clear(); vUv0.Clear(); vUv1.Clear(); vCol.Clear(); vTri.Clear();
-            float tapeW = tapeWidth * toothScale;
-            float rIn = radius + 0.024f * toothScale;
-            float rOut = rIn + tapeW;
             float circ = Mathf.PI * 2f * radius;
             float rimVis = Mathf.Clamp01(openFrac * 3.0f);
 
             for (int i = 0; i <= segs; i++)
             {
+                int idx = i == segs ? 0 : i;
                 float u = i / (float)segs;
                 float ang = u * Mathf.PI * 2f;
                 float arcM = u * circ;
-                vPos.Add(RingPos(ang, rIn)); vNrm.Add(nrm); vTan.Add(tan4);
+                Vector3 dir = fwd * Mathf.Cos(ang) + right * Mathf.Sin(ang);
+                Vector3 pIn = center + dir * rIn;
+                Vector3 pOut = center + dir * rOut;
+                if (sampleGround)
+                {
+                    pIn.y = z.CircularRingInY[idx] + baseLipLift;
+                    pOut.y = z.CircularRingOutY[idx] + baseLipLift;
+                }
+                else
+                {
+                    pIn += nrm * baseLipLift;
+                    pOut += nrm * baseLipLift;
+                }
+                vPos.Add(pIn); vNrm.Add(nrm); vTan.Add(tan4);
                 vUv0.Add(new Vector2(arcM, 0f)); vUv1.Add(new Vector2(1.0f, 0f));
                 vCol.Add(new Color(1f, 1f, 1f, rimVis));
 
-                vPos.Add(RingPos(ang, rOut)); vNrm.Add(nrm); vTan.Add(tan4);
+                vPos.Add(pOut); vNrm.Add(nrm); vTan.Add(tan4);
                 vUv0.Add(new Vector2(arcM, 1f)); vUv1.Add(new Vector2(1.0f, 0f));
                 vCol.Add(new Color(1f, 1f, 1f, rimVis));
 
@@ -1047,16 +1096,21 @@ namespace Fbt.View
             List<Vector3> pos, List<Vector3> nrm, List<Vector4> tan,
             List<Vector2> uv0, List<Vector2> uv1, List<Color> col, List<int> tri)
         {
-            mesh.Clear();
-            if (pos.Count == 0 || tri.Count == 0) return;
+            int vCount = pos.Count;
+            if (vCount == 0 || tri.Count == 0)
+            {
+                if (mesh.vertexCount > 0) mesh.Clear(true);
+                return;
+            }
+            if (vCount < mesh.vertexCount)
+                mesh.SetTriangles(EmptyTris, 0, false);
             mesh.SetVertices(pos);
             mesh.SetNormals(nrm);
-            if (tan != null && tan.Count == pos.Count) mesh.SetTangents(tan);
-            if (uv0 != null && uv0.Count == pos.Count) mesh.SetUVs(0, uv0);
-            if (uv1 != null && uv1.Count == pos.Count) mesh.SetUVs(1, uv1);
-            if (col != null && col.Count == pos.Count) mesh.SetColors(col);
+            if (tan != null && tan.Count == vCount) mesh.SetTangents(tan);
+            if (uv0 != null && uv0.Count == vCount) mesh.SetUVs(0, uv0);
+            if (uv1 != null && uv1.Count == vCount) mesh.SetUVs(1, uv1);
+            if (col != null && col.Count == vCount) mesh.SetColors(col);
             mesh.SetTriangles(tri, 0, true);
-            mesh.RecalculateBounds();
         }
     }
 }

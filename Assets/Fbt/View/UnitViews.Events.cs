@@ -105,6 +105,58 @@ namespace Fbt.View
             e.LoadoutView?.MarkSeen(drawnWorld, unit, e, resetActive);
         }
 
+        // Per-frame O(Events) intrusive index grouping world.Events by SimEvent.UnitId in chronological order.
+        int[] unitEventHead = System.Array.Empty<int>();
+        int[] unitEventTail = System.Array.Empty<int>();
+        int[] unitEventStamp = System.Array.Empty<int>();
+        int[] unitEventNext = System.Array.Empty<int>();
+        int unitEventFrameStamp;
+        Simulation indexedEventsWorld;
+
+        void BuildUnitEventIndex(Simulation world)
+        {
+            indexedEventsWorld = world;
+            if (world == null) return;
+            int unitCount = world.Units.Count;
+            if (unitEventStamp.Length < unitCount)
+            {
+                int cap = Mathf.Max(unitCount, 32);
+                unitEventHead = new int[cap];
+                unitEventTail = new int[cap];
+                unitEventStamp = new int[cap];
+                unitEventFrameStamp = 0;
+            }
+            if (++unitEventFrameStamp == int.MaxValue)
+            {
+                System.Array.Clear(unitEventStamp, 0, unitEventStamp.Length);
+                unitEventFrameStamp = 1;
+            }
+            var events = world.Events;
+            int eventCount = events.Count;
+            if (eventCount == 0) return;
+            if (unitEventNext.Length < eventCount)
+                unitEventNext = new int[Mathf.Max(eventCount, 64)];
+
+            int stamp = unitEventFrameStamp;
+            for (int i = 0; i < eventCount; i++)
+            {
+                int uid = events[i].UnitId;
+                if ((uint)uid >= (uint)unitCount) continue;
+                unitEventNext[i] = -1;
+                if (unitEventStamp[uid] != stamp)
+                {
+                    unitEventStamp[uid] = stamp;
+                    unitEventHead[uid] = i;
+                    unitEventTail[uid] = i;
+                }
+                else
+                {
+                    unitEventNext[unitEventTail[uid]] = i;
+                    unitEventTail[uid] = i;
+                }
+            }
+        }
+
         /// <summary>
         /// A new cast start plays the ability's clip from its first frame; a new completion spawns its
         /// effect at the drawn unit. Re-simulated predictions repeat the same sequence numbers, so each shows once.
@@ -114,14 +166,32 @@ namespace Fbt.View
         {
             var events = drawnWorld.Events;
             var boostLook = AbilityVisual.BoostOf(unit);
+            bool useIndex = ReferenceEquals(drawnWorld, indexedEventsWorld)
+                && (uint)unit.Id < (uint)unitEventStamp.Length;
             if (!usePredicted)
             {
-                for (int i = 0; i < events.Count; i++)
+                if (useIndex)
                 {
-                    var ev = events[i];
-                    if (ev.UnitId != unit.Id || ev.Id <= e.SeenEventId) continue;
-                    e.SeenEventId = ev.Id;
-                    DispatchSimEvent(e, unit, ev, own: ownShake, hidden, boostLook);
+                    if (unitEventStamp[unit.Id] == unitEventFrameStamp)
+                    {
+                        for (int idx = unitEventHead[unit.Id]; idx >= 0; idx = unitEventNext[idx])
+                        {
+                            var ev = events[idx];
+                            if (ev.Id <= e.SeenEventId) continue;
+                            e.SeenEventId = ev.Id;
+                            DispatchSimEvent(e, unit, ev, own: ownShake, hidden, boostLook);
+                        }
+                    }
+                }
+                else
+                {
+                    for (int i = 0; i < events.Count; i++)
+                    {
+                        var ev = events[i];
+                        if (ev.UnitId != unit.Id || ev.Id <= e.SeenEventId) continue;
+                        e.SeenEventId = ev.Id;
+                        DispatchSimEvent(e, unit, ev, own: ownShake, hidden, boostLook);
+                    }
                 }
             }
             else
@@ -130,46 +200,20 @@ namespace Fbt.View
                 if (unit.ExecuteSeq < e.SeenExecuteSeq) e.SeenExecuteSeq = unit.ExecuteSeq;
                 if (unit.DashEndSeq < e.SeenDashEndSeq) e.SeenDashEndSeq = unit.DashEndSeq;
                 e.PredictedEvents.BeginFrame(events, drawnWorld.Tick, unit.Id);
-                for (int i = 0; i < events.Count; i++)
+                if (useIndex)
                 {
-                    var ev = events[i];
-                    if (ev.UnitId != unit.Id) continue;
-                    switch (ev.Kind)
+                    if (unitEventStamp[unit.Id] == unitEventFrameStamp)
                     {
-                        case SimEventKind.CastStart:
-                            if (TryConsumePredictedCastStart(events, i, unit.Id, ref e.SeenCastSeq))
-                                DispatchSimEvent(e, unit, ev, own: ownShake, hidden, boostLook);
-                            break;
-                        case SimEventKind.CastExecute:
-                            if (ev.SecondaryId > e.SeenExecuteSeq)
-                            {
-                                e.SeenExecuteSeq = ev.SecondaryId;
-                                DispatchSimEvent(e, unit, ev, own: ownShake, hidden, boostLook);
-                            }
-                            break;
-                        case SimEventKind.DashEnd:
-                            if (ev.SecondaryId > e.SeenDashEndSeq)
-                            {
-                                e.SeenDashEndSeq = ev.SecondaryId;
-                                DispatchSimEvent(e, unit, ev, own: ownShake, hidden, boostLook);
-                            }
-                            break;
-                        case SimEventKind.Parry:
-                        case SimEventKind.Blink:
-                        case SimEventKind.DefenseBlocked:
-                        case SimEventKind.DefenseParried:
-                        case SimEventKind.DefensePierced:
-                        case SimEventKind.AttackClash:
-                        case SimEventKind.ItemUse:
-                        case SimEventKind.ItemBroken:
-                        case SimEventKind.RelicAcquired:
-                        case SimEventKind.ItemEffect:
-                        case SimEventKind.DashHit:
-                        case SimEventKind.AbilityCue:
-                        case SimEventKind.PropShocked:
-                            if (e.PredictedEvents.TryConsume(in ev))
-                                DispatchSimEvent(e, unit, ev, own: ownShake, hidden, boostLook);
-                            break;
+                        for (int idx = unitEventHead[unit.Id]; idx >= 0; idx = unitEventNext[idx])
+                            DispatchPredictedEvent(e, events, idx, unit, ownShake, hidden, boostLook);
+                    }
+                }
+                else
+                {
+                    for (int i = 0; i < events.Count; i++)
+                    {
+                        if (events[i].UnitId != unit.Id) continue;
+                        DispatchPredictedEvent(e, events, i, unit, ownShake, hidden, boostLook);
                     }
                 }
             }
@@ -190,6 +234,48 @@ namespace Fbt.View
             }
             // A dash that ends without an event the view saw (resync) must not hold its clip forever.
             if (float.IsPositiveInfinity(e.ActionRemaining) && unit.Dash == null) e.ActionRemaining = 0f;
+        }
+
+        void DispatchPredictedEvent(Entry e, IReadOnlyList<SimEvent> events, int index, Unit unit, bool ownShake, bool hidden, AbilityVisual boostLook)
+        {
+            var ev = events[index];
+            switch (ev.Kind)
+            {
+                case SimEventKind.CastStart:
+                    if (TryConsumePredictedCastStart(events, index, unit.Id, ref e.SeenCastSeq))
+                        DispatchSimEvent(e, unit, ev, own: ownShake, hidden, boostLook);
+                    break;
+                case SimEventKind.CastExecute:
+                    if (ev.SecondaryId > e.SeenExecuteSeq)
+                    {
+                        e.SeenExecuteSeq = ev.SecondaryId;
+                        DispatchSimEvent(e, unit, ev, own: ownShake, hidden, boostLook);
+                    }
+                    break;
+                case SimEventKind.DashEnd:
+                    if (ev.SecondaryId > e.SeenDashEndSeq)
+                    {
+                        e.SeenDashEndSeq = ev.SecondaryId;
+                        DispatchSimEvent(e, unit, ev, own: ownShake, hidden, boostLook);
+                    }
+                    break;
+                case SimEventKind.Parry:
+                case SimEventKind.Blink:
+                case SimEventKind.DefenseBlocked:
+                case SimEventKind.DefenseParried:
+                case SimEventKind.DefensePierced:
+                case SimEventKind.AttackClash:
+                case SimEventKind.ItemUse:
+                case SimEventKind.ItemBroken:
+                case SimEventKind.RelicAcquired:
+                case SimEventKind.ItemEffect:
+                case SimEventKind.DashHit:
+                case SimEventKind.AbilityCue:
+                case SimEventKind.PropShocked:
+                    if (e.PredictedEvents.TryConsume(in ev))
+                        DispatchSimEvent(e, unit, ev, own: ownShake, hidden, boostLook);
+                    break;
+            }
         }
 
         void DispatchSimEvent(Entry e, Unit unit, SimEvent ev, bool own, bool hidden, AbilityVisual boostLook)

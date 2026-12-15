@@ -694,17 +694,19 @@ namespace Fbt.Core
             // Lua FindUnitsInLine; its width is taken to reach the target's hull, as Dota's line search does.
             float width = Math.Max(p.HitRadius, p.ForwardRadius) + HullRadius;
             hitCandidates.Clear();
-            foreach (var other in units)
+            for (int i = 0; i < units.Count; i++)
             {
-                if (other == unit || !other.IsTargetable || other.IsProtected || other.Id == dash.IgnoreId) continue;
-                if (other.IsComboProtected) continue;
-                if (IsDirectOnlyFrom(other, dash.Parried ? (other.Team == 0 ? 1 : 0) : unit.Team)
-                    && !(dash.AbilityIndex >= 0 && unit.abilities[dash.AbilityIndex].IsDirectDashHitFor(dash, other.Id)))
-                    continue;
+                var other = units[i];
+                if (other == unit || !other.IsAlive || other.Id == dash.IgnoreId) continue;
                 if (!dash.Parried && other.Team == unit.Team) continue;
                 // Targets where the dasher's player saw them (lag compensation).
                 var seen = SeenPosition(unit, other);
-                if (DistanceToSegment(seen, from, to) <= width) hitCandidates.Add((other, seen));
+                if (DistanceToSegment(seen, from, to) > width) continue;
+                if (!other.IsTargetable || other.IsProtected || other.IsComboProtected) continue;
+                if (IsDirectOnlyFrom(other, dash.Parried ? (other.Team == 0 ? 1 : 0) : unit.Team)
+                    && !(dash.AbilityIndex >= 0 && unit.abilities[dash.AbilityIndex].IsDirectDashHitFor(dash, other.Id)))
+                    continue;
+                hitCandidates.Add((other, seen));
             }
             if (hitCandidates.Count > 1)
                 SortHitCandidates(hitCandidates, from, delta, lengthSquared);

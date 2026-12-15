@@ -602,6 +602,13 @@ namespace Fbt.View
 
         public void UpdateView(Vector3 camPos, Vector3 watchedWorld, bool hasHero, float dt)
         {
+            int perfTok = Fbt.Core.PerfSpikeTracker.BeginScope(Fbt.Core.PerfScope.Map);
+            try { UpdateViewCore(camPos, watchedWorld, hasHero, dt); }
+            finally { Fbt.Core.PerfSpikeTracker.EndScope(Fbt.Core.PerfScope.Map, perfTok); }
+        }
+
+        void UpdateViewCore(Vector3 camPos, Vector3 watchedWorld, bool hasHero, float dt)
+        {
             string zone = ArenaZone;
             if (metadata != null && metadata.Zones != null)
             {

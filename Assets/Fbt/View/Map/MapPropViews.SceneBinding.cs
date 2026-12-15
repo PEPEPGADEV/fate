@@ -48,7 +48,7 @@ namespace Fbt.View
 
                 foreach (var mf in map.CityDress.GetComponentsInChildren<MeshFilter>(true))
                     if (mf.sharedMesh != null && mf.gameObject.activeInHierarchy && mf.gameObject.name == "vending_machines")
-                        SplitAndBindCombinedMesh(mf, MapPropKind.VendingMachine, clusterDistMeters: 0.22f, minVerts: 12, nightLights: null);
+                        SplitAndBindCombinedMesh(mf, MapPropKind.VendingMachine, clusterDistMeters: -1f, minVerts: 12, nightLights: null);
             }
 
             // 2. Road street lamps (o_light_pole_*) & HarinCity signs/barriers (o_harincity_0_*).
@@ -84,14 +84,6 @@ namespace Fbt.View
                     if (nm.StartsWith("o_light_pole_", StringComparison.Ordinal))
                         PairNearestNightLight(slot, bounds.center, nightLights, maxHorizDistMeters: 4.5f);
                 }
-            }
-
-            // Split StreetLampHeadGlow so road lamp bulbs hide cleanly when their pole is launched.
-            if (map.StreetLamps != null)
-            {
-                foreach (var mf in map.StreetLamps.GetComponentsInChildren<MeshFilter>(true))
-                    if (mf.sharedMesh != null && mf.gameObject.activeInHierarchy && mf.gameObject.name == "StreetLampHeadGlow")
-                        SplitAndAttachLampGlows(mf, clusterDistMeters: 0.45f, maxMatchDistMeters: 3.6f);
             }
 
             // 3. Combined park/church/fountain/canal/school lantern posts + paired glows.
@@ -525,7 +517,7 @@ namespace Fbt.View
                 islandCluster[i] = cid;
                 var b = islandBounds[i];
                 int vc = islandCounts[i];
-                bool grew = true;
+                bool grew = clusterDistMeters >= 0f;
                 while (grew)
                 {
                     grew = false;

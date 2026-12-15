@@ -38,13 +38,13 @@ namespace Fbt.View
         public static void ApplyBulletTimeAudio(AudioSource primary, AudioSource secondary, AudioLowPassFilter lowPass, float unitTimeScale)
         {
             float pitch = EffectiveAudioPitch(unitTimeScale);
-            if (primary != null) primary.pitch = pitch;
-            if (secondary != null) secondary.pitch = pitch;
+            if (primary != null && Mathf.Abs(primary.pitch - pitch) > 1e-3f) primary.pitch = pitch;
+            if (secondary != null && Mathf.Abs(secondary.pitch - pitch) > 1e-3f) secondary.pitch = pitch;
             if (lowPass != null)
             {
                 float cutoff = EffectiveLowPassCutoff(unitTimeScale, out bool active);
                 if (lowPass.enabled != active) lowPass.enabled = active;
-                if (active) lowPass.cutoffFrequency = cutoff;
+                if (active && Mathf.Abs(lowPass.cutoffFrequency - cutoff) > 1e-3f) lowPass.cutoffFrequency = cutoff;
             }
         }
 

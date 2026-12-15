@@ -705,7 +705,7 @@ namespace Fbt.Core
                     ushort startComp = r.ReadUInt16();
                     if (startZone > MapNavGrid.ZoneUbw) throw new InvalidDataException("Bad dash start zone.");
                     float elapsed = ReadFiniteNonNegative(r, "dash elapsed");
-                    var clock = AttackClock.Read(r, this, nextAttackId);
+                    var clock = AttackClock.ReadInto(r, this, nextAttackId, u.Dash?.Clock);
                     bool parried = r.ReadBoolean();
                     bool dealtSkillDamage = r.ReadBoolean();
                     int ignore = r.ReadInt32();
@@ -771,14 +771,38 @@ namespace Fbt.Core
             for (int i = 0; i < modifiers; i++)
             {
                 int modTypeId = r.ReadInt32();
-                Modifier m;
-                if (i < u.modifiers.Count && ModifierTypes.IdOf(u.modifiers[i]) == modTypeId)
-                    m = u.modifiers[i];
+                Modifier m = null;
+                if (i < u.modifiers.Count)
+                {
+                    if (ModifierTypes.IdOf(u.modifiers[i]) == modTypeId)
+                    {
+                        m = u.modifiers[i];
+                    }
+                    else
+                    {
+                        for (int j = i + 1; j < u.modifiers.Count; j++)
+                        {
+                            if (ModifierTypes.IdOf(u.modifiers[j]) == modTypeId)
+                            {
+                                m = u.modifiers[j];
+                                u.modifiers[j] = u.modifiers[i];
+                                u.modifiers[i] = m;
+                                break;
+                            }
+                        }
+                        if (m == null)
+                        {
+                            m = u.RentPooledModifier(modTypeId) ?? ModifierTypes.Create(modTypeId);
+                            var displaced = u.modifiers[i];
+                            u.modifiers[i] = m;
+                            u.modifiers.Add(displaced);
+                        }
+                    }
+                }
                 else
                 {
-                    m = ModifierTypes.Create(modTypeId);
-                    if (i < u.modifiers.Count) u.modifiers[i] = m;
-                    else u.modifiers.Add(m);
+                    m = u.RentPooledModifier(modTypeId) ?? ModifierTypes.Create(modTypeId);
+                    u.modifiers.Add(m);
                 }
                 m.Parent = u;
                 m.Caster = GetUnit(r.ReadInt32());
@@ -786,7 +810,11 @@ namespace Fbt.Core
                 m.Read(r);
             }
             if (u.modifiers.Count > modifiers)
+            {
+                for (int i = modifiers; i < u.modifiers.Count; i++)
+                    u.ReturnPooledModifier(u.modifiers[i]);
                 u.modifiers.RemoveRange(modifiers, u.modifiers.Count - modifiers);
+            }
             for (int i = 0; i < u.abilities.Count; i++) u.abilities[i].ValidateSnapshotState(u);
         }
 

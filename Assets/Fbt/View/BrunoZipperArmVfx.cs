@@ -28,6 +28,7 @@ namespace Fbt.View
 
         readonly GameObject root;
         readonly Transform fistRoot;
+        readonly MeshFilter fistMeshFilter;
         readonly MeshRenderer fistRenderer;
         readonly MeshRenderer fistCuffRenderer;
         readonly MeshRenderer fistCapRenderer;
@@ -80,6 +81,7 @@ namespace Fbt.View
             fistGo.transform.SetParent(root.transform, false);
             fistRoot = fistGo.transform;
             fistRenderer = CreatePart(fistRoot, "FistMesh", null, null, castShadows: true);
+            fistMeshFilter = fistRenderer.GetComponent<MeshFilter>();
             fistCuffRenderer = CreatePart(fistRoot, "FistZipperCuff", cachedZipperCuffMesh, BrunoZipperVfx.SharedMetalMat, castShadows: false);
             fistCapRenderer = CreatePart(fistRoot, "FistCutCap", cachedCutCapMesh, cachedCutCapMat, castShadows: false);
             fistCapRenderer.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
@@ -161,8 +163,8 @@ namespace Fbt.View
                 EnsureDetachedArmFromStand(standRoot);
                 if (cachedDetachedArmMesh != null && fistRenderer != null)
                 {
-                    var mf = fistRenderer.GetComponent<MeshFilter>();
-                    if (mf.sharedMesh != cachedDetachedArmMesh) mf.sharedMesh = cachedDetachedArmMesh;
+                    if (fistMeshFilter != null && fistMeshFilter.sharedMesh != cachedDetachedArmMesh)
+                        fistMeshFilter.sharedMesh = cachedDetachedArmMesh;
                     if (cachedDetachedArmMat != null && fistRenderer.sharedMaterial != cachedDetachedArmMat)
                         fistRenderer.sharedMaterial = cachedDetachedArmMat;
                 }
@@ -209,10 +211,10 @@ namespace Fbt.View
 
             float chainLen = Vector3.Distance(elbowWorld, fistCutWorld);
             bool showChain = chainLen > 0.08f;
-            chainVoidRenderer.enabled = showChain;
-            chainTapeRenderer.enabled = showChain;
-            chainTeethRenderer.enabled = showChain;
-            sliderRenderer.enabled = showChain;
+            if (chainVoidRenderer.enabled != showChain) chainVoidRenderer.enabled = showChain;
+            if (chainTapeRenderer.enabled != showChain) chainTapeRenderer.enabled = showChain;
+            if (chainTeethRenderer.enabled != showChain) chainTeethRenderer.enabled = showChain;
+            if (sliderRenderer.enabled != showChain) sliderRenderer.enabled = showChain;
 
             if (showChain)
             {
@@ -520,7 +522,6 @@ namespace Fbt.View
                 armMesh.SetNormals(outNrm);
                 armMesh.SetUVs(0, outUv);
                 armMesh.SetTriangles(bTris, 0, true);
-                armMesh.RecalculateBounds();
                 cachedDetachedArmMesh = armMesh;
             }
             finally

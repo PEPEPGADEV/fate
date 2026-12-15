@@ -36,7 +36,6 @@ namespace Fbt.Tools
         {
             "jp_cars",
             "vending_machines",
-            "StreetLampHeadGlow",
             "NorthParkCedarWood",
             "sr_quay_wood",
             "RyuudouCourtyardWoodObs",

@@ -422,5 +422,65 @@ namespace Fbt.Core.Tests
             float totalLossB = (500f - barB.CurrentCharge(brunoB)) + (2000f - brunoB.Health);
             Assert.AreEqual(160f, totalLossB, 1.0f, "Order B (Stand unblocked, Bruno blocked) must split 50/50 = 160 total, never 320.");
         }
+
+        [Test]
+        public void FrontalLvl1Barrier_BypassedByLiShuwenTargetedSpells_W_R_T()
+        {
+            static int FindAbility(Unit u, Ability a)
+            {
+                for (int i = 0; i < u.Abilities.Count; i++)
+                    if (u.Abilities[i] == a) return i;
+                return -1;
+            }
+
+            // 1) Li Shuwen W from the FRONT -> bypasses LVL 1 defense, stuns/knocks back Bruno, drops D barrier (frontal damage hits barrier pool first).
+            {
+                var sim = new Simulation();
+                var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+                var shuwen = sim.Spawn(1, new Vector2(120f, 0f), 2000f, 330f, Loadouts.LiShuwen);
+                RaiseBarrier(sim, bruno, shuwen.Position);
+                var barrier = BrunoStandBarrier.Of(bruno);
+                int wIdx = FindAbility(shuwen, LiShuwenW.Of(shuwen));
+
+                Assert.IsTrue(sim.Apply(shuwen, Order.CastOn(wIdx, bruno.Id, bruno.Position)));
+                for (int i = 0; i < TestTime.Ticks(0.30f); i++) sim.Step();
+
+                Assert.IsFalse(barrier.BarrierActive, "Li Shuwen W must bypass LVL 1 frontal defense and drop D barrier");
+                Assert.Less(barrier.CurrentCharge(bruno) + bruno.Health, 2500f, "Li Shuwen W damage must apply");
+                Assert.Greater(Vector2.Distance(bruno.Position, Vector2.Zero), 40f, "Li Shuwen W knockback must push Bruno through LVL 1 barrier");
+            }
+
+            // 2) Li Shuwen R from the FRONT -> Strike 1 drops D barrier via displacement; subsequent strikes hit Bruno's HP directly.
+            {
+                var sim = new Simulation();
+                var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+                var shuwen = sim.Spawn(1, new Vector2(120f, 0f), 2000f, 330f, Loadouts.LiShuwen);
+                RaiseBarrier(sim, bruno, shuwen.Position);
+                var barrier = BrunoStandBarrier.Of(bruno);
+                int rIdx = FindAbility(shuwen, LiShuwenR.Of(shuwen));
+
+                Assert.IsTrue(sim.Apply(shuwen, Order.CastOn(rIdx, bruno.Id, bruno.Position)));
+                for (int i = 0; i < TestTime.Ticks(1.20f); i++) sim.Step();
+
+                Assert.IsFalse(barrier.BarrierActive, "Li Shuwen R must drop D barrier");
+                Assert.Less(bruno.Health, 2000f, "Li Shuwen R strikes after barrier drop must damage Bruno's HP");
+            }
+
+            // 3) Li Shuwen T from the FRONT -> Jab stun drops D barrier before Burst; Burst deals full HP damage + knockback.
+            {
+                var sim = new Simulation();
+                var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+                var shuwen = sim.Spawn(1, new Vector2(100f, 0f), 2000f, 330f, Loadouts.LiShuwen);
+                RaiseBarrier(sim, bruno, shuwen.Position);
+                var barrier = BrunoStandBarrier.Of(bruno);
+                int tIdx = FindAbility(shuwen, LiShuwenT.Of(shuwen));
+
+                Assert.IsTrue(sim.Apply(shuwen, Order.CastOn(tIdx, bruno.Id, bruno.Position)));
+                for (int i = 0; i < TestTime.Ticks(1.25f); i++) sim.Step();
+
+                Assert.IsFalse(barrier.BarrierActive, "Li Shuwen T jab must drop D barrier");
+                Assert.Less(bruno.Health, 2000f, "Li Shuwen T burst must hit Bruno's HP after barrier drops");
+            }
+        }
     }
 }

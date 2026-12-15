@@ -28,14 +28,63 @@ namespace Fbt.View
             public bool Active;
         }
 
+        const int MaxActiveAfterimages = 32;
         static readonly Color DefaultAfterimageTint = new Color(1.15f, 1.18f, 1.25f, 1f);
         static readonly int AfterimageTintId = Shader.PropertyToID("_Tint");
         static readonly int AfterimageGlowId = Shader.PropertyToID("_GlowColor");
         static readonly int AfterimageAlphaId = Shader.PropertyToID("_Alpha");
-        readonly List<IkkiAfterimageClone> ikkiAfterimagePool = new List<IkkiAfterimageClone>();
+        readonly List<IkkiAfterimageClone> ikkiAfterimagePool = new List<IkkiAfterimageClone>(MaxActiveAfterimages);
         readonly Dictionary<Material, Material> ikkiAfterimageMaterials = new Dictionary<Material, Material>();
         Shader ikkiAfterimageShader;
         int lastAfterimageStepFrame = -1;
+
+        static float RemainingAfterimageLifetime(IkkiAfterimageClone c) =>
+            Mathf.Max(0f, c.FadeDelay) + (c.FadePerSecond > 1e-5f ? Mathf.Max(0f, c.Alpha - 0.005f) / c.FadePerSecond : 0f);
+
+        static void DeactivateAfterimage(IkkiAfterimageClone c)
+        {
+            c.Active = false;
+            if (c.Animation != null && c.Animation.enabled) c.Animation.enabled = false;
+            if (c.Root != null && c.Root.activeSelf) c.Root.SetActive(false);
+        }
+
+        static void DestroyAfterimageRoot(IkkiAfterimageClone c)
+        {
+            if (c.Root == null) return;
+            if (Application.isPlaying) Destroy(c.Root);
+            else DestroyImmediate(c.Root);
+            c.Root = null;
+        }
+
+        IkkiAfterimageClone CreateAfterimageClone(GameObject prefab)
+        {
+            var root = Instantiate(prefab, transform);
+            root.name = "Hero Afterimage";
+            var anim = root.GetComponent<Animation>();
+            if (anim != null)
+            {
+                anim.playAutomatically = false;
+                anim.Stop();
+                anim.cullingType = AnimationCullingType.AlwaysAnimate;
+                anim.enabled = false;
+            }
+            var bg = root.GetComponent<Bodygroups>();
+            if (bg == null) bg = root.AddComponent<Bodygroups>();
+            var renderers = root.GetComponentsInChildren<Renderer>(true);
+            bg.Init(renderers);
+            Renderer harpoon = null;
+            for (int r = 0; r < renderers.Length; r++)
+            {
+                var rend = renderers[r];
+                var mats = rend.sharedMaterials;
+                for (int m = 0; m < mats.Length; m++) mats[m] = GetOrCreateAfterimageMaterial(mats[m]);
+                rend.sharedMaterials = mats;
+                rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                if (harpoon == null && (rend.name == "Mesh_harpoon" || (rend is SkinnedMeshRenderer smr && smr.sharedMesh != null && smr.sharedMesh.name == "Mesh_harpoon")))
+                    harpoon = rend;
+            }
+            return new IkkiAfterimageClone { Prefab = prefab, Root = root, Animation = anim, Bodygroups = bg, Renderers = renderers, HarpoonRenderer = harpoon };
+        }
 
         internal void SpawnIkkiAfterimage(GameObject prefab, Vector3 position, Quaternion rotation, string clipName, float clipTime,
             int ownerEntryIndex = -1, float timeScale = 1f, float animRate = -1f, float freezeDuration = 0.10f,
@@ -47,35 +96,85 @@ namespace Fbt.View
             if (ikkiAfterimageShader == null) ikkiAfterimageShader = Shader.Find("Fbt/ParticleModel");
             if (ikkiAfterimageShader == null) return;
 
-            IkkiAfterimageClone clone = null;
+            for (int i = ikkiAfterimagePool.Count - 1; i >= 0; i--)
+            {
+                if (ikkiAfterimagePool[i].Root == null)
+                    ikkiAfterimagePool.RemoveAt(i);
+            }
+
+            int activeCount = 0;
+            int activeMatchCount = 0;
+            int inactiveMatchIdx = -1;
+            int inactiveOtherIdx = -1;
+            int oldestActiveMatchIdx = -1;
+            float oldestMatchRem = float.MaxValue;
+            int oldestActiveAnyIdx = -1;
+            float oldestAnyRem = float.MaxValue;
+
             for (int i = 0; i < ikkiAfterimagePool.Count; i++)
             {
                 var c = ikkiAfterimagePool[i];
-                if (!c.Active && c.Prefab == prefab && c.Root != null) { clone = c; break; }
-            }
-            if (clone == null)
-            {
-                var root = Instantiate(prefab, transform);
-                root.name = "Hero Afterimage";
-                var anim = root.GetComponent<Animation>();
-                if (anim != null) { anim.playAutomatically = false; anim.Stop(); anim.cullingType = AnimationCullingType.AlwaysAnimate; }
-                var bg = root.GetComponent<Bodygroups>();
-                if (bg == null) bg = root.AddComponent<Bodygroups>();
-                var renderers = root.GetComponentsInChildren<Renderer>(true);
-                bg.Init(renderers);
-                Renderer harpoon = null;
-                for (int r = 0; r < renderers.Length; r++)
+                bool samePrefab = c.Prefab == prefab;
+                if (c.Active)
                 {
-                    var rend = renderers[r];
-                    var mats = rend.sharedMaterials;
-                    for (int m = 0; m < mats.Length; m++) mats[m] = GetOrCreateAfterimageMaterial(mats[m]);
-                    rend.sharedMaterials = mats;
-                    rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                    if (harpoon == null && (rend.name == "Mesh_harpoon" || (rend is SkinnedMeshRenderer smr && smr.sharedMesh != null && smr.sharedMesh.name == "Mesh_harpoon")))
-                        harpoon = rend;
+                    activeCount++;
+                    float rem = RemainingAfterimageLifetime(c);
+                    if (rem < oldestAnyRem) { oldestAnyRem = rem; oldestActiveAnyIdx = i; }
+                    if (samePrefab)
+                    {
+                        activeMatchCount++;
+                        if (rem < oldestMatchRem) { oldestMatchRem = rem; oldestActiveMatchIdx = i; }
+                    }
                 }
-                clone = new IkkiAfterimageClone { Prefab = prefab, Root = root, Animation = anim, Bodygroups = bg, Renderers = renderers, HarpoonRenderer = harpoon };
+                else
+                {
+                    if (samePrefab) { if (inactiveMatchIdx < 0) inactiveMatchIdx = i; }
+                    else if (inactiveOtherIdx < 0) inactiveOtherIdx = i;
+                }
+            }
+
+            IkkiAfterimageClone clone;
+            if (activeCount >= MaxActiveAfterimages)
+            {
+                if (oldestActiveMatchIdx >= 0 && (oldestActiveMatchIdx == oldestActiveAnyIdx || activeMatchCount >= 2))
+                {
+                    clone = ikkiAfterimagePool[oldestActiveMatchIdx];
+                }
+                else if (inactiveMatchIdx >= 0)
+                {
+                    if (oldestActiveAnyIdx >= 0) DeactivateAfterimage(ikkiAfterimagePool[oldestActiveAnyIdx]);
+                    clone = ikkiAfterimagePool[inactiveMatchIdx];
+                }
+                else if (oldestActiveAnyIdx >= 0)
+                {
+                    DeactivateAfterimage(ikkiAfterimagePool[oldestActiveAnyIdx]);
+                    DestroyAfterimageRoot(ikkiAfterimagePool[oldestActiveAnyIdx]);
+                    clone = CreateAfterimageClone(prefab);
+                    ikkiAfterimagePool[oldestActiveAnyIdx] = clone;
+                }
+                else
+                {
+                    return;
+                }
+            }
+            else if (inactiveMatchIdx >= 0)
+            {
+                clone = ikkiAfterimagePool[inactiveMatchIdx];
+            }
+            else if (ikkiAfterimagePool.Count < MaxActiveAfterimages)
+            {
+                clone = CreateAfterimageClone(prefab);
                 ikkiAfterimagePool.Add(clone);
+            }
+            else if (inactiveOtherIdx >= 0)
+            {
+                DestroyAfterimageRoot(ikkiAfterimagePool[inactiveOtherIdx]);
+                clone = CreateAfterimageClone(prefab);
+                ikkiAfterimagePool[inactiveOtherIdx] = clone;
+            }
+            else
+            {
+                return;
             }
 
             clone.Active = true;
@@ -92,8 +191,8 @@ namespace Fbt.View
             clone.FadePerSecond = startAlpha / Mathf.Max(fadeDuration, 0.01f);
             clone.TimeScale = timeScale;
             clone.Root.transform.SetPositionAndRotation(position, rotation);
-            clone.Root.SetActive(true);
-            SampleAfterimagePose(clone);
+            if (!clone.Root.activeSelf) clone.Root.SetActive(true);
+            SampleAfterimagePose(clone, keepAnimationEnabled: clone.FreezeRemaining > 0f);
             postSamplePose?.Invoke(clone.Root.transform);
             if (clone.HarpoonRenderer != null)
                 clone.HarpoonRenderer.enabled = !hideHarpoon;
@@ -117,8 +216,7 @@ namespace Fbt.View
                         var ownerEntry = entries[c.OwnerEntryIndex];
                         if (ownerEntry.HiddenByFog || ownerEntry.Transform == null || !ownerEntry.Transform.gameObject.activeSelf)
                         {
-                            c.Active = false;
-                            c.Root.SetActive(false);
+                            DeactivateAfterimage(c);
                             continue;
                         }
                     }
@@ -131,8 +229,7 @@ namespace Fbt.View
                             && ou.Team == bu.Team);
                     if (!ownerAlly && !IsPointVisible(WorldScale.ToSim(c.Root.transform.position)))
                     {
-                        c.Active = false;
-                        c.Root.SetActive(false);
+                        DeactivateAfterimage(c);
                         continue;
                     }
                 }
@@ -145,7 +242,11 @@ namespace Fbt.View
                     float animStep = float.IsPositiveInfinity(c.FreezeRemaining) ? dt : Mathf.Min(dt, c.FreezeRemaining);
                     c.AnimTime += animStep * c.AnimRate;
                     if (!float.IsPositiveInfinity(c.FreezeRemaining)) c.FreezeRemaining -= dt;
-                    SampleAfterimagePose(c);
+                    SampleAfterimagePose(c, keepAnimationEnabled: c.FreezeRemaining > 0f);
+                }
+                else if (c.Animation != null && c.Animation.enabled)
+                {
+                    c.Animation.enabled = false;
                 }
                 if (c.FadeDelay > 0f)
                 {
@@ -157,20 +258,29 @@ namespace Fbt.View
                 c.Alpha -= c.FadePerSecond * dt;
                 if (c.Alpha <= 0.005f)
                 {
-                    c.Active = false;
-                    c.Root.SetActive(false);
+                    DeactivateAfterimage(c);
                     continue;
                 }
                 ApplyAfterimageAlpha(c);
             }
         }
 
-        static void SampleAfterimagePose(IkkiAfterimageClone c)
+        static void SampleAfterimagePose(IkkiAfterimageClone c, bool keepAnimationEnabled)
         {
-            if (c.Animation == null || string.IsNullOrEmpty(c.Clip)) return;
+            if (c.Animation == null) return;
+            if (string.IsNullOrEmpty(c.Clip))
+            {
+                if (!keepAnimationEnabled && c.Animation.enabled) c.Animation.enabled = false;
+                return;
+            }
             var state = c.Animation[c.Clip];
             if (state == null) state = c.Animation["walk"];
-            if (state == null) return;
+            if (state == null)
+            {
+                if (!keepAnimationEnabled && c.Animation.enabled) c.Animation.enabled = false;
+                return;
+            }
+            if (!c.Animation.enabled) c.Animation.enabled = true;
             float sampleTime = state.length > 0f
                 ? (state.wrapMode == WrapMode.Loop ? Mathf.Repeat(c.AnimTime, state.length) : Mathf.Clamp(c.AnimTime, 0f, state.length))
                 : c.AnimTime;
@@ -180,6 +290,7 @@ namespace Fbt.View
             state.time = sampleTime;
             c.Animation.Sample();
             state.enabled = false;
+            if (!keepAnimationEnabled) c.Animation.enabled = false;
         }
 
         void ApplyAfterimageAlpha(IkkiAfterimageClone c)
@@ -207,21 +318,14 @@ namespace Fbt.View
             {
                 var c = ikkiAfterimagePool[i];
                 if (c.Active && c.OwnerEntryIndex == entryIndex && c.Root != null)
-                {
-                    c.Active = false;
-                    c.Root.SetActive(false);
-                }
+                    DeactivateAfterimage(c);
             }
         }
 
         void HideAllIkkiAfterimages()
         {
             for (int i = 0; i < ikkiAfterimagePool.Count; i++)
-            {
-                var c = ikkiAfterimagePool[i];
-                c.Active = false;
-                if (c.Root != null && c.Root.activeSelf) c.Root.SetActive(false);
-            }
+                DeactivateAfterimage(ikkiAfterimagePool[i]);
         }
 
         void DisposeIkkiAfterimages()
