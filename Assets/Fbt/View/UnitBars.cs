@@ -181,7 +181,7 @@ namespace Fbt.View
             SetDisplay(combatTextContainer, showPopups ? DisplayStyle.Flex : DisplayStyle.None);
 
             var cam = HudChrome.MainCamera;
-            float dt = world != null && world.Paused ? 0f : Mathf.Max(Time.deltaTime, Time.unscaledDeltaTime * 0.25f);
+            float dt = world != null && world.IsSimulationPaused ? 0f : Mathf.Max(Time.deltaTime, Time.unscaledDeltaTime * 0.25f);
             if (views != null)
             {
                 views.ConsumeCallouts(calloutBuffer);

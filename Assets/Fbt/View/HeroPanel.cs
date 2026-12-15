@@ -698,7 +698,7 @@ namespace Fbt.View
 
                 if (unit == null || damageTrailFraction < 0f || hpFraction >= damageTrailFraction)
                     damageTrailFraction = hpFraction;
-                else if (world == null || !world.Paused)
+                else if (world == null || !world.IsSimulationPaused)
                     damageTrailFraction = Mathf.MoveTowards(damageTrailFraction, hpFraction, Time.unscaledDeltaTime * 0.65f);
 
                 healthBar.SetFill(hpFraction, damageTrailFraction, 0f, barrierFraction);

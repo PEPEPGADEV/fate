@@ -294,7 +294,7 @@ namespace Fbt.View
 
         void UpdateReadinessUi(Simulation world, Unit own, EventBriefingState briefing)
         {
-            int ownId = own != null ? own.Id : -1;
+            int ownId = ResolveLocalHumanUnitId(own, briefing);
             int unitCount = world.Units.Count;
             if (briefing.RequiredMask == lastReqMask
                 && briefing.AcknowledgedMask == lastAckMask
@@ -408,6 +408,23 @@ namespace Fbt.View
                 HudChrome.BorderColor(ackButton, HudTheme.GoldBright);
                 ackButton.style.color = new Color(0.09f, 0.06f, 0.02f, 1f);
             }
+        }
+
+        int ResolveLocalHumanUnitId(Unit own, EventBriefingState briefing)
+        {
+            int ownId = own != null ? own.Id : -1;
+            if (ownId >= 0 && briefing.IsRequired(ownId)) return ownId;
+            if (net != null)
+            {
+                int ownSlot = net.OwnSlotIndex;
+                var slots = net.LobbySlots;
+                for (int i = 0; i < slots.Count; i++)
+                {
+                    if (slots[i].SlotIndex == ownSlot && slots[i].UnitId >= 0)
+                        return slots[i].UnitId;
+                }
+            }
+            return ownId;
         }
 
         void OnAcknowledgeClicked()

@@ -138,7 +138,7 @@ namespace Fbt.View
                 }
             }
 
-            float dt = world.Paused ? 0f : Mathf.Clamp(frameDt, 0f, 0.1f);
+            float dt = world.IsSimulationPaused ? 0f : Mathf.Clamp(frameDt, 0f, 0.1f);
             int ownTeam = ownUnit != null ? ownUnit.Team : (HudChrome.SpectatorTeam >= 0 ? HudChrome.SpectatorTeam : 0);
 
             foreach (var kv in slots) kv.Value.SeenThisFrame = false;

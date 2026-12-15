@@ -58,6 +58,15 @@ namespace Fbt.Core
         public RemoteInterpolation Remote { get; } = new RemoteInterpolation();
         /// <summary>True when fed directly from the local server on the same 60 Hz tick (no loopback or interpolation buffer).</summary>
         public bool IsLocalHost { get; private set; }
+        /// <summary>Latest authoritative server simulation pause state (manual/disconnect pause or Event Briefing).</summary>
+        public bool IsServerSimulationPaused => localWorld.IsSimulationPaused;
+        /// <summary>
+        /// True when a remote client should step <see cref="RemoteInterpolation.Advance"/>: pauses immediately on
+        /// manual/disconnect pause, glides through buffered ticks up to an Event Briefing tick, and always resumes
+        /// once the latest authoritative snapshot unpauses (preventing briefing-end deadlocks even under UDP loss).
+        /// </summary>
+        public bool ShouldAdvanceRemote =>
+            !IsLocalHost && !World.Paused && (!localWorld.IsSimulationPaused || Remote.World.Tick < Remote.LatestTick);
         /// <summary>Alias for <see cref="World"/>: all units share one authoritative server timeline.</summary>
         public Simulation RemoteWorld => World;
         public MapNavGrid Nav
@@ -221,14 +230,17 @@ namespace Fbt.Core
             if (state.Length < 8) throw new InvalidDataException("Snapshot too short.");
             long tick = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(state);
             if (tick <= lastSnapshotTick) return false;
-            bool wasPaused = localWorld.Paused;
+            bool wasSimPaused = localWorld.IsSimulationPaused;
+            bool wasBriefingPaused = localWorld.IsEventBriefingPaused;
             ReadLocalState(state, state.Length);
             lastSnapshotTick = tick;
             bool pausedNow = localWorld.Paused;
             sbyte pauseTeamNow = localWorld.PauseTeam;
+            bool simPausedNow = localWorld.IsSimulationPaused;
+            bool briefingPausedNow = localWorld.IsEventBriefingPaused;
             OwnUnitId = ownUnitId;
 
-            if (pausedNow)
+            if (simPausedNow)
             {
                 Array.Clear(sentSeqs, 0, sentSeqs.Length);
             }
@@ -250,11 +262,12 @@ namespace Fbt.Core
             }
 
             Remote.SetLivePaused(pausedNow, pauseTeamNow);
-            if (wasPaused && !pausedNow) Remote.NotifyPaused();
+            if (wasBriefingPaused && !briefingPausedNow) Remote.ClearLiveEventBriefing();
+            if (wasSimPaused && !simPausedNow) Remote.NotifyPaused();
             Remote.Record(localWorld, ownUnitId, now, state);
-            if (pausedNow) Remote.NotifyPaused();
+            if (simPausedNow) Remote.NotifyPaused();
 
-            if (OwnUnitId < 0 || pausedNow)
+            if (OwnUnitId < 0 || simPausedNow)
             {
                 pending.Clear();
                 lastHeartbeatTransmitSec = double.NaN;
@@ -265,6 +278,42 @@ namespace Fbt.Core
                 while (drop < pending.Count && pending[drop].Seq <= ackSeq) drop++;
                 if (drop > 0) pending.RemoveRange(0, drop);
                 if (pending.Count == 0) lastHeartbeatTransmitSec = double.NaN;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Applies a newer-sequence authoritative broadcast at the current tick (e.g. Event Briefing readiness/close
+        /// while simulation tick is frozen, or between-tick UI/match actions) without disturbing jitter timing or RTT.
+        /// </summary>
+        public bool ApplySameTickUpdate(byte[] state, int ownUnitId)
+        {
+            if (state == null || state.Length < 8) throw new InvalidDataException("Snapshot too short.");
+            long tick = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(state);
+            if (tick != lastSnapshotTick) return false;
+
+            bool wasSimPaused = localWorld.IsSimulationPaused;
+            bool wasBriefingPaused = localWorld.IsEventBriefingPaused;
+            ReadLocalState(state, state.Length);
+            bool pausedNow = localWorld.Paused;
+            sbyte pauseTeamNow = localWorld.PauseTeam;
+            bool simPausedNow = localWorld.IsSimulationPaused;
+            bool briefingPausedNow = localWorld.IsEventBriefingPaused;
+            OwnUnitId = ownUnitId;
+
+            if (!IsLocalHost)
+            {
+                Remote.SetLivePaused(pausedNow, pauseTeamNow);
+                if (wasBriefingPaused && !briefingPausedNow) Remote.ClearLiveEventBriefing();
+                Remote.UpdateSameTickState(localWorld, state);
+                if (simPausedNow || wasSimPaused) Remote.NotifyPaused();
+            }
+
+            if (OwnUnitId < 0 || simPausedNow)
+            {
+                pending.Clear();
+                lastHeartbeatTransmitSec = double.NaN;
+                Array.Clear(sentSeqs, 0, sentSeqs.Length);
             }
             return true;
         }

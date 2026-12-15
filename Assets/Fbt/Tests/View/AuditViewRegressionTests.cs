@@ -285,6 +285,187 @@ namespace Fbt.View.Tests
         }
 
         [Test]
+        public void GameNet_Round8And16EventBriefing_SameTickAcksAndCloseSyncToRemoteClientsWithoutDeadlock()
+        {
+            var server = new Simulation();
+            var hostHero = server.Spawn(0, new Vector2(-300f, 0f), 2000f, 300f, Loadouts.Ikki);
+            var remoteHero = server.Spawn(1, new Vector2(300f, 0f), 2000f, 320f, Loadouts.Zenitsu);
+            server.StartMatch(new Vector2(-300f, 0f), new Vector2(300f, 0f), startRoundImmediately: true, buyTime: 0f);
+            server.SyncEventBriefingRequiredMask((1UL << hostHero.Id) | (1UL << remoteHero.Id));
+
+            var client = new ClientPrediction();
+            var assembler = new SnapshotAssembler();
+            bool hasEpoch = false;
+            byte clientEpoch = 0;
+            long lastTick = -1;
+            uint seq = 0;
+            double now = 1.0;
+
+            bool FeedSequencedChunks(byte[] stateBytes, uint overrideSeq = 0)
+            {
+                uint packetSeq = overrideSeq != 0 ? overrideSeq : ++seq;
+                var chunks = SnapshotChunks.Split(stateBytes, 180);
+                Assert.Greater(chunks.Count, 1, "Multi-chunk path must be exercised.");
+                bool anyApplied = false;
+                for (int i = 0; i < chunks.Count; i++)
+                {
+                    anyApplied |= GameNet.ApplySnapshotPacket(
+                        ref client, ref assembler, ref hasEpoch, ref clientEpoch, ref lastTick,
+                        new SnapshotBroadcast
+                        {
+                            Chunk = chunks[i], Ack = 0, OwnUnit = remoteHero.Id,
+                            ServerPaused = server.Paused, ServerPauseTeam = server.Paused ? server.PauseTeam : -1,
+                            MatchEpoch = 1, Sequence = packetSeq,
+                        },
+                        now, null, out _);
+                }
+                return anyApplied;
+            }
+
+            // Stream a few normal ticks first.
+            for (int i = 0; i < 6; i++)
+            {
+                server.Step();
+                now += Simulation.TickDt;
+                Assert.IsTrue(FeedSequencedChunks(WriteSimState(server)));
+                if (client.ShouldAdvanceRemote) client.Remote.Advance(now);
+            }
+
+            // Trigger Round 8 Event Briefing.
+            server.Rounds.RoundNumber = DuelState.EventRound - 1;
+            server.EndRound(0, RoundEndReason.Forced);
+            server.Step();
+            Assert.IsTrue(server.IsEventBriefingPaused);
+            long briefingTick = server.Tick;
+
+            now += Simulation.TickDt;
+            uint initialBriefingSeq = ++seq;
+            var initialBriefingBytes = WriteSimState(server);
+            Assert.IsTrue(FeedSequencedChunks(initialBriefingBytes, initialBriefingSeq));
+            for (int f = 0; f < 10 && client.ShouldAdvanceRemote; f++)
+            {
+                now += Simulation.TickDt;
+                client.Remote.Advance(now);
+            }
+            Assert.IsTrue(client.World.IsEventBriefingPaused);
+            Assert.AreEqual(0, client.World.Rounds.EventBriefing.AcknowledgedCount);
+            Assert.AreEqual(2, client.World.Rounds.EventBriefing.RequiredCount);
+
+            // 1) Remote client clicks "Прочитал" -> same-tick newer Sequence updates remote client to 1/2!
+            Assert.IsTrue(server.AcknowledgeEventBriefing(remoteHero));
+            now += 0.5;
+            Assert.IsTrue(FeedSequencedChunks(WriteSimState(server)), "Same-tick briefing ack must apply on remote client.");
+            Assert.AreEqual(1, client.World.Rounds.EventBriefing.AcknowledgedCount);
+            Assert.IsTrue(client.World.Rounds.EventBriefing.HasAcknowledged(remoteHero.Id));
+
+            // 2) Stale/reordered older Sequence at the same tick must be ignored and never revert 1/2 back to 0/2!
+            Assert.IsFalse(FeedSequencedChunks(initialBriefingBytes, initialBriefingSeq), "Older same-tick sequence must be rejected.");
+            Assert.AreEqual(1, client.World.Rounds.EventBriefing.AcknowledgedCount);
+
+            // 3) Host clicks "Прочитал" -> same-tick clear closes briefing on remote client and resumes advancing!
+            Assert.IsTrue(server.AcknowledgeEventBriefing(hostHero));
+            Assert.IsFalse(server.IsEventBriefingPaused);
+            now += 0.5;
+            Assert.IsTrue(FeedSequencedChunks(WriteSimState(server)));
+            Assert.IsFalse(client.World.IsEventBriefingPaused);
+            Assert.IsTrue(client.ShouldAdvanceRemote);
+
+            for (int i = 0; i < 6; i++)
+            {
+                server.Step();
+                now += Simulation.TickDt;
+                Assert.IsTrue(FeedSequencedChunks(WriteSimState(server)));
+                if (client.ShouldAdvanceRemote) client.Remote.Advance(now);
+            }
+            Assert.Greater(client.World.Tick, briefingTick);
+
+            // 4) Round 16: drop the same-tick clear packet completely; next tick must still unstick remote client!
+            server.Rounds.RoundNumber = DuelState.RepeatEventRound - 1;
+            server.EndRound(1, RoundEndReason.Forced);
+            server.Step();
+            long round16Tick = server.Tick;
+            now += Simulation.TickDt;
+            Assert.IsTrue(FeedSequencedChunks(WriteSimState(server)));
+            for (int f = 0; f < 10 && client.ShouldAdvanceRemote; f++)
+            {
+                now += Simulation.TickDt;
+                client.Remote.Advance(now);
+            }
+            Assert.IsTrue(client.World.IsEventBriefingPaused);
+
+            Assert.IsTrue(server.AcknowledgeEventBriefing(hostHero));
+            Assert.IsTrue(server.AcknowledgeEventBriefing(remoteHero));
+            Assert.IsFalse(server.IsEventBriefingPaused);
+            // Intentionally drop same-tick clear snapshot and advance server directly.
+            for (int i = 0; i < 6; i++)
+            {
+                server.Step();
+                now += Simulation.TickDt;
+                Assert.IsTrue(FeedSequencedChunks(WriteSimState(server)));
+                if (client.ShouldAdvanceRemote) client.Remote.Advance(now);
+            }
+            Assert.IsFalse(client.World.IsEventBriefingPaused);
+            Assert.Greater(client.World.Tick, round16Tick);
+        }
+
+        [Test]
+        public void HudMeshBuilder_AllPrimitivesEmitClockwiseFrontFacingTriangles_AndMinimapZonesNeverOverlapFuyuki()
+        {
+            // 1) Verify every triangle produced by HudMeshBuilder has CW winding (+2D cross product in Y-down UI Toolkit space)
+            //    so capture-zone rings/arcs, base rings, minimap pings, and world beacons are never backface-culled.
+            var mesh = new HudMeshBuilder(256, 768);
+            mesh.AddLine(new UnityEngine.Vector2(10f, 20f), new UnityEngine.Vector2(80f, 35f), 2f, Color.white);
+            mesh.AddPolyline(new[]
+            {
+                new UnityEngine.Vector2(0f, 0f),
+                new UnityEngine.Vector2(40f, 10f),
+                new UnityEngine.Vector2(60f, 50f),
+                new UnityEngine.Vector2(10f, 60f),
+            }, 0, 4, 2f, Color.cyan, closed: true);
+            mesh.AddDisc(new UnityEngine.Vector2(50f, 50f), 14f, Color.green, segments: 16);
+            mesh.AddRing(new UnityEngine.Vector2(50f, 50f), 18f, 1.8f, Color.yellow, segments: 24);
+            mesh.AddArc(new UnityEngine.Vector2(50f, 50f), 18f, 1.6f, 0f, 22f, Color.white, segments: 2);
+            mesh.AddArc(new UnityEngine.Vector2(50f, 50f), 18f, 1.6f, 180f, -22f, Color.white, segments: 2);
+            mesh.AddRectOutline(new UnityEngine.Vector2(5f, 5f), 30f, 20f, 1.2f, Color.white);
+            // Intentionally feed CCW triangle & quad to verify auto-normalization to CW.
+            mesh.AddTriangle(new UnityEngine.Vector2(0f, 0f), new UnityEngine.Vector2(0f, 10f), new UnityEngine.Vector2(10f, 0f), Color.red, Color.red, Color.red);
+            mesh.AddQuad(new UnityEngine.Vector2(0f, 0f), new UnityEngine.Vector2(0f, 10f), new UnityEngine.Vector2(10f, 10f), new UnityEngine.Vector2(10f, 0f), Color.blue, Color.blue, Color.blue, Color.blue);
+
+            const BindingFlags Priv = BindingFlags.NonPublic | BindingFlags.Instance;
+            var verts = (Vertex[])typeof(HudMeshBuilder).GetField("verts", Priv).GetValue(mesh);
+            var indices = (ushort[])typeof(HudMeshBuilder).GetField("indices", Priv).GetValue(mesh);
+            int indexCount = (int)typeof(HudMeshBuilder).GetField("indexCount", Priv).GetValue(mesh);
+            Assert.Greater(indexCount, 0);
+            Assert.AreEqual(0, indexCount % 3);
+
+            for (int i = 0; i < indexCount; i += 3)
+            {
+                var a = verts[indices[i]].position;
+                var b = verts[indices[i + 1]].position;
+                var c = verts[indices[i + 2]].position;
+                float cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+                Assert.Greater(cross, 0f, $"Triangle #{i / 3} had non-CW winding ({cross}) and would be backface-culled by UI Toolkit.");
+            }
+
+            // 2) Verify northern Fuyuki coordinates (including top edge y=7232) stay in ArenaZone and NEVER jump to DuelZone.
+            var extraBounds = new Dictionary<string, Rect>(StringComparer.Ordinal)
+            {
+                [MapWorld.SnowZone] = MapWorld.SnowZoneBounds,
+                [MapWorld.DuelZone] = MapWorld.DuelZoneBounds,
+                ["aotk"] = new Rect(-2016f, -6176f, 4608f, 3392f),
+                ["ubw"] = new Rect(3936f, -6688f, 3904f, 3904f),
+            };
+            Assert.AreEqual(MapWorld.ArenaZone, HudMinimap.ResolveZoneForPoint(new UnityEngine.Vector2(0f, 5800f), extraBounds, false, true));
+            Assert.AreEqual(MapWorld.ArenaZone, HudMinimap.ResolveZoneForPoint(new UnityEngine.Vector2(0f, 7232f), extraBounds, false, true));
+            Assert.AreEqual(MapWorld.ArenaZone, HudMinimap.ResolveZoneForPoint(new UnityEngine.Vector2(-5000f, -1600f), extraBounds, false, true));
+            Assert.AreEqual(MapWorld.DuelZone, HudMinimap.ResolveZoneForPoint(new UnityEngine.Vector2(0f, 10880f), extraBounds, false, true));
+            Assert.AreEqual("duel_arena", HudMinimap.ResolveZoneForPoint(new UnityEngine.Vector2(0f, 10880f), extraBounds, true, true));
+            Assert.AreEqual(MapWorld.SnowZone, HudMinimap.ResolveZoneForPoint(new UnityEngine.Vector2(-5888f, -5120f), extraBounds, false, true));
+            Assert.AreEqual("ubw", HudMinimap.ResolveZoneForPoint(new UnityEngine.Vector2(5888f, -4736f), extraBounds, false, true));
+            Assert.AreEqual("aotk", HudMinimap.ResolveZoneForPoint(new UnityEngine.Vector2(288f, -4480f), extraBounds, false, true));
+        }
+
+        [Test]
         public void UnitViews_PrefabsWithoutAnimation_SpawnWardsAndMinesWithoutExceptionOrOrphanLeak()
         {
             var hostGo = new GameObject("UnitViewsWardTestHost");

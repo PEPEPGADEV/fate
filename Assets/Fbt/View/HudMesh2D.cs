@@ -73,7 +73,8 @@ namespace Fbt.View
             verts[vertCount++] = MakeVertex(b.x - nx, b.y - ny, c32);
             verts[vertCount++] = MakeVertex(a.x - nx, a.y - ny, c32);
 
-            EmitQuadIndices(baseV, baseV + 1, baseV + 2, baseV + 3);
+            // UI Toolkit Y-down screen space requires CW winding (positive 2D cross product).
+            EmitQuadIndices(baseV, baseV + 3, baseV + 2, baseV + 1);
         }
 
         public void AddPolyline(IReadOnlyList<Vector2> pts, int start, int count, float width, Color color, bool closed = false)
@@ -168,7 +169,7 @@ namespace Fbt.View
                 verts[vertCount++] = MakeVertex(cur.x - offset.x, cur.y - offset.y, c32);
 
                 if (prevLeft >= 0)
-                    EmitQuadIndices(prevLeft, curLeft, curRight, prevRight);
+                    EmitQuadIndices(prevLeft, prevRight, curRight, curLeft);
 
                 prevLeft = curLeft;
                 prevRight = curRight;
@@ -226,7 +227,7 @@ namespace Fbt.View
                 int aOut = aIn + 1;
                 int bIn = baseV + next * 2;
                 int bOut = bIn + 1;
-                EmitQuadIndices(aIn, bIn, bOut, aOut);
+                EmitQuadIndices(aIn, aOut, bOut, bIn);
             }
         }
 
@@ -253,13 +254,15 @@ namespace Fbt.View
                 verts[vertCount++] = MakeVertex(center.x + ux * rOut, center.y + uy * rOut, c32);
             }
 
+            bool positiveSweep = sweepDeg >= 0f;
             for (int i = 0; i < segments; i++)
             {
                 int aIn = baseV + i * 2;
                 int aOut = aIn + 1;
                 int bIn = aIn + 2;
                 int bOut = aIn + 3;
-                EmitQuadIndices(aIn, bIn, bOut, aOut);
+                if (positiveSweep) EmitQuadIndices(aIn, aOut, bOut, bIn);
+                else EmitQuadIndices(aIn, bIn, bOut, aOut);
             }
         }
 
@@ -301,9 +304,18 @@ namespace Fbt.View
             verts[vertCount++] = MakeVertex(a.x, a.y, (Color32)ca);
             verts[vertCount++] = MakeVertex(b.x, b.y, (Color32)cb);
             verts[vertCount++] = MakeVertex(c.x, c.y, (Color32)cc);
+            float cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
             indices[indexCount++] = (ushort)baseV;
-            indices[indexCount++] = (ushort)(baseV + 1);
-            indices[indexCount++] = (ushort)(baseV + 2);
+            if (cross >= 0f)
+            {
+                indices[indexCount++] = (ushort)(baseV + 1);
+                indices[indexCount++] = (ushort)(baseV + 2);
+            }
+            else
+            {
+                indices[indexCount++] = (ushort)(baseV + 2);
+                indices[indexCount++] = (ushort)(baseV + 1);
+            }
         }
 
         public void AddQuad(Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color ca, Color cb, Color cc, Color cd)
@@ -315,7 +327,9 @@ namespace Fbt.View
             verts[vertCount++] = MakeVertex(b.x, b.y, (Color32)cb);
             verts[vertCount++] = MakeVertex(c.x, c.y, (Color32)cc);
             verts[vertCount++] = MakeVertex(d.x, d.y, (Color32)cd);
-            EmitQuadIndices(baseV, baseV + 1, baseV + 2, baseV + 3);
+            float cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+            if (cross >= 0f) EmitQuadIndices(baseV, baseV + 1, baseV + 2, baseV + 3);
+            else EmitQuadIndices(baseV, baseV + 3, baseV + 2, baseV + 1);
         }
 
         public void Flush(MeshGenerationContext ctx)

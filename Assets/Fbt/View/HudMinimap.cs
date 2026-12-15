@@ -56,6 +56,7 @@ namespace Fbt.View
         readonly VisualElement overlay;
         readonly Dictionary<string, Button> zoneButtons = new Dictionary<string, Button>(StringComparer.Ordinal);
         readonly Dictionary<string, Rect> zoneWalks = new Dictionary<string, Rect>(StringComparer.Ordinal);
+        readonly Dictionary<string, Rect> zoneBounds = new Dictionary<string, Rect>(StringComparer.Ordinal);
         readonly Dictionary<string, Texture2D> textures = new Dictionary<string, Texture2D>(StringComparer.Ordinal);
         readonly List<Texture2D> proceduralTextures = new List<Texture2D>();
         readonly List<Marker> markers = new List<Marker>(16);
@@ -299,12 +300,12 @@ namespace Fbt.View
                 float pAlly = world.Rounds.ZoneProgressOf(ownTeam);
                 float pEnemy = world.Rounds.ZoneProgressOf(1 - ownTeam);
                 captureZoneColor = !captureZoneActive
-                    ? new Color(0.78f, 0.82f, 0.88f, 0.65f)
+                    ? new Color(0.84f, 0.88f, 0.94f, 0.82f)
                     : world.Rounds.ZoneContested
                         ? HudTheme.Gold
                         : pAlly > pEnemy + 0.05f ? HudTheme.Mana
                         : pEnemy > pAlly + 0.05f ? HudTheme.Enemy
-                        : new Color(0.88f, 0.80f, 0.56f, 0.85f);
+                        : new Color(0.92f, 0.83f, 0.56f, 0.90f);
             }
 
             ulong overlayHash = ComputeOverlayHash();
@@ -374,6 +375,7 @@ namespace Fbt.View
             initializedMetadata = true;
             lastCamPos = new Vector3(float.NaN, 0f, 0f);
             zoneWalks.Clear();
+            zoneBounds.Clear();
             Dispose();
             shownTexZone = "";
 
@@ -384,16 +386,23 @@ namespace Fbt.View
                     for (int i = 0; i < mw.Metadata.Zones.Length; i++)
                     {
                         var z = mw.Metadata.Zones[i];
-                        if (!string.IsNullOrEmpty(z.Name) && z.WalkBounds.width > 0f && z.WalkBounds.height > 0f)
+                        if (string.IsNullOrEmpty(z.Name)) continue;
+                        if (z.WalkBounds.width > 0f && z.WalkBounds.height > 0f)
                             zoneWalks[z.Name] = z.WalkBounds;
+                        if (z.Name != MapWorld.ArenaZone && z.Bounds.width > 0f && z.Bounds.height > 0f)
+                            zoneBounds[z.Name] = z.Bounds;
                     }
                 }
                 if (!zoneWalks.ContainsKey(MapWorld.ArenaZone) && mw.Metadata.WalkBounds.width > 0f)
                     zoneWalks[MapWorld.ArenaZone] = mw.Metadata.WalkBounds;
                 if (!zoneWalks.ContainsKey(MapWorld.SnowZone))
                     zoneWalks[MapWorld.SnowZone] = MapWorld.SnowZoneWalkBounds;
+                if (!zoneBounds.ContainsKey(MapWorld.SnowZone))
+                    zoneBounds[MapWorld.SnowZone] = MapWorld.SnowZoneBounds;
                 if (!zoneWalks.ContainsKey(MapWorld.DuelZone))
                     zoneWalks[MapWorld.DuelZone] = MapWorld.DuelZoneWalkBounds;
+                if (!zoneBounds.ContainsKey(MapWorld.DuelZone))
+                    zoneBounds[MapWorld.DuelZone] = MapWorld.DuelZoneBounds;
                 zoneWalks[DuelArenaOnlyZone] = MapWorld.DuelArenaOnlyWalkBounds;
             }
             else
@@ -455,48 +464,48 @@ namespace Fbt.View
             return true;
         }
 
+        internal static string ResolveZoneForPoint(
+            Vector2 simPt,
+            IReadOnlyDictionary<string, Rect> extraZoneBounds,
+            bool duelArenaOnly,
+            bool hasDuelArenaOnly)
+        {
+            if (extraZoneBounds != null)
+            {
+                if (extraZoneBounds.TryGetValue(MapWorld.SnowZone, out var snowBounds) && snowBounds.Contains(simPt))
+                    return MapWorld.SnowZone;
+                if (extraZoneBounds.TryGetValue(MapWorld.DuelZone, out var duelBounds) && duelBounds.Contains(simPt))
+                    return duelArenaOnly && hasDuelArenaOnly ? DuelArenaOnlyZone : MapWorld.DuelZone;
+                for (int i = 0; i < ZoneDefs.Length; i++)
+                {
+                    string id = ZoneDefs[i].Id;
+                    if (id == MapWorld.ArenaZone) continue;
+                    if (extraZoneBounds.TryGetValue(id, out var zb) && zb.Contains(simPt))
+                        return id;
+                }
+            }
+            return MapWorld.ArenaZone;
+        }
+
+        static string MapZoneFor(string minimapZone) =>
+            minimapZone == DuelArenaOnlyZone ? MapWorld.DuelZone : minimapZone;
+
         void AutoSelectZoneFromCamera()
         {
+            // Never swap zones underneath an active minimap drag (keeps bounds stable while panning).
+            if (dragging) return;
             if (zoneWalks.Count <= 1)
             {
                 activeZone = MapWorld.ArenaZone;
                 return;
             }
-            var pt = new Vector2(camSimPos.X, camSimPos.Y);
-            if (zoneWalks.TryGetValue(MapWorld.SnowZone, out var snowRaw))
-            {
-                var snowRect = ComputeZoneRect(snowRaw);
-                var snowExpanded = new Rect(snowRect.xMin - 600f, snowRect.yMin - 600f, snowRect.width + 1200f, snowRect.height + 1200f);
-                if (snowExpanded.Contains(pt))
-                {
-                    activeZone = MapWorld.SnowZone;
-                    return;
-                }
-            }
-            if (zoneWalks.TryGetValue(MapWorld.DuelZone, out var duelRaw))
-            {
-                var duelRect = ComputeZoneRect(duelRaw);
-                var duelExpanded = new Rect(duelRect.xMin - 600f, duelRect.yMin - 600f, duelRect.width + 1200f, duelRect.height + 1200f);
-                if (duelExpanded.Contains(pt))
-                {
-                    activeZone = MapWorld.DuelArenaOnlyCamera && zoneWalks.ContainsKey(DuelArenaOnlyZone)
-                        ? DuelArenaOnlyZone
-                        : MapWorld.DuelZone;
-                    return;
-                }
-            }
-            for (int i = 0; i < ZoneDefs.Length; i++)
-            {
-                string id = ZoneDefs[i].Id;
-                if (!zoneWalks.TryGetValue(id, out var raw)) continue;
-                var zr = ComputeZoneRect(raw);
-                var expanded = new Rect(zr.xMin - 600f, zr.yMin - 600f, zr.width + 1200f, zr.height + 1200f);
-                if (expanded.Contains(pt))
-                {
-                    activeZone = id;
-                    return;
-                }
-            }
+            // Match MapWorld's exact non-overlapping zone bounds instead of aspect-padded minimap rects
+            // (DuelZone's wide aspect rect would otherwise overlap northern Fuyuki and yank camera into the cavern).
+            activeZone = ResolveZoneForPoint(
+                new Vector2(camSimPos.X, camSimPos.Y),
+                zoneBounds,
+                MapWorld.DuelArenaOnlyCamera,
+                zoneWalks.ContainsKey(DuelArenaOnlyZone));
         }
 
         void UpdateBoundsAndTexture()
@@ -700,8 +709,15 @@ namespace Fbt.View
         {
             if (followCam == null) followCam = UnityEngine.Object.FindFirstObjectByType<FollowCamera>();
             if (followCam == null) return;
-            if (boundMap != null && boundMap.ShownZone != activeZone)
-                boundMap.ShowZone(activeZone);
+            if (zoneWalks.TryGetValue(activeZone, out var walk) && walk.width > 0f && walk.height > 0f)
+            {
+                simPos = new Num.Vector2(
+                    Mathf.Clamp(simPos.X, walk.xMin, walk.xMax),
+                    Mathf.Clamp(simPos.Y, walk.yMin, walk.yMax));
+            }
+            string mapZone = MapZoneFor(activeZone);
+            if (boundMap != null && boundMap.ShownZone != mapZone)
+                boundMap.ShowZone(mapZone);
             followCam.CenterOn(WorldScale.ToWorld(simPos));
         }
 
@@ -744,14 +760,15 @@ namespace Fbt.View
                     float rx = Mathf.Max(4f, (captureZoneRadius / bounds.width) * rect.width);
                     if (captureZoneActive)
                     {
-                        overlayMesh.AddRing(c, rx, 1.5f, captureZoneColor, segments: 32);
+                        overlayMesh.AddDisc(c, rx, new Color(captureZoneColor.r, captureZoneColor.g, captureZoneColor.b, 0.16f), segments: 32);
+                        overlayMesh.AddRing(c, rx, 1.8f, captureZoneColor, segments: 32);
                     }
                     else
                     {
                         const int dashes = 16;
                         float stepDeg = 360f / dashes;
                         for (int d = 0; d < dashes; d++)
-                            overlayMesh.AddArc(c, rx, 1.2f, d * stepDeg, stepDeg * 0.55f, captureZoneColor, segments: 2);
+                            overlayMesh.AddArc(c, rx, 1.6f, d * stepDeg, stepDeg * 0.58f, captureZoneColor, segments: 2);
                     }
                 }
             }

@@ -1039,6 +1039,117 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(sim.Rounds.Duel.HasBoughtTomato(t0[1].Id), "TomatoBoughtMask must reset after duel.");
         }
 
+        [Test]
+        public void EventBriefing_RemoteClient_UpdatesSameTickReadiness_AndNeverDeadlocksOnUnpauseOrPacketLoss()
+        {
+            var server = CreateMatchSim(1, out var t0, out var t1, out _, out _, useNav: false);
+            var client = new ClientPrediction();
+            double now = 1.0;
+
+            void PushTickSnapshot()
+            {
+                now += Simulation.TickDt;
+                Assert.IsTrue(client.OnSnapshot(WriteBytes(server), 0, t1[0].Id, now));
+                if (client.ShouldAdvanceRemote)
+                    client.Remote.Advance(now);
+            }
+
+            // Stream normal ticks before Round 8 so RemoteInterpolation has active jitter/render history.
+            for (int i = 0; i < 8; i++)
+            {
+                server.Step();
+                PushTickSnapshot();
+            }
+            Assert.IsFalse(client.World.IsEventBriefingPaused);
+
+            // Jump to Round 8 Duel Event (opens Event Briefing on tick T while Remote.World lags behind T).
+            server.Rounds.RoundNumber = DuelState.EventRound - 1;
+            server.EndRound(0, RoundEndReason.Forced);
+            server.Step();
+            Assert.IsTrue(server.IsEventBriefingPaused);
+            Assert.AreEqual(2, server.Rounds.EventBriefing.RequiredCount);
+            Assert.AreEqual(0, server.Rounds.EventBriefing.AcknowledgedCount);
+
+            long briefingTick = server.Tick;
+            now += Simulation.TickDt;
+            Assert.IsTrue(client.OnSnapshot(WriteBytes(server), 0, t1[0].Id, now));
+
+            // Advance remote client frames until Remote.World reaches briefingTick and opens the modal.
+            for (int f = 0; f < 10 && client.ShouldAdvanceRemote; f++)
+            {
+                now += Simulation.TickDt;
+                client.Remote.Advance(now);
+            }
+            Assert.AreEqual(briefingTick, client.World.Tick);
+            Assert.IsTrue(client.World.IsEventBriefingPaused, "Remote client must display Round 8 briefing.");
+            Assert.AreEqual(0, client.World.Rounds.EventBriefing.AcknowledgedCount);
+            Assert.IsFalse(client.ShouldAdvanceRemote, "Remote interpolation should rest while synced at briefing tick.");
+
+            // Remote player clicks "Прочитал" -> same-tick authoritative update MUST show 1/2 immediately!
+            Assert.IsTrue(server.AcknowledgeEventBriefing(t1[0]));
+            Assert.AreEqual(briefingTick, server.Tick);
+            Assert.IsTrue(client.ApplySameTickUpdate(WriteBytes(server), t1[0].Id));
+            Assert.AreEqual(1, client.World.Rounds.EventBriefing.AcknowledgedCount, "Same-tick ack must update remote client from 0/2 to 1/2.");
+            Assert.IsTrue(client.World.Rounds.EventBriefing.HasAcknowledged(t1[0].Id));
+            Assert.IsTrue(client.World.IsEventBriefingPaused);
+
+            // Host clicks "Прочитал" -> server lifts pause on same tick; simulate the same-tick clear packet arriving.
+            Assert.IsTrue(server.AcknowledgeEventBriefing(t0[0]));
+            Assert.IsFalse(server.IsEventBriefingPaused);
+            Assert.IsTrue(client.ApplySameTickUpdate(WriteBytes(server), t1[0].Id));
+            Assert.IsFalse(client.World.IsEventBriefingPaused, "Same-tick briefing clear must close modal on remote client.");
+            Assert.IsTrue(client.ShouldAdvanceRemote, "Remote client must immediately resume advancing after briefing ends.");
+
+            // Verify simulation resumes and remote world advances past briefingTick with no delay spike.
+            now += 15.0; // Simulate 15 s reading gap without poisoning jitter window.
+            for (int i = 0; i < 6; i++)
+            {
+                server.Step();
+                PushTickSnapshot();
+            }
+            Assert.Greater(client.World.Tick, briefingTick, "Remote world must advance past Round 8 briefing tick.");
+
+            // Now test Round 16 with simulated UDP LOSS of the same-tick briefing-clear packet (must NEVER deadlock!).
+            server.Rounds.RoundNumber = DuelState.RepeatEventRound - 1;
+            server.EndRound(0, RoundEndReason.Forced);
+            server.Step();
+            Assert.AreEqual(DuelState.RepeatEventRound, server.Rounds.RoundNumber);
+            Assert.IsTrue(server.IsEventBriefingPaused);
+            long round16Tick = server.Tick;
+
+            now += Simulation.TickDt;
+            Assert.IsTrue(client.OnSnapshot(WriteBytes(server), 0, t1[0].Id, now));
+            for (int f = 0; f < 10 && client.ShouldAdvanceRemote; f++)
+            {
+                now += Simulation.TickDt;
+                client.Remote.Advance(now);
+            }
+            Assert.IsTrue(client.World.IsEventBriefingPaused, "Round 16 briefing must open on remote client.");
+
+            // Both players confirm on server, DROP the same-tick clear packet, and only deliver subsequent T+1..T+4 ticks!
+            Assert.IsTrue(server.AcknowledgeEventBriefing(t0[0]));
+            Assert.IsTrue(server.AcknowledgeEventBriefing(t1[0]));
+            Assert.IsFalse(server.IsEventBriefingPaused);
+
+            now += 20.0;
+            for (int i = 0; i < 6; i++)
+            {
+                server.Step();
+                PushTickSnapshot();
+            }
+            Assert.IsFalse(client.World.IsEventBriefingPaused, "Briefing must close even if the same-tick clear UDP packet was lost.");
+            Assert.IsTrue(client.ShouldAdvanceRemote);
+            Assert.Greater(client.World.Tick, round16Tick, "Remote client must never deadlock after Round 16 briefing ends.");
+        }
+
+        static byte[] WriteBytes(Simulation src)
+        {
+            using var ms = new MemoryStream();
+            using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true))
+                src.WriteState(w, includeHistory: false);
+            return ms.ToArray();
+        }
+
         static void RoundTrip(Simulation src, Simulation dst)
         {
             using var ms = new MemoryStream();

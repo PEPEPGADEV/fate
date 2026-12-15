@@ -112,7 +112,8 @@ namespace Fbt.Core
                 : 1f;
         internal override bool IgnoresStunDuringCast(Unit caster) =>
             HeiTalents.HasContractorJudgment(caster) && !Vanished;
-        // Delay invisibility strip into PrepareCast so Condition 3 ("unseen when R pressed") sees active stealth.
+        // Delay invisibility strip into PrepareCast so Condition 3 ("unseen when R pressed") sees active stealth,
+        // and targeted Red 1 (ContractorJudgment) R preserves invisibility through its cast windup.
         internal override bool BreaksInvisibilityOnCast => false;
         public override bool SuppressesDefaultCastClip(Unit caster) => IsShadowEntering(caster);
         public override float RangeHint => Radius;
@@ -345,8 +346,8 @@ namespace Fbt.Core
                 CastLightningMask = 0;
             }
 
-            // Strip stealth after evaluating Condition 3 ("target did not see Hei when R was pressed").
-            if (caster != null)
+            // Non-targeted AoE R strips stealth on cast start; targeted Red 1 R keeps invisibility through cast windup.
+            if (!isTargeted && caster != null)
             {
                 for (int i = caster.modifiers.Count - 1; i >= 0; i--)
                     if (caster.modifiers[i] is InvisibleModifier)

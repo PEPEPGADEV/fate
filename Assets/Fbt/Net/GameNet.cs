@@ -247,7 +247,7 @@ namespace Fbt.Net
                 PreviewPodium = false;
             }
             FlushPendingTransportSends();
-            if (Client != null && !Client.IsLocalHost && !Client.World.IsSimulationPaused)
+            if (Client != null && Client.ShouldAdvanceRemote)
             {
                 int perfTok = PerfSpikeTracker.BeginScope(PerfScope.NetRead);
                 try { Client.Remote.Advance(NetNowSeconds); }
@@ -772,6 +772,11 @@ namespace Fbt.Net
                         client.SetPaused(msg.ServerPaused, wantPauseTeam);
                         return true;
                     }
+                    if (msg.Sequence != 0 && client.ApplySameTickUpdate(state, msg.OwnUnit))
+                    {
+                        client.SetPaused(msg.ServerPaused, wantPauseTeam);
+                        return true;
+                    }
                     if (msg.ServerPaused != client.World.Paused || wantPauseTeam != client.World.PauseTeam)
                     {
                         client.SetPaused(msg.ServerPaused, wantPauseTeam);
@@ -984,6 +989,7 @@ namespace Fbt.Net
                             players[i].Inputs.ApplyTick(server, players[i].Unit);
                     ApplySoloUnitOrders();
                     server.Step();
+                    if (server.IsSimulationPaused) ClearAllPlayerInputsForPause();
                     PerfSpikeTracker.IncrementSimTicks();
                 }
                 finally
@@ -1052,7 +1058,8 @@ namespace Fbt.Net
                 && Client.World.PauseTeam == pauseTeam
                 && Client.World.Rounds.EventBriefing.EventId == server.Rounds.EventBriefing.EventId
                 && Client.World.Rounds.EventBriefing.RequiredMask == server.Rounds.EventBriefing.RequiredMask
-                && Client.World.Rounds.EventBriefing.AcknowledgedMask == server.Rounds.EventBriefing.AcknowledgedMask)
+                && Client.World.Rounds.EventBriefing.AcknowledgedMask == server.Rounds.EventBriefing.AcknowledgedMask
+                && Client.World.Rounds.EventBriefing.OpenSeq == server.Rounds.EventBriefing.OpenSeq)
                 return;
 
             if (epochChanged)
@@ -1135,7 +1142,7 @@ namespace Fbt.Net
                 || CurrentLobbyPhase != LobbyPhase.InMatch
                 || network == null || !network.ClientManager.Started || !network.ClientManager.Connection.IsAuthenticated)
                 return;
-            if (Client.OwnUnitId < 0 || Client.World.Paused)
+            if (Client.OwnUnitId < 0 || Client.World.IsSimulationPaused || Client.IsServerSimulationPaused)
             {
                 queuedOrders.Clear();
                 return;
@@ -1172,7 +1179,7 @@ namespace Fbt.Net
         void ClientTick()
         {
             if (Client == null || !hasClientMatchEpoch || CurrentLobbyPhase != LobbyPhase.InMatch) return;
-            if (Client.OwnUnitId < 0 || Client.World.Paused) { queuedOrders.Clear(); return; }
+            if (Client.OwnUnitId < 0 || Client.World.IsSimulationPaused || Client.IsServerSimulationPaused) { queuedOrders.Clear(); return; }
             double now = NetNowSeconds;
             var order = queuedOrders.DequeueTick();
             var frame = Client.Tick(order, now);

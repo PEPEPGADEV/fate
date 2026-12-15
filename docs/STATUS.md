@@ -28,6 +28,12 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 ## Last session (2026-12-15)
 
+- **Patch `0.6.8` — Round 8/16 Briefing sync, Minimap & Hei Red 1 R stealth** (`Prediction.cs`, `RemoteInterpolation.cs`,
+  `GameNet.cs`, `HudMesh2D.cs`, `HudMinimap.cs`, `HeiR.cs`, `UnitViews.HeiR.cs`, `PatchNotesPanel.cs`, `PatchNotesPanel.Archive.cs`):
+  fixed same-tick `SnapshotBroadcast.Sequence` briefing sync (`ClientPrediction.ApplySameTickUpdate`) and post-briefing
+  `ClientPrediction.ShouldAdvanceRemote` deadlock; fixed CW triangle winding in `HudMeshBuilder` (capture zone/base/ping rings)
+  and exact `HudMinimap` zone bounds + drag clamping (no jump to Duel arena from northern Fuyuki); kept `InvisibleModifier`
+  through targeted `HeiTalents.ContractorJudgment` R cast windup with stealth-gated cast cues.
 - **Round 8 & 16 1v1 Duel Event, Cavern Redesign & Pig Merchant** (`DuelState.cs`, `SimulationMatch.Duel.cs`, `Squash.cs`,
   `FuyukiDuelZoneBuilder.cs`, `DuelZoneView.cs`, `DuelMerchantPanel.cs`, `DuelIntroTheaterView.cs`, `EventEncyclopediaCatalog.cs`,
   `DuelEventTests.cs`): expanded cavern (`79.4×53.8 m`, `"cavern"` `MapSky`, 3D Intro barriers, Duelist FoW/camera/minimap
@@ -38,9 +44,8 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
   `LenSleepSightModifier` `-75%` & matching `3` s `LenSleepMarkModifier`), R2 (`1000` u, `360` s CD) mirror shatter into
   `MapNavGrid.ZoneSnow` (`1536` u, `20` s, `-35%` MS, `400` u sight, FoW snow & `ViewClock.EnvironmentMuffle`).
 - **Hei Red 1 (`HeiTalents.ContractorJudgment`), Yellow 3 (`HeiTalents.AirVolley`), Yellow 2/4 & balance** (`HeiTalents.cs`,
-  `HeiR.Judgment.cs`, `PlayerInput.cs`, `UnitViews.HeiAirCombo.cs`, `UnitViews.HeiShadow.cs`, `PatchNotesPanel.cs`):
-  base AGI `68→63`, R dmg `-20%` (`0.44`/`0.98×` AGI), Yellow 3 W+F & W+T `HeiTAirDrop` (`5.5×` AGI + faded slam audio +
-  2000 u wave + 12 s blackout via `Simulation.AreNightLightsDisabled`), Yellow 2 wall-piercing daggers+vision, Red 1
+  `HeiR.Judgment.cs`, `PlayerInput.cs`, `UnitViews.HeiAirCombo.cs`, `UnitViews.HeiShadow.cs`):
+  base AGI `63`, R dmg `0.44`/`0.98×` AGI, Yellow 3 W+F & W+T `HeiTAirDrop`, Yellow 2 wall-piercing daggers+vision, Red 1
   `450+50/bolt` range, `800` u isolation, 4+ shadow (`5`/`10` s, 5-bolt `750`/`1500` u rings), `−9%/bolt` `HeiRMarkModifier`;
   plus Zenitsu/Rin/DoomShroom/BM pity balance & map ping FPS fix.
 - **Merged `origin/main` (Bruno `0.6.7`, Ricardo `RicardoTalents.StrictRules`, Fuyuki 3D vending/lamps & 4v4 FPS pass)** (`Bruno*.cs`,

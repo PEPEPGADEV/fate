@@ -427,7 +427,7 @@ namespace Fbt.View
             }
             else if (isSmoothing)
             {
-                float dt = world.Paused ? 0f : Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.25f);
+                float dt = world.IsSimulationPaused ? 0f : Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.25f);
                 if (dt > 0f)
                 {
                     smoothUploadAccum += dt;

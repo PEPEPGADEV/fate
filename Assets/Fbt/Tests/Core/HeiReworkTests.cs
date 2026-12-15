@@ -796,15 +796,21 @@ namespace Fbt.Core.Tests
             var r = HeiR.Of(hei);
             int rIdx = hei.Abilities.ToList().IndexOf(r);
 
-            // 2 lightnings: isolated (no ally) + unseen (invisible when R pressed; stealth breaks AFTER Cond 3 capture!).
+            // 2 lightnings: isolated (no ally) + unseen (targeted Red 1 R keeps stealth throughout cast windup!).
             sim.ApplyModifier<InvisibleModifier>(hei, hei, 3.0f, isDirect: true);
             Assert.AreEqual(2, r.EvaluateLightningConditions(sim, hei, target, out byte condMask));
             Assert.AreNotEqual(0, condMask & HeiR.CondIsolated);
             Assert.AreNotEqual(0, condMask & HeiR.CondUnseen);
 
             Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, target.Id, target.Position)));
-            Assert.IsFalse(hei.IsInvisible, "Stealth must still break on R cast start AFTER evaluating Condition 3");
-            Assert.AreEqual(2, r.CastLightningStacks, "Condition 3 (unseen) must be captured before stealth breaks");
+            Assert.IsTrue(hei.IsInvisible, "Targeted Red 1 R must preserve invisibility on cast start.");
+            Assert.AreEqual(2, r.CastLightningStacks, "Condition 3 (unseen) must be captured on targeted R cast start.");
+
+            // Halfway through the 0.8 s windup Hei must STILL remain invisible to enemies without True Sight.
+            for (int t = 0; t < TestTime.Ticks(0.40); t++) sim.Step();
+            Assert.AreSame(r, hei.Casting);
+            Assert.IsTrue(hei.IsInvisible, "Targeted Red 1 R must keep invisibility throughout cast windup.");
+            Assert.IsFalse(sim.IsVisibleTo(hei, target), "Enemy without True Sight must not see Hei during targeted R cast.");
 
             bool checkedMidBurstSnap = false;
             int damageTicks = 0;
@@ -1422,6 +1428,50 @@ namespace Fbt.Core.Tests
             Run(sim, 0.85);
             Assert.Less(enemy.Health, foeHp1, "With Yellow 2 (FakeDeath), ground F must pierce the wall and hit enemy behind it");
             Assert.IsNotNull(HeiWebTrapModifier.Of(enemy), "With Yellow 2 (FakeDeath), wall-piercing F must weave steel web on enemy");
+        }
+
+        [Test]
+        public void Red1_R_TargetedCastPreservesInvisibility_WhileNonTargetedAoEStillBreaksStealth()
+        {
+            var nav = CreateGrid();
+            var sim = new Simulation(isAuthority: true, nav: nav);
+            var hei = sim.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Hei);
+            var target = sim.Spawn(1, new Vector2(300f, 0f), 4000f, 300f, Loadouts.Proto);
+            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ContractorJudgment));
+
+            var r = HeiR.Of(hei);
+            int rIdx = hei.Abilities.ToList().IndexOf(r);
+
+            // 1) Targeted R keeps invisibility during cast windup AND even if cast is cancelled before completion.
+            sim.ApplyModifier<InvisibleModifier>(hei, hei, 5.0f, isDirect: true);
+            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, target.Id, target.Position)));
+            Assert.IsTrue(r.CastIsTargeted);
+            Assert.IsTrue(hei.IsInvisible, "Targeted Red 1 R cast start must preserve invisibility.");
+            Run(sim, 0.40);
+            Assert.AreSame(r, hei.Casting);
+            Assert.IsTrue(hei.IsInvisible, "Targeted Red 1 R must keep invisibility mid-cast.");
+            Assert.IsFalse(sim.IsVisibleTo(hei, target), "Enemy without True Sight must not see invisible Hei casting targeted R.");
+
+            sim.CancelCast(hei, startCooldown: false);
+            Assert.IsNull(hei.Casting);
+            Assert.IsTrue(hei.IsInvisible, "Aborting targeted Red 1 R before execution must leave Hei invisible.");
+
+            // 2) Completing targeted R breaks invisibility only upon Execute (when storm starts).
+            r.CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, target.Id, target.Position)));
+            Assert.IsTrue(hei.IsInvisible);
+            Run(sim, 0.85);
+            Assert.IsTrue(r.Vanished, "Targeted R should execute after 0.8 s windup.");
+            Assert.IsFalse(hei.IsInvisible, "Stealth strips once R executes into the storm.");
+
+            // 3) Non-targeted AoE R (even with Red 1) still strips invisibility immediately on cast start.
+            Run(sim, 2.0);
+            r.CooldownRemaining = 0f;
+            sim.ApplyModifier<InvisibleModifier>(hei, hei, 5.0f, isDirect: true);
+            Assert.IsTrue(sim.Apply(hei, Order.Cast(rIdx, hei.Position)));
+            Assert.IsFalse(r.CastIsTargeted);
+            Assert.IsFalse(hei.IsInvisible, "Non-targeted AoE R must still break invisibility on cast start.");
         }
     }
 }

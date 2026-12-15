@@ -655,6 +655,7 @@ namespace Fbt.Net
                     soloUnitOrders.Clear();
                     for (int i = 0; i < players.Count; i++) players[i].Inputs = new ServerInputQueue();
                     server.Rematch();
+                    SyncEventBriefingHumanMask();
                     SyncDummyControlledUnit();
                     BroadcastLobbyState();
                     BroadcastSnapshots();
@@ -943,7 +944,7 @@ namespace Fbt.Net
                     {
                         bool epochAdvanced = AdvanceClientMatchEpoch(msgEpoch);
                         if (prevPhase == LobbyPhase.InMatch || epochAdvanced || lastServerSnapshotTick >= 0
-                            || (Client != null && (Client.OwnUnitId >= 0 || Client.World.Units.Count > 0 || Client.World.Paused)))
+                            || (Client != null && (Client.OwnUnitId >= 0 || Client.World.Units.Count > 0 || Client.World.IsSimulationPaused)))
                             ResetClientForLobby();
                     }
                 }

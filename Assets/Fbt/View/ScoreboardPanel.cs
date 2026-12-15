@@ -327,7 +327,7 @@ namespace Fbt.View
             prevFogMatchSeq = curMatchSeq;
             bool worldOrMatchReset = world != lastFogWorld || freshMatchReset;
 
-            float matchDt = world.Paused ? 0f : dt;
+            float matchDt = world.IsSimulationPaused ? 0f : dt;
             bool hideWorldChrome = lobbyBlocking || suppressWorldChrome;
             UpdateBanners(world, matchDt, hideWorldChrome);
             UpdateKillFeed(world, remote, own, matchDt, hideWorldChrome || minimalHud, worldOrMatchReset);

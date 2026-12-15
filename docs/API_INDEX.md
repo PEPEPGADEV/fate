@@ -1665,6 +1665,7 @@ static bool TryWorldToPanel(IPanel panel, Camera cam, Vector3 worldPos, out Vect
 const float AspectRatio = 1.829f
 const float ZonePad = 150f
 internal static Rect ComputeZoneRect(Rect rawWalk)
+internal static string ResolveZoneForPoint(Vector2 simPt, IReadOnlyDictionary<string, Rect> extraZoneBounds, bool duelArenaOnly, bool hasDuelArenaOnly)
 internal static Vector2 ToSource(Vector2 viewPoint, Rect mapBounds, Vector2 viewSize)
 internal static Vector2 ToView(Vector2 simPos, Rect mapBounds, Vector2 viewSize)
 VisualElement Root { get; }

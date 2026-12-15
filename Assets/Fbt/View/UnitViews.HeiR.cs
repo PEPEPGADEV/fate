@@ -386,14 +386,15 @@ namespace Fbt.View
 
         void HandleHeiRCue(HeiLoadoutView hv, Entry e, Unit unit, HeiR r, in SimEvent ev, bool own, bool hidden)
         {
-            bool spotVisible = own || !hidden || IsPointVisible(ev.Position) || (r.Vanished && IsPointVisible(r.StormCenter));
+            bool casterVisible = own || !hidden;
+            bool spotVisible = casterVisible || IsPointVisible(ev.Position) || (r.Vanished && IsPointVisible(r.StormCenter));
             float speedScale = HeiR.EffectiveStormSpeed(unit);
 
             if (ev.SecondaryId == HeiR.CueCastStart)
             {
                 hv.NextShadowEnterFxIn = 0.03f;
                 hv.AirRCastAfterimagesSpawned = 0;
-                if (spotVisible)
+                if (casterVisible)
                 {
                     Vector3 ground = WorldScale.ToWorld(ev.Position);
                     Vector3 fxPos = r.CastFromW
@@ -409,8 +410,8 @@ namespace Fbt.View
                         ring.BindClock(unit.Id, 1.45f);
                         ring.Mdx?.Step(0.05f);
                     }
-                    PlayHeiCueSfx(e, hv, unit, hidden, fxPos, HeiSfxChannel.ElectricShock, "Zenitsu/zenitsu_d_mark2", 0.62f, allowPositionalWhenHidden: spotVisible);
-                    PlayHeiCueSfx(e, hv, unit, hidden, fxPos, HeiSfxChannel.BladeSlash, "Billy/Knives/karambit_draw", 0.58f, allowPositionalWhenHidden: spotVisible);
+                    PlayHeiCueSfx(e, hv, unit, hidden, fxPos, HeiSfxChannel.ElectricShock, "Zenitsu/zenitsu_d_mark2", 0.62f, allowPositionalWhenHidden: casterVisible);
+                    PlayHeiCueSfx(e, hv, unit, hidden, fxPos, HeiSfxChannel.BladeSlash, "Billy/Knives/karambit_draw", 0.58f, allowPositionalWhenHidden: casterVisible);
                 }
                 return;
             }
@@ -573,7 +574,7 @@ namespace Fbt.View
 
             if (ev.SecondaryId == HeiR.CueShadowEnterStart)
             {
-                HandleHeiShadowEnterStartCue(hv, e, unit, r, in ev, spotVisible, hidden);
+                HandleHeiShadowEnterStartCue(hv, e, unit, r, in ev, casterVisible, hidden);
                 return;
             }
 

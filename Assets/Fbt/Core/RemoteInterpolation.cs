@@ -133,6 +133,7 @@ namespace Fbt.Core
         public double DelayTicks { get; private set; } = MinDelayTicks + MarginTicks;
         public double RenderTick { get; private set; } = double.NaN;
         public bool IsStarving { get; private set; }
+        internal long LatestTick => latestTick;
         internal int BufferedStateCount => states.Count;
         internal int PooledProjectileListCount => projectileListPool.Count;
 
@@ -153,6 +154,79 @@ namespace Fbt.Core
             livePauseTeam = paused ? pauseTeam : (sbyte)-1;
             World.Paused = livePaused;
             World.PauseTeam = livePauseTeam;
+        }
+
+        /// <summary>Clears active Event Briefing on <see cref="World"/> immediately once a newer server snapshot confirms it ended.</summary>
+        internal void ClearLiveEventBriefing() => World.Rounds.EventBriefing.ClearActive();
+
+        /// <summary>
+        /// Refreshes the latest buffered tick when the server sends a newer-sequence snapshot at the same tick
+        /// (e.g. Event Briefing readiness/close during pause, or between-tick UI/match actions).
+        /// </summary>
+        internal void UpdateSameTickState(Simulation world, byte[] rawState)
+        {
+            if (world == null || world.Tick != latestTick || latestTick < 0) return;
+
+            var worldUnits = world.Units;
+            for (int uIdx = 0; uIdx < worldUnits.Count; uIdx++)
+            {
+                var u = worldUnits[uIdx];
+                float height = world.UnitHeight(u);
+                bool alive = u.IsAlive;
+                if (!history.TryGetValue(u.Id, out var samples) || samples.Count == 0)
+                {
+                    history[u.Id] = samples = new List<SamplePoint>(HistoryLength + 1);
+                    samples.Add(new SamplePoint(world.Tick, u.Position, height, teleported: true, alive));
+                }
+                else
+                {
+                    int lastIdx = samples.Count - 1;
+                    var prev = samples[lastIdx];
+                    if (prev.Tick == world.Tick)
+                    {
+                        bool changed = Vector2.DistanceSquared(prev.Position, u.Position) > 1e-2f
+                            || MathF.Abs(prev.Height - height) > 1e-2f
+                            || prev.Alive != alive;
+                        if (changed)
+                            samples[lastIdx] = new SamplePoint(world.Tick, u.Position, height, prev.Teleported || changed, alive);
+                    }
+                }
+                lastBlinks[u.Id] = (u.LastBlinkTick, u.LastTeleportTick, u.VisualSnapCount);
+            }
+
+            StateEntry entry;
+            if (rawState != null)
+            {
+                entry = new StateEntry(world.Tick, rawState, rawState.Length, pooled: false);
+            }
+            else
+            {
+                writeStream.SetLength(0);
+                world.WriteState(writeWriter);
+                writeWriter.Flush();
+                int len = (int)writeStream.Length;
+                byte[] buf = RentStateBuffer(len, out bool pooled);
+                Buffer.BlockCopy(writeStream.GetBuffer(), 0, buf, 0, len);
+                entry = new StateEntry(world.Tick, buf, len, pooled);
+            }
+
+            if (states.Count > 0 && states[states.Count - 1].Tick == world.Tick)
+            {
+                ReleaseStateEntry(states[states.Count - 1]);
+                states[states.Count - 1] = entry;
+            }
+            else
+            {
+                states.Add(entry);
+                if (states.Count > HistoryLength)
+                {
+                    ReleaseStateEntry(states[0]);
+                    states.RemoveAt(0);
+                }
+            }
+
+            if (worldTick < 0 || worldTick == world.Tick)
+                LoadState(entry.Tick, entry.Bytes, entry.Length);
         }
 
         /// <param name="world">The server state as received.</param>
@@ -303,8 +377,8 @@ namespace Fbt.Core
             // Hydrate Remote.World unconditionally on the first snapshot so joiners, reconnects, and spectators
             // see the world and HUD immediately instead of waiting DelayTicks for RenderTick to cross the first tick.
             if (worldTick < 0) LoadState(entry.Tick, entry.Bytes, entry.Length);
-            // Paused snapshots never advance the jitter window or spike DelayTicks.
-            if (world.Paused) return;
+            // Paused snapshots (manual pause or Event Briefing pause) never advance the jitter window or spike DelayTicks.
+            if (world.IsSimulationPaused) return;
 
             // Reset jitter window after an OS/alt-tab pause so a single freeze does not pin DelayTicks.
             if (!double.IsNaN(lastRecordNow) && now - lastRecordNow > 0.5)

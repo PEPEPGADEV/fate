@@ -40,7 +40,7 @@ namespace Fbt.View
         void StopFirstPersonMovesOnExit(Simulation world, Unit commandHero, bool combatActive)
         {
             ClearFirstPersonLockedTarget();
-            bool canStop = world != null && !world.Paused && commandHero != null && commandHero.IsAlive && !CanCommandInspected;
+            bool canStop = world != null && !world.IsSimulationPaused && commandHero != null && commandHero.IsAlive && !CanCommandInspected;
             if (fpWasMoving)
             {
                 fpWasMoving = false;

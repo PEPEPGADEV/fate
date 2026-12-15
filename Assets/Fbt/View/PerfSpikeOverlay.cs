@@ -202,7 +202,7 @@ namespace Fbt.View
             bool isHost = net != null && (net.IsHostAuthority || net.IsSoloSandbox);
             PerfSpikeTracker.SetFrameCounters(unitCount, isHost);
 
-            bool ignoreSpike = warmupFrames > 0 || inLobby || (world != null && world.Paused) || !Application.isFocused;
+            bool ignoreSpike = warmupFrames > 0 || inLobby || (world != null && world.IsSimulationPaused) || !Application.isFocused;
             if (warmupFrames > 0) warmupFrames--;
             PerfSpikeTracker.EndFrame(frameMs, gpuMs, Time.realtimeSinceStartup, ignoreSpike);
 

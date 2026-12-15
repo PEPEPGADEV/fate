@@ -542,7 +542,7 @@ namespace Fbt.View
         {
             if (net == null) return;
             Bind(net.Client);
-            if (net.Client != null && net.Client.IsLocalHost && !net.Client.World.Paused)
+            if (net.Client != null && net.Client.IsLocalHost && !net.Client.World.IsSimulationPaused)
                 smoothing.OnTick(net.Client.World);
         }
 
@@ -608,7 +608,7 @@ namespace Fbt.View
             Bind(client);
 
             var world = client.World;
-            bool worldPaused = world.Paused;
+            bool worldPaused = world.IsSimulationPaused;
             SyncWorldPause(worldPaused);
             frameDt = worldPaused ? 0f : Time.deltaTime;
             bool ownComboMusicPlaying = false;
