@@ -264,19 +264,31 @@ namespace Fbt.Core
             float maxRangeSq = MaxRange * MaxRange;
             byte cap = (byte)Math.Clamp((int)MathF.Ceiling(MaxMarks) + 2, 1, 250);
 
+            bool IsTargetInCone(Unit unit)
+            {
+                if (unit == null || !sim.CanHitEnemy(caster, unit, isDirect: true) || !sim.IsVisibleTo(unit, caster))
+                    return false;
+                var s = sim.SeenPosition(caster, unit);
+                return IsInCone(caster.Position, s, Simulation.HullRadius, angle)
+                    && Vector2.DistanceSquared(caster.Position, s) <= maxRangeSq;
+            }
+
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (!sim.CanHitEnemy(caster, u, isDirect: true) || !sim.IsVisibleTo(u, caster)) continue;
-                var seen = sim.SeenPosition(caster, u);
-                if (!IsInCone(caster.Position, seen, Simulation.HullRadius, angle)) continue;
-                if (Vector2.DistanceSquared(caster.Position, seen) > maxRangeSq) continue;
+                if (!IsTargetInCone(u)) continue;
+                var partner = sim.GetSharedHealthPartner(u);
+                // If both a hero and its shared-health companion are inside the cone, track a single mark on the hero.
+                if (u.SharesOwnerHealth && partner != null && IsTargetInCone(partner)) continue;
+
+                int partnerId = partner?.Id ?? -1;
                 int existingIdx = -1;
                 for (int m = 0; m < marks.Count; m++)
-                    if (marks[m].UnitId == u.Id) { existingIdx = m; break; }
+                    if (marks[m].UnitId == u.Id || (partnerId >= 0 && marks[m].UnitId == partnerId)) { existingIdx = m; break; }
                 if (existingIdx >= 0)
                 {
                     var mk = marks[existingIdx];
+                    mk.UnitId = u.Id;
                     if (mk.Count < cap) mk.Count++;
                     mk.InCone = true;
                     marks[existingIdx] = mk;
@@ -353,9 +365,10 @@ namespace Fbt.Core
                 if (!IsInCone(caster.Position, seen, Simulation.HullRadius, releaseAngle)
                     || Vector2.DistanceSquared(caster.Position, seen) > maxRangeSq)
                     continue;
+                int partnerId = sim.GetSharedHealthPartner(u)?.Id ?? -1;
                 bool exists = false;
                 for (int m = 0; m < marks.Count; m++)
-                    if (marks[m].UnitId == u.Id) { exists = true; break; }
+                    if (marks[m].UnitId == u.Id || (partnerId >= 0 && marks[m].UnitId == partnerId)) { exists = true; break; }
                 if (!exists)
                     marks.Add(new HighnoonMark { UnitId = u.Id, Count = 1, InCone = true });
             }

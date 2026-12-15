@@ -435,7 +435,7 @@ namespace Fbt.View
                 && (rr.Stage == RicardoRStage.SkyCarry || rr.Stage == RicardoRStage.Dive || rr.Stage == RicardoRStage.Recovery))
             {
                 if (e.Clip != "spell_four_one")
-                    PlayRicardoClip(e, unit, "spell_four_one", 0.68f, 1.65f, ignoresStun: true, ignoresInterrupt: true, fade: 0.04f);
+                    PlayRicardoClip(e, unit, "spell_four_one", 0.68f, 0.25f, ignoresStun: false, ignoresInterrupt: false, fade: 0.04f);
                 if (e.Animation["spell_four_one"] is AnimationState rState)
                 {
                     float targetRate;
@@ -457,6 +457,10 @@ namespace Fbt.View
                     e.ActionRemaining = Mathf.Max(e.ActionRemaining, 0.15f);
                     rState.speed = targetRate * unit.TimeScale;
                 }
+            }
+            else if (rr != null && !rr.Active && e.Clip == "spell_four_one" && e.ActionRemaining > 0f)
+            {
+                e.ActionRemaining = 0f;
             }
 
             // Preserve Q punch/kick clips (attack_2 / attack_1) across Q's forward lunge so movement-cancel doesn't truncate the kick.

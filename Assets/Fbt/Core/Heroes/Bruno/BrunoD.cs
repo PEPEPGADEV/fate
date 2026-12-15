@@ -84,6 +84,7 @@ namespace Fbt.Core
 
         public float CastRange { get; set; } = 500f;
         public int MaxZippers { get; set; } = 3;
+        public float ChargeRestoreTime { get; set; } = 6.0f;
         public float LinkMaxRange { get; set; } = 2000f;
         public float ClickRadius { get; set; } = 135f;
         public float EnterRange { get; set; } = 115f;
@@ -140,6 +141,9 @@ namespace Fbt.Core
         public bool HasAimPoint { get; internal set; }
         public Vector2 AimPoint { get; internal set; }
         public float ReenterCooldownRemaining { get; internal set; }
+        public int Charges { get; internal set; } = 3;
+        public float ChargeRestoreRemaining { get; internal set; }
+        float lastChargeRestoreTotal = 6.0f;
 
         public bool AllowStandWhileOwnerHidden =>
             Phase == BrunoZipperPhase.GrabWindup || Phase == BrunoZipperPhase.GrabPulling;
@@ -151,12 +155,18 @@ namespace Fbt.Core
         {
             var values = Kv1.Block(HeroData.Ability(Name), "AbilityValues");
             float F(string key, float def) => Kv1.Float(values, key, def);
+            int maxZippers = Math.Clamp((int)F("max_zippers", 3f), 1, MaxPortalsCap);
+            float chargeRestore = Math.Max(0.5f, F("charge_restore_time", 6.0f));
             return new BrunoD
             {
                 CastTime = F("custom_cast_time", 0.26f),
-                Cooldown = F("custom_cooldown", 6.0f),
+                Cooldown = F("custom_cooldown", 0.25f),
+                ChargeRestoreTime = chargeRestore,
+                lastChargeRestoreTotal = chargeRestore,
                 CastRange = F("cast_range", 500f),
-                MaxZippers = Math.Clamp((int)F("max_zippers", 3f), 1, MaxPortalsCap),
+                MaxZippers = maxZippers,
+                Charges = maxZippers,
+                cachedMaxZippers = maxZippers,
                 LinkMaxRange = Math.Max(200f, F("link_max_range", 2000f)),
                 ClickRadius = F("click_radius", 135f),
                 EnterRange = F("enter_range", 115f),
@@ -288,14 +298,19 @@ namespace Fbt.Core
             return written;
         }
 
+        public int EffectiveMaxCharges(Unit caster) => EffectiveMaxZippers(caster);
+
+        public float EffectiveChargeRestoreTime(Unit caster) =>
+            Math.Max(0.5f, ChargeRestoreTime * (caster?.CooldownMultiplier ?? 1f));
+
         public override float RangeHint => CastRange;
         public override float RangeHintFor(Unit caster) => EffectiveCastRange(caster);
         public override bool AimOnHudClick => true;
         public override bool AimOnHudClickFor(Unit caster) => Phase != BrunoZipperPhase.Hidden;
-        public override (int current, int max) SlotCounter(Unit caster) => (portalCount, EffectiveMaxZippers(caster));
+        public override (int current, int max) SlotCounter(Unit caster) => (Charges, EffectiveMaxCharges(caster));
         public override (float remaining, float total) ChargeCooldown =>
-            ReenterCooldownRemaining > 0f && ReenterCooldown > 0f
-                ? (ReenterCooldownRemaining, ReenterCooldown)
+            ChargeRestoreRemaining > 0f && lastChargeRestoreTotal > 0f
+                ? (ChargeRestoreRemaining, lastChargeRestoreTotal)
                 : (0f, 0f);
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
@@ -361,7 +376,7 @@ namespace Fbt.Core
                     var ab = caster.abilities[order.AbilityIndex];
                     if (ab is BrunoZipperExitAbility || ab is BrunoQ || ab is BrunoW || ab is BrunoE)
                         return false;
-                    if (ab == this && BrunoTalents.HasZipperMine(caster))
+                    if (ab == this && BrunoTalents.HasZipperMine(caster) && IsReady && Charges > 0)
                         return false;
                 }
                 return true;
@@ -375,11 +390,13 @@ namespace Fbt.Core
 
         public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
             Phase == BrunoZipperPhase.Hidden
-                ? BrunoTalents.HasZipperMine(caster) && FindZipperMinePortalIndex(sim, caster, HasAimPoint ? AimPoint : default, anyPortalFallback: true) >= 0
+                ? IsReady && Charges > 0 && BrunoTalents.HasZipperMine(caster)
+                    && FindZipperMinePortalIndex(sim, caster, HasAimPoint ? AimPoint : default, anyPortalFallback: true) >= 0
                 : base.CanUseInCurrentState(sim, caster);
 
         protected internal override bool CanCast(Simulation sim, Unit caster)
         {
+            if (Charges <= 0) return false;
             if (Phase == BrunoZipperPhase.Hidden)
                 return BrunoTalents.HasZipperMine(caster)
                     && FindZipperMinePortalIndex(sim, caster, HasAimPoint ? AimPoint : default, anyPortalFallback: true) >= 0;
@@ -406,6 +423,61 @@ namespace Fbt.Core
         {
             var standCtrl = BrunoStandController.Of(caster);
             return standCtrl == null || !standCtrl.IsStandStunned(sim);
+        }
+
+        protected internal override void ApplyCompleteCooldown(Simulation sim, Unit caster) =>
+            SpendCastCharge(sim, caster);
+
+        protected internal override void ApplyInterruptCooldown(Simulation sim, Unit caster, bool startCooldown, bool beforeCastStart = false)
+        {
+            if (startCooldown) SpendCastCharge(sim, caster);
+        }
+
+        void SpendCastCharge(Simulation sim, Unit caster)
+        {
+            int max = EffectiveMaxCharges(caster);
+            float restoreTotal = EffectiveChargeRestoreTime(caster);
+            lastChargeRestoreTotal = restoreTotal;
+            CooldownRemaining = sim != null && sim.Wtf ? 0f : EffectiveCooldown(caster);
+            if (sim != null && sim.Wtf)
+            {
+                Charges = max;
+                ChargeRestoreRemaining = 0f;
+                return;
+            }
+            Charges = Math.Clamp(Charges, 0, max);
+            if (Charges >= max) ChargeRestoreRemaining = restoreTotal;
+            if (Charges > 0) Charges--;
+            if (Charges < max && ChargeRestoreRemaining <= 0f)
+                ChargeRestoreRemaining = restoreTotal;
+        }
+
+        void StepCastCharges(Simulation sim, Unit caster, float cdDt)
+        {
+            int max = EffectiveMaxCharges(caster);
+            float total = EffectiveChargeRestoreTime(caster);
+            lastChargeRestoreTotal = total;
+            if (sim != null && sim.Wtf)
+            {
+                Charges = max;
+                ChargeRestoreRemaining = 0f;
+                return;
+            }
+            if (Charges >= max)
+            {
+                Charges = max;
+                ChargeRestoreRemaining = 0f;
+                return;
+            }
+            if (ChargeRestoreRemaining <= 0f)
+                ChargeRestoreRemaining = total;
+            ChargeRestoreRemaining -= cdDt;
+            while (Charges < max && ChargeRestoreRemaining <= 1e-4f)
+            {
+                Charges++;
+                if (Charges < max) ChargeRestoreRemaining += total;
+                else ChargeRestoreRemaining = 0f;
+            }
         }
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
@@ -779,9 +851,16 @@ namespace Fbt.Core
             SyncCachedPortalLimits(caster);
         }
 
+        internal override void StepWhileDead(Simulation sim, Unit caster, float dt)
+        {
+            SyncCachedPortalLimits(caster);
+            StepCastCharges(sim, caster, Simulation.TickDt * caster.TimeScaleFor(TimeChannel.Cooldown));
+        }
+
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
         {
             SyncCachedPortalLimits(caster);
+            StepCastCharges(sim, caster, cdDt);
             StepEnterChargeRecharge(sim, caster, cdDt);
             StepSnappedPortalsAndTempRift(sim, caster, dt);
 
@@ -951,6 +1030,9 @@ namespace Fbt.Core
             EjectAlliesFromAllPortals(sim, caster);
             portalCount = 0;
             nextPortalId = 1;
+            Charges = EffectiveMaxCharges(caster);
+            ChargeRestoreRemaining = 0f;
+            lastChargeRestoreTotal = EffectiveChargeRestoreTime(caster);
             EnterCharges = MaxEnterCharges(caster);
             ReenterCooldownRemaining = 0f;
             HasTempExitRift = false;
@@ -960,7 +1042,8 @@ namespace Fbt.Core
 
         internal override bool HasSnapshotState =>
             portalCount > 0 || Phase != BrunoZipperPhase.None || ReenterCooldownRemaining > 0f
-            || nextPortalId != 1 || EnterCharges != 1 || HasTempExitRift;
+            || nextPortalId != 1 || EnterCharges != 1 || HasTempExitRift
+            || Charges != MaxZippers || ChargeRestoreRemaining > 1e-4f;
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -1001,6 +1084,8 @@ namespace Fbt.Core
                 w.Write(ExitStrikeDir.X); w.Write(ExitStrikeDir.Y);
             }
             w.Write(ReenterCooldownRemaining);
+            w.Write((byte)Math.Clamp(Charges, 0, MaxPortalsCap));
+            w.Write(ChargeRestoreRemaining);
             WriteTalentSnapshot(w);
         }
 
@@ -1082,6 +1167,10 @@ namespace Fbt.Core
             float reenterCd = r.ReadSingle();
             if (!(reenterCd >= 0f) || float.IsInfinity(reenterCd))
                 throw new InvalidDataException("Bad BrunoD reenter cooldown.");
+            byte charges = r.ReadByte();
+            float chargeRem = r.ReadSingle();
+            if (charges > MaxPortalsCap || !(chargeRem >= 0f) || float.IsInfinity(chargeRem))
+                throw new InvalidDataException("Bad BrunoD cast charges.");
 
             Phase = (BrunoZipperPhase)phaseByte;
             ActiveExitKind = (BrunoZipperExitKind)exitKindByte;
@@ -1101,6 +1190,9 @@ namespace Fbt.Core
             EntrySurfacePosition = entrySurf;
             EntryNormal = entryNorm;
             ReenterCooldownRemaining = reenterCd;
+            Charges = charges;
+            ChargeRestoreRemaining = chargeRem;
+            lastChargeRestoreTotal = EffectiveChargeRestoreTime(caster);
             ReadTalentSnapshot(r);
             SyncCachedPortalLimits(caster);
         }
@@ -1110,6 +1202,9 @@ namespace Fbt.Core
             ClearTransientPhase();
             portalCount = 0;
             nextPortalId = 1;
+            Charges = MaxZippers;
+            ChargeRestoreRemaining = 0f;
+            lastChargeRestoreTotal = Math.Max(0.5f, ChargeRestoreTime);
             EnterCharges = 1;
             ReenterCooldownRemaining = 0f;
             HasTempExitRift = false;

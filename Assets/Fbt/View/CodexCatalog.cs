@@ -718,6 +718,7 @@ namespace Fbt.View
                     break;
                 case RicardoR rr:
                     node.Tags.Add(new CodexTag("Управляемый рывок-захват · полёт в небе с выбором точки падения", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"Защита в полёте LVL {rr.EffectiveDefenseLevel(unit)} (сбивается направленными в цель и выше LVL)", CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag($"Промах: сокращённая перезарядка {rr.MissCooldown:0} с", CodexTagKind.Neutral));
                     break;
                 case BrunoQ bq:
@@ -744,8 +745,8 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag($"Реген через {bsb.RegenDelay:0.#} с без урона · не снимается оглушением Стенда", CodexTagKind.Neutral));
                     break;
                 case BrunoD bd:
-                    node.Tags.Add(new CodexTag($"До {bd.MaxZippers} молний · связь ≤ {bd.LinkMaxRange:0} · КД входа {bd.ReenterCooldown:0.#} с", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag("Укрытие до 3 с · 3 варианта выхода (Q / W / E)", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag($"{bd.MaxZippers} заряда ({bd.ChargeRestoreTime:0.#} с) · до {bd.MaxZippers} молний · связь ≤ {bd.LinkMaxRange:0}", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Укрытие до {bd.MaxHideDuration:0.#} с · КД входа {bd.ReenterCooldown:0.#} с · 3 выхода (Q / W / E)", CodexTagKind.Neutral));
                     if (bd.ExitQ != null)
                         node.Children.Add(CreateNode(bd.ExitQ, unit, -1, "F → Q", "ВЫХОД · обычный", CodexLinkKind.StanceForm));
                     if (bd.ExitW != null)
@@ -777,8 +778,10 @@ namespace Fbt.View
                     }
                     break;
                 case BrunoCombo bc:
+                    node.RequiresRelic = true;
                     node.IsOncePerRound = true;
-                    node.Tags.Add(new CodexTag($"Рывок Стенда {bc.DashDistance:0} · LVL {bc.CombatLevel} · 1× за раунд", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag("Требует реликвию · 1× за раунд", CodexTagKind.Relic));
+                    node.Tags.Add(new CodexTag($"Рывок Стенда {bc.DashDistance:0} · LVL {bc.CombatLevel}", CodexTagKind.Combo));
                     node.Tags.Add(new CodexTag($"Серия {bc.RushHitCount} ударов за {bc.RushTotalDuration:0.##} с → отбрасывание {bc.LaunchDistance:0} к банде", CodexTagKind.Synergy));
                     break;
                 case RicardoT rt:

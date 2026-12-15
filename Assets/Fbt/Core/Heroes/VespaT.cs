@@ -164,13 +164,14 @@ namespace Fbt.Core
             CooldownRemaining = Math.Max(0f, CooldownRemaining - delta);
         }
 
-        internal float ResolveReturnHitMultiplier(Unit attacker, Unit target, out int tremorToApply)
+        internal float ResolveReturnHitMultiplier(Simulation sim, Unit attacker, Unit target, out int tremorToApply)
         {
             tremorToApply = TremorStacks + (VespaTalents.HasHarpoonOfReverberation(attacker) ? VespaTalents.HarpoonReverbBonusTremor : 0);
             float totalMult = ReturnDamageMultiplier;
             if (VespaTalents.HasRelic(attacker))
             {
-                int preStacks = TremorModifier.Of(target)?.Stacks ?? 0;
+                var tremorHost = sim != null ? sim.HealthPoolUnit(target) : target;
+                int preStacks = TremorModifier.Of(tremorHost)?.Stacks ?? 0;
                 int addedStacks = attacker != null && attacker.ArePassivesDisabled ? 0 : tremorToApply;
                 int maxStacks = VespaD.Of(attacker)?.MaxTremorStacks ?? 10;
                 int burstStacks = Math.Min(maxStacks, preStacks + addedStacks);
@@ -304,7 +305,7 @@ namespace Fbt.Core
             if (State == VespaHarpoonState.ReturningWithDamage)
             {
                 float mult = !projectile.Parried && VespaTalents.HasGungnirMastery(attacker)
-                    ? ResolveReturnHitMultiplier(attacker, target, out _)
+                    ? ResolveReturnHitMultiplier(sim, attacker, target, out _)
                     : ReturnDamageMultiplier;
                 return sim.EstimateHitDamage(attacker, target, source.Agility * mult, magical: true);
             }
@@ -381,7 +382,7 @@ namespace Fbt.Core
             {
                 bool gungnir = !projectile.Parried && VespaTalents.HasGungnirMastery(attacker);
                 int tremorToApply = TremorStacks;
-                float mult = gungnir ? ResolveReturnHitMultiplier(attacker, target, out tremorToApply) : ReturnDamageMultiplier;
+                float mult = gungnir ? ResolveReturnHitMultiplier(sim, attacker, target, out tremorToApply) : ReturnDamageMultiplier;
                 float raw = source.Agility * mult;
                 float dealt = sim.ApplyMagicalDamage(attacker, target, raw);
                 if (sim.WasHitCountered(attacker, target, dealt)) return;
@@ -452,7 +453,7 @@ namespace Fbt.Core
             if (victim == null || !sim.CanHitEnemy(caster, victim, isDirect: false)) return;
             var seen = sim.SeenPosition(caster, victim);
             var strikeDir = Simulation.SafeDirection(caster.Position, seen, Simulation.SafeForward(caster), out _);
-            float totalMult = ResolveReturnHitMultiplier(caster, victim, out int tremorToApply);
+            float totalMult = ResolveReturnHitMultiplier(sim, caster, victim, out int tremorToApply);
             float raw = caster.Agility * totalMult;
             var def = sim.ResolveDefense(victim, attackLevel, strikeDir, caster.Position, canParry: false, out _, seen,
                 blockedDamage: sim.EstimateHitDamage(caster, victim, raw, magical: true), attacker: caster);
@@ -524,7 +525,12 @@ namespace Fbt.Core
                 ? ProjectileParams.Linear(ReturnRadius, level, destroyOnHit: false, dieWithSource: false)
                 : ProjectileParams.Marker;
             var proj = sim.LaunchProjectile(caster, this, dir, ReturnSpeed, Math.Max(ReturnMaxRange * 2.5f, (float)dist + 100f), 4.0f, pp, origin: origin);
-            if (withDamage && victim != null) proj.hitTimes[victim.Id] = 0f;
+            if (withDamage && victim != null)
+            {
+                proj.hitTimes[victim.Id] = 0f;
+                if (sim.GetSharedHealthPartner(victim) is Unit sharedPartner)
+                    proj.hitTimes[sharedPartner.Id] = 0f;
+            }
 
             State = withDamage ? VespaHarpoonState.ReturningWithDamage : VespaHarpoonState.ReturningHarmless;
             ActiveProjectileId = proj.Id;

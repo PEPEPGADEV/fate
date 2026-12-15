@@ -377,5 +377,50 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2000f, bruno.Health, 1.0f, "50/50 AoE total (480) fits in 500 barrier — Bruno must NOT take a double hit after barrier shatters on Hit 1");
             Assert.IsFalse(Simulation.IsEffectivelyStunned(bruno), "Shatter-deduped partner hit must not stun Bruno");
         }
+
+        [Test]
+        public void Audit_MixedBlockedAndUnblockedSameTickAoE_BothOrders_Splits5050Without160PercentDrain()
+        {
+            // Order A: Bruno blocks LVL 1 AoE frontally (200), Stand is hit unblocked (behind radial AoE center, 120).
+            // Unified 50/50 split = 0.5*200 + 0.5*120 = 160 total (never 200 barrier + 120 HP = 320!).
+            var simA = new Simulation();
+            var brunoA = SpawnBruno(simA, 0, Vector2.Zero);
+            var enemyA = simA.Spawn(1, new Vector2(45f, 0f), 2000f, 330f);
+            enemyA.AddAbility(new TestLvlStrike { Level = 1, RawDamage = 200f, StunDuration = 0f, KnockbackDist = 0f, AoE = true });
+
+            RaiseBarrier(simA, brunoA, new Vector2(200f, 0f)); // Stand at +92, enemy at +45 sits between Bruno (0) and Stand (+92).
+            var barA = BrunoStandBarrier.Of(brunoA);
+            var standA = BrunoStandController.Of(brunoA).GetActiveStand(simA);
+            Assert.IsNotNull(standA);
+            // Enemy at +45 strikes Bruno (+0) from the front (travel -X vs Bruno +X -> Blocked)
+            // and strikes Stand (+92) from behind (travel +X vs Stand +X -> NoDefense!).
+            Assert.IsTrue(simA.Apply(enemyA, Order.Cast(0, brunoA.Position)));
+            simA.Step();
+
+            float totalLossA = (500f - barA.CurrentCharge(brunoA)) + (2000f - brunoA.Health);
+            Assert.AreEqual(160f, totalLossA, 1.0f, "Order A (Bruno blocked, Stand unblocked) must split 50/50 = 160 total, never 320.");
+
+            // Order B: Stand hit unblocked FIRST (120 HP), Bruno blocks LVL 1 AoE SECOND (200 barrier).
+            // Place enemy at +45 and summon Stand BEFORE spawning a second test where Stand is struck first directly via Simulation.
+            var simB = new Simulation();
+            var brunoB = SpawnBruno(simB, 0, Vector2.Zero);
+            var enemyB = simB.Spawn(1, new Vector2(200f, 0f), 2000f, 330f);
+            RaiseBarrier(simB, brunoB, enemyB.Position);
+            var barB = BrunoStandBarrier.Of(brunoB);
+            var standB = BrunoStandController.Of(brunoB).GetActiveStand(simB);
+            Assert.IsNotNull(standB);
+
+            // Simulate same-tick AoE hitting Stand unblocked (120) first, then Bruno blocked frontally (200) second.
+            using (simB.BeginAbilityDamageScope(enemyB, 0))
+            {
+                simB.ApplyMagicalDamage(enemyB, standB, 200f, isDirect: false);
+                var def = simB.ResolveDefense(brunoB, 1, new Vector2(-1f, 0f), enemyB.Position, canParry: false, out _,
+                    blockedDamage: simB.EstimateHitDamage(enemyB, brunoB, 200f, magical: true), attacker: enemyB);
+                Assert.AreEqual(DefenseResult.Blocked, def);
+            }
+
+            float totalLossB = (500f - barB.CurrentCharge(brunoB)) + (2000f - brunoB.Health);
+            Assert.AreEqual(160f, totalLossB, 1.0f, "Order B (Stand unblocked, Bruno blocked) must split 50/50 = 160 total, never 320.");
+        }
     }
 }

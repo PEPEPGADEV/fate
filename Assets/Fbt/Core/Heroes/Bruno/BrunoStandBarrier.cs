@@ -98,18 +98,10 @@ namespace Fbt.Core
         public Vector2 BarrierFacing { get; internal set; } = Vector2.UnitX;
         public long SeenDamageTick { get; internal set; } = -1;
 
-        // Transient same-tick coordination (pierce damage window + Bruno/Stand AoE 50/50 split dedup).
+        // Transient same-tick coordination (pierce damage window + barrier hit cue throttle).
         long pendingPierceEndTick = -1;
         long piercedFrontTick = -1;
         int piercedAttackerId = -1;
-        long lastBlockedTick = -1;
-        int lastBlockedAttackerId = -1;
-        int lastBlockedFirstTargetId = -1;
-        float lastBlockedFirstDmg;
-        float lastBlockedFirstAbsorbed;
-        float lastBlockedFirstOverflow;
-        bool lastBlockedSplitDone;
-        bool lastBlockedShattered;
         long lastHitCueTick = -1;
 
         public static BrunoStandBarrier Of(Unit unit) => unit?.FindAbility<BrunoStandBarrier>();
@@ -407,7 +399,7 @@ namespace Fbt.Core
             return absorbed;
         }
 
-        internal float RefundBarrierCharge(Unit owner, float amount)
+        internal override float RefundBarrierCharge(Unit owner, float amount)
         {
             if (owner == null || !(amount > 0f)) return 0f;
             float max = MaxBarrier(owner);
@@ -415,7 +407,10 @@ namespace Fbt.Core
             float room = Math.Max(0f, max - cur);
             float refunded = Math.Min(room, amount);
             if (refunded > 1e-4f)
+            {
                 ChargeFraction = Math.Clamp((cur + refunded) / max, 0f, 1f);
+                if (BrokenLockout && ChargeFraction > 1e-4f) BrokenLockout = false;
+            }
             return refunded;
         }
 
@@ -438,114 +433,27 @@ namespace Fbt.Core
             RegenDelayRemaining = RegenDelay;
             SeenDamageTick = Math.Max(SeenDamageTick, sim.Tick);
 
-            int attackerId = attacker != null ? attacker.Id : -1;
-            int struckId = struckUnit != null ? struckUnit.Id : owner.Id;
-
-            // Deduplicate same-tick AoE hits against both Bruno and Sticky Fingers with Bruno's 50/50 MR split.
-            if (lastBlockedTick == sim.Tick && !lastBlockedSplitDone
-                && lastBlockedAttackerId == attackerId && lastBlockedFirstTargetId != struckId)
+            var hitUnit = struckUnit ?? owner;
+            // Coordinate same-tick AoE hits against both Bruno and Sticky Fingers (blocked+blocked or mixed blocked+unblocked) via Simulation's unified 50/50 split.
+            if (sim.TrySplitSharedPairBlockedHit(owner, hitUnit, attacker, blockedDamage, out float extraDrain))
             {
-                lastBlockedSplitDone = true;
-                float desiredTotal = 0.5f * lastBlockedFirstDmg + 0.5f * blockedDamage;
-                float delta = desiredTotal - lastBlockedFirstDmg;
-                if (delta > 1e-4f)
-                {
-                    DrainBlockedDamage(sim, owner, attacker, delta);
-                }
-                else if (delta < -1e-4f)
-                {
-                    float refund = -delta;
-                    float hpRefund = Math.Min(refund, lastBlockedFirstOverflow);
-                    if (hpRefund > 1e-4f)
-                    {
-                        owner.Health = Math.Min(owner.MaxHealth, owner.Health + hpRefund);
-                        sim.SyncSharedCompanionHealth(owner);
-                    }
-                    float barRefund = Math.Min(refund - hpRefund, lastBlockedFirstAbsorbed);
-                    if (barRefund > 1e-4f)
-                    {
-                        RefundBarrierCharge(owner, barRefund);
-                        if (BrokenLockout && ChargeFraction > 1e-4f) BrokenLockout = false;
-                    }
-                    var attackerHero = attacker == null ? null : (attacker.Kind == UnitKind.Hero ? attacker : sim.GetHero(attacker));
-                    if (attackerHero != null && attackerHero.Team != owner.Team)
-                    {
-                        attackerHero.RoundDamageDealt = Math.Max(0f, attackerHero.RoundDamageDealt - refund);
-                        attackerHero.TotalDamageDealt = Math.Max(0f, attackerHero.TotalDamageDealt - refund);
-                    }
-                }
+                if (extraDrain > 1e-4f)
+                    DrainBlockedDamage(sim, owner, attacker, extraDrain, hitUnit, recordSharedPair: false);
                 return;
             }
 
-            DrainBlockedDamage(sim, owner, attacker, blockedDamage, out float absorbed, out float overflow, out bool shattered);
-            lastBlockedTick = sim.Tick;
-            lastBlockedAttackerId = attackerId;
-            lastBlockedFirstTargetId = struckId;
-            lastBlockedFirstDmg = blockedDamage;
-            lastBlockedFirstAbsorbed = absorbed;
-            lastBlockedFirstOverflow = overflow;
-            lastBlockedSplitDone = false;
-            lastBlockedShattered = shattered;
+            DrainBlockedDamage(sim, owner, attacker, blockedDamage, hitUnit, recordSharedPair: true);
         }
 
-        /// <summary>
-        /// Deduplicates the second half of a same-tick AoE hit when the first half shattered the barrier and stripped
-        /// the partner's defense modifier before the AoE loop reached the partner.
-        /// </summary>
-        internal bool TryInterceptSameTickShatterPairHit(Simulation sim, Unit owner, Unit struckUnit, Unit attacker, float amount)
-        {
-            if (sim == null || !sim.IsAuthority || owner == null || !owner.IsAlive || struckUnit == null) return false;
-            if (!lastBlockedShattered || lastBlockedTick != sim.Tick || lastBlockedSplitDone) return false;
-            int attackerId = attacker != null ? attacker.Id : -1;
-            if (attackerId < 0 || lastBlockedAttackerId != attackerId || lastBlockedFirstTargetId == struckUnit.Id) return false;
-
-            lastBlockedSplitDone = true;
-            float desiredTotal = 0.5f * lastBlockedFirstDmg + 0.5f * Math.Max(0f, amount);
-            float delta = desiredTotal - lastBlockedFirstDmg;
-            if (delta > 1e-4f)
-            {
-                sim.RecordBlockedBarrierDamage(attacker, owner, barrierAbsorbed: 0f, overflowDamage: delta);
-            }
-            else if (delta < -1e-4f && owner.IsAlive)
-            {
-                float refund = -delta;
-                float hpRefund = Math.Min(refund, lastBlockedFirstOverflow);
-                if (hpRefund > 1e-4f)
-                {
-                    owner.Health = Math.Min(owner.MaxHealth, owner.Health + hpRefund);
-                    sim.SyncSharedCompanionHealth(owner);
-                }
-                float barRefund = Math.Min(refund - hpRefund, lastBlockedFirstAbsorbed);
-                if (barRefund > 1e-4f)
-                {
-                    RefundBarrierCharge(owner, barRefund);
-                    if (BrokenLockout && ChargeFraction > 1e-4f) BrokenLockout = false;
-                }
-                var attackerHero = attacker == null ? null : (attacker.Kind == UnitKind.Hero ? attacker : sim.GetHero(attacker));
-                if (attackerHero != null && attackerHero.Team != owner.Team)
-                {
-                    attackerHero.RoundDamageDealt = Math.Max(0f, attackerHero.RoundDamageDealt - refund);
-                    attackerHero.TotalDamageDealt = Math.Max(0f, attackerHero.TotalDamageDealt - refund);
-                }
-            }
-            return true;
-        }
-
-        internal override bool TryInterceptDamage(Simulation sim, Unit owner, Unit source, float incomingAmount) =>
-            TryInterceptSameTickShatterPairHit(sim, owner, owner, source, incomingAmount);
-
-        void DrainBlockedDamage(Simulation sim, Unit owner, Unit attacker, float damage) =>
-            DrainBlockedDamage(sim, owner, attacker, damage, out _, out _, out _);
-
-        void DrainBlockedDamage(Simulation sim, Unit owner, Unit attacker, float damage, out float absorbed, out float overflow, out bool shattered)
+        void DrainBlockedDamage(Simulation sim, Unit owner, Unit attacker, float damage, Unit struckUnit, bool recordSharedPair)
         {
             float max = MaxBarrier(owner);
             float cur = CurrentCharge(owner);
-            absorbed = Math.Min(cur, damage);
-            overflow = Math.Max(0f, damage - absorbed);
+            float absorbed = Math.Min(cur, damage);
+            float overflow = Math.Max(0f, damage - absorbed);
             ChargeFraction = Math.Max(0f, (cur - absorbed) / max);
 
-            shattered = ChargeFraction <= 1e-4f;
+            bool shattered = ChargeFraction <= 1e-4f;
             if (shattered)
                 EndBarrier(sim, owner, broken: true);
             else if (lastHitCueTick != sim.Tick)
@@ -554,7 +462,7 @@ namespace Fbt.Core
                 EmitCue(sim, owner, CueBarrierHit, owner.Position + BarrierFacing * (StandGuardOffset * 0.65f));
             }
 
-            sim.RecordBlockedBarrierDamage(attacker, owner, absorbed, overflow);
+            sim.RecordBlockedBarrierDamage(attacker, owner, absorbed, overflow, struckUnit, recordSharedPair);
         }
 
         /// <summary>
@@ -783,7 +691,6 @@ namespace Fbt.Core
             pendingPierceEndTick = -1;
             piercedFrontTick = -1;
             piercedAttackerId = -1;
-            lastBlockedTick = -1;
             lastHitCueTick = -1;
         }
 
@@ -798,7 +705,6 @@ namespace Fbt.Core
             pendingPierceEndTick = -1;
             piercedFrontTick = -1;
             piercedAttackerId = -1;
-            lastBlockedTick = -1;
             lastHitCueTick = -1;
         }
     }

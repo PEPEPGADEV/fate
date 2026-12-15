@@ -483,6 +483,7 @@ namespace Fbt.Core.Tests
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(4, Vector2.Zero)));
                 Run(sim, 0.10);
                 Assert.AreEqual(RicardoFStage.Guard, f.Stage);
+                Assert.AreEqual(18.0f, f.Cooldown, 1e-4f);
                 Assert.AreEqual(75f, f.CounterMinDamage, 1e-4f);
                 Assert.AreEqual(180f, RicardoBarrierModifier.Of(ric).CurrentAmount, 1.0f);
 

@@ -396,7 +396,8 @@ namespace Fbt.Core
             if (!isPellet) return true;
             var burst = FindBurst(projectile.Id, out _);
             if (burst == null) return true;
-            int slot = burst.HitUnitIds.IndexOf(target.Id);
+            int poolId = sim.HealthPoolUnit(target)?.Id ?? target.Id;
+            int slot = burst.HitUnitIds.IndexOf(poolId);
             return slot < 0 || burst.HitCounts[slot] < MaxHits;
         }
 
@@ -439,7 +440,8 @@ namespace Fbt.Core
             }
 
             var burst = FindBurst(projectile.Id, out _);
-            int slot = burst != null ? burst.HitUnitIds.IndexOf(target.Id) : -1;
+            int poolId = sim.HealthPoolUnit(target)?.Id ?? target.Id;
+            int slot = burst != null ? burst.HitUnitIds.IndexOf(poolId) : -1;
             if (slot >= 0 && burst.HitCounts[slot] >= MaxHits) return;
 
             float raw = attacker.Agility * PelletAgiMult * dmgMult;
@@ -457,7 +459,7 @@ namespace Fbt.Core
                 }
                 else
                 {
-                    burst.HitUnitIds.Add(target.Id);
+                    burst.HitUnitIds.Add(poolId);
                     burst.HitCounts.Add(1);
                 }
             }

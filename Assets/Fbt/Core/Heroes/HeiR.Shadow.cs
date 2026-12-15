@@ -500,8 +500,12 @@ namespace Fbt.Core
                 float totalRaw = hits * strikeDmg + (inOrigin ? exitDmg : 0f);
                 if (!(totalRaw > 0f)) continue;
 
-                if (inOrigin)
-                    dash?.hitIds.Add(enemy.Id);
+                if (inOrigin && dash != null)
+                {
+                    dash.hitIds.Add(enemy.Id);
+                    if (sim.GetSharedHealthPartner(enemy) is Unit sharedPartner)
+                        dash.hitIds.Add(sharedPartner.Id);
+                }
 
                 var hitDir = Simulation.SafeDirection(origin, enemy.Position, caster.Facing, out _);
                 float estDmg = sim.EstimateHitDamage(caster, enemy, totalRaw, magical: true);

@@ -932,6 +932,11 @@ namespace Fbt.Core
                 float refunded = modifiers[i].RefundBarrier(remaining);
                 if (refunded > 0f) remaining -= refunded;
             }
+            for (int i = 0; i < abilities.Count && remaining > 1e-4f; i++)
+            {
+                float refunded = abilities[i].RefundBarrierCharge(this, remaining);
+                if (refunded > 0f) remaining -= refunded;
+            }
             return amount - remaining;
         }
 

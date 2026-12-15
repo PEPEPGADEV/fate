@@ -17,10 +17,11 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Bruno G combo (bruno_combo — «ВРАГ?!» / Passione Gang Beatdown):
-    /// Sticky Fingers surges forward in a LVL 4 Stand dash. On contacting an enemy hero (or active Master),
-    /// Sticky Fingers locks them in place for a brief (<= 1.5 s) close-quarters Stand Rush before blasting
-    /// them far away onto clear ground, where Mista, Narancia, and Abbacchio step in for the gang beatdown.
+    /// Bruno G combo (bruno_combo — «ВРАГ?!» / Passione Gang Beatdown): requires <see cref="ItemId.BrunoRelic"/>
+    /// in round matches and is once per round. Sticky Fingers surges forward in a LVL 4 Stand dash. On contacting
+    /// an enemy hero (or active Master), Sticky Fingers locks them in place for a brief (<= 1.5 s) close-quarters
+    /// Stand Rush before blasting them far away onto clear ground, where Mista, Narancia, and Abbacchio step in for
+    /// the gang beatdown.
     /// </summary>
     public sealed class BrunoCombo : Ability
     {
@@ -183,13 +184,16 @@ namespace Fbt.Core
             return -1f;
         }
 
+        public override bool IsLocked(Simulation sim, Unit caster) =>
+            sim != null && sim.Rounds.Enabled && (caster == null || !caster.HasItem(ItemId.BrunoRelic));
+
         public override bool IsExhausted(Simulation sim, Unit caster) =>
             UsedThisRound && !Active && (sim == null || !sim.Wtf);
 
         protected internal override bool CanCast(Simulation sim, Unit caster)
         {
             if (Active) return false;
-            if (sim.Rounds.Enabled && UsedThisRound && !sim.Wtf) return false;
+            if (sim.Rounds.Enabled && (!caster.HasItem(ItemId.BrunoRelic) || (UsedThisRound && !sim.Wtf))) return false;
             var q = BrunoQ.Of(caster);
             if (q != null && q.Phase != BrunoQPhase.None) return false;
             var d = BrunoD.Of(caster);

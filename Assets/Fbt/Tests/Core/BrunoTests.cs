@@ -241,7 +241,7 @@ namespace Fbt.Core.Tests
             var bruno = SpawnBruno(sim, 0, Vector2.Zero);
             var d = BrunoD.Of(bruno);
             Assert.AreEqual(3, d.MaxZippers, "Base Open Zipper F max portals must be 3");
-            Assert.AreEqual((0, 3), d.SlotCounter(bruno));
+            Assert.AreEqual((3, 3), d.SlotCounter(bruno));
 
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(0, new Vector2(240f, 0f))));
             for (int i = 0; i < TestTime.Ticks(0.32f); i++) sim.Step();
@@ -284,6 +284,87 @@ namespace Fbt.Core.Tests
             Assert.AreNotEqual(firstId, d.GetPortal(0).Id);
             Assert.AreNotEqual(firstId, d.GetPortal(1).Id);
             Assert.AreNotEqual(firstId, d.GetPortal(2).Id);
+        }
+
+        [Test]
+        public void OpenZipperD_ChargesMatchMaxPortals_RechargeInterruptRefillAndSnapshot()
+        {
+            var sim = new Simulation();
+            var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+            var enemy = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 330f);
+            var d = BrunoD.Of(bruno);
+
+            Assert.AreEqual(3, d.EffectiveMaxCharges(bruno));
+            Assert.AreEqual(3, d.Charges);
+            Assert.AreEqual((3, 3), d.SlotCounter(bruno));
+            Assert.AreEqual((0f, 0f), d.ChargeCooldown);
+
+            // Spend all 3 charges consecutively (0.26 s cast + 0.25 s inter-cast CD).
+            for (int n = 0; n < 3; n++)
+            {
+                Assert.IsTrue(sim.Apply(bruno, Order.Cast(0, new Vector2(140f + n * 70f, 0f))), $"Portal #{n + 1} must cast");
+                for (int i = 0; i < TestTime.Ticks(0.60f); i++) sim.Step();
+                Assert.AreEqual(2 - n, d.Charges, $"Charges remaining after portal #{n + 1}");
+            }
+
+            Assert.AreEqual(3, d.PortalCount);
+            Assert.AreEqual(0, d.Charges);
+            Assert.AreEqual((0, 3), d.SlotCounter(bruno));
+            Assert.Greater(d.ChargeCooldown.remaining, 3.5f);
+            Assert.AreEqual(6.0f, d.ChargeCooldown.total, 1e-3f);
+            Assert.IsFalse(d.CanCast(sim, bruno), "Cannot cast F at 0 charges");
+            Assert.IsFalse(sim.Apply(bruno, Order.Cast(0, new Vector2(0f, 200f))), "4th portal cast must fail at 0 charges");
+
+            // Snapshot round-trip preserves cast charges and restore timer.
+            var mirror = new Simulation(isAuthority: false);
+            using (var ms = new MemoryStream())
+            {
+                using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true)) sim.WriteState(w, includeHistory: false);
+                ms.Position = 0;
+                using (var r = new BinaryReader(ms)) mirror.ReadState(r);
+            }
+            var mD = BrunoD.Of(mirror.GetUnit(bruno.Id));
+            Assert.AreEqual(d.Charges, mD.Charges);
+            Assert.AreEqual(d.ChargeRestoreRemaining, mD.ChargeRestoreRemaining, 1e-4f);
+
+            // Wait for 1st charge to finish recharging -> Charges becomes 1 and next timer rolls over.
+            float waitRem = d.ChargeRestoreRemaining + 0.08f;
+            for (int i = 0; i < TestTime.Ticks(waitRem); i++) sim.Step();
+            Assert.AreEqual(1, d.Charges);
+            Assert.Greater(d.ChargeRestoreRemaining, 5.5f);
+
+            // Cancel cast with Stop -> does NOT spend a charge.
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(0, new Vector2(0f, 200f))));
+            for (int i = 0; i < TestTime.Ticks(0.08f); i++) sim.Step();
+            Assert.IsTrue(sim.Apply(bruno, Order.Stop()));
+            Assert.AreEqual(1, d.Charges, "Manual Stop during F windup must not spend a charge");
+
+            // Stun interrupt mid-windup -> DOES spend a charge.
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(0, new Vector2(0f, 200f))));
+            for (int i = 0; i < TestTime.Ticks(0.08f); i++) sim.Step();
+            sim.ApplyModifier<StunModifier>(bruno, enemy, 0.4f);
+            sim.Step();
+            Assert.AreEqual(0, d.Charges, "Stun interrupting F cast windup must spend a charge");
+            for (int i = 0; i < TestTime.Ticks(0.50f); i++) sim.Step();
+
+            // RefillCharges (Zelretch's Sword) refills BOTH cast charges and enter charges, summing restored time.
+            d.EnterCharges = 0;
+            d.ReenterCooldownRemaining = 4.0f;
+            float expectedRefill = d.ChargeRestoreRemaining + 2f * d.ChargeRestoreTime + 4.0f;
+            float restored = d.RefillCharges(bruno);
+            Assert.AreEqual(expectedRefill, restored, 0.05f);
+            Assert.AreEqual(3, d.Charges);
+            Assert.AreEqual(0f, d.ChargeRestoreRemaining, 1e-4f);
+            Assert.AreEqual(1, d.EnterCharges);
+            Assert.AreEqual(0f, d.ReenterCooldownRemaining, 1e-4f);
+
+            // Dead Bruno keeps recharging F cast charges.
+            d.Charges = 1;
+            d.ChargeRestoreRemaining = 1.0f;
+            sim.ApplyDamage(enemy, bruno, 9999f);
+            Assert.IsFalse(bruno.IsAlive);
+            for (int i = 0; i < TestTime.Ticks(1.1f); i++) sim.Step();
+            Assert.AreEqual(2, d.Charges, "Cast charges must continue recharging while dead");
         }
 
         [Test]
@@ -1185,6 +1266,216 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(bruno, Order.Interact(new Vector2(500f, 92f))));
             Assert.AreEqual(BrunoZipperPhase.Approaching, d.Phase, "Click closer to F portal must pick F over overlapping W track");
             Assert.AreEqual(BrunoWPhase.None, w.Phase, "Switching interact target to F must cancel W Approaching cleanly");
+        }
+
+        sealed class TestAoEKnockbackWallAbility : Ability
+        {
+            public int WallHitCount;
+            public int UnitHitCount;
+            internal override bool CollidesKnockbackWithUnits => true;
+            protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) { }
+            protected internal override void OnKnockbackWallHit(Simulation sim, Unit caster, Unit target)
+            {
+                WallHitCount++;
+                sim.ApplyMagicalDamage(caster, target, 100f);
+            }
+            protected internal override void OnKnockbackUnitHit(Simulation sim, Unit caster, Unit knocked, Unit hitUnit)
+            {
+                UnitHitCount++;
+                sim.ApplyMagicalDamage(caster, hitUnit, 100f);
+            }
+        }
+
+        [Test]
+        public void Audit_SharedHealth_DebuffsBurnTremorAndZipperMarks_NeverDoubleStackOrDoubleTick()
+        {
+            // 1. Lei Heng AoE applying Burn + Tremor to both Bruno and Stand in one tick:
+            //    must consolidate onto Bruno with 1x stacks (never 2x stacks or a duplicate Burn DoT on Stand).
+            var sim = new Simulation();
+            var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+            var stand = SummonStandViaD(sim, bruno, new Vector2(120f, 0f));
+            var lh = sim.Spawn(1, new Vector2(220f, 0f), 2000f, 330f, Loadouts.LeiHeng);
+            var lhd = LeiHengD.Of(lh);
+
+            using (sim.BeginAbilityDamageScope(lh, 0))
+            {
+                lhd.ApplyBurn(sim, lh, bruno, 4);
+                lhd.ApplyBurn(sim, lh, stand, 4);
+                lhd.AddTremor(sim, lh, bruno, 3);
+                lhd.AddTremor(sim, lh, stand, 3);
+            }
+            Assert.AreEqual(4, LeiHengBurnModifier.Of(bruno)?.Stacks ?? 0, "Same-tick AoE Burn must stack once (4), not twice (8).");
+            Assert.IsNull(LeiHengBurnModifier.Of(stand), "Stand must not hold a separate Burn DoT timer.");
+            Assert.AreEqual(3, TremorModifier.Of(bruno)?.Stacks ?? 0, "Same-tick AoE Tremor must stack once (3), not twice (6).");
+            Assert.IsNull(TremorModifier.Of(stand), "Stand must not hold a separate Tremor pool.");
+
+            // 2. Vespa AoE applying Tremor + Beesting Bleed to both Bruno and Stand: 1x stacks on Bruno, 0 on Stand.
+            var vespa = sim.Spawn(1, new Vector2(260f, 0f), 2000f, 330f, Loadouts.Vespa);
+            sim.AddTalentCurrency(vespa, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim.UnlockTalent(vespa, VespaTalents.Beesting));
+            bruno.modifiers.Clear();
+            using (sim.BeginAbilityDamageScope(vespa, 0))
+            {
+                VespaD.ApplyTremor(sim, vespa, bruno, 2);
+                VespaD.ApplyTremor(sim, vespa, stand, 2);
+            }
+            Assert.AreEqual(2, TremorModifier.Of(bruno)?.Stacks ?? 0);
+            Assert.IsNull(TremorModifier.Of(stand));
+            Assert.AreEqual(2, VespaBleedModifier.Of(bruno)?.Stacks ?? 0);
+            Assert.IsNull(VespaBleedModifier.Of(stand));
+
+            // 3. Mirror Bruno Yellow 3 Unzip your ass: same-tick AoE hitting both enemy Bruno and Stand applies 1 mark, not 2.
+            var brunoEnemy = SpawnBruno(sim, 1, new Vector2(180f, 0f));
+            sim.AddTalentCurrency(brunoEnemy, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim.UnlockTalent(brunoEnemy, BrunoTalents.UnzipYourAss));
+            using (sim.BeginAbilityDamageScope(brunoEnemy, 1))
+            {
+                BrunoZipperMarkModifier.ApplyMarks(sim, brunoEnemy, bruno, 1);
+                BrunoZipperMarkModifier.ApplyMarks(sim, brunoEnemy, stand, 1);
+            }
+            Assert.AreEqual(1, BrunoZipperMarkModifier.TotalStacks(bruno), "Same-tick AoE must apply 1 Unzip mark, never 2.");
+        }
+
+        [Test]
+        public void Audit_SharedHealth_VespaReturn_BillyR_BillyW_BillyQ_NeverExceedSoloDamage()
+        {
+            // 1. Vespa R2 Return from impaled Bruno flying through Stand must NOT double-hit Stand.
+            var simV = new Simulation();
+            var brunoV = SpawnBruno(simV, 0, Vector2.Zero);
+            var standV = SummonStandViaD(simV, brunoV, new Vector2(140f, 0f));
+            var vespa = simV.Spawn(1, new Vector2(460f, 0f), 2000f, 330f, Loadouts.Vespa);
+            var vt = VespaT.Of(vespa);
+            vt.ImpaleFromExternal(simV, vespa, brunoV, new Vector2(-1f, 0f));
+            float hpBeforeV = brunoV.Health;
+            vt.TriggerReturn(simV, vespa, withDamage: true);
+            for (int i = 0; i < TestTime.Ticks(0.6f); i++) simV.Step();
+            float soloVespaDmg = vespa.Agility * vt.ReturnDamageMultiplier;
+            Assert.LessOrEqual(hpBeforeV - brunoV.Health, soloVespaDmg + 1.5f,
+                "VespaT returning harpoon must not hit Sticky Fingers after direct return hit on Bruno.");
+
+            // 2. Billy R Highnoon over both Bruno and Stand locks 1 mark and fires 1 shot (never 2).
+            var simR = new Simulation();
+            var brunoR = SpawnBruno(simR, 0, new Vector2(360f, 0f));
+            var standR = SummonStandViaD(simR, brunoR, new Vector2(260f, 0f));
+            var billyR = simR.Spawn(1, Vector2.Zero, 2000f, 330f, Loadouts.Billy);
+            var hr = BillyR.Of(billyR);
+            int rIdx = Loadouts.Slots(Loadouts.Billy)[5];
+            Assert.IsTrue(simR.Apply(billyR, Order.Cast(rIdx, brunoR.Position)));
+            for (int i = 0; i < TestTime.Ticks(0.75f); i++) simR.Step();
+            Assert.AreEqual(1, hr.Marks.Count, "Highnoon must track a single mark for Bruno + Sticky Fingers.");
+            Assert.AreEqual(brunoR.Id, hr.Marks[0].UnitId, "Highnoon mark must prefer Bruno when both Bruno and Stand are in cone.");
+            float hpBeforeR = brunoR.Health;
+            Assert.IsTrue(simR.Apply(billyR, Order.Cast(rIdx, brunoR.Position))); // Early release -> fire!
+            for (int i = 0; i < TestTime.Ticks(0.45f); i++) simR.Step();
+            Assert.Less(brunoR.Health, hpBeforeR, "Highnoon must deal damage to Bruno.");
+
+            var simSoloR = new Simulation();
+            var soloTarget = simSoloR.Spawn(0, new Vector2(360f, 0f), 2000f, 330f, Loadouts.Bruno);
+            var billySoloR = simSoloR.Spawn(1, Vector2.Zero, 2000f, 330f, Loadouts.Billy);
+            Assert.IsTrue(simSoloR.Apply(billySoloR, Order.Cast(rIdx, soloTarget.Position)));
+            for (int i = 0; i < TestTime.Ticks(0.75f); i++) simSoloR.Step();
+            Assert.IsTrue(simSoloR.Apply(billySoloR, Order.Cast(rIdx, soloTarget.Position)));
+            for (int i = 0; i < TestTime.Ticks(0.45f); i++) simSoloR.Step();
+            Assert.AreEqual(2000f - soloTarget.Health, hpBeforeR - brunoR.Health, 1.5f,
+                "Highnoon against Bruno + Stand must deal at most solo damage (never 1.6x).");
+
+            // 3. Billy Q (D-empowered auto-ricochet) hitting Bruno must NOT bounce onto his own Stand (must match solo damage).
+            var simQ = new Simulation();
+            var brunoQ = SpawnBruno(simQ, 0, new Vector2(300f, 0f));
+            var standQ = SummonStandViaD(simQ, brunoQ, new Vector2(400f, 180f));
+            var billyQ = simQ.Spawn(1, Vector2.Zero, 2000f, 330f, Loadouts.Billy);
+            int dIdx = Loadouts.Slots(Loadouts.Billy)[3];
+            int qIdx = Loadouts.Slots(Loadouts.Billy)[0];
+            Assert.IsTrue(simQ.Apply(billyQ, Order.Cast(dIdx, Vector2.Zero)));
+            float hpBeforeQ = brunoQ.Health;
+            Assert.IsTrue(simQ.Apply(billyQ, Order.CastVector(qIdx, new Vector2(180f, 0f), 0f)));
+            for (int i = 0; i < TestTime.Ticks(0.95f); i++) simQ.Step();
+            float brunoStandDmgQ = hpBeforeQ - brunoQ.Health;
+
+            var simSoloQ = new Simulation();
+            var soloQ = simSoloQ.Spawn(0, new Vector2(300f, 0f), 2000f, 330f, Loadouts.Bruno);
+            var billySoloQ = simSoloQ.Spawn(1, Vector2.Zero, 2000f, 330f, Loadouts.Billy);
+            Assert.IsTrue(simSoloQ.Apply(billySoloQ, Order.Cast(dIdx, Vector2.Zero)));
+            Assert.IsTrue(simSoloQ.Apply(billySoloQ, Order.CastVector(qIdx, new Vector2(180f, 0f), 0f)));
+            for (int i = 0; i < TestTime.Ticks(0.95f); i++) simSoloQ.Step();
+            float soloDmgQ = 2000f - soloQ.Health;
+            Assert.Greater(soloDmgQ, 10f, "Setup check: Billy Q ricochet must hit solo target.");
+            Assert.AreEqual(soloDmgQ, brunoStandDmgQ, 1.5f,
+                "Billy Q D auto-ricochet must not chain from Bruno onto his own Sticky Fingers.");
+
+            // 4. Billy W Shatter Shot MaxHits = 3 cap must apply across Bruno + Stand combined (never 6 pellets).
+            var simW = new Simulation();
+            var brunoW = SpawnBruno(simW, 0, new Vector2(340f, 0f));
+            var standW = SummonStandViaD(simW, brunoW, new Vector2(280f, 20f));
+            var billyW = simW.Spawn(1, Vector2.Zero, 2000f, 330f, Loadouts.Billy);
+            var bw = BillyW.Of(billyW);
+            int wIdx = Loadouts.Slots(Loadouts.Billy)[1];
+            float hpBeforeW = brunoW.Health;
+            Assert.IsTrue(simW.Apply(billyW, Order.Cast(wIdx, new Vector2(200f, 0f))));
+            for (int i = 0; i < TestTime.Ticks(0.95f); i++) simW.Step();
+            float max3PelletDmg = billyW.Agility * bw.PelletAgiMult * bw.MaxHits;
+            Assert.LessOrEqual(hpBeforeW - brunoW.Health, max3PelletDmg + 2f,
+                "Billy W Shatter Shot must cap at 3 pellets across Bruno + Sticky Fingers combined (never 6).");
+        }
+
+        [Test]
+        public void Audit_SharedHealth_SelfFatePig_KnockbackPartnerSkip_AndStaggeredWallSlamDedup()
+        {
+            // 1. Friendly-fire / self FatePig exploding over Bruno + Stand splits 50/50 instead of 1.6x.
+            var simPig = new Simulation();
+            var brunoPig = SpawnBruno(simPig, 0, Vector2.Zero);
+            var standPig = SummonStandViaD(simPig, brunoPig, new Vector2(60f, 0f));
+            using (simPig.BeginDamageScope(-(int)ItemId.FatePig - 2))
+            {
+                simPig.ApplyMagicalDamage(brunoPig, brunoPig, 400f, isDirect: false);
+                simPig.ApplyMagicalDamage(brunoPig, standPig, 400f, isDirect: false);
+            }
+            // 0.5*400 + 0.5*240 = 320 (never 400 + 240 = 640!).
+            Assert.AreEqual(2000f - 320f, brunoPig.Health, 1.0f,
+                "Self/friendly AoE (FatePig) hitting both Bruno and Stand must split 50/50 (320), never 1.6x (640).");
+
+            // 2. Knockback unit collision must skip Bruno's own Stand (never self-bowl Bruno into Sticky Fingers).
+            var simKb = new Simulation();
+            var brunoKb = SpawnBruno(simKb, 0, Vector2.Zero);
+            var standKb = SummonStandViaD(simKb, brunoKb, new Vector2(90f, 0f));
+            var enemyKb = simKb.Spawn(1, new Vector2(-120f, 0f), 2000f, 330f);
+            var kbAb = enemyKb.AddAbility(new TestAoEKnockbackWallAbility());
+
+            simKb.ApplyKnockback(brunoKb, enemyKb, Vector2.UnitX, 260f, 0.25f, source: kbAb);
+            for (int i = 0; i < TestTime.Ticks(0.35f); i++) simKb.Step();
+            Assert.AreEqual(0, kbAb.UnitHitCount, "Knocked Bruno must never collide with his own Sticky Fingers.");
+            Assert.AreEqual(2000f, brunoKb.Health, 1e-2f);
+
+            // 3. Staggered-tick AoE knockback pushing both Stand and Bruno into a wall triggers wall slam ONCE (not 1.6x).
+            const int gw = 32, gh = 32;
+            const float gcell = 64f;
+            var gflags = new byte[gw * gh];
+            var gzones = new byte[gw * gh];
+            var gheights = new float[gw * gh];
+            for (int y = 0; y < gh; y++)
+            {
+                for (int x = 0; x < gw; x++)
+                {
+                    float wx = -1024f + (x + 0.5f) * gcell;
+                    bool wall = wx >= 576f && wx <= 768f;
+                    gflags[y * gw + x] = wall ? (byte)0 : MapNavGrid.NavWalkable;
+                    gzones[y * gw + x] = MapNavGrid.ZoneArena;
+                }
+            }
+            var nav = MapNavGrid.Create(gw, gh, gcell, -1024f, -1024f, gw, gh, gcell, gflags, gzones, gheights);
+            var simW = new Simulation { Nav = nav };
+            var brunoW = SpawnBruno(simW, 0, new Vector2(360f, 0f));
+            var standW = SummonStandViaD(simW, brunoW, new Vector2(460f, 0f));
+            var enemyW = simW.Spawn(1, new Vector2(240f, 0f), 2000f, 330f);
+            var wallAb = enemyW.AddAbility(new TestAoEKnockbackWallAbility());
+
+            // Launch both Bruno (x=360) and Stand (x=460) +320 u toward wall at x=576: Stand slams several ticks earlier than Bruno.
+            simW.ApplyKnockback(brunoW, enemyW, Vector2.UnitX, 320f, 0.30f, source: wallAb);
+            simW.ApplyKnockback(standW, enemyW, Vector2.UnitX, 320f, 0.30f, source: wallAb);
+            for (int i = 0; i < TestTime.Ticks(0.45f); i++) simW.Step();
+
+            Assert.AreEqual(1, wallAb.WallHitCount, "Same-cast AoE knockback pushing Stand and Bruno into a wall on staggered ticks must trigger wall-slam ONCE.");
+            Assert.GreaterOrEqual(brunoW.Health, 1900f - 1e-2f, "Wall slam damage must never exceed 1x (<= 100, never 160).");
         }
     }
 }

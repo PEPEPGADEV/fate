@@ -235,6 +235,59 @@ namespace Fbt.View
                 return m != null && m.Caster == bruno && m.Phase == BrunoAllyPortalPhase.Hidden;
             }
 
+            public bool HasLocalAllyPortalHints(UnitViews owner, Unit bruno, BrunoD d, Unit viewer) =>
+                TryResolveLocalAllyPortalHintState(owner, bruno, d, viewer, out _, out _, out _, out _);
+
+            static bool TryResolveLocalAllyPortalHintState(
+                UnitViews owner, Unit bruno, BrunoD d, Unit viewer,
+                out bool attackArmed, out int hoveredPortalIdx, out int approachingPortalId, out bool onCooldown)
+            {
+                attackArmed = false;
+                hoveredPortalIdx = -1;
+                approachingPortalId = -1;
+                onCooldown = false;
+                if (owner == null || bruno == null || !bruno.IsAlive || d == null || d.PortalCount <= 0
+                    || !BrunoTalents.HasFreeTaxi(bruno)
+                    || viewer == null || viewer.Id == bruno.Id || !viewer.IsAlive
+                    || viewer.Kind != UnitKind.Hero || viewer.Team != bruno.Team)
+                    return false;
+
+                var allyMod = BrunoAllyPortalModifier.Of(viewer);
+                if (allyMod != null && allyMod.Phase != BrunoAllyPortalPhase.Approaching)
+                    return false;
+
+                onCooldown = BrunoAllyPortalCooldownModifier.Of(viewer) != null;
+                if (allyMod != null && allyMod.Caster == bruno && allyMod.Phase == BrunoAllyPortalPhase.Approaching)
+                    approachingPortalId = allyMod.ActivePortalId;
+
+                var pi = owner.playerInput;
+                if (pi != null)
+                {
+                    attackArmed = GameSettings.Current.GroundZoneInteractByAttackClick && pi.IsAttackArmed;
+                    if (pi.HasGroundCursor)
+                    {
+                        var cursor = pi.GroundCursor;
+                        float hitR2 = d.ClickRadius * d.ClickRadius;
+                        float bestSq = hitR2;
+                        for (int i = 0; i < d.PortalCount; i++)
+                        {
+                            var p = d.GetPortal(i);
+                            if (p.IsMineSnapped) continue;
+                            float distSq = Mathf.Min(
+                                System.Numerics.Vector2.DistanceSquared(cursor, p.Position),
+                                System.Numerics.Vector2.DistanceSquared(cursor, p.SurfacePosition));
+                            if (distSq <= bestSq)
+                            {
+                                bestSq = distSq;
+                                hoveredPortalIdx = i;
+                            }
+                        }
+                    }
+                }
+
+                return attackArmed || hoveredPortalIdx >= 0 || approachingPortalId > 0;
+            }
+
             public void SyncBrunoTalentUnitEffects(UnitViews owner, Simulation drawnWorld, Unit bruno, Unit viewer, float dt)
             {
                 if (drawnWorld == null || owner == null || bruno == null)
@@ -456,6 +509,31 @@ namespace Fbt.View
                             SetLineActive(TravelArc, true);
                             DrawBrunoArc(TravelArc, ec, selCenter, OverlayPhase);
                         }
+                    }
+                }
+                else if (!ownHeroUnit && viewer != null
+                    && TryResolveLocalAllyPortalHintState(owner, unit, d, viewer,
+                        out bool allyAttackArmed, out int allyHoveredIdx, out int allyApproachPortalId, out bool allyOnCd))
+                {
+                    for (int i = 0; i < d.PortalCount && i < AttackHintRings.Length; i++)
+                    {
+                        var p = d.GetPortal(i);
+                        if (p.IsMineSnapped) continue;
+                        bool isApproachTarget = allyApproachPortalId > 0 && p.Id == allyApproachPortalId;
+                        bool isHovered = i == allyHoveredIdx;
+                        if (!allyAttackArmed && !isHovered && !isApproachTarget) continue;
+
+                        var lr = AttackHintRings[i];
+                        GetCachedPortalPose(p, out Vector3 c, out Vector3 n);
+                        SetLineActive(lr, true);
+                        if (allyOnCd)
+                            SetLineColor(lr, BrunoAttackCooldownRing, BrunoAttackCooldownRing);
+                        else if (isApproachTarget)
+                            SetLineColor(lr, BrunoExitGold, BrunoExitGold);
+                        else
+                            SetLineColor(lr, BrunoAttackHintRing, BrunoExitSapphire);
+                        float scale = isHovered || isApproachTarget ? 0.96f : 0.90f;
+                        DrawBrunoCircle(lr, c + n * 0.05f, n, d.ClickRadius * WorldScale.MetersPerUnit * scale, 32, OverlayPhase * 0.9f);
                     }
                 }
             }

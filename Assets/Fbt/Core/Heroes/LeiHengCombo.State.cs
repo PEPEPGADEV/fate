@@ -26,7 +26,8 @@ namespace Fbt.Core
                     }
                     else
                     {
-                        float totalPool = target.Health + target.Barrier;
+                        var pool = sim.HealthPoolUnit(target);
+                        float totalPool = pool.Health + pool.Barrier;
                         if (totalPool <= 1.001f) return;
                         maxFinal = Math.Max(0f, totalPool - 1.01f);
                     }

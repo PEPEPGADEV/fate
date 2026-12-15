@@ -982,7 +982,7 @@ namespace Fbt.View
 
         void ExecuteAttackMove(Simulation world, Unit commandHero, System.Numerics.Vector2 point, Vector2 mousePos, bool forMaster)
         {
-            if (!forMaster && TryInteractGroundZone(world, commandHero, point, mousePos, fromAttackMove: true))
+            if (!forMaster && TryInteractGroundZone(world, commandHero, point, mousePos, fromAttackMove: true, allowAllyAttackMoveFallback: false))
                 return;
             bool boostBlinkReady = !forMaster && (CombatBoostModifier.Of(commandHero)?.BlinkReady == true
                 || TryGetAbilityAttackMoveBlinkRange(world, commandHero, out _)
@@ -994,6 +994,9 @@ namespace Fbt.View
                 if (views != null) views.FlashOrderRing(targetId, isEnemy: true);
                 return;
             }
+            if (!forMaster && !boostBlinkReady && !GameSettings.Current.GroundZoneInteractByAttackClick
+                && TryInteractGroundZone(world, commandHero, point, mousePos, fromAttackMove: true, allowAllyAttackMoveFallback: true))
+                return;
             QueueCommandOrder(Order.AttackMove(point).WithMaster(forMaster));
             if (hud != null) hud.ShowGroundClick(point, GameHud.GroundClickKind.AttackMove, 1.05f);
         }

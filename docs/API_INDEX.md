@@ -170,6 +170,7 @@ internal virtual bool PreservesMoveOnCastFor(Unit caster)
 virtual int QueuedOrderCount(Unit caster, int abilityIndex)
 virtual float RangeHintFor(Unit caster)
 internal virtual void ReadState(BinaryReader r, Simulation sim, Unit caster)
+internal virtual float RefundBarrierCharge(Unit owner, float amount)
 virtual bool RequiresUnitTargetFor(Unit caster)
 internal virtual void ResetRoundUsage()
 internal virtual float ResetRoundUsageCooldown()
@@ -279,6 +280,7 @@ const string BillyRelicKey = "item_billy_relic"
 static readonly ItemId[] BlackMarketExclusives
 const string BlackMarketGuardKey = "item_black_market_guard"
 const string BlinkDaggerKey = "item_blink_dagger"
+const string BrunoRelicKey = "item_bruno_relic"
 const string ContractKey = "item_contract"
 const string CraftBeerKey = "item_craft_beer"
 const string DanteClockKey = "item_dante_clock"
@@ -297,7 +299,7 @@ const string KawarimiKey = "item_kawarimi"
 const string LeiHengRelicKey = "item_lei_heng_relic"
 const string LiShuwenRelicKey = "item_li_shuwen_relic"
 const int MainSlotCount = 6
-const ItemId MaxItemId = ItemId.MegaShadowGuard
+const ItemId MaxItemId = ItemId.BrunoRelic
 const float MegaShadowGuardCooldown = 25f
 const float MegaShadowGuardDefenseDuration = 4f
 const float MegaStrashilkaSquashPopDuration = 0.3f
@@ -781,6 +783,10 @@ const int MaxHeroGold = 10000000
 const int MaxRewindTicks = 12
 const int MaxTemporaryDynamicProps = 32
 const float ObserverWardVisionRange = 1600f
+const int SharedDebuffTagBleed = 3
+const int SharedDebuffTagBurn = 2
+const int SharedDebuffTagMark = 4
+const int SharedDebuffTagTremor = 1
 const float TickDt = 0.017f
 const int TickRate = 60
 const float WardAttackInterval = 1.5f
@@ -979,7 +985,7 @@ internal void ReadDustTrueSightZones(BinaryReader r)
 internal void ReadDynamicProps(BinaryReader r)
 void ReadState(BinaryReader r)
 internal void RecordBlink(Unit unit, Vector2 from)
-internal float RecordBlockedBarrierDamage(Unit attacker, Unit hpTarget, float barrierAbsorbed, float overflowDamage)
+internal float RecordBlockedBarrierDamage(Unit attacker, Unit hpTarget, float barrierAbsorbed, float overflowDamage, Unit struckUnit = null, bool recordSharedPair = false)
 internal void RecordCastExecute(Unit unit, int abilityIndex)
 internal void RecordCastStart(Unit unit, int abilityIndex)
 internal void RecordDashEnd(Unit unit, int abilityIndex, DashEnd reason)
@@ -1042,6 +1048,7 @@ bool TransferItem(Unit sender, int fromSlot, Unit recipient, bool wholeStack = f
 bool TransferStashToInventory(Unit hero)
 internal void TriggerBleedOnSkillCast(Unit unit)
 bool TryAddItem(Unit hero, ItemId id, bool preferMain = true)
+internal bool TryClaimSharedPairDebuff(Unit originalTarget, Unit source, int debuffTag, out Unit hostTarget)
 internal bool TryFindKnockbackPropHit(Vector2 prevPos, Vector2 desired, out int hitPropId, out Vector2 hitPos)
 bool TryFindPropSegmentHit(Vector2 from, Vector2 to, float radius, out int hitPropId, out Vector2 hitPoint, out Vector2 hitNormal)
 bool TryFindPropSegmentHit(Vector2 from, Vector2 to, float radius, Func<int, MapPropKind, bool> filter, out int hitPropId, out Vector2 hitPoint, out Vector2 hitNormal)
@@ -1053,6 +1060,7 @@ bool TryGetMapPropInfo(int propId, out MapPropKind kind, out Vector2 position, o
 bool TryGetResourceBar(Unit unit, out ResourceBarState state)
 bool TryGetSecondaryResourceBar(Unit unit, out ResourceBarState state)
 internal DefenseResult TryResolveAirbornePropShield(Unit target, int effectiveAttack, Unit attacker, Vector2 attackPosition, Vector2? targetPosition)
+internal bool TrySplitSharedPairBlockedHit(Unit hpUnit, Unit struckUnit, Unit attacker, float blockedDamage, out float extraDrain)
 internal bool TryStartAbilityShadow(Unit unit, Unit target)
 void TweenProjectileDirection(Projectile p, float degrees, float duration)
 float UnitHeight(Unit unit)

@@ -382,6 +382,7 @@ namespace Fbt.View
         static string DescribeRicardoR(Ability a, Unit u)
         {
             if (!(a is Core.RicardoR r)) return null;
+            int defLvl = r.EffectiveDefenseLevel(u);
             float empPrimary = r.PrimaryDamageMultiplier + r.MarkedPrimaryBonusMultiplier;
             float empSplash = r.SplashDamageMultiplier + r.MarkedSplashBonusMultiplier;
             float empStun = r.PrimaryStun + r.MarkedBonusStun;
@@ -389,7 +390,8 @@ namespace Fbt.View
             int splashBleed = RicBleedStacks(u, 2);
 
             return DescriptionBlocks.Create()
-                .Summary("Управляемым рывком Рикардо захватывает вражеского героя или Мастера и уносит его в небо. В полёте Рикардо неуязвим и может выбрать курсором точку удара по площади.")
+                .Summary("Управляемым рывком Рикардо захватывает вражеского героя или Мастера и уносит его в небо, выбирая курсором точку удара по площади. В полёте и при падении Рикардо защищён круговым щитом (пробивается способностями выше уровнем и обходится направленными в цель способностями); схваченную цель можно атаковать в воздухе.")
+                .Stat("Защита в полёте", $"круговая защита {DescriptionBlocks.Guard($"LVL {defLvl}")} (360°) {DescriptionBlocks.Muted($"· сбивается способностями выше LVL {defLvl} и направленными в цель")}")
                 .Stat("Урон цели", $"{DescriptionBlocks.Damage(RicStrDmg(u, r.PrimaryDamageMultiplier), RicStrFormula(r.PrimaryDamageMultiplier), isPure: false)} · оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(r.PrimaryStun, "0.##"))} · кровотечение {DescriptionBlocks.Val(mainBleed.ToString())}")
                 .Stat("Урон по площади", $"{DescriptionBlocks.Damage(RicStrDmg(u, r.SplashDamageMultiplier), RicStrFormula(r.SplashDamageMultiplier), isPure: false)} · оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(r.SplashStun, "0.##"))} · кровотечение {DescriptionBlocks.Val(splashBleed.ToString())} {DescriptionBlocks.Muted($"· круг радиусом {DescriptionBlocks.Num(r.SplashRadius, "0")}")}")
                 .Stat("Усиление (D)", $"по цели {DescriptionBlocks.Damage(RicStrDmg(u, empPrimary), RicStrFormula(empPrimary), isPure: false)} и оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(empStun, "0.##"))} · по площади {DescriptionBlocks.Damage(RicStrDmg(u, empSplash), RicStrFormula(empSplash), isPure: false)}")

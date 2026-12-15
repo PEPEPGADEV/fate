@@ -292,7 +292,7 @@ namespace Fbt.Core
             var counterE = RicardoE.Of(Caster);
             var counterT = RicardoT.Of(Caster);
             bool held = (combo != null && combo.Protected && combo.VictimId == unit.Id)
-                || (carry != null && carry.Protected && carry.VictimId == unit.Id)
+                || (carry != null && carry.Carrying && carry.VictimId == unit.Id)
                 || (counterF != null && counterF.IsCounterLocking(unit.Id))
                 || (counterE != null && counterE.IsCounterLocking(unit.Id))
                 || (counterT != null && counterT.IsCounterLocking(unit.Id));

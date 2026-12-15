@@ -38,6 +38,7 @@ namespace Fbt.Core.Tests
         {
             var d = BrunoD.Of(bruno);
             d.CooldownRemaining = 0f;
+            if (d.Charges <= 0) d.Charges = 1;
             int idx = AbilityIndex(bruno, d);
             int before = d.PortalCount;
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(idx, pos)), "Open Zipper cast must start");
@@ -265,6 +266,8 @@ namespace Fbt.Core.Tests
                     w.Write(-1); w.Write(-1); w.Write(-1); w.Write(-1);
                     w.Write((byte)0);
                     w.Write(0f);
+                    w.Write((byte)3);
+                    w.Write(0f);
                     // Talent snapshot tail
                     w.Write((byte)1); w.Write((byte)0); w.Write((byte)0);
                 }
@@ -398,6 +401,59 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(sim.Apply(ally, Order.Interact(p2.Position)), "Ally cannot re-enter during 20 s cooldown");
         }
 
+        [Test]
+        public void FreeTaxi_RepeatedClicksWhileApproachingAndAttackMove_EnterPortalCleanly()
+        {
+            var sim = new Simulation();
+            var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+            var ally = sim.Spawn(0, new Vector2(-420f, 0f), 2000f, 330f, Loadouts.Ikki);
+            var d = BrunoD.Of(bruno);
+            Unlock(sim, bruno, BrunoTalents.FreeTaxi);
+
+            var p1 = PlacePortal(sim, bruno, new Vector2(0f, 0f));
+            bruno.Position = new Vector2(700f, 0f);
+            var p2 = PlacePortal(sim, bruno, new Vector2(700f, 0f));
+
+            // 1. Clicking p1 from afar starts Approaching; spamming Interact on p1 keeps Approaching without duplicating/cancelling.
+            Assert.IsTrue(sim.Apply(ally, Order.Interact(p1.Position)));
+            var mod = BrunoAllyPortalModifier.Of(ally);
+            Assert.IsNotNull(mod);
+            Assert.AreEqual(BrunoAllyPortalPhase.Approaching, mod.Phase);
+            Assert.IsTrue(d.CanAllyInteract(sim, bruno, ally), "Client must still detect portal as interactable while ally is approaching");
+
+            StepSeconds(sim, 0.25f);
+            Assert.IsTrue(sim.Apply(ally, Order.Interact(p1.Position)), "Repeated Interact click on portal must keep approaching");
+            Assert.IsTrue(sim.Apply(ally, Order.AttackMove(p1.Position)), "Repeated A-click on portal must not cancel approaching");
+            int modCount = 0;
+            for (int i = 0; i < ally.Modifiers.Count; i++)
+                if (ally.Modifiers[i] is BrunoAllyPortalModifier) modCount++;
+            Assert.AreEqual(1, modCount, "Re-clicking portal must reuse the single BrunoAllyPortalModifier");
+            Assert.AreEqual(BrunoAllyPortalPhase.Approaching, BrunoAllyPortalModifier.Of(ally)?.Phase);
+
+            // Walk all the way into p1 and hide.
+            for (int i = 0; i < TestTime.Ticks(2.5f); i++)
+            {
+                sim.Step();
+                if (BrunoAllyPortalModifier.Of(ally)?.Phase == BrunoAllyPortalPhase.Hidden) break;
+            }
+            Assert.AreEqual(BrunoAllyPortalPhase.Hidden, BrunoAllyPortalModifier.Of(ally)?.Phase,
+                "Ally must enter portal after repeated clicks while approaching");
+
+            // Exit at p2, clear cooldown, verify AttackMove directly enters portal and plain Move away cancels Approaching.
+            StepSeconds(sim, 0.25f);
+            Assert.IsTrue(sim.Apply(ally, Order.Move(p2.Position)));
+            StepSeconds(sim, 0.55f);
+            Assert.Less(Vector2.Distance(ally.Position, p2.Position), 90f);
+
+            var ally2 = sim.Spawn(0, new Vector2(-380f, 0f), 2000f, 330f, Loadouts.Vespa);
+            Assert.IsTrue(sim.Apply(ally2, Order.AttackMove(p1.Position)), "A-click on portal must start ally approach/entry");
+            Assert.AreEqual(BrunoAllyPortalPhase.Approaching, BrunoAllyPortalModifier.Of(ally2)?.Phase);
+
+            // Moving away to empty ground still cancels approach cleanly.
+            Assert.IsTrue(sim.Apply(ally2, Order.Move(new Vector2(-600f, 300f))));
+            Assert.IsNull(BrunoAllyPortalModifier.Of(ally2), "Moving away from portal must cancel ally approach");
+        }
+
         // ── Yellow 3: Unzip your ass ─────────────────────────────────────────────
 
         [Test]
@@ -483,13 +539,22 @@ namespace Fbt.Core.Tests
 
             enemy.Position = p1.Position;
             d.CooldownRemaining = 0f;
+            int chargesBeforeMine = d.Charges;
+            Assert.Greater(chargesBeforeMine, 0);
             float brunoHp = bruno.Health;
             float allyHp = ally.Health;
             float enemyHp = enemy.Health;
 
-            // Press F while hidden -> snaps portal shut!
+            // Cannot cast ZIPPER MINE at 0 charges.
+            d.Charges = 0;
+            Assert.IsFalse(sim.Apply(bruno, Order.Cast(dIdx, p1.Position)), "ZIPPER MINE must require at least 1 F charge");
+            d.Charges = chargesBeforeMine;
+
+            // Press F while hidden -> snaps portal shut and spends 1 F charge!
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(dIdx, p1.Position)), "ZIPPER MINE must cast while hidden inside portal");
-            Assert.Greater(d.CooldownRemaining, 1.0f, "ZIPPER MINE must put F on cooldown");
+            Assert.AreEqual(chargesBeforeMine - 1, d.Charges, "ZIPPER MINE must spend 1 F charge");
+            Assert.Greater(d.CooldownRemaining, 0f, "ZIPPER MINE must apply inter-cast F cooldown");
+            Assert.Greater(d.ChargeRestoreRemaining, 0f, "ZIPPER MINE must run F charge recharge");
 
             // Enemy takes damage + 1.5 s waist-deep stun; Bruno & ally are ejected harmlessly without damage/stun!
             var mineMod = BrunoZipperMineModifier.Of(enemy, bruno);
@@ -538,6 +603,7 @@ namespace Fbt.Core.Tests
             var guard = sim.ApplyModifier<ReactionCharmModifier>(enemy, enemy, 2.0f);
             guard.StunGuardActive = true;
             d.CooldownRemaining = 0f;
+            d.RefillCharges(bruno);
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(dIdx, p2.Position)));
             Assert.IsNull(BrunoZipperMineModifier.Of(enemy, bruno), "ZIPPER MINE must NOT trap through StunGuardActive");
         }
@@ -1023,9 +1089,14 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(700f, barrier.MaxBarrier(bruno), 1e-2f);
             Assert.AreEqual(9.0f, barrier.EffectiveRegenPercentPerSec(bruno), 1e-4f);
 
-            // 2. DeepPocket: 4 max portals, 2400 link range, +0.35x F->W / F->E / AreYouPrepared finisher, eviction on reset.
+            // 2. DeepPocket: 4 max portals & 4 cast charges, 2400 link range, +0.35x F->W / F->E / AreYouPrepared finisher, eviction on reset.
+            Assert.AreEqual(3, d.EffectiveMaxCharges(bruno));
+            Assert.AreEqual(3, d.Charges);
             Unlock(sim, bruno, BrunoTalents.DeepPocket);
             Assert.AreEqual(4, d.EffectiveMaxZippers(bruno));
+            Assert.AreEqual(4, d.EffectiveMaxCharges(bruno));
+            Assert.AreEqual(4, d.Charges, "Unlocking DeepPocket must immediately grant +1 F charge (3 -> 4)");
+            Assert.AreEqual((4, 4), d.SlotCounter(bruno));
             Assert.AreEqual(2400f, d.EffectiveLinkMaxRange(bruno), 1e-2f);
             Assert.AreEqual(d.UppercutDamageMultiplier + BrunoTalents.DeepPocketExitDamageAgiBonus, d.EffectiveUppercutDamageMultiplier(bruno), 1e-3f);
             Assert.AreEqual(d.GrabDamageMultiplier + BrunoTalents.DeepPocketExitDamageAgiBonus, d.EffectiveGrabDamageMultiplier(bruno), 1e-3f);
@@ -1033,13 +1104,17 @@ namespace Fbt.Core.Tests
                 d.EffectiveAreYouPreparedFinisherMultiplier(bruno), 1e-3f);
 
             PlacePortal(sim, bruno, new Vector2(0f, 0f));
+            Assert.AreEqual(3, d.Charges);
             bruno.Position = new Vector2(2260f, 0f);
             PlacePortal(sim, bruno, new Vector2(2300f, 0f));
+            Assert.AreEqual(2, d.Charges);
             Assert.IsTrue(d.ArePortalsLinked(bruno), "DeepPocket must link portals 2300 u apart (<= 2400 u)");
             bruno.Position = new Vector2(200f, 0f);
             PlacePortal(sim, bruno, new Vector2(200f, 0f));
+            Assert.AreEqual(1, d.Charges);
             bruno.Position = new Vector2(400f, 0f);
             PlacePortal(sim, bruno, new Vector2(400f, 0f));
+            Assert.AreEqual(0, d.Charges, "Placing 4 portals with DeepPocket spends all 4 charges");
             Assert.AreEqual(4, d.PortalCount, "DeepPocket must allow 4 simultaneous portals");
 
             // 3. RelentlessAri: R +15% damage, T & Arrivederci +150 radius & +0.40x AGI slam/finisher.
@@ -1061,9 +1136,13 @@ namespace Fbt.Core.Tests
             StepSeconds(sim, 1.20f);
             Assert.AreEqual(hpBeforeT - expectedT, enemy.Health, 1.5f, "RelentlessAri T must deal boosted slam damage");
 
-            // Talent reset evicts excess 4th portal cleanly down to 3.
+            // Talent reset evicts excess 4th portal and trims max charges back to 3.
+            d.Charges = 4;
+            d.ChargeRestoreRemaining = 0f;
             sim.ResetTalents(bruno);
             Assert.AreEqual(3, d.PortalCount, "Resetting DeepPocket must trim active portals back to 3");
+            Assert.AreEqual(3, d.EffectiveMaxCharges(bruno));
+            Assert.AreEqual(3, d.Charges, "Resetting DeepPocket must clamp F charges back to 3");
         }
 
         [Test]

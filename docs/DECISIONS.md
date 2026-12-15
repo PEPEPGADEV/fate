@@ -829,7 +829,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     Fingers spawns as a targetable `UnitKind.Decoy` (`40%` MR vs Bruno's `0%` MR, `500` u leash,
     independent stuns, unified teleports) sharing Bruno's HP pool; dashes/projectiles hit only the
     first contacted member while same-tick simultaneous AoE splits `50% / 50%` across both (incl.
-    `BrunoStandBarrier.TryInterceptSameTickShatterPairHit`), and Sticky Fingers executes melee
+    `Simulation.TrySplitSharedPairBlockedHit`), and Sticky Fingers executes melee
     auto-attacks while active.
   - **Surface portals, vector Q/W, staggered E, frontal D barrier & Arrivederci**: `BrunoD` (slot F)
     anchors up to `3` (`4` with `BrunoTalents.DeepPocket`) ground/3D-wall portals via

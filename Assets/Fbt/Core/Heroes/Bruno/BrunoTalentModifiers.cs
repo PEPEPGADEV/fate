@@ -60,11 +60,11 @@ namespace Fbt.Core
             if (sim == null || !sim.IsAuthority || count <= 0) return;
             if (bruno == null || !bruno.IsAlive || !BrunoTalents.HasUnzipYourAss(bruno)) return;
             if (target == null || !target.IsAlive) return;
-            if (target.SharesOwnerHealth) target = sim.GetHero(target);
-            if (target == null || !target.IsAlive || target.Team == bruno.Team) return;
-            if (target.Kind != UnitKind.Hero && target.Kind != UnitKind.Master) return;
+            if (!sim.TryClaimSharedPairDebuff(target, bruno, Simulation.SharedDebuffTagMark, out var host)) return;
+            if (host == null || !host.IsAlive || host.Team == bruno.Team) return;
+            if (host.Kind != UnitKind.Hero && host.Kind != UnitKind.Master) return;
 
-            var existing = Of(target, bruno);
+            var existing = Of(host, bruno);
             if (existing != null)
             {
                 existing.Stacks = Math.Min(BrunoTalents.UnzipMarkMaxStacks, existing.Stacks + count);
@@ -76,14 +76,14 @@ namespace Fbt.Core
             {
                 var added = new BrunoZipperMarkModifier
                 {
-                    Parent = target,
+                    Parent = host,
                     Caster = bruno,
                     Stacks = Math.Min(BrunoTalents.UnzipMarkMaxStacks, count),
                     Remaining = BrunoTalents.UnzipMarkDuration,
                     TotalDuration = BrunoTalents.UnzipMarkDuration,
                     DetonateGraceRemaining = BrunoTalents.UnzipMarkDetonateGrace,
                 };
-                target.modifiers.Add(added);
+                host.modifiers.Add(added);
             }
         }
 
@@ -274,6 +274,9 @@ namespace Fbt.Core
         {
             if (Phase == BrunoAllyPortalPhase.Approaching)
             {
+                if (order.Kind == OrderKind.AttackMove && order.TargetUnitId < 0
+                    && BrunoD.Of(Caster) is BrunoD d && d.MatchesAllyPortalPoint(order.Point))
+                    return false;
                 if (order.Kind == OrderKind.Move || order.Kind == OrderKind.Stop
                     || order.Kind == OrderKind.Cast || order.Kind == OrderKind.AttackMove)
                 {
@@ -346,6 +349,10 @@ namespace Fbt.Core
             }
             return false;
         }
+
+        internal override bool RemovedOnDisplace(Ability source) =>
+            (Phase == BrunoAllyPortalPhase.Entering || Phase == BrunoAllyPortalPhase.Exiting)
+            && source != BrunoD.Of(Caster);
 
         internal override void OnDisplaced(Simulation sim, Unit target)
         {

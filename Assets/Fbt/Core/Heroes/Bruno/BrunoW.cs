@@ -703,11 +703,14 @@ namespace Fbt.Core
             var hitCenter = caster.Position + dir * Math.Min(105f, KickRange * 0.5f);
             float rSq = KickRadius * KickRadius;
             int lvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
+            int skipPartnerId = skipUnitId >= 0 && sim.GetUnit(skipUnitId) is Unit skipped
+                ? (sim.GetSharedHealthPartner(skipped)?.Id ?? -1)
+                : -1;
             var units = sim.Units;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u.Id == skipUnitId || !sim.CanHitEnemy(caster, u, isDirect: false)) continue;
+                if (u.Id == skipUnitId || u.Id == skipPartnerId || !sim.CanHitEnemy(caster, u, isDirect: false)) continue;
                 var seen = sim.SeenPosition(caster, u);
                 if (Vector2.DistanceSquared(hitCenter, seen) > rSq) continue;
                 float estDmg = sim.EstimateHitDamage(caster, u, caster.Agility * EffectiveKickDamageMultiplier(caster), magical: true);

@@ -238,6 +238,11 @@ namespace Fbt.Core
                             return true;
                 }
             }
+            return TryApplyAllyGroundZoneInteract(unit, point);
+        }
+
+        bool TryApplyAllyGroundZoneInteract(Unit unit, Vector2 point, bool requireAttackMoveFallback = false)
+        {
             Unit bestAllyOwner = null;
             int bestAllyAbilityIdx = -1;
             IAllyGroundZoneInteractAbility bestAllyZone = null;
@@ -249,6 +254,8 @@ namespace Fbt.Core
                 for (int a = 0; a < owner.abilities.Count; a++)
                 {
                     if (!(owner.abilities[a] is IAllyGroundZoneInteractAbility allyZone) || !allyZone.CanAllyInteract(this, owner, unit))
+                        continue;
+                    if (requireAttackMoveFallback && !allyZone.AcceptsAllyAttackMoveFallback(owner))
                         continue;
                     float dSq = allyZone.AllyInteractiveZoneDistanceSq(this, owner, unit, point);
                     if (dSq < bestAllyDistSq)
@@ -772,6 +779,9 @@ namespace Fbt.Core
                 return true;
             }
             if (!Rounds.InBuyPhase && CanAct(unit) && TryAbilityAttackMoveGround(unit, point))
+                return true;
+            if (!Rounds.InBuyPhase && unit.Kind == UnitKind.Hero && CanAct(unit)
+                && TryApplyAllyGroundZoneInteract(unit, point, requireAttackMoveFallback: true))
                 return true;
             if (!Rounds.InBuyPhase && unit.Kind == UnitKind.Hero && CanAct(unit)
                 && FindAttackMoveTarget(unit, point) is Unit target)

@@ -39,7 +39,7 @@ namespace Fbt.Core.Tests
                 Assert.AreEqual(35f, RicardoTalents.CrushingImpactWallDamagePct, 0.01f);
                 Assert.AreEqual(0.25f, RicardoTalents.CrushingImpactWallStunBonus, 0.001f);
 
-                Assert.AreEqual(15f, f.EffectiveCooldown(ric), 0.01f, "IronGuard must not cut F cooldown.");
+                Assert.AreEqual(18f, f.EffectiveCooldown(ric), 0.01f, "IronGuard must not cut F cooldown.");
                 ric.Health = ric.MaxHealth;
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(4, Vector2.Zero)));
                 Run(sim, 0.10);
@@ -887,6 +887,148 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(r.SplashStun, bystanderPeakStun, 0.08f,
                 "Ricardo landing alone must still apply splash stun on ground AoE.");
             Assert.AreEqual(2, VespaBleedModifier.Of(bystander).Stacks);
+        }
+
+        [Test]
+        public void R_FlightHasNoInvulnerability_VictimCanBeHit_AndInterruptsOnTargetedOrHigherLvl()
+        {
+            // 1. Neither Ricardo nor victim is invulnerable in SkyCarry; ally can damage carried victim;
+            //    non-targeted LVL 2 is blocked by R's 360° LVL 2 flight defense; defense clears before Recovery.
+            {
+                var (sim, ric, victim) = Pair(200f, 5000f);
+                var ally = SpawnIkki(sim, new Vector2(180f, 160f), team: 0, hp: 3000f);
+                var enemy = SpawnIkki(sim, new Vector2(260f, -180f), team: 1, hp: 3000f);
+                var r = RicardoR.Of(ric);
+
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(5, victim.Position)));
+                Run(sim, 0.20);
+                Assert.AreEqual(RicardoRStage.SkyCarry, r.Stage);
+                Assert.IsFalse(ric.IsComboProtected, "Ricardo must NOT be invulnerable during R SkyCarry.");
+                Assert.IsFalse(ric.IsProtected, "Ricardo must NOT have ProtectionModifier during R SkyCarry.");
+                Assert.IsFalse(victim.IsProtected, "Carried victim must NOT have ProtectionModifier during R SkyCarry.");
+                Assert.IsNull(ProtectionModifier.Of(victim));
+
+                DefenseModifier flightDef = null;
+                for (int i = 0; i < ric.Modifiers.Count; i++)
+                    if (ric.Modifiers[i] is DefenseModifier dm && !dm.Persistent) { flightDef = dm; break; }
+                Assert.IsNotNull(flightDef, "Ricardo must hold a breakable flight defense during R SkyCarry.");
+                Assert.AreEqual(2, flightDef.Level);
+                Assert.AreEqual(360f, flightDef.Angle, 0.01f);
+                Assert.IsTrue(flightDef.BypassedByUnitTarget);
+
+                // Ricardo's ally can damage the carried victim mid-air.
+                float victimHpBefore = victim.Health;
+                float allyDealt = sim.ApplyMagicalDamage(ally, victim, 400f, isDirect: true);
+                Assert.Greater(allyDealt, 100f, "Allies must be able to damage Ricardo's grabbed victim in flight.");
+                Assert.Less(victim.Health, victimHpBefore);
+
+                // Non-targeted LVL 2 attack is blocked by R's LVL 2 flight defense.
+                var blocked = sim.ResolveDefense(ric, 2, new Vector2(0f, 1f), enemy.Position, canParry: false, out _,
+                    attacker: enemy, isUnitTargeted: false);
+                Assert.AreEqual(DefenseResult.Blocked, blocked, "Non-targeted LVL 2 skill must be blocked during R flight.");
+                Assert.AreEqual(RicardoRStage.SkyCarry, r.Stage);
+
+                // Complete Dive -> Recovery: flight defense must be stripped on landing.
+                Run(sim, r.CarryDuration + r.DiveDuration);
+                Assert.AreEqual(RicardoRStage.Recovery, r.Stage);
+                bool hasResidualDef = false;
+                for (int i = 0; i < ric.Modifiers.Count; i++)
+                    if (ric.Modifiers[i] is DefenseModifier dm && !dm.Persistent) hasResidualDef = true;
+                Assert.IsFalse(hasResidualDef, "Flight defense must be removed once Ricardo lands.");
+            }
+
+            // 2. Non-targeted LVL 3+ attack pierces flight defense and immediately interrupts R.
+            {
+                var (sim, ric, victim) = Pair(200f, 5000f);
+                var enemy = SpawnIkki(sim, new Vector2(260f, -180f), team: 1, hp: 3000f);
+                var r = RicardoR.Of(ric);
+
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(5, victim.Position)));
+                Run(sim, 0.20);
+                Assert.AreEqual(RicardoRStage.SkyCarry, r.Stage);
+
+                var pierced = sim.ResolveDefense(ric, 3, new Vector2(0f, 1f), enemy.Position, canParry: false, out _,
+                    attacker: enemy, isUnitTargeted: false);
+                Assert.AreEqual(DefenseResult.Pierced, pierced, "Non-targeted LVL 3 skill must pierce R flight defense.");
+                Assert.AreEqual(RicardoRStage.None, r.Stage, "Piercing R flight defense must immediately interrupt R.");
+                Assert.AreEqual(-1, r.VictimId);
+                Assert.IsNull(RicardoGrabHoldModifier.Of(victim, ric));
+            }
+
+            // 3. Unit-targeted LVL 1 Pig Brick bypasses LVL 2 flight defense, stuns Ricardo, and interrupts R.
+            {
+                var (sim, ric, victim) = Pair(200f, 5000f);
+                var enemy = SpawnIkki(sim, new Vector2(300f, -140f), team: 1, hp: 3000f);
+                var r = RicardoR.Of(ric);
+                Assert.IsTrue(sim.TryAddItem(enemy, ItemId.PigBrick));
+
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(5, victim.Position)));
+                Run(sim, 0.20);
+                Assert.AreEqual(RicardoRStage.SkyCarry, r.Stage);
+
+                float victimHpBefore = victim.Health;
+                Assert.IsTrue(sim.Apply(enemy, Order.UseItem(0, ric.Position, ric.Id)),
+                    "Enemy must be able to unit-target Ricardo in R flight with Pig Brick.");
+                Run(sim, 0.45);
+                Assert.AreEqual(RicardoRStage.None, r.Stage, "Unit-targeted LVL 1 Pig Brick must interrupt Ricardo R.");
+                Assert.IsNull(RicardoGrabHoldModifier.Of(victim, ric));
+                Assert.AreEqual(victimHpBefore, victim.Health, 0.01f, "Interrupted R must not deal dive slam damage.");
+            }
+
+            // 4. Unit-targeted LVL 3 hit without stun (e.g. Billy R) pierces flight defense and interrupts R.
+            {
+                var (sim, ric, victim) = Pair(200f, 5000f);
+                var billy = sim.Spawn(1, new Vector2(400f, -200f), 3000f, 320f, Loadouts.Billy);
+                var r = RicardoR.Of(ric);
+
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(5, victim.Position)));
+                Run(sim, 0.20);
+                Assert.AreEqual(RicardoRStage.SkyCarry, r.Stage);
+
+                var def = sim.ResolveDefense(ric, 3, new Vector2(-1f, 0f), billy.Position, canParry: false, out _,
+                    isProjectile: true, attacker: billy, isUnitTargeted: true);
+                Assert.AreEqual(DefenseResult.Pierced, def, "Unit-targeted LVL 3 attack must pierce LVL 2 flight defense.");
+                Assert.AreEqual(RicardoRStage.None, r.Stage, "Unit-targeted LVL 3 pierce must interrupt Ricardo R.");
+                Assert.IsNull(RicardoGrabHoldModifier.Of(victim, ric));
+            }
+
+            // 5. Unit-targeted LVL 2 stun (e.g. Li Shuwen W/R or Zenitsu T) bypasses defense and interrupts R;
+            //    unit-targeted knockback also interrupts R cleanly.
+            {
+                var (sim, ric, victim) = Pair(200f, 5000f);
+                var enemy = SpawnIkki(sim, new Vector2(260f, -140f), team: 1, hp: 3000f);
+                var r = RicardoR.Of(ric);
+
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(5, victim.Position)));
+                Run(sim, 0.20);
+                Assert.AreEqual(RicardoRStage.SkyCarry, r.Stage);
+
+                var def = sim.ResolveDefense(ric, 2, new Vector2(0f, 1f), enemy.Position, canParry: false, out _,
+                    attacker: enemy, isUnitTargeted: true);
+                Assert.AreEqual(DefenseResult.NoDefense, def, "Unit-targeted LVL 2 skill must bypass R flight defense.");
+                sim.ApplyKnockback(ric, enemy, new Vector2(0f, 1f), 250f, 0.25f, isDirect: true);
+                Assert.AreEqual(RicardoRStage.None, r.Stage, "Knockback on Ricardo must interrupt R flight.");
+                Assert.IsNull(RicardoGrabHoldModifier.Of(victim, ric));
+            }
+
+            // 6. Lethal damage during R flight kills Ricardo and cleanly releases victim without slam damage.
+            {
+                var (sim, ric, victim) = Pair(200f, 5000f);
+                var enemy = SpawnIkki(sim, new Vector2(260f, -140f), team: 1, hp: 3000f);
+                var r = RicardoR.Of(ric);
+
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(5, victim.Position)));
+                Run(sim, 0.20);
+                Assert.AreEqual(RicardoRStage.SkyCarry, r.Stage);
+
+                float victimHpBefore = victim.Health;
+                sim.ApplyDamage(enemy, ric, 9999f, isDirect: true);
+                Assert.IsFalse(ric.IsAlive);
+                Assert.AreEqual(RicardoRStage.None, r.Stage);
+                Assert.IsNull(RicardoGrabHoldModifier.Of(victim, ric));
+                Run(sim, 0.20);
+                Assert.AreEqual(victimHpBefore, victim.Health, 0.01f);
+            }
         }
 
         [TestCase(0)]

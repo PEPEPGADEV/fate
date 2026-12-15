@@ -321,6 +321,7 @@ namespace Fbt.Core
         internal virtual bool IsHiddenFromMapActive(Unit caster) => false;
         /// <summary>True when this unit is a targetable companion that shares its owner hero's HP pool.</summary>
         internal virtual bool SharesOwnerHealth => false;
+        internal virtual float RefundBarrierCharge(Unit owner, float amount) => 0f;
         internal virtual bool GrantsFreePathingActive(Unit caster) => false;
         internal virtual bool IsComboProtectedActive(Unit caster) => false;
         internal virtual bool PausesDefeatTimer(Unit caster) => IsComboProtectedActive(caster);

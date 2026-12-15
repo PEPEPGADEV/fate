@@ -529,8 +529,8 @@ namespace Fbt.View
 
                 BrunoTalents.DeepPocket => DescriptionBlocks.Create()
                     .AbilityIcon("F", "Hud/bruno_d", "Open Zipper")
-                    .Summary("Позволяет держать открытым на один портал больше, расширяет дальность связи между порталами и усиливает боевые выходы W и E из молнии.")
-                    .Stat("Макс. порталов F", $"{DescriptionBlocks.Guard($"+{BrunoTalents.DeepPocketBonusPortals}")} {DescriptionBlocks.Muted("(3 → 4)")}")
+                    .Summary("Позволяет держать открытым на один портал больше и добавляет +1 заряд «Open Zipper» (F), расширяет дальность связи между порталами и усиливает боевые выходы W и E из молнии.")
+                    .Stat("Порталы и заряды F", $"{DescriptionBlocks.Guard($"+{BrunoTalents.DeepPocketBonusPortals}")} {DescriptionBlocks.Muted("(3 → 4)")}")
                     .Stat("Дальность связи порталов", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(BrunoTalents.DeepPocketLinkRangeBonus, "0")}")} {DescriptionBlocks.Muted("(2000 → 2400)")}")
                     .Stat("Урон выходов F → W и F → E", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(BrunoTalents.DeepPocketExitDamageAgiBonus, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("(1.9 → 2.25 и 1.6 → 1.95 × ЛОВ)")}")
                     .ToString(),
@@ -581,7 +581,7 @@ namespace Fbt.View
                     .AbilityIcon("F", "Hud/bruno_d", "Open Zipper")
                     .Summary("Позволяет захлопнуть любой открытый портал под ногами врага повторным нажатием F: цель проваливается по пояс и зажимается молнией с оглушением, после чего портал исчезает.")
                     .Stat("Урон и контроль", $"{DescriptionBlocks.Accent($"{DescriptionBlocks.Num(BrunoTalents.ZipperMineDamageAgiMult, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted($"(маг. · LVL {BrunoTalents.ZipperMineCombatLevel})")} · оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(BrunoTalents.ZipperMineStunDuration, "0.#"))} {DescriptionBlocks.Muted("(радиус срабатывания " + DescriptionBlocks.Num(BrunoTalents.ZipperMineTriggerRadius, "0") + ")")}")
-                    .Stat("Условия", $"требует готовое {DescriptionBlocks.Val("F")} и уводит его на перезарядку · работает с любой дистанции и изнутри портала")
+                    .Stat("Условия", $"расходует {DescriptionBlocks.Val("1 заряд F")} · работает с любой дистанции и изнутри портала")
                     .TalentPoints("yellow", "ZIPPER MINE (F)", "Hud/bruno_d",
                         $"Если вражеский герой или Мастер стоит на открытом портале Бруно, повторное нажатие {DescriptionBlocks.Val("F")} по этому порталу (на любой дистанции и даже сидя внутри молнии) захлопывает его, нанося {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(BrunoTalents.ZipperMineDamageAgiMult, "0.##")} × ЛОВ")} урона и оглушая врага на месте на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(BrunoTalents.ZipperMineStunDuration, "0.#"))} {DescriptionBlocks.Muted("(развеивается; портал пропадает после окончания эффекта)")}.",
                         "Если в момент захлопывания внутри этого портала находились Бруно или союзник, их безопасно выплёвывает наружу без урона и оглушения.")

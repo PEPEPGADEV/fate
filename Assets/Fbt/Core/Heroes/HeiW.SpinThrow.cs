@@ -436,6 +436,14 @@ namespace Fbt.Core
             }
         }
 
+        void MarkThrownHit(Simulation sim, Unit u)
+        {
+            if (u == null) return;
+            if (u.Id >= 0 && u.Id < 64) ThrownHitMask |= 1UL << u.Id;
+            if (sim.GetSharedHealthPartner(u) is Unit partner && partner.Id >= 0 && partner.Id < 64)
+                ThrownHitMask |= 1UL << partner.Id;
+        }
+
         void StepPropReelCollisions(Simulation sim, Unit caster, DynamicMapProp prop, Vector2 prevPos, Vector2 nextPos)
         {
             if (sim == null || !sim.IsAuthority || caster == null || prop == null) return;
@@ -471,8 +479,7 @@ namespace Fbt.Core
                     continue;
                 if (!sim.CanAffect(caster, target, isDirect: true))
                     continue;
-                if (target.Id >= 0 && target.Id < 64)
-                    ThrownHitMask |= 1UL << target.Id;
+                MarkThrownHit(sim, target);
 
                 float preHp = target.Health;
                 float estDmg = sim.EstimateHitDamage(caster, target, rawDmg, magical: true);
@@ -589,7 +596,8 @@ namespace Fbt.Core
                     ThrownExpectedEnd = dest;
                     ThrownRemaining = throwDur + 0.14f;
                     ThrownStartHeight = Math.Clamp(aboveGround, 0f, 2500f);
-                    ThrownHitMask = victim.Id >= 0 && victim.Id < 64 ? (1UL << victim.Id) : 0UL;
+                    ThrownHitMask = 0UL;
+                    MarkThrownHit(sim, victim);
                     ThrownHitWall = spinHitWall;
                     ThrownFromGround = fromGround;
                 }
@@ -673,8 +681,7 @@ namespace Fbt.Core
                     if (!sim.CanAffect(caster, other, isDirect: true))
                         continue;
 
-                    if (other.Id >= 0 && other.Id < 64)
-                        ThrownHitMask |= 1UL << other.Id;
+                    MarkThrownHit(sim, other);
 
                     float rawDmg = caster.Agility * TowUnitBowlingAgiMult;
                     var prevSource = sim.activeDamageSource;
@@ -740,8 +747,7 @@ namespace Fbt.Core
                             continue;
                         if (!sim.CanAffect(caster, other, isDirect: false))
                             continue;
-                        if (other.Id >= 0 && other.Id < 64)
-                            ThrownHitMask |= 1UL << other.Id;
+                        MarkThrownHit(sim, other);
 
                         float splashDmg = caster.Agility * TowUnitBowlingAgiMult;
                         var prevSource = sim.activeDamageSource;

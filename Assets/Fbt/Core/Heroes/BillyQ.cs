@@ -391,6 +391,8 @@ namespace Fbt.Core
 
             if (!entry.HitIds.Contains(target.Id))
                 entry.HitIds.Add(target.Id);
+            if (sim.GetSharedHealthPartner(target) is Unit sharedPartner && !entry.HitIds.Contains(sharedPartner.Id))
+                entry.HitIds.Add(sharedPartner.Id);
 
             var nextTarget = FindNextRicochetTarget(sim, attacker, target.Position, entry.HitIds);
             if (nextTarget != null)

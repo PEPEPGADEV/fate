@@ -801,8 +801,9 @@ namespace Fbt.Core
                     unit.Position = SettleOnNav(safe);
                     unit.Knockback = null;
                     SettleUnit(unit);
-                    if (sourceAbility != null)
+                    if (sourceAbility != null && !k.SuppressImpactCallback)
                     {
+                        SuppressSharedPartnerKnockbackImpact(unit, k);
                         using (BeginAbilityDamageScope(owner, k.SourceAbilityIndex))
                             sourceAbility.OnKnockbackWallHit(this, owner, unit);
                     }
@@ -813,15 +814,19 @@ namespace Fbt.Core
             {
                 var moveDelta = desired - prevPos;
                 const float unitHitDist = HullRadius * 2f + 22f;
+                var unitPartner = GetSharedHealthPartner(unit);
                 Unit collidedUnit = null;
                 float bestDist = float.MaxValue;
                 for (int i = 0; i < units.Count; i++)
                 {
                     var other = units[i];
-                    if (other == unit || other == owner || other.Team == owner.Team) continue;
+                    if (other == unit || other == unitPartner || other == owner || other.Team == owner.Team) continue;
                     if (!other.IsTargetable || other.Kind == UnitKind.Ward || other.IsComboProtected || other.IsProtected) continue;
-                    // Units already riding together in the same sweeping bowling knockback do not re-collide with one another.
+                    // Units already riding together in the same sweeping bowling knockback (or their shared-health partner) do not re-collide.
                     if (k.SweepEnemies && other.Knockback is KnockbackState okb && okb.ClockOwnerId == k.ClockOwnerId && okb.SweepEnemies) continue;
+                    if (k.SweepEnemies && GetSharedHealthPartner(other) is Unit otherPartner
+                        && otherPartner.Knockback is KnockbackState pkb && pkb.ClockOwnerId == k.ClockOwnerId && pkb.SweepEnemies)
+                        continue;
                     var toOther = other.Position - prevPos;
                     // Only collide with targets ahead along knockback direction (never units standing behind prevPos).
                     if (Vector2.Dot(toOther, moveDelta) <= 0f) continue;
@@ -863,8 +868,12 @@ namespace Fbt.Core
                     unit.Position = Nav != null && Nav.IsLoaded ? SettleOnNav(desired) : desired;
                     unit.Knockback = null;
                     SettleUnit(unit);
-                    using (BeginAbilityDamageScope(owner, k.SourceAbilityIndex))
-                        sourceAbility.OnKnockbackPropHit(this, owner, unit, hitPropId);
+                    if (!k.SuppressImpactCallback)
+                    {
+                        SuppressSharedPartnerKnockbackImpact(unit, k);
+                        using (BeginAbilityDamageScope(owner, k.SourceAbilityIndex))
+                            sourceAbility.OnKnockbackPropHit(this, owner, unit, hitPropId);
+                    }
                     return;
                 }
             }
@@ -877,6 +886,17 @@ namespace Fbt.Core
                         ? SettleOnNav(unit.Position, k.StartZone, k.StartComponent)
                         : SettleOnNav(unit.Position);
                 SettleUnit(unit);
+            }
+        }
+
+        void SuppressSharedPartnerKnockbackImpact(Unit unit, KnockbackState k)
+        {
+            if (GetSharedHealthPartner(unit) is Unit partner
+                && partner.Knockback is KnockbackState pkb
+                && pkb.ClockOwnerId == k.ClockOwnerId
+                && pkb.SourceAbilityIndex == k.SourceAbilityIndex)
+            {
+                pkb.SuppressImpactCallback = true;
             }
         }
 

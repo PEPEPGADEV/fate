@@ -291,6 +291,9 @@ namespace Fbt.Core
             if (sim.IsCounterBlocked(caster, target)) return;
             if (!CanHitTremorTarget(sim, caster, target, isDirect: true, allowFriendly)) return;
 
+            if (!sim.TryClaimSharedPairDebuff(target, caster, Simulation.SharedDebuffTagTremor, out var host))
+                return;
+
             var passive = Of(caster);
             float duration = passive != null ? passive.TremorDuration : 9f;
             int maxStacks = passive != null ? passive.MaxTremorStacks : 10;
@@ -302,7 +305,7 @@ namespace Fbt.Core
                 | (hasWaspsting ? TremorFlavor.Reverb : TremorFlavor.None);
             float reverbAmp = hasWaspsting ? (passive?.WaspstingDamageAmpPerStack ?? VespaTalents.WaspstingDamageAmpPerStack) : 0f;
 
-            var existing = TremorModifier.Of(target);
+            var existing = TremorModifier.Of(host);
             if (existing != null)
             {
                 existing.Caster = caster;
@@ -317,9 +320,9 @@ namespace Fbt.Core
             }
             else
             {
-                target.modifiers.Add(new TremorModifier
+                host.modifiers.Add(new TremorModifier
                 {
-                    Parent = target,
+                    Parent = host,
                     Caster = caster,
                     Remaining = duration,
                     Stacks = Math.Min(maxStacks, stacks),
@@ -343,6 +346,7 @@ namespace Fbt.Core
                 || !CanHitTremorTarget(sim, caster, target, isDirect: true, allowFriendly))
                 return;
             if (sim.IsCounterBlocked(caster, target)) return;
+            if (!sim.TryClaimSharedPairDebuff(target, caster, Simulation.SharedDebuffTagBleed, out var host)) return;
 
             var passive = Of(caster);
             float duration = passive != null ? passive.BleedDuration : DefaultBleedDuration;
@@ -350,7 +354,7 @@ namespace Fbt.Core
             float agiMult = passive != null ? passive.BleedAgiMultiplier : DefaultBleedAgiMultiplier;
             int stackDecay = passive != null ? passive.BleedStackDecay : DefaultBleedStackDecay;
 
-            var existing = VespaBleedModifier.Of(target);
+            var existing = VespaBleedModifier.Of(host);
             if (existing != null)
             {
                 existing.Caster = caster;
@@ -363,9 +367,9 @@ namespace Fbt.Core
                 return;
             }
 
-            target.modifiers.Add(new VespaBleedModifier
+            host.modifiers.Add(new VespaBleedModifier
             {
-                Parent = target,
+                Parent = host,
                 Caster = caster,
                 Remaining = duration,
                 Stacks = Math.Min(maxStacks, stacks),
@@ -399,11 +403,12 @@ namespace Fbt.Core
                 remainingFlavors &= ~TremorFlavor.Reverb;
                 float statPerStack = WaspstingStatReductionPerStack;
                 float debuffDur = WaspstingStatDebuffDuration;
-                if (statPerStack > 0f && debuffDur > 0f)
+                var debuffHost = sim.HealthPoolUnit(target);
+                if (statPerStack > 0f && debuffDur > 0f && debuffHost != null && debuffHost.IsAlive)
                 {
-                    target.modifiers.Add(new TremorReverbDebuffModifier
+                    debuffHost.modifiers.Add(new TremorReverbDebuffModifier
                     {
-                        Parent = target,
+                        Parent = debuffHost,
                         Caster = owner,
                         Remaining = debuffDur,
                         Stacks = stacks,
@@ -417,7 +422,7 @@ namespace Fbt.Core
         internal static float TriggerTremorBurst(Simulation sim, Unit caster, Unit target, bool allowFriendly = false)
         {
             if (!sim.IsAuthority || !CanHitTremorTarget(sim, caster, target, isDirect: false, allowFriendly)) return 0f;
-            var tremor = TremorModifier.Of(target);
+            var tremor = TremorModifier.Of(sim.HealthPoolUnit(target));
             if (tremor == null || tremor.Stacks <= 0) return 0f;
 
             float stun = sim.DetonateTremorBurst(caster, target, allowFriendly, forceScorch: false, maxStunDuration: 0f, out _);

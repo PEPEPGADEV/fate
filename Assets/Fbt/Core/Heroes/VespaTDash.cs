@@ -467,14 +467,14 @@ namespace Fbt.Core
         protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target)
         {
             if (Primary == null) return 0f;
-            float mult = Primary.ResolveReturnHitMultiplier(caster, target, out _);
+            float mult = Primary.ResolveReturnHitMultiplier(sim, caster, target, out _);
             return sim.EstimateHitDamage(caster, target, caster.Agility * mult, magical: true);
         }
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
             if (Primary == null) return;
-            float mult = Primary.ResolveReturnHitMultiplier(caster, target, out int tremorToApply);
+            float mult = Primary.ResolveReturnHitMultiplier(sim, caster, target, out int tremorToApply);
             float raw = caster.Agility * mult;
             float dealt = sim.ApplyMagicalDamage(caster, target, raw);
             if (sim.WasHitCountered(caster, target, dealt)) return;

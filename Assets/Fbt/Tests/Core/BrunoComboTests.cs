@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using NUnit.Framework;
 
@@ -107,6 +108,11 @@ namespace Fbt.Core.Tests
 
             int gIndex = Loadouts.Slots(Loadouts.Bruno)[7];
             var combo = BrunoCombo.Of(bruno);
+            Assert.IsTrue(combo.IsLocked(sim, bruno), "Bruno G combo must be locked without BrunoRelic in rounds mode");
+            Assert.IsFalse(sim.Apply(bruno, Order.Cast(gIndex, new Vector2(800f, 0f))), "Bruno G combo must not cast without BrunoRelic in rounds mode");
+
+            Assert.IsTrue(sim.GiveHeroRelic(bruno), "GiveHeroRelic must grant ItemId.BrunoRelic");
+            Assert.IsFalse(combo.IsLocked(sim, bruno), "BrunoRelic must unlock Bruno G combo in rounds mode");
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(gIndex, new Vector2(800f, 0f))));
 
             bool sawDash = false;
@@ -346,6 +352,249 @@ namespace Fbt.Core.Tests
 
             StepSeconds(sim, 2.5f);
             Assert.AreEqual(BrunoComboStage.None, combo.Stage, "Slowed whiffed Stand dash must still finish cleanly");
+        }
+
+        [Test]
+        public void BrunoRelic_IsSoulbound_GrantsTalentCurrency_AndRoundTripsInSnapshot()
+        {
+            Assert.AreEqual(ItemId.BrunoRelic, ItemCatalog.RelicForHero(Loadouts.Bruno));
+            Assert.IsTrue(ItemCatalog.IsRelic(ItemId.BrunoRelic));
+            Assert.IsTrue(ItemCatalog.GrantsTalentCurrencyOnAcquire(ItemId.BrunoRelic));
+            Assert.AreEqual(ItemCatalog.RelicCost, ItemCatalog.Cost(ItemId.BrunoRelic));
+            Assert.IsFalse(ItemCatalog.IsSellable(ItemId.BrunoRelic));
+            Assert.IsFalse(ItemCatalog.IsDroppable(ItemId.BrunoRelic));
+            Assert.IsFalse(ItemCatalog.IsShareable(ItemId.BrunoRelic));
+
+            var sim = new Simulation();
+            sim.Rounds.Enabled = true;
+            var bruno = sim.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Bruno);
+
+            Assert.IsTrue(sim.GiveHeroRelic(bruno));
+            Assert.IsTrue(bruno.HasItem(ItemId.BrunoRelic));
+            Assert.AreEqual(1, bruno.YellowTalentCurrency);
+            Assert.AreEqual(1, bruno.RedTalentCurrency);
+            Assert.IsFalse(sim.GiveHeroRelic(bruno), "Duplicate relic grant must be rejected");
+
+            byte[] bytes;
+            using (var ms = new MemoryStream())
+            using (var bw = new BinaryWriter(ms))
+            {
+                sim.WriteState(bw);
+                bytes = ms.ToArray();
+            }
+
+            var mirror = new Simulation(isAuthority: false);
+            using (var ms = new MemoryStream(bytes))
+            using (var br = new BinaryReader(ms))
+                mirror.ReadState(br);
+
+            var mirrorBruno = mirror.GetUnit(bruno.Id);
+            Assert.IsNotNull(mirrorBruno);
+            Assert.IsTrue(mirrorBruno.HasItem(ItemId.BrunoRelic), "ItemId.BrunoRelic must round-trip cleanly in snapshots");
+        }
+
+        [Test]
+        public void BrunoRelic_FullLifecycle_ShopTalentsComboRoundResetZelretchShiroAndSwap()
+        {
+            var sim = new Simulation();
+            var bruno = sim.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Bruno);
+            var ally = sim.Spawn(0, new Vector2(120f, 0f), 2000f, 330f, Loadouts.Ikki);
+            var enemy = sim.Spawn(1, new Vector2(4000f, 0f), 4000f, 330f, Loadouts.MetalBat);
+            var rin = sim.SpawnMaster(bruno, Loadouts.Rin);
+            sim.StartMatch(Vector2.Zero, new Vector2(4000f, 0f), buyTime: 0f);
+
+            int gIndex = Loadouts.Slots(Loadouts.Bruno)[7];
+            var combo = BrunoCombo.Of(bruno);
+            Assert.IsNotNull(combo);
+
+            // 1. Without BrunoRelic in rounds mode: G is locked and cast is rejected (even under WTF).
+            Assert.IsTrue(combo.IsLocked(sim, bruno), "G must be locked without BrunoRelic in rounds mode");
+            Assert.IsFalse(sim.Apply(bruno, Order.Cast(gIndex, new Vector2(400f, 0f))));
+            sim.Wtf = true;
+            Assert.IsTrue(combo.IsLocked(sim, bruno), "G must stay locked without BrunoRelic even under WTF");
+            Assert.IsFalse(sim.Apply(bruno, Order.Cast(gIndex, new Vector2(400f, 0f))));
+            sim.Wtf = false;
+
+            // 2. Base shop rules: blocked outside base, blocked with <10000 g, succeeds at base with 10000 g.
+            bruno.Position = new Vector2(1400f, 0f);
+            bruno.Gold = ItemCatalog.RelicCost + 5000;
+            Assert.IsFalse(sim.BuyHeroRelic(bruno), "Relic cannot be bought outside Base Shop");
+
+            bruno.Position = Vector2.Zero;
+            bruno.Gold = ItemCatalog.RelicCost - 1;
+            Assert.IsFalse(sim.BuyHeroRelic(bruno), "Relic cannot be bought with insufficient gold");
+
+            bruno.Gold = ItemCatalog.RelicCost + 500;
+            Assert.AreEqual(0, bruno.WhiteTalentCurrency);
+            Assert.AreEqual(0, bruno.YellowTalentCurrency);
+            Assert.AreEqual(0, bruno.RedTalentCurrency);
+
+            Assert.IsTrue(sim.BuyHeroRelic(bruno), "Relic purchase at Base Shop must succeed");
+            Assert.AreEqual(500, bruno.Gold);
+            Assert.IsTrue(bruno.HasItem(ItemId.BrunoRelic));
+            Assert.IsFalse(combo.IsLocked(sim, bruno), "BrunoRelic must unlock G");
+            Assert.AreEqual(0, bruno.WhiteTalentCurrency);
+            Assert.AreEqual(1, bruno.YellowTalentCurrency, "BrunoRelic must grant +1 Yellow talent currency");
+            Assert.AreEqual(1, bruno.RedTalentCurrency, "BrunoRelic must grant +1 Red talent currency");
+            Assert.IsTrue(sim.Events.Any(ev => ev.UnitId == bruno.Id
+                && ev.Kind == SimEventKind.RelicAcquired && ev.AbilityIndex == (int)ItemId.BrunoRelic),
+                "Buying BrunoRelic must emit RelicAcquired");
+
+            // 3. Duplicate purchase / F10 grant / sell / discard / teammate transfer are all rejected.
+            bruno.Gold = 25000;
+            Assert.IsFalse(sim.BuyHeroRelic(bruno), "Cannot buy duplicate BrunoRelic");
+            Assert.IsFalse(sim.GiveHeroRelic(bruno), "Cannot F10-grant duplicate BrunoRelic");
+            int relicSlot = bruno.FindItemSlot(ItemId.BrunoRelic);
+            Assert.GreaterOrEqual(relicSlot, 0);
+            Assert.AreEqual(0, sim.GetSellRefund(bruno, relicSlot));
+            Assert.IsFalse(sim.SellItem(bruno, relicSlot));
+            Assert.IsFalse(sim.DiscardItem(bruno, relicSlot));
+            Assert.IsFalse(sim.TransferItem(bruno, relicSlot, ally), "BrunoRelic must not be transferable to teammates");
+            Assert.IsTrue(bruno.HasItem(ItemId.BrunoRelic));
+
+            // 4. Talent currency granted by BrunoRelic unlocks Bruno Yellow + Red talents (and Red capstones remain mutually exclusive).
+            Assert.IsTrue(sim.UnlockTalent(bruno, BrunoTalents.AreYouPrepared));
+            Assert.IsTrue(sim.UnlockTalent(bruno, BrunoTalents.OldOpezdalMemories));
+            Assert.AreEqual(0, bruno.YellowTalentCurrency);
+            Assert.AreEqual(0, bruno.RedTalentCurrency);
+            Assert.IsTrue(bruno.HasTalent(BrunoTalents.AreYouPrepared));
+            Assert.IsTrue(bruno.HasTalent(BrunoTalents.OldOpezdalMemories));
+            Assert.IsTrue(TalentCatalog.IsExcluded(Loadouts.Bruno, bruno.TalentMask, BrunoTalents.RandomBullshitGo));
+
+            // 5. Casting G with BrunoRelic lands on enemy, spends round usage + cooldown, and blocks second cast in same round.
+            enemy.Position = new Vector2(360f, 0f);
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(gIndex, enemy.Position)));
+            StepSeconds(sim, 0.55f);
+            Assert.AreEqual(BrunoComboStage.StandRush, combo.Stage);
+            Assert.IsTrue(combo.UsedThisRound, "Landing Bruno G in rounds mode must spend round usage");
+            Assert.Greater(combo.CooldownRemaining, 100f);
+
+            // Let full combo complete cleanly.
+            StepSeconds(sim, 11.5f);
+            Assert.AreEqual(BrunoComboStage.None, combo.Stage);
+            Assert.IsTrue(combo.IsExhausted(sim, bruno), "Completed G must report IsExhausted in rounds mode");
+            Assert.IsFalse(sim.Apply(bruno, Order.Cast(gIndex, enemy.Position)), "Exhausted G cannot cast again in the same round");
+
+            // 6. Base Rin Zelretch does NOT reset G cooldown or UsedThisRound; Upgraded Rin Zelretch DOES reset both.
+            int zelretchSlot = bruno.FindItemSlot(ItemId.ZelretchSword);
+            Assert.GreaterOrEqual(zelretchSlot, 0);
+            Assert.IsTrue(sim.Apply(bruno, Order.UseItem(zelretchSlot)));
+            sim.Step();
+            Assert.IsTrue(combo.UsedThisRound, "Base Rin Zelretch must not reset Bruno G UsedThisRound");
+            Assert.Greater(combo.CooldownRemaining, 100f, "Base Rin Zelretch must not reset Bruno G cooldown");
+
+            rin.MasterUpgraded = true;
+            bruno.inventory[zelretchSlot].CooldownRemaining = 0f;
+            bruno.ClearItemCooldowns();
+            Assert.IsTrue(sim.Apply(bruno, Order.UseItem(zelretchSlot)));
+            sim.Step();
+            Assert.IsFalse(combo.UsedThisRound, "Upgraded Rin Zelretch must reset Bruno G UsedThisRound");
+            Assert.AreEqual(0f, combo.CooldownRemaining, 1e-4f, "Upgraded Rin Zelretch must reset Bruno G cooldown");
+
+            // 7. Re-mark UsedThisRound and transition to next round: relic & talents persist, UsedThisRound resets (CD persists across rounds by design).
+            combo.UsedThisRound = true;
+            combo.CooldownRemaining = 200f;
+            sim.EndRound(0);
+            sim.StartRound();
+            Assert.GreaterOrEqual(sim.Rounds.RoundNumber, 2, "Match must advance to Round 2");
+            Assert.IsTrue(bruno.HasItem(ItemId.BrunoRelic), "BrunoRelic must persist across rounds");
+            Assert.IsFalse(combo.UsedThisRound, "Round transition must reset Bruno G UsedThisRound");
+            Assert.AreEqual(200f, combo.CooldownRemaining, 1e-4f, "Combo cooldown persists across rounds");
+            Assert.IsTrue(bruno.HasTalent(BrunoTalents.AreYouPrepared));
+            Assert.IsTrue(bruno.HasTalent(BrunoTalents.OldOpezdalMemories));
+
+            // 8. Loadout swap cleanly converts BrunoRelic <-> IkkiRelic.
+            sim.SetHeroLoadout(bruno, Loadouts.Ikki);
+            Assert.IsTrue(bruno.HasItem(ItemId.IkkiRelic));
+            Assert.IsFalse(bruno.HasItem(ItemId.BrunoRelic));
+            sim.SetHeroLoadout(bruno, Loadouts.Bruno);
+            Assert.IsTrue(bruno.HasItem(ItemId.BrunoRelic));
+            Assert.IsFalse(bruno.HasItem(ItemId.IkkiRelic));
+        }
+
+        [Test]
+        public void BrunoRelic_MasterShiroProjection_GrantsRelicTalentsUnlocksCombo_AndRoundTripsProgress()
+        {
+            var sim = new Simulation();
+            var bruno = sim.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Bruno);
+            var shiro = sim.SpawnMaster(bruno, Loadouts.Shiro);
+            var enemy = sim.Spawn(1, new Vector2(4000f, 0f), 2000f, 330f, Loadouts.Ikki);
+            sim.StartMatch(Vector2.Zero, new Vector2(4000f, 0f), buyTime: 0f);
+
+            var proj = ShiroProjection.Of(shiro);
+            Assert.IsNotNull(proj);
+            int rSlot = -1;
+            for (int i = 0; i < shiro.Abilities.Count; i++)
+                if (shiro.Abilities[i] is MasterProvisionPassive) { rSlot = i; break; }
+            Assert.GreaterOrEqual(rSlot, 0);
+
+            // Advance to Round 6 so Shirou reaches 3 effective max seals (Stages 2 & 3 -> slot R becomes ShiroProjection).
+            for (int r = 2; r <= 6; r++)
+            {
+                sim.EndRound(-1);
+                sim.StartRound();
+            }
+            Assert.AreEqual(3, shiro.MasterMaxMana);
+            Assert.IsTrue(proj.IsUnlocked(shiro));
+            Assert.AreSame(proj, sim.ActiveForm(shiro, rSlot));
+
+            Assert.IsTrue(proj.IsProjectableItem(bruno, ItemId.BrunoRelic), "Shirou must project BrunoRelic for Bruno");
+            Assert.IsFalse(proj.IsProjectableItem(bruno, ItemId.IkkiRelic), "Shirou must not project another hero's relic for Bruno");
+            Assert.IsFalse(proj.IsProjectableItem(enemy, ItemId.BrunoRelic), "Shirou must not project BrunoRelic for Ikki");
+            Assert.AreEqual(proj.CostInSeals(ItemId.IkkiRelic, shiro), proj.CostInSeals(ItemId.BrunoRelic, shiro),
+                "BrunoRelic seal cost must match other hero relics");
+
+            int totalSeals = proj.CostInSeals(ItemId.BrunoRelic, shiro);
+            Assert.Greater(totalSeals, 2);
+
+            // Infuse partial progress (2 seals) and verify snapshot round-trip of projection progress for BrunoRelic (ID 37).
+            int freeAtStart = proj.FreeProjections;
+            int firstInfuse = System.Math.Max(2, freeAtStart);
+            shiro.MasterMana = firstInfuse - freeAtStart;
+            Assert.IsTrue(sim.Apply(bruno, Order.CastLine(rSlot, default, (int)ItemId.BrunoRelic).WithMaster(true)));
+            StepSeconds(sim, firstInfuse + 0.3f);
+            Assert.AreEqual(firstInfuse, proj.GetProgress(ItemId.BrunoRelic));
+
+            byte[] snap;
+            using (var ms = new MemoryStream())
+            using (var bw = new BinaryWriter(ms))
+            {
+                sim.WriteState(bw);
+                snap = ms.ToArray();
+            }
+            var mirror = new Simulation(isAuthority: false);
+            using (var ms = new MemoryStream(snap))
+            using (var br = new BinaryReader(ms))
+                mirror.ReadState(br);
+            var mirrorShiro = mirror.GetUnit(shiro.Id);
+            Assert.AreEqual(firstInfuse, ShiroProjection.Of(mirrorShiro).GetProgress(ItemId.BrunoRelic),
+                "Partial Shirou projection progress for BrunoRelic must survive snapshot round-trip");
+
+            // Infuse remaining seals to complete projection -> grants BrunoRelic + talent currency + unlocks G.
+            int yellowBefore = bruno.YellowTalentCurrency;
+            int redBefore = bruno.RedTalentCurrency;
+            int remaining = totalSeals - firstInfuse;
+            shiro.MasterMana = remaining;
+            Assert.IsTrue(sim.Apply(bruno, Order.CastLine(rSlot, default, (int)ItemId.BrunoRelic).WithMaster(true)));
+            StepSeconds(sim, remaining + 0.5f);
+
+            int slot = bruno.FindItemSlot(ItemId.BrunoRelic);
+            Assert.GreaterOrEqual(slot, 0, "Completed Shirou projection must grant BrunoRelic");
+            Assert.IsTrue(bruno.Inventory[slot].Projected);
+            Assert.AreEqual(yellowBefore + 1, bruno.YellowTalentCurrency, "Projected BrunoRelic must grant +1 Yellow talent currency");
+            Assert.AreEqual(redBefore + 1, bruno.RedTalentCurrency, "Projected BrunoRelic must grant +1 Red talent currency");
+            Assert.IsFalse(BrunoCombo.Of(bruno).IsLocked(sim, bruno), "Projected BrunoRelic must unlock Bruno G");
+            Assert.IsTrue(sim.Events.Any(ev => ev.UnitId == bruno.Id
+                && ev.Kind == SimEventKind.RelicAcquired && ev.AbilityIndex == (int)ItemId.BrunoRelic));
+
+            // After receiving projected relic: neither shop buy nor second projection can duplicate it or talent points.
+            bruno.Gold = 25000;
+            Assert.IsFalse(sim.BuyHeroRelic(bruno), "Cannot buy shop relic after receiving projected BrunoRelic");
+            shiro.MasterMana = totalSeals;
+            Assert.IsFalse(sim.Apply(bruno, Order.CastLine(rSlot, default, (int)ItemId.BrunoRelic).WithMaster(true)),
+                "Cannot start a second Shirou projection of BrunoRelic once owned");
+            Assert.AreEqual(yellowBefore + 1, bruno.YellowTalentCurrency);
+            Assert.AreEqual(redBefore + 1, bruno.RedTalentCurrency);
         }
     }
 }

@@ -912,7 +912,7 @@ namespace Fbt.View
             UpdateOverlays(world, commandHero, controlled, slots, GameSettings.Current, mousePos, overWorld, worldInput, point);
         }
 
-        bool TryInteractGroundZone(Simulation world, Unit unit, System.Numerics.Vector2 point, Vector2 mousePos, bool fromAttackMove)
+        bool TryInteractGroundZone(Simulation world, Unit unit, System.Numerics.Vector2 point, Vector2 mousePos, bool fromAttackMove, bool allowAllyAttackMoveFallback = false)
         {
             if (unit == null) return false;
             System.Span<System.Numerics.Vector4> zones = stackalloc System.Numerics.Vector4[8];
@@ -925,45 +925,48 @@ namespace Fbt.View
             float best3DDist = float.MaxValue;
             System.Numerics.Vector2 best3DPoint = default;
 
-            for (int i = 0; i < unit.Abilities.Count; i++)
+            if (!allowAllyAttackMoveFallback)
             {
-                if (!(unit.Abilities[i] is IGroundZoneInteractAbility zone))
-                    continue;
-                bool wantsAttackMove = zone.UsesUserInteractSetting(unit)
-                    ? useAttackClickSetting
-                    : zone.UsesAttackMoveInteract(unit);
-                if (wantsAttackMove != fromAttackMove)
-                    continue;
-                if (zone.MatchesInteractiveZone(unit, point))
+                for (int i = 0; i < unit.Abilities.Count; i++)
                 {
-                    float dSq = zone.InteractiveZoneDistanceSq(unit, point);
-                    if (!hit2D || dSq < best2DDistSq)
+                    if (!(unit.Abilities[i] is IGroundZoneInteractAbility zone))
+                        continue;
+                    bool wantsAttackMove = zone.UsesUserInteractSetting(unit)
+                        ? useAttackClickSetting
+                        : zone.UsesAttackMoveInteract(unit);
+                    if (wantsAttackMove != fromAttackMove)
+                        continue;
+                    if (zone.MatchesInteractiveZone(unit, point))
                     {
-                        hit2D = true;
-                        best2DDistSq = dSq;
-                    }
-                    continue;
-                }
-                if (!hit2D && camRay.HasValue)
-                {
-                    int zoneCount = zone.GetInteractiveZones(unit, zones);
-                    for (int z = 0; z < zoneCount; z++)
-                    {
-                        var zv = zones[z];
-                        var zSim = new System.Numerics.Vector2(zv.X, zv.Y);
-                        var zWorld = WorldScale.ToWorld(zSim) + Vector3.up * (zv.Z * WorldScale.MetersPerUnit);
-                        float radM = zv.W * WorldScale.MetersPerUnit;
-                        if (RayIntersectsSphere(camRay.Value.origin, camRay.Value.direction, zWorld, radM * radM, out float d) && d < best3DDist)
+                        float dSq = zone.InteractiveZoneDistanceSq(unit, point);
+                        if (!hit2D || dSq < best2DDistSq)
                         {
-                            best3DDist = d;
-                            best3DPoint = zSim;
-                            hit3D = true;
+                            hit2D = true;
+                            best2DDistSq = dSq;
+                        }
+                        continue;
+                    }
+                    if (!hit2D && camRay.HasValue)
+                    {
+                        int zoneCount = zone.GetInteractiveZones(unit, zones);
+                        for (int z = 0; z < zoneCount; z++)
+                        {
+                            var zv = zones[z];
+                            var zSim = new System.Numerics.Vector2(zv.X, zv.Y);
+                            var zWorld = WorldScale.ToWorld(zSim) + Vector3.up * (zv.Z * WorldScale.MetersPerUnit);
+                            float radM = zv.W * WorldScale.MetersPerUnit;
+                            if (RayIntersectsSphere(camRay.Value.origin, camRay.Value.direction, zWorld, radM * radM, out float d) && d < best3DDist)
+                            {
+                                best3DDist = d;
+                                best3DPoint = zSim;
+                                hit3D = true;
+                            }
                         }
                     }
                 }
             }
 
-            if (!hit2D && !hit3D && world != null && useAttackClickSetting == fromAttackMove)
+            if (!hit2D && !hit3D && world != null)
             {
                 var units = world.Units;
                 for (int u = 0; u < units.Count; u++)
@@ -973,6 +976,12 @@ namespace Fbt.View
                     for (int a = 0; a < owner.Abilities.Count; a++)
                     {
                         if (!(owner.Abilities[a] is IAllyGroundZoneInteractAbility allyZone) || !allyZone.CanAllyInteract(world, owner, unit))
+                            continue;
+                        bool wantsAttackMove = allyZone.UsesUserInteractSettingForAlly(owner) && useAttackClickSetting;
+                        bool allowHere = allowAllyAttackMoveFallback
+                            ? (fromAttackMove && !wantsAttackMove && allyZone.AcceptsAllyAttackMoveFallback(owner))
+                            : (wantsAttackMove == fromAttackMove);
+                        if (!allowHere)
                             continue;
                         float dSq = allyZone.AllyInteractiveZoneDistanceSq(world, owner, unit, point);
                         if (dSq < best2DDistSq)

@@ -18,7 +18,7 @@ namespace Fbt.Core
         public const int LeaderResolve = 4;
         /// <summary>White 6 — Несокрушимый барьер: D barrier +10% Max HP (25% -&gt; 35%), +3%/s barrier regen (6% -&gt; 9%/s).</summary>
         public const int SteadfastBarrier = 5;
-        /// <summary>White 7 — Глубокий карман: F +1 max portal (3 -&gt; 4), +400 link range (2000 -&gt; 2400), +0.35× AGI F→W and F→E damage.</summary>
+        /// <summary>White 7 — Глубокий карман: F +1 max portal &amp; +1 cast charge (3 -&gt; 4), +400 link range (2000 -&gt; 2400), +0.35× AGI F→W and F→E damage.</summary>
         public const int DeepPocket = 6;
         /// <summary>White 8 — Ари-Ари!: R +15% damage; T and Arrivederci +150 airborne search radius and +0.40× AGI slam/finisher damage.</summary>
         public const int RelentlessAri = 7;

@@ -708,7 +708,7 @@ namespace Fbt.View
             var kb = Keyboard.current;
             var mouse = Mouse.current;
             var settings = GameSettings.Current;
-            if (kb != null && kb.escapeKey.wasPressedThisFrame)
+            if (kb != null && kb.escapeKey.wasPressedThisFrame && !StartupIntroVideo.IsPlaying)
             {
                 if (pingController?.CancelGesture() == true) { }
                 else if (blackMarket?.IsOpen == true) blackMarket.Close();

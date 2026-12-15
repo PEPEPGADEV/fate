@@ -273,9 +273,13 @@ namespace Fbt.View
             ShakeSeconds = 0.08f,
             RejectReason = (sim, hero, caster, ability) =>
             {
-                if (ability is Core.BrunoD bd && (bd.Phase == BrunoZipperPhase.Hidden
-                    || (BrunoTalents.HasZipperMine(hero) && bd.HasAnyZipperMineTarget(sim, hero))))
-                    return null;
+                if (ability is Core.BrunoD bd)
+                {
+                    if (bd.Charges <= 0) return "НЕТ ЗАРЯДОВ";
+                    if (bd.Phase == BrunoZipperPhase.Hidden
+                        || (BrunoTalents.HasZipperMine(hero) && bd.HasAnyZipperMineTarget(sim, hero)))
+                        return null;
+                }
                 return BrunoStandController.Of(hero)?.IsStandStunned(sim) == true ? "СТЕНД ОГЛУШЁН" : null;
             },
             DescribeWithUnit = (a, u) =>
@@ -284,16 +288,27 @@ namespace Fbt.View
                 float effRange = d.EffectiveCastRange(u);
                 float effHide = d.EffectiveMaxHideDuration(u);
                 int maxZippers = d.EffectiveMaxZippers(u);
+                int maxCastCharges = d.EffectiveMaxCharges(u);
+                float restoreTime = d.EffectiveChargeRestoreTime(u);
                 float linkRange = d.EffectiveLinkMaxRange(u);
-                int maxCharges = d.MaxEnterCharges(u);
+                int maxEnterCharges = d.MaxEnterCharges(u);
+                string castChargesVal = u != null && d.Charges < maxCastCharges
+                    ? $"{DescriptionBlocks.Val($"{d.Charges}/{maxCastCharges}")} {DescriptionBlocks.Muted($"· восстановление {DescriptionBlocks.Sec(restoreTime, "0.#")} (след. {DescriptionBlocks.Sec(d.ChargeRestoreRemaining, "0.0")})")}"
+                    : (u != null
+                        ? $"{DescriptionBlocks.Val($"{d.Charges}/{maxCastCharges}")} {DescriptionBlocks.Muted($"· восстановление {DescriptionBlocks.Sec(restoreTime, "0.#")}")}"
+                        : $"{DescriptionBlocks.Val(maxCastCharges.ToString())} {DescriptionBlocks.Muted($"· восстановление {DescriptionBlocks.Sec(restoreTime, "0.#")} (равно лимиту порталов)")}");
+                string openPortalNote = u != null && d.PortalCount > 0
+                    ? $"(открыто {d.PortalCount}/{maxZippers} · новая сверх лимита закрывает самую старую)"
+                    : "(новая сверх лимита закрывает самую старую)";
                 var b = DescriptionBlocks.Create()
                     .Summary("Стенд Sticky Fingers наносит удар по земле или стене, открывая в поверхности молнию. Нажатие ПКМ по открытой молнии (либо A-клик, если включено в настройках) заставляет Бруно подойти к ней и залезть внутрь карманного измерения.")
-                    .Stat("Открытие молнии", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(effRange, "0"))} · одновременно до {DescriptionBlocks.Val(maxZippers.ToString())} {DescriptionBlocks.Muted("(новая сверх лимита закрывает самую старую)")}")
+                    .Stat("Заряды", castChargesVal)
+                    .Stat("Открытие молнии", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(effRange, "0"))} · одновременно до {DescriptionBlocks.Val(maxZippers.ToString())} {DescriptionBlocks.Muted(openPortalNote)}")
                     .Stat("Связь порталов", $"максимальная дистанция {DescriptionBlocks.Val(DescriptionBlocks.Num(linkRange, "0"))} {DescriptionBlocks.Muted("(при выборе позиции видны радиусы связи других порталов; без связи — крестик)")}")
-                    .Stat("Укрытие в молнии", $"вход {DescriptionBlocks.Sec(d.EnterDuration, "0.##")} · до {DescriptionBlocks.Guard(DescriptionBlocks.Sec(effHide, "0.#"))} внутри · заряды входа {DescriptionBlocks.Val(maxCharges.ToString())} · перезарядка {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.ReenterCooldown, "0.#"))}")
+                    .Stat("Укрытие в молнии", $"вход {DescriptionBlocks.Sec(d.EnterDuration, "0.##")} · до {DescriptionBlocks.Guard(DescriptionBlocks.Sec(effHide, "0.#"))} внутри · заряды входа {DescriptionBlocks.Val(maxEnterCharges.ToString())} · перезарядка {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.ReenterCooldown, "0.#"))}")
                     .Note("Внутри молнии курсор выбирает ближайший связанный портал для выхода, а на панели открываются 3 варианта: Q — просто вылезти, W — вылезти с апперкотом Sticky Fingers, E — захват Sticky Fingers и утягивание врага обратно в портал входа.");
                 if (BrunoTalents.HasDeepPocket(u))
-                    b.Talent("white", "ГЛУБОКИЙ КАРМАН", $"+{BrunoTalents.DeepPocketBonusPortals} макс. портал, дальность связи +{DescriptionBlocks.Num(BrunoTalents.DeepPocketLinkRangeBonus, "0")}, урон выходов F → W и F → E +{DescriptionBlocks.Num(BrunoTalents.DeepPocketExitDamageAgiBonus, "0.##")} × ЛОВ.");
+                    b.Talent("white", "ГЛУБОКИЙ КАРМАН", $"+{BrunoTalents.DeepPocketBonusPortals} макс. портал и +{BrunoTalents.DeepPocketBonusPortals} заряд F, дальность связи +{DescriptionBlocks.Num(BrunoTalents.DeepPocketLinkRangeBonus, "0")}, урон выходов F → W и F → E +{DescriptionBlocks.Num(BrunoTalents.DeepPocketExitDamageAgiBonus, "0.##")} × ЛОВ.");
                 if (BrunoTalents.HasOldOpezdalMemories(u))
                     b.Talent("red", "OLD OPEZDAL MEMORIES", $"свободный выход Q / W / E в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(BrunoTalents.OldOpezdalFreeExitRadius, "0"))} от связанных порталов (открывает временный разлом), {DescriptionBlocks.Guard("2 заряда входа")}, {DescriptionBlocks.Guard("+1\u00A0с")} укрытия и защита входа от прерывания оглушением.");
                 if (BrunoTalents.HasRandomBullshitGo(u))
@@ -301,7 +316,7 @@ namespace Fbt.View
                 if (BrunoTalents.HasFreeTaxi(u))
                     b.Talent("yellow", "FREE TAXI", $"союзные герои могут заходить в порталы Бруно с личной перезарядкой {DescriptionBlocks.Val(DescriptionBlocks.Sec(BrunoTalents.FreeTaxiCooldown, "0"))} (до {DescriptionBlocks.Guard(DescriptionBlocks.Sec(BrunoTalents.FreeTaxiHideDuration, "0.#"))} внутри, обычный вход и выход).");
                 if (BrunoTalents.HasZipperMine(u))
-                    b.Talent("yellow", "ZIPPER MINE", $"повторное нажатие F по порталу, на котором стоит враг (с любой дистанции и изнутри портала, уводит F на перезарядку), захлопывает молнию: {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(BrunoTalents.ZipperMineDamageAgiMult, "0.##")} × ЛОВ")} урона и оглушение на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(BrunoTalents.ZipperMineStunDuration, "0.#"))}, безопасно выбрасывая находящихся внутри союзников и Бруно.");
+                    b.Talent("yellow", "ZIPPER MINE", $"повторное нажатие F по порталу, на котором стоит враг (с любой дистанции и изнутри портала, расходует 1 заряд F), захлопывает молнию: {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(BrunoTalents.ZipperMineDamageAgiMult, "0.##")} × ЛОВ")} урона и оглушение на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(BrunoTalents.ZipperMineStunDuration, "0.#"))}, безопасно выбрасывая находящихся внутри союзников и Бруно.");
                 return b.ToString();
             },
         };

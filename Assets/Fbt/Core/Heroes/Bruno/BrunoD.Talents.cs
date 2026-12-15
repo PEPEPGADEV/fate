@@ -75,6 +75,18 @@ namespace Fbt.Core
             while (portalCount > portalLimit)
                 RemovePortalAt(sim, hero, 0);
 
+            int maxCast = EffectiveMaxCharges(hero);
+            float castTotal = EffectiveChargeRestoreTime(hero);
+            lastChargeRestoreTotal = castTotal;
+            if (unlockedNode == BrunoTalents.DeepPocket)
+                Charges = Math.Min(maxCast, Charges + BrunoTalents.DeepPocketBonusPortals);
+            else
+                Charges = Math.Clamp(Charges, 0, maxCast);
+
+            if (Charges >= maxCast) ChargeRestoreRemaining = 0f;
+            else if (ChargeRestoreRemaining <= 0f) ChargeRestoreRemaining = castTotal;
+            else if (ChargeRestoreRemaining > castTotal) ChargeRestoreRemaining = castTotal;
+
             int max = MaxEnterCharges(hero);
             if (unlockedNode == BrunoTalents.OldOpezdalMemories)
             {
@@ -93,11 +105,26 @@ namespace Fbt.Core
 
         public float RefillCharges(Unit caster)
         {
-            int max = MaxEnterCharges(caster);
-            if (EnterCharges >= max && ReenterCooldownRemaining <= 0f) return 0f;
-            float rem = ReenterCooldownRemaining + Math.Max(0, max - EnterCharges - 1) * ReenterCooldown;
-            EnterCharges = max;
+            float rem = 0f;
+
+            int maxCast = EffectiveMaxCharges(caster);
+            float castTotal = EffectiveChargeRestoreTime(caster);
+            lastChargeRestoreTotal = castTotal;
+            int missingCast = Math.Max(0, maxCast - Charges);
+            if (missingCast > 0)
+                rem += (ChargeRestoreRemaining > 0f ? ChargeRestoreRemaining : castTotal)
+                    + Math.Max(0, missingCast - 1) * castTotal;
+            Charges = maxCast;
+            ChargeRestoreRemaining = 0f;
+
+            int maxEnter = MaxEnterCharges(caster);
+            int missingEnter = Math.Max(0, maxEnter - EnterCharges);
+            if (missingEnter > 0)
+                rem += (ReenterCooldownRemaining > 0f ? ReenterCooldownRemaining : ReenterCooldown)
+                    + Math.Max(0, missingEnter - 1) * ReenterCooldown;
+            EnterCharges = maxEnter;
             ReenterCooldownRemaining = 0f;
+
             return rem;
         }
 
@@ -433,15 +460,23 @@ namespace Fbt.Core
 
         // ── Yellow 2: Free taxi (allied heroes use portals on 20 s personal CD) ─
 
-        public bool CanAllyInteract(Simulation sim, Unit owner, Unit ally) =>
-            sim != null && owner != null && owner.IsAlive && portalCount > 0
-            && BrunoTalents.HasFreeTaxi(owner)
-            && ally != null && ally != owner && ally.IsAlive
-            && ally.Kind == UnitKind.Hero && ally.Team == owner.Team
-            && BrunoAllyPortalModifier.Of(ally) == null
-            && BrunoAllyPortalCooldownModifier.Of(ally) == null
-            && !Simulation.IsEffectivelyStunned(ally)
-            && !ally.IsAnchored && !ally.IsHiddenFromMap && !ally.IsHiddenByItem && !ally.IsComboProtected;
+        public bool AcceptsAllyAttackMoveFallback(Unit owner) => BrunoTalents.HasFreeTaxi(owner);
+
+        internal bool MatchesAllyPortalPoint(Vector2 point) => FindClickedPortalIndex(point) >= 0;
+
+        public bool CanAllyInteract(Simulation sim, Unit owner, Unit ally)
+        {
+            if (sim == null || owner == null || !owner.IsAlive || portalCount <= 0 || !BrunoTalents.HasFreeTaxi(owner))
+                return false;
+            if (ally == null || ally == owner || !ally.IsAlive || ally.Kind != UnitKind.Hero || ally.Team != owner.Team)
+                return false;
+            var existing = BrunoAllyPortalModifier.Of(ally);
+            if (existing != null && existing.Phase != BrunoAllyPortalPhase.Approaching)
+                return false;
+            return BrunoAllyPortalCooldownModifier.Of(ally) == null
+                && !Simulation.IsEffectivelyStunned(ally)
+                && !ally.IsAnchored && !ally.IsHiddenFromMap && !ally.IsHiddenByItem && !ally.IsComboProtected;
+        }
 
         public float AllyInteractiveZoneDistanceSq(Simulation sim, Unit owner, Unit ally, Vector2 point)
         {
@@ -484,19 +519,20 @@ namespace Fbt.Core
             ally.ClearPendingCast();
             ally.ClearPendingItem();
 
-            var mod = new BrunoAllyPortalModifier
+            var mod = BrunoAllyPortalModifier.Of(ally);
+            if (mod == null)
             {
-                Parent = ally,
-                Caster = owner,
-                Remaining = 10f,
-                ActivePortalId = portal.Id,
-                SelectedExitPortalId = portal.Id,
-                EntryPosition = portal.Position,
-                EntrySurfacePosition = portal.SurfacePosition,
-                EntryNormal = portal.Normal,
-                EntryIsWall = portal.IsWall,
-            };
-            ally.modifiers.Add(mod);
+                mod = new BrunoAllyPortalModifier { Parent = ally };
+                ally.modifiers.Add(mod);
+            }
+            mod.Caster = owner;
+            mod.Remaining = 10f;
+            mod.ActivePortalId = portal.Id;
+            mod.SelectedExitPortalId = portal.Id;
+            mod.EntryPosition = portal.Position;
+            mod.EntrySurfacePosition = portal.SurfacePosition;
+            mod.EntryNormal = portal.Normal;
+            mod.EntryIsWall = portal.IsWall;
 
             float distSq = Math.Min(
                 Vector2.DistanceSquared(ally.Position, portal.Position),
@@ -667,7 +703,7 @@ namespace Fbt.Core
             handled = false;
             if (sim == null || caster == null || !caster.IsAlive || !BrunoTalents.HasZipperMine(caster))
                 return false;
-            if (!IsReady || Simulation.IsEffectivelyStunned(caster) || caster.IsSilenced)
+            if (!IsReady || Charges <= 0 || Simulation.IsEffectivelyStunned(caster) || caster.IsSilenced)
                 return false;
 
             bool hidden = Phase == BrunoZipperPhase.Hidden;
@@ -700,7 +736,7 @@ namespace Fbt.Core
         void TriggerZipperMine(Simulation sim, Unit caster, int portalIdx)
         {
             var portal = portals[portalIdx];
-            CooldownRemaining = sim.Wtf ? 0f : EffectiveCooldown(caster);
+            SpendCastCharge(sim, caster);
 
             var ejectDir = Simulation.SafeForwardOr(portal.Normal, caster.Facing);
 

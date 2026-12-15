@@ -64,12 +64,6 @@ namespace Fbt.Core
             BrunoStandBarrier.Of(owner)?.HandleDefensePierced(sim, owner, struckOwner: false);
         }
 
-        internal override bool TryInterceptDamage(Simulation sim, Unit owner, Unit source, float incomingAmount)
-        {
-            var hero = sim?.GetHero(owner);
-            return BrunoStandBarrier.Of(hero)?.TryInterceptSameTickShatterPairHit(sim, hero, owner, source, incomingAmount) == true;
-        }
-
         protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target)
         {
             var owner = sim?.GetHero(caster);

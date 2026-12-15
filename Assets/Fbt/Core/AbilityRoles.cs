@@ -430,6 +430,7 @@ namespace Fbt.Core
     public interface IAllyGroundZoneInteractAbility
     {
         bool UsesUserInteractSettingForAlly(Unit owner) => true;
+        bool AcceptsAllyAttackMoveFallback(Unit owner) => false;
         bool CanAllyInteract(Simulation sim, Unit owner, Unit ally);
         float AllyInteractiveZoneDistanceSq(Simulation sim, Unit owner, Unit ally, Vector2 point);
         int GetAllyInteractiveZones(Simulation sim, Unit owner, Unit ally, Span<Vector4> zones);
