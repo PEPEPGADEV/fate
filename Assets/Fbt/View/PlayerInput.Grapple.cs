@@ -333,7 +333,9 @@ namespace Fbt.View
         }
 
         bool TryResolveSurfaceWallHit(
+            Simulation world,
             Unit caster,
+            Ability ability,
             float maxRangeUnits,
             Vector2 mousePos,
             out System.Numerics.Vector2 wallSimPos,
@@ -347,9 +349,11 @@ namespace Fbt.View
             worldNormal = Vector3.up;
             if (caster == null || cam == null || MapWorld.Current == null) return false;
 
-            var casterWorld = views != null && views.Drawn(caster.Id, out _) is Transform tr && tr != null
-                ? tr.position
-                : WorldScale.ToWorld(caster.Position);
+            var casterWorld = ability != null && ability.TryGetRangeOrigin(world, caster, out var customOrigin)
+                ? WorldScale.ToWorld(customOrigin)
+                : (views != null && views.Drawn(caster.Id, out _) is Transform tr && tr != null
+                    ? tr.position
+                    : WorldScale.ToWorld(caster.Position));
             float maxRangeMeters = Mathf.Max(1f, maxRangeUnits * WorldScale.MetersPerUnit);
             var ray = cam.ScreenPointToRay(mousePos);
             if (!MapWorld.Current.TryRayObstacle(ray, casterWorld, maxRangeMeters, out var hit, out var nrm))
@@ -417,8 +421,9 @@ namespace Fbt.View
             bool forMaster)
         {
             float range = surfaceAnchor.SurfaceMaxRange(caster);
+            var active = surfaceAnchor as Ability;
             if (surfaceAnchor.WantsSurfacePreview(caster)
-                && TryResolveSurfaceWallHit(caster, range, mousePos, out var wallSimPos, out float wallAngle, out _, out _))
+                && TryResolveSurfaceWallHit(world, caster, active, range, mousePos, out var wallSimPos, out float wallAngle, out _, out _))
             {
                 QueueCommandOrder(Order.CastVector(abilityIndex, wallSimPos, wallAngle).WithMaster(forMaster));
                 return true;
@@ -450,8 +455,9 @@ namespace Fbt.View
                 ClearSurfacePreview();
                 return;
             }
+            var active = surface as Ability;
             float range = surface.SurfaceMaxRange(caster);
-            if (TryResolveSurfaceWallHit(caster, range, mousePos, out var wallSimPos, out _, out var wallHit, out var wallNrm))
+            if (TryResolveSurfaceWallHit(world, caster, active, range, mousePos, out var wallSimPos, out _, out var wallHit, out var wallNrm))
             {
                 HasSurfacePreview = true;
                 SurfacePreviewWorld = wallHit;
@@ -462,7 +468,9 @@ namespace Fbt.View
             }
             if (worldInput)
             {
-                var origin = caster.Position;
+                var origin = active != null && active.TryGetRangeOrigin(world, caster, out var customOrigin)
+                    ? customOrigin
+                    : caster.Position;
                 var dir = Simulation.SafeDirection(origin, groundPoint, caster.Facing, out double rawDist);
                 float dist = (float)System.Math.Min(rawDist, range);
                 var clamped = dist > 1e-3f ? origin + dir * dist : origin + dir * 120f;

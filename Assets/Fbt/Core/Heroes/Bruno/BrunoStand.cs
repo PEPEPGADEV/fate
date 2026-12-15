@@ -134,7 +134,7 @@ namespace Fbt.Core
 
     /// <summary>
     /// Hidden controller ability on Bruno Bucciarati managing Sticky Fingers:
-    /// summoning in front of Bruno on skills, 40% MR sharing Bruno's HP pool, 500 u leash fly-back,
+    /// summoning in front of Bruno on skills, 30% MR sharing Bruno's HP pool, 500 u leash fly-back,
     /// stun-break recall &amp; resummon, and synced teleports.
     /// </summary>
     public sealed class BrunoStandController : Ability, IBasicAttackProxyAbility, IPassiveStatsAbility
@@ -158,7 +158,7 @@ namespace Fbt.Core
         internal override bool IsHiddenSlot(Unit caster) => true;
 
         public float LeashRange { get; set; } = 500f;
-        public float StandMagicResist { get; set; } = 0.40f;
+        public float StandMagicResist { get; set; } = 0.30f;
         public float LingerDuration { get; set; } = 6.0f;
         public float ReturnSpeed { get; set; } = 1800f;
         public float ResummonDelay { get; set; } = 0.22f;
@@ -185,7 +185,7 @@ namespace Fbt.Core
             {
                 var values = Kv1.Block(HeroData.Ability(BrunoD.Name), "AbilityValues");
                 ctrl.LeashRange = Kv1.Float(values, "stand_leash_range", 500f);
-                ctrl.StandMagicResist = Math.Clamp(Kv1.Float(values, "stand_magic_resist", 40f) / 100f, 0f, 0.95f);
+                ctrl.StandMagicResist = Math.Clamp(Kv1.Float(values, "stand_magic_resist", 30f) / 100f, 0f, 0.95f);
                 ctrl.LingerDuration = Kv1.Float(values, "stand_linger_duration", 6.0f);
                 ctrl.ReturnSpeed = Kv1.Float(values, "stand_return_speed", 1800f);
                 ctrl.ResummonDelay = Kv1.Float(values, "stand_resummon_delay", 0.22f);

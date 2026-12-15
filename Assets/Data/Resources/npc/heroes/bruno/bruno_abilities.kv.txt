@@ -50,6 +50,7 @@
 			"kick_knockback_duration"		"0.90"
 			"kick_knockback_height"		"290"
 			"kick_stun_duration"		"0.95"
+			"kick_micro_stun_duration"		"0.20"
 			"kick_anim_duration"		"0.58"
 		}
 	}
@@ -60,11 +61,11 @@
 		{
 			"custom_cast_time"		"0.06"
 			"custom_cooldown"		"12.0"
-			"dash_distance"		"360"
+			"dash_distance"		"600"
 			"dash_speed"		"1350"
 			"hit_radius"		"82"
 			"defense_duration"		"0.30"
-			"pass_damage_multiplier"		"0.75"
+			"pass_damage_multiplier"		"1.00"
 			"evade_mark_radius"		"320"
 			"evade_cooldown_refund"		"2.5"
 			"evade_barrier_restore_percent"		"20"
@@ -74,7 +75,7 @@
 			"unzip_min_delay"		"0.18"
 			"unzip_range"		"1050"
 			"rip_count"		"3"
-			"rip_interval"		"0.10"
+			"rip_interval"		"0.20"
 			"rip_damage_multiplier"		"1.80"
 			"rip_slow_duration"		"1.6"
 			"rip_move_slow_percent"		"40"
@@ -135,7 +136,7 @@
 			"grab_damage_multiplier"		"1.60"
 			"grab_post_stun_duration"		"0.45"
 			"stand_leash_range"		"500"
-			"stand_magic_resist"		"40"
+			"stand_magic_resist"		"30"
 			"stand_linger_duration"		"6.0"
 			"stand_return_speed"		"1800"
 			"stand_resummon_delay"		"0.22"
@@ -202,7 +203,7 @@
 		"AbilityValues"
 		{
 			"custom_cast_time"		"0.08"
-			"custom_cooldown"		"7.0"
+			"custom_cooldown"		"3.0"
 			"cast_radius"		"550"
 			"slam_windup"		"0.16"
 			"slam_drop_duration"		"0.12"

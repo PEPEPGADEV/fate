@@ -6,7 +6,7 @@
 		"AttributeBaseStrength"		"52"
 		"AttributeBaseAgility"		"66"
 		"AttributeBaseIntelligence"		"54"
-		"MagicalResistance"		"0"
+		"MagicalResistance"		"10"
 		"MovementSpeed"		"330"
 		"MovementTurnRate"		"1.2"
 		"StatusHealth"		"2000"

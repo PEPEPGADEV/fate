@@ -243,7 +243,7 @@ namespace Fbt.View
                     Vector3 worldPos = WorldScale.ToWorld(ev.Position);
                     bool posVisible = !hidden || owner.IsPointVisible(ev.Position);
                     bool usePortalCenter = cue != BrunoD.CueUppercutStart && cue != BrunoD.CueUppercutHit && cue != BrunoD.CueGrabReach
-                        && cue != BrunoD.CueTempRiftOpened && cue != BrunoD.CueTempRiftClosed
+                        && cue != BrunoD.CueHiddenPlacementStart
                         && cue != BrunoD.CueHiddenItemCast && cue != BrunoD.CueZipperMarksDetonate;
                     if (usePortalCenter && d != null && d.TryGetPortalById(portalId, out var portal))
                         worldPos = ResolvePortalCenterWorld(portal);
@@ -868,13 +868,16 @@ namespace Fbt.View
                 && ownHeroUnit && !hiddenInside && !exitWindupActive
                 && (d.PortalCount > 0 || (w != null && w.CanInitiateRide(unit)))
                 && playerInput != null && playerInput.IsAttackArmed;
-            bool showSurfacePreview = ownHeroUnit && !hiddenInside && !exitWindupActive && playerInput != null && playerInput.HasSurfacePreview;
+            bool showSurfacePreview = ownHeroUnit
+                && (!hiddenInside || d.CanPlacePortalWhileHidden(unit))
+                && !exitWindupActive && playerInput != null && playerInput.HasSurfacePreview;
+            bool showHiddenPlaceForming = d.PendingHiddenPlacement && (ownHeroUnit || IsPointVisible(d.HiddenPlacementPreviewPos));
             bool showAirborneLock = ownHeroUnit && !hiddenInside && !exitWindupActive && bv.HasBrunoTAirborneOverlay(drawnWorld, unit);
             bool showMineOverlay = ownHeroUnit && BrunoTalents.HasZipperMine(unit) && d.IsReady && d.Charges > 0 && d.PortalCount > 0;
             bool allyHiddenOverlay = !ownHeroUnit && bv.HasLocalAllyHiddenInPortal(drawnWorld, unit, viewer);
             bool allyPortalHintOverlay = !ownHeroUnit && sameTeam && bv.HasLocalAllyPortalHints(this, unit, d, viewer);
 
-            if (!anyUnlinkedPortal && !hiddenInside && !exitWindupActive && !showPortalReach && !attackArmed && !showSurfacePreview && !showAirborneLock && !showMineOverlay && !allyHiddenOverlay && !allyPortalHintOverlay)
+            if (!anyUnlinkedPortal && !hiddenInside && !exitWindupActive && !showPortalReach && !attackArmed && !showSurfacePreview && !showHiddenPlaceForming && !showAirborneLock && !showMineOverlay && !allyHiddenOverlay && !allyPortalHintOverlay)
             {
                 bv.HideAllOverlays();
                 return;
@@ -1010,10 +1013,22 @@ namespace Fbt.View
                 Vector3 pn = playerInput.SurfacePreviewNormal;
                 bool isWall = playerInput.SurfacePreviewIsWall;
                 bool previewTooFar = d.WouldExceedLinkRange(playerInput.SurfacePreviewEntrySim, unit);
-                Vector3 axis = isWall
-                    ? Vector3.up
-                    : new Vector3(unit.Facing.X, 0f, unit.Facing.Y).normalized;
+                Vector3 axis;
+                if (isWall)
+                {
+                    axis = Vector3.up;
+                }
+                else if (hiddenInside && d.TryGetRangeOrigin(drawnWorld, unit, out var hiddenOrigin))
+                {
+                    var aimDir = Simulation.SafeDirection(hiddenOrigin, playerInput.SurfacePreviewEntrySim, unit.Facing, out _);
+                    axis = new Vector3(aimDir.X, 0f, aimDir.Y);
+                }
+                else
+                {
+                    axis = new Vector3(unit.Facing.X, 0f, unit.Facing.Y);
+                }
                 if (axis.sqrMagnitude < 1e-4f) axis = Vector3.forward;
+                else axis.Normalize();
                 float halfLen = isWall ? 1.05f : 1.12f;
                 Vector3 offset = isWall ? pn * 0.06f : Vector3.up * 0.08f;
                 SetLineActive(bv.SurfacePreviewLine, true);

@@ -28,6 +28,18 @@ outline/decals/Sumi-E/NoirAim (`HoverOutlineRenderFeature`, `HoverOutlineRenderF
 
 ## Last session (2026-12-15)
 
+- **Bruno balance/shields/`BrunoTalents.OldOpezdalMemories` rework & Ricardo W standard dash (`0.6.7`)** (`bruno.kv.txt`,
+  `bruno_abilities.kv.txt`, `Loadouts.cs`, `BrunoStand.cs`, `BrunoT.cs`, `BrunoW.cs`, `BrunoE.cs`, `BrunoR.cs`,
+  `BrunoTArrivederci.cs`, `BrunoTalents.cs`, `BrunoD*.cs`, `RicardoW.cs`, `PlayerInput.Grapple.cs`,
+  `PlayerInput.Overlays.cs`, `UnitViews.Bruno*.cs`, `UnitViews.Ricardo*.cs`, `AbilityVisuals.*.cs`,
+  `TalentVisuals.Bruno.cs`, `CodexCatalog.cs`, `PatchNotesPanel*.cs`, `Bruno*Tests.cs`, `RicardoTests.cs`):
+  Bruno T CD `7→3` s, MR Bruno `0→10%` / Stand `40→30%`, LVL 1 breakable `360°` shield on `BrunoR` &
+  `BrunoTArrivederci`, `BrunoW` kick `0.20` s micro-stun (`BrunoW.KickMicroStunDuration`), `BrunoE`
+  `DashTerrainMode.PassThroughAndSettle` with `360→600` range (same speed & LVL 2 defense), `0.10→0.20` s rip
+  interval and `0.75→1.00 × AGI` pass damage; reworked `BrunoTalents.OldOpezdalMemories` from 1000-u temp rift to
+  placing portals while hidden (`BrunoD.PendingHiddenPlacement`, `0.26` s castpoint); converted `RicardoW` to
+  standard `Simulation.StartDash` (`DashState`, dash slows, `AttackClock`, roots, clashes/parries); archived `0.6.6`
+  and opened `0.6.7`.
 - **Ricardo R invulnerability removal & flight defense** (`RicardoR.cs`, `RicardoModifiers.cs`, `SimulationCombat.cs`,
   `UnitViews.Ricardo.cs`, `UnitViews.RicardoVfx.cs`, `HudModifiers.cs`, `AbilityVisuals.Ricardo.cs`, `CodexCatalog.cs`,
   `PatchNotesPanel.cs`, `RicardoInteractionTests.cs`): removed invulnerability from both Ricardo and the grabbed victim
@@ -46,14 +58,6 @@ outline/decals/Sumi-E/NoirAim (`HoverOutlineRenderFeature`, `HoverOutlineRenderF
   `BrunoTalentTests.cs`, `RicardoTests.cs`): gave `BrunoD` cast charges equal to `BrunoD.EffectiveMaxZippers`
   (`3` base, `4` with `BrunoTalents.DeepPocket`, `6.0` s restore, `0.25` s inter-cast CD), raised `RicardoF`
   cooldown `15.0 → 18.0` s, and updated `0.6.6`.
-- **Added Bruno Bucciarati personal relic & full shared-HP AoE audit** (`Items.cs`, `BrunoCombo.cs`, `hero_relics.kv.txt`,
-  `ItemVisuals.cs`, `CodexCatalog.cs`, `PatchNotesPanel.cs`, `PatchNotesPanel.Archive.cs`, `item_bruno_relic.png`,
-  `SimulationCombat.cs`, `Simulation.cs`, `Dash.cs`, `BrunoStandBarrier.cs`, `Vespa*.cs`, `LiShuwenE.cs`, `LeiHeng*.cs`,
-  `MetalBatD.Props.cs`, `Billy*.cs`, `RicardoR.cs`, `Hei*.cs`, `BrunoW.cs`, `BrunoTalentModifiers.cs`, `Bruno*Tests.cs`):
-  wired `ItemId.BrunoRelic` with «извините» pig icon (`0.6.6`, archived `0.6.5`), unified `Simulation.ApplyDamage` + `BrunoStandBarrier`
-  same-tick 50/50 split & friendly-fire `ItemId.FatePig`, consolidated shared-HP Burn/Tremor/Bleed/ZipperMark pools via
-  `Simulation.TryClaimSharedPairDebuff`, skipped self-partner knockback collisions & staggered double wall/prop slams, and
-  fixed multi-hit partner leaks across all 10 Servants.
 
 ## Not committed
 

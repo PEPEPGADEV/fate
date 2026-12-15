@@ -12,7 +12,7 @@ namespace Fbt.Core
         public const int LongZipperArm = 1;
         /// <summary>White 3 — Скольжение по шву: W +250 track length (1050 -&gt; 1300), +350 dash speed (2150 -&gt; 2500), +0.40× AGI kick damage.</summary>
         public const int SwiftZipperGlide = 2;
-        /// <summary>White 4 — Чистый разрез: E +90 dash distance (360 -&gt; 450), +0.45× AGI E2 rip damage, +0.6 s E2 slow duration (1.6 -&gt; 2.2 s).</summary>
+        /// <summary>White 4 — Чистый разрез: E +90 dash distance (600 -&gt; 690), +0.45× AGI E2 rip damage, +0.6 s E2 slow duration (1.6 -&gt; 2.2 s).</summary>
         public const int CleanSplit = 3;
         /// <summary>White 5 — Воля лидера: passive +200 Max HP (2000 -&gt; 2200) and +25 Move Speed (330 -&gt; 355).</summary>
         public const int LeaderResolve = 4;
@@ -51,9 +51,10 @@ namespace Fbt.Core
 
         // Red talents (12..13, mutually exclusive)
         /// <summary>
-        /// Red 1 — Old opezdal memories: Bruno may emerge from F anywhere within 1000 u of any portal linked to the
-        /// current one (opening a temporary rift with full Q/W/E effects), gains 2 portal-enter charges, stays hidden
-        /// +1.0 s longer, and entering a portal is no longer interrupted by stuns (still cannot initiate while stunned).
+        /// Red 1 — Old opezdal memories: Bruno may place new zipper portals (F) while hidden inside a portal
+        /// (originating from the linked portal nearest the cursor, keeping the 0.26 s castpoint delay),
+        /// gains 2 portal-enter charges, stays hidden +1.0 s longer, and entering a portal is no longer
+        /// interrupted by stuns (still cannot initiate while stunned).
         /// </summary>
         public const int OldOpezdalMemories = 12;
 
@@ -88,10 +89,8 @@ namespace Fbt.Core
         public const float RelentlessAriTDamageAgiBonus = 0.40f;
 
         // Red 1 (Old opezdal memories) tuning
-        public const float OldOpezdalFreeExitRadius = 1000f;
         public const int OldOpezdalEnterCharges = 2;
         public const float OldOpezdalBonusHideDuration = 1.0f;
-        public const float OldOpezdalTempRiftHoldDuration = 1.15f;
 
         // Red 2 (Random bullshit go) tuning
         public const float RandomBullshitBonusCastRange = 200f;

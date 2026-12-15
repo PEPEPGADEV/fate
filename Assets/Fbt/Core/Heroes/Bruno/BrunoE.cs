@@ -6,7 +6,7 @@ namespace Fbt.Core
 {
     /// <summary>
     /// Live golden zippers (3 rifts) attached across an enemy's torso by Bruno's E («Zipper Split»):
-    /// slows movement while armed, then sequentially rips open 3 times (0.1 s apart) for LVL 2 burst damage,
+    /// slows movement while armed, then sequentially rips open 3 times (0.20 s apart) for LVL 2 burst damage,
     /// heavy move/dash slow, and 1 separate <see cref="BrunoZipperMarkModifier"/> per rip (3 total with «Unzip your ass»),
     /// triggered either on manual E2 recast or automatically when its timer expires. Dispellable by basic debuff dispels.
     /// </summary>
@@ -17,7 +17,7 @@ namespace Fbt.Core
         public float SlowPercent { get; internal set; } = 25f;
         public int TotalRips { get; internal set; } = 3;
         public int RemainingRips { get; internal set; } = 3;
-        public float RipInterval { get; internal set; } = 0.10f;
+        public float RipInterval { get; internal set; } = 0.20f;
         public float NextRipDelay { get; internal set; }
         public bool IsDetonating { get; internal set; }
         public bool ManualDetonation { get; internal set; }
@@ -227,14 +227,14 @@ namespace Fbt.Core
 
     /// <summary>
     /// Bruno Bucciarati E — Zipper Split («Сквозной разрез»):
-    /// Bruno unzips his own torso in half and swiftly glides 360 u toward the cursor (usable even while Sticky Fingers
-    /// is stunned), passing through unit bodies under a 360-degree LVL 2 evasive defense.
+    /// Bruno unzips his own torso in half and swiftly glides 600 u toward the cursor (usable even while Sticky Fingers
+    /// is stunned), passing through walls and unit bodies under a 360-degree LVL 2 evasive defense.
     /// - Passing through an enemy hero/master deals light LVL 2 magic damage and attaches 3 live 3D golden zippers
     ///   (<see cref="BrunoBodyZipperModifier"/>) across their torso for 2.4 s (-25% move speed).
     /// - Evading an incoming LVL &lt;= 2 attack while split refunds 2.5 s of E cooldown, restores 20% of Bruno's Stand
     ///   Barrier (and resets its regen delay), and if the attacker is within 320 u attaches the 3 body zippers to them too.
     /// - Pressing E again («Расстегнуть!») within 1050 u — or letting the 2.4 s timer expire — sequentially detonates all
-    ///   3 zippers with a 0.10 s delay between rips for LVL 2 magic damage (3 × 0.60 = 1.80 × AGI total), a 1.6 s move/dash
+    ///   3 zippers with a 0.20 s delay between rips for LVL 2 magic damage (3 × 0.60 = 1.80 × AGI total), a 1.6 s move/dash
     ///   slow (-40% move, -45% dash), and (with «Unzip your ass») 1 separate <see cref="BrunoZipperMarkModifier"/> stack per rip (3 total).
     /// </summary>
     public sealed class BrunoE : Ability
@@ -249,11 +249,11 @@ namespace Fbt.Core
         public const int CueSplitPierced = 6;
 
         public int CombatLevel { get; set; } = 2;
-        public float DashDistance { get; set; } = 360f;
+        public float DashDistance { get; set; } = 600f;
         public float DashSpeed { get; set; } = 1350f;
         public float HitRadius { get; set; } = 82f;
         public float DefenseDuration { get; set; } = 0.30f;
-        public float PassDamageMultiplier { get; set; } = 0.75f;
+        public float PassDamageMultiplier { get; set; } = 1.00f;
         public float EvadeMarkRadius { get; set; } = 320f;
         public float EvadeCooldownRefund { get; set; } = 2.5f;
         public float EvadeBarrierRestorePercent { get; set; } = 20f;
@@ -263,7 +263,7 @@ namespace Fbt.Core
         public float UnzipMinDelay { get; set; } = 0.18f;
         public float UnzipRange { get; set; } = 1050f;
         public int RipCount { get; set; } = 3;
-        public float RipInterval { get; set; } = 0.10f;
+        public float RipInterval { get; set; } = 0.20f;
         public float RipDamageMultiplier { get; set; } = 1.80f;
         public float RipSlowDuration { get; set; } = 1.6f;
         public float RipMoveSlowPercent { get; set; } = 40f;
@@ -291,11 +291,11 @@ namespace Fbt.Core
                 CombatLevel = Math.Clamp(lvl, 1, 5),
                 CastTime = Math.Max(0.01f, F("custom_cast_time", 0.06f)),
                 Cooldown = Math.Max(1.0f, F("custom_cooldown", 12.0f)),
-                DashDistance = Math.Clamp(F("dash_distance", 360f), 120f, 800f),
+                DashDistance = Math.Clamp(F("dash_distance", 600f), 120f, 800f),
                 DashSpeed = Math.Clamp(F("dash_speed", 1350f), 500f, 3500f),
                 HitRadius = Math.Clamp(F("hit_radius", 82f), 40f, 180f),
                 DefenseDuration = Math.Clamp(F("defense_duration", 0.30f), 0.10f, 1.00f),
-                PassDamageMultiplier = Math.Max(0f, F("pass_damage_multiplier", 0.75f)),
+                PassDamageMultiplier = Math.Max(0f, F("pass_damage_multiplier", 1.00f)),
                 EvadeMarkRadius = Math.Clamp(F("evade_mark_radius", 320f), 100f, 700f),
                 EvadeCooldownRefund = Math.Max(0f, F("evade_cooldown_refund", 2.5f)),
                 EvadeBarrierRestorePercent = Math.Clamp(F("evade_barrier_restore_percent", 20f), 0f, 100f),
@@ -305,7 +305,7 @@ namespace Fbt.Core
                 UnzipMinDelay = Math.Clamp(F("unzip_min_delay", 0.18f), 0f, 1.0f),
                 UnzipRange = Math.Clamp(F("unzip_range", 1050f), 250f, 2500f),
                 RipCount = Math.Clamp((int)MathF.Round(F("rip_count", 3f)), 1, 8),
-                RipInterval = Math.Clamp(F("rip_interval", 0.10f), 0.02f, 0.50f),
+                RipInterval = Math.Clamp(F("rip_interval", 0.20f), 0.02f, 0.50f),
                 RipDamageMultiplier = Math.Max(0f, F("rip_damage_multiplier", 1.80f)),
                 RipSlowDuration = Math.Clamp(F("rip_slow_duration", 1.6f), 0.2f, 6.0f),
                 RipMoveSlowPercent = Math.Clamp(F("rip_move_slow_percent", 40f), 0f, 90f),
@@ -473,7 +473,7 @@ namespace Fbt.Core
             dp.NoUnitHits = false;
             dp.KeepFacing = true;
             dp.Duration = dashDur + 0.08f;
-            dp.TerrainMode = DashTerrainMode.Slide;
+            dp.TerrainMode = DashTerrainMode.PassThroughAndSettle;
             sim.StartDash(caster, this, dest, DashSpeed, dp);
 
             if (!IsOwnDash(caster))
@@ -715,7 +715,11 @@ namespace Fbt.Core
 
             if (caster == null || !caster.IsAlive || caster.IsHiddenFromMap || Simulation.IsEffectivelyStunned(caster))
             {
-                if (IsOwnDash(caster)) caster.Dash = null;
+                if (IsOwnDash(caster))
+                {
+                    if (sim != null) sim.EndDash(caster, DashEnd.Interrupted);
+                    else caster.Dash = null;
+                }
                 EndSplitDash(sim, caster, emitEndCue: false);
                 return;
             }
@@ -750,19 +754,31 @@ namespace Fbt.Core
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
         {
             if (!IsDashing) return;
-            if (IsOwnDash(caster)) caster.Dash = null;
+            if (IsOwnDash(caster))
+            {
+                if (sim != null) sim.EndDash(caster, DashEnd.Stunned);
+                else caster.Dash = null;
+            }
             EndSplitDash(sim, caster, emitEndCue: false);
         }
 
         internal override void OnOwnerKilled(Simulation sim, Unit caster)
         {
-            if (IsOwnDash(caster)) caster.Dash = null;
+            if (IsOwnDash(caster))
+            {
+                if (sim != null) sim.EndDash(caster, DashEnd.Interrupted);
+                else caster.Dash = null;
+            }
             EndSplitDash(sim, caster, emitEndCue: false);
         }
 
         internal override void CancelActive(Simulation sim, Unit caster)
         {
-            if (IsOwnDash(caster)) caster.Dash = null;
+            if (IsOwnDash(caster))
+            {
+                if (sim != null) sim.EndDash(caster, DashEnd.Interrupted);
+                else caster.Dash = null;
+            }
             EndSplitDash(sim, caster, emitEndCue: false);
         }
 

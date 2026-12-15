@@ -151,22 +151,22 @@ namespace Fbt.Core.Tests
             RaiseBarrier(sim, bruno, new Vector2(300f, 0f));
             var barrier = BrunoStandBarrier.Of(bruno);
 
-            // First frontal LVL 1 hit (300 dmg vs 500 barrier): stun & knockback ignored, barrier drops to 200, HP untouched!
+            // First frontal LVL 1 hit (300 raw -> 270 after 10% MR vs 500 barrier): stun & knockback ignored, barrier drops to 230, HP untouched!
             Assert.IsTrue(sim.IssueCast(enemy, strike, CastTarget.On(bruno)));
             Assert.IsFalse(bruno.IsStunned, "Frontal LVL 1 attack must not stun Bruno");
             Assert.IsNull(bruno.Knockback, "Frontal LVL 1 attack must not knock back Bruno");
             Assert.AreEqual(2000f, bruno.Health, 1e-2f, "Bruno HP must stay full while barrier absorbs hit");
-            Assert.AreEqual(200f, barrier.CurrentCharge(bruno), 1e-2f, "Barrier must take the 300 LVL 1 damage");
+            Assert.AreEqual(230f, barrier.CurrentCharge(bruno), 1e-2f, "Barrier must take the 270 LVL 1 magic damage");
             Assert.IsTrue(barrier.BarrierActive, "Barrier must remain active above 0");
 
-            // Second frontal LVL 1 hit (300 dmg vs 200 remaining barrier): breaks barrier, 100 overflow hits HP, still blocks breaking stun!
+            // Second frontal LVL 1 hit (270 dmg vs 230 remaining barrier): breaks barrier, 40 overflow hits HP, still blocks breaking stun!
             sim.Step();
             Assert.IsTrue(sim.IssueCast(enemy, strike, CastTarget.On(bruno)));
             Assert.IsFalse(bruno.IsStunned, "Breaking LVL 1 hit's effects were blocked by active LVL 1 barrier");
             Assert.AreEqual(0f, barrier.CurrentCharge(bruno), 1e-2f);
             Assert.IsFalse(barrier.BarrierActive, "Barrier must end when broken to 0");
             Assert.IsTrue(barrier.BrokenLockout, "Shattered barrier must enter BrokenLockout until recharged");
-            Assert.AreEqual(1900f, bruno.Health, 1e-2f, "100 overflow damage must carry through to Bruno's HP");
+            Assert.AreEqual(1960f, bruno.Health, 1e-2f, "40 overflow damage must carry through to Bruno's HP");
         }
 
         [Test]
@@ -186,7 +186,7 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(bruno.IsStunned, "AoE LVL 1 must not stun Bruno");
             Assert.IsFalse(stand.IsStunned, "AoE LVL 1 must not stun Sticky Fingers");
             Assert.AreEqual(2000f, bruno.Health, 1e-2f);
-            // Bruno (0% MR -> 200) + Stand (40% MR -> 120), 50/50 split = 160 total barrier drain (not 320!).
+            // Bruno (10% MR -> 180) + Stand (30% MR -> 140), 50/50 split = 160 total barrier drain (not 320!).
             Assert.AreEqual(340f, barrier.CurrentCharge(bruno), 1e-2f, "AoE hitting both Bruno and Stand must drain 160 (50/50 MR split), never 320");
         }
 
@@ -215,7 +215,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(bruno.IsStunned, "Frontal LVL 2+ attack must pierce LVL 1 barrier and stun Bruno");
             Assert.IsNotNull(bruno.Knockback, "Frontal LVL 2+ attack must apply knockback");
             Assert.AreEqual(2000f, bruno.Health, 1e-2f, "Frontal LVL 2+ damage must hit the barrier pool first");
-            Assert.AreEqual(200f, barrier.CurrentCharge(bruno), 1e-2f, "Barrier must absorb the 300 LVL 2+ damage");
+            Assert.AreEqual(230f, barrier.CurrentCharge(bruno), 1e-2f, "Barrier must absorb the 270 LVL 2+ magic damage");
             Assert.IsFalse(barrier.BarrierActive, "Stance must end once Bruno is pierced/stunned");
         }
 
@@ -235,7 +235,7 @@ namespace Fbt.Core.Tests
             sim.Step();
 
             Assert.AreEqual(500f, barrier.CurrentCharge(bruno), 1e-2f, "Rear attack must not touch the 180-degree frontal barrier");
-            Assert.AreEqual(1750f, bruno.Health, 1e-2f, "Rear attack must hit Bruno's HP directly");
+            Assert.AreEqual(1775f, bruno.Health, 1e-2f, "Rear attack must hit Bruno's HP directly (250 raw -> 225 after 10% MR)");
             Assert.IsTrue(bruno.IsStunned, "Rear attack must stun Bruno directly");
             Assert.IsFalse(barrier.BarrierActive, "Stunning Bruno from behind must drop the barrier");
         }
@@ -286,7 +286,7 @@ namespace Fbt.Core.Tests
             var lvl1 = enemy.AddAbility(new TestLvlStrike { Level = 1, RawDamage = 150f, StunDuration = 1.0f, KnockbackDist = 0f });
             Assert.IsTrue(sim.IssueCast(enemy, lvl1, CastTarget.On(bruno)));
             Assert.IsFalse(bruno.IsStunned, "Bruno's LVL 1 barrier must still block frontal LVL 1 effects while Stand is stunned");
-            Assert.AreEqual(350f, barrier.CurrentCharge(bruno), 1e-2f);
+            Assert.AreEqual(365f, barrier.CurrentCharge(bruno), 1e-2f);
         }
 
         [Test]
@@ -295,7 +295,7 @@ namespace Fbt.Core.Tests
             var sim = new Simulation();
             var bruno = SpawnBruno(sim, 0, Vector2.Zero);
             var enemy = sim.Spawn(1, new Vector2(300f, 0f), 2000f, 330f);
-            var strike = enemy.AddAbility(new TestLvlStrike { Level = 1, RawDamage = 500f, StunDuration = 0f, KnockbackDist = 0f });
+            var strike = enemy.AddAbility(new TestLvlStrike { Level = 1, RawDamage = 600f, StunDuration = 0f, KnockbackDist = 0f });
 
             RaiseBarrier(sim, bruno, new Vector2(300f, 0f));
             var barrier = BrunoStandBarrier.Of(bruno);
@@ -368,9 +368,9 @@ namespace Fbt.Core.Tests
             RaiseBarrier(sim, bruno, enemy.Position);
             var b = BrunoStandBarrier.Of(bruno);
             // Barrier max = 500 HP.
-            // AoE hits Bruno (0% MR -> 600) AND Stand (40% MR -> 360) in the same tick!
-            // 50/50 split desired total = 0.5*600 + 0.5*360 = 480 (absorbed completely by 500 barrier -> 0 HP loss!).
-            // Without shatter-dedup fix, Hit 1 on Bruno shatters barrier (500 + 100 overflow) AND Hit 2 hits Stand for +360 HP!
+            // AoE hits Bruno (10% MR -> 540) AND Stand (30% MR -> 420) in the same tick!
+            // 50/50 split desired total = 0.5*540 + 0.5*420 = 480 (absorbed completely by 500 barrier -> 0 HP loss!).
+            // Without shatter-dedup fix, Hit 1 on Bruno shatters barrier (500 + 40 overflow) AND Hit 2 hits Stand for +420 HP!
             Assert.IsTrue(sim.Apply(enemy, Order.Cast(0, bruno.Position)));
             sim.Step();
 
@@ -381,8 +381,8 @@ namespace Fbt.Core.Tests
         [Test]
         public void Audit_MixedBlockedAndUnblockedSameTickAoE_BothOrders_Splits5050Without160PercentDrain()
         {
-            // Order A: Bruno blocks LVL 1 AoE frontally (200), Stand is hit unblocked (behind radial AoE center, 120).
-            // Unified 50/50 split = 0.5*200 + 0.5*120 = 160 total (never 200 barrier + 120 HP = 320!).
+            // Order A: Bruno blocks LVL 1 AoE frontally (180), Stand is hit unblocked (behind radial AoE center, 140).
+            // Unified 50/50 split = 0.5*180 + 0.5*140 = 160 total (never 180 barrier + 140 HP = 320!).
             var simA = new Simulation();
             var brunoA = SpawnBruno(simA, 0, Vector2.Zero);
             var enemyA = simA.Spawn(1, new Vector2(45f, 0f), 2000f, 330f);
@@ -400,7 +400,7 @@ namespace Fbt.Core.Tests
             float totalLossA = (500f - barA.CurrentCharge(brunoA)) + (2000f - brunoA.Health);
             Assert.AreEqual(160f, totalLossA, 1.0f, "Order A (Bruno blocked, Stand unblocked) must split 50/50 = 160 total, never 320.");
 
-            // Order B: Stand hit unblocked FIRST (120 HP), Bruno blocks LVL 1 AoE SECOND (200 barrier).
+            // Order B: Stand hit unblocked FIRST (140 HP), Bruno blocks LVL 1 AoE SECOND (180 barrier).
             // Place enemy at +45 and summon Stand BEFORE spawning a second test where Stand is struck first directly via Simulation.
             var simB = new Simulation();
             var brunoB = SpawnBruno(simB, 0, Vector2.Zero);

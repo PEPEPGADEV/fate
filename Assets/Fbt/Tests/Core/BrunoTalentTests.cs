@@ -144,36 +144,208 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void OldOpezdalMemories_FreeExitWithin1000_OpensTempRift_AndTriggersUppercut()
+        public void OldOpezdalMemories_PlacePortalWhileHidden_RespectsCastpointDelay_AndAllowsExitThroughNewPortal()
         {
             var sim = new Simulation();
             var bruno = SpawnBruno(sim, 0, Vector2.Zero);
-            var enemy = sim.Spawn(1, new Vector2(1450f, 0f), 2000f, 330f);
+            var enemy = sim.Spawn(1, new Vector2(1120f, 0f), 2000f, 330f);
             Unlock(sim, bruno, BrunoTalents.OldOpezdalMemories);
             var d = BrunoD.Of(bruno);
+            int dIdx = AbilityIndex(bruno, d);
+            int wIdx = AbilityIndex(bruno, BrunoW.Of(bruno));
 
             var p1 = PlacePortal(sim, bruno, new Vector2(80f, 0f));
             bruno.Position = new Vector2(600f, 0f);
             var p2 = PlacePortal(sim, bruno, new Vector2(650f, 0f));
             bruno.Position = new Vector2(80f, 0f);
+            d.RefillCharges(bruno);
+            d.CooldownRemaining = 0f;
 
             EnterPortalUntilHidden(sim, bruno, p1);
+            Assert.IsTrue(d.CanPlacePortalWhileHidden(bruno));
+            Assert.IsTrue(d.AimOnHudClickFor(bruno));
+            Assert.IsTrue(d.WantsSurfacePreview(bruno));
+            Assert.IsTrue(d.CanUseInCurrentState(sim, bruno));
 
-            // Exit W (Uppercut) at (1450, 0) which is 800 u from linked portal p2 (within 1000 u!).
-            int wIdx = AbilityIndex(bruno, BrunoW.Of(bruno));
-            Assert.IsTrue(sim.Apply(bruno, Order.Cast(wIdx, new Vector2(1450f, 0f))));
+            // Aim near p2 so placement range origin resolves to linked portal p2 (not p1).
+            Assert.IsTrue(sim.Apply(bruno, Order.Aim(p2.Position)));
+            Assert.IsTrue(d.TryGetRangeOrigin(sim, bruno, out var rangeOrigin));
+            Assert.Less(Vector2.Distance(rangeOrigin, p2.Position), 1f,
+                "TryGetRangeOrigin while hidden must anchor on nearest linked portal to cursor");
+
+            int chargesBefore = d.Charges;
+            var targetSpot = new Vector2(1100f, 0f); // 450 u east of p2 (within 500 u cast range from p2)
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(dIdx, targetSpot)), "F cast while hidden must start castpoint");
+            Assert.IsTrue(d.PendingHiddenPlacement, "Hidden F cast must enter PendingHiddenPlacement castpoint");
+            Assert.AreEqual(2, d.PortalCount, "Portal must NOT spawn immediately before castpoint");
+            Assert.AreEqual(chargesBefore, d.Charges, "Charge must NOT be spent before castpoint completes");
+            Assert.IsFalse(sim.Apply(bruno, Order.Cast(wIdx, enemy.Position)),
+                "Q/W/E exit must be blocked while hidden placement castpoint is in progress");
+
+            // At 0.15 s (< 0.26 s CastTime): still forming, no portal & no charge spent yet.
+            StepSeconds(sim, 0.15f);
+            Assert.IsTrue(d.PendingHiddenPlacement, "Castpoint must still be active at 0.15 s");
+            Assert.AreEqual(2, d.PortalCount, "Portal must NOT spawn at 0.15 s");
+            Assert.AreEqual(chargesBefore, d.Charges, "Charge must NOT be spent at 0.15 s");
+
+            // After 0.26 s CastTime completes: portal spawns at targetSpot and spends 1 charge.
+            StepSeconds(sim, 0.15f);
+            Assert.IsFalse(d.PendingHiddenPlacement, "Castpoint must finish after 0.26 s");
+            Assert.AreEqual(3, d.PortalCount, "New portal must spawn after 0.26 s castpoint");
+            Assert.AreEqual(chargesBefore - 1, d.Charges, "Completing hidden placement must spend 1 charge");
+            Assert.Greater(d.CooldownRemaining, 0f, "Completing hidden placement must start inter-cast cooldown");
+            var p3 = d.GetPortal(2);
+            Assert.Less(Vector2.Distance(p3.Position, targetSpot), 25f,
+                "Hidden-placed portal must open at targetSpot relative to linked portal p2");
+
+            // Bruno can now immediately exit via W (Uppercut) through the newly placed portal p3!
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(wIdx, enemy.Position)));
             Assert.AreEqual(BrunoZipperPhase.UppercutWindup, d.Phase);
-            Assert.IsTrue(d.HasTempExitRift, "Free exit must open a temporary rift");
-            Assert.Less(Vector2.Distance(d.TempExitRiftPosition, new Vector2(1450f, 0f)), 40f);
-
             StepSeconds(sim, 0.55f);
-            Assert.Less(enemy.Health, 2000f, "Free exit W uppercut must hit enemy at the temp rift spot");
-            Assert.IsNotNull(enemy.Knockback, "Free exit W uppercut must knock up enemy");
-            Assert.Less(Vector2.Distance(bruno.Position, new Vector2(1450f, 0f)), 90f);
+            Assert.Less(enemy.Health, 2000f, "F->W exit through newly placed portal must damage enemy");
+            Assert.IsNotNull(enemy.Knockback, "F->W exit through newly placed portal must knock up enemy");
+            Assert.Less(Vector2.Distance(bruno.Position, p3.Position), 90f);
+        }
 
-            // Temp rift closes cleanly once its hold expires.
-            StepSeconds(sim, 1.8f);
-            Assert.IsFalse(d.HasTempExitRift, "Temporary exit rift must close after hold duration");
+        [Test]
+        public void OldOpezdalMemories_StopCancelsHiddenPlacement_WithoutSpendingCharge_AndBaseBrunoCannotPlaceWhileHidden()
+        {
+            // 1. With OldOpezdalMemories, Stop during the 0.26 s delay cancels without spending a charge or spawning a portal.
+            var sim = new Simulation();
+            var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+            Unlock(sim, bruno, BrunoTalents.OldOpezdalMemories);
+            var d = BrunoD.Of(bruno);
+            int dIdx = AbilityIndex(bruno, d);
+            int qIdx = AbilityIndex(bruno, BrunoQ.Of(bruno));
+
+            var p1 = PlacePortal(sim, bruno, new Vector2(80f, 0f));
+            d.RefillCharges(bruno);
+            d.CooldownRemaining = 0f;
+            EnterPortalUntilHidden(sim, bruno, p1);
+
+            int chargesBefore = d.Charges;
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(dIdx, new Vector2(450f, 0f))));
+            StepSeconds(sim, 0.12f);
+            Assert.IsTrue(d.PendingHiddenPlacement);
+
+            Assert.IsTrue(sim.Apply(bruno, Order.Stop()), "Stop must cancel pending hidden portal placement");
+            Assert.IsFalse(d.PendingHiddenPlacement, "PendingHiddenPlacement must clear on Stop");
+            Assert.AreEqual(BrunoZipperPhase.Hidden, d.Phase, "Cancelling hidden placement must keep Bruno hidden");
+            StepSeconds(sim, 0.30f);
+            Assert.AreEqual(1, d.PortalCount, "Cancelled hidden placement must NOT spawn a portal");
+            Assert.AreEqual(chargesBefore, d.Charges, "Cancelled hidden placement must NOT spend a charge");
+            Assert.AreEqual(0f, d.CooldownRemaining, 1e-4f, "Cancelled hidden placement must NOT trigger cooldown");
+
+            // Bruno can still exit cleanly via Q after cancelling.
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(qIdx, p1.Position)));
+            Assert.AreEqual(BrunoZipperPhase.Exiting, d.Phase);
+
+            // 2. Without OldOpezdalMemories, pressing F while Hidden does NOT place a portal.
+            var simBase = new Simulation();
+            var brunoBase = SpawnBruno(simBase, 0, Vector2.Zero);
+            var dBase = BrunoD.Of(brunoBase);
+            int dBaseIdx = AbilityIndex(brunoBase, dBase);
+
+            var pBase = PlacePortal(simBase, brunoBase, new Vector2(80f, 0f));
+            dBase.RefillCharges(brunoBase);
+            dBase.CooldownRemaining = 0f;
+            EnterPortalUntilHidden(simBase, brunoBase, pBase);
+
+            Assert.IsFalse(dBase.CanPlacePortalWhileHidden(brunoBase));
+            Assert.IsFalse(dBase.TryGetRangeOrigin(simBase, brunoBase, out _));
+            Assert.IsFalse(dBase.AimOnHudClickFor(brunoBase));
+            Assert.IsFalse(dBase.WantsSurfacePreview(brunoBase));
+            Assert.IsFalse(simBase.Apply(brunoBase, Order.Cast(dBaseIdx, new Vector2(450f, 0f))),
+                "Base Bruno must NOT be able to place portals while hidden");
+            Assert.IsFalse(dBase.PendingHiddenPlacement);
+            StepSeconds(simBase, 0.35f);
+            Assert.AreEqual(1, dBase.PortalCount);
+        }
+
+        [Test]
+        public void OldOpezdalMemories_ChainingPastMaxZippersWhileHidden_MigratesActivePortalAndAllowsExit()
+        {
+            var sim = new Simulation();
+            var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+            Unlock(sim, bruno, BrunoTalents.OldOpezdalMemories);
+            var d = BrunoD.Of(bruno);
+            int dIdx = AbilityIndex(bruno, d);
+            int qIdx = AbilityIndex(bruno, BrunoQ.Of(bruno));
+
+            // Place MaxZippers (3) portals: p1 (0,0), p2 (500,0), p3 (1000,0).
+            var p1 = PlacePortal(sim, bruno, Vector2.Zero);
+            bruno.Position = new Vector2(450f, 0f);
+            PlacePortal(sim, bruno, new Vector2(500f, 0f));
+            bruno.Position = new Vector2(950f, 0f);
+            var p3 = PlacePortal(sim, bruno, new Vector2(1000f, 0f));
+            bruno.Position = Vector2.Zero;
+            d.RefillCharges(bruno);
+            d.CooldownRemaining = 0f;
+
+            // Enter oldest portal p1, aim near p3, and place p4 at (1450, 0) while hidden — evicting p1!
+            EnterPortalUntilHidden(sim, bruno, p1);
+            Assert.AreEqual(p1.Id, d.ActiveZipperId);
+            Assert.IsTrue(sim.Apply(bruno, Order.Aim(p3.Position)));
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(dIdx, new Vector2(1450f, 0f))));
+            StepSeconds(sim, 0.30f);
+
+            Assert.AreEqual(BrunoZipperPhase.Hidden, d.Phase, "Evicting entry portal while hidden must keep Bruno hidden");
+            Assert.AreEqual(3, d.PortalCount);
+            Assert.IsFalse(d.TryGetPortalById(p1.Id, out _), "Oldest portal p1 must be evicted");
+            var p4 = d.GetPortal(2);
+            Assert.Less(Vector2.Distance(p4.Position, new Vector2(1450f, 0f)), 25f);
+            Assert.IsTrue(d.TryGetPortalById(d.ActiveZipperId, out _), "ActiveZipperId must migrate to a surviving portal");
+            Assert.IsTrue(d.CanTravelBetween(d.ActiveZipperId, p4.Id, bruno), "Migrated active portal must remain linked to p4");
+
+            // Bruno exits cleanly via Q through p4!
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(qIdx, p4.Position)));
+            Assert.AreEqual(BrunoZipperPhase.Exiting, d.Phase);
+            StepSeconds(sim, 0.55f);
+            Assert.AreEqual(BrunoZipperPhase.None, d.Phase);
+            Assert.Less(Vector2.Distance(bruno.Position, p4.Position), 90f,
+                "Bruno must emerge through the newly chained 4th portal after entry portal eviction");
+        }
+
+        [Test]
+        public void OldOpezdalMemories_CoexistsWithZipperMine_SnapsEnemyPortalOrPlacesNewOnEmptyGround()
+        {
+            var sim = new Simulation();
+            var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+            var enemy = sim.Spawn(1, new Vector2(650f, 0f), 2000f, 330f);
+            Unlock(sim, bruno, BrunoTalents.OldOpezdalMemories);
+            Unlock(sim, bruno, BrunoTalents.ZipperMine);
+            var d = BrunoD.Of(bruno);
+            int dIdx = AbilityIndex(bruno, d);
+
+            var p1 = PlacePortal(sim, bruno, new Vector2(80f, 0f));
+            bruno.Position = new Vector2(600f, 0f);
+            var p2 = PlacePortal(sim, bruno, new Vector2(650f, 0f));
+            bruno.Position = new Vector2(80f, 0f);
+            d.RefillCharges(bruno);
+            d.CooldownRemaining = 0f;
+
+            EnterPortalUntilHidden(sim, bruno, p1);
+            enemy.Position = p2.Position;
+
+            // 1. Casting F on empty ground (away from p2) places a new portal after 0.26 s without triggering ZipperMine!
+            int chargesBeforePlace = d.Charges;
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(dIdx, new Vector2(80f, 400f))));
+            Assert.IsTrue(d.PendingHiddenPlacement, "Casting F on empty ground must start hidden placement even when ZipperMine is unlocked");
+            Assert.IsNull(BrunoZipperMineModifier.Of(enemy, bruno), "Empty-ground F must NOT snap ZipperMine on p2");
+            Assert.IsFalse(d.GetPortal(1).IsMineSnapped);
+            StepSeconds(sim, 0.30f);
+            Assert.AreEqual(3, d.PortalCount, "Empty-ground F must place 3rd portal after 0.26 s");
+            Assert.AreEqual(chargesBeforePlace - 1, d.Charges);
+            Assert.IsNull(BrunoZipperMineModifier.Of(enemy, bruno));
+
+            // 2. After brief inter-cast CD, casting F on p2 (with enemy standing on it) snaps ZipperMine immediately!
+            StepSeconds(sim, 0.30f);
+            int chargesBeforeMine = d.Charges;
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(dIdx, p2.Position)));
+            Assert.IsFalse(d.PendingHiddenPlacement, "Casting F on enemy-occupied portal must trigger ZipperMine immediately");
+            Assert.AreEqual(chargesBeforeMine - 1, d.Charges);
+            Assert.IsNotNull(BrunoZipperMineModifier.Of(enemy, bruno), "ZipperMine must trap enemy standing on p2");
+            Assert.IsTrue(d.TryGetPortalById(p2.Id, out var p2After) && p2After.IsMineSnapped);
         }
 
         // ── Red 2: Random bullshit go ────────────────────────────────────────────
@@ -622,13 +794,19 @@ namespace Fbt.Core.Tests
             Unlock(src, bruno, BrunoTalents.UnzipYourAss);
 
             var p1 = PlacePortal(src, bruno, new Vector2(80f, 0f));
+            var srcD = BrunoD.Of(bruno);
+            srcD.RefillCharges(bruno);
+            srcD.CooldownRemaining = 0f;
             BrunoZipperMarkModifier.ApplyMarks(src, bruno, enemy, 3);
             Assert.IsTrue(src.Apply(ally, Order.Interact(p1.Position)));
             StepSeconds(src, 0.2f);
             EnterPortalUntilHidden(src, bruno, p1);
-            int qIdx = AbilityIndex(bruno, BrunoQ.Of(bruno));
-            Assert.IsTrue(src.Apply(bruno, Order.Cast(qIdx, new Vector2(520f, 0f))));
-            StepSeconds(src, 0.05f);
+            int dIdx = AbilityIndex(bruno, srcD);
+            Assert.IsTrue(src.Apply(bruno, Order.CastVector(dIdx, new Vector2(420f, 120f), MathF.PI)));
+            StepSeconds(src, 0.08f);
+            Assert.IsTrue(srcD.PendingHiddenPlacement, "Snapshot must capture mid-castpoint PendingHiddenPlacement");
+            Assert.IsTrue(srcD.HiddenPlacementTargetIsVector);
+            Assert.IsTrue(srcD.HiddenPlacementPreviewIsWall);
 
             // Also test Dust True Sight zone serialization!
             Assert.IsTrue(src.TryAddItem(enemy, ItemId.DustOfAppearance));
@@ -648,9 +826,16 @@ namespace Fbt.Core.Tests
             var dstEnemy = dst.GetUnit(enemy.Id);
             var dstD = BrunoD.Of(dstBruno);
 
-            Assert.AreEqual(BrunoD.Of(bruno).EnterCharges, dstD.EnterCharges);
-            Assert.AreEqual(BrunoD.Of(bruno).HasTempExitRift, dstD.HasTempExitRift);
-            Assert.AreEqual(BrunoD.Of(bruno).TempExitRiftPosition, dstD.TempExitRiftPosition);
+            Assert.AreEqual(srcD.EnterCharges, dstD.EnterCharges);
+            Assert.AreEqual(srcD.PendingHiddenPlacement, dstD.PendingHiddenPlacement);
+            Assert.AreEqual(srcD.HiddenPlacementRemaining, dstD.HiddenPlacementRemaining, 1e-4f);
+            Assert.AreEqual(srcD.HiddenPlacementTotal, dstD.HiddenPlacementTotal, 1e-4f);
+            Assert.AreEqual(srcD.HiddenPlacementTargetPoint, dstD.HiddenPlacementTargetPoint);
+            Assert.AreEqual(srcD.HiddenPlacementTargetIsVector, dstD.HiddenPlacementTargetIsVector);
+            Assert.AreEqual(srcD.HiddenPlacementTargetAngle, dstD.HiddenPlacementTargetAngle, 1e-4f);
+            Assert.AreEqual(srcD.HiddenPlacementPreviewPos, dstD.HiddenPlacementPreviewPos);
+            Assert.AreEqual(srcD.HiddenPlacementPreviewIsWall, dstD.HiddenPlacementPreviewIsWall);
+            Assert.Less(Vector2.Distance(srcD.HiddenPlacementPreviewNormal, dstD.HiddenPlacementPreviewNormal), 1e-4f);
             Assert.AreEqual(3, BrunoZipperMarkModifier.TotalStacks(dstEnemy));
             Assert.AreEqual(
                 BrunoZipperMarkModifier.Of(enemy, bruno).DetonateGraceRemaining,
@@ -658,6 +843,12 @@ namespace Fbt.Core.Tests
                 1e-4f);
             Assert.IsNotNull(BrunoAllyPortalModifier.Of(dstAlly));
             Assert.IsTrue(dst.HasTrueSightAtPoint(enemy.Position, enemy.Team));
+
+            // Stepping the deserialized simulation must complete the pending wall portal placement cleanly!
+            StepSeconds(dst, 0.25f);
+            Assert.IsFalse(dstD.PendingHiddenPlacement);
+            Assert.AreEqual(2, dstD.PortalCount, "Deserialized PendingHiddenPlacement must spawn its portal on completion");
+            Assert.IsTrue(dstD.GetPortal(1).IsWall);
         }
 
         // ── Audit regressions ────────────────────────────────────────────────────
@@ -857,7 +1048,7 @@ namespace Fbt.Core.Tests
             var e = BrunoE.Of(brunoA);
             int eIdx = AbilityIndex(brunoA, e);
             Assert.IsTrue(sim.Apply(brunoA, Order.Cast(eIdx, new Vector2(360f, 0f))));
-            StepSeconds(sim, 0.45f);
+            StepSeconds(sim, 0.58f);
             Assert.IsNotNull(BrunoBodyZipperModifier.Of(brunoB, brunoA), "Bruno E pass-through must attach 3 body zippers");
             Assert.AreEqual(0, BrunoZipperMarkModifier.TotalStacks(brunoB), "Unzip marks apply on E2 rip explosions, not E1 dash");
 
@@ -869,12 +1060,12 @@ namespace Fbt.Core.Tests
             StepSeconds(sim, 0.08f);
             Assert.AreEqual(1, BrunoZipperMarkModifier.TotalStacks(brunoB), "Rip #1 must apply 1 separate Unzip mark without instant pop");
 
-            // Rip #2 (+0.10 s): 2 marks stacked, still must NOT explode!
-            StepSeconds(sim, 0.10f);
+            // Rip #2 (+RipInterval): 2 marks stacked, still must NOT explode!
+            StepSeconds(sim, e.RipInterval);
             Assert.AreEqual(2, BrunoZipperMarkModifier.TotalStacks(brunoB), "Rip #2 must stack to 2 Unzip marks without instant pop");
 
-            // Rip #3 (+0.12 s): 3 marks stacked, body zipper gone, still waiting 0.5 s grace!
-            StepSeconds(sim, 0.12f);
+            // Rip #3 (+RipInterval + 0.02 s): 3 marks stacked, body zipper gone, still waiting 0.5 s grace!
+            StepSeconds(sim, e.RipInterval + 0.02f);
             Assert.IsNull(BrunoBodyZipperModifier.Of(brunoB, brunoA));
             Assert.AreEqual(3, BrunoZipperMarkModifier.TotalStacks(brunoB), "Rip #3 must stack to 3 Unzip marks before grace expires");
 
@@ -971,7 +1162,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(54f, bruno.Intelligence, 1e-3f);
             Assert.AreEqual(2000f, bruno.MaxHealth, 1e-3f);
             Assert.AreEqual(330f, bruno.CurrentMoveSpeed, 1e-3f);
-            Assert.AreEqual(0f, bruno.BaseMagicResistance, 1e-3f);
+            Assert.AreEqual(0.10f, bruno.BaseMagicResistance, 1e-3f);
 
             // Snapshot every base ability cooldown before unlocking all 8 White talents.
             var baseCooldowns = new float[bruno.Abilities.Count];
@@ -1046,7 +1237,7 @@ namespace Fbt.Core.Tests
             StepSeconds(sim, 0.55f);
             Assert.AreEqual(hpBeforeW - expectedW, enemy.Health, 1.5f, "SwiftZipperGlide kick must deal boosted magical damage");
 
-            // 3. CleanSplit: E dash distance 450 u, E2 rip +0.45x AGI, slow 2.2 s.
+            // 3. CleanSplit: E dash distance 600 -> 690 u, E2 rip +0.45x AGI, slow 2.2 s.
             var e = BrunoE.Of(bruno);
             Unlock(sim, bruno, BrunoTalents.CleanSplit);
             Assert.AreEqual(e.DashDistance + BrunoTalents.CleanSplitEDashDistanceBonus, e.EffectiveDashDistance(bruno), 1e-3f);
@@ -1058,14 +1249,14 @@ namespace Fbt.Core.Tests
             enemy.Knockback = null;
             enemy.Position = new Vector2(220f, 0f);
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(AbilityIndex(bruno, e), new Vector2(500f, 0f))));
-            StepSeconds(sim, 0.50f);
-            Assert.Greater(bruno.Position.X, 415f, "CleanSplit E must dash ~450 u");
+            StepSeconds(sim, 0.60f);
+            Assert.Greater(bruno.Position.X, e.EffectiveDashDistance(bruno) - 35f, "CleanSplit E must dash full upgraded distance");
             Assert.IsNotNull(BrunoBodyZipperModifier.Of(enemy, bruno));
 
             float expectedRip = sim.EstimateHitDamage(bruno, enemy, bruno.Agility * e.EffectiveRipDamageMultiplier(bruno), magical: true);
             float hpBeforeRip = enemy.Health;
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(AbilityIndex(bruno, e), enemy.Position)));
-            StepSeconds(sim, 0.35f);
+            StepSeconds(sim, 0.55f);
             Assert.AreEqual(hpBeforeRip - expectedRip, enemy.Health, 1.5f, "CleanSplit E2 must deal boosted rip damage across all 3 rifts");
             var slow = BrunoZipperRipSlowModifier.Of(enemy, bruno);
             Assert.IsNotNull(slow);
@@ -1211,11 +1402,11 @@ namespace Fbt.Core.Tests
             int eIdx = AbilityIndex(b2, b2E);
             int dIdx = AbilityIndex(b2, b2D);
 
-            // Attach body zippers via BrunoE pass-through, move >600 u away so E2 rifts + UnzipYourAss marks kill victim!
-            Assert.IsTrue(sim2.Apply(b2, Order.Cast(eIdx, new Vector2(360f, 0f))));
-            StepSeconds(sim2, 0.45f);
+            // Attach body zippers via BrunoE pass-through (600 u dash), move >600 u away so E2 rifts + UnzipYourAss marks kill victim!
+            Assert.IsTrue(sim2.Apply(b2, Order.Cast(eIdx, new Vector2(600f, 0f))));
+            StepSeconds(sim2, 0.58f);
             Assert.IsNotNull(BrunoBodyZipperModifier.Of(victim, b2));
-            victim.Position = new Vector2(1100f, 0f);
+            victim.Position = new Vector2(1400f, 0f);
             StepSeconds(sim2, 3.5f);
             Assert.IsFalse(victim.IsAlive);
             Assert.IsTrue(victim.DeathRecap.HasData);

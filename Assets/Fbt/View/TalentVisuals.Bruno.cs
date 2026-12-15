@@ -509,7 +509,7 @@ namespace Fbt.View
                 BrunoTalents.CleanSplit => DescriptionBlocks.Create()
                     .AbilityIcon("E", "Hud/bruno_e", "Zipper Split")
                     .Summary("Увеличивает дистанцию проскока «Zipper Split» (E), усиливает суммарный урон раскрытия 3 разрывов «Расстегнуть!» (E2) и продлевает его замедление.")
-                    .Stat("Дальность проскока E", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(BrunoTalents.CleanSplitEDashDistanceBonus, "0")}")} {DescriptionBlocks.Muted("(360 → 450)")}")
+                    .Stat("Дальность проскока E", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(BrunoTalents.CleanSplitEDashDistanceBonus, "0")}")} {DescriptionBlocks.Muted("(600 → 690)")}")
                     .Stat("Урон раскрытия E2", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(BrunoTalents.CleanSplitE2RipAgiBonus, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("(1.8 → 2.25 × ЛОВ)")}")
                     .Stat("Замедление E2", $"{DescriptionBlocks.Ctrl($"+{DescriptionBlocks.Sec(BrunoTalents.CleanSplitE2SlowDurationBonus, "0.#")}")} {DescriptionBlocks.Muted("(1.6 → 2.2\u00A0с)")}")
                     .ToString(),
@@ -589,13 +589,13 @@ namespace Fbt.View
 
                 BrunoTalents.OldOpezdalMemories => DescriptionBlocks.Create()
                     .AbilityIcon("F", "Hud/bruno_d", "Open Zipper")
-                    .Summary("Радикально усиливает игру через порталы F: открывает свободный выход в любой точке в радиусе 1000 от связанных порталов, добавляет второй заряд входа, продлевает укрытие на 1 с и защищает сам вход от прерывания оглушением.")
-                    .Stat("Свободный выход", $"любая проходимая точка в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(BrunoTalents.OldOpezdalFreeExitRadius, "0"))} от любого связанного портала {DescriptionBlocks.Muted("(открывает временный разлом со всеми эффектами Q / W / E)")}")
-                    .Stat("Заряды и время в портале", $"заряды входа {DescriptionBlocks.Guard("1 → 2")} · укрытие {DescriptionBlocks.Guard("3.0 → 4.0\u00A0с")} {DescriptionBlocks.Muted("(+1\u00A0с · индикатор над здоровьем виден только Бруно)")}")
-                    .Stat("Защита входа", $"начатый вход в портал {DescriptionBlocks.Guard("не прерывается оглушением")} {DescriptionBlocks.Muted("(начать вход, уже находясь в оглушении, всё ещё нельзя)")}")
+                    .Summary("Усиливает игру через порталы F: позволяет открывать новые порталы прямо изнутри укрытия, добавляет второй заряд входа, продлевает укрытие на 1 с и защищает начатый вход от прерывания оглушением и отбрасыванием.")
+                    .Stat("Порталы из укрытия", $"применение {DescriptionBlocks.Val("F")} внутри портала в радиусе установки ({DescriptionBlocks.Val("500")}) от любого связанного портала {DescriptionBlocks.Muted("(с обычной подготовкой 0.26\u00A0с и расходом заряда F)")}")
+                    .Stat("Заряды и время в портале", $"заряды входа {DescriptionBlocks.Guard($"1 → {BrunoTalents.OldOpezdalEnterCharges}")} · укрытие {DescriptionBlocks.Guard("3.0 → 4.0\u00A0с")} {DescriptionBlocks.Muted($"(+{DescriptionBlocks.Sec(BrunoTalents.OldOpezdalBonusHideDuration, "0.#")} · индикатор над здоровьем виден только Бруно)")}")
+                    .Stat("Защита входа", $"начатый вход в портал {DescriptionBlocks.Guard("не прерывается оглушением и отбрасыванием")} {DescriptionBlocks.Muted("(начать вход, уже находясь в оглушении, всё ещё нельзя)")}")
                     .TalentPoints("red", "OLD OPEZDAL MEMORIES (F)", "Hud/bruno_d",
-                        $"Находясь внутри портала, Бруно может выйти через {DescriptionBlocks.Val("Q")}, {DescriptionBlocks.Val("W")} или {DescriptionBlocks.Val("E")} в любой проходимой точке в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(BrunoTalents.OldOpezdalFreeExitRadius, "0"))} от любого связанного с текущим портала, визуально открывая временный разлом на месте выхода.",
-                        $"Вход в портал получает {DescriptionBlocks.Guard("2 заряда")} (восстанавливаются поочерёдно, когда Бруно снаружи), длительность нахождения внутри увеличивается на {DescriptionBlocks.Guard("+1\u00A0с")} ({DescriptionBlocks.Val("3 → 4\u00A0с")}), а начатое залезание в портал перестаёт сбиваться оглушением.")
+                        $"Находясь внутри портала, Бруно может применять {DescriptionBlocks.Val("F")} и открывать новые порталы на земле или стенах в пределах дальности установки ({DescriptionBlocks.Val("500")}) от любого связанного портала, сохраняя стандартную подготовку {DescriptionBlocks.Val("0.26\u00A0с")}.",
+                        $"Вход в портал получает {DescriptionBlocks.Guard($"{BrunoTalents.OldOpezdalEnterCharges} заряда")} (восстанавливаются поочерёдно, когда Бруно снаружи), длительность нахождения внутри увеличивается на {DescriptionBlocks.Guard($"+{DescriptionBlocks.Sec(BrunoTalents.OldOpezdalBonusHideDuration, "0.#")}")} ({DescriptionBlocks.Val("3 → 4\u00A0с")}), а начатый вход в портал перестаёт прерываться оглушением и отбрасыванием.")
                     .ToString(),
 
                 BrunoTalents.RandomBullshitGo => DescriptionBlocks.Create()

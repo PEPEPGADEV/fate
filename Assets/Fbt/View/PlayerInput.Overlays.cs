@@ -340,7 +340,9 @@ namespace Fbt.View
                 else
                 {
                     float range = active.RangeHintFor(caster);
-                    var origin = caster.Position;
+                    var origin = active.TryGetRangeOrigin(world, caster, out var customOrigin)
+                        ? customOrigin
+                        : caster.Position;
                     var dir = Simulation.SafeDirection(origin, groundPoint, caster.Facing, out double rawDist);
                     float dist = range > 0f ? (float)System.Math.Min(rawDist, range) : (float)rawDist;
                     candidateSim = dist > 1e-3f ? origin + dir * dist : origin;

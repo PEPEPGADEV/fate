@@ -92,8 +92,10 @@ namespace Fbt.Core
         public override bool AimOnHudClick => false;
         public override bool CanBypassCooldown(Unit caster) => true;
         internal override bool IsHiddenSlot(Unit caster) => !BrunoD.IsHiddenInside(caster);
-        public override bool CanUseInCurrentState(Simulation sim, Unit caster) => BrunoD.IsHiddenInside(caster);
-        protected internal override bool CanCast(Simulation sim, Unit caster) => BrunoD.IsHiddenInside(caster);
+        public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
+            BrunoD.IsHiddenInside(caster) && (Source ?? BrunoD.Of(caster))?.PendingHiddenPlacement != true;
+        protected internal override bool CanCast(Simulation sim, Unit caster) =>
+            BrunoD.IsHiddenInside(caster) && (Source ?? BrunoD.Of(caster))?.PendingHiddenPlacement != true;
 
         protected internal override bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled)
         {
@@ -194,6 +196,8 @@ namespace Fbt.Core
                 return false;
             }
             handled = true;
+            if (PendingHiddenPlacement)
+                return true;
             if (HideElapsed >= MinHideDuration)
             {
                 bool hasPoint = Simulation.IsFinite(aimPoint);
@@ -242,11 +246,9 @@ namespace Fbt.Core
 
         BrunoZipperPortal ResolveActiveExitPortal()
         {
-            if (ActiveZipperId == TempRiftPortalId)
-                return new BrunoZipperPortal(TempRiftPortalId, ExitPortalPosition, ExitPortalSurface, ExitPortalNormal, ExitPortalIsWall);
             if (ActiveZipperId > 0 && TryGetPortalById(ActiveZipperId, out var live))
                 return live;
-            return new BrunoZipperPortal(ActiveZipperId > 0 ? ActiveZipperId : TempRiftPortalId,
+            return new BrunoZipperPortal(ActiveZipperId > 0 ? ActiveZipperId : 1,
                 ExitPortalPosition, ExitPortalSurface, ExitPortalNormal, ExitPortalIsWall);
         }
 
@@ -260,24 +262,13 @@ namespace Fbt.Core
 
         void BeginExit(Simulation sim, Unit owner, BrunoZipperExitKind kind, Vector2 clickPoint, bool hasClick)
         {
-            BrunoZipperPortal exitPortal;
-            if (hasClick && TryResolveFreeExitPoint(sim, owner, clickPoint, out var freePt, out var anchorPos))
+            ClearPendingHiddenPlacement();
+
+            var exitPortal = ResolveSelectedExitPortal(out bool found, owner);
+            if (!found && portalCount == 0 && EntryPortalId <= 0)
             {
-                var freeNormal = Simulation.SafeDirection(anchorPos, freePt, owner.Facing, out _);
-                exitPortal = new BrunoZipperPortal(TempRiftPortalId, freePt, freePt, freeNormal, isWall: false);
-                HasTempExitRift = true;
-                TempExitRiftPosition = freePt;
-                TempExitRiftRemaining = BrunoTalents.OldOpezdalTempRiftHoldDuration;
-                EmitCue(sim, owner, CueTempRiftOpened, freePt, TempRiftPortalId);
-            }
-            else
-            {
-                exitPortal = ResolveSelectedExitPortal(out bool found, owner);
-                if (!found && portalCount == 0 && EntryPortalId <= 0)
-                {
-                    ClearTransientPhase();
-                    return;
-                }
+                ClearTransientPhase();
+                return;
             }
 
             SaveActiveExitPortal(exitPortal);

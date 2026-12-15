@@ -93,7 +93,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Clamp((int)Kv1.Float(raw, "CombatLevel", F("combat_level", 2f)), 0, 5),
                 CastTime = Math.Max(0.02f, F("custom_cast_time", 0.08f)),
-                Cooldown = Math.Max(0.5f, F("custom_cooldown", 7.0f)),
+                Cooldown = Math.Max(0.5f, F("custom_cooldown", 3.0f)),
                 CastRadius = Math.Max(150f, F("cast_radius", 550f)),
                 SlamWindup = Math.Clamp(F("slam_windup", 0.16f), 0.05f, 0.60f),
                 SlamDropDuration = Math.Clamp(F("slam_drop_duration", 0.12f), 0.05f, 0.50f),

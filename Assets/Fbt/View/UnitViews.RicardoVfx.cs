@@ -320,7 +320,8 @@ namespace Fbt.View
         {
             if (ev.SecondaryId == RicardoW.CueDashStart)
             {
-                PlayRicardoClip(e, unit, "walk", 1.55f, 0.55f);
+                float dashScale = Mathf.Max(0.10f, unit.DashSpeedMultiplier * (unit.Dash?.Clock.Scale ?? 1f));
+                PlayRicardoClip(e, unit, "walk", 1.65f * dashScale, 0.25f, ignoresStun: true, ignoresInterrupt: true);
                 PlayRicardoWAudio(e, rv, unit, ev.SecondaryId, origin, hidden, posVisible);
                 return;
             }

@@ -319,12 +319,14 @@ namespace Fbt.View
             float total = hit12 * 2f + hit3;
             float empFinisherStun = w.Hit3Stun + w.EmpoweredBonusStun;
             int bleed = RicBleedStacks(u, 3);
+            int lvl = w.EffectiveCombatLevel(u);
             var desc = DescriptionBlocks.Create()
                 .Summary("Рикардо устремляется к курсору и хватает первого вражеского героя или Мастера на пути. Тащит цель вперёд, наносит три удара и отбрасывает её финальным пинком.")
                 .Stat("Урон (3 удара)", $"{DescriptionBlocks.Damage(RicStrDmg(u, total), RicStrFormula(total), isPure: false)} {DescriptionBlocks.Muted($"({DescriptionBlocks.Num(hit12, "0.##")} + {DescriptionBlocks.Num(hit12, "0.##")} + {DescriptionBlocks.Num(hit3, "0.##")} × СИЛ)")}")
                 .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(w.HitStun, "0.##"))} / {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(w.Hit3Stun, "0.##"))}, отбрасывание {DescriptionBlocks.Val(DescriptionBlocks.Num(w.KnockbackDistance, "0"))}, замедление {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(w.SlowPct, "0")}%")} на {DescriptionBlocks.Val(DescriptionBlocks.Sec(w.SlowDuration, "0.#"))} и кровотечение {DescriptionBlocks.Val(bleed.ToString())}")
                 .Stat("Усиление (D)", $"финальный удар получает {DescriptionBlocks.Accent($"+{RicStrFormula(w.MarkedBonusMultiplier)}")} и продлевает оглушение до {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(empFinisherStun, "0.##"))}")
-                .Stat("Рывок", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(w.DashDistance, "0"))} · радиус захвата {DescriptionBlocks.Val(DescriptionBlocks.Num(w.CatchRadius, "0"))} · управляемое направление");
+                .Stat("Рывок", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(w.DashDistance, "0"))} · скорость {DescriptionBlocks.Val(DescriptionBlocks.Num(w.DashSpeed, "0"))} · радиус захвата {DescriptionBlocks.Val(DescriptionBlocks.Num(w.CatchRadius, "0"))} · управляемое направление")
+                .Note($"Рывок подчиняется общим правилам рывков LVL {lvl}: замедляется эффектами снижения скорости рывков, прерывается обездвиживанием и оглушением, а также взаимодействует со столкновениями рывков, парированием и барьерами.");
 
             if (relentless)
                 desc.Talent("white", "НЕУТОМИМЫЙ БОЕЦ",

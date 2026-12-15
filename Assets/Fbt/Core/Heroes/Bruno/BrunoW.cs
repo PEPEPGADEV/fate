@@ -121,6 +121,7 @@ namespace Fbt.Core
         public float KickKnockbackDuration { get; set; } = 0.90f;
         public float KickKnockbackHeight { get; set; } = 290f;
         public float KickStunDuration { get; set; } = 0.95f;
+        public float KickMicroStunDuration { get; set; } = 0.20f;
         public float KickAnimDuration { get; set; } = 0.58f;
 
         public BrunoWRecast RecastForm { get; internal set; }
@@ -177,6 +178,7 @@ namespace Fbt.Core
                 KickKnockbackDuration = Math.Max(0.10f, F("kick_knockback_duration", 0.90f)),
                 KickKnockbackHeight = Math.Max(0f, F("kick_knockback_height", 290f)),
                 KickStunDuration = Math.Max(0f, F("kick_stun_duration", 0.95f)),
+                KickMicroStunDuration = Math.Max(0f, F("kick_micro_stun_duration", 0.20f)),
                 KickAnimDuration = Math.Max(0.20f, F("kick_anim_duration", 0.58f)),
             };
         }
@@ -752,6 +754,8 @@ namespace Fbt.Core
 
             if (KickStunDuration > 0f && !Simulation.IgnoresActiveStun(target) && !ReactionCharmModifier.IsStunGuarded(target))
                 sim.ApplyModifier<RootModifier>(target, caster, KickStunDuration);
+            if (KickMicroStunDuration > 0f && !Simulation.IgnoresActiveStun(target) && !ReactionCharmModifier.IsStunGuarded(target))
+                sim.ApplyModifier<StunModifier>(target, caster, KickMicroStunDuration, isDirect: false);
         }
 
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)

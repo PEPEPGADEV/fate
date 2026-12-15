@@ -11,7 +11,7 @@ namespace Fbt.View
         const string BrunoHitHeavySfx = "Bruno/Sfx/S_hit_std_L";
         const string BrunoDoubleHitSfx = "Bruno/Sfx/S_doubleHit";
 
-        static readonly Color BrunoFreeExitRangeCol = new Color(0.32f, 0.78f, 1.00f, 0.42f);
+        static readonly Color BrunoHiddenPlaceOuterStart = new Color(1.00f, 0.84f, 0.30f, 0.55f);
         static readonly Color BrunoMineReadyOuter = new Color(1.00f, 0.28f, 0.24f, 0.94f);
         static readonly Color BrunoMineReadyInner = new Color(1.00f, 0.82f, 0.26f, 0.92f);
 
@@ -33,9 +33,8 @@ namespace Fbt.View
                 public float LastOpenU;
             }
 
-            public BrunoZipperVfx.ZipperHandle TempRiftHandle;
-            public Vector2 LastTempRiftPos;
-            public readonly LineRenderer[] FreeExitRangeRings = new LineRenderer[BrunoD.MaxPortalsCap];
+            public LineRenderer HiddenPlaceOuterRing;
+            public LineRenderer HiddenPlaceInnerRing;
             public readonly LineRenderer[] MineReadyRings = new LineRenderer[BrunoD.MaxPortalsCap];
             readonly List<UnzipMarkEnemyVisual> unzipMarkSlashes = new List<UnzipMarkEnemyVisual>(6);
             int lastBeatdownHitIdx;
@@ -43,10 +42,12 @@ namespace Fbt.View
             void EnsureBrunoTalentOverlays()
             {
                 if (OverlayRoot == null) return;
+                if (HiddenPlaceOuterRing == null)
+                    HiddenPlaceOuterRing = CreateBrunoLine(OverlayRoot.transform, "HiddenPlaceOuterRing", 0.085f, loop: true);
+                if (HiddenPlaceInnerRing == null)
+                    HiddenPlaceInnerRing = CreateBrunoLine(OverlayRoot.transform, "HiddenPlaceInnerRing", 0.060f, loop: true);
                 for (int i = 0; i < BrunoD.MaxPortalsCap; i++)
                 {
-                    if (FreeExitRangeRings[i] == null)
-                        FreeExitRangeRings[i] = CreateBrunoLine(OverlayRoot.transform, $"FreeExitRange{i}", 0.055f, loop: true);
                     if (MineReadyRings[i] == null)
                         MineReadyRings[i] = CreateBrunoLine(OverlayRoot.transform, $"MineReadyRing{i}", 0.095f, loop: true);
                 }
@@ -54,9 +55,10 @@ namespace Fbt.View
 
             void HideBrunoTalentOverlays()
             {
+                SetLineActive(HiddenPlaceOuterRing, false);
+                SetLineActive(HiddenPlaceInnerRing, false);
                 for (int i = 0; i < BrunoD.MaxPortalsCap; i++)
                 {
-                    SetLineActive(FreeExitRangeRings[i], false);
                     SetLineActive(MineReadyRings[i], false);
                 }
             }
@@ -78,11 +80,6 @@ namespace Fbt.View
             void MarkBrunoTalentsSeen(bool resetActive)
             {
                 if (!resetActive) return;
-                if (TempRiftHandle.IsValid)
-                {
-                    ZipperVfx?.Destroy(TempRiftHandle);
-                    TempRiftHandle = default;
-                }
                 ClearAllUnzipMarkSlashes();
                 lastBeatdownHitIdx = 0;
             }
@@ -90,8 +87,7 @@ namespace Fbt.View
             void CleanupBrunoTalents()
             {
                 ClearAllUnzipMarkSlashes();
-                TempRiftHandle = default;
-                System.Array.Clear(FreeExitRangeRings, 0, FreeExitRangeRings.Length);
+                HiddenPlaceOuterRing = HiddenPlaceInnerRing = null;
                 System.Array.Clear(MineReadyRings, 0, MineReadyRings.Length);
                 lastBeatdownHitIdx = 0;
             }
@@ -112,21 +108,18 @@ namespace Fbt.View
             {
                 switch (cue)
                 {
-                    case BrunoD.CueTempRiftOpened:
+                    case BrunoD.CueHiddenPlacementStart:
                         if (posVisible)
                         {
-                            owner.PlayPositionalSound(BrunoGroundHitSfx, worldPos, unit.TimeScale, unit.Id, volumeScale: 0.90f);
-                            owner.PlayPositionalSound(BrunoZipperOpenSfx, worldPos, unit.TimeScale, unit.Id, volumeScale: 1.12f);
-                            ZipperVfx.SpawnBurstSparks(worldPos, Vector3.up, Vector3.forward, 16, 1.15f);
-                            KatakanaVfx.SpawnZipperCue(worldPos + Vector3.up * 0.25f, Vector3.forward, count: 2, scale: 0.98f);
-                        }
-                        return true;
-
-                    case BrunoD.CueTempRiftClosed:
-                        if (posVisible)
-                        {
-                            owner.PlayPositionalSound(BrunoZipperExitSfx, worldPos, unit.TimeScale, unit.Id, volumeScale: 0.72f);
-                            ZipperVfx.SpawnBurstSparks(worldPos, Vector3.up, Vector3.forward, 8, 0.85f);
+                            bool isWall = d != null && d.HiddenPlacementPreviewIsWall;
+                            Vector3 fxPos = isWall ? worldPos + Vector3.up * 1.12f : worldPos + Vector3.up * 0.15f;
+                            Vector3 fxNrm = isWall
+                                ? new Vector3(d.HiddenPlacementPreviewNormal.X, 0f, d.HiddenPlacementPreviewNormal.Y)
+                                : Vector3.up;
+                            if (fxNrm.sqrMagnitude < 1e-4f) fxNrm = Vector3.up;
+                            else fxNrm.Normalize();
+                            owner.PlayPositionalSound(BrunoZipperOpenSfx, fxPos, unit.TimeScale, unit.Id, volumeScale: 0.45f);
+                            ZipperVfx.SpawnBurstSparks(fxPos, fxNrm, Vector3.forward, 6, 0.72f);
                         }
                         return true;
 
@@ -391,67 +384,40 @@ namespace Fbt.View
             {
                 if (d == null || unit == null || !unit.IsAlive) return;
 
-                // 1. Red 1 (Old opezdal memories): show 1000 u free-exit radius around linked portals & cursor rift indicator.
-                if (hiddenInside && BrunoTalents.HasOldOpezdalMemories(unit))
+                // 1. Red 1 (Old opezdal memories): pulsing golden forming-zipper ring during the 0.26 s hidden placement castpoint.
+                if (d.PendingHiddenPlacement && (ownHeroUnit || owner.IsPointVisible(d.HiddenPlacementPreviewPos)))
                 {
-                    float freeR = BrunoTalents.OldOpezdalFreeExitRadius * WorldScale.MetersPerUnit;
-                    for (int i = 0; i < d.PortalCount && i < FreeExitRangeRings.Length; i++)
+                    float total = Mathf.Max(0.01f, d.HiddenPlacementTotal);
+                    float progress = Mathf.Clamp01(1f - d.HiddenPlacementRemaining / total);
+                    Vector3 center = WorldScale.ToWorld(d.HiddenPlacementPreviewPos);
+                    Vector3 normal;
+                    if (d.HiddenPlacementPreviewIsWall)
                     {
-                        var p = d.GetPortal(i);
-                        if (p.IsMineSnapped) continue;
-                        if (p.Id != d.ActiveZipperId && !d.CanTravelBetween(d.ActiveZipperId, p.Id, unit)) continue;
-                        Vector3 groundPos = WorldScale.ToWorld(p.Position);
-                        var lr = FreeExitRangeRings[i];
-                        SetLineActive(lr, true);
-                        SetLineColor(lr, BrunoFreeExitRangeCol, BrunoFreeExitRangeCol);
-                        DrawBrunoCircle(lr, groundPos, Vector3.up, freeR, 48, OverlayPhase * 0.25f, sampleVisualGround: false);
+                        normal = new Vector3(d.HiddenPlacementPreviewNormal.X, 0f, d.HiddenPlacementPreviewNormal.Y);
+                        if (normal.sqrMagnitude < 1e-4f) normal = Vector3.forward;
+                        else normal.Normalize();
+                        center.y += 1.12f;
+                        center += normal * 0.08f;
+                    }
+                    else
+                    {
+                        center.y = BrunoZipperVfx.SampleGroundConformed(center.x, center.z) + 0.06f;
+                        normal = Vector3.up;
                     }
 
-                    if (d.HasAimPoint && d.TryResolveFreeExitPoint(drawnWorld, unit, d.AimPoint, out var freePt, out _))
-                    {
-                        Vector3 freeWorld = WorldScale.ToWorld(freePt);
-                        float pulse = 1f + 0.08f * Mathf.Sin(OverlayPhase * 7.5f);
+                    float pulse = 1f + 0.06f * Mathf.Sin(OverlayPhase * 18f);
+                    float outerR = Mathf.Lerp(1.55f, 0.92f, progress) * pulse;
+                    float innerR = Mathf.Lerp(0.28f, 0.92f, progress);
+                    Color outerCol = Color.Lerp(BrunoHiddenPlaceOuterStart, BrunoExitGold, progress);
+                    Color innerCol = Color.Lerp(BrunoExitSapphire, Color.white, progress * 0.55f);
 
-                        SetLineActive(SelectedRing, true);
-                        SetLineColor(SelectedRing, BrunoExitGold, BrunoExitGold);
-                        DrawBrunoCircle(SelectedRing, freeWorld + Vector3.up * 0.06f, Vector3.up, 1.32f * pulse, 36, OverlayPhase * 1.3f);
+                    SetLineActive(HiddenPlaceOuterRing, true);
+                    SetLineColor(HiddenPlaceOuterRing, outerCol, outerCol);
+                    DrawBrunoCircle(HiddenPlaceOuterRing, center, normal, outerR, 32, OverlayPhase * 2.4f, sampleVisualGround: !d.HiddenPlacementPreviewIsWall);
 
-                        SetLineActive(SelectedInnerRing, true);
-                        SetLineColor(SelectedInnerRing, BrunoExitSapphire, BrunoExitGold);
-                        DrawBrunoCircle(SelectedInnerRing, freeWorld + Vector3.up * 0.08f, Vector3.up, 0.90f, 24, -OverlayPhase * 1.9f);
-
-                        SetLineActive(SelectedBeacon, true);
-                        SetLineColor(SelectedBeacon, BrunoExitSapphire, BrunoExitGold);
-                        DrawBrunoBeacon(SelectedBeacon, freeWorld, isWall: false, Vector3.up, OverlayPhase);
-
-                        if (d.TryGetPortalById(d.ActiveZipperId, out var entryP))
-                        {
-                            GetCachedPortalPose(entryP, out Vector3 entryCenter, out _);
-                            SetLineActive(TravelArc, true);
-                            DrawBrunoArc(TravelArc, entryCenter, freeWorld, OverlayPhase);
-                        }
-
-                        // Move W/E armed strike preview directly onto the temporary exit rift spot!
-                        if (owner.playerInput != null)
-                        {
-                            int armedSlot = owner.playerInput.ArmedSlot;
-                            var slots = Loadouts.Slots(unit.Loadout);
-                            Ability armedAb = armedSlot >= 0 && armedSlot < slots.Count
-                                && slots[armedSlot] >= 0 && slots[armedSlot] < unit.Abilities.Count
-                                ? (drawnWorld != null ? drawnWorld.ActiveForm(unit, slots[armedSlot]) : unit.Abilities[slots[armedSlot]])
-                                : null;
-                            if (armedAb is BrunoZipperExitW || armedAb is BrunoZipperExitE)
-                            {
-                                bool isUppercut = armedAb is BrunoZipperExitW;
-                                float hitR = isUppercut ? d.UppercutRadius : d.GrabRadius;
-                                Color mainCol = isUppercut ? BrunoExitGold : BrunoExitSapphire;
-                                SetLineActive(AimReachRing, false);
-                                SetLineActive(AimStrikeRing, true);
-                                SetLineColor(AimStrikeRing, mainCol, Color.Lerp(mainCol, Color.white, 0.35f));
-                                DrawBrunoCircle(AimStrikeRing, freeWorld, Vector3.up, hitR * WorldScale.MetersPerUnit, 32, OverlayPhase * 2.2f);
-                            }
-                        }
-                    }
+                    SetLineActive(HiddenPlaceInnerRing, true);
+                    SetLineColor(HiddenPlaceInnerRing, innerCol, BrunoExitGold);
+                    DrawBrunoCircle(HiddenPlaceInnerRing, center + normal * 0.02f, normal, innerR, 28, -OverlayPhase * 3.2f, sampleVisualGround: !d.HiddenPlacementPreviewIsWall);
                 }
 
                 // 2. Yellow 4 (ZIPPER MINE): pulsing crimson-gold snap ring on any portal with an enemy standing on it!
@@ -675,34 +641,6 @@ namespace Fbt.View
                 bv.ZipperVfx.SetIgnoreFow(vis.Handle, sameTeam);
                 bv.ZipperVfx.SetAlphaMultiplier(vis.Handle, stealthPortals && sameTeam ? 0.58f : 1.0f);
                 bv.ZipperVfx.SetWidthScale(vis.Handle, portal.IsMineSnapped ? 0.36f : 1.0f);
-            }
-
-            // Red 1 (Old opezdal memories): temporary ground rift opened when Bruno emerges away from a portal.
-            if (d != null && d.HasTempExitRift)
-            {
-                Vector3 riftWorld = WorldScale.ToWorld(d.TempExitRiftPosition);
-                if (!bv.TempRiftHandle.IsValid
-                    || (new Vector2(d.TempExitRiftPosition.X, d.TempExitRiftPosition.Y) - bv.LastTempRiftPos).sqrMagnitude > 4f)
-                {
-                    if (bv.TempRiftHandle.IsValid)
-                        bv.ZipperVfx.BeginClose(bv.TempRiftHandle, 0.22f);
-                    Vector3 fwd = new Vector3(d.ExitPortalNormal.X, 0f, d.ExitPortalNormal.Y);
-                    if (fwd.sqrMagnitude < 1e-4f) fwd = Vector3.forward;
-                    else fwd.Normalize();
-                    bv.TempRiftHandle = bv.ZipperVfx.SpawnGroundZipper(riftWorld, fwd,
-                        length: 2.35f, maxHalfWidth: 0.48f,
-                        openDur: 0.16f, holdDur: 9999f, closeDur: 0.24f,
-                        toothScale: 0.96f, curveBend: 0f, sampleGround: true);
-                    bv.LastTempRiftPos = new Vector2(d.TempExitRiftPosition.X, d.TempExitRiftPosition.Y);
-                }
-                bool riftVis = sameTeam || IsPointVisible(d.TempExitRiftPosition);
-                bv.ZipperVfx.SetVisible(bv.TempRiftHandle, riftVis);
-                bv.ZipperVfx.SetIgnoreFow(bv.TempRiftHandle, sameTeam);
-            }
-            else if (bv.TempRiftHandle.IsValid)
-            {
-                bv.ZipperVfx.BeginClose(bv.TempRiftHandle, 0.24f);
-                bv.TempRiftHandle = default;
             }
         }
     }

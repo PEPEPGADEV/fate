@@ -114,10 +114,10 @@ namespace Fbt.Core.Tests
             var e = BrunoE.Of(bruno);
             Assert.IsTrue(e.IsDashing, "Bruno E must be dashing even while Sticky Fingers is stunned");
 
-            StepSeconds(sim, 0.35f);
+            StepSeconds(sim, 0.55f);
             Assert.IsFalse(e.IsDashing, "Split dash must complete cleanly");
-            Assert.Greater(bruno.Position.X, 330f, "Bruno must glide ~360 u forward");
-            Assert.Less(bruno.Position.X, 380f);
+            Assert.Greater(bruno.Position.X, 570f, "Bruno must glide ~600 u forward");
+            Assert.Less(bruno.Position.X, 620f);
         }
 
         [Test]
@@ -128,20 +128,21 @@ namespace Fbt.Core.Tests
             var enemy = sim.Spawn(1, new Vector2(180f, 0f), 2000f, 330f);
 
             CastE(sim, bruno, new Vector2(400f, 0f));
-            StepSeconds(sim, 0.35f);
+            StepSeconds(sim, 0.55f);
 
             var e = BrunoE.Of(bruno);
             Assert.IsFalse(e.IsDashing);
-            Assert.Greater(bruno.Position.X, enemy.Position.X + 120f, "Bruno must slip cleanly behind the enemy");
+            Assert.Greater(bruno.Position.X, enemy.Position.X + 350f, "Bruno must slip cleanly behind the enemy over 600 u");
 
+            Assert.AreEqual(1.00f, e.PassDamageMultiplier, 1e-4f, "Pass-through multiplier must be 1.00x AGI");
             float expectedPassDmg = bruno.Agility * e.PassDamageMultiplier;
-            Assert.AreEqual(2000f - expectedPassDmg, enemy.Health, 0.5f, "Pass-through must deal 0.75x AGI magic damage");
+            Assert.AreEqual(2000f - expectedPassDmg, enemy.Health, 0.5f, "Pass-through must deal 1.00x AGI magic damage");
 
             var mark = BrunoBodyZipperModifier.Of(enemy, bruno);
             Assert.IsNotNull(mark, "Pass-through must attach BrunoBodyZipperModifier");
             Assert.AreEqual(3, mark.TotalRips, "Bruno E must create 3 zipper rifts");
             Assert.AreEqual(3, mark.RemainingRips);
-            Assert.AreEqual(0.10f, mark.RipInterval, 1e-4f);
+            Assert.AreEqual(0.20f, mark.RipInterval, 1e-4f);
             Assert.IsFalse(mark.IsDetonating);
             Assert.Less(enemy.CurrentMoveSpeed, 330f * 0.80f, "Body zipper mark must slow enemy movement by 25%");
             Assert.AreSame(e.UnzipForm, sim.ActiveForm(bruno, EIndex()),
@@ -159,7 +160,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(EIndex(), enemy.Position)),
                 "E2 Unzip must cast bypassing base E cooldown and Stand stun");
 
-            // Cast completes at 0.06 s -> Rip #1 fires immediately, leaving 2 rips queued 0.1 s apart; slot E returns to BrunoE.
+            // Cast completes at 0.06 s -> Rip #1 fires immediately, leaving 2 rips queued 0.20 s apart; slot E returns to BrunoE.
             StepSeconds(sim, 0.08f);
             var midMark = BrunoBodyZipperModifier.Of(enemy, bruno);
             Assert.IsNotNull(midMark, "Modifier must stay active while rips #2 and #3 are pending");
@@ -168,13 +169,17 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(hpBeforeUnzip - perRipDmg, enemy.Health, 0.5f, "Rip #1 must deal 1/3 of total rip damage");
             Assert.AreSame(e, sim.ActiveForm(bruno, EIndex()), "Slot E must return to BrunoE once detonation starts");
 
-            // +0.10 s -> Rip #2 fires.
+            // +0.10 s -> still inside 0.20 s rip interval, Rip #2 must NOT have fired yet.
+            StepSeconds(sim, 0.10f);
+            Assert.AreEqual(2, midMark.RemainingRips, "Rip #2 must wait for the full 0.20 s rip interval");
+
+            // +0.10 s (total +0.20 s) -> Rip #2 fires.
             StepSeconds(sim, 0.10f);
             Assert.AreEqual(1, midMark.RemainingRips, "Rip #2 must leave 1 rip remaining");
             Assert.AreEqual(hpBeforeUnzip - perRipDmg * 2f, enemy.Health, 0.5f, "Rip #2 must deal 2/3 of total rip damage");
 
-            // +0.12 s -> Rip #3 finishes detonation and clears modifier.
-            StepSeconds(sim, 0.12f);
+            // +0.22 s -> Rip #3 finishes detonation and clears modifier.
+            StepSeconds(sim, 0.22f);
             Assert.IsNull(BrunoBodyZipperModifier.Of(enemy, bruno), "Final E2 rip must consume the body zipper modifier");
             float expectedRipDmg = bruno.Agility * e.RipDamageMultiplier;
             Assert.AreEqual(hpBeforeUnzip - expectedRipDmg, enemy.Health, 0.5f, "All 3 E2 rips must sum to RipDamageMultiplier * AGI");
@@ -189,17 +194,17 @@ namespace Fbt.Core.Tests
         [Test]
         public void BodyZipperMark_AutoDetonatesOnExpiry_AndBasicDispelCancelsIt()
         {
-            // Case A: natural expiry auto-detonates all 3 rifts with 0.1 s delay.
+            // Case A: natural expiry auto-detonates all 3 rifts with 0.20 s delay.
             var simA = new Simulation();
             var brunoA = SpawnBruno(simA, 0, Vector2.Zero);
             var enemyA = simA.Spawn(1, new Vector2(180f, 0f), 2000f, 330f);
 
             CastE(simA, brunoA, new Vector2(400f, 0f));
-            StepSeconds(simA, 0.35f);
+            StepSeconds(simA, 0.55f);
             float hpAfterPass = enemyA.Health;
             Assert.IsNotNull(BrunoBodyZipperModifier.Of(enemyA, brunoA));
 
-            StepSeconds(simA, 2.75f);
+            StepSeconds(simA, 3.00f);
             Assert.IsNull(BrunoBodyZipperModifier.Of(enemyA, brunoA));
             float expectedRipDmg = brunoA.Agility * BrunoE.Of(brunoA).RipDamageMultiplier;
             Assert.AreEqual(hpAfterPass - expectedRipDmg, enemyA.Health, 0.5f, "Natural expiry must auto-detonate all 3 rifts");
@@ -211,7 +216,7 @@ namespace Fbt.Core.Tests
             var enemyB = simB.Spawn(1, new Vector2(180f, 0f), 2000f, 330f);
 
             CastE(simB, brunoB, new Vector2(400f, 0f));
-            StepSeconds(simB, 0.35f);
+            StepSeconds(simB, 0.55f);
             float hpAfterPassB = enemyB.Health;
             Assert.IsNotNull(BrunoBodyZipperModifier.Of(enemyB, brunoB));
 
@@ -227,7 +232,7 @@ namespace Fbt.Core.Tests
             var enemyC = simC.Spawn(1, new Vector2(180f, 0f), 2000f, 330f);
 
             CastE(simC, brunoC, new Vector2(400f, 0f));
-            StepSeconds(simC, 0.35f);
+            StepSeconds(simC, 0.55f);
             float hpBeforeC = enemyC.Health;
             Assert.IsTrue(simC.Apply(brunoC, Order.Cast(EIndex(), enemyC.Position)));
             StepSeconds(simC, 0.08f);
@@ -237,7 +242,7 @@ namespace Fbt.Core.Tests
 
             simC.Dispel(enemyC, strong: false, buffs: false, debuffs: true);
             Assert.IsNull(BrunoBodyZipperModifier.Of(enemyC, brunoC));
-            StepSeconds(simC, 0.40f);
+            StepSeconds(simC, 0.55f);
             Assert.AreEqual(hpAfterRip1, enemyC.Health, 1e-3f, "Dispelling after rip #1 must cancel rips #2 and #3");
         }
 
@@ -317,7 +322,7 @@ namespace Fbt.Core.Tests
             shieldedEnemy.AddAbility(new TestShield { Level = 2, Duration = 2.0f });
 
             CastE(sim, bruno, new Vector2(400f, 0f));
-            StepSeconds(sim, 0.35f);
+            StepSeconds(sim, 0.55f);
             Assert.IsNotNull(BrunoBodyZipperModifier.Of(shieldedEnemy, bruno));
 
             // Raise LVL 2 shield before Bruno snaps E2.
@@ -326,7 +331,7 @@ namespace Fbt.Core.Tests
             float hpBeforeRip = shieldedEnemy.Health;
 
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(EIndex(), shieldedEnemy.Position)));
-            StepSeconds(sim, 0.35f);
+            StepSeconds(sim, 0.60f);
             Assert.AreEqual(hpBeforeRip, shieldedEnemy.Health, 1e-3f, "LVL 2 shield must block all 3 E2 rip detonations");
             Assert.IsNull(BrunoZipperRipSlowModifier.Of(shieldedEnemy, bruno), "Blocked rips must not slow");
 
@@ -338,7 +343,7 @@ namespace Fbt.Core.Tests
             anchor.Holding = true;
 
             CastE(simCombo, brunoC, new Vector2(400f, 0f));
-            StepSeconds(simCombo, 0.35f);
+            StepSeconds(simCombo, 0.55f);
             Assert.AreEqual(2000f, comboEnemy.Health, 1e-3f, "Combo-protected enemy must take 0 pass-through damage");
             Assert.IsNull(BrunoBodyZipperModifier.Of(comboEnemy, brunoC), "Combo-protected enemy must not be marked");
             Assert.IsTrue(anchor.Holding, "Regular E skill must never disrupt an active combo");
@@ -391,7 +396,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(mark.RipInterval, mMark.RipInterval, 1e-4f);
 
             // Finish dash, trigger E2, and verify mid-detonation state (2 rips left) round-trips too!
-            StepSeconds(sim, 0.25f);
+            StepSeconds(sim, 0.45f);
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(EIndex(), enemy.Position)));
             StepSeconds(sim, 0.08f);
             var detMark = BrunoBodyZipperModifier.Of(enemy, bruno);
@@ -415,6 +420,71 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(mDetMark.IsDetonating);
             Assert.AreEqual(detMark.RemainingRips, mDetMark.RemainingRips);
             Assert.AreEqual(detMark.NextRipDelay, mDetMark.NextRipDelay, 1e-4f);
+        }
+
+        [Test]
+        public void SplitStep_PassesThroughWall_SettlesIfEndingInsideWall_AndKeepsLvl2DefenseDuringDash()
+        {
+            static MapNavGrid MakeWallNav(float wallMinX, float wallMaxX)
+            {
+                const int w = 64, h = 64;
+                const float cell = 64f;
+                var flags = new byte[w * h];
+                var zones = new byte[w * h];
+                var heights = new float[w * h];
+                for (int y = 0; y < h; y++)
+                {
+                    for (int x = 0; x < w; x++)
+                    {
+                        float wx = -2048f + (x + 0.5f) * cell;
+                        float wy = -2048f + (y + 0.5f) * cell;
+                        bool wall = wx >= wallMinX && wx <= wallMaxX && System.MathF.Abs(wy) <= 512f;
+                        flags[y * w + x] = wall ? (byte)0 : MapNavGrid.NavWalkable;
+                        zones[y * w + x] = MapNavGrid.ZoneArena;
+                    }
+                }
+                return MapNavGrid.Create(w, h, cell, -2048f, -2048f, w, h, cell, flags, zones, heights);
+            }
+
+            // 1) Wall between Bruno and far side: Bruno passes straight through and keeps LVL 2 defense while phasing!
+            {
+                var nav = MakeWallNav(192f, 320f);
+                var sim = new Simulation(isAuthority: true, nav: nav);
+                var bruno = SpawnBruno(sim, 0, new Vector2(64f, 0f));
+                var enemy = sim.Spawn(1, new Vector2(256f, 220f), 2000f, 330f);
+                enemy.AddAbility(new TestStrike { Level = 2, RawDamage = 260f, StunDuration = 1.0f });
+
+                CastE(sim, bruno, new Vector2(800f, 0f));
+                StepSeconds(sim, 0.14f);
+                var e = BrunoE.Of(bruno);
+                Assert.IsTrue(e.IsDashing, "Bruno E must stay dashing while phasing across the wall");
+
+                // Incoming LVL 2 hit mid-dash (while crossing the wall) must be blocked by E's LVL 2 defense.
+                Assert.IsTrue(sim.Apply(enemy, Order.CastOn(0, bruno.Id, bruno.Position)));
+                sim.Step();
+                Assert.AreEqual(2000f, bruno.Health, 1e-3f, "LVL 2 defense must remain active while passing through walls");
+                Assert.IsFalse(bruno.IsStunned);
+                Assert.IsTrue(e.IsDashing);
+
+                StepSeconds(sim, 0.45f);
+                Assert.IsFalse(e.IsDashing);
+                Assert.Greater(bruno.Position.X, 620f, "Bruno must emerge ~600 u away on the far side of the wall");
+                Assert.IsTrue(nav.IsTraversable(bruno.Position.X, bruno.Position.Y), "Landing position must be walkable");
+            }
+
+            // 2) Wide wall containing the 600 u endpoint: PassThroughAndSettle settles Bruno cleanly onto walkable ground.
+            {
+                var nav = MakeWallNav(448f, 960f);
+                var sim = new Simulation(isAuthority: true, nav: nav);
+                var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+
+                CastE(sim, bruno, new Vector2(800f, 0f));
+                StepSeconds(sim, 0.55f);
+
+                Assert.IsFalse(BrunoE.Of(bruno).IsDashing);
+                Assert.IsTrue(nav.IsTraversable(bruno.Position.X, bruno.Position.Y),
+                    $"Ending inside a wall must settle cleanly onto navmesh (ended at {bruno.Position})");
+            }
         }
     }
 }

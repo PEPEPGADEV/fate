@@ -40,25 +40,25 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Stand_SharesHealth_Has40PercentMR_WhileBrunoHas0Percent()
+        public void Stand_SharesHealth_Has30PercentMR_WhileBrunoHas10Percent()
         {
             var sim = new Simulation();
             var bruno = SpawnBruno(sim, 0, Vector2.Zero);
             var enemy = sim.Spawn(1, new Vector2(450f, 0f), 2000f, 330f, Loadouts.Ikki);
 
-            Assert.AreEqual(0f, bruno.MagicResistance, 1e-4f, "Bruno must have 0% magic resistance");
+            Assert.AreEqual(0.10f, bruno.MagicResistance, 1e-4f, "Bruno must have 10% magic resistance");
             var stand = SummonStandViaD(sim, bruno, new Vector2(180f, 0f));
-            Assert.AreEqual(0.40f, stand.MagicResistance, 1e-4f, "Sticky Fingers must have 40% magic resistance");
+            Assert.AreEqual(0.30f, stand.MagicResistance, 1e-4f, "Sticky Fingers must have 30% magic resistance");
             Assert.AreEqual(2000f, stand.Health, 1e-3f);
 
             float dealtToStand = sim.ApplyMagicalDamage(enemy, stand, 200f);
-            Assert.AreEqual(120f, dealtToStand, 1e-3f);
-            Assert.AreEqual(1880f, bruno.Health, 1e-3f);
-            Assert.AreEqual(1880f, stand.Health, 1e-3f);
+            Assert.AreEqual(140f, dealtToStand, 1e-3f);
+            Assert.AreEqual(1860f, bruno.Health, 1e-3f);
+            Assert.AreEqual(1860f, stand.Health, 1e-3f);
 
             sim.Step();
             float dealtToBruno = sim.ApplyMagicalDamage(enemy, bruno, 200f);
-            Assert.AreEqual(200f, dealtToBruno, 1e-3f);
+            Assert.AreEqual(180f, dealtToBruno, 1e-3f);
             Assert.AreEqual(1680f, bruno.Health, 1e-3f);
             Assert.AreEqual(1680f, stand.Health, 1e-3f);
 
@@ -117,7 +117,7 @@ namespace Fbt.Core.Tests
             sim1.Apply(enemy1, Order.Cast(0, new Vector2(-300f, 0f)));
             for (int i = 0; i < TestTime.Ticks(0.45f); i++) sim1.Step();
             Assert.AreEqual(1, shot1.HitsCount);
-            Assert.AreEqual(1880f, bruno1.Health, 1e-2f);
+            Assert.AreEqual(1860f, bruno1.Health, 1e-2f);
 
             var sim2 = new Simulation();
             var bruno2 = SpawnBruno(sim2, 0, Vector2.Zero);
@@ -129,7 +129,7 @@ namespace Fbt.Core.Tests
             sim2.Apply(enemy2, Order.Cast(0, new Vector2(450f, 0f)));
             for (int i = 0; i < TestTime.Ticks(0.45f); i++) sim2.Step();
             Assert.AreEqual(1, shot2.HitsCount);
-            Assert.AreEqual(1800f, bruno2.Health, 1e-2f);
+            Assert.AreEqual(1820f, bruno2.Health, 1e-2f);
 
             var sim3 = new Simulation();
             var bruno3 = SpawnBruno(sim3, 0, Vector2.Zero);
@@ -141,7 +141,7 @@ namespace Fbt.Core.Tests
             sim3.Apply(enemy3, Order.Cast(0, new Vector2(-260f, 0f)));
             for (int i = 0; i < TestTime.Ticks(0.45f); i++) sim3.Step();
             Assert.AreEqual(1, dash3.HitsCount);
-            Assert.AreEqual(1880f, bruno3.Health, 1e-2f);
+            Assert.AreEqual(1860f, bruno3.Health, 1e-2f);
         }
 
         [Test]
@@ -1079,14 +1079,17 @@ namespace Fbt.Core.Tests
             enemy.Health = 2000f;
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(qIdx, enemy.Position)), "Q mid-dash must trigger immediate forward kick");
             Assert.AreEqual(BrunoWPhase.Kicking, w.Phase);
-            for (int i = 0; i < TestTime.Ticks(0.35f); i++) sim.Step();
-            Assert.AreEqual(BrunoWPhase.None, w.Phase);
+            for (int i = 0; i < TestTime.Ticks(0.30f) && enemy.Health >= 2000f; i++) sim.Step();
             Assert.Less(enemy.Health, 2000f, "Mid-dash Q kick must damage enemy");
+            Assert.IsTrue(enemy.IsStunned, "Kick hit must apply 0.20 s micro-stun immediately");
             Assert.IsTrue(enemy.IsRooted, "Kick knockup must root enemy (blocks walking & dashes)");
-            Assert.IsFalse(enemy.IsStunned, "Kick knockup must NOT stun enemy — only Bruno T stuns");
             Assert.IsNotNull(enemy.Knockback, "Mid-dash Q kick must launch enemy into air");
             Assert.GreaterOrEqual(enemy.Knockback.Height, 250f, "Kick must knock enemy high into the air");
             Assert.IsTrue(BrunoT.IsAirborneTarget(sim, enemy), "W/WQ kick launch must make enemy a valid BrunoT airborne target");
+            for (int i = 0; i < TestTime.Ticks(0.25f); i++) sim.Step();
+            Assert.AreEqual(BrunoWPhase.None, w.Phase);
+            Assert.IsFalse(enemy.IsStunned, "0.20 s kick micro-stun must expire after 0.25 s");
+            Assert.IsTrue(enemy.IsRooted, "0.95 s kick root must remain active after micro-stun expires");
 
             // 3. Reuse same track via Order.Interact (RMB by default, or A-click in Settings) after ride cooldown -> rides to far end and stops cleanly WITHOUT auto-kicking!
             for (int i = 0; i < TestTime.Ticks(1.05f); i++) sim.Step();
@@ -1134,6 +1137,105 @@ namespace Fbt.Core.Tests
             var z1 = d.GetPortal(0);
             EnterZipperUntilHidden(sim, bruno, z1);
             Assert.IsInstanceOf<BrunoZipperExitW>(sim.ActiveForm(bruno, wIdx), "Hidden inside F zipper must override W slot to BrunoZipperExitW");
+        }
+
+        [Test]
+        public void ZipperGlideW_KickMicroStun_RespectsStunImmuneReactionCharmAndComboGuards()
+        {
+            static int IndexOfAbility(Unit u, Ability a)
+            {
+                for (int i = 0; i < u.Abilities.Count; i++)
+                    if (u.Abilities[i] == a) return i;
+                return -1;
+            }
+
+            static void StartRidingW(Simulation sim, Unit bruno, BrunoW w, int wIdx)
+            {
+                Assert.IsTrue(sim.Apply(bruno, Order.Cast(wIdx, new Vector2(900f, 0f))));
+                for (int i = 0; i < TestTime.Ticks(0.30f); i++)
+                {
+                    sim.Step();
+                    if (w.Phase == BrunoWPhase.Riding) break;
+                }
+                Assert.AreEqual(BrunoWPhase.Riding, w.Phase, "Precondition: Bruno must be riding W track");
+            }
+
+            // 1) Stun-immune cast (Li Shuwen R cast): kick must NOT apply StunModifier or RootModifier or cancel the cast.
+            {
+                var sim = new Simulation();
+                var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+                var li = sim.Spawn(1, new Vector2(180f, 0f), 2000f, 330f, Loadouts.LiShuwen);
+                var w = BrunoW.Of(bruno);
+                int wIdx = IndexOfAbility(bruno, w);
+                int qIdx = IndexOfAbility(bruno, BrunoQ.Of(bruno));
+                var liR = LiShuwenR.Of(li);
+                int liRIdx = IndexOfAbility(li, liR);
+
+                Assert.AreEqual(0.20f, w.KickMicroStunDuration, 1e-4f);
+                StartRidingW(sim, bruno, w, wIdx);
+
+                li.Position = new Vector2(bruno.Position.X + 120f, 0f);
+                Assert.IsTrue(sim.Apply(li, Order.CastOn(liRIdx, bruno.Id, bruno.Position)));
+                Assert.AreSame(liR, li.Casting);
+
+                Assert.IsTrue(sim.Apply(bruno, Order.Cast(qIdx, li.Position)));
+                for (int i = 0; i < TestTime.Ticks(0.10f); i++) sim.Step();
+
+                Assert.IsFalse(li.IsStunned, "W kick micro-stun must NOT stun a stun-immune cast");
+                Assert.IsFalse(li.IsRooted, "W kick must NOT root a stun-immune cast");
+            }
+
+            // 2) Reaction Charm stun guard: kick damages but does NOT apply StunModifier or RootModifier.
+            {
+                var sim = new Simulation();
+                var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+                var enemy = sim.Spawn(1, new Vector2(200f, 0f), 2000f, 330f, Loadouts.Ikki);
+                var charm = sim.ApplyModifier<ReactionCharmModifier>(enemy, enemy, 3.0f);
+                charm.StunGuardActive = true;
+                var w = BrunoW.Of(bruno);
+                int wIdx = IndexOfAbility(bruno, w);
+                int qIdx = IndexOfAbility(bruno, BrunoQ.Of(bruno));
+
+                StartRidingW(sim, bruno, w, wIdx);
+                enemy.Position = new Vector2(bruno.Position.X + 120f, 0f);
+
+                Assert.IsTrue(sim.Apply(bruno, Order.Cast(qIdx, enemy.Position)));
+                for (int i = 0; i < TestTime.Ticks(0.15f); i++) sim.Step();
+
+                Assert.Less(enemy.Health, 2000f, "Kick must still deal damage through Reaction Charm");
+                Assert.IsFalse(enemy.IsStunned, "W kick micro-stun must NOT bypass Reaction Charm stun guard");
+                Assert.IsFalse(enemy.IsRooted, "W kick root must NOT bypass Reaction Charm stun guard");
+            }
+
+            // 3) Combo-protected target: kick must NOT stun, root, or knock back.
+            {
+                var sim = new Simulation();
+                var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+                var enemy = sim.Spawn(1, new Vector2(200f, 0f), 2000f, 330f);
+                var combo = enemy.AddAbility(new TestComboProtectedAbility());
+                combo.Active = true;
+                var w = BrunoW.Of(bruno);
+                int wIdx = IndexOfAbility(bruno, w);
+                int qIdx = IndexOfAbility(bruno, BrunoQ.Of(bruno));
+
+                StartRidingW(sim, bruno, w, wIdx);
+                enemy.Position = new Vector2(bruno.Position.X + 120f, 0f);
+
+                Assert.IsTrue(sim.Apply(bruno, Order.Cast(qIdx, enemy.Position)));
+                for (int i = 0; i < TestTime.Ticks(0.15f); i++) sim.Step();
+
+                Assert.IsFalse(enemy.IsStunned, "W kick micro-stun must NOT stun a combo-protected target");
+                Assert.IsFalse(enemy.IsRooted, "W kick must NOT root a combo-protected target");
+                Assert.IsNull(enemy.Knockback, "W kick must NOT knock back a combo-protected target");
+            }
+        }
+
+        sealed class TestComboProtectedAbility : Ability
+        {
+            public override bool IsCombo => true;
+            public bool Active;
+            internal override bool IsComboProtectedActive(Unit caster) => Active;
+            protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) => Active = true;
         }
 
         [Test]
@@ -1430,7 +1532,7 @@ namespace Fbt.Core.Tests
                 simPig.ApplyMagicalDamage(brunoPig, brunoPig, 400f, isDirect: false);
                 simPig.ApplyMagicalDamage(brunoPig, standPig, 400f, isDirect: false);
             }
-            // 0.5*400 + 0.5*240 = 320 (never 400 + 240 = 640!).
+            // 0.5*360 + 0.5*280 = 320 (never 360 + 280 = 640!).
             Assert.AreEqual(2000f - 320f, brunoPig.Health, 1.0f,
                 "Self/friendly AoE (FatePig) hitting both Bruno and Stand must split 50/50 (320), never 1.6x (640).");
 

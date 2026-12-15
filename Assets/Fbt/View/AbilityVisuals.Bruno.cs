@@ -71,10 +71,10 @@ namespace Fbt.View
                 var b = DescriptionBlocks.Create()
                     .Summary("Sticky Fingers бьёт по земле перед Бруно и прокладывает от его позиции в выбранном направлении длинную молнию фиксированной длины, за которую Бруно сразу же цепляется и стремительно проносится вперёд.")
                     .Stat("Молния на земле", $"длина {DescriptionBlocks.Val(DescriptionBlocks.Num(trackLen, "0"))} · длительность {DescriptionBlocks.Val(DescriptionBlocks.Sec(w.TrackDuration, "0.#"))}")
-                    .Stat("Рывок по молнии", $"скорость {DescriptionBlocks.Val(DescriptionBlocks.Num(dashSpd, "0"))} · КД повторного заезда {DescriptionBlocks.Val(DescriptionBlocks.Sec(w.RideCooldown, "0.#"))}")
-                    .Stat("Пинок по Q во время рывка", $"{DescriptionBlocks.Damage(kickDmg, $"{DescriptionBlocks.Num(kickMult, "0.##")} × ЛОВ", isPure: false)} · радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(w.KickRadius, "0"))} · подбрасывание {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(w.KickKnockbackDuration, "0.##"))} + обездвиживание {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(w.KickStunDuration, "0.##"))} {DescriptionBlocks.Muted($"(LVL {lvl})")}")
+                    .Stat("Рывок по молнии", $"скорость {DescriptionBlocks.Val(DescriptionBlocks.Num(dashSpd, "0"))} · перезарядка повторного заезда {DescriptionBlocks.Val(DescriptionBlocks.Sec(w.RideCooldown, "0.#"))}")
+                    .Stat("Пинок по Q во время рывка", $"{DescriptionBlocks.Damage(kickDmg, $"{DescriptionBlocks.Num(kickMult, "0.##")} × ЛОВ", isPure: false)} · радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(w.KickRadius, "0"))} · подбрасывание {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(w.KickKnockbackDuration, "0.##"))} + оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(w.KickMicroStunDuration, "0.##"))} + обездвиживание {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(w.KickStunDuration, "0.##"))} {DescriptionBlocks.Muted($"(LVL {lvl})")}")
                     .Stat("Выбор во время рывка", $"{DescriptionBlocks.Val("Q")} — пинок вперёд с отрывом от молнии · {DescriptionBlocks.Val("W")} — резкий разворот назад {DescriptionBlocks.Muted($"(до {w.MaxReverses} раз за рывок)")}")
-                    .Note("Без нажатия Q в конце молнии Бруно просто останавливается. Подбрасывание обездвиживает и останавливает рывки без оглушения. Пока молния лежит на земле, за неё можно хвататься повторно кликом ПКМ (либо через A-клик, если включено в настройках управления). Каждый проезд расстёгивает или застёгивает её обратно. Рывок и пинок подчиняются правилам столкновений LVL 1 и прерываются оглушением.");
+                    .Note("Без нажатия Q в конце молнии Бруно просто останавливается. Пинок кратковременно оглушает при попадании, а подбрасывание обездвиживает и останавливает рывки. Пока молния лежит на земле, за неё можно хвататься повторно кликом ПКМ (либо через A-клик, если включено в настройках управления). Каждый проезд расстёгивает или застёгивает её обратно. Рывок и пинок подчиняются правилам столкновений LVL 1 и прерываются оглушением.");
                 if (BrunoTalents.HasSwiftZipperGlide(u))
                     b.Talent("white", "СКОЛЬЖЕНИЕ ПО ШВУ", $"длина дорожки +{DescriptionBlocks.Num(BrunoTalents.SwiftGlideWTrackLengthBonus, "0")}, скорость рывка +{DescriptionBlocks.Num(BrunoTalents.SwiftGlideWDashSpeedBonus, "0")}, урон пинка по Q +{DescriptionBlocks.Num(BrunoTalents.SwiftGlideWKickAgiBonus, "0.##")} × ЛОВ.");
                 return b.ToString();
@@ -106,11 +106,12 @@ namespace Fbt.View
                 float agi = u != null ? u.Agility : 0f;
                 float mult = w != null ? w.EffectiveKickDamageMultiplier(u) : 1.60f;
                 float airDur = w != null ? w.KickKnockbackDuration : 0.90f;
-                float stun = w != null ? w.KickStunDuration : 0.95f;
+                float microStun = w != null ? w.KickMicroStunDuration : 0.20f;
+                float rootDur = w != null ? w.KickStunDuration : 0.95f;
                 return DescriptionBlocks.Create()
-                    .Summary("Бруно срывается с молнии вперёд, нанося удар ногой с упором руками в землю, подбрасывая и обездвиживая врагов перед собой.")
+                    .Summary("Бруно срывается с молнии вперёд, нанося удар ногой с упором руками в землю, подбрасывая, оглушая и обездвиживая врагов перед собой.")
                     .Stat("Урон", DescriptionBlocks.Damage(agi * mult, $"{DescriptionBlocks.Num(mult, "0.##")} × ЛОВ", isPure: false))
-                    .Stat("Контроль", $"подбрасывание {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(airDur, "0.##"))} + обездвиживание {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(stun, "0.##"))} {DescriptionBlocks.Muted("(без оглушения)")}")
+                    .Stat("Контроль", $"подбрасывание {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(airDur, "0.##"))} + оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(microStun, "0.##"))} + обездвиживание {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(rootDur, "0.##"))}")
                     .ToString();
             },
         };
@@ -166,7 +167,7 @@ namespace Fbt.View
                 int defLvl = e.EffectiveDefenseLevel(u);
                 float dashDur = dashDist / Mathf.Max(200f, e.DashSpeed);
                 var b = DescriptionBlocks.Create()
-                    .Summary("Бруно расстёгивает собственное тело пополам и стремительно проскальзывает в выбранном направлении сквозь юнитов под круговой защитой от атак. Проход сквозь вражеского героя или Мастера либо уклонение вблизи оставляет на цели 3 живых разрыва-молнии.")
+                    .Summary("Бруно расстёгивает собственное тело пополам и стремительно проскальзывает в выбранном направлении сквозь стены и юнитов под круговой защитой от атак. Проход сквозь вражеского героя или Мастера либо уклонение вблизи оставляет на цели 3 живых разрыва-молнии.")
                     .Stat("Проскок", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(dashDist, "0"))} · скорость {DescriptionBlocks.Val(DescriptionBlocks.Num(e.DashSpeed, "0"))} {DescriptionBlocks.Muted($"({DescriptionBlocks.Sec(dashDur, "0.##")})")} · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(e.HitRadius * 2f, "0"))}")
                     .Stat("Уклонение", $"круговая защита {DescriptionBlocks.Guard($"360° · LVL {defLvl}")} {DescriptionBlocks.Muted("(пробивается атаками LVL 3 и выше)")}")
                     .Stat("Бонус за уклонение", $"сокращение перезарядки {DescriptionBlocks.Val($"-{DescriptionBlocks.Sec(e.EvadeCooldownRefund, "0.#")}")} · восстановление барьера D {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(e.EvadeBarrierRestorePercent, "0")}%")} {DescriptionBlocks.Muted($"и сброс задержки регенерации; враг в радиусе {DescriptionBlocks.Num(e.EvadeMarkRadius, "0")} получает 3 разрыва")}")
@@ -204,7 +205,7 @@ namespace Fbt.View
                 var src = (a as Core.BrunoEUnzip)?.Source ?? Core.BrunoE.Of(u);
                 float agi = u != null ? u.Agility : 0f;
                 int ripCount = src != null ? Mathf.Max(1, src.RipCount) : 3;
-                float ripInterval = src != null ? src.RipInterval : 0.10f;
+                float ripInterval = src != null ? src.RipInterval : 0.20f;
                 float ripTotalMult = src != null ? src.EffectiveRipDamageMultiplier(u) : 1.80f;
                 float ripPerMult = src != null ? src.EffectivePerRipDamageMultiplier(u) : 0.60f;
                 float range = src != null ? src.UnzipRange : 1050f;
@@ -240,14 +241,15 @@ namespace Fbt.View
                 if (!(a is Core.BrunoStandBarrier b)) return null;
                 var stand = BrunoStandController.Of(u);
                 float leash = stand != null ? stand.LeashRange : 500f;
-                int standMr = stand != null ? Mathf.RoundToInt(stand.StandMagicResist * 100f) : 40;
+                int standMr = stand != null ? Mathf.RoundToInt(stand.StandMagicResist * 100f) : 30;
+                int brunoMr = u != null ? Mathf.RoundToInt(u.BaseMagicResistance * 100f) : 10;
                 float barrierPct = b.EffectiveBarrierHpPercent(u);
                 float regenPct = b.EffectiveRegenPercentPerSec(u);
                 float maxBar = b.MaxBarrier(u);
                 float regenPerSec = maxBar * (regenPct / 100f);
                 int lvl = b.EffectiveDefenseLevel(u);
                 var desc = DescriptionBlocks.Create()
-                    .Summary($"{DescriptionBlocks.Val("Пассивно:")} Стенд Sticky Fingers — отдельный юнит с {DescriptionBlocks.Guard($"{standMr}%")} сопротивления магии {DescriptionBlocks.Muted("(у Бруно — 0%)")}, разделяющий запас здоровья Бруно. Пока Стенд призван, обычные удары наносит именно он в пределах поводка. При попадании по обоим одним умением по площади урон делится пополам между ними; направленные и скользящие атаки поражают только первого задетого. Если Стенд оглушён, Бруно сохраняет движение и предметы; при разрыве дистанции свыше {DescriptionBlocks.Val(DescriptionBlocks.Num(leash, "0"))} Стенд перелетает к Бруно (после оглушения — отзывается и призывается перед ним). Все телепорты переносят обоих вместе.")
+                    .Summary($"{DescriptionBlocks.Val("Пассивно:")} Стенд Sticky Fingers — отдельный юнит с {DescriptionBlocks.Guard($"{standMr}%")} сопротивления магии {DescriptionBlocks.Muted($"(у Бруно — {brunoMr}%)")}, разделяющий запас здоровья Бруно. Пока Стенд призван, обычные удары наносит именно он в пределах поводка. При попадании по обоим одним умением по площади урон делится пополам между ними; направленные и скользящие атаки поражают только первого задетого. Если Стенд оглушён, Бруно сохраняет движение и предметы; при разрыве дистанции свыше {DescriptionBlocks.Val(DescriptionBlocks.Num(leash, "0"))} Стенд перелетает к Бруно (после оглушения — отзывается и призывается перед ним). Все телепорты переносят обоих вместе.")
                     .Summary($"{DescriptionBlocks.Val("Активно:")} призывает Sticky Fingers прямо перед Бруно и поднимает передний барьер ({DescriptionBlocks.Guard($"{DescriptionBlocks.Num(b.DefenseAngle, "0")}°")}, {DescriptionBlocks.Guard($"LVL {lvl}")}). Пока Бруно удерживает барьер, он не может двигаться, атаковать, применять другие способности или предметы; повторное нажатие D или «Стоп» (S) опускает барьер.")
                     .Stat("Прочность барьера", $"{DescriptionBlocks.Guard(DescriptionBlocks.Num(maxBar, "0"))} {DescriptionBlocks.Muted($"({DescriptionBlocks.Num(barrierPct, "0.#")}% макс. здоровья)")}")
                     .Stat("Сектор и уровень", $"{DescriptionBlocks.Guard($"{DescriptionBlocks.Num(b.DefenseAngle, "0")}° спереди")} · {DescriptionBlocks.Guard($"LVL {lvl}")} {DescriptionBlocks.Muted("(сзади барьер не защищает)")}")
@@ -310,7 +312,7 @@ namespace Fbt.View
                 if (BrunoTalents.HasDeepPocket(u))
                     b.Talent("white", "ГЛУБОКИЙ КАРМАН", $"+{BrunoTalents.DeepPocketBonusPortals} макс. портал и +{BrunoTalents.DeepPocketBonusPortals} заряд F, дальность связи +{DescriptionBlocks.Num(BrunoTalents.DeepPocketLinkRangeBonus, "0")}, урон выходов F → W и F → E +{DescriptionBlocks.Num(BrunoTalents.DeepPocketExitDamageAgiBonus, "0.##")} × ЛОВ.");
                 if (BrunoTalents.HasOldOpezdalMemories(u))
-                    b.Talent("red", "OLD OPEZDAL MEMORIES", $"свободный выход Q / W / E в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(BrunoTalents.OldOpezdalFreeExitRadius, "0"))} от связанных порталов (открывает временный разлом), {DescriptionBlocks.Guard("2 заряда входа")}, {DescriptionBlocks.Guard("+1\u00A0с")} укрытия и защита входа от прерывания оглушением.");
+                    b.Talent("red", "OLD OPEZDAL MEMORIES", $"установка новых порталов {DescriptionBlocks.Val("F")} прямо изнутри портала в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(effRange, "0"))} от связанных порталов {DescriptionBlocks.Muted($"(подготовка {DescriptionBlocks.Sec(d.CastTimeFor(u), "0.##")})")}, {DescriptionBlocks.Guard($"{BrunoTalents.OldOpezdalEnterCharges} заряда входа")}, {DescriptionBlocks.Guard($"+{DescriptionBlocks.Sec(BrunoTalents.OldOpezdalBonusHideDuration, "0.#")}")} укрытия и защита входа от прерывания оглушением и отбрасыванием.");
                 if (BrunoTalents.HasRandomBullshitGo(u))
                     b.Talent("red", "RANDOM BULLSHIT GO", $"порталы невидимы для врагов (видны истинным зрением) и ставятся на {DescriptionBlocks.Guard("+200")} дальше; внутри портала можно применять не-телепортационные предметы от портала у курсора, а порталы на стенах перенаправляют союзные снаряды.");
                 if (BrunoTalents.HasFreeTaxi(u))
@@ -409,12 +411,14 @@ namespace Fbt.View
                 float finMult = r.EffectiveFinisherDamageMultiplier(u);
                 float finDmg = agi * finMult;
                 int lvl = r.EffectiveCombatLevel(u);
+                int shieldLvl = r.EffectiveShieldLevel(u);
                 var b = DescriptionBlocks.Create()
                     .Summary("Sticky Fingers совершает короткий стремительный рывок вперёд и при контакте с первым задетым врагом обрушивает на него серию быстрых ударов, проталкивая цель вперёд и продвигаясь следом, а в конце наносит апперкот с подбрасыванием вверх.")
                     .Stat("Рывок Стенда", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(r.DashDistance, "0"))} · скорость {DescriptionBlocks.Val(DescriptionBlocks.Num(r.DashSpeed, "0"))} · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(r.HitRadius * 2f, "0"))} {DescriptionBlocks.Muted($"(LVL {lvl})")}")
+                    .Stat("Защита", $"круговой щит {DescriptionBlocks.Guard($"360° · LVL {shieldLvl}")} на Бруно и Стенде во время подготовки и серии {DescriptionBlocks.Muted($"(блокирует атаки LVL {shieldLvl}; пробивается и прерывается атаками LVL {shieldLvl + 1} и выше)")}")
                     .Stat("Серия ударов", $"{DescriptionBlocks.Val($"{r.BarrageHitCount} ×")} {DescriptionBlocks.Damage(hitDmg, $"{DescriptionBlocks.Num(hitMult, "0.##")} × ЛОВ", isPure: false)} за {DescriptionBlocks.Val(DescriptionBlocks.Sec(r.TotalRushDuration, "0.##"))} {DescriptionBlocks.Muted($"(всего {DescriptionBlocks.Num(barTotal, "0")}, толчок вперёд)")}")
                     .Stat("Финальный удар", $"{DescriptionBlocks.Damage(finDmg, $"{DescriptionBlocks.Num(finMult, "0.##")} × ЛОВ", isPure: false)} · подбрасывание {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(r.KnockupDuration, "0.##"))} + обездвиживание {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(r.KnockupRootDuration, "0.##"))} {DescriptionBlocks.Muted("(без оглушения)")}")
-                    .Note("Рывок Стенда подчиняется правилам столкновений LVL 2 и активируется по первой задетой цели. Не прерывает комбо и неудержимые к оглушению умения (в таком случае наносит один удар без захвата). Серия прерывается развеиванием, перемещением или оглушением Бруно либо Стенда. Подбрасывание обездвиживает и останавливает рывки, открывая окно для T вокруг Стенда.");
+                    .Note($"Рывок Стенда подчиняется правилам столкновений LVL {lvl} и активируется по первой задетой цели. Не прерывает комбо и умения со стойкостью к оглушению (в таком случае наносит один удар без захвата). Во время подготовки и серии Бруно и Стенд защищены круговым щитом LVL {shieldLvl}, который блокирует атаки LVL {shieldLvl}, но пробивается и прерывается атаками LVL {shieldLvl + 1} и выше (также прерывается развеиванием или перемещением). Подбрасывание обездвиживает и останавливает рывки, открывая окно для T вокруг Стенда.");
                 if (BrunoTalents.HasRelentlessAri(u))
                     b.Talent("white", "АРИ-АРИ!", $"урон серии и финального удара увеличен на {DescriptionBlocks.Accent($"+{Mathf.RoundToInt((BrunoTalents.RelentlessAriRDamageMultiplier - 1f) * 100f)}%")}.");
                 if (BrunoTalents.HasUnzipYourAss(u))
@@ -462,8 +466,9 @@ namespace Fbt.View
                     float finDmg = agi * finMult;
                     float arrRad = arr.EffectiveCastRadius(u);
                     int arrLvl = arr.EffectiveCombatLevel(u);
+                    int arrShieldLvl = arr.EffectiveShieldLevel(u);
                     desc.Recast($"НА {t.MaxStacks} ЗАРЯДАХ · ARRIVEDERCI",
-                        $"Заменяет T {DescriptionBlocks.Muted($"(LVL {arrLvl}, радиус {DescriptionBlocks.Num(arrRad, "0")} вокруг Стенда)")}: Бруно уходит под землю через молнию, а под подброшенным врагом открывается молния, из которой Sticky Fingers наносит серию из {DescriptionBlocks.Val(arr.BarrageHitCount.ToString())} ударов снизу вверх за {DescriptionBlocks.Val(DescriptionBlocks.Sec(arr.BarrageDuration, "0.#"))} ({DescriptionBlocks.Damage(barTotal, $"{DescriptionBlocks.Num(arr.BarrageHitDamageMultiplier * arr.BarrageHitCount, "0.##")} × ЛОВ", isPure: false)}), пока Бруно медленно поднимается. В финале — мощный удар на {DescriptionBlocks.Damage(finDmg, $"{DescriptionBlocks.Num(finMult, "0.##")} × ЛОВ", isPure: false)} с отбрасыванием на {DescriptionBlocks.Val(DescriptionBlocks.Num(arr.FinisherKnockbackDistance, "0"))} и оглушением {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(arr.FinisherPostStunDuration, "0.##"))}; при добивании разрывает врага на куски молниями.");
+                        $"Заменяет T {DescriptionBlocks.Muted($"(LVL {arrLvl}, круговой щит 360° · LVL {arrShieldLvl}, радиус {DescriptionBlocks.Num(arrRad, "0")} вокруг Стенда)")}: Бруно уходит под землю через молнию, а под подброшенным врагом открывается молния, из которой Sticky Fingers наносит серию из {DescriptionBlocks.Val(arr.BarrageHitCount.ToString())} ударов снизу вверх за {DescriptionBlocks.Val(DescriptionBlocks.Sec(arr.BarrageDuration, "0.#"))} ({DescriptionBlocks.Damage(barTotal, $"{DescriptionBlocks.Num(arr.BarrageHitDamageMultiplier * arr.BarrageHitCount, "0.##")} × ЛОВ", isPure: false)}), пока Бруно медленно поднимается. В финале — мощный удар на {DescriptionBlocks.Damage(finDmg, $"{DescriptionBlocks.Num(finMult, "0.##")} × ЛОВ", isPure: false)} с отбрасыванием на {DescriptionBlocks.Val(DescriptionBlocks.Num(arr.FinisherKnockbackDistance, "0"))} и оглушением {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(arr.FinisherPostStunDuration, "0.##"))}; при добивании разрывает врага на куски молниями.");
                 }
                 if (BrunoTalents.HasRelentlessAri(u))
                     desc.Talent("white", "АРИ-АРИ!", $"радиус поиска T и Arrivederci +{DescriptionBlocks.Num(BrunoTalents.RelentlessAriTSearchRadiusBonus, "0")}, урон T и финишера Arrivederci +{DescriptionBlocks.Num(BrunoTalents.RelentlessAriTDamageAgiBonus, "0.##")} × ЛОВ.");
@@ -497,12 +502,14 @@ namespace Fbt.View
                 float finDmg = agi * finMult;
                 float radius = arr.EffectiveCastRadius(u);
                 int lvl = arr.EffectiveCombatLevel(u);
+                int shieldLvl = arr.EffectiveShieldLevel(u);
                 var b = DescriptionBlocks.Create()
                     .Summary("Открывается при 3 зарядах T и применяется автоматически на ближайшего подброшенного врага в радиусе вокруг Стенда Sticky Fingers (или вокруг Бруно, если Стенд отозван). Бруно уходит под землю через молнию, а под врагом раскрывается молния, из которой Sticky Fingers 3 секунды проводит серию ударов снизу вверх, пока Бруно медленно поднимается.")
                     .Stat("Серия ударов", $"{DescriptionBlocks.Val($"{arr.BarrageHitCount} ×")} {DescriptionBlocks.Damage(barHit, $"{DescriptionBlocks.Num(arr.BarrageHitDamageMultiplier, "0.##")} × ЛОВ", isPure: false)} за {DescriptionBlocks.Val(DescriptionBlocks.Sec(arr.BarrageDuration, "0.#"))} {DescriptionBlocks.Muted($"(всего {DescriptionBlocks.Num(barTotal, "0")}, не добивает до финала)")}")
                     .Stat("Финальный удар", $"{DescriptionBlocks.Damage(finDmg, $"{DescriptionBlocks.Num(finMult, "0.##")} × ЛОВ", isPure: false)} · отбрасывание {DescriptionBlocks.Val(DescriptionBlocks.Num(arr.FinisherKnockbackDistance, "0"))} + оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(arr.FinisherPostStunDuration, "0.##"))}")
+                    .Stat("Защита", $"круговой щит {DescriptionBlocks.Guard($"360° · LVL {shieldLvl}")} на Бруно и Стенде во время подготовки и серии {DescriptionBlocks.Muted($"(блокирует атаки LVL {shieldLvl}; пробивается и прерывается атаками LVL {shieldLvl + 1} и выше)")}")
                     .Stat("Радиус и уровень", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(radius, "0"))} вокруг Стенда · {DescriptionBlocks.Muted($"LVL {lvl}")}")
-                    .Note("Расходует все заряды T. Если финальный удар убивает цель, её тело разрывается молниями на куски. Удержание прерывается развеиванием, оглушением Бруно или Стенда.");
+                    .Note($"Расходует все заряды T. Если финальный удар убивает цель, её тело разрывается молниями на куски. Во время подготовки и серии Бруно и Стенд защищены круговым щитом LVL {shieldLvl}, который блокирует атаки LVL {shieldLvl}, но пробивается и прерывается атаками LVL {shieldLvl + 1} и выше (удержание также прерывается развеиванием).");
                 if (BrunoTalents.HasRelentlessAri(u))
                     b.Talent("white", "АРИ-АРИ!", $"радиус поиска +{DescriptionBlocks.Num(BrunoTalents.RelentlessAriTSearchRadiusBonus, "0")}, урон финального удара +{DescriptionBlocks.Num(BrunoTalents.RelentlessAriTDamageAgiBonus, "0.##")} × ЛОВ.");
                 if (BrunoTalents.HasUnzipYourAss(u))

@@ -66,6 +66,7 @@ namespace Fbt.Core
         const float StandDashStartOffset = 36f;
 
         public int CombatLevel { get; set; } = 2;
+        public int ShieldLevel { get; set; } = 1;
         public float DashDistance { get; set; } = 440f;
         public float DashSpeed { get; set; } = 1950f;
         public float HitRadius { get; set; } = 95f;
@@ -105,6 +106,7 @@ namespace Fbt.Core
             return new BrunoR
             {
                 CombatLevel = Math.Clamp((int)Kv1.Float(raw, "CombatLevel", F("combat_level", 2f)), 0, 5),
+                ShieldLevel = Math.Clamp((int)F("shield_level", 1f), 0, 5),
                 CastTime = Math.Max(0.02f, F("custom_cast_time", 0.16f)),
                 Cooldown = Math.Max(1.0f, F("custom_cooldown", 22.0f)),
                 DashDistance = Math.Clamp(F("dash_distance", 440f), 120f, 900f),
@@ -132,11 +134,25 @@ namespace Fbt.Core
         public float EffectiveFinisherDamageMultiplier(Unit caster) =>
             FinisherDamageMultiplier * (BrunoTalents.HasRelentlessAri(caster) ? BrunoTalents.RelentlessAriRDamageMultiplier : 1f);
 
+        public int EffectiveShieldLevel(Unit caster) => Simulation.BoostDefenseLevel(caster, ShieldLevel);
+
+        bool HasActiveCastDefense(Unit caster)
+        {
+            if (caster == null) return false;
+            int idx = caster.abilities.IndexOf(this);
+            if (idx < 0) return false;
+            for (int i = 0; i < caster.modifiers.Count; i++)
+                if (caster.modifiers[i] is DefenseModifier d && !d.Persistent && d.SourceAbility == idx)
+                    return true;
+            return false;
+        }
+
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => DashDistance + StandDashStartOffset;
         public override bool AimOnHudClick => true;
+        internal override bool IgnoresStunDuringCast(Unit caster) => HasActiveCastDefense(caster);
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {
@@ -198,14 +214,19 @@ namespace Fbt.Core
             caster.MoveTarget = null;
 
             var standCtrl = BrunoStandController.Of(caster);
+            Unit stand = null;
             if (standCtrl != null)
             {
                 var startPos = ComputeDashStartSpot(sim, caster, standCtrl, dir);
                 float hold = Math.Max(0.32f, CastTimeFor(caster) + 0.18f);
-                standCtrl.SummonOrCommandStand(sim, caster, startPos, dir,
+                stand = standCtrl.SummonOrCommandStand(sim, caster, startPos, dir,
                     BrunoStandAction.RushDash, actionDuration: hold, holdDuration: hold);
             }
+            ApplyShields(sim, caster, stand, CastTimeFor(caster) + 0.08f);
         }
+
+        protected internal override void OnCastInterrupted(Simulation sim, Unit caster) =>
+            ClearShields(sim, caster);
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
@@ -220,6 +241,7 @@ namespace Fbt.Core
             var standCtrl = BrunoStandController.Of(caster);
             if (standCtrl == null || standCtrl.IsStandStunned(sim))
             {
+                ClearShields(sim, caster);
                 CooldownRemaining = 0f;
                 return;
             }
@@ -229,10 +251,17 @@ namespace Fbt.Core
             var stand = standCtrl.SummonOrCommandStand(sim, caster, startPos, dir,
                 BrunoStandAction.RushDash, actionDuration: dashDur + 0.16f, holdDuration: 0f);
             if (stand == null || Simulation.IsEffectivelyStunned(stand))
+            {
+                ClearShields(sim, caster);
                 return;
+            }
 
             var standCore = BrunoStandCore.Of(stand);
-            if (standCore == null) return;
+            if (standCore == null)
+            {
+                ClearShields(sim, caster);
+                return;
+            }
 
             // Snap Sticky Fingers cleanly onto the launch spot directly ahead of Bruno so point-blank enemies are never skipped.
             if (Vector2.DistanceSquared(stand.Position, startPos) > 64f * 64f)
@@ -270,6 +299,8 @@ namespace Fbt.Core
             BarrageHitsDone = 0;
             RushDir = dir;
             VictimPos = startPos;
+
+            ApplyShields(sim, caster, stand, dashDur + 0.15f);
 
             sim.StartDash(stand, standCore, rawDest, DashSpeed, dp);
             EmitCue(sim, caster, CueDashStart, startPos, -1);
@@ -468,12 +499,19 @@ namespace Fbt.Core
             // Push slightly forward on the opening hit too, advancing Sticky Fingers smoothly behind the victim.
             TryPushVictimForward(sim, owner, target, stand, standCtrl);
 
+            ApplyShields(sim, owner, stand, BarrageDuration + FinisherWindupDuration + 0.20f);
+
             EmitCue(sim, owner, CueBarrageStart, VictimPos, target.Id);
         }
 
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
         {
-            if (Phase == BrunoRPhase.None) return;
+            if (Phase == BrunoRPhase.None)
+            {
+                if (caster != null && caster.Casting == this && caster.IsAlive && sim.IsAuthority)
+                    SyncActiveShields(sim, caster);
+                return;
+            }
 
             if (caster == null || !caster.IsAlive || caster.IsHiddenFromMap || Simulation.IsEffectivelyStunned(caster))
             {
@@ -491,6 +529,9 @@ namespace Fbt.Core
                 Abort(sim, caster, settleVictim: true);
                 return;
             }
+
+            if (sim.IsAuthority)
+                SyncActiveShields(sim, caster);
 
             PhaseElapsed += dt;
 
@@ -780,8 +821,42 @@ namespace Fbt.Core
             }
         }
 
+        void ApplyShields(Simulation sim, Unit caster, Unit stand, float duration)
+        {
+            if (sim == null || !sim.IsAuthority || caster == null || !caster.IsAlive || !(duration > 0f)) return;
+            int shieldLvl = EffectiveShieldLevel(caster);
+            if (shieldLvl <= 0) return;
+            sim.ApplyDefense(caster, caster, shieldLvl, duration, 360f, ParryKind.None, source: this);
+            if (stand != null && stand.IsAlive && !Simulation.IsEffectivelyStunned(stand)
+                && BrunoStandCore.Of(stand) is BrunoStandCore standCore)
+                sim.ApplyDefense(stand, caster, shieldLvl, duration, 360f, ParryKind.None, source: standCore);
+        }
+
+        void SyncActiveShields(Simulation sim, Unit caster)
+        {
+            if (sim == null || !sim.IsAuthority || caster == null) return;
+            int shieldLvl = EffectiveShieldLevel(caster);
+            sim.SyncAbilityDefense(caster, this, shieldLvl, 360f);
+            var stand = BrunoStandController.Of(caster)?.GetActiveStand(sim);
+            if (stand != null && BrunoStandCore.Of(stand) is BrunoStandCore standCore)
+                sim.SyncAbilityDefense(stand, standCore, shieldLvl, 360f);
+        }
+
+        void ClearShields(Simulation sim, Unit caster)
+        {
+            if (sim == null || caster == null) return;
+            sim.RemoveDefense(caster, this);
+            if (!BrunoStandBarrier.IsHolding(caster))
+            {
+                var stand = BrunoStandController.Of(caster)?.GetActiveStand(sim);
+                if (stand != null && BrunoStandCore.Of(stand) is BrunoStandCore standCore)
+                    sim.RemoveDefense(stand, standCore);
+            }
+        }
+
         void Finish(Simulation sim, Unit caster)
         {
+            ClearShields(sim, caster);
             Phase = BrunoRPhase.None;
             VictimId = -1;
             PhaseElapsed = 0f;
@@ -814,6 +889,7 @@ namespace Fbt.Core
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
         {
             if (Phase != BrunoRPhase.None) Abort(sim, caster, settleVictim: true);
+            else ClearShields(sim, caster);
         }
 
         internal override void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source)
@@ -832,6 +908,8 @@ namespace Fbt.Core
         {
             if (Phase != BrunoRPhase.None)
                 Abort(sim, caster, settleVictim: false);
+            else
+                ClearShields(sim, caster);
             CooldownRemaining = 0f;
         }
 

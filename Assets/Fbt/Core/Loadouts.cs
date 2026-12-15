@@ -483,7 +483,7 @@ namespace Fbt.Core
                     brunoE.UnzipForm = brunoEUnzip;
                     return;
                 case BrunoStand:
-                    unit.MagicResistance = 0.40f;
+                    unit.MagicResistance = 0.30f;
                     unit.AddAbility(new BrunoStandCore());
                     return;
                 case Kiritsugu:
