@@ -28,6 +28,20 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 ## Last session (2026-12-16)
 
+- **4v4 Lag, 30 Hz Snapshots & Precache/Warmup Pass** (`NetPackets.cs`, `RemoteInterpolation.cs`,
+  `SimulationOrders.cs`, `GameNet.cs`, `Prediction.cs`, `UnitViews.Precache.cs`, `VfxPlayer.Warmup.cs`,
+  `VfxRenderFeature.cs`, `UnitBars.cs`, `GameHud.Overlays.cs`, `UnitViews.Bruno.cs`, `UnitViews.HeiShadow.cs`,
+  `UnitViews.HeiFx.cs`, `UnitViews.VespaComboFx.cs`, `UnitViews.BillyKnifeRigs.cs`, `PrecacheWarmupTests.cs`):
+  switched snapshots to 30 Hz (`SnapshotChunks.TicksPerSnapshot = 2`, 60 Hz sim/input kept), time-sliced
+  Lobby/Draft/Buy precache + D3D12 PSO warmup (incl. Billy FP rigs, Bruno arm, afterimages), RMB A* repath
+  throttling, remote-client nav overlay warmup/release + spatial prop queries, UI Toolkit `UsageHints` +
+  static/dynamic `GameHud` overlay split, and Bruno/Hei/Vespa FX pooling.
+- **Metal Bat, Duel, Zone Scaling & Strashilka (`0.6.11`)** (`MetalBat*.cs`, `RoundState.cs`, `SimulationMatch.cs`,
+  `DuelState.cs`, `UnitBars.cs`, `UnitViews.cs`, `UnitViews.Items.cs`, `HeroPanel.*.cs`, `PatchNotesPanel.cs`, tests):
+  nerfed Metal Bat D MS (`+95→+32/+40`), cast speed (`+30→+15%/20%`), F MS (`+25→+10%`, Hurricane `+20→+7.5%`), SpiritGrip (`+15→+7.5%`),
+  Q/E/active-D/prop/splash stuns, T Unbroken stun-immunity, Unbroken heal (`÷2`), knockbacks (`-30–35%`), CDs (`Q 7 s`, rest `+25%`);
+  Duel selection `30→45 s`, Big Bob `2×` slower, Squash Rain `3×` sparser; Base Shop Master refresh Q/W/E/D only;
+  normal zone `1400` (`+15%`/player above 2v2); added Strashilka overhead & ground charge display.
 - **Parallel Master Len Snowstorm Arenas & Heracles Wall-Pass** (`MapNavGrid.cs`, `MasterLen.Snowstorm.cs`,
   `LenSnowArenaView.cs`, `MapWorld.cs`, `FogOfWarView.cs`, `HudMinimap.cs`, `FollowCamera.cs`,
   `MasterIlyasviel.cs`, `MasterLenSnowstormTests.cs`, `MasterAbilitiesTests.cs`):
@@ -42,11 +56,6 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
   `UnitViews.HeiPropElectric.cs`, `UnitViews.HeiCombo.cs`, `PatchNotesPanel.cs`):
   Ikki Shura MS `650 → 600`, Q stun `0.625 → 0.725 s`, W/E2 stun `0 s`; Ricardo R CD `30 → 25 s` (no miss refund),
   `RicardoTalents.BrushItOff` regen `0.5% → 0.75%/s`; restored own-Hei dagger node & electrified prop rings.
-- **Duel Pig Merchant — Big Bob & Squash Rain** (`Items.cs`, `DuelState.cs`, `Squash.cs`,
-  `SimulationMatch.Duel.cs`, `DuelMerchantPanel.cs`, `UnitViews.Items.cs`, `DuelEventTests.cs`):
-  10 000 g 1-per-team auto-buff spawning a `1.85×` persistent giant Squash beside own duelist (tracks invisible
-  enemies), JoJo menacing aura & LVL `0` on Squashes, 2× denser Squash Rain (`0.12 s`, `250 u` anti-overlap, `15 000 g`),
-  Trained Assassin slow `−100 → −50` MS.
 
 ## Not committed
 

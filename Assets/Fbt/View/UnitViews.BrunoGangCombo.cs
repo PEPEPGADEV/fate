@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Fbt.Core;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -100,29 +101,32 @@ namespace Fbt.View
             static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
             static readonly int ColorId = Shader.PropertyToID("_Color");
 
-            public static BrunoGangActor Spawn(GameObject prefab, string actorName)
+            public static BrunoGangActor Spawn(GameObject prefab, string actorName, Transform parent = null)
             {
                 if (prefab == null) return null;
-                var go = Instantiate(prefab);
+                var go = parent != null ? Instantiate(prefab, parent) : Instantiate(prefab);
                 go.name = actorName;
                 go.hideFlags = HideFlags.DontSave;
                 var anim = go.GetComponentInChildren<Animation>();
                 if (anim != null)
                 {
                     anim.playAutomatically = false;
+                    anim.Stop();
                     anim.cullingType = AnimationCullingType.AlwaysAnimate;
                 }
                 var renderers = go.GetComponentsInChildren<Renderer>(true);
                 var opaque = new Material[renderers.Length][];
                 for (int i = 0; i < renderers.Length; i++)
                     opaque[i] = renderers[i] != null ? renderers[i].sharedMaterials : null;
-                return new BrunoGangActor
+                var actor = new BrunoGangActor
                 {
                     Root = go,
                     Anim = anim,
                     Renderers = renderers,
                     OpaqueMats = opaque,
                 };
+                actor.EnsureFadeMaterials();
+                return actor;
             }
 
             public void SetPoseDir(Vector3 pos, Vector3 facingDir)
@@ -218,7 +222,7 @@ namespace Fbt.View
                 }
             }
 
-            void EnsureFadeMaterials()
+            public void EnsureFadeMaterials()
             {
                 if (FadeMats != null) return;
                 FadeMats = new Material[Renderers.Length][];
@@ -250,9 +254,74 @@ namespace Fbt.View
                 }
             }
 
+            public void WarmMaterials()
+            {
+                EnsureFadeMaterials();
+                if (OpaqueMats != null)
+                {
+                    for (int i = 0; i < OpaqueMats.Length; i++)
+                    {
+                        var mats = OpaqueMats[i];
+                        if (mats == null) continue;
+                        for (int m = 0; m < mats.Length; m++)
+                            VfxPlayer.EnqueueMaterialWarmup(mats[m]);
+                    }
+                }
+                if (FadeMats != null)
+                {
+                    for (int i = 0; i < FadeMats.Length; i++)
+                    {
+                        var mats = FadeMats[i];
+                        if (mats == null) continue;
+                        for (int m = 0; m < mats.Length; m++)
+                            VfxPlayer.EnqueueMaterialWarmup(mats[m]);
+                    }
+                }
+            }
+
+            public void ResetForUse(bool worldPaused)
+            {
+                CurrentClip = null;
+                ActionHold = 0f;
+                KickCount = 0;
+                LastVoiceIndex = -1;
+                VoiceCooldown = 0f;
+                if (Root != null && !Root.activeSelf)
+                    Root.SetActive(true);
+                if (Anim != null)
+                {
+                    Anim.Stop();
+                    Anim.enabled = !worldPaused;
+                }
+            }
+
+            public void DeactivateForPool()
+            {
+                SetAlpha(1f);
+                CurrentClip = null;
+                ActionHold = 0f;
+                KickCount = 0;
+                LastVoiceIndex = -1;
+                VoiceCooldown = 0f;
+                if (Anim != null)
+                {
+                    Anim.Stop();
+                    Anim.enabled = false;
+                }
+                if (Root != null && Root.activeSelf)
+                    Root.SetActive(false);
+            }
+
             public void SetPaused(bool paused)
             {
                 if (Anim != null) Anim.enabled = !paused;
+            }
+
+            static void DestroyObj(Object obj)
+            {
+                if (obj == null) return;
+                if (Application.isPlaying) Object.Destroy(obj);
+                else Object.DestroyImmediate(obj);
             }
 
             public void DestroyActor()
@@ -264,14 +333,14 @@ namespace Fbt.View
                         var mats = FadeMats[i];
                         if (mats == null) continue;
                         for (int m = 0; m < mats.Length; m++)
-                            if (mats[m] != null) Object.Destroy(mats[m]);
+                            DestroyObj(mats[m]);
                     }
                     FadeMats = null;
                     FadeBaseColors = null;
                 }
                 if (Root != null)
                 {
-                    Object.Destroy(Root);
+                    DestroyObj(Root);
                     Root = null;
                 }
                 Anim = null;
@@ -317,7 +386,7 @@ namespace Fbt.View
                 {
                     if (Gang[i] != null)
                     {
-                        Gang[i].DestroyActor();
+                        ReleaseGangActor(i, Gang[i]);
                         Gang[i] = null;
                     }
                 }
@@ -1022,15 +1091,116 @@ namespace Fbt.View
             return new Vector3(Mathf.Sin(ang), 0f, Mathf.Cos(ang));
         }
 
+        const int MaxPooledGangActorsPerMember = 2;
+        static readonly string[] BrunoGangActorNames = { "Passione_Mista", "Passione_Narancia", "Passione_Abbacchio" };
+        static readonly List<BrunoGangActor>[] s_brunoGangPool =
+        {
+            new List<BrunoGangActor>(MaxPooledGangActorsPerMember),
+            new List<BrunoGangActor>(MaxPooledGangActorsPerMember),
+            new List<BrunoGangActor>(MaxPooledGangActorsPerMember),
+        };
+        static bool s_brunoGangPrewarmed;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetBrunoGangPoolStatics()
+        {
+            s_brunoGangPrewarmed = false;
+            for (int i = 0; i < s_brunoGangPool.Length; i++)
+                s_brunoGangPool[i].Clear();
+        }
+
+        BrunoGangActor AcquireGangActor(int memberIndex)
+        {
+            if ((uint)memberIndex >= (uint)s_brunoGangPool.Length) return null;
+            var pool = s_brunoGangPool[memberIndex];
+            while (pool.Count > 0)
+            {
+                int last = pool.Count - 1;
+                var cached = pool[last];
+                pool.RemoveAt(last);
+                if (cached != null && cached.Root != null)
+                {
+                    cached.ResetForUse(wasWorldPaused);
+                    return cached;
+                }
+                cached?.DestroyActor();
+            }
+
+            var prefab = ResolveGangPrefab(memberIndex);
+            if (prefab == null) return null;
+            var spawned = BrunoGangActor.Spawn(prefab, BrunoGangActorNames[memberIndex], transform);
+            spawned?.ResetForUse(wasWorldPaused);
+            return spawned;
+        }
+
+        static void ReleaseGangActor(int memberIndex, BrunoGangActor actor)
+        {
+            if (actor == null) return;
+            if (actor.Root == null || (uint)memberIndex >= (uint)s_brunoGangPool.Length)
+            {
+                actor.DestroyActor();
+                return;
+            }
+            var pool = s_brunoGangPool[memberIndex];
+            if (pool.Count < MaxPooledGangActorsPerMember)
+            {
+                actor.DeactivateForPool();
+                pool.Add(actor);
+            }
+            else
+            {
+                actor.DestroyActor();
+            }
+        }
+
+        internal void PrewarmBrunoGangCombo()
+        {
+            if (s_brunoGangPrewarmed) return;
+            s_brunoGangPrewarmed = true;
+            for (int i = 0; i < s_brunoGangPool.Length; i++)
+            {
+                var pool = s_brunoGangPool[i];
+                for (int j = pool.Count - 1; j >= 0; j--)
+                {
+                    if (pool[j] == null || pool[j].Root == null)
+                    {
+                        pool[j]?.DestroyActor();
+                        pool.RemoveAt(j);
+                    }
+                }
+                if (pool.Count > 0)
+                {
+                    pool[0].WarmMaterials();
+                    continue;
+                }
+                var prefab = ResolveGangPrefab(i);
+                if (prefab == null) continue;
+                var actor = BrunoGangActor.Spawn(prefab, BrunoGangActorNames[i], transform);
+                if (actor == null) continue;
+                actor.WarmMaterials();
+                actor.DeactivateForPool();
+                pool.Add(actor);
+            }
+        }
+
+        static void DisposeSharedBrunoGangPool()
+        {
+            s_brunoGangPrewarmed = false;
+            for (int i = 0; i < s_brunoGangPool.Length; i++)
+            {
+                var pool = s_brunoGangPool[i];
+                for (int j = 0; j < pool.Count; j++)
+                    pool[j]?.DestroyActor();
+                pool.Clear();
+            }
+        }
+
         void EnsureGangActors(BrunoLoadoutView bv, Unit bruno)
         {
-            string[] names = { "Passione_Mista", "Passione_Narancia", "Passione_Abbacchio" };
             for (int i = 0; i < 3; i++)
             {
                 if (bv.Gang[i] != null) continue;
-                var prefab = ResolveGangPrefab(i);
-                if (prefab == null) continue;
-                bv.Gang[i] = BrunoGangActor.Spawn(prefab, names[i]);
+                bv.Gang[i] = AcquireGangActor(i);
                 if (bv.Gang[i] != null) bv.Gang[i].SetAlpha(0.01f);
             }
         }

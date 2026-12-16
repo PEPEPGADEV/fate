@@ -602,8 +602,11 @@ namespace Fbt.Core
                     var currentFinalGoal = unit.moveWaypoints.Count > 0
                         ? unit.moveWaypoints[unit.moveWaypoints.Count - 1]
                         : curTarget;
-                    if (Vector2.DistanceSquared(currentFinalGoal, clampedGoal) <= 16f * 16f
-                        && Nav.LineFreeForPath(unit.Position, curTarget))
+                    float goalDeltaSq = Vector2.DistanceSquared(currentFinalGoal, clampedGoal);
+                    bool curLegFree = Nav.LineFreeForPath(unit.Position, curTarget);
+                    // Reuse existing path when the goal stays close (< 1 nav cell on multi-waypoint paths).
+                    float reuseToleranceSq = unit.moveWaypoints.Count > 0 ? 48f * 48f : 16f * 16f;
+                    if (goalDeltaSq <= reuseToleranceSq && curLegFree)
                     {
                         if (unit.moveWaypoints.Count == 0)
                         {
@@ -625,11 +628,39 @@ namespace Fbt.Core
                             }
                         }
                     }
+
+                    // Throttle rapid full A* re-searches during continuous held-RMB drags around obstacles:
+                    // keep following the valid multi-waypoint path for a brief cooldown when the updated goal
+                    // stays nearby in a similar direction and isn't directly reachable by straight-line LOS.
+                    const long RepathCooldownTicks = 5;
+                    const float NearbyGoalDistSq = 256f * 256f;
+                    if (unit.moveWaypoints.Count > 0
+                        && curLegFree
+                        && goalDeltaSq <= NearbyGoalDistSq
+                        && unit.lastPathfindTick >= 0
+                        && Tick >= unit.lastPathfindTick
+                        && (Tick - unit.lastPathfindTick) < RepathCooldownTicks
+                        && !(Nav.IsWalkablePoint(unit.Position.X, unit.Position.Y) && Nav.LineFreeForPath(unit.Position, clampedGoal)))
+                    {
+                        var toOld = currentFinalGoal - unit.Position;
+                        var toNew = clampedGoal - unit.Position;
+                        float oldLenSq = toOld.LengthSquared();
+                        float newLenSq = toNew.LengthSquared();
+                        float dot = Vector2.Dot(toOld, toNew);
+                        bool sameDirection = oldLenSq > 1e-4f && newLenSq > 1e-4f
+                            && dot > 0f && dot * dot >= 0.5f * oldLenSq * newLenSq;
+                        if (sameDirection)
+                        {
+                            Face(unit, curTarget - unit.Position, instant: false);
+                            return true;
+                        }
+                    }
                 }
                 unit.moveWaypoints.Clear();
                 if (pathfinder.FindPathResolved(Nav, unit.Position, point, clampedStart, clampedGoal, startComp, isExterior, unit.moveWaypoints, out var firstTarget))
                 {
                     unit.MoveTarget = firstTarget;
+                    unit.lastPathfindTick = unit.moveWaypoints.Count > 0 ? Tick : -1;
                     Face(unit, firstTarget - unit.Position, instant: false);
                 }
                 else

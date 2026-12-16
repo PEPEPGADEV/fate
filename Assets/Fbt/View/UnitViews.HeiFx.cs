@@ -11,6 +11,7 @@ namespace Fbt.View
             public GameObject Root;
             public LineRenderer Beam;
             public ElectricQuadSlot BoltSlot;
+            public MeshFilter BoltMeshFilter;
             public Vector3 From;
             public Vector3 To;
             public float Elapsed;
@@ -18,8 +19,13 @@ namespace Fbt.View
             public int Seed;
         }
 
+        const int MaxPooledBlinkTraces = 12;
         readonly List<HeiBlinkTraceFx> heiBlinkTraces = new List<HeiBlinkTraceFx>(6);
+        readonly List<HeiBlinkTraceFx> heiBlinkTracePool = new List<HeiBlinkTraceFx>(MaxPooledBlinkTraces);
         int heiBlinkTraceSeed;
+
+        const int MaxDustWisps = 5;
+        const int MaxPooledDustPuffs = 12;
 
         sealed class HeiDustPuff
         {
@@ -29,6 +35,7 @@ namespace Fbt.View
             public Vector3 Origin;
             public Vector3 BackDir;
             public Vector3[] WispDirs;
+            public int ActiveWispCount;
             public float Elapsed;
             public float Duration;
             public float MaxRadius;
@@ -36,12 +43,113 @@ namespace Fbt.View
         }
 
         readonly List<HeiDustPuff> heiDustPuffs = new List<HeiDustPuff>(8);
+        readonly List<HeiDustPuff> heiDustPuffPool = new List<HeiDustPuff>(MaxPooledDustPuffs);
+
+        HeiDustPuff AcquireHeiDustPuff()
+        {
+            while (heiDustPuffPool.Count > 0)
+            {
+                int last = heiDustPuffPool.Count - 1;
+                var p = heiDustPuffPool[last];
+                heiDustPuffPool.RemoveAt(last);
+                if (p == null || p.Root == null) continue;
+                bool valid = p.Ring != null && p.Wisps != null && p.Wisps.Length == MaxDustWisps;
+                if (valid)
+                {
+                    for (int k = 0; k < MaxDustWisps; k++)
+                    {
+                        if (p.Wisps[k] == null) { valid = false; break; }
+                    }
+                }
+                if (!valid)
+                {
+                    Destroy(p.Root);
+                    continue;
+                }
+                return p;
+            }
+
+            var root = new GameObject("HeiDustPuff");
+            root.transform.SetParent(transform, false);
+            var ring = CreateHeiArcLine(root.transform, "AirRing", 19, 0.045f, 0.045f, additive: false);
+            ring.loop = true;
+
+            var wisps = new LineRenderer[MaxDustWisps];
+            for (int i = 0; i < MaxDustWisps; i++)
+                wisps[i] = CreateHeiArcLine(root.transform, $"Wisp_{i}", 3, 0.075f, 0.018f, additive: false);
+
+            return new HeiDustPuff
+            {
+                Root = root,
+                Ring = ring,
+                Wisps = wisps,
+                WispDirs = new Vector3[MaxDustWisps],
+            };
+        }
+
+        void ReleaseHeiDustPuff(HeiDustPuff p)
+        {
+            if (p == null || p.Root == null) return;
+            if (heiDustPuffPool.Count < MaxPooledDustPuffs)
+            {
+                p.Root.SetActive(false);
+                heiDustPuffPool.Add(p);
+            }
+            else
+            {
+                Destroy(p.Root);
+            }
+        }
 
         void ClearHeiDustPuffs()
         {
             for (int i = 0; i < heiDustPuffs.Count; i++)
-                if (heiDustPuffs[i].Root != null) Destroy(heiDustPuffs[i].Root);
+                ReleaseHeiDustPuff(heiDustPuffs[i]);
             heiDustPuffs.Clear();
+            for (int i = heiDustPuffPool.Count - 1; i >= 0; i--)
+                if (heiDustPuffPool[i]?.Root == null) heiDustPuffPool.RemoveAt(i);
+        }
+
+        static void ApplyHeiDustPuffVisuals(HeiDustPuff p, float u)
+        {
+            float easeOut = 1f - (1f - u) * (1f - u);
+            float fade = (1f - u) * (1f - u);
+
+            if (p.IsTakeoff && p.Ring != null)
+            {
+                float rad = Mathf.Lerp(0.18f, p.MaxRadius, easeOut);
+                var ringCol = new Color(0.84f, 0.86f, 0.90f, fade * 0.42f);
+                p.Ring.startColor = ringCol;
+                p.Ring.endColor = ringCol;
+                SetRingPoints(p.Ring, p.Origin + Vector3.up * (0.04f + 0.18f * easeOut), Vector3.up, rad);
+            }
+
+            for (int k = 0; k < p.ActiveWispCount; k++)
+            {
+                var lr = p.Wisps[k];
+                if (lr == null) continue;
+                bool spark = !p.IsTakeoff && k == 0;
+                Vector3 d = p.WispDirs[k];
+                float headDist = p.MaxRadius * (0.18f + 0.95f * easeOut);
+                float tailDist = Mathf.Max(0f, headDist - (spark ? 0.24f : 0.36f));
+                Vector3 a = p.Origin + d * tailDist;
+                Vector3 c = p.Origin + d * headDist;
+                Vector3 mid = (a + c) * 0.5f + Vector3.up * (0.06f * easeOut);
+                lr.SetPosition(0, a);
+                lr.SetPosition(1, mid);
+                lr.SetPosition(2, c);
+                if (spark)
+                {
+                    lr.startColor = new Color(1.00f, 0.93f, 0.78f, fade * 0.85f);
+                    lr.endColor = new Color(0.95f, 0.72f, 0.42f, 0f);
+                }
+                else
+                {
+                    float alpha = fade * (p.IsTakeoff ? 0.42f : 0.30f);
+                    lr.startColor = new Color(0.76f, 0.76f, 0.78f, alpha);
+                    lr.endColor = new Color(0.72f, 0.74f, 0.78f, 0f);
+                }
+            }
         }
 
         void SpawnHeiDustPuff(Vector3 worldGroundPos, Vector3 moveDirXZ, bool isTakeoff)
@@ -50,47 +158,50 @@ namespace Fbt.View
                 ? -new Vector3(moveDirXZ.x, 0f, moveDirXZ.z).normalized
                 : Vector3.back;
             int wispCount = isTakeoff ? 5 : 3;
-            var root = new GameObject(isTakeoff ? "HeiTakeoffDust" : "HeiSlideDust");
-            root.transform.position = worldGroundPos;
+            var p = AcquireHeiDustPuff();
+            p.Root.transform.SetPositionAndRotation(worldGroundPos, Quaternion.identity);
+            p.Root.transform.localScale = Vector3.one;
 
-            LineRenderer ring = null;
+            p.Ring.enabled = isTakeoff;
             if (isTakeoff)
             {
-                ring = CreateHeiArcLine(root.transform, "AirRing", 19, 0.045f, 0.045f, additive: false);
-                ring.loop = true;
+                p.Ring.sharedMaterial = GetHeiLineMaterial(false);
+                p.Ring.startWidth = 0.045f;
+                p.Ring.endWidth = 0.045f;
+                p.Ring.loop = true;
             }
 
-            var wisps = new LineRenderer[wispCount];
-            var dirs = new Vector3[wispCount];
             Vector3 right = Vector3.Cross(Vector3.up, backDir).normalized;
-            for (int i = 0; i < wispCount; i++)
+            for (int i = 0; i < MaxDustWisps; i++)
             {
-                bool frictionSpark = !isTakeoff && i == 0;
-                wisps[i] = CreateHeiArcLine(
-                    root.transform,
-                    $"Wisp_{i}",
-                    3,
-                    frictionSpark ? 0.020f : (isTakeoff ? 0.075f : 0.055f),
-                    frictionSpark ? 0.004f : 0.018f,
-                    additive: frictionSpark);
-                float spread = ((float)i / Mathf.Max(1, wispCount - 1) - 0.5f) * (isTakeoff ? 1.55f : 0.85f);
-                float lift = isTakeoff ? 0.30f + (i % 2) * 0.20f : 0.14f + (i % 2) * 0.12f;
-                dirs[i] = (backDir + right * spread + Vector3.up * lift).normalized;
+                var lr = p.Wisps[i];
+                if (i < wispCount)
+                {
+                    bool frictionSpark = !isTakeoff && i == 0;
+                    lr.enabled = true;
+                    lr.sharedMaterial = GetHeiLineMaterial(frictionSpark);
+                    lr.startWidth = frictionSpark ? 0.020f : (isTakeoff ? 0.075f : 0.055f);
+                    lr.endWidth = frictionSpark ? 0.004f : 0.018f;
+                    float spread = ((float)i / Mathf.Max(1, wispCount - 1) - 0.5f) * (isTakeoff ? 1.55f : 0.85f);
+                    float lift = isTakeoff ? 0.30f + (i % 2) * 0.20f : 0.14f + (i % 2) * 0.12f;
+                    p.WispDirs[i] = (backDir + right * spread + Vector3.up * lift).normalized;
+                }
+                else
+                {
+                    lr.enabled = false;
+                }
             }
 
-            heiDustPuffs.Add(new HeiDustPuff
-            {
-                Root = root,
-                Ring = ring,
-                Wisps = wisps,
-                Origin = worldGroundPos + Vector3.up * 0.08f,
-                BackDir = backDir,
-                WispDirs = dirs,
-                Elapsed = 0f,
-                Duration = isTakeoff ? 0.28f : 0.22f,
-                MaxRadius = isTakeoff ? 1.15f : 0.65f,
-                IsTakeoff = isTakeoff,
-            });
+            p.Origin = worldGroundPos + Vector3.up * 0.08f;
+            p.BackDir = backDir;
+            p.ActiveWispCount = wispCount;
+            p.Elapsed = 0f;
+            p.Duration = isTakeoff ? 0.28f : 0.22f;
+            p.MaxRadius = isTakeoff ? 1.15f : 0.65f;
+            p.IsTakeoff = isTakeoff;
+            ApplyHeiDustPuffVisuals(p, 0f);
+            if (!p.Root.activeSelf) p.Root.SetActive(true);
+            heiDustPuffs.Add(p);
         }
 
         void StepHeiDustPuffs(bool worldPaused)
@@ -103,58 +214,76 @@ namespace Fbt.View
                 p.Elapsed += dt;
                 if (p.Elapsed >= p.Duration || p.Root == null)
                 {
-                    if (p.Root != null) Destroy(p.Root);
+                    ReleaseHeiDustPuff(p);
                     heiDustPuffs.RemoveAt(i);
                     continue;
                 }
 
                 float u = Mathf.Clamp01(p.Elapsed / p.Duration);
-                float easeOut = 1f - (1f - u) * (1f - u);
-                float fade = (1f - u) * (1f - u);
+                ApplyHeiDustPuffVisuals(p, u);
+            }
+        }
 
-                if (p.Ring != null)
+        HeiBlinkTraceFx AcquireHeiBlinkTrace()
+        {
+            while (heiBlinkTracePool.Count > 0)
+            {
+                int last = heiBlinkTracePool.Count - 1;
+                var tr = heiBlinkTracePool[last];
+                heiBlinkTracePool.RemoveAt(last);
+                if (tr == null || tr.Root == null) continue;
+                if (tr.Beam == null || (tr.BoltSlot != null && (tr.BoltSlot.Transform == null || tr.BoltSlot.Renderer == null)))
                 {
-                    float rad = Mathf.Lerp(0.18f, p.MaxRadius, easeOut);
-                    var ringCol = new Color(0.84f, 0.86f, 0.90f, fade * 0.42f);
-                    p.Ring.startColor = ringCol;
-                    p.Ring.endColor = ringCol;
-                    SetRingPoints(p.Ring, p.Origin + Vector3.up * (0.04f + 0.18f * easeOut), Vector3.up, rad);
+                    Destroy(tr.Root);
+                    continue;
                 }
+                return tr;
+            }
 
-                for (int k = 0; k < p.Wisps.Length; k++)
-                {
-                    var lr = p.Wisps[k];
-                    if (lr == null) continue;
-                    bool spark = !p.IsTakeoff && k == 0;
-                    Vector3 d = p.WispDirs[k];
-                    float headDist = p.MaxRadius * (0.18f + 0.95f * easeOut);
-                    float tailDist = Mathf.Max(0f, headDist - (spark ? 0.24f : 0.36f));
-                    Vector3 a = p.Origin + d * tailDist;
-                    Vector3 c = p.Origin + d * headDist;
-                    Vector3 mid = (a + c) * 0.5f + Vector3.up * (0.06f * easeOut);
-                    lr.SetPosition(0, a);
-                    lr.SetPosition(1, mid);
-                    lr.SetPosition(2, c);
-                    if (spark)
-                    {
-                        lr.startColor = new Color(1.00f, 0.93f, 0.78f, fade * 0.85f);
-                        lr.endColor = new Color(0.95f, 0.72f, 0.42f, 0f);
-                    }
-                    else
-                    {
-                        float alpha = fade * (p.IsTakeoff ? 0.42f : 0.30f);
-                        lr.startColor = new Color(0.76f, 0.76f, 0.78f, alpha);
-                        lr.endColor = new Color(0.72f, 0.74f, 0.78f, 0f);
-                    }
-                }
+            var root = new GameObject("HeiBlinkTrace");
+            root.transform.SetParent(transform, false);
+            var beam = CreateHeiArcLine(root.transform, "BlinkBeam", 2, 0.14f, 0.025f, additive: false);
+            var boltSlot = heiElectricBoltMat != null
+                ? CreateElectricQuadSlot(root.transform, "BlinkBolt", heiElectricBoltMat)
+                : null;
+            var boltMf = boltSlot != null ? boltSlot.Transform.GetComponent<MeshFilter>() : null;
+
+            return new HeiBlinkTraceFx
+            {
+                Root = root,
+                Beam = beam,
+                BoltSlot = boltSlot,
+                BoltMeshFilter = boltMf,
+            };
+        }
+
+        void ReleaseHeiBlinkTrace(HeiBlinkTraceFx tr)
+        {
+            if (tr == null || tr.Root == null) return;
+            if (tr.BoltSlot?.Renderer != null)
+            {
+                tr.BoltSlot.Renderer.enabled = false;
+                tr.BoltSlot.Block?.Clear();
+                tr.BoltSlot.Renderer.SetPropertyBlock(null);
+            }
+            if (heiBlinkTracePool.Count < MaxPooledBlinkTraces)
+            {
+                tr.Root.SetActive(false);
+                heiBlinkTracePool.Add(tr);
+            }
+            else
+            {
+                Destroy(tr.Root);
             }
         }
 
         void ClearHeiExtraFx()
         {
             for (int i = 0; i < heiBlinkTraces.Count; i++)
-                if (heiBlinkTraces[i].Root != null) Destroy(heiBlinkTraces[i].Root);
+                ReleaseHeiBlinkTrace(heiBlinkTraces[i]);
             heiBlinkTraces.Clear();
+            for (int i = heiBlinkTracePool.Count - 1; i >= 0; i--)
+                if (heiBlinkTracePool[i]?.Root == null) heiBlinkTracePool.RemoveAt(i);
         }
 
         void SpawnHeiBlinkTrace(Vector3 fromWorld, Vector3 toWorld, float duration = 0.18f)
@@ -162,29 +291,42 @@ namespace Fbt.View
             Vector3 seg = toWorld - fromWorld;
             if (seg.sqrMagnitude < 0.16f) return;
 
-            var root = new GameObject("HeiBlinkTrace");
-            root.transform.position = fromWorld;
-
-            var beam = CreateHeiArcLine(root.transform, "BlinkBeam", 2, 0.14f, 0.025f, additive: false);
-            beam.SetPosition(0, fromWorld);
-            beam.SetPosition(1, toWorld);
-
             EnsureHeiComboElectricAssets();
-            var boltSlot = heiElectricBoltMat != null
-                ? CreateElectricQuadSlot(root.transform, "BlinkBolt", heiElectricBoltMat)
-                : null;
+            var tr = AcquireHeiBlinkTrace();
+            tr.Root.transform.SetPositionAndRotation(fromWorld, Quaternion.identity);
+            tr.Root.transform.localScale = Vector3.one;
 
-            heiBlinkTraces.Add(new HeiBlinkTraceFx
+            tr.Beam.sharedMaterial = GetHeiLineMaterial(false);
+            tr.Beam.startWidth = 0.14f;
+            tr.Beam.endWidth = 0.025f;
+            tr.Beam.startColor = new Color(0.02f, 0.03f, 0.06f, 0.72f);
+            tr.Beam.endColor = new Color(0.05f, 0.14f, 0.24f, 0.48f);
+            tr.Beam.SetPosition(0, fromWorld);
+            tr.Beam.SetPosition(1, toWorld);
+
+            if (tr.BoltSlot == null && heiElectricBoltMat != null)
             {
-                Root = root,
-                Beam = beam,
-                BoltSlot = boltSlot,
-                From = fromWorld,
-                To = toWorld,
-                Elapsed = 0f,
-                Duration = duration,
-                Seed = ++heiBlinkTraceSeed * 29 + 11,
-            });
+                tr.BoltSlot = CreateElectricQuadSlot(tr.Root.transform, "BlinkBolt", heiElectricBoltMat);
+                tr.BoltMeshFilter = tr.BoltSlot.Transform.GetComponent<MeshFilter>();
+            }
+            if (tr.BoltSlot != null && tr.BoltSlot.Renderer != null)
+            {
+                if (tr.BoltMeshFilter != null && heiElectricQuadMesh != null)
+                    tr.BoltMeshFilter.sharedMesh = heiElectricQuadMesh;
+                if (heiElectricBoltMat != null)
+                    tr.BoltSlot.Renderer.sharedMaterial = heiElectricBoltMat;
+                tr.BoltSlot.Block.Clear();
+                tr.BoltSlot.Renderer.SetPropertyBlock(tr.BoltSlot.Block);
+                tr.BoltSlot.Renderer.enabled = false;
+            }
+
+            tr.From = fromWorld;
+            tr.To = toWorld;
+            tr.Elapsed = 0f;
+            tr.Duration = duration;
+            tr.Seed = ++heiBlinkTraceSeed * 29 + 11;
+            if (!tr.Root.activeSelf) tr.Root.SetActive(true);
+            heiBlinkTraces.Add(tr);
         }
 
         void StepHeiExtraFx(bool worldPaused)
@@ -198,9 +340,9 @@ namespace Fbt.View
             {
                 var tr = heiBlinkTraces[i];
                 tr.Elapsed += dt;
-                if (tr.Elapsed >= tr.Duration || tr.Root == null)
+                if (tr.Elapsed >= tr.Duration || tr.Root == null || tr.Beam == null)
                 {
-                    if (tr.Root != null) Destroy(tr.Root);
+                    ReleaseHeiBlinkTrace(tr);
                     heiBlinkTraces.RemoveAt(i);
                     continue;
                 }
@@ -212,7 +354,7 @@ namespace Fbt.View
                 tr.Beam.startColor = new Color(0.02f, 0.03f, 0.06f, fade * 0.72f);
                 tr.Beam.endColor = new Color(0.05f, 0.14f, 0.24f, fade * 0.48f);
 
-                if (tr.BoltSlot != null)
+                if (tr.BoltSlot != null && tr.BoltSlot.Renderer != null && heiElectricBoltMat != null)
                 {
                     int step = Mathf.FloorToInt(tr.Elapsed * 24f);
                     PlaceElectricRibbon(tr.BoltSlot, tr.From, tr.To, Mathf.Lerp(0.42f, 0.18f, u), camPos, pullTowardCam: 0.16f, lengthPad: 1.12f);

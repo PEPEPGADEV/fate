@@ -258,13 +258,15 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(manaAfterCast + 1, rin.MasterMana);
             Assert.AreEqual(20000 - RoundState.MasterSealShopCost, ikki.Gold);
 
-            // Refresh all Master seal/ability CDs (5000g), leaving ManaRestoreAbility untouched.
+            // Refresh basic Master Command Seal (Q/W/E/D) CDs (5000g), leaving unique Master abilities (F/R) and ManaRestoreAbility untouched.
             float restoreBefore = manaRestore.CooldownRemaining;
+            float rinFBefore = rin.Abilities[4].CooldownRemaining;
             Assert.IsTrue(sim.RefreshMasterSeals(ikki));
             Assert.AreEqual(0f, rin.Abilities[2].CooldownRemaining, 1e-4f);
-            Assert.AreEqual(0f, rin.Abilities[4].CooldownRemaining, 1e-4f);
+            Assert.AreEqual(rinFBefore, rin.Abilities[4].CooldownRemaining, 1e-4f, "Refresh must NOT reset unique Master abilities (F/R)");
             Assert.AreEqual(restoreBefore, manaRestore.CooldownRemaining, 1e-4f, "Refresh must never reset passive ManaRestoreAbility");
             Assert.AreEqual(20000 - RoundState.MasterSealShopCost - RoundState.MasterRefreshSealsCost, ikki.Gold);
+            Assert.IsFalse(sim.RefreshMasterSeals(ikki), "Cannot refresh when only unique Master abilities (F/R) are on cooldown");
 
             // Outside base shop, both purchases fail even with gold and missing seals/CDs.
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(2, Vector2.Zero).WithMaster()));

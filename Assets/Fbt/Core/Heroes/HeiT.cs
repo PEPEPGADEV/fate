@@ -1037,26 +1037,33 @@ namespace Fbt.Core
                         }
                     }
 
-                    var staticProps = sim.Nav != null ? sim.Nav.Props : ReadOnlySpan<MapPropDef>.Empty;
-                    for (int i = 0; i < staticProps.Length; i++)
+                    var nav = sim.Nav;
+                    if (nav != null && nav.PropCount > 0)
                     {
-                        var pr = staticProps[i];
-                        if (!MapPropDef.IsConductiveKind(pr.Kind)) continue;
-                        if (sim.FindDynamicProp(pr.Id) != null || !sim.IsMapPropAvailable(pr.Id)) continue;
-                        float dist = Vector2.Distance(WaveCenter, pr.Position);
-                        if (dist > ElectrifyRadius) continue;
-                        float triggerR = MathF.Max(0f, dist - pr.Radius);
-                        bool entered = firstStep ? triggerR <= nextR : (triggerR > prevR && (triggerR <= nextR || finalStep));
-                        if (!entered) continue;
-                        sim.ElectrifyMapProp(
-                            pr.Id, caster, HeiTalents.AirTDropElectrifyDuration, HeiTalents.AirTDropElectrifyShockRange,
-                            shockDmg, HeiTalents.AirTDropElectrifyStun,
-                            shockSlowPercent: HeiTalents.ElectrifiedPropSlowPercent,
-                            shockSlowDuration: HeiTalents.ElectrifiedPropSlowDuration);
-                        if (selfIdx >= 0 && propCues < 6)
+                        bool allowClutter = sim.HasInteractivePropBatter();
+                        var staticProps = nav.Props;
+                        float queryR = finalStep ? ElectrifyRadius : nextR;
+                        foreach (int i in nav.QueryPropsInRadius(WaveCenter, queryR))
                         {
-                            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: pr.Position, secondaryId: CueWaveProp);
-                            propCues++;
+                            var pr = staticProps[i];
+                            if (!MapPropDef.IsConductiveKind(pr.Kind)) continue;
+                            float dist = Vector2.Distance(WaveCenter, pr.Position);
+                            if (dist > ElectrifyRadius) continue;
+                            float triggerR = MathF.Max(0f, dist - pr.Radius);
+                            bool entered = firstStep ? triggerR <= nextR : (triggerR > prevR && (triggerR <= nextR || finalStep));
+                            if (!entered) continue;
+                            if (MapPropDef.IsProceduralClutterKind(pr.Kind) && !allowClutter) continue;
+                            if (sim.FindDynamicProp(pr.Id) != null) continue;
+                            sim.ElectrifyMapProp(
+                                pr.Id, caster, HeiTalents.AirTDropElectrifyDuration, HeiTalents.AirTDropElectrifyShockRange,
+                                shockDmg, HeiTalents.AirTDropElectrifyStun,
+                                shockSlowPercent: HeiTalents.ElectrifiedPropSlowPercent,
+                                shockSlowDuration: HeiTalents.ElectrifiedPropSlowDuration);
+                            if (selfIdx >= 0 && propCues < 6)
+                            {
+                                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: pr.Position, secondaryId: CueWaveProp);
+                                propCues++;
+                            }
                         }
                     }
                 }

@@ -76,7 +76,7 @@ namespace Fbt.View
                 },
                 TimelineSteps = new[]
                 {
-                    "1. ВЫБОР · 30 С",
+                    "1. ВЫБОР · 45 С",
                     "2. ИНТРО · 5 С",
                     "3. БОЙ 1×1 · КРУГ ЧЕРЕЗ 10 С",
                 },
@@ -86,7 +86,7 @@ namespace Fbt.View
                 {
                     new StageCard
                     {
-                        StepBadge = "ЭТАП 1 · 30 С",
+                        StepBadge = "ЭТАП 1 · 45 С",
                         Title = "Комната ожидания и Печать входа",
                         IconPath = "Hud/grail_replenishment",
                         Summary = "Обе команды попадают в пещерные залы с полным доступом к магазину базы и прямому Чёрному рынку.",

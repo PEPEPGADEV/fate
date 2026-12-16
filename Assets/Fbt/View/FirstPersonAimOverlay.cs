@@ -132,7 +132,7 @@ namespace Fbt.View
 
         public FirstPersonAimOverlay(VisualElement parent)
         {
-            root = new VisualElement { name = "fp-aim-overlay", pickingMode = PickingMode.Ignore };
+            root = new VisualElement { name = "fp-aim-overlay", pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicColor };
             root.StretchToParentSize();
             root.style.overflow = Overflow.Hidden;
             root.style.display = DisplayStyle.None;
@@ -169,7 +169,7 @@ namespace Fbt.View
             hpBarWrap.style.justifyContent = Justify.Center;
             hpBarWrap.style.alignItems = Align.Center;
 
-            hpBarFill = new VisualElement { pickingMode = PickingMode.Ignore };
+            hpBarFill = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicTransform | UsageHints.DynamicColor };
             hpBarFill.style.position = Position.Absolute;
             hpBarFill.style.left = hpBarFill.style.top = hpBarFill.style.bottom = 0f;
             hpBarFill.style.width = Length.Percent(100f);
@@ -177,7 +177,7 @@ namespace Fbt.View
             hpBarFill.style.backgroundColor = HpHighCol;
             hpBarWrap.Add(hpBarFill);
 
-            hpBarrierFill = new VisualElement { pickingMode = PickingMode.Ignore };
+            hpBarrierFill = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicTransform };
             hpBarrierFill.style.position = Position.Absolute;
             hpBarrierFill.style.left = hpBarrierFill.style.top = hpBarrierFill.style.bottom = 0f;
             hpBarrierFill.style.width = Length.Percent(100f);
@@ -238,6 +238,7 @@ namespace Fbt.View
 
             // Punchy comic headshot callout banner right below the center reticle.
             headshotBanner = HudChrome.AddLabel(root, "ХЕДШОТ!", 19f, new Color(1.00f, 0.88f, 0.34f, 1f), bold: true, spacing: 2.6f);
+            headshotBanner.usageHints |= UsageHints.DynamicTransform | UsageHints.DynamicColor;
             headshotBanner.style.position = Position.Absolute;
             headshotBanner.style.left = headshotBanner.style.top = Length.Percent(50f);
             headshotBanner.style.translate = new StyleTranslate(new Translate(Length.Percent(-50f), 32f));
@@ -260,7 +261,7 @@ namespace Fbt.View
             track.style.overflow = Overflow.Hidden;
             track.style.marginBottom = 6f;
 
-            timerFill = new VisualElement { pickingMode = PickingMode.Ignore };
+            timerFill = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicTransform };
             timerFill.style.height = timerFill.style.width = Length.Percent(100f);
             timerFill.style.transformOrigin = new TransformOrigin(0f, Length.Percent(50f));
             timerFill.style.backgroundColor = new Color(0.24f, 0.72f, 1.00f, 0.96f);
@@ -273,6 +274,7 @@ namespace Fbt.View
 
             // Minimal prompt below center reticle for permanent FPS mode (e.g. empty drum reload reminder).
             freePromptLabel = HudChrome.AddLabel(root, "", 12f, PromptReloadCol, bold: true, spacing: 1.4f);
+            freePromptLabel.usageHints |= UsageHints.DynamicTransform | UsageHints.DynamicColor;
             freePromptLabel.style.position = Position.Absolute;
             freePromptLabel.style.left = freePromptLabel.style.top = Length.Percent(50f);
             freePromptLabel.style.translate = new StyleTranslate(new Translate(Length.Percent(-50f), 28f));

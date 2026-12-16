@@ -16,10 +16,10 @@ namespace Fbt.Core
         public const double MinDelayTicks = SnapshotChunks.TicksPerSnapshot;
         public const double MaxDelayTicks = 10.0;
         const double MarginTicks = 0.25;
-        // 1.5 s of 60 Hz snapshots: long enough to measure real jitter, short enough to drop old spikes quickly.
-        const int Window = 90;
+        // 1.5 s of snapshots at the configured snapshot rate: long enough to measure real jitter, short enough to drop old spikes quickly.
+        const int Window = Simulation.TickRate * 3 / (2 * SnapshotChunks.TicksPerSnapshot);
         // Smooth exponential recovery (~0.45 s for 90% drop once the jitter window clears).
-        const double ShrinkRate = 0.08;
+        const double ShrinkRate = 0.08 * SnapshotChunks.TicksPerSnapshot;
         // Immediate safety bump if RenderTick actually starves against latestTick, decaying smoothly afterward.
         const double UnderflowBoostStep = 0.5;
         const double UnderflowDecayPerSec = 0.75;
@@ -30,7 +30,7 @@ namespace Fbt.Core
         const float TeleportDistance = 600f;
         const float TeleportHeightDelta = 600f;
         // Consecutive elevated-lateness samples (~100 ms) required to confirm a sustained upward latency shift.
-        const int ShiftConfirmSamples = 6;
+        const int ShiftConfirmSamples = 6 / SnapshotChunks.TicksPerSnapshot;
         // One second of samples, well past MaxDelayTicks.
         const int HistoryLength = Simulation.TickRate / SnapshotChunks.TicksPerSnapshot + 4;
 
@@ -88,7 +88,7 @@ namespace Fbt.Core
 
         const int StatePoolMinBytes = 2048;
         const int StatePoolBucketCount = 6;
-        const int StatePoolMaxPerBucket = 8;
+        const int StatePoolMaxPerBucket = 24;
         const int MaxPooledProjectileLists = 64;
 
         readonly Dictionary<int, List<SamplePoint>> history = new Dictionary<int, List<SamplePoint>>();

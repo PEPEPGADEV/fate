@@ -68,6 +68,7 @@ namespace Fbt.View
         void InitReticleHud()
         {
             reticleSpeedLabel = HudChrome.AddLabel(root, "", 11.5f, ReticleSpeedBaseCol, bold: true, spacing: 0.9f);
+            reticleSpeedLabel.usageHints |= UsageHints.DynamicTransform | UsageHints.DynamicColor;
             reticleSpeedLabel.style.position = Position.Absolute;
             reticleSpeedLabel.style.left = reticleSpeedLabel.style.top = Length.Percent(50f);
             reticleSpeedLabel.style.translate = new StyleTranslate(new Translate(Length.Percent(-50f), 35f));

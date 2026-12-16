@@ -231,7 +231,7 @@ namespace Fbt.Core
 
             // Step 2: pull all electrified conductive map props within RedR5PullRadius (1500 u) toward the target.
             var dyn = sim.DynamicProps;
-            var staticProps = sim.Nav != null ? sim.Nav.Props : ReadOnlySpan<MapPropDef>.Empty;
+            var nav = sim.Nav;
             scratchPulledProps.Clear();
             bool globalElectrified = sim.AreConductivePropsElectrified;
 
@@ -245,14 +245,20 @@ namespace Fbt.Core
                     scratchPulledProps.Add(new PulledPropCandidate { PropId = dp.Id, DistSq = dSq });
             }
 
-            for (int i = 0; i < staticProps.Length; i++)
+            if (nav != null && nav.PropCount > 0)
             {
-                var def = staticProps[i];
-                if (!MapPropDef.IsConductiveKind(def.Kind)) continue;
-                if (sim.FindDynamicProp(def.Id) != null || !sim.IsMapPropAvailable(def.Id)) continue;
-                float dSq = Vector2.DistanceSquared(origin, def.Position);
-                if (dSq <= pullR2 && (globalElectrified || sim.IsPropElectrified(def.Id)))
+                bool allowClutter = sim.HasInteractivePropBatter();
+                var staticProps = nav.Props;
+                foreach (int i in nav.QueryPropsInRadius(origin, HeiTalents.RedR5PullRadius))
+                {
+                    var def = staticProps[i];
+                    if (!MapPropDef.IsConductiveKind(def.Kind)) continue;
+                    float dSq = Vector2.DistanceSquared(origin, def.Position);
+                    if (dSq > pullR2 || !(globalElectrified || sim.IsPropElectrified(def.Id))) continue;
+                    if (MapPropDef.IsProceduralClutterKind(def.Kind) && !allowClutter) continue;
+                    if (sim.FindDynamicProp(def.Id) != null) continue;
                     scratchPulledProps.Add(new PulledPropCandidate { PropId = def.Id, DistSq = dSq });
+                }
             }
 
             if (scratchPulledProps.Count == 0)

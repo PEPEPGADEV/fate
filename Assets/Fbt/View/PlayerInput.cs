@@ -1094,7 +1094,7 @@ namespace Fbt.View
                                     allyClickId = hoveredRmb;
                             }
                             if (rmbDown
-                                || (point - lastHeldMovePoint).LengthSquared() >= 16f
+                                || (point - lastHeldMovePoint).LengthSquared() >= 576f
                                 || Time.unscaledTime >= nextHeldMoveSendTime)
                             {
                                 lastHeldMovePoint = point;

@@ -730,6 +730,7 @@ namespace Fbt.View
             m.SetFloat("_Unshaded", unshaded);
             m.SetFloat("_FilterMode", (int)filterMode);
             m.SetFloat("_SoftFade", softFade);
+            EnqueueProceduralWarmup(m, GpuWarmupKind.Wc3Mdx);
             return wc3Materials[key] = m;
         }
     }

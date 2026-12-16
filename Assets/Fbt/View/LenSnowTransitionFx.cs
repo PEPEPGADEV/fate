@@ -121,6 +121,13 @@ namespace Fbt.View
             DestroyAsset(ref sparkTex);
         }
 
+        internal static void PrewarmAssets()
+        {
+            EnsureAssets();
+            VfxPlayer.EnqueueMaterialWarmup(shardMat);
+            VfxPlayer.EnqueueMaterialWarmup(sparkMat);
+        }
+
         static void EnsureAssets()
         {
             if (shardMat != null && sparkMat != null) return;

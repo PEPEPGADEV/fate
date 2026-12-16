@@ -6,7 +6,7 @@ namespace Fbt.Core
 {
     /// <summary>
     /// Metal Bat W (metal_bat_w — Street Toss / «Использование окружения»):
-    /// Steerable 0.20 s cast (accelerated by Fighting Spirit), 2 charges (3 w/ White 6 Pitch King), 6.0 s recharge.
+    /// Steerable 0.20 s cast (accelerated by Fighting Spirit), 2 charges (3 w/ White 6 Pitch King), 7.5 s recharge.
     /// Pops an urban street object straight up in front of Metal Bat for 1.0 s (or a cast-iron manhole cover when
     /// cast on a Fuyuki road!). By default the airborne object has no shield; with Pitch King it acts as a LVL 1
     /// shield blocking incoming projectiles, dashes, and skills. Batting it turns it into a fast projectile that
@@ -29,7 +29,7 @@ namespace Fbt.Core
 
         public int ShieldLevel { get; private set; } = 0;
         public int MaxCharges { get; private set; } = 2;
-        public float ChargeRestoreTime { get; private set; } = 6.0f;
+        public float ChargeRestoreTime { get; private set; } = 7.5f;
         public float TossForwardOffset { get; private set; } = 135f;
         public float AirDuration { get; private set; } = 1.0f;
         public float PeakHeight { get; private set; } = 195f;
@@ -37,7 +37,7 @@ namespace Fbt.Core
         public int Charges { get; private set; } = 2;
         public float ChargeRestoreRemaining { get; private set; }
         public byte TossVariant { get; private set; }
-        float lastChargeRestoreTotal = 6.0f;
+        float lastChargeRestoreTotal = 7.5f;
 
         public static MetalBatW Of(Unit unit) => unit?.FindAbility<MetalBatW>();
 
@@ -46,7 +46,7 @@ namespace Fbt.Core
             var kv = HeroData.Ability(Name);
             var v = Kv1.Block(kv, "AbilityValues");
             int maxCharges = Math.Clamp((int)Kv1.Float(v, "max_charges", 2f), 1, 8);
-            float restore = Math.Max(0.5f, Kv1.Float(v, "charge_restore_time", 6.0f));
+            float restore = Math.Max(0.5f, Kv1.Float(v, "charge_restore_time", 7.5f));
             return new MetalBatW
             {
                 ShieldLevel = Math.Clamp((int)Kv1.Float(kv, "CombatLevel", 0f), 0, 5),

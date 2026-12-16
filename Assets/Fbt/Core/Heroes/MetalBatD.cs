@@ -10,7 +10,7 @@ namespace Fbt.Core
     /// - Passive Fighting Spirit (0..100; 0..150 w/ Unbroken Spirit): builds from taking damage, hitting enemies with
     ///   skills or launched objects, deflecting enemy projectiles, and bowling collisions (never from whiffed casts,
     ///   empty prop launches, or own/allied bats). Scales Strength (+1.5 per 10 Spirit; +2.0 w/ Unbroken Spirit),
-    ///   Move Speed (+95), and cast &amp; animation speed (+30%). Never grants bonus Combat Level.
+    ///   Move Speed (+32), and cast &amp; animation speed (+15%; up to +20% w/ Unbroken Spirit). Never grants bonus Combat Level.
     /// - Passive Bullet-Time Slow: strongly slows non-own un-batted projectiles in a tight frontal arc (360 u, 160°;
     ///   360° all around with Red 2 Technicality) to 0.12× speed so they can be home-run batted.
     /// - With Yellow 2 (Heavy Ball), swaps into the active unit-targeted <see cref="MetalBatDHeavyBall"/> uppercut via <see cref="ActiveForm"/>.
@@ -28,7 +28,7 @@ namespace Fbt.Core
         public const int CueBatHomeRun = 14;
         public const int CuePropShatter = 15;
 
-        public const float MinCastSpeedScale = 1f / 1.35f;
+        public const float MinCastSpeedScale = 1f / 1.20f;
 
         readonly List<Projectile> scratchBatted = new List<Projectile>(8);
         readonly List<int> scratchEnemyProjIds = new List<int>(8);
@@ -47,14 +47,14 @@ namespace Fbt.Core
         public float SpiritOnAbilityHit { get; private set; } = 4f;
         public float SpiritOnBat { get; private set; } = 8f;
         public float SpiritStrengthPer10 { get; private set; } = 1.5f;
-        public float MaxSpiritMoveSpeed { get; private set; } = 95f;
-        public float MaxSpiritCastSpeedPct { get; private set; } = 30f;
+        public float MaxSpiritMoveSpeed { get; private set; } = 32f;
+        public float MaxSpiritCastSpeedPct { get; private set; } = 15f;
         public float WallSlamDamageMult { get; private set; } = 0.75f;
         public float WallSlamStun { get; private set; } = 0.50f;
         public float UnitCollisionDamageMult { get; private set; } = 0.75f;
         public float UnitCollisionStun { get; private set; } = 0.50f;
-        public float UnitCollisionBumpDist { get; private set; } = 280f;
-        public float UnitCollisionBumpDur { get; private set; } = 0.26f;
+        public float UnitCollisionBumpDist { get; private set; } = 200f;
+        public float UnitCollisionBumpDur { get; private set; } = 0.20f;
         public float PropCollisionDamageMult { get; private set; } = 0.75f;
         public float PropCollisionStun { get; private set; } = 0.50f;
 
@@ -86,14 +86,14 @@ namespace Fbt.Core
                 SpiritOnAbilityHit = Math.Max(0f, Kv1.Float(v, "spirit_on_ability_hit", 4f)),
                 SpiritOnBat = Math.Max(0f, Kv1.Float(v, "spirit_on_bat", 8f)),
                 SpiritStrengthPer10 = Math.Max(0f, Kv1.Float(v, "spirit_strength_per_10", 1.5f)),
-                MaxSpiritMoveSpeed = Math.Max(0f, Kv1.Float(v, "max_spirit_move_speed", 95f)),
-                MaxSpiritCastSpeedPct = Math.Clamp(Kv1.Float(v, "max_spirit_cast_speed_pct", 30f), 0f, 35f),
+                MaxSpiritMoveSpeed = Math.Max(0f, Kv1.Float(v, "max_spirit_move_speed", 32f)),
+                MaxSpiritCastSpeedPct = Math.Clamp(Kv1.Float(v, "max_spirit_cast_speed_pct", 15f), 0f, 20f),
                 WallSlamDamageMult = Math.Max(0f, Kv1.Float(v, "wall_slam_damage_mult", 0.75f)),
                 WallSlamStun = Math.Max(0f, Kv1.Float(v, "wall_slam_stun", 0.50f)),
                 UnitCollisionDamageMult = Math.Max(0f, Kv1.Float(v, "unit_collision_damage_mult", 0.75f)),
                 UnitCollisionStun = Math.Max(0f, Kv1.Float(v, "unit_collision_stun", 0.50f)),
-                UnitCollisionBumpDist = Math.Max(0f, Kv1.Float(v, "unit_collision_bump_dist", 280f)),
-                UnitCollisionBumpDur = Math.Max(0.05f, Kv1.Float(v, "unit_collision_bump_dur", 0.26f)),
+                UnitCollisionBumpDist = Math.Max(0f, Kv1.Float(v, "unit_collision_bump_dist", 200f)),
+                UnitCollisionBumpDur = Math.Max(0.05f, Kv1.Float(v, "unit_collision_bump_dur", 0.20f)),
                 PropCollisionDamageMult = Math.Max(0f, Kv1.Float(v, "prop_collision_damage_mult", 0.75f)),
                 PropCollisionStun = Math.Max(0f, Kv1.Float(v, "prop_collision_stun", 0.50f)),
             };
@@ -111,16 +111,16 @@ namespace Fbt.Core
         public bool IsPumpedUp(Unit caster) => Spirit >= 70f;
         public static float AttackPower(Unit caster) => caster == null ? 60f : Math.Max(1f, caster.Strength);
 
-        /// <summary>Animation/cast speed multiplier from Fighting Spirit (1.0× at 0 Spirit, 1.30× at 100, up to 1.35× at 150).</summary>
+        /// <summary>Animation/cast speed multiplier from Fighting Spirit (1.0× at 0 Spirit, 1.15× at 100, up to 1.20× at 150).</summary>
         public static float CastSpeedMultiplierFor(Unit caster)
         {
             var d = Of(caster);
             if (d == null) return 1f;
-            float bonus = Math.Min(0.35f, (d.MaxSpiritCastSpeedPct * 0.01f) * d.BaseSpiritRatio(caster));
+            float bonus = Math.Min(0.20f, (d.MaxSpiritCastSpeedPct * 0.01f) * d.BaseSpiritRatio(caster));
             return 1f + bonus;
         }
 
-        /// <summary>Cast time divisor from Fighting Spirit (1.0× down to ~0.741× at 150 Spirit).</summary>
+        /// <summary>Cast time divisor from Fighting Spirit (1.0× down to ~0.833× at 150 Spirit).</summary>
         public static float CastTimeScaleFor(Unit caster) => 1f / CastSpeedMultiplierFor(caster);
 
         public float EffectiveSlowAngle(Unit caster) =>

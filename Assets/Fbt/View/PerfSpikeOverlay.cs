@@ -35,6 +35,7 @@ namespace Fbt.View
         float toastRemaining;
         int warmupFrames = 6;
         long lastEndFrameStamp;
+        bool wasFocused = true;
         Simulation lastTrackedWorld;
 
         public bool IsVisible => visible;
@@ -193,6 +194,19 @@ namespace Fbt.View
                 lastEndFrameStamp = 0;
             }
 
+            bool focused = Application.isFocused;
+            if (!focused)
+            {
+                wasFocused = false;
+                lastEndFrameStamp = 0;
+            }
+            else if (!wasFocused)
+            {
+                wasFocused = true;
+                warmupFrames = Math.Max(warmupFrames, 2);
+                lastEndFrameStamp = 0;
+            }
+
             float dt = Time.unscaledDeltaTime;
             long nowStamp = System.Diagnostics.Stopwatch.GetTimestamp();
             float frameMs;
@@ -206,6 +220,8 @@ namespace Fbt.View
                 frameMs = elapsed > 0 ? (float)(elapsed * StampTicksToMs) : 0f;
             }
             lastEndFrameStamp = nowStamp;
+            if (frameMs > 2000f)
+                warmupFrames = Math.Max(warmupFrames, 2);
 
             float gpuMs = 0f;
             FrameTimingManager.CaptureFrameTimings();

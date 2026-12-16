@@ -773,7 +773,7 @@ const int BoonMasterUpgrade = 3
 const int BoonStats = 1
 const float DefaultBuyTime = 5f
 const float DefaultZoneActivationDelay = 25f
-const float DefaultZoneRadius = 1200f
+const float DefaultZoneRadius = 1400f
 const float DefeatConfirmDuration = 7f
 const int GrailBoonCount = 3
 const int GrailGrantRound = 6
@@ -797,10 +797,12 @@ const float SellGraceDuration = 10f
 const float ZoneCaptureTime = 20f
 const int ZoneColumnCount = 5
 const float ZoneMaxHeight = 500f
+const float ZoneRadiusScalePerExtraPlayer = 0.15f
 const int ZoneRowCount = 3
 const int ZoneShiftSmallThreshold = 3
 const int ZoneSlotCount = 15
 static int ColumnForScoreDiff(int team0Score, int team1Score)
+static float ComputeZoneRadiusForTeamSize(int maxTeamHeroes)
 static int ZoneSlotIndex(int column, int row)
 bool HasNoBuyPhase { get; }
 bool InBuyPhase { get; }
@@ -1361,6 +1363,7 @@ static void SetActiveNav(MapNavGrid nav)
 bool CanAdjustPreviewSpeed { get; }
 bool CanCommandForeignUnits { get; }
 bool CanPreview { get; }
+ClientPrediction Client { get; }
 bool HasPendingSessionStart { get; }
 bool IsHostAuthority { get; }
 bool IsMultiplayerTestMode { get; }
@@ -1902,6 +1905,7 @@ bool TryGetHudAnchor(int unitId, out Vector3 groundPosition, out Vector3 headPos
 ```csharp
 const float Wc3UnitScale = 0.65f
 static bool HasActiveEffects { get; }
+static bool HasPendingGpuWarmup { get; }
 static void BindGlobals(RasterCommandBuffer cmd, in VfxPlayer.CameraGlobals g)
 static bool CameraWantsSceneColor(Camera camera)
 static List<VfxPlayer.DrawCall> Collect(Camera camera, out VfxPlayer.CameraGlobals globals)
@@ -1909,6 +1913,7 @@ static VfxPlayer.BladeRibbon CreateBladeRibbon(Transform bladeBase, Transform bl
 static int EditorActiveParticleCount(VfxPlayer.Effect effect)
 static VfxPlayer EditorBeginSession(VfxPlayer studioPlayer, Camera previewCamera)
 static void EditorEndSession(VfxPlayer previous)
+static void EnqueueMaterialWarmup(Material material)
 static VfxPlayer.Effect Play(string path, Vector3 position, Quaternion rotation, bool boneAttachment = false)
 static void Precache(IEnumerable<string> paths)
 static void Precache(string path)

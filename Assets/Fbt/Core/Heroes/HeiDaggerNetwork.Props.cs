@@ -44,7 +44,7 @@ namespace Fbt.Core
             if (nav == null || nav.PropCount <= 0) return;
             bool allowClutter = sim.HasInteractivePropBatter();
             var props = nav.Props;
-            for (int i = 0; i < props.Length; i++)
+            foreach (int i in nav.QueryPropsInBounds(segMinX, segMinY, segMaxX, segMaxY))
             {
                 var pr = props[i];
                 if (!MapPropDef.IsConductiveKind(pr.Kind)) continue;
@@ -83,7 +83,7 @@ namespace Fbt.Core
             if (nav == null || nav.PropCount <= 0) return;
             bool allowClutter = sim.HasInteractivePropBatter();
             var props = nav.Props;
-            for (int i = 0; i < props.Length; i++)
+            foreach (int i in nav.QueryPropsInRadius(point, extraRadius))
             {
                 var pr = props[i];
                 if (!MapPropDef.IsConductiveKind(pr.Kind)) continue;
@@ -172,7 +172,7 @@ namespace Fbt.Core
 
             bool allowClutter = sim.HasInteractivePropBatter();
             var props = nav.Props;
-            for (int i = 0; i < props.Length; i++)
+            foreach (int i in nav.QueryPropsInBounds(minX, minY, maxX, maxY))
             {
                 var pr = props[i];
                 if (!MapPropDef.IsConductiveKind(pr.Kind)) continue;
@@ -265,18 +265,24 @@ namespace Fbt.Core
                 count++;
             }
 
-            var staticProps = sim.Nav != null ? sim.Nav.Props : ReadOnlySpan<MapPropDef>.Empty;
-            for (int i = 0; i < staticProps.Length; i++)
+            var nav = sim.Nav;
+            if (nav != null && nav.PropCount > 0)
             {
-                var def = staticProps[i];
-                if (!MapPropDef.IsConductiveKind(def.Kind)) continue;
-                if (sim.FindDynamicProp(def.Id) != null || !sim.IsMapPropAvailable(def.Id)) continue;
-                if (Vector2.DistanceSquared(origin, def.Position) > rSq) continue;
-                sim.ElectrifyMapProp(
-                    def.Id, caster, duration, shockRange, shockDmg, shockStun,
-                    shockSlowPercent: HeiTalents.ElectrifiedPropSlowPercent,
-                    shockSlowDuration: HeiTalents.ElectrifiedPropSlowDuration);
-                count++;
+                bool allowClutter = sim.HasInteractivePropBatter();
+                var staticProps = nav.Props;
+                foreach (int i in nav.QueryPropsInRadius(origin, radius))
+                {
+                    var def = staticProps[i];
+                    if (!MapPropDef.IsConductiveKind(def.Kind)) continue;
+                    if (Vector2.DistanceSquared(origin, def.Position) > rSq) continue;
+                    if (MapPropDef.IsProceduralClutterKind(def.Kind) && !allowClutter) continue;
+                    if (sim.FindDynamicProp(def.Id) != null) continue;
+                    sim.ElectrifyMapProp(
+                        def.Id, caster, duration, shockRange, shockDmg, shockStun,
+                        shockSlowPercent: HeiTalents.ElectrifiedPropSlowPercent,
+                        shockSlowDuration: HeiTalents.ElectrifiedPropSlowDuration);
+                    count++;
+                }
             }
 
             return count;

@@ -646,14 +646,16 @@ namespace Fbt.Core
             var nav = sim.Nav;
             if (nav != null && nav.PropCount > 0)
             {
+                bool allowClutter = sim.HasInteractivePropBatter();
                 var props = nav.Props;
-                for (int i = 0; i < props.Length; i++)
+                foreach (int i in nav.QueryPropsInRadius(casterPos, extraRadius))
                 {
                     var pr = props[i];
                     if (!MapPropDef.IsConductiveKind(pr.Kind)) continue;
                     float reach = pr.Radius + extraRadius;
                     if (Vector2.DistanceSquared(casterPos, pr.Position) > reach * reach) continue;
-                    if (sim.FindDynamicProp(pr.Id) != null || !sim.IsMapPropAvailable(pr.Id)) continue;
+                    if (MapPropDef.IsProceduralClutterKind(pr.Kind) && !allowClutter) continue;
+                    if (sim.FindDynamicProp(pr.Id) != null) continue;
                     TryElectrifyNearbyProp(sim, caster, pr.Id, pr.Position, shockDamage, ref abilityIdx);
                 }
             }

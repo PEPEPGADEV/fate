@@ -38,9 +38,30 @@ namespace Fbt.View
         int cachedWardCount;
         static readonly Color SentryWardRingColor = new Color(0.32f, 0.82f, 1f, 0.42f);
         static readonly Color RouteLineColor = new Color(1f, 0.82f, 0.28f, 0.88f);
+        const ulong OverlayHashOffset = 14695981039346656037UL;
+        const ulong OverlayHashPrime = 1099511628211UL;
         readonly HudMeshBuilder worldOverlayMesh = new HudMeshBuilder(1024, 3072);
         VisualElement hashedOverlayElement;
+        VisualElement hashedStaticOverlayElement;
         ulong lastOverlayHash;
+        ulong lastStaticOverlayHash;
+        bool hadStaticOverlay;
+        bool drawStaticZoneRings;
+        bool drawStaticWardRings;
+
+        void ResetWorldOverlayState()
+        {
+            hashedOverlayElement = null;
+            hashedStaticOverlayElement = null;
+            hadProjectedOverlay = false;
+            lastOverlayHash = 0UL;
+            hadStaticOverlay = false;
+            lastStaticOverlayHash = 0UL;
+            drawStaticZoneRings = false;
+            drawStaticWardRings = false;
+            staticZonesValid = false;
+            wardCacheValid = false;
+        }
 
         internal static void TriggerScreenFlash(Color startColor, Color endColor, float duration)
         {
@@ -141,16 +162,17 @@ namespace Fbt.View
         bool TryProjectPoint(Camera cam, Vector3 worldPos, out Vector2 localPoint) =>
             HudChrome.TryWorldToLocal(worldOverlay, cam, worldPos, out localPoint);
 
+        bool TryProjectPoint(VisualElement overlay, Camera cam, Vector3 worldPos, out Vector2 localPoint) =>
+            HudChrome.TryWorldToLocal(overlay ?? worldOverlay, cam, worldPos, out localPoint);
+
         void ProjectWorldOverlays(Simulation world, Simulation remote, Unit own)
         {
-            if (worldOverlay?.panel == null) return;
-            if (hashedOverlayElement != worldOverlay)
+            if (worldOverlay?.panel == null || worldStaticOverlay?.panel == null) return;
+            if (hashedOverlayElement != worldOverlay || hashedStaticOverlayElement != worldStaticOverlay)
             {
+                ResetWorldOverlayState();
                 hashedOverlayElement = worldOverlay;
-                hadProjectedOverlay = false;
-                lastOverlayHash = 0UL;
-                staticZonesValid = false;
-                wardCacheValid = false;
+                hashedStaticOverlayElement = worldStaticOverlay;
             }
             var cam = HudChrome.MainCamera;
             projectedRoutePoints.Clear();
@@ -178,12 +200,19 @@ namespace Fbt.View
                     groundClicks[i] = pulse;
             }
 
+            bool prevDrawStaticZones = drawStaticZoneRings;
+            bool prevDrawStaticWards = drawStaticWardRings;
+            bool showStaticZones = false;
+            bool showStaticWards = false;
+            bool staticZonesRebuilt = false;
+            bool wardsRebuilt = false;
+
             if (cam != null && !LobbyBlocking)
             {
                 if (world != null && world.Rounds.Enabled)
-                    AppendCachedStaticZones(cam, world, own);
+                    showStaticZones = RefreshCachedStaticZones(cam, world, own, out staticZonesRebuilt);
                 if (world != null && own != null)
-                    AppendCachedSentryWards(cam, world, own);
+                    showStaticWards = RefreshCachedSentryWards(cam, world, own, out wardsRebuilt);
 
                 if (world != null && views != null)
                     ProjectUnitGroundCues(cam, world, remote, own);
@@ -217,6 +246,28 @@ namespace Fbt.View
                     ProjectGroundClicks(cam);
             }
 
+            drawStaticZoneRings = showStaticZones && cachedStaticZoneArcs.Count > 0;
+            drawStaticWardRings = showStaticWards && cachedWardArcs.Count > 0;
+            bool hasStaticOverlay = drawStaticZoneRings || drawStaticWardRings;
+            if (hasStaticOverlay || hadStaticOverlay)
+            {
+                bool staticDirty = hasStaticOverlay != hadStaticOverlay
+                    || drawStaticZoneRings != prevDrawStaticZones
+                    || drawStaticWardRings != prevDrawStaticWards
+                    || staticZonesRebuilt
+                    || wardsRebuilt;
+                if (staticDirty)
+                {
+                    ulong staticHash = hasStaticOverlay ? ComputeStaticWorldOverlayHash() : 0UL;
+                    if (hasStaticOverlay != hadStaticOverlay || (hasStaticOverlay && staticHash != lastStaticOverlayHash))
+                    {
+                        hadStaticOverlay = hasStaticOverlay;
+                        lastStaticOverlayHash = staticHash;
+                        worldStaticOverlay.MarkDirtyRepaint();
+                    }
+                }
+            }
+
             bool hasOverlay = projectedChevrons.Count > 0
                 || projectedArcs.Count > 0
                 || projectedZoneArcs.Count > 0
@@ -228,7 +279,7 @@ namespace Fbt.View
                 || projectedCursorPoints.Count >= 3
                 || projectedHoverPoints.Count >= 3;
             if (!hasOverlay && !hadProjectedOverlay) return;
-            ulong overlayHash = hasOverlay ? ComputeWorldOverlayHash() : 0UL;
+            ulong overlayHash = hasOverlay ? ComputeDynamicWorldOverlayHash() : 0UL;
             if (hasOverlay != hadProjectedOverlay || (hasOverlay && overlayHash != lastOverlayHash))
             {
                 hadProjectedOverlay = hasOverlay;
@@ -237,10 +288,11 @@ namespace Fbt.View
             }
         }
 
-        void AppendCachedStaticZones(Camera cam, Simulation world, Unit own)
+        bool RefreshCachedStaticZones(Camera cam, Simulation world, Unit own, out bool rebuilt)
         {
+            rebuilt = false;
             bool hasCap = world.Rounds.HasCaptureZone;
-            if (!hasCap) return;
+            if (!hasCap) return false;
 
             var capCenter = world.Rounds.ZoneCenter;
             float targetCapRadius = world.Rounds.ZoneRadius;
@@ -275,7 +327,7 @@ namespace Fbt.View
 
             var worldToCam = cam.worldToCameraMatrix;
             var proj = cam.projectionMatrix;
-            var overlaySize = worldOverlay.contentRect.size;
+            var overlaySize = worldStaticOverlay.contentRect.size;
             int sw = Screen.width, sh = Screen.height;
             var mw = MapWorld.Current;
 
@@ -288,6 +340,7 @@ namespace Fbt.View
                 || cachedCapColor.b != capColor32.b || cachedCapColor.a != capColor32.a)
             {
                 staticZonesValid = true;
+                rebuilt = true;
                 cachedWorldToCam = worldToCam;
                 cachedProj = proj;
                 cachedOverlaySize = overlaySize;
@@ -303,22 +356,18 @@ namespace Fbt.View
                 cachedStaticZoneArcs.Clear();
                 cachedStaticZonePoints.Clear();
                 if (capActive)
-                    ProjectClippedCircleInto(cam, capCenter, capRadius, 64, zoneColor, 2.4f, cachedStaticZoneArcs, cachedStaticZonePoints);
+                    ProjectClippedCircleInto(cam, capCenter, capRadius, 64, zoneColor, 2.4f, cachedStaticZoneArcs, cachedStaticZonePoints, worldStaticOverlay);
                 else
-                    ProjectClippedDashedCircleInto(cam, capCenter, capRadius, 32, zoneColor, 1.9f, cachedStaticZoneArcs, cachedStaticZonePoints);
+                    ProjectClippedDashedCircleInto(cam, capCenter, capRadius, 32, zoneColor, 1.9f, cachedStaticZoneArcs, cachedStaticZonePoints, worldStaticOverlay);
             }
 
-            for (int i = 0; i < cachedStaticZonePoints.Count; i++)
-                projectedZonePoints.Add(cachedStaticZonePoints[i]);
-            for (int i = 0; i < cachedStaticZoneArcs.Count; i++)
-                projectedZoneArcs.Add(cachedStaticZoneArcs[i]);
+            return true;
         }
 
-        void AppendCachedSentryWards(Camera cam, Simulation world, Unit own)
+        bool RefreshCachedSentryWards(Camera cam, Simulation world, Unit own, out bool rebuilt)
         {
-            const ulong fnvOffset = 14695981039346656037UL;
-            const ulong fnvPrime = 1099511628211UL;
-            ulong sig = fnvOffset;
+            rebuilt = false;
+            ulong sig = OverlayHashOffset;
             int count = 0;
             var units = world.Units;
             int ownTeam = own.Team;
@@ -331,10 +380,10 @@ namespace Fbt.View
                 count++;
                 unchecked
                 {
-                    sig = (sig ^ (uint)u.Id) * fnvPrime;
-                    sig = (sig ^ (uint)Mathf.RoundToInt(u.Position.X * 16f)) * fnvPrime;
-                    sig = (sig ^ (uint)Mathf.RoundToInt(u.Position.Y * 16f)) * fnvPrime;
-                    sig = (sig ^ (uint)Mathf.RoundToInt(wm.TrueSightRadius * 16f)) * fnvPrime;
+                    sig = (sig ^ (uint)u.Id) * OverlayHashPrime;
+                    sig = (sig ^ (uint)Mathf.RoundToInt(u.Position.X * 16f)) * OverlayHashPrime;
+                    sig = (sig ^ (uint)Mathf.RoundToInt(u.Position.Y * 16f)) * OverlayHashPrime;
+                    sig = (sig ^ (uint)Mathf.RoundToInt(wm.TrueSightRadius * 16f)) * OverlayHashPrime;
                 }
             }
             if (count == 0)
@@ -345,13 +394,14 @@ namespace Fbt.View
                     cachedWardArcs.Clear();
                     cachedWardPoints.Clear();
                     wardCacheValid = false;
+                    rebuilt = true;
                 }
-                return;
+                return false;
             }
 
             var worldToCam = cam.worldToCameraMatrix;
             var proj = cam.projectionMatrix;
-            var overlaySize = worldOverlay.contentRect.size;
+            var overlaySize = worldStaticOverlay.contentRect.size;
             int sw = Screen.width, sh = Screen.height;
             var mw = MapWorld.Current;
 
@@ -362,6 +412,7 @@ namespace Fbt.View
                 || cachedWardMapWorld != mw)
             {
                 wardCacheValid = true;
+                rebuilt = true;
                 cachedWardCount = count;
                 cachedWardSig = sig;
                 cachedWardWorldToCam = worldToCam;
@@ -380,79 +431,86 @@ namespace Fbt.View
                     var wm = WardModifier.Of(u);
                     if (wm != null && wm.TrueSightRadius > 0f)
                         ProjectClippedCircleInto(cam, u.Position, wm.TrueSightRadius, 48,
-                            SentryWardRingColor, 1.6f, cachedWardArcs, cachedWardPoints);
+                            SentryWardRingColor, 1.6f, cachedWardArcs, cachedWardPoints, worldStaticOverlay);
                 }
             }
 
-            int basePointOffset = projectedZonePoints.Count;
-            for (int i = 0; i < cachedWardPoints.Count; i++)
-                projectedZonePoints.Add(cachedWardPoints[i]);
-            for (int i = 0; i < cachedWardArcs.Count; i++)
-            {
-                var arc = cachedWardArcs[i];
-                arc.StartIndex += basePointOffset;
-                projectedZoneArcs.Add(arc);
-            }
+            return true;
         }
 
-        ulong ComputeWorldOverlayHash()
-        {
-            const ulong fnvOffset = 14695981039346656037UL;
-            const ulong fnvPrime = 1099511628211UL;
-            static ulong Mix(ulong h, int v) => unchecked((h ^ (uint)v) * fnvPrime);
-            static ulong MixPt(ulong h, Vector2 pt) => Mix(Mix(h, Mathf.RoundToInt(pt.x * 2f)), Mathf.RoundToInt(pt.y * 2f));
-            static ulong MixCol(ulong h, Color col)
-            {
-                Color32 c = col;
-                return Mix(h, c.r | (c.g << 8) | (c.b << 16) | (c.a << 24));
-            }
-            static ulong MixArcs(ulong h, List<ProjectedArc> arcs, List<Vector2> pts)
-            {
-                h = Mix(h, arcs.Count);
-                for (int i = 0; i < arcs.Count; i++)
-                {
-                    var arc = arcs[i];
-                    h = MixCol(Mix(Mix(h, arc.PointCount), Mathf.RoundToInt(arc.Width * 10f)), arc.Color);
-                    for (int p = arc.StartIndex, end = p + arc.PointCount; p < end; p++)
-                        h = MixPt(h, pts[p]);
-                }
-                return h;
-            }
-            static ulong MixPoly(ulong h, List<Vector2> pts, Color col)
-            {
-                h = Mix(h, pts.Count);
-                if (pts.Count < 2) return h;
-                h = MixCol(h, col);
-                for (int i = 0; i < pts.Count; i++) h = MixPt(h, pts[i]);
-                return h;
-            }
+        static ulong MixOverlayHash(ulong h, int v) => unchecked((h ^ (uint)v) * OverlayHashPrime);
 
-            ulong hash = fnvOffset;
-            hash = MixArcs(hash, projectedZoneArcs, projectedZonePoints);
-            hash = Mix(hash, projectedChevrons.Count);
+        static ulong MixOverlayPoint(ulong h, Vector2 pt) =>
+            MixOverlayHash(MixOverlayHash(h, Mathf.RoundToInt(pt.x * 2f)), Mathf.RoundToInt(pt.y * 2f));
+
+        static ulong MixOverlayColor(ulong h, Color col)
+        {
+            Color32 c = col;
+            return MixOverlayHash(h, c.r | (c.g << 8) | (c.b << 16) | (c.a << 24));
+        }
+
+        static ulong MixOverlayArcs(ulong h, List<ProjectedArc> arcs, List<Vector2> pts)
+        {
+            h = MixOverlayHash(h, arcs.Count);
+            for (int i = 0; i < arcs.Count; i++)
+            {
+                var arc = arcs[i];
+                h = MixOverlayColor(MixOverlayHash(MixOverlayHash(h, arc.PointCount), Mathf.RoundToInt(arc.Width * 10f)), arc.Color);
+                for (int p = arc.StartIndex, end = p + arc.PointCount; p < end; p++)
+                    h = MixOverlayPoint(h, pts[p]);
+            }
+            return h;
+        }
+
+        static ulong MixOverlayPoly(ulong h, List<Vector2> pts, Color col)
+        {
+            h = MixOverlayHash(h, pts.Count);
+            if (pts.Count < 2) return h;
+            h = MixOverlayColor(h, col);
+            for (int i = 0; i < pts.Count; i++) h = MixOverlayPoint(h, pts[i]);
+            return h;
+        }
+
+        ulong ComputeStaticWorldOverlayHash()
+        {
+            ulong hash = OverlayHashOffset;
+            hash = MixOverlayHash(hash, drawStaticZoneRings ? 1 : 0);
+            if (drawStaticZoneRings)
+                hash = MixOverlayArcs(hash, cachedStaticZoneArcs, cachedStaticZonePoints);
+            hash = MixOverlayHash(hash, drawStaticWardRings ? 1 : 0);
+            if (drawStaticWardRings)
+                hash = MixOverlayArcs(hash, cachedWardArcs, cachedWardPoints);
+            return hash;
+        }
+
+        ulong ComputeDynamicWorldOverlayHash()
+        {
+            ulong hash = OverlayHashOffset;
+            hash = MixOverlayArcs(hash, projectedZoneArcs, projectedZonePoints);
+            hash = MixOverlayHash(hash, projectedChevrons.Count);
             for (int i = 0; i < projectedChevrons.Count; i++)
             {
                 var c = projectedChevrons[i];
-                hash = MixCol(MixPt(MixPt(MixPt(hash, c.Left), c.Tip), c.Right), c.Color);
+                hash = MixOverlayColor(MixOverlayPoint(MixOverlayPoint(MixOverlayPoint(hash, c.Left), c.Tip), c.Right), c.Color);
             }
-            hash = MixArcs(hash, projectedArcs, projectedArcPoints);
-            hash = MixPoly(hash, projectedHoverPoints, hoverRingColor);
-            hash = MixPoly(hash, projectedCirclePoints, rangeCircleColor);
-            hash = MixPoly(hash, projectedCursorPoints, cursorRingColor);
-            hash = Mix(hash, projectedRoutePoints.Count);
-            for (int i = 0; i < projectedRoutePoints.Count; i++) hash = MixPt(hash, projectedRoutePoints[i]);
-            hash = MixArcs(hash, projectedClickRings, projectedClickRingPoints);
-            hash = Mix(hash, projectedClickArrows.Count);
+            hash = MixOverlayArcs(hash, projectedArcs, projectedArcPoints);
+            hash = MixOverlayPoly(hash, projectedHoverPoints, hoverRingColor);
+            hash = MixOverlayPoly(hash, projectedCirclePoints, rangeCircleColor);
+            hash = MixOverlayPoly(hash, projectedCursorPoints, cursorRingColor);
+            hash = MixOverlayHash(hash, projectedRoutePoints.Count);
+            for (int i = 0; i < projectedRoutePoints.Count; i++) hash = MixOverlayPoint(hash, projectedRoutePoints[i]);
+            hash = MixOverlayArcs(hash, projectedClickRings, projectedClickRingPoints);
+            hash = MixOverlayHash(hash, projectedClickArrows.Count);
             for (int i = 0; i < projectedClickArrows.Count; i++)
             {
                 var c = projectedClickArrows[i];
-                hash = Mix(MixCol(MixPt(MixPt(MixPt(hash, c.Left), c.Tip), c.Right), c.Color), Mathf.RoundToInt(c.Width * 10f));
+                hash = MixOverlayHash(MixOverlayColor(MixOverlayPoint(MixOverlayPoint(MixOverlayPoint(hash, c.Left), c.Tip), c.Right), c.Color), Mathf.RoundToInt(c.Width * 10f));
             }
-            hash = Mix(hash, projectedClickDots.Count);
+            hash = MixOverlayHash(hash, projectedClickDots.Count);
             for (int i = 0; i < projectedClickDots.Count; i++)
             {
                 var d = projectedClickDots[i];
-                hash = MixCol(Mix(MixPt(hash, d.Center), Mathf.RoundToInt(d.Radius * 2f)), d.Color);
+                hash = MixOverlayColor(MixOverlayHash(MixOverlayPoint(hash, d.Center), Mathf.RoundToInt(d.Radius * 2f)), d.Color);
             }
             return hash;
         }
@@ -461,7 +519,7 @@ namespace Fbt.View
             ProjectClippedCircleInto(cam, origin, radius, segments, color, width, projectedZoneArcs, projectedZonePoints);
 
         void ProjectClippedCircleInto(Camera cam, System.Numerics.Vector2 origin, float radius, int segments, Color color, float width,
-            List<ProjectedArc> targetArcs, List<Vector2> targetPoints)
+            List<ProjectedArc> targetArcs, List<Vector2> targetPoints, VisualElement targetOverlay = null)
         {
             if (radius <= 0f || segments < 8) return;
             float step = Mathf.PI * 2f / segments;
@@ -471,7 +529,7 @@ namespace Fbt.View
             {
                 float a = i * step;
                 var simPt = origin + new System.Numerics.Vector2(Mathf.Cos(a), Mathf.Sin(a)) * radius;
-                if (TryProjectPoint(cam, WorldScale.ToWorld(simPt), out var pt))
+                if (TryProjectPoint(targetOverlay, cam, WorldScale.ToWorld(simPt), out var pt))
                 {
                     if (arcStart < 0) arcStart = targetPoints.Count;
                     targetPoints.Add(pt);
@@ -516,7 +574,7 @@ namespace Fbt.View
         }
 
         void ProjectClippedDashedCircleInto(Camera cam, System.Numerics.Vector2 origin, float radius, int dashes, Color color, float width,
-            List<ProjectedArc> targetArcs, List<Vector2> targetPoints)
+            List<ProjectedArc> targetArcs, List<Vector2> targetPoints, VisualElement targetOverlay = null)
         {
             if (radius <= 0f || dashes < 4) return;
             float pitch = Mathf.PI * 2f / dashes, dashSpan = pitch * 0.56f;
@@ -528,7 +586,7 @@ namespace Fbt.View
                 {
                     float a = a0 + dashSpan * (s * 0.5f);
                     var simPt = origin + new System.Numerics.Vector2(Mathf.Cos(a), Mathf.Sin(a)) * radius;
-                    if (TryProjectPoint(cam, WorldScale.ToWorld(simPt), out var pt))
+                    if (TryProjectPoint(targetOverlay, cam, WorldScale.ToWorld(simPt), out var pt))
                     {
                         if (arcStart < 0) arcStart = targetPoints.Count;
                         targetPoints.Add(pt); arcCount++;
@@ -747,6 +805,20 @@ namespace Fbt.View
                     });
                 }
             }
+        }
+
+        void DrawStaticWorldOverlay(MeshGenerationContext context)
+        {
+            if (!hadStaticOverlay) return;
+            var mb = worldOverlayMesh;
+            mb.Clear();
+
+            if (drawStaticZoneRings)
+                DrawArcs(mb, cachedStaticZoneArcs, cachedStaticZonePoints);
+            if (drawStaticWardRings)
+                DrawArcs(mb, cachedWardArcs, cachedWardPoints);
+
+            mb.Flush(context);
         }
 
         void DrawWorldOverlay(MeshGenerationContext context)

@@ -112,6 +112,51 @@ namespace Fbt.View
             return new IkkiAfterimageClone { Prefab = prefab, Root = root, Animation = anim, Bodygroups = bg, Renderers = renderers, HarpoonRenderer = harpoon };
         }
 
+        internal int PrewarmAfterimageSlots(GameObject prefab, int count, int maxPerStep = int.MaxValue)
+        {
+            if (prefab == null || count <= 0 || maxPerStep <= 0) return 0;
+            if (ikkiAfterimageShader == null) ikkiAfterimageShader = Shader.Find("Fbt/ParticleModel");
+            if (ikkiAfterimageShader == null) return 0;
+
+            var prefabRenderers = prefab.GetComponentsInChildren<Renderer>(true);
+            for (int r = 0; r < prefabRenderers.Length; r++)
+            {
+                var rend = prefabRenderers[r];
+                if (rend == null) continue;
+                var mats = rend.sharedMaterials;
+                if (mats == null) continue;
+                for (int m = 0; m < mats.Length; m++)
+                {
+                    var aiMat = GetOrCreateAfterimageMaterial(mats[m]);
+                    if (aiMat != null) VfxPlayer.EnqueueMaterialWarmup(aiMat);
+                }
+            }
+
+            for (int i = ikkiAfterimagePool.Count - 1; i >= 0; i--)
+            {
+                if (ikkiAfterimagePool[i].Root == null)
+                    ikkiAfterimagePool.RemoveAt(i);
+            }
+
+            int existingForPrefab = 0;
+            for (int i = 0; i < ikkiAfterimagePool.Count; i++)
+            {
+                if (ikkiAfterimagePool[i].Prefab == prefab)
+                    existingForPrefab++;
+            }
+
+            int created = 0;
+            while (existingForPrefab < count && ikkiAfterimagePool.Count < MaxTotalPooledAfterimages && created < maxPerStep)
+            {
+                var clone = CreateAfterimageClone(prefab);
+                DeactivateAfterimage(clone);
+                ikkiAfterimagePool.Add(clone);
+                existingForPrefab++;
+                created++;
+            }
+            return created;
+        }
+
         internal void SpawnIkkiAfterimage(GameObject prefab, Vector3 position, Quaternion rotation, string clipName, float clipTime,
             int ownerEntryIndex = -1, float timeScale = 1f, float animRate = -1f, float freezeDuration = 0.10f,
             float startAlpha = 0.72f, float fadeDelay = 0f, float fadeDuration = 0.95f,

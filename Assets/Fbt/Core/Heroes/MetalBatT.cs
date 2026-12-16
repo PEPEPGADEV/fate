@@ -13,10 +13,10 @@ namespace Fbt.Core
 
     /// <summary>
     /// Metal Bat Active D (metal_bat_d_heavy_ball — Heavy Ball / «Тяжёлый мяч», unlocked by Yellow 2):
-    /// Unit-targeted 0.26 s cast (accelerated by Fighting Spirit), 12.0 s CD, 350 u range, LVL 2.
+    /// Unit-targeted 0.26 s cast (accelerated by Fighting Spirit), 15.0 s CD, 350 u range, LVL 2.
     /// Immediately refreshes Q (or +1 Q charge with Pro Athlete) and uppercuts the target enemy high into the air
     /// (<see cref="MetalBatLaunchedModifier"/>, 1.15 s, 200 u peak) so Q can bat them like a street object
-    /// (+1 LVL, 960 u sweeping bowling knockback carrying all collided enemies together!).
+    /// (+1 LVL, 680 u sweeping bowling knockback carrying all collided enemies together!).
     /// </summary>
     public sealed class MetalBatDHeavyBall : Ability
     {
@@ -39,7 +39,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
                 CastTime = Kv1.Float(v, "custom_cast_time", 0.26f),
-                Cooldown = Kv1.Float(v, "custom_cooldown", 12.0f),
+                Cooldown = Kv1.Float(v, "custom_cooldown", 15.0f),
                 CastRange = Math.Max(100f, Kv1.Float(v, "cast_range", 350f)),
                 DamageMultiplier = Kv1.Float(v, "damage_multiplier", 1.2f),
                 LaunchDuration = Math.Max(0.4f, Kv1.Float(v, "launch_duration", MetalBatTalents.HeavyBallLaunchDuration)),
@@ -129,7 +129,7 @@ namespace Fbt.Core
     /// Usable ONLY while Undying (<see cref="MetalBatUndyingModifier"/>) or below 50% HP.
     /// Instant NoTarget 1.0 s counter stance (20 s CD): on enemy damage &gt;= <see cref="CounterMinDamage"/> (75),
     /// negates the hit, teleports directly behind the attacker's back, and enters a slow 0.58 s unstoppable charge
-    /// (ignores dispellable stuns &amp; knockbacks + 360° LVL 3 defense, pausing Undying drain during windup) before
+    /// (ignores knockbacks + 360° LVL 3 defense, pausing Undying drain during windup) before
     /// consuming ALL Fighting Spirit to crash down with a massive 310 u ground-shattering slam (1.65×..3.9× STR
     /// missing-HP damage boosted by +0.75% per Spirit spent, 1.05 s stun, 320 u bowling knockback, LVL 3). Scoring
     /// a kill emits <see cref="CueUnbrokenKill"/> for a brutal arterial blood explosion!
@@ -156,8 +156,8 @@ namespace Fbt.Core
         public float MaxDamageMultiplier { get; private set; } = 3.9f;
         public float SpiritDamagePctPerPoint { get; private set; } = 0.75f;
         public float StunDuration { get; private set; } = 1.05f;
-        public float KnockbackDistance { get; private set; } = 320f;
-        public float KnockbackDuration { get; private set; } = 0.28f;
+        public float KnockbackDistance { get; private set; } = 220f;
+        public float KnockbackDuration { get; private set; } = 0.22f;
 
         public MetalBatUnbrokenStage Stage { get; private set; }
         public bool Active => Stage != MetalBatUnbrokenStage.None;
@@ -181,7 +181,7 @@ namespace Fbt.Core
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 3f)),
                 ChargeDefenseLevel = Math.Max(1, (int)Kv1.Float(v, "charge_defense_level", 3f)),
                 CastTime = Kv1.Float(v, "custom_cast_time", 0.0f),
-                Cooldown = Kv1.Float(v, "custom_cooldown", 20.0f),
+                Cooldown = Kv1.Float(v, "custom_cooldown", 25.0f),
                 StanceDuration = Math.Max(0.25f, Kv1.Float(v, "stance_duration", 1.0f)),
                 CounterMinDamage = Math.Max(0f, Kv1.Float(v, "counter_min_damage", DefaultCounterMinDamage)),
                 ChargeDuration = Math.Max(0.20f, Kv1.Float(v, "charge_duration", 0.58f)),
@@ -192,8 +192,8 @@ namespace Fbt.Core
                 MaxDamageMultiplier = Kv1.Float(v, "max_damage_multiplier", 3.9f),
                 SpiritDamagePctPerPoint = Math.Max(0f, Kv1.Float(v, "spirit_damage_pct_per_point", 0.75f)),
                 StunDuration = Math.Max(0f, Kv1.Float(v, "stun_duration", 1.05f)),
-                KnockbackDistance = Math.Max(0f, Kv1.Float(v, "knockback_distance", 320f)),
-                KnockbackDuration = Math.Max(0.05f, Kv1.Float(v, "knockback_duration", 0.28f)),
+                KnockbackDistance = Math.Max(0f, Kv1.Float(v, "knockback_distance", 220f)),
+                KnockbackDuration = Math.Max(0.05f, Kv1.Float(v, "knockback_duration", 0.22f)),
             };
         }
 
@@ -266,7 +266,6 @@ namespace Fbt.Core
             && IsLowHpConditionMet(caster);
 
         internal override bool BlocksActions(Unit caster) => Stage != MetalBatUnbrokenStage.None;
-        internal override bool IgnoresStunDuringActive(Unit caster) => Stage == MetalBatUnbrokenStage.Windup;
         internal override bool BlocksTargetKnockback(Unit owner, Unit target) =>
             Stage == MetalBatUnbrokenStage.Windup && owner == target;
         internal override bool BlocksSameTickCounterHit(Simulation sim, Unit owner) => procTick == sim.Tick;
@@ -404,12 +403,7 @@ namespace Fbt.Core
                 StopSequence(sim, caster);
                 return false;
             }
-            if (Stage == MetalBatUnbrokenStage.Stance && caster.IsStunned)
-            {
-                StopSequence(sim, caster);
-                return false;
-            }
-            if (Stage == MetalBatUnbrokenStage.Windup && Simulation.HasUndispellableStun(caster))
+            if (caster.IsStunned)
             {
                 StopSequence(sim, caster);
                 return false;
@@ -559,8 +553,7 @@ namespace Fbt.Core
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
         {
-            if (Stage == MetalBatUnbrokenStage.Stance
-                || (Stage == MetalBatUnbrokenStage.Windup && Simulation.HasUndispellableStun(caster)))
+            if (Stage == MetalBatUnbrokenStage.Stance || Stage == MetalBatUnbrokenStage.Windup)
                 StopSequence(sim, caster);
         }
 
@@ -643,12 +636,12 @@ namespace Fbt.Core
         public float SlamRadius { get; private set; } = 280f;
         public float SlamDamageMultiplier { get; private set; } = 1.35f;
         public float SlamStunDuration { get; private set; } = 0.65f;
-        public float SlamKnockbackDistance { get; private set; } = 300f;
-        public float SlamKnockbackDuration { get; private set; } = 0.28f;
+        public float SlamKnockbackDistance { get; private set; } = 210f;
+        public float SlamKnockbackDuration { get; private set; } = 0.22f;
         public float ReverseDamageMultiplier { get; private set; } = 0.9f;
         public float ReverseStunDuration { get; private set; } = 0.30f;
-        public float ReverseKnockbackDistance { get; private set; } = 620f;
-        public float ReverseKnockbackDuration { get; private set; } = 0.42f;
+        public float ReverseKnockbackDistance { get; private set; } = 420f;
+        public float ReverseKnockbackDuration { get; private set; } = 0.32f;
         public float GraceDuration { get; private set; } = DefaultGraceDuration;
 
         public MetalBatCatchTargetKind TargetKind { get; private set; }
@@ -671,17 +664,17 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
                 CastTime = Kv1.Float(v, "custom_cast_time", 0.14f),
-                Cooldown = Kv1.Float(v, "custom_cooldown", 15.0f),
+                Cooldown = Kv1.Float(v, "custom_cooldown", 18.75f),
                 MaxCatchRange = Math.Max(300f, Kv1.Float(v, "max_catch_range", 1650f)),
                 SlamRadius = Math.Max(80f, Kv1.Float(v, "slam_radius", 280f)),
                 SlamDamageMultiplier = Kv1.Float(v, "slam_damage_multiplier", 1.35f),
                 SlamStunDuration = Math.Max(0f, Kv1.Float(v, "slam_stun_duration", 0.65f)),
-                SlamKnockbackDistance = Math.Max(0f, Kv1.Float(v, "slam_knockback_distance", 300f)),
-                SlamKnockbackDuration = Math.Max(0.05f, Kv1.Float(v, "slam_knockback_duration", 0.28f)),
+                SlamKnockbackDistance = Math.Max(0f, Kv1.Float(v, "slam_knockback_distance", 210f)),
+                SlamKnockbackDuration = Math.Max(0.05f, Kv1.Float(v, "slam_knockback_duration", 0.22f)),
                 ReverseDamageMultiplier = Kv1.Float(v, "reverse_damage_multiplier", 0.9f),
                 ReverseStunDuration = Math.Max(0f, Kv1.Float(v, "reverse_stun_duration", 0.30f)),
-                ReverseKnockbackDistance = Math.Max(0f, Kv1.Float(v, "reverse_knockback_distance", 620f)),
-                ReverseKnockbackDuration = Math.Max(0.05f, Kv1.Float(v, "reverse_knockback_duration", 0.42f)),
+                ReverseKnockbackDistance = Math.Max(0f, Kv1.Float(v, "reverse_knockback_distance", 420f)),
+                ReverseKnockbackDuration = Math.Max(0.05f, Kv1.Float(v, "reverse_knockback_duration", 0.32f)),
                 GraceDuration = Math.Max(0.2f, Kv1.Float(v, "grace_duration", DefaultGraceDuration)),
             };
         }

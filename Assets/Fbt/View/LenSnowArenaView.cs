@@ -93,6 +93,24 @@ namespace Fbt.View
         static bool reloadHooked;
 #endif
 
+        internal static void PrewarmAssets()
+        {
+            bool wasBuilt = root != null;
+            EnsureBuilt();
+            if (!wasBuilt && root != null)
+            {
+                root.SetActive(false);
+                activeSlot = -1;
+            }
+            VfxPlayer.EnqueueMaterialWarmup(snowGroundMat);
+            VfxPlayer.EnqueueMaterialWarmup(boulderMat);
+            VfxPlayer.EnqueueMaterialWarmup(pineMat);
+            VfxPlayer.EnqueueMaterialWarmup(grainMat);
+            VfxPlayer.EnqueueMaterialWarmup(flakeMat);
+            VfxPlayer.EnqueueMaterialWarmup(spindriftMat);
+            VfxPlayer.EnqueueMaterialWarmup(mistVeilMat);
+        }
+
         internal static void Update(Simulation world, Unit ownUnit, bool active, float dt)
         {
             LenSnowTransitionFx.Step(dt);

@@ -1112,7 +1112,7 @@ namespace Fbt.View
                         bool anyMasterCd = false;
                         for (int a = 0; a < shopMaster.Abilities.Count; a++)
                         {
-                            if (shopMaster.Abilities[a] is MasterAbilityBase && shopMaster.Abilities[a].CooldownRemaining > 0f)
+                            if (shopMaster.Abilities[a] is MasterAbilityBase seal && seal.IsCommonSeal && seal.CooldownRemaining > 0f)
                             {
                                 anyMasterCd = true;
                                 break;

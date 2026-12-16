@@ -47,6 +47,16 @@ namespace Fbt.View
         {
             DestroyRuntimeObj(ref brunoIndicatorLineMat);
             DisposeSharedBrunoBarrierAssets();
+            DisposeSharedBrunoGangPool();
+            s_brunoCircleCache.Clear();
+            s_activeOverlayFrame = null;
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetBrunoOverlayStatics()
+        {
+            s_brunoCircleCache.Clear();
+            s_activeOverlayFrame = null;
         }
 
         sealed class BrunoPortalVisual
@@ -78,6 +88,9 @@ namespace Fbt.View
             public readonly LineRenderer[] UnlinkedCrossA = new LineRenderer[BrunoD.MaxPortalsCap];
             public readonly LineRenderer[] UnlinkedCrossB = new LineRenderer[BrunoD.MaxPortalsCap];
             public LineRenderer PreviewCrossA, PreviewCrossB;
+            readonly List<LineRenderer> activeOverlayLines = new List<LineRenderer>(32);
+            readonly HashSet<LineRenderer> activeOverlayLineSet = new HashSet<LineRenderer>();
+            readonly HashSet<LineRenderer> frameOverlayLineSet = new HashSet<LineRenderer>();
 
             public BrunoZipperPhase LastPhase;
             public float OverlayPhase;
@@ -137,24 +150,56 @@ namespace Fbt.View
                 HideAllOverlays();
             }
 
+            public void BeginOverlayFrame()
+            {
+                frameOverlayLineSet.Clear();
+                s_activeOverlayFrame = this;
+            }
+
+            public void MarkOverlayLineActive(LineRenderer lr)
+            {
+                frameOverlayLineSet.Add(lr);
+                if (activeOverlayLineSet.Add(lr))
+                    activeOverlayLines.Add(lr);
+            }
+
+            public void UnmarkOverlayLineFrame(LineRenderer lr)
+            {
+                frameOverlayLineSet.Remove(lr);
+            }
+
+            public void EndOverlayFrame()
+            {
+                if (s_activeOverlayFrame == this)
+                    s_activeOverlayFrame = null;
+                for (int i = activeOverlayLines.Count - 1; i >= 0; i--)
+                {
+                    var lr = activeOverlayLines[i];
+                    if (lr == null)
+                    {
+                        activeOverlayLines.RemoveAt(i);
+                        activeOverlayLineSet.Remove(lr);
+                        continue;
+                    }
+                    if (!frameOverlayLineSet.Contains(lr))
+                    {
+                        if (lr.gameObject.activeSelf)
+                            lr.gameObject.SetActive(false);
+                        activeOverlayLineSet.Remove(lr);
+                        activeOverlayLines.RemoveAt(i);
+                    }
+                }
+                frameOverlayLineSet.Clear();
+            }
+
             public void HideAllOverlays()
             {
-                SetLineActive(SelectedRing, false);
-                SetLineActive(SelectedInnerRing, false);
-                SetLineActive(SelectedBeacon, false);
-                SetLineActive(TravelArc, false);
-                SetLineActive(SurfacePreviewLine, false);
-                SetLineActive(AimStrikeRing, false);
-                SetLineActive(AimReachRing, false);
-                SetLineActive(PreviewCrossA, false);
-                SetLineActive(PreviewCrossB, false);
-                for (int i = 0; i < BrunoD.MaxPortalsCap; i++)
-                {
-                    SetLineActive(SecondaryRings[i], false);
-                    SetLineActive(AttackHintRings[i], false);
-                    SetLineActive(UnlinkedCrossA[i], false);
-                    SetLineActive(UnlinkedCrossB[i], false);
-                }
+                if (OverlayRoot == null || activeOverlayLines.Count == 0) return;
+                for (int i = 0; i < activeOverlayLines.Count; i++)
+                    SetLineActive(activeOverlayLines[i], false);
+                activeOverlayLines.Clear();
+                activeOverlayLineSet.Clear();
+                frameOverlayLineSet.Clear();
                 HideBrunoQOverlays();
                 HideBrunoWOverlays();
                 HideBrunoTOverlays();
@@ -215,9 +260,13 @@ namespace Fbt.View
                 KatakanaVfx = null;
                 if (OverlayRoot != null)
                 {
+                    RemoveBrunoCircleCacheUnder(OverlayRoot.transform);
                     Destroy(OverlayRoot);
                     OverlayRoot = null;
                 }
+                activeOverlayLines.Clear();
+                activeOverlayLineSet.Clear();
+                frameOverlayLineSet.Clear();
                 SelectedRing = SelectedInnerRing = SelectedBeacon = TravelArc = SurfacePreviewLine = AimStrikeRing = AimReachRing = null;
                 PreviewCrossA = PreviewCrossB = null;
                 System.Array.Clear(SecondaryRings, 0, SecondaryRings.Length);
@@ -621,10 +670,55 @@ namespace Fbt.View
             return lr;
         }
 
+        static BrunoLoadoutView s_activeOverlayFrame;
+
+        struct BrunoCircleCacheEntry
+        {
+            public Vector3 Center;
+            public Vector3 Normal;
+            public float Radius;
+            public int Segs;
+            public float RotAngle;
+            public bool SampleVisualGround;
+            public bool UsedGroundCache;
+            public MapWorld MapWorld;
+        }
+
+        static readonly Dictionary<LineRenderer, BrunoCircleCacheEntry> s_brunoCircleCache = new Dictionary<LineRenderer, BrunoCircleCacheEntry>(32);
+        static readonly List<LineRenderer> s_brunoCirclePruneBuf = new List<LineRenderer>(32);
+        static Vector3[] s_brunoCirclePosBuf = new Vector3[64];
+
+        static void RemoveBrunoCircleCacheUnder(Transform overlayRoot)
+        {
+            if (s_brunoCircleCache.Count == 0) return;
+            s_brunoCirclePruneBuf.Clear();
+            foreach (var key in s_brunoCircleCache.Keys)
+            {
+                if (key == null || (overlayRoot != null && key.transform.IsChildOf(overlayRoot)))
+                    s_brunoCirclePruneBuf.Add(key);
+            }
+            for (int i = 0; i < s_brunoCirclePruneBuf.Count; i++)
+                s_brunoCircleCache.Remove(s_brunoCirclePruneBuf[i]);
+            s_brunoCirclePruneBuf.Clear();
+        }
+
         static void SetLineActive(LineRenderer lr, bool active)
         {
-            if (lr != null && lr.gameObject.activeSelf != active)
-                lr.gameObject.SetActive(active);
+            if (lr == null) return;
+            if (active)
+            {
+                if (s_activeOverlayFrame != null)
+                    s_activeOverlayFrame.MarkOverlayLineActive(lr);
+                if (!lr.gameObject.activeSelf)
+                    lr.gameObject.SetActive(true);
+            }
+            else
+            {
+                if (s_activeOverlayFrame != null)
+                    s_activeOverlayFrame.UnmarkOverlayLineFrame(lr);
+                if (lr.gameObject.activeSelf)
+                    lr.gameObject.SetActive(false);
+            }
         }
 
         static void SetLineColor(LineRenderer lr, Color start, Color end)
@@ -742,13 +836,29 @@ namespace Fbt.View
         static void DrawBrunoCircle(LineRenderer lr, Vector3 center, Vector3 normal, float radius, int segs, float rotAngle,
             bool sampleVisualGround = false, BrunoGroundRingCache groundCache = null)
         {
-            if (lr == null) return;
+            if (lr == null || segs <= 0) return;
+            bool useCachedGround = sampleVisualGround && groundCache != null && groundCache.Valid;
+            var currentMap = MapWorld.Current;
+            if (s_brunoCircleCache.TryGetValue(lr, out var prev)
+                && lr.positionCount == segs
+                && prev.Segs == segs
+                && prev.SampleVisualGround == sampleVisualGround
+                && prev.UsedGroundCache == useCachedGround
+                && prev.MapWorld == currentMap
+                && (prev.Center - center).sqrMagnitude <= 1e-6f
+                && (prev.Normal - normal).sqrMagnitude <= 1e-6f
+                && Mathf.Abs(prev.Radius - radius) <= 1e-4f
+                && Mathf.Abs(prev.RotAngle - rotAngle) <= 1e-4f)
+            {
+                return;
+            }
+
             if (lr.positionCount != segs) lr.positionCount = segs;
+            if (s_brunoCirclePosBuf.Length < segs) s_brunoCirclePosBuf = new Vector3[segs];
             Vector3 n = normal.sqrMagnitude > 1e-5f ? normal.normalized : Vector3.up;
             Vector3 refAxis = Mathf.Abs(n.y) > 0.9f ? Vector3.forward : Vector3.up;
             Vector3 right = Vector3.Cross(refAxis, n).normalized;
             Vector3 up = Vector3.Cross(n, right).normalized;
-            bool useCachedGround = sampleVisualGround && groundCache != null && groundCache.Valid;
             float step = Mathf.PI * 2f / segs;
             for (int i = 0; i < segs; i++)
             {
@@ -762,8 +872,20 @@ namespace Fbt.View
                             ? BrunoZipperVfx.SampleGroundConformed(pt.x, pt.z) + 0.08f
                             : Mathf.Max(WorldScale.GroundY(pt.x, pt.z), center.y - 0.08f) + 0.08f);
                 }
-                lr.SetPosition(i, pt);
+                s_brunoCirclePosBuf[i] = pt;
             }
+            lr.SetPositions(s_brunoCirclePosBuf);
+            s_brunoCircleCache[lr] = new BrunoCircleCacheEntry
+            {
+                Center = center,
+                Normal = normal,
+                Radius = radius,
+                Segs = segs,
+                RotAngle = rotAngle,
+                SampleVisualGround = sampleVisualGround,
+                UsedGroundCache = useCachedGround,
+                MapWorld = currentMap,
+            };
         }
 
         static void DrawBrunoBeacon(LineRenderer lr, Vector3 portalCenter, bool isWall, Vector3 normal, float bobPhase)
@@ -1015,8 +1137,9 @@ namespace Fbt.View
             }
 
             bv.EnsureOverlays();
-            bv.HideAllOverlays();
-
+            bv.BeginOverlayFrame();
+            try
+            {
             if (showPortalReach)
                 bv.SyncBrunoQPortalOverlays(this, unit, d, ownHeroUnit);
             if (attackArmed)
@@ -1170,6 +1293,11 @@ namespace Fbt.View
                 bv.SurfacePreviewLine.SetPosition(1, pc + axis * halfLen + offset);
                 if (previewTooFar)
                     DrawBrunoUnlinkedCross(bv.PreviewCrossA, bv.PreviewCrossB, pc, isWall, pn, bv.OverlayPhase);
+            }
+            }
+            finally
+            {
+                bv.EndOverlayFrame();
             }
         }
 

@@ -582,20 +582,34 @@ namespace Fbt.Core
                 }
             }
 
-            var props = nav.Props;
-            for (int i = 0; i < props.Length; i++)
+            if (nav.PropCount > 0)
             {
-                var p = props[i];
-                if (sim != null && (sim.FindDynamicProp(p.Id) != null || !sim.IsMapPropAvailable(p.Id))) continue;
-                var rel = p.Position - origin;
-                float along = Vector2.Dot(rel, dir);
-                if (along < minAlong || along > maxAlong) continue;
-                float lat = MathF.Abs(rel.X * dir.Y - rel.Y * dir.X);
-                if (lat > maxLateral) continue;
-                float score = lat * 2.2f + MathF.Abs(along - 245f);
-                if (score < bestScore)
+                float x0 = origin.X + dir.X * minAlong, x1 = origin.X + dir.X * maxAlong;
+                float y0 = origin.Y + dir.Y * minAlong, y1 = origin.Y + dir.Y * maxAlong;
+                float padX = MathF.Abs(dir.Y) * maxLateral;
+                float padY = MathF.Abs(dir.X) * maxLateral;
+                float minX = MathF.Min(x0, x1) - padX;
+                float maxX = MathF.Max(x0, x1) + padX;
+                float minY = MathF.Min(y0, y1) - padY;
+                float maxY = MathF.Max(y0, y1) + padY;
+
+                bool allowClutter = sim == null || sim.HasInteractivePropBatter();
+                int bestStaticIndex = found ? -1 : int.MaxValue;
+                var props = nav.Props;
+                foreach (int i in nav.QueryPropsInBounds(minX, minY, maxX, maxY))
                 {
+                    var p = props[i];
+                    var rel = p.Position - origin;
+                    float along = Vector2.Dot(rel, dir);
+                    if (along < minAlong || along > maxAlong) continue;
+                    float lat = MathF.Abs(rel.X * dir.Y - rel.Y * dir.X);
+                    if (lat > maxLateral) continue;
+                    float score = lat * 2.2f + MathF.Abs(along - 245f);
+                    if (score > bestScore || (score == bestScore && i >= bestStaticIndex)) continue;
+                    if (MapPropDef.IsProceduralClutterKind(p.Kind) && !allowClutter) continue;
+                    if (sim != null && sim.FindDynamicProp(p.Id) != null) continue;
                     bestScore = score;
+                    bestStaticIndex = i;
                     bestPos = p.Position;
                     bestGroundZ = p.GroundZ;
                     bestHeight = p.Height;

@@ -105,7 +105,7 @@ namespace Fbt.View
                         Fraction = launched.TotalDuration > 0.01f ? Mathf.Clamp01(launched.Remaining / launched.TotalDuration) : -1f,
                         Title = "Тяжёлый мяч",
                         Description = includeTooltipText
-                            ? "Подброшен в воздух! Удар «Хоум-раном» (Q) отбросит цель на 960 u с +1 LVL и сметёт всех врагов на пути."
+                            ? $"Подброшен в воздух! Удар «Хоум-раном» (Q) отбросит цель на {MetalBatTalents.HeavyBallQKnockbackDistance:0} u с +1 LVL и сметёт всех врагов на пути."
                             : null,
                     });
                     return true;
@@ -163,7 +163,7 @@ namespace Fbt.View
                         Fraction = haste.TotalDuration > 0.01f ? Mathf.Clamp01(haste.Remaining / haste.TotalDuration) : -1f,
                         Title = "Сила духа",
                         Description = includeTooltipText
-                            ? $"Рывок адреналина после отбивания: +{haste.MoveSpeedPct:0}% скорости передвижения."
+                            ? $"Рывок адреналина после отбивания: +{haste.MoveSpeedPct:0.#}% скорости передвижения."
                             : null,
                     });
                     return true;
@@ -237,7 +237,7 @@ namespace Fbt.View
                     CombatLevel = deflectLvl,
                     Title = "Дикий Торнадо",
                     Description = includeTooltipText
-                        ? $"Вращение битой: +{spin.EffectiveSpinMoveSpeedPct(unit):0}% к скорости бега, защита и отражение нетаргетных снарядов LVL {deflectLvl} (пробивается таргетными скиллами), стан {spin.FinalStunDuration:0.##} с последним ударом."
+                        ? $"Вращение битой: +{spin.EffectiveSpinMoveSpeedPct(unit):0.#}% к скорости бега, защита и отражение нетаргетных снарядов LVL {deflectLvl} (пробивается таргетными скиллами), стан {spin.FinalStunDuration:0.##} с последним ударом."
                           + (hurricane ? " Ураганный торнадо: невосприимчивость к замедлениям скорости передвижения." : "")
                         : null,
                 });
@@ -264,10 +264,10 @@ namespace Fbt.View
                     float hpPer100Spirit = unit.MaxHealth * (MetalBatTalents.UnbrokenHealCapFractionPerSpirit * 100f);
                     int hardCapHp = Mathf.RoundToInt(unit.MaxHealth * MetalBatTalents.UnbrokenHealMaxRoundCapFraction);
                     healDesc = $"Осталось вылечить в раунде: {remInt} HP (вылечено {healedInt} из {capInt} HP, потолок {hardCapHp} HP).\n"
-                        + $"Формула лимита: {MetalBatTalents.UnbrokenHealBaseRoundCapFraction * 100f:0}% макс. HP ({Mathf.RoundToInt(baseCapHp)} HP) "
+                        + $"Формула лимита: {MetalBatTalents.UnbrokenHealBaseRoundCapFraction * 100f:0.#}% макс. HP ({Mathf.RoundToInt(baseCapHp)} HP) "
                         + $"+ {MetalBatTalents.UnbrokenHealCapFractionPerSpirit * 100f:0.##}% макс. HP за 1 ед. набранного за раунд Духа "
                         + $"(+{Mathf.RoundToInt(hpPer100Spirit)} HP за 100 Духа; сейчас набрано {Mathf.RoundToInt(mbd.RoundSpiritGained)} Духа → +{Mathf.RoundToInt(spiritBonusHp)} HP, макс. {MetalBatTalents.UnbrokenHealMaxRoundCapFraction * 100f:0}% макс. HP).\n"
-                        + $"Лечит при <50% HP вплоть до 49% HP со скоростью {MetalBatTalents.UnbrokenHealBasePctPerSec * 100f:0.#}%–{(MetalBatTalents.UnbrokenHealBasePctPerSec + MetalBatTalents.UnbrokenHealSpiritPctPerSec) * 100f:0.#}% макс. HP/с (макс. Дух {mbd.MaxSpirit(unit):0}).";
+                        + $"Лечит при <50% HP вплоть до 49% HP со скоростью {MetalBatTalents.UnbrokenHealBasePctPerSec * 100f:0.##}%–{(MetalBatTalents.UnbrokenHealBasePctPerSec + MetalBatTalents.UnbrokenHealSpiritPctPerSec) * 100f:0.##}% макс. HP/с (макс. Дух {mbd.MaxSpirit(unit):0}).";
                 }
                 results.Add(new HudBuffInfo
                 {
@@ -301,7 +301,7 @@ namespace Fbt.View
                     Title = isWindup ? "НЕ УПАЛ · Неостановимый замах" : "НЕ УПАЛ · Стойка контратаки",
                     Description = includeTooltipText
                         ? (isWindup
-                            ? $"Медленный заряд сокрушительного удара (LVL {unbroken.EffectiveCombatLevel(unit)}): защита LVL {defLvl} (360°), невосприимчивость к развеиваемым оглушениям и отбрасыванию."
+                            ? $"Медленный заряд сокрушительного удара (LVL {unbroken.EffectiveCombatLevel(unit)}): защита LVL {defLvl} (360°), невосприимчивость к отбрасыванию."
                             : $"Стойка контратаки: вражеский урон от {unbroken.CounterMinDamage:0} аннулируется, телепортируя Стальную Биту за спину атакующего для сокрушительного удара по земле.")
                         : null,
                 });

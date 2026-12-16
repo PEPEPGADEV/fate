@@ -144,6 +144,11 @@ namespace Fbt.View
             "hair", "coat", "cape", "cloak", "scarf", "ribbon", "sukato", "eri", "skirt"
         };
 
+        internal static void PrewarmAssets()
+        {
+            VfxPlayer.EnqueueMaterialWarmup(EnsureCutMaterial());
+        }
+
         static Material EnsureCutMaterial()
         {
             if (cutMaterial != null) return cutMaterial;

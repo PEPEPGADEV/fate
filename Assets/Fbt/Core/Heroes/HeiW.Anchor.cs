@@ -302,17 +302,21 @@ namespace Fbt.Core
             Vector2 bestXY = default;
             float bestZ = float.NegativeInfinity;
             float bestClickDistSq = float.PositiveInfinity;
+            int bestStaticIndex = int.MaxValue;
 
-            void ConsiderCandidate(Vector2 candXY, float candZ, float candClickDistSq)
+            void ConsiderCandidate(Vector2 candXY, float candZ, float candClickDistSq, int staticIndex = -1)
             {
                 if (!hasBest
                     || candZ > bestZ + 1e-2f
-                    || (MathF.Abs(candZ - bestZ) <= 1e-2f && candClickDistSq < bestClickDistSq))
+                    || (MathF.Abs(candZ - bestZ) <= 1e-2f
+                        && (candClickDistSq < bestClickDistSq
+                            || (candClickDistSq == bestClickDistSq && staticIndex >= 0 && staticIndex < bestStaticIndex))))
                 {
                     hasBest = true;
                     bestXY = candXY;
                     bestZ = candZ;
                     bestClickDistSq = candClickDistSq;
+                    bestStaticIndex = staticIndex;
                 }
             }
 
@@ -353,18 +357,22 @@ namespace Fbt.Core
             }
 
             // 2. Evaluate all static street props within ObstacleSearchRadius.
-            var props = nav.Props;
-            for (int i = 0; i < props.Length; i++)
+            if (nav.PropCount > 0)
             {
-                var prop = props[i];
-                if (sim != null && (sim.FindDynamicProp(prop.Id) != null || !sim.IsMapPropAvailable(prop.Id)))
-                    continue;
-                float dToCaster = Vector2.Distance(caster.Position, prop.Position);
-                if (dToCaster < minCasterDist || dToCaster > MaxRange) continue;
-                float dClickSq = Vector2.DistanceSquared(groundPoint, prop.Position);
-                if (dClickSq > searchSq) continue;
-                float z = prop.GroundZ + MathF.Max(MinAnchorHeightAboveGround, prop.Height);
-                ConsiderCandidate(prop.Position, z, dClickSq);
+                bool allowClutter = sim == null || sim.HasInteractivePropBatter();
+                var props = nav.Props;
+                foreach (int i in nav.QueryPropsInRadius(groundPoint, ObstacleSearchRadius))
+                {
+                    var prop = props[i];
+                    float dClickSq = Vector2.DistanceSquared(groundPoint, prop.Position);
+                    if (dClickSq > searchSq) continue;
+                    float dToCaster = Vector2.Distance(caster.Position, prop.Position);
+                    if (dToCaster < minCasterDist || dToCaster > MaxRange) continue;
+                    if (MapPropDef.IsProceduralClutterKind(prop.Kind) && !allowClutter) continue;
+                    if (sim != null && sim.FindDynamicProp(prop.Id) != null) continue;
+                    float z = prop.GroundZ + MathF.Max(MinAnchorHeightAboveGround, prop.Height);
+                    ConsiderCandidate(prop.Position, z, dClickSq, i);
+                }
             }
 
             // 3. Evaluate all obstacle / building cells within ObstacleSearchRadius and pick the highest elevation overall.
@@ -441,14 +449,19 @@ namespace Fbt.Core
                     if (IsObstacleCellFlag(nav, r * nav.Width + c)) return true;
                 }
             }
-            float propSq = propRadius * propRadius;
-            var props = nav.Props;
-            for (int i = 0; i < props.Length; i++)
+            if (nav.PropCount > 0)
             {
-                var p = props[i];
-                if (sim != null && (sim.FindDynamicProp(p.Id) != null || !sim.IsMapPropAvailable(p.Id)))
-                    continue;
-                if (Vector2.DistanceSquared(pt, p.Position) <= propSq) return true;
+                float propSq = propRadius * propRadius;
+                bool allowClutter = sim == null || sim.HasInteractivePropBatter();
+                var props = nav.Props;
+                foreach (int i in nav.QueryPropsInRadius(pt, propRadius))
+                {
+                    var p = props[i];
+                    if (Vector2.DistanceSquared(pt, p.Position) > propSq) continue;
+                    if (MapPropDef.IsProceduralClutterKind(p.Kind) && !allowClutter) continue;
+                    if (sim != null && sim.FindDynamicProp(p.Id) != null) continue;
+                    return true;
+                }
             }
             return false;
         }

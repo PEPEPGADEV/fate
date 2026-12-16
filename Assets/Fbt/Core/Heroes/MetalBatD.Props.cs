@@ -114,14 +114,14 @@ namespace Fbt.Core
             if (sim.Nav != null && sim.Nav.PropCount > 0)
             {
                 var props = sim.Nav.Props;
-                for (int i = 0; i < props.Length; i++)
+                foreach (int i in sim.Nav.QueryPropsInRadius(caster.Position, radius))
                 {
                     var prop = props[i];
-                    if (sim.FindDynamicProp(prop.Id) != null) continue;
                     var offset = prop.Position - caster.Position;
                     float dist = offset.Length();
                     if (dist > radius + prop.Radius) continue;
                     if (angle < 360f && dist > prop.Radius + PointBlankPropGraceExtra && Vector2.Dot(dir, offset) < dist * minDot - 1e-6f) continue;
+                    if (sim.FindDynamicProp(prop.Id) != null) continue;
                     return true;
                 }
             }
@@ -184,14 +184,14 @@ namespace Fbt.Core
             if (sim.Nav != null && sim.Nav.PropCount > 0)
             {
                 var props = sim.Nav.Props;
-                for (int i = 0; i < props.Length; i++)
+                foreach (int i in sim.Nav.QueryPropsInRadius(center, radius))
                 {
                     var prop = props[i];
-                    if (sim.FindDynamicProp(prop.Id) != null) continue;
                     var offset = prop.Position - center;
                     float dist = offset.Length();
                     if (dist > radius + prop.Radius) continue;
                     if (angle < 360f && dist > prop.Radius + PointBlankPropGraceExtra && Vector2.Dot(dir, offset) < dist * minDot - 1e-6f) continue;
+                    if (sim.FindDynamicProp(prop.Id) != null) continue;
                     scratchPropCandidates.Add((prop.Id, offset.LengthSquared(), false));
                 }
             }
@@ -217,12 +217,11 @@ namespace Fbt.Core
             if (sim.Nav != null && sim.Nav.PropCount > 0)
             {
                 var props = sim.Nav.Props;
-                for (int i = 0; i < props.Length; i++)
+                foreach (int i in sim.Nav.QueryPropsInRadius(center, radius))
                 {
                     var pr = props[i];
-                    if (sim.FindDynamicProp(pr.Id) != null) continue;
                     float d = Vector2.Distance(center, pr.Position);
-                    if (d <= radius + pr.Radius)
+                    if (d <= radius + pr.Radius && sim.FindDynamicProp(pr.Id) == null)
                         scratchPropCandidates.Add((pr.Id, d * d, false));
                 }
             }
@@ -312,7 +311,7 @@ namespace Fbt.Core
                 _ => (88f, 1, 2400f, 1650f, 1.15f), // TrashBin
             };
 
-            // Batting an airborne W/R object keeps its own damage/stun/knockback and LVL 1 while upgrading speed and width.
+            // Batting an airborne W/R object keeps its own damage/knockback and LVL 1 while upgrading speed and width.
             if (wasAirborne)
             {
                 radius = Math.Max(radius, 92f);
@@ -361,17 +360,17 @@ namespace Fbt.Core
             float mult;
             (mult, stunDur, kbDist, kbDur) = kind switch
             {
-                MapPropKind.Car => (1.24f, 0.70f, 500f, 0.38f),
-                MapPropKind.Tree => (1.09f, 0.55f, 450f, 0.36f),
-                MapPropKind.VendingMachine => (0.75f, 0.42f, 380f, 0.32f),
-                MapPropKind.Manhole => (0.75f, 0.40f, 380f, 0.30f),
-                MapPropKind.Bench => (0.68f, 0.35f, 360f, 0.30f),
-                MapPropKind.Hydrant => (0.68f, 0.35f, 360f, 0.30f),
-                MapPropKind.Crate => (0.68f, 0.35f, 360f, 0.30f),
-                MapPropKind.Tire => (0.68f, 0.35f, 360f, 0.30f),
-                MapPropKind.StreetLamp => (0.60f, 0.30f, 320f, 0.28f),
-                MapPropKind.Cone => (0.60f, 0.30f, 320f, 0.28f),
-                _ => (0.68f, 0.35f, 360f, 0.30f), // TrashBin
+                MapPropKind.Car => (1.24f, 0f, 320f, 0.28f),
+                MapPropKind.Tree => (1.09f, 0f, 290f, 0.26f),
+                MapPropKind.VendingMachine => (0.75f, 0f, 240f, 0.24f),
+                MapPropKind.Manhole => (0.75f, 0f, 240f, 0.22f),
+                MapPropKind.Bench => (0.68f, 0f, 220f, 0.22f),
+                MapPropKind.Hydrant => (0.68f, 0f, 220f, 0.22f),
+                MapPropKind.Crate => (0.68f, 0f, 220f, 0.22f),
+                MapPropKind.Tire => (0.68f, 0f, 220f, 0.22f),
+                MapPropKind.StreetLamp => (0.60f, 0f, 200f, 0.20f),
+                MapPropKind.Cone => (0.60f, 0f, 200f, 0.20f),
+                _ => (0.68f, 0f, 220f, 0.22f), // TrashBin
             };
             if (p != null && p.Ricocheted)
                 mult *= 1f + MetalBatTalents.CurbRicochetBankDamageBonus;
@@ -447,7 +446,7 @@ namespace Fbt.Core
 
             if (kind == MapPropKind.Car)
             {
-                DealPropShrapnelSplash(sim, attacker, projectile.Position, rawDmg * 0.65f, 0.40f, 260f, excludeUnitId: target.Id);
+                DealPropShrapnelSplash(sim, attacker, projectile.Position, rawDmg * 0.65f, 0f, 260f, excludeUnitId: target.Id);
             }
             else if (MetalBatTalents.HasUrbanArsenal(attacker))
             {
@@ -472,7 +471,7 @@ namespace Fbt.Core
             if (reason == ProjectileEnd.Blocked && isCar)
             {
                 ComputePropHitStats(attacker, projectile, kind, out float rawDmg, out _, out _, out _);
-                DealPropShrapnelSplash(sim, attacker, projectile.Position, rawDmg * 0.65f, 0.40f, 260f, excludeUnitId: -1, excludeHitTimes: projectile.hitTimes);
+                DealPropShrapnelSplash(sim, attacker, projectile.Position, rawDmg * 0.65f, 0f, 260f, excludeUnitId: -1, excludeHitTimes: projectile.hitTimes);
             }
 
             MetalBatTCatch.Of(attacker)?.OnProjectileEnded(projectile.Id, projectile.Position);

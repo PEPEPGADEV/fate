@@ -318,12 +318,16 @@ namespace Fbt.View
             float anchorH = e.HeadHeight;
             bool isBigBob = e.CurrentUnit != null && e.CurrentUnit.Loadout == Loadouts.Squash
                 && SquashAbility.Of(e.CurrentUnit)?.IsBigBob == true;
+            bool isStrashilkaMine = e.CurrentUnit != null && e.CurrentUnit.Loadout == Loadouts.StrashilkaMine;
             if (isBigBob)
                 anchorH = 2.75f;
+            else if (isStrashilkaMine)
+                anchorH = 1.45f;
             if (ActiveFirstPersonCamera.Active && e.CurrentUnit != null)
             {
                 anchorH = e.CurrentUnit.Kind == UnitKind.Ward
                     ? 0.95f
+                    : isStrashilkaMine ? 1.45f
                     : e.CurrentUnit.Loadout == Loadouts.Squash ? (isBigBob ? 2.75f : 1.55f)
                     : Mathf.Clamp(Loadouts.HeadHeight(e.CurrentUnit.Loadout) * WorldScale.MetersPerUnit + 0.36f, 1.65f, 2.45f);
             }
@@ -540,6 +544,7 @@ namespace Fbt.View
             DisposeSharedLeiHengVfxAssets(); DisposeShiroWorldVisuals(); DisposeSharedHeiAssets(); DisposeSharedBrunoAssets();
             DestroyBillyTrailRenderers(); DisposeBillyBulletTrailAssets(); DisposeBillyComboAssets(); DisposeBillyFpRangeRing();
             DisposeSelectionRing(); DisposeBisectionAssets(); DisposeSharedTeterivBeerAssets(); DisposeSharedGroundDecalAssets(); DisposeSquashKatakana();
+            ResetPrecacheState();
         }
 
         void OnClientTicked()
@@ -607,11 +612,13 @@ namespace Fbt.View
                 ViewClock.OwnTimeScale = 1f;
                 ViewClock.ResetEnvironmentMuffle();
                 ViewClock.StepMapShaderClock(Time.deltaTime, 1f, VfxPlayer.Paused);
+                StepPrecache(null);
                 return;
             }
             Bind(client);
 
             var world = client.World;
+            StepPrecache(world);
             bool worldPaused = world.IsSimulationPaused;
             SyncWorldPause(worldPaused);
             frameDt = worldPaused ? 0f : Time.deltaTime;
@@ -897,9 +904,9 @@ namespace Fbt.View
                 bool specialActing = masterActing || heroActing || strashilkaActing || vanishFading;
                 bool clipActing = ResolveClipActing(e, unit, isDead, specialActing, interrupted, worldPaused);
                 bool acting = (!isDead && specialActing) || clipActing;
-                bool stopHiddenIdle = hidden
-                    && (e.ParticleModel == null || !VfxPlayer.HasBoundModelEffect(e.ParticleModel))
-                    && !HasActiveBoneEffects(e, i);
+                bool hasBoundModelFx = e.ParticleModel != null && VfxPlayer.HasBoundModelEffect(e.ParticleModel);
+                bool hasBoneFx = HasActiveBoneEffects(e, i);
+                bool stopHiddenIdle = hidden && !hasBoundModelFx && !hasBoneFx;
                 if (isDead)
                 {
                     if (e.DeathElapsed < 0f) ClearActionClip(e);

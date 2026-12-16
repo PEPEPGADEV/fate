@@ -32,9 +32,23 @@ namespace Fbt.Core
             Rounds.Team1Spawn = team1Spawn;
             if (zoneRngSeed.HasValue) Rounds.SeedZoneRng(zoneRngSeed.Value);
             Rounds.ConfigureCaptureZone(team0Spawn, team1Spawn, captureZoneCenter, captureZoneGrid, Nav, zoneActivationDelay);
+            Rounds.BaseZoneRadius = RoundState.ComputeZoneRadiusForTeamSize(MaxTeamHeroCount());
 
             UpdateMasterHoldingOrigins();
             if (startRoundImmediately) StartRound();
+        }
+
+        int MaxTeamHeroCount()
+        {
+            int t0 = 0, t1 = 0;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!IsRoundHero(u)) continue;
+                if (u.Team == 0) t0++;
+                else if (u.Team == 1) t1++;
+            }
+            return Math.Max(t0, t1);
         }
 
         void UpdateMasterHoldingOrigins()
@@ -80,6 +94,7 @@ namespace Fbt.Core
             Rounds.OvertimeActive = false;
             Rounds.OvertimeElapsed = 0f;
             Rounds.OvertimeGraceRemaining = 0f;
+            Rounds.BaseZoneRadius = RoundState.ComputeZoneRadiusForTeamSize(MaxTeamHeroCount());
             Rounds.SelectZoneForCurrentScore();
 
             PrepareRoundHeroes();
@@ -795,7 +810,7 @@ namespace Fbt.Core
             return true;
         }
 
-        /// <summary>Refreshes cooldowns on all Master seals/abilities (excluding passive ManaRestoreAbility) at the Base Shop (5000 gold base).</summary>
+        /// <summary>Refreshes cooldowns on the 4 basic Master Command Seals (Q/W/E/D) at the Base Shop (5000 gold base); never resets unique Master abilities (F/R) or passive ManaRestoreAbility.</summary>
         public bool RefreshMasterSeals(Unit hero)
         {
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || !hero.IsAlive) return false;
@@ -805,7 +820,7 @@ namespace Fbt.Core
             bool anyOnCd = false;
             for (int i = 0; i < master.abilities.Count; i++)
             {
-                if (master.abilities[i] is MasterAbilityBase && master.abilities[i].CooldownRemaining > 0f)
+                if (master.abilities[i] is MasterAbilityBase seal && seal.IsCommonSeal && seal.CooldownRemaining > 0f)
                 {
                     anyOnCd = true;
                     break;
@@ -816,8 +831,8 @@ namespace Fbt.Core
             if (cost <= 0 || hero.Gold < cost) return false;
             hero.Gold -= cost;
             for (int i = 0; i < master.abilities.Count; i++)
-                if (master.abilities[i] is MasterAbilityBase)
-                    master.abilities[i].CooldownRemaining = 0f;
+                if (master.abilities[i] is MasterAbilityBase seal && seal.IsCommonSeal)
+                    seal.CooldownRemaining = 0f;
             return true;
         }
 

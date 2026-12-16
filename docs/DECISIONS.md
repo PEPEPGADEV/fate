@@ -1083,6 +1083,14 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     (keeping `includeDeathRecap = true` default on `Simulation.WriteState` for full round-trip tests).
     (Rejected: halving snapshot rate to 30 Hz; reusing `Unit` `modifierPool` on server authority without a full
     per-subclass modifier reset contract.)
+- 2026-12-16 — **30 Hz snapshots on 60 Hz simulation (`SnapshotChunks.TicksPerSnapshot` = 2, `RemoteInterpolation`)**:
+  supersedes the 60 Hz snapshot rate decision for 4v4 stability over Radmin VPN / residential host uplinks.
+  In 4v4 (7 remote clients, 3–5 UDP chunks/tick), 60 Hz full LZ4 snapshots drove 1260–2100+ UDP PPS and amplified
+  single-chunk packet loss (`1 - (1-p)^K`), starving `RemoteInterpolation` far worse than a steady +16.7 ms
+  interpolation interval. Halving snapshot cadence to 30 Hz (`SnapshotChunks.TicksPerSnapshot = Simulation.TickRate / 30`, with
+  `RemoteInterpolation` jitter window/shrink/shift-confirm scaled to `SnapshotChunks.TicksPerSnapshot`) cuts host upload, UDP PPS,
+  and LZ4/`Simulation.ReadState` CPU in half while keeping 60 Hz server simulation, clashes, and client input streaming intact.
+  (Reversible once true delta snapshots fit 4v4 into 1–2 UDP chunks.)
 
 ## Content pipeline & VFX
 
@@ -1259,6 +1267,20 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   arrays in `ParticleSystem` (`ParticleSystem.EndParallelChildStep`), and single-pass opaque material swaps in
   `VfxModelDrawer` when alpha is opaque. (Rejected: LockBufferForWrite D3D12 async frame races; re-ordering
   non-commutative WC3 blend layers; shared interior `RopeVertex` strips, which break per-segment UV/alpha resets.)
+
+- 2026-12-16 — Time-sliced Draft/Lobby/Buy-Phase precache & D3D12 active-RT GPU PSO warmup
+  (`UnitViews.Precache.cs`, `VfxPlayer.Warmup.cs`, `VfxRenderFeature.cs`, `VfxModelDrawer.cs`,
+  `BrunoZipperVfx.cs`, `BrunoBodyZipperVfx.cs`, `BrunoZipperArmVfx.cs`, `BrunoKatakanaVfx.cs`,
+  `MeshBisector.cs`, `LenSnowArenaView.cs`, `LenSnowTransitionFx.cs`, `PrecacheWarmupTests.cs`):
+  drive time-sliced CPU precaching (`.vpcf`/`.mdx` effects, `VfxModelTable`, procedural hero/arena
+  assets, summon prefabs, and sliced `AudioClip.LoadAudioData` batches) during Main Menu, Lobby,
+  Draft (`GameNet.LobbySlots`), and Round 1 Buy Phase instead of blocking `UnitViews.Create` on
+  frame 1; compile D3D12 PSOs for every precached procedural (`ParticleSpritecard.shader`,
+  `Wc3Mdx.shader`, `ParticleProjected.shader`) and custom hero mesh material via tiny degenerate
+  0-area draws inside `VfxRenderFeature`'s real URP `RenderGraph` pass (`activeColorTexture` +
+  `activeDepthTexture`, exact HDR/MSAA/depth format) budgeted at 6/frame in Lobby/Draft/BuyPhase
+  and 2/frame in combat. (Rejected: `Shader.WarmupAllShaders` multi-second startup stalls and
+  offscreen dummy RTs whose format/MSAA mismatch still forces D3D12 PSO recompilation on first cast.)
 
 ## HUD, camera & controls
 

@@ -44,7 +44,7 @@ namespace Fbt.Core
         public const int RepeatEventRound = 16;
         public static bool IsEventRound(int roundNumber) => roundNumber == EventRound || roundNumber == RepeatEventRound;
 
-        public const float SelectionDuration = 30f;
+        public const float SelectionDuration = 45f;
         public const float IntroDuration = 5f;
         public const float ZoneActivationDelay = 10f;
         public const float ZoneRadius = 700f;
@@ -66,7 +66,7 @@ namespace Fbt.Core
         public const float TagInTeamCooldown = 15f;
         public const int SquashRainCost = 15000;
         public const float SquashRainDuration = 15f;
-        public const float SquashRainSpawnInterval = 0.12f;
+        public const float SquashRainSpawnInterval = 0.36f;
         public const float SquashRainFallDuration = 0.68f;
         public const float SquashRainMinSeparation = 250f;
         public const int SquashSquadCost = 10000;
@@ -81,12 +81,12 @@ namespace Fbt.Core
         public const float BigBobSpawnSideOffset = 140f;
         public const float BigBobVisualScale = 1.85f;
         public const float BigBobHopRange = 650f;
-        public const float BigBobHopRestDuration = 0.45f;
-        public const float BigBobPreLaunchDuration = 0.40f;
-        public const float BigBobRiseDuration = 0.52f;
-        public const float BigBobFallDuration = 0.28f;
+        public const float BigBobHopRestDuration = 0.90f;
+        public const float BigBobPreLaunchDuration = 0.80f;
+        public const float BigBobRiseDuration = 1.04f;
+        public const float BigBobFallDuration = 0.56f;
         public const float BigBobIntroFallDuration = 0.75f;
-        public const float BigBobSlamHoldDuration = 0.55f;
+        public const float BigBobSlamHoldDuration = 1.10f;
         public const float BigBobDirectRadius = 200f;
         public const float BigBobImpactRadius = 385f;
         public const float BigBobDirectDamage = 750f;
@@ -118,7 +118,7 @@ namespace Fbt.Core
         public bool IsPreFight => Phase == DuelPhase.Selection || Phase == DuelPhase.Intro;
         public bool IsFighting => Phase == DuelPhase.Fighting;
 
-        /// <summary>Remaining seconds in the 30 s waiting-room champion selection phase.</summary>
+        /// <summary>Remaining seconds in the 45 s waiting-room champion selection phase.</summary>
         public float SelectionRemaining { get; internal set; }
         /// <summary>Remaining seconds in the 5 s pre-duel arena intro staging phase.</summary>
         public float IntroRemaining { get; internal set; }

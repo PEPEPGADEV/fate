@@ -81,10 +81,34 @@ namespace Fbt.Core
             get => ActiveLocalWorld.Nav;
             set
             {
+                var unwrapped = value?.BaseGrid;
+                if (!ReferenceEquals(localWorld.Nav?.BaseGrid, unwrapped))
+                    localWorld.ReleaseDynamicOverlay();
+                if (!ReferenceEquals(Remote.World.Nav?.BaseGrid, unwrapped))
+                    Remote.World.ReleaseDynamicOverlay();
                 localWorld.Nav = value;
                 if (localWorldAlias != null) localWorldAlias.Nav = value;
                 Remote.World.Nav = value;
             }
+        }
+
+        /// <summary>
+        /// Prewarms the remote mirror's dynamic prop nav overlay and static prop spatial grid on <see cref="Nav"/>
+        /// so mid-combat prop displacement avoids 659 KB LOH allocations on remote clients.
+        /// </summary>
+        public void WarmupNavigation()
+        {
+            Remote.World.WarmupNavigation();
+        }
+
+        /// <summary>
+        /// Returns any rented dynamic prop nav overlays held by this client's owned simulations back to the base nav
+        /// grid pool without touching an aliased authoritative server simulation.
+        /// </summary>
+        public void ReleaseDynamicOverlay()
+        {
+            localWorld.ReleaseDynamicOverlay();
+            Remote.World.ReleaseDynamicOverlay();
         }
         internal int LocalReadCount { get; private set; }
         public int OwnUnitId { get; private set; } = -1;

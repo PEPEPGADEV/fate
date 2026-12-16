@@ -619,7 +619,9 @@ Shader "Fbt/ParticleSpritecard"
                 float4 color = CardColor(corner);
                 float3 center; float radius;
                 CardCenterAndRadius(corner, center, radius);
-                o.cardUvWeight.z = WeightRibbonUvs(o, radius);
+                #if S_PARTICLE_INSTANCED != 1
+                    o.cardUvWeight.z = WeightRibbonUvs(o, radius);
+                #endif
                 color = FadeCard(color, center, radius);
                 float3 positionWs = CardWorldPosition(corner, center, radius, color.a, first.CropPull);
                 o.frameBlendAlphaRef.zw = float2(1.0 - PerParticleValue(I(uAlphaReferenceMode), ALPHA_REFERENCE_KEY, inputs),

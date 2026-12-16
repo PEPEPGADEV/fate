@@ -711,7 +711,7 @@ namespace Fbt.View
         {
             // Outer anchor moves purely via transform translate (zero Yoga layout dirties), matching UnitBars;
             // inner card keeps (-50%, -100%) bottom-center pivot + opacity + pop scale.
-            var anchor = new VisualElement { pickingMode = PickingMode.Ignore };
+            var anchor = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.GroupTransform };
             anchor.style.position = Position.Absolute;
             anchor.style.left = 0f;
             anchor.style.top = 0f;

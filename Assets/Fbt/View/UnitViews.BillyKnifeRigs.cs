@@ -159,7 +159,7 @@ namespace Fbt.View
             string lastBakedClip;
             float lastBakedClipTime = float.NaN;
             float crossFadeRemaining;
-            float lastSampleUnscaledTime = -1f;
+            float lastSampleTime = -1f;
             BillyGloveModel lastBakedGloveModel = BillyGloveModel.Slick;
 
             public bool IsValid => Root != null && Anim != null && Slots != null && Slots.Length > 0;
@@ -339,10 +339,10 @@ namespace Fbt.View
             {
                 if (!IsValid || outParts == null || !Root.activeInHierarchy) return;
 
-                float now = Time.unscaledTime;
-                if (lastSampleUnscaledTime >= 0f && !isPaused && crossFadeRemaining > 0f)
-                    crossFadeRemaining = Mathf.Max(0f, crossFadeRemaining - Mathf.Max(0f, now - lastSampleUnscaledTime));
-                lastSampleUnscaledTime = now;
+                float now = Time.time;
+                if (lastSampleTime >= 0f && !isPaused && crossFadeRemaining > 0f)
+                    crossFadeRemaining = Mathf.Max(0f, crossFadeRemaining - Mathf.Max(0f, now - lastSampleTime));
+                lastSampleTime = now;
 
                 var state = activeState ?? (!string.IsNullOrEmpty(ActiveClip) ? Anim[ActiveClip] : null);
                 float effTime = 0f;
@@ -441,7 +441,7 @@ namespace Fbt.View
                 lastBakedClip = null;
                 lastBakedClipTime = float.NaN;
                 crossFadeRemaining = 0f;
-                lastSampleUnscaledTime = -1f;
+                lastSampleTime = -1f;
                 if (Root != null)
                 {
                     if (Application.isPlaying) Destroy(Root);
@@ -608,6 +608,8 @@ namespace Fbt.View
                 int idx = (int)model;
                 return (uint)idx < (uint)gloveTemplates.Length ? gloveTemplates[idx] : null;
             }
+
+            public void PrewarmGlovesPack() => EnsureGlovesPack();
 
             void EnsureGlovesPack()
             {
@@ -793,6 +795,49 @@ namespace Fbt.View
         static BillyFpRigCache EnsureBillyFpRigs() => billyFpRigs ?? (billyFpRigs = new BillyFpRigCache());
         static void DeactivateAllBillyViewmodelRigs() => billyFpRigs?.DeactivateAll(null);
         static void DisposeBillyKnifeAssets() { billyFpRigs?.Dispose(); billyFpRigs = null; }
+
+        internal const int BillyFpPrewarmStageCount = 4;
+
+        internal void PrewarmBillyFpRigStage(int stage)
+        {
+            switch (stage)
+            {
+                case 0:
+                    PrewarmBillyGunMeshes();
+                    break;
+                case 1:
+                {
+                    var rigs = EnsureBillyFpRigs();
+                    rigs.EnsureTextures();
+                    rigs.GetKnifeTexture(GameSettings.Current.FirstPersonKnife, GameSettings.Current.FirstPersonKnifeSkin);
+                    rigs.GetGloveTextures(GameSettings.Current.FirstPersonGloveSkin, out _, out _);
+                    rigs.GetRevolverRig();
+                    break;
+                }
+                case 2:
+                {
+                    var style = GameSettings.Current.FirstPersonKnife;
+                    var skin = GameSettings.Current.FirstPersonKnifeSkin;
+                    EnsureBillyFpRigs().GetKnifeRig(style);
+                    GetOrBuildBilly3pKnifeMesh(style, out _, out _);
+                    VfxPlayer.EnqueueMaterialWarmup(GetOrUpdateBilly3pKnifeMaterial(style, skin));
+                    break;
+                }
+                case 3:
+                {
+                    var rigs = EnsureBillyFpRigs();
+                    rigs.PrewarmGlovesPack();
+                    var gloveModel = GloveModelFor(GameSettings.Current.FirstPersonGloveSkin);
+                    if (gloveModel != BillyGloveModel.Slick)
+                    {
+                        rigs.RevolverHandsRig?.ApplyGloveModel(gloveModel, rigs);
+                        int kIdx = BillyFpRigCache.StyleIndex(GameSettings.Current.FirstPersonKnife);
+                        rigs.KnifeRigs[kIdx]?.ApplyGloveModel(gloveModel, rigs);
+                    }
+                    break;
+                }
+            }
+        }
 
         static Matrix4x4 BuildBillyFpMotionMatrix(
             Vector3 baseOffset, float freeBlend, float phase, float swayX, float swayY,

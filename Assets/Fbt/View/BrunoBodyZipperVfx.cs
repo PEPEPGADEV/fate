@@ -186,6 +186,12 @@ namespace Fbt.View
         public static bool ComputeBodyBounds(Renderer[] renderers, Renderer skipRenderer, out Vector3 centroid, out float minY, out float maxY)
             => MeshBisector.ComputeBodyBounds(renderers, skipRenderer, out centroid, out minY, out maxY);
 
+        public static void PrewarmAssets()
+        {
+            VfxPlayer.EnqueueMaterialWarmup(EnsureCutCapMaterial());
+            VfxPlayer.EnqueueMaterialWarmup(EnsureBridgeMaterial());
+        }
+
         public static Material EnsureCutCapMaterial()
         {
             if (sharedCutCapMat != null) return sharedCutCapMat;

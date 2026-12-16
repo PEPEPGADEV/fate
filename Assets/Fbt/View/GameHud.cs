@@ -65,7 +65,7 @@ namespace Fbt.View
         UnityEngine.TextCore.Text.FontAsset cjkFallbackFontAsset;
         UnitViews views;
         PlayerInput playerInput;
-        VisualElement root, hudRootEl, duelHeader, sessionBar, controlsPanel, worldOverlay, screenFlash, memeFlashOverlay, roundZoneBar, bottomDock, spectatorColorBar;
+        VisualElement root, hudRootEl, duelHeader, sessionBar, controlsPanel, worldStaticOverlay, worldOverlay, screenFlash, memeFlashOverlay, roundZoneBar, bottomDock, spectatorColorBar;
         Button specTeamAllBtn, specTeamBlueBtn, specTeamRedBtn;
         int shownSpectatorTeam = int.MinValue;
         Label clock, roundLabel, phaseLabel, goalLabel, zonePending, zoneAlly, zoneDivider, zoneEnemy, roundCountdown;
@@ -178,16 +178,21 @@ namespace Fbt.View
             dockLayoutDirty = true;
             cachedPickFrame = -1;
             shownDockLeft = shownDockWidth = shownDockHudWidth = shownDockMinLeft = float.NaN;
+            worldStaticOverlay = new VisualElement { pickingMode = PickingMode.Ignore };
+            worldStaticOverlay.StretchToParentSize();
+            worldStaticOverlay.generateVisualContent += DrawStaticWorldOverlay;
+            hudRoot.Insert(0, worldStaticOverlay);
+
             worldOverlay = new VisualElement { pickingMode = PickingMode.Ignore };
             worldOverlay.StretchToParentSize();
             worldOverlay.generateVisualContent += DrawWorldOverlay;
-            hudRoot.Insert(0, worldOverlay);
+            hudRoot.Insert(1, worldOverlay);
 
             screenFlash = new VisualElement { pickingMode = PickingMode.Ignore };
             screenFlash.usageHints |= UsageHints.DynamicColor;
             screenFlash.StretchToParentSize();
             screenFlash.style.display = DisplayStyle.None;
-            hudRoot.Insert(1, screenFlash);
+            hudRoot.Insert(2, screenFlash);
 
             memeFlashOverlay = new VisualElement { name = "meme-flash-overlay", pickingMode = PickingMode.Ignore };
             memeFlashOverlay.usageHints |= UsageHints.DynamicColor | UsageHints.DynamicTransform;
@@ -203,7 +208,7 @@ namespace Fbt.View
             glassShatterOverlay.style.overflow = Overflow.Hidden;
             glassShatterOverlay.style.display = DisplayStyle.None;
             glassShatterOverlay.generateVisualContent += DrawGlassShatter;
-            hudRoot.Insert(2, glassShatterOverlay);
+            hudRoot.Insert(3, glassShatterOverlay);
             activeHud = this;
 
             duelHeader = root.Q("duel-header");
@@ -457,6 +462,11 @@ namespace Fbt.View
             hudRootEl?.UnregisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
             bottomDock?.UnregisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
             minimap?.Root?.UnregisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
+            if (worldStaticOverlay != null) worldStaticOverlay.generateVisualContent -= DrawStaticWorldOverlay;
+            if (worldOverlay != null) worldOverlay.generateVisualContent -= DrawWorldOverlay;
+            worldStaticOverlay = null;
+            worldOverlay = null;
+            ResetWorldOverlayState();
             hudRootEl = null;
             shownFpModeHud = false;
             dockLayoutDirty = true;

@@ -603,6 +603,8 @@ namespace Fbt.View
                 m.EnableKeyword("_MODE_GHOST");
                 Blend(m, BlendMode.One, BlendMode.OneMinusSrcAlpha, false, (int)RenderQueue.Transparent);
             }
+            VfxPlayer.EnqueueMaterialWarmup(o.Material);
+            if (o.OpaqueMaterial != null) VfxPlayer.EnqueueMaterialWarmup(o.OpaqueMaterial);
             return overrides[vmatPath] = o;
         }
 
@@ -631,7 +633,9 @@ namespace Fbt.View
         {
             if (source == null) return null;
             if (own.TryGetValue(source, out var hit)) return hit;
-            return own[source] = CreateParticleModelMaterial(shader, source, "VFX model ");
+            var m = CreateParticleModelMaterial(shader, source, "VFX model ");
+            VfxPlayer.EnqueueMaterialWarmup(m);
+            return own[source] = m;
         }
 
         /// <summary>Single-pass opaque variant of <see cref="Own"/> used when alpha >= 0.999 to skip the SRPDefaultUnlit depth pre-pass.</summary>
@@ -643,6 +647,7 @@ namespace Fbt.View
             if (baseMat == null) return null;
             var m = new Material(baseMat) { name = "VFX model (opaque) " + source.name, enableInstancing = true };
             Blend(m, BlendMode.One, BlendMode.Zero, true, (int)RenderQueue.Geometry);
+            VfxPlayer.EnqueueMaterialWarmup(m);
             return ownOpaque[source] = m;
         }
 

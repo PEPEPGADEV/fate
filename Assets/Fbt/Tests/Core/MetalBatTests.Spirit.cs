@@ -251,7 +251,7 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(cone2);
             Assert.IsTrue(sim.Apply(mb, Order.Cast(0, new Vector2(-500f, 0f))));
             Run(sim, 0.90);
-            Assert.Less(enemy.Position.X, -1080f, "Prop hitting Heavy Ball target in mid-flight must NOT overwrite 960 u knockback.");
+            Assert.Less(enemy.Position.X, -800f, "Prop hitting Heavy Ball target in mid-flight must NOT overwrite 680 u knockback.");
 
             // 2. Urban Arsenal must NOT increase damage dealt to a single enemy target, and airborne W Cone keeps Cone base stats!
             float MeasureSingleTargetConeDamage(bool urbanArsenal, out float knockbackDist)
@@ -275,7 +275,7 @@ namespace Fbt.Core.Tests
             float dmgUrban = MeasureSingleTargetConeDamage(true, out _);
             Assert.AreEqual(dmgBase, dmgUrban, 0.1f, "Urban Arsenal must NOT increase damage to a single target.");
             Assert.AreEqual(72f * 0.60f, dmgBase, 1.0f, "Airborne batted Cone must keep Cone's own 0.60x STR damage.");
-            Assert.AreEqual(320f, kbCone, 10f, "Airborne batted Cone must keep Cone's own 320 u knockback.");
+            Assert.AreEqual(200f, kbCone, 10f, "Airborne batted Cone must keep Cone's own 200 u knockback.");
         }
 
         [Test]

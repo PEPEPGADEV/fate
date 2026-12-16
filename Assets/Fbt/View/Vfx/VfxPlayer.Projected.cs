@@ -147,6 +147,7 @@ namespace Fbt.View
             asset.ColorTexture = colorTex;
             asset.MaskTexture = maskTex != null ? maskTex : Texture2D.whiteTexture;
             asset.Valid = true;
+            EnqueueProceduralWarmup(mat, GpuWarmupKind.Projected);
             return asset;
         }
 

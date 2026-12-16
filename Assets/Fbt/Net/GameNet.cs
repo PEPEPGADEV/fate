@@ -182,13 +182,34 @@ namespace Fbt.Net
 
         void ApplyActiveNav()
         {
-            if (server != null) server.Nav = ActiveNav;
-            if (Client != null) Client.Nav = ActiveNav;
+            if (server != null)
+            {
+                if (ActiveNav == null) server.ReleaseDynamicOverlay();
+                server.Nav = ActiveNav;
+                if (ActiveNav != null) server.WarmupNavigation();
+            }
+            if (Client != null)
+            {
+                Client.Nav = ActiveNav;
+                if (server == null && ActiveNav != null) Client.WarmupNavigation();
+            }
         }
 
         public NetworkManager Network => network;
+        ClientPrediction clientPrediction;
         /// <summary>Client mirror on the unified server timeline; null while not connected.</summary>
-        public ClientPrediction Client { get; private set; }
+        public ClientPrediction Client
+        {
+            get => clientPrediction;
+            private set
+            {
+                if (ReferenceEquals(clientPrediction, value)) return;
+                clientPrediction?.ReleaseDynamicOverlay();
+                clientPrediction = value;
+                if (clientPrediction != null && server == null)
+                    clientPrediction.WarmupNavigation();
+            }
+        }
         /// <summary>Real network round-trip time in milliseconds (0 on local host; sub-ms ack RTT on active clients, FishNet fallback for spectators).</summary>
         public double PingMs
         {
@@ -573,6 +594,9 @@ namespace Fbt.Net
         void OnDestroy()
         {
             instances.Remove(this);
+            Client = null;
+            server?.ReleaseDynamicOverlay();
+            server = null;
             if (network == null) return;
             network.ServerManager.OnServerConnectionState -= OnServerState;
             network.ServerManager.OnRemoteConnectionState -= OnRemoteState;
@@ -743,7 +767,9 @@ namespace Fbt.Net
                 if (epochDiff > 0)
                 {
                     clientEpoch = msg.MatchEpoch;
+                    client.ReleaseDynamicOverlay();
                     client = new ClientPrediction(nav);
+                    client.WarmupNavigation();
                     assembler = new SnapshotAssembler();
                     lastSnapshotTick = -1;
                     onEpochReset?.Invoke();

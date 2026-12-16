@@ -496,14 +496,17 @@ namespace Fbt.Core
             var nav = sim.Nav;
             if (nav != null && nav.IsLoaded && nav.PropCount > 0)
             {
+                bool allowClutter = sim.HasInteractivePropBatter();
                 var props = nav.Props;
-                for (int i = 0; i < props.Length; i++)
+                foreach (int i in nav.QueryPropsInRadius(pt, pad))
                 {
                     var pr = props[i];
                     if (pr.Kind == MapPropKind.Manhole || pr.Kind == MapPropKind.Cone) continue;
-                    if (sim.FindDynamicProp(pr.Id) != null || !sim.IsMapPropAvailable(pr.Id)) continue;
                     float r = pr.Radius + pad;
-                    if (Vector2.DistanceSquared(pt, pr.Position) <= r * r) return true;
+                    if (Vector2.DistanceSquared(pt, pr.Position) > r * r) continue;
+                    if (MapPropDef.IsProceduralClutterKind(pr.Kind) && !allowClutter) continue;
+                    if (sim.FindDynamicProp(pr.Id) != null) continue;
+                    return true;
                 }
             }
             return false;

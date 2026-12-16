@@ -585,7 +585,11 @@ namespace Fbt.View
                     break;
                 case MetalBatQ mbq:
                     node.Tags.Add(new CodexTag("Отбивает снаряды и максимум 1 объект (включая W/R)", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag($"Оглушение {mbq.KnockbackStunDuration:0.##} с + отбрасывание {mbq.EffectiveKnockbackDistance(unit):0}", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag(
+                        mbq.KnockbackStunDuration > 1e-4f
+                            ? $"Оглушение {mbq.KnockbackStunDuration:0.##} с + отбрасывание {mbq.EffectiveKnockbackDistance(unit):0}"
+                            : $"Отбрасывание {mbq.EffectiveKnockbackDistance(unit):0} (без оглушения; боулинг)",
+                        CodexTagKind.Neutral));
                     break;
                 case MetalBatW mbw:
                     int mbwShield = mbw.EffectiveShieldLevel(unit);
@@ -600,7 +604,11 @@ namespace Fbt.View
                     int eMaxProps = mbe.EffectiveMaxPropsPerDash(unit);
                     string ePropWord = eMaxProps == 1 ? "1 объекта" : $"{eMaxProps} объектов";
                     node.Tags.Add(new CodexTag($"Таран своих/союзных снарядов и до {ePropWord} · LVL {mbe.EffectiveCombatLevel(unit)}", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag($"Оглушение {mbe.KnockbackStunDuration:0.##} с + отбрасывание {mbe.EffectiveKnockbackDistance(unit):0}", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag(
+                        mbe.KnockbackStunDuration > 1e-4f
+                            ? $"Оглушение {mbe.KnockbackStunDuration:0.##} с + отбрасывание {mbe.EffectiveKnockbackDistance(unit):0}"
+                            : $"Отбрасывание {mbe.EffectiveKnockbackDistance(unit):0} (без оглушения; боулинг)",
+                        CodexTagKind.Neutral));
                     break;
                 case MetalBatF mbf:
                     node.Tags.Add(new CodexTag($"Защита LVL {mbf.EffectiveDeflectLevel(unit)} (пробивается направленными в цель)", CodexTagKind.Synergy));

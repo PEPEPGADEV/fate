@@ -427,31 +427,65 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0.975f, sim.Rounds.OvertimeZoneScale, 0.005f, "Zone radius must shrink continuously rather than in 1 s jumps");
             Assert.AreEqual(RoundState.DefaultZoneRadius * 0.975f, sim.Rounds.ZoneRadius, 6f);
 
-            // 15.0 s (5 s into shrink): -25% -> 900 u; verify hero at 1000 u is now outside shrunk zone and snapshot round-trips!
+            // 15.0 s (5 s into shrink): -25% -> 1050 u; verify snapshot round-trips!
             Run(4.5);
             Assert.AreEqual(0.75f, sim.Rounds.OvertimeZoneScale, 0.005f);
-            Assert.AreEqual(900f, sim.Rounds.ZoneRadius, 6f);
+            Assert.AreEqual(RoundState.DefaultZoneRadius * 0.75f, sim.Rounds.ZoneRadius, 6f);
             var snap = Snapshot(sim);
             var mirror = new Simulation(isAuthority: false);
             Restore(mirror, snap);
             CollectionAssert.AreEqual(snap, Snapshot(mirror));
             Assert.AreEqual(sim.Rounds.ZoneRadius, mirror.Rounds.ZoneRadius, 1e-3f);
 
-            // 25.0 s (15 s into shrink) and 30.0 s: clamped at -75% (25% size = 300 u).
+            // 25.0 s (15 s into shrink) and 30.0 s: clamped at -75% (25% size = 350 u).
             Run(10.0);
             Assert.AreEqual(0.25f, sim.Rounds.OvertimeZoneScale, 1e-4f);
-            Assert.AreEqual(300f, sim.Rounds.ZoneRadius, 0.5f);
+            Assert.AreEqual(RoundState.DefaultZoneRadius * 0.25f, sim.Rounds.ZoneRadius, 0.5f);
             Run(5.0);
             Assert.AreEqual(0.25f, sim.Rounds.OvertimeZoneScale, 1e-4f);
-            Assert.AreEqual(300f, sim.Rounds.ZoneRadius, 0.5f);
+            Assert.AreEqual(RoundState.DefaultZoneRadius * 0.25f, sim.Rounds.ZoneRadius, 0.5f);
 
-            // Hero pushed to 400 u (inside original 1200 u, outside shrunk 300 u) leaves zone -> 1.5 s grace expires -> Team 0 wins!
+            // Hero pushed to 400 u (inside original 1400 u, outside shrunk 350 u) leaves zone -> 1.5 s grace expires -> Team 0 wins!
             zen.Position = new Vector2(400f, 0f);
             Run(1.6);
             Assert.AreEqual(RoundEndReason.TimeoutZone, sim.Rounds.LastEndReason);
             Assert.AreEqual(0, sim.Rounds.LastRoundWinner);
-            sim.Step(); // Next round restores full 1200 u radius.
+            sim.Step(); // Next round restores full 1400 u radius.
             Assert.AreEqual(RoundState.DefaultZoneRadius, sim.Rounds.ZoneRadius, 0.01f);
+        }
+
+        [Test]
+        public void CaptureZone_ScalesBaseRadiusWithTeamSize_3v3_4v4_5v5_AndPreservesAcrossDuel()
+        {
+            Assert.AreEqual(1400f, RoundState.DefaultZoneRadius, 0.01f);
+            Assert.AreEqual(1400f, RoundState.ComputeZoneRadiusForTeamSize(1), 0.01f);
+            Assert.AreEqual(1400f, RoundState.ComputeZoneRadiusForTeamSize(2), 0.01f);
+            Assert.AreEqual(1400f * 1.15f, RoundState.ComputeZoneRadiusForTeamSize(3), 0.01f);
+            Assert.AreEqual(1400f * 1.30f, RoundState.ComputeZoneRadiusForTeamSize(4), 0.01f);
+            Assert.AreEqual(1400f * 1.45f, RoundState.ComputeZoneRadiusForTeamSize(5), 0.01f);
+
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            for (int i = 0; i < 3; i++)
+            {
+                SpawnPair(0, s0 + new Vector2(0f, i * 60f), Loadouts.Ikki, Loadouts.Kiritsugu);
+                SpawnPair(1, s1 + new Vector2(0f, i * 60f), Loadouts.Zenitsu, Loadouts.Rin);
+            }
+            sim.StartMatch(s0, s1, Vector2.Zero);
+            Assert.AreEqual(1400f * 1.15f, sim.Rounds.BaseZoneRadius, 0.01f, "3v3 normal round must widen zone by +15% (1610 u).");
+
+            // Add 4th hero to each team before next round -> 4v4 (+30% = 1820 u).
+            SpawnPair(0, s0 + new Vector2(0f, 240f), Loadouts.Vespa, Loadouts.Ilyasviel);
+            SpawnPair(1, s1 + new Vector2(0f, 240f), Loadouts.LiShuwen, Loadouts.Len);
+            sim.StartRound();
+            Assert.AreEqual(1400f * 1.30f, sim.Rounds.BaseZoneRadius, 0.01f, "4v4 normal round must widen zone by +30% (1820 u).");
+
+            // Duel round overrides to 700 u, then next normal round restores 4v4 scaled radius (1820 u).
+            sim.StartDuelEventRound(showBriefing: false);
+            Assert.AreEqual(DuelState.ZoneRadius, sim.Rounds.BaseZoneRadius, 0.01f);
+            sim.EndRound(0, RoundEndReason.Forced);
+            sim.Step();
+            Assert.AreEqual(1400f * 1.30f, sim.Rounds.BaseZoneRadius, 0.01f);
         }
 
         [Test]

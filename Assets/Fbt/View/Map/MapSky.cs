@@ -28,6 +28,7 @@ namespace Fbt.View
         const float CameraCullMoveThreshSq = 0.35f * 0.35f;
         const float CameraCullSnapMoveSq = 3.0f * 3.0f;
         const float CameraCullAngleThreshDeg = 1.0f;
+        const float CameraCullSnapAngleDeg = 15.0f;
         const float CameraCullFovThreshDeg = 0.5f;
         public static readonly string[] RoundOrder = { "sunset", "night", "dawn", "day" };
 
@@ -191,10 +192,11 @@ namespace Fbt.View
                 {
                     var ct = cam.transform;
                     float moveSq = (ct.position - lastCullCamPos).sqrMagnitude;
-                    if (moveSq >= CameraCullSnapMoveSq)
+                    float angleDeg = Quaternion.Angle(ct.rotation, lastCullCamRot);
+                    if (moveSq >= CameraCullSnapMoveSq || angleDeg >= CameraCullSnapAngleDeg)
                         camSnapped = true;
                     else if (moveSq >= CameraCullMoveThreshSq
-                        || Quaternion.Angle(ct.rotation, lastCullCamRot) >= CameraCullAngleThreshDeg
+                        || angleDeg >= CameraCullAngleThreshDeg
                         || Mathf.Abs(cam.fieldOfView - lastCullCamFov) >= CameraCullFovThreshDeg)
                         camChanged = true;
                 }

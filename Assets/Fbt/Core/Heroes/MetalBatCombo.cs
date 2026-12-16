@@ -57,8 +57,8 @@ namespace Fbt.Core
         public float SlamStunDuration { get; private set; } = 0.28f;
         public float FinalDamageMultiplier { get; private set; } = 1.65f;
         public float FinalStunDuration { get; private set; } = 0.85f;
-        public float FinalKnockbackDistance { get; private set; } = 550f;
-        public float FinalKnockbackDuration { get; private set; } = 0.38f;
+        public float FinalKnockbackDistance { get; private set; } = 380f;
+        public float FinalKnockbackDuration { get; private set; } = 0.30f;
         public float FinalKnockbackHeight { get; private set; } = 150f;
         public float FinisherHoldDuration { get; private set; } = 0.42f;
         public float CameraHoldAfterHit { get; private set; } = 1.15f;
@@ -97,8 +97,8 @@ namespace Fbt.Core
                 SlamStunDuration = Math.Max(0f, Kv1.Float(v, "slam_stun_duration", 0.28f)),
                 FinalDamageMultiplier = Math.Max(0f, Kv1.Float(v, "final_damage_multiplier", 1.65f)),
                 FinalStunDuration = Math.Max(0f, Kv1.Float(v, "final_stun_duration", 0.85f)),
-                FinalKnockbackDistance = Math.Max(0f, Kv1.Float(v, "final_knockback_distance", 550f)),
-                FinalKnockbackDuration = Math.Max(0.05f, Kv1.Float(v, "final_knockback_duration", 0.38f)),
+                FinalKnockbackDistance = Math.Max(0f, Kv1.Float(v, "final_knockback_distance", 380f)),
+                FinalKnockbackDuration = Math.Max(0.05f, Kv1.Float(v, "final_knockback_duration", 0.30f)),
                 FinalKnockbackHeight = Math.Max(0f, Kv1.Float(v, "final_knockback_height", 150f)),
                 FinisherHoldDuration = Math.Max(0.05f, Kv1.Float(v, "finisher_hold_duration", 0.42f)),
                 CameraHoldAfterHit = Math.Max(0.25f, Kv1.Float(v, "camera_hold_after_hit", 1.15f)),

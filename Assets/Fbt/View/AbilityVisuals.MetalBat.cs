@@ -55,7 +55,7 @@ namespace Fbt.View
 
             float maxSpirit = d.MaxSpirit(u);
             float maxMsBonus = unbroken ? d.MaxSpiritMoveSpeed * 1.25f : d.MaxSpiritMoveSpeed;
-            float maxCastBonus = unbroken ? 35f : d.MaxSpiritCastSpeedPct;
+            float maxCastBonus = unbroken ? 20f : d.MaxSpiritCastSpeedPct;
             float strPer10 = d.EffectiveStrengthPer10Spirit(u);
             float maxStrBonus = (maxSpirit / 10f) * strPer10;
 
@@ -92,7 +92,7 @@ namespace Fbt.View
                     : "";
                 desc.TalentPoints("red", "НЕСЛОМЛЕННЫЙ ДУХ", null,
                     $"Предел Духа {DescriptionBlocks.Val(DescriptionBlocks.Num(MetalBatTalents.UnbrokenSpiritMaxSpirit, "0"))}, набор {DescriptionBlocks.Val($"+{Mathf.RoundToInt((MetalBatTalents.UnbrokenSpiritGainScale - 1f) * 100f)}%")}, до {DescriptionBlocks.Guard($"+{Mathf.RoundToInt(MetalBatTalents.UnbrokenSpiritMaxMagicResist * 100f)}%")} маг. сопротивления.",
-                    $"При {DescriptionBlocks.Val("<50% HP")} лечит до {DescriptionBlocks.Guard("49% HP")} ({DescriptionBlocks.Num(MetalBatTalents.UnbrokenHealBasePctPerSec * 100f, "0.#")}%–{DescriptionBlocks.Num((MetalBatTalents.UnbrokenHealBasePctPerSec + MetalBatTalents.UnbrokenHealSpiritPctPerSec) * 100f, "0.#")}% макс. HP/с; предел за раунд: {DescriptionBlocks.Num(MetalBatTalents.UnbrokenHealBaseRoundCapFraction * 100f, "0")}% + {DescriptionBlocks.Num(MetalBatTalents.UnbrokenHealCapFractionPerSpirit * 100f, "0.##")}% за 1 Духа, максимум {DescriptionBlocks.Num(MetalBatTalents.UnbrokenHealMaxRoundCapFraction * 100f, "0")}% — сейчас {DescriptionBlocks.Val($"{DescriptionBlocks.Num(capPct, "0.#")}%")}{liveHeal}).",
+                    $"При {DescriptionBlocks.Val("<50% HP")} лечит до {DescriptionBlocks.Guard("49% HP")} ({DescriptionBlocks.Num(MetalBatTalents.UnbrokenHealBasePctPerSec * 100f, "0.##")}%–{DescriptionBlocks.Num((MetalBatTalents.UnbrokenHealBasePctPerSec + MetalBatTalents.UnbrokenHealSpiritPctPerSec) * 100f, "0.##")}% макс. HP/с; предел за раунд: {DescriptionBlocks.Num(MetalBatTalents.UnbrokenHealBaseRoundCapFraction * 100f, "0.#")}% + {DescriptionBlocks.Num(MetalBatTalents.UnbrokenHealCapFractionPerSpirit * 100f, "0.##")}% за 1 Духа, максимум {DescriptionBlocks.Num(MetalBatTalents.UnbrokenHealMaxRoundCapFraction * 100f, "0")}% — сейчас {DescriptionBlocks.Val($"{DescriptionBlocks.Num(capPct, "0.#")}%")}{liveHeal}).",
                     $"При смертельном уроне {DescriptionBlocks.Muted("(1 раз за раунд)")} остаётся на {DescriptionBlocks.Guard("1 HP")}, пока есть Дух ({DescriptionBlocks.Num(MetalBatTalents.UnbrokenUndyingDrainEarly, "0")}/с первые {DescriptionBlocks.Sec(MetalBatTalents.UnbrokenUndyingEscalationTime, "0")}, затем {DescriptionBlocks.Num(MetalBatTalents.UnbrokenUndyingDrainLate, "0")}/с; гарантированная смерть через {DescriptionBlocks.Sec(MetalBatTalents.UnbrokenUndyingMaxDuration, "0")}, без воскрешения от Часов Данте).");
             }
             if (spiritGrip)
@@ -129,7 +129,7 @@ namespace Fbt.View
             return DescriptionBlocks.Create()
                 .Summary("Направленный в цель апперкот битой, подбрасывающий врага высоко в воздух и сбрасывающий перезарядку «Хоум-рана» (Q) для добивания.")
                 .Stat("Урон", DescriptionBlocks.Damage(MbApDmg(u, hb.DamageMultiplier), $"{DescriptionBlocks.Num(hb.DamageMultiplier, "0.##")} × СИЛ", isPure: false))
-                .Stat("Подбрасывание", $"оглушение в воздухе {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(hb.LaunchDuration))}")
+                .Stat("Подбрасывание", $"обездвиживание в воздухе {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(hb.LaunchDuration))} {DescriptionBlocks.Muted("(без оглушения)")}")
                 .Stat("Сброс Q", $"мгновенно откатывает {DescriptionBlocks.Val("Q")} {DescriptionBlocks.Muted("(+1 заряд при 2 зарядах Q)")}")
                 .Stat("Дальность", DescriptionBlocks.Val(DescriptionBlocks.Num(hb.CastRange, "0")))
                 .Talent(
@@ -169,7 +169,9 @@ namespace Fbt.View
                 .Summary("Горизонтальный взмах битой перед собой, отбрасывающий врагов, отбивающий снаряды и запускающий уличные объекты.")
                 .Stat("Урон", DescriptionBlocks.Damage(MbApDmg(u, dmgMult), $"{DescriptionBlocks.Num(dmgMult, "0.##")} × СИЛ", isPure: false))
                 .Stat("Зона взмаха", $"полукруг {DescriptionBlocks.Val($"{DescriptionBlocks.Num(q.SwingAngle, "0")}°")} · радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(q.SwingRadius, "0"))}")
-                .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(q.KnockbackStunDuration))} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(kb, "0"))} {DescriptionBlocks.Muted("(боулинг)")}")
+                .Stat("Отбрасывание", q.KnockbackStunDuration > 1e-4f
+                    ? $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(q.KnockbackStunDuration))} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(kb, "0"))} {DescriptionBlocks.Muted("(боулинг)")}"
+                    : $"{DescriptionBlocks.Val(DescriptionBlocks.Num(kb, "0"))} {DescriptionBlocks.Muted("(без оглушения · боулинг)")}")
                 .Stat("Боевой Дух", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(q.SpiritOnHit, "0")}")} при попадании по врагу")
                 .Stat("Отбивание", $"все снаряды до {DescriptionBlocks.Guard($"LVL {effLvl + 1}")} {DescriptionBlocks.Muted("· максимум")} {DescriptionBlocks.Val("1")} уличный или подброшенный (W/R) объект");
 
@@ -248,7 +250,7 @@ namespace Fbt.View
                 desc.Stat("Щит в воздухе", $"{DescriptionBlocks.Guard($"LVL {shieldLvl}")} {DescriptionBlocks.Muted("· останавливает вражеские снаряды, рывки и способности")}");
             return desc
                 .Stat("Заряды", chargesVal)
-                .Stat("Отбитый объект", $"снаряд {DescriptionBlocks.Guard($"LVL {battedLvl}")} {DescriptionBlocks.Muted("при ударе Q / E / R · сохраняет урон (0.6–0.75 × СИЛ), оглушение и отбрасывание объекта")}")
+                .Stat("Отбитый объект", $"снаряд {DescriptionBlocks.Guard($"LVL {battedLvl}")} {DescriptionBlocks.Muted("при ударе Q / E / R · сохраняет урон (0.6–0.75 × СИЛ) и отбрасывание объекта")}")
                 .ToString();
         }
 
@@ -279,7 +281,9 @@ namespace Fbt.View
                 .Summary("Стремительный рывок вперёд до препятствия, сбивающий врагов на пути и подбивающий на бегу снаряды и уличные объекты.")
                 .Stat("Урон", DescriptionBlocks.Damage(MbApDmg(u, e.DamageMultiplier), $"{DescriptionBlocks.Num(e.DamageMultiplier, "0.##")} × СИЛ", isPure: false))
                 .Stat("Рывок", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(e.EffectiveDashDistance(u), "0"))} · скорость {DescriptionBlocks.Val(DescriptionBlocks.Num(e.DashSpeed, "0"))} {DescriptionBlocks.Muted("· до стены")}")
-                .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(e.KnockbackStunDuration))} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(kb, "0"))} {DescriptionBlocks.Muted("(боулинг)")}")
+                .Stat("Отбрасывание", e.KnockbackStunDuration > 1e-4f
+                    ? $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(e.KnockbackStunDuration))} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(kb, "0"))} {DescriptionBlocks.Muted("(боулинг)")}"
+                    : $"{DescriptionBlocks.Val(DescriptionBlocks.Num(kb, "0"))} {DescriptionBlocks.Muted("(без оглушения · боулинг)")}")
                 .Stat("Подбивание", $"свои и союзные снаряды · {DescriptionBlocks.Val(propText)} за рывок");
 
             if (MetalBatTalents.HasRecklessCharge(u))
@@ -317,7 +321,7 @@ namespace Fbt.View
                 .Summary("Без остановки движения раскручивает биту вокруг себя, подтягивая врагов внутрь и отражая ненаправленные снаряды.")
                 .Stat("Урон за удар", $"{DescriptionBlocks.Damage(MbApDmg(u, f.TickDamageMultiplier), $"{DescriptionBlocks.Num(f.TickDamageMultiplier, "0.##")} × СИЛ", isPure: false)} {DescriptionBlocks.Muted($"· каждые {DescriptionBlocks.Sec(f.SpinTickInterval)}")}")
                 .Stat("Зона и время", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(dur, "0.#"))} · радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(f.SpinRadius, "0"))} {DescriptionBlocks.Muted($"· подтягивание {DescriptionBlocks.Num(f.PullDistance, "0")}")}")
-                .Stat("Скорость / щит", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(msPct, "0")}%")} скорости передвижения · защита и отражение {DescriptionBlocks.Guard($"LVL {deflectLvl}")} {DescriptionBlocks.Muted("(пробивается способностями, направленными в цель)")}")
+                .Stat("Скорость / щит", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(msPct, "0.#")}%")} скорости передвижения · защита и отражение {DescriptionBlocks.Guard($"LVL {deflectLvl}")} {DescriptionBlocks.Muted("(пробивается способностями, направленными в цель)")}")
                 .Stat("Финальный удар", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(f.FinalStunDuration))} {DescriptionBlocks.Muted("· отбрасывание наружу")} {DescriptionBlocks.Val(DescriptionBlocks.Num(f.FinalKnockbackDistance, "0"))} {DescriptionBlocks.Muted("(боулинг)")}")
                 .Note("Прерывается командой остановки, оглушением или применением Q / E / R / T / G.");
 
@@ -326,7 +330,7 @@ namespace Fbt.View
                 desc.Talent(
                     "yellow",
                     "УРАГАННЫЙ ТОРНАДО",
-                    $"Дополнительно {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(MetalBatTalents.HurricaneTornadoMoveSpeedBonusPct, "0")}%")} к скорости передвижения и невосприимчивость к замедлениям скорости передвижения (не влияет на замедление времени).");
+                    $"Дополнительно {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(MetalBatTalents.HurricaneTornadoMoveSpeedBonusPct, "0.#")}%")} к скорости передвижения и невосприимчивость к замедлениям скорости передвижения (не влияет на замедление времени).");
             }
             return desc.ToString();
         }
@@ -397,7 +401,7 @@ namespace Fbt.View
                 .Summary($"Талант «Несломленный дух»: мгновенная стойка контратаки. При получении вражеского урона от {DescriptionBlocks.Val(DescriptionBlocks.Num(t.CounterMinDamage, "0"))} обрывает атаку, переносит Стальную Биту за спину нападающему и обрушивает заряженный удар, тратя весь Боевой Дух.")
                 .Stat("Условие", $"доступна только при {DescriptionBlocks.Val("<50% HP")} или в состоянии бессмертия")
                 .Stat("Стойка", $"{DescriptionBlocks.Guard(DescriptionBlocks.Sec(t.StanceDuration, "0.#"))} {DescriptionBlocks.Muted($"· порог ≥ {DescriptionBlocks.Num(t.CounterMinDamage, "0")} урона · обрывает рывок и подготовку атакующего, оглушая его на")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(t.ChargeDuration + 0.08f))}")
-                .Stat("Замах удара", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(t.ChargeDuration))} · защита {DescriptionBlocks.Guard($"LVL {defLvl}")} на {DescriptionBlocks.Val("360°")} {DescriptionBlocks.Muted("· иммунитет к развеиваемым оглушениям и отбрасыванию")}")
+                .Stat("Замах удара", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(t.ChargeDuration))} · защита {DescriptionBlocks.Guard($"LVL {defLvl}")} на {DescriptionBlocks.Val("360°")} {DescriptionBlocks.Muted("· иммунитет к отбрасыванию")}")
                 .Stat("Урон удара", $"{DescriptionBlocks.DamageRange(MbApDmg(u, t.MinDamageMultiplier), MbApDmg(u, t.MaxDamageMultiplier), $"{DescriptionBlocks.Num(t.MinDamageMultiplier, "0.#")}–{DescriptionBlocks.Num(t.MaxDamageMultiplier, "0.#")} × СИЛ", isPure: false)} {DescriptionBlocks.Muted($"от недостающего HP · +{DescriptionBlocks.Num(t.SpiritDamagePctPerPoint, "0.##")}% за 1 Духа")}");
 
             if (u != null)

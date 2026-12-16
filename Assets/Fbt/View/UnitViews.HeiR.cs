@@ -887,10 +887,24 @@ namespace Fbt.View
             }
         }
 
+        const int MaxPooledFakeCorpses = 4;
+        static readonly int IdHeiCorpseBaseColor = Shader.PropertyToID("_BaseColor");
+        static readonly int IdHeiCorpseColor = Shader.PropertyToID("_Color");
+        static readonly Color HeiFakeCorpseFriendlyTint = new Color(0.55f, 0.78f, 0.95f, 1f);
+
         sealed class HeiFakeCorpse
         {
+            public GameObject ModelPrefab;
             public GameObject Root;
             public Animation Anim;
+            public Bodygroups Bodygroups;
+            public Renderer[] Renderers;
+            public bool[] DefaultRendererEnabled;
+            public ShadowCastingMode[] DefaultShadowModes;
+            public bool[] DefaultReceiveShadows;
+            public MaterialPropertyBlock TintBlock;
+            public string DeathClip;
+            public Vector3 DefaultLocalScale;
             public int OwnerUnitId;
             public Vector3 Position;
             public float Elapsed;
@@ -899,13 +913,92 @@ namespace Fbt.View
         }
 
         readonly List<HeiFakeCorpse> heiFakeCorpses = new List<HeiFakeCorpse>(4);
+        readonly List<HeiFakeCorpse> heiFakeCorpsePool = new List<HeiFakeCorpse>(MaxPooledFakeCorpses);
+
+        HeiFakeCorpse AcquireHeiFakeCorpse(GameObject modelPrefab, Vector3 pos, Quaternion rot)
+        {
+            for (int i = heiFakeCorpsePool.Count - 1; i >= 0; i--)
+            {
+                var c = heiFakeCorpsePool[i];
+                if (c == null || c.Root == null)
+                {
+                    heiFakeCorpsePool.RemoveAt(i);
+                    continue;
+                }
+                if (c.ModelPrefab != modelPrefab) continue;
+                heiFakeCorpsePool.RemoveAt(i);
+                return c;
+            }
+
+            var clone = Instantiate(modelPrefab, pos, rot, transform);
+            clone.name = "HeiFakeCorpse";
+
+            var colliders = clone.GetComponentsInChildren<Collider>(includeInactive: true);
+            for (int i = 0; i < colliders.Length; i++) colliders[i].enabled = false;
+            var audios = clone.GetComponentsInChildren<AudioSource>(includeInactive: true);
+            for (int i = 0; i < audios.Length; i++) audios[i].enabled = false;
+
+            var rends = clone.GetComponentsInChildren<Renderer>(includeInactive: true);
+            var defaultEnabled = new bool[rends.Length];
+            var defaultShadows = new ShadowCastingMode[rends.Length];
+            var defaultReceive = new bool[rends.Length];
+            for (int i = 0; i < rends.Length; i++)
+            {
+                if (rends[i] == null) continue;
+                defaultEnabled[i] = rends[i].enabled;
+                defaultShadows[i] = rends[i].shadowCastingMode;
+                defaultReceive[i] = rends[i].receiveShadows;
+            }
+
+            var anim = clone.GetComponentInChildren<Animation>();
+            Bodygroups bg = null;
+            string deathClip = null;
+            if (anim != null)
+            {
+                bg = anim.gameObject.GetComponent<Bodygroups>() ?? anim.gameObject.AddComponent<Bodygroups>();
+                bg.Init(rends);
+                deathClip = ResolveClip(anim, "death");
+            }
+
+            return new HeiFakeCorpse
+            {
+                ModelPrefab = modelPrefab,
+                Root = clone,
+                Anim = anim,
+                Bodygroups = bg,
+                Renderers = rends,
+                DefaultRendererEnabled = defaultEnabled,
+                DefaultShadowModes = defaultShadows,
+                DefaultReceiveShadows = defaultReceive,
+                TintBlock = new MaterialPropertyBlock(),
+                DeathClip = deathClip,
+                DefaultLocalScale = clone.transform.localScale,
+            };
+        }
+
+        void ReleaseHeiFakeCorpse(HeiFakeCorpse c)
+        {
+            if (c == null || c.Root == null) return;
+            if (c.Anim != null) c.Anim.Stop();
+            if (heiFakeCorpsePool.Count < MaxPooledFakeCorpses)
+            {
+                c.Root.SetActive(false);
+                heiFakeCorpsePool.Add(c);
+            }
+            else
+            {
+                Destroy(c.Root);
+            }
+        }
 
         void ClearHeiFakeCorpses()
         {
             heiShadowHasteGhosts.Clear();
             for (int i = 0; i < heiFakeCorpses.Count; i++)
-                if (heiFakeCorpses[i].Root != null) Destroy(heiFakeCorpses[i].Root);
+                ReleaseHeiFakeCorpse(heiFakeCorpses[i]);
             heiFakeCorpses.Clear();
+            for (int i = heiFakeCorpsePool.Count - 1; i >= 0; i--)
+                if (heiFakeCorpsePool[i]?.Root == null) heiFakeCorpsePool.RemoveAt(i);
         }
 
         void HandleHeiDCue(HeiLoadoutView hv, Entry e, Unit unit, HeiD d, in SimEvent ev, bool own, bool hidden)
@@ -940,52 +1033,63 @@ namespace Fbt.View
         void SpawnHeiFakeCorpse(Entry e, Unit unit, Vector3 pos, Quaternion rot, bool friendlyViewer, float maxDuration)
         {
             if (e?.ModelPrefab == null) return;
-            var clone = Instantiate(e.ModelPrefab, pos, rot, transform);
-            clone.name = $"HeiFakeCorpse_{unit.Id}";
+            var c = AcquireHeiFakeCorpse(e.ModelPrefab, pos, rot);
+            c.Root.transform.SetPositionAndRotation(pos, rot);
+            c.Root.transform.localScale = c.DefaultLocalScale;
+            if (!c.Root.activeSelf) c.Root.SetActive(true);
 
-            var colliders = clone.GetComponentsInChildren<Collider>(includeInactive: true);
-            for (int i = 0; i < colliders.Length; i++) colliders[i].enabled = false;
-            var audios = clone.GetComponentsInChildren<AudioSource>(includeInactive: true);
-            for (int i = 0; i < audios.Length; i++) audios[i].enabled = false;
-
-            var rends = clone.GetComponentsInChildren<Renderer>(includeInactive: true);
-            var anim = clone.GetComponentInChildren<Animation>();
-            if (anim != null)
+            if (c.Bodygroups != null)
             {
-                var bg = anim.gameObject.GetComponent<Bodygroups>() ?? anim.gameObject.AddComponent<Bodygroups>();
-                bg.Init(rends);
-                anim.enabled = true;
-                string deathClip = ResolveClip(anim, "death");
-                if (deathClip != null && anim[deathClip] is AnimationState st)
+                c.Bodygroups.ResetToDefaults(c.Renderers);
+            }
+            else if (c.Renderers != null)
+            {
+                for (int i = 0; i < c.Renderers.Length; i++)
+                    if (c.Renderers[i] != null) c.Renderers[i].enabled = c.DefaultRendererEnabled[i];
+            }
+
+            if (c.Renderers != null)
+            {
+                if (friendlyViewer)
+                {
+                    // Subtle cool tint for Hei & allies so their team can distinguish the decoy corpse from a real death.
+                    c.TintBlock.Clear();
+                    c.TintBlock.SetColor(IdHeiCorpseBaseColor, HeiFakeCorpseFriendlyTint);
+                    c.TintBlock.SetColor(IdHeiCorpseColor, HeiFakeCorpseFriendlyTint);
+                }
+                for (int i = 0; i < c.Renderers.Length; i++)
+                {
+                    var r = c.Renderers[i];
+                    if (r == null) continue;
+                    r.shadowCastingMode = c.DefaultShadowModes[i];
+                    r.receiveShadows = c.DefaultReceiveShadows[i];
+                    r.SetPropertyBlock(friendlyViewer ? c.TintBlock : null);
+                }
+            }
+
+            if (c.Anim != null)
+            {
+                c.Anim.Stop();
+                c.Anim.enabled = true;
+                if (c.DeathClip != null && c.Anim[c.DeathClip] is AnimationState st)
                 {
                     st.wrapMode = WrapMode.ClampForever;
                     st.time = 0f;
                     st.speed = Mathf.Max(0.1f, unit.TimeScale);
-                    bg.ApplyAt(st.clip, 0f);
-                    anim.Play(deathClip, PlayMode.StopAll);
+                    st.weight = 1f;
+                    st.enabled = true;
+                    c.Bodygroups?.ApplyAt(st.clip, 0f);
+                    c.Anim.Play(c.DeathClip, PlayMode.StopAll);
+                    c.Anim.Sample();
                 }
             }
 
-            if (friendlyViewer)
-            {
-                // Subtle cool tint for Hei & allies so their team can distinguish the decoy corpse from a real death.
-                var mpb = new MaterialPropertyBlock();
-                mpb.SetColor("_BaseColor", new Color(0.55f, 0.78f, 0.95f, 1f));
-                mpb.SetColor("_Color", new Color(0.55f, 0.78f, 0.95f, 1f));
-                for (int i = 0; i < rends.Length; i++)
-                    if (rends[i] != null) rends[i].SetPropertyBlock(mpb);
-            }
-
-            heiFakeCorpses.Add(new HeiFakeCorpse
-            {
-                Root = clone,
-                Anim = anim,
-                OwnerUnitId = unit.Id,
-                Position = pos,
-                Elapsed = 0f,
-                MaxDuration = Mathf.Max(1.2f, maxDuration),
-                FriendlyViewer = friendlyViewer,
-            });
+            c.OwnerUnitId = unit.Id;
+            c.Position = pos;
+            c.Elapsed = 0f;
+            c.MaxDuration = Mathf.Max(1.2f, maxDuration);
+            c.FriendlyViewer = friendlyViewer;
+            heiFakeCorpses.Add(c);
         }
 
         void StepHeiFakeCorpses(bool worldPaused)
@@ -1023,7 +1127,7 @@ namespace Fbt.View
                                 intensity: 0.68f);
                         }
                     }
-                    Destroy(c.Root);
+                    ReleaseHeiFakeCorpse(c);
                     heiFakeCorpses.RemoveAt(i);
                 }
             }

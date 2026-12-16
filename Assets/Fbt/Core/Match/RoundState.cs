@@ -36,7 +36,16 @@ namespace Fbt.Core
         public const int RoundGold = 2500;
         public const int RoundWinTarget = 12;
         public const float DefeatConfirmDuration = 7f;
-        public const float DefaultZoneRadius = 1200f;
+        public const float DefaultZoneRadius = 1400f;
+        /// <summary>Extra capture-zone radius fraction per player per team beyond 2v2 (+15% in 3v3, +30% in 4v4, +45% in 5v5, etc.).</summary>
+        public const float ZoneRadiusScalePerExtraPlayer = 0.15f;
+
+        /// <summary>Computes normal-round capture-zone radius for a match whose largest team has <paramref name="maxTeamHeroes"/> heroes.</summary>
+        public static float ComputeZoneRadiusForTeamSize(int maxTeamHeroes)
+        {
+            int extra = Math.Max(0, maxTeamHeroes - 2);
+            return DefaultZoneRadius * (1f + ZoneRadiusScalePerExtraPlayer * extra);
+        }
         /// <summary>Maximum vertical height (game units) at which a combo-protected hero still counts inside the capture zone (excludes sky-flying combos only).</summary>
         public const float ZoneMaxHeight = 500f;
         public const float ZoneCaptureTime = 20f;

@@ -7,10 +7,10 @@ namespace Fbt.Core
 {
     /// <summary>
     /// Metal Bat E (metal_bat_e — Alley-Oop Charge):
-    /// 0.24 s cast (accelerated by Fighting Spirit), 9.0 s CD, LVL 2 dash (900 u, +200 u w/ White 4 Reckless Charge,
+    /// 0.24 s cast (accelerated by Fighting Spirit), 11.25 s CD, LVL 2 dash (900 u, +200 u w/ White 4 Reckless Charge,
     /// 2200 u/s, Stop on wall). Rams/bats own &amp; allied projectiles (at most once per projectile per dash) and at most 1
-    /// street/airborne object (2 w/ Red 2 Technicality) TOTAL across the entire dash, deals 1.45 × STR + brief hitstun +
-    /// 480 u (+100 u w/ Tempered Bat) bowling knockback (aimed toward clicked point with Pro Athlete). With Reckless Charge,
+    /// street/airborne object (2 w/ Red 2 Technicality) TOTAL across the entire dash, deals 1.45 × STR +
+    /// 320 u (+70 u w/ Tempered Bat) bowling knockback without direct hitstun (aimed toward clicked point with Pro Athlete). With Reckless Charge,
     /// grants a 10% MaxHP barrier for 2.5 s on enemy hero hit or object launch during E.
     /// </summary>
     public sealed class MetalBatE : Ability
@@ -28,9 +28,9 @@ namespace Fbt.Core
         public float HitRadius { get; private set; } = 125f;
         public float CollisionRadius { get; private set; } = 105f;
         public float DamageMultiplier { get; private set; } = 1.09f;
-        public float KnockbackDistance { get; private set; } = 480f;
-        public float KnockbackDuration { get; private set; } = 0.36f;
-        public float KnockbackStunDuration { get; private set; } = 0.25f;
+        public float KnockbackDistance { get; private set; } = 320f;
+        public float KnockbackDuration { get; private set; } = 0.28f;
+        public float KnockbackStunDuration { get; private set; } = 0f;
         public float RamBatRadius { get; private set; } = 120f;
         public float RamBatAngle { get; private set; } = 140f;
 
@@ -48,15 +48,15 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
                 CastTime = Kv1.Float(v, "custom_cast_time", 0.24f),
-                Cooldown = Kv1.Float(v, "custom_cooldown", 9.0f),
+                Cooldown = Kv1.Float(v, "custom_cooldown", 11.25f),
                 DashDistance = Math.Max(100f, Kv1.Float(v, "dash_distance", 900f)),
                 DashSpeed = Math.Max(200f, Kv1.Float(v, "dash_speed", 2200f)),
                 HitRadius = Math.Max(20f, Kv1.Float(v, "hit_radius", 125f)),
                 CollisionRadius = Math.Max(20f, Kv1.Float(v, "collision_radius", 105f)),
                 DamageMultiplier = Kv1.Float(v, "damage_multiplier", 1.09f),
-                KnockbackDistance = Math.Max(0f, Kv1.Float(v, "knockback_distance", 480f)),
-                KnockbackDuration = Math.Max(0.05f, Kv1.Float(v, "knockback_duration", 0.36f)),
-                KnockbackStunDuration = Math.Max(0f, Kv1.Float(v, "knockback_stun_duration", 0.25f)),
+                KnockbackDistance = Math.Max(0f, Kv1.Float(v, "knockback_distance", 320f)),
+                KnockbackDuration = Math.Max(0.05f, Kv1.Float(v, "knockback_duration", 0.28f)),
+                KnockbackStunDuration = Math.Max(0f, Kv1.Float(v, "knockback_stun_duration", 0f)),
                 RamBatRadius = Math.Max(30f, Kv1.Float(v, "ram_bat_radius", 120f)),
                 RamBatAngle = Math.Clamp(Kv1.Float(v, "ram_bat_angle", 140f), 30f, 360f),
             };

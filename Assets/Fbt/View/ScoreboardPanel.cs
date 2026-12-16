@@ -558,6 +558,7 @@ namespace Fbt.View
         {
             while (killRows.Count >= MaxKillRows) { killFeedRoot.Remove(killRows[0].Root); killRows.RemoveAt(0); }
             var row = Row();
+            row.usageHints |= UsageHints.DynamicColor;
             Pad(row, 4f, 8f);
             row.style.marginBottom = 4f;
             row.style.backgroundColor = new Color(0.06f, 0.08f, 0.12f, 0.90f);
@@ -590,6 +591,7 @@ namespace Fbt.View
         {
             while (killRows.Count >= MaxKillRows) { killFeedRoot.Remove(killRows[0].Root); killRows.RemoveAt(0); }
             var row = Row();
+            row.usageHints |= UsageHints.DynamicColor;
             Pad(row, 4f, 8f);
             row.style.marginBottom = 4f;
             row.style.backgroundColor = new Color(0.06f, 0.08f, 0.12f, 0.90f);

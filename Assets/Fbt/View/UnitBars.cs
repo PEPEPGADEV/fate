@@ -82,6 +82,7 @@ namespace Fbt.View
             public int ShownHp = -1;
             public int ShownBarrier = -1;
             public int ShownWardSec = -1;
+            public int ShownStrashilkaTenths = -1;
             public float ShownMaxHp = -1f;
             public float DamageTrail = 1f;
             public float PeakStun;
@@ -151,7 +152,7 @@ namespace Fbt.View
                 combatTextContainer.pickingMode = PickingMode.Ignore;
                 for (int i = 0; i < MaxPopups; i++)
                 {
-                    var anchor = new VisualElement { pickingMode = PickingMode.Ignore };
+                    var anchor = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicTransform };
                     anchor.style.position = Position.Absolute;
                     anchor.style.left = 0f;
                     anchor.style.top = 0f;
@@ -299,9 +300,13 @@ namespace Fbt.View
 
         internal static bool ShouldShowUnit(Unit unit, Simulation world = null, int viewerTeam = -1) =>
             unit != null && unit.IsAlive
-            && (unit.IsTargetable || unit.Kind == UnitKind.Ward || IsGroundedSquash(unit))
+            && (unit.IsTargetable || unit.Kind == UnitKind.Ward || IsGroundedSquash(unit) || IsArmedStrashilkaMine(unit))
             && !unit.IsProtected
             && (!unit.IsCamouflaged || (world != null && viewerTeam >= 0 && (unit.Team == viewerTeam || !world.IsCamouflagedFrom(unit, viewerTeam))));
+
+        static bool IsArmedStrashilkaMine(Unit unit) =>
+            unit != null && unit.Loadout == Loadouts.StrashilkaMine
+            && StrashilkaMineAbility.Of(unit)?.Stage == StrashilkaMineStage.Armed;
 
         static bool IsGroundedSquash(Unit unit)
         {
@@ -325,6 +330,7 @@ namespace Fbt.View
             bar.ShownFraction = -1f;
             bar.ShownBarrier = -1;
             bar.ShownWardSec = -1;
+            bar.ShownStrashilkaTenths = -1;
             bar.PeakStun = 0f;
             bar.ShownStunFraction = -1f;
             bar.TremorPill.Reset();
@@ -399,7 +405,8 @@ namespace Fbt.View
             }
 
             bool isSquash = unit.Loadout == Loadouts.Squash;
-            int kindStyle = isSquash ? 3 : unit.Kind == UnitKind.Ward ? 2 : unit.Kind == UnitKind.Master ? 1 : 0;
+            bool isStrashilkaMine = unit.Loadout == Loadouts.StrashilkaMine;
+            int kindStyle = (isSquash || isStrashilkaMine) ? 3 : unit.Kind == UnitKind.Ward ? 2 : unit.Kind == UnitKind.Master ? 1 : 0;
             if (bar.KindStyle != kindStyle)
             {
                 bar.KindStyle = kindStyle;
@@ -662,6 +669,8 @@ namespace Fbt.View
                 return "";
             if (unit.Loadout == Loadouts.Squash)
                 return SquashAbility.Of(unit)?.IsBigBob == true ? "БОЛЬШОЙ БОБ" : "КАБАЧОК";
+            if (unit.Loadout == Loadouts.StrashilkaMine)
+                return StrashilkaMineAbility.Of(unit)?.HasSquashPayload == true ? "СТРАШИЛКА+" : "СТРАШИЛКА";
             if (unit.Kind == UnitKind.Summon)
                 return "";
             string loadout = unit.Loadout == Loadouts.HeroDecoy
@@ -693,20 +702,25 @@ namespace Fbt.View
 
             bool isWard = unit.Kind == UnitKind.Ward;
             bool isSquash = unit.Loadout == Loadouts.Squash;
+            bool isStrashilkaMine = unit.Loadout == Loadouts.StrashilkaMine;
+            bool isNoHpDeployable = isSquash || isStrashilkaMine;
             var hpPool = sim != null ? sim.HealthPoolUnit(unit) : unit;
             float barrierVal = hpPool != null ? hpPool.Barrier : unit.Barrier;
             float maxHealth = hpPool != null ? hpPool.MaxHealth : unit.MaxHealth;
-            bool hideEnemyHp = isEnemy && !isWard && !isSquash && unit.HidesHealthFromEnemies;
+            bool hideEnemyHp = isEnemy && !isWard && !isNoHpDeployable && unit.HidesHealthFromEnemies;
             WardModifier wardMod = isWard && !isEnemy ? WardModifier.Of(unit) : null;
             SquashAbility squashMod = isSquash && !isEnemy ? SquashAbility.Of(unit) : null;
+            StrashilkaMineAbility strashilkaMod = isStrashilkaMine ? StrashilkaMineAbility.Of(unit) : null;
             float timerRemaining = wardMod != null ? wardMod.Remaining
                 : (squashMod != null && !squashMod.IsBigBob && squashMod.Stage == SquashStage.Armed ? squashMod.LifetimeRemaining : 0f);
             bool showWardTimer = timerRemaining > 0f;
-            bool showHpLabel = !isWard && !isSquash && !hideEnemyHp && showNumbers;
-            bool showRightLabel = showWardTimer || hideEnemyHp || showHpLabel;
+            bool showStrashilkaCharge = strashilkaMod != null && strashilkaMod.Stage == StrashilkaMineStage.Armed;
+            bool showHpLabel = !isWard && !isNoHpDeployable && !hideEnemyHp && showNumbers;
+            bool showRightLabel = showWardTimer || showStrashilkaCharge || hideEnemyHp || showHpLabel;
             SetDisplay(bar.HpText, showRightLabel ? DisplayStyle.Flex : DisplayStyle.None);
             if (showWardTimer)
             {
+                bar.ShownStrashilkaTenths = -1;
                 int sec = Mathf.Max(0, Mathf.CeilToInt(timerRemaining));
                 if (sec != bar.ShownWardSec)
                 {
@@ -715,9 +729,21 @@ namespace Fbt.View
                     bar.HpText.text = $"{sec / 60}:{sec % 60:00}";
                 }
             }
+            else if (showStrashilkaCharge)
+            {
+                bar.ShownWardSec = -1;
+                int tenths = Mathf.RoundToInt(strashilkaMod.CurrentStunDuration * 10f);
+                if (tenths != bar.ShownStrashilkaTenths)
+                {
+                    bar.ShownStrashilkaTenths = tenths;
+                    bar.ShownHp = -1;
+                    bar.HpText.text = $"{tenths / 10}.{tenths % 10} с";
+                }
+            }
             else if (hideEnemyHp)
             {
                 bar.ShownWardSec = -1;
+                bar.ShownStrashilkaTenths = -1;
                 if (bar.ShownHp != -2)
                 {
                     bar.ShownHp = -2;
@@ -729,6 +755,7 @@ namespace Fbt.View
             else if (showHpLabel)
             {
                 bar.ShownWardSec = -1;
+                bar.ShownStrashilkaTenths = -1;
                 int barrier = Mathf.CeilToInt(barrierVal);
                 int hp = Mathf.CeilToInt(unit.Health);
                 bool infiniteHp = sim != null && sim.Dummy.IsInfiniteHpTarget(sim, hpPool);
@@ -745,9 +772,10 @@ namespace Fbt.View
             else
             {
                 bar.ShownWardSec = -1;
+                bar.ShownStrashilkaTenths = -1;
             }
             SetDisplay(bar.HeaderRow, hasName || showRightLabel ? DisplayStyle.Flex : DisplayStyle.None);
-            if (isSquash) return;
+            if (isNoHpDeployable) return;
             if (hideEnemyHp)
             {
                 if (!Mathf.Approximately(bar.ShownMaxHp, 0f))
@@ -820,6 +848,15 @@ namespace Fbt.View
                     float maxLife = sq.LifetimeDuration > 0f ? sq.LifetimeDuration : ItemCatalog.SquashLifetime;
                     subFrac = Mathf.Clamp01(sq.LifetimeRemaining / Mathf.Max(0.1f, maxLife));
                     subStyle = 4;
+                }
+            }
+            else if (unit.Loadout == Loadouts.StrashilkaMine)
+            {
+                if (StrashilkaMineAbility.Of(unit) is StrashilkaMineAbility sm && sm.Stage == StrashilkaMineStage.Armed)
+                {
+                    float ramp = ItemCatalog.StrashilkaRampDuration;
+                    subFrac = ramp > 1e-4f ? Mathf.Clamp01(sm.ArmedElapsed / ramp) : 1f;
+                    subStyle = subFrac >= 0.999f ? 3 : 2;
                 }
             }
             else if (unit.Casting != null)
@@ -1035,7 +1072,7 @@ namespace Fbt.View
 
         Bar CreateBar()
         {
-            var anchor = new VisualElement { pickingMode = PickingMode.Ignore };
+            var anchor = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.GroupTransform };
             anchor.style.position = Position.Absolute;
             anchor.style.left = 0f;
             anchor.style.top = 0f;

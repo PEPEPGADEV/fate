@@ -474,7 +474,7 @@ namespace Fbt.View
         void Awake() => EnsureInitialized();
         void OnEnable() => EnsureInitialized();
 
-        void EnsureInitialized()
+        internal void EnsureInitialized()
         {
             instance = this;
             if (spritecardShader == null) spritecardShader = Shader.Find("Fbt/ParticleSpritecard");
@@ -498,6 +498,7 @@ namespace Fbt.View
         {
             DisposeWorkers();
             workersDone?.Dispose();
+            DisposeGpuWarmup();
             DisposeWc3();
             DisposeProjected();
             modelDrawer?.Dispose();

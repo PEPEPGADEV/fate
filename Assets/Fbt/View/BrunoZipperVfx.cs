@@ -195,6 +195,10 @@ namespace Fbt.View
                 sharedMetalMat = new Material(metalSh) { name = "BrunoZipperMetalMat", hideFlags = HideFlags.DontSave };
                 sharedMetalMat.renderQueue = 3022;
             }
+            VfxPlayer.EnqueueMaterialWarmup(sharedVoidMat);
+            VfxPlayer.EnqueueMaterialWarmup(sharedTapeMat);
+            VfxPlayer.EnqueueMaterialWarmup(sharedSparkMat);
+            VfxPlayer.EnqueueMaterialWarmup(sharedMetalMat);
             return true;
         }
 

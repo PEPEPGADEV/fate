@@ -155,8 +155,7 @@ namespace Fbt.View
             if (billyFpRangeRoot == null)
             {
                 billyFpRangeRoot = new GameObject("BillyFpRangeRing");
-                var shader = Shader.Find("Sprites/Default");
-                billyFpRangeMat = shader != null ? new Material(shader) { name = "BillyFpRangeRingMat" } : null;
+                EnsureBillyFpRangeMat();
                 billyFpRangeLine = CreateBeaconLine(billyFpRangeRoot.transform, "RangeCircle", billyFpRangeMat, 0.075f, loop: true);
             }
             if (!billyFpRangeRoot.activeSelf) billyFpRangeRoot.SetActive(true);
@@ -194,6 +193,22 @@ namespace Fbt.View
             if (Application.isPlaying) Destroy(mesh);
             else DestroyImmediate(mesh);
             mesh = null;
+        }
+
+        Material EnsureBillyFpRangeMat()
+        {
+            if (billyFpRangeMat != null) return billyFpRangeMat;
+            var shader = Shader.Find("Sprites/Default");
+            if (shader == null) return null;
+            billyFpRangeMat = new Material(shader) { name = "BillyFpRangeRingMat" };
+            VfxPlayer.EnqueueMaterialWarmup(billyFpRangeMat);
+            return billyFpRangeMat;
+        }
+
+        internal void PrewarmBillyGunMeshes()
+        {
+            if (billyModel != null) EnsureBillyGunMeshes();
+            EnsureBillyFpRangeMat();
         }
 
         BillyGunMeshCache EnsureBillyGunMeshes()

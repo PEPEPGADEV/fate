@@ -71,7 +71,7 @@ Code lives under `Assets/Fbt`, one folder and `.asmdef` per assembly.
   transitions, and pure-offline Polygon sandbox (`GameNet.StartQuickPlay` / `GameNet.IsSoloSandbox`,
   zero sockets).
 - **Broadcasts**: reliable lobby/draft/shop & `DeathRecapBroadcast` (`LobbyStateBroadcast`,
-  `MatchActionBroadcast`); unreliable `InputBroadcast` (redundant resend window) and 60 Hz LZ4-compressed
+  `MatchActionBroadcast`); unreliable `InputBroadcast` (redundant resend window) and 30 Hz LZ4-compressed
   `SnapshotBroadcast` (ArraySegment chunks, `SnapshotCompressor.TryDecompressInto`,
   `SnapshotChunks`, `SnapshotAssembler`, `1100` B VPN-safe chunk MTU).
   Details: `docs/API_INDEX.md`, `.agents/rules/net.md`.

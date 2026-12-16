@@ -184,13 +184,8 @@ namespace Fbt.View
             "Zenitsu/harpystorm_transfer_03", "Zenitsu/harpystorm_transfer_04",
         };
 
-        void PrewarmZenitsuCombo()
+        void PrewarmZenitsuComboAudioAndVoices()
         {
-            VfxPlayer.Precache("particles/main/heroes/zenitsu/zenitsu_g/zenitsu_lighting_strike.vpcf", 14);
-            VfxPlayer.Precache("particles/main/heroes/zenitsu/zenitsu_f/zenitsu_strike.vpcf", 4);
-            VfxPlayer.Precache("particles/main/heroes/zenitsu/zenitsu_f/impact_circle_version/zenitsu_strike_impact.vpcf", 4);
-            VfxPlayer.Precache("particles/main/heroes/zenitsu/zenitsu_g/zen_blinkv2.vpcf", 4);
-            VfxPlayer.Precache("particles/main/heroes/zenitsu/zenitsu_d/zenitsu_burst_futurework.vpcf", 4);
             string[] clips =
             {
                 "Zenitsu/harpystorm_transfer_01", "Zenitsu/harpystorm_transfer_02",

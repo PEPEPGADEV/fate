@@ -390,8 +390,22 @@ namespace Fbt.View
             sliderTr.SetPositionAndRotation(pullPos, Quaternion.LookRotation(pullFwd, nrm));
         }
 
+        internal static void PrewarmAssets() => PrewarmAssets(null);
+
+        internal static void PrewarmAssets(GameObject standPrefab)
+        {
+            EnsureSharedArmAssets();
+            VfxPlayer.EnqueueMaterialWarmup(cachedCutCapMat);
+            if (standPrefab != null)
+            {
+                EnsureDetachedArmFromStand(standPrefab.transform);
+                VfxPlayer.EnqueueMaterialWarmup(cachedDetachedArmMat);
+            }
+        }
+
         static void EnsureSharedArmAssets()
         {
+            BrunoZipperVfx.EnsureSharedAssets();
             if (cachedZipperCuffMesh == null)
                 cachedZipperCuffMesh = BuildZipperCollarRingMesh(radius: 0.072f, teethCount: 16);
             if (cachedCutCapMesh == null)
@@ -441,6 +455,19 @@ namespace Fbt.View
                         bakeSmr.enabled = true;
                         bakeSmr.updateWhenOffscreen = true;
                         punchClip.SampleAnimation(tAnim != null ? tAnim.gameObject : temp, punchClip.length * 0.45f);
+                    }
+                }
+                else if (!standRoot.gameObject.scene.IsValid())
+                {
+                    temp = UnityEngine.Object.Instantiate(standRoot.gameObject);
+                    temp.hideFlags = HideFlags.HideAndDontSave;
+                    temp.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                    temp.transform.localScale = Vector3.one;
+                    bakeSmr = FindStandRightArmRenderer(temp.transform) ?? temp.GetComponentInChildren<SkinnedMeshRenderer>(true);
+                    if (bakeSmr != null)
+                    {
+                        bakeSmr.enabled = true;
+                        bakeSmr.updateWhenOffscreen = true;
                     }
                 }
 

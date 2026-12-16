@@ -50,6 +50,7 @@ namespace Fbt.View
             if (shader == null) shader = Shader.Find("Fbt/SelectionRing");
             if (shader == null) shader = Shader.Find("Universal Render Pipeline/Unlit");
             selectionRingMaterial = new Material(shader) { name = "SelectionRing" };
+            VfxPlayer.EnqueueMaterialWarmup(selectionRingMaterial);
             return selectionRingMaterial;
         }
 
@@ -130,7 +131,11 @@ namespace Fbt.View
                 && ((ik.BoostDashSword != null && ik.BoostDashSword.IsAlive)
                     || (ik.IkkiFCastHand != null && ik.IkkiFCastHand.IsAlive)
                     || (ik.IkkiBoostLeftHand != null && ik.IkkiBoostLeftHand.IsAlive)
-                    || (ik.IkkiBoostRightHand != null && ik.IkkiBoostRightHand.IsAlive)))
+                    || (ik.IkkiBoostRightHand != null && ik.IkkiBoostRightHand.IsAlive)
+                    || (ik.IkkiSwordRibbon != null && ik.IkkiSwordRibbon.Emitting)))
+                return true;
+            if (e.LoadoutView is VespaLoadoutView vv
+                && vv.HwandoBladeRibbon != null && vv.HwandoBladeRibbon.Emitting)
                 return true;
             for (int i = 0; i < timedEffects.Count; i++)
             {
@@ -172,6 +177,7 @@ namespace Fbt.View
             if (source.HasProperty("_BaseColor")) m.SetColor("_BaseColor", source.GetColor("_BaseColor"));
             if (source.HasProperty("_Cull")) m.SetFloat("_Cull", source.GetFloat("_Cull"));
             m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            VfxPlayer.EnqueueMaterialWarmup(m);
             return heroTranslucentMaterials[source] = m;
         }
 
@@ -588,39 +594,6 @@ namespace Fbt.View
             HideAllIkkiAfterimages();
         }
 
-        static readonly HashSet<string> prewarmedAudioFolders = new HashSet<string>(System.StringComparer.Ordinal);
-        static readonly List<AudioClip> prewarmedAudioClips = new List<AudioClip>(256);
-
-        static string AudioFolderForLoadout(string loadout) => loadout switch
-        {
-            Loadouts.Ikki => "Ikki",
-            Loadouts.Zenitsu => "Zenitsu",
-            Loadouts.Vespa => "Vespa",
-            Loadouts.LiShuwen => "LiShuwen",
-            Loadouts.LeiHeng => "LeiHeng",
-            Loadouts.MetalBat => "MetalBat",
-            Loadouts.Hei => "Hei",
-            Loadouts.Billy => "Billy",
-            Loadouts.Ricardo => "Ricardo",
-            Loadouts.Bruno or Loadouts.BrunoStand => "Bruno",
-            Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.HeraclesSummon => "Masters",
-            _ => null,
-        };
-
-        static void PrewarmAudioFolder(string folder)
-        {
-            if (string.IsNullOrEmpty(folder) || !prewarmedAudioFolders.Add(folder)) return;
-            var clips = Resources.LoadAll<AudioClip>("Audio/" + folder);
-            if (clips == null) return;
-            for (int i = 0; i < clips.Length; i++)
-            {
-                var clip = clips[i];
-                if (clip == null || clip.loadType == AudioClipLoadType.Streaming) continue;
-                if (clip.loadState == AudioDataLoadState.Unloaded) clip.LoadAudioData();
-                prewarmedAudioClips.Add(clip);
-            }
-        }
-
         Entry Create(int id, string loadout, GameObject modelPrefab)
         {
             var prefab = modelPrefab != null ? modelPrefab : unitModel;
@@ -675,46 +648,8 @@ namespace Fbt.View
             }
             entry.HeadHeight = Mathf.Clamp(maxTop - baseY + 0.35f, 1.9f, 3.1f);
             if (entry.ModelPrefab != null) _ = VfxLibrary.ModelOf(entry.ModelPrefab).Geometry;
-            if (precachedLoadouts.Add("__items"))
-            {
-                VfxPlayer.Precache(ItemVisual.Effects);
-                EnsureSharedGroundDecalAssets();
-                EnsureTeterivBeerAssets();
-                PrewarmAudioFolder("Items");
-                PrewarmAudioFolder("Vfx");
-                PrewarmAudioFolder("KiritsuguShop");
-            }
-            if (precachedLoadouts.Add(loadout ?? ""))
-            {
-                VfxPlayer.Precache(HeroVisual.For(loadout).Effects);
-                string audioFolder = AudioFolderForLoadout(loadout);
-                if (audioFolder != null) PrewarmAudioFolder(audioFolder);
-                if (loadout == Loadouts.Ikki || loadout == Loadouts.Vespa || loadout == Loadouts.LeiHeng || loadout == Loadouts.LiShuwen || loadout == Loadouts.MetalBat)
-                    VfxPlayer.PrecacheWc3Texture("textures/ribbonblur1");
-                if (loadout == Loadouts.Zenitsu) PrewarmZenitsuCombo();
-                if (loadout == Loadouts.LeiHeng)
-                {
-                    PrewarmLeiHengAudio();
-                    EnsureSharedLeiHengVfxAssets();
-                }
-                if (loadout == Loadouts.Vespa)
-                {
-                    EnsureShinAssets();
-                    EnsureRendSpaceAssets();
-                }
-                if (loadout == Loadouts.LiShuwen)
-                {
-                    EnsureSharedLiShuwenGlassesAssets(entry.ModelPrefab);
-                    EnsureLiShuwenGComboFxAssets();
-                }
-                if (loadout == Loadouts.MetalBat)
-                {
-                    PrewarmMetalBatAudio();
-                    EnsureMetalBatDemonAuraAssets();
-                }
-                if (loadout == Loadouts.Ricardo) PrewarmRicardoAudio();
-                if (loadout == Loadouts.Shiro) EnsureShiroWeaponAssets();
-            }
+            EnqueueLoadoutPrecache(loadout);
+            EnsureLoadoutRuntimeAssets(loadout);
             if (anim != null) anim.cullingType = AnimationCullingType.AlwaysAnimate;
             var audioGo = new GameObject("Audio");
             audioGo.SetActive(false);

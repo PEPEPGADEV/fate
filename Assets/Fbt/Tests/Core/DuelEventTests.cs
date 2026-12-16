@@ -99,7 +99,7 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(sim.IsEventBriefingPaused, "Pause must lift once every required player confirms.");
 
             Assert.IsTrue(sim.Rounds.InBuyPhase, "Duel Selection counts as Buy Phase.");
-            Assert.AreEqual(30f, DuelState.SelectionDuration, 0.001f);
+            Assert.AreEqual(45f, DuelState.SelectionDuration, 0.001f);
             Assert.AreEqual(DuelState.SelectionDuration, sim.Rounds.Duel.SelectionRemaining, 0.05f);
 
             // All heroes snapped into their expanded cave waiting rooms with full Base Shop access.
@@ -832,7 +832,7 @@ namespace Fbt.Core.Tests
 
             // 1. Squash Rain: 15 000 g, max 1 per team (both teams can buy 1), 2x denser (0.12 s), non-overlapping.
             Assert.AreEqual(15000, DuelState.SquashRainCost);
-            Assert.AreEqual(0.12f, DuelState.SquashRainSpawnInterval, 1e-4f);
+            Assert.AreEqual(0.36f, DuelState.SquashRainSpawnInterval, 1e-4f);
             Assert.IsTrue(sim.BuyDuelOffer(t0[1], DuelMerchantOffer.SquashRain));
             Assert.AreEqual(45000, t0[1].Gold);
             Assert.IsFalse(sim.BuyDuelOffer(t0[0], DuelMerchantOffer.SquashRain), "Team 0 cannot buy Squash Rain twice.");
@@ -902,7 +902,7 @@ namespace Fbt.Core.Tests
                 if (u.Loadout == Loadouts.Squash && u.IsAlive && SquashAbility.Of(u)?.FallingFromSky == true)
                     activeSkyPositions.Add(u.Position);
             }
-            Assert.GreaterOrEqual(activeSkyPositions.Count, 4, "2x Squash Rain (0.12 s interval) must keep many sky squashes falling simultaneously.");
+            Assert.GreaterOrEqual(activeSkyPositions.Count, 2, "Squash Rain (0.36 s interval) must keep multiple sky squashes falling simultaneously.");
             for (int a = 0; a < activeSkyPositions.Count; a++)
                 for (int b = a + 1; b < activeSkyPositions.Count; b++)
                     Assert.GreaterOrEqual(Vector2.Distance(activeSkyPositions[a], activeSkyPositions[b]),
@@ -1319,8 +1319,8 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0, ItemCatalog.CombatLevelOf(ItemId.DuelBigBob));
             t1[0].Position = bob0.Position + new Vector2(900f, 0f);
             t1[0].Health = 5000f;
-            sim.ApplyModifier<InvisibleModifier>(t1[0], t1[0], 10f);
-            sim.ApplyDefense(t1[0], t1[0], 3, 10f, 360f, ParryKind.None, persistent: true);
+            sim.ApplyModifier<InvisibleModifier>(t1[0], t1[0], 15f);
+            sim.ApplyDefense(t1[0], t1[0], 3, 15f, 360f, ParryKind.None, persistent: true);
             float distInvisStart = Vector2.Distance(bob0.Position, t1[0].Position);
             StepSeconds(sim, hopCycle * 2.5f);
             Assert.IsTrue(bob0.IsAlive, "Big Bob must remain alive while chasing invisible enemy.");

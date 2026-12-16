@@ -140,12 +140,13 @@ namespace Fbt.Core
         public float TotalDuration { get; internal set; } = MetalBatTalents.HeavyBallLaunchDuration;
         public float PeakHeight { get; internal set; } = MetalBatTalents.HeavyBallPeakHeight;
 
-        public override bool Stuns => true;
+        public override bool Roots => true;
+        public override float MoveSpeedAbsolute => 0f;
         public override float VerticalOffset =>
             TotalDuration > 1e-4f
                 ? DynamicMapProp.ComputeFloatArcHeight(Math.Clamp(1f - Remaining / TotalDuration, 0f, 1f), PeakHeight)
                 : 0f;
-        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs && strong;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
 
         public static MetalBatLaunchedModifier Of(Unit unit)
         {

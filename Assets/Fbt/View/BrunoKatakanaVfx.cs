@@ -80,6 +80,11 @@ namespace Fbt.View
             }
         }
 
+        internal static void PrewarmAssets()
+        {
+            if (EnsureAssets()) VfxPlayer.EnqueueMaterialWarmup(sharedMat);
+        }
+
         static bool EnsureAssets()
         {
             if (sharedQuad == null)

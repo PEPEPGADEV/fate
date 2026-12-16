@@ -152,10 +152,11 @@ namespace Fbt.Core
         internal const byte CountMask = 0x7F;
         const int MaxChunkPoolSize = 64;
         /// <summary>
-        /// The server sends a snapshot every tick (60 Hz) so remote interpolation needs only 1 tick of baseline
-        /// delay.
+        /// The server sends snapshots at 30 Hz (every 2 ticks of the 60 Hz simulation) to halve host upload
+        /// bandwidth, UDP PPS, and LZ4/ReadState CPU load in 4v4 while remote interpolation blends smoothly
+        /// across the 2-tick interval.
         /// </summary>
-        public const int TicksPerSnapshot = Simulation.TickRate / 60;
+        public const int TicksPerSnapshot = Simulation.TickRate / 30;
 
         /// <summary>Reads the snapshot tick from a chunk header without allocating; false if malformed.</summary>
         public static bool TryReadTick(byte[] chunk, out long tick) =>

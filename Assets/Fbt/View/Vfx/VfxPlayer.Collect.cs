@@ -940,6 +940,7 @@ namespace Fbt.View
             if (variant == 1) m.EnableKeyword("INSTANCED_CARD");
             else if (variant == 2) m.EnableKeyword("INSTANCED_TRAIL");
             if (simple) m.EnableKeyword("SIMPLE_CARD");
+            EnqueueProceduralWarmup(m, GpuWarmupKind.Spritecard);
             return materials[key] = m;
         }
     }

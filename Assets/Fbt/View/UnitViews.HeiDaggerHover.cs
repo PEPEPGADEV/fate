@@ -172,6 +172,8 @@ namespace Fbt.View
             HeiDaggerNetRig rig, int i, in HeiDaggerNetwork.PlantedDagger d,
             Vector3 groundW, float fadeOut, bool vis, out Vector3 hiltW, out Vector3 sparkBot)
         {
+            if (rig.CachedRingSeqs[i] == d.Seq && (rig.NodeGroundWorld[i] - groundW).sqrMagnitude > 1e-4f)
+                rig.CachedRingSeqs[i] = 0;
             rig.NodeGroundWorld[i] = groundW;
 
             float tiltDeg = 4f + ((d.Seq * 37) & 3) + (((d.Seq * 13) & 1) * 1.2f);

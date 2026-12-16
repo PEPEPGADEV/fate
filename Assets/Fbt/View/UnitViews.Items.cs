@@ -169,14 +169,22 @@ namespace Fbt.View
                 SyncLoopEffect(ref e.StrashilkaBaitFx, showBait, "particles/main/items/strashilka/strashilka_bait.vpcf",
                     unit.Id, baitPos, baitRot, destroyOnEnd: true);
 
-                if (!hidden && unit.IsAlive && mine.HasSquashPayload && mine.Stage == StrashilkaMineStage.Armed)
+                if (!hidden && unit.IsAlive && mine.Stage == StrashilkaMineStage.Armed)
                 {
-                    float phase = (wasWorldPaused ? 0f : Time.time) * 3.2f + unit.Id;
-                    PushAoeZoneDecal(
-                        e.Transform.position, 82f,
-                        new Color(0.34f, 0.90f, 0.24f, 0.32f),
-                        new Color(0.76f, 1.00f, 0.40f, 0.68f),
-                        yawDeg: phase * 18f, dashed: true);
+                    float ramp = ItemCatalog.StrashilkaRampDuration;
+                    float smoothArmed = mine.ArmedElapsed + (wasWorldPaused ? 0f : frameInterpT * Simulation.TickDt * unit.TimeScale);
+                    float chargeFrac = ramp > 1e-4f ? Mathf.Clamp01(smoothArmed / ramp) : 1f;
+                    bool full = chargeFrac >= 0.999f;
+                    float phase = (wasWorldPaused ? 0f : Time.time) * (full ? 4.2f : 2.4f) + unit.Id;
+                    float ringRadius = 92f;
+                    Color baseCol = mine.HasSquashPayload
+                        ? Color.Lerp(new Color(0.34f, 0.88f, 0.24f, 0.34f), new Color(0.86f, 0.98f, 0.28f, 0.48f), chargeFrac)
+                        : Color.Lerp(new Color(0.92f, 0.64f, 0.16f, 0.30f), new Color(0.98f, 0.20f, 0.18f, 0.48f), chargeFrac);
+                    Color glowCol = mine.HasSquashPayload
+                        ? Color.Lerp(new Color(0.68f, 1.00f, 0.36f, 0.72f), new Color(1.00f, 0.96f, 0.46f, 0.95f), chargeFrac)
+                        : Color.Lerp(new Color(1.00f, 0.78f, 0.28f, 0.70f), new Color(1.00f, 0.32f, 0.24f, 0.96f), chargeFrac);
+                    PushAoeZoneDecal(e.Transform.position, ringRadius, baseCol, glowCol, yawDeg: phase * 18f, dashed: !full);
+                    PushAoeFillPulseDecal(e.Transform.position, ringRadius, chargeFrac, glowCol * new Color(1f, 1f, 1f, full ? 0.52f : 0.40f), yawDeg: -phase * 12f);
                 }
 
                 if (mine.OpenEvent > e.SeenStrashilkaOpen)

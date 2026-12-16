@@ -43,6 +43,7 @@ namespace Fbt.View
         sealed class HeiShadowPiece
         {
             public GameObject Root;
+            public MeshFilter Filter;
             public MeshRenderer Renderer;
             public MaterialPropertyBlock Block;
             public Vector3 Velocity;
@@ -60,7 +61,9 @@ namespace Fbt.View
             public bool VelocityAligned;
         }
 
+        const int MaxPooledHeiShadowPieces = 64;
         readonly List<HeiShadowPiece> heiShadowPieces = new List<HeiShadowPiece>(48);
+        readonly List<HeiShadowPiece> heiShadowPiecePool = new List<HeiShadowPiece>(MaxPooledHeiShadowPieces);
         float heiShadowClock;
 
         static Shader ResolveHeiShadowShader()
@@ -144,8 +147,110 @@ namespace Fbt.View
         void ClearHeiShadowPieces()
         {
             for (int i = 0; i < heiShadowPieces.Count; i++)
-                if (heiShadowPieces[i].Root != null) Destroy(heiShadowPieces[i].Root);
+                ReleaseHeiShadowPiece(heiShadowPieces[i]);
             heiShadowPieces.Clear();
+        }
+
+        void DisposeHeiShadowPiecePool()
+        {
+            for (int i = 0; i < heiShadowPieces.Count; i++)
+                DestroyHeiShadowPieceRoot(heiShadowPieces[i]);
+            heiShadowPieces.Clear();
+            for (int i = 0; i < heiShadowPiecePool.Count; i++)
+                DestroyHeiShadowPieceRoot(heiShadowPiecePool[i]);
+            heiShadowPiecePool.Clear();
+        }
+
+        static void DestroyHeiShadowPieceRoot(HeiShadowPiece p)
+        {
+            if (p == null || p.Root == null) return;
+            if (Application.isPlaying) Destroy(p.Root);
+            else DestroyImmediate(p.Root);
+            p.Root = null;
+        }
+
+        void ReleaseHeiShadowPiece(HeiShadowPiece p)
+        {
+            if (p == null || p.Root == null) return;
+            if (p.Filter != null && p.Renderer != null && heiShadowPiecePool.Count < MaxPooledHeiShadowPieces)
+            {
+                p.Renderer.enabled = false;
+                if (p.Root.activeSelf) p.Root.SetActive(false);
+                heiShadowPiecePool.Add(p);
+            }
+            else
+            {
+                DestroyHeiShadowPieceRoot(p);
+            }
+        }
+
+        HeiShadowPiece AcquireHeiShadowPiece(string pieceName, Mesh mesh, Material mat, Vector3 pos, Quaternion rot, Vector3 scale, bool rendererEnabled = true)
+        {
+            HeiShadowPiece p = null;
+            while (heiShadowPiecePool.Count > 0)
+            {
+                int last = heiShadowPiecePool.Count - 1;
+                var candidate = heiShadowPiecePool[last];
+                heiShadowPiecePool.RemoveAt(last);
+                if (candidate != null && candidate.Root != null && candidate.Filter != null && candidate.Renderer != null)
+                {
+                    p = candidate;
+                    break;
+                }
+                DestroyHeiShadowPieceRoot(candidate);
+            }
+
+            if (p == null)
+            {
+                var go = new GameObject(pieceName);
+                go.transform.SetParent(transform, false);
+                var mf = go.AddComponent<MeshFilter>();
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+                p = new HeiShadowPiece
+                {
+                    Root = go,
+                    Filter = mf,
+                    Renderer = mr,
+                    Block = new MaterialPropertyBlock(),
+                };
+            }
+
+            p.Root.transform.SetPositionAndRotation(pos, rot);
+            p.Root.transform.localScale = scale;
+            p.Filter.sharedMesh = mesh;
+            p.Renderer.sharedMaterial = mat;
+            p.Renderer.shadowCastingMode = ShadowCastingMode.Off;
+            p.Renderer.receiveShadows = false;
+            p.Renderer.enabled = rendererEnabled;
+            p.Block.Clear();
+
+            p.Velocity = Vector3.zero;
+            p.BaseScale = scale;
+            p.EndScaleMult = 1f;
+            p.Drag = 0f;
+            p.RiseAccel = 0f;
+            p.SpinSpeed = 0f;
+            p.SpinAngle = 0f;
+            p.Seed = 0f;
+            p.Intensity = 1f;
+            p.Elapsed = 0f;
+            p.Duration = 0.25f;
+            p.Billboard = false;
+            p.VelocityAligned = false;
+
+            if (!p.Root.activeSelf) p.Root.SetActive(true);
+            return p;
+        }
+
+        void ApplyInitialHeiShadowPieceBlock(HeiShadowPiece p)
+        {
+            p.Block.SetFloat(IdHeiShadowProgress, 0.002f);
+            p.Block.SetFloat(IdHeiShadowPhase, heiShadowClock);
+            p.Block.SetFloat(IdHeiShadowSeed, p.Seed);
+            p.Block.SetFloat(IdHeiShadowIntensity, p.Intensity);
+            p.Renderer.SetPropertyBlock(p.Block);
         }
 
         static Mesh BuildHeiShadowQuadMesh(bool xzGround)
@@ -595,119 +700,68 @@ namespace Fbt.View
 
         void SpawnHeiShadowGroundBurst(Vector3 pos, float radius, float duration, float intensity)
         {
-            var go = new GameObject("HeiShadowGroundBurst");
-            go.transform.SetParent(transform, false);
-            go.transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, Random.Range(0f, 360f), 0f));
-            go.transform.localScale = new Vector3(radius * 2f, 1f, radius * 2f);
-            go.AddComponent<MeshFilter>().sharedMesh = heiShadowGroundMesh;
-            var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = heiShadowGroundMat;
-            mr.shadowCastingMode = ShadowCastingMode.Off;
-            mr.receiveShadows = false;
-
-            heiShadowPieces.Add(new HeiShadowPiece
-            {
-                Root = go,
-                Renderer = mr,
-                Block = new MaterialPropertyBlock(),
-                BaseScale = go.transform.localScale,
-                EndScaleMult = 1.18f,
-                Seed = Random.Range(0f, 10f),
-                Intensity = intensity,
-                Elapsed = 0f,
-                Duration = duration,
-            });
+            var baseScale = new Vector3(radius * 2f, 1f, radius * 2f);
+            var p = AcquireHeiShadowPiece("HeiShadowGroundBurst", heiShadowGroundMesh, heiShadowGroundMat,
+                pos, Quaternion.Euler(0f, Random.Range(0f, 360f), 0f), baseScale);
+            p.EndScaleMult = 1.18f;
+            p.Seed = Random.Range(0f, 10f);
+            p.Intensity = intensity;
+            p.Elapsed = 0f;
+            p.Duration = duration;
+            ApplyInitialHeiShadowPieceBlock(p);
+            heiShadowPieces.Add(p);
         }
 
         void SpawnHeiShadowSlash(Vector3 pos, Quaternion rot, float radius, float duration, float delay, float intensity, bool flipX = false)
         {
-            var go = new GameObject("HeiShadowSlash");
-            go.transform.SetParent(transform, false);
-            go.transform.SetPositionAndRotation(pos, rot);
             var baseScale = new Vector3(flipX ? -radius : radius, radius, radius);
-            go.transform.localScale = baseScale;
-            go.AddComponent<MeshFilter>().sharedMesh = heiShadowSlashMesh;
-            var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = heiShadowSlashMat;
-            mr.shadowCastingMode = ShadowCastingMode.Off;
-            mr.receiveShadows = false;
-            if (delay > 0f) mr.enabled = false;
-
-            heiShadowPieces.Add(new HeiShadowPiece
-            {
-                Root = go,
-                Renderer = mr,
-                Block = new MaterialPropertyBlock(),
-                BaseScale = baseScale,
-                EndScaleMult = 1.08f,
-                Seed = Random.Range(0f, 10f),
-                Intensity = intensity,
-                Elapsed = -delay,
-                Duration = duration,
-            });
+            var p = AcquireHeiShadowPiece("HeiShadowSlash", heiShadowSlashMesh, heiShadowSlashMat,
+                pos, rot, baseScale, rendererEnabled: delay <= 0f);
+            p.EndScaleMult = 1.08f;
+            p.Seed = Random.Range(0f, 10f);
+            p.Intensity = intensity;
+            p.Elapsed = -delay;
+            p.Duration = duration;
+            ApplyInitialHeiShadowPieceBlock(p);
+            heiShadowPieces.Add(p);
         }
 
         void SpawnHeiShadowWisp(Vector3 pos, Vector3 vel, float scale, float duration, float intensity)
         {
-            var go = new GameObject("HeiShadowWisp");
-            go.transform.SetParent(transform, false);
-            go.transform.position = pos;
-            go.transform.localScale = Vector3.one * scale;
-            go.AddComponent<MeshFilter>().sharedMesh = heiShadowQuadMesh;
-            var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = heiShadowWispMat;
-            mr.shadowCastingMode = ShadowCastingMode.Off;
-            mr.receiveShadows = false;
-
-            heiShadowPieces.Add(new HeiShadowPiece
-            {
-                Root = go,
-                Renderer = mr,
-                Block = new MaterialPropertyBlock(),
-                Velocity = vel,
-                BaseScale = Vector3.one * scale,
-                EndScaleMult = 1.65f,
-                Drag = 3.6f,
-                RiseAccel = 0.8f,
-                SpinSpeed = Random.Range(-110f, 110f),
-                SpinAngle = Random.Range(0f, 360f),
-                Seed = Random.Range(0f, 10f),
-                Intensity = intensity,
-                Elapsed = 0f,
-                Duration = duration,
-                Billboard = true,
-            });
+            var baseScale = Vector3.one * scale;
+            var p = AcquireHeiShadowPiece("HeiShadowWisp", heiShadowQuadMesh, heiShadowWispMat,
+                pos, Quaternion.identity, baseScale);
+            p.Velocity = vel;
+            p.EndScaleMult = 1.65f;
+            p.Drag = 3.6f;
+            p.RiseAccel = 0.8f;
+            p.SpinSpeed = Random.Range(-110f, 110f);
+            p.SpinAngle = Random.Range(0f, 360f);
+            p.Seed = Random.Range(0f, 10f);
+            p.Intensity = intensity;
+            p.Elapsed = 0f;
+            p.Duration = duration;
+            p.Billboard = true;
+            ApplyInitialHeiShadowPieceBlock(p);
+            heiShadowPieces.Add(p);
         }
 
         void SpawnHeiShadowShard(Vector3 pos, Vector3 vel, float length, float width, float duration, float intensity)
         {
-            var go = new GameObject("HeiShadowShard");
-            go.transform.SetParent(transform, false);
-            go.transform.position = pos;
             var baseScale = new Vector3(width, length, 1f);
-            go.transform.localScale = baseScale;
-            go.AddComponent<MeshFilter>().sharedMesh = heiShadowQuadMesh;
-            var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = heiShadowWispMat;
-            mr.shadowCastingMode = ShadowCastingMode.Off;
-            mr.receiveShadows = false;
-
-            heiShadowPieces.Add(new HeiShadowPiece
-            {
-                Root = go,
-                Renderer = mr,
-                Block = new MaterialPropertyBlock(),
-                Velocity = vel,
-                BaseScale = baseScale,
-                EndScaleMult = 1.25f,
-                Drag = 4.2f,
-                RiseAccel = -0.3f,
-                Seed = Random.Range(0f, 10f),
-                Intensity = intensity,
-                Elapsed = 0f,
-                Duration = duration,
-                VelocityAligned = true,
-            });
+            var p = AcquireHeiShadowPiece("HeiShadowShard", heiShadowQuadMesh, heiShadowWispMat,
+                pos, Quaternion.identity, baseScale);
+            p.Velocity = vel;
+            p.EndScaleMult = 1.25f;
+            p.Drag = 4.2f;
+            p.RiseAccel = -0.3f;
+            p.Seed = Random.Range(0f, 10f);
+            p.Intensity = intensity;
+            p.Elapsed = 0f;
+            p.Duration = duration;
+            p.VelocityAligned = true;
+            ApplyInitialHeiShadowPieceBlock(p);
+            heiShadowPieces.Add(p);
         }
 
         void StepHeiShadowPieces(bool worldPaused)
@@ -737,8 +791,10 @@ namespace Fbt.View
                 if (!p.Renderer.enabled) p.Renderer.enabled = true;
                 if (p.Elapsed >= p.Duration)
                 {
-                    Destroy(p.Root);
-                    heiShadowPieces.RemoveAt(i);
+                    ReleaseHeiShadowPiece(p);
+                    int last = heiShadowPieces.Count - 1;
+                    heiShadowPieces[i] = heiShadowPieces[last];
+                    heiShadowPieces.RemoveAt(last);
                     continue;
                 }
 

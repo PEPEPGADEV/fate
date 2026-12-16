@@ -6,14 +6,29 @@ namespace Fbt.View
 {
     public sealed partial class UnitViews
     {
+        const int RendSpaceShardCount = 8;
+        const int MaxPooledRendSpaceRigs = 2;
+
+        struct RendQuadSlot
+        {
+            public Transform Transform;
+            public MeshFilter Filter;
+            public MeshRenderer Renderer;
+        }
+
         sealed class RendSpaceWorldFx
         {
             public GameObject Root;
             public Transform LaserQuad;
+            public RendQuadSlot LaserPlane;
+            public RendQuadSlot LaserHalo;
             public Transform[] Shards;
+            public RendQuadSlot[] ShardVoids;
+            public RendQuadSlot[] ShardRims;
             public Vector3[] ShardBasePos;
             public Quaternion[] ShardBaseRot;
             public Vector3[] ShardBaseScale;
+            public bool ShowWorldLaser;
             public float Elapsed;
             public float Duration;
             public int ClockUnitId;
@@ -22,6 +37,7 @@ namespace Fbt.View
         static Mesh rendLaserMesh, rendShardFillMesh, rendShardRimMesh, rendGlintMesh;
         static Material rendGoldMat, rendHotMat, rendVoidMat;
         readonly List<RendSpaceWorldFx> rendSpaceWorldFx = new List<RendSpaceWorldFx>(4);
+        readonly List<RendSpaceWorldFx> rendSpaceWorldFxPool = new List<RendSpaceWorldFx>(MaxPooledRendSpaceRigs);
 
         internal struct SideComboCamera
         {
@@ -365,33 +381,55 @@ namespace Fbt.View
             CommitSumiEScreenFx();
         }
 
-        void SpawnRendSpaceWorldFx(int clockUnitId, Vector3 center, Vector3 cutDir, float duration, bool showWorldLaser)
+        static bool IsRendSpaceRigValid(RendSpaceWorldFx fx)
         {
-            if (!EnsureRendSpaceAssets()) return;
-
-            var root = new GameObject("VespaRendSpaceWorldFx");
-            root.transform.position = center;
-            var cutRot = cutDir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(cutDir.normalized, Vector3.up) : Quaternion.identity;
-            root.transform.rotation = cutRot;
-
-            // Single clean horizontal razor ribbon strictly along cutDir for spectators (participants see the full-screen shader cut).
-            Transform laser = null;
-            if (showWorldLaser)
+            if (fx == null || fx.Root == null || fx.LaserQuad == null) return false;
+            if (fx.LaserPlane.Transform == null || fx.LaserPlane.Filter == null || fx.LaserPlane.Renderer == null) return false;
+            if (fx.LaserHalo.Transform == null || fx.LaserHalo.Filter == null || fx.LaserHalo.Renderer == null) return false;
+            if (fx.Shards == null || fx.Shards.Length != RendSpaceShardCount) return false;
+            for (int i = 0; i < RendSpaceShardCount; i++)
             {
-                laser = new GameObject("LaserCut").transform;
-                laser.SetParent(root.transform, false);
-                AddRendQuad(laser, "PlaneH", rendLaserMesh, rendHotMat, Quaternion.Euler(90f, 0f, 0f), new Vector3(0.26f, 13.5f, 1f));
-                AddRendQuad(laser, "HaloH", rendLaserMesh, rendGoldMat, Quaternion.Euler(90f, 0f, 0f), new Vector3(0.75f, 14.5f, 1f));
+                if (fx.Shards[i] == null) return false;
+                if (fx.ShardVoids[i].Transform == null || fx.ShardVoids[i].Filter == null || fx.ShardVoids[i].Renderer == null) return false;
+                if (fx.ShardRims[i].Transform == null || fx.ShardRims[i].Filter == null || fx.ShardRims[i].Renderer == null) return false;
+            }
+            return true;
+        }
+
+        RendSpaceWorldFx AcquireRendSpaceWorldFx()
+        {
+            while (rendSpaceWorldFxPool.Count > 0)
+            {
+                int last = rendSpaceWorldFxPool.Count - 1;
+                var fx = rendSpaceWorldFxPool[last];
+                rendSpaceWorldFxPool.RemoveAt(last);
+                if (fx == null || fx.Root == null) continue;
+                if (!IsRendSpaceRigValid(fx))
+                {
+                    Destroy(fx.Root);
+                    continue;
+                }
+                return fx;
             }
 
-            // 8 floating black geometric spatial rift shards edged in blazing yellow-gold (matching Frame 1!).
-            const int shardCount = 8;
-            var shards = new Transform[shardCount];
-            var basePos = new Vector3[shardCount];
-            var baseRot = new Quaternion[shardCount];
-            var baseScale = new Vector3[shardCount];
+            var root = new GameObject("VespaRendSpaceWorldFx");
+            root.transform.SetParent(transform, false);
 
-            for (int i = 0; i < shardCount; i++)
+            // Single clean horizontal razor ribbon strictly along cutDir for spectators (participants see the full-screen shader cut).
+            var laser = new GameObject("LaserCut").transform;
+            laser.SetParent(root.transform, false);
+            var laserPlane = AddRendQuad(laser, "PlaneH", rendLaserMesh, rendHotMat, Quaternion.Euler(90f, 0f, 0f), new Vector3(0.26f, 13.5f, 1f));
+            var laserHalo = AddRendQuad(laser, "HaloH", rendLaserMesh, rendGoldMat, Quaternion.Euler(90f, 0f, 0f), new Vector3(0.75f, 14.5f, 1f));
+
+            // 8 floating black geometric spatial rift shards edged in blazing yellow-gold (matching Frame 1!).
+            var shards = new Transform[RendSpaceShardCount];
+            var shardVoids = new RendQuadSlot[RendSpaceShardCount];
+            var shardRims = new RendQuadSlot[RendSpaceShardCount];
+            var basePos = new Vector3[RendSpaceShardCount];
+            var baseRot = new Quaternion[RendSpaceShardCount];
+            var baseScale = new Vector3[RendSpaceShardCount];
+
+            for (int i = 0; i < RendSpaceShardCount; i++)
             {
                 float side = (i % 2 == 0) ? 1f : -1f;
                 float along = ((i / 2) - 1.5f) * 1.65f;
@@ -410,29 +448,95 @@ namespace Fbt.View
                 shard.localRotation = baseRot[i];
                 shard.localScale = baseScale[i];
 
-                AddRendQuad(shard, "VoidFill", rendShardFillMesh, rendVoidMat, Quaternion.identity, Vector3.one);
-                AddRendQuad(shard, "GoldRim", rendShardRimMesh, rendGoldMat, Quaternion.identity, new Vector3(1.06f, 1f, 1.04f));
+                shardVoids[i] = AddRendQuad(shard, "VoidFill", rendShardFillMesh, rendVoidMat, Quaternion.identity, Vector3.one);
+                shardRims[i] = AddRendQuad(shard, "GoldRim", rendShardRimMesh, rendGoldMat, Quaternion.identity, new Vector3(1.06f, 1f, 1.04f));
                 shards[i] = shard;
             }
 
-            rendSpaceWorldFx.Add(new RendSpaceWorldFx
+            return new RendSpaceWorldFx
             {
                 Root = root,
                 LaserQuad = laser,
+                LaserPlane = laserPlane,
+                LaserHalo = laserHalo,
                 Shards = shards,
+                ShardVoids = shardVoids,
+                ShardRims = shardRims,
                 ShardBasePos = basePos,
                 ShardBaseRot = baseRot,
                 ShardBaseScale = baseScale,
-                Elapsed = 0f,
-                Duration = duration,
-                ClockUnitId = clockUnitId,
-            });
+            };
         }
 
-        static void AddRendQuad(Transform parent, string name, Mesh mesh, Material mat, Quaternion localRot, Vector3 localScale)
+        void ReleaseRendSpaceWorldFx(RendSpaceWorldFx fx)
+        {
+            if (fx == null || fx.Root == null) return;
+            if (rendSpaceWorldFxPool.Count < MaxPooledRendSpaceRigs)
+            {
+                fx.Root.SetActive(false);
+                rendSpaceWorldFxPool.Add(fx);
+            }
+            else
+            {
+                Destroy(fx.Root);
+            }
+        }
+
+        static void ResetRendQuad(in RendQuadSlot slot, Mesh mesh, Material mat, Quaternion localRot, Vector3 localScale)
+        {
+            slot.Transform.localPosition = Vector3.zero;
+            slot.Transform.localRotation = localRot;
+            slot.Transform.localScale = localScale;
+            slot.Filter.sharedMesh = mesh;
+            slot.Renderer.sharedMaterial = mat;
+            slot.Renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            slot.Renderer.receiveShadows = false;
+            slot.Renderer.SetPropertyBlock(null);
+            slot.Renderer.enabled = true;
+            if (!slot.Transform.gameObject.activeSelf) slot.Transform.gameObject.SetActive(true);
+        }
+
+        void SpawnRendSpaceWorldFx(int clockUnitId, Vector3 center, Vector3 cutDir, float duration, bool showWorldLaser)
+        {
+            if (!EnsureRendSpaceAssets()) return;
+
+            var fx = AcquireRendSpaceWorldFx();
+            var cutRot = cutDir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(cutDir.normalized, Vector3.up) : Quaternion.identity;
+            fx.Root.transform.SetPositionAndRotation(center, cutRot);
+            fx.Root.transform.localScale = Vector3.one;
+
+            fx.ShowWorldLaser = showWorldLaser;
+            fx.LaserQuad.localPosition = Vector3.zero;
+            fx.LaserQuad.localRotation = Quaternion.identity;
+            fx.LaserQuad.localScale = Vector3.one;
+            ResetRendQuad(fx.LaserPlane, rendLaserMesh, rendHotMat, Quaternion.Euler(90f, 0f, 0f), new Vector3(0.26f, 13.5f, 1f));
+            ResetRendQuad(fx.LaserHalo, rendLaserMesh, rendGoldMat, Quaternion.Euler(90f, 0f, 0f), new Vector3(0.75f, 14.5f, 1f));
+            if (fx.LaserQuad.gameObject.activeSelf != showWorldLaser)
+                fx.LaserQuad.gameObject.SetActive(showWorldLaser);
+
+            for (int i = 0; i < RendSpaceShardCount; i++)
+            {
+                var shard = fx.Shards[i];
+                shard.localPosition = fx.ShardBasePos[i];
+                shard.localRotation = fx.ShardBaseRot[i];
+                shard.localScale = fx.ShardBaseScale[i];
+                if (!shard.gameObject.activeSelf) shard.gameObject.SetActive(true);
+                ResetRendQuad(fx.ShardVoids[i], rendShardFillMesh, rendVoidMat, Quaternion.identity, Vector3.one);
+                ResetRendQuad(fx.ShardRims[i], rendShardRimMesh, rendGoldMat, Quaternion.identity, new Vector3(1.06f, 1f, 1.04f));
+            }
+
+            fx.Elapsed = 0f;
+            fx.Duration = duration;
+            fx.ClockUnitId = clockUnitId;
+            if (!fx.Root.activeSelf) fx.Root.SetActive(true);
+            rendSpaceWorldFx.Add(fx);
+        }
+
+        static RendQuadSlot AddRendQuad(Transform parent, string name, Mesh mesh, Material mat, Quaternion localRot, Vector3 localScale)
         {
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
+            go.transform.localPosition = Vector3.zero;
             go.transform.localRotation = localRot;
             go.transform.localScale = localScale;
             var mf = go.AddComponent<MeshFilter>();
@@ -441,6 +545,7 @@ namespace Fbt.View
             mr.sharedMaterial = mat;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
+            return new RendQuadSlot { Transform = go.transform, Filter = mf, Renderer = mr };
         }
 
         void StepRendSpaceWorldFx(bool worldPaused)
@@ -460,7 +565,7 @@ namespace Fbt.View
                 float p = fx.Duration > 1e-4f ? Mathf.Clamp01(fx.Elapsed / fx.Duration) : 1f;
                 if (p >= 1f)
                 {
-                    Destroy(fx.Root);
+                    ReleaseRendSpaceWorldFx(fx);
                     rendSpaceWorldFx.RemoveAt(i);
                     continue;
                 }
@@ -468,7 +573,7 @@ namespace Fbt.View
                 float open = p < 0.12f ? Mathf.SmoothStep(0f, 1f, p / 0.12f)
                     : (p < 0.78f ? 1f : Mathf.Pow(1f - (p - 0.78f) / 0.22f, 2f));
                 float laserWidth = open * (p < 0.10f ? 1.55f : 1.0f);
-                if (fx.LaserQuad != null)
+                if (fx.ShowWorldLaser && fx.LaserQuad != null)
                     fx.LaserQuad.localScale = new Vector3(laserWidth, laserWidth, 1f);
 
                 float drift = p < 0.78f ? Mathf.Clamp01((p - 0.12f) / 0.66f) * 0.45f : 0.45f * open;
@@ -486,8 +591,10 @@ namespace Fbt.View
         void ClearRendSpaceWorldFx()
         {
             for (int i = 0; i < rendSpaceWorldFx.Count; i++)
-                if (rendSpaceWorldFx[i]?.Root != null) Destroy(rendSpaceWorldFx[i].Root);
+                ReleaseRendSpaceWorldFx(rendSpaceWorldFx[i]);
             rendSpaceWorldFx.Clear();
+            for (int i = rendSpaceWorldFxPool.Count - 1; i >= 0; i--)
+                if (rendSpaceWorldFxPool[i]?.Root == null) rendSpaceWorldFxPool.RemoveAt(i);
             rendScreenPending = false;
             sideCameraPending = false;
             ActiveSideCamera.Active = false;

@@ -23,6 +23,7 @@ namespace Fbt.Core
         internal readonly List<Modifier> modifierPool = new List<Modifier>(8);
         internal readonly List<Ability> abilities = new List<Ability>();
         internal readonly List<Vector2> moveWaypoints = new List<Vector2>();
+        internal long lastPathfindTick = -1;
         internal readonly ItemSlot[] inventory = new ItemSlot[ItemCatalog.TotalSlotCount];
         internal readonly float[] itemCooldowns = new float[(int)ItemCatalog.MaxItemId + 1];
         internal readonly float[] channelScales = { 1f, 1f, 1f, 1f, 1f };
@@ -697,7 +698,11 @@ namespace Fbt.Core
             internal set
             {
                 moveTarget = value;
-                if (!value.HasValue) moveWaypoints.Clear();
+                if (!value.HasValue)
+                {
+                    moveWaypoints.Clear();
+                    lastPathfindTick = -1;
+                }
             }
         }
         public IReadOnlyList<Vector2> MoveWaypoints => moveWaypoints;

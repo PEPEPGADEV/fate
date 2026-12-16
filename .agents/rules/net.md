@@ -13,7 +13,7 @@ globs: "**/Assets/Fbt/Net/**, **/Packages/manifest.json"
   `TimeManager.OnTick` so `PlayerInput` samples combat input before the current frame's 60 Hz tick. On host,
   enqueue local input via `ClientPrediction.CreateLocalHostFrame`, run `ServerInputQueue.ApplyTick`
   for each player, `Simulation.Step`, sync host directly via `ClientPrediction.SyncLocalHost` (zero
-  loopback or interpolation buffer), and send 60 Hz `SnapshotBroadcast` (`SnapshotChunks.TicksPerSnapshot`)
+  loopback or interpolation buffer), and send 30 Hz `SnapshotBroadcast` (`SnapshotChunks.TicksPerSnapshot`)
   to authenticated remote connections only. On remote clients, fresh discrete orders flush immediately
   after `GameNet.BeforeNetworkTick` (deduped against same-frame ticks), while 60 Hz client ticks
   stream continuous moves/aims, unacked UDP resends, and 4 Hz idle RTT heartbeats. `GameNet`

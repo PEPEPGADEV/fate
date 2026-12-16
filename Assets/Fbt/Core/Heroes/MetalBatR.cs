@@ -6,9 +6,9 @@ namespace Fbt.Core
 {
     /// <summary>
     /// Metal Bat R (metal_bat_r — Dragon Thrashing):
-    /// Direction-locked 0.46 s cast (accelerated by Fighting Spirit), 20.0 s CD, LVL 2 (no bonus LVL from Spirit).
+    /// Direction-locked 0.46 s cast (accelerated by Fighting Spirit), 25.0 s CD, LVL 2 (no bonus LVL from Spirit).
     /// Heavy overhead ground smash across a 620 × 220 u shockwave line and a 330 u crater 330 u ahead:
-    /// deals 2.0 × STR + 0.65 s stun + 460 u knockback (height 160 u, aimed toward clicked point w/ Pro Athlete),
+    /// deals 2.0 × STR + 0.65 s stun + 310 u knockback (height 160 u, aimed toward clicked point w/ Pro Athlete),
     /// bats all projectiles in line at 2.0× speed, launches up to 2 street/airborne objects (3 w/ Red 2 Technicality)
     /// within 460 u of impact, AND pops up 2 airborne street objects (3 w/ Red 2 Technicality; cast-iron manhole covers
     /// on roads; no shield base, LVL 1 shields w/ Pitch King) right in front of Metal Bat ready to be batted by Q!
@@ -30,8 +30,8 @@ namespace Fbt.Core
         public float PopPeakHeight { get; private set; } = 220f;
         public float DamageMultiplier { get; private set; } = 1.5f;
         public float StunDuration { get; private set; } = 0.65f;
-        public float KnockbackDistance { get; private set; } = 460f;
-        public float KnockbackDuration { get; private set; } = 0.36f;
+        public float KnockbackDistance { get; private set; } = 310f;
+        public float KnockbackDuration { get; private set; } = 0.28f;
         public float KnockbackHeight { get; private set; } = 160f;
 
         public byte PopVariant { get; private set; }
@@ -46,7 +46,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
                 CastTime = Kv1.Float(v, "custom_cast_time", 0.46f),
-                Cooldown = Kv1.Float(v, "custom_cooldown", 20.0f),
+                Cooldown = Kv1.Float(v, "custom_cooldown", 25.0f),
                 LineLength = Math.Max(80f, Kv1.Float(v, "line_length", 620f)),
                 LineWidth = Math.Max(40f, Kv1.Float(v, "line_width", 220f)),
                 CraterCenterOffset = Math.Max(0f, Kv1.Float(v, "crater_center_offset", 330f)),
@@ -57,8 +57,8 @@ namespace Fbt.Core
                 PopPeakHeight = Math.Max(40f, Kv1.Float(v, "pop_peak_height", 220f)),
                 DamageMultiplier = Kv1.Float(v, "damage_multiplier", 1.5f),
                 StunDuration = Math.Max(0f, Kv1.Float(v, "stun_duration", 0.65f)),
-                KnockbackDistance = Math.Max(0f, Kv1.Float(v, "knockback_distance", 460f)),
-                KnockbackDuration = Math.Max(0.05f, Kv1.Float(v, "knockback_duration", 0.36f)),
+                KnockbackDistance = Math.Max(0f, Kv1.Float(v, "knockback_distance", 310f)),
+                KnockbackDuration = Math.Max(0.05f, Kv1.Float(v, "knockback_duration", 0.28f)),
                 KnockbackHeight = Math.Max(0f, Kv1.Float(v, "knockback_height", 160f)),
             };
         }
