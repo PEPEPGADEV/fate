@@ -176,8 +176,8 @@ namespace Fbt.Core.Tests
             sim.Dispel(enemy, strong: false, buffs: false, debuffs: true);
             Assert.IsNull(ZenitsuMarkSlowModifier.Of(enemy), "D mark slow must be basic-dispellable.");
             var w = (ZenitsuW)zen.Abilities[2];
-            Assert.AreEqual(700f, w.MinSpeed, 0.01f, "Zenitsu W min speed is 700.");
-            Assert.AreEqual(2100f, w.MaxSpeed, 0.01f, "Zenitsu W max speed is 2100.");
+            Assert.AreEqual(1000f, w.MinSpeed, 0.01f, "Zenitsu W min speed is 1000.");
+            Assert.AreEqual(3000f, w.MaxSpeed, 0.01f, "Zenitsu W max speed is 3000.");
         }
 
         [Test]

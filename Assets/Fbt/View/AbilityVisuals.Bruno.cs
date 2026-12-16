@@ -9,6 +9,15 @@ namespace Fbt.View
         internal static Texture2D BrunoEIcon => BrunoE.IconTexture;
         internal static Texture2D BrunoEUnzipIcon => BrunoEUnzip.IconTexture;
 
+        static string BrunoStandRejectReason(Simulation sim, Unit hero, Ability except = null)
+        {
+            var ctrl = BrunoStandController.Of(hero);
+            if (ctrl == null) return null;
+            if (ctrl.IsStandStunned(sim)) return "СТЕНД ОГЛУШЁН";
+            if (ctrl.IsStandBusy(hero, except)) return "СТЕНД ЗАНЯТ";
+            return null;
+        }
+
         static readonly AbilityVisual BrunoQ = new AbilityVisual
         {
             Icon = "Hud/bruno_q",
@@ -20,8 +29,7 @@ namespace Fbt.View
             PlayOutRate = 1.25f,
             Shake = 1.4f,
             ShakeSeconds = 0.08f,
-            RejectReason = (sim, hero, caster, ability) =>
-                BrunoStandController.Of(hero)?.IsStandStunned(sim) == true ? "СТЕНД ОГЛУШЁН" : null,
+            RejectReason = (sim, hero, caster, ability) => BrunoStandRejectReason(sim, hero, ability),
             DescribeWithUnit = (a, u) =>
             {
                 if (!(a is Core.BrunoQ q)) return null;
@@ -57,8 +65,7 @@ namespace Fbt.View
             PlayOutRate = 1.4f,
             Shake = 1.5f,
             ShakeSeconds = 0.08f,
-            RejectReason = (sim, hero, caster, ability) =>
-                BrunoStandController.Of(hero)?.IsStandStunned(sim) == true ? "СТЕНД ОГЛУШЁН" : null,
+            RejectReason = (sim, hero, caster, ability) => BrunoStandRejectReason(sim, hero, ability),
             DescribeWithUnit = (a, u) =>
             {
                 if (!(a is Core.BrunoW w)) return null;
@@ -232,7 +239,7 @@ namespace Fbt.View
                 if (ability is Core.BrunoStandBarrier b && !b.BarrierActive)
                 {
                     if (b.BrokenLockout || b.ChargeFraction <= 1e-4f) return "БАРЬЕР СЛОМАН";
-                    if (BrunoStandController.Of(hero)?.IsStandStunned(sim) == true) return "СТЕНД ОГЛУШЁН";
+                    return BrunoStandRejectReason(sim, hero, ability);
                 }
                 return null;
             },
@@ -241,6 +248,7 @@ namespace Fbt.View
                 if (!(a is Core.BrunoStandBarrier b)) return null;
                 var stand = BrunoStandController.Of(u);
                 float leash = stand != null ? stand.LeashRange : 500f;
+                float maxStunLeash = stand != null ? stand.MaxStunnedLeashHold : 1.5f;
                 int standMr = stand != null ? Mathf.RoundToInt(stand.StandMagicResist * 100f) : 30;
                 int brunoMr = u != null ? Mathf.RoundToInt(u.BaseMagicResistance * 100f) : 10;
                 float barrierPct = b.EffectiveBarrierHpPercent(u);
@@ -249,7 +257,7 @@ namespace Fbt.View
                 float regenPerSec = maxBar * (regenPct / 100f);
                 int lvl = b.EffectiveDefenseLevel(u);
                 var desc = DescriptionBlocks.Create()
-                    .Summary($"{DescriptionBlocks.Val("Пассивно:")} Стенд Sticky Fingers — отдельный юнит с {DescriptionBlocks.Guard($"{standMr}%")} сопротивления магии {DescriptionBlocks.Muted($"(у Бруно — {brunoMr}%)")}, разделяющий запас здоровья Бруно. Пока Стенд призван, обычные удары наносит именно он в пределах поводка. При попадании по обоим одним умением по площади урон делится пополам между ними; направленные и скользящие атаки поражают только первого задетого. Если Стенд оглушён, Бруно сохраняет движение и предметы; при разрыве дистанции свыше {DescriptionBlocks.Val(DescriptionBlocks.Num(leash, "0"))} Стенд перелетает к Бруно (после оглушения — отзывается и призывается перед ним). Все телепорты переносят обоих вместе.")
+                    .Summary($"{DescriptionBlocks.Val("Пассивно:")} Стенд Sticky Fingers — отдельный юнит с {DescriptionBlocks.Guard($"{standMr}%")} сопротивления магии {DescriptionBlocks.Muted($"(у Бруно — {brunoMr}%)")}, разделяющий запас здоровья Бруно. Пока Стенд призван, обычные удары наносит именно он в пределах поводка. При попадании по обоим одним умением по площади урон делится пополам между ними; направленные и скользящие атаки поражают только первого задетого. Пока Стенд применяет Q, F или R, Бруно может свободно передвигаться, взаимодействовать со своими объектами на земле и применять собственные умения (E, рывок по молнии W и выход Q из портала), но не другие способности Стенда. При разрыве дистанции свыше {DescriptionBlocks.Val(DescriptionBlocks.Num(leash, "0"))} Стенд перелетает к Бруно (оглушённый Стенд удерживается не дольше {DescriptionBlocks.Val(DescriptionBlocks.Sec(maxStunLeash, "0.#"))}, после чего отзывается и призывается перед Бруно). Все телепорты переносят обоих вместе.")
                     .Summary($"{DescriptionBlocks.Val("Активно:")} призывает Sticky Fingers прямо перед Бруно и поднимает передний барьер ({DescriptionBlocks.Guard($"{DescriptionBlocks.Num(b.DefenseAngle, "0")}°")}, {DescriptionBlocks.Guard($"LVL {lvl}")}). Пока Бруно удерживает барьер, он не может двигаться, атаковать, применять другие способности или предметы; повторное нажатие D или «Стоп» (S) опускает барьер.")
                     .Stat("Прочность барьера", $"{DescriptionBlocks.Guard(DescriptionBlocks.Num(maxBar, "0"))} {DescriptionBlocks.Muted($"({DescriptionBlocks.Num(barrierPct, "0.#")}% макс. здоровья)")}")
                     .Stat("Сектор и уровень", $"{DescriptionBlocks.Guard($"{DescriptionBlocks.Num(b.DefenseAngle, "0")}° спереди")} · {DescriptionBlocks.Guard($"LVL {lvl}")} {DescriptionBlocks.Muted("(сзади барьер не защищает)")}")
@@ -275,14 +283,8 @@ namespace Fbt.View
             ShakeSeconds = 0.08f,
             RejectReason = (sim, hero, caster, ability) =>
             {
-                if (ability is Core.BrunoD bd)
-                {
-                    if (bd.Charges <= 0) return "НЕТ ЗАРЯДОВ";
-                    if (bd.Phase == BrunoZipperPhase.Hidden
-                        || (BrunoTalents.HasZipperMine(hero) && bd.HasAnyZipperMineTarget(sim, hero)))
-                        return null;
-                }
-                return BrunoStandController.Of(hero)?.IsStandStunned(sim) == true ? "СТЕНД ОГЛУШЁН" : null;
+                if (ability is Core.BrunoD bd && bd.Charges <= 0) return "НЕТ ЗАРЯДОВ";
+                return BrunoStandRejectReason(sim, hero, ability);
             },
             DescribeWithUnit = (a, u) =>
             {
@@ -342,6 +344,8 @@ namespace Fbt.View
         {
             Icon = "Hud/bruno_exit_w",
             Title = "Апперкот Sticky Fingers",
+            RejectReason = (sim, hero, caster, ability) =>
+                BrunoStandRejectReason(sim, hero, (ability as Core.BrunoZipperExitW)?.Source ?? Core.BrunoD.Of(hero)),
             DescribeWithUnit = (a, u) =>
             {
                 var d = (a as Core.BrunoZipperExitW)?.Source ?? Core.BrunoD.Of(u);
@@ -368,6 +372,8 @@ namespace Fbt.View
         {
             Icon = "Hud/bruno_exit_e",
             Title = "Захват в молнию",
+            RejectReason = (sim, hero, caster, ability) =>
+                BrunoStandRejectReason(sim, hero, (ability as Core.BrunoZipperExitE)?.Source ?? Core.BrunoD.Of(hero)),
             DescribeWithUnit = (a, u) =>
             {
                 var d = (a as Core.BrunoZipperExitE)?.Source ?? Core.BrunoD.Of(u);
@@ -399,8 +405,7 @@ namespace Fbt.View
             Rate = 1.65f,
             Tail = 0.14f,
             PlayOutRate = 1.15f,
-            RejectReason = (sim, hero, caster, ability) =>
-                BrunoStandController.Of(hero)?.IsStandStunned(sim) == true ? "СТЕНД ОГЛУШЁН" : null,
+            RejectReason = (sim, hero, caster, ability) => BrunoStandRejectReason(sim, hero, ability),
             DescribeWithUnit = (a, u) =>
             {
                 if (!(a is Core.BrunoR r)) return null;
@@ -438,7 +443,7 @@ namespace Fbt.View
             PlayOutRate = 1.20f,
             RejectReason = (sim, hero, caster, ability) =>
             {
-                if (BrunoStandController.Of(hero)?.IsStandStunned(sim) == true) return "СТЕНД ОГЛУШЁН";
+                if (BrunoStandRejectReason(sim, hero, ability) is string reason) return reason;
                 if (ability is Core.BrunoT t && Core.BrunoT.FindNearestAirborneEnemy(sim, hero, t.EffectiveCastRadius(hero), t.EffectiveCombatLevel(hero)) == null)
                     return "НЕТ ПОДБРОШЕННОГО ВРАГА";
                 return null;
@@ -487,7 +492,7 @@ namespace Fbt.View
             PlayOutRate = 1.15f,
             RejectReason = (sim, hero, caster, ability) =>
             {
-                if (BrunoStandController.Of(hero)?.IsStandStunned(sim) == true) return "СТЕНД ОГЛУШЁН";
+                if (BrunoStandRejectReason(sim, hero, ability) is string reason) return reason;
                 if (ability is Core.BrunoTArrivederci arr && Core.BrunoT.FindNearestAirborneEnemy(sim, hero, arr.EffectiveCastRadius(hero), arr.EffectiveCombatLevel(hero)) == null)
                     return "НЕТ ПОДБРОШЕННОГО ВРАГА";
                 return null;
@@ -529,8 +534,7 @@ namespace Fbt.View
             PlayOutRate = 1.15f,
             Shake = 1.6f,
             ShakeSeconds = 0.08f,
-            RejectReason = (sim, hero, caster, ability) =>
-                BrunoStandController.Of(hero)?.IsStandStunned(sim) == true ? "СТЕНД ОГЛУШЁН" : null,
+            RejectReason = (sim, hero, caster, ability) => BrunoStandRejectReason(sim, hero, ability),
             DescribeWithUnit = (a, u) =>
             {
                 if (!(a is Core.BrunoCombo c)) return null;

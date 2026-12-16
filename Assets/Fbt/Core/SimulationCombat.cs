@@ -128,8 +128,10 @@ namespace Fbt.Core
         /// <summary>Lua TargetingPolicy:CanAffect — unified filter across combo protection, invulnerability, and direct-only protection.</summary>
         public bool CanAffect(Unit caster, Unit target, bool isDirect = false, bool bypassInvulnerability = false)
         {
-            if (target == null || !target.IsTargetable) return false;
+            if (target == null || !target.IsAlive) return false;
             bool friendly = caster != null && caster.Team == target.Team;
+            if (!target.IsTargetable && !(friendly && bypassInvulnerability && target.IsHiddenFromMap && target.Kind == UnitKind.Hero))
+                return false;
             if (!friendly && (Rounds.Duel.IsPreFight || IsBenchedInDuel(target))) return false;
             if (!friendly && target.IsComboProtected) return false;
             if (!friendly && target.IsProtected && !(bypassInvulnerability && target.Kind == UnitKind.Hero)) return false;
@@ -624,7 +626,7 @@ namespace Fbt.Core
             unit.FacingGoal = unit.Facing;
         }
 
-        bool IsStunBlocked(Unit target, Unit caster, Modifier stunModifier)
+        internal bool IsStunBlocked(Unit target, Unit caster, Modifier stunModifier)
         {
             if (target.IsAnchored || ReactionCharmModifier.IsStunGuarded(target))
                 return true;
@@ -707,22 +709,7 @@ namespace Fbt.Core
                     EndDash(target, DashEnd.Interrupted);
             }
             if (modifier.Stuns)
-            {
-                RemoveVisibleVanishStep(target);
-                for (int i = 0; i < target.abilities.Count; i++)
-                {
-                    using (BeginAbilityDamageScope(target, i))
-                        target.abilities[i].OnOwnerStunned(this, target, subTick: true);
-                }
-                if (caster != null && caster.Team != target.Team)
-                {
-                    for (int i = 0; i < target.abilities.Count; i++)
-                    {
-                        using (BeginAbilityDamageScope(target, i))
-                            target.abilities[i].OnOwnerStunnedBy(this, target, caster, modifier);
-                    }
-                }
-            }
+                NotifyUnitStunned(target, caster, modifier);
             if (modifier.Silences && target.Casting != null && caster != null && caster.Team != target.Team)
             {
                 for (int i = 0; i < target.abilities.Count; i++)
@@ -732,6 +719,25 @@ namespace Fbt.Core
                 }
             }
             return modifier;
+        }
+
+        internal void NotifyUnitStunned(Unit target, Unit caster, Modifier stunModifier)
+        {
+            if (target == null || stunModifier == null) return;
+            RemoveVisibleVanishStep(target);
+            for (int i = 0; i < target.abilities.Count; i++)
+            {
+                using (BeginAbilityDamageScope(target, i))
+                    target.abilities[i].OnOwnerStunned(this, target, subTick: true);
+            }
+            if (caster != null && caster.Team != target.Team)
+            {
+                for (int i = 0; i < target.abilities.Count; i++)
+                {
+                    using (BeginAbilityDamageScope(target, i))
+                        target.abilities[i].OnOwnerStunnedBy(this, target, caster, stunModifier);
+                }
+            }
         }
 
         /// <summary>Applies shared skill-triggered Bleed stacks (Vespa / Ricardo) onto <paramref name="target"/>.</summary>

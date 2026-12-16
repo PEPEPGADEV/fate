@@ -13,6 +13,13 @@ namespace Fbt.Core.Tests
         static Unit SpawnBruno(Simulation sim, int team, Vector2 pos) =>
             sim.Spawn(team, pos, 2000f, 330f, Loadouts.Bruno);
 
+        static int AbilityIndex(Unit u, Ability ab)
+        {
+            for (int i = 0; i < u.Abilities.Count; i++)
+                if (u.Abilities[i] == ab) return i;
+            return -1;
+        }
+
         static Unit SummonStandViaD(Simulation sim, Unit bruno, Vector2 targetPos)
         {
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(0, targetPos)), "Bruno D cast must start");
@@ -1277,11 +1284,13 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(BrunoWPhase.None, w.Phase);
             Assert.AreEqual(0f, w.RideCooldownRemaining, 1e-3f);
 
-            // 3. Clicking W mid-cast (during Q windup) buffers Order.Interact, round-trips snapshot, and rides right after Q finishes!
+            // 3. Clicking W mid-cast (during non-moveable E windup) buffers Order.Interact, round-trips snapshot, and rides right after E finishes!
+            var eAb = BrunoE.Of(bruno);
+            int eIdx = AbilityIndex(bruno, eAb);
             bruno.Position = new Vector2(80f, 0f);
-            Assert.IsTrue(sim.Apply(bruno, Order.Cast(qIdx, new Vector2(600f, 0f))));
-            Assert.IsNotNull(bruno.Casting, "Q cast windup must be active");
-            Assert.IsTrue(sim.Apply(bruno, Order.Interact(new Vector2(120f, 0f))), "Interact click during cast must buffer instead of being dropped");
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(eIdx, new Vector2(700f, 0f))));
+            Assert.IsNotNull(bruno.Casting, "E cast windup must be active");
+            Assert.IsTrue(sim.Apply(bruno, Order.Interact(new Vector2(680f, 0f))), "Interact click during non-moveable cast must buffer instead of being dropped");
             Assert.AreEqual(1, bruno.BufferedOrders.Count);
             Assert.AreEqual(OrderKind.Interact, bruno.BufferedOrders[0].Kind);
 
@@ -1295,12 +1304,12 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(OrderKind.Interact, mirror.GetUnit(bruno.Id).BufferedOrders[0].Kind, "Snapshot must round-trip buffered OrderKind.Interact");
 
             bool enteredGrabOrRide = false;
-            for (int i = 0; i < TestTime.Ticks(0.55f); i++)
+            for (int i = 0; i < TestTime.Ticks(0.95f); i++)
             {
                 sim.Step();
                 if (w.Phase == BrunoWPhase.Grabbing || w.Phase == BrunoWPhase.Riding) { enteredGrabOrRide = true; break; }
             }
-            Assert.IsTrue(enteredGrabOrRide, "Buffered W Interact must trigger automatically once Q cast completes");
+            Assert.IsTrue(enteredGrabOrRide, "Buffered W Interact must trigger automatically once E finishes");
             for (int i = 0; i < TestTime.Ticks(1.8f); i++) sim.Step();
 
             // 4. Direction alternation after mid-ride WQ (incl. spam-click Approaching, Grabbing->Q, and post-tip-guard WQ):
@@ -1578,6 +1587,288 @@ namespace Fbt.Core.Tests
 
             Assert.AreEqual(1, wallAb.WallHitCount, "Same-cast AoE knockback pushing Stand and Bruno into a wall on staggered ticks must trigger wall-slam ONCE.");
             Assert.GreaterOrEqual(brunoW.Health, 1900f - 1e-2f, "Wall slam damage must never exceed 1x (<= 100, never 160).");
+        }
+
+        [Test]
+        public void Stand_StunnedLeash_HoldsUpToMax1500ms_ThenRecallsAndResummons_AndRoundTripsSnapshot()
+        {
+            var sim = new Simulation();
+            var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+            var enemy = sim.Spawn(1, new Vector2(300f, 0f), 2000f, 330f, Loadouts.Ikki);
+            var stand = SummonStandViaD(sim, bruno, new Vector2(200f, 0f));
+            var ctrl = BrunoStandController.Of(bruno);
+            Assert.AreEqual(1.5f, ctrl.MaxStunnedLeashHold, 1e-3f);
+
+            sim.ApplyModifier<StunModifier>(stand, enemy, 3.0f);
+            var stunnedSpot = stand.Position;
+            bruno.Position = new Vector2(-650f, 0f);
+
+            for (int i = 0; i < TestTime.Ticks(0.70f); i++) sim.Step();
+            Assert.IsTrue(stand.IsAlive, "Stunned Stand beyond leash must stay out before 1.5 s cap");
+            Assert.IsTrue(ctrl.PendingRecallResummon);
+            Assert.Greater(ctrl.StunnedLeashElapsed, 0.55f);
+            Assert.Less(ctrl.StunnedLeashElapsed, 1.0f);
+            Assert.AreEqual(stunnedSpot.X, stand.Position.X, 1e-2f);
+
+            var mirror = new Simulation(isAuthority: false);
+            using (var ms = new MemoryStream())
+            {
+                using (var bw = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true)) sim.WriteState(bw, includeHistory: false);
+                ms.Position = 0;
+                using (var br = new BinaryReader(ms)) mirror.ReadState(br);
+            }
+            var mirrorCtrl = BrunoStandController.Of(mirror.GetUnit(bruno.Id));
+            Assert.AreEqual(ctrl.StunnedLeashElapsed, mirrorCtrl.StunnedLeashElapsed, 1e-3f, "Snapshot must round-trip StunnedLeashElapsed");
+
+            bool sawRecalled = false;
+            for (int i = 0; i < TestTime.Ticks(0.95f); i++)
+            {
+                sim.Step();
+                if (!stand.IsAlive) sawRecalled = true;
+            }
+            Assert.IsTrue(sawRecalled, "Stunned Stand beyond leash must recall at 1.5 s cap even while 3.0 s stun remains");
+
+            for (int i = 0; i < TestTime.Ticks(0.35f); i++) sim.Step();
+            var resummoned = ctrl.GetActiveStand(sim);
+            Assert.IsNotNull(resummoned, "Stand must resummon in front of Bruno after 1.5 s stunned leash recall");
+            Assert.IsFalse(resummoned.IsStunned, "Resummoned Stand must be free of the previous stun");
+            Assert.Less(Vector2.Distance(resummoned.Position, BrunoStandController.FrontPositionOf(sim, bruno)), 50f);
+        }
+
+        [Test]
+        public void Stand_MoveableCastsAndActiveSkills_AllowMoveInteractAndE_BlockOtherStandSkills_AndLockDuringT()
+        {
+            var sim = new Simulation { Wtf = true };
+            var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+            var enemy = sim.Spawn(1, new Vector2(220f, 0f), 4000f, 330f);
+
+            var q = BrunoQ.Of(bruno);
+            var w = BrunoW.Of(bruno);
+            var e = BrunoE.Of(bruno);
+            var d = BrunoD.Of(bruno);
+            var r = BrunoR.Of(bruno);
+            var t = BrunoT.Of(bruno);
+            var bar = BrunoStandBarrier.Of(bruno);
+            int qIdx = AbilityIndex(bruno, q);
+            int wIdx = AbilityIndex(bruno, w);
+            int eIdx = AbilityIndex(bruno, e);
+            int dIdx = AbilityIndex(bruno, d);
+            int rIdx = AbilityIndex(bruno, r);
+            int tIdx = AbilityIndex(bruno, t);
+            int barIdx = AbilityIndex(bruno, bar);
+
+            // 1. Move during F (BrunoD) cast windup without cancelling cast.
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(dIdx, new Vector2(180f, 160f))));
+            Assert.AreSame(d, bruno.Casting);
+            Assert.IsTrue(sim.Apply(bruno, Order.Move(new Vector2(-240f, 0f))));
+            float startX = bruno.Position.X;
+            for (int i = 0; i < TestTime.Ticks(0.32f); i++) sim.Step();
+            Assert.Less(bruno.Position.X, startX - 40f, "Bruno must walk freely while Stand casts F");
+            Assert.AreEqual(1, d.PortalCount, "Moving during F cast must not cancel portal placement");
+
+            // 2. Move during Q cast windup without cancelling cast.
+            bruno.Position = Vector2.Zero;
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(qIdx, new Vector2(0f, -450f))));
+            Assert.AreSame(q, bruno.Casting);
+            Assert.IsTrue(sim.Apply(bruno, Order.Move(new Vector2(-240f, 0f))));
+            for (int i = 0; i < TestTime.Ticks(0.24f); i++) sim.Step();
+            Assert.Less(bruno.Position.X, -30f, "Bruno must walk freely while Stand casts Q");
+            Assert.AreNotEqual(BrunoQPhase.None, q.Phase, "Moving during Q cast must not cancel Zipper Arm");
+            for (int i = 0; i < TestTime.Ticks(1.8f); i++) sim.Step();
+            Assert.AreEqual(BrunoQPhase.None, q.Phase, "Q hook must finish retracting before laying W track");
+
+            // 3. Lay W track first so we can test ground interaction during R.
+            bruno.Position = new Vector2(0f, 0f);
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(wIdx, new Vector2(0f, -900f))));
+            for (int i = 0; i < TestTime.Ticks(1.9f); i++) sim.Step();
+            Assert.IsTrue(w.TrackActive);
+            bruno.Position = new Vector2(0f, 0f);
+            enemy.Position = new Vector2(200f, 0f);
+
+            // 4. Move during R cast windup -> R still executes and latches Barrage.
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(rIdx, enemy.Position)));
+            Assert.AreSame(r, bruno.Casting);
+            Assert.IsTrue(sim.Apply(bruno, Order.Move(new Vector2(0f, -180f))));
+            for (int i = 0; i < TestTime.Ticks(0.45f); i++) sim.Step();
+            Assert.Less(bruno.Position.Y, -35f, "Bruno must move freely during R cast");
+            Assert.AreEqual(BrunoRPhase.Barrage, r.Phase, "Stand must still latch R barrage while Bruno moves");
+
+            // 5. While R Barrage is active: other Stand skills are blocked, Bruno moves freely, and E works while restoring R's owner shield!
+            Assert.IsFalse(sim.Apply(bruno, Order.Cast(qIdx, enemy.Position)), "Q must be blocked while Stand is doing R");
+            Assert.IsFalse(sim.Apply(bruno, Order.Cast(wIdx, enemy.Position)), "New W cast must be blocked while Stand is doing R");
+            Assert.IsFalse(sim.Apply(bruno, Order.Cast(dIdx, new Vector2(80f, 80f))), "F must be blocked while Stand is doing R");
+            Assert.IsFalse(sim.Apply(bruno, Order.Cast(barIdx, enemy.Position)), "D barrier must be blocked while Stand is doing R");
+
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(eIdx, new Vector2(-120f, -180f))), "E must be usable while Stand executes R");
+            for (int i = 0; i < TestTime.Ticks(0.58f); i++) sim.Step();
+            Assert.AreEqual(BrunoRPhase.Barrage, r.Phase, "Using Bruno E must not abort Stand R barrage");
+            Assert.IsFalse(e.IsDashing, "Bruno E dash should finish while R is still barraging");
+            Assert.IsTrue(r.HasOwnerDefense(bruno), "Bruno R owner LVL 1 shield must be restored after Bruno E finishes");
+
+            // 6. Interact with W track during R Barrage -> rides W without cancelling R!
+            bruno.Position = new Vector2(0f, -200f);
+            Assert.IsTrue(sim.Apply(bruno, Order.Interact(new Vector2(0f, -260f))), "Ground W track interact must work while Stand executes R");
+            for (int i = 0; i < TestTime.Ticks(0.18f); i++) sim.Step();
+            Assert.IsTrue(w.Phase == BrunoWPhase.Grabbing || w.Phase == BrunoWPhase.Riding, "Bruno must ride W track while Stand executes R");
+            Assert.AreEqual(BrunoRPhase.Barrage, r.Phase, "Riding W must not abort Stand R barrage");
+
+            // Wait for R finisher to pop enemy airborne, then verify Bruno T STILL locks Bruno's movement!
+            for (int i = 0; i < TestTime.Ticks(1.5f); i++)
+            {
+                sim.Step();
+                if (r.Phase == BrunoRPhase.None && w.Phase == BrunoWPhase.None) break;
+            }
+            bruno.Position = enemy.Position + new Vector2(-120f, 0f);
+            sim.ApplyKnockback(enemy, bruno, Vector2.UnitX, 10f, 0.80f, 180f);
+            sim.Step();
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(tIdx, enemy.Position)), "Bruno T must cast on airborne enemy");
+            Assert.AreSame(t, bruno.Casting);
+            var tStartPos = bruno.Position;
+            sim.Apply(bruno, Order.Move(bruno.Position + new Vector2(-400f, 0f)));
+            for (int i = 0; i < TestTime.Ticks(0.20f); i++) sim.Step();
+            Assert.AreEqual(tStartPos.X, bruno.Position.X, 1e-2f, "Bruno must NOT move while casting or executing T");
+        }
+
+        [Test]
+        public void PortalHidden_BlocksWAndEWhileStandStunnedOrBusy_AllowsQ_UnlocksWAndEAfterRecall()
+        {
+            // Case A: Stand stunned within leash -> inside F portal, W & E blocked, Q allowed -> stun ends & Stand recalls -> W & E unlock!
+            var simA = new Simulation { Wtf = true };
+            var brunoA = SpawnBruno(simA, 0, Vector2.Zero);
+            var enemyA = simA.Spawn(1, new Vector2(360f, 0f), 2000f, 330f, Loadouts.Ikki);
+            var standA = SummonStandViaD(simA, brunoA, new Vector2(180f, 0f));
+            var dA = BrunoD.Of(brunoA);
+            var ctrlA = BrunoStandController.Of(brunoA);
+            int wIdxA = AbilityIndex(brunoA, BrunoW.Of(brunoA));
+            int eIdxA = AbilityIndex(brunoA, BrunoE.Of(brunoA));
+
+            brunoA.Position = dA.GetPortal(0).Position;
+            simA.ApplyModifier<StunModifier>(standA, enemyA, 0.85f);
+            EnterZipperUntilHidden(simA, brunoA, dA.GetPortal(0));
+            Assert.IsNotNull(ctrlA.GetActiveStand(simA), "Stunned Stand must stay outside while Bruno hides");
+            Assert.IsTrue(dA.ExitQ.CanUseInCurrentState(simA, brunoA), "Plain Q exit must work without Stand");
+            Assert.IsFalse(dA.ExitW.CanUseInCurrentState(simA, brunoA), "W exit must be blocked while Stand is stunned");
+            Assert.IsFalse(dA.ExitE.CanUseInCurrentState(simA, brunoA), "E exit must be blocked while Stand is stunned");
+            Assert.IsFalse(simA.Apply(brunoA, Order.Cast(wIdxA, dA.GetPortal(0).Position)));
+            Assert.IsFalse(simA.Apply(brunoA, Order.Cast(eIdxA, dA.GetPortal(0).Position)));
+
+            for (int i = 0; i < TestTime.Ticks(0.60f); i++) simA.Step();
+            Assert.IsNull(ctrlA.GetActiveStand(simA), "Stand must recall once stun ends while Bruno sits in portal");
+            Assert.AreEqual(BrunoZipperPhase.Hidden, dA.Phase);
+            Assert.IsTrue(dA.ExitW.CanUseInCurrentState(simA, brunoA), "W exit must unlock once Stand recalls inside portal");
+            Assert.IsTrue(dA.ExitE.CanUseInCurrentState(simA, brunoA), "E exit must unlock once Stand recalls inside portal");
+            Assert.IsTrue(simA.Apply(brunoA, Order.Cast(wIdxA, dA.GetPortal(0).Position)), "W exit must execute after Stand recalls");
+            Assert.AreEqual(BrunoZipperPhase.UppercutWindup, dA.Phase);
+
+            // Case B: Stand stunned 3.0 s beyond 500 u leash while Bruno sits in F portal -> 1.5 s cap recalls Stand -> E exit unlocks!
+            var simB = new Simulation { Wtf = true };
+            var brunoB = SpawnBruno(simB, 0, Vector2.Zero);
+            var enemyB = simB.Spawn(1, new Vector2(-650f, 0f), 2000f, 330f, Loadouts.Ikki);
+            var standB = SummonStandViaD(simB, brunoB, new Vector2(180f, 0f));
+            var dB = BrunoD.Of(brunoB);
+            var ctrlB = BrunoStandController.Of(brunoB);
+            int dIdxB = AbilityIndex(brunoB, dB);
+            int eIdxB = AbilityIndex(brunoB, BrunoE.Of(brunoB));
+
+            brunoB.Position = new Vector2(-600f, 0f);
+            Assert.IsTrue(simB.Apply(brunoB, Order.Cast(dIdxB, new Vector2(-600f, 0f))));
+            for (int i = 0; i < TestTime.Ticks(0.32f); i++) simB.Step();
+            standB = ctrlB.GetActiveStand(simB);
+            standB.Position = new Vector2(200f, 0f);
+            simB.ApplyModifier<StunModifier>(standB, enemyB, 3.0f);
+            EnterZipperUntilHidden(simB, brunoB, dB.GetPortal(dB.PortalCount - 1));
+            Assert.IsFalse(dB.ExitE.CanUseInCurrentState(simB, brunoB));
+
+            for (int i = 0; i < TestTime.Ticks(1.55f); i++) simB.Step();
+            Assert.IsNull(ctrlB.GetActiveStand(simB), "Stunned Stand beyond leash must recall after 1.5 s while Bruno hides in portal");
+            Assert.AreEqual(BrunoZipperPhase.Hidden, dB.Phase);
+            Assert.IsTrue(dB.ExitE.CanUseInCurrentState(simB, brunoB), "E exit must unlock once Stand hits 1.5 s recall inside portal");
+            Assert.IsTrue(simB.Apply(brunoB, Order.Cast(eIdxB, dB.GetPortal(dB.PortalCount - 1).Position)));
+            Assert.AreEqual(BrunoZipperPhase.GrabWindup, dB.Phase);
+
+            // Case C: Stand busy executing R barrage while Bruno enters F portal -> Stand finishes R & recalls -> W & E unlock!
+            var simC = new Simulation { Wtf = true };
+            var brunoC = SpawnBruno(simC, 0, Vector2.Zero);
+            var enemyC = simC.Spawn(1, new Vector2(200f, 0f), 4000f, 330f, Loadouts.Ikki);
+            var dC = BrunoD.Of(brunoC);
+            var rC = BrunoR.Of(brunoC);
+            var ctrlC = BrunoStandController.Of(brunoC);
+            int dIdxC = AbilityIndex(brunoC, dC);
+            int rIdxC = AbilityIndex(brunoC, rC);
+
+            Assert.IsTrue(simC.Apply(brunoC, Order.Cast(dIdxC, new Vector2(-40f, 0f))));
+            for (int i = 0; i < TestTime.Ticks(0.32f); i++) simC.Step();
+            Assert.IsTrue(simC.Apply(brunoC, Order.Cast(rIdxC, enemyC.Position)));
+            for (int i = 0; i < TestTime.Ticks(0.45f); i++) simC.Step();
+            Assert.AreEqual(BrunoRPhase.Barrage, rC.Phase);
+
+            EnterZipperUntilHidden(simC, brunoC, dC.GetPortal(0));
+            Assert.AreEqual(BrunoRPhase.Barrage, rC.Phase, "Entering F portal must let Stand continue finishing R barrage");
+            Assert.IsTrue(dC.ExitQ.CanUseInCurrentState(simC, brunoC), "Plain Q exit must work while Stand is busy with R");
+            Assert.IsFalse(dC.ExitW.CanUseInCurrentState(simC, brunoC), "W exit must be blocked while Stand is busy with R");
+            Assert.IsFalse(dC.ExitE.CanUseInCurrentState(simC, brunoC), "E exit must be blocked while Stand is busy with R");
+
+            for (int i = 0; i < TestTime.Ticks(1.5f); i++) simC.Step();
+            Assert.AreEqual(BrunoRPhase.None, rC.Phase, "R barrage must finish cleanly");
+            Assert.IsNull(ctrlC.GetActiveStand(simC), "Stand must recall into portal right after finishing R");
+            Assert.IsTrue(dC.ExitW.CanUseInCurrentState(simC, brunoC), "W exit must unlock after Stand finishes R and recalls");
+            Assert.IsTrue(dC.ExitE.CanUseInCurrentState(simC, brunoC), "E exit must unlock after Stand finishes R and recalls");
+        }
+
+        [Test]
+        public void ZipperGlideW_PostRideBlocksRegularQFor200ms_AllowsMidRideKick_AndRoundTripsSnapshot()
+        {
+            var sim = new Simulation { Wtf = true };
+            var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+            var q = BrunoQ.Of(bruno);
+            var w = BrunoW.Of(bruno);
+            int qIdx = AbilityIndex(bruno, q);
+            int wIdx = AbilityIndex(bruno, w);
+
+            // 1. Cast W and ride cleanly to the end without pressing Q.
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(wIdx, new Vector2(1050f, 0f))));
+            bool sawRiding = false;
+            for (int i = 0; i < TestTime.Ticks(2.0f); i++)
+            {
+                sim.Step();
+                if (w.Phase == BrunoWPhase.Riding) sawRiding = true;
+                else if (sawRiding && w.Phase == BrunoWPhase.None) break;
+            }
+            Assert.IsTrue(sawRiding);
+            Assert.AreEqual(BrunoWPhase.None, w.Phase);
+            Assert.Greater(w.PostRideQLockoutRemaining, 0.14f, "Post-ride Q lockout must be active (~0.20 s)");
+
+            // Snapshot must round-trip PostRideQLockoutRemaining.
+            var mirror = new Simulation(isAuthority: false);
+            using (var ms = new MemoryStream())
+            {
+                using (var bw = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true)) sim.WriteState(bw, includeHistory: false);
+                ms.Position = 0;
+                using (var br = new BinaryReader(ms)) mirror.ReadState(br);
+            }
+            Assert.AreEqual(w.PostRideQLockoutRemaining, BrunoW.Of(mirror.GetUnit(bruno.Id)).PostRideQLockoutRemaining, 1e-3f);
+
+            // Immediately pressing Q must be rejected and NOT buffered.
+            Assert.IsFalse(sim.Apply(bruno, Order.Cast(qIdx, new Vector2(1500f, 0f))), "Regular Q must be blocked for 0.2 s after W ride");
+            Assert.IsNull(bruno.Casting);
+            Assert.AreEqual(0, bruno.BufferedOrders.Count, "Blocked post-ride Q must NOT buffer and fire late");
+
+            // Step past 0.20 s lockout: Q must still not have auto-fired, and now pressing Q succeeds.
+            for (int i = 0; i < TestTime.Ticks(0.24f); i++) sim.Step();
+            Assert.IsNull(bruno.Casting);
+            Assert.AreEqual(BrunoQPhase.None, q.Phase);
+            Assert.AreEqual(0f, w.PostRideQLockoutRemaining, 1e-4f);
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(qIdx, new Vector2(1500f, 0f))), "Q must work normally once 0.2 s lockout expires");
+            for (int i = 0; i < TestTime.Ticks(1.2f); i++) sim.Step();
+
+            // 2. Mid-ride Q must still immediately trigger WQ kick (unaffected by post-ride lockout).
+            bruno.Position = Vector2.Zero;
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(wIdx, new Vector2(1050f, 0f))));
+            for (int i = 0; i < TestTime.Ticks(0.34f); i++) sim.Step();
+            Assert.AreEqual(BrunoWPhase.Riding, w.Phase);
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(qIdx, new Vector2(1050f, 0f))), "Mid-ride WQ kick must still work immediately");
+            Assert.AreEqual(BrunoWPhase.Kicking, w.Phase);
+            Assert.AreEqual(0f, w.PostRideQLockoutRemaining, 1e-4f);
         }
     }
 }

@@ -232,12 +232,12 @@ namespace Fbt.View
             {
                 bool hadOverlay = hv.AmbushDaggerOverlay != null && hv.AmbushDaggerOverlay.enabled;
                 hv.StopAmbushFx();
-                if (hadOverlay && hv.DaggerRenderer != null && !e.MeshHidden && !IsHeiHandDaggerOut(hv, unit))
+                if (hadOverlay && hv.DaggerRenderer != null && !e.MeshHidden && !IsHeiHandDaggerOut(e, hv, unit))
                     hv.DaggerRenderer.enabled = true;
                 return;
             }
 
-            bool outOfHand = IsHeiHandDaggerOut(hv, unit);
+            bool outOfHand = IsHeiHandDaggerOut(e, hv, unit);
             bool showGlowDagger = !outOfHand && !e.UsingTranslucentMaterials && hv.AmbushDaggerOverlay != null;
             if (hv.AmbushDaggerOverlay != null && hv.AmbushDaggerOverlay.enabled != showGlowDagger)
                 hv.AmbushDaggerOverlay.enabled = showGlowDagger;

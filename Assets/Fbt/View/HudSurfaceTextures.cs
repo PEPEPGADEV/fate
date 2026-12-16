@@ -66,7 +66,7 @@ namespace Fbt.View
             }
 
             tex.SetPixels32(pixels);
-            tex.Apply(updateMipmaps: false, makeNoLongerReadable: false);
+            tex.Apply(updateMipmaps: false, makeNoLongerReadable: true);
             return tex;
         }
 
@@ -92,7 +92,7 @@ namespace Fbt.View
             }
 
             tex.SetPixels32(pixels);
-            tex.Apply(updateMipmaps: false, makeNoLongerReadable: false);
+            tex.Apply(updateMipmaps: false, makeNoLongerReadable: true);
             return tex;
         }
 
@@ -116,7 +116,7 @@ namespace Fbt.View
             }
 
             tex.SetPixels32(pixels);
-            tex.Apply(updateMipmaps: false, makeNoLongerReadable: false);
+            tex.Apply(updateMipmaps: false, makeNoLongerReadable: true);
             return tex;
         }
 
@@ -148,7 +148,7 @@ namespace Fbt.View
             }
 
             tex.SetPixels32(pixels);
-            tex.Apply(updateMipmaps: false, makeNoLongerReadable: false);
+            tex.Apply(updateMipmaps: false, makeNoLongerReadable: true);
             return tex;
         }
     }

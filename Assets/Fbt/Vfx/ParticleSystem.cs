@@ -58,8 +58,17 @@ namespace Fbt.Vfx
         public readonly List<ParticleSystem> Children = new List<ParticleSystem>();
         public ParticleSystem Parent { get; private set; }
         public ParticleSystem Root { get { var r = this; while (r.Parent != null) r = r.Parent; return r; } }
-        readonly ControlPoint[] controlPoints = new ControlPoint[MaxControlPoints];
-        readonly ControlPoint[] previousPoints = new ControlPoint[MaxControlPoints];
+        ControlPoint[] controlPoints;
+        ControlPoint[] previousPoints;
+        bool[] controlPointSet;
+        float[] controlPointChangeTime;
+        bool[] changePending;
+        ParticleSystem cpSource;
+        bool ownsControlPoints;
+        bool hasOwnedDescendantCps;
+        bool pendingPrevCpUpdate;
+        float pendingPrevCpElapsed;
+        int highestControlPoint;
         readonly object[] slottedState;
         Dictionary<object, object> state;
         internal ModelHitboxCache[] HitboxCaches;
@@ -111,8 +120,12 @@ namespace Fbt.Vfx
         }
 
         public ParticleSystem(ParticleSystemDefinition definition, int seed, bool isEndCapChild = false, float startDelay = 0f, int childSlot = 0)
+            : this(definition, seed, isEndCapChild, startDelay, childSlot, parent: null) { }
+
+        ParticleSystem(ParticleSystemDefinition definition, int seed, bool isEndCapChild, float startDelay, int childSlot, ParticleSystem parent)
         {
             Definition = definition;
+            Parent = parent;
             IsEndCapChild = isEndCapChild;
             this.startDelay = startDelay;
             this.childSlot = childSlot;
@@ -122,20 +135,96 @@ namespace Fbt.Vfx
             Particles = new ParticleBuffer(definition.MaxParticles);
             Particles.SetTrackedInitialMask(definition.InitialFieldsMask);
             definition.ApplyConstants(Particles);
-            InitControlPoints(fullInit: true);
+            bool canShareParentCps = parent != null
+                && definition.ScaleControlPoints.Length == 0
+                && definition.PreSimulationTime <= 0f
+                && definition.MaximumTimeStep == parent.Definition.MaximumTimeStep
+                && definition.MinimumTimeStep == parent.Definition.MinimumTimeStep;
+            if (canShareParentCps)
+            {
+                ownsControlPoints = false;
+                cpSource = parent.cpSource;
+            }
+            else
+            {
+                ownsControlPoints = true;
+                cpSource = this;
+                AllocateControlPointArrays();
+                InitControlPoints(fullInit: true);
+                for (var p = parent; p != null; p = p.Parent) p.hasOwnedDescendantCps = true;
+            }
             InitRendererStates();
             for (int slot = 0; slot < definition.Children.Count; slot++)
             {
                 var child = definition.Children[slot];
                 if (child.Definition == null || child.Disabled) continue;
-                var c = new ParticleSystem(child.Definition, seed + 129 * (slot + 1), child.EndCap, child.Delay, slot) { Parent = this };
+                var c = new ParticleSystem(child.Definition, seed + 129 * (slot + 1), child.EndCap, child.Delay, slot, this);
                 c.Age = c.IsEndCapChild ? float.MinValue : -c.startDelay;
                 Children.Add(c);
             }
         }
 
+        void AllocateControlPointArrays()
+        {
+            controlPoints = new ControlPoint[MaxControlPoints];
+            previousPoints = new ControlPoint[MaxControlPoints];
+            controlPointSet = new bool[MaxControlPoints];
+            controlPointChangeTime = new float[MaxControlPoints];
+            changePending = new bool[MaxControlPoints];
+        }
+
+        void DetachControlPoints()
+        {
+            if (ownsControlPoints) return;
+            var src = cpSource;
+            if (controlPoints == null)
+            {
+                AllocateControlPointArrays();
+                for (int i = 0; i < MaxControlPoints; i++)
+                {
+                    previousPoints[i] = controlPoints[i] = DefaultControlPoint;
+                    controlPointChangeTime[i] = -1f;
+                }
+            }
+            int srcLimit = src.maxTouchedCp;
+            if (srcLimit >= 0)
+            {
+                int count = srcLimit + 1;
+                Array.Copy(src.controlPoints, controlPoints, count);
+                Array.Copy(src.previousPoints, previousPoints, count);
+                Array.Copy(src.controlPointSet, controlPointSet, count);
+                Array.Copy(src.changePending, changePending, count);
+                bool hasValidAges = Age != float.MinValue && src.Age != float.MinValue;
+                float ageDelta = hasValidAges ? Age - src.Age : 0f;
+                for (int i = 0; i < count; i++)
+                {
+                    float t = src.controlPointChangeTime[i];
+                    controlPointChangeTime[i] = t < 0f ? -1f : (hasValidAges ? t + ageDelta : Age);
+                }
+            }
+            maxTouchedCp = srcLimit;
+            highestControlPoint = src.highestControlPoint;
+            previousControlPointsValid = src.previousControlPointsValid;
+            ownsControlPoints = true;
+            cpSource = this;
+            PropagateCpSourceToDelegatingChildren(this);
+            for (var p = Parent; p != null; p = p.Parent) p.hasOwnedDescendantCps = true;
+        }
+
+        void PropagateCpSourceToDelegatingChildren(ParticleSystem newSource)
+        {
+            for (int i = 0; i < Children.Count; i++)
+            {
+                var c = Children[i];
+                if (c.ownsControlPoints) continue;
+                c.cpSource = newSource;
+                c.PropagateCpSourceToDelegatingChildren(newSource);
+            }
+        }
+
         void InitControlPoints(bool fullInit)
         {
+            if (!ownsControlPoints) return;
             int limit = fullInit ? MaxControlPoints - 1 : maxTouchedCp;
             for (int i = 0; i <= limit; i++)
             {
@@ -196,7 +285,9 @@ namespace Fbt.Vfx
             PreviousStep = FirstFrameStep; StepStartAge = 1e23f; EndCapStart = float.MinValue;
             SimulationRate = 1f; GroundHeight = null;
             InitializedFields = 0; CallStamp = 0; InitializingFirst = -1;
-            particleNumberBase = particlesCreated = particlesCreatedThisFrame = particlesCreatedThisStep = spawnIndexBase = HighestControlPoint = 0;
+            particleNumberBase = particlesCreated = particlesCreatedThisFrame = particlesCreatedThisStep = spawnIndexBase = highestControlPoint = 0;
+            pendingPrevCpUpdate = false;
+            pendingPrevCpElapsed = 0f;
             InitControlPoints(fullInit: false);
             InitRendererStates();
             for (int i = 0; i < Children.Count; i++) { var c = Children[i]; c.Reset(seed + 129 * (c.childSlot + 1)); }
@@ -205,84 +296,146 @@ namespace Fbt.Vfx
         /// <summary>Drops control point model/object references and per-instance function state so pooled systems never retain destroyed scene objects.</summary>
         public void ClearControlPointModels()
         {
-            for (int i = 0; i <= HighestControlPoint; i++)
+            if (ownsControlPoints)
             {
-                controlPoints[i].Model = previousPoints[i].Model = null;
-                controlPoints[i].ModelObject = previousPoints[i].ModelObject = null;
+                for (int i = 0; i <= highestControlPoint; i++)
+                {
+                    controlPoints[i].Model = previousPoints[i].Model = null;
+                    controlPoints[i].ModelObject = previousPoints[i].ModelObject = null;
+                }
             }
             ResetStates();
             for (int i = 0; i < Children.Count; i++) Children[i].ClearControlPointModels();
         }
 
         public ControlPoint ControlPoint(int index) =>
-            (uint)index < MaxControlPoints ? controlPoints[index] : DefaultControlPoint;
+            (uint)index < MaxControlPoints ? cpSource.controlPoints[index] : DefaultControlPoint;
 
         internal ref readonly ControlPoint ControlPointRef(int index) =>
-            ref ((uint)index < MaxControlPoints ? ref controlPoints[index] : ref DefaultControlPoint);
-        readonly bool[] controlPointSet = new bool[MaxControlPoints];
+            ref ((uint)index < MaxControlPoints ? ref cpSource.controlPoints[index] : ref DefaultControlPoint);
 
         /// <summary>Whether the control point was ever written (VRF ChangeTime != -1).</summary>
-        public bool IsControlPointSet(int index) => (uint)index < MaxControlPoints && controlPointSet[index];
+        public bool IsControlPointSet(int index) => (uint)index < MaxControlPoints && cpSource.controlPointSet[index];
 
         /// <summary>Highest control point index set from outside (VRF HighestControlPoint).</summary>
-        public int HighestControlPoint { get; private set; }
+        public int HighestControlPoint => cpSource.highestControlPoint;
 
         public ControlPoint PreviousControlPoint(int index) =>
-            (uint)index < MaxControlPoints ? previousPoints[index] : DefaultControlPoint;
+            (uint)index < MaxControlPoints ? cpSource.previousPoints[index] : DefaultControlPoint;
 
         internal ref readonly ControlPoint PreviousControlPointRef(int index) =>
-            ref ((uint)index < MaxControlPoints ? ref previousPoints[index] : ref DefaultControlPoint);
+            ref ((uint)index < MaxControlPoints ? ref cpSource.previousPoints[index] : ref DefaultControlPoint);
 
         /// <summary>Sets a control point here and in every child, as the game does for a whole effect.</summary>
         public void SetControlPoint(int index, ControlPoint cp)
         {
             if ((uint)index >= MaxControlPoints) return;
+            if (!ownsControlPoints) DetachControlPoints();
+            ApplySetControlPoint(index, cp);
+        }
+
+        void ApplySetControlPoint(int index, ControlPoint cp)
+        {
+            if (pendingPrevCpUpdate) EndParallelChildStep();
             if (index > maxTouchedCp) maxTouchedCp = index;
             ref var cur = ref controlPoints[index];
             if (cur.Position != cp.Position || cur.Forward != cp.Forward || cur.Left != cp.Left || cur.Up != cp.Up || !controlPointSet[index])
                 StampChange(index);
             cur = cp;
-            HighestControlPoint = Math.Max(HighestControlPoint, index);
+            if (index > highestControlPoint) highestControlPoint = index;
             controlPointSet[index] = true;
-            for (int i = 0; i < Children.Count; i++) Children[i].SetControlPoint(index, cp);
+            if (hasOwnedDescendantCps)
+                for (int i = 0; i < Children.Count; i++) Children[i].PropagateSetControlPoint(index, cp);
+        }
+
+        void PropagateSetControlPoint(int index, ControlPoint cp)
+        {
+            if (ownsControlPoints) { ApplySetControlPoint(index, cp); return; }
+            if (hasOwnedDescendantCps)
+                for (int i = 0; i < Children.Count; i++) Children[i].PropagateSetControlPoint(index, cp);
         }
 
         /// <summary>Binds model/object references without stamping a control point move/orientation change (VRF SetControlPointModel).</summary>
         public void SetControlPointModel(int index, IParticleModel model, IParticleModelObject modelObject)
         {
             if ((uint)index >= MaxControlPoints) return;
+            if (!ownsControlPoints) DetachControlPoints();
+            ApplySetControlPointModel(index, model, modelObject);
+        }
+
+        void ApplySetControlPointModel(int index, IParticleModel model, IParticleModelObject modelObject)
+        {
+            if (pendingPrevCpUpdate) EndParallelChildStep();
             if (index > maxTouchedCp) maxTouchedCp = index;
-            HighestControlPoint = Math.Max(HighestControlPoint, index);
+            if (index > highestControlPoint) highestControlPoint = index;
             controlPoints[index].Model = model;
             controlPoints[index].ModelObject = modelObject;
-            for (int i = 0; i < Children.Count; i++) Children[i].SetControlPointModel(index, model, modelObject);
+            if (hasOwnedDescendantCps)
+                for (int i = 0; i < Children.Count; i++) Children[i].PropagateSetControlPointModel(index, model, modelObject);
+        }
+
+        void PropagateSetControlPointModel(int index, IParticleModel model, IParticleModelObject modelObject)
+        {
+            if (ownsControlPoints) { ApplySetControlPointModel(index, model, modelObject); return; }
+            if (hasOwnedDescendantCps)
+                for (int i = 0; i < Children.Count; i++) Children[i].PropagateSetControlPointModel(index, model, modelObject);
         }
 
         /// <summary>VRF ControlPoint.Position setter: writes the position only, here and in every child.</summary>
         public void SetControlPointPosition(int index, Vector3 position)
         {
             if ((uint)index >= MaxControlPoints) return;
+            if (!ownsControlPoints) DetachControlPoints();
+            ApplySetControlPointPosition(index, position);
+        }
+
+        void ApplySetControlPointPosition(int index, Vector3 position)
+        {
+            if (pendingPrevCpUpdate) EndParallelChildStep();
             if (index > maxTouchedCp) maxTouchedCp = index;
             if (controlPoints[index].Position != position || !controlPointSet[index]) StampChange(index);
             controlPoints[index].Position = position;
-            HighestControlPoint = Math.Max(HighestControlPoint, index);
+            if (index > highestControlPoint) highestControlPoint = index;
             controlPointSet[index] = true;
-            for (int i = 0; i < Children.Count; i++) Children[i].SetControlPointPosition(index, position);
+            if (hasOwnedDescendantCps)
+                for (int i = 0; i < Children.Count; i++) Children[i].PropagateSetControlPointPosition(index, position);
+        }
+
+        void PropagateSetControlPointPosition(int index, Vector3 position)
+        {
+            if (ownsControlPoints) { ApplySetControlPointPosition(index, position); return; }
+            if (hasOwnedDescendantCps)
+                for (int i = 0; i < Children.Count; i++) Children[i].PropagateSetControlPointPosition(index, position);
         }
 
         /// <summary>VRF ControlPoint.SetOrientation: writes the axes only, here and in every child.</summary>
         public void SetControlPointOrientation(int index, Vector3 forward, Vector3 left, Vector3 up)
         {
             if ((uint)index >= MaxControlPoints) return;
+            if (!ownsControlPoints) DetachControlPoints();
+            ApplySetControlPointOrientation(index, forward, left, up);
+        }
+
+        void ApplySetControlPointOrientation(int index, Vector3 forward, Vector3 left, Vector3 up)
+        {
+            if (pendingPrevCpUpdate) EndParallelChildStep();
             if (index > maxTouchedCp) maxTouchedCp = index;
             ref var cp = ref controlPoints[index];
             if (cp.Forward != forward || cp.Left != left || cp.Up != up || !controlPointSet[index]) StampChange(index);
             cp.Forward = forward;
             cp.Left = left;
             cp.Up = up;
-            HighestControlPoint = Math.Max(HighestControlPoint, index);
+            if (index > highestControlPoint) highestControlPoint = index;
             controlPointSet[index] = true;
-            for (int i = 0; i < Children.Count; i++) Children[i].SetControlPointOrientation(index, forward, left, up);
+            if (hasOwnedDescendantCps)
+                for (int i = 0; i < Children.Count; i++) Children[i].PropagateSetControlPointOrientation(index, forward, left, up);
+        }
+
+        void PropagateSetControlPointOrientation(int index, Vector3 forward, Vector3 left, Vector3 up)
+        {
+            if (ownsControlPoints) { ApplySetControlPointOrientation(index, forward, left, up); return; }
+            if (hasOwnedDescendantCps)
+                for (int i = 0; i < Children.Count; i++) Children[i].PropagateSetControlPointOrientation(index, forward, left, up);
         }
 
         /// <summary>VRF ControlPoint.Orientation setter: forward along <paramref name="direction"/> (zero: the default axes), left and up from VectorVectors.</summary>
@@ -330,8 +483,11 @@ namespace Fbt.Vfx
         void UpdatePreviousControlPoints(float elapsed)
         {
             PreviousStep = elapsed;
-            int count = maxTouchedCp + 1;
-            if (count > 0) Array.Copy(controlPoints, previousPoints, count);
+            if (ownsControlPoints)
+            {
+                int count = maxTouchedCp + 1;
+                if (count > 0) Array.Copy(controlPoints, previousPoints, count);
+            }
             previousControlPointsValid = true;
         }
 
@@ -476,11 +632,17 @@ namespace Fbt.Vfx
         /// <summary>VRF ParticleNumber: the particle's ordinal among those created, during initialization.</summary>
         public int ParticleNumber(int index) => particleNumberBase + index;
 
-        readonly float[] controlPointChangeTime = new float[MaxControlPoints];
         /// <summary>VRF ControlPoint.ChangeTime: the age the point's position last changed, -1 if never written.</summary>
-        public float ControlPointChangeTime(int index) => (uint)index < MaxControlPoints ? controlPointChangeTime[index] : -1f;
+        public float ControlPointChangeTime(int index)
+        {
+            if ((uint)index >= MaxControlPoints) return -1f;
+            var src = cpSource;
+            float t = src.controlPointChangeTime[index];
+            if (t < 0f || ReferenceEquals(src, this)) return t;
+            if (Age == float.MinValue || src.Age == float.MinValue) return Age;
+            return Age - (src.Age - t);
+        }
 
-        readonly bool[] changePending = new bool[MaxControlPoints];
         bool stepping;
 
         /// <summary>
@@ -625,10 +787,12 @@ namespace Fbt.Vfx
 
         /// <summary>
         /// Steps self without stepping children when safe to fan out <see cref="Children"/> across workers.
-        /// Returns true when the caller must run <see cref="StepAsChild"/> with <paramref name="childFrameTime"/> on every child.
+        /// Returns true when the caller must run <see cref="StepAsChild"/> with <paramref name="childFrameTime"/> on every child
+        /// and then call <see cref="EndParallelChildStep"/> on the main thread.
         /// </summary>
         public bool BeginParallelChildStep(float frameTime, out float childFrameTime)
         {
+            if (pendingPrevCpUpdate) EndParallelChildStep();
             if (Definition.CanStepChildrenInParallel && !Disabled && !frozen && Age >= 0f && !firstFramePending)
             {
                 float scaled = frameTime * SimulationRate;
@@ -646,11 +810,20 @@ namespace Fbt.Vfx
             return false;
         }
 
+        /// <summary>Completes a parallel child step started by <see cref="BeginParallelChildStep"/> after all children finish.</summary>
+        public void EndParallelChildStep()
+        {
+            if (!pendingPrevCpUpdate) return;
+            pendingPrevCpUpdate = false;
+            UpdatePreviousControlPoints(pendingPrevCpElapsed);
+        }
+
         /// <summary>Steps a direct child using the parent's scaled frame time from <see cref="BeginParallelChildStep"/>.</summary>
         public void StepAsChild(float frameTime) => SimulateInternal(frameTime);
 
         void SimulateInternal(float frameTime)
         {
+            if (pendingPrevCpUpdate) EndParallelChildStep();
             if (Disabled || frozen) return;
             if (Age < 0f)
             {
@@ -683,10 +856,19 @@ namespace Fbt.Vfx
                 SimulateStep(step);
             }
             if (stepChildren)
+            {
                 foreach (var child in Children) child.SimulateInternal(frameTime);
-            particlesCreated += particlesCreatedThisFrame;
-            particlesCreatedThisFrame = 0;
-            UpdatePreviousControlPoints(frameTime);
+                particlesCreated += particlesCreatedThisFrame;
+                particlesCreatedThisFrame = 0;
+                UpdatePreviousControlPoints(frameTime);
+            }
+            else
+            {
+                particlesCreated += particlesCreatedThisFrame;
+                particlesCreatedThisFrame = 0;
+                pendingPrevCpUpdate = true;
+                pendingPrevCpElapsed = frameTime;
+            }
             if (Age > d.StopSimulationAfterTime) frozen = true;
         }
 
@@ -738,8 +920,11 @@ namespace Fbt.Vfx
             Age += step;
             FrameTime = step;
             stepping = true;
-            for (int c = 0; c <= HighestControlPoint; c++)
-                if (changePending[c]) { controlPointChangeTime[c] = Age; changePending[c] = false; }
+            if (ownsControlPoints)
+            {
+                for (int c = 0; c <= highestControlPoint; c++)
+                    if (changePending[c]) { controlPointChangeTime[c] = Age; changePending[c] = false; }
+            }
 
             Random.ResetOperatorOffset();
             foreach (var op in Definition.PreEmissionOperators)

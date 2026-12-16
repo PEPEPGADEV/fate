@@ -17,6 +17,7 @@ namespace Fbt.View
             Mathf.Max(FirstPersonLockMinRadiusPx, Screen.height * FirstPersonLockHeightFraction);
 
         bool fpWasMoving;
+        readonly int[] fpSkillSlotMap = new int[GameSettings.SlotCount];
         readonly int[] fpItemSlotMap = new int[GameSettings.ItemSlotCount];
         int fpLockedTargetId = -1;
         bool fpLockedTargetInItemRange;
@@ -471,6 +472,7 @@ namespace Fbt.View
                 var itemBind = settings.GetItemBind(keySlot);
                 if (!itemBind.WasPressedRaw(keyboard, mouse)) continue;
                 if (itemBind.UsesWheel) ConsumedWheelThisFrame = true;
+                bool selfCast = settings.IsSelfCastActiveFor(itemBind, keyboard, mouse);
 
                 int actualSlot = itemSlotMap != null && keySlot < itemSlotMap.Length ? itemSlotMap[keySlot] : keySlot;
                 if (actualSlot < 0 || actualSlot >= ItemCatalog.MainSlotCount) continue;
@@ -499,6 +501,11 @@ namespace Fbt.View
                 }
                 if (targetKind == ItemTargetKind.EnemyHeroPicker)
                 {
+                    if (selfCast)
+                    {
+                        NotifyRejected(-1, "НЕЛЬЗЯ НА СЕБЯ");
+                        return true;
+                    }
                     hud?.ToggleContractPicker(commandHero, actualSlot);
                     return true;
                 }
@@ -511,15 +518,20 @@ namespace Fbt.View
                         NotifyRejected(-1, "ПЕРЕЗАРЯДКА");
                         return true;
                     }
-                    float maxRange = ItemCatalog.CastRange(slotData.Id);
                     System.Numerics.Vector2 itemPoint;
-                    if (slotData.Id == ItemId.PigBrickPoint || slotData.Id == ItemId.FatePig || slotData.Id == ItemId.MegaPigShroom)
+                    if (selfCast)
                     {
+                        itemPoint = commandHero.Position;
+                    }
+                    else if (slotData.Id == ItemId.PigBrickPoint || slotData.Id == ItemId.FatePig || slotData.Id == ItemId.MegaPigShroom)
+                    {
+                        float maxRange = ItemCatalog.CastRange(slotData.Id);
                         if (maxRange <= 0f) maxRange = Mathf.Max(ItemCatalog.PigBrickPointDistance, 1200f);
                         itemPoint = commandHero.Position + dir2 * maxRange;
                     }
                     else
                     {
+                        float maxRange = ItemCatalog.CastRange(slotData.Id);
                         if (maxRange <= 0f) maxRange = 1200f;
                         itemPoint = ResolveFirstPersonPointItemPoint(commandHero, camPos, camFwd, dir2, maxRange);
                     }
@@ -528,6 +540,11 @@ namespace Fbt.View
                 }
                 if (targetKind == ItemTargetKind.UnitEnemy)
                 {
+                    if (selfCast)
+                    {
+                        NotifyRejected(-1, "НЕЛЬЗЯ НА СЕБЯ");
+                        return true;
+                    }
                     int targetId = FirstPersonLockedTargetId;
                     var target = targetId >= 0 ? world.GetUnit(targetId) : null;
                     if (!IsValidFirstPersonEnemyTarget(world, commandHero, target))
@@ -660,6 +677,7 @@ namespace Fbt.View
             itemRange = 0f;
 
             if (world == null || commandHero == null) return;
+            var anchorHero = master != null ? (world.GetMasterTargetHero(master) ?? commandHero) : commandHero;
 
             float activeItemRange = 0f;
             for (int s = 0; s < ItemCatalog.MainSlotCount; s++)
@@ -679,7 +697,7 @@ namespace Fbt.View
                 for (int s = 0; s < masterSlots.Count; s++)
                 {
                     if (!TryGetFpSlotAbility(world, master, masterSlots, s, out _, out var ab)) continue;
-                    if (!ab.AllowsOptionalUnitTarget(master) && !ab.SnapsToLockedEnemyMaster(master)) continue;
+                    if (!ab.RequiresUnitTargetFor(master) && !ab.AllowsOptionalUnitTarget(master) && !ab.SnapsToLockedEnemyMaster(master)) continue;
                     hasMasterTargetAbility = true;
                     float r = ab.UnitCastRangeFor(master);
                     if (r <= 0f) r = ab.RangeHintFor(master);
@@ -703,9 +721,9 @@ namespace Fbt.View
                 itemRange = 585f;
 
             lockedId = PickFirstPersonEnemyNearCrosshair(
-                world, commandHero,
+                world, anchorHero,
                 lockRadiusPx: ResolveFirstPersonLockRadiusPx(),
-                maxAcquireDist: FirstPersonLockMaxAcquireDist,
+                maxAcquireDist: Mathf.Max(FirstPersonLockMaxAcquireDist, itemRange),
                 preferredRange: itemRange,
                 out inItemRange);
 

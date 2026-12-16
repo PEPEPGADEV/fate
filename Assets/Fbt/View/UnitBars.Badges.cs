@@ -194,7 +194,7 @@ namespace Fbt.View
                 }
             }
             tex.SetPixels32(pixels);
-            tex.Apply(false, false);
+            tex.Apply(updateMipmaps: false, makeNoLongerReadable: true);
             return tex;
         }
     }

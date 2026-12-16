@@ -80,6 +80,7 @@ namespace Fbt.View
         static float windAudioFade;
         static Vector3 lastEmitterFocus;
         static bool hasEmitterFocus;
+        static int activeSlot = -1;
 
         static bool snowAtmosphereApplied;
         static bool savedFogEnabled;
@@ -96,14 +97,23 @@ namespace Fbt.View
         {
             LenSnowTransitionFx.Step(dt);
             bool inSnow = active && MapWorld.Current != null && MapWorld.Current.ShownZone == MapWorld.SnowZone;
+            int slot = inSnow ? MapWorld.Current.ShownSnowSlot : 0;
             if (!inSnow && active && world != null && ownUnit != null && ownUnit.IsAlive)
             {
+                int unitSlot = MapNavGrid.SnowArenaSlotOf(ownUnit.Position.X, ownUnit.Position.Y);
                 if (world.Nav != null && world.Nav.IsLoaded)
+                {
                     inSnow = world.Nav.ZoneId(ownUnit.Position.X, ownUnit.Position.Y) == MapNavGrid.ZoneSnow;
-                else
+                    if (inSnow && unitSlot >= 0) slot = unitSlot;
+                }
+                else if (unitSlot >= 0)
+                {
+                    var slotCenter = MapNavGrid.SnowArenaCenterOf(unitSlot);
                     inSnow = Vector2.SqrMagnitude(new Vector2(
-                        ownUnit.Position.X - MapNavGrid.SnowArenaCenter.X,
-                        ownUnit.Position.Y - MapNavGrid.SnowArenaCenter.Y)) <= MapNavGrid.SnowArenaWalkRadius * MapNavGrid.SnowArenaWalkRadius;
+                        ownUnit.Position.X - slotCenter.X,
+                        ownUnit.Position.Y - slotCenter.Y)) <= MapNavGrid.SnowArenaWalkRadius * MapNavGrid.SnowArenaWalkRadius;
+                    if (inSnow) slot = unitSlot;
+                }
             }
 
             bool paused = VfxPlayer.Paused;
@@ -113,6 +123,7 @@ namespace Fbt.View
             {
                 if (root != null && root.activeSelf) root.SetActive(false);
                 hasEmitterFocus = false;
+                activeSlot = -1;
                 FadeOutBlizzardAudio(paused ? 0f : dt, paused);
                 RestoreAtmosphere();
                 return;
@@ -120,12 +131,18 @@ namespace Fbt.View
 
             EnsureBuilt();
             if (root == null) return;
-            Vector3 center = CenterWorld();
+            Vector3 center = CenterWorld(slot);
+            bool slotChanged = activeSlot != slot;
+            if (slotChanged)
+            {
+                root.transform.position = center;
+                activeSlot = slot;
+            }
             bool justEntered = !root.activeSelf;
             if (justEntered) root.SetActive(true);
 
             bool emitterJumped = AlignSnowEmittersToCamera(Camera.main, center);
-            if (justEntered || emitterJumped
+            if (justEntered || slotChanged || emitterJumped
                 || (nearSnowPs != null && !nearSnowPs.isPlaying)
                 || (midSnowPs != null && !midSnowPs.isPlaying)
                 || (fineSquallPs != null && !fineSquallPs.isPlaying))
@@ -152,6 +169,18 @@ namespace Fbt.View
             UpdateBlizzardAudio(gust01, paused ? 0f : dt, paused);
         }
 
+        internal static void RelocateIfActive(int slot)
+        {
+            if (root == null || !root.activeSelf || activeSlot == slot) return;
+            Vector3 center = CenterWorld(slot);
+            root.transform.position = center;
+            activeSlot = slot;
+            AlignSnowEmittersToCamera(Camera.main, center);
+            StartSnowSystem(nearSnowPs);
+            StartSnowSystem(midSnowPs);
+            StartSnowSystem(fineSquallPs);
+        }
+
         internal static void HideAll()
         {
             LenSnowTransitionFx.ClearAll();
@@ -159,6 +188,7 @@ namespace Fbt.View
             if (root != null && root.activeSelf)
                 root.SetActive(false);
             hasEmitterFocus = false;
+            activeSlot = -1;
             windAudioFade = 0f;
             if (blizzardWindAudio != null && blizzardWindAudio.isPlaying) blizzardWindAudio.Stop();
             RestoreAtmosphere();
@@ -210,15 +240,17 @@ namespace Fbt.View
             windScroll = 0f;
             windAudioFade = 0f;
             hasEmitterFocus = false;
+            activeSlot = -1;
         }
 
-        static Vector3 CenterWorld()
+        static Vector3 CenterWorld(int slot = 0)
         {
             float s = WorldScale.MetersPerUnit;
+            var c = MapNavGrid.SnowArenaCenterOf(slot);
             return new Vector3(
-                MapNavGrid.SnowArenaCenter.X * s,
+                c.X * s,
                 MapNavGrid.SnowArenaGroundHeight * s,
-                MapNavGrid.SnowArenaCenter.Y * s);
+                c.Y * s);
         }
 
         static void StartSnowSystem(ParticleSystem ps)
@@ -392,11 +424,12 @@ namespace Fbt.View
                 UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += Dispose;
             }
 #endif
-            Vector3 center = CenterWorld();
+            Vector3 center = CenterWorld(0);
             float walkRM = MapNavGrid.SnowArenaWalkRadius * WorldScale.MetersPerUnit;
 
             root = new GameObject("LenSnowArenaRuntime") { hideFlags = HideFlags.DontSave };
-            root.transform.position = Vector3.zero;
+            root.transform.position = center;
+            activeSlot = 0;
 
             BuildSnowGroundTextures(512, out snowAlbedoTex, out snowNormalTex);
             boulderTex = BuildSnowBoulderTexture(128);
@@ -460,7 +493,7 @@ namespace Fbt.View
             snowDiskMesh = BuildSnowDiskMesh(walkRM, OuterDiskRadiusM, rings: 36, segments: 96);
             var groundGo = new GameObject("SnowGround") { hideFlags = HideFlags.DontSave };
             groundGo.transform.SetParent(root.transform, false);
-            groundGo.transform.position = center;
+            groundGo.transform.localPosition = Vector3.zero;
             groundGo.AddComponent<MeshFilter>().sharedMesh = snowDiskMesh;
             var groundMr = groundGo.AddComponent<MeshRenderer>();
             groundMr.sharedMaterial = snowGroundMat;
@@ -573,8 +606,8 @@ namespace Fbt.View
             //    camera-near fade, ground kill-plane + world-Y soft ground fade so nothing ever clips into the floor.
             var floorGo = new GameObject("BlizzardFloorKillPlane") { hideFlags = HideFlags.DontSave };
             floorGo.transform.SetParent(root.transform, false);
-            floorGo.transform.position = center + Vector3.up * 0.08f;
-            floorGo.transform.rotation = Quaternion.identity;
+            floorGo.transform.localPosition = Vector3.up * 0.08f;
+            floorGo.transform.localRotation = Quaternion.identity;
             floorKillPlane = floorGo.transform;
 
             var snowShader = Resources.Load<Shader>("LenBlizzardSnow")
@@ -616,7 +649,7 @@ namespace Fbt.View
         {
             var go = new GameObject(name) { hideFlags = HideFlags.DontSave };
             go.transform.SetParent(root.transform, false);
-            go.transform.position = center;
+            go.transform.localPosition = Vector3.zero;
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();
             mr.sharedMaterial = mat;
@@ -628,8 +661,8 @@ namespace Fbt.View
         {
             var rock = new GameObject(name) { hideFlags = HideFlags.DontSave };
             rock.transform.SetParent(root.transform, false);
-            rock.transform.position = center + new Vector3(Mathf.Cos(ang) * dist, y, Mathf.Sin(ang) * dist);
-            rock.transform.rotation = rot;
+            rock.transform.localPosition = new Vector3(Mathf.Cos(ang) * dist, y, Mathf.Sin(ang) * dist);
+            rock.transform.localRotation = rot;
             rock.transform.localScale = scale;
             rock.AddComponent<MeshFilter>().sharedMesh = boulderMesh;
             var mr = rock.AddComponent<MeshRenderer>();
@@ -642,8 +675,8 @@ namespace Fbt.View
         {
             var tree = new GameObject(name) { hideFlags = HideFlags.DontSave };
             tree.transform.SetParent(root.transform, false);
-            tree.transform.position = center + new Vector3(Mathf.Cos(ang) * dist, y, Mathf.Sin(ang) * dist);
-            tree.transform.rotation = Quaternion.Euler((h1 - 0.5f) * 6f, h0 * 360f, (h2 - 0.5f) * 6f);
+            tree.transform.localPosition = new Vector3(Mathf.Cos(ang) * dist, y, Mathf.Sin(ang) * dist);
+            tree.transform.localRotation = Quaternion.Euler((h1 - 0.5f) * 6f, h0 * 360f, (h2 - 0.5f) * 6f);
             tree.transform.localScale = new Vector3(scale * (0.88f + h0 * 0.28f), scale, scale * (0.88f + h1 * 0.28f));
             tree.AddComponent<MeshFilter>().sharedMesh = pineMesh;
             var mr = tree.AddComponent<MeshRenderer>();

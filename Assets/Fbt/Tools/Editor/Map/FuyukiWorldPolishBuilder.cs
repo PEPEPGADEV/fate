@@ -39,6 +39,8 @@ namespace Fbt.Tools
         const float TargetGroundLux = 0.75f;
         const float StreetLampLightDropBelowDiffuser = 0.05f;
         const float StreetLampPoleMatchMaxDistXZ = 2.5f;
+        const float UtilityPoleSpotOuterAngle = 100f;
+        const float UtilityPoleSpotInnerAngle = 30f;
 
         static readonly Color WarmNightLanternEmission = new Color(2.4f, 1.85f, 1.05f, 1f);
         static readonly Color WarmNorthCanalEmission = new Color(2.6f, 2.1f, 1.3f, 1f);
@@ -484,6 +486,17 @@ namespace Fbt.Tools
             public bool Disabled;
         }
 
+        /// <summary>Re-runs night light calibration &amp; budgeting on layer prefabs without touching geometry.</summary>
+        public static void RecalibrateNightLightsOnly()
+        {
+            var (calibrated, pruned, finalActive) = CalibrateAndBudgetNightLights();
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            RefreshActiveFuyukiSky();
+            Debug.Log(
+                $"FuyukiWorldPolishBuilder.RecalibrateNightLightsOnly: calibrated={calibrated}, pruned={pruned}, active={finalActive}/{MaxActiveNightLights}.");
+        }
+
         static (int calibrated, int pruned, int finalActive) CalibrateAndBudgetNightLights()
         {
             var groundSampler = GroundHeightSampler.Build();
@@ -715,6 +728,9 @@ namespace Fbt.Tools
                 minIntensity = 16.0f;
             }
 
+            bool isUtilityPoleLamp = (prefabPath == CityDressPrefabPath && relPath.IndexOf('/') < 0 && light.range >= 4.5f)
+                || (prefabPath == StreetLampsPrefabPath && relPath.StartsWith("SWClonedPoleLights/", StringComparison.Ordinal));
+
             float targetRange = Mathf.Max(light.range, minRange);
             float d2 = h * h;
             float factor = d2 / (targetRange * targetRange);
@@ -724,6 +740,36 @@ namespace Fbt.Tools
             float targetMaxI = Mathf.Max(nl.MaxIntensity, Mathf.Max(minIntensity, neededIntensity));
 
             bool changed = false;
+            if (isUtilityPoleLamp)
+            {
+                // Utility pole lamps hang 12–43 cm from the concrete shaft and adjacent house roofs:
+                // aim a downward Spot cone onto the road/sidewalk so omnidirectional falloff doesn't overexpose the pole.
+                if (light.type != LightType.Spot)
+                {
+                    light.type = LightType.Spot;
+                    EditorUtility.SetDirty(light);
+                    changed = true;
+                }
+                if (Mathf.Abs(light.spotAngle - UtilityPoleSpotOuterAngle) > 0.01f)
+                {
+                    light.spotAngle = UtilityPoleSpotOuterAngle;
+                    EditorUtility.SetDirty(light);
+                    changed = true;
+                }
+                if (Mathf.Abs(light.innerSpotAngle - UtilityPoleSpotInnerAngle) > 0.01f)
+                {
+                    light.innerSpotAngle = UtilityPoleSpotInnerAngle;
+                    EditorUtility.SetDirty(light);
+                    changed = true;
+                }
+                var downRot = Quaternion.Euler(90f, 0f, 0f);
+                if (Quaternion.Angle(nl.transform.rotation, downRot) > 0.1f)
+                {
+                    nl.transform.rotation = downRot;
+                    EditorUtility.SetDirty(nl.transform);
+                    changed = true;
+                }
+            }
             if (Mathf.Abs(light.range - targetRange) > 0.005f)
             {
                 light.range = targetRange;

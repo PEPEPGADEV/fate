@@ -569,6 +569,7 @@ namespace Fbt.Core
         public Vector2 LenIntroFacing { get; private set; } = Vector2.UnitX;
 
         public bool StormActive => Stage != LenSnowstormStage.None;
+        public sbyte ArenaSlot { get; private set; } = -1;
         public float StormRemaining { get; private set; }
         public float StormTotalDuration { get; private set; }
         public int HeroId { get; private set; } = -1;
@@ -624,19 +625,55 @@ namespace Fbt.Core
             return false;
         }
 
+        public static bool IsUnitInAnySnowstorm(Simulation sim, int unitId)
+        {
+            if (sim == null || unitId < 0) return false;
+            var units = sim.Units;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind != UnitKind.Master) continue;
+                var storm = Of(u);
+                if (storm != null && storm.StormActive && (storm.HeroId == unitId || storm.EnemyId == unitId))
+                    return true;
+            }
+            return false;
+        }
+
+        public static int FindFreeArenaSlot(Simulation sim)
+        {
+            if (sim == null) return 0;
+            uint usedMask = 0u;
+            var units = sim.Units;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind != UnitKind.Master) continue;
+                var storm = Of(u);
+                if (storm != null && storm.StormActive
+                    && storm.ArenaSlot >= 0 && storm.ArenaSlot < MapNavGrid.MaxSnowArenaSlots)
+                    usedMask |= 1u << storm.ArenaSlot;
+            }
+            for (int slot = 0; slot < MapNavGrid.MaxSnowArenaSlots; slot++)
+            {
+                if ((usedMask & (1u << slot)) == 0u) return slot;
+            }
+            return -1;
+        }
+
         public bool HasMarkedEnemy(Simulation sim, Unit caster)
         {
             if (sim == null || caster == null) return false;
             var units = sim.Units;
             for (int i = 0; i < units.Count; i++)
             {
-                if (IsValidMarkedTarget(caster, units[i]))
+                if (IsValidMarkedTarget(sim, caster, units[i]))
                     return true;
             }
             return false;
         }
 
-        static bool IsValidMarkedTarget(Unit caster, Unit target) =>
+        static bool IsValidMarkedTarget(Simulation sim, Unit caster, Unit target) =>
             target != null
             && caster != null
             && target.Kind == UnitKind.Hero
@@ -646,6 +683,7 @@ namespace Fbt.Core
             && !target.IsHiddenByItem
             && !target.IsComboProtected
             && !target.IsProtected
+            && (sim == null || !IsUnitInAnySnowstorm(sim, target.Id))
             && LenSleepMarkModifier.Of(target, caster) != null;
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
@@ -658,7 +696,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (!IsValidMarkedTarget(caster, u)) continue;
+                if (!IsValidMarkedTarget(sim, caster, u)) continue;
                 var mark = LenSleepMarkModifier.Of(u, caster);
                 if (mark != null && mark.Remaining > maxRem)
                 {
@@ -676,31 +714,37 @@ namespace Fbt.Core
             && (sim == null || !sim.Rounds.Duel.IsActive)
             && CooldownRemaining <= Simulation.Epsilon
             && !StormActive
-            && !IsAnySnowstormActive(sim)
             && hero != null && hero.IsAlive
+            && (sim == null || (!IsUnitInAnySnowstorm(sim, hero.Id) && FindFreeArenaSlot(sim) >= 0))
             && !hero.IsComboProtected && !hero.IsAnchored && !hero.IsTeleportLocked && !hero.IsHiddenByItem
             && HasMarkedEnemy(sim, caster);
 
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) =>
-            (sim == null || !sim.Rounds.Duel.IsActive) && IsValidMarkedTarget(caster, target.Unit);
+            (sim == null || !sim.Rounds.Duel.IsActive) && IsValidMarkedTarget(sim, caster, target.Unit);
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             if (sim == null || sim.Rounds.Duel.IsActive) return;
             var hero = sim.GetMasterTargetHero(caster);
             var enemy = target.Unit;
-            if (hero == null || !hero.IsAlive || !IsValidMarkedTarget(caster, enemy)) return;
-            if (CooldownRemaining > Simulation.Epsilon || StormActive || IsAnySnowstormActive(sim)) return;
+            if (hero == null || !hero.IsAlive || !IsValidMarkedTarget(sim, caster, enemy)) return;
+            if (CooldownRemaining > Simulation.Epsilon || StormActive || IsUnitInAnySnowstorm(sim, hero.Id)) return;
             if (hero.IsComboProtected || hero.IsAnchored || hero.IsTeleportLocked || hero.IsHiddenByItem) return;
-            if (CastRange > 0f && Vector2.DistanceSquared(hero.Position, enemy.Position) > CastRange * CastRange) return;
+            if (CastRange > 0f && Vector2.DistanceSquared(hero.Position, sim.SeenPosition(caster, enemy)) > CastRange * CastRange) return;
+
+            int arenaSlot = FindFreeArenaSlot(sim);
+            if (arenaSlot < 0) return;
 
             StartMasterCooldown(sim, caster);
             LenSleepOrb.ClearMarksBy(sim, caster);
             Orb?.RefreshMarkedEnemyCache(sim, caster);
 
+            if (caster.Casting != null)
+                sim.CancelCast(caster, startCooldown: false);
             if (caster.MasterState == MasterState.Active)
                 MasterCore.ReturnToHolding(sim, caster);
 
+            ArenaSlot = (sbyte)arenaSlot;
             HeroId = hero.Id;
             EnemyId = enemy.Id;
             HeroReturnPos = hero.Position;
@@ -794,6 +838,8 @@ namespace Fbt.Core
             if (caster != null)
             {
                 caster.MasterCastFacingLocked = false;
+                if (caster.Casting != null)
+                    sim.CancelCast(caster, startCooldown: false);
                 if (caster.MasterState == MasterState.Active)
                     MasterCore.ReturnToHolding(sim, caster);
                 if (LenDream.Of(caster) is LenDream dream) dream.CooldownRemaining = 0f;
@@ -805,11 +851,12 @@ namespace Fbt.Core
             HeroReturnPos = hero.Position;
             EnemyReturnPos = enemy.Position;
 
-            var arenaCenter = GetSnowArenaCenter(sim);
+            int slot = ArenaSlot >= 0 && ArenaSlot < MapNavGrid.MaxSnowArenaSlots ? ArenaSlot : 0;
+            var arenaCenter = GetSnowArenaCenter(sim, slot);
             var duelDir = MasterCore.SafeDirection(HeroReturnPos, EnemyReturnPos, Vector2.UnitX);
             float spacing = MathF.Min(DuelHalfSpacing, MapNavGrid.SnowArenaWalkRadius - 128f);
-            var heroDest = FindSnowSpace(sim, hero, arenaCenter - duelDir * spacing);
-            var enemyDest = FindSnowSpace(sim, enemy, arenaCenter + duelDir * spacing);
+            var heroDest = FindSnowSpace(sim, hero, arenaCenter - duelDir * spacing, slot);
+            var enemyDest = FindSnowSpace(sim, enemy, arenaCenter + duelDir * spacing, slot);
 
             TransferDuelist(sim, hero, heroDest, duelDir);
             TransferDuelist(sim, enemy, enemyDest, -duelDir);
@@ -826,8 +873,9 @@ namespace Fbt.Core
         internal override void FollowAfterDashes(Simulation sim, Unit owner)
         {
             if (Stage != LenSnowstormStage.Active) return;
-            KeepInSnowArena(sim, sim.GetUnit(HeroId));
-            KeepInSnowArena(sim, sim.GetUnit(EnemyId));
+            int slot = ArenaSlot >= 0 && ArenaSlot < MapNavGrid.MaxSnowArenaSlots ? ArenaSlot : 0;
+            KeepInSnowArena(sim, sim.GetUnit(HeroId), slot);
+            KeepInSnowArena(sim, sim.GetUnit(EnemyId), slot);
         }
 
         internal override void OnRoundReset(Simulation sim, Unit owner) =>
@@ -842,12 +890,14 @@ namespace Fbt.Core
         void EndStorm(Simulation sim, Unit owner, bool teleportBack)
         {
             var prevStage = Stage;
+            int prevSlot = ArenaSlot >= 0 && ArenaSlot < MapNavGrid.MaxSnowArenaSlots ? ArenaSlot : 0;
             var hero = HeroId >= 0 ? sim?.GetUnit(HeroId) : null;
             var enemy = EnemyId >= 0 ? sim?.GetUnit(EnemyId) : null;
             var heroRet = HeroReturnPos;
             var enemyRet = EnemyReturnPos;
 
             Stage = LenSnowstormStage.None;
+            ArenaSlot = -1;
             IntroElapsed = 0f;
             IntroShatterEmitted = false;
             LenIntroPos = default;
@@ -879,8 +929,8 @@ namespace Fbt.Core
 
             if (prevStage != LenSnowstormStage.Active || !teleportBack || sim == null) return;
 
-            ReturnActiveMasterFromSnow(sim, hero);
-            ReturnActiveMasterFromSnow(sim, enemy);
+            ReturnActiveMasterFromSnow(sim, hero, prevSlot);
+            ReturnActiveMasterFromSnow(sim, enemy, prevSlot);
 
             if (hero != null && hero.IsAlive)
                 TransferDuelist(sim, hero, FindReturnSpace(sim, hero, heroRet), MasterCore.SafeForward(hero));
@@ -952,42 +1002,53 @@ namespace Fbt.Core
             Simulation.Face(unit, facing, instant: true);
         }
 
-        static void ReturnActiveMasterFromSnow(Simulation sim, Unit hero)
+        static void ReturnActiveMasterFromSnow(Simulation sim, Unit hero, int slot)
         {
             if (hero == null) return;
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
                 if (u.Kind != UnitKind.Master || u.Team != hero.Team || u.MasterState != MasterState.Active) continue;
-                if (IsInSnowRegion(sim, u.Position))
+                if (IsInSnowSlot(sim, u.Position, slot))
+                {
+                    if (u.Casting != null) sim.CancelCast(u, startCooldown: false);
                     MasterCore.ReturnToHolding(sim, u);
+                }
             }
         }
 
-        static bool IsInSnowRegion(Simulation sim, Vector2 pos)
+        static bool IsInSnowSlot(Simulation sim, Vector2 pos, int slot)
         {
+            if (MapNavGrid.SnowArenaSlotOf(pos.X, pos.Y) != slot) return false;
             if (sim.Nav != null && sim.Nav.IsLoaded)
                 return sim.Nav.ZoneId(pos.X, pos.Y) == MapNavGrid.ZoneSnow;
-            return Vector2.DistanceSquared(pos, MapNavGrid.SnowArenaCenter)
+            var center = GetSnowArenaCenter(sim, slot);
+            return Vector2.DistanceSquared(pos, center)
                 <= (MapNavGrid.SnowArenaWalkRadius + 256f) * (MapNavGrid.SnowArenaWalkRadius + 256f);
         }
 
-        static void KeepInSnowArena(Simulation sim, Unit unit)
+        static void KeepInSnowArena(Simulation sim, Unit unit, int slot)
         {
             if (sim == null || unit == null || !unit.IsAlive) return;
+            var center = GetSnowArenaCenter(sim, slot);
             if (sim.Nav != null && sim.Nav.IsLoaded)
             {
-                if (sim.Nav.ZoneId(unit.Position.X, unit.Position.Y) == MapNavGrid.ZoneSnow) return;
-                var back = sim.Nav.NearestFree(unit.Position, MapNavGrid.ZoneSnow);
-                if (sim.Nav.ZoneId(back.X, back.Y) != MapNavGrid.ZoneSnow)
-                    back = GetSnowArenaCenter(sim);
+                if (MapNavGrid.SnowArenaSlotOf(unit.Position.X, unit.Position.Y) == slot
+                    && sim.Nav.ZoneId(unit.Position.X, unit.Position.Y) == MapNavGrid.ZoneSnow)
+                    return;
+                Vector2 probe = MapNavGrid.SnowArenaSlotOf(unit.Position.X, unit.Position.Y) == slot
+                    ? unit.Position
+                    : center + MasterCore.SafeDirection(center, unit.Position, Vector2.UnitX) * (MapNavGrid.SnowArenaWalkRadius - 64f);
+                var back = sim.Nav.NearestFree(probe, MapNavGrid.ZoneSnow);
+                if (MapNavGrid.SnowArenaSlotOf(back.X, back.Y) != slot
+                    || sim.Nav.ZoneId(back.X, back.Y) != MapNavGrid.ZoneSnow)
+                    back = center;
                 if (unit.Dash != null) sim.EndDash(unit, DashEnd.Interrupted);
                 unit.Knockback = null;
                 MasterCore.SnapUnit(sim, unit, back);
             }
             else
             {
-                var center = MapNavGrid.SnowArenaCenter;
                 var delta = unit.Position - center;
                 float maxR = MapNavGrid.SnowArenaWalkRadius;
                 if (delta.LengthSquared() <= maxR * maxR) return;
@@ -998,21 +1059,30 @@ namespace Fbt.Core
             }
         }
 
-        public static Vector2 GetSnowArenaCenter(Simulation sim)
+        public static Vector2 GetSnowArenaCenter(Simulation sim) => GetSnowArenaCenter(sim, 0);
+
+        public static Vector2 GetSnowArenaCenter(Simulation sim, int slot)
         {
+            Vector2 baseCenter = MapNavGrid.SnowArenaCenter;
             if (sim?.Nav != null && sim.Nav.IsLoaded
                 && sim.Nav.TryGetZoneWalkBounds(MapNavGrid.ZoneSnow, out var min, out var max))
-                return (min + max) * 0.5f;
-            return MapNavGrid.SnowArenaCenter;
+                baseCenter = (min + max) * 0.5f;
+            return slot > 0 && slot < MapNavGrid.MaxSnowArenaSlots
+                ? new Vector2(baseCenter.X - slot * MapNavGrid.SnowArenaSlotSpacing, baseCenter.Y)
+                : baseCenter;
         }
 
-        static Vector2 FindSnowSpace(Simulation sim, Unit unit, Vector2 desired)
+        static Vector2 FindSnowSpace(Simulation sim, Unit unit, Vector2 desired, int slot)
         {
             if (sim.Nav != null && sim.Nav.IsLoaded)
             {
-                if (sim.Nav.IsTraversableInZone(desired.X, desired.Y, MapNavGrid.ZoneSnow))
+                if (MapNavGrid.SnowArenaSlotOf(desired.X, desired.Y) == slot
+                    && sim.Nav.IsTraversableInZone(desired.X, desired.Y, MapNavGrid.ZoneSnow))
                     return sim.FindClearSpace(unit, desired);
-                return sim.FindClearSpace(unit, sim.Nav.NearestFree(desired, MapNavGrid.ZoneSnow));
+                var nearest = sim.Nav.NearestFree(desired, MapNavGrid.ZoneSnow);
+                if (MapNavGrid.SnowArenaSlotOf(nearest.X, nearest.Y) != slot)
+                    nearest = GetSnowArenaCenter(sim, slot);
+                return sim.FindClearSpace(unit, nearest);
             }
             return sim.FindClearSpace(unit, desired);
         }
@@ -1029,7 +1099,7 @@ namespace Fbt.Core
             return sim.FindClearSpace(unit, desired);
         }
 
-        internal override bool HasSnapshotState => Stage != LenSnowstormStage.None || IntroElapsed > 0f || IntroShatterEmitted
+        internal override bool HasSnapshotState => Stage != LenSnowstormStage.None || ArenaSlot >= 0 || IntroElapsed > 0f || IntroShatterEmitted
             || LenIntroPos != default || LenIntroFacing != Vector2.UnitX
             || StormRemaining > 0f || StormTotalDuration > 0f
             || HeroId != -1 || EnemyId != -1 || HeroReturnPos != default || EnemyReturnPos != default;
@@ -1037,6 +1107,7 @@ namespace Fbt.Core
         internal override void WriteState(BinaryWriter w)
         {
             w.Write((byte)Stage);
+            w.Write(ArenaSlot);
             w.Write(IntroElapsed);
             w.Write(IntroShatterEmitted);
             w.Write(LenIntroPos.X);
@@ -1056,6 +1127,7 @@ namespace Fbt.Core
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
         {
             byte stageByte = r.ReadByte();
+            ArenaSlot = r.ReadSByte();
             IntroElapsed = r.ReadSingle();
             IntroShatterEmitted = r.ReadBoolean();
             LenIntroPos = new Vector2(r.ReadSingle(), r.ReadSingle());
@@ -1066,7 +1138,11 @@ namespace Fbt.Core
             EnemyId = r.ReadInt32();
             HeroReturnPos = new Vector2(r.ReadSingle(), r.ReadSingle());
             EnemyReturnPos = new Vector2(r.ReadSingle(), r.ReadSingle());
+            bool badSlot = stageByte == (byte)LenSnowstormStage.None
+                ? ArenaSlot != -1
+                : ArenaSlot < 0 || ArenaSlot >= MapNavGrid.MaxSnowArenaSlots;
             if (stageByte > (byte)LenSnowstormStage.Active
+                || badSlot
                 || !(IntroElapsed >= 0f && IntroElapsed <= 15f) || float.IsNaN(IntroElapsed)
                 || !Simulation.IsFinite(LenIntroPos) || !Simulation.IsFinite(LenIntroFacing)
                 || !(StormRemaining >= 0f && StormRemaining <= 60f) || float.IsNaN(StormRemaining)
@@ -1081,6 +1157,7 @@ namespace Fbt.Core
         internal override void ResetSnapshotState()
         {
             Stage = LenSnowstormStage.None;
+            ArenaSlot = -1;
             IntroElapsed = 0f;
             IntroShatterEmitted = false;
             LenIntroPos = default;

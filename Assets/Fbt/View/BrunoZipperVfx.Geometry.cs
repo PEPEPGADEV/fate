@@ -18,6 +18,11 @@ namespace Fbt.View
             public float ArcM;
             public float U;
             public float HalfWidth;
+            public float GroundM2;
+            public float GroundM1;
+            public float Ground0;
+            public float GroundP1;
+            public float GroundP2;
         }
 
         // Compact sculpted 3D zipper tooth template (mushroom-peg silhouette matching JoJo manga/anime).
@@ -665,7 +670,37 @@ namespace Fbt.View
             return y;
         }
 
-        // Rebuilds dynamic Void, Cloth Tape, and 3D Gold Teeth meshes from spine samples.
+        static float SampleSpineLateralGround(in SpineSample s, float lateralOffset, float innerW, float outerW)
+        {
+            if (lateralOffset >= 0f)
+            {
+                if (lateralOffset <= innerW)
+                    return Mathf.Lerp(s.Ground0, s.GroundP1, lateralOffset / Mathf.Max(1e-4f, innerW));
+                float span = Mathf.Max(1e-4f, outerW - innerW);
+                return Mathf.Lerp(s.GroundP1, s.GroundP2, Mathf.Clamp01((lateralOffset - innerW) / span));
+            }
+            float absOff = -lateralOffset;
+            if (absOff <= innerW)
+                return Mathf.Lerp(s.Ground0, s.GroundM1, absOff / Mathf.Max(1e-4f, innerW));
+            float spanNeg = Mathf.Max(1e-4f, outerW - innerW);
+            return Mathf.Lerp(s.GroundM1, s.GroundM2, Mathf.Clamp01((absOff - innerW) / spanNeg));
+        }
+
+        static float ConformCachedVertexY(float baseY, float cachedGroundY, float lift, float spineY)
+        {
+            if (cachedGroundY <= spineY + 0.55f)
+                baseY = Mathf.Max(baseY, cachedGroundY + lift);
+            return baseY;
+        }
+
+        static Bounds ComputePaddedSpineBounds(ZipperInstance z, float maxHalfWidth, float toothScale)
+        {
+            float pad = maxHalfWidth + z.TapeWidth * toothScale + 0.35f;
+            var sb = z.SpineWorldBounds;
+            return new Bounds(sb.center, sb.size + new Vector3(pad * 2f, 0.85f, pad * 2f));
+        }
+
+        // Rebuilds dynamic Void, Cloth Tape, and 3D Gold Teeth meshes from spine samples using cached lateral ground heights (0 raycasts/frame).
         static void RebuildLinearZipperMeshes(
             ZipperInstance z,
             List<SpineSample> spine,
@@ -681,10 +716,13 @@ namespace Fbt.View
 
             float totalArc = Mathf.Max(0.05f, spine[n - 1].ArcM);
             bool conformGround = z.SampleGround;
-            float baseLipLift = (conformGround ? 0.036f : 0.014f) * toothScale;
+            float baseLipLift = (conformGround ? 0.044f : 0.014f) * toothScale;
             float startU = Mathf.Max(closeTailU, Mathf.Min(0.055f, 0.14f / Mathf.Max(0.25f, totalArc)));
             float openSpanU = Mathf.Max(0.04f, openFrontU - startU);
             float mouthHalfLenM = Mathf.Max(0.10f, totalArc * openSpanU * 0.5f);
+            float innerProbeW = z.SpineInnerProbeW;
+            float outerProbeW = z.SpineOuterProbeW;
+            Bounds paddedBounds = ComputePaddedSpineBounds(z, maxHalfWidth, toothScale);
 
             // Compute mouth half-width at every spine sample
             for (int i = 0; i < n; i++)
@@ -704,13 +742,14 @@ namespace Fbt.View
             var vTri = z.ScratchTri; vTri.Clear();
 
             const int cols = 5;
+            bool reuseVoidTopo = z.BuiltVoidVertCount == n * cols && z.VoidMesh.vertexCount == n * cols;
             for (int i = 0; i < n; i++)
             {
                 var s = spine[i];
                 float hw = s.HalfWidth;
                 float effHw = hw > 0.003f ? hw + 0.020f * toothScale : 0f;
                 float edgeFade = hw > 0.004f ? Mathf.Clamp01(hw / Mathf.Max(0.03f, maxHalfWidth * 0.14f)) : 0f;
-                float voidLift = baseLipLift * 0.78f;
+                float voidLift = baseLipLift * 0.86f;
                 Vector3 meshNrm = conformGround ? Vector3.up : s.Normal;
                 Vector3 meshTan = conformGround ? new Vector3(s.Tangent.x, 0f, s.Tangent.z) : s.Tangent;
                 meshTan = meshTan.sqrMagnitude > 1e-5f ? meshTan.normalized : Vector3.forward;
@@ -721,7 +760,10 @@ namespace Fbt.View
                 for (int k = 0; k < cols; k++)
                 {
                     float side = -1f + k * 0.5f; // -1, -0.5, 0, +0.5, +1
-                    Vector3 vp = s.Pos + upOff + s.Right * (side * effHw);
+                    float latOff = side * effHw;
+                    Vector3 vp = s.Pos + upOff + s.Right * latOff;
+                    if (conformGround)
+                        vp.y = ConformCachedVertexY(vp.y, SampleSpineLateralGround(in s, latOff, innerProbeW, outerProbeW), voidLift, s.Pos.y);
                     vPos.Add(vp);
                     vNrm.Add(meshNrm);
                     vTan.Add(tan4);
@@ -729,7 +771,7 @@ namespace Fbt.View
                     vUv1.Add(new Vector2(mouthHalfLenM, Mathf.Max(0.02f, effHw)));
                     vCol.Add(new Color(Mathf.Max(0.05f, maxHalfWidth), 0f, s.U, edgeFade));
                 }
-                if (i + 1 < n)
+                if (!reuseVoidTopo && i + 1 < n)
                 {
                     int b0 = i * cols;
                     int b1 = (i + 1) * cols;
@@ -740,7 +782,21 @@ namespace Fbt.View
                     }
                 }
             }
-            ApplyMeshData(z.VoidMesh, vPos, vNrm, vTan, vUv0, vUv1, vCol, vTri);
+            if (reuseVoidTopo)
+            {
+                z.VoidMesh.SetVertices(vPos);
+                z.VoidMesh.SetNormals(vNrm);
+                z.VoidMesh.SetTangents(vTan);
+                z.VoidMesh.SetUVs(0, vUv0);
+                z.VoidMesh.SetUVs(1, vUv1);
+                z.VoidMesh.SetColors(vCol);
+                z.VoidMesh.bounds = paddedBounds;
+            }
+            else
+            {
+                ApplyMeshData(z.VoidMesh, vPos, vNrm, vTan, vUv0, vUv1, vCol, vTri);
+                z.BuiltVoidVertCount = vPos.Count;
+            }
 
             // 2) CLOTH TAPE TRIM MESH (two crisp stitched cream fabric ribbons + squared-off ink-bordered end tabs!)
             vPos.Clear(); vNrm.Clear(); vTan.Clear(); vUv0.Clear(); vUv1.Clear(); vCol.Clear(); vTri.Clear();
@@ -748,20 +804,27 @@ namespace Fbt.View
             float tapeW = tapeWidth * toothScale;
             float tailPadM = 0.19f * toothScale; // extends cleanly behind golden bottom-stop clasp!
             float headPadM = 0.13f * toothScale; // extends cleanly past golden top-stop cleats!
+            int expectedTapeVerts = 2 * (n + 4) * 2;
+            bool reuseTapeTopo = z.BuiltTapeVertCount == expectedTapeVerts && z.TapeMesh.vertexCount == expectedTapeVerts;
 
             for (int sideIdx = 0; sideIdx < 2; sideIdx++)
             {
                 float side = sideIdx == 0 ? -1f : 1f;
                 int baseOff = vPos.Count;
 
-                // Helper adds one ribbon cross-section (inner edge -> outer edge) using the curb-smoothed spine height!
-                void PushTapeRow(Vector3 pos, Vector3 nrm, Vector3 tan, Vector3 right, float jawOut, float arcM, float endDistM)
+                // Helper adds one ribbon cross-section (inner edge -> outer edge) using cached ground heights!
+                void PushTapeRow(Vector3 pos, Vector3 nrm, Vector3 tan, Vector3 right, float jawOut, float arcM, float endDistM, float groundInY, float groundOutY)
                 {
                     float tapeLift = baseLipLift * 1.05f;
                     Vector3 upOff = nrm * tapeLift;
                     Vector4 tan4 = new Vector4(tan.x, tan.y, tan.z, 1f);
                     Vector3 pIn = pos + upOff + right * (side * jawOut);
                     Vector3 pOut = pos + upOff + right * (side * (jawOut + tapeW));
+                    if (conformGround)
+                    {
+                        pIn.y = ConformCachedVertexY(pIn.y, groundInY, tapeLift, pos.y);
+                        pOut.y = ConformCachedVertexY(pOut.y, groundOutY, tapeLift, pos.y);
+                    }
                     vPos.Add(pIn);
                     vNrm.Add(nrm); vTan.Add(tan4);
                     vUv0.Add(new Vector2(arcM, 0f)); vUv1.Add(new Vector2(endDistM, 0f));
@@ -776,8 +839,8 @@ namespace Fbt.View
                 // Squared tail extension tab behind bottom-stop (u = 0)
                 var s0 = spine[0];
                 Vector3 tailEndPos = s0.Pos - s0.Tangent * tailPadM;
-                PushTapeRow(tailEndPos, s0.Normal, s0.Tangent, s0.Right, 0f, -tailPadM, 0f);
-                PushTapeRow(s0.Pos - s0.Tangent * (tailPadM * 0.45f), s0.Normal, s0.Tangent, s0.Right, 0f, -tailPadM * 0.45f, tailPadM * 0.55f);
+                PushTapeRow(tailEndPos, s0.Normal, s0.Tangent, s0.Right, 0f, -tailPadM, 0f, z.TailExtY0, z.TailExtY0);
+                PushTapeRow(s0.Pos - s0.Tangent * (tailPadM * 0.45f), s0.Normal, s0.Tangent, s0.Right, 0f, -tailPadM * 0.45f, tailPadM * 0.55f, z.TailExtY1, z.TailExtY1);
 
                 for (int i = 0; i < n; i++)
                 {
@@ -785,55 +848,110 @@ namespace Fbt.View
                     float openShank = Mathf.Clamp01(s.HalfWidth / (0.045f * toothScale));
                     float jawOut = s.HalfWidth + toothShankHalf * openShank;
                     float endDistM = Mathf.Min(s.ArcM + tailPadM, (totalArc - s.ArcM) + headPadM);
-                    PushTapeRow(s.Pos, s.Normal, s.Tangent, s.Right, jawOut, s.ArcM, endDistM);
+                    float gIn = conformGround ? SampleSpineLateralGround(in s, side * jawOut, innerProbeW, outerProbeW) : s.Pos.y;
+                    float gOut = conformGround ? SampleSpineLateralGround(in s, side * (jawOut + tapeW), innerProbeW, outerProbeW) : s.Pos.y;
+                    PushTapeRow(s.Pos, s.Normal, s.Tangent, s.Right, jawOut, s.ArcM, endDistM, gIn, gOut);
                 }
 
                 // Squared head extension tab past top-stop (u = 1)
                 var sLast = spine[n - 1];
                 Vector3 headEndPos = sLast.Pos + sLast.Tangent * headPadM;
-                PushTapeRow(sLast.Pos + sLast.Tangent * (headPadM * 0.45f), sLast.Normal, sLast.Tangent, sLast.Right, 0f, totalArc + headPadM * 0.45f, headPadM * 0.55f);
-                PushTapeRow(headEndPos, sLast.Normal, sLast.Tangent, sLast.Right, 0f, totalArc + headPadM, 0f);
+                PushTapeRow(sLast.Pos + sLast.Tangent * (headPadM * 0.45f), sLast.Normal, sLast.Tangent, sLast.Right, 0f, totalArc + headPadM * 0.45f, headPadM * 0.55f, z.HeadExtY0, z.HeadExtY0);
+                PushTapeRow(headEndPos, sLast.Normal, sLast.Tangent, sLast.Right, 0f, totalArc + headPadM, 0f, z.HeadExtY1, z.HeadExtY1);
 
-                int rowCount = n + 4;
-                for (int i = 0; i + 1 < rowCount; i++)
+                if (!reuseTapeTopo)
                 {
-                    int r0 = baseOff + i * 2;
-                    int r1 = baseOff + (i + 1) * 2;
-                    if (side > 0f)
+                    int rowCount = n + 4;
+                    for (int i = 0; i + 1 < rowCount; i++)
                     {
-                        vTri.Add(r0); vTri.Add(r1); vTri.Add(r1 + 1);
-                        vTri.Add(r0); vTri.Add(r1 + 1); vTri.Add(r0 + 1);
-                    }
-                    else
-                    {
-                        vTri.Add(r0); vTri.Add(r1 + 1); vTri.Add(r1);
-                        vTri.Add(r0); vTri.Add(r0 + 1); vTri.Add(r1 + 1);
+                        int r0 = baseOff + i * 2;
+                        int r1 = baseOff + (i + 1) * 2;
+                        if (side > 0f)
+                        {
+                            vTri.Add(r0); vTri.Add(r1); vTri.Add(r1 + 1);
+                            vTri.Add(r0); vTri.Add(r1 + 1); vTri.Add(r0 + 1);
+                        }
+                        else
+                        {
+                            vTri.Add(r0); vTri.Add(r1 + 1); vTri.Add(r1);
+                            vTri.Add(r0); vTri.Add(r0 + 1); vTri.Add(r1 + 1);
+                        }
                     }
                 }
             }
-            ApplyMeshData(z.TapeMesh, vPos, vNrm, vTan, vUv0, vUv1, vCol, vTri);
+            if (reuseTapeTopo)
+            {
+                z.TapeMesh.SetVertices(vPos);
+                z.TapeMesh.SetNormals(vNrm);
+                z.TapeMesh.SetTangents(vTan);
+                z.TapeMesh.SetUVs(0, vUv0);
+                z.TapeMesh.SetUVs(1, vUv1);
+                z.TapeMesh.SetColors(vCol);
+                z.TapeMesh.bounds = paddedBounds;
+            }
+            else
+            {
+                ApplyMeshData(z.TapeMesh, vPos, vNrm, vTan, vUv0, vUv1, vCol, vTri);
+                z.BuiltTapeVertCount = vPos.Count;
+            }
 
-            // 3) 3D SCULPTED INTERLOCKING GOLD TEETH MESH (starting cleanly out of bottom-stop sleeves!)
-            vPos.Clear(); vNrm.Clear(); vUv0.Clear(); vCol.Clear(); vTri.Clear();
+            // 3) 3D SCULPTED INTERLOCKING GOLD TEETH MESH (incremental vertex-only updates when spine topology is unchanged!)
             float pitch = 0.068f * toothScale;
             float tSize = 0.080f * toothScale;
             float startGuardM = 0.115f * toothScale;
             float endGuardM = 0.055f * toothScale;
             int countPerSide = Mathf.Clamp(Mathf.FloorToInt(totalArc / pitch), 6, 220);
+            int toothVertCount = toothTemplate.Pos.Length;
+            bool reuseTeeth = z.TeethTopologyValid
+                && z.ToothCachedCurHw.Count > 0
+                && z.TeethPos.Count == z.ToothCachedCurHw.Count * toothVertCount
+                && z.TeethNrm.Count == z.TeethPos.Count
+                && z.TeethMesh.vertexCount == z.TeethPos.Count;
+
+            if (!reuseTeeth)
+            {
+                z.TeethPos.Clear();
+                z.TeethNrm.Clear();
+                z.ToothCachedCurHw.Clear();
+                z.ToothCachedPrevHw.Clear();
+                z.ToothCachedNextHw.Clear();
+                vUv0.Clear();
+                vCol.Clear();
+                vTri.Clear();
+            }
+
+            bool anyToothMoved = false;
+            int toothIdx = 0;
+            float toothLift = baseLipLift * 1.15f;
 
             for (int sideIdx = 0; sideIdx < 2; sideIdx++)
             {
                 float side = sideIdx == 0 ? -1f : 1f;
                 float stagger = sideIdx == 0 ? 0f : 0.5f;
+                int hintCur = 0, hintPrev = 0, hintNext = 0;
 
                 for (int ti = 0; ti < countPerSide; ti++)
                 {
                     float arc = (ti + 0.5f + stagger) * pitch;
                     if (arc < startGuardM || arc > totalArc - endGuardM) continue;
 
-                    SampleSpineAtArc(spine, arc, out var cur);
-                    SampleSpineAtArc(spine, Mathf.Max(0f, arc - pitch * 0.5f), out var prevS);
-                    SampleSpineAtArc(spine, Mathf.Min(totalArc, arc + pitch * 0.5f), out var nextS);
+                    SampleSpineAtArc(spine, arc, ref hintCur, out var cur);
+                    SampleSpineAtArc(spine, Mathf.Max(0f, arc - pitch * 0.5f), ref hintPrev, out var prevS);
+                    SampleSpineAtArc(spine, Mathf.Min(totalArc, arc + pitch * 0.5f), ref hintNext, out var nextS);
+
+                    if (reuseTeeth && toothIdx < z.ToothCachedCurHw.Count)
+                    {
+                        if (Mathf.Abs(cur.HalfWidth - z.ToothCachedCurHw[toothIdx]) <= 1e-4f
+                            && Mathf.Abs(prevS.HalfWidth - z.ToothCachedPrevHw[toothIdx]) <= 1e-4f
+                            && Mathf.Abs(nextS.HalfWidth - z.ToothCachedNextHw[toothIdx]) <= 1e-4f)
+                        {
+                            toothIdx++;
+                            continue;
+                        }
+                        z.ToothCachedCurHw[toothIdx] = cur.HalfWidth;
+                        z.ToothCachedPrevHw[toothIdx] = prevS.HalfWidth;
+                        z.ToothCachedNextHw[toothIdx] = nextS.HalfWidth;
+                    }
 
                     Vector3 pPrev = prevS.Pos + prevS.Right * (side * prevS.HalfWidth);
                     Vector3 pNext = nextS.Pos + nextS.Right * (side * nextS.HalfWidth);
@@ -850,13 +968,41 @@ namespace Fbt.View
 
                     float openBlend = Mathf.Clamp01(cur.HalfWidth / (0.06f * toothScale));
                     float closedShift = Mathf.Lerp(0.008f, 0.036f, openBlend) * toothScale;
-                    float toothLift = baseLipLift * 1.15f;
-                    Vector3 toothOrigin = cur.Pos + cur.Right * (side * (cur.HalfWidth + closedShift)) + toothUpY * toothLift;
+                    float latOff = side * (cur.HalfWidth + closedShift);
+                    Vector3 toothOrigin = cur.Pos + cur.Right * latOff + toothUpY * toothLift;
+                    if (conformGround)
+                        toothOrigin.y = ConformCachedVertexY(toothOrigin.y, SampleSpineLateralGround(in cur, latOff, innerProbeW, outerProbeW), toothLift, cur.Pos.y);
 
-                    StampTooth(vPos, vNrm, vUv0, vCol, vTri, toothOrigin, toothInwardX, toothUpY, toothSeamZ, tSize, cur.U, 1f);
+                    if (reuseTeeth && toothIdx < z.ToothCachedCurHw.Count)
+                    {
+                        StampToothInPlace(z.TeethPos, z.TeethNrm, toothIdx * toothVertCount, toothOrigin, toothInwardX, toothUpY, toothSeamZ, tSize);
+                        anyToothMoved = true;
+                    }
+                    else
+                    {
+                        z.ToothCachedCurHw.Add(cur.HalfWidth);
+                        z.ToothCachedPrevHw.Add(prevS.HalfWidth);
+                        z.ToothCachedNextHw.Add(nextS.HalfWidth);
+                        StampTooth(z.TeethPos, z.TeethNrm, vUv0, vCol, vTri, toothOrigin, toothInwardX, toothUpY, toothSeamZ, tSize, cur.U, 1f);
+                    }
+                    toothIdx++;
                 }
             }
-            ApplyMeshData(z.TeethMesh, vPos, vNrm, null, vUv0, null, vCol, vTri);
+
+            if (reuseTeeth)
+            {
+                if (anyToothMoved)
+                {
+                    z.TeethMesh.SetVertices(z.TeethPos);
+                    z.TeethMesh.SetNormals(z.TeethNrm);
+                    z.TeethMesh.bounds = paddedBounds;
+                }
+            }
+            else
+            {
+                ApplyMeshData(z.TeethMesh, z.TeethPos, z.TeethNrm, null, vUv0, null, vCol, vTri);
+                z.TeethTopologyValid = z.TeethPos.Count > 0;
+            }
         }
 
         static float SampleCachedRingY(float[] ringY, float ang)
@@ -975,46 +1121,50 @@ namespace Fbt.View
             }
             ApplyMeshData(z.VoidMesh, vPos, vNrm, vTan, vUv0, vUv1, vCol, vTri);
 
-            // 2) Circular outer cloth tape trim (full rim appears cleanly as slider zips around!)
-            vPos.Clear(); vNrm.Clear(); vTan.Clear(); vUv0.Clear(); vUv1.Clear(); vCol.Clear(); vTri.Clear();
+            // 2) Circular outer cloth tape trim (full rim appears cleanly as slider zips around; static once rimVis reaches 1)
             float circ = Mathf.PI * 2f * radius;
             float rimVis = Mathf.Clamp01(openFrac * 3.0f);
-
-            for (int i = 0; i <= segs; i++)
+            if (Mathf.Abs(rimVis - z.BuiltCircularRimVis) > 0.001f || z.TapeMesh.vertexCount == 0)
             {
-                int idx = i == segs ? 0 : i;
-                float u = i / (float)segs;
-                float ang = u * Mathf.PI * 2f;
-                float arcM = u * circ;
-                Vector3 dir = fwd * Mathf.Cos(ang) + right * Mathf.Sin(ang);
-                Vector3 pIn = center + dir * rIn;
-                Vector3 pOut = center + dir * rOut;
-                if (sampleGround)
-                {
-                    pIn.y = z.CircularRingInY[idx] + baseLipLift;
-                    pOut.y = z.CircularRingOutY[idx] + baseLipLift;
-                }
-                else
-                {
-                    pIn += nrm * baseLipLift;
-                    pOut += nrm * baseLipLift;
-                }
-                vPos.Add(pIn); vNrm.Add(nrm); vTan.Add(tan4);
-                vUv0.Add(new Vector2(arcM, 0f)); vUv1.Add(new Vector2(1.0f, 0f));
-                vCol.Add(new Color(1f, 1f, 1f, rimVis));
+                vPos.Clear(); vNrm.Clear(); vTan.Clear(); vUv0.Clear(); vUv1.Clear(); vCol.Clear(); vTri.Clear();
 
-                vPos.Add(pOut); vNrm.Add(nrm); vTan.Add(tan4);
-                vUv0.Add(new Vector2(arcM, 1f)); vUv1.Add(new Vector2(1.0f, 0f));
-                vCol.Add(new Color(1f, 1f, 1f, rimVis));
-
-                if (i < segs)
+                for (int i = 0; i <= segs; i++)
                 {
-                    int b0 = i * 2, b1 = (i + 1) * 2;
-                    vTri.Add(b0); vTri.Add(b0 + 1); vTri.Add(b1 + 1);
-                    vTri.Add(b0); vTri.Add(b1 + 1); vTri.Add(b1);
+                    int idx = i == segs ? 0 : i;
+                    float u = i / (float)segs;
+                    float ang = u * Mathf.PI * 2f;
+                    float arcM = u * circ;
+                    Vector3 dir = fwd * Mathf.Cos(ang) + right * Mathf.Sin(ang);
+                    Vector3 pIn = center + dir * rIn;
+                    Vector3 pOut = center + dir * rOut;
+                    if (sampleGround)
+                    {
+                        pIn.y = z.CircularRingInY[idx] + baseLipLift;
+                        pOut.y = z.CircularRingOutY[idx] + baseLipLift;
+                    }
+                    else
+                    {
+                        pIn += nrm * baseLipLift;
+                        pOut += nrm * baseLipLift;
+                    }
+                    vPos.Add(pIn); vNrm.Add(nrm); vTan.Add(tan4);
+                    vUv0.Add(new Vector2(arcM, 0f)); vUv1.Add(new Vector2(1.0f, 0f));
+                    vCol.Add(new Color(1f, 1f, 1f, rimVis));
+
+                    vPos.Add(pOut); vNrm.Add(nrm); vTan.Add(tan4);
+                    vUv0.Add(new Vector2(arcM, 1f)); vUv1.Add(new Vector2(1.0f, 0f));
+                    vCol.Add(new Color(1f, 1f, 1f, rimVis));
+
+                    if (i < segs)
+                    {
+                        int b0 = i * 2, b1 = (i + 1) * 2;
+                        vTri.Add(b0); vTri.Add(b0 + 1); vTri.Add(b1 + 1);
+                        vTri.Add(b0); vTri.Add(b1 + 1); vTri.Add(b1);
+                    }
                 }
+                ApplyMeshData(z.TapeMesh, vPos, vNrm, vTan, vUv0, vUv1, vCol, vTri);
+                z.BuiltCircularRimVis = rimVis;
             }
-            ApplyMeshData(z.TapeMesh, vPos, vNrm, vTan, vUv0, vUv1, vCol, vTri);
 
             // 3) Tightly packed 3D Gold teeth around the full circular hatch rim
             vPos.Clear(); vNrm.Clear(); vUv0.Clear(); vCol.Clear(); vTri.Clear();
@@ -1063,6 +1213,30 @@ namespace Fbt.View
                 dstTri.Add(baseV + tTris[i]);
         }
 
+        static void StampToothInPlace(
+            List<Vector3> dstPos, List<Vector3> dstNrm, int baseV,
+            Vector3 origin, Vector3 axisX, Vector3 axisY, Vector3 axisZ, float scale)
+        {
+            var t = toothTemplate;
+            var tPos = t.Pos;
+            var tNrm = t.Nrm;
+            int vCount = tPos.Length;
+            for (int i = 0; i < vCount; i++)
+            {
+                Vector3 lp = tPos[i] * scale;
+                Vector3 ln = tNrm[i];
+                dstPos[baseV + i] = origin + axisX * lp.x + axisY * lp.y + axisZ * lp.z;
+                dstNrm[baseV + i] = Vector3.Normalize(axisX * ln.x + axisY * ln.y + axisZ * ln.z);
+            }
+        }
+
+        static Vector3 LerpUnitFast(Vector3 a, Vector3 b, float t)
+        {
+            Vector3 v = Vector3.LerpUnclamped(a, b, t);
+            float sq = v.sqrMagnitude;
+            return sq > 1e-8f ? v * (1f / Mathf.Sqrt(sq)) : a;
+        }
+
         static void SampleSpineAtArc(List<SpineSample> spine, float arc, out SpineSample result)
         {
             int n = spine.Count;
@@ -1075,19 +1249,39 @@ namespace Fbt.View
                 if (spine[mid].ArcM <= arc) lo = mid;
                 else hi = mid;
             }
-            var a = spine[lo];
-            var b = spine[hi];
+            InterpolateSpineSample(spine[lo], spine[hi], arc, out result);
+        }
+
+        static void SampleSpineAtArc(List<SpineSample> spine, float arc, ref int hintIdx, out SpineSample result)
+        {
+            int n = spine.Count;
+            if (arc <= spine[0].ArcM) { hintIdx = 0; result = spine[0]; return; }
+            if (arc >= spine[n - 1].ArcM) { hintIdx = n - 2; result = spine[n - 1]; return; }
+            int lo = hintIdx;
+            if (lo < 0 || lo >= n - 1 || spine[lo].ArcM > arc) lo = 0;
+            while (lo + 1 < n - 1 && spine[lo + 1].ArcM <= arc) lo++;
+            hintIdx = lo;
+            InterpolateSpineSample(spine[lo], spine[lo + 1], arc, out result);
+        }
+
+        static void InterpolateSpineSample(in SpineSample a, in SpineSample b, float arc, out SpineSample result)
+        {
             float span = Mathf.Max(1e-5f, b.ArcM - a.ArcM);
             float t = Mathf.Clamp01((arc - a.ArcM) / span);
             result = new SpineSample
             {
-                Pos = Vector3.Lerp(a.Pos, b.Pos, t),
-                Normal = Vector3.Slerp(a.Normal, b.Normal, t).normalized,
-                Tangent = Vector3.Slerp(a.Tangent, b.Tangent, t).normalized,
-                Right = Vector3.Slerp(a.Right, b.Right, t).normalized,
+                Pos = Vector3.LerpUnclamped(a.Pos, b.Pos, t),
+                Normal = LerpUnitFast(a.Normal, b.Normal, t),
+                Tangent = LerpUnitFast(a.Tangent, b.Tangent, t),
+                Right = LerpUnitFast(a.Right, b.Right, t),
                 ArcM = arc,
-                U = Mathf.Lerp(a.U, b.U, t),
-                HalfWidth = Mathf.Lerp(a.HalfWidth, b.HalfWidth, t),
+                U = Mathf.LerpUnclamped(a.U, b.U, t),
+                HalfWidth = Mathf.LerpUnclamped(a.HalfWidth, b.HalfWidth, t),
+                GroundM2 = Mathf.LerpUnclamped(a.GroundM2, b.GroundM2, t),
+                GroundM1 = Mathf.LerpUnclamped(a.GroundM1, b.GroundM1, t),
+                Ground0 = Mathf.LerpUnclamped(a.Ground0, b.Ground0, t),
+                GroundP1 = Mathf.LerpUnclamped(a.GroundP1, b.GroundP1, t),
+                GroundP2 = Mathf.LerpUnclamped(a.GroundP2, b.GroundP2, t),
             };
         }
 

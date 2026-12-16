@@ -544,6 +544,17 @@ namespace Fbt.View
                             PlayPositionalSound("Items/Squash/plant", zoneCenter, unit.TimeScale, unit.Id, volumeScale: 1.55f, minDist: 45f, maxDist: 170f);
                             FollowCamera.Shake(5.5f, 0.20f);
                         }
+                        else if (itemId == ItemId.DuelBigBob)
+                        {
+                            var dropPos = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
+                            SpawnTimedAoeRingFlash(
+                                unit.Id, dropPos, DuelState.BigBobImpactRadius, 0.65f,
+                                new Color(0.42f, 0.96f, 0.28f, 0.62f),
+                                new Color(0.92f, 1.00f, 0.44f, 0.94f),
+                                dashed: false, endScale: 1.12f);
+                            PlayPositionalSound("Items/Squash/squash_hmm", dropPos, unit.TimeScale, unit.Id, volumeScale: 2.0f, minDist: 55f, maxDist: 190f);
+                            FollowCamera.Shake(7.0f, 0.24f);
+                        }
                     }
                     break;
                 }
@@ -691,11 +702,13 @@ namespace Fbt.View
                         }
                         case ItemId.Squash:
                         {
+                            var sqAb = SquashAbility.Of(unit);
+                            bool isBigBob = sqAb?.IsBigBob == true;
                             if (ev.SecondaryId == 3)
                             {
                                 // Stamp any enemy killed by a direct Squash crush flat into a pancake corpse.
                                 var slamSimPos = hasWorldPos ? ev.Position : unit.Position;
-                                float dr = ItemCatalog.SquashDirectRadius + 20f;
+                                float dr = (isBigBob ? DuelState.BigBobDirectRadius : ItemCatalog.SquashDirectRadius) + 20f;
                                 float dr2 = dr * dr;
                                 for (int ei = 0; ei < entries.Count; ei++)
                                 {
@@ -711,50 +724,51 @@ namespace Fbt.View
                             }
                             if (!posVisible && hidden)
                             {
-                                // Sky-falling Duel Squash Rain still rumbles the cavern camera even across Fog of War.
-                                if ((ev.SecondaryId == 2 || ev.SecondaryId == 3) && SquashAbility.Of(unit)?.FallingFromSky == true)
+                                // Sky-falling Duel Squash Rain & Big Bob slams still rumble the cavern camera even across Fog of War.
+                                if ((ev.SecondaryId == 2 || ev.SecondaryId == 3) && (sqAb?.FallingFromSky == true || isBigBob))
                                     FollowCamera.Shake(ev.SecondaryId == 3 ? 12f : 8.5f, 0.24f);
                                 break;
                             }
                             if (ev.SecondaryId == 0)
                             {
                                 SpawnTimedAoeRingFlash(
-                                    unit.Id, worldPos, 72f, 0.35f,
+                                    unit.Id, worldPos, isBigBob ? 125f : 72f, 0.35f,
                                     new Color(0.86f, 0.96f, 0.22f, 0.55f),
                                     new Color(1.00f, 1.00f, 0.45f, 0.90f),
                                     dashed: false, endScale: 1.75f);
                                 string hmmClip = (ev.Id & 1u) == 0u ? "Items/Squash/squash_hmm" : "Items/Squash/squash_hmm2";
-                                PlayPositionalSound(hmmClip, worldPos, unit.TimeScale, unit.Id, volumeScale: 1.85f, minDist: 32f, maxDist: 125f);
+                                PlayPositionalSound(hmmClip, worldPos, unit.TimeScale, unit.Id, volumeScale: isBigBob ? 2.0f : 1.85f, minDist: isBigBob ? 44f : 32f, maxDist: isBigBob ? 160f : 125f);
                             }
                             else if (ev.SecondaryId == 1)
                             {
                                 var dust = SpawnTimed(ItemVisual.SquashDustMdx, unit, -1, null, 0.70f, worldPos, Quaternion.identity);
-                                if (dust != null) { dust.SetUniformScale(0.65f); dust.Stop(); }
+                                if (dust != null) { dust.SetUniformScale(isBigBob ? 1.15f : 0.65f); dust.Stop(); }
                             }
                             else if (ev.SecondaryId == 2)
                             {
                                 // Miss / outer-splash impact: clean flat ground crater + crisp shockwave rings.
                                 var crack = SpawnTimed(ItemVisual.SquashCrackMdx, unit, -1, null, 1.8f, worldPos, Quaternion.identity);
-                                if (crack != null) { crack.SetUniformScale(0.85f); crack.Stop(); }
-                                float r = ItemCatalog.SquashImpactRadius;
+                                if (crack != null) { crack.SetUniformScale(isBigBob ? 1.38f : 0.85f); crack.Stop(); }
+                                float r = isBigBob ? DuelState.BigBobImpactRadius : ItemCatalog.SquashImpactRadius;
+                                float startR = isBigBob ? 140f : 95f;
                                 SpawnTimedAoeRingFlash(
-                                    unit.Id, worldPos, 95f, 0.28f,
+                                    unit.Id, worldPos, startR, 0.28f,
                                     new Color(0.56f, 0.94f, 0.24f, 0.55f),
                                     new Color(0.88f, 1.00f, 0.44f, 0.88f),
-                                    dashed: false, endScale: r / 95f);
+                                    dashed: false, endScale: r / startR);
                                 SpawnTimedAoeRingFlash(
                                     unit.Id, worldPos, r, 0.42f,
                                     new Color(0.95f, 0.62f, 0.20f, 0.42f),
                                     new Color(1.00f, 0.82f, 0.36f, 0.72f),
                                     dashed: true, endScale: 1.10f);
-                                PlayPositionalSound("Items/Squash/gargantuar_thump", worldPos, unit.TimeScale, unit.Id, volumeScale: 1.40f, minDist: 34f, maxDist: 135f);
-                                FollowCamera.Shake(14f, 0.32f);
+                                PlayPositionalSound("Items/Squash/gargantuar_thump", worldPos, unit.TimeScale, unit.Id, volumeScale: isBigBob ? 1.62f : 1.40f, minDist: isBigBob ? 46f : 34f, maxDist: isBigBob ? 170f : 135f);
+                                FollowCamera.Shake(isBigBob ? 18f : 14f, isBigBob ? 0.36f : 0.32f);
                             }
                             else if (ev.SecondaryId == 3)
                             {
                                 // Direct hit pancake crush: no ground impact VFX at all — pure clean pancakes + thump + shake.
-                                PlayPositionalSound("Items/Squash/gargantuar_thump", worldPos, unit.TimeScale, unit.Id, volumeScale: 1.45f, minDist: 34f, maxDist: 135f);
-                                FollowCamera.Shake(18f, 0.40f);
+                                PlayPositionalSound("Items/Squash/gargantuar_thump", worldPos, unit.TimeScale, unit.Id, volumeScale: isBigBob ? 1.68f : 1.45f, minDist: isBigBob ? 46f : 34f, maxDist: isBigBob ? 170f : 135f);
+                                FollowCamera.Shake(isBigBob ? 22f : 18f, isBigBob ? 0.45f : 0.40f);
                             }
                             break;
                         }
@@ -943,6 +957,8 @@ namespace Fbt.View
             slopeScale = Mathf.Clamp(Mathf.Sqrt(1f + (dz / lookAheadUnits) * (dz / lookAheadUnits)), 1f, maxScale);
         }
 
+        MapPropViews.ProjectilePosSampler cachedPropProjectileSampler;
+
         System.Numerics.Vector2 SamplePropProjectileSimPos(Projectile p, Simulation world, float t, bool own) =>
             SampleTrackedProjectileSimPos(p, world, t, own, out _, out _);
 
@@ -951,7 +967,7 @@ namespace Fbt.View
             DrawProjectiles(ownWorld, ownT, ownProjectiles, ownUnitId, own: true);
             DrawProjectiles(remoteWorld, remoteT, remoteProjectiles, ownUnitId, own: false);
             mapPropViews.Sync(MapWorld.Current, ownWorld, ownT, remoteWorld, remoteT, ownUnitId, worldPaused,
-                SamplePropProjectileSimPos, statusDrawList, groundDecalDrawList);
+                cachedPropProjectileSampler ??= SamplePropProjectileSimPos, statusDrawList, groundDecalDrawList);
             UpdateShiroWorldVisuals(ownWorld, remoteWorld, ownT, remoteT, ownUnitId, worldPaused);
         }
 

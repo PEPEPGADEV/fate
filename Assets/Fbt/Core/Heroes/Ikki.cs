@@ -455,7 +455,7 @@ namespace Fbt.Core
                 if (sim.ApplyMagicalDamage(caster, u, damage) > 0f
                     || (!sim.IsAuthority && damage > 0f && caster.OutgoingDamageMultiplier > 0f))
                     IkkiTalents.OnSkillHit(caster, isQ: false);
-                if (u.IsAlive) sim.ApplyModifier<StunModifier>(u, caster, StunDuration);
+                if (u.IsAlive && StunDuration > 0f) sim.ApplyModifier<StunModifier>(u, caster, StunDuration);
             }
         }
 
@@ -817,7 +817,7 @@ namespace Fbt.Core
         {
             float dealt = magical ? sim.ApplyMagicalDamage(caster, target, damage) : sim.ApplyDamage(caster, target, damage);
             if (!target.IsAlive) return dealt;
-            sim.ApplyModifier<StunModifier>(target, caster, stun);
+            if (stun > 0f) sim.ApplyModifier<StunModifier>(target, caster, stun);
             sim.ApplyKnockback(target, caster, forward, knockbackDistance, knockbackDuration);
             return dealt;
         }

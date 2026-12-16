@@ -25,20 +25,28 @@ namespace Fbt.Net
     /// <summary>InputPacket bytes: the newest unacked input frames for a specific match epoch.</summary>
     public struct InputBroadcast : IBroadcast
     {
-        public byte[] Frames;
+        public ArraySegment<byte> Frames;
         public byte MatchEpoch;
     }
 
     /// <summary>One SnapshotChunks chunk of the full state, with this client's ack and unit.</summary>
     public struct SnapshotBroadcast : IBroadcast
     {
-        public byte[] Chunk;
+        public ArraySegment<byte> Chunk;
         public uint Ack;
         public int OwnUnit;
         public bool ServerPaused;
         public int ServerPauseTeam;
         public byte MatchEpoch;
         public uint Sequence;
+    }
+
+    /// <summary>Low-frequency reliable Death Recap sync sent only when hero death recaps change (death, rematch, reconnect).</summary>
+    public struct DeathRecapBroadcast : IBroadcast
+    {
+        public byte MatchEpoch;
+        public long Tick;
+        public byte[] Data;
     }
 
     public enum MatchActionKind : byte
@@ -105,11 +113,13 @@ namespace Fbt.Net
 
         readonly List<Player> players = new List<Player>();
         readonly MemoryStream stateBuffer = new MemoryStream(2048);
-        readonly List<byte[]> snapshotChunks = new List<byte[]>(4);
-        readonly List<byte[]> snapshotChunkPool = new List<byte[]>(4);
+        readonly List<ArraySegment<byte>> snapshotChunks = new List<ArraySegment<byte>>(4);
+        readonly List<byte[]> snapshotChunkBuffers = new List<byte[]>(4);
         readonly SnapshotCompressor snapshotCompressor = new SnapshotCompressor();
-        readonly byte[][] inputPacketBuffers = new byte[InputPacket.MaxFrames + 1][];
+        readonly byte[] inputPacketBuffer = new byte[InputPacket.MaxEncodedBytes];
         BinaryWriter stateWriter;
+        readonly MemoryStream deathRecapBuffer = new MemoryStream(512);
+        BinaryWriter deathRecapWriter;
         readonly List<InputFrame> receivedFrames = new List<InputFrame>();
         const int BroadcastOverhead = 64;
         // Stay below PPPoE/Radmin VPN tunnel MTU (~1300-1360 B outer) to avoid UDP IP fragmentation.
@@ -131,11 +141,12 @@ namespace Fbt.Net
         NetManager cachedClientNetManager;
         bool pendingServerSocketFlush;
         bool pendingClientSocketFlush;
+        bool pendingRemoteSnapshotBroadcast;
         int lastInputBroadcastFrame = -1;
         SnapshotAssembler snapshots;
         Simulation server;
         readonly ClientOrderQueue queuedOrders = new ClientOrderQueue();
-        Action clearQueuedOrders;
+        Action onEpochResetCallback;
         bool hadRemotePeer;
         long serverNetFrame;
         long pausedNetFrame;
@@ -144,6 +155,11 @@ namespace Fbt.Net
         bool hasClientMatchEpoch;
         long lastServerSnapshotTick = -1;
         uint serverSnapshotSeq;
+        uint lastBroadcastDeathRecapVersion;
+        byte[] pendingDeathRecapData;
+        byte pendingDeathRecapEpoch;
+        long pendingDeathRecapTick;
+        bool hasPendingDeathRecap;
 
         /// <summary>Optional map spawn resolver (team, slotIndex -> sim XY); set by MapWorld.</summary>
         public static Func<int, int, Vec2?> SpawnResolver;
@@ -246,12 +262,15 @@ namespace Fbt.Net
                 ShowHitboxes = false;
                 PreviewPodium = false;
             }
+            FlushDeferredRemoteSnapshot();
             FlushPendingTransportSends();
             if (Client != null && Client.ShouldAdvanceRemote)
             {
                 int perfTok = PerfSpikeTracker.BeginScope(PerfScope.NetRead);
                 try { Client.Remote.Advance(NetNowSeconds); }
+                catch (InvalidDataException ex) { Debug.LogWarning($"Dropped invalid buffered snapshot: {ex.Message}"); }
                 finally { PerfSpikeTracker.EndScope(PerfScope.NetRead, perfTok); }
+                TryApplyPendingDeathRecap();
             }
             if (!CanPreview && network != null && network.IsHostStarted)
                 foreach (var player in players)
@@ -261,6 +280,7 @@ namespace Fbt.Net
 
         void LateUpdate()
         {
+            FlushDeferredRemoteSnapshot();
             TryFlushImmediateClientOrders();
             if (!pendingServerSocketFlush && !pendingClientSocketFlush) return;
             if (network != null && network.TransportManager != null)
@@ -543,6 +563,7 @@ namespace Fbt.Net
             network.ServerManager.RegisterBroadcast<MatchActionBroadcast>(OnMatchAction);
             network.ServerManager.RegisterBroadcast<InputBroadcast>(OnInput);
             network.ClientManager.RegisterBroadcast<SnapshotBroadcast>(OnSnapshot);
+            network.ClientManager.RegisterBroadcast<DeathRecapBroadcast>(OnDeathRecap);
             RegisterLobbyBroadcasts();
             RegisterPingBroadcasts();
             network.TimeManager.OnUpdate += OnBeforeNetworkTick;
@@ -560,6 +581,7 @@ namespace Fbt.Net
             network.ServerManager.UnregisterBroadcast<MatchActionBroadcast>(OnMatchAction);
             network.ServerManager.UnregisterBroadcast<InputBroadcast>(OnInput);
             network.ClientManager.UnregisterBroadcast<SnapshotBroadcast>(OnSnapshot);
+            network.ClientManager.UnregisterBroadcast<DeathRecapBroadcast>(OnDeathRecap);
             UnregisterLobbyBroadcasts();
             UnregisterPingBroadcasts();
             network.TimeManager.OnUpdate -= OnBeforeNetworkTick;
@@ -590,7 +612,7 @@ namespace Fbt.Net
                 var ackHero = player.HomeUnit ?? player.Unit;
                 if (server.AcknowledgeEventBriefing(ackHero))
                 {
-                    if (soloSandboxSession) SyncLocalHostFromServer(player, isTickStep: false);
+                    if (soloSandboxSession) SyncLocalHostDirect(player, isTickStep: false);
                     else BroadcastSnapshots();
                 }
                 return;
@@ -620,7 +642,7 @@ namespace Fbt.Net
                     && server.TransferItem(actionUnit, arg0 & 0xFF, itemTarget, (arg0 & 0x100) != 0),
                 MatchActionKind.CombineItems => server.CombineItemSlots(actionUnit, arg0, arg1),
                 MatchActionKind.BuyDuelOffer => arg0 >= (int)DuelMerchantOffer.HorseMotivation
-                    && arg0 <= (int)DuelMerchantOffer.TomatoPack
+                    && arg0 <= (int)DuelMerchantOffer.BigBob
                     && server.BuyDuelOffer(actionUnit, (DuelMerchantOffer)arg0),
                 MatchActionKind.PlaceDuelBet => (arg0 == 0 || arg0 == 1) && arg1 > 0
                     && server.PlaceDuelBet(actionUnit, arg0, arg1),
@@ -631,7 +653,7 @@ namespace Fbt.Net
             if (changed)
             {
                 if (isLocalClient && CanRunSoloTest()) RefreshTestControl(player);
-                else if (isLocalClient) SyncLocalHostFromServer(player, isTickStep: false);
+                else if (isLocalClient) SyncLocalHostDirect(player, isTickStep: false);
                 if (!soloSandboxSession) BroadcastSnapshots();
             }
         }
@@ -736,10 +758,10 @@ namespace Fbt.Net
             if (chunkTick >= 0 && chunkTick == lastSnapshotTick && msg.OwnUnit != client.OwnUnitId)
                 assembler.AllowRetransmit(chunkTick);
 
-            var state = assembler.Add(msg.Chunk, msg.Sequence, out bool chunkAccepted);
+            bool assembled = assembler.TryAdd(msg.Chunk, msg.Sequence, out var state, out bool chunkAccepted);
             sbyte wantPauseTeam = msg.ServerPaused && msg.ServerPauseTeam >= -1 && msg.ServerPauseTeam <= 2
                 ? (sbyte)msg.ServerPauseTeam : (sbyte)-1;
-            if (state == null)
+            if (!assembled)
             {
                 if ((chunkAccepted || msg.Sequence == 0) && lastSnapshotTick >= 0 && chunkTick >= lastSnapshotTick && msg.OwnUnit == client.OwnUnitId
                     && (msg.ServerPaused != client.World.Paused || wantPauseTeam != client.World.PauseTeam))
@@ -754,7 +776,7 @@ namespace Fbt.Net
             enteredMatch = true;
             try
             {
-                long snapTick = state.Length >= 8 ? System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(state) : -1;
+                long snapTick = state.Count >= 8 ? System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(state.Array.AsSpan(state.Offset, 8)) : -1;
                 bool ingested = deferReconcile
                     ? client.IngestSnapshot(state, msg.Ack, msg.OwnUnit, now)
                     : client.OnSnapshot(state, msg.Ack, msg.OwnUnit, now);
@@ -879,7 +901,12 @@ namespace Fbt.Net
                 if (server != null) return;
                 var client = Client;
                 if (client == null) return;
-                clearQueuedOrders ??= queuedOrders.Clear;
+                onEpochResetCallback ??= () =>
+                {
+                    queuedOrders.Clear();
+                    if (hasPendingDeathRecap && (sbyte)(pendingDeathRecapEpoch - clientMatchEpoch) < 0)
+                        ClearPendingDeathRecap();
+                };
                 bool applied;
                 bool enteredMatch;
                 int perfTok = PerfSpikeTracker.BeginScope(PerfScope.NetRead);
@@ -888,7 +915,7 @@ namespace Fbt.Net
                     applied = ApplySnapshotPacket(
                         ref client, ref snapshots, ref hasClientMatchEpoch, ref clientMatchEpoch,
                         ref lastServerSnapshotTick, msg, NetNowSeconds, ActiveNav,
-                        out enteredMatch, clearQueuedOrders,
+                        out enteredMatch, onEpochResetCallback,
                         requireEpochAdvance: CurrentLobbyPhase != LobbyPhase.InMatch,
                         deferReconcile: false);
                 }
@@ -898,11 +925,60 @@ namespace Fbt.Net
                 }
                 Client = client;
                 if (enteredMatch && CurrentLobbyPhase != LobbyPhase.InMatch) CurrentLobbyPhase = LobbyPhase.InMatch;
+                if (applied || enteredMatch) TryApplyPendingDeathRecap();
                 if (applied) SnapshotApplied?.Invoke();
             }
             catch (Exception ex)
             {
                 Debug.LogException(ex);
+            }
+        }
+
+        void OnDeathRecap(DeathRecapBroadcast msg, Channel channel)
+        {
+            try
+            {
+                if (server != null) return;
+                if (hasClientMatchEpoch && (sbyte)(msg.MatchEpoch - clientMatchEpoch) < 0) return;
+                if (hasPendingDeathRecap && (sbyte)(msg.MatchEpoch - pendingDeathRecapEpoch) < 0) return;
+                pendingDeathRecapData = msg.Data;
+                pendingDeathRecapEpoch = msg.MatchEpoch;
+                pendingDeathRecapTick = msg.Tick;
+                hasPendingDeathRecap = true;
+                TryApplyPendingDeathRecap();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogException(ex);
+            }
+        }
+
+        void ClearPendingDeathRecap()
+        {
+            hasPendingDeathRecap = false;
+            pendingDeathRecapData = null;
+            pendingDeathRecapTick = 0;
+        }
+
+        void TryApplyPendingDeathRecap()
+        {
+            if (!hasPendingDeathRecap || server != null || Client == null || Client.IsLocalHost
+                || !hasClientMatchEpoch || pendingDeathRecapEpoch != clientMatchEpoch
+                || Client.World.Units.Count == 0
+                || (Client.World.Tick < pendingDeathRecapTick && !Client.World.IsSimulationPaused))
+                return;
+            var data = pendingDeathRecapData;
+            ClearPendingDeathRecap();
+            if (data == null || data.Length < 2) return;
+            try
+            {
+                using var ms = new MemoryStream(data, writable: false);
+                using var r = new BinaryReader(ms, System.Text.Encoding.UTF8, leaveOpen: true);
+                Client.World.ReadDeathRecaps(r);
+            }
+            catch (InvalidDataException ex)
+            {
+                Debug.LogWarning($"Dropped invalid death recap payload: {ex.Message}");
             }
         }
 
@@ -997,20 +1073,17 @@ namespace Fbt.Net
                     PerfSpikeTracker.EndScope(PerfScope.Sim, simTok);
                 }
                 var local = FindLocalHostPlayer();
-                bool sendRemote = serverNetFrame % SnapshotChunks.TicksPerSnapshot == 0 && HasRemoteAuthenticatedPlayer();
-                if (local != null || sendRemote)
+                if (local != null) SyncLocalHostDirect(local, isTickStep: true);
+                bool sendRemote = !soloSandboxSession
+                    && serverNetFrame % SnapshotChunks.TicksPerSnapshot == 0
+                    && HasRemoteAuthenticatedPlayer();
+                if (sendRemote)
                 {
-                    int netTok = PerfSpikeTracker.BeginScope(PerfScope.NetWrite);
-                    try
-                    {
-                        SerializeServerState();
-                        if (local != null) SyncLocalHostFromBuffer(local, isTickStep: true);
-                        if (sendRemote) SendRemoteSnapshotChunks();
-                    }
-                    finally
-                    {
-                        PerfSpikeTracker.EndScope(PerfScope.NetWrite, netTok);
-                    }
+                    // Coalesce multi-tick catch-up steps within one Unity frame into a single remote serialize + LZ4 + send in Update().
+                    if (TransportIterateOutgoing != null)
+                        pendingRemoteSnapshotBroadcast = true;
+                    else
+                        FlushRemoteSnapshotNow();
                 }
             }
             else if (++pausedNetFrame % (Simulation.TickRate / 6) == 0)
@@ -1023,43 +1096,105 @@ namespace Fbt.Net
         {
             stateBuffer.SetLength(0);
             stateWriter ??= new BinaryWriter(stateBuffer, System.Text.Encoding.UTF8, leaveOpen: true);
-            server.WriteState(stateWriter, includeHistory: false);
+            server.WriteState(stateWriter, includeHistory: false, includeDeathRecap: false, includeInterpTrailer: true);
             stateWriter.Flush();
+        }
+
+        void FlushDeferredRemoteSnapshot()
+        {
+            if (!pendingRemoteSnapshotBroadcast) return;
+            pendingRemoteSnapshotBroadcast = false;
+            if (server == null || soloSandboxSession || CurrentLobbyPhase != LobbyPhase.InMatch
+                || network == null || !network.ServerManager.Started || !HasRemoteAuthenticatedPlayer())
+                return;
+            FlushRemoteSnapshotNow();
+            if (TransportIterateOutgoing != null)
+                TransportIterateOutgoing(network.TransportManager, true);
+        }
+
+        void FlushRemoteSnapshotNow()
+        {
+            int netTok = PerfSpikeTracker.BeginScope(PerfScope.NetWrite);
+            try
+            {
+                SerializeServerState();
+                SendRemoteSnapshotChunks();
+                SyncRemoteDeathRecapsIfDirty();
+            }
+            finally
+            {
+                PerfSpikeTracker.EndScope(PerfScope.NetWrite, netTok);
+            }
+        }
+
+        void SyncRemoteDeathRecapsIfDirty()
+        {
+            if (server == null || soloSandboxSession || network == null || !network.ServerManager.Started) return;
+            if (server.DeathRecapVersion == lastBroadcastDeathRecapVersion) return;
+            if (!HasRemoteAuthenticatedPlayer()) return;
+            lastBroadcastDeathRecapVersion = server.DeathRecapVersion;
+            var payload = SerializeDeathRecaps();
+            for (int i = 0; i < players.Count; i++)
+            {
+                var p = players[i];
+                if (p.Connection != null && p.Connected && p.Connection.IsAuthenticated && !p.Connection.IsLocalClient)
+                {
+                    network.ServerManager.Broadcast(p.Connection, new DeathRecapBroadcast
+                    {
+                        MatchEpoch = serverMatchEpoch,
+                        Tick = server.Tick,
+                        Data = payload,
+                    }, channel: Channel.Reliable);
+                    pendingServerSocketFlush = true;
+                }
+            }
+        }
+
+        void SendDeathRecapToPlayer(Player p)
+        {
+            if (server == null || p?.Connection == null || !p.Connected || !p.Connection.IsAuthenticated || p.Connection.IsLocalClient)
+                return;
+            network.ServerManager.Broadcast(p.Connection, new DeathRecapBroadcast
+            {
+                MatchEpoch = serverMatchEpoch,
+                Tick = server.Tick,
+                Data = SerializeDeathRecaps(),
+            }, channel: Channel.Reliable);
+            pendingServerSocketFlush = true;
+        }
+
+        byte[] SerializeDeathRecaps()
+        {
+            deathRecapBuffer.SetLength(0);
+            deathRecapWriter ??= new BinaryWriter(deathRecapBuffer, System.Text.Encoding.UTF8, leaveOpen: true);
+            server.WriteDeathRecaps(deathRecapWriter);
+            deathRecapWriter.Flush();
+            return deathRecapBuffer.ToArray();
         }
 
         void BroadcastSnapshots(bool pausedHeartbeat = false)
         {
             if (server == null || (!soloSandboxSession && (network == null || !network.ServerManager.Started))) return;
             var local = FindLocalHostPlayer();
-            bool hasRemote = HasRemoteAuthenticatedPlayer();
-            if (local == null && !hasRemote) return;
-            SerializeServerState();
-            if (local != null) SyncLocalHostFromBuffer(local, isTickStep: false, skipIfUnchanged: pausedHeartbeat);
-            if (hasRemote) SendRemoteSnapshotChunks();
+            bool hasRemote = !soloSandboxSession && HasRemoteAuthenticatedPlayer();
+            if (local != null) SyncLocalHostDirect(local, isTickStep: false, skipIfUnchanged: pausedHeartbeat);
+            if (!hasRemote) return;
+            pendingRemoteSnapshotBroadcast = false;
+            FlushRemoteSnapshotNow();
         }
 
-        void SyncLocalHostFromServer(Player local, bool isTickStep)
-        {
-            if (server == null || local == null || Client == null) return;
-            SerializeServerState();
-            SyncLocalHostFromBuffer(local, isTickStep);
-        }
-
-        void SyncLocalHostFromBuffer(Player local, bool isTickStep, bool skipIfUnchanged = false)
+        void SyncLocalHostDirect(Player local, bool isTickStep, bool skipIfUnchanged = false)
         {
             if (server == null || local == null || Client == null) return;
             int ownUnitId = local.Unit != null ? local.Unit.Id : -1;
             sbyte pauseTeam = server.Paused ? server.PauseTeam : (sbyte)-1;
             bool epochChanged = !hasClientMatchEpoch || clientMatchEpoch != serverMatchEpoch;
             if (skipIfUnchanged && !epochChanged && Client.IsLocalHost
+                && ReferenceEquals(Client.World, server)
                 && lastServerSnapshotTick == server.Tick
                 && Client.OwnUnitId == ownUnitId
                 && Client.World.Paused == server.Paused
-                && Client.World.PauseTeam == pauseTeam
-                && Client.World.Rounds.EventBriefing.EventId == server.Rounds.EventBriefing.EventId
-                && Client.World.Rounds.EventBriefing.RequiredMask == server.Rounds.EventBriefing.RequiredMask
-                && Client.World.Rounds.EventBriefing.AcknowledgedMask == server.Rounds.EventBriefing.AcknowledgedMask
-                && Client.World.Rounds.EventBriefing.OpenSeq == server.Rounds.EventBriefing.OpenSeq)
+                && Client.World.PauseTeam == pauseTeam)
                 return;
 
             if (epochChanged)
@@ -1069,12 +1204,13 @@ namespace Fbt.Net
                 Client = new ClientPrediction(ActiveNav);
                 snapshots = new SnapshotAssembler();
                 queuedOrders.Clear();
+                ClearPendingDeathRecap();
                 lastServerSnapshotTick = -1;
             }
 
             try
             {
-                Client.SyncLocalHost(stateBuffer.GetBuffer(), (int)stateBuffer.Length, ownUnitId);
+                Client.SyncLocalHost(server, ownUnitId);
                 Client.SetPaused(server.Paused, pauseTeam);
                 lastServerSnapshotTick = server.Tick;
             }
@@ -1098,16 +1234,16 @@ namespace Fbt.Net
         int ResolveSnapshotChunkMtu() =>
             Math.Clamp(network.TransportManager.GetLowestMTU((byte)Channel.Unreliable) - BroadcastOverhead, 256, MaxSafeVpnChunkBytes);
 
-        List<byte[]> SerializeSnapshotChunks()
+        List<ArraySegment<byte>> SerializeSnapshotChunks()
         {
             SerializeServerState();
-            SnapshotChunks.Split(stateBuffer.GetBuffer(), (int)stateBuffer.Length, ResolveSnapshotChunkMtu(), snapshotChunks, snapshotChunkPool, snapshotCompressor);
+            SnapshotChunks.SplitSegments(stateBuffer.GetBuffer(), (int)stateBuffer.Length, ResolveSnapshotChunkMtu(), snapshotChunks, snapshotChunkBuffers, snapshotCompressor);
             return snapshotChunks;
         }
 
         void SendRemoteSnapshotChunks()
         {
-            SnapshotChunks.Split(stateBuffer.GetBuffer(), (int)stateBuffer.Length, ResolveSnapshotChunkMtu(), snapshotChunks, snapshotChunkPool, snapshotCompressor);
+            SnapshotChunks.SplitSegments(stateBuffer.GetBuffer(), (int)stateBuffer.Length, ResolveSnapshotChunkMtu(), snapshotChunks, snapshotChunkBuffers, snapshotCompressor);
             for (int i = 0; i < players.Count; i++)
             {
                 var p = players[i];
@@ -1116,7 +1252,7 @@ namespace Fbt.Net
             }
         }
 
-        void SendSnapshotChunksToPlayer(Player p, List<byte[]> chunks)
+        void SendSnapshotChunksToPlayer(Player p, List<ArraySegment<byte>> chunks)
         {
             if (p.Connection == null || !p.Connected || !p.Connection.IsAuthenticated) return;
             int ownUnitId = p.Unit != null ? p.Unit.Id : -1;
@@ -1164,12 +1300,11 @@ namespace Fbt.Net
         {
             var pendingFrames = Client.Pending;
             if (pendingFrames.Count == 0) return;
-            int count = Math.Min(pendingFrames.Count, InputPacket.MaxFrames);
-            var frameBytes = inputPacketBuffers[count] ??= new byte[InputPacket.EncodedLength(pendingFrames)];
-            InputPacket.WriteTo(pendingFrames, frameBytes);
+            int encodedLen = InputPacket.EncodedLength(pendingFrames);
+            InputPacket.WriteTo(pendingFrames, inputPacketBuffer);
             network.ClientManager.Broadcast(new InputBroadcast
             {
-                Frames = frameBytes,
+                Frames = new ArraySegment<byte>(inputPacketBuffer, 0, encodedLen),
                 MatchEpoch = clientMatchEpoch,
             }, Channel.Unreliable);
             lastInputBroadcastFrame = Time.frameCount;

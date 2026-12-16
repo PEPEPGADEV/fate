@@ -424,6 +424,7 @@ namespace Fbt.View
                 ArrVictimZipper = default;
                 ArrVictimFlinchRemaining = 0f;
                 ArrBarrageSoundSeq = 0;
+                airborneLockGroundCache.Invalidate();
                 StopManagedArrVoice();
                 HideBrunoTOverlays();
             }
@@ -437,6 +438,7 @@ namespace Fbt.View
                 ArrVictimZipper = default;
                 ArrVictimFlinchRemaining = 0f;
                 ArrBarrageSoundSeq = 0;
+                airborneLockGroundCache.Invalidate();
                 if (ArrVoiceSource != null)
                 {
                     Destroy(ArrVoiceSource.gameObject);
@@ -445,6 +447,8 @@ namespace Fbt.View
                 }
                 AirborneLockRing = null;
             }
+
+            readonly BrunoGroundRingCache airborneLockGroundCache = new BrunoGroundRingCache();
 
             public bool HasBrunoTAirborneOverlay(Simulation drawnWorld, Unit unit)
             {
@@ -475,11 +479,13 @@ namespace Fbt.View
 
                 EnsureBrunoTOverlays();
                 Vector3 ground = WorldScale.ToWorld(target.Position);
+                airborneLockGroundCache.EnsureSampled(ground, band0R: 1.05f, moveEpsilon: 0.02f);
                 float pulse = 1f + 0.09f * Mathf.Sin(OverlayPhase * 10.5f);
                 Color col = isArr ? BrunoAirLockArrivederci : BrunoAirLockGold;
                 SetLineActive(AirborneLockRing, true);
                 SetLineColor(AirborneLockRing, col, BrunoAirLockGold);
-                DrawBrunoCircle(AirborneLockRing, ground, Vector3.up, 1.05f * pulse, 32, OverlayPhase * 2.4f, sampleVisualGround: true);
+                DrawBrunoCircle(AirborneLockRing, ground, Vector3.up, 1.05f * pulse, 32, OverlayPhase * 2.4f,
+                    sampleVisualGround: true, groundCache: airborneLockGroundCache);
             }
 
             public bool SyncBrunoTAnims(UnitViews owner, Entry e, Simulation drawnWorld, Unit unit, bool hidden, bool sameTeam, float dt)

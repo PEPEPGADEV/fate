@@ -20,7 +20,7 @@ namespace Fbt.View
                         Kind = HudBuffKind.Debuff,
                         Icon = AbilityVisual.BrunoEUnzipIcon,
                         Glyph = AbilityVisual.BrunoEUnzipIcon == null ? "МОЛН" : null,
-                        Badge = mark.IsDetonating ? $"×{remRips}" : FormatMinusPct(slowPct),
+                        Badge = mark.IsDetonating ? FormatTimes(remRips) : FormatMinusPct(slowPct),
                         Remaining = mark.Remaining,
                         Fraction = mark.IsDetonating
                             ? Mathf.Clamp01(remRips / (float)Mathf.Max(1, mark.TotalRips))
@@ -65,7 +65,7 @@ namespace Fbt.View
                         Kind = HudBuffKind.Debuff,
                         Icon = AbilityVisual.BrunoEUnzipIcon ?? AbilityVisual.BrunoDIcon,
                         Glyph = "МОЛН",
-                        Badge = marks.Stacks > 0 ? $"×{marks.Stacks}" : null,
+                        Badge = marks.Stacks > 0 ? FormatTimes(marks.Stacks) : null,
                         Remaining = marks.Remaining,
                         Fraction = marks.TotalDuration > 0f ? Mathf.Clamp01(marks.Remaining / marks.TotalDuration) : -1f,
                         Title = "Метки молний",

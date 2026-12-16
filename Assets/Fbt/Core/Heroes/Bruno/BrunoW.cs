@@ -109,6 +109,7 @@ namespace Fbt.Core
         public float GrabRange { get; set; } = 160f;
         public float RecastWindow { get; set; } = 2.2f;
         public float RideCooldown { get; set; } = 0.9f;
+        public float PostRideQLockoutDuration { get; set; } = 0.20f;
         public float DashSpeed { get; set; } = 2150f;
         public float ReverseCooldown { get; set; } = 0.22f;
         public int MaxReverses { get; set; } = 2;
@@ -143,6 +144,7 @@ namespace Fbt.Core
         public Vector2 PendingGrabPoint { get; internal set; }
         public float RecastRemaining { get; internal set; }
         public float RideCooldownRemaining { get; internal set; }
+        public float PostRideQLockoutRemaining { get; internal set; }
         public float ReverseCooldownRemaining { get; internal set; }
         public int ReversesUsed { get; internal set; }
         public bool KickHitApplied { get; internal set; }
@@ -166,6 +168,7 @@ namespace Fbt.Core
                 GrabRange = Math.Max(80f, F("grab_range", 160f)),
                 RecastWindow = Math.Max(0.4f, F("recast_window", 2.2f)),
                 RideCooldown = Math.Max(0.2f, F("ride_cooldown", 0.9f)),
+                PostRideQLockoutDuration = Math.Clamp(F("post_ride_q_lockout", 0.20f), 0f, 1.0f),
                 DashSpeed = Math.Max(600f, F("dash_speed", 2150f)),
                 ReverseCooldown = Math.Max(0.08f, F("reverse_cooldown", 0.22f)),
                 MaxReverses = Math.Clamp((int)F("max_reverses", 2f), 1, 6),
@@ -235,7 +238,6 @@ namespace Fbt.Core
             && !caster.IsAnchored && !caster.IsComboProtected
             && !BrunoStandBarrier.IsHolding(caster)
             && BrunoE.Of(caster)?.IsDashing != true
-            && (BrunoR.Of(caster)?.Phase ?? BrunoRPhase.None) == BrunoRPhase.None
             && (BrunoT.Of(caster)?.Phase ?? BrunoTPhase.None) == BrunoTPhase.None
             && (BrunoTArrivederci.Of(caster)?.Phase ?? BrunoArrivederciPhase.None) == BrunoArrivederciPhase.None
             && BrunoCombo.Of(caster)?.IsControllingStand != true
@@ -262,6 +264,11 @@ namespace Fbt.Core
                 }
                 return order.Kind != OrderKind.Aim;
             }
+            if (PostRideQLockoutRemaining > 0f && Phase == BrunoWPhase.None
+                && !BrunoD.IsHiddenInside(caster)
+                && order.Kind == OrderKind.Cast && order.AbilityIndex >= 0 && order.AbilityIndex < caster.abilities.Count
+                && caster.abilities[order.AbilityIndex] is BrunoQ)
+                return true;
             return false;
         }
 
@@ -283,6 +290,9 @@ namespace Fbt.Core
         {
             if (Phase == BrunoWPhase.Approaching)
             {
+                if (order.Kind == OrderKind.Cast && order.AbilityIndex >= 0 && order.AbilityIndex < caster.abilities.Count
+                    && sim != null && sim.ActiveForm(caster, order.AbilityIndex).AllowsMovementDuringCastFor(caster))
+                    return false;
                 if (order.Kind == OrderKind.Move || order.Kind == OrderKind.Stop
                     || order.Kind == OrderKind.AttackMove || order.Kind == OrderKind.Cast)
                 {
@@ -342,7 +352,7 @@ namespace Fbt.Core
 
         bool IGroundZoneInteractAbility.TryInteractGroundZone(Simulation sim, Unit owner, Vector2 point)
         {
-            if (sim == null || !CanInitiateRide(owner) || !Simulation.CanAct(owner)) return false;
+            if (sim == null || !CanInitiateRide(owner) || !Simulation.CanMoveOrInteract(owner)) return false;
             var clickedOnSeg = ClosestPointOnSegment(point, TrackStart, TrackEnd, out float clickT);
             float hitR = ClickRadius + 10f;
             if (Vector2.DistanceSquared(point, clickedOnSeg) > hitR * hitR) return false;
@@ -523,6 +533,7 @@ namespace Fbt.Core
             RideDirection = dir;
             PendingGrabPoint = grabPoint;
             RecastRemaining = 0f;
+            PostRideQLockoutRemaining = 0f;
             ReversesUsed = 0;
             ReverseCooldownRemaining = 0f;
             KickHitApplied = false;
@@ -547,6 +558,7 @@ namespace Fbt.Core
             if (dist < 42.0)
             {
                 RideCooldownRemaining = RideCooldown;
+                PostRideQLockoutRemaining = PostRideQLockoutDuration;
                 ResetRidePhase();
                 return;
             }
@@ -556,6 +568,7 @@ namespace Fbt.Core
                 TrackIsOpen = !TrackIsOpen;
             Phase = BrunoWPhase.Riding;
             PhaseRemaining = 0f;
+            PostRideQLockoutRemaining = 0f;
 
             int lvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
             float dashSpd = EffectiveDashSpeed(caster);
@@ -608,6 +621,7 @@ namespace Fbt.Core
             if (dist < 36.0)
             {
                 RideCooldownRemaining = RideCooldown;
+                PostRideQLockoutRemaining = PostRideQLockoutDuration;
                 ResetRidePhase();
                 EmitCue(sim, caster, CueRideReverse, caster.Position);
                 return true;
@@ -681,6 +695,7 @@ namespace Fbt.Core
             {
                 UpdateSliderFromUnit(caster.Position);
                 RideCooldownRemaining = RideCooldown;
+                PostRideQLockoutRemaining = PostRideQLockoutDuration;
                 ResetRidePhase();
                 return;
             }
@@ -764,6 +779,8 @@ namespace Fbt.Core
                 RecastRemaining = Math.Max(0f, RecastRemaining - dt);
             if (RideCooldownRemaining > 0f)
                 RideCooldownRemaining = Math.Max(0f, RideCooldownRemaining - dt);
+            if (PostRideQLockoutRemaining > 0f)
+                PostRideQLockoutRemaining = Math.Max(0f, PostRideQLockoutRemaining - dt);
             if (ReverseCooldownRemaining > 0f)
                 ReverseCooldownRemaining = Math.Max(0f, ReverseCooldownRemaining - dt);
 
@@ -787,6 +804,8 @@ namespace Fbt.Core
 
             if (caster == null || !caster.IsAlive || caster.IsHiddenFromMap || Simulation.IsEffectivelyStunned(caster))
             {
+                if (Phase == BrunoWPhase.Riding)
+                    PostRideQLockoutRemaining = PostRideQLockoutDuration;
                 if (IsOwnDash(caster)) caster.Dash = null;
                 ResetRidePhase();
                 return;
@@ -825,7 +844,10 @@ namespace Fbt.Core
             {
                 UpdateSliderFromUnit(caster.Position);
                 if (!IsOwnDash(caster))
+                {
+                    PostRideQLockoutRemaining = PostRideQLockoutDuration;
                     ResetRidePhase();
+                }
                 return;
             }
 
@@ -893,6 +915,7 @@ namespace Fbt.Core
             TrackActive = false;
             TrackRemaining = 0f;
             RecastRemaining = 0f;
+            PostRideQLockoutRemaining = 0f;
         }
 
         internal override void OnRoundReset(Simulation sim, Unit caster)
@@ -902,11 +925,13 @@ namespace Fbt.Core
             TrackRemaining = 0f;
             RecastRemaining = 0f;
             RideCooldownRemaining = 0f;
+            PostRideQLockoutRemaining = 0f;
         }
 
         internal override bool HasSnapshotState =>
             TrackActive || TrackId > 0 || Phase != BrunoWPhase.None
             || RecastRemaining > 0f || RideCooldownRemaining > 0f
+            || PostRideQLockoutRemaining > 0f
             || ReverseCooldownRemaining > 0f || ReversesUsed > 0;
 
         internal override void WriteState(BinaryWriter w)
@@ -928,6 +953,7 @@ namespace Fbt.Core
             w.Write(ReverseCooldownRemaining);
             w.Write(ReversesUsed);
             w.Write(KickHitApplied);
+            w.Write(PostRideQLockoutRemaining);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -949,6 +975,7 @@ namespace Fbt.Core
             float revCd = r.ReadSingle();
             int revUsed = r.ReadInt32();
             bool kickHit = r.ReadBoolean();
+            float postRideQLock = r.ReadSingle();
 
             if (phase > (byte)BrunoWPhase.Kicking
                 || !float.IsFinite(sx) || !float.IsFinite(sy)
@@ -961,6 +988,7 @@ namespace Fbt.Core
                 || !(recast >= 0f) || float.IsInfinity(recast)
                 || !(rideCd >= 0f) || float.IsInfinity(rideCd)
                 || !(revCd >= 0f) || float.IsInfinity(revCd)
+                || !(postRideQLock >= 0f && postRideQLock <= 10f)
                 || revUsed < 0 || revUsed > 16)
                 throw new InvalidDataException("Bad BrunoW state.");
 
@@ -981,6 +1009,7 @@ namespace Fbt.Core
             ReverseCooldownRemaining = revCd;
             ReversesUsed = revUsed;
             KickHitApplied = kickHit;
+            PostRideQLockoutRemaining = postRideQLock;
         }
 
         internal override void ResetSnapshotState()
@@ -998,6 +1027,7 @@ namespace Fbt.Core
             PendingGrabPoint = default;
             RecastRemaining = 0f;
             RideCooldownRemaining = 0f;
+            PostRideQLockoutRemaining = 0f;
         }
     }
 }

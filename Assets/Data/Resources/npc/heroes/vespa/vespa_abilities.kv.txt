@@ -150,7 +150,7 @@
 			"tremor_duration"				"9.0"
 			"max_tremor_stacks"				"10"
 			"stun_per_stack"				"0.2"
-			"shin_max"						"1000"
+			"shin_max"						"1500"
 			"shin_hit_drain"				"50"
 			"shin_damage_reduction_pct"		"10"
 			"shin_move_speed_bonus"			"50"

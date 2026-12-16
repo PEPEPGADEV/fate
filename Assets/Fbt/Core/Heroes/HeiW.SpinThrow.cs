@@ -95,10 +95,10 @@ namespace Fbt.Core
             var q = HeiQ.Of(caster);
             if (q != null)
             {
-                float spinFloor = TowSpinDurationConst + 0.15f;
+                float spinFloor = TowSpinDurationConst + 0.12f;
                 if (TowTargetId >= 0 && sim.IsAuthority && sim.GetUnit(TowTargetId) is Unit spinVictim
                     && HeiWireTetherModifier.Of(spinVictim, caster) is HeiWireTetherModifier spinTether)
-                    spinTether.Remaining = MathF.Max(spinTether.Remaining, spinFloor);
+                    spinTether.Remaining = spinFloor;
                 q.RecastRemaining = MathF.Max(q.RecastRemaining, spinFloor);
             }
             TowSpinStartAngle = startAngle;
@@ -178,15 +178,23 @@ namespace Fbt.Core
                     try { dealt = sim.ApplyMagicalDamage(caster, victim, yankRawDmg, isDirect: true); }
                     finally { sim.activeDamageSource = prevSource; }
                 }
+                var tether = HeiWireTetherModifier.Of(victim, caster);
                 if (sim.WasHitCountered(caster, victim, dealt)
                     || !sim.CanDisplaceAfterHit(caster, victim, preHp, estDmg)
-                    || victim.IsAnchored || sim.IsKnockbackBlocked(victim, caster))
+                    || victim.IsAnchored || sim.IsKnockbackBlocked(victim, caster)
+                    || Simulation.IgnoresActiveStun(victim)
+                    || (tether != null && sim.IsStunBlocked(victim, caster, tether)))
                 {
                     q.ClearTether(sim, caster);
                     return false;
                 }
 
                 recast.RipFromHeiWeb(sim, caster, victim);
+                float preDist = Vector2.Distance(caster.Position, victim.Position);
+                float preReelSpeed = MathF.Max(1600f, recast.PullSpeed * 0.45f);
+                float preReelDur = preDist > TowSpinTargetRadius + 30f
+                    ? Math.Clamp((preDist - TowSpinTargetRadius) / preReelSpeed, 0.12f, 0.34f)
+                    : 0f;
                 if (sim.IsAuthority)
                 {
                     sim.DisplaceUnit(victim, source: recast);
@@ -194,10 +202,11 @@ namespace Fbt.Core
                     victim.AttackWardId = -1;
                     victim.AttackSwingRemaining = 0f;
                     victim.Knockback = null;
-                    if (HeiWireTetherModifier.Of(victim, caster) is HeiWireTetherModifier tether)
+                    if (tether != null)
                     {
                         tether.IsTowed = true;
-                        tether.Remaining = MathF.Max(tether.Remaining, TowMinRemaining);
+                        tether.Remaining = preReelDur + TowSpinDurationConst + 0.12f;
+                        sim.NotifyUnitStunned(victim, caster, tether);
                     }
                 }
                 q.RecastRemaining = MathF.Max(q.RecastRemaining, TowMinRemaining);

@@ -29,6 +29,10 @@ namespace Fbt.View
         const int DuelLobbySourceId = -3;
         const int CacheEvictStaleStamps = 30;
         const int MaxPooledSourceCaches = 64;
+        // 16 u = 1/4 of a 64 u nav cell; smooth with 96 u outer feathering, bilinear FoW texture, and temporal fade.
+        const float PosQuantUnits = 16f;
+        const float InvPosQuantUnits = 1f / PosQuantUnits;
+        const float DirQuantScale = 64f;
 
         struct VisionHeader
         {
@@ -37,13 +41,15 @@ namespace Fbt.View
             public bool IsolatedVision;
             public bool RoundsEnabled;
             public int DynamicSightStamp;
+            public int SnowSlot;
 
             public bool Equals(in VisionHeader other) =>
                 OwnTeam == other.OwnTeam
                 && OwnUnitId == other.OwnUnitId
                 && IsolatedVision == other.IsolatedVision
                 && RoundsEnabled == other.RoundsEnabled
-                && DynamicSightStamp == other.DynamicSightStamp;
+                && DynamicSightStamp == other.DynamicSightStamp
+                && SnowSlot == other.SnowSlot;
         }
 
         struct VisionSource
@@ -98,6 +104,7 @@ namespace Fbt.View
         static int boundOwnUnitId = -1;
         static bool boundIsolated;
         static bool boundInSnow;
+        static int boundSnowSlot;
         static int boundRound = -1;
         static bool hasSnapped;
         static bool uploaded;
@@ -157,6 +164,15 @@ namespace Fbt.View
                 visible = false;
                 return false;
             }
+            if (boundSnowSlot > 0)
+            {
+                if (MapNavGrid.SnowArenaSlotOf(simPos.X, simPos.Y) != boundSnowSlot)
+                {
+                    visible = false;
+                    return true;
+                }
+                simPos = new Num.Vector2(simPos.X + MapNavGrid.SnowSlotOffsetX(boundSnowSlot), simPos.Y);
+            }
             boundNav.CellOf(simPos.X, simPos.Y, out int c, out int r);
             int w = boundNav.Width;
             int h = boundNav.Height;
@@ -176,6 +192,11 @@ namespace Fbt.View
         internal static float SampleSmoothVisibility(Num.Vector2 simPos)
         {
             if (!IsActive || boundNav == null || smoothMask == null) return 1f;
+            if (boundSnowSlot > 0)
+            {
+                if (MapNavGrid.SnowArenaSlotOf(simPos.X, simPos.Y) != boundSnowSlot) return 0f;
+                simPos = new Num.Vector2(simPos.X + MapNavGrid.SnowSlotOffsetX(boundSnowSlot), simPos.Y);
+            }
             boundNav.CellOf(simPos.X, simPos.Y, out int c, out int r);
             int w = boundNav.Width;
             int h = boundNav.Height;
@@ -204,6 +225,7 @@ namespace Fbt.View
             IsActive = false;
             hasSnapped = false;
             uploaded = false;
+            boundSnowSlot = 0;
             boundWorld = null;
             boundNav = null;
             boundTeam = -1;
@@ -366,13 +388,22 @@ namespace Fbt.View
             bool isolated = world.IsVisionIsolated(ownUnit);
             bool inSnow = nav.ZoneId(ownUnit.Position.X, ownUnit.Position.Y) == MapNavGrid.ZoneSnow
                 || (MapWorld.Current != null && MapWorld.Current.ShownZone == MapWorld.SnowZone);
+            int snowSlot = 0;
+            if (MapWorld.Current != null && MapWorld.Current.ShownZone == MapWorld.SnowZone)
+                snowSlot = MapWorld.Current.ShownSnowSlot;
+            else if (MapWorld.Current == null && inSnow)
+            {
+                int unitSlot = MapNavGrid.SnowArenaSlotOf(ownUnit.Position.X, ownUnit.Position.Y);
+                if (unitSlot > 0) snowSlot = unitSlot;
+            }
             int roundNumber = world.Rounds.Enabled ? world.Rounds.RoundNumber : 0;
             bool navChanged = nav != boundNav;
             bool navLayoutChanged = boundNav == null || nav.Width != boundNav.Width || nav.Height != boundNav.Height
                 || nav.OriginX != boundNav.OriginX || nav.OriginY != boundNav.OriginY || nav.Cell != boundNav.Cell;
+            bool snowSlotChanged = snowSlot != boundSnowSlot;
             bool contextChanged = world != boundWorld || navLayoutChanged || ownTeam != boundTeam || roundNumber != boundRound;
-            bool viewerChanged = ownUnitId != boundOwnUnitId || isolated != boundIsolated || inSnow != boundInSnow;
-            bool snap = !Application.isPlaying || !hasSnapped || contextChanged;
+            bool viewerChanged = ownUnitId != boundOwnUnitId || isolated != boundIsolated || inSnow != boundInSnow || snowSlotChanged;
+            bool snap = !Application.isPlaying || !hasSnapped || contextChanged || snowSlotChanged;
 
             boundWorld = world;
             boundNav = nav;
@@ -380,6 +411,7 @@ namespace Fbt.View
             boundOwnUnitId = ownUnitId;
             boundIsolated = isolated;
             boundInSnow = inSnow;
+            boundSnowSlot = snowSlot;
             boundRound = roundNumber;
 
             double now = Time.unscaledTimeAsDouble;
@@ -387,7 +419,7 @@ namespace Fbt.View
             {
                 lastStampTime = now;
                 int dynamicSightStamp = nav.GetDynamicSightStamp();
-                GatherVisionInputs(world, ownUnit, isolated, dynamicSightStamp, views, out var curHeader);
+                GatherVisionInputs(world, ownUnit, isolated, dynamicSightStamp, snowSlot, views, out var curHeader);
                 if (snap || navChanged || !hasPrevVisionSig || !VisionInputsMatch(in curHeader))
                 {
                     SaveVisionInputs(in curHeader);
@@ -552,7 +584,8 @@ namespace Fbt.View
                 MinimapVersion++;
             }
 
-            var fowBounds = new Vector4(nav.OriginX, nav.OriginY, 1f / (w * nav.Cell), 1f / (h * nav.Cell));
+            float snowShiftX = snowSlot > 0 ? MapNavGrid.SnowSlotOffsetX(snowSlot) : 0f;
+            var fowBounds = new Vector4(nav.OriginX - snowShiftX, nav.OriginY, 1f / (w * nav.Cell), 1f / (h * nav.Cell));
             var fowTexelSize = new Vector4(1f / w, 1f / h, w, h);
 
             bool becameActive = !IsActive;
@@ -572,13 +605,15 @@ namespace Fbt.View
             EnemyVisionConeView.Update(world, ownUnit, views, active: true);
         }
 
-        static void GatherVisionInputs(Simulation world, Unit ownUnit, bool isolated, int dynamicSightStamp, UnitViews views, out VisionHeader header)
+        static void GatherVisionInputs(Simulation world, Unit ownUnit, bool isolated, int dynamicSightStamp, int snowSlot, UnitViews views, out VisionHeader header)
         {
             int ownTeam = ownUnit.Team;
             int ownUnitId = ownUnit.Id;
             bool roundsEnabled = world.Rounds.Enabled;
-            bool hasZone = !isolated && world.Rounds.IsCaptureZoneActive;
-            bool hasSpawn = !isolated && roundsEnabled && (ownTeam == 0 || ownTeam == 1);
+            bool shiftedSnow = snowSlot > 0;
+            float snowShiftX = shiftedSnow ? MapNavGrid.SnowSlotOffsetX(snowSlot) : 0f;
+            bool hasZone = !isolated && !shiftedSnow && world.Rounds.IsCaptureZoneActive;
+            bool hasSpawn = !isolated && !shiftedSnow && roundsEnabled && (ownTeam == 0 || ownTeam == 1);
 
             header = new VisionHeader
             {
@@ -587,6 +622,7 @@ namespace Fbt.View
                 IsolatedVision = isolated,
                 RoundsEnabled = roundsEnabled,
                 DynamicSightStamp = dynamicSightStamp,
+                SnowSlot = snowSlot,
             };
 
             curSources.Clear();
@@ -601,8 +637,8 @@ namespace Fbt.View
                         Id = CaptureZoneSourceId,
                         Pos = zonePos,
                         Vision = VisionProfile.Circle(zoneR, unobstructed: true),
-                        Qx = Mathf.RoundToInt(zonePos.X * 0.5f),
-                        Qy = Mathf.RoundToInt(zonePos.Y * 0.5f),
+                        Qx = Mathf.RoundToInt(zonePos.X * InvPosQuantUnits),
+                        Qy = Mathf.RoundToInt(zonePos.Y * InvPosQuantUnits),
                         Qr = Mathf.RoundToInt(zoneR),
                         Unobstructed = true,
                         IsAllied = true,
@@ -620,8 +656,8 @@ namespace Fbt.View
                         Id = BaseSpawnSourceId,
                         Pos = spawnPos,
                         Vision = VisionProfile.Circle(baseR, unobstructed: true),
-                        Qx = Mathf.RoundToInt(spawnPos.X * 0.5f),
-                        Qy = Mathf.RoundToInt(spawnPos.Y * 0.5f),
+                        Qx = Mathf.RoundToInt(spawnPos.X * InvPosQuantUnits),
+                        Qy = Mathf.RoundToInt(spawnPos.Y * InvPosQuantUnits),
                         Qr = Mathf.RoundToInt(baseR),
                         Unobstructed = true,
                         IsAllied = true,
@@ -638,8 +674,8 @@ namespace Fbt.View
                             Id = DuelLobbySourceId,
                             Pos = lobbyPos,
                             Vision = VisionProfile.Circle(lobbyR, unobstructed: true),
-                            Qx = Mathf.RoundToInt(lobbyPos.X * 0.5f),
-                            Qy = Mathf.RoundToInt(lobbyPos.Y * 0.5f),
+                            Qx = Mathf.RoundToInt(lobbyPos.X * InvPosQuantUnits),
+                            Qy = Mathf.RoundToInt(lobbyPos.Y * InvPosQuantUnits),
                             Qr = Mathf.RoundToInt(lobbyR),
                             Unobstructed = true,
                             IsAllied = true,
@@ -669,14 +705,20 @@ namespace Fbt.View
                         {
                             var sp = scratchVisionSpots[s];
                             if (!(sp.Radius > 0f) || !float.IsFinite(sp.Position.X) || !float.IsFinite(sp.Position.Y)) continue;
+                            var spPos = sp.Position;
+                            if (shiftedSnow)
+                            {
+                                if (MapNavGrid.SnowArenaSlotOf(spPos.X, spPos.Y) != snowSlot) continue;
+                                spPos = new Num.Vector2(spPos.X + snowShiftX, spPos.Y);
+                            }
                             var sv = VisionProfile.Circle(sp.Radius, sp.Unobstructed);
                             curSources.Add(new VisionSource
                             {
                                 Id = -((u.Id + 1) * 65536 + (sp.Key & 0xFFFF)),
-                                Pos = sp.Position,
+                                Pos = spPos,
                                 Vision = sv,
-                                Qx = Mathf.RoundToInt(sp.Position.X * 0.5f),
-                                Qy = Mathf.RoundToInt(sp.Position.Y * 0.5f),
+                                Qx = Mathf.RoundToInt(spPos.X * InvPosQuantUnits),
+                                Qy = Mathf.RoundToInt(spPos.Y * InvPosQuantUnits),
                                 Qr = Mathf.RoundToInt(sp.Radius),
                                 Qfr = 0,
                                 Qfx = 0,
@@ -721,18 +763,23 @@ namespace Fbt.View
                 if (vision.MaxRadius <= 0f) continue;
                 var pos = views != null && views.TryGetDrawnSimPosition(u.Id, out var drawnPos) ? drawnPos : u.Position;
                 if (!float.IsFinite(pos.X) || !float.IsFinite(pos.Y)) continue;
+                if (shiftedSnow)
+                {
+                    if (MapNavGrid.SnowArenaSlotOf(pos.X, pos.Y) != snowSlot) continue;
+                    pos = new Num.Vector2(pos.X + snowShiftX, pos.Y);
+                }
                 bool directional = vision.IsDirectional;
                 curSources.Add(new VisionSource
                 {
                     Id = u.Id,
                     Pos = pos,
                     Vision = vision,
-                    Qx = Mathf.RoundToInt(pos.X * 0.5f),
-                    Qy = Mathf.RoundToInt(pos.Y * 0.5f),
+                    Qx = Mathf.RoundToInt(pos.X * InvPosQuantUnits),
+                    Qy = Mathf.RoundToInt(pos.Y * InvPosQuantUnits),
                     Qr = Mathf.RoundToInt(vision.Radius),
                     Qfr = directional ? Mathf.RoundToInt(vision.ForwardRadius) : 0,
-                    Qfx = directional ? Mathf.RoundToInt(vision.ForwardDir.X * 256f) : 0,
-                    Qfy = directional ? Mathf.RoundToInt(vision.ForwardDir.Y * 256f) : 0,
+                    Qfx = directional ? Mathf.RoundToInt(vision.ForwardDir.X * DirQuantScale) : 0,
+                    Qfy = directional ? Mathf.RoundToInt(vision.ForwardDir.Y * DirQuantScale) : 0,
                     Qci = directional ? Mathf.RoundToInt(vision.CosInner * 256f) : 0,
                     Qco = directional ? Mathf.RoundToInt(vision.CosOuter * 256f) : 0,
                     Unobstructed = unobstructed,
@@ -1093,7 +1140,8 @@ namespace Fbt.View
             float stepSimX = mapBounds.width / width;
             float stepSimY = mapBounds.height / height;
             float stepFx = stepSimX * invCell;
-            float startFx = (mapBounds.xMin + 0.5f * stepSimX - boundNav.OriginX) * invCell - 0.5f;
+            float shiftX = boundSnowSlot > 0 ? MapNavGrid.SnowSlotOffsetX(boundSnowSlot) : 0f;
+            float startFx = (mapBounds.xMin + shiftX + 0.5f * stepSimX - boundNav.OriginX) * invCell - 0.5f;
             float startSimY = mapBounds.yMin + 0.5f * stepSimY;
             float originY = boundNav.OriginY;
             int maxCol = navW - 1;

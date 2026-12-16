@@ -18,6 +18,7 @@ namespace Fbt.Core
         public int ArrivalEvent { get; private set; }
 
         public override bool IsCommonSeal => true;
+        public override bool RequiresHeroUnstunned => true;
         public override bool BypassesMasterBusy => true;
         public override bool AimOnHudClick => true;
         public override bool CenterRangeOnOwnerHero => true;
@@ -233,7 +234,7 @@ namespace Fbt.Core
             float missing = Math.Max(0f, hero.MaxHealth - hero.Health);
             if (missing > 0f) sim.Heal(hero, missing * (MissingHealthPct * power / 100f));
 
-            var stats = sim.ApplyModifier<RecoveryStatsModifier>(hero, caster, StatDuration);
+            var stats = sim.ApplyModifier<RecoveryStatsModifier>(hero, caster, StatDuration, bypassInvulnerability: true);
             if (stats != null)
             {
                 stats.Bonus = StatBonus * power;
@@ -300,7 +301,7 @@ namespace Fbt.Core
             if (hero == null || !hero.IsAlive) return;
             StartMasterCooldown(sim, caster);
             float dur = Duration * (caster.MasterEmpowered ? 2f : 1f);
-            var mod = sim.ApplyModifier<ProtectionModifier>(hero, caster, dur);
+            var mod = sim.ApplyModifier<ProtectionModifier>(hero, caster, dur, bypassInvulnerability: true);
             if (mod != null) mod.TotalDuration = dur;
             ProtectEvent++;
         }

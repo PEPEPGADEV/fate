@@ -83,7 +83,10 @@ namespace Fbt.Core
             {
                 var victim = q.GetTetheredTarget(sim, caster);
                 if (victim == null || !victim.IsAlive || victim.Kind == UnitKind.Ward || victim.Id == AnchorUnitId) return;
-                if (!sim.CanAffect(caster, victim, isDirect: true) || victim.IsAnchored || sim.IsKnockbackBlocked(victim, caster))
+                var tether = HeiWireTetherModifier.Of(victim, caster);
+                if (!sim.CanAffect(caster, victim, isDirect: true) || victim.IsAnchored || sim.IsKnockbackBlocked(victim, caster)
+                    || Simulation.IgnoresActiveStun(victim)
+                    || (tether != null && sim.IsStunBlocked(victim, caster, tether)))
                     return;
 
                 TowTargetId = victim.Id;
@@ -111,10 +114,11 @@ namespace Fbt.Core
                     victim.AttackWardId = -1;
                     victim.AttackSwingRemaining = 0f;
                     victim.Knockback = null;
-                    if (HeiWireTetherModifier.Of(victim, caster) is HeiWireTetherModifier tether)
+                    if (tether != null)
                     {
                         tether.IsTowed = true;
                         tether.Remaining = MathF.Max(tether.Remaining, TowMinRemaining);
+                        sim.NotifyUnitStunned(victim, caster, tether);
                     }
                 }
                 q.RecastRemaining = MathF.Max(q.RecastRemaining, TowMinRemaining);

@@ -46,6 +46,8 @@ namespace Fbt.View
         readonly Label freeAmmoLabel;
         readonly Label freeKnifeAttacksLabel;
         readonly Label freeSwitchHintLabel;
+        readonly HudMeshBuilder reticleMesh = new HudMeshBuilder(1024, 3072);
+        readonly Vector2[] headshotDiamondPts = new Vector2[4];
 
         bool visible;
         bool showingComboChrome = true;
@@ -60,6 +62,7 @@ namespace Fbt.View
         float headshotBannerAlpha;
         float delayFraction;
         float shownBlend = -1f;
+        float shownTimerFrac = -1f;
         int shownShots = -1;
         int shownMaxShots = -1;
         int shownHp = -1;
@@ -82,6 +85,14 @@ namespace Fbt.View
         int shownFreeMaxAmmo = -1;
         string shownFreeKnifeAttacks;
         string shownFreeSwitchHint;
+        GameSettings subscribedSettings;
+        int settingsVersion;
+        int cachedReloadPromptVer = -1;
+        string cachedReloadPrompt;
+        int cachedFreeHintVer = -1;
+        byte cachedFreeHintFlags = 255;
+        int cachedComboHintVer = -1;
+        int cachedComboFireSlot = int.MinValue;
 
         static readonly Color RibbonBg = new Color(0.06f, 0.25f, 0.76f, 0.94f);
         static readonly Color RibbonEdge = new Color(0.24f, 0.56f, 1.00f, 0.90f);
@@ -162,13 +173,16 @@ namespace Fbt.View
             hpBarFill.style.position = Position.Absolute;
             hpBarFill.style.left = hpBarFill.style.top = hpBarFill.style.bottom = 0f;
             hpBarFill.style.width = Length.Percent(100f);
+            hpBarFill.style.transformOrigin = new TransformOrigin(0f, Length.Percent(50f));
             hpBarFill.style.backgroundColor = HpHighCol;
             hpBarWrap.Add(hpBarFill);
 
             hpBarrierFill = new VisualElement { pickingMode = PickingMode.Ignore };
             hpBarrierFill.style.position = Position.Absolute;
             hpBarrierFill.style.left = hpBarrierFill.style.top = hpBarrierFill.style.bottom = 0f;
-            hpBarrierFill.style.width = Length.Percent(0f);
+            hpBarrierFill.style.width = Length.Percent(100f);
+            hpBarrierFill.style.transformOrigin = new TransformOrigin(0f, Length.Percent(50f));
+            hpBarrierFill.style.scale = new StyleScale(new Scale(new Vector3(0f, 1f, 1f)));
             hpBarrierFill.style.backgroundColor = new Color(0.72f, 0.92f, 1.00f, 0.65f);
             hpBarrierFill.style.display = DisplayStyle.None;
             hpBarWrap.Add(hpBarrierFill);
@@ -248,6 +262,7 @@ namespace Fbt.View
 
             timerFill = new VisualElement { pickingMode = PickingMode.Ignore };
             timerFill.style.height = timerFill.style.width = Length.Percent(100f);
+            timerFill.style.transformOrigin = new TransformOrigin(0f, Length.Percent(50f));
             timerFill.style.backgroundColor = new Color(0.24f, 0.72f, 1.00f, 0.96f);
             track.Add(timerFill);
             timerWrap.Add(track);
@@ -330,7 +345,26 @@ namespace Fbt.View
 
             root.Add(freeTelemetryCard);
             InitReticleHud();
+            root.RegisterCallback<DetachFromPanelEvent>(_ => DetachSettingsSubscription());
             parent?.Add(root);
+        }
+
+        void OnSettingsChanged() => settingsVersion++;
+
+        void EnsureSettingsSubscription(GameSettings settings)
+        {
+            if (ReferenceEquals(subscribedSettings, settings)) return;
+            DetachSettingsSubscription();
+            subscribedSettings = settings;
+            if (subscribedSettings != null) subscribedSettings.Changed += OnSettingsChanged;
+            settingsVersion++;
+        }
+
+        void DetachSettingsSubscription()
+        {
+            if (subscribedSettings == null) return;
+            subscribedSettings.Changed -= OnSettingsChanged;
+            subscribedSettings = null;
         }
 
         internal void ShowRejectionPrompt(string text)
@@ -370,6 +404,7 @@ namespace Fbt.View
                 if (visible)
                 {
                     visible = false;
+                    shownTimerFrac = -1f;
                     shownHp = -1;
                     shownMaxHp = -1;
                     shownBarrier = -1;
@@ -380,6 +415,8 @@ namespace Fbt.View
                     shownFreeSpeedTier = -1;
                     shownFreeAmmo = -1;
                     shownFreeMaxAmmo = -1;
+                    cachedFreeHintFlags = 255;
+                    cachedComboFireSlot = int.MinValue;
                     knifeEquippedDraw = false;
                     knifeMeleeState = 0;
                     knifeCdFraction = 0f;
@@ -398,10 +435,14 @@ namespace Fbt.View
                 root.style.display = DisplayStyle.Flex;
             }
 
+            var settings = GameSettings.Current;
+            EnsureSettingsSubscription(settings);
+
             bool isComboMode = fp != null;
             if (isComboMode != showingComboChrome)
             {
                 showingComboChrome = isComboMode;
+                shownTimerFrac = -1f;
                 var comboDisp = isComboMode ? DisplayStyle.Flex : DisplayStyle.None;
                 topCluster.style.display = comboDisp;
                 bottomRibbon.style.display = comboDisp;
@@ -422,6 +463,7 @@ namespace Fbt.View
                     shownFreePromptOpacity = 1f;
                     freePromptLabel.style.opacity = 1f;
                     shownFreeHint = null;
+                    cachedFreeHintFlags = 255;
                     shownFreeTelemetryVisible = false;
                     freePromptLabel.style.display = DisplayStyle.None;
                     freeHintLabel.style.display = DisplayStyle.None;
@@ -446,7 +488,6 @@ namespace Fbt.View
                     root.style.opacity = freeOpacity;
                 }
 
-                var settings = GameSettings.Current;
                 bool controllingMaster = controlledMaster != null;
                 bool isMasterCat = controllingMaster && controlledMaster.MasterState == MasterState.Active && controlledMaster.MasterIsLenCat;
                 var freeLock = !controllingMaster && views != null ? views.FirstPersonTargetLock : FirstPersonLockKind.None;
@@ -472,9 +513,14 @@ namespace Fbt.View
                 }
                 else if (!freeCursor && !controllingMaster && !knifeEquipped && ammoDrum != null && ammoDrum.Ammo <= 0)
                 {
-                    string reloadKey = settings.GetFirstPersonBind(FirstPersonBinding.Reload).FormatShort();
-                    if (string.IsNullOrEmpty(reloadKey)) reloadKey = "R";
-                    prompt = $"ПЕРЕЗАРЯДКА [{reloadKey}]";
+                    if (cachedReloadPromptVer != settingsVersion)
+                    {
+                        cachedReloadPromptVer = settingsVersion;
+                        string reloadKey = settings.GetFirstPersonBind(FirstPersonBinding.Reload).FormatShort();
+                        if (string.IsNullOrEmpty(reloadKey)) reloadKey = "R";
+                        cachedReloadPrompt = $"ПЕРЕЗАРЯДКА [{reloadKey}]";
+                    }
+                    prompt = cachedReloadPrompt;
                 }
                 else if (!freeCursor && !controllingMaster && !knifeEquipped && freeLock == FirstPersonLockKind.OutOfRange)
                 {
@@ -495,16 +541,26 @@ namespace Fbt.View
                     freePromptLabel.style.opacity = promptOpacity;
                 }
 
-                string cursorHint = settings.ShowControlsHint
-                    ? (controllingMaster
-                        ? BuildMasterFreeHint(settings, freeCursor, isMasterCat)
-                        : BuildFreeHint(settings, freeCursor, knifeEquipped))
-                    : "";
-                if (cursorHint != shownFreeHint)
+                byte hintFlags = (byte)((settings.ShowControlsHint ? 1 : 0)
+                    | (controllingMaster ? 2 : 0)
+                    | (freeCursor ? 4 : 0)
+                    | (isMasterCat ? 8 : 0)
+                    | (knifeEquipped ? 16 : 0));
+                if (cachedFreeHintVer != settingsVersion || cachedFreeHintFlags != hintFlags)
                 {
-                    shownFreeHint = cursorHint;
-                    freeHintLabel.text = cursorHint;
-                    freeHintLabel.style.display = string.IsNullOrEmpty(cursorHint) ? DisplayStyle.None : DisplayStyle.Flex;
+                    cachedFreeHintVer = settingsVersion;
+                    cachedFreeHintFlags = hintFlags;
+                    string cursorHint = settings.ShowControlsHint
+                        ? (controllingMaster
+                            ? BuildMasterFreeHint(settings, freeCursor, isMasterCat)
+                            : BuildFreeHint(settings, freeCursor, knifeEquipped))
+                        : "";
+                    if (cursorHint != shownFreeHint)
+                    {
+                        shownFreeHint = cursorHint;
+                        freeHintLabel.text = cursorHint;
+                        freeHintLabel.style.display = string.IsNullOrEmpty(cursorHint) ? DisplayStyle.None : DisplayStyle.Flex;
+                    }
                 }
 
                 byte nextMeleeState = knifeEquipped ? EvaluateKnifeMeleeState(world, own) : (byte)0;
@@ -553,7 +609,7 @@ namespace Fbt.View
                     delayFraction = 0f;
                     reticleLayer.MarkDirtyRepaint();
                 }
-                UpdateTargetLockState(world, views, allowed: !freeCursor && !suppress, lockedTargetId, lockedTargetInRange);
+                UpdateTargetLockState(allowed: !freeCursor && !suppress, lockedTargetId, lockedTargetInRange);
                 return;
             }
 
@@ -585,13 +641,13 @@ namespace Fbt.View
                 shownMaxHp = maxHpInt;
                 shownBarrier = barrierInt;
                 float hpPct = Mathf.Clamp01(hpF / maxHpF);
-                hpBarFill.style.width = Length.Percent(hpPct * 100f);
+                hpBarFill.style.scale = new StyleScale(new Scale(new Vector3(hpPct, 1f, 1f)));
                 hpBarFill.style.backgroundColor = hpPct > 0.50f ? HpHighCol : (hpPct > 0.25f ? HpMidCol : HpLowCol);
                 if (barrierInt > 0)
                 {
                     float barPct = Mathf.Clamp01(barrierF / maxHpF);
                     hpBarrierFill.style.display = DisplayStyle.Flex;
-                    hpBarrierFill.style.width = Length.Percent(barPct * 100f);
+                    hpBarrierFill.style.scale = new StyleScale(new Scale(new Vector3(barPct, 1f, 1f)));
                     hpLabel.text = $"{hpInt} (+{barrierInt}) / {maxHpInt}";
                 }
                 else
@@ -632,22 +688,32 @@ namespace Fbt.View
 
             float dur = Mathf.Max(0.01f, fp.FirstPersonAimDuration);
             float timeFrac = Mathf.Clamp01(fp.FirstPersonAimRemaining / dur);
-            timerFill.style.width = Length.Percent(timeFrac * 100f);
-
-            var fireKey = GameSettings.Current.GetSlotBind(fp.FirstPersonFireSlot).FormatShort();
-            if (string.IsNullOrEmpty(fireKey)) fireKey = "Q";
-            var stopKey = GameSettings.Current.GetActionBind(ActionBinding.Stop).FormatShort();
-            if (string.IsNullOrEmpty(stopKey)) stopKey = "S";
-            string hint = $"[{fireKey} / ЛКМ] ВЫСТРЕЛ   ·   [ПКМ / {stopKey}] ВЫХОД";
-            if (hint != shownHint)
+            if (Mathf.Abs(timeFrac - shownTimerFrac) > 0.001f)
             {
-                shownHint = hint;
-                hintLabel.text = hint;
+                shownTimerFrac = timeFrac;
+                timerFill.style.scale = new StyleScale(new Scale(new Vector3(timeFrac, 1f, 1f)));
+            }
+
+            int fireSlot = fp.FirstPersonFireSlot;
+            if (cachedComboHintVer != settingsVersion || cachedComboFireSlot != fireSlot)
+            {
+                cachedComboHintVer = settingsVersion;
+                cachedComboFireSlot = fireSlot;
+                var fireKey = settings.GetSlotBind(fireSlot).FormatShort();
+                if (string.IsNullOrEmpty(fireKey)) fireKey = "Q";
+                var stopKey = settings.GetActionBind(ActionBinding.Stop).FormatShort();
+                if (string.IsNullOrEmpty(stopKey)) stopKey = "S";
+                string hint = $"[{fireKey} / ЛКМ] ВЫСТРЕЛ   ·   [ПКМ / {stopKey}] ВЫХОД";
+                if (hint != shownHint)
+                {
+                    shownHint = hint;
+                    hintLabel.text = hint;
+                }
             }
 
             var nextLock = views != null ? views.FirstPersonTargetLock : FirstPersonLockKind.None;
             UpdateComboRangefinder(fp, views != null ? views.FirstPersonLockedTargetDistance : -1f);
-            var nextReticle = GameSettings.Current.FirstPersonReticle;
+            var nextReticle = settings.FirstPersonReticle;
             float nextHit = views != null ? views.FirstPersonHitmarkerAlpha : 0f;
             bool nextHitHead = views != null && views.FirstPersonHitmarkerHeadshot;
             float nextBanner = views != null ? views.FirstPersonHeadshotBannerAlpha : 0f;
@@ -688,10 +754,11 @@ namespace Fbt.View
         {
             var rect = reticleLayer.contentRect;
             if (rect.width <= 1f || rect.height <= 1f) return;
-            var p = ctx.painter2D;
+            var mb = reticleMesh;
+            mb.Clear();
             var c = new Vector2(rect.width * 0.5f, rect.height * 0.5f);
 
-            DrawTargetLockCircle(p);
+            DrawTargetLockCircle(mb);
 
             bool headLock = !knifeEquippedDraw && targetLock == FirstPersonLockKind.Head;
             bool bodyLock = !knifeEquippedDraw && targetLock == FirstPersonLockKind.Body;
@@ -709,27 +776,19 @@ namespace Fbt.View
                         : (meleeInRange
                             ? KnifeRangeCol
                             : new Color(KnifeIdleCol.r, KnifeIdleCol.g, KnifeIdleCol.b, knifeCdFraction > 0.02f ? 0.56f : 0.94f));
-                    DrawReticleShape(p, c, reticleStyle, meleeColor, scale: 1f, emphasized: meleeInRange);
+                    DrawReticleShape(mb, c, reticleStyle, meleeColor, scale: 1f, emphasized: meleeInRange);
 
                     if (knifeCdFraction > 0.02f)
                     {
                         float readyFrac = 1f - knifeCdFraction;
                         float ringR = reticleStyle == FirstPersonReticleStyle.Dot ? 15f : 19f;
-                        p.lineWidth = 1.9f;
-                        p.strokeColor = new Color(0.04f, 0.05f, 0.09f, 0.52f);
-                        p.BeginPath();
-                        p.Arc(c, ringR, 0f, 360f);
-                        p.Stroke();
-
-                        p.strokeColor = new Color(1.00f, 0.54f, 0.28f, 0.90f);
-                        p.BeginPath();
-                        p.Arc(c, ringR, -90f, -90f + 360f * readyFrac);
-                        p.Stroke();
+                        mb.AddRing(c, ringR, 1.9f, new Color(0.04f, 0.05f, 0.09f, 0.52f), segments: 28);
+                        mb.AddArc(c, ringR, 1.9f, -90f, 360f * readyFrac, new Color(1.00f, 0.54f, 0.28f, 0.90f));
                     }
                     else if (meleeInRange)
                     {
                         float r = reticleStyle == FirstPersonReticleStyle.Dot ? 12.5f : 17.5f;
-                        DrawMeleeRangeArcs(p, c, r, meleeColor, backstab: meleeBack);
+                        DrawMeleeRangeArcs(mb, c, r, meleeColor, backstab: meleeBack);
                     }
                 }
                 else
@@ -741,70 +800,50 @@ namespace Fbt.View
                             : (outOfRange
                                 ? ReticleOutOfRangeCol
                                 : new Color(0.98f, 0.99f, 1.00f, delayFraction > 0.05f ? 0.52f : 0.96f)));
-                    DrawReticleShape(p, c, reticleStyle, mainColor, scale: 1f, emphasized: headLock || bodyLock);
+                    DrawReticleShape(mb, c, reticleStyle, mainColor, scale: 1f, emphasized: headLock || bodyLock);
 
                     // Thin chambering progress ring while cocking next round.
                     if (delayFraction > 0.01f)
                     {
                         float readyFrac = 1f - delayFraction;
                         float ringR = reticleStyle == FirstPersonReticleStyle.Dot ? 17f : 21f;
-                        p.lineWidth = 2.0f;
-                        p.strokeColor = new Color(0.04f, 0.06f, 0.12f, 0.55f);
-                        p.BeginPath();
-                        p.Arc(c, ringR, 0f, 360f);
-                        p.Stroke();
-
-                        p.strokeColor = new Color(0.28f, 0.84f, 1.00f, 0.92f);
-                        p.BeginPath();
-                        p.Arc(c, ringR, -90f, -90f + 360f * readyFrac);
-                        p.Stroke();
+                        mb.AddRing(c, ringR, 2.0f, new Color(0.04f, 0.06f, 0.12f, 0.55f), segments: 28);
+                        mb.AddArc(c, ringR, 2.0f, -90f, 360f * readyFrac, new Color(0.28f, 0.84f, 1.00f, 0.92f));
                     }
                     else if (headLock)
                     {
                         // Blazing gold headshot diamond lock around the center sight.
                         float d = reticleStyle == FirstPersonReticleStyle.Dot ? 12.5f : 17.5f;
-                        p.lineWidth = 2.1f;
-                        p.strokeColor = new Color(1.00f, 0.86f, 0.24f, 0.96f);
-                        p.BeginPath();
-                        p.MoveTo(c + new Vector2(0f, -d));
-                        p.LineTo(c + new Vector2(d, 0f));
-                        p.LineTo(c + new Vector2(0f, d));
-                        p.LineTo(c + new Vector2(-d, 0f));
-                        p.ClosePath();
-                        p.Stroke();
+                        headshotDiamondPts[0] = c + new Vector2(0f, -d);
+                        headshotDiamondPts[1] = c + new Vector2(d, 0f);
+                        headshotDiamondPts[2] = c + new Vector2(0f, d);
+                        headshotDiamondPts[3] = c + new Vector2(-d, 0f);
+                        mb.AddClosedPolygonOutline(headshotDiamondPts, 4, 2.1f, new Color(1.00f, 0.86f, 0.24f, 0.96f));
 
                         // Crisp crimson outer cross ticks signaling critical headshot alignment.
-                        p.lineWidth = 1.8f;
-                        p.strokeColor = new Color(1.00f, 0.28f, 0.18f, 0.92f);
-                        float t0 = d + 3f;
-                        float t1 = d + 8f;
-                        DrawTick(p, c + new Vector2(0f, -t0), c + new Vector2(0f, -t1));
-                        DrawTick(p, c + new Vector2(0f,  t0), c + new Vector2(0f,  t1));
-                        DrawTick(p, c + new Vector2(-t0, 0f), c + new Vector2(-t1, 0f));
-                        DrawTick(p, c + new Vector2( t0, 0f), c + new Vector2( t1, 0f));
+                        DrawCardinalTicks(mb, c, d + 3f, d + 8f, 1.8f, new Color(1.00f, 0.28f, 0.18f, 0.92f));
                     }
                     else if (bodyLock)
                     {
                         // Crisp target-acquired corner brackets.
-                        p.lineWidth = 1.8f;
-                        p.strokeColor = new Color(1.00f, 0.30f, 0.18f, 0.92f);
+                        var col = new Color(1.00f, 0.30f, 0.18f, 0.92f);
                         float r = reticleStyle == FirstPersonReticleStyle.Dot ? 13f : 18f;
                         const float len = 5f;
-                        DrawBracket(p, c + new Vector2(-r, -r), new Vector2(len, 0f), new Vector2(0f, len));
-                        DrawBracket(p, c + new Vector2( r, -r), new Vector2(-len, 0f), new Vector2(0f, len));
-                        DrawBracket(p, c + new Vector2(-r,  r), new Vector2(len, 0f), new Vector2(0f, -len));
-                        DrawBracket(p, c + new Vector2( r,  r), new Vector2(-len, 0f), new Vector2(0f, -len));
+                        DrawBracket(mb, c + new Vector2(-r, -r), new Vector2(len, 0f), new Vector2(0f, len), 1.8f, col);
+                        DrawBracket(mb, c + new Vector2( r, -r), new Vector2(-len, 0f), new Vector2(0f, len), 1.8f, col);
+                        DrawBracket(mb, c + new Vector2(-r,  r), new Vector2(len, 0f), new Vector2(0f, -len), 1.8f, col);
+                        DrawBracket(mb, c + new Vector2( r,  r), new Vector2(-len, 0f), new Vector2(0f, -len), 1.8f, col);
                     }
                     else if (outOfRange)
                     {
                         // Open 45° steel-cyan diagonal arcs + outer ticks: enemy aligned, beyond effective range.
                         float r = reticleStyle == FirstPersonReticleStyle.Dot ? 14f : 19f;
-                        DrawOutOfRangeRing(p, c, r, ReticleOutOfRangeCol);
+                        DrawOutOfRangeRing(mb, c, r, ReticleOutOfRangeCol);
                     }
                 }
             }
 
-            DrawReticleAmmoArc(p, c);
+            DrawReticleAmmoArc(mb, c);
 
             // Crisp FPS X hitmarker flash when a bullet connects (double-layered gold+crimson on headshot).
             if (hitmarkerAlpha > 0.01f)
@@ -814,22 +853,92 @@ namespace Fbt.View
                 float outer = (hitmarkerHeadshot ? 23f : 17f) + (1f - a) * 6f;
                 if (hitmarkerHeadshot)
                 {
-                    p.lineWidth = 4.2f;
-                    p.strokeColor = new Color(0.95f, 0.16f, 0.14f, a * 0.90f);
-                    DrawCrossTicks(p, c, inner, outer);
-                    p.lineWidth = 2.4f;
-                    p.strokeColor = new Color(1.00f, 0.92f, 0.36f, a);
-                    DrawCrossTicks(p, c, inner - 1f, outer - 2f);
+                    DrawCrossTicks(mb, c, inner, outer, 4.2f, new Color(0.95f, 0.16f, 0.14f, a * 0.90f));
+                    DrawCrossTicks(mb, c, inner - 1f, outer - 2f, 2.4f, new Color(1.00f, 0.92f, 0.36f, a));
                 }
                 else
                 {
-                    p.lineWidth = 2.6f;
-                    p.strokeColor = new Color(1.00f, 0.34f, 0.22f, a);
-                    DrawCrossTicks(p, c, inner, outer);
+                    DrawCrossTicks(mb, c, inner, outer, 2.6f, new Color(1.00f, 0.34f, 0.22f, a));
                 }
+            }
+
+            mb.Flush(ctx);
+        }
+
+        internal static void DrawReticleShape(
+            HudMeshBuilder mb, Vector2 c, FirstPersonReticleStyle style, Color mainColor, float scale = 1f, bool emphasized = false)
+        {
+            var outline = new Color(0.02f, 0.02f, 0.04f, 0.90f);
+            switch (style)
+            {
+                case FirstPersonReticleStyle.Cross:
+                    DrawCrossArms(mb, c, gap: 4.5f * scale, len: 8.5f * scale, width: 2.0f * scale, mainColor, outline, includeTop: true);
+                    break;
+
+                case FirstPersonReticleStyle.CrossDot:
+                    DrawCrossArms(mb, c, gap: 5.5f * scale, len: 7.5f * scale, width: 1.9f * scale, mainColor, outline, includeTop: true);
+                    DrawCenterDot(mb, c, radius: (emphasized ? 2.6f : 2.0f) * scale, mainColor, outline);
+                    break;
+
+                case FirstPersonReticleStyle.CircleDot:
+                {
+                    float r = 10.5f * scale;
+                    mb.AddRing(c, r, 3.4f * scale, outline, segments: 24);
+                    mb.AddRing(c, r, 1.6f * scale, mainColor, segments: 24);
+                    DrawCrossArms(mb, c, gap: r + 1.5f * scale, len: 3.5f * scale, width: 1.5f * scale, mainColor, outline, includeTop: true);
+                    DrawCenterDot(mb, c, radius: (emphasized ? 2.7f : 2.1f) * scale, mainColor, outline);
+                    break;
+                }
+
+                case FirstPersonReticleStyle.TShape:
+                    DrawCrossArms(mb, c, gap: 4.8f * scale, len: 8.2f * scale, width: 2.0f * scale, mainColor, outline, includeTop: false);
+                    DrawCenterDot(mb, c, radius: (emphasized ? 2.5f : 1.9f) * scale, mainColor, outline);
+                    break;
+
+                case FirstPersonReticleStyle.None:
+                    break;
+
+                default:
+                    DrawCenterDot(mb, c, radius: (emphasized ? 3.2f : 2.2f) * scale, mainColor, outline);
+                    break;
             }
         }
 
+        static void DrawCenterDot(HudMeshBuilder mb, Vector2 c, float radius, Color mainColor, Color outline)
+        {
+            mb.AddDisc(c, radius + 1.7f, outline, segments: 14);
+            mb.AddDisc(c, radius, mainColor, segments: 14);
+        }
+
+        static void DrawCrossArms(HudMeshBuilder mb, Vector2 c, float gap, float len, float width, Color mainColor, Color outline, bool includeTop)
+        {
+            float a = gap;
+            float b = gap + len;
+            float pad = 1.0f;
+            float outlineW = width + 2.0f;
+
+            mb.AddLine(c + new Vector2(-a + pad, 0f), c + new Vector2(-b - pad, 0f), outlineW, outline);
+            mb.AddLine(c + new Vector2( a - pad, 0f), c + new Vector2( b + pad, 0f), outlineW, outline);
+            mb.AddLine(c + new Vector2(0f,  a - pad), c + new Vector2(0f,  b + pad), outlineW, outline);
+            if (includeTop) mb.AddLine(c + new Vector2(0f, -a + pad), c + new Vector2(0f, -b - pad), outlineW, outline);
+
+            mb.AddLine(c + new Vector2(-a, 0f), c + new Vector2(-b, 0f), width, mainColor);
+            mb.AddLine(c + new Vector2( a, 0f), c + new Vector2( b, 0f), width, mainColor);
+            mb.AddLine(c + new Vector2(0f,  a), c + new Vector2(0f,  b), width, mainColor);
+            if (includeTop) mb.AddLine(c + new Vector2(0f, -a), c + new Vector2(0f, -b), width, mainColor);
+        }
+
+        static void DrawCrossTicks(HudMeshBuilder mb, Vector2 c, float inner, float outer, float width, Color color)
+        {
+            for (int k = 0; k < 4; k++)
+            {
+                float sx = (k & 1) == 0 ? 1f : -1f;
+                float sy = (k & 2) == 0 ? 1f : -1f;
+                mb.AddLine(c + new Vector2(sx * inner, sy * inner), c + new Vector2(sx * outer, sy * outer), width, color);
+            }
+        }
+
+        // Cold settings-menu preview compatibility overload (used by SettingsMenu.FirstPerson).
         internal static void DrawReticleShape(
             Painter2D p, Vector2 c, FirstPersonReticleStyle style, Color mainColor, float scale = 1f, bool emphasized = false)
         {
@@ -921,19 +1030,6 @@ namespace Fbt.View
             p.Stroke();
         }
 
-        static void DrawCrossTicks(Painter2D p, Vector2 c, float inner, float outer)
-        {
-            for (int k = 0; k < 4; k++)
-            {
-                float sx = (k & 1) == 0 ? 1f : -1f;
-                float sy = (k & 2) == 0 ? 1f : -1f;
-                p.BeginPath();
-                p.MoveTo(c + new Vector2(sx * inner, sy * inner));
-                p.LineTo(c + new Vector2(sx * outer, sy * outer));
-                p.Stroke();
-            }
-        }
-
         static byte EvaluateKnifeMeleeState(Simulation world, Unit own)
         {
             if (world == null || own == null || !own.IsAlive) return 0;
@@ -1001,29 +1097,26 @@ namespace Fbt.View
             return best;
         }
 
-        static void DrawMeleeRangeArcs(Painter2D p, Vector2 c, float r, Color color, bool backstab)
+        static void DrawMeleeRangeArcs(HudMeshBuilder mb, Vector2 c, float r, Color color, bool backstab)
         {
             var outline = new Color(0.02f, 0.02f, 0.04f, 0.88f);
             float span = backstab ? 34f : 26f;
 
-            p.lineWidth = 3.6f;
-            p.strokeColor = outline;
-            p.BeginPath(); p.Arc(c, r, -span - 2f, span + 2f); p.Stroke();
-            p.BeginPath(); p.Arc(c, r, 180f - span - 2f, 180f + span + 2f); p.Stroke();
+            float outSweep = (span + 2f) * 2f;
+            mb.AddArc(c, r, 3.6f, -span - 2f, outSweep, outline, segments: 8);
+            mb.AddArc(c, r, 3.6f, 180f - span - 2f, outSweep, outline, segments: 8);
 
-            p.lineWidth = backstab ? 2.2f : 1.8f;
-            p.strokeColor = color;
-            p.BeginPath(); p.Arc(c, r, -span, span); p.Stroke();
-            p.BeginPath(); p.Arc(c, r, 180f - span, 180f + span); p.Stroke();
+            float mainW = backstab ? 2.2f : 1.8f;
+            float mainSweep = span * 2f;
+            mb.AddArc(c, r, mainW, -span, mainSweep, color, segments: 8);
+            mb.AddArc(c, r, mainW, 180f - span, mainSweep, color, segments: 8);
 
             if (backstab)
             {
-                p.lineWidth = 1.7f;
-                p.strokeColor = KnifeRangeCol;
                 float t0 = r + 3f;
                 float t1 = r + 7.5f;
-                DrawTick(p, c + new Vector2(-t0, 0f), c + new Vector2(-t1, 0f));
-                DrawTick(p, c + new Vector2( t0, 0f), c + new Vector2( t1, 0f));
+                mb.AddLine(c + new Vector2(-t0, 0f), c + new Vector2(-t1, 0f), 1.7f, KnifeRangeCol);
+                mb.AddLine(c + new Vector2( t0, 0f), c + new Vector2( t1, 0f), 1.7f, KnifeRangeCol);
             }
         }
 
@@ -1047,7 +1140,7 @@ namespace Fbt.View
             return result;
         }
 
-        static void DrawOutOfRangeRing(Painter2D p, Vector2 c, float r, Color color)
+        static void DrawOutOfRangeRing(HudMeshBuilder mb, Vector2 c, float r, Color color)
         {
             var outline = new Color(0.02f, 0.03f, 0.06f, 0.86f);
             const float halfSpan = 22.5f;
@@ -1055,38 +1148,24 @@ namespace Fbt.View
             float tickIn = r + 2.2f;
             float tickOut = r + 5.8f;
 
-            p.lineWidth = 3.5f;
-            p.strokeColor = outline;
+            float outSweep = (halfSpan + 1.5f) * 2f;
             for (int k = 0; k < 4; k++)
             {
                 float mid = 45f + k * 90f;
-                p.BeginPath();
-                p.Arc(c, r, mid - (halfSpan + 1.5f), mid + (halfSpan + 1.5f));
-                p.Stroke();
+                mb.AddArc(c, r, 3.5f, mid - (halfSpan + 1.5f), outSweep, outline, segments: 6);
             }
-            p.lineWidth = 3.2f;
-            DrawCrossTicks(p, c, (tickIn - 0.6f) * diag, (tickOut + 0.6f) * diag);
+            DrawCrossTicks(mb, c, (tickIn - 0.6f) * diag, (tickOut + 0.6f) * diag, 3.2f, outline);
 
-            p.lineWidth = 1.7f;
-            p.strokeColor = color;
+            float mainSweep = halfSpan * 2f;
             for (int k = 0; k < 4; k++)
             {
                 float mid = 45f + k * 90f;
-                p.BeginPath();
-                p.Arc(c, r, mid - halfSpan, mid + halfSpan);
-                p.Stroke();
+                mb.AddArc(c, r, 1.7f, mid - halfSpan, mainSweep, color, segments: 6);
             }
-            p.lineWidth = 1.6f;
-            DrawCrossTicks(p, c, tickIn * diag, tickOut * diag);
+            DrawCrossTicks(mb, c, tickIn * diag, tickOut * diag, 1.6f, color);
         }
 
-        static void DrawBracket(Painter2D p, Vector2 corner, Vector2 armA, Vector2 armB)
-        {
-            p.BeginPath();
-            p.MoveTo(corner + armA);
-            p.LineTo(corner);
-            p.LineTo(corner + armB);
-            p.Stroke();
-        }
+        static void DrawBracket(HudMeshBuilder mb, Vector2 corner, Vector2 armA, Vector2 armB, float width, Color color) =>
+            mb.AddChevron(corner + armA, corner, corner + armB, width, color);
     }
 }

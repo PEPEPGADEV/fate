@@ -52,11 +52,11 @@ Shader "Fbt/ParticleSpritecard"
             struct TrailInstance { float4 CenterTailAlpha; float4 ColorHead; float2 UvCrop; float4 AxisU; float4 AxisV; float4 SheetInputs; float2 Sequences; float3 FacingAxis; };
             struct RopeVertex { float3 Position; float4 Color; float4 SheetInputs; float3 CornerV; float4 RotationRadius; float3 WidthAxis; float3 FacingAxis; float2 SegmentAlphaRadius; };
             #if S_PARTICLE_INSTANCED == 1
-                StructuredBuffer<CardInstance> _Records;
+                StructuredBuffer<CardInstance> _CardRecords;
             #elif S_PARTICLE_INSTANCED == 2
-                StructuredBuffer<TrailInstance> _Records;
+                StructuredBuffer<TrailInstance> _TrailRecords;
             #else
-                StructuredBuffer<RopeVertex> _Records;
+                StructuredBuffer<RopeVertex> _RopeRecords;
             #endif
 
             // ---------------- View (VfxRenderFeature) ----------------
@@ -65,7 +65,7 @@ Shader "Fbt/ParticleSpritecard"
             float _VfxMetersPerUnit;
             float _VfxScreenSpace;
             float4x4 _VfxScreenViewProj; // Source screen-space view to clip
-            float _RecordBase;           // First record index in the shared streaming _Records buffer
+            float _RecordBase;           // First record index in the streaming record buffer
 
             // ---------------- Vertex uniforms ----------------
             float uGammaCorrectVertexColors, uDepthBias, uSizeClampAndFade, uViewAngleFade, uClampV;
@@ -164,10 +164,11 @@ Shader "Fbt/ParticleSpritecard"
                 {
                     float4 positionCS : SV_POSITION;
                     float4 texCoords : TEXCOORD0;
-                    nointerpolation float4 layerControls0 : TEXCOORD1;
-                    nointerpolation float frameBlend : TEXCOORD2;
-                    float uvWeight : TEXCOORD3;
-                    float4 color : TEXCOORD4;
+                    nointerpolation float2 frameBlendAndWeight : TEXCOORD1;
+                    float4 color : TEXCOORD2;
+                    #if S_PARTICLE_INSTANCED != 1
+                        float uvWeight : TEXCOORD3;
+                    #endif
                 };
             #else
                 struct Varyings
@@ -400,14 +401,17 @@ Shader "Fbt/ParticleSpritecard"
 
             struct FirstLayer { float4 Uvs; float2 CropPull; float Blend; };
 
-            FirstLayer PlaceFirstLayer(float2 layerUv, float2 cardUv, float sequence, float sheetRate, ParticleInputs inputs)
+            FirstLayer PlaceFirstLayer(float2 layerUv, float2 cardUv, float sequence, ParticleInputs inputs)
             {
                 FirstLayer first;
-                first.Uvs = PlaceOffSheet(layerUv, 0, inputs).xyxy;
                 first.CropPull = 0.0;
                 first.Blend = NO_FRAME_BLEND;
-                if (!LayerHasSheet(0)) return first;
-                SheetFrame frame = FetchSheetFrame(uLayerSheet[0].xy, sequence, sheetRate);
+                if (!LayerHasSheet(0))
+                {
+                    first.Uvs = PlaceOffSheet(layerUv, 0, inputs).xyxy;
+                    return first;
+                }
+                SheetFrame frame = FetchSheetFrame(uLayerSheet[0].xy, sequence, LayerSheetRate(0, inputs));
                 float4 placed = PlaceInSheet(cardUv, frame.Blend, LayerFrameZoom(0), uLayerUvScaleOffset[0]);
                 if (uCropFrames > 0.5)
                 {
@@ -434,7 +438,6 @@ Shader "Fbt/ParticleSpritecard"
                         float4 uvs = 0.0;
                         if (layer < (int)uLayerCount)
                         {
-                            uvs = PlaceOffSheet(layerUv, layer, inputs).xyxy;
                             if (LayerHasSheet(layer))
                             {
                                 SheetFrame frame = FetchSheetFrame(uLayerSheet[layer].xy, laterSequence, LayerSheetRate(layer, inputs));
@@ -442,6 +445,10 @@ Shader "Fbt/ParticleSpritecard"
                                 placed += CropPullDirection(placed) * cropPull.xyxy;
                                 uvs = ResolveInTiles(frame, placed);
                                 if (layer == 1) secondBlend = frame.Blend;
+                            }
+                            else
+                            {
+                                uvs = PlaceOffSheet(layerUv, layer, inputs).xyxy;
                             }
                         }
                         o.layerUv[layer - 1] = uvs;
@@ -557,17 +564,17 @@ Shader "Fbt/ParticleSpritecard"
             #if S_PARTICLE_INSTANCED
                 IN.corner = float2(float(corner >> 1) * 2.0 - 1.0, 1.0 - float(corner & 1u) * 2.0);
                 #if S_PARTICLE_INSTANCED == 1
-                    CardInstance r = _Records[recordBase + quadIdx];
+                    CardInstance r = _CardRecords[recordBase + quadIdx];
                     IN.position = r.Position; IN.axisU = float4(r.AxisU, 0); IN.axisV = float4(r.AxisV, 0); IN.color = r.Color;
                     IN.sheetInputs = r.SheetInputs; IN.texcoord1 = float3(r.Sequences, 0); IN.texcoord3 = r.RotationRadius; IN.normal = r.FacingAxis;
                 #else
-                    TrailInstance r = _Records[recordBase + quadIdx];
+                    TrailInstance r = _TrailRecords[recordBase + quadIdx];
                     IN.positionW = r.CenterTailAlpha; IN.color = r.ColorHead; IN.trailUvCrop = r.UvCrop; IN.axisU = r.AxisU; IN.axisV = r.AxisV;
                     IN.sheetInputs = r.SheetInputs; IN.texcoord1 = float3(r.Sequences, 0); IN.normal = r.FacingAxis;
                 #endif
             #else
                 // 2 centerline samples per quad: sample 0 = start (corner 0, 2), sample 1 = end (corner 1, 3); side = -1 (0,1) or +1 (2,3).
-                RopeVertex r = _Records[recordBase + quadIdx * 2u + (corner & 1u)];
+                RopeVertex r = _RopeRecords[recordBase + quadIdx * 2u + (corner & 1u)];
                 float side = corner >= 2u ? 1.0 : -1.0;
                 IN.position = r.Position; IN.color = r.Color; IN.sheetInputs = r.SheetInputs;
                 IN.texcoord1 = float3(side, r.CornerV.y, r.CornerV.z);
@@ -588,15 +595,15 @@ Shader "Fbt/ParticleSpritecard"
                 float2 layerUv = SheetlessCardUv(cardUv);
                 ParticleInputs inputs = GetParticleInputs();
             #if defined(SIMPLE_CARD)
-                o.layerControls0 = LayerControls(0, inputs);
-                float firstSheetRate = LayerSheetRate(0, inputs);
-                FirstLayer first = PlaceFirstLayer(layerUv, cardUv, sequences.x, firstSheetRate, inputs);
+                FirstLayer first = PlaceFirstLayer(layerUv, cardUv, sequences.x, inputs);
                 o.texCoords = first.Uvs;
-                o.frameBlend = first.Blend;
+                o.frameBlendAndWeight = float2(first.Blend, LayerControls(0, inputs).y);
                 float4 color = CardColor(corner);
                 float3 center; float radius;
                 CardCenterAndRadius(corner, center, radius);
-                o.uvWeight = WeightRibbonUvs(o, radius);
+                #if S_PARTICLE_INSTANCED != 1
+                    o.uvWeight = WeightRibbonUvs(o, radius);
+                #endif
                 color = FadeCard(color, center, radius);
                 float3 positionWs = CardWorldPosition(corner, center, radius, color.a, first.CropPull);
                 o.color = color;
@@ -605,8 +612,7 @@ Shader "Fbt/ParticleSpritecard"
             #else
                 [unroll] for (int layer = 0; layer < MAX_LAYERS; ++layer)
                     o.layerControls[layer] = layer < (int)uLayerCount ? LayerControls(layer, inputs) : 0.0;
-                float firstSheetRate = LayerSheetRate(0, inputs);
-                FirstLayer first = PlaceFirstLayer(layerUv, cardUv, sequences.x, firstSheetRate, inputs);
+                FirstLayer first = PlaceFirstLayer(layerUv, cardUv, sequences.x, inputs);
                 o.texCoords = first.Uvs;
                 float secondBlend = WriteLaterLayerUvs(o, layerUv, cardUv, sequences.y, first.CropPull, inputs);
                 o.frameBlendAlphaRef.xy = float2(first.Blend, secondBlend);
@@ -776,7 +782,9 @@ Shader "Fbt/ParticleSpritecard"
                 float4 LayerUvs(Varyings i, int layer)
                 {
                     float4 uvs = layer == 0 ? i.texCoords : i.layerUv[clamp(layer - 1, 0, 3)];
-                    uvs.xz /= i.cardUvWeight.z;
+                    #if S_PARTICLE_INSTANCED != 1
+                        uvs.xz /= i.cardUvWeight.z;
+                    #endif
                     return uvs;
                 }
 
@@ -977,9 +985,11 @@ Shader "Fbt/ParticleSpritecard"
                 float4 frag(Varyings i) : SV_Target
                 {
                     float4 uvs = i.texCoords;
-                    uvs.xz /= i.uvWeight;
-                    float4 layer0 = SampleFrames(0, uvs.xy, uvs.zw, max(i.frameBlend, 0.0));
-                    float4 composite = FoldLayer(1.0, layer0, 0, i.layerControls0.y);
+                    #if S_PARTICLE_INSTANCED != 1
+                        uvs.xz /= i.uvWeight;
+                    #endif
+                    float4 layer0 = SampleFrames(0, uvs.xy, uvs.zw, max(i.frameBlendAndWeight.x, 0.0));
+                    float4 composite = FoldLayer(1.0, layer0, 0, i.frameBlendAndWeight.y);
                     float alpha = composite.a * uAlphaRemap.x + uAlphaRemap.y;
                     if (uBlendFrames > 0.5) alpha = saturate(alpha);
                     alpha *= i.color.a;

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Fbt.Core;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -18,10 +19,43 @@ namespace Fbt.View
         static readonly Color TelCatBorder = new Color(0.56f, 0.62f, 0.96f, 0.78f);
         static readonly Color TelCatAccent = new Color(0.72f, 0.80f, 1.00f, 1.00f);
 
+        static readonly string[] CloseDamageStrings = BuildPercentStrings("БЛИЗКО · ", "% УРОНА");
+        static readonly string[] MidDamageStrings = BuildPercentStrings("", "% УРОНА");
+        static readonly Dictionary<int, string> SpeedIntCache = new Dictionary<int, string>(128);
+        static readonly Dictionary<int, string> SpeedCardCache = new Dictionary<int, string>(128);
+
+        static string[] BuildPercentStrings(string prefix, string suffix)
+        {
+            var arr = new string[101];
+            for (int i = 0; i <= 100; i++) arr[i] = $"{prefix}{i}{suffix}";
+            return arr;
+        }
+
+        static string FormatSpeedInt(int speed)
+        {
+            if (SpeedIntCache.TryGetValue(speed, out var s)) return s;
+            if (SpeedIntCache.Count >= 512) SpeedIntCache.Clear();
+            return SpeedIntCache[speed] = speed.ToString();
+        }
+
+        static string FormatSpeedCard(int speed)
+        {
+            if (SpeedCardCache.TryGetValue(speed, out var s)) return s;
+            if (SpeedCardCache.Count >= 512) SpeedCardCache.Clear();
+            return SpeedCardCache[speed] = $"СКР {speed}";
+        }
+
         Label reticleSpeedLabel;
         Label comboPowerLabel;
         string shownComboPowerText;
         Color shownComboPowerColor;
+        int shownComboRangeMode;
+        int shownComboRangePct = -1;
+        string shownMasterBadgeLoadout;
+        bool shownMasterBadgeIsCat;
+        int cachedKnifeAtkVer = -1;
+        int cachedSwitchHintVer = -1;
+        sbyte cachedSwitchHintMode = -1;
         bool reticleTelemetryVisible;
         bool reticleAmmoVisible;
         int reticleAmmo = -1;
@@ -52,6 +86,10 @@ namespace Fbt.View
 
         void ClearComboRangefinder()
         {
+            shownComboRangeMode = 0;
+            shownComboRangePct = -1;
+            shownMasterBadgeLoadout = null;
+            shownMasterBadgeIsCat = false;
             if (string.IsNullOrEmpty(shownComboPowerText)) return;
             shownComboPowerText = null;
             if (comboPowerLabel != null)
@@ -72,17 +110,26 @@ namespace Fbt.View
                 ClearComboRangefinder();
                 return;
             }
-            int pct = Mathf.RoundToInt(power * 100f);
+            int pct = Mathf.Clamp(Mathf.RoundToInt(power * 100f), 0, 100);
+            int mode = stunMin > 1f && lockedDist < stunMin ? 1 : (power < 0.995f ? 2 : 3);
+            if (mode == shownComboRangeMode && pct == shownComboRangePct)
+                return;
+
+            shownComboRangeMode = mode;
+            shownComboRangePct = pct;
+            shownMasterBadgeLoadout = null;
+            shownMasterBadgeIsCat = false;
+
             string text;
             Color col;
-            if (stunMin > 1f && lockedDist < stunMin)
+            if (mode == 1)
             {
-                text = $"БЛИЗКО · {pct}% УРОНА";
+                text = CloseDamageStrings[pct];
                 col = ComboRangeCloseCol;
             }
-            else if (power < 0.995f)
+            else if (mode == 2)
             {
-                text = $"{pct}% УРОНА";
+                text = MidDamageStrings[pct];
                 col = ComboRangeMidCol;
             }
             else
@@ -134,6 +181,15 @@ namespace Fbt.View
                 ClearComboRangefinder();
                 return;
             }
+            string loadout = isCat ? null : controlledMaster.Loadout;
+            if (shownComboRangeMode == 4 && shownMasterBadgeIsCat == isCat && shownMasterBadgeLoadout == loadout)
+                return;
+
+            shownComboRangeMode = 4;
+            shownComboRangePct = -1;
+            shownMasterBadgeIsCat = isCat;
+            shownMasterBadgeLoadout = loadout;
+
             string text;
             Color col;
             if (isCat)
@@ -143,7 +199,7 @@ namespace Fbt.View
             }
             else
             {
-                string masterName = HeroVisual.For(controlledMaster.Loadout).Name;
+                string masterName = HeroVisual.For(loadout).Name;
                 if (string.IsNullOrEmpty(masterName)) masterName = "МАСТЕР";
                 text = $"МАСТЕР · {masterName.ToUpperInvariant()}";
                 col = MasterBadgeCol;
@@ -264,15 +320,19 @@ namespace Fbt.View
 
             if (!isMasterCat && knifeEquipped)
             {
-                string fireKey = settings.GetFirstPersonBind(FirstPersonBinding.Fire).FormatShort();
-                string altKey = settings.GetFirstPersonBind(FirstPersonBinding.AltFire).FormatShort();
-                if (string.IsNullOrEmpty(fireKey)) fireKey = "ЛКМ";
-                if (string.IsNullOrEmpty(altKey)) altKey = "ПКМ";
-                string atkLine = $"{fireKey} — взмах · {altKey} — удар в спину";
-                if (atkLine != shownFreeKnifeAttacks)
+                if (cachedKnifeAtkVer != settingsVersion)
                 {
-                    shownFreeKnifeAttacks = atkLine;
-                    freeKnifeAttacksLabel.text = atkLine;
+                    cachedKnifeAtkVer = settingsVersion;
+                    string fireKey = settings.GetFirstPersonBind(FirstPersonBinding.Fire).FormatShort();
+                    string altKey = settings.GetFirstPersonBind(FirstPersonBinding.AltFire).FormatShort();
+                    if (string.IsNullOrEmpty(fireKey)) fireKey = "ЛКМ";
+                    if (string.IsNullOrEmpty(altKey)) altKey = "ПКМ";
+                    string atkLine = $"{fireKey} — взмах · {altKey} — удар в спину";
+                    if (atkLine != shownFreeKnifeAttacks)
+                    {
+                        shownFreeKnifeAttacks = atkLine;
+                        freeKnifeAttacksLabel.text = atkLine;
+                    }
                 }
             }
             else if (!isMasterCat && ammoDrum != null)
@@ -299,38 +359,43 @@ namespace Fbt.View
                 }
             }
 
-            string switchHint;
-            if (isMasterCat)
+            if (cachedSwitchHintVer != settingsVersion || cachedSwitchHintMode != modeFlag)
             {
-                switchHint = BuildCatCardHint(settings);
-            }
-            else
-            {
-                string switchKey = settings.GetFirstPersonBind(FirstPersonBinding.SwitchWeapon).FormatShort();
-                if (string.IsNullOrEmpty(switchKey)) switchKey = "Q";
-                if (knifeEquipped)
+                cachedSwitchHintVer = settingsVersion;
+                cachedSwitchHintMode = modeFlag;
+                string switchHint;
+                if (isMasterCat)
                 {
-                    string inspectKey = settings.GetFirstPersonBind(FirstPersonBinding.InspectWeapon).FormatShort();
-                    switchHint = string.IsNullOrEmpty(inspectKey)
-                        ? $"{switchKey} — Револьвер"
-                        : $"{switchKey} — Револьвер   ·   {inspectKey} — Осмотр";
+                    switchHint = BuildCatCardHint(settings);
                 }
                 else
                 {
-                    switchHint = $"{switchKey} — Нож";
+                    string switchKey = settings.GetFirstPersonBind(FirstPersonBinding.SwitchWeapon).FormatShort();
+                    if (string.IsNullOrEmpty(switchKey)) switchKey = "Q";
+                    if (knifeEquipped)
+                    {
+                        string inspectKey = settings.GetFirstPersonBind(FirstPersonBinding.InspectWeapon).FormatShort();
+                        switchHint = string.IsNullOrEmpty(inspectKey)
+                            ? $"{switchKey} — Револьвер"
+                            : $"{switchKey} — Револьвер   ·   {inspectKey} — Осмотр";
+                    }
+                    else
+                    {
+                        switchHint = $"{switchKey} — Нож";
+                    }
                 }
-            }
-            if (switchHint != shownFreeSwitchHint)
-            {
-                shownFreeSwitchHint = switchHint;
-                freeSwitchHintLabel.text = switchHint;
+                if (switchHint != shownFreeSwitchHint)
+                {
+                    shownFreeSwitchHint = switchHint;
+                    freeSwitchHintLabel.text = switchHint;
+                }
             }
 
             int speed = Mathf.Max(0, Mathf.RoundToInt(speedUnit.CurrentMoveSpeed));
             if (speed != shownFreeSpeed)
             {
                 shownFreeSpeed = speed;
-                freeSpeedLabel.text = $"СКР {speed}";
+                freeSpeedLabel.text = FormatSpeedCard(speed);
             }
             int speedTier = ComputeSpeedTier(speed);
             if (speedTier != shownFreeSpeedTier)
@@ -392,7 +457,7 @@ namespace Fbt.View
             if (speed != shownReticleSpeed)
             {
                 shownReticleSpeed = speed;
-                reticleSpeedLabel.text = speed.ToString();
+                reticleSpeedLabel.text = FormatSpeedInt(speed);
             }
             int speedTier = ComputeSpeedTier(speed);
             if (speedTier != shownReticleSpeedTier)
@@ -405,7 +470,7 @@ namespace Fbt.View
             }
         }
 
-        void DrawReticleAmmoArc(Painter2D p, Vector2 c)
+        void DrawReticleAmmoArc(HudMeshBuilder mb, Vector2 c)
         {
             if (!reticleAmmoVisible || reticleMaxAmmo <= 0) return;
 
@@ -416,27 +481,21 @@ namespace Fbt.View
             float gap = Mathf.Min(5.2f, segSpan * 0.28f);
             float halfGap = gap * 0.5f;
 
-            p.lineCap = LineCap.Butt;
             for (int i = 0; i < reticleMaxAmmo; i++)
             {
                 float segEnd = leftEdge - i * segSpan - halfGap;
                 float segStart = leftEdge - (i + 1) * segSpan + halfGap;
-                if (segEnd <= segStart) continue;
+                float sweep = segEnd - segStart;
+                if (sweep <= 0f) continue;
 
-                p.lineWidth = 5.2f;
-                p.strokeColor = ReticleAmmoOutlineCol;
-                p.BeginPath();
-                p.Arc(c, radius, segStart - 0.8f, segEnd + 0.8f);
-                p.Stroke();
+                int segs = Mathf.Clamp(Mathf.CeilToInt(sweep / 5f), 2, 12);
+                mb.AddArc(c, radius, 5.2f, segStart - 0.8f, sweep + 1.6f, ReticleAmmoOutlineCol, segs);
 
                 bool loaded = i < reticleAmmo;
-                p.lineWidth = 2.9f;
-                p.strokeColor = loaded
+                Color col = loaded
                     ? (reticleAmmo == 1 ? PipFinal : PipLoaded)
                     : (reticleAmmo == 0 ? ReticleAmmoZeroCol : ReticleAmmoEmptyCol);
-                p.BeginPath();
-                p.Arc(c, radius, segStart, segEnd);
-                p.Stroke();
+                mb.AddArc(c, radius, 2.9f, segStart, sweep, col, segs);
             }
         }
     }

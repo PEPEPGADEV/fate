@@ -450,7 +450,8 @@ namespace Fbt.View
         {
             if (ev.SecondaryId == RicardoF.CueGuardStart)
             {
-                PlayRicardoClip(e, unit, "spell", 0.65f, 1.50f);
+                float guardDur = RicardoF.Of(unit)?.GuardDuration ?? 1.00f;
+                PlayRicardoClip(e, unit, "spell", 0.65f, guardDur);
                 PlayRicardoFAudio(e, rv, unit, ev.SecondaryId, origin, hidden, posVisible);
                 return;
             }

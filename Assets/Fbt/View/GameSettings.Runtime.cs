@@ -79,6 +79,8 @@ namespace Fbt.View
 
             if (ssaoFeature != null)
                 ssaoFeature.SetActive(ssao);
+            QualitySettings.anisotropicFiltering = AnisotropicFiltering.Enable;
+            Physics.simulationMode = SimulationMode.Script;
         }
 
         static void EnsureUrpSnapshot(UniversalRenderPipelineAsset urp)
@@ -94,6 +96,8 @@ namespace Fbt.View
             origShadowCascadeCount = urp.shadowCascadeCount;
             origMainLightShadowRes = urp.mainLightShadowmapResolution;
             origTextureMipmapLimit = QualitySettings.globalTextureMipmapLimit;
+            origAnisotropicTextures = QualitySettings.anisotropicFiltering;
+            origPhysicsSimulationMode = Physics.simulationMode;
 
             ssaoFeature = FindSsaoFeature(urp.scriptableRenderer);
             if (ssaoFeature != null) origSsaoActive = ssaoFeature.isActive;
@@ -145,6 +149,8 @@ namespace Fbt.View
                 snapshottedUrpAsset.mainLightShadowmapResolution = origMainLightShadowRes;
             }
             QualitySettings.globalTextureMipmapLimit = origTextureMipmapLimit;
+            QualitySettings.anisotropicFiltering = origAnisotropicTextures;
+            Physics.simulationMode = origPhysicsSimulationMode;
             if (ssaoFeature != null)
                 ssaoFeature.SetActive(origSsaoActive);
 

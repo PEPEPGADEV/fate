@@ -52,7 +52,7 @@ namespace Fbt.Core
         public const int DontResistMaxHits = 5;
 
         // Yellow: Brush it Off
-        public const float BrushItOffRegenPctPerSec = 0.5f;
+        public const float BrushItOffRegenPctPerSec = 0.75f;
         public const float BrushItOffPointDashCooldown = 8.0f;
 
         // Yellow: Strict Rules

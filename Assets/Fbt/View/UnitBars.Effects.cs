@@ -22,7 +22,7 @@ namespace Fbt.View
 
         static string[] BuildIntStrings()
         {
-            var arr = new string[121]; // 0 .. 120
+            var arr = new string[301]; // 0 .. 300
             for (int i = 0; i < arr.Length; i++)
                 arr[i] = i.ToString();
             return arr;

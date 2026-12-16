@@ -137,6 +137,7 @@ namespace Fbt.View
         public static readonly InputBind DefaultScoreboardBind = InputBind.FromKey(Key.Backquote);
         public static readonly InputBind DefaultPauseMatchBind = InputBind.FromKey(Key.F9);
         public static readonly InputBind DefaultPingBind = InputBind.FromKey(Key.V);
+        public static readonly InputBind DefaultSelfCastBind = InputBind.FromSelfCastKey(Key.LeftAlt);
 
         public static readonly int FirstPersonBindCount = Enum.GetValues(typeof(FirstPersonBinding)).Length;
         public static readonly InputBind[] DefaultFirstPersonBinds =
@@ -183,6 +184,7 @@ namespace Fbt.View
         const string KeyScoreboardStr = "Fbt.BindStr.Scoreboard";
         const string KeyPauseMatchStr = "Fbt.BindStr.PauseMatch";
         const string KeyPingStr = "Fbt.BindStr.Ping";
+        const string KeySelfCastStr = "Fbt.BindStr.SelfCast";
         const string KeyItemBindStrPrefix = "Fbt.BindStr.Item";
         const string KeyItemCastPrefix = "Fbt.CastMode.Item";
         const string KeyAttackMoveCastMode = "Fbt.CastMode.AttackMove";
@@ -890,7 +892,7 @@ namespace Fbt.View
             set => SetBool(ref postProcessing, value, KeyPostProcessing);
         }
 
-        InputBind attackMoveBind, stopBind, cameraCenterBind, cameraToggleBind, matchMenuBind, switchControlBind, selectHeroBind, selectMasterBind, scoreboardBind, pauseMatchBind, pingBind;
+        InputBind attackMoveBind, stopBind, cameraCenterBind, cameraToggleBind, matchMenuBind, switchControlBind, selectHeroBind, selectMasterBind, scoreboardBind, pauseMatchBind, pingBind, selfCastBind;
         CastMode attackMoveCastMode;
         bool lastFocused = true;
 
@@ -903,6 +905,8 @@ namespace Fbt.View
         static int origShadowCascadeCount = 2;
         static int origMainLightShadowRes = 2048;
         static int origTextureMipmapLimit;
+        static AnisotropicFiltering origAnisotropicTextures = AnisotropicFiltering.ForceEnable;
+        static SimulationMode origPhysicsSimulationMode = SimulationMode.FixedUpdate;
         static ScriptableRendererFeature ssaoFeature;
         static bool origSsaoActive = true;
         static bool hookRegistered;
@@ -936,5 +940,97 @@ namespace Fbt.View
             Load();
         }
 
+        static int ModifierCount(InputBind bind) =>
+            (bind.Ctrl ? 1 : 0) + (bind.Alt ? 1 : 0) + (bind.Shift ? 1 : 0);
+
+        static bool IsExactModifiedBindPress(InputBind other, InputBind exclude, Keyboard kb, Mouse mouse) =>
+            !other.IsEmpty
+            && other != exclude
+            && (other.Ctrl || other.Alt || other.Shift)
+            && other.WasPressedThisFrame(kb, mouse);
+
+        static bool IsMoreSpecificRawBindPress(InputBind other, InputBind candidate, Keyboard kb, Mouse mouse) =>
+            !other.IsEmpty
+            && other.Key == candidate.Key
+            && other.Mouse == candidate.Mouse
+            && ModifierCount(other) > ModifierCount(candidate)
+            && other.WasPressedRaw(kb, mouse);
+
+        bool HasExactModifiedBindPress(InputBind exclude, Keyboard kb, Mouse mouse)
+        {
+            for (int i = 0; i < SlotCount; i++)
+                if (IsExactModifiedBindPress(slotBinds[i], exclude, kb, mouse)) return true;
+            for (int i = 0; i < ItemSlotCount; i++)
+                if (IsExactModifiedBindPress(itemBinds[i], exclude, kb, mouse)) return true;
+            return IsExactModifiedBindPress(attackMoveBind, exclude, kb, mouse)
+                || IsExactModifiedBindPress(stopBind, exclude, kb, mouse)
+                || IsExactModifiedBindPress(cameraCenterBind, exclude, kb, mouse)
+                || IsExactModifiedBindPress(cameraToggleBind, exclude, kb, mouse)
+                || IsExactModifiedBindPress(matchMenuBind, exclude, kb, mouse)
+                || IsExactModifiedBindPress(switchControlBind, exclude, kb, mouse)
+                || IsExactModifiedBindPress(selectHeroBind, exclude, kb, mouse)
+                || IsExactModifiedBindPress(selectMasterBind, exclude, kb, mouse)
+                || IsExactModifiedBindPress(scoreboardBind, exclude, kb, mouse)
+                || IsExactModifiedBindPress(pauseMatchBind, exclude, kb, mouse)
+                || IsExactModifiedBindPress(pingBind, exclude, kb, mouse);
+        }
+
+        bool HasMoreSpecificRawBindPress(InputBind candidate, Keyboard kb, Mouse mouse)
+        {
+            for (int i = 0; i < SlotCount; i++)
+                if (IsMoreSpecificRawBindPress(slotBinds[i], candidate, kb, mouse)) return true;
+            for (int i = 0; i < ItemSlotCount; i++)
+                if (IsMoreSpecificRawBindPress(itemBinds[i], candidate, kb, mouse)) return true;
+            return IsMoreSpecificRawBindPress(attackMoveBind, candidate, kb, mouse)
+                || IsMoreSpecificRawBindPress(stopBind, candidate, kb, mouse)
+                || IsMoreSpecificRawBindPress(cameraCenterBind, candidate, kb, mouse)
+                || IsMoreSpecificRawBindPress(cameraToggleBind, candidate, kb, mouse)
+                || IsMoreSpecificRawBindPress(matchMenuBind, candidate, kb, mouse)
+                || IsMoreSpecificRawBindPress(switchControlBind, candidate, kb, mouse)
+                || IsMoreSpecificRawBindPress(selectHeroBind, candidate, kb, mouse)
+                || IsMoreSpecificRawBindPress(selectMasterBind, candidate, kb, mouse)
+                || IsMoreSpecificRawBindPress(scoreboardBind, candidate, kb, mouse)
+                || IsMoreSpecificRawBindPress(pauseMatchBind, candidate, kb, mouse)
+                || IsMoreSpecificRawBindPress(pingBind, candidate, kb, mouse);
+        }
+
+        /// <summary>True when any configured modified bind (Ctrl/Alt/Shift + key/mouse) matched its exact modifiers this frame.</summary>
+        public bool HasExactBindPress(Keyboard kb, Mouse mouse) =>
+            HasExactModifiedBindPress(InputBind.Empty, kb, mouse);
+
+        /// <summary>
+        /// Conflict-safe trigger check: accepts exact matches and raw base+required-modifier matches with extra
+        /// unrelated modifiers held (e.g. Discord Ctrl PTT, Shift, or FP Alt), unless another configured modified
+        /// bind matched exactly (or matches the same base input with more required modifiers) this frame.
+        /// </summary>
+        public bool IsBindPressed(InputBind bind, Keyboard kb, Mouse mouse)
+        {
+            if (bind.IsEmpty) return false;
+            if (bind.WasPressedThisFrame(kb, mouse)) return true;
+            if (!bind.WasPressedRaw(kb, mouse)) return false;
+            return !HasExactModifiedBindPress(bind, kb, mouse) && !HasMoreSpecificRawBindPress(bind, kb, mouse);
+        }
+
+        /// <summary>True while the Self-Cast hold modifier (default LeftAlt) is held.</summary>
+        public bool IsSelfCastHeld(Keyboard kb, Mouse mouse) =>
+            !selfCastBind.IsEmpty && selfCastBind.IsHeldRaw(kb, mouse);
+
+        /// <summary>
+        /// True when the Self-Cast modifier is held as an extra modifier on top of <paramref name="triggerBind"/>.
+        /// Returns false when <paramref name="triggerBind"/> itself requires the same modifier key (e.g. Alt+Q item bind
+        /// with LeftAlt self-cast) so explicit Alt/Ctrl/Shift binds never falsely self-cast.
+        /// </summary>
+        public bool IsSelfCastActiveFor(InputBind triggerBind, Keyboard kb, Mouse mouse)
+        {
+            if (selfCastBind.IsEmpty || triggerBind.IsEmpty || triggerBind == selfCastBind)
+                return false;
+            if (triggerBind.Alt && (selfCastBind.Key == Key.LeftAlt || selfCastBind.Key == Key.RightAlt))
+                return false;
+            if (triggerBind.Ctrl && (selfCastBind.Key == Key.LeftCtrl || selfCastBind.Key == Key.RightCtrl))
+                return false;
+            if (triggerBind.Shift && (selfCastBind.Key == Key.LeftShift || selfCastBind.Key == Key.RightShift))
+                return false;
+            return selfCastBind.IsHeldRaw(kb, mouse);
+        }
     }
 }

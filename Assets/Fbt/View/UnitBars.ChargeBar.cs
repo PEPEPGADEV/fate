@@ -34,6 +34,7 @@ namespace Fbt.View
                 if (i > 0) track.style.marginLeft = 2f;
 
                 var fill = new VisualElement { pickingMode = PickingMode.Ignore };
+                fill.usageHints |= UsageHints.DynamicTransform;
                 fill.AddToClassList("world-charge-fill");
                 track.Add(fill);
                 row.Add(track);

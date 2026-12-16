@@ -287,6 +287,7 @@ namespace Fbt.Core
         public Vector2 DashDirection { get; internal set; } = Vector2.UnitX;
         public bool EvadedThisDash { get; internal set; }
         public bool EvadeRewardGranted { get; internal set; }
+        public bool ReplacedBrunoRShield { get; internal set; }
 
         public static BrunoE Of(Unit unit) => unit?.FindAbility<BrunoE>();
 
@@ -350,14 +351,10 @@ namespace Fbt.Core
         {
             if (caster == null || !caster.IsAlive || caster.IsHiddenFromMap || caster.IsHiddenByItem) return false;
             if (BrunoStandBarrier.IsHolding(caster)) return false;
-            var q = BrunoQ.Of(caster);
-            if (q != null && q.Phase != BrunoQPhase.None) return false;
             var d = BrunoD.Of(caster);
             if (d != null && d.Phase != BrunoZipperPhase.None && d.Phase != BrunoZipperPhase.Approaching) return false;
             var w = BrunoW.Of(caster);
             if (w != null && w.Phase != BrunoWPhase.None && w.Phase != BrunoWPhase.Approaching) return false;
-            var r = BrunoR.Of(caster);
-            if (r != null && r.Phase != BrunoRPhase.None) return false;
             var t = BrunoT.Of(caster);
             if (t != null && t.Phase != BrunoTPhase.None) return false;
             var arr = BrunoTArrivederci.Of(caster);
@@ -490,6 +487,7 @@ namespace Fbt.Core
             DashDirection = dir;
             EvadedThisDash = false;
             EvadeRewardGranted = false;
+            ReplacedBrunoRShield = BrunoR.Of(caster)?.HasOwnerDefense(caster) == true;
 
             if (sim.IsAuthority)
             {
@@ -609,7 +607,8 @@ namespace Fbt.Core
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
         {
             if (!IsDashing) return;
-            EndSplitDash(sim, caster, emitEndCue: reason == DashEnd.Completed || reason == DashEnd.Duration);
+            bool cleanEnd = reason == DashEnd.Completed || reason == DashEnd.Duration;
+            EndSplitDash(sim, caster, emitEndCue: cleanEnd, restoreRShield: cleanEnd);
         }
 
         void ApplyBodyZipperMark(Simulation sim, Unit caster, Unit victim)
@@ -763,23 +762,29 @@ namespace Fbt.Core
                 sim.SyncAbilityDefense(caster, this, EffectiveDefenseLevel(caster), 360f);
 
             if (!IsOwnDash(caster))
-                EndSplitDash(sim, caster, emitEndCue: true);
+                EndSplitDash(sim, caster, emitEndCue: true, restoreRShield: true);
         }
 
         bool IsOwnDash(Unit caster) =>
             caster != null && caster.Dash != null && caster.Dash.AbilityIndex == caster.abilities.IndexOf(this);
 
-        void EndSplitDash(Simulation sim, Unit caster, bool emitEndCue)
+        void EndSplitDash(Simulation sim, Unit caster, bool emitEndCue, bool restoreRShield = false)
         {
             bool wasDashing = IsDashing;
+            bool shouldRestoreR = restoreRShield && ReplacedBrunoRShield;
             IsDashing = false;
             DashElapsed = 0f;
             DashTotalDuration = 0f;
             EvadedThisDash = false;
             EvadeRewardGranted = false;
+            ReplacedBrunoRShield = false;
 
             if (caster != null)
+            {
                 sim?.RemoveDefense(caster, this);
+                if (shouldRestoreR && sim != null && caster.IsAlive)
+                    BrunoR.Of(caster)?.RestoreOwnerShieldAfterSplit(sim, caster);
+            }
 
             if (wasDashing && emitEndCue && sim != null && caster != null && caster.IsAlive)
                 EmitCue(sim, caster, CueSplitEnd, caster.Position, 0);
@@ -855,6 +860,7 @@ namespace Fbt.Core
             if (IsDashing) flags |= 1 << 0;
             if (EvadedThisDash) flags |= 1 << 1;
             if (EvadeRewardGranted) flags |= 1 << 2;
+            if (ReplacedBrunoRShield) flags |= 1 << 3;
             w.Write(flags);
             if (IsDashing)
             {
@@ -868,7 +874,7 @@ namespace Fbt.Core
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
         {
             byte flags = r.ReadByte();
-            if ((flags & ~0x07) != 0) throw new InvalidDataException("Bad BrunoE state.");
+            if ((flags & ~0x0F) != 0) throw new InvalidDataException("Bad BrunoE state.");
             bool dashing = (flags & (1 << 0)) != 0;
             float elapsed = 0f, total = 0f;
             Vector2 dir = Vector2.UnitX;
@@ -886,6 +892,7 @@ namespace Fbt.Core
             IsDashing = dashing;
             EvadedThisDash = (flags & (1 << 1)) != 0;
             EvadeRewardGranted = (flags & (1 << 2)) != 0;
+            ReplacedBrunoRShield = (flags & (1 << 3)) != 0;
             DashElapsed = elapsed;
             DashTotalDuration = total;
             DashDirection = dir;
@@ -899,6 +906,7 @@ namespace Fbt.Core
             DashDirection = Vector2.UnitX;
             EvadedThisDash = false;
             EvadeRewardGranted = false;
+            ReplacedBrunoRShield = false;
         }
     }
 }

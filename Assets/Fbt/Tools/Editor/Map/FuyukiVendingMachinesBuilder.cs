@@ -161,8 +161,8 @@ namespace Fbt.Tools
                     var targetType = isNormal ? TextureImporterType.NormalMap : TextureImporterType.Default;
                     bool targetSrgb = !isNormal && !isMetallic;
 
-                    bool dirty = ti.maxTextureSize != 2048
-                        || ti.anisoLevel != 8
+                    bool dirty = ti.maxTextureSize != 512
+                        || ti.anisoLevel != 4
                         || !ti.mipmapEnabled
                         || ti.filterMode != FilterMode.Trilinear
                         || ti.wrapMode != TextureWrapMode.Clamp
@@ -172,8 +172,8 @@ namespace Fbt.Tools
                         || (isMetallic && ti.alphaIsTransparency);
 
                     if (!dirty) continue;
-                    ti.maxTextureSize = 2048;
-                    ti.anisoLevel = 8;
+                    ti.maxTextureSize = 512;
+                    ti.anisoLevel = 4;
                     ti.mipmapEnabled = true;
                     ti.filterMode = FilterMode.Trilinear;
                     ti.wrapMode = TextureWrapMode.Clamp;

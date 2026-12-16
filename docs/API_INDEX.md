@@ -10,6 +10,7 @@ Verified against code by `DocsFreshnessTests.ApiIndex_IsUpToDate`.
 internal virtual bool AffectsUnitHeight { get; }
 virtual bool AimOnHudClick { get; }
 internal virtual bool AllowsDashWhileComboAnchored { get; }
+internal virtual bool AllowsMovementDuringCast { get; }
 virtual float AreaHint { get; }
 virtual int BaseCombatLevel { get; }
 internal virtual bool BreaksInvisibilityOnCast { get; }
@@ -45,6 +46,7 @@ internal virtual int VisualSnapCount { get; }
 protected internal virtual Ability ActiveForm(Simulation sim, Unit caster)
 virtual float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
 virtual bool AimOnHudClickFor(Unit caster)
+internal virtual bool AllowsMovementDuringCastFor(Unit caster)
 virtual bool AllowsOptionalUnitTarget(Unit caster)
 internal virtual bool AllowsOrderBuffering(Unit caster)
 virtual bool AllowsPointTarget(Unit caster)
@@ -70,7 +72,7 @@ virtual bool CanUseInCurrentState(Simulation sim, Unit caster)
 internal virtual void CancelActive(Simulation sim, Unit caster)
 internal virtual bool CancelsDashOnCast(Unit caster)
 internal virtual bool CancelsDashOnOrder(Unit caster)
-internal virtual bool CancelsOnMoveOrOtherCastFor(Unit caster)
+virtual bool CancelsOnMoveOrOtherCastFor(Unit caster)
 virtual float CastAnimationRateScale(Unit caster)
 virtual bool CastCountsUpFor(Unit caster)
 virtual float CastDisplayValue(Unit caster)
@@ -312,7 +314,7 @@ const string KawarimiKey = "item_kawarimi"
 const string LeiHengRelicKey = "item_lei_heng_relic"
 const string LiShuwenRelicKey = "item_li_shuwen_relic"
 const int MainSlotCount = 6
-const ItemId MaxItemId = ItemId.DuelTomato
+const ItemId MaxItemId = ItemId.DuelBigBob
 const float MegaShadowGuardCooldown = 25f
 const float MegaShadowGuardDefenseDuration = 4f
 const float MegaStrashilkaSquashPopDuration = 0.3f
@@ -518,6 +520,8 @@ static IReadOnlyList<int> Slots(string loadout)
 ```csharp
 const float CliffSightHeight = 118f
 static readonly Vector2 DuelArenaCenter
+static readonly Vector2[] DuelArenaPillarCenters
+const float DuelArenaPillarRadius = 112f
 const float DuelArenaWalkRadius = 2688f
 const float DuelArenaWalkRadiusX = 3968f
 const float DuelArenaWalkRadiusY = 2688f
@@ -534,6 +538,7 @@ const float DuelZoneGroundHeight = 256f
 const int HeaderSize = 40
 const int MaxMoveWaypoints = 64
 const int MaxProps = 512
+const int MaxSnowArenaSlots = 6
 const float MaxStepHeight = 48f
 const byte MaxZoneId = 7
 const byte NavDashPassable = 8
@@ -541,10 +546,13 @@ const byte NavRoad = 16
 const byte NavSightBlocked = 4
 const byte NavTree = 2
 const byte NavWalkable = 1
+const float PropSpatialCellSize = 512f
 const int SmallObstacleMaxCells = 8
 const int SmallObstacleMaxSpan = 4
 static readonly Vector2 SnowArenaCenter
 const float SnowArenaGroundHeight = 256f
+const float SnowArenaRegionHalfExtent = 2304f
+const float SnowArenaSlotSpacing = 8192f
 const float SnowArenaWalkRadius = 1536f
 const byte ZoneAotk = 2
 const byte ZoneArena = 1
@@ -561,10 +569,19 @@ static Vector2 DuelLobbySealCenter(int team)
 static byte DuelLobbyZone(int team)
 static bool IsDuelZone(byte zoneId)
 static bool IsInsideDuelArena(float x, float y, float pad = 0f)
+static bool IsInsideDuelArenaPillar(float x, float y, float extraPad = 0f)
 static bool IsInsideDuelMerchantStall(int team, float x, float y)
+static Vector2 SnowArenaCenterOf(int slot)
+static int SnowArenaSlotOf(float x, float y)
+static float SnowSlotOffsetX(int slot)
+static bool TryGetShiftedSnowOffsetX(float x, float y, out float offsetX)
 ReadOnlySpan<byte> Flags { get; }
+bool HasSnowZone { get; }
 ReadOnlySpan<float> Heights { get; }
 int PropCount { get; }
+int PropGridCols { get; }
+ReadOnlySpan<int> PropGridIndices { get; }
+int PropGridRows { get; }
 ReadOnlySpan<MapPropDef> Props { get; }
 float WallMargin { get; }
 ReadOnlySpan<byte> Zones { get; }
@@ -595,7 +612,13 @@ bool IsWalkablePoint(float x, float y)
 bool LineFree(Vector2 from, Vector2 to)
 Vector2 NearestFree(Vector2 pos, byte requiredZone = 0, ushort requiredComponent = 0)
 Vector2 NearestFreeInComponent(Vector2 pos, ushort requiredComponent, byte fallbackZone = 0)
+void PrewarmDynamicOverlay(int count = 1)
+void PropGridCellRange(int col, int row, out int start, out int end)
+MapNavGrid.PropIndexEnumerator QueryPropsInBounds(float minX, float minY, float maxX, float maxY)
+MapNavGrid.PropIndexEnumerator QueryPropsInRadius(Vector2 center, float radius)
+MapNavGrid RentDynamicOverlay()
 Vector2 ResolveMoveGoal(Vector2 start, Vector2 desired, ushort requiredComponent, byte zone, out bool isExterior)
+void ReturnDynamicOverlay(MapNavGrid overlay)
 JumpSurfaceSample SampleJumpSupportAt(Vector2 point, float feetHeight, float stepUp, byte zone, ushort allowedComponent)
 void SetJumpObstacleTops(float[] tops)
 void SetProps(MapPropDef[] propDefs)
@@ -609,6 +632,8 @@ bool TraceDashSegment(Vector2 from, Vector2 to, out Vector2 lastFree)
 bool TraceDashSegmentWithNormal(Vector2 from, Vector2 to, out Vector2 lastFree, out Vector2 hitNormal)
 bool TraceSegment(Vector2 from, Vector2 to, out Vector2 lastFree)
 bool TryDepenetrateJumpPoint(Vector2 point, float feetHeight, float stepUp, byte zone, ushort allowedComponent, out Vector2 resolved)
+bool TryGetPropCellBounds(Vector2 center, float radius, out int c0, out int r0, out int c1, out int r1)
+bool TryGetPropCellBounds(float minX, float minY, float maxX, float maxY, out int c0, out int r0, out int c1, out int r1)
 bool TryGetZoneWalkBounds(byte zoneId, out Vector2 min, out Vector2 max)
 bool TryLoadBytes(ReadOnlySpan<byte> data, out string error)
 bool TrySampleJumpPoint(Vector2 point, float feetHeight, float stepUp, byte zone, ushort allowedComponent, out JumpSurfaceSample support)
@@ -707,6 +732,7 @@ internal virtual void Write(BinaryWriter w)
 ```csharp
 bool FindPath(MapNavGrid grid, Vector2 startPos, Vector2 goalPos, List<Vector2> outFollowingWaypoints, out Vector2 firstTarget)
 internal bool FindPathResolved(MapNavGrid grid, Vector2 startPos, Vector2 goalPos, Vector2 clampedStart, Vector2 clampedGoal, ushort startComp, bool isExterior, List<Vector2> outFollowingWaypoints, out Vector2 firstTarget)
+void Warmup(MapNavGrid nav)
 ```
 
 ### Order
@@ -821,6 +847,10 @@ const float DefaultArenaHalfSize = 1500f
 const int ElectrifiedPropDamageCode = -10000
 const float Epsilon = 0f
 const int EventRetentionTicks = 30
+const byte HeaderDeathRecap = 4
+const byte HeaderHistory = 2
+const byte HeaderInterpTrailer = 8
+const byte HeaderWtf = 1
 const float HeroAttackAcquireRange = 400f
 const float HeroAttackInterval = 1.5f
 const float HeroAttackPoint = 0.35f
@@ -840,6 +870,16 @@ const int SharedDebuffTagMark = 4
 const int SharedDebuffTagTremor = 1
 const float TickDt = 0.017f
 const int TickRate = 60
+const byte TrailerPauseBriefing = 2
+const byte TrailerPausePaused = 1
+const byte TrailerProjPortal = 1
+const byte TrailerProjStepEnd = 2
+const byte TrailerUnitAlive = 1
+const byte TrailerUnitBlink = 4
+const byte TrailerUnitHeight = 2
+const byte TrailerUnitPos = 32
+const byte TrailerUnitSnap = 16
+const byte TrailerUnitTeleport = 8
 const float WardAttackInterval = 1.5f
 const float WardAttackRange = 200f
 static int BoostCombatLevel(Unit caster, int level)
@@ -854,6 +894,7 @@ internal static bool CanAct(Unit unit)
 internal static bool CanActForCast(Unit unit)
 internal static bool CanBufferOrder(Unit unit)
 internal static bool CanCancelDashOnCast(Unit unit)
+internal static bool CanMoveOrInteract(Unit unit)
 static bool CanUnitAct(Unit unit)
 internal static Vector2 ClampToDuelLobbyBox(int team, Vector2 point)
 internal static float? ContactDistance(DashParams p, Vector2 from, Vector2 to, Vector2 target, Vector2? fallbackForward = null)
@@ -870,6 +911,7 @@ internal static bool IgnoresActiveStun(Unit unit)
 static bool IsEffectivelyStunned(Unit unit)
 internal static bool IsFinite(Vector2 v)
 static bool IsFirstPersonSecondaryWeapon(Unit unit)
+internal static bool IsMoveableCast(Unit unit)
 internal static bool IsRootImmuneDash(Unit unit, DashState dash)
 static bool IsRoundHero(Unit u)
 internal static int MatchupLevelBonus(Unit actor, Unit opponent, bool isItem = false)
@@ -885,6 +927,7 @@ internal static Vector2 SlideStep(MapNavGrid nav, Vector2 pos, Vector2 dir, floa
 internal static void StepFacingToward(Unit unit, Vector2 direction, float turnRateScale, float dt)
 internal static bool TryDirection(Vector2 from, Vector2 to, out Vector2 direction, out double distance)
 internal static bool TryStepEllipseEntry(float hitRadius, float forwardRadius, float along, float perpSq, float stepLength, out float entry)
+internal static bool TryValidateInterpTrailer(ArraySegment<byte> state, out int trailerOffset, out int trailerLen, out bool paused, out sbyte pauseTeam, out bool briefingPaused)
 internal static void WriteBufferedOrder(BinaryWriter w, Order o)
 internal static void WriteTargetIds(BinaryWriter w, IReadOnlyList<int> ids)
 bool AreConductivePropsElectrified { get; }
@@ -1026,6 +1069,7 @@ bool IsMasterAbilityLockedInDuel(Unit master, Ability ability)
 bool IsPhysicallyInOwnBase(Unit hero)
 bool IsPropElectrified(int propId)
 bool IsSlotVisible(Unit unit, int abilityIndex)
+internal bool IsStunBlocked(Unit target, Unit caster, Modifier stunModifier)
 internal bool IsValidAttackTarget(Unit hero, Unit target)
 bool IsVisibleTo(Unit target, Unit viewer)
 bool IsVisibleToAnyEnemy(Unit target)
@@ -1042,10 +1086,12 @@ Projectile LaunchTrackingProjectile(Unit source, Ability ability, Unit target, f
 internal Vector2 MasterHoldingOrigin(int slot, int team)
 internal void NotifyCastObservers(Unit caster, Ability ability)
 internal void NotifyCastStarted(Unit caster)
+internal void NotifyDeathRecapChanged()
 internal void NotifyDefenseBlockedDamage(Unit target, DefenseModifier defense, float blockedDamage, bool parried, Ability attackerAbility = null, Unit attacker = null)
 internal void NotifyDuelMasterAbilityUsed(Unit casterMaster, MasterAbilityBase ability)
 internal void NotifyItemUsed(Unit caster, ItemId itemId = ItemId.None)
 internal bool NotifyProjectileLostClash(Projectile losing, Projectile winningProjectile, Unit winningDasher, float contactT)
+internal void NotifyUnitStunned(Unit target, Unit caster, Modifier stunModifier)
 void OnRoundStart()
 internal bool ParryProjectile(Projectile p, int team, Vector2 normal, Unit parrier, Unit redirectTarget = null)
 bool PlaceBlackMarketBid(Unit hero, int lotIndex, int amount)
@@ -1055,6 +1101,7 @@ internal bool ProjectileEngagesIgnoringHigherClash(Projectile p)
 Projectile ProjectileOf(Unit source, Ability ability)
 float ProjectileSpeedScale(Projectile p)
 int QueuedCountForSlot(Unit unit, int abilityIndex)
+void ReadDeathRecaps(BinaryReader r)
 internal void ReadDustTrueSightZones(BinaryReader r)
 internal void ReadDynamicProps(BinaryReader r)
 void ReadState(BinaryReader r)
@@ -1067,6 +1114,7 @@ internal void RecordParry(Unit unit)
 internal int ReflectProjectilesInArc(Unit parrier, Vector2 direction, float radius, float angle, int maxLevel)
 bool RefreshMasterSeals(Unit hero)
 internal void RegisterDustTrueSightZone(Vector2 center, float radius, int team, float duration)
+void ReleaseDynamicOverlay()
 void Rematch()
 void RemoveDefense(Unit target, Ability source)
 internal void RemoveHeavySlashSlows(Unit caster, int castId)
@@ -1148,10 +1196,12 @@ float UnitHeight(Unit unit)
 bool UnlockTalent(Unit hero, int nodeIndex)
 void UpdateCarriedProp(int propId, Vector2 pos, float aboveGround, float yawRad)
 bool UseItem(Unit unit, int slot, Vector2 point = default, int targetUnitId = -1)
+void WarmupNavigation()
 internal bool WasHitCountered(Unit attacker, Unit target, float dealt)
+void WriteDeathRecaps(BinaryWriter w)
 internal void WriteDustTrueSightZones(BinaryWriter w)
 internal void WriteDynamicProps(BinaryWriter w)
-void WriteState(BinaryWriter w, bool includeHistory = true)
+void WriteState(BinaryWriter w, bool includeHistory = true, bool includeDeathRecap = true, bool includeInterpTrailer = false)
 ```
 
 ### TalentCatalog
@@ -1231,6 +1281,8 @@ bool GrantsEnemyFogVision { get; }
 bool HasActionBlocker { get; }
 bool HasBlackMarketGuard { get; }
 bool HasFreePathing { get; }
+bool HasModifierActionBlocker { get; }
+bool HasOrderBlockingAbility { get; }
 bool HasPendingCast { get; }
 bool HasPendingItem { get; }
 bool HasUnitCollision { get; }
@@ -1499,6 +1551,7 @@ static readonly InputBind DefaultPingBind
 static readonly InputBind DefaultScoreboardBind
 static readonly InputBind DefaultSelectHeroBind
 static readonly InputBind DefaultSelectMasterBind
+static readonly InputBind DefaultSelfCastBind
 static readonly InputBind[] DefaultSlotBinds
 static readonly Key[] DefaultSlotKeys
 static readonly InputBind DefaultStopBind
@@ -1530,6 +1583,7 @@ static string GetItemSlotLabel(int slot)
 static string GetSlotLabel(int slot)
 static bool IsBindableKey(Key key)
 static bool IsFirstPersonBindableKey(Key key)
+static bool IsSelfCastBindableKey(Key key)
 static bool TryParseHexRgb(string text, out int rgb)
 int AllyHealthBarColorRgb { get; set; }
 bool AllyHealthBarMatchesOwn { get; set; }
@@ -1616,6 +1670,10 @@ CastMode GetRawItemCastMode(int slot)
 CastMode GetRawSlotCastMode(int slot)
 InputBind GetSlotBind(int slot)
 Key GetSlotKey(int slot)
+bool HasExactBindPress(Keyboard kb, Mouse mouse)
+bool IsBindPressed(InputBind bind, Keyboard kb, Mouse mouse)
+bool IsSelfCastActiveFor(InputBind triggerBind, Keyboard kb, Mouse mouse)
+bool IsSelfCastHeld(Keyboard kb, Mouse mouse)
 void Load()
 bool RebindAction(ActionBinding action, Key key)
 bool RebindSlot(int slot, Key key)
@@ -1741,6 +1799,8 @@ const float ViewInsetBottom = 260f
 const float ViewInsetSide = 420f
 const float ViewInsetTop = 300f
 const float ViewSoft = 320f
+static Rect SnowZoneBoundsOf(int slot)
+static Rect SnowZoneWalkBoundsOf(int slot)
 static string ZoneNameForId(byte zoneId)
 Transform ArenaBase { get; }
 Transform CityDress { get; }
@@ -1750,6 +1810,7 @@ TextAsset NavAsset { get; set; }
 Transform OutskirtsPort { get; }
 Transform Relief { get; }
 Transform River { get; }
+int ShownSnowSlot { get; }
 string ShownZone { get; }
 Transform SpawnsRoot { get; }
 Transform StreetLamps { get; }
@@ -1762,7 +1823,9 @@ float GroundHeightWorld(float worldX, float worldZ)
 bool RayGround(Ray ray, out Vector2 simPoint)
 bool RayGroundOrWall(Ray ray, float maxSimRange, out Vector2 simPoint, float wallBackoffSim = 24f)
 void ReloadNav()
-void ShowZone(string zoneName)
+void ShowZone(string zoneName, int snowSlot = 0)
+void ShowZoneForSimPoint(Vector2 sim)
+void ShowZoneForWorld(Vector3 worldPos)
 Vector3 SoftenFocus(Vector3 focusWorld)
 bool TryGetSpawn(int team, int slotIndex, out Vector2 simPos)
 bool TryGetTeamSpawnCenter(int team, out Vector2 center)
@@ -1918,18 +1981,22 @@ static MdxDefinition Parse(string path, byte[] data)
 int GeosetCount { get; }
 int ParticleEmitter2Count { get; }
 int RibbonEmitterCount { get; }
+uint[] BuildGeosetIndices(int geosetIndex)
 void CollectMaterialKeys(List<ValueTuple<MdxFilterMode, MdxShadingFlags>> into)
 ```
 
 ### MdxInstance
 ```csharp
 string ActiveSequenceName { get; }
+Vector3 BoundsMax { get; }
+Vector3 BoundsMin { get; }
+bool HasBounds { get; }
 int LiveParticleCount { get; }
 float Scale { get; set; }
 float UnitScale { get; set; }
 void BreakRibbons()
 void EndCap()
-void Fill(in RenderView camera, float effectAlpha, ref Wc3Vertex[] vertices, ref int vertexCount, List<Wc3DrawCommand> draws, bool indexedQuads = false)
+void Fill(in RenderView camera, float effectAlpha, ref Wc3Vertex[] vertices, ref int vertexCount, List<Wc3DrawCommand> draws, bool indexedQuads = false, bool indexedGeosets = false, bool skipUnshadedNormals = false)
 void Reset(int seed)
 void SetCamera(in RenderView camera)
 void SetPosition(Vector3 sourcePosition)
@@ -1951,6 +2018,7 @@ static string StripExtension(string path)
 ```csharp
 const int MaxControlPoints = 64
 int FreeSlots { get; }
+int HighestControlPoint { get; }
 bool IsFinished { get; }
 ParticleSystem Root { get; }
 void AddParticle(float creationTime)
@@ -1962,6 +2030,7 @@ float ControlPointChangeTime(int index)
 Vector3 ControlPointPositionAt(int index, float time)
 Matrix4x4 ControlPointTransformAt(int index, float time)
 void EndCap()
+void EndParallelChildStep()
 bool HasFinishedEmitting(bool emissionEndIsEnough, bool includeChildren)
 bool IsControlPointSet(int index)
 bool IsUnwritten(Field f)

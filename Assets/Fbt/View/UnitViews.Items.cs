@@ -282,7 +282,23 @@ namespace Fbt.View
 
         const float SquashJumpPeakMeters = 4.8f;
         const float SquashSkyFallPeakMeters = 12.5f;
+        const float BigBobJumpPeakMeters = 6.2f;
+        const float BigBobSkyFallPeakMeters = 14.5f;
         const float SquashLaunchLiftMeters = 0.35f;
+
+        BrunoKatakanaVfx squashKatakanaVfx;
+
+        BrunoKatakanaVfx EnsureSquashKatakanaVfx() => squashKatakanaVfx ??= new BrunoKatakanaVfx(transform);
+
+        void StepSquashKatakana(float dt) => squashKatakanaVfx?.Step(dt, HudChrome.MainCamera);
+
+        void ClearSquashKatakana() => squashKatakanaVfx?.Clear();
+
+        void DisposeSquashKatakana()
+        {
+            squashKatakanaVfx?.Dispose();
+            squashKatakanaVfx = null;
+        }
 
         void ShowSquash(Entry e, Simulation world, Unit unit, bool hidden, bool friendly)
         {
@@ -290,8 +306,15 @@ namespace Fbt.View
             if (squash == null || !unit.IsAlive || squash.Stage == SquashStage.Idle)
             {
                 e.Transform.localScale = Vector3.one;
+                e.SquashMenacingTimer = 0f;
                 return;
             }
+
+            bool isBigBob = squash.IsBigBob;
+            float sizeMult = isBigBob ? DuelState.BigBobVisualScale : 1f;
+            float jumpPeak = isBigBob ? BigBobJumpPeakMeters : SquashJumpPeakMeters;
+            float skyFallPeak = isBigBob ? BigBobSkyFallPeakMeters : SquashSkyFallPeakMeters;
+            float launchLift = SquashLaunchLiftMeters * (isBigBob ? 1.35f : 1f);
 
             // Sub-tick continuous progress so high-FPS and 0.1x slow-mo stay 100% smooth without tick stepping.
             float smoothElapsed = squash.StageElapsed + frameInterpT * Simulation.TickDt * unit.TimeScale;
@@ -305,10 +328,10 @@ namespace Fbt.View
                 case SquashStage.Armed:
                 {
                     // PvZ Squash.reanim anim_idle breathing (sx: 0.95..1.05, sy: 0.92..1.08)
-                    float phase = (wasWorldPaused ? 0f : Time.time) * 3.8f + unit.Id * 1.17f;
+                    float phase = (wasWorldPaused ? 0f : Time.time) * (isBigBob ? 4.4f : 3.8f) + unit.Id * 1.17f;
                     float breath = Mathf.Sin(phase);
                     scale = new Vector3(1f - breath * 0.05f, 1f + breath * 0.08f, 1f - breath * 0.05f);
-                    if (!hidden)
+                    if (!hidden && !isBigBob)
                     {
                         var baseCol = friendly
                             ? new Color(0.36f, 0.86f, 0.22f, 0.26f)
@@ -367,17 +390,17 @@ namespace Fbt.View
                         float springT = (p - 0.60f) / 0.40f;
                         float ease = springT * springT * (3f - 2f * springT);
                         scale = new Vector3(Mathf.Lerp(1.26f, 0.86f, ease), Mathf.Lerp(0.62f, 1.24f, ease), Mathf.Lerp(1.26f, 0.86f, ease));
-                        jumpY = SquashLaunchLiftMeters * (springT * springT);
+                        jumpY = launchLift * (springT * springT);
                     }
                     DrawSquashLandingDecal(squash, friendly, hidden, p * 0.15f);
                     break;
                 }
                 case SquashStage.Rising:
                 {
-                    // PvZ STATE_SQUASH_RISING (0.50 s): seamless rise from 0.35 m -> 4.80 m peak over LandPosition.
+                    // PvZ STATE_SQUASH_RISING (0.50 s): seamless rise from launch lift -> peak over LandPosition.
                     float inv = 1f - p;
                     float ease = 1f - inv * inv * inv;
-                    jumpY = Mathf.Lerp(SquashLaunchLiftMeters, SquashJumpPeakMeters, ease);
+                    jumpY = Mathf.Lerp(launchLift, jumpPeak, ease);
                     float sEase = 1f - inv * inv;
                     scale = new Vector3(Mathf.Lerp(0.86f, 1.06f, sEase), Mathf.Lerp(1.24f, 1.04f, sEase), Mathf.Lerp(0.86f, 1.06f, sEase));
                     DrawSquashLandingDecal(squash, friendly, hidden, 0.15f + p * 0.55f);
@@ -385,9 +408,8 @@ namespace Fbt.View
                 }
                 case SquashStage.Falling:
                 {
-                    // PvZ STATE_SQUASH_FALLING: true constant-gravity parabola to exact 0.00 m touchdown
-                    // (12.5 m sky drop for Duel Squash Rain, 4.8 m for normal jumped Squash).
-                    float fallPeak = squash.FallingFromSky ? SquashSkyFallPeakMeters : SquashJumpPeakMeters;
+                    // PvZ STATE_SQUASH_FALLING: true constant-gravity parabola to exact 0.00 m touchdown.
+                    float fallPeak = squash.FallingFromSky ? skyFallPeak : jumpPeak;
                     jumpY = fallPeak * (1f - p * p);
                     if (p < 0.80f)
                     {
@@ -406,24 +428,49 @@ namespace Fbt.View
                 }
                 case SquashStage.Slammed:
                 {
-                    // Quick 0.38 s impact squish -> brief hold -> pop-vanish so the pancaked enemy stays clearly visible.
-                    if (p < 0.28f)
+                    if (isBigBob)
                     {
-                        float t = p / 0.28f;
-                        float ease = 1f - (1f - t) * (1f - t);
-                        scale = new Vector3(Mathf.Lerp(1f, 1.56f, ease), Mathf.Lerp(1f, 0.38f, ease), Mathf.Lerp(1f, 1.56f, ease));
-                    }
-                    else if (p < 0.62f)
-                    {
-                        float t = (p - 0.28f) / 0.34f;
-                        float ease = t * t * (3f - 2f * t);
-                        scale = new Vector3(Mathf.Lerp(1.56f, 1.38f, ease), Mathf.Lerp(0.38f, 0.50f, ease), Mathf.Lerp(1.56f, 1.38f, ease));
+                        // Big Bob squishes heavily on impact, holds briefly, then springs back upright for the next hop.
+                        if (p < 0.24f)
+                        {
+                            float t = p / 0.24f;
+                            float ease = 1f - (1f - t) * (1f - t);
+                            scale = new Vector3(Mathf.Lerp(1f, 1.56f, ease), Mathf.Lerp(1f, 0.38f, ease), Mathf.Lerp(1f, 1.56f, ease));
+                        }
+                        else if (p < 0.54f)
+                        {
+                            float t = (p - 0.24f) / 0.30f;
+                            float ease = t * t * (3f - 2f * t);
+                            scale = new Vector3(Mathf.Lerp(1.56f, 1.38f, ease), Mathf.Lerp(0.38f, 0.50f, ease), Mathf.Lerp(1.56f, 1.38f, ease));
+                        }
+                        else
+                        {
+                            float recoverT = (p - 0.54f) / 0.46f;
+                            float ease = recoverT * recoverT * (3f - 2f * recoverT);
+                            scale = new Vector3(Mathf.Lerp(1.38f, 1f, ease), Mathf.Lerp(0.50f, 1f, ease), Mathf.Lerp(1.38f, 1f, ease));
+                        }
                     }
                     else
                     {
-                        float shrinkT = (p - 0.62f) / 0.38f;
-                        float s = Mathf.Max(0.01f, 1f - shrinkT * shrinkT);
-                        scale = new Vector3(1.38f * s, 0.50f * s, 1.38f * s);
+                        // Quick 0.38 s impact squish -> brief hold -> pop-vanish so the pancaked enemy stays clearly visible.
+                        if (p < 0.28f)
+                        {
+                            float t = p / 0.28f;
+                            float ease = 1f - (1f - t) * (1f - t);
+                            scale = new Vector3(Mathf.Lerp(1f, 1.56f, ease), Mathf.Lerp(1f, 0.38f, ease), Mathf.Lerp(1f, 1.56f, ease));
+                        }
+                        else if (p < 0.62f)
+                        {
+                            float t = (p - 0.28f) / 0.34f;
+                            float ease = t * t * (3f - 2f * t);
+                            scale = new Vector3(Mathf.Lerp(1.56f, 1.38f, ease), Mathf.Lerp(0.38f, 0.50f, ease), Mathf.Lerp(1.56f, 1.38f, ease));
+                        }
+                        else
+                        {
+                            float shrinkT = (p - 0.62f) / 0.38f;
+                            float s = Mathf.Max(0.01f, 1f - shrinkT * shrinkT);
+                            scale = new Vector3(1.38f * s, 0.50f * s, 1.38f * s);
+                        }
                     }
                     break;
                 }
@@ -442,15 +489,47 @@ namespace Fbt.View
                     : Quaternion.Euler(0f, e.Transform.eulerAngles.y, 0f);
                 e.Transform.rotation = flatFacing * Quaternion.Euler(0f, 0f, tiltZDeg);
             }
-            e.Transform.localScale = scale;
+            e.Transform.localScale = scale * sizeMult;
+
+            if (!hidden)
+            {
+                e.SquashMenacingTimer -= wasWorldPaused ? 0f : frameDt * unit.TimeScale;
+                if (e.SquashMenacingTimer <= 0f)
+                {
+                    var kata = EnsureSquashKatakanaVfx();
+                    Vector3 auraCenter = e.Transform.position;
+                    if (isBigBob)
+                    {
+                        bool airborne = squash.Stage == SquashStage.Rising || squash.Stage == SquashStage.Falling;
+                        e.SquashMenacingTimer = airborne ? 0.32f : 0.46f;
+                        kata.SpawnMenacingAura(auraCenter, radius: 1.45f, count: airborne ? 1 : 3, scale: 1.32f,
+                            paletteOverride: BrunoKatakanaVfx.Palette.MenacingPurple);
+                    }
+                    else if (squash.FallingFromSky)
+                    {
+                        e.SquashMenacingTimer = 0.45f;
+                        if (kata.ActiveCount < 44)
+                            kata.SpawnMenacingAura(auraCenter, radius: 0.72f, count: 1, scale: 0.76f,
+                                paletteOverride: BrunoKatakanaVfx.Palette.MenacingPurple);
+                    }
+                    else
+                    {
+                        bool tense = squash.Stage == SquashStage.Looking || squash.Stage == SquashStage.PreLaunch;
+                        e.SquashMenacingTimer = tense ? 0.38f : 0.65f;
+                        if (kata.ActiveCount < 56)
+                            kata.SpawnMenacingAura(auraCenter, radius: 0.85f, count: tense ? 2 : 1, scale: tense ? 0.92f : 0.76f,
+                                paletteOverride: BrunoKatakanaVfx.Palette.MenacingPurple);
+                    }
+                }
+            }
         }
 
         void DrawSquashLandingDecal(SquashAbility squash, bool friendly, bool hidden, float fillProgress)
         {
             if (hidden && !friendly && !IsPointVisible(squash.LandPosition)) return;
             var landWorld = WorldScale.ToWorld(squash.LandPosition);
-            float directR = ItemCatalog.SquashDirectRadius;
-            float outerR = ItemCatalog.SquashImpactRadius;
+            float directR = squash.IsBigBob ? DuelState.BigBobDirectRadius : ItemCatalog.SquashDirectRadius;
+            float outerR = squash.IsBigBob ? DuelState.BigBobImpactRadius : ItemCatalog.SquashImpactRadius;
             var baseCol = friendly
                 ? new Color(0.45f, 0.92f, 0.22f, 0.40f)
                 : new Color(0.98f, 0.32f, 0.16f, 0.44f);

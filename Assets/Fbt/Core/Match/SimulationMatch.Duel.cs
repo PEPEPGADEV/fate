@@ -115,7 +115,7 @@ namespace Fbt.Core
 
         /// <summary>
         /// Purchases one of the Pig Merchant ("БОЛЬШИЕ ВЫИГРЫШИ") offerings during Duel Selection (Round 8 &amp; Round 16).
-        /// Assassin buyouts scale +25% each time with NO refund to the outbid buyer, and extend a &lt;=5 s timer by +3 s.
+        /// Trained Assassin can be purchased once per team (no buyouts).
         /// </summary>
         public bool BuyDuelOffer(Unit hero, DuelMerchantOffer offer)
         {
@@ -145,16 +145,11 @@ namespace Fbt.Core
                 }
                 case DuelMerchantOffer.TrainedAssassin:
                 {
-                    if (Rounds.Duel.AssassinOwnerTeam == hero.Team) return false;
-                    int price = Rounds.Duel.CurrentAssassinPrice;
-                    if (hero.Gold < price) return false;
-                    bool wasOutbid = Rounds.Duel.AssassinOwnerTeam >= 0;
-                    hero.Gold -= price;
-                    Rounds.Duel.AssassinOwnerTeam = (sbyte)hero.Team;
-                    if (Rounds.Duel.AssassinBidCount < byte.MaxValue)
-                        Rounds.Duel.AssassinBidCount++;
-                    if (wasOutbid && Rounds.Duel.SelectionRemaining <= DuelState.AssassinLowTimerThreshold + Epsilon)
-                        Rounds.Duel.SelectionRemaining += DuelState.AssassinLowTimerExtension;
+                    if (Rounds.Duel.HasAssassin(hero.Team)) return false;
+                    if (hero.Gold < DuelState.AssassinCost) return false;
+                    hero.Gold -= DuelState.AssassinCost;
+                    if (hero.Team == 0) Rounds.Duel.AssassinBought0 = true;
+                    else Rounds.Duel.AssassinBought1 = true;
                     return true;
                 }
                 case DuelMerchantOffer.TagInItem:
@@ -193,6 +188,15 @@ namespace Fbt.Core
                     if (slot < 0) return false;
                     hero.Gold -= DuelState.TomatoCost;
                     Rounds.Duel.MarkTomatoBought(hero.Id);
+                    return true;
+                }
+                case DuelMerchantOffer.BigBob:
+                {
+                    if (Rounds.Duel.HasBoughtBigBob(hero.Team)) return false;
+                    if (hero.Gold < DuelState.BigBobCost) return false;
+                    hero.Gold -= DuelState.BigBobCost;
+                    if (hero.Team == 0) Rounds.Duel.BigBobBought0 = true;
+                    else Rounds.Duel.BigBobBought1 = true;
                     return true;
                 }
                 default:
@@ -400,27 +404,27 @@ namespace Fbt.Core
                 }
             }
 
-            // 2. Trained Assassin (Li Shuwen) appears in front of the enemy duelist.
+            // 2. Trained Assassin (Li Shuwen) appears behind each targeted enemy duelist (once per team).
             if (!Rounds.Duel.IntroAssassinAppearEmitted && elapsed >= DuelState.IntroAssassinAppearElapsed)
             {
                 Rounds.Duel.IntroAssassinAppearEmitted = true;
-                if (Rounds.Duel.AssassinOwnerTeam == 0 || Rounds.Duel.AssassinOwnerTeam == 1)
+                for (int team = 0; team < 2; team++)
                 {
-                    int victimTeam = 1 - Rounds.Duel.AssassinOwnerTeam;
-                    var victim = GetUnit(Rounds.Duel.DuelistOf(victimTeam));
+                    if (!Rounds.Duel.HasAssassin(team)) continue;
+                    var victim = GetUnit(Rounds.Duel.DuelistOf(1 - team));
                     if (victim != null && victim.IsAlive)
                         EmitEvent(victim.Id, SimEventKind.DuelCue, position: victim.Position, secondaryId: DuelState.CueAssassinAppear);
                 }
             }
 
-            // 3. Trained Assassin lands T one-inch knee-breaker (-100 flat MS for full 30 s once Fighting begins).
+            // 3. Trained Assassin lands T one-inch knee-breaker (-50 flat MS + vision for full 30 s once Fighting begins).
             if (!Rounds.Duel.IntroAssassinHitEmitted && elapsed >= DuelState.IntroAssassinHitElapsed)
             {
                 Rounds.Duel.IntroAssassinHitEmitted = true;
-                if (Rounds.Duel.AssassinOwnerTeam == 0 || Rounds.Duel.AssassinOwnerTeam == 1)
+                for (int team = 0; team < 2; team++)
                 {
-                    int victimTeam = 1 - Rounds.Duel.AssassinOwnerTeam;
-                    var victim = GetUnit(Rounds.Duel.DuelistOf(victimTeam));
+                    if (!Rounds.Duel.HasAssassin(team)) continue;
+                    var victim = GetUnit(Rounds.Duel.DuelistOf(1 - team));
                     if (victim != null && victim.IsAlive)
                     {
                         ApplyModifier<DuelKneeBrokenModifier>(victim, victim, DuelState.AssassinSlowDuration + Rounds.Duel.IntroRemaining, bypassInvulnerability: true);
@@ -510,6 +514,10 @@ namespace Fbt.Core
                 // Auto-spawn "Кабачковая братва" (8 allied Squashes guarding the capture zone for 30 s) at fight start!
                 if (Rounds.Duel.HasBoughtSquashSquad(team) && d.IsAlive)
                     SpawnDuelSquashSquadForTeam(d);
+
+                // Auto-spawn "Большой Боб" (giant persistent hopping Squash for the whole arena fight) at fight start!
+                if (Rounds.Duel.HasBoughtBigBob(team) && d.IsAlive)
+                    SpawnDuelBigBobForTeam(d);
             }
 
             int cueUnitId = duelist0Id >= 0 ? duelist0Id : (duelist1Id >= 0 ? duelist1Id : 0);
@@ -614,6 +622,28 @@ namespace Fbt.Core
             return true;
         }
 
+        void SpawnDuelBigBobForTeam(Unit owner)
+        {
+            if (!IsAuthority || owner == null || (owner.Team != 0 && owner.Team != 1)) return;
+            var enemy = GetUnit(Rounds.Duel.DuelistOf(1 - owner.Team));
+            var toEnemy = enemy != null && enemy.IsAlive && TryDirection(owner.Position, enemy.Position, out var d, out _)
+                ? d
+                : new Vector2(owner.Team == 0 ? 1f : -1f, 0f);
+            var side = new Vector2(-toEnemy.Y, toEnemy.X);
+            var target = ClampPointToDuelArena(
+                owner.Position + toEnemy * DuelState.BigBobSpawnForwardOffset + side * DuelState.BigBobSpawnSideOffset);
+            if (Nav != null && Nav.IsLoaded)
+                target = Nav.NearestFree(target, MapNavGrid.ZoneDuel);
+
+            var squash = SpawnOrReuseStrashilkaUnit(owner, Loadouts.Squash, target);
+            var faceDir = enemy != null && enemy.IsAlive && TryDirection(target, enemy.Position, out var fd, out _)
+                ? fd
+                : toEnemy;
+            Face(squash, faceDir, instant: true);
+            SquashAbility.Of(squash)?.ArmBigBob(squash, target, DuelState.BigBobIntroFallDuration);
+            EmitEvent(owner.Id, SimEventKind.ItemUse, (int)ItemId.DuelBigBob, position: target);
+        }
+
         static Vector2 ClampPointToDuelArena(Vector2 point)
         {
             var center = MapNavGrid.DuelArenaCenter;
@@ -664,7 +694,7 @@ namespace Fbt.Core
             rem = rem - globalDt <= Epsilon ? 0f : rem - globalDt;
             float timer = (team == 0 ? Rounds.Duel.SquashRainSpawnTimer0 : Rounds.Duel.SquashRainSpawnTimer1) + globalDt;
 
-            if (rem > 0f && timer >= DuelState.SquashRainSpawnInterval)
+            while (rem > 0f && timer >= DuelState.SquashRainSpawnInterval)
             {
                 timer -= DuelState.SquashRainSpawnInterval;
                 int ownerId = team == 0 ? Rounds.Duel.SquashRainOwnerUnitId0 : Rounds.Duel.SquashRainOwnerUnitId1;
@@ -689,28 +719,71 @@ namespace Fbt.Core
         {
             var center = MapNavGrid.DuelArenaCenter;
             var enemy = GetUnit(Rounds.Duel.DuelistOf(1 - team));
-            Vector2 desired;
-            // ~55% of sky squashes drop near the enemy duelist to force constant dodging; ~45% rain across the arena & center zone.
-            if (enemy != null && enemy.IsAlive && Rounds.Duel.NextRainRandom01() < 0.55f)
+            bool preferNearEnemy = enemy != null && enemy.IsAlive && Rounds.Duel.NextRainRandom01() < 0.55f;
+            float minSep2 = DuelState.SquashRainMinSeparation * DuelState.SquashRainMinSeparation;
+            float ellipseRx = Math.Max(100f, MapNavGrid.DuelArenaWalkRadiusX - 380f);
+            float ellipseRy = Math.Max(100f, MapNavGrid.DuelArenaWalkRadiusY - 380f);
+
+            Vector2 bestPos = center;
+            float bestMinD2 = -1f;
+            const int MaxAttempts = 16;
+            for (int attempt = 0; attempt < MaxAttempts; attempt++)
             {
-                float angle = Rounds.Duel.NextRainRandom01() * MathF.PI * 2f;
-                float dist = 120f + MathF.Sqrt(Rounds.Duel.NextRainRandom01()) * 620f;
-                desired = enemy.Position + new Vector2(MathF.Cos(angle) * dist, MathF.Sin(angle) * dist);
-            }
-            else
-            {
-                float rx = (MapNavGrid.DuelArenaWalkRadiusX - 360f) * (Rounds.Duel.NextRainRandom01() * 2f - 1f);
-                float ry = (MapNavGrid.DuelArenaWalkRadiusY - 360f) * (Rounds.Duel.NextRainRandom01() * 2f - 1f);
-                desired = center + new Vector2(rx, ry);
+                Vector2 cand;
+                if (preferNearEnemy && attempt < 8)
+                {
+                    float angle = Rounds.Duel.NextRainRandom01() * MathF.PI * 2f;
+                    float dist = 120f + MathF.Sqrt(Rounds.Duel.NextRainRandom01()) * 720f;
+                    cand = enemy.Position + new Vector2(MathF.Cos(angle) * dist, MathF.Sin(angle) * dist);
+                }
+                else
+                {
+                    float angle = Rounds.Duel.NextRainRandom01() * MathF.PI * 2f;
+                    float rad = MathF.Sqrt(Rounds.Duel.NextRainRandom01());
+                    cand = center + new Vector2(MathF.Cos(angle) * ellipseRx * rad, MathF.Sin(angle) * ellipseRy * rad);
+                }
+
+                cand = ClampPointToDuelArena(cand);
+                if (Nav != null && Nav.IsLoaded)
+                    cand = Nav.NearestFree(cand, MapNavGrid.ZoneDuel);
+
+                float nearestSquashD2 = NearestActiveSquashDistSq(cand);
+                if (nearestSquashD2 >= minSep2)
+                {
+                    bestPos = cand;
+                    bestMinD2 = nearestSquashD2;
+                    break;
+                }
+                if (nearestSquashD2 > bestMinD2)
+                {
+                    bestMinD2 = nearestSquashD2;
+                    bestPos = cand;
+                }
             }
 
-            if (Nav != null && Nav.IsLoaded)
-                desired = Nav.NearestFree(desired, MapNavGrid.ZoneDuel);
-
-            var squash = SpawnOrReuseStrashilkaUnit(owner, Loadouts.Squash, desired);
+            var squash = SpawnOrReuseStrashilkaUnit(owner, Loadouts.Squash, bestPos);
             float faceAngle = Rounds.Duel.NextRainRandom01() * MathF.PI * 2f;
             Face(squash, new Vector2(MathF.Cos(faceAngle), MathF.Sin(faceAngle)), instant: true);
-            SquashAbility.Of(squash)?.ArmFallingFromSky(squash, desired, DuelState.SquashRainFallDuration);
+            SquashAbility.Of(squash)?.ArmFallingFromSky(squash, bestPos, DuelState.SquashRainFallDuration);
+        }
+
+        float NearestActiveSquashDistSq(Vector2 point)
+        {
+            float minD2 = float.PositiveInfinity;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!u.IsAlive || u.Loadout != Loadouts.Squash) continue;
+                float d2 = Vector2.DistanceSquared(u.Position, point);
+                if (d2 < minD2) minD2 = d2;
+                var sq = SquashAbility.Of(u);
+                if (sq != null && sq.Stage != SquashStage.Idle)
+                {
+                    float ld2 = Vector2.DistanceSquared(sq.LandPosition, point);
+                    if (ld2 < minD2) minD2 = ld2;
+                }
+            }
+            return minD2;
         }
 
         internal void StripDuelItems()
@@ -725,6 +798,7 @@ namespace Fbt.Core
                 ClearDuelItemCooldown(u, ItemId.DuelSquashRain);
                 ClearDuelItemCooldown(u, ItemId.DuelSquashSquad);
                 ClearDuelItemCooldown(u, ItemId.DuelTomato);
+                ClearDuelItemCooldown(u, ItemId.DuelBigBob);
                 if (ItemCatalog.IsDuelExclusiveItem(u.PendingItemId))
                     u.ClearPendingItem();
             }

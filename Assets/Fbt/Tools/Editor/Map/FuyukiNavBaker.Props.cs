@@ -136,6 +136,9 @@ namespace Fbt.Tools
             // Extracted AFTER nav bake so these NEVER block hero movement (and shown only when a prop-batting hero plays).
             AppendNonBlockingUrbanClutter(map, grid, coreProps, treeProps, targetCount: 44);
 
+            // 8. Round 8/16 Duel Arena interactive benches, forged-iron lantern posts, and cavern pillar clutter.
+            ExtractDuelArenaProps(map, grid, coreProps);
+
             // Sort core props and trees deterministically; keep ALL core props + clutter first, then fill up to MaxProps with trees.
             Comparison<MapPropDef> cmp = (a, b) =>
             {
@@ -449,6 +452,42 @@ namespace Fbt.Tools
             }
         }
 
+        static void ExtractDuelArenaProps(MapWorld map, MapNavGrid grid, List<MapPropDef> dst)
+        {
+            var duelRoot = map.ZonesExtra != null ? map.ZonesExtra.Find(MapWorld.DuelZone) : null;
+            if (duelRoot != null)
+            {
+                foreach (var mf in duelRoot.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    if (mf.sharedMesh == null || !mf.gameObject.activeSelf) continue;
+                    string nm = mf.gameObject.name;
+                    if (nm == "m_duel_prop_benches")
+                        AppendClusteredProps(mf, MapPropKind.Bench, clusterDistMeters: 0.25f, minVerts: 12, default, grid, dst, isDuelZone: true);
+                    else if (nm == "m_duel_prop_lamps")
+                        AppendClusteredProps(mf, MapPropKind.StreetLamp, clusterDistMeters: 0.30f, minVerts: 12, default, grid, dst, isDuelZone: true);
+                }
+            }
+
+            // 4 deterministic non-blocking supply crates & iron bins tucked beside the 4 Duel arena pillars.
+            float gz = MapNavGrid.DuelZoneGroundHeight;
+            var clutterSpecs = new (MapPropKind kind, Num.Vector2 pos, float yaw)[]
+            {
+                (MapPropKind.Crate,    new Num.Vector2(MapNavGrid.DuelArenaCenter.X - 1500f, MapNavGrid.DuelArenaCenter.Y + 960f), 0.25f),
+                (MapPropKind.Crate,    new Num.Vector2(MapNavGrid.DuelArenaCenter.X + 1500f, MapNavGrid.DuelArenaCenter.Y + 960f), -0.25f),
+                (MapPropKind.TrashBin, new Num.Vector2(MapNavGrid.DuelArenaCenter.X - 1500f, MapNavGrid.DuelArenaCenter.Y - 960f), 0.15f),
+                (MapPropKind.TrashBin, new Num.Vector2(MapNavGrid.DuelArenaCenter.X + 1500f, MapNavGrid.DuelArenaCenter.Y - 960f), -0.15f),
+            };
+            for (int i = 0; i < clutterSpecs.Length; i++)
+            {
+                var c = clutterSpecs[i];
+                if (!MapNavGrid.IsInsideDuelArena(c.pos.X, c.pos.Y) || MapNavGrid.IsInsideDuelArenaPillar(c.pos.X, c.pos.Y))
+                    continue;
+                float rad = MapPropDef.DefaultRadius(c.kind);
+                float ht = MapPropDef.DefaultHeight(c.kind);
+                dst.Add(new MapPropDef(0, c.kind, c.pos, gz, c.yaw, rad, rad, rad * 0.85f, ht));
+            }
+        }
+
         static void AppendClusteredProps(
             MeshFilter mf,
             MapPropKind kind,
@@ -456,7 +495,8 @@ namespace Fbt.Tools
             int minVerts,
             Rect arenaWalk,
             MapNavGrid grid,
-            List<MapPropDef> dst)
+            List<MapPropDef> dst,
+            bool isDuelZone = false)
         {
             var mesh = mf.sharedMesh;
             if (mesh == null || !mesh.isReadable) return;
@@ -526,7 +566,14 @@ namespace Fbt.Tools
                 }
                 if (vCount < minVerts) continue;
                 var simPos = new Num.Vector2(b.center.x / WorldScale.MetersPerUnit, b.center.z / WorldScale.MetersPerUnit);
-                if (!IsNearPlayableArena(arenaWalk, grid, simPos, padCells: 2)) continue;
+                if (isDuelZone)
+                {
+                    if (!MapNavGrid.IsInsideDuelArena(simPos.X, simPos.Y)) continue;
+                }
+                else if (!IsNearPlayableArena(arenaWalk, grid, simPos, padCells: 2))
+                {
+                    continue;
+                }
 
                 float hl = Mathf.Max(b.extents.x, b.extents.z) / WorldScale.MetersPerUnit;
                 float hw = Mathf.Min(b.extents.x, b.extents.z) / WorldScale.MetersPerUnit;

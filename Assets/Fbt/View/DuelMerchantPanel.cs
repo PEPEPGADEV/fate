@@ -10,7 +10,7 @@ namespace Fbt.View
     /// Pig Merchant ("БОЛЬШИЕ ВЫИГРЫШИ") modal &amp; HUD shortcut shown during Round 8 &amp; Round 16 Duel Selection.
     /// Styled with the game's obsidian-gold <see cref="ChamferFrame"/> design language and structured into
     /// four scannable tiers:
-    /// 1) Intro Deals (Horse Motivation +15, Horse Disrespect -15, live Trained Assassin buyout auction);
+    /// 1) Intro Deals (Horse Motivation +15, Horse Disrespect -15, Trained Assassin once per team);
     /// 2) Arena Support &amp; Squashes (Tag-In item, Squash Rain item, Squash Squad auto-buff);
     /// 3) Spectator Fun Strip (10 cosmetic throwable tomatoes from the stands, 500 g, once per hero);
     /// 4) Winner Betting Desk (2× payout on win, 1× refund on draw).
@@ -49,6 +49,9 @@ namespace Fbt.View
         readonly Label squashSquadStatusLabel;
         readonly Button squashSquadBuyBtn;
 
+        readonly Label bigBobStatusLabel;
+        readonly Button bigBobBuyBtn;
+
         // Spectator fun strip
         readonly Label tomatoStatusLabel;
         readonly Button tomatoBuyBtn;
@@ -74,6 +77,7 @@ namespace Fbt.View
         static Texture2D cachedTagInIcon;
         static Texture2D cachedSquashRainIcon;
         static Texture2D cachedSquashSquadIcon;
+        static Texture2D cachedBigBobIcon;
         static Texture2D cachedTomatoIcon;
 
         public bool IsOpen => isOpen;
@@ -324,10 +328,10 @@ namespace Fbt.View
 
             assassinCard = BuildOfferCard(
                 "Обученный ассасин",
-                "АУКЦИОН · ПЕРЕКУП +25%",
-                "−100 MS + вижен · 30 с",
+                "ДЕБАФФ · 1 НА КОМАНДУ",
+                $"−{DuelState.AssassinSlowAmount:0} MS + вижен · {DuelState.AssassinSlowDuration:0} с",
                 LoadAssassinIcon(),
-                "Бьёт врага со спины (не диспеллится). Золото перекупа сгорает; при ≤5 с добавляет +3 с.",
+                "В начале задержки бьёт вражеского дуэлянта со спины (нельзя развеять). Каждая команда может купить 1 раз.",
                 new Color(1.00f, 0.40f, 0.34f, 1f),
                 out assassinOwnerBadge,
                 out assassinPriceLabel,
@@ -339,14 +343,14 @@ namespace Fbt.View
             row1.Add(assassinCard);
             scroll.Add(row1);
 
-            // Section 2: Arena Support & Squashes.
+            // Section 2: Arena Support & Squashes (2×2 grid).
             scroll.Add(BuildSectionHeader("ПОДДЕРЖКА И КАБАЧКИ", "Применяются в бою на арене", HudTheme.Health));
 
-            var row2 = new VisualElement();
-            row2.style.flexDirection = FlexDirection.Row;
-            row2.style.alignItems = Align.Stretch;
-            row2.style.justifyContent = Justify.SpaceBetween;
-            row2.style.marginBottom = 10;
+            var row2a = new VisualElement();
+            row2a.style.flexDirection = FlexDirection.Row;
+            row2a.style.alignItems = Align.Stretch;
+            row2a.style.justifyContent = Justify.SpaceBetween;
+            row2a.style.marginBottom = 10;
 
             var c4 = BuildOfferCard(
                 "Билет врыва на арену",
@@ -372,7 +376,16 @@ namespace Fbt.View
                 out _,
                 out squashRainBuyBtn,
                 () => net?.RequestBuyDuelOffer(DuelMerchantOffer.SquashRain));
-            c5.style.marginRight = 10;
+
+            row2a.Add(c4);
+            row2a.Add(c5);
+            scroll.Add(row2a);
+
+            var row2b = new VisualElement();
+            row2b.style.flexDirection = FlexDirection.Row;
+            row2b.style.alignItems = Align.Stretch;
+            row2b.style.justifyContent = Justify.SpaceBetween;
+            row2b.style.marginBottom = 10;
 
             var c6 = BuildOfferCard(
                 "Кабачковая братва",
@@ -385,11 +398,23 @@ namespace Fbt.View
                 out _,
                 out squashSquadBuyBtn,
                 () => net?.RequestBuyDuelOffer(DuelMerchantOffer.SquashSquad));
+            c6.style.marginRight = 10;
 
-            row2.Add(c4);
-            row2.Add(c5);
-            row2.Add(c6);
-            scroll.Add(row2);
+            var c7 = BuildOfferCard(
+                "Большой Боб",
+                "АВТО-БАФФ · 1/КОМ.",
+                "Вся битва · прыжки к врагу",
+                LoadBigBobIcon(),
+                "Срабатывает автоматически на старте боя: гигантский кабачок не исчезает после удара и всю битву преследует прыжками даже невидимого врага.",
+                new Color(0.46f, 0.96f, 0.28f, 1f),
+                out bigBobStatusLabel,
+                out _,
+                out bigBobBuyBtn,
+                () => net?.RequestBuyDuelOffer(DuelMerchantOffer.BigBob));
+
+            row2b.Add(c6);
+            row2b.Add(c7);
+            scroll.Add(row2b);
 
             // Section 3: Spectator Fun Strip (Tomatoes ×10 for 500 g).
             var tomatoStrip = BuildTomatoStrip(
@@ -960,6 +985,7 @@ namespace Fbt.View
             int tagCount = CountItem(hero, ItemId.DuelTagIn);
             int rainCount = CountItem(hero, ItemId.DuelSquashRain);
             int squadCount = CountItem(hero, ItemId.DuelSquashSquad);
+            int bigBobCount = CountItem(hero, ItemId.DuelBigBob);
             int tomatoCount = CountItem(hero, ItemId.DuelTomato);
             bool boughtTomato = hero != null && duel.HasBoughtTomato(hero.Id);
             int bank0 = duel.TotalBetOnTeam(0);
@@ -974,10 +1000,11 @@ namespace Fbt.View
                 sig = sig * 31 + (duel.HorseDisrespect0 ? 1 : 0) + (duel.HorseDisrespect1 ? 2 : 0);
                 sig = sig * 31 + (duel.SquashRainBought0 ? 1 : 0) + (duel.SquashRainBought1 ? 2 : 0);
                 sig = sig * 31 + (duel.SquashSquadBought0 ? 1 : 0) + (duel.SquashSquadBought1 ? 2 : 0);
+                sig = sig * 31 + (duel.BigBobBought0 ? 1 : 0) + (duel.BigBobBought1 ? 2 : 0);
                 sig = sig * 31 + (boughtTomato ? 1 : 0);
-                sig = sig * 31 + duel.AssassinOwnerTeam * 100 + duel.AssassinBidCount;
+                sig = sig * 31 + (duel.AssassinBought0 ? 1 : 0) + (duel.AssassinBought1 ? 2 : 0);
                 sig = sig * 31 + duel.Candidate0Id * 17 + duel.Candidate1Id;
-                sig = sig * 31 + tagCount * 7 + rainCount * 13 + squadCount * 19 + tomatoCount * 23;
+                sig = sig * 31 + tagCount * 7 + rainCount * 13 + squadCount * 19 + tomatoCount * 23 + bigBobCount * 29;
                 sig = sig * 31 + bank0 + bank1 * 3 + ownBetTeam * 5 + ownBetAmt * 11;
                 sig = sig * 31 + gold;
                 sig = sig * 31 + (hero != null && hero.IsAlive ? 1 : 0);
@@ -993,26 +1020,19 @@ namespace Fbt.View
 
         void RefreshHudButtonSubtitle(DuelState duel, int team)
         {
-            if (duel.AssassinOwnerTeam < 0)
+            if (duel.HasAssassin(team))
             {
-                hudBtnSub.text = $"Ассасин свободен · {FormatGold(duel.CurrentAssassinPrice)} з.";
-                hudBtnSub.style.color = HudTheme.GoldBright;
-                hudBtn.style.backgroundColor = new Color(HudTheme.PanelColor.r, HudTheme.PanelColor.g, HudTheme.PanelColor.b, 0.94f);
-                HudChrome.BorderColor(hudBtn, HudTheme.Gold);
-            }
-            else if (duel.AssassinOwnerTeam == team)
-            {
-                hudBtnSub.text = $"Ассасин: КУПЛЕН ВАМИ (перекуп {FormatGold(duel.CurrentAssassinPrice)} з.)";
+                hudBtnSub.text = "Ассасин: КУПЛЕН ВАШЕЙ КОМАНДОЙ";
                 hudBtnSub.style.color = HudTheme.Health;
                 hudBtn.style.backgroundColor = new Color(0.08f, 0.18f, 0.13f, 0.94f);
                 HudChrome.BorderColor(hudBtn, HudTheme.Health);
             }
             else
             {
-                hudBtnSub.text = $"Ассасин: КУПЛЕН ВРАГАМИ! Перекупить за {FormatGold(duel.CurrentAssassinPrice)} з.";
-                hudBtnSub.style.color = HudTheme.CrimsonSoft;
-                hudBtn.style.backgroundColor = new Color(0.28f, 0.08f, 0.10f, 0.96f);
-                HudChrome.BorderColor(hudBtn, HudTheme.Crimson);
+                hudBtnSub.text = $"Баффы, ассасин ({FormatGold(DuelState.AssassinCost)} з.) и ставки";
+                hudBtnSub.style.color = HudTheme.GoldBright;
+                hudBtn.style.backgroundColor = new Color(HudTheme.PanelColor.r, HudTheme.PanelColor.g, HudTheme.PanelColor.b, 0.94f);
+                HudChrome.BorderColor(hudBtn, HudTheme.Gold);
             }
         }
 
@@ -1037,28 +1057,14 @@ namespace Fbt.View
                 duel.HasHorseDisrespect(team), DuelState.HorseCost, canAct, gold, hasSpace: true,
                 disrespectStatusLabel, disrespectBuyBtn);
 
-            // 3. Trained Assassin (live auction highlighting)
-            int assPrice = duel.CurrentAssassinPrice;
-            if (duel.AssassinOwnerTeam < 0)
+            // 3. Trained Assassin (once per team, no buyouts)
+            HudChrome.SetDisplay(assassinPriceLabel, DisplayStyle.None);
+            bool ownAssassin = duel.HasAssassin(team);
+            RefreshTeamOnceCard(
+                ownAssassin, DuelState.AssassinCost, canAct, gold, hasSpace: true,
+                assassinOwnerBadge, assassinBuyBtn);
+            if (ownAssassin)
             {
-                assassinOwnerBadge.text = "СЕЙЧАС: СВОБОДЕН";
-                assassinOwnerBadge.style.color = HudTheme.Muted;
-                HudChrome.SetDisplay(assassinPriceLabel, DisplayStyle.None);
-                assassinBuyBtn.text = $"НАНЯТЬ · {FormatGold(assPrice)}";
-                SetBuyButtonStyle(assassinBuyBtn, canAct && gold >= assPrice, isUrgent: false);
-                assassinCard.style.backgroundColor = HudTheme.PanelColor;
-                assassinCard.style.borderLeftColor = HudTheme.Line;
-                assassinCard.style.borderRightColor = HudTheme.Line;
-                assassinCard.style.borderBottomColor = HudTheme.Line;
-            }
-            else if (duel.AssassinOwnerTeam == team)
-            {
-                assassinOwnerBadge.text = "✓ СЕЙЧАС: КУПЛЕН ВАМИ";
-                assassinOwnerBadge.style.color = HudTheme.Health;
-                assassinPriceLabel.text = $"Перекуп для врагов: {FormatGold(assPrice)} з.";
-                HudChrome.SetDisplay(assassinPriceLabel, DisplayStyle.Flex);
-                assassinBuyBtn.text = "ВАШ АССАСИН";
-                SetBuyButtonStyle(assassinBuyBtn, false, isUrgent: false);
                 assassinCard.style.backgroundColor = new Color(0.08f, 0.15f, 0.13f, 0.96f);
                 var okBorder = new Color(HudTheme.Health.r, HudTheme.Health.g, HudTheme.Health.b, 0.45f);
                 assassinCard.style.borderLeftColor = okBorder;
@@ -1067,17 +1073,10 @@ namespace Fbt.View
             }
             else
             {
-                assassinOwnerBadge.text = "⚠ КУПЛЕН ВРАГАМИ!";
-                assassinOwnerBadge.style.color = HudTheme.CrimsonSoft;
-                assassinPriceLabel.text = $"Перекуп #{duel.AssassinBidCount} (+25% · без возврата)";
-                HudChrome.SetDisplay(assassinPriceLabel, DisplayStyle.Flex);
-                assassinBuyBtn.text = $"ПЕРЕКУПИТЬ · {FormatGold(assPrice)}";
-                SetBuyButtonStyle(assassinBuyBtn, canAct && gold >= assPrice, isUrgent: true);
-                assassinCard.style.backgroundColor = new Color(0.20f, 0.08f, 0.10f, 0.96f);
-                var warnBorder = new Color(HudTheme.Crimson.r, HudTheme.Crimson.g, HudTheme.Crimson.b, 0.65f);
-                assassinCard.style.borderLeftColor = warnBorder;
-                assassinCard.style.borderRightColor = warnBorder;
-                assassinCard.style.borderBottomColor = warnBorder;
+                assassinCard.style.backgroundColor = HudTheme.PanelColor;
+                assassinCard.style.borderLeftColor = HudTheme.Line;
+                assassinCard.style.borderRightColor = HudTheme.Line;
+                assassinCard.style.borderBottomColor = HudTheme.Line;
             }
 
             // 4. Tag-In Item
@@ -1098,6 +1097,11 @@ namespace Fbt.View
             RefreshTeamOnceCard(
                 duel.HasBoughtSquashSquad(team), DuelState.SquashSquadCost, canAct, gold, hasSpace: true,
                 squashSquadStatusLabel, squashSquadBuyBtn);
+
+            // 6b. Big Bob (1 per team, auto-spawns at duel fight start)
+            RefreshTeamOnceCard(
+                duel.HasBoughtBigBob(team), DuelState.BigBobCost, canAct, gold, hasSpace: true,
+                bigBobStatusLabel, bigBobBuyBtn);
 
             // 7. Spectator Tomatoes (500 g, 10 charges, 1 per hero)
             bool boughtTomato = hero != null && duel.HasBoughtTomato(hero.Id);
@@ -1286,6 +1290,9 @@ namespace Fbt.View
 
         static Texture2D LoadSquashSquadIcon() =>
             cachedSquashSquadIcon != null ? cachedSquashSquadIcon : (cachedSquashSquadIcon = Resources.Load<Texture2D>("Hud/duel_squash_squad"));
+
+        static Texture2D LoadBigBobIcon() =>
+            cachedBigBobIcon != null ? cachedBigBobIcon : (cachedBigBobIcon = Resources.Load<Texture2D>("Hud/duel_big_bob") ?? Resources.Load<Texture2D>("Hud/item_squash"));
 
         static Texture2D LoadTomatoIcon() =>
             cachedTomatoIcon != null ? cachedTomatoIcon : (cachedTomatoIcon = Resources.Load<Texture2D>("Hud/item_duel_tomato"));

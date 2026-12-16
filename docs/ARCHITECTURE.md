@@ -57,20 +57,23 @@ Code lives under `Assets/Fbt`, one folder and `.asmdef` per assembly.
 
 - **Unified Server Timeline**: `ServerInputQueue` applies at most one non-empty `Order` per tick
   in FIFO order, draining heartbeats and coalescing identical `OrderKind.Move`/`OrderKind.Aim`
-  bursts while preserving discrete orders. `ClientPrediction.World` uses the direct authoritative
-  mirror on host (`ClientPrediction.SyncLocalHost` + 1-tick `VisualSmoothing`) and
-  `RemoteInterpolation.World` on remote clients (trimmed P95−P5 jitter buffer over `1.5` s,
-  `RemoteInterpolation.TryGetProjectilePosition`, zero position rollback, `Unit.ViewLag = 0`),
-  measuring real RTT via `ClientPrediction.SmoothedRttMs` (`GameNet.PingMs`).
+  bursts while preserving discrete orders. `ClientPrediction.World` aliases the authoritative server
+  directly on host (`ClientPrediction.SyncLocalHost` + 1-tick `VisualSmoothing`, zero host
+  `Simulation.WriteState`/`Simulation.ReadState` in solo) and uses `RemoteInterpolation.World` on
+  remote clients (single `Simulation.ReadState` via compact interpolation trailer, trimmed P95−P5
+  jitter buffer over `1.5` s, `RemoteInterpolation.TryGetProjectilePosition`, zero position rollback,
+  `Unit.ViewLag = 0`), measuring real RTT via `ClientPrediction.SmoothedRttMs` (`GameNet.PingMs`).
 - **FishNet glue (`GameNet`)**: drives the 60 Hz server tick (`GameNet.BeforeNetworkTick` samples
-  input before each tick, remote clients flush fresh discrete orders immediately, `LateUpdate`
-  flushes late UI broadcasts via dirty-frame Tugboat wakeups). Hosts pre-match lobby & two-stage
-  `LobbyPhase` draft, reconnect via `ClientHelloBroadcast.ClientToken` with disconnect auto-pause,
-  `SnapshotBroadcast.MatchEpoch` transitions, and pure-offline Polygon sandbox
-  (`GameNet.StartQuickPlay` / `GameNet.IsSoloSandbox`, zero sockets).
-- **Broadcasts**: reliable lobby/draft/shop broadcasts (`LobbyStateBroadcast`, `MatchActionBroadcast`);
-  unreliable `InputBroadcast` (redundant resend window) and 60 Hz LZ4-compressed `SnapshotBroadcast`
-  (`SnapshotCompressor`, `SnapshotChunks`, `SnapshotAssembler`, `1100` B VPN-safe chunk MTU).
+  input before each tick, remote clients flush fresh discrete orders immediately, catch-up server ticks
+  coalesce remote snapshot broadcasts, `LateUpdate` flushes late UI broadcasts via dirty-frame Tugboat
+  wakeups). Hosts pre-match lobby & two-stage `LobbyPhase` draft, reconnect via
+  `ClientHelloBroadcast.ClientToken` with disconnect auto-pause, `SnapshotBroadcast.MatchEpoch`
+  transitions, and pure-offline Polygon sandbox (`GameNet.StartQuickPlay` / `GameNet.IsSoloSandbox`,
+  zero sockets).
+- **Broadcasts**: reliable lobby/draft/shop & `DeathRecapBroadcast` (`LobbyStateBroadcast`,
+  `MatchActionBroadcast`); unreliable `InputBroadcast` (redundant resend window) and 60 Hz LZ4-compressed
+  `SnapshotBroadcast` (ArraySegment chunks, `SnapshotCompressor.TryDecompressInto`,
+  `SnapshotChunks`, `SnapshotAssembler`, `1100` B VPN-safe chunk MTU).
   Details: `docs/API_INDEX.md`, `.agents/rules/net.md`.
 
 ## View & HUD (`Assets/Fbt/View`, `Assets/Fbt/View/Resources/Hud`)
@@ -123,9 +126,10 @@ Code lives under `Assets/Fbt`, one folder and `.asmdef` per assembly.
 - **Nav grid (`Fbt.Core`)**: `MapNavGrid` (`MapNavGrid.DynamicProps.cs`) loads FNAV v1
   (`Assets/Data/Resources/Maps/fuyuki.nav.bytes`) plus the optional JUMP trailer
   (`MapNavGrid.CanTraverseJump`), providing 32 u ground height, 64 u walkability/sight/dash flags,
-  lazy per-`Simulation` dynamic prop nav unblocking, DDA sight/fog stamping
-  (`MapNavGrid.HasLineOfSight`, `MapNavGrid.StampSightMask`), dash/projectile traces, zone ids
-  (`arena`/`aotk`/`ubw`/`snow`/`duel`), and smoothed A* (`NavPathfinder`).
+  static CSR 512 u prop spatial grid (`MapNavGrid.QueryPropsInRadius`), pooled/prewarmed per-`Simulation`
+  dynamic prop nav unblocking (`Simulation.WarmupNavigation`), O(R^2) 8-octant shadowcasting sight/fog
+  stamping (`MapNavGrid.StampSightMask`) + DDA `MapNavGrid.HasLineOfSight`, dash/projectile traces,
+  zone ids (`arena`/`aotk`/`ubw`/`snow`/`duel`), and smoothed A* (`NavPathfinder`).
 - **Scene & lighting (`Fbt.View`)**: `MapWorld` binds `GameNet.ActiveNav`, ground/obstacle queries,
   zone switching (incl. procedural `LenSnowArenaView` for `snow`), and occluder dither fades in `Assets/Scenes/Fuyuki.unity` (`Assets/Scenes/SampleScene.unity`
   stays flat fallback); `MapSky` drives round lighting presets alongside `MapNightLight` fixtures.

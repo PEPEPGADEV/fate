@@ -1067,6 +1067,22 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   snapshot bloat, and validate enemy targets against server Fog of War (`GameNet.SanitizePingTarget`) behind a
   per-player token bucket (burst 4, refill 1/s, 0.15 s floor). (Rejected: adding ephemeral pings to authoritative
   `Simulation` state or `SimEvent`, which would leak across teams in snapshots and stall during pause.)
+- 2026-12-16 — Wave 4 netcode & 4v4 snapshot architecture (`GameNet.cs`, `GameNet.Lobby.cs`, `Prediction.cs`,
+  `RemoteInterpolation.cs`, `NetPackets.cs`, `SimulationState.cs`, `SimulationState.Units.cs`, `AttackClock.cs`):
+  - Local host aliases `ClientPrediction.World` directly to the authoritative server `Simulation` via
+    `ClientPrediction.SyncLocalHost` (zero host `Simulation.WriteState`/`Simulation.ReadState` in solo and zero
+    local `Simulation.ReadState` when hosting), while multi-tick catch-up frames coalesce remote broadcasts to one
+    serialize/LZ4/send per frame.
+  - Remote clients eliminate double `Simulation.ReadState` (120/s -> 60/s) via an optional compact interpolation
+    trailer in `Simulation.WriteState` (`RemoteInterpolation.RecordFromTrailer` + pooled `stateBufferBuckets`),
+    zero-GC `SnapshotCompressor.TryDecompressInto` in `SnapshotAssembler.TryAdd`, and FishNet native
+    ArraySegment byte slices on `SnapshotBroadcast.Chunk` and `InputBroadcast.Frames`.
+  - Keep 60 Hz snapshots (`SnapshotChunks.TicksPerSnapshot = 1`) and shrink 4v4 payload size instead of adding
+    16.7 ms latency: compact 2-3 B idle `AttackClock`, compact dead temporary non-hero/non-master unit encoding on
+    live snapshots, and out-of-band reliable `DeathRecapBroadcast` gated on `Simulation.DeathRecapVersion`
+    (keeping `includeDeathRecap = true` default on `Simulation.WriteState` for full round-trip tests).
+    (Rejected: halving snapshot rate to 30 Hz; reusing `Unit` `modifierPool` on server authority without a full
+    per-subclass modifier reset contract.)
 
 ## Content pipeline & VFX
 
@@ -1233,6 +1249,16 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   `MdxInstance` / `Wc3DrawCommand.CompareSortOrder` with `mdx-m3-viewer` + Warsmash, tighten
   `Wc3Mdx.shader` `_SoftFade` to `0.25 m`, and exclude `Wc3RibbonTrail` / `Modulate*` from soft
   depth fading (`docs/VFX_RUNTIME.md`).
+- 2026-12-16 — Wave 3 VFX runtime architecture (`MdxInstance.cs`, `MdxDefinition.cs`, `VfxPlayer.Wc3.cs`,
+  `VfxPlayer.Collect.cs`, `VfxRenderFeature.cs`, `ParticleSystem.cs`, `VfxModelDrawer.cs`, `Wc3Mdx.shader`,
+  `ParticleSpritecard.shader`): keep Unity-synchronized `GraphicsBuffer.SetData` (never LockBufferForWrite on D3D12)
+  and instead cut upload & draw overhead via static per-geoset index buffers (`MdxDefinition.BuildGeosetIndices`),
+  trailing-only Phase 2 instanced batching for depth-tested `MdxFilterMode.Additive`/`MdxFilterMode.AddAlpha` geosets
+  (preserving strict `Wc3DrawCommand.CompareSortOrder` across non-commutative modes), 5 distinct global streaming
+  buffers bound once per camera pass in `VfxPlayer.BindGlobals`, copy-on-write parent-shared child control-point
+  arrays in `ParticleSystem` (`ParticleSystem.EndParallelChildStep`), and single-pass opaque material swaps in
+  `VfxModelDrawer` when alpha is opaque. (Rejected: LockBufferForWrite D3D12 async frame races; re-ordering
+  non-commutative WC3 blend layers; shared interior `RopeVertex` strips, which break per-segment UV/alpha resets.)
 
 ## HUD, camera & controls
 
@@ -1445,6 +1471,15 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   `Math.Max(srcCd, sharedCd(recipient))`, clears full-refund grace on the received item, and clamps
   `ItemSlot.RefundCharges` <= `ItemSlot.Charges` on split stacks so snapshot invariants hold. Exposed via Scoreboard/TopBar RMB
   for gold and drag-to-portrait/drag-to-hero/RMB item menu for items.
+- 2026-12-16 — Wave 3 View & UI Toolkit CPU optimization (`HudMesh2D.cs`, `HudBars.cs`, `HeroPanel.Slots.cs`,
+  `GameHud.Overlays.cs`, `FirstPersonAimOverlay.cs`, `UnitViews.Bruno.cs`, `BrunoZipperVfx.Geometry.cs`,
+  `UnitViews.BillyKnifeRigs.cs`): migrated all hot combat `Painter2D` overlays to batched `HudMeshBuilder`
+  geometry (single `HudMeshBuilder.Flush` per widget, zero LibTess tessellation, animated FP bars via `style.scale`
+  without `UsageHints.GroupTransform`); cached Bruno ground-conformed rings in world-space polar bins (rather than
+  rotating tilted meshes) so rotating rings stay conformed to Fuyuki stairs/ramps with 0 per-frame terrain raycasts;
+  kept Billy FPS CS2 rigs on transform-diff gated `SkinnedMeshRenderer.BakeMesh` rather than DrawRenderer because
+  disabled/offscreen `SkinnedMeshRenderer`s skip Unity skinning jobs and multi-submesh arms need per-submesh
+  `MaterialPropertyBlock`s in `HoverOutlineRenderFeature.NoirAim.cs`.
 
 ## Map & navigation
 
@@ -1546,3 +1581,55 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   mutable nav walkability/step/component arrays on first displacement and unblocks vacated
   dash-passable/`MapNavGrid.NavTree` cells (synced across snapshots in `Simulation.ReadDynamicProps`,
   restored on `Simulation.ResetMapProps`) without blocking landed prop spots.
+- 2026-12-16 — Wave 2 Fuyuki tree shadow proxies, bark pruning, frustum-culled night lights &
+  build-only backup stripping (`FuyukiMapOptimizer`, `FuyukiTreeBakeHelper.cs`, `FuyukiBuildStripper`,
+  `MapSky`, `MapPropViews`):
+  - Prune invisible fine canopy twigs/upper outskirts limbs only inside `FuyukiMapOptimizer` chunk
+    baking (never mutating pristine source meshes so `FuyukiMapOptimizer.RevertAll` stays lossless).
+  - Replace alpha-tested swaying `FuyukiLeaf.shader` shadow casting on Arena tree chunks with opaque
+    recessed multi-lobe/cone shadow-proxy chunks (`FuyukiBuilding.shader`) paired with
+    `MapPropViews` chunk unlock so uprooted trees never leave ghost shadows.
+  - Mark only pure-GPU optimized chunk meshes (trees, shadow proxies, outskirts port instances)
+    non-readable in `FuyukiOptimized_meshes.asset` while keeping buildings/roads/obstacles/trees
+    source meshes readable for `MapWorld` raycasts, `MapPropViews`, and `FuyukiNavBaker`.
+  - Strip inactive `MapWorld.OutskirtsPort` & replaced mega-mesh/static-batch backups only inside
+    `FuyukiBuildStripper` (`BuildPipeline.isBuildingPlayer`), explicitly preserving `MapWorld.Trees`
+    (`FuyukiTreeInstance` needed by `MapPropViews` chunk unlock), `MapWorld.ZonesExtra`, and
+    `MapNightLight` subtrees.
+  - Cull `MapSky` night lights against `HudChrome.MainCamera` frustum (range + 2.5 m) in Play Mode
+    only (keeping Edit Mode / offscreen renders untouched) so Forward+ stays well below the 248-light cap.
+- 2026-12-16 — Lossless hero FBX import optimization via `HeroModelPostprocessor` + `HeroMeshSimplifier`
+  (postprocess order 100, strictly after `VmdlModelImporter`):
+  - Chosen over Blender FBX re-export because `li_shuwen.fbx` embeds 18 Legacy `AnimationClip`s and
+    in-place mutation during Unity import keeps source FBXs & git history clean and reversible.
+  - Losslessly merges Li Shuwen's 84 body SMRs into 1 multi-submesh SMR (89 -> 6 SMRs, 89 -> 11 submeshes)
+    while keeping the 5 glasses SMRs (`UnitViews.LiShuwenGlasses.cs`) untouched; enables
+    `ModelImporterMeshCompression.Low` across `Assets/Art/Heroes/` (excluding
+    `Assets/Art/Heroes/billy_kid/Resources/BillyFps`) while keeping meshes readable for VFX surface placement
+    and bisection/decapitation. (Rejected: automatic QEM decimation on Ricardo/Lei Heng/Billy — collapsed flat
+    multi-bone cloth panels across coat/pant bones causing leg clipping; high-poly topology edits stay manual in Blender.)
+- 2026-12-16 — Wave 4 FoW shadowcasting, static prop CSR grid & LOH warmup (`MapNavGrid.Sight.cs`,
+  `FogOfWarView.cs`, `MapNavGrid.cs`, `MapNavGrid.DynamicProps.cs`, `NavPathfinder.cs`, `SimulationProps.cs`,
+  `HeiCombo.cs`):
+  - Replace O(R^3) per-cell DDA in `MapNavGrid.StampSightMask` with iterative zero-GC O(R^2) 8-octant exact
+    sub-cell shadowcasting (preserving `MapNavGrid.CliffSightHeight`, 3x3 start-in-tree exemption, front wall/tree
+    faces, `MapNavGrid.ZoneId` isolation, dynamic tree unblocking, and circular feathering; ~6.3x faster with 99.99% parity on
+    Fuyuki), keeping `MapNavGrid.HasLineOfSight` exact DDA and coarsening `FogOfWarView` cache quantization to 16 u.
+  - Index static map props into an immutable flat CSR 512 u spatial grid (`MapNavGrid.QueryPropsInRadius` /
+    `MapNavGrid.QueryPropsInBounds` with inline stack deduplication and exact index-order tie-breaking).
+  - Prewarm & pool the mutable dynamic prop nav overlay on `MapNavGrid.BaseGrid` (`MapNavGrid.PrewarmDynamicOverlay`,
+    `MapNavGrid.RentDynamicOverlay`, `MapNavGrid.ReturnDynamicOverlay`) rather than replacing raw nav arrays with a
+    sparse dictionary, eliminating mid-combat LOH allocation hitches while keeping zero-branch raw array speed in
+    shadowcasting and A*; shrink `NavPathfinder` buffers (~1.43 -> ~0.77 MB) and prewarm via
+    `Simulation.WarmupNavigation` on match/sandbox start.
+- 2026-12-16 — Parallel Master Len Snowstorm arenas via coordinate-shifted slots + single movable 3D arena
+  (`MapNavGrid.cs`, `MapNavGrid.Dash.cs`, `MapNavGrid.Jump.cs`, `MapNavGrid.Sight.cs`, `NavPathfinder.cs`,
+  `MasterLen.Snowstorm.cs`, `LenSnowArenaView.cs`, `MapWorld.cs`, `FogOfWarView.cs`, `HudMinimap.cs`):
+  - Allocates up to `MapNavGrid.MaxSnowArenaSlots` (`6`) simultaneous snowstorm arenas at
+    `MapNavGrid.SnowArenaCenterOf` spaced by `-8192 u` along `-X` (`MapNavGrid.SnowArenaSlotSpacing`, an exact
+    multiple of `MapNavGrid.Cell` and `MapNavGrid.HeightCell` west of `MapNavGrid.OriginX`), mapping shifted
+    slot queries analytically back onto baked slot `0` in `MapNavGrid`/`NavPathfinder`/`FogOfWarView` while
+    repositioning the single `LenSnowArenaView` root to the viewer's active `MapWorld.ShownSnowSlot`.
+  - Chosen over virtual realm-ID phasing on the same coordinates (which would require filtering across every
+    AoE, projectile, summon, dagger net, portal, FoW, VFX, and 3D audio path) and over baking 6 static nav/3D
+    arenas (which would bloat `fuyuki.nav.bytes`, FoW texture size, and memory with zero gameplay benefit).

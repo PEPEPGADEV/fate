@@ -49,8 +49,12 @@ namespace Fbt.Core
                 endSupport = new JumpSurfaceSample(0f, true, false);
                 return true;
             }
-            if (!Simulation.IsFinite(from) || !Simulation.IsFinite(to)
-                || zone == ZoneOutside || CellIndex(from.X, from.Y) < 0 || CellIndex(to.X, to.Y) < 0)
+            if (!Simulation.IsFinite(from) || !Simulation.IsFinite(to) || zone == ZoneOutside)
+                return false;
+            if (HasSnowZone && TryGetShiftedSnowOffsetX(from.X, from.Y, out float dx))
+                return TryTraceJumpSegment(new Vector2(from.X + dx, from.Y), new Vector2(to.X + dx, to.Y),
+                    feetHeight, stepUp, zone, allowedComponent, out endSupport);
+            if (CellIndex(from.X, from.Y) < 0 || CellIndex(to.X, to.Y) < 0)
                 return false;
 
             float penFrom = MeasureJumpBlockingPenetration(from, feetHeight, stepUp, zone, allowedComponent, out _);
@@ -101,7 +105,11 @@ namespace Fbt.Core
                 support = new JumpSurfaceSample(0f, true, false);
                 return true;
             }
-            if (!Simulation.IsFinite(point) || zone == ZoneOutside || CellIndex(point.X, point.Y) < 0)
+            if (!Simulation.IsFinite(point) || zone == ZoneOutside)
+                return false;
+            if (HasSnowZone && TryGetShiftedSnowOffsetX(point.X, point.Y, out float dx))
+                return TrySampleJumpPoint(new Vector2(point.X + dx, point.Y), feetHeight, stepUp, zone, allowedComponent, out support);
+            if (CellIndex(point.X, point.Y) < 0)
                 return false;
 
             if (MeasureJumpBlockingPenetration(point, feetHeight, stepUp, zone, allowedComponent, out _) > 0f)
@@ -116,7 +124,15 @@ namespace Fbt.Core
         {
             resolved = point;
             if (!IsLoaded) return true;
-            if (!Simulation.IsFinite(point) || zone == ZoneOutside || CellIndex(point.X, point.Y) < 0)
+            if (!Simulation.IsFinite(point) || zone == ZoneOutside)
+                return false;
+            if (HasSnowZone && TryGetShiftedSnowOffsetX(point.X, point.Y, out float dx))
+            {
+                bool ok = TryDepenetrateJumpPoint(new Vector2(point.X + dx, point.Y), feetHeight, stepUp, zone, allowedComponent, out var shifted);
+                resolved = new Vector2(shifted.X - dx, shifted.Y);
+                return ok;
+            }
+            if (CellIndex(point.X, point.Y) < 0)
                 return false;
 
             Vector2 cur = point;
@@ -273,6 +289,8 @@ namespace Fbt.Core
             byte zone, ushort allowedComponent)
         {
             if (!IsLoaded) return new JumpSurfaceSample(0f, true, false);
+            if (HasSnowZone && TryGetShiftedSnowOffsetX(point.X, point.Y, out float snowDx))
+                return SampleJumpSupportAt(new Vector2(point.X + snowDx, point.Y), feetHeight, stepUp, zone, allowedComponent);
             int centerIdx = CellIndex(point.X, point.Y);
             if (centerIdx < 0 || zone == ZoneOutside) return default;
 

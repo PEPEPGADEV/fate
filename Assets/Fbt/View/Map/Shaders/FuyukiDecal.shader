@@ -23,7 +23,6 @@ Shader "Fbt/Map/FuyukiDecal"
             #pragma fragment Frag
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
-            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
             #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
             #pragma multi_compile_fog
             #define _SURFACE_TYPE_TRANSPARENT 1
@@ -98,18 +97,18 @@ Shader "Fbt/Map/FuyukiDecal"
                     [loop] for (uint lightIndex = 0; lightIndex < min(URP_FP_DIRECTIONAL_LIGHTS_COUNT, MAX_VISIBLE_LIGHTS); lightIndex++)
                     {
                         CLUSTER_LIGHT_LOOP_SUBTRACTIVE_LIGHT_CHECK
-                        Light light = GetAdditionalLight(lightIndex, inputData.positionWS, half4(1.0h, 1.0h, 1.0h, 1.0h));
+                        Light light = GetAdditionalLight(lightIndex, inputData.positionWS);
                         addLighting += LightingLambert(
-                            light.color * (light.distanceAttenuation * light.shadowAttenuation),
+                            light.color * light.distanceAttenuation,
                             light.direction,
                             nWS);
                     }
                     #endif
 
                     LIGHT_LOOP_BEGIN(pixelLightCount)
-                        Light light = GetAdditionalLight(lightIndex, inputData.positionWS, half4(1.0h, 1.0h, 1.0h, 1.0h));
+                        Light light = GetAdditionalLight(lightIndex, inputData.positionWS);
                         addLighting += LightingLambert(
-                            light.color * (light.distanceAttenuation * light.shadowAttenuation),
+                            light.color * light.distanceAttenuation,
                             light.direction,
                             nWS);
                     LIGHT_LOOP_END
@@ -124,7 +123,7 @@ Shader "Fbt/Map/FuyukiDecal"
                 half3 col = tex.rgb * lighting;
                 float fogCoord = InitializeInputDataFog(float4(i.positionWS, 1.0), i.fogFactor);
                 col = MixFog(col, fogCoord);
-                col = FbtApplyFogOfWar(col, i.positionWS);
+                col = FbtApplyFogOfWarVis(col, fowVis);
                 return half4(col, tex.a);
             }
             ENDHLSL

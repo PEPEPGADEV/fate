@@ -132,16 +132,19 @@ namespace Fbt.View
             float usableW = Mathf.Max(1f, xMax - xMin);
             float h = Mathf.Max(1f, yMax - yMin);
 
+            var mb = HudMeshBuilder.Scratch;
+            mb.Clear();
+
             // 1. Sculpted Empty Well
             Color wellTop = HudTheme.Darken(spec.EmptyTrack, 0.28f);
             Color wellBot = HudTheme.Lighten(spec.EmptyTrack, 0.05f);
-            DrawBarSpan(ctx, xMin, xMin + usableW, yMin, yMax, skew, point, wellTop, wellTop, wellBot, wellBot);
+            AddBarSpan(mb, xMin, xMin + usableW, yMin, yMax, skew, point, wellTop, wellTop, wellBot, wellBot);
 
             // 2. Reserve Segment
             if (reserveFraction > 0.001f)
             {
                 float rw = usableW * reserveFraction;
-                DrawBarSpan(ctx, xMin, xMin + rw, yMin, yMax, skew, reserveFraction > 0.98f ? point : 0f,
+                AddBarSpan(mb, xMin, xMin + rw, yMin, yMax, skew, reserveFraction > 0.98f ? point : 0f,
                     reserveColor, reserveColor, reserveColor, reserveColor);
             }
 
@@ -156,7 +159,7 @@ namespace Fbt.View
                         : isBlade
                             ? new Color(1f, 0.18f, 0.38f, 0.94f)
                             : trailColor;
-                DrawBarSpan(ctx, xMin, xMin + tw, yMin, yMax, skew, trailFraction > 0.98f ? point : 0f,
+                AddBarSpan(mb, xMin, xMin + tw, yMin, yMax, skew, trailFraction > 0.98f ? point : 0f,
                     trCol, trCol, trCol, trCol);
             }
 
@@ -174,10 +177,10 @@ namespace Fbt.View
                 Color bl = HudTheme.Darken(left, 0.34f);
                 float fillPoint = fillFraction > 0.98f ? point : 0f;
 
-                DrawBarSpan(ctx, xMin, xMin + w, yMin, yMax, skew, fillPoint, tl, tr, br, bl);
+                AddBarSpan(mb, xMin, xMin + w, yMin, yMax, skew, fillPoint, tl, tr, br, bl);
 
                 // Top specular band
-                DrawBarSpan(ctx, xMin, xMin + w, yMin, yMin + h * 0.38f, skew * 0.38f, fillPoint * 0.4f,
+                AddBarSpan(mb, xMin, xMin + w, yMin, yMin + h * 0.38f, skew * 0.38f, fillPoint * 0.4f,
                     new Color(1f, 1f, 1f, 0.14f), new Color(1f, 1f, 1f, 0.14f),
                     new Color(1f, 1f, 1f, 0.02f), new Color(1f, 1f, 1f, 0.02f));
 
@@ -185,13 +188,13 @@ namespace Fbt.View
                 if (fillFraction < 0.992f)
                 {
                     float edgeX = xMin + w;
-                    ChamferFrame.DrawQuadGradient(ctx,
+                    var meniscus = new Color(1f, 1f, 1f, 0.72f);
+                    mb.AddQuad(
                         new Vector2(edgeX - 1.8f + skew * 0.5f, yMin),
                         new Vector2(edgeX + skew * 0.5f, yMin),
                         new Vector2(edgeX - skew * 0.5f, yMax),
                         new Vector2(edgeX - 1.8f - skew * 0.5f, yMax),
-                        new Color(1f, 1f, 1f, 0.72f), new Color(1f, 1f, 1f, 0.72f),
-                        new Color(1f, 1f, 1f, 0.72f), new Color(1f, 1f, 1f, 0.72f));
+                        meniscus, meniscus, meniscus, meniscus);
                 }
             }
 
@@ -204,106 +207,86 @@ namespace Fbt.View
                 {
                     var bTop = new Color(1f, 0.98f, 0.88f, 0.95f);
                     var bBot = new Color(0.86f, 0.76f, 0.50f, 0.92f);
-                    DrawBarSpan(ctx, bx, bx + bw, yMin, yMax, skew, 0f, bTop, bTop, bBot, bBot);
+                    AddBarSpan(mb, bx, bx + bw, yMin, yMax, skew, 0f, bTop, bTop, bBot, bBot);
                 }
             }
 
-            var p = ctx.painter2D;
             // 6. Sculpted Outer Blade Frame
             if (largeHudBar)
             {
                 int tc = BuildTrackOutline(xMin, xMax, yMin, yMax, skew, point, trackPts);
-                p.lineJoin = LineJoin.Miter;
-                p.strokeColor = new Color(0f, 0f, 0f, 0.85f);
-                p.lineWidth = 2.4f;
-                StrokeClosed(p, trackPts, tc);
-
-                p.strokeColor = spec.Style == HudVisualStyle.Chaldea
-                    ? new Color(1f, 1f, 1f, 0.20f)
-                    : spec.FrameBorder;
-                p.lineWidth = 1.2f;
-                StrokeClosed(p, trackPts, tc);
+                mb.AddClosedPolygonOutline(trackPts, tc, 2.4f, new Color(0f, 0f, 0f, 0.85f));
+                mb.AddClosedPolygonOutline(trackPts, tc, 1.2f,
+                    spec.Style == HudVisualStyle.Chaldea ? new Color(1f, 1f, 1f, 0.20f) : spec.FrameBorder);
             }
 
-            // 7. Health / Resource Ticks (batched by stroke style)
-            if (maxValue <= 0f) return;
-            float tickSlant = isBlade && h >= 10f ? skew * 0.85f : 0f;
-            float halfSlant = tickSlant * 0.5f;
-
-            if (healthTicks)
+            // 7. Health / Resource Ticks (batched into the single mesh flush)
+            if (maxValue > 0f)
             {
-                if (maxValue > 1.5f && maxValue <= 10f)
+                float tickSlant = isBlade && h >= 10f ? skew * 0.85f : 0f;
+                float halfSlant = tickSlant * 0.5f;
+
+                if (healthTicks)
                 {
-                    int pips = Mathf.RoundToInt(maxValue);
-                    if (pips > 1)
+                    if (maxValue > 1.5f && maxValue <= 10f)
                     {
-                        p.strokeColor = new Color(0f, 0f, 0f, 0.78f);
-                        p.lineWidth = 1.3f;
-                        p.BeginPath();
-                        for (int i = 1; i < pips; i++)
+                        int pips = Mathf.RoundToInt(maxValue);
+                        if (pips > 1)
                         {
-                            float x = xMin + (i / (float)pips) * usableW;
-                            p.MoveTo(new Vector2(x + halfSlant, yMin));
-                            p.LineTo(new Vector2(x - halfSlant, yMax));
+                            var pipCol = new Color(0f, 0f, 0f, 0.78f);
+                            for (int i = 1; i < pips; i++)
+                            {
+                                float x = xMin + (i / (float)pips) * usableW;
+                                mb.AddLine(new Vector2(x + halfSlant, yMin), new Vector2(x - halfSlant, yMax), 1.3f, pipCol);
+                            }
                         }
-                        p.Stroke();
+                    }
+                    else
+                    {
+                        int count = Mathf.FloorToInt((maxValue - 1f) / 250f);
+                        if (count > 0 && count < 60)
+                        {
+                            // Minor 250-HP ticks
+                            float minorYEnd = yMin + h * 0.44f;
+                            var minorCol = new Color(0f, 0f, 0f, 0.45f);
+                            for (int i = 1; i <= count; i++)
+                            {
+                                if ((i & 3) == 0) continue;
+                                float x = xMin + (i * 250f / maxValue) * usableW;
+                                mb.AddLine(new Vector2(x + halfSlant, yMin), new Vector2(x, minorYEnd), 1f, minorCol);
+                            }
+
+                            // Major 1000-HP ticks
+                            if (count >= 4)
+                            {
+                                float majorYEnd = yMin + h;
+                                var majorCol = new Color(0f, 0f, 0f, 0.78f);
+                                for (int i = 4; i <= count; i += 4)
+                                {
+                                    float x = xMin + (i * 250f / maxValue) * usableW;
+                                    mb.AddLine(new Vector2(x + halfSlant, yMin), new Vector2(x - halfSlant, majorYEnd), 1.6f, majorCol);
+                                }
+                            }
+                        }
                     }
                 }
                 else
                 {
-                    int count = Mathf.FloorToInt((maxValue - 1f) / 250f);
-                    if (count > 0 && count < 60)
+                    if (stepTick > 0f && maxValue / stepTick <= 24f && stepTick < maxValue - 0.01f)
                     {
-                        // Minor 250-HP ticks (1 batched stroke; i=1 is always minor since count >= 1)
-                        float minorYEnd = yMin + h * 0.44f;
-                        p.strokeColor = new Color(0f, 0f, 0f, 0.45f);
-                        p.lineWidth = 1f;
-                        p.BeginPath();
-                        for (int i = 1; i <= count; i++)
+                        var stepCol = new Color(0f, 0.04f, 0.08f, 0.54f);
+                        float yStart = yMin + h * 0.35f;
+                        for (float v = stepTick; v < maxValue - 0.01f; v += stepTick)
                         {
-                            if ((i & 3) == 0) continue;
-                            float x = xMin + (i * 250f / maxValue) * usableW;
-                            p.MoveTo(new Vector2(x + halfSlant, yMin));
-                            p.LineTo(new Vector2(x, minorYEnd));
+                            float x = xMin + (v / maxValue) * usableW;
+                            mb.AddLine(new Vector2(x, yStart), new Vector2(x, yMax), 1f, stepCol);
                         }
-                        p.Stroke();
+                    }
+                    AddThresholds(mb, xMin, usableW, yMin, yMax, t1, t2, t3);
+                }
+            }
 
-                        // Major 1000-HP ticks (1 batched stroke)
-                        if (count >= 4)
-                        {
-                            float majorYEnd = yMin + h;
-                            p.strokeColor = new Color(0f, 0f, 0f, 0.78f);
-                            p.lineWidth = 1.6f;
-                            p.BeginPath();
-                            for (int i = 4; i <= count; i += 4)
-                            {
-                                float x = xMin + (i * 250f / maxValue) * usableW;
-                                p.MoveTo(new Vector2(x + halfSlant, yMin));
-                                p.LineTo(new Vector2(x - halfSlant, majorYEnd));
-                            }
-                            p.Stroke();
-                        }
-                    }
-                }
-            }
-            else
-            {
-                if (stepTick > 0f && maxValue / stepTick <= 24f && stepTick < maxValue - 0.01f)
-                {
-                    p.strokeColor = new Color(0f, 0.04f, 0.08f, 0.54f);
-                    p.lineWidth = 1f;
-                    float yStart = yMin + h * 0.35f;
-                    p.BeginPath();
-                    for (float v = stepTick; v < maxValue - 0.01f; v += stepTick)
-                    {
-                        float x = xMin + (v / maxValue) * usableW;
-                        p.MoveTo(new Vector2(x, yStart));
-                        p.LineTo(new Vector2(x, yMax));
-                    }
-                    p.Stroke();
-                }
-                DrawThresholds(p, xMin, usableW, yMin, yMax, t1, t2, t3);
-            }
+            mb.Flush(ctx);
         }
 
         void DrawVertical(MeshGenerationContext ctx, Rect rect)
@@ -322,16 +305,19 @@ namespace Fbt.View
             float w = Mathf.Max(1f, xMax - xMin);
             float usableH = Mathf.Max(1f, yMax - yMin);
 
+            var mb = HudMeshBuilder.Scratch;
+            mb.Clear();
+
             // 1. Sculpted Empty Well
             Color wellLeft = HudTheme.Darken(spec.EmptyTrack, 0.28f);
             Color wellRight = HudTheme.Lighten(spec.EmptyTrack, 0.05f);
-            DrawVerticalSpan(ctx, xMin, xMax, yMin, yMax, point, wellLeft, wellRight, wellRight, wellLeft);
+            AddVerticalSpan(mb, xMin, xMax, yMin, yMax, point, wellLeft, wellRight, wellRight, wellLeft);
 
             // 2. Reserve Segment (bottom-up)
             if (reserveFraction > 0.001f)
             {
                 float rh = usableH * reserveFraction;
-                DrawVerticalSpan(ctx, xMin, xMax, yMax - rh, yMax, reserveFraction > 0.98f ? point : 0f,
+                AddVerticalSpan(mb, xMin, xMax, yMax - rh, yMax, reserveFraction > 0.98f ? point : 0f,
                     reserveColor, reserveColor, reserveColor, reserveColor);
             }
 
@@ -346,7 +332,7 @@ namespace Fbt.View
                         : isBlade
                             ? new Color(1f, 0.18f, 0.38f, 0.94f)
                             : trailColor;
-                DrawVerticalSpan(ctx, xMin, xMax, yMax - th, yMax, trailFraction > 0.98f ? point : 0f,
+                AddVerticalSpan(mb, xMin, xMax, yMax - th, yMax, trailFraction > 0.98f ? point : 0f,
                     trCol, trCol, trCol, trCol);
             }
 
@@ -365,24 +351,16 @@ namespace Fbt.View
                 float fillPoint = fillFraction > 0.98f ? point : 0f;
                 float fillTop = yMax - h;
 
-                DrawVerticalSpan(ctx, xMin, xMax, fillTop, yMax, fillPoint, tl, tr, br, bl);
+                AddVerticalSpan(mb, xMin, xMax, fillTop, yMax, fillPoint, tl, tr, br, bl);
 
                 // Left specular highlight band
-                DrawVerticalSpan(ctx, xMin, xMin + w * 0.38f, fillTop, yMax, fillPoint * 0.4f,
+                AddVerticalSpan(mb, xMin, xMin + w * 0.38f, fillTop, yMax, fillPoint * 0.4f,
                     new Color(1f, 1f, 1f, 0.16f), new Color(1f, 1f, 1f, 0.02f),
                     new Color(1f, 1f, 1f, 0.02f), new Color(1f, 1f, 1f, 0.16f));
 
                 // Leading horizontal meniscus edge at top of fill
                 if (fillFraction < 0.992f)
-                {
-                    ChamferFrame.DrawQuadGradient(ctx,
-                        new Vector2(xMin, fillTop),
-                        new Vector2(xMax, fillTop),
-                        new Vector2(xMax, fillTop + 1.8f),
-                        new Vector2(xMin, fillTop + 1.8f),
-                        new Color(1f, 1f, 1f, 0.78f), new Color(1f, 1f, 1f, 0.78f),
-                        new Color(1f, 1f, 1f, 0.78f), new Color(1f, 1f, 1f, 0.78f));
-                }
+                    mb.AddRectFilled(xMin, fillTop, xMax, fillTop + 1.8f, new Color(1f, 1f, 1f, 0.78f));
             }
 
             // 5. Shield Barrier
@@ -394,107 +372,87 @@ namespace Fbt.View
                 {
                     var bLeft = new Color(1f, 0.98f, 0.88f, 0.95f);
                     var bRight = new Color(0.86f, 0.76f, 0.50f, 0.92f);
-                    DrawVerticalSpan(ctx, xMin, xMax, bTop, bTop + bh, 0f, bLeft, bRight, bRight, bLeft);
+                    AddVerticalSpan(mb, xMin, xMax, bTop, bTop + bh, 0f, bLeft, bRight, bRight, bLeft);
                 }
             }
 
-            var p = ctx.painter2D;
             // 6. Sculpted Outer Vertical Frame
             if (largeHudBar)
             {
                 int tc = BuildVerticalOutline(xMin, xMax, yMin, yMax, point, trackPts);
-                p.lineJoin = LineJoin.Miter;
-                p.strokeColor = new Color(0f, 0f, 0f, 0.85f);
-                p.lineWidth = 2.4f;
-                StrokeClosed(p, trackPts, tc);
-
-                p.strokeColor = spec.Style == HudVisualStyle.Chaldea
-                    ? new Color(1f, 1f, 1f, 0.22f)
-                    : spec.FrameBorder;
-                p.lineWidth = 1.2f;
-                StrokeClosed(p, trackPts, tc);
+                mb.AddClosedPolygonOutline(trackPts, tc, 2.4f, new Color(0f, 0f, 0f, 0.85f));
+                mb.AddClosedPolygonOutline(trackPts, tc, 1.2f,
+                    spec.Style == HudVisualStyle.Chaldea ? new Color(1f, 1f, 1f, 0.22f) : spec.FrameBorder);
             }
 
-            // 7. Horizontal Health / Resource Ticks (bottom-up, batched by stroke style)
-            if (maxValue <= 0f) return;
-            if (healthTicks)
+            // 7. Horizontal Health / Resource Ticks (bottom-up, batched into the single mesh flush)
+            if (maxValue > 0f)
             {
-                if (maxValue > 1.5f && maxValue <= 10f)
+                if (healthTicks)
                 {
-                    int pips = Mathf.RoundToInt(maxValue);
-                    if (pips > 1)
+                    if (maxValue > 1.5f && maxValue <= 10f)
                     {
-                        p.strokeColor = new Color(0f, 0f, 0f, 0.78f);
-                        p.lineWidth = 1.3f;
-                        p.BeginPath();
-                        for (int i = 1; i < pips; i++)
+                        int pips = Mathf.RoundToInt(maxValue);
+                        if (pips > 1)
                         {
-                            float y = yMax - (i / (float)pips) * usableH;
-                            p.MoveTo(new Vector2(xMin, y));
-                            p.LineTo(new Vector2(xMax, y));
+                            var pipCol = new Color(0f, 0f, 0f, 0.78f);
+                            for (int i = 1; i < pips; i++)
+                            {
+                                float y = yMax - (i / (float)pips) * usableH;
+                                mb.AddLine(new Vector2(xMin, y), new Vector2(xMax, y), 1.3f, pipCol);
+                            }
                         }
-                        p.Stroke();
+                    }
+                    else
+                    {
+                        int count = Mathf.FloorToInt((maxValue - 1f) / 250f);
+                        if (count > 0 && count < 60)
+                        {
+                            // Minor 250-HP ticks
+                            float minorXEnd = xMin + w * 0.44f;
+                            var minorCol = new Color(0f, 0f, 0f, 0.45f);
+                            for (int i = 1; i <= count; i++)
+                            {
+                                if ((i & 3) == 0) continue;
+                                float y = yMax - (i * 250f / maxValue) * usableH;
+                                mb.AddLine(new Vector2(xMin, y), new Vector2(minorXEnd, y), 1f, minorCol);
+                            }
+
+                            // Major 1000-HP ticks
+                            if (count >= 4)
+                            {
+                                float majorXEnd = xMin + w;
+                                var majorCol = new Color(0f, 0f, 0f, 0.78f);
+                                for (int i = 4; i <= count; i += 4)
+                                {
+                                    float y = yMax - (i * 250f / maxValue) * usableH;
+                                    mb.AddLine(new Vector2(xMin, y), new Vector2(majorXEnd, y), 1.6f, majorCol);
+                                }
+                            }
+                        }
                     }
                 }
                 else
                 {
-                    int count = Mathf.FloorToInt((maxValue - 1f) / 250f);
-                    if (count > 0 && count < 60)
+                    if (stepTick > 0f && maxValue / stepTick <= 24f && stepTick < maxValue - 0.01f)
                     {
-                        // Minor 250-HP ticks (1 batched stroke)
-                        float minorXEnd = xMin + w * 0.44f;
-                        p.strokeColor = new Color(0f, 0f, 0f, 0.45f);
-                        p.lineWidth = 1f;
-                        p.BeginPath();
-                        for (int i = 1; i <= count; i++)
+                        var stepCol = new Color(0f, 0.04f, 0.08f, 0.54f);
+                        float xEnd = xMin + w * 0.65f;
+                        for (float v = stepTick; v < maxValue - 0.01f; v += stepTick)
                         {
-                            if ((i & 3) == 0) continue;
-                            float y = yMax - (i * 250f / maxValue) * usableH;
-                            p.MoveTo(new Vector2(xMin, y));
-                            p.LineTo(new Vector2(minorXEnd, y));
+                            float y = yMax - (v / maxValue) * usableH;
+                            mb.AddLine(new Vector2(xMin, y), new Vector2(xEnd, y), 1f, stepCol);
                         }
-                        p.Stroke();
+                    }
+                    AddVerticalThresholds(mb, xMin, xMax, yMax, usableH, t1, t2, t3);
+                }
+            }
 
-                        // Major 1000-HP ticks (1 batched stroke)
-                        if (count >= 4)
-                        {
-                            float majorXEnd = xMin + w;
-                            p.strokeColor = new Color(0f, 0f, 0f, 0.78f);
-                            p.lineWidth = 1.6f;
-                            p.BeginPath();
-                            for (int i = 4; i <= count; i += 4)
-                            {
-                                float y = yMax - (i * 250f / maxValue) * usableH;
-                                p.MoveTo(new Vector2(xMin, y));
-                                p.LineTo(new Vector2(majorXEnd, y));
-                            }
-                            p.Stroke();
-                        }
-                    }
-                }
-            }
-            else
-            {
-                if (stepTick > 0f && maxValue / stepTick <= 24f && stepTick < maxValue - 0.01f)
-                {
-                    p.strokeColor = new Color(0f, 0.04f, 0.08f, 0.54f);
-                    p.lineWidth = 1f;
-                    float xEnd = xMin + w * 0.65f;
-                    p.BeginPath();
-                    for (float v = stepTick; v < maxValue - 0.01f; v += stepTick)
-                    {
-                        float y = yMax - (v / maxValue) * usableH;
-                        p.MoveTo(new Vector2(xMin, y));
-                        p.LineTo(new Vector2(xEnd, y));
-                    }
-                    p.Stroke();
-                }
-                DrawVerticalThresholds(p, xMin, xMax, yMax, usableH, t1, t2, t3);
-            }
+            mb.Flush(ctx);
         }
 
-        static void DrawVerticalSpan(
-            MeshGenerationContext ctx,
+        static void AddVerticalSpan(
+            HudMeshBuilder mb,
             float x0, float x1, float y0, float y1,
             float topPoint,
             Color cTl, Color cTr, Color cBr, Color cBl)
@@ -504,13 +462,13 @@ namespace Fbt.View
             var tr = new Vector2(x1, y0);
             var br = new Vector2(x1, y1);
             var bl = new Vector2(x0, y1);
-            ChamferFrame.DrawQuadGradient(ctx, tl, tr, br, bl, cTl, cTr, cBr, cBl);
+            mb.AddQuad(tl, tr, br, bl, cTl, cTr, cBr, cBl);
 
             if (topPoint > 0.5f)
             {
                 Vector2 tip = new Vector2((x0 + x1) * 0.5f, y0 - topPoint);
                 Color midT = Color.Lerp(cTl, cTr, 0.5f);
-                ChamferFrame.DrawQuadGradient(ctx, tip, tip, tr, tl, midT, midT, cTr, cTl);
+                mb.AddTriangle(tip, tr, tl, midT, cTr, cTl);
             }
         }
 
@@ -532,24 +490,21 @@ namespace Fbt.View
             return 4;
         }
 
-        void DrawVerticalThresholds(Painter2D p, float xMin, float xMax, float yMax, float usableH, float th1, float th2, float th3)
+        void AddVerticalThresholds(HudMeshBuilder mb, float xMin, float xMax, float yMax, float usableH, float th1, float th2, float th3)
         {
             float limit = maxValue - 0.01f;
             bool b1 = th1 > 0f && th1 < limit;
             bool b2 = th2 > 0f && th2 < limit;
             bool b3 = th3 > 0f && th3 < limit;
             if (!b1 && !b2 && !b3) return;
-            p.strokeColor = new Color(1f, 0.9f, 0.45f, 0.94f);
-            p.lineWidth = 1.7f;
-            p.BeginPath();
-            if (b1) { float y = yMax - (th1 / maxValue) * usableH; p.MoveTo(new Vector2(xMin, y)); p.LineTo(new Vector2(xMax, y)); }
-            if (b2) { float y = yMax - (th2 / maxValue) * usableH; p.MoveTo(new Vector2(xMin, y)); p.LineTo(new Vector2(xMax, y)); }
-            if (b3) { float y = yMax - (th3 / maxValue) * usableH; p.MoveTo(new Vector2(xMin, y)); p.LineTo(new Vector2(xMax, y)); }
-            p.Stroke();
+            var col = new Color(1f, 0.9f, 0.45f, 0.94f);
+            if (b1) { float y = yMax - (th1 / maxValue) * usableH; mb.AddLine(new Vector2(xMin, y), new Vector2(xMax, y), 1.7f, col); }
+            if (b2) { float y = yMax - (th2 / maxValue) * usableH; mb.AddLine(new Vector2(xMin, y), new Vector2(xMax, y), 1.7f, col); }
+            if (b3) { float y = yMax - (th3 / maxValue) * usableH; mb.AddLine(new Vector2(xMin, y), new Vector2(xMax, y), 1.7f, col); }
         }
 
-        static void DrawBarSpan(
-            MeshGenerationContext ctx,
+        static void AddBarSpan(
+            HudMeshBuilder mb,
             float x0, float x1, float y0, float y1,
             float skew, float rightPoint,
             Color cTl, Color cTr, Color cBr, Color cBl)
@@ -559,13 +514,13 @@ namespace Fbt.View
             var tr = new Vector2(x1 + skew * 0.5f, y0);
             var br = new Vector2(x1 - skew * 0.5f, y1);
             var bl = new Vector2(x0 - skew * 0.5f, y1);
-            ChamferFrame.DrawQuadGradient(ctx, tl, tr, br, bl, cTl, cTr, cBr, cBl);
+            mb.AddQuad(tl, tr, br, bl, cTl, cTr, cBr, cBl);
 
             if (rightPoint > 0.5f)
             {
                 Vector2 tip = new Vector2(x1 + rightPoint, (y0 + y1) * 0.5f);
                 Color midR = Color.Lerp(cTr, cBr, 0.5f);
-                ChamferFrame.DrawQuadGradient(ctx, tr, tip, tip, br, cTr, midR, midR, cBr);
+                mb.AddTriangle(tr, tip, br, cTr, midR, cBr);
             }
         }
 
@@ -587,29 +542,17 @@ namespace Fbt.View
             return 4;
         }
 
-        static void StrokeClosed(Painter2D p, Vector2[] pts, int count)
-        {
-            p.BeginPath();
-            p.MoveTo(pts[0]);
-            for (int i = 1; i < count; i++) p.LineTo(pts[i]);
-            p.ClosePath();
-            p.Stroke();
-        }
-
-        void DrawThresholds(Painter2D p, float xMin, float usableW, float yMin, float yMax, float th1, float th2, float th3)
+        void AddThresholds(HudMeshBuilder mb, float xMin, float usableW, float yMin, float yMax, float th1, float th2, float th3)
         {
             float limit = maxValue - 0.01f;
             bool b1 = th1 > 0f && th1 < limit;
             bool b2 = th2 > 0f && th2 < limit;
             bool b3 = th3 > 0f && th3 < limit;
             if (!b1 && !b2 && !b3) return;
-            p.strokeColor = new Color(1f, 0.9f, 0.45f, 0.94f);
-            p.lineWidth = 1.7f;
-            p.BeginPath();
-            if (b1) { float x = xMin + (th1 / maxValue) * usableW; p.MoveTo(new Vector2(x, yMin)); p.LineTo(new Vector2(x, yMax)); }
-            if (b2) { float x = xMin + (th2 / maxValue) * usableW; p.MoveTo(new Vector2(x, yMin)); p.LineTo(new Vector2(x, yMax)); }
-            if (b3) { float x = xMin + (th3 / maxValue) * usableW; p.MoveTo(new Vector2(x, yMin)); p.LineTo(new Vector2(x, yMax)); }
-            p.Stroke();
+            var col = new Color(1f, 0.9f, 0.45f, 0.94f);
+            if (b1) { float x = xMin + (th1 / maxValue) * usableW; mb.AddLine(new Vector2(x, yMin), new Vector2(x, yMax), 1.7f, col); }
+            if (b2) { float x = xMin + (th2 / maxValue) * usableW; mb.AddLine(new Vector2(x, yMin), new Vector2(x, yMax), 1.7f, col); }
+            if (b3) { float x = xMin + (th3 / maxValue) * usableW; mb.AddLine(new Vector2(x, yMin), new Vector2(x, yMax), 1.7f, col); }
         }
 
         internal static void FillSolidRect(MeshGenerationContext ctx, Rect r, Color c)
@@ -631,7 +574,9 @@ namespace Fbt.View
     internal sealed class SealPipsView : VisualElement
     {
         static readonly Color PipGlow = new Color(1f, 0.20f, 0.30f, 0.34f);
+        static readonly Color InnerGemColor = new Color(1f, 0.92f, 0.90f, 0.85f);
 
+        readonly Vector2[] pipPts = new Vector2[4];
         int filled;
         int total = 14;
         bool vertical;
@@ -666,7 +611,8 @@ namespace Fbt.View
             if (rect.width <= 4f || rect.height <= 4f || total <= 0) return;
 
             ref readonly var spec = ref HudStyleEngine.Current;
-            var p = ctx.painter2D;
+            var mb = HudMeshBuilder.Scratch;
+            mb.Clear();
 
             if (vertical)
             {
@@ -686,18 +632,15 @@ namespace Fbt.View
                         Vector2 left = new Vector2(vx, vy + vPipH * 0.5f);
                         if (lit)
                         {
-                            GradientBar.FillSolidRect(ctx, new Rect(vx - 1f, vy - 1f, vPipW + 2f, vPipH + 2f), PipGlow);
-                            ChamferFrame.DrawQuadGradient(ctx, top, right, bot, left, spec.PipTop, spec.PipBottom, spec.PipBottom, spec.PipTop);
+                            mb.AddRectFilled(vx - 1f, vy - 1f, vx + vPipW + 1f, vy + vPipH + 1f, PipGlow);
+                            mb.AddQuad(top, right, bot, left, spec.PipTop, spec.PipBottom, spec.PipBottom, spec.PipTop);
                         }
                         else
                         {
-                            ChamferFrame.DrawQuadGradient(ctx, top, right, bot, left, spec.EmptyTrack, spec.EmptyTrack, spec.EmptyTrack, spec.EmptyTrack);
+                            mb.AddQuad(top, right, bot, left, spec.EmptyTrack, spec.EmptyTrack, spec.EmptyTrack, spec.EmptyTrack);
                         }
-                        p.strokeColor = lit ? spec.PipBorder : HudTheme.LineStrong;
-                        p.lineWidth = 1f;
-                        p.BeginPath();
-                        p.MoveTo(top); p.LineTo(right); p.LineTo(bot); p.LineTo(left); p.ClosePath();
-                        p.Stroke();
+                        pipPts[0] = top; pipPts[1] = right; pipPts[2] = bot; pipPts[3] = left;
+                        mb.AddClosedPolygonOutline(pipPts, 4, 1f, lit ? spec.PipBorder : HudTheme.LineStrong);
                     }
                     else
                     {
@@ -708,20 +651,18 @@ namespace Fbt.View
                         var bl = new Vector2(vx, vy + vPipH);
                         if (lit)
                         {
-                            GradientBar.FillSolidRect(ctx, new Rect(vx - 1f, vy - 1f, vPipW + 2f, vPipH + 2f), PipGlow);
-                            ChamferFrame.DrawQuadGradient(ctx, tl, tr, br, bl, spec.PipTop, spec.PipTop, spec.PipBottom, spec.PipBottom);
+                            mb.AddRectFilled(vx - 1f, vy - 1f, vx + vPipW + 1f, vy + vPipH + 1f, PipGlow);
+                            mb.AddQuad(tl, tr, br, bl, spec.PipTop, spec.PipTop, spec.PipBottom, spec.PipBottom);
                         }
                         else
                         {
-                            ChamferFrame.DrawQuadGradient(ctx, tl, tr, br, bl, spec.EmptyTrack, spec.EmptyTrack, spec.EmptyTrack, spec.EmptyTrack);
+                            mb.AddQuad(tl, tr, br, bl, spec.EmptyTrack, spec.EmptyTrack, spec.EmptyTrack, spec.EmptyTrack);
                         }
-                        p.strokeColor = lit ? spec.PipBorder : HudTheme.LineStrong;
-                        p.lineWidth = 1f;
-                        p.BeginPath();
-                        p.MoveTo(tl); p.LineTo(tr); p.LineTo(br); p.LineTo(bl); p.ClosePath();
-                        p.Stroke();
+                        pipPts[0] = tl; pipPts[1] = tr; pipPts[2] = br; pipPts[3] = bl;
+                        mb.AddClosedPolygonOutline(pipPts, 4, 1f, lit ? spec.PipBorder : HudTheme.LineStrong);
                     }
                 }
+                mb.Flush(ctx);
                 return;
             }
 
@@ -745,20 +686,17 @@ namespace Fbt.View
 
                     if (lit)
                     {
-                        GradientBar.FillSolidRect(ctx, new Rect(x - 1f, y - 1f, pipW + 2f, pipH + 2f), PipGlow);
-                        ChamferFrame.DrawQuadGradient(ctx, top, right, bot, left, spec.PipTop, spec.PipBottom, spec.PipBottom, spec.PipTop);
-                        OrnamentDivider.DrawDiamond(p, new Vector2(x + pipW * 0.5f, y + pipH * 0.5f), Mathf.Min(pipW, pipH) * 0.22f, new Color(1f, 0.92f, 0.90f, 0.85f), fill: true);
+                        mb.AddRectFilled(x - 1f, y - 1f, x + pipW + 1f, y + pipH + 1f, PipGlow);
+                        mb.AddQuad(top, right, bot, left, spec.PipTop, spec.PipBottom, spec.PipBottom, spec.PipTop);
+                        mb.AddDiamond(new Vector2(x + pipW * 0.5f, y + pipH * 0.5f), Mathf.Min(pipW, pipH) * 0.22f, InnerGemColor);
                     }
                     else
                     {
-                        ChamferFrame.DrawQuadGradient(ctx, top, right, bot, left, spec.EmptyTrack, spec.EmptyTrack, spec.EmptyTrack, spec.EmptyTrack);
+                        mb.AddQuad(top, right, bot, left, spec.EmptyTrack, spec.EmptyTrack, spec.EmptyTrack, spec.EmptyTrack);
                     }
 
-                    p.strokeColor = lit ? spec.PipBorder : HudTheme.LineStrong;
-                    p.lineWidth = 1f;
-                    p.BeginPath();
-                    p.MoveTo(top); p.LineTo(right); p.LineTo(bot); p.LineTo(left); p.ClosePath();
-                    p.Stroke();
+                    pipPts[0] = top; pipPts[1] = right; pipPts[2] = bot; pipPts[3] = left;
+                    mb.AddClosedPolygonOutline(pipPts, 4, 1f, lit ? spec.PipBorder : HudTheme.LineStrong);
                 }
                 else
                 {
@@ -770,21 +708,20 @@ namespace Fbt.View
 
                     if (lit)
                     {
-                        GradientBar.FillSolidRect(ctx, new Rect(x - 1f, y - 1f, pipW + 2f, pipH + 2f), PipGlow);
-                        ChamferFrame.DrawQuadGradient(ctx, tl, tr, br, bl, spec.PipTop, spec.PipTop, spec.PipBottom, spec.PipBottom);
+                        mb.AddRectFilled(x - 1f, y - 1f, x + pipW + 1f, y + pipH + 1f, PipGlow);
+                        mb.AddQuad(tl, tr, br, bl, spec.PipTop, spec.PipTop, spec.PipBottom, spec.PipBottom);
                     }
                     else
                     {
-                        ChamferFrame.DrawQuadGradient(ctx, tl, tr, br, bl, spec.EmptyTrack, spec.EmptyTrack, spec.EmptyTrack, spec.EmptyTrack);
+                        mb.AddQuad(tl, tr, br, bl, spec.EmptyTrack, spec.EmptyTrack, spec.EmptyTrack, spec.EmptyTrack);
                     }
 
-                    p.strokeColor = lit ? spec.PipBorder : HudTheme.LineStrong;
-                    p.lineWidth = 1f;
-                    p.BeginPath();
-                    p.MoveTo(tl); p.LineTo(tr); p.LineTo(br); p.LineTo(bl); p.ClosePath();
-                    p.Stroke();
+                    pipPts[0] = tl; pipPts[1] = tr; pipPts[2] = br; pipPts[3] = bl;
+                    mb.AddClosedPolygonOutline(pipPts, 4, 1f, lit ? spec.PipBorder : HudTheme.LineStrong);
                 }
             }
+
+            mb.Flush(ctx);
         }
     }
 }

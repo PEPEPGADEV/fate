@@ -51,15 +51,16 @@ namespace Fbt.View
         }
 
         void AppendProximityIndicators(
+            MapWorld map,
             Simulation world,
             Unit viewer,
             float batReachUnits,
-            bool inArena,
+            string activeZone,
             bool clutterVisible,
             List<HoverOutlineRenderFeature.StatusDrawEntry> statusOut,
             List<HoverOutlineRenderFeature.GroundDecalEntry> decalOut)
         {
-            if (!inArena || world == null || decalOut == null) return;
+            if (world == null || decalOut == null) return;
             EnsurePropIndicatorTextures();
 
             bool showBatIndicators = viewer != null && viewer.IsAlive && batReachUnits > 1f;
@@ -80,6 +81,7 @@ namespace Fbt.View
                 {
                     var slot = slots[i];
                     if (slot == null) continue;
+                    if (!string.Equals(slot.ZoneName, activeZone, StringComparison.Ordinal)) continue;
                     if (slot.IsProceduralClutter && !clutterVisible) continue;
 
                     DynamicMapProp dp = null;
@@ -206,6 +208,7 @@ namespace Fbt.View
             {
                 var dp = dyn[i];
                 if (!dp.IsTemporary || dp.State == DynamicPropState.InFlight || dp.State == DynamicPropState.Broken) continue;
+                if (!IsInShownZone(map, dp.Position, activeZone)) continue;
                 if (!IsPointVisible(world, dp.Position, ownTeam)) continue;
 
                 float gx = dp.Position.X * WorldScale.MetersPerUnit;

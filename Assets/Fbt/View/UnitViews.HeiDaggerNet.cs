@@ -13,20 +13,10 @@ namespace Fbt.View
         const int HeiDaggerNetWireSegs = 8;
         const int HeiDaggerNetPreviewPoints = 6;
         const int HeiDaggerNetMaxFlying = 6;
-        const int HeiDaggerNetLinkDashes = 48;
-        const float HeiDaggerNetLinkDashFrac = 0.55f;
-        const float HeiDaggerNetLinkOverlapMargin = 8f;
-        const float HeiDaggerNetLinkNodeClearance = 18f;
-        const float HeiDaggerNetLinkRibbonY = 0.085f;
-        const float HeiDaggerNetLinkOutlineExtra = 0.044f;
         const int HeiDaggerNetNodeRingSegs = 36;
         const int HeiDaggerNetCursorRingSegs = 40;
         const float HeiDaggerNetHiltHeight = 0.52f;
 
-        static readonly Color HeiDaggerNetIdleRingCol = new Color(1.00f, 0.80f, 0.24f, 0.78f);
-        static readonly Color HeiDaggerNetAimRingCol = new Color(1.00f, 0.84f, 0.30f, 0.88f);
-        static readonly Color HeiDaggerNetInRangeRingCol = new Color(0.24f, 1.00f, 0.58f, 0.96f);
-        static readonly Color HeiDaggerNetOutRangeRingCol = new Color(0.76f, 0.80f, 0.88f, 0.34f);
         static readonly Color HeiDaggerNetNodeRingCol = new Color(0.22f, 0.80f, 1.00f, 0.62f);
         static readonly Color HeiDaggerNetCursorValidCol = new Color(0.24f, 1.00f, 0.60f, 0.95f);
         static readonly Color HeiDaggerNetCursorInvalidCol = new Color(1.00f, 0.34f, 0.24f, 0.95f);
@@ -35,10 +25,15 @@ namespace Fbt.View
 
         struct HeiDaggerWireSlice { public int FirstVert, Rows; }
 
-        struct HeiLinkDash
+        struct HeiDaggerWireCache
         {
-            public float CenterX, CenterZ, C0, S0, C1, S1, Y0, Y1, WidthM;
-            public Color Col;
+            public bool Active;
+            public bool Collapsed;
+            public Vector3 DrawA, DrawB;
+            public float Sag, Twang, TubeRad;
+            public Vector3 BoundsMin, BoundsMax;
+            public float FilWidth;
+            public Color FilColor;
         }
 
         sealed class HeiDaggerNetRig
@@ -58,7 +53,8 @@ namespace Fbt.View
             public Mesh WireTubeMesh;
             public MeshRenderer WireTubeRenderer;
             public Vector3[] WireVerts, WireNormals;
-            public readonly Vector3[] SpineScratch = new Vector3[HeiDaggerNetWireSegs + 1];
+            public readonly Vector3[] WireSpines = new Vector3[HeiDaggerNetMaxPairs * (HeiDaggerNetWireSegs + 1)];
+            public readonly HeiDaggerWireCache[] WireCache = new HeiDaggerWireCache[HeiDaggerNetMaxPairs];
             public HeiDaggerWireSlice[] WireSlices;
             public readonly LineRenderer[] WireFilaments = new LineRenderer[HeiDaggerNetMaxPairs];
             public readonly ElectricQuadSlot[] WireArcsPrimary = new ElectricQuadSlot[HeiDaggerNetMaxPairs];
@@ -66,17 +62,11 @@ namespace Fbt.View
 
             public readonly LineRenderer[] PreviewLines = new LineRenderer[HeiDaggerNetMaxNodes];
             public readonly LineRenderer[] NodeBaseRings = new LineRenderer[HeiDaggerNetMaxNodes];
-            public readonly int[] CachedRingSeqs = new int[HeiDaggerNetMaxNodes], CachedLinkSeqs = new int[HeiDaggerNetMaxNodes];
-            public Mesh LinkPerimeterMesh;
-            public MeshRenderer LinkPerimeterRenderer;
-            public readonly List<Vector3> LinkVerts = new List<Vector3>(HeiDaggerNetMaxNodes * HeiDaggerNetLinkDashes * 8);
-            public readonly List<Color> LinkColors = new List<Color>(HeiDaggerNetMaxNodes * HeiDaggerNetLinkDashes * 8);
-            public readonly List<Vector2> LinkUvs = new List<Vector2>(HeiDaggerNetMaxNodes * HeiDaggerNetLinkDashes * 8);
-            public readonly List<int> LinkTris = new List<int>(HeiDaggerNetMaxNodes * HeiDaggerNetLinkDashes * 12);
-            public readonly HeiLinkDash[] LinkDashScratch = new HeiLinkDash[HeiDaggerNetMaxNodes * HeiDaggerNetLinkDashes];
-            public bool LinkCacheValid, CachedLinkAiming, CachedLinkHasCursor;
-            public int CachedLinkNodeCount, CachedLinkVisMask, CachedLinkConnectMask;
+            public readonly int[] CachedRingSeqs = new int[HeiDaggerNetMaxNodes];
             public LineRenderer CursorRing;
+            public bool CursorRingCacheValid;
+            public Vector3 LastCursorRingPos;
+            public float LastCursorRingRad;
 
             public readonly GameObject[] FlyingRoots = new GameObject[HeiDaggerNetMaxFlying];
             public readonly Transform[] FlyingMeshes = new Transform[HeiDaggerNetMaxFlying];
@@ -118,7 +108,6 @@ namespace Fbt.View
             if (rig == null) return;
             if (rig.Root != null) Destroy(rig.Root);
             DestroyRuntimeObj(ref rig.WireTubeMesh);
-            DestroyRuntimeObj(ref rig.LinkPerimeterMesh);
         }
 
         static void HideHeiDaggerNodeVisuals(HeiDaggerNetRig rig, int i)
@@ -135,20 +124,19 @@ namespace Fbt.View
             HideHeiDaggerHoverRig(unitId);
             if (rig == null) return;
             if (rig.WireTubeRenderer != null) rig.WireTubeRenderer.enabled = false;
-            if (rig.LinkPerimeterRenderer != null) rig.LinkPerimeterRenderer.enabled = false;
-            rig.LinkCacheValid = false;
             for (int i = 0; i < HeiDaggerNetMaxNodes; i++)
             {
                 HideHeiDaggerNodeVisuals(rig, i);
                 if (rig.PreviewLines[i] != null) rig.PreviewLines[i].enabled = false;
                 rig.CachedRingSeqs[i] = 0;
-                rig.CachedLinkSeqs[i] = 0;
                 rig.NodeSeqs[i] = 0;
                 rig.NodeAges[i] = 99f;
             }
             if (rig.CursorRing != null) rig.CursorRing.enabled = false;
+            rig.CursorRingCacheValid = false;
             for (int i = 0; i < HeiDaggerNetMaxPairs; i++)
             {
+                rig.WireCache[i] = default;
                 if (rig.WireFilaments[i] != null) rig.WireFilaments[i].enabled = false;
                 if (rig.WireArcsPrimary[i]?.Renderer != null) rig.WireArcsPrimary[i].Renderer.enabled = false;
                 if (rig.WireArcsSecondary[i]?.Renderer != null) rig.WireArcsSecondary[i].Renderer.enabled = false;
@@ -227,12 +215,6 @@ namespace Fbt.View
             var wireMr = wireGo.GetComponent<MeshRenderer>();
             if (wireMr != null) wireMr.enabled = false;
 
-            var linkMesh = new Mesh { name = $"HeiDaggerLinkPerimeter_{unitId}", hideFlags = HideFlags.DontSave };
-            linkMesh.MarkDynamic();
-            var linkGo = CreateHeiTubeChild(root.transform, "LinkRangePerimeter", linkMesh, GetHeiLineMaterial(false));
-            var linkMr = linkGo.GetComponent<MeshRenderer>();
-            if (linkMr != null) linkMr.enabled = false;
-
             bool hasBaked = hv?.BakedDaggerMesh != null;
             Mesh bladeMesh = hasBaked ? hv.BakedDaggerMesh : GetHeiQSnareDartMesh();
             Material bladeMat = ResolveHeiDaggerNetBladeMaterial(hv, hasBaked);
@@ -246,8 +228,6 @@ namespace Fbt.View
                 WireVerts = verts,
                 WireNormals = norms,
                 WireSlices = slices,
-                LinkPerimeterMesh = linkMesh,
-                LinkPerimeterRenderer = linkMr,
             };
 
             for (int i = 0; i < HeiDaggerNetMaxNodes; i++)
@@ -325,9 +305,13 @@ namespace Fbt.View
 
         static void UpgradeHeiDaggerNetBladeMeshIfReady(HeiDaggerNetRig rig, HeiLoadoutView hv)
         {
-            if (rig.UsingBakedMesh || hv?.BakedDaggerMesh == null) return;
-            rig.UsingBakedMesh = true;
+            if (hv?.BakedDaggerMesh == null) return;
             var mat = ResolveHeiDaggerNetBladeMaterial(hv, hasBaked: true);
+            if (rig.UsingBakedMesh
+                && rig.NodeFilters[0] != null && ReferenceEquals(rig.NodeFilters[0].sharedMesh, hv.BakedDaggerMesh)
+                && rig.NodeRenderers[0] != null && ReferenceEquals(rig.NodeRenderers[0].sharedMaterial, mat))
+                return;
+            rig.UsingBakedMesh = true;
             for (int i = 0; i < HeiDaggerNetMaxNodes; i++)
             {
                 if (rig.NodeFilters[i] != null) rig.NodeFilters[i].sharedMesh = hv.BakedDaggerMesh;
@@ -461,12 +445,12 @@ namespace Fbt.View
             rig.Phase += dt;
 
             bool sameTeam = viewer == null || unit.Team == viewer.Team;
-            var cam = Camera.main;
+            var cam = HudChrome.MainCamera;
             Vector3 camPos = cam != null ? cam.transform.position : WorldScale.ToWorld(unit.Position) + new Vector3(0f, 12f, -10f);
             Quaternion camRot = cam != null ? cam.transform.rotation : Quaternion.Euler(50f, 0f, 0f);
 
             UpdateHeiDaggerNodeAges(rig, net.Daggers, nodeCount, dt);
-            UpdateHeiDaggerNodesAndLinkRings(rig, drawnWorld, net, nodeCount, sameTeam, showOwnGuides, attackAiming, hasCursor, previewSim, camPos, camRot);
+            UpdateHeiDaggerNodes(rig, net, nodeCount, sameTeam, ownHeroUnit && unit.IsAlive && net != null, camPos, camRot);
             UpdateHeiDaggerHoverVisuals(unit.Id, rig, unit, net.Daggers, nodeCount, e != null && e.HiddenByFog);
             UpdateHeiDaggerWires(rig, drawnWorld, unit, net, nodeCount, sameTeam, camPos);
             UpdateHeiDaggerAimPreview(rig, drawnWorld, net, nodeCount, showOwnGuides && attackAiming && hasCursor, previewSim);
@@ -504,10 +488,9 @@ namespace Fbt.View
             }
         }
 
-        void UpdateHeiDaggerNodesAndLinkRings(
-            HeiDaggerNetRig rig, Simulation drawnWorld, HeiDaggerNetwork net, int nodeCount,
-            bool sameTeam, bool showOwnGuides, bool attackAiming, bool hasCursor, System.Numerics.Vector2 previewSim,
-            Vector3 camPos, Quaternion camRot)
+        void UpdateHeiDaggerNodes(
+            HeiDaggerNetRig rig, HeiDaggerNetwork net, int nodeCount,
+            bool sameTeam, bool showOwnDaggerRings, Vector3 camPos, Quaternion camRot)
         {
             var daggers = net.Daggers;
             float nodeDecalDiam = SimRadiusToDecalDiameter(net.NodeRadius);
@@ -539,8 +522,7 @@ namespace Fbt.View
                     continue;
                 }
 
-                // Rich electric-blue ground glow + crisp cyan shock-zone ring at grounded dagger node (110 u).
-                // Airborne/hovering daggers use the dedicated GroundReticle + CountdownArc in UnitViews.HeiDaggerHover.cs.
+                // Soft electric-blue ground glow under grounded dagger node; crisp cyan node ring shown ONLY to the Hei player (no link-range rings).
                 bool airborne = IsDaggerAirborneVisual(in d);
                 float pulse = 0.88f + 0.12f * Mathf.Sin(rig.Phase * 10f + d.Seq * 1.9f);
                 float plantSurge = rig.NodeAges[i] < 0.24f ? (1f - rig.NodeAges[i] / 0.24f) : 0f;
@@ -550,16 +532,16 @@ namespace Fbt.View
                         new Color(0.16f, 0.78f, 1.35f, (0.30f + 0.24f * plantSurge) * pulse * fadeOut), additive: true);
                 }
 
-                if (rig.CachedRingSeqs[i] != d.Seq)
-                {
-                    rig.CachedRingSeqs[i] = d.Seq;
-                    FillTerrainRing(rig.NodeBaseRings[i], groundW, nodeRadMeters, HeiDaggerNetNodeRingSegs);
-                }
-
                 if (rig.NodeBaseRings[i] != null)
                 {
-                    rig.NodeBaseRings[i].enabled = !airborne;
-                    if (!airborne)
+                    bool showNodeRing = showOwnDaggerRings && !airborne;
+                    if (showNodeRing && rig.CachedRingSeqs[i] != d.Seq)
+                    {
+                        rig.CachedRingSeqs[i] = d.Seq;
+                        FillTerrainRing(rig.NodeBaseRings[i], groundW, nodeRadMeters, HeiDaggerNetNodeRingSegs);
+                    }
+                    rig.NodeBaseRings[i].enabled = showNodeRing;
+                    if (showNodeRing)
                     {
                         float wNode = 0.032f + 0.014f * plantSurge;
                         rig.NodeBaseRings[i].startWidth = rig.NodeBaseRings[i].endWidth = wNode;
@@ -574,156 +556,6 @@ namespace Fbt.View
                 UpdateHeiDaggerNodeCorona(rig.NodeCoronas[i], hiltW + Vector3.up * 0.08f,
                     rig.Phase, i, d.Seq, plantSurge, fadeOut, camPos, camRot);
             }
-
-            UpdateHeiDaggerLinkPerimeter(rig, drawnWorld, net, nodeCount, showOwnGuides, attackAiming, hasCursor, previewSim);
-        }
-
-        static void UpdateHeiDaggerLinkPerimeter(
-            HeiDaggerNetRig rig, Simulation drawnWorld, HeiDaggerNetwork net, int nodeCount,
-            bool showOwnGuides, bool attackAiming, bool hasCursor, System.Numerics.Vector2 previewSim)
-        {
-            if (rig.LinkPerimeterMesh == null || rig.LinkPerimeterRenderer == null) return;
-            if (!showOwnGuides || nodeCount <= 0)
-            {
-                rig.LinkPerimeterRenderer.enabled = false;
-                rig.LinkCacheValid = false;
-                return;
-            }
-
-            var daggers = net.Daggers;
-            int visMask = 0, connectMask = 0;
-            bool anyFading = false;
-            bool seqChanged = !rig.LinkCacheValid || rig.CachedLinkNodeCount != nodeCount;
-            for (int i = 0; i < nodeCount; i++)
-            {
-                int bit = 1 << i;
-                if (rig.NodeVisible[i]) visMask |= bit;
-                if (rig.NodeFades[i] < 0.999f) anyFading = true;
-                if (rig.CachedLinkSeqs[i] != daggers[i].Seq) seqChanged = true;
-                if (attackAiming && hasCursor && rig.NodeVisible[i] && net.CanLinkDaggers(drawnWorld, daggers[i].Position, previewSim))
-                    connectMask |= bit;
-            }
-            if (visMask == 0)
-            {
-                rig.LinkPerimeterRenderer.enabled = false;
-                rig.LinkCacheValid = false;
-                return;
-            }
-            if (!seqChanged && !anyFading && rig.CachedLinkVisMask == visMask
-                && rig.CachedLinkConnectMask == connectMask && rig.CachedLinkAiming == attackAiming
-                && rig.CachedLinkHasCursor == hasCursor)
-            {
-                if (!rig.LinkPerimeterRenderer.enabled && rig.LinkTris.Count > 0) rig.LinkPerimeterRenderer.enabled = true;
-                return;
-            }
-
-            rig.LinkCacheValid = true;
-            rig.CachedLinkNodeCount = nodeCount;
-            rig.CachedLinkVisMask = visMask;
-            rig.CachedLinkConnectMask = connectMask;
-            rig.CachedLinkAiming = attackAiming;
-            rig.CachedLinkHasCursor = hasCursor;
-            for (int i = 0; i < HeiDaggerNetMaxNodes; i++) rig.CachedLinkSeqs[i] = i < nodeCount ? daggers[i].Seq : 0;
-
-            var nav = drawnWorld?.Nav != null && drawnWorld.Nav.IsLoaded ? drawnWorld.Nav : null;
-            float linkRange = net.MaxLinkRange;
-            float linkCut = Mathf.Max(0f, linkRange - HeiDaggerNetLinkOverlapMargin);
-            float linkCutSq = linkCut * linkCut;
-            float nodeCut = net.NodeRadius + HeiDaggerNetLinkNodeClearance;
-            float nodeCutSq = nodeCut * nodeCut;
-            float linkRadM = linkRange * WorldScale.MetersPerUnit;
-            float stepRad = Mathf.PI * 2f / HeiDaggerNetLinkDashes;
-            float halfDashRad = stepRad * HeiDaggerNetLinkDashFrac * 0.5f;
-
-            var dashes = rig.LinkDashScratch;
-            int dashCount = 0;
-            for (int i = 0; i < nodeCount; i++)
-            {
-                if (!rig.NodeVisible[i] || rig.NodeFades[i] <= 0.005f) continue;
-
-                Color baseCol;
-                float widthM;
-                if (!attackAiming) { baseCol = HeiDaggerNetIdleRingCol; widthM = 0.095f; }
-                else if (hasCursor)
-                {
-                    bool connects = (connectMask & (1 << i)) != 0;
-                    baseCol = connects ? HeiDaggerNetInRangeRingCol : HeiDaggerNetOutRangeRingCol;
-                    widthM = connects ? 0.115f : 0.068f;
-                }
-                else { baseCol = HeiDaggerNetAimRingCol; widthM = 0.105f; }
-
-                Color dashCol = ScaleAlpha(baseCol, rig.NodeFades[i]);
-                var centerSim = daggers[i].Position;
-                byte zoneI = nav != null ? nav.ZoneId(centerSim.X, centerSim.Y) : (byte)0;
-                Vector3 centerW = rig.NodeGroundWorld[i];
-
-                for (int d = 0; d < HeiDaggerNetLinkDashes && dashCount < dashes.Length; d++)
-                {
-                    float aMid = (d + 0.5f) * stepRad, a0 = aMid - halfDashRad, a1 = aMid + halfDashRad;
-                    float cMid = Mathf.Cos(aMid), sMid = Mathf.Sin(aMid);
-                    float c0 = Mathf.Cos(a0), s0 = Mathf.Sin(a0), c1 = Mathf.Cos(a1), s1 = Mathf.Sin(a1);
-                    var pMid = new System.Numerics.Vector2(centerSim.X + cMid * linkRange, centerSim.Y + sMid * linkRange);
-                    var p0 = new System.Numerics.Vector2(centerSim.X + c0 * linkRange, centerSim.Y + s0 * linkRange);
-                    var p1 = new System.Numerics.Vector2(centerSim.X + c1 * linkRange, centerSim.Y + s1 * linkRange);
-
-                    bool skip = false;
-                    for (int k = 0; k < nodeCount; k++)
-                    {
-                        if (!rig.NodeVisible[k]) continue;
-                        var dk = daggers[k].Position;
-                        if (System.Numerics.Vector2.DistanceSquared(pMid, dk) < nodeCutSq
-                            || System.Numerics.Vector2.DistanceSquared(p0, dk) < nodeCutSq
-                            || System.Numerics.Vector2.DistanceSquared(p1, dk) < nodeCutSq
-                            || (k != i && (nav == null || nav.ZoneId(dk.X, dk.Y) == zoneI)
-                                && System.Numerics.Vector2.DistanceSquared(pMid, dk) < linkCutSq))
-                        {
-                            skip = true;
-                            break;
-                        }
-                    }
-                    if (skip) continue;
-
-                    dashes[dashCount++] = new HeiLinkDash
-                    {
-                        CenterX = centerW.x, CenterZ = centerW.z, C0 = c0, S0 = s0, C1 = c1, S1 = s1,
-                        Y0 = WorldScale.GroundY(centerW.x + c0 * linkRadM, centerW.z + s0 * linkRadM),
-                        Y1 = WorldScale.GroundY(centerW.x + c1 * linkRadM, centerW.z + s1 * linkRadM),
-                        WidthM = widthM, Col = dashCol,
-                    };
-                }
-            }
-
-            var verts = rig.LinkVerts; var cols = rig.LinkColors; var uvs = rig.LinkUvs; var tris = rig.LinkTris;
-            verts.Clear(); cols.Clear(); uvs.Clear(); tris.Clear();
-
-            for (int pass = 0; pass < 2; pass++)
-            {
-                bool outline = pass == 0;
-                float yOff = outline ? (HeiDaggerNetLinkRibbonY - 0.004f) : HeiDaggerNetLinkRibbonY;
-                for (int idx = 0; idx < dashCount; idx++)
-                {
-                    ref readonly var dash = ref dashes[idx];
-                    float halfW = (outline ? dash.WidthM + HeiDaggerNetLinkOutlineExtra : dash.WidthM) * 0.5f;
-                    float rIn = Mathf.Max(0.05f, linkRadM - halfW), rOut = linkRadM + halfW;
-                    Color c = outline ? new Color(0.03f, 0.05f, 0.09f, dash.Col.a * 0.62f) : dash.Col;
-                    float py0 = dash.Y0 + yOff, py1 = dash.Y1 + yOff;
-                    int vb = verts.Count;
-                    verts.Add(new Vector3(dash.CenterX + dash.C0 * rIn, py0, dash.CenterZ + dash.S0 * rIn));
-                    verts.Add(new Vector3(dash.CenterX + dash.C0 * rOut, py0, dash.CenterZ + dash.S0 * rOut));
-                    verts.Add(new Vector3(dash.CenterX + dash.C1 * rIn, py1, dash.CenterZ + dash.S1 * rIn));
-                    verts.Add(new Vector3(dash.CenterX + dash.C1 * rOut, py1, dash.CenterZ + dash.S1 * rOut));
-                    cols.Add(c); cols.Add(c); cols.Add(c); cols.Add(c);
-                    uvs.Add(new Vector2(0.5f, 0.5f)); uvs.Add(new Vector2(0.5f, 0.5f));
-                    uvs.Add(new Vector2(0.5f, 0.5f)); uvs.Add(new Vector2(0.5f, 0.5f));
-                    tris.Add(vb); tris.Add(vb + 2); tris.Add(vb + 1);
-                    tris.Add(vb + 1); tris.Add(vb + 2); tris.Add(vb + 3);
-                }
-            }
-
-            var mesh = rig.LinkPerimeterMesh;
-            mesh.Clear();
-            if (verts.Count > 0) { mesh.SetVertices(verts); mesh.SetColors(cols); mesh.SetUVs(0, uvs); mesh.SetTriangles(tris, 0, calculateBounds: true); }
-            rig.LinkPerimeterRenderer.enabled = verts.Count > 0;
         }
 
         static void UpdateHeiDaggerNodeSpark(
@@ -779,6 +611,9 @@ namespace Fbt.View
             Vector3 collapsePt = nodeCount > 0 ? rig.NodeHiltWorld[0] : WorldScale.ToWorld(unit.Position);
             int pairIdx = 0;
             int activeWires = 0;
+            bool meshDirty = false;
+            const int spinePts = HeiDaggerNetWireSegs + 1;
+            const float posEpsSq = 1e-6f; // 1 mm
 
             for (int i = 0; i < nodeCount; i++)
             {
@@ -791,7 +626,7 @@ namespace Fbt.View
 
                     if (!wireVis)
                     {
-                        DisableHeiDaggerWirePair(rig, pairIdx, collapsePt);
+                        if (DisableHeiDaggerWirePair(rig, pairIdx, collapsePt)) meshDirty = true;
                         continue;
                     }
 
@@ -813,49 +648,107 @@ namespace Fbt.View
                     float surge = linkAge < 0.26f ? (1f - linkAge / 0.26f) : 0f;
                     float tubeRad = (0.0145f + 0.003f * surge) * fade;
 
-                    BuildHeiDaggerWireSlice(rig, pairIdx, drawA, drawB, sag, twang, tubeRad, ref boundsMin, ref boundsMax);
+                    int spineOffset = pairIdx * spinePts;
+                    ref var wc = ref rig.WireCache[pairIdx];
+                    bool geomDirty = !wc.Active
+                        || (drawA - wc.DrawA).sqrMagnitude > posEpsSq
+                        || (drawB - wc.DrawB).sqrMagnitude > posEpsSq
+                        || Mathf.Abs(sag - wc.Sag) > 1e-4f
+                        || Mathf.Abs(twang - wc.Twang) > 1e-4f
+                        || Mathf.Abs(tubeRad - wc.TubeRad) > 1e-5f;
+
+                    if (geomDirty)
+                    {
+                        Vector3 sliceMin = new Vector3(float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity);
+                        Vector3 sliceMax = new Vector3(float.NegativeInfinity, float.NegativeInfinity, float.NegativeInfinity);
+                        BuildHeiDaggerWireSlice(rig, pairIdx, spineOffset, drawA, drawB, sag, twang, tubeRad, ref sliceMin, ref sliceMax);
+                        wc.Active = true;
+                        wc.Collapsed = false;
+                        wc.DrawA = drawA;
+                        wc.DrawB = drawB;
+                        wc.Sag = sag;
+                        wc.Twang = twang;
+                        wc.TubeRad = tubeRad;
+                        wc.BoundsMin = sliceMin;
+                        wc.BoundsMax = sliceMax;
+                        meshDirty = true;
+                    }
+
+                    if (float.IsFinite(wc.BoundsMin.x))
+                    {
+                        boundsMin = Vector3.Min(boundsMin, wc.BoundsMin);
+                        boundsMax = Vector3.Max(boundsMax, wc.BoundsMax);
+                    }
 
                     var fil = rig.WireFilaments[pairIdx];
                     if (fil != null)
                     {
-                        fil.enabled = true;
-                        fil.startWidth = fil.endWidth = 0.011f * fade;
+                        bool wasEnabled = fil.enabled;
+                        if (!wasEnabled) fil.enabled = true;
+                        float filW = 0.011f * fade;
                         var filCol = new Color(0.62f, 0.96f, 1.00f, (0.58f + 0.34f * surge) * fade);
-                        fil.startColor = fil.endColor = filCol;
-                        var spine = rig.SpineScratch;
-                        for (int s = 0; s < spine.Length; s++) fil.SetPosition(s, spine[s]);
+                        if (!wasEnabled || Mathf.Abs(filW - wc.FilWidth) > 1e-4f)
+                        {
+                            fil.startWidth = fil.endWidth = filW;
+                            wc.FilWidth = filW;
+                        }
+                        if (!wasEnabled || Mathf.Abs(filCol.a - wc.FilColor.a) > 0.002f)
+                        {
+                            fil.startColor = fil.endColor = filCol;
+                            wc.FilColor = filCol;
+                        }
+                        if (geomDirty || !wasEnabled)
+                        {
+                            var spines = rig.WireSpines;
+                            for (int s = 0; s < spinePts; s++) fil.SetPosition(s, spines[spineOffset + s]);
+                        }
                     }
 
-                    UpdateHeiDaggerWireArcs(rig, pairIdx, segLen, surge, fade, dA.Seq * 31 + dB.Seq * 17, camPos);
+                    UpdateHeiDaggerWireArcs(rig, pairIdx, spineOffset, segLen, surge, fade, dA.Seq * 31 + dB.Seq * 17, camPos);
                 }
             }
 
             for (; pairIdx < HeiDaggerNetMaxPairs; pairIdx++)
-                DisableHeiDaggerWirePair(rig, pairIdx, collapsePt);
+                if (DisableHeiDaggerWirePair(rig, pairIdx, collapsePt)) meshDirty = true;
 
             if (rig.WireTubeRenderer != null)
             {
                 if (activeWires > 0)
                 {
-                    rig.WireTubeMesh.vertices = rig.WireVerts;
-                    rig.WireTubeMesh.normals = rig.WireNormals;
-                    if (float.IsFinite(boundsMin.x))
-                        rig.WireTubeMesh.bounds = new Bounds((boundsMin + boundsMax) * 0.5f, (boundsMax - boundsMin) + Vector3.one * 0.4f);
-                    rig.WireTubeRenderer.enabled = true;
+                    if (meshDirty)
+                    {
+                        rig.WireTubeMesh.vertices = rig.WireVerts;
+                        rig.WireTubeMesh.normals = rig.WireNormals;
+                        if (float.IsFinite(boundsMin.x))
+                            rig.WireTubeMesh.bounds = new Bounds((boundsMin + boundsMax) * 0.5f, (boundsMax - boundsMin) + Vector3.one * 0.4f);
+                    }
+                    if (!rig.WireTubeRenderer.enabled)
+                        rig.WireTubeRenderer.enabled = true;
                 }
-                else
+                else if (rig.WireTubeRenderer.enabled)
                 {
                     rig.WireTubeRenderer.enabled = false;
                 }
             }
         }
 
-        static void DisableHeiDaggerWirePair(HeiDaggerNetRig rig, int pairIdx, Vector3 collapsePt)
+        static bool DisableHeiDaggerWirePair(HeiDaggerNetRig rig, int pairIdx, Vector3 collapsePt)
         {
-            CollapseHeiDaggerWireSlice(rig, pairIdx, collapsePt);
-            if (rig.WireFilaments[pairIdx] != null) rig.WireFilaments[pairIdx].enabled = false;
-            if (rig.WireArcsPrimary[pairIdx]?.Renderer != null) rig.WireArcsPrimary[pairIdx].Renderer.enabled = false;
-            if (rig.WireArcsSecondary[pairIdx]?.Renderer != null) rig.WireArcsSecondary[pairIdx].Renderer.enabled = false;
+            ref var wc = ref rig.WireCache[pairIdx];
+            bool changed = wc.Active || !wc.Collapsed;
+            if (changed)
+            {
+                CollapseHeiDaggerWireSlice(rig, pairIdx, collapsePt);
+                wc.Active = false;
+                wc.Collapsed = true;
+            }
+            if (rig.WireFilaments[pairIdx] != null && rig.WireFilaments[pairIdx].enabled)
+                rig.WireFilaments[pairIdx].enabled = false;
+            if (rig.WireArcsPrimary[pairIdx]?.Renderer != null && rig.WireArcsPrimary[pairIdx].Renderer.enabled)
+                rig.WireArcsPrimary[pairIdx].Renderer.enabled = false;
+            if (rig.WireArcsSecondary[pairIdx]?.Renderer != null && rig.WireArcsSecondary[pairIdx].Renderer.enabled)
+                rig.WireArcsSecondary[pairIdx].Renderer.enabled = false;
+            return changed;
         }
 
         void UpdateHeiDaggerAimPreview(
@@ -897,9 +790,18 @@ namespace Fbt.View
                 if (showPreview)
                 {
                     bool valid = nodeCount == 0 || connectCount > 0;
-                    rig.CursorRing.enabled = true;
+                    float ringRad = net.NodeRadius * WorldScale.MetersPerUnit;
+                    if (!rig.CursorRing.enabled) rig.CursorRing.enabled = true;
                     rig.CursorRing.startWidth = rig.CursorRing.endWidth = 0.062f;
-                    FillTerrainRing(rig.CursorRing, previewGround, net.NodeRadius * WorldScale.MetersPerUnit, HeiDaggerNetCursorRingSegs);
+                    if (!rig.CursorRingCacheValid
+                        || (previewGround - rig.LastCursorRingPos).sqrMagnitude > 1e-4f
+                        || Mathf.Abs(ringRad - rig.LastCursorRingRad) > 1e-3f)
+                    {
+                        FillTerrainRing(rig.CursorRing, previewGround, ringRad, HeiDaggerNetCursorRingSegs);
+                        rig.LastCursorRingPos = previewGround;
+                        rig.LastCursorRingRad = ringRad;
+                        rig.CursorRingCacheValid = true;
+                    }
                     var col = valid ? HeiDaggerNetCursorValidCol : HeiDaggerNetCursorInvalidCol;
                     rig.CursorRing.startColor = rig.CursorRing.endColor = col;
                     EnqueueHeiDaggerDecal(previewGround, SimRadiusToDecalDiameter(net.NodeRadius) * 0.90f, 2.20f, 0f, heiComboGroundGlowTex,
@@ -908,6 +810,7 @@ namespace Fbt.View
                 else
                 {
                     rig.CursorRing.enabled = false;
+                    rig.CursorRingCacheValid = false;
                 }
             }
         }
@@ -1014,16 +917,18 @@ namespace Fbt.View
         }
 
         static void BuildHeiDaggerWireSlice(
-            HeiDaggerNetRig rig, int sliceIdx, Vector3 from, Vector3 to, float sag, float twangAmp, float radius,
+            HeiDaggerNetRig rig, int sliceIdx, int spineOffset, Vector3 from, Vector3 to, float sag, float twangAmp, float radius,
             ref Vector3 boundsMin, ref Vector3 boundsMax)
         {
             var sl = rig.WireSlices[sliceIdx];
             int rows = sl.Rows;
+            var spines = rig.WireSpines;
             Vector3 seg = to - from;
             float len = seg.magnitude;
             if (len < 1e-4f || radius <= 1e-5f)
             {
                 CollapseHeiDaggerWireSlice(rig, sliceIdx, from);
+                for (int r = 0; r < rows; r++) spines[spineOffset + r] = from;
                 return;
             }
 
@@ -1033,7 +938,6 @@ namespace Fbt.View
             else perpA.Normalize();
             Vector3 perpB = Vector3.Cross(dir, perpA).normalized;
 
-            var spine = rig.SpineScratch;
             for (int r = 0; r < rows; r++)
             {
                 float u = (float)r / (rows - 1);
@@ -1042,7 +946,7 @@ namespace Fbt.View
                 p.y -= sag * env;
                 if (Mathf.Abs(twangAmp) > 1e-4f)
                     p += (perpA * 0.72f + perpB * 0.69f) * (twangAmp * env);
-                spine[r] = p;
+                spines[spineOffset + r] = p;
             }
 
             int ringVerts = HeiDaggerNetTubeSides + 1;
@@ -1050,9 +954,9 @@ namespace Fbt.View
             var norms = rig.WireNormals;
             for (int r = 0; r < rows; r++)
             {
-                Vector3 tan = r == 0 ? spine[1] - spine[0]
-                    : r == rows - 1 ? spine[r] - spine[r - 1]
-                    : spine[r + 1] - spine[r - 1];
+                Vector3 tan = r == 0 ? spines[spineOffset + 1] - spines[spineOffset]
+                    : r == rows - 1 ? spines[spineOffset + r] - spines[spineOffset + r - 1]
+                    : spines[spineOffset + r + 1] - spines[spineOffset + r - 1];
                 if (tan.sqrMagnitude < 1e-6f) tan = dir;
                 else tan.Normalize();
 
@@ -1061,7 +965,7 @@ namespace Fbt.View
                 else nA.Normalize();
                 Vector3 nB = Vector3.Cross(tan, nA).normalized;
 
-                Vector3 center = spine[r];
+                Vector3 center = spines[spineOffset + r];
                 int baseIdx = sl.FirstVert + r * ringVerts;
                 for (int s = 0; s < ringVerts; s++)
                 {
@@ -1076,8 +980,15 @@ namespace Fbt.View
             }
         }
 
+        static Vector3 SampleWireSpineSlice(Vector3[] spines, int offset, int count, float t)
+        {
+            float f = Mathf.Clamp01(t) * (count - 1);
+            int i0 = Mathf.Min((int)f, count - 2);
+            return Vector3.LerpUnclamped(spines[offset + i0], spines[offset + i0 + 1], f - i0);
+        }
+
         static void UpdateHeiDaggerWireArcs(
-            HeiDaggerNetRig rig, int pairIdx, float segLen, float surge, float fade, int seed, Vector3 camPos)
+            HeiDaggerNetRig rig, int pairIdx, int spineOffset, float segLen, float surge, float fade, int seed, Vector3 camPos)
         {
             var primary = rig.WireArcsPrimary[pairIdx];
             var secondary = rig.WireArcsSecondary[pairIdx];
@@ -1089,11 +1000,12 @@ namespace Fbt.View
                 return;
             }
 
-            var spine = rig.SpineScratch;
+            var spines = rig.WireSpines;
+            const int spineLen = HeiDaggerNetWireSegs + 1;
             int tick = Mathf.FloorToInt(rig.Phase * 28f) + seed;
             if (surge > 0.03f)
             {
-                PlaceElectricRibbon(primary, spine[0], spine[spine.Length - 1],
+                PlaceElectricRibbon(primary, spines[spineOffset], spines[spineOffset + spineLen - 1],
                     Mathf.Lerp(0.36f, 0.56f, surge) * fade, camPos, pullTowardCam: 0.11f, lengthPad: 1.16f);
                 ApplyElectricBlock(primary, 2f, 4f, (tick * 3) & 7, (tick & 1) != 0,
                     (1.15f + 1.10f * surge) * fade, HeiElecBoltOuter, HeiElecBoltCore);
@@ -1107,7 +1019,7 @@ namespace Fbt.View
             if (headA - tailA > 0.06f)
             {
                 float env = 0.55f + 0.45f * Mathf.Sin(cycleA * Mathf.PI);
-                PlaceElectricRibbon(primary, SampleSpine(spine, tailA), SampleSpine(spine, headA),
+                PlaceElectricRibbon(primary, SampleWireSpineSlice(spines, spineOffset, spineLen, tailA), SampleWireSpineSlice(spines, spineOffset, spineLen, headA),
                     0.34f * fade, camPos, pullTowardCam: 0.10f, lengthPad: 1.18f);
                 ApplyElectricBlock(primary, 2f, 4f, (tick * 3 + pairIdx) & 7, (tick & 1) != 0,
                     1.05f * env * fade, HeiElecArcOuter, HeiElecArcCore);
@@ -1123,7 +1035,7 @@ namespace Fbt.View
                 if (headB - tailB > 0.06f)
                 {
                     float envB = 0.45f + 0.55f * Mathf.Sin(cycleB * Mathf.PI);
-                    PlaceElectricRibbon(secondary, SampleSpine(spine, tailB), SampleSpine(spine, headB),
+                    PlaceElectricRibbon(secondary, SampleWireSpineSlice(spines, spineOffset, spineLen, tailB), SampleWireSpineSlice(spines, spineOffset, spineLen, headB),
                         0.28f * fade, camPos, pullTowardCam: 0.10f, lengthPad: 1.18f);
                     ApplyElectricBlock(secondary, 2f, 4f, (tick * 5 + 2 + pairIdx) & 7, (tick & 1) == 0,
                         0.88f * envB * fade, HeiElecArcOuter, HeiElecArcCore);

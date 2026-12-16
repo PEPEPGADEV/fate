@@ -229,7 +229,7 @@ namespace Fbt.Core.Tests
             float baseSpd = v.MoveSpeed;
 
             // Activate Shin without talents: +10% DR, +50 MS, 0 Mang AGI.
-            sim.ApplyDamage(v, enemy, 1000f);
+            sim.ApplyDamage(v, enemy, 1500f);
             Assert.AreEqual(0.10f, v.IncomingDamageReduction, 1e-4f);
             Assert.AreEqual(baseSpd + 50f, v.CurrentMoveSpeed, 1e-3f);
             Assert.AreEqual(baseAgi, v.Agility, 1e-3f);
@@ -244,7 +244,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(baseAgi + 10f, v.Agility, 1e-3f);
 
             // Drain Shin to 0 -> Dual Mang (2 stacks): +20 AGI, Shin DR/MS gone.
-            sim.ApplyDamage(enemy, v, 1300f); // 20% DR -> 1040 taken -> empties 1000 Shin
+            sim.ApplyDamage(enemy, v, 1900f); // 20% DR -> 1520 taken -> empties 1500 Shin
             Assert.AreEqual(VespaShinPhase.DualMang, VespaD.Of(v).ShinPhase);
             Assert.AreEqual(baseAgi + 20f, v.Agility, 1e-3f);
             Assert.AreEqual(0f, v.IncomingDamageReduction, 1e-4f);
@@ -318,8 +318,8 @@ namespace Fbt.Core.Tests
             var d = VespaD.Of(v);
             Unlock(v, VespaTalents.ProtectionOfHeart);
 
-            // Fill Shin to 1000 -> Shin activates with 20% MaxHealth = 400 all-damage barrier!
-            sim.ApplyDamage(v, enemy, 1000f);
+            // Fill Shin to 1500 -> Shin activates with 20% MaxHealth = 400 all-damage barrier!
+            sim.ApplyDamage(v, enemy, 1500f);
             Assert.AreEqual(VespaShinPhase.ShinActive, d.ShinPhase);
             Assert.AreEqual(400f, v.Barrier, 1e-2f);
             Assert.AreEqual(400f, v.MaxBarrier, 1e-2f);
@@ -330,7 +330,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(270f, taken1, 1e-2f);
             Assert.AreEqual(hpBefore, v.Health, 1e-2f, "Barrier must absorb all damage before HP");
             Assert.AreEqual(130f, v.Barrier, 1e-2f);
-            Assert.AreEqual(730f, d.ShinCharge, 1e-2f, "Damage absorbed by barrier still drains Shin bar");
+            Assert.AreEqual(1230f, d.ShinCharge, 1e-2f, "Damage absorbed by barrier still drains Shin bar");
 
             // Snapshot round-trip preserves partial barrier cleanly.
             var bytes = Snapshot(sim);
@@ -348,7 +348,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0f, v.Barrier, 1e-2f, "Re-unlocking during the same Shin cycle must NOT refill barrier");
 
             // Fully drain Shin bar -> DualMang -> wait 8s out of combat -> Shin activates fresh with new 400 barrier!
-            sim.ApplyDamage(enemy, v, 900f); // 810 post-DR -> empties remaining 730 Shin
+            sim.ApplyDamage(enemy, v, 1400f); // 1260 post-DR -> empties remaining 1230 Shin
             Assert.AreEqual(VespaShinPhase.DualMang, d.ShinPhase);
             Assert.AreEqual(0f, v.Barrier, 1e-2f);
 
@@ -411,8 +411,8 @@ namespace Fbt.Core.Tests
             var enemy = SpawnIkki(1, 250f, 0f, mr: 0f);
             Unlock(v, VespaTalents.Hwando);
 
-            // Case 1: Already stunned when damage fills Shin to 1000 -> stun immediately cleansed!
-            sim.ApplyDamage(enemy, v, 900f);
+            // Case 1: Already stunned when damage fills Shin to 1500 -> stun immediately cleansed!
+            sim.ApplyDamage(enemy, v, 1400f);
             sim.ApplyModifier<StunModifier>(v, enemy, 2.0f);
             Assert.IsTrue(v.IsStunned);
             sim.ApplyDamage(enemy, v, 150f);
@@ -421,7 +421,7 @@ namespace Fbt.Core.Tests
 
             // Case 2: Same-tick damage + stun (like Pig Brick / Ikki Q) that activates Shin -> stun blocked!
             sim.RestoreTrainingUnits();
-            sim.ApplyDamage(enemy, v, 950f);
+            sim.ApplyDamage(enemy, v, 1450f);
             sim.ApplyDamage(enemy, v, 100f); // activates Shin on current tick
             Assert.AreEqual(VespaShinPhase.ShinActive, VespaD.Of(v).ShinPhase);
             sim.ApplyModifier<StunModifier>(v, enemy, 1.5f); // same-tick stun from the triggering attack
@@ -434,7 +434,7 @@ namespace Fbt.Core.Tests
 
             // Case 3: Strong unpurgable combo hold (VespaComboHoldModifier) is NOT cleansed by Hwando!
             sim.RestoreTrainingUnits();
-            sim.ApplyDamage(enemy, v, 900f);
+            sim.ApplyDamage(enemy, v, 1400f);
             v.modifiers.Add(new VespaComboHoldModifier { Parent = v, Caster = enemy, SourceUnitId = enemy.Id, Remaining = 3f });
             Assert.IsTrue(v.IsStunned);
             sim.ApplyDamage(enemy, v, 150f);
@@ -601,13 +601,13 @@ namespace Fbt.Core.Tests
             Unlock(v, VespaTalents.Hwando);
             var heavy = sim.Spawn(1, new Vector2(180f, 0f), 2000f, 300f, Loadouts.Proto);
             var ld = (LinearDash)heavy.Abilities[0];
-            ld.Damage = 900f;
+            ld.Damage = 1400f;
             var dp = DashParams.Default(80f);
             dp.Level = 1;
             sim.StartDash(heavy, ld, new Vector2(-150f, 0f), 1200f, dp);
             Run(0.25);
-            Assert.AreEqual(VespaShinPhase.ShinActive, d.ShinPhase, "Blocked damage reaching 1000 must activate Shin");
-            Assert.AreEqual(1000f, d.ShinCharge, 1e-3f);
+            Assert.AreEqual(VespaShinPhase.ShinActive, d.ShinPhase, "Blocked damage reaching 1500 must activate Shin");
+            Assert.AreEqual(1500f, d.ShinCharge, 1e-3f);
             Assert.AreEqual(2, guard.EffectiveDefenseLevel(v), "Shin must upgrade T shield to LVL 2");
             Assert.AreEqual(2, v.Modifiers.OfType<DefenseModifier>().First(m => !m.Persistent).Level, "Active T DefenseModifier must upgrade to LVL 2 immediately when Shin activates");
 
@@ -621,7 +621,7 @@ namespace Fbt.Core.Tests
             Run(0.25);
             Assert.AreEqual(DashEnd.Blocked, lvl2.LastDashEnd, "Shin-upgraded T shield must block LVL 2 attacks");
             Assert.AreEqual(VespaShinPhase.ShinActive, d.ShinPhase);
-            Assert.AreEqual(1000f, d.ShinCharge, 1e-3f, "Blocked damage must NOT drain active Shin");
+            Assert.AreEqual(1500f, d.ShinCharge, 1e-3f, "Blocked damage must NOT drain active Shin");
 
             // 5. Snapshot round-trip preserves active VespaGuard stance and ParryKind.ReflectProjectiles cleanly.
             byte[] snap;
@@ -983,8 +983,8 @@ namespace Fbt.Core.Tests
             enemyPreTremor.modifiers.RemoveAll(m => m is VespaBleedModifier);
             Assert.AreEqual(4, TremorModifier.Of(enemyPreTremor)?.Stacks);
 
-            // Activate Shin (1000 charge -> ShinActive + 1 Mang + 400 barrier + 20% DR + 80 MS + +10 AGI + +1 shield LVL).
-            sim.ApplyDamage(v, enemy, 1000f);
+            // Activate Shin (1500 charge -> ShinActive + 1 Mang + 400 barrier + 20% DR + 80 MS + +10 AGI + +1 shield LVL).
+            sim.ApplyDamage(v, enemy, 1500f);
             Assert.AreEqual(VespaShinPhase.ShinActive, d.ShinPhase);
             Assert.AreEqual(baseAgi + 10f, v.Agility, 1e-3f);
             Assert.AreEqual(1, v.Abilities[0].EffectiveCombatLevel(v));
@@ -1032,13 +1032,13 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(200f, takenBroken, 1e-2f, "No Shin DR during Break");
             Assert.AreEqual(hpBeforeHit - 200f, v.Health, 1e-2f, "Shin barrier must NOT absorb damage during Break");
             Assert.AreEqual(400f, ShinModifier.Of(v).Barrier, 1e-2f, "Stored Shin barrier remains intact while Break pauses it");
-            Assert.AreEqual(1000f, d.ShinCharge, 1e-2f, "Shin bar does not drain while Broken");
+            Assert.AreEqual(1500f, d.ShinCharge, 1e-2f, "Shin bar does not drain while Broken");
 
             // 5. Hwando Shin lifesteal blocked during Break.
             float hpBeforeDeal = v.Health;
             sim.ApplyDamage(v, enemy, 300f);
             Assert.AreEqual(hpBeforeDeal, v.Health, 1e-2f, "Break blocks Hwando Shin lifesteal");
-            Assert.AreEqual(1000f, d.ShinCharge, 1e-2f);
+            Assert.AreEqual(1500f, d.ShinCharge, 1e-2f);
 
             // 6. Bleed & Tremor application blocked during Break.
             VespaD.ApplyTremor(sim, v, enemy, 3);
@@ -1066,7 +1066,7 @@ namespace Fbt.Core.Tests
 
             // 9. Break blocks DualMang OOC Shin recovery while active, then allows it after Break expires.
             sim.Heal(v, 3000f);
-            sim.ApplyDamage(enemy, v, 1500f); // 1200 post-DR -> drains 400 barrier + 1000 Shin -> DualMang
+            sim.ApplyDamage(enemy, v, 1950f); // 1560 post-DR -> drains 400 barrier + 1500 Shin -> DualMang
             Assert.AreEqual(VespaShinPhase.DualMang, d.ShinPhase);
             Run(7.8);
             Assert.AreEqual(VespaShinPhase.DualMang, d.ShinPhase);

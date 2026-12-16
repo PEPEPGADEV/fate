@@ -1145,7 +1145,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(BrunoQPhase.Extending, q.Phase);
 
             Assert.IsFalse(w.CanCast(sim, bruno), "W must be blocked while Q hook is active");
-            Assert.IsFalse(e.CanCast(sim, bruno), "E must be blocked while Q hook is active");
+            Assert.IsTrue(e.CanCast(sim, bruno), "E (Bruno's own body skill) must remain usable while Stand Q hook is active");
             Assert.IsFalse(d.CanCast(sim, bruno), "F must be blocked while Q hook is active");
             Assert.IsFalse(r.CanCast(sim, bruno), "R must be blocked while Q hook is active");
             Assert.IsFalse(g.CanCast(sim, bruno), "G must be blocked while Q hook is active");

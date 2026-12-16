@@ -21,7 +21,7 @@ namespace Fbt.View
                         Kind = HudBuffKind.Debuff,
                         Icon = AbilityVisual.HeiQIcon,
                         Glyph = "ТРОС",
-                        Badge = tether.ShockTicksRemaining > 0 ? $"×{tether.ShockTicksRemaining}" : "ТРОС",
+                        Badge = tether.ShockTicksRemaining > 0 ? FormatTimes(tether.ShockTicksRemaining) : "ТРОС",
                         Remaining = tether.Remaining,
                         Fraction = tether.TotalDuration > 0f ? Mathf.Clamp01(tether.Remaining / tether.TotalDuration) : -1f,
                         Title = "Стальной трос",
@@ -39,7 +39,7 @@ namespace Fbt.View
                         Kind = HudBuffKind.Ready,
                         Icon = AbilityVisual.HeiEIcon,
                         Glyph = "ВЫПАД",
-                        Badge = $"{ambush.Radius:0}",
+                        Badge = FormatInt(Mathf.RoundToInt(ambush.Radius)),
                         Remaining = ambush.Remaining,
                         Fraction = ambush.TotalDuration > 0f ? Mathf.Clamp01(ambush.Remaining / ambush.TotalDuration) : -1f,
                         Title = "Удар из тени",
@@ -57,7 +57,7 @@ namespace Fbt.View
                         Kind = HudBuffKind.Buff,
                         Icon = AbilityVisual.HeiDActiveIcon,
                         Glyph = "ХАМЕЛ",
-                        Badge = $"+{Mathf.RoundToInt(fakeDeath.BonusMoveSpeedPercent)}%",
+                        Badge = FormatPlusPct(Mathf.RoundToInt(fakeDeath.BonusMoveSpeedPercent)),
                         Remaining = fakeDeath.Remaining,
                         Fraction = fakeDeath.TotalDuration > 0f ? Mathf.Clamp01(fakeDeath.Remaining / fakeDeath.TotalDuration) : -1f,
                         Title = "Хамелеон",
@@ -75,7 +75,7 @@ namespace Fbt.View
                         Kind = HudBuffKind.Debuff,
                         Icon = AbilityVisual.HeiRIcon,
                         Glyph = "ШКВАЛ",
-                        Badge = $"-{Mathf.RoundToInt(rSlow.SlowPercent)}%",
+                        Badge = FormatMinusPct(Mathf.RoundToInt(rSlow.SlowPercent)),
                         Remaining = rSlow.Remaining,
                         Fraction = rSlow.TotalDuration > 0f ? Mathf.Clamp01(rSlow.Remaining / rSlow.TotalDuration) : -1f,
                         Title = "Замедление шквала",
@@ -93,7 +93,7 @@ namespace Fbt.View
                         Kind = HudBuffKind.Debuff,
                         Icon = AbilityVisual.HeiFIcon,
                         Glyph = "СЕТЬ",
-                        Badge = $"{web.Remaining:0.0}с",
+                        Badge = FormatTenthsSec(web.Remaining),
                         Remaining = web.Remaining,
                         Fraction = web.TotalDuration > 0f ? Mathf.Clamp01(web.Remaining / web.TotalDuration) : -1f,
                         Title = "Стальная паутина",
@@ -111,7 +111,7 @@ namespace Fbt.View
                         Kind = HudBuffKind.Debuff,
                         Icon = AbilityVisual.HeiGIcon,
                         Glyph = "НОЧЬ",
-                        Badge = $"{blackout.VisionCap:0}",
+                        Badge = FormatInt(Mathf.RoundToInt(blackout.VisionCap)),
                         Remaining = 0f,
                         Fraction = -1f,
                         Title = "Ночь Чёрного Жнеца",
@@ -125,7 +125,7 @@ namespace Fbt.View
                 {
                     bool electricSurge = haste.SourceKind == HeiShadowExitHasteModifier.SourceElectricSurge;
                     int speed = Mathf.RoundToInt(haste.SpeedAbsolute);
-                    string badge = $"{speed}";
+                    string badge = FormatInt(speed);
                     results.Add(new HudBuffInfo
                     {
                         Key = electricSurge ? "hei-electric-surge" : "hei-shadow-exit-haste",
@@ -170,7 +170,7 @@ namespace Fbt.View
                         Key = "hei-dagger-wire-slow",
                         Kind = HudBuffKind.Debuff,
                         Glyph = "ТОК",
-                        Badge = $"-{pct}%",
+                        Badge = FormatMinusPct(pct),
                         Remaining = wireSlow.Remaining,
                         Fraction = wireSlow.TotalDuration > 0f ? Mathf.Clamp01(wireSlow.Remaining / wireSlow.TotalDuration) : -1f,
                         Title = "Электросеть клинков",
@@ -189,7 +189,7 @@ namespace Fbt.View
                         Kind = HudBuffKind.Debuff,
                         Icon = AbilityVisual.HeiGIcon,
                         Glyph = "РАЗРЯД",
-                        Badge = $"-{pct}%",
+                        Badge = FormatMinusPct(pct),
                         Remaining = propSlow.Remaining,
                         Fraction = propSlow.TotalDuration > 0f ? Mathf.Clamp01(propSlow.Remaining / propSlow.TotalDuration) : -1f,
                         Title = "Разряд ночи",
@@ -202,7 +202,7 @@ namespace Fbt.View
                 case HeiRMarkModifier rMark:
                 {
                     float pct = rMark.VisionReductionPercent;
-                    string badge = pct > 0.05f ? $"-{pct:0.#}%" : "МЕТКА";
+                    string badge = pct > 0.05f ? FormatMinusOneDecimalPct(pct) : "МЕТКА";
                     results.Add(new HudBuffInfo
                     {
                         Key = "hei-r-mark",
@@ -247,7 +247,7 @@ namespace Fbt.View
                     Key = "hei-dagger-charges",
                     Kind = net.Charges > 0 ? HudBuffKind.Ready : HudBuffKind.Buff,
                     Glyph = "КИНЖ",
-                    Badge = $"{net.Charges}/{maxCharges}",
+                    Badge = FormatStackRatio(net.Charges, maxCharges),
                     Remaining = restoring ? net.ChargeRestoreRemaining : 0f,
                     Fraction = restoring ? Mathf.Clamp01(1f - net.ChargeRestoreRemaining / restoreTime) : 1f,
                     Title = "Заряды кинжалов",

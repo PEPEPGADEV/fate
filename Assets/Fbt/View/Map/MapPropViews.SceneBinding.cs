@@ -16,9 +16,19 @@ namespace Fbt.View
             boundPropCount = count;
             slots = new PropSlot[count];
             for (int i = 0; i < count; i++)
-                slots[i] = new PropSlot { Def = navProps[i], ShownMode = 0 };
+                slots[i] = new PropSlot
+                {
+                    Def = navProps[i],
+                    ShownMode = 0,
+                    ZoneName = ResolvePropZoneName(map, navProps[i].Position),
+                };
 
             rootGo = new GameObject("MapPropViews_Runtime") { hideFlags = HideFlags.DontSave };
+            arenaRootGo = new GameObject("ArenaProps") { hideFlags = HideFlags.DontSave };
+            arenaRootGo.transform.SetParent(rootGo.transform, false);
+            duelRootGo = new GameObject("DuelProps") { hideFlags = HideFlags.DontSave };
+            duelRootGo.transform.SetParent(rootGo.transform, false);
+            duelRootGo.SetActive(false);
 
             // Collect night lights across StreetLamps & CityDress for lamp pairing.
             var nightLights = new List<MapNightLight>(96);
@@ -125,7 +135,29 @@ namespace Fbt.View
             // 5. Arena trees (lazy chunk unlock on kick/highlight).
             BindArenaTrees(map);
 
-            // 6. Spawn procedural 3D proxies for all remaining unbound slots (non-blocking urban clutter!).
+            // 5b. Duel Arena interactive benches & forged-iron lantern posts under ZonesExtra/duel
+            // (activeSelf check because ZonesExtra/duel starts inactive during normal rounds).
+            var duelRoot = map.ZonesExtra != null ? map.ZonesExtra.Find(MapWorld.DuelZone) : null;
+            if (duelRoot != null)
+            {
+                foreach (var mf in duelRoot.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    if (mf.sharedMesh == null || !mf.gameObject.activeSelf) continue;
+                    string nm = mf.gameObject.name;
+                    if (nm == "m_duel_prop_benches")
+                        SplitAndBindCombinedMesh(mf, MapPropKind.Bench, clusterDistMeters: 0.25f, minVerts: 12, nightLights: null, zoneName: MapWorld.DuelZone);
+                    else if (nm == "m_duel_prop_lamps")
+                        SplitAndBindCombinedMesh(mf, MapPropKind.StreetLamp, clusterDistMeters: 0.30f, minVerts: 12, nightLights: null, zoneName: MapWorld.DuelZone);
+                }
+                foreach (var mf in duelRoot.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    if (mf.sharedMesh == null || !mf.gameObject.activeSelf) continue;
+                    if (mf.gameObject.name == "m_duel_prop_lamp_glows")
+                        SplitAndAttachLampGlows(mf, clusterDistMeters: 0.35f, maxMatchDistMeters: 1.8f, zoneName: MapWorld.DuelZone);
+                }
+            }
+
+            // 6. Spawn procedural 3D proxies for all remaining unbound slots (non-blocking urban/cavern clutter!).
             for (int i = 0; i < slots.Length; i++)
             {
                 var slot = slots[i];
@@ -141,7 +173,7 @@ namespace Fbt.View
                 var rot = Quaternion.Euler(0f, slot.Def.YawRad * Mathf.Rad2Deg, 0f);
 
                 var go = new GameObject($"Clutter_{slot.Def.Kind}_{slot.Def.Id}") { hideFlags = HideFlags.DontSave };
-                go.transform.SetParent(rootGo.transform, false);
+                go.transform.SetParent(GetZoneRootTransform(slot.ZoneName), false);
                 go.transform.SetPositionAndRotation(pos, rot);
                 go.AddComponent<MeshFilter>().sharedMesh = tmpl.Mesh;
                 var mr = go.AddComponent<MeshRenderer>();
@@ -165,13 +197,25 @@ namespace Fbt.View
         {
             if (map.Trees == null) return;
 
+            var shadowProxies = new Dictionary<string, MeshRenderer>(StringComparer.Ordinal);
+            foreach (var mf in map.Trees.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (!mf.gameObject.activeInHierarchy) continue;
+                string nm = mf.gameObject.name;
+                if (!nm.StartsWith("ArenaTrees_ShadowProxy_c", StringComparison.Ordinal)) continue;
+                var mr = mf.GetComponent<MeshRenderer>();
+                if (mr == null || !mr.enabled) continue;
+                shadowProxies[nm.Substring("ArenaTrees_ShadowProxy_".Length)] = mr;
+            }
+
             foreach (var mf in map.Trees.GetComponentsInChildren<MeshFilter>(true))
             {
                 if (!mf.gameObject.activeInHierarchy || !mf.gameObject.name.StartsWith("ArenaTrees_c", StringComparison.Ordinal))
                     continue;
                 var mr = mf.GetComponent<MeshRenderer>();
                 if (mr == null || !mr.enabled) continue;
-                treeChunks.Add(new TreeChunkGroup { ChunkRenderer = mr, WorldBounds = mr.bounds });
+                shadowProxies.TryGetValue(mf.gameObject.name.Substring("ArenaTrees_".Length), out var proxyMr);
+                treeChunks.Add(new TreeChunkGroup { ChunkRenderer = mr, ShadowProxyRenderer = proxyMr, WorldBounds = mr.bounds });
             }
 
             var allTrees = map.Trees.GetComponentsInChildren<FuyukiTreeInstance>(false);
@@ -235,6 +279,11 @@ namespace Fbt.View
             {
                 chunk.ChunkRenderer.enabled = false;
                 disabledOriginals.Add(chunk.ChunkRenderer);
+            }
+            if (chunk.ShadowProxyRenderer != null && chunk.ShadowProxyRenderer.enabled)
+            {
+                chunk.ShadowProxyRenderer.enabled = false;
+                disabledOriginals.Add(chunk.ShadowProxyRenderer);
             }
             for (int i = 0; i < chunk.TreeRenderers.Count; i++)
             {
@@ -300,7 +349,7 @@ namespace Fbt.View
             }
         }
 
-        void SplitAndBindCombinedMesh(MeshFilter mf, MapPropKind kind, float clusterDistMeters, int minVerts, List<MapNightLight> nightLights)
+        void SplitAndBindCombinedMesh(MeshFilter mf, MapPropKind kind, float clusterDistMeters, int minVerts, List<MapNightLight> nightLights, string zoneName = MapWorld.ArenaZone)
         {
             var mesh = mf.sharedMesh;
             var mr = mf.GetComponent<MeshRenderer>();
@@ -340,7 +389,7 @@ namespace Fbt.View
 
                 var proxyGo = new GameObject($"Prop_{kind}_{c}") { hideFlags = HideFlags.DontSave };
                 proxyGo.layer = mf.gameObject.layer;
-                proxyGo.transform.SetParent(rootGo.transform, false);
+                proxyGo.transform.SetParent(GetZoneRootTransform(zoneName), false);
                 proxyGo.transform.SetPositionAndRotation(pivot, Quaternion.identity);
                 proxyGo.AddComponent<MeshFilter>().sharedMesh = subMesh;
                 var pmr = proxyGo.AddComponent<MeshRenderer>();
@@ -372,7 +421,7 @@ namespace Fbt.View
             }
         }
 
-        void SplitAndAttachLampGlows(MeshFilter mf, float clusterDistMeters, float maxMatchDistMeters)
+        void SplitAndAttachLampGlows(MeshFilter mf, float clusterDistMeters, float maxMatchDistMeters, string zoneName = MapWorld.ArenaZone)
         {
             var mesh = mf.sharedMesh;
             var mr = mf.GetComponent<MeshRenderer>();
@@ -408,7 +457,7 @@ namespace Fbt.View
 
                 var proxyGo = new GameObject($"LampGlow_{c}") { hideFlags = HideFlags.DontSave };
                 proxyGo.layer = mf.gameObject.layer;
-                proxyGo.transform.SetParent(rootGo.transform, false);
+                proxyGo.transform.SetParent(GetZoneRootTransform(zoneName), false);
                 proxyGo.transform.SetPositionAndRotation(pivot, Quaternion.identity);
                 proxyGo.AddComponent<MeshFilter>().sharedMesh = subMesh;
                 var pmr = proxyGo.AddComponent<MeshRenderer>();

@@ -93,7 +93,7 @@ namespace Fbt.View
                 .Summary("Защитная стойка с последующим рывком вперёд до первого врага. По завершении рывка или при столкновении выполняет завершающий взмах перед собой.")
                 .Stat("Урон", DescriptionBlocks.Damage(AgiDmg(u, mult), $"{DescriptionBlocks.Num(mult, "0.###")} × ЛОВ", isPure: false))
                 .Stat("Рывок", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(dashDist, "0"))} {DescriptionBlocks.Muted(w.CursorAim ? "· по курсору" : "· по взгляду")}")
-                .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(w.StunDuration))} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(w.KnockbackDistance, "0"))}")
+                .Stat("Отбрасывание", DescriptionBlocks.Val(DescriptionBlocks.Num(w.KnockbackDistance, "0")))
                 .Stat("Заверш. удар", $"сектор {DescriptionBlocks.Val($"{DescriptionBlocks.Num(w.HitAngle, "0")}°")} {DescriptionBlocks.Muted("· радиус")} {DescriptionBlocks.Val(DescriptionBlocks.Num(w.HitRadius, "0"))}")
                 .Stat("Защита", $"{defKind} {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(w.DefenseAngle, "0")}°")} в стойке и {DescriptionBlocks.Guard(DescriptionBlocks.Sec(w.EndDefenseDuration))} {DescriptionBlocks.Muted($"({DescriptionBlocks.Num(w.EndDefenseAngle, "0")}°)")} в конце {DescriptionBlocks.Muted($"· LVL {defLvl}")}")
                 .Note($"ПКМ по иконке переключает направление: по курсору / по взгляду ({(w.CursorAim ? "по курсору" : "по взгляду")}).");
@@ -150,14 +150,13 @@ namespace Fbt.View
                 string eeBody =
                     $"Телепортирует на метку {DescriptionBlocks.Muted($"(LVL {eeLvl} · подготовка {DescriptionBlocks.Sec(eeCast)})")} " +
                     $"с фронтальной защитой {DescriptionBlocks.Num(ee.DefenseAngle, "0")}° ({defWord}) и бьёт в круге радиусом {DescriptionBlocks.Val(DescriptionBlocks.Num(ee.HitRadius, "0"))}: " +
-                    $"{DescriptionBlocks.Damage(AgiDmg(u, eeMult), $"{DescriptionBlocks.Num(eeMult, "0.###")} × ЛОВ", isPure: false)} " +
-                    $"и оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ee.StunDuration))}.";
+                    $"{DescriptionBlocks.Damage(AgiDmg(u, eeMult), $"{DescriptionBlocks.Num(eeMult, "0.###")} × ЛОВ", isPure: false)}.";
                 desc.Recast("РЕКАСТ E2 · ПРЫЖОК", eeBody, "Hud/ikki_e");
             }
             else
             {
                 desc.Recast("РЕКАСТ E2 · ПРЫЖОК",
-                    "Телепортирует на летящую метку с фронтальной защитой и наносит оглушающий удар вокруг клинка.",
+                    "Телепортирует на летящую метку с фронтальной защитой и наносит круговой удар вокруг клинка.",
                     "Hud/ikki_e");
             }
             return desc.ToString();
@@ -196,7 +195,6 @@ namespace Fbt.View
             var desc = DescriptionBlocks.Create()
                 .Summary("Телепортируется на летящую метку с фронтальной защитой и наносит круговой удар вокруг клинка.")
                 .Stat("Урон", DescriptionBlocks.Damage(AgiDmg(u, mult), $"{DescriptionBlocks.Num(mult, "0.###")} × ЛОВ", isPure: false))
-                .Stat("Оглушение", DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ee.StunDuration)))
                 .Stat("Зона удара", $"круг радиусом {DescriptionBlocks.Val(DescriptionBlocks.Num(ee.HitRadius, "0"))} {DescriptionBlocks.Muted($"(центр в {DescriptionBlocks.Num(Core.IkkiEE.StrikeOffset, "0")} впереди)")}")
                 .Stat("Защита", $"{defKind} {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(ee.DefenseAngle, "0")}°")} на время подготовки {DescriptionBlocks.Muted($"· LVL {defLvl}")}")
                 .Note($"{DescriptionBlocks.Accent("Шура (F):")} подготовка сокращается до {DescriptionBlocks.Val(DescriptionBlocks.Sec(Core.IkkiEE.BoostedStrikeTime))}.");

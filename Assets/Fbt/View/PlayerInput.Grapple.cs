@@ -23,6 +23,14 @@ namespace Fbt.View
         Vector3 lastGrapplePreviewCaster;
         float nextGrapplePreviewTime;
 
+        Vector2 lastSurfacePreviewMouse;
+        Vector3 lastSurfacePreviewCaster;
+        Vector3 lastSurfacePreviewCamPos;
+        Quaternion lastSurfacePreviewCamRot;
+        Camera lastSurfacePreviewCam;
+        ISurfaceAnchorAbility lastSurfacePreviewAbility;
+        float nextSurfacePreviewTime;
+
         void ClearGrapplePreview()
         {
             HasGrapplePreview = false;
@@ -35,6 +43,9 @@ namespace Fbt.View
         {
             HasSurfacePreview = false;
             SurfacePreviewIsWall = false;
+            nextSurfacePreviewTime = 0f;
+            lastSurfacePreviewAbility = null;
+            lastSurfacePreviewCam = null;
         }
 
         bool TrySnapToPriorityAirPoints(
@@ -456,6 +467,34 @@ namespace Fbt.View
                 return;
             }
             var active = surface as Ability;
+            var casterWorld = active != null && active.TryGetRangeOrigin(world, caster, out var rangeOrigin)
+                ? WorldScale.ToWorld(rangeOrigin)
+                : (views != null && views.Drawn(caster.Id, out _) is Transform tr && tr != null
+                    ? tr.position
+                    : WorldScale.ToWorld(caster.Position));
+            var camTr = cam != null ? cam.transform : null;
+            bool sameCam = lastSurfacePreviewCam == cam
+                && (camTr == null || SameCameraTransform(camTr, lastSurfacePreviewCamPos, lastSurfacePreviewCamRot));
+            float now = Time.unscaledTime;
+            if (HasSurfacePreview
+                && ReferenceEquals(surface, lastSurfacePreviewAbility)
+                && now < nextSurfacePreviewTime
+                && sameCam
+                && (mousePos - lastSurfacePreviewMouse).sqrMagnitude < 9f
+                && (casterWorld - lastSurfacePreviewCaster).sqrMagnitude < 0.04f)
+                return;
+
+            lastSurfacePreviewAbility = surface;
+            lastSurfacePreviewMouse = mousePos;
+            lastSurfacePreviewCaster = casterWorld;
+            lastSurfacePreviewCam = cam;
+            if (camTr != null)
+            {
+                lastSurfacePreviewCamPos = camTr.position;
+                lastSurfacePreviewCamRot = camTr.rotation;
+            }
+            nextSurfacePreviewTime = now + (1f / 30f);
+
             float range = surface.SurfaceMaxRange(caster);
             if (TryResolveSurfaceWallHit(world, caster, active, range, mousePos, out var wallSimPos, out _, out var wallHit, out var wallNrm))
             {

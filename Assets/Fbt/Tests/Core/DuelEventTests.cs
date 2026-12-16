@@ -365,7 +365,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void DuelMerchant_HorseMotivation_AssassinOutbidEscalationNoRefund_AndLowTimerExtension()
+        public void DuelMerchant_HorseMotivation_AndPerTeamAssassinOnceNoBuyout()
         {
             var sim = CreateMatchSim(2, out var t0, out var t1, out _, out _);
             sim.StartDuelEventRound(showBriefing: false);
@@ -378,6 +378,7 @@ namespace Fbt.Core.Tests
             float baseAgi0 = t0[0].Agility;
             float baseInt0 = t0[0].Intelligence;
             float baseMs0 = t0[0].CurrentMoveSpeed;
+            float baseMs1 = t1[0].CurrentMoveSpeed;
 
             // 1. Horse Motivation (5 000 g, once per team).
             Assert.IsTrue(sim.BuyDuelOffer(t0[1], DuelMerchantOffer.HorseMotivation), "Team 0 must buy Horse Motivation for 5 000 g.");
@@ -385,30 +386,28 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Rounds.Duel.HasHorseBuff(0));
             Assert.IsFalse(sim.BuyDuelOffer(t0[0], DuelMerchantOffer.HorseMotivation), "Same team cannot buy Horse twice.");
 
-            // 2. Trained Assassin auction: 5000 base -> +25% (6250) -> +25% (7813), NO refund on outbid!
-            Assert.AreEqual(5000, sim.Rounds.Duel.CurrentAssassinPrice);
-            Assert.AreEqual(-1, sim.Rounds.Duel.AssassinOwnerTeam);
+            // 2. Trained Assassin: flat 5 000 g, once per team (no buyouts, no price escalation, no timer extension).
+            Assert.IsFalse(sim.Rounds.Duel.HasAssassin(0));
+            Assert.IsFalse(sim.Rounds.Duel.HasAssassin(1));
             Assert.IsTrue(sim.BuyDuelOffer(t0[0], DuelMerchantOffer.TrainedAssassin));
             Assert.AreEqual(25000, t0[0].Gold);
-            Assert.AreEqual(0, sim.Rounds.Duel.AssassinOwnerTeam);
-            Assert.AreEqual(6250, sim.Rounds.Duel.CurrentAssassinPrice);
-            Assert.IsFalse(sim.BuyDuelOffer(t0[1], DuelMerchantOffer.TrainedAssassin), "Owning team cannot outbid itself.");
+            Assert.IsTrue(sim.Rounds.Duel.HasAssassin(0));
+            Assert.IsFalse(sim.BuyDuelOffer(t0[1], DuelMerchantOffer.TrainedAssassin), "Same team cannot buy Assassin twice.");
 
-            // Move volunteers onto Entry Seals and step Selection down to 4.0 s (<= 5 s threshold).
+            // Move volunteers onto Entry Seals and step Selection down to 4.0 s.
             sim.Apply(t0[0], Order.Move(MapNavGrid.DuelLobby0SealCenter));
             sim.Apply(t1[0], Order.Move(MapNavGrid.DuelLobby1SealCenter));
             StepSeconds(sim, DuelState.SelectionDuration - 4.0f);
-            float timerBeforeOutbid = sim.Rounds.Duel.SelectionRemaining;
-            Assert.LessOrEqual(timerBeforeOutbid, DuelState.AssassinLowTimerThreshold);
+            float timerBeforeTeam1Buy = sim.Rounds.Duel.SelectionRemaining;
 
-            // Team 1 outbids at low timer -> pays 6250, Team 0 gets NO refund, timer extends by +3 s!
+            // Team 1 buys its own Trained Assassin for flat 5 000 g without extending timer or cancelling Team 0's purchase.
             Assert.IsTrue(sim.BuyDuelOffer(t1[1], DuelMerchantOffer.TrainedAssassin));
-            Assert.AreEqual(30000 - 6250, t1[1].Gold);
-            Assert.AreEqual(25000, t0[0].Gold, "Outbid buyer must NOT receive a gold refund.");
-            Assert.AreEqual(1, sim.Rounds.Duel.AssassinOwnerTeam);
-            Assert.AreEqual(7813, sim.Rounds.Duel.CurrentAssassinPrice);
-            Assert.AreEqual(timerBeforeOutbid + DuelState.AssassinLowTimerExtension, sim.Rounds.Duel.SelectionRemaining, 0.05f,
-                "Outbidding Assassin at <= 5 s must add +3 s to selection timer.");
+            Assert.AreEqual(25000, t1[1].Gold);
+            Assert.IsTrue(sim.Rounds.Duel.HasAssassin(0));
+            Assert.IsTrue(sim.Rounds.Duel.HasAssassin(1));
+            Assert.IsFalse(sim.BuyDuelOffer(t1[0], DuelMerchantOffer.TrainedAssassin), "Team 1 cannot buy Assassin twice.");
+            Assert.AreEqual(timerBeforeTeam1Buy, sim.Rounds.Duel.SelectionRemaining, 0.01f,
+                "Per-team Assassin purchase must not extend the selection timer.");
 
             // Finish Selection -> 5 s Intro -> Fighting!
             StepSeconds(sim, sim.Rounds.Duel.SelectionRemaining + 0.05f);
@@ -419,19 +418,23 @@ namespace Fbt.Core.Tests
             StepSeconds(sim, sim.Rounds.Duel.IntroRemaining + 0.05f);
             Assert.IsTrue(sim.Rounds.Duel.IsFighting);
 
-            // Verify Team 0 duelist received Horse +15 all stats (full 60 s) AND Assassin -100 MS (full 30 s, since Team 1 owns Assassin)!
+            // Verify Team 0 duelist received Horse +15 all stats (full 60 s) AND BOTH duelists got knee-broken (-100 MS, 30 s)!
             var horseMod = DuelHorseMotivationModifier.Of(t0[0]);
-            var kneeMod = DuelKneeBrokenModifier.Of(t0[0]);
+            var kneeMod0 = DuelKneeBrokenModifier.Of(t0[0]);
+            var kneeMod1 = DuelKneeBrokenModifier.Of(t1[0]);
             Assert.IsNotNull(horseMod, "Motivated duelist must have DuelHorseMotivationModifier.");
             Assert.AreEqual(DuelState.HorseBuffDuration, horseMod.Remaining, 0.25f);
             Assert.AreEqual(baseStr0 + 15f, t0[0].Strength, 0.01f);
             Assert.AreEqual(baseAgi0 + 15f, t0[0].Agility, 0.01f);
             Assert.AreEqual(baseInt0 + 15f, t0[0].Intelligence, 0.01f);
 
-            Assert.IsNotNull(kneeMod, "Enemy of Assassin owner must have DuelKneeBrokenModifier.");
-            Assert.AreEqual(DuelState.AssassinSlowDuration, kneeMod.Remaining, 0.25f);
+            Assert.IsNotNull(kneeMod0, "Team 0 duelist must be knee-broken when Team 1 bought Assassin.");
+            Assert.AreEqual(DuelState.AssassinSlowDuration, kneeMod0.Remaining, 0.25f);
             Assert.AreEqual(System.MathF.Max(0f, baseMs0 - DuelState.AssassinSlowAmount), t0[0].CurrentMoveSpeed, 0.5f);
-            Assert.IsNull(DuelKneeBrokenModifier.Of(t1[0]), "Assassin owner's duelist must NOT be knee-broken.");
+
+            Assert.IsNotNull(kneeMod1, "Team 1 duelist must also be knee-broken when Team 0 bought Assassin.");
+            Assert.AreEqual(DuelState.AssassinSlowDuration, kneeMod1.Remaining, 0.25f);
+            Assert.AreEqual(System.MathF.Max(0f, baseMs1 - DuelState.AssassinSlowAmount), t1[0].CurrentMoveSpeed, 0.5f);
         }
 
         [Test]
@@ -515,8 +518,8 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(src.Rounds.Duel.SelectionRemaining, mirror.Rounds.Duel.SelectionRemaining, 1e-4f);
             Assert.AreEqual(t0[0].Id, mirror.Rounds.Duel.Candidate0Id);
             Assert.IsTrue(mirror.Rounds.Duel.HorseBuff0);
-            Assert.AreEqual(0, mirror.Rounds.Duel.AssassinOwnerTeam);
-            Assert.AreEqual(1, mirror.Rounds.Duel.AssassinBidCount);
+            Assert.IsTrue(mirror.Rounds.Duel.AssassinBought0);
+            Assert.IsFalse(mirror.Rounds.Duel.AssassinBought1);
 
             // Intro phase snapshot round-trip.
             StepSeconds(src, src.Rounds.Duel.SelectionRemaining + 0.05f);
@@ -827,10 +830,11 @@ namespace Fbt.Core.Tests
             t0[1].Gold = 60000;
             t1[0].Gold = 60000;
 
-            // 1. Squash Rain: 10 000 g, max 1 per team (both teams can buy 1), 2x spawn rate (0.24 s).
-            Assert.AreEqual(0.24f, DuelState.SquashRainSpawnInterval, 1e-4f);
+            // 1. Squash Rain: 15 000 g, max 1 per team (both teams can buy 1), 2x denser (0.12 s), non-overlapping.
+            Assert.AreEqual(15000, DuelState.SquashRainCost);
+            Assert.AreEqual(0.12f, DuelState.SquashRainSpawnInterval, 1e-4f);
             Assert.IsTrue(sim.BuyDuelOffer(t0[1], DuelMerchantOffer.SquashRain));
-            Assert.AreEqual(50000, t0[1].Gold);
+            Assert.AreEqual(45000, t0[1].Gold);
             Assert.IsFalse(sim.BuyDuelOffer(t0[0], DuelMerchantOffer.SquashRain), "Team 0 cannot buy Squash Rain twice.");
             Assert.IsTrue(sim.BuyDuelOffer(t1[0], DuelMerchantOffer.SquashRain), "Enemy Team 1 must be able to buy its own Squash Rain.");
 
@@ -889,6 +893,21 @@ namespace Fbt.Core.Tests
             t0[0].Position = firstSkySquash.Position;
             StepSeconds(sim, DuelState.SquashRainFallDuration + 0.1f);
             Assert.AreEqual(allyHpBefore, t0[0].Health, 0.01f, "Allied Squash Rain must NEVER damage teammates.");
+
+            // Verify multiple sky squashes are active at once and keep clean non-overlapping separation.
+            var activeSkyPositions = new System.Collections.Generic.List<Vector2>();
+            for (int i = 0; i < sim.Units.Count; i++)
+            {
+                var u = sim.Units[i];
+                if (u.Loadout == Loadouts.Squash && u.IsAlive && SquashAbility.Of(u)?.FallingFromSky == true)
+                    activeSkyPositions.Add(u.Position);
+            }
+            Assert.GreaterOrEqual(activeSkyPositions.Count, 4, "2x Squash Rain (0.12 s interval) must keep many sky squashes falling simultaneously.");
+            for (int a = 0; a < activeSkyPositions.Count; a++)
+                for (int b = a + 1; b < activeSkyPositions.Count; b++)
+                    Assert.GreaterOrEqual(Vector2.Distance(activeSkyPositions[a], activeSkyPositions[b]),
+                        DuelState.SquashRainMinSeparation - 2f,
+                        "Sky squashes in Squash Rain must not overlap one another.");
 
             // Round end strips remaining enemy Duel items cleanly!
             sim.EndRound(0, RoundEndReason.Forced);
@@ -1141,6 +1160,177 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(client.World.IsEventBriefingPaused, "Briefing must close even if the same-tick clear UDP packet was lost.");
             Assert.IsTrue(client.ShouldAdvanceRemote);
             Assert.Greater(client.World.Tick, round16Tick, "Remote client must never deadlock after Round 16 briefing ends.");
+        }
+
+        [Test]
+        public void DuelArena_HasPillarsAndInteractiveProps_AndMetalBatCanSpawnAndLandPropsInDuelZone()
+        {
+            Assert.IsNotNull(cachedFuyukiNav, "Baked Fuyuki nav is required.");
+            Assert.IsTrue(cachedFuyukiNav.IsLoaded);
+
+            // 1. All 4 Duel Arena pillars must cut out walkability, dashability, and sight while staying inside ZoneDuel.
+            Assert.AreEqual(4, MapNavGrid.DuelArenaPillarCenters.Length);
+            for (int i = 0; i < MapNavGrid.DuelArenaPillarCenters.Length; i++)
+            {
+                var p = MapNavGrid.DuelArenaPillarCenters[i];
+                Assert.AreEqual(MapNavGrid.ZoneDuel, cachedFuyukiNav.ZoneId(p.X, p.Y), $"Pillar {i} must lie in ZoneDuel.");
+                Assert.IsFalse(cachedFuyukiNav.IsWalkablePoint(p.X, p.Y), $"Pillar {i} center must block walking.");
+                Assert.IsFalse(cachedFuyukiNav.IsDashTraversablePoint(p.X, p.Y), $"Pillar {i} center must block ground dashes.");
+                int idx = cachedFuyukiNav.CellIndex(p.X, p.Y);
+                Assert.IsTrue(idx >= 0 && (cachedFuyukiNav.Flags[idx] & MapNavGrid.NavSightBlocked) != 0, $"Pillar {i} center must block sight.");
+            }
+            Assert.IsTrue(cachedFuyukiNav.IsWalkablePoint(MapNavGrid.DuelArenaCenter.X, MapNavGrid.DuelArenaCenter.Y),
+                "Duel arena center must remain walkable.");
+            Assert.IsTrue(cachedFuyukiNav.IsWalkablePoint(DuelState.ArenaSpawnOf(0).X, DuelState.ArenaSpawnOf(0).Y),
+                "Team 0 duel spawn must remain walkable.");
+            Assert.IsTrue(cachedFuyukiNav.IsWalkablePoint(DuelState.ArenaSpawnOf(1).X, DuelState.ArenaSpawnOf(1).Y),
+                "Team 1 duel spawn must remain walkable.");
+
+            // 2. Baked interactive props (benches, iron lanterns, crates/bins) must exist inside ZoneDuel.
+            int duelBenches = 0, duelLamps = 0, duelClutter = 0;
+            for (int i = 0; i < cachedFuyukiNav.PropCount; i++)
+            {
+                var pr = cachedFuyukiNav.Props[i];
+                if (cachedFuyukiNav.ZoneId(pr.Position.X, pr.Position.Y) != MapNavGrid.ZoneDuel) continue;
+                if (pr.Kind == MapPropKind.Bench) duelBenches++;
+                else if (pr.Kind == MapPropKind.StreetLamp) duelLamps++;
+                else if (MapPropDef.IsProceduralClutterKind(pr.Kind)) duelClutter++;
+            }
+            Assert.GreaterOrEqual(duelBenches, 4, "Duel arena must include interactive benches.");
+            Assert.GreaterOrEqual(duelLamps, 4, "Duel arena must include interactive conductive lantern posts.");
+            Assert.GreaterOrEqual(duelClutter, 4, "Duel arena must include clutter props beside the pillars.");
+
+            static int SlotOf(Unit u, Ability target)
+            {
+                for (int i = 0; i < u.Abilities.Count; i++)
+                    if (ReferenceEquals(u.Abilities[i], target)) return i;
+                return -1;
+            }
+
+            // 3. Metal Bat W & LandMapProp inside ZoneDuel must keep props inside ZoneDuel (never teleporting to ZoneArena).
+            var sim = new Simulation(isAuthority: true, nav: cachedFuyukiNav);
+            var bat = sim.Spawn(0, MapNavGrid.DuelArenaCenter, 1200f, 350f, Loadouts.MetalBat);
+            var hei = sim.Spawn(1, MapNavGrid.DuelArenaCenter + new Vector2(800f, 0f), 1200f, 350f, Loadouts.Hei);
+            var w = MetalBatW.Of(bat);
+            Assert.IsNotNull(w);
+            int wSlot = SlotOf(bat, w);
+
+            Assert.IsTrue(sim.Apply(bat, Order.Cast(wSlot, MapNavGrid.DuelArenaCenter + new Vector2(300f, 0f))));
+            StepSeconds(sim, 0.35f);
+            Assert.Greater(sim.DynamicProps.Count, 0, "Metal Bat W must spawn an airborne prop on the Duel arena.");
+            var spawned = sim.DynamicProps[0];
+            Assert.AreEqual(MapNavGrid.ZoneDuel, cachedFuyukiNav.ZoneId(spawned.Position.X, spawned.Position.Y),
+                "Spawned Metal Bat prop must remain inside ZoneDuel, not teleport to ZoneArena.");
+            Assert.Less(Vector2.Distance(bat.Position, spawned.Position), 400f);
+
+            sim.LandMapProp(spawned.Id, MapNavGrid.DuelArenaCenter + new Vector2(500f, 0f), 0f);
+            Assert.AreEqual(MapNavGrid.ZoneDuel, cachedFuyukiNav.ZoneId(spawned.Position.X, spawned.Position.Y),
+                "Landed prop on the Duel arena must settle inside ZoneDuel.");
+
+            // 4. Hei W can grapple onto a Duel arena pillar from the arena center.
+            var heiW = HeiW.Of(hei);
+            Assert.IsNotNull(heiW);
+            hei.Position = MapNavGrid.DuelArenaCenter;
+            int heiWSlot = SlotOf(hei, heiW);
+            Assert.IsTrue(sim.Apply(hei, Order.Cast(heiWSlot, MapNavGrid.DuelArenaPillarCenters[0])),
+                "Hei W must accept a Duel arena pillar as a valid grapple anchor from center.");
+            StepSeconds(sim, 0.25f);
+            Assert.AreNotEqual(HeiGrappleState.Idle, heiW.State, "Hei W must actively grapple toward the Duel pillar.");
+        }
+
+        [Test]
+        public void DuelMerchant_BigBob_PerTeamOnce_HopsRepeatedlyTowardEnemy_PersistsWholeFight_AndCleansUp()
+        {
+            var sim = CreateMatchSim(2, out var t0, out var t1, out _, out _, useNav: false);
+            sim.StartDuelEventRound(showBriefing: false);
+            t0[0].Gold = 30000;
+            t0[1].Gold = 30000;
+            t1[0].Gold = 30000;
+
+            // 1. Purchase: 10 000 g, max 1 per team, auto-buff (does NOT occupy an inventory slot!).
+            Assert.IsTrue(sim.BuyDuelOffer(t0[1], DuelMerchantOffer.BigBob));
+            Assert.AreEqual(20000, t0[1].Gold);
+            Assert.IsTrue(sim.Rounds.Duel.HasBoughtBigBob(0));
+            Assert.AreEqual(-1, t0[1].FindItemSlot(ItemId.DuelBigBob), "Big Bob is an auto-buff, not an inventory item.");
+            Assert.IsFalse(sim.BuyDuelOffer(t0[0], DuelMerchantOffer.BigBob), "Team 0 cannot buy Big Bob twice.");
+            Assert.IsTrue(sim.BuyDuelOffer(t1[0], DuelMerchantOffer.BigBob), "Enemy Team 1 must be able to buy its own Big Bob.");
+
+            AdvanceToFight(sim, t0[0], t1[0]);
+
+            // 2. Both Big Bobs auto-spawn at fight start, falling from the ceiling!
+            Unit bob0 = null, bob1 = null;
+            for (int i = 0; i < sim.Units.Count; i++)
+            {
+                var u = sim.Units[i];
+                if (u.Loadout == Loadouts.Squash && u.IsAlive && SquashAbility.Of(u)?.IsBigBob == true)
+                {
+                    if (u.Team == 0) bob0 = u;
+                    else if (u.Team == 1) bob1 = u;
+                }
+            }
+            Assert.IsNotNull(bob0, "Team 0 Big Bob must auto-spawn at duel fight start.");
+            Assert.IsNotNull(bob1, "Team 1 Big Bob must auto-spawn at duel fight start.");
+            Assert.Less(Vector2.Distance(bob0.Position, t0[0].Position), 400f, "Team 0 Big Bob must spawn beside Team 0 duelist.");
+            Assert.Less(Vector2.Distance(bob1.Position, t1[0].Position), 400f, "Team 1 Big Bob must spawn beside Team 1 duelist.");
+            var bobAb = SquashAbility.Of(bob0);
+            Assert.AreEqual(SquashStage.Falling, bobAb.Stage);
+            Assert.IsTrue(bobAb.FallingFromSky);
+
+            // Snapshot round-trip preserves BigBobBought flags and SquashAbility.IsBigBob.
+            var mirror = CreateMatchSim(2, out _, out _, out _, out _, useNav: false);
+            RoundTrip(sim, mirror);
+            Assert.IsTrue(mirror.Rounds.Duel.HasBoughtBigBob(0));
+            Assert.IsTrue(mirror.Rounds.Duel.HasBoughtBigBob(1));
+            var mirrorBob = mirror.GetUnit(bob0.Id);
+            Assert.IsNotNull(mirrorBob);
+            Assert.IsTrue(SquashAbility.Of(mirrorBob)?.IsBigBob == true, "Snapshot must round-trip SquashAbility.IsBigBob.");
+
+            // Place allied duelist under bob0 and keep enemy duelist 1600 u away (keep bob1 far away to isolate bob0).
+            t0[0].Position = bob0.Position;
+            t1[0].Position = bob0.Position + new Vector2(1600f, 0f);
+            t0[0].Health = 5000f;
+            t0[0].MaxHealth = 5000f;
+            t1[0].Health = 5000f;
+            t1[0].MaxHealth = 5000f;
+            bob1.Health = 0f;
+            float allyHpBefore = t0[0].Health;
+
+            // 3. Initial sky slam hits ground without hurting allied duelist, and Bob DOES NOT vanish!
+            StepSeconds(sim, DuelState.BigBobIntroFallDuration + DuelState.BigBobSlamHoldDuration + 0.10f);
+            Assert.AreEqual(allyHpBefore, t0[0].Health, 0.01f, "Allied Big Bob must never damage teammates.");
+            Assert.IsTrue(bob0.IsAlive, "Big Bob must remain alive after initial slam.");
+            Assert.AreEqual(SquashStage.Armed, bobAb.Stage);
+
+            // 4. First hop toward distant enemy (1600 u away -> hops BigBobHopRange = 650 u closer).
+            float startDist = Vector2.Distance(bob0.Position, t1[0].Position);
+            float hopCycle = DuelState.BigBobHopRestDuration + DuelState.BigBobPreLaunchDuration
+                + DuelState.BigBobRiseDuration + DuelState.BigBobFallDuration + DuelState.BigBobSlamHoldDuration;
+            StepSeconds(sim, hopCycle + 0.15f);
+            Assert.IsTrue(bob0.IsAlive, "Big Bob must stay alive after first hop.");
+            float afterHop1Dist = Vector2.Distance(bob0.Position, t1[0].Position);
+            Assert.Less(afterHop1Dist, startDist - 400f, "Big Bob must hop substantially closer to enemy duelist.");
+
+            // 5. Continues hopping until reaching and slamming the enemy duelist — and STILL does not vanish!
+            StepSeconds(sim, hopCycle * 2.5f);
+            Assert.IsTrue(bob0.IsAlive, "Big Bob must persist even after jumping onto the enemy duelist.");
+            Assert.Less(t1[0].Health, 5000f, "Big Bob must damage the enemy duelist upon catching up.");
+
+            // 6. Chases invisible enemies too and has no LVL (bypasses LVL 3 defense).
+            Assert.AreEqual(0, ItemCatalog.CombatLevelOf(ItemId.DuelBigBob));
+            t1[0].Position = bob0.Position + new Vector2(900f, 0f);
+            t1[0].Health = 5000f;
+            sim.ApplyModifier<InvisibleModifier>(t1[0], t1[0], 10f);
+            sim.ApplyDefense(t1[0], t1[0], 3, 10f, 360f, ParryKind.None, persistent: true);
+            float distInvisStart = Vector2.Distance(bob0.Position, t1[0].Position);
+            StepSeconds(sim, hopCycle * 2.5f);
+            Assert.IsTrue(bob0.IsAlive, "Big Bob must remain alive while chasing invisible enemy.");
+            Assert.Less(Vector2.Distance(bob0.Position, t1[0].Position), distInvisStart - 400f,
+                "Big Bob must hop toward even an invisible enemy.");
+            Assert.Less(t1[0].Health, 5000f, "Big Bob (no LVL) must still hit an invisible enemy through LVL 3 defense.");
+
+            // 7. Round end cleans up Big Bob cleanly.
+            sim.EndRound(0, RoundEndReason.Forced);
+            Assert.IsFalse(bob0.IsAlive, "Big Bob must be cleaned up when the duel round ends.");
         }
 
         static byte[] WriteBytes(Simulation src)

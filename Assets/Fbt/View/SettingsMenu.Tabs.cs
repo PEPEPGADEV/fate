@@ -74,6 +74,7 @@ namespace Fbt.View
             content.Add(capActions);
 
             content.Add(CreateAttackMoveRow());
+            content.Add(CreateSelfCastRow());
 
             var grid = new VisualElement();
             grid.AddToClassList("keys-grid");
@@ -127,6 +128,20 @@ namespace Fbt.View
                 out var btn);
             actionBindButtons[ActionBinding.AttackMove] = btn;
             return row;
+        }
+
+        VisualElement CreateSelfCastRow()
+        {
+            var card = CreateCardWithTexts(
+                GameSettings.GetActionLabel(ActionBinding.SelfCast),
+                "Удерживайте вместе с клавишей способности или предмета — мгновенно применяет на себя. Можно назначить Alt, Shift, Ctrl, любую клавишу или боковую кнопку мыши.");
+            var btn = CreateBindButton(
+                settings.GetActionBind(ActionBinding.SelfCast).FormatDisplay(),
+                onLeft: () => StartActionCapture(ActionBinding.SelfCast),
+                onRight: () => ClearActionBind(ActionBinding.SelfCast));
+            actionBindButtons[ActionBinding.SelfCast] = btn;
+            card.Add(btn);
+            return card;
         }
 
         VisualElement CreateCastBindRow(

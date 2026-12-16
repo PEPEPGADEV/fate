@@ -94,7 +94,7 @@ namespace Fbt.Core.Tests
 
             // Baseline Shin (without Hwando) does NOT upgrade R1 shield.
             r.CooldownRemaining = 0f;
-            sim.ApplyDamage(v, enemy, 1100f);
+            sim.ApplyDamage(v, enemy, 1600f);
             Assert.AreEqual(VespaShinPhase.ShinActive, VespaD.Of(v).ShinPhase);
             Assert.AreEqual(1, r.EffectiveCastDefenseLevel(v));
 
@@ -124,7 +124,7 @@ namespace Fbt.Core.Tests
             var e2 = (VespaEStinger)v.Abilities[4];
 
             // Without Hwando: Shin does not heal and does not boost shield LVL.
-            sim.ApplyDamage(enemy, v, 1000f);
+            sim.ApplyDamage(enemy, v, 1500f);
             Assert.AreEqual(VespaShinPhase.ShinActive, d.ShinPhase);
             Assert.AreEqual(1, w.EffectiveDefenseLevel(v));
             Assert.AreEqual(1, e2.EffectiveDefenseLevel(v));
@@ -140,7 +140,8 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(hpBefore + 100f, v.Health, 1e-2f, "Hwando Shin heals 20% of dealt damage");
 
             // After Shin depletes into DualMang, lifesteal stops.
-            sim.ApplyDamage(enemy, v, 1500f);
+            sim.Heal(v, 2000f);
+            sim.ApplyDamage(enemy, v, 1700f);
             Assert.AreEqual(VespaShinPhase.DualMang, d.ShinPhase);
             float hpDual = v.Health;
             sim.ApplyDamage(v, enemy, 500f);
@@ -590,7 +591,7 @@ namespace Fbt.Core.Tests
 
             // With Hwando Shin active: D defense upgrades LVL 2 -> LVL 3 and reflects LVL 3 projectiles!
             sim.RestoreTrainingUnits();
-            sim.ApplyDamage(v, farEnemy, 1100f);
+            sim.ApplyDamage(v, farEnemy, 1600f);
             Assert.AreEqual(VespaShinPhase.ShinActive, VespaD.Of(v).ShinPhase);
             Assert.AreEqual(3, hd.EffectiveDefenseLevel(v));
             Assert.IsTrue(sim.Apply(v, Order.Cast(5, Vector2.Zero)));

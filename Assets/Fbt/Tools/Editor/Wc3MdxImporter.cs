@@ -370,7 +370,26 @@ namespace Fbt.Tools
                 }
             }
 
-            // 2) Bare filename in mapDir root, mapDir/war3mapImported, and mapDir/textures
+            // 2) Exact relative stem in local WC3 CASC when an explicit subdirectory is given (e.g. Textures\Smoke.blp),
+            // matching War3.exe VFS lookup so custom root files like Smoke.blp never shadow stock Textures\*.blp assets.
+            if (casc != null && slash >= 0)
+            {
+                foreach (string ext in CascTexExts)
+                {
+                    string cascKey = $"war3.w3mod:{stem}{ext}";
+                    if (casc.TryReadFile(cascKey, out byte[] rawBytes))
+                    {
+                        if (Wc3BlpDecoder.ConvertToPng(ext, rawBytes, null, pngAssetPath, BlpCli, out error))
+                        {
+                            sourceLabel = $"CASC ({cascKey})";
+                            return true;
+                        }
+                        lastError = error;
+                    }
+                }
+            }
+
+            // 3) Bare filename fallback in mapDir root, mapDir/war3mapImported, and mapDir/textures
             string[] prefixes = { "", "war3mapimported/", "textures/" };
             foreach (string pfx in prefixes)
             {
@@ -389,12 +408,14 @@ namespace Fbt.Tools
                 }
             }
 
-            // 3) Local WC3 CASC (classic war3.w3mod VFS, where classic .blp textures are stored as .dds)
+            // 4) Local WC3 CASC fallback (exact root stem or textures/<bareStem>)
             if (casc != null)
             {
-                string[] cascStems = slash >= 0 && !string.Equals(stem, "textures/" + bareStem, StringComparison.OrdinalIgnoreCase)
-                    ? new[] { stem, "textures/" + bareStem }
-                    : new[] { stem };
+                string[] cascStems = slash >= 0
+                    ? (!string.Equals(stem, "textures/" + bareStem, StringComparison.OrdinalIgnoreCase)
+                        ? new[] { "textures/" + bareStem }
+                        : Array.Empty<string>())
+                    : new[] { stem, "textures/" + bareStem };
                 foreach (string cs in cascStems)
                 {
                     foreach (string ext in CascTexExts)
@@ -427,8 +448,8 @@ namespace Fbt.Tools
             ti.mipmapEnabled = true;
             ti.wrapMode = TextureWrapMode.Repeat;
             ti.filterMode = FilterMode.Trilinear;
-            ti.anisoLevel = 8;
-            ti.textureCompression = TextureImporterCompression.Uncompressed;
+            ti.anisoLevel = 1;
+            ti.textureCompression = TextureImporterCompression.CompressedHQ;
         }
 
         static void EnsureTextureImporterSettings(List<string> pngAssetPaths)
@@ -444,8 +465,8 @@ namespace Fbt.Tools
                     || !ti.mipmapEnabled
                     || ti.wrapMode != TextureWrapMode.Repeat
                     || ti.filterMode != FilterMode.Trilinear
-                    || ti.anisoLevel != 8
-                    || ti.textureCompression != TextureImporterCompression.Uncompressed;
+                    || ti.anisoLevel != 1
+                    || ti.textureCompression != TextureImporterCompression.CompressedHQ;
                 if (needsReimport)
                 {
                     ApplyTextureSettings(ti);

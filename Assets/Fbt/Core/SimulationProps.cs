@@ -65,7 +65,7 @@ namespace Fbt.Core
             }
 
             if (dynamicNav == null)
-                dynamicNav = baseNav.CreateDynamicOverlay();
+                dynamicNav = baseNav.RentDynamicOverlay();
 
             if (anyRemoved)
             {
@@ -89,6 +89,37 @@ namespace Fbt.Core
                 appliedDisplacedStaticProps[w] = scratchDisplacedStaticProps[w];
             }
             dynamicNavActive = true;
+        }
+
+        /// <summary>
+        /// Pre-allocates A* pathfinder scratch buffers (on authority simulations), builds the static prop
+        /// spatial grid, and prewarms a reusable dynamic prop nav overlay on <see cref="Nav"/> so mid-combat
+        /// pathing and prop displacement avoid LOH allocations.
+        /// </summary>
+        public void WarmupNavigation()
+        {
+            if (baseNav == null || !baseNav.IsLoaded) return;
+            if (baseNav.PropCount > 0)
+            {
+                if (dynamicNav == null) baseNav.PrewarmDynamicOverlay(1);
+                else baseNav.EnsurePropSpatialGrid();
+            }
+            if (IsAuthority)
+                pathfinder.Warmup(baseNav);
+        }
+
+        /// <summary>
+        /// Resets and returns this simulation's rented dynamic prop nav overlay (if any) back to
+        /// <see cref="MapNavGrid"/>'s reusable pool so subsequent matches reuse it without reallocating.
+        /// </summary>
+        public void ReleaseDynamicOverlay()
+        {
+            if (dynamicNav == null) return;
+            var toReturn = dynamicNav;
+            dynamicNav = null;
+            dynamicNavActive = false;
+            ResetAppliedStaticPropNavMask();
+            baseNav?.ReturnDynamicOverlay(toReturn);
         }
 
         public IReadOnlyList<DynamicMapProp> DynamicProps => dynamicProps;
@@ -260,6 +291,16 @@ namespace Fbt.Core
             return dp;
         }
 
+        byte ResolvePropZone(Vector2 pos, Vector2 fallbackPos)
+        {
+            if (Nav == null || !Nav.IsLoaded) return MapNavGrid.ZoneArena;
+            byte z = Nav.ZoneId(pos.X, pos.Y);
+            if (z != MapNavGrid.ZoneOutside) return z;
+            z = Nav.ZoneId(fallbackPos.X, fallbackPos.Y);
+            if (z != MapNavGrid.ZoneOutside) return z;
+            return Rounds.Duel.IsActive ? MapNavGrid.ZoneDuel : MapNavGrid.ZoneArena;
+        }
+
         /// <summary>Lands a launched prop permanently at its impact/stop position so it stays on the map and can be batted again.</summary>
         public void LandMapProp(int propId, Vector2 landingPos, float yawRad)
         {
@@ -285,8 +326,13 @@ namespace Fbt.Core
                 }
             }
             if (!IsFinite(landingPos)) landingPos = dp.Position;
-            if (Nav != null && Nav.IsLoaded && Nav.IsExterior(landingPos.X, landingPos.Y, MapNavGrid.ZoneArena))
-                landingPos = SettleOnNav(landingPos, MapNavGrid.ZoneArena);
+            if (Nav != null && Nav.IsLoaded)
+            {
+                byte zone = ResolvePropZone(landingPos, dp.Position);
+                if (Nav.IsExterior(landingPos.X, landingPos.Y, zone)
+                    || (zone == MapNavGrid.ZoneDuel && !Nav.IsWalkablePoint(landingPos.X, landingPos.Y)))
+                    landingPos = SettleOnNav(landingPos, zone);
+            }
             dp.Position = landingPos;
             dp.YawRad = float.IsFinite(yawRad) ? yawRad : dp.YawRad;
             dp.State = DynamicPropState.Resting;
@@ -332,8 +378,13 @@ namespace Fbt.Core
             float airDuration, float peakHeight, byte shieldLevel)
         {
             if (!IsFinite(position)) position = owner?.Position ?? Vector2.Zero;
-            if (Nav != null && Nav.IsLoaded && Nav.IsExterior(position.X, position.Y, MapNavGrid.ZoneArena))
-                position = SettleOnNav(position, MapNavGrid.ZoneArena);
+            if (Nav != null && Nav.IsLoaded)
+            {
+                byte zone = ResolvePropZone(position, owner?.Position ?? position);
+                if (Nav.IsExterior(position.X, position.Y, zone)
+                    || (zone == MapNavGrid.ZoneDuel && !Nav.IsWalkablePoint(position.X, position.Y)))
+                    position = SettleOnNav(position, zone);
+            }
 
             // Evict the oldest resting temporary prop if we hit the per-round cap (never evicting active airborne/in-flight props unless full).
             int tempCount = 0;
@@ -583,6 +634,7 @@ namespace Fbt.Core
             float segLen = MathF.Sqrt(segLenSq);
             var dir = seg / segLen;
             float bestT = float.MaxValue;
+            int bestStaticIndex = int.MaxValue;
             int bestPropId = -1;
             Vector2 bestPoint = to;
             Vector2 bestNormal = default;
@@ -592,7 +644,7 @@ namespace Fbt.Core
             float segMinY = MathF.Min(from.Y, to.Y) - extraR;
             float segMaxY = MathF.Max(from.Y, to.Y) + extraR;
 
-            void TestCircle(int id, MapPropKind kind, Vector2 center, float propRadius)
+            void TestCircle(int id, int staticIndex, MapPropKind kind, Vector2 center, float propRadius)
             {
                 if (projAbility != null)
                 {
@@ -613,9 +665,10 @@ namespace Fbt.Core
                 if (c <= 0f)
                 {
                     if (Vector2.Dot(center - from, dir) <= 0f) return;
-                    if (0f < bestT)
+                    if (0f < bestT || (0f == bestT && staticIndex < bestStaticIndex))
                     {
                         bestT = 0f;
+                        bestStaticIndex = staticIndex;
                         bestPropId = id;
                         bestPoint = from;
                         bestNormal = oc.LengthSquared() > 1e-6f ? Vector2.Normalize(oc) : -dir;
@@ -626,8 +679,9 @@ namespace Fbt.Core
                 float disc = b * b - c;
                 if (disc < 0f) return;
                 float t = -b - MathF.Sqrt(disc);
-                if (t < 0f || t > segLen || t >= bestT) return;
+                if (t < 0f || t > segLen || t > bestT || (t == bestT && staticIndex >= bestStaticIndex)) return;
                 bestT = t;
+                bestStaticIndex = staticIndex;
                 bestPropId = id;
                 bestPoint = from + dir * t;
                 var n = bestPoint - center;
@@ -643,13 +697,13 @@ namespace Fbt.Core
                 var pos = dp.Position;
                 if (pos.X + prR < segMinX || pos.X - prR > segMaxX || pos.Y + prR < segMinY || pos.Y - prR > segMaxY)
                     continue;
-                TestCircle(dp.Id, dp.Kind, pos, prR);
+                TestCircle(dp.Id, -1, dp.Kind, pos, prR);
             }
             if (Nav != null && Nav.PropCount > 0)
             {
                 bool allowClutter = HasInteractivePropBatter();
                 var props = Nav.Props;
-                for (int i = 0; i < props.Length; i++)
+                foreach (int i in Nav.QueryPropsInBounds(segMinX, segMinY, segMaxX, segMaxY))
                 {
                     var pr = props[i];
                     float prR = pr.Radius;
@@ -659,7 +713,7 @@ namespace Fbt.Core
                         continue;
                     if (MapPropDef.IsProceduralClutterKind(pr.Kind) && !allowClutter) continue;
                     if (FindDynamicProp(pr.Id) != null) continue;
-                    TestCircle(pr.Id, pr.Kind, pos, prR);
+                    TestCircle(pr.Id, i, pr.Kind, pos, prR);
                 }
             }
             hitPropId = bestPropId;
@@ -677,6 +731,7 @@ namespace Fbt.Core
             if (move.LengthSquared() <= 1e-6f) return false;
 
             float bestDistSq = float.MaxValue;
+            int bestStaticIndex = int.MaxValue;
             float pad = HullRadius + 8f;
             float segMinX = MathF.Min(prevPos.X, desired.X) - pad;
             float segMaxX = MathF.Max(prevPos.X, desired.X) + pad;
@@ -701,16 +756,17 @@ namespace Fbt.Core
                 if (DistanceToSegment(pos, prevPos, desired) <= hitR)
                 {
                     bestDistSq = d2;
+                    bestStaticIndex = -1;
                     hitPropId = dp.Id;
                     hitPos = pos;
                 }
             }
 
-            // Check untouched static heavy map props.
+            // Check untouched static heavy map props via the static spatial grid.
             if (Nav != null && Nav.PropCount > 0)
             {
                 var props = Nav.Props;
-                for (int i = 0; i < props.Length; i++)
+                foreach (int i in Nav.QueryPropsInBounds(segMinX, segMinY, segMaxX, segMaxY))
                 {
                     var pr = props[i];
                     if (!BlocksHeroKnockbackProp(pr.Kind, DynamicPropState.Resting)) continue;
@@ -721,12 +777,13 @@ namespace Fbt.Core
                     var toProp = pos - prevPos;
                     if (Vector2.Dot(toProp, move) <= 0f) continue;
                     float d2 = toProp.LengthSquared();
-                    if (d2 >= bestDistSq) continue;
+                    if (d2 > bestDistSq || (d2 == bestDistSq && i >= bestStaticIndex)) continue;
                     if (FindDynamicProp(pr.Id) != null) continue;
                     float hitR = prR + pad;
                     if (DistanceToSegment(pos, prevPos, desired) <= hitR)
                     {
                         bestDistSq = d2;
+                        bestStaticIndex = i;
                         hitPropId = pr.Id;
                         hitPos = pos;
                     }

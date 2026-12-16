@@ -132,6 +132,11 @@ namespace Fbt.View
             public float BarrierDeployAlpha;
             public float BarrierHitFlash;
             public float BarrierGuardIntroRem;
+            bool barrierArcGeomValid;
+            Vector3 lastBarrierArcOrigin;
+            Vector3 lastBarrierArcFwd;
+            Vector3 lastBarrierUnitPos;
+            readonly BrunoGroundRingCache barrierGroundCache = new BrunoGroundRingCache();
 
             void EnsureBrunoBarrierOverlays()
             {
@@ -164,6 +169,8 @@ namespace Fbt.View
                 SetLineActive(BarrierRightTick, false);
                 if (BarrierRoot != null && BarrierRoot.activeSelf)
                     BarrierRoot.SetActive(false);
+                barrierArcGeomValid = false;
+                barrierGroundCache.Invalidate();
             }
 
             void MarkBrunoBarrierSeen(bool resetActive)
@@ -182,6 +189,8 @@ namespace Fbt.View
                 BarrierDeployAlpha = 0f;
                 BarrierHitFlash = 0f;
                 BarrierGuardIntroRem = 0f;
+                barrierArcGeomValid = false;
+                barrierGroundCache.Invalidate();
                 BarrierRoot = null;
                 BarrierRenderer = null;
                 BarrierBlock = null;
@@ -301,26 +310,66 @@ namespace Fbt.View
                     // Crisp 180-degree ground coverage arc + flanking edge ticks so the exact front/back split is unmistakable!
                     const int arcPts = 25;
                     const float groundRadius = 1.48f;
+                    const float moveEpsSq = 0.02f * 0.02f;
                     Color arcStart = charge < 0.28f ? BarrierGroundLowRed : BarrierGroundGold;
                     Color arcMid = charge < 0.28f ? BarrierGroundLowRed : BarrierGroundSapphire;
                     if (BarrierGroundArc != null)
                     {
                         SetLineActive(BarrierGroundArc, true);
                         SetLineColor(BarrierGroundArc, arcStart, arcMid);
-                        if (BarrierGroundArc.positionCount != arcPts) BarrierGroundArc.positionCount = arcPts;
-                        for (int i = 0; i < arcPts; i++)
-                        {
-                            float t = i / (float)(arcPts - 1);
-                            float ang = (t - 0.5f) * Mathf.PI;
-                            Vector3 pt = domeOrigin + (right * Mathf.Sin(ang) + fwd * Mathf.Cos(ang)) * groundRadius;
-                            pt.y = BrunoZipperVfx.SampleGroundConformed(pt.x, pt.z) + 0.08f;
-                            BarrierGroundArc.SetPosition(i, pt);
-                        }
+                    }
+                    if (BarrierLeftTick != null)
+                    {
+                        SetLineActive(BarrierLeftTick, true);
+                        SetLineColor(BarrierLeftTick, new Color(arcStart.r, arcStart.g, arcStart.b, 0.35f), arcStart);
+                    }
+                    if (BarrierRightTick != null)
+                    {
+                        SetLineActive(BarrierRightTick, true);
+                        SetLineColor(BarrierRightTick, new Color(arcStart.r, arcStart.g, arcStart.b, 0.35f), arcStart);
                     }
 
-                    // Short radial boundary ticks at -90 deg and +90 deg to mark the 180-degree edge cleanly.
-                    DrawBarrierSideTick(BarrierLeftTick, domeOrigin, -right, groundRadius, arcStart);
-                    DrawBarrierSideTick(BarrierRightTick, domeOrigin, right, groundRadius, arcStart);
+                    bool geomChanged = !barrierArcGeomValid
+                        || (domeOrigin - lastBarrierArcOrigin).sqrMagnitude > moveEpsSq
+                        || Vector3.Dot(fwd, lastBarrierArcFwd) < 0.9999f;
+                    if (geomChanged)
+                    {
+                        bool rotatingInPlace = barrierArcGeomValid && (unitPos - lastBarrierUnitPos).sqrMagnitude <= moveEpsSq;
+                        BrunoGroundRingCache activeCache = null;
+                        if (rotatingInPlace)
+                        {
+                            barrierGroundCache.EnsureSampled(unitPos, band0R: 0.67f, band1R: 1.60f, moveEpsilon: 0.02f);
+                            activeCache = barrierGroundCache;
+                        }
+                        else
+                        {
+                            barrierGroundCache.Invalidate();
+                        }
+
+                        if (BarrierGroundArc != null)
+                        {
+                            if (BarrierGroundArc.positionCount != arcPts) BarrierGroundArc.positionCount = arcPts;
+                            for (int i = 0; i < arcPts; i++)
+                            {
+                                float t = i / (float)(arcPts - 1);
+                                float ang = (t - 0.5f) * Mathf.PI;
+                                Vector3 pt = domeOrigin + (right * Mathf.Sin(ang) + fwd * Mathf.Cos(ang)) * groundRadius;
+                                pt.y = (activeCache != null
+                                    ? activeCache.SampleWorldXZ(pt.x, pt.z)
+                                    : BrunoZipperVfx.SampleGroundConformed(pt.x, pt.z)) + 0.08f;
+                                BarrierGroundArc.SetPosition(i, pt);
+                            }
+                        }
+
+                        // Short radial boundary ticks at -90 deg and +90 deg to mark the 180-degree edge cleanly.
+                        DrawBarrierSideTick(BarrierLeftTick, domeOrigin, -right, groundRadius, activeCache);
+                        DrawBarrierSideTick(BarrierRightTick, domeOrigin, right, groundRadius, activeCache);
+
+                        lastBarrierArcOrigin = domeOrigin;
+                        lastBarrierArcFwd = fwd;
+                        lastBarrierUnitPos = unitPos;
+                        barrierArcGeomValid = true;
+                    }
 
                     // Bruno guard stance animation: brief "guard" transition then smooth "guard_loop" hold!
                     if (e.Animation != null)
@@ -367,16 +416,14 @@ namespace Fbt.View
                 return false;
             }
 
-            static void DrawBarrierSideTick(LineRenderer lr, Vector3 origin, Vector3 sideDir, float radius, Color col)
+            static void DrawBarrierSideTick(LineRenderer lr, Vector3 origin, Vector3 sideDir, float radius, BrunoGroundRingCache groundCache)
             {
                 if (lr == null) return;
-                SetLineActive(lr, true);
-                SetLineColor(lr, new Color(col.r, col.g, col.b, 0.35f), col);
                 if (lr.positionCount != 2) lr.positionCount = 2;
                 Vector3 inner = origin + sideDir * (radius * 0.42f);
                 Vector3 outer = origin + sideDir * radius;
-                inner.y = BrunoZipperVfx.SampleGroundConformed(inner.x, inner.z) + 0.08f;
-                outer.y = BrunoZipperVfx.SampleGroundConformed(outer.x, outer.z) + 0.08f;
+                inner.y = (groundCache != null ? groundCache.SampleWorldXZ(inner.x, inner.z) : BrunoZipperVfx.SampleGroundConformed(inner.x, inner.z)) + 0.08f;
+                outer.y = (groundCache != null ? groundCache.SampleWorldXZ(outer.x, outer.z) : BrunoZipperVfx.SampleGroundConformed(outer.x, outer.z)) + 0.08f;
                 lr.SetPosition(0, inner);
                 lr.SetPosition(1, outer);
             }

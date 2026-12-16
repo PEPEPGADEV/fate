@@ -73,10 +73,14 @@ namespace Fbt.Core.Tests
             var r = HeiR.Of(hei);
             int rIdx = hei.Abilities.ToList().IndexOf(r);
             Assert.AreEqual(450f, r.RangeHintFor(hei), 1e-3f);
-            Assert.AreEqual(0f, r.OptionalUnitTargetRangeFor(hei), 1e-3f);
+            Assert.IsTrue(r.RequiresUnitTargetFor(hei));
+            Assert.IsTrue(r.AllowsSelfTarget(hei));
+            Assert.IsFalse(r.AllowsOptionalUnitTarget(hei));
+            Assert.AreEqual(0f, r.AreaHintFor(hei), 1e-3f);
 
-            // 1) R on self / ground -> accelerated AoE R storm centered on Hei (0.8 s cast, LockedTargetId == -1, 23 s CD).
-            Assert.IsTrue(sim.Apply(hei, Order.Cast(rIdx, new Vector2(50f, 0f))));
+            // 1) Empty ground click rejected; R targeted on self -> accelerated AoE R storm centered on Hei (0.8 s cast, LockedTargetId == -1, 23 s CD).
+            Assert.IsFalse(sim.Apply(hei, Order.Cast(rIdx, new Vector2(50f, 0f))));
+            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, hei.Id, hei.Position)));
             Assert.AreSame(r, hei.Casting);
             Assert.IsFalse(r.CastIsTargeted);
             Run(sim, 0.85);

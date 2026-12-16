@@ -41,6 +41,7 @@ namespace Fbt.View
         sealed class TreeChunkGroup
         {
             public MeshRenderer ChunkRenderer;
+            public MeshRenderer ShadowProxyRenderer;
             public Bounds WorldBounds;
             public readonly List<FuyukiTreeInstance> Trees = new List<FuyukiTreeInstance>(16);
             public readonly List<MeshRenderer> TreeRenderers = new List<MeshRenderer>(16);
@@ -69,6 +70,7 @@ namespace Fbt.View
             public float HalfHeightMeters = 0.7f;
             public float RestingHalfHeight = 0.45f;
             public int Layer;
+            public string ZoneName;
             public bool IsProceduralClutter;
             public byte ShownMode; // 0 = AtOrigin, 1 = InFlight, 2 = Resting/Airborne
             public bool ShownAirborne;
@@ -118,6 +120,8 @@ namespace Fbt.View
         MapWorld boundMap;
         int boundPropCount = -1;
         GameObject rootGo;
+        GameObject arenaRootGo;
+        GameObject duelRootGo;
         PropSlot[] slots = Array.Empty<PropSlot>();
         int[] slotStamp = Array.Empty<int>();
         int[] slotDynIdx = Array.Empty<int>();
@@ -133,6 +137,30 @@ namespace Fbt.View
         readonly List<int> deadIds = new List<int>(16);
         MaterialPropertyBlock treeTintBlock;
         bool lastClutterVisible;
+        string lastShownZone;
+
+        static string ResolvePropZoneName(MapWorld map, Num.Vector2 simPos)
+        {
+            if (map != null && map.Nav.IsLoaded)
+            {
+                byte z = map.Nav.ZoneId(simPos.X, simPos.Y);
+                if (z != MapNavGrid.ZoneOutside)
+                    return MapWorld.ZoneNameForId(z);
+            }
+            if (MapWorld.DuelZoneBounds.Contains(new Vector2(simPos.X, simPos.Y)))
+                return MapWorld.DuelZone;
+            return MapWorld.ArenaZone;
+        }
+
+        static bool IsInShownZone(MapWorld map, Num.Vector2 simPos, string activeZone) =>
+            string.Equals(ResolvePropZoneName(map, simPos), activeZone, StringComparison.Ordinal);
+
+        Transform GetZoneRootTransform(string zoneName)
+        {
+            if (string.Equals(zoneName, MapWorld.DuelZone, StringComparison.Ordinal) && duelRootGo != null)
+                return duelRootGo.transform;
+            return arenaRootGo != null ? arenaRootGo.transform : rootGo.transform;
+        }
 
         public delegate Num.Vector2 ProjectilePosSampler(Projectile p, Simulation world, float t, bool own);
 
@@ -279,8 +307,15 @@ namespace Fbt.View
             }
 
             if (rootGo == null) return;
-            bool inArena = map.ShownZone == MapWorld.ArenaZone;
-            if (rootGo.activeSelf != inArena) rootGo.SetActive(inArena);
+            string activeZone = string.IsNullOrEmpty(map.ShownZone) ? MapWorld.ArenaZone : map.ShownZone;
+            bool zoneChanged = !string.Equals(activeZone, lastShownZone, StringComparison.Ordinal);
+            lastShownZone = activeZone;
+            if (!rootGo.activeSelf) rootGo.SetActive(true);
+            bool inArena = string.Equals(activeZone, MapWorld.ArenaZone, StringComparison.Ordinal);
+            bool inDuel = string.Equals(activeZone, MapWorld.DuelZone, StringComparison.Ordinal);
+            if (arenaRootGo != null && arenaRootGo.activeSelf != inArena) arenaRootGo.SetActive(inArena);
+            if (duelRootGo != null && duelRootGo.activeSelf != inDuel) duelRootGo.SetActive(inDuel);
+            if (zoneChanged) ClearDebrisOnly();
 
             Unit ownUnit = ownUnitId >= 0 ? ownWorld.GetUnit(ownUnitId) : null;
             int ownTeam = ownUnit?.Team ?? -1;
@@ -423,7 +458,8 @@ namespace Fbt.View
                 }
 
                 // Launch burst when plucked directly from origin.
-                if (prevMode == 0 && desiredMode == 1 && inArena && !worldPaused
+                if (prevMode == 0 && desiredMode == 1 && !worldPaused
+                    && string.Equals(slot.ZoneName, activeZone, StringComparison.Ordinal)
                     && IsPointVisible(ownWorld, slot.Def.Position, ownTeam, ownUnit))
                 {
                     var fx = VfxPlayer.Play(AbilityVisual.MetalBatBlinkMdx, slot.StandingCenter, Quaternion.identity);
@@ -437,13 +473,13 @@ namespace Fbt.View
             }
 
             // 2. Sync temporary W / R airborne & resting dynamic props.
-            SyncTemporaryProps(ownWorld, ownUnit, ownTeam, inArena);
+            SyncTemporaryProps(map, ownWorld, ownUnit, ownTeam, activeZone);
 
             // 3. Sync flying 3D prop projectiles (both own and enemy on the unified world timeline).
             foreach (var v in flying.Values) v.Seen = false;
-            SyncFlyingFromWorld(ownWorld, ownWorld, ownT, ownUnitId, ownUnit, ownTeam, own: true, inArena, samplePos, decalOut);
+            SyncFlyingFromWorld(map, ownWorld, ownWorld, ownT, ownUnitId, ownUnit, ownTeam, own: true, activeZone, samplePos, decalOut);
             if (remoteWorld != null)
-                SyncFlyingFromWorld(remoteWorld, ownWorld, remoteT, ownUnitId, ownUnit, ownTeam, own: false, inArena, samplePos, decalOut);
+                SyncFlyingFromWorld(map, remoteWorld, ownWorld, remoteT, ownUnitId, ownUnit, ownTeam, own: false, activeZone, samplePos, decalOut);
 
             deadIds.Clear();
             foreach (var kv in flying)
@@ -452,7 +488,7 @@ namespace Fbt.View
                 deadIds.Add(kv.Key);
                 var v = kv.Value;
                 if (v.TrailFx != null && v.TrailFx.IsAlive) v.TrailFx.Stop();
-                if (!v.Hidden && inArena && !worldPaused)
+                if (!v.Hidden && !worldPaused)
                 {
                     var dp = ownWorld.FindDynamicProp(v.PropId);
                     bool shattered = v.Kind != MapPropKind.Car && (dp == null || dp.State == DynamicPropState.Broken);
@@ -464,7 +500,7 @@ namespace Fbt.View
                 flying.Remove(deadIds[i]);
 
             float debrisDt = worldPaused ? 0f : Mathf.Min(0.05f, Time.deltaTime) * ownWorld.GlobalTimeScale;
-            StepDebris(debrisDt, inArena);
+            StepDebris(debrisDt, inArena: true);
 
             // 4. Proximity indicators & cold silver-chrome rim highlights for heroes that bat interactive props.
             float batReach = 0f;
@@ -474,10 +510,10 @@ namespace Fbt.View
                 for (int i = 0; i < abs.Count; i++)
                     batReach = Mathf.Max(batReach, abs[i].InteractivePropReach(ownUnit));
             }
-            AppendProximityIndicators(ownWorld, ownUnit, batReach, inArena, clutterVisible, statusOut, decalOut);
+            AppendProximityIndicators(map, ownWorld, ownUnit, batReach, activeZone, clutterVisible, statusOut, decalOut);
         }
 
-        void SyncTemporaryProps(Simulation world, Unit ownUnit, int ownTeam, bool inArena)
+        void SyncTemporaryProps(MapWorld map, Simulation world, Unit ownUnit, int ownTeam, string activeZone)
         {
             foreach (var tv in tempViews.Values) tv.Seen = false;
 
@@ -525,7 +561,8 @@ namespace Fbt.View
                 }
 
                 tv.Seen = true;
-                bool visible = inArena && dp.State != DynamicPropState.InFlight && dp.State != DynamicPropState.Broken
+                bool visible = IsInShownZone(map, dp.Position, activeZone)
+                    && dp.State != DynamicPropState.InFlight && dp.State != DynamicPropState.Broken
                     && (dp.Team == ownTeam || IsPointVisible(world, dp.Position, ownTeam, ownUnit));
 
                 if (tv.Go.activeSelf != visible) tv.Go.SetActive(visible);
@@ -584,6 +621,7 @@ namespace Fbt.View
         }
 
         void SyncFlyingFromWorld(
+            MapWorld map,
             Simulation sim,
             Simulation visionWorld,
             float t,
@@ -591,7 +629,7 @@ namespace Fbt.View
             Unit ownUnit,
             int ownTeam,
             bool own,
-            bool inArena,
+            string activeZone,
             ProjectilePosSampler samplePos,
             List<HoverOutlineRenderFeature.GroundDecalEntry> decalOut)
         {
@@ -732,7 +770,8 @@ namespace Fbt.View
                                     ? moveRot * Quaternion.Euler(78f, angle, angle * 0.35f)
                                     : moveRot * Quaternion.Euler(angle * 0.65f, angle, angle * 0.45f);
 
-                bool hidden = !inArena || (ownTeam >= 0 && p.Team != ownTeam && visionWorld != null && !IsPointVisible(visionWorld, simPos, ownTeam, ownUnit));
+                bool hidden = !IsInShownZone(map, simPos, activeZone)
+                    || (ownTeam >= 0 && p.Team != ownTeam && visionWorld != null && !IsPointVisible(visionWorld, simPos, ownTeam, ownUnit));
 
                 if (!flying.TryGetValue(p.Id, out var view))
                 {
@@ -833,7 +872,7 @@ namespace Fbt.View
             if (slot.RestingProxy != null || slot.FlyMesh == null) return;
             var go = new GameObject($"RestProp_{slot.Def.Kind}_{slot.Def.Id}") { hideFlags = HideFlags.DontSave };
             go.layer = slot.Layer;
-            go.transform.SetParent(rootGo.transform, false);
+            go.transform.SetParent(GetZoneRootTransform(slot.ZoneName), false);
             go.AddComponent<MeshFilter>().sharedMesh = slot.FlyMesh;
             var mr = go.AddComponent<MeshRenderer>();
             mr.sharedMaterials = slot.Materials;
@@ -949,6 +988,9 @@ namespace Fbt.View
 
             SafeDestroy(rootGo);
             rootGo = null;
+            arenaRootGo = null;
+            duelRootGo = null;
+            lastShownZone = null;
 
             for (int i = 0; i < ownedMeshes.Count; i++) SafeDestroy(ownedMeshes[i]);
             ownedMeshes.Clear();

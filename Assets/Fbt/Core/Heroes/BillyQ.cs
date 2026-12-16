@@ -71,7 +71,7 @@ namespace Fbt.Core
             public readonly List<int> HitIds = new List<int>(4);
         }
 
-        sealed class FpShotRay
+        struct FpShotRay
         {
             public int ProjectileId;
             public Vector2 Origin;
@@ -80,7 +80,43 @@ namespace Fbt.Core
         }
 
         readonly List<ChainEntry> chains = new List<ChainEntry>(4);
+        readonly List<ChainEntry> chainPool = new List<ChainEntry>(4);
         readonly List<FpShotRay> fpRays = new List<FpShotRay>(4);
+
+        ChainEntry RentChain()
+        {
+            if (chainPool.Count > 0)
+            {
+                int last = chainPool.Count - 1;
+                var entry = chainPool[last];
+                chainPool.RemoveAt(last);
+                entry.HitIds.Clear();
+                return entry;
+            }
+            return new ChainEntry();
+        }
+
+        void ReturnChain(ChainEntry entry)
+        {
+            if (entry == null) return;
+            entry.HitIds.Clear();
+            if (chainPool.Count < MaxActiveChains)
+                chainPool.Add(entry);
+        }
+
+        void RemoveChainAt(int index)
+        {
+            var entry = chains[index];
+            chains.RemoveAt(index);
+            ReturnChain(entry);
+        }
+
+        void ClearChains()
+        {
+            for (int i = 0; i < chains.Count; i++)
+                ReturnChain(chains[i]);
+            chains.Clear();
+        }
 
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
@@ -270,15 +306,14 @@ namespace Fbt.Core
                 return;
             }
 
-            if (chains.Count >= MaxActiveChains) chains.RemoveAt(0);
-            chains.Add(new ChainEntry
-            {
-                ProjectileId = proj.Id,
-                Empowered = dUsed,
-                IsRicochet = false,
-                BounceDir = bounceDir,
-                AutoBouncesLeft = (byte)(dUsed ? DExtraRicochets : 0),
-            });
+            if (chains.Count >= MaxActiveChains) RemoveChainAt(0);
+            var newChain = RentChain();
+            newChain.ProjectileId = proj.Id;
+            newChain.Empowered = dUsed;
+            newChain.IsRicochet = false;
+            newChain.BounceDir = bounceDir;
+            newChain.AutoBouncesLeft = (byte)(dUsed ? DExtraRicochets : 0);
+            chains.Add(newChain);
         }
 
         ChainEntry FindChain(int projectileId, out int index)
@@ -408,13 +443,13 @@ namespace Fbt.Core
                 }
                 else
                 {
-                    chains.RemoveAt(entryIdx);
+                    RemoveChainAt(entryIdx);
                 }
                 projectile.PendingEnd = ProjectileEnd.Hit;
             }
             else
             {
-                chains.RemoveAt(entryIdx);
+                RemoveChainAt(entryIdx);
             }
         }
 
@@ -450,7 +485,7 @@ namespace Fbt.Core
             {
                 if (projectile.Parried || (reason != ProjectileEnd.Distance && reason != ProjectileEnd.Duration))
                 {
-                    chains.RemoveAt(entryIdx);
+                    RemoveChainAt(entryIdx);
                     return;
                 }
                 int idx = source.abilities.IndexOf(this);
@@ -468,17 +503,17 @@ namespace Fbt.Core
                 }
                 else
                 {
-                    chains.RemoveAt(entryIdx);
+                    RemoveChainAt(entryIdx);
                 }
                 return;
             }
 
-            chains.RemoveAt(entryIdx);
+            RemoveChainAt(entryIdx);
         }
 
-        internal override void OnRoundReset(Simulation sim, Unit caster) { chains.Clear(); fpRays.Clear(); }
+        internal override void OnRoundReset(Simulation sim, Unit caster) { ClearChains(); fpRays.Clear(); }
         internal override bool HasSnapshotState => chains.Count > 0 || fpRays.Count > 0;
-        internal override void ResetSnapshotState() { chains.Clear(); fpRays.Clear(); }
+        internal override void ResetSnapshotState() { ClearChains(); fpRays.Clear(); }
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -510,7 +545,6 @@ namespace Fbt.Core
         {
             int count = r.ReadByte();
             if (count > MaxActiveChains) throw new InvalidDataException("Bad BillyQ chain count.");
-            chains.Clear();
             for (int i = 0; i < count; i++)
             {
                 int projId = r.ReadInt32();
@@ -519,16 +553,28 @@ namespace Fbt.Core
                 byte autoLeft = r.ReadByte();
                 if (projId < 1 || !Simulation.IsFinite(dir) || dir.LengthSquared() < 1e-6f || autoLeft > 16)
                     throw new InvalidDataException("Bad BillyQ chain entry.");
-                var entry = new ChainEntry
+                ChainEntry entry;
+                if (i < chains.Count)
                 {
-                    ProjectileId = projId,
-                    Empowered = (flags & 1) != 0,
-                    IsRicochet = (flags & 2) != 0,
-                    BounceDir = Vector2.Normalize(dir),
-                    AutoBouncesLeft = autoLeft,
-                };
+                    entry = chains[i];
+                }
+                else
+                {
+                    entry = RentChain();
+                    chains.Add(entry);
+                }
+                entry.ProjectileId = projId;
+                entry.Empowered = (flags & 1) != 0;
+                entry.IsRicochet = (flags & 2) != 0;
+                entry.BounceDir = Vector2.Normalize(dir);
+                entry.AutoBouncesLeft = autoLeft;
                 Simulation.ReadTargetIds(r, sim, entry.HitIds, errMsg: "Bad BillyQ hit ids.");
-                chains.Add(entry);
+            }
+            if (chains.Count > count)
+            {
+                for (int i = count; i < chains.Count; i++)
+                    ReturnChain(chains[i]);
+                chains.RemoveRange(count, chains.Count - count);
             }
             int rayCount = r.ReadByte();
             if (rayCount > MaxActiveFpRays) throw new InvalidDataException("Bad BillyQ fp ray count.");

@@ -18,7 +18,7 @@ namespace Fbt.View
                     {
                         bool permanent = v.PermanentUntilConsumed;
                         string badge = permanent
-                            ? (v.MaxStacks > 1 && v.Stacks > 1 ? $"∞×{v.Stacks}" : "∞")
+                            ? (v.MaxStacks > 1 && v.Stacks > 1 ? FormatInfTimes(v.Stacks) : "∞")
                             : (v.MaxStacks > 1 ? FormatTimes(v.Stacks) : "МЕСТЬ");
                         string desc = null;
                         if (includeTooltipText)
@@ -75,8 +75,7 @@ namespace Fbt.View
                             Kind = HudBuffKind.Parry,
                             Icon = AbilityVisual.RicardoTattooIcon,
                             Glyph = "ТАТУ",
-                            Badge = ov.CooldownRate == Mathf.Floor(ov.CooldownRate)
-                                ? FormatTimes((int)ov.CooldownRate) : $"×{ov.CooldownRate:0.##}",
+                            Badge = FormatTimesRate(ov.CooldownRate),
                             Remaining = ov.Remaining,
                             Fraction = ov.TotalDuration > 0f ? Mathf.Clamp01(ov.Remaining / ov.TotalDuration) : -1f,
                             Title = "Перегрузка тату",
@@ -110,17 +109,22 @@ namespace Fbt.View
                     case RicardoStrictRulePenaltyModifier sr:
                     {
                         int statLoss = Mathf.RoundToInt(-RicardoTalents.StrictRulePenaltyAllStats);
-                        int mrLoss = Mathf.RoundToInt(-RicardoTalents.StrictRulePenaltyMr * 100f);
-                        string extra = sr.HasStrictMark && sr.RevealsToEnemies
-                            ? " Цель раскрыта в тумане войны и отмечена неснимаемой Меткой мести на всё время штрафа."
-                            : sr.HasStrictMark
-                                ? " Отмечена неснимаемой Меткой мести на всё время штрафа."
-                                : sr.RevealsToEnemies
-                                    ? " Цель раскрыта в тумане войны для вражеской команды."
-                                    : "";
-                        string blinkPart = sr.BlinkAvailable
-                            ? $" Рикардо может 1 раз перенестись к цели через A на расстоянии до {RicardoTalents.StrictRuleBlinkRange:0}."
-                            : "";
+                        string desc = null;
+                        if (includeTooltipText)
+                        {
+                            int mrLoss = Mathf.RoundToInt(-RicardoTalents.StrictRulePenaltyMr * 100f);
+                            string extra = sr.HasStrictMark && sr.RevealsToEnemies
+                                ? " Цель раскрыта в тумане войны и отмечена неснимаемой Меткой мести на всё время штрафа."
+                                : sr.HasStrictMark
+                                    ? " Отмечена неснимаемой Меткой мести на всё время штрафа."
+                                    : sr.RevealsToEnemies
+                                        ? " Цель раскрыта в тумане войны для вражеской команды."
+                                        : "";
+                            string blinkPart = sr.BlinkAvailable
+                                ? $" Рикардо может 1 раз перенестись к цели через A на расстоянии до {RicardoTalents.StrictRuleBlinkRange:0}."
+                                : "";
+                            desc = $"−{statLoss} ко всем характеристикам и −{mrLoss}% сопротивления магии (нельзя развеять).{extra}{blinkPart}";
+                        }
                         results.Add(new HudBuffInfo
                         {
                             Key = "ricardo-strict-rule-penalty",
@@ -131,9 +135,7 @@ namespace Fbt.View
                             Remaining = sr.Remaining,
                             Fraction = sr.TotalDuration > 0f ? Mathf.Clamp01(sr.Remaining / sr.TotalDuration) : -1f,
                             Title = "Нарушение правила",
-                            Description = includeTooltipText
-                                ? $"−{statLoss} ко всем характеристикам и −{mrLoss}% сопротивления магии (нельзя развеять).{extra}{blinkPart}"
-                                : null,
+                            Description = desc,
                         });
                         break;
                     }
@@ -145,7 +147,7 @@ namespace Fbt.View
                             Kind = HudBuffKind.Shield,
                             Icon = AbilityVisual.For(RicardoF.Of(unit))?.IconTexture ?? AbilityVisual.RicardoTattooIcon,
                             Glyph = "ЩИТ",
-                            Badge = Mathf.RoundToInt(bar.CurrentAmount).ToString(),
+                            Badge = FormatInt(Mathf.RoundToInt(bar.CurrentAmount)),
                             Remaining = bar.Remaining,
                             Fraction = bar.TotalDuration > 0f ? Mathf.Clamp01(bar.Remaining / bar.TotalDuration) : -1f,
                             Title = "Барьер Среднего",

@@ -34,6 +34,7 @@ namespace Fbt.Core
         internal bool hasSpatialBarrier;
         internal bool hasVisionIsolation;
         internal bool hasPropClutterAbility;
+        internal bool hasAttackClockCaptor;
         Vector2? moveTarget;
         float baseTimeScale = 1f;
         float effectiveTimeScale = 1f;
@@ -130,9 +131,11 @@ namespace Fbt.Core
 
         internal void ClearDeathRecap()
         {
+            bool hadData = DeathRecap.DeathId != 0;
             ClearRollingDamageLog();
             DeathRecap.Clear();
             nextDeathRecapId = 0;
+            if (hadData) ownerSim?.NotifyDeathRecapChanged();
         }
 
         internal void RecordIncomingDamage(
@@ -193,6 +196,7 @@ namespace Fbt.Core
                 rollingDamageLog,
                 rollingLastEntryIndex);
             if (clearRollingLog) ClearRollingDamageLog();
+            ownerSim?.NotifyDeathRecapChanged();
         }
 
         internal void ClearPendingCast()
@@ -1003,7 +1007,7 @@ namespace Fbt.Core
             }
         }
 
-        internal bool HasModifierActionBlocker
+        public bool HasModifierActionBlocker
         {
             get
             {
@@ -1024,7 +1028,7 @@ namespace Fbt.Core
             }
         }
 
-        internal bool HasOrderBlockingAbility
+        public bool HasOrderBlockingAbility
         {
             get
             {
@@ -1098,6 +1102,7 @@ namespace Fbt.Core
             hasSpatialBarrier = false;
             hasVisionIsolation = false;
             hasPropClutterAbility = false;
+            hasAttackClockCaptor = false;
             ClearPendingCast();
             if (ownerSim != null) ownerSim.abilityTopologyVersion++;
         }
@@ -1108,6 +1113,7 @@ namespace Fbt.Core
             if (ability.AffectsUnitHeight) hasHeightAbility = true;
             if (ability is IProjectilePortalRedirectAbility) hasProjectilePortalRedirect = true;
             if (ability is ISpatialBarrierAbility) hasSpatialBarrier = true;
+            if (ability is IAttackClockCaptor) hasAttackClockCaptor = true;
             byte caps = GetAbilityOverrideCaps(ability.GetType());
             if ((caps & CapProjectileSpeed) != 0) hasProjectileSpeedModifier = true;
             if ((caps & CapVisionIsolation) != 0) hasVisionIsolation = true;

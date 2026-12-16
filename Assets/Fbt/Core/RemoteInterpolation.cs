@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
@@ -136,6 +137,17 @@ namespace Fbt.Core
         internal long LatestTick => latestTick;
         internal int BufferedStateCount => states.Count;
         internal int PooledProjectileListCount => projectileListPool.Count;
+        internal int WorldReadCount { get; private set; }
+        internal int PooledStateBufferCount
+        {
+            get
+            {
+                int total = 0;
+                for (int i = 0; i < stateBufferBuckets.Length; i++)
+                    if (stateBufferBuckets[i] != null) total += stateBufferBuckets[i].Count;
+                return total;
+            }
+        }
 
         /// <summary>
         /// The server state at the render tick (the newest received at or before it): all units on remote clients
@@ -163,7 +175,7 @@ namespace Fbt.Core
         /// Refreshes the latest buffered tick when the server sends a newer-sequence snapshot at the same tick
         /// (e.g. Event Briefing readiness/close during pause, or between-tick UI/match actions).
         /// </summary>
-        internal void UpdateSameTickState(Simulation world, byte[] rawState)
+        internal void UpdateSameTickState(Simulation world, ArraySegment<byte> rawState)
         {
             if (world == null || world.Tick != latestTick || latestTick < 0) return;
 
@@ -195,9 +207,9 @@ namespace Fbt.Core
             }
 
             StateEntry entry;
-            if (rawState != null)
+            if (rawState.Array != null)
             {
-                entry = new StateEntry(world.Tick, rawState, rawState.Length, pooled: false);
+                entry = CreatePooledEntry(world.Tick, rawState);
             }
             else
             {
@@ -210,7 +222,57 @@ namespace Fbt.Core
                 entry = new StateEntry(world.Tick, buf, len, pooled);
             }
 
-            if (states.Count > 0 && states[states.Count - 1].Tick == world.Tick)
+            ApplySameTickEntry(world.Tick, entry);
+        }
+
+        internal void UpdateSameTickFromTrailer(long tick, ArraySegment<byte> rawState, int trailerOffset, int trailerLen)
+        {
+            if (tick != latestTick || latestTick < 0) return;
+            var span = rawState.Array.AsSpan(trailerOffset, trailerLen);
+            int at = 2; // skip pauseFlags, pauseTeam
+            int unitCount = BinaryPrimitives.ReadUInt16LittleEndian(span.Slice(at, 2)); at += 2;
+            for (int uId = 0; uId < unitCount; uId++)
+            {
+                byte uFlags = span[at++];
+                bool alive = (uFlags & Simulation.TrailerUnitAlive) != 0;
+                bool hasPos = (uFlags & Simulation.TrailerUnitPos) != 0;
+                Vector2 pos = hasPos ? ReadVec2(span, ref at) : default;
+                float height = (uFlags & Simulation.TrailerUnitHeight) != 0 ? ReadSingle(span, ref at) : 0f;
+                long blinkTick = (uFlags & Simulation.TrailerUnitBlink) != 0 ? ReadInt64(span, ref at) : -1;
+                long tpTick = (uFlags & Simulation.TrailerUnitTeleport) != 0 ? ReadInt64(span, ref at) : -1;
+                int comboBlink = (uFlags & Simulation.TrailerUnitSnap) != 0 ? ReadInt32(span, ref at) : 0;
+                if (!hasPos)
+                {
+                    if (!history.TryGetValue(uId, out var existing) || existing.Count == 0) continue;
+                    pos = existing[existing.Count - 1].Position;
+                }
+                if (!history.TryGetValue(uId, out var samples) || samples.Count == 0)
+                {
+                    history[uId] = samples = new List<SamplePoint>(HistoryLength + 1);
+                    samples.Add(new SamplePoint(tick, pos, height, teleported: true, alive));
+                }
+                else
+                {
+                    int lastIdx = samples.Count - 1;
+                    var prev = samples[lastIdx];
+                    if (prev.Tick == tick)
+                    {
+                        bool changed = Vector2.DistanceSquared(prev.Position, pos) > 1e-2f
+                            || MathF.Abs(prev.Height - height) > 1e-2f
+                            || prev.Alive != alive;
+                        if (changed)
+                            samples[lastIdx] = new SamplePoint(tick, pos, height, prev.Teleported || changed, alive);
+                    }
+                }
+                lastBlinks[uId] = (blinkTick, tpTick, comboBlink);
+            }
+
+            ApplySameTickEntry(tick, CreatePooledEntry(tick, rawState));
+        }
+
+        void ApplySameTickEntry(long tick, in StateEntry entry)
+        {
+            if (states.Count > 0 && states[states.Count - 1].Tick == tick)
             {
                 ReleaseStateEntry(states[states.Count - 1]);
                 states[states.Count - 1] = entry;
@@ -225,7 +287,7 @@ namespace Fbt.Core
                 }
             }
 
-            if (worldTick < 0 || worldTick == world.Tick)
+            if (worldTick < 0 || worldTick == tick)
                 LoadState(entry.Tick, entry.Bytes, entry.Length);
         }
 
@@ -236,7 +298,19 @@ namespace Fbt.Core
         public void Record(Simulation world, int ownUnitId, double now, byte[] rawState = null)
         {
             if (world.Tick <= latestTick) return;
+            RecordCore(world, now, rawState != null ? new ArraySegment<byte>(rawState, 0, rawState.Length) : default);
+        }
+
+        internal void Record(Simulation world, int ownUnitId, double now, ArraySegment<byte> rawState)
+        {
+            if (world.Tick <= latestTick) return;
             RecordCore(world, now, rawState);
+        }
+
+        internal void RecordFromTrailer(long tick, bool isSimPaused, ArraySegment<byte> rawState, int trailerOffset, int trailerLen, double now)
+        {
+            if (tick <= latestTick) return;
+            RecordFromTrailerCore(tick, isSimPaused, rawState, trailerOffset, trailerLen, now);
         }
 
         /// <summary>Clears jitter-buffer timing across a match pause so unpausing never spikes DelayTicks or RenderTick.</summary>
@@ -256,7 +330,23 @@ namespace Fbt.Core
         }
 
         /// <summary>Resets remote timelines on a control switch, including same-tick switches.</summary>
-        internal void ResetForControlSwitch(Simulation world, int ownUnitId, double now, byte[] rawState)
+        internal void ResetForControlSwitch(Simulation world, int ownUnitId, double now, ArraySegment<byte> rawState)
+        {
+            ResetTimelinesForControlSwitch();
+            RecordCore(world, now, rawState);
+            double targetTick = Math.Max(0.0, world.Tick - DelayTicks);
+            RenderTick = double.IsNaN(RenderTick) ? targetTick : Math.Min(world.Tick, Math.Max(RenderTick, targetTick));
+        }
+
+        internal void ResetForControlSwitchFromTrailer(long tick, bool isSimPaused, ArraySegment<byte> rawState, int trailerOffset, int trailerLen, double now)
+        {
+            ResetTimelinesForControlSwitch();
+            RecordFromTrailerCore(tick, isSimPaused, rawState, trailerOffset, trailerLen, now);
+            double targetTick = Math.Max(0.0, tick - DelayTicks);
+            RenderTick = double.IsNaN(RenderTick) ? targetTick : Math.Min(tick, Math.Max(RenderTick, targetTick));
+        }
+
+        void ResetTimelinesForControlSwitch()
         {
             history.Clear();
             foreach (var list in projectileHistory.Values)
@@ -271,12 +361,9 @@ namespace Fbt.Core
             latestTick = -1;
             worldTick = -1;
             recordedSnapshots = 0;
-            RecordCore(world, now, rawState);
-            double targetTick = Math.Max(0.0, world.Tick - DelayTicks);
-            RenderTick = double.IsNaN(RenderTick) ? targetTick : Math.Min(world.Tick, Math.Max(RenderTick, targetTick));
         }
 
-        void RecordCore(Simulation world, double now, byte[] rawState)
+        void RecordCore(Simulation world, double now, ArraySegment<byte> rawState)
         {
             latestTick = world.Tick;
             var worldUnits = world.Units;
@@ -290,72 +377,25 @@ namespace Fbt.Core
                     continue;
                 float height = world.UnitHeight(u);
                 int comboBlink = u.VisualSnapCount;
-                bool teleported = false;
-                if (samples.Count > 0)
-                {
-                    var prev = samples[samples.Count - 1];
-                    lastBlinks.TryGetValue(u.Id, out var prevBlinks);
-                    long tickDelta = Math.Max(1L, Math.Min(6L, world.Tick - prev.Tick));
-                    float maxStepDist = TeleportDistance * tickDelta;
-                    teleported = (!prev.Alive && alive)
-                        || u.LastBlinkTick > prevBlinks.blinkTick
-                        || u.LastTeleportTick > prevBlinks.teleportTick
-                        || comboBlink > prevBlinks.comboBlink
-                        || Vector2.DistanceSquared(prev.Position, u.Position) > maxStepDist * maxStepDist
-                        || MathF.Abs(height - prev.Height) > TeleportHeightDelta;
-                }
-                lastBlinks[u.Id] = (u.LastBlinkTick, u.LastTeleportTick, comboBlink);
-                samples.Add(new SamplePoint(world.Tick, u.Position, height, teleported, alive));
-                if (samples.Count > HistoryLength) samples.RemoveAt(0);
+                RecordUnitSample(u.Id, world.Tick, u.Position, height, alive, u.LastBlinkTick, u.LastTeleportTick, comboBlink, samples);
             }
 
             var worldProjectiles = world.Projectiles;
             for (int pIdx = 0; pIdx < worldProjectiles.Count; pIdx++)
             {
                 var p = worldProjectiles[pIdx];
-                if (!projectileHistory.TryGetValue(p.Id, out var pSamples))
-                    projectileHistory[p.Id] = pSamples = RentProjectileList();
                 float scale = (world.GetUnit(p.SourceId)?.TimeScaleFor(TimeChannel.Projectile) ?? world.GlobalTimeScale) * p.Clock.Scale;
                 float dt = Math.Min(Simulation.TickDt * scale, Math.Max(0f, p.Duration - p.Elapsed));
                 float stepDist = Math.Min(p.CurrentSpeed * dt, Math.Max(0f, p.Distance - p.Traveled));
                 Vector2 stepEndPos = p.Position + p.Direction * stepDist;
-                bool projTeleported = false;
-                if (pSamples.Count > 0)
-                {
-                    var prev = pSamples[pSamples.Count - 1];
-                    long dtTicks = Math.Max(1L, Math.Min(6L, world.Tick - prev.Tick));
-                    float maxMove = Math.Max(220f, p.CurrentSpeed * dtTicks * Simulation.TickDt * 2.5f);
-                    projTeleported = (!prev.PortalTeleported && p.PortalTeleported)
-                        || Vector2.DistanceSquared(prev.Position, p.Position) > maxMove * maxMove;
-                }
-                pSamples.Add(new ProjectileSamplePoint(world.Tick, p.Position, stepEndPos, projTeleported, p.PortalTeleported));
-                if (pSamples.Count > HistoryLength) pSamples.RemoveAt(0);
+                RecordProjectileSample(p.Id, world.Tick, p.Position, stepEndPos, p.CurrentSpeed, p.PortalTeleported);
             }
-            if (projectileHistory.Count > 0 && (world.Tick & 15) == 0)
-            {
-                long cutoff = world.Tick - HistoryLength;
-                staleProjectileIds.Clear();
-                foreach (var kv in projectileHistory)
-                {
-                    var list = kv.Value;
-                    if (list.Count == 0 || list[list.Count - 1].Tick < cutoff)
-                        staleProjectileIds.Add(kv.Key);
-                }
-                for (int i = 0; i < staleProjectileIds.Count; i++)
-                {
-                    int staleId = staleProjectileIds[i];
-                    if (projectileHistory.TryGetValue(staleId, out var staleList))
-                    {
-                        projectileHistory.Remove(staleId);
-                        ReturnProjectileList(staleList);
-                    }
-                }
-            }
+            PruneStaleProjectileHistories(world.Tick);
 
             StateEntry entry;
-            if (rawState != null)
+            if (rawState.Array != null)
             {
-                entry = new StateEntry(world.Tick, rawState, rawState.Length, pooled: false);
+                entry = CreatePooledEntry(world.Tick, rawState);
             }
             else
             {
@@ -367,6 +407,120 @@ namespace Fbt.Core
                 Buffer.BlockCopy(writeStream.GetBuffer(), 0, buf, 0, len);
                 entry = new StateEntry(world.Tick, buf, len, pooled);
             }
+            FinishRecordEntry(world.Tick, world.IsSimulationPaused, entry, now);
+        }
+
+        void RecordFromTrailerCore(long tick, bool isSimPaused, ArraySegment<byte> rawState, int trailerOffset, int trailerLen, double now)
+        {
+            latestTick = tick;
+            var span = rawState.Array.AsSpan(trailerOffset, trailerLen);
+            int at = 2; // skip pauseFlags, pauseTeam
+            int unitCount = BinaryPrimitives.ReadUInt16LittleEndian(span.Slice(at, 2)); at += 2;
+            for (int uId = 0; uId < unitCount; uId++)
+            {
+                byte uFlags = span[at++];
+                bool alive = (uFlags & Simulation.TrailerUnitAlive) != 0;
+                bool hasPos = (uFlags & Simulation.TrailerUnitPos) != 0;
+                Vector2 pos = hasPos ? ReadVec2(span, ref at) : default;
+                float height = (uFlags & Simulation.TrailerUnitHeight) != 0 ? ReadSingle(span, ref at) : 0f;
+                long blinkTick = (uFlags & Simulation.TrailerUnitBlink) != 0 ? ReadInt64(span, ref at) : -1;
+                long tpTick = (uFlags & Simulation.TrailerUnitTeleport) != 0 ? ReadInt64(span, ref at) : -1;
+                int comboBlink = (uFlags & Simulation.TrailerUnitSnap) != 0 ? ReadInt32(span, ref at) : 0;
+
+                if (!hasPos)
+                {
+                    if (!history.TryGetValue(uId, out var deadSamples) || deadSamples.Count == 0 || !deadSamples[deadSamples.Count - 1].Alive)
+                        continue;
+                    pos = deadSamples[deadSamples.Count - 1].Position;
+                    RecordUnitSample(uId, tick, pos, 0f, alive: false, blinkTick, tpTick, comboBlink, deadSamples);
+                    continue;
+                }
+
+                if (!history.TryGetValue(uId, out var samples))
+                    history[uId] = samples = new List<SamplePoint>(HistoryLength + 1);
+                if (!alive && samples.Count > 0 && !samples[samples.Count - 1].Alive)
+                    continue;
+                RecordUnitSample(uId, tick, pos, height, alive, blinkTick, tpTick, comboBlink, samples);
+            }
+
+            int projCount = BinaryPrimitives.ReadUInt16LittleEndian(span.Slice(at, 2)); at += 2;
+            for (int i = 0; i < projCount; i++)
+            {
+                byte pFlags = span[at++];
+                int pid = ReadInt32(span, ref at);
+                Vector2 pos = ReadVec2(span, ref at);
+                float speed = ReadSingle(span, ref at);
+                Vector2 stepEndPos = (pFlags & Simulation.TrailerProjStepEnd) != 0 ? ReadVec2(span, ref at) : pos;
+                bool portalTeleported = (pFlags & Simulation.TrailerProjPortal) != 0;
+                RecordProjectileSample(pid, tick, pos, stepEndPos, speed, portalTeleported);
+            }
+            PruneStaleProjectileHistories(tick);
+
+            FinishRecordEntry(tick, isSimPaused, CreatePooledEntry(tick, rawState), now);
+        }
+
+        void RecordUnitSample(int unitId, long tick, Vector2 pos, float height, bool alive, long blinkTick, long tpTick, int comboBlink, List<SamplePoint> samples)
+        {
+            bool teleported = false;
+            if (samples.Count > 0)
+            {
+                var prev = samples[samples.Count - 1];
+                lastBlinks.TryGetValue(unitId, out var prevBlinks);
+                long tickDelta = Math.Max(1L, Math.Min(6L, tick - prev.Tick));
+                float maxStepDist = TeleportDistance * tickDelta;
+                teleported = (!prev.Alive && alive)
+                    || blinkTick > prevBlinks.blinkTick
+                    || tpTick > prevBlinks.teleportTick
+                    || comboBlink > prevBlinks.comboBlink
+                    || Vector2.DistanceSquared(prev.Position, pos) > maxStepDist * maxStepDist
+                    || MathF.Abs(height - prev.Height) > TeleportHeightDelta;
+            }
+            lastBlinks[unitId] = (blinkTick, tpTick, comboBlink);
+            samples.Add(new SamplePoint(tick, pos, height, teleported, alive));
+            if (samples.Count > HistoryLength) samples.RemoveAt(0);
+        }
+
+        void RecordProjectileSample(int projectileId, long tick, Vector2 pos, Vector2 stepEndPos, float speed, bool portalTeleported)
+        {
+            if (!projectileHistory.TryGetValue(projectileId, out var pSamples))
+                projectileHistory[projectileId] = pSamples = RentProjectileList();
+            bool projTeleported = false;
+            if (pSamples.Count > 0)
+            {
+                var prev = pSamples[pSamples.Count - 1];
+                long dtTicks = Math.Max(1L, Math.Min(6L, tick - prev.Tick));
+                float maxMove = Math.Max(220f, speed * dtTicks * Simulation.TickDt * 2.5f);
+                projTeleported = (!prev.PortalTeleported && portalTeleported)
+                    || Vector2.DistanceSquared(prev.Position, pos) > maxMove * maxMove;
+            }
+            pSamples.Add(new ProjectileSamplePoint(tick, pos, stepEndPos, projTeleported, portalTeleported));
+            if (pSamples.Count > HistoryLength) pSamples.RemoveAt(0);
+        }
+
+        void PruneStaleProjectileHistories(long tick)
+        {
+            if (projectileHistory.Count == 0 || (tick & 15) != 0) return;
+            long cutoff = tick - HistoryLength;
+            staleProjectileIds.Clear();
+            foreach (var kv in projectileHistory)
+            {
+                var list = kv.Value;
+                if (list.Count == 0 || list[list.Count - 1].Tick < cutoff)
+                    staleProjectileIds.Add(kv.Key);
+            }
+            for (int i = 0; i < staleProjectileIds.Count; i++)
+            {
+                int staleId = staleProjectileIds[i];
+                if (projectileHistory.TryGetValue(staleId, out var staleList))
+                {
+                    projectileHistory.Remove(staleId);
+                    ReturnProjectileList(staleList);
+                }
+            }
+        }
+
+        void FinishRecordEntry(long tick, bool isSimPaused, in StateEntry entry, double now)
+        {
             states.Add(entry);
             recordedSnapshots++;
             if (states.Count > HistoryLength)
@@ -378,7 +532,7 @@ namespace Fbt.Core
             // see the world and HUD immediately instead of waiting DelayTicks for RenderTick to cross the first tick.
             if (worldTick < 0) LoadState(entry.Tick, entry.Bytes, entry.Length);
             // Paused snapshots (manual pause or Event Briefing pause) never advance the jitter window or spike DelayTicks.
-            if (world.IsSimulationPaused) return;
+            if (isSimPaused) return;
 
             // Reset jitter window after an OS/alt-tab pause so a single freeze does not pin DelayTicks.
             if (!double.IsNaN(lastRecordNow) && now - lastRecordNow > 0.5)
@@ -391,7 +545,7 @@ namespace Fbt.Core
                 freezeResetNow = now;
             }
 
-            double sampleLateness = now - world.Tick * (double)Simulation.TickDt;
+            double sampleLateness = now - tick * (double)Simulation.TickDt;
             bool sameBurstAfterFreeze = inFreezeBurst && (now == freezeResetNow || now - freezeResetNow < 0.05);
             if (sameBurstAfterFreeze)
             {
@@ -456,6 +610,42 @@ namespace Fbt.Core
             double target = Clamp(lastJitterTicks + MinDelayTicks + MarginTicks + underflowBoost, MinDelayTicks, MaxDelayTicks);
             // Grow at once when jitter rises, recover smoothly once the window clears.
             DelayTicks = target > DelayTicks ? target : DelayTicks + (target - DelayTicks) * ShrinkRate;
+        }
+
+        StateEntry CreatePooledEntry(long tick, ArraySegment<byte> rawState)
+        {
+            int len = rawState.Count;
+            byte[] buf = RentStateBuffer(len, out bool pooled);
+            Buffer.BlockCopy(rawState.Array, rawState.Offset, buf, 0, len);
+            return new StateEntry(tick, buf, len, pooled);
+        }
+
+        static float ReadSingle(ReadOnlySpan<byte> span, ref int at)
+        {
+            float v = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4)));
+            at += 4;
+            return v;
+        }
+
+        static int ReadInt32(ReadOnlySpan<byte> span, ref int at)
+        {
+            int v = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4));
+            at += 4;
+            return v;
+        }
+
+        static long ReadInt64(ReadOnlySpan<byte> span, ref int at)
+        {
+            long v = BinaryPrimitives.ReadInt64LittleEndian(span.Slice(at, 8));
+            at += 8;
+            return v;
+        }
+
+        static Vector2 ReadVec2(ReadOnlySpan<byte> span, ref int at)
+        {
+            float x = ReadSingle(span, ref at);
+            float y = ReadSingle(span, ref at);
+            return new Vector2(x, y);
         }
 
         /// <param name="now">Local monotonic time in seconds, once per rendered frame.</param>
@@ -547,6 +737,7 @@ namespace Fbt.Core
             try
             {
                 World.ReadState(readReader);
+                WorldReadCount++;
             }
             finally
             {

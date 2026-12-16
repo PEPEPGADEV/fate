@@ -698,6 +698,13 @@ namespace Fbt.Core
             if (!hasMine && !(hidden && hasOldOpezdal))
                 return false;
 
+            var standCtrl = BrunoStandController.Of(caster);
+            if (standCtrl != null && !standCtrl.CanUseStandSkill(sim, caster, this))
+            {
+                handled = false;
+                return hidden;
+            }
+
             if (hasMine)
             {
                 bool mineEligible = IsReady && Charges > 0 && !Simulation.IsEffectivelyStunned(caster) && !caster.IsSilenced

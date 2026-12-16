@@ -12,9 +12,9 @@ namespace Fbt.Core
 
     /// <summary>
     /// Vespa D passive (vespa_d_passive): Tremor / Tremor Burst plus the Shin (心) and Mang (望)
-    /// resource cycle (0..1000 charge from damage dealt and taken -> Shin + 1 Mang -> drain by
+    /// resource cycle (0..1500 charge from damage dealt and taken -> Shin + 1 Mang -> drain by
     /// hits (-50) and damage taken (1:1) -> Dual Mang -> 8s out of combat drops 2nd Mang and
-    /// immediately restores full 1000 Shin + Shin effect).
+    /// immediately restores full 1500 Shin + Shin effect).
     /// </summary>
     public sealed class VespaD : Ability, ISameTickStunGuardAbility, ITremorBurstListener, IUniqueResourceRefillAbility
     {
@@ -29,7 +29,7 @@ namespace Fbt.Core
         public float TremorDuration { get; private set; }
         public int MaxTremorStacks { get; private set; }
         public float StunPerStack { get; private set; }
-        public float ShinMax { get; private set; } = 1000f;
+        public float ShinMax { get; private set; } = 1500f;
         public float ShinHitDrain { get; private set; } = 50f;
         public float ShinDamageReductionPercent { get; private set; } = 10f;
         public float ShinMoveSpeedBonus { get; private set; } = 50f;
@@ -84,7 +84,7 @@ namespace Fbt.Core
             var style = ShinPhase == VespaShinPhase.ShinActive
                 ? ResourceBarStyle.ShinActive
                 : ResourceBarStyle.Shin;
-            state = new ResourceBarState(style, ShinCharge, 0f, ShinMax, stepTick: 200f);
+            state = new ResourceBarState(style, ShinCharge, 0f, ShinMax, stepTick: 300f);
             return true;
         }
 
@@ -106,7 +106,7 @@ namespace Fbt.Core
                 TremorDuration = Kv1.Float(values, "tremor_duration", 9f),
                 MaxTremorStacks = Math.Max(1, (int)Kv1.Float(values, "max_tremor_stacks", 10f)),
                 StunPerStack = Kv1.Float(values, "stun_per_stack", 0.2f),
-                ShinMax = Math.Max(1f, Kv1.Float(values, "shin_max", 1000f)),
+                ShinMax = Math.Max(1f, Kv1.Float(values, "shin_max", 1500f)),
                 ShinHitDrain = Math.Max(0f, Kv1.Float(values, "shin_hit_drain", 50f)),
                 ShinDamageReductionPercent = Math.Clamp(Kv1.Float(values, "shin_damage_reduction_pct", 10f), 0f, 90f),
                 ShinMoveSpeedBonus = Math.Max(0f, Kv1.Float(values, "shin_move_speed_bonus", 50f)),

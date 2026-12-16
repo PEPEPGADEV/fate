@@ -602,6 +602,63 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void IlyasvielUpgradedR_HeraclesPassesThroughInteriorWalls_DuringChargeAndGrabDrag_AndSettlesSafely()
+        {
+            // 40x16 grid @ 64u cells (0..2560 x 0..1024) with two solid interior building walls surrounded by walkable ZoneArena:
+            // wall 1 at cols 10..12 (x=640..832) between Heracles and victim, wall 2 at cols 19..21 (x=1216..1408) during GrabDrag.
+            const int w = 40, h = 16;
+            const float cell = 64f;
+            var flags = new byte[w * h];
+            var zones = new byte[w * h];
+            var heights = new float[(w * 2) * (h * 2)];
+            for (int r = 0; r < h; r++)
+            for (int c = 0; c < w; c++)
+            {
+                int idx = r * w + c;
+                bool inWall1 = c >= 10 && c <= 12 && r >= 2 && r <= 13;
+                bool inWall2 = c >= 19 && c <= 21 && r >= 2 && r <= 13;
+                if (inWall1 || inWall2)
+                {
+                    flags[idx] = MapNavGrid.NavSightBlocked;
+                    zones[idx] = MapNavGrid.ZoneOutside;
+                }
+                else
+                {
+                    flags[idx] = MapNavGrid.NavWalkable;
+                    zones[idx] = MapNavGrid.ZoneArena;
+                }
+            }
+            sim.Nav = MapNavGrid.Create(w, h, cell, 0f, 0f, w * 2, h * 2, cell * 0.5f, flags, zones, heights);
+
+            var (hero, ilya) = SpawnPair(Loadouts.Ikki, Loadouts.Ilyasviel, team: 0, x: 380f);
+            hero.Position = new Vector2(380f, 512f);
+            ilya.Position = hero.Position;
+            ilya.MasterUpgraded = true;
+            var victim = sim.Spawn(1, new Vector2(1024f, 512f), 4000f, 300f, Loadouts.Ikki);
+            IkkiD.Of(victim).Radius = 0f;
+
+            var hCharge = HeraclesCharge.Of(ilya);
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(8, new Vector2(1600f, 512f)).WithMaster()));
+            Run(hCharge.HoldTime + HeraclesCharge.RoarTime + 0.02);
+            var heracles = sim.GetUnit(hCharge.HeraclesUnitId);
+            Assert.IsNotNull(heracles);
+
+            bool grabbed = false;
+            for (int tick = 0; tick < 240; tick++)
+            {
+                sim.Step();
+                if (hCharge.Stage == HeraclesStage.GrabDrag) grabbed = true;
+                if (hCharge.Stage == HeraclesStage.None && tick > 20) break;
+            }
+
+            Assert.IsTrue(grabbed, "Heracles must charge straight through interior building wall 1 and grab the victim behind it");
+            Assert.Greater(victim.Position.X, 1408f, "Heracles must drag victim cleanly past interior building wall 2");
+            Assert.IsTrue(sim.Nav.IsTraversableInZone(victim.Position.X, victim.Position.Y, MapNavGrid.ZoneArena),
+                "Victim must settle onto walkable ground after GrabDrag finishes");
+            Assert.Greater(hCharge.SlamEvent, 0);
+        }
+
+        [Test]
         public void LenProvision_CancelsHeroCastsWithoutCooldown_RefundsZenitsuCharge_AndTriggersLastDream()
         {
             var (zen, len) = SpawnPair(Loadouts.Zenitsu, Loadouts.Len);
@@ -947,6 +1004,104 @@ namespace Fbt.Core.Tests
             sim.Step();
             Assert.AreEqual(6250, kiriHero.Gold);
             Assert.AreEqual(5000, rinHero.Gold);
+        }
+
+        [Test]
+        public void Ilyasviel_BufferedFDuringHeraclesCharge_ExecutesInsteadOfBeingWipedByReturn()
+        {
+            var (hero, ilya) = SpawnPair(Loadouts.Ikki, Loadouts.Ilyasviel);
+            ilya.MasterUpgraded = true;
+            var hc = HeraclesCharge.Of(ilya);
+            var blessing = IlyasvielBlessing.Of(ilya);
+
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(8, new Vector2(400f, 0f)).WithMaster()), "Cast HeraclesCharge (R)");
+            Assert.AreEqual(MasterState.Active, ilya.MasterState);
+            Assert.Greater(ilya.LockRemaining, 0f);
+
+            // Immediately press F during the 1.95s Heracles summon lock -> must buffer and execute once lock expires.
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, Vector2.Zero).WithMaster()), "Pressing F during Heracles lock must buffer");
+            Assert.AreEqual(1, sim.QueuedCountForSlot(ilya, 4));
+
+            Run(hc.HoldTime + HeraclesCharge.IlyaSummonLinger + blessing.CastTime + 0.15);
+            Assert.IsNotNull(IlyasvielBlessingModifier.Of(hero), "Buffered Ilyasviel F must execute instead of being wiped by ReturnToHolding");
+        }
+
+        [Test]
+        public void LenCatDash_AllowsCommonSeals_AndLenSwapBlocksTeleportLock_AndKiritsuguBulletClearsOnMasterReturn()
+        {
+            var (hero, len) = SpawnPair(Loadouts.Ikki, Loadouts.Len);
+            var (enemy, kiri) = SpawnPair(Loadouts.Ikki, Loadouts.Kiritsugu, team: 1, x: 500f);
+            len.MasterUpgraded = true;
+
+            // Summon Len cat and trigger LenCatDash (which sets BlocksActions == true).
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, Vector2.Zero).WithMaster()));
+            Assert.IsTrue(sim.Apply(hero, Order.AttackMove(enemy.Position).WithMaster()));
+            Assert.IsTrue(len.HasActionBlocker, "LenCatDash should set ability BlocksActions");
+            Assert.IsFalse(len.HasModifierActionBlocker);
+
+            // Common seals (BypassesMasterBusy) MUST still work during LenCatDash.
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(3, Vector2.Zero).WithMaster()), "Seal D must work during LenCatDash");
+            Assert.IsNotNull(ProtectionModifier.Of(hero));
+
+            // While out of cat form (LenCatDash Pause/Linger), ActiveForm must NOT expose LenSwap.
+            Run(0.35);
+            if (!len.MasterIsLenCat && len.MasterState == MasterState.Active)
+                Assert.AreSame(LenDream.Of(len), sim.ActiveForm(len, 4));
+
+            // Re-summon cat and verify LenSwap rejects when hero is teleport-locked without burning cat.
+            MasterCore.ReturnToHolding(sim, len);
+            Run(0.3); // Let Seal D ProtectionModifier expire before applying enemy debuff.
+            len.Abilities[4].CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, Vector2.Zero).WithMaster()));
+            Assert.IsTrue(len.MasterIsLenCat);
+            sim.ApplyModifier<BillyDimensionalLockModifier>(hero, enemy, 2f);
+            Assert.IsTrue(hero.IsTeleportLocked);
+            Assert.IsFalse(sim.Apply(hero, Order.Cast(4, Vector2.Zero).WithMaster()), "LenSwap must reject teleport-locked hero");
+            Assert.IsTrue(len.MasterIsLenCat, "Rejected LenSwap must not consume cat");
+
+            // Non-ambush KiritsuguBulletModifier applied to active Master clears when Master returns to holding.
+            sim.ApplyModifier<KiritsuguBulletModifier>(len, enemy, 3f);
+            Assert.IsTrue(len.IsSilenced);
+            MasterCore.ReturnToHolding(sim, len);
+            Assert.IsFalse(len.IsSilenced, "Returning Master to holding must clear KiritsuguBulletModifier silence");
+        }
+
+        [Test]
+        public void Shiro_OptionalUnitTargetOutOfRangeFallsBackToPoint_AndProjectionSwitchAndMoveCancelWork()
+        {
+            var (hero, shiro) = SpawnPair(Loadouts.Ikki, Loadouts.Shiro);
+            var (enemy, _) = SpawnPair(Loadouts.Ikki, Loadouts.Rin, team: 1, x: 1050f);
+            shiro.MasterUpgraded = true;
+            shiro.MasterMaxMana = 6;
+            shiro.MasterMana = 6;
+            MasterCoreAbility.Of(shiro).TotalManaSpent = ShiroEvolution.Stage4SpentThreshold;
+            ShiroEvolution.Sync(sim, shiro);
+            Assert.IsTrue(ShiroEvolution.HasStage(shiro, 7));
+
+            // Stage 7 F cast with enemy UnitTarget beyond EnemyCastRange (900) must fall back to Point-Shot instead of dropping.
+            Assert.IsTrue(sim.Apply(hero, Order.CastOn(4, enemy.Id, enemy.Position).WithMaster()),
+                "Out-of-range optional unit target must fall back to point-targeted barrage");
+            Assert.AreEqual(ShiroCastMode.Point, ShiroSwordBarrage.Of(shiro).ActiveMode);
+
+            // While Shiro is casting F, CanStartProjection must reject cleanly instead of silently failing.
+            var proj = ShiroProjection.Of(shiro);
+            Assert.IsFalse(proj.CanStartProjection(sim, shiro, ItemId.PigBrick, out string busyReason));
+            Assert.AreEqual("МАСТЕР ЗАНЯТ", busyReason);
+
+            Run(ShiroSwordBarrage.Of(shiro).CastTime + 0.1);
+            // Start projecting PigBrick, then switch directly to Kaleidoscope without needing Stop first.
+            Assert.IsTrue(sim.Apply(hero, Order.CastLine(5, default, (int)ItemId.PigBrick).WithMaster()));
+            Assert.AreEqual(ItemId.PigBrick, proj.ActiveItem);
+            Assert.IsTrue(sim.Apply(hero, Order.CastLine(5, default, (int)ItemId.Kaleidoscope).WithMaster()),
+                "Clicking another item while projecting must switch projection cleanly");
+            Assert.AreEqual(ItemId.Kaleidoscope, proj.ActiveItem);
+
+            // NoCancel move preserves projection; normal RMB move cancels projection cleanly.
+            Assert.IsFalse(sim.Apply(hero, Order.Move(new Vector2(200f, 0f)).WithMaster().WithNoCancel()));
+            Assert.AreSame(proj, shiro.Casting);
+            Assert.IsTrue(sim.Apply(hero, Order.Move(new Vector2(200f, 0f)).WithMaster()),
+                "Normal move must cancel ShiroProjection despite MasterCastFacingLocked");
+            Assert.IsNull(shiro.Casting);
         }
     }
 }

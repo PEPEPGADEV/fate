@@ -532,6 +532,11 @@ namespace Fbt.Core
                 rejectReason = "НЕДОСТУПНО";
                 return false;
             }
+            if (sim.IsSimulationPaused)
+            {
+                rejectReason = "ПАУЗА";
+                return false;
+            }
             if (!IsUnlocked(caster))
             {
                 rejectReason = "НУЖЕН 1 ЭТАП";
@@ -558,9 +563,22 @@ namespace Fbt.Core
                 rejectReason = "КД СОЮЗНИКА";
                 return false;
             }
-            if (caster.IsStunned || caster.IsSilenced)
+            if (caster.IsStunned || caster.IsSilenced || caster.HasModifierActionBlocker)
             {
                 rejectReason = "НЕДОСТУПНО";
+                return false;
+            }
+            if (caster.Casting == this)
+            {
+                if (ActiveItem == item)
+                {
+                    rejectReason = "УЖЕ ПРОЕЦИРУЕТСЯ";
+                    return false;
+                }
+            }
+            else if (!Simulation.CanUnitAct(caster))
+            {
+                rejectReason = "МАСТЕР ЗАНЯТ";
                 return false;
             }
             var hero = sim.GetMasterTargetHero(caster);
@@ -569,9 +587,14 @@ namespace Fbt.Core
                 rejectReason = "ГЕРОЙ ПОГИБ";
                 return false;
             }
-            if (hero.IsStunned || hero.AreMasterAbilitiesRevoked)
+            if (hero.IsStunned)
             {
                 rejectReason = "ГЕРОЙ ОГЛУШЁН";
+                return false;
+            }
+            if (hero.AreMasterAbilitiesRevoked)
+            {
+                rejectReason = "ПЕЧАТИ БЛОКИРОВАНЫ";
                 return false;
             }
             if (!IsReadyFor(sim, caster))
@@ -636,6 +659,24 @@ namespace Fbt.Core
 
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) =>
             CanStartProjection(sim, caster, DecodeItem(target.Angle), out _);
+
+        protected internal override bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled)
+        {
+            if (caster.Casting != this)
+            {
+                handled = false;
+                return false;
+            }
+            var nextItem = DecodeItem(target.Angle);
+            if (nextItem != ItemId.None && nextItem != ActiveItem && CanStartProjection(sim, caster, nextItem, out _))
+            {
+                sim.CancelCast(caster, startCooldown: false);
+                handled = false;
+                return false;
+            }
+            handled = false;
+            return true;
+        }
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
@@ -779,8 +820,17 @@ namespace Fbt.Core
             SpendOneProjectionSeal(sim, master);
             ActiveInfusedSeals++;
             progress[idx] = (byte)Math.Min(255, next);
-            sim.EmitEvent(master.Id, SimEventKind.AbilityCue, abilityIndex, position: master.Position, secondaryId: idx);
             ShiroEvolution.Sync(sim, master);
+            if (allowComplete && progress[idx] >= CostInSeals(ActiveItem, master)
+                && !(ItemCatalog.IsRelic(ActiveItem) && hero.HasItem(ActiveItem))
+                && sim.CanReceiveItem(hero, ActiveItem, projected: true))
+            {
+                progress[idx] = 0;
+                if (sim.IsAuthority) sim.GrantProjectedItem(hero, ActiveItem);
+                sim.EmitEvent(master.Id, SimEventKind.AbilityCue, abilityIndex, position: master.Position, secondaryId: idx | CueMaskComplete);
+                return true;
+            }
+            sim.EmitEvent(master.Id, SimEventKind.AbilityCue, abilityIndex, position: master.Position, secondaryId: idx);
             return true;
         }
 

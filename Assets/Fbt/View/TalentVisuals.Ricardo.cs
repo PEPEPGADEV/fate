@@ -805,7 +805,7 @@ namespace Fbt.View
                     .AbilityIcon("E", "Hud/ricardo_e", "Watch Your Back")
                     .Summary("Даёт постоянное восстановление здоровья и открывает свободный рывок способностью E сквозь препятствия.")
                     .TalentPoints("yellow", "BRUSH IT OFF", "Hud/ricardo_e",
-                        $"Постоянно восстанавливает {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(RicardoTalents.BrushItOffRegenPctPerSec, "0.#")}%")} макс. здоровья в секунду.",
+                        $"Постоянно восстанавливает {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(RicardoTalents.BrushItOffRegenPctPerSec, "0.##")}%")} макс. здоровья в секунду.",
                         $"Способность {DescriptionBlocks.Val("E")} можно применять в точку на земле: быстрый рывок на {DescriptionBlocks.Val("560")} сквозь стены и препятствия с сокращённой перезарядкой {DescriptionBlocks.Guard(DescriptionBlocks.Sec(RicardoTalents.BrushItOffPointDashCooldown, "0"))} {DescriptionBlocks.Muted("(вместо 14\u00A0с; направленное в цель применение работает как обычно)")}.")
                     .ToString(),
                 RicardoTalents.StrictRules => DescriptionBlocks.Create()

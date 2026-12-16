@@ -126,6 +126,11 @@ namespace Fbt.View
                 var mf = mr.GetComponent<MeshFilter>();
                 if (mf == null || mf.sharedMesh == null) continue;
 
+                var wb = mr.bounds;
+                if (wb.size.sqrMagnitude < 1e-4f)
+                    wb = TransformMeshBounds(mr.transform.localToWorldMatrix, mf.sharedMesh.bounds);
+                if (wb.size.sqrMagnitude < 1e-4f) continue;
+
                 var role = mr.GetComponent<MapSurfaceRole>();
                 if (role != null)
                 {
@@ -140,12 +145,9 @@ namespace Fbt.View
                     if (!forceIncludeAll)
                     {
                         if (IsExcludedGroundOrDecorName(mr.gameObject.name)) continue;
-                        if (mr.bounds.size.y < 0.40f) continue;
+                        if (wb.size.y < 0.40f) continue;
                     }
                 }
-
-                var wb = mr.bounds;
-                if (wb.size.sqrMagnitude < 1e-4f) continue;
 
                 grappleObstacles.Add(new GrappleObstacleEntry
                 {
@@ -714,6 +716,10 @@ namespace Fbt.View
 
             return n.StartsWith("m_road_", StringComparison.Ordinal)
                 || n.StartsWith("arenabase_staticbatch", StringComparison.Ordinal)
+                || n.StartsWith("citydress_staticbatch", StringComparison.Ordinal)
+                || n.StartsWith("jp_river_banks", StringComparison.Ordinal)
+                || n.StartsWith("o_jp_gas_station", StringComparison.Ordinal)
+                || n.StartsWith("sr_quay_wood", StringComparison.Ordinal)
                 || n.StartsWith("m_mod_", StringComparison.Ordinal)
                 || n.StartsWith("m_ubw_", StringComparison.Ordinal)
                 || n.StartsWith("m_path_", StringComparison.Ordinal)
@@ -728,7 +734,7 @@ namespace Fbt.View
                 || n.Contains("turf") || n.Contains("lawn") || n.Contains("sand") || n.Contains("gravel")
                 || n.Contains("sando") || n.Contains("kidan") || n.Contains("pave") || n.Contains("floor")
                 || n.Contains("road") || n.Contains("ground") || n.Contains("terrain") || n.Contains("deck")
-                || n.Contains("court") || n.Contains("bridge");
+                || n.Contains("court") || n.Contains("bridge") || n.Contains("apron");
         }
 
         void EnsureGroundSurfaces()
@@ -784,6 +790,8 @@ namespace Fbt.View
                 }
 
                 var wb = mr.bounds;
+                if (wb.size.sqrMagnitude < 1e-4f)
+                    wb = TransformMeshBounds(mr.transform.localToWorldMatrix, mf.sharedMesh.bounds);
                 if (wb.size.x * wb.size.z < 0.04f) continue;
 
                 groundSurfaceMeshes.Add(new GrappleObstacleEntry
@@ -935,6 +943,16 @@ namespace Fbt.View
             visualGroundCache[cacheKey] = found ? bestY : float.NaN;
             if (found) hitY = bestY;
             return found;
+        }
+
+        static Bounds TransformMeshBounds(Matrix4x4 l2w, Bounds local)
+        {
+            Vector3 c = l2w.MultiplyPoint3x4(local.center);
+            Vector3 e = local.extents;
+            Vector3 ax = new Vector3(MathF.Abs(l2w.m00), MathF.Abs(l2w.m10), MathF.Abs(l2w.m20)) * e.x;
+            Vector3 ay = new Vector3(MathF.Abs(l2w.m01), MathF.Abs(l2w.m11), MathF.Abs(l2w.m21)) * e.y;
+            Vector3 az = new Vector3(MathF.Abs(l2w.m02), MathF.Abs(l2w.m12), MathF.Abs(l2w.m22)) * e.z;
+            return new Bounds(c, (ax + ay + az) * 2f);
         }
 
         /// <summary>

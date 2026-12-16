@@ -61,7 +61,8 @@ namespace Fbt.Core.Tests
 
             var r = HeiR.Of(hei);
             int rIdx = hei.Abilities.ToList().IndexOf(r);
-            Assert.AreEqual(0f, r.OptionalUnitTargetRangeFor(hei), 1e-3f, "Red 1 R must accept clicks beyond cast range so Simulation can walk Hei in");
+            Assert.IsTrue(r.RequiresUnitTargetFor(hei), "Red 1 R must require a unit target");
+            Assert.IsTrue(r.AllowsSelfTarget(hei), "Red 1 R on ground must allow self-targeting for AoE form");
             Assert.AreEqual(500f, r.UnitCastRangeFor(sim, hei, foe), 1e-3f);
 
             // Click isolated enemy at 780 u (> 500 u for 1 bolt) with < 4 stacks: must queue PendingCast and walk Hei east instead of casting AoE R in place.

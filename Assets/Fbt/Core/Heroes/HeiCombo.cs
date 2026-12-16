@@ -275,6 +275,7 @@ namespace Fbt.Core
                 int bestPropId = -1;
                 Vector2 bestPropPos = default;
                 float bestDistSq = float.MaxValue;
+                int bestStaticIndex = int.MaxValue;
 
                 for (int d = 0; d < dynProps.Count; d++)
                 {
@@ -286,6 +287,7 @@ namespace Fbt.Core
                     if (d2 > reach * reach || d2 >= bestDistSq) continue;
                     if (sim.IsPropElectrified(dp.Id) || IsPropOnCooldown(dp.Id)) continue;
                     bestDistSq = d2;
+                    bestStaticIndex = -1;
                     bestPropId = dp.Id;
                     bestPropPos = dp.Position;
                 }
@@ -293,17 +295,18 @@ namespace Fbt.Core
                 if (hasStaticProps)
                 {
                     var staticProps = nav.Props;
-                    for (int p = 0; p < staticProps.Length; p++)
+                    foreach (int p in nav.QueryPropsInRadius(enemy.Position, PropShockRange))
                     {
                         var def = staticProps[p];
                         if (!MapPropDef.IsConductiveKind(def.Kind)) continue;
                         float reach = def.Radius + PropShockRange;
                         float d2 = Vector2.DistanceSquared(enemy.Position, def.Position);
-                        if (d2 > reach * reach || d2 >= bestDistSq) continue;
+                        if (d2 > reach * reach || d2 > bestDistSq || (d2 == bestDistSq && p >= bestStaticIndex)) continue;
                         if (MapPropDef.IsProceduralClutterKind(def.Kind) && !allowClutter) continue;
                         if (sim.FindDynamicProp(def.Id) != null) continue;
                         if (sim.IsPropElectrified(def.Id) || IsPropOnCooldown(def.Id)) continue;
                         bestDistSq = d2;
+                        bestStaticIndex = p;
                         bestPropId = def.Id;
                         bestPropPos = def.Position;
                     }
@@ -350,6 +353,7 @@ namespace Fbt.Core
                 int bestPropId = -1;
                 Vector2 bestPropPos = default;
                 float bestDistSq = float.MaxValue;
+                int bestStaticIndex = int.MaxValue;
 
                 for (int d = 0; d < dynProps.Count; d++)
                 {
@@ -362,6 +366,7 @@ namespace Fbt.Core
                     if (d2 <= reach * reach && d2 < bestDistSq)
                     {
                         bestDistSq = d2;
+                        bestStaticIndex = -1;
                         bestPropId = dp.Id;
                         bestPropPos = dp.Position;
                     }
@@ -370,20 +375,20 @@ namespace Fbt.Core
                 if (hasStaticProps)
                 {
                     var staticProps = nav.Props;
-                    for (int p = 0; p < staticProps.Length; p++)
+                    foreach (int p in nav.QueryPropsInRadius(caster.Position, PropShockRange))
                     {
                         var def = staticProps[p];
                         if (!MapPropDef.IsConductiveKind(def.Kind)) continue;
-                        if (sim.FindDynamicProp(def.Id) != null || !sim.IsMapPropAvailable(def.Id)) continue;
-                        if (sim.IsPropElectrified(def.Id)) continue;
                         float reach = def.Radius + PropShockRange;
                         float d2 = Vector2.DistanceSquared(caster.Position, def.Position);
-                        if (d2 <= reach * reach && d2 < bestDistSq)
-                        {
-                            bestDistSq = d2;
-                            bestPropId = def.Id;
-                            bestPropPos = def.Position;
-                        }
+                        if (d2 > reach * reach || d2 > bestDistSq || (d2 == bestDistSq && p >= bestStaticIndex)) continue;
+                        if (MapPropDef.IsProceduralClutterKind(def.Kind) && !allowClutter) continue;
+                        if (sim.FindDynamicProp(def.Id) != null) continue;
+                        if (sim.IsPropElectrified(def.Id)) continue;
+                        bestDistSq = d2;
+                        bestStaticIndex = p;
+                        bestPropId = def.Id;
+                        bestPropPos = def.Position;
                     }
                 }
 

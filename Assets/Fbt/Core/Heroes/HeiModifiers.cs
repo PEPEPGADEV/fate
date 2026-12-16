@@ -30,6 +30,7 @@ namespace Fbt.Core
         public Vector2 LastVictimPos { get; internal set; }
         public bool HasLastPositions { get; internal set; }
 
+        public override bool Stuns => IsTowed;
         public override bool BlocksActions => IsTowed;
         public override bool DisablesTeleport => true;
         public override float MoveSpeedPercent => ShockSlowRemaining > 1e-4f ? -ShockSlowPercent : 0f;
@@ -513,7 +514,7 @@ namespace Fbt.Core
 
         internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
         {
-            if (unit == null || !unit.IsAlive) return true;
+            if (unit == null || !unit.IsAlive || (unit.Kind == UnitKind.Master && unit.MasterState != MasterState.Active)) return true;
             var caster = sim?.GetUnit(CasterId);
             var w = HeiW.Of(caster);
             if (caster == null || !caster.IsAlive || w == null || !w.IsAirComboHolding(unit.Id))

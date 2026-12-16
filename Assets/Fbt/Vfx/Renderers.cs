@@ -599,6 +599,12 @@ namespace Fbt.Vfx
                     break;
             }
             float exX = extent.X, exY = extent.Y;
+            float brExX = brX * exX, brExY = brY * exX, brExZ = brZ * exX;
+            float buExX = buX * exY, buExY = buY * exY, buExZ = buZ * exY;
+            bool noYaw = zeroYaw || (yaws == null && cYaw == 0f);
+            bool constAxisOnly = constQuadBasis && noYaw && rolls == null && cRoll == 0f;
+            var constAxisU = new Vector3(brExX, brExY, brExZ);
+            var constAxisV = new Vector3(buExX, buExY, buExZ);
             float camBias = CameraBias;
             float camX = view.Location.X, camY = view.Location.Y, camZ = view.Location.Z;
             var constSequences = overrideSequence >= 0 ? new Vector2(overrideSequence)
@@ -606,25 +612,49 @@ namespace Fbt.Vfx
                     ? new Vector2(SequenceLane(cSeq, sequenceNumbersAreRawIndices, baseSheet), anyLaterLayerSheet ? SequenceLane(cSeq2, sequenceNumbersAreRawIndices, baseSheet) : 0f)
                 : default;
             bool useConstSeq = overrideSequence >= 0 || (seq == null && seq2 == null);
+            bool simpleMultiply = ColorBlendType == ParticleColorBlendType.PARTICLE_COLOR_BLEND_MULTIPLY;
+            float scR = scales.Color.X, scG = scales.Color.Y, scB = scales.Color.Z, scA = scales.Color.W, visA = scales.VisibleAlpha;
+            float radScale = scales.Radius, rollScale = scales.Roll;
+            var ageAnimType = AgeAnimationType;
             // shortcut: drawn at the step's end; VRF blends back when m_flMinimumTimeStep overshoots, and no effect here sets it.
             for (int n = 0; n < count; n++)
             {
                 int i = sorted ? order[n] : count - 1 - n;
-                var color = BlendColor(colors != null ? colors[i] : cColor, alphas != null ? alphas[i] : cAlpha, alpha2Arr != null ? alpha2Arr[i] : cAlpha2, scales);
-                if (color.W < 1f / 255f) continue;
-                float finalRadius = (radii != null ? radii[i] : cRadius) * scales.Radius;
+                Vector4 color;
+                if (simpleMultiply)
+                {
+                    float a = (alphas != null ? alphas[i] : cAlpha) * (alpha2Arr != null ? alpha2Arr[i] : cAlpha2) * visA;
+                    a = a <= 0f ? 0f : a >= 1f ? scA : a * scA;
+                    if (a < 1f / 255f) continue;
+                    var col = colors != null ? colors[i] : cColor;
+                    float r = col.X <= 0f ? 0f : col.X >= 1f ? scR : col.X * scR;
+                    float g = col.Y <= 0f ? 0f : col.Y >= 1f ? scG : col.Y * scG;
+                    float bl = col.Z <= 0f ? 0f : col.Z >= 1f ? scB : col.Z * scB;
+                    color = new Vector4(r <= 0f ? 0f : r >= 1f ? 1f : r, g <= 0f ? 0f : g >= 1f ? 1f : g, bl <= 0f ? 0f : bl >= 1f ? 1f : bl, a >= 1f ? 1f : a);
+                }
+                else
+                {
+                    color = BlendColor(colors != null ? colors[i] : cColor, alphas != null ? alphas[i] : cAlpha, alpha2Arr != null ? alpha2Arr[i] : cAlpha2, scales);
+                    if (color.W < 1f / 255f) continue;
+                }
+                float finalRadius = (radii != null ? radii[i] : cRadius) * radScale;
                 if (cullZeroRadius && finalRadius <= 0f) continue;
-                float roll = (rolls != null ? rolls[i] : cRoll) * scales.Roll;
-                float yaw = zeroYaw ? 0f : (yaws != null ? yaws[i] : cYaw);
+                float roll = (rolls != null ? rolls[i] : cRoll) * rollScale;
+                float yaw = noYaw ? 0f : (yaws != null ? yaws[i] : cYaw);
                 float pitch = pitches != null ? pitches[i] : cPitch;
                 var normal = normals != null ? normals[i] : cNormal;
                 Vector3 axisU, axisV;
-                if (constQuadBasis && yaw == 0f)
+                if (constAxisOnly)
+                {
+                    axisU = constAxisU;
+                    axisV = constAxisV;
+                }
+                else if (constQuadBasis && yaw == 0f)
                 {
                     if (roll == 0f)
                     {
-                        axisU = new Vector3(brX * exX, brY * exX, brZ * exX);
-                        axisV = new Vector3(buX * exY, buY * exY, buZ * exY);
+                        axisU = constAxisU;
+                        axisV = constAxisV;
                     }
                     else
                     {
@@ -657,12 +687,12 @@ namespace Fbt.Vfx
                 }
                 float pAge = sysAge - (created != null ? created[i] : cCreated);
                 float sheetAge;
-                if (AgeAnimationType == ParticleAnimationType.ANIMATION_TYPE_FIT_LIFETIME)
+                if (ageAnimType == ParticleAnimationType.ANIMATION_TYPE_FIT_LIFETIME)
                 {
                     float l = life != null ? life[i] : cLife;
                     sheetAge = l > 0f ? pAge / l : 0f;
                 }
-                else if (AgeAnimationType == ParticleAnimationType.ANIMATION_TYPE_MANUAL_FRAMES)
+                else if (ageAnimType == ParticleAnimationType.ANIMATION_TYPE_MANUAL_FRAMES)
                     sheetAge = manualFrame != null ? manualFrame[i] : cManual;
                 else sheetAge = pAge;
                 float pRand = needsRandom ? s.Random.ForParticle((int)(ids != null ? ids[i] : cId), 235) : 0f;

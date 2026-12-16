@@ -99,7 +99,7 @@ namespace Fbt.Core
             if (upgraded) sim.Dispel(hero, strong: true, buffs: false, debuffs: true);
 
             float duration = upgraded ? UpgradedDuration : Duration;
-            var mod = sim.ApplyModifier<IlyasvielBlessingModifier>(hero, caster, duration);
+            var mod = sim.ApplyModifier<IlyasvielBlessingModifier>(hero, caster, duration, bypassInvulnerability: true);
             if (mod != null)
             {
                 mod.DamagePct = upgraded ? UpgradedBonusDamagePct : BonusDamagePct;
@@ -264,6 +264,8 @@ namespace Fbt.Core
             var facing = MasterCore.SafeDirection(hero.Position, target.Point, MasterCore.SafeForward(hero));
             if (MasterCore.Activate(sim, caster, HoldTime + IlyaSummonLinger, hero.Position - facing * 200f))
                 Simulation.Face(caster, facing, instant: true);
+            else if (caster.MasterState == MasterState.Active && caster.Casting == null)
+                MasterCoreAbility.Of(caster)?.ExtendReturnTimer(HoldTime + IlyaSummonLinger);
 
             caster.LockRemaining = Math.Max(caster.LockRemaining, HoldTime + IlyaSummonLinger);
             var rawOrigin = caster.MasterState == MasterState.Active ? caster.Position + facing * 100f : hero.Position;
@@ -338,14 +340,17 @@ namespace Fbt.Core
                     StageRemaining = 0f;
                     ChargeEvent++;
                     var dashAbility = heracles.Abilities[0];
-                    sim.StartDash(heracles, dashAbility, ChargeOrigin + ChargeDirection * ChargeDistance, Speed, new DashParams
+                    var chargeDest = MovePassThroughWalls(sim, ChargeOrigin, ChargeOrigin + ChargeDirection * ChargeDistance, settle: false);
+                    float dashDist = Vector2.Distance(ChargeOrigin, chargeDest);
+                    sim.StartDash(heracles, dashAbility, chargeDest, Speed, new DashParams
                     {
-                        Duration = ChargeDistance / Speed + 0.5f,
+                        Duration = dashDist / Speed + 0.5f,
                         HitRadius = 96f,
                         ForwardRadius = ChargeForwardRadius,
                         CollisionRadius = 96f,
                         Level = CombatLevel,
                         StopOnHit = true,
+                        TerrainMode = DashTerrainMode.PassThroughAndSettle,
                     });
                     if (heracles.Dash == null) BeginPostCharge(sim, heracles);
                 }
@@ -477,11 +482,65 @@ namespace Fbt.Core
             heracles.Dash = null;
         }
 
-        static Vector2 MoveAlongNav(Simulation sim, Vector2 from, Vector2 desired, bool settle)
+        byte ResolveChargeZone(Simulation sim, Vector2 fallbackPos)
         {
-            if (sim.Nav == null || !sim.Nav.IsLoaded) return sim.ClampBlink(from, desired);
-            var moved = sim.Nav.TraceDashSegment(from, desired, out var safe) ? desired : safe;
-            return settle ? sim.Nav.SettleDashPosition(moved, from) : moved;
+            if (sim?.Nav == null || !sim.Nav.IsLoaded) return MapNavGrid.ZoneOutside;
+            byte z = sim.Nav.ZoneId(ChargeOrigin.X, ChargeOrigin.Y);
+            if (z == MapNavGrid.ZoneOutside) z = sim.Nav.ZoneId(fallbackPos.X, fallbackPos.Y);
+            if (z == MapNavGrid.ZoneOutside)
+            {
+                var free = sim.Nav.NearestFree(fallbackPos, MapNavGrid.ZoneOutside);
+                z = sim.Nav.ZoneId(free.X, free.Y);
+            }
+            return z;
+        }
+
+        static bool IsExteriorOrMargin(MapNavGrid nav, Vector2 pt, byte zone)
+        {
+            if (nav.IsExterior(pt.X, pt.Y, zone)) return true;
+            float m = nav.WallMargin;
+            return nav.IsExterior(pt.X + m, pt.Y, zone)
+                || nav.IsExterior(pt.X - m, pt.Y, zone)
+                || nav.IsExterior(pt.X, pt.Y + m, zone)
+                || nav.IsExterior(pt.X, pt.Y - m, zone);
+        }
+
+        // Passes freely through interior walls/buildings/pillars while still respecting the outer zone border,
+        // and settles cleanly onto walkable ground when settle=true.
+        Vector2 MovePassThroughWalls(Simulation sim, Vector2 from, Vector2 desired, bool settle)
+        {
+            var nav = sim.Nav;
+            if (nav == null || !nav.IsLoaded) return sim.ClampBlink(from, desired);
+            byte zone = ResolveChargeZone(sim, from);
+            if (zone == MapNavGrid.ZoneOutside) return sim.ClampBlink(from, desired);
+
+            Vector2 reached = desired;
+            var delta = desired - from;
+            float dist = delta.Length();
+            if (dist > 1e-4f)
+            {
+                float step = MathF.Max(8f, nav.Cell * 0.25f);
+                int steps = Math.Max(1, (int)MathF.Ceiling(dist / step));
+                float lastOkT = 0f;
+                for (int i = 1; i <= steps; i++)
+                {
+                    float t = i == steps ? 1f : (float)i / steps;
+                    if (IsExteriorOrMargin(nav, from + delta * t, zone))
+                    {
+                        float lo = lastOkT, hi = t;
+                        for (int b = 0; b < 6; b++)
+                        {
+                            float mid = 0.5f * (lo + hi);
+                            if (IsExteriorOrMargin(nav, from + delta * mid, zone)) hi = mid;
+                            else lo = mid;
+                        }
+                        reached = from + delta * lo;
+                        break;
+                    }
+                    lastOkT = t;
+                }
+            }
+            return settle ? sim.SettleOnNav(reached, zone) : reached;
         }
 
         void StepGrabDragPair(Simulation sim, Unit heracles, float step, bool finishingMove)
@@ -490,19 +549,19 @@ namespace Fbt.Core
             if (victim == null)
             {
                 var desired = heracles.Position + EndFacing * step;
-                heracles.Position = MoveAlongNav(sim, heracles.Position, desired, settle: finishingMove);
+                heracles.Position = MovePassThroughWalls(sim, heracles.Position, desired, settle: finishingMove);
                 Simulation.Face(heracles, EndFacing, instant: true);
                 return;
             }
 
-            // Trace the victim's leading edge first so Heracles stops cleanly at GrabCarryOffset
-            // behind a wall/building instead of running into the victim's body.
+            // Trace the victim's leading edge against the outer arena border so Heracles passes through
+            // interior walls/buildings while still stopping cleanly at GrabCarryOffset inside the map edge.
             var frontDesired = heracles.Position + EndFacing * (GrabCarryOffset + step);
-            var frontReached = MoveAlongNav(sim, heracles.Position, frontDesired, settle: false);
+            var frontReached = MovePassThroughWalls(sim, heracles.Position, frontDesired, settle: false);
             float frontAdvance = MathF.Max(0f, Vector2.Dot(frontReached - heracles.Position, EndFacing) - GrabCarryOffset);
             float advance = MathF.Min(step, frontAdvance);
             if (advance > 1e-4f || finishingMove)
-                heracles.Position = MoveAlongNav(sim, heracles.Position, heracles.Position + EndFacing * advance, settle: finishingMove);
+                heracles.Position = MovePassThroughWalls(sim, heracles.Position, heracles.Position + EndFacing * advance, settle: finishingMove);
 
             Simulation.Face(heracles, EndFacing, instant: true);
             SyncGrabbedVictimPosition(sim, heracles, settle: finishingMove, allowHeraclesBackoff: finishingMove);
@@ -514,7 +573,8 @@ namespace Fbt.Core
             var victim = sim.GetUnit(GrabbedUnitId);
             if (victim == null || !victim.IsAlive) return;
             var anchor = heracles ?? sim.GetUnit(HeraclesUnitId);
-            victim.Position = sim.Nav.SettleDashPosition(victim.Position, anchor?.Position ?? victim.Position);
+            byte zone = ResolveChargeZone(sim, anchor?.Position ?? victim.Position);
+            victim.Position = sim.SettleOnNav(victim.Position, zone);
         }
 
         Unit ResolveOwnedGrabVictim(Simulation sim, Unit heracles = null)
@@ -536,10 +596,10 @@ namespace Fbt.Core
         {
             var victim = ResolveOwnedGrabVictim(sim, heracles);
             if (victim == null) return;
-            var victimPos = MoveAlongNav(sim, heracles.Position, heracles.Position + EndFacing * GrabCarryOffset, settle);
+            var victimPos = MovePassThroughWalls(sim, heracles.Position, heracles.Position + EndFacing * GrabCarryOffset, settle);
             victim.Position = victimPos;
             if (allowHeraclesBackoff && Vector2.Dot(victimPos - heracles.Position, EndFacing) < GrabCarryOffset - 5f)
-                heracles.Position = MoveAlongNav(sim, victimPos, victimPos - EndFacing * GrabCarryOffset, settle);
+                heracles.Position = MovePassThroughWalls(sim, victimPos, victimPos - EndFacing * GrabCarryOffset, settle);
         }
 
         internal override void FollowAfterDashes(Simulation sim, Unit master)
@@ -579,7 +639,7 @@ namespace Fbt.Core
 
             if (MathF.Abs(dist - FollowupSnapDistance) > FollowupRealignTolerance)
             {
-                var snap = MoveAlongNav(sim, victim.Position, victim.Position - EndFacing * FollowupSnapDistance, settle: true);
+                var snap = MovePassThroughWalls(sim, victim.Position, victim.Position - EndFacing * FollowupSnapDistance, settle: true);
                 if (Vector2.DistanceSquared(heracles.Position, snap) > 1f)
                 {
                     MasterCore.SnapUnit(sim, heracles, snap);

@@ -209,7 +209,9 @@ namespace Fbt.Net
             pendingStart = PendingStart.None;
             pendingJoinAddress = null;
             stoppingNetwork = false;
+            server?.ReleaseDynamicOverlay();
             server = new Simulation(isAuthority: true, nav: ActiveNav);
+            server.WarmupNavigation();
             Client = new ClientPrediction(ActiveNav);
             snapshots = new SnapshotAssembler();
             queuedOrders.Clear();
@@ -218,6 +220,9 @@ namespace Fbt.Net
             serverNetFrame = 0;
             pausedNetFrame = 0;
             serverSnapshotSeq = 0;
+            lastBroadcastDeathRecapVersion = 0;
+            pendingRemoteSnapshotBroadcast = false;
+            ClearPendingDeathRecap();
             serverMatchEpoch++;
             players.Clear();
             disconnectedUnitIds.Clear();
@@ -246,7 +251,7 @@ namespace Fbt.Net
             server.StartRound();
             SetupDefaultSoloTraining();
             SyncOfflineLobbySlots();
-            SyncLocalHostFromServer(joined, isTickStep: false);
+            SyncLocalHostDirect(joined, isTickStep: false);
             return true;
         }
 
@@ -254,10 +259,14 @@ namespace Fbt.Net
         {
             soloSandboxSession = false;
             multiplayerTestMode = false;
+            server?.ReleaseDynamicOverlay();
             server = null;
             Client = null;
             snapshots = null;
             queuedOrders.Clear();
+            pendingRemoteSnapshotBroadcast = false;
+            lastBroadcastDeathRecapVersion = 0;
+            ClearPendingDeathRecap();
             hadRemotePeer = false;
             hasClientMatchEpoch = false;
             lastServerSnapshotTick = -1;
@@ -305,11 +314,14 @@ namespace Fbt.Net
             {
                 soloSandboxSession = false;
                 multiplayerTestMode = false;
+                server?.ReleaseDynamicOverlay();
                 server = new Simulation(isAuthority: true, nav: ActiveNav);
                 hadRemotePeer = false;
                 serverNetFrame = 0;
                 pausedNetFrame = 0;
                 serverSnapshotSeq = 0;
+                lastBroadcastDeathRecapVersion = 0;
+                pendingRemoteSnapshotBroadcast = false;
                 serverMatchEpoch++;
                 players.Clear();
                 disconnectedUnitIds.Clear();
@@ -321,9 +333,12 @@ namespace Fbt.Net
             }
             else if (args.ConnectionState == LocalConnectionState.Stopped)
             {
+                server?.ReleaseDynamicOverlay();
                 server = null;
                 hadRemotePeer = false;
                 pendingServerSocketFlush = false;
+                pendingRemoteSnapshotBroadcast = false;
+                lastBroadcastDeathRecapVersion = 0;
                 cachedServerSocket = null;
                 cachedServerNetManager = null;
                 players.Clear();
@@ -347,6 +362,7 @@ namespace Fbt.Net
                 snapshots = new SnapshotAssembler();
                 hasClientMatchEpoch = false;
                 lastServerSnapshotTick = -1;
+                ClearPendingDeathRecap();
                 OwnSlotIndex = -1;
                 if (!network.IsServerStarted) ResetClientLobbyCache();
             }
@@ -359,6 +375,7 @@ namespace Fbt.Net
                 cachedClientNetManager = null;
                 hasClientMatchEpoch = false;
                 lastServerSnapshotTick = -1;
+                ClearPendingDeathRecap();
                 OwnSlotIndex = -1;
                 ResetClientLobbyCache();
                 LobbyStateChanged?.Invoke();
@@ -382,6 +399,7 @@ namespace Fbt.Net
             if (Client != null) Client = new ClientPrediction(ActiveNav);
             snapshots = new SnapshotAssembler();
             queuedOrders.Clear();
+            ClearPendingDeathRecap();
             lastServerSnapshotTick = -1;
         }
 
@@ -536,7 +554,11 @@ namespace Fbt.Net
                         SyncEventBriefingHumanMask();
                         if (staleConn != null && staleConn.IsActive) staleConn.Disconnect(immediately: false);
                         BroadcastLobbyState();
-                        if (CurrentLobbyPhase == LobbyPhase.InMatch) SendSnapshotChunksToPlayer(existing, SerializeSnapshotChunks());
+                        if (CurrentLobbyPhase == LobbyPhase.InMatch)
+                        {
+                            SendSnapshotChunksToPlayer(existing, SerializeSnapshotChunks());
+                            if (server.DeathRecapVersion != 0) SendDeathRecapToPlayer(existing);
+                        }
                         return;
                     }
                     if (players.Exists(p => p.Connected && p.ClientToken == clientToken))
@@ -555,6 +577,7 @@ namespace Fbt.Net
                 players.Add(spectator);
                 BroadcastLobbyState();
                 SendSnapshotChunksToPlayer(spectator, SerializeSnapshotChunks());
+                if (server.DeathRecapVersion != 0) SendDeathRecapToPlayer(spectator);
                 return;
             }
 
@@ -692,9 +715,12 @@ namespace Fbt.Net
                     players.RemoveAll(p => !p.Connected);
                     disconnectedUnitIds.Clear();
                     ResetSoloTestSelection();
+                    server?.ReleaseDynamicOverlay();
                     server = new Simulation(isAuthority: true, nav: ActiveNav);
                     serverMatchEpoch++;
                     serverNetFrame = pausedNetFrame = 0;
+                    pendingRemoteSnapshotBroadcast = false;
+                    lastBroadcastDeathRecapVersion = 0;
                     for (int i = 0; i < players.Count; i++)
                     {
                         var p = players[i];
@@ -737,9 +763,13 @@ namespace Fbt.Net
         void LaunchLobbyMatch(float buyTime)
         {
             ResetSoloTestSelection();
+            server?.ReleaseDynamicOverlay();
             server = new Simulation(isAuthority: true, nav: ActiveNav);
+            server.WarmupNavigation();
             serverMatchEpoch++;
             serverNetFrame = pausedNetFrame = 0;
+            pendingRemoteSnapshotBroadcast = false;
+            lastBroadcastDeathRecapVersion = 0;
             StartServerMatch(multiplayerTestMode ? 0f : buyTime);
             if (multiplayerTestMode)
             {

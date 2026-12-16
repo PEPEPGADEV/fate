@@ -105,18 +105,45 @@ namespace Fbt.Core
         // Just below Fuyuki/Dota's 128-unit elevation tier so 128u cliffs block upward sight while ramps/bridges stay clear.
         public const float CliffSightHeight = 118f;
 
-        [ThreadStatic] static byte[] sightBlockedScratch;
-        [ThreadStatic] static int[] sightPrefixScratch;
+        const float ShadowSlopeEps = 1e-6f;
+        const int LocalShadowStackCapacity = 128;
+
+        struct ShadowSpan
+        {
+            public int Depth;
+            public float MinS;
+            public float MaxS;
+        }
+
+        [ThreadStatic] static ShadowSpan[] shadowOverflowScratch;
+
+        static readonly (int RowDx, int RowDy, int ColDx, int ColDy)[] ShadowOctants =
+        {
+            ( 0,  1,  1,  0), // +Y, +X
+            ( 0,  1, -1,  0), // +Y, -X
+            ( 0, -1,  1,  0), // -Y, +X
+            ( 0, -1, -1,  0), // -Y, -X
+            ( 1,  0,  0,  1), // +X, +Y
+            ( 1,  0,  0, -1), // +X, -Y
+            (-1,  0,  0,  1), // -X, +Y
+            (-1,  0,  0, -1), // -X, -Y
+        };
 
         public bool HasTree(float x, float y)
         {
             if (!IsLoaded) return false;
+            if (HasSnowZone && TryGetShiftedSnowOffsetX(x, y, out float dx)) x += dx;
             int idx = CellIndex(x, y);
             return idx >= 0 && (flags[idx] & NavTree) != 0;
         }
 
-        public bool HasSightBlocker(float x, float y) =>
-            IsLoaded && CellIndex(x, y) is int idx && idx >= 0 && (flags[idx] & (NavTree | NavSightBlocked)) != 0;
+        public bool HasSightBlocker(float x, float y)
+        {
+            if (!IsLoaded) return false;
+            if (HasSnowZone && TryGetShiftedSnowOffsetX(x, y, out float dx)) x += dx;
+            int idx = CellIndex(x, y);
+            return idx >= 0 && (flags[idx] & (NavTree | NavSightBlocked)) != 0;
+        }
 
         /// <summary>Fast content stamp of dynamic obstacle mutations affecting sight (0 on immutable base grids).</summary>
         public int GetDynamicSightStamp()
@@ -149,6 +176,19 @@ namespace Fbt.Core
             int w = Width, h = Height;
             if (!IsLoaded || cellHeights.Length < w * h) return true;
             if (!Simulation.IsFinite(from) || !Simulation.IsFinite(to)) return false;
+
+            if (HasSnowZone)
+            {
+                int sFrom = SnowArenaSlotOf(from.X, from.Y);
+                int sTo = SnowArenaSlotOf(to.X, to.Y);
+                if (sFrom > 0 || sTo > 0)
+                {
+                    if (sFrom != sTo) return false;
+                    float dx = SnowSlotOffsetX(sFrom);
+                    from = new Vector2(from.X + dx, from.Y);
+                    to = new Vector2(to.X + dx, to.Y);
+                }
+            }
 
             CellOf(from.X, from.Y, out int col, out int row);
             CellOf(to.X, to.Y, out int endCol, out int endRow);
@@ -241,132 +281,155 @@ namespace Fbt.Core
             return true;
         }
 
-        void BuildSightPrefixTable(int startCol, int startRow, bool startInTree, float maxVisH,
-            int winC0, int winR0, int bw, int bh, out byte[] blocked, out int[] ps, out int totalBlockers)
+        static void PushSpanOverflow(Span<ShadowSpan> localStack, ref ShadowSpan[] overflow, ref int sp,
+            int depth, float minS, float maxS)
         {
-            const byte SightMask = NavSightBlocked | NavTree;
-            int w = Width;
-            byte[] fl = flags;
-            float[] ch = cellHeights;
-
-            int cellCount = bw * bh;
-            blocked = sightBlockedScratch;
-            if (blocked == null || blocked.Length < cellCount)
-                sightBlockedScratch = blocked = new byte[cellCount];
-
-            int psStride = bw + 1;
-            int psCount = (bh + 1) * psStride;
-            ps = sightPrefixScratch;
-            if (ps == null || ps.Length < psCount)
-                sightPrefixScratch = ps = new int[psCount];
-
-            Array.Clear(ps, 0, psStride);
-            for (int lr = 0; lr < bh; lr++)
+            if (overflow == null)
             {
-                int r = winR0 + lr;
-                int rowOff = r * w;
-                int blkRowOff = lr * bw;
-                int psRowOff = (lr + 1) * psStride;
-                int psPrevOff = lr * psStride;
-                ps[psRowOff] = 0;
-                bool nearRow = startInTree && Math.Abs(r - startRow) <= 1;
-                int rowSum = 0;
-                if (r != startRow && !nearRow)
-                {
-                    int idx = rowOff + winC0;
-                    for (int lc = 0; lc < bw; lc++, idx++)
-                    {
-                        byte b = ((fl[idx] & SightMask) != 0 || ch[idx] > maxVisH) ? (byte)1 : (byte)0;
-                        blocked[blkRowOff + lc] = b;
-                        rowSum += b;
-                        ps[psRowOff + lc + 1] = ps[psPrevOff + lc + 1] + rowSum;
-                    }
-                }
-                else
-                {
-                    for (int lc = 0; lc < bw; lc++)
-                    {
-                        int c = winC0 + lc;
-                        byte b = 0;
-                        if (c != startCol || r != startRow)
-                        {
-                            int idx = rowOff + c;
-                            byte f = fl[idx];
-                            if ((f & NavSightBlocked) != 0
-                                || ch[idx] > maxVisH
-                                || ((f & NavTree) != 0 && !(nearRow && Math.Abs(c - startCol) <= 1)))
-                            {
-                                b = 1;
-                            }
-                        }
-                        blocked[blkRowOff + lc] = b;
-                        rowSum += b;
-                        ps[psRowOff + lc + 1] = ps[psPrevOff + lc + 1] + rowSum;
-                    }
-                }
+                overflow = shadowOverflowScratch;
+                int newCap = Math.Max(256, localStack.Length * 2);
+                if (overflow == null || overflow.Length < newCap)
+                    shadowOverflowScratch = overflow = new ShadowSpan[newCap];
+                localStack.CopyTo(overflow);
             }
-            totalBlockers = ps[bh * psStride + bw];
+            else if (sp >= overflow.Length)
+            {
+                Array.Resize(ref overflow, overflow.Length * 2);
+                shadowOverflowScratch = overflow;
+            }
+            overflow[sp++] = new ShadowSpan { Depth = depth, MinS = minS, MaxS = maxS };
         }
 
-        static bool TraceSightCellsDiagCached(int startCol, int startRow, int endCol, int endRow,
-            int stepX, int stepY, float tMaxX, float tDeltaX, float tMaxY, float tDeltaY,
-            int localIdx, int rowStep, byte[] blocked)
+        static void GetOctantFractionalOrigin(int rowDx, int rowDy, int colDx, int colDy,
+            float fx0, float fy0, out float localFx, out float localFy)
         {
-            int col = startCol;
-            int row = startRow;
-            int diagStep = stepX + rowStep;
-
-            while (col != endCol && row != endRow)
+            if (rowDx != 0)
             {
-                float diff = tMaxX - tMaxY;
-                if (diff <= 1e-5f && diff >= -1e-5f)
-                {
-                    if (blocked[localIdx + stepX] != 0 && blocked[localIdx + rowStep] != 0)
-                        return false;
-                    col += stepX;
-                    row += stepY;
-                    localIdx += diagStep;
-                    tMaxX += tDeltaX;
-                    tMaxY += tDeltaY;
-                }
-                else if (diff <= 0f)
-                {
-                    col += stepX;
-                    localIdx += stepX;
-                    tMaxX += tDeltaX;
-                }
-                else
-                {
-                    row += stepY;
-                    localIdx += rowStep;
-                    tMaxY += tDeltaY;
-                }
+                localFy = rowDx > 0 ? fx0 : 1f - fx0;
+                localFx = colDy > 0 ? fy0 : 1f - fy0;
+            }
+            else
+            {
+                localFy = rowDy > 0 ? fy0 : 1f - fy0;
+                localFx = colDx > 0 ? fx0 : 1f - fx0;
+            }
+        }
 
-                if (col == endCol && row == endRow) return true;
-                if (blocked[localIdx] != 0) return false;
+        static bool TryInitOctantMaxSlope(byte[] fl, float[] ch, int w, int h,
+            int startCol, int startRow, bool startInTree, float maxVisH,
+            int rowDx, int rowDy, int colDx, int colDy,
+            float localFx, float localFy, out float initMaxS)
+        {
+            initMaxS = 1f;
+            int n0Col = startCol + colDx;
+            int n0Row = startRow + colDy;
+            if ((uint)n0Col >= (uint)w || (uint)n0Row >= (uint)h)
+                return true;
+
+            int n0Idx = n0Row * w + n0Col;
+            byte n0Mask = startInTree ? NavSightBlocked : (byte)(NavSightBlocked | NavTree);
+            bool n0Blocked = (fl[n0Idx] & n0Mask) != 0 || ch[n0Idx] > maxVisH;
+            if (!n0Blocked)
+                return true;
+
+            float dy0 = 1f - localFy;
+            if (dy0 > 0f)
+            {
+                float s0 = (1f - localFx) / dy0;
+                if (s0 < initMaxS) initMaxS = s0;
+                return initMaxS > ShadowSlopeEps;
             }
 
-            if (col != endCol)
+            if (localFx >= 1f)
             {
-                int stopCol = endCol - stepX;
-                while (col != stopCol)
+                int p1Col = startCol + rowDx;
+                int p1Row = startRow + rowDy;
+                if ((uint)p1Col < (uint)w && (uint)p1Row < (uint)h)
                 {
-                    col += stepX;
-                    localIdx += stepX;
-                    if (blocked[localIdx] != 0) return false;
-                }
-            }
-            else if (row != endRow)
-            {
-                int stopRow = endRow - stepY;
-                while (row != stopRow)
-                {
-                    row += stepY;
-                    localIdx += rowStep;
-                    if (blocked[localIdx] != 0) return false;
+                    int p1Idx = p1Row * w + p1Col;
+                    bool p1Blocked = (fl[p1Idx] & n0Mask) != 0 || ch[p1Idx] > maxVisH;
+                    if (p1Blocked) return false;
                 }
             }
             return true;
+        }
+
+        static bool OctantOverlapsCone(int rowDx, int rowDy, int colDx, int colDy, Vector2 fwd, float cosOuter)
+        {
+            float fr = fwd.X * rowDx + fwd.Y * rowDy;
+            float fc = fwd.X * colDx + fwd.Y * colDy;
+            if (fr >= 0f && fc >= 0f && fc <= fr) return true;
+            const float InvSqrt2 = 0.70710678f;
+            float d0 = fr;
+            float d1 = (fr + fc) * InvSqrt2;
+            return MathF.Max(d0, d1) > cosOuter - 1e-4f;
+        }
+
+        static byte EvaluateDirectionalPeak(float dx, float dy, float distSq,
+            float rawAroundR, float aroundRSq, float fwdR, float innerFullSq,
+            Vector2 fwd, float cosOuter, float cosInner, float cosSpan,
+            float cosOuterSqSafe, float cosOuterSqUpper, float feather)
+        {
+            if (distSq <= innerFullSq) return 255;
+
+            float dist, effR;
+            if (distSq > aroundRSq)
+            {
+                float dot = dx * fwd.X + dy * fwd.Y;
+                if (cosOuter >= 0f)
+                {
+                    if (dot <= 0f) return 0;
+                    if (cosOuter > 0f && dot * dot < cosOuterSqSafe * distSq) return 0;
+                }
+                else if (dot < 0f && dot * dot > cosOuterSqUpper * distSq)
+                {
+                    return 0;
+                }
+                dist = MathF.Sqrt(distSq);
+                float cosA = dot / dist;
+                if (cosA <= cosOuter) return 0;
+                if (cosA >= cosInner || cosSpan <= 1e-5f)
+                {
+                    effR = fwdR;
+                }
+                else
+                {
+                    float t = (cosA - cosOuter) / cosSpan;
+                    float smooth = t * t * (3f - 2f * t);
+                    effR = rawAroundR + (fwdR - rawAroundR) * smooth;
+                }
+                if (dist > effR) return 0;
+            }
+            else
+            {
+                dist = MathF.Sqrt(distSq);
+                if (dist <= 1e-5f)
+                {
+                    effR = rawAroundR;
+                }
+                else
+                {
+                    float cosA = (dx * fwd.X + dy * fwd.Y) / dist;
+                    if (cosA <= cosOuter)
+                    {
+                        effR = rawAroundR;
+                    }
+                    else if (cosA >= cosInner || cosSpan <= 1e-5f)
+                    {
+                        effR = fwdR;
+                    }
+                    else
+                    {
+                        float t = (cosA - cosOuter) / cosSpan;
+                        float smooth = t * t * (3f - 2f * t);
+                        effR = rawAroundR + (fwdR - rawAroundR) * smooth;
+                    }
+                }
+            }
+
+            return (feather <= 0f || dist <= effR - feather)
+                ? (byte)255
+                : (byte)Math.Clamp((int)MathF.Round(255f * (effR - dist) / feather), 0, 255);
         }
 
         public void StampCircleMask(Vector2 center, float radius, byte[] mask, float featherUnits = 96f)
@@ -483,7 +546,8 @@ namespace Fbt.Core
             float invCell = 1f / cell;
             float viewerH = GroundHeight(viewerPos.X, viewerPos.Y);
             float maxVisH = viewerH + CliffSightHeight;
-            bool startInTree = (fl[startRow * w + startCol] & NavTree) != 0;
+            int startIdx = startRow * w + startCol;
+            bool startInTree = (fl[startIdx] & NavTree) != 0;
 
             float radiusSq = radius * radius;
             float feather = float.IsFinite(featherUnits) ? featherUnits : 0f;
@@ -500,102 +564,283 @@ namespace Fbt.Core
             int loopR1 = Math.Min(visR1, dstR0 + dstH - 1);
             if (loopC0 > loopC1 || loopR0 > loopR1) return;
 
-            int winC0 = Math.Min(loopC0, startCol);
-            int winC1 = Math.Max(loopC1, startCol);
-            int winR0 = Math.Min(loopR0, startRow);
-            int winR1 = Math.Max(loopR1, startRow);
-            int bw = winC1 - winC0 + 1;
-            int bh = winR1 - winR0 + 1;
-            int psStride = bw + 1;
-            int startLC = startCol - winC0;
-            int startLR = startRow - winR0;
-            int startLocalIdx = startLR * bw + startLC;
-            BuildSightPrefixTable(startCol, startRow, startInTree, maxVisH, winC0, winR0, bw, bh,
-                out byte[] blocked, out int[] ps, out int totalBlockers);
+            float fx0 = Math.Clamp((viewerPos.X - ox) / cell - startCol, 0f, 1f);
+            float fy0 = Math.Clamp((viewerPos.Y - oy) / cell - startRow, 0f, 1f);
 
-            float startDistPosX = ox + (startCol + 1) * cell - viewerPos.X;
-            float startDistNegX = ox + startCol * cell - viewerPos.X;
-            float startDistPosY = oy + (startRow + 1) * cell - viewerPos.Y;
-            float startDistNegY = oy + startRow * cell - viewerPos.Y;
-
-            for (int endRow = loopR0; endRow <= loopR1; endRow++)
+            // Stamp viewer's own cell first (if inside destination rect, radius, and not above cliff sight height).
+            if (startCol >= loopC0 && startCol <= loopC1 && startRow >= loopR0 && startRow <= loopR1 && ch[startIdx] <= maxVisH)
             {
-                float cy = oy + (endRow + 0.5f) * cell;
-                float dy = cy - viewerPos.Y;
-                float dySq = dy * dy;
-                if (dySq > radiusSq) continue;
-
-                float dxMax = MathF.Sqrt(radiusSq - dySq);
-                int rowC0 = Math.Max(loopC0, (int)MathF.Floor((viewerPos.X - dxMax - ox) * invCell) - 1);
-                int rowC1 = Math.Min(loopC1, (int)MathF.Floor((viewerPos.X + dxMax - ox) * invCell) + 1);
-
-                int navRowOff = endRow * w;
-                int dstRowOff = (endRow - dstR0) * dstStride - dstC0;
-                int endLR = endRow - winR0;
-                int minLR = endLR < startLR ? endLR : startLR;
-                int maxLR = endLR > startLR ? endLR : startLR;
-                int psMinRowOff = minLR * psStride;
-                int psMaxRowOff = (maxLR + 1) * psStride;
-                int endBlkRowOff = endLR * bw;
-                int stepY = endRow > startRow ? 1 : (endRow < startRow ? -1 : 0);
-                int rowStep = stepY * bw;
-                float rowTMaxY = 0f;
-                float rowTDeltaY = 0f;
-                if (stepY != 0)
+                float sdx = (0.5f - fx0) * cell;
+                float sdy = (0.5f - fy0) * cell;
+                float sDistSq = sdx * sdx + sdy * sdy;
+                if (sDistSq <= radiusSq)
                 {
-                    rowTMaxY = stepY > 0 ? MathF.Max(0f, startDistPosY / dy) : MathF.Max(0f, startDistNegY / dy);
-                    rowTDeltaY = MathF.Abs(cell / dy);
-                }
-
-                for (int endCol = rowC0; endCol <= rowC1; endCol++)
-                {
-                    float cx = ox + (endCol + 0.5f) * cell;
-                    float dx = cx - viewerPos.X;
-                    float distSq = dx * dx + dySq;
-                    if (distSq > radiusSq) continue;
-
-                    int dstIdx = dstRowOff + endCol;
-                    byte existing = mask[dstIdx];
-                    if (existing == 255) continue;
-
-                    int navIdx = navRowOff + endCol;
-                    float targetCellH = ch[navIdx];
-                    if (targetCellH > maxVisH && (distSq > 150f * 150f || MathF.Abs(targetCellH - viewerH) > CliffSightHeight))
-                        continue;
-
-                    byte peakVal = (feather <= 0f || distSq <= innerRSq)
-                        ? (byte)255
-                        : (byte)Math.Clamp((int)MathF.Round(255f * (radius - MathF.Sqrt(distSq)) / feather), 0, 255);
-                    if (peakVal <= existing) continue;
-
-                    if (totalBlockers == 0 || (startCol == endCol && startRow == endRow))
+                    int sDstIdx = (startRow - dstR0) * dstStride + (startCol - dstC0);
+                    byte existing = mask[sDstIdx];
+                    if (existing < 255)
                     {
-                        mask[dstIdx] = peakVal;
-                        continue;
+                        byte peakVal = (feather <= 0f || sDistSq <= innerRSq)
+                            ? (byte)255
+                            : (byte)Math.Clamp((int)MathF.Round(255f * (radius - MathF.Sqrt(sDistSq)) / feather), 0, 255);
+                        if (peakVal > existing) mask[sDstIdx] = peakVal;
+                    }
+                }
+            }
+
+            Span<ShadowSpan> localStack = stackalloc ShadowSpan[LocalShadowStackCapacity];
+            for (int oct = 0; oct < 8; oct++)
+            {
+                var (rowDx, rowDy, colDx, colDy) = ShadowOctants[oct];
+                GetOctantFractionalOrigin(rowDx, rowDy, colDx, colDy, fx0, fy0, out float localFx, out float localFy);
+                CastOctantCircle(fl, ch, w, h, cell, invCell,
+                    startCol, startRow, startInTree, maxVisH,
+                    radius, radiusSq, feather, innerRSq,
+                    mask, dstC0, dstR0, dstStride, loopC0, loopC1, loopR0, loopR1,
+                    rowDx, rowDy, colDx, colDy, localFx, localFy,
+                    localStack);
+            }
+        }
+
+        static void CastOctantCircle(byte[] fl, float[] ch, int w, int h, float cell, float invCell,
+            int startCol, int startRow, bool startInTree, float maxVisH,
+            float radius, float radiusSq, float feather, float innerRSq,
+            byte[] mask, int dstC0, int dstR0, int dstStride,
+            int loopC0, int loopC1, int loopR0, int loopR1,
+            int rowDx, int rowDy, int colDx, int colDy, float localFx, float localFy,
+            Span<ShadowSpan> localStack)
+        {
+            ShadowSpan[] overflow = null;
+            int gridMaxDepth = rowDx > 0 ? (w - 1 - startCol)
+                             : rowDx < 0 ? startCol
+                             : rowDy > 0 ? (h - 1 - startRow)
+                             : startRow;
+            int dstMaxDepth = rowDx > 0 ? (loopC1 - startCol)
+                            : rowDx < 0 ? (startCol - loopC0)
+                            : rowDy > 0 ? (loopR1 - startRow)
+                            : (startRow - loopR0);
+            int radMaxDepth = (int)MathF.Floor(radius * invCell + localFy - 0.5f) + 1;
+            int maxDepth = Math.Min(Math.Min(gridMaxDepth, dstMaxDepth), radMaxDepth);
+            if (maxDepth < 1) return;
+
+            if (!TryInitOctantMaxSlope(fl, ch, w, h, startCol, startRow, startInTree, maxVisH,
+                    rowDx, rowDy, colDx, colDy, localFx, localFy, out float initMaxS))
+                return;
+
+            int gridMaxCol = colDx > 0 ? (w - 1 - startCol)
+                           : colDx < 0 ? startCol
+                           : colDy > 0 ? (h - 1 - startRow)
+                           : startRow;
+            int dstColMin = colDx > 0 ? (loopC0 - startCol)
+                          : colDx < 0 ? (startCol - loopC1)
+                          : colDy > 0 ? (loopR0 - startRow)
+                          : (startRow - loopR1);
+            int dstColMax = colDx > 0 ? (loopC1 - startCol)
+                          : colDx < 0 ? (startCol - loopC0)
+                          : colDy > 0 ? (loopR1 - startRow)
+                          : (startRow - loopR0);
+            int dstMinDepth = rowDx > 0 ? (loopC0 - startCol)
+                            : rowDx < 0 ? (startCol - loopC1)
+                            : rowDy > 0 ? (loopR0 - startRow)
+                            : (startRow - loopR1);
+
+            int navStep = colDy * w + colDx;
+            int dstStep = colDy * dstStride + colDx;
+            const byte SightMaskAll = NavSightBlocked | NavTree;
+            float invFeather = feather > 0f ? 255f / feather : 0f;
+
+            int sp = 0;
+            int r = 1;
+            float minS = 0f;
+            float maxS = initMaxS;
+
+            while (true)
+            {
+                while (r <= maxDepth)
+                {
+                    float dyMidCells = r + 0.5f - localFy;
+                    float dy = dyMidCells * cell;
+                    float dySq = dy * dy;
+                    if (dySq > radiusSq) break;
+
+                    float dyBot = r - localFy;
+                    float dyTop = r + 1f - localFy;
+                    float invDyTop = 1f / dyTop;
+                    float dxMax = MathF.Sqrt(radiusSq - dySq);
+                    int circleCMax = (int)MathF.Floor(localFx + dxMax * invCell);
+
+                    int cMin = (int)MathF.Floor(localFx + minS * dyBot);
+                    if (cMin < 0) cMin = 0;
+                    int cMax = (int)MathF.Floor(localFx + maxS * dyTop);
+                    if (cMax > gridMaxCol) cMax = gridMaxCol;
+                    if (cMax > circleCMax) cMax = circleCMax;
+                    if (cMin > cMax) break;
+
+                    // Precompute exact column ranges for lighting & feather-free interior once per row.
+                    int litCMin, litCMax, innerLitCMax;
+                    if (r >= dstMinDepth)
+                    {
+                        litCMin = (int)MathF.Ceiling(localFx - 0.5f + (minS - ShadowSlopeEps) * dyMidCells);
+                        if (litCMin < cMin) litCMin = cMin;
+                        if (litCMin < dstColMin) litCMin = dstColMin;
+
+                        litCMax = (int)MathF.Floor(localFx - 0.5f + (maxS + ShadowSlopeEps) * dyMidCells);
+                        int radLitMax = (int)MathF.Floor(localFx - 0.5f + dxMax * invCell) + 1;
+                        if (litCMax > radLitMax) litCMax = radLitMax;
+                        if (litCMax > cMax) litCMax = cMax;
+                        if (litCMax > dstColMax) litCMax = dstColMax;
+
+                        if (litCMin <= litCMax && dySq <= innerRSq)
+                        {
+                            float innerDxMax = MathF.Sqrt(innerRSq - dySq);
+                            innerLitCMax = (int)MathF.Floor(localFx - 0.5f + innerDxMax * invCell - 1e-4f);
+                            if (innerLitCMax > litCMax) innerLitCMax = litCMax;
+                        }
+                        else
+                        {
+                            innerLitCMax = -1;
+                        }
+                    }
+                    else
+                    {
+                        litCMin = 1;
+                        litCMax = 0;
+                        innerLitCMax = -1;
                     }
 
-                    int endLC = endCol - winC0;
-                    int minLC = endLC < startLC ? endLC : startLC;
-                    int maxLC = endLC > startLC ? endLC : startLC;
-                    int blockersInRect =
-                        ps[psMaxRowOff + maxLC + 1]
-                      - ps[psMinRowOff + maxLC + 1]
-                      - ps[psMaxRowOff + minLC]
-                      + ps[psMinRowOff + minLC];
-                    if (blockersInRect - blocked[endBlkRowOff + endLC] == 0)
-                    {
-                        mask[dstIdx] = peakVal;
-                        continue;
-                    }
-                    if (endRow == startRow || endCol == startCol) continue;
+                    bool treeExemptRow = startInTree && r == 1;
+                    int baseGridCol = startCol + r * rowDx;
+                    int baseGridRow = startRow + r * rowDy;
+                    int startGC = baseGridCol + cMin * colDx;
+                    int startGR = baseGridRow + cMin * colDy;
+                    int navIdx = startGR * w + startGC;
+                    int dstIdx = (startGR - dstR0) * dstStride + (startGC - dstC0);
 
-                    int stepX = endCol > startCol ? 1 : -1;
-                    float tMaxX = stepX > 0 ? MathF.Max(0f, startDistPosX / dx) : MathF.Max(0f, startDistNegX / dx);
-                    float tDeltaX = MathF.Abs(cell / dx);
-                    if (TraceSightCellsDiagCached(startCol, startRow, endCol, endRow, stepX, stepY,
-                        tMaxX, tDeltaX, rowTMaxY, rowTDeltaY, startLocalIdx, rowStep, blocked))
-                        mask[dstIdx] = peakVal;
+                    float curMinS = minS;
+                    bool hasNext = false;
+                    float nextMinS = 0f, nextMaxS = 0f;
+
+                    for (int c = cMin; c <= cMax; c++, navIdx += navStep, dstIdx += dstStep)
+                    {
+                        byte f = fl[navIdx];
+                        float cellH = ch[navIdx];
+
+                        // Hot path: open ground in full-brightness interior (no feather math, no shadow split).
+                        if ((f & SightMaskAll) == 0 && cellH <= maxVisH)
+                        {
+                            if (c >= litCMin && c <= litCMax)
+                            {
+                                if (c <= innerLitCMax)
+                                {
+                                    mask[dstIdx] = 255;
+                                }
+                                else
+                                {
+                                    float dx = (c + 0.5f - localFx) * cell;
+                                    float distSq = dx * dx + dySq;
+                                    if (distSq <= radiusSq)
+                                    {
+                                        byte existing = mask[dstIdx];
+                                        if (existing < 255)
+                                        {
+                                            byte peakVal = (feather <= 0f || distSq <= innerRSq)
+                                                ? (byte)255
+                                                : (byte)Math.Clamp((int)MathF.Round((radius - MathF.Sqrt(distSq)) * invFeather), 0, 255);
+                                            if (peakVal > existing) mask[dstIdx] = peakVal;
+                                        }
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+
+                        bool cellBlocked = cellH > maxVisH
+                            || (f & ((treeExemptRow && c <= 1) ? NavSightBlocked : SightMaskAll)) != 0;
+
+                        if (cellH <= maxVisH && c >= litCMin && c <= litCMax)
+                        {
+                            if (c <= innerLitCMax)
+                            {
+                                mask[dstIdx] = 255;
+                            }
+                            else
+                            {
+                                float dx = (c + 0.5f - localFx) * cell;
+                                float distSq = dx * dx + dySq;
+                                if (distSq <= radiusSq)
+                                {
+                                    byte existing = mask[dstIdx];
+                                    if (existing < 255)
+                                    {
+                                        byte peakVal = (feather <= 0f || distSq <= innerRSq)
+                                            ? (byte)255
+                                            : (byte)Math.Clamp((int)MathF.Round((radius - MathF.Sqrt(distSq)) * invFeather), 0, 255);
+                                        if (peakVal > existing) mask[dstIdx] = peakVal;
+                                    }
+                                }
+                            }
+                        }
+
+                        if (cellBlocked)
+                        {
+                            float leftS = (c - localFx) * invDyTop;
+                            if (leftS >= maxS)
+                                break;
+
+                            if (leftS > curMinS + ShadowSlopeEps)
+                            {
+                                if (hasNext)
+                                {
+                                    if (overflow == null && sp < localStack.Length)
+                                        localStack[sp++] = new ShadowSpan { Depth = r + 1, MinS = nextMinS, MaxS = nextMaxS };
+                                    else
+                                        PushSpanOverflow(localStack, ref overflow, ref sp, r + 1, nextMinS, nextMaxS);
+                                }
+                                nextMinS = curMinS;
+                                nextMaxS = leftS;
+                                hasNext = true;
+                            }
+
+                            float rightS;
+                            if (dyBot > 0f)
+                            {
+                                rightS = (c + 1f - localFx) / dyBot;
+                            }
+                            else
+                            {
+                                rightS = (c + 1f - localFx) > 0f ? 2f : 0f;
+                            }
+
+                            if (rightS > curMinS) curMinS = rightS;
+                            if (curMinS >= maxS - ShadowSlopeEps)
+                                break;
+                        }
+                    }
+
+                    if (curMinS < maxS - ShadowSlopeEps)
+                    {
+                        if (hasNext)
+                        {
+                            if (overflow == null && sp < localStack.Length)
+                                localStack[sp++] = new ShadowSpan { Depth = r + 1, MinS = nextMinS, MaxS = nextMaxS };
+                            else
+                                PushSpanOverflow(localStack, ref overflow, ref sp, r + 1, nextMinS, nextMaxS);
+                        }
+                        nextMinS = curMinS;
+                        nextMaxS = maxS;
+                        hasNext = true;
+                    }
+
+                    if (!hasNext) break;
+                    r++;
+                    minS = nextMinS;
+                    maxS = nextMaxS;
                 }
+
+                if (sp == 0) break;
+                var span = overflow == null ? localStack[--sp] : overflow[--sp];
+                r = span.Depth;
+                minS = span.MinS;
+                maxS = span.MaxS;
             }
         }
 
@@ -614,15 +859,8 @@ namespace Fbt.Core
             if (!vision.Unobstructed && (startCol < 0 || startRow < 0 || startCol >= w || startRow >= h))
                 return;
 
-            byte[] fl = flags;
-            float[] ch = cellHeights;
             float ox = OriginX, oy = OriginY, cell = Cell;
             float invCell = 1f / cell;
-            bool unobstructed = vision.Unobstructed;
-            float viewerH = unobstructed ? 0f : GroundHeight(viewerPos.X, viewerPos.Y);
-            float maxVisH = viewerH + CliffSightHeight;
-            bool startInTree = !unobstructed && (fl[startRow * w + startCol] & NavTree) != 0;
-
             float rawAroundR = vision.Radius;
             float aroundR = MathF.Max(0f, rawAroundR);
             float aroundRSq = aroundR * aroundR;
@@ -649,187 +887,283 @@ namespace Fbt.Core
             int loopR1 = Math.Min(visR1, dstR0 + dstH - 1);
             if (loopC0 > loopC1 || loopR0 > loopR1) return;
 
-            int winC0 = 0, winR0 = 0, bw = 0, psStride = 0, startLC = 0, startLR = 0, startLocalIdx = 0, totalBlockers = 0;
-            float startDistPosX = 0f, startDistNegX = 0f, startDistPosY = 0f, startDistNegY = 0f;
-            byte[] blocked = null;
-            int[] ps = null;
-            if (!unobstructed)
+            if (vision.Unobstructed)
             {
-                winC0 = Math.Min(loopC0, startCol);
-                int winC1 = Math.Max(loopC1, startCol);
-                winR0 = Math.Min(loopR0, startRow);
-                int winR1 = Math.Max(loopR1, startRow);
-                bw = winC1 - winC0 + 1;
-                int bh = winR1 - winR0 + 1;
-                psStride = bw + 1;
-                startLC = startCol - winC0;
-                startLR = startRow - winR0;
-                startLocalIdx = startLR * bw + startLC;
-                BuildSightPrefixTable(startCol, startRow, startInTree, maxVisH, winC0, winR0, bw, bh,
-                    out blocked, out ps, out totalBlockers);
-                startDistPosX = ox + (startCol + 1) * cell - viewerPos.X;
-                startDistNegX = ox + startCol * cell - viewerPos.X;
-                startDistPosY = oy + (startRow + 1) * cell - viewerPos.Y;
-                startDistNegY = oy + startRow * cell - viewerPos.Y;
-            }
-
-            for (int endRow = loopR0; endRow <= loopR1; endRow++)
-            {
-                float cy = oy + (endRow + 0.5f) * cell;
-                float dy = cy - viewerPos.Y;
-                float dySq = dy * dy;
-                if (dySq > maxRSq) continue;
-
-                float dxMax = MathF.Sqrt(maxRSq - dySq);
-                int rowC0 = Math.Max(loopC0, (int)MathF.Floor((viewerPos.X - dxMax - ox) * invCell) - 1);
-                int rowC1 = Math.Min(loopC1, (int)MathF.Floor((viewerPos.X + dxMax - ox) * invCell) + 1);
-
-                int navRowOff = endRow * w;
-                int dstRowOff = (endRow - dstR0) * dstStride - dstC0;
-                int endLR = endRow - winR0;
-                int minLR = endLR < startLR ? endLR : startLR;
-                int maxLR = endLR > startLR ? endLR : startLR;
-                int psMinRowOff = minLR * psStride;
-                int psMaxRowOff = (maxLR + 1) * psStride;
-                int endBlkRowOff = endLR * bw;
-                int stepY = 0;
-                int rowStep = 0;
-                float rowTMaxY = 0f;
-                float rowTDeltaY = 0f;
-                if (!unobstructed)
+                for (int endRow = loopR0; endRow <= loopR1; endRow++)
                 {
-                    stepY = endRow > startRow ? 1 : (endRow < startRow ? -1 : 0);
-                    rowStep = stepY * bw;
-                    if (stepY != 0)
+                    float cy = oy + (endRow + 0.5f) * cell;
+                    float dy = cy - viewerPos.Y;
+                    float dySq = dy * dy;
+                    if (dySq > maxRSq) continue;
+
+                    float dxMax = MathF.Sqrt(maxRSq - dySq);
+                    int rowC0 = Math.Max(loopC0, (int)MathF.Floor((viewerPos.X - dxMax - ox) * invCell) - 1);
+                    int rowC1 = Math.Min(loopC1, (int)MathF.Floor((viewerPos.X + dxMax - ox) * invCell) + 1);
+                    int dstRowOff = (endRow - dstR0) * dstStride - dstC0;
+
+                    for (int endCol = rowC0; endCol <= rowC1; endCol++)
                     {
-                        rowTMaxY = stepY > 0 ? MathF.Max(0f, startDistPosY / dy) : MathF.Max(0f, startDistNegY / dy);
-                        rowTDeltaY = MathF.Abs(cell / dy);
+                        float cx = ox + (endCol + 0.5f) * cell;
+                        float dx = cx - viewerPos.X;
+                        float distSq = dx * dx + dySq;
+                        if (distSq > maxRSq) continue;
+
+                        int dstIdx = dstRowOff + endCol;
+                        byte existing = mask[dstIdx];
+                        if (existing == 255) continue;
+
+                        byte peakVal = EvaluateDirectionalPeak(dx, dy, distSq,
+                            rawAroundR, aroundRSq, fwdR, innerFullSq,
+                            fwd, cosOuter, cosInner, cosSpan,
+                            cosOuterSqSafe, cosOuterSqUpper, feather);
+                        if (peakVal > existing) mask[dstIdx] = peakVal;
                     }
                 }
+                return;
+            }
 
-                for (int endCol = rowC0; endCol <= rowC1; endCol++)
+            byte[] fl = flags;
+            float[] ch = cellHeights;
+            float viewerH = GroundHeight(viewerPos.X, viewerPos.Y);
+            float maxVisH = viewerH + CliffSightHeight;
+            int startIdx = startRow * w + startCol;
+            bool startInTree = (fl[startIdx] & NavTree) != 0;
+            float fx0 = Math.Clamp((viewerPos.X - ox) / cell - startCol, 0f, 1f);
+            float fy0 = Math.Clamp((viewerPos.Y - oy) / cell - startRow, 0f, 1f);
+
+            if (startCol >= loopC0 && startCol <= loopC1 && startRow >= loopR0 && startRow <= loopR1 && ch[startIdx] <= maxVisH)
+            {
+                float sdx = (0.5f - fx0) * cell;
+                float sdy = (0.5f - fy0) * cell;
+                float sDistSq = sdx * sdx + sdy * sdy;
+                if (sDistSq <= maxRSq)
                 {
-                    float cx = ox + (endCol + 0.5f) * cell;
-                    float dx = cx - viewerPos.X;
-                    float distSq = dx * dx + dySq;
-                    if (distSq > maxRSq) continue;
-
-                    int dstIdx = dstRowOff + endCol;
-                    byte existing = mask[dstIdx];
-                    if (existing == 255) continue;
-
-                    byte peakVal;
-                    if (distSq <= innerFullSq)
+                    int sDstIdx = (startRow - dstR0) * dstStride + (startCol - dstC0);
+                    byte existing = mask[sDstIdx];
+                    if (existing < 255)
                     {
-                        if (unobstructed)
-                        {
-                            mask[dstIdx] = 255;
-                            continue;
-                        }
-                        peakVal = 255;
+                        byte peakVal = EvaluateDirectionalPeak(sdx, sdy, sDistSq,
+                            rawAroundR, aroundRSq, fwdR, innerFullSq,
+                            fwd, cosOuter, cosInner, cosSpan,
+                            cosOuterSqSafe, cosOuterSqUpper, feather);
+                        if (peakVal > existing) mask[sDstIdx] = peakVal;
+                    }
+                }
+            }
+
+            Span<ShadowSpan> localStack = stackalloc ShadowSpan[LocalShadowStackCapacity];
+            for (int oct = 0; oct < 8; oct++)
+            {
+                var (rowDx, rowDy, colDx, colDy) = ShadowOctants[oct];
+                float octMaxR = OctantOverlapsCone(rowDx, rowDy, colDx, colDy, fwd, cosOuter) ? maxR : aroundR;
+                if (octMaxR <= 0f) continue;
+
+                GetOctantFractionalOrigin(rowDx, rowDy, colDx, colDy, fx0, fy0, out float localFx, out float localFy);
+                CastOctantDirectional(fl, ch, w, h, cell, invCell,
+                    startCol, startRow, startInTree, maxVisH,
+                    octMaxR, rawAroundR, aroundRSq, fwdR, innerFullSq,
+                    fwd, cosOuter, cosInner, cosSpan, cosOuterSqSafe, cosOuterSqUpper, feather,
+                    mask, dstC0, dstR0, dstStride, loopC0, loopC1, loopR0, loopR1,
+                    rowDx, rowDy, colDx, colDy, localFx, localFy,
+                    localStack);
+            }
+        }
+
+        static void CastOctantDirectional(byte[] fl, float[] ch, int w, int h, float cell, float invCell,
+            int startCol, int startRow, bool startInTree, float maxVisH,
+            float octMaxR, float rawAroundR, float aroundRSq, float fwdR, float innerFullSq,
+            Vector2 fwd, float cosOuter, float cosInner, float cosSpan,
+            float cosOuterSqSafe, float cosOuterSqUpper, float feather,
+            byte[] mask, int dstC0, int dstR0, int dstStride,
+            int loopC0, int loopC1, int loopR0, int loopR1,
+            int rowDx, int rowDy, int colDx, int colDy, float localFx, float localFy,
+            Span<ShadowSpan> localStack)
+        {
+            ShadowSpan[] overflow = null;
+            float octMaxRSq = octMaxR * octMaxR;
+            int gridMaxDepth = rowDx > 0 ? (w - 1 - startCol)
+                             : rowDx < 0 ? startCol
+                             : rowDy > 0 ? (h - 1 - startRow)
+                             : startRow;
+            int dstMaxDepth = rowDx > 0 ? (loopC1 - startCol)
+                            : rowDx < 0 ? (startCol - loopC0)
+                            : rowDy > 0 ? (loopR1 - startRow)
+                            : (startRow - loopR0);
+            int radMaxDepth = (int)MathF.Floor(octMaxR * invCell + localFy - 0.5f) + 1;
+            int maxDepth = Math.Min(Math.Min(gridMaxDepth, dstMaxDepth), radMaxDepth);
+            if (maxDepth < 1) return;
+
+            if (!TryInitOctantMaxSlope(fl, ch, w, h, startCol, startRow, startInTree, maxVisH,
+                    rowDx, rowDy, colDx, colDy, localFx, localFy, out float initMaxS))
+                return;
+
+            int gridMaxCol = colDx > 0 ? (w - 1 - startCol)
+                           : colDx < 0 ? startCol
+                           : colDy > 0 ? (h - 1 - startRow)
+                           : startRow;
+            int dstColMin = colDx > 0 ? (loopC0 - startCol)
+                          : colDx < 0 ? (startCol - loopC1)
+                          : colDy > 0 ? (loopR0 - startRow)
+                          : (startRow - loopR1);
+            int dstColMax = colDx > 0 ? (loopC1 - startCol)
+                          : colDx < 0 ? (startCol - loopC0)
+                          : colDy > 0 ? (loopR1 - startRow)
+                          : (startRow - loopR0);
+            int dstMinDepth = rowDx > 0 ? (loopC0 - startCol)
+                            : rowDx < 0 ? (startCol - loopC1)
+                            : rowDy > 0 ? (loopR0 - startRow)
+                            : (startRow - loopR1);
+
+            int navStep = colDy * w + colDx;
+            int dstStep = colDy * dstStride + colDx;
+            const byte SightMaskAll = NavSightBlocked | NavTree;
+
+            int sp = 0;
+            int r = 1;
+            float minS = 0f;
+            float maxS = initMaxS;
+
+            while (true)
+            {
+                while (r <= maxDepth)
+                {
+                    float dyMidCells = r + 0.5f - localFy;
+                    float dyLocal = dyMidCells * cell;
+                    float dySq = dyLocal * dyLocal;
+                    if (dySq > octMaxRSq) break;
+
+                    float dyBot = r - localFy;
+                    float dyTop = r + 1f - localFy;
+                    float invDyTop = 1f / dyTop;
+                    float dxMax = MathF.Sqrt(octMaxRSq - dySq);
+                    int circleCMax = (int)MathF.Floor(localFx + dxMax * invCell);
+
+                    int cMin = (int)MathF.Floor(localFx + minS * dyBot);
+                    if (cMin < 0) cMin = 0;
+                    int cMax = (int)MathF.Floor(localFx + maxS * dyTop);
+                    if (cMax > gridMaxCol) cMax = gridMaxCol;
+                    if (cMax > circleCMax) cMax = circleCMax;
+                    if (cMin > cMax) break;
+
+                    int litCMin, litCMax;
+                    if (r >= dstMinDepth)
+                    {
+                        litCMin = (int)MathF.Ceiling(localFx - 0.5f + (minS - ShadowSlopeEps) * dyMidCells);
+                        if (litCMin < cMin) litCMin = cMin;
+                        if (litCMin < dstColMin) litCMin = dstColMin;
+
+                        litCMax = (int)MathF.Floor(localFx - 0.5f + (maxS + ShadowSlopeEps) * dyMidCells);
+                        int radLitMax = (int)MathF.Floor(localFx - 0.5f + dxMax * invCell) + 1;
+                        if (litCMax > radLitMax) litCMax = radLitMax;
+                        if (litCMax > cMax) litCMax = cMax;
+                        if (litCMax > dstColMax) litCMax = dstColMax;
                     }
                     else
                     {
-                        float dist, effR;
-                        if (distSq > aroundRSq)
+                        litCMin = 1;
+                        litCMax = 0;
+                    }
+
+                    bool treeExemptRow = startInTree && r == 1;
+                    int baseGridCol = startCol + r * rowDx;
+                    int baseGridRow = startRow + r * rowDy;
+                    int startGC = baseGridCol + cMin * colDx;
+                    int startGR = baseGridRow + cMin * colDy;
+                    int navIdx = startGR * w + startGC;
+                    int dstIdx = (startGR - dstR0) * dstStride + (startGC - dstC0);
+
+                    float curMinS = minS;
+                    bool hasNext = false;
+                    float nextMinS = 0f, nextMaxS = 0f;
+
+                    for (int c = cMin; c <= cMax; c++, navIdx += navStep, dstIdx += dstStep)
+                    {
+                        byte f = fl[navIdx];
+                        float cellH = ch[navIdx];
+                        byte sightMask = (treeExemptRow && c <= 1) ? NavSightBlocked : SightMaskAll;
+                        bool cellBlocked = (f & sightMask) != 0 || cellH > maxVisH;
+
+                        if (cellH <= maxVisH && c >= litCMin && c <= litCMax)
                         {
-                            float dot = dx * fwd.X + dy * fwd.Y;
-                            if (cosOuter >= 0f)
+                            float dxLocal = (c + 0.5f - localFx) * cell;
+                            float distSq = dxLocal * dxLocal + dySq;
+                            if (distSq <= octMaxRSq)
                             {
-                                if (dot <= 0f) continue;
-                                if (cosOuter > 0f && dot * dot < cosOuterSqSafe * distSq) continue;
-                            }
-                            else if (dot < 0f && dot * dot > cosOuterSqUpper * distSq)
-                            {
-                                continue;
-                            }
-                            dist = MathF.Sqrt(distSq);
-                            float cosA = dot / dist;
-                            if (cosA <= cosOuter) continue;
-                            if (cosA >= cosInner || cosSpan <= 1e-5f)
-                            {
-                                effR = fwdR;
-                            }
-                            else
-                            {
-                                float t = (cosA - cosOuter) / cosSpan;
-                                float smooth = t * t * (3f - 2f * t);
-                                effR = rawAroundR + (fwdR - rawAroundR) * smooth;
-                            }
-                            if (dist > effR) continue;
-                        }
-                        else
-                        {
-                            dist = MathF.Sqrt(distSq);
-                            if (dist <= 1e-5f)
-                            {
-                                effR = rawAroundR;
-                            }
-                            else
-                            {
-                                float cosA = (dx * fwd.X + dy * fwd.Y) / dist;
-                                if (cosA <= cosOuter)
+                                byte existing = mask[dstIdx];
+                                if (existing < 255)
                                 {
-                                    effR = rawAroundR;
-                                }
-                                else if (cosA >= cosInner || cosSpan <= 1e-5f)
-                                {
-                                    effR = fwdR;
-                                }
-                                else
-                                {
-                                    float t = (cosA - cosOuter) / cosSpan;
-                                    float smooth = t * t * (3f - 2f * t);
-                                    effR = rawAroundR + (fwdR - rawAroundR) * smooth;
+                                    float worldDx = dyLocal * rowDx + dxLocal * colDx;
+                                    float worldDy = dyLocal * rowDy + dxLocal * colDy;
+                                    byte peakVal = EvaluateDirectionalPeak(worldDx, worldDy, distSq,
+                                        rawAroundR, aroundRSq, fwdR, innerFullSq,
+                                        fwd, cosOuter, cosInner, cosSpan,
+                                        cosOuterSqSafe, cosOuterSqUpper, feather);
+                                    if (peakVal > existing) mask[dstIdx] = peakVal;
                                 }
                             }
                         }
 
-                        peakVal = (feather <= 0f || dist <= effR - feather)
-                            ? (byte)255
-                            : (byte)Math.Clamp((int)MathF.Round(255f * (effR - dist) / feather), 0, 255);
+                        if (cellBlocked)
+                        {
+                            float leftS = (c - localFx) * invDyTop;
+                            if (leftS >= maxS)
+                                break;
+
+                            if (leftS > curMinS + ShadowSlopeEps)
+                            {
+                                if (hasNext)
+                                {
+                                    if (overflow == null && sp < localStack.Length)
+                                        localStack[sp++] = new ShadowSpan { Depth = r + 1, MinS = nextMinS, MaxS = nextMaxS };
+                                    else
+                                        PushSpanOverflow(localStack, ref overflow, ref sp, r + 1, nextMinS, nextMaxS);
+                                }
+                                nextMinS = curMinS;
+                                nextMaxS = leftS;
+                                hasNext = true;
+                            }
+
+                            float rightS;
+                            if (dyBot > 0f)
+                            {
+                                rightS = (c + 1f - localFx) / dyBot;
+                            }
+                            else
+                            {
+                                rightS = (c + 1f - localFx) > 0f ? 2f : 0f;
+                            }
+
+                            if (rightS > curMinS) curMinS = rightS;
+                            if (curMinS >= maxS - ShadowSlopeEps)
+                                break;
+                        }
                     }
 
-                    if (peakVal <= existing) continue;
-                    if (unobstructed)
+                    if (curMinS < maxS - ShadowSlopeEps)
                     {
-                        mask[dstIdx] = peakVal;
-                        continue;
+                        if (hasNext)
+                        {
+                            if (overflow == null && sp < localStack.Length)
+                                localStack[sp++] = new ShadowSpan { Depth = r + 1, MinS = nextMinS, MaxS = nextMaxS };
+                            else
+                                PushSpanOverflow(localStack, ref overflow, ref sp, r + 1, nextMinS, nextMaxS);
+                        }
+                        nextMinS = curMinS;
+                        nextMaxS = maxS;
+                        hasNext = true;
                     }
 
-                    int navIdx = navRowOff + endCol;
-                    float targetCellH = ch[navIdx];
-                    if (targetCellH > maxVisH && (distSq > 150f * 150f || MathF.Abs(targetCellH - viewerH) > CliffSightHeight))
-                        continue;
-
-                    if (totalBlockers == 0 || (startCol == endCol && startRow == endRow))
-                    {
-                        mask[dstIdx] = peakVal;
-                        continue;
-                    }
-
-                    int endLC = endCol - winC0;
-                    int minLC = endLC < startLC ? endLC : startLC;
-                    int maxLC = endLC > startLC ? endLC : startLC;
-                    int blockersInRect =
-                        ps[psMaxRowOff + maxLC + 1]
-                      - ps[psMinRowOff + maxLC + 1]
-                      - ps[psMaxRowOff + minLC]
-                      + ps[psMinRowOff + minLC];
-                    if (blockersInRect - blocked[endBlkRowOff + endLC] == 0)
-                    {
-                        mask[dstIdx] = peakVal;
-                        continue;
-                    }
-                    if (endRow == startRow || endCol == startCol) continue;
-
-                    int stepX = endCol > startCol ? 1 : -1;
-                    float tMaxX = stepX > 0 ? MathF.Max(0f, startDistPosX / dx) : MathF.Max(0f, startDistNegX / dx);
-                    float tDeltaX = MathF.Abs(cell / dx);
-                    if (TraceSightCellsDiagCached(startCol, startRow, endCol, endRow, stepX, stepY,
-                        tMaxX, tDeltaX, rowTMaxY, rowTDeltaY, startLocalIdx, rowStep, blocked))
-                        mask[dstIdx] = peakVal;
+                    if (!hasNext) break;
+                    r++;
+                    minS = nextMinS;
+                    maxS = nextMaxS;
                 }
+
+                if (sp == 0) break;
+                var span = overflow == null ? localStack[--sp] : overflow[--sp];
+                r = span.Depth;
+                minS = span.MinS;
+                maxS = span.MaxS;
             }
         }
     }

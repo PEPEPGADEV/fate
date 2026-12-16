@@ -269,6 +269,48 @@ namespace Fbt.View
                 return;
             }
 
+            if (captureKind == CaptureKind.Action && captureAction == ActionBinding.SelfCast)
+            {
+                if (mouse != null)
+                {
+                    if (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame)
+                    {
+                        if (mouse.leftButton.wasPressedThisFrame)
+                            suppressNextClickButton = captureButton;
+                        StopCapture();
+                        return;
+                    }
+                    BindMouseButton mb = BindMouseButton.None;
+                    if (mouse.middleButton.wasPressedThisFrame) mb = BindMouseButton.Middle;
+                    else if (mouse.backButton.wasPressedThisFrame) mb = BindMouseButton.Back;
+                    else if (mouse.forwardButton.wasPressedThisFrame) mb = BindMouseButton.Forward;
+                    if (mb != BindMouseButton.None)
+                    {
+                        ApplyCapturedBind(InputBind.FromMouse(mb));
+                        return;
+                    }
+                }
+                if (kb != null)
+                {
+                    if (kb.escapeKey.wasPressedThisFrame)
+                    {
+                        StopCapture();
+                        return;
+                    }
+                    var keys = kb.allKeys;
+                    for (int i = 0; i < keys.Count; i++)
+                    {
+                        var control = keys[i];
+                        if (control == null || !control.wasPressedThisFrame) continue;
+                        var key = control.keyCode;
+                        if (!GameSettings.IsSelfCastBindableKey(key)) continue;
+                        ApplyCapturedBind(InputBind.FromSelfCastKey(key));
+                        return;
+                    }
+                }
+                return;
+            }
+
             if (mouse != null)
             {
                 if (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame)

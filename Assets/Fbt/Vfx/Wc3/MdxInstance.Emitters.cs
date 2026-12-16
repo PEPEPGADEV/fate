@@ -40,9 +40,7 @@ namespace Fbt.Vfx
             {
                 if (unitScale == value) return;
                 unitScale = value;
-                RebuildInstanceMatrix();
-                EvaluateNodes();
-                UpdateBounds();
+                MarkTransformDirty();
             }
         }
 

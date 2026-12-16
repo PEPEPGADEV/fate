@@ -224,6 +224,7 @@ namespace Fbt.View
                 if (PreviewRoot != null) { Destroy(PreviewRoot); PreviewRoot = null; }
                 DestroyRuntimeObj(ref BakedDaggerMesh);
                 DestroyRuntimeObj(ref DaggerGlowMat);
+                owner.DestroyHeiDaggerNetRig(entryIndex);
                 PreviewRing = null;
                 PoseRig = null;
                 RunThrowRig = null;
@@ -857,8 +858,10 @@ namespace Fbt.View
             hv.PreviewRoot.SetActive(false);
         }
 
-        static bool IsHeiHandDaggerOut(HeiLoadoutView hv, Unit unit)
+        static bool IsHeiHandDaggerOut(Entry e, HeiLoadoutView hv, Unit unit)
         {
+            if (e?.Bodygroups != null && e.Bodygroups.IsNodeHidden(hv.DaggerRenderer))
+                return true;
             var f = HeiF.Of(unit);
             var w = HeiW.Of(unit);
             return (f != null && f.ActiveProjectileId >= 0)
@@ -871,7 +874,7 @@ namespace Fbt.View
         {
             if (e.LoadoutView is HeiLoadoutView hv && hv.DaggerRenderer != null && !e.MeshHidden)
             {
-                bool outOfHand = IsHeiHandDaggerOut(hv, unit);
+                bool outOfHand = IsHeiHandDaggerOut(e, hv, unit);
                 bool overlayActive = !outOfHand && !e.UsingTranslucentMaterials
                     && hv.AmbushDaggerOverlay != null && hv.AmbushDaggerOverlay.enabled;
                 if ((outOfHand || overlayActive) && hv.DaggerRenderer.enabled)

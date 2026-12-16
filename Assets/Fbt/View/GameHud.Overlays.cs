@@ -37,6 +37,8 @@ namespace Fbt.View
         ulong cachedWardSig;
         int cachedWardCount;
         static readonly Color SentryWardRingColor = new Color(0.32f, 0.82f, 1f, 0.42f);
+        static readonly Color RouteLineColor = new Color(1f, 0.82f, 0.28f, 0.88f);
+        readonly HudMeshBuilder worldOverlayMesh = new HudMeshBuilder(1024, 3072);
         VisualElement hashedOverlayElement;
         ulong lastOverlayHash;
 
@@ -750,74 +752,52 @@ namespace Fbt.View
         void DrawWorldOverlay(MeshGenerationContext context)
         {
             if (!hadProjectedOverlay) return;
-            var painter = context.painter2D;
-            painter.lineJoin = LineJoin.Round;
-            painter.lineCap = LineCap.Round;
+            var mb = worldOverlayMesh;
+            mb.Clear();
 
-            DrawArcs(painter, projectedZoneArcs, projectedZonePoints);
-            DrawChevrons(painter, projectedChevrons, 2.2f);
-            DrawArcs(painter, projectedArcs, projectedArcPoints);
+            DrawArcs(mb, projectedZoneArcs, projectedZonePoints);
+            DrawChevrons(mb, projectedChevrons, 2.2f);
+            DrawArcs(mb, projectedArcs, projectedArcPoints);
 
-            DrawPolyline(painter, projectedHoverPoints, hoverRingColor, 2.2f);
-            DrawPolyline(painter, projectedCirclePoints, rangeCircleColor, 1.8f);
-            DrawPolyline(painter, projectedCursorPoints, cursorRingColor, 2.0f);
-            DrawPolyline(painter, projectedRoutePoints, new Color(1f, 0.82f, 0.28f, 0.88f), 2.6f);
+            if (projectedHoverPoints.Count >= 2)
+                mb.AddPolyline(projectedHoverPoints, 0, projectedHoverPoints.Count, 2.2f, hoverRingColor, closed: true);
+            if (projectedCirclePoints.Count >= 2)
+                mb.AddPolyline(projectedCirclePoints, 0, projectedCirclePoints.Count, 1.8f, rangeCircleColor, closed: true);
+            if (projectedCursorPoints.Count >= 2)
+                mb.AddPolyline(projectedCursorPoints, 0, projectedCursorPoints.Count, 2.0f, cursorRingColor, closed: true);
+            if (projectedRoutePoints.Count >= 2)
+                mb.AddPolyline(projectedRoutePoints, 0, projectedRoutePoints.Count, 2.6f, RouteLineColor, closed: false);
 
-            DrawArcs(painter, projectedClickRings, projectedClickRingPoints);
-            DrawChevrons(painter, projectedClickArrows, 2.2f);
+            DrawArcs(mb, projectedClickRings, projectedClickRingPoints);
+            DrawChevrons(mb, projectedClickArrows, 2.2f);
 
             for (int i = 0; i < projectedClickDots.Count; i++)
             {
                 var d = projectedClickDots[i];
-                painter.fillColor = d.Color;
-                painter.BeginPath();
-                painter.Arc(d.Center, d.Radius, 0f, 360f);
-                painter.ClosePath();
-                painter.Fill();
+                mb.AddDisc(d.Center, d.Radius, d.Color, segments: 12);
             }
+
+            mb.Flush(context);
         }
 
-        static void DrawArcs(Painter2D painter, List<ProjectedArc> arcs, List<Vector2> pts)
+        static void DrawArcs(HudMeshBuilder mb, List<ProjectedArc> arcs, List<Vector2> pts)
         {
             for (int i = 0; i < arcs.Count; i++)
             {
                 var arc = arcs[i];
                 if (arc.PointCount < 2) continue;
-                painter.lineWidth = arc.Width;
-                painter.strokeColor = arc.Color;
-                painter.BeginPath();
-                painter.MoveTo(pts[arc.StartIndex]);
-                for (int p = 1; p < arc.PointCount; p++) painter.LineTo(pts[arc.StartIndex + p]);
-                painter.Stroke();
+                mb.AddPolyline(pts, arc.StartIndex, arc.PointCount, arc.Width, arc.Color, closed: true);
             }
         }
 
-        static void DrawChevrons(Painter2D painter, List<ProjectedChevron> list, float fallbackWidth)
+        static void DrawChevrons(HudMeshBuilder mb, List<ProjectedChevron> list, float fallbackWidth)
         {
             for (int i = 0; i < list.Count; i++)
             {
                 var c = list[i];
-                painter.lineWidth = c.Width > 0f ? c.Width : fallbackWidth;
-                painter.strokeColor = c.Color;
-                painter.BeginPath();
-                painter.MoveTo(c.Left);
-                painter.LineTo(c.Tip);
-                painter.LineTo(c.Right);
-                painter.Stroke();
+                float w = c.Width > 0f ? c.Width : fallbackWidth;
+                mb.AddChevron(c.Left, c.Tip, c.Right, w, c.Color);
             }
-        }
-
-        static void DrawPolyline(Painter2D painter, List<Vector2> pts, Color color, float width)
-        {
-            if (pts.Count < 2) return;
-            painter.lineWidth = width;
-            painter.lineJoin = LineJoin.Round;
-            painter.strokeColor = color;
-            painter.BeginPath();
-            painter.MoveTo(pts[0]);
-            for (int i = 1; i < pts.Count; i++)
-                painter.LineTo(pts[i]);
-            painter.Stroke();
         }
 
         void ProjectGroundClicks(Camera cam)

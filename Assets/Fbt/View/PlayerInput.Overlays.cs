@@ -53,7 +53,7 @@ namespace Fbt.View
                 return;
             }
 
-            int aimSlot = armedSlot >= 0 ? armedSlot : releaseAimSlot;
+            int aimSlot = armedSlot >= 0 ? armedSlot : (releaseAimSlot >= 0 && releaseAimForMaster == (caster.Kind == UnitKind.Master) ? releaseAimSlot : -1);
             int aimItemSlot = armedItemSlot >= 0 ? armedItemSlot : releaseAimItemSlot;
 
             int hoveredId = overWorld ? HoverUnitUnderCursor(world, commandHero, mousePos) : -1;
@@ -90,8 +90,9 @@ namespace Fbt.View
                 }
             }
             bool optionalTargetLocked = false;
-            if (optionalTargetAb != null && hoveredUnit != null && hoveredShown != null && hoveredId != caster.Id
-                && !hoveredUnit.IsProtected && !hoveredUnit.IsComboProtected
+            if (optionalTargetAb != null && hoveredUnit != null && hoveredShown != null
+                && (hoveredId != caster.Id || optionalTargetAb.AllowsSelfTarget(caster))
+                && (hoveredId == caster.Id || (!hoveredUnit.IsProtected && !hoveredUnit.IsComboProtected))
                 && optionalTargetAb.IsValidTarget(world, caster, CastTarget.On(hoveredUnit)))
             {
                 float optRange = optionalTargetAb.UnitCastRangeFor(caster) > 0f
@@ -411,6 +412,7 @@ namespace Fbt.View
             armedItemSlot = -1;
             releaseAimSlot = -1;
             releaseAimKeySlot = -1;
+            releaseAimForMaster = false;
             releaseAimItemSlot = -1;
             releaseAimItemKeySlot = -1;
             CancelVectorAim();
@@ -433,6 +435,10 @@ namespace Fbt.View
             ClearHoldChargeState();
             ClearRemoteCastGrace();
             suppressRmbMoveUntilRelease = false;
+            cachedGroundCursorFrame = -1;
+            cachedGroundCursorCam = null;
+            ClearGrapplePreview();
+            ClearSurfacePreview();
             HoveredSlot = -1;
             HoveredItemSlot = -1;
             if (hud != null)
@@ -487,23 +493,30 @@ namespace Fbt.View
             int exclude = active.AllowsSelfTarget(caster) ? -1 : (caster?.Id ?? -1);
             bool preferEnemy = !active.PrefersAllyTarget(caster);
             int picked = PickUnitByRay(world, commandHero, cursor, excludeUnitId: exclude, includeTargetable: true,
-                includeEnemyWardsOnly: false, includeAllWards: false, includeProtected: false, preferEnemy: preferEnemy);
+                includeEnemyWardsOnly: false, includeAllWards: false, includeProtected: false, preferEnemy: preferEnemy,
+                filter: u => active.IsValidTarget(world, caster, CastTarget.On(u)));
             if (picked >= 0)
-            {
-                var u = world.GetUnit(picked);
-                if (u != null && active.IsValidTarget(world, caster, CastTarget.On(u))) return picked;
-            }
+                return picked;
             if (active.PrefersAllyTarget(caster))
             {
-                return PickUnitByRay(world, commandHero, cursor, excludeUnitId: exclude, includeTargetable: true,
+                int allyProtected = PickUnitByRay(world, commandHero, cursor, excludeUnitId: exclude, includeTargetable: true,
+                    includeEnemyWardsOnly: false, includeAllWards: false, includeProtected: true, preferEnemy: false,
+                    filter: u => active.IsValidTarget(world, caster, CastTarget.On(u)));
+                if (allyProtected >= 0) return allyProtected;
+            }
+            int fallback = PickUnitByRay(world, commandHero, cursor, excludeUnitId: exclude, includeTargetable: true,
+                includeEnemyWardsOnly: false, includeAllWards: false, includeProtected: false, preferEnemy: preferEnemy);
+            if (fallback < 0 && active.PrefersAllyTarget(caster))
+            {
+                fallback = PickUnitByRay(world, commandHero, cursor, excludeUnitId: exclude, includeTargetable: true,
                     includeEnemyWardsOnly: false, includeAllWards: false, includeProtected: true, preferEnemy: false);
             }
-            return picked;
+            return fallback;
         }
 
         int PickUnitByRay(Simulation world, Unit own, Vector2 cursor, int excludeUnitId,
             bool includeTargetable, bool includeEnemyWardsOnly, bool includeAllWards,
-            bool includeProtected = false, bool preferEnemy = true)
+            bool includeProtected = false, bool preferEnemy = true, System.Predicate<Unit> filter = null)
         {
             if (world == null || views == null || cam == null || net == null || net.Client == null) return -1;
             var ray = cam.ScreenPointToRay(cursor);
@@ -527,6 +540,7 @@ namespace Fbt.View
                     || (includeAllWards && unit.Kind == UnitKind.Ward && unit.IsAlive)
                     || (includeEnemyWardsOnly && unit.Kind == UnitKind.Ward && unit.IsAlive && own != null && unit.Team != own.Team);
                 if (!matches) continue;
+                if (filter != null && !filter(predicted)) continue;
 
                 if (!views.TryGetPickCapsule(unit.Id, unit, out var bottom, out var top, out float radius))
                     continue;
@@ -649,7 +663,8 @@ namespace Fbt.View
 
             if (!normalArmed && useReleaseAim)
             {
-                if (slotBind.WasPressedThisFrame(keyboard, mouse) && !charging
+                if (settings.IsBindPressed(slotBind, keyboard, mouse) && !charging
+                    && !settings.IsSelfCastActiveFor(slotBind, keyboard, mouse)
                     && ValidateSlotBeforeAim(world, own, own, Loadouts.Slots(own.Loadout)[1], ability, 1))
                 {
                     ClearReadOnlyInspect();
@@ -657,7 +672,10 @@ namespace Fbt.View
                     armedSlot = -1;
                     armedItemSlot = -1;
                     releaseAimSlot = -1;
+                    releaseAimKeySlot = -1;
+                    releaseAimForMaster = false;
                     releaseAimItemSlot = -1;
+                    releaseAimItemKeySlot = -1;
                     attackArmed = false;
                     attackReleaseArmed = false;
                     CancelVectorAim();
@@ -708,6 +726,7 @@ namespace Fbt.View
         {
             ClearReadOnlyInspect();
             armedSlot = armedItemSlot = releaseAimSlot = releaseAimKeySlot = releaseAimItemSlot = releaseAimItemKeySlot = -1;
+            releaseAimForMaster = false;
             attackArmed = attackReleaseArmed = false;
             hud?.ToggleItemProjection(hero, caster, abilityIndex);
         }
@@ -722,6 +741,7 @@ namespace Fbt.View
         {
             ClearReadOnlyInspect();
             armedSlot = armedItemSlot = releaseAimSlot = releaseAimKeySlot = releaseAimItemSlot = releaseAimItemKeySlot = -1;
+            releaseAimForMaster = false;
             attackArmed = attackReleaseArmed = false;
             CancelVectorAim();
             hud?.ToggleContractPicker(hero, slot);
@@ -740,6 +760,7 @@ namespace Fbt.View
             if (!ValidateSlotBeforeAim(world, hero, caster, abilityIndex, active, slot)) return true;
             ClearReadOnlyInspect();
             armedSlot = armedItemSlot = releaseAimSlot = releaseAimKeySlot = releaseAimItemSlot = releaseAimItemKeySlot = -1;
+            releaseAimForMaster = false;
             attackArmed = attackReleaseArmed = false;
             CancelVectorAim();
             hud?.ToggleAbilityEnemyPicker(hero, abilityIndex, AbilityVisual.For(active));
@@ -813,11 +834,12 @@ namespace Fbt.View
                 if (caster.MasterState == MasterState.Downed) { NotifyRejected(slot, "МАСТЕР ПОВЕРЖЕН"); return false; }
                 if (IsHardStunned(caster)) { NotifyRejected(slot, "ОГЛУШЕНИЕ"); return false; }
                 if (IsHardSilenced(caster)) { NotifyRejected(slot, "БЕЗМОЛВИЕ"); return false; }
+                if (caster.HasModifierActionBlocker) { NotifyRejected(slot, "КОНТРОЛЬ"); return false; }
                 if (active is MasterAbilityBase mb)
                 {
                     if (world.Rounds.Duel.IsFighting && mb.AppliesDuelTeamLockout
                         && MasterCoreAbility.Of(caster) is MasterCoreAbility duelCore
-                        && duelCore.DuelLockoutRemaining > 1e-4f)
+                        && duelCore.DuelLockoutRemaining > Mathf.Max(1e-4f, abilityCdLead))
                     {
                         NotifyRejected(slot, "КД СОЮЗНИКА");
                         return false;
@@ -851,6 +873,21 @@ namespace Fbt.View
                     {
                         NotifyRejected(slot, "НЕТ ПЕЧАТЕЙ");
                         return false;
+                    }
+                    if (!mb.BypassesMasterBusy)
+                    {
+                        if (caster.Casting != null && caster.Casting != active
+                            && !caster.Casting.CancelsOnMoveOrOtherCastFor(caster)
+                            && (abilityCdLead <= 0f || caster.CastRemaining > abilityCdLead))
+                        {
+                            NotifyRejected(slot, "МАСТЕР ЗАНЯТ");
+                            return false;
+                        }
+                        if (caster.HasActionBlocker)
+                        {
+                            NotifyRejected(slot, "МАСТЕР ЗАНЯТ");
+                            return false;
+                        }
                     }
                 }
                 string masterReason = vis?.RejectReason?.Invoke(world, effectiveHero, caster, active);
@@ -914,10 +951,58 @@ namespace Fbt.View
             return false;
         }
 
-        bool CursorOnGround(Mouse mouse, out System.Numerics.Vector2 point)
+        int cachedGroundCursorFrame = -1;
+        Camera cachedGroundCursorCam;
+        Vector2 cachedGroundCursorMousePos;
+        Vector3 cachedGroundCursorCamPos;
+        Quaternion cachedGroundCursorCamRot;
+        float cachedGroundCursorFov;
+        bool cachedGroundCursorHit;
+        System.Numerics.Vector2 cachedGroundCursorPoint;
+
+        static bool SameCameraTransform(Transform camTr, Vector3 pos, Quaternion rot)
         {
-            if (mouse == null || cam == null) { point = default; return false; }
-            var ray = cam.ScreenPointToRay(mouse.position.ReadValue());
+            var p = camTr.position;
+            var r = camTr.rotation;
+            return p.x == pos.x && p.y == pos.y && p.z == pos.z
+                && r.x == rot.x && r.y == rot.y && r.z == rot.z && r.w == rot.w;
+        }
+
+        bool TryGetCachedGroundCursor(Mouse mouse, Vector2 mousePos, out System.Numerics.Vector2 point)
+        {
+            if (mouse == null || cam == null)
+            {
+                point = default;
+                return false;
+            }
+            int frame = Time.frameCount;
+            var camTr = cam.transform;
+            if (cachedGroundCursorFrame == frame
+                && cachedGroundCursorCam == cam
+                && cachedGroundCursorMousePos.x == mousePos.x
+                && cachedGroundCursorMousePos.y == mousePos.y
+                && cachedGroundCursorFov == cam.fieldOfView
+                && SameCameraTransform(camTr, cachedGroundCursorCamPos, cachedGroundCursorCamRot))
+            {
+                point = cachedGroundCursorPoint;
+                return cachedGroundCursorHit;
+            }
+            bool hit = CursorOnGround(mousePos, out point);
+            cachedGroundCursorFrame = frame;
+            cachedGroundCursorCam = cam;
+            cachedGroundCursorMousePos = mousePos;
+            cachedGroundCursorCamPos = camTr.position;
+            cachedGroundCursorCamRot = camTr.rotation;
+            cachedGroundCursorFov = cam.fieldOfView;
+            cachedGroundCursorHit = hit;
+            cachedGroundCursorPoint = point;
+            return hit;
+        }
+
+        bool CursorOnGround(Vector2 mousePos, out System.Numerics.Vector2 point)
+        {
+            if (cam == null) { point = default; return false; }
+            var ray = cam.ScreenPointToRay(mousePos);
             if (MapWorld.Current != null && MapWorld.Current.RayGround(ray, out point))
                 return true;
             if (Ground.Raycast(ray, out float distance))
@@ -954,7 +1039,7 @@ namespace Fbt.View
             var mousePos = mouse != null ? mouse.position.ReadValue() : Vector2.zero;
             var point = default(System.Numerics.Vector2);
             bool overWorld = net != null && net.Client != null && mouse != null && (hud == null || !hud.BlocksWorldInput(mousePos));
-            bool worldInput = overWorld && CursorOnGround(mouse, out point);
+            bool worldInput = overWorld && TryGetCachedGroundCursor(mouse, mousePos, out point);
             HasGroundCursor = worldInput;
             if (worldInput) GroundCursor = point;
             UpdateOverlays(world, commandHero, controlled, slots, GameSettings.Current, mousePos, overWorld, worldInput, point);

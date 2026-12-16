@@ -19,6 +19,7 @@ namespace Fbt.View
     {
         const float RefreshInterval = 0.25f;
         const int MaxShownSpikes = 8;
+        static readonly double StampTicksToMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
 
         readonly VisualElement container;
         readonly Label liveLabel;
@@ -33,6 +34,7 @@ namespace Fbt.View
         float refreshAccum;
         float toastRemaining;
         int warmupFrames = 6;
+        long lastEndFrameStamp;
         Simulation lastTrackedWorld;
 
         public bool IsVisible => visible;
@@ -188,10 +190,22 @@ namespace Fbt.View
             {
                 lastTrackedWorld = world;
                 warmupFrames = 6;
+                lastEndFrameStamp = 0;
             }
 
             float dt = Time.unscaledDeltaTime;
-            float frameMs = dt * 1000f;
+            long nowStamp = System.Diagnostics.Stopwatch.GetTimestamp();
+            float frameMs;
+            if (lastEndFrameStamp == 0)
+            {
+                frameMs = dt * 1000f;
+            }
+            else
+            {
+                long elapsed = nowStamp - lastEndFrameStamp;
+                frameMs = elapsed > 0 ? (float)(elapsed * StampTicksToMs) : 0f;
+            }
+            lastEndFrameStamp = nowStamp;
 
             float gpuMs = 0f;
             FrameTimingManager.CaptureFrameTimings();

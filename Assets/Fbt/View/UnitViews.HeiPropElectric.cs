@@ -82,14 +82,14 @@ namespace Fbt.View
                 FollowCamera.Shake(1.4f, 0.08f);
         }
 
-        static bool IsEnemyOfGlobalPropElectrifier(Simulation world, Unit viewer)
+        static bool IsTeamGlobalPropElectrifier(Simulation world, int team)
         {
-            if (world == null || viewer == null) return false;
+            if (world == null || team < 0) return false;
             var units = world.Units;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u == null || u.Kind != UnitKind.Hero || u.Team == viewer.Team) continue;
+                if (u == null || u.Kind != UnitKind.Hero || u.Team != team) continue;
                 for (int a = 0; a < u.Abilities.Count; a++)
                     if (u.Abilities[a].ElectrifiesConductivePropsActive(u))
                         return true;
@@ -187,6 +187,7 @@ namespace Fbt.View
                     float d2 = System.Numerics.Vector2.DistanceSquared(scanOrigin, simPos);
                     if (d2 > maxDistSq || !IsConductivePropVisible(simPos, radius, viewer)) continue;
 
+                    bool viewerIsHei = viewer != null && viewer.Loadout == Loadouts.Hei;
                     heiElectrifiedIndividualIds.Add(ep.PropId);
                     InsertConductivePropCandidate(ref count, new ConductivePropCandidate
                     {
@@ -198,7 +199,7 @@ namespace Fbt.View
                         ExtraHeightMeters = extraHeightM,
                         DistSq = d2,
                         ShockRange = shockRange,
-                        EnemyHighlight = viewer != null && ep.Team >= 0 && viewer.Team != ep.Team,
+                        ShowOwnRing = viewerIsHei && (ep.Team < 0 || ep.Team == viewer.Team),
                     });
                 }
             }
@@ -206,7 +207,8 @@ namespace Fbt.View
             if (globalBlackout)
             {
                 float globalShockRange = ResolveActivePropShockRange(drawnWorld);
-                bool globalEnemyHighlight = IsEnemyOfGlobalPropElectrifier(drawnWorld, viewer);
+                bool globalOwnRing = viewer != null && viewer.Loadout == Loadouts.Hei
+                    && IsTeamGlobalPropElectrifier(drawnWorld, viewer.Team);
 
                 var dynProps = drawnWorld.DynamicProps;
                 for (int i = 0; i < dynProps.Count; i++)
@@ -226,7 +228,7 @@ namespace Fbt.View
                         ExtraHeightMeters = dp.CurrentHeight * WorldScale.MetersPerUnit,
                         DistSq = d2,
                         ShockRange = globalShockRange,
-                        EnemyHighlight = globalEnemyHighlight,
+                        ShowOwnRing = globalOwnRing,
                     });
                 }
 
@@ -250,7 +252,7 @@ namespace Fbt.View
                             ExtraHeightMeters = 0f,
                             DistSq = d2,
                             ShockRange = globalShockRange,
-                            EnemyHighlight = globalEnemyHighlight,
+                            ShowOwnRing = globalOwnRing,
                         });
                     }
                 }

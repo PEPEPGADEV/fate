@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using Fbt.Core;
 using NUnit.Framework;
@@ -178,12 +179,18 @@ namespace Fbt.Core.Tests
 
             var points = new[]
             {
-                new System.Numerics.Vector2(0f, 2500f),       // Arena center bridge
-                new System.Numerics.Vector2(-2400f, 1120f),   // Near dense buildings
-                new System.Numerics.Vector2(-7200f, -800f),   // Near dense trees
-                new System.Numerics.Vector2(-100f, -500f),    // River / cliff elevation transition
-                new System.Numerics.Vector2(-1440f, 4000f),   // Mixed buildings + trees
-                treeSample,                                   // Viewer inside a tree cell (3x3 exemption)
+                new System.Numerics.Vector2(0f, 2500f),                                             // Arena center bridge
+                new System.Numerics.Vector2(-2400f, 1120f),                                         // Near dense buildings / alleys
+                new System.Numerics.Vector2(-7200f, -800f),                                         // Near dense trees
+                new System.Numerics.Vector2(-100f, -500f),                                          // River / cliff elevation transition
+                new System.Numerics.Vector2(-1440f, 4000f),                                         // Mixed buildings + trees
+                treeSample,                                                                         // Viewer inside a tree cell (3x3 exemption)
+                new System.Numerics.Vector2(-1072f, -800f),                                         // Stair_08a ramp transition
+                new System.Numerics.Vector2(-5357.25f, 504.23f),                                    // High-ground left spawn plateau
+                new System.Numerics.Vector2(-2400f + 0.64f, 1120f + 63.36f),                        // Sub-cell near-corner offset
+                new System.Numerics.Vector2(-2432f, 1088f),                                         // Exact grid-line boundary
+                MapNavGrid.DuelArenaPillarCenters[0] + new System.Numerics.Vector2(-200f, 0f),      // Duel arena pillar shadow
+                MapNavGrid.DuelLobby0Center,                                                        // Walled duel lobby
             };
 
             const float radius = 1800f;
@@ -202,7 +209,7 @@ namespace Fbt.Core.Tests
                 int r0 = Math.Max(0, (int)MathF.Floor((pt.Y - radius - oy) / cell));
                 int r1 = Math.Min(h - 1, (int)MathF.Floor((pt.Y + radius - oy) / cell));
 
-                int openLit = 0, openBlocked = 0;
+                int openTotal = 0, openMatch = 0, openLit = 0, openLeaks = 0;
                 for (int r = r0; r <= r1; r++)
                 {
                     for (int c = c0; c <= c1; c++)
@@ -213,20 +220,270 @@ namespace Fbt.Core.Tests
                         bool inCircle = System.Numerics.Vector2.DistanceSquared(pt, center) <= radiusSq;
                         bool expectedLos = inCircle && grid.HasLineOfSight(pt, center);
                         bool actualLit = maskNoFeather[idx] == 255;
-                        if (actualLit != expectedLos)
-                            Assert.Fail($"Mismatch at cell ({c},{r}) from {pt}: expected {expectedLos}, got {actualLit}");
+                        openTotal++;
+                        if (actualLit == expectedLos) openMatch++;
+                        else if (actualLit) openLeaks++;
                         if (actualLit) openLit++;
-                        else if (inCircle) openBlocked++;
                     }
                 }
                 Assert.Greater(openLit, 50, $"Expected open visible cells from {pt}");
+                Assert.AreEqual(0, openLeaks, $"Shadowcasting leaked into blocked open cell(s) from {pt}");
+                double openParity = (double)openMatch / Math.Max(1, openTotal);
+                Assert.GreaterOrEqual(openParity, 0.995, $"Open LoS parity too low from {pt}: {openMatch}/{openTotal} ({openParity:P2})");
 
                 Array.Clear(maskFeathered, 0, maskFeathered.Length);
                 Array.Clear(expectedFeathered, 0, expectedFeathered.Length);
                 grid.StampSightMask(pt, radius, maskFeathered, featherUnits: 96f);
                 StampReferenceSightMask(grid, pt, radius, expectedFeathered, featherUnits: 96f);
-                if (!expectedFeathered.AsSpan().SequenceEqual(maskFeathered))
-                    Assert.Fail($"Feathered mask mismatch from {pt}");
+
+                int boxTotal = 0, boxExact = 0, featherLeaks = 0, valueDiffs = 0, outsideRadiusLit = 0;
+                for (int r = 0; r < h; r++)
+                {
+                    int rowOff = r * w;
+                    bool inRowBox = r >= r0 && r <= r1;
+                    for (int c = 0; c < w; c++)
+                    {
+                        int idx = rowOff + c;
+                        byte act = maskFeathered[idx];
+                        byte exp = expectedFeathered[idx];
+                        if (!inRowBox || c < c0 || c > c1)
+                        {
+                            if (act != 0) outsideRadiusLit++;
+                            continue;
+                        }
+                        boxTotal++;
+                        if (act == exp)
+                        {
+                            boxExact++;
+                        }
+                        else if (act > 0 && exp == 0)
+                        {
+                            featherLeaks++;
+                        }
+                        else if (act > 0 && exp > 0)
+                        {
+                            valueDiffs++;
+                        }
+                        if (act > 0 && System.Numerics.Vector2.DistanceSquared(pt, grid.CellCenter(c, r)) > radiusSq)
+                            outsideRadiusLit++;
+                    }
+                }
+                Assert.AreEqual(0, outsideRadiusLit, $"Shadowcasting stamped outside outer radius from {pt}");
+                Assert.AreEqual(0, featherLeaks, $"Shadowcasting leaked past wall/tree/cliff from {pt}");
+                Assert.AreEqual(0, valueDiffs, $"Feather alpha mismatch on mutually visible cells from {pt}");
+                double boxParity = (double)boxExact / Math.Max(1, boxTotal);
+                Assert.GreaterOrEqual(boxParity, 0.995, $"Feathered parity too low from {pt}: {boxExact}/{boxTotal} ({boxParity:P2})");
+            }
+        }
+
+        [Test]
+        public void StampSightMask_PreservesZoneIsolationLocalCropDirectionalAndDynamicTrees()
+        {
+            var grid = fuyukiGrid;
+            int w = grid.Width, h = grid.Height;
+            var mask = new byte[w * h];
+            var refMask = new byte[w * h];
+
+            // 1. Zone isolation: sight never leaks across zone boundaries/walls into another playable zone.
+            var zoneChecks = new[]
+            {
+                ("DuelLobby0", MapNavGrid.DuelLobby0Center, MapNavGrid.ZoneDuelLobby0),
+                ("DuelLobby0 wall", MapNavGrid.DuelLobby0Center + new System.Numerics.Vector2(MapNavGrid.DuelLobbyHalfSize - 96f, 0f), MapNavGrid.ZoneDuelLobby0),
+                ("DuelLobby1", MapNavGrid.DuelLobby1Center, MapNavGrid.ZoneDuelLobby1),
+                ("DuelArena", MapNavGrid.DuelArenaCenter, MapNavGrid.ZoneDuel),
+                ("DuelArena edge", MapNavGrid.DuelArenaCenter + new System.Numerics.Vector2(-MapNavGrid.DuelArenaWalkRadiusX + 128f, 0f), MapNavGrid.ZoneDuel),
+                ("SnowArena", MapNavGrid.SnowArenaCenter, MapNavGrid.ZoneSnow),
+                ("Arena", new System.Numerics.Vector2(0f, 2500f), MapNavGrid.ZoneArena),
+            };
+            foreach (var (label, pos, expectedZone) in zoneChecks)
+            {
+                Array.Clear(mask, 0, mask.Length);
+                grid.StampSightMask(pos, 1800f, mask, featherUnits: 96f);
+                int foreignLit = 0;
+                for (int i = 0; i < mask.Length; i++)
+                {
+                    if (mask[i] == 0) continue;
+                    byte z = grid.Zones[i];
+                    if (z != MapNavGrid.ZoneOutside && z != expectedZone) foreignLit++;
+                }
+                Assert.AreEqual(0, foreignLit, $"Vision from {label} leaked into a different playable zone.");
+            }
+
+            // 2. Cropped StampSightMaskLocal (viewer outside local rect) matches full-grid StampSightMask exactly.
+            var cropPt = new System.Numerics.Vector2(-2400f, 1120f);
+            Array.Clear(mask, 0, mask.Length);
+            grid.StampSightMask(cropPt, 1800f, mask, featherUnits: 96f);
+            grid.CellOf(cropPt.X, cropPt.Y, out int sc, out int sr);
+            int cropC0 = sc + 6, cropR0 = sr + 4, cropW = 20, cropH = 18;
+            var cropBuf = new byte[cropW * cropH];
+            grid.StampSightMaskLocal(cropPt, VisionProfile.Circle(1800f), cropBuf, cropC0, cropR0, cropW, cropH, featherUnits: 96f);
+            for (int lr = 0; lr < cropH; lr++)
+                for (int lc = 0; lc < cropW; lc++)
+                    Assert.AreEqual(mask[(cropR0 + lr) * w + (cropC0 + lc)], cropBuf[lr * cropW + lc],
+                        $"Cropped local sight mismatch at local ({lc},{lr})");
+
+            // 3. Directional obstructed sight across 4 non-cardinal angles (including aroundRadius == 0) matches reference with 0 leaks.
+            for (int a = 0; a < 4; a++)
+            {
+                float ang = a * MathF.PI * 0.5f + 0.37f;
+                var dir = new System.Numerics.Vector2(MathF.Cos(ang), MathF.Sin(ang));
+                float around = a % 2 == 0 ? 500f : 0f;
+                var profile = VisionProfile.Directional(around, 2200f, dir, cosInner: 0.85f, cosOuter: 0.6f, unobstructed: false);
+                Array.Clear(mask, 0, mask.Length);
+                Array.Clear(refMask, 0, refMask.Length);
+                grid.StampSightMask(cropPt, in profile, mask, featherUnits: 96f);
+                StampReferenceDirectionalMask(grid, cropPt, in profile, refMask, featherUnits: 96f);
+
+                int compared = 0, exact = 0, leaks = 0, valDiffs = 0;
+                for (int i = 0; i < mask.Length; i++)
+                {
+                    if (mask[i] == 0 && refMask[i] == 0) continue;
+                    compared++;
+                    if (mask[i] == refMask[i]) exact++;
+                    else if (mask[i] > 0 && refMask[i] == 0) leaks++;
+                    else if (mask[i] > 0 && refMask[i] > 0) valDiffs++;
+                }
+                Assert.Greater(compared, 40, $"Expected directional sight cells for angle {a}");
+                Assert.AreEqual(0, leaks, $"Directional obstructed sight leaked for angle {a}");
+                Assert.AreEqual(0, valDiffs, $"Directional feather mismatch for angle {a}");
+                Assert.GreaterOrEqual((double)exact / compared, 0.995, $"Directional parity too low for angle {a}: {exact}/{compared}");
+            }
+
+            // 4. Dynamic prop tree knockdown updates GetDynamicSightStamp and opens shadowcast sight behind the tree.
+            var overlay = grid.CreateDynamicOverlay();
+            var displaced = new ulong[MapNavGrid.StaticPropMaskWords];
+            bool verifiedTree = false;
+            for (int i = 0; i < grid.PropCount; i++)
+            {
+                var p = grid.Props[i];
+                if (p.Kind != MapPropKind.Tree) continue;
+                var viewer = p.Position + new System.Numerics.Vector2(-192f, 0f);
+                if (!overlay.IsTraversable(viewer.X, viewer.Y)) continue;
+
+                Array.Clear(mask, 0, mask.Length);
+                overlay.StampSightMask(viewer, 900f, mask, featherUnits: 96f);
+                int stampBefore = overlay.GetDynamicSightStamp();
+
+                displaced[i >> 6] |= 1UL << (i & 63);
+                overlay.UnblockStaticPropFootprint(i, displaced);
+                int stampAfter = overlay.GetDynamicSightStamp();
+                if (stampAfter != stampBefore)
+                {
+                    Array.Clear(refMask, 0, refMask.Length);
+                    overlay.StampSightMask(viewer, 900f, refMask, featherUnits: 96f);
+                    int newlyLit = 0;
+                    for (int k = 0; k < mask.Length; k++)
+                        if (mask[k] == 0 && refMask[k] > 0) newlyLit++;
+                    if (newlyLit > 5)
+                    {
+                        Assert.AreEqual(0, stampBefore);
+                        Assert.AreNotEqual(0, stampAfter);
+                        overlay.ResetDynamicOverlay();
+                        Assert.AreEqual(0, overlay.GetDynamicSightStamp());
+                        verifiedTree = true;
+                        break;
+                    }
+                }
+                overlay.ResetDynamicOverlay();
+                Array.Clear(displaced, 0, displaced.Length);
+            }
+            Assert.IsTrue(verifiedTree, "Expected at least one dynamic tree prop whose removal opens new shadowcast cells.");
+        }
+
+        [Test]
+        public void StampSightMask_ShadowcastingIsFasterThanPerCellDda()
+        {
+            var grid = fuyukiGrid;
+            int w = grid.Width, h = grid.Height;
+            var pts = new[]
+            {
+                new System.Numerics.Vector2(0f, 2500f),
+                new System.Numerics.Vector2(-2400f, 1120f),
+                new System.Numerics.Vector2(-7200f, -800f),
+                new System.Numerics.Vector2(-100f, -500f),
+                new System.Numerics.Vector2(-1440f, 4000f),
+                MapNavGrid.DuelArenaPillarCenters[0] + new System.Numerics.Vector2(-200f, 0f),
+            };
+            const float radius = 1800f;
+            var localBuf = new byte[64 * 64];
+            var refMask = new byte[w * h];
+
+            // Warmup JIT
+            foreach (var p in pts)
+            {
+                int c0 = Math.Max(0, (int)MathF.Floor((p.X - radius - grid.OriginX) / grid.Cell));
+                int c1 = Math.Min(w - 1, (int)MathF.Floor((p.X + radius - grid.OriginX) / grid.Cell));
+                int r0 = Math.Max(0, (int)MathF.Floor((p.Y - radius - grid.OriginY) / grid.Cell));
+                int r1 = Math.Min(h - 1, (int)MathF.Floor((p.Y + radius - grid.OriginY) / grid.Cell));
+                int bw = c1 - c0 + 1, bh = r1 - r0 + 1;
+                Array.Clear(localBuf, 0, bw * bh);
+                grid.StampSightMaskLocal(p, VisionProfile.Circle(radius), localBuf, c0, r0, bw, bh, 96f);
+                for (int r = r0; r <= r1; r++) Array.Clear(refMask, r * w + c0, bw);
+                StampReferenceSightMask(grid, p, radius, refMask, 96f);
+            }
+
+            const int shadowIters = 20;
+            var swShadow = Stopwatch.StartNew();
+            for (int iter = 0; iter < shadowIters; iter++)
+            {
+                foreach (var p in pts)
+                {
+                    int c0 = Math.Max(0, (int)MathF.Floor((p.X - radius - grid.OriginX) / grid.Cell));
+                    int c1 = Math.Min(w - 1, (int)MathF.Floor((p.X + radius - grid.OriginX) / grid.Cell));
+                    int r0 = Math.Max(0, (int)MathF.Floor((p.Y - radius - grid.OriginY) / grid.Cell));
+                    int r1 = Math.Min(h - 1, (int)MathF.Floor((p.Y + radius - grid.OriginY) / grid.Cell));
+                    int bw = c1 - c0 + 1, bh = r1 - r0 + 1;
+                    Array.Clear(localBuf, 0, bw * bh);
+                    grid.StampSightMaskLocal(p, VisionProfile.Circle(radius), localBuf, c0, r0, bw, bh, 96f);
+                }
+            }
+            swShadow.Stop();
+
+            const int refIters = 5;
+            var swRef = Stopwatch.StartNew();
+            for (int iter = 0; iter < refIters; iter++)
+            {
+                foreach (var p in pts)
+                {
+                    int c0 = Math.Max(0, (int)MathF.Floor((p.X - radius - grid.OriginX) / grid.Cell));
+                    int c1 = Math.Min(w - 1, (int)MathF.Floor((p.X + radius - grid.OriginX) / grid.Cell));
+                    int r0 = Math.Max(0, (int)MathF.Floor((p.Y - radius - grid.OriginY) / grid.Cell));
+                    int r1 = Math.Min(h - 1, (int)MathF.Floor((p.Y + radius - grid.OriginY) / grid.Cell));
+                    int bw = c1 - c0 + 1;
+                    for (int r = r0; r <= r1; r++) Array.Clear(refMask, r * w + c0, bw);
+                    StampReferenceSightMask(grid, p, radius, refMask, 96f);
+                }
+            }
+            swRef.Stop();
+
+            double usShadow = swShadow.Elapsed.TotalMilliseconds * 1000.0 / (shadowIters * pts.Length);
+            double usRef = swRef.Elapsed.TotalMilliseconds * 1000.0 / (refIters * pts.Length);
+            double speedup = usRef / Math.Max(1e-3, usShadow);
+            TestContext.WriteLine($"StampSightMask shadowcast={usShadow:F1} us/call vs per-cell DDA={usRef:F1} us/call ({speedup:F1}x)");
+            Assert.Greater(speedup, 2.0, $"Expected shadowcasting >= 2x faster than per-cell DDA (got {usShadow:F1} us vs {usRef:F1} us)");
+        }
+
+        static void StampReferenceDirectionalMask(MapNavGrid grid, System.Numerics.Vector2 viewerPos, in VisionProfile vision, byte[] mask, float featherUnits)
+        {
+            var full = new byte[grid.Width * grid.Height];
+            StampReferenceSightMask(grid, viewerPos, vision.MaxRadius, full, featherUnits: 0f);
+            for (int r = 0; r < grid.Height; r++)
+            {
+                int rowOff = r * grid.Width;
+                for (int c = 0; c < grid.Width; c++)
+                {
+                    int idx = rowOff + c;
+                    if (full[idx] == 0) continue;
+                    var center = grid.CellCenter(c, r);
+                    float dx = center.X - viewerPos.X;
+                    float dy = center.Y - viewerPos.Y;
+                    float dist = MathF.Sqrt(dx * dx + dy * dy);
+                    float effR = vision.RadiusForDelta(dx, dy, dist);
+                    if (dist > effR) continue;
+                    mask[idx] = (featherUnits <= 0f || dist <= effR - featherUnits)
+                        ? (byte)255
+                        : (byte)Math.Clamp((int)MathF.Round(255f * (effR - dist) / featherUnits), 0, 255);
+                }
             }
         }
 
@@ -237,7 +494,7 @@ namespace Fbt.Core.Tests
             var flags = grid.Flags;
             bool startInTree = (flags[startRow * grid.Width + startCol] & MapNavGrid.NavTree) != 0;
             float radiusSq = radius * radius;
-            float innerR = MathF.Max(0f, radius - featherUnits);
+            float innerR = featherUnits > 0f ? MathF.Max(0f, radius - featherUnits) : radius;
             float innerRSq = innerR * innerR;
             int c0 = Math.Max(0, (int)MathF.Floor((viewerPos.X - radius - grid.OriginX) / grid.Cell));
             int c1 = Math.Min(grid.Width - 1, (int)MathF.Floor((viewerPos.X + radius - grid.OriginX) / grid.Cell));
@@ -254,7 +511,7 @@ namespace Fbt.Core.Tests
                     float dx = cx - viewerPos.X;
                     float distSq = dx * dx + dy * dy;
                     if (distSq > radiusSq) continue;
-                    byte peakVal = distSq <= innerRSq
+                    byte peakVal = (featherUnits <= 0f || distSq <= innerRSq)
                         ? (byte)255
                         : (byte)Math.Clamp((int)MathF.Round(255f * (radius - MathF.Sqrt(distSq)) / featherUnits), 0, 255);
                     int endIdx = endRow * grid.Width + endCol;

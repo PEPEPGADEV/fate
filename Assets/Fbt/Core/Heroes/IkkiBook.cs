@@ -83,7 +83,7 @@ namespace Fbt.Core
     public sealed class IkkiBookDash : Ability, IRightClickToggleAbility, IParryRedirectAbility
     {
         public const string Q = "ikki_r_q", W = "ikki_r_w", E = "ikki_r_e";
-        /// <summary>Maximum pursuit distance multiplier relative to Book E's effective cast/dash distance (800 -> 1000; 900 -> 1125 with White 6).</summary>
+        /// <summary>Maximum pursuit distance multiplier relative to Book E's effective cast/dash distance (600 -> 750; 700 -> 875 with White 6).</summary>
         public const float MaxPursuitMultiplier = 1.25f;
         public string Name { get; private set; }
         public int CombatLevel { get; private set; }

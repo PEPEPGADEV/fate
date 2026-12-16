@@ -156,6 +156,7 @@ namespace Fbt.Core
             var core = MasterCoreAbility.Of(master);
             if (core == null) return false;
 
+            if (master.Casting != null) sim.CancelCast(master, startCooldown: true);
             core.ClearTimers();
             StopMasterActions(sim, master);
             if (sim.IsAuthority)
@@ -353,7 +354,7 @@ namespace Fbt.Core
         public override bool CanUseInCurrentState(Simulation sim, Unit caster)
         {
             if (caster == null || !IsReadyFor(sim, caster) || !CanCast(sim, caster)) return false;
-            if (caster.IsStunned) return false;
+            if (caster.IsStunned || caster.HasModifierActionBlocker) return false;
             if (BypassesMasterBusy) return true;
             return Simulation.CanAct(caster);
         }
@@ -578,7 +579,9 @@ namespace Fbt.Core
             if (master.MasterState == MasterState.Active && HasReturnTimer)
             {
                 ReturnRemaining = Math.Max(0f, ReturnRemaining - masterDt);
-                if (ReturnRemaining <= 1e-4f && master.Casting == null && master.Dash == null && !master.HasActionBlocker && !master.IsStunned && !master.PreventsMasterReturn)
+                if (ReturnRemaining <= 1e-4f && master.Casting == null && master.Dash == null
+                    && master.LockRemaining <= 1e-4f && master.bufferedOrders.Count == 0
+                    && !master.HasActionBlocker && !master.IsStunned && !master.PreventsMasterReturn)
                     MasterCore.ReturnToHolding(sim, master);
             }
         }

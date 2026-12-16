@@ -295,9 +295,15 @@ namespace Fbt.Core
         internal virtual bool BypassesOrderBuffer => false;
         internal virtual bool AllowsOrderBuffering(Unit caster) => true;
         internal virtual bool CancelsOnMoveOrOtherCast => false;
-        internal virtual bool CancelsOnMoveOrOtherCastFor(Unit caster) => CancelsOnMoveOrOtherCast;
+        public virtual bool CancelsOnMoveOrOtherCastFor(Unit caster) => CancelsOnMoveOrOtherCast;
         internal virtual bool PreservesMoveOnCast => false;
-        internal virtual bool PreservesMoveOnCastFor(Unit caster) => PreservesMoveOnCast;
+        internal virtual bool PreservesMoveOnCastFor(Unit caster) => PreservesMoveOnCast || AllowsMovementDuringCastFor(caster);
+        /// <summary>
+        /// True when the caster may keep walking and interact with own ground zones during this ability's cast windup
+        /// (e.g. a companion/Stand performs the cast independently of the owner's feet).
+        /// </summary>
+        internal virtual bool AllowsMovementDuringCast => false;
+        internal virtual bool AllowsMovementDuringCastFor(Unit caster) => AllowsMovementDuringCast;
         public virtual bool SuppressesDefaultCastClip(Unit caster) => false;
         internal virtual bool BreaksInvisibilityOnCast => true;
         internal virtual bool CanAbsorbElectrifiedPropShock(Unit owner) => false;

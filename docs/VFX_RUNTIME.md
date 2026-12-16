@@ -129,8 +129,9 @@ Source space uses game units (100 = 1 m), Z up, X forward.
     WC3 MDX sorted back-to-front by distance + `m_flDepthSortBias` (parents before children);
     `SpriteCard.CanBatch` (ADD / LIGHTEN with static uniforms, excluding `VfxPlayer.Effect.DisableDepthTest`)
     defers to Phase 2, crossing ALPHA / MOD2X to merge interleaved effects.
-  - Phase 2: WC3 blade ribbons (`Wc3RibbonTrail`, `VfxPlayer.FillWc3Ribbons`) + batched
-    ADD / LIGHTEN draws.
+  - Phase 2: WC3 blade ribbons (`Wc3RibbonTrail`, `VfxPlayer.FillWc3Ribbons`) + trailing depth-tested
+    commutative WC3 `MdxFilterMode.Additive`/`MdxFilterMode.AddAlpha` batches (instanced geosets + merged
+    quads) + batched SpriteCard ADD / LIGHTEN draws.
   - Phase 3: screen-space effects last.
   Renderers with `SpriteCard.HasStaticUniforms` share cached `MaterialPropertyBlock`s, while
   dynamic world-space renderers (`SpriteCard.DynamicUniforms`, `SpriteCard.UpdateDynamicUniforms`)
@@ -247,7 +248,11 @@ Source space uses game units (100 = 1 m), Z up, X forward.
   `VfxPlayer.Play` transparently plays `.mdx` paths via pooled `MdxInstance`s with
   `MdxInstance.UnitScale` set to `VfxPlayer.Wc3UnitScale` (`0.65f`; `VfxPlayer.Effect.SetUniformScale`
   when uniformly resizing pure-particle effects), seeds initial camera orientation via `MdxInstance.SetCamera`,
-  steps and fills them in parallel on the worker pool (`MdxInstance.Fill`, emitting 4-vertex indexed quads via `Wc3DrawCommand.IsIndexedQuads` and the shared quad index buffer for emitters/ribbons, and precaching materials deterministically via `MdxDefinition.CollectMaterialKeys`), merges `Wc3Vertex` slices into `VfxPlayer.CameraBatch.Wc3Buffer` via `GraphicsBuffer.SetData`,
+  steps and fills them in parallel on the worker pool (`MdxInstance.Fill`, emitting static-indexed geosets via
+  `MdxDefinition.BuildGeosetIndices`, 4-vertex indexed quads via `Wc3DrawCommand.IsIndexedQuads` and the shared quad
+  index buffer for emitters/ribbons, skipping normal skinning on unshaded geosets, and precaching materials
+  deterministically via `MdxDefinition.CollectMaterialKeys`), merges `Wc3Vertex` slices into
+  `VfxPlayer.CameraBatch.Wc3Buffer` via `GraphicsBuffer.SetData`,
   and issues procedural draws in `VfxRenderFeature` sorted by `Wc3DrawCommand.CompareSortOrder`
   (opaque `MdxFilterMode.None`/`MdxFilterMode.Transparent` 1-bit cutout with `ZWrite = 1` first, then
   `Wc3DrawCommand.PriorityPlane`, with translucent geoset layers sorted by `Wc3DrawCommand.FilterMode`

@@ -54,14 +54,14 @@ namespace Fbt.Core.Tests
             float reserveBefore = ZenitsuD.Of(caster).StoredCharge;
             Assert.AreEqual(3f + ZenitsuD.BasePassiveChargePerSecond * ZenitsuD.Of(caster).CastTime, reserveBefore, 0.02f);
             Start();
-            Assert.AreEqual(1000f, G.CooldownRemaining);
+            Assert.AreEqual(500f, G.CooldownRemaining);
             Assert.AreEqual(3f, caster.CastRemaining);
             Assert.IsFalse(sim.Apply(caster, Order.Cast(9, East)));
             Assert.IsFalse(sim.Apply(caster, Order.Move(East)));
             Run(2.9);
             Assert.AreEqual(ThunderComboStage.Charging, G.Stage);
             Until(ThunderComboStage.Overcharge);
-            Assert.AreEqual(997f, G.CooldownRemaining, 0.01f);
+            Assert.AreEqual(497f, G.CooldownRemaining, 0.01f);
             Assert.AreEqual(reserveBefore + ZenitsuD.BasePassiveChargePerSecond * 3f, ZenitsuD.Of(caster).StoredCharge, 0.05f);
         }
 
@@ -262,7 +262,7 @@ namespace Fbt.Core.Tests
             var enemy = Enemy(East); Start(); Run(1f);
             sim.ApplyDamage(enemy, caster, 1000000f);
             Assert.IsFalse(G.Active); Assert.IsNull(caster.Casting);
-            Assert.AreEqual(999f, G.CooldownRemaining, 0.01f);
+            Assert.AreEqual(499f, G.CooldownRemaining, 0.01f);
         }
 
         [Test]
@@ -437,7 +437,7 @@ namespace Fbt.Core.Tests
                 w.Write(0f); // BlinkHeight
                 w.Write(0);  // BlinkEvent
                 w.Write(-1L); w.Write(-1L); w.Write(-1L); w.Write(-1L); // Last*Tick
-                w.Write(0f); w.Write(0f); // nextPulse, nextLightning
+                w.Write(0f); w.Write(0f); w.Write(0f); // nextPulse, nextLightning, timeSinceHeroLightningHit
                 w.Write(0u); // random
                 w.Write(lightningCount);
             }
@@ -699,6 +699,72 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(ThunderComboStage.Return, G.Stage);
             Until(ThunderComboStage.Flight);
             Assert.IsTrue(G.Ready, "Zenitsu must recover back to Flight ready state instead of staying frozen in Dash.");
+        }
+
+        [Test]
+        public void ComboLightnings_GuaranteeHeroStrikeAfterOneSecondWithoutHeroHit_RespectsProtectionZoneAndSnapshots()
+        {
+            var victim = Enemy(new Vector2(1380f, 0f));
+            var protectedEnemy = Enemy(new Vector2(-1380f, 0f));
+            sim.ApplyModifier<ProtectionModifier>(protectedEnemy, protectedEnemy, 60f);
+            var outOfZone = Enemy(new Vector2(1700f, 0f));
+
+            Fly();
+            Assert.AreEqual(1.0f, G.LightningPityInterval, 1e-4f);
+
+            float prevHp = victim.Health;
+            float casterHp = caster.Health;
+            int hitCount = 0;
+            int ticksSinceHit = 0;
+            int maxDryTicks = 0;
+            int totalTicks = Ticks(4.5);
+
+            for (int t = 0; t < totalTicks; t++)
+            {
+                if (t == Ticks(0.55))
+                {
+                    var snap = Snapshot(sim);
+                    var resumed = Restore(snap);
+                    CollectionAssert.AreEqual(snap, Snapshot(resumed), "Snapshot must round-trip lightning pity timer cleanly");
+                    for (int k = 0; k < Ticks(1.2); k++)
+                    {
+                        sim.Step();
+                        resumed.Step();
+                        t++;
+                        if (victim.Health < prevHp - 1e-2f)
+                        {
+                            hitCount++;
+                            if (ticksSinceHit > maxDryTicks) maxDryTicks = ticksSinceHit;
+                            ticksSinceHit = 0;
+                            prevHp = victim.Health;
+                        }
+                        else ticksSinceHit++;
+                    }
+                    Assert.AreEqual(victim.Health, resumed.GetUnit(victim.Id).Health, 1e-2f,
+                        "Resumed snapshot must deal identical guaranteed-lightning damage");
+                    var resumedG = ZenitsuCombo.Of(resumed.GetUnit(caster.Id));
+                    CollectionAssert.AreEqual(G.LightningPositions, resumedG.LightningPositions,
+                        "Resumed snapshot must produce identical guaranteed-lightning positions");
+                    continue;
+                }
+
+                sim.Step();
+                if (victim.Health < prevHp - 1e-2f)
+                {
+                    hitCount++;
+                    if (ticksSinceHit > maxDryTicks) maxDryTicks = ticksSinceHit;
+                    ticksSinceHit = 0;
+                    prevHp = victim.Health;
+                }
+                else ticksSinceHit++;
+            }
+            if (ticksSinceHit > maxDryTicks) maxDryTicks = ticksSinceHit;
+
+            Assert.GreaterOrEqual(hitCount, 4, "Guaranteed 1 s pity lightning must strike eligible hero at least ~once per second");
+            Assert.LessOrEqual(maxDryTicks, Ticks(1.25), "Dry spell without a hero lightning hit must never exceed ~1.0 s + strike cadence");
+            Assert.AreEqual(protectedEnemy.MaxHealth, protectedEnemy.Health, 1e-3f, "Protected hero must never be hit or targeted");
+            Assert.AreEqual(outOfZone.MaxHealth, outOfZone.Health, 1e-3f, "Hero outside lightning zone must not be targeted");
+            Assert.AreEqual(casterHp, caster.Health, 1e-3f, "Zenitsu himself must never be targeted by his own combo lightnings");
         }
     }
 }

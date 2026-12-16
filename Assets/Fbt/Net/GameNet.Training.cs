@@ -222,7 +222,7 @@ namespace Fbt.Net
             if (host != null)
             {
                 if (soloSandboxSession || isHost) RefreshTestControl(host);
-                else SyncLocalHostFromServer(host, isTickStep: false);
+                else SyncLocalHostDirect(host, isTickStep: false);
             }
             if (!soloSandboxSession)
             {
@@ -517,12 +517,8 @@ namespace Fbt.Net
             if (Client == null || server == null || player == null) return;
             queuedOrders.Clear();
             soloUnitOrders.Clear();
-            stateBuffer.SetLength(0);
-            stateWriter ??= new BinaryWriter(stateBuffer, System.Text.Encoding.UTF8, leaveOpen: true);
-            server.WriteState(stateWriter, includeHistory: false);
-            stateWriter.Flush();
             int unitId = player.Unit != null ? player.Unit.Id : -1;
-            uint discarded = Client.ResetControl(stateBuffer.ToArray(), unitId, NetNowSeconds);
+            uint discarded = Client.ResetControl(server, unitId);
             player.Inputs.DiscardThrough(discarded);
             clientMatchEpoch = serverMatchEpoch;
             hasClientMatchEpoch = true;

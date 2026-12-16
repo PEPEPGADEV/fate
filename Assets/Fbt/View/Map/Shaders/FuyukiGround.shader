@@ -119,11 +119,19 @@ Shader "Fbt/Map/FuyukiGround"
                 return lerp(seam, width * 3.0, far);
             }
 
-            float4 GroundLayer(int kind, float2 p)
+            float3 SampleGroundNoise(float2 p)
             {
                 float soft = SAMPLE_TEXTURE2D(_NoiseSoft, sampler_NoiseSoft, p / 41.0).r;
                 float mid = SAMPLE_TEXTURE2D(_NoiseSoft, sampler_NoiseSoft, p / 7.3 + float2(0.37, 0.71)).r;
                 float fine = SAMPLE_TEXTURE2D(_NoiseFine, sampler_NoiseFine, p / 1.3).r;
+                return float3(soft, mid, fine);
+            }
+
+            float4 GroundLayerCore(int kind, float2 p, float3 noise)
+            {
+                float soft = noise.x;
+                float mid = noise.y;
+                float fine = noise.z;
                 if (kind == 0 || kind == 1)
                 {
                     float stroke = SAMPLE_TEXTURE2D(_NoiseFine, sampler_NoiseFine, p * float2(0.9, 2.6) / 1.7).r;
@@ -212,6 +220,11 @@ Shader "Fbt/Map/FuyukiGround"
                 return float4(c, stone * 0.8 + mid * 0.2);
             }
 
+            float4 GroundLayer(int kind, float2 p)
+            {
+                return GroundLayerCore(kind, p, SampleGroundNoise(p));
+            }
+
             float ModulateBlend(float amount, float mask, float soft)
             {
                 return smoothstep(max(0.0, mask - soft), min(1.0, mask + soft), amount);
@@ -237,14 +250,14 @@ Shader "Fbt/Map/FuyukiGround"
                 return 3;
             }
 
-            float3 SamplePaving(float2 p, float2 uv)
+            float3 SamplePaving(float2 p, float2 uv, float3 baseNoise)
             {
                 float2 texSize = max(_GroundStyle_TexelSize.zw, float2(1.0, 1.0));
                 float2 tc = uv * texSize - 0.5;
                 float2 f = frac(tc);
                 float2 baseUv = (floor(tc) + 0.5) / texSize;
                 int s00 = DecodeStyle(baseUv);
-                float3 c00 = GroundLayer(StyleToKind(s00), p).rgb;
+                float3 c00 = GroundLayerCore(StyleToKind(s00), p, baseNoise).rgb;
                 if (f.x <= 0.15 && f.y <= 0.15)
                 {
                     return c00;
@@ -257,9 +270,9 @@ Shader "Fbt/Map/FuyukiGround"
                 {
                     return c00;
                 }
-                float3 c10 = (s10 == s00) ? c00 : GroundLayer(StyleToKind(s10), p).rgb;
-                float3 c01 = (s01 == s00) ? c00 : GroundLayer(StyleToKind(s01), p).rgb;
-                float3 c11 = (s11 == s00) ? c00 : ((s11 == s10) ? c10 : ((s11 == s01) ? c01 : GroundLayer(StyleToKind(s11), p).rgb));
+                float3 c10 = (s10 == s00) ? c00 : GroundLayerCore(StyleToKind(s10), p, baseNoise).rgb;
+                float3 c01 = (s01 == s00) ? c00 : GroundLayerCore(StyleToKind(s01), p, baseNoise).rgb;
+                float3 c11 = (s11 == s00) ? c00 : ((s11 == s10) ? c10 : ((s11 == s01) ? c01 : GroundLayerCore(StyleToKind(s11), p, baseNoise).rgb));
                 float2 w = smoothstep(0.15, 0.85, f);
                 return lerp(lerp(c00, c10, w.x), lerp(c01, c11, w.x), w.y);
             }
@@ -269,6 +282,7 @@ Shader "Fbt/Map/FuyukiGround"
                 float dPave = MapDistance(g.r);
                 float dDirt = MapDistance(g.b);
                 float dPeb = MapDistance(g.a);
+                float3 baseNoise = SampleGroundNoise(p);
 
                 float w = smoothstep(-aa, aa, dPave);
                 float3 c = float3(0.0, 0.0, 0.0);
@@ -276,7 +290,7 @@ Shader "Fbt/Map/FuyukiGround"
                 bool hasFine = false;
                 if (w < 1.0)
                 {
-                    c = GroundLayer(0, p).rgb * painted;
+                    c = GroundLayerCore(0, p, baseNoise).rgb * painted;
                     if (dPeb > -0.78 || dDirt > -0.93)
                     {
                         float wobble = SAMPLE_TEXTURE2D_GRAD(_NoiseSoft, sampler_NoiseSoft, p / 3.1, ddxP / 3.1, ddyP / 3.1).r - 0.5;
@@ -285,19 +299,19 @@ Shader "Fbt/Map/FuyukiGround"
                         float pe = dPeb + wobble * 0.9 + fine * 0.2;
                         if (pe > -0.22)
                         {
-                            c = lerp(c, GroundLayer(6, p).rgb, smoothstep(-0.22, 0.22, pe));
+                            c = lerp(c, GroundLayerCore(6, p, baseNoise).rgb, smoothstep(-0.22, 0.22, pe));
                         }
                         float de = dDirt + wobble * 1.1 + fine * 0.22;
                         if (de > -0.26)
                         {
-                            c = lerp(c, GroundLayer(2, p).rgb, smoothstep(-0.26, 0.26, de));
+                            c = lerp(c, GroundLayerCore(2, p, baseNoise).rgb, smoothstep(-0.26, 0.26, de));
                         }
                     }
                     c *= 1.0 - 0.10 * (1.0 - smoothstep(0.0, 0.14, -dPave)) * (1.0 - w);
                 }
                 if (w > 0.0)
                 {
-                    float3 pave = SamplePaving(p, uv);
+                    float3 pave = SamplePaving(p, uv, baseNoise);
                     float kerb = 1.0 - smoothstep(0.14 - aa, 0.14 + aa, dPave);
                     if (kerb > 0.0)
                     {

@@ -38,6 +38,7 @@
 			"grab_range"		"160"
 			"recast_window"		"2.2"
 			"ride_cooldown"		"0.9"
+			"post_ride_q_lockout"		"0.20"
 			"dash_speed"		"2150"
 			"reverse_cooldown"		"0.22"
 			"max_reverses"		"2"
@@ -140,6 +141,7 @@
 			"stand_linger_duration"		"6.0"
 			"stand_return_speed"		"1800"
 			"stand_resummon_delay"		"0.22"
+			"stand_stun_leash_max_delay"		"1.5"
 		}
 	}
 	"bruno_combo"

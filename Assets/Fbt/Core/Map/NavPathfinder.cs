@@ -23,23 +23,31 @@ namespace Fbt.Core
         float[] heapCost = new float[4096];
         int heapSize;
 
-        int[] stamp = Array.Empty<int>();
+        ushort[] stamp = Array.Empty<ushort>();
         float[] gScore = Array.Empty<float>();
-        int[] cameFrom = Array.Empty<int>();
-        byte[] closed = Array.Empty<byte>();
+        byte[] cameDir = Array.Empty<byte>();
         int searchGen;
 
         readonly List<int> cells = new List<int>(64);
         readonly List<Vector2> rawPoints = new List<Vector2>(64);
         readonly List<Vector2> smoothed = new List<Vector2>(32);
 
+        /// <summary>
+        /// Pre-allocates per-cell A* search buffers for <paramref name="nav"/> so the first mid-combat
+        /// pathfind does not trigger LOH allocations.
+        /// </summary>
+        public void Warmup(MapNavGrid nav)
+        {
+            if (nav == null || !nav.IsLoaded) return;
+            EnsureCapacity(nav.Width * nav.Height);
+        }
+
         void EnsureCapacity(int cellCount)
         {
-            if (stamp.Length >= cellCount) return;
-            stamp = new int[cellCount];
+            if (cellCount <= 0 || stamp.Length >= cellCount) return;
+            stamp = new ushort[cellCount];
             gScore = new float[cellCount];
-            cameFrom = new int[cellCount];
-            closed = new byte[cellCount];
+            cameDir = new byte[cellCount];
             searchGen = 0;
         }
 
@@ -98,6 +106,15 @@ namespace Fbt.Core
                 firstTarget = goalPos;
                 return Vector2.DistanceSquared(startPos, firstTarget) > 1e-4f;
             }
+            if (grid.HasSnowZone && MapNavGrid.TryGetShiftedSnowOffsetX(startPos.X, startPos.Y, out float dx))
+            {
+                bool ok = FindPath(grid, new Vector2(startPos.X + dx, startPos.Y), new Vector2(goalPos.X + dx, goalPos.Y),
+                    outFollowingWaypoints, out firstTarget);
+                firstTarget = new Vector2(firstTarget.X - dx, firstTarget.Y);
+                for (int i = 0; i < outFollowingWaypoints.Count; i++)
+                    outFollowingWaypoints[i] = new Vector2(outFollowingWaypoints[i].X - dx, outFollowingWaypoints[i].Y);
+                return ok;
+            }
 
             byte zone = grid.ZoneId(startPos.X, startPos.Y);
             if (zone == MapNavGrid.ZoneOutside)
@@ -121,6 +138,19 @@ namespace Fbt.Core
             {
                 firstTarget = goalPos;
                 return Vector2.DistanceSquared(startPos, firstTarget) > 1e-4f;
+            }
+            if (grid.HasSnowZone && MapNavGrid.TryGetShiftedSnowOffsetX(clampedStart.X, clampedStart.Y, out float dx))
+            {
+                bool ok = FindPathResolved(grid,
+                    new Vector2(startPos.X + dx, startPos.Y),
+                    new Vector2(goalPos.X + dx, goalPos.Y),
+                    new Vector2(clampedStart.X + dx, clampedStart.Y),
+                    new Vector2(clampedGoal.X + dx, clampedGoal.Y),
+                    startComp, isExterior, outFollowingWaypoints, out firstTarget);
+                firstTarget = new Vector2(firstTarget.X - dx, firstTarget.Y);
+                for (int i = 0; i < outFollowingWaypoints.Count; i++)
+                    outFollowingWaypoints[i] = new Vector2(outFollowingWaypoints[i].X - dx, outFollowingWaypoints[i].Y);
+                return ok;
             }
 
             if (grid.IsWalkablePoint(startPos.X, startPos.Y) && grid.LineFreeForPath(startPos, clampedGoal))
@@ -149,21 +179,20 @@ namespace Fbt.Core
             int goal = goalRow * width + goalCol;
 
             EnsureCapacity(width * height);
-            searchGen++;
-            if (searchGen == int.MaxValue)
+            if (searchGen >= ushort.MaxValue - 2)
             {
                 Array.Clear(stamp, 0, stamp.Length);
-                searchGen = 1;
+                searchGen = 0;
             }
-            int gen = searchGen;
+            ushort openGen = (ushort)(searchGen + 1);
+            ushort closedGen = (ushort)(searchGen + 2);
+            searchGen = closedGen;
             var stampArr = stamp;
-            var closedArr = closed;
             var gArr = gScore;
-            var cameArr = cameFrom;
+            var cameDirArr = cameDir;
 
-            stampArr[start] = gen;
+            stampArr[start] = openGen;
             gArr[start] = 0f;
-            closedArr[start] = 0;
             heapSize = 0;
             HeapPush(start, 0f);
 
@@ -182,8 +211,8 @@ namespace Fbt.Core
                     best = goal;
                     break;
                 }
-                if (stampArr[node] == gen && closedArr[node] != 0) continue;
-                closedArr[node] = 1;
+                if (stampArr[node] == closedGen) continue;
+                stampArr[node] = closedGen;
                 visited++;
                 if (visited > SearchLimit) break;
 
@@ -206,18 +235,17 @@ namespace Fbt.Core
 
                     int nextNode = nextRow * width + nextCol;
                     float total = baseG + StepCost[s];
-                    bool seen = stampArr[nextNode] == gen;
-                    if (seen && closedArr[nextNode] != 0) continue;
-                    if (!seen || total < gArr[nextNode])
+                    ushort st = stampArr[nextNode];
+                    if (st == closedGen) continue;
+                    if (st != openGen || total < gArr[nextNode])
                     {
                         int hdx = Math.Abs(nextCol - goalCol);
                         int hdy = Math.Abs(nextRow - goalRow);
                         float octile = Math.Max(hdx, hdy) + (Sqrt2 - 1f) * Math.Min(hdx, hdy);
                         if (isExterior && total + octile > maxExteriorCost) continue;
-                        stampArr[nextNode] = gen;
-                        closedArr[nextNode] = 0;
+                        stampArr[nextNode] = openGen;
                         gArr[nextNode] = total;
-                        cameArr[nextNode] = node;
+                        cameDirArr[nextNode] = (byte)s;
                         float h = octile * HeuristicWeight;
                         HeapPush(nextNode, total + h);
                     }
@@ -247,7 +275,8 @@ namespace Fbt.Core
             while (cur != start)
             {
                 cells.Add(cur);
-                cur = cameFrom[cur];
+                int d = cameDirArr[cur];
+                cur -= StepDy[d] * width + StepDx[d];
             }
 
             rawPoints.Clear();

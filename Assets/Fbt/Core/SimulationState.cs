@@ -1,3 +1,5 @@
+using System;
+using System.Buffers.Binary;
 using System.IO;
 using System.Numerics;
 
@@ -14,35 +16,76 @@ namespace Fbt.Core
         const byte EvTeleport = 1 << 5;
         const byte EvDamaged = 1 << 6;
 
-        // Header flags byte (replaces standalone wtf bool): bit 0 = wtf mode, bit 1 = per-unit ViewLag & rewind history present.
-        const byte HeaderWtf = 1 << 0;
-        const byte HeaderHistory = 1 << 1;
+        // Header flags byte (byte 8):
+        // bit 0 = wtf mode, bit 1 = per-unit ViewLag & rewind history,
+        // bit 2 = inline DeathRecap per hero, bit 3 = compact interpolation pose trailer.
+        internal const byte HeaderWtf = 1 << 0;
+        internal const byte HeaderHistory = 1 << 1;
+        internal const byte HeaderDeathRecap = 1 << 2;
+        internal const byte HeaderInterpTrailer = 1 << 3;
+        const byte HeaderValidMask = HeaderWtf | HeaderHistory | HeaderDeathRecap | HeaderInterpTrailer;
+
+        const byte UnitKindMask = 0x07;
+        const byte UnitCompactDeadFlag = 0x80;
+
+        internal const byte TrailerPausePaused = 1 << 0;
+        internal const byte TrailerPauseBriefing = 1 << 1;
+        internal const byte TrailerUnitAlive = 1 << 0;
+        internal const byte TrailerUnitHeight = 1 << 1;
+        internal const byte TrailerUnitBlink = 1 << 2;
+        internal const byte TrailerUnitTeleport = 1 << 3;
+        internal const byte TrailerUnitSnap = 1 << 4;
+        internal const byte TrailerUnitPos = 1 << 5;
+        const byte TrailerUnitValidMask = TrailerUnitAlive | TrailerUnitHeight | TrailerUnitBlink | TrailerUnitTeleport | TrailerUnitSnap | TrailerUnitPos;
+        internal const byte TrailerProjPortal = 1 << 0;
+        internal const byte TrailerProjStepEnd = 1 << 1;
+        const byte TrailerProjValidMask = TrailerProjPortal | TrailerProjStepEnd;
+
         // Wire history modes when HeaderHistory is set: 1 = stationary (all == Position), 2 = full ring.
         const byte HistoryStationary = 1;
         const byte HistoryFull = 2;
 
-        /// <param name="includeHistory">False on network snapshots (omits per-unit ViewLag + rewind history, saving 5–117 B/unit).</param>
-        public void WriteState(BinaryWriter w, bool includeHistory = true)
+        bool[] compactDeadFlags = Array.Empty<bool>();
+
+        /// <summary>Monotonic counter incremented whenever any hero's <see cref="Unit.DeathRecap"/> changes (death or fresh-match clear).</summary>
+        public uint DeathRecapVersion { get; private set; }
+
+        internal void NotifyDeathRecapChanged()
+        {
+            if (++DeathRecapVersion == 0) DeathRecapVersion = 1;
+        }
+
+        /// <param name="includeHistory">False on network snapshots (omits per-unit ViewLag + rewind history, saving 5–117 B/unit, and compacts dead temporary summons).</param>
+        /// <param name="includeDeathRecap">True by default for full round-trip snapshots; false on 60 Hz unreliable UDP snapshots when Death Recap syncs out-of-band.</param>
+        /// <param name="includeInterpTrailer">True on 60 Hz network snapshots so remote clients extract interpolation poses in one pass without double <see cref="ReadState"/>.</param>
+        public void WriteState(BinaryWriter w, bool includeHistory = true, bool includeDeathRecap = true, bool includeInterpTrailer = false)
         {
             w.Write(Tick);
             byte headerFlags = 0;
             if (wtf) headerFlags |= HeaderWtf;
             if (includeHistory) headerFlags |= HeaderHistory;
+            if (includeDeathRecap) headerFlags |= HeaderDeathRecap;
+            if (includeInterpTrailer) headerFlags |= HeaderInterpTrailer;
             w.Write(headerFlags);
             // Preserve moving-attack creation order across snapshots.
             w.Write(nextAttackId);
             Rounds.Write(w);
             w.Write(units.Count);
-            foreach (var u in units)
+            if (compactDeadFlags.Length < units.Count)
+                compactDeadFlags = new bool[Math.Max(units.Count, 32)];
+            for (int i = 0; i < units.Count; i++)
             {
-                w.Write((byte)u.Kind);
+                var u = units[i];
+                bool compactDead = !includeHistory && CanUseCompactDeadTemporaryState(u);
+                compactDeadFlags[i] = compactDead;
+                w.Write(compactDead ? (byte)((byte)u.Kind | UnitCompactDeadFlag) : (byte)u.Kind);
                 w.Write(u.OwnerUnitId);
                 w.Write(u.Team);
                 w.Write(u.Loadout ?? "");
                 w.Write(u.BaseMaxHealth);
             }
-            foreach (var u in units)
-                WriteUnitState(w, u, includeHistory);
+            for (int i = 0; i < units.Count; i++)
+                WriteUnitState(w, units[i], includeHistory, includeDeathRecap, compactDeadFlags[i]);
 
             w.Write(nextEventId);
             w.Write((byte)events.Count);
@@ -160,6 +203,8 @@ namespace Fbt.Core
                     foreach (var kv in p.hitTimes) { w.Write(kv.Key); w.Write(kv.Value); }
                 }
             }
+            if (includeInterpTrailer)
+                WriteInterpTrailer(w);
         }
 
         // Validates every count and index: the bytes come over the network.
@@ -180,27 +225,37 @@ namespace Fbt.Core
             Tick = r.ReadInt64();
             if (Tick < 0) throw new InvalidDataException("Bad tick.");
             byte headerFlags = r.ReadByte();
-            if ((headerFlags & ~(HeaderWtf | HeaderHistory)) != 0) throw new InvalidDataException("Bad header flags.");
+            if ((headerFlags & ~HeaderValidMask) != 0) throw new InvalidDataException("Bad header flags.");
             wtf = (headerFlags & HeaderWtf) != 0;
             bool hasHistory = (headerFlags & HeaderHistory) != 0;
+            bool hasDeathRecap = (headerFlags & HeaderDeathRecap) != 0;
+            bool hasInterpTrailer = (headerFlags & HeaderInterpTrailer) != 0;
             nextAttackId = r.ReadInt32();
             if (nextAttackId < 1) throw new InvalidDataException("Bad attack sequence.");
             Rounds.Read(r);
             int count = r.ReadInt32();
             if (count < units.Count || count > 4096) throw new InvalidDataException($"Bad unit count {count}.");
+            if (compactDeadFlags.Length < count)
+                compactDeadFlags = new bool[Math.Max(count, 32)];
             int oldCount = units.Count;
             for (int i = 0; i < count; i++)
             {
-                byte kindByte = r.ReadByte();
+                byte rawKind = r.ReadByte();
+                bool compactDead = (rawKind & UnitCompactDeadFlag) != 0;
+                byte kindByte = (byte)(rawKind & UnitKindMask);
                 int ownerId = r.ReadInt32();
                 int team = r.ReadInt32();
                 string hint = i < units.Count ? units[i].Loadout : null;
                 string normLoadout = ReadLoadout(r, hint);
                 float maxHealth = r.ReadSingle();
-                if (kindByte > (byte)UnitKind.Ward) throw new InvalidDataException("Bad unit kind.");
+                if ((rawKind & ~(UnitKindMask | UnitCompactDeadFlag)) != 0 || kindByte > (byte)UnitKind.Ward)
+                    throw new InvalidDataException("Bad unit kind.");
+                if (compactDead && (hasHistory || kindByte == (byte)UnitKind.Hero || kindByte == (byte)UnitKind.Master))
+                    throw new InvalidDataException("Bad compact dead unit.");
                 if (!(maxHealth > 0f) || float.IsInfinity(maxHealth)) throw new InvalidDataException("Bad max health.");
                 if (normLoadout != null && !Loadouts.IsKnownLoadout(normLoadout))
                     throw new InvalidDataException($"Bad loadout {normLoadout}.");
+                compactDeadFlags[i] = compactDead;
                 var kind = (UnitKind)kindByte;
                 if (i >= units.Count)
                 {
@@ -234,7 +289,7 @@ namespace Fbt.Core
             {
                 var u = units[i];
                 if (i >= oldCount) u.history[0] = new Vector2(float.NaN, float.NaN);
-                ReadUnitState(r, u, hasHistory);
+                ReadUnitState(r, u, hasHistory, hasDeathRecap, compactDeadFlags[i]);
                 if (i >= oldCount && float.IsNaN(u.history[0].X))
                     for (int h = 0; h < u.history.Length; h++) u.history[h] = u.Position;
             }
@@ -506,7 +561,259 @@ namespace Fbt.Core
             }
             if (projectiles.Count > projectileCount)
                 projectiles.RemoveRange(projectileCount, projectiles.Count - projectileCount);
+            if (hasInterpTrailer)
+                SkipInterpTrailer(r, units.Count, projectiles.Count);
             SyncTimeScales();
+        }
+
+        /// <summary>Serializes all non-empty hero <see cref="Unit.DeathRecap"/> entries for low-frequency reliable out-of-band sync.</summary>
+        public void WriteDeathRecaps(BinaryWriter w)
+        {
+            int count = 0;
+            for (int i = 0; i < units.Count; i++)
+                if (units[i].Kind == UnitKind.Hero && units[i].DeathRecap.DeathId > 0) count++;
+            w.Write((ushort)count);
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind != UnitKind.Hero || u.DeathRecap.DeathId <= 0) continue;
+                w.Write((ushort)u.Id);
+                u.DeathRecap.Write(w);
+            }
+        }
+
+        /// <summary>Restores hero <see cref="Unit.DeathRecap"/> entries from an out-of-band payload, clearing heroes omitted from the payload.</summary>
+        public void ReadDeathRecaps(BinaryReader r)
+        {
+            try
+            {
+                int count = r.ReadUInt16();
+                if (count > units.Count || count > 256)
+                    throw new InvalidDataException("Bad death recap unit count.");
+                for (int i = 0; i < units.Count; i++)
+                    if (units[i].Kind == UnitKind.Hero) units[i].DeathRecap.Clear();
+                int prevUid = -1;
+                for (int i = 0; i < count; i++)
+                {
+                    int uid = r.ReadUInt16();
+                    if (uid <= prevUid || uid >= units.Count || units[uid].Kind != UnitKind.Hero)
+                        throw new InvalidDataException("Bad death recap unit id.");
+                    prevUid = uid;
+                    units[uid].DeathRecap.Read(r, units.Count);
+                }
+            }
+            catch (EndOfStreamException ex)
+            {
+                throw new InvalidDataException("Truncated death recap payload.", ex);
+            }
+        }
+
+        void WriteInterpTrailer(BinaryWriter w)
+        {
+            int written = 0;
+            byte pauseFlags = 0;
+            if (Paused) pauseFlags |= TrailerPausePaused;
+            if (IsEventBriefingPaused) pauseFlags |= TrailerPauseBriefing;
+            w.Write(pauseFlags);
+            w.Write(Paused ? PauseTeam : (sbyte)-1);
+            written += 2;
+
+            w.Write((ushort)units.Count);
+            written += 2;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                bool alive = u.IsAlive;
+                if (!alive && u.Kind != UnitKind.Hero && u.Kind != UnitKind.Master)
+                {
+                    w.Write((byte)0);
+                    written += 1;
+                    continue;
+                }
+                float height = UnitHeight(u);
+                int snap = u.VisualSnapCount;
+                byte uFlags = TrailerUnitPos;
+                if (alive) uFlags |= TrailerUnitAlive;
+                if (height != 0f) uFlags |= TrailerUnitHeight;
+                if (u.LastBlinkTick >= 0) uFlags |= TrailerUnitBlink;
+                if (u.LastTeleportTick >= 0) uFlags |= TrailerUnitTeleport;
+                if (snap != 0) uFlags |= TrailerUnitSnap;
+                w.Write(uFlags);
+                Write(w, u.Position);
+                written += 9;
+                if ((uFlags & TrailerUnitHeight) != 0) { w.Write(height); written += 4; }
+                if ((uFlags & TrailerUnitBlink) != 0) { w.Write(u.LastBlinkTick); written += 8; }
+                if ((uFlags & TrailerUnitTeleport) != 0) { w.Write(u.LastTeleportTick); written += 8; }
+                if ((uFlags & TrailerUnitSnap) != 0) { w.Write(snap); written += 4; }
+            }
+
+            w.Write((ushort)projectiles.Count);
+            written += 2;
+            for (int i = 0; i < projectiles.Count; i++)
+            {
+                var p = projectiles[i];
+                float scale = (GetUnit(p.SourceId)?.TimeScaleFor(TimeChannel.Projectile) ?? GlobalTimeScale) * p.Clock.Scale;
+                float dt = Math.Min(TickDt * scale, Math.Max(0f, p.Duration - p.Elapsed));
+                float stepDist = Math.Min(p.CurrentSpeed * dt, Math.Max(0f, p.Distance - p.Traveled));
+                Vector2 stepEndPos = p.Position + p.Direction * stepDist;
+                byte pFlags = 0;
+                if (p.PortalTeleported) pFlags |= TrailerProjPortal;
+                bool hasStepEnd = stepEndPos != p.Position;
+                if (hasStepEnd) pFlags |= TrailerProjStepEnd;
+                w.Write(pFlags);
+                w.Write(p.Id);
+                Write(w, p.Position);
+                w.Write(p.CurrentSpeed);
+                written += 17;
+                if (hasStepEnd) { Write(w, stepEndPos); written += 8; }
+            }
+            w.Write(written);
+        }
+
+        static void SkipInterpTrailer(BinaryReader r, int expectedUnits, int expectedProjectiles)
+        {
+            int consumed = 0;
+            byte pauseFlags = r.ReadByte();
+            sbyte pauseTeam = r.ReadSByte();
+            consumed += 2;
+            if ((pauseFlags & ~(TrailerPausePaused | TrailerPauseBriefing)) != 0 || pauseTeam < -1 || pauseTeam > 2)
+                throw new InvalidDataException("Bad interp trailer pause header.");
+
+            int unitCount = r.ReadUInt16();
+            consumed += 2;
+            if (unitCount != expectedUnits)
+                throw new InvalidDataException("Bad interp trailer unit count.");
+            for (int i = 0; i < unitCount; i++)
+            {
+                byte uFlags = r.ReadByte();
+                consumed += 1;
+                if ((uFlags & ~TrailerUnitValidMask) != 0)
+                    throw new InvalidDataException("Bad interp trailer unit flags.");
+                if ((uFlags & TrailerUnitPos) != 0) { ReadFiniteVector(r, "trailer unit position"); consumed += 8; }
+                if ((uFlags & TrailerUnitHeight) != 0)
+                {
+                    float h = r.ReadSingle();
+                    if (!float.IsFinite(h)) throw new InvalidDataException("Bad trailer unit height.");
+                    consumed += 4;
+                }
+                if ((uFlags & TrailerUnitBlink) != 0) { r.ReadInt64(); consumed += 8; }
+                if ((uFlags & TrailerUnitTeleport) != 0) { r.ReadInt64(); consumed += 8; }
+                if ((uFlags & TrailerUnitSnap) != 0) { r.ReadInt32(); consumed += 4; }
+            }
+
+            int projCount = r.ReadUInt16();
+            consumed += 2;
+            if (projCount != expectedProjectiles)
+                throw new InvalidDataException("Bad interp trailer projectile count.");
+            for (int i = 0; i < projCount; i++)
+            {
+                byte pFlags = r.ReadByte();
+                int pid = r.ReadInt32();
+                ReadFiniteVector(r, "trailer projectile position");
+                float speed = r.ReadSingle();
+                consumed += 17;
+                if ((pFlags & ~TrailerProjValidMask) != 0 || pid < 1 || !(speed >= 0f) || float.IsInfinity(speed))
+                    throw new InvalidDataException("Bad interp trailer projectile.");
+                if ((pFlags & TrailerProjStepEnd) != 0)
+                {
+                    ReadFiniteVector(r, "trailer projectile step end");
+                    consumed += 8;
+                }
+            }
+
+            int declaredLen = r.ReadInt32();
+            if (declaredLen != consumed)
+                throw new InvalidDataException("Bad interp trailer length.");
+        }
+
+        internal static bool TryValidateInterpTrailer(
+            ArraySegment<byte> state,
+            out int trailerOffset,
+            out int trailerLen,
+            out bool paused,
+            out sbyte pauseTeam,
+            out bool briefingPaused)
+        {
+            trailerOffset = 0;
+            trailerLen = 0;
+            paused = false;
+            pauseTeam = -1;
+            briefingPaused = false;
+            if (state.Array == null || state.Count < 14) return false;
+            byte headerFlags = state.Array[state.Offset + 8];
+            if ((headerFlags & HeaderInterpTrailer) == 0) return false;
+            if (state.Count < 18) throw new InvalidDataException("Truncated snapshot trailer.");
+
+            var span = state.Array.AsSpan(state.Offset, state.Count);
+            int len = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(span.Length - 4, 4));
+            if (len < 6 || len > span.Length - 14) throw new InvalidDataException("Bad snapshot trailer length.");
+            int start = span.Length - 4 - len;
+            int end = span.Length - 4;
+            int at = start;
+
+            byte pauseFlags = span[at++];
+            sbyte pTeam = (sbyte)span[at++];
+            if ((pauseFlags & ~(TrailerPausePaused | TrailerPauseBriefing)) != 0 || pTeam < -1 || pTeam > 2)
+                throw new InvalidDataException("Bad snapshot trailer pause header.");
+
+            if (at + 2 > end) throw new InvalidDataException("Truncated snapshot trailer units.");
+            int unitCount = BinaryPrimitives.ReadUInt16LittleEndian(span.Slice(at, 2)); at += 2;
+            if (unitCount > 4096) throw new InvalidDataException("Bad snapshot trailer unit count.");
+            for (int i = 0; i < unitCount; i++)
+            {
+                if (at >= end) throw new InvalidDataException("Truncated snapshot trailer unit.");
+                byte uFlags = span[at++];
+                if ((uFlags & ~TrailerUnitValidMask) != 0) throw new InvalidDataException("Bad snapshot trailer unit flags.");
+                if ((uFlags & TrailerUnitPos) != 0)
+                {
+                    if (at + 8 > end) throw new InvalidDataException("Truncated snapshot trailer unit pos.");
+                    float ux = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4)));
+                    float uy = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at + 4, 4)));
+                    if (!float.IsFinite(ux) || !float.IsFinite(uy)) throw new InvalidDataException("Bad snapshot trailer unit pos.");
+                    at += 8;
+                }
+                if ((uFlags & TrailerUnitHeight) != 0)
+                {
+                    if (at + 4 > end) throw new InvalidDataException("Truncated snapshot trailer unit height.");
+                    float h = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4)));
+                    if (!float.IsFinite(h)) throw new InvalidDataException("Bad snapshot trailer unit height.");
+                    at += 4;
+                }
+                if ((uFlags & TrailerUnitBlink) != 0) { if (at + 8 > end) throw new InvalidDataException("Truncated snapshot trailer blink."); at += 8; }
+                if ((uFlags & TrailerUnitTeleport) != 0) { if (at + 8 > end) throw new InvalidDataException("Truncated snapshot trailer teleport."); at += 8; }
+                if ((uFlags & TrailerUnitSnap) != 0) { if (at + 4 > end) throw new InvalidDataException("Truncated snapshot trailer snap."); at += 4; }
+            }
+
+            if (at + 2 > end) throw new InvalidDataException("Truncated snapshot trailer projectiles.");
+            int projCount = BinaryPrimitives.ReadUInt16LittleEndian(span.Slice(at, 2)); at += 2;
+            if (projCount > 4096) throw new InvalidDataException("Bad snapshot trailer projectile count.");
+            for (int i = 0; i < projCount; i++)
+            {
+                if (at + 17 > end) throw new InvalidDataException("Truncated snapshot trailer projectile.");
+                byte pFlags = span[at++];
+                int pid = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4)); at += 4;
+                float px = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                float py = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                float spd = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                if ((pFlags & ~TrailerProjValidMask) != 0 || pid < 1 || !float.IsFinite(px) || !float.IsFinite(py)
+                    || !(spd >= 0f) || float.IsInfinity(spd))
+                    throw new InvalidDataException("Bad snapshot trailer projectile.");
+                if ((pFlags & TrailerProjStepEnd) != 0)
+                {
+                    if (at + 8 > end) throw new InvalidDataException("Truncated snapshot trailer projectile step end.");
+                    float sx = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                    float sy = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                    if (!float.IsFinite(sx) || !float.IsFinite(sy)) throw new InvalidDataException("Bad snapshot trailer projectile step end.");
+                }
+            }
+            if (at != end) throw new InvalidDataException("Bad snapshot trailer alignment.");
+
+            trailerOffset = state.Offset + start;
+            trailerLen = len;
+            paused = (pauseFlags & TrailerPausePaused) != 0;
+            pauseTeam = paused ? pTeam : (sbyte)-1;
+            briefingPaused = (pauseFlags & TrailerPauseBriefing) != 0;
+            return true;
         }
 
         /// <summary>Hydrates omitted unit position history on the client mirror from recorded server snapshots.</summary>

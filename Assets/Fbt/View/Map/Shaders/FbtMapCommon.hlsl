@@ -31,11 +31,17 @@ float FbtFogVisibility(float3 positionWS)
     return smoothstep(0.08, 0.92, vis);
 }
 
+half3 FbtApplyFogOfWarVis(half3 rgb, float fowVis)
+{
+    if (_FbtFowEnabled < 0.5) return rgb;
+    float shroud = (1.0 - fowVis) * _FbtFowColor.a;
+    return lerp(rgb, _FbtFowColor.rgb, (half)shroud);
+}
+
 half3 FbtApplyFogOfWar(half3 rgb, float3 positionWS)
 {
     if (_FbtFowEnabled < 0.5) return rgb;
-    float shroud = (1.0 - FbtFogVisibility(positionWS)) * _FbtFowColor.a;
-    return lerp(rgb, _FbtFowColor.rgb, (half)shroud);
+    return FbtApplyFogOfWarVis(rgb, FbtFogVisibility(positionWS));
 }
 
 float FbtMapTime()
@@ -80,46 +86,69 @@ half4 FbtLitPBR(
     float fogFactor)
 {
     float fowVis = FbtFogVisibility(positionWS);
-
-    SurfaceData surfaceData = (SurfaceData)0;
-    surfaceData.albedo = albedo;
-    surfaceData.metallic = metallic;
-    surfaceData.specular = half3(0.5h, 0.5h, 0.5h);
-    surfaceData.smoothness = smoothness;
-    surfaceData.normalTS = half3(0.0h, 0.0h, 1.0h);
-    surfaceData.emission = emission * (half)fowVis;
-    surfaceData.occlusion = 1.0h;
-    surfaceData.alpha = alpha;
-
-    InputData inputData = (InputData)0;
-    inputData.positionWS = positionWS;
-    inputData.normalWS = NormalizeNormalPerPixel(normalWS);
-    inputData.viewDirectionWS = GetWorldSpaceNormalizeViewDir(positionWS);
-    inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(positionCS);
+    half3 nWS = NormalizeNormalPerPixel(normalWS);
+    float2 screenUV = GetNormalizedScreenSpaceUV(positionCS);
 #if defined(_MAIN_LIGHT_SHADOWS_SCREEN) && !defined(_SURFACE_TYPE_TRANSPARENT)
-    inputData.shadowCoord = float4(inputData.normalizedScreenSpaceUV, positionCS.z, 1.0);
+    float4 shadowCoord = float4(screenUV, positionCS.z, 1.0);
 #else
-    inputData.shadowCoord = TransformWorldToShadowCoord(positionWS);
+    float4 shadowCoord = TransformWorldToShadowCoord(positionWS);
 #endif
-    inputData.fogCoord = InitializeInputDataFog(float4(positionWS, 1.0), fogFactor);
-    inputData.bakedGI = SampleSH(inputData.normalWS);
-    inputData.shadowMask = half4(1.0h, 1.0h, 1.0h, 1.0h);
+    float fogCoord = InitializeInputDataFog(float4(positionWS, 1.0), fogFactor);
+    half3 bakedGI = SampleSH(nWS);
 
-    half4 col = UniversalFragmentPBR(inputData, surfaceData);
-    if (fowVis < 0.999)
+    // Fully inside Fog of War shroud: skip UniversalFragmentPBR, env reflections, and Forward+ lights completely.
+    half4 col;
+    if (fowVis <= 0.001)
     {
-        // Suppress local point-light pools (streetlamps/lanterns) inside Fog of War so unseen lights never bleed through shroud.
-        Light mainLight = GetMainLight(inputData.shadowCoord);
-        half3 baseLit = albedo * (inputData.bakedGI + LightingLambert(
+        Light mainLight = GetMainLight(shadowCoord);
+        half3 shroudRgb = albedo * (bakedGI + LightingLambert(
             mainLight.color * (mainLight.distanceAttenuation * mainLight.shadowAttenuation),
             mainLight.direction,
-            inputData.normalWS));
-        col.rgb = lerp(baseLit, col.rgb, (half)fowVis);
-    }
-    col.rgb = MixFog(col.rgb, inputData.fogCoord);
+            nWS));
+        shroudRgb = MixFog(shroudRgb, fogCoord);
 #if defined(_SURFACE_TYPE_TRANSPARENT)
-    col.rgb = FbtApplyFogOfWar(col.rgb, positionWS);
+        shroudRgb = FbtApplyFogOfWarVis(shroudRgb, fowVis);
 #endif
+        col = half4(shroudRgb, alpha);
+    }
+    else
+    {
+        SurfaceData surfaceData = (SurfaceData)0;
+        surfaceData.albedo = albedo;
+        surfaceData.metallic = metallic;
+        surfaceData.specular = half3(0.5h, 0.5h, 0.5h);
+        surfaceData.smoothness = smoothness;
+        surfaceData.normalTS = half3(0.0h, 0.0h, 1.0h);
+        surfaceData.emission = emission * (half)fowVis;
+        surfaceData.occlusion = 1.0h;
+        surfaceData.alpha = alpha;
+
+        InputData inputData = (InputData)0;
+        inputData.positionWS = positionWS;
+        inputData.normalWS = nWS;
+        inputData.viewDirectionWS = GetWorldSpaceNormalizeViewDir(positionWS);
+        inputData.normalizedScreenSpaceUV = screenUV;
+        inputData.shadowCoord = shadowCoord;
+        inputData.fogCoord = fogCoord;
+        inputData.bakedGI = bakedGI;
+        inputData.shadowMask = half4(1.0h, 1.0h, 1.0h, 1.0h);
+
+        col = UniversalFragmentPBR(inputData, surfaceData);
+        if (fowVis < 0.999)
+        {
+            // Suppress local point-light pools (streetlamps/lanterns) inside Fog of War so unseen lights never bleed through shroud.
+            Light mainLight = GetMainLight(shadowCoord);
+            half3 baseLit = albedo * (bakedGI + LightingLambert(
+                mainLight.color * (mainLight.distanceAttenuation * mainLight.shadowAttenuation),
+                mainLight.direction,
+                nWS));
+            col.rgb = lerp(baseLit, col.rgb, (half)fowVis);
+        }
+        col.rgb = MixFog(col.rgb, fogCoord);
+#if defined(_SURFACE_TYPE_TRANSPARENT)
+        col.rgb = FbtApplyFogOfWarVis(col.rgb, fowVis);
+#endif
+    }
     return col;
 }
 
@@ -189,7 +218,7 @@ half4 FbtLitMatte(
     float fogCoord = InitializeInputDataFog(float4(posWS, 1.0), fogFactor);
     rgb = MixFog(rgb, fogCoord);
 #if defined(_SURFACE_TYPE_TRANSPARENT)
-    rgb = FbtApplyFogOfWar(rgb, posWS);
+    rgb = FbtApplyFogOfWarVis(rgb, fowVis);
 #endif
     return half4(rgb, 1.0h);
 }

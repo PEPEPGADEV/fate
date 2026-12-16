@@ -22,6 +22,7 @@ namespace Fbt.Core
         SquashRain = 5,
         SquashSquad = 6,
         TomatoPack = 7,
+        BigBob = 8,
     }
 
     public struct DuelBetEntry
@@ -57,18 +58,17 @@ namespace Fbt.Core
         public const int HorseCost = 5000;
         public const float HorseAllStatsBonus = 15f;
         public const float HorseBuffDuration = 60f;
-        public const int AssassinBaseCost = 5000;
-        public const float AssassinSlowAmount = 100f;
+        public const int AssassinCost = 5000;
+        public const float AssassinSlowAmount = 50f;
         public const float AssassinSlowDuration = 30f;
-        public const float AssassinLowTimerThreshold = 5f;
-        public const float AssassinLowTimerExtension = 3f;
         public const int TagInCost = 7500;
         public const float TagInDuration = 3f;
         public const float TagInTeamCooldown = 15f;
-        public const int SquashRainCost = 10000;
+        public const int SquashRainCost = 15000;
         public const float SquashRainDuration = 15f;
-        public const float SquashRainSpawnInterval = 0.24f;
+        public const float SquashRainSpawnInterval = 0.12f;
         public const float SquashRainFallDuration = 0.68f;
+        public const float SquashRainMinSeparation = 250f;
         public const int SquashSquadCost = 10000;
         public const float SquashSquadDuration = 30f;
         public const int SquashSquadCount = 8;
@@ -76,6 +76,23 @@ namespace Fbt.Core
         public const int TomatoCost = 500;
         public const byte TomatoCharges = 10;
         public const float TomatoCooldown = 0.25f;
+        public const int BigBobCost = 10000;
+        public const float BigBobSpawnForwardOffset = 220f;
+        public const float BigBobSpawnSideOffset = 140f;
+        public const float BigBobVisualScale = 1.85f;
+        public const float BigBobHopRange = 650f;
+        public const float BigBobHopRestDuration = 0.45f;
+        public const float BigBobPreLaunchDuration = 0.40f;
+        public const float BigBobRiseDuration = 0.52f;
+        public const float BigBobFallDuration = 0.28f;
+        public const float BigBobIntroFallDuration = 0.75f;
+        public const float BigBobSlamHoldDuration = 0.55f;
+        public const float BigBobDirectRadius = 200f;
+        public const float BigBobImpactRadius = 385f;
+        public const float BigBobDirectDamage = 750f;
+        public const float BigBobSplashDamage = 300f;
+        public const float BigBobDirectStunDuration = 1.5f;
+        public const float BigBobSplashStunDuration = 0.6f;
         public const int BetPayoutMultiplier = 2;
 
         // 5 s pre-duel intro cue timings (elapsed seconds since Intro started).
@@ -132,6 +149,10 @@ namespace Fbt.Core
         public bool SquashSquadBought0 { get; internal set; }
         public bool SquashSquadBought1 { get; internal set; }
 
+        /// <summary>True when Team 0 / Team 1 already bought their 1-per-team Big Bob item this duel.</summary>
+        public bool BigBobBought0 { get; internal set; }
+        public bool BigBobBought1 { get; internal set; }
+
         /// <summary>Bitmask of hero unit IDs (0..63) that already bought the 1-per-hero 10-tomato pack this duel.</summary>
         public ulong TomatoBoughtMask { get; internal set; }
 
@@ -144,10 +165,9 @@ namespace Fbt.Core
         internal int SquashRainOwnerUnitId1 = -1;
         internal uint SquashRainRngState = 0x51A54123u;
 
-        /// <summary>Team currently owning the Trained Assassin (-1 = unowned, 0 = Team 0, 1 = Team 1).</summary>
-        public sbyte AssassinOwnerTeam { get; internal set; } = -1;
-        /// <summary>Total purchases/buyouts of the Trained Assassin this duel (price scales +25% per buyout).</summary>
-        public byte AssassinBidCount { get; internal set; }
+        /// <summary>True when Team 0 / Team 1 purchased the 5 000 g Trained Assassin debuff (-50 MS + vision on enemy duelist) this duel.</summary>
+        public bool AssassinBought0 { get; internal set; }
+        public bool AssassinBought1 { get; internal set; }
 
         internal bool IntroHorseEmitted;
         internal bool IntroAssassinAppearEmitted;
@@ -170,8 +190,10 @@ namespace Fbt.Core
         public int DuelistOf(int team) => team == 0 ? Duelist0Id : team == 1 ? Duelist1Id : -1;
         public bool HasHorseBuff(int team) => team == 0 ? HorseBuff0 : team == 1 && HorseBuff1;
         public bool HasHorseDisrespect(int team) => team == 0 ? HorseDisrespect0 : team == 1 && HorseDisrespect1;
+        public bool HasAssassin(int team) => team == 0 ? AssassinBought0 : team == 1 && AssassinBought1;
         public bool HasBoughtSquashRain(int team) => team == 0 ? SquashRainBought0 : team == 1 && SquashRainBought1;
         public bool HasBoughtSquashSquad(int team) => team == 0 ? SquashSquadBought0 : team == 1 && SquashSquadBought1;
+        public bool HasBoughtBigBob(int team) => team == 0 ? BigBobBought0 : team == 1 && BigBobBought1;
         public bool HasBoughtTomato(int unitId) => (uint)unitId < 64u && (TomatoBoughtMask & (1UL << unitId)) != 0UL;
         internal void MarkTomatoBought(int unitId) { if ((uint)unitId < 64u) TomatoBoughtMask |= 1UL << unitId; }
 
@@ -231,18 +253,6 @@ namespace Fbt.Core
 
         internal float NextRainRandom01() => (NextRainRandom() & 0x00FFFFFFu) / 16777216f;
 
-        /// <summary>Current purchase or buyout price of the Trained Assassin (5000 base, +25% per buyout).</summary>
-        public int CurrentAssassinPrice => ComputeAssassinPrice(AssassinBidCount);
-
-        public static int ComputeAssassinPrice(int bidCount)
-        {
-            int price = AssassinBaseCost;
-            int steps = Math.Clamp(bidCount, 0, 24);
-            for (int i = 0; i < steps; i++)
-                price = (price * 5 + 2) / 4;
-            return price;
-        }
-
         public bool IsDuelist(Unit unit) =>
             (IsIntro || IsFighting) && unit != null && unit.Kind == UnitKind.Hero
             && (unit.Id == Duelist0Id || unit.Id == Duelist1Id);
@@ -279,9 +289,10 @@ namespace Fbt.Core
             || Duelist0Id != -1 || Duelist1Id != -1
             || HorseBuff0 || HorseBuff1 || HorseDisrespect0 || HorseDisrespect1
             || SquashRainBought0 || SquashRainBought1 || SquashSquadBought0 || SquashSquadBought1
+            || BigBobBought0 || BigBobBought1
             || TomatoBoughtMask != 0UL
             || SquashRainRemaining0 > 0f || SquashRainRemaining1 > 0f
-            || AssassinOwnerTeam != -1 || AssassinBidCount != 0
+            || AssassinBought0 || AssassinBought1
             || bets.Count > 0
             || LastWinnerDuelistId != -1 || ResultSeq != 0
             || SavedNormalZoneActivationDuration >= 0f || SavedNormalZoneRadius >= 0f;
@@ -296,6 +307,8 @@ namespace Fbt.Core
             SquashRainBought1 = false;
             SquashSquadBought0 = false;
             SquashSquadBought1 = false;
+            BigBobBought0 = false;
+            BigBobBought1 = false;
             TomatoBoughtMask = 0UL;
             SquashRainRemaining0 = 0f;
             SquashRainRemaining1 = 0f;
@@ -303,8 +316,8 @@ namespace Fbt.Core
             SquashRainSpawnTimer1 = 0f;
             SquashRainOwnerUnitId0 = -1;
             SquashRainOwnerUnitId1 = -1;
-            AssassinOwnerTeam = -1;
-            AssassinBidCount = 0;
+            AssassinBought0 = false;
+            AssassinBought1 = false;
             IntroHorseEmitted = false;
             IntroAssassinAppearEmitted = false;
             IntroAssassinHitEmitted = false;
@@ -395,10 +408,12 @@ namespace Fbt.Core
             if (SquashRainBought1) offerFlags |= 1 << 8;
             if (SquashSquadBought0) offerFlags |= 1 << 9;
             if (SquashSquadBought1) offerFlags |= 1 << 10;
+            if (AssassinBought0) offerFlags |= 1 << 11;
+            if (AssassinBought1) offerFlags |= 1 << 12;
+            if (BigBobBought0) offerFlags |= 1 << 13;
+            if (BigBobBought1) offerFlags |= 1 << 14;
             w.Write(offerFlags);
             w.Write(TomatoBoughtMask);
-            w.Write(AssassinOwnerTeam);
-            w.Write(AssassinBidCount);
             w.Write(SquashRainRemaining0);
             w.Write(SquashRainRemaining1);
             w.Write(SquashRainSpawnTimer0);
@@ -430,8 +445,6 @@ namespace Fbt.Core
             int duel1 = r.ReadInt16();
             ushort offerFlags = r.ReadUInt16();
             ulong tomatoMask = r.ReadUInt64();
-            sbyte assTeam = r.ReadSByte();
-            byte assBids = r.ReadByte();
             float rainRem0 = r.ReadSingle();
             float rainRem1 = r.ReadSingle();
             float rainT0 = r.ReadSingle();
@@ -445,8 +458,7 @@ namespace Fbt.Core
                 || !(selRem >= 0f && selRem <= 300f) || float.IsNaN(selRem)
                 || !(introRem >= 0f && introRem <= 30f) || float.IsNaN(introRem)
                 || cand0 < -1 || cand1 < -1 || duel0 < -1 || duel1 < -1
-                || (offerFlags & ~0x7FF) != 0
-                || assTeam < -1 || assTeam > 1
+                || (offerFlags & ~0x7FFF) != 0
                 || !(rainRem0 >= 0f && rainRem0 <= 60f) || float.IsNaN(rainRem0)
                 || !(rainRem1 >= 0f && rainRem1 <= 60f) || float.IsNaN(rainRem1)
                 || !(rainT0 >= 0f && rainT0 <= 10f) || float.IsNaN(rainT0)
@@ -493,9 +505,11 @@ namespace Fbt.Core
             SquashRainBought1 = (offerFlags & (1 << 8)) != 0;
             SquashSquadBought0 = (offerFlags & (1 << 9)) != 0;
             SquashSquadBought1 = (offerFlags & (1 << 10)) != 0;
+            AssassinBought0 = (offerFlags & (1 << 11)) != 0;
+            AssassinBought1 = (offerFlags & (1 << 12)) != 0;
+            BigBobBought0 = (offerFlags & (1 << 13)) != 0;
+            BigBobBought1 = (offerFlags & (1 << 14)) != 0;
             TomatoBoughtMask = tomatoMask;
-            AssassinOwnerTeam = assTeam;
-            AssassinBidCount = assBids;
             SquashRainRemaining0 = rainRem0;
             SquashRainRemaining1 = rainRem1;
             SquashRainSpawnTimer0 = rainT0;

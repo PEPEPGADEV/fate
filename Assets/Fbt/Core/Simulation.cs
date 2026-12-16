@@ -569,6 +569,26 @@ namespace Fbt.Core
 
             if (ReplayBufferedOrder(unit)) return;
 
+            if (unit.Casting != null && unit.Casting.AllowsMovementDuringCastFor(unit))
+            {
+                if (!unit.Casting.CanCompleteCast(this, unit, unit.CastTarget))
+                {
+                    AbortInvalidCast(unit, unit.Casting, unit.CastTarget);
+                }
+                else
+                {
+                    float castDt = TickDt * unit.TimeScaleFor(TimeChannel.Cast) * unit.Casting.CastRateMultiplier(unit);
+                    unit.CastRemaining -= castDt;
+                    if (unit.CastRemaining <= Epsilon)
+                    {
+                        var ability = unit.Casting;
+                        unit.Casting = null;
+                        Complete(unit, ability, unit.CastTarget);
+                    }
+                }
+                if (!unit.IsAlive || IsEffectivelyStunned(unit)) return;
+            }
+
             if (unit.IsRooted && unit.Dash != null && !IsRootImmuneDash(unit, unit.Dash))
             {
                 EndDash(unit, DashEnd.Interrupted);
@@ -579,7 +599,7 @@ namespace Fbt.Core
                 return;
             }
 
-            if (unit.Casting != null)
+            if (unit.Casting != null && !unit.Casting.AllowsMovementDuringCastFor(unit))
             {
                 if (!unit.Casting.CanCompleteCast(this, unit, unit.CastTarget))
                 {
@@ -597,17 +617,20 @@ namespace Fbt.Core
                 return;
             }
 
-            if (StepPendingItem(unit)) return;
+            if (unit.Casting == null)
+            {
+                if (StepPendingItem(unit)) return;
 
-            if (StepPendingCast(unit)) return;
+                if (StepPendingCast(unit)) return;
 
-            if (unit.Kind == UnitKind.Hero && unit.AttackWardId >= 0 && StepWardAttack(unit, dt))
-                return;
+                if (unit.Kind == UnitKind.Hero && unit.AttackWardId >= 0 && StepWardAttack(unit, dt))
+                    return;
+            }
 
             // shortcut: units move while still turning; Dota waits until they face within ~11 degrees.
             if (unit.IsRooted)
                 unit.MoveTarget = null;
-            else if (!knocked && unit.MoveTarget.HasValue)
+            else if (!knocked && unit.MoveTarget.HasValue && (unit.Casting == null || !unit.HasActionBlocker))
                 StepMove(unit, dt);
         }
 
@@ -998,6 +1021,14 @@ namespace Fbt.Core
         internal static bool CanAct(Unit unit) =>
             unit.IsAlive && !IsEffectivelyStunned(unit) && unit.Casting == null && unit.Dash == null && unit.LockRemaining <= 0f
                 && !unit.HasActionBlocker;
+
+        internal static bool IsMoveableCast(Unit unit) =>
+            unit != null && unit.Casting != null && unit.Casting.AllowsMovementDuringCastFor(unit);
+
+        internal static bool CanMoveOrInteract(Unit unit) =>
+            unit != null && (CanAct(unit)
+                || (unit.IsAlive && !IsEffectivelyStunned(unit) && unit.Dash == null && unit.LockRemaining <= 0f
+                    && !unit.HasActionBlocker && IsMoveableCast(unit)));
 
         public static bool CanUnitAct(Unit unit) => unit != null && CanAct(unit);
 

@@ -50,7 +50,7 @@ namespace Fbt.Core
         public float QuickTurnDuration { get; set; } = 1.5f;
         public float QuickTurnPct { get; set; } = 300f;
 
-        sealed class PrimaryEntry
+        struct PrimaryEntry
         {
             public int ProjectileId;
             public bool Empowered;
@@ -69,6 +69,46 @@ namespace Fbt.Core
 
         readonly List<PrimaryEntry> primaries = new List<PrimaryEntry>(4);
         readonly List<PelletBurst> bursts = new List<PelletBurst>(4);
+        readonly List<PelletBurst> burstPool = new List<PelletBurst>(4);
+
+        PelletBurst RentBurst()
+        {
+            if (burstPool.Count > 0)
+            {
+                int last = burstPool.Count - 1;
+                var b = burstPool[last];
+                burstPool.RemoveAt(last);
+                b.ProjectileIds.Clear();
+                b.HitUnitIds.Clear();
+                b.HitCounts.Clear();
+                return b;
+            }
+            return new PelletBurst();
+        }
+
+        void ReturnBurst(PelletBurst b)
+        {
+            if (b == null) return;
+            b.ProjectileIds.Clear();
+            b.HitUnitIds.Clear();
+            b.HitCounts.Clear();
+            if (burstPool.Count < MaxActiveBursts)
+                burstPool.Add(b);
+        }
+
+        void RemoveBurstAt(int index)
+        {
+            var b = bursts[index];
+            bursts.RemoveAt(index);
+            ReturnBurst(b);
+        }
+
+        void ClearBursts()
+        {
+            for (int i = 0; i < bursts.Count; i++)
+                ReturnBurst(bursts[i]);
+            bursts.Clear();
+        }
 
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
@@ -288,18 +328,20 @@ namespace Fbt.Core
             });
         }
 
-        PrimaryEntry FindPrimary(int projectileId, out int index)
+        bool TryFindPrimary(int projectileId, out int index, out PrimaryEntry entry)
         {
             for (int i = 0; i < primaries.Count; i++)
             {
                 if (primaries[i].ProjectileId == projectileId)
                 {
                     index = i;
-                    return primaries[i];
+                    entry = primaries[i];
+                    return true;
                 }
             }
             index = -1;
-            return null;
+            entry = default;
+            return false;
         }
 
         PelletBurst FindBurst(int projectileId, out int index)
@@ -318,8 +360,7 @@ namespace Fbt.Core
 
         protected internal override bool OnProjectileTerrainHit(Simulation sim, Unit source, Projectile projectile, Vector2 hitPos, Vector2 hitNormal)
         {
-            var entry = FindPrimary(projectile.Id, out int idx);
-            if (entry == null) return false;
+            if (!TryFindPrimary(projectile.Id, out int idx, out var entry)) return false;
             primaries.RemoveAt(idx);
             if (projectile.Parried) return false;
 
@@ -332,8 +373,7 @@ namespace Fbt.Core
 
         protected internal override void OnProjectileFinish(Simulation sim, Unit source, Projectile projectile, ProjectileEnd reason)
         {
-            var entry = FindPrimary(projectile.Id, out int pIdx);
-            if (entry != null)
+            if (TryFindPrimary(projectile.Id, out int pIdx, out var entry))
             {
                 primaries.RemoveAt(pIdx);
                 if (!projectile.Parried && (reason == ProjectileEnd.Distance || reason == ProjectileEnd.Duration))
@@ -350,7 +390,7 @@ namespace Fbt.Core
             {
                 burst.ProjectileIds.Remove(projectile.Id);
                 if (burst.ProjectileIds.Count == 0)
-                    bursts.RemoveAt(bIdx);
+                    RemoveBurstAt(bIdx);
             }
         }
 
@@ -360,8 +400,9 @@ namespace Fbt.Core
             sim.EmitEvent(source.Id, SimEventKind.AbilityCue, abIdx, position: origin,
                 secondaryId: empowered ? CueShatterD : CueShatter);
 
-            if (bursts.Count >= MaxActiveBursts) bursts.RemoveAt(0);
-            var burst = new PelletBurst { Empowered = empowered };
+            if (bursts.Count >= MaxActiveBursts) RemoveBurstAt(0);
+            var burst = RentBurst();
+            burst.Empowered = empowered;
 
             int count = Math.Max(1, PelletCount);
             float halfRad = SpreadAngle * 0.5f * (MathF.PI / 180f);
@@ -388,6 +429,8 @@ namespace Fbt.Core
             }
             if (burst.ProjectileIds.Count > 0)
                 bursts.Add(burst);
+            else
+                ReturnBurst(burst);
         }
 
         internal override bool CanProjectileHitTarget(Simulation sim, Unit source, Projectile projectile, Unit target)
@@ -427,8 +470,7 @@ namespace Fbt.Core
                 float primaryDealt = sim.ApplyMagicalDamage(attacker, target, primaryRaw);
                 if (sim.WasHitCountered(attacker, target, primaryDealt)) return;
                 sim.EmitEvent(source.Id, SimEventKind.AbilityCue, abIdx, position: target.Position, secondaryId: CuePrimaryHit);
-                var primaryEntry = FindPrimary(projectile.Id, out int pIdx);
-                if (primaryEntry != null && primaryEntry.ShatterOnUnitHit && !projectile.Parried)
+                if (TryFindPrimary(projectile.Id, out int pIdx, out var primaryEntry) && primaryEntry.ShatterOnUnitHit && !projectile.Parried)
                 {
                     primaries.RemoveAt(pIdx);
                     var dir = ResolveShatterDirection(projectile.Direction, Vector2.Zero,
@@ -495,11 +537,11 @@ namespace Fbt.Core
         internal override void OnRoundReset(Simulation sim, Unit caster)
         {
             primaries.Clear();
-            bursts.Clear();
+            ClearBursts();
         }
 
         internal override bool HasSnapshotState => primaries.Count > 0 || bursts.Count > 0;
-        internal override void ResetSnapshotState() { primaries.Clear(); bursts.Clear(); }
+        internal override void ResetSnapshotState() { primaries.Clear(); ClearBursts(); }
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -555,10 +597,22 @@ namespace Fbt.Core
 
             int bCount = r.ReadByte();
             if (bCount > MaxActiveBursts) throw new InvalidDataException("Bad BillyW burst count.");
-            bursts.Clear();
             for (int i = 0; i < bCount; i++)
             {
-                var b = new PelletBurst { Empowered = r.ReadBoolean() };
+                PelletBurst b;
+                if (i < bursts.Count)
+                {
+                    b = bursts[i];
+                    b.ProjectileIds.Clear();
+                    b.HitUnitIds.Clear();
+                    b.HitCounts.Clear();
+                }
+                else
+                {
+                    b = RentBurst();
+                    bursts.Add(b);
+                }
+                b.Empowered = r.ReadBoolean();
                 int projCount = r.ReadByte();
                 if (projCount > 32) throw new InvalidDataException("Bad BillyW pellet count.");
                 for (int j = 0; j < projCount; j++)
@@ -578,7 +632,12 @@ namespace Fbt.Core
                     b.HitUnitIds.Add(uid);
                     b.HitCounts.Add(cnt);
                 }
-                bursts.Add(b);
+            }
+            if (bursts.Count > bCount)
+            {
+                for (int i = bCount; i < bursts.Count; i++)
+                    ReturnBurst(bursts[i]);
+                bursts.RemoveRange(bCount, bursts.Count - bCount);
             }
         }
     }

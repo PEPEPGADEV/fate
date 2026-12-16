@@ -51,6 +51,7 @@ Shader "Fbt/Wc3Mdx"
 
             float _VfxMetersPerUnit;
             float _RecordBase;
+            float _Wc3VertexStride;
 
             float _WrapMode;
             float _AlphaClip;
@@ -108,15 +109,23 @@ Shader "Fbt/Wc3Mdx"
                 float3 worldPos : TEXCOORD3;
             };
 
-            Varyings vert(uint vertexID : SV_VertexID)
+            Varyings vert(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
             {
-                Wc3Vertex v = _Wc3Vertices[(uint)round(_RecordBase) + vertexID];
+                uint idx = (uint)round(_RecordBase) + vertexID + (instanceID != 0u ? instanceID * (uint)round(_Wc3VertexStride) : 0u);
+                Wc3Vertex v = _Wc3Vertices[idx];
                 Varyings o;
                 float3 worldPos = float3(v.Position.x, v.Position.z, v.Position.y) * _VfxMetersPerUnit;
-                float3 rawNrm = float3(v.Normal.x, v.Normal.z, v.Normal.y);
-                float nrmLen = length(rawNrm);
                 o.positionCS = TransformWorldToHClip(worldPos);
-                o.normalWS = nrmLen > 1e-5 ? rawNrm / nrmLen : float3(0.0, 1.0, 0.0);
+                if (_Unshaded < 0.5)
+                {
+                    float3 rawNrm = float3(v.Normal.x, v.Normal.z, v.Normal.y);
+                    float nrmLen = length(rawNrm);
+                    o.normalWS = nrmLen > 1e-5 ? rawNrm / nrmLen : float3(0.0, 1.0, 0.0);
+                }
+                else
+                {
+                    o.normalWS = float3(0.0, 1.0, 0.0);
+                }
                 o.uv = float2(v.Uv.x, 1.0 - v.Uv.y);
                 float3 rawRgb = max(v.Color.rgb, 0.0);
                 o.color = float4(SrgbGammaToLinear(min(rawRgb, 1.0)) * max(rawRgb, 1.0), saturate(v.Color.a));
@@ -149,9 +158,14 @@ Shader "Fbt/Wc3Mdx"
             float4 frag(Varyings i, bool isFrontFace : SV_IsFrontFace) : SV_Target
             {
                 float4 tex = SampleMainTex(i.uv, (int)round(_WrapMode));
-                float3 worldDdx = ddx(i.worldPos);
-                float3 worldDdy = ddy(i.worldPos);
                 int filterMode = (int)round(_FilterMode);
+                float3 worldDdx = 0.0;
+                float3 worldDdy = 0.0;
+                if (_SoftFade > 0.001 && filterMode > 1)
+                {
+                    worldDdx = ddx(i.worldPos);
+                    worldDdy = ddy(i.worldPos);
+                }
                 float outAlpha = (_IgnoreTexAlpha > 0.5 ? 1.0 : tex.a) * i.color.a;
                 if (_AlphaClip > 0.0) clip(outAlpha - _AlphaClip);
                 if ((filterMode == 5 || filterMode == 6) && tex.a * i.color.a < 0.02) discard;

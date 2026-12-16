@@ -77,7 +77,7 @@
 		"CombatLevel" "1"
 		"AbilityValues"
 		{
-			"custom_cast_time" "0.08"
+			"custom_cast_time" "0.10"
 			"custom_cooldown" "14.0"
 			"dash_distance" "680"
 			"dash_speed" "1450"
@@ -101,7 +101,7 @@
 		"CombatLevel" "2"
 		"AbilityValues"
 		{
-			"custom_cast_time" "0.06"
+			"custom_cast_time" "0.10"
 			"custom_cooldown" "14.0"
 			"cast_range" "620"
 			"behind_offset" "95"
@@ -128,7 +128,7 @@
 		{
 			"custom_cast_time" "0.05"
 			"custom_cooldown" "30.0"
-			"guard_duration" "1.50"
+			"guard_duration" "1.00"
 			"barrier_missing_hp_pct" "18"
 			"barrier_min_amount" "140"
 			"barrier_duration" "3.0"
@@ -150,9 +150,8 @@
 		"CombatLevel" "2"
 		"AbilityValues"
 		{
-			"custom_cast_time" "0.08"
-			"custom_cooldown" "30.0"
-			"miss_cooldown" "8.0"
+			"custom_cast_time" "0.20"
+			"custom_cooldown" "25.0"
 			"dash_distance" "720"
 			"dash_speed" "2200"
 			"catch_radius" "130"
@@ -198,7 +197,7 @@
 		"CombatLevel" "4"
 		"AbilityValues"
 		{
-			"custom_cast_time" "0.10"
+			"custom_cast_time" "0.20"
 			"custom_cooldown" "240.0"
 			"dash_distance" "820"
 			"dash_speed" "2400"

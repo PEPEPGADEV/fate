@@ -309,7 +309,7 @@ namespace Fbt.Core.Tests
         [Test]
         public void BookE_TargetDeathOrVanishMidDash_StopsTrackingCleanly()
         {
-            var target = Target(1, 700f);
+            var target = Target(1, 550f);
             Toggle();
             Assert.IsTrue(sim.Apply(ikki, Order.CastOn(2, target.Id, target.Position)));
             Run(0.1);
@@ -324,7 +324,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(float.IsFinite(ikki.Facing.X) && float.IsFinite(ikki.Facing.Y));
 
             SetUp();
-            var vanishTarget = Target(1, 700f);
+            var vanishTarget = Target(1, 550f);
             Toggle();
             Assert.IsTrue(sim.Apply(ikki, Order.CastOn(2, vanishTarget.Id, vanishTarget.Position)));
             Run(0.1);
@@ -384,7 +384,7 @@ namespace Fbt.Core.Tests
         {
             Toggle();
             Assert.IsFalse(sim.Apply(ikki, Order.Cast(2, Vector2.Zero)));
-            var farTarget = Target(1, 801f);
+            var farTarget = Target(1, 601f);
             Assert.IsTrue(sim.Apply(ikki, Order.CastOn(2, farTarget.Id, farTarget.Position)));
             Assert.IsTrue(ikki.HasPendingCast);
             Assert.IsNull(ikki.Dash);
@@ -441,20 +441,20 @@ namespace Fbt.Core.Tests
         [Test]
         public void BookE_CapsPursuitTravelTo125PctAndDropsTrackingWhenTargetEscapesFar()
         {
-            var target = Target(1, 750f);
+            var target = Target(1, 550f);
             Toggle();
             Assert.IsTrue(sim.Apply(ikki, Order.CastOn(2, target.Id, target.Position)));
             Assert.IsNotNull(ikki.Dash);
-            Assert.AreEqual(1000f, ikki.Dash.MaxTrackDistance, 1e-3f);
+            Assert.AreEqual(750f, ikki.Dash.MaxTrackDistance, 1e-3f);
 
-            // Target blinks 1500 u away (> 1000 u pursuit cap) -> tracking stops immediately.
+            // Target blinks 1500 u away (> 750 u pursuit cap) -> tracking stops immediately.
             target.Position = new Vector2(1800f, 0f);
             sim.Step();
             Assert.AreEqual(-1, ikki.Dash.TargetUnitId, "Book E must drop tracking when target escapes past max pursuit distance");
 
             Run(1.0);
             Assert.IsNull(ikki.Dash);
-            Assert.LessOrEqual(ikki.Position.X, 1005f, "Book E must never travel beyond 1.25x cast range (1000 u)");
+            Assert.LessOrEqual(ikki.Position.X, 755f, "Book E must never travel beyond 1.25x cast range (750 u)");
         }
 
         [Test]

@@ -144,6 +144,9 @@ namespace Fbt.View
         AudioSource bmThemeSource, bmSfxSource;
 
         bool hadProjectedOverlay;
+        int cachedPickFrame = -1;
+        Vector2 cachedPickScreenPos;
+        bool cachedPickHit;
         internal bool ConsumedWheelThisFrame { get; private set; }
 
         void Awake()
@@ -173,19 +176,21 @@ namespace Fbt.View
             var hudRoot = root.Q("hud-root");
             hudRootEl = hudRoot ?? root;
             dockLayoutDirty = true;
+            cachedPickFrame = -1;
             shownDockLeft = shownDockWidth = shownDockHudWidth = shownDockMinLeft = float.NaN;
             worldOverlay = new VisualElement { pickingMode = PickingMode.Ignore };
             worldOverlay.StretchToParentSize();
-            worldOverlay.style.overflow = Overflow.Hidden;
             worldOverlay.generateVisualContent += DrawWorldOverlay;
             hudRoot.Insert(0, worldOverlay);
 
             screenFlash = new VisualElement { pickingMode = PickingMode.Ignore };
+            screenFlash.usageHints |= UsageHints.DynamicColor;
             screenFlash.StretchToParentSize();
             screenFlash.style.display = DisplayStyle.None;
             hudRoot.Insert(1, screenFlash);
 
             memeFlashOverlay = new VisualElement { name = "meme-flash-overlay", pickingMode = PickingMode.Ignore };
+            memeFlashOverlay.usageHints |= UsageHints.DynamicColor | UsageHints.DynamicTransform;
             memeFlashOverlay.StretchToParentSize();
             memeFlashOverlay.style.backgroundSize = new BackgroundSize(BackgroundSizeType.Cover);
             memeFlashOverlay.style.backgroundPositionX = new BackgroundPosition(BackgroundPositionKeyword.Center);
@@ -446,6 +451,7 @@ namespace Fbt.View
 
         void OnDisable()
         {
+            cachedPickFrame = -1;
             HudChrome.SpectatorTeam = -1;
             shownSpectatorTeam = int.MinValue;
             hudRootEl?.UnregisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
@@ -761,10 +767,18 @@ namespace Fbt.View
             if (!isActiveAndEnabled || root?.panel == null) return false;
             if (menu.LobbyShown || settingsMenu.IsOpen || blackMarket?.IsOpen == true || duelMerchant?.IsOpen == true || eventBriefing?.IsOpen == true || eventEncyclopedia?.IsOpen == true || shiroProjection?.IsOpen == true || contractPicker?.IsOpen == true || strictRules?.IsOpen == true || talentTree?.IsOpen == true || scoreboard?.IsOpen == true || victoryShown || pingController?.IsWheelOpen == true) return true;
             if (root.panel.GetCapturingElement(PointerId.mousePointerId) != null) return true;
+            int frame = Time.frameCount;
+            if (cachedPickFrame == frame
+                && cachedPickScreenPos.x == screenPosition.x
+                && cachedPickScreenPos.y == screenPosition.y)
+                return cachedPickHit;
             var point = RuntimePanelUtils.ScreenToPanel(root.panel,
                 new Vector2(screenPosition.x, Screen.height - screenPosition.y));
             var picked = root.panel.Pick(point);
-            return picked != null && picked != root;
+            cachedPickFrame = frame;
+            cachedPickScreenPos = screenPosition;
+            cachedPickHit = picked != null && picked != root;
+            return cachedPickHit;
         }
 
         internal bool LobbyBlocking => menu?.LobbyShown == true || settingsMenu?.IsOpen == true || blackMarket?.IsOpen == true || duelMerchant?.IsOpen == true || eventBriefing?.IsOpen == true || eventEncyclopedia?.IsOpen == true || shiroProjection?.IsOpen == true || contractPicker?.IsOpen == true || strictRules?.IsOpen == true || talentTree?.IsOpen == true || victoryShown;

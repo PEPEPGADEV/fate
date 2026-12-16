@@ -59,6 +59,8 @@ namespace Fbt.View
                 if (r != null) r.enabled = !hidden && !hiddenNodes.Contains(r);
         }
 
+        internal bool IsNodeHidden(Renderer renderer) => renderer != null && hiddenNodes.Contains(renderer);
+
         /// <summary>
         /// Evaluates bodygroup events up to <paramref name="time"/> immediately so frame-0 bodygroups apply even
         /// when a clip starts paused (speed = 0), jumps past frame 0, or is sampled manually by VFX models.

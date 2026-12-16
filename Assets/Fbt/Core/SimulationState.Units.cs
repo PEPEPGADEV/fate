@@ -7,8 +7,28 @@ namespace Fbt.Core
 {
     public sealed partial class Simulation
     {
-        void WriteUnitState(BinaryWriter w, Unit u, bool includeHistory)
+        static bool CanUseCompactDeadTemporaryState(Unit u)
         {
+            if (u.IsAlive || u.Kind == UnitKind.Hero || u.Kind == UnitKind.Master) return false;
+            if (u.modifiers.Count != 0 || u.Dash != null || u.Knockback != null || u.MoveTarget.HasValue
+                || u.Casting != null || u.PendingCastAbilityIndex >= 0 || u.bufferedOrders.Count != 0
+                || u.LockRemaining != 0f || u.MasterUnitId != -1)
+                return false;
+            for (int i = 0; i < u.abilities.Count; i++)
+            {
+                var ab = u.abilities[i];
+                if (ab.CooldownRemaining > 0f || ab.HasSnapshotState) return false;
+            }
+            return true;
+        }
+
+        void WriteUnitState(BinaryWriter w, Unit u, bool includeHistory, bool includeDeathRecap, bool compactDead)
+        {
+            if (compactDead)
+            {
+                Write(w, u.Position);
+                return;
+            }
             Write(w, u.Position);
             w.Write(u.Health);
             w.Write(u.MoveSpeed);
@@ -130,7 +150,7 @@ namespace Fbt.Core
                         w.Write(u.itemCooldowns[id]);
                     }
                 }
-                u.DeathRecap.Write(w);
+                if (includeDeathRecap) u.DeathRecap.Write(w);
             }
             else if (u.Kind == UnitKind.Master)
             {
@@ -308,8 +328,64 @@ namespace Fbt.Core
             }
         }
 
-        void ReadUnitState(BinaryReader r, Unit u, bool hasHistory)
+        void ReadUnitState(BinaryReader r, Unit u, bool hasHistory, bool hasDeathRecap, bool compactDead)
         {
+            if (compactDead)
+            {
+                u.Position = ReadFiniteVector(r, "position");
+                u.Health = 0f;
+                u.MoveSpeed = 0f;
+                u.BaseTimeScale = 1f;
+                u.ClearAllChannelMultipliers();
+                u.Facing = Vector2.UnitX;
+                u.FacingGoal = Vector2.UnitX;
+                u.TurnRate = 0.6f;
+                u.BaseStrength = 0f;
+                u.BaseAgility = 0f;
+                u.BaseIntelligence = 0f;
+                u.MagicResistance = 0f;
+                u.MasterUnitId = -1;
+                u.AttackSwingRemaining = 0f;
+                u.LastAttackTick = -1;
+                u.LockRemaining = 0f;
+                u.LastCastAbility = -1;
+                u.LastCastTick = -1;
+                u.CastSeq = 0;
+                u.LastExecuteAbility = -1;
+                u.LastExecuteTick = -1;
+                u.ExecuteSeq = 0;
+                u.LastDashAbility = -1;
+                u.LastDashEnd = default;
+                u.LastDashEndTick = -1;
+                u.DashEndSeq = 0;
+                u.LastParriedTick = -1;
+                u.LastBlinkTick = -1;
+                u.LastBlinkFrom = default;
+                u.LastTeleportTick = -1;
+                u.LastDamagedTick = -1;
+                u.ViewLag = 0f;
+                u.Knockback = null;
+                u.MoveTarget = null;
+                u.Casting = null;
+                u.CastRemaining = 0f;
+                u.CastTarget = default;
+                u.ClearPendingCast();
+                for (int i = 0; i < u.abilities.Count; i++)
+                {
+                    u.abilities[i].CooldownRemaining = 0f;
+                    u.abilities[i].ResetSnapshotState();
+                }
+                u.bufferedOrders.Clear();
+                u.Dash = null;
+                if (u.modifiers.Count > 0)
+                {
+                    for (int i = 0; i < u.modifiers.Count; i++)
+                        u.ReturnPooledModifier(u.modifiers[i]);
+                    u.modifiers.Clear();
+                }
+                for (int i = 0; i < u.abilities.Count; i++) u.abilities[i].ValidateSnapshotState(u);
+                return;
+            }
             u.Position = ReadFiniteVector(r, "position");
             u.Health = ReadFiniteNonNegative(r, "health");
             u.MoveSpeed = ReadFiniteNonNegative(r, "move speed");
@@ -474,7 +550,7 @@ namespace Fbt.Core
                         u.itemCooldowns[cdId] = cdRem;
                     }
                 }
-                u.DeathRecap.Read(r, units.Count);
+                if (hasDeathRecap) u.DeathRecap.Read(r, units.Count);
             }
             else if (u.Kind == UnitKind.Master)
             {

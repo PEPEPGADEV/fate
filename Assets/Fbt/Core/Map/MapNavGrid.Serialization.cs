@@ -203,7 +203,7 @@ namespace Fbt.Core
                     if (IsInsideDuelArena(cx, cy))
                     {
                         zones[idx] = ZoneDuel;
-                        flags[idx] = NavWalkable;
+                        flags[idx] = IsInsideDuelArenaPillar(cx, cy) ? NavSightBlocked : NavWalkable;
                         continue;
                     }
                     if (MathF.Abs(cx - DuelLobby0Center.X) <= DuelLobbyHalfSize

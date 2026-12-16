@@ -143,7 +143,7 @@ namespace Fbt.Core
         public bool IsAvailable(bool wtf) => !Used || wtf;
         public bool IsAvailable(Unit caster, bool wtf) => wtf || ZenitsuTalents.HasThunderBreathing(caster) || !Used;
         protected internal override bool CanCast(Simulation sim, Unit caster) => IsAvailable(caster, sim.Wtf);
-        internal override bool CancelsOnMoveOrOtherCastFor(Unit caster) => ZenitsuTalents.HasThunderBreathing(caster);
+        public override bool CancelsOnMoveOrOtherCastFor(Unit caster) => ZenitsuTalents.HasThunderBreathing(caster);
 
         protected internal override bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled)
         {

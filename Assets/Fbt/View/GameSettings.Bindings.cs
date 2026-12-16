@@ -42,6 +42,7 @@ namespace Fbt.View
             ActionBinding.Scoreboard => scoreboardBind,
             ActionBinding.PauseMatch => pauseMatchBind,
             ActionBinding.Ping => pingBind,
+            ActionBinding.SelfCast => selfCastBind,
             _ => InputBind.Empty,
         };
 
@@ -192,6 +193,7 @@ namespace Fbt.View
             ActionBinding.Scoreboard => "Таблица счёта",
             ActionBinding.PauseMatch => "Пауза матча",
             ActionBinding.Ping => "Пинг на карте",
+            ActionBinding.SelfCast => "Применение на себя",
             _ => action.ToString(),
         };
 
@@ -257,12 +259,16 @@ namespace Fbt.View
 
         public bool RebindAction(ActionBinding action, Key key)
         {
-            if (!IsBindableKey(key)) return false;
-            var incoming = InputBind.FromKey(key);
+            bool valid = action == ActionBinding.SelfCast ? IsSelfCastBindableKey(key) : IsBindableKey(key);
+            if (!valid) return false;
+            var incoming = action == ActionBinding.SelfCast ? InputBind.FromSelfCastKey(key) : InputBind.FromKey(key);
             var previous = GetActionBind(action);
             if (previous == incoming) return true;
 
-            SwapConflict(incoming, previous, excludeAction: action);
+            if (action == ActionBinding.SelfCast && !IsBindableKey(previous.Key))
+                ClearConflicts(incoming, excludeAction: action);
+            else
+                SwapConflict(incoming, previous, excludeAction: action);
             WriteActionBind(action, incoming);
             SyncLegacyKeyFields();
             Changed?.Invoke();
@@ -325,6 +331,10 @@ namespace Fbt.View
                 case ActionBinding.Ping:
                     pingBind = bind;
                     setString(KeyPingStr, bind.ToString());
+                    break;
+                case ActionBinding.SelfCast:
+                    selfCastBind = bind;
+                    setString(KeySelfCastStr, bind.ToString());
                     break;
             }
         }
@@ -400,6 +410,8 @@ namespace Fbt.View
                 return false;
             return Enum.IsDefined(typeof(Key), key);
         }
+
+        public static bool IsSelfCastBindableKey(Key key) => IsFirstPersonBindableKey(key);
 
         public static string FormatKey(Key key) => key switch
         {

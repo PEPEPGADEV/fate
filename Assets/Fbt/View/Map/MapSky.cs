@@ -24,6 +24,11 @@ namespace Fbt.View
 
         public const float ArenaLightMarginUnits = 650f;
         const float FowNightLightInterval = 0.05f;
+        const float LightFrustumMarginMeters = 2.5f;
+        const float CameraCullMoveThreshSq = 0.35f * 0.35f;
+        const float CameraCullSnapMoveSq = 3.0f * 3.0f;
+        const float CameraCullAngleThreshDeg = 1.0f;
+        const float CameraCullFovThreshDeg = 0.5f;
         public static readonly string[] RoundOrder = { "sunset", "night", "dawn", "day" };
 
         static readonly int GlowId = Shader.PropertyToID("_Glow");
@@ -38,6 +43,8 @@ namespace Fbt.View
         readonly List<MapNightLight> allNightLights = new List<MapNightLight>();
         readonly List<MapNightLight> nightLights = new List<MapNightLight>();
         readonly List<System.Numerics.Vector2> nightLightSimPos = new List<System.Numerics.Vector2>();
+        readonly List<float> nightLightCullRadius = new List<float>();
+        readonly Plane[] frustumPlanes = new Plane[6];
         readonly Dictionary<Material, (bool hasGlow, float glow, bool hasEmission, Color emission, bool wasDirty)> savedMaterialGlow =
             new Dictionary<Material, (bool, float, bool, Color, bool)>();
         readonly Dictionary<Material, Material> runtimeGlowMaterials = new Dictionary<Material, Material>();
@@ -60,6 +67,11 @@ namespace Fbt.View
         int lastAppliedFowVersion = -1;
         bool lastAppliedFowActive;
         double lastFowLightTime = -100.0;
+        Camera lastCullCam;
+        Vector3 lastCullCamPos;
+        Quaternion lastCullCamRot;
+        float lastCullCamFov;
+        bool lastCullValid;
 
         Vector2 curAngles, startAngles;
         Color curSunColor, startSunColor;
@@ -87,6 +99,8 @@ namespace Fbt.View
 #endif
             lastAppliedFowVersion = -1;
             lastFowLightTime = -100.0;
+            lastCullValid = false;
+            lastCullCam = null;
             CollectReferences();
             var p = FindPreset(initialPreset);
             if (p != null) ApplyImmediate(p);
@@ -166,8 +180,29 @@ namespace Fbt.View
             {
                 bool fowActive = FogOfWarView.IsActive;
                 int fowVer = fowActive ? FogOfWarView.TextureVersion : -1;
+                var cam = HudChrome.MainCamera;
+                bool camSnapped = false;
+                bool camChanged = false;
+                if (cam != lastCullCam || (cam != null && !lastCullValid))
+                {
+                    camSnapped = true;
+                }
+                else if (cam != null)
+                {
+                    var ct = cam.transform;
+                    float moveSq = (ct.position - lastCullCamPos).sqrMagnitude;
+                    if (moveSq >= CameraCullSnapMoveSq)
+                        camSnapped = true;
+                    else if (moveSq >= CameraCullMoveThreshSq
+                        || Quaternion.Angle(ct.rotation, lastCullCamRot) >= CameraCullAngleThreshDeg
+                        || Mathf.Abs(cam.fieldOfView - lastCullCamFov) >= CameraCullFovThreshDeg)
+                        camChanged = true;
+                }
+
                 if (fowActive != lastAppliedFowActive
-                    || (fowVer != lastAppliedFowVersion && Math.Abs(Time.unscaledTimeAsDouble - lastFowLightTime) >= FowNightLightInterval))
+                    || camSnapped
+                    || ((fowVer != lastAppliedFowVersion || camChanged)
+                        && Math.Abs(Time.unscaledTimeAsDouble - lastFowLightTime) >= FowNightLightInterval))
                 {
                     ApplyNightLightsWithFog(currentNightShare * curLampScale);
                 }
@@ -215,6 +250,8 @@ namespace Fbt.View
             allNightLights.Clear();
             nightLights.Clear();
             nightLightSimPos.Clear();
+            nightLightCullRadius.Clear();
+            lastCullValid = false;
             GetComponentsInChildren(true, allNightLights);
 
             var mw = GetComponent<MapWorld>();
@@ -235,10 +272,11 @@ namespace Fbt.View
                 var nl = allNightLights[i];
                 if (nl == null) continue;
                 var sim = WorldScale.ToSim(nl.transform.position);
+                var lightComp = nl.GetComponent<Light>();
+                float rangeMeters = lightComp != null ? lightComp.range : 6f;
                 if (hasArenaNav)
                 {
-                    var lightComp = nl.GetComponent<Light>();
-                    float reachUnits = ((lightComp != null ? lightComp.range : 6f) + 3.5f) / WorldScale.MetersPerUnit;
+                    float reachUnits = (rangeMeters + 3.5f) / WorldScale.MetersPerUnit;
                     var nearest = mw.Nav.NearestFree(sim, Fbt.Core.MapNavGrid.ZoneArena);
                     if (System.Numerics.Vector2.DistanceSquared(sim, nearest) > reachUnits * reachUnits)
                     {
@@ -253,6 +291,7 @@ namespace Fbt.View
                 }
                 nightLights.Add(nl);
                 nightLightSimPos.Add(sim);
+                nightLightCullRadius.Add(rangeMeters + LightFrustumMarginMeters);
             }
         }
 
@@ -360,7 +399,7 @@ namespace Fbt.View
             RenderSettings.fogColor = curFogColor;
             RenderSettings.fogDensity = curFogDensity;
 
-            var cam = Camera.main;
+            var cam = Application.isPlaying ? HudChrome.MainCamera : Camera.main;
             if (cam != null)
             {
                 cam.clearFlags = CameraClearFlags.SolidColor;
@@ -413,16 +452,59 @@ namespace Fbt.View
             lastAppliedFowVersion = useFog ? FogOfWarView.TextureVersion : -1;
             if (Application.isPlaying)
                 lastFowLightTime = Time.unscaledTimeAsDouble;
+
+            bool useFrustum = false;
+            if (Application.isPlaying && effectiveLampShare > 0.005f)
+            {
+                var cam = HudChrome.MainCamera;
+                if (cam != null && cam.isActiveAndEnabled)
+                {
+                    GeometryUtility.CalculateFrustumPlanes(cam, frustumPlanes);
+                    var ct = cam.transform;
+                    lastCullCam = cam;
+                    lastCullCamPos = ct.position;
+                    lastCullCamRot = ct.rotation;
+                    lastCullCamFov = cam.fieldOfView;
+                    lastCullValid = true;
+                    useFrustum = true;
+                }
+                else
+                {
+                    lastCullValid = false;
+                    lastCullCam = null;
+                }
+            }
+            else
+            {
+                lastCullValid = false;
+                lastCullCam = null;
+            }
+
             bool sampleFog = useFog && effectiveLampShare > 0.005f;
             for (int i = 0; i < nightLights.Count; i++)
             {
                 var nl = nightLights[i];
                 if (nl == null) continue;
+                if (useFrustum && !IsSphereInFrustum(frustumPlanes, nl.transform.position, nightLightCullRadius[i]))
+                {
+                    nl.ApplyNightShare(0f);
+                    continue;
+                }
                 float vis = sampleFog
                     ? FogOfWarView.SampleSmoothVisibility(nightLightSimPos[i])
                     : 1f;
                 nl.ApplyNightShare(effectiveLampShare * vis);
             }
+        }
+
+        static bool IsSphereInFrustum(Plane[] planes, Vector3 center, float radius)
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                if (planes[i].GetDistanceToPoint(center) < -radius)
+                    return false;
+            }
+            return true;
         }
 
         void EnsureRuntimeGlowMaterials()

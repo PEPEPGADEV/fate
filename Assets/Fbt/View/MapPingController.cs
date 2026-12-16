@@ -718,6 +718,7 @@ namespace Fbt.View
             anchor.style.visibility = Visibility.Hidden;
 
             var card = new VisualElement { pickingMode = PickingMode.Ignore };
+            card.usageHints |= UsageHints.DynamicTransform | UsageHints.DynamicColor;
             card.style.alignItems = Align.Center;
             card.style.translate = new Translate(Length.Percent(-50f), Length.Percent(-100f));
 

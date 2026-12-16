@@ -820,8 +820,15 @@ namespace Fbt.Tools
                     if (MapNavGrid.IsInsideDuelArena(cx, cy))
                     {
                         zones[idx] = MapNavGrid.ZoneDuel;
-                        flags[idx] = MapNavGrid.NavWalkable;
-                        count++;
+                        if (MapNavGrid.IsInsideDuelArenaPillar(cx, cy))
+                        {
+                            flags[idx] = MapNavGrid.NavSightBlocked;
+                        }
+                        else
+                        {
+                            flags[idx] = MapNavGrid.NavWalkable;
+                            count++;
+                        }
                         continue;
                     }
                     if (Mathf.Abs(cx - lobby0.X) <= lobbyHalf && Mathf.Abs(cy - lobby0.Y) <= lobbyHalf)

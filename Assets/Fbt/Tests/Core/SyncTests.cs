@@ -1387,5 +1387,254 @@ namespace Fbt.Core.Tests
             sim.Spawn(0, new Vector2(100f, 0f), 1000f, 300f, Loadouts.MetalBat);
             Assert.IsTrue(sim.HasInteractivePropBatter());
         }
+
+        static byte[] WriteStateWithOptions(Simulation sim, bool includeHistory, bool includeDeathRecap, bool includeInterpTrailer)
+        {
+            using var ms = new MemoryStream();
+            using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true))
+                sim.WriteState(w, includeHistory, includeDeathRecap, includeInterpTrailer);
+            return ms.ToArray();
+        }
+
+        [Test]
+        public void LocalHostDirectAlias_ZeroReadState_ReflectsStepsPauseAndResetControl()
+        {
+            TestData.EnsureNpcLoaded();
+            var server = new Simulation();
+            var hostHero = server.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
+            var enemy = server.Spawn(1, new Vector2(400f, 0f), 2000f, 350f, Loadouts.Zenitsu);
+            var client = new ClientPrediction();
+            var queue = new ServerInputQueue();
+
+            client.SyncLocalHost(server, hostHero.Id);
+            Assert.IsTrue(client.IsLocalHost);
+            Assert.AreSame(server, client.World, "Direct host sync must alias authoritative Simulation directly");
+            Assert.AreSame(server, client.RemoteWorld);
+            Assert.AreEqual(0, client.LocalReadCount);
+            Assert.AreEqual(0, client.Remote.WorldReadCount);
+
+            var frame = client.CreateLocalHostFrame(Order.Move(new Vector2(300f, 0f)));
+            queue.Enqueue(frame);
+            queue.ApplyTick(server, hostHero);
+            server.Step();
+            client.SyncLocalHost(server, hostHero.Id);
+
+            Assert.AreEqual(server.Tick, client.World.Tick);
+            Assert.Greater(client.OwnUnit.Position.X, 0f);
+            Assert.AreEqual(0, client.LocalReadCount, "Direct host sync must perform zero ReadState calls");
+            Assert.AreEqual(0, client.Remote.WorldReadCount);
+
+            client.SetPaused(true, 0);
+            Assert.IsTrue(server.Paused);
+            Assert.AreEqual((sbyte)0, client.World.PauseTeam);
+            Assert.IsTrue(client.IsServerSimulationPaused);
+
+            client.SetPaused(false);
+            Assert.IsFalse(server.Paused);
+            Assert.IsFalse(client.IsServerSimulationPaused);
+
+            uint discarded = client.ResetControl(server, enemy.Id);
+            Assert.AreEqual(frame.Seq, discarded);
+            Assert.IsTrue(client.IsLocalHost);
+            Assert.AreSame(server, client.World);
+            Assert.AreEqual(enemy.Id, client.OwnUnitId);
+            Assert.AreEqual(0, client.LocalReadCount);
+        }
+
+        [Test]
+        public void CompactAttackClock_AndDeadTemporarySummons_RoundTripAndShrinkSnapshots()
+        {
+            TestData.EnsureNpcLoaded();
+            var server = new Simulation();
+            var ikki = server.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
+            var enemy = server.Spawn(1, new Vector2(200f, 0f), 2000f, 350f, Loadouts.Billy);
+
+            // Spawn both an untouched default AttackClock projectile and one slowed by IkkiD.
+            var pIdle = server.LaunchProjectile(ikki, ikki.Abilities[0], Vector2.UnitX, 500f, 2000f, 3f, ProjectileParams.Linear(40f, 1));
+            var pSlowed = server.LaunchProjectile(enemy, enemy.Abilities[0], -Vector2.UnitX, 500f, 2000f, 3f, ProjectileParams.Linear(40f, 1));
+            pSlowed.Clock.Multiplier = 1.25f;
+            server.Step();
+            Assert.AreEqual(ikki.Id, pSlowed.Clock.SlowOwnerId, "IkkiD must capture and slow nearby enemy projectile");
+
+            byte[] fullWithClocks = Snapshot(server);
+            var mirrorClocks = new Simulation(isAuthority: false);
+            Restore(mirrorClocks, fullWithClocks);
+            CollectionAssert.AreEqual(fullWithClocks, Snapshot(mirrorClocks), "Compact AttackClock must round-trip bit-exactly (default and slowed)");
+            Assert.AreEqual(pIdle.Clock.Id, mirrorClocks.Projectiles[0].Clock.Id);
+            Assert.AreEqual(1.25f, mirrorClocks.Projectiles[1].Clock.Multiplier, 1e-5f);
+            Assert.AreEqual(ikki.Id, mirrorClocks.Projectiles[1].Clock.SlowOwnerId);
+
+            // Spawn 6 temporary wards/summons and kill them so dead-temporary compaction engages on network snapshots.
+            Assert.IsTrue(ikki.hasAttackClockCaptor);
+            Assert.IsFalse(enemy.hasAttackClockCaptor);
+            var deadIds = new List<int>();
+            for (int i = 0; i < 6; i++)
+            {
+                var wUnit = server.Spawn(0, new Vector2(100f * i, 200f), 100f, 200f);
+                wUnit.Kind = (i & 1) == 0 ? UnitKind.Ward : UnitKind.Summon;
+                wUnit.OwnerUnitId = ikki.Id;
+                deadIds.Add(wUnit.Id);
+            }
+            byte[] aliveNetSnap = WriteStateWithOptions(server, includeHistory: false, includeDeathRecap: false, includeInterpTrailer: false);
+            for (int i = 0; i < deadIds.Count; i++)
+                server.GetUnit(deadIds[i]).Health = 0f;
+            server.Step();
+
+            byte[] deadNetSnap = WriteStateWithOptions(server, includeHistory: false, includeDeathRecap: false, includeInterpTrailer: false);
+            Assert.Less(deadNetSnap.Length, aliveNetSnap.Length - 250,
+                $"6 dead temporary summons/wards must compact significantly (alive={aliveNetSnap.Length} B, dead={deadNetSnap.Length} B)");
+
+            var mirrorNet = new Simulation(isAuthority: false);
+            Restore(mirrorNet, deadNetSnap);
+            byte[] reEncoded = WriteStateWithOptions(mirrorNet, includeHistory: false, includeDeathRecap: false, includeInterpTrailer: false);
+            CollectionAssert.AreEqual(deadNetSnap, reEncoded, "Compact dead temporary summons must round-trip bit-exactly");
+            for (int i = 0; i < deadIds.Count; i++)
+            {
+                var mu = mirrorNet.GetUnit(deadIds[i]);
+                Assert.IsFalse(mu.IsAlive);
+                Assert.AreEqual(server.GetUnit(deadIds[i]).Position, mu.Position);
+            }
+        }
+
+        [Test]
+        public void SnapshotAssembler_TryAdd_ReusesDecompressBuffer_AndSurvivesTransientSegmentOverwrite()
+        {
+            TestData.EnsureNpcLoaded();
+            var sim = new Simulation();
+            var h0 = sim.Spawn(0, new Vector2(-200f, 0f), 2000f, 350f, Loadouts.Ikki);
+            var h1 = sim.Spawn(1, new Vector2(200f, 0f), 2000f, 350f, Loadouts.Billy);
+            sim.SpawnMaster(h0, Loadouts.Kiritsugu);
+            sim.SpawnMaster(h1, Loadouts.Rin);
+
+            var compressor = new SnapshotCompressor();
+            var segs = new List<System.ArraySegment<byte>>(4);
+            var chunkBufs = new List<byte[]>(4);
+            var asm = new SnapshotAssembler();
+
+            byte[] firstBuf0 = null;
+            byte[] firstDecompBuf = null;
+            for (int t = 1; t <= 5; t++)
+            {
+                sim.Apply(h0, Order.Move(new Vector2(-200f + t * 80f, 0f)));
+                sim.Step();
+                byte[] raw = WriteStateWithOptions(sim, includeHistory: false, includeDeathRecap: false, includeInterpTrailer: true);
+
+                // Force multi-chunk compressed reassembly with 200 B chunks.
+                SnapshotChunks.SplitSegments(raw, raw.Length, 200, segs, chunkBufs, compressor);
+                Assert.Greater(segs.Count, 1);
+                if (firstBuf0 == null) firstBuf0 = chunkBufs[0];
+                else Assert.AreSame(firstBuf0, chunkBufs[0], "SplitSegments must reuse fixed-capacity chunk buffers");
+
+                bool done = false;
+                System.ArraySegment<byte> assembled = default;
+                // Deliver out of order and immediately clobber a transient copy to prove Partial copies out of FishNet Reader._buffer.
+                var transient = new byte[256];
+                for (int c = segs.Count - 1; c >= 0; c--)
+                {
+                    var seg = segs[c];
+                    System.Buffer.BlockCopy(seg.Array, seg.Offset, transient, 16, seg.Count);
+                    done = asm.TryAdd(new System.ArraySegment<byte>(transient, 16, seg.Count), (uint)t, out assembled, out bool accepted);
+                    Assert.IsTrue(accepted);
+                    for (int k = 0; k < transient.Length; k++) transient[k] = 0xEE;
+                }
+                Assert.IsTrue(done);
+                Assert.AreEqual(raw.Length, assembled.Count);
+                for (int b = 0; b < raw.Length; b++)
+                    Assert.AreEqual(raw[b], assembled.Array[assembled.Offset + b]);
+
+                if (firstDecompBuf == null) firstDecompBuf = asm.DecompressScratchBuffer;
+                else Assert.AreSame(firstDecompBuf, asm.DecompressScratchBuffer, "SnapshotAssembler.TryAdd must reuse decompressScratch without realloc");
+            }
+        }
+
+        [Test]
+        public void RemoteClient_InterpTrailer_ReadsOncePerSnapshot_AndMatchesLegacyPath()
+        {
+            TestData.EnsureNpcLoaded();
+            var server = new Simulation();
+            var u0 = server.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
+            var u1 = server.Spawn(1, new Vector2(450f, 0f), 2000f, 350f, Loadouts.Billy);
+            server.Apply(u0, Order.Move(new Vector2(600f, 200f)));
+            server.Apply(u1, Order.Cast(0, u0.Position));
+
+            var clientTrailer = new ClientPrediction();
+            var clientLegacy = new ClientPrediction();
+
+            for (int t = 1; t <= 40; t++)
+            {
+                if (t == 15) server.Paused = true;
+                if (t == 18) server.Paused = false;
+                if (!server.Paused && t != 18) server.Step();
+
+                double now = t * (double)Simulation.TickDt;
+                byte[] withTrailer = WriteStateWithOptions(server, includeHistory: false, includeDeathRecap: false, includeInterpTrailer: true);
+                byte[] withoutTrailer = WriteStateWithOptions(server, includeHistory: false, includeDeathRecap: false, includeInterpTrailer: false);
+
+                if (t == 15 || t == 18)
+                {
+                    Assert.IsTrue(clientTrailer.ApplySameTickUpdate(new System.ArraySegment<byte>(withTrailer), u0.Id));
+                    Assert.IsTrue(clientLegacy.ApplySameTickUpdate(withoutTrailer, u0.Id));
+                }
+                else if (!server.Paused)
+                {
+                    Assert.IsTrue(clientTrailer.OnSnapshot(new System.ArraySegment<byte>(withTrailer), 0, u0.Id, now));
+                    Assert.IsTrue(clientLegacy.OnSnapshot(withoutTrailer, 0, u0.Id, now));
+                }
+
+                if (clientTrailer.ShouldAdvanceRemote) clientTrailer.Remote.Advance(now);
+                if (clientLegacy.ShouldAdvanceRemote) clientLegacy.Remote.Advance(now);
+
+                Assert.AreEqual(clientLegacy.IsServerSimulationPaused, clientTrailer.IsServerSimulationPaused);
+                Assert.AreEqual(clientLegacy.ShouldAdvanceRemote, clientTrailer.ShouldAdvanceRemote);
+                Assert.AreEqual(clientLegacy.World.Tick, clientTrailer.World.Tick);
+                if (clientLegacy.Remote.TryGetPosition(u0.Id, out var lp0))
+                {
+                    Assert.IsTrue(clientTrailer.Remote.TryGetPosition(u0.Id, out var tp0));
+                    Assert.AreEqual(lp0.X, tp0.X, 1e-3f);
+                    Assert.AreEqual(lp0.Y, tp0.Y, 1e-3f);
+                }
+                if (clientLegacy.Remote.TryGetHeight(u0.Id, out float lh0))
+                {
+                    Assert.IsTrue(clientTrailer.Remote.TryGetHeight(u0.Id, out float th0));
+                    Assert.AreEqual(lh0, th0, 1e-3f);
+                }
+            }
+
+            Assert.AreEqual(0, clientTrailer.LocalReadCount, "Trailer snapshot path must never run a second ReadState into localWorld");
+            Assert.Greater(clientLegacy.LocalReadCount, 20);
+            Assert.AreEqual(clientLegacy.Remote.WorldReadCount, clientTrailer.Remote.WorldReadCount,
+                "Both paths must load Remote.World the exact same number of times");
+        }
+
+        [Test]
+        public void HeroReadStatePools_BillyQ_BillyW_IkkiT_RoundTripCleanlyAcrossRepeatedReads()
+        {
+            TestData.EnsureNpcLoaded();
+            var server = new Simulation();
+            var ikki = server.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
+            var dummy = server.Spawn(1, new Vector2(200f, 0f), 2000f, 350f, Loadouts.Proto);
+            var billy = server.Spawn(1, new Vector2(600f, 0f), 2000f, 350f, Loadouts.Billy);
+
+            // IkkiT hits nearby dummy (populating pending delayed hits) while Billy outside stun radius fires Q chain + W scatter burst.
+            Assert.IsTrue(server.Apply(ikki, Order.Cast(10, dummy.Position)));
+            Assert.IsTrue(server.Apply(billy, Order.Cast(0, new Vector2(300f, 0f))));
+            var mirror = new Simulation(isAuthority: false);
+            bool sawBillyQState = false, sawBillyWState = false, sawIkkiTState = false;
+
+            for (int t = 0; t < Ticks(2.2); t++)
+            {
+                if (t == Ticks(0.35)) server.Apply(billy, Order.Cast(1, new Vector2(320f, 40f)));
+                server.Step();
+                if (BillyQ.Of(billy).HasSnapshotState) sawBillyQState = true;
+                if (BillyW.Of(billy).HasSnapshotState) sawBillyWState = true;
+                if (IkkiT.Of(ikki).HasSnapshotState) sawIkkiTState = true;
+                byte[] snap = Snapshot(server);
+                Restore(mirror, snap);
+                CollectionAssert.AreEqual(snap, Snapshot(mirror), $"Pooled ReadState diverged at tick {server.Tick}");
+            }
+            Assert.IsTrue(sawBillyQState, "Test must exercise BillyQ pooled chain state");
+            Assert.IsTrue(sawBillyWState, "Test must exercise BillyW pooled primary/burst state");
+            Assert.IsTrue(sawIkkiTState, "Test must exercise IkkiT pooled pending-hit state");
+        }
     }
 }

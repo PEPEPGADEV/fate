@@ -7,6 +7,132 @@ namespace Fbt.View
         static PatchVersion[] BuildArchivedVersions() => new[]
         {
             new PatchVersion(
+                "0.6.9",
+                "2026-12-15",
+                "Баланс Рикардо, Веспы, Хэя, Sentry Ward и лавки Свина в Дуэли 1×1",
+                new[]
+                {
+                    new PatchGroup(
+                        "Рикардо",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/ricardo_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Уличная серия (Q): перезарядка увеличена с 7,5 до 10,5 с.",
+                                "Hud/ricardo_q"),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Брутальный натиск (W): перезарядка увеличена с 11 до 14 с.",
+                                "Hud/ricardo_w"),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Watch Your Back (E): перезарядка увеличена с 11 до 14 с (рывок в точку от таланта «Brush it Off» по-прежнему 8 с).",
+                                "Hud/ricardo_e"),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Стойка Среднего (F): перезарядка увеличена с 18 до 30 с; барьер от недостающего здоровья теперь выдаётся только при срабатывании контратаки, а не при входе в стойку; урон контратаки снижен на 25% — при 0–4 зарядах с 1,04 до 0,78 × СИЛ, а бесплатная Watch Your Back (E) при 5–9 зарядах наносит 75% урона.",
+                                "Hud/ricardo_g"),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Небесное взыскание (R): перезарядка увеличена с 22 до 30 с (при промахе по-прежнему 8 с).",
+                                "Hud/ricardo_r"),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "My Hair Coupons (T): убрана стойкость к оглушению во время подготовки (круговой щит по-прежнему LVL 1 / LVL 2 при 10 зарядах); урон по площади снижен с 3,31 до 2,12 × СИЛ, бонус по отмеченной цели или при 10 зарядах — с +1,15 до +0,72 × СИЛ (итого 2,84 вместо 4,46 × СИЛ).",
+                                "Hud/ricardo_t"),
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Жёлтый талант «Brush it Off»: восстановление здоровья теперь работает постоянно при любом уровне здоровья, но снижено с 2,5% (выше 75% здоровья) до 0,5% макс. здоровья в секунду.",
+                                "Hud/ricardo_e"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Ricardo }),
+                    new PatchGroup(
+                        "Веспа Крабро",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/vespa_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Красный талант «Gungnir mastery» (R): убрано самонаведение броска R по врагу (остался пробивающий бросок по прямой на 1500 с втыканием в землю); базовая перезарядка R увеличена с 16 до 20 с, минимальная — с 12 до 15 с.",
+                                "Hud/vespa_t"),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Жёлтый талант «Waspsting» (Tremor - Reverb): ослабление характеристик при взрыве Тремора больше не складывается в несколько независимых копий — повторный взрыв обновляет длительность и сохраняет наибольшее снижение.",
+                                "Hud/vespa_tremor_reverb"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Vespa }),
+                    new PatchGroup(
+                        "Хэй",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/hei_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Рывок троса (Q2): убран боевой уровень (LVL) — рекаст Q2 теперь без LVL.",
+                                "Hud/hei_q2"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Hei }),
+                    new PatchGroup(
+                        "Предметы",
+                        "МАГАЗИН",
+                        "cat-item",
+                        "Hud/item_ward_sentry",
+                        isPortrait: false,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Sentry Ward: цена снижена с 1 500 до 750 зол., а восстановление запаса в лавке ускорено вдвое — с 60 до 30 с (+1 вард каждые 30 с; Observer Ward без изменений — 60 с).",
+                                "Hud/item_ward_sentry",
+                                affectedItems: new[] { ItemId.WardSentry }),
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Даст прозрения: цена снижена на 50% — с 1 000 до 500 зол.",
+                                "Hud/item_dust_of_appearance",
+                                affectedItems: new[] { ItemId.DustOfAppearance }),
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Каварими: дальность случайного переноса увеличена с 250–550 до 600–900 (с подбором свободного направления от стен), добавлена базовая невидимость на 1,5 с при срабатывании; исправлен сброс отбрасывания при телепорте, дым больше не срабатывает при заблокированном телепорте, добавлены звук и кольцо активации талисманов реакции.",
+                                "Hud/item_kawarimi",
+                                affectedItems: new[] { ItemId.Kawarimi }),
+                        }),
+                    new PatchGroup(
+                        "Дуэль 1×1 · Лавка Свина",
+                        "СИСТЕМА",
+                        "cat-system",
+                        "Hud/duel_squash_rain",
+                        isPortrait: false,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Мотивация коня и Конь-дизреспект: цена снижена с 10 000 до 5 000 зол.",
+                                "wc3/bq-8"),
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Кабачковый дождь: цена снижена с 20 000 до 10 000 зол., а плотность дождя увеличена вдвое — падает в 2 раза больше кабачков (интервал спавна сокращён с 0,48 до 0,24 с).",
+                                "Hud/duel_squash_rain"),
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Кабачковая братва: цена снижена с 20 000 до 10 000 зол.",
+                                "Hud/duel_squash_squad"),
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Специально обученный ассасин: полноэкранное появление лица ассасина при ударе теперь показывается только его жертве.",
+                                "Hud/duel_assassin_flash"),
+                        }),
+                }),
+            new PatchVersion(
                 "0.6.8",
                 "2026-12-15",
                 "Хэй R в невидимости, сетевое исправление брифинга 8/16 раундов и миникарты",

@@ -156,7 +156,15 @@ namespace Fbt.View
             cmd.SetGlobalFloat(IdVfxMetersPerUnit, g.MetersPerUnit);
             cmd.SetGlobalFloat(IdVfxScreenSpace, 0f);
             cmd.SetGlobalFloat(IdSheetCacheHeight, g.SheetCacheHeight);
-            if (g.Wc3Buffer != null) cmd.SetGlobalBuffer(IdWc3Vertices, g.Wc3Buffer);
+            if (g.CardBuffer != null) cmd.SetGlobalBuffer(IdCardRecords, g.CardBuffer);
+            if (g.TrailBuffer != null) cmd.SetGlobalBuffer(IdTrailRecords, g.TrailBuffer);
+            if (g.RopeBuffer != null) cmd.SetGlobalBuffer(IdRopeRecords, g.RopeBuffer);
+            if (g.Wc3Buffer != null)
+            {
+                cmd.SetGlobalBuffer(IdWc3Vertices, g.Wc3Buffer);
+                cmd.SetGlobalFloat(IdWc3VertexStride, 0f);
+            }
+            if (g.DecalBuffer != null) cmd.SetGlobalBuffer(IdRecords, g.DecalBuffer);
         }
 
         /// <summary>
@@ -274,9 +282,10 @@ namespace Fbt.View
                     int slotIdx = mdxSlotCount++;
                     while (mdxFillSlots.Count <= slotIdx) mdxFillSlots.Add(new MdxFillSlot());
                     int pCount = ve.Mdx.LiveParticleCount;
-                    int weight = pCount + ve.Mdx.Definition.GeosetCount * 16;
+                    int geoVerts = ve.Mdx.Definition.TotalGeosetVertices;
+                    int weight = pCount + Math.Max(geoVerts >> 2, ve.Mdx.Definition.GeosetCount * 16);
                     totalParticles += weight;
-                    bool heavy = pCount >= 128 || ve.Mdx.Definition.GeosetCount >= 4;
+                    bool heavy = pCount >= 128 || geoVerts >= 256 || ve.Mdx.Definition.GeosetCount >= 4;
                     if (heavy) heavyFillNodes++;
                     fillNodes.Add(new FillNode { EffectIndex = e, Mdx = ve.Mdx, MdxSlot = slotIdx, Alpha = va, Heavy = heavy });
                 }
@@ -295,6 +304,7 @@ namespace Fbt.View
             }
 
             activeBatchMap.Clear();
+            ClearWc3Batches();
             sharedRopeStarts.Clear();
             for (int i = 0; i < activeBatches.Count; i++)
             {
@@ -305,7 +315,6 @@ namespace Fbt.View
             activeBatches.Clear();
             unbatchedDraws.Clear();
 
-            int usedWorkers = 0;
             if (fillNodes.Count > 0)
             {
                 while (workerFills.Count < MaxWorkerSlots) workerFills.Add(new WorkerFill());
@@ -315,9 +324,9 @@ namespace Fbt.View
                 currentMaxRopeSubdivisions = (ropeRendererCount >= 48 || ropeParticleCount >= 1600) ? 1
                     : (ropeRendererCount >= 24 || ropeParticleCount >= 600) ? 2
                     : ropeParticleCount >= 256 ? 4 : 0;
-                bool parallelFill = bgWorkerCount >= 0 && fillNodes.Count >= 2
-                    && (heavyFillNodes >= 2 || ropeNodeCount >= 4 || totalParticles >= 256 || fillNodes.Count >= 12 || mdxSlotCount >= 2);
-                usedWorkers = parallelFill ? MaxWorkerSlots : 1;
+                bool parallelFill = MaxWorkerSlots > 1 && fillNodes.Count >= 2
+                    && (heavyFillNodes >= 2 || ropeNodeCount >= 4 || totalParticles >= 384 || fillNodes.Count >= 16);
+                int usedWorkers = parallelFill ? MaxWorkerSlots : 1;
                 for (int w = 0; w < usedWorkers; w++) workerFills[w].Clear();
                 if (parallelFill)
                 {
@@ -333,7 +342,8 @@ namespace Fbt.View
                     {
                         for (int n = 0; n < fillNodes.Count; n++) fillOrder.Add(n);
                     }
-                    RunParallel(ParallelJob.Fill, fillNodes.Count, heavyFillNodes > 0 || fillNodes.Count < 64 ? 1 : 4);
+                    int maxWorkers = Mathf.Clamp(Mathf.Max(heavyFillNodes + 1, totalParticles / 256 + 1), 2, MaxWorkerSlots);
+                    RunParallel(ParallelJob.Fill, fillNodes.Count, heavyFillNodes > 0 || fillNodes.Count < 64 ? 1 : 4, maxWorkers);
                 }
                 else
                 {
@@ -367,7 +377,8 @@ namespace Fbt.View
                     {
                         int n = nodeCursor++;
                         var slot = mdxFillSlots[fillNodes[n].MdxSlot];
-                        EmitSortedWc3Draws(batch, workerFills[slot.Worker].Wc3Vertices.Items, slot.Draws, visEffect.Mdx.HueShift);
+                        EmitSortedWc3Draws(batch, visEffect.Mdx.Definition, workerFills[slot.Worker].Wc3Vertices.Items, slot.Draws,
+                            visEffect.Mdx.HueShift, allowSoftFade: true, deferWorker: visEffect.DisableDepthTest ? -1 : slot.Worker);
                     }
                     continue;
                 }
@@ -437,9 +448,10 @@ namespace Fbt.View
                 }
             }
 
-            // Phase 2: Emit WC3 blade ribbons + batched commutative ADD/LIGHTEN draws (1 DrawCall per SpriteCard, sorted by material & texture).
+            // Phase 2: Emit WC3 blade ribbons + batched commutative WC3 Additive/AddAlpha + batched SpriteCard ADD/LIGHTEN draws.
             if (wc3RibbonDraws.Count > 0)
-                EmitSortedWc3Draws(batch, bladeRibbonVertices.Items, wc3RibbonDraws, allowSoftFade: false);
+                EmitSortedWc3Draws(batch, null, bladeRibbonVertices.Items, wc3RibbonDraws, allowSoftFade: false);
+            FlushWc3Batches(batch);
             for (int g = 0; g < activeBatches.Count; g++)
             {
                 var group = activeBatches[g];
@@ -524,7 +536,7 @@ namespace Fbt.View
             for (int i = 0; i < batch.Draws.Count; i++)
             {
                 var draw = batch.Draws[i];
-                if (draw.Indexed)
+                if (draw.Indexed && draw.IndexBuffer == null)
                 {
                     int quads = draw.VertexCount / 6;
                     if (quads > maxQuadCount) maxQuadCount = quads;
@@ -779,7 +791,8 @@ namespace Fbt.View
         static bool BindLayers(MaterialPropertyBlock p, SpriteCard card)
         {
             var layers = card.Layers;
-            for (int l = 0; l < TextureLayer.MaxLayers; l++)
+            int limit = card.IsSimpleFastPath ? 1 : TextureLayer.MaxLayers;
+            for (int l = 0; l < limit; l++)
             {
                 Texture t = Texture2D.whiteTexture;
                 if (l < layers.Length)

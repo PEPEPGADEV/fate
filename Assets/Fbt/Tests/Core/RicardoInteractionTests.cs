@@ -583,7 +583,7 @@ namespace Fbt.Core.Tests
                 Assert.AreEqual(remBefore - RicardoTalents.StrictRuleViolationDurationPenalty, stateAfter1.ActiveRemaining, 0.05f);
 
                 // Repeat offense by the same hero does not re-trigger or shave another 2 s.
-                Assert.IsTrue(sim.Apply(enemy, Order.Cast(0, enemy.Position).WithMaster()));
+                Assert.IsTrue(sim.Apply(enemy, Order.Cast(2, Vector2.Zero).WithMaster()));
                 Assert.AreEqual(stateAfter1.ActiveRemaining, GetRuleState(sim, ric).ActiveRemaining, 0.05f);
 
                 sim.Dispel(enemy, strong: true, buffs: true, debuffs: true);
@@ -965,7 +965,7 @@ namespace Fbt.Core.Tests
 
             // Grab victim with R and lift into SkyCarry toward bystander's ground position.
             Assert.IsTrue(sim.Apply(ric, Order.Cast(5, bystander.Position)));
-            Run(sim, 0.20);
+            Run(sim, 0.35);
             Assert.AreEqual(RicardoRStage.SkyCarry, r.Stage);
             Assert.AreEqual(victim.Id, r.VictimId);
             var hold = RicardoGrabHoldModifier.Of(victim, ric);
@@ -1015,7 +1015,7 @@ namespace Fbt.Core.Tests
                 var r = RicardoR.Of(ric);
 
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(5, victim.Position)));
-                Run(sim, 0.20);
+                Run(sim, 0.35);
                 Assert.AreEqual(RicardoRStage.SkyCarry, r.Stage);
                 Assert.IsFalse(ric.IsComboProtected, "Ricardo must NOT be invulnerable during R SkyCarry.");
                 Assert.IsFalse(ric.IsProtected, "Ricardo must NOT have ProtectionModifier during R SkyCarry.");
@@ -1058,7 +1058,7 @@ namespace Fbt.Core.Tests
                 var r = RicardoR.Of(ric);
 
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(5, victim.Position)));
-                Run(sim, 0.20);
+                Run(sim, 0.35);
                 Assert.AreEqual(RicardoRStage.SkyCarry, r.Stage);
 
                 var pierced = sim.ResolveDefense(ric, 3, new Vector2(0f, 1f), enemy.Position, canParry: false, out _,
@@ -1077,7 +1077,7 @@ namespace Fbt.Core.Tests
                 Assert.IsTrue(sim.TryAddItem(enemy, ItemId.PigBrick));
 
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(5, victim.Position)));
-                Run(sim, 0.20);
+                Run(sim, 0.35);
                 Assert.AreEqual(RicardoRStage.SkyCarry, r.Stage);
 
                 float victimHpBefore = victim.Health;
@@ -1096,7 +1096,7 @@ namespace Fbt.Core.Tests
                 var r = RicardoR.Of(ric);
 
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(5, victim.Position)));
-                Run(sim, 0.20);
+                Run(sim, 0.35);
                 Assert.AreEqual(RicardoRStage.SkyCarry, r.Stage);
 
                 var def = sim.ResolveDefense(ric, 3, new Vector2(-1f, 0f), billy.Position, canParry: false, out _,
@@ -1114,7 +1114,7 @@ namespace Fbt.Core.Tests
                 var r = RicardoR.Of(ric);
 
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(5, victim.Position)));
-                Run(sim, 0.20);
+                Run(sim, 0.35);
                 Assert.AreEqual(RicardoRStage.SkyCarry, r.Stage);
 
                 var def = sim.ResolveDefense(ric, 2, new Vector2(0f, 1f), enemy.Position, canParry: false, out _,
@@ -1132,7 +1132,7 @@ namespace Fbt.Core.Tests
                 var r = RicardoR.Of(ric);
 
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(5, victim.Position)));
-                Run(sim, 0.20);
+                Run(sim, 0.35);
                 Assert.AreEqual(RicardoRStage.SkyCarry, r.Stage);
 
                 float victimHpBefore = victim.Health;
@@ -1278,8 +1278,7 @@ namespace Fbt.Core.Tests
             var enemy = SpawnIkki(sim, new Vector2(300f, 0f), team: 1);
 
             Assert.AreEqual(14.0f, RicardoE.Of(ric).Cooldown, 0.01f);
-            Assert.AreEqual(30.0f, RicardoR.Of(ric).Cooldown, 0.01f);
-            Assert.AreEqual(8.0f, RicardoR.Of(ric).MissCooldown, 0.01f);
+            Assert.AreEqual(25.0f, RicardoR.Of(ric).Cooldown, 0.01f);
 
             // Dead Ricardo without StrictRules talent still cannot queue a next-round rule.
             sim.ApplyDamage(enemy, ric, 99999f, isDirect: true);

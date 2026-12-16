@@ -606,7 +606,7 @@ namespace Fbt.Core.Tests
             enemy = SpawnTarget(1, 800f, 0f, hp: 2000f, mr: 0.25f);
             var dummyCharger = SpawnTarget(1, -2000f, 0f, hp: 5000f, mr: 0f);
             v.TalentMask = (ushort)((1 << VespaTalents.Waspsting) | (1 << VespaTalents.MangMastery));
-            sim.ApplyDamage(v, dummyCharger, 1000f); // Activate Shin + 1 Mang (+10 AGI -> 80 AGI)
+            sim.ApplyDamage(v, dummyCharger, 1500f); // Activate Shin + 1 Mang (+10 AGI -> 80 AGI)
             Assert.AreEqual(VespaShinPhase.ShinActive, VespaD.Of(v).ShinPhase);
             Assert.AreEqual(80f, v.Agility, 1e-3f);
 

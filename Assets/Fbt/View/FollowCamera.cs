@@ -52,6 +52,8 @@ namespace Fbt.View
         bool hasInitializedFocus;
         bool panDrag;
         byte lastOwnZone = Fbt.Core.MapNavGrid.ZoneOutside;
+        int lastOwnSnowSlot = -1;
+        int lastOwnUnitId = -1;
         Fbt.Core.DuelPhase lastDuelPhase = Fbt.Core.DuelPhase.Inactive;
         bool lastOwnIntruding;
         internal const int MinDistancePercent = GameSettings.MinCameraDistance;
@@ -62,6 +64,8 @@ namespace Fbt.View
         {
             focusPosition = worldPos;
             hasInitializedFocus = true;
+            if (MapWorld.Current != null)
+                MapWorld.Current.ShowZoneForWorld(worldPos);
         }
 
         internal int DistancePercent
@@ -163,6 +167,8 @@ namespace Fbt.View
                 hasSmoothedFocus = false;
                 hasInitializedFocus = false;
                 lastOwnZone = Fbt.Core.MapNavGrid.ZoneOutside;
+                lastOwnSnowSlot = -1;
+                lastOwnUnitId = -1;
                 lastDuelPhase = Fbt.Core.DuelPhase.Inactive;
                 velocity = Vector3.zero;
                 zoomVelocity = 0f;
@@ -195,6 +201,8 @@ namespace Fbt.View
             {
                 hasInitializedFocus = false;
                 lastOwnZone = Fbt.Core.MapNavGrid.ZoneOutside;
+                lastOwnSnowSlot = -1;
+                lastOwnUnitId = -1;
                 lastDuelPhase = Fbt.Core.DuelPhase.Inactive;
             }
 
@@ -392,20 +400,32 @@ namespace Fbt.View
             {
                 var ownSim = WorldScale.ToSim(own.position);
                 byte curZone = MapWorld.Current.Nav.ZoneId(ownSim.X, ownSim.Y);
+                int curSnowSlot = curZone == Fbt.Core.MapNavGrid.ZoneSnow
+                    ? Fbt.Core.MapNavGrid.SnowArenaSlotOf(ownSim.X, ownSim.Y)
+                    : -1;
+                int curOwnId = ownCoreUnit?.Id ?? -1;
                 if (curZone != Fbt.Core.MapNavGrid.ZoneOutside)
                 {
-                    if (lastOwnZone != Fbt.Core.MapNavGrid.ZoneOutside && curZone != lastOwnZone)
+                    bool zoneChanged = lastOwnZone != Fbt.Core.MapNavGrid.ZoneOutside && curZone != lastOwnZone;
+                    bool snowSlotChanged = curZone == Fbt.Core.MapNavGrid.ZoneSnow
+                        && lastOwnSnowSlot >= 0 && curSnowSlot >= 0 && curSnowSlot != lastOwnSnowSlot;
+                    bool heroSwitched = lastOwnUnitId >= 0 && curOwnId >= 0 && curOwnId != lastOwnUnitId;
+                    if (zoneChanged || snowSlotChanged || heroSwitched)
                     {
-                        MapWorld.Current.ShowZone(MapWorld.ZoneNameForId(curZone));
+                        MapWorld.Current.ShowZone(MapWorld.ZoneNameForId(curZone), curSnowSlot > 0 ? curSnowSlot : 0);
                         focusPosition = focusTarget != null ? focusTarget.position : own.position;
                         snapInitial = true;
                     }
                     lastOwnZone = curZone;
+                    lastOwnSnowSlot = curSnowSlot;
+                    lastOwnUnitId = curOwnId;
                 }
             }
             else if (own == null)
             {
                 lastOwnZone = Fbt.Core.MapNavGrid.ZoneOutside;
+                lastOwnSnowSlot = -1;
+                lastOwnUnitId = -1;
             }
 
             float camDt = Time.unscaledDeltaTime;
@@ -562,6 +582,8 @@ namespace Fbt.View
                     }
                     if (zone == MapWorld.DuelZone)
                         walk = MapWorld.DuelArenaOnlyCamera ? MapWorld.DuelArenaOnlyWalkBounds : MapWorld.DuelZoneWalkBounds;
+                    else if (zone == MapWorld.SnowZone)
+                        walk = MapWorld.SnowZoneWalkBoundsOf(MapWorld.Current.ShownSnowSlot);
                     if (walk.width > 0f && walk.height > 0f)
                     {
                         float halfW = walk.width * 0.5f * WorldScale.MetersPerUnit;
@@ -603,6 +625,8 @@ namespace Fbt.View
                 cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, normalFov, 1f - Mathf.Exp(-5.5f * camDt));
             if (MapWorld.Current != null)
             {
+                if (follow || snapInitial || justExitedSideReveal)
+                    MapWorld.Current.ShowZoneForWorld(focusPosition);
                 focusPosition = MapWorld.Current.ClampFocus(focusPosition);
             }
             else if (curDuelPhase != Fbt.Core.DuelPhase.Inactive)

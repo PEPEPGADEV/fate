@@ -105,6 +105,8 @@ namespace Fbt.Tools
             Action<Mesh> registerMesh = m =>
             {
                 AssetDatabase.AddObjectToAsset(m, OptMeshesPath);
+                if (IsPureGpuOptMesh(m.name))
+                    MarkMeshNonReadableAsset(m);
                 totalOptMeshes++;
             };
 
@@ -120,7 +122,7 @@ namespace Fbt.Tools
                 $"{LayerPrefabDir}/River.prefab", bindings, glowMap, paletteMat, paletteTwoSidedMat, registerMesh,
                 ref mergedBuildings, ref savedSubmeshes, ref megaChunks, ref shadowProxyChunks, ref shadowSavedSubmeshes);
 
-            treeChunks += OptimizeArenaTreesPrefab($"{LayerPrefabDir}/Trees.prefab", bindings, barkChunkMat, leafChunkMats, registerMesh);
+            treeChunks += OptimizeArenaTreesPrefab($"{LayerPrefabDir}/Trees.prefab", bindings, barkChunkMat, leafChunkMats, paletteMat, registerMesh, ref shadowProxyChunks);
             treeChunks += OptimizeOutskirtsPortPrefab(
                 $"{LayerPrefabDir}/OutskirtsPort.prefab", bindings, glowMap, paletteMat, paletteTwoSidedMat, barkChunkMat, leafChunkMats, registerMesh,
                 ref mergedBuildings, ref savedSubmeshes, ref shadowProxyChunks, ref shadowSavedSubmeshes);
@@ -632,6 +634,25 @@ namespace Fbt.Tools
             else
             {
                 pal2 = Vector4.zero;
+            }
+        }
+
+        static bool IsPureGpuOptMesh(string meshName) =>
+            !string.IsNullOrEmpty(meshName)
+            && (meshName.StartsWith("ArenaTrees_", StringComparison.Ordinal)
+                || meshName.StartsWith("OutskirtsTrees_", StringComparison.Ordinal)
+                || meshName.StartsWith("PortInst_", StringComparison.Ordinal)
+                || meshName.Contains("_ShadowProxy_"));
+
+        static void MarkMeshNonReadableAsset(Mesh mesh)
+        {
+            if (mesh == null) return;
+            var so = new SerializedObject(mesh);
+            var prop = so.FindProperty("m_IsReadable");
+            if (prop != null && prop.boolValue)
+            {
+                prop.boolValue = false;
+                so.ApplyModifiedPropertiesWithoutUndo();
             }
         }
 

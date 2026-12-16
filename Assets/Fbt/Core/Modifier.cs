@@ -319,6 +319,7 @@ namespace Fbt.Core
         public override bool Silences => true;
         public override bool Disarms => true;
         public override bool DisablesPassives => true;
+        public override bool RemovedOnMasterReturn => true;
 
         public static KiritsuguBulletModifier Of(Unit unit)
         {

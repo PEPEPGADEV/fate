@@ -1082,9 +1082,10 @@ namespace Fbt.Core.Tests
             var rBase = HeiR.Of(heiBase);
             Assert.AreEqual(1.0f, rBase.CastTimeFor(heiBase), 1e-4f);
             Assert.IsFalse(rBase.IgnoresStunDuringCast(heiBase));
-            Assert.IsFalse(rBase.AllowsOptionalUnitTarget(heiBase));
+            Assert.IsFalse(rBase.RequiresUnitTargetFor(heiBase));
+            Assert.IsFalse(rBase.AllowsSelfTarget(heiBase));
 
-            // 2) Red 1 AoE R: 0.8 s cast, anti-stun during cast, 30% faster storm, 36 s CD.
+            // 2) Red 1 R: strictly unit-targeted (self-cast runs the 0.8 s anti-stun 30%-faster AoE storm with 23 s CD).
             var sim = new Simulation(isAuthority: true);
             var hei = sim.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Hei);
             var foe = sim.Spawn(1, new Vector2(200f, 0f), 2000f, 300f, Loadouts.Proto);
@@ -1093,10 +1094,15 @@ namespace Fbt.Core.Tests
             var r = HeiR.Of(hei);
             Assert.AreEqual(0.8f, r.CastTimeFor(hei), 1e-4f, "Red 1 R must reduce cast time to 0.8 s");
             Assert.IsTrue(r.IgnoresStunDuringCast(hei), "Red 1 R must grant anti-stun during cast");
-            Assert.IsTrue(r.AllowsOptionalUnitTarget(hei));
+            Assert.IsTrue(r.RequiresUnitTargetFor(hei));
+            Assert.IsTrue(r.AllowsSelfTarget(hei));
+            Assert.IsFalse(r.AllowsOptionalUnitTarget(hei));
             Assert.IsTrue(r.AimOnHudClickFor(hei));
 
-            Assert.IsTrue(sim.Apply(hei, Order.Cast(5, Vector2.Zero)));
+            Assert.IsFalse(sim.Apply(hei, Order.Cast(5, Vector2.Zero)),
+                "Red 1 R must reject untargeted ground casts");
+            Assert.IsTrue(sim.Apply(hei, Order.CastOn(5, hei.Id, hei.Position)),
+                "Red 1 R targeted on self must trigger the AoE storm");
             Run(sim, 0.25);
             Assert.AreSame(r, hei.Casting);
             Assert.IsFalse(r.Vanished);

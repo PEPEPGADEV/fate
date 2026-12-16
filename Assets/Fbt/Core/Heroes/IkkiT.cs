@@ -39,7 +39,37 @@ namespace Fbt.Core
         public bool Controls => Stage >= HeavySlashStage.Windup && Stage <= HeavySlashStage.Recovery;
         readonly List<int> firstHitIds = new List<int>(), secondHitIds = new List<int>();
         readonly List<PendingHit> pending = new List<PendingHit>();
+        readonly List<PendingHit> pendingPool = new List<PendingHit>(4);
         sealed class PendingHit { public float Remaining; public readonly List<int> Targets = new List<int>(); }
+
+        PendingHit RentPendingHit()
+        {
+            if (pendingPool.Count > 0)
+            {
+                int last = pendingPool.Count - 1;
+                var h = pendingPool[last];
+                pendingPool.RemoveAt(last);
+                h.Targets.Clear();
+                return h;
+            }
+            return new PendingHit();
+        }
+
+        void ReturnPendingHit(PendingHit h)
+        {
+            if (h == null) return;
+            h.Remaining = 0f;
+            h.Targets.Clear();
+            if (pendingPool.Count < 8)
+                pendingPool.Add(h);
+        }
+
+        void ClearPendingHits()
+        {
+            for (int i = 0; i < pending.Count; i++)
+                ReturnPendingHit(pending[i]);
+            pending.Clear();
+        }
         // Transient only inside the reaction's synchronous CompleteCast callback.
         bool reacting;
         // A reaction can complete preparation immediately, so recast-event deduplication cannot assume its full duration.
@@ -238,7 +268,8 @@ namespace Fbt.Core
             firstHitIds.Clear();
             var parry = IkkiTalents.HasBladeParry(caster) ? ParryKind.Deflect : ParryKind.None;
             sim.ApplyDefense(caster, caster, IkkiCommon.DefenseLevel(caster, CombatLevel, parry), DefenseDuration, DefenseAngle, parry, this);
-            var next = new PendingHit { Remaining = SecondHitDelay };
+            var next = RentPendingHit();
+            next.Remaining = SecondHitDelay;
             float raw = caster.Agility * DamageMultiplier;
             foreach (var target in IkkiCommon.StrikeTargets(sim, caster, HitRadius, HitAngle, false))
             {
@@ -252,6 +283,7 @@ namespace Fbt.Core
                 next.Targets.Add(target.Id);
             }
             if (next.Targets.Count > 0) pending.Add(next);
+            else ReturnPendingHit(next);
         }
 
         internal void StepSecondHits(Simulation sim, Unit caster)
@@ -276,6 +308,7 @@ namespace Fbt.Core
                         IkkiTalents.OnSkillHit(caster, isQ: false);
                     sim.ApplyModifier<StunModifier>(target, caster, SecondStunDuration);
                 }
+                ReturnPendingHit(hit);
             }
         }
 
@@ -298,7 +331,7 @@ namespace Fbt.Core
         internal override void OnRoundReset(Simulation sim, Unit caster)
         {
             Cancel(sim, caster);
-            pending.Clear();
+            ClearPendingHits();
         }
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => Cancel(sim, caster);
         public override int BaseCombatLevel => CombatLevel;
@@ -337,7 +370,7 @@ namespace Fbt.Core
             CursorAim = false;
             Stage = HeavySlashStage.None; StageRemaining = CapturedRecovery = CapturedCharge = 0f;
             CastId = SwingEvent = StrikeEvent = SecondHitEvent = 0;
-            firstHitIds.Clear(); secondHitIds.Clear(); pending.Clear();
+            firstHitIds.Clear(); secondHitIds.Clear(); ClearPendingHits();
         }
 
         internal void Write(BinaryWriter w)
@@ -361,13 +394,28 @@ namespace Fbt.Core
                 || (Stage >= HeavySlashStage.Windup && CapturedRecovery <= 0f)) throw new InvalidDataException("Bad heavy slash sequence.");
             Simulation.ReadTargetIds(r, sim, firstHitIds, errMsg: "Bad heavy slash targets.");
             Simulation.ReadTargetIds(r, sim, secondHitIds, errMsg: "Bad heavy slash targets.");
-            pending.Clear(); int count = r.ReadInt32();
+            int count = r.ReadInt32();
             if (count < 0 || count > 32) throw new InvalidDataException("Bad delayed slash count.");
             for (int i = 0; i < count; i++)
             {
-                var hit = new PendingHit { Remaining = ReadTime(r) };
+                PendingHit hit;
+                if (i < pending.Count)
+                {
+                    hit = pending[i];
+                }
+                else
+                {
+                    hit = RentPendingHit();
+                    pending.Add(hit);
+                }
+                hit.Remaining = ReadTime(r);
                 Simulation.ReadTargetIds(r, sim, hit.Targets, errMsg: "Bad heavy slash targets.");
-                pending.Add(hit);
+            }
+            if (pending.Count > count)
+            {
+                for (int i = count; i < pending.Count; i++)
+                    ReturnPendingHit(pending[i]);
+                pending.RemoveRange(count, pending.Count - count);
             }
         }
 

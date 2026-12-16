@@ -19,11 +19,69 @@ namespace Fbt.View
 
         static readonly int Wc3Stride = Marshal.SizeOf<Wc3Vertex>();
         internal static readonly int IdWc3Vertices = Shader.PropertyToID("_Wc3Vertices");
+        internal static readonly int IdWc3VertexStride = Shader.PropertyToID("_Wc3VertexStride");
         static readonly int IdWc3MainTex = Shader.PropertyToID("_MainTex");
         static readonly int IdWc3WrapMode = Shader.PropertyToID("_WrapMode");
         static readonly int IdWc3HueShift = Shader.PropertyToID("_HueShift");
         static readonly Comparison<(Wc3DrawCommand cmd, int index)> CompareWc3DrawOrder =
             (a, b) => Wc3DrawCommand.CompareSortOrder(in a.cmd, a.index, in b.cmd, b.index);
+
+        struct Wc3BatchKey : IEquatable<Wc3BatchKey>
+        {
+            public Material Material;
+            public MaterialPropertyBlock Block;
+            public GraphicsBuffer IndexBuffer;
+            public byte Kind; // 0 = non-indexed tris, 1 = indexed quads, 2 = indexed geoset
+
+            public bool Equals(Wc3BatchKey other) =>
+                ReferenceEquals(Material, other.Material)
+                && ReferenceEquals(Block, other.Block)
+                && ReferenceEquals(IndexBuffer, other.IndexBuffer)
+                && Kind == other.Kind;
+
+            public override bool Equals(object obj) => obj is Wc3BatchKey other && Equals(other);
+
+            public override int GetHashCode()
+            {
+                int h = Material != null ? Material.GetHashCode() : 0;
+                h = (h * 397) ^ (Block != null ? Block.GetHashCode() : 0);
+                h = (h * 397) ^ (IndexBuffer != null ? IndexBuffer.GetHashCode() : 0);
+                return (h * 397) ^ Kind;
+            }
+        }
+
+        struct Wc3BatchSlice
+        {
+            public byte Worker;
+            public int VertexStart;
+            public int VertexCount;
+        }
+
+        sealed class Wc3BatchGroup
+        {
+            public Material Material;
+            public MaterialPropertyBlock Block;
+            public GraphicsBuffer IndexBuffer;
+            public byte Kind;
+            public int GeosetVertexCount;
+            public int GeosetIndexCount;
+            public int MaterialSortKey;
+            public int TextureSortKey;
+            public readonly List<Wc3BatchSlice> Slices = new List<Wc3BatchSlice>(8);
+        }
+
+        sealed class Wc3BatchGroupComparer : IComparer<Wc3BatchGroup>
+        {
+            public static readonly Wc3BatchGroupComparer Instance = new Wc3BatchGroupComparer();
+
+            public int Compare(Wc3BatchGroup a, Wc3BatchGroup b)
+            {
+                int c = a.MaterialSortKey.CompareTo(b.MaterialSortKey);
+                if (c != 0) return c;
+                c = a.TextureSortKey.CompareTo(b.TextureSortKey);
+                return c != 0 ? c : a.Kind.CompareTo(b.Kind);
+            }
+        }
 
         public sealed partial class Effect
         {
@@ -84,14 +142,32 @@ namespace Fbt.View
         }
 
         readonly Dictionary<MdxDefinition, Stack<MdxInstance>> mdxPool = new Dictionary<MdxDefinition, Stack<MdxInstance>>();
+        readonly Dictionary<MdxDefinition, GraphicsBuffer[]> wc3GeosetIndexBuffers = new Dictionary<MdxDefinition, GraphicsBuffer[]>();
         readonly HashSet<MdxDefinition> precachedMdxDefs = new HashSet<MdxDefinition>();
         readonly Dictionary<(byte, uint), Material> wc3Materials = new Dictionary<(byte, uint), Material>();
+        readonly Dictionary<Wc3BatchKey, Wc3BatchGroup> activeWc3BatchMap = new Dictionary<Wc3BatchKey, Wc3BatchGroup>();
+        readonly List<Wc3BatchGroup> activeWc3Batches = new List<Wc3BatchGroup>(32);
+        readonly List<Wc3BatchGroup> wc3BatchGroupPool = new List<Wc3BatchGroup>(32);
         readonly FastList<Wc3Vertex> bladeRibbonVertices = new FastList<Wc3Vertex>();
         readonly List<Wc3DrawCommand> wc3RibbonDraws = new List<Wc3DrawCommand>(8);
         readonly List<(Wc3DrawCommand cmd, int index)> wc3SortedDraws = new List<(Wc3DrawCommand, int)>(16);
         readonly List<(MdxFilterMode FilterMode, MdxShadingFlags Shading)> wc3PrewarmKeys = new List<(MdxFilterMode, MdxShadingFlags)>(16);
         readonly List<(Texture2D, byte, ushort)> wc3PruneKeys = new List<(Texture2D, byte, ushort)>(64);
         readonly List<BladeRibbon> bladeRibbons = new List<BladeRibbon>(4);
+
+        GraphicsBuffer GetOrCreateWc3GeosetIndexBuffer(MdxDefinition def, int geosetIndex)
+        {
+            if (def == null || (uint)geosetIndex >= (uint)def.GeosetCount) return null;
+            if (!wc3GeosetIndexBuffers.TryGetValue(def, out var arr))
+                wc3GeosetIndexBuffers[def] = arr = new GraphicsBuffer[def.GeosetCount];
+            var buf = arr[geosetIndex];
+            if (buf != null) return buf;
+            var indices = def.BuildGeosetIndices(geosetIndex);
+            if (indices == null || indices.Length == 0) return null;
+            buf = new GraphicsBuffer(GraphicsBuffer.Target.Index, indices.Length, 4);
+            buf.SetData(indices);
+            return arr[geosetIndex] = buf;
+        }
 
         void EnsureWc3Shader()
         {
@@ -104,6 +180,14 @@ namespace Fbt.View
 
         void DisposeWc3()
         {
+            foreach (var arr in wc3GeosetIndexBuffers.Values)
+            {
+                if (arr == null) continue;
+                for (int i = 0; i < arr.Length; i++) arr[i]?.Release();
+            }
+            wc3GeosetIndexBuffers.Clear();
+            ClearWc3Batches();
+            wc3BatchGroupPool.Clear();
             foreach (var mat in wc3Materials.Values) DestroySafe(mat);
             wc3Materials.Clear();
             mdxPool.Clear();
@@ -221,6 +305,8 @@ namespace Fbt.View
                         MaterialForWc3(wc3PrewarmKeys[i].FilterMode, wc3PrewarmKeys[i].Shading);
                     wc3PrewarmKeys.Clear();
                 }
+                for (int g = 0; g < def.GeosetCount; g++)
+                    GetOrCreateWc3GeosetIndexBuffer(def, g);
             }
             if (!mdxPool.TryGetValue(def, out var pool)) mdxPool[def] = pool = new Stack<MdxInstance>();
             int target = Mathf.Min(count, MaxPooledPerDef);
@@ -292,7 +378,156 @@ namespace Fbt.View
             wc3PruneKeys.Clear();
         }
 
-        void EmitSortedWc3Draws(CameraBatch batch, Wc3Vertex[] srcVerts, List<Wc3DrawCommand> draws, float hueShift = 0f, bool allowSoftFade = true)
+        static bool IsWc3Phase2Batchable(in Wc3DrawCommand cmd) =>
+            (cmd.FilterMode == MdxFilterMode.Additive || cmd.FilterMode == MdxFilterMode.AddAlpha)
+            && (cmd.Shading & MdxShadingFlags.NoDepthTest) == 0;
+
+        void ClearWc3Batches()
+        {
+            activeWc3BatchMap.Clear();
+            for (int i = 0; i < activeWc3Batches.Count; i++)
+            {
+                var g = activeWc3Batches[i];
+                g.Slices.Clear();
+                g.Material = null;
+                g.Block = null;
+                g.IndexBuffer = null;
+                wc3BatchGroupPool.Add(g);
+            }
+            activeWc3Batches.Clear();
+        }
+
+        void FlushWc3Batches(CameraBatch batch)
+        {
+            if (activeWc3Batches.Count == 0) return;
+            if (activeWc3Batches.Count > 1) activeWc3Batches.Sort(Wc3BatchGroupComparer.Instance);
+            for (int g = 0; g < activeWc3Batches.Count; g++)
+            {
+                var group = activeWc3Batches[g];
+                int sliceCount = group.Slices.Count;
+                if (sliceCount == 0) continue;
+                int globalStart = batch.Wc3Vertices.Count;
+                int totalVerts = 0;
+                for (int s = 0; s < sliceCount; s++)
+                {
+                    var sl = group.Slices[s];
+                    batch.Wc3Vertices.AppendSlice(workerFills[sl.Worker].Wc3Vertices.Items, sl.VertexStart, sl.VertexCount);
+                    totalVerts += sl.VertexCount;
+                }
+                if (group.Kind == 2)
+                {
+                    batch.Draws.Add(new DrawCall
+                    {
+                        Material = group.Material,
+                        Properties = group.Block,
+                        VertexCount = group.GeosetIndexCount,
+                        RecordBase = globalStart,
+                        IndexBuffer = group.IndexBuffer,
+                        InstanceCount = sliceCount,
+                        VertexStride = group.GeosetVertexCount,
+                        Variant = Wc3Variant,
+                        Static = true,
+                        Indexed = true,
+                    });
+                }
+                else if (group.Kind == 1)
+                {
+                    int drawCount = (totalVerts / 4) * 6;
+                    if (drawCount > 0)
+                    {
+                        batch.Draws.Add(new DrawCall
+                        {
+                            Material = group.Material,
+                            Properties = group.Block,
+                            VertexCount = drawCount,
+                            RecordBase = globalStart,
+                            Variant = Wc3Variant,
+                            Static = true,
+                            Indexed = true,
+                        });
+                    }
+                }
+                else if (totalVerts > 0)
+                {
+                    batch.Draws.Add(new DrawCall
+                    {
+                        Material = group.Material,
+                        Properties = group.Block,
+                        VertexCount = totalVerts,
+                        RecordBase = globalStart,
+                        Variant = Wc3Variant,
+                        Static = true,
+                        Indexed = false,
+                    });
+                }
+            }
+        }
+
+        void DeferWc3Command(CameraBatch batch, MdxDefinition def, byte worker, in Wc3DrawCommand cmd, float hueShift, bool allowSoftFade)
+        {
+            if (cmd.VertexCount <= 0) return;
+            GraphicsBuffer geosetIb = null;
+            byte kind;
+            if (cmd.IsIndexedGeoset)
+            {
+                geosetIb = GetOrCreateWc3GeosetIndexBuffer(def, cmd.GeosetIndex);
+                if (geosetIb == null || cmd.IndexCount <= 0) return;
+                kind = 2;
+            }
+            else if (cmd.IsIndexedQuads)
+            {
+                if ((cmd.VertexCount / 4) * 6 <= 0) return;
+                kind = 1;
+            }
+            else
+            {
+                kind = 0;
+            }
+
+            Texture2D tex;
+            if (string.IsNullOrEmpty(cmd.TexturePath))
+            {
+                tex = Texture2D.whiteTexture;
+            }
+            else
+            {
+                tex = VfxLibrary.Wc3Texture(cmd.TexturePath);
+                if (tex == null) return;
+            }
+
+            byte wrapMode = (byte)(cmd.TextureFlags & (MdxTextureFlags.WrapWidth | MdxTextureFlags.WrapHeight));
+            var mat = MaterialForWc3(cmd.FilterMode, cmd.Shading, allowSoftFade);
+            var block = GetOrCreateWc3Block(batch, tex, wrapMode, hueShift);
+            var key = new Wc3BatchKey { Material = mat, Block = block, IndexBuffer = geosetIb, Kind = kind };
+            if (!activeWc3BatchMap.TryGetValue(key, out var group))
+            {
+                if (wc3BatchGroupPool.Count > 0)
+                {
+                    int last = wc3BatchGroupPool.Count - 1;
+                    group = wc3BatchGroupPool[last];
+                    wc3BatchGroupPool.RemoveAt(last);
+                }
+                else
+                {
+                    group = new Wc3BatchGroup();
+                }
+                group.Material = mat;
+                group.Block = block;
+                group.IndexBuffer = geosetIb;
+                group.Kind = kind;
+                group.GeosetVertexCount = cmd.VertexCount;
+                group.GeosetIndexCount = cmd.IndexCount;
+                group.MaterialSortKey = mat != null ? mat.GetInstanceID() : 0;
+                group.TextureSortKey = tex != null ? tex.GetInstanceID() : 0;
+                activeWc3BatchMap[key] = group;
+                activeWc3Batches.Add(group);
+            }
+            group.Slices.Add(new Wc3BatchSlice { Worker = worker, VertexStart = cmd.VertexStart, VertexCount = cmd.VertexCount });
+        }
+
+        void EmitSortedWc3Draws(
+            CameraBatch batch, MdxDefinition def, Wc3Vertex[] srcVerts, List<Wc3DrawCommand> draws,
+            float hueShift = 0f, bool allowSoftFade = true, int deferWorker = -1)
         {
             int cmdCount = draws.Count;
             if (cmdCount == 0) return;
@@ -311,20 +546,50 @@ namespace Fbt.View
                 wc3SortedDraws.Clear();
                 for (int i = 0; i < cmdCount; i++) wc3SortedDraws.Add((draws[i], i));
                 wc3SortedDraws.Sort(CompareWc3DrawOrder);
-                for (int i = 0; i < cmdCount; i++) EmitWc3Command(batch, srcVerts, wc3SortedDraws[i].cmd, hueShift, allowSoftFade);
+                int lastPhase1 = cmdCount - 1;
+                if (deferWorker >= 0)
+                {
+                    // Defer only trailing depth-tested Additive/AddAlpha draws so intra-model ordering before Modulate/AlphaKey/Blend is strictly preserved.
+                    while (lastPhase1 >= 0 && IsWc3Phase2Batchable(wc3SortedDraws[lastPhase1].cmd)) lastPhase1--;
+                }
+                for (int i = 0; i <= lastPhase1; i++)
+                    EmitWc3Command(batch, def, srcVerts, wc3SortedDraws[i].cmd, hueShift, allowSoftFade);
+                for (int i = lastPhase1 + 1; i < cmdCount; i++)
+                    DeferWc3Command(batch, def, (byte)deferWorker, wc3SortedDraws[i].cmd, hueShift, allowSoftFade);
             }
             else
             {
-                for (int i = 0; i < cmdCount; i++) EmitWc3Command(batch, srcVerts, draws[i], hueShift, allowSoftFade);
+                int lastPhase1 = cmdCount - 1;
+                if (deferWorker >= 0)
+                {
+                    while (lastPhase1 >= 0 && IsWc3Phase2Batchable(draws[lastPhase1])) lastPhase1--;
+                }
+                for (int i = 0; i <= lastPhase1; i++)
+                    EmitWc3Command(batch, def, srcVerts, draws[i], hueShift, allowSoftFade);
+                for (int i = lastPhase1 + 1; i < cmdCount; i++)
+                    DeferWc3Command(batch, def, (byte)deferWorker, draws[i], hueShift, allowSoftFade);
             }
         }
 
-        void EmitWc3Command(CameraBatch batch, Wc3Vertex[] srcVerts, in Wc3DrawCommand cmd, float hueShift = 0f, bool allowSoftFade = true)
+        void EmitWc3Command(CameraBatch batch, MdxDefinition def, Wc3Vertex[] srcVerts, in Wc3DrawCommand cmd, float hueShift = 0f, bool allowSoftFade = true)
         {
             if (cmd.VertexCount <= 0) return;
-            bool indexed = cmd.IsIndexedQuads;
-            int drawCount = indexed ? (cmd.VertexCount / 4) * 6 : cmd.VertexCount;
-            if (drawCount <= 0) return;
+            GraphicsBuffer geosetIb = null;
+            bool indexed;
+            int drawCount;
+            if (cmd.IsIndexedGeoset)
+            {
+                geosetIb = GetOrCreateWc3GeosetIndexBuffer(def, cmd.GeosetIndex);
+                if (geosetIb == null || cmd.IndexCount <= 0) return;
+                indexed = true;
+                drawCount = cmd.IndexCount;
+            }
+            else
+            {
+                indexed = cmd.IsIndexedQuads;
+                drawCount = indexed ? (cmd.VertexCount / 4) * 6 : cmd.VertexCount;
+                if (drawCount <= 0) return;
+            }
             Texture2D tex;
             if (string.IsNullOrEmpty(cmd.TexturePath))
             {
@@ -345,14 +610,32 @@ namespace Fbt.View
             {
                 int last = batch.Draws.Count - 1;
                 var prev = batch.Draws[last];
-                int prevVerts = prev.Indexed ? (prev.VertexCount / 6) * 4 : prev.VertexCount;
-                if (prev.Variant == Wc3Variant && prev.Indexed == indexed
-                    && ReferenceEquals(prev.Material, mat) && ReferenceEquals(prev.Properties, block)
-                    && prev.RecordBase + prevVerts == globalStart)
+                if (geosetIb != null)
                 {
-                    prev.VertexCount += drawCount;
-                    batch.Draws[last] = prev;
-                    return;
+                    if (prev.Variant == Wc3Variant && ReferenceEquals(prev.IndexBuffer, geosetIb)
+                        && ReferenceEquals(prev.Material, mat) && ReferenceEquals(prev.Properties, block)
+                        && prev.VertexStride == cmd.VertexCount)
+                    {
+                        int prevInst = prev.InstanceCount > 0 ? prev.InstanceCount : 1;
+                        if (prev.RecordBase + prevInst * prev.VertexStride == globalStart)
+                        {
+                            prev.InstanceCount = prevInst + 1;
+                            batch.Draws[last] = prev;
+                            return;
+                        }
+                    }
+                }
+                else if (prev.IndexBuffer == null)
+                {
+                    int prevVerts = prev.Indexed ? (prev.VertexCount / 6) * 4 : prev.VertexCount;
+                    if (prev.Variant == Wc3Variant && prev.Indexed == indexed
+                        && ReferenceEquals(prev.Material, mat) && ReferenceEquals(prev.Properties, block)
+                        && prev.RecordBase + prevVerts == globalStart)
+                    {
+                        prev.VertexCount += drawCount;
+                        batch.Draws[last] = prev;
+                        return;
+                    }
                 }
             }
             batch.Draws.Add(new DrawCall
@@ -361,6 +644,9 @@ namespace Fbt.View
                 Properties = block,
                 VertexCount = drawCount,
                 RecordBase = globalStart,
+                IndexBuffer = geosetIb,
+                InstanceCount = geosetIb != null ? 1 : 0,
+                VertexStride = geosetIb != null ? cmd.VertexCount : 0,
                 Variant = Wc3Variant,
                 Static = true,
                 Indexed = indexed,

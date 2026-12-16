@@ -45,6 +45,7 @@ namespace Fbt.Core
         DuelSquashRain = 39,
         DuelSquashSquad = 40,
         DuelTomato = 41,
+        DuelBigBob = 42,
     }
 
     public enum ItemCombineFailReason : byte
@@ -166,10 +167,11 @@ namespace Fbt.Core
         public const string KaleidoscopeKey = "item_kaleidoscope";
         public const string SquashKey = "item_squash";
 
-        public const ItemId MaxItemId = ItemId.DuelTomato;
+        public const ItemId MaxItemId = ItemId.DuelBigBob;
 
         public static bool IsDuelExclusiveItem(ItemId id) =>
-            id == ItemId.DuelTagIn || id == ItemId.DuelSquashRain || id == ItemId.DuelSquashSquad || id == ItemId.DuelTomato;
+            id == ItemId.DuelTagIn || id == ItemId.DuelSquashRain || id == ItemId.DuelSquashSquad
+            || id == ItemId.DuelTomato || id == ItemId.DuelBigBob;
 
         public const float MegaShadowGuardCooldown = 25f;
         public const float MegaShadowGuardDefenseDuration = 4f;
@@ -433,6 +435,7 @@ namespace Fbt.Core
             costs[(int)ItemId.DuelSquashRain] = DuelState.SquashRainCost;
             costs[(int)ItemId.DuelSquashSquad] = DuelState.SquashSquadCost;
             costs[(int)ItemId.DuelTomato] = DuelState.TomatoCost;
+            costs[(int)ItemId.DuelBigBob] = DuelState.BigBobCost;
 
             Array.Clear(castRanges, 0, castRanges.Length);
             castRanges[(int)ItemId.PigBrick] = KvFloat(PigBrickKey, "AbilityCastRange", 585f);
@@ -452,9 +455,7 @@ namespace Fbt.Core
             combatLevels[(int)ItemId.PigBrickPoint] = (int)KvFloat(PigBrickPointKey, "CombatLevel", 1f);
             combatLevels[(int)ItemId.GuardCharm] = (int)KvFloat(GuardCharmKey, "CombatLevel", 1f);
             combatLevels[(int)ItemId.FatePig] = (int)KvFloat(FatePigKey, "CombatLevel", 3f);
-            combatLevels[(int)ItemId.Squash] = (int)KvFloat(SquashKey, "CombatLevel", 2f);
             combatLevels[(int)ItemId.MegaPigShroom] = combatLevels[(int)ItemId.FatePig];
-            combatLevels[(int)ItemId.MegaStrashilkaSquash] = combatLevels[(int)ItemId.Squash];
             combatLevels[(int)ItemId.MegaShadowGuard] = combatLevels[(int)ItemId.GuardCharm];
 
             Array.Clear(sellable, 0, sellable.Length);
@@ -511,6 +512,9 @@ namespace Fbt.Core
             sellable[(int)ItemId.DuelTomato] = false;
             droppable[(int)ItemId.DuelTomato] = true;
             shareable[(int)ItemId.DuelTomato] = true;
+            sellable[(int)ItemId.DuelBigBob] = false;
+            droppable[(int)ItemId.DuelBigBob] = true;
+            shareable[(int)ItemId.DuelBigBob] = true;
         }
 
         static void CacheItemFlags(ItemId id, string key, bool defaultDroppable, bool? defaultShareable = null)
@@ -539,6 +543,7 @@ namespace Fbt.Core
             ItemId.DuelTagIn => ItemTargetKind.NoTarget,
             ItemId.DuelSquashRain => ItemTargetKind.NoTarget,
             ItemId.DuelSquashSquad => ItemTargetKind.NoTarget,
+            ItemId.DuelBigBob => ItemTargetKind.NoTarget,
             ItemId.Contract => ItemTargetKind.EnemyHeroPicker,
             ItemId.PigBrickPoint => ItemTargetKind.Point,
             ItemId.VanishStep => ItemTargetKind.Point,
@@ -576,6 +581,7 @@ namespace Fbt.Core
             ItemId.DuelSquashRain => true,
             ItemId.DuelSquashSquad => true,
             ItemId.DuelTomato => true,
+            ItemId.DuelBigBob => true,
             ItemId.Contract => true,
             _ => false,
         };
@@ -849,6 +855,7 @@ namespace Fbt.Core
             ItemId.DuelSquashRain => 1,
             ItemId.DuelSquashSquad => 1,
             ItemId.DuelTomato => DuelState.TomatoCharges,
+            ItemId.DuelBigBob => 1,
             _ => 0,
         };
 

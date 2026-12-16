@@ -162,6 +162,7 @@ namespace Fbt.Core
         public float LingerDuration { get; set; } = 6.0f;
         public float ReturnSpeed { get; set; } = 1800f;
         public float ResummonDelay { get; set; } = 0.22f;
+        public float MaxStunnedLeashHold { get; set; } = 1.5f;
 
         public int StandUnitId { get; internal set; } = -1;
         public float ActiveRemaining { get; internal set; }
@@ -171,6 +172,7 @@ namespace Fbt.Core
         public bool PendingRecallOnHide { get; internal set; }
         public float AnchorOverrideRemaining { get; internal set; }
         public float LeashGraceRemaining { get; internal set; }
+        public float StunnedLeashElapsed { get; internal set; }
         public Vector2 AnchorPosition { get; internal set; }
         public Vector2 AnchorFacing { get; internal set; } = Vector2.UnitX;
         public long SeenOwnerTeleportTick { get; internal set; } = -1;
@@ -189,6 +191,7 @@ namespace Fbt.Core
                 ctrl.LingerDuration = Kv1.Float(values, "stand_linger_duration", 6.0f);
                 ctrl.ReturnSpeed = Kv1.Float(values, "stand_return_speed", 1800f);
                 ctrl.ResummonDelay = Kv1.Float(values, "stand_resummon_delay", 0.22f);
+                ctrl.MaxStunnedLeashHold = Math.Max(0.1f, Kv1.Float(values, "stand_stun_leash_max_delay", 1.5f));
             }
             return ctrl;
         }
@@ -204,6 +207,33 @@ namespace Fbt.Core
 
         public bool IsStandStunned(Simulation sim) =>
             GetActiveStand(sim) is Unit stand && Simulation.IsEffectivelyStunned(stand);
+
+        public bool IsStandBusy(Unit owner, Ability except = null)
+        {
+            if (owner == null) return false;
+            if (owner.Casting != null && owner.Casting != except && owner.Casting.AllowsMovementDuringCastFor(owner))
+                return true;
+            var q = BrunoQ.Of(owner);
+            if (q != null && q != except && q.Phase != BrunoQPhase.None) return true;
+            var r = BrunoR.Of(owner);
+            if (r != null && r != except && r.Phase != BrunoRPhase.None) return true;
+            var t = BrunoT.Of(owner);
+            if (t != null && t != except && t.Phase != BrunoTPhase.None) return true;
+            var arr = BrunoTArrivederci.Of(owner);
+            if (arr != null && arr != except && arr.Phase != BrunoArrivederciPhase.None) return true;
+            var d = BrunoD.Of(owner);
+            if (d != null && d != except
+                && (d.Phase == BrunoZipperPhase.UppercutWindup
+                    || d.Phase == BrunoZipperPhase.GrabWindup
+                    || d.Phase == BrunoZipperPhase.GrabPulling))
+                return true;
+            if (except is not BrunoStandBarrier && BrunoStandBarrier.IsHolding(owner)) return true;
+            if (except is not BrunoCombo && BrunoCombo.Of(owner)?.IsControllingStand == true) return true;
+            return false;
+        }
+
+        public bool CanUseStandSkill(Simulation sim, Unit owner, Ability except = null) =>
+            !IsStandStunned(sim) && !IsStandBusy(owner, except);
 
         public static Vector2 FrontPositionOf(Simulation sim, Unit owner, float forwardDist = DefaultFrontOffset)
         {
@@ -291,6 +321,7 @@ namespace Fbt.Core
             PendingRecallResummon = false;
             PendingRecallOnHide = false;
             ResummonRemaining = 0f;
+            StunnedLeashElapsed = 0f;
             AnchorOverrideRemaining = Math.Max(0f, holdDuration);
             AnchorPosition = clampedPos;
             AnchorFacing = safeFace;
@@ -345,10 +376,11 @@ namespace Fbt.Core
             ResummonRemaining = 0f;
             var stand = GetActiveStand(sim);
             if (stand == null) return;
-            if (Simulation.IsEffectivelyStunned(stand))
+            bool stunned = Simulation.IsEffectivelyStunned(stand);
+            if (stunned || IsStandBusy(owner))
             {
                 PendingRecallOnHide = true;
-                AnchorOverrideRemaining = 0f;
+                if (stunned) AnchorOverrideRemaining = 0f;
                 return;
             }
             DismissStand(sim, owner, emitCue: true);
@@ -373,6 +405,7 @@ namespace Fbt.Core
             Returning = false;
             AnchorOverrideRemaining = 0f;
             LeashGraceRemaining = 0f;
+            StunnedLeashElapsed = 0f;
             PendingRecallOnHide = false;
         }
 
@@ -494,7 +527,11 @@ namespace Fbt.Core
             }
 
             var stand = GetActiveStand(sim);
-            if (stand == null) return;
+            if (stand == null)
+            {
+                StunnedLeashElapsed = 0f;
+                return;
+            }
 
             if (LeashGraceRemaining > 0f)
                 LeashGraceRemaining = Math.Max(0f, LeashGraceRemaining - dt);
@@ -502,7 +539,11 @@ namespace Fbt.Core
             bool standStunned = Simulation.IsEffectivelyStunned(stand);
             if (standStunned)
                 LeashGraceRemaining = 0f;
-            if (owner.IsHiddenFromMap && BrunoD.Of(owner)?.AllowStandWhileOwnerHidden != true)
+
+            float distSq = Vector2.DistanceSquared(owner.Position, stand.Position);
+            bool allowStandWhileHidden = BrunoD.Of(owner)?.AllowStandWhileOwnerHidden == true
+                || (!standStunned && IsStandBusy(owner));
+            if (owner.IsHiddenFromMap && !allowStandWhileHidden)
             {
                 if (!standStunned)
                 {
@@ -512,29 +553,62 @@ namespace Fbt.Core
                 else
                 {
                     PendingRecallOnHide = true;
+                    if (distSq > LeashRange * LeashRange && !stand.IsComboProtected && !stand.IsComboAnchored)
+                    {
+                        StunnedLeashElapsed += dt;
+                        if (StunnedLeashElapsed >= MaxStunnedLeashHold - 1e-4f)
+                        {
+                            PendingRecallResummon = false;
+                            DismissStand(sim, owner, emitCue: true);
+                        }
+                    }
+                    else
+                    {
+                        StunnedLeashElapsed = 0f;
+                    }
                 }
                 return;
             }
 
             bool comboControlling = BrunoCombo.Of(owner)?.IsControllingStand == true;
             bool leashBypassed = comboControlling || (!standStunned && IsLeashBypassed(owner));
-            float distSq = Vector2.DistanceSquared(owner.Position, stand.Position);
             bool leashBroken = !leashBypassed && distSq > LeashRange * LeashRange;
             if (leashBroken)
             {
                 if (standStunned)
                 {
-                    // Stunned beyond 500 u: stays stunned until stun expires, then recalls and resummons in front of Bruno.
+                    // Stunned beyond 500 u: stays stunned until stun expires or max 1.5 s leash cap, then recalls and resummons in front of Bruno.
                     PendingRecallResummon = true;
                     AnchorOverrideRemaining = 0f;
                     Returning = false;
+                    if (BrunoStandCore.Of(stand) is BrunoStandCore leashStunnedCore
+                        && leashStunnedCore.Action != BrunoStandAction.Idle
+                        && !leashStunnedCore.IsComboAction)
+                        leashStunnedCore.SetAction(BrunoStandAction.Idle, 0f, default);
+                    if (!stand.IsComboProtected && !stand.IsComboAnchored)
+                    {
+                        StunnedLeashElapsed += dt;
+                        if (StunnedLeashElapsed >= MaxStunnedLeashHold - 1e-4f)
+                        {
+                            PendingRecallResummon = false;
+                            var recallPos = stand.Position;
+                            DismissStand(sim, owner, emitCue: false);
+                            EmitStandCue(sim, owner, CueRecallAfterStun, recallPos);
+                            ResummonRemaining = ResummonDelay;
+                        }
+                    }
                     return;
                 }
+                StunnedLeashElapsed = 0f;
                 if (stand.Knockback == null && stand.Dash == null)
                 {
                     Returning = true;
                     AnchorOverrideRemaining = 0f;
                 }
+            }
+            else
+            {
+                StunnedLeashElapsed = 0f;
             }
 
             if (standStunned)
@@ -548,7 +622,7 @@ namespace Fbt.Core
                 return;
             }
 
-            if (PendingRecallOnHide)
+            if (PendingRecallOnHide && !allowStandWhileHidden)
             {
                 PendingRecallOnHide = false;
                 if (owner.IsHiddenFromMap)
@@ -675,6 +749,7 @@ namespace Fbt.Core
             Simulation.Face(stand, Simulation.SafeForward(owner), instant: true);
             Returning = false;
             PendingRecallResummon = false;
+            StunnedLeashElapsed = 0f;
             AnchorOverrideRemaining = 0f;
             EmitStandCue(sim, owner, CueTeleportSync, dest);
         }
@@ -695,7 +770,8 @@ namespace Fbt.Core
         internal override bool HasSnapshotState =>
             StandUnitId >= 0 || ActiveRemaining > 0f || Returning || PendingRecallResummon
             || ResummonRemaining > 0f || PendingRecallOnHide || AnchorOverrideRemaining > 0f
-            || LeashGraceRemaining > 0f || SeenOwnerTeleportTick >= 0 || SeenOwnerBlinkTick >= 0;
+            || LeashGraceRemaining > 0f || StunnedLeashElapsed > 0f
+            || SeenOwnerTeleportTick >= 0 || SeenOwnerBlinkTick >= 0;
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -706,6 +782,7 @@ namespace Fbt.Core
             if (PendingRecallResummon) flags |= 1 << 1;
             if (PendingRecallOnHide) flags |= 1 << 2;
             if (LeashGraceRemaining > 0f) flags |= 1 << 3;
+            if (StunnedLeashElapsed > 0f) flags |= 1 << 4;
             w.Write(flags);
             w.Write(ResummonRemaining);
             w.Write(AnchorOverrideRemaining);
@@ -720,6 +797,8 @@ namespace Fbt.Core
             w.Write(SeenOwnerBlinkTick);
             if (LeashGraceRemaining > 0f)
                 w.Write(LeashGraceRemaining);
+            if (StunnedLeashElapsed > 0f)
+                w.Write(StunnedLeashElapsed);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -729,7 +808,7 @@ namespace Fbt.Core
             byte flags = r.ReadByte();
             float resummonRem = r.ReadSingle();
             float anchorRem = r.ReadSingle();
-            if (standId < -1 || standId >= sim.Units.Count || (flags & ~0x0F) != 0
+            if (standId < -1 || standId >= sim.Units.Count || (flags & ~0x1F) != 0
                 || !(activeRem >= 0f) || float.IsInfinity(activeRem)
                 || !(resummonRem >= 0f) || float.IsInfinity(resummonRem)
                 || !(anchorRem >= 0f) || float.IsInfinity(anchorRem))
@@ -752,6 +831,9 @@ namespace Fbt.Core
             float leashGrace = (flags & (1 << 3)) != 0 ? r.ReadSingle() : 0f;
             if (!(leashGrace >= 0f && leashGrace <= 15f))
                 throw new InvalidDataException("Bad BrunoStandController leash grace.");
+            float stunnedLeash = (flags & (1 << 4)) != 0 ? r.ReadSingle() : 0f;
+            if (!(stunnedLeash >= 0f && stunnedLeash <= 15f))
+                throw new InvalidDataException("Bad BrunoStandController stunned leash.");
 
             StandUnitId = standId;
             ActiveRemaining = activeRem;
@@ -765,6 +847,7 @@ namespace Fbt.Core
             SeenOwnerTeleportTick = seenTp;
             SeenOwnerBlinkTick = seenBlink;
             LeashGraceRemaining = leashGrace;
+            StunnedLeashElapsed = stunnedLeash;
         }
 
         internal override void ResetSnapshotState()
@@ -777,6 +860,7 @@ namespace Fbt.Core
             ResummonRemaining = 0f;
             AnchorOverrideRemaining = 0f;
             LeashGraceRemaining = 0f;
+            StunnedLeashElapsed = 0f;
             AnchorPosition = default;
             AnchorFacing = Vector2.UnitX;
             SeenOwnerTeleportTick = -1;

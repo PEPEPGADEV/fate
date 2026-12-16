@@ -116,7 +116,7 @@ namespace Fbt.View
             if (queued != slot.ShownQueued)
             {
                 slot.ShownQueued = queued;
-                string queueText = queued > 1 ? $"ОЧ×{queued}" : queued == 1 ? "ОЧЕР" : "";
+                string queueText = queued > 1 ? FormatQueueCount(queued) : queued == 1 ? "ОЧЕР" : "";
                 slot.ShownQueue = queueText;
                 slot.QueueBadge.text = queueText;
                 SetDisplay(slot.QueueBadge, queued > 0 ? DisplayStyle.Flex : DisplayStyle.None);
@@ -228,11 +228,11 @@ namespace Fbt.View
                 {
                     0 => "в тумане",
                     1 => "нужна рел.",
-                    2 => FormatTenths(comboFloat) + " с",
+                    2 => FormatTenthsSec(comboFloat),
                     3 => "активно",
-                    4 => FormatTenths(comboFloat) + " с",
-                    5 => FormatWholeInt(comboVal) + " с",
-                    6 => FormatTenths(comboFloat) + " с",
+                    4 => FormatTenthsSec(comboFloat),
+                    5 => FormatWholeSec(comboVal),
+                    6 => FormatTenthsSec(comboFloat),
                     7 => "комбо",
                     _ => unavailText,
                 };
@@ -434,9 +434,45 @@ namespace Fbt.View
                 sealEmblem.style.backgroundImage = new StyleBackground(sealTex);
         }
 
+        static readonly string[] QueueCountStrings = { "", "ОЧЕР", "ОЧ×2", "ОЧ×3", "ОЧ×4", "ОЧ×5", "ОЧ×6", "ОЧ×7", "ОЧ×8" };
+        static readonly string[] WholeSecStrings = BuildWholeSecStrings(301);
+        static readonly string[] TenthSecStrings = BuildTenthSecStrings(201);
+
+        static string[] BuildWholeSecStrings(int count)
+        {
+            var arr = new string[count];
+            for (int i = 0; i < count; i++) arr[i] = i + " с";
+            return arr;
+        }
+
+        static string[] BuildTenthSecStrings(int count)
+        {
+            var arr = new string[count];
+            for (int i = 0; i < count; i++) arr[i] = (i * 0.1f).ToString("0.0") + " с";
+            return arr;
+        }
+
+        static string FormatQueueCount(int queued) =>
+            (uint)queued < (uint)QueueCountStrings.Length ? QueueCountStrings[queued] : $"ОЧ×{queued}";
+
+        static string FormatWholeSec(int sec) =>
+            (uint)sec < (uint)WholeSecStrings.Length ? WholeSecStrings[sec] : FormatWholeInt(sec) + " с";
+
+        static string FormatTenthsSec(float value)
+        {
+            int tenths = Mathf.Max(0, Mathf.CeilToInt(value * 10f));
+            return (uint)tenths < (uint)TenthSecStrings.Length ? TenthSecStrings[tenths] : FormatTenths(value) + " с";
+        }
+
         /// <summary>Radial cooldown mask, cast/charge reveal, golden active-window sweep, and sky-blue charge recharge ring.</summary>
         sealed class AbilityProgress : VisualElement
         {
+            static readonly Color CooldownMaskColor = new Color(0.02f, 0.03f, 0.06f, 0.80f);
+            static readonly Color CastMaskColor = new Color(0.18f, 0.88f, 0.42f, 0.42f);
+            static readonly Color ChargeTrackColor = new Color(0.06f, 0.10f, 0.16f, 0.70f);
+            static readonly Color ChargeFillColor = new Color(0.42f, 0.78f, 1.00f, 0.96f);
+            static readonly Color WindowArcColor = new Color(0.96f, 0.79f, 0.36f, 0.95f);
+
             float cooldown, cast = -1f, window = -1f, charge = -1f;
 
             public AbilityProgress()
@@ -465,58 +501,56 @@ namespace Fbt.View
 
             void Draw(MeshGenerationContext context)
             {
+                bool hasCd = cooldown > 0f;
+                bool hasCast = cast >= 0f && cast < 1f;
+                bool hasCharge = charge >= 0f;
+                bool hasWindow = window > 0f;
+                if (!hasCd && !hasCast && !hasCharge && !hasWindow) return;
+
                 var rect = contentRect;
                 if (rect.width <= 0f || rect.height <= 0f) return;
-                var p = context.painter2D;
+
+                var mb = HudMeshBuilder.Scratch;
+                mb.Clear();
+                var center = rect.center;
                 float radius = rect.size.magnitude * 0.52f;
-                if (cooldown > 0f)
-                    FillSector(p, rect.center, radius, -90f + (1f - cooldown) * 360f, 270f, new Color(0.02f, 0.03f, 0.06f, 0.80f));
-                if (cast >= 0f && cast < 1f)
-                    FillSector(p, rect.center, radius, -90f, -90f + cast * 360f, new Color(0.18f, 0.88f, 0.42f, 0.42f));
-                if (charge >= 0f)
+
+                if (hasCd)
+                {
+                    float sweep = cooldown * 360f;
+                    if (sweep >= 0.5f)
+                        mb.AddSector(center, radius, -90f + (1f - cooldown) * 360f, sweep, CooldownMaskColor);
+                }
+                if (hasCast)
+                {
+                    float sweep = cast * 360f;
+                    if (sweep >= 0.5f)
+                        mb.AddSector(center, radius, -90f, sweep, CastMaskColor);
+                }
+                if (hasCharge)
                 {
                     float ringR = Mathf.Min(rect.width, rect.height) * 0.5f - 2f;
-                    p.strokeColor = new Color(0.06f, 0.10f, 0.16f, 0.70f);
-                    p.lineWidth = 3f;
-                    p.BeginPath();
-                    p.Arc(rect.center, ringR, Angle.Degrees(0f), Angle.Degrees(360f));
-                    p.Stroke();
+                    mb.AddRing(center, ringR, 3f, ChargeTrackColor, segments: 32);
                     if (charge > 0.005f)
-                    {
-                        p.strokeColor = new Color(0.42f, 0.78f, 1.00f, 0.96f);
-                        p.lineWidth = 3f;
-                        p.BeginPath();
-                        p.Arc(rect.center, ringR, Angle.Degrees(-90f), Angle.Degrees(-90f + charge * 360f));
-                        p.Stroke();
-                    }
+                        mb.AddArc(center, ringR, 3f, -90f, charge * 360f, ChargeFillColor);
                 }
-                if (window > 0f)
+                if (hasWindow)
                 {
-                    p.strokeColor = new Color(0.96f, 0.79f, 0.36f, 0.95f);
-                    p.lineWidth = 3f;
-                    p.BeginPath();
-                    p.Arc(rect.center, Mathf.Min(rect.width, rect.height) * 0.5f - 2f, Angle.Degrees(-90f), Angle.Degrees(-90f + window * 360f));
-                    p.Stroke();
+                    float ringR = Mathf.Min(rect.width, rect.height) * 0.5f - 2f;
+                    mb.AddArc(center, ringR, 3f, -90f, window * 360f, WindowArcColor);
                 }
-            }
 
-            internal static void FillSector(Painter2D p, Vector2 center, float radius, float start, float end, Color color)
-            {
-                if (Mathf.Abs(end - start) < 0.5f) return;
-                float angle = start * Mathf.Deg2Rad;
-                p.fillColor = color;
-                p.BeginPath();
-                p.MoveTo(center);
-                p.LineTo(center + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radius);
-                p.Arc(center, radius, Angle.Degrees(start), Angle.Degrees(end));
-                p.ClosePath();
-                p.Fill();
+                mb.Flush(context);
             }
         }
 
         /// <summary>Duration ring + dim sector on buff/debuff icons.</summary>
         internal sealed class RadialSweep : VisualElement
         {
+            static readonly Color DimSectorColor = new Color(0.02f, 0.03f, 0.05f, 0.68f);
+            static readonly Color NegativeArcColor = new Color(1f, 0.42f, 0.38f, 0.9f);
+            static readonly Color PositiveArcColor = new Color(1f, 0.9f, 0.55f, 0.9f);
+
             float fraction;
             bool negative;
 
@@ -541,15 +575,20 @@ namespace Fbt.View
                 if (fraction <= 0f) return;
                 var rect = contentRect;
                 if (rect.width <= 0f || rect.height <= 0f) return;
-                var p = context.painter2D;
                 float r = Mathf.Min(rect.width, rect.height) * 0.5f - 2f;
+                if (r <= 0.1f) return;
+
+                var mb = HudMeshBuilder.Scratch;
+                mb.Clear();
+                var center = rect.center;
                 if (fraction < 0.999f)
-                    AbilityProgress.FillSector(p, rect.center, r, -90f + fraction * 360f, 270f, new Color(0.02f, 0.03f, 0.05f, 0.68f));
-                p.strokeColor = negative ? new Color(1f, 0.42f, 0.38f, 0.9f) : new Color(1f, 0.9f, 0.55f, 0.9f);
-                p.lineWidth = 2f;
-                p.BeginPath();
-                p.Arc(rect.center, r, Angle.Degrees(-90f), Angle.Degrees(-90f + fraction * 360f));
-                p.Stroke();
+                {
+                    float dimSweep = (1f - fraction) * 360f;
+                    if (dimSweep >= 0.5f)
+                        mb.AddSector(center, r, -90f + fraction * 360f, dimSweep, DimSectorColor);
+                }
+                mb.AddArc(center, r, 2f, -90f, fraction * 360f, negative ? NegativeArcColor : PositiveArcColor);
+                mb.Flush(context);
             }
         }
 

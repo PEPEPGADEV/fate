@@ -75,10 +75,13 @@ namespace Fbt.Vfx
         public MdxShadingFlags Shading;
         public bool IsEmitter;              // True for PRE2/RIBB draws (never treated as opaque)
         public bool IsIndexedQuads;         // True when vertices hold 4-vertex indexed quads [TL, TR, BL, BR]
+        public int GeosetIndex;             // Geoset index into MdxDefinition.Geosets when IsIndexedGeoset is true
+        public int IndexCount;              // > 0 when vertices hold unique geoset vertices [0..VertexCount-1] drawn via static geoset index buffer
         public int PriorityPlane;
         public int VertexStart;
         public int VertexCount;
 
+        public bool IsIndexedGeoset => IndexCount > 0;
         public bool IsOpaque => !IsEmitter && FilterMode <= MdxFilterMode.Transparent;
 
         public static int CompareSortOrder(in Wc3DrawCommand a, int indexA, in Wc3DrawCommand b, int indexB)
@@ -132,6 +135,7 @@ namespace Fbt.Vfx
         public IReadOnlyList<MdxTexture> Textures { get; }
         public IReadOnlyList<string> UnsupportedChunks { get; }
         public int GeosetCount => Geosets.Length;
+        public int TotalGeosetVertices { get; }
         public int ParticleEmitter2Count => ParticleEmitters2.Length;
         public int RibbonEmitterCount => RibbonEmitters.Length;
 
@@ -141,6 +145,7 @@ namespace Fbt.Vfx
         internal readonly MdxGeosetAnim[] GeosetAnimsByGeoset;
         internal readonly MdxNode[] NodesById;
         internal readonly int[] NodeEvalOrder;
+        internal readonly bool[] NodeBillboardAffected;
         public bool HasBillboardedNodes { get; }
         public readonly bool HasSoftFadeMaterial;
         internal readonly MdxParticleEmitter2[] ParticleEmitters2;
@@ -198,6 +203,47 @@ namespace Fbt.Vfx
             StandSequenceIndex = standSeq;
             DeathSequenceIndex = deathSeq;
             HasSoftFadeMaterial = ComputeHasSoftFadeMaterial(geosets, materials, particleEmitters2, ribbonEmitters);
+            int totalGeoVerts = 0;
+            for (int i = 0; i < geosets.Length; i++) totalGeoVerts += geosets[i].Vertices.Length;
+            TotalGeosetVertices = totalGeoVerts;
+            if (hasBillboardedNodes && nodesById.Length > 0)
+            {
+                const MdxNodeFlags bbMask = MdxNodeFlags.Billboarded | MdxNodeFlags.BillboardedLockX
+                    | MdxNodeFlags.BillboardedLockY | MdxNodeFlags.BillboardedLockZ;
+                var affected = new bool[nodesById.Length];
+                for (int i = 0; i < nodeEvalOrder.Length; i++)
+                {
+                    int id = nodeEvalOrder[i];
+                    var node = nodesById[id];
+                    bool parentBb = (uint)node.ParentId < (uint)affected.Length && affected[node.ParentId];
+                    affected[id] = parentBb || (node.Flags & bbMask) != 0;
+                }
+                NodeBillboardAffected = affected;
+            }
+            else
+            {
+                NodeBillboardAffected = Array.Empty<bool>();
+            }
+        }
+
+        /// <summary>Builds reflected triangle indices (i0, i2, i1) for geoset <paramref name="geosetIndex"/> when indexing reduces vertex count, or null.</summary>
+        public uint[] BuildGeosetIndices(int geosetIndex)
+        {
+            if ((uint)geosetIndex >= (uint)Geosets.Length) return null;
+            var g = Geosets[geosetIndex];
+            int vLen = g.Vertices.Length;
+            int triIndices = (g.Faces.Length / 3) * 3;
+            if (vLen == 0 || triIndices < 3 || vLen >= triIndices) return null;
+            var indices = new uint[triIndices];
+            var faces = g.Faces;
+            for (int f = 0; f < triIndices; f += 3)
+            {
+                uint i0 = faces[f], i1 = faces[f + 2], i2 = faces[f + 1];
+                indices[f] = i0 < (uint)vLen ? i0 : 0u;
+                indices[f + 1] = i1 < (uint)vLen ? i1 : 0u;
+                indices[f + 2] = i2 < (uint)vLen ? i2 : 0u;
+            }
+            return indices;
         }
 
         static bool LayerTriggersSoftFade(MdxFilterMode filterMode, MdxShadingFlags shading) =>

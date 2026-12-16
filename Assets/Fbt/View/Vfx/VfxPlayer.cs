@@ -165,14 +165,6 @@ namespace Fbt.View
             internal GraphicsBuffer Wc3Buffer;
             internal GraphicsBuffer DecalBuffer;
             internal bool HasDepthWrite;
-
-            internal GraphicsBuffer RecordsBuffer(byte variant) => variant switch
-            {
-                1 => CardBuffer,
-                2 => TrailBuffer,
-                4 => DecalBuffer,
-                _ => RopeBuffer,
-            };
         }
 
         /// <summary>One draw of one renderer, issued by the render feature in this order.</summary>
@@ -182,6 +174,9 @@ namespace Fbt.View
             public MaterialPropertyBlock Properties;
             public int VertexCount;
             public int RecordBase;
+            internal GraphicsBuffer IndexBuffer;
+            internal int InstanceCount;
+            internal int VertexStride;
             internal byte Variant;
             internal bool Static;
             internal bool Indexed;
@@ -338,6 +333,9 @@ namespace Fbt.View
         static readonly int IdSheetCache = Shader.PropertyToID("uSheetCache");
         static readonly int IdSheetCacheHeight = Shader.PropertyToID("uSheetCacheHeight");
         internal static readonly int IdRecords = Shader.PropertyToID("_Records");
+        internal static readonly int IdCardRecords = Shader.PropertyToID("_CardRecords");
+        internal static readonly int IdTrailRecords = Shader.PropertyToID("_TrailRecords");
+        internal static readonly int IdRopeRecords = Shader.PropertyToID("_RopeRecords");
         internal static readonly int IdRecordBase = Shader.PropertyToID("_RecordBase");
 
         static readonly int IdGammaCorrectVertexColors = Shader.PropertyToID("uGammaCorrectVertexColors");
@@ -656,7 +654,7 @@ namespace Fbt.View
                 }
                 else if (renderers[i] is RenderDeferredLight)
                 {
-                    lightPlayer?.Prewarm(8);
+                    lightPlayer?.Prewarm(VfxLightPlayer.MaxLights);
                 }
                 else if (renderers[i] is RenderProjected rp)
                 {
@@ -814,6 +812,8 @@ namespace Fbt.View
             Camera mainCam = null;
             bool fetchedMainCam = false;
             Vector3 mainCamPos = default;
+            RenderView mainStepView = default;
+            bool hasMainStepView = false;
 
             for (int e = effects.Count - 1; e >= 0; e--)
             {
@@ -888,6 +888,28 @@ namespace Fbt.View
                 {
                     if (effect.Mdx != null)
                     {
+                        if (effect.Mdx.Definition.HasBillboardedNodes && !effect.Mdx.IsFinished)
+                        {
+                            if (!fetchedMainCam)
+                            {
+#if UNITY_EDITOR
+                                mainCam = EditorOverrideCamera != null ? EditorOverrideCamera : HudChrome.MainCamera;
+#else
+                                mainCam = HudChrome.MainCamera;
+#endif
+                                fetchedMainCam = true;
+                                if (mainCam != null) mainCamPos = mainCam.transform.position;
+                            }
+                            if (mainCam != null)
+                            {
+                                if (!hasMainStepView)
+                                {
+                                    mainStepView = CameraView(mainCam);
+                                    hasMainStepView = true;
+                                }
+                                effect.Mdx.SetCamera(in mainStepView);
+                            }
+                        }
                         parallelStep.Add(effect);
                     }
                     else

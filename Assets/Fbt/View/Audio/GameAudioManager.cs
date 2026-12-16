@@ -488,6 +488,8 @@ namespace Fbt.View
             loadingIds.Add(entry.Id);
             string uri = new Uri(entry.Path).AbsoluteUri;
             using var req = UnityWebRequestMultimedia.GetAudioClip(uri, type);
+            if (req.downloadHandler is DownloadHandlerAudioClip audioHandler)
+                audioHandler.streamAudio = true;
             yield return req.SendWebRequest();
             loadingIds.Remove(entry.Id);
 

@@ -574,6 +574,23 @@ namespace Fbt.View
                     center = bestCenter;
                     return;
                 }
+
+                // Narrow pillar/fence/corner fallback: snap onto the first front obstacle face from street toward surf so the zipper is never buried inside a mesh.
+                var directRay = new Ray(streetBase - baseDir * 0.45f, baseDir);
+                if (MapWorld.Current.TryRayObstacle(directRay, streetBase - baseDir * 0.45f, 3.2f, out var dHit, out var dN))
+                {
+                    Vector3 hN = new Vector3(dN.x, 0f, dN.z);
+                    if (hN.sqrMagnitude > 1e-4f && Mathf.Abs(dN.y) < 0.65f)
+                    {
+                        hN.Normalize();
+                        if (Vector3.Dot(hN, -baseDir) > 0.15f)
+                        {
+                            normal = hN;
+                            center = new Vector3(dHit.x, groundY + 1.12f, dHit.z) + hN * 0.065f;
+                            return;
+                        }
+                    }
+                }
             }
 
             normal = fallbackNrm;
@@ -617,7 +634,113 @@ namespace Fbt.View
             lr.endColor = end;
         }
 
-        static void DrawBrunoCircle(LineRenderer lr, Vector3 center, Vector3 normal, float radius, int segs, float rotAngle, bool sampleVisualGround = false)
+        sealed class BrunoGroundRingCache
+        {
+            const int AngularBins = 32;
+            public bool Valid;
+            MapWorld cachedMapWorld;
+            Vector2 centerXZ;
+            float centerY;
+            float r0, r1, r2;
+            int bandCount;
+            readonly float[] ring0Y = new float[AngularBins];
+            readonly float[] ring1Y = new float[AngularBins];
+            readonly float[] ring2Y = new float[AngularBins];
+
+            public void Invalidate()
+            {
+                Valid = false;
+                cachedMapWorld = null;
+            }
+
+            public void EnsureSampled(Vector3 center, float band0R, float band1R = 0f, float band2R = 0f, float moveEpsilon = 0.02f)
+            {
+                int bands = band2R > 0.01f ? 3 : (band1R > 0.01f ? 2 : 1);
+                var mw = MapWorld.Current;
+                float dx = center.x - centerXZ.x;
+                float dz = center.z - centerXZ.y;
+                if (Valid
+                    && cachedMapWorld == mw
+                    && bandCount == bands
+                    && dx * dx + dz * dz <= moveEpsilon * moveEpsilon
+                    && Mathf.Abs(r0 - band0R) <= 0.02f
+                    && (bands < 2 || Mathf.Abs(r1 - band1R) <= 0.02f)
+                    && (bands < 3 || Mathf.Abs(r2 - band2R) <= 0.02f))
+                {
+                    return;
+                }
+
+                cachedMapWorld = mw;
+                centerXZ = new Vector2(center.x, center.z);
+                r0 = band0R;
+                r1 = band1R;
+                r2 = band2R;
+                bandCount = bands;
+                centerY = BrunoZipperVfx.SampleGroundConformed(center.x, center.z);
+
+                // Matches DrawBrunoCircle ground basis (normal = up): right = (-1,0,0), up = (0,0,1).
+                const float step = Mathf.PI * 2f / AngularBins;
+                for (int i = 0; i < AngularBins; i++)
+                {
+                    float a = i * step;
+                    float xDir = -Mathf.Cos(a);
+                    float zDir = Mathf.Sin(a);
+                    ring0Y[i] = BrunoZipperVfx.SampleGroundConformed(center.x + xDir * band0R, center.z + zDir * band0R);
+                    if (bands >= 2)
+                        ring1Y[i] = BrunoZipperVfx.SampleGroundConformed(center.x + xDir * band1R, center.z + zDir * band1R);
+                    if (bands >= 3)
+                        ring2Y[i] = BrunoZipperVfx.SampleGroundConformed(center.x + xDir * band2R, center.z + zDir * band2R);
+                }
+                Valid = true;
+            }
+
+            public float SamplePolarY(float angle, float radius)
+            {
+                if (!Valid) return centerY;
+                float u = Mathf.Repeat(angle / (Mathf.PI * 2f), 1f);
+                float f = u * AngularBins;
+                int i0 = (int)f;
+                if (i0 >= AngularBins) i0 = 0;
+                int i1 = i0 + 1;
+                if (i1 >= AngularBins) i1 = 0;
+                float frac = f - i0;
+
+                float y0 = Mathf.Lerp(ring0Y[i0], ring0Y[i1], frac);
+                if (bandCount == 1)
+                {
+                    if (radius >= r0 * 0.65f) return y0;
+                    return Mathf.Lerp(centerY, y0, Mathf.Clamp01(radius / Mathf.Max(1e-4f, r0)));
+                }
+
+                if (radius <= r0)
+                    return Mathf.Lerp(centerY, y0, Mathf.Clamp01(radius / Mathf.Max(1e-4f, r0)));
+
+                float y1 = Mathf.Lerp(ring1Y[i0], ring1Y[i1], frac);
+                if (bandCount == 2 || radius <= r1)
+                {
+                    float span01 = Mathf.Max(1e-4f, r1 - r0);
+                    return Mathf.Lerp(y0, y1, Mathf.Clamp01((radius - r0) / span01));
+                }
+
+                float y2 = Mathf.Lerp(ring2Y[i0], ring2Y[i1], frac);
+                float span12 = Mathf.Max(1e-4f, r2 - r1);
+                return Mathf.Lerp(y1, y2, Mathf.Clamp01((radius - r1) / span12));
+            }
+
+            public float SampleWorldXZ(float worldX, float worldZ)
+            {
+                if (!Valid) return BrunoZipperVfx.SampleGroundConformed(worldX, worldZ);
+                float dx = worldX - centerXZ.x;
+                float dz = worldZ - centerXZ.y;
+                float r = Mathf.Sqrt(dx * dx + dz * dz);
+                if (r <= 1e-4f) return centerY;
+                float ang = Mathf.Atan2(dz, -dx);
+                return SamplePolarY(ang, r);
+            }
+        }
+
+        static void DrawBrunoCircle(LineRenderer lr, Vector3 center, Vector3 normal, float radius, int segs, float rotAngle,
+            bool sampleVisualGround = false, BrunoGroundRingCache groundCache = null)
         {
             if (lr == null) return;
             if (lr.positionCount != segs) lr.positionCount = segs;
@@ -625,6 +748,7 @@ namespace Fbt.View
             Vector3 refAxis = Mathf.Abs(n.y) > 0.9f ? Vector3.forward : Vector3.up;
             Vector3 right = Vector3.Cross(refAxis, n).normalized;
             Vector3 up = Vector3.Cross(n, right).normalized;
+            bool useCachedGround = sampleVisualGround && groundCache != null && groundCache.Valid;
             float step = Mathf.PI * 2f / segs;
             for (int i = 0; i < segs; i++)
             {
@@ -632,9 +756,11 @@ namespace Fbt.View
                 Vector3 pt = center + (right * Mathf.Cos(a) + up * Mathf.Sin(a)) * radius;
                 if (n.y > 0.85f)
                 {
-                    pt.y = sampleVisualGround
-                        ? BrunoZipperVfx.SampleGroundConformed(pt.x, pt.z) + 0.08f
-                        : Mathf.Max(WorldScale.GroundY(pt.x, pt.z), center.y - 0.08f) + 0.08f;
+                    pt.y = useCachedGround
+                        ? groundCache.SampleWorldXZ(pt.x, pt.z) + 0.08f
+                        : (sampleVisualGround
+                            ? BrunoZipperVfx.SampleGroundConformed(pt.x, pt.z) + 0.08f
+                            : Mathf.Max(WorldScale.GroundY(pt.x, pt.z), center.y - 0.08f) + 0.08f);
                 }
                 lr.SetPosition(i, pt);
             }
@@ -730,7 +856,9 @@ namespace Fbt.View
             SyncBrunoPortals(bv, drawnWorld, unit, d, sameTeam, viewer);
             bool wActing = bv.SyncBrunoWTrackAndAnims(this, e, unit, hidden, sameTeam, dt);
             bool eActing = bv.SyncBrunoE(this, e, drawnWorld, unit, hidden, dt);
-            bool rActing = bv.SyncBrunoRAnims(this, e, unit, hidden, dt);
+            bool rAllowBodyPose = !wActing && !eActing
+                && (d == null || d.Phase == BrunoZipperPhase.None || d.Phase == BrunoZipperPhase.Approaching);
+            bool rActing = bv.SyncBrunoRAnims(this, e, unit, hidden, dt, rAllowBodyPose);
             bool tActing = bv.SyncBrunoTAnims(this, e, drawnWorld, unit, hidden, sameTeam, dt);
             bool barrierActing = bv.SyncBrunoBarrier(this, e, unit, hidden, sameTeam, dt);
             bool gangActing = SyncBrunoGangCombo(bv, e, drawnWorld, unit, hidden, ownHeroUnit);
@@ -743,6 +871,9 @@ namespace Fbt.View
 
             // 3. Drive Bruno's enter (spell_5) & exit (zipper_escape on ground / zipper_dive_end on wall) animations.
             bool heroActing = wActing || eActing || rActing || tActing || barrierActing || gangActing;
+            if (!heroActing && unit.IsAlive && unit.MoveTarget.HasValue && unit.Dash == null
+                && e.Clip != null && (e.Clip == "stand_command" || e.Clip == "rush_start"))
+                ClearActionClip(e);
             if (d != null && unit.IsAlive)
             {
                 var phase = d.Phase;

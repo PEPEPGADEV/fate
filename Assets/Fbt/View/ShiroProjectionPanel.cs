@@ -450,11 +450,15 @@ namespace Fbt.View
             return bestItem;
         }
 
+        static Unit ResolveProjectionHero(Simulation world, Unit hero, Unit master) =>
+            world != null && master != null ? (world.GetMasterTargetHero(master) ?? hero) : hero;
+
         void Refresh(Simulation world, Unit hero, Unit master)
         {
             var proj = ResolveAbility(master);
             if (proj == null) return;
-            if (hero.Loadout != builtHeroLoadout) RebuildGroups(hero, proj);
+            var projectionHero = ResolveProjectionHero(world, hero, master);
+            if ((projectionHero?.Loadout ?? "") != builtHeroLoadout) RebuildGroups(projectionHero, proj);
 
             int mana = master.MasterMana, maxMana = Math.Max(1, master.MasterMaxMana);
             int free = proj.FreeProjections, maxFree = Math.Max(0, proj.MaxFreeProjections);
@@ -792,12 +796,13 @@ namespace Fbt.View
 
             if (itemChanged || force)
             {
+                var projectionHero = ResolveProjectionHero(currentWorld, currentHero, currentMaster);
                 string desc = item == ItemId.ZelretchSword
                     ? DescriptionBlocks.Create()
                         .Summary("Воссозданная копия (базовый эффект): сбрасывает перезарядку всех способностей и предметов героя, кроме комбо G.")
                         .Note("1 заряд · исчезает после использования · нельзя продать за золото.")
                         .ToString()
-                    : ItemVisual.DescribeItem(item, currentWorld, currentHero);
+                    : ItemVisual.DescribeItem(item, currentWorld, projectionHero);
                 if (ItemCatalog.BreaksAfterSingleUseWhenProjected(item))
                     desc = DescriptionBlocks.AppendHint(desc, "Воссозданная копия с Чёрного рынка: 1 использование, затем ломается · требует Улучшения Мастера.");
                 DescriptionBlocks.Populate(bpDescHost, desc, compact: true);

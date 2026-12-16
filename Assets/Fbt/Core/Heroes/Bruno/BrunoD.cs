@@ -320,6 +320,8 @@ namespace Fbt.Core
         public override bool AimOnHudClick => true;
         public override bool AimOnHudClickFor(Unit caster) =>
             Phase != BrunoZipperPhase.Hidden || CanPlacePortalWhileHidden(caster);
+        internal override bool AllowsMovementDuringCast => true;
+        public override bool SuppressesDefaultCastClip(Unit caster) => caster != null && caster.MoveTarget.HasValue;
         public override (int current, int max) SlotCounter(Unit caster) => (Charges, EffectiveMaxCharges(caster));
         public override (float remaining, float total) ChargeCooldown =>
             ChargeRestoreRemaining > 0f && lastChargeRestoreTotal > 0f
@@ -407,17 +409,25 @@ namespace Fbt.Core
             return false;
         }
 
-        public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
-            Phase == BrunoZipperPhase.Hidden
-                ? IsReady && Charges > 0 && !PendingHiddenPlacement
+        public override bool CanUseInCurrentState(Simulation sim, Unit caster)
+        {
+            if (Phase == BrunoZipperPhase.Hidden)
+            {
+                var standCtrl = BrunoStandController.Of(caster);
+                if (standCtrl != null && !standCtrl.CanUseStandSkill(sim, caster, this)) return false;
+                return IsReady && Charges > 0 && !PendingHiddenPlacement
                     && (BrunoTalents.HasOldOpezdalMemories(caster)
                         || (BrunoTalents.HasZipperMine(caster)
-                            && FindZipperMinePortalIndex(sim, caster, HasAimPoint ? AimPoint : default, anyPortalFallback: true) >= 0))
-                : base.CanUseInCurrentState(sim, caster);
+                            && FindZipperMinePortalIndex(sim, caster, HasAimPoint ? AimPoint : default, anyPortalFallback: true) >= 0));
+            }
+            return base.CanUseInCurrentState(sim, caster);
+        }
 
         protected internal override bool CanCast(Simulation sim, Unit caster)
         {
             if (Charges <= 0) return false;
+            var standCtrl = BrunoStandController.Of(caster);
+            if (standCtrl != null && !standCtrl.CanUseStandSkill(sim, caster, this)) return false;
             if (Phase == BrunoZipperPhase.Hidden)
                 return !PendingHiddenPlacement
                     && (BrunoTalents.HasOldOpezdalMemories(caster)
@@ -437,13 +447,12 @@ namespace Fbt.Core
             if (arr != null && arr.Phase != BrunoArrivederciPhase.None) return false;
             if (BrunoStandBarrier.IsHolding(caster)) return false;
             if (BrunoCombo.Of(caster)?.IsControllingStand == true) return false;
-            var standCtrl = BrunoStandController.Of(caster);
-            if (standCtrl != null && standCtrl.IsStandStunned(sim)) return false;
             return true;
         }
 
         protected internal override bool CanCompleteCast(Simulation sim, Unit caster, CastTarget target)
         {
+            if (caster == null || !caster.IsAlive) return false;
             var standCtrl = BrunoStandController.Of(caster);
             return standCtrl == null || !standCtrl.IsStandStunned(sim);
         }
@@ -505,12 +514,10 @@ namespace Fbt.Core
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
-            if (Phase == BrunoZipperPhase.Approaching)
-                ClearTransientPhase();
-
             ResolvePlacement(sim, caster, caster.CastTarget, caster.Position, out _, out var surfaceSpot, out var normal, out bool isWall);
             var dirToZipper = Simulation.SafeDirection(caster.Position, surfaceSpot, caster.Facing, out _);
-            Simulation.Face(caster, dirToZipper, instant: true);
+            if (!caster.MoveTarget.HasValue && caster.Dash == null)
+                Simulation.Face(caster, dirToZipper, instant: true);
 
             var standCtrl = BrunoStandController.Of(caster);
             if (standCtrl != null)
@@ -715,10 +722,8 @@ namespace Fbt.Core
             && EnterCharges > 0
             && !Simulation.IsEffectivelyStunned(owner)
             && !BrunoStandBarrier.IsHolding(owner)
-            && (BrunoQ.Of(owner)?.Phase ?? BrunoQPhase.None) == BrunoQPhase.None
             && (BrunoW.Of(owner)?.Phase ?? BrunoWPhase.None) is BrunoWPhase.None or BrunoWPhase.Approaching
             && BrunoE.Of(owner)?.IsDashing != true
-            && (BrunoR.Of(owner)?.Phase ?? BrunoRPhase.None) == BrunoRPhase.None
             && (BrunoT.Of(owner)?.Phase ?? BrunoTPhase.None) == BrunoTPhase.None
             && (BrunoTArrivederci.Of(owner)?.Phase ?? BrunoArrivederciPhase.None) == BrunoArrivederciPhase.None
             && BrunoCombo.Of(owner)?.IsControllingStand != true
@@ -748,7 +753,7 @@ namespace Fbt.Core
         bool TryCommandEnterZipper(Simulation sim, Unit owner, Vector2 point)
         {
             if (sim == null || !CanInitiateZipperEnter(owner)) return false;
-            if (!Simulation.CanAct(owner)) return false;
+            if (!Simulation.CanMoveOrInteract(owner)) return false;
             int idx = FindClickedPortalIndex(point);
             if (idx < 0) return false;
             var portal = portals[idx];
@@ -890,6 +895,9 @@ namespace Fbt.Core
             {
                 if (order.Kind == OrderKind.AttackMove && order.TargetUnitId < 0 && FindClickedPortalIndex(order.Point) >= 0)
                     return false;
+                if (order.Kind == OrderKind.Cast && order.AbilityIndex >= 0 && order.AbilityIndex < caster.abilities.Count
+                    && sim != null && sim.ActiveForm(caster, order.AbilityIndex).AllowsMovementDuringCastFor(caster))
+                    return false;
                 if (order.Kind == OrderKind.Move || order.Kind == OrderKind.Stop
                     || order.Kind == OrderKind.Cast || order.Kind == OrderKind.AttackMove)
                 {
@@ -959,11 +967,11 @@ namespace Fbt.Core
                     float distSq = Math.Min(
                         Vector2.DistanceSquared(caster.Position, approachPortal.Position),
                         Vector2.DistanceSquared(caster.Position, approachPortal.SurfacePosition));
-                    if (distSq <= EnterRange * EnterRange && Simulation.CanAct(caster))
+                    if (distSq <= EnterRange * EnterRange && Simulation.CanMoveOrInteract(caster))
                     {
                         BeginEntering(sim, caster, approachPortal);
                     }
-                    else if (!caster.MoveTarget.HasValue && Simulation.CanAct(caster))
+                    else if (!caster.MoveTarget.HasValue && Simulation.CanMoveOrInteract(caster))
                     {
                         ClearTransientPhase();
                     }

@@ -375,16 +375,21 @@ namespace Fbt.Core
         {
             if (!IsAuthority || squash == null) return;
             var ownerHero = GetHero(squash) ?? squash;
+            var squashAb = SquashAbility.Of(squash);
+            bool isBigBob = squashAb?.IsBigBob == true;
 
-            float directR = ItemCatalog.SquashDirectRadius;
-            float outerR = ItemCatalog.SquashImpactRadius;
+            float directR = isBigBob ? DuelState.BigBobDirectRadius : ItemCatalog.SquashDirectRadius;
+            float outerR = isBigBob ? DuelState.BigBobImpactRadius : ItemCatalog.SquashImpactRadius;
+            float directDmg = isBigBob ? DuelState.BigBobDirectDamage : ItemCatalog.SquashDirectDamage;
+            float splashDmg = isBigBob ? DuelState.BigBobSplashDamage : ItemCatalog.SquashDamage;
+            float directStun = isBigBob ? DuelState.BigBobDirectStunDuration : ItemCatalog.SquashDirectStunDuration;
+            float splashStun = isBigBob ? DuelState.BigBobSplashStunDuration : ItemCatalog.SquashStunDuration;
             float directR2 = directR * directR;
             float outerR2 = outerR * outerR;
-            int combatLevel = BoostItemCombatLevel(ownerHero, ItemCatalog.CombatLevelOf(ItemId.Squash));
             bool directHitAny = false;
 
-            bool fromChest = SquashAbility.Of(squash)?.LaunchedFromChest == true;
-            var damageItem = fromChest ? ItemId.MegaStrashilkaSquash : ItemId.Squash;
+            bool fromChest = squashAb?.LaunchedFromChest == true;
+            var damageItem = isBigBob ? ItemId.DuelBigBob : fromChest ? ItemId.MegaStrashilkaSquash : ItemId.Squash;
             var prevSource = activeDamageSource;
             activeDamageSource = DamageSourceKind.Item;
             using (BeginDamageScope(-(int)damageItem - 2))
@@ -399,13 +404,8 @@ namespace Fbt.Core
                         if (d2 > outerR2) continue;
 
                         bool direct = d2 <= directR2;
-                        float dmg = direct ? ItemCatalog.SquashDirectDamage : ItemCatalog.SquashDamage;
-                        float stun = direct ? ItemCatalog.SquashDirectStunDuration : ItemCatalog.SquashStunDuration;
-
-                        var travel = TryDirection(landPos, u.Position, out var dir, out _) ? dir : MasterCore.SafeForward(squash);
-                        float estDmg = EstimateHitDamage(ownerHero, u, dmg, magical: true);
-                        var def = ResolveDefense(u, combatLevel, travel, landPos, canParry: false, out _, blockedDamage: estDmg, attacker: ownerHero);
-                        if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
+                        float dmg = direct ? directDmg : splashDmg;
+                        float stun = direct ? directStun : splashStun;
 
                         if (direct) directHitAny = true;
                         ApplyMagicalDamage(ownerHero, u, dmg);

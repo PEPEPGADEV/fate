@@ -69,6 +69,17 @@ namespace Fbt.View
             parentRoot = parent;
         }
 
+        public int ActiveCount
+        {
+            get
+            {
+                int n = 0;
+                for (int i = 0; i < pool.Count; i++)
+                    if (pool[i].Active) n++;
+                return n;
+            }
+        }
+
         static bool EnsureAssets()
         {
             if (sharedQuad == null)
@@ -184,8 +195,8 @@ namespace Fbt.View
             item.Obj.SetActive(true);
         }
 
-        /// <summary>Iconic floating deep royal-blue &amp; indigo ゴゴゴ menacing aura rising around Bruno / Stand.</summary>
-        public void SpawnMenacingAura(Vector3 center, float radius = 0.85f, int count = 4, float scale = 1f)
+        /// <summary>Iconic floating deep royal-blue &amp; indigo ゴゴゴ menacing aura rising around Bruno / Stand (or custom palette).</summary>
+        public void SpawnMenacingAura(Vector3 center, float radius = 0.85f, int count = 4, float scale = 1f, Palette? paletteOverride = null)
         {
             for (int i = 0; i < count; i++)
             {
@@ -195,8 +206,9 @@ namespace Fbt.View
                 Vector3 vel = new Vector3(Mathf.Cos(ang) * 0.18f, 0.55f + NextRand01() * 0.35f, Mathf.Sin(ang) * 0.18f);
                 float sz = (0.56f + NextRand01() * 0.34f) * scale;
                 float tilt = -14f + NextRand01() * 24f;
+                Palette pal = paletteOverride ?? ((i & 1) == 0 ? Palette.BrunoDeepBlue : Palette.BrunoIndigo);
                 SpawnGlyph(Glyph.Go, pos, vel,
-                    palette: (i & 1) == 0 ? Palette.BrunoDeepBlue : Palette.BrunoIndigo,
+                    palette: pal,
                     size: sz, duration: 1.25f + NextRand01() * 0.45f, tiltDeg: tilt,
                     tremorAmp: 0.026f * scale, outerRimAlpha: (i % 3) == 0 ? 0f : 0.95f,
                     gravity: 0f, drag: 0.8f);

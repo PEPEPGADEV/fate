@@ -67,6 +67,9 @@ namespace Fbt.Core
             Height = height;
         }
 
+        /// <summary>Conservative world-space half-extent covering both circular and oriented-box prop footprints.</summary>
+        public float SpatialExtent => MathF.Max(Radius, MathF.Max(HalfLength, HalfWidth));
+
         /// <summary>Default standing height (game units) used when deserializing props from FNAV trailers.</summary>
         public static float DefaultHeight(MapPropKind kind) => kind switch
         {

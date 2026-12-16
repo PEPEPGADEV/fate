@@ -144,7 +144,7 @@ namespace Fbt.View
                             {
                                 PlaySound(e, sfx, 0.70f);
                             }
-                            if (!hidden && (!own || unit.Id != FirstPersonHiddenUnitId))
+                            if (!hidden && (!own || !IsOwnBillyPermanentFirstPerson(unit)))
                             {
                                 bool alt = bv.TriggerThirdPersonKnifeSwing(heavy: false);
                                 SpawnBillyThirdPersonKnifeSlashFx(e, unit, facingWorld, heavy: false, alt: alt);
@@ -161,7 +161,7 @@ namespace Fbt.View
                             {
                                 PlaySound(e, "Billy/Knives/knife_heavy_swing", 0.78f);
                             }
-                            if (!hidden && (!own || unit.Id != FirstPersonHiddenUnitId))
+                            if (!hidden && (!own || !IsOwnBillyPermanentFirstPerson(unit)))
                             {
                                 bv.TriggerThirdPersonKnifeSwing(heavy: true);
                                 SpawnBillyThirdPersonKnifeSlashFx(e, unit, facingWorld, heavy: true, alt: false);

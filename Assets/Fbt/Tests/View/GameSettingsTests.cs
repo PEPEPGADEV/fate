@@ -783,5 +783,44 @@ namespace Fbt.View.Tests
             Assert.AreEqual(freshCount, freshBtn.clickable.activators.Count,
                 "Calling AllowModifierClicksOnAncestorButton twice must not duplicate activators.");
         }
+
+        [Test]
+        public void SelfCastBinding_DefaultsParsingConflictsPersistenceAndReset()
+        {
+            var (s, store) = CreateSettings();
+
+            // Default SelfCast is LeftAlt ("ALT").
+            Assert.AreEqual(InputBind.FromSelfCastKey(Key.LeftAlt), s.GetActionBind(ActionBinding.SelfCast));
+            Assert.AreEqual("LeftAlt", s.GetActionBind(ActionBinding.SelfCast).ToString());
+            Assert.AreEqual("ALT", s.GetActionBind(ActionBinding.SelfCast).FormatDisplay());
+            Assert.AreEqual("Применение на себя", GameSettings.GetActionLabel(ActionBinding.SelfCast));
+
+            // TryParseSelfCast accepts standalone modifiers, normal keys, Mouse3-5, and empty unbind; rejects chords/primary/wheel.
+            Assert.IsTrue(InputBind.TryParseSelfCast("LeftAlt", out var pAlt) && pAlt.Key == Key.LeftAlt);
+            Assert.IsTrue(InputBind.TryParseSelfCast("LeftShift", out var pShift) && pShift.Key == Key.LeftShift);
+            Assert.IsTrue(InputBind.TryParseSelfCast("Mouse4", out var pM4) && pM4.Mouse == BindMouseButton.Back);
+            Assert.IsTrue(InputBind.TryParseSelfCast("", out var pEmpty) && pEmpty.IsEmpty);
+            Assert.IsFalse(InputBind.TryParseSelfCast("Ctrl+Q", out _));
+            Assert.IsFalse(InputBind.TryParseSelfCast("WheelUp", out _));
+            Assert.IsFalse(InputBind.TryParseSelfCast("Mouse1", out _));
+
+            // Rebinding SelfCast to Space displaces CameraCenter; rebinding to LeftShift/Mouse4 persists across reloads.
+            string displaced = s.SetActionBind(ActionBinding.SelfCast, InputBind.FromSelfCastKey(Key.Space));
+            Assert.AreEqual("Камера на героя", displaced);
+            Assert.AreEqual(InputBind.Empty, s.GetActionBind(ActionBinding.CameraCenter));
+
+            Assert.AreEqual("", s.SetActionBind(ActionBinding.SelfCast, InputBind.FromMouse(BindMouseButton.Back)));
+            var (reloadedM4, _) = CreateSettings(store.Data, store.Strings);
+            Assert.AreEqual(InputBind.FromMouse(BindMouseButton.Back), reloadedM4.GetActionBind(ActionBinding.SelfCast));
+
+            // Explicit unbind persists as Empty (does not revert to LeftAlt).
+            s.SetActionBind(ActionBinding.SelfCast, InputBind.Empty);
+            var (reloadedEmpty, _) = CreateSettings(store.Data, store.Strings);
+            Assert.IsTrue(reloadedEmpty.GetActionBind(ActionBinding.SelfCast).IsEmpty);
+
+            // ResetTab("keys") restores default LeftAlt.
+            s.ResetTab("keys");
+            Assert.AreEqual(InputBind.FromSelfCastKey(Key.LeftAlt), s.GetActionBind(ActionBinding.SelfCast));
+        }
     }
 }

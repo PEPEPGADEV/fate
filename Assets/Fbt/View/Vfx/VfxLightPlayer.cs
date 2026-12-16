@@ -13,7 +13,7 @@ namespace Fbt.View
     /// </summary>
     sealed class VfxLightPlayer
     {
-        const int MaxLights = 24;
+        internal const int MaxLights = 24;
         const float MinRangeMeters = 0.05f;
         const float MaxRangeMeters = 25f;
         const float MaxUnityIntensity = 14f;
@@ -42,7 +42,11 @@ namespace Fbt.View
 
         internal int ActiveLightCount { get; private set; }
 
-        public VfxLightPlayer(Transform parent) => this.parent = parent;
+        public VfxLightPlayer(Transform parent)
+        {
+            this.parent = parent;
+            if (parent != null) Prewarm(MaxLights);
+        }
 
         public void Prewarm(int count)
         {

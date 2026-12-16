@@ -38,6 +38,7 @@ namespace Fbt.View
         Scoreboard,
         PauseMatch,
         Ping,
+        SelfCast,
     }
 
     public enum FirstPersonBinding
@@ -89,6 +90,9 @@ namespace Fbt.View
 
         public static InputBind FromFirstPersonKey(Key key) =>
             GameSettings.IsFirstPersonBindableKey(key) ? new InputBind(key, BindMouseButton.None, false, false, false) : Empty;
+
+        public static InputBind FromSelfCastKey(Key key) =>
+            GameSettings.IsSelfCastBindableKey(key) ? new InputBind(key, BindMouseButton.None, false, false, false) : Empty;
 
         public static InputBind FromMouse(BindMouseButton mouse, bool ctrl = false, bool alt = false, bool shift = false) =>
             mouse != BindMouseButton.None ? new InputBind(Key.None, mouse, ctrl, alt, shift) : Empty;
@@ -166,6 +170,26 @@ namespace Fbt.View
 
         public static bool TryParseFirstPerson(string text, out InputBind bind) =>
             TryParseInternal(text, allowFirstPerson: true, out bind);
+
+        public static bool TryParseSelfCast(string text, out InputBind bind)
+        {
+            bind = Empty;
+            if (string.IsNullOrWhiteSpace(text)) return true;
+            string token = text.Trim();
+            if (token.IndexOf('+') >= 0) return false;
+            if (TryParseMouse(token, allowPrimary: false, out var mouse)
+                && mouse != BindMouseButton.WheelUp && mouse != BindMouseButton.WheelDown)
+            {
+                bind = FromMouse(mouse);
+                return true;
+            }
+            if (TryParseKeyToken(token, out var key) && GameSettings.IsSelfCastBindableKey(key))
+            {
+                bind = FromSelfCastKey(key);
+                return true;
+            }
+            return false;
+        }
 
         static bool TryParseInternal(string text, bool allowFirstPerson, out InputBind bind)
         {

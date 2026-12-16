@@ -86,6 +86,12 @@ namespace Fbt.Tools
             var lantern = new FuyukiMeshGen();
             var redCloth = new FuyukiMeshGen();
             var goldCloth = new FuyukiMeshGen();
+            var propBenches = new FuyukiMeshGen();
+            var propLamps = new FuyukiMeshGen();
+            var propLampGlows = new FuyukiMeshGen();
+            var arenaPillars = new FuyukiMeshGen[MapNavGrid.DuelArenaPillarCenters.Length];
+            for (int i = 0; i < arenaPillars.Length; i++)
+                arenaPillars[i] = new FuyukiMeshGen();
 
             var lights = new List<CavernLightSpec>(16);
 
@@ -102,6 +108,8 @@ namespace Fbt.Tools
                 ruinW, ruinC, ruinE, water, iron, ember, runeGold,
                 crystalBlue, crystalViolet, crystalRed, lights);
 
+            BuildDuelArenaPillarsAndProps(arenaC, y0, arenaPillars, propBenches, propLamps, propLampGlows);
+
             BuildCavernWaitingRoom(
                 0, y0, yAbyss,
                 floorLobby, cliffLobby, deepCliff, ruinW, iron, woodDark, woodWarm,
@@ -117,7 +125,7 @@ namespace Fbt.Tools
 
             Mesh signMesh = BuildPigSignboardsMesh(y0);
 
-            var parts = new (string name, Mesh mesh, Material mat, bool castShadows)[]
+            var partsList = new List<(string name, Mesh mesh, Material mat, bool castShadows)>
             {
                 ("m_duel_floor_w", floorW.ToMesh("duel_floor_w"), mats.Floor, false),
                 ("m_duel_floor_c", floorC.ToMesh("duel_floor_c"), mats.Floor, false),
@@ -145,7 +153,13 @@ namespace Fbt.Tools
                 ("m_duel_red_cloth", redCloth.ToMesh("duel_red_cloth"), mats.RedCloth, true),
                 ("m_duel_gold_cloth", goldCloth.ToMesh("duel_gold_cloth"), mats.GoldCloth, true),
                 ("m_duel_pig_signs", signMesh, mats.Sign, false),
+                ("m_duel_prop_benches", propBenches.ToMesh("duel_prop_benches"), mats.WoodDark, true),
+                ("m_duel_prop_lamps", propLamps.ToMesh("duel_prop_lamps"), mats.Iron, true),
+                ("m_duel_prop_lamp_glows", propLampGlows.ToMesh("duel_prop_lamp_glows"), mats.Lantern, false),
             };
+            for (int i = 0; i < arenaPillars.Length; i++)
+                partsList.Add(($"m_duel_pillar_{i}", arenaPillars[i].ToMesh($"duel_pillar_{i}"), mats.Ruin, true));
+            var parts = partsList.ToArray();
 
             SaveMeshesAsset(parts);
 
@@ -175,6 +189,17 @@ namespace Fbt.Tools
                     mr.shadowCastingMode = p.castShadows
                         ? UnityEngine.Rendering.ShadowCastingMode.On
                         : UnityEngine.Rendering.ShadowCastingMode.Off;
+                    if (p.name.StartsWith("m_duel_pillar_", StringComparison.Ordinal))
+                    {
+                        var role = go.AddComponent<MapSurfaceRole>();
+                        role.Role = MapSurfaceKind.Obstacle;
+                        role.IsOccluder = true;
+                    }
+                    else if (p.name == "m_duel_prop_lamp_glows")
+                    {
+                        var role = go.AddComponent<MapSurfaceRole>();
+                        role.Role = MapSurfaceKind.Ignored;
+                    }
                 }
 
                 // Baked URP point lights inside the cavern (cost 0 ms outside Round 8 because ZonesExtra/duel is inactive).
@@ -453,6 +478,132 @@ namespace Fbt.Tools
                 Range = 30f,
                 Intensity = 48f,
             });
+        }
+
+        static void BuildDuelArenaPillarsAndProps(
+            Vector2 arenaC,
+            float y0,
+            FuyukiMeshGen[] arenaPillars,
+            FuyukiMeshGen propBenches,
+            FuyukiMeshGen propLamps,
+            FuyukiMeshGen propLampGlows)
+        {
+            // 1. 4 compact ancient stone grapple pillars matching MapNavGrid.DuelArenaPillarCenters.
+            for (int i = 0; i < arenaPillars.Length; i++)
+            {
+                var pSim = MapNavGrid.DuelArenaPillarCenters[i];
+                var pW = new Vector2(pSim.X * S, pSim.Y * S);
+                bool northSide = pSim.Y >= MapNavGrid.DuelArenaCenter.Y;
+                float height = northSide ? 4.65f : 3.95f;
+                AddDuelArenaPillar(arenaPillars[i], pW, y0, height, seed: 401 + i * 29);
+            }
+
+            // 2. 4 interactive sanctuary timber benches (heavy pullable for Hei Q/W, battable for Metal Bat).
+            var benchSpecs = new (float dx, float dz, float yawDeg)[]
+            {
+                (-21.5f, +13.5f,  28f),
+                (+21.5f, +13.5f, -28f),
+                (-21.5f, -13.5f, -28f),
+                (+21.5f, -13.5f,  28f),
+            };
+            for (int i = 0; i < benchSpecs.Length; i++)
+            {
+                var b = benchSpecs[i];
+                AddDuelArenaBench(propBenches, new Vector2(arenaC.x + b.dx, arenaC.y + b.dz), y0, b.yawDeg);
+            }
+
+            // 3. 4 interactive forged-iron lantern posts (conductive for Hei, battable for Metal Bat, grappleable).
+            var lampSpecs = new (float dx, float dz)[]
+            {
+                (-8.0f, +15.5f),
+                (+8.0f, +15.5f),
+                (-8.0f, -15.5f),
+                (+8.0f, -15.5f),
+            };
+            for (int i = 0; i < lampSpecs.Length; i++)
+            {
+                var pos = new Vector2(arenaC.x + lampSpecs[i].dx, arenaC.y + lampSpecs[i].dz);
+                Vector2 toCenter = (arenaC - pos).normalized;
+                float yawDeg = Mathf.Atan2(toCenter.x, toCenter.y) * Mathf.Rad2Deg;
+                AddDuelArenaLanternPost(propLamps, propLampGlows, pos, y0, yawDeg);
+            }
+        }
+
+        static void AddDuelArenaPillar(FuyukiMeshGen ruin, Vector2 pos, float y0, float height, int seed)
+        {
+            float baseYaw = Hash01(seed) * 14f - 7f;
+            float yBot = y0 - 0.08f;
+
+            // Stepped weathered square stone plinth (2.06 m base matching 1.12 m nav radius).
+            ruin.AddBox(new Vector3(pos.x, yBot + 0.22f, pos.y), new Vector3(2.06f, 0.44f, 2.06f), baseYaw);
+            ruin.AddBox(new Vector3(pos.x, yBot + 0.56f, pos.y), new Vector3(1.66f, 0.28f, 1.66f), baseYaw);
+
+            // Octagonal carved stone column shaft with a subtle upper capital cap for crisp grapple silhouettes.
+            const int Sides = 8;
+            float colBot = yBot + 0.68f;
+            float shaftTop = y0 + height - 0.34f;
+            float rBot = 0.64f;
+            float rTop = 0.57f;
+            var botPts = new Vector3[Sides];
+            var topPts = new Vector3[Sides];
+            for (int i = 0; i < Sides; i++)
+            {
+                float a = i * Mathf.PI * 2f / Sides + baseYaw * Mathf.Deg2Rad;
+                botPts[i] = new Vector3(pos.x + Mathf.Cos(a) * rBot, colBot, pos.y + Mathf.Sin(a) * rBot);
+                topPts[i] = new Vector3(pos.x + Mathf.Cos(a) * rTop, shaftTop, pos.y + Mathf.Sin(a) * rTop);
+            }
+            for (int i = 0; i < Sides; i++)
+            {
+                int i1 = (i + 1) % Sides;
+                AddFacetQuad(ruin, botPts[i], topPts[i], topPts[i1], botPts[i1], pos);
+            }
+
+            // Weathered square stone capital + slightly chipped crown stone on top.
+            ruin.AddBox(new Vector3(pos.x, shaftTop + 0.14f, pos.y), new Vector3(1.48f, 0.28f, 1.48f), baseYaw);
+            ruin.AddBox(
+                new Vector3(pos.x + (Hash01(seed + 11) - 0.5f) * 0.14f, shaftTop + 0.34f, pos.y + (Hash01(seed + 19) - 0.5f) * 0.14f),
+                new Vector3(1.16f, 0.16f, 1.08f), baseYaw + 6f);
+        }
+
+        static void AddDuelArenaBench(FuyukiMeshGen wood, Vector2 pos, float y0, float yawDeg)
+        {
+            float rad = yawDeg * Mathf.Deg2Rad;
+            Vector3 right = new Vector3(Mathf.Cos(rad), 0f, -Mathf.Sin(rad));
+            Vector3 fwd = new Vector3(Mathf.Sin(rad), 0f, Mathf.Cos(rad));
+            Vector3 center = new Vector3(pos.x, y0, pos.y);
+
+            // Sturdy dark-timber bench (~2.05 m long × 0.62 m deep × 0.90 m back height), all pieces connected.
+            wood.AddBox(center + Vector3.up * 0.46f, new Vector3(2.04f, 0.11f, 0.54f), yawDeg);
+            wood.AddBox(center + Vector3.up * 0.78f - fwd * 0.24f, new Vector3(2.00f, 0.24f, 0.10f), yawDeg);
+            wood.AddBox(center + Vector3.up * 0.26f, new Vector3(1.76f, 0.08f, 0.14f), yawDeg);
+
+            float[] legX = { -0.82f, 0f, 0.82f };
+            for (int i = 0; i < legX.Length; i++)
+            {
+                Vector3 lx = right * legX[i];
+                wood.AddBox(center + lx + Vector3.up * 0.23f, new Vector3(0.14f, 0.46f, 0.52f), yawDeg);
+                if (i != 1)
+                    wood.AddBox(center + lx - fwd * 0.23f + Vector3.up * 0.66f, new Vector3(0.12f, 0.48f, 0.12f), yawDeg);
+            }
+        }
+
+        static void AddDuelArenaLanternPost(FuyukiMeshGen iron, FuyukiMeshGen glow, Vector2 pos, float y0, float yawDeg)
+        {
+            float rad = yawDeg * Mathf.Deg2Rad;
+            Vector3 fwd = new Vector3(Mathf.Sin(rad), 0f, Mathf.Cos(rad));
+            Vector3 basePos = new Vector3(pos.x, y0, pos.y);
+
+            // Forged-iron pedestal + tall post (3.18 m) + inward lantern arm + hanging lantern cage.
+            iron.AddTaperedCylinder(basePos, 0.30f, 0.18f, 0.42f, 8);
+            iron.AddTaperedCylinder(basePos + Vector3.up * 0.40f, 0.11f, 0.075f, 2.66f, 8);
+            iron.AddBox(basePos + Vector3.up * 3.04f + fwd * 0.22f, new Vector3(0.10f, 0.10f, 0.62f), yawDeg);
+            iron.AddBox(basePos + Vector3.up * 2.86f + fwd * 0.14f, new Vector3(0.08f, 0.08f, 0.34f), yawDeg, 42f, 0f);
+
+            Vector3 lanternCenter = basePos + Vector3.up * 2.72f + fwd * 0.46f;
+            iron.AddBox(lanternCenter + Vector3.up * 0.22f, new Vector3(0.32f, 0.08f, 0.32f), yawDeg);
+            iron.AddBox(lanternCenter - Vector3.up * 0.22f, new Vector3(0.26f, 0.07f, 0.26f), yawDeg);
+            iron.AddBox(lanternCenter + Vector3.up * 0.30f, new Vector3(0.12f, 0.12f, 0.12f), yawDeg);
+            glow.AddBox(lanternCenter, new Vector3(0.20f, 0.34f, 0.20f), yawDeg);
         }
 
         static void BuildOrganicCavernFloor(Vector2 c, float rx, float ry, float y0, Func<float, FuyukiMeshGen> sectorOf)

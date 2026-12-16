@@ -158,6 +158,7 @@ namespace Fbt.View
                     anchor.style.display = DisplayStyle.None;
 
                     var lbl = new Label { pickingMode = PickingMode.Ignore };
+                    lbl.usageHints |= UsageHints.DynamicColor;
                     lbl.AddToClassList("combat-pop");
                     lbl.style.whiteSpace = WhiteSpace.NoWrap;
                     anchor.Add(lbl);
@@ -306,7 +307,9 @@ namespace Fbt.View
         {
             if (unit == null || unit.Loadout != Loadouts.Squash) return false;
             var sq = SquashAbility.Of(unit);
-            return sq != null && (sq.Stage == SquashStage.Armed || sq.Stage == SquashStage.Looking || sq.Stage == SquashStage.PreLaunch);
+            return sq != null && (sq.Stage == SquashStage.Armed || sq.Stage == SquashStage.Looking
+                || sq.Stage == SquashStage.PreLaunch
+                || (sq.IsBigBob && sq.Stage == SquashStage.Slammed));
         }
 
         static Unit ResolveDrawnUnit(Simulation world, Simulation remote, Unit own, Unit predicted, out Simulation drawnSim) =>
@@ -658,7 +661,7 @@ namespace Fbt.View
             if (unit == null || unit.Kind == UnitKind.Ward)
                 return "";
             if (unit.Loadout == Loadouts.Squash)
-                return "КАБАЧОК";
+                return SquashAbility.Of(unit)?.IsBigBob == true ? "БОЛЬШОЙ БОБ" : "КАБАЧОК";
             if (unit.Kind == UnitKind.Summon)
                 return "";
             string loadout = unit.Loadout == Loadouts.HeroDecoy
@@ -697,7 +700,7 @@ namespace Fbt.View
             WardModifier wardMod = isWard && !isEnemy ? WardModifier.Of(unit) : null;
             SquashAbility squashMod = isSquash && !isEnemy ? SquashAbility.Of(unit) : null;
             float timerRemaining = wardMod != null ? wardMod.Remaining
-                : (squashMod != null && squashMod.Stage == SquashStage.Armed ? squashMod.LifetimeRemaining : 0f);
+                : (squashMod != null && !squashMod.IsBigBob && squashMod.Stage == SquashStage.Armed ? squashMod.LifetimeRemaining : 0f);
             bool showWardTimer = timerRemaining > 0f;
             bool showHpLabel = !isWard && !isSquash && !hideEnemyHp && showNumbers;
             bool showRightLabel = showWardTimer || hideEnemyHp || showHpLabel;
@@ -811,7 +814,7 @@ namespace Fbt.View
             }
             else if (unit.Loadout == Loadouts.Squash)
             {
-                if (!isEnemy && SquashAbility.Of(unit) is SquashAbility sq && sq.Stage == SquashStage.Armed
+                if (!isEnemy && SquashAbility.Of(unit) is SquashAbility sq && !sq.IsBigBob && sq.Stage == SquashStage.Armed
                     && sq.LifetimeRemaining > 0f)
                 {
                     float maxLife = sq.LifetimeDuration > 0f ? sq.LifetimeDuration : ItemCatalog.SquashLifetime;
@@ -1073,6 +1076,7 @@ namespace Fbt.View
             stunTrack.AddToClassList("world-stun-track");
             stunTrack.style.display = DisplayStyle.None;
             var stunFill = new VisualElement { pickingMode = PickingMode.Ignore };
+            stunFill.usageHints |= UsageHints.DynamicTransform;
             stunFill.AddToClassList("world-stun-fill");
             stunTrack.Add(stunFill);
 
@@ -1085,6 +1089,7 @@ namespace Fbt.View
             subTrack.AddToClassList("world-sub-track");
             subTrack.style.display = DisplayStyle.None;
             var subFill = new VisualElement { pickingMode = PickingMode.Ignore };
+            subFill.usageHints |= UsageHints.DynamicTransform;
             subFill.AddToClassList("world-sub-fill");
             subTrack.Add(subFill);
 

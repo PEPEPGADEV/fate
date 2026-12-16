@@ -8,12 +8,18 @@ namespace Fbt.View
     /// <summary>
     /// Zero-allocation batched 2D vector mesh builder writing directly to <see cref="MeshGenerationContext.Allocate"/>.
     /// Avoids UI Toolkit's <see cref="Painter2D"/> / <c>LibTess</c> CPU tessellation overhead on hot HUD overlays
-    /// (world ping beacons, minimap markers and ripples).
+    /// (world overlays, bars, cooldown sweeps, reticles, ping beacons, minimap markers and ripples).
     /// </summary>
     internal sealed class HudMeshBuilder
     {
         const int MaxVertices = 65535;
         static readonly Dictionary<int, Vector2[]> UnitCircleCache = new Dictionary<int, Vector2[]>(8);
+
+        /// <summary>
+        /// Main-thread shared scratch builder for lightweight per-widget <c>generateVisualContent</c> callbacks
+        /// (bars, pips, radial sweeps). Always call <see cref="Clear"/> before emitting and <see cref="Flush"/> before returning.
+        /// </summary>
+        internal static readonly HudMeshBuilder Scratch = new HudMeshBuilder(1024, 3072);
 
         Vertex[] verts;
         ushort[] indices;
@@ -231,10 +237,18 @@ namespace Fbt.View
             }
         }
 
-        public void AddArc(Vector2 center, float radius, float width, float startDeg, float sweepDeg, Color color, int segments = 4)
+        public void AddArc(Vector2 center, float radius, float width, float startDeg, float sweepDeg, Color color, int segments = 0)
         {
             if (radius <= 0.05f || width <= 0.01f || color.a <= 0.001f || Mathf.Abs(sweepDeg) < 0.1f) return;
-            segments = Mathf.Max(1, segments);
+            if (Mathf.Abs(sweepDeg) >= 359.5f)
+            {
+                AddRing(center, radius, width, color, segments > 0 ? segments : 40);
+                return;
+            }
+            if (segments <= 0)
+                segments = Mathf.Clamp(Mathf.CeilToInt(Mathf.Abs(sweepDeg) / 7.5f), 2, 48);
+            else
+                segments = Mathf.Max(1, segments);
             if (!Reserve((segments + 1) * 2, segments * 6)) return;
 
             float halfW = width * 0.5f;
@@ -294,6 +308,241 @@ namespace Fbt.View
             EmitQuadIndices(b + 1, b + 2, b + 6, b + 5); // Right
             EmitQuadIndices(b + 2, b + 3, b + 7, b + 6); // Bottom
             EmitQuadIndices(b + 3, b + 0, b + 4, b + 7); // Left
+        }
+
+        public void AddRectFilled(float x0, float y0, float x1, float y1, Color color)
+        {
+            if (x1 <= x0 || y1 <= y0 || color.a <= 0.001f) return;
+            if (!Reserve(4, 6)) return;
+            var c32 = (Color32)color;
+            int b = vertCount;
+            verts[vertCount++] = MakeVertex(x0, y0, c32);
+            verts[vertCount++] = MakeVertex(x1, y0, c32);
+            verts[vertCount++] = MakeVertex(x1, y1, c32);
+            verts[vertCount++] = MakeVertex(x0, y1, c32);
+            EmitQuadIndices(b, b + 1, b + 2, b + 3);
+        }
+
+        public void AddRectFilled(Rect rect, Color color) =>
+            AddRectFilled(rect.xMin, rect.yMin, rect.xMax, rect.yMax, color);
+
+        public void AddDiamond(Vector2 center, float radius, Color color)
+        {
+            if (radius <= 0.05f || color.a <= 0.001f) return;
+            if (!Reserve(4, 6)) return;
+            var c32 = (Color32)color;
+            int b = vertCount;
+            verts[vertCount++] = MakeVertex(center.x, center.y - radius, c32);
+            verts[vertCount++] = MakeVertex(center.x + radius, center.y, c32);
+            verts[vertCount++] = MakeVertex(center.x, center.y + radius, c32);
+            verts[vertCount++] = MakeVertex(center.x - radius, center.y, c32);
+            EmitQuadIndices(b, b + 1, b + 2, b + 3);
+        }
+
+        /// <summary>
+        /// Filled circular sector from <paramref name="startDeg"/> sweeping by <paramref name="sweepDeg"/> degrees
+        /// (positive sweep is clockwise in UI Toolkit Y-down screen space, matching <c>Painter2D.Arc</c>).
+        /// </summary>
+        public void AddSector(Vector2 center, float radius, float startDeg, float sweepDeg, Color color, int segments = 0)
+        {
+            if (radius <= 0.05f || color.a <= 0.001f || Mathf.Abs(sweepDeg) < 0.25f) return;
+            if (Mathf.Abs(sweepDeg) >= 359.5f)
+            {
+                AddDisc(center, radius, color, segments > 0 ? segments : 48);
+                return;
+            }
+
+            int minSegs = Mathf.Max(2, Mathf.CeilToInt(Mathf.Abs(sweepDeg) / 120f));
+            if (segments <= 0)
+                segments = Mathf.Clamp(Mathf.CeilToInt(Mathf.Abs(sweepDeg) / 7.5f), minSegs, 48);
+            else
+                segments = Mathf.Max(minSegs, segments);
+
+            if (!Reserve(segments + 2, segments * 3)) return;
+            var c32 = (Color32)color;
+            int centerIdx = vertCount;
+            verts[vertCount++] = MakeVertex(center.x, center.y, c32);
+
+            int rimBase = vertCount;
+            float startRad = startDeg * Mathf.Deg2Rad;
+            float stepRad = (sweepDeg * Mathf.Deg2Rad) / segments;
+            for (int i = 0; i <= segments; i++)
+            {
+                float a = startRad + i * stepRad;
+                verts[vertCount++] = MakeVertex(center.x + Mathf.Cos(a) * radius, center.y + Mathf.Sin(a) * radius, c32);
+            }
+
+            ushort cIdx = (ushort)centerIdx;
+            bool positiveSweep = sweepDeg >= 0f;
+            for (int i = 0; i < segments; i++)
+            {
+                indices[indexCount++] = cIdx;
+                if (positiveSweep)
+                {
+                    indices[indexCount++] = (ushort)(rimBase + i);
+                    indices[indexCount++] = (ushort)(rimBase + i + 1);
+                }
+                else
+                {
+                    indices[indexCount++] = (ushort)(rimBase + i + 1);
+                    indices[indexCount++] = (ushort)(rimBase + i);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Miter-joined closed polygon outline for <paramref name="count"/> distinct vertices (no duplicated end vertex).
+        /// </summary>
+        public void AddClosedPolygonOutline(Vector2[] pts, int count, float width, Color color)
+        {
+            if (pts == null || count < 3 || width <= 0.01f || color.a <= 0.001f) return;
+            if (!Reserve(count * 2, count * 6)) return;
+
+            float halfW = width * 0.5f;
+            var c32 = (Color32)color;
+            int baseV = vertCount;
+            Vector2 lastValidNormal = Vector2.up;
+
+            for (int i = 0; i < count; i++)
+            {
+                var prev = pts[i > 0 ? i - 1 : count - 1];
+                var cur = pts[i];
+                var next = pts[i + 1 < count ? i + 1 : 0];
+
+                Vector2 nPrev = default;
+                bool okPrev = false;
+                var dp = cur - prev;
+                float sqP = dp.sqrMagnitude;
+                if (sqP > 1e-6f)
+                {
+                    float inv = 1f / Mathf.Sqrt(sqP);
+                    nPrev = new Vector2(-dp.y * inv, dp.x * inv);
+                    okPrev = true;
+                }
+
+                Vector2 nNext = default;
+                bool okNext = false;
+                var dn = next - cur;
+                float sqN = dn.sqrMagnitude;
+                if (sqN > 1e-6f)
+                {
+                    float inv = 1f / Mathf.Sqrt(sqN);
+                    nNext = new Vector2(-dn.y * inv, dn.x * inv);
+                    okNext = true;
+                }
+
+                Vector2 offset;
+                if (okPrev && okNext)
+                {
+                    var miter = nPrev + nNext;
+                    float mSq = miter.sqrMagnitude;
+                    if (mSq > 1e-5f)
+                    {
+                        miter /= Mathf.Sqrt(mSq);
+                        float denom = Mathf.Max(0.4f, Vector2.Dot(miter, nPrev));
+                        offset = miter * (halfW / denom);
+                    }
+                    else
+                    {
+                        offset = nPrev * halfW;
+                    }
+                    lastValidNormal = nNext;
+                }
+                else if (okPrev)
+                {
+                    offset = nPrev * halfW;
+                    lastValidNormal = nPrev;
+                }
+                else if (okNext)
+                {
+                    offset = nNext * halfW;
+                    lastValidNormal = nNext;
+                }
+                else
+                {
+                    offset = lastValidNormal * halfW;
+                }
+
+                verts[vertCount++] = MakeVertex(cur.x + offset.x, cur.y + offset.y, c32);
+                verts[vertCount++] = MakeVertex(cur.x - offset.x, cur.y - offset.y, c32);
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                int next = i + 1 < count ? i + 1 : 0;
+                int curL = baseV + i * 2;
+                int curR = curL + 1;
+                int nextL = baseV + next * 2;
+                int nextR = nextL + 1;
+                EmitQuadIndices(curL, curR, nextR, nextL);
+            }
+        }
+
+        /// <summary>
+        /// 3-point chevron or corner bracket <paramref name="a"/> → <paramref name="b"/> → <paramref name="c"/>
+        /// with a clean miter join (or round-capped join on sharp acute angles).
+        /// </summary>
+        public void AddChevron(Vector2 a, Vector2 b, Vector2 c, float width, Color color)
+        {
+            if (width <= 0.01f || color.a <= 0.001f) return;
+            var d1 = b - a;
+            var d2 = c - b;
+            float sq1 = d1.sqrMagnitude;
+            float sq2 = d2.sqrMagnitude;
+            if (sq1 < 1e-6f)
+            {
+                if (sq2 >= 1e-6f) AddLine(b, c, width, color);
+                return;
+            }
+            if (sq2 < 1e-6f)
+            {
+                AddLine(a, b, width, color);
+                return;
+            }
+
+            float len1 = Mathf.Sqrt(sq1);
+            float len2 = Mathf.Sqrt(sq2);
+            float halfW = width * 0.5f;
+            var n1 = new Vector2(-d1.y / len1, d1.x / len1);
+            var n2 = new Vector2(-d2.y / len2, d2.x / len2);
+
+            float dotN = Vector2.Dot(n1, n2);
+            if (dotN < -0.25f || len1 <= width || len2 <= width)
+            {
+                AddLine(a, b, width, color);
+                AddLine(b, c, width, color);
+                AddDisc(b, halfW, color, segments: 8);
+                return;
+            }
+
+            if (!Reserve(6, 12)) return;
+            var miter = n1 + n2;
+            float mSq = miter.sqrMagnitude;
+            Vector2 offB;
+            if (mSq > 1e-5f)
+            {
+                miter /= Mathf.Sqrt(mSq);
+                float denom = Mathf.Max(0.45f, Vector2.Dot(miter, n1));
+                offB = miter * (halfW / denom);
+            }
+            else
+            {
+                offB = n1 * halfW;
+            }
+
+            var offA = n1 * halfW;
+            var offC = n2 * halfW;
+            var c32 = (Color32)color;
+            int baseV = vertCount;
+            verts[vertCount++] = MakeVertex(a.x + offA.x, a.y + offA.y, c32);
+            verts[vertCount++] = MakeVertex(a.x - offA.x, a.y - offA.y, c32);
+            verts[vertCount++] = MakeVertex(b.x + offB.x, b.y + offB.y, c32);
+            verts[vertCount++] = MakeVertex(b.x - offB.x, b.y - offB.y, c32);
+            verts[vertCount++] = MakeVertex(c.x + offC.x, c.y + offC.y, c32);
+            verts[vertCount++] = MakeVertex(c.x - offC.x, c.y - offC.y, c32);
+
+            EmitQuadIndices(baseV + 0, baseV + 1, baseV + 3, baseV + 2);
+            EmitQuadIndices(baseV + 2, baseV + 3, baseV + 5, baseV + 4);
         }
 
         public void AddTriangle(Vector2 a, Vector2 b, Vector2 c, Color ca, Color cb, Color cc)

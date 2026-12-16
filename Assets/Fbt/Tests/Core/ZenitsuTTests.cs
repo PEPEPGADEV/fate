@@ -87,8 +87,8 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0f, ZenitsuE.HeightOf(sim, caster));
         }
 
-        [TestCase(3d, 1400f, 62.521875f)]
-        [TestCase(6d, 2100f, 83.3625f)]
+        [TestCase(3d, 2000f, 62.521875f)]
+        [TestCase(6d, 3000f, 83.3625f)]
         public void ChargedClose_HoldsThenUsesFixedFinisherDamageAndD(double charge, float speed, float damage)
         {
             if (charge >= 6d) { sim.AddTalentCurrency(caster, TalentTier.Yellow, 1); Assert.IsTrue(sim.UnlockTalent(caster, ZenitsuTalents.LightningForm)); }
@@ -119,9 +119,9 @@ namespace Fbt.Core.Tests
             if (breaks) { Assert.IsNull(caster.Dash); Run(2); Assert.IsFalse(T.Sequencing); }
         }
 
-        [TestCase(0d, 700f, 31.2609375f)]
-        [TestCase(3d, 1400f, 78.15234375f)]
-        [TestCase(6d, 2100f, 166.725f)]
+        [TestCase(0d, 1000f, 31.2609375f)]
+        [TestCase(3d, 2000f, 78.15234375f)]
+        [TestCase(6d, 3000f, 166.725f)]
         public void DistantInReach_SkipsApproach_HitsAllAndTravelsFullRange(double charge, float speed, float damage)
         {
             if (charge >= 6d) { sim.AddTalentCurrency(caster, TalentTier.Yellow, 1); Assert.IsTrue(sim.UnlockTalent(caster, ZenitsuTalents.LightningForm)); }

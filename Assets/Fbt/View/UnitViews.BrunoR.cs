@@ -165,7 +165,7 @@ namespace Fbt.View
                 }
             }
 
-            public bool SyncBrunoRAnims(UnitViews owner, Entry e, Unit unit, bool hidden, float dt)
+            public bool SyncBrunoRAnims(UnitViews owner, Entry e, Unit unit, bool hidden, float dt, bool allowBodyPose)
             {
                 if (RushVictimFlinchRemaining > 0f)
                     RushVictimFlinchRemaining = Mathf.Max(0f, RushVictimFlinchRemaining - dt);
@@ -192,11 +192,12 @@ namespace Fbt.View
                 var r = BrunoR.Of(unit);
                 if (r != null && unit.IsAlive && r.Phase != BrunoRPhase.None)
                 {
-                    if (!hidden && e.Animation != null)
+                    bool showHeroPose = allowBodyPose && !unit.MoveTarget.HasValue && unit.Dash == null && unit.Casting == null;
+                    if (showHeroPose && !hidden && e.Animation != null)
                     {
                         if (r.Phase == BrunoRPhase.Dashing)
                         {
-                            if (LastRPhase != BrunoRPhase.Dashing)
+                            if (LastRPhase != BrunoRPhase.Dashing || e.Clip == null)
                             {
                                 string clip = ResolveClip(e.Animation, "rush_start") ?? ResolveClip(e.Animation, "stand_command");
                                 if (clip != null)
@@ -234,7 +235,7 @@ namespace Fbt.View
                         }
                         else if (r.Phase == BrunoRPhase.FinisherWindup)
                         {
-                            if (LastRPhase != BrunoRPhase.FinisherWindup)
+                            if (LastRPhase != BrunoRPhase.FinisherWindup || e.Clip == null)
                             {
                                 string clip = ResolveClip(e.Animation, "rush_end") ?? ResolveClip(e.Animation, "ari_end");
                                 if (clip != null)
@@ -247,9 +248,14 @@ namespace Fbt.View
                             }
                         }
                     }
+                    else if (!showHeroPose && e.Animation != null && e.Clip != null
+                        && (e.Clip == "rush_start" || e.Clip == "rush_loop" || e.Clip == "ari_loop" || e.Clip == "rush_end" || e.Clip == "ari_end"))
+                    {
+                        ClearActionClip(e);
+                    }
 
                     LastRPhase = r.Phase;
-                    return true;
+                    return showHeroPose;
                 }
 
                 if (LastRPhase == BrunoRPhase.Barrage || LastRPhase == BrunoRPhase.FinisherWindup)

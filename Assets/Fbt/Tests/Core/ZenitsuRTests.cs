@@ -70,7 +70,7 @@ namespace Fbt.Core.Tests
             }
             var first = Enemy(350f); var second = Enemy(600f);
             Start(charge);
-            Assert.AreEqual(charge == 6.0d ? 2100f : 1400f, caster.Dash.Speed, 5f);
+            Assert.AreEqual(charge == 6.0d ? 3000f : 2000f, caster.Dash.Speed, 5f);
             Assert.AreEqual(charge == 6.0d ? 2 : 1, caster.Dash.Params.Level);
             Until(ThunderLaunchStage.Pause);
             Assert.IsTrue(R.OwnTarget, "Charged R lifts first target into air");
@@ -79,7 +79,7 @@ namespace Fbt.Core.Tests
             Until(ThunderLaunchStage.Circle);
             Assert.IsFalse(first.IsStunned, "Target remains unstunned during circle");
             Until(ThunderLaunchStage.Final);
-            Assert.AreEqual(charge == 6.0d ? 2100f : 1400f, caster.Dash.Speed, 5f);
+            Assert.AreEqual(charge == 6.0d ? 3000f : 2000f, caster.Dash.Speed, 5f);
             bool sawSecondHitStun = false;
             float maxSecondHitStun = 0f;
             for (int i = Ticks(3); i > 0 && R.Stage != ThunderLaunchStage.None; i--)

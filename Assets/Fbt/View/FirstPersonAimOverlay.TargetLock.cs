@@ -45,7 +45,7 @@ namespace Fbt.View
                 reticleLayer?.MarkDirtyRepaint();
         }
 
-        void UpdateTargetLockState(Simulation world, UnitViews views, bool allowed, int lockedTargetId, bool lockedTargetInRange)
+        void UpdateTargetLockState(bool allowed, int lockedTargetId, bool lockedTargetInRange)
         {
             lockCircleAllowed = allowed && lockedTargetId >= 0;
             lockCircleUnitId = lockCircleAllowed ? lockedTargetId : -1;
@@ -77,8 +77,8 @@ namespace Fbt.View
                 if (lockCircleAcquirePop > 0f)
                     lockCircleAcquirePop = Mathf.Max(0f, lockCircleAcquirePop - dt * 8.5f);
             }
-
-            ProjectTargetLockCircle(world, views);
+            // Projection runs once per frame in RefreshTargetLockProjection (GameHud.LateUpdate)
+            // after FollowCamera applies the current frame's first-person mouse look.
         }
 
         /// <summary>
@@ -180,7 +180,7 @@ namespace Fbt.View
             return true;
         }
 
-        void DrawTargetLockCircle(Painter2D p)
+        void DrawTargetLockCircle(HudMeshBuilder mb)
         {
             drawnLockVisible = lockCircleVisible;
             drawnLockInRange = lockCircleInRange;
@@ -203,87 +203,57 @@ namespace Fbt.View
                 float tickIn = Mathf.Max(4f, r - 6.8f);
 
                 // Dark backing outline for outer ring + cardinal inward ticks.
-                p.lineWidth = 4.6f;
-                p.strokeColor = LockInRangeOutlineCol;
-                p.BeginPath();
-                p.Arc(c, r, 0f, 360f);
-                p.Stroke();
-
-                p.lineWidth = 4.0f;
-                DrawCardinalTicks(p, c, tickIn - 0.8f, tickOut + 0.8f);
+                mb.AddRing(c, r, 4.6f, LockInRangeOutlineCol, segments: 32);
+                DrawCardinalTicks(mb, c, tickIn - 0.8f, tickOut + 0.8f, 4.0f, LockInRangeOutlineCol);
 
                 // Vivid orange-red outer ring (#FF4D2E).
-                p.lineWidth = 2.2f;
-                p.strokeColor = LockInRangeOuterCol;
-                p.BeginPath();
-                p.Arc(c, r, 0f, 360f);
-                p.Stroke();
+                mb.AddRing(c, r, 2.2f, LockInRangeOuterCol, segments: 32);
 
                 // Soft continuous golden-amber inner ring + rotating bright #FFC038 highlight arcs.
-                p.lineWidth = 1.15f;
-                p.strokeColor = LockInRangeBaseInnerCol;
-                p.BeginPath();
-                p.Arc(c, innerR, 0f, 360f);
-                p.Stroke();
+                mb.AddRing(c, innerR, 1.15f, LockInRangeBaseInnerCol, segments: 28);
 
                 float glowAlpha = 0.86f + 0.14f * pulse;
-                p.lineWidth = 2.0f;
-                p.strokeColor = new Color(LockInRangeInnerCol.r, LockInRangeInnerCol.g, LockInRangeInnerCol.b, glowAlpha);
+                var glowCol = new Color(LockInRangeInnerCol.r, LockInRangeInnerCol.g, LockInRangeInnerCol.b, glowAlpha);
                 const float halfArcSpan = 17f;
                 for (int k = 0; k < 4; k++)
                 {
                     float mid = spinDeg + k * 90f;
-                    p.BeginPath();
-                    p.Arc(c, innerR, mid - halfArcSpan, mid + halfArcSpan);
-                    p.Stroke();
+                    mb.AddArc(c, innerR, 2.0f, mid - halfArcSpan, halfArcSpan * 2f, glowCol, segments: 6);
                 }
 
                 // 4 crisp inward cardinal lock ticks (#FFC038).
-                p.lineWidth = 2.0f;
-                p.strokeColor = LockInRangeInnerCol;
-                DrawCardinalTicks(p, c, tickIn, tickOut);
+                DrawCardinalTicks(mb, c, tickIn, tickOut, 2.0f, LockInRangeInnerCol);
             }
             else
             {
                 float popScale = 1f + lockCircleAcquirePop * lockCircleAcquirePop * 0.16f;
                 float r = lockCircleRadius * popScale;
                 const float halfDash = 11.5f;
+                const float outSweep = (halfDash + 1.0f) * 2f;
+                const float mainSweep = halfDash * 2f;
 
-                p.lineWidth = 3.6f;
-                p.strokeColor = LockOutRangeOutlineCol;
                 for (int k = 0; k < 8; k++)
                 {
                     float mid = 22.5f + k * 45f;
-                    p.BeginPath();
-                    p.Arc(c, r, mid - (halfDash + 1.0f), mid + (halfDash + 1.0f));
-                    p.Stroke();
+                    mb.AddArc(c, r, 3.6f, mid - (halfDash + 1.0f), outSweep, LockOutRangeOutlineCol, segments: 4);
                 }
+                DrawCardinalTicks(mb, c, r - 2.6f, r + 5.2f, 3.2f, LockOutRangeOutlineCol);
 
-                p.lineWidth = 3.2f;
-                DrawCardinalTicks(p, c, r - 2.6f, r + 5.2f);
-
-                p.lineWidth = 1.8f;
-                p.strokeColor = LockOutRangeCol;
                 for (int k = 0; k < 8; k++)
                 {
                     float mid = 22.5f + k * 45f;
-                    p.BeginPath();
-                    p.Arc(c, r, mid - halfDash, mid + halfDash);
-                    p.Stroke();
+                    mb.AddArc(c, r, 1.8f, mid - halfDash, mainSweep, LockOutRangeCol, segments: 4);
                 }
-
-                p.lineWidth = 1.6f;
-                p.strokeColor = LockOutRangeTickCol;
-                DrawCardinalTicks(p, c, r - 2.0f, r + 4.6f);
+                DrawCardinalTicks(mb, c, r - 2.0f, r + 4.6f, 1.6f, LockOutRangeTickCol);
             }
         }
 
-        static void DrawCardinalTicks(Painter2D p, Vector2 c, float inner, float outer)
+        static void DrawCardinalTicks(HudMeshBuilder mb, Vector2 c, float inner, float outer, float width, Color color)
         {
-            DrawTick(p, c + new Vector2(0f, -inner), c + new Vector2(0f, -outer));
-            DrawTick(p, c + new Vector2(0f,  inner), c + new Vector2(0f,  outer));
-            DrawTick(p, c + new Vector2(-inner, 0f), c + new Vector2(-outer, 0f));
-            DrawTick(p, c + new Vector2( inner, 0f), c + new Vector2( outer, 0f));
+            mb.AddLine(c + new Vector2(0f, -inner), c + new Vector2(0f, -outer), width, color);
+            mb.AddLine(c + new Vector2(0f,  inner), c + new Vector2(0f,  outer), width, color);
+            mb.AddLine(c + new Vector2(-inner, 0f), c + new Vector2(-outer, 0f), width, color);
+            mb.AddLine(c + new Vector2( inner, 0f), c + new Vector2( outer, 0f), width, color);
         }
     }
 }

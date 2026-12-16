@@ -268,13 +268,21 @@ namespace Fbt.View
             return raw;
         }
 
-        bool IsOwnBillyPermanentFirstPerson(Unit unit)
+        bool IsOwnBillyPermanentFirstPerson(Unit unit, Simulation world = null)
         {
             if (unit == null || !unit.IsAlive || !BillyTalents.HasFirstPerson(unit)) return false;
+            var w = world ?? ActiveWorld;
+            if (w != null && w.IsBenchedInDuel(unit) && playerInput != null && playerInput.ControllingMaster)
+                return false;
             bool masterBlocks = playerInput != null
                 && (playerInput.CanCommandInspected || (playerInput.ControllingMaster && !GameSettings.Current.FirstPersonMaster));
             return !masterBlocks;
         }
+
+        bool IsBillyComboFirstPersonBlockedByMaster(Unit unit) =>
+            playerInput != null
+            && (playerInput.CanCommandInspected
+                || (playerInput.ControllingMaster && (!GameSettings.Current.FirstPersonMaster || !BillyTalents.HasFirstPerson(unit))));
 
         bool TryGetOwnFirstPersonMasterCat(Simulation world, Unit ownHero, out Unit lenCat, out Entry catEntry)
         {
@@ -413,7 +421,7 @@ namespace Fbt.View
                 if (ownHeroUnit && billyComboState.WasOwnActive)
                     billyComboState.WasOwnActive = false;
 
-                if (ownHeroUnit && IsOwnBillyPermanentFirstPerson(unit))
+                if (ownHeroUnit && IsOwnBillyPermanentFirstPerson(unit, world))
                 {
                     var st = billyComboState;
                     float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
@@ -524,42 +532,45 @@ namespace Fbt.View
             {
                 billyComboState.WasOwnActive = true;
                 bool stayInFp = BillyTalents.HasFirstPerson(unit);
-                float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
-                if (stayInFp)
-                    billyComboState.FreeFpBlend = Mathf.MoveTowards(billyComboState.FreeFpBlend, 1f, dt * 4.5f);
-                float noirBlend = gc.FirstPersonBlend;
-                float camBlend = stayInFp ? Mathf.Max(billyComboState.FreeFpBlend, noirBlend) : noirBlend;
-                float noirSmooth = Mathf.SmoothStep(0f, 1f, noirBlend);
-                float targetFov = stayInFp ? Mathf.Lerp(BillyFreeFpTargetFov, BillyFpTargetFov, noirSmooth) : BillyFpTargetFov;
-                float minPitch = stayInFp ? Mathf.Lerp(BillyFreeFpMinPitch, -32f, noirSmooth) : -32f;
-                float maxPitch = stayInFp ? Mathf.Lerp(BillyFreeFpMaxPitch, 32f, noirSmooth) : 32f;
-
-                var aimFwd = new Vector3(gc.AimDir.X, 0f, gc.AimDir.Y);
-                if (aimFwd.sqrMagnitude < 1e-5f) aimFwd = e.Transform.forward;
-                else aimFwd.Normalize();
-
-                Vector3 eyePos = e.Transform.position + Vector3.up * BillyFpEyeHeight;
-                float recoilPitch = billyComboState.RecoilKick * 4.2f;
-                float recoilYaw = billyComboState.RecoilYawKick * 1.4f;
-                float recoilRoll = billyComboState.RecoilRollKick * 2.2f;
-
-                ActiveFirstPersonCamera = new FirstPersonCameraState
+                if (!IsBillyComboFirstPersonBlockedByMaster(unit))
                 {
-                    Active = true,
-                    IsFreeMode = false,
-                    EyePosition = eyePos,
-                    InitialForward = aimFwd,
-                    Blend = camBlend,
-                    TargetFov = targetFov,
-                    MinPitch = minPitch,
-                    MaxPitch = maxPitch,
-                    AimReady = gc.Stage == BillyComboStage.Aiming,
-                    RecoilPitch = recoilPitch,
-                    RecoilYaw = recoilYaw,
-                    RecoilRoll = recoilRoll,
-                };
-                if (camBlend > 0.35f)
-                    FirstPersonHiddenUnitId = unit.Id;
+                    float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+                    if (stayInFp)
+                        billyComboState.FreeFpBlend = Mathf.MoveTowards(billyComboState.FreeFpBlend, 1f, dt * 4.5f);
+                    float noirBlend = gc.FirstPersonBlend;
+                    float camBlend = stayInFp ? Mathf.Max(billyComboState.FreeFpBlend, noirBlend) : noirBlend;
+                    float noirSmooth = Mathf.SmoothStep(0f, 1f, noirBlend);
+                    float targetFov = stayInFp ? Mathf.Lerp(BillyFreeFpTargetFov, BillyFpTargetFov, noirSmooth) : BillyFpTargetFov;
+                    float minPitch = stayInFp ? Mathf.Lerp(BillyFreeFpMinPitch, -32f, noirSmooth) : -32f;
+                    float maxPitch = stayInFp ? Mathf.Lerp(BillyFreeFpMaxPitch, 32f, noirSmooth) : 32f;
+
+                    var aimFwd = new Vector3(gc.AimDir.X, 0f, gc.AimDir.Y);
+                    if (aimFwd.sqrMagnitude < 1e-5f) aimFwd = e.Transform.forward;
+                    else aimFwd.Normalize();
+
+                    Vector3 eyePos = e.Transform.position + Vector3.up * BillyFpEyeHeight;
+                    float recoilPitch = billyComboState.RecoilKick * 4.2f;
+                    float recoilYaw = billyComboState.RecoilYawKick * 1.4f;
+                    float recoilRoll = billyComboState.RecoilRollKick * 2.2f;
+
+                    ActiveFirstPersonCamera = new FirstPersonCameraState
+                    {
+                        Active = true,
+                        IsFreeMode = false,
+                        EyePosition = eyePos,
+                        InitialForward = aimFwd,
+                        Blend = camBlend,
+                        TargetFov = targetFov,
+                        MinPitch = minPitch,
+                        MaxPitch = maxPitch,
+                        AimReady = gc.Stage == BillyComboStage.Aiming,
+                        RecoilPitch = recoilPitch,
+                        RecoilYaw = recoilYaw,
+                        RecoilRoll = recoilRoll,
+                    };
+                    if (camBlend > 0.35f)
+                        FirstPersonHiddenUnitId = unit.Id;
+                }
             }
 
             return true;
@@ -746,11 +757,11 @@ namespace Fbt.View
             var gc = ownUnit != null && ownUnit.IsAlive && ownUnit.Loadout == Loadouts.Billy
                 ? BillyCombo.Of(ownUnit)
                 : null;
-            bool active = gc != null && gc.Active;
+            bool active = gc != null && gc.Active && !IsBillyComboFirstPersonBlockedByMaster(ownUnit);
 
             if (!active)
             {
-                if (IsOwnBillyPermanentFirstPerson(ownUnit))
+                if (IsOwnBillyPermanentFirstPerson(ownUnit, world))
                 {
                     if (TryGetOwnFirstPersonMasterCat(world, ownUnit, out var lenCat, out var catEntry))
                     {

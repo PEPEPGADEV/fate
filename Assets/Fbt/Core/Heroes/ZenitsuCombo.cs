@@ -12,6 +12,7 @@ namespace Fbt.Core
         public const float LaunchDuration = 1.5f, TeleportDuration = 0.3f, CameraDuration = 3f;
         public const float DashPrecastDuration = 0.25f, BlinkDuration = 0.3f, ReturnDuration = 0.1f, FallDuration = 1f;
         public const float ChargeLightningFirstDelay = 0.55f, ChargeLightningStartInterval = 0.75f;
+        public const float DefaultLightningPityInterval = 1.0f;
         // shortcut: the prototype's Ground is a 3000-unit square; replace with map data when arenas exist.
         public const float ArenaHalfSize = Simulation.DefaultArenaHalfSize;
         public const float CameraDistance = ArenaHalfSize * 2f * (16000f / 16384f / 1.35f);
@@ -28,6 +29,7 @@ namespace Fbt.Core
         public float KnockbackDistance { get; }
         public float KnockbackDuration { get; }
         public float LightningInterval { get; }
+        public float LightningPityInterval { get; }
         public float LightningRadius { get; }
         public float LightningDamage { get; }
         public float LightningStun { get; }
@@ -56,23 +58,28 @@ namespace Fbt.Core
         public IReadOnlyList<Vector2> LightningPositions => lightning;
         public ZenitsuComboDash DashAbility { get; internal set; }
         readonly List<Vector2> lightning = new List<Vector2>();
+        readonly List<Unit> eligibleLightningHeroes = new List<Unit>();
         Vector2 arenaMin = new Vector2(-ArenaHalfSize);
         Vector2 arenaMax = new Vector2(ArenaHalfSize);
         Vector2 arenaCenter = Vector2.Zero;
         float nextPulse;
         internal float nextLightning;
+        float timeSinceHeroLightningHit;
         uint random;
 
         ZenitsuCombo()
         {
-            float V(string key) => HeroData.Value("zenitsu_combo", key);
+            var values = Kv1.Block(HeroData.Ability("zenitsu_combo"), "AbilityValues");
+            float V(string key) => Kv1.Float(values, key);
             CastTime = V("custom_cast_time"); Cooldown = V("custom_cooldown");
             FlightDuration = V("flight_duration"); DashCost = V("combo_dash_charge_cost");
             PulseInterval = V("charge_pulse_interval"); PulseRadius = V("charge_pulse_radius");
             PulseDamage = V("charge_pulse_damage_multiplier"); PulseStun = V("charge_pulse_stun_duration");
             BlastRadius = V("overcharge_radius"); BlastDamage = V("overcharge_damage_multiplier"); BlastStun = V("overcharge_stun_duration");
             KnockbackDistance = V("overcharge_knockback_distance"); KnockbackDuration = V("overcharge_knockback_duration");
-            LightningInterval = V("zone_lightning_interval"); LightningRadius = V("zone_lightning_radius");
+            LightningInterval = V("zone_lightning_interval");
+            LightningPityInterval = Math.Max(0f, Kv1.Float(values, "zone_lightning_pity_interval", DefaultLightningPityInterval));
+            LightningRadius = V("zone_lightning_radius");
             LightningDamage = V("zone_lightning_damage_multiplier"); LightningStun = V("zone_lightning_stun_duration");
         }
 
@@ -147,7 +154,7 @@ namespace Fbt.Core
             LaunchOrigin = caster.Position;
             UpdateArenaBounds(sim);
             nextPulse = 0f; LastPulseTick = -1;
-            nextLightning = ChargeLightningFirstDelay; LastLightningTick = -1; lightning.Clear();
+            nextLightning = ChargeLightningFirstDelay; timeSinceHeroLightningHit = 0f; LastLightningTick = -1; lightning.Clear();
             random = unchecked((uint)sim.Tick * 747796405u + (uint)caster.Id * 2891336453u + 1u);
         }
 
@@ -317,6 +324,7 @@ namespace Fbt.Core
             if (Stage == ThunderComboStage.Charging)
             {
                 if (caster.Casting != this) { End(sim, caster); return; }
+                AdvanceLightningPity(dt);
                 if (caster.CastRemaining > dt + 1e-4f)
                 {
                     nextPulse -= dt;
@@ -340,6 +348,7 @@ namespace Fbt.Core
                 }
                 return;
             }
+            AdvanceLightningPity(dt);
             nextLightning -= dt;
             while (nextLightning <= 1e-4f) { nextLightning += LightningInterval; StrikeLightning(sim, caster); }
             if (InFlight)
@@ -418,7 +427,7 @@ namespace Fbt.Core
         {
             if (!Active) return;
             Stage = ThunderComboStage.None; StageRemaining = FlightRemaining = ChargeRemaining = 0f;
-            nextPulse = 0f; nextLightning = 0f;
+            nextPulse = 0f; nextLightning = 0f; timeSinceHeroLightningHit = 0f;
             EndAfterDash = false;
             if (caster.Casting == this) caster.Casting = null;
             if (caster.Dash?.AbilityIndex == caster.abilities.IndexOf(DashAbility))
@@ -437,6 +446,24 @@ namespace Fbt.Core
             return start + (LightningInterval - start) * (t * t);
         }
 
+        void AdvanceLightningPity(float dt)
+        {
+            if (LightningPityInterval > 0f)
+                timeSinceHeroLightningHit = Math.Min(LightningPityInterval, timeSinceHeroLightningHit + dt);
+        }
+
+        bool IsInsideLightningZone(Simulation sim, Vector2 p, bool useRoundZone, bool hasNav) =>
+            useRoundZone
+                ? Vector2.DistanceSquared(p, sim.Rounds.ZoneCenter) <= sim.Rounds.ZoneRadius * sim.Rounds.ZoneRadius
+                : (hasNav ? Inside(p, 0f) : p.LengthSquared() <= ArenaHalfSize * ArenaHalfSize);
+
+        bool IsEligibleLightningHero(Simulation sim, Unit caster, Unit target, bool useRoundZone, bool hasNav) =>
+            target != null && target != caster && target.Kind == UnitKind.Hero
+            && !target.IsComboProtected && !target.IsProtected
+            && !sim.IsBenchedInDuel(target)
+            && sim.CanAffect(caster, target, isDirect: false)
+            && IsInsideLightningZone(sim, target.Position, useRoundZone, hasNav);
+
         void StrikeLightning(Simulation sim, Unit caster, int maxCount = 2)
         {
             lightning.Clear(); LastLightningTick = sim.Tick;
@@ -446,18 +473,51 @@ namespace Fbt.Core
             bool hasNav = sim?.Nav != null && sim.Nav.IsLoaded;
             float halfW = (arenaMax.X - arenaMin.X) * 0.5f;
             float halfH = (arenaMax.Y - arenaMin.Y) * 0.5f;
+
+            bool hasGuaranteed = false;
+            Vector2 guaranteedAt = default;
+            if (LightningPityInterval > 0f && timeSinceHeroLightningHit >= LightningPityInterval - 1e-4f)
+            {
+                eligibleLightningHeroes.Clear();
+                var units = sim.Units;
+                for (int u = 0; u < units.Count; u++)
+                    if (IsEligibleLightningHero(sim, caster, units[u], useRoundZone, hasNav))
+                        eligibleLightningHeroes.Add(units[u]);
+                if (eligibleLightningHeroes.Count > 0)
+                {
+                    int pick = eligibleLightningHeroes.Count == 1
+                        ? 0
+                        : Math.Min(eligibleLightningHeroes.Count - 1, (int)(NextRandom() * eligibleLightningHeroes.Count));
+                    guaranteedAt = eligibleLightningHeroes[pick].Position;
+                    hasGuaranteed = true;
+                }
+                eligibleLightningHeroes.Clear();
+            }
+
+            bool hitHero = false;
             for (int i = 0; i < count; i++)
             {
-                float a = angle + (i + (NextRandom() * 0.2f - 0.1f)) * (MathF.PI * 2f / count);
-                float scale = MathF.Sqrt(NextRandom());
-                var at = useRoundZone
-                    ? sim.Rounds.ZoneCenter + new Vector2(MathF.Cos(a), MathF.Sin(a)) * (sim.Rounds.ZoneRadius * scale)
-                    : hasNav
-                        ? Vector2.Clamp(arenaCenter + new Vector2(MathF.Cos(a) * halfW, MathF.Sin(a) * halfH) * scale, arenaMin, arenaMax)
-                        : new Vector2(MathF.Cos(a), MathF.Sin(a)) * (ArenaHalfSize * scale);
+                Vector2 at;
+                if (i == 0 && hasGuaranteed)
+                {
+                    at = guaranteedAt;
+                }
+                else
+                {
+                    float a = angle + (i + (NextRandom() * 0.2f - 0.1f)) * (MathF.PI * 2f / count);
+                    float scale = MathF.Sqrt(NextRandom());
+                    at = useRoundZone
+                        ? sim.Rounds.ZoneCenter + new Vector2(MathF.Cos(a), MathF.Sin(a)) * (sim.Rounds.ZoneRadius * scale)
+                        : hasNav
+                            ? Vector2.Clamp(arenaCenter + new Vector2(MathF.Cos(a) * halfW, MathF.Sin(a) * halfH) * scale, arenaMin, arenaMax)
+                            : new Vector2(MathF.Cos(a), MathF.Sin(a)) * (ArenaHalfSize * scale);
+                }
                 lightning.Add(at);
-                AreaHit(sim, caster, at, LightningRadius, LightningDamage, LightningStun, false, rewind: false, includeAllies: true);
+                if (AreaHit(sim, caster, at, LightningRadius, LightningDamage, LightningStun, false, rewind: false, includeAllies: true))
+                    hitHero = true;
             }
+            if (hitHero)
+                timeSinceHeroLightningHit = 0f;
         }
 
         float NextRandom()
@@ -466,34 +526,38 @@ namespace Fbt.Core
             return (random >> 8) * (1f / 16777216f);
         }
 
-        void AreaHit(Simulation sim, Unit caster, Vector2 at, float radius, float damage, float stun, bool knockback, bool rewind = true, bool includeAllies = false)
+        bool AreaHit(Simulation sim, Unit caster, Vector2 at, float radius, float damage, float stun, bool knockback, bool rewind = true, bool includeAllies = false)
         {
+            bool hitHero = false;
             var units = sim.Units;
             for (int i = 0; i < units.Count; i++)
             {
                 var target = units[i];
                 bool canHit = includeAllies
-                    ? (target != caster && !target.IsComboProtected && !target.IsProtected && sim.CanAffect(caster, target, isDirect: false))
+                    ? (target != caster && !target.IsComboProtected && !target.IsProtected && !sim.IsBenchedInDuel(target) && sim.CanAffect(caster, target, isDirect: false))
                     : sim.CanHitEnemy(caster, target, isDirect: false);
                 if (!canHit) continue;
                 var delta = (rewind ? sim.SeenPosition(caster, target) : target.Position) - at;
                 if (delta.LengthSquared() > radius * radius) continue;
+                if (target.Kind == UnitKind.Hero) hitHero = true;
                 sim.ApplyMagicalDamage(caster, target, caster.Agility * damage, isDirect: false);
                 if (stun > 0f) sim.ApplyModifier<StunModifier>(target, caster, stun, isDirect: false);
                 if (knockback) sim.ApplyKnockback(target, caster, delta, KnockbackDistance, KnockbackDuration, isDirect: false);
             }
+            return hitHero;
         }
 
         internal override bool HasSnapshotState => Stage != ThunderComboStage.None || StageRemaining != 0f
             || FlightRemaining != 0f || ChargeRemaining != 0f || EndAfterDash || LaunchOrigin != default
             || RouteStart != default || RouteEnd != default || BlinkPosition != default || BlinkHeight != 0f
             || BlinkEvent != 0 || LastBlastTick != -1 || LastPulseTick != -1 || LastDashTick != -1
-            || LastLightningTick != -1 || nextPulse != 0f || nextLightning != 0f || random != 0u || lightning.Count != 0;
+            || LastLightningTick != -1 || nextPulse != 0f || nextLightning != 0f || timeSinceHeroLightningHit != 0f
+            || random != 0u || lightning.Count != 0;
         internal override void WriteState(BinaryWriter w) => Write(w);
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster) => Read(r, sim);
         internal override void ResetSnapshotState()
         {
-            Stage = ThunderComboStage.None; StageRemaining = FlightRemaining = ChargeRemaining = BlinkHeight = nextPulse = nextLightning = 0f;
+            Stage = ThunderComboStage.None; StageRemaining = FlightRemaining = ChargeRemaining = BlinkHeight = nextPulse = nextLightning = timeSinceHeroLightningHit = 0f;
             EndAfterDash = false; LaunchOrigin = RouteStart = RouteEnd = BlinkPosition = default;
             arenaMin = new Vector2(-ArenaHalfSize); arenaMax = new Vector2(ArenaHalfSize); arenaCenter = Vector2.Zero;
             BlinkEvent = 0; LastBlastTick = LastPulseTick = LastDashTick = LastLightningTick = -1; random = 0u; lightning.Clear();
@@ -508,7 +572,7 @@ namespace Fbt.Core
             w.Write(RouteEnd.X); w.Write(RouteEnd.Y);
             w.Write(BlinkPosition.X); w.Write(BlinkPosition.Y);
             w.Write(BlinkHeight); w.Write(BlinkEvent); w.Write(LastBlastTick); w.Write(LastPulseTick); w.Write(LastDashTick); w.Write(LastLightningTick);
-            w.Write(nextPulse); w.Write(nextLightning); w.Write(random);
+            w.Write(nextPulse); w.Write(nextLightning); w.Write(timeSinceHeroLightningHit); w.Write(random);
             w.Write(lightning.Count); foreach (var p in lightning) { w.Write(p.X); w.Write(p.Y); }
         }
 
@@ -519,14 +583,16 @@ namespace Fbt.Core
             LaunchOrigin = ReadPoint(r); RouteStart = ReadPoint(r); RouteEnd = ReadPoint(r); BlinkPosition = ReadPoint(r);
             UpdateArenaBounds(sim);
             BlinkHeight = r.ReadSingle(); BlinkEvent = r.ReadInt32(); LastBlastTick = r.ReadInt64(); LastPulseTick = r.ReadInt64();
-            LastDashTick = r.ReadInt64(); LastLightningTick = r.ReadInt64(); nextPulse = r.ReadSingle(); nextLightning = r.ReadSingle(); random = r.ReadUInt32();
+            LastDashTick = r.ReadInt64(); LastLightningTick = r.ReadInt64(); nextPulse = r.ReadSingle(); nextLightning = r.ReadSingle();
+            timeSinceHeroLightningHit = r.ReadSingle(); random = r.ReadUInt32();
             float maxLightningInterval = MathF.Max(LightningInterval, MathF.Max(ChargeLightningStartInterval, ChargeLightningFirstDelay));
             if (Stage > ThunderComboStage.Return || !(StageRemaining >= 0f && StageRemaining <= CameraDuration)
                 || !(FlightRemaining >= 0f && FlightRemaining <= FlightDuration) || !(ChargeRemaining >= 0f && ChargeRemaining <= FlightRemaining)
                 || !(BlinkHeight >= 0f && BlinkHeight <= FlightHeight) || BlinkEvent < 0
                 || !ValidTick(LastBlastTick, sim.Tick) || !ValidTick(LastPulseTick, sim.Tick)
                 || !ValidTick(LastDashTick, sim.Tick) || !ValidTick(LastLightningTick, sim.Tick)
-                || !(nextPulse >= 0f && nextPulse <= PulseInterval + 1e-4f) || !(nextLightning >= 0f && nextLightning <= maxLightningInterval + 1e-4f))
+                || !(nextPulse >= 0f && nextPulse <= PulseInterval + 1e-4f) || !(nextLightning >= 0f && nextLightning <= maxLightningInterval + 1e-4f)
+                || !(timeSinceHeroLightningHit >= 0f && timeSinceHeroLightningHit <= LightningPityInterval + 1e-4f))
                 throw new InvalidDataException("Bad Zenitsu combo timing.");
             lightning.Clear(); int count = r.ReadInt32();
             if (count < 0 || count > 4 || count > 0 && LastLightningTick < 0) throw new InvalidDataException("Bad combo lightning count.");

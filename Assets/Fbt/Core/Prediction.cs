@@ -36,6 +36,7 @@ namespace Fbt.Core
         const double RttAlpha = 0.125;
 
         readonly Simulation localWorld = new Simulation(isAuthority: false);
+        Simulation localWorldAlias;
         readonly List<InputFrame> pending = new List<InputFrame>();
         readonly ByteArrayReadStream readStream = new ByteArrayReadStream();
         readonly BinaryReader readReader;
@@ -46,6 +47,9 @@ namespace Fbt.Core
         long lastSnapshotTick = -1;
         double lastSentSec = double.NegativeInfinity;
         double lastHeartbeatTransmitSec = double.NaN;
+        bool latestServerPaused;
+        sbyte latestServerPauseTeam = -1;
+        bool latestServerBriefingPaused;
 
         public ClientPrediction(MapNavGrid nav = null)
         {
@@ -53,31 +57,36 @@ namespace Fbt.Core
             Nav = nav;
         }
 
+        Simulation ActiveLocalWorld => localWorldAlias ?? localWorld;
+
         /// <summary>Unified display simulation: authoritative local mirror on host, interpolated server world on remote clients.</summary>
-        public Simulation World => IsLocalHost ? localWorld : Remote.World;
+        public Simulation World => IsLocalHost ? ActiveLocalWorld : Remote.World;
         public RemoteInterpolation Remote { get; } = new RemoteInterpolation();
         /// <summary>True when fed directly from the local server on the same 60 Hz tick (no loopback or interpolation buffer).</summary>
         public bool IsLocalHost { get; private set; }
         /// <summary>Latest authoritative server simulation pause state (manual/disconnect pause or Event Briefing).</summary>
-        public bool IsServerSimulationPaused => localWorld.IsSimulationPaused;
+        public bool IsServerSimulationPaused =>
+            IsLocalHost ? ActiveLocalWorld.IsSimulationPaused : (latestServerPaused || latestServerBriefingPaused);
         /// <summary>
         /// True when a remote client should step <see cref="RemoteInterpolation.Advance"/>: pauses immediately on
         /// manual/disconnect pause, glides through buffered ticks up to an Event Briefing tick, and always resumes
         /// once the latest authoritative snapshot unpauses (preventing briefing-end deadlocks even under UDP loss).
         /// </summary>
         public bool ShouldAdvanceRemote =>
-            !IsLocalHost && !World.Paused && (!localWorld.IsSimulationPaused || Remote.World.Tick < Remote.LatestTick);
+            !IsLocalHost && !World.Paused && (!IsServerSimulationPaused || Remote.World.Tick < Remote.LatestTick);
         /// <summary>Alias for <see cref="World"/>: all units share one authoritative server timeline.</summary>
         public Simulation RemoteWorld => World;
         public MapNavGrid Nav
         {
-            get => localWorld.Nav;
+            get => ActiveLocalWorld.Nav;
             set
             {
                 localWorld.Nav = value;
+                if (localWorldAlias != null) localWorldAlias.Nav = value;
                 Remote.World.Nav = value;
             }
         }
+        internal int LocalReadCount { get; private set; }
         public int OwnUnitId { get; private set; } = -1;
         public Unit OwnUnit => World.GetUnit(OwnUnitId);
         public int PendingCount => pending.Count;
@@ -158,20 +167,43 @@ namespace Fbt.Core
             new InputFrame(nextSeq++, order, viewTick);
 
         /// <summary>
-        /// Local-host direct sync: mirrors the authoritative server state on the same 60 Hz tick with zero
-        /// network RTT and zero interpolation buffer delay.
+        /// Zero-serialization local-host direct sync: aliases <see cref="World"/> straight to the authoritative server
+        /// simulation so solo sandbox and hosted matches incur zero local <c>WriteState</c>/<c>ReadState</c> work.
+        /// </summary>
+        public void SyncLocalHost(Simulation authoritativeWorld, int ownUnitId)
+        {
+            if (authoritativeWorld == null) throw new ArgumentNullException(nameof(authoritativeWorld));
+            IsLocalHost = true;
+            localWorldAlias = authoritativeWorld;
+            pending.Clear();
+            lastHeartbeatTransmitSec = double.NaN;
+            lastSnapshotTick = authoritativeWorld.Tick;
+            OwnUnitId = ownUnitId;
+            latestServerPaused = authoritativeWorld.Paused;
+            latestServerPauseTeam = authoritativeWorld.PauseTeam;
+            latestServerBriefingPaused = authoritativeWorld.IsEventBriefingPaused;
+            SmoothedRttMs = 0.0;
+            HasMeasuredRtt = true;
+        }
+
+        /// <summary>
+        /// Local-host direct sync from serialized bytes (retained for headless tests): mirrors authoritative state on the same 60 Hz tick.
         /// </summary>
         public void SyncLocalHost(byte[] stateBuffer, int stateLength, int ownUnitId)
         {
             if (stateBuffer == null || stateLength < 8 || stateLength > stateBuffer.Length)
                 throw new InvalidDataException("Snapshot too short.");
             IsLocalHost = true;
+            localWorldAlias = null;
             pending.Clear();
             lastHeartbeatTransmitSec = double.NaN;
             long tick = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(stateBuffer.AsSpan(0, 8));
-            ReadLocalState(stateBuffer, stateLength);
+            ReadLocalState(stateBuffer, 0, stateLength);
             lastSnapshotTick = tick;
             OwnUnitId = ownUnitId;
+            latestServerPaused = localWorld.Paused;
+            latestServerPauseTeam = localWorld.PauseTeam;
+            latestServerBriefingPaused = localWorld.IsEventBriefingPaused;
             SmoothedRttMs = 0.0;
             HasMeasuredRtt = true;
         }
@@ -179,18 +211,57 @@ namespace Fbt.Core
         /// <summary>Frames the server has not acked yet, oldest first: each input packet resends the newest of them.</summary>
         public IReadOnlyList<InputFrame> Pending => pending;
 
-        // Local training or same-tick control switch changes control without replaying previous hero's orders.
-        public uint ResetControl(byte[] state, int ownUnitId, double now)
+        /// <summary>Zero-serialization local-host control switch (training hero swap / F10 actions) without replaying prior orders.</summary>
+        public uint ResetControl(Simulation authoritativeWorld, int ownUnitId)
         {
+            if (authoritativeWorld == null) throw new ArgumentNullException(nameof(authoritativeWorld));
+            uint discardThrough = nextSeq - 1;
+            IsLocalHost = true;
+            localWorldAlias = authoritativeWorld;
+            pending.Clear();
+            lastHeartbeatTransmitSec = double.NaN;
+            lastSnapshotTick = authoritativeWorld.Tick;
+            OwnUnitId = ownUnitId;
+            latestServerPaused = authoritativeWorld.Paused;
+            latestServerPauseTeam = authoritativeWorld.PauseTeam;
+            latestServerBriefingPaused = authoritativeWorld.IsEventBriefingPaused;
+            SmoothedRttMs = 0.0;
+            HasMeasuredRtt = true;
+            return discardThrough;
+        }
+
+        // Local training or same-tick control switch changes control without replaying previous hero's orders.
+        public uint ResetControl(byte[] state, int ownUnitId, double now) =>
+            ResetControl(state != null ? new ArraySegment<byte>(state, 0, state.Length) : default, ownUnitId, now);
+
+        public uint ResetControl(ArraySegment<byte> state, int ownUnitId, double now)
+        {
+            if (state.Array == null || state.Count < 8) throw new InvalidDataException("Snapshot too short.");
             uint discardThrough = nextSeq - 1;
             pending.Clear();
             lastHeartbeatTransmitSec = double.NaN;
             lastSnapshotTick = -1;
-            if (state.Length < 8) throw new InvalidDataException("Snapshot too short.");
-            long tick = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(state);
-            ReadLocalState(state, state.Length);
+            long tick = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(state.Array.AsSpan(state.Offset, 8));
+            if (!IsLocalHost && Simulation.TryValidateInterpTrailer(state, out int trailerOffset, out int trailerLen,
+                    out bool pausedNow, out sbyte pauseTeamNow, out bool briefingPausedNow))
+            {
+                localWorldAlias = null;
+                lastSnapshotTick = tick;
+                OwnUnitId = ownUnitId;
+                latestServerPaused = pausedNow;
+                latestServerPauseTeam = pauseTeamNow;
+                latestServerBriefingPaused = briefingPausedNow;
+                Remote.SetLivePaused(pausedNow, pauseTeamNow);
+                Remote.ResetForControlSwitchFromTrailer(tick, pausedNow || briefingPausedNow, state, trailerOffset, trailerLen, now);
+                return discardThrough;
+            }
+            localWorldAlias = null;
+            ReadLocalState(state.Array, state.Offset, state.Count);
             lastSnapshotTick = tick;
             OwnUnitId = ownUnitId;
+            latestServerPaused = localWorld.Paused;
+            latestServerPauseTeam = localWorld.PauseTeam;
+            latestServerBriefingPaused = localWorld.IsEventBriefingPaused;
             if (!IsLocalHost)
             {
                 Remote.SetLivePaused(localWorld.Paused, localWorld.PauseTeam);
@@ -208,12 +279,21 @@ namespace Fbt.Core
                 pending.Clear();
                 lastHeartbeatTransmitSec = double.NaN;
             }
-            bool changed = localWorld.Paused != paused || Remote.World.Paused != paused
-                || localWorld.PauseTeam != resolvedTeam || Remote.World.PauseTeam != resolvedTeam;
+            var activeLocal = ActiveLocalWorld;
+            bool changed = activeLocal.Paused != paused || Remote.World.Paused != paused
+                || activeLocal.PauseTeam != resolvedTeam || Remote.World.PauseTeam != resolvedTeam
+                || latestServerPaused != paused || latestServerPauseTeam != resolvedTeam;
             if (!changed) return;
-            bool pauseChanged = localWorld.Paused != paused || Remote.World.Paused != paused;
-            localWorld.Paused = paused;
-            localWorld.PauseTeam = resolvedTeam;
+            bool pauseChanged = activeLocal.Paused != paused || Remote.World.Paused != paused || latestServerPaused != paused;
+            activeLocal.Paused = paused;
+            activeLocal.PauseTeam = resolvedTeam;
+            if (localWorldAlias != null)
+            {
+                localWorld.Paused = paused;
+                localWorld.PauseTeam = resolvedTeam;
+            }
+            latestServerPaused = paused;
+            latestServerPauseTeam = resolvedTeam;
             Remote.SetLivePaused(paused, resolvedTeam);
             if (pauseChanged)
             {
@@ -225,19 +305,36 @@ namespace Fbt.Core
         /// <param name="ackSeq">Last input seq the server applied before writing this state.</param>
         /// <param name="now">Local monotonic time in seconds of the arrival (interpolation &amp; RTT clock).</param>
         /// <returns>False for a snapshot not newer than the last one (unreliable channel: late or doubled); it is ignored.</returns>
-        public bool OnSnapshot(byte[] state, uint ackSeq, int ownUnitId, double now)
+        public bool OnSnapshot(byte[] state, uint ackSeq, int ownUnitId, double now) =>
+            OnSnapshot(state != null ? new ArraySegment<byte>(state, 0, state.Length) : default, ackSeq, ownUnitId, now);
+
+        /// <summary>Zero-allocation slice overload for assembled snapshots; reads once via trailer when present.</summary>
+        public bool OnSnapshot(ArraySegment<byte> state, uint ackSeq, int ownUnitId, double now)
         {
-            if (state.Length < 8) throw new InvalidDataException("Snapshot too short.");
-            long tick = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(state);
+            if (state.Array == null || state.Count < 8) throw new InvalidDataException("Snapshot too short.");
+            long tick = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(state.Array.AsSpan(state.Offset, 8));
             if (tick <= lastSnapshotTick) return false;
-            bool wasSimPaused = localWorld.IsSimulationPaused;
-            bool wasBriefingPaused = localWorld.IsEventBriefingPaused;
-            ReadLocalState(state, state.Length);
+
+            bool wasSimPaused = IsServerSimulationPaused;
+            bool wasBriefingPaused = IsLocalHost ? ActiveLocalWorld.IsEventBriefingPaused : latestServerBriefingPaused;
+            bool hasTrailer = Simulation.TryValidateInterpTrailer(state, out int trailerOffset, out int trailerLen,
+                out bool pausedNow, out sbyte pauseTeamNow, out bool briefingPausedNow);
+
+            IsLocalHost = false;
+            localWorldAlias = null;
+            if (!hasTrailer)
+            {
+                ReadLocalState(state.Array, state.Offset, state.Count);
+                pausedNow = localWorld.Paused;
+                pauseTeamNow = localWorld.PauseTeam;
+                briefingPausedNow = localWorld.IsEventBriefingPaused;
+            }
+
             lastSnapshotTick = tick;
-            bool pausedNow = localWorld.Paused;
-            sbyte pauseTeamNow = localWorld.PauseTeam;
-            bool simPausedNow = localWorld.IsSimulationPaused;
-            bool briefingPausedNow = localWorld.IsEventBriefingPaused;
+            latestServerPaused = pausedNow;
+            latestServerPauseTeam = pauseTeamNow;
+            latestServerBriefingPaused = briefingPausedNow;
+            bool simPausedNow = pausedNow || briefingPausedNow;
             OwnUnitId = ownUnitId;
 
             if (simPausedNow)
@@ -264,7 +361,10 @@ namespace Fbt.Core
             Remote.SetLivePaused(pausedNow, pauseTeamNow);
             if (wasBriefingPaused && !briefingPausedNow) Remote.ClearLiveEventBriefing();
             if (wasSimPaused && !simPausedNow) Remote.NotifyPaused();
-            Remote.Record(localWorld, ownUnitId, now, state);
+            if (hasTrailer)
+                Remote.RecordFromTrailer(tick, simPausedNow, state, trailerOffset, trailerLen, now);
+            else
+                Remote.Record(localWorld, ownUnitId, now, state);
             if (simPausedNow) Remote.NotifyPaused();
 
             if (OwnUnitId < 0 || simPausedNow)
@@ -286,26 +386,48 @@ namespace Fbt.Core
         /// Applies a newer-sequence authoritative broadcast at the current tick (e.g. Event Briefing readiness/close
         /// while simulation tick is frozen, or between-tick UI/match actions) without disturbing jitter timing or RTT.
         /// </summary>
-        public bool ApplySameTickUpdate(byte[] state, int ownUnitId)
+        public bool ApplySameTickUpdate(byte[] state, int ownUnitId) =>
+            ApplySameTickUpdate(state != null ? new ArraySegment<byte>(state, 0, state.Length) : default, ownUnitId);
+
+        public bool ApplySameTickUpdate(ArraySegment<byte> state, int ownUnitId)
         {
-            if (state == null || state.Length < 8) throw new InvalidDataException("Snapshot too short.");
-            long tick = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(state);
+            if (state.Array == null || state.Count < 8) throw new InvalidDataException("Snapshot too short.");
+            long tick = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(state.Array.AsSpan(state.Offset, 8));
             if (tick != lastSnapshotTick) return false;
 
-            bool wasSimPaused = localWorld.IsSimulationPaused;
-            bool wasBriefingPaused = localWorld.IsEventBriefingPaused;
-            ReadLocalState(state, state.Length);
-            bool pausedNow = localWorld.Paused;
-            sbyte pauseTeamNow = localWorld.PauseTeam;
-            bool simPausedNow = localWorld.IsSimulationPaused;
-            bool briefingPausedNow = localWorld.IsEventBriefingPaused;
+            bool wasSimPaused = IsServerSimulationPaused;
+            bool wasBriefingPaused = IsLocalHost ? ActiveLocalWorld.IsEventBriefingPaused : latestServerBriefingPaused;
+            int trailerOffset = 0;
+            int trailerLen = 0;
+            bool pausedNow = false;
+            sbyte pauseTeamNow = -1;
+            bool briefingPausedNow = false;
+            bool hasTrailer = !IsLocalHost && Simulation.TryValidateInterpTrailer(state, out trailerOffset, out trailerLen,
+                out pausedNow, out pauseTeamNow, out briefingPausedNow);
+
+            if (!hasTrailer)
+            {
+                localWorldAlias = null;
+                ReadLocalState(state.Array, state.Offset, state.Count);
+                pausedNow = localWorld.Paused;
+                pauseTeamNow = localWorld.PauseTeam;
+                briefingPausedNow = localWorld.IsEventBriefingPaused;
+            }
+
+            latestServerPaused = pausedNow;
+            latestServerPauseTeam = pauseTeamNow;
+            latestServerBriefingPaused = briefingPausedNow;
+            bool simPausedNow = pausedNow || briefingPausedNow;
             OwnUnitId = ownUnitId;
 
             if (!IsLocalHost)
             {
                 Remote.SetLivePaused(pausedNow, pauseTeamNow);
                 if (wasBriefingPaused && !briefingPausedNow) Remote.ClearLiveEventBriefing();
-                Remote.UpdateSameTickState(localWorld, state);
+                if (hasTrailer)
+                    Remote.UpdateSameTickFromTrailer(tick, state, trailerOffset, trailerLen);
+                else
+                    Remote.UpdateSameTickState(localWorld, state);
                 if (simPausedNow || wasSimPaused) Remote.NotifyPaused();
             }
 
@@ -322,15 +444,20 @@ namespace Fbt.Core
         public bool IngestSnapshot(byte[] state, uint ackSeq, int ownUnitId, double now) =>
             OnSnapshot(state, ackSeq, ownUnitId, now);
 
+        /// <summary>Zero-allocation slice overload for <see cref="IngestSnapshot(byte[], uint, int, double)"/>.</summary>
+        public bool IngestSnapshot(ArraySegment<byte> state, uint ackSeq, int ownUnitId, double now) =>
+            OnSnapshot(state, ackSeq, ownUnitId, now);
+
         /// <summary>No-op retained for API compatibility: unified server timeline performs zero rollback replay.</summary>
         public void ReconcilePending() { }
 
-        void ReadLocalState(byte[] state, int length)
+        void ReadLocalState(byte[] state, int offset, int length)
         {
-            readStream.Reset(state, 0, length);
+            readStream.Reset(state, offset, length);
             try
             {
                 localWorld.ReadState(readReader);
+                LocalReadCount++;
             }
             finally
             {

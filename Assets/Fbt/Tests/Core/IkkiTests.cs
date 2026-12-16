@@ -42,7 +42,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(260f, q.HitRadius);
             Assert.AreEqual(230f, q.HitAngle);
             Assert.AreEqual(1.86875f, q.DamageMultiplier, 1e-6f);
-            Assert.AreEqual(0.625f, q.StunDuration, 1e-6f);
+            Assert.AreEqual(0.725f, q.StunDuration, 1e-6f);
             Assert.AreEqual(65f, sim.GetUnit(0).Agility);
         }
 
@@ -66,7 +66,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2000f, behind.Health);
             Assert.AreEqual(2000f, far.Health);
             Assert.IsTrue(front.IsStunned);
-            Assert.AreEqual(0.625f - Simulation.TickDt, front.MaxStunRemaining, 1e-4f);
+            Assert.AreEqual(0.725f - Simulation.TickDt, front.MaxStunRemaining, 1e-4f);
             Assert.AreEqual(3.5f, q.CooldownRemaining, 1e-3f);
             Assert.AreEqual(0, ikki.LastExecuteAbility);
             Assert.AreEqual(sim.Tick, ikki.LastExecuteTick);
@@ -260,7 +260,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2551.5f, w.DashSpeed);
             Assert.AreEqual(650f, w.DashDistance);
             Assert.AreEqual((150f, 90f, 120f), (w.DashHitRadius, w.DashForwardRadius, w.CollisionRadius));
-            Assert.AreEqual((260f, 230f, 2.2238125f, 0.5f), (w.HitRadius, w.HitAngle, w.DamageMultiplier, w.StunDuration), "end strike sector is Q's");
+            Assert.AreEqual((260f, 230f, 2.2238125f, 0f), (w.HitRadius, w.HitAngle, w.DamageMultiplier, w.StunDuration), "end strike sector is Q's");
         }
 
         [Test]
@@ -287,7 +287,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2000f - WDamage, first.Health, 1e-3f);
             Assert.AreEqual(2000f - WDamage, beside.Health, 1e-3f, "the strike around the stop point hits the next one");
             Assert.AreEqual(2000f, far.Health, "outside hit_radius");
-            Assert.IsTrue(first.IsStunned && beside.IsStunned);
+            Assert.IsFalse(first.IsStunned || beside.IsStunned);
             Assert.Greater(first.Position.X, 400f + 70f, "pushed along the dash");
         }
 
@@ -347,8 +347,8 @@ namespace Fbt.Core.Tests
 
             Assert.AreEqual(DashEnd.Completed, ikki.LastDashEnd, "200 ahead of the end: beyond the dash's reach");
             Assert.AreEqual(2000f - WDamage, ahead.Health, 1e-3f, "Q's 260 sector at the stop point");
-            Assert.IsTrue(ahead.IsStunned);
-            Assert.AreEqual(0.5f, ahead.MaxStunRemaining, 1e-4f);
+            Assert.IsFalse(ahead.IsStunned);
+            Assert.AreEqual(0f, ahead.MaxStunRemaining, 1e-4f);
             var defense = (DefenseModifier)ikki.Modifiers.Single(m => m is DefenseModifier);
             Assert.AreEqual((1, 230f, ParryKind.None), (defense.Level, defense.Angle, defense.Parry), "W end defense blocks without parry by default");
             Assert.AreEqual(IkkiW.PostCastLock, ikki.LockRemaining, 1e-6f);
@@ -450,7 +450,7 @@ namespace Fbt.Core.Tests
         public void EE_LandsOnTheMarker_DefendsDuringTheCast_StrikesAroundTheBlade()
         {
             var ikki = Ikki(0);
-            Assert.AreEqual(1.3f, ((IkkiEE)ikki.Abilities[3]).StunDuration, 1e-6f);
+            Assert.AreEqual(0f, ((IkkiEE)ikki.Abilities[3]).StunDuration, 1e-6f);
             sim.Apply(ikki, Order.Cast(2, new Vector2(1000f, 0f)));
             Run(0.3);
             float x = sim.Projectiles[0].Position.X;
@@ -469,8 +469,8 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2000f, near.Health);
             Run(1.0 / Simulation.TickRate);
             Assert.AreEqual(2000f - 65f * 3.176875f, near.Health, 1e-3f);
-            Assert.IsTrue(near.IsStunned);
-            Assert.AreEqual(1.3f - Simulation.TickDt, near.MaxStunRemaining, 1e-4f);
+            Assert.IsFalse(near.IsStunned);
+            Assert.AreEqual(0f, near.MaxStunRemaining, 1e-4f);
             Assert.AreEqual(2000f - 65f * 3.176875f, behind.Health, 1e-3f, "an area, not a sector");
             Assert.AreEqual(2000f, far.Health);
             Assert.IsFalse(ikki.Modifiers.Any(m => m is DefenseModifier));
@@ -489,7 +489,7 @@ namespace Fbt.Core.Tests
             sim.Apply(ikki, Order.Cast(2, Vector2.Zero));
             Run(IkkiEE.StrikeTime);
             Assert.Less(guard.Health, 2000f, "IkkiEE strike bypasses enemy frontal defense like IkkiQ");
-            Assert.IsTrue(guard.IsStunned);
+            Assert.IsFalse(guard.IsStunned);
         }
 
         [Test]
@@ -555,7 +555,7 @@ namespace Fbt.Core.Tests
             Assert.IsNull(CombatBoostModifier.Of(ikki), "WC3 stance 1.5 s, not the KV's 2");
             Run(1.0 / Simulation.TickRate);
             Assert.AreEqual(65f + 30f, ikki.Agility);
-            Assert.AreEqual(650f, ikki.CurrentMoveSpeed);
+            Assert.AreEqual(600f, ikki.CurrentMoveSpeed);
             Assert.AreEqual(300f, ikki.MoveSpeed, "the base stays");
 
             sim.Apply(ikki, Order.Cast(1, Vector2.Zero));

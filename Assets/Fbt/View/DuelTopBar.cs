@@ -540,6 +540,7 @@ namespace Fbt.View
             var hpTrack = new VisualElement { pickingMode = PickingMode.Ignore };
             hpTrack.AddToClassList("top-hp-track");
             var hpFill = new VisualElement { pickingMode = PickingMode.Ignore };
+            hpFill.usageHints |= UsageHints.DynamicTransform;
             hpFill.AddToClassList("top-hp-fill");
             hpTrack.Add(hpFill);
 

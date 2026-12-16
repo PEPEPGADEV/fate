@@ -741,7 +741,6 @@ namespace Fbt.View
                 case RicardoR rr:
                     node.Tags.Add(new CodexTag("Управляемый рывок-захват · полёт в небе с выбором точки падения", CodexTagKind.Combo));
                     node.Tags.Add(new CodexTag($"Защита в полёте LVL {rr.EffectiveDefenseLevel(unit)} (сбивается направленными в цель и выше LVL)", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag($"Промах: сокращённая перезарядка {rr.MissCooldown:0} с", CodexTagKind.Neutral));
                     break;
                 case BrunoQ bq:
                     node.Tags.Add(new CodexTag($"Дальность {bq.CastRange:0} · быстрая притяжка {bq.PullSpeed:0}", CodexTagKind.Combo));

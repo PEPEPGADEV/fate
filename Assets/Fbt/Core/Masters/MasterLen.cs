@@ -105,7 +105,7 @@ namespace Fbt.Core
             owner != null && owner.MasterState == MasterState.Active && owner.MasterIsLenCat;
 
         protected internal override Ability ActiveForm(Simulation sim, Unit caster) =>
-            caster != null && caster.MasterUpgraded && caster.MasterState == MasterState.Active && Swap != null ? (Ability)Swap : this;
+            caster != null && caster.MasterUpgraded && caster.MasterState == MasterState.Active && caster.MasterIsLenCat && Swap != null ? (Ability)Swap : this;
 
         public static LenDream FromData()
         {
@@ -596,6 +596,8 @@ namespace Fbt.Core
         public float DecoyCastElapsed { get; private set; }
         public int SwapEvent { get; private set; }
 
+        public override bool RequiresHeroUnstunned => true;
+
         public static LenSwap FromData() => new LenSwap
         {
             Cooldown = HeroData.Value(Name, "custom_cooldown"),
@@ -616,6 +618,7 @@ namespace Fbt.Core
             && !caster.PreventsMasterReturn
             && !hero.IsStunned && hero.Dash == null && hero.LockRemaining <= 0f
             && !hero.IsComboAnchored && !hero.IsComboProtected
+            && !hero.IsAnchored && !hero.IsTeleportLocked
             && !hero.HasActionBlocker && !hero.HasOrderBlockingAbility;
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)

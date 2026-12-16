@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
 using Fbt.Core;
@@ -262,6 +263,240 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(sim.TakeMapPropForLaunch(1, out _));
             Assert.IsTrue(sim.Nav.IsCellTraversable(5, 5),
                 "Shared cell must become walkable once both overlapping props have moved.");
+        }
+
+        [Test]
+        public void RealFuyuki_SpatialPropGrid_MatchesBruteForceAcrossPositionsAndRadii()
+        {
+            Assert.Greater(fuyukiNav.PropCount, 100, "Expected Fuyuki static props.");
+            Assert.Greater(fuyukiNav.PropGridCols, 0);
+            Assert.Greater(fuyukiNav.PropGridRows, 0);
+
+            var props = fuyukiNav.Props;
+            var centers = new List<Vector2>();
+            for (int i = 0; i < props.Length; i += 15)
+            {
+                centers.Add(props[i].Position);
+                if (i + 1 < props.Length)
+                    centers.Add(0.5f * (props[i].Position + props[i + 1].Position));
+            }
+            centers.Add(Vector2.Zero);
+            centers.Add(MapNavGrid.DuelArenaCenter);
+            centers.Add(MapNavGrid.SnowArenaCenter);
+
+            float[] radii = { 0f, 32f, 155f, 320f, 750f, 1600f };
+            var seen = new HashSet<int>();
+            var rawCellSet = new HashSet<int>();
+            var gridIndices = fuyukiNav.PropGridIndices;
+
+            for (int ci = 0; ci < centers.Count; ci++)
+            {
+                var pos = centers[ci];
+                for (int ri = 0; ri < radii.Length; ri++)
+                {
+                    float r = radii[ri];
+                    seen.Clear();
+                    foreach (int p in fuyukiNav.QueryPropsInRadius(pos, r))
+                        Assert.IsTrue(seen.Add(p), $"Duplicate prop index {p} emitted for center={pos}, radius={r}.");
+
+                    // Cross-check low-level CSR cell range API produces the exact same unique index set.
+                    rawCellSet.Clear();
+                    if (fuyukiNav.TryGetPropCellBounds(pos, r, out int c0, out int r0, out int c1, out int r1))
+                    {
+                        for (int row = r0; row <= r1; row++)
+                        for (int col = c0; col <= c1; col++)
+                        {
+                            fuyukiNav.PropGridCellRange(col, row, out int start, out int end);
+                            for (int k = start; k < end; k++)
+                                rawCellSet.Add(gridIndices[k]);
+                        }
+                    }
+                    Assert.IsTrue(seen.SetEquals(rawCellSet),
+                        $"QueryPropsInRadius and TryGetPropCellBounds/PropGridCellRange diverged at {pos}, r={r}.");
+
+                    // Every prop whose footprint AABB or circular reach overlaps the query MUST be returned.
+                    float qMinX = pos.X - r, qMaxX = pos.X + r;
+                    float qMinY = pos.Y - r, qMaxY = pos.Y + r;
+                    for (int i = 0; i < props.Length; i++)
+                    {
+                        var pr = props[i];
+                        float ext = pr.SpatialExtent;
+                        bool aabbOverlap = pr.Position.X + ext >= qMinX && pr.Position.X - ext <= qMaxX
+                            && pr.Position.Y + ext >= qMinY && pr.Position.Y - ext <= qMaxY;
+                        if (aabbOverlap)
+                            Assert.IsTrue(seen.Contains(i), $"Spatial grid missed prop #{i} ({pr.Kind}) at {pr.Position} for query ({pos}, r={r}).");
+                    }
+                }
+            }
+
+            // Off-arena zones with no baked props must early-out cleanly with zero candidates.
+            int duelCount = 0;
+            foreach (int _ in fuyukiNav.QueryPropsInRadius(MapNavGrid.DuelArenaCenter, 155f)) duelCount++;
+            Assert.AreEqual(0, duelCount, "Duel arena has no static props and should return zero spatial candidates.");
+        }
+
+        [Test]
+        public void SpatialPropGrid_SegmentAndKnockbackTieBreaking_MatchesLinearIndexOrder()
+        {
+            const int w = 32, h = 16;
+            const float cell = 64f;
+            var flags = new byte[w * h];
+            var zones = new byte[w * h];
+            var heights = new float[w * h];
+            for (int i = 0; i < w * h; i++)
+            {
+                flags[i] = MapNavGrid.NavWalkable;
+                zones[i] = MapNavGrid.ZoneArena;
+            }
+            var nav = MapNavGrid.Create(w, h, cell, 0f, 0f, w, h, cell, flags, zones, heights);
+
+            // Anchor MinX = -121 via an ignored Manhole so cell col 0 covers [-121, 391) and col 1 covers [391, 903).
+            // Prop #1 sits strictly in col 0 (X=320) and prop #0 strictly in col 1 (X=460), symmetric about X=390.
+            // A segment along X=390 visits col 0 (prop #1) BEFORE col 1 (prop #0), yet both hit at exact equal t and d2.
+            nav.SetProps(new[]
+            {
+                new MapPropDef(0, MapPropKind.Car, new Vector2(460f, 500f), 0f, 0f, 60f, 60f, 60f, 135f),
+                new MapPropDef(1, MapPropKind.Car, new Vector2(320f, 500f), 0f, 0f, 60f, 60f, 60f, 135f),
+                new MapPropDef(2, MapPropKind.Manhole, new Vector2(-100f, 500f), 0f, 0f, 20f, 20f, 20f, 14f),
+            });
+
+            var segFrom = new Vector2(390f, 350f);
+            var segTo = new Vector2(390f, 550f);
+            var visitOrder = new List<int>();
+            foreach (int p in nav.QueryPropsInBounds(390f - 32f, 350f - 32f, 390f + 32f, 550f + 32f))
+                visitOrder.Add(p);
+            int idx1 = visitOrder.IndexOf(1);
+            int idx0 = visitOrder.IndexOf(0);
+            Assert.GreaterOrEqual(idx1, 0, "Setup: spatial grid must contain prop #1.");
+            Assert.GreaterOrEqual(idx0, 0, "Setup: spatial grid must contain prop #0.");
+            Assert.Less(idx1, idx0,
+                "Setup: spatial grid must visit prop #1 (earlier cell) before prop #0 (later cell).");
+
+            var sim = new Simulation(isAuthority: true, nav: nav);
+            Assert.IsTrue(sim.TryFindPropSegmentHit(segFrom, segTo, 24f, out int segHitId, out _, out _));
+            Assert.AreEqual(0, segHitId,
+                "Exact segment-hit ties across different spatial cells must pick the lower static prop index.");
+
+            Assert.IsTrue(sim.TryFindKnockbackPropHit(segFrom, segTo, out int kbHitId, out _));
+            Assert.AreEqual(0, kbHitId,
+                "Exact knockback-hit ties across different spatial cells must pick the lower static prop index.");
+        }
+
+        [Test]
+        public void DynamicOverlayPool_PrewarmRentReturnAndSimulationWarmup_ReusesCleanOverlay()
+        {
+            const int w = 12, h = 12;
+            const float cell = 64f;
+            var flags = new byte[w * h];
+            var zones = new byte[w * h];
+            var heights = new float[w * h];
+            for (int i = 0; i < w * h; i++)
+            {
+                flags[i] = MapNavGrid.NavWalkable;
+                zones[i] = MapNavGrid.ZoneArena;
+            }
+            for (int r = 5; r <= 6; r++)
+            for (int c = 5; c <= 6; c++)
+                flags[r * w + c] = MapNavGrid.NavDashPassable;
+
+            var nav = MapNavGrid.Create(w, h, cell, 0f, 0f, w, h, cell, flags, zones, heights);
+            nav.SetProps(new[]
+            {
+                new MapPropDef(0, MapPropKind.Car, new Vector2(6f * cell, 6f * cell), 0f, 0f, 75f, 64f, 64f, 135f),
+            });
+
+            Assert.AreEqual(0, nav.PooledDynamicOverlayCount);
+            nav.PrewarmDynamicOverlay(1);
+            Assert.AreEqual(1, nav.PooledDynamicOverlayCount);
+
+            var rented1 = nav.RentDynamicOverlay();
+            Assert.AreEqual(0, nav.PooledDynamicOverlayCount);
+            Assert.IsFalse(rented1.IsCellTraversable(5, 5));
+
+            var displacedMask = new ulong[MapNavGrid.StaticPropMaskWords];
+            displacedMask[0] = 1UL;
+            rented1.UnblockStaticPropFootprint(0, displacedMask);
+            Assert.IsTrue(rented1.IsCellTraversable(5, 5), "Rented overlay must unblock displaced car cell.");
+            Assert.IsFalse(nav.IsCellTraversable(5, 5), "Base nav must stay immutable.");
+
+            nav.ReturnDynamicOverlay(rented1);
+            Assert.AreEqual(1, nav.PooledDynamicOverlayCount);
+            // Double-return must be ignored cleanly.
+            nav.ReturnDynamicOverlay(rented1);
+            Assert.AreEqual(1, nav.PooledDynamicOverlayCount);
+
+            var rented2 = nav.RentDynamicOverlay();
+            Assert.AreSame(rented1, rented2, "Pool must return the exact prewarmed/returned overlay instance.");
+            Assert.IsFalse(rented2.IsCellTraversable(5, 5),
+                "Returned overlay must have all dirty cells restored back to base state before reuse.");
+            nav.ReturnDynamicOverlay(rented2);
+
+            // End-to-end Simulation.WarmupNavigation + ReleaseDynamicOverlay reuse across two matches on real Fuyuki.
+            var car = FindFirstProp(fuyukiNav, MapPropKind.Car);
+            var sim1 = new Simulation(isAuthority: true, nav: fuyukiNav);
+            sim1.WarmupNavigation();
+            Assert.AreSame(fuyukiNav, sim1.Nav, "WarmupNavigation must not activate dynamic overlay before any prop moves.");
+            Assert.IsNotNull(sim1.TakeMapPropForLaunch(car.Id, out _));
+            var overlay1 = sim1.Nav;
+            Assert.AreNotSame(fuyukiNav, overlay1);
+            Assert.IsTrue(overlay1.IsWalkablePoint(car.Position.X, car.Position.Y));
+
+            sim1.ReleaseDynamicOverlay();
+            Assert.IsFalse(overlay1.IsWalkablePoint(car.Position.X, car.Position.Y),
+                "ReleaseDynamicOverlay must reset mutated cells before returning overlay to pool.");
+
+            var sim2 = new Simulation(isAuthority: true, nav: fuyukiNav);
+            Assert.IsNotNull(sim2.TakeMapPropForLaunch(car.Id, out _));
+            Assert.AreSame(overlay1, sim2.Nav,
+                "Second Simulation must reuse the returned overlay instance with zero LOH reallocation.");
+            Assert.IsTrue(sim2.Nav.IsWalkablePoint(car.Position.X, car.Position.Y));
+            sim2.ReleaseDynamicOverlay();
+        }
+
+        [Test]
+        public void NavPathfinder_Warmup_ProducesIdenticalPathsToColdPathfinder()
+        {
+            Assert.IsTrue(fuyukiNav.TryGetZoneWalkBounds(MapNavGrid.ZoneArena, out var min, out var max));
+            var mid = 0.5f * (min + max);
+            var samples = new[]
+            {
+                (fuyukiNav.NearestFree(new Vector2(mid.X - 1800f, mid.Y - 1200f), MapNavGrid.ZoneArena),
+                 fuyukiNav.NearestFree(new Vector2(mid.X + 1800f, mid.Y + 1200f), MapNavGrid.ZoneArena)),
+                (fuyukiNav.NearestFree(new Vector2(mid.X - 2400f, mid.Y + 900f), MapNavGrid.ZoneArena),
+                 fuyukiNav.NearestFree(new Vector2(mid.X + 2100f, mid.Y - 1500f), MapNavGrid.ZoneArena)),
+                (fuyukiNav.NearestFree(new Vector2(mid.X + 400f, mid.Y - 2200f), MapNavGrid.ZoneArena),
+                 fuyukiNav.NearestFree(new Vector2(mid.X - 600f, mid.Y + 2200f), MapNavGrid.ZoneArena)),
+                (fuyukiNav.NearestFree(mid, MapNavGrid.ZoneArena),
+                 new Vector2(max.X + 4000f, max.Y + 4000f)), // exterior goal
+            };
+
+            var cold = new NavPathfinder();
+            var warm = new NavPathfinder();
+            warm.Warmup(fuyukiNav);
+
+            var coldWaypoints = new List<Vector2>(32);
+            var warmWaypoints = new List<Vector2>(32);
+            int multiWaypointPaths = 0;
+
+            for (int pass = 0; pass < 2; pass++)
+            {
+                for (int i = 0; i < samples.Length; i++)
+                {
+                    var (start, goal) = samples[i];
+                    bool coldOk = cold.FindPath(fuyukiNav, start, goal, coldWaypoints, out var coldFirst);
+                    bool warmOk = warm.FindPath(fuyukiNav, start, goal, warmWaypoints, out var warmFirst);
+
+                    Assert.AreEqual(coldOk, warmOk, $"Pass {pass} pair {i}: path found mismatch.");
+                    Assert.AreEqual(coldFirst, warmFirst, $"Pass {pass} pair {i}: firstTarget mismatch.");
+                    Assert.AreEqual(coldWaypoints.Count, warmWaypoints.Count, $"Pass {pass} pair {i}: waypoint count mismatch.");
+                    for (int w = 0; w < coldWaypoints.Count; w++)
+                        Assert.AreEqual(coldWaypoints[w], warmWaypoints[w], $"Pass {pass} pair {i} wp {w}: waypoint mismatch.");
+
+                    if (warmWaypoints.Count > 0) multiWaypointPaths++;
+                }
+            }
+
+            Assert.Greater(multiWaypointPaths, 0, "Expected at least one multi-waypoint A* path on Fuyuki to exercise search and parent reconstruction.");
         }
     }
 }

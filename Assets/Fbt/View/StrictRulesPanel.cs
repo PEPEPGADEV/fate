@@ -645,10 +645,12 @@ namespace Fbt.View
             bannerRoot.style.overflow = Overflow.Hidden;
             bannerRoot.style.paddingBottom = 2f;
             bannerStack = MakeBox(ignorePick: true);
+            bannerStack.usageHints |= UsageHints.DynamicColor;
             bannerStack.style.flexDirection = FlexDirection.Column;
             bannerStack.style.alignItems = Align.FlexEnd;
 
             faceFrame = MakeBox(ignorePick: true);
+            faceFrame.usageHints |= UsageHints.DynamicColor;
             faceFrame.style.width = CompactFaceW; faceFrame.style.height = CompactFaceH;
             faceFrame.style.marginTop = 0f; faceFrame.style.marginBottom = -2f;
             faceFrame.style.overflow = Overflow.Hidden;
@@ -670,6 +672,7 @@ namespace Fbt.View
             bannerStack.Add(goldTrimBar);
 
             placard = MakeBox(ignorePick: true);
+            placard.usageHints |= UsageHints.DynamicColor;
             placard.style.width = CompactPlacardW; placard.style.backgroundColor = PurpleDeep;
             HudChrome.Pad(placard, 6f, 12f);
             placard.style.borderLeftWidth = placard.style.borderRightWidth = placard.style.borderBottomWidth = 2f;
@@ -719,9 +722,10 @@ namespace Fbt.View
             progressTrack.style.height = 5f; progressTrack.style.marginTop = 5f;
             progressTrack.style.backgroundColor = new Color(0.08f, 0.04f, 0.14f, 0.95f);
             HudChrome.Border(progressTrack, 1f, new Color(0.72f, 0.36f, 1f, 0.65f), 2f);
-            progressTrack.style.overflow = Overflow.Hidden; progressTrack.style.display = DisplayStyle.None;
+            progressTrack.style.display = DisplayStyle.None;
 
             progressFill = MakeBox(ignorePick: true);
+            progressFill.usageHints |= UsageHints.DynamicTransform | UsageHints.DynamicColor;
             progressFill.style.height = progressFill.style.width = Length.Percent(100f);
             progressFill.style.transformOrigin = new TransformOrigin(0f, Length.Percent(50f));
             progressFill.style.backgroundColor = PurpleAccent;

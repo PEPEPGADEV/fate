@@ -34,7 +34,7 @@ namespace Fbt.Core
         public const float DefaultCounterMinDamage = 75f;
 
         public int CombatLevel { get; set; } = 2;
-        public float GuardDuration { get; private set; } = 1.50f;
+        public float GuardDuration { get; private set; } = 1.00f;
         public float BarrierMissingHpPct { get; private set; } = 18f;
         public float BarrierMinAmount { get; private set; } = 140f;
         public float BarrierDuration { get; private set; } = 3.0f;
@@ -72,7 +72,7 @@ namespace Fbt.Core
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
                 CastTime = Math.Max(0.02f, Kv1.Float(v, "custom_cast_time", 0.05f)),
                 Cooldown = Math.Max(1f, Kv1.Float(v, "custom_cooldown", 30.0f)),
-                GuardDuration = Math.Max(0.3f, Kv1.Float(v, "guard_duration", 1.50f)),
+                GuardDuration = Math.Max(0.3f, Kv1.Float(v, "guard_duration", 1.00f)),
                 BarrierMissingHpPct = Math.Clamp(Kv1.Float(v, "barrier_missing_hp_pct", 18f), 0f, 80f),
                 BarrierMinAmount = Math.Max(0f, Kv1.Float(v, "barrier_min_amount", 140f)),
                 BarrierDuration = Math.Max(0.5f, Kv1.Float(v, "barrier_duration", 3.0f)),

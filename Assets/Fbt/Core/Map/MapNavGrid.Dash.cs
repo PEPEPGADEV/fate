@@ -12,8 +12,13 @@ namespace Fbt.Core
         public bool IsCellDashTraversable(int col, int row) =>
             IsCellTraversableInMode(col, row, forDash: true);
 
-        public bool IsDashTraversable(float x, float y) =>
-            IsLoaded && CellIndex(x, y) is int idx && idx >= 0 && dashZones[idx] != ZoneOutside;
+        public bool IsDashTraversable(float x, float y)
+        {
+            if (!IsLoaded) return false;
+            if (HasSnowZone && TryGetShiftedSnowOffsetX(x, y, out float dx)) x += dx;
+            int idx = CellIndex(x, y);
+            return idx >= 0 && dashZones[idx] != ZoneOutside;
+        }
 
         public bool IsDashTraversablePoint(float x, float y) =>
             IsPointTraversableInMode(x, y, ZoneOutside, forDash: true);
@@ -30,6 +35,15 @@ namespace Fbt.Core
             hitNormal = default;
             if (!Simulation.IsFinite(from) || !Simulation.IsFinite(to)) { lastFree = from; return false; }
             if (!IsLoaded) { lastFree = to; return true; }
+            if (HasSnowZone && TryGetShiftedSnowOffsetX(from.X, from.Y, out float dx))
+            {
+                bool okShifted = TraceDashSegmentWithNormal(
+                    new Vector2(from.X + dx, from.Y),
+                    new Vector2(to.X + dx, to.Y),
+                    out var shiftedLast, out hitNormal);
+                lastFree = new Vector2(shiftedLast.X - dx, shiftedLast.Y);
+                return okShifted;
+            }
             var rawDelta = to - from;
             var fallbackNormal = rawDelta.LengthSquared() > 1e-8f ? -Vector2.Normalize(rawDelta) : Vector2.UnitX;
 
@@ -221,6 +235,20 @@ namespace Fbt.Core
         public Vector2 SettleDashPosition(Vector2 pos, Vector2 fallbackFrom, byte requiredZone = ZoneOutside, ushort requiredComponent = 0)
         {
             if (!IsLoaded || !Simulation.IsFinite(pos)) return pos;
+            if (HasSnowZone && (TryGetShiftedSnowOffsetX(pos.X, pos.Y, out float dx)
+                || (Simulation.IsFinite(fallbackFrom) && TryGetShiftedSnowOffsetX(fallbackFrom.X, fallbackFrom.Y, out dx))))
+            {
+                var shiftedFallback = Simulation.IsFinite(fallbackFrom)
+                    ? new Vector2(fallbackFrom.X + dx, fallbackFrom.Y)
+                    : fallbackFrom;
+                var settled = SettleDashPositionCore(new Vector2(pos.X + dx, pos.Y), shiftedFallback, requiredZone, requiredComponent);
+                return new Vector2(settled.X - dx, settled.Y);
+            }
+            return SettleDashPositionCore(pos, fallbackFrom, requiredZone, requiredComponent);
+        }
+
+        Vector2 SettleDashPositionCore(Vector2 pos, Vector2 fallbackFrom, byte requiredZone, ushort requiredComponent)
+        {
             if (IsValidWalkableTarget(pos, requiredZone, requiredComponent))
                 return pos;
 
@@ -281,6 +309,7 @@ namespace Fbt.Core
         bool IsPointTraversableInMode(float x, float y, byte requiredZone, bool forDash)
         {
             if (!IsLoaded) return true;
+            if (HasSnowZone && TryGetShiftedSnowOffsetX(x, y, out float dx)) x += dx;
             CellOf(x, y, out int col, out int row);
             if (!IsCellTraversableInMode(col, row, forDash)) return false;
             int idx = row * Width + col;

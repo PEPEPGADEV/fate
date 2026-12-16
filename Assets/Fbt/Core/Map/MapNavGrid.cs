@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.IO;
 using System.Numerics;
 using System.Text;
+using System.Threading;
 
 namespace Fbt.Core
 {
@@ -33,11 +34,58 @@ namespace Fbt.Core
         public static readonly Vector2 SnowArenaCenter = new Vector2(-5888f, -5120f);
         public const float SnowArenaWalkRadius = 1536f;
         public const float SnowArenaGroundHeight = 256f;
+        public const int MaxSnowArenaSlots = 6;
+        // Exact integer multiple of Cell (64) and HeightCell (32); slots 1..5 sit west of OriginX (-9792) with zero overlap.
+        public const float SnowArenaSlotSpacing = 8192f;
+        public const float SnowArenaRegionHalfExtent = 2304f;
+
+        public static Vector2 SnowArenaCenterOf(int slot) =>
+            slot > 0 && slot < MaxSnowArenaSlots
+                ? new Vector2(SnowArenaCenter.X - slot * SnowArenaSlotSpacing, SnowArenaCenter.Y)
+                : SnowArenaCenter;
+
+        public static float SnowSlotOffsetX(int slot) =>
+            slot > 0 && slot < MaxSnowArenaSlots ? slot * SnowArenaSlotSpacing : 0f;
+
+        /// <summary>
+        /// Returns the snowstorm arena slot (0..MaxSnowArenaSlots-1) whose region contains (<paramref name="x"/>, <paramref name="y"/>),
+        /// or -1 when the point lies outside all snowstorm arena regions.
+        /// </summary>
+        public static int SnowArenaSlotOf(float x, float y)
+        {
+            if (MathF.Abs(y - SnowArenaCenter.Y) > SnowArenaRegionHalfExtent) return -1;
+            float rel = SnowArenaCenter.X - x;
+            if (rel < -SnowArenaRegionHalfExtent) return -1;
+            int slot = (int)MathF.Floor((rel + SnowArenaRegionHalfExtent) / SnowArenaSlotSpacing);
+            if (slot < 0 || slot >= MaxSnowArenaSlots) return -1;
+            float cx = SnowArenaCenter.X - slot * SnowArenaSlotSpacing;
+            return MathF.Abs(x - cx) <= SnowArenaRegionHalfExtent ? slot : -1;
+        }
+
+        public static bool TryGetShiftedSnowOffsetX(float x, float y, out float offsetX)
+        {
+            int slot = SnowArenaSlotOf(x, y);
+            if (slot > 0)
+            {
+                offsetX = slot * SnowArenaSlotSpacing;
+                return true;
+            }
+            offsetX = 0f;
+            return false;
+        }
 
         public static readonly Vector2 DuelArenaCenter = new Vector2(0f, 10880f);
         public const float DuelArenaWalkRadiusX = 3968f;
         public const float DuelArenaWalkRadiusY = 2688f;
         public const float DuelArenaWalkRadius = DuelArenaWalkRadiusY;
+        public const float DuelArenaPillarRadius = 112f;
+        public static readonly Vector2[] DuelArenaPillarCenters =
+        {
+            new Vector2(DuelArenaCenter.X - 1300f, DuelArenaCenter.Y + 960f),
+            new Vector2(DuelArenaCenter.X + 1300f, DuelArenaCenter.Y + 960f),
+            new Vector2(DuelArenaCenter.X - 1300f, DuelArenaCenter.Y - 960f),
+            new Vector2(DuelArenaCenter.X + 1300f, DuelArenaCenter.Y - 960f),
+        };
         public static readonly Vector2 DuelLobby0Center = new Vector2(-7296f, 10880f);
         public static readonly Vector2 DuelLobby1Center = new Vector2(7296f, 10880f);
         public const float DuelLobbyHalfSize = 960f;
@@ -65,6 +113,19 @@ namespace Fbt.Core
             return nx * nx + ny * ny <= 1f;
         }
 
+        public static bool IsInsideDuelArenaPillar(float x, float y, float extraPad = 0f)
+        {
+            float r = DuelArenaPillarRadius + extraPad;
+            float rSq = r * r;
+            for (int i = 0; i < DuelArenaPillarCenters.Length; i++)
+            {
+                float dx = x - DuelArenaPillarCenters[i].X;
+                float dy = y - DuelArenaPillarCenters[i].Y;
+                if (dx * dx + dy * dy <= rSq) return true;
+            }
+            return false;
+        }
+
         public static bool IsInsideDuelMerchantStall(int team, float x, float y)
         {
             var m = DuelLobbyMerchantCenter(team);
@@ -77,6 +138,9 @@ namespace Fbt.Core
         public const float MaxStepHeight = 48f;
         public const int MaxMoveWaypoints = 64;
         public const int MaxProps = 512;
+        public const float PropSpatialCellSize = 512f;
+        const int MaxPropSpatialGridDim = 64;
+        const float PropSpatialExtentPad = 1f;
 
         // Direction bit order matches NavPathfinder.Steps: E, W, N, S, NE, SE, NW, SW.
         internal static readonly (int Dx, int Dy)[] StepDirs =
@@ -150,18 +214,23 @@ namespace Fbt.Core
         CellBounds allWalkBounds;
         CellBounds[] compBounds = Array.Empty<CellBounds>();
         MapPropDef[] props = Array.Empty<MapPropDef>();
+        PropSpatialGrid propSpatialGrid;
 
         public ReadOnlySpan<byte> Flags => flags;
         public ReadOnlySpan<byte> Zones => zones;
         public ReadOnlySpan<float> Heights => heights;
         public ReadOnlySpan<MapPropDef> Props => props;
         public int PropCount => props.Length;
+        public int PropGridCols => EnsurePropSpatialGrid().Cols;
+        public int PropGridRows => EnsurePropSpatialGrid().Rows;
+        public ReadOnlySpan<int> PropGridIndices => EnsurePropSpatialGrid().CellIndices;
 
         public void SetProps(MapPropDef[] propDefs)
         {
             if (propDefs == null || propDefs.Length == 0)
             {
                 props = Array.Empty<MapPropDef>();
+                BuildPropSpatialGridLocked();
                 return;
             }
             int count = Math.Min(MaxProps, propDefs.Length);
@@ -172,8 +241,327 @@ namespace Fbt.Core
                 props[i] = new MapPropDef((ushort)i, p.Kind, p.Position, p.GroundZ, p.YawRad,
                     Math.Max(16f, p.Radius), Math.Max(8f, p.HalfLength), Math.Max(8f, p.HalfWidth), Math.Max(16f, p.Height));
             }
+            BuildPropSpatialGridLocked();
         }
 
+        /// <summary>
+        /// Computes the inclusive static prop spatial-grid cell range overlapping the world-space AABB
+        /// [<paramref name="minX"/>..<paramref name="maxX"/>] x [<paramref name="minY"/>..<paramref name="maxY"/>].
+        /// Returns false when no static props can overlap the box.
+        /// </summary>
+        public bool TryGetPropCellBounds(float minX, float minY, float maxX, float maxY,
+            out int c0, out int r0, out int c1, out int r1) =>
+            EnsurePropSpatialGrid().TryGetCellBounds(minX, minY, maxX, maxY, out c0, out r0, out c1, out r1);
+
+        /// <summary>
+        /// Computes the inclusive static prop spatial-grid cell range overlapping the world-space square
+        /// [<paramref name="center"/> - <paramref name="radius"/> .. <paramref name="center"/> + <paramref name="radius"/>].
+        /// Because each prop is inserted with its own <see cref="MapPropDef.SpatialExtent"/>, any prop within
+        /// <c>prop.SpatialExtent + radius</c> of <paramref name="center"/> is guaranteed to be included.
+        /// </summary>
+        public bool TryGetPropCellBounds(Vector2 center, float radius,
+            out int c0, out int r0, out int c1, out int r1) =>
+            EnsurePropSpatialGrid().TryGetCellBounds(
+                center.X - radius, center.Y - radius, center.X + radius, center.Y + radius,
+                out c0, out r0, out c1, out r1);
+
+        /// <summary>Returns the half-open slice [<paramref name="start"/>, <paramref name="end"/>) into <see cref="PropGridIndices"/> for cell (<paramref name="col"/>, <paramref name="row"/>).</summary>
+        public void PropGridCellRange(int col, int row, out int start, out int end)
+        {
+            var grid = EnsurePropSpatialGrid();
+            if ((uint)col >= (uint)grid.Cols || (uint)row >= (uint)grid.Rows)
+            {
+                start = end = 0;
+                return;
+            }
+            int cell = row * grid.Cols + col;
+            start = grid.CellOffsets[cell];
+            end = grid.CellOffsets[cell + 1];
+        }
+
+        /// <summary>Zero-allocation deduplicated enumerator over static prop indices whose spatial footprints overlap the world-space AABB.</summary>
+        public PropIndexEnumerator QueryPropsInBounds(float minX, float minY, float maxX, float maxY)
+        {
+            var grid = EnsurePropSpatialGrid();
+            return grid.TryGetCellBounds(minX, minY, maxX, maxY, out int c0, out int r0, out int c1, out int r1)
+                ? new PropIndexEnumerator(grid, c0, r0, c1, r1)
+                : default;
+        }
+
+        /// <summary>Zero-allocation deduplicated enumerator over static prop indices within <c>prop.SpatialExtent + radius</c> of <paramref name="center"/>.</summary>
+        public PropIndexEnumerator QueryPropsInRadius(Vector2 center, float radius) =>
+            QueryPropsInBounds(center.X - radius, center.Y - radius, center.X + radius, center.Y + radius);
+
+        internal PropSpatialGrid EnsurePropSpatialGrid()
+        {
+            var p = props;
+            var current = Volatile.Read(ref propSpatialGrid);
+            if (current != null && ReferenceEquals(current.SourceProps, p))
+                return current;
+            return BuildPropSpatialGridLocked();
+        }
+
+        PropSpatialGrid BuildPropSpatialGridLocked()
+        {
+            var src = BaseGrid;
+            lock (src.overlayPoolLock)
+            {
+                var current = Volatile.Read(ref src.propSpatialGrid);
+                if (current != null && ReferenceEquals(current.SourceProps, src.props))
+                {
+                    if (!ReferenceEquals(this, src))
+                        Volatile.Write(ref propSpatialGrid, current);
+                    return current;
+                }
+                var built = PropSpatialGrid.Build(src.props);
+                Volatile.Write(ref src.propSpatialGrid, built);
+                if (!ReferenceEquals(this, src))
+                    Volatile.Write(ref propSpatialGrid, built);
+                return built;
+            }
+        }
+
+        internal sealed class PropSpatialGrid
+        {
+            public static readonly PropSpatialGrid Empty = new PropSpatialGrid(
+                Array.Empty<MapPropDef>(), 0f, 0f, 0f, 0f, 0f, 0, 0, Array.Empty<int>(), Array.Empty<int>());
+
+            public readonly MapPropDef[] SourceProps;
+            public readonly float MinX;
+            public readonly float MinY;
+            public readonly float MaxX;
+            public readonly float MaxY;
+            public readonly float InvCellSize;
+            public readonly int Cols;
+            public readonly int Rows;
+            public readonly int[] CellOffsets;
+            public readonly int[] CellIndices;
+
+            PropSpatialGrid(
+                MapPropDef[] sourceProps,
+                float minX,
+                float minY,
+                float maxX,
+                float maxY,
+                float invCellSize,
+                int cols,
+                int rows,
+                int[] cellOffsets,
+                int[] cellIndices)
+            {
+                SourceProps = sourceProps;
+                MinX = minX;
+                MinY = minY;
+                MaxX = maxX;
+                MaxY = maxY;
+                InvCellSize = invCellSize;
+                Cols = cols;
+                Rows = rows;
+                CellOffsets = cellOffsets;
+                CellIndices = cellIndices;
+            }
+
+            public static PropSpatialGrid Build(MapPropDef[] sourceProps)
+            {
+                if (sourceProps == null || sourceProps.Length == 0)
+                    return ReferenceEquals(sourceProps, Empty.SourceProps)
+                        ? Empty
+                        : new PropSpatialGrid(sourceProps ?? Array.Empty<MapPropDef>(), 0f, 0f, 0f, 0f, 0f, 0, 0, Array.Empty<int>(), Array.Empty<int>());
+
+                float minX = float.PositiveInfinity, minY = float.PositiveInfinity;
+                float maxX = float.NegativeInfinity, maxY = float.NegativeInfinity;
+                bool anyFinite = false;
+                for (int i = 0; i < sourceProps.Length; i++)
+                {
+                    var p = sourceProps[i];
+                    if (!Simulation.IsFinite(p.Position)) continue;
+                    float ext = MathF.Max(0f, p.SpatialExtent) + PropSpatialExtentPad;
+                    float px0 = p.Position.X - ext, px1 = p.Position.X + ext;
+                    float py0 = p.Position.Y - ext, py1 = p.Position.Y + ext;
+                    if (px0 < minX) minX = px0;
+                    if (px1 > maxX) maxX = px1;
+                    if (py0 < minY) minY = py0;
+                    if (py1 > maxY) maxY = py1;
+                    anyFinite = true;
+                }
+                if (!anyFinite)
+                    return new PropSpatialGrid(sourceProps, 0f, 0f, 0f, 0f, 0f, 0, 0, Array.Empty<int>(), Array.Empty<int>());
+
+                float spanX = MathF.Max(1f, maxX - minX);
+                float spanY = MathF.Max(1f, maxY - minY);
+                float maxSpan = MathF.Max(spanX, spanY);
+                float cellSize = PropSpatialCellSize;
+                if (maxSpan >= cellSize * (MaxPropSpatialGridDim - 1))
+                    cellSize = maxSpan / (MaxPropSpatialGridDim - 1) + 1f;
+                float invCellSize = 1f / cellSize;
+                int cols = Math.Clamp((int)MathF.Floor(spanX * invCellSize) + 1, 1, MaxPropSpatialGridDim);
+                int rows = Math.Clamp((int)MathF.Floor(spanY * invCellSize) + 1, 1, MaxPropSpatialGridDim);
+                int cellCount = cols * rows;
+
+                var counts = new int[cellCount];
+                for (int i = 0; i < sourceProps.Length; i++)
+                {
+                    var p = sourceProps[i];
+                    if (!Simulation.IsFinite(p.Position)) continue;
+                    float ext = MathF.Max(0f, p.SpatialExtent) + PropSpatialExtentPad;
+                    int c0 = Math.Clamp((int)MathF.Floor((p.Position.X - ext - minX) * invCellSize), 0, cols - 1);
+                    int c1 = Math.Clamp((int)MathF.Floor((p.Position.X + ext - minX) * invCellSize), 0, cols - 1);
+                    int r0 = Math.Clamp((int)MathF.Floor((p.Position.Y - ext - minY) * invCellSize), 0, rows - 1);
+                    int r1 = Math.Clamp((int)MathF.Floor((p.Position.Y + ext - minY) * invCellSize), 0, rows - 1);
+                    for (int r = r0; r <= r1; r++)
+                    {
+                        int rowBase = r * cols;
+                        for (int c = c0; c <= c1; c++)
+                            counts[rowBase + c]++;
+                    }
+                }
+
+                var offsets = new int[cellCount + 1];
+                int total = 0;
+                for (int k = 0; k < cellCount; k++)
+                {
+                    int n = counts[k];
+                    offsets[k] = total;
+                    counts[k] = total;
+                    total += n;
+                }
+                offsets[cellCount] = total;
+
+                var indices = total > 0 ? new int[total] : Array.Empty<int>();
+                for (int i = 0; i < sourceProps.Length; i++)
+                {
+                    var p = sourceProps[i];
+                    if (!Simulation.IsFinite(p.Position)) continue;
+                    float ext = MathF.Max(0f, p.SpatialExtent) + PropSpatialExtentPad;
+                    int c0 = Math.Clamp((int)MathF.Floor((p.Position.X - ext - minX) * invCellSize), 0, cols - 1);
+                    int c1 = Math.Clamp((int)MathF.Floor((p.Position.X + ext - minX) * invCellSize), 0, cols - 1);
+                    int r0 = Math.Clamp((int)MathF.Floor((p.Position.Y - ext - minY) * invCellSize), 0, rows - 1);
+                    int r1 = Math.Clamp((int)MathF.Floor((p.Position.Y + ext - minY) * invCellSize), 0, rows - 1);
+                    for (int r = r0; r <= r1; r++)
+                    {
+                        int rowBase = r * cols;
+                        for (int c = c0; c <= c1; c++)
+                            indices[counts[rowBase + c]++] = i;
+                    }
+                }
+
+                return new PropSpatialGrid(sourceProps, minX, minY, maxX, maxY, invCellSize, cols, rows, offsets, indices);
+            }
+
+            public bool TryGetCellBounds(float minX, float minY, float maxX, float maxY,
+                out int c0, out int r0, out int c1, out int r1)
+            {
+                if (Cols == 0 || !(minX <= maxX) || !(minY <= maxY)
+                    || maxX < MinX || minX > MaxX || maxY < MinY || minY > MaxY)
+                {
+                    c0 = r0 = 0;
+                    c1 = r1 = -1;
+                    return false;
+                }
+                float x0 = MathF.Max(minX, MinX);
+                float x1 = MathF.Min(maxX, MaxX);
+                float y0 = MathF.Max(minY, MinY);
+                float y1 = MathF.Min(maxY, MaxY);
+                c0 = Math.Clamp((int)MathF.Floor((x0 - MinX) * InvCellSize), 0, Cols - 1);
+                c1 = Math.Clamp((int)MathF.Floor((x1 - MinX) * InvCellSize), 0, Cols - 1);
+                r0 = Math.Clamp((int)MathF.Floor((y0 - MinY) * InvCellSize), 0, Rows - 1);
+                r1 = Math.Clamp((int)MathF.Floor((y1 - MinY) * InvCellSize), 0, Rows - 1);
+                return c0 <= c1 && r0 <= r1;
+            }
+        }
+
+        /// <summary>Stack-only deduplicating enumerator over static prop indices from the CSR spatial grid.</summary>
+        public ref struct PropIndexEnumerator
+        {
+            readonly int[] cellOffsets;
+            readonly int[] cellIndices;
+            readonly int cols;
+            readonly int c0;
+            readonly int c1;
+            readonly int r1;
+            readonly bool multiCell;
+            int row;
+            int idx;
+            int end;
+            int current;
+            ulong seen0, seen1, seen2, seen3, seen4, seen5, seen6, seen7;
+
+            internal PropIndexEnumerator(PropSpatialGrid grid, int c0, int r0, int c1, int r1)
+            {
+                cellOffsets = grid.CellOffsets;
+                cellIndices = grid.CellIndices;
+                cols = grid.Cols;
+                this.c0 = c0;
+                this.c1 = c1;
+                this.r1 = r1;
+                multiCell = c0 != c1 || r0 != r1;
+                row = r0;
+                int rowBase = r0 * cols;
+                idx = cellOffsets[rowBase + c0];
+                end = cellOffsets[rowBase + c1 + 1];
+                current = -1;
+                seen0 = seen1 = seen2 = seen3 = seen4 = seen5 = seen6 = seen7 = 0UL;
+            }
+
+            public readonly PropIndexEnumerator GetEnumerator() => this;
+
+            public readonly int Current => current;
+
+            public bool MoveNext()
+            {
+                if (!multiCell)
+                {
+                    if (idx < end)
+                    {
+                        current = cellIndices[idx++];
+                        return true;
+                    }
+                    return false;
+                }
+                return MoveNextMultiCell();
+            }
+
+            bool MoveNextMultiCell()
+            {
+                while (true)
+                {
+                    while (idx < end)
+                    {
+                        int propIdx = cellIndices[idx++];
+                        if (MarkSeen(propIdx))
+                        {
+                            current = propIdx;
+                            return true;
+                        }
+                    }
+                    row++;
+                    if (row > r1) return false;
+                    int rowBase = row * cols;
+                    idx = cellOffsets[rowBase + c0];
+                    end = cellOffsets[rowBase + c1 + 1];
+                }
+            }
+
+            bool MarkSeen(int propIdx)
+            {
+                ulong bit = 1UL << (propIdx & 63);
+                switch (propIdx >> 6)
+                {
+                    case 0: if ((seen0 & bit) != 0UL) return false; seen0 |= bit; return true;
+                    case 1: if ((seen1 & bit) != 0UL) return false; seen1 |= bit; return true;
+                    case 2: if ((seen2 & bit) != 0UL) return false; seen2 |= bit; return true;
+                    case 3: if ((seen3 & bit) != 0UL) return false; seen3 |= bit; return true;
+                    case 4: if ((seen4 & bit) != 0UL) return false; seen4 |= bit; return true;
+                    case 5: if ((seen5 & bit) != 0UL) return false; seen5 |= bit; return true;
+                    case 6: if ((seen6 & bit) != 0UL) return false; seen6 |= bit; return true;
+                    case 7: if ((seen7 & bit) != 0UL) return false; seen7 |= bit; return true;
+                    default: return true;
+                }
+            }
+        }
+
+
+        public bool HasSnowZone => IsLoaded && ZoneSnow < zoneBounds.Length && zoneBounds[ZoneSnow].Valid;
 
         public bool TryGetZoneWalkBounds(byte zoneId, out Vector2 min, out Vector2 max)
         {
@@ -191,6 +579,7 @@ namespace Fbt.Core
         public ushort ComponentId(float x, float y)
         {
             if (!IsLoaded) return 1;
+            if (HasSnowZone && TryGetShiftedSnowOffsetX(x, y, out float dx)) x += dx;
             int idx = CellIndex(x, y);
             return idx >= 0 ? componentIds[idx] : (ushort)0;
         }
@@ -273,6 +662,7 @@ namespace Fbt.Core
         public bool IsTraversable(float x, float y)
         {
             if (!IsLoaded) return true;
+            if (HasSnowZone && TryGetShiftedSnowOffsetX(x, y, out float dx)) x += dx;
             int idx = CellIndex(x, y);
             return idx >= 0 && IsCellFlagTraversable(idx);
         }
@@ -282,6 +672,7 @@ namespace Fbt.Core
         public bool IsRoadPoint(float x, float y)
         {
             if (!IsLoaded) return false;
+            if (HasSnowZone && TryGetShiftedSnowOffsetX(x, y, out float dx)) x += dx;
             int idx = CellIndex(x, y);
             return idx >= 0 && (flags[idx] & NavRoad) != 0;
         }
@@ -361,6 +752,7 @@ namespace Fbt.Core
         {
             if (!IsLoaded || zone == ZoneOutside || zone >= zoneBounds.Length || !zoneBounds[zone].Valid)
                 return false;
+            if (zone == ZoneSnow && TryGetShiftedSnowOffsetX(x, y, out float dx)) x += dx;
             int idx = CellIndex(x, y);
             if (idx < 0) return true;
             return (exteriorMask[idx] & (1 << zone)) != 0;
@@ -370,6 +762,14 @@ namespace Fbt.Core
         {
             isExterior = false;
             if (!IsLoaded) return desired;
+            if (HasSnowZone && TryGetShiftedSnowOffsetX(start.X, start.Y, out float dx))
+            {
+                var shifted = ResolveMoveGoal(
+                    new Vector2(start.X + dx, start.Y),
+                    new Vector2(desired.X + dx, desired.Y),
+                    requiredComponent, zone, out isExterior);
+                return new Vector2(shifted.X - dx, shifted.Y);
+            }
             if (IsTraversableInZone(desired.X, desired.Y, zone)
                 && (requiredComponent == 0 || ComponentId(desired.X, desired.Y) == requiredComponent))
                 return desired;
@@ -457,6 +857,11 @@ namespace Fbt.Core
         Vector2 FindNearestCell(Vector2 pos, ushort requiredComponent, byte requiredZone)
         {
             if (!IsLoaded || !Simulation.IsFinite(pos)) return pos;
+            if (HasSnowZone && TryGetShiftedSnowOffsetX(pos.X, pos.Y, out float dx))
+            {
+                var shifted = FindNearestCell(new Vector2(pos.X + dx, pos.Y), requiredComponent, requiredZone);
+                return new Vector2(shifted.X - dx, shifted.Y);
+            }
             if (IsTraversableInZone(pos.X, pos.Y, requiredZone))
             {
                 if (requiredComponent == 0 || ComponentId(pos.X, pos.Y) == requiredComponent)
@@ -574,6 +979,15 @@ namespace Fbt.Core
         {
             if (!Simulation.IsFinite(from) || !Simulation.IsFinite(to)) { lastFree = from; return false; }
             if (!IsLoaded) { lastFree = to; return true; }
+            if (HasSnowZone && TryGetShiftedSnowOffsetX(from.X, from.Y, out float dx))
+            {
+                bool okShifted = TraceSegmentCore(
+                    new Vector2(from.X + dx, from.Y),
+                    new Vector2(to.X + dx, to.Y),
+                    wallMargin, cornerBuffer, forDash, out var shiftedLast);
+                lastFree = new Vector2(shiftedLast.X - dx, shiftedLast.Y);
+                return okShifted;
+            }
             if (!IsPointTraversableInMode(from.X, from.Y, ZoneOutside, forDash))
             {
                 CellOf(from.X, from.Y, out int fc, out int fr);
@@ -793,6 +1207,11 @@ namespace Fbt.Core
         {
             if (!Simulation.IsFinite(from) || !Simulation.IsFinite(desired)) return from;
             if (!IsLoaded) return desired;
+            if (HasSnowZone && TryGetShiftedSnowOffsetX(from.X, from.Y, out float dx))
+            {
+                var shifted = ClampBlink(new Vector2(from.X + dx, from.Y), new Vector2(desired.X + dx, desired.Y));
+                return new Vector2(shifted.X - dx, shifted.Y);
+            }
             byte zone = ZoneId(from.X, from.Y);
             if (zone == ZoneOutside)
             {
@@ -826,6 +1245,7 @@ namespace Fbt.Core
         public byte ZoneId(float x, float y)
         {
             if (!IsLoaded) return ZoneArena;
+            if (HasSnowZone && TryGetShiftedSnowOffsetX(x, y, out float dx)) x += dx;
             int idx = CellIndex(x, y);
             return idx >= 0 ? zones[idx] : ZoneOutside;
         }
@@ -834,6 +1254,7 @@ namespace Fbt.Core
         {
             if (!IsLoaded || HeightWidth < 1 || HeightHeight < 1 || heights.Length != HeightWidth * HeightHeight)
                 return 0f;
+            if (HasSnowZone && TryGetShiftedSnowOffsetX(x, y, out float dx)) x += dx;
 
             float fx = (x - OriginX) / HeightCell - 0.5f;
             float fy = (y - OriginY) / HeightCell - 0.5f;

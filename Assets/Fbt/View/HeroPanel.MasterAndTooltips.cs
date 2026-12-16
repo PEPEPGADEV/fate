@@ -281,17 +281,17 @@ namespace Fbt.View
                             playerInput.OpenProjectionPicker(cardHero, curMaster, ms.AbilityIndex);
                             return;
                         }
+                        if (playerInput == null || curMaster == null) return;
                         if (isCommandingInspected)
                         {
-                            if (playerInput != null && !playerInput.IsCommandingMaster && curMaster != null)
+                            if (!playerInput.IsCommandingMaster)
                                 playerInput.InspectUnit(curMaster.Id);
-                            else if (playerInput != null)
-                                playerInput.ClickHudSlot(ms.SlotIndex);
                         }
-                        else if (playerInput != null && (!playerInput.ControllingMaster || playerInput.InspectedUnitId >= 0))
+                        else if (!playerInput.ControllingMaster || playerInput.InspectedUnitId >= 0)
+                        {
                             playerInput.SetControllingMaster(true);
-                        else if (playerInput != null)
-                            playerInput.ClickHudSlot(ms.SlotIndex);
+                        }
+                        playerInput.ClickHudSlot(ms.SlotIndex);
                     });
                     slotRoot.RegisterCallback<PointerEnterEvent>(_ => OpenMasterSlotTooltip(ms));
                     slotRoot.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredMasterSlot == ms) HideTooltip(); });

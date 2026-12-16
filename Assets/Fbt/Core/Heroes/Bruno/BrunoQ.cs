@@ -147,6 +147,8 @@ namespace Fbt.Core
         public override float RangeHint => CastRange;
         public override float RangeHintFor(Unit caster) => EffectiveCastRange(caster);
         public override bool AimOnHudClick => true;
+        internal override bool AllowsMovementDuringCast => true;
+        public override bool SuppressesDefaultCastClip(Unit caster) => caster != null && caster.MoveTarget.HasValue;
 
         public bool VectorPreviewStartsAtHit => true;
 
@@ -334,7 +336,8 @@ namespace Fbt.Core
             var d = BrunoD.Of(caster);
             if (d != null && d.Phase != BrunoZipperPhase.None && d.Phase != BrunoZipperPhase.Approaching) return false;
             var w = BrunoW.Of(caster);
-            if (w != null && w.Phase != BrunoWPhase.None && w.Phase != BrunoWPhase.Approaching) return false;
+            if (w != null && ((w.Phase != BrunoWPhase.None && w.Phase != BrunoWPhase.Approaching) || w.PostRideQLockoutRemaining > 0f))
+                return false;
             if (BrunoE.Of(caster)?.IsDashing == true) return false;
             var t = BrunoT.Of(caster);
             if (t != null && t.Phase != BrunoTPhase.None) return false;
@@ -349,6 +352,7 @@ namespace Fbt.Core
 
         protected internal override bool CanCompleteCast(Simulation sim, Unit caster, CastTarget target)
         {
+            if (caster == null || !caster.IsAlive) return false;
             var standCtrl = BrunoStandController.Of(caster);
             return standCtrl == null || !standCtrl.IsStandStunned(sim);
         }
@@ -364,7 +368,8 @@ namespace Fbt.Core
             if (viaPortal)
             {
                 var toPortal = Simulation.SafeDirection(caster.Position, entryPortal.SurfacePosition, caster.Facing, out _);
-                Simulation.Face(caster, toPortal, instant: true);
+                if (!caster.MoveTarget.HasValue && caster.Dash == null)
+                    Simulation.Face(caster, toPortal, instant: true);
                 if (standCtrl != null)
                 {
                     var standPos = ComputeStandPortalSpot(sim, caster, standCtrl, entryPortal);
@@ -377,7 +382,8 @@ namespace Fbt.Core
             }
 
             var dir = Simulation.SafeDirection(caster.Position, target.Point, caster.Facing, out _);
-            Simulation.Face(caster, dir, instant: true);
+            if (!caster.MoveTarget.HasValue && caster.Dash == null)
+                Simulation.Face(caster, dir, instant: true);
 
             if (standCtrl != null)
             {
@@ -406,7 +412,8 @@ namespace Fbt.Core
             {
                 dir = ComputePortalFireDirection(entryPortal, exitPortal, target.Point, target.Angle);
                 var toEntry = Simulation.SafeDirection(caster.Position, entryPortal.SurfacePosition, caster.Facing, out _);
-                Simulation.Face(caster, toEntry, instant: true);
+                if (!caster.MoveTarget.HasValue && caster.Dash == null)
+                    Simulation.Face(caster, toEntry, instant: true);
                 if (standCtrl != null)
                 {
                     var standPos = ComputeStandPortalSpot(sim, caster, standCtrl, entryPortal);
@@ -433,7 +440,8 @@ namespace Fbt.Core
             else
             {
                 dir = Simulation.SafeDirection(caster.Position, target.Point, caster.Facing, out _);
-                Simulation.Face(caster, dir, instant: true);
+                if (!caster.MoveTarget.HasValue && caster.Dash == null)
+                    Simulation.Face(caster, dir, instant: true);
                 launchOrigin = caster.Position + dir * 92f;
                 if (standCtrl != null)
                 {
@@ -556,7 +564,7 @@ namespace Fbt.Core
         {
             if (Phase == BrunoQPhase.None) return;
 
-            if (caster == null || !caster.IsAlive || caster.IsHiddenFromMap)
+            if (caster == null || !caster.IsAlive)
             {
                 AbortHook(sim, caster, settleVictim: true);
                 return;

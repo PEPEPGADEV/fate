@@ -107,20 +107,20 @@ namespace Fbt.View
                 case BillyThundererMarkModifier tMark:
                 {
                     float totalMr = tMark.MrReductionPct * tMark.Holes;
-                    string mrStr = totalMr.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+                    string desc = includeTooltipText
+                        ? $"Сопротивление магии снижено на {totalMr.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)}% ({tMark.Holes}/3 попаданий), цель видна в тумане войны (не развеивается)."
+                        : null;
                     results.Add(new HudBuffInfo
                     {
                         Key = "billy-t-mark",
                         Kind = HudBuffKind.Debuff,
                         Icon = AbilityVisual.BillyTIcon,
                         Glyph = AbilityVisual.BillyTIcon == null ? "−МР" : null,
-                        Badge = $"−{mrStr}%",
+                        Badge = FormatMinusOneDecimalPct(totalMr),
                         Remaining = tMark.Remaining,
                         Fraction = tMark.TotalDuration > 0.001f ? Mathf.Clamp01(tMark.Remaining / tMark.TotalDuration) : -1f,
                         Title = "Метка Громовержца",
-                        Description = includeTooltipText
-                            ? $"Сопротивление магии снижено на {mrStr}% ({tMark.Holes}/3 попаданий), цель видна в тумане войны (не развеивается)."
-                            : null,
+                        Description = desc,
                     });
                     return true;
                 }
@@ -152,7 +152,7 @@ namespace Fbt.View
                         Kind = HudBuffKind.Debuff,
                         Icon = AbilityVisual.BillyEIcon,
                         Glyph = AbilityVisual.BillyEIcon == null ? "ОБЗОР" : null,
-                        Badge = cap.ToString(),
+                        Badge = FormatInt(cap),
                         Remaining = eBlind.Remaining,
                         Fraction = eBlind.TotalDuration > 0.001f ? Mathf.Clamp01(eBlind.Remaining / eBlind.TotalDuration) : -1f,
                         Title = "Искусство побега",
@@ -173,7 +173,7 @@ namespace Fbt.View
                         Kind = HudBuffKind.Buff,
                         Icon = AbilityVisual.BillyDActiveIcon,
                         Glyph = AbilityVisual.BillyDActiveIcon == null ? "НАГР" : null,
-                        Badge = curShield > 0 ? curShield.ToString() : $"+{msPct}%",
+                        Badge = curShield > 0 ? FormatInt(curShield) : FormatPlusPct(msPct),
                         Remaining = wReward.Remaining,
                         Fraction = wReward.TotalDuration > 0.001f ? Mathf.Clamp01(wReward.Remaining / wReward.TotalDuration) : -1f,
                         Title = "Награда за голову",
@@ -194,7 +194,7 @@ namespace Fbt.View
                         Kind = HudBuffKind.Buff,
                         Icon = AbilityVisual.BillyFIcon,
                         Glyph = AbilityVisual.BillyFIcon == null ? "СКОР" : null,
-                        Badge = ms.ToString(),
+                        Badge = FormatInt(ms),
                         Remaining = stashHaste.Remaining,
                         Fraction = stashHaste.TotalDuration > 0.001f ? Mathf.Clamp01(stashHaste.Remaining / stashHaste.TotalDuration) : -1f,
                         Title = "Заначка",

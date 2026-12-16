@@ -25,6 +25,22 @@ namespace Fbt.View
             MapNavGrid.SnowArenaCenter.Y - MapNavGrid.SnowArenaWalkRadius,
             MapNavGrid.SnowArenaWalkRadius * 2f,
             MapNavGrid.SnowArenaWalkRadius * 2f);
+
+        public static Rect SnowZoneBoundsOf(int slot)
+        {
+            float shiftX = MapNavGrid.SnowSlotOffsetX(slot);
+            return shiftX != 0f
+                ? new Rect(SnowZoneBounds.x - shiftX, SnowZoneBounds.y, SnowZoneBounds.width, SnowZoneBounds.height)
+                : SnowZoneBounds;
+        }
+
+        public static Rect SnowZoneWalkBoundsOf(int slot)
+        {
+            float shiftX = MapNavGrid.SnowSlotOffsetX(slot);
+            return shiftX != 0f
+                ? new Rect(SnowZoneWalkBounds.x - shiftX, SnowZoneWalkBounds.y, SnowZoneWalkBounds.width, SnowZoneWalkBounds.height)
+                : SnowZoneWalkBounds;
+        }
         public static readonly Rect DuelZoneBounds = new Rect(-9216f, 7680f, 18432f, 6400f);
         public static readonly Rect DuelZoneWalkBounds = new Rect(-8256f, 8192f, 16512f, 5376f);
         public static readonly Rect DuelArenaOnlyWalkBounds = new Rect(
@@ -133,10 +149,12 @@ namespace Fbt.View
 
         float occluderTimer;
         string shownZone = "";
+        int shownSnowSlot;
 
         public MapNavGrid Nav => nav;
         public MapMetadata Metadata => metadata;
         public string ShownZone => shownZone;
+        public int ShownSnowSlot => shownZone == SnowZone ? shownSnowSlot : 0;
         public TextAsset NavAsset { get => navAsset; set => navAsset = value; }
         public Transform ArenaBase => arenaBase;
         public Transform Relief => relief;
@@ -275,7 +293,8 @@ namespace Fbt.View
             if (hw >= 2 && hh >= 2)
             {
                 float invCell = 1f / nav.HeightCell;
-                float fxStart = (start.X - nav.OriginX) * invCell - 0.5f;
+                float rayShiftX = shownZone == SnowZone && shownSnowSlot > 0 ? MapNavGrid.SnowSlotOffsetX(shownSnowSlot) : 0f;
+                float fxStart = (start.X + rayShiftX - nav.OriginX) * invCell - 0.5f;
                 float fyStart = (start.Y - nav.OriginY) * invCell - 0.5f;
                 float dfx = along.X * invCell;
                 float dfy = along.Y * invCell;
@@ -542,9 +561,13 @@ namespace Fbt.View
             float invCell, bool fastHeight, float sx, float sy)
         {
             if (fastHeight)
+            {
+                if (grid.HasSnowZone && MapNavGrid.TryGetShiftedSnowOffsetX(sx, sy, out float sdx))
+                    sx += sdx;
                 return SampleHeightSpan(heights, hw, maxCol, maxRow,
                     (sx - grid.OriginX) * invCell - 0.5f,
                     (sy - grid.OriginY) * invCell - 0.5f);
+            }
             return grid.GroundHeight(sx, sy);
         }
 
@@ -584,7 +607,9 @@ namespace Fbt.View
                     }
                 }
                 if (!found && shownZone == SnowZone)
-                    walk = SnowZoneWalkBounds;
+                    walk = SnowZoneWalkBoundsOf(shownSnowSlot);
+                else if (found && shownZone == SnowZone && shownSnowSlot > 0)
+                    walk = new Rect(walk.x - MapNavGrid.SnowSlotOffsetX(shownSnowSlot), walk.y, walk.width, walk.height);
                 else if (!found && shownZone == DuelZone)
                     walk = DuelArenaOnlyCamera ? DuelArenaOnlyWalkBounds : DuelZoneWalkBounds;
             }
@@ -616,11 +641,14 @@ namespace Fbt.View
             return value;
         }
 
-        public void ShowZone(string zoneName)
+        public void ShowZone(string zoneName, int snowSlot = 0)
         {
-            if (string.IsNullOrEmpty(zoneName) || zoneName == shownZone) return;
+            if (string.IsNullOrEmpty(zoneName)) return;
+            int nextSlot = zoneName == SnowZone && snowSlot > 0 && snowSlot < MapNavGrid.MaxSnowArenaSlots ? snowSlot : 0;
+            if (zoneName == shownZone && nextSlot == shownSnowSlot) return;
             if (arenaLayers.Count == 0) CollectLayers();
             shownZone = zoneName;
+            shownSnowSlot = nextSlot;
             bool isArena = zoneName == ArenaZone;
             foreach (var layer in arenaLayers)
             {
@@ -634,19 +662,16 @@ namespace Fbt.View
                     if (kv.Value != null) kv.Value.gameObject.SetActive(!isArena && kv.Key == zoneName);
                 }
             }
+            if (zoneName == SnowZone)
+                LenSnowArenaView.RelocateIfActive(shownSnowSlot);
         }
 
-        public void UpdateView(Vector3 camPos, Vector3 watchedWorld, bool hasHero, float dt)
-        {
-            int perfTok = Fbt.Core.PerfSpikeTracker.BeginScope(Fbt.Core.PerfScope.Map);
-            try { UpdateViewCore(camPos, watchedWorld, hasHero, dt); }
-            finally { Fbt.Core.PerfSpikeTracker.EndScope(Fbt.Core.PerfScope.Map, perfTok); }
-        }
+        public void ShowZoneForWorld(Vector3 worldPos) => ShowZoneForSimPoint(WorldScale.ToSim(worldPos));
 
-        void UpdateViewCore(Vector3 camPos, Vector3 watchedWorld, bool hasHero, float dt)
+        public void ShowZoneForSimPoint(Num.Vector2 sim)
         {
             string zone = ArenaZone;
-            var sim = WorldScale.ToSim(watchedWorld);
+            int snowSlot = 0;
             var zonePt = new Vector2(sim.X, sim.Y);
             if (metadata != null && metadata.Zones != null)
             {
@@ -660,11 +685,29 @@ namespace Fbt.View
                     }
                 }
             }
-            if (zone == ArenaZone && SnowZoneBounds.Contains(zonePt))
+            int detectedSnowSlot = MapNavGrid.SnowArenaSlotOf(sim.X, sim.Y);
+            if (zone == ArenaZone && detectedSnowSlot >= 0)
+            {
                 zone = SnowZone;
+                snowSlot = detectedSnowSlot;
+            }
             else if (zone == ArenaZone && DuelZoneBounds.Contains(zonePt))
+            {
                 zone = DuelZone;
-            ShowZone(zone);
+            }
+            ShowZone(zone, snowSlot);
+        }
+
+        public void UpdateView(Vector3 camPos, Vector3 watchedWorld, bool hasHero, float dt)
+        {
+            int perfTok = Fbt.Core.PerfSpikeTracker.BeginScope(Fbt.Core.PerfScope.Map);
+            try { UpdateViewCore(camPos, watchedWorld, hasHero, dt); }
+            finally { Fbt.Core.PerfSpikeTracker.EndScope(Fbt.Core.PerfScope.Map, perfTok); }
+        }
+
+        void UpdateViewCore(Vector3 camPos, Vector3 watchedWorld, bool hasHero, float dt)
+        {
+            ShowZoneForWorld(watchedWorld);
 
             occluderTimer -= dt;
             bool recheck = occluderTimer <= 0f;
@@ -711,7 +754,7 @@ namespace Fbt.View
                     occluders.RemoveAt(i);
                     continue;
                 }
-                if (entry.Zone != zone) continue;
+                if (entry.Zone != shownZone) continue;
 
                 if (recheck)
                 {
@@ -888,6 +931,8 @@ namespace Fbt.View
                 if (mf == null || mf.sharedMesh == null) continue;
 
                 var wb = mr.bounds;
+                if (wb.size.sqrMagnitude < 1e-4f)
+                    wb = TransformMeshBounds(mr.transform.localToWorldMatrix, mf.sharedMesh.bounds);
                 if (wb.size.y < MinOccluderHeightMeters) continue;
                 if (checkWalk)
                 {

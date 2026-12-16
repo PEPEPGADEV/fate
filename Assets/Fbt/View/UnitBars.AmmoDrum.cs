@@ -89,6 +89,7 @@ namespace Fbt.View
             root.style.display = DisplayStyle.None;
 
             var glow = new VisualElement { pickingMode = PickingMode.Ignore };
+            glow.usageHints |= UsageHints.DynamicColor;
             glow.style.position = Position.Absolute;
             glow.style.left = 0f;
             glow.style.top = 0f;
@@ -99,6 +100,7 @@ namespace Fbt.View
 
             float drumOffset = (AmmoDrumBoxSize - AmmoDrumDiameter) * 0.5f;
             var drum = new VisualElement { pickingMode = PickingMode.Ignore };
+            drum.usageHints |= UsageHints.DynamicTransform;
             drum.style.position = Position.Absolute;
             drum.style.left = drumOffset;
             drum.style.top = drumOffset;
@@ -126,6 +128,7 @@ namespace Fbt.View
             }
 
             var label = new Label { pickingMode = PickingMode.Ignore };
+            label.usageHints |= UsageHints.DynamicTransform;
             label.style.position = Position.Absolute;
             label.style.left = 0f;
             label.style.right = 0f;

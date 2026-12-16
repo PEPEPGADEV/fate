@@ -25,7 +25,7 @@ namespace Fbt.Core
     /// Ricardo holds a 360-degree LVL 2 defense bypassed by unit-targeted abilities and shattered by
     /// higher-LVL attacks (neither Ricardo nor the carried victim is invulnerable). Empowered when
     /// grabbing a marked enemy or at full passive stacks, dealing bonus primary/splash damage, longer
-    /// stun, and bleed stacks; refunds partial cooldown on miss.
+    /// stun, and bleed stacks.
     /// </summary>
     public sealed class RicardoR : Ability, ICaptureZoneExcludedAbility
     {
@@ -39,7 +39,6 @@ namespace Fbt.Core
         public const int CueImpact = 6;
 
         public int CombatLevel { get; set; } = 2;
-        public float MissCooldown { get; private set; } = 8.0f;
         public float DashDistance { get; private set; } = 720f;
         public float DashSpeed { get; private set; } = 2200f;
         public float CatchRadius { get; private set; } = 130f;
@@ -82,9 +81,8 @@ namespace Fbt.Core
             return new RicardoR
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
-                CastTime = Math.Max(0.02f, Kv1.Float(v, "custom_cast_time", 0.08f)),
-                Cooldown = Math.Max(1f, Kv1.Float(v, "custom_cooldown", 30.0f)),
-                MissCooldown = Math.Max(1f, Kv1.Float(v, "miss_cooldown", 8.0f)),
+                CastTime = Math.Max(0.02f, Kv1.Float(v, "custom_cast_time", 0.20f)),
+                Cooldown = Math.Max(1f, Kv1.Float(v, "custom_cooldown", 25.0f)),
                 DashDistance = Math.Max(200f, Kv1.Float(v, "dash_distance", 720f)),
                 DashSpeed = Math.Max(600f, Kv1.Float(v, "dash_speed", 2200f)),
                 CatchRadius = Math.Max(60f, Kv1.Float(v, "catch_radius", 130f)),
@@ -265,7 +263,6 @@ namespace Fbt.Core
 
             if (hitWall || Traveled >= DashDistance - 1f)
             {
-                if (!sim.Wtf) CooldownRemaining = Math.Min(CooldownRemaining, MissCooldown * caster.CooldownMultiplier);
                 End(sim, caster);
             }
         }

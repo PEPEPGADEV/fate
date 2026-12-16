@@ -429,7 +429,7 @@ namespace Fbt.View
             float grabTotal = h.StrMultiplier + h.GrabBonusStrMultiplier;
             float chargeDelay = h.HoldTime + HeraclesCharge.RoarTime;
             return DescriptionBlocks.Create()
-                .Summary("Призывает неуязвимого Геракла, который обрушивает рёв вокруг себя, затем совершает рывок с захватом и сокрушающим ударом по площади.")
+                .Summary("Призывает неуязвимого Геракла, который обрушивает рёв вокруг себя, затем совершает рывок сквозь стены и препятствия с захватом и сокрушающим ударом по площади.")
                 .Stat("Рёв (10 имп.)", $"{DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(h.PulseStrMultiplier, "0.#")} × СИЛ героя", isPure: false)} за импульс {DescriptionBlocks.Muted("· до")} {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(roarTotal, "0.#")} × СИЛ", isPure: false)} {DescriptionBlocks.Muted($"· радиус {DescriptionBlocks.Num(h.PulseRadius, "0")}, оглушение и отталкивание")}")
                 .Stat("Рывок", $"до {DescriptionBlocks.Val(DescriptionBlocks.Num(h.MaxDistance, "0"))} {DescriptionBlocks.Muted("· ширина")} {DescriptionBlocks.Val("192")} {DescriptionBlocks.Muted("· скорость")} {DescriptionBlocks.Val(DescriptionBlocks.Num(h.Speed, "0"))} {DescriptionBlocks.Muted($"· старт через {DescriptionBlocks.Sec(chargeDelay, "0.##")}")}")
                 .Stat("Удар (захват)", $"{DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(h.StrMultiplier, "0.#")} × СИЛ героя", isPure: false)} в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(h.AoeRadius, "0"))} {DescriptionBlocks.Muted("· захваченной цели")} {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(grabTotal, "0.#")} × СИЛ", isPure: false)} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(h.GrabStunDuration, "0.#"))}")
@@ -525,7 +525,17 @@ namespace Fbt.View
         {
             Icon = "Hud/len_f2",
             Title = "Подмена Лен",
-            RejectReason = (world, _, caster, active) => !active.CanUseInCurrentState(world, caster) ? "ГЕРОЙ ЗАНЯТ" : null,
+            RejectReason = (_, own, caster, _) =>
+            {
+                if (caster == null || caster.MasterState != MasterState.Active || !caster.MasterIsLenCat)
+                    return "ТОЛЬКО В КОШКЕ";
+                if (caster.PreventsMasterReturn) return "МАСТЕР ЗАНЯТ";
+                if (own != null && own.IsTeleportLocked) return "ПЕРЕНОС ЗАПРЕЩЁН";
+                if (own != null && (own.IsAnchored || own.IsComboProtected)) return "ГЕРОЙ ЗАКРЕПЛЁН";
+                if (own != null && (own.Dash != null || own.LockRemaining > 0f || own.HasActionBlocker || own.HasOrderBlockingAbility))
+                    return "ГЕРОЙ ЗАНЯТ";
+                return null;
+            },
             DescribeWithUnit = DescribeLenSwap,
         };
 
@@ -549,12 +559,14 @@ namespace Fbt.View
             ProjectileHeight = 112f,
             ProjectileScale = 1.20f,
             ProjectileStopOnDestroy = true,
-            RejectReason = (world, _, caster, active) =>
+            RejectReason = (_, _, caster, active) =>
             {
                 if (caster != null && !caster.MasterUpgraded) return "НУЖНО УЛУЧШЕНИЕ МАСТЕРА";
                 if (active is LenSleepOrb o)
                 {
                     if (o.Storm != null && o.Storm.StormActive) return "БУРЯ АКТИВНА";
+                    if ((LenCatDash.Of(caster)?.Stage ?? LenDashStage.None) != LenDashStage.None)
+                        return "МАСТЕР ЗАНЯТ";
                     if (caster == null || caster.MasterState != MasterState.Active || !caster.MasterIsLenCat)
                         return "ТОЛЬКО В КОШКЕ";
                 }
@@ -590,11 +602,24 @@ namespace Fbt.View
         {
             Icon = "Hud/len_r2",
             Title = "Снежная буря",
-            RejectReason = (world, _, caster, active) =>
-                active != null && active.CooldownRemaining > 0.05f ? "ПЕРЕЗАРЯДКА"
-                : !active.CanUseInCurrentState(world, caster) ? "ГЕРОЙ ЗАНЯТ"
-                : null,
-            TargetRejectReason = (_, _, caster, _, target) => target != null && LenSleepMarkModifier.Of(target, caster) == null ? "НЕТ МЕТКИ СНА" : null,
+            RejectReason = (world, own, caster, active) =>
+            {
+                if (active is LenSnowstorm storm)
+                {
+                    if (storm.StormActive || (own != null && LenSnowstorm.IsUnitInAnySnowstorm(world, own.Id))) return "БУРЯ АКТИВНА";
+                    if (LenSnowstorm.FindFreeArenaSlot(world) < 0) return "НЕТ СВОБОДНОЙ АРЕНЫ";
+                    if (own != null && own.IsTeleportLocked) return "ПЕРЕНОС ЗАПРЕЩЁН";
+                    if (own != null && (own.IsAnchored || own.IsComboProtected || own.IsHiddenByItem)) return "ГЕРОЙ ЗАКРЕПЛЁН";
+                    if (!storm.HasMarkedEnemy(world, caster)) return "НЕТ МЕТКИ СНА";
+                }
+                return null;
+            },
+            TargetRejectReason = (world, _, caster, _, target) =>
+            {
+                if (target == null) return null;
+                if (LenSnowstorm.IsUnitInAnySnowstorm(world, target.Id)) return "ЦЕЛЬ В БУРЕ";
+                return LenSleepMarkModifier.Of(target, caster) == null ? "НЕТ МЕТКИ СНА" : null;
+            },
             DescribeWithUnit = DescribeLenSnowstorm,
         };
 

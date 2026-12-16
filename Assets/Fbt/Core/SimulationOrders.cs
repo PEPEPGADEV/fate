@@ -156,7 +156,7 @@ namespace Fbt.Core
             {
                 case OrderKind.Move:
                     if (IsMasterWithDeadHero(unit)) return false;
-                    if (!OrderCancelsCurrentAction(unit, null, allowCancel) && CanBufferOrder(unit))
+                    if (!CanMoveOrInteract(unit) && !OrderCancelsCurrentAction(unit, null, allowCancel) && CanBufferOrder(unit))
                     {
                         unit.BufferOrder(order);
                         return true;
@@ -203,7 +203,7 @@ namespace Fbt.Core
                             && releaseHandled;
                 case OrderKind.Interact:
                     if (Rounds.InBuyPhase || Rounds.Duel.IsPreFight || IsMasterWithDeadHero(unit) || IsBenchedInDuel(unit)) return false;
-                    if (!OrderCancelsCurrentAction(unit, null, allowCancel) && CanBufferOrder(unit))
+                    if (!CanMoveOrInteract(unit) && !OrderCancelsCurrentAction(unit, null, allowCancel) && CanBufferOrder(unit))
                     {
                         unit.BufferOrder(order);
                         return true;
@@ -480,9 +480,21 @@ namespace Fbt.Core
         public bool IssueMove(Unit unit, Vector2 point, bool allowCancel = true, bool hasFacingAngle = false, float facingAngle = 0f, bool jumpRequested = false)
         {
             if (Paused) return false;
-            if (unit.Kind == UnitKind.Master
-                && (unit.MasterState != MasterState.Active || unit.MasterCastFacingLocked || IsMasterWithDeadHero(unit)))
-                return false;
+            if (unit.Kind == UnitKind.Master)
+            {
+                if (unit.MasterState != MasterState.Active || IsMasterWithDeadHero(unit))
+                    return false;
+                if (unit.MasterCastFacingLocked)
+                {
+                    if (allowCancel && unit.Casting != null && unit.Casting.CancelsOnMoveOrOtherCastFor(unit))
+                    {
+                        unit.ClearBufferedOrders();
+                        CancelCast(unit, startCooldown: true);
+                        return true;
+                    }
+                    return false;
+                }
+            }
             if (allowCancel)
             {
                 if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsCombo && !unit.Casting.IgnoresStunDuringCast(unit) && !unit.IsStunned)
@@ -497,7 +509,7 @@ namespace Fbt.Core
                 }
                 CancelDashOnOrder(unit);
             }
-            if (!CanAct(unit)) return false;
+            if (!CanMoveOrInteract(unit)) return false;
             if (unit.IsRooted)
             {
                 unit.MoveTarget = null;
@@ -639,23 +651,34 @@ namespace Fbt.Core
         {
             if (IsSimulationPaused || Rounds.Duel.IsPreFight || IsBenchedInDuel(unit)
                 || (Rounds.InBuyPhase && !ability.UsableInBuyPhaseFor(unit))) return false;
-            if (!unit.HasAbility(ability) || ability.IsPassiveFor(unit) || !ability.CanTarget(this, unit, target) || unit.IsSilenced) return false;
+            if (!unit.HasAbility(ability) || ability.IsPassiveFor(unit) || unit.IsSilenced) return false;
             var picker = ability as IEnemyHeroPickerAbility;
             bool enemyPickerPick = picker != null && picker.UsesEnemyHeroPicker(this, unit);
+            bool canFallbackToPoint = !enemyPickerPick && target.Unit != null
+                && ability.AllowsOptionalUnitTarget(unit) && ability.AllowsPointTarget(unit);
             if (!enemyPickerPick)
             {
-                if (target.Unit != null && target.Unit != unit && IsCamouflagedFrom(target.Unit, unit)) return false;
-                if (target.Unit != null && target.Unit.Team != unit.Team
-                    && (target.Unit.IsComboProtected || target.Unit.IsProtected || !IsVisibleTo(target.Unit, unit)))
+                bool invalidUnitTarget = target.Unit != null && (
+                    (target.Unit != unit && IsCamouflagedFrom(target.Unit, unit))
+                    || (target.Unit.Team != unit.Team && (target.Unit.IsComboProtected || target.Unit.IsProtected || !IsVisibleTo(target.Unit, unit)))
+                    || !ability.CanTarget(this, unit, target));
+                if (invalidUnitTarget)
+                {
+                    if (canFallbackToPoint) target = CastTarget.At(target.Point);
+                    else return false;
+                }
+                else if (target.Unit == null && !ability.CanTarget(this, unit, target))
+                {
                     return false;
+                }
             }
-            else if (target.Unit == null || !picker.CanPickEnemyHero(this, unit, target.Unit))
+            else if (target.Unit == null || !picker.CanPickEnemyHero(this, unit, target.Unit) || !ability.CanTarget(this, unit, target))
             {
                 return false;
             }
             if (ability is MasterAbilityBase bypass && bypass.BypassesMasterBusy)
             {
-                if (unit.HasActionBlocker || !unit.IsAlive || unit.IsStunned || !ability.IsReadyFor(this, unit) || !ability.CanCast(this, unit))
+                if (unit.HasModifierActionBlocker || !unit.IsAlive || unit.IsStunned || !ability.IsReadyFor(this, unit) || !ability.CanCast(this, unit))
                     return false;
                 float bypassRange = ability.UnitCastRangeFor(this, unit, target.Unit);
                 if ((ability.RequiresUnitTargetFor(unit) || ability.AllowsOptionalUnitTarget(unit)) && target.Unit != null && bypassRange > 0f)
@@ -733,16 +756,23 @@ namespace Fbt.Core
             if ((ability.RequiresUnitTargetFor(unit) || ability.AllowsOptionalUnitTarget(unit)) && target.Unit != null && castRange > 0f
                 && Vector2.DistanceSquared(rangeOrigin, SeenPosition(unit, target.Unit)) > castRange * castRange)
             {
-                if (unit.Kind == UnitKind.Master && (unit.MasterState != MasterState.Active || ability.CenterRangeOnOwnerHero))
-                    return false;
-                int abilityIndex = unit.abilities.IndexOf(ability);
-                if (IssueMove(unit, target.Unit.Position) && unit.MoveTarget.HasValue)
+                if (canFallbackToPoint)
                 {
-                    unit.PendingCastAbilityIndex = abilityIndex;
-                    unit.PendingCastTargetId = target.Unit.Id;
-                    return true;
+                    target = CastTarget.At(target.Point);
                 }
-                return false;
+                else
+                {
+                    if (unit.Kind == UnitKind.Master && (unit.MasterState != MasterState.Active || ability.CenterRangeOnOwnerHero))
+                        return false;
+                    int abilityIndex = unit.abilities.IndexOf(ability);
+                    if (IssueMove(unit, target.Unit.Position) && unit.MoveTarget.HasValue)
+                    {
+                        unit.PendingCastAbilityIndex = abilityIndex;
+                        unit.PendingCastTargetId = target.Unit.Id;
+                        return true;
+                    }
+                    return false;
+                }
             }
 
             if (ability is MasterAbilityBase masterAbility)

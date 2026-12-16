@@ -23,7 +23,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(3, East)));
             Run(1.5);
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(3, -East)));
-            Assert.AreEqual(1400f, zenitsu.Dash.Speed, 0.05f);
+            Assert.AreEqual(2000f, zenitsu.Dash.Speed, 0.05f);
             FinishEDash();
             float expectedMult = E.MinDamageMultiplier + (E.MaxDamageMultiplier - E.MinDamageMultiplier) * 0.5f;
             float expectedDmg = zenitsu.Agility * expectedMult * (1f - first.MagicResistance);
@@ -59,7 +59,7 @@ namespace Fbt.Core.Tests
             var second = sim.Spawn(1, new Vector2(700f, 0f), 2000f, 300f);
             sim.Apply(zenitsu, Order.Cast(3, East));
             Run(3.0);
-            Assert.AreEqual(2100f, zenitsu.Dash.Speed, 0.05f);
+            Assert.AreEqual(3000f, zenitsu.Dash.Speed, 0.05f);
             FinishEDash();
             Assert.IsTrue(E.Airborne);
             Assert.IsTrue(E.OwnTarget);
@@ -132,7 +132,7 @@ namespace Fbt.Core.Tests
             Assert.AreSame(Q, zenitsu.Casting);
             Assert.AreEqual(0f, Q.CooldownRemaining);
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, -East)));
-            Assert.AreEqual(1400f, zenitsu.Dash.Speed, 0.05f);
+            Assert.AreEqual(2000f, zenitsu.Dash.Speed, 0.05f);
             Assert.AreEqual(1, zenitsu.Dash.Params.Level);
             Assert.AreEqual(20f, Q.CooldownRemaining);
             Assert.IsFalse(zenitsu.IsDirectOnly);
@@ -160,7 +160,7 @@ namespace Fbt.Core.Tests
             var enemy = sim.Spawn(1, new Vector2(250f, 0f), 2000f, 300f);
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
-            Assert.AreEqual(700f, zenitsu.Dash.Speed);
+            Assert.AreEqual(1000f, zenitsu.Dash.Speed);
             Assert.AreEqual(1, zenitsu.Dash.Params.Level);
             Run(1.05);
             Assert.IsNotNull(zenitsu.Dash, "minimum-charge Q must not clip at 1.0 s");
@@ -178,7 +178,7 @@ namespace Fbt.Core.Tests
             var enemy = sim.Spawn(1, new Vector2(1150f, 0f), 2000f, 300f);
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(3, East)));
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(3, East)));
-            Assert.AreEqual(700f, zenitsu.Dash.Speed);
+            Assert.AreEqual(1000f, zenitsu.Dash.Speed);
             Assert.AreEqual(1, zenitsu.Dash.Params.Level);
             Run(1.05);
             Assert.IsNotNull(zenitsu.Dash, "minimum-charge E must not clip at 1.0 s");
@@ -201,7 +201,7 @@ namespace Fbt.Core.Tests
             Assert.AreSame(Q, zenitsu.Casting);
             sim.Step();
             Assert.IsNull(zenitsu.Casting);
-            Assert.AreEqual(2100f, zenitsu.Dash.Speed);
+            Assert.AreEqual(3000f, zenitsu.Dash.Speed);
             Assert.AreEqual(2, zenitsu.Dash.Params.Level);
             Assert.IsFalse(zenitsu.IsDirectOnly);
             Run(1.1);

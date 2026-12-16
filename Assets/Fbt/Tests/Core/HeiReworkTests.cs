@@ -615,13 +615,14 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(3, net.Charges, "executing R must still refill all dagger charges without Red 1");
             Assert.AreEqual(0, net.Daggers.Count, "AoE R WITHOUT Red 1 must NOT scatter the 6-dagger ring");
 
-            // 2) WITH Red 1: Non-targeted AoE R scatters 6 linked perimeter daggers (with snapshot round-trip)!
+            // 2) WITH Red 1: Self-targeted AoE R scatters 6 linked perimeter daggers (ground click rejected; snapshot round-trip)!
             Run(sim, 1.80);
             Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Red, 1));
             Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ContractorJudgment));
             hei.Position = Vector2.Zero;
             r.CooldownRemaining = 0f;
-            Assert.IsTrue(sim.Apply(hei, Order.Cast(rIdx, Vector2.Zero)));
+            Assert.IsFalse(sim.Apply(hei, Order.Cast(rIdx, Vector2.Zero)));
+            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, hei.Id, Vector2.Zero)));
             Run(sim, 1.10);
             Assert.AreEqual(HeiTalents.AoERDaggerRingCount, net.Daggers.Count,
                 "AoE R WITH Red 1 must plant all 6 ring daggers even without Yellow 4");
@@ -706,11 +707,14 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(r.CanCastRFromW(hei));
             Assert.IsTrue(r.CanUseInCurrentState(sim, hei));
 
-            // Non-targeted AoE R while airborne in W must be REJECTED without dropping W (airborne W -> R is strictly targeted!).
+            // Non-targeted and self-targeted R while airborne in W must be REJECTED without dropping W (airborne W -> R is enemy-only!).
             Assert.IsTrue(r.RequiresUnitTargetFor(hei));
+            Assert.IsFalse(r.AllowsSelfTarget(hei));
             Assert.IsFalse(r.AllowsOptionalUnitTarget(hei));
             Assert.IsFalse(sim.Apply(hei, Order.Cast(rIdx, hei.Position)),
                 "Airborne W -> non-targeted R must be rejected without cancelling W");
+            Assert.IsFalse(sim.Apply(hei, Order.CastOn(rIdx, hei.Id, hei.Position)),
+                "Airborne W -> self-targeted R must be rejected without cancelling W");
             Assert.IsTrue(w.IsAirborne);
 
             // Out-of-range enemy (< 4 stacks) while airborne in W must reject cleanly without cancelling W!
@@ -1465,13 +1469,14 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(r.Vanished, "Targeted R should execute after 0.8 s windup.");
             Assert.IsFalse(hei.IsInvisible, "Stealth strips once R executes into the storm.");
 
-            // 3) Non-targeted AoE R (even with Red 1) still strips invisibility immediately on cast start.
+            // 3) Self-targeted AoE R (with Red 1) still strips invisibility immediately on cast start (and untargeted ground cast is rejected).
             Run(sim, 2.0);
             r.CooldownRemaining = 0f;
             sim.ApplyModifier<InvisibleModifier>(hei, hei, 5.0f, isDirect: true);
-            Assert.IsTrue(sim.Apply(hei, Order.Cast(rIdx, hei.Position)));
+            Assert.IsFalse(sim.Apply(hei, Order.Cast(rIdx, hei.Position)));
+            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, hei.Id, hei.Position)));
             Assert.IsFalse(r.CastIsTargeted);
-            Assert.IsFalse(hei.IsInvisible, "Non-targeted AoE R must still break invisibility on cast start.");
+            Assert.IsFalse(hei.IsInvisible, "Self-targeted AoE R must still break invisibility on cast start.");
         }
     }
 }

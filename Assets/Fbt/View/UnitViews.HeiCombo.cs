@@ -73,7 +73,7 @@ namespace Fbt.View
             public float ExtraHeightMeters;
             public float DistSq;
             public float ShockRange;
-            public bool EnemyHighlight;
+            public bool ShowOwnRing;
         }
 
         readonly List<PooledPropBolt> heiComboPropBolts = new List<PooledPropBolt>(8);
@@ -691,7 +691,7 @@ namespace Fbt.View
                 });
             }
 
-            // 5. Depth-projected asphalt cyan underglow + sleek thin dashed shock-radius perimeter (auto-masked by FoW!).
+            // 5. Depth-projected asphalt cyan underglow + dashed shock-radius ring shown ONLY to the Hei player (auto-masked by FoW!).
             if (prop.ShockRange > 1f)
             {
                 float surfaceY = hasRenderer ? baseAnchor.y : groundW.y;
@@ -717,7 +717,7 @@ namespace Fbt.View
                     }
                 }
 
-                if (heiComboHazardRingTex != null)
+                if (prop.ShowOwnRing && heiComboHazardRingTex != null)
                 {
                     float reachSim = prop.Radius + prop.ShockRange;
                     float proximity = 0f;
@@ -726,10 +726,7 @@ namespace Fbt.View
                         float d = System.Numerics.Vector2.Distance(viewer.Position, prop.SimPos);
                         proximity = 1f - Mathf.Clamp01((d - reachSim) / 280f);
                     }
-                    float baseRingAlpha = prop.EnemyHighlight
-                        ? Mathf.Lerp(0.36f, 0.72f, proximity * proximity)
-                        : Mathf.Lerp(0.24f, 0.42f, proximity);
-                    float ringAlpha = baseRingAlpha * (0.86f + 0.14f * sparkActivity);
+                    float ringAlpha = Mathf.Lerp(0.28f, 0.50f, proximity) * (0.86f + 0.14f * sparkActivity);
                     if (ringAlpha > 0.02f)
                     {
                         float yawDeg = ((prop.PropId * 23f) + t * 9f) % 360f;

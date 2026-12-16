@@ -29,6 +29,7 @@ namespace Fbt.View
         }
 
         const int MaxActiveAfterimages = 32;
+        const int MaxTotalPooledAfterimages = 64;
         static readonly Color DefaultAfterimageTint = new Color(1.15f, 1.18f, 1.25f, 1f);
         static readonly int AfterimageTintId = Shader.PropertyToID("_Tint");
         static readonly int AfterimageGlowId = Shader.PropertyToID("_GlowColor");
@@ -54,6 +55,31 @@ namespace Fbt.View
             if (Application.isPlaying) Destroy(c.Root);
             else DestroyImmediate(c.Root);
             c.Root = null;
+        }
+
+        int FindMostPopulousInactiveOther(GameObject excludePrefab)
+        {
+            int bestIdx = -1;
+            int bestCount = 0;
+            int n = ikkiAfterimagePool.Count;
+            for (int i = 0; i < n; i++)
+            {
+                var c = ikkiAfterimagePool[i];
+                if (c.Active || c.Prefab == excludePrefab) continue;
+                int count = 0;
+                var p = c.Prefab;
+                for (int j = i; j < n; j++)
+                {
+                    var other = ikkiAfterimagePool[j];
+                    if (!other.Active && other.Prefab == p) count++;
+                }
+                if (count > bestCount)
+                {
+                    bestCount = count;
+                    bestIdx = i;
+                }
+            }
+            return bestIdx;
         }
 
         IkkiAfterimageClone CreateAfterimageClone(GameObject prefab)
@@ -148,9 +174,19 @@ namespace Fbt.View
                 else if (oldestActiveAnyIdx >= 0)
                 {
                     DeactivateAfterimage(ikkiAfterimagePool[oldestActiveAnyIdx]);
-                    DestroyAfterimageRoot(ikkiAfterimagePool[oldestActiveAnyIdx]);
-                    clone = CreateAfterimageClone(prefab);
-                    ikkiAfterimagePool[oldestActiveAnyIdx] = clone;
+                    if (ikkiAfterimagePool.Count < MaxTotalPooledAfterimages)
+                    {
+                        clone = CreateAfterimageClone(prefab);
+                        ikkiAfterimagePool.Add(clone);
+                    }
+                    else
+                    {
+                        int evictIdx = FindMostPopulousInactiveOther(prefab);
+                        if (evictIdx < 0) evictIdx = oldestActiveAnyIdx;
+                        DestroyAfterimageRoot(ikkiAfterimagePool[evictIdx]);
+                        clone = CreateAfterimageClone(prefab);
+                        ikkiAfterimagePool[evictIdx] = clone;
+                    }
                 }
                 else
                 {
@@ -161,16 +197,18 @@ namespace Fbt.View
             {
                 clone = ikkiAfterimagePool[inactiveMatchIdx];
             }
-            else if (ikkiAfterimagePool.Count < MaxActiveAfterimages)
+            else if (ikkiAfterimagePool.Count < MaxTotalPooledAfterimages)
             {
                 clone = CreateAfterimageClone(prefab);
                 ikkiAfterimagePool.Add(clone);
             }
             else if (inactiveOtherIdx >= 0)
             {
-                DestroyAfterimageRoot(ikkiAfterimagePool[inactiveOtherIdx]);
+                int evictIdx = FindMostPopulousInactiveOther(prefab);
+                if (evictIdx < 0) evictIdx = inactiveOtherIdx;
+                DestroyAfterimageRoot(ikkiAfterimagePool[evictIdx]);
                 clone = CreateAfterimageClone(prefab);
-                ikkiAfterimagePool[inactiveOtherIdx] = clone;
+                ikkiAfterimagePool[evictIdx] = clone;
             }
             else
             {

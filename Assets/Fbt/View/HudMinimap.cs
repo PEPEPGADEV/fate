@@ -77,6 +77,7 @@ namespace Fbt.View
         float lastCamFov;
         float lastCamAspect;
         string activeZone = MapWorld.ArenaZone;
+        int activeSnowSlot;
         string styledZone = "";
         string shownTexZone = "";
         Rect bounds = new Rect(-FallbackArenaHalf, -FallbackArenaHalf, FallbackArenaHalf * 2f, FallbackArenaHalf * 2f);
@@ -472,7 +473,8 @@ namespace Fbt.View
         {
             if (extraZoneBounds != null)
             {
-                if (extraZoneBounds.TryGetValue(MapWorld.SnowZone, out var snowBounds) && snowBounds.Contains(simPt))
+                if (extraZoneBounds.TryGetValue(MapWorld.SnowZone, out var snowBounds)
+                    && (snowBounds.Contains(simPt) || MapNavGrid.SnowArenaSlotOf(simPt.x, simPt.y) >= 0))
                     return MapWorld.SnowZone;
                 if (extraZoneBounds.TryGetValue(MapWorld.DuelZone, out var duelBounds) && duelBounds.Contains(simPt))
                     return duelArenaOnly && hasDuelArenaOnly ? DuelArenaOnlyZone : MapWorld.DuelZone;
@@ -506,11 +508,22 @@ namespace Fbt.View
                 zoneBounds,
                 MapWorld.DuelArenaOnlyCamera,
                 zoneWalks.ContainsKey(DuelArenaOnlyZone));
+            if (activeZone == MapWorld.SnowZone)
+            {
+                int slot = MapNavGrid.SnowArenaSlotOf(camSimPos.X, camSimPos.Y);
+                activeSnowSlot = slot >= 0 ? slot : 0;
+            }
+            else
+            {
+                activeSnowSlot = 0;
+            }
         }
 
         void UpdateBoundsAndTexture()
         {
-            if (zoneWalks.TryGetValue(activeZone, out var raw))
+            if (activeZone == MapWorld.SnowZone)
+                bounds = ComputeZoneRect(MapWorld.SnowZoneWalkBoundsOf(activeSnowSlot));
+            else if (zoneWalks.TryGetValue(activeZone, out var raw))
                 bounds = ComputeZoneRect(raw);
             else
                 bounds = ComputeZoneRect(new Rect(-FallbackArenaHalf, -FallbackArenaHalf, FallbackArenaHalf * 2f, FallbackArenaHalf * 2f));
@@ -592,11 +605,17 @@ namespace Fbt.View
         {
             GameAudioManager.PlayUiClick();
             activeZone = zoneId;
+            if (zoneId != MapWorld.SnowZone) activeSnowSlot = 0;
             if (boundMap != null) boundMap.ShowZone(zoneId);
             UpdateBoundsAndTexture();
             UpdateZoneButtons();
             UpdateFogLayer();
-            if (zoneWalks.TryGetValue(zoneId, out var raw))
+            if (zoneId == MapWorld.SnowZone)
+            {
+                var c = MapWorld.SnowZoneWalkBoundsOf(activeSnowSlot).center;
+                PanCameraTo(new Num.Vector2(c.x, c.y));
+            }
+            else if (zoneWalks.TryGetValue(zoneId, out var raw))
             {
                 var c = raw.center;
                 PanCameraTo(new Num.Vector2(c.x, c.y));
@@ -716,8 +735,8 @@ namespace Fbt.View
                     Mathf.Clamp(simPos.Y, walk.yMin, walk.yMax));
             }
             string mapZone = MapZoneFor(activeZone);
-            if (boundMap != null && boundMap.ShownZone != mapZone)
-                boundMap.ShowZone(mapZone);
+            if (boundMap != null && (boundMap.ShownZone != mapZone || (mapZone == MapWorld.SnowZone && boundMap.ShownSnowSlot != activeSnowSlot)))
+                boundMap.ShowZone(mapZone, mapZone == MapWorld.SnowZone ? activeSnowSlot : 0);
             followCam.CenterOn(WorldScale.ToWorld(simPos));
         }
 

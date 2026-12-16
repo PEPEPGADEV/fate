@@ -41,6 +41,7 @@ namespace Fbt.View
             public bool HiddenPlaceZipperIsWall;
             public Vector3 HiddenPlaceCenterWorld;
             public Vector3 HiddenPlaceNormalWorld = Vector3.up;
+            readonly BrunoGroundRingCache hiddenPlaceGroundCache = new BrunoGroundRingCache();
             readonly List<UnzipMarkEnemyVisual> unzipMarkSlashes = new List<UnzipMarkEnemyVisual>(6);
             int lastBeatdownHitIdx;
 
@@ -89,6 +90,7 @@ namespace Fbt.View
                 HiddenPlaceZipperHandle = default;
                 HiddenPlaceZipperPos = default;
                 HiddenPlaceZipperIsWall = false;
+                hiddenPlaceGroundCache.Invalidate();
                 lastBeatdownHitIdx = 0;
             }
 
@@ -98,6 +100,7 @@ namespace Fbt.View
                 HiddenPlaceZipperHandle = default;
                 HiddenPlaceZipperPos = default;
                 HiddenPlaceZipperIsWall = false;
+                hiddenPlaceGroundCache.Invalidate();
                 HiddenPlaceOuterRing = HiddenPlaceInnerRing = null;
                 System.Array.Clear(MineReadyRings, 0, MineReadyRings.Length);
                 lastBeatdownHitIdx = 0;
@@ -472,13 +475,19 @@ namespace Fbt.View
                     Color outerCol = Color.Lerp(BrunoHiddenPlaceOuterStart, BrunoExitGold, progress);
                     Color innerCol = Color.Lerp(BrunoExitSapphire, Color.white, progress * 0.55f);
 
+                    bool sampleVisualGround = !d.HiddenPlacementPreviewIsWall;
+                    if (sampleVisualGround)
+                        hiddenPlaceGroundCache.EnsureSampled(center, band0R: 0.45f, band1R: 1.00f, band2R: 1.68f, moveEpsilon: 0.02f);
+
                     SetLineActive(HiddenPlaceOuterRing, true);
                     SetLineColor(HiddenPlaceOuterRing, outerCol, outerCol);
-                    DrawBrunoCircle(HiddenPlaceOuterRing, center, normal, outerR, 32, OverlayPhase * 2.4f, sampleVisualGround: !d.HiddenPlacementPreviewIsWall);
+                    DrawBrunoCircle(HiddenPlaceOuterRing, center, normal, outerR, 32, OverlayPhase * 2.4f,
+                        sampleVisualGround: sampleVisualGround, groundCache: sampleVisualGround ? hiddenPlaceGroundCache : null);
 
                     SetLineActive(HiddenPlaceInnerRing, true);
                     SetLineColor(HiddenPlaceInnerRing, innerCol, BrunoExitGold);
-                    DrawBrunoCircle(HiddenPlaceInnerRing, center + normal * 0.02f, normal, innerR, 28, -OverlayPhase * 3.2f, sampleVisualGround: !d.HiddenPlacementPreviewIsWall);
+                    DrawBrunoCircle(HiddenPlaceInnerRing, center + normal * 0.02f, normal, innerR, 28, -OverlayPhase * 3.2f,
+                        sampleVisualGround: sampleVisualGround, groundCache: sampleVisualGround ? hiddenPlaceGroundCache : null);
                 }
 
                 // 2. Yellow 4 (ZIPPER MINE): pulsing crimson-gold snap ring on any portal with an enemy standing on it!
@@ -655,8 +664,16 @@ namespace Fbt.View
             {
                 var portal = d.GetPortal(k);
                 BrunoPortalVisual vis = null;
+                int visIdx = -1;
                 for (int i = 0; i < bv.Portals.Count; i++)
-                    if (bv.Portals[i].PortalId == portal.Id) { vis = bv.Portals[i]; break; }
+                    if (bv.Portals[i].PortalId == portal.Id) { vis = bv.Portals[i]; visIdx = i; break; }
+
+                if (vis != null && (!bv.ZipperVfx.IsAlive(vis.Handle) || vis.IsWall != portal.IsWall))
+                {
+                    if (vis.Handle.IsValid) bv.ZipperVfx.Destroy(vis.Handle);
+                    bv.Portals.RemoveAt(visIdx);
+                    vis = null;
+                }
 
                 if (vis == null)
                 {
@@ -692,6 +709,8 @@ namespace Fbt.View
                                 openDur: 0.26f, holdDur: 9999f, closeDur: 0.26f,
                                 toothScale: 0.96f, curveBend: 0f, sampleGround: true);
                     }
+
+                    if (!handle.IsValid) continue;
 
                     vis = new BrunoPortalVisual
                     {

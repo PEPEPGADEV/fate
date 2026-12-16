@@ -5,7 +5,7 @@
 	m_nBehaviorVersion = 12
 	m_Emitters =
 	[
-		{ _class = "C_OP_InstantaneousEmitter" m_nParticlesToEmit = 7 },
+		{ _class = "C_OP_InstantaneousEmitter" m_nParticlesToEmit = 5 },
 	]
 	m_Initializers =
 	[
@@ -13,15 +13,15 @@
 			_class = "C_INIT_CreateWithinSphereTransform"
 			m_TransformInput = { m_nControlPoint = 3 }
 			m_bLocalCoords = true
-			m_fRadiusMax = 5.0
-			m_fSpeedMin = 80.0
-			m_fSpeedMax = 210.0
-			m_LocalCoordinateSystemSpeedMin = [ 50.0, -240.0, -110.0 ]
-			m_LocalCoordinateSystemSpeedMax = [ 220.0, 240.0, 220.0 ]
+			m_fRadiusMax = 3.0
+			m_fSpeedMin = 55.0
+			m_fSpeedMax = 145.0
+			m_LocalCoordinateSystemSpeedMin = [ 35.0, -160.0, -75.0 ]
+			m_LocalCoordinateSystemSpeedMax = [ 150.0, 160.0, 150.0 ]
 		},
-		{ _class = "C_INIT_InitFloat" m_nOutputField = 1 m_InputValue = { m_nType = "PF_TYPE_RANDOM_UNIFORM" m_flRandomMin = 0.12 m_flRandomMax = 0.22 } },
-		{ _class = "C_INIT_InitFloat" m_nOutputField = 3 m_InputValue = { m_nType = "PF_TYPE_RANDOM_UNIFORM" m_flRandomMin = 2.6 m_flRandomMax = 4.4 } },
-		{ _class = "C_INIT_InitFloat" m_nOutputField = 7 m_InputValue = 0.78 },
+		{ _class = "C_INIT_InitFloat" m_nOutputField = 1 m_InputValue = { m_nType = "PF_TYPE_RANDOM_UNIFORM" m_flRandomMin = 0.10 m_flRandomMax = 0.18 } },
+		{ _class = "C_INIT_InitFloat" m_nOutputField = 3 m_InputValue = { m_nType = "PF_TYPE_RANDOM_UNIFORM" m_flRandomMin = 1.4 m_flRandomMax = 2.4 } },
+		{ _class = "C_INIT_InitFloat" m_nOutputField = 7 m_InputValue = 0.68 },
 		{ _class = "C_INIT_RandomSequence" m_nSequenceMin = 6 m_nSequenceMax = 8 },
 		{ _class = "C_INIT_RandomColor" m_ColorMin = [ 224, 232, 242 ] m_ColorMax = [ 226, 178, 162 ] },
 	]
@@ -38,10 +38,10 @@
 		{
 			_class = "C_OP_RenderTrails"
 			m_nOutputBlendMode = "PARTICLE_OUTPUT_BLEND_MODE_ALPHA"
-			m_flOverbrightFactor = 1.25
-			m_flLengthScale = 0.45
-			m_flMaxLength = 34.0
-			m_flMinLength = 6.0
+			m_flOverbrightFactor = 1.00
+			m_flLengthScale = 0.30
+			m_flMaxLength = 16.0
+			m_flMinLength = 3.5
 			m_flRadiusHeadTaper = 1.0
 			m_flRadiusTaper = 0.12
 			m_flTailAlphaScale = 0.0

@@ -102,7 +102,7 @@ namespace Fbt.Core
             return new RicardoCombo
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 4f)),
-                CastTime = Math.Max(0.02f, F("custom_cast_time", 0.10f)),
+                CastTime = Math.Max(0.02f, F("custom_cast_time", 0.20f)),
                 Cooldown = Math.Max(1f, F("custom_cooldown", 240.0f)),
                 DashDistance = Math.Max(200f, F("dash_distance", 820f)),
                 DashSpeed = Math.Max(600f, F("dash_speed", 2400f)),

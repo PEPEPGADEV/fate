@@ -28,10 +28,15 @@ namespace Fbt.View
             public bool ShadowsDisabled;
             public string ActiveOverride;
             public int Skin = -1;
+            public bool ActiveOpaque;
             public Material[][] DefaultMaterials;
+            public Material[][] DefaultOpaqueMaterials;
             public OverrideMaterial[] DefaultOverrides;
+            public bool DefaultHasScroll;
             public Dictionary<int, Material[][]> SkinMaterials;
+            public Dictionary<int, Material[][]> SkinOpaqueMaterials;
             public Dictionary<string, Material[][]> OverrideMaterials;
+            public Dictionary<string, Material[][]> OverrideOpaqueMaterials;
             public int LastSequence = -2;
             public float LastTime = float.NaN;
             public int LastBodygroupSequence = -2;
@@ -41,6 +46,11 @@ namespace Fbt.View
             public ulong LastMeshGroupMask;
             public Num.Matrix4x4 LastTransform;
             public bool HasLastTransform;
+            public bool HasLastProps;
+            public Num.Vector3 LastTint;
+            public float LastAlpha;
+            public float LastThreshold;
+            public float LastVfxTime;
             public readonly Dictionary<int, SceneModelObject> Objects = new Dictionary<int, SceneModelObject>();
         }
 
@@ -48,10 +58,14 @@ namespace Fbt.View
         sealed class OverrideMaterial
         {
             public Material Material;
+            public Material OpaqueMaterial;
             public string ThresholdVariable;
             public bool ThresholdInverted;
             public float Threshold;
+            public bool HasScroll;
         }
+
+        const int PrewarmCopiesPerModel = 2;
 
         static readonly int TintId = Shader.PropertyToID("_Tint");
         static readonly int AlphaId = Shader.PropertyToID("_Alpha");
@@ -66,6 +80,7 @@ namespace Fbt.View
         readonly Dictionary<UnityParticleModel, int> usedByModel = new Dictionary<UnityParticleModel, int>();
         readonly Dictionary<string, OverrideMaterial> overrides = new Dictionary<string, OverrideMaterial>();
         readonly Dictionary<Material, Material> own = new Dictionary<Material, Material>();
+        readonly Dictionary<Material, Material> ownOpaque = new Dictionary<Material, Material>();
         readonly Dictionary<ParticleSystemDefinition, bool> hasBindings = new Dictionary<ParticleSystemDefinition, bool>();
         readonly List<ModelInstance> instances = new List<ModelInstance>();
         readonly List<float> materialVarValues = new List<float>();
@@ -96,9 +111,10 @@ namespace Fbt.View
                     string rVmat = upm.RendererMaterial(r);
                     if (rVmat != null) Override(rVmat);
                 }
-                if (!copiesByModel.TryGetValue(upm, out var copies) || copies.Count == 0)
+                if (!copiesByModel.TryGetValue(upm, out var copies))
+                    copiesByModel[upm] = copies = new List<Copy>(PrewarmCopiesPerModel);
+                while (copies.Count < PrewarmCopiesPerModel)
                 {
-                    if (copies == null) copiesByModel[upm] = copies = new List<Copy>();
                     var c = Create(upm);
                     if (c.Root.activeSelf) c.Root.SetActive(false);
                     copies.Add(c);
@@ -197,7 +213,8 @@ namespace Fbt.View
             if (used == copies.Count) copies.Add(Create(model));
             usedByModel[model] = used + 1;
             var copy = copies[used];
-            if (!copy.Root.activeSelf) copy.Root.SetActive(true);
+            bool activated = !copy.Root.activeSelf;
+            if (activated) copy.Root.SetActive(true);
             if (!copy.HasLastTransform || copy.LastTransform != instance.Transform)
             {
                 SetTransform(copy.Root.transform, instance.Transform);
@@ -224,7 +241,8 @@ namespace Fbt.View
 
             bool hide = !draw;
             ulong mask = hide ? 0UL : (model.MeshGroupCount > 1 ? instance.MeshGroupMask : ulong.MaxValue);
-            if (!copy.HasMeshHidden || copy.MeshHidden != hide || copy.LastMeshGroupMask != mask)
+            bool visibilityChanged = !copy.HasMeshHidden || copy.MeshHidden != hide || copy.LastMeshGroupMask != mask;
+            if (visibilityChanged)
             {
                 if (copy.Bodygroups != null && model.MeshGroupCount <= 1) copy.Bodygroups.SetMeshHidden(hide, copy.Renderers);
                 else
@@ -243,6 +261,7 @@ namespace Fbt.View
                     copy.Renderers[i].shadowCastingMode = renderer.DisableShadows ? ShadowCastingMode.Off : copy.DefaultShadowModes[i];
             }
 
+            bool bodygroupsChanged = false;
             if (instance.Sequence >= 0 && copy.Bodygroups != null && copy.Animation != null && copy.States != null
                 && (uint)instance.Sequence < (uint)copy.States.Length && copy.States[instance.Sequence] != null
                 && (copy.LastBodygroupSequence != instance.Sequence || copy.LastBodygroupTime != instance.Time))
@@ -250,86 +269,131 @@ namespace Fbt.View
                 copy.Bodygroups.ApplyAt(model.Clip(instance.Sequence), instance.Time);
                 copy.LastBodygroupSequence = instance.Sequence;
                 copy.LastBodygroupTime = instance.Time;
+                bodygroupsChanged = true;
             }
 
             string overridePath = renderer.OverrideMaterial;
+            string skinPath = overridePath == null ? model.MaterialForSkin(instance.Skin) : null;
+            string activeOverride = overridePath ?? skinPath;
+            var singleMat = activeOverride != null ? Override(activeOverride) : null;
+            bool wantOpaque = instance.Alpha >= 0.999f;
+            bool effectiveOpaque = wantOpaque && (singleMat != null ? singleMat.OpaqueMaterial != null : copy.DefaultOpaqueMaterials != null);
+
             bool overrideChanged = !string.Equals(copy.ActiveOverride, overridePath, System.StringComparison.Ordinal);
+            bool skinChanged = overridePath == null && (overrideChanged || copy.Skin != instance.Skin);
+            bool opaqueChanged = copy.ActiveOpaque != effectiveOpaque;
+            bool materialsChanged = overrideChanged || skinChanged || opaqueChanged;
+
             if (overrideChanged)
             {
                 copy.ActiveOverride = overridePath;
                 copy.Skin = -1;
+            }
+            if (overridePath == null) copy.Skin = instance.Skin;
+
+            if (materialsChanged)
+            {
+                copy.ActiveOpaque = effectiveOpaque;
                 if (overridePath != null)
                 {
-                    if (copy.OverrideMaterials == null) copy.OverrideMaterials = new Dictionary<string, Material[][]>();
-                    if (!copy.OverrideMaterials.TryGetValue(overridePath, out var ovMats))
+                    var dict = effectiveOpaque
+                        ? (copy.OverrideOpaqueMaterials ?? (copy.OverrideOpaqueMaterials = new Dictionary<string, Material[][]>()))
+                        : (copy.OverrideMaterials ?? (copy.OverrideMaterials = new Dictionary<string, Material[][]>()));
+                    if (!dict.TryGetValue(overridePath, out var ovMats))
                     {
-                        ovMats = BuildUniformMaterials(copy, Override(overridePath).Material);
-                        copy.OverrideMaterials[overridePath] = ovMats;
+                        ovMats = BuildUniformMaterials(copy, effectiveOpaque ? singleMat.OpaqueMaterial : singleMat.Material);
+                        dict[overridePath] = ovMats;
                     }
                     for (int i = 0; i < copy.Renderers.Length; i++)
                         copy.Renderers[i].sharedMaterials = ovMats[i];
                 }
-            }
-
-            string skinPath = overridePath == null ? model.MaterialForSkin(instance.Skin) : null;
-            if (overridePath == null && (overrideChanged || copy.Skin != instance.Skin))
-            {
-                copy.Skin = instance.Skin;
-                if (skinPath != null)
+                else if (skinPath != null)
                 {
-                    if (copy.SkinMaterials == null) copy.SkinMaterials = new Dictionary<int, Material[][]>();
-                    if (!copy.SkinMaterials.TryGetValue(instance.Skin, out var skinMats))
+                    var dict = effectiveOpaque
+                        ? (copy.SkinOpaqueMaterials ?? (copy.SkinOpaqueMaterials = new Dictionary<int, Material[][]>()))
+                        : (copy.SkinMaterials ?? (copy.SkinMaterials = new Dictionary<int, Material[][]>()));
+                    if (!dict.TryGetValue(instance.Skin, out var skinMats))
                     {
-                        skinMats = BuildUniformMaterials(copy, Override(skinPath).Material);
-                        copy.SkinMaterials[instance.Skin] = skinMats;
+                        skinMats = BuildUniformMaterials(copy, effectiveOpaque ? singleMat.OpaqueMaterial : singleMat.Material);
+                        dict[instance.Skin] = skinMats;
                     }
                     for (int i = 0; i < copy.Renderers.Length; i++)
                         copy.Renderers[i].sharedMaterials = skinMats[i];
                 }
                 else
                 {
+                    var mats = effectiveOpaque ? copy.DefaultOpaqueMaterials : copy.DefaultMaterials;
                     for (int i = 0; i < copy.Renderers.Length; i++)
-                        copy.Renderers[i].sharedMaterials = copy.DefaultMaterials[i];
+                        copy.Renderers[i].sharedMaterials = mats[i];
                 }
             }
 
-            string activeOverride = overridePath ?? skinPath;
-            var singleMat = activeOverride != null ? Override(activeOverride) : null;
+            if (activated || visibilityChanged || bodygroupsChanged || materialsChanged)
+                copy.HasLastProps = false;
+
             if (singleMat == null && copy.DefaultOverrides != null)
             {
-                for (int i = 0; i < copy.Renderers.Length; i++)
+                bool needsTime = copy.DefaultHasScroll;
+                float vfxTime = needsTime ? s.Age : 0f;
+                if (!copy.HasLastProps || copy.LastTint != instance.Tint || copy.LastAlpha != instance.Alpha
+                    || renderer.MaterialVars.Count > 0 || (needsTime && copy.LastVfxTime != vfxTime))
                 {
-                    if (!copy.Renderers[i].enabled) continue;
-                    FillPropertyBlock(renderer, s, in instance, copy.DefaultOverrides[i]);
-                    copy.Renderers[i].SetPropertyBlock(block);
+                    for (int i = 0; i < copy.Renderers.Length; i++)
+                    {
+                        if (!copy.Renderers[i].enabled) continue;
+                        var ov = copy.DefaultOverrides[i];
+                        float thr = ov != null ? EvalThreshold(renderer, in instance, ov) : 0f;
+                        FillPropertyBlock(in instance, ov != null, thr, ov != null && ov.HasScroll ? s.Age : 0f);
+                        copy.Renderers[i].SetPropertyBlock(block);
+                    }
+                    copy.LastTint = instance.Tint;
+                    copy.LastAlpha = instance.Alpha;
+                    copy.LastVfxTime = vfxTime;
+                    copy.HasLastProps = true;
                 }
             }
             else
             {
-                FillPropertyBlock(renderer, s, in instance, singleMat);
-                for (int i = 0; i < copy.Renderers.Length; i++) copy.Renderers[i].SetPropertyBlock(block);
+                bool hasMat = singleMat != null;
+                float threshold = hasMat ? EvalThreshold(renderer, in instance, singleMat) : 0f;
+                bool needsTime = hasMat && singleMat.HasScroll;
+                float vfxTime = needsTime ? s.Age : 0f;
+                if (!copy.HasLastProps || copy.LastTint != instance.Tint || copy.LastAlpha != instance.Alpha
+                    || (hasMat && copy.LastThreshold != threshold) || (needsTime && copy.LastVfxTime != vfxTime))
+                {
+                    FillPropertyBlock(in instance, hasMat, threshold, vfxTime);
+                    for (int i = 0; i < copy.Renderers.Length; i++)
+                        if (copy.Renderers[i].enabled) copy.Renderers[i].SetPropertyBlock(block);
+                    copy.LastTint = instance.Tint;
+                    copy.LastAlpha = instance.Alpha;
+                    copy.LastThreshold = threshold;
+                    copy.LastVfxTime = vfxTime;
+                    copy.HasLastProps = true;
+                }
             }
             return copy;
         }
 
-        void FillPropertyBlock(RenderModels renderer, ParticleSystem s, in ModelInstance instance, OverrideMaterial material)
+        float EvalThreshold(RenderModels renderer, in ModelInstance instance, OverrideMaterial material)
+        {
+            float threshold = material.Threshold;
+            if (material.ThresholdVariable != null)
+                for (int v = 0; v < renderer.MaterialVars.Count; v++)
+                    if (renderer.MaterialVars[v].Name == material.ThresholdVariable)
+                    {
+                        float value = materialVarValues[instance.MaterialVarStart + v];
+                        threshold = material.ThresholdInverted ? 1f - value : value;
+                    }
+            return threshold;
+        }
+
+        void FillPropertyBlock(in ModelInstance instance, bool setAlphaTestRef, float threshold, float vfxTime)
         {
             block.Clear();
             block.SetColor(TintId, new Color(instance.Tint.X, instance.Tint.Y, instance.Tint.Z, 1f));
             block.SetFloat(AlphaId, instance.Alpha);
-            block.SetFloat(VfxTimeId, s.Age);
-            if (material != null)
-            {
-                float threshold = material.Threshold;
-                if (material.ThresholdVariable != null)
-                    for (int v = 0; v < renderer.MaterialVars.Count; v++)
-                        if (renderer.MaterialVars[v].Name == material.ThresholdVariable)
-                        {
-                            float value = materialVarValues[instance.MaterialVarStart + v];
-                            threshold = material.ThresholdInverted ? 1f - value : value;
-                        }
-                block.SetFloat(AlphaTestRefId, threshold);
-            }
+            block.SetFloat(VfxTimeId, vfxTime);
+            if (setAlphaTestRef) block.SetFloat(AlphaTestRefId, threshold);
         }
 
         static Material[][] BuildUniformMaterials(Copy copy, Material mat)
@@ -368,31 +432,65 @@ namespace Fbt.View
             var renderers = root.GetComponentsInChildren<Renderer>(true);
             bg.Init(renderers);
             var defaults = new Material[renderers.Length][];
+            Material[][] defaultOpaques = null;
             OverrideMaterial[] defaultOverrides = null;
+            bool defaultHasScroll = false;
             var shadowModes = new ShadowCastingMode[renderers.Length];
             for (int i = 0; i < renderers.Length; i++)
             {
                 var r = renderers[i];
                 shadowModes[i] = r.shadowCastingMode;
                 string rVmat = model.RendererMaterial(i);
-                var mats = r.sharedMaterials;
+                var srcMats = r.sharedMaterials;
+                var mats = new Material[srcMats.Length];
+                Material[] opMats = null;
                 if (rVmat != null)
                 {
                     var ov = Override(rVmat);
                     if (defaultOverrides == null) defaultOverrides = new OverrideMaterial[renderers.Length];
                     defaultOverrides[i] = ov;
+                    if (ov.HasScroll) defaultHasScroll = true;
                     for (int m = 0; m < mats.Length; m++) mats[m] = ov.Material;
+                    if (ov.OpaqueMaterial != null)
+                    {
+                        opMats = new Material[srcMats.Length];
+                        for (int m = 0; m < opMats.Length; m++) opMats[m] = ov.OpaqueMaterial;
+                    }
                 }
                 else
                 {
-                    // Each own material gets a copy that fades with particle alpha (override materials swap lazily per renderer).
-                    for (int m = 0; m < mats.Length; m++) mats[m] = Own(mats[m]);
+                    opMats = new Material[srcMats.Length];
+                    // Each own material gets a copy that fades with particle alpha plus a single-pass opaque variant for alpha >= 0.999.
+                    for (int m = 0; m < mats.Length; m++)
+                    {
+                        var orig = srcMats[m];
+                        mats[m] = Own(orig);
+                        opMats[m] = OwnOpaque(orig);
+                    }
                 }
                 r.sharedMaterials = mats;
                 defaults[i] = mats;
+                if (opMats != null)
+                {
+                    if (defaultOpaques == null)
+                    {
+                        defaultOpaques = new Material[renderers.Length][];
+                        for (int prev = 0; prev < i; prev++) defaultOpaques[prev] = defaults[prev];
+                    }
+                    defaultOpaques[i] = opMats;
+                }
+                else if (defaultOpaques != null)
+                {
+                    defaultOpaques[i] = mats;
+                }
             }
             // shortcut: m_nLOD and m_szRenderAttribute are not applied: imported models have one LOD and no Source shader combos.
-            return new Copy { Root = root, Animation = anim, States = states, Bodygroups = bg, Renderers = renderers, DefaultShadowModes = shadowModes, DefaultMaterials = defaults, DefaultOverrides = defaultOverrides };
+            return new Copy
+            {
+                Root = root, Animation = anim, States = states, Bodygroups = bg, Renderers = renderers,
+                DefaultShadowModes = shadowModes, DefaultMaterials = defaults, DefaultOpaqueMaterials = defaultOpaques,
+                DefaultOverrides = defaultOverrides, DefaultHasScroll = defaultHasScroll,
+            };
         }
 
         /// <summary>
@@ -428,7 +526,7 @@ namespace Fbt.View
         OverrideMaterial Override(string vmatPath)
         {
             if (overrides.TryGetValue(vmatPath, out var hit)) return hit;
-            var o = new OverrideMaterial { Material = new Material(shader) { name = "VFX model " + vmatPath } };
+            var o = new OverrideMaterial { Material = new Material(shader) { name = "VFX model " + vmatPath, enableInstancing = true } };
             var m = o.Material;
             string text = VfxLibrary.Vmat(vmatPath);
             var keys = new Dictionary<string, string>();
@@ -460,7 +558,9 @@ namespace Fbt.View
                 m.SetTexture("_BaseMap", Tex("TextureColor"));
                 m.SetTexture("_MaskMap", Tex("TextureTranslucency"));
                 var direction = V("g_vScrollUvDirection", Vector4.zero);
-                m.SetVector("_Scroll", On("F_SCROLL_UV") ? direction * F("g_flScrollUvSpeed", 0f) : Vector4.zero);
+                var scroll = On("F_SCROLL_UV") ? direction * F("g_flScrollUvSpeed", 0f) : Vector4.zero;
+                m.SetVector("_Scroll", scroll);
+                o.HasScroll = scroll.x != 0f || scroll.y != 0f;
                 m.SetColor("_ColorTint", (Color)V("g_vColorTint", Vector4.one));
                 m.SetFloat("_Opacity", F("g_flOpacityScale", 1f));
                 bool additive = On("F_ADDITIVE_BLEND");
@@ -477,7 +577,9 @@ namespace Fbt.View
                 m.SetTexture("_BaseMap", Tex("TextureColor"));
                 m.SetTexture("_MaskMap", Tex("TextureTranslucency"));
                 var direction = V("g_vScrollUvDirection", Vector4.zero);
-                m.SetVector("_Scroll", On("F_SCROLL_UV") ? direction * F("g_flScrollUvSpeed", 0f) : Vector4.zero);
+                var scroll = On("F_SCROLL_UV") ? direction * F("g_flScrollUvSpeed", 0f) : Vector4.zero;
+                m.SetVector("_Scroll", scroll);
+                o.HasScroll = scroll.x != 0f || scroll.y != 0f;
                 m.SetColor("_ColorTint", (Color)V("g_vColorTint", Vector4.one));
                 m.SetFloat("_Opacity", F("g_flOpacityScale", 1f));
                 bool additive = On("F_ADDITIVE_BLEND");
@@ -491,6 +593,9 @@ namespace Fbt.View
                 m.SetFloat("_TexAlpha", 0f);
                 Blend(m, BlendMode.One, BlendMode.OneMinusSrcAlpha, false, (int)RenderQueue.Transparent);
                 m.SetShaderPassEnabled("SRPDefaultUnlit", true);
+                var opMat = new Material(m) { name = m.name + " (opaque)", enableInstancing = true };
+                Blend(opMat, BlendMode.One, BlendMode.Zero, true, (int)RenderQueue.Geometry);
+                o.OpaqueMaterial = opMat;
             }
             else
             {
@@ -504,7 +609,7 @@ namespace Fbt.View
         internal static Material CreateParticleModelMaterial(Shader shader, Material source, string namePrefix)
         {
             if (source == null || shader == null) return null;
-            var m = new Material(shader) { name = namePrefix + source.name };
+            var m = new Material(shader) { name = namePrefix + source.name, enableInstancing = true };
             m.EnableKeyword("_MODE_TEXTURED");
             if (source.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", source.GetTexture("_BaseMap"));
             else if (source.HasProperty("_MainTex")) m.SetTexture("_BaseMap", source.GetTexture("_MainTex"));
@@ -529,6 +634,18 @@ namespace Fbt.View
             return own[source] = CreateParticleModelMaterial(shader, source, "VFX model ");
         }
 
+        /// <summary>Single-pass opaque variant of <see cref="Own"/> used when alpha >= 0.999 to skip the SRPDefaultUnlit depth pre-pass.</summary>
+        Material OwnOpaque(Material source)
+        {
+            if (source == null) return null;
+            if (ownOpaque.TryGetValue(source, out var hit)) return hit;
+            var baseMat = Own(source);
+            if (baseMat == null) return null;
+            var m = new Material(baseMat) { name = "VFX model (opaque) " + source.name, enableInstancing = true };
+            Blend(m, BlendMode.One, BlendMode.Zero, true, (int)RenderQueue.Geometry);
+            return ownOpaque[source] = m;
+        }
+
         static void Blend(Material m, BlendMode src, BlendMode dst, bool zwrite, int queue)
         {
             m.SetShaderPassEnabled("SRPDefaultUnlit", false);
@@ -545,10 +662,16 @@ namespace Fbt.View
                 foreach (var c in list) VfxPlayer.DestroySafe(c.Root);
             copiesByModel.Clear();
             usedByModel.Clear();
-            foreach (var o in overrides.Values) VfxPlayer.DestroySafe(o.Material);
+            foreach (var o in overrides.Values)
+            {
+                VfxPlayer.DestroySafe(o.Material);
+                VfxPlayer.DestroySafe(o.OpaqueMaterial);
+            }
             overrides.Clear();
             foreach (var m in own.Values) VfxPlayer.DestroySafe(m);
             own.Clear();
+            foreach (var m in ownOpaque.Values) VfxPlayer.DestroySafe(m);
+            ownOpaque.Clear();
             hasBindings.Clear();
         }
     }

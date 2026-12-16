@@ -147,11 +147,31 @@ namespace Fbt.Core
             return false;
         }
 
+        internal bool HasOwnerDefense(Unit caster) => HasActiveCastDefense(caster);
+
+        internal void RestoreOwnerShieldAfterSplit(Simulation sim, Unit caster)
+        {
+            if (Phase == BrunoRPhase.None || sim == null || !sim.IsAuthority || caster == null || !caster.IsAlive) return;
+            int shieldLvl = EffectiveShieldLevel(caster);
+            if (shieldLvl <= 0) return;
+            float remDur = Phase switch
+            {
+                BrunoRPhase.Dashing => DashDistance / Math.Max(200f, DashSpeed) + 0.15f,
+                BrunoRPhase.Barrage => Math.Max(0.15f, TotalRushDuration - PhaseElapsed + 0.20f),
+                BrunoRPhase.FinisherWindup => Math.Max(0.15f, FinisherWindupDuration - PhaseElapsed + 0.20f),
+                _ => 0f,
+            };
+            if (remDur > 0f)
+                sim.ApplyDefense(caster, caster, shieldLvl, remDur, 360f, ParryKind.None, source: this);
+        }
+
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => DashDistance + StandDashStartOffset;
         public override bool AimOnHudClick => true;
+        internal override bool AllowsMovementDuringCast => true;
+        public override bool SuppressesDefaultCastClip(Unit caster) => caster != null && caster.MoveTarget.HasValue;
         internal override bool IgnoresStunDuringCast(Unit caster) => HasActiveCastDefense(caster);
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
@@ -166,11 +186,6 @@ namespace Fbt.Core
             remainingSeconds = 0f;
             return -1f;
         }
-
-        internal override bool BlocksActions(Unit caster) => Phase != BrunoRPhase.None;
-
-        internal override bool BlocksOrder(Unit caster, Order order) =>
-            Phase != BrunoRPhase.None && order.Kind != OrderKind.Aim;
 
         internal override bool BlocksTargetKnockback(Unit owner, Unit target) =>
             (Phase == BrunoRPhase.Barrage || Phase == BrunoRPhase.FinisherWindup)
@@ -199,19 +214,16 @@ namespace Fbt.Core
 
         protected internal override bool CanCompleteCast(Simulation sim, Unit caster, CastTarget target)
         {
+            if (caster == null || !caster.IsAlive) return false;
             var standCtrl = BrunoStandController.Of(caster);
             return standCtrl == null || !standCtrl.IsStandStunned(sim);
         }
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
-            var d = BrunoD.Of(caster);
-            if (d != null && d.Phase == BrunoZipperPhase.Approaching)
-                d.CancelActive(sim, caster);
-
             var dir = Simulation.SafeDirection(caster.Position, caster.CastTarget.Point, caster.Facing, out _);
-            Simulation.Face(caster, dir, instant: true);
-            caster.MoveTarget = null;
+            if (!caster.MoveTarget.HasValue && caster.Dash == null)
+                Simulation.Face(caster, dir, instant: true);
 
             var standCtrl = BrunoStandController.Of(caster);
             Unit stand = null;
@@ -230,13 +242,9 @@ namespace Fbt.Core
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
-            var d = BrunoD.Of(caster);
-            if (d != null && d.Phase == BrunoZipperPhase.Approaching)
-                d.CancelActive(sim, caster);
-
             var dir = Simulation.SafeDirection(caster.Position, target.Point, caster.Facing, out _);
-            Simulation.Face(caster, dir, instant: true);
-            caster.MoveTarget = null;
+            if (!caster.MoveTarget.HasValue && caster.Dash == null)
+                Simulation.Face(caster, dir, instant: true);
 
             var standCtrl = BrunoStandController.Of(caster);
             if (standCtrl == null || standCtrl.IsStandStunned(sim))
@@ -414,7 +422,8 @@ namespace Fbt.Core
         {
             var dir = Simulation.SafeDirection(owner.Position, target.Position, RushDir, out _);
             RushDir = dir;
-            Simulation.Face(owner, dir, instant: true);
+            if (!owner.MoveTarget.HasValue && owner.Dash == null && owner.Casting == null)
+                Simulation.Face(owner, dir, instant: true);
             Simulation.Face(stand, dir, instant: true);
 
             int lvl = EffectiveCombatLevel(owner);
@@ -513,7 +522,7 @@ namespace Fbt.Core
                 return;
             }
 
-            if (caster == null || !caster.IsAlive || caster.IsHiddenFromMap || Simulation.IsEffectivelyStunned(caster))
+            if (caster == null || !caster.IsAlive || Simulation.IsEffectivelyStunned(caster))
             {
                 Abort(sim, caster, settleVictim: true);
                 return;
@@ -537,8 +546,8 @@ namespace Fbt.Core
 
             if (Phase == BrunoRPhase.Dashing)
             {
-                Simulation.Face(caster, RushDir, instant: true);
-                caster.MoveTarget = null;
+                if (!caster.MoveTarget.HasValue && caster.Dash == null && caster.Casting == null)
+                    Simulation.Face(caster, RushDir, instant: true);
                 standCtrl.ActiveRemaining = Math.Max(standCtrl.ActiveRemaining, 1.5f);
 
                 if (stand.Dash == null)
@@ -579,8 +588,8 @@ namespace Fbt.Core
                 victim.Position += Vector2.Normalize(toTarget) * slideStep;
             victim.MoveTarget = null;
             victim.Knockback = null;
-            Simulation.Face(caster, RushDir, instant: true);
-            caster.MoveTarget = null;
+            if (!caster.MoveTarget.HasValue && caster.Dash == null && caster.Casting == null)
+                Simulation.Face(caster, RushDir, instant: true);
 
             if (Phase == BrunoRPhase.Barrage)
             {
@@ -897,7 +906,8 @@ namespace Fbt.Core
             if (Phase == BrunoRPhase.None || source == this) return;
             var stand = BrunoStandController.Of(owner)?.GetActiveStand(sim);
             bool displacedStand = stand != null && displaced == stand && source != BrunoStandCore.Of(stand);
-            if (displaced == owner || displacedStand || (displaced != null && displaced.Id == VictimId))
+            bool displacedOwnerExternally = displaced == owner && !(source is BrunoE) && !(source is BrunoW) && !(source is BrunoD);
+            if (displacedOwnerExternally || displacedStand || (displaced != null && displaced.Id == VictimId))
                 Abort(sim, owner, settleVictim: true);
         }
 

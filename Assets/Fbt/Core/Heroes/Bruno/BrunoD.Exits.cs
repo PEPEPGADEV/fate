@@ -88,14 +88,20 @@ namespace Fbt.Core
     {
         public BrunoD Source { get; internal set; }
         public abstract BrunoZipperExitKind ExitKind { get; }
+        protected virtual bool RequiresStand => false;
+
+        bool IsStandReady(Simulation sim, Unit caster) =>
+            !RequiresStand || BrunoStandController.Of(caster)?.CanUseStandSkill(sim, caster, Source ?? BrunoD.Of(caster)) != false;
 
         public override bool AimOnHudClick => false;
         public override bool CanBypassCooldown(Unit caster) => true;
         internal override bool IsHiddenSlot(Unit caster) => !BrunoD.IsHiddenInside(caster);
         public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
-            BrunoD.IsHiddenInside(caster) && (Source ?? BrunoD.Of(caster))?.PendingHiddenPlacement != true;
+            BrunoD.IsHiddenInside(caster) && (Source ?? BrunoD.Of(caster))?.PendingHiddenPlacement != true
+            && IsStandReady(sim, caster);
         protected internal override bool CanCast(Simulation sim, Unit caster) =>
-            BrunoD.IsHiddenInside(caster) && (Source ?? BrunoD.Of(caster))?.PendingHiddenPlacement != true;
+            BrunoD.IsHiddenInside(caster) && (Source ?? BrunoD.Of(caster))?.PendingHiddenPlacement != true
+            && IsStandReady(sim, caster);
 
         protected internal override bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled)
         {
@@ -117,6 +123,7 @@ namespace Fbt.Core
     public sealed class BrunoZipperExitW : BrunoZipperExitAbility
     {
         public override BrunoZipperExitKind ExitKind => BrunoZipperExitKind.Uppercut;
+        protected override bool RequiresStand => true;
         public override bool AimOnHudClick => true;
         public override int BaseCombatLevel => Source != null ? Source.UppercutCombatLevel : 1;
         public override DamageKind DamageKind => DamageKind.Magical;
@@ -125,6 +132,7 @@ namespace Fbt.Core
     public sealed class BrunoZipperExitE : BrunoZipperExitAbility
     {
         public override BrunoZipperExitKind ExitKind => BrunoZipperExitKind.Grab;
+        protected override bool RequiresStand => true;
         public override bool AimOnHudClick => true;
         public override int BaseCombatLevel => Source != null ? Source.GrabCombatLevel : 1;
         public override DamageKind DamageKind => DamageKind.Magical;
@@ -198,6 +206,13 @@ namespace Fbt.Core
             handled = true;
             if (PendingHiddenPlacement)
                 return true;
+            if (kind != BrunoZipperExitKind.Plain
+                && BrunoStandController.Of(caster) is BrunoStandController standCtrl
+                && !standCtrl.CanUseStandSkill(sim, caster, this))
+            {
+                handled = false;
+                return true;
+            }
             if (HideElapsed >= MinHideDuration)
             {
                 bool hasPoint = Simulation.IsFinite(aimPoint);

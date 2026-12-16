@@ -754,19 +754,19 @@ namespace Fbt.Core.Tests
         [Test]
         public void R_SkyCarryDiveAndMissRefund_AndT_StandaloneShieldedSlamEmpoweredVsMarked()
         {
-            // 1. R: miss refunds MissCooldown; grab elevates into SkyCarry, dives, and splashes.
+            // 1. R: 25 s full CD even on miss (no miss refund); grab elevates into SkyCarry, dives, and splashes.
             {
                 var sim = new Simulation();
                 var ric = SpawnRic(sim, Vector2.Zero);
                 var target = SpawnIkki(sim, new Vector2(240f, 0f));
                 var bystander = SpawnIkki(sim, new Vector2(380f, 120f), hp: 4000f);
                 var r = RicardoR.Of(ric);
+                Assert.AreEqual(25f, r.Cooldown, 0.01f);
 
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(5, new Vector2(-800f, 0f))));
                 Run(sim, 0.65);
                 Assert.AreEqual(RicardoRStage.None, r.Stage);
-                Assert.LessOrEqual(r.CooldownRemaining, r.MissCooldown + 0.05f);
-                Assert.Greater(r.CooldownRemaining, r.MissCooldown - 1.5f);
+                Assert.Greater(r.CooldownRemaining, 23f, "Missing R must keep its full 25 s cooldown with no miss refund.");
 
                 r.CooldownRemaining = 0f;
                 ric.Position = Vector2.Zero;
@@ -788,7 +788,7 @@ namespace Fbt.Core.Tests
                 Assert.AreEqual(5000f - 72f * r.PrimaryDamageMultiplier * (1f - target.MagicResistance), target.Health, 1.5f);
                 Assert.AreEqual(4000f - 72f * r.SplashDamageMultiplier * (1f - bystander.MagicResistance), bystander.Health, 1.5f);
                 Assert.IsNotNull(VespaBleedModifier.Of(target));
-                Assert.Greater(r.CooldownRemaining, r.MissCooldown + 10f);
+                Assert.Greater(r.CooldownRemaining, 20f);
             }
 
             // 2. T: standalone LVL 3 slam (-20% dmg) with LVL 1 shield (LVL 2 at 10 stacks); piercing shield allows stun interrupt.
@@ -1016,7 +1016,7 @@ namespace Fbt.Core.Tests
                 ric.Position = Vector2.Zero;
                 var e = RicardoE.Of(ric);
                 Assert.IsTrue(sim.Apply(ric, Order.CastOn(2, dummy.Id, dummy.Position)));
-                Run(sim, 0.09);
+                Run(sim, 0.13);
                 Assert.AreEqual(RicardoEStage.BehindDash, e.Stage);
                 Assert.IsFalse(ric.IsComboAnchored, "Normal E dash must not be combo-anchored.");
                 sim.ApplyModifier<StunModifier>(ric, dummy, 0.4f, isDirect: true);
@@ -1027,7 +1027,7 @@ namespace Fbt.Core.Tests
                 ric.Position = Vector2.Zero;
                 var r = RicardoR.Of(ric);
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(5, new Vector2(700f, 0f))));
-                Run(sim, 0.11);
+                Run(sim, 0.23);
                 Assert.AreEqual(RicardoRStage.Dashing, r.Stage);
                 Assert.IsFalse(ric.IsComboAnchored, "Normal R dash must not be combo-anchored.");
                 sim.ApplyModifier<StunModifier>(ric, dummy, 0.4f, isDirect: true);

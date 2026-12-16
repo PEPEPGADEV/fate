@@ -72,7 +72,7 @@ namespace Fbt.Core
             return new RicardoW
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 1f)),
-                CastTime = Math.Max(0.02f, Kv1.Float(v, "custom_cast_time", 0.08f)),
+                CastTime = Math.Max(0.02f, Kv1.Float(v, "custom_cast_time", 0.10f)),
                 Cooldown = Math.Max(1f, Kv1.Float(v, "custom_cooldown", 14f)),
                 DashDistance = Math.Max(200f, Kv1.Float(v, "dash_distance", 680f)),
                 DashSpeed = Math.Max(400f, Kv1.Float(v, "dash_speed", 1450f)),

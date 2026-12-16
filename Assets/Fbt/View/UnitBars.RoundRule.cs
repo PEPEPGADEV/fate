@@ -35,6 +35,7 @@ namespace Fbt.View
             row.style.display = DisplayStyle.None;
 
             var frame = new VisualElement { pickingMode = PickingMode.Ignore };
+            frame.usageHints |= UsageHints.DynamicTransform | UsageHints.DynamicColor;
             frame.AddToClassList("world-rule-mark");
 
             var icon = new VisualElement { pickingMode = PickingMode.Ignore };

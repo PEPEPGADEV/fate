@@ -218,5 +218,36 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(3, rin.MasterMana, "+1 Seal recovered on round start");
             Assert.IsTrue(sim.Apply(hero, Order.Cast(1, new Vector2(200f, 0f)).WithMaster()));
         }
+
+        [Test]
+        public void SealQ_RejectedWhileHeroStunned_AndFriendlyBuffsApplyWhileHeroHidden()
+        {
+            var (hero, ilya) = SpawnPair(Loadouts.Ikki, Loadouts.Ilyasviel);
+            var enemy = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 300f, Loadouts.Ikki);
+
+            // Casting Q while hero is already stunned must be rejected without spending mana or cooldown.
+            sim.ApplyModifier<StunModifier>(hero, enemy, 1.0f);
+            int manaBefore = ilya.MasterMana;
+            Assert.IsFalse(sim.Apply(hero, Order.Cast(0, new Vector2(800f, 0f)).WithMaster()),
+                "Q Seal must not spend mana/CD while hero is already stunned");
+            Assert.AreEqual(manaBefore, ilya.MasterMana);
+            Assert.AreEqual(0f, ilya.Abilities[0].CooldownRemaining, 1e-4f);
+            Run(1.1);
+
+            // Friendly Master buffs (Seal D, Seal E stats, Ilya F) must still apply while hero is hidden from map (VanishStep).
+            var vanish = sim.ApplyModifier<VanishStepModifier>(hero, hero, 3.0f);
+            vanish.Hidden = true;
+            Assert.IsTrue(hero.IsHiddenFromMap);
+
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(3, Vector2.Zero).WithMaster()));
+            Assert.IsNotNull(ProtectionModifier.Of(hero), "Seal D protection must apply while hero is hidden");
+
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(2, Vector2.Zero).WithMaster()));
+            Assert.IsNotNull(RecoveryStatsModifier.Of(hero), "Seal E stat buff must apply while hero is hidden");
+
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, Vector2.Zero).WithMaster()));
+            Run(IlyasvielBlessing.Of(ilya).CastTime + 0.05);
+            Assert.IsNotNull(IlyasvielBlessingModifier.Of(hero), "Ilyasviel F buff must apply while hero is hidden");
+        }
     }
 }

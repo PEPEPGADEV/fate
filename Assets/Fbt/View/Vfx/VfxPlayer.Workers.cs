@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
 using System.Threading;
 using Fbt.Vfx;
 using UnityEngine;
@@ -39,6 +40,20 @@ namespace Fbt.View
 
         enum ParallelJob : byte { Step = 1, Fill = 2 }
 
+        [StructLayout(LayoutKind.Explicit, Size = 128)]
+        struct PaddedInt
+        {
+            [FieldOffset(64)] public int Value;
+        }
+
+        [StructLayout(LayoutKind.Explicit, Size = 128)]
+        struct PaddedBoundsResult
+        {
+            [FieldOffset(64)] public Num.Vector3 BoundsMin;
+            [FieldOffset(76)] public Num.Vector3 BoundsMax;
+            [FieldOffset(88)] public byte HasBounds;
+        }
+
         struct StepWorkItem
         {
             public Effect Effect;
@@ -46,9 +61,6 @@ namespace Fbt.View
             public float ChildDt;
             public int Weight;
             public int SplitEffectIndex;
-            public Num.Vector3 BoundsMin;
-            public Num.Vector3 BoundsMax;
-            public bool HasBounds;
         }
 
         sealed class StepWorkWeightDescComparer : IComparer<StepWorkItem>
@@ -67,10 +79,13 @@ namespace Fbt.View
         int wakeBudget;
         bool stopWorkers;
         ParallelJob currentJob;
-        int currentWorkCount, currentWorkBatch, nextWorkIndex, pendingWorkers, currentMaxRopeSubdivisions;
+        int currentWorkCount, currentWorkBatch, currentMaxRopeSubdivisions;
+        PaddedInt nextWorkIndex;
+        PaddedInt pendingWorkers;
         ExceptionDispatchInfo workerException;
         readonly List<int> fillOrder = new List<int>();
         StepWorkItem[] stepWorkItems = new StepWorkItem[64];
+        PaddedBoundsResult[] stepBoundsResults = new PaddedBoundsResult[64];
         int stepWorkCount;
         readonly List<Effect> splitBoundsEffects = new List<Effect>();
         readonly List<bool> splitBoundsActive = new List<bool>();
@@ -122,12 +137,13 @@ namespace Fbt.View
             bgWorkerCount = 0;
         }
 
-        void RunParallel(ParallelJob job, int count, int batchSize)
+        void RunParallel(ParallelJob job, int count, int batchSize, int maxWorkers = 0)
         {
             if (count <= 0) return;
             EnsureWorkers();
             int jobsNeeded = (count + batchSize - 1) / batchSize;
-            int neededBg = Mathf.Min(bgWorkerCount, jobsNeeded - 1);
+            int bgCap = maxWorkers > 0 ? Mathf.Min(bgWorkerCount, maxWorkers - 1) : bgWorkerCount;
+            int neededBg = Mathf.Min(bgCap, jobsNeeded - 1);
             if (neededBg <= 0)
             {
                 currentJob = job;
@@ -137,9 +153,9 @@ namespace Fbt.View
             currentJob = job;
             currentWorkCount = count;
             currentWorkBatch = batchSize;
-            nextWorkIndex = 0;
+            nextWorkIndex.Value = 0;
             workerException = null;
-            pendingWorkers = neededBg + 1;
+            pendingWorkers.Value = neededBg + 1;
             workersDone.Reset();
             lock (workerLock)
             {
@@ -158,7 +174,7 @@ namespace Fbt.View
             }
             finally
             {
-                if (Interlocked.Decrement(ref pendingWorkers) != 0)
+                if (Interlocked.Decrement(ref pendingWorkers.Value) != 0)
                     workersDone.Wait();
             }
             if (mainEx != null) ExceptionDispatchInfo.Capture(mainEx).Throw();
@@ -189,7 +205,7 @@ namespace Fbt.View
                 }
                 finally
                 {
-                    if (Interlocked.Decrement(ref pendingWorkers) == 0)
+                    if (Interlocked.Decrement(ref pendingWorkers.Value) == 0)
                         workersDone.Set();
                 }
             }
@@ -202,7 +218,7 @@ namespace Fbt.View
             var job = currentJob;
             while (true)
             {
-                int start = Interlocked.Add(ref nextWorkIndex, batch) - batch;
+                int start = Interlocked.Add(ref nextWorkIndex.Value, batch) - batch;
                 if (start >= count) break;
                 int end = start + batch;
                 if (end > count) end = count;
@@ -271,7 +287,8 @@ namespace Fbt.View
                 var slot = mdxFillSlots[node.MdxSlot];
                 slot.Worker = (byte)workerId;
                 slot.Draws.Clear();
-                node.Mdx.Fill(in currentView, node.Alpha, ref wf.Wc3Vertices.Items, ref wf.Wc3Vertices.Count, slot.Draws, indexedQuads: true);
+                node.Mdx.Fill(in currentView, node.Alpha, ref wf.Wc3Vertices.Items, ref wf.Wc3Vertices.Count, slot.Draws,
+                    indexedQuads: true, indexedGeosets: true, skipUnshadedNormals: true);
                 return;
             }
             var s = node.System;
@@ -358,7 +375,11 @@ namespace Fbt.View
         void AddStepWork(in StepWorkItem item)
         {
             if (stepWorkCount == stepWorkItems.Length)
-                Array.Resize(ref stepWorkItems, stepWorkItems.Length == 0 ? 64 : stepWorkItems.Length * 2);
+            {
+                int newCap = stepWorkItems.Length == 0 ? 64 : stepWorkItems.Length * 2;
+                Array.Resize(ref stepWorkItems, newCap);
+                Array.Resize(ref stepBoundsResults, newCap);
+            }
             stepWorkItems[stepWorkCount++] = item;
         }
 
@@ -374,7 +395,7 @@ namespace Fbt.View
                 var pe = parallelStep[i];
                 if (pe.Mdx != null)
                 {
-                    int weight = pe.Mdx.LiveParticleCount + pe.Mdx.Definition.GeosetCount * 8;
+                    int weight = pe.Mdx.LiveParticleCount + Math.Max(pe.Mdx.Definition.TotalGeosetVertices >> 3, pe.Mdx.Definition.GeosetCount * 8);
                     parallelParticles += weight;
                     parallelNodes++;
                     AddStepWork(new StepWorkItem { Effect = pe, Weight = weight + 1, SplitEffectIndex = -1 });
@@ -419,10 +440,18 @@ namespace Fbt.View
             }
             try
             {
-                if ((stepWorkCount >= 2 && (parallelParticles >= 96 || parallelNodes >= 16)) || stepWorkCount >= 4)
+                if (splitBoundsEffects.Count > 0)
+                {
+                    for (int i = 0; i < stepWorkCount; i++)
+                        stepBoundsResults[i].HasBounds = 0;
+                }
+                bool useParallel = MaxWorkerSlots > 1 && stepWorkCount >= 2
+                    && (parallelParticles >= 192 || parallelNodes >= 24 || (stepWorkCount >= 8 && parallelParticles >= 96));
+                if (useParallel)
                 {
                     Array.Sort(stepWorkItems, 0, stepWorkCount, StepWorkWeightDescComparer.Instance);
-                    RunParallel(ParallelJob.Step, stepWorkCount, 1);
+                    int maxWorkers = Mathf.Clamp(Mathf.Max(parallelParticles / 128, parallelNodes / 16) + 1, 2, MaxWorkerSlots);
+                    RunParallel(ParallelJob.Step, stepWorkCount, 1, maxWorkers);
                 }
                 else
                 {
@@ -433,6 +462,7 @@ namespace Fbt.View
                     for (int i = 0; i < splitBoundsEffects.Count; i++)
                     {
                         var ef = splitBoundsEffects[i];
+                        ef.System.EndParallelChildStep();
                         bool active = !ef.System.IsFinished && !ef.Hidden && !ef.System.Definition.IsScreenSpaceEffect;
                         splitBoundsActive.Add(active);
                         if (!active)
@@ -454,25 +484,28 @@ namespace Fbt.View
                     for (int i = 0; i < stepWorkCount; i++)
                     {
                         ref readonly var item = ref stepWorkItems[i];
-                        if (item.Child == null || item.SplitEffectIndex < 0 || !item.HasBounds) continue;
+                        ref readonly var br = ref stepBoundsResults[i];
+                        if (item.Child == null || item.SplitEffectIndex < 0 || br.HasBounds == 0) continue;
                         if (!splitBoundsActive[item.SplitEffectIndex]) continue;
                         var ef = splitBoundsEffects[item.SplitEffectIndex];
                         if (!ef.HasBounds)
                         {
-                            ef.BoundsMin = item.BoundsMin;
-                            ef.BoundsMax = item.BoundsMax;
+                            ef.BoundsMin = br.BoundsMin;
+                            ef.BoundsMax = br.BoundsMax;
                             ef.HasBounds = true;
                         }
                         else
                         {
-                            ef.BoundsMin = Num.Vector3.Min(ef.BoundsMin, item.BoundsMin);
-                            ef.BoundsMax = Num.Vector3.Max(ef.BoundsMax, item.BoundsMax);
+                            ef.BoundsMin = Num.Vector3.Min(ef.BoundsMin, br.BoundsMin);
+                            ef.BoundsMax = Num.Vector3.Max(ef.BoundsMax, br.BoundsMax);
                         }
                     }
                 }
             }
             finally
             {
+                for (int i = 0; i < splitBoundsEffects.Count; i++)
+                    splitBoundsEffects[i].System.EndParallelChildStep();
                 if (stepWorkCount > 0) Array.Clear(stepWorkItems, 0, stepWorkCount);
                 stepWorkCount = 0;
             }
@@ -480,7 +513,7 @@ namespace Fbt.View
 
         void StepParallelAt(int index)
         {
-            ref var item = ref stepWorkItems[index];
+            ref readonly var item = ref stepWorkItems[index];
             if (item.Child != null)
             {
                 item.Child.StepAsChild(item.ChildDt);
@@ -492,9 +525,10 @@ namespace Fbt.View
                     ExpandBounds(item.Child, ref minX, ref minY, ref minZ, ref maxX, ref maxY, ref maxZ, ref any);
                     if (any)
                     {
-                        item.BoundsMin = new Num.Vector3(minX, minY, minZ);
-                        item.BoundsMax = new Num.Vector3(maxX, maxY, maxZ);
-                        item.HasBounds = true;
+                        ref var br = ref stepBoundsResults[index];
+                        br.BoundsMin = new Num.Vector3(minX, minY, minZ);
+                        br.BoundsMax = new Num.Vector3(maxX, maxY, maxZ);
+                        br.HasBounds = 1;
                     }
                 }
                 return;

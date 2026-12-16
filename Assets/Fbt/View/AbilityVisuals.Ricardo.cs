@@ -252,7 +252,7 @@ namespace Fbt.View
                     $"По отмеченным целям способности наносят дополнительно {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(RicardoTalents.VengeanceMarkedDamagePct, "0")}%")} урона {DescriptionBlocks.Muted("(итого +30%)")} и накладывают {DescriptionBlocks.Accent($"×{RicardoTalents.VengeanceMarkedBleedMultiplier}")} зарядов кровотечения.");
             if (RicardoTalents.HasBrushItOff(u))
                 desc.Talent("yellow", "BRUSH IT OFF",
-                    $"Постоянно восстанавливает {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(RicardoTalents.BrushItOffRegenPctPerSec, "0.#")}%")} макс. здоровья в секунду.");
+                    $"Постоянно восстанавливает {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(RicardoTalents.BrushItOffRegenPctPerSec, "0.##")}%")} макс. здоровья в секунду.");
             if (RicardoTalents.HasStrictRules(u))
                 desc.TalentPoints("yellow", "STRICT RULES · ЗАКОН СРЕДНЕГО", "Hud/ricardo_strict_face",
                     $"В начале раунда (закуп и первые {DescriptionBlocks.Val(DescriptionBlocks.Sec(RicardoTalents.StrictRulePickWindow, "0"))}) позволяет выбрать 1 из {DescriptionBlocks.Val($"{RicardoTalents.RuleCount} запретов")} и тайный момент его включения ({DescriptionBlocks.Val($"{RicardoTalents.StrictRuleMinActivationSeconds}–{RicardoTalents.StrictRuleMaxActivationSeconds}\u00A0с")}, действует {DescriptionBlocks.Val(DescriptionBlocks.Sec(RicardoTalents.StrictRuleActiveDuration, "0"))}; каждое нарушение сокращает оставшееся время на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(RicardoTalents.StrictRuleViolationDurationPenalty, "0"))}).",
@@ -400,7 +400,6 @@ namespace Fbt.View
                 .Stat("Урон по площади", $"{DescriptionBlocks.Damage(RicStrDmg(u, r.SplashDamageMultiplier), RicStrFormula(r.SplashDamageMultiplier), isPure: false)} · оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(r.SplashStun, "0.##"))} · кровотечение {DescriptionBlocks.Val(splashBleed.ToString())} {DescriptionBlocks.Muted($"· круг радиусом {DescriptionBlocks.Num(r.SplashRadius, "0")}")}")
                 .Stat("Усиление (D)", $"по цели {DescriptionBlocks.Damage(RicStrDmg(u, empPrimary), RicStrFormula(empPrimary), isPure: false)} и оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(empStun, "0.##"))} · по площади {DescriptionBlocks.Damage(RicStrDmg(u, empSplash), RicStrFormula(empSplash), isPure: false)}")
                 .Stat("Захват и полёт", $"рывок {DescriptionBlocks.Val(DescriptionBlocks.Num(r.DashDistance, "0"))} {DescriptionBlocks.Muted($"(радиус захвата {DescriptionBlocks.Num(r.CatchRadius, "0")})")} · полёт {DescriptionBlocks.Val(DescriptionBlocks.Sec(r.CarryDuration, "0.##"))} · смещение падения до {DescriptionBlocks.Val(DescriptionBlocks.Num(r.ThrowRange, "0"))}")
-                .Note($"При промахе перезарядка сокращается до {DescriptionBlocks.Guard(DescriptionBlocks.Sec(r.MissCooldown, "0.#"))}.")
                 .ToString();
         }
 

@@ -75,16 +75,24 @@ namespace Fbt.View
 
         void LateUpdate()
         {
-            StepVespaComboPoses();
-            StepLiShuwenTPoses();
-            StepDecapitations();
-            StepBisections();
-            StepBrunoArrivederciShatters();
-            StepVespaMangRings();
-            StepVespaShinAuras();
-            StepBillyBulletTrails(wasWorldPaused);
-            for (int i = 0; i < entries.Count; i++)
-                entries[i].LoadoutView?.OnLateUpdate(this, entries[i], i);
+            int perfTok = PerfSpikeTracker.BeginScope(PerfScope.Units);
+            try
+            {
+                StepVespaComboPoses();
+                StepLiShuwenTPoses();
+                StepDecapitations();
+                StepBisections();
+                StepBrunoArrivederciShatters();
+                StepVespaMangRings();
+                StepVespaShinAuras();
+                StepBillyBulletTrails(wasWorldPaused);
+                for (int i = 0; i < entries.Count; i++)
+                    entries[i].LoadoutView?.OnLateUpdate(this, entries[i], i);
+            }
+            finally
+            {
+                PerfSpikeTracker.EndScope(PerfScope.Units, perfTok);
+            }
         }
 
         internal static string ResolveIdleClip(Simulation world, Unit unit, Animation anim) =>
@@ -186,8 +194,11 @@ namespace Fbt.View
             return source;
         }
 
-        internal static AudioSource AddAudioSource(GameObject host, bool spatial, float minDist = 12f, float maxDist = 95f, int priority = 64) =>
-            ConfigureAudioSource(host.AddComponent<AudioSource>(), spatial, minDist, maxDist, priority);
+        internal static AudioSource AddAudioSource(GameObject host, bool spatial, float minDist = 12f, float maxDist = 95f, int priority = 64)
+        {
+            audioSourceMutationVersion++;
+            return ConfigureAudioSource(host.AddComponent<AudioSource>(), spatial, minDist, maxDist, priority);
+        }
 
         static IUnitLoadoutView CreateLoadoutView(string loadout) => loadout switch
         {
@@ -255,8 +266,25 @@ namespace Fbt.View
             public bool Seen;
         }
 
+        sealed class CachedMuffleEntry
+        {
+            public readonly List<AudioSource> Sources = new List<AudioSource>(8);
+            public AudioLowPassFilter RootLowPass;
+            public bool HasRootAudio;
+            public int LastChildCount = -1;
+            public int LastRefreshFrame = -1000;
+            public int LastAudioMutationVersion = -1;
+            public AudioSource LastAudio;
+            public AudioSource LastVoiceAudio;
+            public AudioSource LastStrashilkaWaitAudio;
+            public AudioSource LastComboMusic;
+        }
+
+        const int MuffleCacheRefreshIntervalFrames = 30;
+        static int audioSourceMutationVersion;
         readonly Dictionary<AudioSource, MuffledAudioState> muffledAudioSources = new Dictionary<AudioSource, MuffledAudioState>(32);
-        readonly List<AudioSource> muffleAudioScratch = new List<AudioSource>(16);
+        readonly Dictionary<Transform, CachedMuffleEntry> muffleEntryCache = new Dictionary<Transform, CachedMuffleEntry>(32);
+        readonly List<Transform> muffleCacheStale = new List<Transform>(16);
         readonly List<AudioSource> muffleAudioStale = new List<AudioSource>(16);
         readonly List<AudioLowPassFilter> envRootLowPasses = new List<AudioLowPassFilter>(16);
 
@@ -361,6 +389,8 @@ namespace Fbt.View
                 muffledAudioSources[key] = st;
             }
 
+            int frame = Time.frameCount;
+            int mutVer = audioSourceMutationVersion;
             for (int i = 0; i < entries.Count; i++)
             {
                 var e = entries[i];
@@ -368,31 +398,79 @@ namespace Fbt.View
                 float unitScale = e.CurrentUnit != null ? e.CurrentUnit.TimeScale : 1f;
                 ViewClock.ApplyBulletTimeAudio(e.Audio, e.StrashilkaWaitAudio, e.AudioLowPass, unitScale);
 
-                muffleAudioScratch.Clear();
-                e.Transform.GetComponentsInChildren(true, muffleAudioScratch);
-                bool hasRootAudio = false;
-                for (int s = 0; s < muffleAudioScratch.Count; s++)
+                var tr = e.Transform;
+                bool firstSeen = !muffleEntryCache.TryGetValue(tr, out var cached);
+                if (firstSeen)
                 {
-                    var src = muffleAudioScratch[s];
+                    cached = new CachedMuffleEntry();
+                    muffleEntryCache[tr] = cached;
+                }
+
+                int childCount = tr.childCount;
+                bool needsRefresh = firstSeen
+                    || cached.LastChildCount != childCount
+                    || cached.LastAudioMutationVersion != mutVer
+                    || (frame - cached.LastRefreshFrame) >= MuffleCacheRefreshIntervalFrames
+                    || cached.LastAudio != e.Audio
+                    || cached.LastVoiceAudio != e.VoiceAudio
+                    || cached.LastStrashilkaWaitAudio != e.StrashilkaWaitAudio
+                    || cached.LastComboMusic != e.ComboMusic;
+
+                if (needsRefresh)
+                {
+                    cached.Sources.Clear();
+                    tr.GetComponentsInChildren(true, cached.Sources);
+                    bool hasRoot = false;
+                    var rootGo = tr.gameObject;
+                    for (int s = 0; s < cached.Sources.Count; s++)
+                    {
+                        var src = cached.Sources[s];
+                        if (src != null && src.gameObject == rootGo)
+                        {
+                            hasRoot = true;
+                            break;
+                        }
+                    }
+                    cached.HasRootAudio = hasRoot;
+                    cached.LastChildCount = childCount;
+                    cached.LastRefreshFrame = firstSeen ? frame - (i % MuffleCacheRefreshIntervalFrames) : frame;
+                    cached.LastAudioMutationVersion = mutVer;
+                    cached.LastAudio = e.Audio;
+                    cached.LastVoiceAudio = e.VoiceAudio;
+                    cached.LastStrashilkaWaitAudio = e.StrashilkaWaitAudio;
+                    cached.LastComboMusic = e.ComboMusic;
+                }
+
+                var sources = cached.Sources;
+                for (int s = 0; s < sources.Count; s++)
+                {
+                    var src = sources[s];
                     if (src == null) continue;
-                    if (src.gameObject == e.Transform.gameObject) hasRootAudio = true;
                     float factor = src == e.ComboMusic ? musicScale : sfxScale;
                     ApplyMuffleToSource(src, factor);
                 }
 
-                if (hasRootAudio)
+                if (cached.HasRootAudio)
                 {
-                    var rootLp = e.Transform.GetComponent<AudioLowPassFilter>();
+                    var rootLp = cached.RootLowPass;
                     if (rootLp == null)
                     {
-                        rootLp = e.Transform.gameObject.AddComponent<AudioLowPassFilter>();
-                        rootLp.lowpassResonanceQ = 1.15f;
+                        rootLp = tr.GetComponent<AudioLowPassFilter>();
+                        if (rootLp == null)
+                        {
+                            rootLp = tr.gameObject.AddComponent<AudioLowPassFilter>();
+                            rootLp.lowpassResonanceQ = 1.15f;
+                        }
+                        cached.RootLowPass = rootLp;
                     }
                     if (!envRootLowPasses.Contains(rootLp)) envRootLowPasses.Add(rootLp);
                     if (!rootLp.enabled) rootLp.enabled = true;
                     rootLp.cutoffFrequency = envCutoff;
                 }
             }
+
+            if (muffleEntryCache.Count > entries.Count + 16)
+                PruneMuffleEntryCache();
 
             for (int i = 0; i < lightningPool.Count; i++)
             {
@@ -440,6 +518,17 @@ namespace Fbt.View
             };
         }
 
+        void PruneMuffleEntryCache()
+        {
+            if (muffleEntryCache.Count == 0) return;
+            muffleCacheStale.Clear();
+            foreach (var kv in muffleEntryCache)
+                if (kv.Key == null) muffleCacheStale.Add(kv.Key);
+            for (int i = 0; i < muffleCacheStale.Count; i++)
+                muffleEntryCache.Remove(muffleCacheStale[i]);
+            muffleCacheStale.Clear();
+        }
+
         void RestoreEnvironmentAudioMuffle()
         {
             foreach (var kv in muffledAudioSources)
@@ -449,6 +538,7 @@ namespace Fbt.View
             for (int i = 0; i < envRootLowPasses.Count; i++)
                 if (envRootLowPasses[i] != null) envRootLowPasses[i].enabled = false;
             envRootLowPasses.Clear();
+            PruneMuffleEntryCache();
 
             for (int i = 0; i < lightningPool.Count; i++)
             {

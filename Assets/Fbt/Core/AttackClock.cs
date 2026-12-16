@@ -48,12 +48,33 @@ namespace Fbt.Core
             return scale;
         }
 
+        const byte FlagSlowImmune = 1 << 0;
+        const byte FlagMultiplier = 1 << 1;
+        const byte FlagSlowed = 1 << 2;
+        const byte FlagCaptured = 1 << 3;
+        const byte ValidFlagsMask = FlagSlowImmune | FlagMultiplier | FlagSlowed | FlagCaptured;
+
         internal void Write(BinaryWriter w)
         {
-            w.Write(Id); w.Write(SlowImmune); w.Write(Multiplier);
-            w.Write(SlowOwnerId); w.Write(SlowRemaining); w.Write(SlowFactor);
-            w.Write(capturedBy.Count);
-            foreach (int owner in capturedBy) w.Write(owner);
+            WriteVarUInt(w, (uint)Id);
+            byte flags = 0;
+            if (SlowImmune) flags |= FlagSlowImmune;
+            if (multiplier != 1f) flags |= FlagMultiplier;
+            if (SlowOwnerId >= 0) flags |= FlagSlowed;
+            if (capturedBy.Count > 0) flags |= FlagCaptured;
+            w.Write(flags);
+            if ((flags & FlagMultiplier) != 0) w.Write(multiplier);
+            if ((flags & FlagSlowed) != 0)
+            {
+                w.Write(SlowOwnerId);
+                w.Write(SlowRemaining);
+                w.Write(SlowFactor);
+            }
+            if ((flags & FlagCaptured) != 0)
+            {
+                WriteVarUInt(w, (uint)capturedBy.Count);
+                for (int i = 0; i < capturedBy.Count; i++) w.Write(capturedBy[i]);
+            }
         }
 
         internal static AttackClock Read(BinaryReader r, Simulation sim, int nextId) =>
@@ -61,20 +82,29 @@ namespace Fbt.Core
 
         internal static AttackClock ReadInto(BinaryReader r, Simulation sim, int nextId, AttackClock existing)
         {
-            int id = r.ReadInt32();
-            bool slowImmune = r.ReadBoolean();
-            float mult = r.ReadSingle();
-            int slowOwnerId = r.ReadInt32();
-            float slowRemaining = r.ReadSingle();
-            float slowFactor = r.ReadSingle();
-            if (id <= 0 || id >= nextId || !(mult > 0f) || float.IsInfinity(mult)
-                || !(slowRemaining >= 0f) || float.IsInfinity(slowRemaining)
-                || !(slowFactor > 0f && slowFactor <= 1f)
-                || (slowOwnerId != -1 && !HasAttackClockCaptor(sim.GetUnit(slowOwnerId)))
-                || (slowOwnerId == -1 ? slowRemaining != 0f || slowFactor != 1f : slowRemaining <= 0f))
+            int id = ReadVarInt(r, "Bad attack clock id.");
+            byte flags = r.ReadByte();
+            if ((flags & ~ValidFlagsMask) != 0) throw new InvalidDataException("Bad attack clock flags.");
+            bool slowImmune = (flags & FlagSlowImmune) != 0;
+            float mult = (flags & FlagMultiplier) != 0 ? r.ReadSingle() : 1f;
+            int slowOwnerId = -1;
+            float slowRemaining = 0f;
+            float slowFactor = 1f;
+            if ((flags & FlagSlowed) != 0)
+            {
+                slowOwnerId = r.ReadInt32();
+                slowRemaining = r.ReadSingle();
+                slowFactor = r.ReadSingle();
+                if (slowOwnerId < 0 || !HasAttackClockCaptor(sim.GetUnit(slowOwnerId))
+                    || !(slowRemaining > 0f) || float.IsInfinity(slowRemaining)
+                    || !(slowFactor > 0f && slowFactor <= 1f))
+                    throw new InvalidDataException("Bad attack clock.");
+            }
+            if (id <= 0 || id >= nextId || !(mult > 0f) || float.IsInfinity(mult))
                 throw new InvalidDataException("Bad attack clock.");
-            int count = r.ReadInt32();
-            if (count < 0 || count > sim.Units.Count) throw new InvalidDataException("Bad attack captures.");
+            int count = (flags & FlagCaptured) != 0 ? ReadVarInt(r, "Bad attack captures.") : 0;
+            if (count < 0 || count > sim.Units.Count || ((flags & FlagCaptured) != 0 && count == 0))
+                throw new InvalidDataException("Bad attack captures.");
             var clock = existing ?? new AttackClock(id, slowImmune);
             clock.Id = id;
             clock.SlowImmune = slowImmune;
@@ -91,6 +121,32 @@ namespace Fbt.Core
             }
             if (clock.SlowOwnerId >= 0 && !clock.capturedBy.Contains(clock.SlowOwnerId)) throw new InvalidDataException("Missing attack capture owner.");
             return clock;
+        }
+
+        static void WriteVarUInt(BinaryWriter w, uint value)
+        {
+            while (value >= 0x80u)
+            {
+                w.Write((byte)(value | 0x80u));
+                value >>= 7;
+            }
+            w.Write((byte)value);
+        }
+
+        static int ReadVarInt(BinaryReader r, string errMsg)
+        {
+            uint result = 0;
+            int shift = 0;
+            while (true)
+            {
+                if (shift >= 35) throw new InvalidDataException(errMsg);
+                byte b = r.ReadByte();
+                if (shift == 28 && (b & 0xF8) != 0) throw new InvalidDataException(errMsg);
+                result |= (uint)(b & 0x7F) << shift;
+                if ((b & 0x80) == 0) break;
+                shift += 7;
+            }
+            return (int)result;
         }
 
         static bool HasAttackClockCaptor(Unit unit)

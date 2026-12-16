@@ -461,6 +461,7 @@ namespace Fbt.View.Tests
             Assert.AreEqual(MapWorld.DuelZone, HudMinimap.ResolveZoneForPoint(new UnityEngine.Vector2(0f, 10880f), extraBounds, false, true));
             Assert.AreEqual("duel_arena", HudMinimap.ResolveZoneForPoint(new UnityEngine.Vector2(0f, 10880f), extraBounds, true, true));
             Assert.AreEqual(MapWorld.SnowZone, HudMinimap.ResolveZoneForPoint(new UnityEngine.Vector2(-5888f, -5120f), extraBounds, false, true));
+            Assert.AreEqual(MapWorld.SnowZone, HudMinimap.ResolveZoneForPoint(new UnityEngine.Vector2(-14080f, -5120f), extraBounds, false, true));
             Assert.AreEqual("ubw", HudMinimap.ResolveZoneForPoint(new UnityEngine.Vector2(5888f, -4736f), extraBounds, false, true));
             Assert.AreEqual("aotk", HudMinimap.ResolveZoneForPoint(new UnityEngine.Vector2(288f, -4480f), extraBounds, false, true));
         }

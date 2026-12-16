@@ -179,7 +179,7 @@
 			"finish_hold"				"0.55"
 			"shot_range"				"25000"
 			"shot_width"				"72"
-			"shot_speed"				"16000"
+			"shot_speed"				"24000"
 			"agi_mult"					"3.40"
 			"close_range_dist"			"600"
 			"full_range_dist"			"1800"

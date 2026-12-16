@@ -7,7 +7,11 @@ namespace Fbt.Core
     public sealed partial class MapNavGrid
     {
         internal const int StaticPropMaskWords = (MaxProps + 63) / 64;
+        const int MaxPooledOverlays = 4;
 
+        readonly object overlayPoolLock = new object();
+        Stack<MapNavGrid> dynamicOverlayPool;
+        byte[] overlaySourceFlagsRef;
         MapNavGrid overlaySource;
         List<int> dirtyWalkCells;
         List<int> dirtyStepCells;
@@ -18,6 +22,104 @@ namespace Fbt.Core
 
         internal MapNavGrid BaseGrid => overlaySource ?? this;
 
+        internal int PooledDynamicOverlayCount
+        {
+            get
+            {
+                var src = BaseGrid;
+                lock (src.overlayPoolLock)
+                    return src.dynamicOverlayPool?.Count ?? 0;
+            }
+        }
+
+        /// <summary>
+        /// Pre-allocates up to <paramref name="count"/> reusable dynamic prop nav overlays (and builds the
+        /// static prop spatial grid) on the immutable base grid so mid-combat prop destruction avoids LOH spikes.
+        /// </summary>
+        public void PrewarmDynamicOverlay(int count = 1)
+        {
+            var src = BaseGrid;
+            if (!src.IsLoaded || count <= 0) return;
+            src.EnsurePropSpatialGrid();
+
+            int target = Math.Min(count, MaxPooledOverlays);
+            int need;
+            lock (src.overlayPoolLock)
+            {
+                if (src.dynamicOverlayPool != null)
+                {
+                    while (src.dynamicOverlayPool.Count > 0
+                        && !ReferenceEquals(src.dynamicOverlayPool.Peek().overlaySourceFlagsRef, src.flags))
+                        src.dynamicOverlayPool.Pop();
+                }
+                int existing = src.dynamicOverlayPool?.Count ?? 0;
+                need = target - existing;
+            }
+            if (need <= 0) return;
+
+            for (int i = 0; i < need; i++)
+            {
+                var overlay = src.CreateDynamicOverlay();
+                lock (src.overlayPoolLock)
+                {
+                    src.dynamicOverlayPool ??= new Stack<MapNavGrid>(MaxPooledOverlays);
+                    if (src.dynamicOverlayPool.Count >= MaxPooledOverlays) break;
+                    src.dynamicOverlayPool.Push(overlay);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Rents a clean dynamic prop nav overlay from the base grid's thread-safe pool, falling back to
+        /// <see cref="CreateDynamicOverlay"/> when the pool is empty.
+        /// </summary>
+        public MapNavGrid RentDynamicOverlay()
+        {
+            var src = BaseGrid;
+            MapNavGrid overlay = null;
+            lock (src.overlayPoolLock)
+            {
+                if (src.dynamicOverlayPool != null)
+                {
+                    while (src.dynamicOverlayPool.Count > 0)
+                    {
+                        var cand = src.dynamicOverlayPool.Pop();
+                        if (ReferenceEquals(cand.overlaySourceFlagsRef, src.flags))
+                        {
+                            overlay = cand;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (overlay != null)
+            {
+                overlay.props = src.props;
+                overlay.propSpatialGrid = src.EnsurePropSpatialGrid();
+                return overlay;
+            }
+            return src.CreateDynamicOverlay();
+        }
+
+        /// <summary>
+        /// Resets any mutated cells on <paramref name="overlay"/> and returns it to the base grid's reusable pool.
+        /// </summary>
+        public void ReturnDynamicOverlay(MapNavGrid overlay)
+        {
+            if (overlay == null) return;
+            var src = BaseGrid;
+            if (!ReferenceEquals(overlay.overlaySource, src) || !ReferenceEquals(overlay.overlaySourceFlagsRef, src.flags))
+                return;
+            overlay.ResetDynamicOverlay();
+            lock (src.overlayPoolLock)
+            {
+                src.dynamicOverlayPool ??= new Stack<MapNavGrid>(MaxPooledOverlays);
+                if (src.dynamicOverlayPool.Count >= MaxPooledOverlays || src.dynamicOverlayPool.Contains(overlay))
+                    return;
+                src.dynamicOverlayPool.Push(overlay);
+            }
+        }
+
         /// <summary>
         /// Creates a lightweight per-simulation mutable overlay sharing immutable height/dash/prop/jump arrays
         /// from this grid while cloning only walkability and step caches for displaced static map props.
@@ -25,6 +127,7 @@ namespace Fbt.Core
         internal MapNavGrid CreateDynamicOverlay()
         {
             var src = BaseGrid;
+            var spatial = src.EnsurePropSpatialGrid();
             var clone = new MapNavGrid
             {
                 IsLoaded = src.IsLoaded,
@@ -46,10 +149,12 @@ namespace Fbt.Core
                 allWalkBounds = src.allWalkBounds,
                 compBounds = src.compBounds,
                 props = src.props,
+                propSpatialGrid = spatial,
                 dashZones = src.dashZones,
                 dashStepMask = src.dashStepMask,
                 jumpObstacleTops = src.jumpObstacleTops,
                 overlaySource = src,
+                overlaySourceFlagsRef = src.flags,
                 dirtyWalkCells = new List<int>(64),
                 dirtyStepCells = new List<int>(128),
                 unblockedScratch = new List<int>(32),
@@ -180,7 +285,7 @@ namespace Fbt.Core
         {
             var pt = CellCenter(col, row);
             float maxDelta = Cell * 1.6f;
-            for (int i = 0; i < props.Length; i++)
+            foreach (int i in QueryPropsInRadius(pt, maxDelta))
             {
                 if (i == excludePropId || IsPropDisplaced(displacedPropMask, i)) continue;
                 var other = props[i];
@@ -199,7 +304,7 @@ namespace Fbt.Core
         {
             var pt = CellCenter(col, row);
             float pad = Cell * 0.5f;
-            for (int i = 0; i < props.Length; i++)
+            foreach (int i in QueryPropsInRadius(pt, pad))
             {
                 if (i == excludePropId || IsPropDisplaced(displacedPropMask, i)) continue;
                 var other = props[i];

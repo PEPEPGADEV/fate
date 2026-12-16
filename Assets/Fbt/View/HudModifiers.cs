@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using Fbt.Core;
 using UnityEngine;
 
@@ -39,15 +40,21 @@ namespace Fbt.View
         static readonly string[] LvlBadges = { "ЩИТ", "LVL 1", "LVL 2", "LVL 3", "LVL 4", "LVL 5", "LVL 6" };
         static readonly string RoundStartHasteBadge = $"+{Mathf.RoundToInt(RoundState.RoundStartMoveSpeedBonus)}";
         static readonly string[] PlusBadges = BuildPlusBadges(256);
+        static readonly string[] PlusPctBadges = BuildPlusPctBadges(201);
         static readonly string[] MinusPctBadges = BuildMinusPctBadges(101);
         static readonly string[] TimesBadges = BuildTimesBadges(64);
+        static readonly string[] InfTimesBadges = BuildInfTimesBadges(16);
         static readonly string[] MinusBadges = BuildMinusBadges(256);
-        static readonly string[] IntBadges = BuildIntBadges(256);
+        static readonly string[] IntBadges = BuildIntBadges(1024);
         static readonly string[] TenthsBadges = BuildTenthsBadges(201);
+        static readonly string[] TenthsSecBadges = BuildTenthsSecBadges(201);
         static readonly string[] ReverbDebuffKeys = BuildIndexedKeys("vespa-reverb-debuff-", 0, 16);
         static readonly string[] ContractKeys = BuildIndexedKeys("contract-", 0, 32);
         static readonly string[,] StackRatioBadges = BuildStackRatioBadges(11, 11);
         static readonly string[] ReactionKeys = BuildReactionKeys();
+        static readonly Dictionary<int, string> LargeIntBadges = new Dictionary<int, string>(64);
+        static readonly Dictionary<int, string> MinusOneDecimalPctCache = new Dictionary<int, string>(32);
+        static readonly Dictionary<int, string> TimesRateCache = new Dictionary<int, string>(16);
         static readonly Dictionary<int, string> SlashSlowKeys = new Dictionary<int, string>(16);
         static readonly Dictionary<(int, int), string> MarkKeys = new Dictionary<(int, int), string>(32);
         static readonly Dictionary<string, string> MarkTitles = new Dictionary<string, string>(16);
@@ -66,6 +73,13 @@ namespace Fbt.View
             return arr;
         }
 
+        static string[] BuildPlusPctBadges(int count)
+        {
+            var arr = new string[count];
+            for (int i = 0; i < count; i++) arr[i] = "+" + i + "%";
+            return arr;
+        }
+
         static string[] BuildMinusPctBadges(int count)
         {
             var arr = new string[count];
@@ -77,6 +91,13 @@ namespace Fbt.View
         {
             var arr = new string[count];
             for (int i = 0; i < count; i++) arr[i] = "×" + i;
+            return arr;
+        }
+
+        static string[] BuildInfTimesBadges(int count)
+        {
+            var arr = new string[count];
+            for (int i = 0; i < count; i++) arr[i] = i <= 1 ? "∞" : "∞×" + i;
             return arr;
         }
 
@@ -98,6 +119,13 @@ namespace Fbt.View
         {
             var arr = new string[count];
             for (int i = 0; i < count; i++) arr[i] = (i * 0.1f).ToString("0.0");
+            return arr;
+        }
+
+        static string[] BuildTenthsSecBadges(int count)
+        {
+            var arr = new string[count];
+            for (int i = 0; i < count; i++) arr[i] = (i * 0.1f).ToString("0.0") + "с";
             return arr;
         }
 
@@ -133,22 +161,57 @@ namespace Fbt.View
         static string FormatPlus(int val) =>
             (uint)val < (uint)PlusBadges.Length ? PlusBadges[val] : $"+{val}";
 
+        static string FormatPlusPct(int pct) =>
+            (uint)pct < (uint)PlusPctBadges.Length ? PlusPctBadges[pct] : $"+{pct}%";
+
         static string FormatMinusPct(int pct) =>
             (uint)pct < (uint)MinusPctBadges.Length ? MinusPctBadges[pct] : $"-{pct}%";
+
+        static string FormatMinusOneDecimalPct(float pct)
+        {
+            int tenths = Mathf.Max(0, Mathf.RoundToInt(pct * 10f));
+            if (tenths % 10 == 0) return FormatMinusPct(tenths / 10);
+            if (MinusOneDecimalPctCache.TryGetValue(tenths, out var s)) return s;
+            if (MinusOneDecimalPctCache.Count >= 128) MinusOneDecimalPctCache.Clear();
+            return MinusOneDecimalPctCache[tenths] = "-" + (tenths * 0.1f).ToString("0.#", CultureInfo.InvariantCulture) + "%";
+        }
 
         static string FormatTimes(int count) =>
             (uint)count < (uint)TimesBadges.Length ? TimesBadges[count] : $"×{count}";
 
+        static string FormatInfTimes(int count) =>
+            count <= 1 ? "∞" : (uint)count < (uint)InfTimesBadges.Length ? InfTimesBadges[count] : $"∞×{count}";
+
+        static string FormatTimesRate(float rate)
+        {
+            if (rate == Mathf.Floor(rate)) return FormatTimes((int)rate);
+            int hundredths = Mathf.RoundToInt(rate * 100f);
+            if (TimesRateCache.TryGetValue(hundredths, out var s)) return s;
+            if (TimesRateCache.Count >= 64) TimesRateCache.Clear();
+            return TimesRateCache[hundredths] = "×" + (hundredths * 0.01f).ToString("0.##", CultureInfo.InvariantCulture);
+        }
+
         static string FormatMinus(int val) =>
             (uint)val < (uint)MinusBadges.Length ? MinusBadges[val] : $"-{val}";
 
-        static string FormatInt(int val) =>
-            (uint)val < (uint)IntBadges.Length ? IntBadges[val] : val.ToString();
+        static string FormatInt(int val)
+        {
+            if ((uint)val < (uint)IntBadges.Length) return IntBadges[val];
+            if (LargeIntBadges.TryGetValue(val, out var s)) return s;
+            if (LargeIntBadges.Count >= 256) LargeIntBadges.Clear();
+            return LargeIntBadges[val] = val.ToString();
+        }
 
         static string FormatTenths(float seconds)
         {
             int t = Mathf.RoundToInt(seconds * 10f);
             return (uint)t < (uint)TenthsBadges.Length ? TenthsBadges[t] : $"{seconds:0.0}";
+        }
+
+        static string FormatTenthsSec(float seconds)
+        {
+            int t = Mathf.Max(0, Mathf.RoundToInt(seconds * 10f));
+            return (uint)t < (uint)TenthsSecBadges.Length ? TenthsSecBadges[t] : $"{seconds:0.0}с";
         }
 
         static string FormatReverbDebuffKey(int idx) =>
@@ -405,7 +468,7 @@ namespace Fbt.View
                             Kind = HudBuffKind.Buff,
                             Icon = AbilityVisual.IlyaFIcon,
                             Glyph = AbilityVisual.IlyaFIcon == null ? (hasLvl ? "LVL+1" : "БЛАГ") : null,
-                            Badge = hasLvl ? "LVL +1" : $"+{bless.DamagePct:0}%",
+                            Badge = hasLvl ? "LVL +1" : FormatPlusPct(Mathf.RoundToInt(bless.DamagePct)),
                             Remaining = bless.Remaining,
                             Fraction = bless.TotalDuration > 0f ? Mathf.Clamp01(bless.Remaining / bless.TotalDuration) : -1f,
                             Title = "Благословение Иллии",
@@ -662,7 +725,7 @@ namespace Fbt.View
                             Kind = HudBuffKind.Buff,
                             Icon = icon,
                             Glyph = icon == null ? "МЕТКА" : null,
-                            Badge = $"+{Mathf.RoundToInt(kaleidoscope.DamageAmpPercent)}%",
+                            Badge = FormatPlusPct(Mathf.RoundToInt(kaleidoscope.DamageAmpPercent)),
                             Remaining = kaleidoscope.Remaining,
                             Fraction = kaleidoscope.TotalDuration > 0f ? Mathf.Clamp01(kaleidoscope.Remaining / kaleidoscope.TotalDuration) : -1f,
                             Title = ItemVisual.TitleOf(ItemId.Kaleidoscope),

@@ -10,8 +10,8 @@ namespace Fbt.Core
     /// from the map (untargetable, invulnerable, no collision), and unleashes 7 rapid shadow-electric strikes across a
     /// 350 u AoE around his cast spot, culminating in a converging cross-cut finisher before Hei reappears.
     /// With red talent <see cref="HeiTalents.ContractorJudgment"/>:
-    /// - Non-targeted AoE R has 23 s CD, casts in 0.8 s with anti-stun, runs 30% faster, and scatters 6 linked electric daggers.
-    /// - Targeted R is castable while airborne in <see cref="HeiW"/> (target-only in the air).
+    /// - R becomes unit-targeted (enemy or self on ground; enemy-only while airborne in <see cref="HeiW"/>).
+    /// - Self-targeted R acts as the AoE form: 23 s CD, casts in 0.8 s with anti-stun, runs 30% faster, and scatters 6 linked electric daggers.
     /// - Targeted R on an enemy scales with 0–5 lightning conditions (low HP, isolated, unseen at cast start, night,
     ///   previously targeted by R this round): 0 = finisher only; 1 = 7 strikes + finisher; 2 = 7 strikes become pure
     ///   damage delivered with the finisher in one impact; 3 = scatters 6 daggers around target; 4 = unlimited cast range;
@@ -132,16 +132,15 @@ namespace Fbt.Core
                 return 0f;
             return TargetCastRange + stacks * HeiTalents.RedRRangePerLightning;
         }
-        public override float OptionalUnitTargetRangeFor(Unit caster) => 0f;
         public override float AreaHint => Radius;
-        public override float AreaHintFor(Unit caster) => CanCastRFromW(caster) ? 0f : Radius;
+        public override float AreaHintFor(Unit caster) => HeiTalents.HasContractorJudgment(caster) ? 0f : Radius;
         public override bool CenterRangeOnOwnerHero => true;
         public override bool CanBypassCooldown(Unit caster) => ShadowActive;
         public override bool AimOnHudClick => false;
         public override bool AimOnHudClickFor(Unit caster) => !ShadowActive && HeiTalents.HasContractorJudgment(caster);
         public override bool RequiresUnitTargetFor(Unit caster) =>
-            !Vanished && !ShadowActive && CanCastRFromW(caster);
-        public override bool AllowsOptionalUnitTarget(Unit caster) =>
+            !Vanished && !ShadowActive && HeiTalents.HasContractorJudgment(caster);
+        public override bool AllowsSelfTarget(Unit caster) =>
             !Vanished && !ShadowActive && HeiTalents.HasContractorJudgment(caster) && !CanCastRFromW(caster);
 
         internal override bool AffectsUnitHeight => true;
@@ -256,9 +255,13 @@ namespace Fbt.Core
         {
             if (ShadowActive)
                 return true;
-            if (target.Unit == null || target.Unit == caster)
+            if (!HeiTalents.HasContractorJudgment(caster))
+                return target.Unit == null || target.Unit == caster;
+            if (target.Unit == null)
+                return false;
+            if (target.Unit == caster)
                 return !CanCastRFromW(caster);
-            return HeiTalents.HasContractorJudgment(caster) && IsValidStormLockTarget(sim, caster, target.Unit);
+            return IsValidStormLockTarget(sim, caster, target.Unit);
         }
 
         protected internal override bool CanCompleteCast(Simulation sim, Unit caster, CastTarget target)

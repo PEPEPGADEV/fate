@@ -945,7 +945,8 @@ namespace Fbt.View
             if (wave != null) { wave.Scale = 0.80f; wave.SetSequence(0); }
 
             var ringPos = pos + Vector3.up * (85f * wc3Meters);
-            var ring = SpawnTimed(AbilityVisual.HeraclesDashRingEffect, heracles, -1, null, 0.65f, ringPos, rot * Quaternion.Euler(90f, 0f, 0f));
+            // WC3 e01F (dummy2.mdx Stand - 63, index R2I(90 * 0.69) = 62) pitches Origin Ref 89.57° around -Y (= Unity -90° X).
+            var ring = SpawnTimed(AbilityVisual.HeraclesDashRingEffect, heracles, -1, null, 0.65f, ringPos, rot * Quaternion.Euler(-90f, 0f, 0f));
             if (ring != null) { ring.Scale = 1.15f; ring.SetSequence(0); }
         }
 

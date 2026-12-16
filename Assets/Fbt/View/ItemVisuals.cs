@@ -192,6 +192,7 @@ namespace Fbt.View
             ItemId.DuelTagIn => LoadIcon("Hud/item_duel_tag_in"),
             ItemId.DuelSquashRain => LoadIcon("Hud/duel_squash_rain"),
             ItemId.DuelSquashSquad => LoadIcon("Hud/duel_squash_squad"),
+            ItemId.DuelBigBob => LoadIcon("Hud/duel_big_bob") ?? LoadIcon("Hud/item_squash"),
             ItemId.DuelTomato => LoadIcon("Hud/item_duel_tomato"),
             ItemId.MegaShadowGuard => LoadMegaIcon(ItemId.MegaShadowGuard, ItemId.GuardCharm, ItemId.VanishStep),
             _ => null,
@@ -238,6 +239,7 @@ namespace Fbt.View
             ItemId.DuelTagIn => "Билет врыва на арену",
             ItemId.DuelSquashRain => "Кабачковый дождь",
             ItemId.DuelSquashSquad => "Кабачковая братва",
+            ItemId.DuelBigBob => "Большой Боб",
             ItemId.DuelTomato => "Помидоры с трибуны",
             _ => "Предмет",
         };
@@ -484,7 +486,7 @@ namespace Fbt.View
                     return DescriptionBlocks.Create()
                         .Summary("Устанавливает скрытый от врагов сундук Страшилки, внутри которого спрятан Кабачок. При срабатывании на врагов обрушиваются оглушение с блокировкой печатей, выпрыгивающий прямо из сундука Кабачок и Охотник.")
                         .Stat("Сундук и Охотник", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.StrashilkaRadius, "0"))} · оглушение и блок печатей {DescriptionBlocks.Ctrl($"{DescriptionBlocks.Num(ItemCatalog.StrashilkaMinStunDuration, "0.#")}–{DescriptionBlocks.Sec(ItemCatalog.StrashilkaStunDuration, "0.#")}")} · серия Охотника")
-                        .Stat("Кабачок (LVL 2)", $"прямой удар {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.SquashDirectRadius, "0"))}: {DescriptionBlocks.Damage(ItemCatalog.SquashDirectDamage, null, isPure: false)} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.SquashDirectStunDuration, "0.#"))} в блин {DescriptionBlocks.Muted($"· край {DescriptionBlocks.Num(ItemCatalog.SquashImpactRadius, "0")}:")} {DescriptionBlocks.Damage(ItemCatalog.SquashDamage, null, isPure: false)} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.SquashStunDuration, "0.#"))}")
+                        .Stat("Кабачок", $"прямой удар {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.SquashDirectRadius, "0"))}: {DescriptionBlocks.Damage(ItemCatalog.SquashDirectDamage, null, isPure: false)} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.SquashDirectStunDuration, "0.#"))} в блин {DescriptionBlocks.Muted($"· край {DescriptionBlocks.Num(ItemCatalog.SquashImpactRadius, "0")}:")} {DescriptionBlocks.Damage(ItemCatalog.SquashDamage, null, isPure: false)} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.SquashStunDuration, "0.#"))}")
                         .Stat("Дальность установки", DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.CastRange(id), "0")))
                         .Note("Мега-предмет синтеза Широ (Страшилка + Кабачок) · скрыт от врагов до срабатывания.")
                         .ToString();
@@ -528,6 +530,14 @@ namespace Fbt.View
                         .Summary($"Швыряет сочный спелый помидор с трибуны в выбранную точку арены ({DescriptionBlocks.Val($"{DuelState.TomatoCharges} шт.")}).")
                         .Stat("Эффект", "Чисто визуальный — без урона, без эффектов, не клэшится и не сбивает способности")
                         .Note("Продаётся у свина-торговца («БОЛЬШИЕ ВЫИГРЫШИ») 1 раз за 500 з. · используется во время боя дуэли · исчезает после дуэли.")
+                        .ToString();
+                case ItemId.DuelBigBob:
+                    return DescriptionBlocks.Create()
+                        .Summary("Срабатывает автоматически на старте боя: с потолка падает гигантский кабачок, который не исчезает после прыжка и всю битву преследует прыжками даже невидимого врага.")
+                        .Stat("Прямой удар", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(DuelState.BigBobDirectRadius, "0"))} · {DescriptionBlocks.Damage(DuelState.BigBobDirectDamage, null, isPure: false)} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(DuelState.BigBobDirectStunDuration, "0.#"))} {DescriptionBlocks.Muted("в блин")}")
+                        .Stat("Край удара", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(DuelState.BigBobImpactRadius, "0"))} · {DescriptionBlocks.Damage(DuelState.BigBobSplashDamage, null, isPure: false)} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(DuelState.BigBobSplashStunDuration, "0.#"))}")
+                        .Stat("Преследование", $"дальность прыжка {DescriptionBlocks.Val(DescriptionBlocks.Num(DuelState.BigBobHopRange, "0"))} {DescriptionBlocks.Muted("· без LVL · на всю битву")}")
+                        .Note("Авто-бафф из лавки свина (макс. 1 на команду) · не занимает слот инвентаря · не бьёт союзников · исчезает после дуэли.")
                         .ToString();
                 default:
                     return "";

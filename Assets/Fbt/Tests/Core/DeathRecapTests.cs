@@ -232,5 +232,93 @@ namespace Fbt.Core.Tests
                     && e.KillingBlow),
                 "Zenitsu D mark finisher must be attributed to ZenitsuD as Magical killing blow");
         }
+
+        [Test]
+        public void DeathRecap_OutOfBandSync_OmitsFromUdpSnapshots_PreservesAcrossTicks_AndClearsOnRematch()
+        {
+            var sim = new Simulation();
+            var victim = sim.Spawn(0, new Vector2(-100f, 0f), 600f, 320f, Loadouts.Ikki);
+            var attacker = sim.Spawn(1, new Vector2(100f, 0f), 2000f, 320f, Loadouts.Ikki);
+            sim.StartMatch(new Vector2(-100f, 0f), new Vector2(100f, 0f), startRoundImmediately: true, buyTime: 0f);
+
+            uint initialVersion = sim.DeathRecapVersion;
+            sim.activeDamageAbilityCode = 0;
+            sim.activeDamageSource = DamageSourceKind.Ability;
+            sim.ApplyMagicalDamage(attacker, victim, 150f);
+            sim.activeDamageAbilityCode = 1;
+            sim.ApplyMagicalDamage(attacker, victim, 150f);
+            sim.activeDamageAbilityCode = 2;
+            sim.ApplyDamage(attacker, victim, 800f);
+            sim.activeDamageAbilityCode = int.MinValue;
+            sim.Step();
+
+            Assert.IsFalse(victim.IsAlive);
+            Assert.AreNotEqual(initialVersion, sim.DeathRecapVersion, "Hero death must bump DeathRecapVersion");
+
+            byte[] withRecap;
+            using (var ms = new MemoryStream())
+            {
+                using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true))
+                    sim.WriteState(w, includeHistory: false, includeDeathRecap: true);
+                withRecap = ms.ToArray();
+            }
+            byte[] withoutRecap;
+            using (var ms = new MemoryStream())
+            {
+                using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true))
+                    sim.WriteState(w, includeHistory: false, includeDeathRecap: false);
+                withoutRecap = ms.ToArray();
+            }
+            Assert.Less(withoutRecap.Length, withRecap.Length - 30,
+                "Omitting DeathRecap from 60 Hz UDP snapshots must shrink payload size");
+
+            // Mirror restores UDP snapshot without inline DeathRecap, then receives out-of-band DeathRecap payload.
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, withoutRecap);
+            Assert.IsFalse(mirror.GetUnit(victim.Id).DeathRecap.HasData);
+
+            byte[] recapPayload;
+            using (var ms = new MemoryStream())
+            {
+                using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true))
+                    sim.WriteDeathRecaps(w);
+                recapPayload = ms.ToArray();
+            }
+            using (var ms = new MemoryStream(recapPayload))
+            using (var r = new BinaryReader(ms))
+                mirror.ReadDeathRecaps(r);
+
+            var mirrorRecap = mirror.GetUnit(victim.Id).DeathRecap;
+            Assert.IsTrue(mirrorRecap.HasData);
+            Assert.AreEqual(victim.DeathRecap.DeathId, mirrorRecap.DeathId);
+            Assert.AreEqual(victim.DeathRecap.Entries.Count, mirrorRecap.Entries.Count);
+
+            // Subsequent 60 Hz UDP snapshots (includeDeathRecap: false) must preserve the synced DeathRecap intact.
+            sim.Step();
+            byte[] nextUdpSnap;
+            using (var ms = new MemoryStream())
+            {
+                using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true))
+                    sim.WriteState(w, includeHistory: false, includeDeathRecap: false);
+                nextUdpSnap = ms.ToArray();
+            }
+            Restore(mirror, nextUdpSnap);
+            Assert.IsTrue(mirror.GetUnit(victim.Id).DeathRecap.HasData, "Subsequent UDP snapshots without inline DeathRecap must not clear out-of-band recap");
+            Assert.AreEqual(victim.DeathRecap.DeathId, mirror.GetUnit(victim.Id).DeathRecap.DeathId);
+
+            // Rematch clears DeathRecap and bumps DeathRecapVersion so out-of-band sync clears client mirror too.
+            uint preRematchVer = sim.DeathRecapVersion;
+            sim.Rematch();
+            Assert.AreNotEqual(preRematchVer, sim.DeathRecapVersion);
+            using (var ms = new MemoryStream())
+            {
+                using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true))
+                    sim.WriteDeathRecaps(w);
+                using var rms = new MemoryStream(ms.ToArray());
+                using var r = new BinaryReader(rms);
+                mirror.ReadDeathRecaps(r);
+            }
+            Assert.IsFalse(mirror.GetUnit(victim.Id).DeathRecap.HasData, "Out-of-band DeathRecap sync after Rematch must clear client recap");
+        }
     }
 }

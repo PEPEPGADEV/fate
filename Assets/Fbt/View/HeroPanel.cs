@@ -239,6 +239,7 @@ namespace Fbt.View
             statusFill = root.Q("status-fill");
             if (statusFill != null)
             {
+                statusFill.usageHints |= UsageHints.DynamicTransform;
                 statusFill.style.width = Length.Percent(100f);
                 statusFill.style.transformOrigin = new TransformOrigin(0f, Length.Percent(50f));
             }
@@ -457,7 +458,9 @@ namespace Fbt.View
                         : heroForStats == srcHero ? srcHeroVisible
                         : (world != null && world.IsVisibleTo(heroForStats, ownHero))));
             bool dead = unit != null && (!unit.IsAlive || (isMaster && !inspectedFogged && unit.MasterState == MasterState.Downed));
-            bool unavailable = unit == null || dead || unit.IsStunned || (isMaster && (heroForStats == null || !heroForStats.IsAlive));
+            var masterTargetHero = isMaster ? (world?.GetMasterTargetHero(unit) ?? heroForStats) : null;
+            bool unavailable = unit == null || dead || unit.IsStunned || unit.HasModifierActionBlocker
+                || (isMaster && (masterTargetHero == null || !masterTargetHero.IsAlive));
             deck.EnableInClassList("master-mode", isMaster && !isInspecting);
             deck.EnableInClassList("unavailable", !IsReadOnlyInspect && !minimalHud && unavailable);
             deck.EnableInClassList("dead", dead);

@@ -3,7 +3,6 @@
 	"item_squash"
 	{
 		"BaseClass" "item_lua"
-		"CombatLevel" "2"
 		"ScriptFile" "items/squash"
 		"AbilityTextureName" "custom/squash"
 		"Model" "models/props_gameplay/tpscroll01.vmdl"

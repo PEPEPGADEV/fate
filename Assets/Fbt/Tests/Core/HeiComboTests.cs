@@ -1166,16 +1166,21 @@ namespace Fbt.Core.Tests
 
             var aimTarget = new Vector2(-780f, 240f);
             Assert.IsTrue(sim.Apply(hei, Order.Cast(0, aimTarget)));
-            bool sawReel = false, sawWhirl = false, snapChecked = false;
+            bool sawReel = false, sawWhirl = false, snapChecked = false, sawStunDuringWhirl = false;
             float maxHeiHeight = 0f;
             for (int t = 0; t < TestTime.Ticks(1.35); t++)
             {
                 sim.Step();
                 maxHeiHeight = System.MathF.Max(maxHeiHeight, sim.UnitHeight(hei));
-                if (w.IsGroundSpinning && w.TowSpinReelActive) sawReel = true;
+                if (w.IsGroundSpinning && w.TowSpinReelActive)
+                {
+                    sawReel = true;
+                    Assert.IsTrue(enemy.IsStunned, "Victim must remain stunned during Q2 reel-in");
+                }
                 if (w.IsGroundSpinning && w.TowSpinActive && !w.TowSpinReelActive)
                 {
                     sawWhirl = true;
+                    if (enemy.IsStunned) sawStunDuringWhirl = true;
                     if (!snapChecked)
                     {
                         var mirror = new Simulation(isAuthority: false, nav: nav);
@@ -1184,6 +1189,7 @@ namespace Fbt.Core.Tests
                         CollectionAssert.AreEqual(bytes, Snapshot(mirror));
                         var mw = HeiW.Of(mirror.GetUnit(hei.Id));
                         Assert.IsTrue(mw.IsGroundSpinning && mw.TowSpinActive && mw.TowSpinFromGround);
+                        Assert.IsTrue(mirror.GetUnit(enemy.Id).IsStunned, "Spin stun must round-trip in snapshots");
                         snapChecked = true;
                     }
                 }
@@ -1191,6 +1197,7 @@ namespace Fbt.Core.Tests
 
             Assert.IsTrue(sawReel, "Distant enemy on ground Q2 must go through visible reel-in phase");
             Assert.IsTrue(sawWhirl, "Ground Q2 must transition seamlessly into 360-deg spin-throw");
+            Assert.IsTrue(sawStunDuringWhirl, "Victim must have real IsStunned throughout the Q2 whirl");
             Assert.LessOrEqual(maxHeiHeight, 1f, "Hei must stay grounded during ground Q2 pull+spin");
             Assert.Less(Vector2.Distance(enemy.Position, aimTarget), 15f,
                 "Ground Q2 must fling the enemy dead-center into the clicked circle");

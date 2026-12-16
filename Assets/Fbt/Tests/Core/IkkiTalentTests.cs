@@ -69,7 +69,7 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(f.IsExhausted(sim, ikki));
             Assert.IsNotNull(CombatBoostModifier.Of(ikki));
             Assert.IsTrue(CombatBoostModifier.Of(ikki).IsPermanent);
-            Assert.AreEqual(650f, ikki.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(600f, ikki.CurrentMoveSpeed, 1e-3f);
             Assert.AreEqual(95f, ikki.Agility, 1e-3f);
             Assert.IsFalse(sim.Apply(ikki, Order.Cast(4, Vector2.Zero)), "Passive F cannot be cast without Yellow 3 F-F");
 
@@ -191,7 +191,7 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(boost);
             Assert.IsTrue(boost.IsCursed);
             Assert.IsTrue(boost.IsPermanent);
-            Assert.AreEqual(725f, ikki.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(675f, ikki.CurrentMoveSpeed, 1e-3f);
             Assert.IsFalse(ikki.HealingDisabled, "Cursed Shura must not disable healing");
             Assert.AreEqual(ikki.BaseStrength + 21f, ikki.Strength, 1e-3f);
             Assert.AreEqual(ikki.BaseAgility + 30f + 21f, ikki.Agility, 1e-3f);
@@ -222,7 +222,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(strBefore - 1.5f, ikki.Strength, 1e-3f);
             Assert.AreEqual(agiBefore - 1.5f, ikki.Agility, 1e-3f);
             Assert.AreEqual(intBefore - 1.5f, ikki.Intelligence, 1e-3f);
-            Assert.AreEqual(725f - 9f, ikki.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(675f - 9f, ikki.CurrentMoveSpeed, 1e-3f);
             Assert.AreEqual(0.994f, ikki.DashSpeedMultiplier, 1e-4f);
 
             // Healing stays allowed while Cursed Shura is active.
@@ -244,7 +244,7 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(IkkiShuraDrainModifier.Of(ikki));
             Assert.AreEqual(3, IkkiShuraDrainModifier.Of(ikki).Stacks);
             Assert.AreEqual(strBefore - 1.5f, ikki.Strength, 1e-3f);
-            Assert.AreEqual(725f - 9f, ikki.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(675f - 9f, ikki.CurrentMoveSpeed, 1e-3f);
             Assert.AreEqual(0.994f, ikki.DashSpeedMultiplier, 1e-4f);
             Assert.IsNotNull(CombatBoostModifier.Of(ikki));
 

@@ -124,6 +124,7 @@ namespace Fbt.View
             public SkinnedMeshRenderer Smr;
             public Mesh Baked;
             public RigSlotKind[] SubmeshKinds;
+            public Matrix4x4 LocalToRoot = Matrix4x4.identity;
         }
 
         sealed class GloveModelTemplate
@@ -147,31 +148,51 @@ namespace Fbt.View
 
             RigMeshSlot gloveSlot;
             Dictionary<string, Transform> bonesByName;
+            AnimationState activeState;
+            Transform[] trackedTransforms;
+            Vector3[] lastBakedLocalPos;
+            Quaternion[] lastBakedLocalRot;
+            Vector3[] lastBakedLocalScale;
+            bool isPaused;
+            bool poseBakedOnce;
+            bool poseDirty = true;
+            string lastBakedClip;
+            float lastBakedClipTime = float.NaN;
+            float crossFadeRemaining;
+            float lastSampleUnscaledTime = -1f;
+            BillyGloveModel lastBakedGloveModel = BillyGloveModel.Slick;
 
             public bool IsValid => Root != null && Anim != null && Slots != null && Slots.Length > 0;
             public bool HasClip(string clipName) => Anim != null && !string.IsNullOrEmpty(clipName) && Anim[clipName] != null;
-            public float CurrentTime => Anim != null && !string.IsNullOrEmpty(ActiveClip) && Anim[ActiveClip] is AnimationState s ? s.time : 0f;
-            public float CurrentLength => Anim != null && !string.IsNullOrEmpty(ActiveClip) && Anim[ActiveClip] is AnimationState s ? s.length : 0f;
+            public float CurrentTime => activeState != null ? activeState.time : (Anim != null && !string.IsNullOrEmpty(ActiveClip) && Anim[ActiveClip] is AnimationState s ? s.time : 0f);
+            public float CurrentLength => activeState != null ? activeState.length : (Anim != null && !string.IsNullOrEmpty(ActiveClip) && Anim[ActiveClip] is AnimationState s ? s.length : 0f);
             public float GetClipLength(string clipName) =>
                 Anim != null && !string.IsNullOrEmpty(clipName) && Anim[clipName] is AnimationState s ? s.length : 0f;
 
             public void SetActive(bool active)
             {
-                if (Root != null && Root.activeSelf != active) Root.SetActive(active);
+                if (Root != null && Root.activeSelf != active)
+                {
+                    Root.SetActive(active);
+                    if (active) poseDirty = true;
+                }
             }
 
             public void SetPaused(bool paused)
             {
-                if (Anim != null && !string.IsNullOrEmpty(ActiveClip) && Anim[ActiveClip] is AnimationState s)
-                    s.speed = paused ? 0f : ActiveSpeed;
+                isPaused = paused;
+                var s = activeState ?? (Anim != null && !string.IsNullOrEmpty(ActiveClip) ? Anim[ActiveClip] : null);
+                if (s != null) s.speed = paused ? 0f : ActiveSpeed;
             }
 
             public void SetCurrentTime(float time)
             {
-                if (Anim != null && !string.IsNullOrEmpty(ActiveClip) && Anim[ActiveClip] is AnimationState s)
+                var s = activeState ?? (Anim != null && !string.IsNullOrEmpty(ActiveClip) ? Anim[ActiveClip] : null);
+                if (s != null)
                 {
                     s.time = time;
                     Anim.Sample();
+                    poseDirty = true;
                 }
             }
 
@@ -216,6 +237,7 @@ namespace Fbt.View
                 gloveSlot.Smr.localBounds = template.Mesh.bounds;
                 gloveSlot.SubmeshKinds = template.SubmeshKinds;
                 ActiveGloveModel = model;
+                poseDirty = true;
             }
 
             public void PlayClipSmooth(string baseClip, float fadeSec = 0.08f, float startTime = 0f, float speed = 1f)
@@ -228,8 +250,9 @@ namespace Fbt.View
 
                 SetActive(true);
                 var state = Anim[target];
-                state.speed = speed;
-                if (fadeSec <= 0.001f || ActiveClip == target)
+                state.speed = isPaused ? 0f : speed;
+                bool crossFaded = !(fadeSec <= 0.001f || ActiveClip == target);
+                if (!crossFaded)
                 {
                     Anim.Stop();
                     Anim.Play(target, PlayMode.StopAll);
@@ -242,6 +265,9 @@ namespace Fbt.View
                 state.time = startTime;
                 ActiveClip = target;
                 ActiveSpeed = speed;
+                activeState = state;
+                crossFadeRemaining = crossFaded ? fadeSec + 0.06f : 0f;
+                poseDirty = true;
                 Anim.Sample();
             }
 
@@ -253,8 +279,9 @@ namespace Fbt.View
 
                 SetActive(true);
                 bool sameClip = ActiveClip == clipName && Anim.IsPlaying(clipName);
-                state.speed = speed;
-                if (forceRestart || sameClip || fadeSec <= 0.001f)
+                state.speed = isPaused ? 0f : speed;
+                bool crossFaded = !(forceRestart || sameClip || fadeSec <= 0.001f);
+                if (!crossFaded)
                 {
                     Anim.Stop();
                     Anim.Play(clipName, PlayMode.StopAll);
@@ -266,7 +293,41 @@ namespace Fbt.View
                 state.time = startTime;
                 ActiveClip = clipName;
                 ActiveSpeed = speed;
+                activeState = state;
+                crossFadeRemaining = crossFaded ? fadeSec + 0.06f : 0f;
+                poseDirty = true;
                 Anim.Sample();
+            }
+
+            bool HasAnyTransformChanged()
+            {
+                var trs = trackedTransforms;
+                if (trs == null) return true;
+                const float posScaleEpsSq = 1e-8f; // 0.1 mm
+                const float rotDotThresh = 0.9999995f; // ~0.11 deg
+                for (int i = 0; i < trs.Length; i++)
+                {
+                    var tr = trs[i];
+                    if (tr == null) continue;
+                    if ((tr.localPosition - lastBakedLocalPos[i]).sqrMagnitude > posScaleEpsSq) return true;
+                    if (Mathf.Abs(Quaternion.Dot(tr.localRotation, lastBakedLocalRot[i])) < rotDotThresh) return true;
+                    if ((tr.localScale - lastBakedLocalScale[i]).sqrMagnitude > posScaleEpsSq) return true;
+                }
+                return false;
+            }
+
+            void SnapshotTrackedTransforms()
+            {
+                var trs = trackedTransforms;
+                if (trs == null) return;
+                for (int i = 0; i < trs.Length; i++)
+                {
+                    var tr = trs[i];
+                    if (tr == null) continue;
+                    lastBakedLocalPos[i] = tr.localPosition;
+                    lastBakedLocalRot[i] = tr.localRotation;
+                    lastBakedLocalScale[i] = tr.localScale;
+                }
             }
 
             public void BakeToParts(
@@ -276,15 +337,56 @@ namespace Fbt.View
                 Texture2D bareArm,
                 List<HoverOutlineRenderFeature.NoirGunPart> outParts)
             {
-                if (!IsValid || outParts == null) return;
-                Anim.Sample();
-                Matrix4x4 rootInv = Root.transform.worldToLocalMatrix;
+                if (!IsValid || outParts == null || !Root.activeInHierarchy) return;
+
+                float now = Time.unscaledTime;
+                if (lastSampleUnscaledTime >= 0f && !isPaused && crossFadeRemaining > 0f)
+                    crossFadeRemaining = Mathf.Max(0f, crossFadeRemaining - Mathf.Max(0f, now - lastSampleUnscaledTime));
+                lastSampleUnscaledTime = now;
+
+                var state = activeState ?? (!string.IsNullOrEmpty(ActiveClip) ? Anim[ActiveClip] : null);
+                float effTime = 0f;
+                if (state != null)
+                {
+                    float len = state.length;
+                    effTime = len > 1e-4f
+                        ? (state.wrapMode == WrapMode.Loop ? Mathf.Repeat(state.time, len) : Mathf.Clamp(state.time, 0f, len))
+                        : 0f;
+                }
+
+                bool sameClipAndGlove = poseBakedOnce && !poseDirty && ActiveGloveModel == lastBakedGloveModel
+                    && string.Equals(ActiveClip, lastBakedClip, StringComparison.Ordinal);
+                bool canSkipSample = sameClipAndGlove
+                    && (isPaused || (crossFadeRemaining <= 0f && Mathf.Abs(effTime - lastBakedClipTime) <= 1e-5f));
+
+                if (!canSkipSample)
+                {
+                    Anim.Sample();
+                    bool needBake = !poseBakedOnce || poseDirty || ActiveGloveModel != lastBakedGloveModel || HasAnyTransformChanged();
+                    if (needBake)
+                    {
+                        SnapshotTrackedTransforms();
+                        Matrix4x4 rootInv = Root.transform.worldToLocalMatrix;
+                        for (int i = 0; i < Slots.Length; i++)
+                        {
+                            var slot = Slots[i];
+                            if (slot.Smr == null || slot.Baked == null) continue;
+                            slot.Smr.BakeMesh(slot.Baked, true);
+                            slot.LocalToRoot = rootInv * slot.Smr.transform.localToWorldMatrix;
+                        }
+                        poseBakedOnce = true;
+                        poseDirty = false;
+                        lastBakedGloveModel = ActiveGloveModel;
+                    }
+                    lastBakedClip = ActiveClip;
+                    lastBakedClipTime = effTime;
+                }
+
                 for (int i = 0; i < Slots.Length; i++)
                 {
                     var slot = Slots[i];
                     if (slot.Smr == null || slot.Baked == null) continue;
-                    slot.Smr.BakeMesh(slot.Baked, true);
-                    Matrix4x4 partMat = vmRootMatrix * (rootInv * slot.Smr.transform.localToWorldMatrix);
+                    Matrix4x4 partMat = vmRootMatrix * slot.LocalToRoot;
                     int subCount = Mathf.Max(1, slot.Baked.subMeshCount);
                     for (int s = 0; s < subCount; s++)
                     {
@@ -328,6 +430,18 @@ namespace Fbt.View
                 }
                 gloveSlot = null;
                 bonesByName = null;
+                activeState = null;
+                trackedTransforms = null;
+                lastBakedLocalPos = null;
+                lastBakedLocalRot = null;
+                lastBakedLocalScale = null;
+                poseBakedOnce = false;
+                poseDirty = true;
+                isPaused = false;
+                lastBakedClip = null;
+                lastBakedClipTime = float.NaN;
+                crossFadeRemaining = 0f;
+                lastSampleUnscaledTime = -1f;
                 if (Root != null)
                 {
                     if (Application.isPlaying) Destroy(Root);
@@ -423,6 +537,10 @@ namespace Fbt.View
                     Slots = slotList.ToArray(),
                     gloveSlot = foundGloveSlot,
                     bonesByName = bonesMap,
+                    trackedTransforms = allTransforms,
+                    lastBakedLocalPos = new Vector3[allTransforms.Length],
+                    lastBakedLocalRot = new Quaternion[allTransforms.Length],
+                    lastBakedLocalScale = new Vector3[allTransforms.Length],
                     ActiveGloveModel = BillyGloveModel.Slick,
                 };
                 if (rig.HasClip("idle")) rig.PlayClip("idle", fadeSec: 0f, startTime: 0f, speed: 1f, forceRestart: true);
@@ -709,7 +827,7 @@ namespace Fbt.View
             var knifeSkin = GameSettings.Current.FirstPersonKnifeSkin;
             var gloveSkin = GameSettings.Current.FirstPersonGloveSkin;
             Texture2D bladeTex = rigs.GetKnifeTexture(style, knifeSkin);
-            if (rig == null || !rig.IsValid || outParts == null) return bladeTex;
+            if (freeBlend <= 0.04f || rig == null || !rig.IsValid || outParts == null) return bladeTex;
 
             rig.ApplyGloveModel(GloveModelFor(gloveSkin), rigs);
             rigs.GetGloveTextures(gloveSkin, out var gloveLeft, out var gloveRight);
@@ -728,6 +846,7 @@ namespace Fbt.View
             var rigs = EnsureBillyFpRigs();
             var rig = rigs.GetRevolverRig();
             if (rig == null || !rig.IsValid || rig.WpnBone == null) return false;
+            if (freeBlend <= 0.04f) return true;
 
             var st = billyComboState;
             var gloveSkin = GameSettings.Current.FirstPersonGloveSkin;

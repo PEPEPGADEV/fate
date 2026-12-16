@@ -86,7 +86,7 @@ namespace Fbt.Core
         public float FinishHoldDuration { get; set; } = 0.55f;
         public float ShotRange { get; set; } = 25000f;
         public float ShotWidth { get; set; } = 72f;
-        public float ShotSpeed { get; set; } = 16000f;
+        public float ShotSpeed { get; set; } = 24000f;
         public float AgiMult { get; set; } = 3.40f;
         public float CloseRangeDist { get; set; } = 600f;
         public float FullRangeDist { get; set; } = 1800f;
@@ -139,7 +139,7 @@ namespace Fbt.Core
                 FinishHoldDuration = Math.Max(0.1f, Kv1.Float(v, "finish_hold", 0.55f)),
                 ShotRange = Math.Max(500f, Kv1.Float(v, "shot_range", 25000f)),
                 ShotWidth = Math.Max(24f, Kv1.Float(v, "shot_width", 72f)),
-                ShotSpeed = Math.Max(1000f, Kv1.Float(v, "shot_speed", 16000f)),
+                ShotSpeed = Math.Max(1000f, Kv1.Float(v, "shot_speed", 24000f)),
                 AgiMult = Math.Max(0f, Kv1.Float(v, "agi_mult", 3.40f)),
                 CloseRangeDist = Math.Max(0f, Kv1.Float(v, "close_range_dist", 600f)),
                 FullRangeDist = Math.Max(1f, Kv1.Float(v, "full_range_dist", 1800f)),

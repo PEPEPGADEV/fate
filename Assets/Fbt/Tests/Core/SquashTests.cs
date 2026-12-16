@@ -28,7 +28,7 @@ namespace Fbt.Core.Tests
         {
             Assert.AreEqual(5000, ItemCatalog.Cost(ItemId.Squash));
             Assert.AreEqual(20f, ItemCatalog.SquashCooldown, 0.001f);
-            Assert.AreEqual(2, ItemCatalog.CombatLevelOf(ItemId.Squash));
+            Assert.AreEqual(0, ItemCatalog.CombatLevelOf(ItemId.Squash));
             Assert.AreEqual(450f, ItemCatalog.CastRange(ItemId.Squash), 0.001f);
             Assert.AreEqual(320f, ItemCatalog.SquashDetectionRadius, 0.001f);
             Assert.AreEqual(420f, ItemCatalog.SquashMaxJumpRange, 0.001f);
@@ -112,8 +112,8 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(SquashStage.Looking, ab.Stage);
             Assert.Less(Vector2.Distance(plantPos, squash.Position), 1f, "Squash must remain planted during Looking reaction.");
 
-            // Give enemy LVL 1 Guard Charm -> LVL 2 Squash must pierce it.
-            sim.ApplyDefense(enemy, enemy, 1, 5f, 360f, ParryKind.None, persistent: true);
+            // Give enemy LVL 3 defense -> Squashes have no LVL, so defense must not block the slam.
+            sim.ApplyDefense(enemy, enemy, 3, 5f, 360f, ParryKind.None, persistent: true);
 
             // Looking finishes -> PreLaunch (0.45 s coil crouch).
             StepSeconds(sim, 0.45f);

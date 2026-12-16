@@ -100,7 +100,7 @@ namespace Fbt.View
             public uint SeenEventId;
             public int SeenCastSeq, SeenExecuteSeq, SeenDashEndSeq, SeenBleedStacks;
             public readonly PredictedEventFilter PredictedEvents = new PredictedEventFilter();
-            public float HitFlashRemaining, KnockbackTrailTimer = -1f, BleedBurstRemaining, BleedApplyCooldown, SquashFlattenHold, SquashFlattenElapsed;
+            public float HitFlashRemaining, KnockbackTrailTimer = -1f, BleedBurstRemaining, BleedApplyCooldown, SquashFlattenHold, SquashFlattenElapsed, SquashMenacingTimer;
             public VfxPlayer.Effect StunFx, BoostFx, KiritsuguMark, LenSleepMark, BleedLoopFx, BleedBurstFx;
             public VfxPlayer.Effect GuardCharmFx, DanteClockFx, StrashilkaBaitFx;
             public int SeenStrashilkaOpen, SeenStrashilkaSpawn, SeenStrashilkaStep, SeenStrashilkaThrow;
@@ -316,11 +316,15 @@ namespace Fbt.View
             }
             groundPosition = e.Ring != null ? e.Ring.transform.position : e.Transform.position;
             float anchorH = e.HeadHeight;
+            bool isBigBob = e.CurrentUnit != null && e.CurrentUnit.Loadout == Loadouts.Squash
+                && SquashAbility.Of(e.CurrentUnit)?.IsBigBob == true;
+            if (isBigBob)
+                anchorH = 2.75f;
             if (ActiveFirstPersonCamera.Active && e.CurrentUnit != null)
             {
                 anchorH = e.CurrentUnit.Kind == UnitKind.Ward
                     ? 0.95f
-                    : e.CurrentUnit.Loadout == Loadouts.Squash ? 1.55f
+                    : e.CurrentUnit.Loadout == Loadouts.Squash ? (isBigBob ? 2.75f : 1.55f)
                     : Mathf.Clamp(Loadouts.HeadHeight(e.CurrentUnit.Loadout) * WorldScale.MetersPerUnit + 0.36f, 1.65f, 2.45f);
             }
             headPosition = e.Transform.position + Vector3.up * anchorH;
@@ -503,7 +507,7 @@ namespace Fbt.View
             }
             SyncWorldPause(false);
             ClearHoveredUnit();
-            ClearWorldAndOverlayFx(); HideShiroWorldVisuals(); ClearProjectilePoseTracks();
+            ClearWorldAndOverlayFx(); HideShiroWorldVisuals(); ClearProjectilePoseTracks(); ClearSquashKatakana();
             mapPropViews.Dispose();
             FogOfWarView.Clear();
             BaseZoneView.HideAll();
@@ -535,7 +539,7 @@ namespace Fbt.View
             DisposeSharedLiShuwenGlassesAssets(); DisposeSharedLiShuwenGComboAssets();
             DisposeSharedLeiHengVfxAssets(); DisposeShiroWorldVisuals(); DisposeSharedHeiAssets(); DisposeSharedBrunoAssets();
             DestroyBillyTrailRenderers(); DisposeBillyBulletTrailAssets(); DisposeBillyComboAssets(); DisposeBillyFpRangeRing();
-            DisposeSelectionRing(); DisposeBisectionAssets(); DisposeSharedTeterivBeerAssets(); DisposeSharedGroundDecalAssets();
+            DisposeSelectionRing(); DisposeBisectionAssets(); DisposeSharedTeterivBeerAssets(); DisposeSharedGroundDecalAssets(); DisposeSquashKatakana();
         }
 
         void OnClientTicked()
@@ -940,7 +944,9 @@ namespace Fbt.View
                 else if (loadout == Loadouts.Hei) SyncHeiHandDagger(e, unit);
                 var squashForRing = loadout == Loadouts.Squash ? SquashAbility.Of(unit) : null;
                 bool isGroundedSquash = squashForRing != null
-                    && (squashForRing.Stage == SquashStage.Armed || squashForRing.Stage == SquashStage.Looking || squashForRing.Stage == SquashStage.PreLaunch);
+                    && (squashForRing.Stage == SquashStage.Armed || squashForRing.Stage == SquashStage.Looking
+                        || squashForRing.Stage == SquashStage.PreLaunch
+                        || (squashForRing.IsBigBob && squashForRing.Stage == SquashStage.Slammed));
                 bool canShowRing = !hidden && !firstPersonOwnHidden && !e.HiddenInSky && unit.IsAlive
                     && (unit.Kind != UnitKind.Summon || isGroundedSquash) && !downedMaster && !hideCamoChrome;
                 bool steadyRing = canShowRing && (GameSettings.Current.SelectionRings || isGroundedSquash);
@@ -1001,6 +1007,7 @@ namespace Fbt.View
             StepTimedGroundDecals(worldPaused);
             DrawAllProjectiles(world, interpT, world, interpT, client.OwnUnitId, worldPaused);
             StepHeiWorldFx(worldPaused);
+            StepSquashKatakana(worldPaused ? 0f : frameDt * ViewClock.GlobalTimeScale);
             CommitRendSpaceScreenFx();
             CommitBillyNoirAimFrame(world, ownUnit, worldPaused);
             SyncHoverOutline();

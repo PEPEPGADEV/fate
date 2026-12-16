@@ -42,25 +42,36 @@ namespace Fbt.View
                 {
                     VfxPlayer.BindGlobals(ctx.cmd, d.Globals);
                     int lastBase = -1;
-                    int lastRecordsVariant = -1;
+                    int lastStride = 0;
                     for (int i = 0; i < d.Draws.Count; i++)
                     {
                         var draw = d.Draws[i];
-                        if (draw.Variant != VfxPlayer.Wc3Variant && draw.Variant != lastRecordsVariant)
-                        {
-                            var buf = d.Globals.RecordsBuffer(draw.Variant);
-                            if (buf != null) ctx.cmd.SetGlobalBuffer(VfxPlayer.IdRecords, buf);
-                            lastRecordsVariant = draw.Variant;
-                        }
                         if (draw.RecordBase != lastBase)
                         {
                             ctx.cmd.SetGlobalFloat(VfxPlayer.IdRecordBase, draw.RecordBase);
                             lastBase = draw.RecordBase;
                         }
-                        if (draw.Indexed && d.Globals.QuadIndexBuffer != null)
+                        if (draw.InstanceCount > 1)
+                        {
+                            if (draw.VertexStride != lastStride)
+                            {
+                                ctx.cmd.SetGlobalFloat(VfxPlayer.IdWc3VertexStride, draw.VertexStride);
+                                lastStride = draw.VertexStride;
+                            }
+                            ctx.cmd.DrawProcedural(draw.IndexBuffer, Matrix4x4.identity, draw.Material, 0, MeshTopology.Triangles, draw.VertexCount, draw.InstanceCount, draw.Properties);
+                        }
+                        else if (draw.IndexBuffer != null)
+                        {
+                            ctx.cmd.DrawProcedural(draw.IndexBuffer, Matrix4x4.identity, draw.Material, 0, MeshTopology.Triangles, draw.VertexCount, 1, draw.Properties);
+                        }
+                        else if (draw.Indexed && d.Globals.QuadIndexBuffer != null)
+                        {
                             ctx.cmd.DrawProcedural(d.Globals.QuadIndexBuffer, Matrix4x4.identity, draw.Material, 0, MeshTopology.Triangles, draw.VertexCount, 1, draw.Properties);
+                        }
                         else
+                        {
                             ctx.cmd.DrawProcedural(Matrix4x4.identity, draw.Material, 0, MeshTopology.Triangles, draw.VertexCount, 1, draw.Properties);
+                        }
                     }
                 });
             }

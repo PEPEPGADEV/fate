@@ -38,6 +38,7 @@ namespace Fbt.Core
         public Vector2 LandPosition { get; private set; }
         public bool LaunchedFromChest { get; private set; }
         public bool FallingFromSky { get; private set; }
+        public bool IsBigBob { get; private set; }
 
         public float StageProgress =>
             StageDuration > 1e-4f ? Math.Clamp(StageElapsed / StageDuration, 0f, 1f) : 1f;
@@ -71,6 +72,7 @@ namespace Fbt.Core
             LandPosition = squash.Position;
             LaunchedFromChest = false;
             FallingFromSky = false;
+            IsBigBob = false;
         }
 
         internal void ArmFallingFromSky(Unit squash, Vector2 landPos, float fallDuration)
@@ -88,6 +90,25 @@ namespace Fbt.Core
             LandPosition = landPos;
             LaunchedFromChest = false;
             FallingFromSky = true;
+            IsBigBob = false;
+        }
+
+        internal void ArmBigBob(Unit squash, Vector2 landPos, float introFallDuration)
+        {
+            float dur = Math.Max(0.15f, introFallDuration);
+            squash.Position = landPos;
+            Stage = SquashStage.Falling;
+            StageElapsed = 0f;
+            StageDuration = dur;
+            LifetimeRemaining = 0f;
+            LifetimeDuration = 0f;
+            ScanTimer = 0f;
+            TargetUnitId = -1;
+            StartPosition = landPos;
+            LandPosition = landPos;
+            LaunchedFromChest = false;
+            FallingFromSky = true;
+            IsBigBob = true;
         }
 
         internal void ArmFromChest(Simulation sim, Unit squash, Unit target)
@@ -101,10 +122,11 @@ namespace Fbt.Core
             TargetUnitId = target?.Id ?? -1;
             StartPosition = squash.Position;
             LandPosition = target != null
-                ? ClampJumpDestination(sim, squash.Position, target.Position)
+                ? ClampJumpDestination(sim, squash.Position, target.Position, ItemCatalog.SquashMaxJumpRange)
                 : squash.Position;
             LaunchedFromChest = true;
             FallingFromSky = false;
+            IsBigBob = false;
             if (target != null && Simulation.TryDirection(squash.Position, target.Position, out var dir, out _))
                 Simulation.Face(squash, dir, instant: true);
             sim.EmitEvent(squash.Id, SimEventKind.ItemEffect, (int)ItemId.Squash, secondaryId: 0, position: squash.Position);
@@ -121,6 +143,7 @@ namespace Fbt.Core
             TargetUnitId = -1;
             LaunchedFromChest = false;
             FallingFromSky = false;
+            IsBigBob = false;
             squash.Health = 0f;
         }
 
@@ -130,11 +153,43 @@ namespace Fbt.Core
         internal void Step(Simulation sim, Unit squash, float dt)
         {
             if (!sim.IsAuthority || Stage == SquashStage.Idle || !squash.IsAlive) return;
+            if (IsBigBob && sim.Rounds.Enabled && !sim.Rounds.Duel.IsFighting)
+            {
+                RemoveNow(squash);
+                return;
+            }
 
             switch (Stage)
             {
                 case SquashStage.Armed:
                 {
+                    if (IsBigBob)
+                    {
+                        ScanTimer -= dt;
+                        if (ScanTimer > 1e-4f) return;
+                        ScanTimer = ScanInterval;
+
+                        var bobTarget = FindBigBobTarget(sim, squash);
+                        if (bobTarget == null)
+                        {
+                            TargetUnitId = -1;
+                            return;
+                        }
+
+                        bool freshLock = TargetUnitId != bobTarget.Id;
+                        Stage = SquashStage.PreLaunch;
+                        StageElapsed = 0f;
+                        StageDuration = Math.Max(0.05f, DuelState.BigBobPreLaunchDuration);
+                        TargetUnitId = bobTarget.Id;
+                        StartPosition = squash.Position;
+                        LandPosition = ClampJumpDestination(sim, StartPosition, bobTarget.Position, DuelState.BigBobHopRange);
+                        if (Simulation.TryDirection(squash.Position, bobTarget.Position, out var bDir, out _))
+                            Simulation.Face(squash, bDir, instant: true);
+                        if (freshLock)
+                            sim.EmitEvent(squash.Id, SimEventKind.ItemEffect, (int)ItemId.Squash, secondaryId: 0, position: squash.Position);
+                        return;
+                    }
+
                     LifetimeRemaining -= dt;
                     if (LifetimeRemaining <= 1e-4f)
                     {
@@ -168,7 +223,7 @@ namespace Fbt.Core
                     StageDuration = Math.Max(0.05f, ItemCatalog.SquashLookDuration);
                     TargetUnitId = closest.Id;
                     StartPosition = squash.Position;
-                    LandPosition = ClampJumpDestination(sim, StartPosition, closest.Position);
+                    LandPosition = ClampJumpDestination(sim, StartPosition, closest.Position, ItemCatalog.SquashMaxJumpRange);
                     if (Simulation.TryDirection(squash.Position, closest.Position, out var dir, out _))
                         Simulation.Face(squash, dir, instant: true);
                     sim.EmitEvent(squash.Id, SimEventKind.ItemEffect, (int)ItemId.Squash, secondaryId: 0, position: squash.Position);
@@ -196,7 +251,7 @@ namespace Fbt.Core
                     LandPosition = sim.ClampBlink(StartPosition, LandPosition);
                     Stage = SquashStage.Rising;
                     StageElapsed = 0f;
-                    StageDuration = Math.Max(0.05f, ItemCatalog.SquashRiseDuration);
+                    StageDuration = Math.Max(0.05f, IsBigBob ? DuelState.BigBobRiseDuration : ItemCatalog.SquashRiseDuration);
                     sim.EmitEvent(squash.Id, SimEventKind.ItemEffect, (int)ItemId.Squash, secondaryId: 1, position: StartPosition);
                     return;
                 }
@@ -212,7 +267,8 @@ namespace Fbt.Core
                     squash.Position = LandPosition;
                     Stage = SquashStage.Falling;
                     StageElapsed = 0f;
-                    StageDuration = Math.Max(0.05f, ItemCatalog.SquashFallDuration);
+                    StageDuration = Math.Max(0.05f, IsBigBob ? DuelState.BigBobFallDuration : ItemCatalog.SquashFallDuration);
+                    FallingFromSky = false;
                     return;
                 }
 
@@ -224,7 +280,7 @@ namespace Fbt.Core
 
                     Stage = SquashStage.Slammed;
                     StageElapsed = 0f;
-                    StageDuration = Math.Max(0.1f, ItemCatalog.SquashSlamHoldDuration);
+                    StageDuration = Math.Max(0.1f, IsBigBob ? DuelState.BigBobSlamHoldDuration : ItemCatalog.SquashSlamHoldDuration);
                     sim.DetonateSquashImpact(squash, LandPosition);
                     return;
                 }
@@ -233,25 +289,63 @@ namespace Fbt.Core
                 {
                     StageElapsed += dt;
                     if (StageElapsed + 1e-4f < StageDuration) return;
+                    if (IsBigBob)
+                    {
+                        FallingFromSky = false;
+                        Stage = SquashStage.Armed;
+                        StageElapsed = 0f;
+                        StageDuration = 0f;
+                        ScanTimer = DuelState.BigBobHopRestDuration;
+                        StartPosition = squash.Position;
+                        LandPosition = squash.Position;
+                        return;
+                    }
                     RemoveNow(squash);
                     return;
                 }
             }
         }
 
+        static Unit FindBigBobTarget(Simulation sim, Unit squash)
+        {
+            Unit closest = null;
+            float bestD2 = float.MaxValue;
+            for (int i = 0; i < sim.Units.Count; i++)
+            {
+                var u = sim.Units[i];
+                if (!u.IsAlive || u.Team == squash.Team || (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Decoy)) continue;
+                if (u.IsHiddenFromMap || sim.IsBenchedInDuel(u)) continue;
+                float d2 = Vector2.DistanceSquared(u.Position, squash.Position);
+                if (d2 >= bestD2) continue;
+                bestD2 = d2;
+                closest = u;
+            }
+            return closest;
+        }
+
         void TrackTarget(Simulation sim, Unit squash)
         {
             var target = TargetUnitId >= 0 ? sim.GetUnit(TargetUnitId) : null;
-            if (target == null || !target.IsAlive || target.IsHiddenFromMap || !sim.IsVisibleToTeam(target, squash.Team))
+            if (target == null || !target.IsAlive || target.IsHiddenFromMap)
                 return;
-            LandPosition = ClampJumpDestination(sim, StartPosition, target.Position);
+            if (IsBigBob)
+            {
+                if (sim.IsBenchedInDuel(target))
+                    return;
+                LandPosition = ClampJumpDestination(sim, StartPosition, target.Position, DuelState.BigBobHopRange);
+            }
+            else
+            {
+                if (!sim.IsVisibleToTeam(target, squash.Team))
+                    return;
+                LandPosition = ClampJumpDestination(sim, StartPosition, target.Position, ItemCatalog.SquashMaxJumpRange);
+            }
             if (Simulation.TryDirection(StartPosition, LandPosition, out var dir, out _))
                 Simulation.Face(squash, dir, instant: true);
         }
 
-        static Vector2 ClampJumpDestination(Simulation sim, Vector2 origin, Vector2 desired)
+        static Vector2 ClampJumpDestination(Simulation sim, Vector2 origin, Vector2 desired, float maxRange)
         {
-            float maxRange = ItemCatalog.SquashMaxJumpRange;
             var delta = desired - origin;
             float len = delta.Length();
             if (len > maxRange && len > 1e-4f)
@@ -261,11 +355,14 @@ namespace Fbt.Core
 
         internal override bool HasSnapshotState =>
             Stage != SquashStage.Idle || StageElapsed != 0f || StageDuration != 0f || LifetimeRemaining != 0f
-            || TargetUnitId >= 0 || LaunchedFromChest || FallingFromSky;
+            || TargetUnitId >= 0 || LaunchedFromChest || FallingFromSky || IsBigBob;
 
         internal override void WriteState(BinaryWriter w)
         {
-            byte flags = (byte)((byte)Stage | (LaunchedFromChest ? 0x80 : 0) | (FallingFromSky ? 0x40 : 0));
+            byte flags = (byte)((byte)Stage
+                | (LaunchedFromChest ? 0x80 : 0)
+                | (FallingFromSky ? 0x40 : 0)
+                | (IsBigBob ? 0x20 : 0));
             w.Write(flags);
             w.Write(StageElapsed);
             w.Write(StageDuration);
@@ -284,7 +381,8 @@ namespace Fbt.Core
             byte raw = r.ReadByte();
             bool fromChest = (raw & 0x80) != 0;
             bool fromSky = (raw & 0x40) != 0;
-            byte st = (byte)(raw & 0x3F);
+            bool bigBob = (raw & 0x20) != 0;
+            byte st = (byte)(raw & 0x1F);
             StageElapsed = r.ReadSingle();
             StageDuration = r.ReadSingle();
             LifetimeRemaining = r.ReadSingle();
@@ -305,6 +403,7 @@ namespace Fbt.Core
             Stage = (SquashStage)st;
             LaunchedFromChest = fromChest;
             FallingFromSky = fromSky;
+            IsBigBob = bigBob;
         }
 
         internal override void ResetSnapshotState()
@@ -320,6 +419,7 @@ namespace Fbt.Core
             LandPosition = default;
             LaunchedFromChest = false;
             FallingFromSky = false;
+            IsBigBob = false;
         }
     }
 }

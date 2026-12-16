@@ -78,7 +78,7 @@ namespace Fbt.Core
             return new RicardoE
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
-                CastTime = Math.Max(0.02f, Kv1.Float(v, "custom_cast_time", 0.06f)),
+                CastTime = Math.Max(0.02f, Kv1.Float(v, "custom_cast_time", 0.10f)),
                 Cooldown = Math.Max(1f, Kv1.Float(v, "custom_cooldown", 14.0f)),
                 CastRange = Math.Max(150f, Kv1.Float(v, "cast_range", 620f)),
                 BehindOffset = Math.Max(40f, Kv1.Float(v, "behind_offset", 95f)),

@@ -470,5 +470,28 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(pooledBefore - 1, interp.PooledProjectileListCount,
                 "New projectile ID must rent from projectileListPool instead of allocating");
         }
+
+        [Test]
+        public void RecordWithRawState_PoolsAndReusesStateBuffers()
+        {
+            var server = new Simulation();
+            var u = server.Spawn(0, Vector2.Zero, 1000f, 300f);
+            server.IssueMove(u, new Vector2(5000f, 0f));
+            var mirror = new Simulation(isAuthority: false);
+            var interp = new RemoteInterpolation();
+
+            for (int t = 1; t <= 40; t++)
+            {
+                server.Step();
+                double now = t * (double)Simulation.TickDt;
+                var bytes = Snapshot(server);
+                using (var r = new BinaryReader(new MemoryStream(bytes))) mirror.ReadState(r);
+                interp.Record(mirror, ownUnitId: 0, now, bytes);
+                interp.Advance(now);
+            }
+
+            Assert.GreaterOrEqual(interp.PooledStateBufferCount, 1,
+                "Passing rawState bytes must copy into pooled buffers and return them when pruned instead of bypassing stateBufferBuckets");
+        }
     }
 }

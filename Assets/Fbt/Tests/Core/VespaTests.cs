@@ -900,11 +900,11 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(70f, baseAgi, 1e-3f);
             Assert.AreEqual(320f, baseSpeed, 1e-3f);
 
-            // Base state: Charging, 0/1000 bar, no Shin/Mang, base LVLs (Q/Q2/W/E=0, E2/T/T2/F=1, G=2).
+            // Base state: Charging, 0/1500 bar, no Shin/Mang, base LVLs (Q/Q2/W/E=0, E2/T/T2/F=1, G=2).
             Assert.IsTrue(sim.TryGetResourceBar(v, out var bar));
             Assert.AreEqual(ResourceBarStyle.Shin, bar.Style);
             Assert.AreEqual(0f, bar.Value, 1e-3f);
-            Assert.AreEqual(1000f, bar.Max, 1e-3f);
+            Assert.AreEqual(1500f, bar.Max, 1e-3f);
             Assert.AreEqual(VespaShinPhase.Charging, d.ShinPhase);
             Assert.IsNull(ShinModifier.Of(v));
             Assert.IsNull(MangModifier.Of(v));
@@ -927,10 +927,10 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(VespaShinPhase.Charging, d.ShinPhase);
             Assert.IsNull(ShinModifier.Of(v));
 
-            // Reaching 1000 activates Shin (+10% DR, +50 MS; no baseline shield LVL bonus without Hwando) + 1st Mang (+1 all skill LVLs; 0 baseline AGI without Mang mastery).
-            sim.ApplyDamage(v, enemy, 300f); // clamps at 1000 -> ShinActive
+            // Reaching 1500 activates Shin (+10% DR, +50 MS; no baseline shield LVL bonus without Hwando) + 1st Mang (+1 all skill LVLs; 0 baseline AGI without Mang mastery).
+            sim.ApplyDamage(v, enemy, 800f); // clamps at 1500 -> ShinActive
             Assert.AreEqual(VespaShinPhase.ShinActive, d.ShinPhase);
-            Assert.AreEqual(1000f, d.ShinCharge, 1e-2f);
+            Assert.AreEqual(1500f, d.ShinCharge, 1e-2f);
             Assert.IsTrue(sim.TryGetResourceBar(v, out bar));
             Assert.AreEqual(ResourceBarStyle.ShinActive, bar.Style);
             Assert.IsNotNull(ShinModifier.Of(v));
@@ -982,7 +982,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(d.ShinCharge, VespaD.Of(mirror.GetUnit(0)).ShinCharge, 1e-3f);
 
             // Draining Shin bar to 0 removes Shin and grants 2nd Mang (+2 all LVLs, 0 baseline AGI, base speed restored).
-            sim.ApplyDamage(enemy, v, 700f); // 630 taken >= remaining 500 -> reaches 0
+            sim.ApplyDamage(enemy, v, 1200f); // 1080 taken >= remaining 1000 -> reaches 0
             Assert.AreEqual(VespaShinPhase.DualMang, d.ShinPhase);
             Assert.AreEqual(0f, d.ShinCharge, 1e-3f);
             Assert.IsNull(ShinModifier.Of(v));
@@ -1016,10 +1016,10 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2, MangModifier.Of(mirror.GetUnit(0))?.Stacks);
             Assert.AreEqual(VespaShinPhase.DualMang, VespaD.Of(mirror.GetUnit(0)).ShinPhase);
 
-            // Reaching 8s out of combat drops 2nd Mang (back to 1 Mang) and immediately restores full 1000 Shin + ShinModifier.
+            // Reaching 8s out of combat drops 2nd Mang (back to 1 Mang) and immediately restores full 1500 Shin + ShinModifier.
             Run(5.1);
             Assert.AreEqual(VespaShinPhase.ShinActive, d.ShinPhase);
-            Assert.AreEqual(1000f, d.ShinCharge, 1e-2f);
+            Assert.AreEqual(1500f, d.ShinCharge, 1e-2f);
             Assert.IsNotNull(ShinModifier.Of(v), "Shin must activate immediately when 2nd Mang drops out of combat");
             Assert.AreEqual(1, MangModifier.Of(v)?.Stacks);
             Assert.AreEqual(baseAgi, v.Agility, 1e-3f);
@@ -1030,7 +1030,7 @@ namespace Fbt.Core.Tests
 
             // Restored Shin drains normally on hit (-50).
             sim.ApplyDamage(v, enemy, 200f);
-            Assert.AreEqual(950f, d.ShinCharge, 1e-2f);
+            Assert.AreEqual(1450f, d.ShinCharge, 1e-2f);
         }
 
         [Test]
@@ -1179,12 +1179,12 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0, v.Abilities[2].EffectiveCombatLevel(v));
             Assert.AreEqual(0, v.Abilities[3].EffectiveCombatLevel(v));
 
-            sim.ApplyDamage(v, target, 1000f); // 1 Mang (ShinActive)
+            sim.ApplyDamage(v, target, 1500f); // 1 Mang (ShinActive)
             Assert.AreEqual(1, v.Abilities[0].EffectiveCombatLevel(v));
             Assert.AreEqual(1, v.Abilities[2].EffectiveCombatLevel(v));
             Assert.AreEqual(1, v.Abilities[3].EffectiveCombatLevel(v));
 
-            sim.ApplyDamage(target, v, 1200f); // 2 Mang (DualMang)
+            sim.ApplyDamage(target, v, 1700f); // 2 Mang (DualMang)
             Assert.AreEqual(2, v.Abilities[0].EffectiveCombatLevel(v));
             Assert.AreEqual(2, v.Abilities[2].EffectiveCombatLevel(v));
             Assert.AreEqual(2, v.Abilities[3].EffectiveCombatLevel(v));
@@ -1258,8 +1258,8 @@ namespace Fbt.Core.Tests
             var target = Dummy(1, 350f, 0f);
 
             // Reach 2 Mang stacks (DualMang): +2 combat LVL on Vespa's abilities, 0 on items and defenses.
-            sim.ApplyDamage(v, target, 1000f); // 1 Mang
-            sim.ApplyDamage(target, v, 1200f); // 2 Mang
+            sim.ApplyDamage(v, target, 1500f); // 1 Mang
+            sim.ApplyDamage(target, v, 1700f); // 2 Mang
             Assert.AreEqual(2, MangModifier.Of(v)?.Stacks);
             Assert.AreEqual(2, v.CombatLevelBonus, "2 Mang must grant +2 combat LVL to Vespa's abilities.");
             Assert.AreEqual(0, v.DefenseLevelBonus, "Mang must not grant defense LVL.");

@@ -175,6 +175,23 @@ namespace Fbt.Core
     public sealed partial class Simulation
     {
         int nextAttackId = 1;
+        int attackClockCaptorTopologyVersion = -1;
+        bool anyAttackClockCaptor;
+
+        bool HasAnyAttackClockCaptor()
+        {
+            if (attackClockCaptorTopologyVersion != abilityTopologyVersion)
+            {
+                bool found = false;
+                for (int i = 0; i < units.Count; i++)
+                {
+                    if (units[i].hasAttackClockCaptor) { found = true; break; }
+                }
+                anyAttackClockCaptor = found;
+                attackClockCaptorTopologyVersion = abilityTopologyVersion;
+            }
+            return anyAttackClockCaptor;
+        }
 
         bool HasSlowedAttack(int owner)
         {
@@ -186,10 +203,12 @@ namespace Fbt.Core
         void TrySlowAttack(AttackClock clock, int team, Vector2 position, int sourceUnitId = -1)
         {
             if (clock.SlowImmune || clock.SlowOwnerId >= 0) return;
-            foreach (var u in units)
+            for (int i = 0; i < units.Count; i++)
             {
+                var u = units[i];
+                if (!u.hasAttackClockCaptor || !u.IsAlive || u.ArePassivesDisabled || u.Id == sourceUnitId || u.Team == team || clock.capturedBy.Contains(u.Id)) continue;
                 var d = IkkiD.Of(u);
-                if (d == null || !u.IsAlive || u.ArePassivesDisabled || u.Id == sourceUnitId || u.Team == team || clock.capturedBy.Contains(u.Id)) continue;
+                if (d == null) continue;
                 float radius = d.EffectiveRadius(u);
                 if (radius <= 0f || Vector2.DistanceSquared(u.Position, position) > radius * radius) continue;
 
@@ -245,11 +264,12 @@ namespace Fbt.Core
 
         void CheckMovingAttacks()
         {
+            if (!HasAnyAttackClockCaptor()) return;
             bool anyWatcher = false;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (!u.IsAlive || u.ArePassivesDisabled) continue;
+                if (!u.hasAttackClockCaptor || !u.IsAlive || u.ArePassivesDisabled) continue;
                 var d = IkkiD.Of(u);
                 if (d == null) continue;
                 bool activeOverdrive = IkkiTalents.HasPhantomStrike(u) && d.IsActiveWindow;

@@ -639,6 +639,7 @@ namespace Fbt.View
             {
                 this.owner = owner;
                 pickingMode = PickingMode.Ignore;
+                usageHints |= UsageHints.DynamicColor;
                 style.position = Position.Absolute;
                 style.left = 0f;
                 style.right = 0f;

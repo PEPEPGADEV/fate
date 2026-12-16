@@ -53,6 +53,7 @@ namespace Fbt.View
 
         sealed class AssassinActor
         {
+            public int SubjectUnitId;
             public GameObject Go;
             public Transform HeadAnchor;
             public bool HasHeadAnchor;
@@ -71,7 +72,7 @@ namespace Fbt.View
         }
 
         static readonly List<HorseActor> horses = new List<HorseActor>(2);
-        static AssassinActor assassin;
+        static readonly List<AssassinActor> assassins = new List<AssassinActor>(2);
         static GameObject rainAudioGo;
         static AudioSource rainAudio;
         static AudioClip rainAudioClip;
@@ -178,7 +179,15 @@ namespace Fbt.View
 
         static void SpawnTrainedAssassin(UnitViews views, Unit victim, Vector3 victimPos, GameObject assassinPrefab)
         {
-            ClearAssassin();
+            int subjectId = victim?.Id ?? -1;
+            for (int i = assassins.Count - 1; i >= 0; i--)
+            {
+                if (assassins[i].SubjectUnitId == subjectId)
+                {
+                    DestroyAssassinActor(assassins[i]);
+                    assassins.RemoveAt(i);
+                }
+            }
             Vector3 victimForward = victim != null && victim.Facing.LengthSquared() > 1e-4f
                 ? new Vector3(victim.Facing.X, 0f, victim.Facing.Y).normalized
                 : (victim != null && victim.Team == 1 ? Vector3.left : Vector3.right);
@@ -244,8 +253,9 @@ namespace Fbt.View
             }
 
             Transform headAnchor = go != null ? UnitViews.ResolveHeadBone(go.transform, Loadouts.LiShuwen) : null;
-            assassin = new AssassinActor
+            assassins.Add(new AssassinActor
             {
+                SubjectUnitId = subjectId,
                 Go = go,
                 HeadAnchor = headAnchor,
                 HasHeadAnchor = headAnchor != null,
@@ -257,38 +267,51 @@ namespace Fbt.View
                 VictimPos = victimPos,
                 Struck = false,
                 Remaining = 2.60f,
-            };
+            });
         }
 
         static void TriggerAssassinKneeBreaker(UnitViews views, Unit victim, Vector3 victimPos, bool own)
         {
-            Vector3 dir = assassin != null ? assassin.Dir : Vector3.right;
-            Vector3 strikeOrigin = assassin != null && assassin.Go != null
-                ? assassin.Go.transform.position
+            int subjectId = victim?.Id ?? -1;
+            AssassinActor actor = null;
+            for (int i = 0; i < assassins.Count; i++)
+            {
+                if (assassins[i].SubjectUnitId == subjectId)
+                {
+                    actor = assassins[i];
+                    break;
+                }
+            }
+            if (actor == null && assassins.Count == 1)
+                actor = assassins[0];
+
+            Vector3 dir = actor != null ? actor.Dir : (victim != null && victim.Team == 1 ? Vector3.left : Vector3.right);
+            Vector3 strikeOrigin = actor != null && actor.Go != null
+                ? actor.Go.transform.position
                 : victimPos - dir * 1.15f;
             Quaternion rot = Quaternion.LookRotation(dir, Vector3.up);
 
-            if (assassin != null)
+            if (actor != null)
             {
-                assassin.Struck = true;
-                assassin.Remaining = AssassinPostHitHold;
-                if (assassin.ChargeOrbFx != null)
+                actor.Struck = true;
+                actor.Remaining = AssassinPostHitHold;
+                if (actor.ChargeOrbFx != null)
                 {
-                    if (assassin.ChargeOrbFx.IsAlive) assassin.ChargeOrbFx.Destroy();
-                    assassin.ChargeOrbFx = null;
+                    if (actor.ChargeOrbFx.IsAlive) actor.ChargeOrbFx.Destroy();
+                    actor.ChargeOrbFx = null;
                 }
-                if (assassin.ChargeArcsFx != null)
+                if (actor.ChargeArcsFx != null)
                 {
-                    if (assassin.ChargeArcsFx.IsAlive) assassin.ChargeArcsFx.Destroy();
-                    assassin.ChargeArcsFx = null;
+                    if (actor.ChargeArcsFx.IsAlive) actor.ChargeArcsFx.Destroy();
+                    actor.ChargeArcsFx = null;
                 }
-                if (assassin.Anim != null && assassin.Anim["cqq"] is AnimationState st)
+                if (actor.Anim != null && actor.Anim["cqq"] is AnimationState st)
                 {
                     st.time = CqqHoldTime;
                     st.speed = (CqqBurstStart - CqqHoldTime) / CqqPostJabDelay;
-                    assassin.Anim.Play("cqq");
+                    actor.Anim.Play("cqq");
                 }
-                SpawnAssassinOverheadEmote(assassin, strikeOrigin);
+                SpawnAssassinOverheadEmote(actor, strikeOrigin);
             }
 
             // Exact close-range Li Shuwen T first punch jab ONLY (UnitViews.LiShuwenT CuePunchJab: crisp one-inch jab, no delayed blast wave).
@@ -328,7 +351,7 @@ namespace Fbt.View
         {
             if (!active || world == null || !world.Rounds.Enabled || !world.Rounds.Duel.IsActive)
             {
-                if (horses.Count > 0 || assassin != null || rainAudioGo != null) CleanupAll();
+                if (horses.Count > 0 || assassins.Count > 0 || rainAudioGo != null) CleanupAll();
                 else DuelTomatoView.CleanupAll();
                 return;
             }
@@ -348,22 +371,24 @@ namespace Fbt.View
                 }
             }
 
-            if (assassin != null)
+            for (int i = assassins.Count - 1; i >= 0; i--)
             {
-                assassin.Remaining -= dt;
-                if (assassin.Struck && assassin.Anim != null && assassin.Anim["cqq"] is AnimationState st)
+                var a = assassins[i];
+                a.Remaining -= dt;
+                if (a.Struck && a.Anim != null && a.Anim["cqq"] is AnimationState st)
                 {
                     if (st.time >= CqqBurstStart) st.speed = 0f;
-                    assassin.Bodygroups?.ApplyAt(st.clip, st.time);
+                    a.Bodygroups?.ApplyAt(st.clip, st.time);
                 }
-                if (assassin.EmoteGo != null)
-                    UpdateAssassinOverheadEmote(assassin, dt);
-                if (assassin.Remaining <= 0f)
+                if (a.EmoteGo != null)
+                    UpdateAssassinOverheadEmote(a, dt);
+                if (a.Remaining <= 0f)
                 {
-                    Vector3 vanishPos = assassin.Go != null ? assassin.Go.transform.position : assassin.VictimPos;
+                    Vector3 vanishPos = a.Go != null ? a.Go.transform.position : a.VictimPos;
                     var poof = VfxPlayer.Play(SmokePoofEffect, vanishPos + Vector3.up * 0.9f, Quaternion.identity);
                     if (poof != null) poof.SetUniformScale(0.95f);
-                    ClearAssassin();
+                    DestroyAssassinActor(a);
+                    assassins.RemoveAt(i);
                 }
             }
         }
@@ -482,14 +507,20 @@ namespace Fbt.View
             if (a.EmoteMat != null) { Object.Destroy(a.EmoteMat); a.EmoteMat = null; }
         }
 
-        static void ClearAssassin()
+        static void DestroyAssassinActor(AssassinActor a)
         {
-            if (assassin == null) return;
-            if (assassin.ChargeOrbFx != null && assassin.ChargeOrbFx.IsAlive) assassin.ChargeOrbFx.Destroy();
-            if (assassin.ChargeArcsFx != null && assassin.ChargeArcsFx.IsAlive) assassin.ChargeArcsFx.Destroy();
-            DestroyAssassinEmote(assassin);
-            if (assassin.Go != null) Object.Destroy(assassin.Go);
-            assassin = null;
+            if (a == null) return;
+            if (a.ChargeOrbFx != null && a.ChargeOrbFx.IsAlive) a.ChargeOrbFx.Destroy();
+            if (a.ChargeArcsFx != null && a.ChargeArcsFx.IsAlive) a.ChargeArcsFx.Destroy();
+            DestroyAssassinEmote(a);
+            if (a.Go != null) Object.Destroy(a.Go);
+        }
+
+        static void ClearAssassins()
+        {
+            for (int i = 0; i < assassins.Count; i++)
+                DestroyAssassinActor(assassins[i]);
+            assassins.Clear();
         }
 
         static void UpdateSquashRainMusic(Simulation world, float dt)
@@ -595,7 +626,7 @@ namespace Fbt.View
                 if (h.EmoteFx != null && h.EmoteFx.IsAlive) h.EmoteFx.Destroy();
             }
             horses.Clear();
-            ClearAssassin();
+            ClearAssassins();
             CleanupSquashRainMusic();
             DuelTomatoView.CleanupAll();
         }

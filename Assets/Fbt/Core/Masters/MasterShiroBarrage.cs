@@ -183,7 +183,7 @@ namespace Fbt.Core
                 && target.Unit.Team != hero.Team
                 && sim.CanHitEnemy(hero, target.Unit, isDirect: true)
                 && sim.IsVisibleTo(target.Unit, hero)
-                && Vector2.Distance(hero.Position, sim.SeenPosition(hero, target.Unit)) <= EnemyCastRange)
+                && Vector2.Distance(hero.Position, sim.SeenPosition(caster, target.Unit)) <= EnemyCastRange)
             {
                 resolvedTarget = target.Unit;
                 return ShiroCastMode.EnemyHoming;
@@ -283,7 +283,7 @@ namespace Fbt.Core
                 }
                 if (sim.IsAuthority)
                 {
-                    var mod = sim.ApplyModifier<ShiroSwordOrbitModifier>(orbitTarget, caster, OrbitDuration);
+                    var mod = sim.ApplyModifier<ShiroSwordOrbitModifier>(orbitTarget, caster, OrbitDuration, bypassInvulnerability: true);
                     if (mod != null)
                     {
                         mod.InitSlots((byte)swordCount);

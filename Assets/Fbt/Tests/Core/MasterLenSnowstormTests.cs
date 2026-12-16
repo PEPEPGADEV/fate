@@ -434,5 +434,224 @@ namespace Fbt.Core.Tests
             Assert.IsNull(LenSleepMarkModifier.Of(enemyHit), "Sleep mark must expire alongside the 3 s vision debuff.");
             Assert.IsTrue(sim.IsVisibleTo(hero, enemyHit), "After 3 s debuff expires, victim sees Len's hero again.");
         }
+
+        [Test]
+        public void SnowstormEnd_CancelsMidCastMasterInsteadOfSoftlocking()
+        {
+            var sim = new Simulation(isAuthority: true, nav: fuyukiNav);
+            var heroStart = fuyukiNav.NearestFree(new Vector2(-1200f, 1200f), MapNavGrid.ZoneArena);
+            var enemyStart = fuyukiNav.NearestFree(heroStart + new Vector2(400f, 0f), MapNavGrid.ZoneArena);
+            var (hero, len) = SpawnPair(sim, Loadouts.Ikki, Loadouts.Len, team: 0, heroStart);
+            var (enemy, enemyRin) = SpawnPair(sim, Loadouts.Ikki, Loadouts.Rin, team: 1, enemyStart);
+            len.MasterUpgraded = true;
+            int rIdx = LenRIndex(len);
+            var storm = LenSnowstorm.Of(len);
+
+            var mark = sim.ApplyModifier<LenSleepMarkModifier>(enemy, len, LenSleepOrb.DefaultMarkDuration);
+            mark.ViewerTeam = (sbyte)len.Team;
+            mark.TotalDuration = LenSleepOrb.DefaultMarkDuration;
+
+            Assert.IsTrue(sim.Apply(hero, Order.CastOn(rIdx, enemy.Id, enemy.Position).WithMaster()));
+            Run(sim, storm.IntroDuration + 0.05);
+            Assert.AreEqual(LenSnowstormStage.Active, storm.Stage);
+
+            // Start enemy Rin F cast inside ZoneSnow, then end Snowstorm mid-cast via timer expiry.
+            Run(sim, storm.StormDuration - 0.15);
+            Assert.IsTrue(sim.Apply(enemy, Order.Cast(4, hero.Position).WithMaster()));
+            Assert.IsNotNull(enemyRin.Casting, "Enemy Rin should be mid-cast inside ZoneSnow");
+
+            Run(sim, 0.25);
+            Assert.AreEqual(LenSnowstormStage.None, storm.Stage);
+            Assert.AreEqual(MasterState.Parked, enemyRin.MasterState);
+            Assert.IsNull(enemyRin.Casting, "ReturnActiveMasterFromSnow must cancel active cast instead of softlocking");
+            Assert.AreEqual(0f, enemyRin.Abilities[4].CooldownRemaining, 1e-4f, "Interrupted cast on storm exit refunds CD");
+            Assert.IsTrue(sim.Apply(enemy, Order.Cast(4, hero.Position).WithMaster()),
+                "Master must remain able to cast F after returning from Snowstorm");
+        }
+
+        [Test]
+        public void ParallelSnowstorms_AllocateDistinctSlots_IsolateNavigationAndVision_AndReuseFreedSlots()
+        {
+            var sim = new Simulation(isAuthority: true, nav: fuyukiNav);
+            var basePos = fuyukiNav.NearestFree(new Vector2(-1200f, 1200f), MapNavGrid.ZoneArena);
+
+            var (h0, l0) = SpawnPair(sim, Loadouts.Ikki, Loadouts.Len, team: 0, basePos);
+            var (h1, l1) = SpawnPair(sim, Loadouts.Ikki, Loadouts.Len, team: 0, fuyukiNav.NearestFree(basePos + new Vector2(0f, 300f), MapNavGrid.ZoneArena));
+            var (h2, l2) = SpawnPair(sim, Loadouts.Ikki, Loadouts.Len, team: 0, fuyukiNav.NearestFree(basePos + new Vector2(0f, -300f), MapNavGrid.ZoneArena));
+            var (h3, l3) = SpawnPair(sim, Loadouts.Ikki, Loadouts.Len, team: 0, fuyukiNav.NearestFree(basePos + new Vector2(-300f, 0f), MapNavGrid.ZoneArena));
+
+            var e0 = sim.Spawn(1, fuyukiNav.NearestFree(h0.Position + new Vector2(400f, 0f), MapNavGrid.ZoneArena), 2000f, 300f, Loadouts.Ikki);
+            var e1 = sim.Spawn(1, fuyukiNav.NearestFree(h1.Position + new Vector2(400f, 0f), MapNavGrid.ZoneArena), 2000f, 300f, Loadouts.Ikki);
+            var e2 = sim.Spawn(1, fuyukiNav.NearestFree(h2.Position + new Vector2(400f, 0f), MapNavGrid.ZoneArena), 2000f, 300f, Loadouts.Ikki);
+            var e3 = sim.Spawn(1, fuyukiNav.NearestFree(h3.Position + new Vector2(400f, 0f), MapNavGrid.ZoneArena), 2000f, 300f, Loadouts.Ikki);
+
+            l0.MasterUpgraded = l1.MasterUpgraded = l2.MasterUpgraded = l3.MasterUpgraded = true;
+            int rIdx = LenRIndex(l0);
+            var s0 = LenSnowstorm.Of(l0);
+            var s1 = LenSnowstorm.Of(l1);
+            var s2 = LenSnowstorm.Of(l2);
+            var s3 = LenSnowstorm.Of(l3);
+
+            void Mark(Unit target, Unit caster)
+            {
+                var mark = sim.ApplyModifier<LenSleepMarkModifier>(target, caster, LenSleepOrb.DefaultMarkDuration);
+                mark.ViewerTeam = (sbyte)caster.Team;
+                mark.TotalDuration = LenSleepOrb.DefaultMarkDuration;
+            }
+
+            Mark(e0, l0);
+            Mark(e1, l1);
+            Mark(e2, l2);
+
+            Assert.IsTrue(sim.Apply(h0, Order.CastOn(rIdx, e0.Id, e0.Position).WithMaster()));
+            Assert.IsTrue(sim.Apply(h1, Order.CastOn(rIdx, e1.Id, e1.Position).WithMaster()));
+            Assert.IsTrue(sim.Apply(h2, Order.CastOn(rIdx, e2.Id, e2.Position).WithMaster()));
+
+            Assert.AreEqual(0, s0.ArenaSlot);
+            Assert.AreEqual(1, s1.ArenaSlot);
+            Assert.AreEqual(2, s2.ArenaSlot);
+
+            Run(sim, s0.IntroDuration + 0.05);
+            Assert.AreEqual(LenSnowstormStage.Active, s0.Stage);
+            Assert.AreEqual(LenSnowstormStage.Active, s1.Stage);
+            Assert.AreEqual(LenSnowstormStage.Active, s2.Stage);
+
+            // Each pair sits inside its own distinct snow arena slot.
+            Assert.AreEqual(0, MapNavGrid.SnowArenaSlotOf(h0.Position.X, h0.Position.Y));
+            Assert.AreEqual(0, MapNavGrid.SnowArenaSlotOf(e0.Position.X, e0.Position.Y));
+            Assert.AreEqual(1, MapNavGrid.SnowArenaSlotOf(h1.Position.X, h1.Position.Y));
+            Assert.AreEqual(1, MapNavGrid.SnowArenaSlotOf(e1.Position.X, e1.Position.Y));
+            Assert.AreEqual(2, MapNavGrid.SnowArenaSlotOf(h2.Position.X, h2.Position.Y));
+            Assert.AreEqual(2, MapNavGrid.SnowArenaSlotOf(e2.Position.X, e2.Position.Y));
+
+            Assert.AreEqual(MapNavGrid.ZoneSnow, fuyukiNav.ZoneId(h1.Position.X, h1.Position.Y));
+            Assert.AreEqual(MapNavGrid.ZoneSnow, fuyukiNav.ZoneId(h2.Position.X, h2.Position.Y));
+            Assert.AreEqual(MapNavGrid.SnowArenaGroundHeight, fuyukiNav.GroundHeight(h1.Position.X, h1.Position.Y), 1e-2f);
+            Assert.AreEqual(MapNavGrid.SnowArenaGroundHeight, fuyukiNav.GroundHeight(h2.Position.X, h2.Position.Y), 1e-2f);
+
+            // Navigation, blinking, and line of sight work natively inside shifted slot 1 and never leak across slots.
+            Assert.IsTrue(fuyukiNav.HasLineOfSight(h1.Position, e1.Position));
+            Assert.IsFalse(fuyukiNav.HasLineOfSight(h1.Position, h0.Position));
+            Assert.IsFalse(fuyukiNav.HasLineOfSight(h1.Position, h2.Position));
+            var slot1Center = MapNavGrid.SnowArenaCenterOf(1);
+            var clampedBlink = fuyukiNav.ClampBlink(h1.Position, slot1Center + new Vector2(4000f, 0f));
+            Assert.AreEqual(1, MapNavGrid.SnowArenaSlotOf(clampedBlink.X, clampedBlink.Y),
+                "ClampBlink in shifted snow slot must stay in slot 1, not jump to slot 0.");
+            Assert.IsTrue(fuyukiNav.IsTraversableInZone(clampedBlink.X, clampedBlink.Y, MapNavGrid.ZoneSnow));
+
+            var beforeMove = h1.Position;
+            Assert.IsTrue(sim.Apply(h1, Order.Move(slot1Center + new Vector2(0f, 900f))));
+            Run(sim, 0.5);
+            Assert.Greater(h1.Position.Y, beforeMove.Y + 50f, "Hero inside shifted snow slot 1 must pathfind and move freely.");
+            Assert.AreEqual(1, MapNavGrid.SnowArenaSlotOf(h1.Position.X, h1.Position.Y));
+
+            // Snapshot round-trip preserves every storm's ArenaSlot accurately.
+            using (var ms = new MemoryStream())
+            {
+                using (var bw = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true))
+                    sim.WriteState(bw);
+                ms.Position = 0;
+                var client = new Simulation(isAuthority: false, nav: fuyukiNav);
+                using (var br = new BinaryReader(ms))
+                    client.ReadState(br);
+
+                Assert.AreEqual(0, LenSnowstorm.Of(client.GetUnit(l0.Id)).ArenaSlot);
+                Assert.AreEqual(1, LenSnowstorm.Of(client.GetUnit(l1.Id)).ArenaSlot);
+                Assert.AreEqual(2, LenSnowstorm.Of(client.GetUnit(l2.Id)).ArenaSlot);
+            }
+
+            // Ending storm 0 frees slot 0 without touching storms 1 and 2; storm 3 then reuses slot 0.
+            sim.ApplyDamage(h0, e0, 9999f);
+            Run(sim, 0.1);
+            Assert.AreEqual(LenSnowstormStage.None, s0.Stage);
+            Assert.AreEqual(-1, s0.ArenaSlot);
+            Assert.AreEqual(MapNavGrid.ZoneArena, fuyukiNav.ZoneId(h0.Position.X, h0.Position.Y));
+            Assert.AreEqual(LenSnowstormStage.Active, s1.Stage);
+            Assert.AreEqual(LenSnowstormStage.Active, s2.Stage);
+
+            Mark(e3, l3);
+            Assert.IsTrue(sim.Apply(h3, Order.CastOn(rIdx, e3.Id, e3.Position).WithMaster()));
+            Assert.AreEqual(0, s3.ArenaSlot, "Freed slot 0 must be reused by the next snowstorm.");
+        }
+
+        [Test]
+        public void ParallelSnowstorms_BlockPullingAlreadyStormedHeroOrEnemy()
+        {
+            var sim = new Simulation(isAuthority: true, nav: fuyukiNav);
+            var basePos = fuyukiNav.NearestFree(new Vector2(-1200f, 1200f), MapNavGrid.ZoneArena);
+            var (h0, l0) = SpawnPair(sim, Loadouts.Ikki, Loadouts.Len, team: 0, basePos);
+            var (h1, l1) = SpawnPair(sim, Loadouts.Ikki, Loadouts.Len, team: 0, fuyukiNav.NearestFree(basePos + new Vector2(0f, 250f), MapNavGrid.ZoneArena));
+            var (e0, enemyLen0) = SpawnPair(sim, Loadouts.Ikki, Loadouts.Len, team: 1, fuyukiNav.NearestFree(basePos + new Vector2(350f, 0f), MapNavGrid.ZoneArena));
+            var e1 = sim.Spawn(1, fuyukiNav.NearestFree(basePos + new Vector2(350f, 250f), MapNavGrid.ZoneArena), 2000f, 300f, Loadouts.Ikki);
+
+            l0.MasterUpgraded = l1.MasterUpgraded = enemyLen0.MasterUpgraded = true;
+            int rIdx = LenRIndex(l0);
+
+            void Mark(Unit target, Unit caster)
+            {
+                var mark = sim.ApplyModifier<LenSleepMarkModifier>(target, caster, LenSleepOrb.DefaultMarkDuration);
+                mark.ViewerTeam = (sbyte)caster.Team;
+                mark.TotalDuration = LenSleepOrb.DefaultMarkDuration;
+            }
+
+            Mark(e0, l0);
+            Mark(e0, l1);
+            Mark(e1, l1);
+            Mark(h0, enemyLen0);
+            Mark(h1, enemyLen0);
+
+            // l0 starts Intro on e0 -> e0 and h0 are now locked into storm 0.
+            Assert.IsTrue(sim.Apply(h0, Order.CastOn(rIdx, e0.Id, e0.Position).WithMaster()));
+            Assert.AreEqual(LenSnowstormStage.Intro, LenSnowstorm.Of(l0).Stage);
+
+            // l1 cannot steal e0, and enemyLen0 cannot pull anyone because her own hero e0 is already in storm 0.
+            Assert.IsFalse(sim.Apply(h1, Order.CastOn(rIdx, e0.Id, e0.Position).WithMaster()),
+                "Second Len must not pull an enemy already in another Len's storm intro.");
+            Assert.IsFalse(sim.Apply(e0, Order.CastOn(rIdx, h1.Id, h1.Position).WithMaster()),
+                "Enemy Len must not cast R-R while her own hero is already in another storm.");
+
+            // l1 CAN still pull a separate marked enemy e1 into slot 1 simultaneously.
+            Assert.IsTrue(sim.Apply(h1, Order.CastOn(rIdx, e1.Id, e1.Position).WithMaster()));
+            Assert.AreEqual(1, LenSnowstorm.Of(l1).ArenaSlot);
+        }
+
+        [Test]
+        public void ParallelSnowstorms_EndingSlot0DoesNotReturnAlliedMasterActiveInSlot1()
+        {
+            var sim = new Simulation(isAuthority: true, nav: fuyukiNav);
+            var basePos = fuyukiNav.NearestFree(new Vector2(-1200f, 1200f), MapNavGrid.ZoneArena);
+            var (h0, l0) = SpawnPair(sim, Loadouts.Ikki, Loadouts.Len, team: 0, basePos);
+            var (h1, l1) = SpawnPair(sim, Loadouts.Ikki, Loadouts.Len, team: 0, fuyukiNav.NearestFree(basePos + new Vector2(0f, 300f), MapNavGrid.ZoneArena));
+            var e0 = sim.Spawn(1, fuyukiNav.NearestFree(basePos + new Vector2(350f, 0f), MapNavGrid.ZoneArena), 2000f, 300f, Loadouts.Ikki);
+            var e1 = sim.Spawn(1, fuyukiNav.NearestFree(basePos + new Vector2(350f, 300f), MapNavGrid.ZoneArena), 2000f, 300f, Loadouts.Ikki);
+
+            l0.MasterUpgraded = l1.MasterUpgraded = true;
+            int rIdx = LenRIndex(l0);
+            var s0 = LenSnowstorm.Of(l0);
+            var s1 = LenSnowstorm.Of(l1);
+
+            var m0 = sim.ApplyModifier<LenSleepMarkModifier>(e0, l0, LenSleepOrb.DefaultMarkDuration);
+            m0.ViewerTeam = 0; m0.TotalDuration = LenSleepOrb.DefaultMarkDuration;
+            var m1 = sim.ApplyModifier<LenSleepMarkModifier>(e1, l1, LenSleepOrb.DefaultMarkDuration);
+            m1.ViewerTeam = 0; m1.TotalDuration = LenSleepOrb.DefaultMarkDuration;
+
+            Assert.IsTrue(sim.Apply(h0, Order.CastOn(rIdx, e0.Id, e0.Position).WithMaster()));
+            Assert.IsTrue(sim.Apply(h1, Order.CastOn(rIdx, e1.Id, e1.Position).WithMaster()));
+            Run(sim, s0.IntroDuration + 0.05);
+
+            // Summon l1 cat inside slot 1 (same team 0 as h0 in slot 0).
+            Assert.IsTrue(sim.Apply(h1, Order.Cast(4, h1.Position).WithMaster()));
+            Assert.AreEqual(MasterState.Active, l1.MasterState);
+            Assert.AreEqual(1, MapNavGrid.SnowArenaSlotOf(l1.Position.X, l1.Position.Y));
+
+            // Kill e0 to end slot 0 storm; allied master l1 in slot 1 MUST remain active in slot 1!
+            sim.ApplyDamage(h0, e0, 9999f);
+            Run(sim, 0.1);
+            Assert.AreEqual(LenSnowstormStage.None, s0.Stage);
+            Assert.AreEqual(LenSnowstormStage.Active, s1.Stage);
+            Assert.AreEqual(MasterState.Active, l1.MasterState,
+                "Ending slot 0 storm must not return an allied Master operating in slot 1.");
+            Assert.AreEqual(1, MapNavGrid.SnowArenaSlotOf(l1.Position.X, l1.Position.Y));
+        }
     }
 }

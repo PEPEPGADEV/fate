@@ -50,8 +50,15 @@ namespace Fbt.View
             // Cached static ground conformance heights for circular portals (sampled once per portal)
             public bool CircularGroundCacheValid;
             public float CircularCenterY;
+            public float BuiltCircularRimVis = -1f;
             public readonly float[] CircularRingInY = new float[CircularSegs];
             public readonly float[] CircularRingOutY = new float[CircularSegs];
+
+            // Cached lateral ground conformance profile for linear / dash spines (sampled once per spine sample)
+            public float SpineInnerProbeW = 0.20f;
+            public float SpineOuterProbeW = 0.50f;
+            public float TailExtY0, TailExtY1, HeadExtY0, HeadExtY1;
+            public Bounds SpineWorldBounds;
 
             // Live dash track polyline points
             public readonly List<Vector3> DashPoints = new List<Vector3>(32);
@@ -65,6 +72,12 @@ namespace Fbt.View
             public float WidthScale = 1f;
             public float CloseStartU = 0.94f;
             public float PrevOpenFrontU, PrevCloseTailU;
+            public float BuiltOpenFrontU = float.NaN;
+            public float BuiltCloseTailU = float.NaN;
+            public float BuiltWidthScale = float.NaN;
+            public bool TeethTopologyValid;
+            public int BuiltVoidVertCount;
+            public int BuiltTapeVertCount;
             public bool ManualProgress;
             public bool GeometryDirty = true;
 
@@ -72,6 +85,11 @@ namespace Fbt.View
             public Quaternion SliderWorldRot = Quaternion.identity;
 
             public readonly List<SpineSample> Spine = new List<SpineSample>(64);
+            public readonly List<Vector3> TeethPos = new List<Vector3>(2048);
+            public readonly List<Vector3> TeethNrm = new List<Vector3>(2048);
+            public readonly List<float> ToothCachedCurHw = new List<float>(440);
+            public readonly List<float> ToothCachedPrevHw = new List<float>(440);
+            public readonly List<float> ToothCachedNextHw = new List<float>(440);
             public readonly List<Vector3> ScratchPos = new List<Vector3>(2048);
             public readonly List<Vector3> ScratchNrm = new List<Vector3>(2048);
             public readonly List<Vector4> ScratchTan = new List<Vector4>(512);
@@ -151,7 +169,7 @@ namespace Fbt.View
                 sharedVoidMat.SetFloat("_Mode", 0f);
                 sharedVoidMat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
                 sharedVoidMat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
-                sharedVoidMat.SetFloat("_ZOffset", -3f);
+                sharedVoidMat.SetFloat("_ZOffset", -4f);
                 sharedVoidMat.renderQueue = 3015;
             }
             if (sharedTapeMat == null)
@@ -160,7 +178,7 @@ namespace Fbt.View
                 sharedTapeMat.SetFloat("_Mode", 1f);
                 sharedTapeMat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
                 sharedTapeMat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
-                sharedTapeMat.SetFloat("_ZOffset", -4f);
+                sharedTapeMat.SetFloat("_ZOffset", -5f);
                 sharedTapeMat.renderQueue = 3017;
             }
             if (sharedSparkMat == null)
@@ -343,8 +361,17 @@ namespace Fbt.View
             z.OpenFrontU = Mathf.Clamp01(openFrontU);
             z.CloseTailU = Mathf.Clamp(closeTailU, 0f, z.OpenFrontU);
             z.Alpha = Mathf.Clamp01(alpha);
-            z.GeometryDirty = true;
+            if (IsGeometryChanged(z))
+                z.GeometryDirty = true;
             UpdateZipperVisuals(z, 0f);
+        }
+
+        static bool IsGeometryChanged(ZipperInstance z)
+        {
+            if (float.IsNaN(z.BuiltOpenFrontU)) return true;
+            return Mathf.Abs(z.OpenFrontU - z.BuiltOpenFrontU) > 0.0004f
+                || Mathf.Abs(z.CloseTailU - z.BuiltCloseTailU) > 0.0004f
+                || Mathf.Abs(z.WidthScale - z.BuiltWidthScale) > 0.001f;
         }
 
         public bool TryGetSliderPose(ZipperHandle handle, out Vector3 worldPos, out Quaternion worldRot)
@@ -361,11 +388,17 @@ namespace Fbt.View
             return true;
         }
 
+        public bool IsAlive(ZipperHandle handle) => Find(handle) != null;
+
         public void SetVisible(ZipperHandle handle, bool visible)
         {
             var z = Find(handle);
             if (z?.Root != null && z.Root.activeSelf != visible)
+            {
                 z.Root.SetActive(visible);
+                if (visible && z.GeometryDirty)
+                    UpdateZipperVisuals(z, 0f);
+            }
         }
 
         public void SetIgnoreFow(ZipperHandle handle, bool ignoreFow)
@@ -403,7 +436,8 @@ namespace Fbt.View
             z.Alpha = 1f;
             z.WidthScale = 1f;
             z.Elapsed = z.OpenDur;
-            z.GeometryDirty = true;
+            if (IsGeometryChanged(z))
+                z.GeometryDirty = true;
             UpdateZipperVisuals(z, 0f);
         }
 
@@ -458,7 +492,7 @@ namespace Fbt.View
                                 float eased = ct * ct * (3f - 2f * ct);
                                 z.CloseTailU = eased * 0.96f;
                                 z.Alpha = ct > 0.82f ? Mathf.Clamp01(1f - (ct - 0.82f) / 0.18f) : 1f;
-                                z.GeometryDirty = true;
+                                if (IsGeometryChanged(z)) z.GeometryDirty = true;
                                 if (ct >= 1f)
                                 {
                                     RecycleInstance(z);
@@ -482,11 +516,11 @@ namespace Fbt.View
                             float ripT = Mathf.Clamp01((p - 0.08f) / 0.92f);
                             z.OpenFrontU = 0.08f + 0.86f * (1f - (1f - ripT) * (1f - ripT));
                             z.Alpha = Mathf.Clamp01(p * 18f + 0.35f);
-                            z.GeometryDirty = true;
+                            if (IsGeometryChanged(z)) z.GeometryDirty = true;
                         }
                         else if (z.Elapsed <= tHoldEnd)
                         {
-                            if (z.OpenFrontU < 0.935f) { z.OpenFrontU = 0.94f; z.GeometryDirty = true; }
+                            if (z.OpenFrontU < 0.935f) { z.OpenFrontU = 0.94f; if (IsGeometryChanged(z)) z.GeometryDirty = true; }
                             z.Alpha = 1f;
                         }
                         else if (z.Elapsed <= tCloseEnd)
@@ -508,7 +542,7 @@ namespace Fbt.View
                                 z.OpenFrontU = z.CloseStartU;
                                 z.Alpha = Mathf.Clamp01(1f - p);
                             }
-                            z.GeometryDirty = true;
+                            if (IsGeometryChanged(z)) z.GeometryDirty = true;
                         }
                         else
                         {
@@ -614,6 +648,11 @@ namespace Fbt.View
             z.IgnoreFow = false;
             z.CircularGroundCacheValid = false;
             z.CircularCenterY = 0f;
+            z.BuiltCircularRimVis = -1f;
+            z.SpineInnerProbeW = 0.20f;
+            z.SpineOuterProbeW = 0.50f;
+            z.TailExtY0 = z.TailExtY1 = z.HeadExtY0 = z.HeadExtY1 = 0f;
+            z.SpineWorldBounds = default;
             z.DashPoints.Clear();
             z.DashFinished = false;
             z.OpenDur = 0f;
@@ -630,11 +669,22 @@ namespace Fbt.View
             z.CloseStartU = 0.94f;
             z.PrevOpenFrontU = 0f;
             z.PrevCloseTailU = 0f;
+            z.BuiltOpenFrontU = float.NaN;
+            z.BuiltCloseTailU = float.NaN;
+            z.BuiltWidthScale = float.NaN;
+            z.TeethTopologyValid = false;
+            z.BuiltVoidVertCount = 0;
+            z.BuiltTapeVertCount = 0;
             z.ManualProgress = false;
             z.GeometryDirty = true;
             z.SliderWorldPos = Vector3.zero;
             z.SliderWorldRot = Quaternion.identity;
             z.Spine.Clear();
+            z.TeethPos.Clear();
+            z.TeethNrm.Clear();
+            z.ToothCachedCurHw.Clear();
+            z.ToothCachedPrevHw.Clear();
+            z.ToothCachedNextHw.Clear();
             if (!z.SliderTr.gameObject.activeSelf) z.SliderTr.gameObject.SetActive(true);
             if (z.TailSliderTr.gameObject.activeSelf) z.TailSliderTr.gameObject.SetActive(false);
             if (z.BottomStopTr.gameObject.activeSelf) z.BottomStopTr.gameObject.SetActive(false);
@@ -649,6 +699,16 @@ namespace Fbt.View
                 z.Id = 0;
                 z.DashPoints.Clear();
                 z.Spine.Clear();
+                z.TeethPos.Clear();
+                z.TeethNrm.Clear();
+                z.ToothCachedCurHw.Clear();
+                z.ToothCachedPrevHw.Clear();
+                z.ToothCachedNextHw.Clear();
+                z.TeethTopologyValid = false;
+                z.BuiltVoidVertCount = 0;
+                z.BuiltTapeVertCount = 0;
+                z.BuiltOpenFrontU = float.NaN;
+                z.BuiltCircularRimVis = -1f;
                 z.CircularGroundCacheValid = false;
                 if (z.Root.activeSelf) z.Root.SetActive(false);
                 zipperPool.Push(z);
@@ -716,7 +776,10 @@ namespace Fbt.View
 
             float[] rawY = z.SampleGround ? linearRawY : null;
             float[] smoothY = z.SampleGround ? linearSmoothY : null;
-            float probeHalfW = Mathf.Clamp(z.MaxHalfWidth * 0.58f, 0.16f, 0.34f);
+            float innerProbeW = Mathf.Clamp(z.MaxHalfWidth * 0.52f, 0.16f, 0.30f);
+            float outerProbeW = Mathf.Clamp(z.MaxHalfWidth + z.TapeWidth * z.ToothScale, innerProbeW + 0.10f, 0.68f);
+            z.SpineInnerProbeW = innerProbeW;
+            z.SpineOuterProbeW = outerProbeW;
 
             for (int i = 0; i <= segs; i++)
             {
@@ -725,23 +788,40 @@ namespace Fbt.View
                 // Optional sweeping JoJo curve bend across walls/objects!
                 float bend = Mathf.Sin(u * Mathf.PI) * z.CurveBend;
                 Vector3 p = z.Center + z.Forward * along + right * bend;
+                float gM2 = p.y, gM1 = p.y, g0 = p.y, gP1 = p.y, gP2 = p.y;
                 if (z.SampleGround)
                 {
                     float yc = SampleGroundConformed(p.x, p.z);
-                    float yl = SampleGroundConformed(p.x - right.x * probeHalfW, p.z - right.z * probeHalfW);
-                    float yr = SampleGroundConformed(p.x + right.x * probeHalfW, p.z + right.z * probeHalfW);
-                    // Take highest nearby sidewalk/stair tread while ignoring vertical wall spikes (> +0.55 m).
                     float y = yc;
-                    if (yl > y && yl <= yc + 0.55f) y = yl;
-                    if (yr > y && yr <= yc + 0.55f) y = yr;
+                    float yil = SampleGroundConformed(p.x - right.x * innerProbeW, p.z - right.z * innerProbeW);
+                    float yir = SampleGroundConformed(p.x + right.x * innerProbeW, p.z + right.z * innerProbeW);
+                    float yol = SampleGroundConformed(p.x - right.x * outerProbeW, p.z - right.z * outerProbeW);
+                    float yor = SampleGroundConformed(p.x + right.x * outerProbeW, p.z + right.z * outerProbeW);
+                    // Take highest nearby sidewalk/stair/slope surface across the full zipper+tape width while ignoring vertical wall spikes (> +0.55 m).
+                    if (yil > y && yil <= yc + 0.55f) y = yil;
+                    if (yir > y && yir <= yc + 0.55f) y = yir;
+                    if (yol > y && yol <= yc + 0.55f) y = yol;
+                    if (yor > y && yor <= yc + 0.55f) y = yor;
                     rawY[i] = y;
                     smoothY[i] = y;
                     p.y = y;
+                    gM2 = yol; gM1 = yil; g0 = yc; gP1 = yir; gP2 = yor;
                 }
-                z.Spine.Add(new SpineSample { Pos = p, Normal = z.Normal, ArcM = 0f, U = u });
+                z.Spine.Add(new SpineSample
+                {
+                    Pos = p,
+                    Normal = z.Normal,
+                    ArcM = 0f,
+                    U = u,
+                    GroundM2 = gM2,
+                    GroundM1 = gM1,
+                    Ground0 = g0,
+                    GroundP1 = gP1,
+                    GroundP2 = gP2,
+                });
             }
 
-            // Smooth ground-height envelope across stairs/curbs so long ground zippers drape cleanly without vertical cliff tears.
+            // Smooth ground-height envelope across stairs/curbs without ever dipping below sampled floor peaks.
             if (z.SampleGround)
             {
                 float[] tmp = linearTmpY;
@@ -752,7 +832,7 @@ namespace Fbt.View
                     for (int i = 1; i < segs; i++)
                         tmp[i] = smoothY[i - 1] * 0.25f + smoothY[i] * 0.50f + smoothY[i + 1] * 0.25f;
                     for (int i = 0; i <= segs; i++)
-                        smoothY[i] = Mathf.Max(tmp[i], rawY[i] - 0.012f);
+                        smoothY[i] = Mathf.Max(tmp[i], rawY[i]);
                 }
                 for (int i = 0; i <= segs; i++)
                 {
@@ -775,6 +855,8 @@ namespace Fbt.View
                 z.Spine[i] = s;
             }
             FinalizeSpineFrames(z.Spine, z.Normal, horizontalFrame: z.SampleGround);
+            CacheSpineEndTabsAndBounds(z, fullBounds: true, startIndex: 0);
+            InvalidateSpineMeshes(z);
         }
 
         void BuildDashSpine(ZipperInstance z)
@@ -787,7 +869,7 @@ namespace Fbt.View
             float arc = 0f;
             Vector3 prev = pts[0];
             if (z.SampleGround) prev.y = SampleGroundConformed(prev.x, prev.z);
-            z.Spine.Add(new SpineSample { Pos = prev, Normal = Vector3.up, ArcM = 0f });
+            z.Spine.Add(new SpineSample { Pos = prev, Normal = Vector3.up, ArcM = 0f, Ground0 = prev.y });
 
             for (int i = 1; i < pts.Count; i++)
             {
@@ -800,7 +882,7 @@ namespace Fbt.View
                     if (z.SampleGround) p.y = SampleGroundConformed(p.x, p.z);
                     arc += Vector3.Distance(prev, p);
                     prev = p;
-                    z.Spine.Add(new SpineSample { Pos = p, Normal = Vector3.up, ArcM = arc });
+                    z.Spine.Add(new SpineSample { Pos = p, Normal = Vector3.up, ArcM = arc, Ground0 = p.y });
                 }
             }
             float invTotal = 1f / Mathf.Max(0.05f, arc);
@@ -811,6 +893,9 @@ namespace Fbt.View
                 z.Spine[i] = s;
             }
             FinalizeSpineFrames(z.Spine, Vector3.up, horizontalFrame: z.SampleGround);
+            PopulateDashLateralGround(z, startIndex: 0);
+            CacheSpineEndTabsAndBounds(z, fullBounds: true, startIndex: 0);
+            InvalidateSpineMeshes(z);
         }
 
         void AppendDashSpineSegment(ZipperInstance z, Vector3 a, Vector3 b)
@@ -831,7 +916,7 @@ namespace Fbt.View
                 if (z.SampleGround) p.y = SampleGroundConformed(p.x, p.z);
                 arc += Vector3.Distance(prev, p);
                 prev = p;
-                z.Spine.Add(new SpineSample { Pos = p, Normal = Vector3.up, ArcM = arc });
+                z.Spine.Add(new SpineSample { Pos = p, Normal = Vector3.up, ArcM = arc, Ground0 = p.y });
             }
             float invTotal = 1f / Mathf.Max(0.05f, arc);
             for (int i = 0; i < z.Spine.Count; i++)
@@ -840,7 +925,85 @@ namespace Fbt.View
                 s.U = s.ArcM * invTotal;
                 z.Spine[i] = s;
             }
-            FinalizeSpineFramesRange(z.Spine, Vector3.up, horizontalFrame: z.SampleGround, startIndex: Mathf.Max(0, prevCount - 1));
+            int frameStart = Mathf.Max(0, prevCount - 1);
+            FinalizeSpineFramesRange(z.Spine, Vector3.up, horizontalFrame: z.SampleGround, startIndex: frameStart);
+            PopulateDashLateralGround(z, startIndex: frameStart);
+            CacheSpineEndTabsAndBounds(z, fullBounds: false, startIndex: frameStart);
+            InvalidateSpineMeshes(z);
+        }
+
+        static void PopulateDashLateralGround(ZipperInstance z, int startIndex)
+        {
+            float innerProbeW = Mathf.Clamp(z.MaxHalfWidth * 0.52f, 0.16f, 0.30f);
+            float outerProbeW = Mathf.Clamp(z.MaxHalfWidth + z.TapeWidth * z.ToothScale, innerProbeW + 0.10f, 0.68f);
+            z.SpineInnerProbeW = innerProbeW;
+            z.SpineOuterProbeW = outerProbeW;
+            if (!z.SampleGround) return;
+
+            for (int i = startIndex; i < z.Spine.Count; i++)
+            {
+                var s = z.Spine[i];
+                Vector3 p = s.Pos;
+                Vector3 right = s.Right;
+                s.Ground0 = p.y;
+                s.GroundM1 = SampleVisualGroundPoint(p.x - right.x * innerProbeW, p.z - right.z * innerProbeW);
+                s.GroundP1 = SampleVisualGroundPoint(p.x + right.x * innerProbeW, p.z + right.z * innerProbeW);
+                s.GroundM2 = SampleVisualGroundPoint(p.x - right.x * outerProbeW, p.z - right.z * outerProbeW);
+                s.GroundP2 = SampleVisualGroundPoint(p.x + right.x * outerProbeW, p.z + right.z * outerProbeW);
+                z.Spine[i] = s;
+            }
+        }
+
+        static void CacheSpineEndTabsAndBounds(ZipperInstance z, bool fullBounds, int startIndex)
+        {
+            int n = z.Spine.Count;
+            if (n == 0) return;
+
+            if (fullBounds || startIndex == 0)
+            {
+                Vector3 min = z.Spine[0].Pos;
+                Vector3 max = min;
+                for (int i = 1; i < n; i++)
+                {
+                    Vector3 p = z.Spine[i].Pos;
+                    min = Vector3.Min(min, p);
+                    max = Vector3.Max(max, p);
+                }
+                z.SpineWorldBounds = new Bounds((min + max) * 0.5f, max - min);
+            }
+            else
+            {
+                Bounds b = z.SpineWorldBounds;
+                for (int i = startIndex; i < n; i++)
+                    b.Encapsulate(z.Spine[i].Pos);
+                z.SpineWorldBounds = b;
+            }
+
+            if (!z.SampleGround) return;
+            float tailPadM = 0.19f * z.ToothScale;
+            float headPadM = 0.13f * z.ToothScale;
+            if (fullBounds || startIndex == 0)
+            {
+                var s0 = z.Spine[0];
+                Vector3 t0 = s0.Pos - s0.Tangent * tailPadM;
+                Vector3 t1 = s0.Pos - s0.Tangent * (tailPadM * 0.45f);
+                z.TailExtY0 = SampleGroundConformed(t0.x, t0.z);
+                z.TailExtY1 = SampleGroundConformed(t1.x, t1.z);
+            }
+            var sLast = z.Spine[n - 1];
+            Vector3 h0 = sLast.Pos + sLast.Tangent * (headPadM * 0.45f);
+            Vector3 h1 = sLast.Pos + sLast.Tangent * headPadM;
+            z.HeadExtY0 = SampleGroundConformed(h0.x, h0.z);
+            z.HeadExtY1 = SampleGroundConformed(h1.x, h1.z);
+        }
+
+        static void InvalidateSpineMeshes(ZipperInstance z)
+        {
+            z.TeethTopologyValid = false;
+            z.BuiltVoidVertCount = 0;
+            z.BuiltTapeVertCount = 0;
+            z.BuiltOpenFrontU = float.NaN;
+            z.GeometryDirty = true;
         }
 
         static void FinalizeSpineFrames(List<SpineSample> spine, Vector3 fallbackNormal, bool horizontalFrame = false) =>
@@ -878,9 +1041,14 @@ namespace Fbt.View
             z.PrevOpenFrontU = z.OpenFrontU;
             z.PrevCloseTailU = z.CloseTailU;
 
-            if (z.GeometryDirty)
+            // Skip mesh rebuilds while hidden in Fog of War; GeometryDirty stays armed and flushes in SetVisible(true).
+            bool rootVisible = z.Root == null || z.Root.activeSelf;
+            if (z.GeometryDirty && rootVisible)
             {
                 z.GeometryDirty = false;
+                z.BuiltOpenFrontU = z.OpenFrontU;
+                z.BuiltCloseTailU = z.CloseTailU;
+                z.BuiltWidthScale = z.WidthScale;
                 if (z.Shape == ZipperShape.Circular)
                 {
                     RebuildCircularZipperMeshes(z, z.Center, z.Normal, z.Forward, z.Radius,
@@ -894,7 +1062,7 @@ namespace Fbt.View
                         z.MaxHalfWidth * z.WidthScale, z.ToothScale, z.TapeWidth, z.OpenBothEnds);
 
                     float totalArc = z.Spine[z.Spine.Count - 1].ArcM;
-                    float stopLift = (z.SampleGround ? 0.038f : 0.015f) * z.ToothScale;
+                    float stopLift = (z.SampleGround ? 0.046f : 0.015f) * z.ToothScale;
                     SampleSpineAtArc(z.Spine, z.OpenFrontU * totalArc, out var sHead);
                     z.SliderWorldPos = sHead.Pos + sHead.Normal * stopLift;
                     z.SliderWorldRot = Quaternion.LookRotation(sHead.Tangent, sHead.Normal);
@@ -998,8 +1166,8 @@ namespace Fbt.View
 
         void StepSparks(float dt, Camera cam)
         {
-            Quaternion camRot = cam != null ? cam.transform.rotation
-                : (Camera.main != null ? Camera.main.transform.rotation : Quaternion.identity);
+            Camera activeCam = cam != null ? cam : HudChrome.MainCamera;
+            Quaternion camRot = activeCam != null ? activeCam.transform.rotation : Quaternion.identity;
 
             for (int i = 0; i < sparks.Count; i++)
             {
