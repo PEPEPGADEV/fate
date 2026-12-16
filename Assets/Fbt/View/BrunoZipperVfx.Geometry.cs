@@ -1213,7 +1213,9 @@ namespace Fbt.View
                 dstTri.Add(baseV + tTris[i]);
         }
 
-        static void StampToothInPlace(
+        internal static int ToothTemplateVertexCount => toothTemplate.Pos != null ? toothTemplate.Pos.Length : 0;
+
+        internal static void StampToothInPlace(
             List<Vector3> dstPos, List<Vector3> dstNrm, int baseV,
             Vector3 origin, Vector3 axisX, Vector3 axisY, Vector3 axisZ, float scale)
         {

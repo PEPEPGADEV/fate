@@ -100,6 +100,7 @@ namespace Fbt.Core
             LastCastAborted = false;
             CastEvent++;
             PushEnemies(sim, caster);
+            sim.RepelEnemyProjectiles(caster, caster.Position, PushRadius);
             pushTimer = PushInterval;
         }
 
@@ -129,6 +130,14 @@ namespace Fbt.Core
             LastCastAborted = false;
             ActivateEvent++;
 
+            if (sim.IsAuthority && IkkiTalents.HasCursedShura(caster)
+                && IkkiShuraDrainModifier.Of(caster) is IkkiShuraDrainModifier drain)
+            {
+                drain.Stacks /= 2;
+                if (drain.Stacks <= 0)
+                    caster.modifiers.RemoveAll(m => m is IkkiShuraDrainModifier);
+            }
+
             float pinned = Math.Max(1f, caster.BaseTimeScale);
             var mod = sim.ApplyModifier<IkkiComboTimeSlowModifier>(caster, caster, BuffDuration);
             if (mod != null)
@@ -145,6 +154,7 @@ namespace Fbt.Core
         internal void Step(Simulation sim, Unit caster, float dt)
         {
             if (!caster.IsAlive || caster.Casting != this) return;
+            sim.RepelEnemyProjectiles(caster, caster.Position, PushRadius);
             pushTimer -= dt;
             while (pushTimer <= 1e-4f && caster.CastRemaining > dt + 1e-4f)
             {
@@ -214,7 +224,7 @@ namespace Fbt.Core
         public float GlobalFactor => Math.Max(0.0001f, 1f - SlowPercent / 100f);
         float IGlobalTimeSlowModifier.GlobalTimeFactor => GlobalFactor;
         float IGlobalTimeSlowModifier.PinnedOwnerTimeScale => PinnedScale;
-        public override bool DisablesHealing => true;
+        public override bool DisablesHealing => !IkkiTalents.HasEternalShura(Parent);
 
         internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
         {

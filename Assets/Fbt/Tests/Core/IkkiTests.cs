@@ -419,8 +419,8 @@ namespace Fbt.Core.Tests
             var mirror = new Simulation(isAuthority: false);
             using (var r = new BinaryReader(new MemoryStream(Snapshot(sim)))) mirror.ReadState(r);
             Assert.IsTrue(mirror.Wtf);
-            Assert.AreEqual(Ticks(0.14), ikki.Abilities[0].MinRecastTicks(1f, wtf: true), 1,
-                "the view's recast window drops the cooldown and takes Combat Boost + Cursed Shura shortest cast");
+            Assert.AreEqual(Ticks(0.02), ikki.Abilities[0].MinRecastTicks(1f, wtf: true), 1,
+                "the view's recast window drops the cooldown and takes the shortest cast (0.02 s under Burning Shura)");
         }
 
         [Test]
@@ -554,9 +554,16 @@ namespace Fbt.Core.Tests
             Run(IkkiF.StanceTime - 1.0 / Simulation.TickRate);
             Assert.IsNull(CombatBoostModifier.Of(ikki), "WC3 stance 1.5 s, not the KV's 2");
             Run(1.0 / Simulation.TickRate);
-            Assert.AreEqual(65f + 30f, ikki.Agility);
-            Assert.AreEqual(600f, ikki.CurrentMoveSpeed);
+            Assert.AreEqual(65f + 15f, ikki.Agility);
+            Assert.AreEqual(625f, ikki.CurrentMoveSpeed);
             Assert.AreEqual(300f, ikki.MoveSpeed, "the base stays");
+
+            // Normal Shura (without Red 2 Itto Rasetsu) can be slowed by enemy move-speed slows.
+            var slow = sim.ApplyModifier<HeiDaggerWireSlowModifier>(ikki, ikki, 0.5f);
+            slow.SlowPercent = 50f;
+            Assert.AreEqual(312.5f, ikki.CurrentMoveSpeed, 1e-2f, "Normal Shura must be affected by enemy move-speed slows");
+            sim.Dispel(ikki, strong: true, buffs: false, debuffs: true);
+            Assert.AreEqual(625f, ikki.CurrentMoveSpeed, 1e-2f);
 
             sim.Apply(ikki, Order.Cast(1, Vector2.Zero));
             Assert.AreEqual(2, ((DefenseModifier)ikki.Modifiers.First(m => m is DefenseModifier)).Level, "W's stance LVL 1 + 1");
@@ -589,7 +596,7 @@ namespace Fbt.Core.Tests
             for (int i = 1; i < cast; i++) sim.Step();
             Assert.AreEqual(2000f, front.Health);
             sim.Step();
-            Assert.AreEqual(2000f - 95f * 1.86875f, front.Health, 1e-3f, "WC3 strike at 0.24 with the agility bonus");
+            Assert.AreEqual(2000f - 80f * 1.86875f, front.Health, 1e-3f, "WC3 strike at 0.24 with the agility bonus");
             Assert.AreEqual(IkkiQ.BoostedPostCastLock, ikki.LockRemaining, 1e-4f);
             Assert.AreEqual(2, ((DefenseModifier)ikki.Modifiers.First(m => m is DefenseModifier)).Level);
         }
@@ -606,7 +613,7 @@ namespace Fbt.Core.Tests
             for (int i = 1; i < cast; i++) sim.Step();
             Assert.AreEqual(2000f, near.Health);
             sim.Step();
-            Assert.AreEqual(2000f - 95f * 3.176875f, near.Health, 1e-3f);
+            Assert.AreEqual(2000f - 80f * 3.176875f, near.Health, 1e-3f);
         }
 
         [Test]
@@ -655,7 +662,7 @@ namespace Fbt.Core.Tests
             using (var r = new BinaryReader(new MemoryStream(bytes))) mirror.ReadState(r);
             CollectionAssert.AreEqual(bytes, Snapshot(mirror));
             var copy = mirror.GetUnit(0);
-            Assert.AreEqual(95f, copy.Agility);
+            Assert.AreEqual(80f, copy.Agility);
             Assert.IsFalse(CombatBoostModifier.Of(copy).BlinkReady);
         }
 

@@ -182,6 +182,7 @@ namespace Fbt.View
                 .Summary("Усиливает экономику героя и приносит дополнительный осколок Святого Грааля в середине матча.")
                 .Stat("Печати", $"{DescriptionBlocks.Val($"{MasterCore.DefaultMaxMana(Loadouts.Kiritsugu)}")} макс. {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Val($"1 / {DescriptionBlocks.Sec(MasterCore.ManaInterval(Loadouts.Kiritsugu), "0")}")}")
                 .Stat("Золото", $"{DescriptionBlocks.Guard("+25%")} ко всему получаемому золоту {DescriptionBlocks.Muted("(3 125 вместо 2 500 за раунд)")}")
+                .Stat("Убийство врага", $"{DescriptionBlocks.Guard($"+{KiritsuguShot.KillGoldBonus:N0}".Replace(',', ' '))} золота {DescriptionBlocks.Muted("герою за убийство вражеского Слуги")}")
                 .Stat("Святой Грааль", $"{DescriptionBlocks.Accent("2 осколка")} в 6-м раунде {DescriptionBlocks.Muted("(вместо 1)")}");
             if (u?.MasterUpgraded == true)
             {

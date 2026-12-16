@@ -454,6 +454,28 @@ namespace Fbt.View
         int snapshotFrame;
         int stepVersion;
 
+        const int DefaultMaxDynamicLights = 12;
+        static int maxDynamicLights = DefaultMaxDynamicLights;
+        static bool maxDynamicLightsInitialized;
+
+        /// <summary>Runtime cap on simultaneously active pooled VFX point/spot lights (0..24), driven by graphics settings.</summary>
+        public static int MaxDynamicLights
+        {
+            get => maxDynamicLights;
+            set
+            {
+                maxDynamicLights = Mathf.Clamp(value, 0, VfxLightPlayer.MaxLights);
+                maxDynamicLightsInitialized = true;
+            }
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetLightBudgetStatics()
+        {
+            maxDynamicLights = DefaultMaxDynamicLights;
+            maxDynamicLightsInitialized = false;
+        }
+
         /// <summary>Preview controls: effect time runs at this rate; paused effects stand still but draw.</summary>
         public static float TimeScale = 1f;
         public static bool Paused;
@@ -484,7 +506,8 @@ namespace Fbt.View
             context.SheetOf = VfxLibrary.SheetFunc;
             if (modelDrawer == null) modelDrawer = new VfxModelDrawer(transform, modelShader);
             if (soundPlayer == null) soundPlayer = new VfxSoundPlayer(transform);
-            if (lightPlayer == null) lightPlayer = new VfxLightPlayer(transform);
+            if (!maxDynamicLightsInitialized) MaxDynamicLights = GameSettings.Current.MaxVfxLights;
+            if (lightPlayer == null) lightPlayer = new VfxLightPlayer(transform, maxDynamicLights);
         }
 
         internal static void DestroySafe(UnityEngine.Object obj)
@@ -655,7 +678,7 @@ namespace Fbt.View
                 }
                 else if (renderers[i] is RenderDeferredLight)
                 {
-                    lightPlayer?.Prewarm(VfxLightPlayer.MaxLights);
+                    lightPlayer?.Prewarm(maxDynamicLights);
                 }
                 else if (renderers[i] is RenderProjected rp)
                 {
@@ -968,7 +991,8 @@ namespace Fbt.View
                 }
                 var def = effect.System.Definition;
                 if (def.TreeWantsSceneDepth || def.TreeWantsSceneColor) Wants(effect.System, ref depth, ref color);
-                if (def.HasModelRenderer || def.HasLightRenderer)
+                bool drawLights = def.HasLightRenderer && maxDynamicLights > 0;
+                if (def.HasModelRenderer || drawLights)
                 {
                     if (!preparedMainCam)
                     {
@@ -989,13 +1013,13 @@ namespace Fbt.View
                         }
                     }
                     if (def.HasModelRenderer) DrawModels(effect, mainPlanes);
-                    if (def.HasLightRenderer) DrawLights(effect, mainPlanes);
+                    if (drawLights) DrawLights(effect, mainPlanes);
                 }
                 if (def.HasSoundRenderer && !effect.MuteSounds) soundPlayer.Update(effect, Paused);
             }
             modelDrawer.EndFrame();
             soundPlayer.EndFrame(Paused);
-            lightPlayer.EndFrame();
+            lightPlayer.EndFrame(maxDynamicLights);
             WantsSceneDepth = depth;
             WantsSceneColor = color;
         }

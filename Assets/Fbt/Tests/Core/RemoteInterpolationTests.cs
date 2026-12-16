@@ -493,5 +493,38 @@ namespace Fbt.Core.Tests
             Assert.GreaterOrEqual(interp.PooledStateBufferCount, 1,
                 "Passing rawState bytes must copy into pooled buffers and return them when pruned instead of bypassing stateBufferBuckets");
         }
+
+        [Test]
+        public void GameSnapshotRate_JitteryLink_NeverStalls()
+        {
+            var (speeds, interp) = Run(maxJitter: 0.04, ticksPerSnapshot: SnapshotChunks.TicksPerSnapshot);
+            Assert.That(DelaySeconds(interp), Is.InRange(0.05, 0.13), "covers 30 Hz interval plus 40 ms jitter");
+            foreach (var s in speeds) Assert.That(s, Is.InRange(260f, 340f));
+        }
+
+        [Test]
+        public void PruneStaleProjectileHistories_WorksOnOddTickParity30Hz()
+        {
+            var server = new Simulation();
+            var caster = server.Spawn(0, Vector2.Zero, 1000f, 300f);
+            server.LaunchProjectile(caster, null, Vector2.UnitX, 600f, 300f, 0.25f, ProjectileParams.Linear(32f, 1));
+            var mirror = new Simulation(isAuthority: false);
+            var interp = new RemoteInterpolation();
+
+            for (int t = 1; t <= 160; t++)
+            {
+                server.Step();
+                // Odd-tick-only 30 Hz snapshots (t = 1, 3, 5, ...): (tick & 15) is never 0.
+                if ((t & 1) == 0) continue;
+                double now = t * (double)Simulation.TickDt;
+                var bytes = Snapshot(server);
+                using (var r = new BinaryReader(new MemoryStream(bytes))) mirror.ReadState(r);
+                interp.Record(mirror, ownUnitId: 0, now, bytes);
+                interp.Advance(now);
+            }
+
+            Assert.GreaterOrEqual(interp.PooledProjectileListCount, 1,
+                "Expired projectile histories must be pruned on odd-parity 30 Hz snapshot streams");
+        }
     }
 }

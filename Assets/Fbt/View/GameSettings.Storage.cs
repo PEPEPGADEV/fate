@@ -176,6 +176,7 @@ namespace Fbt.View
             shadowQuality = Mathf.Clamp(getInt(KeyShadowQuality, legacyShadowBool != 0 ? 2 : 0), 0, 2);
             ssao = getInt(KeySsao, 1) != 0;
             postProcessing = getInt(KeyPostProcessing, 1) != 0;
+            vfxLightingQuality = Mathf.Clamp(getInt(KeyVfxLightingQuality, 2), 0, 3);
         }
 
         InputBind LoadLegacySlotBind(int slotIndex, Key legacyDefault)
@@ -318,6 +319,7 @@ namespace Fbt.View
                     shadowQuality = 2; setInt(KeyShadowQuality, 2); setInt(KeyShadows, 1);
                     ssao = true; setInt(KeySsao, 1);
                     postProcessing = true; setInt(KeyPostProcessing, 1);
+                    vfxLightingQuality = 2; setInt(KeyVfxLightingQuality, 2);
                     break;
                 case "sound":
                     masterVolumePercent = 100; setInt(KeyMasterVolume, 100);

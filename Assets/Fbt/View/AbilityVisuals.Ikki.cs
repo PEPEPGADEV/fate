@@ -24,6 +24,17 @@ namespace Fbt.View
             SetControlPoints = SlashPoints(0f),
             ExecuteSound = "YH-Q",
         };
+        static string IkkiSkillDamageBlock(Unit u, float mult, bool isPure)
+        {
+            float baseDmg = AgiDmg(u, mult);
+            bool burningActive = u != null && CombatBoostModifier.Of(u)?.IsEternal == true;
+            float bonus = burningActive ? IkkiTalents.BonusLostHealthDamage(u) : 0f;
+            string formula = burningActive
+                ? $"{DescriptionBlocks.Num(mult, "0.###")} × ЛОВ + {DescriptionBlocks.Num(IkkiTalents.BurningShuraLostHealthDamagePct, "0.#")}% недост. HP"
+                : $"{DescriptionBlocks.Num(mult, "0.###")} × ЛОВ";
+            return DescriptionBlocks.Damage(baseDmg + bonus, formula, isPure);
+        }
+
         static string DescribeIkkiQ(Ability a, Unit u)
         {
             if (!(a is Core.IkkiQ q)) return null;
@@ -34,7 +45,7 @@ namespace Fbt.View
 
             var desc = DescriptionBlocks.Create()
                 .Summary("Взмах перед собой: наносит урон, оглушает и отбрасывает врагов в секторе. Игнорирует вражеские защиты и даёт короткое фронтальное парирование.")
-                .Stat("Урон", DescriptionBlocks.Damage(AgiDmg(u, mult), $"{DescriptionBlocks.Num(mult, "0.###")} × ЛОВ", bladeParry))
+                .Stat("Урон", IkkiSkillDamageBlock(u, mult, bladeParry))
                 .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(q.StunDuration, "0.###"))} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(q.KnockbackDistance, "0"))}")
                 .Stat("Зона удара", $"сектор {DescriptionBlocks.Val($"{DescriptionBlocks.Num(q.HitAngle, "0")}°")} {DescriptionBlocks.Muted("· радиус")} {DescriptionBlocks.Val(DescriptionBlocks.Num(radius, "0"))} {DescriptionBlocks.Muted(q.CursorAim ? "· по курсору" : "· по взгляду")}")
                 .Stat("Парирование", $"фронтальное {DescriptionBlocks.Guard(DescriptionBlocks.Sec(q.DefenseDuration))} {DescriptionBlocks.Muted($"({DescriptionBlocks.Num(q.DefenseAngle, "0")}° · LVL {parryLvl})")}")
@@ -91,7 +102,7 @@ namespace Fbt.View
 
             var desc = DescriptionBlocks.Create()
                 .Summary("Защитная стойка с последующим рывком вперёд до первого врага. По завершении рывка или при столкновении выполняет завершающий взмах перед собой.")
-                .Stat("Урон", DescriptionBlocks.Damage(AgiDmg(u, mult), $"{DescriptionBlocks.Num(mult, "0.###")} × ЛОВ", isPure: false))
+                .Stat("Урон", IkkiSkillDamageBlock(u, mult, isPure: false))
                 .Stat("Рывок", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(dashDist, "0"))} {DescriptionBlocks.Muted(w.CursorAim ? "· по курсору" : "· по взгляду")}")
                 .Stat("Отбрасывание", DescriptionBlocks.Val(DescriptionBlocks.Num(w.KnockbackDistance, "0")))
                 .Stat("Заверш. удар", $"сектор {DescriptionBlocks.Val($"{DescriptionBlocks.Num(w.HitAngle, "0")}°")} {DescriptionBlocks.Muted("· радиус")} {DescriptionBlocks.Val(DescriptionBlocks.Num(w.HitRadius, "0"))}")
@@ -150,7 +161,7 @@ namespace Fbt.View
                 string eeBody =
                     $"Телепортирует на метку {DescriptionBlocks.Muted($"(LVL {eeLvl} · подготовка {DescriptionBlocks.Sec(eeCast)})")} " +
                     $"с фронтальной защитой {DescriptionBlocks.Num(ee.DefenseAngle, "0")}° ({defWord}) и бьёт в круге радиусом {DescriptionBlocks.Val(DescriptionBlocks.Num(ee.HitRadius, "0"))}: " +
-                    $"{DescriptionBlocks.Damage(AgiDmg(u, eeMult), $"{DescriptionBlocks.Num(eeMult, "0.###")} × ЛОВ", isPure: false)}.";
+                    $"{IkkiSkillDamageBlock(u, eeMult, isPure: false)}.";
                 desc.Recast("РЕКАСТ E2 · ПРЫЖОК", eeBody, "Hud/ikki_e");
             }
             else
@@ -194,7 +205,7 @@ namespace Fbt.View
 
             var desc = DescriptionBlocks.Create()
                 .Summary("Телепортируется на летящую метку с фронтальной защитой и наносит круговой удар вокруг клинка.")
-                .Stat("Урон", DescriptionBlocks.Damage(AgiDmg(u, mult), $"{DescriptionBlocks.Num(mult, "0.###")} × ЛОВ", isPure: false))
+                .Stat("Урон", IkkiSkillDamageBlock(u, mult, isPure: false))
                 .Stat("Зона удара", $"круг радиусом {DescriptionBlocks.Val(DescriptionBlocks.Num(ee.HitRadius, "0"))} {DescriptionBlocks.Muted($"(центр в {DescriptionBlocks.Num(Core.IkkiEE.StrikeOffset, "0")} впереди)")}")
                 .Stat("Защита", $"{defKind} {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(ee.DefenseAngle, "0")}°")} на время подготовки {DescriptionBlocks.Muted($"· LVL {defLvl}")}")
                 .Note($"{DescriptionBlocks.Accent("Шура (F):")} подготовка сокращается до {DescriptionBlocks.Val(DescriptionBlocks.Sec(Core.IkkiEE.BoostedStrikeTime))}.");
@@ -244,20 +255,26 @@ namespace Fbt.View
             bool cursed = IkkiTalents.HasCursedShura(u);
             bool shuraMastery = IkkiTalents.HasShuraMastery(u);
             string blinkReset = shuraMastery ? "Q, W, E2 или T" : "Q";
-            float bonusAgi = f.EffectiveBonusAgility(u) + (cursed ? IkkiTalents.CursedShuraAllStatsBonus : 0f);
+            var activeBoost = CombatBoostModifier.Of(u);
+            float burnStatBonus = activeBoost?.BurnStatBonus ?? 0f;
+            float bonusAgi = f.EffectiveBonusAgility(u) + (cursed ? IkkiTalents.CursedShuraAllStatsBonus : 0f) + burnStatBonus;
             float moveSpeed = f.EffectiveMoveSpeed(u);
-            int lvlBonus = f.LevelBonus + (cursed ? IkkiTalents.CursedShuraLevelBonus : 0);
+            int lvlBonus = f.LevelBonus;
             float blinkRange = f.EffectiveTeleportRange(u);
             float blinkCd = f.EffectiveTeleportCooldown(u);
 
             string summary = eternal
-                ? "Пассивно действует постоянно: усиливает ловкость, скорость, уровень способностей и открывает телепортацию по атаке-перемещению. Не расходуется при F2 и G, не снимается развеиванием."
+                ? "Раз за раунд. После подготовки включает постоянную «Пылающую Шуру» до смерти или конца раунда: постепенно выжигает HP, с каждой секундой усиливает Икки и добавляет всем способностям урон от недостающего HP."
                 : cursed
-                    ? "Автоматически и неотменяемо применяется в начале каждого раунда и действует до его конца. Усиливает характеристики, скорость и LVL, но накладывает нарастающее проклятие."
+                    ? "Раз за раунд. После подготовки включает постоянную Шуру «Итто Расэцу» до смерти или конца раунда: усиливает характеристики, скорость и подготовку ценой нарастающего ослабления."
                     : "Раз за раунд. После подготовки входит в боевое состояние Шуры: усиливает ловкость, скорость, уровень и темп способностей, а также открывает телепортацию по атаке-перемещению.";
 
             var desc = DescriptionBlocks.Create().Summary(summary);
-            if (!eternal && !cursed)
+            if (eternal || cursed)
+            {
+                desc.Stat("Длительность", $"{DescriptionBlocks.Guard("постоянно")} {DescriptionBlocks.Muted("· до смерти / конца раунда · не расходуется при F2 и G · не развеивается")}");
+            }
+            else
             {
                 desc.Stat("Длительность", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(f.EffectiveDuration(u)))} {DescriptionBlocks.Muted("· 1 раз за раунд · сильное развеивание")}");
             }
@@ -269,9 +286,11 @@ namespace Fbt.View
             {
                 desc.Stat("Ловкость", DescriptionBlocks.Val($"+{DescriptionBlocks.Num(bonusAgi, "0")}"));
             }
-            desc.Stat("Скорость", DescriptionBlocks.Guard(DescriptionBlocks.Num(moveSpeed, "0.#")))
+            desc.Stat("Скорость", cursed
+                    ? $"{DescriptionBlocks.Guard(DescriptionBlocks.Num(moveSpeed, "0.#"))} {DescriptionBlocks.Muted("· невосприимчивость к замедлениям скорости")}"
+                    : DescriptionBlocks.Guard(DescriptionBlocks.Num(moveSpeed, "0.#")))
                 .Stat("Уровень умений", cursed
-                    ? $"{DescriptionBlocks.Accent($"+{lvlBonus} LVL")} {DescriptionBlocks.Muted($"(+{IkkiTalents.CursedShuraLevelBonus} к F2) · подготовка −{DescriptionBlocks.Sec(IkkiTalents.CursedShuraCastReduction)}")}"
+                    ? $"{DescriptionBlocks.Accent($"+{lvlBonus} LVL")} {DescriptionBlocks.Muted($"· подготовка −{DescriptionBlocks.Sec(IkkiTalents.CursedShuraCastReduction)} пока активна")}"
                     : $"{DescriptionBlocks.Accent($"+{lvlBonus} LVL")} {DescriptionBlocks.Muted("· быстрее Q, W, E2 и T")}")
                 .Stat($"Телепортация ({AttackMoveHint()})", $"до {DescriptionBlocks.Val(DescriptionBlocks.Num(blinkRange, "0"))} к курсору · КД {DescriptionBlocks.Val(DescriptionBlocks.Sec(blinkCd, "0.#"))} {DescriptionBlocks.Muted($"· сброс попаданием {blinkReset}")}");
 
@@ -282,14 +301,16 @@ namespace Fbt.View
             {
                 int ffLvl = u != null ? ff.EffectiveCombatLevel(u) : ff.BaseCombatLevel;
                 float ffCd = u != null ? ff.EffectiveCooldown(u) : ff.Cooldown;
+                bool burningActive = u != null && CombatBoostModifier.Of(u)?.IsEternal == true;
+                float ffLostPct = ff.LostHealthPercent + (burningActive ? IkkiTalents.BurningShuraLostHealthDamagePct : 0f);
                 float ffDmg = u != null
-                    ? AgiDmg(u, ff.DamageMultiplier) + Mathf.Max(0f, u.MaxHealth - u.Health) * ff.LostHealthPercent / 100f
+                    ? AgiDmg(u, ff.DamageMultiplier) + Mathf.Max(0f, u.MaxHealth - u.Health) * ffLostPct / 100f
                     : 0f;
                 string ffBody =
                     $"{lockPrefix}Доступно во время Шуры {DescriptionBlocks.Muted($"(LVL {ffLvl} · КД {DescriptionBlocks.Sec(ffCd, "0.#")})")}: " +
                     $"разгон {DescriptionBlocks.Val(DescriptionBlocks.Sec(Core.IkkiFF.WindupDuration))} (попадают только направленные в цель способности), затем рывок на {DescriptionBlocks.Val(DescriptionBlocks.Num(ff.Distance, "0"))} " +
                     $"{DescriptionBlocks.Muted($"(при ≤ {DescriptionBlocks.Num(Core.IkkiFF.PassThroughHealthFraction * 100f, "0")}% HP сквозь стены)")}: " +
-                    $"{DescriptionBlocks.Damage(ffDmg, $"{DescriptionBlocks.Num(ff.DamageMultiplier, "0.##")} × ЛОВ + {DescriptionBlocks.Num(ff.LostHealthPercent, "0.##")}% недост. HP", isPure: true)} и оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ff.StunDuration, "0.#"))}. " +
+                    $"{DescriptionBlocks.Damage(ffDmg, $"{DescriptionBlocks.Num(ff.DamageMultiplier, "0.##")} × ЛОВ + {DescriptionBlocks.Num(ffLostPct, "0.##")}% недост. HP", isPure: true)} и оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ff.StunDuration, "0.#"))}. " +
                     $"Промах: {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(ff.MissHealthPercent, "0")}%")} тек. HP и оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ff.MissStunDuration))}. {spendText}";
                 desc.Recast("РЕКАСТ F2 · ПОСЛЕДНИЙ РЫВОК", ffBody, "Hud/ikki_f2");
             }
@@ -302,13 +323,14 @@ namespace Fbt.View
 
             if (eternal)
             {
-                desc.Talent("red", "PODPIVAS MODE",
-                    "Q, W, T и R → Q направляются к точке клика: Икки мгновенно разворачивается к курсору.");
+                desc.TalentPoints("red", "ПЫЛАЮЩАЯ ШУРА", null,
+                    $"Каждую секунду добавляет стак выжигания: отнимает {DescriptionBlocks.Ctrl($"+{DescriptionBlocks.Num(IkkiTalents.BurningShuraHpBurnPctPerStack * 100f, "0.##")}%")} макс. HP/с за стак {DescriptionBlocks.Muted("(может убить Икки)")}.",
+                    $"За каждую секунду горения усиливает Икки: {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(IkkiTalents.BurningShuraStatsGainPerStack, "0.#")}")} ко всем характеристикам, {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(IkkiTalents.BurningShuraMoveSpeedGainPerStack, "0.#")}")} скорости и {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(IkkiTalents.BurningShuraDashSpeedPctPerStack, "0.##")}%")} скорости рывков; каждые {DescriptionBlocks.Val(DescriptionBlocks.Sec(IkkiTalents.BurningShuraCastBonusIntervalStacks, "0"))} сокращает время подготовки способностей на {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(IkkiTalents.BurningShuraCastBonusStep, "0.##")}")} {DescriptionBlocks.Muted("(кроме G и мгновенных)")}.",
+                    $"Пока активна, все способности Икки наносят доп. урон {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(IkkiTalents.BurningShuraLostHealthDamagePct, "0.#")}%")} от недостающего HP Икки.");
             }
             else if (cursed)
             {
                 desc.TalentPoints("red", "ИТТО РАСЭЦУ · ПРОКЛЯТИЕ", null,
-                    $"Отнимает {DescriptionBlocks.Ctrl($"{DescriptionBlocks.Num(IkkiTalents.CursedShuraHpDrainPct * 100f, "0.###")}%")} тек. HP/с {DescriptionBlocks.Muted("(минимум 1 HP)")}.",
                     $"Каждую секунду накладывает неразвеиваемое ослабление: {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(IkkiTalents.CursedShuraStatsDrainPerStack, "0.####")}")} ко всем характеристикам, {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(IkkiTalents.CursedShuraMoveSpeedDrainPerStack, "0.###")}")} скорости и {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(IkkiTalents.CursedShuraDashSlowPctPerStack, "0.###")}%")} скорости рывков.",
                     $"Каждые {DescriptionBlocks.Val(DescriptionBlocks.Sec(IkkiTalents.CursedShuraCastPenaltyIntervalStacks, "0"))} увеличивает время подготовки способностей на {DescriptionBlocks.Ctrl($"+{DescriptionBlocks.Sec(IkkiTalents.CursedShuraCastPenaltyStep, "0.#####")}")} {DescriptionBlocks.Muted("(кроме G и мгновенных умений)")}.");
             }
@@ -333,13 +355,15 @@ namespace Fbt.View
         {
             if (!(a is Core.IkkiFF f)) return null;
             bool permanent = IkkiTalents.HasPermanentShura(u);
+            bool burningActive = u != null && CombatBoostModifier.Of(u)?.IsEternal == true;
+            float lostPct = f.LostHealthPercent + (burningActive ? IkkiTalents.BurningShuraLostHealthDamagePct : 0f);
             float computed = u != null
-                ? AgiDmg(u, f.DamageMultiplier) + Mathf.Max(0f, u.MaxHealth - u.Health) * f.LostHealthPercent / 100f
+                ? AgiDmg(u, f.DamageMultiplier) + Mathf.Max(0f, u.MaxHealth - u.Health) * lostPct / 100f
                 : 0f;
 
             return DescriptionBlocks.Create()
                 .Summary("После разгона с защитой от способностей по площади совершает стремительный сквозной рывок к курсору, прорезая и оглушая всех врагов на пути.")
-                .Stat("Урон", DescriptionBlocks.Damage(computed, $"{DescriptionBlocks.Num(f.DamageMultiplier, "0.##")} × ЛОВ + {DescriptionBlocks.Num(f.LostHealthPercent, "0.##")}% недост. HP", isPure: true))
+                .Stat("Урон", DescriptionBlocks.Damage(computed, $"{DescriptionBlocks.Num(f.DamageMultiplier, "0.##")} × ЛОВ + {DescriptionBlocks.Num(lostPct, "0.##")}% недост. HP", isPure: true))
                 .Stat("Оглушение", DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(f.StunDuration, "0.#")))
                 .Stat("Разгон", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(Core.IkkiFF.WindupDuration))} {DescriptionBlocks.Muted("· попадают только направленные в цель способности")}")
                 .Stat("Рывок", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(f.Distance, "0"))} · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(f.HitRadius * 2f, "0"))} {DescriptionBlocks.Muted($"· скорость {DescriptionBlocks.Num(f.Speed, "0")}")}")
@@ -377,24 +401,31 @@ namespace Fbt.View
         static string DescribeIkkiCombo(Ability a, Unit u)
         {
             if (!(a is Core.IkkiCombo g)) return null;
+            bool burning = IkkiTalents.HasEternalShura(u);
             bool cursed = IkkiTalents.HasCursedShura(u);
             bool permanent = IkkiTalents.HasPermanentShura(u);
             float slowCap = Core.IkkiCombo.SlowCapFor(u);
 
             var desc = DescriptionBlocks.Create()
-                .Summary("Требует реликвию Икки и активную Шуру (F). Обновляет длительность Шуры, получает иммунитет к контролю и отталкивает врагов во время подготовки, затем замедляет время для всех остальных.")
-                .Stat("Подготовка", $"иммунитет к контролю · отталкивание в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(g.PushRadius, "0"))} {DescriptionBlocks.Muted($"(на {DescriptionBlocks.Num(g.PushDistance, "0")} каждые {DescriptionBlocks.Sec(g.PushInterval)})")}")
+                .Summary("Требует реликвию Икки и активную Шуру (F). Обновляет длительность Шуры, получает иммунитет к контролю и отталкивает врагов и вражеские снаряды во время подготовки, затем замедляет время для всех остальных.")
+                .Stat("Подготовка", $"иммунитет к контролю · отталкивание врагов и снарядов в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(g.PushRadius, "0"))} {DescriptionBlocks.Muted($"(враги на {DescriptionBlocks.Num(g.PushDistance, "0")} каждые {DescriptionBlocks.Sec(g.PushInterval)})")}")
                 .Stat("Замедление времени", $"на {DescriptionBlocks.Val(DescriptionBlocks.Sec(g.BuffDuration))} · до {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(slowCap, "0")}%")} {DescriptionBlocks.Muted("(пропорционально потерянному HP Икки)")}")
-                .Stat("Цена", $"{DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(g.HealthLossPctPerSecond, "0.#")}%")} макс. HP/с {DescriptionBlocks.Muted("(мин. 1 HP) · запрет лечения")}")
+                .Stat("Цена", $"{DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(g.HealthLossPctPerSecond, "0.#")}%")} макс. HP/с {DescriptionBlocks.Muted(burning ? "(мин. 1 HP) · лечение доступно" : "(мин. 1 HP) · запрет лечения")}")
                 .Stat("Удар (Q)", $"попадание сокращает КД остальных умений на {DescriptionBlocks.Guard("3\u00A0с")}")
                 .Note(permanent
                     ? "Постоянная Шура не снимается по окончании эффекта. Перезарядка запускается в начале подготовки."
                     : "По окончании эффекта снимает Шуру (F). Перезарядка запускается в начале подготовки.");
 
+            if (burning)
+            {
+                desc.Talent("red", "ПЫЛАЮЩАЯ ШУРА",
+                    "Во время действия «Итто Шуры» (G) лечение Икки не блокируется.");
+            }
             if (cursed)
             {
                 desc.Talent("red", "ИТТО РАСЭЦУ",
-                    $"Предел замедления времени повышен с {DescriptionBlocks.Val($"{DescriptionBlocks.Num(Core.IkkiCombo.BaseSlowCap, "0")}%")} до {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(Core.IkkiCombo.CursedShuraSlowCap, "0")}%")}.");
+                    $"Предел замедления времени повышен с {DescriptionBlocks.Val($"{DescriptionBlocks.Num(Core.IkkiCombo.BaseSlowCap, "0")}%")} до {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(Core.IkkiCombo.CursedShuraSlowCap, "0")}%")}. " +
+                    "Активация G снимает половину накопленных стаков «Истощения Шуры».");
             }
             return desc.ToString();
         }
@@ -421,8 +452,8 @@ namespace Fbt.View
                 .Summary(phantom
                     ? "Заряжает стойку, замедляя врагов перед собой. Повторное нажатие T или завершение зарядки переносит Икки за спину ближайшего врага и мгновенно наносит двойной удар, обходящий защиты."
                     : "Готовит тяжёлый взмах, замедляя врагов перед собой, затем наносит удар и через секунду — повторный удар по выжившим. Оба удара игнорируют вражеские защиты.")
-                .Stat("1-й удар", $"{DescriptionBlocks.Damage(AgiDmg(u, t.DamageMultiplier), $"{DescriptionBlocks.Num(t.DamageMultiplier, "0.###")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(t.StunDuration))}")
-                .Stat($"2-й удар (+{DescriptionBlocks.Sec(Core.IkkiT.SecondHitDelay)})", $"{DescriptionBlocks.Damage(AgiDmg(u, t.SecondDamageMultiplier), $"{DescriptionBlocks.Num(t.SecondDamageMultiplier, "0.###")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(t.SecondStunDuration))}")
+                .Stat("1-й удар", $"{IkkiSkillDamageBlock(u, t.DamageMultiplier, isPure: false)} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(t.StunDuration))}")
+                .Stat($"2-й удар (+{DescriptionBlocks.Sec(Core.IkkiT.SecondHitDelay)})", $"{IkkiSkillDamageBlock(u, t.SecondDamageMultiplier, isPure: false)} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(t.SecondStunDuration))}")
                 .Stat("Зона удара", $"сектор {DescriptionBlocks.Val($"{DescriptionBlocks.Num(t.HitAngle, "0")}°")} {DescriptionBlocks.Muted("· радиус")} {DescriptionBlocks.Val(DescriptionBlocks.Num(t.HitRadius, "0"))} {DescriptionBlocks.Muted(t.CursorAim ? "· по курсору" : "· по взгляду")}")
                 .Stat("Замедление", $"{DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(t.MoveSlowPercent, "0")}%")} бега и {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(t.TurnSlowPercent, "0")}%")} поворота на {DescriptionBlocks.Val(DescriptionBlocks.Sec(t.SlowDuration))} {DescriptionBlocks.Muted("(при начале подготовки)")}");
 

@@ -122,7 +122,7 @@ namespace Fbt.Core
             return best;
         }
 
-        bool IssueAttackTarget(Unit hero, Unit target, bool allowCancel = true)
+        bool IssueAttackTarget(Unit hero, Unit target, bool allowCancel = true, bool fromAttackCommand = false)
         {
             if (Paused || Rounds.InBuyPhase || hero == null) return false;
             if (hero.IsDisarmed)
@@ -149,7 +149,7 @@ namespace Fbt.Core
                 }
             }
             if (!CanAct(hero)) return false;
-            if (TryStartAbilityShadow(hero, target)) return true;
+            if (TryStartAbilityShadow(hero, target, fromAttackCommand)) return true;
             CancelAbilityShadow(hero);
             hero.ClearPendingItem();
             hero.ClearPendingCast();

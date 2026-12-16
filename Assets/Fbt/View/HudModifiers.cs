@@ -373,7 +373,7 @@ namespace Fbt.View
                             Fraction = timeSlow.TotalDuration > 0f ? Mathf.Clamp01(timeSlow.Remaining / timeSlow.TotalDuration) : -1f,
                             Title = gVis?.Title ?? "Замедление времени",
                             Description = includeTooltipText
-                                ? $"Мир замедлен на {timeSlow.SlowPercentRounded}%. Потеря {timeSlow.Combo.HealthLossPctPerSecond:0.#}% макс. HP/с (не смертельно), исцеление отключено. Попадание Q сокращает КД других умений."
+                                ? $"Мир замедлен на {timeSlow.SlowPercentRounded}%. Потеря {timeSlow.Combo.HealthLossPctPerSecond:0.#}% макс. HP/с (не смертельно){(timeSlow.DisablesHealing ? ", исцеление отключено" : "")}. Попадание Q сокращает КД других умений."
                                 : null,
                         });
                         break;
@@ -902,6 +902,31 @@ namespace Fbt.View
                         });
                         break;
                     }
+                    case ZenitsuStoredDamageModifier zStored when zStored.StoredDamage > 0.5f:
+                    {
+                        int dmg = Mathf.RoundToInt(zStored.StoredDamage);
+                        float frac = zStored.PeakDamage > 0.5f ? Mathf.Clamp01(zStored.StoredDamage / zStored.PeakDamage) : 1f;
+                        string desc = null;
+                        if (includeTooltipText)
+                        {
+                            desc = zStored.DecayDelayRemaining > 0.05f
+                                ? $"Накоплено {dmg} отложенного урона от способностей Зеницу. По команде атаки (A) Зеницу телепортируется с ударом молнии и нанесёт весь урон сразу. Спад 5%/с начнётся через {zStored.DecayDelayRemaining:0.0} с (нельзя развеять)."
+                                : $"Накоплено {dmg} отложенного урона от способностей Зеницу (спадает по {Mathf.Max(1, Mathf.RoundToInt(zStored.DecayRatePerSecond))}/с). По команде атаки (A) Зеницу телепортируется с ударом молнии и нанесёт весь урон сразу (нельзя развеять).";
+                        }
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = $"zenitsu-stored-dmg-{zStored.Caster?.Id ?? -1}",
+                            Kind = HudBuffKind.Debuff,
+                            Icon = AbilityVisual.ZenitsuDIcon,
+                            Glyph = AbilityVisual.ZenitsuDIcon == null ? "РАЗРЯД" : null,
+                            Badge = dmg.ToString(),
+                            Remaining = zStored.EstimatedSecondsRemaining,
+                            Fraction = frac,
+                            Title = "Громовой отпор",
+                            Description = desc,
+                        });
+                        break;
+                    }
                     case YellowHarpoonModifier harpoon when harpoon.Stacks > 0:
                     {
                         addedYellowHarpoon = true;
@@ -1166,6 +1191,24 @@ namespace Fbt.View
                     Title = "Врыв на арену",
                     Description = includeTooltipText
                         ? "Союзник вмешался в дуэль на 3 с; по окончании времени вернётся в комнату ожидания."
+                        : null,
+                });
+            }
+
+            if (ZenitsuD.Of(unit) is ZenitsuD zd && ZenitsuTalents.HasThunderRetaliation(unit) && zd.ExecuteCooldownRemaining > 0.05f)
+            {
+                results.Add(new HudBuffInfo
+                {
+                    Key = "zenitsu-execute-cd",
+                    Kind = HudBuffKind.Debuff,
+                    Icon = AbilityVisual.ZenitsuDIcon,
+                    Glyph = AbilityVisual.ZenitsuDIcon == null ? "РАЗРЯД" : null,
+                    Badge = "КД",
+                    Remaining = zd.ExecuteCooldownRemaining,
+                    Fraction = Mathf.Clamp01(zd.ExecuteCooldownRemaining / ZenitsuTalents.RetaliationExecuteCooldown),
+                    Title = "Громовой отпор — телепорт",
+                    Description = includeTooltipText
+                        ? $"Перезарядка телепорта с разрядкой накопленного урона ({zd.ExecuteCooldownRemaining:0.0} с). Обычные способности и метки D продолжают накапливать урон на врагах."
                         : null,
                 });
             }

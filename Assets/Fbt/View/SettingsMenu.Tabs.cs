@@ -363,36 +363,69 @@ namespace Fbt.View
                 settings.ApplyVideo(cam, applyResolution: false);
             });
 
+            DropdownField presetDropdown = null;
+            void SyncGraphicsPresetDropdown()
+            {
+                if (presetDropdown == null) return;
+                int resolved = Mathf.Clamp(settings.ResolveGraphicsPreset(), 0, GraphicsPresetLabels.Count - 1);
+                presetDropdown.SetValueWithoutNotify(GraphicsPresetLabels[resolved]);
+            }
+
+            presetDropdown = AddChoiceRow("Пресет графики",
+                "Быстро настраивает тени, SSAO, сглаживание, постобработку и динамический свет эффектов.",
+                GraphicsPresetLabels,
+                Mathf.Clamp(settings.ResolveGraphicsPreset(), 0, GraphicsPresetLabels.Count - 1),
+                idx =>
+                {
+                    if (idx >= 0 && idx <= 2)
+                    {
+                        settings.ApplyGraphicsPreset(idx);
+                        settings.ApplyVideo(cam, applyResolution: false);
+                        RebuildActiveTab();
+                    }
+                    else
+                    {
+                        SyncGraphicsPresetDropdown();
+                    }
+                });
+
             AddSliderRow("Масштаб рендера",
                 "Мир рисуется в меньшем разрешении и растягивается. Интерфейс остаётся чётким.",
                 GameSettings.MinRenderScale, GameSettings.MaxRenderScale, 5,
                 settings.RenderScalePercent,
                 v => $"{v / 100f:0.00}",
-                v => { settings.RenderScalePercent = v; settings.ApplyVideo(cam, applyResolution: false); });
+                v => { settings.RenderScalePercent = v; settings.ApplyVideo(cam, applyResolution: false); SyncGraphicsPresetDropdown(); });
 
             AddChoiceRow("Качество текстур", null, TextureQualityLabels,
                 Mathf.Clamp(settings.TextureQuality, 0, TextureQualityLabels.Count - 1),
-                idx => { settings.TextureQuality = idx; settings.ApplyVideo(cam, applyResolution: false); });
+                idx => { settings.TextureQuality = idx; settings.ApplyVideo(cam, applyResolution: false); SyncGraphicsPresetDropdown(); });
 
             AddChoiceRow("Сглаживание",
                 "FXAA и SMAA требуют включённой постобработки; MSAA работает независимо.",
                 AntiAliasingLabels,
                 Mathf.Clamp(settings.AntiAliasing, 0, AntiAliasingLabels.Count - 1),
-                idx => { settings.AntiAliasing = idx; settings.ApplyVideo(cam, applyResolution: false); });
+                idx => { settings.AntiAliasing = idx; settings.ApplyVideo(cam, applyResolution: false); SyncGraphicsPresetDropdown(); });
 
             AddChoiceRow("Тени", null, ShadowQualityLabels,
                 Mathf.Clamp(settings.ShadowQuality, 0, ShadowQualityLabels.Count - 1),
-                idx => { settings.ShadowQuality = idx; settings.ApplyVideo(cam, applyResolution: false); });
+                idx => { settings.ShadowQuality = idx; settings.ApplyVideo(cam, applyResolution: false); SyncGraphicsPresetDropdown(); });
 
             AddToggleRow("Затенение углов (SSAO)",
                 "Мягкие тени в стыках зданий и бордюров. Отключение заметно ускоряет слабые видеокарты.",
                 settings.Ssao,
-                v => { settings.Ssao = v; settings.ApplyVideo(cam, applyResolution: false); });
+                v => { settings.Ssao = v; settings.ApplyVideo(cam, applyResolution: false); SyncGraphicsPresetDropdown(); });
+
+            AddChoiceRow("Освещение эффектов",
+                "Максимум динамических источников света от способностей (Forward+). Снижение убирает просадки FPS в массовых боях.",
+                VfxLightingLabels,
+                Mathf.Clamp(settings.VfxLightingQuality, 0, VfxLightingLabels.Count - 1),
+                idx => { settings.VfxLightingQuality = idx; settings.ApplyVideo(cam, applyResolution: false); SyncGraphicsPresetDropdown(); });
 
             AddToggleRow("Постобработка", null, settings.PostProcessing, v =>
             {
                 settings.PostProcessing = v;
                 settings.ApplyVideo(cam, applyResolution: false);
+                SyncGraphicsPresetDropdown();
             });
         }
 

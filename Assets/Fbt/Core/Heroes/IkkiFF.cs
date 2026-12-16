@@ -88,11 +88,11 @@ namespace Fbt.Core
         }
 
         protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) =>
-            sim.EstimateHitDamage(caster, target, caster.Agility * DamageMultiplier + (caster.MaxHealth - caster.Health) * LostHealthPercent / 100f, magical: false);
+            sim.EstimateHitDamage(caster, target, caster.Agility * DamageMultiplier + (caster.MaxHealth - caster.Health) * LostHealthPercent / 100f + IkkiTalents.BonusLostHealthDamage(caster), magical: false);
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
-            float raw = caster.Agility * DamageMultiplier + (caster.MaxHealth - caster.Health) * LostHealthPercent / 100f;
+            float raw = caster.Agility * DamageMultiplier + (caster.MaxHealth - caster.Health) * LostHealthPercent / 100f + IkkiTalents.BonusLostHealthDamage(caster);
             float dealt = sim.ApplyDamage(caster, target, raw);
             if (sim.WasHitCountered(caster, target, dealt)) return;
             hitTargetIds.Add(target.Id);

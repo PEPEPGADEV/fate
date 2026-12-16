@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
 
@@ -8,9 +9,10 @@ namespace Fbt.Core
     /// Kiritsugu F: Kiritsugu's Shot (player_support_kiritsugu_master_ability) — LVL 6 Origin Bullet with strong
     /// buff dispel, silence/break/cripple/revoke, upgraded invulnerability pierce + 25% MaxHP pure, and enemy Master Ambush.
     /// </summary>
-    public sealed class KiritsuguShot : MasterCastAbility
+    public sealed class KiritsuguShot : MasterCastAbility, IHeroKillListener
     {
         public const string Name = "player_support_kiritsugu_master_ability";
+        public const int KillGoldBonus = 3000;
         public const float Linger = 0.6f;
         public const float AmbushBehind = 135f;
         public const float BulletSpeed = 1620f;
@@ -43,6 +45,13 @@ namespace Fbt.Core
         public override bool RequiresHeroUnstunned => true;
         public override bool AimOnHudClick => true;
         public override bool SnapsToLockedEnemyMaster(Unit caster) => caster != null && caster.MasterUpgraded;
+
+        void IHeroKillListener.OnAnyHeroKilled(Simulation sim, Unit owner, Unit victim, Unit killer, IReadOnlyList<int> assisterIds)
+        {
+            if (!sim.IsAuthority || killer == null || victim == null || killer.Team == victim.Team) return;
+            if (sim.GetHero(owner) == killer)
+                killer.Gold = Math.Min(10_000_000, killer.Gold + KillGoldBonus);
+        }
         public override int BaseCombatLevel => CombatLevel;
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => BulletDistance;

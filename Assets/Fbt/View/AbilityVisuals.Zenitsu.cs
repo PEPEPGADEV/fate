@@ -278,12 +278,13 @@ namespace Fbt.View
             }
             if (ZenitsuTalents.HasThunderRetaliation(u))
             {
-                desc.Talent(
+                desc.TalentPoints(
                     "red",
                     "ГРОМОВОЙ ОТПОР",
-                    $"Получение урона даёт {DescriptionBlocks.Val("+1")} заряд за каждые {DescriptionBlocks.Val(DescriptionBlocks.Num(ZenitsuTalents.RetaliationDamagePerCharge, "0"))} урона. " +
-                    $"Урон на максимуме заряда (КД {DescriptionBlocks.Val(DescriptionBlocks.Sec(ZenitsuTalents.RetaliationCooldown, "0"))}) применяет {DescriptionBlocks.Guard("сильное развеивание")} негативных эффектов на Зеницу и бьёт {DescriptionBlocks.Val(ZenitsuTalents.RetaliationLightningCount.ToString())} молниями вокруг (радиус кольца {DescriptionBlocks.Val(DescriptionBlocks.Num(ZenitsuTalents.RetaliationRingRadius, "0"))}, радиус удара {DescriptionBlocks.Val("172")}): " +
-                    $"{DescriptionBlocks.Damage(AgiDmg(u, 3.75f), "3.75 × ЛОВ", isPure: false)}.");
+                    null,
+                    $"Обычные способности {DescriptionBlocks.Muted("(Q, W, E, R, T, F)")} и метки D накапливают урон на вражеских героях вместо мгновенного нанесения {DescriptionBlocks.Muted("(комбо G и предметы бьют сразу; спад после паузы")} {DescriptionBlocks.Val(DescriptionBlocks.Sec(ZenitsuTalents.RetaliationStackDecayDelay, "0"))} {DescriptionBlocks.Muted("по")} {DescriptionBlocks.Accent($"−{DescriptionBlocks.Num(ZenitsuTalents.RetaliationStackDecayPctPerSec * 100f, "0")}%/с")}{DescriptionBlocks.Muted(")")}.",
+                    $"Команда атаки (A) по видимому врагу в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(ZenitsuTalents.RetaliationExecuteRange, "0"))} {DescriptionBlocks.Muted($"(КД {DescriptionBlocks.Sec(ZenitsuTalents.RetaliationExecuteCooldown, "0")})")} телепортирует к цели с ударом молнии и наносит весь накопленный урон.",
+                    $"Получение урона даёт {DescriptionBlocks.Val("+1")} заряд за {DescriptionBlocks.Val(DescriptionBlocks.Num(ZenitsuTalents.RetaliationDamagePerCharge, "0"))} урона; на максимуме заряда {DescriptionBlocks.Muted($"(КД {DescriptionBlocks.Sec(ZenitsuTalents.RetaliationCooldown, "0")})")} применяет {DescriptionBlocks.Guard("сильное развеивание")} и бьёт {DescriptionBlocks.Val(ZenitsuTalents.RetaliationLightningCount.ToString())} молниями вокруг ({DescriptionBlocks.Damage(AgiDmg(u, 3.75f), "3.75 × ЛОВ", isPure: false)}).");
             }
             else if (ZenitsuTalents.HasEndlessThunder(u))
             {

@@ -6,12 +6,21 @@ namespace Fbt.View
 {
     static partial class MeshBisector
     {
-        static void PruneTinyFloatingIslands(HalfBuilder b, ref List<int> singleSidedTris, bool pruneLowFootChips = true)
+        static int[] pruneParent;
+        static readonly Dictionary<long, int> pruneCellRoot = new Dictionary<long, int>(2048);
+        static readonly Dictionary<int, int> pruneCompTriCount = new Dictionary<int, int>(16);
+        static readonly Dictionary<int, Vector3> pruneCompMin = new Dictionary<int, Vector3>(16);
+        static readonly Dictionary<int, Vector3> pruneCompMax = new Dictionary<int, Vector3>(16);
+        static readonly HashSet<int> pruneDropRoots = new HashSet<int>();
+        static readonly List<int> pruneKept = new List<int>(2048);
+
+        static void PruneTinyFloatingIslands(HalfBuilder b, List<int> singleSidedTris, bool pruneLowFootChips = true)
         {
             int vCount = b.Verts.Count;
             if (vCount < 3 || b.TotalTris < 3) return;
 
-            var parent = new int[vCount];
+            EnsureScratchLength(ref pruneParent, vCount);
+            var parent = pruneParent;
             for (int i = 0; i < vCount; i++) parent[i] = i;
 
             int Find(int x)
@@ -27,15 +36,15 @@ namespace Fbt.View
 
             // Weld nearby vertices (8 mm) so UV-split body pieces stay in one connected component.
             const float weldInv = 125f;
-            var cellRoot = new Dictionary<long, int>(vCount);
+            pruneCellRoot.Clear();
             for (int i = 0; i < vCount; i++)
             {
                 Vector3 v = b.Verts[i];
                 long key = ((long)Mathf.RoundToInt(v.x * weldInv) & 0x1FFFFFL)
                     | (((long)Mathf.RoundToInt(v.y * weldInv) & 0x1FFFFFL) << 21)
                     | (((long)Mathf.RoundToInt(v.z * weldInv) & 0x1FFFFFL) << 42);
-                if (cellRoot.TryGetValue(key, out int prev)) Union(prev, i);
-                else cellRoot[key] = i;
+                if (pruneCellRoot.TryGetValue(key, out int prev)) Union(prev, i);
+                else pruneCellRoot[key] = i;
             }
             for (int s = 0; s < b.SubTris.Count; s++)
             {
@@ -43,68 +52,69 @@ namespace Fbt.View
                 for (int t = 0; t + 2 < tris.Length; t += 3) { Union(tris[t], tris[t + 1]); Union(tris[t + 1], tris[t + 2]); }
             }
 
-            var compTriCount = new Dictionary<int, int>(8);
-            var compMin = new Dictionary<int, Vector3>(8);
-            var compMax = new Dictionary<int, Vector3>(8);
+            pruneCompTriCount.Clear();
+            pruneCompMin.Clear();
+            pruneCompMax.Clear();
             for (int s = 0; s < b.SubTris.Count; s++)
             {
                 var tris = b.SubTris[s];
                 for (int t = 0; t + 2 < tris.Length; t += 3)
                 {
                     int root = Find(tris[t]);
-                    compTriCount.TryGetValue(root, out int tc);
-                    compTriCount[root] = tc + 1;
+                    pruneCompTriCount.TryGetValue(root, out int tc);
+                    pruneCompTriCount[root] = tc + 1;
                     Vector3 v0 = b.Verts[tris[t]], v1 = b.Verts[tris[t + 1]], v2 = b.Verts[tris[t + 2]];
-                    if (!compMin.TryGetValue(root, out var mn)) { mn = v0; compMax[root] = v0; }
-                    Vector3 mx = compMax[root];
+                    if (!pruneCompMin.TryGetValue(root, out var mn)) { mn = v0; pruneCompMax[root] = v0; }
+                    Vector3 mx = pruneCompMax[root];
                     mn = Vector3.Min(mn, Vector3.Min(v0, Vector3.Min(v1, v2)));
                     mx = Vector3.Max(mx, Vector3.Max(v0, Vector3.Max(v1, v2)));
-                    compMin[root] = mn;
-                    compMax[root] = mx;
+                    pruneCompMin[root] = mn;
+                    pruneCompMax[root] = mx;
                 }
             }
 
             // Drop tiny floating slivers (e.g. stray boot heels, fingertips, toe chips) detached from the main half.
-            HashSet<int> dropRoots = null;
-            foreach (var kv in compTriCount)
+            pruneDropRoots.Clear();
+            foreach (var kv in pruneCompTriCount)
             {
                 int root = kv.Key, tc = kv.Value;
-                Vector3 sz = compMax[root] - compMin[root];
+                Vector3 sz = pruneCompMax[root] - pruneCompMin[root];
                 float maxSpan = Mathf.Max(sz.x, Mathf.Max(sz.y, sz.z));
-                bool lowFootChip = pruneLowFootChips && compMax[root].y < 0.42f && maxSpan < 0.28f && tc < 120;
+                bool lowFootChip = pruneLowFootChips && pruneCompMax[root].y < 0.42f && maxSpan < 0.28f && tc < 120;
                 bool tinySliver = pruneLowFootChips
-                    ? (maxSpan < 0.20f && tc < 72 && (compTriCount.Count > 1 || tc < 28))
-                    : (maxSpan < 0.08f && tc < 18 && compTriCount.Count > 1);
+                    ? (maxSpan < 0.20f && tc < 72 && (pruneCompTriCount.Count > 1 || tc < 28))
+                    : (maxSpan < 0.08f && tc < 18 && pruneCompTriCount.Count > 1);
                 if (tinySliver || lowFootChip)
-                {
-                    dropRoots ??= new HashSet<int>();
-                    dropRoots.Add(root);
-                }
+                    pruneDropRoots.Add(root);
             }
-            if (dropRoots == null) return;
+            if (pruneDropRoots.Count == 0) return;
 
             b.TotalTris = 0;
             for (int s = b.SubTris.Count - 1; s >= 0; s--)
             {
                 var src = b.SubTris[s];
-                var kept = new List<int>(src.Length);
+                pruneKept.Clear();
                 for (int t = 0; t + 2 < src.Length; t += 3)
                 {
-                    if (dropRoots.Contains(Find(src[t]))) continue;
-                    kept.Add(src[t]); kept.Add(src[t + 1]); kept.Add(src[t + 2]);
+                    if (pruneDropRoots.Contains(Find(src[t]))) continue;
+                    pruneKept.Add(src[t]); pruneKept.Add(src[t + 1]); pruneKept.Add(src[t + 2]);
                 }
-                if (kept.Count > 0) { b.SubTris[s] = kept.ToArray(); b.TotalTris += kept.Count; }
+                if (pruneKept.Count == src.Length) { b.TotalTris += src.Length; }
+                else if (pruneKept.Count > 0) { b.SubTris[s] = pruneKept.ToArray(); b.TotalTris += pruneKept.Count; }
                 else { b.SubTris.RemoveAt(s); b.SubMats.RemoveAt(s); }
             }
-            if (singleSidedTris != null)
+            if (singleSidedTris != null && singleSidedTris.Count >= 3)
             {
-                var keptSingle = new List<int>(singleSidedTris.Count);
+                int write = 0;
                 for (int t = 0; t + 2 < singleSidedTris.Count; t += 3)
                 {
-                    if (dropRoots.Contains(Find(singleSidedTris[t]))) continue;
-                    keptSingle.Add(singleSidedTris[t]); keptSingle.Add(singleSidedTris[t + 1]); keptSingle.Add(singleSidedTris[t + 2]);
+                    if (pruneDropRoots.Contains(Find(singleSidedTris[t]))) continue;
+                    singleSidedTris[write++] = singleSidedTris[t];
+                    singleSidedTris[write++] = singleSidedTris[t + 1];
+                    singleSidedTris[write++] = singleSidedTris[t + 2];
                 }
-                singleSidedTris = keptSingle;
+                if (write < singleSidedTris.Count)
+                    singleSidedTris.RemoveRange(write, singleSidedTris.Count - write);
             }
         }
 
@@ -314,10 +324,12 @@ namespace Fbt.View
 
             if (cutMat == null || leftParts == null || rightParts == null) return;
 
-            var leftCap = new HalfBuilder();
-            var rightCap = new HalfBuilder();
-            var lCapTris = new List<int>(512);
-            var rCapTris = new List<int>(512);
+            var leftCap = scratchLeftBuilder ??= new HalfBuilder();
+            var rightCap = scratchRightBuilder ??= new HalfBuilder();
+            leftCap.Reset(256);
+            rightCap.Reset(256);
+            var lCapTris = scratchLTris; lCapTris.Clear();
+            var rCapTris = scratchRTris; rCapTris.Clear();
 
             for (int l = 0; l < loopsToCap.Count; l++)
                 EmitSubdividedCapLoop(pts2D, loopsToCap[l], cutFwd, cutUp, cutRight, leftCap, rightCap, lCapTris, rCapTris, centerLoopUvs);
@@ -328,6 +340,8 @@ namespace Fbt.View
                 leftCap.SubMats.Add(cutMat);
                 leftCap.TotalTris += lCapTris.Count;
                 var lMesh = leftCap.Build("BisectCap_L", out var lMats);
+                leftCap.SubTris.Clear();
+                leftCap.SubMats.Clear();
                 if (lMesh != null) leftParts.Add(new BisectPart(lMesh, lMats, isWeaponOrProp: false, usesCutMaterial: true));
             }
             if (rCapTris.Count > 0)
@@ -336,6 +350,8 @@ namespace Fbt.View
                 rightCap.SubMats.Add(cutMat);
                 rightCap.TotalTris += rCapTris.Count;
                 var rMesh = rightCap.Build("BisectCap_R", out var rMats);
+                rightCap.SubTris.Clear();
+                rightCap.SubMats.Clear();
                 if (rMesh != null) rightParts.Add(new BisectPart(rMesh, rMats, isWeaponOrProp: false, usesCutMaterial: true));
             }
         }

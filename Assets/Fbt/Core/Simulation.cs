@@ -916,7 +916,6 @@ namespace Fbt.Core
             if (sourceAbility != null && sourceAbility.CollidesKnockbackWithUnits && Vector2.DistanceSquared(prevPos, desired) > 1e-4f)
             {
                 var moveDelta = desired - prevPos;
-                const float unitHitDist = HullRadius * 2f + 22f;
                 var unitPartner = GetSharedHealthPartner(unit);
                 Unit collidedUnit = null;
                 float bestDist = float.MaxValue;
@@ -934,7 +933,7 @@ namespace Fbt.Core
                     // Only collide with targets ahead along knockback direction (never units standing behind prevPos).
                     if (Vector2.Dot(toOther, moveDelta) <= 0f) continue;
                     float d = DistanceToSegment(other.Position, prevPos, desired);
-                    if (d <= unitHitDist)
+                    if (d <= unit.HullRadius + other.HullRadius + 22f)
                     {
                         float along = toOther.LengthSquared();
                         if (along < bestDist) { bestDist = along; collidedUnit = other; }

@@ -16,7 +16,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2000f, hero.Health, 1e-3f);
             Assert.AreEqual(0.25f, hero.MagicResistance, 1e-4f);
             Assert.AreEqual(300f, hero.CurrentMoveSpeed, 1e-3f);
-            Assert.AreEqual(600f, f.EffectiveMoveSpeed(hero), 1e-3f);
+            Assert.AreEqual(625f, f.EffectiveMoveSpeed(hero), 1e-3f);
             Assert.AreEqual(500f, f.EffectiveTeleportRange(hero), 1e-3f);
             Assert.AreEqual(8f, f.EffectiveTeleportCooldown(hero), 1e-3f);
 
@@ -31,10 +31,10 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2300f, hero.Health, 1e-3f);
             Assert.AreEqual(0.25f, hero.MagicResistance, 1e-4f);
 
-            // White 2: +40 MoveSpeed (300 -> 340), Shura MS 600 -> 640, blink range 500 -> 625, blink CD 8 -> 6 s.
+            // White 2: +40 MoveSpeed (300 -> 340), Shura MS 625 -> 665, blink range 500 -> 625, blink CD 8 -> 6 s.
             Unlock(hero, IkkiTalents.ShuraStride);
             Assert.AreEqual(340f, hero.CurrentMoveSpeed, 1e-3f);
-            Assert.AreEqual(640f, f.EffectiveMoveSpeed(hero), 1e-3f);
+            Assert.AreEqual(665f, f.EffectiveMoveSpeed(hero), 1e-3f);
             Assert.AreEqual(625f, f.EffectiveTeleportRange(hero), 1e-3f);
             Assert.AreEqual(6f, f.EffectiveTeleportCooldown(hero), 1e-3f);
 
@@ -52,11 +52,13 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2000f, hero.Health, 1e-3f);
             Assert.AreEqual(3.0f, hero.CurrentMoveSpeed, 1e-3f);
 
-            // Shura Stride + Eternal Shura: 640 MS, 625 blink range, 6 s blink CD.
+            // Shura Stride + Burning Shura: must cast F manually -> 590 MS (550 + 40), 625 blink range, 6 s blink CD.
             Unlock(ikki, IkkiTalents.ShuraStride);
             Unlock(ikki, IkkiTalents.EternalShura);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, Vector2.Zero)));
+            Run(IkkiF.StanceTime + 0.05);
             var boost = CombatBoostModifier.Of(ikki);
-            Assert.AreEqual(640f, ikki.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(590f, ikki.CurrentMoveSpeed, 1e-3f);
             Assert.AreEqual(625f, boost.TeleportRange, 1e-3f);
             Assert.AreEqual(6f, boost.BlinkCooldownDuration, 1e-3f);
             Assert.IsTrue(sim.Apply(ikki, Order.AttackMove(new Vector2(1000f, 0f))));
@@ -67,17 +69,19 @@ namespace Fbt.Core.Tests
             Run(0.3);
             Assert.IsTrue(boost.BlinkReady);
 
-            // Shura Stride + Cursed Shura: 715 MS -> 715 - 3*2.96875 = 706.09375 after 3 drain stacks -> clamped to 0 at extreme stacks (undispellable).
+            // Shura Stride + Cursed Shura: 740 MS -> 740 - 3*3 = 731 after 3 drain stacks -> clamped to 0 at extreme stacks (undispellable).
             Assert.IsTrue(sim.ResetTalents(ikki, refundCurrency: true));
+            IkkiF.Of(ikki).CooldownRemaining = 0f;
+            IkkiF.Of(ikki).Used = false;
             Unlock(ikki, IkkiTalents.ShuraStride);
             Unlock(ikki, IkkiTalents.CursedShura);
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, Vector2.Zero)));
-            Run(IkkiF.StanceTime - IkkiTalents.CursedShuraCastReduction + 0.05);
-            Assert.AreEqual(715f, ikki.CurrentMoveSpeed, 1e-3f);
+            Run(IkkiF.StanceTime + 0.05);
+            Assert.AreEqual(740f, ikki.CurrentMoveSpeed, 1e-3f);
             Run(3.05);
             var drain = IkkiShuraDrainModifier.Of(ikki);
             Assert.AreEqual(3, drain.Stacks);
-            Assert.AreEqual(715f - 3f * IkkiTalents.CursedShuraMoveSpeedDrainPerStack, ikki.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(740f - 3f * IkkiTalents.CursedShuraMoveSpeedDrainPerStack, ikki.CurrentMoveSpeed, 1e-3f);
             drain.Stacks = 400;
             Assert.AreEqual(0f, ikki.CurrentMoveSpeed, 1e-3f, "MoveSpeedAbsolute must clamp at 0 instead of falling back");
             sim.Dispel(ikki, strong: true, buffs: false, debuffs: true);
@@ -296,7 +300,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(775f, m.Abilities[1].RangeHintFor(m), 1e-3f);
             Assert.AreEqual(19f, m.Abilities[2].EffectiveCooldown(m), 1e-3f);
             Assert.AreEqual(7.5f, IkkiR.Of(m).Dashes[2].EffectiveCooldown(m), 1e-3f);
-            Assert.AreEqual(900f, IkkiR.Of(m).Dashes[2].UnitCastRangeFor(m), 1e-3f);
+            Assert.AreEqual(700f, IkkiR.Of(m).Dashes[2].UnitCastRangeFor(m), 1e-3f);
             Assert.AreEqual(900f, IkkiD.Of(m).EffectiveRadius(m), 1e-3f);
             Assert.AreEqual(42f, IkkiT.Of(m).EffectiveCooldown(m), 1e-3f);
         }

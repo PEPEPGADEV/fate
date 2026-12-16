@@ -134,6 +134,27 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void Kiritsugu_EnemyHeroKill_Grants3000GoldToPairedHero()
+        {
+            var (hero, _) = SpawnPair(Loadouts.Ikki, Loadouts.Kiritsugu);
+            var (enemy, _) = SpawnPair(Loadouts.Ikki, Loadouts.Rin, team: 1, x: 500f);
+            hero.Gold = 0;
+            enemy.Gold = 0;
+
+            sim.ApplyDamage(hero, enemy, enemy.MaxHealth * 2f);
+            Assert.IsFalse(enemy.IsAlive);
+            Assert.AreEqual(KiritsuguShot.KillGoldBonus, hero.Gold,
+                "Hero paired with Master Kiritsugu must gain +3000 gold on killing an enemy hero.");
+
+            // Non-Kiritsugu hero does not gain the bonus.
+            var (hero2, _) = SpawnPair(Loadouts.Ikki, Loadouts.Rin, team: 0, x: 100f);
+            var (enemy2, _) = SpawnPair(Loadouts.Ikki, Loadouts.Rin, team: 1, x: 600f);
+            hero2.Gold = 0;
+            sim.ApplyDamage(hero2, enemy2, enemy2.MaxHealth * 2f);
+            Assert.AreEqual(0, hero2.Gold);
+        }
+
+        [Test]
         public void RinF_BoundedField_AllowsTeleportContainsWalkOutStopsLowDashAndLetsHighDashBreak()
         {
             var (hero, rin) = SpawnPair(Loadouts.Ikki, Loadouts.Rin);

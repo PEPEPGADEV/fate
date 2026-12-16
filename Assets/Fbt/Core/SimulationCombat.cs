@@ -89,7 +89,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u.Kind != UnitKind.Hero) continue;
+                if (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Master) continue;
                 for (int a = 0; a < u.abilities.Count; a++)
                     if (u.abilities[a] is IHeroKillListener listener)
                     {
@@ -1142,6 +1142,7 @@ namespace Fbt.Core
 
         bool inContractMirrorDamage;
         bool inAllyRedirectDamage;
+        bool inStoredDamageDetonation;
         internal bool IsInRedirectedDamage => inAllyRedirectDamage;
         int lastPredictedDamageSourceId = -1;
         int lastPredictedDamageTargetId = -1;
@@ -1158,6 +1159,16 @@ namespace Fbt.Core
             finally { inAllyRedirectDamage = prev; }
         }
 
+        /// <summary>Applies pre-mitigated deferred/stored damage without re-applying outgoing/incoming multipliers or re-deferring it.</summary>
+        public float ApplyStoredDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false, bool isDirect = true, bool breaksInvisibility = true)
+        {
+            if (!IsAuthority || !(amount > 0f) || target == null || !target.IsAlive) return 0f;
+            bool prev = inStoredDamageDetonation;
+            inStoredDamageDetonation = true;
+            try { return ApplyDamage(source, target, amount, bypassInvulnerability, preResistanceAmount: amount, isDirect: isDirect, breaksInvisibility: breaksInvisibility); }
+            finally { inStoredDamageDetonation = prev; }
+        }
+
         /// <summary>Applies magical damage (reduced by target <see cref="Unit.MagicResistance"/>) while passing raw pre-resistance damage to reaction charms.</summary>
         public float ApplyMagicalDamage(Unit source, Unit target, float rawAmount, bool bypassInvulnerability = false, bool isDirect = true, bool breaksInvisibility = true) =>
             ApplyDamage(source, target, rawAmount * (1f - (target?.MagicResistance ?? 0f)), bypassInvulnerability, rawAmount, isDirect, breaksInvisibility);
@@ -1168,12 +1179,13 @@ namespace Fbt.Core
             if (!(amount > 0f) || !CanAffect(source, target, isDirect, bypassInvulnerability)) return 0f;
             bool isDoT = activeDamageSource == DamageSourceKind.DamageOverTime;
             var sourceHeroForMult = source == null ? null : (source.Kind == UnitKind.Hero ? source : GetHero(source));
-            float mult = !inContractMirrorDamage && source != null ? source.OutgoingDamageMultiplierFor(target, isDoT) : 1f;
-            float overtimeMult = !inContractMirrorDamage ? Rounds.OvertimeDamageMultiplier : 1f;
+            bool skipDamageScaling = inContractMirrorDamage || inStoredDamageDetonation;
+            float mult = !skipDamageScaling && source != null ? source.OutgoingDamageMultiplierFor(target, isDoT) : 1f;
+            float overtimeMult = !skipDamageScaling ? Rounds.OvertimeDamageMultiplier : 1f;
             if (overtimeMult > 1f) mult *= overtimeMult;
             float charmAmount = (preResistanceAmount >= 0f ? preResistanceAmount : amount) * mult;
             amount *= mult;
-            if (!inContractMirrorDamage)
+            if (!skipDamageScaling)
             {
                 float dr = target.IncomingDamageReduction;
                 if (dr > 0f) amount *= 1f - dr;
@@ -1250,6 +1262,64 @@ namespace Fbt.Core
             var attackerHero = source == null ? null : (source.Kind == UnitKind.Hero ? source : GetHero(source));
             int dmgAbilityCode = ResolveDamageAbilityCode(source, attackerHero);
             int sourceId = source?.Id ?? -1;
+
+            if (!inContractMirrorDamage && !inAllyRedirectDamage && !inStoredDamageDetonation
+                && source != null && source != hpUnit && source.Team != hpUnit.Team && hpUnit.Kind == UnitKind.Hero)
+            {
+                for (int i = 0; i < source.abilities.Count; i++)
+                {
+                    if (!(source.abilities[i] is IOutgoingDamageDeferrer deferrer)
+                        || !deferrer.CanDeferOutgoingDamage(source, hpUnit, dmgAbilityCode, activeDamageSource))
+                        continue;
+
+                    bool pairMatched = false;
+                    float deferAmount = amount;
+                    if (sharedPartner != null)
+                    {
+                        if (sharedPairHitsTick != Tick)
+                        {
+                            sharedPairHitsTick = Tick;
+                            sharedPairTickHits.Clear();
+                        }
+                        for (int h = 0; h < sharedPairTickHits.Count; h++)
+                        {
+                            var prev = sharedPairTickHits[h];
+                            if (!prev.SplitDone && prev.OwnerId == hpUnit.Id && prev.FirstTargetId == sharedPartner.Id
+                                && prev.SourceId == sourceId && prev.AbilityCode == dmgAbilityCode && prev.SourceKind == activeDamageSource)
+                            {
+                                pairMatched = true;
+                                deferAmount = Math.Max(0f, 0.5f * amount - 0.5f * prev.FirstDamage);
+                                prev.SplitDone = true;
+                                sharedPairTickHits[h] = prev;
+                                break;
+                            }
+                        }
+                    }
+
+                    bool deferred = pairMatched
+                        ? (deferAmount <= 1e-4f || deferrer.TryDeferOutgoingDamage(this, source, hpUnit, deferAmount, dmgAbilityCode, activeDamageSource))
+                        : deferrer.TryDeferOutgoingDamage(this, source, hpUnit, amount, dmgAbilityCode, activeDamageSource);
+                    if (deferred)
+                    {
+                        if (sharedPartner != null && !pairMatched)
+                        {
+                            sharedPairTickHits.Add(new SharedPairHit
+                            {
+                                OwnerId = hpUnit.Id,
+                                FirstTargetId = target.Id,
+                                SourceId = sourceId,
+                                AbilityCode = dmgAbilityCode,
+                                SourceKind = activeDamageSource,
+                                FirstDamage = amount,
+                                FirstHpDealt = 0f,
+                                FirstBarrierDealt = 0f,
+                                SplitDone = false,
+                            });
+                        }
+                        return pairMatched ? Math.Max(0f, 0.5f * amount) : amount;
+                    }
+                }
+            }
 
             bool trackPairSplit = sharedPartner != null && !inContractMirrorDamage && !inAllyRedirectDamage;
             if (trackPairSplit)

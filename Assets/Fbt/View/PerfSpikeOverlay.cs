@@ -331,7 +331,15 @@ namespace Fbt.View
             sb.Clear();
             sb.Append("Пиков >20мс: ").Append(PerfSpikeTracker.TotalSpikes);
             if (PerfSpikeTracker.TotalFreezes > 0)
+            {
                 sb.Append(" · Фризов >=500мс: ").Append(PerfSpikeTracker.TotalFreezes);
+                if (PerfSpikeTracker.HasWorstFreeze)
+                {
+                    var wf = PerfSpikeTracker.WorstFreeze;
+                    sb.Append(" (макс ").Append(wf.FrameMs.ToString("0", inv)).Append("ms ")
+                      .Append(PerfSpikeTracker.BlameName(wf.TopBlame)).Append(')');
+                }
+            }
             if (PerfSpikeTracker.HasWorst)
             {
                 var w = PerfSpikeTracker.WorstSpike;

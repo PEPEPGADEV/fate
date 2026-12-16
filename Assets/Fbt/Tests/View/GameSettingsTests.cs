@@ -822,5 +822,124 @@ namespace Fbt.View.Tests
             s.ResetTab("keys");
             Assert.AreEqual(InputBind.FromSelfCastKey(Key.LeftAlt), s.GetActionBind(ActionBinding.SelfCast));
         }
+
+        [Test]
+        public void VfxLightingQuality_AndGraphicsPresets_PersistClampResolveAndReset()
+        {
+            var (s, store) = CreateSettings();
+
+            // Fresh defaults: Medium VFX lighting (12 lights), custom preset (since default AA=0, VfxLighting=2).
+            Assert.AreEqual(2, s.VfxLightingQuality);
+            Assert.AreEqual(12, s.MaxVfxLights);
+            Assert.AreEqual(3, s.ResolveGraphicsPreset());
+
+            // Quality -> MaxVfxLights mapping & clamping.
+            s.VfxLightingQuality = 0;
+            Assert.AreEqual(0, s.MaxVfxLights);
+            s.VfxLightingQuality = 1;
+            Assert.AreEqual(6, s.MaxVfxLights);
+            s.VfxLightingQuality = 2;
+            Assert.AreEqual(12, s.MaxVfxLights);
+            s.VfxLightingQuality = 3;
+            Assert.AreEqual(24, s.MaxVfxLights);
+            s.VfxLightingQuality = 99;
+            Assert.AreEqual(3, s.VfxLightingQuality);
+            Assert.AreEqual(24, s.MaxVfxLights);
+            s.VfxLightingQuality = -5;
+            Assert.AreEqual(0, s.VfxLightingQuality);
+            Assert.AreEqual(0, s.MaxVfxLights);
+
+            // Persistence round-trip.
+            s.VfxLightingQuality = 1;
+            var (reloadedLight, _) = CreateSettings(store.Data, store.Strings);
+            Assert.AreEqual(1, reloadedLight.VfxLightingQuality);
+            Assert.AreEqual(6, reloadedLight.MaxVfxLights);
+
+            // Preset 0 (Low).
+            int changedCount = 0;
+            s.Changed += () => changedCount++;
+            s.ApplyGraphicsPreset(0);
+            Assert.AreEqual(1, changedCount);
+            Assert.AreEqual(85, s.RenderScalePercent);
+            Assert.AreEqual(1, s.TextureQuality);
+            Assert.AreEqual(0, s.AntiAliasing);
+            Assert.AreEqual(0, s.ShadowQuality);
+            Assert.IsFalse(s.Ssao);
+            Assert.IsFalse(s.PostProcessing);
+            Assert.AreEqual(0, s.VfxLightingQuality);
+            Assert.AreEqual(0, s.MaxVfxLights);
+            Assert.AreEqual(0, s.ResolveGraphicsPreset());
+
+            var (reloadedLow, _) = CreateSettings(store.Data, store.Strings);
+            Assert.AreEqual(0, reloadedLow.ResolveGraphicsPreset());
+            Assert.AreEqual(0, reloadedLow.MaxVfxLights);
+
+            // Preset 1 (Medium).
+            s.ApplyGraphicsPreset(1);
+            Assert.AreEqual(100, s.RenderScalePercent);
+            Assert.AreEqual(0, s.TextureQuality);
+            Assert.AreEqual(1, s.AntiAliasing);
+            Assert.AreEqual(1, s.ShadowQuality);
+            Assert.IsFalse(s.Ssao);
+            Assert.IsTrue(s.PostProcessing);
+            Assert.AreEqual(1, s.VfxLightingQuality);
+            Assert.AreEqual(6, s.MaxVfxLights);
+            Assert.AreEqual(1, s.ResolveGraphicsPreset());
+
+            // Preset 2 (High).
+            s.ApplyGraphicsPreset(2);
+            Assert.AreEqual(100, s.RenderScalePercent);
+            Assert.AreEqual(0, s.TextureQuality);
+            Assert.AreEqual(2, s.AntiAliasing);
+            Assert.AreEqual(2, s.ShadowQuality);
+            Assert.IsTrue(s.Ssao);
+            Assert.IsTrue(s.PostProcessing);
+            Assert.AreEqual(3, s.VfxLightingQuality);
+            Assert.AreEqual(24, s.MaxVfxLights);
+            Assert.AreEqual(2, s.ResolveGraphicsPreset());
+
+            // Out-of-range / Custom index is ignored.
+            int beforeInvalid = changedCount;
+            s.ApplyGraphicsPreset(3);
+            s.ApplyGraphicsPreset(-1);
+            Assert.AreEqual(beforeInvalid, changedCount);
+            Assert.AreEqual(2, s.ResolveGraphicsPreset());
+
+            // Tweaking any preset-controlled option turns preset into Custom (3).
+            s.Ssao = false;
+            Assert.AreEqual(3, s.ResolveGraphicsPreset());
+
+            // ApplyVideo propagates MaxVfxLights into VfxPlayer.MaxDynamicLights (restore global Unity/VFX state after).
+            int prevVSync = QualitySettings.vSyncCount;
+            int prevFps = Application.targetFrameRate;
+            int prevMip = QualitySettings.globalTextureMipmapLimit;
+            int prevMaxLights = VfxPlayer.MaxDynamicLights;
+            try
+            {
+                s.VfxLightingQuality = 1;
+                s.ApplyVideo(null, applyResolution: false);
+                Assert.AreEqual(6, VfxPlayer.MaxDynamicLights);
+
+                s.VfxLightingQuality = 0;
+                s.ApplyVideo(null, applyResolution: false);
+                Assert.AreEqual(0, VfxPlayer.MaxDynamicLights);
+            }
+            finally
+            {
+                QualitySettings.vSyncCount = prevVSync;
+                Application.targetFrameRate = prevFps;
+                QualitySettings.globalTextureMipmapLimit = prevMip;
+                VfxPlayer.MaxDynamicLights = prevMaxLights;
+            }
+
+            // ResetTab("graphics") restores default Medium (12) VFX lighting.
+            s.ResetTab("graphics");
+            Assert.AreEqual(2, s.VfxLightingQuality);
+            Assert.AreEqual(12, s.MaxVfxLights);
+            Assert.AreEqual(100, s.RenderScalePercent);
+            Assert.AreEqual(2, s.ShadowQuality);
+            Assert.IsTrue(s.Ssao);
+            Assert.IsTrue(s.PostProcessing);
+        }
     }
 }

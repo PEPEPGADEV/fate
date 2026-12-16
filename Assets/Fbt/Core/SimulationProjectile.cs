@@ -252,6 +252,49 @@ namespace Fbt.Core
             p.TurnRemaining = duration;
         }
 
+        /// <summary>
+        /// Radially pushes inward-moving non-combo enemy combat projectiles away from <paramref name="center"/>
+        /// within <paramref name="radius"/>, breaking homing locks on tracking projectiles without flipping team ownership.
+        /// </summary>
+        internal void RepelEnemyProjectiles(Unit caster, Vector2 center, float radius)
+        {
+            if (caster == null || radius <= 0f) return;
+            float r2 = radius * radius;
+            for (int i = 0; i < projectiles.Count; i++)
+            {
+                var p = projectiles[i];
+                if (p.PendingEnd != null || !p.Params.HitUnits || p.Team == caster.Team || p.Speed <= 1e-4f)
+                    continue;
+                if (p.SourceItem == ItemId.None && p.AbilityIndex >= 0
+                    && GetUnit(p.SourceId) is Unit src && p.AbilityIndex < src.abilities.Count
+                    && src.abilities[p.AbilityIndex].IsCombo)
+                    continue;
+
+                var delta = p.Position - center;
+                float distSq = delta.LengthSquared();
+                if (distSq > r2) continue;
+
+                var outward = distSq > 1e-6f
+                    ? delta / MathF.Sqrt(distSq)
+                    : (p.Direction.LengthSquared() > 1e-6f ? -Vector2.Normalize(p.Direction) : Vector2.UnitX);
+                if (Vector2.Dot(p.Direction, outward) >= 0.25f) continue;
+
+                p.Direction = outward;
+                p.TurnRateRad = 0f;
+                p.TurnRemaining = 0f;
+                if (p.TargetUnitId >= 0)
+                {
+                    p.TargetUnitId = -1;
+                    var updated = p.Params;
+                    updated.DirectOnly = false;
+                    updated.TargetUnitId = -1;
+                    p.Params = updated;
+                    p.Distance = Math.Min(p.Distance, p.Traveled + 1200f);
+                    p.Duration = Math.Min(p.Duration, p.Elapsed + 2.5f);
+                }
+            }
+        }
+
         void BeginProjectileTick()
         {
             for (int i = 0; i < projectiles.Count; i++)
@@ -318,7 +361,7 @@ namespace Fbt.Core
                     step = Math.Min(step, dist);
                     // Absorb/disjoint tracking projectiles on contact with invulnerable or combo-protected targets
                     // instead of parking at distance 0 until protection expires.
-                    if (dist - step <= p.Params.Radius + HullRadius
+                    if (dist - step <= p.Params.Radius + target.HullRadius
                         && (target.IsComboProtected || (target.IsProtected && !(p.Params.BypassInvulnerability && target.Kind == UnitKind.Hero))))
                     {
                         p.Position += p.Direction * step;
@@ -724,7 +767,7 @@ namespace Fbt.Core
                 if (canTarget)
                 {
                     var at = !p.Parried && source != null ? SeenPosition(source, target) : target.Position;
-                    if (Math.Min(DistanceToSegment(target.Position, p.From, p.Position), DistanceToSegment(at, p.From, p.Position)) <= p.Params.Radius + HullRadius
+                    if (Math.Min(DistanceToSegment(target.Position, p.From, p.Position), DistanceToSegment(at, p.From, p.Position)) <= p.Params.Radius + target.HullRadius
                         && CanRehit(p, target.Id))
                         hitCandidates.Add((target, at));
                 }
@@ -732,7 +775,7 @@ namespace Fbt.Core
             else
             {
                 if (Rounds.Duel.IsPreFight) return;
-                float queryRadius = Math.Max(p.Params.Radius, p.Params.ForwardRadius) + HullRadius;
+                float baseQueryRadius = Math.Max(p.Params.Radius, p.Params.ForwardRadius);
                 for (int i = 0; i < units.Count; i++)
                 {
                     var other = units[i];
@@ -740,9 +783,9 @@ namespace Fbt.Core
                     if (!p.Parried && other.Id == p.SourceId) continue;
                     if (IsBenchedInDuel(other)) continue;
                     var at = !p.Parried && source != null ? SeenPosition(source, other) : other.Position;
-                    if (DistanceToSegment(at, p.From, p.Position) > queryRadius) continue;
+                    if (DistanceToSegment(at, p.From, p.Position) > baseQueryRadius + other.HullRadius) continue;
                     if (p.Params.FrontOnly && Vector2.Dot(at - p.From, p.Direction) < 0f) continue;
-                    if (p.Params.ForwardRadius >= 0f && !IsInsideProjectileEllipse(p, at)) continue;
+                    if (p.Params.ForwardRadius >= 0f && !IsInsideProjectileEllipse(p, at, other.HullRadius)) continue;
                     if (!CanRehit(p, other.Id)) continue;
                     bool targetable = other.IsTargetable || (p.Params.CanHitWards && other.Kind == UnitKind.Ward);
                     if (!targetable || other.IsComboProtected) continue;
@@ -881,13 +924,13 @@ namespace Fbt.Core
             || (p.Params.RehitDelay >= 0f && p.Elapsed - last >= p.Params.RehitDelay - Epsilon);
 
         // Lua IsInsideStepEllipse: ellipse with axes ForwardRadius (along flight) and Radius (sideways), plus hull.
-        static bool IsInsideProjectileEllipse(Projectile p, Vector2 target)
+        static bool IsInsideProjectileEllipse(Projectile p, Vector2 target, float targetHullRadius = HullRadius)
         {
             float length = Vector2.Distance(p.From, p.Position);
             var offset = target - p.From;
             float along = Vector2.Dot(offset, p.Direction);
             float perpSq = offset.LengthSquared() - along * along;
-            return TryStepEllipseEntry(p.Params.Radius, p.Params.ForwardRadius, along, perpSq, length, out _);
+            return TryStepEllipseEntry(p.Params.Radius, p.Params.ForwardRadius, along, perpSq, length, out _, targetHullRadius);
         }
 
         void NotifyProjectileFinish(Projectile p, ProjectileEnd reason)

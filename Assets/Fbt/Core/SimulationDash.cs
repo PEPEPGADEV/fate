@@ -692,7 +692,7 @@ namespace Fbt.Core
             var delta = to - from;
             float lengthSquared = delta.LengthSquared();
             // Lua FindUnitsInLine; its width is taken to reach the target's hull, as Dota's line search does.
-            float width = Math.Max(p.HitRadius, p.ForwardRadius) + HullRadius;
+            float baseWidth = Math.Max(p.HitRadius, p.ForwardRadius);
             hitCandidates.Clear();
             if (Rounds.Duel.IsPreFight) return false;
             for (int i = 0; i < units.Count; i++)
@@ -703,7 +703,7 @@ namespace Fbt.Core
                 if (IsBenchedInDuel(other)) continue;
                 // Targets where the dasher's player saw them (lag compensation).
                 var seen = SeenPosition(unit, other);
-                if (DistanceToSegment(seen, from, to) > width) continue;
+                if (DistanceToSegment(seen, from, to) > baseWidth + other.HullRadius) continue;
                 if (!other.IsTargetable || other.IsProtected || other.IsComboProtected) continue;
                 if (IsDirectOnlyFrom(other, dash.Parried ? (other.Team == 0 ? 1 : 0) : unit.Team)
                     && !(dash.AbilityIndex >= 0 && unit.abilities[dash.AbilityIndex].IsDirectDashHitFor(dash, other.Id)))
@@ -715,7 +715,7 @@ namespace Fbt.Core
 
             foreach (var (target, at) in hitCandidates)
             {
-                if ((p.ForwardRadius >= 0f || p.FrontOnly) && ContactDistance(p, from, to, at, SafeForward(unit)) == null) continue;
+                if ((p.ForwardRadius >= 0f || p.FrontOnly) && ContactDistance(p, from, to, at, SafeForward(unit), target.HullRadius) == null) continue;
                 if (dash.hitIds.Contains(target.Id)) continue;
                 dash.hitIds.Add(target.Id);
                 if (GetSharedHealthPartner(target) is Unit sharedPartner)
@@ -755,7 +755,7 @@ namespace Fbt.Core
                 }
                 if (result == DefenseResult.Parried)
                 {
-                    PlaceAtContact(unit, p, from, to, at);
+                    PlaceAtContact(unit, p, from, to, at, target.HullRadius);
                     if (segmentIndex >= 0 && dash.Waypoints != null && segmentIndex < dash.Waypoints.Length)
                     {
                         dash.WaypointIndex = segmentIndex;
@@ -772,12 +772,12 @@ namespace Fbt.Core
                 }
                 if (result == DefenseResult.Blocked)
                 {
-                    PlaceAtContact(unit, p, from, to, at);
+                    PlaceAtContact(unit, p, from, to, at, target.HullRadius);
                     EndDash(unit, DashEnd.Blocked);
                     return true;
                 }
                 // Before the hit: this step may have carried the dasher past the target.
-                if (p.StopOnHit) PlaceAtContact(unit, p, from, to, at);
+                if (p.StopOnHit) PlaceAtContact(unit, p, from, to, at, target.HullRadius);
                 if (dash.AbilityIndex >= 0)
                 {
                     var prevTravel = activeDamageTravelDir;
@@ -803,7 +803,7 @@ namespace Fbt.Core
 
         // Lua GetUnitContactDistance: how far along the step the dasher touches the target, or null when the
         // target is outside the hit shape (behind it with FrontOnly, beyond the forward reach).
-        internal static float? ContactDistance(DashParams p, Vector2 from, Vector2 to, Vector2 target, Vector2? fallbackForward = null)
+        internal static float? ContactDistance(DashParams p, Vector2 from, Vector2 to, Vector2 target, Vector2? fallbackForward = null, float targetHullRadius = HullRadius)
         {
             var delta = to - from;
             float length = delta.Length();
@@ -819,19 +819,19 @@ namespace Fbt.Core
             float along = Vector2.Dot(toTarget, direction);
             if (p.FrontOnly && along < 0f) return null;
             var perpendicular = toTarget - direction * along;
-            if (!TryStepEllipseEntry(p.HitRadius, p.ForwardRadius, along, perpendicular.LengthSquared(), length, out float entry))
+            if (!TryStepEllipseEntry(p.HitRadius, p.ForwardRadius, along, perpendicular.LengthSquared(), length, out float entry, targetHullRadius))
                 return null;
             return Math.Clamp(along - entry, 0f, length);
         }
 
-        internal static bool TryStepEllipseEntry(float hitRadius, float forwardRadius, float along, float perpSq, float stepLength, out float entry)
+        internal static bool TryStepEllipseEntry(float hitRadius, float forwardRadius, float along, float perpSq, float stepLength, out float entry, float targetHullRadius = HullRadius)
         {
-            float combined = hitRadius + HullRadius;
+            float combined = hitRadius + targetHullRadius;
             float offsetSquared = combined * combined - perpSq;
             if (forwardRadius >= 0f)
             {
                 if (offsetSquared < 0f) { entry = 0f; return false; }
-                float forward = forwardRadius + HullRadius;
+                float forward = forwardRadius + targetHullRadius;
                 entry = combined > 0f ? MathF.Sqrt(offsetSquared) * forward / combined : forward;
                 return along - entry <= stepLength && along + entry >= 0f;
             }
@@ -839,9 +839,9 @@ namespace Fbt.Core
             return true;
         }
 
-        static void PlaceAtContact(Unit unit, DashParams p, Vector2 from, Vector2 to, Vector2 target)
+        static void PlaceAtContact(Unit unit, DashParams p, Vector2 from, Vector2 to, Vector2 target, float targetHullRadius = HullRadius)
         {
-            if (ContactDistance(p, from, to, target) is float c) unit.Position = from + Vector2.Normalize(to - from) * c;
+            if (ContactDistance(p, from, to, target, targetHullRadius: targetHullRadius) is float c) unit.Position = from + Vector2.Normalize(to - from) * c;
         }
 
         // Lua DashManager:Parry: mirrors the rest of the route about the normal through the current position

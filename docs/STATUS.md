@@ -26,36 +26,32 @@ Relics, `Simulation.Rematch`, 13 Base Shop items incl. `ItemId.Kaleidoscope`, `I
 (`VmdlModelImporter`, `BillyFpsImporter`, `VfxPlayer`, `MdxInstance`, `VfxCatalogGenerator`, `UnitViews.Bisection.cs`),
 Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 
-## Last session (2026-12-16)
+## Last session (2026-12-17)
 
-- **4v4 Lag, 30 Hz Snapshots & Precache/Warmup Pass** (`NetPackets.cs`, `RemoteInterpolation.cs`,
-  `SimulationOrders.cs`, `GameNet.cs`, `Prediction.cs`, `UnitViews.Precache.cs`, `VfxPlayer.Warmup.cs`,
-  `VfxRenderFeature.cs`, `UnitBars.cs`, `GameHud.Overlays.cs`, `UnitViews.Bruno.cs`, `UnitViews.HeiShadow.cs`,
-  `UnitViews.HeiFx.cs`, `UnitViews.VespaComboFx.cs`, `UnitViews.BillyKnifeRigs.cs`, `PrecacheWarmupTests.cs`):
-  switched snapshots to 30 Hz (`SnapshotChunks.TicksPerSnapshot = 2`, 60 Hz sim/input kept), time-sliced
-  Lobby/Draft/Buy precache + D3D12 PSO warmup (incl. Billy FP rigs, Bruno arm, afterimages), RMB A* repath
-  throttling, remote-client nav overlay warmup/release + spatial prop queries, UI Toolkit `UsageHints` +
-  static/dynamic `GameHud` overlay split, and Bruno/Hei/Vespa FX pooling.
-- **Metal Bat, Duel, Zone Scaling & Strashilka (`0.6.11`)** (`MetalBat*.cs`, `RoundState.cs`, `SimulationMatch.cs`,
-  `DuelState.cs`, `UnitBars.cs`, `UnitViews.cs`, `UnitViews.Items.cs`, `HeroPanel.*.cs`, `PatchNotesPanel.cs`, tests):
-  nerfed Metal Bat D MS (`+95→+32/+40`), cast speed (`+30→+15%/20%`), F MS (`+25→+10%`, Hurricane `+20→+7.5%`), SpiritGrip (`+15→+7.5%`),
-  Q/E/active-D/prop/splash stuns, T Unbroken stun-immunity, Unbroken heal (`÷2`), knockbacks (`-30–35%`), CDs (`Q 7 s`, rest `+25%`);
-  Duel selection `30→45 s`, Big Bob `2×` slower, Squash Rain `3×` sparser; Base Shop Master refresh Q/W/E/D only;
-  normal zone `1400` (`+15%`/player above 2v2); added Strashilka overhead & ground charge display.
-- **Parallel Master Len Snowstorm Arenas & Heracles Wall-Pass** (`MapNavGrid.cs`, `MasterLen.Snowstorm.cs`,
-  `LenSnowArenaView.cs`, `MapWorld.cs`, `FogOfWarView.cs`, `HudMinimap.cs`, `FollowCamera.cs`,
-  `MasterIlyasviel.cs`, `MasterLenSnowstormTests.cs`, `MasterAbilitiesTests.cs`):
-  up to `6` simultaneous `LenSnowstorm` (`R → R`) duels via coordinate-shifted arena slots
-  (`MapNavGrid.SnowArenaCenterOf`, `LenSnowstorm.ArenaSlot`, blocking pulls on already-stormed heroes),
-  slot-to-slot-0 nav/sight/FoW/minimap mapping, and a single movable 3D `LenSnowArenaView`; `HeraclesCharge`
-  now passes through interior walls/buildings during Charge and GrabDrag while respecting outer arena borders.
-- **Self-Cast Modifier Bind** (`InputBind.cs`, `GameSettings.cs`, `SettingsMenu.cs`, `PlayerInput.cs`,
-  `GameSettingsTests.cs`):
-  added bindable `ActionBinding.SelfCast` («Применение на себя», default LeftAlt) across MOBA & FP modes.
-- **Ikki, Ricardo & Hei Rings** (`Ikki.cs`, `RicardoR.cs`, `RicardoTalents.cs`, `UnitViews.HeiDaggerNet.cs`,
-  `UnitViews.HeiPropElectric.cs`, `UnitViews.HeiCombo.cs`, `PatchNotesPanel.cs`):
-  Ikki Shura MS `650 → 600`, Q stun `0.625 → 0.725 s`, W/E2 stun `0 s`; Ricardo R CD `30 → 25 s` (no miss refund),
-  `RicardoTalents.BrushItOff` regen `0.5% → 0.75%/s`; restored own-Hei dagger node & electrified prop rings.
+- **Zenitsu Red 1 Deferred-Damage Lightning Strike** (`AbilityRoles.cs`, `SimulationCombat.cs`, `SimulationOrders.cs`,
+  `Modifier.cs`, `ZenitsuTalents.cs`, `ZenitsuD.cs`, `UnitViews.Zenitsu.cs`, `HudModifiers.cs`, `PlayerInput.Overlays.cs`,
+  `TalentVisuals.Zenitsu.cs`, `AbilityVisuals.Zenitsu.cs`, `PatchNotesPanel.cs`, `ZenitsuTalentTests.cs`):
+  added `IOutgoingDamageDeferrer` + `ZenitsuStoredDamageModifier` to `ZenitsuTalents.ThunderRetaliation` (regular
+  skills & D marks stack undispellable damage on enemy heroes, 3 s pause then −5%/s decay, active even on CD;
+  G-combo & items deal immediate damage; attack order within 1400 u teleports with lightning strike & deals all
+  stored damage on 20 s CD).
+- **FPS-Spike 4-Part Optimization Pass** (`MeshBisector.cs`, `MeshBisector.PlaneSlice.cs`,
+  `BrunoBodyZipperVfx.Geometry.cs`, `PerfSpikeTracker.cs`, `VfxPlayer.cs`, `GameSettings.cs`, `SettingsMenu.cs`,
+  `UnitViews.Precache.cs`, `UnitViews.BrunoGangCombo.cs`, `LenSnowArenaView.cs`, `UnitViews.BrunoE.cs`):
+  fixed `2^depth` cavity-backing explosion & `cachedSubMeshTris` leak in `BrunoBodyZipperVfx.SpawnArrivederciShatter`,
+  indexed cavity backing + scratch buffers (Ricardo shatter `280→111 ms`), `>=500 ms` freeze ring,
+  `VfxPlayer.MaxDynamicLights` (`0/6/12/24`) + Graphics Presets, and time-sliced combo/arena/audio precache.
+- **HUD Layout, MatchAudio & SDF Bleed Fix** (`HeroPanel.ItemMenu.cs`, `HeroPanel.MasterAndTooltips.cs`,
+  `GameAudioManager.cs`, `GameHud.uss`, `Assets/Fbt/View/Resources/Hud/Fonts/*.asset`):
+  fixed `1.2×` fractional-scale `item-context-menu` layout loop, moved MatchAudio `AudioSource` creation onto an
+  inactive host (`GameAudioManager.CreateMatch2DSource`), and cleared/padded dynamic SDF font atlases (`9→14`) +
+  tightened small-text `text-shadow` blur (`4→2 px`) to eliminate glyph bleed.
+- **Bruno E Body-Zipper Optimization** (`MeshBisector.PlaneSlice.cs`, `BrunoBodyZipperVfx.cs`, `UnitViews.BrunoE.cs`):
+  single-bake `MeshBisector.BakedBodySurface` + 2D strip-filtered projection (Ricardo `769→10 ms`), cached E self-split rig.
+- **Metal Bat, Ikki, Billy, Hei & Kiritsugu (`0.6.12`)** (`MetalBatD.cs`, `Ikki.cs`, `IkkiTalents.cs`, `HeiTalents.cs`,
+  `Unit.cs`, `MasterKiritsugu.cs`, `PatchNotesPanel.cs`):
+  Metal Bat D MS `+56/+70` + `0.40` s prop stun; Ikki F `+15` AGI/`625` MS, `IkkiFF` `2.5×`, G `500` s + projectile
+  repel, Red 1/Red 2 rework; Hei slow `72%→45%`, T CD `40→30` s; Billy `Unit.HullRadius` `24→40`; Kiritsugu `+3000` gold.
 
 ## Not committed
 

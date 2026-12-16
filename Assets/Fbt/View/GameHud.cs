@@ -303,9 +303,18 @@ namespace Fbt.View
                     CloseTransientModals();
                     eventBriefing?.OpenPreview(eventId);
                 });
-            var bmAudioHost = GameAudioManager.Instance != null ? GameAudioManager.Instance.MatchAudioHost : gameObject;
-            if (bmThemeSource == null) { bmThemeSource = bmAudioHost.AddComponent<AudioSource>(); bmThemeSource.spatialBlend = 0f; bmThemeSource.playOnAwake = false; }
-            if (bmSfxSource == null) { bmSfxSource = bmAudioHost.AddComponent<AudioSource>(); bmSfxSource.spatialBlend = 0f; bmSfxSource.playOnAwake = false; }
+            if (bmThemeSource == null)
+            {
+                bmThemeSource = GameAudioManager.Instance != null
+                    ? GameAudioManager.Instance.CreateMatch2DSource()
+                    : CreateFallback2DSource(gameObject);
+            }
+            if (bmSfxSource == null)
+            {
+                bmSfxSource = GameAudioManager.Instance != null
+                    ? GameAudioManager.Instance.CreateMatch2DSource()
+                    : CreateFallback2DSource(gameObject);
+            }
             blackMarket = new BlackMarketPanel(root, net, bmThemeSource, bmSfxSource);
             duelMerchant = new DuelMerchantPanel(root, net);
             eventEncyclopedia = new EventEncyclopediaPanel(root, onBeforeOpen: () =>
@@ -1492,6 +1501,14 @@ namespace Fbt.View
                 PerfSpikeTracker.EndScope(PerfScope.Hud, perfTok);
                 perfOverlay?.EndFrame(net, world, inLobby);
             }
+        }
+
+        static AudioSource CreateFallback2DSource(GameObject host)
+        {
+            var src = host.AddComponent<AudioSource>();
+            src.spatialBlend = 0f;
+            src.playOnAwake = false;
+            return src;
         }
     }
 }

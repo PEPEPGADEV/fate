@@ -10,7 +10,7 @@ namespace Fbt.Core
     /// - Passive Fighting Spirit (0..100; 0..150 w/ Unbroken Spirit): builds from taking damage, hitting enemies with
     ///   skills or launched objects, deflecting enemy projectiles, and bowling collisions (never from whiffed casts,
     ///   empty prop launches, or own/allied bats). Scales Strength (+1.5 per 10 Spirit; +2.0 w/ Unbroken Spirit),
-    ///   Move Speed (+32), and cast &amp; animation speed (+15%; up to +20% w/ Unbroken Spirit). Never grants bonus Combat Level.
+    ///   Move Speed (+56; up to +70 w/ Unbroken Spirit), and cast &amp; animation speed (+15%; up to +20% w/ Unbroken Spirit). Never grants bonus Combat Level.
     /// - Passive Bullet-Time Slow: strongly slows non-own un-batted projectiles in a tight frontal arc (360 u, 160°;
     ///   360° all around with Red 2 Technicality) to 0.12× speed so they can be home-run batted.
     /// - With Yellow 2 (Heavy Ball), swaps into the active unit-targeted <see cref="MetalBatDHeavyBall"/> uppercut via <see cref="ActiveForm"/>.
@@ -47,7 +47,7 @@ namespace Fbt.Core
         public float SpiritOnAbilityHit { get; private set; } = 4f;
         public float SpiritOnBat { get; private set; } = 8f;
         public float SpiritStrengthPer10 { get; private set; } = 1.5f;
-        public float MaxSpiritMoveSpeed { get; private set; } = 32f;
+        public float MaxSpiritMoveSpeed { get; private set; } = 56f;
         public float MaxSpiritCastSpeedPct { get; private set; } = 15f;
         public float WallSlamDamageMult { get; private set; } = 0.75f;
         public float WallSlamStun { get; private set; } = 0.50f;
@@ -86,7 +86,7 @@ namespace Fbt.Core
                 SpiritOnAbilityHit = Math.Max(0f, Kv1.Float(v, "spirit_on_ability_hit", 4f)),
                 SpiritOnBat = Math.Max(0f, Kv1.Float(v, "spirit_on_bat", 8f)),
                 SpiritStrengthPer10 = Math.Max(0f, Kv1.Float(v, "spirit_strength_per_10", 1.5f)),
-                MaxSpiritMoveSpeed = Math.Max(0f, Kv1.Float(v, "max_spirit_move_speed", 32f)),
+                MaxSpiritMoveSpeed = Math.Max(0f, Kv1.Float(v, "max_spirit_move_speed", 56f)),
                 MaxSpiritCastSpeedPct = Math.Clamp(Kv1.Float(v, "max_spirit_cast_speed_pct", 15f), 0f, 20f),
                 WallSlamDamageMult = Math.Max(0f, Kv1.Float(v, "wall_slam_damage_mult", 0.75f)),
                 WallSlamStun = Math.Max(0f, Kv1.Float(v, "wall_slam_stun", 0.50f)),

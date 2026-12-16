@@ -19,7 +19,7 @@
 			"spirit_on_ability_hit"		"4"
 			"spirit_on_bat"				"8"
 			"spirit_strength_per_10"	"1.5"
-			"max_spirit_move_speed"		"32"
+			"max_spirit_move_speed"		"56"
 			"max_spirit_cast_speed_pct"	"15"
 			"wall_slam_damage_mult"		"0.75"
 			"wall_slam_stun"			"0.50"

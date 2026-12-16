@@ -7,7 +7,7 @@ using System.Numerics;
 namespace Fbt.Core
 {
     // Client-only, one per connection (ClientPrediction.Remote). Under the unified server timeline, ALL units
-    // (including the local hero) and projectiles are drawn smoothly slightly in the past, blended between 60 Hz
+    // (including the local hero) and projectiles are drawn smoothly slightly in the past, blended between
     // server snapshots. The buffer delay adapts via a trimmed-percentile jitter window (P95 - P5 over 1.5 s) plus
     // an immediate underflow guard, so a single late UDP packet or frame hitch never pins delay high for seconds.
     public sealed class RemoteInterpolation
@@ -473,7 +473,7 @@ namespace Fbt.Core
                     || tpTick > prevBlinks.teleportTick
                     || comboBlink > prevBlinks.comboBlink
                     || Vector2.DistanceSquared(prev.Position, pos) > maxStepDist * maxStepDist
-                    || MathF.Abs(height - prev.Height) > TeleportHeightDelta;
+                    || MathF.Abs(height - prev.Height) > TeleportHeightDelta * tickDelta;
             }
             lastBlinks[unitId] = (blinkTick, tpTick, comboBlink);
             samples.Add(new SamplePoint(tick, pos, height, teleported, alive));
@@ -499,8 +499,8 @@ namespace Fbt.Core
 
         void PruneStaleProjectileHistories(long tick)
         {
-            if (projectileHistory.Count == 0 || (tick & 15) != 0) return;
-            long cutoff = tick - HistoryLength;
+            if (projectileHistory.Count == 0 || (recordedSnapshots & 15) != 0) return;
+            long cutoff = tick - HistoryLength * SnapshotChunks.TicksPerSnapshot;
             staleProjectileIds.Clear();
             foreach (var kv in projectileHistory)
             {

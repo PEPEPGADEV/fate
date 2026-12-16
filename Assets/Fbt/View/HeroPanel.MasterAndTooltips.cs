@@ -931,7 +931,7 @@ namespace Fbt.View
             float resolvedH = tooltip.resolvedStyle.height;
             bool measured = resolvedW > 10f && resolvedH > 10f;
             if (isRefresh && positionedTooltipAnchor == anchor && !float.IsNaN(lastTooltipLeft) && measured
-                && Mathf.Abs(resolvedW - lastTooltipMeasuredW) <= 1f && Mathf.Abs(resolvedH - lastTooltipMeasuredH) <= 1f)
+                && Mathf.Abs(resolvedW - lastTooltipMeasuredW) <= 2f && Mathf.Abs(resolvedH - lastTooltipMeasuredH) <= 2f)
                 return;
 
             var rootBounds = hudRoot.worldBound;
@@ -981,11 +981,12 @@ namespace Fbt.View
                 lastTooltipMeasuredH = resolvedH;
             }
 
-            bool writeLeft = float.IsNaN(lastTooltipLeft) || Mathf.Abs(left - lastTooltipLeft) > 1.5f;
-            bool writeBottom = float.IsNaN(lastTooltipBottom) || Mathf.Abs(bottom - lastTooltipBottom) > 1.5f;
+            bool writeLeft = float.IsNaN(lastTooltipLeft) || Mathf.Abs(left - lastTooltipLeft) > 2f;
+            bool writeBottom = float.IsNaN(lastTooltipBottom) || Mathf.Abs(bottom - lastTooltipBottom) > 2f;
             if (!writeLeft && !writeBottom) return;
 
-            tooltip.style.top = StyleKeyword.Auto;
+            if (tooltip.style.top.keyword != StyleKeyword.Auto)
+                tooltip.style.top = StyleKeyword.Auto;
             if (writeLeft)
             {
                 lastTooltipLeft = left;

@@ -132,7 +132,7 @@ namespace Fbt.View
 
         public FirstPersonAimOverlay(VisualElement parent)
         {
-            root = new VisualElement { name = "fp-aim-overlay", pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicColor };
+            root = new VisualElement { name = "fp-aim-overlay", pickingMode = PickingMode.Ignore };
             root.StretchToParentSize();
             root.style.overflow = Overflow.Hidden;
             root.style.display = DisplayStyle.None;

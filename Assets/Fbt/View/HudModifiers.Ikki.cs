@@ -57,15 +57,35 @@ namespace Fbt.View
                 Badge = FormatPlus(Mathf.RoundToInt(boost.AgilityBonus)),
                 Remaining = permanent ? 0f : boost.Remaining,
                 Fraction = permanent ? -1f : (boost.TotalDuration > 0f ? Mathf.Clamp01(boost.Remaining / boost.TotalDuration) : -1f),
-                Title = cursed ? "Итто Расэцу" : boost.IsEternal ? "podpivas mode" : (fVis?.Title ?? "Усиление"),
+                Title = cursed ? "Итто Расэцу" : boost.IsEternal ? "Пылающая Шура" : (fVis?.Title ?? "Усиление"),
                 Description = !includeTooltipText ? null
                     : cursed
-                        ? $"+{boost.StrengthBonus:0.#} силы/интеллекта, +{boost.AgilityBonus:0.#} ловкости, скорость {boost.MoveSpeedAbsolute:0.#}, " +
-                          $"LVL +{boost.LevelBonus + boost.CombatLevelBonus} (+{boost.CombatLevelBonus} к F-F), каст −{IkkiTalents.CursedShuraCastReduction:0.#} с. Исцеление отключено, −{IkkiTalents.CursedShuraHpDrainPct * 100f:0.###}% тек. HP/с, неразвеиваемый дебафф: −{IkkiTalents.CursedShuraStatsDrainPerStack:0.####} к статам, −{IkkiTalents.CursedShuraMoveSpeedDrainPerStack:0.###} скорости и −{IkkiTalents.CursedShuraDashSlowPctPerStack:0.###}% скорости рывков/с, +{IkkiTalents.CursedShuraCastPenaltyStep:0.#####} с каста каждые {IkkiTalents.CursedShuraCastPenaltyIntervalStacks} с (кроме G и мгновенных). Действует до конца раунда."
+                        ? $"+{boost.StrengthBonus:0.#} силы/интеллекта, +{boost.AgilityBonus:0.#} ловкости, скорость {boost.EffectiveMoveSpeed:0.#} (невосприимчивость к замедлениям скорости), " +
+                          $"LVL боевых способностей +{boost.LevelBonus}, подготовка −{IkkiTalents.CursedShuraCastReduction:0.#} с. Неразвеиваемый дебафф: −{IkkiTalents.CursedShuraStatsDrainPerStack:0.####} к статам, −{IkkiTalents.CursedShuraMoveSpeedDrainPerStack:0.###} скорости и −{IkkiTalents.CursedShuraDashSlowPctPerStack:0.###}% скорости рывков/с, +{IkkiTalents.CursedShuraCastPenaltyStep:0.#####} с подготовки каждые {IkkiTalents.CursedShuraCastPenaltyIntervalStacks} с (кроме G и мгновенных). Действует до смерти или конца раунда."
                         : boost.IsEternal
-                            ? $"Постоянная Шура (podpivas mode): +{boost.AgilityBonus:0} ловкости, скорость движения {boost.MoveSpeedAbsolute:0}, LVL боевых способностей +{boost.LevelBonus}. Q, W, T и R→Q направляются на клик."
-                            : $"+{boost.AgilityBonus:0} ловкости, скорость движения {boost.MoveSpeedAbsolute:0}, LVL боевых способностей +{boost.LevelBonus}.",
+                            ? $"Пылающая Шура: +{boost.StrengthBonus:0.#} силы/интеллекта, +{boost.AgilityBonus:0.#} ловкости, скорость движения {boost.EffectiveMoveSpeed:0.#}, скорость рывков +{boost.BurnDashSpeedPercent:0.##}%, подготовка −{boost.BurnCastTimeReduction:0.##} с, LVL боевых способностей +{boost.LevelBonus}. Все способности наносят доп. урон +{IkkiTalents.BurningShuraLostHealthDamagePct:0.#}% от недостающего HP Икки (+{IkkiTalents.BonusLostHealthDamage(unit):0}). Выжигает по +{IkkiTalents.BurningShuraHpBurnPctPerStack * 100f:0.##}% макс. HP/с за стак каждую секунду (смертельно), усиливая характеристики, скорость и подготовку. Действует до смерти или конца раунда."
+                            : $"+{boost.AgilityBonus:0} ловкости, скорость движения {boost.EffectiveMoveSpeed:0}, LVL боевых способностей +{boost.LevelBonus}.",
             });
+
+            if (boost.IsEternal && boost.BurnStacks > 0)
+            {
+                float burnPct = boost.BurnStacks * IkkiTalents.BurningShuraHpBurnPctPerStack * 100f;
+                float burnHp = unit.MaxHealth * boost.BurnStacks * IkkiTalents.BurningShuraHpBurnPctPerStack;
+                results.Add(new HudBuffInfo
+                {
+                    Key = "ikki-shura-burn",
+                    Kind = HudBuffKind.Debuff,
+                    Icon = icon,
+                    Glyph = "ОЖОГ",
+                    Badge = FormatInt(boost.BurnStacks),
+                    Remaining = 0f,
+                    Fraction = -1f,
+                    Title = "Выжигание Шуры",
+                    Description = includeTooltipText
+                        ? $"Стаки выжигания: {boost.BurnStacks}. Сжигает {burnPct:0.##}% макс. HP/с ({burnHp:0} HP/с) — может убить Икки. Бонусы от горения: +{boost.BurnStatBonus:0.#} ко всем статам, +{boost.BurnMoveSpeedBonus:0.#} скорости, +{boost.BurnDashSpeedPercent:0.##}% скорости рывков, подготовка −{boost.BurnCastTimeReduction:0.##} с (кроме G и мгновенных). Доп. урон способностей: +{IkkiTalents.BonusLostHealthDamage(unit):0} ({IkkiTalents.BurningShuraLostHealthDamagePct:0.#}% от недостающего HP)."
+                        : null,
+                });
+            }
 
             bool ready = boost.BlinkReady;
             float blinkRem = boost.BlinkCooldownRemaining;

@@ -7,6 +7,114 @@ namespace Fbt.View
         static PatchVersion[] BuildArchivedVersions() => new[]
         {
             new PatchVersion(
+                "0.6.11",
+                "2026-12-16",
+                "Баланс Стальной Биты, ивента «Дуэль» и сброса печатей Мастера в лавке",
+                new[]
+                {
+                    new PatchGroup(
+                        "Стальная Бита",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/metal_bat_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Боевой Дух (D): максимальный бонус к скорости передвижения снижен с +95 до +32 (с «Несломленным духом» — со +118,75 до +40), потолок скорости подготовки и анимаций снижен с +30% до +15% (с «Несломленным духом» — с +35% до +20%).",
+                                "Hud/metal_bat_d"),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Дикий Торнадо (F): бонус к скорости передвижения снижен с +25% до +10%; дополнительный бонус от жёлтого таланта «Ураганный торнадо» снижен с +20% до +7,5% (итого +17,5% вместо +45%).",
+                                "Hud/metal_bat_f"),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Белый талант «Сила духа»: ускорение после отбивания снижено с +15% до +7,5%.",
+                                "Hud/metal_bat_d"),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Хоум-ран (Q) и Наскок (E): убрано оглушение при прямом попадании (Q: 0,2 с → 0 с; E: 0,25 с → 0 с; боулинг и «Тяжёлый мяч» сохраняют оглушение).",
+                                "Hud/metal_bat_q"),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Тяжёлый мяч (активный D): подбрасывание в воздух больше не оглушает цель (заменено на обездвиживание без оглушения, снимается обычным развеиванием).",
+                                "Hud/metal_bat_d2"),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Запущенные объекты (D / W / E / R): убрано оглушение при попадании объектом (0,3–0,7 с → 0 с), а также со всплеска машин (0,4 с → 0 с) и шрапнели таланта «Городской арсенал» (0,35 с → 0 с).",
+                                "Hud/metal_bat_w"),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Дальность отбрасывания снижена по всему набору (~30–35%): Q 400 → 280 («Закалённая бита» +100 → +70; «Тяжёлый мяч» 960 → 680), E 480 → 320, F 450 → 300, R 460 → 310, запущенные объекты 320–500 → 200–320, боулинг-толчок 280 → 200, T «НЕ УПАЛ» 320 → 220, T «ЛОВЛЮ!» 300/620 → 210/420, финал G 550 → 380.",
+                                "Hud/metal_bat_q"),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Перезарядки увеличены: Q — 4,5 → 7 с (5,5 с с «Техничностью»); остальные способности кроме комбо G на +25%: заряд W 6 → 7,5 с, E 9 → 11,25 с, F 20 → 25 с, R 20 → 25 с, активный D «Тяжёлый мяч» 12 → 15 с, T «НЕ УПАЛ» 20 → 25 с, T «ЛОВЛЮ!» 15 → 18,75 с.",
+                                "Hud/metal_bat_r"),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Красный талант «Несломленный дух»: пассивное лечение при <50% HP ослаблено в 2 раза — скорость 0,9–2,5% → 0,45–1,25% макс. HP/с, предел за раунд 25% + 0,04%/Дух (макс. 50%) → 12,5% + 0,02%/Дух (макс. 25%); с замаха T «НЕ УПАЛ» убран иммунитет к оглушениям.",
+                                "Hud/metal_bat_t"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.MetalBat }),
+                    new PatchGroup(
+                        "Ивент «Дуэль» (8 и 16 раунд)",
+                        "ИВЕНТ",
+                        "cat-system",
+                        "Hud/duel_big_bob",
+                        isPortrait: false,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Время фазы выбора дуэлянта и закупки увеличено с 30 до 45 с.",
+                                "Hud/grail_replenishment"),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Большой Боб: цикл прыжков и перемещения замедлен в 2 раза (полный цикл прыжка 2,2 → 4,4 с).",
+                                "Hud/duel_big_bob",
+                                affectedItems: new[] { ItemId.DuelBigBob }),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Кабачковый дождь: количество падающих кабачков снижено в 3 раза (интервал спавна 0,12 → 0,36 с).",
+                                "Hud/duel_squash_rain",
+                                affectedItems: new[] { ItemId.DuelSquashRain }),
+                        }),
+                    new PatchGroup(
+                        "Мастера и Командные Печати",
+                        "МАСТЕРА",
+                        "cat-master",
+                        "Hud/master_resonator",
+                        isPortrait: false,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Сброс КД печатей в лавке базы (5 000 з.): теперь обновляет перезарядку только базовых Командных Печатей (Q / W / E / D) и не сбрасывает уникальные способности Мастера (F / R).",
+                                "Hud/master_resonator"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Kiritsugu, Loadouts.Rin, Loadouts.Ilyasviel, Loadouts.Len, Loadouts.Shiro }),
+                    new PatchGroup(
+                        "Зона захвата и Страшилка",
+                        "СИСТЕМА",
+                        "cat-system",
+                        "Hud/item_strashilka",
+                        isPortrait: false,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Зона захвата в обычных раундах: базовый радиус увеличен с 1200 до 1400 (для 1×1 и 2×2); начиная с 3×3 радиус дополнительно растёт на +15% за каждого игрока сверх 2 в команде (3×3: +15% = 1610, 4×4: +30% = 1820, 5×5: +45% = 2030).",
+                                "Hud/grail_replenishment"),
+                            new PatchChange(
+                                PatchChangeKind.New,
+                                "Страшилка: добавлено отображение зарядки установленного сундука — шкала и текущее время оглушения (0,5–4,5 с) над сундуком, а также заполняющееся кольцо на земле.",
+                                "Hud/item_strashilka",
+                                affectedItems: new[] { ItemId.Strashilka, ItemId.MegaStrashilkaSquash }),
+                        }),
+                }),
+            new PatchVersion(
                 "0.6.10",
                 "2026-12-16",
                 "Арена дуэли, фикс Биты, Рикардо (F), порталы Бруно и исправления ввода и способностей Мастеров",

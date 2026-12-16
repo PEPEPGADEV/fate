@@ -13,6 +13,9 @@ namespace Fbt.View
         sealed partial class Bar
         {
             public Label CounterPill;
+            public VisualElement LightningPill;
+            public VisualElement LightningIconLeft, LightningIconRight;
+            public Label LightningLabel;
             public VisualElement SwordStrip;
             public VisualElement[] SwordPips;
             public string ShownCounterPrefix;
@@ -28,6 +31,53 @@ namespace Fbt.View
             pill.style.display = DisplayStyle.None;
             bar.CounterPill = pill;
             bar.BadgesRow.Add(pill);
+
+            var boltPill = new VisualElement { pickingMode = PickingMode.Ignore };
+            boltPill.AddToClassList("world-pill");
+            boltPill.style.flexDirection = FlexDirection.Row;
+            boltPill.style.alignItems = Align.Center;
+            boltPill.style.justifyContent = Justify.Center;
+            boltPill.style.paddingLeft = 3f;
+            boltPill.style.paddingRight = 3f;
+            boltPill.style.paddingTop = 1f;
+            boltPill.style.paddingBottom = 1f;
+            boltPill.style.backgroundColor = new Color(0.05f, 0.10f, 0.20f, 0.92f);
+            HudChrome.Border(boltPill, 1f, new Color(1.00f, 0.84f, 0.28f, 0.94f), 4f);
+            boltPill.style.display = DisplayStyle.None;
+
+            var iconL = new VisualElement { pickingMode = PickingMode.Ignore };
+            iconL.style.width = 11f;
+            iconL.style.height = 15f;
+            iconL.style.marginRight = 2f;
+            iconL.style.flexShrink = 0f;
+            boltPill.Add(iconL);
+
+            var lbl = new Label { pickingMode = PickingMode.Ignore };
+            lbl.style.color = new Color(1.00f, 0.94f, 0.62f, 1f);
+            lbl.style.fontSize = 11f;
+            lbl.style.unityFontStyleAndWeight = FontStyle.Bold;
+            lbl.style.marginLeft = 0f;
+            lbl.style.marginRight = 0f;
+            lbl.style.marginTop = 0f;
+            lbl.style.marginBottom = 0f;
+            lbl.style.paddingLeft = 0f;
+            lbl.style.paddingRight = 0f;
+            lbl.style.paddingTop = 0f;
+            lbl.style.paddingBottom = 0f;
+            boltPill.Add(lbl);
+
+            var iconR = new VisualElement { pickingMode = PickingMode.Ignore };
+            iconR.style.width = 11f;
+            iconR.style.height = 15f;
+            iconR.style.marginLeft = 2f;
+            iconR.style.flexShrink = 0f;
+            boltPill.Add(iconR);
+
+            bar.LightningPill = boltPill;
+            bar.LightningIconLeft = iconL;
+            bar.LightningIconRight = iconR;
+            bar.LightningLabel = lbl;
+            bar.BadgesRow.Add(boltPill);
 
             var strip = new VisualElement { pickingMode = PickingMode.Ignore };
             strip.AddToClassList("world-sword-strip");
@@ -69,6 +119,7 @@ namespace Fbt.View
                 if (useSwordStrip)
                 {
                     HudChrome.SetDisplay(bar.CounterPill, DisplayStyle.None);
+                    HudChrome.SetDisplay(bar.LightningPill, DisplayStyle.None);
                     int shownMax = Mathf.Clamp(max, 1, MaxSwordPipIcons);
                     if (bar.ShownCounterPrefix != prefix || bar.ShownCounterCount != count || bar.ShownCounterMax != shownMax)
                     {
@@ -95,7 +146,31 @@ namespace Fbt.View
                     return true;
                 }
 
+                bool useLightningBadge = prefix == "РАЗРЯД" && max <= 0;
+                if (useLightningBadge)
+                {
+                    HudChrome.SetDisplay(bar.CounterPill, DisplayStyle.None);
+                    HudChrome.SetDisplay(bar.SwordStrip, DisplayStyle.None);
+                    if (bar.ShownCounterPrefix != prefix || bar.ShownCounterCount != count || bar.ShownCounterMax != max)
+                    {
+                        EnsureConditionBoltTextures();
+                        if (bar.ShownCounterPrefix != prefix)
+                        {
+                            var boltBg = new StyleBackground(condBoltMax);
+                            bar.LightningIconLeft.style.backgroundImage = boltBg;
+                            bar.LightningIconRight.style.backgroundImage = boltBg;
+                        }
+                        bar.ShownCounterPrefix = prefix;
+                        bar.ShownCounterCount = count;
+                        bar.ShownCounterMax = max;
+                        bar.LightningLabel.text = count.ToString();
+                    }
+                    HudChrome.SetDisplay(bar.LightningPill, DisplayStyle.Flex);
+                    return true;
+                }
+
                 HudChrome.SetDisplay(bar.SwordStrip, DisplayStyle.None);
+                HudChrome.SetDisplay(bar.LightningPill, DisplayStyle.None);
                 if (bar.ShownCounterPrefix != prefix || bar.ShownCounterCount != count || bar.ShownCounterMax != max)
                 {
                     bar.ShownCounterPrefix = prefix;
@@ -111,6 +186,7 @@ namespace Fbt.View
             bar.ShownCounterCount = -1;
             bar.ShownCounterMax = -1;
             HudChrome.SetDisplay(bar.CounterPill, DisplayStyle.None);
+            HudChrome.SetDisplay(bar.LightningPill, DisplayStyle.None);
             HudChrome.SetDisplay(bar.SwordStrip, DisplayStyle.None);
             return false;
         }

@@ -47,12 +47,19 @@ namespace Fbt.Core
         public const float FirstLevelEyeDSlowDurationBonus = 0.25f;
         public const float FirstLevelEyeTCooldownReduction = 8f;
 
+        public const float BurningShuraHpBurnPctPerStack = 0.001f;
+        public const float BurningShuraLostHealthDamagePct = 10f;
+        public const float BurningShuraMoveSpeedPenalty = 75f;
+        public const float BurningShuraStatsGainPerStack = 0.5f;
+        public const float BurningShuraMoveSpeedGainPerStack = 3f;
+        public const float BurningShuraDashSpeedPctPerStack = 0.2f;
+        public const float BurningShuraCastBonusStep = 0.05f;
+        public const int BurningShuraCastBonusIntervalStacks = 10;
+
         public const float CursedShuraMoveSpeedBonus = 75f;
-        public const float CursedShuraAllStatsBonus = 21f;
-        public const int CursedShuraLevelBonus = 1;
+        public const float CursedShuraAllStatsBonus = 30f;
         public const float CursedShuraCastReduction = 0.1f;
-        public const float CursedShuraHpDrainPct = 0.01f;
-        public const float CursedShuraStatsDrainPerStack = 0.5f;
+        public const float CursedShuraStatsDrainPerStack = 1f;
         public const float CursedShuraMoveSpeedDrainPerStack = 3f;
         public const float CursedShuraDashSlowPctPerStack = 0.2f;
         public const float CursedShuraCastPenaltyStep = 0.05f;
@@ -75,9 +82,9 @@ namespace Fbt.Core
         public const int BookMastery = 11;
 
         // Red talents (12..13, mutually exclusive)
-        /// <summary>Shura (F) becomes passive and is always active.</summary>
+        /// <summary>Burning Shura («Пылающая Шура»): must be cast manually, lasts permanently once activated (not consumed by F-F/G, undispellable); starts at 550 base Shura MS (-75 vs normal Shura), every 1 s stacks lethal HP burn (+0.1% MaxHP/s per stack, can kill Ikki) while empowering Ikki (+0.5 all stats, +3 move speed, +0.2% dash speed/s, and -0.05 s cast time per 10 s on non-combo non-instant skills); while active, all Ikki skills deal +10% of Ikki's missing HP as bonus damage and G allows healing.</summary>
         public const int EternalShura = 12;
-        /// <summary>Shura adds +21 all stats, +75 move speed (725), and +1 extra LVL (+2 total with Shura; F-F LVL 4), reduces cast times by 0.1s, drains 1% current HP/s and -0.5 all stats, -3 move speed &amp; -0.2% dash speed/s (+0.05s cast time per 10s, undispellable debuff), auto-casts uncancelably at the start of every round, and lasts until round end (does not disable healing).</summary>
+        /// <summary>Cursed Shura («Итто Расэцу»): must be cast manually (no round-start auto-cast), lasts permanently once activated (not consumed by F-F/G, undispellable); adds +30 all stats, +75 move speed (700), -0.1 s cast times while active, and raises G slow cap to 65% (no extra +1 LVL, no HP drain), applying undispellable -1 all stats, -3 move speed &amp; -0.2% dash speed/s (+0.05 s cast time per 10 s).</summary>
         public const int CursedShura = 13;
 
         public static bool Has(Unit unit, int index) =>
@@ -98,6 +105,11 @@ namespace Fbt.Core
         public static bool HasEternalShura(Unit unit) => Has(unit, EternalShura);
         public static bool HasCursedShura(Unit unit) => Has(unit, CursedShura);
         public static bool HasPermanentShura(Unit unit) => HasEternalShura(unit) || HasCursedShura(unit);
+
+        public static float BonusLostHealthDamage(Unit caster) =>
+            caster != null && CombatBoostModifier.Of(caster) is CombatBoostModifier b && b.IsEternal
+                ? Math.Max(0f, caster.MaxHealth - caster.Health) * (BurningShuraLostHealthDamagePct / 100f)
+                : 0f;
 
         internal static float ScaleCooldown(Unit caster, float baseCooldown, float flatReduction) =>
             Math.Max(0f, baseCooldown - flatReduction) * (caster?.CooldownMultiplier ?? 1f);

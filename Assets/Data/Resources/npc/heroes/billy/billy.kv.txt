@@ -14,6 +14,7 @@
 		"VisionNighttimeRange"		"1100"
 		"MovementSpeed"				"330"
 		"MovementTurnRate"			"0.8"
+		"HullRadius"				"40"
 		"AttackRange"				"700"
 		"AttackRate"				"2.0"
 		"AttackAnimationPoint"		"0.3"

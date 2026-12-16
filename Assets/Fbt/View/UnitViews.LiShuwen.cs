@@ -28,6 +28,7 @@ namespace Fbt.View
             public Vector3 ECloneEndTargetPos;
             public float ECloneEndMoveSpeed;
             public long ECloneSampleTick = -1;
+            public long ECloneSampleSpan = 1;
             public System.Numerics.Vector2 EClonePrevSimPos;
             public System.Numerics.Vector2 ECloneCurrSimPos;
             public Quaternion ECloneRenderRot = Quaternion.identity;

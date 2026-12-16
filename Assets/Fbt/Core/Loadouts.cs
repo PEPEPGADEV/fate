@@ -288,6 +288,7 @@ namespace Fbt.Core
                 unit.BaseIntelligence = Kv1.Float(hero, "AttributeBaseIntelligence", 0f);
                 unit.MagicResistance = Kv1.Float(hero, "MagicalResistance", 0f) / 100f;
                 unit.TurnRate = Kv1.Float(hero, "MovementTurnRate", unit.TurnRate);
+                unit.HullRadius = Math.Max(1f, Kv1.Float(hero, "HullRadius", Simulation.HullRadius));
             }
 
             switch (unit.Loadout)

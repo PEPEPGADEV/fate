@@ -135,7 +135,10 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(zen.IsStunned);
 
             float expectedDmg = zen.Agility * ZenitsuCombo.Of(zen).LightningDamage * (1f - enemy.MagicResistance);
-            Assert.AreEqual(4000f - expectedDmg, enemy.Health, 0.05f, "Enemy takes lightning damage once.");
+            var stored = ZenitsuStoredDamageModifier.Find(enemy, zen);
+            Assert.IsNotNull(stored, "Red 1 retaliation lightnings must stack deferred damage onto the enemy hero.");
+            Assert.AreEqual(4000f, enemy.Health, 0.01f, "Red 1 ability damage must be stored instead of subtracted immediately.");
+            Assert.AreEqual(expectedDmg, stored.StoredDamage, 0.05f, "Enemy stores retaliation lightning damage once.");
             Assert.IsFalse(enemy.IsStunned, "Retaliation lightnings must not stun.");
             Assert.IsNull(enemy.Knockback, "Retaliation must no longer knock enemies back.");
             Assert.AreEqual(ZenitsuTalents.RetaliationCooldown, d.RetaliationCooldownRemaining, 1e-4f);
@@ -159,27 +162,157 @@ namespace Fbt.Core.Tests
                         "Adjacent retaliation lightning bolts must not overlap.");
             }
 
-            // Snapshot round-trip preserves 30s retaliation cooldown and last retaliation tick.
+            // Snapshot round-trip preserves 30s retaliation cooldown, last retaliation tick, and stored damage modifier.
             var snap = Snapshot(sim);
             var mirror = Restore(snap, authority: true);
             CollectionAssert.AreEqual(snap, Snapshot(mirror));
 
             // While on 30s CD, taking damage at max charge does NOT re-proc lightnings.
-            float hpBeforeCdHit = enemy.Health;
+            float storedBeforeCdHit = stored.StoredDamage;
             sim.ApplyDamage(enemy, zen, 200f);
             Assert.AreEqual(10f, d.StoredCharge, 0.01f);
-            Assert.AreEqual(hpBeforeCdHit, enemy.Health, 0.01f, "Retaliation must not re-proc while on 30s CD.");
+            Assert.AreEqual(storedBeforeCdHit, stored.StoredDamage, 0.01f, "Retaliation must not re-proc while on 30s CD.");
 
-            // After 30s CD finishes, taking damage while ALREADY at max charge (10/10) MUST proc retaliation!
+            // After 30s CD finishes (during which the first stack decayed away), taking damage while ALREADY at max charge (10/10) MUST proc retaliation!
             Run(sim, ZenitsuTalents.RetaliationCooldown + 0.05);
             Assert.AreEqual(0f, d.RetaliationCooldownRemaining, 1e-4f);
             Assert.AreEqual(10f, d.StoredCharge, 0.01f);
+            Assert.IsNull(ZenitsuStoredDamageModifier.Find(enemy, zen), "Stored damage must fully decay over 23 s without hits.");
             sim.ApplyModifier<StunModifier>(zen, enemy, 2f);
             sim.ApplyDamage(enemy, zen, 100f);
             Assert.IsFalse(zen.IsStunned, "Proc while already at 10/10 charge must strong-dispel Zenitsu.");
-            Assert.Less(enemy.Health, hpBeforeCdHit, "Retaliation must proc when taking damage while already at 10/10 charge.");
+            var secondStored = ZenitsuStoredDamageModifier.Find(enemy, zen);
+            Assert.IsNotNull(secondStored, "Retaliation must proc when taking damage while already at 10/10 charge.");
+            Assert.AreEqual(expectedDmg, secondStored.StoredDamage, 0.05f);
             Assert.IsNull(enemy.Knockback);
             Assert.AreEqual(ZenitsuTalents.RetaliationCooldown, d.RetaliationCooldownRemaining, 1e-4f);
+        }
+
+        [Test]
+        public void Red1_ThunderRetaliation_StacksSkillsAndDMarks_DecaysAfter3s_TeleportsAndDetonatesOnAttackOrder()
+        {
+            var sim = new Simulation();
+            var zen = sim.Spawn(0, Vector2.Zero, 3000f, 350f, Loadouts.Zenitsu);
+            var enemy = sim.Spawn(1, new Vector2(400f, 0f), 4000f, 0f, Loadouts.MetalBat);
+            var d = ZenitsuD.Of(zen);
+            var q = (ZenitsuQ)zen.Abilities[0];
+            Unlock(sim, zen, ZenitsuTalents.ThunderRetaliation);
+
+            // 1. Regular skill (Q) + D mark burst stack post-mitigation damage on enemy hero instead of subtracting HP.
+            d.StoredCharge = 3f;
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(0, enemy.Position)));
+            for (int i = Ticks(1.5); i > 0 && d.LastBurstTick < 0; i--) sim.Step();
+            Assert.GreaterOrEqual(d.LastBurstTick, 0, "Q dash must finish and burst the D mark.");
+
+            Assert.AreEqual(4000f, enemy.Health, 0.01f, "Q and D mark must defer damage instead of subtracting HP immediately.");
+            var stored = ZenitsuStoredDamageModifier.Find(enemy, zen);
+            Assert.IsNotNull(stored, "Enemy hero must carry ZenitsuStoredDamageModifier after Q + D mark.");
+            float expectedQ = zen.Agility * q.MaxDamageMultiplier * (1f - enemy.MagicResistance);
+            float expectedMark = zen.Agility * d.EffectiveDamageMultiplier(zen) * (1f - enemy.MagicResistance);
+            float expectedTotal = expectedQ + expectedMark;
+            Assert.AreEqual(expectedTotal, stored.StoredDamage, 1.0f,
+                $"Stored damage must equal Q ({expectedQ}) + D mark ({expectedMark}). LastFinisher={d.LastFinisherTick}, LastBurst={d.LastBurstTick}, Finishing={d.Finishing}, Lock={zen.LockRemaining}, Pos={zen.Position}, Slow={ZenitsuMarkSlowModifier.Of(enemy) != null}");
+            Assert.IsNotNull(ZenitsuMarkSlowModifier.Of(enemy), "D mark slow must still apply when damage is deferred.");
+
+            // Undispellable by strong dispel.
+            sim.Dispel(enemy, strong: true, buffs: false, debuffs: true);
+            Assert.AreSame(stored, ZenitsuStoredDamageModifier.Find(enemy, zen), "Stored damage must survive strong dispel.");
+
+            // 2. Grace pause of 3 s: after 2.5 s no decay yet; after 3 s + 2 s, drops by 10% (-5%/s of peak).
+            float beforeWait = stored.StoredDamage;
+            Run(sim, 2.5);
+            Assert.AreEqual(beforeWait, stored.StoredDamage, 0.05f, "Stored damage must not decay during the 3 s grace pause.");
+            Run(sim, 2.5); // remaining 0.5 s pause + 2.0 s decay => -10%
+            Assert.AreEqual(beforeWait * 0.90f, stored.StoredDamage, 2.0f, "Stored damage must decay by 5%/s after the 3 s pause.");
+
+            // 3. Out-of-range A-click (> 1400 u) and plain RMB attack order (in range) must NOT teleport or detonate.
+            zen.Position = new Vector2(enemy.Position.X - (ZenitsuTalents.RetaliationExecuteRange + 200f), enemy.Position.Y);
+            float storedBeforeFar = stored.StoredDamage;
+            Assert.IsTrue(sim.Apply(zen, Order.AttackUnit(enemy.Id, enemy.Position, fromAttackCommand: true)));
+            Assert.AreEqual(4000f, enemy.Health, 0.01f, "Out-of-range attack order must not detonate stored damage.");
+            Assert.AreEqual(0f, d.ExecuteCooldownRemaining, 1e-4f);
+            Assert.AreEqual(storedBeforeFar, stored.StoredDamage, 0.1f);
+
+            zen.Position = new Vector2(enemy.Position.X - 900f, enemy.Position.Y);
+            sim.Step();
+            float storedBeforeRmb = stored.StoredDamage;
+            Assert.IsTrue(sim.Apply(zen, Order.AttackUnit(enemy.Id, enemy.Position, fromAttackCommand: false)));
+            Assert.AreEqual(4000f, enemy.Health, 0.01f, "Plain RMB click on enemy must NOT trigger Red 1 teleport detonation.");
+            Assert.Greater(Vector2.Distance(zen.Position, enemy.Position), 500f, "Plain RMB must not teleport Zenitsu.");
+            Assert.AreEqual(0f, d.ExecuteCooldownRemaining, 1e-4f);
+            Assert.AreEqual(storedBeforeRmb, stored.StoredDamage, 0.1f);
+
+            // 4. In-range explicit Attack-Move (A) order (<= 1400 u) teleports Zenitsu with lightning cues, sets 20 s CD, and deals all stored damage.
+            float dmgToDetonate = stored.StoredDamage;
+            var eventsBefore = sim.Events.Count;
+            Assert.IsTrue(sim.Apply(zen, Order.AttackUnit(enemy.Id, enemy.Position, fromAttackCommand: true)));
+
+            Assert.Less(Vector2.Distance(zen.Position, enemy.Position), 200f, "Zenitsu must teleport next to the target.");
+            Assert.IsNull(ZenitsuStoredDamageModifier.Find(enemy, zen), "Detonation must consume the stored damage modifier.");
+            Assert.AreEqual(4000f - dmgToDetonate, enemy.Health, 0.5f, "Detonation must deal exact stored damage without double-scaling.");
+            Assert.AreEqual(ZenitsuTalents.RetaliationExecuteCooldown, d.ExecuteCooldownRemaining, 1e-4f);
+
+            bool sawOrigin = false, sawDest = false;
+            for (int i = eventsBefore; i < sim.Events.Count; i++)
+            {
+                var ev = sim.Events[i];
+                if (ev.UnitId != zen.Id || ev.Kind != SimEventKind.AbilityCue) continue;
+                if (ev.SecondaryId == ZenitsuD.CueRetaliationExecuteOrigin) sawOrigin = true;
+                if (ev.SecondaryId == ZenitsuD.CueRetaliationExecuteDest) sawDest = true;
+            }
+            Assert.IsTrue(sawOrigin && sawDest, "Teleport detonation must emit origin and destination lightning cues.");
+
+            // Snapshot round-trip preserves 20 s execute cooldown.
+            var snap = Snapshot(sim);
+            var mirror = Restore(snap, authority: true);
+            CollectionAssert.AreEqual(snap, Snapshot(mirror));
+            Assert.AreEqual(d.ExecuteCooldownRemaining, ZenitsuD.Of(mirror.GetUnit(zen.Id)).ExecuteCooldownRemaining, 1e-4f);
+
+            // 5. While on 20 s CD, regular skills STILL stack damage onto enemy heroes instead of dealing HP immediately.
+            q.CooldownRemaining = 0f;
+            d.StoredCharge = 3f;
+            float hpBeforeCdQ = enemy.Health;
+            zen.Position = enemy.Position - new Vector2(300f, 0f);
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(0, enemy.Position)));
+            Run(sim, 1.2);
+            Assert.AreEqual(hpBeforeCdQ, enemy.Health, 0.01f, "Skills must still stack damage while teleport is on 20 s CD.");
+            Assert.IsNotNull(ZenitsuStoredDamageModifier.Find(enemy, zen));
+
+            // Attack-Move (A) while on 20 s CD must NOT teleport/detonate.
+            zen.Position = enemy.Position - new Vector2(700f, 0f);
+            Assert.IsTrue(sim.Apply(zen, Order.AttackUnit(enemy.Id, enemy.Position, fromAttackCommand: true)));
+            Assert.AreEqual(hpBeforeCdQ, enemy.Health, 0.01f, "Must not detonate while on 20 s CD.");
+            Assert.Greater(Vector2.Distance(zen.Position, enemy.Position), 500f);
+
+            // Ground A-click (Order.AttackMove) near stacked enemy after CD finishes MUST also teleport & detonate!
+            Run(sim, ZenitsuTalents.RetaliationExecuteCooldown + 0.05);
+            d.StoredCharge = 3f;
+            q.CooldownRemaining = 0f;
+            zen.Position = enemy.Position - new Vector2(300f, 0f);
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(0, enemy.Position)));
+            Run(sim, 1.0);
+            var stored2 = ZenitsuStoredDamageModifier.Find(enemy, zen);
+            Assert.IsNotNull(stored2);
+            float hpBeforeGroundA = enemy.Health;
+            float dmg2 = stored2.StoredDamage;
+            zen.Position = enemy.Position - new Vector2(800f, 0f);
+            Assert.IsTrue(sim.Apply(zen, Order.AttackMove(enemy.Position)));
+            Assert.Less(Vector2.Distance(zen.Position, enemy.Position), 200f, "Ground A-click near stacked enemy must teleport.");
+            Assert.AreEqual(hpBeforeGroundA - dmg2, enemy.Health, 1.0f, "Ground A-click must detonate stored damage.");
+
+            // 6. G-combo and item/non-ability damage MUST still deal immediate HP damage (never deferred).
+            float hpBeforeCombo = enemy.Health;
+            var combo = ZenitsuCombo.Of(zen);
+            using (sim.BeginAbilityDamageScope(zen, combo))
+                sim.ApplyMagicalDamage(zen, enemy, 200f);
+            Assert.Less(enemy.Health, hpBeforeCombo, "G-combo damage must deal immediate HP damage.");
+
+            float hpBeforeItem = enemy.Health;
+            var prevSource = sim.activeDamageSource;
+            sim.activeDamageSource = DamageSourceKind.Item;
+            try { sim.ApplyDamage(zen, enemy, 150f); }
+            finally { sim.activeDamageSource = prevSource; }
+            Assert.AreEqual(hpBeforeItem - 150f, enemy.Health, 0.1f, "Item damage must deal immediate HP damage.");
         }
 
         [Test]

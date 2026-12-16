@@ -87,7 +87,7 @@ namespace Fbt.Core
 
         public bool IsInCurrentCone(Unit caster, Unit target) =>
             caster != null && target != null && Stage == HighnoonStage.Channeling
-            && IsInCone(caster.Position, target.Position, Simulation.HullRadius, CurrentConeAngle)
+            && IsInCone(caster.Position, target.Position, target.HullRadius, CurrentConeAngle)
             && Vector2.DistanceSquared(caster.Position, target.Position) <= MaxRange * MaxRange;
 
         public override int BaseCombatLevel => CombatLevel;

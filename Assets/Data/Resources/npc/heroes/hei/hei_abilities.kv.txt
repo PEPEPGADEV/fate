@@ -192,7 +192,7 @@
 		"AbilityValues"
 		{
 			"custom_cast_time"			"0.08"
-			"custom_cooldown"			"40.0"
+			"custom_cooldown"			"30.0"
 			"lunge_distance"			"420"
 			"lunge_speed"				"2200"
 			"hit_radius"				"105"
@@ -267,7 +267,7 @@
 			"max_link_range"			"560"
 			"node_radius"				"110"
 			"wire_touch_radius"			"56"
-			"wire_slow_pct"				"72"
+			"wire_slow_pct"				"45"
 			"wire_slow_duration"		"0.55"
 			"wire_shock_interval"		"0.40"
 			"hit_agi_mult"				"0.50"

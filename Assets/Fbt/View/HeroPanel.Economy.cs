@@ -1207,8 +1207,8 @@ namespace Fbt.View
             float unshiftedRight = econBounds.xMax + appliedStashShiftX + wingWidth;
             float overflow = unshiftedRight - (rootBounds.xMax - 8f);
             float maxLeftShift = Mathf.Max(0f, (dockBounds.xMin + appliedStashShiftX) - (rootBounds.xMin + 8f));
-            float nextShift = overflow > 0.5f ? Mathf.Min(overflow, maxLeftShift) : 0f;
-            if (Mathf.Abs(nextShift - appliedStashShiftX) <= 0.5f) return;
+            float nextShift = overflow > 0.5f ? Mathf.Round(Mathf.Min(overflow, maxLeftShift)) : 0f;
+            if (Mathf.Abs(nextShift - appliedStashShiftX) <= 2f) return;
 
             appliedStashShiftX = nextShift;
             bottomDock.style.marginLeft = nextShift > 0.5f ? new StyleLength(-nextShift) : StyleKeyword.Null;

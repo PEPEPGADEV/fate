@@ -219,7 +219,6 @@ namespace Fbt.Core
             TicksDone++;
             int attackLvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
             float rawDmg = MetalBatD.AttackPower(caster) * TickDamageMultiplier;
-            float maxReach = SpinRadius + Simulation.HullRadius;
             var fallbackDir = Simulation.SafeForward(caster);
             var catchAbility = MetalBatTCatch.Of(caster);
 
@@ -233,7 +232,7 @@ namespace Fbt.Core
                 var seen = sim.SeenPosition(caster, enemy);
                 var offset = seen - caster.Position;
                 float dist = offset.Length();
-                if (dist > maxReach) continue;
+                if (dist > SpinRadius + enemy.HullRadius) continue;
 
                 var outDir = dist > 1e-4f ? offset / dist : fallbackDir;
                 var def = sim.ResolveDefense(enemy, attackLvl, outDir, caster.Position, canParry: false, out _, seen,

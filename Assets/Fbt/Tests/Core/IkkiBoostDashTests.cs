@@ -44,7 +44,7 @@ namespace Fbt.Core.Tests
         public void KvAndSwap_UsesItsOwnCooldownInBothPanels_ExpiryRestoresF()
         {
             Assert.AreEqual((25f, 900f, 4200f, 120f, 120f, 3), (FF.Cooldown, FF.Distance, FF.Speed, FF.HitRadius, FF.ForwardRadius, FF.CombatLevel));
-            Assert.AreEqual((6.5f, 22.75f, 1f, 35f, 2f), (FF.DamageMultiplier, FF.LostHealthPercent, FF.StunDuration, FF.MissHealthPercent, FF.MissStunDuration));
+            Assert.AreEqual((2.5f, 22.75f, 1f, 35f, 2f), (FF.DamageMultiplier, FF.LostHealthPercent, FF.StunDuration, FF.MissHealthPercent, FF.MissStunDuration));
             Assert.AreEqual(DamageKind.Pure, FF.DamageKind);
             Assert.IsFalse(sim.IssueCast(ikki, FF, CastTarget.None));
             Boost(); Assert.AreSame(FF, sim.ActiveForm(ikki, 4));
@@ -66,7 +66,7 @@ namespace Fbt.Core.Tests
             var stun = resistant.Modifiers.OfType<StunModifier>().Single();
             Assert.AreEqual(1f, stun.Remaining, 0.02f, "F2 hit stun duration must be 1 s on impact");
             EndStrike();
-            float expected = 95f * 6.5f + 1000f * 0.2275f;
+            float expected = 80f * 2.5f + 1000f * 0.2275f;
             Assert.AreEqual(10000f - expected, resistant.Health, 0.05f, "F2 must deal full Pure damage ignoring 25% Magic Resistance");
         }
 
@@ -85,7 +85,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(3, ikki.Dash.Params.Level, "F does not raise F-F's plain combat LVL");
             EndStrike();
             Assert.AreEqual(1047.6f, ikki.Position.X, 0.05f);
-            Assert.AreEqual(9155f, enemy.Health, 0.01f); Assert.AreEqual(enemy.Health, second.Health);
+            Assert.AreEqual(9572.5f, enemy.Health, 0.01f); Assert.AreEqual(enemy.Health, second.Health);
             // The first snapshot after the dash still carries both impact cues.
             CollectionAssert.AreEqual(new[] { enemy.Id, second.Id }, FF.HitTargetIds);
             var mirror = new Simulation(false); Restore(mirror, Snapshot(sim));
@@ -159,7 +159,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(DashEnd.Completed, ikki.LastDashEnd);
             Assert.IsTrue(FF.Hit);
             CollectionAssert.AreEqual(new[] { enemy.Id }, FF.HitTargetIds);
-            Assert.AreEqual(10000f - 95f * 6.5f, enemy.Health, 0.01f);
+            Assert.AreEqual(10000f - 80f * 2.5f, enemy.Health, 0.01f);
             Assert.AreEqual(10000f, ikki.Health, 0.01f);
             Assert.IsFalse(enemy.Modifiers.Any(m => m is DefenseModifier));
             Assert.IsTrue(sim.Events.Any(e => e.Kind == SimEventKind.DefensePierced && e.UnitId == enemy.Id));

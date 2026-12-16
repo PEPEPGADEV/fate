@@ -176,6 +176,11 @@ namespace Fbt.View
                     hud.ShowRangeCircle(casterPos, groundAtk.GroundAttackRange(caster), new Color(0.28f, 0.86f, 1.0f, 0.62f));
                     showedRange = true;
                 }
+                else if (caster.Kind == UnitKind.Hero && TryGetAttackUnitShadowRange(world, caster, out float shadowRange))
+                {
+                    hud.ShowRangeCircle(casterPos, shadowRange, new Color(1f, 0.84f, 0.28f, 0.68f));
+                    showedRange = true;
+                }
                 else if (caster.Kind == UnitKind.Master && caster.Loadout == Loadouts.Len
                     && caster.MasterState == MasterState.Active && caster.MasterIsLenCat
                     && LenDream.Of(caster) is LenDream dream)
@@ -948,6 +953,21 @@ namespace Fbt.View
                     return true;
                 }
             }
+            return false;
+        }
+
+        static bool TryGetAttackUnitShadowRange(Simulation world, Unit caster, out float range)
+        {
+            if (world != null && caster != null && !caster.IsDisarmed)
+            {
+                var abs = caster.Abilities;
+                for (int i = 0; i < abs.Count; i++)
+                {
+                    if (abs[i] is IAttackUnitShadowAbility shadow && shadow.HasAttackUnitRange(world, caster, out range))
+                        return true;
+                }
+            }
+            range = 0f;
             return false;
         }
 

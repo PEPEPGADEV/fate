@@ -164,11 +164,20 @@ namespace Fbt.Core
         bool TryExecuteAttackMoveGround(Simulation sim, Unit caster, Vector2 point);
     }
 
-    /// <summary>Role interface for abilities that intercept an attack-unit order to shadow/stalk a target instead of attacking.</summary>
-    internal interface IAttackUnitShadowAbility
+    /// <summary>Role interface for abilities that intercept an attack-unit order to shadow/stalk or lightning-strike a target instead of basic attacking.</summary>
+    public interface IAttackUnitShadowAbility
     {
+        bool RequiresExplicitAttackCommand => false;
+        bool HasAttackUnitRange(Simulation sim, Unit caster, out float range) { range = 0f; return false; }
         bool TryStartAttackUnitShadow(Simulation sim, Unit caster, Unit target);
         void CancelShadow(Unit caster);
+    }
+
+    /// <summary>Role interface for abilities that defer/store outgoing hero-ability damage on enemy heroes instead of subtracting HP immediately.</summary>
+    internal interface IOutgoingDamageDeferrer
+    {
+        bool CanDeferOutgoingDamage(Unit source, Unit targetHero, int abilityCode, DamageSourceKind sourceKind);
+        bool TryDeferOutgoingDamage(Simulation sim, Unit source, Unit targetHero, float amount, int abilityCode, DamageSourceKind sourceKind);
     }
 
     internal interface IAttackClockCaptor { }

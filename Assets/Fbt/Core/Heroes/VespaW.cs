@@ -360,7 +360,7 @@ namespace Fbt.Core
             if (!sim.CanHitEnemy(caster, victim, isDirect: false)) return;
 
             var victimPos = sim.SeenPosition(caster, victim);
-            float maxRange = StrikeSearchRadius + Simulation.HullRadius;
+            float maxRange = StrikeSearchRadius + victim.HullRadius;
             if (Vector2.DistanceSquared(caster.Position, victimPos) > maxRange * maxRange) return;
 
             var strikeDir = Simulation.SafeDirection(caster.Position, victimPos, caster.Facing, out _);

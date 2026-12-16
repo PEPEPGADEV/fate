@@ -29,11 +29,36 @@ namespace Fbt.View
             public int SeenFFSequence, SeenFFStrike;
             public readonly HashSet<int> HeardFFVictims = new HashSet<int>();
 
-            public VfxPlayer.Effect IkkiComboRings, IkkiComboOverlay;
+            public VfxPlayer.Effect IkkiComboRings, IkkiComboVortexInner, IkkiComboVortexOuter, IkkiComboGroundRing, IkkiComboOverlay;
+            public float IkkiComboVortexYaw;
             public AudioSource IkkiComboCastAudio;
             public int SeenIkkiComboCast, SeenIkkiComboActivate;
-            public bool IkkiComboCasting, IkkiComboMusicStarted;
+            public bool IkkiComboCasting, IkkiComboMusicStarted, IkkiComboOverlayShown;
             public bool IsComboMusicActive => IkkiComboMusicStarted;
+
+            public bool TryGetHeroAuraStyle(Unit unit, out Color fill, out Color rim, out float rimPower)
+            {
+                fill = rim = default;
+                rimPower = 0f;
+                if (!unit.IsAlive || unit.IsInvisible) return false;
+                if (!TryGetIkkiShuraVisual(unit, out var mode, out float intensity) || mode == IkkiShuraVisualMode.Base)
+                    return false;
+
+                if (mode == IkkiShuraVisualMode.Burning)
+                {
+                    float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * Mathf.Lerp(3.5f, 7.5f, intensity));
+                    fill = new Color(0.96f, 0.16f, 0.06f, Mathf.Lerp(0.05f, 0.17f, intensity) + 0.02f * pulse);
+                    var rimRgb = Color.Lerp(new Color(1.00f, 0.24f, 0.08f, 1f), new Color(1.00f, 0.50f, 0.14f, 1f), intensity);
+                    rim = new Color(rimRgb.r, rimRgb.g, rimRgb.b, Mathf.Clamp01(Mathf.Lerp(0.55f, 0.94f, intensity) + 0.06f * pulse));
+                    rimPower = Mathf.Lerp(2.55f, 1.65f, intensity);
+                    return true;
+                }
+
+                fill = Color.Lerp(new Color(0.24f, 0.20f, 0.36f, 0.03f), new Color(0.36f, 0.30f, 1.00f, 0.13f), intensity);
+                rim = Color.Lerp(new Color(0.44f, 0.40f, 0.62f, 0.28f), new Color(0.56f, 0.50f, 1.00f, 0.90f), intensity);
+                rimPower = Mathf.Lerp(2.90f, 1.85f, intensity);
+                return true;
+            }
 
             public void OnCastStart(UnitViews owner, Entry e, Unit unit, int abilityIndex, bool hidden)
             {
@@ -87,7 +112,12 @@ namespace Fbt.View
                 IkkiSwordRibbon?.Destroy(); IkkiSwordRibbon = null;
                 BoostDashSword?.Destroy(); BoostDashSword = null;
                 IkkiComboRings?.Destroy(); IkkiComboRings = null;
+                IkkiComboVortexInner?.Destroy(); IkkiComboVortexInner = null;
+                IkkiComboVortexOuter?.Destroy(); IkkiComboVortexOuter = null;
+                IkkiComboGroundRing?.Destroy(); IkkiComboGroundRing = null;
+                IkkiComboVortexYaw = 0f;
                 IkkiComboOverlay?.Destroy(); IkkiComboOverlay = null;
+                IkkiComboOverlayShown = false;
                 if (IkkiComboCastAudio != null)
                 {
                     IkkiComboCastAudio.Stop();
@@ -132,6 +162,37 @@ namespace Fbt.View
             if (wasWorldPaused) ik.IkkiComboCastAudio.Pause();
         }
 
+        static void ResolveIkkiComboVortexColors(Unit unit, out Color innerTint, out Color outerTint, out Color ringTint)
+        {
+            var mode = ResolveIkkiShuraCastMode(unit);
+            if (mode == IkkiShuraVisualMode.Burning)
+            {
+                innerTint = new Color(2.10f, 0.68f, 0.22f, 0.98f);
+                outerTint = new Color(1.80f, 0.42f, 0.16f, 0.65f);
+                ringTint = new Color(1.90f, 0.50f, 0.18f, 0.85f);
+            }
+            else if (mode == IkkiShuraVisualMode.Cursed)
+            {
+                innerTint = new Color(0.85f, 0.78f, 2.10f, 0.98f);
+                outerTint = new Color(0.65f, 0.62f, 1.80f, 0.65f);
+                ringTint = new Color(0.75f, 0.76f, 1.95f, 0.85f);
+            }
+            else
+            {
+                innerTint = new Color(1.95f, 0.55f, 0.45f, 0.95f);
+                outerTint = new Color(1.65f, 0.35f, 0.30f, 0.62f);
+                ringTint = new Color(1.75f, 0.40f, 0.34f, 0.82f);
+            }
+        }
+
+        static void EndIkkiComboCastEffect(ref VfxPlayer.Effect fx, bool abort)
+        {
+            if (fx == null) return;
+            if (abort) fx.Destroy();
+            else fx.Stop();
+            fx = null;
+        }
+
         void ShowIkkiCombo(Entry e, Unit unit, bool hidden, bool own, bool localMusic = false)
         {
             var g = IkkiCombo.Of(unit);
@@ -151,19 +212,60 @@ namespace Fbt.View
                 }
             }
 
+            ResolveIkkiComboVortexColors(unit, out var innerTint, out var outerTint, out var ringTint);
             if (casting)
             {
-                SyncLoopEffect(ref ik.IkkiComboRings, true, AbilityVisual.IkkiComboRingsEffect, unit.Id,
-                    e.Transform.position, e.Transform.rotation);
+                float castDur = Mathf.Max(0.1f, g.CastTimeFor(unit));
+                float prog = Mathf.Clamp01(1f - unit.CastRemaining / castDur);
+                float dt = frameDt * unit.TimeScale;
+                ik.IkkiComboVortexYaw = (ik.IkkiComboVortexYaw + dt * 135f) % 360f;
+
+                var pos = e.Transform.position;
+                var innerRot = Quaternion.Euler(0f, ik.IkkiComboVortexYaw, 0f);
+                var outerRot = Quaternion.Euler(0f, -ik.IkkiComboVortexYaw * 0.65f + 180f, 0f);
+                var groundPos = pos + Vector3.up * (10f * VfxPlayer.Wc3UnitScale * WorldScale.MetersPerUnit);
+
+                SyncLoopEffect(ref ik.IkkiComboRings, true, AbilityVisual.IkkiComboRingsEffect, unit.Id, pos, e.Transform.rotation,
+                    onSpawn: fx =>
+                    {
+                        if (fx.System != null)
+                        {
+                            for (int c = 0; c < fx.System.Children.Count; c++)
+                                fx.System.Children[c].Disabled = true;
+                        }
+                    });
+
+                SyncLoopEffect(ref ik.IkkiComboVortexInner, true, AbilityVisual.IkkiTCastVortexEffect, unit.Id, pos, innerRot);
+                if (ik.IkkiComboVortexInner != null)
+                {
+                    ik.IkkiComboVortexInner.Scale = Mathf.Lerp(2.15f, 2.85f, prog);
+                    ik.IkkiComboVortexInner.SetTint(innerTint);
+                }
+
+                SyncLoopEffect(ref ik.IkkiComboVortexOuter, true, AbilityVisual.IkkiTCastVortexEffect, unit.Id, pos, outerRot);
+                if (ik.IkkiComboVortexOuter != null)
+                {
+                    ik.IkkiComboVortexOuter.Scale = Mathf.Lerp(3.25f, 4.15f, prog);
+                    ik.IkkiComboVortexOuter.SetTint(outerTint);
+                }
+
+                SyncLoopEffect(ref ik.IkkiComboGroundRing, true, AbilityVisual.IkkiTCastRingEffect, unit.Id, groundPos, e.Transform.rotation);
+                if (ik.IkkiComboGroundRing != null)
+                {
+                    ik.IkkiComboGroundRing.Scale = Mathf.Lerp(3.30f, 4.00f, prog);
+                    ik.IkkiComboGroundRing.SetTint(ringTint);
+                }
+
                 if (e.Animation != null && e.Clip == "spell_channel" && e.Animation["spell_channel"] != null)
                     e.Animation["spell_channel"].speed = unit.TimeScale * g.CastAnimationRateScale(unit);
             }
-            else if (ik.IkkiComboRings != null)
+            else if (ik.IkkiComboRings != null || ik.IkkiComboVortexInner != null || ik.IkkiComboVortexOuter != null || ik.IkkiComboGroundRing != null)
             {
                 bool abort = g.LastCastAborted || !unit.IsAlive || hidden;
-                if (abort) ik.IkkiComboRings.Destroy();
-                else ik.IkkiComboRings.Stop();
-                ik.IkkiComboRings = null;
+                EndIkkiComboCastEffect(ref ik.IkkiComboRings, abort);
+                EndIkkiComboCastEffect(ref ik.IkkiComboVortexInner, abort);
+                EndIkkiComboCastEffect(ref ik.IkkiComboVortexOuter, abort);
+                EndIkkiComboCastEffect(ref ik.IkkiComboGroundRing, abort);
             }
             ik.IkkiComboCasting = casting;
 
@@ -190,7 +292,29 @@ namespace Fbt.View
                 e.ComboMusic.volume = GameSettings.Current.MusicVolume;
 
             bool activated = g.ActivateEvent > ik.SeenIkkiComboActivate;
-            if (activated) ik.SeenIkkiComboActivate = g.ActivateEvent;
+            if (activated)
+            {
+                ik.SeenIkkiComboActivate = g.ActivateEvent;
+                if (!hidden && unit.IsAlive)
+                {
+                    var pos = e.Transform.position;
+                    var burstRing = SpawnTimed(AbilityVisual.IkkiFBlinkRingEffect, unit, -1, null, 0.70f,
+                        pos + Vector3.up * 0.14f, e.Transform.rotation);
+                    if (burstRing != null)
+                    {
+                        burstRing.Scale = 4.10f;
+                        burstRing.SetTint(ringTint);
+                        burstRing.SetSequence(0);
+                    }
+                    var burstFlash = SpawnTimed(AbilityVisual.IkkiFBurstWhiteEffect, unit, -1, null, 0.45f,
+                        pos, Quaternion.Euler(0f, Random.Range(0f, 360f), 0f));
+                    if (burstFlash != null)
+                    {
+                        burstFlash.Scale = 2.50f;
+                        burstFlash.SetTint(innerTint);
+                    }
+                }
+            }
 
             if (!music)
             {
@@ -217,26 +341,35 @@ namespace Fbt.View
             bool showOverlay = own && slow != null;
             if (showOverlay)
             {
-                if (activated && ik.IkkiComboOverlay != null)
+                if (activated)
                 {
-                    ik.IkkiComboOverlay.Destroy();
-                    ik.IkkiComboOverlay = null;
+                    if (ik.IkkiComboOverlay != null)
+                    {
+                        ik.IkkiComboOverlay.Destroy();
+                        ik.IkkiComboOverlay = null;
+                    }
+                    ik.IkkiComboOverlayShown = false;
                 }
-                if (ik.IkkiComboOverlay == null || !ik.IkkiComboOverlay.IsAlive)
+                if (!ik.IkkiComboOverlayShown)
                 {
                     ik.IkkiComboOverlay = VfxPlayer.Play(AbilityVisual.IkkiComboRedOverlayEffect, Vector3.zero, Quaternion.identity);
                     if (ik.IkkiComboOverlay != null)
                     {
+                        ik.IkkiComboOverlayShown = true;
                         ik.IkkiComboOverlay.BindClock(unit.Id);
                         VfxPlayer.SetControlPointValue(ik.IkkiComboOverlay, 1, Vector3.zero);
                         VfxPlayer.SetControlPointValue(ik.IkkiComboOverlay, 2, new Vector3(Mathf.Max(slow.Remaining, 0.1f), 0f, 0f));
                     }
                 }
             }
-            else if (ik.IkkiComboOverlay != null)
+            else
             {
-                ik.IkkiComboOverlay.Stop();
-                ik.IkkiComboOverlay = null;
+                ik.IkkiComboOverlayShown = false;
+                if (ik.IkkiComboOverlay != null)
+                {
+                    ik.IkkiComboOverlay.Stop();
+                    ik.IkkiComboOverlay = null;
+                }
             }
         }
 
@@ -611,6 +744,51 @@ namespace Fbt.View
             ik.PassiveProc?.SetControlPoint(0, e.Transform.position, e.Transform.rotation);
         }
 
+        enum IkkiShuraVisualMode : byte { Base, Burning, Cursed }
+
+        static bool TryGetIkkiShuraVisual(Unit unit, out IkkiShuraVisualMode mode, out float intensity)
+        {
+            var boost = CombatBoostModifier.Of(unit);
+            if (boost == null)
+            {
+                mode = IkkiShuraVisualMode.Base;
+                intensity = 0f;
+                return false;
+            }
+            if (boost.IsEternal)
+            {
+                float missingHp = unit.MaxHealth > 0f ? Mathf.Clamp01(1f - unit.Health / unit.MaxHealth) : 0f;
+                float burnRatio = Mathf.Clamp01(boost.BurnStacks / 25f);
+                mode = IkkiShuraVisualMode.Burning;
+                intensity = Mathf.Clamp01(Mathf.Max(missingHp, burnRatio * 0.85f));
+                return true;
+            }
+            if (boost.IsCursed)
+            {
+                int drainStacks = IkkiShuraDrainModifier.Of(unit)?.Stacks ?? 0;
+                mode = IkkiShuraVisualMode.Cursed;
+                intensity = Mathf.Clamp01(1f - drainStacks / 45f);
+                return true;
+            }
+            mode = IkkiShuraVisualMode.Base;
+            intensity = 0f;
+            return true;
+        }
+
+        static IkkiShuraVisualMode ResolveIkkiShuraCastMode(Unit unit)
+        {
+            var boost = CombatBoostModifier.Of(unit);
+            if (boost != null)
+            {
+                if (boost.IsEternal) return IkkiShuraVisualMode.Burning;
+                if (boost.IsCursed) return IkkiShuraVisualMode.Cursed;
+                return IkkiShuraVisualMode.Base;
+            }
+            if (IkkiTalents.HasEternalShura(unit)) return IkkiShuraVisualMode.Burning;
+            if (IkkiTalents.HasCursedShura(unit)) return IkkiShuraVisualMode.Cursed;
+            return IkkiShuraVisualMode.Base;
+        }
+
         void ShowIkkiFCastStart(Entry e, Unit unit)
         {
             var ik = EnsureIkki(e);
@@ -621,6 +799,9 @@ namespace Fbt.View
             if (fx != null)
             {
                 fx.Scale = IkkiBodyWc3Scale;
+                var mode = ResolveIkkiShuraCastMode(unit);
+                if (mode == IkkiShuraVisualMode.Burning) fx.SetTint(new Color(1.65f, 0.36f, 0.14f, 1f));
+                else if (mode == IkkiShuraVisualMode.Cursed) fx.SetTint(new Color(0.64f, 0.74f, 1.75f, 1f));
                 fx.Stop();
             }
             ik.IkkiFCastHand = fx;
@@ -631,13 +812,29 @@ namespace Fbt.View
             var ik = EnsureIkki(e);
             ik.IkkiFCastHand = null;
             ik.IkkiAfterimageHasPos = false;
+            var mode = ResolveIkkiShuraCastMode(unit);
             var pos = e.Transform.position;
             var bbb = SpawnTimed(AbilityVisual.IkkiFBurstBbbEffect, unit, -1, null, 1.0f, pos, Quaternion.Euler(0f, Random.Range(0f, 360f), 0f));
-            if (bbb != null) bbb.Scale = 1.35f;
+            if (bbb != null)
+            {
+                bbb.Scale = 1.35f;
+                if (mode == IkkiShuraVisualMode.Burning) bbb.SetTint(new Color(1.65f, 0.34f, 0.14f, 1f));
+                else if (mode == IkkiShuraVisualMode.Cursed) bbb.SetTint(new Color(0.62f, 0.72f, 1.75f, 1f));
+            }
             var white = SpawnTimed(AbilityVisual.IkkiFBurstWhiteEffect, unit, -1, null, 0.4f, pos, Quaternion.Euler(0f, Random.Range(0f, 360f), 0f));
-            if (white != null) white.Scale = 2.25f;
+            if (white != null)
+            {
+                white.Scale = 2.25f;
+                if (mode == IkkiShuraVisualMode.Burning) white.SetTint(new Color(1.85f, 0.48f, 0.18f, 1f));
+                else if (mode == IkkiShuraVisualMode.Cursed) white.SetTint(new Color(0.76f, 0.84f, 1.85f, 1f));
+            }
             var erupt = SpawnTimed(AbilityVisual.IkkiFBurstEruptEffect, unit, -1, null, 0.4f, pos, Quaternion.Euler(0f, Random.Range(0f, 360f), 0f));
-            if (erupt != null) erupt.Scale = 1.55f;
+            if (erupt != null)
+            {
+                erupt.Scale = 1.55f;
+                if (mode == IkkiShuraVisualMode.Burning) erupt.SetTint(new Color(1.65f, 0.34f, 0.14f, 1f));
+                else if (mode == IkkiShuraVisualMode.Cursed) erupt.SetTint(new Color(0.62f, 0.72f, 1.75f, 1f));
+            }
             // shortcut: WC3 TerrainDeformationRippleBJ is skipped because Fuyuki uses static baked map meshes.
         }
 
@@ -656,10 +853,19 @@ namespace Fbt.View
             var from = WorldScale.ToWorld(departureSimPos);
             var facing = new Vector3(unit.Facing.X, 0f, unit.Facing.Y);
             var rot = facing.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(facing) : e.Transform.rotation;
+            Color? blinkTint = null;
+            if (TryGetIkkiShuraVisual(unit, out var mode, out float intensity))
+            {
+                if (mode == IkkiShuraVisualMode.Burning)
+                    blinkTint = Color.Lerp(new Color(1.50f, 0.34f, 0.14f, 1f), new Color(1.90f, 0.52f, 0.18f, 1f), intensity);
+                else if (mode == IkkiShuraVisualMode.Cursed)
+                    blinkTint = Color.Lerp(new Color(0.50f, 0.46f, 0.78f, 0.65f), new Color(0.62f, 0.74f, 1.75f, 1.0f), intensity);
+            }
             var bbb = SpawnTimed(AbilityVisual.IkkiFBurstBbbEffect, unit, -1, null, 1.0f, from, rot);
             if (bbb != null)
             {
                 bbb.Scale = 1.18f;
+                if (blinkTint.HasValue) bbb.SetTint(blinkTint.Value);
                 bbb.SetSequence(0);
             }
             var ring = SpawnTimed(AbilityVisual.IkkiFBlinkRingEffect, unit, -1, null, 1.0f,
@@ -667,6 +873,7 @@ namespace Fbt.View
             if (ring != null)
             {
                 ring.Scale = 1.02f;
+                if (blinkTint.HasValue) ring.SetTint(blinkTint.Value);
                 ring.SetSequence(0);
             }
         }
@@ -681,7 +888,9 @@ namespace Fbt.View
                 else if (!ik.IkkiFCastHand.IsAlive) ik.IkkiFCastHand = null;
             }
 
-            bool active = !hidden && unit.IsAlive && CombatBoostModifier.Of(unit) != null;
+            IkkiShuraVisualMode shuraMode = IkkiShuraVisualMode.Base;
+            float intensity = 0f;
+            bool active = !hidden && unit.IsAlive && TryGetIkkiShuraVisual(unit, out shuraMode, out intensity);
             if (!active)
             {
                 EndIkkiBoostEffect(ref ik.IkkiBoostLeftHand, unit, entryIndex, hidden);
@@ -691,9 +900,31 @@ namespace Fbt.View
                 return;
             }
 
+            Color handTint = Color.white;
+            float handScaleMul = 1f;
+            Color? afterTint = null;
+            Color? afterGlow = null;
+            float afterAlpha = 0.72f;
+            if (shuraMode == IkkiShuraVisualMode.Burning)
+            {
+                handTint = Color.Lerp(new Color(1.45f, 0.34f, 0.16f, 1f), new Color(1.90f, 0.56f, 0.18f, 1f), intensity);
+                handScaleMul = Mathf.Lerp(1.00f, 1.32f, intensity);
+                afterTint = Color.Lerp(new Color(1.00f, 0.36f, 0.22f, 1f), new Color(1.00f, 0.24f, 0.12f, 1f), intensity);
+                afterGlow = Color.Lerp(new Color(1.00f, 0.30f, 0.10f, 1f), new Color(1.00f, 0.52f, 0.16f, 1f), intensity);
+                afterAlpha = Mathf.Lerp(0.66f, 0.86f, intensity);
+            }
+            else if (shuraMode == IkkiShuraVisualMode.Cursed)
+            {
+                handTint = Color.Lerp(new Color(0.52f, 0.48f, 0.78f, 0.55f), new Color(0.68f, 0.76f, 1.75f, 1.0f), intensity);
+                handScaleMul = Mathf.Lerp(0.80f, 1.22f, intensity);
+                afterTint = Color.Lerp(new Color(0.45f, 0.42f, 0.65f, 1f), new Color(0.56f, 0.66f, 1.00f, 1f), intensity);
+                afterGlow = Color.Lerp(new Color(0.35f, 0.32f, 0.58f, 1f), new Color(0.52f, 0.60f, 1.00f, 1f), intensity);
+                afterAlpha = Mathf.Lerp(0.40f, 0.78f, intensity);
+            }
+
             float dashScale = (unit.Dash?.Clock.Scale ?? 1f) * (unit.Dash != null ? unit.DashSpeedMultiplier : 1f);
-            EnsureIkkiHandEffect(ref ik.IkkiBoostLeftHand, ik.LeftHand, e.Transform, unit.Id, dashScale);
-            EnsureIkkiHandEffect(ref ik.IkkiBoostRightHand, ik.RightHand, e.Transform, unit.Id, dashScale);
+            EnsureIkkiHandEffect(ref ik.IkkiBoostLeftHand, ik.LeftHand, e.Transform, unit.Id, dashScale, handTint, handScaleMul);
+            EnsureIkkiHandEffect(ref ik.IkkiBoostRightHand, ik.RightHand, e.Transform, unit.Id, dashScale, handTint, handScaleMul);
 
             if (!ik.IkkiAfterimageHasPos)
             {
@@ -718,7 +949,8 @@ namespace Fbt.View
                     {
                         var walkState = e.Animation != null ? e.Animation["walk"] : null;
                         float clipTime = walkState != null && walkState.length > 0f ? Mathf.Repeat(walkState.time, walkState.length) : 0f;
-                        SpawnIkkiAfterimage(e.ModelPrefab != null ? e.ModelPrefab : unitModel, currPos, e.Transform.rotation, "walk", clipTime, entryIndex, unit.TimeScale);
+                        SpawnIkkiAfterimage(e.ModelPrefab != null ? e.ModelPrefab : unitModel, currPos, e.Transform.rotation,
+                            "walk", clipTime, entryIndex, unit.TimeScale, startAlpha: afterAlpha, tint: afterTint, glow: afterGlow);
                     }
                     ik.IkkiAfterimageLastPos = currPos;
                 }
@@ -729,7 +961,7 @@ namespace Fbt.View
             }
         }
 
-        static void EnsureIkkiHandEffect(ref VfxPlayer.Effect fx, Transform handBone, Transform fallback, int unitId, float dashScale)
+        static void EnsureIkkiHandEffect(ref VfxPlayer.Effect fx, Transform handBone, Transform fallback, int unitId, float dashScale, Color tint, float scaleMul)
         {
             if (fx == null || !fx.IsAlive)
             {
@@ -739,12 +971,18 @@ namespace Fbt.View
                 if (fx != null)
                 {
                     fx.BindClock(unitId, dashScale);
-                    fx.Scale = IkkiBodyWc3Scale;
+                    fx.Scale = IkkiBodyWc3Scale * scaleMul;
+                    fx.SetTint(tint);
                     fx.Attachment = at;
                     fx.AttachmentIsBone = isBone;
                 }
             }
-            if (fx != null) fx.ClockMultiplier = dashScale;
+            if (fx != null)
+            {
+                fx.ClockMultiplier = dashScale;
+                fx.Scale = IkkiBodyWc3Scale * scaleMul;
+                fx.SetTint(tint);
+            }
         }
 
         void EndIkkiBoostEffect(ref VfxPlayer.Effect fx, Unit unit, int targetId, bool destroyImmediate)
@@ -807,6 +1045,19 @@ namespace Fbt.View
             ik.RibbonGlobalClock = drawnWorld.GlobalTimeScale;
             ik.RibbonBaseClock = unit.TimeScale * (unit.Dash != null ? unit.Dash.Clock.Scale * unit.DashSpeedMultiplier : 1f);
             ik.RibbonFFStage = IkkiFF.Of(unit)?.Stage ?? BoostDashStage.None;
+            if (unit.IsAlive && TryGetIkkiShuraVisual(unit, out var ribbonMode, out float ribbonIntensity))
+            {
+                if (ribbonMode == IkkiShuraVisualMode.Burning)
+                    ik.IkkiSwordRibbon.Color = Color.Lerp(new Color(1.00f, 0.36f, 0.16f, 1f), new Color(1.00f, 0.58f, 0.20f, 1f), ribbonIntensity);
+                else if (ribbonMode == IkkiShuraVisualMode.Cursed)
+                    ik.IkkiSwordRibbon.Color = Color.Lerp(new Color(0.55f, 0.52f, 0.74f, 0.75f), new Color(0.60f, 0.70f, 1.00f, 1.0f), ribbonIntensity);
+                else
+                    ik.IkkiSwordRibbon.Color = Color.white;
+            }
+            else
+            {
+                ik.IkkiSwordRibbon.Color = Color.white;
+            }
             SyncIkkiSwordRibbonInLateUpdate(e, ik, ik.IkkiSwordRibbon);
         }
 

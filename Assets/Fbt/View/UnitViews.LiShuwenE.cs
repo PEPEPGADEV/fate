@@ -207,6 +207,7 @@ namespace Fbt.View
                 lv.EClonePrevSimPos = eAb.CloneStart;
                 lv.ECloneCurrSimPos = eAb.CloneStart;
                 lv.ECloneSampleTick = worldTick;
+                lv.ECloneSampleSpan = 1;
                 lv.ECloneRenderPos = WorldScale.ToWorld(eAb.CloneStart);
                 lv.ECloneEndTargetPos = lv.ECloneRenderPos;
                 lv.ECloneRenderRot = WorldScale.ToRotation(eAb.CloneDir, Quaternion.identity);
@@ -227,6 +228,7 @@ namespace Fbt.View
                 lv.EClonePrevSimPos = eAb.CloneStart;
                 lv.ECloneCurrSimPos = eAb.ClonePos;
                 lv.ECloneSampleTick = worldTick;
+                lv.ECloneSampleSpan = 1;
                 var startWorld = WorldScale.ToWorld(eAb.CloneStart);
                 var startRot = WorldScale.ToRotation(eAb.CloneDir, lv.ECloneRenderRot);
                 lv.ECloneRenderPos = startWorld;
@@ -277,6 +279,7 @@ namespace Fbt.View
                 lv.EClonePrevSimPos = eAb.ClonePos;
                 lv.ECloneCurrSimPos = eAb.ClonePos;
                 lv.ECloneSampleTick = worldTick;
+                lv.ECloneSampleSpan = 1;
                 lv.ECloneRenderPos = WorldScale.ToWorld(eAb.ClonePos);
                 lv.ECloneEndTargetPos = lv.ECloneRenderPos;
                 lv.ECloneRenderRot = WorldScale.ToRotation(eAb.CloneDir, lv.ECloneRenderRot);
@@ -297,14 +300,21 @@ namespace Fbt.View
             {
                 if (worldTick != lv.ECloneSampleTick)
                 {
-                    if (worldTick < lv.ECloneSampleTick || !lv.ECloneHasPos)
+                    long dtTicks = worldTick - lv.ECloneSampleTick;
+                    if (dtTicks < 1 || dtTicks > SnapshotChunks.TicksPerSnapshot * 2 || !lv.ECloneHasPos)
+                    {
                         lv.EClonePrevSimPos = eAb.ClonePos;
+                        lv.ECloneSampleSpan = 1;
+                    }
                     else
+                    {
                         lv.EClonePrevSimPos = lv.ECloneCurrSimPos;
+                        lv.ECloneSampleSpan = dtTicks;
+                    }
                     lv.ECloneCurrSimPos = eAb.ClonePos;
                     lv.ECloneSampleTick = worldTick;
                 }
-                var simPos = System.Numerics.Vector2.Lerp(lv.EClonePrevSimPos, lv.ECloneCurrSimPos, Mathf.Clamp01(interpT));
+                var simPos = System.Numerics.Vector2.Lerp(lv.EClonePrevSimPos, lv.ECloneCurrSimPos, Mathf.Clamp01(interpT / lv.ECloneSampleSpan));
                 lv.ECloneRenderPos = WorldScale.ToWorld(simPos);
                 lv.ECloneEndTargetPos = lv.ECloneRenderPos;
                 lv.ECloneRenderRot = WorldScale.ToRotation(eAb.CloneDir, lv.ECloneRenderRot);

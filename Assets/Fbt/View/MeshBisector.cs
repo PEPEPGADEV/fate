@@ -61,6 +61,25 @@ namespace Fbt.View
             public bool HasColors;
             public int TotalTris;
 
+            public void Reset(int expectedVerts = 0)
+            {
+                Verts.Clear();
+                Norms.Clear();
+                Uvs.Clear();
+                Colors.Clear();
+                SubTris.Clear();
+                SubMats.Clear();
+                HasColors = false;
+                TotalTris = 0;
+                if (expectedVerts > Verts.Capacity)
+                {
+                    Verts.Capacity = expectedVerts;
+                    Norms.Capacity = expectedVerts;
+                    Uvs.Capacity = expectedVerts;
+                    Colors.Capacity = expectedVerts;
+                }
+            }
+
             public int AddVert(Vector3 v, Vector3 n, Vector2 uv, Color32 color = default, bool trackColor = false)
             {
                 int idx = Verts.Count;
@@ -72,33 +91,47 @@ namespace Fbt.View
                 return idx;
             }
 
-            public void AppendDarkCavityBacking(List<int> singleSidedTris, Material cutMat)
+            public bool AppendDarkCavityBacking(List<int> singleSidedTris, Material cutMat)
             {
-                if (cutMat == null || singleSidedTris == null || singleSidedTris.Count < 3) return;
-                var backTris = new List<int>(singleSidedTris.Count);
+                if (cutMat == null || singleSidedTris == null || singleSidedTris.Count < 3) return false;
+                int origVertCount = Verts.Count;
+                if (origVertCount < 3) return false;
+
+                EnsureScratchLength(ref cavityRemapScratch, origVertCount);
+                var remap = cavityRemapScratch;
+                for (int i = 0; i < origVertCount; i++) remap[i] = -1;
+
+                scratchBackTris.Clear();
                 var cavityColor = new Color32(0, 255, 0, 255);
+
+                int Remap(int vIdx)
+                {
+                    int bIdx = remap[vIdx];
+                    if (bIdx >= 0) return bIdx;
+                    Vector3 n = Norms[vIdx];
+                    if (n.sqrMagnitude < 1e-6f) n = Vector3.up;
+                    bIdx = AddVert(Verts[vIdx] - n * 0.0006f, -n, Uvs[vIdx], cavityColor, trackColor: true);
+                    remap[vIdx] = bIdx;
+                    return bIdx;
+                }
+
                 for (int t = 0; t + 2 < singleSidedTris.Count; t += 3)
                 {
                     int i0 = singleSidedTris[t], i1 = singleSidedTris[t + 1], i2 = singleSidedTris[t + 2];
-                    Vector3 v0 = Verts[i0], v1 = Verts[i1], v2 = Verts[i2];
-                    Vector3 fn = Vector3.Cross(v1 - v0, v2 - v0);
-                    float mag2 = fn.sqrMagnitude;
-                    if (mag2 < 1e-10f) continue;
-                    fn /= Mathf.Sqrt(mag2);
-                    Vector3 off = -fn * 0.0006f;
-                    int b0 = AddVert(v0 + off, -fn, Uvs[i0], cavityColor, trackColor: true);
-                    int b1 = AddVert(v1 + off, -fn, Uvs[i1], cavityColor, trackColor: true);
-                    int b2 = AddVert(v2 + off, -fn, Uvs[i2], cavityColor, trackColor: true);
-                    backTris.Add(b0);
-                    backTris.Add(b2);
-                    backTris.Add(b1);
+                    if (i0 == i1 || i1 == i2 || i2 == i0) continue;
+                    int b0 = Remap(i0);
+                    int b1 = Remap(i1);
+                    int b2 = Remap(i2);
+                    scratchBackTris.Add(b0);
+                    scratchBackTris.Add(b2);
+                    scratchBackTris.Add(b1);
                 }
-                if (backTris.Count > 0)
-                {
-                    SubTris.Add(backTris.ToArray());
-                    SubMats.Add(cutMat);
-                    TotalTris += backTris.Count;
-                }
+
+                if (scratchBackTris.Count == 0) return false;
+                SubTris.Add(scratchBackTris.ToArray());
+                SubMats.Add(cutMat);
+                TotalTris += scratchBackTris.Count;
+                return true;
             }
 
             public Mesh Build(string name, out Material[] materials)
@@ -120,7 +153,7 @@ namespace Fbt.View
 
         struct BakedData
         {
-            public Renderer Rend;
+            public string Name;
             public Material[] SourceMaterials;
             public int[][] SubMeshTris;
             public PartClass Class;
@@ -132,6 +165,31 @@ namespace Fbt.View
 
         static Material cutMaterial;
         static Vector3[] supportDirections;
+
+        static HalfBuilder scratchLeftBuilder;
+        static HalfBuilder scratchRightBuilder;
+        static HalfBuilder scratchPropBuilder;
+        static int[] cavityRemapScratch;
+        static readonly List<int> scratchBackTris = new List<int>(2048);
+        static float[] scratchDists;
+        static int[] scratchLeftMap;
+        static int[] scratchRightMap;
+        static readonly List<int> scratchLTris = new List<int>(2048);
+        static readonly List<int> scratchRTris = new List<int>(2048);
+        static readonly List<int> scratchLeftSingle = new List<int>(2048);
+        static readonly List<int> scratchRightSingle = new List<int>(2048);
+        static readonly List<(Vector3 a, Vector3 b)> scratchPooledSegs = new List<(Vector3, Vector3)>(512);
+        static readonly List<BakedData> scratchBakedItems = new List<BakedData>(16);
+        static readonly List<Vector3> scratchVerts = new List<Vector3>(4096);
+        static readonly List<Vector3> scratchNorms = new List<Vector3>(4096);
+        static readonly List<Vector2> scratchUvs = new List<Vector2>(4096);
+        static readonly List<Vector3> scratchSupportVerts = new List<Vector3>(4096);
+
+        static void EnsureScratchLength<T>(ref T[] buf, int required)
+        {
+            if (buf == null || buf.Length < required)
+                buf = new T[Mathf.NextPowerOfTwo(Mathf.Max(256, required))];
+        }
 
         static readonly string[] PropKeywords =
         {
@@ -164,10 +222,48 @@ namespace Fbt.View
 
         public static void DisposeAssets()
         {
-            if (cutMaterial == null) return;
-            if (Application.isPlaying) UnityEngine.Object.Destroy(cutMaterial);
-            else UnityEngine.Object.DestroyImmediate(cutMaterial);
-            cutMaterial = null;
+            if (cutMaterial != null)
+            {
+                if (Application.isPlaying) UnityEngine.Object.Destroy(cutMaterial);
+                else UnityEngine.Object.DestroyImmediate(cutMaterial);
+                cutMaterial = null;
+            }
+            cachedSubMeshTris.Clear();
+            BakedBodySurface.DisposeScratchBakeMesh();
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStaticState()
+        {
+            DisposeAssets();
+            supportDirections = null;
+            sharedSingleCallSurface = null;
+            scratchLeftBuilder = null;
+            scratchRightBuilder = null;
+            scratchPropBuilder = null;
+            cavityRemapScratch = null;
+            scratchBackTris.Clear();
+            scratchDists = null;
+            scratchLeftMap = null;
+            scratchRightMap = null;
+            scratchLTris.Clear();
+            scratchRTris.Clear();
+            scratchLeftSingle.Clear();
+            scratchRightSingle.Clear();
+            scratchPooledSegs.Clear();
+            scratchBakedItems.Clear();
+            scratchVerts.Clear();
+            scratchNorms.Clear();
+            scratchUvs.Clear();
+            scratchSupportVerts.Clear();
+            boundsScratchVerts.Clear();
+            pruneParent = null;
+            pruneCellRoot.Clear();
+            pruneCompTriCount.Clear();
+            pruneCompMin.Clear();
+            pruneCompMax.Clear();
+            pruneDropRoots.Clear();
+            pruneKept.Clear();
         }
 
         static PartClass ClassifyRenderer(Renderer rend)
@@ -183,7 +279,14 @@ namespace Fbt.View
         static bool IsTwoSidedMaterial(Material mat)
         {
             if (mat == null) return false;
-            if (mat.shader != null && mat.shader.name.IndexOf("TwoSided", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (mat.shader != null)
+            {
+                string sName = mat.shader.name;
+                if (sName.IndexOf("TwoSided", StringComparison.OrdinalIgnoreCase) >= 0
+                    || sName.IndexOf("CutCap", StringComparison.OrdinalIgnoreCase) >= 0
+                    || sName.IndexOf("BisectionCut", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
             if (mat.HasProperty("_Cull") && mat.GetFloat("_Cull") < 0.5f) return true;
             return false;
         }
@@ -235,12 +338,16 @@ namespace Fbt.View
                 for (int p = 0; p < parts.Count; p++)
                 {
                     if (bodyOnly && parts[p].IsWeaponOrProp) continue;
-                    var verts = parts[p].Mesh?.vertices;
-                    if (verts == null || verts.Length == 0) continue;
-                    int step = verts.Length > 2000 ? 3 : 1;
-                    for (int i = 0; i < verts.Length; i += step)
+                    var mesh = parts[p].Mesh;
+                    if (mesh == null) continue;
+                    scratchSupportVerts.Clear();
+                    mesh.GetVertices(scratchSupportVerts);
+                    int vCount = scratchSupportVerts.Count;
+                    if (vCount == 0) continue;
+                    int step = vCount > 2000 ? 3 : 1;
+                    for (int i = 0; i < vCount; i += step)
                     {
-                        Vector3 v = verts[i];
+                        Vector3 v = scratchSupportVerts[i];
                         if (bodyOnly && (v.y < -0.06f || v.y > 2.25f || Mathf.Abs(Vector3.Dot(v, cutRight)) > 0.58f)) continue;
                         any = true;
                         for (int d = 0; d < supportDirections.Length; d++)
@@ -274,9 +381,11 @@ namespace Fbt.View
             frame = new CutFrame(groundOrigin, fwd, Vector3.up, right, 0f, 1.7f);
             if (renderers == null || renderers.Length == 0) return false;
 
-            var baked = new Mesh { name = "TempBisectBake" };
+            var baked = BakedBodySurface.GetScratchBakeMesh();
             var cutMat = EnsureCutMaterial();
-            var items = new List<BakedData>(renderers.Length);
+            var items = scratchBakedItems;
+            items.Clear();
+            scratchPooledSegs.Clear();
 
             try
             {
@@ -302,23 +411,30 @@ namespace Fbt.View
                         // Legacy BakeMesh already includes skeleton scale with useScale=false; transform via pos+rot only.
                         // Read UVs and triangles directly from the baked mesh so non-readable sharedMeshes and blendshapes stay valid.
                         smr.BakeMesh(baked, false);
-                        var bv = baked.vertices;
-                        if (bv == null || bv.Length < 3) continue;
-                        var bn = baked.normals;
-                        uvs = baked.uv;
-                        if ((uvs == null || uvs.Length != bv.Length) && smr.sharedMesh.isReadable) uvs = smr.sharedMesh.uv;
-                        int subCount = baked.subMeshCount;
-                        subMeshTris = new int[subCount][];
-                        for (int s = 0; s < subCount; s++) subMeshTris[s] = baked.GetTriangles(s);
-                        bool hasN = bn != null && bn.Length == bv.Length;
+                        scratchVerts.Clear();
+                        baked.GetVertices(scratchVerts);
+                        int vCount = scratchVerts.Count;
+                        if (vCount < 3) continue;
+                        scratchNorms.Clear();
+                        baked.GetNormals(scratchNorms);
+                        scratchUvs.Clear();
+                        baked.GetUVs(0, scratchUvs);
+                        if (scratchUvs.Count != vCount && smr.sharedMesh.isReadable)
+                        {
+                            scratchUvs.Clear();
+                            smr.sharedMesh.GetUVs(0, scratchUvs);
+                        }
+                        uvs = scratchUvs.Count == vCount ? scratchUvs.ToArray() : null;
+                        subMeshTris = GetOrCacheSubMeshTris(smr.sharedMesh, baked);
+                        bool hasN = scratchNorms.Count == vCount;
                         Vector3 p = smr.transform.position;
                         Quaternion q = smr.transform.rotation;
-                        worldVerts = new Vector3[bv.Length];
-                        worldNorms = new Vector3[bv.Length];
-                        for (int i = 0; i < bv.Length; i++)
+                        worldVerts = new Vector3[vCount];
+                        worldNorms = new Vector3[vCount];
+                        for (int i = 0; i < vCount; i++)
                         {
-                            worldVerts[i] = p + q * bv[i];
-                            worldNorms[i] = hasN ? (q * bn[i]).normalized : Vector3.up;
+                            worldVerts[i] = p + q * scratchVerts[i];
+                            worldNorms[i] = hasN ? (q * scratchNorms[i]).normalized : Vector3.up;
                         }
                     }
                     else if (rend is MeshRenderer mr)
@@ -326,25 +442,28 @@ namespace Fbt.View
                         var mf = mr.GetComponent<MeshFilter>();
                         if (mf == null || mf.sharedMesh == null || !mf.sharedMesh.isReadable) continue;
                         var srcMesh = mf.sharedMesh;
-                        var bv = srcMesh.vertices;
-                        if (bv == null || bv.Length < 3) continue;
-                        var bn = srcMesh.normals;
-                        uvs = srcMesh.uv;
-                        int subCount = srcMesh.subMeshCount;
-                        subMeshTris = new int[subCount][];
-                        for (int s = 0; s < subCount; s++) subMeshTris[s] = srcMesh.GetTriangles(s);
-                        bool hasN = bn != null && bn.Length == bv.Length;
+                        scratchVerts.Clear();
+                        srcMesh.GetVertices(scratchVerts);
+                        int vCount = scratchVerts.Count;
+                        if (vCount < 3) continue;
+                        scratchNorms.Clear();
+                        srcMesh.GetNormals(scratchNorms);
+                        scratchUvs.Clear();
+                        srcMesh.GetUVs(0, scratchUvs);
+                        uvs = scratchUvs.Count == vCount ? scratchUvs.ToArray() : null;
+                        subMeshTris = GetOrCacheSubMeshTris(srcMesh, null);
+                        bool hasN = scratchNorms.Count == vCount;
                         var tr = mr.transform;
                         flippedWinding = tr.localToWorldMatrix.determinant < 0f;
                         var normalMat = tr.worldToLocalMatrix.transpose;
-                        worldVerts = new Vector3[bv.Length];
-                        worldNorms = new Vector3[bv.Length];
-                        for (int i = 0; i < bv.Length; i++)
+                        worldVerts = new Vector3[vCount];
+                        worldNorms = new Vector3[vCount];
+                        for (int i = 0; i < vCount; i++)
                         {
-                            worldVerts[i] = tr.TransformPoint(bv[i]);
+                            worldVerts[i] = tr.TransformPoint(scratchVerts[i]);
                             if (hasN)
                             {
-                                Vector3 wn = normalMat.MultiplyVector(bn[i]);
+                                Vector3 wn = normalMat.MultiplyVector(scratchNorms[i]);
                                 worldNorms[i] = wn.sqrMagnitude > 1e-10f ? wn.normalized : Vector3.up;
                             }
                             else worldNorms[i] = Vector3.up;
@@ -373,7 +492,7 @@ namespace Fbt.View
 
                     items.Add(new BakedData
                     {
-                        Rend = rend,
+                        Name = rend.name,
                         SourceMaterials = srcMats,
                         SubMeshTris = subMeshTris,
                         Class = partClass,
@@ -431,16 +550,16 @@ namespace Fbt.View
                 origin.y = groundY;
                 frame = new CutFrame(origin, fwd, cutUp, cutRight, Mathf.Max(0f, minH), Mathf.Max(0.9f, maxH));
 
-                var pooledSolidSegs = new List<(Vector3 a, Vector3 b)>(256);
                 for (int idx = 0; idx < items.Count; idx++)
-                    ClipRendererItem(items[idx], origin, cutRight, cutMat, pooledSolidSegs, leftParts, rightParts);
+                    ClipRendererItem(items[idx], origin, cutRight, cutMat, scratchPooledSegs, leftParts, rightParts);
 
-                if (pooledSolidSegs.Count >= 3 && cutMat != null)
-                    BuildPooledCaps(pooledSolidSegs, fwd, cutUp, cutRight, cutMat, leftParts, rightParts);
+                if (scratchPooledSegs.Count >= 3 && cutMat != null)
+                    BuildPooledCaps(scratchPooledSegs, fwd, cutUp, cutRight, cutMat, leftParts, rightParts);
             }
             finally
             {
-                UnityEngine.Object.DestroyImmediate(baked);
+                items.Clear();
+                scratchPooledSegs.Clear();
             }
 
             return leftParts.Count > 0 || rightParts.Count > 0;
@@ -454,16 +573,20 @@ namespace Fbt.View
             List<(Vector3 a, Vector3 b)> pooledSolidSegs,
             List<BisectPart> leftParts,
             List<BisectPart> rightParts,
-            bool pruneLowFootChips = true)
+            bool pruneLowFootChips = true,
+            bool pruneFloatingIslands = true,
+            bool emitCavityBacking = true)
         {
             var worldVerts = it.WorldVerts;
             var worldNorms = it.WorldNorms;
             var uvs = it.Uvs;
-            bool hasUvs = uvs != null && uvs.Length == worldVerts.Length;
+            int vCount = worldVerts.Length;
+            bool hasUvs = uvs != null && uvs.Length == vCount;
 
-            var dists = new float[worldVerts.Length];
+            EnsureScratchLength(ref scratchDists, vCount);
+            var dists = scratchDists;
             float signedSum = 0f;
-            for (int i = 0; i < worldVerts.Length; i++)
+            for (int i = 0; i < vCount; i++)
             {
                 float d = Vector3.Dot(worldVerts[i] - origin, cutRight);
                 dists[i] = d;
@@ -474,10 +597,11 @@ namespace Fbt.View
             if (it.Class == PartClass.WholeProp)
             {
                 bool toRight = signedSum >= 0f;
-                var b = new HalfBuilder();
+                var b = scratchPropBuilder ??= new HalfBuilder();
+                b.Reset(vCount);
                 var srcMats = it.SourceMaterials;
                 int subCount = it.SubMeshTris != null ? it.SubMeshTris.Length : 0;
-                for (int i = 0; i < worldVerts.Length; i++)
+                for (int i = 0; i < vCount; i++)
                     b.AddVert(worldVerts[i] - origin, worldNorms[i], hasUvs ? uvs[i] : Vector2.zero);
                 for (int s = 0; s < subCount; s++)
                 {
@@ -485,14 +609,25 @@ namespace Fbt.View
                     if (tris == null || tris.Length < 3) continue;
                     if (it.FlippedWinding)
                     {
+                        var flipped = new int[tris.Length];
                         for (int t = 0; t + 2 < tris.Length; t += 3)
-                            (tris[t + 1], tris[t + 2]) = (tris[t + 2], tris[t + 1]);
+                        {
+                            flipped[t] = tris[t];
+                            flipped[t + 1] = tris[t + 2];
+                            flipped[t + 2] = tris[t + 1];
+                        }
+                        b.SubTris.Add(flipped);
                     }
-                    b.SubTris.Add(tris);
+                    else
+                    {
+                        b.SubTris.Add(tris);
+                    }
                     b.SubMats.Add(srcMats != null && s < srcMats.Length ? srcMats[s] : null);
                     b.TotalTris += tris.Length;
                 }
-                var propMesh = b.Build($"BisectProp_{it.Rend.name}", out var propMats);
+                var propMesh = b.Build($"BisectProp_{it.Name}", out var propMats);
+                b.SubTris.Clear();
+                b.SubMats.Clear();
                 if (propMesh != null)
                 {
                     var part = new BisectPart(propMesh, propMats, isWeaponOrProp: true, usesCutMaterial: false);
@@ -502,14 +637,21 @@ namespace Fbt.View
                 return;
             }
 
-            var leftB = new HalfBuilder();
-            var rightB = new HalfBuilder();
-            var leftMap = new int[worldVerts.Length];
-            var rightMap = new int[worldVerts.Length];
-            for (int i = 0; i < worldVerts.Length; i++) leftMap[i] = rightMap[i] = -1;
+            var leftB = scratchLeftBuilder ??= new HalfBuilder();
+            var rightB = scratchRightBuilder ??= new HalfBuilder();
+            leftB.Reset(vCount);
+            rightB.Reset(vCount);
 
-            List<int> leftSingleSidedTris = null;
-            List<int> rightSingleSidedTris = null;
+            EnsureScratchLength(ref scratchLeftMap, vCount);
+            EnsureScratchLength(ref scratchRightMap, vCount);
+            var leftMap = scratchLeftMap;
+            var rightMap = scratchRightMap;
+            for (int i = 0; i < vCount; i++) leftMap[i] = rightMap[i] = -1;
+
+            var leftSingleSidedTris = scratchLeftSingle;
+            var rightSingleSidedTris = scratchRightSingle;
+            leftSingleSidedTris.Clear();
+            rightSingleSidedTris.Clear();
             bool hadCut = false;
             bool emitCaps = it.Class == PartClass.SolidBody;
             var srcMaterials = it.SourceMaterials;
@@ -524,14 +666,17 @@ namespace Fbt.View
                 return m;
             }
 
+            var lTris = scratchLTris;
+            var rTris = scratchRTris;
+
             for (int s = 0; s < subMeshCount; s++)
             {
                 var tris = it.SubMeshTris[s];
                 if (tris == null || tris.Length < 3) continue;
-                var lTris = new List<int>(tris.Length / 2);
-                var rTris = new List<int>(tris.Length / 2);
+                lTris.Clear();
+                rTris.Clear();
                 var mat = srcMaterials != null && s < srcMaterials.Length ? srcMaterials[s] : null;
-                bool needsCavity = it.Class == PartClass.SolidBody && !IsTwoSidedMaterial(mat);
+                bool needsCavity = emitCavityBacking && it.Class == PartClass.SolidBody && mat != cutMat && !IsTwoSidedMaterial(mat);
 
                 for (int t = 0; t + 2 < tris.Length; t += 3)
                 {
@@ -615,43 +760,49 @@ namespace Fbt.View
                     leftB.SubTris.Add(lTris.ToArray());
                     leftB.SubMats.Add(mat);
                     leftB.TotalTris += lTris.Count;
-                    if (needsCavity) { leftSingleSidedTris ??= new List<int>(lTris.Count); leftSingleSidedTris.AddRange(lTris); }
+                    if (needsCavity) leftSingleSidedTris.AddRange(lTris);
                 }
                 if (rTris.Count > 0)
                 {
                     rightB.SubTris.Add(rTris.ToArray());
                     rightB.SubMats.Add(mat);
                     rightB.TotalTris += rTris.Count;
-                    if (needsCavity) { rightSingleSidedTris ??= new List<int>(rTris.Count); rightSingleSidedTris.AddRange(rTris); }
+                    if (needsCavity) rightSingleSidedTris.AddRange(rTris);
                 }
             }
 
             // Prune tiny detached floating slivers (e.g. stray boot heels, fingertips, hem chips) before cavity/build.
-            if (hadCut)
+            if (hadCut && pruneFloatingIslands)
             {
-                PruneTinyFloatingIslands(leftB, ref leftSingleSidedTris, pruneLowFootChips);
-                PruneTinyFloatingIslands(rightB, ref rightSingleSidedTris, pruneLowFootChips);
+                PruneTinyFloatingIslands(leftB, leftSingleSidedTris, pruneLowFootChips);
+                PruneTinyFloatingIslands(rightB, rightSingleSidedTris, pruneLowFootChips);
             }
 
-            // Dark shadow cavity backing ONLY for cut single-sided body renderers (never two-sided coats/hair/weapons!).
+            // Dark shadow cavity backing ONLY for cut single-sided body renderers (never two-sided coats/hair/weapons/caps!).
             bool leftHasCut = false, rightHasCut = false;
-            if (hadCut && cutMat != null)
+            if (cutMat != null)
             {
-                if (leftSingleSidedTris != null && leftSingleSidedTris.Count >= 3)
+                for (int s = 0; s < leftB.SubMats.Count; s++)
+                    if (leftB.SubMats[s] == cutMat) { leftHasCut = true; break; }
+                for (int s = 0; s < rightB.SubMats.Count; s++)
+                    if (rightB.SubMats[s] == cutMat) { rightHasCut = true; break; }
+                if (hadCut && emitCavityBacking)
                 {
-                    leftB.AppendDarkCavityBacking(leftSingleSidedTris, cutMat);
-                    leftHasCut = true;
-                }
-                if (rightSingleSidedTris != null && rightSingleSidedTris.Count >= 3)
-                {
-                    rightB.AppendDarkCavityBacking(rightSingleSidedTris, cutMat);
-                    rightHasCut = true;
+                    if (leftSingleSidedTris.Count >= 3 && leftB.AppendDarkCavityBacking(leftSingleSidedTris, cutMat))
+                        leftHasCut = true;
+                    if (rightSingleSidedTris.Count >= 3 && rightB.AppendDarkCavityBacking(rightSingleSidedTris, cutMat))
+                        rightHasCut = true;
                 }
             }
 
-            var lMesh = leftB.Build($"BisectL_{it.Rend.name}", out var lMats);
+            var lMesh = leftB.Build($"BisectL_{it.Name}", out var lMats);
+            var rMesh = rightB.Build($"BisectR_{it.Name}", out var rMats);
+            leftB.SubTris.Clear();
+            leftB.SubMats.Clear();
+            rightB.SubTris.Clear();
+            rightB.SubMats.Clear();
+
             if (lMesh != null) leftParts.Add(new BisectPart(lMesh, lMats, isWeaponOrProp: false, usesCutMaterial: leftHasCut));
-            var rMesh = rightB.Build($"BisectR_{it.Rend.name}", out var rMats);
             if (rMesh != null) rightParts.Add(new BisectPart(rMesh, rMats, isWeaponOrProp: false, usesCutMaterial: rightHasCut));
         }
     }

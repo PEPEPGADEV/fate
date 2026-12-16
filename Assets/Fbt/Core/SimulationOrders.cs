@@ -176,7 +176,7 @@ namespace Fbt.Core
                         && !unit.IsDisarmed
                         && GetUnit(order.TargetUnitId) is Unit attackTarget
                         && IsValidAttackTarget(unit, attackTarget))
-                        return IssueAttackTarget(unit, attackTarget, allowCancel);
+                        return IssueAttackTarget(unit, attackTarget, allowCancel, fromAttackCommand: order.IsExplicitAttackCommand);
                     return IssueAttackMove(unit, order.Point, allowCancel);
                 case OrderKind.Cast:
                     if (IsBenchedInDuel(unit)) return false;
@@ -905,7 +905,7 @@ namespace Fbt.Core
                 return true;
             if (!Rounds.InBuyPhase && unit.Kind == UnitKind.Hero && CanAct(unit)
                 && FindAttackMoveTarget(unit, point) is Unit target)
-                return IssueAttackTarget(unit, target, allowCancel);
+                return IssueAttackTarget(unit, target, allowCancel, fromAttackCommand: true);
             return IssueMove(unit, point, allowCancel);
         }
 
@@ -1308,10 +1308,16 @@ namespace Fbt.Core
 
         readonly List<Vector2> scratchFollowPath = new List<Vector2>(16);
 
-        internal bool TryStartAbilityShadow(Unit unit, Unit target)
+        internal bool TryStartAbilityShadow(Unit unit, Unit target, bool fromAttackCommand = false)
         {
             for (int i = 0; i < unit.abilities.Count; i++)
-                if (unit.abilities[i] is IAttackUnitShadowAbility shadow && shadow.TryStartAttackUnitShadow(this, unit, target)) return true;
+                if (unit.abilities[i] is IAttackUnitShadowAbility shadow
+                    && (!shadow.RequiresExplicitAttackCommand || fromAttackCommand))
+                {
+                    using (BeginAbilityDamageScope(unit, i))
+                        if (shadow.TryStartAttackUnitShadow(this, unit, target))
+                            return true;
+                }
             return false;
         }
 

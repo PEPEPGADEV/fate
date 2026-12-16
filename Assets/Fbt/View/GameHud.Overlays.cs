@@ -658,7 +658,7 @@ namespace Fbt.View
                     continue;
 
                 if (unit.IsTargetable || unit.Kind == UnitKind.Ward)
-                    ProjectClippedCircle(cam, unit.Position, 24f, 24, sameTeam ? allyHullColor : enemyHullColor, 2.0f);
+                    ProjectClippedCircle(cam, unit.Position, unit.HullRadius, 24, sameTeam ? allyHullColor : enemyHullColor, 2.0f);
 
                 if (unit.Dash is DashState dash)
                 {

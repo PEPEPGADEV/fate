@@ -37,7 +37,7 @@ namespace Fbt.Core
         public const int RicochetFlash = 11;
 
         // Red talents (12..13, mutually exclusive)
-        /// <summary>Red 1: gains charge on taking damage; taking damage at or reaching max charge (30 s CD) applies a strong debuff dispel on Zenitsu and spawns 6 non-overlapping Combo-style lightnings around himself.</summary>
+        /// <summary>Red 1: gains charge on taking damage and strong-dispels + spawns 6 lightnings at max charge (30 s CD); regular abilities and D marks store damage on enemy heroes instead of dealing it immediately (3 s pause, then −5%/s decay), and attacking a stacked enemy within 1400 u teleports to them with a lightning strike dealing all stored damage (20 s CD).</summary>
         public const int ThunderRetaliation = 12;
         /// <summary>Red 2: starts every round at max charge (10/12), adds +0.1 passive charge/s (0.2/s total with ZenitsuD base), strikes mark-bursted enemies with F-style lightning (3% enemy max HP damage, +1 charge, -5 s beacon CD), and spawns a Zenitsu-only clickable 300 u teleport circle within 1000 u every 20 s (10 s life; attack-move clicking within 1000 u teleports with lightning, +1 charge, -1.5 s non-combo CDs).</summary>
         public const int EndlessThunder = 13;
@@ -69,6 +69,11 @@ namespace Fbt.Core
         public const float RetaliationRingRadius = 360f;
         public const float RetaliationCooldown = 30f;
         public const float RetaliationStunDuration = 0f;
+        public const float RetaliationExecuteCooldown = 20f;
+        public const float RetaliationExecuteRange = 1400f;
+        public const float RetaliationStackDecayDelay = 3f;
+        public const float RetaliationStackDecayPctPerSec = 0.05f;
+        public const float RetaliationTeleportOffset = 120f;
         public const float PassiveChargePerSecond = 0.1f;
         public const float EndlessMarkLightningStun = 0f;
         public const float EndlessMarkLightningMaxHpPct = 0.03f;
@@ -186,7 +191,16 @@ namespace Fbt.Core
             if (d.StoredCharge > maxCharge)
                 d.StoredCharge = maxCharge;
             if (!HasThunderRetaliation(hero))
+            {
                 d.ClearRetaliationCooldown();
+                for (int i = 0; i < sim.Units.Count; i++)
+                {
+                    var u = sim.Units[i];
+                    for (int m = u.modifiers.Count - 1; m >= 0; m--)
+                        if (u.modifiers[m] is ZenitsuStoredDamageModifier stored && stored.Caster == hero)
+                            u.modifiers.RemoveAt(m);
+                }
+            }
             if (!HasEndlessThunder(hero))
                 d.ClearBeaconState();
             else if (unlockedNodeIndex == EndlessThunder)

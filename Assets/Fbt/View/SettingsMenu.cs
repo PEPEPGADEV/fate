@@ -30,7 +30,7 @@ namespace Fbt.View
             new TabSpec { Id = "firstperson", ButtonName = "tab-firstperson", Title = "От 1-го лица", Description = "ходьба, стрельба, прицел" },
             new TabSpec { Id = "camera", ButtonName = "tab-camera", Title = "Камера", Description = "высота, свободная камера, тряска" },
             new TabSpec { Id = "selection", ButtonName = "tab-selection", Title = "Выделение и курсор", Description = "подсветка, круги, полоски" },
-            new TabSpec { Id = "graphics", ButtonName = "tab-graphics", Title = "Графика", Description = "окно, масштаб, сглаживание, тени" },
+            new TabSpec { Id = "graphics", ButtonName = "tab-graphics", Title = "Графика", Description = "пресеты, окно, тени, свет" },
             new TabSpec { Id = "sound", ButtonName = "tab-sound", Title = "Звук", Description = "громкость, клики, фон" },
             new TabSpec { Id = "music", ButtonName = "tab-music", Title = "Музыка", Description = "плейлисты, свои треки, громкость" },
             new TabSpec { Id = "interface", ButtonName = "tab-interface", Title = "Интерфейс", Description = "стиль, масштаб, подсказки, FPS" },
@@ -49,9 +49,11 @@ namespace Fbt.View
             FullScreenMode.Windowed,
         };
         static readonly List<string> DisplayModeLabels = new List<string> { "Полноэкранный", "Без рамки", "Оконный" };
+        static readonly List<string> GraphicsPresetLabels = new List<string> { "Низкий", "Средний", "Высокий", "Свой" };
         static readonly List<string> TextureQualityLabels = new List<string> { "Высокое", "Среднее", "Низкое" };
         static readonly List<string> AntiAliasingLabels = new List<string> { "Выкл", "FXAA", "SMAA", "MSAA 2×", "MSAA 4×", "MSAA 8×" };
         static readonly List<string> ShadowQualityLabels = new List<string> { "Выключены", "Низкие", "Высокие" };
+        static readonly List<string> VfxLightingLabels = new List<string> { "Выкл", "Низкое (6)", "Среднее (12)", "Высокое (24)" };
 
         static readonly ActionBinding[] ActionOrder =
         {
@@ -474,7 +476,7 @@ namespace Fbt.View
             content.Add(card);
         }
 
-        void AddChoiceRow(string label, string hint, List<string> choices, int selectedIndex, Action<int> onSelect)
+        DropdownField AddChoiceRow(string label, string hint, List<string> choices, int selectedIndex, Action<int> onSelect)
         {
             var card = CreateCardWithTexts(label, hint);
             var dd = new DropdownField(choices, Mathf.Clamp(selectedIndex, 0, Mathf.Max(0, choices.Count - 1)));
@@ -489,6 +491,7 @@ namespace Fbt.View
             });
             card.Add(dd);
             content.Add(card);
+            return dd;
         }
 
         static VisualElement CreateCardWithTexts(string titleText, string hintText)

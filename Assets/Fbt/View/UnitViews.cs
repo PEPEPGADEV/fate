@@ -191,6 +191,10 @@ namespace Fbt.View
         bool nextNonPassiveComboMusicActive;
         internal bool IsOtherComboMusicActive => otherNonPassiveComboMusicActive;
         float frameInterpT;
+        bool frameIsLocalHost;
+        // Signed sub-tick offset (in ticks) of the drawn frame relative to World.Tick:
+        // local host blends [t - 1..0] toward the latest tick; remote client advances [0..TicksPastWorld] past World.Tick.
+        float FrameSubTickDelta => frameIsLocalHost ? (Mathf.Clamp01(frameInterpT) - 1f) : frameInterpT;
 
         internal struct DisorientCameraState
         {
@@ -632,6 +636,7 @@ namespace Fbt.View
                 : (net.Network != null && net.Network.TimeManager != null ? (float)net.Network.TimeManager.GetTickPercentAsDouble() : 0f);
             float interpT = localHost ? t : remote.TicksPastWorld;
             frameInterpT = interpT;
+            frameIsLocalHost = localHost;
             SyncProjectilePoseTracks(world, world, client.OwnUnitId);
             ViewClock.GlobalTimeScale = world.GlobalTimeScale;
             ViewClock.StepMapShaderClock(frameDt, ViewClock.GlobalTimeScale, VfxPlayer.Paused);

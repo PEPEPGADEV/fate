@@ -55,8 +55,10 @@ namespace Fbt.Core
             new Order(OrderKind.Move, default, jump ? 4 : 3, -1, yawRad);
         internal bool IsStandFacing => Kind == OrderKind.Move && (AbilityIndex == 3 || AbilityIndex == 4);
         internal bool RequestsJump => Kind == OrderKind.Move && (AbilityIndex == 2 || AbilityIndex == 4);
+        internal bool IsExplicitAttackCommand => Kind == OrderKind.AttackMove && (TargetUnitId < 0 || AbilityIndex == 1);
         public static Order AttackMove(Vector2 point) => new Order(OrderKind.AttackMove, point, -1);
-        public static Order AttackUnit(int unitId, Vector2 point) => new Order(OrderKind.AttackMove, point, -1, unitId);
+        public static Order AttackUnit(int unitId, Vector2 point, bool fromAttackCommand = false) =>
+            new Order(OrderKind.AttackMove, point, fromAttackCommand ? 1 : -1, unitId);
         public static Order Cast(int abilityIndex, Vector2 point) => new Order(OrderKind.Cast, point, abilityIndex);
         public static Order CastOn(int abilityIndex, int unitId, Vector2 point) => new Order(OrderKind.Cast, point, abilityIndex, unitId);
         public static Order CastLine(int abilityIndex, Vector2 point, float angle) => new Order(OrderKind.Cast, point, abilityIndex, -1, angle);

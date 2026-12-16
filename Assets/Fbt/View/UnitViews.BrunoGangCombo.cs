@@ -1092,6 +1092,7 @@ namespace Fbt.View
         }
 
         const int MaxPooledGangActorsPerMember = 2;
+        internal const int BrunoGangMemberCount = 3;
         static readonly string[] BrunoGangActorNames = { "Passione_Mista", "Passione_Narancia", "Passione_Abbacchio" };
         static readonly List<BrunoGangActor>[] s_brunoGangPool =
         {
@@ -1099,12 +1100,10 @@ namespace Fbt.View
             new List<BrunoGangActor>(MaxPooledGangActorsPerMember),
             new List<BrunoGangActor>(MaxPooledGangActorsPerMember),
         };
-        static bool s_brunoGangPrewarmed;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetBrunoGangPoolStatics()
         {
-            s_brunoGangPrewarmed = false;
             for (int i = 0; i < s_brunoGangPool.Length; i++)
                 s_brunoGangPool[i].Clear();
         }
@@ -1153,39 +1152,41 @@ namespace Fbt.View
             }
         }
 
+        internal bool PrewarmBrunoGangMember(int memberIndex)
+        {
+            if ((uint)memberIndex >= (uint)s_brunoGangPool.Length) return false;
+            var pool = s_brunoGangPool[memberIndex];
+            for (int j = pool.Count - 1; j >= 0; j--)
+            {
+                if (pool[j] == null || pool[j].Root == null)
+                {
+                    pool[j]?.DestroyActor();
+                    pool.RemoveAt(j);
+                }
+            }
+            if (pool.Count > 0)
+            {
+                pool[0].WarmMaterials();
+                return false;
+            }
+            var prefab = ResolveGangPrefab(memberIndex);
+            if (prefab == null) return false;
+            var actor = BrunoGangActor.Spawn(prefab, BrunoGangActorNames[memberIndex], transform);
+            if (actor == null) return false;
+            actor.WarmMaterials();
+            actor.DeactivateForPool();
+            pool.Add(actor);
+            return true;
+        }
+
         internal void PrewarmBrunoGangCombo()
         {
-            if (s_brunoGangPrewarmed) return;
-            s_brunoGangPrewarmed = true;
-            for (int i = 0; i < s_brunoGangPool.Length; i++)
-            {
-                var pool = s_brunoGangPool[i];
-                for (int j = pool.Count - 1; j >= 0; j--)
-                {
-                    if (pool[j] == null || pool[j].Root == null)
-                    {
-                        pool[j]?.DestroyActor();
-                        pool.RemoveAt(j);
-                    }
-                }
-                if (pool.Count > 0)
-                {
-                    pool[0].WarmMaterials();
-                    continue;
-                }
-                var prefab = ResolveGangPrefab(i);
-                if (prefab == null) continue;
-                var actor = BrunoGangActor.Spawn(prefab, BrunoGangActorNames[i], transform);
-                if (actor == null) continue;
-                actor.WarmMaterials();
-                actor.DeactivateForPool();
-                pool.Add(actor);
-            }
+            for (int i = 0; i < BrunoGangMemberCount; i++)
+                PrewarmBrunoGangMember(i);
         }
 
         static void DisposeSharedBrunoGangPool()
         {
-            s_brunoGangPrewarmed = false;
             for (int i = 0; i < s_brunoGangPool.Length; i++)
             {
                 var pool = s_brunoGangPool[i];

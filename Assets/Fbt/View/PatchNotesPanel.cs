@@ -107,12 +107,12 @@ namespace Fbt.View
         // While false, gameplay/balance changes update BuildLatestVersion() in place without bumping the version.
         // When true, the next gameplay/balance change must archive BuildLatestVersion() into
         // PatchNotesPanel.Archive.cs, start the next patch (+0.0.1) in BuildLatestVersion(), and reset this to false.
-        internal const bool LatestPatchReleased = true;
+        internal const bool LatestPatchReleased = false;
 
         static PatchVersion BuildLatestVersion() => new PatchVersion(
-                "0.6.11",
-                "2026-12-16",
-                "Баланс Стальной Биты, ивента «Дуэль» и сброса печатей Мастера в лавке",
+                "0.6.12",
+                "2026-12-17",
+                "Красный талант Зеницу, правки баланса Стальной Биты, Икки Куроганэ, Билли Кида, Хэя и Кирицугу",
                 new[]
                 {
                     new PatchGroup(
@@ -124,98 +124,105 @@ namespace Fbt.View
                         new[]
                         {
                             new PatchChange(
-                                PatchChangeKind.Nerf,
-                                "Боевой Дух (D): максимальный бонус к скорости передвижения снижен с +95 до +32 (с «Несломленным духом» — со +118,75 до +40), потолок скорости подготовки и анимаций снижен с +30% до +15% (с «Несломленным духом» — с +35% до +20%).",
+                                PatchChangeKind.Buff,
+                                "Боевой Дух (D): максимальный бонус к скорости передвижения увеличен с +32 до +56 (с красным талантом «Несломленный дух» — с +40 до +70).",
                                 "Hud/metal_bat_d"),
                             new PatchChange(
-                                PatchChangeKind.Nerf,
-                                "Дикий Торнадо (F): бонус к скорости передвижения снижен с +25% до +10%; дополнительный бонус от жёлтого таланта «Ураганный торнадо» снижен с +20% до +7,5% (итого +17,5% вместо +45%).",
-                                "Hud/metal_bat_f"),
-                            new PatchChange(
-                                PatchChangeKind.Nerf,
-                                "Белый талант «Сила духа»: ускорение после отбивания снижено с +15% до +7,5%.",
-                                "Hud/metal_bat_d"),
-                            new PatchChange(
-                                PatchChangeKind.Nerf,
-                                "Хоум-ран (Q) и Наскок (E): убрано оглушение при прямом попадании (Q: 0,2 с → 0 с; E: 0,25 с → 0 с; боулинг и «Тяжёлый мяч» сохраняют оглушение).",
-                                "Hud/metal_bat_q"),
-                            new PatchChange(
-                                PatchChangeKind.Nerf,
-                                "Тяжёлый мяч (активный D): подбрасывание в воздух больше не оглушает цель (заменено на обездвиживание без оглушения, снимается обычным развеиванием).",
-                                "Hud/metal_bat_d2"),
-                            new PatchChange(
-                                PatchChangeKind.Nerf,
-                                "Запущенные объекты (D / W / E / R): убрано оглушение при попадании объектом (0,3–0,7 с → 0 с), а также со всплеска машин (0,4 с → 0 с) и шрапнели таланта «Городской арсенал» (0,35 с → 0 с).",
-                                "Hud/metal_bat_w"),
-                            new PatchChange(
-                                PatchChangeKind.Nerf,
-                                "Дальность отбрасывания снижена по всему набору (~30–35%): Q 400 → 280 («Закалённая бита» +100 → +70; «Тяжёлый мяч» 960 → 680), E 480 → 320, F 450 → 300, R 460 → 310, запущенные объекты 320–500 → 200–320, боулинг-толчок 280 → 200, T «НЕ УПАЛ» 320 → 220, T «ЛОВЛЮ!» 300/620 → 210/420, финал G 550 → 380.",
-                                "Hud/metal_bat_q"),
-                            new PatchChange(
-                                PatchChangeKind.Nerf,
-                                "Перезарядки увеличены: Q — 4,5 → 7 с (5,5 с с «Техничностью»); остальные способности кроме комбо G на +25%: заряд W 6 → 7,5 с, E 9 → 11,25 с, F 20 → 25 с, R 20 → 25 с, активный D «Тяжёлый мяч» 12 → 15 с, T «НЕ УПАЛ» 20 → 25 с, T «ЛОВЛЮ!» 15 → 18,75 с.",
-                                "Hud/metal_bat_r"),
-                            new PatchChange(
-                                PatchChangeKind.Nerf,
-                                "Красный талант «Несломленный дух»: пассивное лечение при <50% HP ослаблено в 2 раза — скорость 0,9–2,5% → 0,45–1,25% макс. HP/с, предел за раунд 25% + 0,04%/Дух (макс. 50%) → 12,5% + 0,02%/Дух (макс. 25%); с замаха T «НЕ УПАЛ» убран иммунитет к оглушениям.",
-                                "Hud/metal_bat_t"),
+                                PatchChangeKind.Buff,
+                                "Красный талант «Техничность»: прямое попадание любым запущенным объектом (Q / E / R / G) теперь оглушает врага на 0,4 с (без оглушения со всплеска машин и шрапнели «Городского арсенала»).",
+                                "Hud/metal_bat_e2"),
                         },
                         affectedLoadouts: new[] { Loadouts.MetalBat }),
                     new PatchGroup(
-                        "Ивент «Дуэль» (8 и 16 раунд)",
-                        "ИВЕНТ",
-                        "cat-system",
-                        "Hud/duel_big_bob",
-                        isPortrait: false,
+                        "Икки Куроганэ",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/ikki_portrait",
+                        isPortrait: true,
                         new[]
                         {
                             new PatchChange(
                                 PatchChangeKind.Adjust,
-                                "Время фазы выбора дуэлянта и закупки увеличено с 30 до 45 с.",
-                                "Hud/grail_replenishment"),
+                                "Шура (F): бонус к Ловкости снижен с +30 до +15, базовая скорость передвижения 600 → 625 (с «Поступью Шуры» 665, с «Пылающей Шурой» старт 550, с «Итто Расэцу» 700). Замедления скорости передвижения теперь действуют на Икки под обычной и «Пылающей Шурой» (невосприимчивость к замедлениям сохранена только у «Итто Расэцу»).",
+                                "Hud/ikki_f"),
                             new PatchChange(
                                 PatchChangeKind.Nerf,
-                                "Большой Боб: цикл прыжков и перемещения замедлен в 2 раза (полный цикл прыжка 2,2 → 4,4 с).",
-                                "Hud/duel_big_bob",
-                                affectedItems: new[] { ItemId.DuelBigBob }),
+                                "Последний рывок (F2): множитель чистого урона от Ловкости снижен с 6,5 до 2,5 × ЛОВ (бонус +22,75% от недостающего HP без изменений).",
+                                "Hud/ikki_f2"),
                             new PatchChange(
-                                PatchChangeKind.Nerf,
-                                "Кабачковый дождь: количество падающих кабачков снижено в 3 раза (интервал спавна 0,12 → 0,36 с).",
-                                "Hud/duel_squash_rain",
-                                affectedItems: new[] { ItemId.DuelSquashRain }),
-                        }),
-                    new PatchGroup(
-                        "Мастера и Командные Печати",
-                        "МАСТЕРА",
-                        "cat-master",
-                        "Hud/master_resonator",
-                        isPortrait: false,
-                        new[]
-                        {
+                                PatchChangeKind.Adjust,
+                                "Итто Шура (G): перезарядка увеличена с 400 до 500 с; во время 5-секундной подготовки вихрь теперь также отталкивает вражеские (не-комбо) снаряды в радиусе 500.",
+                                "Hud/ikki_g"),
                             new PatchChange(
-                                PatchChangeKind.Nerf,
-                                "Сброс КД печатей в лавке базы (5 000 з.): теперь обновляет перезарядку только базовых Командных Печатей (Q / W / E / D) и не сбрасывает уникальные способности Мастера (F / R).",
-                                "Hud/master_resonator"),
+                                PatchChangeKind.Adjust,
+                                "Красный талант 1 («Вечная Шура» → «Пылающая Шура»): больше не пассивен — F нужно активировать вручную, после чего Шура действует постоянно до смерти или конца раунда (базовая скорость 550 вместо 625). Каждую секунду накапливает стак выжигания (+0,1% макс. HP/с за стак, смертельно), но в противовес «Итто Расэцу» усиливает Икки за каждую секунду горения (+0,5 ко всем статам, +3 скорости и +0,2% скорости рывков/с, −0,05 с подготовки каждые 10 с кроме G и мгновенных), все способности получают доп. урон +10% от недостающего HP Икки, а G больше не запрещает лечение.",
+                                "Hud/ikki_f"),
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Красный талант 2 («Итто Расэцу»): больше не применяется автоматически в начале раунда — F активируется вручную и действует постоянно до смерти или конца раунда; стартовый бонус ко всем характеристикам повышен с +21 до +30, убраны доп. +1 LVL и потеря HP/с, срез всех статов увеличен с −0,5 до −1/с, а активация G (предел 65%) теперь также снимает половину накопленных стаков «Истощения Шуры».",
+                                "Hud/ikki_f"),
                         },
-                        affectedLoadouts: new[] { Loadouts.Kiritsugu, Loadouts.Rin, Loadouts.Ilyasviel, Loadouts.Len, Loadouts.Shiro }),
+                        affectedLoadouts: new[] { Loadouts.Ikki }),
                     new PatchGroup(
-                        "Зона захвата и Страшилка",
-                        "СИСТЕМА",
-                        "cat-system",
-                        "Hud/item_strashilka",
-                        isPortrait: false,
+                        "Билли Кид",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/billy_portrait",
+                        isPortrait: true,
                         new[]
                         {
                             new PatchChange(
-                                PatchChangeKind.Adjust,
-                                "Зона захвата в обычных раундах: базовый радиус увеличен с 1200 до 1400 (для 1×1 и 2×2); начиная с 3×3 радиус дополнительно растёт на +15% за каждого игрока сверх 2 в команде (3×3: +15% = 1610, 4×4: +30% = 1820, 5×5: +45% = 2030).",
-                                "Hud/grail_replenishment"),
+                                PatchChangeKind.Nerf,
+                                "Боевой хитбокс героя увеличен (радиус тела 24 → 40).",
+                                "Hud/billy_portrait"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Billy }),
+                    new PatchGroup(
+                        "Хэй",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/hei_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Сеть кинжалов (A + ЛКМ): замедление передвижения и рывков от кинжалов и проводов снижено с 72% до 45%.",
+                                "Hud/hei_d"),
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Прикосновение Контрактора (T): перезарядка снижена с 40 до 30 с.",
+                                "Hud/hei_t"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Hei }),
+                    new PatchGroup(
+                        "Зеницу Агацума",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/zenitsu_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
                             new PatchChange(
                                 PatchChangeKind.New,
-                                "Страшилка: добавлено отображение зарядки установленного сундука — шкала и текущее время оглушения (0,5–4,5 с) над сундуком, а также заполняющееся кольцо на земле.",
-                                "Hud/item_strashilka",
-                                affectedItems: new[] { ItemId.Strashilka, ItemId.MegaStrashilkaSquash }),
-                        }),
+                                "Красный талант 1 («Громовой отпор»): обычные способности и метки D теперь накапливают урон на вражеских героях вместо мгновенного нанесения (пауза 3 с, затем спад −5%/с; комбо G и предметы бьют сразу). По команде атаки (A) по видимому врагу в радиусе 1400 (КД 20 с) Зеницу телепортируется к цели с ударом молнии и наносит весь накопленный урон разом.",
+                                "Hud/zenitsu_d"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Zenitsu }),
+                    new PatchGroup(
+                        "Эмия Кирицугу",
+                        "МАСТЕР",
+                        "cat-master",
+                        "Hud/kiritsugu_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Подготовка Кирицугу: герой с Кирицугу теперь получает +3 000 золота за убийство вражеского Слуги.",
+                                "Hud/kiritsugu_passive"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Kiritsugu }),
                 });
 
         static readonly Dictionary<string, Texture2D> IconCache = new Dictionary<string, Texture2D>(48);

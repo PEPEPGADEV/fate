@@ -18,7 +18,16 @@ namespace Fbt.View
             AfterimagePoolSlot = 5,
             BrunoDetachedArm = 6,
             BillyFpRigStage = 7,
+            BrunoGangMember = 8,
+            LenSnowArenaStage = 9,
         }
+
+        static bool IsHeavyPrecacheTask(PrecacheTaskKind kind) =>
+            kind == PrecacheTaskKind.AudioFolderLoad
+            || kind == PrecacheTaskKind.BrunoGangMember
+            || kind == PrecacheTaskKind.LenSnowArenaStage
+            || kind == PrecacheTaskKind.BrunoDetachedArm
+            || kind == PrecacheTaskKind.BillyFpRigStage;
 
         struct PrecacheTask
         {
@@ -130,7 +139,11 @@ namespace Fbt.View
 
             while (precacheQueue.Count > 0)
             {
+                if (!inBuyOrLobby && executed > 0 && IsHeavyPrecacheTask(precacheQueue.Peek().Kind))
+                    break;
+
                 var task = precacheQueue.Dequeue();
+                bool stopAfterTask = false;
                 switch (task.Kind)
                 {
                     case PrecacheTaskKind.SharedAssets:
@@ -149,6 +162,7 @@ namespace Fbt.View
                         break;
                     case PrecacheTaskKind.AudioFolderLoad:
                         EnqueueAudioFolderClips(task.Key);
+                        stopAfterTask = true;
                         break;
                     case PrecacheTaskKind.PrefabGeometryAndMaterials:
                         WarmPrefabGeometryAndMaterials(task.Prefab);
@@ -159,14 +173,24 @@ namespace Fbt.View
                         break;
                     case PrecacheTaskKind.BrunoDetachedArm:
                         BrunoZipperArmVfx.PrewarmAssets(task.Prefab);
+                        stopAfterTask = true;
                         break;
                     case PrecacheTaskKind.BillyFpRigStage:
                         PrewarmBillyFpRigStage(task.Count);
+                        stopAfterTask = true;
+                        break;
+                    case PrecacheTaskKind.BrunoGangMember:
+                        if (PrewarmBrunoGangMember(task.Count))
+                            stopAfterTask = true;
+                        break;
+                    case PrecacheTaskKind.LenSnowArenaStage:
+                        LenSnowArenaView.PrewarmAssetsStage(task.Count);
+                        stopAfterTask = true;
                         break;
                 }
 
                 executed++;
-                if (task.Kind == PrecacheTaskKind.BrunoDetachedArm || task.Kind == PrecacheTaskKind.BillyFpRigStage)
+                if (stopAfterTask)
                     break;
                 if (afterimagesWarmed >= afterimageBudget && precacheQueue.Count > 0
                     && precacheQueue.Peek().Kind == PrecacheTaskKind.AfterimagePoolSlot)
@@ -257,6 +281,14 @@ namespace Fbt.View
                     precacheQueue.Enqueue(new PrecacheTask { Kind = PrecacheTaskKind.PrefabGeometryAndMaterials, Prefab = standPrefab });
                     precacheQueue.Enqueue(new PrecacheTask { Kind = PrecacheTaskKind.BrunoDetachedArm, Prefab = standPrefab });
                 }
+                for (int member = 0; member < BrunoGangMemberCount; member++)
+                {
+                    precacheQueue.Enqueue(new PrecacheTask
+                    {
+                        Kind = PrecacheTaskKind.BrunoGangMember,
+                        Count = member,
+                    });
+                }
             }
             else if (key == Loadouts.BrunoStand && prefab != null)
             {
@@ -277,9 +309,18 @@ namespace Fbt.View
             {
                 precacheQueue.Enqueue(new PrecacheTask { Kind = PrecacheTaskKind.PrefabGeometryAndMaterials, Prefab = berserkerCarModel });
             }
-            else if (key == Loadouts.Len && lenCatModel != null)
+            else if (key == Loadouts.Len)
             {
-                precacheQueue.Enqueue(new PrecacheTask { Kind = PrecacheTaskKind.PrefabGeometryAndMaterials, Prefab = lenCatModel });
+                if (lenCatModel != null)
+                    precacheQueue.Enqueue(new PrecacheTask { Kind = PrecacheTaskKind.PrefabGeometryAndMaterials, Prefab = lenCatModel });
+                for (int stage = 0; stage < LenSnowArenaView.PrewarmStageCount; stage++)
+                {
+                    precacheQueue.Enqueue(new PrecacheTask
+                    {
+                        Kind = PrecacheTaskKind.LenSnowArenaStage,
+                        Count = stage,
+                    });
+                }
             }
 
             var visual = HeroVisual.For(key);
@@ -449,13 +490,10 @@ namespace Fbt.View
                     BrunoKatakanaVfx.PrewarmAssets();
                     GetBrunoBarrierMesh();
                     VfxPlayer.EnqueueMaterialWarmup(GetBrunoBarrierMaterial());
-                    if (key == Loadouts.Bruno)
-                        PrewarmBrunoGangCombo();
                     break;
 
                 case Loadouts.Len:
                     LenSnowTransitionFx.PrewarmAssets();
-                    LenSnowArenaView.PrewarmAssets();
                     break;
 
                 case Loadouts.Shiro:

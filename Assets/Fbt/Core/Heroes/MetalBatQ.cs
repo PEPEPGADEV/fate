@@ -346,7 +346,6 @@ namespace Fbt.Core
             float baseKbDist = EffectiveKnockbackDistance(caster);
             float heavyBallKbDist = MetalBatTalents.HeavyBallQKnockbackDistance
                 + (MetalBatTalents.HasTemperedBat(caster) ? MetalBatTalents.TemperedBatKnockbackBonus : 0f);
-            float maxReach = radius + Simulation.HullRadius;
             float minDot = MathF.Cos(SwingAngle * MathF.PI / 360f);
             const float pointBlankGrace = Simulation.HullRadius * 2.2f;
             bool hitHeavyBall = false;
@@ -361,7 +360,7 @@ namespace Fbt.Core
                 var seen = sim.SeenPosition(caster, enemy);
                 var offset = seen - caster.Position;
                 float dist = offset.Length();
-                if (dist > maxReach) continue;
+                if (dist > radius + enemy.HullRadius) continue;
                 if (SwingAngle < 360f && dist > pointBlankGrace && Vector2.Dot(dir, offset) < dist * minDot - 1e-6f)
                     continue;
 

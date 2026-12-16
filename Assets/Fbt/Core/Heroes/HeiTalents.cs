@@ -161,7 +161,7 @@ namespace Fbt.Core
         public const float DaggerMaxLinkRange = 560f;
         public const float DaggerNodeRadius = 110f;
         public const float DaggerWireTouchRadius = 56f;
-        public const float DaggerWireSlowPercent = 72f;
+        public const float DaggerWireSlowPercent = 45f;
         public const float DaggerWireSlowDuration = 0.55f;
         public const float DaggerWireShockInterval = 0.40f;
         public const float DaggerHitAgiMult = 0.50f;

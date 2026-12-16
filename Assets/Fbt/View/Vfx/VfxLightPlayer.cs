@@ -42,10 +42,10 @@ namespace Fbt.View
 
         internal int ActiveLightCount { get; private set; }
 
-        public VfxLightPlayer(Transform parent)
+        public VfxLightPlayer(Transform parent, int initialPrewarm = 0)
         {
             this.parent = parent;
-            if (parent != null) Prewarm(MaxLights);
+            if (parent != null && initialPrewarm > 0) Prewarm(initialPrewarm);
         }
 
         public void Prewarm(int count)
@@ -68,58 +68,69 @@ namespace Fbt.View
                 Collect(children[c], ctx);
         }
 
-        public void EndFrame()
+        public void EndFrame(int maxActiveLights)
         {
-            int count = frameLights.Count;
-            if (count > MaxLights)
-                frameLights.Sort(CompareByWeightDescDelegate);
-
+            int limit = Mathf.Clamp(maxActiveLights, 0, MaxLights);
             int used = 0;
-            for (int i = 0; i < count && used < MaxLights; i++)
+
+            if (limit > 0)
             {
-                var inst = frameLights[i];
-                float range = Mathf.Clamp(inst.Range * WorldScale.MetersPerUnit, MinRangeMeters, MaxRangeMeters);
-                // Source 2 deferred light alpha scales up to 20–35 on flashes; softly compress high values so
-                // URP inverse-square point lights match Fuyuki's lighting without clipping bloom to solid white.
-                float compressed = inst.Intensity / (1f + inst.Intensity * 0.06f);
-                float unityIntensity = Mathf.Clamp(0.05f * compressed * range * range, 0f, MaxUnityIntensity);
-                if (unityIntensity <= 1e-4f) continue;
+                int count = frameLights.Count;
+                if (count > limit)
+                    frameLights.Sort(CompareByWeightDescDelegate);
 
-                while (pool.Count <= used) pool.Add(CreateLight(pool.Count));
-                var slot = pool[used++];
-                var light = slot.Light;
-                if (light == null) continue;
-
-                var type = inst.IsSpot ? LightType.Spot : LightType.Point;
-                if (slot.Type != type) { light.type = type; slot.Type = type; }
-
-                var color = new Color(inst.Color.X, inst.Color.Y, inst.Color.Z, 1f);
-                if (!slot.HasColor || slot.Color.r != color.r || slot.Color.g != color.g || slot.Color.b != color.b)
+                for (int i = 0; i < count && used < limit; i++)
                 {
-                    light.color = color;
-                    slot.Color = color;
-                    slot.HasColor = true;
-                }
+                    var inst = frameLights[i];
+                    float range = Mathf.Clamp(inst.Range * WorldScale.MetersPerUnit, MinRangeMeters, MaxRangeMeters);
+                    // Source 2 deferred light alpha scales up to 20–35 on flashes; softly compress high values so
+                    // URP inverse-square point lights match Fuyuki's lighting without clipping bloom to solid white.
+                    float compressed = inst.Intensity / (1f + inst.Intensity * 0.06f);
+                    float unityIntensity = Mathf.Clamp(0.05f * compressed * range * range, 0f, MaxUnityIntensity);
+                    if (unityIntensity <= 1e-4f) continue;
 
-                if (slot.Range != range) { light.range = range; slot.Range = range; }
-                if (slot.Intensity != unityIntensity) { light.intensity = unityIntensity; slot.Intensity = unityIntensity; }
+                    while (pool.Count <= used) pool.Add(CreateLight(pool.Count));
+                    var slot = pool[used++];
+                    var light = slot.Light;
+                    if (light == null) continue;
 
-                var pos = VfxPlayer.ToUnity(inst.Position);
-                if (inst.IsSpot)
-                {
-                    float spotAngle = Mathf.Clamp(inst.SpotAngle, 1f, 179f);
-                    if (slot.SpotAngle != spotAngle) { light.spotAngle = spotAngle; slot.SpotAngle = spotAngle; }
-                    var dir = new Vector3(inst.Direction.X, inst.Direction.Z, inst.Direction.Y);
-                    if (dir.sqrMagnitude > 1e-6f)
+                    var type = inst.IsSpot ? LightType.Spot : LightType.Point;
+                    if (slot.Type != type) { light.type = type; slot.Type = type; }
+
+                    var color = new Color(inst.Color.X, inst.Color.Y, inst.Color.Z, 1f);
+                    if (!slot.HasColor || slot.Color.r != color.r || slot.Color.g != color.g || slot.Color.b != color.b)
                     {
-                        var rot = Quaternion.LookRotation(dir);
-                        if (!slot.HasTransform
-                            || slot.Position.x != pos.x || slot.Position.y != pos.y || slot.Position.z != pos.z
-                            || slot.Rotation.x != rot.x || slot.Rotation.y != rot.y || slot.Rotation.z != rot.z || slot.Rotation.w != rot.w)
+                        light.color = color;
+                        slot.Color = color;
+                        slot.HasColor = true;
+                    }
+
+                    if (slot.Range != range) { light.range = range; slot.Range = range; }
+                    if (slot.Intensity != unityIntensity) { light.intensity = unityIntensity; slot.Intensity = unityIntensity; }
+
+                    var pos = VfxPlayer.ToUnity(inst.Position);
+                    if (inst.IsSpot)
+                    {
+                        float spotAngle = Mathf.Clamp(inst.SpotAngle, 1f, 179f);
+                        if (slot.SpotAngle != spotAngle) { light.spotAngle = spotAngle; slot.SpotAngle = spotAngle; }
+                        var dir = new Vector3(inst.Direction.X, inst.Direction.Z, inst.Direction.Y);
+                        if (dir.sqrMagnitude > 1e-6f)
                         {
-                            slot.Transform.SetPositionAndRotation(pos, rot);
+                            var rot = Quaternion.LookRotation(dir);
+                            if (!slot.HasTransform
+                                || slot.Position.x != pos.x || slot.Position.y != pos.y || slot.Position.z != pos.z
+                                || slot.Rotation.x != rot.x || slot.Rotation.y != rot.y || slot.Rotation.z != rot.z || slot.Rotation.w != rot.w)
+                            {
+                                slot.Transform.SetPositionAndRotation(pos, rot);
+                                slot.Position = pos;
+                                slot.Rotation = rot;
+                                slot.HasTransform = true;
+                            }
+                        }
+                        else if (!slot.HasTransform || slot.Position.x != pos.x || slot.Position.y != pos.y || slot.Position.z != pos.z)
+                        {
+                            slot.Transform.position = pos;
                             slot.Position = pos;
-                            slot.Rotation = rot;
                             slot.HasTransform = true;
                         }
                     }
@@ -129,15 +140,9 @@ namespace Fbt.View
                         slot.Position = pos;
                         slot.HasTransform = true;
                     }
-                }
-                else if (!slot.HasTransform || slot.Position.x != pos.x || slot.Position.y != pos.y || slot.Position.z != pos.z)
-                {
-                    slot.Transform.position = pos;
-                    slot.Position = pos;
-                    slot.HasTransform = true;
-                }
 
-                if (!slot.Enabled) { light.enabled = true; slot.Enabled = true; }
+                    if (!slot.Enabled) { light.enabled = true; slot.Enabled = true; }
+                }
             }
 
             ActiveLightCount = used;

@@ -84,8 +84,14 @@
 			m_flFadeOutTimeMax = 0.2
 		},
 		{
+			_class = "C_OP_LerpEndCapScalar"
+			m_nFieldOutput = 7
+			m_flOutput = 0.0
+			m_flLerpTime = 0.35
+		},
+		{
 			_class = "C_OP_EndCapTimedDecay"
-			m_flDecayTime = 0.1
+			m_flDecayTime = 0.35
 		},
 		{
 			_class = "C_OP_PositionLock"

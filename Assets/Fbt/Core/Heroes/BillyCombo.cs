@@ -226,21 +226,23 @@ namespace Fbt.Core
             float targetFootZ = GroundHeight(sim, target.Position) + (sim?.UnitHeight(target) ?? 0f);
             Loadouts.HeadOffset(sim, target, out float headFwd, out float headH);
 
+            float targetHull = target.HullRadius;
+            float extraHull = target.ExtraHullRadius;
             if (target.Kind != UnitKind.Ward)
             {
                 var headPos2 = target.Position + SafeTargetFacing(target) * headFwd;
                 var deltaH = headPos2 - origin;
                 float alongH = Vector2.Dot(deltaH, dir2);
-                if (alongH >= -Simulation.HullRadius && alongH <= maxRange + Simulation.HullRadius)
+                if (alongH >= -targetHull && alongH <= maxRange + targetHull)
                 {
                     float clampedH = MathF.Max(0f, alongH);
-                    float effR = headRadius + MathF.Min(10f, clampedH * 0.0008f);
+                    float effR = headRadius + extraHull * 0.5f + MathF.Min(10f, clampedH * 0.0008f);
                     float perpH = MathF.Abs(deltaH.X * dir2.Y - deltaH.Y * dir2.X);
                     if (perpH <= effR)
                     {
                         float halfChord = MathF.Sqrt(MathF.Max(0f, effR * effR - perpH * perpH));
                         float t0 = MathF.Max(0f, alongH - halfChord);
-                        float t1 = MathF.Min(maxRange + Simulation.HullRadius, alongH + halfChord);
+                        float t1 = MathF.Min(maxRange + targetHull, alongH + halfChord);
                         if (t1 >= t0)
                         {
                             float z0 = (originZ + t0 * tanPitch) - targetFootZ;
@@ -256,17 +258,17 @@ namespace Fbt.Core
 
             var deltaB = target.Position - origin;
             float alongB = Vector2.Dot(deltaB, dir2);
-            if (alongB < -Simulation.HullRadius || alongB > maxRange + Simulation.HullRadius)
+            if (alongB < -targetHull || alongB > maxRange + targetHull)
                 return BillyShotZone.Miss;
             float clampedB = MathF.Max(0f, alongB);
-            float effBodyR = bodyHalfWidth + MathF.Min(10f, clampedB * 0.0008f);
+            float effBodyR = bodyHalfWidth + extraHull + MathF.Min(10f, clampedB * 0.0008f);
             float perpB = MathF.Abs(deltaB.X * dir2.Y - deltaB.Y * dir2.X);
             if (perpB > effBodyR)
                 return BillyShotZone.Miss;
 
             float bodyHalfChord = MathF.Sqrt(MathF.Max(0f, effBodyR * effBodyR - perpB * perpB));
             float bt0 = MathF.Max(0f, alongB - bodyHalfChord);
-            float bt1 = MathF.Min(maxRange + Simulation.HullRadius, alongB + bodyHalfChord);
+            float bt1 = MathF.Min(maxRange + targetHull, alongB + bodyHalfChord);
             if (bt1 < bt0)
                 return BillyShotZone.Miss;
             float bz0 = (originZ + bt0 * tanPitch) - targetFootZ;

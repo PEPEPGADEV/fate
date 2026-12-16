@@ -393,27 +393,32 @@ namespace Fbt.View
                     if (victimVisible && vis.Slashes.Count < wantSlashes)
                     {
                         EnsureBrunoEBodyVfx();
-                        Vector3 frontDir = ve.Transform.forward;
-                        frontDir.y = 0f;
-                        if (frontDir.sqrMagnitude < 1e-4f) frontDir = Vector3.forward;
-                        else frontDir.Normalize();
-
-                        while (vis.Slashes.Count < wantSlashes)
+                        var victimSurface = BodyZipperVfx.CaptureBodySurface(ve.Renderers, ve.Ring);
+                        if (victimSurface != null)
                         {
-                            var preset = UnzipSlashPresets[vis.Slashes.Count];
-                            var h = BodyZipperVfx.AttachBodySlash(
-                                ve.Transform,
-                                ve.Renderers,
-                                ve.Ring,
-                                frontDir,
-                                heightFrac: preset.heightFrac,
-                                tiltDeg: preset.tiltDeg,
-                                arcFraction: preset.arcFrac,
-                                openFrontU: 0.28f,
-                                maxHalfWidth: 0.068f,
-                                toothScale: 0.30f);
-                            if (!h.IsValid) break;
-                            vis.Slashes.Add(h);
+                            Vector3 frontDir = ve.Transform.forward;
+                            frontDir.y = 0f;
+                            if (frontDir.sqrMagnitude < 1e-4f) frontDir = Vector3.forward;
+                            else frontDir.Normalize();
+
+                            while (vis.Slashes.Count < wantSlashes)
+                            {
+                                var preset = UnzipSlashPresets[vis.Slashes.Count];
+                                var h = BodyZipperVfx.AttachBodySlash(
+                                    ve.Transform,
+                                    ve.Renderers,
+                                    ve.Ring,
+                                    frontDir,
+                                    heightFrac: preset.heightFrac,
+                                    tiltDeg: preset.tiltDeg,
+                                    arcFraction: preset.arcFrac,
+                                    openFrontU: 0.28f,
+                                    maxHalfWidth: 0.068f,
+                                    toothScale: 0.30f,
+                                    prebakedSurface: victimSurface);
+                                if (!h.IsValid) break;
+                                vis.Slashes.Add(h);
+                            }
                         }
                     }
 
@@ -431,7 +436,7 @@ namespace Fbt.View
                         float graceFrac = 1f - Mathf.Clamp01(mod.DetonateGraceRemaining / BrunoTalents.UnzipMarkDetonateGrace);
                         openU = Mathf.Lerp(0.82f, 0.99f, graceFrac);
                     }
-                    bool updateOpen = Mathf.Abs(openU - vis.LastOpenU) > 0.02f;
+                    bool updateOpen = Mathf.Abs(openU - vis.LastOpenU) > 0.03f;
                     for (int s = 0; s < vis.Slashes.Count; s++)
                     {
                         BodyZipperVfx?.SetSlashVisible(vis.Slashes[s], victimVisible);

@@ -1201,7 +1201,7 @@ namespace Fbt.View
             int targetId = !forMaster && !boostBlinkReady ? EnemyAttackTargetUnderCursor(world, commandHero, mousePos) : -1;
             if (targetId >= 0)
             {
-                QueueCommandOrder(Order.AttackUnit(targetId, point));
+                QueueCommandOrder(Order.AttackUnit(targetId, point, fromAttackCommand: true));
                 if (views != null) views.FlashOrderRing(targetId, isEnemy: true);
                 return;
             }

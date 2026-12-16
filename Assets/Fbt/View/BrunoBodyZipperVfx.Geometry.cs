@@ -10,6 +10,7 @@ namespace Fbt.View
     public sealed partial class BrunoBodyZipperVfx
     {
         static Vector3[] chunkSupportDirs;
+        static readonly List<Vector3> chunkScratchVerts = new List<Vector3>(4096);
 
         // =========================================================================
         // RECURSIVE BSP CHUNK SLICING & CLIPPED MULTI-CUT SEAM RIM HELPERS
@@ -63,26 +64,11 @@ namespace Fbt.View
             negChild = posChild = null;
             if (parent == null || parent.Parts == null || parent.Parts.Count == 0) return false;
 
-            var tmpGo = new GameObject("TempBspParent");
-            tmpGo.transform.position = parent.Origin;
-            var tmpRends = new List<Renderer>(parent.Parts.Count);
-            for (int i = 0; i < parent.Parts.Count; i++)
-            {
-                var p = parent.Parts[i];
-                if (p.Mesh == null) continue;
-                var ch = new GameObject($"P_{i}");
-                ch.transform.SetParent(tmpGo.transform, false);
-                ch.AddComponent<MeshFilter>().sharedMesh = p.Mesh;
-                var mr = ch.AddComponent<MeshRenderer>();
-                mr.sharedMaterials = p.Materials;
-                tmpRends.Add(mr);
-            }
-
             var negParts = new List<MeshBisector.BisectPart>(8);
             var posParts = new List<MeshBisector.BisectPart>(8);
             var newLoops = new List<List<Vector3>>(4);
-            bool ok = MeshBisector.ExtractPlaneHalves(tmpRends.ToArray(), null, planeOrigin, planeNormal, hintDir, capMat, negParts, posParts, newLoops);
-            UnityEngine.Object.DestroyImmediate(tmpGo);
+            bool ok = MeshBisector.ExtractPlaneHalvesFromParts(
+                parent.Parts, parent.Origin, planeOrigin, planeNormal, hintDir, capMat, negParts, posParts, newLoops);
 
             if (!ok || negParts.Count == 0 || posParts.Count == 0)
             {
@@ -262,12 +248,16 @@ namespace Fbt.View
             bool any = false;
             for (int p = 0; p < piece.Parts.Count; p++)
             {
-                var verts = piece.Parts[p].Mesh?.vertices;
-                if (verts == null || verts.Length == 0) continue;
-                int step = verts.Length > 1000 ? 2 : 1;
-                for (int i = 0; i < verts.Length; i += step)
+                var mesh = piece.Parts[p].Mesh;
+                if (mesh == null) continue;
+                chunkScratchVerts.Clear();
+                mesh.GetVertices(chunkScratchVerts);
+                int vCount = chunkScratchVerts.Count;
+                if (vCount == 0) continue;
+                int step = vCount > 1000 ? 2 : 1;
+                for (int i = 0; i < vCount; i += step)
                 {
-                    Vector3 v = piece.Origin + verts[i];
+                    Vector3 v = piece.Origin + chunkScratchVerts[i];
                     mn = Vector3.Min(mn, v);
                     mx = Vector3.Max(mx, v);
                     any = true;
@@ -278,9 +268,12 @@ namespace Fbt.View
 
         static void ShiftMeshVertices(Mesh mesh, Vector3 delta)
         {
-            var verts = mesh.vertices;
-            for (int i = 0; i < verts.Length; i++) verts[i] += delta;
-            mesh.vertices = verts;
+            if (mesh == null) return;
+            chunkScratchVerts.Clear();
+            mesh.GetVertices(chunkScratchVerts);
+            int vCount = chunkScratchVerts.Count;
+            for (int i = 0; i < vCount; i++) chunkScratchVerts[i] += delta;
+            mesh.SetVertices(chunkScratchVerts);
             mesh.RecalculateBounds();
         }
 
@@ -303,12 +296,16 @@ namespace Fbt.View
 
             for (int p = 0; p < parts.Count; p++)
             {
-                var verts = parts[p].Mesh?.vertices;
-                if (verts == null || verts.Length == 0) continue;
-                int step = verts.Length > 1200 ? 2 : 1;
-                for (int i = 0; i < verts.Length; i += step)
+                var mesh = parts[p].Mesh;
+                if (mesh == null) continue;
+                chunkScratchVerts.Clear();
+                mesh.GetVertices(chunkScratchVerts);
+                int vCount = chunkScratchVerts.Count;
+                if (vCount == 0) continue;
+                int step = vCount > 1200 ? 2 : 1;
+                for (int i = 0; i < vCount; i += step)
                 {
-                    Vector3 v = verts[i];
+                    Vector3 v = chunkScratchVerts[i];
                     any = true;
                     for (int d = 0; d < chunkSupportDirs.Length; d++)
                     {
@@ -332,10 +329,25 @@ namespace Fbt.View
         // 2-PIECE SPLIT RIMS, BRIDGE WISPS & BODY SLASH MESH BUILDERS
         // =========================================================================
 
+        static readonly List<Vector3> bridgeVerts = new List<Vector3>(320);
+        static readonly List<Vector3> bridgeNrms = new List<Vector3>(320);
+        static readonly List<Vector2> bridgeUvs = new List<Vector2>(320);
+        static readonly List<Color> bridgeCols = new List<Color>(320);
+        static readonly List<int> bridgeTris = new List<int>(512);
+        static readonly Vector3[] bridgePtsScratch = new Vector3[8];
+
+        static readonly List<Vector3> slashPosScratch = new List<Vector3>(256);
+        static readonly List<Vector3> slashNrmScratch = new List<Vector3>(256);
+        static readonly List<Vector4> slashTanScratch = new List<Vector4>(256);
+        static readonly List<Vector2> slashUv0Scratch = new List<Vector2>(256);
+        static readonly List<Vector2> slashUv1Scratch = new List<Vector2>(256);
+        static readonly List<Color> slashColScratch = new List<Color>(256);
+        static readonly List<int> slashTriScratch = new List<int>(512);
+
         static void RebuildSplitBridgeMesh(BodySplitInstance sp, SplitSeam seam, float gap01)
         {
             var mesh = seam.BridgeMesh;
-            if (gap01 <= 0.05f) { mesh.Clear(); return; }
+            if (gap01 <= 0.05f) { if (mesh.vertexCount > 0) mesh.Clear(true); return; }
 
             var negSeg = sp.Segments[seam.NegSegIdx];
             var posSeg = sp.Segments[seam.PosSegIdx];
@@ -343,19 +355,19 @@ namespace Fbt.View
             const int strandCount = 5;
             const int segsPerStrand = 7;
 
-            var verts = new List<Vector3>(strandCount * segsPerStrand * 8);
-            var nrms = new List<Vector3>(strandCount * segsPerStrand * 8);
-            var uvs = new List<Vector2>(strandCount * segsPerStrand * 8);
-            var cols = new List<Color>(strandCount * segsPerStrand * 8);
-            var tris = new List<int>(strandCount * segsPerStrand * 12);
+            bridgeVerts.Clear();
+            bridgeNrms.Clear();
+            bridgeUvs.Clear();
+            bridgeCols.Clear();
+            bridgeTris.Clear();
 
-            Vector3 negLocalShift = seam.PlaneOrigin - negSeg.BaseOrigin;
-            Vector3 posLocalShift = seam.PlaneOrigin - posSeg.BaseOrigin;
+            Vector3 negLocalShift = Quaternion.Inverse(negSeg.BaseRot) * (seam.PlaneOrigin - negSeg.BaseOrigin);
+            Vector3 posLocalShift = Quaternion.Inverse(posSeg.BaseRot) * (seam.PlaneOrigin - posSeg.BaseOrigin);
 
             for (int k = 0; k < strandCount; k++)
             {
                 float u = (k + 0.35f) / strandCount;
-                SampleClosedLoop(loop, u, seam.PlaneNormal, out var lPos, out var lTan, out var lOut);
+                SampleClosedLoop(loop, u, seam.LoopPlaneNormal, out var lPos, out var lTan, out var lOut);
                 Vector3 pA = sp.Root.transform.InverseTransformPoint(negSeg.Root.transform.TransformPoint(negLocalShift + lPos + lOut * 0.008f));
                 Vector3 pB = sp.Root.transform.InverseTransformPoint(posSeg.Root.transform.TransformPoint(posLocalShift + lPos + lOut * 0.008f));
                 Vector3 span = pB - pA;
@@ -372,21 +384,20 @@ namespace Fbt.View
                 float jitterAmp = Mathf.Min(0.038f, len * 0.11f);
                 float baseHalfW = 0.010f;
 
-                var pts = new Vector3[segsPerStrand + 1];
                 for (int i = 0; i <= segsPerStrand; i++)
                 {
                     float t = i / (float)segsPerStrand;
                     float env = Mathf.Sin(t * Mathf.PI);
                     float wA = Mathf.Sin(t * 7.5f + sp.Phase * 9.0f + k * 2.1f) * jitterAmp * env;
                     float wB = Mathf.Cos(t * 5.2f - sp.Phase * 7.5f + k * 3.7f) * jitterAmp * 0.7f * env;
-                    pts[i] = Vector3.Lerp(pA, pB, t) + orthoA * wA + orthoB * wB;
+                    bridgePtsScratch[i] = Vector3.Lerp(pA, pB, t) + orthoA * wA + orthoB * wB;
                 }
 
                 for (int plane = 0; plane < 2; plane++)
                 {
                     Vector3 sideAxis = plane == 0 ? orthoA : orthoB;
                     Vector3 faceNrm = plane == 0 ? orthoB : orthoA;
-                    int baseV = verts.Count;
+                    int baseV = bridgeVerts.Count;
                     for (int i = 0; i <= segsPerStrand; i++)
                     {
                         float t = i / (float)segsPerStrand;
@@ -395,19 +406,19 @@ namespace Fbt.View
                         Vector3 w = sideAxis * (baseHalfW * widthScale);
                         Color c = new Color(goldMix, 1f, 1f, midFade);
 
-                        verts.Add(pts[i] - w); nrms.Add(faceNrm); uvs.Add(new Vector2(0.08f, 0.5f)); cols.Add(c);
-                        verts.Add(pts[i] + w); nrms.Add(faceNrm); uvs.Add(new Vector2(0.92f, 0.5f)); cols.Add(c);
+                        bridgeVerts.Add(bridgePtsScratch[i] - w); bridgeNrms.Add(faceNrm); bridgeUvs.Add(new Vector2(0.08f, 0.5f)); bridgeCols.Add(c);
+                        bridgeVerts.Add(bridgePtsScratch[i] + w); bridgeNrms.Add(faceNrm); bridgeUvs.Add(new Vector2(0.92f, 0.5f)); bridgeCols.Add(c);
                     }
                     for (int i = 0; i < segsPerStrand; i++)
                     {
                         int r0 = baseV + i * 2, r1 = baseV + (i + 1) * 2;
-                        tris.Add(r0); tris.Add(r0 + 1); tris.Add(r1 + 1);
-                        tris.Add(r0); tris.Add(r1 + 1); tris.Add(r1);
+                        bridgeTris.Add(r0); bridgeTris.Add(r0 + 1); bridgeTris.Add(r1 + 1);
+                        bridgeTris.Add(r0); bridgeTris.Add(r1 + 1); bridgeTris.Add(r1);
                     }
                 }
             }
 
-            BrunoZipperVfx.ApplyMeshData(mesh, verts, nrms, null, uvs, null, cols, tris);
+            BrunoZipperVfx.ApplyMeshData(mesh, bridgeVerts, bridgeNrms, null, bridgeUvs, null, bridgeCols, bridgeTris);
         }
 
         static void BuildSplitHalfRim(
@@ -490,6 +501,7 @@ namespace Fbt.View
             int n = spine.Count;
             if (n < 2) return;
 
+            bool firstBuild = !inst.MeshesInitialized;
             float totalArc = Mathf.Max(0.05f, spine[n - 1].ArcM);
             float ts = inst.ToothScale;
             float outClear = inst.OutClearance > 0f ? inst.OutClearance : 0.015f;
@@ -498,26 +510,29 @@ namespace Fbt.View
             float openSpanU = Mathf.Max(0.06f, openFrontU - startU);
             float mouthHalfLenM = Mathf.Max(0.06f, totalArc * openSpanU * 0.5f);
 
+            float openAmp = Mathf.Clamp01((openFrontU - startU - 0.03f) / 0.10f);
+            float fDen = Mathf.Min(0.30f, openSpanU * 0.45f);
+            float bDen = Mathf.Min(0.26f, openSpanU * 0.42f);
             for (int i = 0; i < n; i++)
             {
                 float u = spine[i].U;
-                float openAmp = Mathf.Clamp01((openFrontU - startU - 0.03f) / 0.10f);
                 if (openAmp <= 0.001f || u < startU || u > openFrontU) spine[i].HalfWidth = 0f;
                 else
                 {
-                    float fT = Mathf.Clamp01((openFrontU - u) / Mathf.Min(0.30f, openSpanU * 0.45f));
-                    float bT = Mathf.Clamp01((u - startU) / Mathf.Min(0.26f, openSpanU * 0.42f));
+                    float fT = Mathf.Clamp01((openFrontU - u) / fDen);
+                    float bT = Mathf.Clamp01((u - startU) / bDen);
                     spine[i].HalfWidth = inst.MaxHalfWidth * openAmp * (fT * fT * (3f - 2f * fT)) * (bT * bT * (3f - 2f * bT));
                 }
             }
 
-            var vPos = new List<Vector3>(n * 3);
-            var vNrm = new List<Vector3>(n * 3);
-            var vTan = new List<Vector4>(n * 3);
-            var vUv0 = new List<Vector2>(n * 3);
-            var vUv1 = new List<Vector2>(n * 3);
-            var vCol = new List<Color>(n * 3);
-            var vTri = new List<int>(n * 12);
+            // 1. Void mesh (fixed topology: only positions/UVs/colors change after first build)
+            var vPos = slashPosScratch; vPos.Clear();
+            var vNrm = slashNrmScratch; vNrm.Clear();
+            var vTan = slashTanScratch; vTan.Clear();
+            var vUv0 = slashUv0Scratch; vUv0.Clear();
+            var vUv1 = slashUv1Scratch; vUv1.Clear();
+            var vCol = slashColScratch; vCol.Clear();
+            var vTri = slashTriScratch; vTri.Clear();
 
             for (int i = 0; i < n; i++)
             {
@@ -526,18 +541,21 @@ namespace Fbt.View
                 float effHw = hw > 0.002f ? hw + 0.014f * ts : 0f;
                 float edgeFade = hw > 0.003f ? Mathf.Clamp01(hw / Mathf.Max(0.015f, inst.MaxHalfWidth * 0.16f)) : 0f;
                 float mx = Mathf.Clamp(((s.U - startU) / openSpanU) * 2f - 1f, -1f, 1f);
-                Vector4 tan4 = new Vector4(s.Tangent.x, s.Tangent.y, s.Tangent.z, 1f);
+                Vector3 basePos = s.Pos + s.OutNormal * outClear;
+                Vector4 tan4 = firstBuild ? new Vector4(s.Tangent.x, s.Tangent.y, s.Tangent.z, 1f) : default;
+                Vector2 uv1Val = new Vector2(mouthHalfLenM, Mathf.Max(0.015f, effHw));
+                Color colVal = new Color(Mathf.Max(0.03f, inst.MaxHalfWidth), 0f, s.U, edgeFade);
 
                 for (int k = 0; k < 3; k++)
                 {
                     float side = k - 1f;
-                    vPos.Add(s.Pos + s.OutNormal * outClear + s.SideAxis * (side * effHw));
-                    vNrm.Add(s.OutNormal); vTan.Add(tan4);
+                    vPos.Add(basePos + s.SideAxis * (side * effHw));
+                    if (firstBuild) { vNrm.Add(s.OutNormal); vTan.Add(tan4); }
                     vUv0.Add(new Vector2(mx, side));
-                    vUv1.Add(new Vector2(mouthHalfLenM, Mathf.Max(0.015f, effHw)));
-                    vCol.Add(new Color(Mathf.Max(0.03f, inst.MaxHalfWidth), 0f, s.U, edgeFade));
+                    vUv1.Add(uv1Val);
+                    vCol.Add(colVal);
                 }
-                if (i + 1 < n)
+                if (firstBuild && i + 1 < n)
                 {
                     int b0 = i * 3, b1 = (i + 1) * 3;
                     vTri.Add(b0); vTri.Add(b1); vTri.Add(b1 + 1);
@@ -546,12 +564,25 @@ namespace Fbt.View
                     vTri.Add(b0 + 1); vTri.Add(b1 + 2); vTri.Add(b0 + 2);
                 }
             }
-            BrunoZipperVfx.ApplyMeshData(inst.VoidMesh, vPos, vNrm, vTan, vUv0, vUv1, vCol, vTri);
+            if (firstBuild)
+            {
+                BrunoZipperVfx.ApplyMeshData(inst.VoidMesh, vPos, vNrm, vTan, vUv0, vUv1, vCol, vTri);
+            }
+            else
+            {
+                inst.VoidMesh.SetVertices(vPos);
+                inst.VoidMesh.SetUVs(0, vUv0);
+                inst.VoidMesh.SetUVs(1, vUv1);
+                inst.VoidMesh.SetColors(vCol);
+            }
 
-            vPos.Clear(); vNrm.Clear(); vTan.Clear(); vUv0.Clear(); vUv1.Clear(); vCol.Clear(); vTri.Clear();
+            // 2. Tape mesh (fixed topology/normals/UVs/colors: only positions change after first build)
+            vPos.Clear();
+            if (firstBuild) { vNrm.Clear(); vTan.Clear(); vUv0.Clear(); vUv1.Clear(); vCol.Clear(); vTri.Clear(); }
             float tapeW = inst.TapeWidth * ts;
             float shankHalf = 0.038f * ts;
             float tailPad = 0.14f * ts, headPad = 0.10f * ts;
+            float invOpenShankDen = 1f / (0.03f * ts);
 
             for (int sideIdx = 0; sideIdx < 2; sideIdx++)
             {
@@ -560,11 +591,14 @@ namespace Fbt.View
 
                 void PushRow(Vector3 pos, Vector3 outN, Vector3 tan, Vector3 sideAxis, float jawOut, float arcM, float endDist)
                 {
-                    Vector4 tan4 = new Vector4(tan.x, tan.y, tan.z, 1f);
                     vPos.Add(pos + outN * (outClear + 0.002f) + sideAxis * (side * jawOut));
-                    vNrm.Add(outN); vTan.Add(tan4); vUv0.Add(new Vector2(arcM, 0f)); vUv1.Add(new Vector2(endDist, 0f)); vCol.Add(Color.white);
                     vPos.Add(pos + outN * (outClear + 0.001f) + sideAxis * (side * (jawOut + tapeW)));
-                    vNrm.Add(outN); vTan.Add(tan4); vUv0.Add(new Vector2(arcM, 1f)); vUv1.Add(new Vector2(endDist, 0f)); vCol.Add(Color.white);
+                    if (firstBuild)
+                    {
+                        Vector4 tan4 = new Vector4(tan.x, tan.y, tan.z, 1f);
+                        vNrm.Add(outN); vTan.Add(tan4); vUv0.Add(new Vector2(arcM, 0f)); vUv1.Add(new Vector2(endDist, 0f)); vCol.Add(Color.white);
+                        vNrm.Add(outN); vTan.Add(tan4); vUv0.Add(new Vector2(arcM, 1f)); vUv1.Add(new Vector2(endDist, 0f)); vCol.Add(Color.white);
+                    }
                 }
 
                 var s0 = spine[0];
@@ -572,39 +606,57 @@ namespace Fbt.View
                 for (int i = 0; i < n; i++)
                 {
                     var s = spine[i];
-                    float openShank = Mathf.Clamp01(s.HalfWidth / (0.03f * ts));
+                    float openShank = Mathf.Clamp01(s.HalfWidth * invOpenShankDen);
                     PushRow(s.Pos, s.OutNormal, s.Tangent, s.SideAxis, s.HalfWidth + shankHalf * openShank, s.ArcM, Mathf.Min(s.ArcM + tailPad, (totalArc - s.ArcM) + headPad));
                 }
                 var sL = spine[n - 1];
                 PushRow(sL.Pos + sL.Tangent * headPad, sL.OutNormal, sL.Tangent, sL.SideAxis, 0f, totalArc + headPad, 0f);
 
-                int rows = n + 2;
-                for (int i = 0; i + 1 < rows; i++)
+                if (firstBuild)
                 {
-                    int r0 = baseOff + i * 2, r1 = baseOff + (i + 1) * 2;
-                    Vector3 hintN = spine[Mathf.Clamp(i, 0, n - 1)].OutNormal;
-                    BrunoZipperVfx.AddTriOutward(vTri, vPos, r0, r1, r1 + 1, hintN);
-                    BrunoZipperVfx.AddTriOutward(vTri, vPos, r0, r1 + 1, r0 + 1, hintN);
+                    int rows = n + 2;
+                    for (int i = 0; i + 1 < rows; i++)
+                    {
+                        int r0 = baseOff + i * 2, r1 = baseOff + (i + 1) * 2;
+                        Vector3 hintN = spine[Mathf.Clamp(i, 0, n - 1)].OutNormal;
+                        BrunoZipperVfx.AddTriOutward(vTri, vPos, r0, r1, r1 + 1, hintN);
+                        BrunoZipperVfx.AddTriOutward(vTri, vPos, r0, r1 + 1, r0 + 1, hintN);
+                    }
                 }
             }
-            BrunoZipperVfx.ApplyMeshData(inst.TapeMesh, vPos, vNrm, vTan, vUv0, vUv1, vCol, vTri);
+            if (firstBuild)
+                BrunoZipperVfx.ApplyMeshData(inst.TapeMesh, vPos, vNrm, vTan, vUv0, vUv1, vCol, vTri);
+            else
+                inst.TapeMesh.SetVertices(vPos);
 
-            vPos.Clear(); vNrm.Clear(); vUv0.Clear(); vCol.Clear(); vTri.Clear();
+            // 3. Teeth mesh (fixed tooth count/UVs/colors/triangles: stamp in-place on subsequent updates)
             float pitch = 0.068f * ts, tSize = 0.080f * ts;
             float startGuard = 0.10f * ts, endGuard = 0.05f * ts;
             int countPerSide = Mathf.Clamp(Mathf.FloorToInt(totalArc / pitch), 6, 90);
+            int toothVertCount = BrunoZipperVfx.ToothTemplateVertexCount;
+            float invShiftDen = 1f / (0.04f * ts);
 
+            if (firstBuild)
+            {
+                int estVerts = countPerSide * 2 * Mathf.Max(8, toothVertCount);
+                inst.TeethPos = new List<Vector3>(estVerts);
+                inst.TeethNrm = new List<Vector3>(estVerts);
+                vUv0.Clear(); vCol.Clear(); vTri.Clear();
+            }
+
+            int toothIdx = 0;
             for (int sideIdx = 0; sideIdx < 2; sideIdx++)
             {
                 float side = sideIdx == 0 ? -1f : 1f;
                 float stagger = sideIdx == 0 ? 0f : 0.5f;
+                int hintCur = 0, hintPrev = 0, hintNext = 0;
                 for (int ti = 0; ti < countPerSide; ti++)
                 {
                     float arc = (ti + 0.5f + stagger) * pitch;
                     if (arc < startGuard || arc > totalArc - endGuard) continue;
-                    SampleSlashAtArc(spine, arc, out var cur);
-                    SampleSlashAtArc(spine, Mathf.Max(0f, arc - pitch * 0.5f), out var prevS);
-                    SampleSlashAtArc(spine, Mathf.Min(totalArc, arc + pitch * 0.5f), out var nextS);
+                    SampleSlashAtArcHint(spine, arc, ref hintCur, out var cur);
+                    SampleSlashAtArcHint(spine, Mathf.Max(0f, arc - pitch * 0.5f), ref hintPrev, out var prevS);
+                    SampleSlashAtArcHint(spine, Mathf.Min(totalArc, arc + pitch * 0.5f), ref hintNext, out var nextS);
 
                     Vector3 pPrev = prevS.Pos + prevS.SideAxis * (side * prevS.HalfWidth);
                     Vector3 pNext = nextS.Pos + nextS.SideAxis * (side * nextS.HalfWidth);
@@ -614,22 +666,35 @@ namespace Fbt.View
                     Vector3 toothUpY = cur.OutNormal;
                     Vector3 toothSeamZ = Vector3.Cross(toothInwardX, toothUpY).normalized;
 
-                    float shift = Mathf.Lerp(0.008f, 0.032f, Mathf.Clamp01(cur.HalfWidth / (0.04f * ts))) * ts;
+                    float shift = Mathf.Lerp(0.008f, 0.032f, Mathf.Clamp01(cur.HalfWidth * invShiftDen)) * ts;
                     Vector3 origin = cur.Pos + cur.SideAxis * (side * (cur.HalfWidth + shift)) + cur.OutNormal * (outClear + 0.003f);
-                    BrunoZipperVfx.StampTooth(vPos, vNrm, vUv0, vCol, vTri, origin, toothInwardX, toothUpY, toothSeamZ, tSize, cur.U, 1f);
+                    if (firstBuild)
+                        BrunoZipperVfx.StampTooth(inst.TeethPos, inst.TeethNrm, vUv0, vCol, vTri, origin, toothInwardX, toothUpY, toothSeamZ, tSize, cur.U, 1f);
+                    else
+                        BrunoZipperVfx.StampToothInPlace(inst.TeethPos, inst.TeethNrm, toothIdx * toothVertCount, origin, toothInwardX, toothUpY, toothSeamZ, tSize);
+                    toothIdx++;
                 }
             }
-            BrunoZipperVfx.ApplyMeshData(inst.TeethMesh, vPos, vNrm, null, vUv0, null, vCol, vTri);
+            if (firstBuild)
+            {
+                BrunoZipperVfx.ApplyMeshData(inst.TeethMesh, inst.TeethPos, inst.TeethNrm, null, vUv0, null, vCol, vTri);
+                var bot = spine[0];
+                inst.BottomStopTr.localScale = Vector3.one * ts;
+                inst.BottomStopTr.localPosition = bot.Pos + bot.OutNormal * (outClear + 0.002f);
+                inst.BottomStopTr.localRotation = Quaternion.LookRotation(bot.Tangent, bot.OutNormal);
 
-            var bot = spine[0];
-            inst.BottomStopTr.localScale = Vector3.one * ts;
-            inst.BottomStopTr.localPosition = bot.Pos + bot.OutNormal * (outClear + 0.002f);
-            inst.BottomStopTr.localRotation = Quaternion.LookRotation(bot.Tangent, bot.OutNormal);
+                var top = spine[n - 1];
+                inst.TopStopTr.localScale = Vector3.one * ts;
+                inst.TopStopTr.localPosition = top.Pos + top.OutNormal * (outClear + 0.002f);
+                inst.TopStopTr.localRotation = Quaternion.LookRotation(top.Tangent, top.OutNormal);
 
-            var top = spine[n - 1];
-            inst.TopStopTr.localScale = Vector3.one * ts;
-            inst.TopStopTr.localPosition = top.Pos + top.OutNormal * (outClear + 0.002f);
-            inst.TopStopTr.localRotation = Quaternion.LookRotation(top.Tangent, top.OutNormal);
+                inst.MeshesInitialized = true;
+            }
+            else if (inst.TeethPos != null && inst.TeethPos.Count > 0)
+            {
+                inst.TeethMesh.SetVertices(inst.TeethPos);
+                inst.TeethMesh.SetNormals(inst.TeethNrm);
+            }
 
             SampleSlashAtArc(spine, openFrontU * totalArc, out var head);
             inst.SliderTr.localScale = Vector3.one * (ts * 0.86f);
@@ -753,12 +818,59 @@ namespace Fbt.View
             };
         }
 
-        public void SetSplitFollow(BodyZipperHandle handle, Transform followTarget)
+        struct SlashSampleVal
+        {
+            public Vector3 Pos;
+            public Vector3 OutNormal;
+            public Vector3 Tangent;
+            public Vector3 SideAxis;
+            public float U;
+            public float HalfWidth;
+        }
+
+        static void SampleSlashAtArcHint(List<SlashSample> spine, float arc, ref int hintIdx, out SlashSampleVal res)
+        {
+            int n = spine.Count;
+            if (arc <= spine[0].ArcM)
+            {
+                hintIdx = 0;
+                var s = spine[0];
+                res = new SlashSampleVal { Pos = s.Pos, OutNormal = s.OutNormal, Tangent = s.Tangent, SideAxis = s.SideAxis, U = s.U, HalfWidth = s.HalfWidth };
+                return;
+            }
+            if (arc >= spine[n - 1].ArcM)
+            {
+                hintIdx = n - 2;
+                var s = spine[n - 1];
+                res = new SlashSampleVal { Pos = s.Pos, OutNormal = s.OutNormal, Tangent = s.Tangent, SideAxis = s.SideAxis, U = s.U, HalfWidth = s.HalfWidth };
+                return;
+            }
+            int i = hintIdx;
+            if (i < 0 || i >= n - 1 || spine[i].ArcM > arc) i = 0;
+            while (i + 1 < n - 1 && spine[i + 1].ArcM < arc) i++;
+            hintIdx = i;
+            var a = spine[i];
+            var b = spine[i + 1];
+            float t = Mathf.Clamp01((arc - a.ArcM) / Mathf.Max(1e-5f, b.ArcM - a.ArcM));
+            res = new SlashSampleVal
+            {
+                Pos = Vector3.LerpUnclamped(a.Pos, b.Pos, t),
+                OutNormal = Vector3.LerpUnclamped(a.OutNormal, b.OutNormal, t).normalized,
+                Tangent = Vector3.LerpUnclamped(a.Tangent, b.Tangent, t).normalized,
+                SideAxis = Vector3.LerpUnclamped(a.SideAxis, b.SideAxis, t).normalized,
+                U = Mathf.LerpUnclamped(a.U, b.U, t),
+                HalfWidth = Mathf.LerpUnclamped(a.HalfWidth, b.HalfWidth, t),
+            };
+        }
+
+        public void SetSplitFollow(BodyZipperHandle handle, Transform followTarget, Quaternion? followRotation = null)
         {
             var sp = FindSplit(handle);
             if (sp == null || followTarget == null) return;
             sp.FollowTarget = followTarget;
             sp.SpawnRootPos = followTarget.position;
+            sp.HasFollowRotation = followRotation.HasValue;
+            if (followRotation.HasValue) sp.FollowRotation = followRotation.Value;
             SyncSplitFollowRoot(sp);
         }
 
@@ -771,7 +883,16 @@ namespace Fbt.View
         static void SyncSplitFollowRoot(BodySplitInstance sp)
         {
             if (sp == null || sp.Root == null || sp.FollowTarget == null) return;
-            sp.Root.transform.position = sp.FollowTarget.position - sp.SpawnRootPos;
+            if (sp.IsLocalAnchored)
+            {
+                sp.Root.transform.SetPositionAndRotation(
+                    sp.FollowTarget.position,
+                    sp.HasFollowRotation ? sp.FollowRotation : sp.FollowTarget.rotation);
+            }
+            else
+            {
+                sp.Root.transform.position = sp.FollowTarget.position - sp.SpawnRootPos;
+            }
         }
 
         public bool HasSplit(BodyZipperHandle handle) => FindSplit(handle) != null;
@@ -779,7 +900,9 @@ namespace Fbt.View
         public void SetSplitVisible(BodyZipperHandle handle, bool visible)
         {
             var sp = FindSplit(handle);
-            if (sp != null && sp.Root != null && sp.Root.activeSelf != visible)
+            if (sp == null) return;
+            sp.Active = visible;
+            if (sp.Root != null && sp.Root.activeSelf != visible)
                 sp.Root.SetActive(visible);
         }
 

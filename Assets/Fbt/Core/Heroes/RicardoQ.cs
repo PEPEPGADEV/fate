@@ -214,8 +214,6 @@ namespace Fbt.Core
             var d = RicardoD.Of(caster);
             var origin = caster.Position;
             var right = new Vector2(-forward.Y, forward.X);
-            float maxAlong = HitRange + Simulation.HullRadius;
-            float maxPerp = HitWidth * 0.5f + Simulation.HullRadius;
             float baseMult = (isFinal ? KickDamageMultiplier : PunchDamageMultiplier)
                 + (RicardoTalents.HasRelentlessBrawler(caster) ? RicardoTalents.RelentlessBrawlerStrMult : 0f);
             int attackLvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
@@ -229,9 +227,10 @@ namespace Fbt.Core
                 var seen = sim.SeenPosition(caster, enemy);
                 var delta = seen - origin;
                 float along = Vector2.Dot(delta, forward);
-                if (along < -Simulation.HullRadius || along > maxAlong) continue;
+                float hull = enemy.HullRadius;
+                if (along < -hull || along > HitRange + hull) continue;
                 float perp = MathF.Abs(Vector2.Dot(delta, right));
-                if (perp > maxPerp) continue;
+                if (perp > HitWidth * 0.5f + hull) continue;
 
                 bool previewEmp = ChainEmpowered || (d != null && d.IsEmpoweredTarget(caster, enemy));
                 bool previewMarked = ChainHadMark || (d != null && d.HasMark(caster, enemy));

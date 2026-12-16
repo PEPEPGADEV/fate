@@ -67,6 +67,7 @@ namespace Fbt.Core
         public const float SpikeThresholdMs = 20f;
         public const float FreezeThresholdMs = 500f;
         public const int RingCapacity = 24;
+        public const int FreezeRingCapacity = 8;
         const int ScopeCount = (int)PerfScope.Count;
         const int BlameOther = ScopeCount;
         const int BlameGpu = ScopeCount + 1;
@@ -88,11 +89,16 @@ namespace Fbt.Core
         static readonly float[] avgScopeMs = new float[ScopeCount];
         static readonly int[] blameCounts = new int[BlameCount];
         static readonly PerfSpikeSample[] ring = new PerfSpikeSample[RingCapacity];
+        static readonly PerfSpikeSample[] freezeRing = new PerfSpikeSample[FreezeRingCapacity];
 
         static int ringHead;
         static int ringCount;
         static bool hasWorst;
         static PerfSpikeSample worstSpike;
+        static int freezeRingHead;
+        static int freezeRingCount;
+        static bool hasWorstFreeze;
+        static PerfSpikeSample worstFreeze;
         static int totalSpikes;
         static int totalFreezes;
         static float avgFrameMs;
@@ -123,6 +129,9 @@ namespace Fbt.Core
         public static int RecordedCount => ringCount;
         public static bool HasWorst => hasWorst;
         public static PerfSpikeSample WorstSpike => worstSpike;
+        public static int FreezeRecordedCount => freezeRingCount;
+        public static bool HasWorstFreeze => hasWorstFreeze;
+        public static PerfSpikeSample WorstFreeze => worstFreeze;
         public static float AvgFrameMs => avgFrameMs;
         public static float AvgGpuMs => avgGpuMs;
         public static float AvgOtherMs => avgOtherMs;
@@ -151,6 +160,15 @@ namespace Fbt.Core
             int idx = ringHead - 1 - ageIndex;
             if (idx < 0) idx += RingCapacity;
             return ring[idx];
+        }
+
+        /// <summary>Gets recorded >=500 ms freeze by age (0 = newest, FreezeRecordedCount - 1 = oldest).</summary>
+        public static PerfSpikeSample GetRecentFreeze(int ageIndex)
+        {
+            if ((uint)ageIndex >= (uint)freezeRingCount) return default;
+            int idx = freezeRingHead - 1 - ageIndex;
+            if (idx < 0) idx += FreezeRingCapacity;
+            return freezeRing[idx];
         }
 
         /// <summary>Pushes an exclusive timing scope. Always pair with <see cref="EndScope"/> in a finally block.</summary>
@@ -291,47 +309,55 @@ namespace Fbt.Core
 
             if (!ignoreSpike && frameMs >= SpikeThresholdMs)
             {
+                byte flags = 0;
+                if (curVfxRefract) flags |= PerfSpikeSample.FlagRefract;
+                if (curIsHost) flags |= PerfSpikeSample.FlagHost;
+                if (curVfxSheetUpload) flags |= PerfSpikeSample.FlagSheetUpload;
+
+                byte topBlame = ResolveTopBlame(simMs, netWriteMs, netReadMs, unitsMs, fowMs, vfxStepMs, vfxDrawMs, hudMs, mapMs, otherMs, gpuMs);
+                var sample = new PerfSpikeSample
+                {
+                    ElapsedSec = elapsedSec,
+                    FrameMs = frameMs,
+                    GpuMs = gpuMs,
+                    SimMs = simMs,
+                    NetWriteMs = netWriteMs,
+                    NetReadMs = netReadMs,
+                    UnitsMs = unitsMs,
+                    FoWMs = fowMs,
+                    VfxStepMs = vfxStepMs,
+                    VfxDrawMs = vfxDrawMs,
+                    HudMs = hudMs,
+                    MapMs = mapMs,
+                    OtherMs = otherMs,
+                    Gc0 = (short)Math.Min(short.MaxValue, d0),
+                    Gc1 = (short)Math.Min(short.MaxValue, d1),
+                    Gc2 = (short)Math.Min(short.MaxValue, d2),
+                    AllocKb = allocKb,
+                    SimTicks = (short)Math.Min(short.MaxValue, curSimTicks),
+                    UnitCount = (short)Math.Min(short.MaxValue, curUnitCount),
+                    VfxEffects = (short)Math.Min(short.MaxValue, curVfxEffects),
+                    VfxDraws = (short)Math.Min(short.MaxValue, curVfxDraws),
+                    VfxLights = (short)Math.Min(short.MaxValue, curVfxLights),
+                    VfxParticles = curVfxParticles,
+                    Flags = flags,
+                    TopBlame = topBlame,
+                };
+
                 if (frameMs >= FreezeThresholdMs)
                 {
+                    freezeRing[freezeRingHead] = sample;
+                    freezeRingHead = (freezeRingHead + 1) % FreezeRingCapacity;
+                    if (freezeRingCount < FreezeRingCapacity) freezeRingCount++;
                     totalFreezes++;
+                    if (!hasWorstFreeze || sample.FrameMs > worstFreeze.FrameMs)
+                    {
+                        hasWorstFreeze = true;
+                        worstFreeze = sample;
+                    }
                 }
                 else
                 {
-                    byte flags = 0;
-                    if (curVfxRefract) flags |= PerfSpikeSample.FlagRefract;
-                    if (curIsHost) flags |= PerfSpikeSample.FlagHost;
-                    if (curVfxSheetUpload) flags |= PerfSpikeSample.FlagSheetUpload;
-
-                    byte topBlame = ResolveTopBlame(simMs, netWriteMs, netReadMs, unitsMs, fowMs, vfxStepMs, vfxDrawMs, hudMs, mapMs, otherMs, gpuMs);
-                    var sample = new PerfSpikeSample
-                    {
-                        ElapsedSec = elapsedSec,
-                        FrameMs = frameMs,
-                        GpuMs = gpuMs,
-                        SimMs = simMs,
-                        NetWriteMs = netWriteMs,
-                        NetReadMs = netReadMs,
-                        UnitsMs = unitsMs,
-                        FoWMs = fowMs,
-                        VfxStepMs = vfxStepMs,
-                        VfxDrawMs = vfxDrawMs,
-                        HudMs = hudMs,
-                        MapMs = mapMs,
-                        OtherMs = otherMs,
-                        Gc0 = (short)Math.Min(short.MaxValue, d0),
-                        Gc1 = (short)Math.Min(short.MaxValue, d1),
-                        Gc2 = (short)Math.Min(short.MaxValue, d2),
-                        AllocKb = allocKb,
-                        SimTicks = (short)Math.Min(short.MaxValue, curSimTicks),
-                        UnitCount = (short)Math.Min(short.MaxValue, curUnitCount),
-                        VfxEffects = (short)Math.Min(short.MaxValue, curVfxEffects),
-                        VfxDraws = (short)Math.Min(short.MaxValue, curVfxDraws),
-                        VfxLights = (short)Math.Min(short.MaxValue, curVfxLights),
-                        VfxParticles = curVfxParticles,
-                        Flags = flags,
-                        TopBlame = topBlame,
-                    };
-
                     ring[ringHead] = sample;
                     ringHead = (ringHead + 1) % RingCapacity;
                     if (ringCount < RingCapacity) ringCount++;
@@ -397,6 +423,10 @@ namespace Fbt.Core
             ringCount = 0;
             hasWorst = false;
             worstSpike = default;
+            freezeRingHead = 0;
+            freezeRingCount = 0;
+            hasWorstFreeze = false;
+            worstFreeze = default;
             totalSpikes = 0;
             totalFreezes = 0;
             avgFrameMs = 0f;
@@ -477,6 +507,19 @@ namespace Fbt.Core
 
             if (hasWorst)
                 sb.Append("Worst: ").AppendLine(FormatSpikeLine(in worstSpike));
+
+            if (hasWorstFreeze)
+                sb.Append("Worst freeze: ").AppendLine(FormatSpikeLine(in worstFreeze));
+
+            if (freezeRingCount > 0)
+            {
+                sb.AppendLine($"Recent freezes (>={FreezeThresholdMs:0}ms, newest first):");
+                for (int i = 0; i < freezeRingCount; i++)
+                {
+                    var f = GetRecentFreeze(i);
+                    sb.Append("  ").AppendLine(FormatSpikeLine(in f));
+                }
+            }
 
             int count = Math.Min(ringCount, 16);
             if (count > 0)

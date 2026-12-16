@@ -26,23 +26,27 @@ their original playback rate.
 ### G — Combo (`IkkiCombo`, `IkkiComboTimeSlowModifier`, ikki_g.lua)
 
 - Requires active `CombatBoostModifier` (F) and, when `RoundState.Enabled`, `ItemId.IkkiRelic`;
-  refreshes F's duration on cast start. Cooldown 400 s starts on cast start
+  refreshes F's duration on cast start. Cooldown 500 s starts on cast start
   (`custom_cooldown_on_start`); cast 5 s on Ikki's clock.
 - During the 5 s cast, `Unit.IsComboAnchored` resists stun and forced movement while still
-  taking damage; every 0.1 s enemies within 500 are pushed outward by 60 over 0.15 s.
+  taking damage; every 0.1 s enemies within 500 are pushed outward by 60 over 0.15 s, and
+  incoming non-combo enemy combat projectiles within 500 are pushed radially outward (breaking
+  homing locks without flipping team ownership).
   Death aborts the cast, stops YH-G and drops the rings immediately.
 - Execution applies `IkkiComboTimeSlowModifier` for 20 s: pins Ikki's own clock
   (`Unit.TimeScale`), slows `Simulation.GlobalTimeScale` for all other units 1:1 with
   Ikki's missing HP capped at `IkkiCombo.BaseSlowCap` (`50%`, or `IkkiCombo.CursedShuraSlowCap`
-  `65%` with `IkkiTalents.CursedShura`), drains 1.5% max HP per second
-  (non-lethal, clamped to 1 HP), and sets `Unit.HealingDisabled`.
+  `65%` with `IkkiTalents.CursedShura`, which also halves `IkkiShuraDrainModifier` stacks on activation),
+  drains 1.5% max HP per second (non-lethal, clamped to 1 HP), and sets `Unit.HealingDisabled`
+  (unless `IkkiTalents.EternalShura` is unlocked).
 - While the time slow is active, a damaging `IkkiQ` hit reduces all of Ikki's other
   running cooldowns by 3 s once per Q cast. Expiry or `IkkiFF` completion removes both the
   time slow and `CombatBoostModifier`, restoring `Simulation.GlobalTimeScale`.
-- View: spell_channel during cast with ikki_g_rings2 + child ikki_g_wind following
-  Ikki (using ported `StopAfterCPDuration`, `NormalAlignToCP`,
-  `SetVectorAttributeToVectorExpression`); owner-only screen-space ikki_g_red_overlay
-  and YH-G_ost / YH_G_ost2 music during the slow.
+- View: spell_channel during cast combining the expanding concentric rings (`ikki_g_rings2.vpcf`,
+  with its `ikki_g_wind.vpcf` child swirl disabled at runtime) with the multi-layered 3D WC3 vortex
+  (`az_airfloww12.mdx` inner/outer counter-rotating layers + `sprint_cast_base.mdx` ground ring and
+  release burst, tinted by active Shura); owner-only screen-space ikki_g_red_overlay (with smooth
+  EndCap fade) and YH-G_ost / YH_G_ost2 music during the slow.
 - shortcut: although `RenderProjected` is implemented, `UnitViews.Ikki.cs` still starts the
   owner-only screen-space ikki_g_red_overlay directly instead of ikki_g_red_wave.
 
@@ -218,20 +222,25 @@ their original playback rate.
   `Simulation.FindClearSpace`); then `teleport_cooldown` 8 s, during which attack-move is a
   plain move. A Q that dealt damage makes the blink ready at once (with
   `IkkiTalents.ShuraMastery`, W, E2 and T hits also reset the blink).
-- Red capstones (`IkkiTalents`): `IkkiTalents.EternalShura` ("podpivas mode") makes F
-  passive and always active (undispellable and not consumed by `IkkiFF`/`IkkiCombo`) and
-  turns Q, W, T, and Book Q into click-aimed skills; `IkkiTalents.CursedShura` auto-casts
-  an uncancelable F stance at every round start (after buy time), lasts until round end,
-  adds +21 to all stats from Shura (+51 AGI total), adds an extra +1 combat & defense LVL
-  (`IkkiTalents.CursedShuraLevelBonus` via `CombatBoostModifier.CombatLevelBonus`), reduces all cast times by 0.1 s
-  (scaling cast animation speed via `Ability.CastAnimationRateScale`), raises speed by
-  +75 (725), disables healing, drains 0.625% current HP/s (non-lethal), and stacks an
-  undispellable `IkkiShuraDrainModifier` (-0.3125 STR/AGI/INT, -3.125 move speed, and -0.125% dash
-  speed per second via `Modifier.DashSpeedPercent` / `Unit.DashSpeedMultiplier`,
-  applied inside `IkkiF.EffectiveMoveSpeed` as well as `Modifier.MoveSpeedBonus`, plus
-  `+0.03125` s `IkkiShuraDrainModifier.CastTimePenalty` every `10` s on non-combo abilities with
-  non-zero base cast time, keeping cast animation timing synchronized via
-  `Ability.CastAnimationRateScale` and leaving `IkkiCombo` G and instant skills untouched).
+- Red capstones (`IkkiTalents`): both require manual F cast and last permanently once activated
+  (until death/round end; undispellable and not consumed by `IkkiFF`/`IkkiCombo`).
+  `IkkiTalents.EternalShura` («Пылающая Шура») starts at `550` base Shura MS (`-75` via
+  `IkkiTalents.BurningShuraMoveSpeedPenalty`), stacks lethal HP burn every second
+  (`CombatBoostModifier.BurnStacks`, `+0.1%` MaxHP/s per stack via
+  `IkkiTalents.BurningShuraHpBurnPctPerStack`) while empowering Ikki every second of burning
+  (`+0.5` all stats, `+3` MS, `+0.2%` dash speed/s, `-0.05` s cast time per 10 s on non-combo
+  skills), adds `+10%` of Ikki's missing HP as bonus damage on all Ikki skills (`IkkiTalents.BonusLostHealthDamage`), and lets `IkkiCombo` (G)
+  allow healing (`IkkiComboTimeSlowModifier.DisablesHealing` = false).
+  `IkkiTalents.CursedShura` («Итто Расэцу») adds +30 to all stats from Shura (+45 AGI total),
+  raises speed by +75 (700) with move-speed slow immunity (`Modifier.MoveSpeedAbsolute`, whereas normal
+  and Burning Shura now use slowable `Modifier.MoveSpeedBonus` + `Modifier.MoveSpeedCap`), reduces cast times by 0.1 s while active (scaling cast animation
+  speed via `Ability.CastAnimationRateScale`), raises G time-slow cap to `65%` and halves
+  `IkkiShuraDrainModifier` stacks on G activation (no extra +1 LVL,
+  no HP drain), and stacks an undispellable `IkkiShuraDrainModifier` (-1 STR/AGI/INT, -3 move
+  speed, and -0.2% dash speed per second via `Modifier.DashSpeedPercent` /
+  `Unit.DashSpeedMultiplier`, applied inside `IkkiF.EffectiveMoveSpeed` as well as
+  `Modifier.MoveSpeedBonus`, plus `+0.05` s `IkkiShuraDrainModifier.CastTimePenalty` every `10` s
+  on non-combo abilities with non-zero base cast time, leaving `IkkiCombo` G and instant skills untouched).
 - White talents (`IkkiTalents`): `IkkiTalents.HonedTechnique` (+12 AGI),
   `IkkiTalents.SwordsmanVigor` (+300 max HP), `IkkiTalents.ShuraStride` (+40 MS incl. Shura,
   +125 blink range, -2 s blink CD), `IkkiTalents.KeenEdge` (+0.325 × AGI Q, -0.5 s Q CD,

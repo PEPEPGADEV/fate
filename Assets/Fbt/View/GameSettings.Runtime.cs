@@ -26,6 +26,7 @@ namespace Fbt.View
             QualitySettings.vSyncCount = vSync ? 1 : 0;
             Application.targetFrameRate = fpsLimit > 0 ? fpsLimit : -1;
             QualitySettings.globalTextureMipmapLimit = textureQuality;
+            VfxPlayer.MaxDynamicLights = MaxVfxLights;
 
             if (cam != null)
             {

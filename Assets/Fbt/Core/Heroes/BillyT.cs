@@ -171,7 +171,7 @@ namespace Fbt.Core
             if (forward < 0f || forward > range) return;
             float halfRad = Math.Clamp(ConeAngle, 2f, 170f) * 0.5f * (MathF.PI / 180f);
             float side = MathF.Abs(delta.X * AimDir.Y - delta.Y * AimDir.X);
-            if (side > forward * MathF.Tan(halfRad) + Simulation.HullRadius) return;
+            if (side > forward * MathF.Tan(halfRad) + enemy.HullRadius) return;
             if (delta.LengthSquared() > 1e-4f)
                 Simulation.Face(owner, Vector2.Normalize(delta), instant: true);
 

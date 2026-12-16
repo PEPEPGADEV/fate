@@ -435,7 +435,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(100f, d.Spirit, 0.5f);
             Assert.AreEqual(strAt0 + 15f, mb.Strength, 0.2f, "100 Spirit must grant +15 Strength (+1.5 per 10 Spirit).");
             Assert.AreEqual(1f, mb.OutgoingDamageMultiplier, 1e-4f, "Fighting Spirit must no longer grant % outgoing damage.");
-            Assert.AreEqual(msAt0 + 32f, mb.CurrentMoveSpeed, 1.5f, "100 Spirit must grant +32 Move Speed.");
+            Assert.AreEqual(msAt0 + 56f, mb.CurrentMoveSpeed, 1.5f, "100 Spirit must grant +56 Move Speed.");
             Assert.AreEqual(qCastAt0 / 1.15f, q.CastTimeFor(mb), 0.01f, "100 Spirit must accelerate cast/animation speed by +15%.");
             Assert.AreEqual(1, q.EffectiveCombatLevel(mb), "Fighting Spirit must NEVER grant bonus Combat Level to Q.");
             Assert.AreEqual(2, r.EffectiveCombatLevel(mb), "Fighting Spirit must NEVER grant bonus Combat Level to R.");
@@ -618,6 +618,7 @@ namespace Fbt.Core.Tests
             d.FillMaxSpirit(sim, mb);
             Assert.AreEqual(150f, d.Spirit, 1e-3f);
             Assert.AreEqual(72f + 30f, mb.Strength, 0.2f, "Unbroken Spirit at 150 Spirit must grant +30 STR (+2.0 per 10).");
+            Assert.AreEqual(315f + 70f, mb.CurrentMoveSpeed, 1.5f, "Unbroken Spirit at 150 Spirit must grant +70 Move Speed.");
             Assert.AreEqual(0.35f, mb.MagicResistance, 1e-3f, "Unbroken Spirit at 150 Spirit must grant +10% MR (0.25 -> 0.35).");
             Assert.AreEqual(0f, mb.IncomingDamageReduction, 1e-4f, "Unbroken Spirit must no longer grant IncomingDamageReduction.");
             Assert.IsTrue(sim.TryGetResourceBar(mb, out var bar));
@@ -992,6 +993,36 @@ namespace Fbt.Core.Tests
             Run(sim, 0.45);
             Assert.IsFalse(victim.IsStunned, "E dash direct hit must NOT stun.");
             Assert.Less(victim.Position.X, -350f, "E dash direct hit must still knock back.");
+
+            // 5. With Red 2 Technicality, direct hits from launched objects (Q or E) stun for 0.40 s, while shrapnel splash still does NOT stun!
+            Assert.IsTrue(sim.AddTalentCurrency(mb, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(mb, MetalBatTalents.Technicality));
+
+            mb.Position = new Vector2(0f, 600f);
+            victim.Position = new Vector2(-400f, 600f);
+            victim.Knockback = null;
+            bystander.Position = new Vector2(-400f, 760f);
+            bystander.Knockback = null;
+            MetalBatQ.Of(mb).CooldownRemaining = 0f;
+            MetalBatW.Of(mb).RefillCharges(mb);
+            Assert.IsTrue(sim.Apply(mb, Order.Cast(1, victim.Position)));
+            Run(sim, 0.28);
+            Assert.IsTrue(sim.Apply(mb, Order.Cast(0, victim.Position)));
+            Run(sim, 0.45);
+            Assert.IsTrue(victim.IsStunned, "Red 2 Technicality must stun on direct hit from a Q-launched object.");
+            Assert.IsFalse(bystander.IsStunned, "Red 2 Technicality must NOT add stun to Urban Arsenal shrapnel splash.");
+
+            // E-launched object also stuns on direct hit with Red 2 Technicality (victim beyond E's 900 u dash so only the launched prop hits)!
+            Run(sim, 0.60);
+            Assert.IsFalse(victim.IsStunned);
+            mb.Position = new Vector2(0f, 900f);
+            victim.Position = new Vector2(-1050f, 900f);
+            victim.Knockback = null;
+            MetalBatE.Of(mb).CooldownRemaining = 0f;
+            sim.SpawnAirborneProp(mb, MapPropKind.TrashBin, new Vector2(-120f, 900f), 0f, 1.5f, 120f, 0);
+            Assert.IsTrue(sim.Apply(mb, Order.Cast(2, new Vector2(-300f, 900f))));
+            Run(sim, 0.65);
+            Assert.IsTrue(victim.IsStunned, "Red 2 Technicality must also stun on direct hit from an E-launched object.");
         }
 
         static DefenseModifier FindRegularDefense(Unit unit)

@@ -255,6 +255,7 @@ namespace Fbt.View
         const string KeyShadowQuality = "Fbt.Video.ShadowQuality";
         const string KeySsao = "Fbt.Video.Ssao";
         const string KeyPostProcessing = "Fbt.Video.PostProcessing";
+        const string KeyVfxLightingQuality = "Fbt.Video.VfxLightingQuality";
 
         static GameSettings current;
         public static GameSettings Current => current ??= new GameSettings(
@@ -890,6 +891,95 @@ namespace Fbt.View
         {
             get => postProcessing;
             set => SetBool(ref postProcessing, value, KeyPostProcessing);
+        }
+
+        // 0 = Off (0), 1 = Low (6), 2 = Medium (12), 3 = High (24)
+        int vfxLightingQuality;
+        public int VfxLightingQuality
+        {
+            get => vfxLightingQuality;
+            set => SetInt(ref vfxLightingQuality, Mathf.Clamp(value, 0, 3), KeyVfxLightingQuality);
+        }
+
+        public int MaxVfxLights => vfxLightingQuality switch
+        {
+            0 => 0,
+            1 => 6,
+            2 => 12,
+            _ => 24,
+        };
+
+        /// <summary>Applies a graphics preset: 0 = Low, 1 = Medium, 2 = High. Other values are ignored.</summary>
+        public void ApplyGraphicsPreset(int preset)
+        {
+            int targetRenderScale, targetTexture, targetAa, targetShadow, targetVfxLight;
+            bool targetSsao, targetPost;
+            switch (preset)
+            {
+                case 0:
+                    targetRenderScale = 85;
+                    targetTexture = 1;
+                    targetAa = 0;
+                    targetShadow = 0;
+                    targetSsao = false;
+                    targetPost = false;
+                    targetVfxLight = 0;
+                    break;
+                case 1:
+                    targetRenderScale = 100;
+                    targetTexture = 0;
+                    targetAa = 1;
+                    targetShadow = 1;
+                    targetSsao = false;
+                    targetPost = true;
+                    targetVfxLight = 1;
+                    break;
+                case 2:
+                    targetRenderScale = 100;
+                    targetTexture = 0;
+                    targetAa = 2;
+                    targetShadow = 2;
+                    targetSsao = true;
+                    targetPost = true;
+                    targetVfxLight = 3;
+                    break;
+                default:
+                    return;
+            }
+
+            bool changed = renderScalePercent != targetRenderScale
+                || textureQuality != targetTexture
+                || antiAliasing != targetAa
+                || shadowQuality != targetShadow
+                || ssao != targetSsao
+                || postProcessing != targetPost
+                || vfxLightingQuality != targetVfxLight;
+
+            renderScalePercent = targetRenderScale; setInt(KeyRenderScale, targetRenderScale);
+            textureQuality = targetTexture; setInt(KeyTextureQuality, targetTexture);
+            antiAliasing = targetAa; setInt(KeyAntiAliasing, targetAa);
+            shadowQuality = targetShadow; setInt(KeyShadowQuality, targetShadow); setInt(KeyShadows, targetShadow > 0 ? 1 : 0);
+            ssao = targetSsao; setInt(KeySsao, targetSsao ? 1 : 0);
+            postProcessing = targetPost; setInt(KeyPostProcessing, targetPost ? 1 : 0);
+            vfxLightingQuality = targetVfxLight; setInt(KeyVfxLightingQuality, targetVfxLight);
+
+            saveStore();
+            if (changed) Changed?.Invoke();
+        }
+
+        /// <summary>Returns matching graphics preset index (0 = Low, 1 = Medium, 2 = High) or 3 (Custom).</summary>
+        public int ResolveGraphicsPreset()
+        {
+            if (renderScalePercent == 85 && textureQuality == 1 && antiAliasing == 0
+                && shadowQuality == 0 && !ssao && !postProcessing && vfxLightingQuality == 0)
+                return 0;
+            if (renderScalePercent == 100 && textureQuality == 0 && antiAliasing == 1
+                && shadowQuality == 1 && !ssao && postProcessing && vfxLightingQuality == 1)
+                return 1;
+            if (renderScalePercent == 100 && textureQuality == 0 && antiAliasing == 2
+                && shadowQuality == 2 && ssao && postProcessing && vfxLightingQuality == 3)
+                return 2;
+            return 3;
         }
 
         InputBind attackMoveBind, stopBind, cameraCenterBind, cameraToggleBind, matchMenuBind, switchControlBind, selectHeroBind, selectMasterBind, scoreboardBind, pauseMatchBind, pingBind, selfCastBind;

@@ -76,6 +76,7 @@ namespace Fbt.View
             public bool ShownAirborne;
             public Num.Vector2 ShownRestPos;
             public long AirSampleTick = -1;
+            public long AirSampleSpan = 1;
             public Num.Vector2 PrevAirPos;
             public Num.Vector2 CurAirPos;
             public float PrevAirHeight;
@@ -410,24 +411,27 @@ namespace Fbt.View
                         {
                             if (ownWorld.Tick != slot.AirSampleTick)
                             {
-                                if (wasAirborne && slot.AirSampleTick >= 0 && ownWorld.Tick == slot.AirSampleTick + 1)
+                                long dt = ownWorld.Tick - slot.AirSampleTick;
+                                if (wasAirborne && slot.AirSampleTick >= 0 && dt >= 1 && dt <= SnapshotChunks.TicksPerSnapshot * 2)
                                 {
                                     slot.PrevAirPos = slot.CurAirPos;
                                     slot.PrevAirHeight = slot.CurAirHeight;
                                     slot.PrevAirYaw = slot.CurAirYaw;
+                                    slot.AirSampleSpan = dt;
                                 }
                                 else
                                 {
                                     slot.PrevAirPos = dp.Position;
                                     slot.PrevAirHeight = dp.CurrentHeight;
                                     slot.PrevAirYaw = dp.YawRad;
+                                    slot.AirSampleSpan = 1;
                                 }
                                 slot.CurAirPos = dp.Position;
                                 slot.CurAirHeight = dp.CurrentHeight;
                                 slot.CurAirYaw = dp.YawRad;
                                 slot.AirSampleTick = ownWorld.Tick;
                             }
-                            float interpT = Mathf.Clamp01(ownT);
+                            float interpT = Mathf.Clamp01(ownT / slot.AirSampleSpan);
                             drawSimPos = Num.Vector2.Lerp(slot.PrevAirPos, slot.CurAirPos, interpT);
                             drawHeight = Mathf.Lerp(slot.PrevAirHeight, slot.CurAirHeight, interpT);
                             float dYawDeg = Mathf.DeltaAngle(slot.PrevAirYaw * Mathf.Rad2Deg, slot.CurAirYaw * Mathf.Rad2Deg);
@@ -436,6 +440,7 @@ namespace Fbt.View
                         else
                         {
                             slot.AirSampleTick = -1;
+                            slot.AirSampleSpan = 1;
                         }
 
                         float wx = drawSimPos.X * WorldScale.MetersPerUnit;

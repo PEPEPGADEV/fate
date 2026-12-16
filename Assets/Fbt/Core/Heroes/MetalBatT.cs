@@ -451,7 +451,6 @@ namespace Fbt.Core
             float mult = ResolveDamageMultiplier(caster);
             float spiritScale = ResolveSpiritDamageScale(caster);
             float rawDmg = MetalBatD.AttackPower(caster) * mult * spiritScale;
-            float reachSq = (SlamRadius + Simulation.HullRadius) * (SlamRadius + Simulation.HullRadius);
 
             // Unleashing T «НЕ УПАЛ» consumes ALL Fighting Spirit on Metal Bat.
             if (d != null)
@@ -474,7 +473,8 @@ namespace Fbt.Core
                     bool isDirectVictim = enemy.Id == TargetId;
                     if (!sim.CanHitEnemy(caster, enemy, isDirect: isDirectVictim)) continue;
                     var seen = sim.SeenPosition(caster, enemy);
-                    if (Vector2.DistanceSquared(slamCenter, seen) > reachSq) continue;
+                    float reach = SlamRadius + enemy.HullRadius;
+                    if (Vector2.DistanceSquared(slamCenter, seen) > reach * reach) continue;
 
                     var outDir = Simulation.SafeDirection(caster.Position, seen, dir, out _);
                     var def = sim.ResolveDefense(enemy, attackLvl, outDir, caster.Position, canParry: false, out _, seen,
@@ -917,14 +917,14 @@ namespace Fbt.Core
 
             var slamCenter = hero != null ? hero.Position : slamBlinkPos;
             float slamRaw = MetalBatD.AttackPower(caster) * SlamDamageMultiplier;
-            float reachSq = (SlamRadius + Simulation.HullRadius) * (SlamRadius + Simulation.HullRadius);
             var units = sim.Units;
             for (int i = 0; i < units.Count; i++)
             {
                 var enemy = units[i];
                 if (!sim.CanHitEnemy(caster, enemy)) continue;
                 var seen = sim.SeenPosition(caster, enemy);
-                if (Vector2.DistanceSquared(slamCenter, seen) > reachSq) continue;
+                float reach = SlamRadius + enemy.HullRadius;
+                if (Vector2.DistanceSquared(slamCenter, seen) > reach * reach) continue;
 
                 var outDir = Simulation.SafeDirection(slamCenter, seen, approachDir, out _);
                 var def = sim.ResolveDefense(enemy, attackLvl, outDir, slamCenter, canParry: false, out _, seen,

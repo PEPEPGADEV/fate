@@ -270,7 +270,7 @@ namespace Fbt.Core
             sim.ApplyDefense(caster, caster, IkkiCommon.DefenseLevel(caster, CombatLevel, parry), DefenseDuration, DefenseAngle, parry, this);
             var next = RentPendingHit();
             next.Remaining = SecondHitDelay;
-            float raw = caster.Agility * DamageMultiplier;
+            float raw = caster.Agility * DamageMultiplier + IkkiTalents.BonusLostHealthDamage(caster);
             foreach (var target in IkkiCommon.StrikeTargets(sim, caster, HitRadius, HitAngle, false))
             {
                 float dealt = sim.ApplyMagicalDamage(caster, target, raw);
@@ -295,7 +295,7 @@ namespace Fbt.Core
                 if (hit.Remaining > 0.0001f) { i++; continue; }
                 if (!hitThisTick) { secondHitIds.Clear(); SecondHitEvent++; hitThisTick = true; }
                 pending.RemoveAt(i);
-                float raw = caster.Agility * SecondDamageMultiplier;
+                float raw = caster.Agility * SecondDamageMultiplier + IkkiTalents.BonusLostHealthDamage(caster);
                 for (int t = 0; t < hit.Targets.Count; t++)
                 {
                     int id = hit.Targets[t];

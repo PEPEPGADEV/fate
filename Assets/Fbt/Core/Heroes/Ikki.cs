@@ -59,7 +59,7 @@ namespace Fbt.Core
         float BaseCastTimeFor(Unit caster) => IkkiCommon.Boosted(caster) ? BoostedCastTime : CastTime;
         public override float CastTimeFor(Unit caster) => IkkiCommon.ApplyCastReduction(caster, BaseCastTimeFor(caster));
         public override float CastAnimationRateScale(Unit caster) => IkkiCommon.CastAnimScale(caster, BaseCastTimeFor(caster));
-        protected override float MinCastTime => MathF.Max(0.02f, Math.Min(CastTime, BoostedCastTime) - IkkiTalents.CursedShuraCastReduction);
+        protected override float MinCastTime => 0.02f;
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => IkkiCommon.Level(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
@@ -112,6 +112,7 @@ namespace Fbt.Core
                 raw *= 1f + IkkiTalents.BookMasteryEmpoweredQDamageBonusPct / 100f;
                 caster.modifiers.Remove(empower);
             }
+            raw += IkkiTalents.BonusLostHealthDamage(caster);
             bool magical = !IkkiTalents.HasBladeParry(caster);
             bool comboReduced = false;
             foreach (var u in IkkiCommon.StrikeTargets(sim, caster, EffectiveHitRadius(caster), HitAngle, bothTeams: false))
@@ -211,7 +212,7 @@ namespace Fbt.Core
         }
         public override float CastTimeFor(Unit caster) => IkkiCommon.ApplyCastReduction(caster, CastTime);
         public override float CastAnimationRateScale(Unit caster) => IkkiCommon.CastAnimScale(caster, CastTime);
-        protected override float MinCastTime => MathF.Max(0.02f, CastTime - IkkiTalents.CursedShuraCastReduction);
+        protected override float MinCastTime => 0.02f;
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => IkkiCommon.Level(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
@@ -271,11 +272,11 @@ namespace Fbt.Core
         }
 
         protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) =>
-            sim.EstimateHitDamage(caster, target, caster.Agility * EffectiveDamageMultiplier(caster), magical: true);
+            sim.EstimateHitDamage(caster, target, caster.Agility * EffectiveDamageMultiplier(caster) + IkkiTalents.BonusLostHealthDamage(caster), magical: true);
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
-            float raw = caster.Agility * EffectiveDamageMultiplier(caster);
+            float raw = caster.Agility * EffectiveDamageMultiplier(caster) + IkkiTalents.BonusLostHealthDamage(caster);
             if (IkkiCommon.Hit(sim, caster, target, IkkiCommon.Forward(caster), raw, StunDuration, KnockbackDistance, KnockbackDuration, magical: true) > 0f
                 || (!sim.IsAuthority && raw > 0f && caster.OutgoingDamageMultiplier > 0f && sim.CanAffect(caster, target, isDirect: false)))
                 IkkiTalents.OnSkillHit(caster, isQ: false);
@@ -285,7 +286,7 @@ namespace Fbt.Core
         {
             if (!(reason == DashEnd.Completed || reason == DashEnd.Hit) || !caster.IsAlive || caster.IsStunned) return;
             var forward = IkkiCommon.Forward(caster);
-            float raw = caster.Agility * EffectiveDamageMultiplier(caster);
+            float raw = caster.Agility * EffectiveDamageMultiplier(caster) + IkkiTalents.BonusLostHealthDamage(caster);
             foreach (var u in IkkiCommon.StrikeTargets(sim, caster, HitRadius, HitAngle, bothTeams: dash.Parried))
                 if (!dash.hitIds.Contains(u.Id) && u.Id != dash.IgnoreId)
                     if (IkkiCommon.Hit(sim, caster, u, forward, raw, StunDuration, KnockbackDistance, KnockbackDuration, magical: true) > 0f
@@ -397,7 +398,7 @@ namespace Fbt.Core
         float BaseCastTimeFor(Unit caster) => IkkiCommon.Boosted(caster) ? BoostedStrikeTime : CastTime;
         public override float CastTimeFor(Unit caster) => IkkiCommon.ApplyCastReduction(caster, BaseCastTimeFor(caster));
         public override float CastAnimationRateScale(Unit caster) => IkkiCommon.CastAnimScale(caster, BaseCastTimeFor(caster));
-        protected override float MinCastTime => MathF.Max(0.02f, Math.Min(CastTime, BoostedStrikeTime) - IkkiTalents.CursedShuraCastReduction);
+        protected override float MinCastTime => 0.02f;
         public float EffectiveDamageMultiplier(Unit caster) =>
             DamageMultiplier + (IkkiTalents.HasElusiveShadow(caster) ? IkkiTalents.ElusiveShadowE2DamageBonus : 0f);
         public override int BaseCombatLevel => CombatLevel;
@@ -444,14 +445,15 @@ namespace Fbt.Core
             sim.RemoveDefense(caster, this);
             caster.LockRemaining = PostCastLock;
             var origin = StrikeOrigin(caster);
-            float damage = caster.Agility * EffectiveDamageMultiplier(caster);
+            float damage = caster.Agility * EffectiveDamageMultiplier(caster) + IkkiTalents.BonusLostHealthDamage(caster);
             var units = sim.Units;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
                 if (!sim.CanHitEnemy(caster, u, isDirect: false)) continue;
                 var at = sim.SeenPosition(caster, u);
-                if (Vector2.DistanceSquared(at, origin) > HitRadius * HitRadius) continue;
+                float r = HitRadius + u.ExtraHullRadius;
+                if (Vector2.DistanceSquared(at, origin) > r * r) continue;
                 if (sim.ApplyMagicalDamage(caster, u, damage) > 0f
                     || (!sim.IsAuthority && damage > 0f && caster.OutgoingDamageMultiplier > 0f))
                     IkkiTalents.OnSkillHit(caster, isQ: false);
@@ -480,11 +482,11 @@ namespace Fbt.Core
         public float Duration { get; set; }
         public float BonusAgility { get; set; }
         public float MoveSpeed { get; set; }
+        public float MaxMoveSpeed { get; set; } = 750f;
         public int LevelBonus { get; set; }
         public float TeleportRange { get; set; }
         public float TeleportCooldown { get; set; }
         public bool Used { get; internal set; }
-        public bool PendingRoundAutoCast { get; internal set; }
         public IkkiFF Dash { get; internal set; }
 
         public static IkkiF Of(Unit unit) =>
@@ -498,7 +500,9 @@ namespace Fbt.Core
         {
             float speed = MoveSpeed
                 + (IkkiTalents.HasCursedShura(caster) ? IkkiTalents.CursedShuraMoveSpeedBonus : 0f)
+                - (IkkiTalents.HasEternalShura(caster) ? IkkiTalents.BurningShuraMoveSpeedPenalty : 0f)
                 + (IkkiTalents.HasShuraStride(caster) ? IkkiTalents.ShuraStrideMoveSpeedBonus : 0f)
+                + (CombatBoostModifier.Of(caster)?.BurnMoveSpeedBonus ?? 0f)
                 - (IkkiShuraDrainModifier.Of(caster)?.Stacks ?? 0) * IkkiTalents.CursedShuraMoveSpeedDrainPerStack;
             return Math.Max(0f, speed);
         }
@@ -509,93 +513,34 @@ namespace Fbt.Core
 
         public override float CastTimeFor(Unit caster) => IkkiCommon.ApplyCastReduction(caster, CastTime);
         public override float CastAnimationRateScale(Unit caster) => IkkiCommon.CastAnimScale(caster, CastTime);
-        protected override float MinCastTime => MathF.Max(0.02f, CastTime - IkkiTalents.CursedShuraCastReduction);
+        protected override float MinCastTime => 0.02f;
 
-        public override bool IsPassiveFor(Unit caster) => IkkiTalents.HasEternalShura(caster);
         internal override bool HasActiveForm => true;
         public bool IsAvailable(bool wtf) => !Used || wtf;
-        protected internal override bool CanCast(Simulation sim, Unit caster) =>
-            !IkkiTalents.HasEternalShura(caster) && IsAvailable(sim.Wtf);
-        public override bool IsExhausted(Simulation sim, Unit caster) =>
-            !IkkiTalents.HasEternalShura(caster) && !IsAvailable(sim.Wtf);
-        internal override bool IgnoresStunDuringCast(Unit caster) => IkkiTalents.HasCursedShura(caster);
-        internal override bool BlocksOrder(Unit caster, Order order) =>
-            caster.Casting == this && IkkiTalents.HasCursedShura(caster);
+        protected internal override bool CanCast(Simulation sim, Unit caster) => IsAvailable(sim.Wtf);
+        public override bool IsExhausted(Simulation sim, Unit caster) => !IsAvailable(sim.Wtf);
         internal override void ResetRoundUsage() => Used = false;
-        internal override void OnRoundReset(Simulation sim, Unit caster) => PendingRoundAutoCast = false;
-        internal override void OnRoundStarted(Simulation sim, Unit caster)
-        {
-            if (IkkiTalents.HasEternalShura(caster))
-                EnsurePermanentBoost(sim, caster);
-            else if (IkkiTalents.HasCursedShura(caster) && caster.IsAlive)
-            {
-                if (sim.Rounds.InBuyPhase) PendingRoundAutoCast = true;
-                else ForceStartAutoCast(sim, caster);
-            }
-        }
-        internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
-        {
-            if (IkkiTalents.HasEternalShura(caster))
-            {
-                PendingRoundAutoCast = false;
-                if (sim.IsAuthority && caster.IsAlive && CombatBoostModifier.Of(caster) == null)
-                    EnsurePermanentBoost(sim, caster);
-            }
-            else if (PendingRoundAutoCast && IkkiTalents.HasCursedShura(caster) && caster.IsAlive && !sim.Rounds.InBuyPhase)
-            {
-                PendingRoundAutoCast = false;
-                if (CombatBoostModifier.Of(caster) == null && caster.Casting != this)
-                    ForceStartAutoCast(sim, caster);
-            }
-        }
         protected internal override Ability ActiveForm(Simulation sim, Unit caster) =>
             IkkiCommon.Boosted(caster) && Dash != null && IkkiTalents.HasShuraMastery(caster) ? Dash : this;
-
-        internal void EnsurePermanentBoost(Simulation sim, Unit caster)
-        {
-            if (!sim.IsAuthority || caster == null || !caster.IsAlive) return;
-            if (CombatBoostModifier.Of(caster) is CombatBoostModifier existing)
-            {
-                existing.Permanent = true;
-                return;
-            }
-            var boost = sim.ApplyModifier<CombatBoostModifier>(caster, caster, EffectiveDuration(caster));
-            if (boost != null)
-            {
-                boost.SourceAbility = caster.abilities.IndexOf(this);
-                boost.Permanent = true;
-                boost.DrainElapsed = 0f;
-                boost.ResetBlink();
-            }
-        }
-
-        void ForceStartAutoCast(Simulation sim, Unit caster)
-        {
-            if (caster.Dash != null) sim.EndDash(caster, DashEnd.Interrupted);
-            if (caster.Casting != null && caster.Casting != this) sim.CancelCast(caster, startCooldown: false);
-            caster.LockRemaining = 0f;
-            Used = false;
-            CooldownRemaining = 0f;
-            sim.IssueCast(caster, this, CastTarget.None);
-        }
 
         internal void SyncTalents(Simulation sim, Unit caster, int unlockedNodeIndex)
         {
             if (IkkiTalents.HasEternalShura(caster))
             {
-                PendingRoundAutoCast = false;
-                if (caster.Casting == this) sim.CancelCast(caster, startCooldown: false);
                 caster.modifiers.RemoveAll(m => m is IkkiShuraDrainModifier);
-                EnsurePermanentBoost(sim, caster);
+                if (CombatBoostModifier.Of(caster) is CombatBoostModifier existing)
+                    existing.Permanent = true;
             }
             else if (IkkiTalents.HasCursedShura(caster))
             {
                 if (CombatBoostModifier.Of(caster) is CombatBoostModifier existing)
+                {
                     existing.Permanent = true;
+                    existing.BurnStacks = 0;
+                }
             }
             else
             {
-                PendingRoundAutoCast = false;
                 caster.modifiers.RemoveAll(m => m is IkkiShuraDrainModifier || (m is CombatBoostModifier b && b.Permanent));
             }
             if (CombatBoostModifier.Of(caster) is CombatBoostModifier activeBoost)
@@ -609,6 +554,7 @@ namespace Fbt.Core
             Duration = HeroData.Value(Name, "duration"),
             BonusAgility = HeroData.Value(Name, "bonus_agility"),
             MoveSpeed = HeroData.Value(Name, "movespeed"),
+            MaxMoveSpeed = HeroData.Value(Name, "max_movespeed"),
             LevelBonus = (int)HeroData.Value(Name, "level_bonus"),
             TeleportRange = HeroData.Value(Name, "teleport_range"),
             TeleportCooldown = HeroData.Value(Name, "teleport_cooldown"),
@@ -617,25 +563,21 @@ namespace Fbt.Core
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             if (sim.Rounds.Enabled && !sim.Wtf) Used = true;
-            PendingRoundAutoCast = false;
             var boost = sim.ApplyModifier<CombatBoostModifier>(caster, caster, EffectiveDuration(caster));
             if (boost != null)
             {
                 boost.SourceAbility = caster.abilities.IndexOf(this);
                 boost.Permanent = IkkiTalents.HasPermanentShura(caster);
                 boost.DrainElapsed = 0f;
+                boost.BurnStacks = 0;
                 boost.ResetBlink();
             }
         }
 
-        internal override bool HasSnapshotState => Used || PendingRoundAutoCast;
-        internal override void WriteState(System.IO.BinaryWriter w) { w.Write(Used); w.Write(PendingRoundAutoCast); }
-        internal override void ReadState(System.IO.BinaryReader r, Simulation sim, Unit caster)
-        {
-            Used = r.ReadBoolean();
-            PendingRoundAutoCast = r.ReadBoolean();
-        }
-        internal override void ResetSnapshotState() { Used = false; PendingRoundAutoCast = false; }
+        internal override bool HasSnapshotState => Used;
+        internal override void WriteState(System.IO.BinaryWriter w) => w.Write(Used);
+        internal override void ReadState(System.IO.BinaryReader r, Simulation sim, Unit caster) => Used = r.ReadBoolean();
+        internal override void ResetSnapshotState() => Used = false;
     }
 
     /// <summary>Lua modifier_ikki_combat_boost; its numbers live on the <see cref="IkkiF"/> that gave it.</summary>
@@ -647,21 +589,32 @@ namespace Fbt.Core
         public float BlinkCooldown { get; internal set; }
         /// <summary>True under Red 1 (Eternal Shura) or Red 2 (Cursed Shura) where Shura does not expire on a timer.</summary>
         public bool Permanent { get; internal set; }
-        /// <summary>Accumulated simulated seconds toward the next 1 s Cursed Shura HP/stat drain tick.</summary>
+        /// <summary>Accumulated simulated seconds toward the next 1 s Red Shura tick.</summary>
         public float DrainElapsed { get; internal set; }
+        /// <summary>Stacking lethal HP burn stacks accumulated once per second under Red 1 (Burning Shura).</summary>
+        public int BurnStacks { get; internal set; }
 
         IkkiF Boost => (IkkiF)Parent.Abilities[SourceAbility];
         public bool IsEternal => IkkiTalents.HasEternalShura(Parent);
         public bool IsCursed => IkkiTalents.HasCursedShura(Parent);
         public bool IsPermanent => Permanent || IsEternal || IsCursed;
-        public override float StrengthBonus => IsCursed ? IkkiTalents.CursedShuraAllStatsBonus : 0f;
-        public override float AgilityBonus => Boost.EffectiveBonusAgility(Parent) + (IsCursed ? IkkiTalents.CursedShuraAllStatsBonus : 0f);
-        public override float IntelligenceBonus => IsCursed ? IkkiTalents.CursedShuraAllStatsBonus : 0f;
-        public override float MoveSpeedAbsolute => Boost.EffectiveMoveSpeed(Parent);
+        public float BurnStatBonus => IsEternal ? BurnStacks * IkkiTalents.BurningShuraStatsGainPerStack : 0f;
+        public float BurnMoveSpeedBonus => IsEternal ? BurnStacks * IkkiTalents.BurningShuraMoveSpeedGainPerStack : 0f;
+        public float BurnDashSpeedPercent => IsEternal ? BurnStacks * IkkiTalents.BurningShuraDashSpeedPctPerStack : 0f;
+        public float BurnCastTimeReduction => IsEternal
+            ? (BurnStacks / IkkiTalents.BurningShuraCastBonusIntervalStacks) * IkkiTalents.BurningShuraCastBonusStep
+            : 0f;
+        public float EffectiveMoveSpeed => Boost.EffectiveMoveSpeed(Parent);
+        public override float StrengthBonus => (IsCursed ? IkkiTalents.CursedShuraAllStatsBonus : 0f) + BurnStatBonus;
+        public override float AgilityBonus => Boost.EffectiveBonusAgility(Parent) + (IsCursed ? IkkiTalents.CursedShuraAllStatsBonus : 0f) + BurnStatBonus;
+        public override float IntelligenceBonus => (IsCursed ? IkkiTalents.CursedShuraAllStatsBonus : 0f) + BurnStatBonus;
+        public override float MoveSpeedAbsolute => IsCursed ? EffectiveMoveSpeed : -1f;
+        public override float MoveSpeedBonus => IsCursed ? 0f
+            : EffectiveMoveSpeed - Parent.MoveSpeed - (IkkiTalents.HasShuraStride(Parent) ? IkkiTalents.ShuraStrideMoveSpeedBonus : 0f);
+        public override float MoveSpeedCap => IsCursed ? 0f : MathF.Max(Boost.MaxMoveSpeed, EffectiveMoveSpeed);
+        public override float DashSpeedPercent => BurnDashSpeedPercent;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs && strong && !IsPermanent;
         public int LevelBonus => Boost.LevelBonus;
-        public override int CombatLevelBonus => IsCursed ? IkkiTalents.CursedShuraLevelBonus : 0;
-        public override bool CombatLevelAppliesToItems => false;
         public bool BlinkReady => BlinkCooldown <= 1e-4f;
         public float TotalDuration => Boost.EffectiveDuration(Parent);
         public float TeleportRange => Boost.EffectiveTeleportRange(Parent);
@@ -679,7 +632,7 @@ namespace Fbt.Core
             if (BlinkCooldown > 0f)
                 BlinkCooldown = BlinkCooldown - dt <= 1e-4f ? 0f : BlinkCooldown - dt;
 
-            if (IsCursed)
+            if (IsEternal)
             {
                 DrainElapsed += dt;
                 while (DrainElapsed >= 1f - 1e-4f)
@@ -687,8 +640,25 @@ namespace Fbt.Core
                     DrainElapsed = Math.Max(0f, DrainElapsed - 1f);
                     if (sim.IsAuthority && unit.IsAlive)
                     {
-                        float loss = unit.Health * IkkiTalents.CursedShuraHpDrainPct;
-                        unit.Health = Math.Max(1f, unit.Health - loss);
+                        BurnStacks = Math.Min(10000, BurnStacks + 1);
+                        float loss = unit.MaxHealth * BurnStacks * IkkiTalents.BurningShuraHpBurnPctPerStack;
+                        if (unit.Health <= loss + 1e-4f)
+                        {
+                            sim.ForceKill(unit, preventRevive: false);
+                            return true;
+                        }
+                        unit.Health -= loss;
+                    }
+                }
+            }
+            else if (IsCursed)
+            {
+                DrainElapsed += dt;
+                while (DrainElapsed >= 1f - 1e-4f)
+                {
+                    DrainElapsed = Math.Max(0f, DrainElapsed - 1f);
+                    if (sim.IsAuthority && unit.IsAlive)
+                    {
                         var drain = IkkiShuraDrainModifier.Of(unit);
                         if (drain == null)
                             unit.modifiers.Add(new IkkiShuraDrainModifier { Parent = unit, Caster = unit, Remaining = 1f, Stacks = 1 });
@@ -738,6 +708,7 @@ namespace Fbt.Core
             w.Write(BlinkCooldown);
             w.Write(Permanent);
             w.Write(DrainElapsed);
+            w.Write(BurnStacks);
         }
 
         internal override void Read(System.IO.BinaryReader r)
@@ -746,9 +717,11 @@ namespace Fbt.Core
             BlinkCooldown = r.ReadSingle();
             Permanent = r.ReadBoolean();
             DrainElapsed = r.ReadSingle();
+            BurnStacks = r.ReadInt32();
             if (SourceAbility < 0 || SourceAbility >= Parent.Abilities.Count || !(Parent.Abilities[SourceAbility] is IkkiF)
                 || !(BlinkCooldown >= 0f && BlinkCooldown <= 600f)
-                || !(DrainElapsed >= 0f && DrainElapsed <= 10f))
+                || !(DrainElapsed >= 0f && DrainElapsed <= 10f)
+                || BurnStacks < 0 || BurnStacks > 10000)
                 throw new System.IO.InvalidDataException("Bad combat boost modifier.");
         }
     }
@@ -775,8 +748,11 @@ namespace Fbt.Core
         {
             if (baseCastTime <= 0f) return baseCastTime;
             float result = baseCastTime;
-            if (IkkiTalents.HasCursedShura(caster))
+            var boost = CombatBoostModifier.Of(caster);
+            if (boost?.IsCursed == true)
                 result -= IkkiTalents.CursedShuraCastReduction;
+            if (includeDrainPenalty && boost != null)
+                result -= boost.BurnCastTimeReduction;
             if (includeDrainPenalty && IkkiShuraDrainModifier.Of(caster) is IkkiShuraDrainModifier drain)
                 result += drain.CastTimePenalty;
             return MathF.Max(0.02f, result);
@@ -807,7 +783,7 @@ namespace Fbt.Core
                     continue;
                 var direction = sim.SeenPosition(caster, u) - caster.Position;
                 float distance = direction.Length();
-                if (distance <= radius && Vector2.Dot(forward, direction) >= distance * minDot - 1e-6f) result.Add(u);
+                if (distance <= radius + u.ExtraHullRadius && Vector2.Dot(forward, direction) >= distance * minDot - 1e-6f) result.Add(u);
             }
             return result;
         }

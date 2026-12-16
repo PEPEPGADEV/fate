@@ -108,7 +108,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(data, "CombatLevel", 2f)),
                 CastTime = Kv1.Float(v, "custom_cast_time", 0.08f),
-                Cooldown = Kv1.Float(v, "custom_cooldown", 40.0f),
+                Cooldown = Kv1.Float(v, "custom_cooldown", 30.0f),
                 LungeDistance = Math.Max(120f, Kv1.Float(v, "lunge_distance", 420f)),
                 LungeSpeed = Math.Max(400f, Kv1.Float(v, "lunge_speed", 2200f)),
                 HitRadius = Math.Max(40f, Kv1.Float(v, "hit_radius", 105f)),
@@ -290,9 +290,10 @@ namespace Fbt.Core
 
                 var rel = u.Position - caster.Position;
                 float along = Vector2.Dot(rel, dir);
-                if (along < -Simulation.HullRadius - 24f || along > maxAlong + Simulation.HullRadius) continue;
+                float hull = u.HullRadius;
+                if (along < -hull - 24f || along > maxAlong + hull) continue;
                 float lat = MathF.Abs(rel.X * dir.Y - rel.Y * dir.X);
-                if (lat <= maxLat + Simulation.HullRadius)
+                if (lat <= maxLat + hull)
                     return true;
             }
             return false;

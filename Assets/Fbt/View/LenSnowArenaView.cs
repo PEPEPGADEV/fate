@@ -93,22 +93,43 @@ namespace Fbt.View
         static bool reloadHooked;
 #endif
 
+        internal const int PrewarmStageCount = 3;
+
+        internal static void PrewarmAssetsStage(int stage)
+        {
+            switch (stage)
+            {
+                case 0:
+                    EnsureSnowGroundTextures();
+                    break;
+                case 1:
+                    EnsureSecondaryTexturesAndAudio();
+                    break;
+                case 2:
+                {
+                    bool wasBuilt = root != null;
+                    EnsureBuilt();
+                    if (!wasBuilt && root != null)
+                    {
+                        root.SetActive(false);
+                        activeSlot = -1;
+                    }
+                    VfxPlayer.EnqueueMaterialWarmup(snowGroundMat);
+                    VfxPlayer.EnqueueMaterialWarmup(boulderMat);
+                    VfxPlayer.EnqueueMaterialWarmup(pineMat);
+                    VfxPlayer.EnqueueMaterialWarmup(grainMat);
+                    VfxPlayer.EnqueueMaterialWarmup(flakeMat);
+                    VfxPlayer.EnqueueMaterialWarmup(spindriftMat);
+                    VfxPlayer.EnqueueMaterialWarmup(mistVeilMat);
+                    break;
+                }
+            }
+        }
+
         internal static void PrewarmAssets()
         {
-            bool wasBuilt = root != null;
-            EnsureBuilt();
-            if (!wasBuilt && root != null)
-            {
-                root.SetActive(false);
-                activeSlot = -1;
-            }
-            VfxPlayer.EnqueueMaterialWarmup(snowGroundMat);
-            VfxPlayer.EnqueueMaterialWarmup(boulderMat);
-            VfxPlayer.EnqueueMaterialWarmup(pineMat);
-            VfxPlayer.EnqueueMaterialWarmup(grainMat);
-            VfxPlayer.EnqueueMaterialWarmup(flakeMat);
-            VfxPlayer.EnqueueMaterialWarmup(spindriftMat);
-            VfxPlayer.EnqueueMaterialWarmup(mistVeilMat);
+            for (int stage = 0; stage < PrewarmStageCount; stage++)
+                PrewarmAssetsStage(stage);
         }
 
         internal static void Update(Simulation world, Unit ownUnit, bool active, float dt)
@@ -432,9 +453,8 @@ namespace Fbt.View
             }
         }
 
-        static void EnsureBuilt()
+        static void EnsureEditorReloadHook()
         {
-            if (root != null) return;
 #if UNITY_EDITOR
             if (!reloadHooked)
             {
@@ -442,6 +462,32 @@ namespace Fbt.View
                 UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += Dispose;
             }
 #endif
+        }
+
+        static void EnsureSnowGroundTextures()
+        {
+            if (snowAlbedoTex != null && snowNormalTex != null) return;
+            EnsureEditorReloadHook();
+            DestroyObj(ref snowAlbedoTex);
+            DestroyObj(ref snowNormalTex);
+            BuildSnowGroundTextures(512, out snowAlbedoTex, out snowNormalTex);
+        }
+
+        static void EnsureSecondaryTexturesAndAudio()
+        {
+            EnsureEditorReloadHook();
+            if (boulderTex == null) boulderTex = BuildSnowBoulderTexture(128);
+            if (pineTex == null) pineTex = BuildSnowPineTexture(128);
+            if (grainTex == null) grainTex = BuildSnowGrainTexture(64);
+            if (flakeAtlasTex == null) flakeAtlasTex = BuildSnowflakeAtlasTexture(128);
+            if (blizzardNoiseTex == null) blizzardNoiseTex = BuildBlizzardNoiseTexture(256);
+            if (blizzardWindClip == null) blizzardWindClip = BuildBlizzardWindClip();
+        }
+
+        static void EnsureBuilt()
+        {
+            if (root != null) return;
+            EnsureEditorReloadHook();
             Vector3 center = CenterWorld(0);
             float walkRM = MapNavGrid.SnowArenaWalkRadius * WorldScale.MetersPerUnit;
 
@@ -449,12 +495,8 @@ namespace Fbt.View
             root.transform.position = center;
             activeSlot = 0;
 
-            BuildSnowGroundTextures(512, out snowAlbedoTex, out snowNormalTex);
-            boulderTex = BuildSnowBoulderTexture(128);
-            pineTex = BuildSnowPineTexture(128);
-            grainTex = BuildSnowGrainTexture(64);
-            flakeAtlasTex = BuildSnowflakeAtlasTexture(128);
-            blizzardNoiseTex = BuildBlizzardNoiseTexture(256);
+            EnsureSnowGroundTextures();
+            EnsureSecondaryTexturesAndAudio();
 
             var mapShader = Shader.Find("Fbt/Map/FuyukiBuilding") ?? Shader.Find("Universal Render Pipeline/Lit");
             if (mapShader != null)
@@ -650,7 +692,7 @@ namespace Fbt.View
 
             // 6. Seamless stereo procedural roaring winter gale audio (separate host so it can fade out cleanly
             //    after root hides, and remains unmuffled while ViewClock.EnvironmentMuffle ducks all other audio).
-            blizzardWindClip = BuildBlizzardWindClip();
+            if (blizzardWindClip == null) blizzardWindClip = BuildBlizzardWindClip();
             audioHost = new GameObject("LenBlizzardWindAudio") { hideFlags = HideFlags.DontSave };
             blizzardWindAudio = audioHost.AddComponent<AudioSource>();
             blizzardWindAudio.clip = blizzardWindClip;

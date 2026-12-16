@@ -47,6 +47,7 @@ namespace Fbt.View
             bool streetTough = MetalBatTalents.HasStreetTough(u);
             bool spiritGrip = MetalBatTalents.HasSpiritGrip(u);
             bool unbroken = MetalBatTalents.HasUnbrokenSpirit(u);
+            bool technicality = MetalBatTalents.HasTechnicality(u);
 
             float decayDelay = d.SpiritDecayDelay + (streetTough ? MetalBatTalents.StreetToughDecayDelayBonus : 0f);
             float slowAngle = d.EffectiveSlowAngle(u);
@@ -68,6 +69,9 @@ namespace Fbt.View
             string wallExtra = MetalBatTalents.HasTemperedBat(u)
                 ? $" {DescriptionBlocks.Muted($"· о стену: −{DescriptionBlocks.Num(MetalBatTalents.TemperedBatSlowPct, "0")}% скорости передвижения на {DescriptionBlocks.Sec(MetalBatTalents.TemperedBatCrippleDuration, "0.#")}")}"
                 : "";
+            string propStunExtra = technicality
+                ? $" · прямое попадание запущенным объектом оглушает на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(MetalBatTalents.TechnicalityPropStunDuration))}"
+                : "";
 
             var desc = DescriptionBlocks.Create()
                 .Summary("Копит Боевой Дух в бою, усиливая Силу, скорость передвижения и скорость подготовки способностей, а также замедляет чужие снаряды вблизи для отбивания.")
@@ -80,7 +84,7 @@ namespace Fbt.View
                 .Stat("Боулинг",
                     $"столкновение врага со стеной, героем или объектом: {DescriptionBlocks.Damage(MbApDmg(u, d.WallSlamDamageMult), $"{DescriptionBlocks.Num(d.WallSlamDamageMult, "0.##")} × СИЛ", isPure: false)} · оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(d.WallSlamStun))}{wallExtra}")
                 .Stat("Объекты",
-                    $"отбитые снаряды получают {DescriptionBlocks.Guard("+1 LVL")} {DescriptionBlocks.Muted("(до LVL 5)")} · машины не разрушаются при попадании; малые объекты разбиваются о врага и остаются лежать при промахе")
+                    $"отбитые снаряды получают {DescriptionBlocks.Guard("+1 LVL")} {DescriptionBlocks.Muted("(до LVL 5)")}{propStunExtra} · машины не разрушаются при попадании; малые объекты разбиваются о врага и остаются лежать при промахе")
                 .Note("Холостые применения способностей и промахи Боевой Дух не накапливают.");
 
             if (unbroken)
@@ -94,6 +98,13 @@ namespace Fbt.View
                     $"Предел Духа {DescriptionBlocks.Val(DescriptionBlocks.Num(MetalBatTalents.UnbrokenSpiritMaxSpirit, "0"))}, набор {DescriptionBlocks.Val($"+{Mathf.RoundToInt((MetalBatTalents.UnbrokenSpiritGainScale - 1f) * 100f)}%")}, до {DescriptionBlocks.Guard($"+{Mathf.RoundToInt(MetalBatTalents.UnbrokenSpiritMaxMagicResist * 100f)}%")} маг. сопротивления.",
                     $"При {DescriptionBlocks.Val("<50% HP")} лечит до {DescriptionBlocks.Guard("49% HP")} ({DescriptionBlocks.Num(MetalBatTalents.UnbrokenHealBasePctPerSec * 100f, "0.##")}%–{DescriptionBlocks.Num((MetalBatTalents.UnbrokenHealBasePctPerSec + MetalBatTalents.UnbrokenHealSpiritPctPerSec) * 100f, "0.##")}% макс. HP/с; предел за раунд: {DescriptionBlocks.Num(MetalBatTalents.UnbrokenHealBaseRoundCapFraction * 100f, "0.#")}% + {DescriptionBlocks.Num(MetalBatTalents.UnbrokenHealCapFractionPerSpirit * 100f, "0.##")}% за 1 Духа, максимум {DescriptionBlocks.Num(MetalBatTalents.UnbrokenHealMaxRoundCapFraction * 100f, "0")}% — сейчас {DescriptionBlocks.Val($"{DescriptionBlocks.Num(capPct, "0.#")}%")}{liveHeal}).",
                     $"При смертельном уроне {DescriptionBlocks.Muted("(1 раз за раунд)")} остаётся на {DescriptionBlocks.Guard("1 HP")}, пока есть Дух ({DescriptionBlocks.Num(MetalBatTalents.UnbrokenUndyingDrainEarly, "0")}/с первые {DescriptionBlocks.Sec(MetalBatTalents.UnbrokenUndyingEscalationTime, "0")}, затем {DescriptionBlocks.Num(MetalBatTalents.UnbrokenUndyingDrainLate, "0")}/с; гарантированная смерть через {DescriptionBlocks.Sec(MetalBatTalents.UnbrokenUndyingMaxDuration, "0")}, без воскрешения от Часов Данте).");
+            }
+            if (technicality)
+            {
+                desc.Talent(
+                    "red",
+                    "ТЕХНИЧНОСТЬ",
+                    $"«Глаз Бэттера» действует на {DescriptionBlocks.Val("360°")}, а прямое попадание запущенным объектом оглушает врага на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(MetalBatTalents.TechnicalityPropStunDuration))}.");
             }
             if (spiritGrip)
             {
@@ -248,9 +259,12 @@ namespace Fbt.View
                 .Stat("Подбрасывание", $"впереди на {DescriptionBlocks.Val(DescriptionBlocks.Num(w.TossForwardOffset, "0"))} {DescriptionBlocks.Muted("· в воздухе")} {DescriptionBlocks.Val(DescriptionBlocks.Sec(w.AirDuration))}");
             if (shieldLvl > 0)
                 desc.Stat("Щит в воздухе", $"{DescriptionBlocks.Guard($"LVL {shieldLvl}")} {DescriptionBlocks.Muted("· останавливает вражеские снаряды, рывки и способности")}");
+            string propStunExtra = MetalBatTalents.HasTechnicality(u)
+                ? $" · оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(MetalBatTalents.TechnicalityPropStunDuration))}"
+                : "";
             return desc
                 .Stat("Заряды", chargesVal)
-                .Stat("Отбитый объект", $"снаряд {DescriptionBlocks.Guard($"LVL {battedLvl}")} {DescriptionBlocks.Muted("при ударе Q / E / R · сохраняет урон (0.6–0.75 × СИЛ) и отбрасывание объекта")}")
+                .Stat("Отбитый объект", $"снаряд {DescriptionBlocks.Guard($"LVL {battedLvl}")} {DescriptionBlocks.Muted("при ударе Q / E / R · сохраняет урон (0.6–0.75 × СИЛ) и отбрасывание объекта")}{propStunExtra}")
                 .ToString();
         }
 

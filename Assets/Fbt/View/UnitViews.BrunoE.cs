@@ -30,11 +30,13 @@ namespace Fbt.View
 
             public BrunoBodyZipperVfx BodyZipperVfx;
             public BrunoBodyZipperVfx.BodyZipperHandle SelfSplitHandle;
+            public bool SelfSplitActive;
+            public bool SelfSplitPrewarmAttempted;
             public bool LastEDashing;
             public float SelfSplitSparkAccum;
             readonly List<BrunoBodyMarkVisual> markedBodySlashes = new List<BrunoBodyMarkVisual>(4);
 
-            public bool HidesUnitMesh => SelfSplitHandle.IsValid;
+            public bool HidesUnitMesh => SelfSplitActive && SelfSplitHandle.IsValid;
 
             void EnsureBrunoEBodyVfx()
             {
@@ -43,8 +45,18 @@ namespace Fbt.View
                     BodyZipperVfx = new BrunoBodyZipperVfx(null, ZipperVfx);
             }
 
+            void DeactivateSelfSplit()
+            {
+                SelfSplitActive = false;
+                if (SelfSplitHandle.IsValid)
+                    BodyZipperVfx?.SetSplitVisible(SelfSplitHandle, false);
+                SelfSplitSparkAccum = 0f;
+            }
+
             void ClearSelfSplit()
             {
+                SelfSplitActive = false;
+                SelfSplitPrewarmAttempted = false;
                 if (SelfSplitHandle.IsValid)
                 {
                     BodyZipperVfx?.RemoveSplit(SelfSplitHandle);
@@ -76,7 +88,7 @@ namespace Fbt.View
             void MarkBrunoESeen(bool resetActive)
             {
                 if (!resetActive) return;
-                ClearSelfSplit();
+                DeactivateSelfSplit();
                 ClearAllMarkedBodySlashes();
                 LastEDashing = false;
             }
@@ -188,7 +200,7 @@ namespace Fbt.View
                 var be = BrunoE.Of(unit);
                 if (be == null || unit == null)
                 {
-                    ClearSelfSplit();
+                    DeactivateSelfSplit();
                     ClearAllMarkedBodySlashes();
                     LastEDashing = false;
                     return false;
@@ -197,12 +209,35 @@ namespace Fbt.View
                 bool dashing = unit.IsAlive && be.IsDashing;
                 bool acting = dashing;
 
+                if (!SelfSplitHandle.IsValid && !SelfSplitPrewarmAttempted && !dashing && unit.IsAlive
+                    && !hidden && e.Transform != null && e.Renderers != null
+                    && drawnWorld != null && drawnWorld.Rounds.Enabled && drawnWorld.Rounds.InBuyPhase)
+                {
+                    PrewarmBrunoSelfSplit(e);
+                }
+
                 if (dashing)
                 {
-                    if (!SelfSplitHandle.IsValid && !hidden && e.Transform != null && e.Renderers != null)
-                        SpawnBrunoSelfSplit(e, unit, be);
+                    Vector3 dashFwd = new Vector3(be.DashDirection.X, 0f, be.DashDirection.Y);
+                    if (dashFwd.sqrMagnitude < 1e-4f && e.Transform != null) dashFwd = e.Transform.forward;
+                    dashFwd.y = 0f;
+                    if (dashFwd.sqrMagnitude < 1e-4f) dashFwd = Vector3.forward;
+                    dashFwd.Normalize();
+                    Quaternion dashRot = Quaternion.LookRotation(dashFwd, Vector3.up);
 
-                    if (SelfSplitHandle.IsValid && BodyZipperVfx != null)
+                    if (!SelfSplitActive && !hidden && e.Transform != null && e.Renderers != null)
+                    {
+                        if (!SelfSplitHandle.IsValid)
+                            BuildCachedBrunoSelfSplit(e);
+                        if (SelfSplitHandle.IsValid && BodyZipperVfx != null)
+                        {
+                            SelfSplitActive = true;
+                            SelfSplitSparkAccum = 0f;
+                            BodyZipperVfx.SetSplitFollow(SelfSplitHandle, e.Transform, dashRot);
+                        }
+                    }
+
+                    if (SelfSplitActive && SelfSplitHandle.IsValid && BodyZipperVfx != null)
                     {
                         float total = Mathf.Max(0.12f, be.DashTotalDuration);
                         float t = Mathf.Clamp01(be.DashElapsed / total);
@@ -227,9 +262,9 @@ namespace Fbt.View
                             zipWrap = Mathf.Lerp(1f, 0.12f, smooth);
                         }
 
-                        BodyZipperVfx.SetSplitProgress(SelfSplitHandle, zipWrap, gap);
+                        BodyZipperVfx.SetSplitProgress(SelfSplitHandle, zipWrap, gap, applyImmediately: false);
                         BodyZipperVfx.SetSplitVisible(SelfSplitHandle, !hidden);
-                        BodyZipperVfx.SyncSplitFollow(SelfSplitHandle);
+                        BodyZipperVfx.SetSplitFollow(SelfSplitHandle, e.Transform, dashRot);
 
                         if (!hidden && dt > 0f && e.Transform != null)
                         {
@@ -238,8 +273,8 @@ namespace Fbt.View
                             {
                                 SelfSplitSparkAccum -= 1f;
                                 Vector3 midWorld = e.Transform.position + Vector3.up * 0.96f;
-                                Vector3 backDir = -new Vector3(be.DashDirection.X, 0f, be.DashDirection.Y);
-                                ZipperVfx.SpawnBurstSparks(midWorld, Vector3.up, backDir.sqrMagnitude > 1e-4f ? backDir.normalized : Vector3.back, 1, 0.72f);
+                                Vector3 backDir = -dashFwd;
+                                ZipperVfx.SpawnBurstSparks(midWorld, Vector3.up, backDir, 1, 0.72f);
                             }
                         }
                     }
@@ -248,7 +283,7 @@ namespace Fbt.View
                 {
                     if (LastEDashing)
                     {
-                        ClearSelfSplit();
+                        DeactivateSelfSplit();
                         if (unit.IsAlive && !hidden && e.Animation != null && !Simulation.IsEffectivelyStunned(unit))
                         {
                             string rec = ResolveClip(e.Animation, "recovery") ?? ResolveClip(e.Animation, "zipper_dive_end");
@@ -261,9 +296,9 @@ namespace Fbt.View
                             }
                         }
                     }
-                    else if (SelfSplitHandle.IsValid)
+                    else if (SelfSplitActive)
                     {
-                        ClearSelfSplit();
+                        DeactivateSelfSplit();
                     }
                 }
                 LastEDashing = dashing;
@@ -276,12 +311,41 @@ namespace Fbt.View
                 return acting;
             }
 
-            void SpawnBrunoSelfSplit(Entry e, Unit unit, BrunoE be)
+            void PrewarmBrunoSelfSplit(Entry e)
+            {
+                SelfSplitPrewarmAttempted = true;
+                string prevClip = e.Clip;
+                float prevTime = (e.Animation != null && !string.IsNullOrEmpty(prevClip) && e.Animation[prevClip] != null)
+                    ? e.Animation[prevClip].time
+                    : 0f;
+
+                BuildCachedBrunoSelfSplit(e);
+                if (SelfSplitHandle.IsValid && BodyZipperVfx != null)
+                    BodyZipperVfx.SetSplitVisible(SelfSplitHandle, false);
+
+                if (e.Animation != null)
+                {
+                    string restoreClip = (!string.IsNullOrEmpty(prevClip) && e.Animation[prevClip] != null)
+                        ? prevClip
+                        : ResolveClip(e.Animation, "stand");
+                    var restoreState = restoreClip != null ? e.Animation[restoreClip] : null;
+                    if (restoreState != null)
+                    {
+                        e.Bodygroups?.ApplyAt(restoreState.clip, prevTime);
+                        e.Animation.Play(restoreClip);
+                        restoreState.time = prevTime;
+                        e.Animation.Sample();
+                    }
+                }
+                e.Clip = null;
+            }
+
+            void BuildCachedBrunoSelfSplit(Entry e)
             {
                 EnsureBrunoEBodyVfx();
                 if (e.Transform == null || e.Renderers == null) return;
 
-                // Sample a sleek forward-leaning dodge pose before baking Bruno's split halves.
+                // Sample a sleek forward-leaning dodge pose once and cache the local-space split rig for all future E casts.
                 if (e.Animation != null)
                 {
                     string poseClip = ResolveClip(e.Animation, "dash")
@@ -315,23 +379,23 @@ namespace Fbt.View
 
                 if (BrunoBodyZipperVfx.ComputeBodyBounds(e.Renderers, e.Ring, out var centroid, out float minY, out float maxY))
                 {
-                    Vector3 fwd = new Vector3(be.DashDirection.X, 0f, be.DashDirection.Y);
-                    if (fwd.sqrMagnitude < 1e-4f) fwd = e.Transform.forward;
-                    fwd.y = 0f;
-                    if (fwd.sqrMagnitude < 1e-4f) fwd = Vector3.forward;
-                    fwd.Normalize();
-                    Vector3 right = Vector3.Cross(Vector3.up, fwd).normalized;
+                    Vector3 anchorFwd = e.Transform.forward;
+                    anchorFwd.y = 0f;
+                    if (anchorFwd.sqrMagnitude < 1e-4f) anchorFwd = Vector3.forward;
+                    anchorFwd.Normalize();
+                    Vector3 anchorRight = Vector3.Cross(Vector3.up, anchorFwd).normalized;
+                    Quaternion anchorRot = Quaternion.LookRotation(anchorFwd, Vector3.up);
 
                     Vector3 planeOrigin = new Vector3(centroid.x, Mathf.Lerp(minY, maxY, 0.50f), centroid.z);
-                    Vector3 planeNormal = (Quaternion.AngleAxis(14f, fwd) * Vector3.up).normalized;
-                    Vector3 slideDir = (-fwd * 0.55f + right * 0.84f).normalized;
+                    Vector3 planeNormal = (Quaternion.AngleAxis(14f, anchorFwd) * Vector3.up).normalized;
+                    Vector3 slideDir = (-anchorFwd * 0.55f + anchorRight * 0.84f).normalized;
 
                     SelfSplitHandle = BodyZipperVfx.SpawnBodySplit(
                         e.Renderers,
                         e.Ring,
                         planeOrigin,
                         planeNormal,
-                        fwd,
+                        anchorFwd,
                         slideDir,
                         maxGapM: 0.42f,
                         maxSlideM: 0.30f,
@@ -342,9 +406,9 @@ namespace Fbt.View
                         holdDur: 0.16f,
                         closeDur: 0.08f,
                         autoRejoin: false,
-                        manageSourceRenderers: false);
-                    if (SelfSplitHandle.IsValid)
-                        BodyZipperVfx.SetSplitFollow(SelfSplitHandle, e.Transform);
+                        manageSourceRenderers: false,
+                        anchorPos: e.Transform.position,
+                        anchorRot: anchorRot);
                 }
 
                 if (swappedMats && savedTranslucent != null)
@@ -414,12 +478,15 @@ namespace Fbt.View
                         float frac = 1f - Mathf.Clamp01(mod.Remaining / totalDur);
                         openU = Mathf.Lerp(0.30f, 0.88f, frac * frac);
                     }
-                    bool updateOpen = Mathf.Abs(openU - vis.LastOpenU) > 0.015f;
+                    bool updateOpen = Mathf.Abs(openU - vis.LastOpenU) > 0.03f;
 
                     Vector3 frontDir = ve.Transform.forward;
                     frontDir.y = 0f;
                     if (frontDir.sqrMagnitude < 1e-4f) frontDir = Vector3.forward;
                     else frontDir.Normalize();
+
+                    MeshBisector.BakedBodySurface victimSurface = null;
+                    bool triedCapture = false;
 
                     for (int s = 0; s < vis.Handles.Length; s++)
                     {
@@ -437,18 +504,27 @@ namespace Fbt.View
                         if (!vis.Handles[s].IsValid && victimVisible)
                         {
                             EnsureBrunoEBodyVfx();
-                            var preset = BrunoESlashPresets[s];
-                            vis.Handles[s] = BodyZipperVfx.AttachBodySlash(
-                                ve.Transform,
-                                ve.Renderers,
-                                ve.Ring,
-                                frontDir,
-                                heightFrac: preset.heightFrac,
-                                tiltDeg: preset.tiltDeg,
-                                arcFraction: preset.arcFrac,
-                                openFrontU: openU,
-                                maxHalfWidth: preset.maxHalfWidth,
-                                toothScale: 0.36f);
+                            if (!triedCapture)
+                            {
+                                triedCapture = true;
+                                victimSurface = BodyZipperVfx.CaptureBodySurface(ve.Renderers, ve.Ring);
+                            }
+                            if (victimSurface != null)
+                            {
+                                var preset = BrunoESlashPresets[s];
+                                vis.Handles[s] = BodyZipperVfx.AttachBodySlash(
+                                    ve.Transform,
+                                    ve.Renderers,
+                                    ve.Ring,
+                                    frontDir,
+                                    heightFrac: preset.heightFrac,
+                                    tiltDeg: preset.tiltDeg,
+                                    arcFraction: preset.arcFrac,
+                                    openFrontU: openU,
+                                    maxHalfWidth: preset.maxHalfWidth,
+                                    toothScale: 0.36f,
+                                    prebakedSurface: victimSurface);
+                            }
                         }
 
                         if (vis.Handles[s].IsValid)
@@ -465,7 +541,7 @@ namespace Fbt.View
 
             void OnBrunoELateUpdate(UnitViews owner, Entry e)
             {
-                if (SelfSplitHandle.IsValid && BodyZipperVfx != null)
+                if (SelfSplitActive && SelfSplitHandle.IsValid && BodyZipperVfx != null)
                     BodyZipperVfx.SyncSplitFollow(SelfSplitHandle);
             }
         }

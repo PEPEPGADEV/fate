@@ -135,13 +135,22 @@ namespace Fbt.View
                 }
                 else if (ev.SecondaryId == ZenitsuD.CueEndlessTeleportOrigin
                     || ev.SecondaryId == ZenitsuD.CueEndlessTeleportDest
+                    || ev.SecondaryId == ZenitsuD.CueRetaliationExecuteOrigin
+                    || ev.SecondaryId == ZenitsuD.CueRetaliationExecuteDest
                     || (ev.SecondaryId >= ZenitsuD.CueEndlessMarkLightning && ev.SecondaryId < ZenitsuD.CueEndlessMarkLightning + 64))
                 {
                     if (!own && !owner.IsPointVisible(ev.Position)) return;
-                    bool isOrigin = ev.SecondaryId == ZenitsuD.CueEndlessTeleportOrigin;
-                    bool isDest = ev.SecondaryId == ZenitsuD.CueEndlessTeleportDest;
+                    bool isOrigin = ev.SecondaryId == ZenitsuD.CueEndlessTeleportOrigin
+                        || ev.SecondaryId == ZenitsuD.CueRetaliationExecuteOrigin;
+                    bool isExecuteOrigin = ev.SecondaryId == ZenitsuD.CueRetaliationExecuteOrigin;
+                    bool isExecuteDest = ev.SecondaryId == ZenitsuD.CueRetaliationExecuteDest;
+                    bool isDest = ev.SecondaryId == ZenitsuD.CueEndlessTeleportDest || isExecuteDest;
                     var at = WorldScale.ToWorld(ev.Position);
                     var origin = at + Vector3.up * 0.5f;
+                    if (isExecuteOrigin)
+                    {
+                        owner.SpawnTimed(root + "zenitsu_g/zen_blinkv2.vpcf", unit, -1, null, 2f, at, Quaternion.identity);
+                    }
                     var bolt = owner.SpawnTimed(root + "zenitsu_g/zenitsu_lighting_strike.vpcf", unit, -1, null,
                         ComboLightningVisualDuration, at, Quaternion.identity, destroyImmediate: true);
                     if (bolt != null)
@@ -149,15 +158,18 @@ namespace Fbt.View
                         bolt.MuteSounds = true;
                         bolt.SetControlPoint(2, at, Quaternion.identity);
                     }
-                    var strike = owner.SpawnTimed(root + "zenitsu_f/zenitsu_strike.vpcf", unit, -1, null, 2.4f, origin, Quaternion.identity);
-                    strike?.SetControlPoint(1, origin + Vector3.up * 14f, Quaternion.identity);
-                    owner.SpawnTimed(root + "zenitsu_f/impact_circle_version/zenitsu_strike_impact.vpcf", unit, -1, null, 1.2f, at + Vector3.up * 0.15f, Quaternion.identity);
+                    if (!isExecuteOrigin)
+                    {
+                        var strike = owner.SpawnTimed(root + "zenitsu_f/zenitsu_strike.vpcf", unit, -1, null, 2.4f, origin, Quaternion.identity);
+                        strike?.SetControlPoint(1, origin + Vector3.up * 14f, Quaternion.identity);
+                        owner.SpawnTimed(root + "zenitsu_f/impact_circle_version/zenitsu_strike_impact.vpcf", unit, -1, null, 1.2f, at + Vector3.up * 0.15f, Quaternion.identity);
+                    }
                     if (!isOrigin)
                     {
                         owner.PlayPositionalSound("Zenitsu/zenitsu_F_vfx", at, unit.TimeScale, unit.Id, volumeScale: 1.0f);
                         owner.PlayLightningSound(at, unit.TimeScale, unit.Id, volumeScale: 0.9f, minDist: 10f, maxDist: 65f);
                         if (own)
-                            FollowCamera.Shake(isDest ? 12f : 10f, isDest ? 0.38f : 0.30f);
+                            FollowCamera.Shake(isExecuteDest ? 14f : isDest ? 12f : 10f, isExecuteDest ? 0.40f : isDest ? 0.38f : 0.30f);
                     }
                 }
             }

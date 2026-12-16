@@ -48,6 +48,9 @@ namespace Fbt.View
             public Transform SliderTr, BottomStopTr, TopStopTr;
             public float MaxHalfWidth, ToothScale, TapeWidth, OutClearance;
             public float OpenFrontU, Alpha, Phase;
+            public bool MeshesInitialized;
+            public List<Vector3> TeethPos;
+            public List<Vector3> TeethNrm;
             public MaterialPropertyBlock VoidBlock = new MaterialPropertyBlock();
             public MaterialPropertyBlock TapeBlock = new MaterialPropertyBlock();
             public MaterialPropertyBlock MetalBlock = new MaterialPropertyBlock();
@@ -57,6 +60,7 @@ namespace Fbt.View
         {
             public GameObject Root;
             public Vector3 BaseOrigin;
+            public Quaternion BaseRot = Quaternion.identity;
             public Vector3 OffsetPos;
             public Quaternion OffsetRot = Quaternion.identity;
             public readonly List<Mesh> OwnedMeshes = new List<Mesh>(10);
@@ -69,6 +73,7 @@ namespace Fbt.View
         {
             public Vector3 PlaneOrigin;
             public Vector3 PlaneNormal;
+            public Vector3 LoopPlaneNormal;
             public Vector3 SplitSlideDir;
             public float MaxGapM;
             public float MaxSlideM;
@@ -87,7 +92,12 @@ namespace Fbt.View
         {
             public int Id;
             public GameObject Root;
-            public Transform FollowTarget; public Vector3 SpawnRootPos;
+            public Transform FollowTarget;
+            public Vector3 SpawnRootPos;
+            public bool IsLocalAnchored;
+            public bool HasFollowRotation;
+            public Quaternion FollowRotation = Quaternion.identity;
+            public bool Active = true;
             public Renderer[] HiddenSourceRenderers;
             public bool[] SavedEnabledStates;
             public readonly List<SplitSegment> Segments = new List<SplitSegment>(2);
@@ -175,12 +185,19 @@ namespace Fbt.View
         readonly List<BodySlashInstance> slashes = new List<BodySlashInstance>(8);
         readonly List<BodySplitInstance> splits = new List<BodySplitInstance>(4);
         readonly List<ShatterInstance> shatters = new List<ShatterInstance>(4);
+        readonly MeshBisector.BakedBodySurface reusableSurface = new MeshBisector.BakedBodySurface();
+        static readonly Dictionary<int, Transform> torsoBoneCache = new Dictionary<int, Transform>(32);
         int nextId = 1;
 
         public BrunoBodyZipperVfx(Transform parent = null, BrunoZipperVfx sparkEmitter = null)
         {
             parentRoot = parent;
             sparkHost = sparkEmitter;
+        }
+
+        internal MeshBisector.BakedBodySurface CaptureBodySurface(Renderer[] renderers, Renderer skipRenderer)
+        {
+            return reusableSurface.Capture(renderers, skipRenderer) ? reusableSurface : null;
         }
 
         public static bool ComputeBodyBounds(Renderer[] renderers, Renderer skipRenderer, out Vector3 centroid, out float minY, out float maxY)
@@ -222,8 +239,13 @@ namespace Fbt.View
         static Vector3 ResolveTorsoAnchorXZ(Transform targetRoot, Vector3 fallbackCentroid)
         {
             if (targetRoot == null) return fallbackCentroid;
+            int id = targetRoot.GetInstanceID();
+            if (torsoBoneCache.TryGetValue(id, out var cached))
+                return cached != null ? cached.position : targetRoot.position;
+
             var all = targetRoot.GetComponentsInChildren<Transform>(true);
             Transform fallbackSpine = null;
+            Transform found = null;
             for (int i = 0; i < all.Length; i++)
             {
                 string n = all[i].name;
@@ -234,13 +256,19 @@ namespace Fbt.View
                     || n.IndexOf("spine2", StringComparison.OrdinalIgnoreCase) >= 0
                     || n.IndexOf("spine_02", StringComparison.OrdinalIgnoreCase) >= 0
                     || n.IndexOf("upperbody", StringComparison.OrdinalIgnoreCase) >= 0)
-                    return all[i].position;
+                {
+                    found = all[i];
+                    break;
+                }
                 if (fallbackSpine == null && (n.IndexOf("spine", StringComparison.OrdinalIgnoreCase) >= 0
                     || n.IndexOf("pelvis", StringComparison.OrdinalIgnoreCase) >= 0
                     || string.Equals(n, "hips", StringComparison.OrdinalIgnoreCase)))
                     fallbackSpine = all[i];
             }
-            return fallbackSpine != null ? fallbackSpine.position : targetRoot.position;
+            var chosen = found != null ? found : (fallbackSpine != null ? fallbackSpine : targetRoot);
+            if (torsoBoneCache.Count > 128) torsoBoneCache.Clear();
+            torsoBoneCache[id] = chosen;
+            return chosen.position;
         }
 
         /// <summary>
@@ -257,10 +285,34 @@ namespace Fbt.View
             float openFrontU = 0.84f,
             float maxHalfWidth = 0.088f,
             float toothScale = 0.36f)
+            => AttachBodySlash(targetRoot, renderers, skipRenderer, frontDir, heightFrac, tiltDeg, arcFraction, openFrontU, maxHalfWidth, toothScale, null);
+
+        /// <summary>
+        /// Batch overload: pass a shared <paramref name="prebakedSurface"/> from <see cref="CaptureBodySurface"/>
+        /// when attaching multiple slashes to the same character in one frame to bake their skinned mesh only once.
+        /// </summary>
+        internal BodyZipperHandle AttachBodySlash(
+            Transform targetRoot,
+            Renderer[] renderers,
+            Renderer skipRenderer,
+            Vector3 frontDir,
+            float heightFrac,
+            float tiltDeg,
+            float arcFraction,
+            float openFrontU,
+            float maxHalfWidth,
+            float toothScale,
+            MeshBisector.BakedBodySurface prebakedSurface)
         {
             if (!BrunoZipperVfx.EnsureSharedAssets() || targetRoot == null || renderers == null) return default;
-            if (!MeshBisector.ComputeBodyBounds(renderers, skipRenderer, out var centroid, out float minY, out float maxY))
-                return default;
+            var surface = prebakedSurface != null && prebakedSurface.Valid
+                ? prebakedSurface
+                : CaptureBodySurface(renderers, skipRenderer);
+            if (surface == null) return default;
+
+            Vector3 centroid = surface.Centroid;
+            float minY = surface.MinY;
+            float maxY = surface.MaxY;
 
             Vector3 torsoXZ = ResolveTorsoAnchorXZ(targetRoot, centroid);
             Vector3 fwd = new Vector3(frontDir.x, 0f, frontDir.z);
@@ -273,7 +325,7 @@ namespace Fbt.View
             Vector3 centerPt = new Vector3(torsoXZ.x, Mathf.Lerp(minY, maxY, heightFrac), torsoXZ.z);
             Vector3 axisDir = (Quaternion.AngleAxis(tiltDeg, fwd) * right).normalized;
 
-            var inst = CreateSurfaceDrapedZipper(targetRoot, renderers, skipRenderer,
+            var inst = CreateSurfaceDrapedZipper(targetRoot, surface,
                 centerPt - axisDir * halfSpan, centerPt + axisDir * halfSpan, fwd,
                 openFrontU, maxHalfWidth, toothScale, extraClearance: 0.015f);
             if (inst == null) return default;
@@ -284,6 +336,8 @@ namespace Fbt.View
 
         /// <summary>
         /// Reversible 2-piece 3D zipper body split along an arbitrary plane (dodge, grab, hold, zip back together).
+        /// When <paramref name="anchorPos"/> and <paramref name="anchorRot"/> are supplied, the split rig is built in
+        /// anchor-local space so it can be cached and reused across casts at arbitrary world positions and yaw angles.
         /// </summary>
         public BodyZipperHandle SpawnBodySplit(
             Renderer[] renderers,
@@ -301,7 +355,9 @@ namespace Fbt.View
             float holdDur = 0.54f,
             float closeDur = 0.38f,
             bool autoRejoin = true,
-            bool manageSourceRenderers = true)
+            bool manageSourceRenderers = true,
+            Vector3? anchorPos = null,
+            Quaternion? anchorRot = null)
         {
             if (!BrunoZipperVfx.EnsureSharedAssets()) return default;
             var capMat = EnsureCutCapMaterial();
@@ -317,10 +373,28 @@ namespace Fbt.View
                 return default;
 
             var inst = CreateSplitInstance(renderers, skipRenderer, zipAroundDur, splitOpenDur, holdDur, closeDur, autoRejoin, manageSourceRenderers);
-            var negSeg = AddSegmentFromParts(inst, "LowerHalf", planeOrigin, negParts);
-            var posSeg = AddSegmentFromParts(inst, "UpperHalf", planeOrigin, posParts);
+            Vector3 segLocalOrigin = planeOrigin;
+            Quaternion segBaseRot = Quaternion.identity;
+            Vector3 seamLocalNormal = nrm;
+            Vector3 seamLocalSlide = slideDir;
+            if (anchorPos.HasValue)
+            {
+                Vector3 aPos = anchorPos.Value;
+                Quaternion aRot = anchorRot ?? Quaternion.identity;
+                Quaternion invARot = Quaternion.Inverse(aRot);
+                inst.IsLocalAnchored = true;
+                inst.Root.transform.SetPositionAndRotation(aPos, aRot);
+                segLocalOrigin = invARot * (planeOrigin - aPos);
+                segBaseRot = invARot;
+                seamLocalNormal = invARot * nrm;
+                seamLocalSlide = invARot * slideDir;
+            }
 
-            AttachZipperSeamToSegments(inst, 0, 1, negSeg, posSeg, rawLoops, planeOrigin, nrm, hint, slideDir,
+            var negSeg = AddSegmentFromParts(inst, "LowerHalf", segLocalOrigin, segBaseRot, negParts);
+            var posSeg = AddSegmentFromParts(inst, "UpperHalf", segLocalOrigin, segBaseRot, posParts);
+
+            AttachZipperSeamToSegments(inst, 0, 1, negSeg, posSeg, rawLoops,
+                segLocalOrigin, seamLocalNormal, nrm, hint, seamLocalSlide,
                 maxGapM, maxSlideM, maxTiltDeg, toothScale);
 
             ApplySplitState(inst, 0f, 0f, 0f);
@@ -542,14 +616,15 @@ namespace Fbt.View
             return new BodyZipperHandle(inst.Id);
         }
 
-        public void SetSplitProgress(BodyZipperHandle handle, float zipWrap01, float splitGap01)
+        public void SetSplitProgress(BodyZipperHandle handle, float zipWrap01, float splitGap01, bool applyImmediately = true)
         {
             var sp = FindSplit(handle);
             if (sp == null) return;
             sp.ManualOverride = true;
             sp.ZipProgress01 = Mathf.Clamp01(zipWrap01);
             sp.SplitGap01 = Mathf.Clamp01(splitGap01);
-            ApplySplitState(sp, sp.ZipProgress01, sp.SplitGap01, 0f);
+            if (applyImmediately)
+                ApplySplitState(sp, sp.ZipProgress01, sp.SplitGap01, 0f);
         }
 
         public bool TryGetPrimarySliderPose(BodyZipperHandle handle, out Vector3 worldPos, out Vector3 outward)
@@ -586,6 +661,7 @@ namespace Fbt.View
             for (int i = splits.Count - 1; i >= 0; i--)
             {
                 var sp = splits[i];
+                if (!sp.Active) continue;
                 sp.Phase += dt;
                 SyncSplitFollowRoot(sp);
 
@@ -816,8 +892,7 @@ namespace Fbt.View
 
         BodySlashInstance CreateSurfaceDrapedZipper(
             Transform targetRoot,
-            Renderer[] renderers,
-            Renderer skipRenderer,
+            MeshBisector.BakedBodySurface surface,
             Vector3 worldStart,
             Vector3 worldEnd,
             Vector3 frontDir,
@@ -833,7 +908,7 @@ namespace Fbt.View
 
             var hitPos = new List<Vector3>(sampleCount);
             var hitNrm = new List<Vector3>(sampleCount);
-            if (!MeshBisector.ProjectCurveOntoSurface(renderers, skipRenderer, guide, -frontDir, hitPos, hitNrm))
+            if (!MeshBisector.ProjectCurveOntoSurface(surface, guide, -frontDir, hitPos, hitNrm))
                 return null;
 
             int cnt = hitPos.Count;
@@ -917,6 +992,9 @@ namespace Fbt.View
             inst.VoidMesh = new Mesh { name = "BrunoBodySlashVoid", hideFlags = HideFlags.DontSave };
             inst.TapeMesh = new Mesh { name = "BrunoBodySlashTape", hideFlags = HideFlags.DontSave };
             inst.TeethMesh = new Mesh { name = "BrunoBodySlashTeeth", hideFlags = HideFlags.DontSave };
+            inst.VoidMesh.MarkDynamic();
+            inst.TapeMesh.MarkDynamic();
+            inst.TeethMesh.MarkDynamic();
 
             inst.VoidRenderer = CreateChildRenderer(go.transform, "Void", inst.VoidMesh, BrunoZipperVfx.SharedVoidMat);
             inst.TapeRenderer = CreateChildRenderer(go.transform, "Tape", inst.TapeMesh, BrunoZipperVfx.SharedTapeMat);
@@ -964,12 +1042,13 @@ namespace Fbt.View
             };
         }
 
-        static SplitSegment AddSegmentFromParts(BodySplitInstance inst, string name, Vector3 origin, List<MeshBisector.BisectPart> parts)
+        static SplitSegment AddSegmentFromParts(BodySplitInstance inst, string name, Vector3 origin, Quaternion baseRot, List<MeshBisector.BisectPart> parts)
         {
             var go = new GameObject(name);
             go.transform.SetParent(inst.Root.transform, false);
-            go.transform.SetPositionAndRotation(origin, Quaternion.identity);
-            var seg = new SplitSegment { Root = go, BaseOrigin = origin };
+            go.transform.localPosition = origin;
+            go.transform.localRotation = baseRot;
+            var seg = new SplitSegment { Root = go, BaseOrigin = origin, BaseRot = baseRot };
 
             for (int i = 0; i < parts.Count; i++)
             {
@@ -994,7 +1073,7 @@ namespace Fbt.View
             int negSegIdx, int posSegIdx,
             SplitSegment negSeg, SplitSegment posSeg,
             List<List<Vector3>> rawLoops,
-            Vector3 planeOrigin, Vector3 planeNormal, Vector3 frontDir, Vector3 slideDir,
+            Vector3 planeOrigin, Vector3 planeNormal, Vector3 loopPlaneNormal, Vector3 frontDir, Vector3 slideDir,
             float maxGapM, float maxSlideM, float maxTiltDeg, float toothScale)
         {
             var resampledLoops = new List<List<Vector3>>(rawLoops.Count);
@@ -1010,7 +1089,7 @@ namespace Fbt.View
             if (resampledLoops.Count == 0) return;
 
             var mainLoop = resampledLoops[0];
-            int startIdx = FindFrontLoopIndex(mainLoop, planeNormal, Quaternion.AngleAxis(-45f, Vector3.up) * frontDir);
+            int startIdx = FindFrontLoopIndex(mainLoop, loopPlaneNormal, Quaternion.AngleAxis(-45f, Vector3.up) * frontDir);
             if (startIdx > 0)
             {
                 var rotated = new List<Vector3>(mainLoop.Count);
@@ -1019,12 +1098,12 @@ namespace Fbt.View
                 mainLoop = rotated;
             }
 
-            Vector3 negLocalShift = planeOrigin - negSeg.BaseOrigin;
-            Vector3 posLocalShift = planeOrigin - posSeg.BaseOrigin;
+            Vector3 negLocalShift = Quaternion.Inverse(negSeg.BaseRot) * (planeOrigin - negSeg.BaseOrigin);
+            Vector3 posLocalShift = Quaternion.Inverse(posSeg.BaseRot) * (planeOrigin - posSeg.BaseOrigin);
 
             var negTeeth = new Mesh { name = $"SplitZipTeethNeg_{negSegIdx}", hideFlags = HideFlags.DontSave };
             var negTape = new Mesh { name = $"SplitZipTapeNeg_{negSegIdx}", hideFlags = HideFlags.DontSave };
-            BuildSplitHalfRim(resampledLoops, negLocalShift, planeNormal, sideSign: -1f, toothScale, 0.072f * toothScale, negTeeth, negTape);
+            BuildSplitHalfRim(resampledLoops, negLocalShift, loopPlaneNormal, sideSign: -1f, toothScale, 0.072f * toothScale, negTeeth, negTape);
             negSeg.OwnedMeshes.Add(negTeeth);
             negSeg.OwnedMeshes.Add(negTape);
             negSeg.TapeRenderers.Add(CreateChildRenderer(negSeg.Root.transform, $"ZipTape_{posSegIdx}", negTape, BrunoZipperVfx.SharedTapeMat));
@@ -1032,7 +1111,7 @@ namespace Fbt.View
 
             var posTeeth = new Mesh { name = $"SplitZipTeethPos_{posSegIdx}", hideFlags = HideFlags.DontSave };
             var posTape = new Mesh { name = $"SplitZipTapePos_{posSegIdx}", hideFlags = HideFlags.DontSave };
-            BuildSplitHalfRim(resampledLoops, posLocalShift, planeNormal, sideSign: +1f, toothScale, 0.072f * toothScale, posTeeth, posTape);
+            BuildSplitHalfRim(resampledLoops, posLocalShift, loopPlaneNormal, sideSign: +1f, toothScale, 0.072f * toothScale, posTeeth, posTape);
             posSeg.OwnedMeshes.Add(posTeeth);
             posSeg.OwnedMeshes.Add(posTape);
             posSeg.TapeRenderers.Add(CreateChildRenderer(posSeg.Root.transform, $"ZipTape_{negSegIdx}", posTape, BrunoZipperVfx.SharedTapeMat));
@@ -1043,16 +1122,18 @@ namespace Fbt.View
             posSeg.MetalRenderers.Add(sliderMr);
 
             var bridgeMesh = new Mesh { name = $"SplitBridge_{negSegIdx}_{posSegIdx}", hideFlags = HideFlags.DontSave };
+            bridgeMesh.MarkDynamic();
             var bridgeMr = CreateChildRenderer(inst.Root.transform, $"SplitBridge_{negSegIdx}_{posSegIdx}", bridgeMesh, EnsureBridgeMaterial());
 
             Vector3 flatSlide = Vector3.ProjectOnPlane(slideDir, planeNormal);
-            if (flatSlide.sqrMagnitude < 1e-4f) flatSlide = Vector3.Cross(planeNormal, frontDir);
+            if (flatSlide.sqrMagnitude < 1e-4f) flatSlide = Vector3.Cross(planeNormal, Vector3.forward);
             flatSlide.Normalize();
 
             inst.Seams.Add(new SplitSeam
             {
                 PlaneOrigin = planeOrigin,
                 PlaneNormal = planeNormal,
+                LoopPlaneNormal = loopPlaneNormal,
                 SplitSlideDir = flatSlide,
                 MaxGapM = maxGapM,
                 MaxSlideM = maxSlideM,
@@ -1098,7 +1179,7 @@ namespace Fbt.View
             {
                 var segTr = sp.Segments[i].Root.transform;
                 segTr.localPosition = sp.Segments[i].BaseOrigin + sp.Segments[i].OffsetPos;
-                segTr.localRotation = sp.Segments[i].OffsetRot;
+                segTr.localRotation = sp.Segments[i].OffsetRot * sp.Segments[i].BaseRot;
             }
 
             float activeMotion = (zip01 > 0.02f && zip01 < 0.98f) || (gap01 > 0.02f && gap01 < 0.98f) ? 1f : 0.2f;
@@ -1108,9 +1189,10 @@ namespace Fbt.View
                 if (seam.PrimaryLoop == null || seam.PrimaryLoop.Count < 4) continue;
 
                 float sliderU = Mathf.Lerp(0.02f, 0.86f, zip01);
-                SampleClosedLoop(seam.PrimaryLoop, sliderU, seam.PlaneNormal, out var lPos, out var lTan, out var lOut);
+                SampleClosedLoop(seam.PrimaryLoop, sliderU, seam.LoopPlaneNormal, out var lPos, out var lTan, out var lOut);
                 var posSeg = sp.Segments[seam.PosSegIdx];
-                seam.SliderTr.localPosition = (seam.PlaneOrigin - posSeg.BaseOrigin) + lPos + lOut * (0.015f * seam.ToothScale);
+                Vector3 posLocalShift = Quaternion.Inverse(posSeg.BaseRot) * (seam.PlaneOrigin - posSeg.BaseOrigin);
+                seam.SliderTr.localPosition = posLocalShift + lPos + lOut * (0.015f * seam.ToothScale);
                 seam.SliderTr.localRotation = Quaternion.LookRotation(lTan, lOut) * Quaternion.Euler(14f + activeMotion * 8f, 0f, 0f);
 
                 if (dt > 0f && sparkHost != null && activeMotion > 0.5f)

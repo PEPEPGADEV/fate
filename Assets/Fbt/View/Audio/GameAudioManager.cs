@@ -30,6 +30,20 @@ namespace Fbt.View
         AudioClip uiClickClip;
 
         internal GameObject MatchAudioHost => matchAudioGo != null ? matchAudioGo : gameObject;
+
+        // Adds a 2D AudioSource to MatchAudio while temporarily inactive (when idle) so Unity 6
+        // does not log "Only custom filters can be played" from default playOnAwake + AudioLowPassFilter.
+        internal AudioSource CreateMatch2DSource()
+        {
+            var host = MatchAudioHost;
+            bool deactivate = host.activeSelf
+                && (uiSource == null || !uiSource.isPlaying)
+                && (musicSource == null || !musicSource.isPlaying);
+            if (deactivate) host.SetActive(false);
+            var src = Create2DSource(host);
+            if (deactivate) host.SetActive(true);
+            return src;
+        }
         bool ownsClickClip;
         readonly AudioClip[] pingClips = new AudioClip[5];
         AudioClip goldTransferClip;
@@ -100,6 +114,7 @@ namespace Fbt.View
             Instance = this;
 
             matchAudioGo = new GameObject("MatchAudio");
+            matchAudioGo.SetActive(false);
             matchAudioGo.transform.SetParent(transform, false);
             uiSource = Create2DSource(matchAudioGo);
             musicSource = Create2DSource(matchAudioGo);
@@ -107,6 +122,7 @@ namespace Fbt.View
             matchLowPass.cutoffFrequency = 22000f;
             matchLowPass.lowpassResonanceQ = 1.15f;
             matchLowPass.enabled = false;
+            matchAudioGo.SetActive(true);
             previewSource = Create2DSource(gameObject);
             uiClickClip = Resources.Load<AudioClip>("Audio/Ui/buttonclick");
             if (uiClickClip == null)

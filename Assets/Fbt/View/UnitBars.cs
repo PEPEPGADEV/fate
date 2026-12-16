@@ -1072,7 +1072,7 @@ namespace Fbt.View
 
         Bar CreateBar()
         {
-            var anchor = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.GroupTransform };
+            var anchor = new VisualElement { pickingMode = PickingMode.Ignore };
             anchor.style.position = Position.Absolute;
             anchor.style.left = 0f;
             anchor.style.top = 0f;

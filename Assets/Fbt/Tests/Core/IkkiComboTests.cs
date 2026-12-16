@@ -127,7 +127,7 @@ namespace Fbt.Core.Tests
         {
             ActivateBoost();
             Assert.IsTrue(CastG());
-            Assert.That(Combo.CooldownRemaining, Is.EqualTo(400f).Within(0.05f));
+            Assert.That(Combo.CooldownRemaining, Is.EqualTo(500f).Within(0.05f));
             Assert.IsTrue(ikki.IsComboAnchored);
 
             sim.ApplyModifier<StunModifier>(ikki, enemy, 2f);
@@ -144,7 +144,32 @@ namespace Fbt.Core.Tests
             Run(Combo.CastTime - 0.3 + 0.05);
             Assert.IsNull(ikki.Casting);
             Assert.IsNotNull(IkkiComboTimeSlowModifier.Of(ikki));
-            Assert.That(Combo.CooldownRemaining, Is.EqualTo(395f).Within(0.2f));
+            Assert.That(Combo.CooldownRemaining, Is.EqualTo(495f).Within(0.2f));
+        }
+
+        [Test]
+        public void G_PushesEnemyProjectilesAwayDuringCast()
+        {
+            ActivateBoost();
+            IkkiD.Of(ikki).Radius = 0f;
+            enemy.Position = new Vector2(800f, 0f);
+            Assert.IsTrue(CastG());
+
+            // Launch an enemy linear projectile and a tracking projectile straight at Ikki from outside PushRadius.
+            var linear = sim.LaunchProjectile(enemy, null, -Vector2.UnitX, 1200f, 1500f, 2f,
+                ProjectileParams.Linear(radius: 40f, level: 1, destroyOnHit: true), origin: new Vector2(650f, 0f));
+            var tracking = sim.LaunchProjectile(enemy, null, -Vector2.UnitX, 1200f, 9999f, 5f,
+                ProjectileParams.Tracking(ikki.Id, radius: 40f, level: 1), origin: new Vector2(680f, 60f));
+
+            Run(0.35);
+
+            Assert.Greater(linear.Direction.X, 0.9f, "linear enemy projectile must be pushed outward");
+            Assert.Greater(linear.Position.X, 450f, "linear enemy projectile must not reach Ikki");
+            Assert.AreEqual(enemy.Team, linear.Team, "pushing does not flip projectile team ownership");
+
+            Assert.AreEqual(-1, tracking.TargetUnitId, "tracking projectile loses homing lock when pushed");
+            Assert.Greater(tracking.Direction.X, 0.8f, "tracking enemy projectile must be pushed outward");
+            Assert.AreEqual(enemy.Team, tracking.Team);
         }
 
         [Test]
@@ -323,6 +348,13 @@ namespace Fbt.Core.Tests
             overlaySys.Step(1f / 60f);
             Assert.AreEqual(1, overlaySys.Particles.Count);
             Assert.That(overlaySys.Particles.Floats(Field.LifeDuration)[0], Is.EqualTo(10f).Within(1e-3f));
+            // Early EndCap smoothly fades alpha to 0 over 0.35 s before decaying.
+            overlaySys.EndCap();
+            for (int i = 0; i < 11; i++) overlaySys.Step(1f / 60f);
+            Assert.AreEqual(1, overlaySys.Particles.Count);
+            Assert.That(overlaySys.Particles.Floats(Field.Alpha)[0], Is.InRange(0.25f, 0.70f));
+            for (int i = 0; i < 15; i++) overlaySys.Step(1f / 60f);
+            Assert.AreEqual(0, overlaySys.Particles.Count);
         }
     }
 }

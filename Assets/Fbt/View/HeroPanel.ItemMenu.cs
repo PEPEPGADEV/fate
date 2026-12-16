@@ -33,6 +33,9 @@ namespace Fbt.View
         ItemId contextMenuItemId;
         int contextMenuOpenedFrame = -1;
         int shownCtxSig = int.MinValue;
+        float lastCtxLeft = float.NaN;
+        float lastCtxBottom = float.NaN;
+        float lastCtxMeasuredW = float.NaN;
 
         void InitItemContextMenu(VisualElement root)
         {
@@ -43,7 +46,7 @@ namespace Fbt.View
             itemContextMenu.RegisterCallback<GeometryChangedEvent>(_ =>
             {
                 if (contextMenuSlot >= 0 && contextMenuAnchor != null)
-                    PositionItemContextMenuAbove(contextMenuAnchor);
+                    PositionItemContextMenuAbove(contextMenuAnchor, isRefresh: true);
             });
 
             itemCtxTitle = root.Q<Label>("item-ctx-title");
@@ -159,6 +162,7 @@ namespace Fbt.View
             contextMenuAnchor = anchor;
             contextMenuOpenedFrame = Time.frameCount;
             shownCtxSig = int.MinValue;
+            lastCtxLeft = lastCtxBottom = lastCtxMeasuredW = float.NaN;
             RefreshItemContextMenu(world, economyHero);
             itemContextMenu.style.display = DisplayStyle.Flex;
             PositionItemContextMenuAbove(anchor);
@@ -171,6 +175,7 @@ namespace Fbt.View
             contextMenuItemId = ItemId.None;
             contextMenuAnchor = null;
             shownCtxSig = int.MinValue;
+            lastCtxLeft = lastCtxBottom = lastCtxMeasuredW = float.NaN;
             if (itemContextMenu != null) itemContextMenu.style.display = DisplayStyle.None;
             return wasOpen;
         }
@@ -576,21 +581,43 @@ namespace Fbt.View
             return -1;
         }
 
-        void PositionItemContextMenuAbove(VisualElement anchor)
+        void PositionItemContextMenuAbove(VisualElement anchor, bool isRefresh = false)
         {
             if (anchor == null || hudRoot == null || itemContextMenu == null) return;
+            float resolvedW = itemContextMenu.resolvedStyle.width;
+            bool measured = !float.IsNaN(resolvedW) && resolvedW > 10f;
+            // Yoga pixel-snaps edges independently at fractional PanelSettings scales (e.g. 1080p -> 1600x900 = 1.2x),
+            // so changing style.left can shift resolvedStyle.width by ±1 physical pixel and cause a recursive layout loop.
+            if (isRefresh && !float.IsNaN(lastCtxLeft) && measured && Mathf.Abs(resolvedW - lastCtxMeasuredW) <= 2f)
+                return;
+
             var rootBounds = hudRoot.worldBound;
             var anchorBounds = anchor.worldBound;
             if (rootBounds.width <= 0f || anchorBounds.width <= 0f) return;
 
-            float menuWidth = itemContextMenu.resolvedStyle.width > 10f ? itemContextMenu.resolvedStyle.width : 246f;
+            float menuWidth = measured ? resolvedW : 246f;
             float centerX = anchorBounds.center.x - rootBounds.xMin;
-            float left = Mathf.Clamp(centerX - menuWidth * 0.5f, 12f, Mathf.Max(12f, rootBounds.width - menuWidth - 12f));
-            float bottomFromRoot = rootBounds.yMax - anchorBounds.yMin + 6f;
+            float left = Mathf.Round(Mathf.Clamp(centerX - menuWidth * 0.5f, 12f, Mathf.Max(12f, rootBounds.width - menuWidth - 12f)));
+            float bottom = Mathf.Round(Mathf.Max(16f, rootBounds.yMax - anchorBounds.yMin + 6f));
 
-            itemContextMenu.style.top = StyleKeyword.Auto;
-            itemContextMenu.style.left = left;
-            itemContextMenu.style.bottom = Mathf.Max(16f, bottomFromRoot);
+            if (measured) lastCtxMeasuredW = resolvedW;
+
+            bool writeLeft = float.IsNaN(lastCtxLeft) || Mathf.Abs(left - lastCtxLeft) > 2f;
+            bool writeBottom = float.IsNaN(lastCtxBottom) || Mathf.Abs(bottom - lastCtxBottom) > 2f;
+            if (!writeLeft && !writeBottom) return;
+
+            if (itemContextMenu.style.top.keyword != StyleKeyword.Auto)
+                itemContextMenu.style.top = StyleKeyword.Auto;
+            if (writeLeft)
+            {
+                lastCtxLeft = left;
+                itemContextMenu.style.left = left;
+            }
+            if (writeBottom)
+            {
+                lastCtxBottom = bottom;
+                itemContextMenu.style.bottom = bottom;
+            }
         }
 
         static bool IsSlotInSellGrace(in ItemSlot item)

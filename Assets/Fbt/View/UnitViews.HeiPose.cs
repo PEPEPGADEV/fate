@@ -235,12 +235,12 @@ namespace Fbt.View
             bool castingQPull = unit != null && unit.IsAlive && unit.Casting is HeiQRecast;
             bool groundReel = unit != null && unit.IsAlive && w != null && w.TowSpinReelActive;
             bool spinningNow = unit != null && unit.IsAlive && w != null && w.TowSpinActive && !w.TowSpinReelActive;
-            float interpBack = 1f - Mathf.Clamp01(frameInterpT);
+            float subTickDelta = FrameSubTickDelta;
             if (castingQPull)
             {
                 float castDur = unit.Casting.CastTime;
                 float castStep = Simulation.TickDt * unit.TimeScaleFor(TimeChannel.Cast);
-                float liveRemain = Mathf.Clamp(unit.CastRemaining + castStep * interpBack, 0f, castDur);
+                float liveRemain = Mathf.Clamp(unit.CastRemaining - castStep * subTickDelta, 0f, castDur);
                 float castFrac = castDur > 1e-4f ? Mathf.Clamp01(1f - liveRemain / castDur) : 1f;
                 rig.QPullGrabBlend = castFrac;
                 rig.QPullElapsed = 99f;
@@ -251,7 +251,7 @@ namespace Fbt.View
                 // Seamless continuation from castpoint (grabW=1 -> yankW=1 over t=0..0.12) with TimeScale-aware sub-tick interp!
                 rig.QPullGrabBlend = 0f;
                 float reelStep = Simulation.TickDt * unit.TimeScaleFor(TimeChannel.Dash);
-                float liveReel = Mathf.Clamp(w.TowSpinReelElapsed - reelStep * interpBack, 0f, w.TowSpinReelDuration);
+                float liveReel = Mathf.Clamp(w.TowSpinReelElapsed + reelStep * subTickDelta, 0f, w.TowSpinReelDuration);
                 float rFrac = w.TowSpinReelDuration > 1e-4f ? Mathf.Clamp01(liveReel / w.TowSpinReelDuration) : 1f;
                 rig.QPullElapsed = Mathf.Lerp(0.00f, 0.36f, rFrac);
                 rig.QPullExitBlend = 0f;
@@ -822,9 +822,8 @@ namespace Fbt.View
             if (activeSpin)
             {
                 float spinStep = Simulation.TickDt * e.CurrentUnit.TimeScaleFor(TimeChannel.Dash);
-                float subBack = spinStep * (1f - Mathf.Clamp01(owner.frameInterpT));
                 float dur = Mathf.Max(0.05f, w.TowSpinDuration);
-                float liveElapsed = Mathf.Clamp(w.TowSpinElapsed - subBack, 0f, dur);
+                float liveElapsed = Mathf.Clamp(w.TowSpinElapsed + spinStep * owner.FrameSubTickDelta, 0f, dur);
                 float u = Mathf.Clamp01(liveElapsed / dur);
                 float ease = 0.12f * u + 0.88f * u * u;
                 float liveAngle = w.TowSpinStartAngle + w.TowSpinSign * w.TowSpinTotalArc * ease;

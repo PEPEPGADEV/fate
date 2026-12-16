@@ -58,45 +58,109 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Red1_EternalShura_IsPassiveAlwaysActive_SurvivesFFAndStrongDispel_AndResetsCleanly()
+        public void Red1_BurningShura_MustBeCast_IsPermanent_StacksLethalBurn_AndAddsLostHpDamage()
         {
             var f = IkkiF.Of(ikki);
+            var q = (IkkiQ)ikki.Abilities[0];
+            var ff = IkkiFF.Of(ikki);
             Assert.IsFalse(f.IsPassiveFor(ikki));
             Assert.IsNull(CombatBoostModifier.Of(ikki));
 
             Unlock(ikki, IkkiTalents.EternalShura);
-            Assert.IsTrue(f.IsPassiveFor(ikki));
-            Assert.IsFalse(f.IsExhausted(sim, ikki));
-            Assert.IsNotNull(CombatBoostModifier.Of(ikki));
-            Assert.IsTrue(CombatBoostModifier.Of(ikki).IsPermanent);
-            Assert.AreEqual(600f, ikki.CurrentMoveSpeed, 1e-3f);
-            Assert.AreEqual(95f, ikki.Agility, 1e-3f);
-            Assert.IsFalse(sim.Apply(ikki, Order.Cast(4, Vector2.Zero)), "Passive F cannot be cast without Yellow 3 F-F");
+            Assert.IsFalse(f.IsPassiveFor(ikki), "Burning Shura must be activated manually via F.");
+            Assert.IsNull(CombatBoostModifier.Of(ikki), "Unlocking Burning Shura must not auto-activate Shura.");
 
-            // Never expires on timer and resists strong buff dispel.
-            Run(35.0);
-            Assert.IsNotNull(CombatBoostModifier.Of(ikki));
+            // Must be cast manually (1.5 s stance), then stays permanent.
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, Vector2.Zero)));
+            Run(IkkiF.StanceTime + 0.05);
+            var boost = CombatBoostModifier.Of(ikki);
+            Assert.IsNotNull(boost);
+            Assert.IsTrue(boost.IsEternal);
+            Assert.IsTrue(boost.IsPermanent);
+            Assert.AreEqual(550f, ikki.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(80f, ikki.Agility, 1e-3f);
+
+            // Stacking HP burn ramps every second: stacks 1+2+3 = 6 * 0.1% = 0.6% MaxHP lost (12 HP of 2000),
+            // and empowers Ikki each second (+0.5 all stats, +3 MS, +0.2% dash speed/s; -0.05 s cast time per 10 s).
+            float startHp = ikki.Health;
+            float baseStr = ikki.Strength;
+            float baseAgi = ikki.Agility;
+            float baseInt = ikki.Intelligence;
+            Run(3.05);
+            Assert.AreEqual(3, boost.BurnStacks);
+            float expectedBurn3 = ikki.MaxHealth * (1 + 2 + 3) * IkkiTalents.BurningShuraHpBurnPctPerStack;
+            Assert.AreEqual(startHp - expectedBurn3, ikki.Health, 0.5f, "Burning Shura must stack HP burn every second.");
+            Assert.AreEqual(baseStr + 1.5f, ikki.Strength, 1e-3f);
+            Assert.AreEqual(baseAgi + 1.5f, ikki.Agility, 1e-3f);
+            Assert.AreEqual(baseInt + 1.5f, ikki.Intelligence, 1e-3f);
+            Assert.AreEqual(550f + 9f, ikki.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(1.006f, ikki.DashSpeedMultiplier, 1e-4f);
+
+            // Burning Shura IS affected by enemy move-speed slows (only Cursed Shura ignores them).
+            var burnSlow = sim.ApplyModifier<HeiDaggerWireSlowModifier>(ikki, enemy, 0.5f);
+            burnSlow.SlowPercent = 50f;
+            Assert.AreEqual((550f + 9f) * 0.5f, ikki.CurrentMoveSpeed, 1e-2f, "Burning Shura must be affected by enemy move-speed slows");
+            sim.Dispel(ikki, strong: true, buffs: false, debuffs: true);
+            Assert.AreEqual(550f + 9f, ikki.CurrentMoveSpeed, 1e-3f);
+
+            // Snapshot round-trips BurnStacks cleanly.
+            var mirror = new Simulation(isAuthority: false);
+            var snap = Snapshot(sim);
+            Restore(mirror, snap);
+            CollectionAssert.AreEqual(snap, Snapshot(mirror));
+            Assert.AreEqual(3, CombatBoostModifier.Of(mirror.GetUnit(ikki.Id)).BurnStacks);
+
+            // Resists strong buff dispel and survives F-F.
             sim.Dispel(ikki, strong: true, buffs: true, debuffs: false);
             Assert.IsNotNull(CombatBoostModifier.Of(ikki));
 
-            // Blink still works and cools down over 8 s on permanent Shura.
-            Assert.IsTrue(sim.Apply(ikki, Order.AttackMove(new Vector2(0f, 300f))));
-            Assert.AreEqual(new Vector2(0f, 300f), ikki.Position);
-            Assert.IsFalse(CombatBoostModifier.Of(ikki).BlinkReady);
-            Run(8.1);
-            Assert.IsTrue(CombatBoostModifier.Of(ikki).BlinkReady);
+            // Bonus lost-HP damage (+10% missing HP) applies to skills (Q & F-F).
+            IkkiD.Of(enemy).Radius = 0f;
+            ikki.Health = ikki.MaxHealth - 1000f; // 1000 missing HP -> +100 raw bonus
+            ikki.Position = Vector2.Zero;
+            enemy.Position = new Vector2(120f, 0f);
+            enemy.Health = 5000f;
+            Simulation.Face(ikki, Vector2.UnitX, instant: true);
+            float agiAtQ = ikki.Agility;
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, enemy.Position)));
+            Run(q.CastTimeFor(ikki) + 0.05);
+            float expectedQ = (agiAtQ * q.DamageMultiplier + 1000f * IkkiTalents.BurningShuraLostHealthDamagePct / 100f) * (1f - enemy.MagicResistance);
+            Assert.AreEqual(5000f - expectedQ, enemy.Health, 6.0f, "Burning Shura must add +10% missing HP damage to Q.");
 
-            // With Yellow 3, slot 4 swaps to F-F and completing F-F does NOT remove Eternal Shura.
+            // At 10+ burn stacks, non-combo cast times shrink by -0.05 s per 10 stacks while G stays 5.0 s.
+            boost.BurnStacks = 10;
+            Assert.AreEqual(q.BoostedCastTime - 0.05f, q.CastTimeFor(ikki), 1e-4f);
+            Assert.AreEqual(IkkiCombo.Of(ikki).CastTime, IkkiCombo.Of(ikki).CastTimeFor(ikki), 1e-4f);
+            boost.BurnStacks = 3;
+
+            // With Yellow 3, completing F-F does NOT remove Burning Shura and also gets +10% missing HP pure damage.
             Unlock(ikki, IkkiTalents.ShuraMastery);
             Assert.IsInstanceOf<IkkiFF>(sim.ActiveForm(ikki, 4));
-            Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, new Vector2(1000f, 300f))));
-            Run(2.0);
-            Assert.IsNotNull(CombatBoostModifier.Of(ikki), "Eternal Shura stays active after F-F");
+            ikki.Health = ikki.MaxHealth - 1000f;
+            ikki.Position = Vector2.Zero;
+            enemy.Position = new Vector2(500f, 0f);
+            enemy.Health = 5000f;
+            float agiAtFF = ikki.Agility;
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, new Vector2(1000f, 0f))));
+            Run(1.60);
+            Assert.IsNotNull(CombatBoostModifier.Of(ikki), "Burning Shura stays active after F-F.");
+            Assert.Less(enemy.Health, 5000f - (agiAtFF * ff.DamageMultiplier + 1000f * (ff.LostHealthPercent + IkkiTalents.BurningShuraLostHealthDamagePct) / 100f) + 15f);
 
-            // Resetting talents removes permanent Shura cleanly.
-            Assert.IsTrue(sim.ResetTalents(ikki, refundCurrency: true));
-            Assert.IsNull(CombatBoostModifier.Of(ikki));
-            Assert.IsFalse(f.IsPassiveFor(ikki));
+            // With Burning Shura, G (IkkiCombo) does NOT disable healing.
+            Run(0.5);
+            var combo = IkkiCombo.Of(ikki);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(12, Vector2.Zero)));
+            Run(combo.CastTimeFor(ikki) + 0.05);
+            Assert.IsNotNull(IkkiComboTimeSlowModifier.Of(ikki));
+            Assert.IsFalse(ikki.HealingDisabled, "Burning Shura must let G allow healing.");
+            ikki.Health = 1000f;
+            float healed = sim.Heal(ikki, 400f);
+            Assert.AreEqual(400f, healed, 1e-2f, "Ikki must be healable during G under Burning Shura.");
+
+            // Burn is lethal and can kill Ikki!
+            ikki.Health = 10f;
+            Run(3.1);
+            Assert.IsFalse(ikki.IsAlive, "Burning Shura stacking HP burn must be able to kill Ikki.");
         }
 
         [Test]
@@ -156,48 +220,51 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Red2_CursedShura_AutoCastsUncancelablyAtRoundStart_725Ms_NoHeal_HpAndStatDrainDebuff()
+        public void Red2_CursedShura_MustBeCastManually_IsPermanent_NoHpDrain_NoExtraLvl_StatDrainDebuff()
         {
             var s0 = new Vector2(-1000f, 0f);
             var s1 = new Vector2(1000f, 0f);
             sim.StartMatch(s0, s1, Vector2.Zero, startRoundImmediately: true, buyTime: 2f);
             Unlock(ikki, IkkiTalents.CursedShura);
 
-            // End round 1 and enter round 2 with 2 s buy phase.
+            // End round 1 and enter round 2 with 2 s buy phase: Cursed Shura must NOT auto-cast!
             sim.EndRound(0);
             sim.Step();
             Assert.AreEqual(2, sim.Rounds.RoundNumber);
             Assert.IsTrue(sim.Rounds.InBuyPhase);
-            Assert.IsTrue(IkkiF.Of(ikki).PendingRoundAutoCast);
             Assert.IsNull(ikki.Casting);
 
-            // As soon as buy time ends, Ikki automatically starts uncancelable F cast.
             Run(2.05);
             Assert.IsFalse(sim.Rounds.InBuyPhase);
-            Assert.AreSame(IkkiF.Of(ikki), ikki.Casting);
+            Assert.IsNull(ikki.Casting, "Cursed Shura must NOT auto-cast at round start.");
+            Assert.IsNull(CombatBoostModifier.Of(ikki));
 
-            // Orders and stuns cannot cancel Cursed Shura cast.
-            Assert.IsFalse(sim.Apply(ikki, Order.Move(new Vector2(0f, 500f))));
-            Assert.IsFalse(sim.Apply(ikki, Order.Stop()));
-            sim.ApplyModifier<StunModifier>(ikki, enemy, 0.5f);
-            sim.Step();
+            // Cast F manually (full 1.5 s cast before Shura is active; interruptible like normal F).
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, Vector2.Zero)));
             Assert.AreSame(IkkiF.Of(ikki), ikki.Casting);
+            Assert.AreEqual(IkkiF.StanceTime, ikki.CastRemaining, 1e-4f);
 
-            // After 1.4 s cast completes (1.5 - 0.1 s cast reduction): permanent Cursed Shura active with +21 all stats,
-            // 725 MS, +1 extra LVL, -0.1 s cast times (with matching anim rate scale), no healing, -0.59375% cur HP/s,
-            // -0.296875 all stats, -2.96875 MS & -0.11875% dash speed/s debuff.
-            Run(IkkiF.StanceTime - IkkiTalents.CursedShuraCastReduction + 0.05);
+            // After 1.5 s cast completes: permanent Cursed Shura active with +30 all stats, 700 MS,
+            // -0.1 s cast times (with matching anim rate scale), NO extra +1 LVL, NO HP burn,
+            // and stacking -1 all stats / -3 MS / -0.2% dash speed per second debuff.
+            Run(IkkiF.StanceTime + 0.05);
             var boost = CombatBoostModifier.Of(ikki);
             Assert.IsNotNull(boost);
             Assert.IsTrue(boost.IsCursed);
             Assert.IsTrue(boost.IsPermanent);
-            Assert.AreEqual(675f, ikki.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(0, boost.CombatLevelBonus, "Cursed Shura must NOT add extra +1 LVL.");
+            Assert.AreEqual(700f, ikki.CurrentMoveSpeed, 1e-3f);
+            // Cursed Shura (Red 2) ignores enemy move-speed slows.
+            var cursedSlow = sim.ApplyModifier<HeiDaggerWireSlowModifier>(ikki, enemy, 0.5f);
+            cursedSlow.SlowPercent = 50f;
+            Assert.AreEqual(700f, ikki.CurrentMoveSpeed, 1e-3f, "Cursed Shura must ignore enemy move-speed slows");
+            sim.Dispel(ikki, strong: true, buffs: false, debuffs: true);
             Assert.IsFalse(ikki.HealingDisabled, "Cursed Shura must not disable healing");
-            Assert.AreEqual(ikki.BaseStrength + 21f, ikki.Strength, 1e-3f);
-            Assert.AreEqual(ikki.BaseAgility + 30f + 21f, ikki.Agility, 1e-3f);
-            Assert.AreEqual(ikki.BaseIntelligence + 21f, ikki.Intelligence, 1e-3f);
+            Assert.AreEqual(ikki.BaseStrength + 30f, ikki.Strength, 1e-3f);
+            Assert.AreEqual(ikki.BaseAgility + 15f + 30f, ikki.Agility, 1e-3f);
+            Assert.AreEqual(ikki.BaseIntelligence + 30f, ikki.Intelligence, 1e-3f);
 
-            // All non-zero cast times are reduced by 0.1 s and scale animation rate proportionally.
+            // All non-zero cast times are reduced by 0.1 s while active and scale animation rate proportionally.
             Assert.AreEqual(0.14f, ikki.Abilities[0].CastTimeFor(ikki), 1e-4f);
             Assert.AreEqual(0.24f / 0.14f, ikki.Abilities[0].CastAnimationRateScale(ikki), 1e-3f);
             Assert.AreEqual(0.30f, ikki.Abilities[1].CastTimeFor(ikki), 1e-4f);
@@ -214,22 +281,15 @@ namespace Fbt.Core.Tests
             float intBefore = ikki.Intelligence;
 
             Run(3.05);
-            Assert.Less(ikki.Health, hpBefore);
-            Assert.AreEqual(hpBefore * MathF.Pow(0.99f, 3f), ikki.Health, 1.5f);
+            Assert.AreEqual(hpBefore, ikki.Health, 1e-3f, "Cursed Shura must NOT drain HP.");
             var drain = IkkiShuraDrainModifier.Of(ikki);
             Assert.IsNotNull(drain);
             Assert.AreEqual(3, drain.Stacks);
-            Assert.AreEqual(strBefore - 1.5f, ikki.Strength, 1e-3f);
-            Assert.AreEqual(agiBefore - 1.5f, ikki.Agility, 1e-3f);
-            Assert.AreEqual(intBefore - 1.5f, ikki.Intelligence, 1e-3f);
-            Assert.AreEqual(675f - 9f, ikki.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(strBefore - 3f, ikki.Strength, 1e-3f);
+            Assert.AreEqual(agiBefore - 3f, ikki.Agility, 1e-3f);
+            Assert.AreEqual(intBefore - 3f, ikki.Intelligence, 1e-3f);
+            Assert.AreEqual(700f - 9f, ikki.CurrentMoveSpeed, 1e-3f);
             Assert.AreEqual(0.994f, ikki.DashSpeedMultiplier, 1e-4f);
-
-            // Healing stays allowed while Cursed Shura is active.
-            float hpMid = ikki.Health;
-            float healed = sim.Heal(ikki, 500f);
-            Assert.Greater(healed, 0f, "Cursed Shura must allow healing");
-            Assert.Greater(ikki.Health, hpMid);
 
             // Snapshot round-trips Cursed Shura and drain debuff.
             var mirror = new Simulation(isAuthority: false);
@@ -243,18 +303,31 @@ namespace Fbt.Core.Tests
             sim.Dispel(ikki, strong: true, buffs: false, debuffs: true);
             Assert.IsNotNull(IkkiShuraDrainModifier.Of(ikki));
             Assert.AreEqual(3, IkkiShuraDrainModifier.Of(ikki).Stacks);
-            Assert.AreEqual(strBefore - 1.5f, ikki.Strength, 1e-3f);
-            Assert.AreEqual(675f - 9f, ikki.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(strBefore - 3f, ikki.Strength, 1e-3f);
+            Assert.AreEqual(700f - 9f, ikki.CurrentMoveSpeed, 1e-3f);
             Assert.AreEqual(0.994f, ikki.DashSpeedMultiplier, 1e-4f);
             Assert.IsNotNull(CombatBoostModifier.Of(ikki));
 
             // Lasts past normal 30 s Shura duration until round end.
             Run(32.0);
             Assert.IsNotNull(CombatBoostModifier.Of(ikki));
+
+            // Activating G (IkkiCombo) halves accumulated IkkiShuraDrainModifier stacks (while keeping 65% slow cap).
+            var combo = IkkiCombo.Of(ikki);
+            Assert.IsTrue(sim.GiveHeroRelic(ikki));
+            var drainBeforeG = IkkiShuraDrainModifier.Of(ikki);
+            Assert.IsNotNull(drainBeforeG);
+            drainBeforeG.Stacks = 20;
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(12, Vector2.Zero)));
+            Run(combo.CastTimeFor(ikki) + 0.05);
+            Assert.IsNotNull(IkkiComboTimeSlowModifier.Of(ikki));
+            // During the 4.9 s cast, 4 or 5 stacks accumulate (24 or 25), then Execute halves them -> 12.
+            Assert.That(IkkiShuraDrainModifier.Of(ikki).Stacks, Is.InRange(11, 13),
+                "Activating G under Cursed Shura must halve accumulated exhaustion stacks.");
         }
 
         [Test]
-        public void Red2_CursedShura_AddsExtraPlus1CombatAndDefenseLevel()
+        public void Red2_CursedShura_DoesNotAddExtraCombatOrDefenseLevel()
         {
             IkkiD.Of(enemy).Radius = 0f;
             enemy.Position = new Vector2(5000f, 0f);
@@ -277,88 +350,21 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2, t.EffectiveCombatLevel(ikki));
             Assert.AreEqual(3, ff.EffectiveCombatLevel(ikki));
 
-            // Unlock Cursed Shura: extra +1 to all combat & defense LVL (Q/W/E2/R-W/T -> 3, W counter -> 4, F-F -> 4).
+            // Unlock Cursed Shura: NO extra +1 LVL (keeps base Shura +1 only; F-F stays LVL 3).
             Unlock(ikki, IkkiTalents.CursedShura);
             Unlock(ikki, IkkiTalents.ShuraMastery);
             var boost = CombatBoostModifier.Of(ikki);
             Assert.IsNotNull(boost);
-            Assert.AreEqual(1, boost.CombatLevelBonus);
-            Assert.AreEqual(1, boost.DefenseLevelBonus);
-            Assert.AreEqual(1, ikki.CombatLevelBonus);
-            Assert.AreEqual(1, ikki.DefenseLevelBonus);
-            Assert.AreEqual(3, q.EffectiveCombatLevel(ikki));
-            Assert.AreEqual(3, w.EffectiveCombatLevel(ikki));
-            Assert.AreEqual(3, ee.EffectiveCombatLevel(ikki));
-            Assert.AreEqual(3, bookW.EffectiveCombatLevel(ikki));
-            Assert.AreEqual(3, t.EffectiveCombatLevel(ikki));
-            Assert.AreEqual(4, ff.EffectiveCombatLevel(ikki));
-
-            // Q defense (non-BookMastery) is LVL 3.
-            Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, Vector2.Zero)));
-            Run(q.CastTimeFor(ikki) + 0.02);
-            var qDef = ikki.Modifiers.OfType<DefenseModifier>().Single();
-            Assert.AreEqual((3, ParryKind.Deflect), (qDef.Level, qDef.Parry));
-            Run(0.3);
-
-            // W stance defense is LVL 3 and normal W dash is LVL 3.
-            Assert.IsTrue(sim.Apply(ikki, Order.Cast(1, Vector2.Zero)));
-            var wDef = ikki.Modifiers.OfType<DefenseModifier>().Single();
-            Assert.AreEqual((3, ParryKind.None), (wDef.Level, wDef.Parry));
-            for (int i = 0; i < Ticks(1.0) && ikki.Dash == null; i++) sim.Step();
-            Assert.IsNotNull(ikki.Dash);
-            Assert.AreEqual(3, ikki.Dash.Params.Level);
-            Run(0.6);
-
-            // W parry counter dash is LVL 4.
-            Unlock(ikki, IkkiTalents.BladeParry);
-            w.CooldownRemaining = 0f;
-            Assert.IsTrue(sim.Apply(ikki, Order.Cast(1, Vector2.Zero)));
-            Assert.AreEqual((3, ParryKind.Deflect), (ikki.Modifiers.OfType<DefenseModifier>().Single().Level, ikki.Modifiers.OfType<DefenseModifier>().Single().Parry));
-            Assert.AreEqual(DefenseResult.Parried, sim.ResolveDefense(ikki, 3, -Vector2.UnitX, ikki.Position + new Vector2(100f, 0f), canParry: true, out _));
-            Assert.IsNotNull(ikki.Dash);
-            Assert.AreEqual(4, ikki.Dash.Params.Level);
-            Run(0.6);
-
-            // E2 cast defense is LVL 3.
-            Assert.IsTrue(sim.Apply(ikki, Order.Cast(2, ikki.Position + new Vector2(500f, 0f))));
-            Run(0.1);
-            Assert.IsTrue(sim.Apply(ikki, Order.Cast(2, Vector2.Zero)));
-            Assert.AreEqual(3, ikki.Modifiers.OfType<DefenseModifier>().Single().Level);
-            sim.CancelCast(ikki, startCooldown: false);
-
-            // Book R-W dash is LVL 3.
-            Assert.IsTrue(sim.Apply(ikki, Order.Cast(5, Vector2.Zero)));
-            Assert.IsTrue(sim.Apply(ikki, Order.Cast(1, Vector2.Zero)));
-            Assert.IsNotNull(ikki.Dash);
-            Assert.AreEqual(3, ikki.Dash.Params.Level);
-            Run(1.0);
-            Assert.IsTrue(sim.Apply(ikki, Order.Cast(5, Vector2.Zero)));
-
-            // T strike defense is LVL 3.
-            int tStrikesBefore = t.StrikeEvent;
-            Assert.IsTrue(sim.Apply(ikki, Order.Cast(10, Vector2.Zero)));
-            for (int i = 0; i < Ticks(3.0) && t.StrikeEvent == tStrikesBefore; i++) sim.Step();
-            Assert.AreEqual(tStrikesBefore + 1, t.StrikeEvent);
-            Assert.AreEqual(3, ikki.Modifiers.OfType<DefenseModifier>().Single().Level);
-            Run(IkkiT.BoostedRecovery + 0.2);
-
-            // F-F strike dash is LVL 4.
-            Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, ikki.Position + new Vector2(900f, 0f))));
-            for (int i = 0; i < Ticks(2.0) && ff.Stage != BoostDashStage.Strike; i++) sim.Step();
-            Assert.AreEqual(BoostDashStage.Strike, ff.Stage);
-            Assert.IsNotNull(ikki.Dash);
-            Assert.AreEqual(4, ikki.Dash.Params.Level);
-            Run(2.6);
-
-            // Stacking Ilyasviel (+1) clamps cleanly at LVL 5.
-            sim.ApplyModifier<IlyasvielBlessingModifier>(ikki, ikki, 10f);
-            Assert.AreEqual(4, q.EffectiveCombatLevel(ikki));
-            Assert.AreEqual(5, ff.EffectiveCombatLevel(ikki));
-            w.CooldownRemaining = 0f;
-            Assert.IsTrue(sim.Apply(ikki, Order.Cast(1, Vector2.Zero)));
-            Assert.AreEqual(4, ikki.Modifiers.OfType<DefenseModifier>().Single().Level);
-            Assert.AreEqual(DefenseResult.Parried, sim.ResolveDefense(ikki, 4, -Vector2.UnitX, ikki.Position + new Vector2(100f, 0f), canParry: true, out _));
-            Assert.AreEqual(5, ikki.Dash.Params.Level);
+            Assert.AreEqual(0, boost.CombatLevelBonus);
+            Assert.AreEqual(0, boost.DefenseLevelBonus);
+            Assert.AreEqual(0, ikki.CombatLevelBonus);
+            Assert.AreEqual(0, ikki.DefenseLevelBonus);
+            Assert.AreEqual(2, q.EffectiveCombatLevel(ikki));
+            Assert.AreEqual(2, w.EffectiveCombatLevel(ikki));
+            Assert.AreEqual(2, ee.EffectiveCombatLevel(ikki));
+            Assert.AreEqual(2, bookW.EffectiveCombatLevel(ikki));
+            Assert.AreEqual(2, t.EffectiveCombatLevel(ikki));
+            Assert.AreEqual(3, ff.EffectiveCombatLevel(ikki));
         }
 
         [Test]
@@ -366,7 +372,7 @@ namespace Fbt.Core.Tests
         {
             Unlock(ikki, IkkiTalents.CursedShura);
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, Vector2.Zero)));
-            Run(IkkiF.StanceTime - IkkiTalents.CursedShuraCastReduction + 0.05);
+            Run(IkkiF.StanceTime + 0.05);
             Assert.IsNotNull(CombatBoostModifier.Of(ikki));
             Assert.IsNull(IkkiShuraDrainModifier.Of(ikki));
 
@@ -451,7 +457,7 @@ namespace Fbt.Core.Tests
             enemy.Position = new Vector2(5000f, 0f);
             Unlock(ikki, IkkiTalents.CursedShura);
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, Vector2.Zero)));
-            Run(IkkiF.StanceTime - IkkiTalents.CursedShuraCastReduction + 0.05);
+            Run(IkkiF.StanceTime + 0.05);
             Assert.AreEqual(1f, ikki.DashSpeedMultiplier, 1e-5f);
 
             // Baseline Book R->Q dash (550u at 1250 u/s -> ~0.44 s = ~27 ticks).

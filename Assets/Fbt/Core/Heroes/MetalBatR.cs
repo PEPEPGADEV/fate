@@ -111,8 +111,6 @@ namespace Fbt.Core
             PopAirborneDebris(sim, caster, dir, EffectivePopPropCount(caster));
 
             float rawDmg = MetalBatD.AttackPower(caster) * DamageMultiplier;
-            float lineReach = halfWidth + Simulation.HullRadius;
-            float craterReachSq = (CraterRadius + Simulation.HullRadius) * (CraterRadius + Simulation.HullRadius);
             var catchAbility = MetalBatTCatch.Of(caster);
 
             var units = sim.Units;
@@ -122,8 +120,10 @@ namespace Fbt.Core
                 if (!sim.CanHitEnemy(caster, enemy)) continue;
                 var seen = sim.SeenPosition(caster, enemy);
 
-                bool inLine = Simulation.DistanceToSegment(seen, caster.Position, lineEnd) <= lineReach;
-                bool inCrater = Vector2.DistanceSquared(seen, craterPos) <= craterReachSq;
+                float hull = enemy.HullRadius;
+                bool inLine = Simulation.DistanceToSegment(seen, caster.Position, lineEnd) <= halfWidth + hull;
+                float craterR = CraterRadius + hull;
+                bool inCrater = Vector2.DistanceSquared(seen, craterPos) <= craterR * craterR;
                 if (!inLine && !inCrater) continue;
 
                 var kbDir = MetalBatD.ResolveAimedLaunchDir(caster, enemy.Position, target.Point, dir);

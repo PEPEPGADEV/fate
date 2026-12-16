@@ -213,6 +213,7 @@ namespace Fbt.View
                     if (masterLoadout == Loadouts.Kiritsugu)
                     {
                         pNode.Tags.Add(new CodexTag("+25% получаемого золота", CodexTagKind.Synergy));
+                        pNode.Tags.Add(new CodexTag("+3 000 золота за убийство врага", CodexTagKind.Synergy));
                         pNode.Tags.Add(new CodexTag("2 осколка Грааля в 6-м раунде", CodexTagKind.Synergy));
                         pNode.Tags.Add(new CodexTag("Аукцион Чёрного рынка (улучшение)", CodexTagKind.Upgrade));
                     }

@@ -121,6 +121,8 @@ namespace Fbt.View
             stage.Add(nodesLayer);
             stage.RegisterCallback<GeometryChangedEvent>(e =>
             {
+                if (Mathf.Abs(e.newRect.width - stageWidth) <= 0.5f && Mathf.Abs(e.newRect.height - stageHeight) <= 0.5f)
+                    return;
                 stageWidth = e.newRect.width;
                 stageHeight = e.newRect.height;
                 LayoutNodes();

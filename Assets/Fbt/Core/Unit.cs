@@ -465,6 +465,9 @@ namespace Fbt.Core
         public const float DefaultMoveSpeedCap = 550f;
         /// <summary>Base distance per simulated second.</summary>
         public float MoveSpeed { get; set; }
+        public float HullRadius { get; set; } = Simulation.HullRadius;
+        /// <summary>Extra combat hitbox radius beyond the default <see cref="Simulation.HullRadius"/> (0 for standard heroes).</summary>
+        public float ExtraHullRadius => MathF.Max(0f, HullRadius - Simulation.HullRadius);
         /// <summary>Speed the unit walks at: the highest modifier absolute speed, else <see cref="MoveSpeed"/> clamped to the active speed cap.</summary>
         public float CurrentMoveSpeed
         {

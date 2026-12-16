@@ -98,7 +98,6 @@ namespace Fbt.Core
 
             ReflectNearbyProjectiles(sim, caster, defLevel);
 
-            float hitReach = Radius + Simulation.HullRadius;
             var fallbackDir = Simulation.SafeForward(caster);
             bool hitAny = false;
 
@@ -109,7 +108,7 @@ namespace Fbt.Core
                 var seen = sim.SeenPosition(caster, u);
                 var offset = seen - caster.Position;
                 float dist = offset.Length();
-                if (dist > hitReach) continue;
+                if (dist > Radius + u.HullRadius) continue;
 
                 var pushDir = dist > 1e-4f ? offset / dist : fallbackDir;
                 var def = sim.ResolveDefense(u, defLevel, pushDir, caster.Position, canParry: false, out _, seen, attacker: caster);

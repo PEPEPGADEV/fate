@@ -710,7 +710,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(ikki.HasItem(ItemId.IkkiRelic));
             Assert.IsFalse(IkkiCombo.Of(ikki).IsLocked(sim, ikki));
             Assert.AreEqual(30f, ikkiF.EffectiveDuration(ikki), 0.01f);
-            Assert.AreEqual(30f, ikkiF.EffectiveBonusAgility(ikki), 0.01f);
+            Assert.AreEqual(15f, ikkiF.EffectiveBonusAgility(ikki), 0.01f);
             Assert.IsFalse(sim.BuyHeroRelic(ikki), "Cannot buy duplicate relic");
 
             // Relic unlocks G combo and boosts F stats/duration (F-F is unlocked by Yellow 3 ShuraMastery).

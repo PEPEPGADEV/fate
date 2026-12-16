@@ -9,6 +9,7 @@ namespace Fbt.View
         internal partial interface IUnitLoadoutView
         {
             bool TryGetComboProtectedStyle(Unit unit, out Color fill, out Color rim, out float rimPower) { fill = rim = default; rimPower = 0f; return false; }
+            bool TryGetHeroAuraStyle(Unit unit, out Color fill, out Color rim, out float rimPower) { fill = rim = default; rimPower = 0f; return false; }
             bool TryGetDissolveVisual(Unit unit, out float alphaScale, out Color tint) { alphaScale = 1f; tint = Color.white; return false; }
         }
 
@@ -283,6 +284,11 @@ namespace Fbt.View
                     baseRim = new Color(0.42f, 0.82f, 1.00f, 0.78f);
                     baseRimPower = 2.1f;
                 }
+            }
+            else if (e.LoadoutView != null
+                && e.LoadoutView.TryGetHeroAuraStyle(unit, out baseFill, out baseRim, out baseRimPower))
+            {
+                hasBase = true;
             }
 
             if (e.HitFlashRemaining > 0f)

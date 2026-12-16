@@ -740,7 +740,7 @@ void Warmup(MapNavGrid nav)
 static Order None { get; }
 static Order Aim(Vector2 point)
 static Order AttackMove(Vector2 point)
-static Order AttackUnit(int unitId, Vector2 point)
+static Order AttackUnit(int unitId, Vector2 point, bool fromAttackCommand = false)
 static Order Cast(int abilityIndex, Vector2 point)
 static Order CastLine(int abilityIndex, Vector2 point, float angle)
 static Order CastOn(int abilityIndex, int unitId, Vector2 point)
@@ -899,7 +899,7 @@ internal static bool CanCancelDashOnCast(Unit unit)
 internal static bool CanMoveOrInteract(Unit unit)
 static bool CanUnitAct(Unit unit)
 internal static Vector2 ClampToDuelLobbyBox(int team, Vector2 point)
-internal static float? ContactDistance(DashParams p, Vector2 from, Vector2 to, Vector2 target, Vector2? fallbackForward = null)
+internal static float? ContactDistance(DashParams p, Vector2 from, Vector2 to, Vector2 target, Vector2? fallbackForward = null, float targetHullRadius = 24f)
 internal static float? ContactTime(Vector2 aFrom, Vector2 aTo, Vector2 bFrom, Vector2 bTo, float radius)
 internal static Vector2 DashPositionAt(Unit unit, float t, out int segmentIndex)
 static Vector2 DeflectNormal(Vector2 direction, Vector2 offset, bool leftWhenCentred)
@@ -928,7 +928,7 @@ internal static Vector2 SlidePath(MapNavGrid nav, Vector2 start, Vector2 dir, fl
 internal static Vector2 SlideStep(MapNavGrid nav, Vector2 pos, Vector2 dir, float step)
 internal static void StepFacingToward(Unit unit, Vector2 direction, float turnRateScale, float dt)
 internal static bool TryDirection(Vector2 from, Vector2 to, out Vector2 direction, out double distance)
-internal static bool TryStepEllipseEntry(float hitRadius, float forwardRadius, float along, float perpSq, float stepLength, out float entry)
+internal static bool TryStepEllipseEntry(float hitRadius, float forwardRadius, float along, float perpSq, float stepLength, out float entry, float targetHullRadius = 24f)
 internal static bool TryValidateInterpTrailer(ArraySegment<byte> state, out int trailerOffset, out int trailerLen, out bool paused, out sbyte pauseTeam, out bool briefingPaused)
 internal static void WriteBufferedOrder(BinaryWriter w, Order o)
 internal static void WriteTargetIds(BinaryWriter w, IReadOnlyList<int> ids)
@@ -962,6 +962,7 @@ float ApplyMagicalDamage(Unit source, Unit target, float rawAmount, bool bypassI
 T ApplyModifier<T>(Unit target, Unit caster, float duration, bool isDirect = true, bool bypassInvulnerability = false)
 float ApplyRedirectedDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false)
 VespaBleedModifier ApplySkillBleed(Unit caster, Unit target, int stacks, float duration = 9f, int maxStacks = 10, float statMultiplier = 0.15f, int stackDecay = 2, bool scaleWithStrength = false, bool allowFriendly = false)
+float ApplyStoredDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false, bool isDirect = true, bool breaksInvisibility = true)
 internal int BatProjectilesInArc(Unit batter, Vector2 aimDirection, float radius, float angle, int maxEnemyLevel, float minSpeed, float speedMultiplier, float minRemainingDistance, float bonusDuration, int levelBonus, int maxLevelCap, bool includeOwn, bool includeAlly, bool includeEnemy, List<Projectile> outBatted = null, bool skipUnitTargetedEnemy = false, List<int> skipProjectileIds = null)
 internal Simulation.DamageAttributionScope BeginAbilityDamageScope(Unit owner, Ability ability)
 internal Simulation.DamageAttributionScope BeginAbilityDamageScope(Unit owner, int abilityIndex)
@@ -1120,6 +1121,7 @@ void ReleaseDynamicOverlay()
 void Rematch()
 void RemoveDefense(Unit target, Ability source)
 internal void RemoveHeavySlashSlows(Unit caster, int castId)
+internal void RepelEnemyProjectiles(Unit caster, Vector2 center, float radius)
 void ResetFirstRoundForMatchStart()
 internal void ResetMapProps()
 void ResetOncePerRound(Unit hero)
@@ -1192,7 +1194,7 @@ bool TryGetResourceBar(Unit unit, out ResourceBarState state)
 bool TryGetSecondaryResourceBar(Unit unit, out ResourceBarState state)
 internal DefenseResult TryResolveAirbornePropShield(Unit target, int effectiveAttack, Unit attacker, Vector2 attackPosition, Vector2? targetPosition)
 internal bool TrySplitSharedPairBlockedHit(Unit hpUnit, Unit struckUnit, Unit attacker, float blockedDamage, out float extraDrain)
-internal bool TryStartAbilityShadow(Unit unit, Unit target)
+internal bool TryStartAbilityShadow(Unit unit, Unit target, bool fromAttackCommand = false)
 void TweenProjectileDirection(Projectile p, float degrees, float duration)
 float UnitHeight(Unit unit)
 bool UnlockTalent(Unit hero, int nodeIndex)
@@ -1279,6 +1281,7 @@ float CurrentMoveSpeed { get; }
 float CurrentTurnRate { get; }
 float DashSpeedMultiplier { get; }
 int DefenseLevelBonus { get; }
+float ExtraHullRadius { get; }
 bool GrantsEnemyFogVision { get; }
 bool HasActionBlocker { get; }
 bool HasBlackMarketGuard { get; }
@@ -1626,6 +1629,7 @@ float InterfaceVolume { get; }
 int InterfaceVolumePercent { get; set; }
 float MasterVolume { get; }
 int MasterVolumePercent { get; set; }
+int MaxVfxLights { get; }
 bool MusicEnabled { get; set; }
 bool MusicRepeat { get; set; }
 bool MusicShuffle { get; set; }
@@ -1657,8 +1661,10 @@ float UiScale { get; }
 int UiScalePercent { get; set; }
 HudVisualStyle UiStyle { get; set; }
 bool VSync { get; set; }
+int VfxLightingQuality { get; set; }
 bool WheelCameraZoom { get; set; }
 void ApplyAudio(bool appFocused = true)
+void ApplyGraphicsPreset(int preset)
 void ApplyVideo(Camera cam, bool applyResolution = false)
 InputBind GetActionBind(ActionBinding action)
 CastMode GetEffectiveAttackMoveCastMode()
@@ -1682,6 +1688,7 @@ bool RebindAction(ActionBinding action, Key key)
 bool RebindSlot(int slot, Key key)
 void ResetTab(string tabId)
 void ResetToDefaults()
+int ResolveGraphicsPreset()
 Color ResolveHealthBarColor(HealthBarTeam team)
 void Save()
 string SetActionBind(ActionBinding action, InputBind bind)
@@ -1906,6 +1913,7 @@ bool TryGetHudAnchor(int unitId, out Vector3 groundPosition, out Vector3 headPos
 const float Wc3UnitScale = 0.65f
 static bool HasActiveEffects { get; }
 static bool HasPendingGpuWarmup { get; }
+static int MaxDynamicLights { get; set; }
 static void BindGlobals(RasterCommandBuffer cmd, in VfxPlayer.CameraGlobals g)
 static bool CameraWantsSceneColor(Camera camera)
 static List<VfxPlayer.DrawCall> Collect(Camera camera, out VfxPlayer.CameraGlobals globals)

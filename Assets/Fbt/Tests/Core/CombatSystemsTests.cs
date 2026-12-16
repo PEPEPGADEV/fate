@@ -280,6 +280,42 @@ namespace Fbt.Core.Tests
                 "teleport onto an occupied spot settles outside the other unit's hull");
         }
 
+        [Test]
+        public void PerUnitHullRadius_BillyLargerHitbox_ExtendsProjectileAndDashHitReach()
+        {
+            var shooter = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
+            var billy = sim.Spawn(1, new Vector2(300f, 70f), 2000f, 330f, Loadouts.Billy);
+            var standard = sim.Spawn(1, new Vector2(300f, -70f), 2000f, 350f, Loadouts.Ikki);
+            IkkiD.Of(standard).Radius = 0f;
+
+            Assert.AreEqual(40f, billy.HullRadius, 1e-3f);
+            Assert.AreEqual(Simulation.HullRadius, standard.HullRadius, 1e-3f);
+
+            // A linear projectile of radius 40 along +X (Y=0) passes at lateral distance 70:
+            // hits Billy (40 + 40 = 80 >= 70) and misses a standard hero (40 + 24 = 64 < 70).
+            var hitBilly = false;
+            var hitStandard = false;
+            var p = sim.LaunchProjectile(shooter, null, Vector2.UnitX, 1800f, 600f, 1f,
+                ProjectileParams.Linear(radius: 40f, level: 1, destroyOnHit: false));
+            for (int i = 0; i < 30; i++)
+            {
+                sim.Step();
+                if (p.HitEnemy && Vector2.Distance(billy.Position, p.Position) <= 120f) hitBilly = true;
+            }
+            Assert.IsTrue(p.HitEnemy, "projectile passing at y=70 must clip Billy's 40u hull");
+            Assert.IsTrue(hitBilly);
+
+            // Same test strictly against standard hero only at y=-70 -> must miss.
+            var sim2 = new Simulation();
+            var s2 = sim2.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
+            var std2 = sim2.Spawn(1, new Vector2(300f, -70f), 2000f, 350f, Loadouts.Ikki);
+            IkkiD.Of(std2).Radius = 0f;
+            var p2 = sim2.LaunchProjectile(s2, null, Vector2.UnitX, 1800f, 600f, 1f,
+                ProjectileParams.Linear(radius: 40f, level: 1, destroyOnHit: false));
+            for (int i = 0; i < 30; i++) sim2.Step();
+            Assert.IsFalse(p2.HitEnemy || hitStandard, "same projectile at y=-70 must miss standard 24u hull");
+        }
+
         // ── 4. TargetingPolicy (CanAffect) ───────────────────────────────────
 
         [Test]

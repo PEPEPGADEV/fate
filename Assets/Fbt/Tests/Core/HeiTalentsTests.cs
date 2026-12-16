@@ -48,7 +48,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(15.0f, HeiE.Of(hei).Cooldown, 1e-3f, "E cooldown must be 15 s");
             Assert.AreEqual(36.0f, HeiR.Of(hei).Cooldown, 1e-3f, "R cooldown must be 36 s");
             Assert.AreEqual(30.0f, HeiF.Of(hei).Cooldown, 1e-3f, "F cooldown must be 30 s");
-            Assert.AreEqual(40.0f, HeiT.Of(hei).Cooldown, 1e-3f, "T cooldown must be 40 s");
+            Assert.AreEqual(30.0f, HeiT.Of(hei).Cooldown, 1e-3f, "T cooldown must be 30 s");
             Assert.AreEqual(500.0f, HeiCombo.Of(hei).Cooldown, 1e-3f, "G cooldown must be 500 s");
 
             int fIdx = hei.Abilities.ToList().IndexOf(HeiF.Of(hei));
@@ -209,10 +209,10 @@ namespace Fbt.Core.Tests
                 if (slow != null)
                 {
                     sawSlow = true;
-                    Assert.Less(enemy.CurrentMoveSpeed, 140f, "Stretched dagger wire must heavily slow enemy (~72%)");
-                    Assert.AreEqual(-72f, slow.DashSpeedPercent, 1e-3f, "HeiDaggerWireSlowModifier must set DashSpeedPercent == -72");
-                    Assert.LessOrEqual(enemy.DashSpeedMultiplier, 0.30f, "Crossing dagger wire must slow enemy DashSpeedMultiplier to <= 0.30");
-                    Assert.AreEqual(0.28f, enemy.DashSpeedMultiplier, 1e-3f);
+                    Assert.Less(enemy.CurrentMoveSpeed, 195f, "Stretched dagger wire must slow enemy (~45%)");
+                    Assert.AreEqual(-45f, slow.DashSpeedPercent, 1e-3f, "HeiDaggerWireSlowModifier must set DashSpeedPercent == -45");
+                    Assert.LessOrEqual(enemy.DashSpeedMultiplier, 0.56f, "Crossing dagger wire must slow enemy DashSpeedMultiplier to <= 0.56");
+                    Assert.AreEqual(0.55f, enemy.DashSpeedMultiplier, 1e-3f);
                     if (!checkedSnapshot)
                     {
                         checkedSnapshot = true;
@@ -225,7 +225,7 @@ namespace Fbt.Core.Tests
                         Assert.AreEqual(net.Daggers.Count, mNet.Daggers.Count);
                         var mSlow = HeiDaggerWireSlowModifier.Of(mirror.GetUnit(enemy.Id));
                         Assert.IsNotNull(mSlow);
-                        Assert.AreEqual(-72f, mSlow.DashSpeedPercent, 1e-3f);
+                        Assert.AreEqual(-45f, mSlow.DashSpeedPercent, 1e-3f);
                     }
                 }
             }
@@ -239,7 +239,7 @@ namespace Fbt.Core.Tests
             var freeDasher = sim.Spawn(1, new Vector2(-1200f, -1200f), 3000f, 340f, Loadouts.Proto);
             sim.Step();
             Assert.IsNotNull(HeiDaggerWireSlowModifier.Of(wireDasher));
-            Assert.LessOrEqual(wireDasher.DashSpeedMultiplier, 0.30f);
+            Assert.LessOrEqual(wireDasher.DashSpeedMultiplier, 0.56f);
             Assert.AreEqual(1.0f, freeDasher.DashSpeedMultiplier, 1e-3f);
             Assert.IsTrue(sim.Apply(wireDasher, Order.Cast(0, wireDasher.Position + new Vector2(600f, 0f))));
             Assert.IsTrue(sim.Apply(freeDasher, Order.Cast(0, freeDasher.Position + new Vector2(600f, 0f))));
@@ -247,7 +247,7 @@ namespace Fbt.Core.Tests
             float wireDashDist = wireDasher.Position.X - 260f;
             float freeDashDist = freeDasher.Position.X - (-1200f);
             Assert.Greater(freeDashDist, 240f);
-            Assert.Less(wireDashDist, freeDashDist * 0.40f, "Dagger wire DashSpeedPercent (-72%) must visibly slow enemy dashes");
+            Assert.Less(wireDashDist, freeDashDist * 0.70f, "Dagger wire DashSpeedPercent (-45%) must visibly slow enemy dashes");
 
             // 5) RMB on enemy (Order.AttackUnit) MUST NOT throw a dagger; only A-click Attack-Move (Order.AttackMove) throws daggers!
             enemy.Position = new Vector2(-400f, 220f);

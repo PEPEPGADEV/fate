@@ -714,11 +714,12 @@ namespace Fbt.View
                 : Mathf.Clamp(ab.center.x - rb.xMin - w * 0.5f, 14f, Mathf.Max(14f, rb.width - w - 14f)));
             float top = Mathf.Round(Mathf.Clamp(ab.yMin - rb.yMin - 6f, 14f, Mathf.Max(14f, rb.height - h - 14f)));
 
-            bool writeLeft = float.IsNaN(lastShowcaseTooltipLeft) || Mathf.Abs(left - lastShowcaseTooltipLeft) > 1.5f;
-            bool writeTop = float.IsNaN(lastShowcaseTooltipTop) || Mathf.Abs(top - lastShowcaseTooltipTop) > 1.5f;
+            bool writeLeft = float.IsNaN(lastShowcaseTooltipLeft) || Mathf.Abs(left - lastShowcaseTooltipLeft) > 2f;
+            bool writeTop = float.IsNaN(lastShowcaseTooltipTop) || Mathf.Abs(top - lastShowcaseTooltipTop) > 2f;
             if (!writeLeft && !writeTop) return;
 
-            tooltip.style.bottom = StyleKeyword.Auto;
+            if (tooltip.style.bottom.keyword != StyleKeyword.Auto)
+                tooltip.style.bottom = StyleKeyword.Auto;
             if (writeLeft)
             {
                 lastShowcaseTooltipLeft = left;

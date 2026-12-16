@@ -372,6 +372,8 @@ namespace Fbt.Core
                 MapPropKind.Cone => (0.60f, 0f, 200f, 0.20f),
                 _ => (0.68f, 0f, 220f, 0.22f), // TrashBin
             };
+            if (MetalBatTalents.HasTechnicality(attacker))
+                stunDur = MetalBatTalents.TechnicalityPropStunDuration;
             if (p != null && p.Ricocheted)
                 mult *= 1f + MetalBatTalents.CurbRicochetBankDamageBonus;
             float dmgScale = p != null ? p.DamageScale : 1f;
@@ -498,7 +500,6 @@ namespace Fbt.Core
             int excludePartnerId = excludeUnitId >= 0 && sim.GetUnit(excludeUnitId) is Unit excluded
                 ? (sim.GetSharedHealthPartner(excluded)?.Id ?? -1)
                 : -1;
-            float reachSq = (radius + Simulation.HullRadius) * (radius + Simulation.HullRadius);
             var units = sim.Units;
             for (int i = 0; i < units.Count; i++)
             {
@@ -506,7 +507,8 @@ namespace Fbt.Core
                 if (u.Id == excludeUnitId || u.Id == excludePartnerId) continue;
                 if (excludeHitTimes != null && excludeHitTimes.ContainsKey(u.Id)) continue;
                 if (!sim.CanHitEnemy(attacker, u, isDirect: false)) continue;
-                if (Vector2.DistanceSquared(center, sim.SeenPosition(attacker, u)) > reachSq) continue;
+                float reach = radius + u.HullRadius;
+                if (Vector2.DistanceSquared(center, sim.SeenPosition(attacker, u)) > reach * reach) continue;
                 inOwnPropHit = true;
                 float dealt;
                 try { dealt = sim.ApplyMagicalDamage(attacker, u, rawSplashDmg, isDirect: false); }
