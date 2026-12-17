@@ -469,7 +469,7 @@ namespace Fbt.View
                 BrunoTalents.DeepPocket => "Глубокий карман",
                 BrunoTalents.RelentlessAri => "Ари-Ари!",
                 BrunoTalents.AreYouPrepared => "Are you prepared?",
-                BrunoTalents.FreeTaxi => "Free taxi",
+                BrunoTalents.HoleExpert => "ЭКСПЕРТ ПО ДЫРОЧКАМ",
                 BrunoTalents.UnzipYourAss => "Unzip your ass",
                 BrunoTalents.ZipperMine => "ZIPPER MINE",
                 BrunoTalents.OldOpezdalMemories => "Old opezdal memories",
@@ -554,14 +554,13 @@ namespace Fbt.View
                         $"После серии враг вылетает из портала входа с финальным уроном {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(BrunoTalents.AreYouPreparedFinisherAgiMult, "0.##")} × ЛОВ")} и высоким подбрасыванием на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(BrunoTalents.AreYouPreparedSpitKnockupDuration, "0.##"))}, позволяя сразу продолжить комбинацию через {DescriptionBlocks.Val("T")} или {DescriptionBlocks.Val("Arrivederci")}.")
                     .ToString(),
 
-                BrunoTalents.FreeTaxi => DescriptionBlocks.Create()
+                BrunoTalents.HoleExpert => DescriptionBlocks.Create()
                     .AbilityIcon("F", "Hud/bruno_d", "Open Zipper")
-                    .Summary("Открывает порталы Бруно для союзных героев: они могут нырять внутрь, перемещаться к связанным молниям и выходить наружу по выбору курсора.")
-                    .Stat("Личная перезарядка", DescriptionBlocks.Val(DescriptionBlocks.Sec(BrunoTalents.FreeTaxiCooldown, "0")))
-                    .Stat("Укрытие союзника", $"до {DescriptionBlocks.Guard(DescriptionBlocks.Sec(BrunoTalents.FreeTaxiHideDuration, "0.#"))} внутри · только обычный вход и выход {DescriptionBlocks.Muted("(без особых атак W и E)")}")
-                    .TalentPoints("yellow", "FREE TAXI (F)", "Hud/bruno_d",
-                        $"Союзные герои могут взаимодействовать с открытыми порталами Бруно кликом ПКМ {DescriptionBlocks.Muted("(или через A-клик, если включено в настройках)")} с личной перезарядкой {DescriptionBlocks.Val(DescriptionBlocks.Sec(BrunoTalents.FreeTaxiCooldown, "0"))}.",
-                        $"Внутри портала союзник скрыт с карты до {DescriptionBlocks.Guard(DescriptionBlocks.Sec(BrunoTalents.FreeTaxiHideDuration, "0.#"))}, выбирает курсором любой связанный портал и выходит по нажатию {DescriptionBlocks.Val("ПКМ")}, {DescriptionBlocks.Val("Q")} или {DescriptionBlocks.Val("Стоп")}.")
+                    .Summary("Добавляет Бруно второй заряд на залезание в порталы «Open Zipper» (F), позволяя дважды подряд скрываться в молниях.")
+                    .Stat("Заряды входа в портал", $"{DescriptionBlocks.Guard($"1 → {BrunoTalents.HoleExpertEnterCharges}")} {DescriptionBlocks.Muted("(восстанавливаются поочерёдно, пока Бруно снаружи · индикатор над здоровьем виден только Бруно)")}")
+                    .TalentPoints("yellow", "ЭКСПЕРТ ПО ДЫРОЧКАМ (F)", "Hud/bruno_d",
+                        $"Бруно получает {DescriptionBlocks.Guard($"{BrunoTalents.HoleExpertEnterCharges} заряда входа")} в порталы F (при изучении сразу добавляется +1 заряд).",
+                        "Заряды восстанавливаются поочерёдно с базовой перезарядкой входа, пока Бруно находится снаружи портала.")
                     .ToString(),
 
                 BrunoTalents.UnzipYourAss => DescriptionBlocks.Create()
@@ -579,35 +578,37 @@ namespace Fbt.View
 
                 BrunoTalents.ZipperMine => DescriptionBlocks.Create()
                     .AbilityIcon("F", "Hud/bruno_d", "Open Zipper")
-                    .Summary("Позволяет захлопнуть любой открытый портал под ногами врага повторным нажатием F: цель проваливается по пояс и зажимается молнией с оглушением, после чего портал исчезает.")
+                    .Summary("Позволяет захлопнуть любой открытый портал под ногами врага повторным нажатием F: цель проваливается по пояс и зажимается молнией с оглушением. Портал не исчезает, а уходит на отдельную перезарядку мины.")
                     .Stat("Урон и контроль", $"{DescriptionBlocks.Accent($"{DescriptionBlocks.Num(BrunoTalents.ZipperMineDamageAgiMult, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted($"(маг. · LVL {BrunoTalents.ZipperMineCombatLevel})")} · оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(BrunoTalents.ZipperMineStunDuration, "0.#"))} {DescriptionBlocks.Muted("(радиус срабатывания " + DescriptionBlocks.Num(BrunoTalents.ZipperMineTriggerRadius, "0") + ")")}")
+                    .Stat("Перезарядка портала", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(BrunoTalents.ZipperMinePortalCooldown, "0"))} на повторное срабатывание мины в этой же дырке {DescriptionBlocks.Muted("(отображается дугой вокруг портала)")}")
                     .Stat("Условия", $"расходует {DescriptionBlocks.Val("1 заряд F")} · работает с любой дистанции и изнутри портала")
                     .TalentPoints("yellow", "ZIPPER MINE (F)", "Hud/bruno_d",
-                        $"Если вражеский герой или Мастер стоит на открытом портале Бруно, повторное нажатие {DescriptionBlocks.Val("F")} по этому порталу (на любой дистанции и даже сидя внутри молнии) захлопывает его, нанося {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(BrunoTalents.ZipperMineDamageAgiMult, "0.##")} × ЛОВ")} урона и оглушая врага на месте на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(BrunoTalents.ZipperMineStunDuration, "0.#"))} {DescriptionBlocks.Muted("(развеивается; портал пропадает после окончания эффекта)")}.",
+                        $"Если вражеский герой или Мастер стоит на открытом портале Бруно, повторное нажатие {DescriptionBlocks.Val("F")} по этому порталу (на любой дистанции и даже сидя внутри молнии) захлопывает его, нанося {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(BrunoTalents.ZipperMineDamageAgiMult, "0.##")} × ЛОВ")} урона и оглушая врага на месте на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(BrunoTalents.ZipperMineStunDuration, "0.#"))} {DescriptionBlocks.Muted("(развеивается)")}.",
+                        $"После срабатывания портал не исчезает: по окончании зажатия он снова открывается для перемещения, а на повторное применение «ZIPPER MINE» в этой дырке накладывается перезарядка {DescriptionBlocks.Val(DescriptionBlocks.Sec(BrunoTalents.ZipperMinePortalCooldown, "0"))} с круговым индикатором.",
                         "Если в момент захлопывания внутри этого портала находились Бруно или союзник, их безопасно выплёвывает наружу без урона и оглушения.")
                     .ToString(),
 
                 BrunoTalents.OldOpezdalMemories => DescriptionBlocks.Create()
                     .AbilityIcon("F", "Hud/bruno_d", "Open Zipper")
-                    .Summary("Усиливает игру через порталы F: позволяет открывать новые порталы прямо изнутри укрытия, добавляет второй заряд входа, продлевает укрытие на 1 с и защищает начатый вход от прерывания оглушением и отбрасыванием.")
+                    .Summary("Усиливает игру через порталы F: позволяет открывать новые порталы прямо изнутри укрытия, восстанавливает здоровье внутри портала, продлевает укрытие на 1 с и защищает начатый вход от прерывания оглушением и отбрасыванием.")
                     .Stat("Порталы из укрытия", $"применение {DescriptionBlocks.Val("F")} внутри портала в радиусе установки ({DescriptionBlocks.Val("500")}) от любого связанного портала {DescriptionBlocks.Muted($"(видимая врагам подготовка {DescriptionBlocks.Sec(0.26f + BrunoTalents.OldOpezdalHiddenPlaceExtraDelay, "0.##")} и расход заряда F)")}")
-                    .Stat("Заряды и время в портале", $"заряды входа {DescriptionBlocks.Guard($"1 → {BrunoTalents.OldOpezdalEnterCharges}")} · укрытие {DescriptionBlocks.Guard("3.0 → 4.0\u00A0с")} {DescriptionBlocks.Muted($"(+{DescriptionBlocks.Sec(BrunoTalents.OldOpezdalBonusHideDuration, "0.#")} · индикатор над здоровьем виден только Бруно)")}")
+                    .Stat("Восстановление в портале", $"{DescriptionBlocks.Guard($"{DescriptionBlocks.Num(BrunoTalents.OldOpezdalHiddenHealPercentPerSec * 100f, "0.#")}% макс. здоровья/с")} пока Бруно скрыт внутри · укрытие {DescriptionBlocks.Guard("3.0 → 4.0\u00A0с")} {DescriptionBlocks.Muted($"(+{DescriptionBlocks.Sec(BrunoTalents.OldOpezdalBonusHideDuration, "0.#")})")}")
                     .Stat("Защита входа", $"начатый вход в портал {DescriptionBlocks.Guard("не прерывается оглушением и отбрасыванием")} {DescriptionBlocks.Muted("(начать вход, уже находясь в оглушении, всё ещё нельзя)")}")
                     .TalentPoints("red", "OLD OPEZDAL MEMORIES (F)", "Hud/bruno_d",
-                        $"Находясь внутри портала, Бруно может применять {DescriptionBlocks.Val("F")} и открывать новые порталы на земле или стенах в пределах дальности установки ({DescriptionBlocks.Val("500")}) от любого связанного портала с видимой врагам подготовкой {DescriptionBlocks.Val(DescriptionBlocks.Sec(0.26f + BrunoTalents.OldOpezdalHiddenPlaceExtraDelay, "0.##"))} {DescriptionBlocks.Muted($"(+{DescriptionBlocks.Sec(BrunoTalents.OldOpezdalHiddenPlaceExtraDelay, "0.#")} к базовой подготовке)")}.",
-                        $"Вход в портал получает {DescriptionBlocks.Guard($"{BrunoTalents.OldOpezdalEnterCharges} заряда")} (восстанавливаются поочерёдно, когда Бруно снаружи), длительность нахождения внутри увеличивается на {DescriptionBlocks.Guard($"+{DescriptionBlocks.Sec(BrunoTalents.OldOpezdalBonusHideDuration, "0.#")}")} ({DescriptionBlocks.Val("3 → 4\u00A0с")}), а начатый вход в портал перестаёт прерываться оглушением и отбрасыванием.")
+                        $"Находясь внутри портала, Бруно может применять {DescriptionBlocks.Val("F")} и открывать новые порталы на земле в пределах дальности установки ({DescriptionBlocks.Val("500")}) от любого связанного портала с видимой врагам подготовкой {DescriptionBlocks.Val(DescriptionBlocks.Sec(0.26f + BrunoTalents.OldOpezdalHiddenPlaceExtraDelay, "0.##"))} {DescriptionBlocks.Muted($"(+{DescriptionBlocks.Sec(BrunoTalents.OldOpezdalHiddenPlaceExtraDelay, "0.#")} к базовой подготовке)")}.",
+                        $"Пока Бруно сидит внутри портала, он восстанавливает {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(BrunoTalents.OldOpezdalHiddenHealPercentPerSec * 100f, "0.#")}% макс. здоровья в секунду")}, длительность нахождения внутри увеличивается на {DescriptionBlocks.Guard($"+{DescriptionBlocks.Sec(BrunoTalents.OldOpezdalBonusHideDuration, "0.#")}")} ({DescriptionBlocks.Val("3 → 4\u00A0с")}), а начатый вход в портал перестаёт прерываться оглушением и отбрасыванием.")
                     .ToString(),
 
                 BrunoTalents.RandomBullshitGo => DescriptionBlocks.Create()
                     .AbilityIcon("F", "Hud/bruno_d", "Open Zipper")
-                    .Summary("Превращает порталы в скрытую артиллерийскую сеть: порталы становятся невидимыми и ставятся дальше, Бруно может применять не-телепортационные предметы прямо из портала, а порталы на стенах перенаправляют союзные снаряды.")
+                    .Summary("Превращает порталы в скрытую командную сеть: порталы становятся невидимыми и ставятся дальше, Бруно может применять не-телепортационные предметы прямо из портала, а союзные герои могут телепортироваться через его порталы.")
                     .Stat("Скрытые порталы", $"невидимы для врагов {DescriptionBlocks.Muted("(раскрываются истинным зрением)")} · дальность установки {DescriptionBlocks.Val("500")} → {DescriptionBlocks.Guard("700")} {DescriptionBlocks.Muted("(+200)")}")
                     .Stat("Предметы из портала", $"применение всех предметов, кроме телепортов, не выходя из укрытия {DescriptionBlocks.Muted("(вылетают из связанного портала у курсора)")}")
-                    .Stat("Снаряды сквозь стены", "союзные снаряды (включая снаряды Бруно), попавшие в портал на стене, вылетают из портала под курсором Бруно (пока он в портале) либо из ближайшего связанного портала с сохранением направления")
+                    .Stat("Перемещение союзников", $"личная перезарядка {DescriptionBlocks.Val(DescriptionBlocks.Sec(BrunoTalents.AllyPortalCooldown, "0"))} · до {DescriptionBlocks.Guard(DescriptionBlocks.Sec(BrunoTalents.AllyPortalHideDuration, "0.#"))} внутри {DescriptionBlocks.Muted("(обычный вход и выход)")}")
                     .TalentPoints("red", "RANDOM BULLSHIT GO (F)", "Hud/bruno_d",
                         $"Находясь внутри портала, Бруно может применять любые предметы, кроме телепортов {DescriptionBlocks.Muted("(блинк, шаг, калейдоскоп, повторный перенос летучей мыши запрещены)")} — они вылетают или ставятся от связанного портала, ближайшего к курсору.",
                         $"Порталы Бруно становятся {DescriptionBlocks.Guard("невидимыми")} для противников (просвечиваются истинным зрением: тотемами-разоблачителями и пылью) и устанавливаются на {DescriptionBlocks.Guard("+200")} дальше ({DescriptionBlocks.Val("500 → 700")}).",
-                        "Если портал установлен на стене, любой союзный снаряд (включая снаряды самого Бруно), задевший его, переносится в портал под курсором Бруно (если Бруно сейчас сидит внутри портала) либо в ближайший другой связанный портал и продолжает полёт в том же направлении.")
+                        $"Союзные герои могут взаимодействовать с открытыми порталами Бруно кликом ПКМ {DescriptionBlocks.Muted("(или через A-клик, если включено в настройках)")} с личной перезарядкой {DescriptionBlocks.Val(DescriptionBlocks.Sec(BrunoTalents.AllyPortalCooldown, "0"))}, скрываясь до {DescriptionBlocks.Guard(DescriptionBlocks.Sec(BrunoTalents.AllyPortalHideDuration, "0.#"))} и выходя из выбранного курсором связанного портала по {DescriptionBlocks.Val("ПКМ")}, {DescriptionBlocks.Val("Q")} или {DescriptionBlocks.Val("Стоп")}.")
                     .ToString(),
 
                 _ => null,

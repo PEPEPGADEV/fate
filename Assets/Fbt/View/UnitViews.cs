@@ -50,6 +50,7 @@ namespace Fbt.View
             void Cleanup(UnitViews owner, Entry e, int entryIndex, bool dropTimed);
             void OnPauseChanged(UnitViews owner, Entry e, bool paused) { }
             void OnLateUpdate(UnitViews owner, Entry e, int entryIndex) { }
+            bool StepHeroView(UnitViews owner, Entry e, int entryIndex, Simulation drawnWorld, Unit unit, bool hidden, bool ownHeroUnit, Unit ownUnit, float unitSpeed) => false;
             string ResolveIdleClip(Simulation world, Unit unit, Animation anim) => null;
             string ResolveWalkClip(Simulation world, Unit unit, Animation anim, out float speedMult) { speedMult = 1f; return null; }
             bool SnapsTurn(Unit unit) => false;
@@ -144,6 +145,9 @@ namespace Fbt.View
         [SerializeField] GameObject ricardoModel;
         [SerializeField] GameObject brunoModel;
         [SerializeField] GameObject brunoStandModel;
+        [SerializeField] GameObject tohnoShikiModel;
+        [SerializeField] GameObject tohnoShikiQiyeModel;
+        [SerializeField] GameObject tohnoShikiSajuModel;
         [SerializeField] GameObject kiritsuguModel;
         [SerializeField] GameObject rinModel;
         [SerializeField] GameObject ilyasvielModel;
@@ -401,6 +405,8 @@ namespace Fbt.View
 #endif
                 return unitModel;
             }
+            if (loadout == Loadouts.TohnoShiki)
+                return ResolveTohnoShikiModel(0);
             return loadout switch
             {
                 Loadouts.Zenitsu => zenitsuModel != null ? zenitsuModel : unitModel,
@@ -418,12 +424,40 @@ namespace Fbt.View
         static GameObject ResolveSquashPrefab() =>
             cachedSquashPrefab != null ? cachedSquashPrefab : (cachedSquashPrefab = Resources.Load<GameObject>("Items/Squash"));
 
+        internal GameObject ResolveTohnoShikiModel(int form)
+        {
+            switch (form)
+            {
+                case 1:
+                    if (tohnoShikiQiyeModel != null) return tohnoShikiQiyeModel;
+#if UNITY_EDITOR
+                    tohnoShikiQiyeModel = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/tohno_shiki/qiye1.fbx");
+                    if (tohnoShikiQiyeModel != null) return tohnoShikiQiyeModel;
+#endif
+                    return tohnoShikiModel != null ? tohnoShikiModel : unitModel;
+                case 2:
+                    if (tohnoShikiSajuModel != null) return tohnoShikiSajuModel;
+#if UNITY_EDITOR
+                    tohnoShikiSajuModel = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/tohno_shiki/tohno_saju.fbx");
+                    if (tohnoShikiSajuModel != null) return tohnoShikiSajuModel;
+#endif
+                    return tohnoShikiModel != null ? tohnoShikiModel : unitModel;
+                default:
+                    if (tohnoShikiModel != null) return tohnoShikiModel;
+#if UNITY_EDITOR
+                    tohnoShikiModel = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/tohno_shiki/toono_shiki2.fbx");
+                    if (tohnoShikiModel != null) return tohnoShikiModel;
+#endif
+                    return unitModel;
+            }
+        }
+
         GameObject ResolveModelPrefab(Simulation world, Unit unit)
         {
             if (unit == null) return unitModel;
             return unit.Loadout switch
             {
-                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.BrunoStand => ResolveHeroPrefab(unit.Loadout),
+                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.BrunoStand or Loadouts.TohnoShiki => ResolveHeroPrefab(unit.Loadout),
                 Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
                 Loadouts.Rin => rinModel != null ? rinModel : unitModel,
                 Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
@@ -845,7 +879,7 @@ namespace Fbt.View
                         }
                     }
                 }
-                if (unit.Kind == UnitKind.Hero && unitSpeed > RunThreshold && unit.Casting == null && unit.Dash == null && unit.AttackSwingRemaining <= 0f
+                if (unit.Kind == UnitKind.Hero && unitSpeed > RunThreshold && unit.Casting == null && unit.Dash == null && unit.AttackSwingRemaining <= 0f && unit.LockRemaining <= 0f
                     && (e.Clip == "attack_1" || e.Clip == "attack_2" || e.Clip == "attack_3" || e.Clip == "attack_heavy" || e.Clip == "attack" || e.Clip == "lancer2_attack_poke" || e.Clip == "lancer2_attack_thrash"))
                     e.ActionRemaining = 0f;
                 if (hideCamoChrome) HideCinematicChromeFor(unit.Id, hideBar: true, hideOutline: true);
@@ -897,6 +931,9 @@ namespace Fbt.View
                         break;
                     case Loadouts.BrunoStand:
                         heroActing = ShowBrunoStand(e, drawnWorld, unit, hidden);
+                        break;
+                    default:
+                        heroActing = e.LoadoutView?.StepHeroView(this, e, i, drawnWorld, unit, hidden, ownHeroUnit, ownUnit, unitSpeed) ?? false;
                         break;
                 }
                 SyncBillyThundererMarkFx(e, unit, hidden);

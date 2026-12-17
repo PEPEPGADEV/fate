@@ -1,0 +1,19 @@
+"DOTAHeroes"
+{
+	//=================================================================================================================
+	// HERO: Tohno Shiki (Tsukihime — полигон; 3 модели форм: toono_shiki2 / qiye1 / tohno_saju)
+	//=================================================================================================================
+	"npc_dota_hero_tohno_shiki_template"
+	{
+		"AttributePrimary"		"DOTA_ATTRIBUTE_AGILITY"
+		"AttributeBaseStrength"		"45"
+		"AttributeBaseAgility"		"70"
+		"AttributeBaseIntelligence"	"45"
+		"StatusHealth"			"2000"
+		"MagicalResistance"		"20"
+		"VisionNighttimeRange"		"1100"
+		"MovementSpeed"			"340"
+		"MovementTurnRate"		"1.2"
+		"AttackRange"			"150"
+	}
+}

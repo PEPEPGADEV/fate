@@ -133,6 +133,7 @@ namespace Fbt.Vfx
                 || ((uint)ActiveSequenceIndex < (uint)Definition.Sequences.Count && Definition.Sequences[ActiveSequenceIndex].NonLooping));
 
             var pre2Defs = Definition.ParticleEmitters2;
+            if (!SuppressParticles)
             for (int e = 0; e < pre2Defs.Length; e++)
             {
                 var def = pre2Defs[e];
@@ -332,6 +333,7 @@ namespace Fbt.Vfx
             Matrix4x4[] nodeMats, float effectAlpha, ref Wc3Vertex[] vertices, ref int vertexCount,
             List<Wc3DrawCommand> draws, int firstDrawIndex, bool indexedQuads)
         {
+            if (SuppressParticles) return;
             var pre2Defs = Definition.ParticleEmitters2;
             var textures = Definition.Textures;
             int vertsPerQuad = indexedQuads ? 4 : 6;
@@ -502,6 +504,7 @@ namespace Fbt.Vfx
         void ExpandEmitterBounds(ref Vector3 min, ref Vector3 max, ref bool any)
         {
             var pre2Defs = Definition.ParticleEmitters2;
+            if (!SuppressParticles)
             for (int e = 0; e < pre2Defs.Length; e++)
             {
                 var list = pre2States[e].Particles;

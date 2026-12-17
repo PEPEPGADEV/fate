@@ -31,7 +31,7 @@ namespace Fbt.Core
     }
 
     /// <summary>Core ability carried by Sticky Fingers (<see cref="Loadouts.BrunoStand"/>): marks the Stand as a shared-health companion and replicates its active animation pose.</summary>
-    public sealed class BrunoStandCore : Ability
+    public sealed class BrunoStandCore : Ability, ISameTickStunGuardAbility
     {
         public override bool IsPassive => true;
         internal override bool SharesOwnerHealth => true;
@@ -39,6 +39,24 @@ namespace Fbt.Core
         internal override bool IsComboAnchoredActive(Unit caster) => IsComboAction;
         internal override bool IsComboProtectedActive(Unit caster) =>
             Action == BrunoStandAction.ComboRushBarrage || Action == BrunoStandAction.ComboRushLaunch;
+        internal override bool IgnoresStunDuringActive(Unit caster) =>
+            Action == BrunoStandAction.ArrivederciBarrage || Action == BrunoStandAction.ArrivederciFinish;
+
+        bool ISameTickStunGuardAbility.BlocksSameTickStun(Simulation sim, Unit target, Modifier stun)
+        {
+            if (sim == null || sim.IsComboStun(stun?.Caster, stun)) return false;
+            var owner = sim.GetHero(target);
+            var arr = BrunoTArrivederci.Of(owner);
+            return arr != null && arr.Phase != BrunoArrivederciPhase.None;
+        }
+
+        internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
+        {
+            var owner = sim?.GetHero(caster);
+            var arr = BrunoTArrivederci.Of(owner);
+            if (arr != null && arr.Phase != BrunoArrivederciPhase.None)
+                arr.Abort(sim, owner, settleVictim: true);
+        }
 
         public BrunoStandAction Action { get; internal set; }
         public float ActionRemaining { get; internal set; }
@@ -51,18 +69,6 @@ namespace Fbt.Core
         public static BrunoStandCore Of(Unit stand) => stand?.FindAbility<BrunoStandCore>();
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) { }
-
-        protected internal override void OnDefenseBlockedDamage(Simulation sim, Unit caster, float blockedDamage, bool parried, Unit attacker)
-        {
-            var owner = sim?.GetHero(caster);
-            BrunoStandBarrier.Of(owner)?.HandleBlockedHit(sim, owner, caster, blockedDamage, attacker);
-        }
-
-        protected internal override void OnDefensePierced(Simulation sim, Unit caster)
-        {
-            var owner = sim?.GetHero(caster);
-            BrunoStandBarrier.Of(owner)?.HandleDefensePierced(sim, owner, struckOwner: false);
-        }
 
         protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target)
         {

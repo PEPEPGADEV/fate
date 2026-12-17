@@ -213,6 +213,7 @@ namespace Fbt.View
             Loadouts.Ricardo => new RicardoLoadoutView(),
             Loadouts.Bruno => new BrunoLoadoutView(),
             Loadouts.BrunoStand => new BrunoStandLoadoutView(),
+            Loadouts.TohnoShiki => new TohnoShikiLoadoutView(),
             Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.HeraclesSummon => new MasterLoadoutView(),
             _ => null,
         };
@@ -231,6 +232,7 @@ namespace Fbt.View
             if (unit.Loadout == Loadouts.Ricardo || RicardoD.Of(unit) != null) return new RicardoLoadoutView();
             if (unit.Loadout == Loadouts.Bruno || BrunoD.Of(unit) != null) return new BrunoLoadoutView();
             if (unit.Loadout == Loadouts.BrunoStand || BrunoStandCore.Of(unit) != null) return new BrunoStandLoadoutView();
+            if (unit.Loadout == Loadouts.TohnoShiki) return new TohnoShikiLoadoutView();
             if (unit.Kind == UnitKind.Master || unit.Loadout == Loadouts.HeraclesSummon) return new MasterLoadoutView();
             return null;
         }
@@ -239,7 +241,7 @@ namespace Fbt.View
 
         internal GameObject GetPreviewPrefab(string loadout) => loadout switch
         {
-            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno => ResolveHeroPrefab(loadout),
+            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.TohnoShiki => ResolveHeroPrefab(loadout),
             Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
             Loadouts.Rin => rinModel != null ? rinModel : unitModel,
             Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,

@@ -345,7 +345,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void UpgradedLen_HiddenFromObserverWardAndCaptureZone_VisibleToEnemyHero_HalfSentryTrueSight_And750Cap()
+        public void UpgradedLen_HiddenFromObserverWardAndCaptureZone_VisibleToEnemyHero_HalfSentryTrueSight_And700Cap()
         {
             var nav = BuildWalledGrid(40, 12, wallCol: 15);
             sim = new Simulation(isAuthority: true, nav: nav);
@@ -405,10 +405,10 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.HasTrueSight(lenHero, 0), "Upgraded Len at 500u is inside halved 525u Sentry True Sight");
             Assert.IsTrue(sim.IsVisibleToTeam(lenHero, 0));
 
-            // MS cap is 750 (after round-start haste expires).
+            // MS cap is 700 (after round-start haste expires).
             lenHero.modifiers.RemoveAll(m => m is RoundStartHasteModifier);
-            lenHero.MoveSpeed = 700f;
-            Assert.AreEqual(750f, lenHero.CurrentMoveSpeed, 0.01f);
+            lenHero.MoveSpeed = 680f;
+            Assert.AreEqual(700f, lenHero.CurrentMoveSpeed, 0.01f);
         }
 
         [Test]

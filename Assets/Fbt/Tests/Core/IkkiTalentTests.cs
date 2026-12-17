@@ -81,7 +81,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(80f, ikki.Agility, 1e-3f);
 
             // Stacking HP burn ramps every second: stacks 1+2+3 = 6 * 0.1% = 0.6% MaxHP lost (12 HP of 2000),
-            // and empowers Ikki each second (+0.5 all stats, +3 MS, +0.2% dash speed/s; -0.05 s cast time per 10 s).
+            // and empowers Ikki each second (+0.25 all stats, +3 MS, +0.2% dash speed/s; -0.05 s cast time per 10 s).
             float startHp = ikki.Health;
             float baseStr = ikki.Strength;
             float baseAgi = ikki.Agility;
@@ -90,9 +90,9 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(3, boost.BurnStacks);
             float expectedBurn3 = ikki.MaxHealth * (1 + 2 + 3) * IkkiTalents.BurningShuraHpBurnPctPerStack;
             Assert.AreEqual(startHp - expectedBurn3, ikki.Health, 0.5f, "Burning Shura must stack HP burn every second.");
-            Assert.AreEqual(baseStr + 1.5f, ikki.Strength, 1e-3f);
-            Assert.AreEqual(baseAgi + 1.5f, ikki.Agility, 1e-3f);
-            Assert.AreEqual(baseInt + 1.5f, ikki.Intelligence, 1e-3f);
+            Assert.AreEqual(baseStr + 3f * IkkiTalents.BurningShuraStatsGainPerStack, ikki.Strength, 1e-3f);
+            Assert.AreEqual(baseAgi + 3f * IkkiTalents.BurningShuraStatsGainPerStack, ikki.Agility, 1e-3f);
+            Assert.AreEqual(baseInt + 3f * IkkiTalents.BurningShuraStatsGainPerStack, ikki.Intelligence, 1e-3f);
             Assert.AreEqual(550f + 9f, ikki.CurrentMoveSpeed, 1e-3f);
             Assert.AreEqual(1.006f, ikki.DashSpeedMultiplier, 1e-4f);
 
@@ -114,9 +114,9 @@ namespace Fbt.Core.Tests
             sim.Dispel(ikki, strong: true, buffs: true, debuffs: false);
             Assert.IsNotNull(CombatBoostModifier.Of(ikki));
 
-            // Bonus lost-HP damage (+10% missing HP) applies to skills (Q & F-F).
+            // Bonus lost-HP damage (+5% missing HP) applies to skills (Q & F-F).
             IkkiD.Of(enemy).Radius = 0f;
-            ikki.Health = ikki.MaxHealth - 1000f; // 1000 missing HP -> +100 raw bonus
+            ikki.Health = ikki.MaxHealth - 1000f; // 1000 missing HP -> +50 raw bonus
             ikki.Position = Vector2.Zero;
             enemy.Position = new Vector2(120f, 0f);
             enemy.Health = 5000f;
@@ -125,7 +125,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, enemy.Position)));
             Run(q.CastTimeFor(ikki) + 0.05);
             float expectedQ = (agiAtQ * q.DamageMultiplier + 1000f * IkkiTalents.BurningShuraLostHealthDamagePct / 100f) * (1f - enemy.MagicResistance);
-            Assert.AreEqual(5000f - expectedQ, enemy.Health, 6.0f, "Burning Shura must add +10% missing HP damage to Q.");
+            Assert.AreEqual(5000f - expectedQ, enemy.Health, 6.0f, "Burning Shura must add +5% missing HP damage to Q.");
 
             // At 10+ burn stacks, non-combo cast times shrink by -0.05 s per 10 stacks while G stays 5.0 s.
             boost.BurnStacks = 10;
@@ -146,16 +146,29 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(CombatBoostModifier.Of(ikki), "Burning Shura stays active after F-F.");
             Assert.Less(enemy.Health, 5000f - (agiAtFF * ff.DamageMultiplier + 1000f * (ff.LostHealthPercent + IkkiTalents.BurningShuraLostHealthDamagePct) / 100f) + 15f);
 
-            // With Burning Shura, G (IkkiCombo) does NOT disable healing.
+            // With Burning Shura, G (IkkiCombo) does NOT disable healing and does NOT apply extra G HP drain.
             Run(0.5);
             var combo = IkkiCombo.Of(ikki);
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(12, Vector2.Zero)));
             Run(combo.CastTimeFor(ikki) + 0.05);
-            Assert.IsNotNull(IkkiComboTimeSlowModifier.Of(ikki));
+            var timeSlow = IkkiComboTimeSlowModifier.Of(ikki);
+            Assert.IsNotNull(timeSlow);
+            Assert.IsFalse(timeSlow.DrainsHealth, "Burning Shura must disable G's own 1.5%/s HP drain.");
             Assert.IsFalse(ikki.HealingDisabled, "Burning Shura must let G allow healing.");
             ikki.Health = 1000f;
             float healed = sim.Heal(ikki, 400f);
             Assert.AreEqual(400f, healed, 1e-2f, "Ikki must be healable during G under Burning Shura.");
+
+            // Verify only Burning Shura's own burn ticks over 1 s of G (no additional 1.5% MaxHP G drain).
+            int stacksBeforeGStep = boost.BurnStacks;
+            float hpBeforeGStep = ikki.Health;
+            Run(1.05);
+            int stacksAfterGStep = boost.BurnStacks;
+            float expectedBurnOnly = 0f;
+            for (int s = stacksBeforeGStep + 1; s <= stacksAfterGStep; s++)
+                expectedBurnOnly += ikki.MaxHealth * s * IkkiTalents.BurningShuraHpBurnPctPerStack;
+            Assert.AreEqual(hpBeforeGStep - expectedBurnOnly, ikki.Health, 1.5f,
+                "G must not apply its own 1.5%/s HP drain on top of Burning Shura.");
 
             // Burn is lethal and can kill Ikki!
             ikki.Health = 10f;

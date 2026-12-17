@@ -957,23 +957,23 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void LenPassive_GrantsMoveSpeedAndRaisesCapTo750_ScalesWithUpgrade_RoundTripsAndClearsOnSwitch()
+        public void LenPassive_GrantsMoveSpeedAndRaisesCapTo700_ScalesWithUpgrade_RoundTripsAndClearsOnSwitch()
         {
             var (hero, len) = SpawnPair(Loadouts.Ikki, Loadouts.Len);
             Assert.IsNotNull(LenPassiveModifier.Of(hero), "Spawning Master Len applies LenPassiveModifier to hero");
-            Assert.AreEqual(350f, hero.CurrentMoveSpeed, 0.01f, "Base Len grants +50 MS (300 -> 350)");
+            Assert.AreEqual(325f, hero.CurrentMoveSpeed, 0.01f, "Base Len grants +25 MS (300 -> 325)");
 
-            // Upgrading Master Len via Holy Grail bumps bonus from +50 to +100 immediately.
+            // Upgrading Master Len via Holy Grail bumps bonus from +25 to +50 immediately.
             sim.AddHolyGrailShards(hero, 1);
             Assert.IsTrue(sim.SpendHolyGrailShard(hero, RoundState.BoonMasterUpgrade));
             Assert.IsTrue(LenPassiveModifier.Of(hero).MasterUpgraded);
-            Assert.AreEqual(400f, hero.CurrentMoveSpeed, 0.01f, "Upgraded Len grants +100 MS (300 -> 400)");
+            Assert.AreEqual(350f, hero.CurrentMoveSpeed, 0.01f, "Upgraded Len grants +50 MS (300 -> 350)");
 
-            // Raises move speed cap from 550 to 750 (breaking past 550 and clamping at 750).
+            // Raises move speed cap from 550 to 700 (breaking past 550 and clamping at 700).
             hero.MoveSpeed = 520f;
-            Assert.AreEqual(620f, hero.CurrentMoveSpeed, 0.01f, "Len cap 750 allows move speed past 550");
-            hero.MoveSpeed = 700f;
-            Assert.AreEqual(750f, hero.CurrentMoveSpeed, 0.01f, "Len move speed clamps at 750 cap");
+            Assert.AreEqual(570f, hero.CurrentMoveSpeed, 0.01f, "Len cap 700 allows move speed past 550");
+            hero.MoveSpeed = 680f;
+            Assert.AreEqual(700f, hero.CurrentMoveSpeed, 0.01f, "Len move speed clamps at 700 cap");
             hero.MoveSpeed = 300f;
 
             // Snapshot round-trip preserves LenPassiveModifier and upgraded state.
@@ -985,7 +985,7 @@ namespace Fbt.Core.Tests
             var mHero = mirror.GetUnit(hero.Id);
             Assert.IsNotNull(LenPassiveModifier.Of(mHero));
             Assert.IsTrue(LenPassiveModifier.Of(mHero).MasterUpgraded);
-            Assert.AreEqual(400f, mHero.CurrentMoveSpeed, 0.01f);
+            Assert.AreEqual(350f, mHero.CurrentMoveSpeed, 0.01f);
 
             // Switching hero loadout while paired with Len keeps LenPassiveModifier synced.
             sim.SetHeroLoadout(hero, Loadouts.Zenitsu);

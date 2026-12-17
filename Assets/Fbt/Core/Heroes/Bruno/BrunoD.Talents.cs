@@ -46,7 +46,7 @@ namespace Fbt.Core
             MaxHideDuration + (BrunoTalents.HasOldOpezdalMemories(caster) ? BrunoTalents.OldOpezdalBonusHideDuration : 0f);
 
         public int MaxEnterCharges(Unit caster) =>
-            BrunoTalents.HasOldOpezdalMemories(caster) ? BrunoTalents.OldOpezdalEnterCharges : 1;
+            BrunoTalents.HasHoleExpert(caster) ? BrunoTalents.HoleExpertEnterCharges : 1;
 
         public int EffectiveMaxZippers(Unit caster) =>
             Math.Clamp(MaxZippers + (BrunoTalents.HasDeepPocket(caster) ? BrunoTalents.DeepPocketBonusPortals : 0), 1, MaxPortalsCap);
@@ -96,7 +96,7 @@ namespace Fbt.Core
             else if (ChargeRestoreRemaining > castTotal) ChargeRestoreRemaining = castTotal;
 
             int max = MaxEnterCharges(hero);
-            if (unlockedNode == BrunoTalents.OldOpezdalMemories)
+            if (unlockedNode == BrunoTalents.HoleExpert)
             {
                 EnterCharges = Math.Min(max, EnterCharges + 1);
                 if (EnterCharges >= max) ReenterCooldownRemaining = 0f;
@@ -209,16 +209,12 @@ namespace Fbt.Core
             for (int i = portalCount - 1; i >= 0; i--)
             {
                 var p = portals[i];
-                if (!p.IsMineSnapped) continue;
-                float rem = p.ClosingRemaining - dt;
-                if (rem <= 1e-4f)
-                {
-                    RemovePortalAt(sim, caster, i);
-                }
-                else
-                {
-                    portals[i] = new BrunoZipperPortal(p.Id, p.Position, p.SurfacePosition, p.Normal, p.IsWall, rem);
-                }
+                if (!p.IsMineSnapped && !p.IsMineOnCooldown) continue;
+                float closingRem = p.ClosingRemaining > 0f ? Math.Max(0f, p.ClosingRemaining - dt) : 0f;
+                if (closingRem <= 1e-4f) closingRem = 0f;
+                float mineCdRem = p.MineCooldownRemaining > 0f ? Math.Max(0f, p.MineCooldownRemaining - dt) : 0f;
+                if (mineCdRem <= 1e-4f) mineCdRem = 0f;
+                portals[i] = new BrunoZipperPortal(p.Id, p.Position, p.SurfacePosition, p.Normal, p.IsWall, closingRem, mineCdRem);
             }
         }
 
@@ -313,7 +309,7 @@ namespace Fbt.Core
             EmitCue(sim, caster, CueHiddenPlacementStart, surfacePos, 0);
         }
 
-        // ── Red 2: Random bullshit go (hidden item cast + wall projectile warp) ──
+        // ── Red 2: Random bullshit go (hidden item cast + allied portal taxi) ──
 
         static bool IsTeleportItemBlockedInPortal(Unit caster, ItemId itemId)
         {
@@ -356,105 +352,15 @@ namespace Fbt.Core
             EmitCue(sim, caster, CueHiddenItemCast, origin, pid);
         }
 
-        bool IProjectilePortalRedirectAbility.TryRedirectAllyProjectile(
-            Simulation sim, Unit owner, Projectile projectile, Vector2 fromPos, Vector2 toPos, out Vector2 exitPos)
-        {
-            exitPos = default;
-            if (sim == null || owner == null || projectile == null || projectile.PortalTeleported) return false;
-            if (!BrunoTalents.HasRandomBullshitGo(owner) || portalCount < 2) return false;
+        // ── Red 2: Allied heroes use portals on 20 s personal CD ───────────────
 
-            // Skip Bruno's own Q hook projectile (BrunoQ already has its dedicated portal-vector mechanic).
-            if (projectile.SourceId == owner.Id && projectile.SourceItem == ItemId.None
-                && projectile.AbilityIndex >= 0 && projectile.AbilityIndex < owner.abilities.Count
-                && owner.abilities[projectile.AbilityIndex] is BrunoQ)
-                return false;
-
-            float touchR = BrunoTalents.RandomBullshitWallPortalTouchRadius + projectile.Params.Radius * 0.45f;
-            float touchR2 = touchR * touchR;
-            int entryIdx = -1;
-            float bestDistSq = touchR2;
-
-            for (int i = 0; i < portalCount; i++)
-            {
-                var p = portals[i];
-                if (!p.IsWall || p.IsMineSnapped) continue;
-                // Do not immediately re-capture a projectile spawned inside this very wall portal (e.g. hidden item cast).
-                if (projectile.Traveled < 36f && Vector2.DistanceSquared(fromPos, p.Position) <= 44f * 44f) continue;
-                // Only catch projectiles moving into or alongside the wall portal face (not flying straight out of it).
-                if (Vector2.Dot(projectile.Direction, p.Normal) >= 0.45f) continue;
-
-                float dSurf = SegmentPointDistSq(fromPos, toPos, p.SurfacePosition);
-                float dPos = SegmentPointDistSq(fromPos, toPos, p.Position);
-                float d = Math.Min(dSurf, dPos);
-                if (d <= bestDistSq)
-                {
-                    bestDistSq = d;
-                    entryIdx = i;
-                }
-            }
-            if (entryIdx < 0) return false;
-
-            var entry = portals[entryIdx];
-            BrunoZipperPortal exitPortal = default;
-            bool foundExit = false;
-
-            // If Bruno is hidden inside a portal, prefer the linked portal currently under his cursor (if different from entry).
-            if (Phase == BrunoZipperPhase.Hidden && SelectedExitZipperId > 0 && SelectedExitZipperId != entry.Id
-                && TryGetPortalById(SelectedExitZipperId, out var cursorPortal)
-                && !cursorPortal.IsMineSnapped && CanTravelBetween(entry.Id, cursorPortal.Id, owner))
-            {
-                exitPortal = cursorPortal;
-                foundExit = true;
-            }
-            else
-            {
-                float bestExitDistSq = float.PositiveInfinity;
-                for (int i = 0; i < portalCount; i++)
-                {
-                    if (i == entryIdx) continue;
-                    var cand = portals[i];
-                    if (cand.IsMineSnapped || !CanTravelBetween(entry.Id, cand.Id, owner)) continue;
-                    float d2 = Vector2.DistanceSquared(entry.Position, cand.Position);
-                    if (d2 < bestExitDistSq)
-                    {
-                        bestExitDistSq = d2;
-                        exitPortal = cand;
-                        foundExit = true;
-                    }
-                }
-            }
-
-            if (!foundExit) return false;
-
-            var candidateExit = exitPortal.Position + projectile.Direction * 14f;
-            if (sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.IsWalkablePoint(candidateExit.X, candidateExit.Y))
-                candidateExit = exitPortal.Position;
-            exitPos = candidateExit;
-
-            EmitCue(sim, owner, CueProjectileWarpIn, entry.SurfacePosition, entry.Id);
-            EmitCue(sim, owner, CueProjectileWarpOut, exitPortal.SurfacePosition, exitPortal.Id);
-            return true;
-        }
-
-        static float SegmentPointDistSq(Vector2 a, Vector2 b, Vector2 pt)
-        {
-            var ab = b - a;
-            float lenSq = ab.LengthSquared();
-            if (lenSq <= 1e-6f) return Vector2.DistanceSquared(a, pt);
-            float t = Math.Clamp(Vector2.Dot(pt - a, ab) / lenSq, 0f, 1f);
-            var closest = a + ab * t;
-            return Vector2.DistanceSquared(closest, pt);
-        }
-
-        // ── Yellow 2: Free taxi (allied heroes use portals on 20 s personal CD) ─
-
-        public bool AcceptsAllyAttackMoveFallback(Unit owner) => BrunoTalents.HasFreeTaxi(owner);
+        public bool AcceptsAllyAttackMoveFallback(Unit owner) => BrunoTalents.HasRandomBullshitGo(owner);
 
         internal bool MatchesAllyPortalPoint(Vector2 point) => FindClickedPortalIndex(point) >= 0;
 
         public bool CanAllyInteract(Simulation sim, Unit owner, Unit ally)
         {
-            if (sim == null || owner == null || !owner.IsAlive || portalCount <= 0 || !BrunoTalents.HasFreeTaxi(owner))
+            if (sim == null || owner == null || !owner.IsAlive || portalCount <= 0 || !BrunoTalents.HasRandomBullshitGo(owner))
                 return false;
             if (ally == null || ally == owner || !ally.IsAlive || ally.Kind != UnitKind.Hero || ally.Team != owner.Team)
                 return false;
@@ -615,7 +521,7 @@ namespace Fbt.Core
         /// <summary>True when at least one eligible visible enemy is currently standing on portal <paramref name="portal"/>.</summary>
         public bool HasEnemyStandingOnPortal(Simulation sim, Unit caster, in BrunoZipperPortal portal)
         {
-            if (sim == null || caster == null || portal.IsMineSnapped) return false;
+            if (sim == null || caster == null || portal.IsMineSnapped || portal.IsMineOnCooldown) return false;
             float r2 = BrunoTalents.ZipperMineTriggerRadius * BrunoTalents.ZipperMineTriggerRadius;
             for (int i = 0; i < sim.Units.Count; i++)
             {
@@ -658,7 +564,7 @@ namespace Fbt.Core
             for (int i = 0; i < portalCount; i++)
             {
                 var p = portals[i];
-                if (p.IsMineSnapped || !HasEnemyStandingOnPortal(sim, caster, p)) continue;
+                if (p.IsMineSnapped || p.IsMineOnCooldown || !HasEnemyStandingOnPortal(sim, caster, p)) continue;
 
                 float dClick = Simulation.IsFinite(clickPoint)
                     ? Math.Min(Vector2.DistanceSquared(clickPoint, p.Position), Vector2.DistanceSquared(clickPoint, p.SurfacePosition))
@@ -680,7 +586,7 @@ namespace Fbt.Core
             if (anyPortalFallback)
             {
                 for (int i = 0; i < portalCount; i++)
-                    if (!portals[i].IsMineSnapped && HasEnemyStandingOnPortal(sim, caster, portals[i]))
+                    if (!portals[i].IsMineSnapped && !portals[i].IsMineOnCooldown && HasEnemyStandingOnPortal(sim, caster, portals[i]))
                         return i;
             }
             return -1;
@@ -829,10 +735,12 @@ namespace Fbt.Core
                 }
             }
 
-            // 4. Mark portal to vanish after the 1.5 s trap stun completes.
+            // 4. Clamp portal for the 1.5 s trap stun, then keep the portal open with a per-portal mine cooldown.
+            float mineCd = sim.Wtf ? 0f : BrunoTalents.ZipperMinePortalCooldown * caster.CooldownMultiplier;
             portals[portalIdx] = new BrunoZipperPortal(
                 portal.Id, portal.Position, portal.SurfacePosition, portal.Normal, portal.IsWall,
-                closingRemaining: BrunoTalents.ZipperMineStunDuration);
+                closingRemaining: BrunoTalents.ZipperMineStunDuration,
+                mineCooldownRemaining: mineCd);
             EmitCue(sim, caster, CueZipperMineSnap, portal.SurfacePosition, portal.Id);
         }
 

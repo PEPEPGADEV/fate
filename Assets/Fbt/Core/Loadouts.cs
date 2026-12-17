@@ -42,6 +42,10 @@ namespace Fbt.Core
         public const string BrunoHero = "npc_dota_hero_bruno_template";
         public const string BrunoStand = "bruno_stand";
 
+        /// <summary>Tohno Shiki (Tsukihime): sandbox-only hero with three runtime form models.</summary>
+        public const string TohnoShiki = "tohno_shiki";
+        public const string TohnoShikiHero = "npc_dota_hero_tohno_shiki_template";
+
         public const string Kiritsugu = "kiritsugu";
         public const string Rin = "rin";
         public const string Ilyasviel = "ilyasviel";
@@ -56,10 +60,10 @@ namespace Fbt.Core
         public const string Squash = "squash";
 
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno };
-        public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, TohnoShiki };
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableMasters = new[] { Kiritsugu, Rin, Ilyasviel, Len, Shiro };
 
-        public static bool IsSandboxOnly(string loadout) => false;
+        public static bool IsSandboxOnly(string loadout) => loadout == TohnoShiki;
 
         public static bool IsMaster(string loadout) =>
             loadout == Kiritsugu || loadout == Rin || loadout == Ilyasviel || loadout == Len || loadout == Shiro;
@@ -82,6 +86,7 @@ namespace Fbt.Core
             Billy => BillyHero,
             Ricardo => RicardoHero,
             Bruno => BrunoHero,
+            TohnoShiki => TohnoShikiHero,
             _ => null,
         };
 
@@ -99,6 +104,7 @@ namespace Fbt.Core
             Hei => 185f,
             Bruno => 186f,
             BrunoStand => 194f,
+            TohnoShiki => 184f,
             Kiritsugu => 180f,
             Rin => 179f,
             Ilyasviel => 153f,
@@ -247,6 +253,9 @@ namespace Fbt.Core
         static readonly int[] RicardoSlots = { 0, 1, 2, 3, 4, 5, 6, 7 };
         // Bruno Bucciarati: Q(6 = Zipper Arm, overridden by 3 ExitQ / 9 RideKick), W(7 = Zipper Glide, overridden by 4 ExitW / 8 Recast / 10 RideReverse), E(15 = Zipper Split / 16 = Unzip, overridden by 5 ExitE), D(13 = Stand Barrier), F(0 = Open Zipper), R(14 = Ari Rush), T(11 = Zipper Slam / 12 = Arrivederci at 3 stacks), G(2 = Passione Gang Beatdown); hidden Stand controller at 1.
         static readonly int[] BrunoSlots = { 6, 7, 15, 13, 0, 14, 11, 2 };
+        // Tohno Shiki (sandbox): Q(0), W(1), E(2), D(3 = stance swap), R(4 = 17·Split);
+        // hidden Nanaya stance skills at 5 (Q), 6 (W), 7 (E).
+        static readonly int[] TohnoShikiSlots = { 0, 1, 2, 3, -1, 4, -1, -1 };
         // Q W E D F [skip R] + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, 3, 4, -1, 5, 6 };
         // Q W E D F R(HeraclesCharge, unlocked by Master Upgrade) T(Provision) G(ManaRestore).
@@ -270,6 +279,7 @@ namespace Fbt.Core
             Billy => BillySlots,
             Ricardo => RicardoSlots,
             Bruno => BrunoSlots,
+            TohnoShiki => TohnoShikiSlots,
             Kiritsugu or Rin => MasterSlots,
             Ilyasviel => IlyasvielSlots,
             Len => LenSlots,
@@ -493,6 +503,23 @@ namespace Fbt.Core
                     unit.MagicResistance = 0.30f;
                     unit.AddAbility(new BrunoStandCore());
                     return;
+                case TohnoShiki:
+                {
+                    var tq = unit.AddAbility(TohnoShikiQ.FromData());
+                    var tw = unit.AddAbility(TohnoShikiW.FromData());
+                    var te = unit.AddAbility(TohnoShikiE.FromData());
+                    var td = unit.AddAbility(TohnoShikiD.FromData());
+                    var tr = unit.AddAbility(TohnoShikiR.FromData());
+                    var nq = unit.AddAbility(NanayaQ.FromData());
+                    var nw = unit.AddAbility(NanayaW.FromData());
+                    var ne = unit.AddAbility(NanayaE.FromData());
+                    nq.CastFrom = tq;
+                    nw.CastFrom = tw;
+                    ne.CastFrom = te;
+                    td.NanayaSkills = new Ability[] { nq, nw, ne };
+                    td.TohnoR = tr;
+                    return;
+                }
                 case Kiritsugu:
                 case Rin:
                 case Ilyasviel:

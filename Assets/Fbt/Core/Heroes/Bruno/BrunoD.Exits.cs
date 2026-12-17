@@ -96,6 +96,7 @@ namespace Fbt.Core
         public override bool AimOnHudClick => false;
         public override bool CanBypassCooldown(Unit caster) => true;
         internal override bool IsHiddenSlot(Unit caster) => !BrunoD.IsHiddenInside(caster);
+        internal override bool PreservesAirArcOnWallHit => true;
         public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
             BrunoD.IsHiddenInside(caster) && (Source ?? BrunoD.Of(caster))?.PendingHiddenPlacement != true
             && IsStandReady(sim, caster);

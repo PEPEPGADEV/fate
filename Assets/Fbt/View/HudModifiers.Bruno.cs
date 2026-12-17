@@ -88,7 +88,7 @@ namespace Fbt.View
                         Fraction = mine.TotalDuration > 0f ? Mathf.Clamp01(mine.Remaining / mine.TotalDuration) : -1f,
                         Title = "Зажатие молнией",
                         Description = includeTooltipText
-                            ? "Портал Бруно защёлкнулся вокруг цели: герой оглушён и обездвижен на месте до исчезновения портала (можно снять развеиванием)."
+                            ? "Портал Бруно защёлкнулся вокруг цели: герой оглушён и обездвижен на месте (можно снять развеиванием)."
                             : null,
                     });
                     return true;

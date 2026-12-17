@@ -648,6 +648,7 @@ namespace Fbt.Core
             Level = (int)Kv1.Float(HeroData.Ability("zenitsu_combo_q"), "CombatLevel");
         }
 
+        public override bool IsCombo => true;
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) => Owner.TryDash(sim, caster, target);
         internal override bool AllowsDashWhileComboAnchored => true;
         internal override bool IgnoresLowerLevelClash(Unit caster, DashState dash) => true;

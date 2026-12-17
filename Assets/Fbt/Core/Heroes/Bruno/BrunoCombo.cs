@@ -506,8 +506,11 @@ namespace Fbt.Core
             float totalHold = RushTotalDuration + LaunchDuration + ApproachDuration + DuoDuration + TrioDuration + PostStunDuration;
             if (sim.IsAuthority)
             {
-                sim.ApplyModifier<StunModifier>(victim, owner, totalHold, isDirect: true);
-                ApplyNonLethalRushDamage(sim, owner, victim, owner.Agility * RushHitDamageMultiplier);
+                using (sim.BeginAbilityDamageScope(owner, this))
+                {
+                    sim.ApplyModifier<StunModifier>(victim, owner, totalHold, isDirect: true);
+                    ApplyNonLethalRushDamage(sim, owner, victim, owner.Agility * RushHitDamageMultiplier);
+                }
             }
 
             EmitCue(sim, owner, CueRushStart, startPos);

@@ -109,6 +109,13 @@ namespace Fbt.View
                 if (!Destroyed && Mdx != null)
                     Mdx.ForceModelSpace = value;
             }
+
+            /// <summary>Suppresses PRE2 particle emission on an MDX effect while keeping its animated geosets and ribbons intact.</summary>
+            public void SetSuppressParticles(bool value)
+            {
+                if (!Destroyed && Mdx != null)
+                    Mdx.SuppressParticles = value;
+            }
         }
 
         /// <summary>Live WC3 weapon ribbon trail bound to two animated transforms (blade hilt and tip).</summary>

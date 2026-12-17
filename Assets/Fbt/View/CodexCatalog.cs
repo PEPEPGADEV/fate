@@ -227,7 +227,7 @@ namespace Fbt.View
                     }
                     else if (masterLoadout == Loadouts.Len)
                     {
-                        pNode.Tags.Add(new CodexTag("+50 (+100 с улучшением) к скорости · предел 750", CodexTagKind.Synergy));
+                        pNode.Tags.Add(new CodexTag("+25 (+50 с улучшением) к скорости · предел 700", CodexTagKind.Synergy));
                         pNode.Tags.Add(new CodexTag("Скрывает телеграфы, самораскрытие и глобальные звуки", CodexTagKind.Synergy));
                         pNode.Tags.Add(new CodexTag("Улучшение: скрыт от Observer Ward и зоны, ½ Sentry Ward и Даста прозрения", CodexTagKind.Upgrade));
                         pNode.Tags.Add(new CodexTag("Последний сон (1.5 с): защита от урона по площади", CodexTagKind.Synergy));
@@ -275,7 +275,7 @@ namespace Fbt.View
                     var orbNode = CreateNode(sleepOrbAb, master, masterUpgradeSlot, null, "УЛУЧШЕНИЕ МАСТЕРА", CodexLinkKind.MasterUpgrade);
                     orbNode.RequiresMasterUpgrade = true;
                     orbNode.Tags.Add(new CodexTag("Требует Улучшение Мастера", CodexTagKind.Upgrade));
-                    orbNode.Tags.Add(new CodexTag("Только в форме кошки", CodexTagKind.Synergy));
+                    orbNode.Tags.Add(new CodexTag("В кошке или рядом с героем", CodexTagKind.Synergy));
                     orbNode.Tags.Add(new CodexTag("Сквозь стены · не сталкивается с атаками", CodexTagKind.Neutral));
                     if (sleepOrbAb.Storm != null)
                     {
@@ -775,7 +775,7 @@ namespace Fbt.View
                         node.Children.Add(CreateNode(be.UnzipForm, unit, -1, "E → E", "ПОВТОРНО · подрыв 3 разрывов", CodexLinkKind.Recast));
                     break;
                 case BrunoStandBarrier bsb:
-                    node.Tags.Add(new CodexTag($"Передний барьер {bsb.DefenseAngle:0}° · {bsb.BarrierHpPercent:0.#}% макс. здоровья · LVL {bsb.DefenseLevel}", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Передний барьер {bsb.DefenseAngle:0}° · {bsb.BarrierHpPercent:0.#}% макс. здоровья · иммунитет к оглушению спереди (кроме G)", CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag($"Восстановление через {bsb.RegenDelay:0.#} с без урона · не снимается оглушением Стенда", CodexTagKind.Neutral));
                     break;
                 case BrunoD bd:
@@ -808,7 +808,8 @@ namespace Fbt.View
                     {
                         var an = CreateNode(bt.ArrivederciForm, unit, -1, "T ×3", "НА 3 ЗАРЯДАХ · Arrivederci", CodexLinkKind.StanceForm);
                         an.Tags.Add(new CodexTag($"Серия {bt.ArrivederciForm.BarrageDuration:0.#} с снизу вверх · отбрасывание {bt.ArrivederciForm.FinisherKnockbackDistance:0}", CodexTagKind.Combo));
-                        an.Tags.Add(new CodexTag($"Круговой щит 360° · LVL {bt.ArrivederciForm.EffectiveShieldLevel(unit)} на Бруно и Стенде (подготовка и серия)", CodexTagKind.Synergy));
+                        an.Tags.Add(new CodexTag("Иммунитет к оглушению на время серии (сбивается только комбинациями G)", CodexTagKind.Synergy));
+                        an.Tags.Add(new CodexTag($"Круговой щит 360° · LVL {bt.ArrivederciForm.EffectiveShieldLevel(unit)} на Бруно и Стенде", CodexTagKind.Synergy));
                         an.Tags.Add(new CodexTag($"LVL {bt.ArrivederciForm.CombatLevel} · добивание разрывает цель на куски", CodexTagKind.Synergy));
                         node.Children.Add(an);
                     }

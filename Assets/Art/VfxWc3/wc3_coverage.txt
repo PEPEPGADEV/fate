@@ -142,7 +142,7 @@ Unsupported MDX chunks, by number of effects using them:
   UnsupportedChunks: (none)
 
 === units/critters/packhorse/packhorse.mdx ===
-  Source: CASC (war3.w3mod:units/critters/packhorse/packhorse.mdx)
+  Source: Local (Assets/Art/VfxWc3/Resources/wc3/units/critters/packhorse/packhorse.mdx.bytes)
   Model: 'PackHorse' (MDX v1200)
   Geosets: 3, ParticleEmitter2: 1, RibbonEmitters: 0, GlobalSequences: 1
   Sequences (14):
@@ -161,9 +161,9 @@ Unsupported MDX chunks, by number of effects using them:
     - Stand Victory [170433..173267] loop
     - Decay Bone [177100..237100] non-loop
   Textures (4):
-    - textures/gutz <- 'Textures\gutz.blp' [flags=None, repl=0] -> CASC (war3.w3mod:textures/gutz.dds)
+    - textures/gutz <- 'Textures\gutz.blp' [flags=None, repl=0] -> Local (Assets/Art/VfxWc3/Resources/wc3/textures/gutz.png)
     - textures/dust3x <- 'Textures\Dust3x.blp' [flags=None, repl=0] -> Local (Assets/Art/VfxWc3/Resources/wc3/textures/dust3x.png)
-    - units/critters/packhorse/packhorse <- 'Units\Critters\PackHorse\PackHorse.blp' [flags=None, repl=0] -> CASC (war3.w3mod:units/critters/packhorse/packhorse.dds)
+    - units/critters/packhorse/packhorse <- 'Units\Critters\PackHorse\PackHorse.blp' [flags=None, repl=0] -> Local (Assets/Art/VfxWc3/Resources/wc3/units/critters/packhorse/packhorse.png)
     - (replaceable) <- '' [flags=None, repl=1] -> ReplaceableId=1
   UnsupportedChunks: (none)
 

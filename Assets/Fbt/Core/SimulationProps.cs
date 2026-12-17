@@ -7,7 +7,7 @@ namespace Fbt.Core
 {
     public sealed partial class Simulation
     {
-        public const int MaxTemporaryDynamicProps = 32;
+        public const int MaxTemporaryDynamicProps = 96;
 
         readonly List<DynamicMapProp> dynamicProps = new List<DynamicMapProp>(16);
         internal readonly ulong[] appliedDisplacedStaticProps = new ulong[MapNavGrid.StaticPropMaskWords];
@@ -136,6 +136,16 @@ namespace Fbt.Core
             return null;
         }
 
+        /// <summary>True when <paramref name="unit"/> is a hero whose kit interacts with map/procedural props (e.g. Metal Bat, Hei).</summary>
+        public static bool UsesInteractiveMapProps(Unit unit)
+        {
+            if (unit == null || unit.Kind != UnitKind.Hero) return false;
+            var abs = unit.abilities;
+            for (int a = 0; a < abs.Count; a++)
+                if (abs[a].EnablesProceduralMapClutter(unit)) return true;
+            return false;
+        }
+
         /// <summary>True when at least one hero in the match can bat interactive street props (enables extra non-blocking street clutter).</summary>
         public bool HasInteractivePropBatter()
         {
@@ -217,6 +227,7 @@ namespace Fbt.Core
             {
                 if (dp.State == DynamicPropState.InFlight || dp.State == DynamicPropState.Broken) return null;
                 dp.State = DynamicPropState.Airborne;
+                dp.Flags &= ~DynamicPropFlags.Upright;
                 dp.AirElapsed = 0f;
                 dp.AirDuration = 0f;
                 dp.PeakHeight = 0f;
@@ -270,6 +281,7 @@ namespace Fbt.Core
                 wasAirborne = dp.State == DynamicPropState.Airborne;
                 float launchHeight = wasAirborne ? Math.Clamp(dp.CurrentHeight, 0f, 2500f) : 0f;
                 dp.State = DynamicPropState.InFlight;
+                dp.Flags &= ~DynamicPropFlags.Upright;
                 dp.PeakHeight = launchHeight;
                 dp.ShieldLevel = 0;
                 dp.AirElapsed = dp.AirDuration;
@@ -336,6 +348,7 @@ namespace Fbt.Core
             dp.Position = landingPos;
             dp.YawRad = float.IsFinite(yawRad) ? yawRad : dp.YawRad;
             dp.State = DynamicPropState.Resting;
+            dp.Flags &= ~DynamicPropFlags.Upright;
             dp.ShieldLevel = 0;
             dp.AirElapsed = dp.AirDuration;
         }
@@ -386,23 +399,9 @@ namespace Fbt.Core
                     position = SettleOnNav(position, zone);
             }
 
-            // Evict the oldest resting temporary prop if we hit the per-round cap (never evicting active airborne/in-flight props unless full).
-            int tempCount = 0;
-            int oldestRestingIdx = -1;
-            int oldestTempIdx = -1;
-            for (int i = 0; i < dynamicProps.Count; i++)
-            {
-                if (!dynamicProps[i].IsTemporary) continue;
-                tempCount++;
-                if (oldestTempIdx < 0) oldestTempIdx = i;
-                if (oldestRestingIdx < 0 && dynamicProps[i].State == DynamicPropState.Resting)
-                    oldestRestingIdx = i;
-            }
-            if (tempCount >= MaxTemporaryDynamicProps)
-            {
-                int evict = oldestRestingIdx >= 0 ? oldestRestingIdx : oldestTempIdx;
-                if (evict >= 0) dynamicProps.RemoveAt(evict);
-            }
+            // Evict the oldest resting temporary prop if we hit the per-round cap (preserving active airborne/in-flight
+            // and snow-arena upright props ahead of ordinary resting clutter).
+            EvictTemporaryPropIfFull();
 
             var dp = new DynamicMapProp
             {
@@ -421,6 +420,84 @@ namespace Fbt.Core
             };
             dynamicProps.Add(dp);
             return dp;
+        }
+
+        /// <summary>Spawns a temporary resting interactive prop (e.g. snow-arena trees, lamp pillars, crates, benches).</summary>
+        public DynamicMapProp SpawnRestingProp(MapPropKind kind, Vector2 position, float yawRad,
+            DynamicPropFlags flags = DynamicPropFlags.None)
+        {
+            if (!IsFinite(position)) position = Vector2.Zero;
+            if (Nav != null && Nav.IsLoaded)
+            {
+                byte zone = ResolvePropZone(position, position);
+                if (Nav.IsExterior(position.X, position.Y, zone)
+                    || (zone == MapNavGrid.ZoneDuel && !Nav.IsWalkablePoint(position.X, position.Y)))
+                    position = SettleOnNav(position, zone);
+            }
+
+            EvictTemporaryPropIfFull();
+
+            var dp = new DynamicMapProp
+            {
+                Id = nextTempPropId++,
+                Kind = kind,
+                State = DynamicPropState.Resting,
+                Flags = flags,
+                Position = position,
+                YawRad = float.IsFinite(yawRad) ? yawRad : 0f,
+                Radius = MapPropDef.DefaultRadius(kind),
+                OwnerId = -1,
+                Team = -1,
+            };
+            dynamicProps.Add(dp);
+            return dp;
+        }
+
+        /// <summary>Removes all temporary dynamic props (and their electrification state) inside snow-arena <paramref name="slot"/>.</summary>
+        public void RemoveTemporaryPropsInSnowSlot(int slot)
+        {
+            if (slot < 0 || slot >= MapNavGrid.MaxSnowArenaSlots || dynamicProps.Count == 0) return;
+            for (int i = dynamicProps.Count - 1; i >= 0; i--)
+            {
+                var dp = dynamicProps[i];
+                if (!dp.IsTemporary) continue;
+                if (MapNavGrid.SnowArenaSlotOf(dp.Position.X, dp.Position.Y) != slot) continue;
+                int propId = dp.Id;
+                dynamicProps.RemoveAt(i);
+                for (int e = electrifiedProps.Count - 1; e >= 0; e--)
+                    if (electrifiedProps[e].PropId == propId)
+                        electrifiedProps.RemoveAt(e);
+            }
+        }
+
+        void EvictTemporaryPropIfFull()
+        {
+            int tempCount = 0;
+            int oldestNonSnowResting = -1;
+            int oldestAnyResting = -1;
+            int oldestNonSnow = -1;
+            int oldestTemp = -1;
+            for (int i = 0; i < dynamicProps.Count; i++)
+            {
+                var cur = dynamicProps[i];
+                if (!cur.IsTemporary) continue;
+                tempCount++;
+                if (oldestTemp < 0) oldestTemp = i;
+                if (!cur.IsSnowThemed && oldestNonSnow < 0) oldestNonSnow = i;
+                if (cur.State == DynamicPropState.Resting)
+                {
+                    if (oldestAnyResting < 0) oldestAnyResting = i;
+                    if (!cur.IsSnowThemed && oldestNonSnowResting < 0) oldestNonSnowResting = i;
+                }
+            }
+            if (tempCount >= MaxTemporaryDynamicProps)
+            {
+                int evict = oldestNonSnowResting >= 0 ? oldestNonSnowResting
+                    : oldestAnyResting >= 0 ? oldestAnyResting
+                    : oldestNonSnow >= 0 ? oldestNonSnow
+                    : oldestTemp;
+                if (evict >= 0) dynamicProps.RemoveAt(evict);
+            }
         }
 
         internal void ResetMapProps()
@@ -803,6 +880,7 @@ namespace Fbt.Core
                 w.Write(dp.Id);
                 w.Write((byte)dp.Kind);
                 w.Write((byte)dp.State);
+                w.Write((byte)dp.Flags);
                 Write(w, dp.Position);
                 w.Write(dp.YawRad);
                 w.Write(dp.Radius);
@@ -839,10 +917,12 @@ namespace Fbt.Core
                 int id = r.ReadInt32();
                 byte kindRaw = r.ReadByte();
                 byte stateRaw = r.ReadByte();
+                byte flagsRaw = r.ReadByte();
                 var pos = ReadFiniteVector(r, "dynamic prop position");
                 float yaw = r.ReadSingle();
                 float radius = ReadFiniteNonNegative(r, "dynamic prop radius");
-                if (id < 0 || kindRaw > (byte)MapPropKind.Manhole || stateRaw > (byte)DynamicPropState.Broken || !float.IsFinite(yaw))
+                if (id < 0 || kindRaw > (byte)MapPropKind.Manhole || stateRaw > (byte)DynamicPropState.Broken
+                    || (flagsRaw & ~0x03) != 0 || !float.IsFinite(yaw))
                     throw new InvalidDataException("Bad dynamic prop header.");
 
                 var state = (DynamicPropState)stateRaw;
@@ -883,6 +963,7 @@ namespace Fbt.Core
                 dp.Id = id;
                 dp.Kind = (MapPropKind)kindRaw;
                 dp.State = state;
+                dp.Flags = (DynamicPropFlags)flagsRaw;
                 dp.Position = pos;
                 dp.YawRad = yaw;
                 dp.Radius = radius;

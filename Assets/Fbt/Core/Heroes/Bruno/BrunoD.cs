@@ -33,10 +33,19 @@ namespace Fbt.Core
         public readonly Vector2 Normal;
         public readonly bool IsWall;
         public readonly float ClosingRemaining;
+        public readonly float MineCooldownRemaining;
 
         public bool IsMineSnapped => ClosingRemaining > 0f;
+        public bool IsMineOnCooldown => MineCooldownRemaining > 0f;
 
-        public BrunoZipperPortal(int id, Vector2 position, Vector2 surfacePosition, Vector2 normal, bool isWall, float closingRemaining = 0f)
+        public BrunoZipperPortal(
+            int id,
+            Vector2 position,
+            Vector2 surfacePosition,
+            Vector2 normal,
+            bool isWall,
+            float closingRemaining = 0f,
+            float mineCooldownRemaining = 0f)
         {
             Id = id;
             Position = position;
@@ -44,19 +53,20 @@ namespace Fbt.Core
             Normal = normal;
             IsWall = isWall;
             ClosingRemaining = closingRemaining;
+            MineCooldownRemaining = mineCooldownRemaining;
         }
     }
 
     /// <summary>
     /// Bruno Bucciarati F — Open Zipper:
-    /// Sticky Fingers punches the ground or a wall (within 500 u) to unzip a portal (max 3 simultaneously;
+    /// Sticky Fingers punches the ground (within 500 u) to unzip a portal (max 3 simultaneously;
     /// placing a 4th closes the oldest). Max link radius between any two portals is 2000 u.
     /// Interacting (RMB by default, or A-click via Settings) with a zipper walks Bruno to it and dives inside (spell_5).
     /// While hidden (up to 3 s), Bruno chooses an exit via Q (plain), W (Sticky Fingers uppercut), or E (Sticky Fingers grab &amp; pull to entry).
     /// </summary>
-    public sealed partial class BrunoD : Ability, IGroundZoneInteractAbility, ISurfaceAnchorAbility, IPlacementLinkPreviewAbility,
+    public sealed partial class BrunoD : Ability, IGroundZoneInteractAbility, IPlacementLinkPreviewAbility,
         ICaptureZoneExcludedAbility, IChargeAbility, IOverheadChargeBarAbility, IHiddenItemCastOriginAbility,
-        IAllyGroundZoneInteractAbility, IProjectilePortalRedirectAbility, ISameTickStunGuardAbility
+        IAllyGroundZoneInteractAbility, ISameTickStunGuardAbility
     {
         public const string Name = "bruno_d";
         public const int MaxPortalsCap = 6;
@@ -88,7 +98,7 @@ namespace Fbt.Core
         public float LinkMaxRange { get; set; } = 2000f;
         public float ClickRadius { get; set; } = 135f;
         public float EnterRange { get; set; } = 115f;
-        public float EnterDuration { get; set; } = 0.52f;
+        public float EnterDuration { get; set; } = 0.36f;
         public float MaxHideDuration { get; set; } = 3.0f;
         public float MinHideDuration { get; set; } = 0.20f;
         public float ExitDuration { get; set; } = 0.46f;
@@ -98,7 +108,7 @@ namespace Fbt.Core
         public int UppercutCombatLevel { get; set; } = 1;
         public float UppercutWindupDuration { get; set; } = 0.28f;
         public float UppercutExitDuration { get; set; } = 0.72f;
-        public float UppercutRadius { get; set; } = 185f;
+        public float UppercutRadius { get; set; } = 260f;
         public float UppercutMaxAimOffset { get; set; } = 180f;
         public float UppercutDamageMultiplier { get; set; } = 1.90f;
         public float UppercutKnockupHeight { get; set; } = 320f;
@@ -109,7 +119,7 @@ namespace Fbt.Core
         // E — Sticky Fingers Grab & pull-to-entry exit parameters.
         public int GrabCombatLevel { get; set; } = 1;
         public float GrabWindupDuration { get; set; } = 0.24f;
-        public float GrabRadius { get; set; } = 175f;
+        public float GrabRadius { get; set; } = 250f;
         public float GrabMaxAimOffset { get; set; } = 200f;
         public float GrabPullDuration { get; set; } = 0.36f;
         public float GrabTransitDuration { get; set; } = 0.22f;
@@ -170,7 +180,7 @@ namespace Fbt.Core
                 LinkMaxRange = Math.Max(200f, F("link_max_range", 2000f)),
                 ClickRadius = F("click_radius", 135f),
                 EnterRange = F("enter_range", 115f),
-                EnterDuration = F("enter_duration", 0.52f),
+                EnterDuration = F("enter_duration", 0.36f),
                 MaxHideDuration = F("hide_duration", 3.0f),
                 MinHideDuration = F("min_hide_duration", 0.20f),
                 ExitDuration = F("exit_duration", 0.46f),
@@ -178,7 +188,7 @@ namespace Fbt.Core
                 UppercutCombatLevel = Math.Max(0, (int)F("uppercut_combat_level", 1f)),
                 UppercutWindupDuration = Math.Max(0.06f, F("uppercut_windup", 0.28f)),
                 UppercutExitDuration = Math.Max(0.30f, F("uppercut_exit_duration", 0.72f)),
-                UppercutRadius = Math.Max(80f, F("uppercut_radius", 185f)),
+                UppercutRadius = Math.Max(80f, F("uppercut_radius", 260f)),
                 UppercutMaxAimOffset = Math.Max(0f, F("uppercut_max_aim_offset", 180f)),
                 UppercutDamageMultiplier = Math.Max(0f, F("uppercut_damage_multiplier", 1.90f)),
                 UppercutKnockupHeight = Math.Max(40f, F("uppercut_knockup_height", 320f)),
@@ -187,7 +197,7 @@ namespace Fbt.Core
                 UppercutStunDuration = Math.Max(0f, F("uppercut_stun_duration", 1.15f)),
                 GrabCombatLevel = Math.Max(0, (int)F("grab_combat_level", 1f)),
                 GrabWindupDuration = Math.Max(0.06f, F("grab_windup", 0.24f)),
-                GrabRadius = Math.Max(80f, F("grab_radius", 175f)),
+                GrabRadius = Math.Max(80f, F("grab_radius", 250f)),
                 GrabMaxAimOffset = Math.Max(0f, F("grab_max_aim_offset", 200f)),
                 GrabPullDuration = Math.Max(0.12f, F("grab_pull_duration", 0.36f)),
                 GrabTransitDuration = Math.Max(0.06f, F("grab_transit_duration", 0.22f)),
@@ -321,6 +331,7 @@ namespace Fbt.Core
         public override bool AimOnHudClickFor(Unit caster) =>
             Phase != BrunoZipperPhase.Hidden || CanPlacePortalWhileHidden(caster);
         internal override bool AllowsMovementDuringCast => true;
+        internal override bool PreservesAirArcOnWallHit => true;
         public override bool SuppressesDefaultCastClip(Unit caster) => caster != null && caster.MoveTarget.HasValue;
         public override (int current, int max) SlotCounter(Unit caster) => (Charges, EffectiveMaxCharges(caster));
         public override (float remaining, float total) ChargeCooldown =>
@@ -340,9 +351,6 @@ namespace Fbt.Core
             return -1f;
         }
 
-        public float SurfaceMaxRange(Unit caster) => EffectiveCastRange(caster);
-        public bool WantsSurfacePreview(Unit caster) =>
-            Phase != BrunoZipperPhase.Hidden || CanPlacePortalWhileHidden(caster);
         public bool IsExcludedFromCaptureZone(Unit caster) => IsHiddenFromMapActive(caster);
 
         internal override bool IgnoresStunDuringActive(Unit caster) =>
@@ -350,6 +358,7 @@ namespace Fbt.Core
 
         bool ISameTickStunGuardAbility.BlocksSameTickStun(Simulation sim, Unit target, Modifier stun) =>
             Phase == BrunoZipperPhase.Entering && BrunoTalents.HasOldOpezdalMemories(target)
+            && (sim == null || !sim.IsComboStun(stun?.Caster, stun))
             && stun != null && stun.CanDispel(strong: false, buffs: false, debuffs: true);
 
         internal override bool BlocksTargetKnockback(Unit owner, Unit target) =>
@@ -615,40 +624,8 @@ namespace Fbt.Core
             float dist = (float)Math.Min(rawDist, castRange);
             var desired = dist > 1e-3f ? origin + aimDir * dist : origin + aimDir * 120f;
 
-            if (target.IsVector && rawDist <= castRange + 18f)
-            {
-                var wallNormal = new Vector2(MathF.Cos(target.Angle), MathF.Sin(target.Angle));
-                if (wallNormal.LengthSquared() < 1e-4f) wallNormal = -aimDir;
-                else wallNormal = Vector2.Normalize(wallNormal);
-                if (Vector2.Dot(wallNormal, -aimDir) < 0.15f)
-                    wallNormal = -aimDir;
-
-                var candidateEntry = desired + wallNormal * WallEntryStandOffset;
-                var settled = sim.Nav != null && sim.Nav.IsLoaded ? sim.SettleOnNav(candidateEntry) : candidateEntry;
-                if (Vector2.DistanceSquared(settled, desired) <= WallMaxSettleDrift * WallMaxSettleDrift)
-                {
-                    entryPos = settled;
-                    surfacePos = desired;
-                    normal = wallNormal;
-                    isWall = true;
-                    return;
-                }
-            }
-
             if (sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.IsWalkablePoint(desired.X, desired.Y))
-            {
-                if (!sim.Nav.TraceDashSegmentWithNormal(origin, desired, out var lastFree, out var hitNormal))
-                {
-                    var wallN = Simulation.SafeForwardOr(hitNormal, -aimDir);
-                    if (Vector2.Dot(wallN, -aimDir) < 0.10f) wallN = -aimDir;
-                    surfacePos = lastFree - wallN * (sim.Nav.WallMargin * 0.85f);
-                    entryPos = sim.SettleOnNav(lastFree + wallN * 18f);
-                    normal = wallN;
-                    isWall = true;
-                    return;
-                }
-                desired = sim.SettleOnNav(desired);
-            }
+                desired = sim.SettleOnNav(sim.ClampBlink(origin, desired));
 
             entryPos = desired;
             surfacePos = desired;
@@ -947,6 +924,7 @@ namespace Fbt.Core
         {
             SyncCachedPortalLimits(caster);
             StepCastCharges(sim, caster, Simulation.TickDt * caster.TimeScaleFor(TimeChannel.Cooldown));
+            StepSnappedPortals(sim, caster, dt);
         }
 
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
@@ -1005,6 +983,8 @@ namespace Fbt.Core
                 case BrunoZipperPhase.Hidden:
                     HideElapsed += dt;
                     PhaseRemaining = Math.Max(0f, PhaseRemaining - dt);
+                    if (BrunoTalents.HasOldOpezdalMemories(caster) && dt > 0f)
+                        sim.Heal(caster, caster.MaxHealth * BrunoTalents.OldOpezdalHiddenHealPercentPerSec * dt);
                     if (PendingHiddenPlacement)
                     {
                         if (PhaseRemaining <= 1e-4f || portalCount == 0)
@@ -1172,9 +1152,10 @@ namespace Fbt.Core
                 w.Write(p.Position.X); w.Write(p.Position.Y);
                 w.Write(p.SurfacePosition.X); w.Write(p.SurfacePosition.Y);
                 w.Write(p.Normal.X); w.Write(p.Normal.Y);
-                byte pFlags = (byte)((p.IsWall ? 1 : 0) | (p.ClosingRemaining > 0f ? 2 : 0));
+                byte pFlags = (byte)((p.IsWall ? 1 : 0) | (p.ClosingRemaining > 0f ? 2 : 0) | (p.MineCooldownRemaining > 0f ? 4 : 0));
                 w.Write(pFlags);
                 if (p.ClosingRemaining > 0f) w.Write(p.ClosingRemaining);
+                if (p.MineCooldownRemaining > 0f) w.Write(p.MineCooldownRemaining);
             }
             w.Write((byte)Phase);
             w.Write((byte)ActiveExitKind);
@@ -1221,17 +1202,19 @@ namespace Fbt.Core
                 float sx = r.ReadSingle(), sy = r.ReadSingle();
                 float nx = r.ReadSingle(), ny = r.ReadSingle();
                 byte pFlags = r.ReadByte();
-                if ((pFlags & ~0x03) != 0) throw new InvalidDataException("Bad BrunoD portal flags.");
+                if ((pFlags & ~0x07) != 0) throw new InvalidDataException("Bad BrunoD portal flags.");
                 bool isWall = (pFlags & 1) != 0;
                 float closingRem = (pFlags & 2) != 0 ? r.ReadSingle() : 0f;
+                float mineCdRem = (pFlags & 4) != 0 ? r.ReadSingle() : 0f;
                 if (id < 1 || !float.IsFinite(px) || !float.IsFinite(py)
                     || !float.IsFinite(sx) || !float.IsFinite(sy)
                     || !float.IsFinite(nx) || !float.IsFinite(ny)
-                    || !(closingRem >= 0f && closingRem <= 15f))
+                    || !(closingRem >= 0f && closingRem <= 15f)
+                    || !(mineCdRem >= 0f && mineCdRem <= 60f))
                     throw new InvalidDataException("Bad BrunoD portal data.");
                 portals[i] = new BrunoZipperPortal(
                     id, new Vector2(px, py), new Vector2(sx, sy),
-                    Simulation.SafeForwardOr(new Vector2(nx, ny), Vector2.UnitX), isWall, closingRem);
+                    Simulation.SafeForwardOr(new Vector2(nx, ny), Vector2.UnitX), isWall, closingRem, mineCdRem);
             }
 
             byte phaseByte = r.ReadByte();

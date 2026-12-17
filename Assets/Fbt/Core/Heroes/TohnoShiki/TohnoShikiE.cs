@@ -1,0 +1,664 @@
+using System;
+using System.IO;
+using System.Numerics;
+
+namespace Fbt.Core
+{
+    public enum TohnoEPhase : byte
+    {
+        None = 0,
+        WaitingPeak = 1,
+        AirWindup = 2,
+        Slamming = 3,
+        Falling = 4,
+    }
+
+    /// <summary>
+    /// Tohno Shiki E (<c>tohno_shiki_e</c>): unit-targeted LVL 2 launch into the air followed by an
+    /// aerial leap to the target's apex, downward slam back to the ground, and a short back-hop descent.
+    /// </summary>
+    public sealed class TohnoShikiE : Ability
+    {
+        public const string Name = "tohno_shiki_e";
+        public const int CueLaunch = 1;
+        public const int CueAirLeap = 2;
+        public const int CueSlam = 3;
+        public const int CueGroundImpact = 4;
+
+        public int CombatLevel { get; set; } = 2;
+        public float CastRange { get; private set; } = 190f;
+        public float CastLeashBonus { get; private set; } = 85f;
+        public float LaunchDamageMult { get; private set; } = 1.25f;
+        public float LaunchStunDuration { get; private set; } = 0.95f;
+        public float LaunchDistance { get; private set; } = 145f;
+        public float LaunchDuration { get; private set; } = 0.72f;
+        public float LaunchHeight { get; private set; } = 185f;
+        public float PeakWaitDuration { get; private set; } = 0.34f;
+        public float FollowupMaxReach { get; private set; } = 520f;
+        public float AirWindupDuration { get; private set; } = 0.20f;
+        public float AirCasterOffset { get; private set; } = 85f;
+        public float AirCasterHeightBonus { get; private set; } = 45f;
+        public float SlamDamageMult { get; private set; } = 1.85f;
+        public float SlamStunDuration { get; private set; } = 0.90f;
+        public float SlamDistance { get; private set; } = 105f;
+        public float SlamDuration { get; private set; } = 0.12f;
+        public float FallDuration { get; private set; } = 0.24f;
+        public float FallBackDistance { get; private set; } = 80f;
+
+        public TohnoEPhase Phase { get; internal set; }
+        public float Timer { get; internal set; }
+        public int TargetId { get; internal set; } = -1;
+        public Vector2 SlamDir { get; internal set; } = Vector2.UnitX;
+        public float CasterHeight { get; internal set; }
+        public float TargetSlamStartHeight { get; internal set; }
+        public float TargetSlamHeight { get; internal set; }
+        public float FallStartHeight { get; internal set; }
+        public Vector2 FallStartPos { get; internal set; }
+        public Vector2 FallEndPos { get; internal set; }
+        public bool InterruptedFall { get; internal set; }
+
+        public static TohnoShikiE Of(Unit unit) => unit?.FindAbility<TohnoShikiE>();
+
+        public static TohnoShikiE FromData()
+        {
+            var kv = HeroData.Ability(Name);
+            var values = Kv1.Block(kv, "AbilityValues");
+            return new TohnoShikiE
+            {
+                CombatLevel = Math.Max(1, (int)MathF.Round(Kv1.Float(kv, "CombatLevel", 2f))),
+                CastTime = Math.Max(0.02f, Kv1.Float(values, "custom_cast_time", 0.18f)),
+                Cooldown = Math.Max(0.5f, Kv1.Float(values, "custom_cooldown", 13.0f)),
+                CastRange = Math.Max(60f, Kv1.Float(values, "cast_range", 190f)),
+                CastLeashBonus = Math.Max(0f, Kv1.Float(values, "cast_leash_bonus", 85f)),
+                LaunchDamageMult = Math.Max(0f, Kv1.Float(values, "launch_damage_mult", 1.25f)),
+                LaunchStunDuration = Math.Max(0f, Kv1.Float(values, "launch_stun_duration", 0.95f)),
+                LaunchDistance = Math.Max(0f, Kv1.Float(values, "launch_distance", 145f)),
+                LaunchDuration = Math.Max(0.05f, Kv1.Float(values, "launch_duration", 0.72f)),
+                LaunchHeight = Math.Max(0f, Kv1.Float(values, "launch_height", 185f)),
+                PeakWaitDuration = Math.Max(0.02f, Kv1.Float(values, "peak_wait_duration", 0.34f)),
+                FollowupMaxReach = Math.Max(100f, Kv1.Float(values, "followup_max_reach", 520f)),
+                AirWindupDuration = Math.Max(0.02f, Kv1.Float(values, "air_windup_duration", 0.20f)),
+                AirCasterOffset = Math.Max(0f, Kv1.Float(values, "air_caster_offset", 85f)),
+                AirCasterHeightBonus = Math.Clamp(Kv1.Float(values, "air_caster_height_bonus", 45f), -120f, 150f),
+                SlamDamageMult = Math.Max(0f, Kv1.Float(values, "slam_damage_mult", 1.85f)),
+                SlamStunDuration = Math.Max(0f, Kv1.Float(values, "slam_stun_duration", 0.90f)),
+                SlamDistance = Math.Max(0f, Kv1.Float(values, "slam_distance", 105f)),
+                SlamDuration = Math.Max(0.02f, Kv1.Float(values, "slam_duration", 0.12f)),
+                FallDuration = Math.Max(0.02f, Kv1.Float(values, "fall_duration", 0.24f)),
+                FallBackDistance = Math.Max(0f, Kv1.Float(values, "fall_back_distance", 80f)),
+            };
+        }
+
+        public override bool RequiresUnitTarget => true;
+        public override float UnitCastRange => CastRange;
+        public override float RangeHint => CastRange;
+        public override int BaseCombatLevel => CombatLevel;
+        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
+        public override DamageKind DamageKind => DamageKind.Magical;
+        public override Ability AltSlotAbility(Simulation sim, Unit caster) => caster?.FindAbility<NanayaE>();
+
+        internal override bool PreservesAirArcOnWallHit => true;
+        internal override bool AffectsUnitHeight => true;
+
+        public float RawLaunchDamage(Unit caster) => (caster?.Agility ?? 0f) * LaunchDamageMult;
+        public float RawSlamDamage(Unit caster) => (caster?.Agility ?? 0f) * SlamDamageMult;
+        public float RawTotalDamage(Unit caster) => RawLaunchDamage(caster) + RawSlamDamage(caster);
+
+        protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) =>
+            target.Unit != null && sim.CanHitEnemy(caster, target.Unit, isDirect: true);
+
+        protected internal override bool CanCompleteCast(Simulation sim, Unit caster, CastTarget target)
+        {
+            var u = target.Unit;
+            if (u == null || !u.IsAlive || !sim.CanHitEnemy(caster, u, isDirect: true))
+                return false;
+            return Vector2.Distance(caster.Position, sim.SeenPosition(caster, u)) <= CastRange + CastLeashBonus;
+        }
+
+        protected internal override void OnCastStart(Simulation sim, Unit caster)
+        {
+            var u = caster.CastTarget.Unit;
+            var aimPos = u != null ? sim.SeenPosition(caster, u) : caster.CastTarget.Point;
+            var dir = Simulation.SafeDirection(caster.Position, aimPos, caster.Facing, out _);
+            Simulation.Face(caster, dir, instant: true);
+        }
+
+        internal override bool BlocksActions(Unit caster) =>
+            Phase == TohnoEPhase.WaitingPeak
+            || Phase == TohnoEPhase.AirWindup
+            || Phase == TohnoEPhase.Slamming
+            || (Phase == TohnoEPhase.Falling && !InterruptedFall);
+
+        internal override float UnitHeight(Simulation sim, Unit owner, Unit unit)
+        {
+            if (Phase == TohnoEPhase.None || unit == null) return 0f;
+            if (unit == owner) return Math.Max(0f, CasterHeight);
+            if (Phase == TohnoEPhase.Slamming && unit.Id == TargetId) return Math.Max(0f, TargetSlamHeight);
+            return 0f;
+        }
+
+        protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
+        {
+            var enemy = target.Unit;
+            if (enemy == null || !enemy.IsAlive || !sim.CanHitEnemy(caster, enemy, isDirect: true))
+                return;
+
+            var seen = sim.SeenPosition(caster, enemy);
+            if (Vector2.Distance(caster.Position, seen) > CastRange + CastLeashBonus)
+                return;
+
+            var dir = Simulation.SafeDirection(caster.Position, seen, caster.Facing, out _);
+            Simulation.Face(caster, dir, instant: true);
+            caster.MoveTarget = null;
+            caster.Knockback = null;
+
+            int attackLvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
+            float launchRaw = RawLaunchDamage(caster);
+            var def = sim.ResolveDefense(enemy, attackLvl, dir, caster.Position, canParry: false, out _, seen,
+                blockedDamage: sim.EstimateHitDamage(caster, enemy, launchRaw, magical: true),
+                attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta, isUnitTargeted: true);
+            if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
+                return;
+
+            float preHp = enemy.Health;
+            float estLaunch = sim.EstimateHitDamage(caster, enemy, launchRaw, magical: true);
+            float dealt = sim.ApplyMagicalDamage(caster, enemy, launchRaw, isDirect: true);
+            EmitCue(sim, caster, CueLaunch, enemy.Position);
+
+            if (!sim.SurvivedHit(caster, enemy, preHp, estLaunch) || !enemy.IsAlive)
+                return;
+            if (launchRaw > 0f && sim.WasHitCountered(caster, enemy, dealt))
+                return;
+
+            if (LaunchStunDuration > 0f)
+                sim.ApplyModifier<StunModifier>(enemy, caster, LaunchStunDuration, isDirect: true);
+
+            if (!enemy.IsAlive || !caster.IsAlive || caster.IsStunned)
+                return;
+
+            if (!CanLaunchOrFollowup(sim, caster, enemy))
+                return;
+
+            sim.ApplyKnockback(enemy, caster, dir, LaunchDistance, LaunchDuration, height: LaunchHeight, isDirect: true, source: this);
+            if (sim.IsAuthority && enemy.Knockback == null)
+                return;
+
+            Phase = TohnoEPhase.WaitingPeak;
+            Timer = 0f;
+            TargetId = enemy.Id;
+            SlamDir = dir;
+            CasterHeight = 0f;
+            TargetSlamStartHeight = 0f;
+            TargetSlamHeight = 0f;
+            FallStartHeight = 0f;
+            FallStartPos = caster.Position;
+            FallEndPos = caster.Position;
+            InterruptedFall = false;
+        }
+
+        internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
+        {
+            if (Phase == TohnoEPhase.None) return;
+
+            if (!caster.IsAlive)
+            {
+                ResetState();
+                return;
+            }
+
+            if (Phase == TohnoEPhase.Falling)
+            {
+                StepFalling(sim, caster, dt);
+                return;
+            }
+
+            if (caster.IsStunned)
+            {
+                AbortToGround(caster);
+                return;
+            }
+
+            switch (Phase)
+            {
+                case TohnoEPhase.WaitingPeak:
+                    StepWaitingPeak(sim, caster, dt);
+                    break;
+                case TohnoEPhase.AirWindup:
+                    StepAirWindup(sim, caster, dt);
+                    break;
+                case TohnoEPhase.Slamming:
+                    StepSlamming(sim, caster, dt);
+                    break;
+            }
+        }
+
+        void StepWaitingPeak(Simulation sim, Unit caster, float dt)
+        {
+            Timer += dt;
+
+            var target = sim.GetUnit(TargetId);
+            if (target != null && target.IsAlive)
+            {
+                var faceDir = Simulation.SafeDirection(caster.Position, sim.SeenPosition(caster, target), SlamDir, out _);
+                SlamDir = faceDir;
+                Simulation.Face(caster, faceDir, instant: true);
+            }
+
+            if (Timer < PeakWaitDuration - 1e-5f) return;
+
+            if (caster.IsRooted
+                || target == null
+                || !target.IsAlive
+                || !sim.CanHitEnemy(caster, target, isDirect: true)
+                || target.IsComboProtected
+                || target.IsComboAnchored
+                || target.IsAnchored)
+            {
+                ResetState();
+                return;
+            }
+
+            var seen = sim.SeenPosition(caster, target);
+            if (Vector2.Distance(caster.Position, seen) > FollowupMaxReach)
+            {
+                ResetState();
+                return;
+            }
+
+            var dir = Simulation.SafeDirection(caster.Position, seen, SlamDir, out _);
+            SlamDir = dir;
+            caster.Position = ResolveAirCasterPos(sim, caster.Position, target.Position, SlamDir, AirCasterOffset);
+            Simulation.Face(caster, dir, instant: true);
+            CasterHeight = Math.Max(75f, sim.UnitHeight(target) + AirCasterHeightBonus);
+
+            Phase = TohnoEPhase.AirWindup;
+            Timer = 0f;
+            EmitCue(sim, caster, CueAirLeap, caster.Position);
+        }
+
+        void StepAirWindup(Simulation sim, Unit caster, float dt)
+        {
+            Timer += dt;
+
+            var target = sim.GetUnit(TargetId);
+            if (target == null
+                || !target.IsAlive
+                || !sim.CanHitEnemy(caster, target, isDirect: true)
+                || target.IsComboProtected
+                || target.IsComboAnchored)
+            {
+                AbortToGround(caster);
+                return;
+            }
+
+            var seen = sim.SeenPosition(caster, target);
+            if (Vector2.Distance(caster.Position, seen) > FollowupMaxReach + 120f)
+            {
+                AbortToGround(caster);
+                return;
+            }
+
+            var dir = Simulation.SafeDirection(caster.Position, seen, SlamDir, out _);
+            SlamDir = dir;
+            if (!caster.IsRooted && caster.Knockback == null)
+                caster.Position = ResolveAirCasterPos(sim, caster.Position, target.Position, SlamDir, AirCasterOffset);
+            Simulation.Face(caster, dir, instant: true);
+            CasterHeight = Math.Max(75f, sim.UnitHeight(target) + AirCasterHeightBonus);
+
+            if (Timer < AirWindupDuration - 1e-5f) return;
+
+            int attackLvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
+            float slamRaw = RawSlamDamage(caster);
+            var def = sim.ResolveDefense(target, attackLvl, SlamDir, caster.Position, canParry: false, out _, seen,
+                blockedDamage: sim.EstimateHitDamage(caster, target, slamRaw, magical: true),
+                attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta, isUnitTargeted: true);
+            if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
+            {
+                StartNormalFall(sim, caster, -SlamDir);
+                return;
+            }
+
+            float curTargetH = Math.Max(0f, sim.UnitHeight(target));
+            float preHp = target.Health;
+            float estSlam = sim.EstimateHitDamage(caster, target, slamRaw, magical: true);
+            float dealt = sim.ApplyMagicalDamage(caster, target, slamRaw, isDirect: true);
+            EmitCue(sim, caster, CueSlam, target.Position);
+
+            if (!caster.IsAlive)
+            {
+                ResetState();
+                return;
+            }
+            if (caster.IsStunned)
+            {
+                AbortToGround(caster);
+                return;
+            }
+
+            bool survivedAndNotCountered = sim.SurvivedHit(caster, target, preHp, estSlam)
+                && target.IsAlive
+                && (slamRaw <= 0f || !sim.WasHitCountered(caster, target, dealt));
+
+            if (survivedAndNotCountered && SlamStunDuration > 0f)
+                sim.ApplyModifier<StunModifier>(target, caster, SlamStunDuration, isDirect: true);
+
+            if (!caster.IsAlive)
+            {
+                ResetState();
+                return;
+            }
+            if (caster.IsStunned)
+            {
+                AbortToGround(caster);
+                return;
+            }
+
+            if (survivedAndNotCountered && CanLaunchOrFollowup(sim, caster, target))
+            {
+                // Release prior upward arc before starting the downward ground-slam push;
+                // stay in AirWindup until after ApplyKnockback so its internal DisplaceUnit(target)
+                // cannot clear the new Slamming height state.
+                sim.DisplaceUnit(target, this);
+                sim.ApplyKnockback(target, caster, SlamDir, SlamDistance, SlamDuration, height: 0f, isDirect: true, source: this);
+
+                Phase = TohnoEPhase.Slamming;
+                Timer = 0f;
+                TargetId = target.Id;
+                TargetSlamStartHeight = curTargetH;
+                TargetSlamHeight = curTargetH;
+                FallStartHeight = CasterHeight;
+                FallStartPos = caster.Position;
+                FallEndPos = ComputeSafeBackHop(sim, caster.Position, -SlamDir, FallBackDistance);
+                InterruptedFall = false;
+                return;
+            }
+
+            StartNormalFall(sim, caster, -SlamDir);
+        }
+
+        void StepSlamming(Simulation sim, Unit caster, float dt)
+        {
+            Timer += dt;
+            float dur = Math.Max(Simulation.TickDt, SlamDuration);
+            float u = Math.Clamp(Timer / dur, 0f, 1f);
+
+            if (TargetId >= 0)
+            {
+                var target = sim.GetUnit(TargetId);
+                if (target == null || !target.IsAlive)
+                {
+                    TargetId = -1;
+                    TargetSlamStartHeight = 0f;
+                    TargetSlamHeight = 0f;
+                }
+                else
+                {
+                    TargetSlamHeight = Math.Max(0f, TargetSlamStartHeight * (1f - u));
+                }
+            }
+
+            if (Timer >= dur - 1e-5f)
+            {
+                var groundTarget = TargetId >= 0 ? sim.GetUnit(TargetId) : null;
+                if (groundTarget != null)
+                    EmitCue(sim, caster, CueGroundImpact, groundTarget.Position);
+                TargetSlamStartHeight = 0f;
+                TargetSlamHeight = 0f;
+                TargetId = -1;
+                StartNormalFall(sim, caster, -SlamDir);
+            }
+        }
+
+        void StepFalling(Simulation sim, Unit caster, float dt)
+        {
+            Timer += dt;
+            float dur = Math.Max(Simulation.TickDt, FallDuration);
+            float u = Math.Clamp(Timer / dur, 0f, 1f);
+            CasterHeight = Math.Max(0f, FallStartHeight * (1f - u));
+
+            if (!InterruptedFall && !caster.IsRooted && caster.Knockback == null && !caster.IsStunned)
+            {
+                var desired = Vector2.Lerp(FallStartPos, FallEndPos, u);
+                caster.Position = StepHorizontallySafe(sim, caster.Position, desired);
+            }
+
+            if (Timer >= dur - 1e-5f)
+            {
+                if (!InterruptedFall && sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.IsWalkablePoint(caster.Position.X, caster.Position.Y))
+                    caster.Position = sim.Nav.SettleDashPosition(caster.Position, FallStartPos);
+                ResetState();
+            }
+        }
+
+        static bool CanLaunchOrFollowup(Simulation sim, Unit caster, Unit target) =>
+            target != null
+            && target.IsAlive
+            && !target.IsAnchored
+            && !target.IsComboAnchored
+            && !target.IsComboProtected
+            && !sim.IsKnockbackBlocked(target, caster)
+            && !Simulation.IgnoresActiveStun(target)
+            && !ReactionCharmModifier.IsStunGuarded(target);
+
+        void StartNormalFall(Simulation sim, Unit caster, Vector2 backDir)
+        {
+            TargetId = -1;
+            TargetSlamStartHeight = 0f;
+            TargetSlamHeight = 0f;
+
+            if (CasterHeight <= 1f && FallBackDistance <= 0f)
+            {
+                ResetState();
+                return;
+            }
+
+            Phase = TohnoEPhase.Falling;
+            Timer = 0f;
+            InterruptedFall = false;
+            FallStartHeight = Math.Max(0f, CasterHeight);
+            FallStartPos = caster.Position;
+            FallEndPos = ComputeSafeBackHop(sim, caster.Position, backDir, FallBackDistance);
+        }
+
+        void StartInterruptedFall(Unit caster)
+        {
+            TargetId = -1;
+            TargetSlamStartHeight = 0f;
+            TargetSlamHeight = 0f;
+
+            if (CasterHeight <= 1f)
+            {
+                ResetState();
+                return;
+            }
+
+            Phase = TohnoEPhase.Falling;
+            Timer = 0f;
+            InterruptedFall = true;
+            FallStartHeight = Math.Max(0f, CasterHeight);
+            FallStartPos = caster.Position;
+            FallEndPos = caster.Position;
+        }
+
+        void AbortToGround(Unit caster)
+        {
+            if (caster != null && CasterHeight > 1f)
+                StartInterruptedFall(caster);
+            else
+                ResetState();
+        }
+
+        void ResetState()
+        {
+            Phase = TohnoEPhase.None;
+            Timer = 0f;
+            TargetId = -1;
+            SlamDir = Vector2.UnitX;
+            CasterHeight = 0f;
+            TargetSlamStartHeight = 0f;
+            TargetSlamHeight = 0f;
+            FallStartHeight = 0f;
+            FallStartPos = default;
+            FallEndPos = default;
+            InterruptedFall = false;
+        }
+
+        static Vector2 ResolveAirCasterPos(Simulation sim, Vector2 casterPos, Vector2 targetPos, Vector2 slamDir, float offset)
+        {
+            var desired = targetPos - slamDir * offset;
+            if (sim.Nav != null && sim.Nav.IsLoaded)
+            {
+                byte zone = sim.Nav.ZoneId(casterPos.X, casterPos.Y);
+                var candidate = sim.Nav.TraceDashSegment(casterPos, desired, out var safe) ? desired : safe;
+                return sim.Nav.IsTraversableInZone(candidate.X, candidate.Y, zone)
+                    ? candidate
+                    : sim.Nav.NearestFree(candidate, zone);
+            }
+            return sim.ClampBlink(casterPos, desired);
+        }
+
+        static Vector2 ComputeSafeBackHop(Simulation sim, Vector2 from, Vector2 backDir, float distance)
+        {
+            if (!(distance > 0f)) return from;
+            var dir = Simulation.SafeForwardOr(backDir, Vector2.UnitX);
+            var desired = from + dir * distance;
+            if (sim.Nav != null && sim.Nav.IsLoaded)
+            {
+                byte zone = sim.Nav.ZoneId(from.X, from.Y);
+                var candidate = sim.Nav.TraceDashSegment(from, desired, out var safe) ? desired : safe;
+                return sim.Nav.IsTraversableInZone(candidate.X, candidate.Y, zone)
+                    ? candidate
+                    : sim.Nav.SettleDashPosition(candidate, from, zone);
+            }
+            return sim.ClampBlink(from, desired);
+        }
+
+        static Vector2 StepHorizontallySafe(Simulation sim, Vector2 from, Vector2 desired)
+        {
+            if (sim.Nav != null && sim.Nav.IsLoaded)
+                return sim.Nav.TraceDashSegment(from, desired, out var safe) ? desired : safe;
+            return sim.ClampBlink(from, desired);
+        }
+
+        internal override void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source)
+        {
+            if (Phase == TohnoEPhase.None || displaced == null || source == this) return;
+
+            if (displaced == owner)
+            {
+                if (Phase == TohnoEPhase.Falling)
+                    InterruptedFall = true;
+                else
+                    AbortToGround(owner);
+                return;
+            }
+
+            if (displaced.Id == TargetId && Phase == TohnoEPhase.Slamming)
+            {
+                TargetId = -1;
+                TargetSlamStartHeight = 0f;
+                TargetSlamHeight = 0f;
+            }
+        }
+
+        internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
+        {
+            if (Phase == TohnoEPhase.None) return;
+            if (Phase == TohnoEPhase.Falling)
+                InterruptedFall = true;
+            else
+                AbortToGround(caster);
+        }
+
+        internal override void OnOwnerKilled(Simulation sim, Unit caster) => ResetState();
+
+        internal override void CancelActive(Simulation sim, Unit caster) => ResetState();
+
+        internal override void OnRoundReset(Simulation sim, Unit caster) => ResetState();
+
+        void EmitCue(Simulation sim, Unit caster, int cueId, Vector2 pos)
+        {
+            int selfIdx = caster.abilities.IndexOf(this);
+            if (selfIdx >= 0)
+                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: pos, secondaryId: cueId);
+        }
+
+        internal override bool HasSnapshotState => Phase != TohnoEPhase.None;
+
+        internal override void WriteState(BinaryWriter w)
+        {
+            w.Write((byte)Phase);
+            w.Write(Timer);
+            w.Write(TargetId);
+            w.Write(SlamDir.X);
+            w.Write(SlamDir.Y);
+            w.Write(CasterHeight);
+            w.Write(TargetSlamStartHeight);
+            w.Write(TargetSlamHeight);
+            w.Write(FallStartHeight);
+            w.Write(FallStartPos.X);
+            w.Write(FallStartPos.Y);
+            w.Write(FallEndPos.X);
+            w.Write(FallEndPos.Y);
+            w.Write(InterruptedFall);
+        }
+
+        internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
+        {
+            byte phaseRaw = r.ReadByte();
+            float timer = r.ReadSingle();
+            int targetId = r.ReadInt32();
+            var slamDir = new Vector2(r.ReadSingle(), r.ReadSingle());
+            float casterH = r.ReadSingle();
+            float targetSlamStartH = r.ReadSingle();
+            float targetSlamH = r.ReadSingle();
+            float fallStartH = r.ReadSingle();
+            var fallStartPos = new Vector2(r.ReadSingle(), r.ReadSingle());
+            var fallEndPos = new Vector2(r.ReadSingle(), r.ReadSingle());
+            bool interruptedFall = r.ReadBoolean();
+
+            if (phaseRaw > (byte)TohnoEPhase.Falling
+                || !float.IsFinite(timer) || timer < 0f || timer > 60f
+                || targetId < -1
+                || !Simulation.IsFinite(slamDir) || slamDir.LengthSquared() <= 1e-6f
+                || !float.IsFinite(casterH) || casterH < 0f || casterH > 5000f
+                || !float.IsFinite(targetSlamStartH) || targetSlamStartH < 0f || targetSlamStartH > 5000f
+                || !float.IsFinite(targetSlamH) || targetSlamH < 0f || targetSlamH > 5000f
+                || !float.IsFinite(fallStartH) || fallStartH < 0f || fallStartH > 5000f
+                || !Simulation.IsFinite(fallStartPos)
+                || !Simulation.IsFinite(fallEndPos))
+                throw new InvalidDataException("Bad TohnoShikiE state.");
+
+            Phase = (TohnoEPhase)phaseRaw;
+            Timer = timer;
+            TargetId = targetId;
+            SlamDir = Vector2.Normalize(slamDir);
+            CasterHeight = casterH;
+            TargetSlamStartHeight = targetSlamStartH;
+            TargetSlamHeight = targetSlamH;
+            FallStartHeight = fallStartH;
+            FallStartPos = fallStartPos;
+            FallEndPos = fallEndPos;
+            InterruptedFall = interruptedFall;
+        }
+
+        internal override void ResetSnapshotState() => ResetState();
+
+        internal override void ValidateSnapshotState(Unit caster)
+        {
+            if ((byte)Phase > (byte)TohnoEPhase.Falling)
+                throw new InvalidDataException("Bad TohnoShikiE phase.");
+            if (Phase == TohnoEPhase.None) return;
+            if (!float.IsFinite(Timer) || Timer < 0f || Timer > 60f
+                || TargetId < -1
+                || !Simulation.IsFinite(SlamDir) || SlamDir.LengthSquared() <= 1e-6f
+                || !float.IsFinite(CasterHeight) || CasterHeight < 0f || CasterHeight > 5000f
+                || !float.IsFinite(TargetSlamStartHeight) || TargetSlamStartHeight < 0f || TargetSlamStartHeight > 5000f
+                || !float.IsFinite(TargetSlamHeight) || TargetSlamHeight < 0f || TargetSlamHeight > 5000f
+                || !float.IsFinite(FallStartHeight) || FallStartHeight < 0f || FallStartHeight > 5000f
+                || !Simulation.IsFinite(FallStartPos)
+                || !Simulation.IsFinite(FallEndPos))
+                throw new InvalidDataException("Bad TohnoShikiE state.");
+        }
+    }
+}

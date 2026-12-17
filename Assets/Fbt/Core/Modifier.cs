@@ -1021,6 +1021,7 @@ namespace Fbt.Core
             Register<DuelIntrusionModifier>();
             Register<DuelHorseDisrespectModifier>();
             Register<ZenitsuStoredDamageModifier>();
+            Register<TohnoShikiRSlowModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

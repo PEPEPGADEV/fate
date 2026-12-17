@@ -100,6 +100,8 @@ namespace Fbt.Vfx
         public Vector4 Tint { get; set; } = Vector4.One;
         public float HueShift { get; set; }
         public bool ForceModelSpace { get; set; }
+        /// <summary>When true, suppresses PRE2 particle emission while keeping geosets and ribbons intact.</summary>
+        public bool SuppressParticles { get; set; }
         public Vector3 BoundsMin { get { EnsureBounds(); return boundsMin; } }
         public Vector3 BoundsMax { get { EnsureBounds(); return boundsMax; } }
         public bool HasBounds { get { EnsureBounds(); return hasBounds; } }
@@ -128,7 +130,7 @@ namespace Fbt.Vfx
             Age = 0f;
             InEndCap = IsFinished = sequenceDone = seqStepStarted = stoppedLoopingWithoutDeath = hasLastCamera = nodesEvaluatedWithCamera = false;
             scale = unitScale = 1f;
-            Tint = Vector4.One; HueShift = 0f; ForceModelSpace = false;
+            Tint = Vector4.One; HueShift = 0f; ForceModelSpace = false; SuppressParticles = false;
             controlPoint = ControlPoint.At(Vector3.Zero);
             instanceMatrixDirty = nodesDirty = boundsDirty = true;
 

@@ -201,7 +201,7 @@ namespace Fbt.Core
     /// </summary>
     public sealed class BrunoAllyPortalCooldownModifier : Modifier
     {
-        public float TotalDuration { get; internal set; } = BrunoTalents.FreeTaxiCooldown;
+        public float TotalDuration { get; internal set; } = BrunoTalents.AllyPortalCooldown;
 
         public override bool SurvivesDeath => true;
         public override bool SurvivesRoundReset => false;
@@ -332,7 +332,7 @@ namespace Fbt.Core
                     || order.Kind == OrderKind.AttackMove
                     || IsSlotQCast(parent, order);
                 if (!wantsExit) return false;
-                if (HideElapsed >= BrunoTalents.FreeTaxiMinHideDuration)
+                if (HideElapsed >= BrunoTalents.AllyPortalMinHideDuration)
                 {
                     if ((order.Kind == OrderKind.Move || order.Kind == OrderKind.Interact || order.Kind == OrderKind.AttackMove || order.Kind == OrderKind.Cast)
                         && Simulation.IsFinite(order.Point))
@@ -399,7 +399,7 @@ namespace Fbt.Core
                         || ally.Knockback != null || Simulation.IsEffectivelyStunned(ally))
                         return true;
                     var toCenter = ep.Position - ally.Position;
-                    float remCenter = Math.Max(0.05f, PhaseRemaining - BrunoTalents.FreeTaxiEnterDuration * 0.35f);
+                    float remCenter = Math.Max(0.05f, PhaseRemaining - BrunoTalents.AllyPortalEnterDuration * 0.35f);
                     float frac = Math.Clamp(dt / remCenter, 0f, 1f);
                     if (toCenter.LengthSquared() > 1f) ally.Position += toCenter * frac;
                     else ally.Position = ep.Position;
@@ -450,8 +450,8 @@ namespace Fbt.Core
             Simulation.Face(ally, faceDir, instant: true);
 
             Phase = BrunoAllyPortalPhase.Entering;
-            PhaseRemaining = BrunoTalents.FreeTaxiEnterDuration;
-            PhaseTotalDuration = BrunoTalents.FreeTaxiEnterDuration;
+            PhaseRemaining = BrunoTalents.AllyPortalEnterDuration;
+            PhaseTotalDuration = BrunoTalents.AllyPortalEnterDuration;
             HideElapsed = 0f;
             ActivePortalId = portal.Id;
             SelectedExitPortalId = portal.Id;
@@ -478,8 +478,8 @@ namespace Fbt.Core
             ally.LastTeleportTick = sim.Tick;
 
             Phase = BrunoAllyPortalPhase.Hidden;
-            PhaseRemaining = BrunoTalents.FreeTaxiHideDuration;
-            PhaseTotalDuration = BrunoTalents.FreeTaxiHideDuration;
+            PhaseRemaining = BrunoTalents.AllyPortalHideDuration;
+            PhaseTotalDuration = BrunoTalents.AllyPortalHideDuration;
             HideElapsed = 0f;
             ActivePortalId = portal.Id;
             SelectedExitPortalId = portal.Id;
@@ -515,8 +515,8 @@ namespace Fbt.Core
             Simulation.Face(ally, face, instant: true);
 
             Phase = BrunoAllyPortalPhase.Exiting;
-            PhaseRemaining = BrunoTalents.FreeTaxiExitDuration;
-            PhaseTotalDuration = BrunoTalents.FreeTaxiExitDuration;
+            PhaseRemaining = BrunoTalents.AllyPortalExitDuration;
+            PhaseTotalDuration = BrunoTalents.AllyPortalExitDuration;
             ActivePortalId = exitPortal.Id;
             SelectedExitPortalId = exitPortal.Id;
             ApplyTaxiCooldown(sim, ally);
@@ -545,7 +545,7 @@ namespace Fbt.Core
         static void ApplyTaxiCooldown(Simulation sim, Unit ally)
         {
             if (sim == null || !sim.IsAuthority || ally == null) return;
-            float cd = sim.Wtf ? 0f : BrunoTalents.FreeTaxiCooldown;
+            float cd = sim.Wtf ? 0f : BrunoTalents.AllyPortalCooldown;
             if (cd <= 0f) return;
             var existing = BrunoAllyPortalCooldownModifier.Of(ally);
             if (existing != null)

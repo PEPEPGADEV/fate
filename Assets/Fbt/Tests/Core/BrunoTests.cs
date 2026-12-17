@@ -241,13 +241,16 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void OpenZipperD_GroundAndWall_MaxThreeEvictsOldest_AndRoundTripsSnapshot()
+        public void OpenZipperD_GroundOnly_MaxThreeEvictsOldest_AndRoundTripsSnapshot()
         {
             var sim = new Simulation();
             sim.Wtf = true;
             var bruno = SpawnBruno(sim, 0, Vector2.Zero);
             var d = BrunoD.Of(bruno);
             Assert.AreEqual(3, d.MaxZippers, "Base Open Zipper F max portals must be 3");
+            Assert.AreEqual(0.36f, d.EnterDuration, 1e-3f, "Portal enter duration must be 30% faster (0.36 s)");
+            Assert.AreEqual(260f, d.UppercutRadius, 1e-3f, "Exit W uppercut radius must be bumped (+75 -> 260)");
+            Assert.AreEqual(250f, d.GrabRadius, 1e-3f, "Exit E grab radius must be bumped (+75 -> 250)");
             Assert.AreEqual((3, 3), d.SlotCounter(bruno));
 
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(0, new Vector2(240f, 0f))));
@@ -256,10 +259,11 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(d.GetPortal(0).IsWall);
             int firstId = d.GetPortal(0).Id;
 
+            // Even if CastVector is sent, portals must NEVER be placed on walls anymore.
             Assert.IsTrue(sim.Apply(bruno, Order.CastVector(0, new Vector2(300f, 120f), System.MathF.PI)));
             for (int i = 0; i < TestTime.Ticks(0.32f); i++) sim.Step();
             Assert.AreEqual(2, d.PortalCount);
-            Assert.IsTrue(d.GetPortal(1).IsWall);
+            Assert.IsFalse(d.GetPortal(1).IsWall, "Wall portals are removed: CastVector must place a normal ground portal");
             int secondId = d.GetPortal(1).Id;
 
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(0, new Vector2(-260f, 0f))));
@@ -1722,7 +1726,8 @@ namespace Fbt.Core.Tests
             sim.ApplyKnockback(enemy, bruno, Vector2.UnitX, 10f, 0.80f, 180f);
             sim.Step();
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(tIdx, enemy.Position)), "Bruno T must cast on airborne enemy");
-            Assert.AreSame(t, bruno.Casting);
+            Assert.IsNull(bruno.Casting, "Bruno T has 0 s cast point and executes immediately");
+            Assert.AreEqual(BrunoTPhase.SlamWindup, t.Phase);
             var tStartPos = bruno.Position;
             sim.Apply(bruno, Order.Move(bruno.Position + new Vector2(-400f, 0f)));
             for (int i = 0; i < TestTime.Ticks(0.20f); i++) sim.Step();
@@ -1869,6 +1874,143 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(qIdx, new Vector2(1050f, 0f))), "Mid-ride WQ kick must still work immediately");
             Assert.AreEqual(BrunoWPhase.Kicking, w.Phase);
             Assert.AreEqual(0f, w.PostRideQLockoutRemaining, 1e-4f);
+        }
+
+        [Test]
+        public void Knockups_NearWall_PreserveAirArcForBrunoT_WhileWallSlamKnockbacksStillTriggerWallHit()
+        {
+            const int gw = 64, gh = 64;
+            const float gcell = 32f;
+            var gflags = new byte[gw * gh];
+            var gzones = new byte[gw * gh];
+            var gheights = new float[gw * gh];
+            for (int y = 0; y < gh; y++)
+            {
+                for (int x = 0; x < gw; x++)
+                {
+                    float wx = -1024f + (x + 0.5f) * gcell;
+                    bool wall = wx >= 320f && wx <= 512f;
+                    gflags[y * gw + x] = wall ? (byte)0 : MapNavGrid.NavWalkable;
+                    gzones[y * gw + x] = MapNavGrid.ZoneArena;
+                }
+            }
+            var nav = MapNavGrid.Create(gw, gh, gcell, -1024f, -1024f, gw, gh, gcell, gflags, gzones, gheights);
+            var sim = new Simulation(isAuthority: true) { Nav = nav };
+
+            var bruno = SpawnBruno(sim, 0, new Vector2(120f, 0f));
+            var enemy = sim.Spawn(1, new Vector2(280f, 0f), 2000f, 330f);
+            sim.Step();
+
+            var q = BrunoQ.Of(bruno);
+            var w = BrunoW.Of(bruno);
+            var r = BrunoR.Of(bruno);
+            var d = BrunoD.Of(bruno);
+            var t = BrunoT.Of(bruno);
+            int tIdx = AbilityIndex(bruno, t);
+            Assert.IsTrue(q.PreservesAirArcOnWallHit && w.PreservesAirArcOnWallHit && r.PreservesAirArcOnWallHit
+                && d.PreservesAirArcOnWallHit && d.ExitW.PreservesAirArcOnWallHit && d.ExitE.PreservesAirArcOnWallHit
+                && t.ArrivederciForm.PreservesAirArcOnWallHit);
+
+            // Launch enemy directly into the wall at x=320 with BrunoQ's knockup: horizontal motion clamps at the wall,
+            // while the vertical arc stays alive for the full duration so Bruno T can catch them.
+            sim.ApplyKnockback(enemy, bruno, Vector2.UnitX, q.KnockupDistance, q.KnockupDuration, q.KnockupHeight, isDirect: true, source: q);
+            Assert.IsNotNull(enemy.Knockback);
+
+            for (int i = 0; i < TestTime.Ticks(0.35f); i++) sim.Step();
+            Assert.IsNotNull(enemy.Knockback, "Bruno knockup hitting a wall must NOT cancel the vertical arc");
+            Assert.Less(enemy.Position.X, 320f, "Enemy must stay clamped on the walkable side of the wall");
+            Assert.Greater(enemy.Knockback.CurrentHeight, 150f, "Vertical arc must remain high mid-flight");
+            Assert.IsTrue(BrunoT.IsAirborneTarget(sim, enemy), "Bruno T must still recognize the wall-clamped target as airborne");
+
+            // Snapshot mid-air round-trip preserves clamped Start/End and live arc.
+            var mirror = new Simulation(isAuthority: false) { Nav = nav };
+            using (var ms = new MemoryStream())
+            {
+                using (var bw = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true)) sim.WriteState(bw, includeHistory: false);
+                ms.Position = 0;
+                using (var br = new BinaryReader(ms)) mirror.ReadState(br);
+            }
+            var mirrorEnemy = mirror.GetUnit(enemy.Id);
+            Assert.IsNotNull(mirrorEnemy.Knockback);
+            Assert.AreEqual(enemy.Knockback.Start, mirrorEnemy.Knockback.Start);
+            Assert.AreEqual(enemy.Knockback.End, mirrorEnemy.Knockback.End);
+            Assert.AreEqual(enemy.Knockback.CurrentHeight, mirrorEnemy.Knockback.CurrentHeight, 1e-2f);
+
+            // Bruno T can immediately grab the wall-clamped airborne target.
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(tIdx, enemy.Position)), "Bruno T must be able to grab an enemy knocked up against a wall");
+            for (int i = 0; i < TestTime.Ticks(0.15f); i++) sim.Step();
+            Assert.AreNotEqual(BrunoTPhase.None, t.Phase, "Bruno T must enter slam sequence on wall-clamped airborne enemy");
+
+            // Non-Bruno wall-slam knockback (with height > 0) must still abort on wall hit and fire OnKnockbackWallHit.
+            var wallSlamCaster = sim.Spawn(0, new Vector2(120f, 300f), 2000f, 330f);
+            var wallSlamVictim = sim.Spawn(1, new Vector2(280f, 300f), 2000f, 330f);
+            var wallAb = wallSlamCaster.AddAbility(new TestAoEKnockbackWallAbility());
+            sim.ApplyKnockback(wallSlamVictim, wallSlamCaster, Vector2.UnitX, 240f, 0.80f, height: 220f, isDirect: true, source: wallAb);
+            for (int i = 0; i < TestTime.Ticks(0.30f); i++) sim.Step();
+            Assert.AreEqual(1, wallAb.WallHitCount, "Wall-slam abilities must still abort knockback and trigger OnKnockbackWallHit");
+            Assert.IsNull(wallSlamVictim.Knockback, "Wall-slam victim knockback must end on wall hit");
+        }
+
+        [Test]
+        public void ZipperGlideW_PassesSmallPropsLikeOtherDashes_StopsAtSolidWall_AndQPassesWalls()
+        {
+            const int gw = 80, gh = 64;
+            const float gcell = 32f;
+            var gflags = new byte[gw * gh];
+            var gzones = new byte[gw * gh];
+            var gheights = new float[gw * gh];
+            for (int y = 0; y < gh; y++)
+            {
+                for (int x = 0; x < gw; x++)
+                {
+                    float wx = -1024f + (x + 0.5f) * gcell;
+                    float wy = -1024f + (y + 0.5f) * gcell;
+                    // Small street prop (lamp/bench) along +X at x=[224..288], y=[-32..32]: unwalkable, NavDashPassable.
+                    bool smallProp = wx >= 224f && wx <= 288f && wy >= -32f && wy <= 32f;
+                    // Solid building wall along -X at x=[-384..-192], y=[-256..256]: unwalkable, NOT dash-passable.
+                    bool solidWall = wx >= -384f && wx <= -192f && wy >= -256f && wy <= 256f;
+                    gflags[y * gw + x] = solidWall ? (byte)0 : (smallProp ? MapNavGrid.NavDashPassable : MapNavGrid.NavWalkable);
+                    gzones[y * gw + x] = MapNavGrid.ZoneArena;
+                }
+            }
+            var nav = MapNavGrid.Create(gw, gh, gcell, -1024f, -1024f, gw, gh, gcell, gflags, gzones, gheights);
+            var sim = new Simulation(isAuthority: true) { Nav = nav, Wtf = true };
+
+            var bruno = SpawnBruno(sim, 0, new Vector2(0f, 0f));
+            var enemy = sim.Spawn(1, new Vector2(-560f, 0f), 2000f, 330f);
+            var w = BrunoW.Of(bruno);
+            var q = BrunoQ.Of(bruno);
+            int wIdx = AbilityIndex(bruno, w);
+            int qIdx = AbilityIndex(bruno, q);
+
+            // 1. Cast W east (+X) through the small prop (lamp/bench) -> track crosses prop and Bruno dashes cleanly across it!
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(wIdx, new Vector2(1200f, 0f))));
+            for (int i = 0; i < TestTime.Ticks(1.1f); i++) sim.Step();
+
+            Assert.IsTrue(w.TrackActive);
+            Assert.Greater(w.TrackEnd.X, 900f, "W track must pass through small dash-passable props (lamps, benches)");
+            Assert.Greater(bruno.Position.X, 900f, "Bruno must glide across small props like other dashes");
+            Assert.IsTrue(nav.IsWalkablePoint(bruno.Position.X, bruno.Position.Y));
+
+            // 2. Return to origin and cast W west (-X) toward the solid building wall at x=[-384..-192] -> track stops at wall!
+            bruno.Position = Vector2.Zero;
+            w.CancelActive(sim, bruno);
+            w.CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(wIdx, new Vector2(-1200f, 0f))));
+            for (int i = 0; i < TestTime.Ticks(0.9f); i++) sim.Step();
+
+            Assert.Greater(w.TrackEnd.X, -210f, "W track must stop at solid building wall like other dashes");
+            Assert.Greater(bruno.Position.X, -210f, "Bruno must not dash through solid buildings with W");
+
+            // 3. Cast Q west (-X) straight through the solid building wall -> Q passes through wall and hits/pulls enemy!
+            bruno.Position = Vector2.Zero;
+            q.CooldownRemaining = 0f;
+            float enemyHpBefore = enemy.Health;
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(qIdx, enemy.Position)));
+            for (int i = 0; i < TestTime.Ticks(1.2f); i++) sim.Step();
+
+            Assert.Less(enemy.Health, enemyHpBefore, "Bruno Q must pass through solid walls and hit enemy behind them");
+            Assert.Greater(enemy.Position.X, -220f, "Bruno Q must pull enemy across wall toward Sticky Fingers");
         }
     }
 }

@@ -15,28 +15,32 @@ namespace Fbt.View
             public float HalfHeightMeters;
         }
 
-        readonly Dictionary<MapPropKind, PropMeshTemplate> proceduralTemplates = new Dictionary<MapPropKind, PropMeshTemplate>(8);
-        readonly List<Material> ownedMaterials = new List<Material>(24);
+        readonly Dictionary<int, PropMeshTemplate> proceduralTemplates = new Dictionary<int, PropMeshTemplate>(16);
+        readonly List<Material> ownedMaterials = new List<Material>(48);
         Mesh shieldHaloMesh;
         Material shieldHaloLvl1Mat;
         Material shieldHaloLvl2Mat;
 
-        PropMeshTemplate GetProceduralTemplate(MapPropKind kind)
+        PropMeshTemplate GetProceduralTemplate(MapPropKind kind, bool snowThemed = false)
         {
-            if (proceduralTemplates.TryGetValue(kind, out var existing) && existing.Mesh != null)
+            int key = (int)kind | (snowThemed ? 0x100 : 0);
+            if (proceduralTemplates.TryGetValue(key, out var existing) && existing.Mesh != null)
                 return existing;
 
             var tmpl = kind switch
             {
+                MapPropKind.Tree => BuildPineTreeTemplate(snowThemed),
+                MapPropKind.StreetLamp => BuildStreetLampTemplate(snowThemed),
+                MapPropKind.Bench => BuildBenchTemplate(snowThemed),
                 MapPropKind.Tire => BuildTireTemplate(),
-                MapPropKind.Crate => BuildCrateTemplate(),
-                MapPropKind.Hydrant => BuildHydrantTemplate(),
+                MapPropKind.Crate => BuildCrateTemplate(snowThemed),
+                MapPropKind.Hydrant => BuildHydrantTemplate(snowThemed),
                 MapPropKind.Cone => BuildConeTemplate(),
                 MapPropKind.VendingMachine => BuildVendingMachineTemplate(),
                 MapPropKind.Manhole => BuildManholeTemplate(),
                 _ => BuildTrashBinTemplate(),
             };
-            proceduralTemplates[kind] = tmpl;
+            proceduralTemplates[key] = tmpl;
             if (tmpl.Mesh != null) ownedMeshes.Add(tmpl.Mesh);
             return tmpl;
         }
@@ -65,9 +69,11 @@ namespace Fbt.View
             shieldHaloLvl2Mat = null;
         }
 
-        Material CreateLitMat(string name, Color color, float metallic = 0.25f, float smoothness = 0.45f, Color? emission = null)
+        Material CreateLitMat(string name, Color color, float metallic = 0.25f, float smoothness = 0.45f, Color? emission = null, bool useMapShader = false)
         {
-            var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            var shader = useMapShader
+                ? (Shader.Find("Fbt/Map/FuyukiBuilding") ?? Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard"))
+                : (Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard"));
             var mat = new Material(shader)
             {
                 name = name,
@@ -363,8 +369,8 @@ namespace Fbt.View
             return new PropMeshTemplate { Mesh = mesh, Materials = mats, HalfHeightMeters = hh };
         }
 
-        // 3. Urban street cargo crate (0.78 m cube): warm cedar planks + gunmetal reinforced corner frame.
-        PropMeshTemplate BuildCrateTemplate()
+        // 3. Urban street cargo crate (0.78 m cube): warm cedar planks + gunmetal reinforced corner frame (+ snow cap in winter arena).
+        PropMeshTemplate BuildCrateTemplate(bool snowThemed = false)
         {
             var b = new SubMeshBuilder();
             b.AddBox(0, new Vector3(0f, 0.39f, 0f), new Vector3(0.70f, 0.70f, 0.70f)); // inner wooden body
@@ -379,18 +385,27 @@ namespace Fbt.View
             b.AddBox(1, new Vector3(c, 0.39f, c), new Vector3(0.10f, 0.74f, 0.10f));
             // Center plank ribs
             b.AddBox(0, new Vector3(0f, 0.39f, 0f), new Vector3(0.74f, 0.11f, 0.74f));
+            if (snowThemed)
+                b.AddBox(2, new Vector3(0f, 0.82f, 0f), new Vector3(0.76f, 0.09f, 0.76f)); // drifted snow cap
 
-            var mesh = b.BuildCentered("Procedural_Crate", out float hh, uniformScale: 1.22f);
-            var mats = new[]
-            {
-                CreateLitMat("Prop_Crate_Wood", new Color(0.56f, 0.42f, 0.28f, 1f), metallic: 0.04f, smoothness: 0.22f),
-                CreateLitMat("Prop_Crate_Iron", new Color(0.28f, 0.32f, 0.38f, 1f), metallic: 0.72f, smoothness: 0.52f),
-            };
+            var mesh = b.BuildCentered(snowThemed ? "Procedural_SnowCrate" : "Procedural_Crate", out float hh, uniformScale: 1.22f);
+            var mats = snowThemed
+                ? new[]
+                {
+                    CreateLitMat("Prop_SnowCrate_Wood", new Color(0.45f, 0.38f, 0.32f, 1f), metallic: 0.04f, smoothness: 0.22f, emission: new Color(0.06f, 0.08f, 0.11f, 1f), useMapShader: true),
+                    CreateLitMat("Prop_SnowCrate_Iron", new Color(0.32f, 0.38f, 0.46f, 1f), metallic: 0.62f, smoothness: 0.48f, emission: new Color(0.06f, 0.09f, 0.13f, 1f), useMapShader: true),
+                    CreateLitMat("Prop_SnowCrate_Snow", new Color(0.88f, 0.93f, 0.98f, 1f), metallic: 0.0f, smoothness: 0.18f, emission: new Color(0.20f, 0.27f, 0.36f, 1f), useMapShader: true),
+                }
+                : new[]
+                {
+                    CreateLitMat("Prop_Crate_Wood", new Color(0.56f, 0.42f, 0.28f, 1f), metallic: 0.04f, smoothness: 0.22f),
+                    CreateLitMat("Prop_Crate_Iron", new Color(0.28f, 0.32f, 0.38f, 1f), metallic: 0.72f, smoothness: 0.52f),
+                };
             return new PropMeshTemplate { Mesh = mesh, Materials = mats, HalfHeightMeters = hh };
         }
 
-        // 4. Fire hydrant (0.88 m tall): classic bold crimson-red body + steel side hose nozzles + bolted bonnet cap.
-        PropMeshTemplate BuildHydrantTemplate()
+        // 4. Fire hydrant (0.88 m tall): classic bold crimson-red body + steel side hose nozzles + bolted bonnet cap (+ snow cap in winter arena).
+        PropMeshTemplate BuildHydrantTemplate(bool snowThemed = false)
         {
             var b = new SubMeshBuilder();
             b.AddCylinder(1, 0.00f, 0.09f, 0.24f, 0.22f, 12);             // bolted iron base flange
@@ -400,13 +415,22 @@ namespace Fbt.View
             b.AddCylinder(1, 0.83f, 0.89f, 0.06f, 0.055f, 8);             // pentagon top nut
             b.AddHorizontalCylinder(1, new Vector3(0f, 0.48f, 0f), 0.24f, 0.068f, 10); // side hose nozzles
             b.AddBox(1, new Vector3(0f, 0.44f, 0.16f), new Vector3(0.13f, 0.13f, 0.10f)); // front steamer nozzle
+            if (snowThemed)
+                b.AddCylinder(2, 0.74f, 0.90f, 0.20f, 0.07f, 12);         // frosted snow bonnet cap
 
-            var mesh = b.BuildCentered("Procedural_Hydrant", out float hh, uniformScale: 1.22f);
-            var mats = new[]
-            {
-                CreateLitMat("Prop_Hydrant_Red", new Color(0.76f, 0.16f, 0.14f, 1f), metallic: 0.28f, smoothness: 0.62f),
-                CreateLitMat("Prop_Hydrant_Steel", new Color(0.74f, 0.79f, 0.86f, 1f), metallic: 0.80f, smoothness: 0.70f),
-            };
+            var mesh = b.BuildCentered(snowThemed ? "Procedural_SnowHydrant" : "Procedural_Hydrant", out float hh, uniformScale: 1.22f);
+            var mats = snowThemed
+                ? new[]
+                {
+                    CreateLitMat("Prop_SnowHydrant_Red", new Color(0.68f, 0.20f, 0.22f, 1f), metallic: 0.24f, smoothness: 0.52f, emission: new Color(0.10f, 0.05f, 0.08f, 1f), useMapShader: true),
+                    CreateLitMat("Prop_SnowHydrant_Steel", new Color(0.72f, 0.80f, 0.89f, 1f), metallic: 0.72f, smoothness: 0.65f, emission: new Color(0.10f, 0.14f, 0.19f, 1f), useMapShader: true),
+                    CreateLitMat("Prop_SnowHydrant_Snow", new Color(0.89f, 0.94f, 0.99f, 1f), metallic: 0.0f, smoothness: 0.18f, emission: new Color(0.21f, 0.28f, 0.37f, 1f), useMapShader: true),
+                }
+                : new[]
+                {
+                    CreateLitMat("Prop_Hydrant_Red", new Color(0.76f, 0.16f, 0.14f, 1f), metallic: 0.28f, smoothness: 0.62f),
+                    CreateLitMat("Prop_Hydrant_Steel", new Color(0.74f, 0.79f, 0.86f, 1f), metallic: 0.80f, smoothness: 0.70f),
+                };
             return new PropMeshTemplate { Mesh = mesh, Materials = mats, HalfHeightMeters = hh };
         }
 
@@ -475,6 +499,120 @@ namespace Fbt.View
                 CreateLitMat("Prop_Manhole_Rim", new Color(0.46f, 0.50f, 0.56f, 1f), metallic: 0.82f, smoothness: 0.58f),
                 CreateLitMat("Prop_Manhole_Slot", new Color(0.09f, 0.10f, 0.12f, 1f), metallic: 0.30f, smoothness: 0.20f),
             };
+            return new PropMeshTemplate { Mesh = mesh, Materials = mats, HalfHeightMeters = hh };
+        }
+
+        // 8. Tall snow-laden winter pine tree (5.20 m tall, matching MapPropDef.DefaultHeight(Tree) = 520 u).
+        PropMeshTemplate BuildPineTreeTemplate(bool snowThemed)
+        {
+            var b = new SubMeshBuilder();
+            // Sturdy tapered trunk + optional snow-drift root collar
+            b.AddCylinder(0, 0.00f, 1.85f, 0.26f, 0.14f, 10);
+            if (snowThemed)
+                b.AddCylinder(2, 0.00f, 0.26f, 0.48f, 0.24f, 10);
+
+            // 4 tiered conifer boughs rising to 5.20 m with thick snow mantles on the upper slopes when snowThemed.
+            float[] baseY = { 1.15f, 2.15f, 3.10f, 3.95f };
+            float[] topY  = { 2.65f, 3.60f, 4.45f, 5.20f };
+            float[] rad   = { 1.48f, 1.20f, 0.90f, 0.56f };
+            for (int k = 0; k < baseY.Length; k++)
+            {
+                b.AddCylinder(1, baseY[k], topY[k], rad[k], 0.04f, 9, capBottom: true, capTop: false);
+                if (snowThemed)
+                {
+                    float snowBase = Mathf.Lerp(baseY[k], topY[k], 0.34f);
+                    float snowRad = rad[k] * 0.74f;
+                    b.AddCylinder(2, snowBase, topY[k] + 0.03f, snowRad, 0.04f, 9, capBottom: false, capTop: false);
+                }
+            }
+
+            var mesh = b.BuildCentered(snowThemed ? "Procedural_SnowPine" : "Procedural_Pine", out float hh);
+            var mats = snowThemed
+                ? new[]
+                {
+                    CreateLitMat("Prop_SnowPine_Bark", new Color(0.28f, 0.22f, 0.20f, 1f), metallic: 0.0f, smoothness: 0.12f, emission: new Color(0.05f, 0.06f, 0.08f, 1f), useMapShader: true),
+                    CreateLitMat("Prop_SnowPine_Needles", new Color(0.18f, 0.32f, 0.30f, 1f), metallic: 0.0f, smoothness: 0.14f, emission: new Color(0.06f, 0.11f, 0.14f, 1f), useMapShader: true),
+                    CreateLitMat("Prop_SnowPine_Snow", new Color(0.88f, 0.93f, 0.98f, 1f), metallic: 0.0f, smoothness: 0.18f, emission: new Color(0.20f, 0.27f, 0.36f, 1f), useMapShader: true),
+                }
+                : new[]
+                {
+                    CreateLitMat("Prop_Pine_Bark", new Color(0.32f, 0.23f, 0.16f, 1f), metallic: 0.0f, smoothness: 0.14f),
+                    CreateLitMat("Prop_Pine_Needles", new Color(0.16f, 0.36f, 0.20f, 1f), metallic: 0.0f, smoothness: 0.16f),
+                };
+            return new PropMeshTemplate { Mesh = mesh, Materials = mats, HalfHeightMeters = hh };
+        }
+
+        // 9. Tall frosted iron winter lamp pillar (3.95 m tall, matching MapPropDef.DefaultHeight(StreetLamp) = 390 u).
+        PropMeshTemplate BuildStreetLampTemplate(bool snowThemed)
+        {
+            var b = new SubMeshBuilder();
+            // Stepped cast-iron plinth & pole
+            b.AddCylinder(0, 0.00f, 0.20f, 0.32f, 0.28f, 8);
+            b.AddCylinder(0, 0.20f, 0.62f, 0.24f, 0.16f, 8);
+            b.AddCylinder(0, 0.62f, 3.22f, 0.115f, 0.085f, 10);
+            // Mid decorative collar & lantern neck
+            b.AddCylinder(1, 1.85f, 1.98f, 0.145f, 0.145f, 10);
+            b.AddCylinder(1, 3.16f, 3.30f, 0.22f, 0.26f, 8);
+            // Glowing frosted-glass lantern chamber + 4 corner struts
+            b.AddCylinder(2, 3.30f, 3.74f, 0.21f, 0.25f, 8);
+            // Overhanging roof hood & spire finial
+            b.AddCylinder(0, 3.74f, 3.88f, 0.36f, 0.14f, 8);
+            b.AddCylinder(1, 3.88f, 4.02f, 0.06f, 0.015f, 8);
+            if (snowThemed)
+            {
+                b.AddCylinder(3, 0.00f, 0.16f, 0.44f, 0.30f, 8);          // snow drift around base
+                b.AddCylinder(3, 3.78f, 3.92f, 0.37f, 0.12f, 8);          // thick snow cap on lantern hood
+            }
+
+            var mesh = b.BuildCentered(snowThemed ? "Procedural_SnowLampPillar" : "Procedural_StreetLamp", out float hh);
+            var mats = snowThemed
+                ? new[]
+                {
+                    CreateLitMat("Prop_SnowLamp_Iron", new Color(0.22f, 0.28f, 0.36f, 1f), metallic: 0.68f, smoothness: 0.46f, emission: new Color(0.06f, 0.09f, 0.13f, 1f), useMapShader: true),
+                    CreateLitMat("Prop_SnowLamp_Trim", new Color(0.52f, 0.62f, 0.74f, 1f), metallic: 0.75f, smoothness: 0.62f, emission: new Color(0.09f, 0.13f, 0.19f, 1f), useMapShader: true),
+                    CreateLitMat("Prop_SnowLamp_Glow", new Color(0.84f, 0.95f, 1.00f, 1f), metallic: 0.05f, smoothness: 0.85f, emission: new Color(0.62f, 0.84f, 1.00f, 1f), useMapShader: true),
+                    CreateLitMat("Prop_SnowLamp_Snow", new Color(0.89f, 0.94f, 0.99f, 1f), metallic: 0.0f, smoothness: 0.18f, emission: new Color(0.22f, 0.29f, 0.38f, 1f), useMapShader: true),
+                }
+                : new[]
+                {
+                    CreateLitMat("Prop_Lamp_Iron", new Color(0.20f, 0.22f, 0.26f, 1f), metallic: 0.72f, smoothness: 0.48f),
+                    CreateLitMat("Prop_Lamp_Trim", new Color(0.45f, 0.48f, 0.54f, 1f), metallic: 0.78f, smoothness: 0.60f),
+                    CreateLitMat("Prop_Lamp_Glow", new Color(1.00f, 0.92f, 0.74f, 1f), metallic: 0.05f, smoothness: 0.85f, emission: new Color(0.90f, 0.74f, 0.42f, 1f)),
+                };
+            return new PropMeshTemplate { Mesh = mesh, Materials = mats, HalfHeightMeters = hh };
+        }
+
+        // 10. Snow-dusted winter park bench (0.86 m tall, 1.72 m wide): dark timber planks + wrought-iron frame.
+        PropMeshTemplate BuildBenchTemplate(bool snowThemed)
+        {
+            var b = new SubMeshBuilder();
+            // Wrought-iron end frames & legs
+            b.AddBox(1, new Vector3(-0.74f, 0.24f, 0.00f), new Vector3(0.08f, 0.48f, 0.54f));
+            b.AddBox(1, new Vector3( 0.74f, 0.24f, 0.00f), new Vector3(0.08f, 0.48f, 0.54f));
+            b.AddBox(1, new Vector3(-0.74f, 0.62f, -0.22f), new Vector3(0.07f, 0.46f, 0.08f));
+            b.AddBox(1, new Vector3( 0.74f, 0.62f, -0.22f), new Vector3(0.07f, 0.46f, 0.08f));
+            // Timber seat & backrest planks
+            b.AddBox(0, new Vector3(0f, 0.44f,  0.04f), new Vector3(1.72f, 0.08f, 0.48f));
+            b.AddBox(0, new Vector3(0f, 0.74f, -0.21f), new Vector3(1.72f, 0.28f, 0.07f));
+            if (snowThemed)
+            {
+                b.AddBox(2, new Vector3(0f, 0.50f,  0.05f), new Vector3(1.66f, 0.06f, 0.44f)); // snow cushion on seat
+                b.AddBox(2, new Vector3(0f, 0.89f, -0.21f), new Vector3(1.66f, 0.06f, 0.09f)); // snow ridge on backrest
+            }
+
+            var mesh = b.BuildCentered(snowThemed ? "Procedural_SnowBench" : "Procedural_Bench", out float hh);
+            var mats = snowThemed
+                ? new[]
+                {
+                    CreateLitMat("Prop_SnowBench_Wood", new Color(0.40f, 0.32f, 0.28f, 1f), metallic: 0.04f, smoothness: 0.20f, emission: new Color(0.06f, 0.08f, 0.10f, 1f), useMapShader: true),
+                    CreateLitMat("Prop_SnowBench_Iron", new Color(0.22f, 0.27f, 0.34f, 1f), metallic: 0.68f, smoothness: 0.46f, emission: new Color(0.05f, 0.08f, 0.11f, 1f), useMapShader: true),
+                    CreateLitMat("Prop_SnowBench_Snow", new Color(0.89f, 0.94f, 0.99f, 1f), metallic: 0.0f, smoothness: 0.18f, emission: new Color(0.21f, 0.28f, 0.37f, 1f), useMapShader: true),
+                }
+                : new[]
+                {
+                    CreateLitMat("Prop_Bench_Wood", new Color(0.52f, 0.36f, 0.22f, 1f), metallic: 0.04f, smoothness: 0.22f),
+                    CreateLitMat("Prop_Bench_Iron", new Color(0.20f, 0.22f, 0.26f, 1f), metallic: 0.72f, smoothness: 0.48f),
+                };
             return new PropMeshTemplate { Mesh = mesh, Materials = mats, HalfHeightMeters = hh };
         }
 

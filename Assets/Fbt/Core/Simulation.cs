@@ -901,16 +901,27 @@ namespace Fbt.Core
                     && Nav.IsDashTraversablePoint(desired.X, desired.Y);
                 if (!exitingEdge)
                 {
-                    unit.Position = SettleOnNav(safe);
-                    unit.Knockback = null;
-                    SettleUnit(unit);
-                    if (sourceAbility != null && !k.SuppressImpactCallback)
+                    var clampedPos = SettleOnNav(safe);
+                    if (k.Height > 0f && sourceAbility != null && sourceAbility.PreservesAirArcOnWallHit)
                     {
-                        SuppressSharedPartnerKnockbackImpact(unit, k);
-                        using (BeginAbilityDamageScope(owner, k.SourceAbilityIndex))
-                            sourceAbility.OnKnockbackWallHit(this, owner, unit);
+                        unit.Position = clampedPos;
+                        k.Start = clampedPos;
+                        k.End = clampedPos;
+                        desired = clampedPos;
                     }
-                    return;
+                    else
+                    {
+                        unit.Position = clampedPos;
+                        unit.Knockback = null;
+                        SettleUnit(unit);
+                        if (sourceAbility != null && !k.SuppressImpactCallback)
+                        {
+                            SuppressSharedPartnerKnockbackImpact(unit, k);
+                            using (BeginAbilityDamageScope(owner, k.SourceAbilityIndex))
+                                sourceAbility.OnKnockbackWallHit(this, owner, unit);
+                        }
+                        return;
+                    }
                 }
             }
             if (sourceAbility != null && sourceAbility.CollidesKnockbackWithUnits && Vector2.DistanceSquared(prevPos, desired) > 1e-4f)

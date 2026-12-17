@@ -36,7 +36,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void SleepOrb_RequiresUpgradeAndCatForm_ExitsCatAtCatPosition_AndStarts120sCd()
+        public void SleepOrb_RequiresUpgrade_WorksWithoutCatAndInCatForm_AndStarts70sCd()
         {
             var sim = new Simulation();
             var (hero, len) = SpawnPair(sim, Loadouts.Ikki, Loadouts.Len, team: 0, new Vector2(0f, 0f));
@@ -51,28 +51,18 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(sim.IsSlotVisible(len, rIdx));
             Assert.IsFalse(sim.Apply(hero, Order.Cast(rIdx, new Vector2(800f, 0f)).WithMaster()));
 
-            // Visible after upgrade, but unavailable while Parked.
+            // Visible after upgrade and immediately usable while Parked (without summoning cat).
             len.MasterUpgraded = true;
             Assert.IsTrue(sim.IsSlotVisible(len, rIdx));
-            Assert.IsFalse(sim.Apply(hero, Order.Cast(rIdx, new Vector2(800f, 0f)).WithMaster()),
-                "R must require Len to be in cat form.");
-
-            // Summon cat via F (slot 4) -> cat spawns 200 u ahead at (200, 0).
-            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, Vector2.Zero).WithMaster()));
-            Assert.AreEqual(MasterState.Active, len.MasterState);
-            Assert.IsTrue(len.MasterIsLenCat);
-            Assert.IsTrue(len.IsInvisible);
             int manaBefore = len.MasterMana;
-
-            // Cast R from cat's position -> immediately exits cat form, loses invisibility, starts 120 s CD, costs 0 seals.
-            Assert.IsTrue(sim.Apply(hero, Order.Cast(rIdx, new Vector2(1200f, 0f)).WithMaster()));
-            Assert.IsFalse(len.MasterIsLenCat, "Len must exit cat form when casting R.");
-            Assert.IsFalse(len.IsInvisible, "Cat invisibility must end when exiting cat form.");
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(rIdx, new Vector2(800f, 0f)).WithMaster()),
+                "R must be castable even when Len is Parked (not in cat form).");
+            Assert.AreEqual(MasterState.Active, len.MasterState, "Len must manifest beside her hero when casting R while Parked.");
+            Assert.IsFalse(len.MasterIsLenCat, "Manifested Len casts R in human form.");
             Assert.AreSame(orb, len.Casting);
             Assert.AreEqual(manaBefore, len.MasterMana, "R must cost 0 Command Seals.");
-            Assert.AreEqual(120f, orb.CooldownRemaining, 0.2f);
-            Assert.IsFalse(sim.Apply(hero, Order.Cast(4, Vector2.Zero).WithMaster()),
-                "LenSwap must not be usable after exiting cat form to cast R.");
+            Assert.AreEqual(70f, orb.CooldownRemaining, 0.2f, "R cooldown must be 70 s.");
+            Assert.AreEqual(LenSleepOrb.ManifestOffset, Vector2.Distance(hero.Position, len.Position), 5f);
 
             // Still casting at 0.62 s (cast time is 0.7 s), orb launches by 0.72 s.
             Run(sim, 0.62);
@@ -87,7 +77,30 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(-1f, p.Params.RehitDelay);
             Assert.AreEqual(1950f, p.Speed, 0.1f);
             Assert.AreEqual(1700f, p.Distance, 0.1f);
-            Assert.Greater(p.Position.X, 240f, "Orb launches from cat's position (200 + 50 offset), not hero's.");
+            Assert.Greater(p.Position.X, LenSleepOrb.ManifestOffset + 40f, "Orb launches forward from manifested Len.");
+
+            // Wait for linger + 70 s CD to finish, then verify casting R from cat form still exits cat at cat's position.
+            Run(sim, 71.0);
+            Assert.AreEqual(MasterState.Parked, len.MasterState);
+            Assert.AreEqual(0f, orb.CooldownRemaining, 1e-4f);
+
+            // Summon cat via F (slot 4) -> cat spawns 200 u ahead at (200, 0).
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, Vector2.Zero).WithMaster()));
+            Assert.AreEqual(MasterState.Active, len.MasterState);
+            Assert.IsTrue(len.MasterIsLenCat);
+            Assert.IsTrue(len.IsInvisible);
+
+            // Cast R from cat's position -> exits cat form, loses invisibility, starts 70 s CD.
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(rIdx, new Vector2(1200f, 0f)).WithMaster()));
+            Assert.IsFalse(len.MasterIsLenCat, "Len must exit cat form when casting R.");
+            Assert.IsFalse(len.IsInvisible, "Cat invisibility must end when exiting cat form.");
+            Assert.AreSame(orb, len.Casting);
+            Assert.AreEqual(70f, orb.CooldownRemaining, 0.2f);
+            Assert.IsFalse(sim.Apply(hero, Order.Cast(4, Vector2.Zero).WithMaster()),
+                "LenSwap must not be usable after exiting cat form to cast R.");
+            Run(sim, 0.74);
+            Assert.AreEqual(1, sim.Projectiles.Count);
+            Assert.Greater(sim.Projectiles[0].Position.X, 240f, "Orb launches from cat's position (200 + 50 offset), not hero's.");
         }
 
         [Test]
@@ -196,7 +209,7 @@ namespace Fbt.Core.Tests
             // Cast R2 targeting enemy2 specifically -> starts independent 360 s Snowstorm CD and enters 1.25 s Intro.
             Assert.IsTrue(sim.Apply(hero, Order.CastOn(rIdx, enemy2.Id, enemy2.Position).WithMaster()));
             Assert.AreEqual(360f, storm.CooldownRemaining, 0.2f, "Snowstorm recast must have its own 360 s cooldown.");
-            Assert.Less(orb.CooldownRemaining, 120f, "Sleep Orb keeps its own 120 s cooldown.");
+            Assert.Less(orb.CooldownRemaining, 70f, "Sleep Orb keeps its own 70 s cooldown.");
             Assert.IsTrue(storm.StormActive);
             Assert.AreEqual(LenSnowstormStage.Intro, storm.Stage);
             Assert.IsTrue(hero.IsComboProtected && hero.HasActionBlocker, "Hero must be protected in Intro transition.");
@@ -243,10 +256,10 @@ namespace Fbt.Core.Tests
             Assert.Less(Vector2.Distance(hero.Position, inRangePos), 120f);
             Assert.Less(Vector2.Distance(enemy2.Position, enemy2Start), 120f);
 
-            // Advance 105 s (total ~128 s since R1): R1 (120 s CD) is ready again while R2 (360 s CD) still has >230 s left.
-            Run(sim, 105.0);
-            Assert.AreEqual(0f, orb.CooldownRemaining, 1e-4f, "Sleep Orb 120 s CD must finish before Snowstorm 360 s CD.");
-            Assert.Greater(storm.CooldownRemaining, 220f, "Snowstorm 360 s CD must remain ticking independently.");
+            // Advance 55 s (total ~78 s since R1): R1 (70 s CD) is ready again while R2 (360 s CD) still has >280 s left.
+            Run(sim, 55.0);
+            Assert.AreEqual(0f, orb.CooldownRemaining, 1e-4f, "Sleep Orb 70 s CD must finish before Snowstorm 360 s CD.");
+            Assert.Greater(storm.CooldownRemaining, 270f, "Snowstorm 360 s CD must remain ticking independently.");
 
             // Recasting R1 applies sleep mark & vision debuff, while slot R stays on LenSleepOrb because Snowstorm is on CD.
             enemy1.Position = fuyukiNav.NearestFree(hero.Position + new Vector2(460f, 0f), MapNavGrid.ZoneArena);
@@ -652,6 +665,138 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(MasterState.Active, l1.MasterState,
                 "Ending slot 0 storm must not return an allied Master operating in slot 1.");
             Assert.AreEqual(1, MapNavGrid.SnowArenaSlotOf(l1.Position.X, l1.Position.Y));
+        }
+
+        [Test]
+        public void Snowstorm_SpawnsInteractiveSnowPropsOnlyWhenLenHeroIsMetalBatOrHei_SupportsHeiWAndMetalBatAndCleansUp()
+        {
+            var sim = new Simulation(isAuthority: true, nav: fuyukiNav);
+            var basePos = fuyukiNav.NearestFree(new Vector2(-1200f, 1200f), MapNavGrid.ZoneArena);
+
+            // Pair 0: Ikki + Len vs Hei enemy -> Len's hero is Ikki, so NO snow arena props should spawn.
+            var (ikki, lenIkki) = SpawnPair(sim, Loadouts.Ikki, Loadouts.Len, team: 0, basePos);
+            var (enemyHei, _) = SpawnPair(sim, Loadouts.Hei, Loadouts.Rin, team: 1,
+                fuyukiNav.NearestFree(basePos + new Vector2(360f, 0f), MapNavGrid.ZoneArena));
+            // Pair 1: Hei + Len vs Ikki enemy -> Len's hero is Hei, MUST spawn upright snow pillars/trees/props!
+            var (hei, lenHei) = SpawnPair(sim, Loadouts.Hei, Loadouts.Len, team: 0,
+                fuyukiNav.NearestFree(basePos + new Vector2(0f, 320f), MapNavGrid.ZoneArena));
+            var (enemy1, _) = SpawnPair(sim, Loadouts.Ikki, Loadouts.Rin, team: 1,
+                fuyukiNav.NearestFree(basePos + new Vector2(360f, 320f), MapNavGrid.ZoneArena));
+            // Pair 2: Metal Bat + Len vs Ikki enemy -> Len's hero is Metal Bat, MUST spawn upright snow pillars/trees/props!
+            var (bat, lenBat) = SpawnPair(sim, Loadouts.MetalBat, Loadouts.Len, team: 0,
+                fuyukiNav.NearestFree(basePos + new Vector2(0f, -320f), MapNavGrid.ZoneArena));
+            var (enemy2, _) = SpawnPair(sim, Loadouts.Ikki, Loadouts.Rin, team: 1,
+                fuyukiNav.NearestFree(basePos + new Vector2(360f, -320f), MapNavGrid.ZoneArena));
+
+            lenIkki.MasterUpgraded = lenHei.MasterUpgraded = lenBat.MasterUpgraded = true;
+            int rIdx = LenRIndex(lenIkki);
+
+            void Mark(Unit target, Unit caster)
+            {
+                var m = sim.ApplyModifier<LenSleepMarkModifier>(target, caster, LenSleepOrb.DefaultMarkDuration);
+                m.ViewerTeam = (sbyte)caster.Team;
+                m.TotalDuration = LenSleepOrb.DefaultMarkDuration;
+            }
+
+            Mark(enemyHei, lenIkki);
+            Mark(enemy1, lenHei);
+            Mark(enemy2, lenBat);
+
+            Assert.IsTrue(sim.Apply(ikki, Order.CastOn(rIdx, enemyHei.Id, enemyHei.Position).WithMaster()));
+            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, enemy1.Id, enemy1.Position).WithMaster()));
+            Assert.IsTrue(sim.Apply(bat, Order.CastOn(rIdx, enemy2.Id, enemy2.Position).WithMaster()));
+
+            var sIkki = LenSnowstorm.Of(lenIkki);
+            var sHei = LenSnowstorm.Of(lenHei);
+            var sBat = LenSnowstorm.Of(lenBat);
+            Assert.AreEqual(0, sIkki.ArenaSlot);
+            Assert.AreEqual(1, sHei.ArenaSlot);
+            Assert.AreEqual(2, sBat.ArenaSlot);
+
+            Run(sim, sIkki.IntroDuration + 0.05);
+
+            int slot0Count = 0, slot1Count = 0, slot2Count = 0;
+            int slot1Trees = 0, slot1Lamps = 0;
+            DynamicMapProp heiTree = null;
+            DynamicMapProp batProp = null;
+            for (int i = 0; i < sim.DynamicProps.Count; i++)
+            {
+                var dp = sim.DynamicProps[i];
+                int slot = MapNavGrid.SnowArenaSlotOf(dp.Position.X, dp.Position.Y);
+                if (slot == 0) slot0Count++;
+                else if (slot == 1)
+                {
+                    slot1Count++;
+                    Assert.IsTrue(dp.IsUpright && dp.IsSnowThemed, "Snow arena props must start upright and snow-themed.");
+                    if (dp.Kind == MapPropKind.Tree) { slot1Trees++; heiTree ??= dp; }
+                    if (dp.Kind == MapPropKind.StreetLamp) slot1Lamps++;
+                }
+                else if (slot == 2)
+                {
+                    slot2Count++;
+                    Assert.IsTrue(dp.IsUpright && dp.IsSnowThemed);
+                    if (batProp == null && dp.Kind == MapPropKind.Crate) batProp = dp;
+                }
+            }
+
+            Assert.AreEqual(0, slot0Count, "Ikki + Len must NOT spawn extra snow arena props even against an enemy Hei.");
+            Assert.GreaterOrEqual(slot1Count, 12, "Hei + Len must spawn snow arena objects.");
+            Assert.GreaterOrEqual(slot1Trees, 4, "Hei + Len must spawn tall snow pines for W grapple.");
+            Assert.GreaterOrEqual(slot1Lamps, 4, "Hei + Len must spawn tall conductive snow lamp pillars.");
+            Assert.AreEqual(slot1Count, slot2Count, "Metal Bat + Len must spawn the same snow arena objects.");
+
+            // Snapshot round-trip preserves Upright + SnowThemed flags on dynamic props.
+            using (var ms = new MemoryStream())
+            {
+                using (var bw = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true))
+                    sim.WriteState(bw);
+                ms.Position = 0;
+                var client = new Simulation(isAuthority: false, nav: fuyukiNav);
+                using (var br = new BinaryReader(ms))
+                    client.ReadState(br);
+                var mirroredTree = client.FindDynamicProp(heiTree.Id);
+                Assert.IsNotNull(mirroredTree);
+                Assert.IsTrue(mirroredTree.IsUpright);
+                Assert.IsTrue(mirroredTree.IsSnowThemed);
+            }
+
+            // Hei in shifted slot 1 can grapple onto a tall snow pine with W and fly inside slot 1!
+            var heiW = HeiW.Of(hei);
+            Assert.IsNotNull(heiW);
+            Assert.IsTrue(heiW.ResolveFallbackAnchor(sim, hei, heiTree.Position, out var anchorXY, out float anchorZ),
+                "Hei W must resolve snow pine as a valid grapple anchor.");
+            Assert.GreaterOrEqual(anchorZ, MapNavGrid.SnowArenaGroundHeight + 480f,
+                "Snow pine grapple anchor must sit at full 520 u tree height above snow ground.");
+            int heiWIdx = hei.abilities.IndexOf(heiW);
+            Assert.IsTrue(sim.Apply(hei, Order.CastVector(heiWIdx, anchorXY, anchorZ)),
+                "Hei must be able to cast W onto the snow pine inside ZoneSnow.");
+            Run(sim, 0.60);
+            Assert.AreEqual(1, MapNavGrid.SnowArenaSlotOf(hei.Position.X, hei.Position.Y),
+                "Hei flying on W inside shifted snow slot 1 must stay in slot 1 (not clamp to slot 0).");
+            Assert.Greater(sim.UnitHeight(hei), 60f, "Hei must lift into the air when grappling a snow pine.");
+
+            // Metal Bat in slot 2 can bat a snow prop; when it lands on miss, Upright clears while SnowThemed stays!
+            Assert.IsNotNull(batProp);
+            var batD = MetalBatD.Of(bat);
+            var proj = batD.LaunchPropById(sim, bat, batProp.Id, Vector2.UnitX);
+            Assert.IsNotNull(proj, "Metal Bat must be able to bat snow arena props.");
+            sim.LandMapProp(batProp.Id, batProp.Position + new Vector2(120f, 0f), 0.5f);
+            Assert.IsFalse(batProp.IsUpright, "Landed batted snow prop must tip over (Upright cleared).");
+            Assert.IsTrue(batProp.IsSnowThemed, "Landed batted snow prop must keep SnowThemed appearance.");
+
+            // Ending slot 1 storm cleans up slot 1 props without removing slot 2 props.
+            sim.ApplyDamage(hei, enemy1, 9999f);
+            Run(sim, 0.1);
+            Assert.AreEqual(LenSnowstormStage.None, sHei.Stage);
+            int remainingSlot1 = 0, remainingSlot2 = 0;
+            for (int i = 0; i < sim.DynamicProps.Count; i++)
+            {
+                int slot = MapNavGrid.SnowArenaSlotOf(sim.DynamicProps[i].Position.X, sim.DynamicProps[i].Position.Y);
+                if (slot == 1) remainingSlot1++;
+                else if (slot == 2) remainingSlot2++;
+            }
+            Assert.AreEqual(0, remainingSlot1, "Ending snowstorm must remove all snow arena props in that slot.");
+            Assert.AreEqual(slot2Count, remainingSlot2, "Ending slot 1 must not touch slot 2's snow arena props.");
         }
     }
 }

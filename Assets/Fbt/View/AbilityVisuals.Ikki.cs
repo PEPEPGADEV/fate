@@ -325,7 +325,7 @@ namespace Fbt.View
             {
                 desc.TalentPoints("red", "ПЫЛАЮЩАЯ ШУРА", null,
                     $"Каждую секунду добавляет стак выжигания: отнимает {DescriptionBlocks.Ctrl($"+{DescriptionBlocks.Num(IkkiTalents.BurningShuraHpBurnPctPerStack * 100f, "0.##")}%")} макс. HP/с за стак {DescriptionBlocks.Muted("(может убить Икки)")}.",
-                    $"За каждую секунду горения усиливает Икки: {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(IkkiTalents.BurningShuraStatsGainPerStack, "0.#")}")} ко всем характеристикам, {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(IkkiTalents.BurningShuraMoveSpeedGainPerStack, "0.#")}")} скорости и {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(IkkiTalents.BurningShuraDashSpeedPctPerStack, "0.##")}%")} скорости рывков; каждые {DescriptionBlocks.Val(DescriptionBlocks.Sec(IkkiTalents.BurningShuraCastBonusIntervalStacks, "0"))} сокращает время подготовки способностей на {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(IkkiTalents.BurningShuraCastBonusStep, "0.##")}")} {DescriptionBlocks.Muted("(кроме G и мгновенных)")}.",
+                    $"За каждую секунду горения усиливает Икки: {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(IkkiTalents.BurningShuraStatsGainPerStack, "0.##")}")} ко всем характеристикам, {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(IkkiTalents.BurningShuraMoveSpeedGainPerStack, "0.#")}")} скорости и {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(IkkiTalents.BurningShuraDashSpeedPctPerStack, "0.##")}%")} скорости рывков; каждые {DescriptionBlocks.Val(DescriptionBlocks.Sec(IkkiTalents.BurningShuraCastBonusIntervalStacks, "0"))} сокращает время подготовки способностей на {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(IkkiTalents.BurningShuraCastBonusStep, "0.##")}")} {DescriptionBlocks.Muted("(кроме G и мгновенных)")}.",
                     $"Пока активна, все способности Икки наносят доп. урон {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(IkkiTalents.BurningShuraLostHealthDamagePct, "0.#")}%")} от недостающего HP Икки.");
             }
             else if (cursed)
@@ -410,7 +410,9 @@ namespace Fbt.View
                 .Summary("Требует реликвию Икки и активную Шуру (F). Обновляет длительность Шуры, получает иммунитет к контролю и отталкивает врагов и вражеские снаряды во время подготовки, затем замедляет время для всех остальных.")
                 .Stat("Подготовка", $"иммунитет к контролю · отталкивание врагов и снарядов в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(g.PushRadius, "0"))} {DescriptionBlocks.Muted($"(враги на {DescriptionBlocks.Num(g.PushDistance, "0")} каждые {DescriptionBlocks.Sec(g.PushInterval)})")}")
                 .Stat("Замедление времени", $"на {DescriptionBlocks.Val(DescriptionBlocks.Sec(g.BuffDuration))} · до {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(slowCap, "0")}%")} {DescriptionBlocks.Muted("(пропорционально потерянному HP Икки)")}")
-                .Stat("Цена", $"{DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(g.HealthLossPctPerSecond, "0.#")}%")} макс. HP/с {DescriptionBlocks.Muted(burning ? "(мин. 1 HP) · лечение доступно" : "(мин. 1 HP) · запрет лечения")}")
+                .Stat("Цена", burning
+                    ? $"{DescriptionBlocks.Guard("без расхода HP от G")} {DescriptionBlocks.Muted("· лечение доступно (действует только выжигание Шуры)")}"
+                    : $"{DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(g.HealthLossPctPerSecond, "0.#")}%")} макс. HP/с {DescriptionBlocks.Muted("(мин. 1 HP) · запрет лечения")}")
                 .Stat("Удар (Q)", $"попадание сокращает КД остальных умений на {DescriptionBlocks.Guard("3\u00A0с")}")
                 .Note(permanent
                     ? "Постоянная Шура не снимается по окончании эффекта. Перезарядка запускается в начале подготовки."
@@ -419,7 +421,7 @@ namespace Fbt.View
             if (burning)
             {
                 desc.Talent("red", "ПЫЛАЮЩАЯ ШУРА",
-                    "Во время действия «Итто Шуры» (G) лечение Икки не блокируется.");
+                    "Во время действия «Итто Шуры» (G) не тратит дополнительное HP и не блокирует лечение Икки.");
             }
             if (cursed)
             {

@@ -53,7 +53,7 @@ namespace Fbt.Core
     /// At the climax Bruno calls "Arrivederci!" and Sticky Fingers launches the victim 500 u with a devastating blow
     /// (if lethal, triggers the 7-piece zipper shatter disassembly finisher).
     /// </summary>
-    public sealed class BrunoTArrivederci : Ability
+    public sealed class BrunoTArrivederci : Ability, ISameTickStunGuardAbility, INonComboKnockbackGuardAbility
     {
         public const string Name = "bruno_t_arrivederci";
 
@@ -102,7 +102,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Clamp((int)Kv1.Float(raw, "CombatLevel", F("combat_level", 3f)), 0, 5),
                 ShieldLevel = Math.Clamp((int)F("shield_level", 1f), 0, 5),
-                CastTime = Math.Max(0.02f, F("custom_cast_time", 0.12f)),
+                CastTime = Math.Max(0f, F("custom_cast_time", 0f)),
                 Cooldown = Math.Max(1.0f, F("custom_cooldown", 14.0f)),
                 CastRadius = Math.Max(150f, F("cast_radius", 600f)),
                 DiveDuration = Math.Clamp(F("dive_duration", 0.42f), 0.15f, 1.20f),
@@ -150,7 +150,17 @@ namespace Fbt.Core
         }
         public override bool AimOnHudClick => false;
         internal override bool AffectsUnitHeight => true;
+        internal override bool PreservesAirArcOnWallHit => true;
         internal override bool IgnoresStunDuringCast(Unit caster) => HasActiveCastDefense(caster);
+        internal override bool IgnoresStunDuringActive(Unit caster) => Phase != BrunoArrivederciPhase.None;
+
+        bool ISameTickStunGuardAbility.BlocksSameTickStun(Simulation sim, Unit target, Modifier stun) =>
+            Phase != BrunoArrivederciPhase.None && (sim == null || !sim.IsComboStun(stun?.Caster, stun));
+
+        bool INonComboKnockbackGuardAbility.BlocksNonComboKnockback(Simulation sim, Unit owner, Unit target) =>
+            Phase != BrunoArrivederciPhase.None
+            && (target == owner
+                || (Phase != BrunoArrivederciPhase.Dive && target != null && target == BrunoStandController.Of(owner)?.GetActiveStand(sim)));
 
         public override (int current, int max) SlotCounter(Unit caster)
         {
@@ -248,10 +258,11 @@ namespace Fbt.Core
             var dir = Simulation.SafeDirection(caster.Position, victim.Position, caster.Facing, out _);
             Simulation.Face(caster, dir, instant: true);
             caster.MoveTarget = null;
-            if (sim.IsAuthority)
+            float castTime = CastTimeFor(caster);
+            if (sim.IsAuthority && castTime > 0f)
             {
                 int shieldLvl = EffectiveShieldLevel(caster);
-                float castShieldDur = CastTimeFor(caster) + 0.08f;
+                float castShieldDur = castTime + 0.08f;
                 if (shieldLvl > 0)
                 {
                     sim.ApplyDefense(caster, caster, shieldLvl, castShieldDur, 360f, ParryKind.None, source: this);
@@ -618,7 +629,7 @@ namespace Fbt.Core
             return desired;
         }
 
-        void Abort(Simulation sim, Unit caster, bool settleVictim)
+        internal void Abort(Simulation sim, Unit caster, bool settleVictim)
         {
             if (VictimId >= 0)
             {
@@ -728,10 +739,22 @@ namespace Fbt.Core
         internal override void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source)
         {
             if (Phase == BrunoArrivederciPhase.None || source == this) return;
+            if (displaced != null && displaced.Id == VictimId)
+            {
+                Abort(sim, owner, settleVictim: true);
+                return;
+            }
             var stand = Phase != BrunoArrivederciPhase.Dive ? BrunoStandController.Of(owner)?.GetActiveStand(sim) : null;
             bool displacedStand = stand != null && displaced == stand && source != BrunoStandCore.Of(stand);
-            if (displaced == owner || displacedStand || (displaced != null && displaced.Id == VictimId))
+            if ((displaced == owner || displacedStand)
+                && (sim == null || sim.IsCurrentActionCombo || (source != null && source.IsCombo)))
                 Abort(sim, owner, settleVictim: true);
+        }
+
+        internal override void ForceEndCombo(Simulation sim, Unit caster)
+        {
+            if (Phase != BrunoArrivederciPhase.None) Abort(sim, caster, settleVictim: true);
+            else ClearShields(sim, caster);
         }
 
         internal override void OnOwnerKilled(Simulation sim, Unit caster)

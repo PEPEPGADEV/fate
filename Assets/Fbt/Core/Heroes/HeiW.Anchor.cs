@@ -495,6 +495,16 @@ namespace Fbt.Core
             if (sim?.Nav == null || !sim.Nav.IsLoaded) return false;
             if (!sim.Nav.TryGetZoneWalkBounds(zone, out var min, out var max))
                 return false;
+            if (zone == MapNavGrid.ZoneSnow)
+            {
+                int slot = MapNavGrid.SnowArenaSlotOf(pt.X, pt.Y);
+                if (slot > 0)
+                {
+                    float shift = MapNavGrid.SnowSlotOffsetX(slot);
+                    min.X -= shift;
+                    max.X -= shift;
+                }
+            }
             return pt.X < min.X || pt.X > max.X || pt.Y < min.Y || pt.Y > max.Y;
         }
 
@@ -504,6 +514,16 @@ namespace Fbt.Core
             byte zone = ResolveZone(sim, from);
             if (!sim.Nav.TryGetZoneWalkBounds(zone, out var min, out var max))
                 return desired;
+            if (zone == MapNavGrid.ZoneSnow)
+            {
+                int slot = MapNavGrid.SnowArenaSlotOf(from.X, from.Y);
+                if (slot > 0)
+                {
+                    float shift = MapNavGrid.SnowSlotOffsetX(slot);
+                    min.X -= shift;
+                    max.X -= shift;
+                }
+            }
             return new Vector2(
                 Math.Clamp(desired.X, min.X, max.X),
                 Math.Clamp(desired.Y, min.Y, max.Y));

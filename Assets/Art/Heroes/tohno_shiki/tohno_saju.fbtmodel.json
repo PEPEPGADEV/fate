@@ -1,0 +1,608 @@
+{
+  "primaryMeshSource": "tohno_saju.fbx",
+  "scale": 0.74,
+  "materials": [
+    { "from": "imported material 1", "texture": "yyzg4.png", "twoSided": true },
+    { "from": "imported material 2", "texture": "yyzg4.png", "twoSided": true },
+    { "from": "imported material 3", "texture": "yyzg4.png", "twoSided": true },
+    { "from": "imported material 4", "texture": "yyzg2.png", "twoSided": true },
+    { "from": "imported material 5", "texture": "yyzg1.png", "twoSided": true },
+    { "from": "imported material 6", "texture": "yyzg4.png", "twoSided": true },
+    { "from": "imported material 7", "texture": "yyzg1.png", "twoSided": true },
+    { "from": "imported material 8", "texture": "yyzg4.png", "twoSided": true },
+    { "from": "imported material 9", "texture": "yyzg1.png", "twoSided": true }
+  ],
+  "hiddenNodes": [
+    "Geoset_1",
+    "Geoset_2",
+    "Geoset_3",
+    "Geoset_9"
+  ],
+  "clips": [
+    {
+      "name": "dongzuo_2",
+      "source": "tohno_saju.fbx",
+      "startFrame": 10,
+      "endFrame": 50,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "stand_ready",
+      "source": "tohno_saju.fbx",
+      "startFrame": 60,
+      "endFrame": 120,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "attack_1",
+      "source": "tohno_saju.fbx",
+      "startFrame": 140,
+      "endFrame": 180,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "attack_2",
+      "source": "tohno_saju.fbx",
+      "startFrame": 190,
+      "endFrame": 230,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": true },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "walk",
+      "source": "tohno_saju.fbx",
+      "startFrame": 240,
+      "endFrame": 264,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "death",
+      "source": "tohno_saju.fbx",
+      "startFrame": 280,
+      "endFrame": 320,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "spell_two",
+      "source": "tohno_saju.fbx",
+      "startFrame": 340,
+      "endFrame": 352,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "spell_three",
+      "source": "tohno_saju.fbx",
+      "startFrame": 370,
+      "endFrame": 402,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "spell_four",
+      "source": "tohno_saju.fbx",
+      "startFrame": 420,
+      "endFrame": 450,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "spell_one",
+      "source": "tohno_saju.fbx",
+      "startFrame": 470,
+      "endFrame": 480,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "spell_slam_one",
+      "source": "tohno_saju.fbx",
+      "startFrame": 500,
+      "endFrame": 520,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "spell_slam_three",
+      "source": "tohno_saju.fbx",
+      "startFrame": 540,
+      "endFrame": 570,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "spell_slam_two",
+      "source": "tohno_saju.fbx",
+      "startFrame": 590,
+      "endFrame": 620,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "spell_slam_four",
+      "source": "tohno_saju.fbx",
+      "startFrame": 640,
+      "endFrame": 660,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "spell_slam_five",
+      "source": "tohno_saju.fbx",
+      "startFrame": 670,
+      "endFrame": 710,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "spell_throw_two",
+      "source": "tohno_saju.fbx",
+      "startFrame": 720,
+      "endFrame": 770,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "spell_throw_one",
+      "source": "tohno_saju.fbx",
+      "startFrame": 790,
+      "endFrame": 842,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "spell_throw_three",
+      "source": "tohno_saju.fbx",
+      "startFrame": 860,
+      "endFrame": 910,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "spell_throw_four",
+      "source": "tohno_saju.fbx",
+      "startFrame": 930,
+      "endFrame": 980,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "spell_channel_three",
+      "source": "tohno_saju.fbx",
+      "startFrame": 1000,
+      "endFrame": 1010,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "spell_throw_five",
+      "source": "tohno_saju.fbx",
+      "startFrame": 1030,
+      "endFrame": 1060,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "spell_channel_one",
+      "source": "tohno_saju.fbx",
+      "startFrame": 1080,
+      "endFrame": 1150,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "spell_channel_two",
+      "source": "tohno_saju.fbx",
+      "startFrame": 1170,
+      "endFrame": 1230,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "stand_hit_1",
+      "source": "tohno_saju.fbx",
+      "startFrame": 1250,
+      "endFrame": 1264,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "stand_hit_2",
+      "source": "tohno_saju.fbx",
+      "startFrame": 1280,
+      "endFrame": 1294,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "stand_gold",
+      "source": "tohno_saju.fbx",
+      "startFrame": 1310,
+      "endFrame": 1370,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "walk_alternate",
+      "source": "tohno_saju.fbx",
+      "startFrame": 1390,
+      "endFrame": 1420,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "spell_channel_four",
+      "source": "tohno_saju.fbx",
+      "startFrame": 1440,
+      "endFrame": 1500,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "spell_channel_five",
+      "source": "tohno_saju.fbx",
+      "startFrame": 1520,
+      "endFrame": 1558,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "spell_zhanji",
+      "source": "tohno_saju.fbx",
+      "startFrame": 1570,
+      "endFrame": 1615,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "spell_zhanli",
+      "source": "tohno_saju.fbx",
+      "startFrame": 1630,
+      "endFrame": 1640,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "spell_zhaiyanzhao",
+      "source": "tohno_saju.fbx",
+      "startFrame": 1650,
+      "endFrame": 1710,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "spell_five",
+      "source": "tohno_saju.fbx",
+      "startFrame": 1730,
+      "endFrame": 1765,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "tiren",
+      "source": "tohno_saju.fbx",
+      "startFrame": 1780,
+      "endFrame": 1810,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "stand",
+      "source": "tohno_saju.fbx",
+      "startFrame": 1830,
+      "endFrame": 1890,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": false },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": true }
+      ]
+    },
+    {
+      "name": "tiaoyuezhanji",
+      "source": "tohno_saju.fbx",
+      "startFrame": 1910,
+      "endFrame": 1956,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "xuanzhuanzhanji",
+      "source": "tohno_saju.fbx",
+      "startFrame": 1970,
+      "endFrame": 2030,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": false },
+        { "frame": 0, "node": "Geoset_9", "visible": false }
+      ]
+    },
+    {
+      "name": "1111_37",
+      "source": "tohno_saju.fbx",
+      "startFrame": 2050,
+      "endFrame": 2110,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": true },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": true },
+        { "frame": 0, "node": "Geoset_9", "visible": true }
+      ]
+    },
+    {
+      "name": "2222_38",
+      "source": "tohno_saju.fbx",
+      "startFrame": 2130,
+      "endFrame": 2170,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": true },
+        { "frame": 0, "node": "Geoset_2", "visible": true },
+        { "frame": 0, "node": "Geoset_3", "visible": true },
+        { "frame": 0, "node": "Geoset_9", "visible": true }
+      ]
+    }
+  ]
+}

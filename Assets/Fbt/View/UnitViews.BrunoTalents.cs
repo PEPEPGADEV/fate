@@ -14,6 +14,9 @@ namespace Fbt.View
         static readonly Color BrunoHiddenPlaceOuterStart = new Color(1.00f, 0.84f, 0.30f, 0.88f);
         static readonly Color BrunoMineReadyOuter = new Color(1.00f, 0.28f, 0.24f, 0.94f);
         static readonly Color BrunoMineReadyInner = new Color(1.00f, 0.82f, 0.26f, 0.92f);
+        static readonly Color BrunoMineCooldownBack = new Color(0.18f, 0.22f, 0.30f, 0.58f);
+        static readonly Color BrunoMineCooldownArcStart = new Color(0.95f, 0.42f, 0.22f, 0.94f);
+        static readonly Color BrunoMineCooldownArcEnd = new Color(1.00f, 0.78f, 0.30f, 0.94f);
 
         static readonly (float heightFrac, float tiltDeg, float arcFrac)[] UnzipSlashPresets =
         {
@@ -36,6 +39,8 @@ namespace Fbt.View
             public LineRenderer HiddenPlaceOuterRing;
             public LineRenderer HiddenPlaceInnerRing;
             public readonly LineRenderer[] MineReadyRings = new LineRenderer[BrunoD.MaxPortalsCap];
+            public readonly LineRenderer[] MineCooldownBackRings = new LineRenderer[BrunoD.MaxPortalsCap];
+            public readonly LineRenderer[] MineCooldownArcs = new LineRenderer[BrunoD.MaxPortalsCap];
             public BrunoZipperVfx.ZipperHandle HiddenPlaceZipperHandle;
             public System.Numerics.Vector2 HiddenPlaceZipperPos;
             public bool HiddenPlaceZipperIsWall;
@@ -56,6 +61,10 @@ namespace Fbt.View
                 {
                     if (MineReadyRings[i] == null)
                         MineReadyRings[i] = CreateBrunoLine(OverlayRoot.transform, $"MineReadyRing{i}", 0.095f, loop: true);
+                    if (MineCooldownBackRings[i] == null)
+                        MineCooldownBackRings[i] = CreateBrunoLine(OverlayRoot.transform, $"MineCdBackRing{i}", 0.055f, loop: true);
+                    if (MineCooldownArcs[i] == null)
+                        MineCooldownArcs[i] = CreateBrunoLine(OverlayRoot.transform, $"MineCdArc{i}", 0.095f, loop: false);
                 }
             }
 
@@ -66,6 +75,8 @@ namespace Fbt.View
                 for (int i = 0; i < BrunoD.MaxPortalsCap; i++)
                 {
                     SetLineActive(MineReadyRings[i], false);
+                    SetLineActive(MineCooldownBackRings[i], false);
+                    SetLineActive(MineCooldownArcs[i], false);
                 }
             }
 
@@ -103,6 +114,8 @@ namespace Fbt.View
                 hiddenPlaceGroundCache.Invalidate();
                 HiddenPlaceOuterRing = HiddenPlaceInnerRing = null;
                 System.Array.Clear(MineReadyRings, 0, MineReadyRings.Length);
+                System.Array.Clear(MineCooldownBackRings, 0, MineCooldownBackRings.Length);
+                System.Array.Clear(MineCooldownArcs, 0, MineCooldownArcs.Length);
                 lastBeatdownHitIdx = 0;
             }
 
@@ -302,7 +315,7 @@ namespace Fbt.View
                 approachingPortalId = -1;
                 onCooldown = false;
                 if (owner == null || bruno == null || !bruno.IsAlive || d == null || d.PortalCount <= 0
-                    || !BrunoTalents.HasFreeTaxi(bruno)
+                    || !BrunoTalents.HasRandomBullshitGo(bruno)
                     || viewer == null || viewer.Id == bruno.Id || !viewer.IsAlive
                     || viewer.Kind != UnitKind.Hero || viewer.Team != bruno.Team)
                     return false;
@@ -495,20 +508,38 @@ namespace Fbt.View
                         sampleVisualGround: sampleVisualGround, groundCache: sampleVisualGround ? hiddenPlaceGroundCache : null);
                 }
 
-                // 2. Yellow 4 (ZIPPER MINE): pulsing crimson-gold snap ring on any portal with an enemy standing on it!
-                if (ownHeroUnit && BrunoTalents.HasZipperMine(unit) && d.IsReady && drawnWorld != null)
+                // 2. Yellow 4 (ZIPPER MINE): per-portal cooldown arc when recharging, or pulsing crimson-gold ready ring when an enemy stands on a ready portal.
+                if (ownHeroUnit && BrunoTalents.HasZipperMine(unit) && drawnWorld != null)
                 {
                     float pulse = 1f + 0.10f * Mathf.Sin(OverlayPhase * 10.5f);
-                    float radM = BrunoTalents.ZipperMineTriggerRadius * WorldScale.MetersPerUnit * pulse;
+                    float readyRadM = BrunoTalents.ZipperMineTriggerRadius * WorldScale.MetersPerUnit * pulse;
+                    float cdRadM = 1.26f;
+                    float totalCd = Mathf.Max(0.1f, BrunoTalents.ZipperMinePortalCooldown * unit.CooldownMultiplier);
+                    bool canCastMine = d.IsReady && d.Charges > 0;
                     for (int i = 0; i < d.PortalCount && i < MineReadyRings.Length; i++)
                     {
                         var p = d.GetPortal(i);
-                        if (!d.HasEnemyStandingOnPortal(drawnWorld, unit, p)) continue;
-                        GetCachedPortalPose(p, out Vector3 c, out Vector3 n);
+                        if (p.IsMineOnCooldown)
+                        {
+                            GetCachedPortalPose(p, out Vector3 c, out Vector3 n);
+                            float remFrac = Mathf.Clamp01(p.MineCooldownRemaining / totalCd);
+                            var backLr = MineCooldownBackRings[i];
+                            SetLineActive(backLr, true);
+                            SetLineColor(backLr, BrunoMineCooldownBack, BrunoMineCooldownBack);
+                            DrawBrunoCircle(backLr, c + n * 0.06f, n, cdRadM, 32, 0f);
+
+                            var arcLr = MineCooldownArcs[i];
+                            SetLineActive(arcLr, true);
+                            SetLineColor(arcLr, BrunoMineCooldownArcStart, BrunoMineCooldownArcEnd);
+                            DrawBrunoCooldownArc(arcLr, c + n * 0.09f, n, cdRadM, remFrac);
+                            continue;
+                        }
+                        if (!canCastMine || !d.HasEnemyStandingOnPortal(drawnWorld, unit, p)) continue;
+                        GetCachedPortalPose(p, out Vector3 rc, out Vector3 rn);
                         var lr = MineReadyRings[i];
                         SetLineActive(lr, true);
                         SetLineColor(lr, BrunoMineReadyOuter, BrunoMineReadyInner);
-                        DrawBrunoCircle(lr, c + n * 0.08f, n, radM, 32, OverlayPhase * 2.6f);
+                        DrawBrunoCircle(lr, rc + rn * 0.08f, rn, readyRadM, 32, OverlayPhase * 2.6f);
                     }
                 }
 
@@ -577,6 +608,31 @@ namespace Fbt.View
                         DrawBrunoCircle(lr, c + n * 0.05f, n, d.ClickRadius * WorldScale.MetersPerUnit * scale, 32, OverlayPhase * 0.9f);
                     }
                 }
+            }
+
+            static void DrawBrunoCooldownArc(LineRenderer lr, Vector3 center, Vector3 normal, float radius, float fraction)
+            {
+                if (lr == null) return;
+                float clamped = Mathf.Clamp01(fraction);
+                const int maxSegs = 36;
+                int segs = Mathf.Clamp(Mathf.CeilToInt(maxSegs * clamped), 2, maxSegs);
+                int count = segs + 1;
+                if (lr.positionCount != count) lr.positionCount = count;
+                if (s_brunoCirclePosBuf.Length < count) s_brunoCirclePosBuf = new Vector3[count];
+                Vector3 n = normal.sqrMagnitude > 1e-5f ? normal.normalized : Vector3.up;
+                Vector3 startAxis = Mathf.Abs(n.y) > 0.9f ? Vector3.forward : Vector3.up;
+                Vector3 right = Vector3.Cross(n, startAxis).normalized;
+                Vector3 fwd = Vector3.Cross(right, n).normalized;
+                float totalAngle = Mathf.PI * 2f * clamped;
+                for (int i = 0; i < count; i++)
+                {
+                    float a = totalAngle * (i / (float)segs);
+                    Vector3 pt = center + (fwd * Mathf.Cos(a) + right * Mathf.Sin(a)) * radius;
+                    if (n.y > 0.85f)
+                        pt.y = Mathf.Max(WorldScale.GroundY(pt.x, pt.z), center.y - 0.08f) + 0.09f;
+                    s_brunoCirclePosBuf[i] = pt;
+                }
+                lr.SetPositions(s_brunoCirclePosBuf);
             }
 
             void OnBrunoTalentsLateUpdate(UnitViews owner, Entry e)

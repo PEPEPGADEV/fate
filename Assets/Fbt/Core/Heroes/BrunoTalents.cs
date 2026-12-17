@@ -31,10 +31,10 @@ namespace Fbt.Core
         public const int AreYouPrepared = 8;
 
         /// <summary>
-        /// Yellow 2 — Free taxi: allied heroes may enter and exit Bruno's zipper portals on a personal 20 s cooldown
-        /// (plain entry/exit only, no W/E exit strikes).
+        /// Yellow 2 — ЭКСПЕРТ ПО ДЫРОЧКАМ: grants Bruno a 2nd portal-enter charge (recharging sequentially
+        /// on BrunoD.ReenterCooldown while outside portals).
         /// </summary>
-        public const int FreeTaxi = 9;
+        public const int HoleExpert = 9;
 
         /// <summary>
         /// Yellow 3 — Unzip your ass: Bruno &amp; Sticky Fingers skill hits apply zipper marks onto enemies (Q/W/F→W/F→E/T = 1,
@@ -45,7 +45,8 @@ namespace Fbt.Core
 
         /// <summary>
         /// Yellow 4 — ZIPPER MINE: pressing F with cursor on a portal holding an enemy snaps the zipper shut on them
-        /// waist-deep (1.5 s stun + magical damage), ejects anyone inside harmlessly, and closes the portal after 1.5 s.
+        /// waist-deep (1.5 s stun + magical damage), ejects anyone inside harmlessly, and puts that portal's mine on cooldown
+        /// instead of closing it.
         /// </summary>
         public const int ZipperMine = 11;
 
@@ -53,7 +54,7 @@ namespace Fbt.Core
         /// <summary>
         /// Red 1 — Old opezdal memories: Bruno may place new zipper portals (F) while hidden inside a portal
         /// (originating from the linked portal nearest the cursor, with a 0.26 + 0.20 = 0.46 s enemy-visible forming delay),
-        /// gains 2 portal-enter charges, stays hidden +1.0 s longer, and entering a portal is no longer
+        /// regenerates 1.5% Max HP/s while hidden inside a portal, stays hidden +1.0 s longer, and entering a portal is no longer
         /// interrupted by stuns (still cannot initiate while stunned).
         /// </summary>
         public const int OldOpezdalMemories = 12;
@@ -61,8 +62,7 @@ namespace Fbt.Core
         /// <summary>
         /// Red 2 — Random bullshit go: Bruno may cast non-teleport items while hidden inside a portal (launching from
         /// the portal nearest his cursor), portals become invisible (revealed by True Sight) and place +200 u farther,
-        /// and wall portals redirect allied/Bruno projectiles out of Bruno's cursor portal (if hidden) or the nearest
-        /// linked portal in the same direction.
+        /// and allied heroes may teleport through Bruno's portals on a personal 20 s cooldown.
         /// </summary>
         public const int RandomBullshitGo = 13;
 
@@ -89,13 +89,17 @@ namespace Fbt.Core
         public const float RelentlessAriTDamageAgiBonus = 0.40f;
 
         // Red 1 (Old opezdal memories) tuning
-        public const int OldOpezdalEnterCharges = 2;
+        public const float OldOpezdalHiddenHealPercentPerSec = 0.015f;
         public const float OldOpezdalBonusHideDuration = 1.0f;
         public const float OldOpezdalHiddenPlaceExtraDelay = 0.20f;
 
         // Red 2 (Random bullshit go) tuning
         public const float RandomBullshitBonusCastRange = 200f;
-        public const float RandomBullshitWallPortalTouchRadius = 96f;
+        public const float AllyPortalCooldown = 20.0f;
+        public const float AllyPortalEnterDuration = 0.42f;
+        public const float AllyPortalHideDuration = 3.0f;
+        public const float AllyPortalMinHideDuration = 0.20f;
+        public const float AllyPortalExitDuration = 0.36f;
 
         // Yellow 1 (Are you prepared?) tuning
         public const float AreYouPreparedBeatdownDuration = 1.32f;
@@ -107,12 +111,8 @@ namespace Fbt.Core
         public const float AreYouPreparedSpitKnockupDuration = 1.05f;
         public const float AreYouPreparedSpitRootDuration = 1.05f;
 
-        // Yellow 2 (Free taxi) tuning
-        public const float FreeTaxiCooldown = 20.0f;
-        public const float FreeTaxiEnterDuration = 0.42f;
-        public const float FreeTaxiHideDuration = 3.0f;
-        public const float FreeTaxiMinHideDuration = 0.20f;
-        public const float FreeTaxiExitDuration = 0.36f;
+        // Yellow 2 (ЭКСПЕРТ ПО ДЫРОЧКАМ) tuning
+        public const int HoleExpertEnterCharges = 2;
 
         // Yellow 3 (Unzip your ass) tuning
         public const float UnzipMarkDetonateRange = 600f;
@@ -125,6 +125,7 @@ namespace Fbt.Core
         public const float ZipperMineTriggerRadius = 140f;
         public const float ZipperMineClickRadius = 195f;
         public const float ZipperMineStunDuration = 1.50f;
+        public const float ZipperMinePortalCooldown = 10.0f;
         public const float ZipperMineDamageAgiMult = 1.60f;
         public const int ZipperMineCombatLevel = 1;
         public const float ZipperMineEjectDistance = 95f;
@@ -144,7 +145,7 @@ namespace Fbt.Core
         public static bool HasRelentlessAri(Unit unit) => Has(unit, RelentlessAri);
 
         public static bool HasAreYouPrepared(Unit unit) => Has(unit, AreYouPrepared);
-        public static bool HasFreeTaxi(Unit unit) => Has(unit, FreeTaxi);
+        public static bool HasHoleExpert(Unit unit) => Has(unit, HoleExpert);
         public static bool HasUnzipYourAss(Unit unit) => Has(unit, UnzipYourAss);
         public static bool HasZipperMine(Unit unit) => Has(unit, ZipperMine);
         public static bool HasOldOpezdalMemories(Unit unit) => Has(unit, OldOpezdalMemories);

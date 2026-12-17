@@ -376,7 +376,9 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(stand);
             Assert.AreEqual(BrunoStandAction.ArrivederciBarrage, BrunoStandCore.Of(stand).Action);
 
-            sim.ApplyModifier<StunModifier>(bruno, allyInterrupter, 0.8f, isDirect: true);
+            var comboAb = allyInterrupter.FindAbility<IkkiCombo>();
+            using (sim.BeginAbilityDamageScope(allyInterrupter, comboAb))
+                sim.ApplyModifier<StunModifier>(bruno, allyInterrupter, 0.8f, isDirect: true);
             sim.Step();
             Assert.AreEqual(BrunoArrivederciPhase.None, arr.Phase, "Stunning Bruno must abort Arrivederci");
             Assert.IsNull(BrunoArrivederciHoldModifier.Of(enemy), "Victim hold must end on Bruno stun");
@@ -400,7 +402,8 @@ namespace Fbt.Core.Tests
             stand = standCtrl.GetActiveStand(sim);
             Assert.IsNotNull(stand);
 
-            sim.ApplyModifier<StunModifier>(stand, allyInterrupter, 0.35f, isDirect: true);
+            using (sim.BeginAbilityDamageScope(allyInterrupter, comboAb))
+                sim.ApplyModifier<StunModifier>(stand, allyInterrupter, 0.35f, isDirect: true);
             sim.Step();
             Assert.AreEqual(BrunoArrivederciPhase.None, arr.Phase, "Stunning Stand must abort Arrivederci");
             Assert.AreEqual(BrunoStandAction.Idle, BrunoStandCore.Of(stand).Action);
@@ -424,7 +427,8 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(stand);
             Assert.AreEqual(BrunoStandAction.ArrivederciFinish, BrunoStandCore.Of(stand).Action);
 
-            sim.ApplyModifier<StunModifier>(bruno, allyInterrupter, 0.6f, isDirect: true);
+            using (sim.BeginAbilityDamageScope(allyInterrupter, comboAb))
+                sim.ApplyModifier<StunModifier>(bruno, allyInterrupter, 0.6f, isDirect: true);
             sim.Step();
             Assert.AreEqual(BrunoArrivederciPhase.None, arr.Phase);
             Assert.AreEqual(BrunoStandAction.Idle, BrunoStandCore.Of(stand).Action,
@@ -462,171 +466,105 @@ namespace Fbt.Core.Tests
             return false;
         }
 
-        [Test]
-        public void Arrivederci_Lvl1Shield_BlocksLvl1InterruptOnBrunoOrStand_PiercedByLvl2_AndClearsOnFinishOrInterrupt()
+        sealed class TestComboStrike : Ability
         {
-            // 1) LVL 1 hits on Bruno (Cast, Dive, Barrage) and Stand (Barrage) are blocked; shields clear on natural finish.
+            public float RawDamage = 200f;
+            public float StunDuration = 0.8f;
+            public override bool IsCombo => true;
+
+            protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
             {
-                var sim = new Simulation();
-                var bruno = SpawnBruno(sim, 0, Vector2.Zero);
-                var victim = sim.Spawn(1, new Vector2(320f, 0f), 3000f, 330f, Loadouts.Ikki);
-                var interrupter = sim.Spawn(1, new Vector2(-180f, 0f), 2000f, 330f);
-                var lvl1 = interrupter.AddAbility(new TestLvlStrike { Level = 1, RawDamage = 200f, StunDuration = 0.8f });
-                int tIdx = IndexOfT(bruno);
-                var t = BrunoT.Of(bruno);
-                var arr = t.ArrivederciForm;
-                var standCtrl = BrunoStandController.Of(bruno);
-
-                Assert.AreEqual(1, arr.ShieldLevel);
-                Assert.AreEqual(1, arr.EffectiveShieldLevel(bruno));
-                t.Stacks = 3;
-                KnockupEnemy(sim, bruno, victim);
-                Assert.IsTrue(sim.Apply(bruno, Order.Cast(tIdx, Vector2.Zero)));
-                sim.Step();
-                sim.Step();
-                Assert.AreSame(arr, bruno.Casting, "Precondition: Bruno must be casting Arrivederci");
-                Assert.IsTrue(HasNonPersistentDefense(bruno), "Bruno must have LVL 1 shield during Arrivederci cast");
-
-                // LVL 1 hit during cast is blocked.
-                Assert.IsTrue(sim.IssueCast(interrupter, lvl1, CastTarget.On(bruno)));
-                sim.Step();
-                Assert.AreSame(arr, bruno.Casting, "LVL 1 hit must not interrupt Arrivederci cast");
-                Assert.AreEqual(2000f, bruno.Health, 1e-2f);
-                Assert.IsFalse(bruno.IsStunned);
-
-                // Step into Dive phase -> LVL 1 hit on Bruno is blocked.
-                for (int i = 0; i < TestTime.Ticks(0.20f) && arr.Phase != BrunoArrivederciPhase.Dive; i++) sim.Step();
-                Assert.AreEqual(BrunoArrivederciPhase.Dive, arr.Phase);
-                Assert.IsTrue(HasNonPersistentDefense(bruno), "Bruno must keep LVL 1 shield during Dive");
-                Assert.IsTrue(sim.IssueCast(interrupter, lvl1, CastTarget.On(bruno)));
-                sim.Step();
-                Assert.AreEqual(BrunoArrivederciPhase.Dive, arr.Phase, "LVL 1 hit during Dive must not interrupt Arrivederci");
-                Assert.AreEqual(2000f, bruno.Health, 1e-2f);
-
-                // Step into Barrage phase -> Stand erupts with LVL 1 shield; LVL 1 hits on Bruno OR Stand are blocked.
-                for (int i = 0; i < TestTime.Ticks(0.60f) && arr.Phase != BrunoArrivederciPhase.Barrage; i++) sim.Step();
-                Assert.AreEqual(BrunoArrivederciPhase.Barrage, arr.Phase);
-                var stand = standCtrl.GetActiveStand(sim);
-                Assert.IsNotNull(stand);
-                Assert.IsTrue(HasNonPersistentDefense(bruno), "Bruno must keep LVL 1 shield during Barrage");
-                Assert.IsTrue(HasNonPersistentDefense(stand), "Stand must get LVL 1 shield on erupting for Barrage");
-
-                Assert.IsTrue(sim.IssueCast(interrupter, lvl1, CastTarget.On(bruno)));
-                sim.Step();
-                Assert.AreEqual(BrunoArrivederciPhase.Barrage, arr.Phase, "LVL 1 hit on Bruno must not interrupt Arrivederci barrage");
-                Assert.AreEqual(2000f, bruno.Health, 1e-2f);
-
-                Assert.IsTrue(sim.IssueCast(interrupter, lvl1, CastTarget.On(stand)));
-                sim.Step();
-                Assert.AreEqual(BrunoArrivederciPhase.Barrage, arr.Phase, "LVL 1 hit on Stand must not interrupt Arrivederci barrage");
-                Assert.AreEqual(2000f, bruno.Health, 1e-2f);
-                Assert.IsFalse(stand.IsStunned);
-
-                // Let Arrivederci finish naturally -> shields must clear from BOTH Bruno and Stand.
-                for (int i = 0; i < TestTime.Ticks(4.2f) && arr.Phase != BrunoArrivederciPhase.None; i++) sim.Step();
-                Assert.AreEqual(BrunoArrivederciPhase.None, arr.Phase);
-                Assert.IsFalse(HasNonPersistentDefense(bruno), "Bruno shield must clear after Arrivederci finishes");
-                Assert.IsFalse(HasNonPersistentDefense(stand), "Stand shield must clear after Arrivederci finishes");
-            }
-
-            // 2) LVL 2 hit on Bruno during Barrage pierces LVL 1 shield, aborts Arrivederci, and clears both shields.
-            {
-                var sim = new Simulation();
-                var bruno = SpawnBruno(sim, 0, Vector2.Zero);
-                var victim = sim.Spawn(1, new Vector2(320f, 0f), 3000f, 330f, Loadouts.Ikki);
-                var interrupter = sim.Spawn(1, new Vector2(-180f, 0f), 2000f, 330f);
-                var lvl2 = interrupter.AddAbility(new TestLvlStrike { Level = 2, RawDamage = 200f, StunDuration = 0.8f });
-                int tIdx = IndexOfT(bruno);
-                var t = BrunoT.Of(bruno);
-                var arr = t.ArrivederciForm;
-                var standCtrl = BrunoStandController.Of(bruno);
-
-                t.Stacks = 3;
-                KnockupEnemy(sim, bruno, victim);
-                Assert.IsTrue(sim.Apply(bruno, Order.Cast(tIdx, Vector2.Zero)));
-                for (int i = 0; i < TestTime.Ticks(1.0f) && arr.Phase != BrunoArrivederciPhase.Barrage; i++) sim.Step();
-                Assert.AreEqual(BrunoArrivederciPhase.Barrage, arr.Phase);
-                var stand = standCtrl.GetActiveStand(sim);
-                Assert.IsNotNull(stand);
-
-                Assert.IsTrue(sim.IssueCast(interrupter, lvl2, CastTarget.On(bruno)));
-                sim.Step();
-                Assert.AreEqual(BrunoArrivederciPhase.None, arr.Phase, "LVL 2 attack must pierce Bruno's LVL 1 shield and abort Arrivederci");
-                Assert.Less(bruno.Health, 2000f);
-                Assert.IsTrue(bruno.IsStunned);
-                Assert.IsNull(BrunoArrivederciHoldModifier.Of(victim));
-                Assert.IsFalse(HasNonPersistentDefense(bruno));
-                Assert.IsFalse(HasNonPersistentDefense(stand));
-            }
-
-            // 3) LVL 2 hit on Stand during Barrage pierces Stand's LVL 1 shield, aborts Arrivederci, and clears Bruno's shield.
-            {
-                var sim = new Simulation();
-                var bruno = SpawnBruno(sim, 0, Vector2.Zero);
-                var victim = sim.Spawn(1, new Vector2(320f, 0f), 3000f, 330f, Loadouts.Ikki);
-                var interrupter = sim.Spawn(1, new Vector2(-180f, 0f), 2000f, 330f);
-                var lvl2 = interrupter.AddAbility(new TestLvlStrike { Level = 2, RawDamage = 200f, StunDuration = 0.8f });
-                int tIdx = IndexOfT(bruno);
-                var t = BrunoT.Of(bruno);
-                var arr = t.ArrivederciForm;
-                var standCtrl = BrunoStandController.Of(bruno);
-
-                t.Stacks = 3;
-                KnockupEnemy(sim, bruno, victim);
-                Assert.IsTrue(sim.Apply(bruno, Order.Cast(tIdx, Vector2.Zero)));
-                for (int i = 0; i < TestTime.Ticks(1.0f) && arr.Phase != BrunoArrivederciPhase.Barrage; i++) sim.Step();
-                Assert.AreEqual(BrunoArrivederciPhase.Barrage, arr.Phase);
-                var stand = standCtrl.GetActiveStand(sim);
-                Assert.IsNotNull(stand);
-
-                Assert.IsTrue(sim.IssueCast(interrupter, lvl2, CastTarget.On(stand)));
-                sim.Step();
-                Assert.AreEqual(BrunoArrivederciPhase.None, arr.Phase, "LVL 2 attack must pierce Stand's LVL 1 shield and abort Arrivederci");
-                Assert.Less(bruno.Health, 2000f);
-                Assert.IsTrue(stand.IsStunned);
-                Assert.IsNull(BrunoArrivederciHoldModifier.Of(victim));
-                Assert.IsFalse(HasNonPersistentDefense(bruno));
-                Assert.IsFalse(HasNonPersistentDefense(stand));
-            }
-
-            // 4) LVL 2 hit on Bruno during Cast pierces cast shield and interrupts cast cleanly (clearing Stand's shield too).
-            {
-                var sim = new Simulation();
-                var bruno = SpawnBruno(sim, 0, Vector2.Zero);
-                var victim = sim.Spawn(1, new Vector2(320f, 0f), 3000f, 330f, Loadouts.Ikki);
-                var interrupter = sim.Spawn(1, new Vector2(-180f, 0f), 2000f, 330f);
-                var lvl2 = interrupter.AddAbility(new TestLvlStrike { Level = 2, RawDamage = 200f, StunDuration = 0.8f });
-                int tIdx = IndexOfT(bruno);
-                var t = BrunoT.Of(bruno);
-                var arr = t.ArrivederciForm;
-                var standCtrl = BrunoStandController.Of(bruno);
-                var stand = standCtrl.SummonOrCommandStand(sim, bruno, new Vector2(80f, 0f), Vector2.UnitX,
-                    BrunoStandAction.Summon, 0.3f, 0f);
-                Assert.IsNotNull(stand);
-
-                t.Stacks = 3;
-                KnockupEnemy(sim, bruno, victim);
-                Assert.IsTrue(sim.Apply(bruno, Order.Cast(tIdx, Vector2.Zero)));
-                sim.Step();
-                Assert.AreSame(arr, bruno.Casting);
-                Assert.IsTrue(HasNonPersistentDefense(bruno));
-                Assert.IsTrue(HasNonPersistentDefense(stand));
-
-                Assert.IsTrue(sim.IssueCast(interrupter, lvl2, CastTarget.On(bruno)));
-                sim.Step();
-                Assert.IsNull(bruno.Casting, "Piercing LVL 1 cast shield + stunning must interrupt Arrivederci cast");
-                Assert.IsTrue(bruno.IsStunned);
-                Assert.AreEqual(BrunoArrivederciPhase.None, arr.Phase);
-                Assert.IsFalse(HasNonPersistentDefense(bruno));
-                Assert.IsFalse(HasNonPersistentDefense(stand));
+                if (target.Unit == null) return;
+                var dir = Simulation.SafeDirection(caster.Position, target.Unit.Position, Vector2.UnitX, out _);
+                sim.ResolveDefense(target.Unit, 4, dir, caster.Position, canParry: false, out _, attackerAbility: this, attacker: caster);
+                sim.ApplyMagicalDamage(caster, target.Unit, RawDamage);
+                sim.ApplyModifier<StunModifier>(target.Unit, caster, StunDuration);
             }
         }
 
         [Test]
-        public void Arrivederci_Lvl1Shield_BypassedByLiShuwenTargetedSpells_W_R_T_OnBrunoAndStand()
+        public void Arrivederci_StunImmuneAgainstNonCombos_CancelledOnlyByCombos()
         {
-            // 1) Li Shuwen W (unit-target, LVL 0) during Arrivederci Dive & Barrage -> bypasses LVL 1 shield, stuns & aborts.
-            foreach (var targetPhase in new[] { BrunoArrivederciPhase.Dive, BrunoArrivederciPhase.Barrage })
+            // 1) Non-combo LVL 2+ hits on Bruno (Dive & Barrage) and Stand (Barrage) deal damage when piercing LVL 1 shield
+            //    but CANNOT stun Bruno/Stand or interrupt Arrivederci!
+            {
+                var sim = new Simulation();
+                var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+                var victim = sim.Spawn(1, new Vector2(320f, 0f), 3000f, 330f, Loadouts.Ikki);
+                var interrupter = sim.Spawn(1, new Vector2(-180f, 0f), 2000f, 330f);
+                var lvl2 = interrupter.AddAbility(new TestLvlStrike { Level = 2, RawDamage = 200f, StunDuration = 0.8f });
+                int tIdx = IndexOfT(bruno);
+                var t = BrunoT.Of(bruno);
+                var arr = t.ArrivederciForm;
+                var standCtrl = BrunoStandController.Of(bruno);
+
+                t.Stacks = 3;
+                KnockupEnemy(sim, bruno, victim);
+                Assert.IsTrue(sim.Apply(bruno, Order.Cast(tIdx, Vector2.Zero)));
+                Assert.AreEqual(BrunoArrivederciPhase.Dive, arr.Phase);
+
+                // Non-combo LVL 2 hit on Bruno during Dive: takes damage, NOT stunned, Arrivederci continues!
+                Assert.IsTrue(sim.IssueCast(interrupter, lvl2, CastTarget.On(bruno)));
+                sim.Step();
+                Assert.AreEqual(BrunoArrivederciPhase.Dive, arr.Phase, "Non-combo LVL 2 stun during Dive must NOT interrupt Arrivederci");
+                Assert.Less(bruno.Health, 2000f);
+                Assert.IsFalse(bruno.IsStunned);
+
+                // Step into Barrage -> non-combo LVL 2 hits on Bruno AND Stand do NOT interrupt Arrivederci!
+                for (int i = 0; i < TestTime.Ticks(0.60f) && arr.Phase != BrunoArrivederciPhase.Barrage; i++) sim.Step();
+                Assert.AreEqual(BrunoArrivederciPhase.Barrage, arr.Phase);
+                var stand = standCtrl.GetActiveStand(sim);
+                Assert.IsNotNull(stand);
+
+                Assert.IsTrue(sim.IssueCast(interrupter, lvl2, CastTarget.On(bruno)));
+                sim.Step();
+                Assert.AreEqual(BrunoArrivederciPhase.Barrage, arr.Phase, "Non-combo LVL 2 stun on Bruno must NOT interrupt Arrivederci");
+                Assert.IsFalse(bruno.IsStunned);
+
+                Assert.IsTrue(sim.IssueCast(interrupter, lvl2, CastTarget.On(stand)));
+                sim.Step();
+                Assert.AreEqual(BrunoArrivederciPhase.Barrage, arr.Phase, "Non-combo LVL 2 stun on Stand must NOT interrupt Arrivederci");
+                Assert.IsFalse(stand.IsStunned);
+
+                // Finishes naturally and clears shields.
+                for (int i = 0; i < TestTime.Ticks(4.2f) && arr.Phase != BrunoArrivederciPhase.None; i++) sim.Step();
+                Assert.AreEqual(BrunoArrivederciPhase.None, arr.Phase);
+                Assert.IsFalse(HasNonPersistentDefense(bruno));
+                Assert.IsFalse(HasNonPersistentDefense(stand));
+            }
+
+            // 2) Combo (IsCombo == true) on Bruno OR Stand during Arrivederci DOES stun and abort Arrivederci cleanly!
+            foreach (bool targetStand in new[] { false, true })
+            {
+                var sim = new Simulation();
+                var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+                var victim = sim.Spawn(1, new Vector2(320f, 0f), 3000f, 330f, Loadouts.Ikki);
+                var interrupter = sim.Spawn(1, new Vector2(-180f, 0f), 2000f, 330f);
+                var combo = interrupter.AddAbility(new TestComboStrike { RawDamage = 200f, StunDuration = 0.8f });
+                int tIdx = IndexOfT(bruno);
+                var t = BrunoT.Of(bruno);
+                var arr = t.ArrivederciForm;
+                var standCtrl = BrunoStandController.Of(bruno);
+
+                t.Stacks = 3;
+                KnockupEnemy(sim, bruno, victim);
+                Assert.IsTrue(sim.Apply(bruno, Order.Cast(tIdx, Vector2.Zero)));
+                for (int i = 0; i < TestTime.Ticks(1.0f) && arr.Phase != BrunoArrivederciPhase.Barrage; i++) sim.Step();
+                Assert.AreEqual(BrunoArrivederciPhase.Barrage, arr.Phase);
+                var stand = standCtrl.GetActiveStand(sim);
+                Assert.IsNotNull(stand);
+                var hitTarget = targetStand ? stand : bruno;
+
+                Assert.IsTrue(sim.IssueCast(interrupter, combo, CastTarget.On(hitTarget)));
+                sim.Step();
+                Assert.AreEqual(BrunoArrivederciPhase.None, arr.Phase, $"Combo hitting {(targetStand ? "Stand" : "Bruno")} must abort Arrivederci");
+                Assert.IsTrue(hitTarget.IsStunned, "Combo stun must apply cleanly");
+                Assert.IsNull(BrunoArrivederciHoldModifier.Of(victim), "Victim hold must release when combo aborts Arrivederci");
+                Assert.IsFalse(HasNonPersistentDefense(bruno));
+                Assert.IsFalse(HasNonPersistentDefense(stand));
+            }
+
+            // 3) Li Shuwen non-combo targeted spells (W/T) during Arrivederci deal damage without interrupting Arrivederci.
             {
                 var sim = new Simulation();
                 var bruno = SpawnBruno(sim, 0, Vector2.Zero);
@@ -640,78 +578,48 @@ namespace Fbt.Core.Tests
                 t.Stacks = 3;
                 KnockupEnemy(sim, bruno, victim);
                 Assert.IsTrue(sim.Apply(bruno, Order.Cast(tIdx, Vector2.Zero)));
-                for (int i = 0; i < TestTime.Ticks(1.0f) && arr.Phase != targetPhase; i++) sim.Step();
-                Assert.AreEqual(targetPhase, arr.Phase);
-                Assert.IsTrue(HasNonPersistentDefense(bruno));
+                for (int i = 0; i < TestTime.Ticks(1.0f) && arr.Phase != BrunoArrivederciPhase.Barrage; i++) sim.Step();
+                Assert.AreEqual(BrunoArrivederciPhase.Barrage, arr.Phase);
 
                 shuwen.Position = bruno.Position + new Vector2(-110f, 0f);
                 Assert.IsTrue(sim.Apply(shuwen, Order.CastOn(wIdx, bruno.Id, bruno.Position)));
                 for (int i = 0; i < TestTime.Ticks(0.30f); i++) sim.Step();
 
-                Assert.AreEqual(BrunoArrivederciPhase.None, arr.Phase, $"Li Shuwen W must interrupt Arrivederci during {targetPhase} through LVL 1 shield");
+                Assert.AreEqual(BrunoArrivederciPhase.Barrage, arr.Phase, "Non-combo Li Shuwen W must NOT interrupt Arrivederci");
                 Assert.Less(bruno.Health, 2000f);
-                Assert.IsNull(BrunoArrivederciHoldModifier.Of(victim));
-                Assert.IsFalse(HasNonPersistentDefense(bruno));
+                Assert.IsFalse(bruno.IsStunned);
             }
+        }
 
-            // 2) Li Shuwen R (unit-target, LVL 0) during Arrivederci Barrage targeting Bruno OR Stand -> bypasses LVL 1 shield & aborts.
-            foreach (bool targetStand in new[] { false, true })
+        [Test]
+        public void BaseT_HasNoShield_InterruptedByLvl1OnBrunoOrStand()
+        {
+            foreach (bool hitStand in new[] { false, true })
             {
                 var sim = new Simulation();
                 var bruno = SpawnBruno(sim, 0, Vector2.Zero);
-                var victim = sim.Spawn(1, new Vector2(300f, 0f), 3000f, 330f, Loadouts.Ikki);
-                var shuwen = sim.Spawn(1, new Vector2(-110f, 0f), 2000f, 330f, Loadouts.LiShuwen);
+                var victim = sim.Spawn(1, new Vector2(260f, 0f), 3000f, 330f, Loadouts.Ikki);
+                var interrupter = sim.Spawn(1, new Vector2(-180f, 0f), 2000f, 330f);
+                var lvl1 = interrupter.AddAbility(new TestLvlStrike { Level = 1, RawDamage = 150f, StunDuration = 0.8f });
                 int tIdx = IndexOfT(bruno);
                 var t = BrunoT.Of(bruno);
-                var arr = t.ArrivederciForm;
                 var standCtrl = BrunoStandController.Of(bruno);
-                int shuRIdx = IndexOfAbility(shuwen, LiShuwenR.Of(shuwen));
 
-                t.Stacks = 3;
                 KnockupEnemy(sim, bruno, victim);
                 Assert.IsTrue(sim.Apply(bruno, Order.Cast(tIdx, Vector2.Zero)));
-                for (int i = 0; i < TestTime.Ticks(1.0f) && arr.Phase != BrunoArrivederciPhase.Barrage; i++) sim.Step();
-                Assert.AreEqual(BrunoArrivederciPhase.Barrage, arr.Phase);
+                Assert.AreEqual(BrunoTPhase.SlamWindup, t.Phase);
                 var stand = standCtrl.GetActiveStand(sim);
                 Assert.IsNotNull(stand);
-                var target = targetStand ? stand : bruno;
-                shuwen.Position = target.Position + new Vector2(-110f, 0f);
+                Assert.IsFalse(HasNonPersistentDefense(bruno), "Base T must NOT grant a defense shield to Bruno");
+                Assert.IsFalse(HasNonPersistentDefense(stand), "Base T must NOT grant a defense shield to Stand");
 
-                Assert.IsTrue(sim.Apply(shuwen, Order.CastOn(shuRIdx, target.Id, target.Position)));
-                for (int i = 0; i < TestTime.Ticks(0.65f); i++) sim.Step();
-
-                Assert.AreEqual(BrunoArrivederciPhase.None, arr.Phase, $"Li Shuwen R targeting {(targetStand ? "Stand" : "Bruno")} must pierce LVL 1 shield and abort Arrivederci");
+                var target = hitStand ? stand : bruno;
+                Assert.IsTrue(sim.IssueCast(interrupter, lvl1, CastTarget.On(target)));
+                sim.Step();
+                Assert.AreEqual(BrunoTPhase.None, t.Phase, $"LVL 1 stun on {(hitStand ? "Stand" : "Bruno")} must interrupt base T");
                 Assert.Less(bruno.Health, 2000f);
-                Assert.IsNull(BrunoArrivederciHoldModifier.Of(victim));
-                Assert.IsFalse(HasNonPersistentDefense(bruno));
-                Assert.IsFalse(HasNonPersistentDefense(stand));
-            }
-
-            // 3) Li Shuwen T (unit-target, LVL 0) during Arrivederci Barrage -> bypasses LVL 1 shield, stuns & aborts.
-            {
-                var sim = new Simulation();
-                var bruno = SpawnBruno(sim, 0, Vector2.Zero);
-                var victim = sim.Spawn(1, new Vector2(300f, 0f), 3000f, 330f, Loadouts.Ikki);
-                var shuwen = sim.Spawn(1, new Vector2(-110f, 0f), 2000f, 330f, Loadouts.LiShuwen);
-                int tIdx = IndexOfT(bruno);
-                var t = BrunoT.Of(bruno);
-                var arr = t.ArrivederciForm;
-                int shuTIdx = IndexOfAbility(shuwen, LiShuwenT.Of(shuwen));
-
-                t.Stacks = 3;
-                KnockupEnemy(sim, bruno, victim);
-                Assert.IsTrue(sim.Apply(bruno, Order.Cast(tIdx, Vector2.Zero)));
-                for (int i = 0; i < TestTime.Ticks(1.0f) && arr.Phase != BrunoArrivederciPhase.Barrage; i++) sim.Step();
-                Assert.AreEqual(BrunoArrivederciPhase.Barrage, arr.Phase);
-                shuwen.Position = bruno.Position + new Vector2(-100f, 0f);
-
-                Assert.IsTrue(sim.Apply(shuwen, Order.CastOn(shuTIdx, bruno.Id, bruno.Position)));
-                for (int i = 0; i < TestTime.Ticks(1.15f); i++) sim.Step();
-
-                Assert.AreEqual(BrunoArrivederciPhase.None, arr.Phase, "Li Shuwen T must pierce Arrivederci LVL 1 shield and abort");
-                Assert.Less(bruno.Health, 2000f);
-                Assert.IsNull(BrunoArrivederciHoldModifier.Of(victim));
-                Assert.IsFalse(HasNonPersistentDefense(bruno));
+                Assert.IsTrue(target.IsStunned);
+                Assert.IsNull(BrunoSlamHoldModifier.Of(victim), "Aborted base T must release victim hold");
             }
         }
     }

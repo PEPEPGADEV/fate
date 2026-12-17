@@ -1,6 +1,6 @@
 # Status
 
-Snapshot of the project; history is in git. Last update: 2026-12-16.
+Snapshot of the project; history is in git. Last update: 2026-12-17.
 
 ## Where we are
 
@@ -28,30 +28,35 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 ## Last session (2026-12-17)
 
-- **Zenitsu Red 1 Deferred-Damage Lightning Strike** (`AbilityRoles.cs`, `SimulationCombat.cs`, `SimulationOrders.cs`,
-  `Modifier.cs`, `ZenitsuTalents.cs`, `ZenitsuD.cs`, `UnitViews.Zenitsu.cs`, `HudModifiers.cs`, `PlayerInput.Overlays.cs`,
-  `TalentVisuals.Zenitsu.cs`, `AbilityVisuals.Zenitsu.cs`, `PatchNotesPanel.cs`, `ZenitsuTalentTests.cs`):
-  added `IOutgoingDamageDeferrer` + `ZenitsuStoredDamageModifier` to `ZenitsuTalents.ThunderRetaliation` (regular
-  skills & D marks stack undispellable damage on enemy heroes, 3 s pause then −5%/s decay, active even on CD;
-  G-combo & items deal immediate damage; attack order within 1400 u teleports with lightning strike & deals all
-  stored damage on 20 s CD).
-- **FPS-Spike 4-Part Optimization Pass** (`MeshBisector.cs`, `MeshBisector.PlaneSlice.cs`,
-  `BrunoBodyZipperVfx.Geometry.cs`, `PerfSpikeTracker.cs`, `VfxPlayer.cs`, `GameSettings.cs`, `SettingsMenu.cs`,
-  `UnitViews.Precache.cs`, `UnitViews.BrunoGangCombo.cs`, `LenSnowArenaView.cs`, `UnitViews.BrunoE.cs`):
-  fixed `2^depth` cavity-backing explosion & `cachedSubMeshTris` leak in `BrunoBodyZipperVfx.SpawnArrivederciShatter`,
-  indexed cavity backing + scratch buffers (Ricardo shatter `280→111 ms`), `>=500 ms` freeze ring,
-  `VfxPlayer.MaxDynamicLights` (`0/6/12/24`) + Graphics Presets, and time-sliced combo/arena/audio precache.
-- **HUD Layout, MatchAudio & SDF Bleed Fix** (`HeroPanel.ItemMenu.cs`, `HeroPanel.MasterAndTooltips.cs`,
-  `GameAudioManager.cs`, `GameHud.uss`, `Assets/Fbt/View/Resources/Hud/Fonts/*.asset`):
-  fixed `1.2×` fractional-scale `item-context-menu` layout loop, moved MatchAudio `AudioSource` creation onto an
-  inactive host (`GameAudioManager.CreateMatch2DSource`), and cleared/padded dynamic SDF font atlases (`9→14`) +
-  tightened small-text `text-shadow` blur (`4→2 px`) to eliminate glyph bleed.
-- **Bruno E Body-Zipper Optimization** (`MeshBisector.PlaneSlice.cs`, `BrunoBodyZipperVfx.cs`, `UnitViews.BrunoE.cs`):
-  single-bake `MeshBisector.BakedBodySurface` + 2D strip-filtered projection (Ricardo `769→10 ms`), cached E self-split rig.
-- **Metal Bat, Ikki, Billy, Hei & Kiritsugu (`0.6.12`)** (`MetalBatD.cs`, `Ikki.cs`, `IkkiTalents.cs`, `HeiTalents.cs`,
-  `Unit.cs`, `MasterKiritsugu.cs`, `PatchNotesPanel.cs`):
-  Metal Bat D MS `+56/+70` + `0.40` s prop stun; Ikki F `+15` AGI/`625` MS, `IkkiFF` `2.5×`, G `500` s + projectile
-  repel, Red 1/Red 2 rework; Hei slow `72%→45%`, T CD `40→30` s; Billy `Unit.HullRadius` `24→40`; Kiritsugu `+3000` gold.
+- **Master Len Passive, R & Snowstorm Props (`0.6.13`)** (`len.kv.txt`, `MasterLen.cs`, `MasterLen.Snowstorm.cs`,
+  `MapProp.cs`, `SimulationProps.cs`, `HeiW.Anchor.cs`, `MapPropViews.cs`, `MapPropViews.Meshes.cs`,
+  `PlayerInput.Grapple.cs`, `AbilityVisuals.Masters.cs`, `CodexCatalog.cs`, `HeroVisuals.cs`, `PatchNotesPanel.cs`,
+  `MasterLenSnowstormTests.cs`): `LenPassiveModifier` MS `+50→+25` (`+100→+50` upgraded) and cap `750→700`;
+  `LenSleepOrb` CD `120→70` s and castable without cat form (manifests beside
+  hero from `MasterState.Parked`); `LenSnowstorm` spawns 14 upright snow-themed props (4 conductive lamp
+  pillars, 4 snow pines, 2 benches, 2 crates, 2 hydrants) when Len's hero uses interactive map props (Metal Bat /
+  Hei), with 3D dynamic-prop W-grapple snap, shifted snow-slot W bounds fix, and per-slot teardown.
+- **Tohno Shiki Stance Kit, Authentic `jo_fbt` VFX/Audio & Polish** (`Loadouts.cs`, `tohno_shiki_abilities.kv.txt`,
+  `TohnoShikiD.cs`, `TohnoShikiQ.cs`, `TohnoShikiW.cs`, `TohnoShikiE.cs`, `TohnoShikiR.cs`, `NanayaQ.cs`,
+  `NanayaW.cs`, `NanayaE.cs`, `MdxInstance.cs`, `VfxPlayer.Wc3.cs`, `TohnoShikiLoadoutView.cs`):
+  `TohnoShikiD` swaps Q/W/E/R (`stand_alternate`/`walk_alternate`); all 7 skills match `jo_fbt` (`YY_Q/W/D/T/F`,
+  `QY_Q/W/D`), with `MdxInstance.SuppressParticles` / `VfxPlayer.Effect.SetSuppressParticles` removing cyan
+  PRE2 speckles on `TohnoShikiQ`/`NanayaE`, fixed `TohnoShikiE` launch/slam direction, tight `TohnoShikiR`
+  lines + spaced `YY-F1` SFX, readable `NanayaW` + `attack_alternate` windup, and crouched `NanayaQ` pass-through.
+- **Bruno Rework & Fixes + Ikki Red 1 (`0.6.13`)** (`bruno_abilities.kv.txt`, `BrunoQ.cs`, `BrunoW.cs`,
+  `BrunoTArrivederci.cs`, `BrunoStandBarrier.cs`, `BrunoD.cs`, `BrunoD.Talents.cs`, `BrunoTalents.cs`,
+  `UnitViews.BrunoTalents.cs`, `PatchNotesPanel.cs`): ground-only portals; `BrunoQ` passes walls; `BrunoW`
+  uses `DashTerrainMode.Stop` (small props passable, walls block); `BrunoTArrivederci` combo-only stun
+  immunity; `BrunoStandBarrier` drops LVL for frontal non-combo stun immunity; faster portal entry
+  (`0.52→0.36` s) & `+75` Exit W/E radii (`260`/`250`); talent swaps (Red 1 1.5%/s portal heal, Yellow 2
+  2nd enter charge, Red 2 ally teleport + hidden items, Yellow 4 10 s per-portal mine CD + arc indicator).
+- **Zenitsu Red 1 Deferred-Damage Lightning Strike** (`AbilityRoles.cs`, `ZenitsuTalents.cs`, `ZenitsuD.cs`,
+  `UnitViews.Zenitsu.cs`, `ZenitsuTalentTests.cs`): `IOutgoingDamageDeferrer` + `ZenitsuStoredDamageModifier`
+  on `ZenitsuTalents.ThunderRetaliation` (3 s pause, −5%/s decay, attack within 1400 u teleports & detonates on 20 s CD).
+- **FPS-Spike Optimization & HUD/Audio/Font Fix** (`MeshBisector.cs`, `BrunoBodyZipperVfx.Geometry.cs`,
+  `PerfSpikeTracker.cs`, `VfxPlayer.cs`, `HeroPanel.ItemMenu.cs`, `GameAudioManager.cs`, `GameHud.uss`):
+  fixed cavity-backing explosion, `VfxPlayer.MaxDynamicLights` presets, time-sliced precache, `1.2×` menu layout
+  loop, inactive MatchAudio host, and SDF font padding (`9→14`).
 
 ## Not committed
 

@@ -74,6 +74,7 @@ namespace Fbt.View
             Loadouts.Billy => "Billy",
             Loadouts.Ricardo => "Ricardo",
             Loadouts.Bruno or Loadouts.BrunoStand => "Bruno",
+            Loadouts.TohnoShiki => "TohnoShiki",
             Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.HeraclesSummon => "Masters",
             _ => null,
         };
@@ -369,7 +370,7 @@ namespace Fbt.View
                 Loadouts.Ikki => unitModel,
                 Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng
                     or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo
-                    or Loadouts.Bruno or Loadouts.BrunoStand => ResolveHeroPrefab(loadout),
+                    or Loadouts.Bruno or Loadouts.BrunoStand or Loadouts.TohnoShiki => ResolveHeroPrefab(loadout),
                 Loadouts.Kiritsugu => kiritsuguModel,
                 Loadouts.Rin => rinModel,
                 Loadouts.Ilyasviel => ilyasvielModel,

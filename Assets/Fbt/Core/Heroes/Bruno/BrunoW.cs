@@ -200,6 +200,7 @@ namespace Fbt.Core
         public override float RangeHint => TrackLength;
         public override float RangeHintFor(Unit caster) => EffectiveTrackLength(caster);
         public override bool AimOnHudClick => true;
+        internal override bool PreservesAirArcOnWallHit => true;
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {
@@ -489,7 +490,7 @@ namespace Fbt.Core
             caster.ClearPendingCast();
             caster.ClearPendingItem();
 
-            var nearestOnSeg = ClosestPointOnSegment(caster.Position, TrackStart, TrackEnd, out float casterT);
+            var nearestOnSeg = ClosestWalkablePointOnTrack(sim, caster.Position, out float casterT);
             float distSq = Vector2.DistanceSquared(caster.Position, nearestOnSeg);
 
             if (distSq <= GrabRange * GrabRange && CanGrabAcrossTerrain(sim, caster.Position, nearestOnSeg))
@@ -581,6 +582,7 @@ namespace Fbt.Core
             sim.StartDash(caster, this, dest, dashSpd, dp);
             if (!IsOwnDash(caster))
             {
+                SettleIfOffNav(sim, caster);
                 ResetRidePhase();
                 return;
             }
@@ -620,6 +622,7 @@ namespace Fbt.Core
 
             if (dist < 36.0)
             {
+                SettleIfOffNav(sim, caster);
                 RideCooldownRemaining = RideCooldown;
                 PostRideQLockoutRemaining = PostRideQLockoutDuration;
                 ResetRidePhase();
@@ -638,6 +641,7 @@ namespace Fbt.Core
             sim.StartDash(caster, this, dest, dashSpd, dp);
             if (!IsOwnDash(caster))
             {
+                SettleIfOffNav(sim, caster);
                 ResetRidePhase();
                 return false;
             }
@@ -669,6 +673,7 @@ namespace Fbt.Core
 
             if (!IsOwnDash(caster))
             {
+                SettleIfOffNav(sim, caster);
                 // Still perform the sweeping front kick if pressed right up against a wall.
                 ApplyKickSweep(sim, caster, skipUnitId: -1);
                 KickHitApplied = true;
@@ -806,7 +811,11 @@ namespace Fbt.Core
             {
                 if (Phase == BrunoWPhase.Riding)
                     PostRideQLockoutRemaining = PostRideQLockoutDuration;
-                if (IsOwnDash(caster)) caster.Dash = null;
+                if (IsOwnDash(caster))
+                {
+                    caster.Dash = null;
+                    SettleIfOffNav(sim, caster);
+                }
                 ResetRidePhase();
                 return;
             }
@@ -819,7 +828,7 @@ namespace Fbt.Core
                     ResetRidePhase();
                     return;
                 }
-                var nearest = ClosestPointOnSegment(caster.Position, TrackStart, TrackEnd, out float casterT);
+                var nearest = ClosestWalkablePointOnTrack(sim, caster.Position, out float casterT);
                 if (Vector2.DistanceSquared(caster.Position, nearest) <= GrabRange * GrabRange
                     && CanGrabAcrossTerrain(sim, caster.Position, nearest))
                 {
@@ -879,6 +888,58 @@ namespace Fbt.Core
                 endSpot = rawEnd;
         }
 
+        Vector2 ClosestWalkablePointOnTrack(Simulation sim, Vector2 pos, out float bestT)
+        {
+            var nearest = ClosestPointOnSegment(pos, TrackStart, TrackEnd, out bestT);
+            if (sim == null || sim.Nav == null || !sim.Nav.IsLoaded) return nearest;
+            if (sim.Nav.IsWalkablePoint(nearest.X, nearest.Y) && CanGrabAcrossTerrain(sim, pos, nearest))
+                return nearest;
+
+            const int samples = 16;
+            bool foundReachable = false;
+            float bestReachableSq = float.PositiveInfinity;
+            Vector2 bestReachable = nearest;
+            float bestReachableT = bestT;
+
+            bool foundWalkable = false;
+            float bestWalkableSq = float.PositiveInfinity;
+            Vector2 bestWalkable = nearest;
+            float bestWalkableT = bestT;
+
+            for (int i = 0; i <= samples; i++)
+            {
+                float t = i / (float)samples;
+                var pt = Vector2.Lerp(TrackStart, TrackEnd, t);
+                if (!sim.Nav.IsWalkablePoint(pt.X, pt.Y)) continue;
+                float dSq = Vector2.DistanceSquared(pos, pt);
+                if (dSq < bestWalkableSq)
+                {
+                    foundWalkable = true;
+                    bestWalkableSq = dSq;
+                    bestWalkable = pt;
+                    bestWalkableT = t;
+                }
+                if (CanGrabAcrossTerrain(sim, pos, pt) && dSq < bestReachableSq)
+                {
+                    foundReachable = true;
+                    bestReachableSq = dSq;
+                    bestReachable = pt;
+                    bestReachableT = t;
+                }
+            }
+
+            if (foundReachable) { bestT = bestReachableT; return bestReachable; }
+            if (foundWalkable) { bestT = bestWalkableT; return bestWalkable; }
+            return nearest;
+        }
+
+        static void SettleIfOffNav(Simulation sim, Unit unit)
+        {
+            if (sim == null || unit == null || sim.Nav == null || !sim.Nav.IsLoaded) return;
+            if (!sim.Nav.IsWalkablePoint(unit.Position.X, unit.Position.Y))
+                unit.Position = sim.SettleOnNav(unit.Position);
+        }
+
         static Vector2 ClosestPointOnSegment(Vector2 p, Vector2 a, Vector2 b, out float t)
         {
             var ab = b - a;
@@ -905,7 +966,11 @@ namespace Fbt.Core
 
         internal override void CancelActive(Simulation sim, Unit caster)
         {
-            if (IsOwnDash(caster)) caster.Dash = null;
+            if (IsOwnDash(caster))
+            {
+                caster.Dash = null;
+                SettleIfOffNav(sim, caster);
+            }
             ResetRidePhase();
         }
 

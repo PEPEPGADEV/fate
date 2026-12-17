@@ -359,7 +359,7 @@ namespace Fbt.Core
 
             // Closed eye-visor halves & ribbed white pauldrons Yellows (8..11, all learnable)
             new TalentNodeDef(BrunoTalents.AreYouPrepared, "bruno_are_you_prepared", TalentTier.Yellow, 1, Array.Empty<int>(), 0.4564f, 0.2599f, NoExclusiveGroup),
-            new TalentNodeDef(BrunoTalents.FreeTaxi, "bruno_free_taxi", TalentTier.Yellow, 1, Array.Empty<int>(), 0.2886f, 0.4953f, NoExclusiveGroup),
+            new TalentNodeDef(BrunoTalents.HoleExpert, "bruno_hole_expert", TalentTier.Yellow, 1, Array.Empty<int>(), 0.2886f, 0.4953f, NoExclusiveGroup),
             new TalentNodeDef(BrunoTalents.UnzipYourAss, "bruno_unzip_your_ass", TalentTier.Yellow, 1, Array.Empty<int>(), 0.5436f, 0.2599f, NoExclusiveGroup),
             new TalentNodeDef(BrunoTalents.ZipperMine, "bruno_zipper_mine", TalentTier.Yellow, 1, Array.Empty<int>(), 0.7114f, 0.4953f, NoExclusiveGroup),
 

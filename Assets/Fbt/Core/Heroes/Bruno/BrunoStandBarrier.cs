@@ -59,16 +59,16 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Bruno Bucciarati D — Sticky Fingers (Stand trait &amp; frontal 180-degree LVL 1 Stand Barrier):
+    /// Bruno Bucciarati D — Sticky Fingers (Stand trait &amp; frontal 180-degree Stand Barrier):
     /// Summons Sticky Fingers directly in front of Bruno to project a 180-degree frontal barrier worth 25% of Bruno's Max HP.
-    /// - Frontal LVL &lt;= 1 attacks: effects (stun, knockback, debuffs, grabs) are ignored while the barrier absorbs the damage
-    ///   (overflow hits Bruno's HP if the barrier shatters).
-    /// - Frontal LVL 2+ attacks: pierce LVL 1 defense — damage hits the barrier first AND stuns/effects apply normally.
-    /// - Rear (&gt; 90 deg) attacks: bypass the frontal barrier completely.
+    /// - No Defense LVL: all frontal incoming damage hits the barrier pool first (overflow hits Bruno's HP if the barrier shatters).
+    /// - While the barrier is active and unbroken, Bruno has stun immunity against frontal non-combo attacks (rear attacks and
+    ///   combos bypass stun immunity).
+    /// - Rear (&gt; 90 deg) attacks bypass both damage absorption and stun immunity.
     /// - Not cancelled by Stand stun. While holding the barrier Bruno cannot move, attack, cast other skills, or use items;
     ///   press D again or Stop (S) to lower it. Slowly regenerates after 4.0 s without taking damage.
     /// </summary>
-    public sealed class BrunoStandBarrier : Ability
+    public sealed class BrunoStandBarrier : Ability, ISameTickStunGuardAbility
     {
         public const string Name = "bruno_stand_barrier";
 
@@ -80,7 +80,7 @@ namespace Fbt.Core
 
         const float DefenseDuration = 999f;
 
-        public int DefenseLevel { get; set; } = 1;
+        public int DefenseLevel { get; set; } = 0;
         public float DefenseAngle { get; set; } = 180f;
         public float BarrierHpPercent { get; set; } = 25f;
         public float RegenDelay { get; set; } = 4.0f;
@@ -98,10 +98,7 @@ namespace Fbt.Core
         public Vector2 BarrierFacing { get; internal set; } = Vector2.UnitX;
         public long SeenDamageTick { get; internal set; } = -1;
 
-        // Transient same-tick coordination (pierce damage window + barrier hit cue throttle).
-        long pendingPierceEndTick = -1;
-        long piercedFrontTick = -1;
-        int piercedAttackerId = -1;
+        // Transient same-tick coordination (barrier hit cue throttle).
         long lastHitCueTick = -1;
 
         public static BrunoStandBarrier Of(Unit unit) => unit?.FindAbility<BrunoStandBarrier>();
@@ -112,10 +109,9 @@ namespace Fbt.Core
             var raw = HeroData.HasAbility(Name) ? HeroData.Ability(Name) : null;
             var values = raw != null ? Kv1.Block(raw, "AbilityValues") : null;
             float F(string key, float def) => values != null ? Kv1.Float(values, key, def) : def;
-            int lvl = raw != null ? (int)Kv1.Float(raw, "CombatLevel", F("defense_level", 1f)) : 1;
             return new BrunoStandBarrier
             {
-                DefenseLevel = Math.Clamp(lvl, 1, 5),
+                DefenseLevel = 0,
                 CastTime = Math.Max(0f, F("custom_cast_time", 0f)),
                 Cooldown = Math.Max(0f, F("custom_cooldown", 0.5f)),
                 BreakCooldown = Math.Max(0.5f, F("break_cooldown", 2.5f)),
@@ -140,11 +136,17 @@ namespace Fbt.Core
         public float CurrentCharge(Unit owner) =>
             Math.Clamp(ChargeFraction, 0f, 1f) * MaxBarrier(owner);
 
-        public int EffectiveDefenseLevel(Unit caster) =>
-            Simulation.BoostDefenseLevel(caster, DefenseLevel);
+        public int EffectiveDefenseLevel(Unit caster) => 0;
 
-        public override int BaseCombatLevel => DefenseLevel;
-        public override int EffectiveCombatLevel(Unit caster) => EffectiveDefenseLevel(caster);
+        public override int BaseCombatLevel => 0;
+        public override int EffectiveCombatLevel(Unit caster) => 0;
+
+        bool ISameTickStunGuardAbility.BlocksSameTickStun(Simulation sim, Unit target, Modifier stun)
+        {
+            if (!BarrierActive || ChargeFraction <= 1e-4f || target == null) return false;
+            if (sim != null && sim.IsComboStun(stun?.Caster, stun)) return false;
+            return IsInsideFrontArc(target, stun?.Caster, sim?.activeDamageTravelDir);
+        }
         public override DamageKind DamageKind => DamageKind.None;
         public override bool AimOnHudClick => true;
         public override bool AimOnHudClickFor(Unit caster) => !BarrierActive;
@@ -268,30 +270,17 @@ namespace Fbt.Core
             caster.ClearBufferedOrders();
 
             BarrierActive = true;
-            pendingPierceEndTick = -1;
-            piercedFrontTick = -1;
-            piercedAttackerId = -1;
 
-            int defLvl = EffectiveDefenseLevel(caster);
-            if (sim.IsAuthority)
-            {
-                sim.ApplyDefense(caster, caster, defLvl, DefenseDuration, DefenseAngle, ParryKind.None, source: this);
-                if (BrunoStandBarrierModifier.Of(caster) == null)
-                    sim.ApplyModifier<BrunoStandBarrierModifier>(caster, caster, DefenseDuration);
-            }
+            if (sim.IsAuthority && BrunoStandBarrierModifier.Of(caster) == null)
+                sim.ApplyModifier<BrunoStandBarrierModifier>(caster, caster, DefenseDuration);
 
             var standCtrl = BrunoStandController.Of(caster);
             if (standCtrl != null)
             {
                 var guardPos = ComputeGuardStandPosition(sim, caster, dir);
-                var stand = standCtrl.SummonOrCommandStand(
+                standCtrl.SummonOrCommandStand(
                     sim, caster, guardPos, dir,
                     BrunoStandAction.Guard, actionDuration: 0.6f, holdDuration: 0.4f);
-                if (stand != null && sim.IsAuthority && !Simulation.IsEffectivelyStunned(stand))
-                {
-                    var standCore = BrunoStandCore.Of(stand);
-                    sim.ApplyDefense(stand, caster, defLvl, DefenseDuration, DefenseAngle, ParryKind.None, source: standCore);
-                }
             }
 
             EmitCue(sim, caster, CueBarrierRaise, caster.Position);
@@ -301,13 +290,9 @@ namespace Fbt.Core
         {
             bool wasActive = BarrierActive;
             BarrierActive = false;
-            pendingPierceEndTick = -1;
-            piercedFrontTick = -1;
-            piercedAttackerId = -1;
 
             if (owner != null)
             {
-                sim?.RemoveDefense(owner, this);
                 for (int i = owner.modifiers.Count - 1; i >= 0; i--)
                     if (owner.modifiers[i] is BrunoStandBarrierModifier)
                         owner.modifiers.RemoveAt(i);
@@ -316,12 +301,8 @@ namespace Fbt.Core
                 if (stand != null)
                 {
                     var standCore = BrunoStandCore.Of(stand);
-                    if (standCore != null)
-                    {
-                        sim?.RemoveDefense(stand, standCore);
-                        if (standCore.Action == BrunoStandAction.Guard)
-                            standCore.SetAction(BrunoStandAction.Idle, 0f, default);
-                    }
+                    if (standCore != null && standCore.Action == BrunoStandAction.Guard)
+                        standCore.SetAction(BrunoStandAction.Idle, 0f, default);
                 }
 
                 if (wasActive && sim != null)
@@ -369,10 +350,7 @@ namespace Fbt.Core
             if (!BarrierActive || owner == null || !(amount > 0f)) return 0f;
             if (isDamageOverTime) return 0f;
 
-            bool verifiedFrontal = sim != null
-                && piercedFrontTick == sim.Tick
-                && (piercedAttackerId < 0 || source == null || source.Id == piercedAttackerId);
-            if (!verifiedFrontal && !IsInsideFrontArc(owner, source, attackTravel))
+            if (!IsInsideFrontArc(owner, source, attackTravel))
                 return 0f;
 
             float max = MaxBarrier(owner);
@@ -422,73 +400,6 @@ namespace Fbt.Core
             RegenDelayRemaining = 0f;
             if (BrokenLockout && ChargeFraction >= MinActivatePercent / 100f - 1e-4f)
                 BrokenLockout = false;
-        }
-
-        /// <summary>Handles LVL &lt;= 1 blocked damage on either Bruno or Sticky Fingers: effects are ignored while the barrier takes the damage.</summary>
-        internal void HandleBlockedHit(Simulation sim, Unit owner, Unit struckUnit, float blockedDamage, Unit attacker)
-        {
-            if (sim == null || !sim.IsAuthority || owner == null || !owner.IsAlive || !BarrierActive) return;
-            if (!(blockedDamage > 0f)) return;
-
-            RegenDelayRemaining = RegenDelay;
-            SeenDamageTick = Math.Max(SeenDamageTick, sim.Tick);
-
-            var hitUnit = struckUnit ?? owner;
-            // Coordinate same-tick AoE hits against both Bruno and Sticky Fingers (blocked+blocked or mixed blocked+unblocked) via Simulation's unified 50/50 split.
-            if (sim.TrySplitSharedPairBlockedHit(owner, hitUnit, attacker, blockedDamage, out float extraDrain))
-            {
-                if (extraDrain > 1e-4f)
-                    DrainBlockedDamage(sim, owner, attacker, extraDrain, hitUnit, recordSharedPair: false);
-                return;
-            }
-
-            DrainBlockedDamage(sim, owner, attacker, blockedDamage, hitUnit, recordSharedPair: true);
-        }
-
-        void DrainBlockedDamage(Simulation sim, Unit owner, Unit attacker, float damage, Unit struckUnit, bool recordSharedPair)
-        {
-            float max = MaxBarrier(owner);
-            float cur = CurrentCharge(owner);
-            float absorbed = Math.Min(cur, damage);
-            float overflow = Math.Max(0f, damage - absorbed);
-            ChargeFraction = Math.Max(0f, (cur - absorbed) / max);
-
-            bool shattered = ChargeFraction <= 1e-4f;
-            if (shattered)
-                EndBarrier(sim, owner, broken: true);
-            else if (lastHitCueTick != sim.Tick)
-            {
-                lastHitCueTick = sim.Tick;
-                EmitCue(sim, owner, CueBarrierHit, owner.Position + BarrierFacing * (StandGuardOffset * 0.65f));
-            }
-
-            sim.RecordBlockedBarrierDamage(attacker, owner, absorbed, overflow, struckUnit, recordSharedPair);
-        }
-
-        /// <summary>
-        /// Handles LVL 2+ piercing hits against Bruno or Sticky Fingers: keeps the barrier modifier alive through
-        /// this tick's <see cref="Simulation.ApplyDamage"/> so the LVL 2+ damage hits the barrier pool first while
-        /// letting stuns/knockbacks apply normally. Piercing Sticky Fingers alone does not cancel Bruno's barrier.
-        /// </summary>
-        internal void HandleDefensePierced(Simulation sim, Unit owner, bool struckOwner)
-        {
-            if (sim == null || owner == null || !BarrierActive) return;
-            piercedFrontTick = sim.Tick;
-            piercedAttackerId = -1;
-            if (struckOwner)
-                pendingPierceEndTick = sim.Tick;
-        }
-
-        protected internal override void OnDefenseBlockedDamage(Simulation sim, Unit caster, float blockedDamage, bool parried, Unit attacker) =>
-            HandleBlockedHit(sim, caster, caster, blockedDamage, attacker);
-
-        protected internal override void OnDefensePierced(Simulation sim, Unit caster) =>
-            HandleDefensePierced(sim, caster, struckOwner: true);
-
-        protected internal override void OnDefenseEnded(Simulation sim, Unit caster)
-        {
-            if (BarrierActive)
-                EndBarrier(sim, caster, broken: false);
         }
 
         internal override void OnOwnerTookDamage(Simulation sim, Unit owner, Unit source, float dealtDamage)
@@ -546,79 +457,39 @@ namespace Fbt.Core
             Simulation.Face(caster, BarrierFacing, instant: true);
             caster.MoveTarget = null;
 
-            int defLvl = EffectiveDefenseLevel(caster);
-            if (sim.IsAuthority)
-            {
-                sim.SyncAbilityDefense(caster, this, defLvl, DefenseAngle);
-                if (BrunoStandBarrierModifier.Of(caster) == null)
-                    sim.ApplyModifier<BrunoStandBarrierModifier>(caster, caster, DefenseDuration);
-            }
+            if (sim.IsAuthority && BrunoStandBarrierModifier.Of(caster) == null)
+                sim.ApplyModifier<BrunoStandBarrierModifier>(caster, caster, DefenseDuration);
 
             if (standCtrl != null && stand != null)
             {
                 standCtrl.ActiveRemaining = Math.Max(standCtrl.ActiveRemaining, 1.0f);
                 bool standStunned = Simulation.IsEffectivelyStunned(stand);
-                if (!standStunned)
+                if (!standStunned && stand.Knockback == null)
                 {
-                    if (sim.IsAuthority)
-                    {
-                        var standCore = BrunoStandCore.Of(stand);
-                        if (standCore != null)
-                        {
-                            if (!HasStandBarrierDefense(stand, standCore))
-                                sim.ApplyDefense(stand, caster, defLvl, DefenseDuration, DefenseAngle, ParryKind.None, source: standCore);
-                            else
-                                sim.SyncAbilityDefense(stand, standCore, defLvl, DefenseAngle);
-                        }
-                    }
-
-                    if (stand.Knockback == null)
-                    {
-                        var guardPos = ComputeGuardStandPosition(sim, caster, BarrierFacing);
-                        standCtrl.Returning = false;
-                        standCtrl.AnchorPosition = guardPos;
-                        standCtrl.AnchorFacing = BarrierFacing;
-                        standCtrl.AnchorOverrideRemaining = Math.Max(standCtrl.AnchorOverrideRemaining, 0.25f);
-                        if (BrunoStandCore.Of(stand) is BrunoStandCore core)
-                            core.SetAction(BrunoStandAction.Guard, 0.35f, guardPos);
-                    }
+                    var guardPos = ComputeGuardStandPosition(sim, caster, BarrierFacing);
+                    standCtrl.Returning = false;
+                    standCtrl.AnchorPosition = guardPos;
+                    standCtrl.AnchorFacing = BarrierFacing;
+                    standCtrl.AnchorOverrideRemaining = Math.Max(standCtrl.AnchorOverrideRemaining, 0.25f);
+                    if (BrunoStandCore.Of(stand) is BrunoStandCore core)
+                        core.SetAction(BrunoStandAction.Guard, 0.35f, guardPos);
                 }
                 // If Sticky Fingers IS stunned: do NOT cancel the barrier ("не снимается оглушением стенда")!
-            }
-        }
-
-        static bool HasStandBarrierDefense(Unit stand, BrunoStandCore core)
-        {
-            int idx = stand.abilities.IndexOf(core);
-            for (int i = 0; i < stand.modifiers.Count; i++)
-                if (stand.modifiers[i] is DefenseModifier dm && !dm.Persistent && dm.SourceAbility == idx)
-                    return true;
-            return false;
-        }
-
-        internal override void FollowAfterDashes(Simulation sim, Unit owner)
-        {
-            if (BarrierActive && pendingPierceEndTick >= 0 && sim.Tick >= pendingPierceEndTick)
-            {
-                bool shattered = ChargeFraction <= 1e-4f;
-                EndBarrier(sim, owner, broken: shattered, pierced: !shattered);
             }
         }
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
         {
             if (!BarrierActive) return;
-            // If Bruno was pierced by a frontal LVL 2+ attack this tick whose stun ran before ApplyDamage,
-            // defer teardown to end-of-tick FollowAfterDashes so the piercing hit's damage still hits the barrier!
-            if (subTick && sim != null && pendingPierceEndTick == sim.Tick)
-                return;
-            EndBarrier(sim, caster, broken: false, pierced: sim != null && pendingPierceEndTick == sim.Tick);
+            EndBarrier(sim, caster, broken: false);
         }
 
         internal override void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source)
         {
             if (!BarrierActive || displaced != owner || source == this) return;
-            if (sim != null && pendingPierceEndTick == sim.Tick) return;
+            bool isCombo = (sim != null && sim.IsCurrentActionCombo) || (source != null && source.IsCombo);
+            bool isOwnSkill = source != null && owner.abilities.Contains(source);
+            if (!isCombo && !isOwnSkill) return;
             EndBarrier(sim, owner, broken: false);
         }
 
@@ -688,9 +559,6 @@ namespace Fbt.Core
             RegenDelayRemaining = regenDelay;
             BarrierFacing = face;
             SeenDamageTick = seenDmg;
-            pendingPierceEndTick = -1;
-            piercedFrontTick = -1;
-            piercedAttackerId = -1;
             lastHitCueTick = -1;
         }
 
@@ -702,9 +570,6 @@ namespace Fbt.Core
             BrokenLockout = false;
             BarrierFacing = Vector2.UnitX;
             SeenDamageTick = -1;
-            pendingPierceEndTick = -1;
-            piercedFrontTick = -1;
-            piercedAttackerId = -1;
             lastHitCueTick = -1;
         }
     }

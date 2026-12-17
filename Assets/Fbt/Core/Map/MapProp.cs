@@ -128,6 +128,17 @@ namespace Fbt.Core
         };
     }
 
+    /// <summary>Behavioral and visual flags on a live <see cref="DynamicMapProp"/>.</summary>
+    [Flags]
+    public enum DynamicPropFlags : byte
+    {
+        None = 0,
+        /// <summary>Stands vertically upright at its resting position instead of tipped sideways on the ground.</summary>
+        Upright = 1 << 0,
+        /// <summary>Uses winter snow-covered visual variants (e.g. spawned inside Master Len's snowstorm arena).</summary>
+        SnowThemed = 1 << 1,
+    }
+
     /// <summary>
     /// Live runtime state of an interactive prop that has been moved/landed, is currently in flight,
     /// or was popped airborne into a temporary shield/batting target.
@@ -141,6 +152,7 @@ namespace Fbt.Core
         public int Id;
         public MapPropKind Kind;
         public DynamicPropState State;
+        public DynamicPropFlags Flags;
         public Vector2 Position;
         public float YawRad;
         public float Radius;
@@ -152,6 +164,8 @@ namespace Fbt.Core
         public int Team = -1;
 
         public bool IsTemporary => Id >= TempIdBase;
+        public bool IsUpright => (Flags & DynamicPropFlags.Upright) != 0;
+        public bool IsSnowThemed => (Flags & DynamicPropFlags.SnowThemed) != 0;
 
         public float CurrentHeight => State == DynamicPropState.Airborne
             ? (AirDuration > 1e-4f

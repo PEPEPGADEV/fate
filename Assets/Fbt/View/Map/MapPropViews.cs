@@ -93,6 +93,7 @@ namespace Fbt.View
         {
             public int PropId;
             public MapPropKind Kind;
+            public bool SnowThemed;
             public GameObject Go;
             public MeshRenderer Renderer;
             public GameObject ShieldHaloGo;
@@ -153,8 +154,18 @@ namespace Fbt.View
             return MapWorld.ArenaZone;
         }
 
-        static bool IsInShownZone(MapWorld map, Num.Vector2 simPos, string activeZone) =>
-            string.Equals(ResolvePropZoneName(map, simPos), activeZone, StringComparison.Ordinal);
+        static bool IsInShownZone(MapWorld map, Num.Vector2 simPos, string activeZone)
+        {
+            if (!string.Equals(ResolvePropZoneName(map, simPos), activeZone, StringComparison.Ordinal))
+                return false;
+            if (map != null && string.Equals(activeZone, MapWorld.SnowZone, StringComparison.Ordinal))
+            {
+                int slot = MapNavGrid.SnowArenaSlotOf(simPos.X, simPos.Y);
+                if (slot >= 0 && slot != map.ShownSnowSlot)
+                    return false;
+            }
+            return true;
+        }
 
         Transform GetZoneRootTransform(string zoneName)
         {
@@ -530,7 +541,7 @@ namespace Fbt.View
 
                 if (!tempViews.TryGetValue(dp.Id, out var tv))
                 {
-                    var tmpl = GetProceduralTemplate(dp.Kind);
+                    var tmpl = GetProceduralTemplate(dp.Kind, dp.IsSnowThemed);
                     EnsureShieldHaloAssets();
 
                     var go = new GameObject($"TempProp_{dp.Kind}_{dp.Id}") { hideFlags = HideFlags.DontSave };
@@ -556,6 +567,7 @@ namespace Fbt.View
                     {
                         PropId = dp.Id,
                         Kind = dp.Kind,
+                        SnowThemed = dp.IsSnowThemed,
                         Go = go,
                         Renderer = mr,
                         ShieldHaloGo = haloGo,
@@ -566,9 +578,10 @@ namespace Fbt.View
                 }
 
                 tv.Seen = true;
+                bool alwaysVisibleSnowProp = dp.IsSnowThemed && dp.State == DynamicPropState.Resting;
                 bool visible = IsInShownZone(map, dp.Position, activeZone)
                     && dp.State != DynamicPropState.InFlight && dp.State != DynamicPropState.Broken
-                    && (dp.Team == ownTeam || IsPointVisible(world, dp.Position, ownTeam, ownUnit));
+                    && (alwaysVisibleSnowProp || dp.Team == ownTeam || IsPointVisible(world, dp.Position, ownTeam, ownUnit));
 
                 if (tv.Go.activeSelf != visible) tv.Go.SetActive(visible);
                 if (!visible) continue;
@@ -606,11 +619,21 @@ namespace Fbt.View
                         }
                     }
                 }
-                else // Resting permanently on the street
+                else // Resting on the street or standing upright in snowstorm arena
                 {
                     if (tv.ShieldHaloGo != null && tv.ShieldHaloGo.activeSelf) tv.ShieldHaloGo.SetActive(false);
-                    float restH = ComputeRestingHalfHeight(dp.Kind, tv.HalfHeightMeters);
-                    tv.Go.transform.SetPositionAndRotation(new Vector3(wx, gy + restH, wz), ComputeLandedRotation(dp.Kind, dp.YawRad, dp.Id));
+                    if (dp.IsUpright)
+                    {
+                        float yawDeg = -dp.YawRad * Mathf.Rad2Deg;
+                        tv.Go.transform.SetPositionAndRotation(
+                            new Vector3(wx, gy + tv.HalfHeightMeters, wz),
+                            Quaternion.Euler(0f, yawDeg, 0f));
+                    }
+                    else
+                    {
+                        float restH = ComputeRestingHalfHeight(dp.Kind, tv.HalfHeightMeters);
+                        tv.Go.transform.SetPositionAndRotation(new Vector3(wx, gy + restH, wz), ComputeLandedRotation(dp.Kind, dp.YawRad, dp.Id));
+                    }
                 }
             }
 
@@ -677,8 +700,9 @@ namespace Fbt.View
                 }
                 else
                 {
-                    kind = sim.GetMapPropKind(p.MapPropId);
-                    var tmpl = GetProceduralTemplate(kind);
+                    var flyDp = sim.FindDynamicProp(p.MapPropId);
+                    kind = flyDp != null ? flyDp.Kind : sim.GetMapPropKind(p.MapPropId);
+                    var tmpl = GetProceduralTemplate(kind, flyDp?.IsSnowThemed == true);
                     if (tmpl == null || tmpl.Mesh == null) continue;
                     flyMesh = tmpl.Mesh;
                     flyMats = tmpl.Materials;

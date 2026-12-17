@@ -198,8 +198,8 @@ namespace Fbt.View
         {
             Name = "ЛЕН",
             ShortName = "ЛЕН",
-            RoleSubtitle = "Суккуб-фамильяр · Скорость до 750, отмена подготовки и обман",
-            UpgradeSummary = "Улучшение Мастера (Грааль): бонус скорости героя от Лен растёт с +50 до +100 (предел 750); герой скрыт от вражеских Observer Ward и обзора зоны захвата, а радиус истинного зрения Sentry Ward и длительность Даста прозрения на нём снижены вдвое. Сон Лен (F) длится дольше, атака кошки переходит во второй рывок LVL 2 с 3 клонами-ловушками, а повторная F открывает «Подмену Лен» (приманка и перенос).",
+            RoleSubtitle = "Суккуб-фамильяр · Скорость до 700, отмена подготовки и обман",
+            UpgradeSummary = "Улучшение Мастера (Грааль): бонус скорости героя от Лен растёт с +25 до +50 (предел 700); герой скрыт от вражеских Observer Ward и обзора зоны захвата, а радиус истинного зрения Sentry Ward и длительность Даста прозрения на нём снижены вдвое. Сон Лен (F) длится дольше, атака кошки переходит во второй рывок LVL 2 с 3 клонами-ловушками, а повторная F открывает «Подмену Лен» (приманка и перенос).",
             AccentColor = HudTheme.Mana,
             Portrait = "Hud/len_portrait",
             Effects = MasterEffects(
@@ -512,6 +512,18 @@ namespace Fbt.View
             Portrait = "Hud/bruno_portrait",
             TopBanner = "Hud/bruno_top",
         };
+        static readonly HeroVisual TohnoShiki = new HeroVisual
+        {
+            Name = "ТОНО ШИКИ",
+            ShortName = "ШИКИ",
+            RoleSubtitle = "Мистические глаза восприятия смерти · Полигон",
+            AccentColor = new Color(0.28f, 0.44f, 0.88f, 1f),
+            Effects = new[]
+            {
+                AbilityVisual.ParryEffect,
+                AbilityVisual.StunEffect,
+            },
+        };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };
 
         public static HeroVisual For(string loadout) => loadout switch
@@ -527,6 +539,7 @@ namespace Fbt.View
             Loadouts.Ricardo => Ricardo,
             Loadouts.Bruno => Bruno,
             Loadouts.BrunoStand => BrunoStand,
+            Loadouts.TohnoShiki => TohnoShiki,
             Loadouts.Kiritsugu => Kiritsugu,
             Loadouts.Rin => Rin,
             Loadouts.Ilyasviel => Ilyasviel,

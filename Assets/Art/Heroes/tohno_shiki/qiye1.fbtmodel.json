@@ -1,0 +1,400 @@
+{
+  "primaryMeshSource": "qiye1.fbx",
+  "scale": 0.74,
+  "materials": [
+    { "from": "imported material 1", "texture": "cyt_nanaya_shiki.png", "twoSided": true }
+  ],
+  "hiddenNodes": [],
+  "clips": [
+    {
+      "name": "stand",
+      "source": "qiye1.fbx",
+      "startFrame": 10,
+      "endFrame": 70,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "attack",
+      "source": "qiye1.fbx",
+      "startFrame": 90,
+      "endFrame": 125,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "attack_1",
+      "source": "qiye1.fbx",
+      "startFrame": 140,
+      "endFrame": 175,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "walk",
+      "source": "qiye1.fbx",
+      "startFrame": 190,
+      "endFrame": 214,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "death",
+      "source": "qiye1.fbx",
+      "startFrame": 230,
+      "endFrame": 264,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_one",
+      "source": "qiye1.fbx",
+      "startFrame": 280,
+      "endFrame": 320,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_two",
+      "source": "qiye1.fbx",
+      "startFrame": 340,
+      "endFrame": 346,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_three",
+      "source": "qiye1.fbx",
+      "startFrame": 360,
+      "endFrame": 395,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_four",
+      "source": "qiye1.fbx",
+      "startFrame": 410,
+      "endFrame": 435,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_five",
+      "source": "qiye1.fbx",
+      "startFrame": 450,
+      "endFrame": 484,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_slam_one",
+      "source": "qiye1.fbx",
+      "startFrame": 500,
+      "endFrame": 510,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_slam_two",
+      "source": "qiye1.fbx",
+      "startFrame": 520,
+      "endFrame": 540,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_slam_three",
+      "source": "qiye1.fbx",
+      "startFrame": 550,
+      "endFrame": 580,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_slam_four",
+      "source": "qiye1.fbx",
+      "startFrame": 600,
+      "endFrame": 615,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_slam_five",
+      "source": "qiye1.fbx",
+      "startFrame": 630,
+      "endFrame": 651,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_slam_six",
+      "source": "qiye1.fbx",
+      "startFrame": 670,
+      "endFrame": 680,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_throw_one",
+      "source": "qiye1.fbx",
+      "startFrame": 690,
+      "endFrame": 703,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_throw_two",
+      "source": "qiye1.fbx",
+      "startFrame": 720,
+      "endFrame": 727,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_channel_one",
+      "source": "qiye1.fbx",
+      "startFrame": 740,
+      "endFrame": 750,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_throw_three",
+      "source": "qiye1.fbx",
+      "startFrame": 770,
+      "endFrame": 800,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_throw_four",
+      "source": "qiye1.fbx",
+      "startFrame": 820,
+      "endFrame": 867,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_throw_five",
+      "source": "qiye1.fbx",
+      "startFrame": 880,
+      "endFrame": 922,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_throw_six",
+      "source": "qiye1.fbx",
+      "startFrame": 940,
+      "endFrame": 945,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "stand_hit_1",
+      "source": "qiye1.fbx",
+      "startFrame": 960,
+      "endFrame": 990,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "stand_hit_2",
+      "source": "qiye1.fbx",
+      "startFrame": 1010,
+      "endFrame": 1040,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "stand_hit_3",
+      "source": "qiye1.fbx",
+      "startFrame": 1060,
+      "endFrame": 1090,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_six",
+      "source": "qiye1.fbx",
+      "startFrame": 1110,
+      "endFrame": 1125,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_channel_two",
+      "source": "qiye1.fbx",
+      "startFrame": 1140,
+      "endFrame": 1155,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_channel_three",
+      "source": "qiye1.fbx",
+      "startFrame": 1170,
+      "endFrame": 1171,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_channel_four",
+      "source": "qiye1.fbx",
+      "startFrame": 1190,
+      "endFrame": 1191,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "1",
+      "source": "qiye1.fbx",
+      "startFrame": 1210,
+      "endFrame": 1211,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "2",
+      "source": "qiye1.fbx",
+      "startFrame": 1230,
+      "endFrame": 1231,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "3",
+      "source": "qiye1.fbx",
+      "startFrame": 1250,
+      "endFrame": 1251,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "4",
+      "source": "qiye1.fbx",
+      "startFrame": 1270,
+      "endFrame": 1271,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "5",
+      "source": "qiye1.fbx",
+      "startFrame": 1290,
+      "endFrame": 1291,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "6",
+      "source": "qiye1.fbx",
+      "startFrame": 1310,
+      "endFrame": 1311,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "7",
+      "source": "qiye1.fbx",
+      "startFrame": 1330,
+      "endFrame": 1331,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "8",
+      "source": "qiye1.fbx",
+      "startFrame": 1350,
+      "endFrame": 1351,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    },
+    {
+      "name": "9",
+      "source": "qiye1.fbx",
+      "startFrame": 1370,
+      "endFrame": 1371,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": []
+    }
+  ]
+}

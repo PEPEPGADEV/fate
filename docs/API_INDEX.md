@@ -32,6 +32,7 @@ virtual bool IsPassive { get; }
 bool IsReady { get; }
 protected virtual float MinCastTime { get; }
 internal virtual bool NotifiesReactionOnComplete { get; }
+internal virtual bool PreservesAirArcOnWallHit { get; }
 internal virtual bool PreservesMoveOnCast { get; }
 virtual float RangeHint { get; }
 virtual bool RequiresUnitTarget { get; }
@@ -501,6 +502,8 @@ const string Shiro = "shiro"
 const string Squash = "squash"
 const string StrashilkaHunter = "strashilka_hunter"
 const string StrashilkaMine = "strashilka_mine"
+const string TohnoShiki = "tohno_shiki"
+const string TohnoShikiHero = "npc_dota_hero_tohno_shiki_template"
 const string Vespa = "vespa"
 const string VespaHero = "npc_dota_hero_vespa_template"
 const string WardObserver = "ward_observer"
@@ -864,7 +867,7 @@ const float MasterVisionRange = 1200f
 const int MaxEvents = 64
 const int MaxHeroGold = 10000000
 const int MaxRewindTicks = 12
-const int MaxTemporaryDynamicProps = 32
+const int MaxTemporaryDynamicProps = 96
 const float ObserverWardVisionRange = 1600f
 const int SharedDebuffTagBleed = 3
 const int SharedDebuffTagBurn = 2
@@ -930,6 +933,7 @@ internal static void StepFacingToward(Unit unit, Vector2 direction, float turnRa
 internal static bool TryDirection(Vector2 from, Vector2 to, out Vector2 direction, out double distance)
 internal static bool TryStepEllipseEntry(float hitRadius, float forwardRadius, float along, float perpSq, float stepLength, out float entry, float targetHullRadius = 24f)
 internal static bool TryValidateInterpTrailer(ArraySegment<byte> state, out int trailerOffset, out int trailerLen, out bool paused, out sbyte pauseTeam, out bool briefingPaused)
+static bool UsesInteractiveMapProps(Unit unit)
 internal static void WriteBufferedOrder(BinaryWriter w, Order o)
 internal static void WriteTargetIds(BinaryWriter w, IReadOnlyList<int> ids)
 bool AreConductivePropsElectrified { get; }
@@ -937,6 +941,7 @@ bool AreNightLightsDisabled { get; }
 IReadOnlyList<DynamicMapProp> DynamicProps { get; }
 IReadOnlyList<ElectrifiedMapProp> ElectrifiedProps { get; }
 IReadOnlyList<SimEvent> Events { get; }
+internal bool IsCurrentActionCombo { get; }
 bool IsEventBriefingPaused { get; }
 internal bool IsInRedirectedDamage { get; }
 bool IsNight { get; }
@@ -966,7 +971,7 @@ float ApplyStoredDamage(Unit source, Unit target, float amount, bool bypassInvul
 internal int BatProjectilesInArc(Unit batter, Vector2 aimDirection, float radius, float angle, int maxEnemyLevel, float minSpeed, float speedMultiplier, float minRemainingDistance, float bonusDuration, int levelBonus, int maxLevelCap, bool includeOwn, bool includeAlly, bool includeEnemy, List<Projectile> outBatted = null, bool skipUnitTargetedEnemy = false, List<int> skipProjectileIds = null)
 internal Simulation.DamageAttributionScope BeginAbilityDamageScope(Unit owner, Ability ability)
 internal Simulation.DamageAttributionScope BeginAbilityDamageScope(Unit owner, int abilityIndex)
-internal Simulation.DamageAttributionScope BeginDamageScope(int code, bool fromMaster = false)
+internal Simulation.DamageAttributionScope BeginDamageScope(int code, bool fromMaster = false, bool isCombo = false)
 bool BeginEventBriefing(RoundEventId eventId)
 DynamicMapProp BeginPropCarry(int propId, Unit owner)
 void BreakMapProp(int propId)
@@ -1057,6 +1062,7 @@ bool IsAbilityBlockedByDuelIntrusion(Unit unit, Ability ability)
 bool IsBenchedInDuel(Unit unit)
 bool IsCamouflagedFrom(Unit target, Unit viewer)
 bool IsCamouflagedFrom(Unit target, int viewerTeam)
+internal bool IsComboStun(Unit caster, Modifier stunModifier)
 internal bool IsCounterBlocked(Unit attacker, Unit target)
 bool IsDirectOnlyFrom(Unit target, int attackerTeam)
 bool IsDuelDirectBlackMarketOpen(Unit hero)
@@ -1121,6 +1127,7 @@ void ReleaseDynamicOverlay()
 void Rematch()
 void RemoveDefense(Unit target, Ability source)
 internal void RemoveHeavySlashSlows(Unit caster, int castId)
+void RemoveTemporaryPropsInSnowSlot(int slot)
 internal void RepelEnemyProjectiles(Unit caster, Vector2 center, float radius)
 void ResetFirstRoundForMatchStart()
 internal void ResetMapProps()
@@ -1148,6 +1155,7 @@ Unit Spawn(int team, Vector2 position, float maxHealth, float moveSpeed, string 
 DynamicMapProp SpawnAirborneProp(Unit owner, MapPropKind kind, Vector2 position, float yawRad, float airDuration, float peakHeight, byte shieldLevel)
 Unit SpawnMaster(Unit hero, string masterLoadout)
 internal Unit SpawnOrReuseCompanion(Unit ownerMaster, UnitKind kind, string loadout, float maxHealth, float moveSpeed)
+DynamicMapProp SpawnRestingProp(MapPropKind kind, Vector2 position, float yawRad, DynamicPropFlags flags = DynamicPropFlags.None)
 bool SpendHolyGrailShard(Unit hero, int boon)
 void StartBlackMarketAuction()
 internal void StartDash(Unit unit, Ability source, Vector2[] waypoints, float speed, DashParams p)
@@ -1949,6 +1957,7 @@ void SetControlPointModel(int index, GameObject modelPrefab, GameObject liveInst
 void SetForceModelSpace(bool value)
 void SetHueShift(float hueShift)
 void SetSequence(int index)
+void SetSuppressParticles(bool value)
 void SetTint(Color color)
 void SetUniformScale(float value)
 void Stop()

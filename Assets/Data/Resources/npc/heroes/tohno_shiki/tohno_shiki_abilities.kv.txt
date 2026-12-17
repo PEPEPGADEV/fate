@@ -1,0 +1,206 @@
+"DOTAAbilities"
+{
+	"tohno_shiki_q"
+	{
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.16"
+			"custom_cooldown"			"8.0"
+			"dash_distance"				"620"
+			"dash_speed"				"2400"
+			"dash_hit_radius"			"105"
+			"dash_hit_forward_radius"	"70"
+			"collision_radius"			"90"
+			"strike_radius"				"185"
+			"strike_angle"				"150"
+			"damage_multiplier"			"1.6"
+			"stun_duration"				"0.55"
+			"knockback_distance"		"140"
+			"knockback_duration"		"0.18"
+			"post_attack_lock"			"0.16"
+		}
+	}
+
+	"tohno_shiki_w"
+	{
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.06"
+			"custom_cooldown"			"9.0"
+			"flurry_duration"			"0.72"
+			"slash_count"				"7"
+			"first_slash_delay"			"0.02"
+			"slash_interval"			"0.10"
+			"hit_forward_offset"		"115"
+			"hit_radius"				"160"
+			"forward_step_speed"		"90"
+			"damage_per_hit_mult"		"0.38"
+			"hit_stun_duration"			"0.22"
+			"final_stun_duration"		"0.45"
+			"hit_push_distance"			"14"
+			"hit_push_duration"			"0.08"
+			"defense_angle"				"180"
+		}
+	}
+
+	"tohno_shiki_e"
+	{
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.16"
+			"custom_cooldown"			"13.0"
+			"cast_range"				"190"
+			"cast_leash_bonus"			"85"
+			"launch_damage_mult"		"1.25"
+			"launch_stun_duration"		"0.95"
+			"launch_distance"			"145"
+			"launch_duration"			"0.72"
+			"launch_height"				"185"
+			"peak_wait_duration"		"0.34"
+			"followup_max_reach"		"520"
+			"air_windup_duration"		"0.20"
+			"air_caster_offset"			"85"
+			"air_caster_height_bonus"	"45"
+			"slam_damage_mult"			"1.85"
+			"slam_stun_duration"		"0.90"
+			"slam_distance"				"105"
+			"slam_duration"				"0.12"
+			"fall_duration"				"0.24"
+			"fall_back_distance"		"80"
+		}
+	}
+
+	"tohno_shiki_r"
+	{
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.0"
+			"custom_cooldown"			"30.0"
+			"slow_radius"				"700"
+			"slow_pct"					"80"
+			"slow_duration"				"1.50"
+			"windup_duration"			"0.66"
+			"leap_distance"				"750"
+			"leap_duration"				"1.60"
+			"leap_height"				"255"
+			"hit_radius"				"200"
+			"collision_radius"			"120"
+			"through_distance"			"400"
+			"slash_count"				"17"
+			"slash_interval"			"0.02"
+			"slash_radius"				"300"
+			"damage_per_slash_mult"		"0.26"
+			"initial_stun_duration"		"1.50"
+			"slash_stun_duration"		"0.70"
+			"miss_recovery_lock"		"0.44"
+		}
+	}
+
+	"tohno_shiki_d"
+	{
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.0"
+			"custom_cooldown"			"0.5"
+		}
+	}
+
+	"nanaya_q"
+	{
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.18"
+			"custom_cooldown"			"5.0"
+			"cast_range"				"650"
+			"dash_speed_ms_mult"		"8.2"
+			"dash_min_speed"			"2200"
+			"dash_max_speed"			"3600"
+			"dash_max_distance"			"800"
+			"dash_max_duration"			"0.55"
+			"dash_hit_radius"			"100"
+			"collision_radius"			"95"
+			"damage_multiplier"			"1.50"
+			"stun_duration"				"0.85"
+			"target_push_distance"		"55"
+			"target_push_duration"		"0.08"
+			"pass_start_before_target"	"40"
+			"pass_through_distance"		"320"
+			"pass_through_duration"		"0.12"
+		}
+	}
+
+	"nanaya_w"
+	{
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.0"
+			"custom_cooldown"			"11.0"
+			"back_distance"				"520"
+			"back_speed"				"1400"
+			"throw_trigger_fraction"	"0.55"
+			"knife_level"				"1"
+			"knife_range"				"950"
+			"knife_speed"				"2000"
+			"knife_radius"				"105"
+			"knife_collision_radius"	"75"
+			"knife_back_offset"			"60"
+			"knife_stun_duration"		"1.30"
+			"teleport_behind_distance"	"135"
+			"stalk_pause_duration"		"0.34"
+			"pass_distance"				"580"
+			"pass_speed_ms_mult"		"6.5"
+			"pass_min_speed"			"1850"
+			"pass_max_speed"			"3200"
+			"pass_hit_radius"			"135"
+			"pass_collision_radius"		"95"
+			"pass_damage_mult"			"2.60"
+			"pass_stun_duration"		"1.15"
+			"post_pass_lock"			"0.12"
+		}
+	}
+
+	"nanaya_e"
+	{
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.18"
+			"custom_cooldown"			"12.0"
+			"dash_speed_ms_mult"		"8.2"
+			"dash_min_speed"			"2200"
+			"dash_max_speed"			"3500"
+			"dash_distance"				"560"
+			"dash_max_duration"			"0.50"
+			"dash_hit_radius"			"125"
+			"collision_radius"			"95"
+			"wave1_delay"				"0.04"
+			"wave1_level"				"1"
+			"wave1_forward_offset"		"95"
+			"wave1_radius"				"165"
+			"wave1_damage_mult"			"1.10"
+			"wave1_stun_duration"		"0.65"
+			"wave1_push_distance"		"150"
+			"wave1_push_duration"		"0.18"
+			"wave2_start_delay"			"0.24"
+			"wave2_duration"			"0.56"
+			"wave2_slide_distance"		"360"
+			"wave2_hit_count"			"8"
+			"wave2_first_hit_delay"		"0.02"
+			"wave2_hit_interval"		"0.07"
+			"wave2_forward_offset"		"120"
+			"wave2_radius"				"165"
+			"wave2_damage_per_hit_mult"	"0.28"
+			"wave2_hit_stun_duration"	"0.30"
+			"wave2_final_stun_duration"	"0.60"
+			"wave2_push_distance"		"42"
+			"wave2_push_duration"		"0.08"
+			"defense_angle"				"180"
+		}
+	}
+}

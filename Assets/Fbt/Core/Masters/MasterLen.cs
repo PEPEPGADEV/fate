@@ -5,14 +5,14 @@ using System.Numerics;
 namespace Fbt.Core
 {
     /// <summary>
-    /// Permanent Master Len passive on the paired Hero: raises move speed cap to 750
-    /// and grants +50 move speed (+100 with Master Upgrade).
+    /// Permanent Master Len passive on the paired Hero: raises move speed cap to 700
+    /// and grants +25 move speed (+50 with Master Upgrade).
     /// </summary>
     public sealed class LenPassiveModifier : Modifier
     {
-        public const float BaseMoveSpeedBonus = 50f;
-        public const float UpgradedMoveSpeedBonus = 100f;
-        public const float HeroMoveSpeedCap = 750f;
+        public const float BaseMoveSpeedBonus = 25f;
+        public const float UpgradedMoveSpeedBonus = 50f;
+        public const float HeroMoveSpeedCap = 700f;
 
         public bool MasterUpgraded { get; internal set; }
 
@@ -425,7 +425,7 @@ namespace Fbt.Core
             else if (Stage == LenDashStage.Linger)
             {
                 StageRemaining = Math.Max(0f, StageRemaining - masterDt);
-                if (StageRemaining <= 1e-4f && !master.IsStunned && !master.PreventsMasterReturn)
+                if (StageRemaining <= 1e-4f && master.Casting == null && !master.IsStunned && !master.PreventsMasterReturn)
                     MasterCore.ReturnToHolding(sim, master);
             }
         }

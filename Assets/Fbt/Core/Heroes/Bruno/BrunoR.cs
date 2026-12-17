@@ -171,6 +171,7 @@ namespace Fbt.Core
         public override float RangeHint => DashDistance + StandDashStartOffset;
         public override bool AimOnHudClick => true;
         internal override bool AllowsMovementDuringCast => true;
+        internal override bool PreservesAirArcOnWallHit => true;
         public override bool SuppressesDefaultCastClip(Unit caster) => caster != null && caster.MoveTarget.HasValue;
         internal override bool IgnoresStunDuringCast(Unit caster) => HasActiveCastDefense(caster);
 
@@ -469,13 +470,22 @@ namespace Fbt.Core
 
                 BrunoZipperMarkModifier.ApplyMarks(sim, owner, target, 1);
 
+                float holdDur = TotalRushDuration + 0.25f;
+                var hold = sim.ApplyModifier<BrunoRushHoldModifier>(target, owner, holdDur, isDirect: true);
+                if (hold == null)
+                {
+                    EmitCue(sim, owner, CueBarrageHit, target.Position, target.Id);
+                    Finish(sim, owner);
+                    var core = BrunoStandCore.Of(stand);
+                    if (core != null && core.Action == BrunoStandAction.RushDash)
+                        core.SetAction(BrunoStandAction.Idle, 0f, default);
+                    return;
+                }
                 sim.DisplaceUnit(target, this);
                 target.MoveTarget = null;
                 target.Knockback = null;
                 target.AttackWardId = -1;
                 target.AttackSwingRemaining = 0f;
-                float holdDur = TotalRushDuration + 0.25f;
-                sim.ApplyModifier<BrunoRushHoldModifier>(target, owner, holdDur, isDirect: true);
             }
             else
             {

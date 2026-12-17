@@ -373,7 +373,9 @@ namespace Fbt.View
                             Fraction = timeSlow.TotalDuration > 0f ? Mathf.Clamp01(timeSlow.Remaining / timeSlow.TotalDuration) : -1f,
                             Title = gVis?.Title ?? "Замедление времени",
                             Description = includeTooltipText
-                                ? $"Мир замедлен на {timeSlow.SlowPercentRounded}%. Потеря {timeSlow.Combo.HealthLossPctPerSecond:0.#}% макс. HP/с (не смертельно){(timeSlow.DisablesHealing ? ", исцеление отключено" : "")}. Попадание Q сокращает КД других умений."
+                                ? (timeSlow.DrainsHealth
+                                    ? $"Мир замедлен на {timeSlow.SlowPercentRounded}%. Потеря {timeSlow.Combo.HealthLossPctPerSecond:0.#}% макс. HP/с (не смертельно){(timeSlow.DisablesHealing ? ", исцеление отключено" : "")}. Попадание Q сокращает КД других умений."
+                                    : $"Мир замедлен на {timeSlow.SlowPercentRounded}%. Без дополнительного расхода HP от G, исцеление доступно. Попадание Q сокращает КД других умений.")
                                 : null,
                         });
                         break;
@@ -898,6 +900,24 @@ namespace Fbt.View
                             Title = "Громовой танец",
                             Description = includeTooltipText
                                 ? $"Скорость передвижения снижена на {slowPct}% ударами ближней серии T."
+                                : null,
+                        });
+                        break;
+                    }
+                    case TohnoShikiRSlowModifier tsSlow:
+                    {
+                        int slowPct = Mathf.RoundToInt(tsSlow.SlowPercent);
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "tohno-r-slow",
+                            Kind = HudBuffKind.Debuff,
+                            Glyph = "ЗАМЕДЛ",
+                            Badge = FormatMinusPct(slowPct),
+                            Remaining = tsSlow.Remaining,
+                            Fraction = tsSlow.TotalDuration > 0.001f ? Mathf.Clamp01(tsSlow.Remaining / tsSlow.TotalDuration) : -1f,
+                            Title = "Семнадцать разрезов",
+                            Description = includeTooltipText
+                                ? $"Восприятие замедлено: скорость передвижения снижена на {slowPct}%."
                                 : null,
                         });
                         break;

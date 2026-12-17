@@ -1126,7 +1126,7 @@ namespace Fbt.View
                 && !exitWindupActive && playerInput != null && playerInput.HasSurfacePreview;
             bool showHiddenPlaceForming = BrunoLoadoutView.IsHiddenPlacementVisible(this, d, sameTeam);
             bool showAirborneLock = ownHeroUnit && !hiddenInside && !exitWindupActive && bv.HasBrunoTAirborneOverlay(drawnWorld, unit);
-            bool showMineOverlay = ownHeroUnit && BrunoTalents.HasZipperMine(unit) && d.IsReady && d.Charges > 0 && d.PortalCount > 0;
+            bool showMineOverlay = ownHeroUnit && BrunoTalents.HasZipperMine(unit) && d.PortalCount > 0;
             bool allyHiddenOverlay = !ownHeroUnit && bv.HasLocalAllyHiddenInPortal(drawnWorld, unit, viewer);
             bool allyPortalHintOverlay = !ownHeroUnit && sameTeam && bv.HasLocalAllyPortalHints(this, unit, d, viewer);
 

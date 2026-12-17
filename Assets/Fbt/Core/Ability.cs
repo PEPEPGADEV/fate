@@ -210,6 +210,9 @@ namespace Fbt.Core
         /// <summary>A knockback started by this ability hit impassable terrain.</summary>
         protected internal virtual void OnKnockbackWallHit(Simulation sim, Unit caster, Unit target) { }
 
+        /// <summary>When true, a knockup (Height &gt; 0) hitting a wall clamps horizontal travel at the wall while finishing its vertical arc instead of aborting early.</summary>
+        internal virtual bool PreservesAirArcOnWallHit => false;
+
         /// <summary>When true, knockbacks started by this ability collide mid-flight with other enemy units and intact map props.</summary>
         internal virtual bool CollidesKnockbackWithUnits => false;
 

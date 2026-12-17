@@ -203,18 +203,20 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Upgraded Master Len R: Fantasy Bubble (WC3 jo_fbt A048). Castable only while Len is in cat form:
-    /// Len exits cat form at the cat's position, channels for 0.7 s, and launches an unclashable orb
-    /// through walls and enemies that places <see cref="LenSleepMarkModifier"/> on every enemy hero struck.
-    /// While any enemy hero bears the mark and <see cref="LenSnowstorm"/> is off cooldown, slot R swaps to it.
+    /// Upgraded Master Len R: Fantasy Bubble (WC3 jo_fbt A048). Castable both in cat form (exits cat
+    /// at the cat's position) and without cat form (manifests beside her Hero): channels for 0.7 s
+    /// and launches an unclashable orb through walls and enemies that places <see cref="LenSleepMarkModifier"/>
+    /// on every enemy hero struck. While any enemy hero bears the mark and <see cref="LenSnowstorm"/> is off
+    /// cooldown, slot R swaps to it.
     /// </summary>
     public sealed class LenSleepOrb : MasterCastAbility
     {
         public const string Name = "player_support_len_sleep_orb";
         public const float SpawnOffset = 50f;
+        public const float ManifestOffset = 115f;
         public const float DefaultCastTime = 0.7f;
         public const float DefaultLingerDuration = 0.5f;
-        public const float DefaultCooldown = 120f;
+        public const float DefaultCooldown = 70f;
         public const float DefaultProjectileSpeed = 1950f;
         public const float DefaultProjectileRange = 1700f;
         public const float DefaultProjectileRadius = 160f;
@@ -293,23 +295,37 @@ namespace Fbt.Core
             return null;
         }
 
-        protected override bool ExtraCanCast(Simulation sim, Unit caster, Unit hero) =>
-            caster.MasterUpgraded
-            && caster.MasterState == MasterState.Active
-            && caster.MasterIsLenCat
-            && (LenCatDash.Of(caster)?.Stage ?? LenDashStage.None) == LenDashStage.None
-            && !(Storm != null && Storm.StormActive);
+        protected override bool ExtraCanCast(Simulation sim, Unit caster, Unit hero)
+        {
+            if (!caster.MasterUpgraded) return false;
+            if (caster.MasterState != MasterState.Parked && caster.MasterState != MasterState.Active) return false;
+            var dashStage = LenCatDash.Of(caster)?.Stage ?? LenDashStage.None;
+            if (dashStage != LenDashStage.None && dashStage != LenDashStage.Linger) return false;
+            return !(Storm != null && Storm.StormActive);
+        }
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
             base.OnCastStart(sim, caster);
-            AimDirection = MasterCore.SafeDirection(caster.Position, caster.CastTarget.Point, MasterCore.SafeForward(caster));
+            var hero = sim.GetMasterTargetHero(caster);
+            if (caster.MasterState == MasterState.Parked)
+            {
+                var originPos = hero != null ? hero.Position : caster.Position;
+                var fallbackFwd = hero != null ? MasterCore.SafeForward(hero) : MasterCore.SafeForward(caster);
+                AimDirection = MasterCore.SafeDirection(originPos, caster.CastTarget.Point, fallbackFwd);
+                var spawnPos = originPos + AimDirection * ManifestOffset;
+                MasterCore.Manifest(sim, caster, CastTimeFor(caster) + LingerDuration, spawnPos);
+            }
+            else
+            {
+                AimDirection = MasterCore.SafeDirection(caster.Position, caster.CastTarget.Point, MasterCore.SafeForward(caster));
+                MasterCoreAbility.Of(caster)?.SetReturnTimer(CastTimeFor(caster) + LingerDuration);
+            }
             caster.MasterIsLenCat = false;
             caster.modifiers.RemoveAll(m => m is InvisibleModifier);
             caster.MoveTarget = null;
             Simulation.Face(caster, AimDirection, instant: true);
             caster.MasterCastFacingLocked = true;
-            MasterCoreAbility.Of(caster)?.SetReturnTimer(CastTimeFor(caster) + LingerDuration);
             sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, caster.abilities.IndexOf(this),
                 position: caster.Position, secondaryId: CueCastStart);
         }
@@ -861,6 +877,10 @@ namespace Fbt.Core
             TransferDuelist(sim, hero, heroDest, duelDir);
             TransferDuelist(sim, enemy, enemyDest, -duelDir);
 
+            sim.RemoveTemporaryPropsInSnowSlot(slot);
+            if (Simulation.UsesInteractiveMapProps(hero))
+                SpawnSnowArenaProps(sim, arenaCenter, duelDir, slot);
+
             SyncEnemyDebuff(sim, caster, enemy);
 
             int orbIdx = Orb != null ? caster.abilities.IndexOf(Orb) : caster.abilities.IndexOf(this);
@@ -927,7 +947,11 @@ namespace Fbt.Core
                     MasterCore.ReturnToHolding(sim, owner);
             }
 
-            if (prevStage != LenSnowstormStage.Active || !teleportBack || sim == null) return;
+            if (prevStage != LenSnowstormStage.Active || sim == null) return;
+
+            sim.RemoveTemporaryPropsInSnowSlot(prevSlot);
+
+            if (!teleportBack) return;
 
             ReturnActiveMasterFromSnow(sim, hero, prevSlot);
             ReturnActiveMasterFromSnow(sim, enemy, prevSlot);
@@ -1070,6 +1094,55 @@ namespace Fbt.Core
             return slot > 0 && slot < MapNavGrid.MaxSnowArenaSlots
                 ? new Vector2(baseCenter.X - slot * MapNavGrid.SnowArenaSlotSpacing, baseCenter.Y)
                 : baseCenter;
+        }
+
+        static readonly (MapPropKind kind, float fwdOffset, float rightOffset, float yawOffsetDeg)[] SnowArenaPropLayout =
+        {
+            // 4 tall conductive frosted lamp pillars (W grapple anchors + Hei electrification + Metal Bat prop-slam/batting)
+            (MapPropKind.StreetLamp,    0f,  540f,   0f),
+            (MapPropKind.StreetLamp,    0f, -540f, 180f),
+            (MapPropKind.StreetLamp,  920f,    0f, 180f),
+            (MapPropKind.StreetLamp, -920f,    0f,   0f),
+            // 4 tall snow-laden winter pines (highest W grapple anchors + heavy Metal Bat batting & prop-slam)
+            (MapPropKind.Tree,        680f,  720f,  25f),
+            (MapPropKind.Tree,        680f, -720f, 115f),
+            (MapPropKind.Tree,       -680f,  720f, 205f),
+            (MapPropKind.Tree,       -680f, -720f, 295f),
+            // 2 snow-dusted benches (heavy pullable for Hei Q + Metal Bat prop-slam/batting)
+            (MapPropKind.Bench,       300f,  360f,  90f),
+            (MapPropKind.Bench,      -300f, -360f, 270f),
+            // 2 frosted crates (pullable + fast Metal Bat batting)
+            (MapPropKind.Crate,      -300f,  360f,  35f),
+            (MapPropKind.Crate,       300f, -360f, 215f),
+            // 2 frosted hydrants (conductive + pullable + fast Metal Bat batting)
+            (MapPropKind.Hydrant,    -760f,  320f,  45f),
+            (MapPropKind.Hydrant,     760f, -320f, 225f),
+        };
+
+        static void SpawnSnowArenaProps(Simulation sim, Vector2 arenaCenter, Vector2 duelDir, int slot)
+        {
+            var fwd = duelDir.LengthSquared() > 1e-4f ? Vector2.Normalize(duelDir) : Vector2.UnitX;
+            var right = new Vector2(-fwd.Y, fwd.X);
+            float baseYaw = MathF.Atan2(fwd.Y, fwd.X);
+            const DynamicPropFlags snowFlags = DynamicPropFlags.Upright | DynamicPropFlags.SnowThemed;
+
+            for (int i = 0; i < SnowArenaPropLayout.Length; i++)
+            {
+                var spec = SnowArenaPropLayout[i];
+                var desired = arenaCenter + fwd * spec.fwdOffset + right * spec.rightOffset;
+                if (sim.Nav != null && sim.Nav.IsLoaded)
+                {
+                    if (MapNavGrid.SnowArenaSlotOf(desired.X, desired.Y) != slot
+                        || !sim.Nav.IsTraversableInZone(desired.X, desired.Y, MapNavGrid.ZoneSnow))
+                    {
+                        var nearest = sim.Nav.NearestFree(desired, MapNavGrid.ZoneSnow);
+                        if (MapNavGrid.SnowArenaSlotOf(nearest.X, nearest.Y) == slot)
+                            desired = nearest;
+                    }
+                }
+                float yaw = baseYaw + spec.yawOffsetDeg * (MathF.PI / 180f);
+                sim.SpawnRestingProp(spec.kind, desired, yaw, snowFlags);
+            }
         }
 
         static Vector2 FindSnowSpace(Simulation sim, Unit unit, Vector2 desired, int slot)

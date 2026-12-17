@@ -957,6 +957,25 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     touchdown after a brief `0.14` s mid-air charged-palm windup (`HeiW.AirTDropWindupRemaining`), `HeiTAirDrop` drives
     a serialized expanding electric wave (`HeiTAirDrop.WaveActive`, `1850` u/s up to `2000` u) that progressively
     electrifies props and shocks swept enemies 3× (`HeiTAirDrop.CueWaveShock` / `HeiTAirDrop.CueWaveProp`).
+- 2026-12-17 — Tohno Shiki stance-swap kit (`TohnoShikiD`, `TohnoShikiQ`/`TohnoShikiW`/`TohnoShikiE`/`TohnoShikiR`,
+  `NanayaQ`/`NanayaW`/`NanayaE`, `TohnoShikiLoadoutView`, `AbilityVisuals.TohnoShiki.cs`):
+  - **Active stance swap on existing slot pipeline**: `TohnoShikiD` (`Ability.IsInstantToggle`,
+    `Ability.BypassesOrderBuffer`, `Ability.CanUseWhileStunned`) swaps Q/W/E via `Ability.OverrideSlotForm`
+    (matching `Ability.CastFrom` on `NanayaQ`/`NanayaW`/`NanayaE`) and hides R via `Ability.HidesOtherSlots`
+    (paired with `TohnoShikiR.CanCast` checking `!TohnoShikiD.IsNanayaStance(caster)`), so all 8 abilities stay in
+    `Unit.Abilities` with independent cooldowns, automatic HUD alt-pip swap, and zero shared-HUD hero checks.
+  - **`TohnoShikiR` (17·Split) & Nanaya dash pacing**: adapted WC3's `448`-MS scale (`4500–6700` u/s) down to
+    `fbt_unity`'s `340`-MS arena pacing (`2150–3230` u/s dashes, `520–650` u ranges, `TohnoShikiR` `0.48` s leap over
+    `750` u with `Ability.IsDirectOnlyActive` and custom LVL 2 dash-clash check inside the `1.35` s `−80%`
+    `TohnoShikiRSlowModifier` window).
+  - **`toono_shiki2` animation sync & stance presentation**: added a neutral `UnitViews.IUnitLoadoutView.StepHeroView`
+    hook so `TohnoShikiLoadoutView` drives multi-phase dash/flurry/air animations, pooled afterimages, and live
+    `NanayaW` flying knives without fighting `UnitViews`'s generic `AbilityVisual.DashClip`/`DashEnd` overwrites; replaced the broken
+    non-uniform-scaled `3` clip with `walk` sprint + `spell_four` pivot cut on `TohnoShikiQ`, `spell_channel_one`
+    launch + `spell_channel_four` mid-air somersault slam (`230` u launch height) on `TohnoShikiE`, `spell_four` +
+    `spell_two` on Nanaya skills, authentic WC3 MDX/audio (e_basicstrike_blue, shikindg/shikindg2, re1/re2/re211,
+    Mystic Eye iris, shiki knive, `Assets/Art/Audio/Resources/Audio/TohnoShiki/`), and glasses-off
+    `stand_alternate`/`walk_alternate` for Nanaya stance instead of a tinted body aura.
 
 ## Networking
 

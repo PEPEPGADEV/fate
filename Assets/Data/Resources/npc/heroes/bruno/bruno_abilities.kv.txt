@@ -85,7 +85,6 @@
 	}
 	"bruno_stand_barrier"
 	{
-		"CombatLevel"		"1"
 		"AbilityValues"
 		{
 			"custom_cast_time"		"0.0"
@@ -111,7 +110,7 @@
 			"link_max_range"		"2000"
 			"click_radius"		"135"
 			"enter_range"		"115"
-			"enter_duration"		"0.52"
+			"enter_duration"		"0.36"
 			"hide_duration"		"3.0"
 			"min_hide_duration"		"0.20"
 			"exit_duration"		"0.46"
@@ -119,7 +118,7 @@
 			"uppercut_combat_level"		"1"
 			"uppercut_windup"		"0.28"
 			"uppercut_exit_duration"		"0.72"
-			"uppercut_radius"		"185"
+			"uppercut_radius"		"260"
 			"uppercut_max_aim_offset"		"180"
 			"uppercut_damage_multiplier"		"1.90"
 			"uppercut_knockup_height"		"320"
@@ -128,7 +127,7 @@
 			"uppercut_stun_duration"		"1.15"
 			"grab_combat_level"		"1"
 			"grab_windup"		"0.24"
-			"grab_radius"		"175"
+			"grab_radius"		"250"
 			"grab_max_aim_offset"		"200"
 			"grab_pull_duration"		"0.36"
 			"grab_transit_duration"		"0.22"
@@ -204,7 +203,7 @@
 		"CombatLevel"		"2"
 		"AbilityValues"
 		{
-			"custom_cast_time"		"0.08"
+			"custom_cast_time"		"0"
 			"custom_cooldown"		"3.0"
 			"cast_radius"		"550"
 			"slam_windup"		"0.16"
@@ -219,7 +218,7 @@
 		"CombatLevel"		"3"
 		"AbilityValues"
 		{
-			"custom_cast_time"		"0.12"
+			"custom_cast_time"		"0"
 			"custom_cooldown"		"14.0"
 			"cast_radius"		"600"
 			"dive_duration"		"0.42"

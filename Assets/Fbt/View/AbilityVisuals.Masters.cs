@@ -566,10 +566,11 @@ namespace Fbt.View
                 if (active is LenSleepOrb o)
                 {
                     if (o.Storm != null && o.Storm.StormActive) return "БУРЯ АКТИВНА";
-                    if ((LenCatDash.Of(caster)?.Stage ?? LenDashStage.None) != LenDashStage.None)
+                    var dashStage = LenCatDash.Of(caster)?.Stage ?? LenDashStage.None;
+                    if (dashStage != LenDashStage.None && dashStage != LenDashStage.Linger)
                         return "МАСТЕР ЗАНЯТ";
-                    if (caster == null || caster.MasterState != MasterState.Active || !caster.MasterIsLenCat)
-                        return "ТОЛЬКО В КОШКЕ";
+                    if (caster != null && caster.MasterState == MasterState.LenLastStand)
+                        return "МАСТЕР ЗАНЯТ";
                 }
                 return null;
             },
@@ -580,8 +581,8 @@ namespace Fbt.View
         {
             if (!(a is LenSleepOrb o)) return null;
             var b = DescriptionBlocks.Create()
-                .Summary("Доступно только пока Лен находится в форме кошки. Выходит из кошки на её месте и после подготовки выпускает сквозь стены и врагов неблокируемый снаряд, накладывающий метку сна на всех задетых вражеских героев.")
-                .Stat("Подготовка", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(o.CastTime, "0.#"))} {DescriptionBlocks.Muted("(снимает форму кошки и невидимость)")}")
+                .Summary("Применяется как из формы кошки (на её месте), так и без кошки (Лен проявляется рядом с героем). После подготовки выпускает сквозь стены и врагов неблокируемый снаряд, накладывающий метку сна на всех задетых вражеских героев.")
+                .Stat("Подготовка", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(o.CastTime, "0.#"))} {DescriptionBlocks.Muted("(при применении из кошки снимает её форму и невидимость)")}")
                 .Stat("Снаряд", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(o.ProjectileRange, "0"))} {DescriptionBlocks.Muted("· ширина")} {DescriptionBlocks.Val(DescriptionBlocks.Num(o.ProjectileRadius * 2f, "0"))} {DescriptionBlocks.Muted("· скорость")} {DescriptionBlocks.Val(DescriptionBlocks.Num(o.ProjectileSpeed, "0"))}")
                 .Stat("Свойства", "проходит сквозь стены и врагов, не сталкивается с атаками, не блокируется и не отражается")
                 .Stat("Пелена сна", $"на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(o.HeroVisionReductionDuration, "0.#"))} снижает дальность обнаружения вашего героя для цели на {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(o.HeroVisionReductionPct, "0")}%")} {DescriptionBlocks.Muted("(игнорирует общий обзор союзников, вардов, базы и зоны — остальную карту враг видит обычно)")}")
@@ -593,7 +594,7 @@ namespace Fbt.View
                     ? $" Отдельная перезарядка: {DescriptionBlocks.Ctrl($"осталось {DescriptionBlocks.Sec(s.CooldownRemaining, "0")} из {DescriptionBlocks.Sec(s.Cooldown, "0")}")}."
                     : $" Отдельная перезарядка: {DescriptionBlocks.Val(DescriptionBlocks.Sec(s.Cooldown, "0"))}.";
                 b.Recast("R → R · СНЕЖНАЯ БУРЯ",
-                    $"Выбирает помеченного врага в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(s.CastRange, "0"))} от вашего героя и переносит обоих в изолированную заснеженную бурю на {DescriptionBlocks.Guard(DescriptionBlocks.Sec(s.StormDuration, "0"))}: враг замедлен на {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(s.MoveSlowPct, "0")}%")}, его личный обзор ограничен до {DescriptionBlocks.Ctrl(DescriptionBlocks.Num(s.EnemyVisionCap, "0"))}, а перезарядка F Лен сбрасывается при входе на арену.{cdNote}",
+                    $"Выбирает помеченного врага в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(s.CastRange, "0"))} от вашего героя и переносит обоих в изолированную заснеженную бурю на {DescriptionBlocks.Guard(DescriptionBlocks.Sec(s.StormDuration, "0"))}: враг замедлен на {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(s.MoveSlowPct, "0")}%")}, его личный обзор ограничен до {DescriptionBlocks.Ctrl(DescriptionBlocks.Num(s.EnemyVisionCap, "0"))}, а перезарядка F Лен сбрасывается при входе на арену. Если ваш герой взаимодействует с объектами карты, на арене появляются снежные столбы, ели и другие объекты окружения.{cdNote}",
                     "Hud/len_r2");
             }
             return b.ToString();
@@ -634,6 +635,7 @@ namespace Fbt.View
                 .Stat("Замедление врага", DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(s.MoveSlowPct, "0")}% к скорости передвижения"))
                 .Stat("Срез обзора врага", $"{DescriptionBlocks.Ctrl(DescriptionBlocks.Num(s.EnemyVisionCap, "0"))} {DescriptionBlocks.Muted("(только личный обзор — без союзников, вардов, базы и зоны)")}")
                 .Stat("Вход на арену", DescriptionBlocks.Guard("сбрасывает перезарядку F Лен"))
+                .Stat("Объекты арены", "если герой Лен взаимодействует с объектами карты, на арене появляются заснеженные фонарные столбы, ели, скамейки, ящики и гидранты")
                 .Note("Поглощает все активные метки сна. Недоступно, пока герой или цель неуязвимы в комбо.")
                 .ToString();
         }

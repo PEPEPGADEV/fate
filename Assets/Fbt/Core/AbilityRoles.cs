@@ -118,6 +118,11 @@ namespace Fbt.Core
         bool BlocksSameTickStun(Simulation sim, Unit target, Modifier stun);
     }
 
+    internal interface INonComboKnockbackGuardAbility
+    {
+        bool BlocksNonComboKnockback(Simulation sim, Unit owner, Unit target);
+    }
+
     /// <summary>Role interface for abilities that support a right-click HUD toggle (e.g. cursor-aim mode).</summary>
     public interface IRightClickToggleAbility
     {

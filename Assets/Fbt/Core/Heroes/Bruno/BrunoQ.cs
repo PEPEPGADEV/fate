@@ -148,6 +148,7 @@ namespace Fbt.Core
         public override float RangeHintFor(Unit caster) => EffectiveCastRange(caster);
         public override bool AimOnHudClick => true;
         internal override bool AllowsMovementDuringCast => true;
+        internal override bool PreservesAirArcOnWallHit => true;
         public override bool SuppressesDefaultCastClip(Unit caster) => caster != null && caster.MoveTarget.HasValue;
 
         public bool VectorPreviewStartsAtHit => true;
@@ -274,13 +275,8 @@ namespace Fbt.Core
 
             var dir = ComputePortalFireDirection(entryPortal, exitPortal, aimPoint, bounceAngle);
             firstHit = exitPortal.SurfacePosition;
-            hitNormal = exitPortal.IsWall ? Simulation.SafeForwardOr(exitPortal.Normal, dir) : dir;
-            var rawEnd = exitPortal.Position + dir * EffectiveCastRange(caster);
-            if (sim != null && sim.Nav != null && sim.Nav.IsLoaded
-                && !sim.Nav.TraceDashSegment(exitPortal.Position, rawEnd, out var clampedEnd))
-                secondEnd = clampedEnd;
-            else
-                secondEnd = rawEnd;
+            hitNormal = dir;
+            secondEnd = exitPortal.Position + dir * EffectiveCastRange(caster);
             return true;
         }
 
@@ -463,7 +459,7 @@ namespace Fbt.Core
 
             int lvl = Simulation.BoostCombatLevel(caster, CombatLevel);
             var pp = ProjectileParams.Linear(radius: ProjectileRadius, level: lvl, destroyOnHit: true, dieWithSource: true);
-            pp.StopOnTerrain = true;
+            pp.StopOnTerrain = false;
             pp.StopOnProps = false;
             float maxDur = castRange / Math.Max(200f, projSpeed) + 0.25f;
             var proj = sim.LaunchProjectile(caster, this, dir, projSpeed, castRange, maxDur, pp, origin: launchOrigin);
@@ -524,13 +520,18 @@ namespace Fbt.Core
 
             if (sim.IsAuthority)
             {
+                float holdDur = MaxPullDurationSafety + (ViaPortal ? PortalPullTransitDuration : 0f) + 0.30f;
+                var hold = sim.ApplyModifier<BrunoZipperHookModifier>(target, source, holdDur);
+                if (hold == null)
+                {
+                    BeginRetract(sim, source, target.Position);
+                    return;
+                }
                 sim.DisplaceUnit(target, this);
                 target.MoveTarget = null;
                 target.Knockback = null;
                 target.AttackWardId = -1;
                 target.AttackSwingRemaining = 0f;
-                float holdDur = MaxPullDurationSafety + (ViaPortal ? PortalPullTransitDuration : 0f) + 0.30f;
-                sim.ApplyModifier<BrunoZipperHookModifier>(target, source, holdDur);
             }
 
             Phase = BrunoQPhase.Pulling;

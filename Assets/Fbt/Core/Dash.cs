@@ -186,8 +186,8 @@ namespace Fbt.Core
             SuppressImpactCallback = suppressImpactCallback;
         }
 
-        public Vector2 Start { get; }
-        public Vector2 End { get; }
+        public Vector2 Start { get; internal set; }
+        public Vector2 End { get; internal set; }
         public float Duration { get; }
         public int ClockOwnerId { get; }
         public float Elapsed { get; internal set; }

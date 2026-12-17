@@ -89,7 +89,7 @@
 		{
 			"custom_cast_time"                          "0.7"
 			"linger_duration"                           "0.5"
-			"custom_cooldown"                           "120"
+			"custom_cooldown"                           "70"
 			"projectile_speed"                          "1950"
 			"projectile_range"                          "1700"
 			"projectile_radius"                         "160"

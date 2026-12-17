@@ -183,6 +183,12 @@ namespace Fbt.View
                     from3DMesh = true;
                     return true;
                 }
+                if (TryResolveDynamicPropAnchor(world, caster, ray, maxRangeMeters, useSnap,
+                    out anchorXY, out anchorZ, out worldHit, out worldNormal))
+                {
+                    from3DMesh = true;
+                    return true;
+                }
             }
 
             if (grapple.CanGrappleUnits(caster)
@@ -205,6 +211,108 @@ namespace Fbt.View
                 return true;
             }
             return false;
+        }
+
+        static bool TryResolveDynamicPropAnchor(
+            Simulation world,
+            Unit caster,
+            Ray ray,
+            float maxRangeMeters,
+            bool useSnap,
+            out System.Numerics.Vector2 anchorXY,
+            out float anchorZ,
+            out Vector3 worldHit,
+            out Vector3 worldNormal)
+        {
+            anchorXY = default;
+            anchorZ = 0f;
+            worldHit = default;
+            worldNormal = Vector3.up;
+            var dynProps = world?.DynamicProps;
+            if (dynProps == null || dynProps.Count == 0 || caster == null) return false;
+
+            float s = WorldScale.MetersPerUnit;
+            float maxRangeUnits = maxRangeMeters / s + 65f;
+            const float minRangeUnits = 70f;
+            var nav = world.Nav;
+            bool hasNav = nav != null && nav.IsLoaded;
+            byte casterZone = hasNav ? nav.ZoneId(caster.Position.X, caster.Position.Y) : MapNavGrid.ZoneOutside;
+            int casterSnowSlot = casterZone == MapNavGrid.ZoneSnow
+                ? MapNavGrid.SnowArenaSlotOf(caster.Position.X, caster.Position.Y)
+                : -1;
+
+            Vector3 r0 = ray.origin;
+            Vector3 rd = ray.direction.normalized;
+            float bestPerp = float.PositiveInfinity;
+            float bestTopY = float.NegativeInfinity;
+            bool found = false;
+
+            for (int i = 0; i < dynProps.Count; i++)
+            {
+                var dp = dynProps[i];
+                if (dp.State != DynamicPropState.Resting && dp.State != DynamicPropState.Airborne) continue;
+                if (hasNav && casterZone != MapNavGrid.ZoneOutside)
+                {
+                    byte pz = nav.ZoneId(dp.Position.X, dp.Position.Y);
+                    if (pz != MapNavGrid.ZoneOutside && pz != casterZone) continue;
+                    if (casterSnowSlot >= 0 && MapNavGrid.SnowArenaSlotOf(dp.Position.X, dp.Position.Y) != casterSnowSlot) continue;
+                }
+
+                float dCaster = System.Numerics.Vector2.Distance(caster.Position, dp.Position);
+                if (dCaster < minRangeUnits || dCaster > maxRangeUnits) continue;
+
+                float wx = dp.Position.X * s;
+                float wz = dp.Position.Y * s;
+                float gy = WorldScale.GroundY(wx, wz);
+                float baseY = gy + dp.CurrentHeight * s;
+                float hUnits = hasNav && dp.Id >= 0 && dp.Id < nav.PropCount
+                    ? nav.Props[dp.Id].Height
+                    : MapPropDef.DefaultHeight(dp.Kind);
+                float topY = baseY + Mathf.Max(0.45f, hUnits * s);
+
+                // Closest distance between camera ray and the prop's vertical 3D silhouette segment [baseY..topY].
+                Vector3 a = new Vector3(wx, baseY, wz);
+                Vector3 ab = new Vector3(0f, topY - baseY, 0f);
+                float abLenSq = ab.y * ab.y;
+                float dDotAb = rd.y * ab.y;
+                float denom = abLenSq - dDotAb * dDotAb;
+                Vector3 w0 = r0 - a;
+                float tRay, tSeg;
+                if (denom > 1e-5f)
+                {
+                    float b = Vector3.Dot(rd, w0);
+                    float c = ab.y * w0.y;
+                    tSeg = Mathf.Clamp((c - b * dDotAb) / denom, 0f, 1f);
+                    tRay = Mathf.Max(0f, tSeg * dDotAb - b);
+                }
+                else
+                {
+                    tSeg = 0.5f;
+                    tRay = Mathf.Max(0f, Vector3.Dot(a + ab * 0.5f - r0, rd));
+                }
+                if (tRay <= 0.1f) continue;
+
+                Vector3 closestRay = r0 + rd * tRay;
+                Vector3 closestSeg = new Vector3(wx, baseY + tSeg * ab.y, wz);
+                float perp = (closestRay - closestSeg).magnitude;
+
+                float silhouetteR = Mathf.Max(0.55f, dp.Radius * s * 1.15f);
+                if (dp.Kind == MapPropKind.Tree && dp.IsUpright) silhouetteR += 0.55f;
+                float tol = silhouetteR + (useSnap ? 0.85f : 0.40f);
+                if (perp > tol) continue;
+
+                if (!found || topY > bestTopY + 0.35f || (Mathf.Abs(topY - bestTopY) <= 0.35f && perp < bestPerp))
+                {
+                    found = true;
+                    bestPerp = perp;
+                    bestTopY = topY;
+                    anchorXY = dp.Position;
+                    anchorZ = topY / s;
+                    worldHit = new Vector3(wx, topY, wz);
+                    worldNormal = Vector3.up;
+                }
+            }
+            return found;
         }
 
         bool TryCastGrappleAbility(

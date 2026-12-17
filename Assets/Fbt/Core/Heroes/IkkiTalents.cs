@@ -48,9 +48,9 @@ namespace Fbt.Core
         public const float FirstLevelEyeTCooldownReduction = 8f;
 
         public const float BurningShuraHpBurnPctPerStack = 0.001f;
-        public const float BurningShuraLostHealthDamagePct = 10f;
+        public const float BurningShuraLostHealthDamagePct = 5f;
         public const float BurningShuraMoveSpeedPenalty = 75f;
-        public const float BurningShuraStatsGainPerStack = 0.5f;
+        public const float BurningShuraStatsGainPerStack = 0.25f;
         public const float BurningShuraMoveSpeedGainPerStack = 3f;
         public const float BurningShuraDashSpeedPctPerStack = 0.2f;
         public const float BurningShuraCastBonusStep = 0.05f;
@@ -82,7 +82,7 @@ namespace Fbt.Core
         public const int BookMastery = 11;
 
         // Red talents (12..13, mutually exclusive)
-        /// <summary>Burning Shura («Пылающая Шура»): must be cast manually, lasts permanently once activated (not consumed by F-F/G, undispellable); starts at 550 base Shura MS (-75 vs normal Shura), every 1 s stacks lethal HP burn (+0.1% MaxHP/s per stack, can kill Ikki) while empowering Ikki (+0.5 all stats, +3 move speed, +0.2% dash speed/s, and -0.05 s cast time per 10 s on non-combo non-instant skills); while active, all Ikki skills deal +10% of Ikki's missing HP as bonus damage and G allows healing.</summary>
+        /// <summary>Burning Shura («Пылающая Шура»): must be cast manually, lasts permanently once activated (not consumed by F-F/G, undispellable); starts at 550 base Shura MS (-75 vs normal Shura), every 1 s stacks lethal HP burn (+0.1% MaxHP/s per stack, can kill Ikki) while empowering Ikki (+0.25 all stats, +3 move speed, +0.2% dash speed/s, and -0.05 s cast time per 10 s on non-combo non-instant skills); while active, all Ikki skills deal +5% of Ikki's missing HP as bonus damage and G allows healing with no extra G HP drain.</summary>
         public const int EternalShura = 12;
         /// <summary>Cursed Shura («Итто Расэцу»): must be cast manually (no round-start auto-cast), lasts permanently once activated (not consumed by F-F/G, undispellable); adds +30 all stats, +75 move speed (700), -0.1 s cast times while active, and raises G slow cap to 65% (no extra +1 LVL, no HP drain), applying undispellable -1 all stats, -3 move speed &amp; -0.2% dash speed/s (+0.05 s cast time per 10 s).</summary>
         public const int CursedShura = 13;

@@ -24,6 +24,8 @@ namespace Fbt.Core
 
         internal int activeDamageAbilityCode = int.MinValue;
         internal bool activeDamageFromMaster;
+        internal bool activeDamageIsCombo;
+        internal bool IsCurrentActionCombo => activeDamageIsCombo;
         internal DamageSourceKind activeDamageSource;
         internal bool activeDamageIsProjectile;
         internal Vector2? activeDamageTravelDir;
@@ -34,32 +36,47 @@ namespace Fbt.Core
             readonly Simulation sim;
             readonly int prevCode;
             readonly bool prevMaster;
+            readonly bool prevCombo;
 
-            internal DamageAttributionScope(Simulation sim, int code, bool fromMaster)
+            internal DamageAttributionScope(Simulation sim, int code, bool fromMaster, bool isCombo)
             {
                 this.sim = sim;
                 prevCode = sim.activeDamageAbilityCode;
                 prevMaster = sim.activeDamageFromMaster;
+                prevCombo = sim.activeDamageIsCombo;
                 sim.activeDamageAbilityCode = code;
                 sim.activeDamageFromMaster = fromMaster;
+                sim.activeDamageIsCombo = isCombo;
             }
 
             public void Dispose()
             {
                 sim.activeDamageAbilityCode = prevCode;
                 sim.activeDamageFromMaster = prevMaster;
+                sim.activeDamageIsCombo = prevCombo;
             }
         }
 
         internal DamageAttributionScope BeginAbilityDamageScope(Unit owner, int abilityIndex) =>
-            new DamageAttributionScope(this, abilityIndex, owner != null && owner.Kind == UnitKind.Master);
+            new DamageAttributionScope(this, abilityIndex, owner != null && owner.Kind == UnitKind.Master,
+                owner != null && abilityIndex >= 0 && abilityIndex < owner.abilities.Count && owner.abilities[abilityIndex].IsCombo);
 
         internal DamageAttributionScope BeginAbilityDamageScope(Unit owner, Ability ability) =>
             new DamageAttributionScope(this, owner != null && ability != null ? owner.abilities.IndexOf(ability) : int.MinValue,
-                owner != null && owner.Kind == UnitKind.Master);
+                owner != null && owner.Kind == UnitKind.Master,
+                ability != null && ability.IsCombo);
 
-        internal DamageAttributionScope BeginDamageScope(int code, bool fromMaster = false) =>
-            new DamageAttributionScope(this, code, fromMaster);
+        internal DamageAttributionScope BeginDamageScope(int code, bool fromMaster = false, bool isCombo = false) =>
+            new DamageAttributionScope(this, code, fromMaster, isCombo);
+
+        internal bool IsComboStun(Unit caster, Modifier stunModifier)
+        {
+            if (activeDamageIsCombo) return true;
+            if (caster != null && activeDamageAbilityCode >= 0 && activeDamageAbilityCode < caster.abilities.Count
+                && caster.abilities[activeDamageAbilityCode].IsCombo)
+                return true;
+            return false;
+        }
 
         void RecordHeroKillStats(Unit victim, Unit killer)
         {
@@ -213,7 +230,13 @@ namespace Fbt.Core
             {
                 var owner = units[i];
                 for (int a = 0; a < owner.abilities.Count; a++)
-                    if (owner.abilities[a].BlocksTargetKnockback(owner, target)) return true;
+                {
+                    var ab = owner.abilities[a];
+                    if (ab.BlocksTargetKnockback(owner, target)) return true;
+                    if (!activeDamageIsCombo && ab is INonComboKnockbackGuardAbility kbGuard
+                        && kbGuard.BlocksNonComboKnockback(this, owner, target))
+                        return true;
+                }
             }
             return false;
         }

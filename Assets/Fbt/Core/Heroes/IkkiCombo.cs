@@ -225,6 +225,7 @@ namespace Fbt.Core
         float IGlobalTimeSlowModifier.GlobalTimeFactor => GlobalFactor;
         float IGlobalTimeSlowModifier.PinnedOwnerTimeScale => PinnedScale;
         public override bool DisablesHealing => !IkkiTalents.HasEternalShura(Parent);
+        public bool DrainsHealth => !IkkiTalents.HasEternalShura(Parent);
 
         internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
         {
@@ -274,7 +275,7 @@ namespace Fbt.Core
             int newTicks = ticks - HealthLossTicks;
             if (newTicks <= 0) return;
             HealthLossTicks = ticks;
-            if (sim.IsAuthority && Parent.IsAlive)
+            if (sim.IsAuthority && Parent.IsAlive && DrainsHealth)
             {
                 float lossPerTick = MathF.Floor(Parent.MaxHealth * combo.HealthLossPctPerSecond / 100f + 0.5f);
                 Parent.Health = Math.Max(1f, Parent.Health - lossPerTick * newTicks);
