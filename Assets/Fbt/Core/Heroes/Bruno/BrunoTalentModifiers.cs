@@ -152,7 +152,6 @@ namespace Fbt.Core
 
         public override bool Stuns => true;
         public override bool BlocksActions => true;
-        public override bool DisablesTeleport => true;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
 
         public static BrunoZipperMineModifier Of(Unit unit, Unit caster = null)

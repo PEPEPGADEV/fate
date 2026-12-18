@@ -11,11 +11,15 @@ namespace Fbt.Tools
     ///    (excluding BillyFps viewmodels, preserving isReadable=true).
     /// 2. Losslessly merges Li Shuwen's 84 body SkinnedMeshRenderers into 1 multi-submesh SMR
     ///    (keeping all 5 face/pocket glasses SMRs intact).
+    /// 3. Repairs mixed triangle winding and smooth normals on Tohno Shiki / Qiye hands where WC3 MDX
+    ///    duplicate opposite-winding faces collapsed to ~50% inverted polygons during FBX conversion.
     /// </summary>
     sealed class HeroModelPostprocessor : AssetPostprocessor
     {
         const string HeroesFolder = "Assets/Art/Heroes/";
         const string LiShuwenPath = "Assets/Art/Heroes/li_shuwen/li_shuwen.fbx";
+        const string TohnoShikiPath = "Assets/Art/Heroes/tohno_shiki/toono_shiki2.fbx";
+        const string TohnoQiyePath = "Assets/Art/Heroes/tohno_shiki/qiye1.fbx";
 
         static readonly HashSet<string> LiShuwenGlassesNames = new HashSet<string>(StringComparer.Ordinal)
         {
@@ -26,8 +30,8 @@ namespace Fbt.Tools
             "Geoset_89",
         };
 
-        public override int GetPostprocessOrder() => 100;
-        public override uint GetVersion() => 3;
+        public override int GetPostprocessOrder() => 110;
+        public override uint GetVersion() => 4;
 
         string NormalizedPath => string.IsNullOrEmpty(assetPath) ? string.Empty : assetPath.Replace('\\', '/');
 
@@ -46,13 +50,29 @@ namespace Fbt.Tools
 
         void OnPostprocessModel(GameObject root)
         {
-            if (!string.Equals(NormalizedPath, LiShuwenPath, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(NormalizedPath, LiShuwenPath, StringComparison.OrdinalIgnoreCase))
+            {
+                int remaining = HeroMeshSimplifier.MergeSkinnedMeshRenderers(
+                    root, LiShuwenGlassesNames, out int merged, out int submeshes);
+                if (merged > 1)
+                    Debug.Log($"HeroModelPostprocessor: Li Shuwen merged {merged} body SMRs into 1 ({submeshes} submeshes), total SMRs={remaining}.");
                 return;
+            }
 
-            int remaining = HeroMeshSimplifier.MergeSkinnedMeshRenderers(
-                root, LiShuwenGlassesNames, out int merged, out int submeshes);
-            if (merged > 1)
-                Debug.Log($"HeroModelPostprocessor: Li Shuwen merged {merged} body SMRs into 1 ({submeshes} submeshes), total SMRs={remaining}.");
+            if (string.Equals(NormalizedPath, TohnoShikiPath, StringComparison.OrdinalIgnoreCase))
+            {
+                int flipped = HeroMeshSimplifier.RepairMixedWinding(root, "Geoset_1");
+                if (flipped > 0)
+                    Debug.Log($"HeroModelPostprocessor: Tohno Shiki repaired {flipped} inverted triangles on Geoset_1.");
+                return;
+            }
+
+            if (string.Equals(NormalizedPath, TohnoQiyePath, StringComparison.OrdinalIgnoreCase))
+            {
+                int flipped = HeroMeshSimplifier.RepairMixedWinding(root, "Geoset_2");
+                if (flipped > 0)
+                    Debug.Log($"HeroModelPostprocessor: Qiye repaired {flipped} inverted triangles on Geoset_2.");
+            }
         }
     }
 }

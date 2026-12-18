@@ -41,19 +41,20 @@ namespace Fbt.View
                 && !(hideEnemySeals && secRes.Style == ResourceBarStyle.Seals);
 
             ApplyResourceTrack(resourceTrack, resourceBar, resourceLabel, hasPrimary, res,
-                ref shownResStyle, ref shownResTenths, ref shownResMaxTenths, ref shownResCompact, compact: hasSecondary);
+                ref shownResStyle, ref shownResTenths, ref shownResMaxTenths, ref shownResAuxTenths, ref shownResCompact, compact: hasSecondary);
             ApplyResourceTrack(secondaryResourceTrack, secondaryResourceBar, secondaryResourceLabel, hasSecondary, secRes,
-                ref shownSecResStyle, ref shownSecResTenths, ref shownSecResMaxTenths, ref shownSecResCompact, compact: hasSecondary);
+                ref shownSecResStyle, ref shownSecResTenths, ref shownSecResMaxTenths, ref shownSecResAuxTenths, ref shownSecResCompact, compact: hasSecondary);
         }
 
         static void ApplyResourceTrack(VisualElement track, GradientBar bar, Label label, bool visible, in ResourceBarState res,
-            ref ResourceBarStyle shownStyle, ref int shownTenths, ref int shownMaxTenths, ref int shownCompact, bool compact)
+            ref ResourceBarStyle shownStyle, ref int shownTenths, ref int shownMaxTenths, ref int shownAuxTenths, ref int shownCompact, bool compact)
         {
             if (track == null || bar == null || label == null) return;
             if (!visible)
             {
                 SetDisplay(track, DisplayStyle.None);
                 shownTenths = -1;
+                shownAuxTenths = -1;
                 return;
             }
 
@@ -79,6 +80,7 @@ namespace Fbt.View
                     : res.Style == ResourceBarStyle.FightingSpirit ? HudTheme.FightingSpiritFill
                     : res.Style == ResourceBarStyle.Vengeance ? HudTheme.VengeanceFill
                     : res.Style == ResourceBarStyle.Barrier ? HudTheme.BarrierFill
+                    : res.Style == ResourceBarStyle.PortalCharges ? HudTheme.PortalChargesFill
                     : HudTheme.ManaFill;
                 var reserve = res.Style == ResourceBarStyle.Seals || res.Style == ResourceBarStyle.Destruction
                     ? new Color(0.85f, 0.24f, 0.29f, 0.35f)
@@ -92,7 +94,9 @@ namespace Fbt.View
                                     ? new Color(0.74f, 0.34f, 1f, 0.42f)
                                     : res.Style == ResourceBarStyle.Barrier
                                         ? new Color(0.96f, 0.82f, 0.34f, 0.40f)
-                                        : new Color(0.27f, 0.60f, 0.84f, 0.35f);
+                                        : res.Style == ResourceBarStyle.PortalCharges
+                                            ? new Color(0.99f, 0.81f, 0.30f, 0.44f)
+                                            : new Color(0.27f, 0.60f, 0.84f, 0.35f);
                 bar.SetColor(fill, reserve);
             }
 
@@ -103,10 +107,16 @@ namespace Fbt.View
 
             int valTenths = Mathf.RoundToInt(res.Value * 10f);
             int maxTenths = Mathf.RoundToInt(res.Max * 10f);
-            if (styleChanged || valTenths != shownTenths || maxTenths != shownMaxTenths)
+            int auxTenths = res.Style == ResourceBarStyle.PortalCharges
+                ? Mathf.RoundToInt(res.CooldownRemaining * 10f)
+                : res.Style == ResourceBarStyle.Barrier
+                    ? (res.Threshold1 > 0f ? 1 : 0)
+                    : 0;
+            if (styleChanged || valTenths != shownTenths || maxTenths != shownMaxTenths || auxTenths != shownAuxTenths)
             {
                 shownTenths = valTenths;
                 shownMaxTenths = maxTenths;
+                shownAuxTenths = auxTenths;
                 if (res.Style == ResourceBarStyle.Seals)
                 {
                     label.text = $"ПЕЧАТИ   {Mathf.RoundToInt(res.Value)} / {Mathf.RoundToInt(res.Max)}";
@@ -136,6 +146,14 @@ namespace Fbt.View
                 {
                     string barPrefix = res.Threshold1 > 0f ? "БАРЬЕР (СЛОМАН)" : "БАРЬЕР";
                     label.text = $"{barPrefix}   {Mathf.CeilToInt(res.Value)} / {Mathf.RoundToInt(res.Max)}";
+                }
+                else if (res.Style == ResourceBarStyle.PortalCharges)
+                {
+                    int cur = Mathf.RoundToInt(res.Value);
+                    int max = Mathf.RoundToInt(res.Max);
+                    label.text = auxTenths > 0 && cur < max
+                        ? $"ВХОД В ПОРТАЛ   {cur} / {max}  ({auxTenths / 10f:0.0} с)"
+                        : $"ВХОД В ПОРТАЛ   {cur} / {max}";
                 }
                 else
                 {

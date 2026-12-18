@@ -68,9 +68,20 @@ namespace Fbt.Core
             return false;
         }
 
-        /// <summary>True when an intruding ally (via Tag-In item) attempts to use their hero Combo (G), which is forbidden during 3 s intrusion.</summary>
-        public bool IsAbilityBlockedByDuelIntrusion(Unit unit, Ability ability) =>
-            ability != null && ability.IsCombo && unit != null && DuelIntrusionModifier.Of(unit) != null;
+        public bool SelectMasterRoute(Unit unit, int routeId)
+        {
+            if (!IsAuthority || unit == null) return false;
+            var master = unit.Kind == UnitKind.Master ? unit : GetMaster(unit);
+            if (master == null || master.Kind != UnitKind.Master) return false;
+            for (int i = 0; i < master.abilities.Count; i++)
+                if (master.abilities[i] is IMasterRouteAbility route && route.TrySelectRoute(this, master, routeId))
+                    return true;
+            return false;
+        }
+
+        /// <summary>True when hero Combo (G) is blocked by the Duel event (disabled for all heroes during Duel, including duelists and Tag-In allies).</summary>
+        public bool IsAbilityBlockedInDuel(Unit unit, Ability ability) =>
+            ability != null && ability.IsCombo && unit != null && (Rounds.Duel.IsActive || DuelIntrusionModifier.Of(unit) != null);
 
         public bool Apply(Unit unit, Order order)
         {
@@ -185,7 +196,7 @@ namespace Fbt.Core
                     var slotAbility = unit.abilities[order.AbilityIndex];
                     var activeAbility = ActiveForm(unit, order.AbilityIndex);
                     if (Rounds.Duel.IsPreFight) return false;
-                    if (IsAbilityBlockedByDuelIntrusion(unit, activeAbility)) return false;
+                    if (IsAbilityBlockedInDuel(unit, activeAbility)) return false;
                     if (Rounds.InBuyPhase && !activeAbility.UsableInBuyPhaseFor(unit)) return false;
                     if (activeAbility.IsPassiveFor(unit)) return false;
                     return IssueCastInternal(unit, activeAbility,

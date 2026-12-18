@@ -102,17 +102,18 @@ namespace Fbt.Core
             return refunded;
         }
 
-        bool IUniqueResourceRefillAbility.RefillUniqueResource(Simulation sim, Unit owner)
+        bool IUniqueResourceRefillAbility.RefillUniqueResource(Simulation sim, Unit owner, float fraction)
         {
-            if (owner == null || !owner.IsAlive) return false;
+            if (owner == null || !owner.IsAlive || !(fraction > 0f)) return false;
+            float f = Math.Clamp(fraction, 0f, 1f);
             if (HasHarmonyBar(owner))
             {
-                Harmony = HarmonyMax;
-                if (LiShuwenTalents.HasGrandmasterFlow(owner))
+                Harmony = Math.Min(HarmonyMax, Harmony + HarmonyMax * f);
+                if (LiShuwenTalents.HasGrandmasterFlow(owner) && Harmony >= HarmonyMax - 1e-3f)
                     HarmonyStealthActive = true;
             }
             if (HasDestructionBar(owner))
-                Destruction = DestructionMax;
+                Destruction = Math.Min(DestructionMax, Destruction + DestructionMax * f);
             return true;
         }
 

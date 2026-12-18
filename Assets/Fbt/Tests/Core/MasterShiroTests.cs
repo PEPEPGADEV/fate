@@ -374,12 +374,12 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(ShiroEvolution.HasStage(master, 7));
             Assert.IsTrue(barrage.AllowsOptionalUnitTarget(master));
 
-            // Self-cast F (unit-targeted on own hero) grants 25s orbiting sword shield (2/2 swords, +1 every 5s)
+            // Self-cast F (unit-targeted on own hero) grants 12s orbiting sword shield (2/2 swords, +1 every 5s)
             Assert.IsTrue(sim.Apply(hero, Order.CastOn(fSlot, hero.Id, hero.Position).WithMaster(true)));
             StepSeconds(sim, 1.05f);
             var orbit = ShiroSwordOrbitModifier.Of(hero);
             Assert.IsNotNull(orbit);
-            Assert.AreEqual(25f, orbit.TotalDuration, 1e-4f);
+            Assert.AreEqual(12f, orbit.TotalDuration, 1e-4f);
             Assert.AreEqual(5f, orbit.RegenInterval, 1e-4f);
             Assert.AreEqual(2, orbit.Swords);
             Assert.AreEqual(2, orbit.MaxSwords);
@@ -403,6 +403,10 @@ namespace Fbt.Core.Tests
             Assert.Less(orbit.Swords, 2, "Orbit sword must not regenerate at 3.1 s now that interval is 5 s");
             StepSeconds(sim, 2.0f);
             Assert.AreEqual(2, orbit.Swords, "Orbit regenerates +1 sword every 5 seconds");
+
+            // Orbit expires after 12 s total duration
+            StepSeconds(sim, 7.0f);
+            Assert.IsNull(ShiroSwordOrbitModifier.Of(hero), "Orbit shield must expire after 12 s");
         }
 
         [Test]
@@ -1034,6 +1038,14 @@ namespace Fbt.Core.Tests
             Assert.AreEqual("НЕДОСТУПНО", beerReason);
             Assert.IsFalse(sim.Apply(hero, Order.CastLine(rSlot, default, (int)ItemId.CraftBeer).WithMaster(true)),
                 "Casting Shirou Projection on CraftBeer must be rejected");
+
+            Assert.IsTrue(ItemCatalog.IsProjectionForbidden(ItemId.Contract));
+            Assert.IsFalse(proj.IsProjectableItem(hero, ItemId.Contract),
+                "Contract must not be projectable via Master Shirou");
+            Assert.IsFalse(proj.CanStartProjection(sim, master, ItemId.Contract, out string contractReason));
+            Assert.AreEqual("НЕДОСТУПНО", contractReason);
+            Assert.IsFalse(sim.Apply(hero, Order.CastLine(rSlot, default, (int)ItemId.Contract).WithMaster(true)),
+                "Casting Shirou Projection on Contract must be rejected");
         }
 
         [Test]
@@ -1048,7 +1060,7 @@ namespace Fbt.Core.Tests
             // 1) Without Master Upgrade, all Black Market exclusives are locked while Base Shop items remain craftable.
             Assert.IsFalse(master.MasterUpgraded);
             Assert.IsTrue(proj.CanStartProjection(sim, master, ItemId.GuardCharm, out _), "Base shop projection stays unlocked without upgrade");
-            foreach (var bmItem in new[] { ItemId.DanteClock, ItemId.FatePig, ItemId.BlinkDagger, ItemId.Contract, ItemId.Strashilka, ItemId.Squash })
+            foreach (var bmItem in new[] { ItemId.DanteClock, ItemId.FatePig, ItemId.BlinkDagger, ItemId.Strashilka, ItemId.BigBob, ItemId.Squash })
             {
                 Assert.IsFalse(proj.CanStartProjection(sim, master, bmItem, out string reason), $"{bmItem} must require Master Upgrade");
                 Assert.AreEqual("НУЖНО УЛУЧШЕНИЕ", reason);

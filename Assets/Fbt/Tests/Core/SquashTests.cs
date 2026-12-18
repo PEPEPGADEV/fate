@@ -226,5 +226,87 @@ namespace Fbt.Core.Tests
             }
             Assert.IsTrue(sawMirroredDirectEvent, "Direct Squash hit must emit SecondaryId == 3 and preserve it across snapshot round-trip.");
         }
+
+        [Test]
+        public void BigBob_IsRedTierBlackMarket10kItem_HuntsEnemiesAllRound_AndDespawnsOnRoundEnd()
+        {
+            Assert.AreEqual(10000, ItemCatalog.Cost(ItemId.BigBob));
+            Assert.AreEqual(0, ItemCatalog.CombatLevelOf(ItemId.BigBob));
+            Assert.AreEqual(450f, ItemCatalog.CastRange(ItemId.BigBob), 0.001f);
+            Assert.AreEqual(ItemTargetKind.Point, ItemCatalog.TargetKindOf(ItemId.BigBob));
+            Assert.IsTrue(ItemCatalog.IsActive(ItemId.BigBob));
+            Assert.IsFalse(ItemCatalog.IsImmediate(ItemId.BigBob));
+            Assert.IsTrue(ItemCatalog.IsBlackMarketExclusive(ItemId.BigBob));
+            Assert.IsFalse(ItemCatalog.IsBaseShopItem(ItemId.BigBob));
+            Assert.IsFalse(ItemCatalog.IsDuelExclusiveItem(ItemId.BigBob));
+            Assert.IsFalse(ItemCatalog.IsProjectionForbidden(ItemId.BigBob));
+            Assert.IsTrue(ItemCatalog.IsSellable(ItemId.BigBob));
+            Assert.IsTrue(ItemCatalog.IsDroppable(ItemId.BigBob));
+            Assert.IsTrue(ItemCatalog.IsShareable(ItemId.BigBob));
+            Assert.AreEqual(1, ItemCatalog.InitialCharges(ItemId.BigBob));
+            Assert.IsTrue(BlackMarketState.IsLotItem(ItemId.BigBob));
+            Assert.IsTrue(BlackMarketState.TryGetDuelDirectTier(ItemId.BigBob, out var directTier) && directTier.Tier == BlackMarketTier.Red, "Red-tier BigBob must be available in Duel direct Black Market.");
+
+            bool inRed = false;
+            int startPrice = 0;
+            for (int t = 0; t < BlackMarketState.TierDefinitions.Count; t++)
+            {
+                var info = BlackMarketState.TierDefinitions[t];
+                if (info.Tier != BlackMarketTier.Red) continue;
+                for (int i = 0; i < info.Items.Count; i++)
+                {
+                    if (info.Items[i] == ItemId.BigBob)
+                    {
+                        inRed = true;
+                        startPrice = (int)(ItemCatalog.Cost(ItemId.BigBob) * info.PriceScale);
+                    }
+                }
+            }
+            Assert.IsTrue(inRed, "BigBob must belong to BlackMarketTier.Red.");
+            Assert.AreEqual(10000, startPrice);
+
+            // Regular match round: cast BigBob onto a ground point, verify it stays alive during the fight,
+            // chases invisible enemies without hurting allies, and vanishes when the round ends.
+            var sim = new Simulation();
+            var s0 = new Vector2(-1500f, 0f);
+            var s1 = new Vector2(1500f, 0f);
+            var owner = sim.Spawn(0, s0, 4000f, 400f, Loadouts.Ikki);
+            var enemy = sim.Spawn(1, s1, 4000f, 400f, Loadouts.Zenitsu);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+            StepSeconds(sim, RoundState.DefaultBuyTime + 0.1f);
+            Assert.IsFalse(sim.Rounds.InBuyPhase);
+
+            owner.Position = Vector2.Zero;
+            enemy.Position = new Vector2(1200f, 0f);
+            enemy.Health = 4000f;
+            enemy.MaxHealth = 4000f;
+            sim.ApplyModifier<InvisibleModifier>(enemy, enemy, 20f);
+            Assert.IsTrue(sim.TryAddItem(owner, ItemId.BigBob));
+            Assert.IsTrue(sim.Apply(owner, Order.UseItem(0, new Vector2(200f, 0f))));
+            StepSeconds(sim, 0.05f);
+            Assert.IsTrue(owner.Inventory[0].IsEmpty, "BigBob must be consumed on use.");
+
+            var bob = FindSquash(sim);
+            Assert.IsNotNull(bob, "BigBob summon must spawn in regular round.");
+            var ab = SquashAbility.Of(bob);
+            Assert.IsTrue(ab.IsBigBob);
+            Assert.AreEqual(SquashStage.Falling, ab.Stage);
+
+            float ownerHpBefore = owner.Health;
+            StepSeconds(sim, DuelState.BigBobIntroFallDuration + DuelState.BigBobSlamHoldDuration + 0.10f);
+            Assert.AreEqual(ownerHpBefore, owner.Health, 0.01f, "BigBob must not damage its owner/allies.");
+            Assert.IsTrue(bob.IsAlive, "BigBob must stay alive after landing in a regular round.");
+
+            float hopCycle = DuelState.BigBobHopRestDuration + DuelState.BigBobPreLaunchDuration
+                + DuelState.BigBobRiseDuration + DuelState.BigBobFallDuration + DuelState.BigBobSlamHoldDuration;
+            StepSeconds(sim, hopCycle * 2.2f);
+            Assert.IsTrue(bob.IsAlive, "BigBob must persist across hops during a regular round.");
+            Assert.Less(enemy.Health, 4000f, "BigBob must chase and hit even an invisible enemy in a regular round.");
+
+            // Ending the round cleans up BigBob.
+            sim.ApplyDamage(owner, enemy, 99999f);
+            StepSeconds(sim, RoundState.DefeatConfirmDuration + 0.2f);
+            Assert.IsFalse(bob.IsAlive, "BigBob must despawn when the regular round ends.");
+        }
     }
 }

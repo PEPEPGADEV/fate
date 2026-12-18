@@ -568,8 +568,8 @@ namespace Fbt.View
                     .AbilityIcon("D", "Hud/ikki_d", "Первый уровень")
                     .Summary("Превращает «Тяжёлый удар» (T) в мгновенный телепорт за спину и открывает активный режим «Первого уровня» (D).")
                     .TalentPoints("yellow", "T · ТЯЖЁЛЫЙ УДАР", "Hud/ikki_t",
-                        $"Заряжает радиус поиска до {DescriptionBlocks.Val(DescriptionBlocks.Num(IkkiT.MaxTeleportSearchRadius, "0"))} и позволяет отпустить досрочно повторным нажатием T.",
-                        $"Телепортирует за спину ближайшего видимого врага ({DescriptionBlocks.Val(DescriptionBlocks.Num(IkkiT.TeleportBehindDistance, "0"))} позади) и {DescriptionBlocks.Accent("мгновенно бьёт без замаха")}.",
+                        $"Во время полной подготовки расширяет радиус поиска до {DescriptionBlocks.Val(DescriptionBlocks.Num(IkkiT.MaxTeleportSearchRadius, "0"))} {DescriptionBlocks.Muted("(без досрочного выпуска по повторному T)")}.",
+                        $"По завершении подготовки или по реакции телепортирует за спину ближайшего видимого врага ({DescriptionBlocks.Val(DescriptionBlocks.Num(IkkiT.TeleportBehindDistance, "0"))} позади) и {DescriptionBlocks.Accent("мгновенно бьёт без замаха")}.",
                         $"Реакция T срабатывает также на {DescriptionBlocks.Accent("применение вражеских предметов")} в радиусе реакции.")
                     .TalentPoints("yellow", "D · ПЕРВЫЙ УРОВЕНЬ", "Hud/ikki_d",
                         $"Открывает мгновенную активацию {DescriptionBlocks.Muted("(КД 45\u00A0с, независимо от пассивки)")}: на {DescriptionBlocks.Guard("3\u00A0с")} снимает КД и лимит целей ({DescriptionBlocks.Ctrl("−0.5\u00A0с")} длительности за срабатывание).",
@@ -618,13 +618,13 @@ namespace Fbt.View
                     .AbilityIcon("G", "Hud/ikki_g", "Итто Шура")
                     .Summary("Делает Шуру постоянной после активации: она постепенно выжигает здоровье Икки, с каждой секундой горения усиливая его характеристики, скорость и подготовку, добавляет урон от потерянного HP и снимает запрет лечения на G.")
                     .TalentPoints("red", "F · ПЫЛАЮЩАЯ ШУРА", "Hud/ikki_f",
-                        $"Активируется вручную и действует {DescriptionBlocks.Guard("постоянно")} до смерти или конца раунда {DescriptionBlocks.Muted("(не расходуется при F2 и G, не снимается развеиванием)")}.",
+                        $"Активируется вручную и действует {DescriptionBlocks.Guard("постоянно")} до выгорания, смерти или конца раунда {DescriptionBlocks.Muted("(не расходуется при F2 и G, не снимается развеиванием)")}.",
                         $"Стартовые бонусы: {DescriptionBlocks.Val("+15 ЛОВ")}, скорость {DescriptionBlocks.Guard("550")} {DescriptionBlocks.Muted("(−75 от обычной Шуры)")}, {DescriptionBlocks.Accent("+1 LVL")} боевым умениям и телепортацию.",
                         $"Пока активна, все способности Икки наносят доп. урон {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(IkkiTalents.BurningShuraLostHealthDamagePct, "0.#")}%")} от недостающего HP Икки.")
                     .TalentPoints("red", "G · ИТТО ШУРА", "Hud/ikki_g",
                         $"Больше {DescriptionBlocks.Guard("не отнимает HP")} {DescriptionBlocks.Muted("(нет двойного выжигания)")} и {DescriptionBlocks.Guard("не запрещает лечение")} Икки во время замедления времени.")
                     .TalentPoints("red", "ПЛАМЯ И РАЗГОН", null,
-                        $"Каждую секунду добавляет стак выжигания, отнимающий {DescriptionBlocks.Ctrl($"+{DescriptionBlocks.Num(IkkiTalents.BurningShuraHpBurnPctPerStack * 100f, "0.##")}%")} макс. HP/с за стак {DescriptionBlocks.Muted("(0.1%, 0.2%, 0.3%… — может убить Икки)")}.",
+                        $"Каждую секунду добавляет стак выжигания, отнимающий {DescriptionBlocks.Ctrl($"+{DescriptionBlocks.Num(IkkiTalents.BurningShuraHpBurnPctPerStack * 100f, "0.##")}%")} макс. HP/с за стак {DescriptionBlocks.Muted("(0.1%, 0.2%, 0.3%… — когда тик должен убить Икки, вместо смерти оставляет 1 HP и завершает Шуру)")}.",
                         $"За каждый стак горения усиливает Икки: {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(IkkiTalents.BurningShuraStatsGainPerStack, "0.##")}")} ко всем характеристикам, {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(IkkiTalents.BurningShuraMoveSpeedGainPerStack, "0.#")}")} скорости и {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(IkkiTalents.BurningShuraDashSpeedPctPerStack, "0.##")}%")} скорости всех рывков.",
                         $"Каждые {DescriptionBlocks.Val(DescriptionBlocks.Sec(IkkiTalents.BurningShuraCastBonusIntervalStacks, "0"))} сокращает время подготовки способностей на {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(IkkiTalents.BurningShuraCastBonusStep, "0.##")}")} {DescriptionBlocks.Muted("(кроме комбо G и мгновенных способностей)")}.")
                     .ToString(),

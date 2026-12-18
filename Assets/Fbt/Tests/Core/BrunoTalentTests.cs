@@ -609,11 +609,18 @@ namespace Fbt.Core.Tests
 
             // 2. Bruno R full barrage + finisher applies 5 marks.
             enemy.modifiers.Clear();
-            enemy.Position = new Vector2(180f, 0f);
+            enemy.Position = new Vector2(120f, 0f);
             var r = BrunoR.Of(bruno);
             r.CooldownRemaining = 0f;
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(AbilityIndex(bruno, r), enemy.Position)));
-            StepSeconds(sim, 2.30f);
+            bool sawFinisher = false;
+            for (int i = 0; i < TestTime.Ticks(2.2f); i++)
+            {
+                sim.Step();
+                if (r.Phase == BrunoRPhase.FinisherWindup) sawFinisher = true;
+                if (sawFinisher && r.Phase == BrunoRPhase.None) break;
+            }
+            Assert.IsTrue(sawFinisher, "Bruno R must reach FinisherWindup");
             Assert.AreEqual(5, BrunoZipperMarkModifier.TotalStacks(enemy), "Full Bruno R must apply exactly 5 marks");
 
             // 3. Moving enemy >= 600 u away from Bruno detonates all 5 marks for 5 * 0.50 * AGI magical damage

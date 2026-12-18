@@ -153,7 +153,8 @@ namespace Fbt.Core
         internal void Step(Simulation sim, Unit squash, float dt)
         {
             if (!sim.IsAuthority || Stage == SquashStage.Idle || !squash.IsAlive) return;
-            if (IsBigBob && sim.Rounds.Enabled && !sim.Rounds.Duel.IsFighting)
+            if (IsBigBob && sim.Rounds.Enabled
+                && (sim.Rounds.Duel.IsActive ? !sim.Rounds.Duel.IsFighting : (!sim.Rounds.Active || sim.Rounds.InBuyPhase)))
             {
                 RemoveNow(squash);
                 return;

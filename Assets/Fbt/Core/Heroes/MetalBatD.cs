@@ -182,21 +182,25 @@ namespace Fbt.Core
             AddSpirit(caster, spiritGain);
         }
 
-        internal void FillMaxSpirit(Simulation sim, Unit caster)
+        internal void AddFlatSpirit(Simulation sim, Unit caster, float amount)
         {
-            if (caster == null || !caster.IsAlive || caster.ArePassivesDisabled) return;
+            if (caster == null || !caster.IsAlive || caster.ArePassivesDisabled || !(amount > 0f)) return;
             OutOfCombatElapsed = 0f;
             float max = MaxSpirit(caster);
-            float added = Math.Max(0f, max - Spirit);
+            float next = Math.Min(max, Spirit + amount);
+            float added = Math.Max(0f, next - Spirit);
             if (added > 0f) RoundSpiritGained = Math.Min(50000f, RoundSpiritGained + added);
-            Spirit = max;
+            Spirit = next;
             SyncSpiritAura(sim, caster);
         }
 
-        bool IUniqueResourceRefillAbility.RefillUniqueResource(Simulation sim, Unit owner)
+        internal void FillMaxSpirit(Simulation sim, Unit caster) =>
+            AddFlatSpirit(sim, caster, MaxSpirit(caster));
+
+        bool IUniqueResourceRefillAbility.RefillUniqueResource(Simulation sim, Unit owner, float fraction)
         {
-            if (owner == null || !owner.IsAlive) return false;
-            FillMaxSpirit(sim, owner);
+            if (owner == null || !owner.IsAlive || !(fraction > 0f)) return false;
+            AddFlatSpirit(sim, owner, MaxSpirit(owner) * Math.Clamp(fraction, 0f, 1f));
             return true;
         }
 

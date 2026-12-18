@@ -5,7 +5,7 @@ namespace Fbt.Core
 {
     public enum DamageKind : byte { None, Magical, Pure, Adaptive }
 
-    public enum ResourceBarStyle : byte { None, Charge, Overcharge, ComboFlight, Seals, Shin, ShinActive, Harmony, Destruction, FightingSpirit, Vengeance, Barrier }
+    public enum ResourceBarStyle : byte { None, Charge, Overcharge, ComboFlight, Seals, Shin, ShinActive, Harmony, Destruction, FightingSpirit, Vengeance, Barrier, PortalCharges }
 
     public readonly struct ResourceBarState
     {
@@ -17,9 +17,10 @@ namespace Fbt.Core
         public readonly float Threshold2;
         public readonly float Threshold3;
         public readonly float StepTick;
+        public readonly float CooldownRemaining;
 
         public ResourceBarState(ResourceBarStyle style, float value, float reserve, float max,
-            float t1 = 0f, float t2 = 0f, float t3 = 0f, float stepTick = 0f)
+            float t1 = 0f, float t2 = 0f, float t3 = 0f, float stepTick = 0f, float cooldownRemaining = 0f)
         {
             Style = style;
             Value = value;
@@ -29,6 +30,7 @@ namespace Fbt.Core
             Threshold2 = t2;
             Threshold3 = t3;
             StepTick = stepTick;
+            CooldownRemaining = cooldownRemaining;
         }
     }
 
@@ -340,6 +342,8 @@ namespace Fbt.Core
         internal virtual bool IsHiddenFromMapActive(Unit caster) => false;
         /// <summary>True when this unit is a targetable companion that shares its owner hero's HP pool.</summary>
         internal virtual bool SharesOwnerHealth => false;
+        /// <summary>True when dash/projectile hits pass through shared-health companions (e.g. Sticky Fingers) instead of consuming the hit on them.</summary>
+        internal virtual bool IgnoresSharedCompanionHit(Simulation sim, Unit caster) => IsCombo;
         internal virtual float RefundBarrierCharge(Unit owner, float amount) => 0f;
         internal virtual bool GrantsFreePathingActive(Unit caster) => false;
         internal virtual bool IsComboProtectedActive(Unit caster) => false;
@@ -447,7 +451,7 @@ namespace Fbt.Core
         public virtual bool HidesHud(Unit caster) => false;
         public virtual bool CanUseInCurrentState(Simulation sim, Unit caster) =>
             Simulation.CanActForCast(caster)
-            && (sim == null || !sim.IsAbilityBlockedByDuelIntrusion(caster, this))
+            && (sim == null || !sim.IsAbilityBlockedInDuel(caster, this))
             && IsReadyFor(sim, caster) && CanCast(sim, caster);
         public virtual bool TryGetResourceBar(Unit caster, out ResourceBarState state)
         {

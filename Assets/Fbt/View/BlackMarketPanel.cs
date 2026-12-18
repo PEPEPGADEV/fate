@@ -260,7 +260,7 @@ namespace Fbt.View
 
             overlay.Add(scene);
 
-            // Duel Direct Black Market Shop (Kiritsugu Master only, during Duel Selection, no auction/discount, excludes Red/Contract/Guard).
+            // Duel Direct Black Market Shop (Kiritsugu Master only, during Duel Selection, no auction, full Black Market pool).
             overlay.RegisterCallback<PointerDownEvent>(e =>
             {
                 if (e.target == overlay) { Close(); e.StopPropagation(); }
@@ -471,7 +471,7 @@ namespace Fbt.View
             title.style.letterSpacing = 0.5f;
             title.style.unityFontStyleAndWeight = FontStyle.Bold;
             title.style.color = HudTheme.Text;
-            var sub = new Label("Без ставок · закрывается с началом дуэли · без Контракта, Стража реакции и красного пула");
+            var sub = new Label("Без ставок · весь ассортимент Чёрного рынка (включая фиолетовый и красный тиры) · закрывается с началом дуэли");
             sub.style.fontSize = 11f;
             sub.style.color = HudTheme.Muted;
             sub.style.whiteSpace = WhiteSpace.Normal;

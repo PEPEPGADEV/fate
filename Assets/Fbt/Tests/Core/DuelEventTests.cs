@@ -594,15 +594,18 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void DuelFight_TagInAllyCannotCastComboG_WhileDuelistCanCastComboG_IncludingHeiG()
+        public void DuelFight_ComboGBlockedForDuelistsAndTagInAllies_RestoredNextNormalRound()
         {
             var sim = CreateMatchSim(2, out var t0, out var t1, out _, out _);
             sim.SetHeroLoadout(t0[0], Loadouts.Hei, refill: true);
             sim.SetHeroLoadout(t0[1], Loadouts.Ikki, refill: true);
+            sim.SetHeroLoadout(t1[0], Loadouts.Vespa, refill: true);
             t0[0].Gold = 50000;
             t0[1].Gold = 50000;
+            t1[0].Gold = 50000;
             sim.BuyHeroRelic(t0[0]);
             sim.BuyHeroRelic(t0[1]);
+            sim.BuyHeroRelic(t1[0]);
 
             sim.StartDuelEventRound(showBriefing: false);
             Assert.IsTrue(sim.BuyDuelOffer(t0[1], DuelMerchantOffer.TagInItem));
@@ -618,19 +621,37 @@ namespace Fbt.Core.Tests
             int ikkiComboIdx = -1;
             for (int i = 0; i < t0[1].Abilities.Count; i++)
                 if (t0[1].Abilities[i].IsCombo) { ikkiComboIdx = i; break; }
+            int vespaComboIdx = -1;
+            for (int i = 0; i < t1[0].Abilities.Count; i++)
+                if (t1[0].Abilities[i].IsCombo) { vespaComboIdx = i; break; }
             Assert.GreaterOrEqual(heiComboIdx, 0);
             Assert.GreaterOrEqual(ikkiComboIdx, 0);
+            Assert.GreaterOrEqual(vespaComboIdx, 0);
 
-            // 1. Duelist Hei CAN cast their own G combo during Duel Fighting!
-            Assert.IsTrue(t0[0].Abilities[heiComboIdx].CanUseInCurrentState(sim, t0[0]), "Duelist Hei must be allowed to cast G in Duel.");
-            Assert.IsTrue(sim.Apply(t0[0], Order.Cast(heiComboIdx, t0[0].Position)), "Duelist Hei G must cast cleanly during Duel.");
+            // 1. Duelists CANNOT cast their G combo during Duel Fighting (neither Hei G nor standard G combos like Vespa G)!
+            Assert.IsTrue(sim.IsAbilityBlockedInDuel(t0[0], t0[0].Abilities[heiComboIdx]));
+            Assert.IsFalse(t0[0].Abilities[heiComboIdx].CanUseInCurrentState(sim, t0[0]), "Duelist Hei G must report unusable in Duel.");
+            Assert.IsFalse(sim.Apply(t0[0], Order.Cast(heiComboIdx, t0[0].Position)), "Duelist Hei G must be rejected during Duel.");
 
-            // 2. Ally Ikki uses Tag-In -> enters arena for 3 s -> CANNOT cast their G combo!
+            Assert.IsTrue(sim.IsAbilityBlockedInDuel(t1[0], t1[0].Abilities[vespaComboIdx]));
+            Assert.IsFalse(t1[0].Abilities[vespaComboIdx].CanUseInCurrentState(sim, t1[0]), "Duelist Vespa G must report unusable in Duel.");
+            Assert.IsFalse(sim.Apply(t1[0], Order.Cast(vespaComboIdx, t0[0].Position)), "Duelist Vespa G must be rejected during Duel.");
+
+            // 2. Ally Ikki uses Tag-In -> enters arena for 3 s -> also CANNOT cast their G combo!
             Assert.IsTrue(sim.Apply(t0[1], Order.UseItem(tagSlot)));
             Assert.IsNotNull(DuelIntrusionModifier.Of(t0[1]));
-            Assert.IsTrue(sim.IsAbilityBlockedByDuelIntrusion(t0[1], t0[1].Abilities[ikkiComboIdx]));
+            Assert.IsTrue(sim.IsAbilityBlockedInDuel(t0[1], t0[1].Abilities[ikkiComboIdx]));
             Assert.IsFalse(t0[1].Abilities[ikkiComboIdx].CanUseInCurrentState(sim, t0[1]), "Tag-In ally G must report unusable.");
             Assert.IsFalse(sim.Apply(t0[1], Order.Cast(ikkiComboIdx, t0[1].Position)), "Tag-In ally G cast must be rejected.");
+
+            // 3. After Duel ends and next normal round starts, G combo is allowed again!
+            sim.ApplyDamage(t0[0], t1[0], 99999f, bypassInvulnerability: true);
+            StepSeconds(sim, RoundState.DefeatConfirmDuration + 0.2f);
+            if (!sim.Rounds.Active) sim.StartRound();
+            Assert.IsFalse(sim.Rounds.Duel.IsActive);
+            Assert.IsFalse(sim.IsAbilityBlockedInDuel(t0[0], t0[0].Abilities[heiComboIdx]));
+            Assert.IsTrue(t0[0].Abilities[heiComboIdx].CanUseInCurrentState(sim, t0[0]), "Hei G must work again in normal round Buy Phase.");
+            Assert.IsTrue(sim.Apply(t0[0], Order.Cast(heiComboIdx, t0[0].Position)), "Hei G must cast cleanly after Duel ends.");
         }
 
         [Test]
@@ -640,26 +661,21 @@ namespace Fbt.Core.Tests
             sim.SetHeroLoadout(t0[0], Loadouts.Vespa, refill: true);
             sim.SetHeroLoadout(t1[0], Loadouts.Zenitsu, refill: true);
             sim.SetHeroLoadout(t0[1], Loadouts.Billy, refill: true);
-            t0[0].Gold = 50000;
-            t1[0].Gold = 50000;
-            sim.BuyHeroRelic(t0[0]);
-            sim.BuyHeroRelic(t1[0]);
 
             sim.StartDuelEventRound(showBriefing: false);
             AdvanceToFight(sim, t0[0], t1[0]);
 
             // Move Team 0 Vespa right to the east edge of ZoneDuel (2368 u from Team 1's benched hero in Lobby 1)
-            // and fire VespaCombo 3000 u harpoon straight toward benched t1[1]!
+            // and launch a 3000 u harpoon projectile straight toward benched t1[1]!
             t0[0].Position = new Vector2(MapNavGrid.DuelArenaCenter.X + MapNavGrid.DuelArenaWalkRadiusX - 150f, MapNavGrid.DuelArenaCenter.Y);
             t1[1].Position = new Vector2(MapNavGrid.DuelLobby1Center.X - MapNavGrid.DuelLobbyHalfSize + 150f, MapNavGrid.DuelArenaCenter.Y);
-            int vespaGIdx = -1;
-            for (int i = 0; i < t0[0].Abilities.Count; i++)
-                if (t0[0].Abilities[i].IsCombo) { vespaGIdx = i; break; }
-            Assert.IsTrue(sim.Apply(t0[0], Order.Cast(vespaGIdx, t1[1].Position)));
-            StepSeconds(sim, 2.5f);
+            float benchedHpBefore = t1[1].Health;
+            var dir = Vector2.Normalize(t1[1].Position - t0[0].Position);
+            sim.LaunchProjectile(t0[0], t0[0].Abilities[0], dir, 2400f, 3000f, 2f, ProjectileParams.Linear(80f, 3, destroyOnHit: true));
+            StepSeconds(sim, 2.0f);
             Assert.AreEqual(MapNavGrid.ZoneDuel, cachedFuyukiNav.ZoneId(t0[0].Position.X, t0[0].Position.Y),
-                "Vespa G harpoon must NEVER hit a benched hero or pull Vespa into a waiting room.");
-            Assert.IsNull(VespaComboHoldModifier.Of(t1[1]), "Benched hero must not be pinned by arena projectiles.");
+                "Arena hero must stay inside ZoneDuel.");
+            Assert.AreEqual(benchedHpBefore, t1[1].Health, 1e-3f, "Benched hero must not be hit by arena projectiles.");
 
             // Zenitsu G-Q diagonal route in Duel must clip strictly inside the ZoneDuel ellipse (never corner void)!
             Assert.IsTrue(ZenitsuCombo.CalculateRouteForArena(sim, t1[0].Position, MapNavGrid.DuelArenaCenter, 0.78f, out var from, out var to));
@@ -668,10 +684,10 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void DuelDirectBlackMarket_KiritsuguOnlyInSelection_FullPrice_NoRedContractOrGuard_ClosedDuringFight()
+        public void DuelDirectBlackMarket_KiritsuguOnlyInSelection_FullPurpleAndRedTiers_ClosedDuringFight()
         {
             var sim = CreateMatchSim(2, out var t0, out var t1, out var m0, out var m1, useNav: false);
-            // t0[0] has Master Rin (NO Duel Black Market access); t0[1] has Master Kiritsugu (access during Selection, full price).
+            // t0[0] has Master Rin (NO Duel Black Market access); t0[1] has Master Kiritsugu (access during Selection).
             sim.SetMasterLoadout(m0[0], Loadouts.Rin, refill: true);
             sim.SetMasterLoadout(m0[1], Loadouts.Kiritsugu, refill: true);
             m0[1].MasterUpgraded = false;
@@ -683,21 +699,51 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(sim.IsDuelDirectBlackMarketOpen(t0[0]), "Non-Kiritsugu hero must NOT access Duel Black Market.");
             Assert.IsTrue(sim.IsDuelDirectBlackMarketOpen(t0[1]), "Kiritsugu hero in Selection must access Direct Black Market.");
 
-            t0[0].Gold = 50000;
-            t0[1].Gold = 50000;
+            t0[0].Gold = 80000;
+            t0[1].Gold = 80000;
             Assert.IsFalse(sim.BuyDuelBlackMarketItem(t0[0], ItemId.Squash), "Non-Kiritsugu cannot buy from Duel Black Market.");
 
-            // Excluded items: Red tier (Strashilka), Contract, and BlackMarketGuard MUST be blocked!
-            Assert.IsFalse(sim.BuyDuelBlackMarketItem(t0[1], ItemId.Strashilka), "Red tier Strashilka must be excluded.");
-            Assert.IsFalse(sim.BuyDuelBlackMarketItem(t0[1], ItemId.Contract), "Contract must be excluded from Duel Black Market.");
-            Assert.IsFalse(sim.BuyDuelBlackMarketItem(t0[1], ItemId.BlackMarketGuard), "BlackMarketGuard must be excluded from Duel Black Market.");
-            Assert.AreEqual(16, BlackMarketState.DuelDirectCatalog.Count);
+            // Entire Black Market pool including all Purple (Contract, BlackMarketGuard, etc.) and Red (Strashilka, BigBob) tiers MUST be available!
+            int expectedCatalogCount = 0;
+            for (int t = 0; t < BlackMarketState.TierDefinitions.Count; t++)
+                expectedCatalogCount += BlackMarketState.TierDefinitions[t].Items.Count;
+            Assert.AreEqual(expectedCatalogCount, BlackMarketState.DuelDirectCatalog.Count);
+
+            Assert.IsTrue(BlackMarketState.TryGetDuelDirectTier(ItemId.Strashilka, out var strashTier) && strashTier.Tier == BlackMarketTier.Red);
+            Assert.IsTrue(BlackMarketState.TryGetDuelDirectTier(ItemId.BigBob, out var bobTier) && bobTier.Tier == BlackMarketTier.Red);
+            Assert.IsTrue(BlackMarketState.TryGetDuelDirectTier(ItemId.Contract, out var contractTier) && contractTier.Tier == BlackMarketTier.Purple);
+            Assert.IsTrue(BlackMarketState.TryGetDuelDirectTier(ItemId.BlackMarketGuard, out var guardTier) && guardTier.Tier == BlackMarketTier.Purple);
+
+            int gold = t0[1].Gold;
+            Assert.IsTrue(sim.BuyDuelBlackMarketItem(t0[1], ItemId.Strashilka), "Red tier Strashilka must be purchasable.");
+            gold -= BlackMarketState.DuelDirectPrice(ItemId.Strashilka);
+            Assert.AreEqual(gold, t0[1].Gold);
+            Assert.GreaterOrEqual(t0[1].FindItemSlot(ItemId.Strashilka), 0);
+
+            Assert.IsTrue(sim.BuyDuelBlackMarketItem(t0[1], ItemId.BigBob), "Red tier BigBob must be purchasable.");
+            gold -= BlackMarketState.DuelDirectPrice(ItemId.BigBob);
+            Assert.AreEqual(gold, t0[1].Gold);
+            Assert.GreaterOrEqual(t0[1].FindItemSlot(ItemId.BigBob), 0);
+
+            Assert.IsTrue(sim.BuyDuelBlackMarketItem(t0[1], ItemId.Contract), "Purple tier Contract must be purchasable.");
+            gold -= BlackMarketState.DuelDirectPrice(ItemId.Contract);
+            Assert.AreEqual(gold, t0[1].Gold);
+            Assert.GreaterOrEqual(t0[1].FindItemSlot(ItemId.Contract), 0);
+
+            Assert.IsFalse(t0[1].HasBlackMarketGuard);
+            Assert.IsTrue(sim.BuyDuelBlackMarketItem(t0[1], ItemId.BlackMarketGuard), "Purple tier BlackMarketGuard must be purchasable.");
+            gold -= BlackMarketState.DuelDirectPrice(ItemId.BlackMarketGuard);
+            Assert.AreEqual(gold, t0[1].Gold);
+            Assert.IsTrue(t0[1].HasBlackMarketGuard, "Buying BlackMarketGuard in Duel Direct shop must grant permanent modifier.");
+            Assert.AreEqual(-1, t0[1].FindItemSlot(ItemId.BlackMarketGuard), "BlackMarketGuard must not occupy an inventory slot.");
+            Assert.IsFalse(sim.BuyDuelBlackMarketItem(t0[1], ItemId.BlackMarketGuard), "BlackMarketGuard cannot be purchased twice.");
 
             // Purple item (Squash = 5000 base): full normal price (NO 50% discount)!
             int squashPrice = BlackMarketState.DuelDirectPrice(ItemId.Squash);
             Assert.AreEqual(5000, squashPrice);
             Assert.IsTrue(sim.BuyDuelBlackMarketItem(t0[1], ItemId.Squash));
-            Assert.AreEqual(50000 - squashPrice, t0[1].Gold);
+            gold -= squashPrice;
+            Assert.AreEqual(gold, t0[1].Gold);
             Assert.GreaterOrEqual(t0[1].FindItemSlot(ItemId.Squash), 0);
 
             // Once Selection ends (Intro & Fighting), Direct Black Market MUST close for EVERYONE (even benched Kiritsugu & UniversalShop)!

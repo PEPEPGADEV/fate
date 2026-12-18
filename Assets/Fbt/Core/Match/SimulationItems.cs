@@ -314,6 +314,11 @@ namespace Fbt.Core
                     ExecutePlantSquash(unit, slot, point, originOverride);
                     executed = true;
                     break;
+                case ItemId.BigBob:
+                    BreakInvisForItem(unit);
+                    ExecutePlantBigBob(unit, slot, point, originOverride);
+                    executed = true;
+                    break;
                 case ItemId.BlinkDagger:
                     return ExecuteBlinkDagger(unit, slot, point);
                 case ItemId.MegaBlinkShroom:
@@ -398,9 +403,10 @@ namespace Fbt.Core
 
         void ExecuteCraftBeer(Unit hero, int slot)
         {
+            float fraction = ItemCatalog.CraftBeerRefillFraction;
             for (int i = 0; i < hero.abilities.Count; i++)
                 if (hero.abilities[i] is IUniqueResourceRefillAbility refill)
-                    refill.RefillUniqueResource(this, hero);
+                    refill.RefillUniqueResource(this, hero, fraction);
             ConsumeItemCharge(hero, slot, ItemId.CraftBeer, ItemCatalog.CraftBeerCooldown);
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.CraftBeer);
         }
@@ -1086,7 +1092,7 @@ namespace Fbt.Core
             int price = BlackMarketState.DuelDirectPrice(item);
             if (price <= 0 || hero.Gold < price) return false;
             if (!CanReceiveItem(hero, item, projected: false, allowStash: true)) return false;
-            if (!TryAddItem(hero, item, preferMain: true)) return false;
+            if (!GiveBlackMarketLot(hero, item)) return false;
             hero.Gold -= price;
             return true;
         }

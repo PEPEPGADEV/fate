@@ -102,7 +102,7 @@ namespace Fbt.Core
         public const float ShadowDoubleDamageRatio = 0.45f;
         public const float ShadowDoubleElectrifyRadius = 145f;
         public const float ShadowDoubleElectrifyDuration = 6.0f;
-        public const float ShadowDoubleElectrifyShockRange = 155f;
+        public const float ShadowDoubleElectrifyShockRange = 100f;
         public const float ShadowDoubleElectrifyAgiMult = 0.55f;
         public const float ShadowDoubleElectrifyStun = 0f;
         public const int ShadowDoubleBonusQCharges = 1;
@@ -126,6 +126,7 @@ namespace Fbt.Core
         public const float RedRAoECooldown = 23.0f;
         public const float RedRTargetRange = 450f;
         public const float RedRRangePerLightning = 50f;
+        public const float RedRCastLeashBuffer = 350f;
         public const float RedRStormSpeedMultiplier = 1.30f;
         public const float RedRTargetBaseCooldown = 20.0f;
         public const float RedRCooldownPerLightning = 3.5f;
@@ -144,7 +145,7 @@ namespace Fbt.Core
         public const float RedR5PropHeavyStun = 0f;
         public const float RedR5PropLightStun = 0f;
         public const float RedR5PropElectrifyDuration = 5.0f;
-        public const float RedR5PropShockRange = 155f;
+        public const float RedR5PropShockRange = 100f;
         public const float RedR5PropShockAgiMult = 0.64f;
         public const float RedR5PropShockStun = 0f;
 
@@ -194,7 +195,7 @@ namespace Fbt.Core
         public const float AirTDropSlamStunDuration = 0.85f;
         public const float AirTDropElectrifyRadius = 2000f;
         public const float AirTDropElectrifyDuration = 6.0f;
-        public const float AirTDropElectrifyShockRange = 155f;
+        public const float AirTDropElectrifyShockRange = 100f;
         public const float AirTDropElectrifyAgiMult = 0.64f;
         public const float AirTDropElectrifyStun = 0f;
         public const float AirTDropWaveSpeed = 1850f;
@@ -214,7 +215,7 @@ namespace Fbt.Core
         public const float DaggerAirMoveMaxRange = 1400f;
         public const float DaggerConsumeDamageMultiplier = 1.25f;
         public const float DaggerPropElectrifyDuration = 6.0f;
-        public const float DaggerPropElectrifyShockRange = 155f;
+        public const float DaggerPropElectrifyShockRange = 100f;
         public const float DaggerPropElectrifyAgiMult = 0.55f;
         public const float DaggerPropElectrifyStun = 0f;
 
@@ -222,7 +223,8 @@ namespace Fbt.Core
         public const float AirPropThrowDamageMultiplier = 1.40f;
         public const float AirPropThrowStunBonus = 0.35f;
 
-        // Taking enemy damage during W interrupts W and knocks Hei down with a stun.
+        // Taking enemy damage >= WInterruptMinDamage during W interrupts W and knocks Hei down with a stun.
+        public const float WInterruptMinDamage = 25f;
         public const float WInterruptAirStunDuration = 0.90f;
         public const float WInterruptGroundStunDuration = 0.65f;
 

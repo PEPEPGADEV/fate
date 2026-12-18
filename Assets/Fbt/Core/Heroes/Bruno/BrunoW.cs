@@ -52,6 +52,9 @@ namespace Fbt.Core
         public override DamageKind DamageKind => DamageKind.Magical;
         public override int BaseCombatLevel => Source != null ? Source.CombatLevel : 1;
 
+        public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
+            Source != null && Source.CanTriggerMidRideChoice(caster);
+
         protected internal override bool CanCast(Simulation sim, Unit caster) =>
             Source != null && Source.CanTriggerMidRideChoice(caster);
 
@@ -69,6 +72,9 @@ namespace Fbt.Core
         public override bool AimOnHudClick => false;
         internal override bool BypassesOrderBuffer => true;
         public override int BaseCombatLevel => Source != null ? Source.CombatLevel : 1;
+
+        public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
+            Source != null && Source.CanReverseMidRide(caster);
 
         protected internal override bool CanCast(Simulation sim, Unit caster) =>
             Source != null && Source.CanReverseMidRide(caster);

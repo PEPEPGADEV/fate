@@ -8,11 +8,9 @@ namespace Fbt.View
         {
             Title = "Вспышка острова · Солнечный ветер",
             Clip = "attack",
-            Rate = 1.75f,
-            CastFadeIn = 0.03f,
+            Rate = 2.00f,
+            CastFadeIn = 0.08f,
             PlayOutRate = -1f,
-            FinishShake = 1.2f,
-            FinishShakeSeconds = 0.08f,
             DescribeWithUnit = (a, u) =>
             {
                 if (!(a is Core.TohnoShikiQ q)) return null;
@@ -32,7 +30,7 @@ namespace Fbt.View
             Title = "Сёмчхо · Пхальхвагён",
             Clip = "spell_two",
             Rate = 1.00f,
-            CastFadeIn = 0.03f,
+            CastFadeIn = 0.10f,
             Tail = 0.72f,
             TailRate = 1.00f,
             PlayOutRate = -1f,
@@ -103,8 +101,8 @@ namespace Fbt.View
                 bool nanaya = a is Core.TohnoShikiD d && d.NanayaStance;
                 var b = DescriptionBlocks.Create()
                     .Summary("Мгновенно переключает набор способностей на Q, W, E и R между стилем Тоно Сики и стилем Нанаи Сики без прерывания действий.")
-                    .Stat("Текущая стойка", DescriptionBlocks.Val(nanaya ? "Наная (Q, W, E)" : "Тоно (Q, W, E, R)"))
-                    .Note("Перезарядки обеих стоек идут независимо друг от друга. В стойке Нанаи слот R скрыт.");
+                    .Stat("Текущая стойка", DescriptionBlocks.Val(nanaya ? "Наная (Q, W, E, R)" : "Тоно (Q, W, E, R)"))
+                    .Note("Перезарядки обеих стоек идут независимо друг от друга.");
                 return b.ToString();
             },
         };
@@ -113,8 +111,8 @@ namespace Fbt.View
         {
             Title = "Сёмчхо · Чхирья",
             Clip = "spell_four",
-            Rate = 1.60f,
-            CastFadeIn = 0.03f,
+            Rate = 2.00f,
+            CastFadeIn = 0.08f,
             PlayOutRate = -1f,
             DescribeWithUnit = (a, u) =>
             {
@@ -155,7 +153,7 @@ namespace Fbt.View
             Title = "Сёмчхо · Пхальчжомчхун",
             Clip = "spell_three",
             Rate = 1.90f,
-            CastFadeIn = 0.03f,
+            CastFadeIn = 0.10f,
             PlayOutRate = -1f,
             DescribeWithUnit = (a, u) =>
             {
@@ -171,6 +169,57 @@ namespace Fbt.View
                     .Stat("Область скольжения", $"круг радиуса {DescriptionBlocks.Val(DescriptionBlocks.Num(e.Wave2Radius, "0"))} в {DescriptionBlocks.Val(DescriptionBlocks.Num(e.Wave2ForwardOffset, "0"))} впереди")
                     .Stat("Защита", DescriptionBlocks.Guard($"блок LVL {e.Wave1Level} на 1-й волне · LVL {e.EffectiveCombatLevel(u)} при скольжении · сектор {DescriptionBlocks.Num(e.DefenseAngle, "0")}°"))
                     .Stat("Контроль 2-й волны", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(e.Wave2HitStunDuration, "0.##"))} ({DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(e.Wave2FinalStunDuration, "0.##"))} на финальном ударе)");
+                return b.ToString();
+            },
+        };
+
+        static readonly AbilityVisual NanayaR = new AbilityVisual
+        {
+            Title = "Сёмчхо · Пхальчхон (Кёкся · Наная)",
+            Clip = "spell_slam",
+            Rate = 1.55f,
+            CastFadeIn = 0.08f,
+            PlayOutRate = -1f,
+            DescribeWithUnit = (a, u) =>
+            {
+                if (!(a is Core.NanayaR r)) return null;
+                float knifeDmg = r.RawKnifeDamage(u);
+                float finDmg = r.RawFinisherDamage(u);
+                float totalDmg = r.RawTotalDamage(u);
+                var b = DescriptionBlocks.Create()
+                    .Summary("После замаха метает вперёд быстрый нож, оставаясь на месте до конца его полёта. При попадании во врага оглушает цель, мгновенно оказывается прямо перед ней, выдерживает паузу и наносит сокрушительный рассекающий удар с отскоком назад.")
+                    .Stat("Бросок ножа", $"уровень LVL {r.KnifeLevel} · дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(r.KnifeRange, "0"))} · скорость {DescriptionBlocks.Val(DescriptionBlocks.Num(r.EffectiveKnifeSpeed(u), "0"))} · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(r.KnifeRadius * 2f, "0"))}")
+                    .Stat("Урон ножа", DescriptionBlocks.Damage(knifeDmg, $"{DescriptionBlocks.Num(r.KnifeDamageMult, "0.##")} × ЛОВ", isPure: false))
+                    .Stat("Урон добивания", DescriptionBlocks.Damage(finDmg, $"{DescriptionBlocks.Num(r.FinisherDamageMult, "0.##")} × ЛОВ", isPure: false))
+                    .Stat("Суммарный урон", DescriptionBlocks.Damage(totalDmg, $"{DescriptionBlocks.Num(r.KnifeDamageMult + r.FinisherDamageMult, "0.##")} × ЛОВ", isPure: false))
+                    .Stat("Удержание и отскок", $"пауза перед ударом {DescriptionBlocks.Sec(r.HoldDuration, "0.##")} · отскок назад {DescriptionBlocks.Val(DescriptionBlocks.Num(r.FinisherBackDistance, "0"))}")
+                    .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(r.KnifeStunDuration, "0.##"))} при попадании ножа · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(r.FinisherStunDuration, "0.##"))} при добивании")
+                    .Note("Оглушение Нанаи или уход цели дальше допустимой дистанции во время паузы прерывает добивание.");
+                return b.ToString();
+            },
+        };
+
+        static readonly AbilityVisual TohnoShikiCombo = new AbilityVisual
+        {
+            Title = "Мистические глаза восприятия смерти",
+            Clip = "morph",
+            Rate = 2.50f,
+            CastFadeIn = 0.08f,
+            PlayOutRate = -1f,
+            DescribeWithUnit = (a, u) =>
+            {
+                if (!(a is Core.TohnoShikiCombo g)) return null;
+                var mod = TohnoMysticEyesModifier.Of(u);
+                var b = DescriptionBlocks.Create()
+                    .Summary("Снимает очки, открывая Мистические глаза: мир вокруг покрывается красными линиями смерти, Тоно получает бонус к урону и скорости передвижения и автоматически разрезает вражеские снаряды LVL 1 перед собой. Пока очки сняты, его радиус обзора навсегда уменьшается каждую секунду до конца раунда; повторное нажатие G мгновенно возвращает очки на место.")
+                    .Stat("Усиление", $"+{DescriptionBlocks.Val(DescriptionBlocks.Num(g.OutgoingDamagePercent, "0"))}% исходящего урона · +{DescriptionBlocks.Val(DescriptionBlocks.Num(g.MoveSpeedPercent, "0"))}% скорости передвижения")
+                    .Stat("Разрез снарядов", $"вражеские снаряды до {DescriptionBlocks.Guard($"LVL {g.ProjectileSliceMaxLevel}")} впереди (радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(g.ProjectileSliceRange, "0"))} · сектор {DescriptionBlocks.Val(DescriptionBlocks.Num(g.ProjectileSliceAngle, "0"))}°)")
+                    .Stat("Необратимый срез обзора", $"−{DescriptionBlocks.Val(DescriptionBlocks.Num(g.VisionDecayPerSecond, "0"))} обзора в секунду навсегда до конца раунда (от {DescriptionBlocks.Val(DescriptionBlocks.Num(g.StartVisionRadius, "0"))} до {DescriptionBlocks.Val(DescriptionBlocks.Num(g.MinVisionRadius, "0"))})")
+                    .Stat("Повторное нажатие", $"надеть очки через {DescriptionBlocks.Sec(g.RecastCooldown, "0.##")} · полный откат после снятия режима {DescriptionBlocks.Sec(g.Cooldown, "0")}");
+                float curVis = mod != null ? mod.CurrentVisionRadius : g.PermanentVisionRadius;
+                if (curVis < g.StartVisionRadius - 0.5f || (mod != null && mod.Active))
+                    b.Stat("Текущий лимит обзора", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(curVis, "0"))} из {DescriptionBlocks.Val(DescriptionBlocks.Num(g.StartVisionRadius, "0"))}");
+                b.Note("Пока очки сняты, Тоно видит только собственным сужающимся зрением (обзор союзников и вардов не раскрывает карту). Когда очки надеты обратно, общий обзор команды возвращается, но сниженный личный радиус обзора сохраняется до конца раунда.");
                 return b.ToString();
             },
         };

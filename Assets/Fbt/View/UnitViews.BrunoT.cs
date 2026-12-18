@@ -306,10 +306,10 @@ namespace Fbt.View
                         if (st != null) st.wrapMode = WrapMode.Loop;
                         if (actionChanged || e.Clip != clip || !e.Animation.IsPlaying(clip))
                         {
-                            e.ActionBaseRate = 1.65f;
+                            e.ActionBaseRate = 2.35f;
                             e.ActionRemaining = 0.20f;
                             e.PlayOutRate = -1f;
-                            PlayFromStart(e, clip, 1.65f * unit.TimeScale, unit.TimeScale);
+                            PlayFromStart(e, clip, 2.35f * unit.TimeScale, unit.TimeScale);
                         }
                         else
                         {
@@ -331,7 +331,7 @@ namespace Fbt.View
                     {
                         string fin = ResolveClip(e.Animation, "attack_heavy") ?? ResolveClip(e.Animation, "gha_finish");
                         if (fin != null)
-                            PlayBrunoStandClip(e, unit, fin, 0.95f, Mathf.Max(0.75f, core.ActionRemaining));
+                            PlayBrunoStandClip(e, unit, fin, 1.30f, Mathf.Max(0.55f, core.ActionRemaining));
                     }
                     Unit victim = arr != null && arr.VictimId >= 0 ? drawnWorld?.GetUnit(arr.VictimId) : null;
                     float vFootY = victim != null ? drawnWorld.UnitHeight(victim) * WorldScale.MetersPerUnit : 1.75f;
@@ -577,7 +577,9 @@ namespace Fbt.View
                         LastDiveSinkOffset = 0f;
                         if (!hidden && e.Animation != null)
                         {
-                            const float riseEndSec = 2.15f;
+                            float riseEndSec = Mathf.Max(0.45f, arr.BarrageDuration * 0.72f);
+                            float emergeSec = riseEndSec * 0.16f;
+                            float vaultSec = riseEndSec * 0.36f;
                             if (arr.PhaseElapsed < riseEndSec)
                             {
                                 string riseClip = ResolveClip(e.Animation, "zipper_escape") ?? ResolveClip(e.Animation, "zipper_dive_end");
@@ -590,20 +592,20 @@ namespace Fbt.View
                                     {
                                         float tSec = arr.PhaseElapsed;
                                         float normT;
-                                        if (tSec < 0.35f)
+                                        if (tSec < emergeSec)
                                         {
                                             // Hand & shoulders begin emerging from the floor zipper while Sticky Fingers opens the barrage.
-                                            normT = Mathf.Lerp(0.00f, 0.12f, tSec / 0.35f);
+                                            normT = Mathf.Lerp(0.00f, 0.12f, tSec / Mathf.Max(0.05f, emergeSec));
                                         }
-                                        else if (tSec < 0.75f)
+                                        else if (tSec < vaultSec)
                                         {
-                                            // Natural 1:1 hand-vault out of the zipper into a low wide lunge (zero slow-mo hang!).
-                                            normT = Mathf.Lerp(0.12f, 0.54f, (tSec - 0.35f) / 0.40f);
+                                            // Crisp hand-vault out of the zipper into a low wide lunge.
+                                            normT = Mathf.Lerp(0.12f, 0.54f, (tSec - emergeSec) / Mathf.Max(0.05f, vaultSec - emergeSec));
                                         }
                                         else
                                         {
-                                            // Both feet planted — Bruno slowly, deliberately rises to full height during the barrage.
-                                            float s = Mathf.Clamp01((tSec - 0.75f) / (riseEndSec - 0.75f));
+                                            // Both feet planted — Bruno rises cleanly to full height before the Arrivederci callout.
+                                            float s = Mathf.Clamp01((tSec - vaultSec) / Mathf.Max(0.05f, riseEndSec - vaultSec));
                                             s = s * s * (3f - 2f * s);
                                             normT = Mathf.Lerp(0.54f, 0.99f, s);
                                         }
@@ -623,9 +625,9 @@ namespace Fbt.View
                                 {
                                     if (e.Clip != cmdClip)
                                     {
-                                        e.ActionBaseRate = 1.15f;
-                                        e.ActionRemaining = Mathf.Max(0.35f, arr.BarrageDuration - arr.PhaseElapsed + 0.15f);
-                                        PlayFromStart(e, cmdClip, 1.15f * unit.TimeScale, unit.TimeScale, fadeOverride: 0.16f);
+                                        e.ActionBaseRate = 1.45f;
+                                        e.ActionRemaining = Mathf.Max(0.28f, arr.BarrageDuration - arr.PhaseElapsed + 0.12f);
+                                        PlayFromStart(e, cmdClip, 1.45f * unit.TimeScale, unit.TimeScale, fadeOverride: 0.12f);
                                     }
                                     else
                                     {
@@ -643,10 +645,10 @@ namespace Fbt.View
                             string clip = ResolveClip(e.Animation, "taunt") ?? ResolveClip(e.Animation, "gha_finish");
                             if (clip != null)
                             {
-                                e.ActionBaseRate = 1.05f;
-                                e.ActionRemaining = arr.FinisherWindupDuration + 0.45f;
-                                PlayFromStart(e, clip, 1.05f * unit.TimeScale, unit.TimeScale, fadeOverride: 0.12f);
-                                e.PlayOutRate = 0.95f;
+                                e.ActionBaseRate = 1.35f;
+                                e.ActionRemaining = arr.FinisherWindupDuration + 0.36f;
+                                PlayFromStart(e, clip, 1.35f * unit.TimeScale, unit.TimeScale, fadeOverride: 0.10f);
+                                e.PlayOutRate = 1.10f;
                             }
                         }
                     }
@@ -752,14 +754,17 @@ namespace Fbt.View
                             Vector3 linearCenter = Vector3.Lerp(emergeW, victimW, 0.52f);
                             linearCenter.y = BrunoZipperVfx.SampleGroundConformed(linearCenter.x, linearCenter.z);
 
+                            float victimZipperHold = arr != null
+                                ? arr.DiveDuration + arr.BarrageDuration + arr.FinisherWindupDuration + 0.30f
+                                : 2.40f;
                             ArrDiveZipper = ZipperVfx.SpawnGroundZipper(diveW, fwd,
                                 length: 2.35f, maxHalfWidth: 0.52f,
-                                openDur: 0.16f, holdDur: 0.42f, closeDur: 0.24f,
+                                openDur: 0.12f, holdDur: arr != null ? arr.DiveDuration : 0.28f, closeDur: 0.20f,
                                 toothScale: 0.96f, curveBend: 0f, sampleGround: true);
                             // Terrain-conforming linear zipper spanning cleanly under both Bruno and the enemy (never breaks on curbs!).
                             ArrVictimZipper = ZipperVfx.SpawnGroundZipper(linearCenter, fwd,
                                 length: 2.95f, maxHalfWidth: 0.56f,
-                                openDur: 0.22f, holdDur: 4.10f, closeDur: 0.28f,
+                                openDur: 0.16f, holdDur: victimZipperHold, closeDur: 0.24f,
                                 toothScale: 1.02f, curveBend: 0f, sampleGround: true);
 
                             ZipperVfx.SetIgnoreFow(ArrDiveZipper, LastSameTeam);
@@ -791,7 +796,7 @@ namespace Fbt.View
                         }
                         case BrunoTArrivederci.CueBarrageHit:
                         {
-                            ArrVictimFlinchRemaining = 0.14f;
+                            ArrVictimFlinchRemaining = 0.10f;
                             ArrVictimFlinchSign = -ArrVictimFlinchSign;
                             int seq = ArrBarrageSoundSeq++;
                             if (posVisible)

@@ -591,7 +591,7 @@ namespace Fbt.Core
         public bool Permanent { get; internal set; }
         /// <summary>Accumulated simulated seconds toward the next 1 s Red Shura tick.</summary>
         public float DrainElapsed { get; internal set; }
-        /// <summary>Stacking lethal HP burn stacks accumulated once per second under Red 1 (Burning Shura).</summary>
+        /// <summary>Stacking HP burn stacks accumulated once per second under Red 1 (Burning Shura).</summary>
         public int BurnStacks { get; internal set; }
 
         IkkiF Boost => (IkkiF)Parent.Abilities[SourceAbility];
@@ -644,7 +644,7 @@ namespace Fbt.Core
                         float loss = unit.MaxHealth * BurnStacks * IkkiTalents.BurningShuraHpBurnPctPerStack;
                         if (unit.Health <= loss + 1e-4f)
                         {
-                            sim.ForceKill(unit, preventRevive: false);
+                            if (unit.Health > 1f) unit.Health = 1f;
                             return true;
                         }
                         unit.Health -= loss;

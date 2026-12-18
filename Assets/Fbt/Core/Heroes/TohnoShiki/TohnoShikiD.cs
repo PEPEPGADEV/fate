@@ -5,7 +5,7 @@ namespace Fbt.Core
 {
     /// <summary>
     /// Tohno Shiki D (<c>tohno_shiki_d</c>): active instant stance toggle swapping Q/W/E/R between
-    /// the Tohno skillset (Q/W/E/R) and the Nanaya skillset (Q/W/E, hiding R).
+    /// the Tohno skillset (Q/W/E/R) and the Nanaya skillset (Q/W/E/R).
     /// Cooldowns on both skillsets continue ticking independently while swapped out.
     /// </summary>
     public sealed class TohnoShikiD : Ability
@@ -17,7 +17,6 @@ namespace Fbt.Core
         public bool NanayaStance { get; internal set; }
 
         internal Ability[] NanayaSkills { get; set; }
-        internal Ability TohnoR { get; set; }
 
         public static TohnoShikiD Of(Unit caster) => caster?.FindAbility<TohnoShikiD>();
 
@@ -44,7 +43,7 @@ namespace Fbt.Core
 
         public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
             caster != null && caster.IsAlive && !caster.HasModifierActionBlocker
-            && (sim == null || !sim.IsAbilityBlockedByDuelIntrusion(caster, this))
+            && (sim == null || !sim.IsAbilityBlockedInDuel(caster, this))
             && IsReadyFor(sim, caster) && CanCast(sim, caster);
 
         internal bool Toggle(Simulation sim, Unit caster)
@@ -86,14 +85,6 @@ namespace Fbt.Core
                     return NanayaSkills[i];
             }
             return null;
-        }
-
-        public override bool HidesOtherSlots(Unit caster, int slotAbilityIndex)
-        {
-            if (!NanayaStance || TohnoR == null || caster == null)
-                return false;
-            return slotAbilityIndex >= 0 && slotAbilityIndex < caster.abilities.Count
-                && caster.abilities[slotAbilityIndex] == TohnoR;
         }
 
         internal override void OnRoundReset(Simulation sim, Unit caster)

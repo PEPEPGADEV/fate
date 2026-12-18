@@ -175,7 +175,7 @@ namespace Fbt.Core
                 return;
             }
 
-            if (reason == DashEnd.Hit && caster.IsAlive && !caster.IsStunned && !caster.IsRooted)
+            if (reason == DashEnd.Hit && caster.IsAlive && !caster.IsStunned && !caster.IsRooted && !caster.IsAnchored)
             {
                 var dir = Simulation.SafeForwardOr(HitDir, caster.Facing);
                 if (sim.GetUnit(HitTargetId) is Unit hitU && PassStartBeforeTarget > 0f)

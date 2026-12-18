@@ -921,7 +921,7 @@ namespace Fbt.View
             {
                 float frac = (float)k / segs, ang = Mathf.Lerp(startDeg, endDeg, Mathf.Lerp(sweepTail, sweepHead, frac)) * Mathf.Deg2Rad;
                 var dir = basis * new Vector3(Mathf.Sin(ang), 0f, Mathf.Cos(ang));
-                float env = Mathf.Sin(frac * Mathf.PI), a = Mathf.Pow(env, 0.5f) * fade;
+                float env = Mathf.Max(0f, Mathf.Sin(frac * Mathf.PI)), a = Mathf.Pow(env, 0.5f) * fade;
                 float rIn = Mathf.Lerp(outerR, innerR, Mathf.Pow(env, 0.55f) * Mathf.Lerp(0.35f, 1.0f, frac));
                 AddBilly3pVert(center + dir * rIn, new Color(0.45f, 0.72f, 0.92f, 0f), ref bMin, ref bMax);
                 AddBilly3pVert(center + dir * Mathf.Lerp(rIn, outerR, 0.72f), new Color(0.70f, 0.84f, 0.94f, 0.26f * a), ref bMin, ref bMax);
@@ -954,7 +954,7 @@ namespace Fbt.View
                 float frac = (float)k / arcSegs, ang = Mathf.Lerp(-38f, 38f, frac) * Mathf.Deg2Rad;
                 var dir = fwd * Mathf.Cos(ang) + right * Mathf.Sin(ang);
                 AddBilly3pVert(arcCenter + dir * rInner, new Color(0.84f, 0.18f, 0.12f, 0f), ref bMin, ref bMax);
-                AddBilly3pVert(arcCenter + dir * rOuter, new Color(0.92f, 0.56f, 0.36f, 0.34f * Mathf.Sin(frac * Mathf.PI) * fade), ref bMin, ref bMax);
+                AddBilly3pVert(arcCenter + dir * rOuter, new Color(0.92f, 0.56f, 0.36f, 0.34f * Mathf.Max(0f, Mathf.Sin(frac * Mathf.PI)) * fade), ref bMin, ref bMax);
                 if (k > 0) AddBilly3pQuad(baseVert + (k - 1) * 2, baseVert + k * 2, baseVert + k * 2 + 1, baseVert + (k - 1) * 2 + 1);
             }
         }

@@ -264,13 +264,17 @@ namespace Fbt.View
             float blinkCd = f.EffectiveTeleportCooldown(u);
 
             string summary = eternal
-                ? "Раз за раунд. После подготовки включает постоянную «Пылающую Шуру» до смерти или конца раунда: постепенно выжигает HP, с каждой секундой усиливает Икки и добавляет всем способностям урон от недостающего HP."
+                ? "Раз за раунд. После подготовки включает постоянную «Пылающую Шуру» до выгорания, смерти или конца раунда: постепенно выжигает HP, с каждой секундой усиливает Икки и добавляет всем способностям урон от недостающего HP."
                 : cursed
                     ? "Раз за раунд. После подготовки включает постоянную Шуру «Итто Расэцу» до смерти или конца раунда: усиливает характеристики, скорость и подготовку ценой нарастающего ослабления."
                     : "Раз за раунд. После подготовки входит в боевое состояние Шуры: усиливает ловкость, скорость, уровень и темп способностей, а также открывает телепортацию по атаке-перемещению.";
 
             var desc = DescriptionBlocks.Create().Summary(summary);
-            if (eternal || cursed)
+            if (eternal)
+            {
+                desc.Stat("Длительность", $"{DescriptionBlocks.Guard("постоянно")} {DescriptionBlocks.Muted("· до выгорания / смерти / конца раунда · не расходуется при F2 и G · не развеивается")}");
+            }
+            else if (cursed)
             {
                 desc.Stat("Длительность", $"{DescriptionBlocks.Guard("постоянно")} {DescriptionBlocks.Muted("· до смерти / конца раунда · не расходуется при F2 и G · не развеивается")}");
             }
@@ -324,7 +328,7 @@ namespace Fbt.View
             if (eternal)
             {
                 desc.TalentPoints("red", "ПЫЛАЮЩАЯ ШУРА", null,
-                    $"Каждую секунду добавляет стак выжигания: отнимает {DescriptionBlocks.Ctrl($"+{DescriptionBlocks.Num(IkkiTalents.BurningShuraHpBurnPctPerStack * 100f, "0.##")}%")} макс. HP/с за стак {DescriptionBlocks.Muted("(может убить Икки)")}.",
+                    $"Каждую секунду добавляет стак выжигания: отнимает {DescriptionBlocks.Ctrl($"+{DescriptionBlocks.Num(IkkiTalents.BurningShuraHpBurnPctPerStack * 100f, "0.##")}%")} макс. HP/с за стак {DescriptionBlocks.Muted("(если тик должен убить Икки, вместо смерти оставляет 1 HP и завершает Шуру)")}.",
                     $"За каждую секунду горения усиливает Икки: {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(IkkiTalents.BurningShuraStatsGainPerStack, "0.##")}")} ко всем характеристикам, {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(IkkiTalents.BurningShuraMoveSpeedGainPerStack, "0.#")}")} скорости и {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(IkkiTalents.BurningShuraDashSpeedPctPerStack, "0.##")}%")} скорости рывков; каждые {DescriptionBlocks.Val(DescriptionBlocks.Sec(IkkiTalents.BurningShuraCastBonusIntervalStacks, "0"))} сокращает время подготовки способностей на {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(IkkiTalents.BurningShuraCastBonusStep, "0.##")}")} {DescriptionBlocks.Muted("(кроме G и мгновенных)")}.",
                     $"Пока активна, все способности Икки наносят доп. урон {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(IkkiTalents.BurningShuraLostHealthDamagePct, "0.#")}%")} от недостающего HP Икки.");
             }
@@ -452,7 +456,7 @@ namespace Fbt.View
 
             var desc = DescriptionBlocks.Create()
                 .Summary(phantom
-                    ? "Заряжает стойку, замедляя врагов перед собой. Повторное нажатие T или завершение зарядки переносит Икки за спину ближайшего врага и мгновенно наносит двойной удар, обходящий защиты."
+                    ? "Готовит стойку, замедляя врагов перед собой. По завершении подготовки или по реакции на врага переносит Икки за спину ближайшего врага и мгновенно наносит двойной удар, обходящий защиты."
                     : "Готовит тяжёлый взмах, замедляя врагов перед собой, затем наносит удар и через секунду — повторный удар по выжившим. Оба удара игнорируют вражеские защиты.")
                 .Stat("1-й удар", $"{IkkiSkillDamageBlock(u, t.DamageMultiplier, isPure: false)} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(t.StunDuration))}")
                 .Stat($"2-й удар (+{DescriptionBlocks.Sec(Core.IkkiT.SecondHitDelay)})", $"{IkkiSkillDamageBlock(u, t.SecondDamageMultiplier, isPure: false)} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(t.SecondStunDuration))}")
@@ -472,7 +476,7 @@ namespace Fbt.View
             if (phantom)
             {
                 desc.Talent("yellow", "ИНСТИНКТ И ВЫПАД",
-                    $"Заряжает радиус поиска до {DescriptionBlocks.Val(DescriptionBlocks.Num(Core.IkkiT.MaxTeleportSearchRadius, "0"))}, переносит за спину ближайшего видимого врага ({DescriptionBlocks.Val(DescriptionBlocks.Num(Core.IkkiT.TeleportBehindDistance, "0"))} позади), бьёт мгновенно без замаха и реагирует также на применение вражеских предметов.");
+                    $"Во время подготовки расширяет радиус поиска до {DescriptionBlocks.Val(DescriptionBlocks.Num(Core.IkkiT.MaxTeleportSearchRadius, "0"))} (без досрочного выпуска), по завершении или реакции переносит за спину ближайшего видимого врага ({DescriptionBlocks.Val(DescriptionBlocks.Num(Core.IkkiT.TeleportBehindDistance, "0"))} позади), бьёт мгновенно без замаха и реагирует также на применение вражеских предметов.");
             }
             if (bladeParry)
             {

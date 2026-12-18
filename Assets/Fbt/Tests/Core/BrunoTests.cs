@@ -1057,14 +1057,19 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(BrunoWPhase.Riding, w.Phase, "W must immediately latch and start riding on cast finish");
             Assert.IsTrue(w.TrackIsOpen, "Immediate initial ride must unzip (open) the track");
             Assert.IsTrue(w.RideForward);
-            Assert.IsInstanceOf<BrunoWRideKick>(sim.ActiveForm(bruno, qIdx), "Q must swap to RideKick mid-dash");
-            Assert.IsInstanceOf<BrunoWRideReverse>(sim.ActiveForm(bruno, wIdx), "W must swap to RideReverse mid-dash");
+            var rideKick = sim.ActiveForm(bruno, qIdx);
+            var rideReverse = sim.ActiveForm(bruno, wIdx);
+            Assert.IsInstanceOf<BrunoWRideKick>(rideKick, "Q must swap to RideKick mid-dash");
+            Assert.IsInstanceOf<BrunoWRideReverse>(rideReverse, "W must swap to RideReverse mid-dash");
+            Assert.IsTrue(rideKick.CanUseInCurrentState(sim, bruno), "Q RideKick must remain usable/lit on HUD during W dash");
 
             // Advance slightly along +X (past initial 0.10 s anti-double-tap grace) then press W mid-dash -> sharply reverses toward TrackStart!
             for (int i = 0; i < TestTime.Ticks(0.18f); i++) sim.Step();
+            Assert.IsTrue(rideReverse.CanUseInCurrentState(sim, bruno), "W RideReverse must be usable/lit on HUD once reverse grace passes");
             float xBeforeReverse = bruno.Position.X;
             Assert.Greater(xBeforeReverse, 300f);
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(wIdx, bruno.Position)), "W mid-dash must reverse immediately");
+            Assert.IsFalse(rideReverse.CanUseInCurrentState(sim, bruno), "W RideReverse must dim during reverse cooldown");
             Assert.IsFalse(w.RideForward, "Reverse must flip RideForward");
             Assert.AreEqual(1, w.ReversesUsed);
             Assert.IsFalse(w.TrackIsOpen, "Reversing must toggle zipper open/closed state");
@@ -1693,7 +1698,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(rIdx, enemy.Position)));
             Assert.AreSame(r, bruno.Casting);
             Assert.IsTrue(sim.Apply(bruno, Order.Move(new Vector2(0f, -180f))));
-            for (int i = 0; i < TestTime.Ticks(0.45f); i++) sim.Step();
+            for (int i = 0; i < TestTime.Ticks(0.45f) && r.Phase != BrunoRPhase.Barrage; i++) sim.Step();
             Assert.Less(bruno.Position.Y, -35f, "Bruno must move freely during R cast");
             Assert.AreEqual(BrunoRPhase.Barrage, r.Phase, "Stand must still latch R barrage while Bruno moves");
 
@@ -1804,7 +1809,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(simC.Apply(brunoC, Order.Cast(dIdxC, new Vector2(-40f, 0f))));
             for (int i = 0; i < TestTime.Ticks(0.32f); i++) simC.Step();
             Assert.IsTrue(simC.Apply(brunoC, Order.Cast(rIdxC, enemyC.Position)));
-            for (int i = 0; i < TestTime.Ticks(0.45f); i++) simC.Step();
+            for (int i = 0; i < TestTime.Ticks(0.45f) && rC.Phase != BrunoRPhase.Barrage; i++) simC.Step();
             Assert.AreEqual(BrunoRPhase.Barrage, rC.Phase);
 
             EnterZipperUntilHidden(simC, brunoC, dC.GetPortal(0));
@@ -2011,6 +2016,189 @@ namespace Fbt.Core.Tests
 
             Assert.Less(enemy.Health, enemyHpBefore, "Bruno Q must pass through solid walls and hit enemy behind them");
             Assert.Greater(enemy.Position.X, -220f, "Bruno Q must pull enemy across wall toward Sticky Fingers");
+        }
+
+        [Test]
+        public void MasterWSeal_AllowedOnQRTAndMineHolds_BlockedOnlyOnPortalGrabDE()
+        {
+            var sim = new Simulation(isAuthority: true) { Wtf = true };
+            var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+            var enemy = sim.Spawn(1, new Vector2(200f, 0f), 3000f, 330f, Loadouts.Ikki);
+            var enemyMaster = sim.SpawnMaster(enemy, Loadouts.Rin);
+            Assert.IsNotNull(enemyMaster);
+
+            void AssertEscapesWithWSeal<TMod>(string label) where TMod : Modifier, new()
+            {
+                enemy.Position = new Vector2(200f, 0f);
+                SealShortTeleport.Of(enemyMaster).CooldownRemaining = 0f;
+                var mod = sim.ApplyModifier<TMod>(enemy, bruno, 2.0f, isDirect: true);
+                Assert.IsNotNull(mod, label);
+                Assert.IsFalse(enemy.IsTeleportLocked, $"{label} must NOT block Master W seal");
+                Assert.IsTrue(sim.Apply(enemy, Order.Cast(1, new Vector2(200f, 450f)).WithMaster()),
+                    $"Master W seal must be castable during {label}");
+                bool stillPresent = false;
+                for (int i = 0; i < enemy.Modifiers.Count; i++)
+                    if (enemy.Modifiers[i] is TMod) { stillPresent = true; break; }
+                Assert.IsFalse(stillPresent, $"Master W seal must dispel {label}");
+                Assert.Greater(Vector2.Distance(enemy.Position, new Vector2(200f, 0f)), 250f);
+            }
+
+            AssertEscapesWithWSeal<BrunoZipperHookModifier>("Bruno Q hook");
+            AssertEscapesWithWSeal<BrunoRushHoldModifier>("Bruno R rush hold");
+            AssertEscapesWithWSeal<BrunoSlamHoldModifier>("Bruno T slam hold");
+            AssertEscapesWithWSeal<BrunoArrivederciHoldModifier>("Bruno Arrivederci hold");
+            AssertEscapesWithWSeal<BrunoZipperMineModifier>("Bruno Yellow 4 Zipper Mine");
+
+            // D -> E portal grab MUST remain teleport-locked (blocks Master W seal).
+            enemy.Position = new Vector2(200f, 0f);
+            SealShortTeleport.Of(enemyMaster).CooldownRemaining = 0f;
+            var grab = sim.ApplyModifier<BrunoZipperGrabModifier>(enemy, bruno, 2.0f, isDirect: true);
+            Assert.IsNotNull(grab);
+            Assert.IsTrue(enemy.IsTeleportLocked, "Bruno D->E portal grab must still block teleports / Master W seal");
+            Assert.IsFalse(sim.Apply(enemy, Order.Cast(1, new Vector2(200f, 450f)).WithMaster()),
+                "Master W seal must remain blocked during Bruno D->E portal grab");
+        }
+
+        [Test]
+        public void CaptureCombos_PassThroughStickyFingers_AndCaptureBrunoBehindIt()
+        {
+            static int IndexOf<T>(Unit u) where T : Ability
+            {
+                for (int i = 0; i < u.Abilities.Count; i++)
+                    if (u.Abilities[i] is T) return i;
+                return -1;
+            }
+
+            // Place Sticky Fingers directly in front of Bruno (Stand at X=200, Bruno at X=360)
+            // so every capture combo contacts the Stand first, passes through it, and captures Bruno behind it.
+            static (Simulation sim, Unit bruno, Unit stand) SetupStandInFrontOfBruno(Vector2 brunoPos, Vector2 standPos)
+            {
+                var sim = new Simulation(isAuthority: true) { Wtf = true };
+                var bruno = SpawnBruno(sim, 0, brunoPos);
+                var stand = SummonStandViaD(sim, bruno, standPos);
+                stand.Position = standPos;
+                var ctrl = BrunoStandController.Of(bruno);
+                ctrl.AnchorPosition = standPos;
+                ctrl.AnchorOverrideRemaining = 5f;
+                return (sim, bruno, stand);
+            }
+
+            var brunoInLine = new Vector2(360f, 0f);
+            var standFront = new Vector2(200f, 0f);
+            var aimPoint = new Vector2(520f, 0f);
+
+            // 1) Lei Heng G: passes through Sticky Fingers and captures Bruno behind it.
+            {
+                var (sim, bruno, stand) = SetupStandInFrontOfBruno(brunoInLine, standFront);
+                var lei = sim.Spawn(1, Vector2.Zero, 3000f, 330f, Loadouts.LeiHeng);
+                var combo = LeiHengCombo.Of(lei);
+                int gIdx = IndexOf<LeiHengCombo>(lei);
+                Assert.GreaterOrEqual(gIdx, 0);
+
+                Assert.IsTrue(sim.Apply(lei, Order.Cast(gIdx, aimPoint)));
+                bool captured = false;
+                for (int i = 0; i < TestTime.Ticks(1.5f); i++)
+                {
+                    sim.Step();
+                    Assert.AreNotEqual(stand.Id, combo.VictimId, "Lei Heng G must never lock onto Sticky Fingers");
+                    if (combo.VictimId == bruno.Id) { captured = true; break; }
+                }
+                Assert.IsTrue(captured, "Lei Heng G must pass through Sticky Fingers and capture Bruno behind it");
+            }
+
+            // 2) Li Shuwen G: passes through Sticky Fingers (without stopping on it) and captures Bruno behind it.
+            {
+                var (sim, bruno, stand) = SetupStandInFrontOfBruno(brunoInLine, standFront);
+                var li = sim.Spawn(1, Vector2.Zero, 3000f, 330f, Loadouts.LiShuwen);
+                var combo = LiShuwenCombo.Of(li);
+                int gIdx = IndexOf<LiShuwenCombo>(li);
+                Assert.GreaterOrEqual(gIdx, 0);
+
+                Assert.IsTrue(sim.Apply(li, Order.Cast(gIdx, aimPoint)));
+                bool captured = false;
+                for (int i = 0; i < TestTime.Ticks(1.5f); i++)
+                {
+                    sim.Step();
+                    Assert.AreNotEqual(stand.Id, combo.VictimId, "Li Shuwen G must never lock onto Sticky Fingers");
+                    if (combo.VictimId == bruno.Id) { captured = true; break; }
+                }
+                Assert.IsTrue(captured, "Li Shuwen G must pass through Sticky Fingers and capture Bruno behind it");
+            }
+
+            // 3) Vespa G: harpoon flies through Sticky Fingers and captures Bruno behind it.
+            {
+                var (sim, bruno, stand) = SetupStandInFrontOfBruno(brunoInLine, standFront);
+                var vespa = sim.Spawn(1, Vector2.Zero, 3000f, 330f, Loadouts.Vespa);
+                var combo = VespaCombo.Of(vespa);
+                int gIdx = IndexOf<VespaCombo>(vespa);
+                Assert.GreaterOrEqual(gIdx, 0);
+
+                Assert.IsTrue(sim.Apply(vespa, Order.Cast(gIdx, aimPoint)));
+                bool captured = false;
+                for (int i = 0; i < TestTime.Ticks(1.5f); i++)
+                {
+                    sim.Step();
+                    Assert.AreNotEqual(stand.Id, combo.VictimId, "Vespa G harpoon must never lock onto Sticky Fingers");
+                    if (combo.VictimId == bruno.Id) { captured = true; break; }
+                }
+                Assert.IsTrue(captured, "Vespa G harpoon must pass through Sticky Fingers and capture Bruno behind it");
+            }
+
+            // 4) Ricardo G: passes through Sticky Fingers and grabs Bruno behind it.
+            {
+                var (sim, bruno, stand) = SetupStandInFrontOfBruno(brunoInLine, standFront);
+                var ricardo = sim.Spawn(1, Vector2.Zero, 3000f, 330f, Loadouts.Ricardo);
+                var combo = RicardoCombo.Of(ricardo);
+                int gIdx = IndexOf<RicardoCombo>(ricardo);
+                Assert.GreaterOrEqual(gIdx, 0);
+
+                Assert.IsTrue(sim.Apply(ricardo, Order.Cast(gIdx, aimPoint)));
+                bool captured = false;
+                for (int i = 0; i < TestTime.Ticks(1.5f); i++)
+                {
+                    sim.Step();
+                    Assert.AreNotEqual(stand.Id, combo.VictimId, "Ricardo G must never grab Sticky Fingers");
+                    if (combo.VictimId == bruno.Id) { captured = true; break; }
+                }
+                Assert.IsTrue(captured, "Ricardo G must pass through Sticky Fingers and grab Bruno behind it");
+            }
+
+            // 5) Bruno mirror G: passes through enemy Sticky Fingers and captures enemy Bruno behind it.
+            {
+                var (sim, enemyBruno, enemyStand) = SetupStandInFrontOfBruno(brunoInLine, standFront);
+                var bruno = SpawnBruno(sim, 1, Vector2.Zero);
+                var combo = BrunoCombo.Of(bruno);
+                int gIdx = IndexOf<BrunoCombo>(bruno);
+                Assert.GreaterOrEqual(gIdx, 0);
+
+                Assert.IsTrue(sim.Apply(bruno, Order.Cast(gIdx, aimPoint)));
+                bool captured = false;
+                for (int i = 0; i < TestTime.Ticks(1.5f); i++)
+                {
+                    sim.Step();
+                    Assert.AreNotEqual(enemyStand.Id, combo.VictimId, "Bruno G must never lock onto enemy Sticky Fingers");
+                    if (combo.VictimId == enemyBruno.Id) { captured = true; break; }
+                }
+                Assert.IsTrue(captured, "Bruno G must pass through enemy Sticky Fingers and capture enemy Bruno behind it");
+            }
+
+            // 6) Off-line Bruno with Stand on-line: hitting ONLY Sticky Fingers passes right through without capturing Bruno or the Stand.
+            {
+                var (sim, bruno, stand) = SetupStandInFrontOfBruno(new Vector2(200f, 320f), standFront);
+                var lei = sim.Spawn(1, Vector2.Zero, 3000f, 330f, Loadouts.LeiHeng);
+                var combo = LeiHengCombo.Of(lei);
+                int gIdx = IndexOf<LeiHengCombo>(lei);
+                Assert.GreaterOrEqual(gIdx, 0);
+
+                Assert.IsTrue(sim.Apply(lei, Order.Cast(gIdx, aimPoint)));
+                for (int i = 0; i < TestTime.Ticks(1.5f); i++)
+                {
+                    sim.Step();
+                    Assert.AreNotEqual(bruno.Id, combo.VictimId, "Lei Heng G passing through Stand must not capture off-line Bruno");
+                    Assert.AreNotEqual(stand.Id, combo.VictimId, "Lei Heng G must never capture Sticky Fingers");
+                }
+                Assert.AreEqual(bruno.MaxHealth, bruno.Health, 0.1f, "Passing through Stand must not chip Bruno's HP");
+            }
         }
     }
 }

@@ -105,7 +105,6 @@ namespace Fbt.Core
         public override float CastAnimationRateScale(Unit caster) => IkkiCommon.CastAnimScale(caster, CastTime);
         public bool CursorAim { get; internal set; }
         public override bool IsToggleOn(Unit caster) => CursorAim;
-        public override bool SupportsHoldChargeRelease(Unit caster) => IkkiTalents.HasPhantomStrike(caster);
         public override bool AimOnHudClickFor(Unit caster) => CursorAim;
         public bool CanRightClickToggle(Unit caster) => true;
         public bool ToggleRightClickMode(Simulation sim, Unit caster) { CursorAim = !CursorAim; return true; }
@@ -121,24 +120,6 @@ namespace Fbt.Core
             IkkiTalents.HasPhantomStrike(caster)
                 ? MaxTeleportSearchRadius * (caster?.Casting == this ? ChargeProgress(caster) : CapturedCharge)
                 : 0f;
-
-        public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
-            (caster.Casting == this && Stage == HeavySlashStage.Preparing && IkkiTalents.HasPhantomStrike(caster)
-                && caster.IsAlive && !caster.IsStunned)
-            || base.CanUseInCurrentState(sim, caster);
-
-        protected internal override bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled)
-        {
-            if (caster.Casting == this && Stage == HeavySlashStage.Preparing && IkkiTalents.HasPhantomStrike(caster)
-                && caster.IsAlive && !caster.IsStunned)
-            {
-                sim.CompleteCast(caster, notifyReaction: true);
-                handled = true;
-                return true;
-            }
-            handled = false;
-            return false;
-        }
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
@@ -345,9 +326,6 @@ namespace Fbt.Core
             && IkkiTalents.HasPhantomStrike(caster)
                 ? CurrentSearchRadius(caster)
                 : 0f;
-        public override bool CastCountsUpFor(Unit caster) => IkkiTalents.HasPhantomStrike(caster);
-        public override float CastDisplayValue(Unit caster) =>
-            IkkiTalents.HasPhantomStrike(caster) ? ChargeProgress(caster) * CastTimeFor(caster) : caster.CastRemaining;
         public override bool HasTargetMark(Unit owner, int targetId, out float remainingSeconds)
         {
             for (int i = 0; i < pending.Count; i++)

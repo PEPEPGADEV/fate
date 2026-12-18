@@ -466,6 +466,13 @@ namespace Fbt.View
             if (e.LenSleepMark != null) e.LenSleepMark.SetUniformScale(1.65f);
         }
 
+        void ShowShiroAvalonAura(Entry e, Unit unit, bool hidden)
+        {
+            // Avalon sanctuary renders via our custom 3D golden Fresnel dome shader in UnitViews.Shiro.cs;
+            // keep legacy particle slot cleanly destroyed so no red/blue Linken's sphere overlaps it.
+            if (e.ShiroAvalonFx != null) { e.ShiroAvalonFx.Destroy(); e.ShiroAvalonFx = null; }
+        }
+
         void QueueLenSnowstormIntroCamera(Simulation drawnWorld, Unit lenMaster, LenSnowstorm storm, Unit viewer)
         {
             if (viewer == null || storm == null || storm.Stage != LenSnowstormStage.Intro) return;
@@ -915,7 +922,7 @@ namespace Fbt.View
                     }
                 }
             }
-            if (ShowShiroMaster(e, mv, unit, hidden)) return true;
+            if (ShowShiroMaster(e, mv, drawnWorld, unit, hidden)) return true;
             return false;
         }
 

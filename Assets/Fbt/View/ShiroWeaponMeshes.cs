@@ -23,6 +23,16 @@ namespace Fbt.View
         public const float FxModeClashFlare = 4f;
         public const float FxModeImpactBurst = 5f;
         public const float FxModePierceSlash = 6f;
+        public const float FxModeCaliburnWave = 7f;
+        public const float FxModeAvalonDome = 8f;
+        public const float FxModeNineLivesArc = 9f;
+        public const float FxModeAzothPierce = 10f;
+        public const float FxModeAzothDispelShatter = 11f;
+        public const float FxModeAzothBladeGlint = 12f;
+
+        public const float DarkModeSlashArc = 0f;
+        public const float DarkModeSpatialRift = 1f;
+        public const float DarkModeDispelFracture = 2f;
 
         public static Material CreateWeaponMaterial(string name, Color baseColor, Color guardColor, Color emission, Color traceColor)
         {
@@ -54,6 +64,19 @@ namespace Fbt.View
             var mat = new Material(shader) { name = "ShiroTraceFxMat", hideFlags = HideFlags.DontSave };
             if (mat.HasProperty(IdColor)) mat.SetColor(IdColor, new Color(0.18f, 0.96f, 0.90f, 1f));
             if (mat.HasProperty(IdMode)) mat.SetFloat(IdMode, FxModeTraceSeal);
+            if (mat.HasProperty(IdProgress)) mat.SetFloat(IdProgress, 0.5f);
+            return mat;
+        }
+
+        public static Material CreateDarkFxMaterial()
+        {
+            var shader = Resources.Load<Shader>("ShiroDarkFx")
+                ?? Shader.Find("Fbt/ShiroDarkFx")
+                ?? Shader.Find("Universal Render Pipeline/Particles/Unlit")
+                ?? Shader.Find("Sprites/Default");
+            var mat = new Material(shader) { name = "ShiroDarkFxMat", hideFlags = HideFlags.DontSave };
+            if (mat.HasProperty(IdColor)) mat.SetColor(IdColor, new Color(0.08f, 0.01f, 0.02f, 0.88f));
+            if (mat.HasProperty(IdMode)) mat.SetFloat(IdMode, DarkModeSlashArc);
             if (mat.HasProperty(IdProgress)) mat.SetFloat(IdProgress, 0.5f);
             return mat;
         }
@@ -153,6 +176,123 @@ namespace Fbt.View
                 4, 6, 5, 4, 7, 6,
             };
             return FinishMesh(name, verts, tris, null, uvs);
+        }
+
+        /// <summary>Broad horizontal + arched light-sheet + vertical blade crest for Caliburn's radiant golden wave.</summary>
+        public static Mesh BuildCaliburnWaveQuad()
+        {
+            const float hw = 1.38f, hh = 0.86f, zBack = -2.20f, zFront = 0.82f;
+            var verts = new List<Vector3>(12)
+            {
+                // Broad ground-parallel crescent (matches WaveHalfWidth = 95u cleanly from top-down camera)
+                new Vector3(-hw, 0.04f, zBack), new Vector3( hw, 0.04f, zBack),
+                new Vector3( hw, 0.04f, zFront), new Vector3(-hw, 0.04f, zFront),
+                // Slightly raised upper light wing for 3D depth
+                new Vector3(-hw * 0.82f, 0.34f, zBack * 0.88f), new Vector3( hw * 0.82f, 0.34f, zBack * 0.88f),
+                new Vector3( hw * 0.82f, 0.44f, zFront), new Vector3(-hw * 0.82f, 0.44f, zFront),
+                // Central vertical blade crest
+                new Vector3(0f, -0.32f, zBack), new Vector3(0f, hh, zBack),
+                new Vector3(0f, hh, zFront), new Vector3(0f, -0.32f, zFront),
+            };
+            var uvs = new List<Vector2>(12)
+            {
+                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(0f, 1f),
+                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(0f, 1f),
+                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(0f, 1f),
+            };
+            var tris = new List<int>(18)
+            {
+                0, 2, 1, 0, 3, 2,
+                4, 6, 5, 4, 7, 6,
+                8, 10, 9, 8, 11, 10,
+            };
+            return FinishMesh("ShiroCaliburnWaveQuad", verts, tris, null, uvs);
+        }
+
+        /// <summary>Smooth 3D hemispherical sanctuary dome mesh (radius 1.0, height 1.44 — balanced silhouette, never tall egg) for Avalon &amp; shatter bursts.</summary>
+        public static Mesh BuildAvalonDomeMesh()
+        {
+            const int lonSegs = 28;
+            const int latSegs = 14;
+            const float radius = 1.0f;
+            const float height = 1.44f;
+            var verts = new List<Vector3>((lonSegs + 1) * (latSegs + 1));
+            var norms = new List<Vector3>((lonSegs + 1) * (latSegs + 1));
+            var uvs = new List<Vector2>((lonSegs + 1) * (latSegs + 1));
+            var tris = new List<int>(lonSegs * latSegs * 6);
+
+            for (int lat = 0; lat <= latSegs; lat++)
+            {
+                float v = (float)lat / latSegs;
+                // Graceful hemispherical sanctuary dome (from -0.06 rad at base skirt to +PI/2 pole)
+                float phi = Mathf.Lerp(-0.06f, Mathf.PI * 0.5f, v);
+                float ringR = Mathf.Cos(phi) * radius;
+                float y = (Mathf.Sin(phi) + 0.06f) / 1.06f * height;
+                for (int lon = 0; lon <= lonSegs; lon++)
+                {
+                    float u = (float)lon / lonSegs;
+                    float theta = u * Mathf.PI * 2f;
+                    float cx = Mathf.Cos(theta), sz = Mathf.Sin(theta);
+                    verts.Add(new Vector3(cx * ringR, y, sz * ringR));
+                    var n = new Vector3(cx * Mathf.Cos(phi), Mathf.Sin(phi), sz * Mathf.Cos(phi)).normalized;
+                    norms.Add(n);
+                    uvs.Add(new Vector2(u, v));
+                }
+            }
+
+            int stride = lonSegs + 1;
+            for (int lat = 0; lat < latSegs; lat++)
+            {
+                for (int lon = 0; lon < lonSegs; lon++)
+                {
+                    int a = lat * stride + lon;
+                    int b = a + 1;
+                    int c = a + stride;
+                    int d = c + 1;
+                    tris.Add(a); tris.Add(c); tris.Add(b);
+                    tris.Add(b); tris.Add(c); tris.Add(d);
+                }
+            }
+
+            var mesh = new Mesh { name = "ShiroAvalonDome", hideFlags = HideFlags.DontSave };
+            mesh.SetVertices(verts);
+            mesh.SetNormals(norms);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>Heavy curved 3D anime cleave blade ribbon sweeping 152° across +Z (broad inner trail to razor edge).</summary>
+        public static Mesh BuildSlashArcMesh()
+        {
+            const int segs = 22;
+            const float innerR = 0.34f;
+            const float outerR = 1.48f;
+            const float halfArcRad = 76f * Mathf.Deg2Rad;
+            var verts = new List<Vector3>((segs + 1) * 2);
+            var uvs = new List<Vector2>((segs + 1) * 2);
+            var tris = new List<int>(segs * 6);
+
+            for (int i = 0; i <= segs; i++)
+            {
+                float u = (float)i / segs;
+                // Sweep aggressively across +Z forward axis from -76° to +76° (true cleaving crescent, not a hollow hoop)
+                float ang = Mathf.Lerp(-halfArcRad, halfArcRad, u);
+                float sx = Mathf.Sin(ang), cz = Mathf.Cos(ang);
+                float yLift = (0.5f - u) * 0.24f;
+                verts.Add(new Vector3(sx * innerR, yLift * 0.45f, cz * innerR + 0.10f));
+                uvs.Add(new Vector2(u, 0f));
+                verts.Add(new Vector3(sx * outerR, yLift, cz * outerR + 0.10f));
+                uvs.Add(new Vector2(u, 1f));
+            }
+            for (int i = 0; i < segs; i++)
+            {
+                int b = i * 2;
+                tris.Add(b); tris.Add(b + 1); tris.Add(b + 3);
+                tris.Add(b); tris.Add(b + 3); tris.Add(b + 2);
+            }
+            return FinishMesh("ShiroSlashArc", verts, tris, null, uvs);
         }
 
         static Mesh FinishMesh(string name, List<Vector3> verts, List<int> tris, List<Color> cols, List<Vector2> uvs)

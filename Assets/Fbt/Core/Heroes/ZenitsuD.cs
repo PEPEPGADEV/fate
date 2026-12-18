@@ -73,10 +73,11 @@ namespace Fbt.Core
             (ZenitsuTalents.HasGaleStep(owner) ? ZenitsuTalents.GaleStepMoveSpeedBonus : 0f)
             + (owner != null && !owner.ArePassivesDisabled ? ChargeStacks * MoveSpeedPerCharge : 0f);
 
-        bool IUniqueResourceRefillAbility.RefillUniqueResource(Simulation sim, Unit owner)
+        bool IUniqueResourceRefillAbility.RefillUniqueResource(Simulation sim, Unit owner, float fraction)
         {
-            if (owner == null || !owner.IsAlive) return false;
-            StoredCharge = EffectiveMaxCharge(owner);
+            if (owner == null || !owner.IsAlive || !(fraction > 0f)) return false;
+            float max = EffectiveMaxCharge(owner);
+            StoredCharge = Math.Min(max, StoredCharge + max * Math.Clamp(fraction, 0f, 1f));
             return true;
         }
 

@@ -729,9 +729,17 @@ namespace Fbt.Core.Tests
             float heightBeforeHit = sim.UnitHeight(hei);
             Assert.Greater(heightBeforeHit, 90f);
 
-            // Enemy deals damage while Hei is airborne in W -> wire breaks, enters StunFall, Hei is stunned & falls smoothly!
-            sim.ApplyDamage(foe, hei, 120f, isDirect: true);
-            Assert.AreEqual(HeiGrappleState.StunFall, w.State, "Damage during airborne W must interrupt into StunFall");
+            // Enemy damage below the 25-damage threshold must NOT interrupt W or stun Hei.
+            float chipDealt = sim.ApplyDamage(foe, hei, HeiTalents.WInterruptMinDamage - 0.1f, isDirect: true);
+            Assert.Less(chipDealt, HeiTalents.WInterruptMinDamage, "Chip damage must stay below W interrupt threshold");
+            Assert.AreEqual(HeiGrappleState.Pulling, w.State, "Enemy damage < 25 must not interrupt airborne W");
+            Assert.IsTrue(w.IsWireAttached, "Wire must stay attached on enemy damage < 25");
+            Assert.IsFalse(hei.IsStunned, "Hei must not be stunned by enemy damage < 25");
+
+            // Enemy deals >= 25 damage (exact threshold) while Hei is airborne in W -> wire breaks, enters StunFall, Hei is stunned & falls smoothly!
+            float interruptDealt = sim.ApplyDamage(foe, hei, HeiTalents.WInterruptMinDamage, isDirect: true);
+            Assert.AreEqual(HeiTalents.WInterruptMinDamage, interruptDealt, 1e-3f);
+            Assert.AreEqual(HeiGrappleState.StunFall, w.State, "Damage >= 25 during airborne W must interrupt into StunFall");
             Assert.IsFalse(w.IsWireAttached, "Wire must detach immediately on W damage interrupt");
             Assert.IsTrue(hei.IsStunned, "Hei must be stunned when knocked out of W");
             Assert.Greater(sim.UnitHeight(hei), 80f, "Hei must fall smoothly from current height rather than snapping to ground");

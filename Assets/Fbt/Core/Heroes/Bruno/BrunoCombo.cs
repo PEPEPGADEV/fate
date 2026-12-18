@@ -45,37 +45,37 @@ namespace Fbt.Core
 
         // Rhythmic kick timings (seconds within each beatdown stage) and kicker tag:
         // 0 = Mista, 1 = Narancia, 2 = Abbacchio.
-        // DuoBeatdown starts slow and deliberate while Abbacchio turns around and strolls in.
+        // DuoBeatdown starts deliberate while Abbacchio turns around and strides in.
         static readonly (float Time, byte Kicker)[] DuoSchedule =
         {
-            (0.15f, 0), // Mista slow stomp 1
-            (0.74f, 1), // Narancia slow axe-kick 1
-            (1.32f, 0), // Mista slow stomp 2
-            (1.88f, 1), // Narancia slow front-kick
+            (0.08f, 0), // Mista stomp 1
+            (0.42f, 1), // Narancia axe-kick 1
+            (0.74f, 0), // Mista stomp 2
+            (1.06f, 1), // Narancia front-kick
         };
 
         // TrioBeatdown kicks accelerate from Abbacchio's fast 3-kick entry into a relentless JoJo flurry.
         static readonly (float Time, byte Kicker)[] TrioSchedule =
         {
-            (0.12f, 2), // Abbacchio fast 3-kick combo hit 1
-            (0.36f, 0), // Mista stomp
-            (0.56f, 2), // Abbacchio fast 3-kick combo hit 2
-            (0.71f, 2), // Abbacchio fast 3-kick combo hit 3
-            (0.89f, 1), // Narancia axe-kick
-            (1.08f, 0), // Mista stomp
-            (1.24f, 2), // Abbacchio fast heavy kick
-            (1.41f, 1), // Narancia front-kick
-            (1.57f, 0), // Mista stomp
-            (1.71f, 2), // Abbacchio 2nd fast combo hit 1
-            (1.86f, 1), // Narancia axe-kick
-            (1.99f, 0), // Mista stomp
-            (2.11f, 2), // Abbacchio 2nd fast combo hit 2
-            (2.23f, 1), // Narancia front-kick
-            (2.34f, 2), // Abbacchio 2nd fast combo hit 3
-            (2.45f, 0), // Mista stomp
-            (2.55f, 1), // Narancia axe-kick
-            (2.65f, 2), // Abbacchio rapid kick
-            (2.74f, 0), // Mista stomp
+            (0.07f, 2), // Abbacchio fast 3-kick combo hit 1
+            (0.22f, 0), // Mista stomp
+            (0.34f, 2), // Abbacchio fast 3-kick combo hit 2
+            (0.44f, 2), // Abbacchio fast 3-kick combo hit 3
+            (0.55f, 1), // Narancia axe-kick
+            (0.66f, 0), // Mista stomp
+            (0.76f, 2), // Abbacchio fast heavy kick
+            (0.87f, 1), // Narancia front-kick
+            (0.96f, 0), // Mista stomp
+            (1.05f, 2), // Abbacchio 2nd fast combo hit 1
+            (1.14f, 1), // Narancia axe-kick
+            (1.22f, 0), // Mista stomp
+            (1.30f, 2), // Abbacchio 2nd fast combo hit 2
+            (1.37f, 1), // Narancia front-kick
+            (1.44f, 2), // Abbacchio 2nd fast combo hit 3
+            (1.51f, 0), // Mista stomp
+            (1.57f, 1), // Narancia axe-kick
+            (1.63f, 2), // Abbacchio rapid kick
+            (1.69f, 0), // Mista stomp
         };
 
         public int CombatLevel { get; set; } = 4;
@@ -84,22 +84,22 @@ namespace Fbt.Core
         public float HitRadius { get; private set; } = 105f;
         public float ForwardRadius { get; private set; } = 70f;
         public float CollisionRadius { get; private set; } = 95f;
-        public float RushBarrageDuration { get; private set; } = 1.18f;
+        public float RushBarrageDuration { get; private set; } = 0.72f;
         public int RushHitCount { get; private set; } = 10;
         public float RushHitDamageMultiplier { get; private set; } = 0.16f;
-        public float RushFinisherWindup { get; private set; } = 0.22f;
+        public float RushFinisherWindup { get; private set; } = 0.18f;
         public float StandOffsetFromVictim { get; private set; } = 72f;
         public float LaunchDistance { get; private set; } = 950f;
         public float LaunchHeight { get; private set; } = 260f;
-        public float LaunchDuration { get; private set; } = 0.72f;
-        public float ApproachDuration { get; private set; } = 1.55f;
-        public float DuoDuration { get; private set; } = 2.20f;
-        public float TrioDuration { get; private set; } = 2.85f;
-        public float OutroDuration { get; private set; } = 0.65f;
+        public float LaunchDuration { get; private set; } = 0.46f;
+        public float ApproachDuration { get; private set; } = 0.88f;
+        public float DuoDuration { get; private set; } = 1.25f;
+        public float TrioDuration { get; private set; } = 1.75f;
+        public float OutroDuration { get; private set; } = 0.42f;
         public float LaunchDamageMultiplier { get; private set; } = 1.00f;
         public float KickDamageMultiplier { get; private set; } = 0.24f;
         public float FinisherDamageMultiplier { get; private set; } = 2.88f;
-        public float PostStunDuration { get; private set; } = 0.55f;
+        public float PostStunDuration { get; private set; } = 0.40f;
 
         public BrunoComboStage Stage { get; private set; }
         public int VictimId { get; private set; } = -1;
@@ -118,7 +118,7 @@ namespace Fbt.Core
         public bool IsControllingStand =>
             Stage == BrunoComboStage.StandDash
             || Stage == BrunoComboStage.StandRush
-            || (Stage == BrunoComboStage.Launching && StageElapsed < 0.25f);
+            || (Stage == BrunoComboStage.Launching && StageElapsed < 0.20f);
         public bool IsVictimHeld =>
             VictimId >= 0 && (Stage == BrunoComboStage.StandRush
                 || Stage == BrunoComboStage.Launching
@@ -133,8 +133,8 @@ namespace Fbt.Core
             var kv = HeroData.Ability(Name);
             var v = Kv1.Block(kv, "AbilityValues");
             float F(string key, float def) => Kv1.Float(v, key, def);
-            float windup = Math.Clamp(F("rush_finisher_windup", 0.22f), 0.10f, 0.30f);
-            float barrage = Math.Clamp(F("rush_barrage_duration", 1.18f), 0.30f, Math.Max(0.30f, 1.50f - windup));
+            float windup = Math.Clamp(F("rush_finisher_windup", 0.18f), 0.10f, 0.30f);
+            float barrage = Math.Clamp(F("rush_barrage_duration", 0.72f), 0.30f, Math.Max(0.30f, 1.50f - windup));
             return new BrunoCombo
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 4f)),
@@ -152,15 +152,15 @@ namespace Fbt.Core
                 StandOffsetFromVictim = Math.Clamp(F("stand_offset_from_victim", 72f), 45f, 130f),
                 LaunchDistance = Math.Max(300f, F("launch_distance", 950f)),
                 LaunchHeight = Math.Max(60f, F("launch_height", 260f)),
-                LaunchDuration = Math.Max(0.20f, F("launch_duration", 0.72f)),
-                ApproachDuration = Math.Max(0.30f, F("approach_duration", 1.55f)),
-                DuoDuration = Math.Max(0.50f, F("duo_duration", 2.20f)),
-                TrioDuration = Math.Max(0.80f, F("trio_duration", 2.85f)),
-                OutroDuration = Math.Max(0.20f, F("outro_duration", 0.65f)),
+                LaunchDuration = Math.Max(0.20f, F("launch_duration", 0.46f)),
+                ApproachDuration = Math.Max(0.30f, F("approach_duration", 0.88f)),
+                DuoDuration = Math.Max(0.50f, F("duo_duration", 1.25f)),
+                TrioDuration = Math.Max(0.80f, F("trio_duration", 1.75f)),
+                OutroDuration = Math.Max(0.20f, F("outro_duration", 0.42f)),
                 LaunchDamageMultiplier = Math.Max(0f, F("launch_damage_multiplier", 1.00f)),
                 KickDamageMultiplier = Math.Max(0f, F("kick_damage_multiplier", 0.24f)),
                 FinisherDamageMultiplier = Math.Max(0f, F("finisher_damage_multiplier", 2.88f)),
-                PostStunDuration = Math.Max(0f, F("post_stun_duration", 0.55f)),
+                PostStunDuration = Math.Max(0f, F("post_stun_duration", 0.40f)),
             };
         }
 
@@ -225,9 +225,9 @@ namespace Fbt.Core
         internal override bool BlocksOrder(Unit caster, Order order) =>
             IsControllingStand && order.Kind != OrderKind.Aim;
         internal override bool IsComboProtectedActive(Unit caster) =>
-            Stage == BrunoComboStage.StandRush || (Stage == BrunoComboStage.Launching && StageElapsed < 0.25f);
+            Stage == BrunoComboStage.StandRush || (Stage == BrunoComboStage.Launching && StageElapsed < 0.20f);
         internal override bool IgnoresStunDuringActive(Unit caster) =>
-            Stage == BrunoComboStage.StandRush || (Stage == BrunoComboStage.Launching && StageElapsed < 0.25f);
+            Stage == BrunoComboStage.StandRush || (Stage == BrunoComboStage.Launching && StageElapsed < 0.20f);
         internal override bool IsComboAnchoredActive(Unit caster) =>
             (caster != null && caster.IsAlive && caster.Casting == this)
             || IsControllingStand;
@@ -369,14 +369,10 @@ namespace Fbt.Core
             if (Stage != BrunoComboStage.StandDash || sim == null || owner == null || !owner.IsAlive
                 || stand == null || target == null || !target.IsAlive)
                 return;
-            if (target == owner || target == stand) return;
+            if (target == owner || target == stand || !IsValidVictim(owner, target)) return;
             if (stand.Dash?.Parried == true && target.Team == owner.Team) return;
 
-            var victim = target.SharesOwnerHealth ? sim.GetHero(target) : target;
-            if (victim == null || victim == owner || !IsValidVictim(owner, victim) || !sim.CanAffect(owner, victim, isDirect: true))
-                return;
-
-            StartStandRush(sim, owner, stand, victim);
+            StartStandRush(sim, owner, stand, target);
         }
 
         internal void OnStandDashFinish(Simulation sim, Unit owner, Unit stand, DashState dash, DashEnd reason)
@@ -684,9 +680,9 @@ namespace Fbt.Core
 
                 if (stand != null && standCtrl != null)
                 {
-                    standCtrl.AnchorOverrideRemaining = 0.24f;
+                    standCtrl.AnchorOverrideRemaining = 0.20f;
                     standCtrl.ActiveRemaining = Math.Max(standCtrl.ActiveRemaining, 1.8f);
-                    BrunoStandCore.Of(stand)?.SetAction(BrunoStandAction.ComboRushLaunch, 0.24f, LaunchStartPos);
+                    BrunoStandCore.Of(stand)?.SetAction(BrunoStandAction.ComboRushLaunch, 0.20f, LaunchStartPos);
                 }
                 EmitCue(sim, caster, CueLaunch, LaunchStartPos);
             }

@@ -4,9 +4,18 @@ using System.Numerics;
 
 namespace Fbt.Core
 {
+    public enum ShiroRoute : byte
+    {
+        None = 0,
+        Fate = 1,
+        Ubw = 2,
+        HeavensFeel = 3,
+    }
+
     /// <summary>
-    /// Tracks Master Shirou's 7-stage evolution on both Hero (stats, MR, CD, HUD display)
-    /// and Master (CD scaling only, hidden from HUD). Permanent and undispellable.
+    /// Tracks Master Shirou's 7-stage evolution and chosen route (Fate / UBW / Heaven's Feel)
+    /// on both Hero (stats, MR, CD, damage/defense/regen, HUD display) and Master (CD scaling only, hidden from HUD).
+    /// Permanent and undispellable.
     /// </summary>
     public sealed class ShiroEvolutionModifier : Modifier
     {
@@ -14,6 +23,7 @@ namespace Fbt.Core
         public int TotalManaSpent { get; internal set; }
         public bool ForMaster { get; internal set; }
         public bool MasterUpgraded { get; internal set; }
+        public ShiroRoute Route { get; internal set; }
 
         public override bool SurvivesDeath => true;
         public override bool InfiniteDuration => true;
@@ -36,10 +46,62 @@ namespace Fbt.Core
         public float BuffMagicResistPercent => HasStage(4) ? 10f : 0f;
         public float BuffCooldownReductionPercent => HasStage(6) ? 10f : 0f;
         public bool HasMaxSealPenalty => !MasterUpgraded;
+        bool HasRoute => ShiroEvolution.RoutesEnabled && Route != ShiroRoute.None && HasStage(4);
 
-        public override float AllStatsPercent => ForMaster ? 0f : BuffStatsPercent - DebuffPercent;
-        public override float MagicResistanceBonus => ForMaster ? 0f : (BuffMagicResistPercent - DebuffPercent) / 100f;
-        public override float CooldownPercent => DebuffPercent - BuffCooldownReductionPercent;
+        public float RouteStatsPercent => !HasRoute ? 0f : Route switch
+        {
+            ShiroRoute.Ubw => ShiroEvolution.RouteFloat("ubw_stats_pct", 5f),
+            ShiroRoute.HeavensFeel => HasStage(7)
+                ? ShiroEvolution.RouteFloat("hf_stats_stage7_pct", 30f)
+                : ShiroEvolution.RouteFloat("hf_stats_pct", 20f),
+            _ => 0f,
+        };
+
+        public float RouteMagicResistPercent => !HasRoute ? 0f : Route switch
+        {
+            ShiroRoute.Fate => ShiroEvolution.RouteFloat("fate_mr_pct", 10f),
+            ShiroRoute.HeavensFeel => -ShiroEvolution.RouteFloat("hf_mr_penalty_pct", 20f),
+            _ => 0f,
+        };
+
+        public float RouteCooldownDeltaPercent => !HasRoute ? 0f : Route switch
+        {
+            ShiroRoute.Fate => ShiroEvolution.RouteFloat("fate_cd_penalty_pct", 10f),
+            ShiroRoute.Ubw => -ShiroEvolution.RouteFloat("ubw_cdr_pct", 10f),
+            _ => 0f,
+        };
+
+        public float RouteAvalonRegenPerSec => !HasRoute || Route != ShiroRoute.Fate ? 0f : (HasStage(7)
+            ? ShiroEvolution.RouteFloat("fate_regen_stage7_hps", 28f)
+            : ShiroEvolution.RouteFloat("fate_regen_hps", 18f));
+
+        public override float AllStatsPercent => ForMaster ? 0f : BuffStatsPercent - DebuffPercent + RouteStatsPercent;
+        public override float MagicResistanceBonus => ForMaster ? 0f : (BuffMagicResistPercent - DebuffPercent + RouteMagicResistPercent) / 100f;
+        public override float CooldownPercent => DebuffPercent - BuffCooldownReductionPercent + (ForMaster ? 0f : RouteCooldownDeltaPercent);
+
+        public override float OutgoingDamagePercent => ForMaster || !HasRoute ? 0f : Route switch
+        {
+            ShiroRoute.Fate => ShiroEvolution.RouteFloat("fate_outgoing_dmg_pct", -12f),
+            ShiroRoute.HeavensFeel => ShiroEvolution.RouteFloat("hf_outgoing_dmg_pct", 15f),
+            _ => 0f,
+        };
+
+        public override float IncomingDamageReductionPercent => ForMaster || !HasRoute || Route != ShiroRoute.Fate ? 0f : (HasStage(7)
+            ? ShiroEvolution.RouteFloat("fate_dr_stage7_pct", 15f)
+            : ShiroEvolution.RouteFloat("fate_dr_pct", 10f));
+
+        public override float IncomingDamageAmpPercent => ForMaster || !HasRoute ? 0f : Route switch
+        {
+            ShiroRoute.Ubw => ShiroEvolution.RouteFloat("ubw_incoming_amp_pct", 10f),
+            ShiroRoute.HeavensFeel => ShiroEvolution.RouteFloat("hf_incoming_amp_pct", 18f),
+            _ => 0f,
+        };
+
+        public override float MoveSpeedPercent => ForMaster || !HasRoute || Route != ShiroRoute.HeavensFeel
+            ? 0f : ShiroEvolution.RouteFloat("hf_move_speed_pct", 8f);
+
+        public override float IncomingHealingReductionPercent => ForMaster || !HasRoute || Route != ShiroRoute.HeavensFeel
+            ? 0f : ShiroEvolution.RouteFloat("hf_heal_reduction_pct", 25f);
 
         public static ShiroEvolutionModifier Of(Unit unit)
         {
@@ -55,6 +117,7 @@ namespace Fbt.Core
             w.Write(TotalManaSpent);
             w.Write(ForMaster);
             w.Write(MasterUpgraded);
+            w.Write((byte)Route);
         }
 
         internal override void Read(BinaryReader r)
@@ -63,8 +126,11 @@ namespace Fbt.Core
             TotalManaSpent = r.ReadInt32();
             ForMaster = r.ReadBoolean();
             MasterUpgraded = r.ReadBoolean();
-            if (StagesMask == 0 || (StagesMask & ~0x7F) != 0 || TotalManaSpent < 0 || TotalManaSpent > 100000)
+            byte route = r.ReadByte();
+            if (StagesMask == 0 || (StagesMask & ~0x7F) != 0 || TotalManaSpent < 0 || TotalManaSpent > 100000
+                || route > (byte)ShiroRoute.HeavensFeel)
                 throw new InvalidDataException("Bad Shiro evolution modifier.");
+            Route = (ShiroRoute)route;
         }
     }
 
@@ -84,7 +150,7 @@ namespace Fbt.Core
         public float OrbitAngle { get; internal set; }
         public float RegenTimer { get; internal set; }
         public float RegenInterval { get; internal set; } = 5f;
-        public float TotalDuration { get; internal set; } = 25f;
+        public float TotalDuration { get; internal set; } = 12f;
         public int MasterUnitId { get; internal set; } = -1;
 
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs && strong;
@@ -223,6 +289,10 @@ namespace Fbt.Core
     /// <summary>Shared stage progression logic for Master Shirou's 7-stage passive.</summary>
     public static class ShiroEvolution
     {
+        // Route system (Fate / UBW / Heaven's Feel + Caliburn / Avalon / Nine Lives / Azoth) temporarily disabled
+        // and kept intact in codebase + FBX/shaders for future return. Flip to true & uncomment HUD/Codex hooks to restore.
+        public static readonly bool RoutesEnabled = false;
+
         public static int Stage4SpentThreshold =>
             HeroData.HasAbility(ShiroProjection.PassiveName)
                 ? Math.Max(1, (int)Kv1.Float(Kv1.Block(HeroData.Ability(ShiroProjection.PassiveName), "AbilityValues"), "stage4_spent_seals", 20f))
@@ -237,6 +307,14 @@ namespace Fbt.Core
             HeroData.HasAbility(ShiroProjection.PassiveName)
                 ? Math.Clamp((int)Kv1.Float(Kv1.Block(HeroData.Ability(ShiroProjection.PassiveName), "AbilityValues"), "stage5_projection_discount_pct", 25f), 0, 90)
                 : 25;
+
+        public static float RouteFloat(string key, float fallback) =>
+            HeroData.HasAbility(ShiroProjection.PassiveName)
+                ? Kv1.Float(Kv1.Block(HeroData.Ability(ShiroProjection.PassiveName), "AbilityValues"), key, fallback)
+                : fallback;
+
+        public static ShiroRoute ActiveRoute(Unit master) =>
+            RoutesEnabled ? (ShiroSwordBarrage.Of(master)?.SelectedRoute ?? ShiroRoute.None) : ShiroRoute.None;
 
         public static int StageCount(Unit master)
         {
@@ -346,11 +424,12 @@ namespace Fbt.Core
             byte mask = ComputeStagesMask(master);
             int spent = TotalManaSpent(master);
             bool upgraded = master.MasterUpgraded;
-            SyncModifier(master, master, mask, spent, forMaster: true, masterUpgraded: upgraded);
-            if (hero != null) SyncModifier(hero, master, mask, spent, forMaster: false, masterUpgraded: upgraded);
+            var route = ActiveRoute(master);
+            SyncModifier(master, master, mask, spent, forMaster: true, masterUpgraded: upgraded, route: route);
+            if (hero != null) SyncModifier(hero, master, mask, spent, forMaster: false, masterUpgraded: upgraded, route: route);
         }
 
-        static void SyncModifier(Unit target, Unit caster, byte mask, int spent, bool forMaster, bool masterUpgraded)
+        static void SyncModifier(Unit target, Unit caster, byte mask, int spent, bool forMaster, bool masterUpgraded, ShiroRoute route)
         {
             var mod = ShiroEvolutionModifier.Of(target);
             if (mod == null)
@@ -364,6 +443,7 @@ namespace Fbt.Core
                     TotalManaSpent = spent,
                     ForMaster = forMaster,
                     MasterUpgraded = masterUpgraded,
+                    Route = route,
                 };
                 target.modifiers.Add(mod);
                 return;
@@ -372,6 +452,7 @@ namespace Fbt.Core
             mod.TotalManaSpent = spent;
             mod.ForMaster = forMaster;
             mod.MasterUpgraded = masterUpgraded;
+            mod.Route = route;
             mod.Caster = caster;
         }
     }
@@ -467,8 +548,12 @@ namespace Fbt.Core
         {
             int stage = ShiroEvolution.StageCount(caster);
             if (stage <= 0) return 0;
+            int ubwBonus = ShiroEvolution.ActiveRoute(caster) == ShiroRoute.Ubw && ShiroEvolution.HasStage(caster, 4)
+                ? Math.Clamp((int)ShiroEvolution.RouteFloat("ubw_proj_discount_pct", 10f), 0, 50)
+                : 0;
             int total = stage * ShiroEvolution.StageDiscountPercent
-                + (ShiroEvolution.HasStage(caster, 5) ? ShiroEvolution.Stage5DiscountPercent : 0);
+                + (ShiroEvolution.HasStage(caster, 5) ? ShiroEvolution.Stage5DiscountPercent : 0)
+                + ubwBonus;
             return Math.Clamp(total, 0, 90);
         }
 
@@ -651,6 +736,7 @@ namespace Fbt.Core
             for (int i = 1; i < progress.Length; i++)
             {
                 var id = (ItemId)i;
+                if (ItemCatalog.IsProjectionForbidden(id)) continue;
                 if (ItemCatalog.IsBlackMarketExclusive(id) && !caster.MasterUpgraded) continue;
                 if (progress[i] > 0 && progress[i] >= CostInSeals(id, caster)) return true;
             }

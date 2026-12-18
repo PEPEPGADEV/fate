@@ -560,7 +560,7 @@ namespace Fbt.View
                         PlayedMistaPhrase = false;
                         PlayedNaranciaPhrase = false;
                         PlayedAbbacchioPhrase = false;
-                        GangMenacingTimer = 0.20f;
+                        GangMenacingTimer = 0.12f;
                         break;
 
                     case BrunoCombo.CueStompMista:
@@ -580,8 +580,8 @@ namespace Fbt.View
                         }
                         if (Gang[2] != null)
                         {
-                            // Abbacchio enters FAST with his 3-hit right-boot combo (1.36x speed -> crisp rapid kicks!).
-                            Gang[2].PlayAction("kick_combo", rate: 1.36f * unit.TimeScale, startTime: 0f, holdDuration: 1.06f, fade: 0.05f, wrap: WrapMode.ClampForever);
+                            // Abbacchio enters FAST with his 3-hit right-boot combo (2.05x speed -> crisp rapid kicks!).
+                            Gang[2].PlayAction("kick_combo", rate: 2.05f * unit.TimeScale, startTime: 0f, holdDuration: 0.66f, fade: 0.04f, wrap: WrapMode.ClampForever);
                             Gang[2].KickCount = 0;
                         }
                         break;
@@ -636,7 +636,7 @@ namespace Fbt.View
             bool isTrio = combo.Stage == BrunoComboStage.TrioBeatdown;
             float frenzy = isTrio ? Mathf.Clamp01(combo.StageElapsed / Mathf.Max(0.25f, combo.TrioDuration)) : 0f;
 
-            bv.GangVictimFlinchRemaining = isTrio ? Mathf.Lerp(0.15f, 0.10f, frenzy) : 0.18f;
+            bv.GangVictimFlinchRemaining = isTrio ? Mathf.Lerp(0.11f, 0.07f, frenzy) : 0.14f;
             bv.GangVictimFlinchSign = -bv.GangVictimFlinchSign;
             bv.GangCamPunch = Mathf.Max(bv.GangCamPunch, isTrio ? Mathf.Lerp(0.60f, 0.95f, frenzy) : 0.45f);
 
@@ -652,37 +652,37 @@ namespace Fbt.View
                 int k = actor.KickCount++;
                 if (memberIndex == 0)
                 {
-                    // Mista: slow heavy stomp in DuoBeatdown (0.90x), accelerating to frantic stomping in Trio (1.28x -> 1.72x).
-                    float rate = isTrio ? Mathf.Lerp(1.28f, 1.72f, frenzy) : 0.90f;
+                    // Mista: deliberate stomp in DuoBeatdown (1.40x), accelerating to frantic stomping in Trio (1.75x -> 2.30x).
+                    float rate = isTrio ? Mathf.Lerp(1.75f, 2.30f, frenzy) : 1.40f;
                     string clip = (k % 3 == 2) ? "kick_alt" : "kick_stomp";
                     float start = clip == "kick_stomp" ? (isTrio ? 0.16f : 0.06f) : 0.06f;
-                    float hold = isTrio ? Mathf.Lerp(0.42f, 0.28f, frenzy) : 0.62f;
-                    actor.PlayAction(clip, rate: rate * bruno.TimeScale, startTime: start, holdDuration: hold, fade: 0.05f);
+                    float hold = isTrio ? Mathf.Lerp(0.28f, 0.18f, frenzy) : 0.36f;
+                    actor.PlayAction(clip, rate: rate * bruno.TimeScale, startTime: start, holdDuration: hold, fade: 0.04f);
                 }
                 else if (memberIndex == 1)
                 {
-                    // Narancia: slow dramatic overhead axe-kick in Duo (0.95x), accelerating hard in Trio (1.35x -> 1.80x).
-                    float rate = isTrio ? Mathf.Lerp(1.35f, 1.80f, frenzy) : 0.95f;
+                    // Narancia: overhead axe-kick in Duo (1.48x), accelerating hard in Trio (1.85x -> 2.40x).
+                    float rate = isTrio ? Mathf.Lerp(1.85f, 2.40f, frenzy) : 1.48f;
                     string clip = (k % 2 == 0) ? "kick_axe" : "kick_front";
                     float start = clip == "kick_axe" ? (isTrio ? 0.36f : 0.22f) : (isTrio ? 0.16f : 0.08f);
-                    float hold = isTrio ? Mathf.Lerp(0.42f, 0.26f, frenzy) : 0.64f;
-                    actor.PlayAction(clip, rate: rate * bruno.TimeScale, startTime: start, holdDuration: hold, fade: 0.05f);
+                    float hold = isTrio ? Mathf.Lerp(0.28f, 0.18f, frenzy) : 0.38f;
+                    actor.PlayAction(clip, rate: rate * bruno.TimeScale, startTime: start, holdDuration: hold, fade: 0.04f);
                 }
                 else
                 {
-                    // Abbacchio hits FASTER: hits 0..2 ride his initial 1.36x kick_combo; hit 3 = crisp 1.50x kick_heavy;
-                    // hits 4..6 = 2nd 1.54x kick_combo; hit 7+ = 1.66x rapid kick_heavy!
+                    // Abbacchio hits FASTER: hits 0..2 ride his initial 2.05x kick_combo; hit 3 = crisp 2.15x kick_heavy;
+                    // hits 4..6 = 2nd 2.25x kick_combo; hit 7+ = 2.35x rapid kick_heavy!
                     if (k == 3)
                     {
-                        actor.PlayAction("kick_heavy", rate: 1.50f * bruno.TimeScale, startTime: 0.06f, holdDuration: 0.44f, fade: 0.04f);
+                        actor.PlayAction("kick_heavy", rate: 2.15f * bruno.TimeScale, startTime: 0.06f, holdDuration: 0.28f, fade: 0.03f);
                     }
                     else if (k == 4)
                     {
-                        actor.PlayAction("kick_combo", rate: 1.56f * bruno.TimeScale, startTime: 0.02f, holdDuration: 0.92f, fade: 0.04f);
+                        actor.PlayAction("kick_combo", rate: 2.25f * bruno.TimeScale, startTime: 0.02f, holdDuration: 0.56f, fade: 0.03f);
                     }
                     else if (k >= 7)
                     {
-                        actor.PlayAction("kick_heavy", rate: 1.66f * bruno.TimeScale, startTime: 0.08f, holdDuration: 0.38f, fade: 0.04f);
+                        actor.PlayAction("kick_heavy", rate: 2.35f * bruno.TimeScale, startTime: 0.08f, holdDuration: 0.24f, fade: 0.03f);
                     }
                 }
             }
@@ -696,7 +696,7 @@ namespace Fbt.View
                         : memberIndex == 1 ? NaranciaKickVoices : AbbacchioKickVoices;
                     int vIdx = bv.PickNonRepeatingVoice(actor, voicePool.Length);
                     PlayPositionalSound(voicePool[vIdx], worldPos, bruno.TimeScale, bruno.Id, volumeScale: 0.84f);
-                    if (actor != null) actor.VoiceCooldown = isTrio ? 0.40f : 0.46f;
+                    if (actor != null) actor.VoiceCooldown = isTrio ? 0.30f : 0.34f;
                 }
 
                 PlayPositionalSound((combo.NextKickIndex & 1) == 0 ? BrunoStompHitSfxA : BrunoStompHitSfxB,
@@ -735,9 +735,9 @@ namespace Fbt.View
                 if (ve != null) ve.HitFlashRemaining = Mathf.Max(ve.HitFlashRemaining, 0.22f);
             }
 
-            if (bv.Gang[0] != null) bv.Gang[0].PlayAction("kick_stomp", 1.25f * bruno.TimeScale, 0.16f, 0.60f, 0.04f);
-            if (bv.Gang[1] != null) bv.Gang[1].PlayAction("kick_axe", 1.45f * bruno.TimeScale, 0.36f, 0.60f, 0.04f);
-            if (bv.Gang[2] != null) bv.Gang[2].PlayAction("kick_heavy", 1.38f * bruno.TimeScale, 0.08f, 0.60f, 0.04f);
+            if (bv.Gang[0] != null) bv.Gang[0].PlayAction("kick_stomp", 1.55f * bruno.TimeScale, 0.16f, 0.40f, 0.04f);
+            if (bv.Gang[1] != null) bv.Gang[1].PlayAction("kick_axe", 1.75f * bruno.TimeScale, 0.36f, 0.40f, 0.04f);
+            if (bv.Gang[2] != null) bv.Gang[2].PlayAction("kick_heavy", 1.65f * bruno.TimeScale, 0.08f, 0.40f, 0.04f);
 
             if (posVisible)
             {
@@ -845,9 +845,9 @@ namespace Fbt.View
                 bool abcWalking = false;
                 bool abcAppealPose = false;
                 bool duoPosing = false;
-                float mistaWalkRate = 1.08f;
-                float naranciaWalkRate = 1.12f;
-                float abcWalkRate = 0.90f;
+                float mistaWalkRate = 1.75f;
+                float naranciaWalkRate = 1.82f;
+                float abcWalkRate = 1.65f;
 
                 switch (stage)
                 {
@@ -868,24 +868,24 @@ namespace Fbt.View
                     }
                     case BrunoComboStage.Approach:
                     {
-                        // 0.00..0.38s: All 3 stand backs-turned right behind the downed victim in aurafarm poses.
-                        // 0.38..0.64s: Mista & Narancia step-turn naturally (in 'walk', never frozen like statues!) toward walkDir.
-                        // 0.64..1.55s: Mista & Narancia walk cleanly forward along walkDir (1.30 m in 0.91 s = 1.43 m/s),
+                        // 0.00..0.20s: All 3 stand backs-turned right behind the downed victim in aurafarm poses.
+                        // 0.20..0.38s: Mista & Narancia step-turn naturally (in 'walk', never frozen like statues!) toward walkDir.
+                        // 0.38..0.88s: Mista & Narancia stride briskly forward along walkDir,
                         //              pivoting smoothly onto the victim in the final 28% as they plant their feet!
-                        const float holdBackEnd = 0.38f;
-                        const float turnEnd = 0.64f;
+                        const float holdBackEnd = 0.20f;
+                        const float turnEnd = 0.38f;
                         float el = combo.StageElapsed;
 
                         abcPos = abcStartPos;
                         abcFace = abcAppealBackFace;
                         abcAppealPose = true;
 
-                        if (sceneVisible && !bv.PlayedMistaPhrase && el >= 0.25f)
+                        if (sceneVisible && !bv.PlayedMistaPhrase && el >= 0.10f)
                         {
                             bv.PlayedMistaPhrase = true;
                             PlayPositionalSound(MistaPhraseSfx, mistaStartPos, bruno.TimeScale, bruno.Id, volumeScale: 0.92f);
                         }
-                        if (sceneVisible && !bv.PlayedNaranciaPhrase && el >= 0.68f)
+                        if (sceneVisible && !bv.PlayedNaranciaPhrase && el >= 0.40f)
                         {
                             bv.PlayedNaranciaPhrase = true;
                             PlayPositionalSound(NaranciaPhraseSfx, naranciaStartPos, bruno.TimeScale, bruno.Id, volumeScale: 0.92f);
@@ -910,12 +910,12 @@ namespace Fbt.View
                             naranciaFace = RotateYaw(naranciaBackFace, naranciaWalkDir, tu, clockwise: false);
                             mistaWalking = true;
                             naranciaWalking = true;
-                            mistaWalkRate = 0.95f;
-                            naranciaWalkRate = 0.98f;
+                            mistaWalkRate = 1.45f;
+                            naranciaWalkRate = 1.50f;
                         }
                         else
                         {
-                            float walkDur = Mathf.Max(0.20f, combo.ApproachDuration - turnEnd);
+                            float walkDur = Mathf.Max(0.15f, combo.ApproachDuration - turnEnd);
                             float rawU = Mathf.Clamp01((el - turnEnd) / walkDur);
                             float posU = Mathf.Lerp(0.08f, 1f, Mathf.SmoothStep(0f, 1f, rawU));
                             mistaPos = Vector3.Lerp(mistaStartPos, mistaEndPos, posU);
@@ -937,9 +937,9 @@ namespace Fbt.View
                         mistaFace = (center - mistaEndPos).normalized;
                         naranciaFace = (center - naranciaEndPos).normalized;
 
-                        // Abbacchio stays turned away in appeal for 0.65s, step-turns 180 deg in walk (0.65..0.98s), then walks straight in!
-                        const float abcBackHold = 0.65f;
-                        const float abcTurnEnd = 0.98f;
+                        // Abbacchio stays turned away in appeal for 0.40s, step-turns 180 deg in walk (0.40..0.62s), then strides straight in!
+                        const float abcBackHold = 0.40f;
+                        const float abcTurnEnd = 0.62f;
                         float el = combo.StageElapsed;
 
                         if (el < abcBackHold)
@@ -959,17 +959,17 @@ namespace Fbt.View
                             abcPos = Vector3.Lerp(abcStartPos, abcEndPos, tu * tu * 0.05f);
                             abcFace = RotateYaw(fwd, abcWalkDir, tu, clockwise: false);
                             abcWalking = true;
-                            abcWalkRate = 0.85f;
+                            abcWalkRate = 1.35f;
                         }
                         else
                         {
-                            float walkDur = Mathf.Max(0.25f, combo.DuoDuration - abcTurnEnd);
+                            float walkDur = Mathf.Max(0.20f, combo.DuoDuration - abcTurnEnd);
                             float rawU = Mathf.Clamp01((el - abcTurnEnd) / walkDur);
                             float posU = Mathf.Lerp(0.05f, 1f, Mathf.SmoothStep(0f, 1f, rawU));
                             abcPos = Vector3.Lerp(abcStartPos, abcEndPos, posU);
                             abcFace = abcWalkDir;
                             abcWalking = rawU < 0.97f;
-                            abcWalkRate = 0.92f;
+                            abcWalkRate = 1.65f;
                         }
                         break;
                     }
@@ -1011,7 +1011,7 @@ namespace Fbt.View
                         if (stage == BrunoComboStage.DuoBeatdown)
                             mista.PlayLoop("stand", 0.95f * bruno.TimeScale, 0.14f);
                         else if (stage == BrunoComboStage.TrioBeatdown)
-                            mista.PlayLoop("kick_stomp", Mathf.Lerp(1.25f, 1.65f, trioFrenzy) * bruno.TimeScale, 0.08f);
+                            mista.PlayLoop("kick_stomp", Mathf.Lerp(1.70f, 2.25f, trioFrenzy) * bruno.TimeScale, 0.06f);
                         else
                             mista.PlayLoop("stand", 0.95f * bruno.TimeScale, 0.16f);
                     }
@@ -1028,7 +1028,7 @@ namespace Fbt.View
                         if (stage == BrunoComboStage.DuoBeatdown)
                             narancia.PlayLoop("stand", 0.95f * bruno.TimeScale, 0.14f);
                         else if (stage == BrunoComboStage.TrioBeatdown)
-                            narancia.PlayLoop("kick_axe", Mathf.Lerp(1.30f, 1.72f, trioFrenzy) * bruno.TimeScale, 0.08f);
+                            narancia.PlayLoop("kick_axe", Mathf.Lerp(1.75f, 2.35f, trioFrenzy) * bruno.TimeScale, 0.06f);
                         else
                             narancia.PlayLoop("stand", 0.95f * bruno.TimeScale, 0.16f);
                     }
@@ -1046,7 +1046,7 @@ namespace Fbt.View
                             bv.GangMenacingTimer -= dt;
                             if (bv.GangMenacingTimer <= 0f)
                             {
-                                bv.GangMenacingTimer = 0.62f;
+                                bv.GangMenacingTimer = 0.38f;
                                 bv.KatakanaVfx.SpawnMenacingAura(abcPos, radius: 0.72f, count: 2, scale: 0.74f);
                             }
                         }
@@ -1058,14 +1058,14 @@ namespace Fbt.View
                     else if (abbacchio.ActionHold <= 0f)
                     {
                         if (stage == BrunoComboStage.TrioBeatdown)
-                            abbacchio.PlayLoop("kick_combo", Mathf.Lerp(1.42f, 1.68f, trioFrenzy) * bruno.TimeScale, 0.08f);
+                            abbacchio.PlayLoop("kick_combo", Mathf.Lerp(2.05f, 2.40f, trioFrenzy) * bruno.TimeScale, 0.06f);
                         else
                             abbacchio.PlayLoop("stand", 0.95f * bruno.TimeScale, 0.16f);
                     }
                 }
 
                 if (stageChanged && stage == BrunoComboStage.TrioBeatdown && bv.Gang[2] != null && bv.Gang[2].ActionHold <= 0f)
-                    bv.Gang[2].PlayAction("kick_combo", 1.36f * bruno.TimeScale, 0f, 1.06f, 0.05f);
+                    bv.Gang[2].PlayAction("kick_combo", 2.05f * bruno.TimeScale, 0f, 0.66f, 0.04f);
             }
 
             QueueBrunoGangComboCamera(bv, drawnWorld, bruno, combo, center, fwd, right, abcStartPos, ownHeroUnit, viewer);

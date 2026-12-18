@@ -29,8 +29,21 @@ namespace Fbt.View
             {
                 bool netDebuff = evo.AllStatsPercent < 0f || evo.CooldownPercent > 0f || evo.MagicResistanceBonus < 0f;
                 int stage = evo.HighestStage;
-                string badge = (uint)stage < (uint)ShiroStageBadges.Length ? ShiroStageBadges[stage] : $"ЭТ.{stage}";
-                string title = (uint)stage < (uint)ShiroStageTitles.Length ? ShiroStageTitles[stage] : $"Путь Проекции · Этап {stage}";
+                string routeSuffix = evo.Route switch
+                {
+                    ShiroRoute.Fate => " · Fate",
+                    ShiroRoute.Ubw => " · UBW",
+                    ShiroRoute.HeavensFeel => " · HF",
+                    _ => "",
+                };
+                string badge = evo.Route switch
+                {
+                    ShiroRoute.Fate => "FATE",
+                    ShiroRoute.Ubw => "UBW",
+                    ShiroRoute.HeavensFeel => "HF",
+                    _ => (uint)stage < (uint)ShiroStageBadges.Length ? ShiroStageBadges[stage] : $"ЭТ.{stage}",
+                };
+                string title = ((uint)stage < (uint)ShiroStageTitles.Length ? ShiroStageTitles[stage] : $"Путь Проекции · Этап {stage}") + routeSuffix;
                 string desc = null;
                 if (includeTooltipText)
                 {
@@ -42,9 +55,15 @@ namespace Fbt.View
                         ? proj.DiscountPercent(evo.Caster)
                         : Mathf.Clamp(stage * ShiroEvolution.StageDiscountPercent + (evo.HasStage(5) ? ShiroEvolution.Stage5DiscountPercent : 0), 0, 90);
                     int bmBonus = proj?.BlackMarketCostBonusPercent ?? 75;
-                    desc = $"Этап {stage}/7 · Потрачено печатей: {evo.TotalManaSpent}/{ShiroEvolution.Stage4SpentThreshold}\n" +
-                           $"Атрибуты: {(statsPct >= 0 ? "+" : "")}{statsPct}% · Маг. защита: {(mrPct >= 0 ? "+" : "")}{mrPct}% · Перезарядка: {(cdPct >= 0 ? "+" : "")}{cdPct}%\n" +
-                           $"Проекция: скидка −{discountPct}% (−{ShiroEvolution.StageDiscountPercent}%/этап{(evo.HasStage(5) ? $" + −{ShiroEvolution.Stage5DiscountPercent}% за 5 этап" : "")}) · Чёрный рынок +{bmBonus}%";
+                    desc = $"Этап {stage}/7{routeSuffix} · Потрачено печатей: {evo.TotalManaSpent}/{ShiroEvolution.Stage4SpentThreshold}\n" +
+                           $"Атрибуты: {(statsPct >= 0 ? "+" : "")}{statsPct}% · Маг. защита: {(mrPct >= 0 ? "+" : "")}{mrPct}% · Перезарядка: {(cdPct >= 0 ? "+" : "")}{cdPct}%";
+                    if (evo.Route == ShiroRoute.Fate)
+                        desc += $"\nРут Fate: снижение урона +{Mathf.RoundToInt(evo.IncomingDamageReductionPercent)}% · Авалон +{Mathf.RoundToInt(evo.RouteAvalonRegenPerSec)} HP/с · исх. урон {Mathf.RoundToInt(evo.OutgoingDamagePercent)}%";
+                    else if (evo.Route == ShiroRoute.Ubw)
+                        desc += $"\nРут UBW: доп. −10% КД и −10% скидка Проекции · вход. урон +{Mathf.RoundToInt(evo.IncomingDamageAmpPercent)}%";
+                    else if (evo.Route == ShiroRoute.HeavensFeel)
+                        desc += $"\nРут Heaven's Feel: исх. урон +{Mathf.RoundToInt(evo.OutgoingDamagePercent)}% · скорость +{Mathf.RoundToInt(evo.MoveSpeedPercent)}% · вход. урон +{Mathf.RoundToInt(evo.IncomingDamageAmpPercent)}% · лечение −{Mathf.RoundToInt(evo.IncomingHealingReductionPercent)}%";
+                    desc += $"\nПроекция: скидка −{discountPct}% · Чёрный рынок +{bmBonus}%";
                     if (evo.HasStage(1))
                     {
                         int freeCur = proj?.FreeProjections ?? 0;
@@ -67,6 +86,27 @@ namespace Fbt.View
                     Fraction = -1f,
                     Title = title,
                     Description = desc,
+                });
+            }
+
+            if (ShiroAvalonModifier.Of(unit) is ShiroAvalonModifier avalon)
+            {
+                var icon = LoadShiroIcon(ref shiroPassiveCompleteIcon, ref shiroPassiveCompleteTried, "Hud/shiro_passive_complete");
+                results.Add(new HudBuffInfo
+                {
+                    Key = "shiro_avalon",
+                    Kind = HudBuffKind.Buff,
+                    Icon = icon,
+                    Glyph = icon == null ? "АВАЛОН" : null,
+                    Badge = "АВАЛОН",
+                    Remaining = avalon.Remaining,
+                    Fraction = avalon.TotalDuration > 0f ? Mathf.Clamp01(avalon.Remaining / avalon.TotalDuration) : -1f,
+                    CombatLevel = avalon.DefenseLevel,
+                    Title = $"Авалон · Щит LVL {avalon.DefenseLevel}",
+                    Description = includeTooltipText
+                        ? $"Круговой щит LVL {avalon.DefenseLevel} (360°), снижение урона −{Mathf.RoundToInt(avalon.DamageReductionPct)}%, иммунитет к замедлениям и регенерация +{Mathf.RoundToInt(avalon.HealPerSec)} HP/с."
+                          + (avalon.CounterArmed ? "\nЗолотая отдача готова: блокирование атаки выпустит ударную волну." : "")
+                        : null,
                 });
             }
 

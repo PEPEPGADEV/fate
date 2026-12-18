@@ -1,6 +1,6 @@
 "DOTAAbilities"
 {
-	// Black Market Blue-tier item "Пиво" (2000 g base / 1500 g start, 30 s shared CD, 1-charge consumable): immediately fills hero-unique resource/charges to maximum.
+	// Black Market Blue-tier item "Пиво" (2000 g base / 1500 g start, 30 s shared CD, 1-charge consumable): immediately restores 25% of hero-unique resource/charges.
 	"item_craft_beer"
 	{
 		"BaseClass" "item_lua"
@@ -23,6 +23,7 @@
 		"AbilityValues"
 		{
 			"custom_cooldown" "30"
+			"refill_percent" "25"
 		}
 	}
 }

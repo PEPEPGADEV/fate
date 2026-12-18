@@ -6,6 +6,12 @@
 // _Mode 4: Focused metallic grinding sparks + crescent braking arc (Stage 7 clash-slow)
 // _Mode 5: Crisp radial sword impact star-flash, shockwave ring & shattering mana shards
 // _Mode 6: Directional 3D sword-pierce streak, swept chevron & forward exit-spark spray
+// _Mode 7: Wide radiant crescent slash wave (Caliburn golden light wave)
+// _Mode 8: 3D Fresnel golden sanctuary dome with subtle hex lattice & rising fairy-light motes (Avalon / Dispel shatter shell)
+// _Mode 9: Swept 3D anime crescent blade slash ribbon (Nine Lives crimson-steel cleave & Caliburn vertical arc)
+// _Mode 10: Azoth surgical through-pierce needle, diamond gem-star entry & rear exit crystal spray
+// _Mode 11: Azoth Strong Dispel fractured hex-rune seal shattering radially into prismatic crystal shards
+// _Mode 12: Azoth overhead dagger-tip diamond gem-glint + contracting mystic focus ring
 Shader "Fbt/ShiroTraceFx"
 {
     Properties
@@ -44,6 +50,7 @@ Shader "Fbt/ShiroTraceFx"
             struct Attributes
             {
                 float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
                 float2 uv : TEXCOORD0;
             };
 
@@ -51,13 +58,18 @@ Shader "Fbt/ShiroTraceFx"
             {
                 float4 positionCS : SV_POSITION;
                 float2 uv : TEXCOORD0;
+                float3 normalWS : TEXCOORD1;
+                float3 viewDirWS : TEXCOORD2;
             };
 
             Varyings Vert(Attributes input)
             {
                 Varyings o;
-                o.positionCS = TransformObjectToHClip(input.positionOS.xyz);
+                float3 posWS = TransformObjectToWorld(input.positionOS.xyz);
+                o.positionCS = TransformWorldToHClip(posWS);
                 o.uv = input.uv;
+                o.normalWS = TransformObjectToWorldNormal(input.normalOS);
+                o.viewDirWS = GetWorldSpaceNormalizeViewDir(posWS);
                 return o;
             }
 
@@ -428,6 +440,302 @@ Shader "Fbt/ShiroTraceFx"
                 return half4(col, saturate(intensity) * _Color.a);
             }
 
+            half4 EvalCaliburnWave(float2 uv)
+            {
+                // Clean, radiant holy-light crescent slash wave (uv.x = -1..+1 across width, uv.y = 0..1 tail->leading edge).
+                float x = uv.x * 2.0 - 1.0;
+                float ax = abs(x);
+                float y = uv.y;
+                float edgeFade = smoothstep(0.0, 0.08, uv.x) * smoothstep(1.0, 0.92, uv.x)
+                               * smoothstep(0.0, 0.14, y) * smoothstep(1.0, 0.94, y);
+                if (edgeFade <= 0.001) return 0;
+
+                float u = saturate(_Progress);
+                float t = _Time.y * 16.0 + _Seed * 7.0;
+
+                // Swept parabolic holy crescent blade edge: crisp nose at y=0.88, tapering cleanly toward outer wings.
+                float arcY = 0.88 - ax * ax * 0.44;
+                float behind = arcY - y;
+                float sideMask = smoothstep(1.0, 0.48, ax);
+
+                // Blinding razor-sharp incandescent leading edge (reads immediately as Excalibur/Caliburn beam blade).
+                float leadCore = exp(-abs(behind) * 86.0) * sideMask * 1.85;
+                float leadRim = exp(-abs(behind) * 24.0) * sideMask * 1.55;
+
+                // Silky streaming golden-light wake behind the blade edge — luminous, zero dark smoke or clutter.
+                float inWake = smoothstep(-0.025, 0.035, behind) * exp(-max(0.0, behind) * 3.1);
+                float ribFlow = 0.72 + 0.28 * sin(x * 14.0 + t * 0.5) * cos(y * 20.0 - t * 1.5);
+                float wake = inWake * sideMask * ribFlow * 1.12;
+
+                // Crisp inner holy-light energy ribbon + fine twinkling golden motes trailing behind.
+                float innerRib = exp(-abs(behind - 0.14) * 32.0) * smoothstep(0.84, 0.16, ax) * 0.62;
+                float sparks = 0.0;
+                [unroll]
+                for (int i = 0; i < 8; i++)
+                {
+                    float fi = (float)i;
+                    float h1 = Hash11(fi * 4.71 + _Seed * 9.1);
+                    float h2 = Hash11(fi * 8.13 + _Seed * 3.7 + 5.0);
+                    float sx = (h1 * 2.0 - 1.0) * 0.76;
+                    float sy = (0.86 - sx * sx * 0.42) - frac(h2 + u * 0.90) * 0.64;
+                    float2 d = float2((x - sx) * 1.35, (y - sy) * 1.75);
+                    sparks += exp(-dot(d, d) * 240.0) * smoothstep(0.0, 0.10, u) * 0.95;
+                }
+
+                float env = smoothstep(0.0, 0.08, u) * (1.0 - smoothstep(0.76, 1.0, u));
+                float intensity = (leadCore * 0.85 + leadRim + wake + innerRib + sparks) * edgeFade * env;
+                half3 col = lerp(_Color.rgb, half3(1.0, 0.99, 0.90), saturate(leadCore * 0.90 + innerRib * 0.50 + sparks * 0.72));
+                return half4(col, saturate(intensity) * _Color.a);
+            }
+
+            half4 EvalAvalonDome(Varyings input)
+            {
+                // 3D Fresnel golden sanctuary barrier dome (uv.x = azimuth 0..1, uv.y = elevation 0..1).
+                // _Progress < 0: persistent sanctuary aura (Avalon buff); _Progress >= 0: one-shot expanding shell (activate / counter-pulse / dispel shatter).
+                float3 N = normalize(input.normalWS);
+                float3 V = normalize(input.viewDirWS);
+                float ndotv = abs(dot(N, V));
+                float fresnel = pow(saturate(1.0 - ndotv), 2.35);
+                float rimSharp = pow(saturate(1.0 - ndotv), 5.2);
+
+                float2 uv = input.uv;
+                float t = _Time.y;
+                float bottomFade = smoothstep(0.0, 0.08, uv.y);
+                float topFade = smoothstep(1.0, 0.94, uv.y);
+
+                // Delicate Fate sacred energy lattice: scrolling fine meridian & latitude light threads (subtle, never noisy).
+                float latBand = pow(0.5 + 0.5 * cos((uv.y * 9.0 - t * 0.55) * 6.28318), 16.0);
+                float lonBand = pow(0.5 + 0.5 * cos((uv.x * 12.0 + t * 0.14 + _Seed) * 6.28318), 18.0);
+                float diagA = pow(0.5 + 0.5 * cos((uv.x * 10.0 + uv.y * 5.0 - t * 0.35) * 6.28318), 18.0);
+                float diagB = pow(0.5 + 0.5 * cos((uv.x * 10.0 - uv.y * 5.0 + t * 0.35) * 6.28318), 18.0);
+                float lattice = max(max(latBand * 0.55, lonBand * 0.38), max(diagA, diagB) * 0.42) * (0.28 + 0.72 * fresnel);
+
+                // Ground sanctuary rim glow where dome meets floor.
+                float baseRing = exp(-abs(uv.y - 0.045) * 42.0) * 0.85;
+
+                // Gentle rising golden fairy-light motes inside the sanctuary dome.
+                float motes = 0.0;
+                [unroll]
+                for (int i = 0; i < 8; i++)
+                {
+                    float fi = (float)i;
+                    float h1 = Hash11(fi * 5.31 + _Seed * 3.7);
+                    float h2 = Hash11(fi * 9.17 + _Seed * 7.1 + 11.0);
+                    float mx = frac(h1 + sin(t * 0.7 + fi) * 0.025);
+                    float my = frac(h2 + t * (0.22 + h1 * 0.18));
+                    float dx = min(abs(uv.x - mx), 1.0 - abs(uv.x - mx)) * 6.0;
+                    float dy = (uv.y - my) * 3.2;
+                    float d2 = dx * dx + dy * dy;
+                    motes += exp(-d2 * 140.0) * smoothstep(0.05, 0.25, my) * smoothstep(0.95, 0.70, my) * 0.90;
+                }
+
+                // Soft breathing aura pulse on persistent dome vs crisp flash-expand fade on burst shell.
+                float env = 1.0;
+                float shellBoost = 1.0;
+                if (_Progress >= 0.0)
+                {
+                    float u = saturate(_Progress);
+                    env = smoothstep(0.0, 0.12, u) * pow(1.0 - u, 1.35);
+                    shellBoost = lerp(1.55, 0.85, u);
+                    motes *= 0.4;
+                }
+                else
+                {
+                    env = 0.86 + 0.14 * sin(t * 4.5 + _Seed);
+                }
+
+                float intensity = (fresnel * 0.82 + rimSharp * 1.15 + lattice * 0.58 + baseRing + motes) * bottomFade * (0.45 + 0.55 * topFade) * env * shellBoost;
+                half3 hot = CoreWhite(_Color.rgb);
+                half3 col = lerp(_Color.rgb, hot, saturate(rimSharp * 0.80 + baseRing * 0.45 + motes * 0.75 + lattice * 0.35));
+                return half4(col, saturate(intensity) * _Color.a);
+            }
+
+            half4 EvalNineLivesArc(float2 uv)
+            {
+                // Curved 3D anime blade-slash ribbon (uv.x = 0..1 along sweep arc, uv.y = 0 inner trail -> 1 outer razor edge).
+                float u = saturate(_Progress);
+                float head = lerp(0.58, 1.0, smoothstep(0.0, 0.24, u));
+                float tail = smoothstep(0.14, 1.0, u);
+                float inSpan = smoothstep(tail - 0.16, tail + 0.08, uv.x) * smoothstep(head + 0.06, head - 0.10, uv.x);
+                if (inSpan <= 0.001) return 0;
+
+                // Taper ribbon width cleanly toward tail and razor tip.
+                float spanPos = saturate((uv.x - tail) / max(0.08, head - tail));
+                float widthTaper = sin(spanPos * PI);
+                float edgeY = 0.88;
+                float distFromEdge = edgeY - uv.y;
+
+                // Blinding razor-sharp incandescent cutting edge along outer rim (uv.y ~ 0.86..0.94).
+                float razorCore = exp(-abs(distFromEdge) * 58.0) * smoothstep(0.0, 0.22, spanPos) * 1.85;
+                float razorGlow = exp(-abs(distFromEdge) * 15.0) * widthTaper * 1.42;
+
+                // Swept high-velocity anime speed-lines trailing cleanly inward from the blade edge.
+                float behindEdge = smoothstep(-0.04, 0.04, distFromEdge) * exp(-max(0.0, distFromEdge) * lerp(4.6, 2.2, widthTaper));
+                float streak1 = 0.58 + 0.42 * sin(uv.y * 42.0 + _Seed * 9.0);
+                float streak2 = 0.62 + 0.38 * cos(uv.x * 26.0 - u * 18.0 + _Seed * 5.0);
+                float trail = behindEdge * widthTaper * streak1 * streak2 * 1.28;
+
+                // Fine cutting spark needles snapping off the tip of the sweep.
+                float tipD = abs(uv.x - head) * 4.5 + abs(uv.y - edgeY) * 3.0;
+                float tipFlash = exp(-tipD * 6.0) * (1.0 - smoothstep(0.35, 0.95, u)) * 1.25;
+
+                float fade = 1.0 - smoothstep(0.55, 1.0, u);
+                float edgeSoft = smoothstep(0.0, 0.06, uv.y) * smoothstep(1.0, 0.93, uv.y);
+                float intensity = (razorCore + razorGlow + trail + tipFlash) * inSpan * fade * edgeSoft;
+                half3 hotEdge = lerp(_Color.rgb, half3(1.0, 0.96, 0.92), 0.78);
+                half3 col = lerp(_Color.rgb, hotEdge, saturate(razorCore * 0.72 + tipFlash * 0.60));
+                return half4(col, saturate(intensity) * _Color.a);
+            }
+
+            half4 EvalAzothPierce(float2 uv)
+            {
+                // Crossed 3D quad aligned strictly along dagger thrust (+Z, 1.44 x 2.00 m).
+                // Surgical amethyst-white needle piercing straight through chest + diamond gem-star + rear crystal spray!
+                float2 d = float2((uv.x - 0.5) * 1.44, (uv.y - 0.525) * 2.00);
+                float edgeFade = smoothstep(0.0, 0.07, uv.x) * smoothstep(1.0, 0.93, uv.x)
+                               * smoothstep(0.0, 0.07, uv.y) * smoothstep(1.0, 0.93, uv.y);
+                if (edgeFade <= 0.001) return 0;
+
+                float u = saturate(_Progress);
+                float ease = 1.0 - (1.0 - u) * (1.0 - u);
+
+                // Blinding razor-sharp needle beam shooting cleanly through entry (d.y=-0.35) out the back (d.y=+0.95).
+                float beamEnv = smoothstep(0.0, 0.05, u) * (1.0 - smoothstep(0.20, 0.88, u));
+                float ySpan = smoothstep(-0.82, -0.16, d.y) * smoothstep(0.98, 0.22, d.y);
+                float coreW = lerp(0.032, 0.007, u);
+                float haloW = lerp(0.105, 0.024, u);
+                float needleCore = exp(-abs(d.x) / coreW) * ySpan * beamEnv * 1.95;
+                float needleHalo = exp(-abs(d.x) / haloW) * ySpan * beamEnv * 1.15;
+
+                // Iconic Tohsaka-gem 4-point diamond star flash + crisp diagonal X-glint right at chest entry (d.y = -0.10).
+                float2 pd = d - float2(0.0, -0.10);
+                float starEnv = smoothstep(0.0, 0.04, u) * (1.0 - smoothstep(0.10, 0.68, u));
+                float starH = exp(-abs(pd.y) * 44.0 - abs(pd.x) * 3.6) * 1.85;
+                float starV = exp(-abs(pd.x) * 42.0 - abs(pd.y) * 4.4) * 1.35;
+                float diagX = (exp(-abs(pd.x - pd.y) * 38.0) + exp(-abs(pd.x + pd.y) * 38.0)) * exp(-length(pd) * 4.5) * 0.95;
+                float gemCore = exp(-(abs(pd.x) * 5.2 + abs(pd.y) * 4.2)) * 2.10;
+                float gemStar = (starH + starV + diagX + gemCore) * starEnv;
+
+                // Crisp swept forward shock chevron bursting out behind the target's back.
+                float chevY = d.y - lerp(-0.14, 0.42, ease);
+                float chev = exp(-abs(chevY + abs(d.x) * 1.38) * 30.0)
+                           * smoothstep(0.64, 0.04, abs(d.x))
+                           * (1.0 - smoothstep(0.08, 0.72, u)) * 1.05;
+
+                // 10 sharp prismatic crystal splinters erupting forward out the exit side.
+                float splinters = 0.0;
+                [unroll]
+                for (int i = 0; i < 10; i++)
+                {
+                    float fi = (float)i;
+                    float h1 = Hash11(fi * 4.71 + _Seed * 10.3);
+                    float h2 = Hash11(fi * 8.39 + _Seed * 5.7 + 7.0);
+                    float side = (i % 2 == 0) ? 1.0 : -1.0;
+                    float ang = side * lerp(0.08, 0.72, h1);
+                    float2 dir = float2(sin(ang), cos(ang));
+                    float reach = lerp(0.08, lerp(0.45, 0.94, h2), ease);
+                    float along = dot(pd, dir);
+                    float perp = abs(pd.x * dir.y - pd.y * dir.x);
+                    float sp = exp(-perp * 85.0) * exp(-abs(along - reach) * 14.0) * (1.0 - smoothstep(0.24, 1.0, u));
+                    splinters += sp * 1.45;
+                }
+
+                float intensity = (needleCore + needleHalo + gemStar + chev + splinters) * edgeFade;
+                half3 cyanIce = half3(0.55, 0.98, 1.0);
+                half3 col = lerp(_Color.rgb, cyanIce, saturate(chev * 0.55 + splinters * 0.48 + needleHalo * 0.35));
+                col = lerp(col, half3(1.0, 0.99, 1.0), saturate(needleCore * 0.75 + gemCore * 0.85 + starH * 0.55));
+                return half4(col, saturate(intensity) * _Color.a);
+            }
+
+            half4 EvalAzothDispelShatter(float2 uv)
+            {
+                // Fracturing hexagonal mystic seal breaking into 12 prismatic amethyst-cyan crystal shards!
+                // Replaces the Avalon-like bubble dome so Azoth Strong Dispel reads unmistakably as "MAGIC SHATTERED".
+                float2 p = uv * 2.0 - 1.0;
+                float r = length(p);
+                if (r > 0.99) return 0;
+
+                float edgeMask = smoothstep(0.99, 0.86, r);
+                float u = saturate(_Progress);
+                float ease = 1.0 - (1.0 - u) * (1.0 - u);
+                float ang = atan2(p.y, p.x);
+
+                // Hexagonal SDF distance (6-sided mystic barrier sigil snapping open immediately on strike).
+                float aHex = abs(frac((ang + _Seed) / 1.0471975 + 0.5) - 0.5) * 1.0471975;
+                float hexR = r * cos(aHex);
+                float fastEase = 1.0 - pow(1.0 - u, 2.6);
+                float sigilR = lerp(0.38, 0.82, fastEase);
+                float gapMask = smoothstep(0.04 + u * 0.18, 0.14 + u * 0.18, abs(sin((ang + _Seed) * 3.0)));
+                float hexRim = exp(-abs(hexR - sigilR) * 38.0) * gapMask * (1.0 - smoothstep(0.28, 0.92, u)) * 1.75;
+                float innerHex = exp(-abs(hexR - sigilR * 0.64) * 46.0) * (1.0 - smoothstep(0.14, 0.72, u)) * 1.30;
+
+                // 6 razor fracture lightning cracks snapping radially from center during initial break (u = 0..0.52).
+                float crackPhase = 1.0 - smoothstep(0.10, 0.56, u);
+                float crackAngle = abs(sin((ang + _Seed) * 3.0));
+                float cracks = exp(-crackAngle * 24.0) * smoothstep(0.06, 0.22, r) * smoothstep(sigilR + 0.18, sigilR - 0.06, r) * crackPhase * 1.65;
+
+                // 12 crisp faceted diamond crystal shards flying outward immediately with bright specular edges.
+                float shards = 0.0;
+                float shardEdge = 0.0;
+                [unroll]
+                for (int i = 0; i < 12; i++)
+                {
+                    float fi = (float)i;
+                    float h1 = Hash11(fi * 5.23 + _Seed * 8.1);
+                    float h2 = Hash11(fi * 9.17 + _Seed * 4.3 + 13.0);
+                    float h3 = Hash11(fi * 13.7 + 2.5);
+                    float a = (fi / 12.0) * 6.28318 + (h1 - 0.5) * 0.34 + _Seed * 1.7;
+                    float2 dir = float2(cos(a), sin(a));
+                    float spin = a + u * (h3 > 0.5 ? 2.6 : -2.6);
+                    float2 sDir = float2(cos(spin), sin(spin));
+                    float2 sPerp = float2(-sDir.y, sDir.x);
+
+                    float dist = lerp(0.26, lerp(0.64, 0.95, h2), fastEase);
+                    float2 q = p - dir * dist;
+                    float sd = abs(dot(q, sDir)) * 0.62 + abs(dot(q, sPerp)) * 1.48;
+                    float sz = lerp(0.088, 0.028, u) * (0.76 + 0.52 * h1);
+                    float body = smoothstep(sz, sz * 0.32, sd);
+                    float rim = exp(-abs(sd - sz * 0.72) * 85.0);
+                    float sFade = smoothstep(0.0, 0.08, u) * (1.0 - smoothstep(0.42, 1.0, u));
+                    shards += body * sFade * 1.25;
+                    shardEdge += rim * sFade * 1.55;
+                }
+
+                float intensity = (hexRim + innerHex + cracks + shards + shardEdge) * edgeMask;
+                half3 cyanIce = half3(0.32, 0.96, 1.0);
+                half3 col = lerp(_Color.rgb, cyanIce, saturate(shards * 0.55 + hexRim * 0.45));
+                col = lerp(col, half3(1.0, 0.99, 1.0), saturate(cracks * 0.75 + shardEdge * 0.80 + innerHex * 0.50));
+                return half4(col, saturate(intensity) * _Color.a);
+            }
+
+            half4 EvalAzothBladeGlint(float2 uv)
+            {
+                // Iconic anime dagger-gem diamond glint on Azoth tip during overhead windup!
+                float2 p = uv * 2.0 - 1.0;
+                float r = length(p);
+                if (r > 0.99) return 0;
+
+                float u = saturate(_Progress);
+                float pulse = sin(u * PI);
+                float edgeMask = smoothstep(0.99, 0.82, r);
+
+                // Long crisp horizontal diamond flare + sharp vertical glint + jewel core.
+                float flareH = exp(-abs(p.y) * 42.0 - abs(p.x) * 2.2) * 1.75;
+                float flareV = exp(-abs(p.x) * 46.0 - abs(p.y) * 3.8) * 1.15;
+                float diagA = exp(-abs(p.x - p.y) * 44.0 - r * 5.2) * 0.60;
+                float diagB = exp(-abs(p.x + p.y) * 44.0 - r * 5.2) * 0.60;
+                float core = exp(-r * r * 36.0) * 1.55;
+
+                // Contracting mystic focus ring pulling energy into the Azoth gem right before the stab!
+                float ringR = lerp(0.82, 0.14, u);
+                float focusRing = exp(-abs(r - ringR) * 48.0) * 0.95;
+
+                float intensity = (flareH + flareV + diagA + diagB + core + focusRing) * edgeMask * (0.35 + 0.65 * pulse);
+                half3 col = lerp(_Color.rgb, half3(0.75, 0.98, 1.0), saturate(focusRing * 0.65 + flareH * 0.45));
+                col = lerp(col, half3(1.0, 0.99, 1.0), saturate(core * 0.85 + flareH * 0.40));
+                return half4(col, saturate(intensity) * _Color.a);
+            }
+
             half4 Frag(Varyings input) : SV_Target
             {
                 if (_Mode < 0.5) return EvalTraceSeal(input.uv);
@@ -436,7 +744,13 @@ Shader "Fbt/ShiroTraceFx"
                 if (_Mode < 3.5) return EvalTraceMotes(input.uv);
                 if (_Mode < 4.5) return EvalClashFlare(input.uv);
                 if (_Mode < 5.5) return EvalImpactBurst(input.uv);
-                return EvalPierceSlash(input.uv);
+                if (_Mode < 6.5) return EvalPierceSlash(input.uv);
+                if (_Mode < 7.5) return EvalCaliburnWave(input.uv);
+                if (_Mode < 8.5) return EvalAvalonDome(input);
+                if (_Mode < 9.5) return EvalNineLivesArc(input.uv);
+                if (_Mode < 10.5) return EvalAzothPierce(input.uv);
+                if (_Mode < 11.5) return EvalAzothDispelShatter(input.uv);
+                return EvalAzothBladeGlint(input.uv);
             }
             ENDHLSL
         }

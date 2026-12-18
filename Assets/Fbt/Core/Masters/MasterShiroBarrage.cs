@@ -30,12 +30,12 @@ namespace Fbt.Core
     /// Shirou F: Projected Weaponry (player_support_shiro_master_ability) — 0.75 s cast + 0.6 s linger (25 s CD):
     /// - Base: LVL 1 metal pipe projectile toward point.
     /// - Stage 4 (20 spent seals, sequential): LVL 1 projected sword.
-    /// - Stage 5 (4 max seals): 2 swords; with Master Upgrade, self/ally-hero cast grants 25 s orbiting sword shield (+1 sword / 5 s) that auto-clashes incoming dashes/projectiles.
+    /// - Stage 5 (4 max seals): 2 swords; with Master Upgrade, self/ally-hero cast grants 12 s orbiting sword shield (+1 sword / 5 s) that auto-clashes incoming dashes/projectiles.
     /// - Stage 6 (5 max seals): 3 swords.
     /// - Stage 7 (Master Upgrade after Stage 6): 4 swords; losing a LVL clash latches onto the enemy dash/projectile slowing it -30%/sword;
     ///   enemy-target cast summons 4 homing swords around the enemy that strike after 0.5 s with micro-stuns.
     /// </summary>
-    public sealed partial class ShiroSwordBarrage : MasterCastAbility
+    public sealed partial class ShiroSwordBarrage : MasterCastAbility, IMasterRouteAbility, IRightClickToggleAbility
     {
         public const string Name = "player_support_shiro_master_ability";
         public const int MaxLatchedSwords = 8;
@@ -50,7 +50,92 @@ namespace Fbt.Core
         public const float HomingOrbitAngularSpeed = 2.6f;
         public const float SwordVolleySpacing = 44f;
 
-        public const int CueSelfOrbit = 1, CueEnemyHoming = 2, CuePipeHit = 3, CueSwordHit = 4, CueSwordClashLatch = 5, CueHomingSwordHit = 6;
+        public const int CueSelfOrbit = 1, CueEnemyHoming = 2, CuePipeHit = 3, CueSwordHit = 4, CueSwordClashLatch = 5, CueHomingSwordHit = 6, CueRouteSelected = 7;
+
+        public ShiroCaliburn Caliburn { get; internal set; }
+        public ShiroAvalon Avalon { get; internal set; }
+        public ShiroNineLives NineLives { get; internal set; }
+        public ShiroAzoth Azoth { get; internal set; }
+
+        public ShiroRoute SelectedRoute { get; internal set; }
+        public bool FateUseAvalon { get; internal set; }
+        public bool HfUseAzoth { get; internal set; }
+
+        internal override bool HasActiveForm => true;
+
+        protected internal override Ability ActiveForm(Simulation sim, Unit caster)
+        {
+            if (!ShiroEvolution.RoutesEnabled) return this;
+            if (SelectedRoute == ShiroRoute.Fate)
+            {
+                if (FateUseAvalon && Avalon != null) return Avalon;
+                if (Caliburn != null) return Caliburn;
+            }
+            if (SelectedRoute == ShiroRoute.HeavensFeel)
+            {
+                if (HfUseAzoth && Azoth != null) return Azoth;
+                if (NineLives != null) return NineLives;
+            }
+            return this;
+        }
+
+        public bool IsRouteUnlocked(Unit caster) => ShiroEvolution.RoutesEnabled && ShiroEvolution.HasStage(caster, 4);
+        public int SelectedRouteId => ShiroEvolution.RoutesEnabled ? (int)SelectedRoute : (int)ShiroRoute.None;
+        public bool CanSelectRoute(Simulation sim, Unit caster) =>
+            ShiroEvolution.RoutesEnabled && IsRouteUnlocked(caster) && (SelectedRoute == ShiroRoute.None || sim?.Rounds.UniversalShop == true);
+
+        public bool TrySelectRoute(Simulation sim, Unit caster, int routeId)
+        {
+            if (!ShiroEvolution.RoutesEnabled) return false;
+            if (sim == null || !sim.IsAuthority || caster == null || caster.Kind != UnitKind.Master) return false;
+            if (routeId < (int)ShiroRoute.Fate || routeId > (int)ShiroRoute.HeavensFeel) return false;
+            if (!CanSelectRoute(sim, caster)) return false;
+            var next = (ShiroRoute)routeId;
+            if (SelectedRoute == next) return false;
+            if (caster.Casting != null && (caster.Casting == this || caster.Casting.CastFrom == this)) return false;
+
+            Caliburn?.CancelActive(sim, caster);
+            Avalon?.CancelActive(sim, caster);
+            NineLives?.CancelActive(sim, caster);
+            Azoth?.CancelActive(sim, caster);
+            SelectedRoute = next;
+            if (next != ShiroRoute.Fate) FateUseAvalon = false;
+            if (next != ShiroRoute.HeavensFeel) HfUseAzoth = false;
+            SyncSharedCooldown(CooldownRemaining);
+            ShiroEvolution.Sync(sim, caster);
+            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, caster.abilities.IndexOf(this), position: caster.Position, secondaryId: CueRouteSelected);
+            return true;
+        }
+
+        public bool CanRightClickToggle(Unit caster)
+        {
+            if (!ShiroEvolution.RoutesEnabled || caster == null) return false;
+            if (SelectedRoute == ShiroRoute.Fate)
+                return caster.Casting == null || (caster.Casting != Caliburn && caster.Casting != Avalon);
+            if (SelectedRoute == ShiroRoute.HeavensFeel)
+                return (caster.Casting == null || (caster.Casting != NineLives && caster.Casting != Azoth))
+                    && (NineLives == null || !NineLives.IsActiveSequence);
+            return false;
+        }
+
+        public bool ToggleRightClickMode(Simulation sim, Unit caster)
+        {
+            if (sim == null || !sim.IsAuthority || !CanRightClickToggle(caster)) return false;
+            if (SelectedRoute == ShiroRoute.Fate) FateUseAvalon = !FateUseAvalon;
+            else if (SelectedRoute == ShiroRoute.HeavensFeel) HfUseAzoth = !HfUseAzoth;
+            else return false;
+            SyncSharedCooldown(CooldownRemaining);
+            return true;
+        }
+
+        internal void SyncSharedCooldown(float cd)
+        {
+            CooldownRemaining = cd;
+            if (Caliburn != null) Caliburn.CooldownRemaining = cd;
+            if (Avalon != null) Avalon.CooldownRemaining = cd;
+            if (NineLives != null) NineLives.CooldownRemaining = cd;
+            if (Azoth != null) Azoth.CooldownRemaining = cd;
+        }
 
         readonly List<ShiroLatchedSword> latchedSwords = new List<ShiroLatchedSword>(MaxLatchedSwords);
         readonly List<ShiroOrbitInterceptor> orbitInterceptors = new List<ShiroOrbitInterceptor>(8);
@@ -74,7 +159,7 @@ namespace Fbt.Core
         public float SwordMicroStun { get; set; } = 0.27f;
         public float SwordCarryDistance { get; set; } = 360f;
         public float SwordCarryDuration { get; set; } = 0.27f;
-        public float OrbitDuration { get; set; } = 25f;
+        public float OrbitDuration { get; set; } = 12f;
         public float OrbitRegenInterval { get; set; } = 5f;
         public float OrbitDetectRadius { get; set; } = 880f;
         public float OrbitInterceptCollisionRadius { get; set; } = 32f;
@@ -159,7 +244,7 @@ namespace Fbt.Core
                 SwordRadius = Val("sword_radius", 16f), SwordForwardRadius = Val("sword_forward_radius", 26f), SwordCollisionRadius = Val("sword_collision_radius", 28f),
                 SwordIntMultiplier = Val("sword_int_multiplier", 2.0f), SwordMicroStun = Val("sword_microstun", 0.27f),
                 SwordCarryDistance = Val("sword_carry_distance", 360f), SwordCarryDuration = Val("sword_carry_duration", 0.27f),
-                OrbitDuration = Val("orbit_duration", 25f), OrbitRegenInterval = Val("orbit_regen_interval", 5f),
+                OrbitDuration = Val("orbit_duration", 12f), OrbitRegenInterval = Val("orbit_regen_interval", 5f),
                 OrbitDetectRadius = Val("orbit_detect_radius", 880f), OrbitInterceptCollisionRadius = Val("orbit_intercept_collision_radius", 32f),
                 EnemyCastRange = Val("enemy_cast_range", 900f), EnemySwordDelay = Val("enemy_sword_delay", 0.5f),
                 EnemySwordRingRadius = Val("enemy_sword_ring_radius", 220f), EnemySwordSpeed = Val("enemy_sword_speed", 1800f),
@@ -211,6 +296,7 @@ namespace Fbt.Core
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
             base.OnCastStart(sim, caster);
+            SyncSharedCooldown(CooldownRemaining);
             var hero = sim.GetMasterTargetHero(caster);
             if (hero == null || !hero.IsAlive) return;
 
@@ -237,6 +323,7 @@ namespace Fbt.Core
             ActiveMode = ShiroCastMode.Point;
             AimTargetUnitId = -1;
             caster.MasterCastFacingLocked = false;
+            SyncSharedCooldown(CooldownRemaining);
             base.OnCastInterrupted(sim, caster);
         }
 
@@ -260,6 +347,7 @@ namespace Fbt.Core
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             StartMasterCooldown(sim, caster, CastTime);
+            SyncSharedCooldown(CooldownRemaining);
             var mode = ActiveMode;
             int targetId = AimTargetUnitId;
             ActiveMode = ShiroCastMode.Point;
@@ -352,6 +440,16 @@ namespace Fbt.Core
 
         internal override void StepAbility(Simulation sim, Unit master, float masterDt, float heroDt)
         {
+            if (ShiroEvolution.RoutesEnabled && sim.IsAuthority && SelectedRoute == ShiroRoute.Fate && ShiroEvolution.HasStage(master, 4))
+            {
+                var ownerHero = sim.GetMasterTargetHero(master);
+                if (ownerHero != null && ownerHero.IsAlive && !ownerHero.HealingDisabled && ownerHero.Health < ownerHero.MaxHealth)
+                {
+                    float hps = ShiroEvolutionModifier.Of(ownerHero)?.RouteAvalonRegenPerSec ?? 0f;
+                    if (hps > 0f) sim.Heal(ownerHero, hps * heroDt);
+                }
+            }
+
             if (materializingSwords.Count == 0
                 && PendingHomingTargetId < 0
                 && latchedSwords.Count == 0

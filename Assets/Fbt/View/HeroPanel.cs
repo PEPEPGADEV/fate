@@ -178,9 +178,9 @@ namespace Fbt.View
         float damageTrailFraction = 1f;
         float peakLockDuration;
         int shownAgi = -1, shownAgiBonus = -999, shownStr = -1, shownStrBonus = -999, shownInt = -1, shownIntBonus = -999, shownSpd = -1, shownMr = -1, shownTurn = -1;
-        int shownResTenths = -1, shownResMaxTenths = -1, shownResCompact = -1;
+        int shownResTenths = -1, shownResMaxTenths = -1, shownResAuxTenths = -1, shownResCompact = -1;
         ResourceBarStyle shownResStyle;
-        int shownSecResTenths = -1, shownSecResMaxTenths = -1, shownSecResCompact = -1;
+        int shownSecResTenths = -1, shownSecResMaxTenths = -1, shownSecResAuxTenths = -1, shownSecResCompact = -1;
         ResourceBarStyle shownSecResStyle;
         string shownState, shownBadgeText;
         Texture2D shownCardPortrait;
@@ -502,8 +502,10 @@ namespace Fbt.View
                 {
                     resourceTrack.style.display = DisplayStyle.None;
                     shownResTenths = -1;
+                    shownResAuxTenths = -1;
                     if (secondaryResourceTrack != null) secondaryResourceTrack.style.display = DisplayStyle.None;
                     shownSecResTenths = -1;
+                    shownSecResAuxTenths = -1;
                     ClearBuffBar();
                 }
                 else
@@ -620,8 +622,10 @@ namespace Fbt.View
                 if (statusBar != null) statusBar.style.display = DisplayStyle.None;
                 if (resourceTrack != null) resourceTrack.style.display = DisplayStyle.None;
                 shownResTenths = -1;
+                shownResAuxTenths = -1;
                 if (secondaryResourceTrack != null) secondaryResourceTrack.style.display = DisplayStyle.None;
                 shownSecResTenths = -1;
+                shownSecResAuxTenths = -1;
                 if (masterCard != null) masterCard.style.display = DisplayStyle.None;
             }
             deck?.EnableInClassList("minimal-hud", minimal);

@@ -443,15 +443,21 @@ namespace Fbt.View
                         }
                         else if (itemId == ItemId.TeterivBeer)
                         {
-                            PlaySound(e, "Items/teteriv_beer");
-                            TriggerTeterivBeerUse(e, unit);
+                            if (!e.HiddenByCamo)
+                            {
+                                PlaySound(e, "Items/teteriv_beer");
+                                TriggerTeterivBeerUse(e, unit);
+                            }
                         }
                         else if (itemId == ItemId.CraftBeer)
                         {
-                            var followAt = e.HitLocation != null ? e.HitLocation : e.Transform;
-                            var at = HitPos(e, 1f);
-                            SpawnTimed("particles/items2_fx/refresher.vpcf", unit, unit.Id, followAt, 2.2f, at, e.Transform.rotation, positionOnly: true);
-                            PlaySound(e, "Items/teteriv_beer");
+                            if (!e.HiddenByCamo)
+                            {
+                                var followAt = e.HitLocation != null ? e.HitLocation : e.Transform;
+                                var at = HitPos(e, 1f);
+                                SpawnTimed("particles/items2_fx/refresher.vpcf", unit, unit.Id, followAt, 2.2f, at, e.Transform.rotation, positionOnly: true);
+                                PlaySound(e, "Items/teteriv_beer");
+                            }
                         }
                         else if (itemId == ItemId.Kawarimi || itemId == ItemId.TohsakaTokiomi || itemId == ItemId.Bat)
                         {
@@ -544,7 +550,7 @@ namespace Fbt.View
                             PlayPositionalSound("Items/Squash/plant", zoneCenter, unit.TimeScale, unit.Id, volumeScale: 1.55f, minDist: 45f, maxDist: 170f);
                             FollowCamera.Shake(5.5f, 0.20f);
                         }
-                        else if (itemId == ItemId.DuelBigBob)
+                        else if (itemId == ItemId.DuelBigBob || itemId == ItemId.BigBob)
                         {
                             var dropPos = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
                             SpawnTimedAoeRingFlash(

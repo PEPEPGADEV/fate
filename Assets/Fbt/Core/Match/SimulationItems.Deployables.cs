@@ -371,6 +371,23 @@ namespace Fbt.Core
             SquashAbility.Of(squash)?.Arm(squash);
         }
 
+        void ExecutePlantBigBob(Unit hero, int slot, Vector2 point, Vector2? originOverride = null)
+        {
+            float range = ItemCatalog.CastRange(ItemId.BigBob);
+            var origin = originOverride ?? hero.Position;
+            var pos = ClampDeployOrigin(origin, point, MasterCore.SafeForward(hero), range);
+            pos = ResolveNearestInCurrentZone(origin, pos);
+
+            ConsumeItemCharge(hero, slot, ItemId.BigBob, 0f);
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.BigBob, position: pos);
+            if (!IsAuthority) return;
+
+            var squash = SpawnOrReuseStrashilkaUnit(hero, Loadouts.Squash, pos);
+            var aimDir = TryDirection(origin, pos, out var d, out _) ? d : MasterCore.SafeForward(hero);
+            Face(squash, aimDir, instant: true);
+            SquashAbility.Of(squash)?.ArmBigBob(squash, pos, DuelState.BigBobIntroFallDuration);
+        }
+
         internal void DetonateSquashImpact(Unit squash, Vector2 landPos)
         {
             if (!IsAuthority || squash == null) return;
@@ -389,7 +406,7 @@ namespace Fbt.Core
             bool directHitAny = false;
 
             bool fromChest = squashAb?.LaunchedFromChest == true;
-            var damageItem = isBigBob ? ItemId.DuelBigBob : fromChest ? ItemId.MegaStrashilkaSquash : ItemId.Squash;
+            var damageItem = isBigBob ? (Rounds.Duel.IsActive ? ItemId.DuelBigBob : ItemId.BigBob) : fromChest ? ItemId.MegaStrashilkaSquash : ItemId.Squash;
             var prevSource = activeDamageSource;
             activeDamageSource = DamageSourceKind.Item;
             using (BeginDamageScope(-(int)damageItem - 2))

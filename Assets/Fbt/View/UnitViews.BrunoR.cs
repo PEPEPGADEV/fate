@@ -54,10 +54,10 @@ namespace Fbt.View
                         if (st != null) st.wrapMode = WrapMode.Loop;
                         if (actionChanged || e.Clip != clip || !e.Animation.IsPlaying(clip))
                         {
-                            e.ActionBaseRate = 1.75f;
+                            e.ActionBaseRate = 2.15f;
                             e.ActionRemaining = 0.20f;
                             e.PlayOutRate = -1f;
-                            PlayFromStart(e, clip, 1.75f * unit.TimeScale, unit.TimeScale);
+                            PlayFromStart(e, clip, 2.15f * unit.TimeScale, unit.TimeScale);
                         }
                         else
                         {
@@ -75,7 +75,7 @@ namespace Fbt.View
                     {
                         string fin = ResolveClip(e.Animation, "attack_2") ?? ResolveClip(e.Animation, "rush_end");
                         if (fin != null)
-                            PlayBrunoStandClip(e, unit, fin, 1.35f, Mathf.Max(0.55f, core.ActionRemaining));
+                            PlayBrunoStandClip(e, unit, fin, 1.65f, Mathf.Max(0.45f, core.ActionRemaining));
                     }
                     float rise = r != null && r.Phase == BrunoRPhase.FinisherWindup
                         ? Mathf.Clamp01(r.PhaseElapsed / Mathf.Max(0.06f, r.FinisherWindupDuration))
@@ -222,10 +222,10 @@ namespace Fbt.View
                                 if (st != null) st.wrapMode = WrapMode.Loop;
                                 if (LastRPhase != BrunoRPhase.Barrage || e.Clip != clip || !e.Animation.IsPlaying(clip))
                                 {
-                                    e.ActionBaseRate = 1.25f;
-                                    e.ActionRemaining = Mathf.Max(0.35f, r.BarrageDuration - r.PhaseElapsed + 0.15f);
+                                    e.ActionBaseRate = 1.55f;
+                                    e.ActionRemaining = Mathf.Max(0.30f, r.BarrageDuration - r.PhaseElapsed + 0.14f);
                                     e.PlayOutRate = -1f;
-                                    PlayFromStart(e, clip, 1.25f * unit.TimeScale, unit.TimeScale, fadeOverride: 0.10f);
+                                    PlayFromStart(e, clip, 1.55f * unit.TimeScale, unit.TimeScale, fadeOverride: 0.09f);
                                 }
                                 else
                                 {
@@ -240,10 +240,10 @@ namespace Fbt.View
                                 string clip = ResolveClip(e.Animation, "rush_end") ?? ResolveClip(e.Animation, "ari_end");
                                 if (clip != null)
                                 {
-                                    e.ActionBaseRate = 1.55f;
-                                    e.ActionRemaining = r.FinisherWindupDuration + 0.35f;
-                                    e.PlayOutRate = 1.15f;
-                                    PlayFromStart(e, clip, 1.55f * unit.TimeScale, unit.TimeScale, fadeOverride: 0.08f);
+                                    e.ActionBaseRate = 1.80f;
+                                    e.ActionRemaining = r.FinisherWindupDuration + 0.30f;
+                                    e.PlayOutRate = 1.20f;
+                                    PlayFromStart(e, clip, 1.80f * unit.TimeScale, unit.TimeScale, fadeOverride: 0.07f);
                                 }
                             }
                         }
@@ -316,7 +316,7 @@ namespace Fbt.View
 
                     case BrunoR.CueBarrageHit:
                     {
-                        RushVictimFlinchRemaining = 0.11f;
+                        RushVictimFlinchRemaining = 0.09f;
                         RushVictimFlinchSign = -RushVictimFlinchSign;
                         int seq = RushBarrageSoundSeq++;
                         if (posVisible)

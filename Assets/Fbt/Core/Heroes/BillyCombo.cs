@@ -298,6 +298,8 @@ namespace Fbt.Core
         }
 
         public override bool IsCombo => true;
+        // 3D sniper bullets deal damage directly to shared-health companions (shared HP pool) instead of passing through them.
+        internal override bool IgnoresSharedCompanionHit(Simulation sim, Unit caster) => false;
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;

@@ -31,6 +31,7 @@ namespace Fbt.View
             public float LastRemaining;
             public bool Active;
             public bool WasPaused;
+            public bool PendingFoamBurst;
         }
 
         readonly Dictionary<int, TeterivBeerRig> teterivBeerRigs = new Dictionary<int, TeterivBeerRig>(8);
@@ -228,6 +229,7 @@ namespace Fbt.View
             var root = new GameObject($"TeterivBeerFx_{unitId}");
             root.transform.SetParent(transform, false);
             root.transform.SetPositionAndRotation(e.Transform.position, Quaternion.identity);
+            root.SetActive(false);
 
             var bubblesPs = CreateBeerBubblesPs(root.transform);
             var plusesPs = CreateBeerPlusesPs(root.transform);
@@ -436,28 +438,36 @@ namespace Fbt.View
             if (e == null || unit == null || e.Transform == null) return;
             var rig = GetOrCreateTeterivBeerRig(e, unit.Id);
             if (rig == null) return;
-            rig.Root.transform.position = e.Transform.position;
             rig.PopPulse = 1f;
-            rig.FoamBurstPs?.Emit(16);
+            rig.PendingFoamBurst = true;
         }
 
         void UpdateTeterivBeerFx(Entry e, Unit unit, bool hidden, bool worldPaused)
         {
             if (e == null || unit == null || e.Transform == null) return;
-            var mod = TeterivBeerModifier.Of(unit);
-            bool active = !hidden && !e.MeshHidden && unit.IsAlive && mod != null;
+            bool suppressed = hidden || e.MeshHidden || !unit.IsAlive;
+            var mod = suppressed ? null : TeterivBeerModifier.Of(unit);
+            bool active = !suppressed && mod != null;
 
             if (!active && !teterivBeerRigs.ContainsKey(unit.Id)) return;
             var rig = GetOrCreateTeterivBeerRig(e, unit.Id);
             if (rig == null) return;
+
+            // Unconditionally clear & deactivate whenever hidden by fog/camo/mesh-hide/death
+            // (even when rig.Active was already false with lingering bubbles/pluses/bursts or paused).
+            if (suppressed)
+            {
+                ClearAndHideTeterivBeerRig(rig);
+                return;
+            }
 
             var targetPos = e.Transform.position;
             bool teleported = rig.Active && (targetPos - rig.Root.transform.position).sqrMagnitude > 9f;
             rig.Root.transform.position = targetPos;
             if (teleported)
             {
-                rig.BubblesPs.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-                rig.PlusesPs.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                ClearBeerPs(rig.BubblesPs);
+                ClearBeerPs(rig.PlusesPs);
                 if (active) { rig.BubblesPs.Play(); rig.PlusesPs.Play(); }
             }
 
@@ -490,8 +500,16 @@ namespace Fbt.View
             SetBeerPsSpeed(rig.FoamBurstPs, simSpeed);
             SetBeerPsSpeed(rig.SplashBurstPs, simSpeed);
 
+            if (rig.PendingFoamBurst)
+            {
+                rig.PendingFoamBurst = false;
+                if (!rig.Root.activeSelf) rig.Root.SetActive(true);
+                rig.FoamBurstPs?.Emit(16);
+            }
+
             if (active)
             {
+                if (!rig.Root.activeSelf) rig.Root.SetActive(true);
                 if (!rig.Active)
                 {
                     rig.Active = true;
@@ -508,25 +526,24 @@ namespace Fbt.View
 
                 PushTeterivGroundDecals(rig, targetPos, mod.Remaining);
             }
-            else if (rig.Active)
+            else
             {
-                bool cancelledEarly = !hidden && !e.MeshHidden && unit.IsAlive && rig.LastRemaining > 0.22f;
-                rig.Active = false;
-                rig.LastRemaining = 0f;
-                rig.PopPulse = 0f;
-                if (hidden || e.MeshHidden || !unit.IsAlive)
+                if (rig.Active)
                 {
-                    rig.BubblesPs.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-                    rig.PlusesPs.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-                    rig.FoamBurstPs.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-                    rig.SplashBurstPs.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-                }
-                else
-                {
+                    bool cancelledEarly = rig.LastRemaining > 0.22f;
+                    rig.Active = false;
+                    rig.LastRemaining = 0f;
+                    rig.PopPulse = 0f;
                     rig.BubblesPs.Stop(true, ParticleSystemStopBehavior.StopEmitting);
                     rig.PlusesPs.Stop(true, ParticleSystemStopBehavior.StopEmitting);
-                    if (cancelledEarly) rig.SplashBurstPs?.Emit(14);
+                    if (cancelledEarly)
+                    {
+                        if (!rig.Root.activeSelf) rig.Root.SetActive(true);
+                        rig.SplashBurstPs?.Emit(14);
+                    }
                 }
+                if (rig.Root.activeSelf && !HasAliveBeerParticles(rig))
+                    rig.Root.SetActive(false);
             }
         }
 
@@ -587,17 +604,40 @@ namespace Fbt.View
                 main.simulationSpeed = speed;
         }
 
-        void CleanupTeterivBeerRig(int unitId)
+        static void ClearBeerPs(ParticleSystem ps)
         {
-            if (!teterivBeerRigs.TryGetValue(unitId, out var rig) || rig == null) return;
+            if (ps == null) return;
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            ps.Clear(true);
+        }
+
+        static bool HasAliveBeerParticles(TeterivBeerRig rig) =>
+            rig != null
+            && ((rig.BubblesPs != null && rig.BubblesPs.particleCount > 0)
+                || (rig.PlusesPs != null && rig.PlusesPs.particleCount > 0)
+                || (rig.FoamBurstPs != null && rig.FoamBurstPs.particleCount > 0)
+                || (rig.SplashBurstPs != null && rig.SplashBurstPs.particleCount > 0));
+
+        static void ClearAndHideTeterivBeerRig(TeterivBeerRig rig)
+        {
+            if (rig == null) return;
             rig.Active = false;
             rig.LastRemaining = 0f;
             rig.PopPulse = 0f;
             rig.WasPaused = false;
-            rig.BubblesPs?.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-            rig.PlusesPs?.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-            rig.FoamBurstPs?.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-            rig.SplashBurstPs?.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            rig.PendingFoamBurst = false;
+            ClearBeerPs(rig.BubblesPs);
+            ClearBeerPs(rig.PlusesPs);
+            ClearBeerPs(rig.FoamBurstPs);
+            ClearBeerPs(rig.SplashBurstPs);
+            if (rig.Root != null && rig.Root.activeSelf)
+                rig.Root.SetActive(false);
+        }
+
+        void CleanupTeterivBeerRig(int unitId)
+        {
+            if (!teterivBeerRigs.TryGetValue(unitId, out var rig) || rig == null) return;
+            ClearAndHideTeterivBeerRig(rig);
         }
 
         void ClearTeterivBeerFx()

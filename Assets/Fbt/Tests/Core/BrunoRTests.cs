@@ -39,8 +39,8 @@ namespace Fbt.Core.Tests
             var r = BrunoR.Of(bruno);
 
             Assert.AreEqual(2, r.BaseCombatLevel, "Bruno R must be LVL 2");
-            Assert.IsTrue(r.TotalRushDuration >= 1.50f && r.TotalRushDuration <= 2.00f,
-                $"Total rush duration ({r.TotalRushDuration:0.00} s) must stay within 1.5-2.0 s");
+            Assert.IsTrue(r.TotalRushDuration >= 1.15f && r.TotalRushDuration <= 1.45f,
+                $"Total rush duration ({r.TotalRushDuration:0.00} s) must stay within 1.15-1.45 s");
 
             float hp1Before = firstEnemy.Health;
             float hp2Before = secondEnemy.Health;
@@ -75,12 +75,16 @@ namespace Fbt.Core.Tests
                     Assert.IsFalse(firstEnemy.IsStunned, "Finisher uppercut must NOT stun — only Bruno T stuns");
                     chainedT = sim.Apply(bruno, Order.Cast(tIdx, Vector2.Zero));
                 }
+                else if (chainedT && BrunoT.Of(bruno).Phase == BrunoTPhase.None)
+                {
+                    break;
+                }
             }
 
             Assert.IsTrue(sawDashing, "Stand must dash forward before latching");
             Assert.IsTrue(sawBarrage, "Stand dash must transition into Barrage on hitting first target");
             Assert.IsTrue(sawFinisher, "Barrage must transition into FinisherWindup");
-            Assert.That(barrageElapsed, Is.InRange(1.45f, 2.05f), "Rush sequence duration must be ~1.5-2.0 s");
+            Assert.That(barrageElapsed, Is.InRange(1.15f, 1.45f), "Rush sequence duration must be ~1.2-1.4 s");
             Assert.AreEqual(hp2Before, secondEnemy.Health, 1e-2f, "Second enemy behind first target must stay untouched");
             Assert.Less(firstEnemy.Health, hp1Before, "First enemy must take full barrage + finisher damage");
             Assert.IsTrue(chainedT, "Finisher knockup must chain directly into Bruno T");
@@ -140,6 +144,10 @@ namespace Fbt.Core.Tests
                         "Enemy must remain well inside CastRadius around Sticky Fingers");
 
                     chainedT = sim.Apply(bruno, Order.Cast(tIdx, Vector2.Zero));
+                }
+                else if (chainedT && t.Phase == BrunoTPhase.None)
+                {
+                    break;
                 }
             }
 

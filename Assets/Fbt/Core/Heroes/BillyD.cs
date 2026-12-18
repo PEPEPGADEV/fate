@@ -228,10 +228,19 @@ namespace Fbt.Core
                 attacker.AttackWardId = -1;
         }
 
-        bool IUniqueResourceRefillAbility.RefillUniqueResource(Simulation sim, Unit owner)
+        bool IUniqueResourceRefillAbility.RefillUniqueResource(Simulation sim, Unit owner, float fraction)
         {
-            if (owner == null || !owner.IsAlive) return false;
-            Refill(sim, owner, animate: true);
+            if (owner == null || !owner.IsAlive || !(fraction > 0f)) return false;
+            float f = Math.Clamp(fraction, 0f, 1f);
+            if (f >= 1f - 1e-4f)
+            {
+                Refill(sim, owner, animate: true);
+                return true;
+            }
+            int add = Math.Max(1, (int)MathF.Ceiling(MaxBullets * f - 1e-4f));
+            Bullets = Math.Min(MaxBullets, Bullets + add);
+            SpentStep = 0;
+            ReloadSeq++;
             return true;
         }
 

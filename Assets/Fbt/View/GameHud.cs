@@ -83,6 +83,7 @@ namespace Fbt.View
         ShiroProjectionPanel shiroProjection;
         ContractTargetPanel contractPicker;
         StrictRulesPanel strictRules;
+        MasterRoutePanel masterRoute;
         TalentTreePanel talentTree;
         ScoreboardPanel scoreboard;
         DeathRecapPanel deathRecap;
@@ -266,6 +267,7 @@ namespace Fbt.View
                 shiroProjection?.Close();
                 contractPicker?.Close();
                 strictRules?.Close();
+                masterRoute?.Close();
                 talentTree?.Close();
                 eventEncyclopedia?.Close();
                 eventBriefing?.ClosePreview();
@@ -326,6 +328,7 @@ namespace Fbt.View
                 shiroProjection?.Close();
                 contractPicker?.Close();
                 strictRules?.Close();
+                masterRoute?.Close();
                 talentTree?.Close();
                 eventBriefing?.ClosePreview();
             });
@@ -336,6 +339,7 @@ namespace Fbt.View
                 (slot, targetUnitId) => playerInput?.QueueContractTarget(slot, targetUnitId),
                 (abilityIndex, targetUnitId) => playerInput?.QueueEnemyPickerAbilityTarget(abilityIndex, targetUnitId));
             strictRules = new StrictRulesPanel(root, net);
+            masterRoute = new MasterRoutePanel(root, net);
             hero = new HeroPanel(
                 root,
                 playerInput,
@@ -343,7 +347,7 @@ namespace Fbt.View
                 toggleBlackMarket: () =>
                 {
                     if (blackMarket == null) return;
-                    if (!blackMarket.IsOpen) { duelMerchant?.Close(); talentTree?.Close(); shiroProjection?.Close(); contractPicker?.Close(); strictRules?.Close(); eventEncyclopedia?.Close(); eventBriefing?.ClosePreview(); }
+                    if (!blackMarket.IsOpen) { duelMerchant?.Close(); talentTree?.Close(); shiroProjection?.Close(); contractPicker?.Close(); strictRules?.Close(); masterRoute?.Close(); eventEncyclopedia?.Close(); eventBriefing?.ClosePreview(); }
                     blackMarket.Toggle();
                 },
                 toggleTalentTree: ToggleTalentTreePanel,
@@ -775,6 +779,7 @@ namespace Fbt.View
             shiroProjection?.Close();
             contractPicker?.Close();
             strictRules?.Close();
+            masterRoute?.Close();
             hero?.ClosePopovers();
             hero?.HideTooltip();
             duelMerchant.Open();
@@ -784,7 +789,7 @@ namespace Fbt.View
         public bool BlocksWorldInput(Vector2 screenPosition)
         {
             if (!isActiveAndEnabled || root?.panel == null) return false;
-            if (menu.LobbyShown || settingsMenu.IsOpen || blackMarket?.IsOpen == true || duelMerchant?.IsOpen == true || eventBriefing?.IsOpen == true || eventEncyclopedia?.IsOpen == true || shiroProjection?.IsOpen == true || contractPicker?.IsOpen == true || strictRules?.IsOpen == true || talentTree?.IsOpen == true || scoreboard?.IsOpen == true || victoryShown || pingController?.IsWheelOpen == true) return true;
+            if (menu.LobbyShown || settingsMenu.IsOpen || blackMarket?.IsOpen == true || duelMerchant?.IsOpen == true || eventBriefing?.IsOpen == true || eventEncyclopedia?.IsOpen == true || shiroProjection?.IsOpen == true || contractPicker?.IsOpen == true || strictRules?.IsOpen == true || masterRoute?.IsOpen == true || talentTree?.IsOpen == true || scoreboard?.IsOpen == true || victoryShown || pingController?.IsWheelOpen == true) return true;
             if (root.panel.GetCapturingElement(PointerId.mousePointerId) != null) return true;
             int frame = Time.frameCount;
             if (cachedPickFrame == frame
@@ -800,10 +805,10 @@ namespace Fbt.View
             return cachedPickHit;
         }
 
-        internal bool LobbyBlocking => menu?.LobbyShown == true || settingsMenu?.IsOpen == true || blackMarket?.IsOpen == true || duelMerchant?.IsOpen == true || eventBriefing?.IsOpen == true || eventEncyclopedia?.IsOpen == true || shiroProjection?.IsOpen == true || contractPicker?.IsOpen == true || strictRules?.IsOpen == true || talentTree?.IsOpen == true || victoryShown;
+        internal bool LobbyBlocking => menu?.LobbyShown == true || settingsMenu?.IsOpen == true || blackMarket?.IsOpen == true || duelMerchant?.IsOpen == true || eventBriefing?.IsOpen == true || eventEncyclopedia?.IsOpen == true || shiroProjection?.IsOpen == true || contractPicker?.IsOpen == true || strictRules?.IsOpen == true || masterRoute?.IsOpen == true || talentTree?.IsOpen == true || victoryShown;
         internal bool IsStageCameraActive => (menu != null && menu.StageCameraActive) || victoryShown;
         internal bool EditingMenuText => menu?.EditingText == true || settingsMenu?.EditingText == true;
-        internal bool SuppressCombatInput => settingsMenu?.IsOpen == true || blackMarket?.IsOpen == true || duelMerchant?.IsOpen == true || eventBriefing?.IsOpen == true || eventEncyclopedia?.IsOpen == true || shiroProjection?.IsOpen == true || contractPicker?.IsOpen == true || strictRules?.IsOpen == true || talentTree?.IsOpen == true || EditingMenuText;
+        internal bool SuppressCombatInput => settingsMenu?.IsOpen == true || blackMarket?.IsOpen == true || duelMerchant?.IsOpen == true || eventBriefing?.IsOpen == true || eventEncyclopedia?.IsOpen == true || shiroProjection?.IsOpen == true || contractPicker?.IsOpen == true || strictRules?.IsOpen == true || masterRoute?.IsOpen == true || talentTree?.IsOpen == true || EditingMenuText;
         internal bool HasOpenHudPopover =>
             (hero != null && hero.HasOpenPopover)
             || topBar?.HasOpenPopover == true
@@ -838,6 +843,7 @@ namespace Fbt.View
                 else if (shiroProjection?.IsOpen == true) shiroProjection.Close();
                 else if (contractPicker?.IsOpen == true) contractPicker.Close();
                 else if (strictRules?.IsOpen == true) strictRules.Close();
+                else if (masterRoute?.IsOpen == true) masterRoute.Close();
                 else if (talentTree?.IsOpen == true) talentTree.Close();
                 else if (scoreboard?.Close() == true) { }
                 else if (deathRecap?.Close() == true) { }
@@ -1056,6 +1062,8 @@ namespace Fbt.View
             shiroProjection?.Update(commandSim, commandHero, commandSim?.GetMaster(commandHero));
             contractPicker?.Update(commandSim, commandHero);
             strictRules?.Update(world, own, commandHero, suppressHud: lobbyOpen || victoryShown || minimalHud);
+            // Master route choice modal temporarily disabled while ShiroEvolution.RoutesEnabled == false (kept for future return).
+            // masterRoute?.Update(commandSim, commandHero, suppressHud: lobbyOpen || victoryShown || minimalHud);
             talentTree?.Update(commandSim, commandHero, lobbyHidden: lobbyOpen);
             if (scoreboard != null)
             {

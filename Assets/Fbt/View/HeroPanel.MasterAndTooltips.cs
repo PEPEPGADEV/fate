@@ -243,6 +243,26 @@ namespace Fbt.View
 
                     slotRoot.RegisterCallback<PointerDownEvent>(e =>
                     {
+                        if (e.button == 1)
+                        {
+                            var targetUnit = masterCardUnit;
+                            if (targetUnit != null && this.world != null && ms.AbilityIndex < targetUnit.Abilities.Count)
+                            {
+                                var active = this.world.ActiveForm(targetUnit, ms.AbilityIndex);
+                                var baseAb = targetUnit.Abilities[ms.AbilityIndex];
+                                var tog = active is IRightClickToggleAbility tA && tA.CanRightClickToggle(targetUnit) ? tA
+                                    : (baseAb is IRightClickToggleAbility tB && tB.CanRightClickToggle(targetUnit) ? tB : null);
+                                if (tog != null)
+                                {
+                                    e.StopPropagation();
+                                    GameAudioManager.PlayUiClick();
+                                    net?.RequestToggleAbilityMode(ms.AbilityIndex, isMaster: targetUnit.Kind == UnitKind.Master);
+                                    if (hoveredMasterSlot == ms) nextTooltipRefresh = 0f;
+                                    return;
+                                }
+                            }
+                            return;
+                        }
                         if (e.button != 0) return;
                         e.StopPropagation();
                         var cardHero = isCommandingInspected ? (economyHero ?? ownHero) : ownHero;
@@ -316,8 +336,14 @@ namespace Fbt.View
                 bool passive = ab.IsPassiveFor(cardUnit);
                 bool passiveDisabled = ab is MasterProvisionPassive rProv && rProv.MasterType == Loadouts.Rin
                     && cardUnit.MasterUpgraded && rProv.DisableZelretchComboRefresh;
+                var baseAb = cardUnit.Abilities[ms.AbilityIndex];
+                bool rmbSwitch = (ab is IRightClickToggleAbility tA && tA.CanRightClickToggle(cardUnit))
+                    || (baseAb is IRightClickToggleAbility tB && tB.CanRightClickToggle(cardUnit));
+                bool toggled = ab.IsToggleOn(cardUnit);
                 HudChrome.SetClass(ms.Root, "passive", passive);
                 HudChrome.SetClass(ms.Root, "passive-off", passiveDisabled);
+                HudChrome.SetClass(ms.Root, "rmb-switchable", rmbSwitch);
+                HudChrome.SetClass(ms.Root, "toggled", toggled);
                 HudChrome.SetDisplay(ms.Keycap, !passive);
 
                 bool spent = world != null && ab.IsExhausted(world, cardUnit);

@@ -1,6 +1,6 @@
 # Status
 
-Snapshot of the project; history is in git. Last update: 2026-12-17.
+Snapshot of the project; history is in git. Last update: 2026-12-18.
 
 ## Where we are
 
@@ -26,37 +26,38 @@ Relics, `Simulation.Rematch`, 13 Base Shop items incl. `ItemId.Kaleidoscope`, `I
 (`VmdlModelImporter`, `BillyFpsImporter`, `VfxPlayer`, `MdxInstance`, `VfxCatalogGenerator`, `UnitViews.Bisection.cs`),
 Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 
-## Last session (2026-12-17)
+## Last session (2026-12-18)
 
-- **Master Len Passive, R & Snowstorm Props (`0.6.13`)** (`len.kv.txt`, `MasterLen.cs`, `MasterLen.Snowstorm.cs`,
-  `MapProp.cs`, `SimulationProps.cs`, `HeiW.Anchor.cs`, `MapPropViews.cs`, `MapPropViews.Meshes.cs`,
-  `PlayerInput.Grapple.cs`, `AbilityVisuals.Masters.cs`, `CodexCatalog.cs`, `HeroVisuals.cs`, `PatchNotesPanel.cs`,
-  `MasterLenSnowstormTests.cs`): `LenPassiveModifier` MS `+50→+25` (`+100→+50` upgraded) and cap `750→700`;
-  `LenSleepOrb` CD `120→70` s and castable without cat form (manifests beside
-  hero from `MasterState.Parked`); `LenSnowstorm` spawns 14 upright snow-themed props (4 conductive lamp
-  pillars, 4 snow pines, 2 benches, 2 crates, 2 hydrants) when Len's hero uses interactive map props (Metal Bat /
-  Hei), with 3D dynamic-prop W-grapple snap, shifted snow-slot W bounds fix, and per-slot teardown.
-- **Tohno Shiki Stance Kit, Authentic `jo_fbt` VFX/Audio & Polish** (`Loadouts.cs`, `tohno_shiki_abilities.kv.txt`,
-  `TohnoShikiD.cs`, `TohnoShikiQ.cs`, `TohnoShikiW.cs`, `TohnoShikiE.cs`, `TohnoShikiR.cs`, `NanayaQ.cs`,
-  `NanayaW.cs`, `NanayaE.cs`, `MdxInstance.cs`, `VfxPlayer.Wc3.cs`, `TohnoShikiLoadoutView.cs`):
-  `TohnoShikiD` swaps Q/W/E/R (`stand_alternate`/`walk_alternate`); all 7 skills match `jo_fbt` (`YY_Q/W/D/T/F`,
-  `QY_Q/W/D`), with `MdxInstance.SuppressParticles` / `VfxPlayer.Effect.SetSuppressParticles` removing cyan
-  PRE2 speckles on `TohnoShikiQ`/`NanayaE`, fixed `TohnoShikiE` launch/slam direction, tight `TohnoShikiR`
-  lines + spaced `YY-F1` SFX, readable `NanayaW` + `attack_alternate` windup, and crouched `NanayaQ` pass-through.
-- **Bruno Rework & Fixes + Ikki Red 1 (`0.6.13`)** (`bruno_abilities.kv.txt`, `BrunoQ.cs`, `BrunoW.cs`,
-  `BrunoTArrivederci.cs`, `BrunoStandBarrier.cs`, `BrunoD.cs`, `BrunoD.Talents.cs`, `BrunoTalents.cs`,
-  `UnitViews.BrunoTalents.cs`, `PatchNotesPanel.cs`): ground-only portals; `BrunoQ` passes walls; `BrunoW`
-  uses `DashTerrainMode.Stop` (small props passable, walls block); `BrunoTArrivederci` combo-only stun
-  immunity; `BrunoStandBarrier` drops LVL for frontal non-combo stun immunity; faster portal entry
-  (`0.52→0.36` s) & `+75` Exit W/E radii (`260`/`250`); talent swaps (Red 1 1.5%/s portal heal, Yellow 2
-  2nd enter charge, Red 2 ally teleport + hidden items, Yellow 4 10 s per-portal mine CD + arc indicator).
-- **Zenitsu Red 1 Deferred-Damage Lightning Strike** (`AbilityRoles.cs`, `ZenitsuTalents.cs`, `ZenitsuD.cs`,
-  `UnitViews.Zenitsu.cs`, `ZenitsuTalentTests.cs`): `IOutgoingDamageDeferrer` + `ZenitsuStoredDamageModifier`
-  on `ZenitsuTalents.ThunderRetaliation` (3 s pause, −5%/s decay, attack within 1400 u teleports & detonates on 20 s CD).
-- **FPS-Spike Optimization & HUD/Audio/Font Fix** (`MeshBisector.cs`, `BrunoBodyZipperVfx.Geometry.cs`,
-  `PerfSpikeTracker.cs`, `VfxPlayer.cs`, `HeroPanel.ItemMenu.cs`, `GameAudioManager.cs`, `GameHud.uss`):
-  fixed cavity-backing explosion, `VfxPlayer.MaxDynamicLights` presets, time-sliced precache, `1.2×` menu layout
-  loop, inactive MatchAudio host, and SDF font padding (`9→14`).
+- **Hei W 25-Damage Threshold & Ikki T No Early Release (`0.6.14`)** (`HeiTalents.cs`, `HeiW.Anchor.cs`,
+  `IkkiT.cs`, `AbilityVisuals.Hei.cs`, `AbilityVisuals.Ikki.cs`, `TalentVisuals.Ikki.cs`, `PatchNotesPanel.cs`,
+  `HeiDaggerHoverTests.cs`, `IkkiTalentTests.cs`): `HeiW` requires damage `>= 25` (`HeiTalents.WInterruptMinDamage`)
+  for `HeiGrappleState.StunFall`; `IkkiTalents.PhantomStrike` removes early T recast/hold-release.
+- **Master Shirou Routes (Fate / UBW / Heaven's Feel) — paused (`ShiroEvolution.RoutesEnabled = false`)**
+  (`shirou.vmdl`, `shiro.kv.txt`, `MasterShiro.cs`, `MasterShiroRoutes.cs`, `MasterShiroBarrage.cs`,
+  `UnitViews.Shiro.cs`, `UnitViews.ShiroFx.cs`, `ShiroTraceFx.shader`, `ShiroDarkFx.shader`,
+  `MasterShiroRouteTests.cs`): all FUC strike clips (`caliburn`, `nine_lives`, `azoth_strike`, `nl_chop`,
+  `nl_uppercut`, `nl_cleave`, `nl_slam`), shaders & route code kept in repo for future return; classic
+  Shirou active in-game (12 s orbit & no Contract projection from `0.6.14` preserved).
+- **Tohno Shiki `NanayaR`, Q/W, G Combo & Hand Winding Fix (sandbox)** (`tohno_shiki_abilities.kv.txt`,
+  `NanayaR.cs`, `TohnoShikiCombo.cs`, `TohnoShikiQ.cs`, `NanayaQ.cs`, `NanayaW.cs`, `MysticEyes.shader`,
+  `HoverOutlineRenderFeature.MysticEyes.cs`, `TohnoShikiLoadoutView.cs`, `AbilityVisuals.TohnoShiki.cs`,
+  `HeroModelPostprocessor.cs`, `HeroMeshSimplifier.cs`, `TohnoShikiTests.cs`): ported jo_fbt 30-stack
+  Nanaya R (46 u / 0.50x hold, symmetric zhanji-blue-shu/kuriyamaq), W/Q & Tohno Q parity; G combo
+  `TohnoShikiCombo` slices frontal LVL 1 projectiles (240 u / 150°, `ISpatialBarrierAbility`), permanently
+  decays vision (−25 u/s), renders Death Lines + slice VFX; fixed 803 inverted hand/collar triangles on
+  `toono_shiki2.fbx`/`qiye1.fbx` via `HeroMeshSimplifier.RepairMixedWinding`.
+- **Bruno R, T2 Arrivederci & G Combo Tuning (`0.6.14`)** (`bruno_abilities.kv.txt`, `BrunoR.cs`,
+  `BrunoTArrivederci.cs`, `BrunoCombo.cs`, `UnitViews.BrunoR.cs`, `UnitViews.BrunoT.cs`,
+  `UnitViews.BrunoGangCombo.cs`, `UnitViews.BrunoGangComboCam.cs`, `AbilityVisuals.Bruno.cs`,
+  `PatchNotesPanel.cs`, `BrunoRTests.cs`, `BrunoTTests.cs`, `BrunoComboTests.cs`, `BrunoTests.cs`):
+  sped up `BrunoR` by 35% (`1.74 → 1.28 s` hold, `BrunoR.KnockupDuration`
+  `1.05 → 0.95 s`), shortened `BrunoTArrivederci` hold `3.80 → 2.06 s` (`BrunoTArrivederci.FinisherPostStunDuration`
+  `0.55 → 0.35 s`), and shortened `BrunoCombo` hold `8.72 → 5.24 s` (`BrunoCombo.PostStunDuration`
+  `0.55 → 0.40 s`), syncing all animations/zippers/camera with unchanged damage (kept `BrunoT` CD at `3.0` s).
+- **Ikki Red 1 Burning Shura Non-Lethal Expiry (`0.6.14`)** (`Ikki.cs`, `IkkiTalents.cs`,
+  `TalentVisuals.Ikki.cs`, `AbilityVisuals.Ikki.cs`, `HudModifiers.Ikki.cs`, `PatchNotesPanel.cs`,
+  `IkkiTalentTests.cs`): when a `CombatBoostModifier` burn tick under `IkkiTalents.EternalShura`
+  would kill Ikki, Burning Shura ends instead of calling `Simulation.ForceKill`, leaving Ikki at 1 HP.
 
 ## Not committed
 

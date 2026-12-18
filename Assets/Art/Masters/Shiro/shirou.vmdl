@@ -33,6 +33,18 @@
 								from = "0004_eye00.vmat"
 								to = "materials/models/heroes/shirou/eye00_notrans.vmat"
 							},
+							{
+								from = "0000_buki_01.vmat"
+								to = "materials/models/heroes/shirou/buki_01_notrans.vmat"
+							},
+							{
+								from = "0000_Caliburn.vmat"
+								to = "materials/models/heroes/shirou/Caliburn_notrans.vmat"
+							},
+							{
+								from = "0000_azot.vmat"
+								to = "materials/models/heroes/shirou/azot_notrans.vmat"
+							},
 						]
 						use_global_default = false
 						global_default_material = ""
@@ -87,6 +99,9 @@
 								"0004_Rhand01_mesh0004",
 								"0005_Rhand02_mesh0005",
 								"0006_Rhand03_mesh0006",
+								"buki_01",
+								"Caliburn",
+								"azot",
 							]
 						}
 					},
@@ -188,6 +203,48 @@
 							]
 						}
 					},
+					{
+						_class = "RenderMeshFile"
+						name = "buki_01_mesh"
+						filename = "models/masters/shiro/shirou.fbx"
+						import_scale = 1.0
+						import_filter = 
+						{
+							exclude_by_default = true
+							exception_list = 
+							[
+								"buki_01",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "caliburn_mesh"
+						filename = "models/masters/shiro/shirou.fbx"
+						import_scale = 1.0
+						import_filter = 
+						{
+							exclude_by_default = true
+							exception_list = 
+							[
+								"Caliburn",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "azot_mesh"
+						filename = "models/masters/shiro/shirou.fbx"
+						import_scale = 1.0
+						import_filter = 
+						{
+							exclude_by_default = true
+							exception_list = 
+							[
+								"azot",
+							]
+						}
+					},
 				]
 			},
 			{
@@ -273,6 +330,39 @@
 								event_keys = 
 								{
 									bodygroup = "right_hand_03"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "buki_01"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "caliburn"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "azot"
 									value = 0
 								}
 							},
@@ -381,6 +471,39 @@
 									value = 0
 								}
 							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "buki_01"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "caliburn"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "azot"
+									value = 0
+								}
+							},
 						]
 						is_default_idle_anim = false
 						activity_name = ""
@@ -486,6 +609,39 @@
 									value = 0
 								}
 							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "buki_01"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "caliburn"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "azot"
+									value = 0
+								}
+							},
 						]
 						is_default_idle_anim = false
 						activity_name = "ACT_DOTA_DIE"
@@ -506,6 +662,1108 @@
 						start_frame = -1
 						end_frame = -1
 						framerate = 30.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "nine_lives"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_00"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_01"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_02"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_00"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_01"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_02"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_03"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "buki_01"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "caliburn"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "azot"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 20
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_02"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 20
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_01"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 23
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_01"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 23
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_02"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 23
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "buki_01"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 142
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "buki_01"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 122
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_02"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 122
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_01"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 122
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_01"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 122
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_00"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 128
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_00"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 128
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_01"
+									value = 1
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.15
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/shiro/shirou_nine_lives.fbx"
+						import_bone_scales = false
+						start_frame = -1
+						end_frame = -1
+						framerate = 60.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "caliburn"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_00"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_01"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_02"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_00"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_01"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_02"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_03"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "buki_01"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "caliburn"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "azot"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 25
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_02"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 25
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_00"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 25
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "caliburn"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 33
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_02"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 33
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_00"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 64
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "caliburn"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.15
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/shiro/shirou_caliburn.fbx"
+						import_bone_scales = false
+						start_frame = -1
+						end_frame = -1
+						framerate = 60.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "azoth"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_00"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_01"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_02"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_00"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_01"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_02"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_03"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "buki_01"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "caliburn"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "azot"
+									value = 1
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.15
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/shiro/shirou_azoth.fbx"
+						import_bone_scales = false
+						start_frame = -1
+						end_frame = -1
+						framerate = 60.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "azoth_strike"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "left_hand_00" value = 1 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "left_hand_01" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "left_hand_02" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "right_hand_00" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "right_hand_01" value = 1 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "right_hand_02" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "right_hand_03" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "buki_01" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "caliburn" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "azot" value = 1 }
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.08
+						fade_out_time = 0.15
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/shiro/shirou_chop.fbx"
+						import_bone_scales = false
+						start_frame = -1
+						end_frame = -1
+						framerate = 60.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "nl_chop"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "left_hand_00" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "left_hand_01" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "left_hand_02" value = 1 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "right_hand_00" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "right_hand_01" value = 1 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "right_hand_02" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "right_hand_03" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "buki_01" value = 1 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "caliburn" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "azot" value = 0 }
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.05
+						fade_out_time = 0.1
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/shiro/shirou_chop.fbx"
+						import_bone_scales = false
+						start_frame = -1
+						end_frame = -1
+						framerate = 60.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "nl_uppercut"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "left_hand_00" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "left_hand_01" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "left_hand_02" value = 1 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "right_hand_00" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "right_hand_01" value = 1 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "right_hand_02" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "right_hand_03" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "buki_01" value = 1 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "caliburn" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "azot" value = 0 }
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.05
+						fade_out_time = 0.1
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/shiro/shirou_uppercut.fbx"
+						import_bone_scales = false
+						start_frame = -1
+						end_frame = -1
+						framerate = 60.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "nl_cleave"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "left_hand_00" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "left_hand_01" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "left_hand_02" value = 1 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "right_hand_00" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "right_hand_01" value = 1 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "right_hand_02" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "right_hand_03" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "buki_01" value = 1 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "caliburn" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "azot" value = 0 }
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.05
+						fade_out_time = 0.1
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/shiro/shirou_cleave.fbx"
+						import_bone_scales = false
+						start_frame = -1
+						end_frame = -1
+						framerate = 60.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
+					{
+						_class = "AnimFile"
+						name = "nl_slam"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "left_hand_00" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "left_hand_01" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "left_hand_02" value = 1 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "right_hand_00" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "right_hand_01" value = 1 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "right_hand_02" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "right_hand_03" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "buki_01" value = 1 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "caliburn" value = 0 }
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = { bodygroup = "azot" value = 0 }
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.05
+						fade_out_time = 0.15
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/shiro/shirou_slam.fbx"
+						import_bone_scales = false
+						start_frame = -1
+						end_frame = -1
+						framerate = 60.0
 						reverse = false
 						additional_anim_files = [  ]
 					},
@@ -670,6 +1928,75 @@
 								meshes = 
 								[
 									"right_hand_03_mesh",
+								]
+							},
+						]
+						hidden_in_tools = false
+						non_bodygroup_single_choice = false
+						suppress_missing_warnings = false
+					},
+					{
+						_class = "BodyGroup"
+						name = "buki_01"
+						children = 
+						[
+							{
+								_class = "BodyGroupChoice"
+								name = "hidden"
+								meshes = [  ]
+							},
+							{
+								_class = "BodyGroupChoice"
+								name = "visible"
+								meshes = 
+								[
+									"buki_01_mesh",
+								]
+							},
+						]
+						hidden_in_tools = false
+						non_bodygroup_single_choice = false
+						suppress_missing_warnings = false
+					},
+					{
+						_class = "BodyGroup"
+						name = "caliburn"
+						children = 
+						[
+							{
+								_class = "BodyGroupChoice"
+								name = "hidden"
+								meshes = [  ]
+							},
+							{
+								_class = "BodyGroupChoice"
+								name = "visible"
+								meshes = 
+								[
+									"caliburn_mesh",
+								]
+							},
+						]
+						hidden_in_tools = false
+						non_bodygroup_single_choice = false
+						suppress_missing_warnings = false
+					},
+					{
+						_class = "BodyGroup"
+						name = "azot"
+						children = 
+						[
+							{
+								_class = "BodyGroupChoice"
+								name = "hidden"
+								meshes = [  ]
+							},
+							{
+								_class = "BodyGroupChoice"
+								name = "visible"
+								meshes = 
+								[
+									"azot_mesh",
 								]
 							},
 						]

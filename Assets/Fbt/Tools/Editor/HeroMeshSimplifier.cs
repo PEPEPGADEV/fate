@@ -268,5 +268,235 @@ namespace Fbt.Tools
                 if (Mathf.Abs(a[i] - b[i]) > 1e-3f) return false;
             return true;
         }
+
+        /// <summary>
+        /// Repairs mixed triangle winding and recomputes position-welded smooth normals on a named
+        /// <see cref="SkinnedMeshRenderer"/> whose source WC3 MDX duplicated opposite-winding triangles
+        /// (e.g. Tohno Shiki / Qiye hands where FBX deduplication kept ~50% front- and ~50% back-facing
+        /// polygons, causing broken normals and VFACE backface darkening in <c>HeroLitTwoSided</c>).
+        /// Leaves unaffected components untouched and preserves vertices, UVs, bone weights, and bindposes.
+        /// </summary>
+        public static int RepairMixedWinding(GameObject root, string targetRendererName)
+        {
+            if (root == null || string.IsNullOrEmpty(targetRendererName)) return 0;
+
+            SkinnedMeshRenderer targetSmr = null;
+            var allSmrs = root.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            for (int i = 0; i < allSmrs.Length; i++)
+            {
+                if (allSmrs[i] != null && string.Equals(allSmrs[i].name, targetRendererName, StringComparison.Ordinal))
+                {
+                    targetSmr = allSmrs[i];
+                    break;
+                }
+            }
+            if (targetSmr == null || targetSmr.sharedMesh == null || targetSmr.sharedMesh.subMeshCount != 1)
+                return 0;
+
+            var mesh = targetSmr.sharedMesh;
+            var verts = mesh.vertices;
+            var tris = mesh.GetTriangles(0);
+            int triCount = tris.Length / 3;
+            if (verts.Length == 0 || triCount == 0) return 0;
+
+            // Group split seam vertices by exact local position so winding and smooth normals cross UV seams.
+            var posId = new Dictionary<Vector3, int>(verts.Length);
+            var vPosId = new int[verts.Length];
+            for (int i = 0; i < verts.Length; i++)
+            {
+                if (!posId.TryGetValue(verts[i], out int id))
+                {
+                    id = posId.Count;
+                    posId[verts[i]] = id;
+                }
+                vPosId[i] = id;
+            }
+
+            // Undirected position edge -> signed triangle incidence (+(t+1) if a<b, -(t+1) if a>b).
+            var edgeTris = new Dictionary<long, List<int>>(triCount * 2);
+            for (int t = 0; t < triCount; t++)
+            {
+                int p0 = vPosId[tris[t * 3]];
+                int p1 = vPosId[tris[t * 3 + 1]];
+                int p2 = vPosId[tris[t * 3 + 2]];
+                AddEdge(edgeTris, p0, p1, t);
+                AddEdge(edgeTris, p1, p2, t);
+                AddEdge(edgeTris, p2, p0, t);
+            }
+
+            var triAdj = new List<int>[triCount];
+            for (int i = 0; i < triCount; i++) triAdj[i] = new List<int>(3);
+            foreach (var kv in edgeTris)
+            {
+                var list = kv.Value;
+                if (list.Count != 2) continue;
+                int t0 = Math.Abs(list[0]) - 1;
+                int t1 = Math.Abs(list[1]) - 1;
+                if (t0 == t1) continue;
+                // Same edge traversal direction means adjacent triangles have opposite winding.
+                bool oppositeWinding = (list[0] > 0) == (list[1] > 0);
+                triAdj[t0].Add(oppositeWinding ? -(t1 + 1) : (t1 + 1));
+                triAdj[t1].Add(oppositeWinding ? -(t0 + 1) : (t0 + 1));
+            }
+
+            var comp = new int[triCount];
+            for (int i = 0; i < triCount; i++) comp[i] = -1;
+            var side = new int[triCount];
+            var triFixed = new bool[triCount];
+            var fixedPosSet = new HashSet<int>();
+            var shellNormals = new Vector3[posId.Count];
+            var queue = new Queue<int>(256);
+            var members = new List<int>(256);
+            int flippedCount = 0;
+
+            // Pass 1: consistently orient each conflict-free manifold component that has mixed winding,
+            // choosing outward orientation via centroid-relative signed volume (positive in Unity LH coords).
+            for (int i = 0; i < triCount; i++)
+            {
+                if (comp[i] != -1) continue;
+                members.Clear();
+                queue.Clear();
+                queue.Enqueue(i);
+                comp[i] = i;
+                side[i] = 1;
+                int minusCount = 0;
+                int conflicts = 0;
+
+                while (queue.Count > 0)
+                {
+                    int u = queue.Dequeue();
+                    members.Add(u);
+                    if (side[u] < 0) minusCount++;
+                    var adj = triAdj[u];
+                    for (int k = 0; k < adj.Count; k++)
+                    {
+                        int enc = adj[k];
+                        int v = Math.Abs(enc) - 1;
+                        int expected = enc > 0 ? side[u] : -side[u];
+                        if (comp[v] == -1)
+                        {
+                            comp[v] = i;
+                            side[v] = expected;
+                            queue.Enqueue(v);
+                        }
+                        else if (side[v] != expected)
+                        {
+                            conflicts++;
+                        }
+                    }
+                }
+
+                if (minusCount == 0 || conflicts > 0) continue;
+
+                Vector3 centroid = Vector3.zero;
+                for (int m = 0; m < members.Count; m++)
+                {
+                    int u = members[m];
+                    centroid += (verts[tris[u * 3]] + verts[tris[u * 3 + 1]] + verts[tris[u * 3 + 2]]) * (1f / 3f);
+                }
+                centroid /= members.Count;
+
+                double signedVol = 0.0;
+                for (int m = 0; m < members.Count; m++)
+                {
+                    int u = members[m];
+                    Vector3 a = verts[tris[u * 3]] - centroid;
+                    Vector3 b = verts[tris[u * 3 + (side[u] > 0 ? 1 : 2)]] - centroid;
+                    Vector3 c = verts[tris[u * 3 + (side[u] > 0 ? 2 : 1)]] - centroid;
+                    signedVol += Vector3.Dot(a, Vector3.Cross(b, c)) / 6.0;
+                }
+
+                int desiredSide = signedVol >= 0.0 ? 1 : -1;
+                for (int m = 0; m < members.Count; m++)
+                {
+                    int u = members[m];
+                    triFixed[u] = true;
+                    if (side[u] != desiredSide)
+                    {
+                        int tmp = tris[u * 3 + 1];
+                        tris[u * 3 + 1] = tris[u * 3 + 2];
+                        tris[u * 3 + 2] = tmp;
+                        flippedCount++;
+                    }
+                    int i0 = tris[u * 3], i1 = tris[u * 3 + 1], i2 = tris[u * 3 + 2];
+                    int p0 = vPosId[i0], p1 = vPosId[i1], p2 = vPosId[i2];
+                    fixedPosSet.Add(p0);
+                    fixedPosSet.Add(p1);
+                    fixedPosSet.Add(p2);
+                    Vector3 fn = Vector3.Cross(verts[i1] - verts[i0], verts[i2] - verts[i0]);
+                    shellNormals[p0] += fn;
+                    shellNormals[p1] += fn;
+                    shellNormals[p2] += fn;
+                }
+            }
+
+            if (fixedPosSet.Count == 0) return 0;
+
+            // Pass 2: align tiny non-manifold knuckle/joint strips touching repaired shells with the outward shell normal
+            // so Cull Off VFACE normal-flipping does not shade them dark.
+            for (int t = 0; t < triCount; t++)
+            {
+                if (triFixed[t]) continue;
+                int i0 = tris[t * 3], i1 = tris[t * 3 + 1], i2 = tris[t * 3 + 2];
+                int p0 = vPosId[i0], p1 = vPosId[i1], p2 = vPosId[i2];
+                if (!fixedPosSet.Contains(p0) && !fixedPosSet.Contains(p1) && !fixedPosSet.Contains(p2))
+                    continue;
+                Vector3 refN = shellNormals[p0] + shellNormals[p1] + shellNormals[p2];
+                if (refN.sqrMagnitude < 1e-12f) continue;
+                Vector3 fn = Vector3.Cross(verts[i1] - verts[i0], verts[i2] - verts[i0]);
+                if (Vector3.Dot(fn, refN) < 0f)
+                {
+                    tris[t * 3 + 1] = i2;
+                    tris[t * 3 + 2] = i1;
+                    flippedCount++;
+                }
+                fixedPosSet.Add(p0);
+                fixedPosSet.Add(p1);
+                fixedPosSet.Add(p2);
+            }
+
+            // Recompute area-weighted smooth normals across shared positions for repaired vertices only.
+            var smoothNormals = new Vector3[posId.Count];
+            for (int t = 0; t < triCount; t++)
+            {
+                int i0 = tris[t * 3], i1 = tris[t * 3 + 1], i2 = tris[t * 3 + 2];
+                int p0 = vPosId[i0], p1 = vPosId[i1], p2 = vPosId[i2];
+                if (!fixedPosSet.Contains(p0) && !fixedPosSet.Contains(p1) && !fixedPosSet.Contains(p2))
+                    continue;
+                Vector3 fn = Vector3.Cross(verts[i1] - verts[i0], verts[i2] - verts[i0]);
+                smoothNormals[p0] += fn;
+                smoothNormals[p1] += fn;
+                smoothNormals[p2] += fn;
+            }
+
+            var normals = mesh.normals;
+            if (normals == null || normals.Length != verts.Length)
+                normals = new Vector3[verts.Length];
+            for (int i = 0; i < verts.Length; i++)
+            {
+                int pid = vPosId[i];
+                if (!fixedPosSet.Contains(pid)) continue;
+                Vector3 n = smoothNormals[pid];
+                if (n.sqrMagnitude > 1e-12f) normals[i] = n.normalized;
+            }
+
+            mesh.SetTriangles(tris, 0, calculateBounds: false);
+            mesh.normals = normals;
+            if (mesh.tangents != null && mesh.tangents.Length == verts.Length)
+                mesh.RecalculateTangents();
+            return flippedCount;
+        }
+
+        static void AddEdge(Dictionary<long, List<int>> edgeTris, int a, int b, int triIndex)
+        {
+            if (a == b) return;
+            long key = ((long)Math.Min(a, b) << 20) | (uint)Math.Max(a, b);
+            if (!edgeTris.TryGetValue(key, out var list))
+            {
+                list = new List<int>(2);
+                edgeTris[key] = list;
+            }
+            list.Add(a < b ? (triIndex + 1) : -(triIndex + 1));
+        }
     }
 }

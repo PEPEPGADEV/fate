@@ -70,7 +70,7 @@ namespace Fbt.Core.Tests
 
             Assert.AreEqual(BrunoComboStage.None, combo.Stage, "Combo must return to None after Outro");
             Assert.AreEqual(-1, combo.VictimId, "VictimId must clear after combo ends");
-            Assert.That(standRushMeasured, Is.InRange(1.0f, 1.52f), "Stand rush must last briefly (<= 1.5 s) before gang launch");
+            Assert.That(standRushMeasured, Is.InRange(0.75f, 1.05f), "Stand rush must last briefly (~0.9 s) before gang launch");
             Assert.GreaterOrEqual(rushHitCueCount, combo.RushHitCount - 1, "Stand rush must emit barrage hit cues");
             Assert.Greater(peakHeight, 120f, "Victim must fly in a visible parabolic arc during Launching");
             Assert.Greater(Vector2.Distance(new Vector2(360f, 0f), enemy.Position), 750f, "Victim must be launched far away");
@@ -246,13 +246,13 @@ namespace Fbt.Core.Tests
 
             int gIndex = Loadouts.Slots(Loadouts.Bruno)[7];
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(gIndex, enemy.Position)));
-            StepSeconds(sim, 0.85f); // Mid StandRush
+            StepSeconds(sim, 0.65f); // Mid StandRush
 
             var src = BrunoCombo.Of(bruno);
-            Assert.AreEqual(BrunoComboStage.StandRush, src.Stage, "Expected StandRush at 0.85s");
+            Assert.AreEqual(BrunoComboStage.StandRush, src.Stage, "Expected StandRush at 0.65s");
             AssertRoundTripMatches(sim, bruno.Id, src);
 
-            StepSeconds(sim, 6.2f); // Mid TrioBeatdown
+            StepSeconds(sim, 3.85f); // Mid TrioBeatdown
             Assert.AreEqual(BrunoComboStage.TrioBeatdown, src.Stage, "Expected TrioBeatdown after StandRush + Launch + Approach + Duo");
             AssertRoundTripMatches(sim, bruno.Id, src);
         }
@@ -295,7 +295,7 @@ namespace Fbt.Core.Tests
 
             int gIndex = Loadouts.Slots(Loadouts.Bruno)[7];
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(gIndex, enemy.Position)));
-            StepSeconds(sim, 4.7f); // Inside DuoBeatdown (after StandDash + StandRush + Launching + Approach)
+            StepSeconds(sim, 3.0f); // Inside DuoBeatdown (after StandDash + StandRush + Launching + Approach)
 
             var combo = BrunoCombo.Of(bruno);
             Assert.AreEqual(BrunoComboStage.DuoBeatdown, combo.Stage);
@@ -304,7 +304,7 @@ namespace Fbt.Core.Tests
             sim.ApplyDamage(enemy, bruno, 9999f, isDirect: true);
             Assert.IsFalse(bruno.IsAlive);
 
-            StepSeconds(sim, 6.5f);
+            StepSeconds(sim, 4.5f);
             Assert.AreEqual(BrunoComboStage.None, combo.Stage, "Combo must finish cleanly even if Bruno died mid-beatdown");
             Assert.IsFalse(combo.IsVictimHeld, "Victim hold must release after Outro");
         }

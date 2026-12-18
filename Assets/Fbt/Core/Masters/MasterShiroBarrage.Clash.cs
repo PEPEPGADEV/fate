@@ -269,7 +269,8 @@ namespace Fbt.Core
         }
 
         internal override bool HasSnapshotState =>
-            ActiveMode != ShiroCastMode.Point || AimPoint != default || AimTargetUnitId != -1
+            SelectedRoute != ShiroRoute.None || FateUseAvalon || HfUseAzoth
+            || ActiveMode != ShiroCastMode.Point || AimPoint != default || AimTargetUnitId != -1
             || PendingHomingTargetId != -1 || PendingHomingTimer != 0f || PendingHomingTotal != 0
             || PendingHomingFired != 0 || PendingHomingSeq != 0 || PendingHomingBaseAngle != 0f
             || orbitSpawnCooldown != 0f || materializingSeq != 0
@@ -277,6 +278,9 @@ namespace Fbt.Core
 
         internal override void WriteState(BinaryWriter w)
         {
+            w.Write((byte)SelectedRoute);
+            w.Write(FateUseAvalon);
+            w.Write(HfUseAzoth);
             w.Write((byte)ActiveMode);
             w.Write(AimPoint.X); w.Write(AimPoint.Y); w.Write(AimTargetUnitId);
             w.Write(PendingHomingTargetId); w.Write(PendingHomingTimer);
@@ -308,6 +312,9 @@ namespace Fbt.Core
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
         {
+            byte route = r.ReadByte();
+            bool useAvalon = r.ReadBoolean();
+            bool useAzoth = r.ReadBoolean();
             byte mode = r.ReadByte();
             var aim = new Vector2(r.ReadSingle(), r.ReadSingle());
             int aimTarget = r.ReadInt32(), homTarget = r.ReadInt32();
@@ -315,7 +322,7 @@ namespace Fbt.Core
             byte homTotal = r.ReadByte(), homFired = r.ReadByte(), homSeq = r.ReadByte();
             float homAngle = r.ReadSingle(), spawnCd = r.ReadSingle();
             byte matSeq = r.ReadByte(), latchCount = r.ReadByte();
-            if (mode > (byte)ShiroCastMode.EnemyHoming || !Simulation.IsFinite(aim)
+            if (route > (byte)ShiroRoute.HeavensFeel || mode > (byte)ShiroCastMode.EnemyHoming || !Simulation.IsFinite(aim)
                 || (aimTarget != -1 && sim.GetUnit(aimTarget) == null) || (homTarget != -1 && sim.GetUnit(homTarget) == null)
                 || !float.IsFinite(homTimer) || homFired > homTotal || homTotal > 8
                 || !float.IsFinite(homAngle) || !float.IsFinite(spawnCd) || spawnCd < 0f || spawnCd > 10f
@@ -364,6 +371,9 @@ namespace Fbt.Core
                 materializingSwords.Add(new ShiroMaterializingSword { Position = pos, Direction = dir, HeroOffset = hoff, Elapsed = el, Duration = dur, TargetAttackId = tatk, AnchorUnitId = aid, Level = lvl, IsPipe = isPipe, SeqId = sid, AimLane = lane });
             }
 
+            SelectedRoute = (ShiroRoute)route;
+            FateUseAvalon = useAvalon;
+            HfUseAzoth = useAzoth;
             ActiveMode = (ShiroCastMode)mode; AimPoint = aim; AimTargetUnitId = aimTarget;
             PendingHomingTargetId = homTarget; PendingHomingTimer = homTimer;
             PendingHomingTotal = homTotal; PendingHomingFired = homFired; PendingHomingSeq = homSeq; PendingHomingBaseAngle = homAngle;
@@ -373,6 +383,9 @@ namespace Fbt.Core
 
         internal override void ResetSnapshotState()
         {
+            SelectedRoute = ShiroRoute.None;
+            FateUseAvalon = false;
+            HfUseAzoth = false;
             ActiveMode = ShiroCastMode.Point; AimPoint = default; AimTargetUnitId = -1;
             PendingHomingTargetId = -1; PendingHomingTimer = 0f; PendingHomingTotal = PendingHomingFired = 0;
             PendingHomingSeq = 0; PendingHomingBaseAngle = 0f; orbitSpawnCooldown = 0f; materializingSeq = 0;

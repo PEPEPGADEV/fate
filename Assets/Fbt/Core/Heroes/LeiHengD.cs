@@ -203,10 +203,21 @@ namespace Fbt.Core
             if (sim != null) SyncTalentModifiers(sim, caster);
         }
 
-        bool IUniqueResourceRefillAbility.RefillUniqueResource(Simulation sim, Unit owner)
+        bool IUniqueResourceRefillAbility.RefillUniqueResource(Simulation sim, Unit owner, float fraction)
         {
-            if (owner == null || !owner.IsAlive) return false;
-            LoadFullCylinder(sim, owner, LeiHengAmmoKind.Tigermark);
+            if (owner == null || !owner.IsAlive || !(fraction > 0f)) return false;
+            float f = Math.Clamp(fraction, 0f, 1f);
+            int max = EffectiveMaxAmmo(owner);
+            if (f >= 1f - 1e-4f)
+            {
+                LoadFullCylinder(sim, owner, LeiHengAmmoKind.Tigermark);
+                return true;
+            }
+            int add = Math.Max(1, (int)MathF.Ceiling(max * f - 1e-4f));
+            if (Ammo <= 0 || LoadedKind == LeiHengAmmoKind.None)
+                LoadedKind = LeiHengAmmoKind.Tigermark;
+            Ammo = Math.Min(max, Ammo + add);
+            if (sim != null) SyncTalentModifiers(sim, owner);
             return true;
         }
 

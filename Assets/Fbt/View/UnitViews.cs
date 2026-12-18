@@ -91,7 +91,7 @@ namespace Fbt.View
             public IUnitLoadoutView LoadoutView;
             public Unit CurrentUnit;
             public float CurrentTimeScale = 1f, HeadHeight = 2.25f;
-            public bool UntargetableForHud, HiddenByFog, HiddenInSky, MeshHidden;
+            public bool UntargetableForHud, HiddenByFog, HiddenByCamo, HiddenInSky, MeshHidden;
 
             public float UnscaledAnimSpeed, LastAppliedAnimSpeed, LastAppliedAnimMult = 1f;
             public float ActionRemaining, ActionBaseRate = 1f, PlayOutRate = -1f, DeathElapsed = -1f;
@@ -102,7 +102,7 @@ namespace Fbt.View
             public int SeenCastSeq, SeenExecuteSeq, SeenDashEndSeq, SeenBleedStacks;
             public readonly PredictedEventFilter PredictedEvents = new PredictedEventFilter();
             public float HitFlashRemaining, KnockbackTrailTimer = -1f, BleedBurstRemaining, BleedApplyCooldown, SquashFlattenHold, SquashFlattenElapsed, SquashMenacingTimer;
-            public VfxPlayer.Effect StunFx, BoostFx, KiritsuguMark, LenSleepMark, BleedLoopFx, BleedBurstFx;
+            public VfxPlayer.Effect StunFx, BoostFx, KiritsuguMark, LenSleepMark, ShiroAvalonFx, BleedLoopFx, BleedBurstFx;
             public VfxPlayer.Effect GuardCharmFx, DanteClockFx, StrashilkaBaitFx;
             public int SeenStrashilkaOpen, SeenStrashilkaSpawn, SeenStrashilkaStep, SeenStrashilkaThrow;
             public float RenderedAlpha = 1f;
@@ -618,6 +618,7 @@ namespace Fbt.View
                 entries[i].CurrentUnit = null;
                 if (entries[i].Transform != null && entries[i].Transform.gameObject.activeSelf)
                     entries[i].Transform.gameObject.SetActive(false);
+                CleanupTeterivBeerRig(i);
             }
             Own = null;
             RouteCamera = null;
@@ -847,6 +848,7 @@ namespace Fbt.View
                 bool camoShader = unit.IsCamouflaged && (ownUnit == null || sameTeam || drawnWorld.IsCamouflagedFrom(unit, ownUnit));
                 bool hideCamoChrome = unit.IsCamouflaged && (ownUnit == null || (!sameTeam && drawnWorld.IsCamouflagedFrom(unit, ownUnit)));
                 e.HiddenByFog = hidden;
+                e.HiddenByCamo = ownUnit != null && !sameTeam && camoShader;
                 e.HiddenInSky = loadout == Loadouts.Zenitsu && ZenitsuCombo.Of(unit)?.Hidden == true;
                 e.UntargetableForHud = hidden || !unit.IsAlive || unit.IsComboProtected || hideCamoChrome || unit.Kind == UnitKind.Summon || downedMaster;
 
@@ -892,6 +894,7 @@ namespace Fbt.View
                 bool masterActing = ShowMasterAndCompanions(e, drawnWorld, unit, localOwned, hidden, ownUnit, unitSpeed);
                 ShowKiritsuguMark(e, unit, hidden);
                 ShowLenSleepMark(e, unit, hidden);
+                ShowShiroAvalonAura(e, unit, hidden);
                 bool heroActing = false;
                 switch (loadout)
                 {
@@ -1046,6 +1049,7 @@ namespace Fbt.View
                 {
                     ShowVespaAfterimages(e, i, unit, hidden);
                 }
+                UpdateTeterivBeerFx(e, unit, hidden || e.HiddenByCamo, wasWorldPaused);
                 CollectUnitStatusFx(e, unit, ownUnit, hidden, downedMaster, worldPaused);
             }
             StepIkkiAfterimages(worldPaused);

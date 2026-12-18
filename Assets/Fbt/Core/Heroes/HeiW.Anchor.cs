@@ -955,7 +955,7 @@ namespace Fbt.Core
         internal override void OnOwnerTookDamage(Simulation sim, Unit owner, Unit source, float damage)
         {
             if (sim == null || !sim.IsAuthority || owner == null || !owner.IsAlive) return;
-            if (!(damage > 0f) || source == null || source == owner || source.Team == owner.Team) return;
+            if (!(damage >= HeiTalents.WInterruptMinDamage - 1e-4f) || source == null || source == owner || source.Team == owner.Team) return;
             if (State == HeiGrappleState.Idle || State == HeiGrappleState.Sliding
                 || State == HeiGrappleState.GroundSpin || State == HeiGrappleState.StunFall)
                 return;

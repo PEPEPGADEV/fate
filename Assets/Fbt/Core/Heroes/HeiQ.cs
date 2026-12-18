@@ -44,7 +44,7 @@ namespace Fbt.Core
         public float TetherBreakRange { get; set; } = 1450f;
         public float MinLeashRadius { get; set; } = 240f;
         public float PropElectrifyDuration { get; set; } = 6.0f;
-        public float PropShockRange { get; set; } = 155f;
+        public float PropShockRange { get; set; } = 100f;
         public float PropShockAgiMult { get; set; } = 0.64f;
         public float PropShockStun { get; set; } = 0f;
         public float PropShockSlowPercent { get; set; } = 99f;
@@ -125,7 +125,7 @@ namespace Fbt.Core
                 TetherBreakRange = Math.Max(200f, Kv1.Float(v, "tether_break_range", 1450f)),
                 MinLeashRadius = Math.Max(120f, Kv1.Float(v, "min_leash_radius", 240f)),
                 PropElectrifyDuration = Math.Max(0.5f, Kv1.Float(v, "prop_electrify_duration", 6.0f)),
-                PropShockRange = Math.Max(0f, Kv1.Float(v, "prop_shock_range", 155f)),
+                PropShockRange = Math.Max(0f, Kv1.Float(v, "prop_shock_range", 100f)),
                 PropShockAgiMult = Math.Max(0f, Kv1.Float(v, "prop_shock_agi_mult", 0.64f)),
                 PropShockStun = Math.Max(0f, Kv1.Float(v, "prop_shock_stun", 0f)),
                 PropShockSlowPercent = Math.Clamp(Kv1.Float(v, "prop_shock_slow_pct", 99f), 0f, 99f),

@@ -529,6 +529,7 @@ namespace Fbt.View
             e.BoostFx?.Destroy(); e.BoostFx = null;
             e.KiritsuguMark?.Destroy(); e.KiritsuguMark = null;
             e.LenSleepMark?.Destroy(); e.LenSleepMark = null;
+            e.ShiroAvalonFx?.Destroy(); e.ShiroAvalonFx = null;
             e.StunFx?.Destroy(); e.StunFx = null;
             e.BleedLoopFx?.Destroy(); e.BleedLoopFx = null;
             e.BleedBurstFx?.Destroy(); e.BleedBurstFx = null;

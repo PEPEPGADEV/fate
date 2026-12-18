@@ -264,10 +264,21 @@ namespace Fbt.Core
             return IsValidStormLockTarget(sim, caster, target.Unit);
         }
 
+        public float CastLeashRangeForStacks(int stacks) =>
+            stacks >= 4
+                ? 0f
+                : TargetCastRange + Math.Clamp(stacks, 0, 3) * HeiTalents.RedRRangePerLightning + HeiTalents.RedRCastLeashBuffer;
+
         protected internal override bool CanCompleteCast(Simulation sim, Unit caster, CastTarget target)
         {
             if (!CastIsTargeted) return true;
-            return target.Unit != null && target.Unit.IsAlive && !target.Unit.IsHiddenFromMap;
+            if (target.Unit == null || !target.Unit.IsAlive || target.Unit.IsHiddenFromMap)
+                return false;
+            float leash = CastLeashRangeForStacks(CastLightningStacks);
+            if (leash > 0f && caster != null && sim != null
+                && Vector2.DistanceSquared(caster.Position, sim.SeenPosition(caster, target.Unit)) > leash * leash)
+                return false;
+            return true;
         }
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)

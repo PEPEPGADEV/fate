@@ -6,9 +6,9 @@ namespace Fbt.Core
 {
     /// <summary>
     /// Hei Q electrified steel-cable tether on an enemy: delivers periodic electric slows and magical damage
-    /// over <see cref="ShockDuration"/> (default 0.70 s), blocks blinks/teleports, and maintains a taut leash of
+    /// over <see cref="ShockDuration"/> (default 0.70 s) and maintains a taut leash of
     /// <see cref="LeashRadius"/> while keeping the enemy tethered for <see cref="HeiQRecast"/> or <see cref="HeiW"/> tow.
-    /// Breaks on dispel, death, or exceeding <see cref="BreakRange"/>.
+    /// Breaks on dispel (including Master W seal), death, or exceeding <see cref="BreakRange"/>.
     /// </summary>
     public sealed class HeiWireTetherModifier : Modifier
     {
@@ -32,7 +32,6 @@ namespace Fbt.Core
 
         public override bool Stuns => IsTowed;
         public override bool BlocksActions => IsTowed;
-        public override bool DisablesTeleport => true;
         public override float MoveSpeedPercent => ShockSlowRemaining > 1e-4f ? -ShockSlowPercent : 0f;
         internal override int DamageRecapAbilityIndex(Unit caster) =>
             SourceAbilityIndex >= 0 ? SourceAbilityIndex : (caster != null && HeiQ.Of(caster) is Ability q ? caster.abilities.IndexOf(q) : -1);

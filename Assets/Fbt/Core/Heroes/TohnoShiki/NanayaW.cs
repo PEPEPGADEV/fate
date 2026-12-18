@@ -25,6 +25,8 @@ namespace Fbt.Core
         public const int CueTeleport = 3;
         public const int CuePassDash = 4;
         public const int CuePassHit = 5;
+        public const int CueKnifeHit = 6;
+        public const int CueKnifeMiss = 7;
 
         public int CombatLevel { get; set; } = 2;
         public float BackDistance { get; private set; } = 520f;
@@ -38,7 +40,7 @@ namespace Fbt.Core
         public float KnifeBackOffset { get; private set; } = 60f;
         public float KnifeStunDuration { get; private set; } = 1.30f;
         public float TeleportBehindDistance { get; private set; } = 135f;
-        public float StalkPauseDuration { get; private set; } = 0.34f;
+        public float StalkPauseDuration { get; private set; } = 0.22f;
         public float PassDistance { get; private set; } = 580f;
         public float PassSpeedMsMult { get; private set; } = 6.5f;
         public float PassMinSpeed { get; private set; } = 1850f;
@@ -81,7 +83,7 @@ namespace Fbt.Core
                 KnifeBackOffset = Math.Max(0f, Kv1.Float(values, "knife_back_offset", 60f)),
                 KnifeStunDuration = Math.Max(0f, Kv1.Float(values, "knife_stun_duration", 1.30f)),
                 TeleportBehindDistance = Math.Max(0f, Kv1.Float(values, "teleport_behind_distance", 135f)),
-                StalkPauseDuration = Math.Max(0f, Kv1.Float(values, "stalk_pause_duration", 0.34f)),
+                StalkPauseDuration = Math.Max(0f, Kv1.Float(values, "stalk_pause_duration", 0.22f)),
                 PassDistance = Math.Max(50f, Kv1.Float(values, "pass_distance", 580f)),
                 PassSpeedMsMult = Math.Max(0.5f, Kv1.Float(values, "pass_speed_ms_mult", 6.5f)),
                 PassMinSpeed = passMinSpeed,
@@ -218,11 +220,15 @@ namespace Fbt.Core
             if (source == null || target == null || !target.IsAlive)
                 return;
 
+            int selfIdx = source.abilities.IndexOf(this);
+
             if (projectile.Parried)
             {
                 var attacker = sim.EffectiveProjectileAttacker(projectile, source);
                 if (KnifeStunDuration > 0f)
                     sim.ApplyModifier<StunModifier>(target, attacker, KnifeStunDuration, isDirect: false);
+                if (selfIdx >= 0)
+                    sim.EmitEvent(source.Id, SimEventKind.AbilityCue, selfIdx, position: target.Position, secondaryId: CueKnifeHit);
                 return;
             }
 
@@ -232,10 +238,12 @@ namespace Fbt.Core
             if (KnifeStunDuration > 0f)
                 sim.ApplyModifier<StunModifier>(target, source, KnifeStunDuration, isDirect: false);
 
+            if (selfIdx >= 0)
+                sim.EmitEvent(source.Id, SimEventKind.AbilityCue, selfIdx, position: target.Position, secondaryId: CueKnifeHit);
+
             if (!CanTeleportFollowUp(source, target))
                 return;
 
-            int selfIdx = source.abilities.IndexOf(this);
             if (source.Dash != null && source.Dash.AbilityIndex == selfIdx && Phase == NanayaWPhase.Backflip)
             {
                 source.Dash = null;
@@ -265,12 +273,24 @@ namespace Fbt.Core
             KnifeDir = toTarget;
 
             if (selfIdx >= 0)
-                sim.EmitEvent(source.Id, SimEventKind.AbilityCue, selfIdx, position: source.Position, secondaryId: CueTeleport);
+                sim.EmitEvent(source.Id, SimEventKind.AbilityCue, selfIdx, position: oldPos, secondaryId: CueTeleport);
+        }
+
+        protected internal override void OnProjectileFinish(Simulation sim, Unit source, Projectile projectile, ProjectileEnd reason)
+        {
+            if (source == null || projectile == null)
+                return;
+            if (reason != ProjectileEnd.Distance && reason != ProjectileEnd.Duration && reason != ProjectileEnd.Blocked)
+                return;
+
+            int selfIdx = source.abilities.IndexOf(this);
+            if (selfIdx >= 0)
+                sim.EmitEvent(source.Id, SimEventKind.AbilityCue, selfIdx, position: projectile.Position, secondaryId: CueKnifeMiss);
         }
 
         bool CanTeleportFollowUp(Unit source, Unit target)
         {
-            if (!target.IsAlive || target.IsComboProtected || target.IsHiddenFromMap || target.Kind == UnitKind.Ward)
+            if (!target.IsAlive || target.IsProtected || target.IsComboProtected || target.IsHiddenFromMap || target.Kind == UnitKind.Ward)
                 return false;
             if (!source.IsAlive || source.IsStunned || source.IsComboAnchored || source.IsComboProtected
                 || source.IsAnchored || source.IsTeleportLocked || source.Casting != null)

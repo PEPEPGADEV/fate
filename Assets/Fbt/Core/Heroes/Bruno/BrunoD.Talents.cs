@@ -154,6 +154,23 @@ namespace Fbt.Core
             return Math.Clamp(1f - ReenterCooldownRemaining / ReenterCooldown, 0f, 1f);
         }
 
+        public override bool TryGetSecondaryResourceBar(Unit caster, out ResourceBarState state)
+        {
+            if (caster != null && caster.IsAlive)
+            {
+                int max = MaxEnterCharges(caster);
+                int cur = Math.Clamp(EnterCharges, 0, max);
+                float prog = cur < max ? OverheadChargeProgress(caster) : 1f;
+                float reserve = cur < max ? cur + prog : max;
+                float cd = cur < max ? Math.Max(0f, ReenterCooldownRemaining) : 0f;
+                state = new ResourceBarState(ResourceBarStyle.PortalCharges, cur, reserve, max,
+                    stepTick: 1f, cooldownRemaining: cd);
+                return true;
+            }
+            state = default;
+            return false;
+        }
+
         void ConsumeEnterCharge(Simulation sim, Unit owner)
         {
             int max = MaxEnterCharges(owner);

@@ -73,6 +73,7 @@ namespace Fbt.Net
         AcknowledgeEventBriefing = 20,
         PlaceDuelBet = 21,
         BuyDuelBlackMarketItem = 22,
+        SelectMasterRoute = 23,
     }
 
     /// <summary>Low-frequency reliable UI actions (shop purchase, Holy Grail boon, stash transfer/swap).</summary>
@@ -479,7 +480,8 @@ namespace Fbt.Net
         public void RequestToggleMasterPassive() => SendMatchAction(MatchActionKind.ToggleMasterPassive, 0, 0);
         public void RequestBuyMasterSeal() => SendMatchAction(MatchActionKind.BuyMasterSeal, 0, 0);
         public void RequestRefreshMasterSeals() => SendMatchAction(MatchActionKind.RefreshMasterSeals, 0, 0);
-        public void RequestToggleAbilityMode(int abilityIndex) => SendMatchAction(MatchActionKind.ToggleAbilityMode, abilityIndex, 0);
+        public void RequestToggleAbilityMode(int abilityIndex, bool isMaster = false) =>
+            SendMatchAction(MatchActionKind.ToggleAbilityMode, abilityIndex, isMaster ? 1 : 0);
         public void RequestSelectBountyTarget(int targetUnitId) => SendMatchAction(MatchActionKind.SelectBountyTarget, targetUnitId, 0);
         public void RequestSelectRoundRule(int ruleId, int activationSeconds) => SendMatchAction(MatchActionKind.SelectRoundRule, ruleId, activationSeconds);
         public void RequestTransferGold(int recipientUnitId, int amount) => SendMatchAction(MatchActionKind.TransferGold, recipientUnitId, amount);
@@ -489,6 +491,7 @@ namespace Fbt.Net
         public void RequestBuyDuelOffer(DuelMerchantOffer offer) => SendMatchAction(MatchActionKind.BuyDuelOffer, (int)offer, 0);
         public void RequestPlaceDuelBet(int targetTeam, int amount) => SendMatchAction(MatchActionKind.PlaceDuelBet, targetTeam, amount);
         public void RequestBuyDuelBlackMarketItem(ItemId item) => SendMatchAction(MatchActionKind.BuyDuelBlackMarketItem, (int)item, 0);
+        public void RequestSelectMasterRoute(int routeId) => SendMatchAction(MatchActionKind.SelectMasterRoute, routeId, 0);
         public void RequestAcknowledgeEventBriefing() => SendMatchAction(MatchActionKind.AcknowledgeEventBriefing, 0, 0);
 
         void SendMatchAction(MatchActionKind kind, int arg0, int arg1)
@@ -657,7 +660,9 @@ namespace Fbt.Net
                 MatchActionKind.ToggleMasterPassive => server.ToggleMasterPassive(actionUnit),
                 MatchActionKind.BuyMasterSeal => server.BuyMasterSeal(actionUnit),
                 MatchActionKind.RefreshMasterSeals => server.RefreshMasterSeals(actionUnit),
-                MatchActionKind.ToggleAbilityMode => server.ToggleAbilityMode(actionUnit, arg0),
+                MatchActionKind.ToggleAbilityMode => server.ToggleAbilityMode(
+                    arg1 != 0 ? (actionUnit.Kind == UnitKind.Master ? actionUnit : server.GetMaster(actionUnit)) : actionUnit,
+                    arg0),
                 MatchActionKind.SelectBountyTarget => server.SelectBountyTarget(actionUnit, arg0),
                 MatchActionKind.SelectRoundRule => server.SelectRoundRule(actionUnit, arg0, arg1),
                 MatchActionKind.TransferGold => server.GetUnit(arg0) is Unit goldTarget
@@ -672,6 +677,7 @@ namespace Fbt.Net
                     && server.PlaceDuelBet(actionUnit, arg0, arg1),
                 MatchActionKind.BuyDuelBlackMarketItem => arg0 > 0 && arg0 <= (int)ItemCatalog.MaxItemId
                     && server.BuyDuelBlackMarketItem(actionUnit, (ItemId)arg0),
+                MatchActionKind.SelectMasterRoute => server.SelectMasterRoute(actionUnit, arg0),
                 _ => false,
             };
             if (changed)

@@ -192,7 +192,7 @@ namespace Fbt.View
             ItemId.DuelTagIn => LoadIcon("Hud/item_duel_tag_in"),
             ItemId.DuelSquashRain => LoadIcon("Hud/duel_squash_rain"),
             ItemId.DuelSquashSquad => LoadIcon("Hud/duel_squash_squad"),
-            ItemId.DuelBigBob => LoadIcon("Hud/duel_big_bob") ?? LoadIcon("Hud/item_squash"),
+            ItemId.BigBob or ItemId.DuelBigBob => LoadIcon("Hud/duel_big_bob") ?? LoadIcon("Hud/item_squash"),
             ItemId.DuelTomato => LoadIcon("Hud/item_duel_tomato"),
             ItemId.MegaShadowGuard => LoadMegaIcon(ItemId.MegaShadowGuard, ItemId.GuardCharm, ItemId.VanishStep),
             _ => null,
@@ -239,7 +239,7 @@ namespace Fbt.View
             ItemId.DuelTagIn => "Билет врыва на арену",
             ItemId.DuelSquashRain => "Кабачковый дождь",
             ItemId.DuelSquashSquad => "Кабачковая братва",
-            ItemId.DuelBigBob => "Большой Боб",
+            ItemId.BigBob or ItemId.DuelBigBob => "Большой Боб",
             ItemId.DuelTomato => "Помидоры с трибуны",
             _ => "Предмет",
         };
@@ -459,7 +459,7 @@ namespace Fbt.View
                         .Stat("Взаимный обзор", "видят друг друга сквозь туман войны (без области вокруг)")
                         .Stat("Урон от союзников", $"{DescriptionBlocks.Accent($"×{DescriptionBlocks.Num(ItemCatalog.ContractAllyDamageMultiplier, "0.#")}")} от союзников партнёра по контракту")
                         .Stat("Зеркальный урон", $"{DescriptionBlocks.Ctrl($"{DescriptionBlocks.Num(ItemCatalog.ContractMirrorDamagePercent, "0")}%")} друг другу {DescriptionBlocks.Muted("(может убить)")}")
-                        .Note("Можно применять в фазе закупки.")
+                        .Note("Можно применять в фазе закупки · нельзя скопировать Проекцией Широ.")
                         .ToString();
                 case ItemId.Strashilka:
                     return DescriptionBlocks.Create()
@@ -470,9 +470,9 @@ namespace Fbt.View
                         .ToString();
                 case ItemId.CraftBeer:
                     return DescriptionBlocks.Create()
-                        .Summary("Мгновенно заряжает до максимума уникальный ресурс героя. После применения исчезает (перезарядка сохраняется на герое).")
-                        .Stat("Эффект", "Зеницу — полный запас заряда (10/12) · Веспа — активный Син (1000) · Ли Шувэнь — Гармония и/или Разрушение (100) · Лэй Хэн — полный барабан обычных патронов (6/8) · Металлическая Бита — Боевой дух (100/150) · Билли — полный барабан (6)")
-                        .Note("Мгновенное применение без прерывания подготовки · не тратит одноразовую перезарядку Лэй Хэна · у Икки нет уникального ресурса · нельзя скопировать Проекцией Широ.")
+                        .Summary($"Мгновенно восстанавливает {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(ItemCatalog.CraftBeerRefillPercent, "0")}%")} уникального ресурса героя. После применения исчезает (перезарядка сохраняется на герое).")
+                        .Stat("Эффект", "Зеницу — +2.5/3 заряда · Веспа — +25% Син (+375) или прогресс выхода из Двойного Мэн · Ли Шувэнь — +25 Гармонии и/или Разрушения · Лэй Хэн — +2 патрона (обычные при пустом барабане) · Металлическая Бита — +25/37.5 Боевого духа · Билли — +2 патрона · Рикардо — +3 заряда пассивки")
+                        .Note("Мгновенное применение без прерывания подготовки · не тратит одноразовую перезарядку Лэй Хэна · у Икки, Хэя и Бруно нет уникального ресурса · нельзя скопировать Проекцией Широ.")
                         .ToString();
                 case ItemId.MegaPigShroom:
                     return DescriptionBlocks.Create()
@@ -530,6 +530,15 @@ namespace Fbt.View
                         .Summary($"Швыряет сочный спелый помидор с трибуны в выбранную точку арены ({DescriptionBlocks.Val($"{DuelState.TomatoCharges} шт.")}).")
                         .Stat("Эффект", "Чисто визуальный — без урона, без эффектов, не клэшится и не сбивает способности")
                         .Note("Продаётся у свина-торговца («БОЛЬШИЕ ВЫИГРЫШИ») 1 раз за 500 з. · используется во время боя дуэли · исчезает после дуэли.")
+                        .ToString();
+                case ItemId.BigBob:
+                    return DescriptionBlocks.Create()
+                        .Summary("Сбрасывает с неба в выбранную точку гигантского кабачка, который не исчезает после прыжка и до конца раунда преследует прыжками ближайшего врага (даже невидимого).")
+                        .Stat("Дальность установки", DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.CastRange(id), "0")))
+                        .Stat("Прямой удар", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(DuelState.BigBobDirectRadius, "0"))} · {DescriptionBlocks.Damage(DuelState.BigBobDirectDamage, null, isPure: false)} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(DuelState.BigBobDirectStunDuration, "0.#"))} {DescriptionBlocks.Muted("в блин")}")
+                        .Stat("Край удара", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(DuelState.BigBobImpactRadius, "0"))} · {DescriptionBlocks.Damage(DuelState.BigBobSplashDamage, null, isPure: false)} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(DuelState.BigBobSplashStunDuration, "0.#"))}")
+                        .Stat("Преследование", $"дальность прыжка {DescriptionBlocks.Val(DescriptionBlocks.Num(DuelState.BigBobHopRange, "0"))} {DescriptionBlocks.Muted("· без LVL · до конца раунда")}")
+                        .Note("Одноразовый · не бьёт союзников · исчезает в конце раунда.")
                         .ToString();
                 case ItemId.DuelBigBob:
                     return DescriptionBlocks.Create()

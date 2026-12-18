@@ -36,7 +36,7 @@ namespace Fbt.Core
         }
 
         public float EnemyVisionCap { get; set; } = 900f;
-        public float PropShockRange { get; set; } = 155f;
+        public float PropShockRange { get; set; } = 100f;
         public float PropShockAgiMult { get; set; } = 0.64f;
         public float PropShockStun { get; set; } = 0f;
         public float PropShockSlowPercent { get; set; } = 80f;
@@ -61,7 +61,7 @@ namespace Fbt.Core
                 CastTime = Math.Max(0f, Kv1.Float(v, "custom_cast_time", 0.50f)),
                 Cooldown = Math.Max(0f, Kv1.Float(v, "custom_cooldown", 500.0f)),
                 EnemyVisionCap = Math.Clamp(Kv1.Float(v, "enemy_vision_cap", 900f), 0f, 5000f),
-                PropShockRange = Math.Max(0f, Kv1.Float(v, "prop_shock_range", 155f)),
+                PropShockRange = Math.Max(0f, Kv1.Float(v, "prop_shock_range", 100f)),
                 PropShockAgiMult = Math.Max(0f, Kv1.Float(v, "prop_shock_agi_mult", 0.64f)),
                 PropShockStun = Math.Max(0f, Kv1.Float(v, "prop_shock_stun", 0f)),
                 PropShockSlowPercent = Math.Clamp(Kv1.Float(v, "prop_shock_slow_pct", 80f), 0f, 99f),
@@ -92,7 +92,7 @@ namespace Fbt.Core
         protected internal override bool CanCast(Simulation sim, Unit caster) =>
             !Active
             && (!sim.Rounds.Enabled
-                || ((sim.Rounds.InBuyPhase || sim.Rounds.HasNoBuyPhase || (sim.Rounds.Duel.IsFighting && sim.Rounds.Duel.IsDuelist(caster)))
+                || ((sim.Rounds.InBuyPhase || sim.Rounds.HasNoBuyPhase)
                     && caster.HasItem(ItemId.HeiRelic)
                     && (!UsedThisRound || sim.Wtf || sim.Rounds.HasNoBuyPhase)));
 

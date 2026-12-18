@@ -809,9 +809,6 @@ namespace Fbt.Core
                     || target.IsComboProtected || Rounds.Duel.IsPreFight || IsBenchedInDuel(target)
                     || (target.IsProtected && !(p.Params.BypassInvulnerability && target.Kind == UnitKind.Hero))
                     || (!p.Params.DirectOnly && IsDirectOnlyFrom(target, p.Team))) continue;
-                p.hitTimes[target.Id] = p.Elapsed;
-                if (GetSharedHealthPartner(target) is Unit sharedPartner)
-                    p.hitTimes[sharedPartner.Id] = p.Elapsed;
                 var contact = p.TargetUnitId >= 0 ? p.Position : p.From + delta * HitProgress(at, p.From, delta, lengthSq);
                 bool reflectedByAbility = false;
                 if (p.Speed > 1e-4f && (p.Params.CollideWithAttacks || p.Params.Level > 0))
@@ -854,19 +851,22 @@ namespace Fbt.Core
                         break;
                     }
                 }
+                Ability srcAb = p.SourceItem == ItemId.None && source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count
+                    ? source.abilities[p.AbilityIndex]
+                    : null;
+                if (target.SharesOwnerHealth && srcAb != null && srcAb.IgnoresSharedCompanionHit(this, source))
+                    continue;
+
+                p.hitTimes[target.Id] = p.Elapsed;
+                if (GetSharedHealthPartner(target) is Unit sharedPartner)
+                    p.hitTimes[sharedPartner.Id] = p.Elapsed;
                 var result = ResolveDefenseInternal(target, p.Params.Level, p.Direction, contact, canParry: true, isProjectile: true, out var normal, out var resolvedDefense, at, EffectiveProjectileAttacker(p, source), zeroLevelBlocked: p.Params.CollideWithAttacks, isUnitTargeted: p.TargetUnitId >= 0, isItemAttack: p.SourceItem != ItemId.None);
                 if (p.PendingEnd != null) break;
                 if (result == DefenseResult.Parried || result == DefenseResult.Blocked)
                 {
-                    float blockedDmg = 0f;
-                    Ability srcAb = null;
-                    if (p.SourceItem != ItemId.None)
-                        blockedDmg = EstimateItemProjectileHitDamage(source, p, target);
-                    else if (source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
-                    {
-                        srcAb = source.abilities[p.AbilityIndex];
-                        blockedDmg = srcAb.EstimateProjectileHitDamage(this, source, p, target);
-                    }
+                    float blockedDmg = p.SourceItem != ItemId.None
+                        ? EstimateItemProjectileHitDamage(source, p, target)
+                        : srcAb?.EstimateProjectileHitDamage(this, source, p, target) ?? 0f;
                     NotifyDefenseBlockedDamage(target, resolvedDefense, blockedDmg, result == DefenseResult.Parried, srcAb, EffectiveProjectileAttacker(p, source));
                 }
                 if (result == DefenseResult.Parried)
@@ -895,13 +895,13 @@ namespace Fbt.Core
                 {
                     if (p.SourceItem != ItemId.None)
                         OnItemProjectileHit(source, p, target);
-                    else if (source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
+                    else if (srcAb != null)
                     {
                         int prevCode = activeDamageAbilityCode;
                         bool prevMaster = activeDamageFromMaster;
                         activeDamageAbilityCode = p.AbilityIndex;
                         activeDamageFromMaster = source.Kind == UnitKind.Master;
-                        try { source.abilities[p.AbilityIndex].OnProjectileHit(this, source, p, target); }
+                        try { srcAb.OnProjectileHit(this, source, p, target); }
                         finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
                     }
                 }

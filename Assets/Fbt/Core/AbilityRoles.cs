@@ -100,10 +100,10 @@ namespace Fbt.Core
         float RefillCharges(Unit caster);
     }
 
-    /// <summary>Role interface for hero-unique resource abilities refilled to maximum by Black Market Beer.</summary>
+    /// <summary>Role interface for hero-unique resource abilities partially or fully refilled by Black Market Beer.</summary>
     public interface IUniqueResourceRefillAbility
     {
-        bool RefillUniqueResource(Simulation sim, Unit owner);
+        bool RefillUniqueResource(Simulation sim, Unit owner, float fraction);
     }
 
     /// <summary>Role interface for passive/stored resources snapshotted and restored by Dante's Clock.</summary>
@@ -128,6 +128,15 @@ namespace Fbt.Core
     {
         bool CanRightClickToggle(Unit caster);
         bool ToggleRightClickMode(Simulation sim, Unit caster);
+    }
+
+    /// <summary>Role interface for Masters with a branching route choice unlocked at an evolution milestone.</summary>
+    public interface IMasterRouteAbility
+    {
+        bool IsRouteUnlocked(Unit caster);
+        bool CanSelectRoute(Simulation sim, Unit caster);
+        int SelectedRouteId { get; }
+        bool TrySelectRoute(Simulation sim, Unit caster, int routeId);
     }
 
     /// <summary>Role interface for abilities that spawn a clickable ground/surface zone the owner can interact with.</summary>

@@ -20,7 +20,6 @@ namespace Fbt.Core
     {
         public override bool Stuns => true;
         public override bool BlocksActions => true;
-        public override bool DisablesTeleport => true;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
         internal override bool RemovedOnDisplace(Ability source) => !(source is BrunoTArrivederci);
 
@@ -69,16 +68,16 @@ namespace Fbt.Core
         public int CombatLevel { get; set; } = 3;
         public int ShieldLevel { get; set; } = 1;
         public float CastRadius { get; set; } = 600f;
-        public float DiveDuration { get; set; } = 0.42f;
-        public float BarrageDuration { get; set; } = 3.00f;
+        public float DiveDuration { get; set; } = 0.28f;
+        public float BarrageDuration { get; set; } = 1.50f;
         public int BarrageHitCount { get; set; } = 18;
         public float BarrageHitDamageMultiplier { get; set; } = 0.25f;
-        public float FinisherWindupDuration { get; set; } = 0.38f;
+        public float FinisherWindupDuration { get; set; } = 0.28f;
         public float FinisherDamageMultiplier { get; set; } = 4.00f;
         public float FinisherKnockbackDistance { get; set; } = 500f;
-        public float FinisherKnockbackDuration { get; set; } = 0.42f;
+        public float FinisherKnockbackDuration { get; set; } = 0.34f;
         public float FinisherKnockbackHeight { get; set; } = 145f;
-        public float FinisherPostStunDuration { get; set; } = 0.55f;
+        public float FinisherPostStunDuration { get; set; } = 0.35f;
 
         public BrunoArrivederciPhase Phase { get; internal set; }
         public int VictimId { get; internal set; } = -1;
@@ -105,16 +104,16 @@ namespace Fbt.Core
                 CastTime = Math.Max(0f, F("custom_cast_time", 0f)),
                 Cooldown = Math.Max(1.0f, F("custom_cooldown", 14.0f)),
                 CastRadius = Math.Max(150f, F("cast_radius", 600f)),
-                DiveDuration = Math.Clamp(F("dive_duration", 0.42f), 0.15f, 1.20f),
-                BarrageDuration = Math.Clamp(F("barrage_duration", 3.00f), 0.50f, 6.00f),
+                DiveDuration = Math.Clamp(F("dive_duration", 0.28f), 0.15f, 1.20f),
+                BarrageDuration = Math.Clamp(F("barrage_duration", 1.50f), 0.50f, 6.00f),
                 BarrageHitCount = Math.Clamp((int)F("barrage_hit_count", 18f), 1, 40),
                 BarrageHitDamageMultiplier = Math.Max(0f, F("barrage_hit_damage_multiplier", 0.25f)),
-                FinisherWindupDuration = Math.Clamp(F("finisher_windup_duration", 0.38f), 0.10f, 1.20f),
+                FinisherWindupDuration = Math.Clamp(F("finisher_windup_duration", 0.28f), 0.10f, 1.20f),
                 FinisherDamageMultiplier = Math.Max(0f, F("finisher_damage_multiplier", 4.00f)),
                 FinisherKnockbackDistance = Math.Max(50f, F("finisher_knockback_distance", 500f)),
-                FinisherKnockbackDuration = Math.Clamp(F("finisher_knockback_duration", 0.42f), 0.12f, 1.50f),
+                FinisherKnockbackDuration = Math.Clamp(F("finisher_knockback_duration", 0.34f), 0.12f, 1.50f),
                 FinisherKnockbackHeight = Math.Max(0f, F("finisher_knockback_height", 145f)),
-                FinisherPostStunDuration = Math.Max(0f, F("finisher_post_stun_duration", 0.55f)),
+                FinisherPostStunDuration = Math.Max(0f, F("finisher_post_stun_duration", 0.35f)),
             };
         }
 

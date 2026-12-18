@@ -29,8 +29,6 @@ namespace Fbt.View
                 e.DanteClockFx = null;
             }
 
-            UpdateTeterivBeerFx(e, unit, hidden, wasWorldPaused);
-
             if (unit.Loadout != Loadouts.Squash && unit.Loadout != Loadouts.StrashilkaMine)
             {
                 var flat = unit.IsAlive ? SquashFlattenedModifier.Of(unit) : null;
@@ -139,6 +137,8 @@ namespace Fbt.View
 
         static bool HasPersistentDefense(Unit unit)
         {
+            // Avalon renders its own pure golden sanctuary dome — suppress generic blue Guard Charm sphere while active.
+            if (ShiroAvalonModifier.Of(unit) != null) return false;
             for (int i = 0; i < unit.Modifiers.Count; i++)
                 if (unit.Modifiers[i] is DefenseModifier dm && dm.Persistent) return true;
             return false;

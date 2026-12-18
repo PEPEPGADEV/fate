@@ -75,13 +75,14 @@ their original playback rate.
 - First hit: AGI times 2.535 and 1.2-second stun, with a 0.2-second frontal 270-degree
   defense on Ikki at base LVL1 (F raises it; `ParryKind.None` by default, `ParryKind.Deflect`
   with `IkkiTalents.BladeParry`). No knockback. Both hits ignore defenses without breaking
-  them; book W's area immunity is respected. With `IkkiTalents.PhantomStrike`, T can be
-  released early by pressing T again during preparation, shows its expanding search radius
-  (`500 × charge`, `IkkiT.MaxTeleportSearchRadius`, via `Ability.AmbientRangeHintFor`) with
-  the 500 u outer limit ring while charging, and on release/completion immediately teleports
-  behind the nearest visible enemy at `IkkiT.TeleportBehindDistance` (275 u) facing them and
-  strikes on the same tick (skipping `HeavySlashStage.Windup` and `IkkiT.HitDelay`). With
-  `IkkiTalents.ShuraMastery`, T hits reset Shura's blink cooldown.
+  them; book W's area immunity is respected. With `IkkiTalents.PhantomStrike`, T cannot be
+  released early during preparation (fires on full preparation or enemy skill/item reaction),
+  shows its expanding search radius (`500 × charge`, `IkkiT.MaxTeleportSearchRadius`, via
+  `Ability.AmbientRangeHintFor`) with the 500 u outer limit ring while preparing, and on
+  completion/reaction immediately teleports behind the nearest visible enemy at
+  `IkkiT.TeleportBehindDistance` (275 u) facing them and strikes on the same tick (skipping
+  `HeavySlashStage.Windup` and `IkkiT.HitDelay`). With `IkkiTalents.ShuraMastery`, T hits reset
+  Shura's blink cooldown.
 - Surviving first-hit targets receive current AGI times 2.1125 and a 1.5-second stun one
   second later on Ikki's clock. No new range/sector test. The delayed hit survives
   recovery interruption, caster death and later casts, and ignores dead targets.
@@ -223,14 +224,16 @@ their original playback rate.
   plain move. A Q that dealt damage makes the blink ready at once (with
   `IkkiTalents.ShuraMastery`, W, E2 and T hits also reset the blink).
 - Red capstones (`IkkiTalents`): both require manual F cast and last permanently once activated
-  (until death/round end; undispellable and not consumed by `IkkiFF`/`IkkiCombo`).
+  (undispellable and not consumed by `IkkiFF`/`IkkiCombo`).
   `IkkiTalents.EternalShura` («Пылающая Шура») starts at `550` base Shura MS (`-75` via
-  `IkkiTalents.BurningShuraMoveSpeedPenalty`), stacks lethal HP burn every second
+  `IkkiTalents.BurningShuraMoveSpeedPenalty`), stacks HP burn every second
   (`CombatBoostModifier.BurnStacks`, `+0.1%` MaxHP/s per stack via
-  `IkkiTalents.BurningShuraHpBurnPctPerStack`) while empowering Ikki every second of burning
-  (`+0.5` all stats, `+3` MS, `+0.2%` dash speed/s, `-0.05` s cast time per 10 s on non-combo
-  skills), adds `+10%` of Ikki's missing HP as bonus damage on all Ikki skills (`IkkiTalents.BonusLostHealthDamage`), and lets `IkkiCombo` (G)
-  allow healing (`IkkiComboTimeSlowModifier.DisablesHealing` = false).
+  `IkkiTalents.BurningShuraHpBurnPctPerStack`; when a burn tick would kill Ikki, leaves Ikki at
+  `1` HP and ends `CombatBoostModifier` instead of killing him) while empowering Ikki every second
+  of burning (`+0.25` all stats, `+3` MS, `+0.2%` dash speed/s, `-0.05` s cast time per 10 s on
+  non-combo skills), adds `+5%` of Ikki's missing HP as bonus damage on all Ikki skills
+  (`IkkiTalents.BonusLostHealthDamage`), and lets `IkkiCombo` (G) allow healing with no extra G HP
+  drain (`IkkiComboTimeSlowModifier.DisablesHealing` = false, `IkkiComboTimeSlowModifier.DrainsHealth` = false).
   `IkkiTalents.CursedShura` («Итто Расэцу») adds +30 to all stats from Shura (+45 AGI total),
   raises speed by +75 (700) with move-speed slow immunity (`Modifier.MoveSpeedAbsolute`, whereas normal
   and Burning Shura now use slowable `Modifier.MoveSpeedBonus` + `Modifier.MoveSpeedCap`), reduces cast times by 0.1 s while active (scaling cast animation
@@ -999,7 +1002,7 @@ and scale faster with Fighting Spirit (`+30%` cast/animation speed at `100` Spir
 
 Pure AGI-scaling ranged revolver gunslinger (`48` STR / `66` AGI / `52` INT / `1900` HP / `330` MS / `25%` base MR, `ItemId.BillyRelic` unlocking `BillyCombo`, `TalentCatalog.BillyTree`). All Q/W/E bullets are **LVL 1**, R (`BillyR`) and T (`BillyT`) are **LVL 2**, and G (`BillyCombo`) is **LVL 3**. All skill damage scales purely from Agility (zero flat base damage), adapted to `fbt_unity`.
 
-- **D — Bullets to Spare** (`BillyD`, `IPassiveStatsAbility`, `IAmmoDrumAbility`, `IRangedBasicAttackAbility`, `IRewindableResourceAbility`, `IUniqueResourceRefillAbility`, `IChargeAbility`, `IBountyHunterAbility`, `IHeroKillListener`, instant zero-interrupt toggle via `Ability.IsInstantToggle`): 6-chamber revolver cylinder displayed as a rotating overhead drum beside Billy's HP bar (`UnitBars.AmmoDrum.cs`, Armed/Off/Empty states, 60° shot spin, 4-phase reload animation synced to `billy_reload.mp3`). Toggling D never breaks movement, casts, invisibility, R channel, or T ambush (blocked only when dead, stunned, silenced, or banished via `Unit.IsHiddenByItem`). Basic attacks are `700` u ranged tracking shots (`3500` speed, `2.0` s rate, `0.3` s point, `1.0 × AGI`, hitting wards for `1` hit via `ProjectileParams.CanHitWards` & `Simulation.DamageWardHit`); basic attacks never spend D bullets or fire extra shots — D empowers Q, W, E, and R only. Refills at round start, on F, on `ItemId.CraftBeer` (animating the drum), and on `ItemId.ZelretchSword` (animating the drum when missing bullets without adding cooldown seconds to Upgraded Rin); `ItemId.DanteClock` snapshots and rewinds remaining bullets alongside health. Also hosts permanent White talent passive stat hooks (`BillyTalents.QuickHands` AGI, `BillyTalents.EagleEye` vision, and `BillyTalents.LuckyCoin` Max HP / Move Speed).
+- **D — Bullets to Spare** (`BillyD`, `IPassiveStatsAbility`, `IAmmoDrumAbility`, `IRangedBasicAttackAbility`, `IRewindableResourceAbility`, `IUniqueResourceRefillAbility`, `IChargeAbility`, `IBountyHunterAbility`, `IHeroKillListener`, instant zero-interrupt toggle via `Ability.IsInstantToggle`): 6-chamber revolver cylinder displayed as a rotating overhead drum beside Billy's HP bar (`UnitBars.AmmoDrum.cs`, Armed/Off/Empty states, 60° shot spin, 4-phase reload animation synced to `billy_reload.mp3`). Toggling D never breaks movement, casts, invisibility, R channel, or T ambush (blocked only when dead, stunned, silenced, or banished via `Unit.IsHiddenByItem`). Basic attacks are `700` u ranged tracking shots (`3500` speed, `2.0` s rate, `0.3` s point, `1.0 × AGI`, hitting wards for `1` hit via `ProjectileParams.CanHitWards` & `Simulation.DamageWardHit`); basic attacks never spend D bullets or fire extra shots — D empowers Q, W, E, and R only. Refills at round start, on F, partially on `ItemId.CraftBeer` (+25% / +2 bullets, animating the drum), and on `ItemId.ZelretchSword` (animating the drum when missing bullets without adding cooldown seconds to Upgraded Rin); `ItemId.DanteClock` snapshots and rewinds remaining bullets alongside health. Also hosts permanent White talent passive stat hooks (`BillyTalents.QuickHands` AGI, `BillyTalents.EagleEye` vision, and `BillyTalents.LuckyCoin` Max HP / Move Speed).
 - **F — Reload!** (`BillyF`, `0` s cast, `10` s CD, `Ability.PreservesMoveOnCast`): instantly refills all `6` bullets without interrupting movement. With Yellow 1 (`BillyTalents.Stash`), also reduces remaining cooldown of all other Billy abilities by `6.0` s and applies `BillyStashHasteModifier` (`600` move speed + `Modifier.IgnoresMoveSpeedSlows` for `2.0` s).
 - **Q — Trickshot** (`BillyQ`, `IVectorBounceAbility`, `0.28` s cast, `3.0` s CD, LVL 1 Magical): vector-targeted piercing bullet (`1000` u base range, `+600` u under E buff, `7000` speed, `2.35 × AGI`) to anchor P, followed by a player-aimed linear 1st ricochet (`450` u, `6000` speed, `1.60 × AGI`) along the vector direction. Grants `BillyQuickTurnModifier` (`+300%` turn rate for `1.5` s). Under D: spends `1` bullet so hitting with the 1st ricochet auto-chains up to `+3` extra tracking ricochets to nearby visible enemies within `400` u.
 - **W — Shatter Shot** (`BillyW`, `IVectorBounceAbility`, `0.35` s cast, `10.0` s CD, LVL 1 Magical): vector-targeted heavy shell (`1000` u base range, `+600` u under E buff, `2000` speed, `1.85 × AGI`) that shatters at the ground anchor OR early on solid walls, buildings, and intact map props (`ProjectileParams.StopOnTerrain` + `ProjectileParams.StopOnProps` via `Simulation.TryFindPropSegmentHit`) into `6` visible LVL 1 pellets across a widened `65°` cone (`600` u, `2800` speed, `1.30 × AGI`, `6`-ray vector fan preview in `GameHud.AimOverlays.cs`). Capped at `3` pellet hits per target per cast; applies stacking `BillyTripleShotSlowModifier` (`-8%` MS per stack, max `6`, `2.0` s) and `BillyQuickTurnModifier`. Under D: spends `1` bullet to add `+2.5%` target MaxHP magical damage and a stacking `0.30` s `StunModifier` per hit pellet (up to `0.90` s for 3 hits; replaces old `BillyDimensionalLockModifier`).

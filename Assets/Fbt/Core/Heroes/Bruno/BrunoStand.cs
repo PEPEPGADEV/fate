@@ -35,6 +35,8 @@ namespace Fbt.Core
     {
         public override bool IsPassive => true;
         internal override bool SharesOwnerHealth => true;
+        internal override bool IgnoresSharedCompanionHit(Simulation sim, Unit caster) =>
+            BrunoCombo.Of(sim?.GetHero(caster))?.Stage == BrunoComboStage.StandDash;
         internal override bool AllowsDashWhileComboAnchored => true;
         internal override bool IsComboAnchoredActive(Unit caster) => IsComboAction;
         internal override bool IsComboProtectedActive(Unit caster) =>

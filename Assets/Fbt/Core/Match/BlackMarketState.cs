@@ -53,7 +53,7 @@ namespace Fbt.Core
 
         static readonly BlackMarketTierInfo[] Tiers =
         {
-            new BlackMarketTierInfo(BlackMarketTier.Red, 10, 1f, new[] { ItemId.Strashilka }),
+            new BlackMarketTierInfo(BlackMarketTier.Red, 10, 1f, new[] { ItemId.Strashilka, ItemId.BigBob }),
             new BlackMarketTierInfo(BlackMarketTier.Purple, 25, 1f, new[] { ItemId.FatePig, ItemId.DanteClock, ItemId.BlackMarketGuard, ItemId.BlinkDagger, ItemId.Contract, ItemId.Squash }),
             new BlackMarketTierInfo(BlackMarketTier.Blue, 50, 0.75f, new[] { ItemId.GuardCharm, ItemId.VanishStep, ItemId.Kaleidoscope, ItemId.TohsakaTokiomi, ItemId.Bat, ItemId.Kawarimi, ItemId.DoomShroom, ItemId.CraftBeer }),
             new BlackMarketTierInfo(BlackMarketTier.Green, 100, 0.5f, new[] { ItemId.PigBrick, ItemId.PigBrickPoint, ItemId.WardObserver, ItemId.WardSentry }),
@@ -64,19 +64,14 @@ namespace Fbt.Core
         static readonly (ItemId Item, BlackMarketTier Tier)[] DuelDirectItems = BuildDuelDirectItems();
         public static IReadOnlyList<(ItemId Item, BlackMarketTier Tier)> DuelDirectCatalog => DuelDirectItems;
 
-        static bool IsExcludedFromDuelDirect(ItemId item, BlackMarketTier tier) =>
-            tier == BlackMarketTier.Red || item == ItemId.Contract || item == ItemId.BlackMarketGuard;
-
         static (ItemId Item, BlackMarketTier Tier)[] BuildDuelDirectItems()
         {
-            var list = new List<(ItemId, BlackMarketTier)>(16);
+            var list = new List<(ItemId, BlackMarketTier)>(20);
             for (int t = 0; t < Tiers.Length; t++)
             {
-                if (Tiers[t].Tier == BlackMarketTier.Red) continue;
                 var items = Tiers[t].Items;
                 for (int i = 0; i < items.Count; i++)
-                    if (!IsExcludedFromDuelDirect(items[i], Tiers[t].Tier))
-                        list.Add((items[i], Tiers[t].Tier));
+                    list.Add((items[i], Tiers[t].Tier));
             }
             return list.ToArray();
         }
@@ -85,7 +80,6 @@ namespace Fbt.Core
         {
             for (int t = 0; t < Tiers.Length; t++)
             {
-                if (IsExcludedFromDuelDirect(item, Tiers[t].Tier)) continue;
                 var items = Tiers[t].Items;
                 for (int i = 0; i < items.Count; i++)
                 {

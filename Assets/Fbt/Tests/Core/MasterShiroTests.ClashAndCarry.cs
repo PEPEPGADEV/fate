@@ -653,6 +653,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(10500, proj.EffectiveGoldCost(ItemId.BlackMarketGuard));
             Assert.AreEqual(8750, proj.EffectiveGoldCost(ItemId.Squash));
             Assert.AreEqual(21875, proj.EffectiveGoldCost(ItemId.Strashilka));
+            Assert.AreEqual(17500, proj.EffectiveGoldCost(ItemId.BigBob));
             Assert.AreEqual(5000, proj.EffectiveGoldCost(ItemId.GuardCharm));
             Assert.AreEqual(2500, proj.EffectiveGoldCost(ItemId.WardObserver));
             Assert.AreEqual(750, proj.EffectiveGoldCost(ItemId.WardSentry));
@@ -668,6 +669,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(11, proj.CostInSeals(ItemId.BlackMarketGuard), "10500g -> 11 base seals");
             Assert.AreEqual(9, proj.CostInSeals(ItemId.Squash), "8750g -> 9 base seals");
             Assert.AreEqual(22, proj.CostInSeals(ItemId.Strashilka), "21875g -> 22 base seals");
+            Assert.AreEqual(18, proj.CostInSeals(ItemId.BigBob), "17500g -> 18 base seals");
             Assert.AreEqual(5, proj.CostInSeals(ItemId.GuardCharm));
             Assert.AreEqual(10, proj.CostInSeals(ItemId.IkkiRelic));
             Assert.AreEqual(20, proj.CostInSeals(ItemId.ZelretchSword));

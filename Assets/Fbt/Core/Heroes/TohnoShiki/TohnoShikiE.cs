@@ -7,10 +7,11 @@ namespace Fbt.Core
     public enum TohnoEPhase : byte
     {
         None = 0,
-        WaitingPeak = 1,
-        AirWindup = 2,
-        Slamming = 3,
-        Falling = 4,
+        LaunchWindup = 1,
+        WaitingPeak = 2,
+        AirWindup = 3,
+        Slamming = 4,
+        Falling = 5,
     }
 
     /// <summary>
@@ -26,8 +27,9 @@ namespace Fbt.Core
         public const int CueGroundImpact = 4;
 
         public int CombatLevel { get; set; } = 2;
-        public float CastRange { get; private set; } = 190f;
-        public float CastLeashBonus { get; private set; } = 85f;
+        public float CastRange { get; private set; } = 130f;
+        public float CastLeashBonus { get; private set; } = 50f;
+        public float LaunchWindupDuration { get; private set; } = 0.26f;
         public float LaunchDamageMult { get; private set; } = 1.25f;
         public float LaunchStunDuration { get; private set; } = 0.95f;
         public float LaunchDistance { get; private set; } = 145f;
@@ -66,10 +68,11 @@ namespace Fbt.Core
             return new TohnoShikiE
             {
                 CombatLevel = Math.Max(1, (int)MathF.Round(Kv1.Float(kv, "CombatLevel", 2f))),
-                CastTime = Math.Max(0.02f, Kv1.Float(values, "custom_cast_time", 0.18f)),
+                CastTime = Math.Max(0.02f, Kv1.Float(values, "custom_cast_time", 0.10f)),
                 Cooldown = Math.Max(0.5f, Kv1.Float(values, "custom_cooldown", 13.0f)),
-                CastRange = Math.Max(60f, Kv1.Float(values, "cast_range", 190f)),
-                CastLeashBonus = Math.Max(0f, Kv1.Float(values, "cast_leash_bonus", 85f)),
+                CastRange = Math.Max(60f, Kv1.Float(values, "cast_range", 130f)),
+                CastLeashBonus = Math.Max(0f, Kv1.Float(values, "cast_leash_bonus", 50f)),
+                LaunchWindupDuration = Math.Max(0f, Kv1.Float(values, "launch_windup_duration", 0.26f)),
                 LaunchDamageMult = Math.Max(0f, Kv1.Float(values, "launch_damage_mult", 1.25f)),
                 LaunchStunDuration = Math.Max(0f, Kv1.Float(values, "launch_stun_duration", 0.95f)),
                 LaunchDistance = Math.Max(0f, Kv1.Float(values, "launch_distance", 145f)),
@@ -124,7 +127,8 @@ namespace Fbt.Core
         }
 
         internal override bool BlocksActions(Unit caster) =>
-            Phase == TohnoEPhase.WaitingPeak
+            Phase == TohnoEPhase.LaunchWindup
+            || Phase == TohnoEPhase.WaitingPeak
             || Phase == TohnoEPhase.AirWindup
             || Phase == TohnoEPhase.Slamming
             || (Phase == TohnoEPhase.Falling && !InterruptedFall);
@@ -160,28 +164,114 @@ namespace Fbt.Core
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
                 return;
 
+            if (LaunchWindupDuration <= 1e-5f)
+            {
+                DeliverLaunchStrike(sim, caster, enemy, dir, checkDefense: false);
+                return;
+            }
+
+            // Closer to jo_fbt YY_D: short 0.10 s cast locks into a brief close-range windup hold before the upward launch strike.
+            sim.ApplyModifier<StunModifier>(enemy, caster, LaunchWindupDuration + 0.12f, isDirect: true);
+            if (!enemy.IsAlive || !caster.IsAlive || caster.IsStunned)
+                return;
+
+            Phase = TohnoEPhase.LaunchWindup;
+            Timer = 0f;
+            TargetId = enemy.Id;
+            SlamDir = dir;
+            CasterHeight = 0f;
+            TargetSlamStartHeight = 0f;
+            TargetSlamHeight = 0f;
+            FallStartHeight = 0f;
+            FallStartPos = caster.Position;
+            FallEndPos = caster.Position;
+            InterruptedFall = false;
+        }
+
+        void StepLaunchWindup(Simulation sim, Unit caster, float dt)
+        {
+            Timer += dt;
+
+            var target = sim.GetUnit(TargetId);
+            if (target == null
+                || !target.IsAlive
+                || !sim.CanHitEnemy(caster, target, isDirect: true))
+            {
+                ResetState();
+                return;
+            }
+
+            var seen = sim.SeenPosition(caster, target);
+            if (Vector2.Distance(caster.Position, seen) > CastRange + CastLeashBonus + 120f)
+            {
+                ResetState();
+                return;
+            }
+
+            var dir = Simulation.SafeDirection(caster.Position, seen, SlamDir, out _);
+            SlamDir = dir;
+            Simulation.Face(caster, dir, instant: true);
+
+            if (Timer < LaunchWindupDuration - 1e-5f)
+                return;
+
+            DeliverLaunchStrike(sim, caster, target, dir, checkDefense: true);
+        }
+
+        void DeliverLaunchStrike(Simulation sim, Unit caster, Unit enemy, Vector2 dir, bool checkDefense)
+        {
+            var seen = sim.SeenPosition(caster, enemy);
+            int attackLvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
+            float launchRaw = RawLaunchDamage(caster);
+            if (checkDefense)
+            {
+                var def = sim.ResolveDefense(enemy, attackLvl, dir, caster.Position, canParry: false, out _, seen,
+                    blockedDamage: sim.EstimateHitDamage(caster, enemy, launchRaw, magical: true),
+                    attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta, isUnitTargeted: true);
+                if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
+                {
+                    ResetState();
+                    return;
+                }
+            }
+
             float preHp = enemy.Health;
             float estLaunch = sim.EstimateHitDamage(caster, enemy, launchRaw, magical: true);
             float dealt = sim.ApplyMagicalDamage(caster, enemy, launchRaw, isDirect: true);
             EmitCue(sim, caster, CueLaunch, enemy.Position);
 
             if (!sim.SurvivedHit(caster, enemy, preHp, estLaunch) || !enemy.IsAlive)
+            {
+                ResetState();
                 return;
+            }
             if (launchRaw > 0f && sim.WasHitCountered(caster, enemy, dealt))
+            {
+                ResetState();
                 return;
+            }
 
             if (LaunchStunDuration > 0f)
                 sim.ApplyModifier<StunModifier>(enemy, caster, LaunchStunDuration, isDirect: true);
 
             if (!enemy.IsAlive || !caster.IsAlive || caster.IsStunned)
+            {
+                ResetState();
                 return;
+            }
 
             if (!CanLaunchOrFollowup(sim, caster, enemy))
+            {
+                ResetState();
                 return;
+            }
 
             sim.ApplyKnockback(enemy, caster, dir, LaunchDistance, LaunchDuration, height: LaunchHeight, isDirect: true, source: this);
             if (sim.IsAuthority && enemy.Knockback == null)
+            {
+                ResetState();
                 return;
+            }
 
             Phase = TohnoEPhase.WaitingPeak;
             Timer = 0f;
@@ -220,6 +310,9 @@ namespace Fbt.Core
 
             switch (Phase)
             {
+                case TohnoEPhase.LaunchWindup:
+                    StepLaunchWindup(sim, caster, dt);
+                    break;
                 case TohnoEPhase.WaitingPeak:
                     StepWaitingPeak(sim, caster, dt);
                     break;
@@ -267,13 +360,14 @@ namespace Fbt.Core
 
             var dir = Simulation.SafeDirection(caster.Position, seen, SlamDir, out _);
             SlamDir = dir;
+            var departPos = caster.Position;
             caster.Position = ResolveAirCasterPos(sim, caster.Position, target.Position, SlamDir, AirCasterOffset);
             Simulation.Face(caster, dir, instant: true);
             CasterHeight = Math.Max(75f, sim.UnitHeight(target) + AirCasterHeightBonus);
 
             Phase = TohnoEPhase.AirWindup;
             Timer = 0f;
-            EmitCue(sim, caster, CueAirLeap, caster.Position);
+            EmitCue(sim, caster, CueAirLeap, departPos);
         }
 
         void StepAirWindup(Simulation sim, Unit caster, float dt)

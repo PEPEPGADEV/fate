@@ -90,22 +90,168 @@ namespace Fbt.View
         readonly Dictionary<ShiroLatchKey, ShiroLatchVisual> shiroLatchVisuals = new Dictionary<ShiroLatchKey, ShiroLatchVisual>(16);
         readonly List<ShiroLatchKey> shiroLatchKeyScratch = new List<ShiroLatchKey>(16);
 
-        bool ShowShiroMaster(Entry e, MasterLoadoutView mv, Unit unit, bool hidden)
+        bool ShowShiroMaster(Entry e, MasterLoadoutView mv, Simulation drawnWorld, Unit unit, bool hidden)
         {
             var sp = ShiroProjection.Of(unit);
             var sb = ShiroSwordBarrage.Of(unit);
             if (sp == null && sb == null) return false;
 
-            if (!mv.HandSearched && mv.Hand == null && e.Transform != null)
+            if ((!mv.HandSearched || mv.ShiroRootY == null) && e.Transform != null)
             {
                 mv.HandSearched = true;
+                mv.Hand = null;
+                mv.ShiroLeftHand = null;
+                mv.ShiroWeaponLeft = null;
+                mv.ShiroRootY = null;
+                mv.ShiroRootX = null;
+                mv.ShiroHasRootYRestRot = false;
                 foreach (var at in e.Transform.GetComponentsInChildren<Transform>(true))
-                    if (at.name == "attach_hand") { mv.Hand = at; break; }
+                {
+                    if (at.name == "attach_hand") mv.Hand = at;
+                    else if (at.name == "L_hand") mv.ShiroLeftHand = at;
+                    else if (at.name == "w_151L") mv.ShiroWeaponLeft = at;
+                    else if (at.name == "Y" && at.parent != null && at.parent.name == "RootNode")
+                    {
+                        mv.ShiroRootY = at;
+                        mv.ShiroRootYRestRot = at.localRotation;
+                        mv.ShiroHasRootYRestRot = true;
+                    }
+                    else if (at.name == "X" && at.parent != null && at.parent.name == "Y") mv.ShiroRootX = at;
+                }
             }
 
+            var cal = ShiroCaliburn.Of(unit);
+            var nl = ShiroNineLives.Of(unit);
+            var az = ShiroAzoth.Of(unit);
+
+            bool activeCaliburn = !hidden && unit.MasterState == MasterState.Active && cal != null && unit.Casting == cal;
+            bool activeNineLives = !hidden && unit.MasterState == MasterState.Active && nl != null && (unit.Casting == nl || nl.IsActiveSequence);
+            bool activeAzoth = !hidden && unit.MasterState == MasterState.Active && az != null && unit.Casting == az;
+
+            if (activeCaliburn || activeNineLives || activeAzoth)
+            {
+                if (mv.ShiroCastFx != null) { mv.ShiroCastFx.Stop(); mv.ShiroCastFx = null; }
+                mv.ShiroRouteLingerTime = 0f;
+
+                if (activeCaliburn)
+                {
+                    float castDur = Mathf.Max(0.05f, cal.CastTimeFor(unit));
+                    float p = Mathf.Clamp01(1f - unit.CastRemaining / castDur);
+                    // Trim dead pre-summon frames (0..21): materialize Caliburn at f=25, leap & swing through exact impact at f=38.0!
+                    float clipTime = Mathf.Lerp(22f / 60f, 38.0f / 60f, p);
+                    PlayShiroPose(e, "caliburn", clipTime);
+                    mv.ApplyRouteRootOffset(e);
+                    if (clipTime >= 25f / 60f && !mv.ShiroProjSealFired)
+                    {
+                        mv.ShiroProjSealFired = true;
+                        var sealPos = mv.Hand != null ? mv.Hand.position : e.Transform.position + Vector3.up * 1.1f;
+                        SpawnShiroFxBurst(sealPos, e.Transform.rotation, 0.92f, 0.30f, ShiroWeaponMeshes.FxModeTraceSeal,
+                            shiroVisualTime * 7f, ShiroGoldTint, horizontal: false);
+                        PlayShiroSound("Masters/rin_f_gem", sealPos, unit, ref shiroLastTraceSoundTime, 0.12f, 0.28f);
+                    }
+                    return true;
+                }
+
+                if (activeNineLives)
+                {
+                    string nlClip = "nine_lives";
+                    float clipTime;
+                    if (unit.Casting == nl)
+                    {
+                        float castDur = Mathf.Max(0.05f, nl.CastTimeFor(unit));
+                        float p = Mathf.Clamp01(1f - unit.CastRemaining / castDur);
+                        // Skip static FUC super-freeze (f=26..51): project Berserker's axe at f=23, then immediately coil & brace (f=52..70).
+                        clipTime = p < 0.28f
+                            ? Mathf.Lerp(17f / 60f, 25f / 60f, p / 0.28f)
+                            : Mathf.Lerp(51f / 60f, 69f / 60f, (p - 0.28f) / 0.72f);
+                        if (clipTime >= 22f / 60f && !mv.ShiroProjSealFired)
+                        {
+                            mv.ShiroProjSealFired = true;
+                            var sealPos = mv.ShiroLeftHand != null ? mv.ShiroLeftHand.position : e.Transform.position + Vector3.up * 1.65f;
+                            SpawnShiroFxBurst(sealPos, e.Transform.rotation, 1.18f, 0.34f, ShiroWeaponMeshes.FxModeTraceSeal,
+                                shiroVisualTime * 7f, ShiroCrimsonTint, horizontal: false);
+                            PlayShiroSound("Masters/rin_f_gem", sealPos, unit, ref shiroLastTraceSoundTime, 0.12f, 0.32f);
+                        }
+                    }
+                    else if (nl.Phase == ShiroNineLives.StrikePhase.Dashing)
+                    {
+                        var enemy = drawnWorld?.GetUnit(nl.TargetUnitId);
+                        float remDist = enemy != null
+                            ? Mathf.Max(0f, System.Numerics.Vector2.Distance(unit.Position, enemy.Position) - nl.DashStopDistance)
+                            : 0f;
+                        float dp = nl.DashStartDistance > 1f
+                            ? Mathf.Clamp01(1f - remDist / nl.DashStartDistance)
+                            : Mathf.Clamp01(1f - nl.PhaseTimer / Mathf.Max(0.05f, nl.DashMaxDuration));
+                        // Explosive forward lunge priming the giant axe right up to the entry cleave
+                        clipTime = Mathf.Lerp(69f / 60f, 73.5f / 60f, dp);
+                    }
+                    else if (nl.Phase == ShiroNineLives.StrikePhase.Flurry)
+                    {
+                        // Real FUC full-body heavy strikes on w_151L synced 1:1 to Core SlashImpactFraction (0.58):
+                        // 0..0.58 accelerates blade straight through target chest; 0.58..1.00 renders clean follow-through during hit-flash!
+                        int k = nl.SlashesDone;
+                        float slashP = Mathf.Clamp01(1f - nl.PhaseTimer / Mathf.Max(0.02f, nl.SlashInterval));
+                        const float hitF = ShiroNineLives.SlashImpactFraction;
+                        float f0, fHit, fEnd;
+                        switch (k % 8)
+                        {
+                            case 0:  nlClip = "nine_lives";  f0 = 73.5f;  fHit = 76.5f;  fEnd = 81.0f;  break; // Flying dash cleave
+                            case 1:
+                            case 5:  nlClip = "nl_chop";     f0 = 5.0f;   fHit = 14.0f;  fEnd = 19.0f;  break; // Towering overhead downward chop (0163)
+                            case 2:
+                            case 6:  nlClip = "nl_uppercut"; f0 = 3.0f;   fHit = 7.5f;   fEnd = 13.0f;  break; // Explosive skyward uppercut cleave (0149)
+                            case 3:
+                            case 7:  nlClip = "nl_cleave";   f0 = 15.0f;  fHit = 31.2f;  fEnd = 34.0f;  break; // Wide heavy horizontal cleave (0168)
+                            default: nlClip = "nine_lives";  f0 = 124.0f; fHit = 132.0f; fEnd = 137.0f; break; // Heavy diagonal torso cleave (0197)
+                        }
+                        clipTime = slashP <= hitF
+                            ? Mathf.Lerp(f0 / 60f, fHit / 60f, slashP / hitF)
+                            : Mathf.Lerp(fHit / 60f, fEnd / 60f, (slashP - hitF) / (1f - hitF));
+                    }
+                    else
+                    {
+                        // FinisherWait: authentic FUC leaping meteor overhead slam (0166) landing dead-center through target at f=11.0!
+                        nlClip = "nl_slam";
+                        float fp = Mathf.Clamp01(1f - nl.PhaseTimer / Mathf.Max(0.02f, nl.FinisherDelay));
+                        clipTime = fp < 0.65f
+                            ? Mathf.Lerp(3.0f / 60f, 8.5f / 60f, fp / 0.65f)
+                            : Mathf.Lerp(8.5f / 60f, 11.0f / 60f, (fp - 0.65f) / 0.35f);
+                    }
+                    PlayShiroPose(e, nlClip, clipTime);
+                    mv.ApplyRouteRootOffset(e);
+                    return true;
+                }
+
+                // activeAzoth: clean upright FUC overhead dagger raise -> pinpoint chest pierce (0163, f=3..14.5), zero grapple freeze!
+                {
+                    float castDur = Mathf.Max(0.05f, az.CastTimeFor(unit));
+                    float p = Mathf.Clamp01(1f - unit.CastRemaining / castDur);
+                    float clipTime = p < 0.72f
+                        ? Mathf.Lerp(3.0f / 60f, 11.0f / 60f, p / 0.72f)
+                        : Mathf.Lerp(11.0f / 60f, 14.5f / 60f, (p - 0.72f) / 0.28f);
+                    PlayShiroPose(e, "azoth_strike", clipTime);
+                    mv.ApplyRouteRootOffset(e);
+                    if (!mv.ShiroProjSealFired)
+                    {
+                        mv.ShiroProjSealFired = true;
+                        var stepPos = e.Transform.position + Vector3.up * 0.92f;
+                        SpawnShiroDarkBurst(stepPos, e.Transform.rotation, 0.95f, 0.24f, ShiroWeaponMeshes.DarkModeSpatialRift,
+                            shiroVisualTime * 7f, ShiroAzothDarkTint, horizontal: false);
+                        SpawnShiroFxBurst(e.Transform.position + Vector3.up * 0.12f, e.Transform.rotation, 0.95f, 0.24f,
+                            ShiroWeaponMeshes.FxModeLaunchRing, shiroVisualTime * 7f + 0.5f, ShiroArcaneTint, horizontal: true);
+                        PlayShiroSound("Masters/rin_f_gem", stepPos, unit, ref shiroLastTraceSoundTime, 0.12f, 0.26f);
+                    }
+                    return true;
+                }
+            }
+
+            mv.ShiroProjSealFired = false;
+
+            var av = ShiroAvalon.Of(unit);
             bool castingProjection = !hidden && unit.MasterState == MasterState.Active && sp != null && unit.Casting == sp;
             bool castingBarrage = !hidden && unit.MasterState == MasterState.Active && sb != null && unit.Casting == sb;
-            bool casting = castingProjection || castingBarrage;
+            bool castingAvalon = !hidden && unit.MasterState == MasterState.Active && av != null && unit.Casting == av;
+            bool casting = castingProjection || castingBarrage || castingAvalon;
             bool lingering = !hidden && !casting && unit.MasterState == MasterState.Active && sb != null
                 && MasterCoreAbility.Of(unit)?.HasReturnTimer == true;
 
@@ -114,6 +260,16 @@ namespace Fbt.View
 
             if (casting)
             {
+                if (castingAvalon)
+                {
+                    if (mv.ShiroCastFx != null) { mv.ShiroCastFx.Stop(); mv.ShiroCastFx = null; }
+                    // Dignified upright guard stance for Avalon sanctuary cast (immediately clears any prior route pose & hides weapons).
+                    float castDur = Mathf.Max(0.05f, av.CastTimeFor(unit));
+                    float p = Mathf.Clamp01(1f - unit.CastRemaining / castDur);
+                    PlayShiroPose(e, "stand", p * 0.35f);
+                    return true;
+                }
+
                 if (mv.ShiroCastFx == null || !mv.ShiroCastFx.IsAlive)
                 {
                     var fx = VfxPlayer.Play(AbilityVisual.ShiroCastEffect, hand.position, hand.rotation, boneAttachment: isBone);
@@ -135,7 +291,9 @@ namespace Fbt.View
                     else mv.ShiroCastFx.SetControlPoint(0, hand.position, hand.rotation);
                 }
 
-                float baseRate = castingBarrage ? (sb.CastTime > 1e-3f ? 0.77f / sb.CastTime : 0.77f) : 0.5f;
+                float baseRate = castingBarrage
+                    ? (sb.CastTime > 1e-3f ? 0.77f / sb.CastTime : 0.77f)
+                    : 0.5f;
                 float rate = baseRate * unit.TimeScale;
                 if (e.Clip != "shirou_anim") PlayFromStart(e, "shirou_anim", rate, unit.TimeScale);
                 else if (e.Animation != null && e.Animation["shirou_anim"] != null)
@@ -152,10 +310,76 @@ namespace Fbt.View
 
             if (lingering)
             {
+                if (MasterLoadoutView.IsShiroRouteClip(e.Clip))
+                {
+                    mv.ShiroRouteLingerTime += frameDt * unit.TimeScale;
+                    float clipTime;
+                    if (e.Clip == "caliburn")
+                    {
+                        // Snappy follow-through sweep (38..44 in 0.15s) into braced heroic knight hold (44..54), keeping Caliburn visible.
+                        clipTime = mv.ShiroRouteLingerTime < 0.15f
+                            ? Mathf.Lerp(38.0f / 60f, 44.0f / 60f, mv.ShiroRouteLingerTime / 0.15f)
+                            : Mathf.Min(56f / 60f, 44.0f / 60f + (mv.ShiroRouteLingerTime - 0.15f) * 0.55f);
+                    }
+                    else if (e.Clip == "nl_slam")
+                    {
+                        // Heavy crushing meteor-slam follow-through (11..15 in 0.13s) -> grounded recovery hold (15..25).
+                        clipTime = mv.ShiroRouteLingerTime < 0.13f
+                            ? Mathf.Lerp(11.0f / 60f, 15.0f / 60f, mv.ShiroRouteLingerTime / 0.13f)
+                            : Mathf.Min(24.8f / 60f, 15.0f / 60f + (mv.ShiroRouteLingerTime - 0.13f) * 0.42f);
+                    }
+                    else if (e.Clip == "azoth_strike")
+                    {
+                        // Crisp chest-plunge follow-through (14.5..16.5 in 0.08s) -> clean blade withdrawal & upright stance (16.5..22.8).
+                        clipTime = mv.ShiroRouteLingerTime < 0.08f
+                            ? Mathf.Lerp(14.5f / 60f, 16.5f / 60f, mv.ShiroRouteLingerTime / 0.08f)
+                            : Mathf.Min(22.8f / 60f, 16.5f / 60f + (mv.ShiroRouteLingerTime - 0.08f) * 0.30f);
+                    }
+                    else if (e.Clip == "nine_lives")
+                    {
+                        clipTime = Mathf.Min(150f / 60f - 0.002f, 132f / 60f + mv.ShiroRouteLingerTime * 0.62f);
+                    }
+                    else
+                    {
+                        var stLen = e.Animation != null && e.Animation[e.Clip] != null ? e.Animation[e.Clip].length : 0.35f;
+                        clipTime = Mathf.Min(stLen - 0.002f, stLen * 0.60f + mv.ShiroRouteLingerTime * 0.45f);
+                    }
+                    PlayShiroPose(e, e.Clip, clipTime);
+                    mv.ApplyRouteRootOffset(e);
+                    return true;
+                }
+                if (e.Clip == "stand")
+                {
+                    mv.ShiroRouteLingerTime += frameDt * unit.TimeScale;
+                    PlayShiroPose(e, "stand", (0.35f + mv.ShiroRouteLingerTime * 0.65f) % 1.0f);
+                    return true;
+                }
                 Play(e, "shirou_anim", 0.77f * unit.TimeScale, unit.TimeScale);
                 return true;
             }
+            mv.ShiroRouteLingerTime = 0f;
             return false;
+        }
+
+        void PlayShiroPose(Entry e, string clip, float targetTime)
+        {
+            if (e.Animation == null) return;
+            var st = e.Animation[clip];
+            if (st == null || st.clip == null) return;
+            float clamped = Mathf.Clamp(targetTime, 0f, Mathf.Max(0f, st.length - 0.001f));
+            if (e.Clip != clip)
+            {
+                e.Clip = clip;
+                e.Animation.Stop();
+            }
+            e.ActionRemaining = 0f;
+            e.Animation.Play(clip, PlayMode.StopAll);
+            st.enabled = true;
+            st.weight = 1f;
+            st.speed = 0f;
+            st.time = clamped;
+            e.Animation.Sample();
+            e.Bodygroups?.ApplyAt(st.clip, clamped);
         }
 
         void UpdateShiroWorldVisuals(Simulation ownWorld, Simulation remoteWorld, float ownT, float remoteT, int ownUnitId, bool worldPaused)
@@ -189,6 +413,61 @@ namespace Fbt.View
                     DrawShiroMaterializingSwords(unit, sb, mv, visionWorld, ownTeam, ref used);
                     DrawShiroPendingHomingRing(sb, mv, ref used);
                     DrawShiroLatchedSwords(unit.Id, sb, ownWorld, ownT, remoteWorld, remoteT, visionWorld, ownUnitId, ownTeam, worldPaused, ref used);
+                    if (!e.HiddenByFog && unit.MasterState == MasterState.Active && unit.Casting is ShiroAvalon)
+                    {
+                        EnsureShiroWeaponAssets();
+                        var hPos = mv?.Hand != null ? mv.Hand.position : e.Transform.position + Vector3.up * 1.15f;
+                        PlaceShiroShaderFx(ref used, shiroFxQuadXY, hPos + e.Transform.forward * 0.25f,
+                            e.Transform.rotation * Quaternion.Euler(0f, 0f, shiroVisualTime * 110f),
+                            0.92f, ShiroWeaponMeshes.FxModeTraceSeal, 0.5f, unit.Id * 0.7f,
+                            new Color(1.0f, 0.86f, 0.34f, 0.88f));
+                    }
+                    else if (!e.HiddenByFog && unit.MasterState == MasterState.Active && unit.Casting is ShiroAzoth azCast)
+                    {
+                        // Signature Tohsaka-gem diamond glint + contracting mystic focus ring right on the raised overhead Azoth dagger tip!
+                        float castDur = Mathf.Max(0.05f, azCast.CastTimeFor(unit));
+                        float p = Mathf.Clamp01(1f - unit.CastRemaining / castDur);
+                        if (p >= 0.08f && p <= 0.92f)
+                        {
+                            EnsureShiroWeaponAssets();
+                            // azot blade extends along -up of w_151L (reverse grip, 0.43m) -> anchor glint directly on the gleaming blade tip!
+                            var dPos = mv?.ShiroWeaponLeft != null
+                                ? mv.ShiroWeaponLeft.position - mv.ShiroWeaponLeft.up * 0.24f
+                                : (mv?.ShiroLeftHand != null ? mv.ShiroLeftHand.position + Vector3.up * 0.24f : e.Transform.position + Vector3.up * 2.05f);
+                            float glintU = Mathf.Clamp01((p - 0.08f) / 0.84f);
+                            var cam = Camera.main;
+                            var billRot = cam != null
+                                ? Quaternion.LookRotation(cam.transform.forward, cam.transform.up)
+                                : e.Transform.rotation;
+                            PlaceShiroShaderFx(ref used, shiroFxQuadXY, dPos, billRot,
+                                Mathf.Lerp(0.58f, 0.96f, Mathf.Sin(glintU * Mathf.PI)),
+                                ShiroWeaponMeshes.FxModeAzothBladeGlint, glintU, unit.Id * 1.7f,
+                                new Color(0.76f, 0.42f, 1.0f, 0.98f));
+                        }
+                    }
+                }
+                else if (unit.IsAlive && !e.HiddenByFog && e.Transform.gameObject.activeSelf && ShiroAvalonModifier.Of(unit) is ShiroAvalonModifier avalonMod)
+                {
+                    EnsureShiroWeaponAssets();
+                    float elapsed = Mathf.Max(0f, avalonMod.TotalDuration - avalonMod.Remaining);
+                    float bloomIn = Mathf.Clamp01(elapsed / 0.14f);
+                    float bloomEase = 1f - (1f - bloomIn) * (1f - bloomIn);
+                    float fadeOut = Mathf.Clamp01(avalonMod.Remaining / 0.22f);
+                    float pulse = 0.86f + 0.14f * Mathf.Sin(shiroVisualTime * 6.5f + unit.Id);
+                    var basePos = e.Transform.position;
+
+                    // Pure Fate/stay night golden Fresnel 3D Avalon sanctuary dome (balanced hemisphere, zero blue Guard Charm overlap!)
+                    float domeScale = Mathf.Lerp(0.72f, 1.24f, bloomEase);
+                    PlaceShiroShaderFx(ref used, shiroAvalonDomeMesh, basePos + Vector3.up * 0.02f,
+                        Quaternion.Euler(0f, shiroVisualTime * 22f, 0f),
+                        domeScale, ShiroWeaponMeshes.FxModeAvalonDome, -1f, unit.Id * 1.1f,
+                        new Color(1.0f, 0.85f, 0.34f, 0.92f * bloomEase * fadeOut));
+
+                    // Single clean rotating golden Avalon seal on the ground
+                    PlaceShiroShaderFx(ref used, shiroFxQuadXY, basePos + Vector3.up * 0.05f,
+                        Quaternion.Euler(90f, shiroVisualTime * 38f, 0f),
+                        1.78f * Mathf.Lerp(0.75f, 1.0f, bloomEase), ShiroWeaponMeshes.FxModeTraceSeal, 0.5f, unit.Id * 1.3f,
+                        new Color(1.0f, 0.86f, 0.34f, 0.80f * pulse * fadeOut));
                 }
             }
             EndShiroLatchFrame(worldPaused);

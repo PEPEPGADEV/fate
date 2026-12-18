@@ -129,6 +129,7 @@ namespace Fbt.Core
         /// <summary>True when this modifier depends on its caster's ability loadout and must be stripped if the caster switches hero/master.</summary>
         internal virtual bool RemovedOnCasterLoadoutChange => false;
         internal virtual void OnDispelled(Simulation sim, Unit target) { }
+        internal virtual void OnParentDefenseBlocked(Simulation sim, Unit target, Unit attacker, bool parried) { }
         internal virtual bool RemovedOnDisplace(Ability source) => false;
         internal virtual void OnDisplaced(Simulation sim, Unit target) { }
         internal virtual bool RemovedOnDamage(Unit source, float dealtDamage) => false;
@@ -1022,6 +1023,8 @@ namespace Fbt.Core
             Register<DuelHorseDisrespectModifier>();
             Register<ZenitsuStoredDamageModifier>();
             Register<TohnoShikiRSlowModifier>();
+            Register<TohnoMysticEyesModifier>();
+            Register<ShiroAvalonModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

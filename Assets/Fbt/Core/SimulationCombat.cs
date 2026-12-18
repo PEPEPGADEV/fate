@@ -469,6 +469,11 @@ namespace Fbt.Core
                             defAbility.OnDefenseBlockedDamage(this, target, safeDmg, parried, attacker);
                     }
                 }
+                for (int i = target.modifiers.Count - 1; i >= 0; i--)
+                {
+                    if (i >= target.modifiers.Count) continue;
+                    target.modifiers[i].OnParentDefenseBlocked(this, target, attacker, parried);
+                }
             }
             finally { activeDefenseAttackAbilityCode = prevAttackCode; }
             if (attackerAbility != null && attacker != null)

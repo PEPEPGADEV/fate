@@ -51,10 +51,10 @@ namespace Fbt.View
                         if (st != null) st.wrapMode = WrapMode.Loop;
                         if (actionChanged || e.Clip != clip || !e.Animation.IsPlaying(clip))
                         {
-                            e.ActionBaseRate = 1.85f;
-                            e.ActionRemaining = Mathf.Max(0.35f, core.ActionRemaining);
+                            e.ActionBaseRate = 2.30f;
+                            e.ActionRemaining = Mathf.Max(0.30f, core.ActionRemaining);
                             e.PlayOutRate = -1f;
-                            PlayFromStart(e, clip, 1.85f * unit.TimeScale, unit.TimeScale);
+                            PlayFromStart(e, clip, 2.30f * unit.TimeScale, unit.TimeScale);
                         }
                         else
                         {
@@ -74,7 +74,7 @@ namespace Fbt.View
                             ?? ResolveClip(e.Animation, "attack_2")
                             ?? ResolveClip(e.Animation, "rush_end");
                         if (fin != null)
-                            PlayBrunoStandClip(e, unit, fin, 1.55f, Mathf.Max(0.50f, core.ActionRemaining));
+                            PlayBrunoStandClip(e, unit, fin, 1.90f, Mathf.Max(0.42f, core.ActionRemaining));
                     }
                     float windup = combo != null && combo.Stage == BrunoComboStage.StandRush
                         ? Mathf.Clamp01((combo.StageElapsed - combo.RushBarrageDuration) / Mathf.Max(0.05f, combo.RushFinisherWindup))
@@ -137,10 +137,10 @@ namespace Fbt.View
                             if (st != null) st.wrapMode = WrapMode.Loop;
                             if (stageChanged || e.Clip != clip || !e.Animation.IsPlaying(clip))
                             {
-                                e.ActionBaseRate = 1.30f;
-                                e.ActionRemaining = Mathf.Max(0.30f, combo.RushBarrageDuration - combo.StageElapsed + 0.15f);
+                                e.ActionBaseRate = 1.65f;
+                                e.ActionRemaining = Mathf.Max(0.25f, combo.RushBarrageDuration - combo.StageElapsed + 0.12f);
                                 e.PlayOutRate = -1f;
-                                PlayFromStart(e, clip, 1.30f * bruno.TimeScale, bruno.TimeScale, fadeOverride: 0.10f);
+                                PlayFromStart(e, clip, 1.65f * bruno.TimeScale, bruno.TimeScale, fadeOverride: 0.08f);
                             }
                             else
                             {
@@ -154,10 +154,10 @@ namespace Fbt.View
                         string clip = ResolveClip(e.Animation, "rush_end") ?? ResolveClip(e.Animation, "ari_end");
                         if (clip != null)
                         {
-                            e.ActionBaseRate = 1.55f;
-                            e.ActionRemaining = combo.RushFinisherWindup + 0.30f;
-                            e.PlayOutRate = 1.15f;
-                            PlayFromStart(e, clip, 1.55f * bruno.TimeScale, bruno.TimeScale, fadeOverride: 0.08f);
+                            e.ActionBaseRate = 1.90f;
+                            e.ActionRemaining = combo.RushFinisherWindup + 0.24f;
+                            e.PlayOutRate = 1.25f;
+                            PlayFromStart(e, clip, 1.90f * bruno.TimeScale, bruno.TimeScale, fadeOverride: 0.06f);
                         }
                     }
                 }
@@ -190,7 +190,7 @@ namespace Fbt.View
                 || (net.CanPreview && net.PreviewPodium));
             if (suppressComboCam) return;
 
-            if (combo.Stage == BrunoComboStage.Outro && combo.StageElapsed > 0.42f)
+            if (combo.Stage == BrunoComboStage.Outro && combo.StageElapsed > 0.28f)
                 return;
 
             // Keep the anime framing uncluttered by hiding overhead HP bar/outline on the held/stomped victim.
@@ -302,11 +302,11 @@ namespace Fbt.View
                 }
                 case BrunoComboStage.DuoBeatdown:
                 {
-                    if (combo.StageElapsed < 0.62f)
+                    if (combo.StageElapsed < 0.44f)
                     {
-                        // Cut 3: Low side-3/4 angle watching Mista & Narancia's slow heavy kicks with Abbacchio back-turned behind!
+                        // Cut 3: Low side-3/4 angle watching Mista & Narancia's opening kicks with Abbacchio back-turned behind!
                         cutId = 3;
-                        float u = Mathf.Clamp01(combo.StageElapsed / 0.62f);
+                        float u = Mathf.Clamp01(combo.StageElapsed / 0.44f);
                         camPos = landCenter - fwd * 2.55f - right * Mathf.Lerp(1.65f, 1.40f, u)
                             + Vector3.up * (1.22f - punch * 0.12f);
                         lookTarget = landCenter + fwd * 0.65f + Vector3.up * (0.95f - punch * 0.08f);
@@ -317,14 +317,14 @@ namespace Fbt.View
                     else
                     {
                         // Cut 4: Telephoto low-angle over-the-victim perspective framing Abbacchio's 180 deg turn
-                        // and menacing stroll straight down the center between Mista & Narancia!
+                        // and menacing stride straight down the center between Mista & Narancia!
                         cutId = 4;
-                        float u = Mathf.Clamp01((combo.StageElapsed - 0.62f) / Mathf.Max(0.25f, combo.DuoDuration - 0.62f));
+                        float u = Mathf.Clamp01((combo.StageElapsed - 0.44f) / Mathf.Max(0.20f, combo.DuoDuration - 0.44f));
                         float dolly = Mathf.SmoothStep(0f, 1f, u);
                         camPos = landCenter - fwd * Mathf.Lerp(3.35f, 2.75f, dolly) + right * Mathf.Lerp(0.32f, 0.18f, dolly)
                             + Vector3.up * (0.88f - punch * 0.08f);
                         lookTarget = Vector3.Lerp(abcStartPos + Vector3.up * 1.25f, landCenter + fwd * 0.55f + Vector3.up * 1.05f, dolly);
-                        smoothRate = 9.0f;
+                        smoothRate = 10.5f;
                         fov = Mathf.Lerp(42f, 54f, dolly) + punch * 1.8f;
                         dutch = Mathf.Lerp(-2.0f, -5.0f, dolly);
                     }
@@ -348,11 +348,11 @@ namespace Fbt.View
                 default: // Outro
                 {
                     cutId = 6;
-                    float u = Mathf.Clamp01(combo.StageElapsed / 0.42f);
+                    float u = Mathf.Clamp01(combo.StageElapsed / 0.28f);
                     camPos = landCenter - fwd * Mathf.Lerp(2.45f, 3.60f, u) + right * 0.20f
                         + Vector3.up * Mathf.Lerp(0.90f, 2.15f, u);
                     lookTarget = landCenter + Vector3.up * 0.85f;
-                    smoothRate = 8.5f;
+                    smoothRate = 10.0f;
                     fov = Mathf.Lerp(70f, 56f, u);
                     dutch = Mathf.Lerp(-7.0f, 0f, u);
                     break;

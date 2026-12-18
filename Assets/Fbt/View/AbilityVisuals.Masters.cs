@@ -62,6 +62,21 @@ namespace Fbt.View
         public const string LenCrystalNovaEffect = "war3mapimported/sb.mdx";
 
         public const string ShiroCastEffect = "particles/main/masters/shiro/shiro_f/shirou_f_main.vpcf";
+        public const string ShiroCaliburnImpactEffect = "war3mapimported/vespa_thrust_impact_yellow.mdx";
+        public const string ShiroCaliburnWaveEffect = "war3mapimported/vespa_hwando_slash_wave.mdx";
+        public const string ShiroCaliburnBurstEffect = "war3mapimported/vespa_f_strike_yellow.mdx";
+        public const string ShiroCaliburnTremorEffect = "war3mapimported/vespa_tremor_burst_yellow.mdx";
+        public const string ShiroCaliburnCracksEffect = "particles/custom/vespa/units/heroes/hero_elder_titan/elder_titan_echo_stomp_cracks.vpcf";
+        public const string ShiroAvalonSphereEffect = "particles/custom/vespa/zlodemon/immunity_sphere_buff_red.vpcf";
+        public const string ShiroAvalonActivateEffect = "war3mapimported/vespa_hwando_d_spin_yellow.mdx";
+        public const string ShiroNineLivesDashEffect = "war3mapimported/li_shuwen_q_dash.mdx";
+        public const string ShiroNineLivesSlashEffect = "war3mapimported/vespa_white_dash_slash.mdx";
+        public const string ShiroNineLivesFinisherBurstEffect = "war3mapimported/kuriyamaq.mdx";
+        public const string ShiroNineLivesFinisherCrackEffect = "war3mapimported/fbt-dilie2.mdx";
+        public const string ShiroNineLivesFinisherRingEffect = "war3mapimported/white-qiquan.mdx";
+        public const string ShiroAzothCutEffect = "war3mapimported/zhanji-blue-shu.mdx";
+        public const string ShiroAzothDispelEffect = "particles/main/masters/e_seal_release.vpcf";
+        public const string ShiroAzothShatterEffect = "war3mapimported/huifuhudun_shousun.mdx";
 
         static string FormatMasterGold(int gold) =>
             gold.ToString("N0", CultureInfo.InvariantCulture).Replace(',', ' ');
@@ -276,14 +291,34 @@ namespace Fbt.View
 
             string title = $"ПУТЬ ПРОЕКЦИИ · {stageCount}/7 (ПОТРАЧЕНО ПЕЧАТЕЙ: {spent}/{ShiroEvolution.Stage4SpentThreshold})";
             string icon = all ? "Hud/shiro_passive_complete" : "Hud/shiro_passive";
+            if (!ShiroEvolution.RoutesEnabled)
+            {
+                b.TalentPoints(all ? "yellow" : "white", title, icon,
+                    StageLine(1, "Старт", "открыта Проекция (R) и +1 бесплатная проекция за раунд (до 3); штрафы −20% к характеристикам и маг. защите, +20% перезарядки, −1 макс. печать."),
+                    StageLine(2, "3 макс. печати", "начальные штрафы снижены до 10%."),
+                    StageLine(3, "3 макс. печати", "+10% ко всем характеристикам героя."),
+                    StageLine(4, $"{ShiroEvolution.Stage4SpentThreshold} потраченных печатей", "+10% маг. защиты героя; на F проецируемый меч LVL 1 вместо трубы."),
+                    StageLine(5, "4 макс. печати", $"2 меча на F, доп. −{ShiroEvolution.Stage5DiscountPercent}% к цене Проекции; с Улучшением Мастера — орбита мечей (F на себя или союзника)."),
+                    StageLine(6, "5 макс. печатей", "сняты оставшиеся штрафы, −10% перезарядки (герой и Мастер), 3 меча на F."),
+                    StageLine(7, "Этап 6 + Улучшение", "4 меча на F, замедление вражеской атаки при проигрыше столкновения (−30% за меч) и 4 самонаводящихся меча по врагу."));
+                return;
+            }
+            var route = ShiroEvolution.ActiveRoute(u);
+            string routeLabel = route switch
+            {
+                ShiroRoute.Fate => "Fate (Калибурн)",
+                ShiroRoute.Ubw => "UBW (Бесконечный Край Клинков)",
+                ShiroRoute.HeavensFeel => "Heaven's Feel (Рука Арчера)",
+                _ => "не выбран (открывается на 4-м этапе)",
+            };
             b.TalentPoints(all ? "yellow" : "white", title, icon,
                 StageLine(1, "Старт", "открыта Проекция (R) и +1 бесплатная проекция за раунд (до 3); штрафы −20% к характеристикам и маг. защите, +20% перезарядки, −1 макс. печать."),
                 StageLine(2, "3 макс. печати", "начальные штрафы снижены до 10%."),
                 StageLine(3, "3 макс. печати", "+10% ко всем характеристикам героя."),
-                StageLine(4, $"{ShiroEvolution.Stage4SpentThreshold} потраченных печатей", "+10% маг. защиты героя; на F проецируемый меч LVL 1 вместо трубы."),
-                StageLine(5, "4 макс. печати", $"2 меча на F, доп. −{ShiroEvolution.Stage5DiscountPercent}% к цене Проекции; с Улучшением Мастера — орбита мечей (F на себя или союзника)."),
-                StageLine(6, "5 макс. печатей", "сняты оставшиеся штрафы, −10% перезарядки (герой и Мастер), 3 меча на F."),
-                StageLine(7, "Этап 6 + Улучшение", "4 меча на F, замедление вражеской атаки при проигрыше столкновения (−30% за меч) и 4 самонаводящихся меча по врагу."));
+                StageLine(4, $"{ShiroEvolution.Stage4SpentThreshold} потраченных печатей", $"+10% маг. защиты героя и выбор рута ({DescriptionBlocks.Val(routeLabel)}): меняет F и постоянные баффы/дебаффы героя."),
+                StageLine(5, "4 макс. печати", $"доп. −{ShiroEvolution.Stage5DiscountPercent}% к цене Проекции и усиление F выбранного рута с Улучшением Мастера."),
+                StageLine(6, "5 макс. печатей", "сняты оставшиеся начальные штрафы, −10% перезарядки (герой и Мастер)."),
+                StageLine(7, "Этап 6 + Улучшение", "максимальное усиление выбранного рута и его F."));
         }
 
         static readonly AbilityVisual ShiroProvision = new AbilityVisual
@@ -647,6 +682,108 @@ namespace Fbt.View
             DescribeWithUnit = DescribeShiroF,
         };
 
+        static readonly AbilityVisual ShiroCaliburnF = new AbilityVisual
+        {
+            Icon = "Hud/shiro_f",
+            Title = "Калибурн (Fate)",
+            DescribeWithUnit = DescribeShiroCaliburn,
+        };
+
+        static readonly AbilityVisual ShiroAvalonF = new AbilityVisual
+        {
+            Icon = "Hud/shiro_passive_complete",
+            Title = "Авалон (Fate)",
+            DescribeWithUnit = DescribeShiroAvalon,
+        };
+
+        static readonly AbilityVisual ShiroNineLivesF = new AbilityVisual
+        {
+            Icon = "Hud/shiro_f",
+            Title = "Девять Жизней (Heaven's Feel)",
+            DescribeWithUnit = DescribeShiroNineLives,
+        };
+
+        static readonly AbilityVisual ShiroAzothF = new AbilityVisual
+        {
+            Icon = "Hud/shiro_passive_complete",
+            Title = "Кинжал Azoth (Heaven's Feel)",
+            DescribeWithUnit = DescribeShiroAzoth,
+        };
+
+        static string DescribeShiroCaliburn(Ability a, Unit u)
+        {
+            if (!(a is ShiroCaliburn c)) return null;
+            bool stage7 = ShiroEvolution.HasStage(u, 7);
+            float mult = stage7 ? c.Stage7IntMultiplier : c.IntMultiplier;
+            float flat = stage7 ? c.Stage7BaseDamage : c.BaseDamage;
+            var b = DescriptionBlocks.Create()
+                .Summary("Эмия Широ появляется перед героем, проецирует Калибурн и наносит мощное золотое рассечение по прямой.")
+                .Stat("Урон", DescriptionBlocks.Damage(flat, $"{DescriptionBlocks.Num(mult, "0.#")} × ИНТ героя", isPure: false))
+                .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(c.StunDuration, "0.##"))} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(c.KnockbackDistance, "0"))}")
+                .Stat("Область", $"длина {DescriptionBlocks.Val(DescriptionBlocks.Num(c.WaveLength, "0"))} {DescriptionBlocks.Muted("· ширина")} {DescriptionBlocks.Val(DescriptionBlocks.Num(c.WaveHalfWidth * 2f, "0"))}")
+                .Stat("Уровень", stage7 ? DescriptionBlocks.Accent("LVL 3 (Этап 7)") : DescriptionBlocks.Accent("LVL 2 → LVL 3 на 7-м этапе"));
+            if (u?.MasterUpgraded == true && ShiroEvolution.HasStage(u, 5))
+                b.TalentPoints("yellow", "БЛАГОСЛОВЕНИЕ АВАЛОНА · ЭТАП 5 + УЛУЧШЕНИЕ", "Hud/shiro_passive_complete",
+                    $"Волна Калибурна исцеляет своего героя и союзных героев рядом на {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(c.AvalonHealPercent, "0")}%")} от макс. здоровья.");
+            b.Note("ПКМ по иконке F переключает режим между «Калибурн» и «Авалон» (общая перезарядка).");
+            return b.ToString();
+        }
+
+        static string DescribeShiroAvalon(Ability a, Unit u)
+        {
+            if (!(a is ShiroAvalon av)) return null;
+            bool stage7 = ShiroEvolution.HasStage(u, 7);
+            float dur = stage7 ? av.Stage7SanctuaryDuration : av.SanctuaryDuration;
+            float dr = stage7 ? av.Stage7DamageReductionPercent : av.DamageReductionPercent;
+            float heal = stage7 ? av.Stage7HealPercent : av.HealPercent;
+            var b = DescriptionBlocks.Create()
+                .Summary("Эмия Широ укрывает своего или союзного героя ножнами Авалона: снимает ослабления сильным развеиванием, дарует круговой щит 360°, снижение урона, иммунитет к замедлениям и быстрое исцеление. Работает даже при оглушении героя.")
+                .Stat("Защита", $"щит {DescriptionBlocks.Accent(stage7 ? "LVL 4" : "LVL 3")} на 360° на {DescriptionBlocks.Guard(DescriptionBlocks.Sec(dur, "0.#"))} {DescriptionBlocks.Muted("· снижение урона")} {DescriptionBlocks.Guard($"−{DescriptionBlocks.Num(dr, "0")}%")}")
+                .Stat("Исцеление и снятие", $"сильное развеивание ослаблений {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(heal, "0")}%")} макс. здоровья за {DescriptionBlocks.Sec(dur, "0.#")}")
+                .Stat("Дальность", DescriptionBlocks.Val(DescriptionBlocks.Num(av.Range, "0")));
+            if (u?.MasterUpgraded == true && ShiroEvolution.HasStage(u, 5))
+                b.TalentPoints("yellow", "ЗОЛОТАЯ ОТДАЧА · ЭТАП 5 + УЛУЧШЕНИЕ", "Hud/shiro_passive_complete",
+                    $"При первом блокировании вражеской атаки щитом Авалона выпускает круговую волну (радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(av.CounterRadius, "0"))}): {DescriptionBlocks.Damage(av.CounterBaseDamage, $"{DescriptionBlocks.Num(av.CounterIntMultiplier, "0.#")} × ИНТ", isPure: false)}, оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(av.CounterStun, "0.##"))} и отбрасывание {DescriptionBlocks.Val(DescriptionBlocks.Num(av.CounterKnockbackDistance, "0"))}.");
+            b.Note("ПКМ по иконке F переключает режим между «Авалон» и «Калибурн» (общая перезарядка).");
+            return b.ToString();
+        }
+
+        static string DescribeShiroNineLives(Ability a, Unit u)
+        {
+            if (!(a is ShiroNineLives nl)) return null;
+            bool stage7 = ShiroEvolution.HasStage(u, 7);
+            float mult = stage7 ? nl.Stage7DamageMult : 1f;
+            var b = DescriptionBlocks.Create()
+                .Summary("Эмия Широ проецирует топор-меч Берсеркера, совершает рывок к выбранному врагу и обрушивает серию из 8 быстрых ударов с мощным 9-м рассечением.")
+                .Stat("Серия (8 ударов)", DescriptionBlocks.Damage(nl.FlurryBaseDamage * mult, $"{DescriptionBlocks.Num(nl.FlurryIntMultiplier * mult, "0.##")} × ИНТ героя", isPure: true))
+                .Stat("Финальный 9-й удар", DescriptionBlocks.Damage(nl.FinisherBaseDamage * mult, $"{DescriptionBlocks.Num(nl.FinisherIntMultiplier * mult, "0.##")} × ИНТ героя", isPure: true))
+                .Stat("Контроль", $"микро-оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(nl.SlashMicroStun, "0.##"))} на ударах {DescriptionBlocks.Muted("· финал")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(nl.FinisherStun, "0.##"))} + отбрасывание {DescriptionBlocks.Val(DescriptionBlocks.Num(nl.FinisherKnockbackDistance, "0"))}")
+                .Stat("Дальность", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(nl.Range, "0"))} {DescriptionBlocks.Muted("· зона добивания")} {DescriptionBlocks.Val(DescriptionBlocks.Num(nl.MaxReach, "0"))}")
+                .Stat("Уровень", stage7 ? DescriptionBlocks.Accent("LVL 3 (Этап 7 · +25% урона)") : DescriptionBlocks.Accent("LVL 2 → LVL 3 на 7-м этапе"))
+                .Note("ПКМ по иконке F переключает режим между «Девять Жизней» и «Кинжал Azoth» (общая перезарядка).");
+            return b.ToString();
+        }
+
+        static string DescribeShiroAzoth(Ability a, Unit u)
+        {
+            if (!(a is ShiroAzoth az)) return null;
+            bool stage7 = ShiroEvolution.HasStage(u, 7);
+            float mult = stage7 ? az.Stage7IntMultiplier : az.IntMultiplier;
+            float flat = stage7 ? az.Stage7BaseDamage : az.BaseDamage;
+            var b = DescriptionBlocks.Create()
+                .Summary("Эмия Широ стремительно появляется рядом с выбранным врагом и наносит точечный удар кинжалом Azoth, применяя сильное развеивание.")
+                .Stat("Развеивание", DescriptionBlocks.Guard("Сильное развеивание") + DescriptionBlocks.Muted(" (снимает усиления врага перед уроном)"))
+                .Stat("Урон", DescriptionBlocks.Damage(flat, $"{DescriptionBlocks.Num(mult, "0.#")} × ИНТ героя", isPure: false))
+                .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(az.StunDuration, "0.##"))}")
+                .Stat("Дальность", DescriptionBlocks.Val(DescriptionBlocks.Num(az.Range, "0")))
+                .Stat("Уровень", stage7 ? DescriptionBlocks.Accent("LVL 3 (Этап 7)") : DescriptionBlocks.Accent("LVL 2 → LVL 3 на 7-м этапе"));
+            if (u?.MasterUpgraded == true && ShiroEvolution.HasStage(u, 5))
+                b.TalentPoints("yellow", "ЭТАП 5 + УЛУЧШЕНИЕ", "Hud/shiro_passive_complete",
+                    $"Если сильное развеивание сняло хотя бы одно усиление, перезарядка F сокращается на {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(az.DispelCooldownRefundPercent, "0")}%")}.");
+            b.Note("ПКМ по иконке F переключает режим между «Кинжал Azoth» и «Девять Жизней» (общая перезарядка).");
+            return b.ToString();
+        }
+
         static string DescribeShiroF(Ability a, Unit u)
         {
             if (!(a is ShiroSwordBarrage sb)) return null;
@@ -710,7 +847,7 @@ namespace Fbt.View
                 .Stat("Синтез (мега-предметы)", "мгновенно сливает совместимые пары предметов героя в усиленные мега-предметы (в окне R, перетаскиванием или ПКМ в инвентаре)");
             if (includeStages)
                 AppendShiroStages(b, u);
-            return b.Note("Предметы Чёрного рынка открываются после Улучшения Мастера, а их активные копии ломаются после 1 использования. «Страж реакции» и «Пиво» нельзя скопировать Проекцией.").ToString();
+            return b.Note("Предметы Чёрного рынка открываются после Улучшения Мастера, а их активные копии ломаются после 1 использования. «Страж реакции», «Пиво» и «Контракт» нельзя скопировать Проекцией.").ToString();
         }
 
         static readonly AbilityVisual ShiroProjectionVis = new AbilityVisual

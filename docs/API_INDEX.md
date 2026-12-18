@@ -107,6 +107,7 @@ virtual bool HidesHud(Unit caster)
 virtual bool HidesOtherSlots(Unit caster, int slotAbilityIndex)
 internal virtual bool IgnoresLowerLevelClash(Unit caster, DashState dash)
 internal virtual bool IgnoresMoveSpeedSlowsActive(Unit caster)
+internal virtual bool IgnoresSharedCompanionHit(Simulation sim, Unit caster)
 internal virtual bool IgnoresStunDuringActive(Unit caster)
 internal virtual bool IgnoresStunDuringCast(Unit caster)
 internal virtual bool IgnoresStunDuringDash(Unit caster, DashState dash)
@@ -315,7 +316,7 @@ const string KawarimiKey = "item_kawarimi"
 const string LeiHengRelicKey = "item_lei_heng_relic"
 const string LiShuwenRelicKey = "item_li_shuwen_relic"
 const int MainSlotCount = 6
-const ItemId MaxItemId = ItemId.DuelBigBob
+const ItemId MaxItemId = ItemId.BigBob
 const float MegaShadowGuardCooldown = 25f
 const float MegaShadowGuardDefenseDuration = 4f
 const float MegaStrashilkaSquashPopDuration = 0.3f
@@ -353,6 +354,8 @@ static float ContractAllyDamageMultiplier { get; }
 static float ContractCooldown { get; }
 static float ContractMirrorDamagePercent { get; }
 static float CraftBeerCooldown { get; }
+static float CraftBeerRefillFraction { get; }
+static float CraftBeerRefillPercent { get; }
 static float DanteClockCooldown { get; }
 static float DanteClockDuration { get; }
 static float DoomShroomCooldown { get; }
@@ -714,6 +717,7 @@ virtual bool InterceptsDirectSlotCast(Unit parent, int slotIndex)
 internal virtual void OnDispelled(Simulation sim, Unit target)
 internal virtual void OnDisplaced(Simulation sim, Unit target)
 internal virtual bool OnParentAim(Simulation sim, Unit parent, Vector2 point)
+internal virtual void OnParentDefenseBlocked(Simulation sim, Unit target, Unit attacker, bool parried)
 internal virtual bool OnParentOrder(Simulation sim, Unit parent, Order order)
 internal virtual void OnParentSkillCast(Simulation sim, Unit parent)
 virtual float OutgoingDamageFactorAgainst(Unit target)
@@ -1058,7 +1062,7 @@ float Heal(Unit target, float amount)
 Unit HealthPoolUnit(Unit unit)
 bool HidesHud(Unit unit)
 internal void InterruptHeroForSupportTeleport(Unit hero)
-bool IsAbilityBlockedByDuelIntrusion(Unit unit, Ability ability)
+bool IsAbilityBlockedInDuel(Unit unit, Ability ability)
 bool IsBenchedInDuel(Unit unit)
 bool IsCamouflagedFrom(Unit target, Unit viewer)
 bool IsCamouflagedFrom(Unit target, int viewerTeam)
@@ -1143,6 +1147,7 @@ void RestoreTrainingUnits()
 internal void ReturnIntrudingDuelAlly(Unit ally)
 Vector2 SeenPosition(Unit attacker, Unit target)
 bool SelectBountyTarget(Unit unit, int targetUnitId)
+bool SelectMasterRoute(Unit unit, int routeId)
 bool SelectRoundRule(Unit unit, int ruleId, int activationSeconds)
 bool SellItem(Unit hero, int slot, bool wholeStack = false)
 void SetHeroLoadout(Unit hero, string heroLoadout, bool refill = true)
@@ -1408,6 +1413,7 @@ void RequestRefreshMasterSeals()
 void RequestRematch()
 void RequestReturnToDraft()
 void RequestSelectBountyTarget(int targetUnitId)
+void RequestSelectMasterRoute(int routeId)
 void RequestSelectRoundRule(int ruleId, int activationSeconds)
 void RequestSellItem(int slot, bool wholeStack = false)
 void RequestSetReady(bool ready)
@@ -1418,7 +1424,7 @@ void RequestStartDraft()
 void RequestStartImmediate()
 void RequestSwapItemSlots(int fromSlot, int toSlot)
 bool RequestTestAction(TestActionKind kind, int targetUnitId = -1, int arg0 = 0, int arg1 = 0, string strArg = "")
-void RequestToggleAbilityMode(int abilityIndex)
+void RequestToggleAbilityMode(int abilityIndex, bool isMaster = false)
 void RequestToggleMasterPassive()
 void RequestTogglePause()
 void RequestTransferGold(int recipientUnitId, int amount)
@@ -1509,7 +1515,22 @@ const string SealQPreviewEffect = "particles/main/masters/q_seal_fadein.vpcf"
 const string SealQWEffect = "particles/main/masters/q_w_seal.vpcf"
 const string SealWArriveEffect = "war3mapimported/funengfuhuo.mdx"
 const string SealWDepartEffect = "war3mapimported/huifuhudun_shousun.mdx"
+const string ShiroAvalonActivateEffect = "war3mapimported/vespa_hwando_d_spin_yellow.mdx"
+const string ShiroAvalonSphereEffect = "particles/custom/vespa/zlodemon/immunity_sphere_buff_red.vpcf"
+const string ShiroAzothCutEffect = "war3mapimported/zhanji-blue-shu.mdx"
+const string ShiroAzothDispelEffect = "particles/main/masters/e_seal_release.vpcf"
+const string ShiroAzothShatterEffect = "war3mapimported/huifuhudun_shousun.mdx"
+const string ShiroCaliburnBurstEffect = "war3mapimported/vespa_f_strike_yellow.mdx"
+const string ShiroCaliburnCracksEffect = "particles/custom/vespa/units/heroes/hero_elder_titan/elder_titan_echo_stomp_cracks.vpcf"
+const string ShiroCaliburnImpactEffect = "war3mapimported/vespa_thrust_impact_yellow.mdx"
+const string ShiroCaliburnTremorEffect = "war3mapimported/vespa_tremor_burst_yellow.mdx"
+const string ShiroCaliburnWaveEffect = "war3mapimported/vespa_hwando_slash_wave.mdx"
 const string ShiroCastEffect = "particles/main/masters/shiro/shiro_f/shirou_f_main.vpcf"
+const string ShiroNineLivesDashEffect = "war3mapimported/li_shuwen_q_dash.mdx"
+const string ShiroNineLivesFinisherBurstEffect = "war3mapimported/kuriyamaq.mdx"
+const string ShiroNineLivesFinisherCrackEffect = "war3mapimported/fbt-dilie2.mdx"
+const string ShiroNineLivesFinisherRingEffect = "war3mapimported/white-qiquan.mdx"
+const string ShiroNineLivesSlashEffect = "war3mapimported/vespa_white_dash_slash.mdx"
 const string StunEffect = "particles/main/vfx/vfx_stun.vpcf"
 static AbilityVisual BoostOf(Unit unit)
 static AbilityVisual For(Ability ability, Unit caster)

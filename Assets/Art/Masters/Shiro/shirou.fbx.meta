@@ -33,10 +33,10 @@ ModelImporter:
     clipAnimations:
     - serializedVersion: 16
       name: stand
-      takeName: Scene
-      internalID: -623603649343465320
-      firstFrame: 1
-      lastFrame: 31
+      takeName: RootNode|Scene
+      internalID: 1110691291198698218
+      firstFrame: 0
+      lastFrame: 30
       wrapMode: 2
       orientationOffsetY: 0
       level: 0

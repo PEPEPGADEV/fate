@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -982,6 +983,7 @@ namespace Fbt.Tools
         {
             var model = Load(assetPath, context);
             if (model == null) return;
+            var deduplicatedMeshes = new HashSet<Mesh>();
             foreach (var r in root.GetComponentsInChildren<Renderer>(true))
             {
                 if (model.KeepNodes.Count > 0 && !MatchesNode(model.KeepNodes, r))
@@ -1000,9 +1002,22 @@ namespace Fbt.Tools
                     }
                     r.enabled = false;
                 }
+                bool hasTwoSided = false;
                 foreach (var mat in r.sharedMaterials)
-                    if (mat != null && mat.GetTexture("_EmissionMap") == null)
+                {
+                    if (mat == null) continue;
+                    if (mat.GetTexture("_EmissionMap") == null)
                         ClearEmission(mat);
+                    if (mat.HasProperty("_Cull") && mat.GetFloat("_Cull") < 0.5f)
+                        hasTwoSided = true;
+                }
+                if (hasTwoSided)
+                {
+                    Mesh mesh = r is SkinnedMeshRenderer smr ? smr.sharedMesh
+                        : r.TryGetComponent<MeshFilter>(out var mf) ? mf.sharedMesh : null;
+                    if (mesh != null && deduplicatedMeshes.Add(mesh))
+                        StripDuplicateOppositeWindingTriangles(mesh);
+                }
             }
 
             bool primary = IsPrimaryMesh(model, assetPath);
@@ -1034,6 +1049,112 @@ namespace Fbt.Tools
                     .Where(c => !c.name.StartsWith("__preview__") && model.Clips.Any(x => x.Name == c.name && x.Source == source)));
             }
             AnimationUtility.SetAnimationClips(anim, clips.ToArray());
+        }
+
+        /// <summary>
+        /// Some WC3 hero meshes (e.g. Toono shiki2 / qiye1 hands) bake duplicate opposite-winding triangles on
+        /// the exact same 3D positions. Invisible under WC3's Unshaded lighting, they Z-fight with flipped normals
+        /// under two-sided URP Lit. Keep the winding aligned with vertex normals and drop the inverted twin.
+        /// </summary>
+        static void StripDuplicateOppositeWindingTriangles(Mesh mesh)
+        {
+            var verts = mesh.vertices;
+            var norms = mesh.normals;
+            if (verts == null || verts.Length == 0 || norms == null || norms.Length != verts.Length)
+                return;
+
+            var qPos = new Vector3Int[verts.Length];
+            for (int i = 0; i < verts.Length; i++)
+            {
+                var v = verts[i];
+                qPos[i] = new Vector3Int(
+                    Mathf.RoundToInt(v.x * 10000f),
+                    Mathf.RoundToInt(v.y * 10000f),
+                    Mathf.RoundToInt(v.z * 10000f));
+            }
+
+            var seen = new Dictionary<TriPosKey, (int triIdx, Vector3 fn, float align)>();
+            for (int s = 0; s < mesh.subMeshCount; s++)
+            {
+                var tris = mesh.GetTriangles(s);
+                int triCount = tris.Length / 3;
+                if (triCount == 0) continue;
+
+                seen.Clear();
+                bool[] drop = null;
+                int dropped = 0;
+
+                for (int t = 0; t < triCount; t++)
+                {
+                    int i0 = tris[t * 3], i1 = tris[t * 3 + 1], i2 = tris[t * 3 + 2];
+                    Vector3 v0 = verts[i0], v1 = verts[i1], v2 = verts[i2];
+                    Vector3 fn = Vector3.Cross(v1 - v0, v2 - v0);
+                    if (fn.sqrMagnitude <= 1e-12f) continue;
+
+                    float align = Vector3.Dot(fn, norms[i0] + norms[i1] + norms[i2]);
+                    var key = TriPosKey.Create(qPos[i0], qPos[i1], qPos[i2]);
+                    if (seen.TryGetValue(key, out var prev))
+                    {
+                        if (Vector3.Dot(prev.fn, fn) < 0f)
+                        {
+                            drop ??= new bool[triCount];
+                            if (align > prev.align)
+                            {
+                                if (!drop[prev.triIdx]) { drop[prev.triIdx] = true; dropped++; }
+                                seen[key] = (t, fn, align);
+                            }
+                            else
+                            {
+                                drop[t] = true;
+                                dropped++;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        seen[key] = (t, fn, align);
+                    }
+                }
+
+                if (dropped == 0) continue;
+
+                var kept = new int[(triCount - dropped) * 3];
+                int dst = 0;
+                for (int t = 0; t < triCount; t++)
+                {
+                    if (drop[t]) continue;
+                    kept[dst++] = tris[t * 3];
+                    kept[dst++] = tris[t * 3 + 1];
+                    kept[dst++] = tris[t * 3 + 2];
+                }
+                mesh.SetTriangles(kept, s);
+            }
+        }
+
+        readonly struct TriPosKey : System.IEquatable<TriPosKey>
+        {
+            public readonly Vector3Int A, B, C;
+            TriPosKey(Vector3Int a, Vector3Int b, Vector3Int c) { A = a; B = b; C = c; }
+
+            public static TriPosKey Create(Vector3Int p0, Vector3Int p1, Vector3Int p2)
+            {
+                if (Compare(p0, p1) > 0) (p0, p1) = (p1, p0);
+                if (Compare(p1, p2) > 0) (p1, p2) = (p2, p1);
+                if (Compare(p0, p1) > 0) (p0, p1) = (p1, p0);
+                return new TriPosKey(p0, p1, p2);
+            }
+
+            static int Compare(Vector3Int a, Vector3Int b)
+            {
+                int c = a.x.CompareTo(b.x);
+                if (c != 0) return c;
+                c = a.y.CompareTo(b.y);
+                return c != 0 ? c : a.z.CompareTo(b.z);
+            }
+
+            public bool Equals(TriPosKey other) => A == other.A && B == other.B && C == other.C;
+            public override bool Equals(object obj) => obj is TriPosKey other && Equals(other);
+            public override int GetHashCode() => System.HashCode.Combine(A, B, C);
         }
 
         /// <summary>

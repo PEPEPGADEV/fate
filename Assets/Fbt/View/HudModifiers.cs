@@ -922,6 +922,46 @@ namespace Fbt.View
                         });
                         break;
                     }
+                    case TohnoMysticEyesModifier mysticEyes:
+                    {
+                        int curVis = Mathf.RoundToInt(mysticEyes.CurrentVisionRadius);
+                        int startVis = Mathf.RoundToInt(mysticEyes.StartVisionRadius);
+                        if (mysticEyes.Active)
+                        {
+                            int dmgPct = Mathf.RoundToInt(mysticEyes.OutgoingDamagePct);
+                            int msPct = Mathf.RoundToInt(mysticEyes.MoveSpeedPct);
+                            results.Add(new HudBuffInfo
+                            {
+                                Key = "tohno-mystic-eyes",
+                                Kind = HudBuffKind.Buff,
+                                Glyph = "ГЛАЗА",
+                                Badge = curVis.ToString(),
+                                Remaining = -1f,
+                                Fraction = 1f - mysticEyes.VisionStrain01,
+                                Title = "Мистические глаза восприятия смерти",
+                                Description = includeTooltipText
+                                    ? $"Очки сняты: +{dmgPct}% исходящего урона, +{msPct}% скорости передвижения; разрезает вражеские снаряды LVL 1 перед собой. Обзор постоянно падает до конца раунда (сейчас {curVis} из {startVis}). Нажмите G снова, чтобы надеть очки."
+                                    : null,
+                            });
+                        }
+                        else if (mysticEyes.CurrentVisionRadius < mysticEyes.StartVisionRadius - 0.5f)
+                        {
+                            results.Add(new HudBuffInfo
+                            {
+                                Key = "tohno-vision-loss",
+                                Kind = HudBuffKind.Debuff,
+                                Glyph = "ЗРЕНИЕ",
+                                Badge = curVis.ToString(),
+                                Remaining = -1f,
+                                Fraction = 1f - mysticEyes.VisionStrain01,
+                                Title = "Ослабленное зрение",
+                                Description = includeTooltipText
+                                    ? $"Нагрузка от Мистических глаз навсегда ограничила радиус обзора до {curVis} из {startVis} до конца раунда."
+                                    : null,
+                            });
+                        }
+                        break;
+                    }
                     case ZenitsuStoredDamageModifier zStored when zStored.StoredDamage > 0.5f:
                     {
                         int dmg = Mathf.RoundToInt(zStored.StoredDamage);

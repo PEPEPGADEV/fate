@@ -485,6 +485,8 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 .master-mini-slot.passive { border-color: var(--border-gold); opacity: 0.92; }
 .master-mini-slot.passive-off { border-color: rgb(184, 67, 74); -unity-background-image-tint-color: rgb(118, 122, 134); }
 .master-mini-slot.passive-off .cooldown { font-size: 11px; color: rgb(255, 160, 152); }
+.master-mini-slot.rmb-switchable { border-bottom-color: rgb(96, 228, 116); border-bottom-width: 2px; }
+.master-mini-slot.toggled { border-color: rgb(255, 214, 96); border-width: 2px; }
 .master-mini-slot.cooling, .master-mini-slot.locked { -unity-background-image-tint-color: rgb(118, 124, 138); border-color: var(--border-dim); }
 .master-mini-slot .keycap { left: 1px; top: 1px; min-width: 13px; height: 13px; padding: 0 2px; font-size: 8px; }
 .master-mini-slot .cooldown { font-size: 12px; }

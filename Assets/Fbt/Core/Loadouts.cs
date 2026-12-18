@@ -253,9 +253,9 @@ namespace Fbt.Core
         static readonly int[] RicardoSlots = { 0, 1, 2, 3, 4, 5, 6, 7 };
         // Bruno Bucciarati: Q(6 = Zipper Arm, overridden by 3 ExitQ / 9 RideKick), W(7 = Zipper Glide, overridden by 4 ExitW / 8 Recast / 10 RideReverse), E(15 = Zipper Split / 16 = Unzip, overridden by 5 ExitE), D(13 = Stand Barrier), F(0 = Open Zipper), R(14 = Ari Rush), T(11 = Zipper Slam / 12 = Arrivederci at 3 stacks), G(2 = Passione Gang Beatdown); hidden Stand controller at 1.
         static readonly int[] BrunoSlots = { 6, 7, 15, 13, 0, 14, 11, 2 };
-        // Tohno Shiki (sandbox): Q(0), W(1), E(2), D(3 = stance swap), R(4 = 17·Split);
-        // hidden Nanaya stance skills at 5 (Q), 6 (W), 7 (E).
-        static readonly int[] TohnoShikiSlots = { 0, 1, 2, 3, -1, 4, -1, -1 };
+        // Tohno Shiki (sandbox): Q(0), W(1), E(2), D(3 = stance swap), R(4 = 17·Split), G(9 = Mystic Eyes);
+        // hidden Nanaya stance skills at 5 (Q), 6 (W), 7 (E), 8 (R).
+        static readonly int[] TohnoShikiSlots = { 0, 1, 2, 3, -1, 4, -1, 9 };
         // Q W E D F [skip R] + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, 3, 4, -1, 5, 6 };
         // Q W E D F R(HeraclesCharge, unlocked by Master Upgrade) T(Provision) G(ManaRestore).
@@ -513,11 +513,13 @@ namespace Fbt.Core
                     var nq = unit.AddAbility(NanayaQ.FromData());
                     var nw = unit.AddAbility(NanayaW.FromData());
                     var ne = unit.AddAbility(NanayaE.FromData());
+                    var nr = unit.AddAbility(NanayaR.FromData());
+                    unit.AddAbility(TohnoShikiCombo.FromData());
                     nq.CastFrom = tq;
                     nw.CastFrom = tw;
                     ne.CastFrom = te;
-                    td.NanayaSkills = new Ability[] { nq, nw, ne };
-                    td.TohnoR = tr;
+                    nr.CastFrom = tr;
+                    td.NanayaSkills = new Ability[] { nq, nw, ne, nr };
                     return;
                 }
                 case Kiritsugu:
@@ -559,6 +561,15 @@ namespace Fbt.Core
                     }
                     else if (unit.Loadout == Shiro)
                     {
+                        var barrage = (ShiroSwordBarrage)masterF;
+                        barrage.Caliburn = unit.AddAbility(ShiroCaliburn.FromData());
+                        barrage.Caliburn.CastFrom = barrage;
+                        barrage.Avalon = unit.AddAbility(ShiroAvalon.FromData());
+                        barrage.Avalon.CastFrom = barrage;
+                        barrage.NineLives = unit.AddAbility(ShiroNineLives.FromData());
+                        barrage.NineLives.CastFrom = barrage;
+                        barrage.Azoth = unit.AddAbility(ShiroAzoth.FromData());
+                        barrage.Azoth.CastFrom = barrage;
                         provision.ActiveProjection = unit.AddAbility(ShiroProjection.FromData());
                         provision.ActiveProjection.CastFrom = provision;
                     }

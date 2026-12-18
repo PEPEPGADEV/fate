@@ -1179,15 +1179,17 @@ namespace Fbt.Core.Tests
             Assert.IsNull(HeiAirComboModifier.Of(victim), "Master W seal escape must clear HeiAirComboModifier");
             Assert.Greater(Vector2.Distance(victim.Position, grabbedPos), 250f);
 
-            // 3) Q tether STILL blocks Master W seal.
+            // 3) Q tether also allows Master W seal escape (dispels tether and teleports cleanly).
             SealShortTeleport.Of(victimMaster).CooldownRemaining = 0f;
             hei.Position = new Vector2(-300f, 0f);
             victim.Position = new Vector2(100f, 0f);
             Assert.IsTrue(sim.Apply(hei, Order.Cast(qIdx, victim.Position)));
             Run(sim, 0.45);
             Assert.IsNotNull(HeiWireTetherModifier.Of(victim));
-            Assert.IsTrue(victim.IsTeleportLocked, "Hei Q tether must still block teleports");
-            Assert.IsFalse(sim.Apply(victim, Order.Cast(1, new Vector2(100f, 450f)).WithMaster()), "Master W seal must remain blocked during Q tether");
+            Assert.IsFalse(victim.IsTeleportLocked, "Hei Q tether must NOT block teleports / Master W seal");
+            Assert.IsTrue(sim.Apply(victim, Order.Cast(1, new Vector2(100f, 450f)).WithMaster()), "Master W seal must be castable during Q tether");
+            Assert.IsNull(HeiWireTetherModifier.Of(victim), "Master W seal must dispel Hei Q tether");
+            Assert.Greater(Vector2.Distance(victim.Position, new Vector2(100f, 0f)), 250f);
         }
 
         [Test]

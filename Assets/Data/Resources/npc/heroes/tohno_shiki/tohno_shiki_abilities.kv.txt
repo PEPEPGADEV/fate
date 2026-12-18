@@ -50,10 +50,11 @@
 		"CombatLevel"					"2"
 		"AbilityValues"
 		{
-			"custom_cast_time"			"0.16"
+			"custom_cast_time"			"0.10"
 			"custom_cooldown"			"13.0"
-			"cast_range"				"190"
-			"cast_leash_bonus"			"85"
+			"cast_range"				"130"
+			"cast_leash_bonus"			"50"
+			"launch_windup_duration"	"0.26"
 			"launch_damage_mult"		"1.25"
 			"launch_stun_duration"		"0.95"
 			"launch_distance"			"145"
@@ -152,7 +153,7 @@
 			"knife_back_offset"			"60"
 			"knife_stun_duration"		"1.30"
 			"teleport_behind_distance"	"135"
-			"stalk_pause_duration"		"0.34"
+			"stalk_pause_duration"		"0.22"
 			"pass_distance"				"580"
 			"pass_speed_ms_mult"		"6.5"
 			"pass_min_speed"			"1850"
@@ -201,6 +202,53 @@
 			"wave2_push_distance"		"42"
 			"wave2_push_duration"		"0.08"
 			"defense_angle"				"180"
+		}
+	}
+
+	"nanaya_r"
+	{
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.36"
+			"custom_cooldown"			"30.0"
+			"knife_level"				"1"
+			"knife_forward_offset"		"65"
+			"knife_range"				"1000"
+			"knife_speed_ms_mult"		"7.6"
+			"knife_min_speed"			"2400"
+			"knife_max_speed"			"3400"
+			"knife_max_duration"		"1.00"
+			"knife_radius"				"100"
+			"knife_collision_radius"	"75"
+			"knife_damage_mult"			"1.00"
+			"knife_stun_duration"		"1.50"
+			"teleport_front_distance"	"46"
+			"hold_height_offset"		"0"
+			"hold_duration"				"0.94"
+			"hold_max_break_distance"	"320"
+			"finisher_damage_mult"		"3.60"
+			"finisher_stun_duration"	"0.40"
+			"finisher_back_distance"	"165"
+			"post_finisher_lock"		"0.14"
+		}
+	}
+
+	"tohno_shiki_combo"
+	{
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.72"
+			"custom_cooldown"			"60.0"
+			"recast_cooldown"			"1.0"
+			"start_vision_radius"		"1800"
+			"vision_decay_per_second"	"25"
+			"min_vision_radius"			"180"
+			"outgoing_damage_percent"	"30"
+			"move_speed_percent"		"12"
+			"projectile_slice_range"	"240"
+			"projectile_slice_angle"	"150"
+			"projectile_slice_max_level"	"1"
 		}
 	}
 }

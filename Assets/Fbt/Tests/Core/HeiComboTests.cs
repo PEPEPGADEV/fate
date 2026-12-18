@@ -71,7 +71,7 @@ namespace Fbt.Core.Tests
             var tether = HeiWireTetherModifier.Of(enemy, hei);
             Assert.IsNotNull(tether);
             Assert.IsTrue(q.HasActiveTether);
-            Assert.IsTrue(enemy.IsTeleportLocked, "3s steel cable tether must block teleports");
+            Assert.IsFalse(enemy.IsTeleportLocked, "3s steel cable tether must NOT block teleports / Master W seal");
             float initialLeash = tether.LeashRadius;
             Assert.AreEqual(600f, initialLeash, 5f);
 
@@ -1272,6 +1272,63 @@ namespace Fbt.Core.Tests
             sandbox.SetHeroLoadout(sbHei, Loadouts.Ikki);
             Assert.IsFalse(sandbox.IsNightForced);
             Assert.IsNull(HeiBlackoutModifier.Of(sbFoe));
+        }
+
+        [Test]
+        public void Red1_TargetedR_BreaksCastWhenEnemyMovesOutOfLeash_AndGlobal4StacksNeverBreaks()
+        {
+            var nav = CreateArenaGrid();
+            var sim = new Simulation(isAuthority: true, nav: nav);
+            sim.StartMatch(new Vector2(-1100f, 0f), new Vector2(1100f, 0f), new Vector2(0f, 0f),
+                startRoundImmediately: true, buyTime: 0f);
+            var hei = sim.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Hei);
+            var enemy = sim.Spawn(1, new Vector2(420f, 0f), 2000f, 330f, Loadouts.Proto);
+            var enemyAlly = sim.Spawn(1, new Vector2(520f, 0f), 2000f, 330f, Loadouts.Proto);
+            enemy.Health = 900f; // 1 lightning (<50% HP; ally nearby, seen, day, never targeted) -> range 500, leash 850
+
+            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ContractorJudgment));
+            var r = HeiR.Of(hei);
+            int rIdx = hei.Abilities.ToList().IndexOf(r);
+
+            Assert.AreEqual(1, r.EvaluateLightningConditions(sim, hei, enemy, out _));
+            Assert.AreEqual(500f, r.UnitCastRangeFor(sim, hei, enemy), 1e-3f);
+            Assert.AreEqual(850f, r.CastLeashRangeForStacks(1), 1e-3f);
+
+            // Start targeted R cast at 420 u.
+            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, enemy.Id, enemy.Position)));
+            Run(sim, 0.20);
+            Assert.AreSame(r, hei.Casting);
+
+            // Enemy moves to 780 u (still <= 850 u leash): cast continues.
+            enemy.Position = new Vector2(780f, 0f);
+            Run(sim, 0.15);
+            Assert.AreSame(r, hei.Casting, "Targeted R cast must continue while enemy stays within leash");
+
+            // Enemy escapes to 920 u (> 850 u leash): cast must abort cleanly without starting cooldown.
+            enemy.Position = new Vector2(920f, 0f);
+            sim.Step();
+            Assert.IsNull(hei.Casting, "Targeted R cast must break when enemy moves past leash range");
+            Assert.IsFalse(r.Vanished);
+            Assert.AreEqual(0f, r.CooldownRemaining, 1e-4f, "Broken R cast must not consume cooldown");
+
+            // At 4 lightnings (global), moving far away during cast must NOT break the cast.
+            hei.ClearPendingCast();
+            hei.MoveTarget = null;
+            hei.Position = Vector2.Zero;
+            enemy.Position = new Vector2(1400f, 0f);
+            enemyAlly.Position = new Vector2(-1400f, -1400f); // Cond 2: isolated
+            sim.Rounds.RoundNumber = 2; // Cond 4: night (plus Cond 1 low HP + Cond 3 unseen via invis = 4 stacks)
+            sim.ApplyModifier<InvisibleModifier>(hei, hei, 5.0f);
+            Assert.GreaterOrEqual(r.EvaluateLightningConditions(sim, hei, enemy, out _), 4);
+            Assert.AreEqual(0f, r.CastLeashRangeForStacks(4), 1e-3f);
+
+            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, enemy.Id, enemy.Position)));
+            Run(sim, 0.25);
+            Assert.AreSame(r, hei.Casting);
+            enemy.Position = new Vector2(2200f, 0f);
+            Run(sim, 0.65);
+            Assert.IsTrue(r.ShadowActive, "4-lightning global R must complete even when enemy moves far away");
         }
     }
 }

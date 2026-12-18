@@ -103,11 +103,13 @@ namespace Fbt.View
 
         Material material;
         Material noirAimMaterial;
+        Material mysticEyesMaterial;
         Pass pass;
         TranslucentHeroPass translucentHeroPass;
         RendSpacePass rendSpacePass;
         SumiEPass sumiEPass;
         NoirAimPass noirAimPass;
+        MysticEyesPass mysticEyesPass;
 
         internal static void SetTarget(Renderer[] renderers, Renderer skip, Color color)
         {
@@ -788,6 +790,15 @@ namespace Fbt.View
                 requiresIntermediateTexture = true,
                 Material = noirAimMaterial,
             };
+            var mysticShader = Resources.Load<Shader>("MysticEyes") ?? Shader.Find("Fbt/MysticEyes");
+            if (mysticShader != null && mysticEyesMaterial == null)
+                mysticEyesMaterial = CoreUtils.CreateEngineMaterial(mysticShader);
+            mysticEyesPass = new MysticEyesPass
+            {
+                renderPassEvent = RenderPassEvent.AfterRenderingTransparents + 2,
+                requiresIntermediateTexture = true,
+                Material = mysticEyesMaterial,
+            };
         }
 
         public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
@@ -797,7 +808,8 @@ namespace Fbt.View
             bool runRendSpace = HasRendSpace;
             bool runSumiE = HasSumiE;
             bool runNoirAim = HasAnyNoirPass;
-            if (!runOpaquePass && !runTranslucentHeroes && !runRendSpace && !runSumiE && !runNoirAim) return;
+            bool runMysticEyes = HasMysticEyes;
+            if (!runOpaquePass && !runTranslucentHeroes && !runRendSpace && !runSumiE && !runNoirAim && !runMysticEyes) return;
             if (renderingData.cameraData.cameraType != CameraType.Game) return;
             if (renderingData.cameraData.renderType != CameraRenderType.Base) return;
             if (runOpaquePass || runRendSpace || runSumiE)
@@ -812,6 +824,11 @@ namespace Fbt.View
             {
                 var noirShader = Resources.Load<Shader>("NoirAim") ?? Shader.Find("Fbt/NoirAim");
                 if (noirShader != null) noirAimMaterial = CoreUtils.CreateEngineMaterial(noirShader);
+            }
+            if (runMysticEyes && mysticEyesMaterial == null)
+            {
+                var mysticShader = Resources.Load<Shader>("MysticEyes") ?? Shader.Find("Fbt/MysticEyes");
+                if (mysticShader != null) mysticEyesMaterial = CoreUtils.CreateEngineMaterial(mysticShader);
             }
             if (runOpaquePass && material != null)
             {
@@ -838,6 +855,12 @@ namespace Fbt.View
                 noirAimPass.ConfigureInput(ScriptableRenderPassInput.Depth);
                 renderer.EnqueuePass(noirAimPass);
             }
+            if (runMysticEyes && mysticEyesMaterial != null)
+            {
+                mysticEyesPass.Material = mysticEyesMaterial;
+                mysticEyesPass.ConfigureInput(ScriptableRenderPassInput.Depth);
+                renderer.EnqueuePass(mysticEyesPass);
+            }
         }
 
         protected override void Dispose(bool disposing)
@@ -846,6 +869,8 @@ namespace Fbt.View
             material = null;
             CoreUtils.Destroy(noirAimMaterial);
             noirAimMaterial = null;
+            CoreUtils.Destroy(mysticEyesMaterial);
+            mysticEyesMaterial = null;
         }
     }
 }

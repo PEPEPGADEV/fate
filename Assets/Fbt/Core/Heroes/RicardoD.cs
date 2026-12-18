@@ -165,10 +165,11 @@ namespace Fbt.Core
         float IPassiveStatsAbility.MoveSpeedBonus(Unit owner) =>
             RicardoTalents.HasStreetStride(owner) ? RicardoTalents.StreetStrideMsBonus : 0f;
 
-        bool IUniqueResourceRefillAbility.RefillUniqueResource(Simulation sim, Unit owner)
+        bool IUniqueResourceRefillAbility.RefillUniqueResource(Simulation sim, Unit owner, float fraction)
         {
-            if (owner == null || !owner.IsAlive) return false;
-            if (sim != null && sim.IsAuthority) GrantStacks(sim, owner, MaxStacks);
+            if (owner == null || !owner.IsAlive || !(fraction > 0f)) return false;
+            int add = Math.Max(1, (int)MathF.Ceiling(MaxStacks * Math.Clamp(fraction, 0f, 1f) - 1e-4f));
+            if (sim != null && sim.IsAuthority) GrantStacks(sim, owner, add);
             return true;
         }
 

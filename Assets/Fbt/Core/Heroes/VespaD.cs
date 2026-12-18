@@ -172,13 +172,31 @@ namespace Fbt.Core
 
         internal void SyncTalents(Simulation sim, Unit caster) => SyncShinAndMangModifiers(sim, caster);
 
-        bool IUniqueResourceRefillAbility.RefillUniqueResource(Simulation sim, Unit owner)
+        bool IUniqueResourceRefillAbility.RefillUniqueResource(Simulation sim, Unit owner, float fraction)
         {
-            if (owner == null || !owner.IsAlive) return false;
+            if (owner == null || !owner.IsAlive || !(fraction > 0f)) return false;
             if (sim != null && sim.IsAuthority)
             {
-                if (ShinPhase == VespaShinPhase.DualMang) MangStacks = 1;
-                EnterShinActive(sim, owner);
+                float f = Math.Clamp(fraction, 0f, 1f);
+                if (ShinPhase == VespaShinPhase.DualMang)
+                {
+                    OutOfCombatTime = Math.Min(DualMangOutOfCombatTime, OutOfCombatTime + DualMangOutOfCombatTime * f);
+                    if (OutOfCombatTime >= DualMangOutOfCombatTime - 1e-4f)
+                    {
+                        MangStacks = 1;
+                        EnterShinActive(sim, owner);
+                    }
+                }
+                else if (ShinPhase == VespaShinPhase.ShinActive)
+                {
+                    ShinCharge = Math.Min(ShinMax, ShinCharge + ShinMax * f);
+                }
+                else
+                {
+                    ShinCharge = Math.Min(ShinMax, ShinCharge + ShinMax * f);
+                    if (ShinCharge >= ShinMax - 1e-4f)
+                        EnterShinActive(sim, owner);
+                }
                 SyncShinAndMangModifiers(sim, owner);
             }
             return true;

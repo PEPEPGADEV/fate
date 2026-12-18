@@ -58,7 +58,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Red1_BurningShura_MustBeCast_IsPermanent_StacksLethalBurn_AndAddsLostHpDamage()
+        public void Red1_BurningShura_MustBeCast_IsPermanent_EndsOnLethalBurn_AndAddsLostHpDamage()
         {
             var f = IkkiF.Of(ikki);
             var q = (IkkiQ)ikki.Abilities[0];
@@ -170,10 +170,30 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(hpBeforeGStep - expectedBurnOnly, ikki.Health, 1.5f,
                 "G must not apply its own 1.5%/s HP drain on top of Burning Shura.");
 
-            // Burn is lethal and can kill Ikki!
+            // When a burn tick would kill Ikki, Burning Shura ends instead of killing him, leaving 1 HP.
             ikki.Health = 10f;
             Run(3.1);
-            Assert.IsFalse(ikki.IsAlive, "Burning Shura stacking HP burn must be able to kill Ikki.");
+            Assert.IsTrue(ikki.IsAlive, "Burning Shura burn tick must not kill Ikki.");
+            Assert.AreEqual(1f, ikki.Health, 1e-3f, "Lethal burn tick must leave Ikki at 1 HP.");
+            Assert.IsNull(CombatBoostModifier.Of(ikki), "Burning Shura must end when a burn tick would kill Ikki.");
+            Assert.AreEqual(65f, ikki.Agility, 1e-3f, "Ikki's stats must return to base after Burning Shura ends.");
+
+            // Subsequent ticks do not drain health once Burning Shura has ended.
+            Run(2.1);
+            Assert.IsTrue(ikki.IsAlive);
+            Assert.AreEqual(1f, ikki.Health, 1e-3f);
+
+            // Sub-1 HP edge case: ending Burning Shura must not heal Ikki up to 1 HP.
+            f.CooldownRemaining = 0f;
+            f.Used = false;
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, Vector2.Zero)));
+            Run(IkkiF.StanceTime + 0.05);
+            Assert.IsNotNull(CombatBoostModifier.Of(ikki));
+            ikki.Health = 0.5f;
+            Run(1.05);
+            Assert.IsTrue(ikki.IsAlive);
+            Assert.AreEqual(0.5f, ikki.Health, 1e-3f, "Lethal burn expiry must not heal sub-1 HP up to 1.");
+            Assert.IsNull(CombatBoostModifier.Of(ikki));
         }
 
         [Test]
@@ -526,13 +546,14 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Yellow1_TChargesSearchRadiusUpTo500_EarlyReleaseAndFullChargeStrikeImmediately()
+        public void Yellow1_TChargesSearchRadiusUpTo500_NoEarlyRelease_FullChargeStrikesImmediately()
         {
             var t = IkkiT.Of(ikki);
             Assert.AreEqual(0f, t.AmbientRangeHintFor(ikki), "No ambient search ring without PhantomStrike");
 
             Unlock(ikki, IkkiTalents.PhantomStrike);
-            Assert.IsTrue(t.CastCountsUpFor(ikki));
+            Assert.IsFalse(t.SupportsHoldChargeRelease(ikki), "PhantomStrike T must not allow hold-charge early release");
+            Assert.IsFalse(t.CastCountsUpFor(ikki), "PhantomStrike T counts down full cast time");
             Assert.AreEqual(500f, t.RangeHintFor(ikki));
             Assert.AreEqual(0f, t.AmbientRangeHintFor(ikki), "No ambient search ring while idle");
 
@@ -540,27 +561,25 @@ namespace Fbt.Core.Tests
             enemy.Position = new Vector2(450f, 0f);
             Simulation.Face(enemy, Vector2.UnitX, instant: true);
 
-            // Release early at ~0.36 s (~30% charge -> search radius ~150u < 450u):
-            // shows live expanding AmbientRangeHintFor while charging, then strikes IMMEDIATELY on release without teleporting.
+            // During preparation (~0.36 s -> search radius ~150u):
+            // shows live expanding AmbientRangeHintFor, and pressing T again or releasing charge must NOT strike early.
+            int strikesBefore = t.StrikeEvent;
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(10, Vector2.Zero)));
             Run(0.36);
             Assert.AreEqual(t.CurrentSearchRadius(ikki), t.AmbientRangeHintFor(ikki), 1e-3f);
             Assert.That(t.AmbientRangeHintFor(ikki), Is.InRange(140f, 165f));
-            int strikesBeforeEarly = t.StrikeEvent;
-            Assert.IsTrue(sim.Apply(ikki, Order.Cast(10, Vector2.Zero)), "Pressing T again releases early");
-            Assert.AreEqual(HeavySlashStage.Recovery, t.Stage, "PhantomStrike skips Windup and Swing and strikes immediately");
-            Assert.AreEqual(strikesBeforeEarly + 1, t.StrikeEvent, "Strike lands on the release tick");
-            Assert.AreEqual(0f, t.AmbientRangeHintFor(ikki), "Ambient search ring clears on release");
-            Assert.AreEqual(0f, ikki.Position.X, 1e-2f, "Enemy outside partial charge radius: no teleport");
+            Assert.IsFalse(t.CanUseInCurrentState(sim, ikki), "PhantomStrike T must not be recastable mid-preparation");
+            sim.Apply(ikki, Order.Cast(10, Vector2.Zero));
+            Assert.IsFalse(sim.Apply(ikki, Order.ReleaseCast(10, Vector2.Zero)), "Releasing hold-charge must not release early");
+            Assert.AreEqual(HeavySlashStage.Preparing, t.Stage, "T must remain in Preparing");
+            Assert.AreSame(t, ikki.Casting, "T cast must stay active");
+            Assert.AreEqual(strikesBefore, t.StrikeEvent, "Must not strike early");
+            Assert.AreEqual(0f, ikki.Position.X, 1e-2f, "Must not teleport early");
             Assert.AreEqual(4000f, enemy.Health);
 
-            // Reset cooldown and charge fully (1.2 s -> 500u search radius >= 450u):
-            // on full cast completion, immediately teleports behind enemy to ~275u facing them and strikes same tick.
-            Run(2.0);
-            t.CooldownRemaining = 0f;
-            int strikesBefore = t.StrikeEvent;
-            Assert.IsTrue(sim.Apply(ikki, Order.Cast(10, Vector2.Zero)));
-            Run(t.CastTime - 0.05);
+            // Continue until full cast completion (1.2 s -> 500u search radius >= 450u):
+            // immediately teleports behind enemy to ~275u facing them and strikes same tick.
+            Run(t.CastTime - 0.36 - 0.05);
             Assert.Greater(t.AmbientRangeHintFor(ikki), 470f, "Ambient search ring expands close to 500u near full charge");
             Run(0.06);
             Assert.AreEqual(HeavySlashStage.Recovery, t.Stage, "Full charge strikes immediately without Windup/HitDelay");

@@ -78,6 +78,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(3, slots[3], "D slot -> TohnoShikiD");
             Assert.AreEqual(-1, slots[4], "F slot empty");
             Assert.AreEqual(4, slots[5], "R slot -> TohnoShikiR");
+            Assert.AreEqual(9, slots[7], "G slot -> TohnoShikiCombo");
 
             var tq = TohnoShikiQ.Of(shiki);
             var tw = TohnoShikiW.Of(shiki);
@@ -87,6 +88,8 @@ namespace Fbt.Core.Tests
             var nq = NanayaQ.Of(shiki);
             var nw = NanayaW.Of(shiki);
             var ne = NanayaE.Of(shiki);
+            var nr = NanayaR.Of(shiki);
+            var tg = TohnoShikiCombo.Of(shiki);
 
             Assert.IsNotNull(tq);
             Assert.IsNotNull(tw);
@@ -96,18 +99,24 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(nq);
             Assert.IsNotNull(nw);
             Assert.IsNotNull(ne);
+            Assert.IsNotNull(nr);
+            Assert.IsNotNull(tg);
+            Assert.IsTrue(tg.IsCombo);
 
             Assert.AreSame(tq, nq.CastFrom);
             Assert.AreSame(tw, nw.CastFrom);
             Assert.AreSame(te, ne.CastFrom);
+            Assert.AreSame(tr, nr.CastFrom);
             Assert.AreSame(nq, tq.AltSlotAbility(sim, shiki));
             Assert.AreSame(tq, nq.AltSlotAbility(sim, shiki));
             Assert.AreSame(nw, tw.AltSlotAbility(sim, shiki));
             Assert.AreSame(ne, te.AltSlotAbility(sim, shiki));
+            Assert.AreSame(nr, tr.AltSlotAbility(sim, shiki));
+            Assert.AreSame(tr, nr.AltSlotAbility(sim, shiki));
         }
 
         [Test]
-        public void D_SwapsQWERHidesR_AndPreservesIndependentCooldowns()
+        public void D_SwapsQWER_AndPreservesIndependentCooldowns()
         {
             var sim = new Simulation();
             var shiki = SpawnTohno(sim, 0, Vector2.Zero);
@@ -119,6 +128,7 @@ namespace Fbt.Core.Tests
             Assert.IsInstanceOf<TohnoShikiQ>(sim.ActiveForm(shiki, slots[0]));
             Assert.IsInstanceOf<TohnoShikiW>(sim.ActiveForm(shiki, slots[1]));
             Assert.IsInstanceOf<TohnoShikiE>(sim.ActiveForm(shiki, slots[2]));
+            Assert.IsInstanceOf<TohnoShikiR>(sim.ActiveForm(shiki, slots[5]));
             Assert.IsTrue(sim.IsSlotVisible(shiki, slots[5]), "Tohno R must be visible in Tohno stance");
 
             // Issue move, then press D — instant toggle must not interrupt movement
@@ -130,8 +140,8 @@ namespace Fbt.Core.Tests
             Assert.IsInstanceOf<NanayaQ>(sim.ActiveForm(shiki, slots[0]));
             Assert.IsInstanceOf<NanayaW>(sim.ActiveForm(shiki, slots[1]));
             Assert.IsInstanceOf<NanayaE>(sim.ActiveForm(shiki, slots[2]));
-            Assert.IsFalse(sim.IsSlotVisible(shiki, slots[5]), "R slot must be hidden in Nanaya stance");
-            Assert.IsFalse(sim.Apply(shiki, Order.Cast(slots[5], enemy.Position)), "Tohno R must not be castable in Nanaya stance");
+            Assert.IsInstanceOf<NanayaR>(sim.ActiveForm(shiki, slots[5]));
+            Assert.IsTrue(sim.IsSlotVisible(shiki, slots[5]), "Nanaya R must be visible in Nanaya stance");
 
             // Cast Nanaya Q -> Nanaya Q enters CD, Tohno Q remains ready
             Assert.IsTrue(sim.Apply(shiki, Order.CastOn(slots[0], enemy.Id, enemy.Position)));
@@ -141,13 +151,24 @@ namespace Fbt.Core.Tests
             Assert.Greater(nq.CooldownRemaining, 1.0f);
             Assert.AreEqual(0f, tq.CooldownRemaining, 1e-4f);
 
-            // Swap back to Tohno stance: Tohno Q is ready while Nanaya Q keeps cooling down
+            // Cast Nanaya R -> Nanaya R enters CD, Tohno R remains independently ready
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[5], new Vector2(0f, 600f))));
+            StepSeconds(sim, 0.90f);
+            var nr = NanayaR.Of(shiki);
+            var tr = TohnoShikiR.Of(shiki);
+            Assert.Greater(nr.CooldownRemaining, 20.0f);
+            Assert.AreEqual(0f, tr.CooldownRemaining, 1e-4f);
+
+            // Swap back to Tohno stance: Tohno Q & R are ready while Nanaya Q & R keep cooling down
             float nqCdBefore = nq.CooldownRemaining;
+            float nrCdBefore = nr.CooldownRemaining;
             Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero)));
             Assert.IsFalse(TohnoShikiD.IsNanayaStance(shiki));
             Assert.IsTrue(sim.IsSlotVisible(shiki, slots[5]));
+            Assert.IsInstanceOf<TohnoShikiR>(sim.ActiveForm(shiki, slots[5]));
             StepSeconds(sim, 1.0f);
             Assert.Less(nq.CooldownRemaining, nqCdBefore - 0.8f, "Swapped-out Nanaya Q cooldown must keep ticking");
+            Assert.Less(nr.CooldownRemaining, nrCdBefore - 0.8f, "Swapped-out Nanaya R cooldown must keep ticking");
         }
 
         [Test]
@@ -292,15 +313,19 @@ namespace Fbt.Core.Tests
         {
             var sim = new Simulation();
             var shiki = SpawnTohno(sim, 0, Vector2.Zero);
-            var enemy = sim.Spawn(1, new Vector2(170f, 0f), 2000f, 340f);
+            var enemy = sim.Spawn(1, new Vector2(115f, 0f), 2000f, 340f);
             var e = TohnoShikiE.Of(shiki);
-            Assert.LessOrEqual(e.CastRange, 200f, "Tohno E must remain a tight melee cast range (WC3 YY_D = 200)");
+            Assert.LessOrEqual(e.CastRange, 140f, "Tohno E must remain a point-blank melee cast range (WC3 YY_D = 200 * 0.65 = 130)");
             float expectedTotal = e.RawTotalDamage(shiki) * (1f - enemy.MagicResistance);
 
             Assert.IsTrue(sim.Apply(shiki, Order.CastOn(2, enemy.Id, enemy.Position)));
+            StepSeconds(sim, 0.14f); // Past 0.10 s cast -> inside delayed LaunchWindup before launch damage lands
+            Assert.AreEqual(TohnoEPhase.LaunchWindup, e.Phase, "Tohno E must enter LaunchWindup after its 0.10 s cast");
+            Assert.AreEqual(2000f, enemy.Health, 1e-3f, "Launch damage must not land immediately on cast end");
+
             float peakEnemyH = 0f, peakShikiH = 0f;
             bool sawLaunch = false, sawLeap = false, sawSlam = false, sawGroundImpact = false;
-            int totalTicks = TestTime.Ticks(1.30f);
+            int totalTicks = TestTime.Ticks(1.50f);
             for (int i = 0; i < totalTicks; i++)
             {
                 sim.Step();
@@ -324,18 +349,18 @@ namespace Fbt.Core.Tests
         [Test]
         public void TohnoE_RespectsEqualDefenseAndMidAirStunSafety()
         {
-            // Out-of-range enemy at 320 u must make Tohno walk in instead of starting cast immediately
+            // Out-of-range enemy at 185 u must make Tohno walk in instead of starting cast immediately
             var simRange = new Simulation();
             var sRange = SpawnTohno(simRange, 0, Vector2.Zero);
-            var farEnemy = simRange.Spawn(1, new Vector2(320f, 0f), 2000f, 340f);
+            var farEnemy = simRange.Spawn(1, new Vector2(185f, 0f), 2000f, 340f);
             Assert.IsTrue(simRange.Apply(sRange, Order.CastOn(2, farEnemy.Id, farEnemy.Position)));
             simRange.Step();
-            Assert.IsNull(sRange.Casting, "Tohno E must not cast from 320 u away");
+            Assert.IsNull(sRange.Casting, "Tohno E must not cast from 185 u away");
 
             // Blocked by equal LVL 2 shield -> no damage, no launch
             var sim = new Simulation();
             var shiki = SpawnTohno(sim, 0, Vector2.Zero);
-            var enemy = sim.Spawn(1, new Vector2(170f, 0f), 2000f, 340f);
+            var enemy = sim.Spawn(1, new Vector2(115f, 0f), 2000f, 340f);
             Simulation.Face(enemy, new Vector2(-1f, 0f), instant: true);
             sim.ApplyDefense(enemy, enemy, level: 2, duration: 2.0f, angle: 180f, ParryKind.None);
 
@@ -347,12 +372,12 @@ namespace Fbt.Core.Tests
             // Stunned mid-air -> transitions to non-blocking interrupted fall and lands cleanly
             var sim2 = new Simulation();
             var s2 = SpawnTohno(sim2, 0, Vector2.Zero);
-            var e2 = sim2.Spawn(1, new Vector2(170f, 0f), 2000f, 340f);
+            var e2 = sim2.Spawn(1, new Vector2(115f, 0f), 2000f, 340f);
             var ally3 = sim2.Spawn(1, new Vector2(500f, 0f), 2000f, 340f);
             var te2 = TohnoShikiE.Of(s2);
 
             Assert.IsTrue(sim2.Apply(s2, Order.CastOn(2, e2.Id, e2.Position)));
-            StepSeconds(sim2, 0.56f); // Into AirWindup (0.16 cast + 0.34 peak wait = 0.50 s)
+            StepSeconds(sim2, 0.74f); // Into AirWindup (0.10 cast + 0.26 launch windup + 0.34 peak wait = 0.70 s)
             Assert.AreEqual(TohnoEPhase.AirWindup, te2.Phase);
             Assert.Greater(sim2.UnitHeight(s2), 95f);
 
@@ -472,7 +497,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero)));
             Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[1], new Vector2(600f, 0f))));
 
-            bool sawBackflipDirectOnly = false, sawThrow = false, sawTeleport = false, sawPassDash = false;
+            bool sawBackflipDirectOnly = false, sawThrow = false, sawKnifeHit = false, sawKnifeMiss = false, sawTeleport = false, sawPassDash = false;
             float minShikiX = 0f;
             float peakBackflipH = 0f;
             int totalTicks = TestTime.Ticks(1.90f);
@@ -486,6 +511,8 @@ namespace Fbt.Core.Tests
                     peakBackflipH = System.Math.Max(peakBackflipH, sim.UnitHeight(shiki));
                 }
                 if (HasCue(sim, shiki.Id, nwIdx, NanayaW.CueThrowKnife)) sawThrow = true;
+                if (HasCue(sim, shiki.Id, nwIdx, NanayaW.CueKnifeHit)) sawKnifeHit = true;
+                if (HasCue(sim, shiki.Id, nwIdx, NanayaW.CueKnifeMiss)) sawKnifeMiss = true;
                 if (HasCue(sim, shiki.Id, nwIdx, NanayaW.CueTeleport)) sawTeleport = true;
                 if (HasCue(sim, shiki.Id, nwIdx, NanayaW.CuePassDash)) sawPassDash = true;
             }
@@ -494,6 +521,8 @@ namespace Fbt.Core.Tests
             Assert.Greater(peakBackflipH, 40f, "Nanaya W backflip somersault must arc cleanly off the ground");
             Assert.IsTrue(sawBackflipDirectOnly, "Nanaya W backflip must grant IsDirectOnly");
             Assert.IsTrue(sawThrow, "Nanaya W must throw knife during backflip");
+            Assert.IsTrue(sawKnifeHit, "Knife hit must emit CueKnifeHit at victim position");
+            Assert.IsFalse(sawKnifeMiss, "Knife hit must not emit CueKnifeMiss");
             Assert.IsTrue(sawTeleport, "Knife hit must teleport Nanaya behind struck enemy");
             Assert.IsTrue(sawPassDash, "Nanaya W must launch pass-through dash after stalk pause");
             // Knife hits enemy1 at X=450, teleports behind to X=600, then dashes left through BOTH enemy1 and enemy2!
@@ -569,6 +598,153 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void NanayaR_ThrowsKnife_TeleportsInFront_Holds094s_FinishesAndStepsBack()
+        {
+            var sim = new Simulation();
+            var shiki = SpawnTohno(sim, 0, Vector2.Zero);
+            var enemy = sim.Spawn(1, new Vector2(520f, 0f), 2000f, 340f);
+            var slots = Loadouts.Slots(Loadouts.TohnoShiki);
+            var nr = NanayaR.Of(shiki);
+            int nrIdx = SlotIdx(shiki, nr);
+            float expectedKnife = nr.RawKnifeDamage(shiki) * (1f - enemy.MagicResistance);
+            float expectedTotal = nr.RawTotalDamage(shiki) * (1f - enemy.MagicResistance);
+
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero)));
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[5], new Vector2(700f, 0f))));
+
+            // 0.36 s cast windup -> knife flies while caster is locked in KnifeFlight
+            bool sawThrow = false, sawKnifeHit = false, sawTeleportHold = false, sawFinisher = false;
+            int windupTicks = TestTime.Ticks(0.40f);
+            for (int i = 0; i < windupTicks; i++)
+            {
+                sim.Step();
+                if (HasCue(sim, shiki.Id, nrIdx, NanayaR.CueThrowKnife)) sawThrow = true;
+            }
+            Assert.IsTrue(sawThrow, "Cast completion must emit CueThrowKnife");
+            Assert.AreEqual(NanayaRPhase.KnifeFlight, nr.Phase, "Caster must be locked in KnifeFlight while knife travels");
+            sim.Apply(shiki, Order.Move(new Vector2(-200f, 0f)));
+            sim.Step();
+            Assert.AreEqual(0f, shiki.Position.X, 1e-3f, "Caster must remain locked in place during KnifeFlight");
+
+            // Advance to knife impact + teleport into Hold
+            int hitTicks = TestTime.Ticks(0.40f);
+            for (int i = 0; i < hitTicks; i++)
+            {
+                sim.Step();
+                if (HasCue(sim, shiki.Id, nrIdx, NanayaR.CueKnifeHit)) sawKnifeHit = true;
+                if (HasCue(sim, shiki.Id, nrIdx, NanayaR.CueTeleportHold)) sawTeleportHold = true;
+                if (nr.Phase == NanayaRPhase.Hold) break;
+            }
+
+            Assert.IsTrue(sawKnifeHit && sawTeleportHold, "Knife hit must emit CueKnifeHit and CueTeleportHold");
+            Assert.AreEqual(NanayaRPhase.Hold, nr.Phase, "Knife hit must transition caster into 0.94 s Hold");
+            Assert.AreEqual(enemy.Position.X - nr.TeleportFrontDistance, shiki.Position.X, 4f, "Caster must stand directly in front of target on approach side");
+            Assert.AreEqual(2000f - expectedKnife, enemy.Health, 0.2f, "Knife hit must deal initial magical damage before finisher");
+            Assert.IsTrue(enemy.IsStunned, "Knife hit must stun target for 1.50 s");
+
+            // Halfway through 0.94 s hold: finisher must NOT have landed yet
+            StepSeconds(sim, 0.50f);
+            Assert.AreEqual(NanayaRPhase.Hold, nr.Phase);
+            Assert.AreEqual(2000f - expectedKnife, enemy.Health, 0.2f);
+
+            // Complete 0.94 s hold -> finisher lands, steps back 165 u, applies 0.14 s recovery lock
+            int finTicks = TestTime.Ticks(0.55f);
+            for (int i = 0; i < finTicks; i++)
+            {
+                sim.Step();
+                if (HasCue(sim, shiki.Id, nrIdx, NanayaR.CueFinisher))
+                {
+                    sawFinisher = true;
+                    break;
+                }
+            }
+
+            Assert.IsTrue(sawFinisher, "Hold completion must emit CueFinisher");
+            Assert.AreEqual(NanayaRPhase.None, nr.Phase);
+            Assert.AreEqual(2000f - expectedTotal, enemy.Health, 0.3f, "Finisher must deal full Agility-scaled magical damage");
+            Assert.AreEqual(enemy.Position.X - nr.FinisherBackDistance, shiki.Position.X, 5f, "Finisher must step Nanaya back 165 u along approach axis");
+            Assert.GreaterOrEqual(shiki.LockRemaining, nr.PostFinisherLock - Simulation.TickDt * 2f, "Finisher must apply post-recovery lock");
+        }
+
+        [Test]
+        public void NanayaR_MissBlockedParriedAndInterruptedHold_CleanlyUnlocksAndRespectsDefenses()
+        {
+            var slots = Loadouts.Slots(Loadouts.TohnoShiki);
+
+            // 1. Miss unlocks caster cleanly and emits CueKnifeMiss
+            var simMiss = new Simulation();
+            var sMiss = SpawnTohno(simMiss, 0, Vector2.Zero);
+            var nrMiss = NanayaR.Of(sMiss);
+            int nrMissIdx = SlotIdx(sMiss, nrMiss);
+            Assert.IsTrue(simMiss.Apply(sMiss, Order.Cast(slots[3], Vector2.Zero)));
+            Assert.IsTrue(simMiss.Apply(sMiss, Order.Cast(slots[5], new Vector2(800f, 0f))));
+            bool sawMiss = false;
+            int missTicks = TestTime.Ticks(1.10f);
+            for (int i = 0; i < missTicks; i++)
+            {
+                simMiss.Step();
+                if (HasCue(simMiss, sMiss.Id, nrMissIdx, NanayaR.CueKnifeMiss)) sawMiss = true;
+            }
+            Assert.IsTrue(sawMiss, "Missed knife must emit CueKnifeMiss");
+            Assert.AreEqual(NanayaRPhase.None, nrMiss.Phase, "Missed knife must unlock caster");
+
+            // 2. Blocked by LVL 2 frontal defense -> no damage, no teleport, unlocks cleanly
+            var simBlock = new Simulation();
+            var sBlock = SpawnTohno(simBlock, 0, Vector2.Zero);
+            var eBlock = simBlock.Spawn(1, new Vector2(360f, 0f), 2000f, 340f);
+            Simulation.Face(eBlock, new Vector2(-1f, 0f), instant: true);
+            simBlock.ApplyDefense(eBlock, eBlock, level: 2, duration: 2.0f, angle: 180f, ParryKind.None);
+            Assert.IsTrue(simBlock.Apply(sBlock, Order.Cast(slots[3], Vector2.Zero)));
+            Assert.IsTrue(simBlock.Apply(sBlock, Order.Cast(slots[5], eBlock.Position)));
+            StepSeconds(simBlock, 0.85f);
+            Assert.AreEqual(2000f, eBlock.Health, 1e-3f, "LVL 2 shield must block LVL 1 knife");
+            Assert.AreEqual(0f, sBlock.Position.X, 1e-2f, "Blocked knife must not teleport Nanaya");
+            Assert.AreEqual(NanayaRPhase.None, NanayaR.Of(sBlock).Phase);
+
+            // 3. Parried knife unlocks Nanaya immediately (never stays frozen while reflected knife flies back)
+            var simParry = new Simulation();
+            var sParry = SpawnTohno(simParry, 0, Vector2.Zero);
+            var eParry = simParry.Spawn(1, new Vector2(320f, 0f), 2000f, 340f);
+            Simulation.Face(eParry, new Vector2(-1f, 0f), instant: true);
+            simParry.ApplyDefense(eParry, eParry, level: 2, duration: 2.0f, angle: 180f, ParryKind.Reflect);
+            Assert.IsTrue(simParry.Apply(sParry, Order.Cast(slots[3], Vector2.Zero)));
+            Assert.IsTrue(simParry.Apply(sParry, Order.Cast(slots[5], eParry.Position)));
+            StepSeconds(simParry, 0.50f);
+            Assert.AreEqual(NanayaRPhase.None, NanayaR.Of(sParry).Phase, "Parried knife must unlock Nanaya immediately");
+
+            // 4. Stun on Nanaya during Hold aborts finisher
+            var simStun = new Simulation();
+            var sStun = SpawnTohno(simStun, 0, Vector2.Zero);
+            var eStun = simStun.Spawn(1, new Vector2(360f, 0f), 2000f, 340f);
+            var ally = simStun.Spawn(1, new Vector2(600f, 0f), 2000f, 340f);
+            var nrStun = NanayaR.Of(sStun);
+            Assert.IsTrue(simStun.Apply(sStun, Order.Cast(slots[3], Vector2.Zero)));
+            Assert.IsTrue(simStun.Apply(sStun, Order.Cast(slots[5], eStun.Position)));
+            StepSeconds(simStun, 0.75f);
+            Assert.AreEqual(NanayaRPhase.Hold, nrStun.Phase);
+            float hpAfterKnife = eStun.Health;
+            simStun.ApplyModifier<StunModifier>(sStun, ally, 0.6f);
+            StepSeconds(simStun, 0.90f);
+            Assert.AreEqual(NanayaRPhase.None, nrStun.Phase);
+            Assert.AreEqual(hpAfterKnife, eStun.Health, 1e-2f, "Stunned hold must never fire finisher");
+
+            // 5. Target blinking out of hold reach aborts finisher cleanly
+            var simBlink = new Simulation();
+            var sBlink = SpawnTohno(simBlink, 0, Vector2.Zero);
+            var eBlink = simBlink.Spawn(1, new Vector2(360f, 0f), 2000f, 340f);
+            var nrBlink = NanayaR.Of(sBlink);
+            Assert.IsTrue(simBlink.Apply(sBlink, Order.Cast(slots[3], Vector2.Zero)));
+            Assert.IsTrue(simBlink.Apply(sBlink, Order.Cast(slots[5], eBlink.Position)));
+            StepSeconds(simBlink, 0.75f);
+            Assert.AreEqual(NanayaRPhase.Hold, nrBlink.Phase);
+            float hpAfterKnifeBlink = eBlink.Health;
+            eBlink.Position = new Vector2(1500f, 0f);
+            StepSeconds(simBlink, 0.90f);
+            Assert.AreEqual(NanayaRPhase.None, nrBlink.Phase);
+            Assert.AreEqual(hpAfterKnifeBlink, eBlink.Health, 1e-2f, "Distant target must break hold without dealing finisher damage");
+        }
+
+        [Test]
         public void SnapshotRoundTrip_MidExecutionAcrossStancesMatchesAuthoritativeServer()
         {
             var slots = Loadouts.Slots(Loadouts.TohnoShiki);
@@ -576,9 +752,9 @@ namespace Fbt.Core.Tests
             // 1. Tohno E mid-AirWindup
             var sE = new Simulation();
             var uE = SpawnTohno(sE, 0, Vector2.Zero);
-            var tE = sE.Spawn(1, new Vector2(170f, 0f), 2000f, 340f);
+            var tE = sE.Spawn(1, new Vector2(115f, 0f), 2000f, 340f);
             Assert.IsTrue(sE.Apply(uE, Order.CastOn(slots[2], tE.Id, tE.Position)));
-            StepSeconds(sE, 0.56f);
+            StepSeconds(sE, 0.74f);
             Assert.AreEqual(TohnoEPhase.AirWindup, TohnoShikiE.Of(uE).Phase);
             var cE = CloneSnapshot(sE);
             StepSeconds(sE, 0.70f);
@@ -614,6 +790,225 @@ namespace Fbt.Core.Tests
             StepSeconds(cN, 0.70f);
             Assert.AreEqual(sN.Units[0].Position.X, cN.Units[0].Position.X, 1e-2f);
             Assert.AreEqual(sN.Units[1].Health, cN.Units[1].Health, 1e-2f);
+
+            // 4. Nanaya R mid-Hold
+            var sNR = new Simulation();
+            var uNR = SpawnTohno(sNR, 0, Vector2.Zero);
+            var tNR = sNR.Spawn(1, new Vector2(360f, 0f), 2000f, 340f);
+            Assert.IsTrue(sNR.Apply(uNR, Order.Cast(slots[3], Vector2.Zero)));
+            Assert.IsTrue(sNR.Apply(uNR, Order.Cast(slots[5], tNR.Position)));
+            StepSeconds(sNR, 0.75f);
+            Assert.AreEqual(NanayaRPhase.Hold, NanayaR.Of(uNR).Phase);
+            var cNR = CloneSnapshot(sNR);
+            Assert.AreEqual(NanayaRPhase.Hold, NanayaR.Of(cNR.Units[0]).Phase);
+            StepSeconds(sNR, 0.90f);
+            StepSeconds(cNR, 0.90f);
+            Assert.AreEqual(sNR.Units[0].Position.X, cNR.Units[0].Position.X, 1e-2f);
+            Assert.AreEqual(sNR.Units[1].Health, cNR.Units[1].Health, 1e-2f);
+
+            // 5. Tohno G Combo (Mystic Eyes) active mid-vision-decay + passive permanent loss after glasses-on
+            var sG = new Simulation();
+            var uG = SpawnTohno(sG, 0, Vector2.Zero);
+            Assert.IsTrue(sG.Apply(uG, Order.Cast(slots[7], Vector2.Zero)));
+            StepSeconds(sG, 3.5f);
+            var modG = TohnoMysticEyesModifier.Of(uG);
+            Assert.IsNotNull(modG);
+            Assert.IsTrue(modG.Active);
+            var cG = CloneSnapshot(sG);
+            var modGClone = TohnoMysticEyesModifier.Of(cG.Units[0]);
+            Assert.IsNotNull(modGClone);
+            Assert.IsTrue(modGClone.Active);
+            Assert.AreEqual(modG.CurrentVisionRadius, modGClone.CurrentVisionRadius, 1e-2f);
+            Assert.AreEqual(TohnoShikiCombo.Of(uG).PermanentVisionRadius,
+                TohnoShikiCombo.Of(cG.Units[0]).PermanentVisionRadius, 1e-2f);
+            StepSeconds(sG, 2.0f);
+            StepSeconds(cG, 2.0f);
+            Assert.AreEqual(TohnoMysticEyesModifier.Of(uG).CurrentVisionRadius,
+                TohnoMysticEyesModifier.Of(cG.Units[0]).CurrentVisionRadius, 1e-2f);
+
+            // Put glasses back on and verify permanent vision loss snapshot round-trip
+            Assert.IsTrue(sG.Apply(uG, Order.Cast(slots[7], Vector2.Zero)));
+            var cGOff = CloneSnapshot(sG);
+            Assert.IsFalse(TohnoShikiCombo.IsActive(cGOff.Units[0]));
+            Assert.AreEqual(sG.GetUnitVision(uG).Radius, cGOff.GetUnitVision(cGOff.Units[0]).Radius, 1e-2f);
+        }
+
+        [Test]
+        public void TohnoG_RemovesGlasses_PermanentlyShrinksVision_AndTogglesBackOnWithG()
+        {
+            var sim = new Simulation();
+            var shiki = SpawnTohno(sim, 0, Vector2.Zero);
+            var slots = Loadouts.Slots(Loadouts.TohnoShiki);
+            var g = TohnoShikiCombo.Of(shiki);
+            int gIdx = SlotIdx(shiki, g);
+
+            float baseVision = sim.GetUnitVision(shiki).Radius;
+            Assert.AreEqual(Simulation.HeroVisionRange, baseVision, 1e-2f);
+
+            // Press G -> combo-anchored cast removes glasses
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[7], Vector2.Zero)));
+            StepSeconds(sim, 0.20f);
+            Assert.IsTrue(shiki.IsComboAnchored, "Tohno G cast must be combo-anchored");
+
+            bool sawOffCue = false, sawOnCue = false;
+            int castTicks = TestTime.Ticks(0.65f);
+            for (int i = 0; i < castTicks; i++)
+            {
+                sim.Step();
+                if (HasCue(sim, shiki.Id, gIdx, TohnoShikiCombo.CueGlassesOff)) sawOffCue = true;
+            }
+
+            Assert.IsTrue(sawOffCue, "Activating G must emit CueGlassesOff");
+            Assert.IsTrue(TohnoShikiCombo.IsActive(shiki), "Mystic Eyes must be active after cast");
+            Assert.IsTrue(sim.IsVisionIsolated(shiki), "Mystic Eyes must isolate Tohno's vision");
+            Assert.IsTrue(g.IsToggleOn(shiki));
+
+            // Vision drops steadily every second at the slower permanent decay rate
+            float visAtStart = sim.GetUnitVision(shiki).Radius;
+            StepSeconds(sim, 2.0f);
+            float visAt2s = sim.GetUnitVision(shiki).Radius;
+            StepSeconds(sim, 4.0f);
+            float visAt6s = sim.GetUnitVision(shiki).Radius;
+            Assert.AreEqual(visAtStart - g.VisionDecayPerSecond * 2.0f, visAt2s, 4f, "Vision must decay at VisionDecayPerSecond after 2 s");
+            Assert.AreEqual(visAt2s - g.VisionDecayPerSecond * 4.0f, visAt6s, 4f, "Vision must keep decaying linearly at 6 s");
+            Assert.Greater(visAt6s, g.MinVisionRadius + 500f, "Slower permanent decay must not blind Tohno in 6 s");
+
+            // Pressing G again puts glasses back on: ends isolation/buffs & starts cooldown, but KEEPS permanent vision loss
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[7], Vector2.Zero)));
+            if (HasCue(sim, shiki.Id, gIdx, TohnoShikiCombo.CueGlassesOn)) sawOnCue = true;
+            Assert.IsTrue(sawOnCue, "Deactivating G must emit CueGlassesOn");
+            Assert.IsFalse(TohnoShikiCombo.IsActive(shiki), "Pressing G again must end Mystic Eyes");
+            Assert.IsFalse(sim.IsVisionIsolated(shiki), "Putting glasses back on must end vision isolation");
+            Assert.AreEqual(visAt6s, sim.GetUnitVision(shiki).Radius, 2f, "Reduced vision cap must persist permanently after putting glasses back on");
+            Assert.Greater(g.CooldownRemaining, g.Cooldown * 0.9f, "Deactivating G must start full combo cooldown");
+
+            var passiveMod = TohnoMysticEyesModifier.Of(shiki);
+            Assert.IsNotNull(passiveMod);
+            Assert.IsFalse(passiveMod.Active);
+            Assert.AreEqual(0f, passiveMod.OutgoingDamagePercent, 1e-4f, "Damage buff must end when glasses are back on");
+            Assert.AreEqual(0f, passiveMod.MoveSpeedPercent, 1e-4f, "Move speed buff must end when glasses are back on");
+
+            // While glasses are on, vision stops decaying further
+            StepSeconds(sim, 3.0f);
+            Assert.AreEqual(visAt6s, sim.GetUnitVision(shiki).Radius, 2f, "Vision must not keep decaying while glasses are on");
+
+            // Re-activating G resumes decaying from the already-lowered permanent vision cap
+            sim.Wtf = true;
+            g.CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[7], Vector2.Zero)));
+            StepSeconds(sim, 0.80f);
+            Assert.IsTrue(TohnoShikiCombo.IsActive(shiki));
+            float visOnReopen = sim.GetUnitVision(shiki).Radius;
+            Assert.LessOrEqual(visOnReopen, visAt6s + 1f, "Re-opening G must resume from permanent vision cap, never resetting to full");
+
+            // Eventually clamps cleanly at MinVisionRadius
+            StepSeconds(sim, 80.0f);
+            Assert.AreEqual(g.MinVisionRadius, sim.GetUnitVision(shiki).Radius, 1e-2f, "Vision must floor cleanly at MinVisionRadius");
+
+            // Round reset restores full vision and clears the modifier
+            g.OnRoundReset(sim, shiki);
+            Assert.IsFalse(TohnoShikiCombo.IsActive(shiki));
+            Assert.IsNull(TohnoMysticEyesModifier.Of(shiki));
+            Assert.AreEqual(Simulation.HeroVisionRange, sim.GetUnitVision(shiki).Radius, 1e-2f, "Round reset must restore full vision");
+        }
+
+        [Test]
+        public void TohnoG_SlicesFrontalLevel1Projectiles_IgnoresLevel2RearStunnedAndGlassesOn()
+        {
+            var sim = new Simulation();
+            var shiki = SpawnTohno(sim, 0, Vector2.Zero);
+            var enemy = SpawnTohno(sim, 1, new Vector2(420f, 0f));
+            var slots = Loadouts.Slots(Loadouts.TohnoShiki);
+            var g = TohnoShikiCombo.Of(shiki);
+            int gIdx = SlotIdx(shiki, g);
+
+            // Face +X toward enemy and activate G
+            shiki.Facing = Vector2.UnitX;
+            shiki.FacingGoal = Vector2.UnitX;
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[7], Vector2.Zero)));
+            StepSeconds(sim, 0.85f);
+            Assert.IsTrue(TohnoShikiCombo.IsActive(shiki));
+            shiki.Facing = Vector2.UnitX;
+            shiki.FacingGoal = Vector2.UnitX;
+
+            // 1. Frontal enemy LVL 1 projectile is sliced before reaching Tohno
+            var lvl1Params = new ProjectileParams
+            {
+                Radius = 45f,
+                ForwardRadius = 45f,
+                Level = 1,
+                CollideWithAttacks = true,
+                HitUnits = true,
+                DestroyOnHit = true,
+                RehitDelay = -1f,
+            };
+            var pLvl1 = sim.LaunchProjectile(enemy, null, -Vector2.UnitX, 1500f, 900f, 1.0f, lvl1Params);
+            bool sawSlice = false;
+            for (int i = 0; i < TestTime.Ticks(0.50f); i++)
+            {
+                sim.Step();
+                if (HasCue(sim, shiki.Id, gIdx, TohnoShikiCombo.CueSliceProjectile)) sawSlice = true;
+            }
+            Assert.IsTrue(sawSlice, "Active G must slice frontal enemy LVL 1 projectiles and emit CueSliceProjectile");
+            Assert.IsFalse(pLvl1.HitEnemy, "Sliced LVL 1 projectile must never hit Tohno");
+            Assert.AreEqual(0, sim.Projectiles.Count, "Sliced LVL 1 projectile must be destroyed");
+
+            // 2. Frontal enemy LVL 2 projectile is NOT sliced
+            var lvl2Params = lvl1Params;
+            lvl2Params.Level = 2;
+            var pLvl2 = sim.LaunchProjectile(enemy, null, -Vector2.UnitX, 1500f, 900f, 1.0f, lvl2Params);
+            int slicesOnLvl2 = 0;
+            for (int i = 0; i < TestTime.Ticks(0.45f); i++)
+            {
+                sim.Step();
+                slicesOnLvl2 += CountCueThisTick(sim, shiki.Id, gIdx, TohnoShikiCombo.CueSliceProjectile);
+            }
+            Assert.AreEqual(0, slicesOnLvl2, "Active G must NEVER slice LVL 2 projectiles");
+            Assert.IsTrue(pLvl2.HitEnemy, "LVL 2 projectile must pass through and hit Tohno");
+
+            // 3. Enemy LVL 1 projectile from BEHIND Tohno is NOT sliced
+            enemy.Position = new Vector2(-420f, 0f);
+            shiki.Facing = Vector2.UnitX;
+            shiki.FacingGoal = Vector2.UnitX;
+            var pRear = sim.LaunchProjectile(enemy, null, Vector2.UnitX, 1500f, 900f, 1.0f, lvl1Params);
+            int slicesOnRear = 0;
+            for (int i = 0; i < TestTime.Ticks(0.45f); i++)
+            {
+                sim.Step();
+                slicesOnRear += CountCueThisTick(sim, shiki.Id, gIdx, TohnoShikiCombo.CueSliceProjectile);
+            }
+            Assert.AreEqual(0, slicesOnRear, "Active G must NOT slice LVL 1 projectiles coming from behind");
+            Assert.IsTrue(pRear.HitEnemy, "Rear LVL 1 projectile must hit Tohno");
+
+            // 4. Stunned Tohno does NOT slice frontal LVL 1 projectiles
+            enemy.Position = new Vector2(420f, 0f);
+            shiki.Facing = Vector2.UnitX;
+            shiki.FacingGoal = Vector2.UnitX;
+            sim.ApplyModifier<StunModifier>(shiki, enemy, 1.0f);
+            Assert.IsTrue(shiki.IsStunned, "StunModifier must stun Tohno");
+            var pStunned = sim.LaunchProjectile(enemy, null, -Vector2.UnitX, 1500f, 900f, 1.0f, lvl1Params);
+            int slicesWhileStunned = 0;
+            for (int i = 0; i < TestTime.Ticks(0.45f); i++)
+            {
+                sim.Step();
+                slicesWhileStunned += CountCueThisTick(sim, shiki.Id, gIdx, TohnoShikiCombo.CueSliceProjectile);
+            }
+            Assert.AreEqual(0, slicesWhileStunned, "Stunned Tohno must NOT slice projectiles");
+            Assert.IsTrue(pStunned.HitEnemy, "Frontal LVL 1 projectile must hit stunned Tohno");
+
+            // 5. After stun expires and glasses go back on, frontal LVL 1 projectile is NOT sliced
+            StepSeconds(sim, 1.1f);
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[7], Vector2.Zero)));
+            Assert.IsFalse(TohnoShikiCombo.IsActive(shiki));
+            var pOff = sim.LaunchProjectile(enemy, null, -Vector2.UnitX, 1500f, 900f, 1.0f, lvl1Params);
+            int slicesGlassesOn = 0;
+            for (int i = 0; i < TestTime.Ticks(0.45f); i++)
+            {
+                sim.Step();
+                slicesGlassesOn += CountCueThisTick(sim, shiki.Id, gIdx, TohnoShikiCombo.CueSliceProjectile);
+            }
+            Assert.AreEqual(0, slicesGlassesOn, "With glasses back on, Tohno must NOT slice projectiles");
+            Assert.IsTrue(pOff.HitEnemy, "Frontal LVL 1 projectile must hit Tohno when G is off");
         }
     }
 }

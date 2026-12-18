@@ -46,6 +46,7 @@ namespace Fbt.Core
         DuelSquashSquad = 40,
         DuelTomato = 41,
         DuelBigBob = 42,
+        BigBob = 43,
     }
 
     public enum ItemCombineFailReason : byte
@@ -167,7 +168,7 @@ namespace Fbt.Core
         public const string KaleidoscopeKey = "item_kaleidoscope";
         public const string SquashKey = "item_squash";
 
-        public const ItemId MaxItemId = ItemId.DuelBigBob;
+        public const ItemId MaxItemId = ItemId.BigBob;
 
         public static bool IsDuelExclusiveItem(ItemId id) =>
             id == ItemId.DuelTagIn || id == ItemId.DuelSquashRain || id == ItemId.DuelSquashSquad
@@ -228,6 +229,7 @@ namespace Fbt.Core
             ItemId.BlinkDagger,
             ItemId.Contract,
             ItemId.Strashilka,
+            ItemId.BigBob,
             ItemId.CraftBeer,
             ItemId.Squash,
         };
@@ -266,7 +268,7 @@ namespace Fbt.Core
         static float dustCooldown, dustDuration, dustRadius;
         static float doomShroomCooldown, doomShroomFuseDuration, doomShroomInnerRadius, doomShroomOuterRadius;
         static float doomShroomInnerDamage, doomShroomOuterDamage, doomShroomInnerStun, doomShroomOuterStun;
-        static float craftBeerCooldown;
+        static float craftBeerCooldown, craftBeerRefillPercent;
         static float kaleidoscopeCooldown, kaleidoscopeDuration, kaleidoscopeDamageAmpPercent;
         static float squashCooldown, squashLifetime, squashDetectionRadius, squashMaxJumpRange, squashDirectRadius, squashImpactRadius;
         static float squashDirectDamage, squashDamage, squashDirectStunDuration, squashStunDuration;
@@ -373,6 +375,7 @@ namespace Fbt.Core
             doomShroomOuterStun = AbilityVal(DoomShroomKey, "outer_stun_duration", 1f);
 
             craftBeerCooldown = AbilityVal(CraftBeerKey, "custom_cooldown", 30f);
+            craftBeerRefillPercent = Math.Clamp(AbilityVal(CraftBeerKey, "refill_percent", 25f), 0f, 100f);
 
             kaleidoscopeCooldown = AbilityVal(KaleidoscopeKey, "custom_cooldown", 70f);
             kaleidoscopeDuration = AbilityVal(KaleidoscopeKey, "duration", 3f);
@@ -436,6 +439,7 @@ namespace Fbt.Core
             costs[(int)ItemId.DuelSquashSquad] = DuelState.SquashSquadCost;
             costs[(int)ItemId.DuelTomato] = DuelState.TomatoCost;
             costs[(int)ItemId.DuelBigBob] = DuelState.BigBobCost;
+            costs[(int)ItemId.BigBob] = DuelState.BigBobCost;
 
             Array.Clear(castRanges, 0, castRanges.Length);
             castRanges[(int)ItemId.PigBrick] = KvFloat(PigBrickKey, "AbilityCastRange", 585f);
@@ -445,6 +449,7 @@ namespace Fbt.Core
             castRanges[(int)ItemId.WardSentry] = KvFloat(WardSentryKey, "AbilityCastRange", 500f);
             castRanges[(int)ItemId.Strashilka] = KvFloat(StrashilkaKey, "AbilityCastRange", 400f);
             castRanges[(int)ItemId.Squash] = KvFloat(SquashKey, "AbilityCastRange", 450f);
+            castRanges[(int)ItemId.BigBob] = castRanges[(int)ItemId.Squash];
             castRanges[(int)ItemId.BlinkDagger] = blinkDaggerRange;
             castRanges[(int)ItemId.MegaStrashilkaSquash] = castRanges[(int)ItemId.Strashilka];
             castRanges[(int)ItemId.MegaBlinkShroom] = blinkDaggerRange;
@@ -515,6 +520,9 @@ namespace Fbt.Core
             sellable[(int)ItemId.DuelBigBob] = false;
             droppable[(int)ItemId.DuelBigBob] = true;
             shareable[(int)ItemId.DuelBigBob] = true;
+            sellable[(int)ItemId.BigBob] = true;
+            droppable[(int)ItemId.BigBob] = true;
+            shareable[(int)ItemId.BigBob] = true;
         }
 
         static void CacheItemFlags(ItemId id, string key, bool defaultDroppable, bool? defaultShareable = null)
@@ -552,6 +560,7 @@ namespace Fbt.Core
             ItemId.FatePig => ItemTargetKind.Point,
             ItemId.BlinkDagger => ItemTargetKind.Point,
             ItemId.Strashilka => ItemTargetKind.Point,
+            ItemId.BigBob => ItemTargetKind.Point,
             ItemId.Squash => ItemTargetKind.Point,
             ItemId.MegaPigShroom => ItemTargetKind.Point,
             ItemId.MegaStrashilkaSquash => ItemTargetKind.Point,
@@ -591,7 +600,7 @@ namespace Fbt.Core
 
         /// <summary>Items forbidden from Emiya Shirou's Projection crafting.</summary>
         public static bool IsProjectionForbidden(ItemId id) =>
-            id == ItemId.BlackMarketGuard || id == ItemId.CraftBeer || IsDuelExclusiveItem(id);
+            id == ItemId.BlackMarketGuard || id == ItemId.CraftBeer || id == ItemId.Contract || IsDuelExclusiveItem(id);
 
         /// <summary>True for items whose Shirou-projected copy is single-use and shatters with sound after one activation.</summary>
         public static bool BreaksAfterSingleUseWhenProjected(ItemId id) =>
@@ -637,7 +646,7 @@ namespace Fbt.Core
         public static bool IsBlackMarketExclusive(ItemId id) => id switch
         {
             ItemId.FatePig or ItemId.DanteClock or ItemId.BlackMarketGuard
-                or ItemId.BlinkDagger or ItemId.Contract or ItemId.Strashilka or ItemId.CraftBeer
+                or ItemId.BlinkDagger or ItemId.Contract or ItemId.Strashilka or ItemId.BigBob or ItemId.CraftBeer
                 or ItemId.Squash => true,
             _ => false,
         };
@@ -723,6 +732,7 @@ namespace Fbt.Core
         {
             ItemId.WardSentry => WardSentryTrueSightRange,
             ItemId.Strashilka => StrashilkaRadius,
+            ItemId.BigBob => DuelState.BigBobImpactRadius,
             ItemId.Squash => SquashDetectionRadius,
             ItemId.MegaStrashilkaSquash => StrashilkaRadius,
             ItemId.DuelTomato => 110f,
@@ -814,6 +824,8 @@ namespace Fbt.Core
         public static float DoomShroomInnerStun { get { EnsureCache(); return doomShroomInnerStun; } }
         public static float DoomShroomOuterStun { get { EnsureCache(); return doomShroomOuterStun; } }
         public static float CraftBeerCooldown { get { EnsureCache(); return craftBeerCooldown; } }
+        public static float CraftBeerRefillPercent { get { EnsureCache(); return craftBeerRefillPercent; } }
+        public static float CraftBeerRefillFraction => CraftBeerRefillPercent * 0.01f;
         public static float KaleidoscopeCooldown { get { EnsureCache(); return kaleidoscopeCooldown; } }
         public static float KaleidoscopeDuration { get { EnsureCache(); return kaleidoscopeDuration; } }
         public static float KaleidoscopeDamageAmpPercent { get { EnsureCache(); return kaleidoscopeDamageAmpPercent; } }
@@ -844,6 +856,7 @@ namespace Fbt.Core
             ItemId.BlinkDagger => 1,
             ItemId.Contract => 1,
             ItemId.Strashilka => 1,
+            ItemId.BigBob => 1,
             ItemId.TeterivBeer => 1,
             ItemId.DoomShroom => 1,
             ItemId.Squash => 1,

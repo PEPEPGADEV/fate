@@ -21,7 +21,6 @@ namespace Fbt.Core
     {
         public override bool Stuns => true;
         public override bool BlocksActions => true;
-        public override bool DisablesTeleport => true;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
         internal override bool RemovedOnDisplace(Ability source) => !(source is BrunoR);
 
@@ -72,16 +71,16 @@ namespace Fbt.Core
         public float HitRadius { get; set; } = 95f;
         public float ForwardRadius { get; set; } = 65f;
         public float CollisionRadius { get; set; } = 85f;
-        public float BarrageDuration { get; set; } = 1.50f;
+        public float BarrageDuration { get; set; } = 1.10f;
         public int BarrageHitCount { get; set; } = 12;
         public float BarrageHitDamageMultiplier { get; set; } = 0.25f;
         public float BarragePushPerHit { get; set; } = 26f;
-        public float FinisherWindupDuration { get; set; } = 0.24f;
+        public float FinisherWindupDuration { get; set; } = 0.18f;
         public float FinisherDamageMultiplier { get; set; } = 1.50f;
         public float KnockupHeight { get; set; } = 330f;
         public float KnockupDistance { get; set; } = 120f;
-        public float KnockupDuration { get; set; } = 1.05f;
-        public float KnockupRootDuration { get; set; } = 1.05f;
+        public float KnockupDuration { get; set; } = 0.95f;
+        public float KnockupRootDuration { get; set; } = 0.95f;
         public float StandOffsetFromVictim { get; set; } = 72f;
 
         public BrunoRPhase Phase { get; internal set; }
@@ -101,8 +100,8 @@ namespace Fbt.Core
             var v = Kv1.Block(raw, "AbilityValues");
             float F(string key, float def) => Kv1.Float(v, key, def);
             float knockupRoot = v != null && v.ContainsKey("knockup_root_duration")
-                ? F("knockup_root_duration", 1.05f)
-                : F("knockup_stun_duration", 1.05f);
+                ? F("knockup_root_duration", 0.95f)
+                : F("knockup_stun_duration", 0.95f);
             return new BrunoR
             {
                 CombatLevel = Math.Clamp((int)Kv1.Float(raw, "CombatLevel", F("combat_level", 2f)), 0, 5),
@@ -114,15 +113,15 @@ namespace Fbt.Core
                 HitRadius = Math.Clamp(F("hit_radius", 95f), 40f, 220f),
                 ForwardRadius = Math.Clamp(F("forward_radius", 65f), 0f, 180f),
                 CollisionRadius = Math.Clamp(F("collision_radius", 85f), 40f, 200f),
-                BarrageDuration = Math.Clamp(F("barrage_duration", 1.50f), 0.40f, 4.00f),
+                BarrageDuration = Math.Clamp(F("barrage_duration", 1.10f), 0.40f, 4.00f),
                 BarrageHitCount = Math.Clamp((int)F("barrage_hit_count", 12f), 2, 32),
                 BarrageHitDamageMultiplier = Math.Max(0f, F("barrage_hit_damage_multiplier", 0.25f)),
                 BarragePushPerHit = Math.Clamp(F("barrage_push_per_hit", 26f), 0f, 100f),
-                FinisherWindupDuration = Math.Clamp(F("finisher_windup_duration", 0.24f), 0.08f, 0.80f),
+                FinisherWindupDuration = Math.Clamp(F("finisher_windup_duration", 0.18f), 0.08f, 0.80f),
                 FinisherDamageMultiplier = Math.Max(0f, F("finisher_damage_multiplier", 1.50f)),
                 KnockupHeight = Math.Max(60f, F("knockup_height", 330f)),
                 KnockupDistance = Math.Max(0f, F("knockup_distance", 120f)),
-                KnockupDuration = Math.Clamp(F("knockup_duration", 1.05f), 0.20f, 2.50f),
+                KnockupDuration = Math.Clamp(F("knockup_duration", 0.95f), 0.20f, 2.50f),
                 KnockupRootDuration = Math.Max(0f, knockupRoot),
                 StandOffsetFromVictim = Math.Clamp(F("stand_offset_from_victim", 72f), 40f, 130f),
             };
@@ -591,7 +590,8 @@ namespace Fbt.Core
 
             // Smoothly slide victim toward each punch's pushed target position for crisp forward momentum.
             var toTarget = VictimPos - victim.Position;
-            float slideStep = Math.Max(360f, BarragePushPerHit / 0.065f) * dt;
+            float hitStepSec = Math.Max(0.03f, (BarrageDuration / Math.Max(2, BarrageHitCount)) * 0.80f);
+            float slideStep = Math.Max(380f, BarragePushPerHit / hitStepSec) * dt;
             if (toTarget.LengthSquared() <= slideStep * slideStep)
                 victim.Position = VictimPos;
             else

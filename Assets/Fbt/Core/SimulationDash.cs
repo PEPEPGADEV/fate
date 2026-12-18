@@ -717,9 +717,6 @@ namespace Fbt.Core
             {
                 if ((p.ForwardRadius >= 0f || p.FrontOnly) && ContactDistance(p, from, to, at, SafeForward(unit), target.HullRadius) == null) continue;
                 if (dash.hitIds.Contains(target.Id)) continue;
-                dash.hitIds.Add(target.Id);
-                if (GetSharedHealthPartner(target) is Unit sharedPartner)
-                    dash.hitIds.Add(sharedPartner.Id);
 
                 var contact = from + delta * HitProgress(at, from, delta, lengthSquared);
                 var travel = lengthSquared < 1e-6f ? SafeForward(unit) : delta;
@@ -745,14 +742,18 @@ namespace Fbt.Core
                         return true;
                     }
                 }
-                bool dashTargeted = dash.TargetUnitId >= 0
-                    || (dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.abilities.Count && unit.abilities[dash.AbilityIndex].RequiresUnitTarget);
+                var srcAb = dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.abilities.Count ? unit.abilities[dash.AbilityIndex] : null;
+                if (target.SharesOwnerHealth && srcAb != null && srcAb.IgnoresSharedCompanionHit(this, unit))
+                    continue;
+
+                dash.hitIds.Add(target.Id);
+                if (GetSharedHealthPartner(target) is Unit sharedPartner)
+                    dash.hitIds.Add(sharedPartner.Id);
+
+                bool dashTargeted = dash.TargetUnitId >= 0 || (srcAb != null && srcAb.RequiresUnitTarget);
                 var result = ResolveDefenseInternal(target, p.Level, travel, contact, canParry: true, isProjectile: false, out var normal, out var resolvedDefense, at, unit, p.LevelClampDelta, zeroLevelBlocked: p.ClashesAtZeroLevel, isUnitTargeted: dashTargeted);
                 if (result == DefenseResult.Parried || result == DefenseResult.Blocked)
-                {
-                    var srcAb = dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.abilities.Count ? unit.abilities[dash.AbilityIndex] : null;
                     NotifyDefenseBlockedDamage(target, resolvedDefense, srcAb?.EstimateDashHitDamage(this, unit, dash, target) ?? 0f, result == DefenseResult.Parried, srcAb, unit);
-                }
                 if (result == DefenseResult.Parried)
                 {
                     PlaceAtContact(unit, p, from, to, at, target.HullRadius);
@@ -778,7 +779,7 @@ namespace Fbt.Core
                 }
                 // Before the hit: this step may have carried the dasher past the target.
                 if (p.StopOnHit) PlaceAtContact(unit, p, from, to, at, target.HullRadius);
-                if (dash.AbilityIndex >= 0)
+                if (srcAb != null)
                 {
                     var prevTravel = activeDamageTravelDir;
                     int prevCode = activeDamageAbilityCode;
@@ -786,7 +787,7 @@ namespace Fbt.Core
                     activeDamageTravelDir = travel;
                     activeDamageAbilityCode = dash.AbilityIndex;
                     activeDamageFromMaster = unit.Kind == UnitKind.Master;
-                    try { unit.abilities[dash.AbilityIndex].OnDashHit(this, unit, target); }
+                    try { srcAb.OnDashHit(this, unit, target); }
                     finally
                     {
                         activeDamageTravelDir = prevTravel;

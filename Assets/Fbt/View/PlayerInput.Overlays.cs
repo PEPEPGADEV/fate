@@ -821,9 +821,9 @@ namespace Fbt.View
             var vis = AbilityVisual.For(active);
             if (caster.Kind != UnitKind.Master)
             {
-                if (world.IsAbilityBlockedByDuelIntrusion(caster, active))
+                if (world.IsAbilityBlockedInDuel(caster, active))
                 {
-                    NotifyRejected(slot, "КОМБО НЕЛЬЗЯ ПРИ ВРЫВЕ");
+                    NotifyRejected(slot, "КОМБО ЗАБЛОКИРОВАНО В ДУЭЛИ");
                     return false;
                 }
             }

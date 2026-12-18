@@ -179,10 +179,11 @@ namespace Fbt.View
             float rem = hideEnemyCd || inspectedFogged ? 0f : ability.CooldownRemaining;
             bool casting = !inspectedFogged && unit.Casting == ability;
             bool lockedByRelic = !inspectedFogged && ability.IsLocked(world, unit);
+            bool blockedInDuel = !inspectedFogged && world.IsAbilityBlockedInDuel(unit, ability);
             float activeRem = 0f;
             float activeWin = hideEnemyCd || inspectedFogged ? -1f : ability.ActiveWindowFraction(world, unit, out activeRem);
             bool active = !inspectedFogged && (unit.IsComboProtected || activeWin >= 0f);
-            bool canCastNow = !inspectedFogged && !lockedByRelic && (hideEnemyCd || ability.CanUseInCurrentState(world, unit));
+            bool canCastNow = !inspectedFogged && !lockedByRelic && !blockedInDuel && (hideEnemyCd || ability.CanUseInCurrentState(world, unit));
             float cdFrac = ability.Cooldown > 0f && rem > 0f ? Mathf.Clamp01(rem / ability.Cooldown) : 0f;
             float castFrac = casting ? ability.CastFraction(unit) : -1f;
             comboProgress?.SetProgress(cdFrac, castFrac, activeWin);
@@ -201,6 +202,7 @@ namespace Fbt.View
             int comboVal = 0;
             float comboFloat = 0f;
             if (inspectedFogged) comboKind = 0;
+            else if (blockedInDuel) comboKind = 9;
             else if (lockedByRelic) comboKind = 1;
             else if (active)
             {
@@ -234,6 +236,7 @@ namespace Fbt.View
                     5 => FormatWholeSec(comboVal),
                     6 => FormatTenthsSec(comboFloat),
                     7 => "комбо",
+                    9 => "не в дуэли",
                     _ => unavailText,
                 };
                 if (cText != shownComboStatus)
@@ -344,11 +347,15 @@ namespace Fbt.View
                         if (unit != null && world != null && slot.AbilityIndex < unit.Abilities.Count)
                         {
                             var active = world.ActiveForm(unit, slot.AbilityIndex);
-                            if (active is IRightClickToggleAbility tog && tog.CanRightClickToggle(unit))
+                            var baseAb = unit.Abilities[slot.AbilityIndex];
+                            var tog = active is IRightClickToggleAbility tA && tA.CanRightClickToggle(unit) ? tA
+                                : (baseAb is IRightClickToggleAbility tB && tB.CanRightClickToggle(unit) ? tB : null);
+                            if (tog != null)
                             {
                                 e.StopPropagation();
                                 GameAudioManager.PlayUiClick();
-                                net?.RequestToggleAbilityMode(slot.AbilityIndex);
+                                net?.RequestToggleAbilityMode(slot.AbilityIndex, isMaster: unit.Kind == UnitKind.Master);
+                                if (hoveredSlot == slot) nextTooltipRefresh = 0f;
                                 return;
                             }
                         }

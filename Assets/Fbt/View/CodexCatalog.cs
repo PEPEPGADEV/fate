@@ -673,7 +673,7 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag("Ж2: Притворная смерть, кинжалы сквозь здания + обзор · Ж4: 6 зарядов (3 с) · импульс: скорость 700, +1 с к E", CodexTagKind.Synergy));
                     break;
                 case HeiQ hq:
-                    node.Tags.Add(new CodexTag($"Привязь {hq.TetherDuration:0.#} с (запрет отхода и телепортов) · бросок Q2 в точку", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Привязь {hq.TetherDuration:0.#} с (запрет отхода) · бросок Q2 в точку", CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag("Поднимает свои кинжалы в воздух · электризует объекты · ПКМ: фильтр объектов", CodexTagKind.Neutral));
                     break;
                 case HeiW hw:
@@ -878,10 +878,40 @@ namespace Fbt.View
                     }
                     break;
                 }
-                case ShiroSwordBarrage:
-                    node.Tags.Add(new CodexTag("Этап 1: труба LVL 1 → Этап 4+: мечи LVL 1", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag("Этап 5 + Улучшение: орбита мечей (25 с)", CodexTagKind.Upgrade));
-                    node.Tags.Add(new CodexTag("Этап 7: 4 самонаводящихся меча · замедление −30%/меч", CodexTagKind.Upgrade));
+                case ShiroSwordBarrage sb:
+                    if (!ShiroEvolution.RoutesEnabled)
+                    {
+                        node.Tags.Add(new CodexTag("Этап 1: труба LVL 1 → Этап 4+: мечи LVL 1", CodexTagKind.Synergy));
+                        node.Tags.Add(new CodexTag($"Этап 5 + Улучшение: орбита мечей ({sb.OrbitDuration:0} с)", CodexTagKind.Upgrade));
+                        node.Tags.Add(new CodexTag("Этап 7: 4 самонаводящихся меча · замедление −30%/меч", CodexTagKind.Upgrade));
+                        break;
+                    }
+                    node.Tags.Add(new CodexTag("Этап 1: труба LVL 1 → Этап 4+: выбор рута", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Рут UBW: мечи + орбита ({sb.OrbitDuration:0} с) + самонаведение", CodexTagKind.Upgrade));
+                    if (sb.Caliburn != null)
+                    {
+                        var calNode = CreateNode(sb.Caliburn, master, -1, "F · Fate (1)", "РУТ FATE · Этап 4+", CodexLinkKind.MasterUpgrade);
+                        calNode.Tags.Add(new CodexTag("Авалон: +сниж. урона, +МР, реген · −исх. урон, +КД", CodexTagKind.Synergy));
+                        node.Children.Add(calNode);
+                    }
+                    if (sb.Avalon != null)
+                    {
+                        var avNode = CreateNode(sb.Avalon, master, -1, "F · Fate (2)", "РУТ FATE · ПКМ по F", CodexLinkKind.MasterUpgrade);
+                        avNode.Tags.Add(new CodexTag("Сильное развеивание ослаблений · щит LVL 3→4 · контр-волна", CodexTagKind.Upgrade));
+                        node.Children.Add(avNode);
+                    }
+                    if (sb.NineLives != null)
+                    {
+                        var nlNode = CreateNode(sb.NineLives, master, -1, "F · HF (1)", "РУТ HEAVEN'S FEEL · Этап 4+", CodexLinkKind.MasterUpgrade);
+                        nlNode.Tags.Add(new CodexTag("Рука Арчера: +статы, +урон, +скорость · −МР, +вход. урон, −лечение", CodexTagKind.Synergy));
+                        node.Children.Add(nlNode);
+                    }
+                    if (sb.Azoth != null)
+                    {
+                        var azNode = CreateNode(sb.Azoth, master, -1, "F · HF (2)", "РУТ HEAVEN'S FEEL · ПКМ по F", CodexLinkKind.MasterUpgrade);
+                        azNode.Tags.Add(new CodexTag("Сильное развеивание · возврат КД на 5+Апгрейде", CodexTagKind.Upgrade));
+                        node.Children.Add(azNode);
+                    }
                     break;
             }
         }
