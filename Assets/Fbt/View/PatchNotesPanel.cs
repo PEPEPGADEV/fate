@@ -107,7 +107,7 @@ namespace Fbt.View
         // While false, gameplay/balance changes update BuildLatestVersion() in place without bumping the version.
         // When true, the next gameplay/balance change must archive BuildLatestVersion() into
         // PatchNotesPanel.Archive.cs, start the next patch (+0.0.1) in BuildLatestVersion(), and reset this to false.
-        internal const bool LatestPatchReleased = false;
+        internal const bool LatestPatchReleased = true;
 
         static PatchVersion BuildLatestVersion() => new PatchVersion(
                 "0.6.14",
