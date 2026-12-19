@@ -447,6 +447,95 @@ namespace Fbt.Core
             EmitEvent(squash.Id, SimEventKind.ItemEffect, (int)ItemId.Squash, secondaryId: directHitAny ? 3 : 2, position: landPos);
         }
 
+        // ── Apostle of Hitogami ("Апостол Хитогами") ────────────────────────
+
+        bool ExecuteHitogamiRat(Unit hero, int slot, int targetUnitId, Vector2? originOverride = null)
+        {
+            var target = GetUnit(targetUnitId);
+            if (!CanHitEnemy(hero, target, isDirect: true) || IsCamouflagedFrom(target, hero) || !IsVisibleTo(target, hero))
+                return false;
+            var origin = originOverride ?? hero.Position;
+            float range = ItemCatalog.CastRange(ItemId.HitogamiRat);
+            var seen = SeenPosition(hero, target);
+            if (range > 0f && Vector2.DistanceSquared(origin, seen) > range * range)
+                return false;
+
+            BreakInvisForItem(hero);
+            var dir = TryDirection(origin, seen, out var d, out _) ? d : MasterCore.SafeForward(hero);
+            var spawnPos = ResolveNearestInCurrentZone(origin, origin + dir * 55f);
+
+            ConsumeItemCharge(hero, slot, ItemId.HitogamiRat, ItemCatalog.HitogamiRatCooldown);
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.HitogamiRat, position: spawnPos);
+            if (!IsAuthority) return true;
+
+            var rat = SpawnOrReuseStrashilkaUnit(hero, Loadouts.HitogamiRat, spawnPos);
+            Face(rat, dir, instant: true);
+            HitogamiRatAbility.Of(rat)?.StartChase(this, rat, target);
+            return true;
+        }
+
+        internal void DetonateHitogamiRat(Unit rat, Vector2 blastPos)
+        {
+            if (!IsAuthority || rat == null) return;
+            var ownerHero = GetHero(rat) ?? rat;
+            float radius = ItemCatalog.HitogamiRatExplosionRadius;
+            float radiusSq = radius * radius;
+            float blastDmg = ItemCatalog.HitogamiRatExplosionDamage;
+            float poisonDur = ItemCatalog.HitogamiRatPoisonDuration;
+            float poisonDps = ItemCatalog.HitogamiRatPoisonDps;
+            float poisonTick = ItemCatalog.HitogamiRatPoisonTickInterval;
+            int atkLevel = BoostItemCombatLevel(ownerHero, ItemCatalog.CombatLevelOf(ItemId.HitogamiRat));
+
+            var prevSource = activeDamageSource;
+            activeDamageSource = DamageSourceKind.Item;
+            using (BeginDamageScope(-(int)ItemId.HitogamiRat - 2))
+            {
+                try
+                {
+                    for (int i = 0; i < units.Count; i++)
+                    {
+                        var u = units[i];
+                        if (u.Kind == UnitKind.Ward || !CanHitEnemy(rat, u, isDirect: false)) continue;
+                        if (Vector2.DistanceSquared(u.Position, blastPos) > radiusSq) continue;
+
+                        var travel = TryDirection(blastPos, u.Position, out var td, out _) ? td : MasterCore.SafeForward(rat);
+                        var def = ResolveDefense(u, atkLevel, travel, blastPos, canParry: false, out _, blockedDamage: blastDmg, attacker: ownerHero);
+                        if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
+
+                        ApplyMagicalDamage(ownerHero, u, blastDmg);
+                        if (poisonDur > 0f && u.IsAlive && u.IsTargetable && !u.IsProtected && !u.IsComboProtected)
+                        {
+                            var poison = ApplyModifier<HitogamiPoisonModifier>(u, ownerHero, poisonDur);
+                            if (poison != null)
+                            {
+                                poison.TotalDuration = poisonDur;
+                                poison.DamagePerSecond = poisonDps;
+                                poison.TickInterval = poisonTick;
+                                poison.TickTimer = poisonTick;
+                            }
+                        }
+                    }
+                }
+                finally { activeDamageSource = prevSource; }
+            }
+
+            EmitEvent(rat.Id, SimEventKind.ItemEffect, (int)ItemId.HitogamiRat, secondaryId: 2, position: blastPos);
+        }
+
+        internal void ApplyHitogamiPoisonTick(Unit caster, Unit target, float rawDamage)
+        {
+            if (!IsAuthority || target == null || !target.IsAlive || rawDamage <= 0f) return;
+            if (target.IsProtected || target.IsComboProtected) return;
+            var ownerHero = GetHero(caster) ?? caster;
+            var prevSource = activeDamageSource;
+            activeDamageSource = DamageSourceKind.Item;
+            using (BeginDamageScope(-(int)ItemId.HitogamiRat - 2))
+            {
+                try { ApplyMagicalDamage(ownerHero, target, rawDamage); }
+                finally { activeDamageSource = prevSource; }
+            }
+        }
+
         internal void SummonStrashilkaHunter(Unit ownerHero, Unit mine, Unit victim)
         {
             if (!IsAuthority || ownerHero == null || victim == null) return;
@@ -708,7 +797,7 @@ namespace Fbt.Core
             {
                 UnitKind.Hero or UnitKind.Decoy => HeroVisionRange,
                 UnitKind.Master when unit.MasterState == MasterState.Active || unit.MasterState == MasterState.LenLastStand => MasterVisionRange,
-                UnitKind.Summon when unit.Loadout != Loadouts.StrashilkaMine && unit.Loadout != Loadouts.StrashilkaHunter && unit.Loadout != Loadouts.Squash => MasterVisionRange,
+                UnitKind.Summon when unit.Loadout != Loadouts.StrashilkaMine && unit.Loadout != Loadouts.StrashilkaHunter && unit.Loadout != Loadouts.Squash && unit.Loadout != Loadouts.HitogamiRat => MasterVisionRange,
                 UnitKind.Ward when unit.Loadout == Loadouts.WardObserver => ObserverWardVisionRange,
                 _ => 0f,
             };

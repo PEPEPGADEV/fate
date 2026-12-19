@@ -119,6 +119,16 @@ namespace Fbt.Core
                         return true;
                 return false;
             }
+            if (order.Kind == OrderKind.QteInput)
+            {
+                if (IsMasterWithDeadHero(unit)) return false;
+                if (order.AbilityIndex <= (int)QteKey.None || order.AbilityIndex > (int)QteKey.Space) return false;
+                var qteKey = (QteKey)order.AbilityIndex;
+                for (int i = 0; i < unit.abilities.Count; i++)
+                    if (unit.abilities[i] is IQteTrialAbility qte && qte.TryHandleQteInput(this, unit, qteKey))
+                        return true;
+                return false;
+            }
             bool isInstantToggleCast = order.Kind == OrderKind.Cast
                 && order.AbilityIndex >= 0 && order.AbilityIndex < unit.abilities.Count
                 && ActiveForm(unit, order.AbilityIndex).IsInstantToggle;

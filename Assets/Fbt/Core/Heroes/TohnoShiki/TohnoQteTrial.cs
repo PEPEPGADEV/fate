@@ -1,0 +1,630 @@
+using System;
+using System.IO;
+using System.Numerics;
+
+namespace Fbt.Core
+{
+    /// <summary>
+    /// Opponent route staged inside Tohno Shiki's isolated Mindscape QTE arena:
+    /// <list type="bullet">
+    /// <item><see cref="EnemyNanaya"/> — Pure Nanaya route: multi-phase duel of two "selves" against Nanaya (<c>qiye1.fbx</c>).</item>
+    /// <item><see cref="EnemyTohno"/> — True Tohno route: mirror duel against Tohno (<c>toono_shiki2.fbx</c>).</item>
+    /// <item><see cref="EnemyBoth"/> — Satsujinki route: 2v1 crucible against both Nanaya and Tohno simultaneously.</item>
+    /// </list>
+    /// </summary>
+    public enum TohnoQteOpponent : byte
+    {
+        None = 0,
+        EnemyNanaya = 1,
+        EnemyTohno = 2,
+        EnemyBoth = 3,
+    }
+
+    /// <summary>
+    /// Authoritative cinematic phase of Tohno Shiki's evolution QTE trial.
+    /// Individual opponent routes use 1..7 timing beats (<see cref="Beat1"/>..<see cref="Beat7"/>) before <see cref="Clash"/>.
+    /// </summary>
+    public enum TohnoQtePhase : byte
+    {
+        None = 0,
+        Intro = 1,
+        Beat1 = 2,
+        Beat2 = 3,
+        Beat3 = 4,
+        Beat4 = 5,
+        Beat5 = 6,
+        Beat6 = 7,
+        Beat7 = 8,
+        Clash = 9,
+        OutroWin = 10,
+        OutroFail = 11,
+    }
+
+    /// <summary>
+    /// Deterministic, snapshot-serializable state machine for Tohno Shiki's isolated evolution QTE trial.
+    /// Owned by <see cref="TohnoShikiD"/>: pulls Tohno off Fuyuki into an isolated Mindscape duel across
+    /// opponent-specific timing-ring QTE exchanges (<c>Q/W/E/R</c>) and a final blade-clash mash (<c>Space</c>).
+    /// Passing completes <see cref="TargetEvolution"/>; failing returns Tohno unevolved with a stack rollback.
+    /// </summary>
+    public sealed class TohnoQteTrial
+    {
+        public readonly struct BeatSpec
+        {
+            public readonly QteKey Key;
+            public readonly float TotalDuration;
+            public readonly float WindowStart;
+            public readonly float WindowEnd;
+            public readonly float SweetSpotCenter;
+            public readonly float PerfectHalfWidth;
+            public readonly float GoodHalfWidth;
+            public readonly float AftermathDuration;
+            public readonly float AnchorX;
+            public readonly float AnchorY;
+
+            public BeatSpec(
+                QteKey key,
+                float totalDuration,
+                float windowStart,
+                float windowEnd,
+                float sweetSpotCenter,
+                float perfectHalfWidth,
+                float goodHalfWidth,
+                float aftermathDuration,
+                float anchorX,
+                float anchorY)
+            {
+                Key = key;
+                TotalDuration = totalDuration;
+                WindowStart = windowStart;
+                WindowEnd = windowEnd;
+                SweetSpotCenter = sweetSpotCenter;
+                PerfectHalfWidth = perfectHalfWidth;
+                GoodHalfWidth = goodHalfWidth;
+                AftermathDuration = aftermathDuration;
+                AnchorX = anchorX;
+                AnchorY = anchorY;
+            }
+        }
+
+        public const float IntroDuration = 1.75f;
+        public const float NanayaIntroDuration = 2.30f;
+        public const float ClashDuration = 3.40f;
+        public const float ClashMinFinishTime = 0.55f;
+        public const float ClashTapGain = 0.11f;
+        public const float ClashBaseDrainPerSec = 0.23f;
+        public const float ClashMissDrainBonus = 0.022f;
+        public const float ClashPerfectDrainRelief = 0.010f;
+        public const float OutroWinDuration = 1.90f;
+        public const float NanayaOutroWinDuration = 2.35f;
+        public const float OutroFailDuration = 1.65f;
+        public const float InputGraceTime = 0.05f;
+        public const int MaxTimingBeats = 7;
+
+        // 7-beat escalating duel of two "selves" vs Nanaya (Q -> W -> E -> Q -> E -> W -> R), followed by Space Clash:
+        //   Beat1 (Q): First Flash Blitz (sliding assassin rush -> parry & riposte)
+        //   Beat2 (W): Sensaa Aerial Sky-Kick (flying side-kick / moon axe-kick -> front-flip somersault vault counter)
+        //   Beat3 (E): Nanaya Throwing Knife (backflip 3D knife projectile -> mid-flight blade deflection)
+        //   Beat4 (Q): Shadow Dance Flurry (handstand vault into rapid close-quarters steel storm)
+        //   Beat5 (E): Kyokushi Shadow Decoy (mirage front decoy + real Nanaya 180-deg blindspot backstab)
+        //   Beat6 (W): Glasses Off / Mystic Eyes Awakening (0.56s reveal hold -> Death-Line iaido counter-cut)
+        //   Beat7 (R): Counter-Sever Overdrive (aerial killer dive vs 17-Split diagonal intercept into Clash)
+        static readonly BeatSpec[] EnemyNanayaBeats =
+        {
+            new BeatSpec(QteKey.Q, 2.15f, 0.26f, 1.52f, 0.78f, 0.10f, 0.24f, 0.62f, 0.58f, 0.48f),
+            new BeatSpec(QteKey.W, 2.20f, 0.28f, 1.56f, 0.78f, 0.10f, 0.24f, 0.64f, 0.44f, 0.39f),
+            new BeatSpec(QteKey.E, 2.15f, 0.28f, 1.52f, 0.78f, 0.10f, 0.24f, 0.62f, 0.52f, 0.44f),
+            new BeatSpec(QteKey.Q, 2.10f, 0.24f, 1.46f, 0.78f, 0.10f, 0.24f, 0.62f, 0.56f, 0.50f),
+            new BeatSpec(QteKey.E, 2.25f, 0.32f, 1.60f, 0.78f, 0.10f, 0.24f, 0.64f, 0.62f, 0.48f),
+            new BeatSpec(QteKey.W, 2.45f, 0.56f, 1.84f, 0.78f, 0.10f, 0.24f, 0.64f, 0.48f, 0.45f),
+            new BeatSpec(QteKey.R, 2.20f, 0.28f, 1.54f, 0.78f, 0.10f, 0.24f, 0.64f, 0.50f, 0.44f),
+        };
+
+        // Interim 4-beat tables for True Tohno (vs Tohno) and Satsujinki (2v1 vs Nanaya & Tohno).
+        static readonly BeatSpec[] EnemyTohnoBeats =
+        {
+            new BeatSpec(QteKey.Q, 2.05f, 0.22f, 1.47f, 0.78f, 0.10f, 0.24f, 0.54f, 0.54f, 0.48f),
+            new BeatSpec(QteKey.W, 2.00f, 0.20f, 1.45f, 0.78f, 0.10f, 0.24f, 0.54f, 0.46f, 0.43f),
+            new BeatSpec(QteKey.E, 2.00f, 0.20f, 1.45f, 0.78f, 0.10f, 0.24f, 0.54f, 0.58f, 0.49f),
+            new BeatSpec(QteKey.R, 2.05f, 0.22f, 1.47f, 0.78f, 0.10f, 0.24f, 0.56f, 0.50f, 0.46f),
+        };
+
+        static readonly BeatSpec[] EnemyBothBeats =
+        {
+            new BeatSpec(QteKey.Q, 2.05f, 0.22f, 1.47f, 0.78f, 0.10f, 0.24f, 0.54f, 0.55f, 0.48f),
+            new BeatSpec(QteKey.W, 2.10f, 0.24f, 1.50f, 0.78f, 0.10f, 0.24f, 0.56f, 0.47f, 0.42f),
+            new BeatSpec(QteKey.E, 2.00f, 0.20f, 1.45f, 0.78f, 0.10f, 0.24f, 0.54f, 0.59f, 0.47f),
+            new BeatSpec(QteKey.R, 2.10f, 0.24f, 1.50f, 0.78f, 0.10f, 0.24f, 0.58f, 0.50f, 0.46f),
+        };
+
+        public bool Active { get; internal set; }
+        public TohnoEvolution TargetEvolution { get; internal set; }
+        public TohnoQteOpponent Opponent { get; internal set; }
+        public TohnoQtePhase Phase { get; internal set; }
+        public float PhaseElapsed { get; internal set; }
+        public float PhaseDuration { get; internal set; }
+        public float TotalElapsed { get; internal set; }
+        public float ResolvedAtElapsed { get; internal set; }
+        public bool PromptResolved { get; internal set; }
+        public QteJudge LastJudge { get; internal set; }
+        public int JudgeSeq { get; internal set; }
+        public int ClashTapSeq { get; internal set; }
+        public float ClashMeter { get; internal set; }
+        public int HitsLanded { get; internal set; }
+        public int PerfectCount { get; internal set; }
+        public int MissCount { get; internal set; }
+        public Vector2 ReturnPosition { get; internal set; }
+        public Vector2 ReturnFacing { get; internal set; }
+        public QteTrialOutcome Outcome { get; internal set; }
+
+        static BeatSpec[] ResolveBeatTable(TohnoQteOpponent opponent) => opponent switch
+        {
+            TohnoQteOpponent.EnemyTohno => EnemyTohnoBeats,
+            TohnoQteOpponent.EnemyBoth => EnemyBothBeats,
+            _ => EnemyNanayaBeats,
+        };
+
+        public static int GetTimingBeatCount(TohnoQteOpponent opponent) => ResolveBeatTable(opponent).Length;
+
+        public static int GetTotalBeats(TohnoQteOpponent opponent) => GetTimingBeatCount(opponent) + 1;
+
+        public static int GetMaxMisses(TohnoQteOpponent opponent) =>
+            GetTimingBeatCount(opponent) >= 6 ? 4 : 3;
+
+        public static float GetIntroDuration(TohnoQteOpponent opponent) =>
+            opponent == TohnoQteOpponent.EnemyNanaya ? NanayaIntroDuration : IntroDuration;
+
+        public static float GetOutroWinDuration(TohnoQteOpponent opponent) =>
+            opponent == TohnoQteOpponent.EnemyNanaya ? NanayaOutroWinDuration : OutroWinDuration;
+
+        public static bool IsTimingBeat(TohnoQtePhase phase) =>
+            phase >= TohnoQtePhase.Beat1 && phase <= TohnoQtePhase.Beat7;
+
+        public static int TimingBeatIndex(TohnoQtePhase phase) =>
+            IsTimingBeat(phase) ? (int)phase - (int)TohnoQtePhase.Beat1 : -1;
+
+        public static bool TryGetBeatSpec(TohnoQteOpponent opponent, TohnoQtePhase phase, out BeatSpec spec)
+        {
+            int idx = TimingBeatIndex(phase);
+            var table = ResolveBeatTable(opponent);
+            if (idx >= 0 && idx < table.Length)
+            {
+                spec = table[idx];
+                return true;
+            }
+            spec = default;
+            return false;
+        }
+
+        public int CurrentTimingBeatCount => GetTimingBeatCount(Opponent);
+        public int CurrentTotalBeats => GetTotalBeats(Opponent);
+        public int CurrentMaxMisses => GetMaxMisses(Opponent);
+
+        public bool IsBulletTimeActive
+        {
+            get
+            {
+                if (!Active || PromptResolved) return false;
+                if (!TryGetBeatSpec(Opponent, Phase, out var beat)) return false;
+                return PhaseElapsed >= beat.WindowStart && PhaseElapsed < beat.WindowEnd;
+            }
+        }
+
+        public float CurrentWindowProgress
+        {
+            get
+            {
+                if (!Active || !TryGetBeatSpec(Opponent, Phase, out var beat)) return -1f;
+                float span = MathF.Max(0.05f, beat.WindowEnd - beat.WindowStart);
+                if (PhaseElapsed < beat.WindowStart) return -1f;
+                return Math.Clamp((PhaseElapsed - beat.WindowStart) / span, 0f, 1f);
+            }
+        }
+
+        public int CompletedBeats
+        {
+            get
+            {
+                if (!Active) return 0;
+                int timingCount = CurrentTimingBeatCount;
+                int total = timingCount + 1;
+                if (Phase == TohnoQtePhase.Intro) return 0;
+                if (IsTimingBeat(Phase))
+                {
+                    int idx = TimingBeatIndex(Phase);
+                    return Math.Clamp(PromptResolved ? idx + 1 : idx, 0, timingCount);
+                }
+                if (Phase == TohnoQtePhase.Clash) return timingCount;
+                if (Phase == TohnoQtePhase.OutroWin) return total;
+                if (Phase == TohnoQtePhase.OutroFail) return Math.Clamp(HitsLanded + MissCount, 0, total);
+                return 0;
+            }
+        }
+
+        internal void Start(TohnoEvolution targetEvolution, TohnoQteOpponent opponent, Vector2 returnPos, Vector2 returnFacing)
+        {
+            Active = true;
+            TargetEvolution = targetEvolution;
+            Opponent = opponent == TohnoQteOpponent.None ? TohnoQteOpponent.EnemyNanaya : opponent;
+            Phase = TohnoQtePhase.Intro;
+            PhaseElapsed = 0f;
+            PhaseDuration = GetIntroDuration(Opponent);
+            TotalElapsed = 0f;
+            ResolvedAtElapsed = -1f;
+            PromptResolved = false;
+            LastJudge = QteJudge.None;
+            JudgeSeq = 0;
+            ClashTapSeq = 0;
+            ClashMeter = 0.42f;
+            HitsLanded = 0;
+            PerfectCount = 0;
+            MissCount = 0;
+            ReturnPosition = returnPos;
+            ReturnFacing = returnFacing.LengthSquared() > 1e-6f ? Vector2.Normalize(returnFacing) : Vector2.UnitX;
+            Outcome = QteTrialOutcome.None;
+        }
+
+        internal void Reset()
+        {
+            Active = false;
+            TargetEvolution = TohnoEvolution.None;
+            Opponent = TohnoQteOpponent.None;
+            Phase = TohnoQtePhase.None;
+            PhaseElapsed = 0f;
+            PhaseDuration = 0f;
+            TotalElapsed = 0f;
+            ResolvedAtElapsed = -1f;
+            PromptResolved = false;
+            LastJudge = QteJudge.None;
+            JudgeSeq = 0;
+            ClashTapSeq = 0;
+            ClashMeter = 0f;
+            HitsLanded = 0;
+            PerfectCount = 0;
+            MissCount = 0;
+            ReturnPosition = default;
+            ReturnFacing = default;
+            Outcome = QteTrialOutcome.None;
+        }
+
+        internal bool TryHandleInput(QteKey key)
+        {
+            if (!Active || key == QteKey.None)
+                return false;
+
+            if (Phase == TohnoQtePhase.Clash)
+            {
+                if (key != QteKey.Space)
+                    return false;
+                ClashMeter = Math.Clamp(ClashMeter + ClashTapGain, 0f, 1f);
+                ClashTapSeq++;
+                return true;
+            }
+
+            if (!TryGetBeatSpec(Opponent, Phase, out var beat))
+                return false;
+            if (PromptResolved)
+                return false;
+            if (PhaseElapsed < beat.WindowStart + InputGraceTime || PhaseElapsed >= beat.WindowEnd)
+                return false;
+
+            float span = MathF.Max(0.05f, beat.WindowEnd - beat.WindowStart);
+            float progress = Math.Clamp((PhaseElapsed - beat.WindowStart) / span, 0f, 1f);
+
+            if (key != beat.Key)
+            {
+                ResolveTimingBeat(beat, QteJudge.WrongKey, isMiss: true);
+                return true;
+            }
+
+            float err = MathF.Abs(progress - beat.SweetSpotCenter);
+            if (err <= beat.PerfectHalfWidth)
+                ResolveTimingBeat(beat, QteJudge.Perfect, isMiss: false);
+            else if (err <= beat.GoodHalfWidth)
+                ResolveTimingBeat(beat, QteJudge.Good, isMiss: false);
+            else if (progress < beat.SweetSpotCenter)
+                ResolveTimingBeat(beat, QteJudge.Early, isMiss: true);
+            else
+                ResolveTimingBeat(beat, QteJudge.Miss, isMiss: true);
+
+            return true;
+        }
+
+        void ResolveTimingBeat(in BeatSpec beat, QteJudge judge, bool isMiss)
+        {
+            PromptResolved = true;
+            ResolvedAtElapsed = PhaseElapsed;
+            LastJudge = judge;
+            JudgeSeq++;
+            if (isMiss)
+            {
+                MissCount++;
+            }
+            else
+            {
+                HitsLanded++;
+                if (judge == QteJudge.Perfect)
+                    PerfectCount++;
+            }
+            PhaseDuration = MathF.Min(PhaseDuration, PhaseElapsed + beat.AftermathDuration);
+        }
+
+        /// <summary>
+        /// Advances the trial by <paramref name="dt"/> simulated seconds.
+        /// Returns <c>true</c> on the exact tick the trial finishes (<see cref="Outcome"/> is Victory or Failure).
+        /// </summary>
+        internal bool Step(float dt, out QteTrialOutcome finishedOutcome)
+        {
+            finishedOutcome = QteTrialOutcome.None;
+            if (!Active || dt <= 0f)
+                return false;
+
+            TotalElapsed += dt;
+            PhaseElapsed += dt;
+
+            if (Phase == TohnoQtePhase.Intro)
+            {
+                if (PhaseElapsed >= PhaseDuration - 1e-5f)
+                    EnterPhase(TohnoQtePhase.Beat1);
+                return false;
+            }
+
+            if (IsTimingBeat(Phase) && TryGetBeatSpec(Opponent, Phase, out var beat))
+            {
+                if (!PromptResolved && PhaseElapsed >= beat.WindowEnd - 1e-5f)
+                    ResolveTimingBeat(beat, QteJudge.Miss, isMiss: true);
+
+                if (PhaseElapsed >= PhaseDuration - 1e-5f)
+                {
+                    int beatIdx = TimingBeatIndex(Phase);
+                    int beatCount = CurrentTimingBeatCount;
+                    if (MissCount >= CurrentMaxMisses)
+                    {
+                        EnterOutro(victory: false);
+                    }
+                    else if (beatIdx + 1 < beatCount)
+                    {
+                        EnterPhase((TohnoQtePhase)((byte)TohnoQtePhase.Beat1 + beatIdx + 1));
+                    }
+                    else
+                    {
+                        EnterClash();
+                    }
+                }
+                return false;
+            }
+
+            if (Phase == TohnoQtePhase.Clash)
+            {
+                float drain = MathF.Max(0.10f, ClashBaseDrainPerSec + MissCount * ClashMissDrainBonus - PerfectCount * ClashPerfectDrainRelief);
+                ClashMeter = Math.Clamp(ClashMeter - drain * dt, 0f, 1f);
+
+                if (PhaseElapsed >= ClashMinFinishTime && ClashMeter >= 1f - 1e-4f)
+                {
+                    EnterOutro(victory: true);
+                    return false;
+                }
+                if (PhaseElapsed >= ClashMinFinishTime && ClashMeter <= 1e-4f)
+                {
+                    EnterOutro(victory: false);
+                    return false;
+                }
+                if (PhaseElapsed >= PhaseDuration - 1e-5f)
+                {
+                    EnterOutro(victory: ClashMeter >= 0.50f);
+                }
+                return false;
+            }
+
+            if (Phase == TohnoQtePhase.OutroWin || Phase == TohnoQtePhase.OutroFail)
+            {
+                if (PhaseElapsed >= PhaseDuration - 1e-5f)
+                {
+                    finishedOutcome = Phase == TohnoQtePhase.OutroWin ? QteTrialOutcome.Victory : QteTrialOutcome.Failure;
+                    Outcome = finishedOutcome;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        void EnterPhase(TohnoQtePhase next)
+        {
+            Phase = next;
+            PhaseElapsed = 0f;
+            PromptResolved = false;
+            ResolvedAtElapsed = -1f;
+            if (TryGetBeatSpec(Opponent, next, out var beat))
+                PhaseDuration = beat.TotalDuration;
+            else
+                PhaseDuration = GetIntroDuration(Opponent);
+        }
+
+        void EnterClash()
+        {
+            Phase = TohnoQtePhase.Clash;
+            PhaseElapsed = 0f;
+            PhaseDuration = ClashDuration;
+            PromptResolved = false;
+            ResolvedAtElapsed = -1f;
+            ClashMeter = Math.Clamp(0.40f + PerfectCount * 0.035f - MissCount * 0.065f, 0.22f, 0.68f);
+        }
+
+        void EnterOutro(bool victory)
+        {
+            Phase = victory ? TohnoQtePhase.OutroWin : TohnoQtePhase.OutroFail;
+            PhaseElapsed = 0f;
+            PhaseDuration = victory ? GetOutroWinDuration(Opponent) : OutroFailDuration;
+            PromptResolved = true;
+            ResolvedAtElapsed = 0f;
+            Outcome = victory ? QteTrialOutcome.Victory : QteTrialOutcome.Failure;
+            if (Phase == TohnoQtePhase.OutroWin)
+            {
+                LastJudge = QteJudge.Perfect;
+                JudgeSeq++;
+            }
+            else if (LastJudge == QteJudge.None || LastJudge == QteJudge.Perfect || LastJudge == QteJudge.Good)
+            {
+                LastJudge = QteJudge.Miss;
+                JudgeSeq++;
+            }
+        }
+
+        public QteTrialHudState BuildHudState(int failStackPenalty)
+        {
+            if (!Active)
+                return default;
+
+            QtePromptKind promptKind = QtePromptKind.None;
+            QteKey expectedKey = QteKey.None;
+            float windowProgress = -1f;
+            float sweetSpot = 0.78f;
+            float perfHalf = 0.10f;
+            float goodHalf = 0.24f;
+            float anchorX = 0.50f;
+            float anchorY = 0.50f;
+
+            if (TryGetBeatSpec(Opponent, Phase, out var beat))
+            {
+                expectedKey = beat.Key;
+                sweetSpot = beat.SweetSpotCenter;
+                perfHalf = beat.PerfectHalfWidth;
+                goodHalf = beat.GoodHalfWidth;
+                anchorX = beat.AnchorX;
+                anchorY = beat.AnchorY;
+                if (PhaseElapsed >= beat.WindowStart)
+                {
+                    promptKind = QtePromptKind.TimingRing;
+                    float span = MathF.Max(0.05f, beat.WindowEnd - beat.WindowStart);
+                    float sampleTime = PromptResolved && ResolvedAtElapsed >= 0f ? ResolvedAtElapsed : PhaseElapsed;
+                    windowProgress = Math.Clamp((sampleTime - beat.WindowStart) / span, 0f, 1f);
+                }
+            }
+            else if (Phase == TohnoQtePhase.Clash)
+            {
+                promptKind = QtePromptKind.ClashMash;
+                expectedKey = QteKey.Space;
+                windowProgress = PhaseDuration > 1e-4f ? Math.Clamp(PhaseElapsed / PhaseDuration, 0f, 1f) : 0f;
+                anchorX = 0.50f;
+                anchorY = 0.56f;
+            }
+
+            return new QteTrialHudState(
+                isActive: true,
+                branchId: (byte)TargetEvolution,
+                opponentId: (byte)Opponent,
+                phaseId: (byte)Phase,
+                phaseElapsed: PhaseElapsed,
+                phaseDuration: PhaseDuration,
+                promptKind: promptKind,
+                expectedKey: expectedKey,
+                windowProgress: windowProgress,
+                sweetSpotCenter: sweetSpot,
+                perfectHalfWidth: perfHalf,
+                goodHalfWidth: goodHalf,
+                promptResolved: PromptResolved,
+                lastJudge: LastJudge,
+                judgeSeq: JudgeSeq,
+                clashTapSeq: ClashTapSeq,
+                clashMeter: ClashMeter,
+                completedBeats: CompletedBeats,
+                totalBeats: CurrentTotalBeats,
+                perfectCount: PerfectCount,
+                missCount: MissCount,
+                maxMisses: CurrentMaxMisses,
+                screenAnchorX: anchorX,
+                screenAnchorY: anchorY,
+                outcome: Outcome,
+                failStackPenalty: failStackPenalty);
+        }
+
+        internal void Write(BinaryWriter w)
+        {
+            w.Write(Active);
+            if (!Active) return;
+            w.Write((byte)TargetEvolution);
+            w.Write((byte)Opponent);
+            w.Write((byte)Phase);
+            w.Write(PhaseElapsed);
+            w.Write(PhaseDuration);
+            w.Write(TotalElapsed);
+            w.Write(ResolvedAtElapsed);
+            w.Write(PromptResolved);
+            w.Write((byte)LastJudge);
+            w.Write(JudgeSeq);
+            w.Write(ClashTapSeq);
+            w.Write(ClashMeter);
+            w.Write(HitsLanded);
+            w.Write(PerfectCount);
+            w.Write(MissCount);
+            w.Write(ReturnPosition.X);
+            w.Write(ReturnPosition.Y);
+            w.Write(ReturnFacing.X);
+            w.Write(ReturnFacing.Y);
+            w.Write((byte)Outcome);
+        }
+
+        internal void Read(BinaryReader r)
+        {
+            bool active = r.ReadBoolean();
+            if (!active)
+            {
+                Reset();
+                return;
+            }
+            byte targetEvo = r.ReadByte();
+            byte opponent = r.ReadByte();
+            byte phase = r.ReadByte();
+            float phaseElapsed = r.ReadSingle();
+            float phaseDuration = r.ReadSingle();
+            float totalElapsed = r.ReadSingle();
+            float resolvedAt = r.ReadSingle();
+            bool promptResolved = r.ReadBoolean();
+            byte lastJudge = r.ReadByte();
+            int judgeSeq = r.ReadInt32();
+            int clashTapSeq = r.ReadInt32();
+            float clashMeter = r.ReadSingle();
+            int hits = r.ReadInt32();
+            int perfects = r.ReadInt32();
+            int misses = r.ReadInt32();
+            var retPos = new Vector2(r.ReadSingle(), r.ReadSingle());
+            var retFace = new Vector2(r.ReadSingle(), r.ReadSingle());
+            byte outcome = r.ReadByte();
+
+            if (targetEvo > (byte)TohnoEvolution.TrueTohno
+                || opponent > (byte)TohnoQteOpponent.EnemyBoth
+                || phase > (byte)TohnoQtePhase.OutroFail
+                || !float.IsFinite(phaseElapsed) || phaseElapsed < 0f || phaseElapsed > 60f
+                || !float.IsFinite(phaseDuration) || phaseDuration < 0f || phaseDuration > 60f
+                || !float.IsFinite(totalElapsed) || totalElapsed < 0f || totalElapsed > 120f
+                || !float.IsFinite(resolvedAt) || resolvedAt < -2f || resolvedAt > 60f
+                || lastJudge > (byte)QteJudge.WrongKey
+                || judgeSeq < 0 || clashTapSeq < 0
+                || !float.IsFinite(clashMeter) || clashMeter < 0f || clashMeter > 1f
+                || hits < 0 || hits > 32 || perfects < 0 || perfects > 32 || misses < 0 || misses > 32
+                || !Simulation.IsFinite(retPos) || !Simulation.IsFinite(retFace)
+                || outcome > (byte)QteTrialOutcome.Failure)
+                throw new InvalidDataException("Bad TohnoQteTrial state.");
+
+            Active = true;
+            TargetEvolution = (TohnoEvolution)targetEvo;
+            Opponent = (TohnoQteOpponent)opponent;
+            Phase = (TohnoQtePhase)phase;
+            PhaseElapsed = phaseElapsed;
+            PhaseDuration = phaseDuration;
+            TotalElapsed = totalElapsed;
+            ResolvedAtElapsed = resolvedAt;
+            PromptResolved = promptResolved;
+            LastJudge = (QteJudge)lastJudge;
+            JudgeSeq = judgeSeq;
+            ClashTapSeq = clashTapSeq;
+            ClashMeter = clashMeter;
+            HitsLanded = hits;
+            PerfectCount = perfects;
+            MissCount = misses;
+            ReturnPosition = retPos;
+            ReturnFacing = retFace;
+            Outcome = (QteTrialOutcome)outcome;
+        }
+    }
+}

@@ -320,7 +320,7 @@ namespace Fbt.View
                 IsCombo = ab.IsCombo,
                 IsPassive = ab.IsPassive,
                 CombatLevel = ab.EffectiveCombatLevel(unit),
-                HasCombatLevel = ab.HasCombatLevel,
+                HasCombatLevel = ab.HasCombatLevelFor(unit),
                 DamageKind = ab.DamageKind,
                 CastTime = ab.CastTimeFor(unit),
                 CastCountsUp = ab.CastCountsUp,

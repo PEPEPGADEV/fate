@@ -523,6 +523,23 @@ namespace Fbt.View
                 if (hudAlive) hud.ClearDashRoute();
             }
 
+            if (combatActive && !forMaster && TryFindActiveQteTrial(commandHero, out var qteTrial))
+            {
+                ClearAimAndHoverState();
+                ClearHoldChargeState();
+                ResetFirstPersonMoveState();
+                if (Application.isFocused)
+                {
+                    var expectedKey = qteTrial.TryGetQteTrialState(commandHero, out var qteState)
+                        ? qteState.ExpectedKey
+                        : QteKey.None;
+                    var qteKey = ReadPressedQteKey(settings, keyboard, mouse, expectedKey);
+                    if (qteKey != QteKey.None)
+                        QueueCommandOrder(Order.QteInput(qteKey));
+                }
+                return;
+            }
+
             if (combatActive && !forMaster && TryFindFirstPersonAim(commandHero, out var fpAim))
             {
                 ClearAimAndHoverState();
@@ -1143,6 +1160,47 @@ namespace Fbt.View
                     return true;
             }
             return false;
+        }
+
+        static bool TryFindActiveQteTrial(Unit unit, out IQteTrialAbility qte)
+        {
+            if (unit != null)
+            {
+                for (int i = 0; i < unit.Abilities.Count; i++)
+                {
+                    if (unit.Abilities[i] is IQteTrialAbility cand && cand.IsQteTrialActive(unit))
+                    {
+                        qte = cand;
+                        return true;
+                    }
+                }
+            }
+            qte = null;
+            return false;
+        }
+
+        static QteKey ReadPressedQteKey(GameSettings settings, Keyboard keyboard, Mouse mouse, QteKey expectedKey = QteKey.None)
+        {
+            if (expectedKey == QteKey.Space && keyboard != null && keyboard.spaceKey.wasPressedThisFrame)
+                return QteKey.Space;
+
+            if (settings != null)
+            {
+                if (settings.GetSlotBind(0).WasPressedThisFrame(keyboard, mouse)) return QteKey.Q;
+                if (settings.GetSlotBind(1).WasPressedThisFrame(keyboard, mouse)) return QteKey.W;
+                if (settings.GetSlotBind(2).WasPressedThisFrame(keyboard, mouse)) return QteKey.E;
+                if (settings.GetSlotBind(5).WasPressedThisFrame(keyboard, mouse)) return QteKey.R;
+            }
+
+            if (keyboard != null)
+            {
+                if (keyboard.spaceKey.wasPressedThisFrame) return QteKey.Space;
+                if (keyboard.qKey.wasPressedThisFrame) return QteKey.Q;
+                if (keyboard.wKey.wasPressedThisFrame) return QteKey.W;
+                if (keyboard.eKey.wasPressedThisFrame) return QteKey.E;
+                if (keyboard.rKey.wasPressedThisFrame) return QteKey.R;
+            }
+            return QteKey.None;
         }
 
         static bool TryFindFirstPersonAim(Unit unit, out IFirstPersonAimAbility fpAim)

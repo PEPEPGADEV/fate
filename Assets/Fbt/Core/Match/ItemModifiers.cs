@@ -299,4 +299,63 @@ namespace Fbt.Core
                 throw new InvalidDataException("Bad Squash flattened modifier.");
         }
     }
+
+    /// <summary>
+    /// 10-second toxic poison debuff applied by the Apostle of Hitogami ("Апостол Хитогами") rat explosion.
+    /// Deals periodic magical damage every <see cref="TickInterval"/> seconds; basic-dispellable.
+    /// </summary>
+    public sealed class HitogamiPoisonModifier : Modifier
+    {
+        public float TotalDuration { get; internal set; } = 10f;
+        public float DamagePerSecond { get; internal set; } = 65f;
+        public float TickInterval { get; internal set; } = 0.5f;
+        public float TickTimer { get; internal set; } = 0.5f;
+
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
+
+        public static HitogamiPoisonModifier Of(Unit unit)
+        {
+            if (unit != null)
+                for (int i = 0; i < unit.modifiers.Count; i++)
+                    if (unit.modifiers[i] is HitogamiPoisonModifier p) return p;
+            return null;
+        }
+
+        internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
+        {
+            float stepDt = Math.Min(dt, Math.Max(0f, Remaining));
+            Remaining -= dt;
+            if (sim.IsAuthority && unit.IsAlive && DamagePerSecond > 0f && TickInterval > 1e-4f)
+            {
+                TickTimer -= stepDt;
+                while (TickTimer <= 1e-4f && unit.IsAlive)
+                {
+                    TickTimer += TickInterval;
+                    sim.ApplyHitogamiPoisonTick(Caster, unit, DamagePerSecond * TickInterval);
+                }
+            }
+            return Remaining <= 1e-4f;
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(TotalDuration);
+            w.Write(DamagePerSecond);
+            w.Write(TickInterval);
+            w.Write(TickTimer);
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            TotalDuration = r.ReadSingle();
+            DamagePerSecond = r.ReadSingle();
+            TickInterval = r.ReadSingle();
+            TickTimer = r.ReadSingle();
+            if (!(TotalDuration > 0f && TotalDuration <= 60f) || !float.IsFinite(TotalDuration)
+                || !(DamagePerSecond >= 0f && DamagePerSecond <= 10000f) || !float.IsFinite(DamagePerSecond)
+                || !(TickInterval > 0.05f && TickInterval <= 10f) || !float.IsFinite(TickInterval)
+                || !(TickTimer >= -1f && TickTimer <= 10f) || !float.IsFinite(TickTimer))
+                throw new InvalidDataException("Bad Hitogami poison modifier.");
+        }
+    }
 }

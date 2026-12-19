@@ -47,6 +47,7 @@ namespace Fbt.Core
         DuelTomato = 41,
         DuelBigBob = 42,
         BigBob = 43,
+        HitogamiRat = 44,
     }
 
     public enum ItemCombineFailReason : byte
@@ -167,8 +168,9 @@ namespace Fbt.Core
         public const string CraftBeerKey = "item_craft_beer";
         public const string KaleidoscopeKey = "item_kaleidoscope";
         public const string SquashKey = "item_squash";
+        public const string HitogamiRatKey = "item_hitogami_rat";
 
-        public const ItemId MaxItemId = ItemId.BigBob;
+        public const ItemId MaxItemId = ItemId.HitogamiRat;
 
         public static bool IsDuelExclusiveItem(ItemId id) =>
             id == ItemId.DuelTagIn || id == ItemId.DuelSquashRain || id == ItemId.DuelSquashSquad
@@ -232,6 +234,7 @@ namespace Fbt.Core
             ItemId.BigBob,
             ItemId.CraftBeer,
             ItemId.Squash,
+            ItemId.HitogamiRat,
         };
 
         public static readonly ItemId[] ProjectionSpecialItems =
@@ -273,6 +276,9 @@ namespace Fbt.Core
         static float squashCooldown, squashLifetime, squashDetectionRadius, squashMaxJumpRange, squashDirectRadius, squashImpactRadius;
         static float squashDirectDamage, squashDamage, squashDirectStunDuration, squashStunDuration;
         static float squashLookDuration, squashPreLaunchDuration, squashRiseDuration, squashFallDuration, squashSlamHoldDuration;
+        static float hitogamiRatCooldown, hitogamiRatMoveSpeed, hitogamiRatChaseLifetime, hitogamiRatLatchRange;
+        static float hitogamiRatLeapDuration, hitogamiRatInflateDuration, hitogamiRatExplosionRadius, hitogamiRatExplosionDamage;
+        static float hitogamiRatPoisonDuration, hitogamiRatPoisonDps, hitogamiRatPoisonTickInterval;
 
         static float KvFloat(string key, string field, float fallback) =>
             HeroData.HasAbility(key) ? Kv1.Float(HeroData.Ability(key), field, fallback) : fallback;
@@ -397,6 +403,18 @@ namespace Fbt.Core
             squashFallDuration = AbilityVal(SquashKey, "fall_duration", 0.28f);
             squashSlamHoldDuration = AbilityVal(SquashKey, "slam_hold_duration", 0.38f);
 
+            hitogamiRatCooldown = AbilityVal(HitogamiRatKey, "custom_cooldown", 25f);
+            hitogamiRatMoveSpeed = AbilityVal(HitogamiRatKey, "move_speed", 620f);
+            hitogamiRatChaseLifetime = AbilityVal(HitogamiRatKey, "chase_lifetime", 4.5f);
+            hitogamiRatLatchRange = AbilityVal(HitogamiRatKey, "latch_range", 85f);
+            hitogamiRatLeapDuration = AbilityVal(HitogamiRatKey, "leap_duration", 0.28f);
+            hitogamiRatInflateDuration = AbilityVal(HitogamiRatKey, "inflate_duration", 3.37f);
+            hitogamiRatExplosionRadius = AbilityVal(HitogamiRatKey, "explosion_radius", 450f);
+            hitogamiRatExplosionDamage = AbilityVal(HitogamiRatKey, "explosion_damage", 450f);
+            hitogamiRatPoisonDuration = AbilityVal(HitogamiRatKey, "poison_duration", 10f);
+            hitogamiRatPoisonDps = AbilityVal(HitogamiRatKey, "poison_dps", 65f);
+            hitogamiRatPoisonTickInterval = Math.Max(0.1f, AbilityVal(HitogamiRatKey, "poison_tick_interval", 0.5f));
+
             Array.Clear(costs, 0, costs.Length);
             costs[(int)ItemId.PigBrick] = (int)KvFloat(PigBrickKey, "ItemCost", 1000f);
             costs[(int)ItemId.PigBrickPoint] = (int)KvFloat(PigBrickPointKey, "ItemCost", 600f);
@@ -407,6 +425,7 @@ namespace Fbt.Core
             costs[(int)ItemId.Bat] = (int)KvFloat(BatKey, "ItemCost", 5000f);
             costs[(int)ItemId.Kawarimi] = (int)KvFloat(KawarimiKey, "ItemCost", 5000f);
             costs[(int)ItemId.DoomShroom] = (int)KvFloat(DoomShroomKey, "ItemCost", 7500f);
+            costs[(int)ItemId.HitogamiRat] = (int)KvFloat(HitogamiRatKey, "ItemCost", 6000f);
             costs[(int)ItemId.Squash] = (int)KvFloat(SquashKey, "ItemCost", 5000f);
             costs[(int)ItemId.WardObserver] = (int)KvFloat(WardObserverKey, "ItemCost", 2500f);
             costs[(int)ItemId.WardSentry] = (int)KvFloat(WardSentryKey, "ItemCost", 750f);
@@ -443,6 +462,7 @@ namespace Fbt.Core
 
             Array.Clear(castRanges, 0, castRanges.Length);
             castRanges[(int)ItemId.PigBrick] = KvFloat(PigBrickKey, "AbilityCastRange", 585f);
+            castRanges[(int)ItemId.HitogamiRat] = KvFloat(HitogamiRatKey, "AbilityCastRange", 900f);
             castRanges[(int)ItemId.PigBrickPoint] = pigBrickPointDistance;
             castRanges[(int)ItemId.VanishStep] = vanishStepBlinkRange;
             castRanges[(int)ItemId.WardObserver] = KvFloat(WardObserverKey, "AbilityCastRange", 500f);
@@ -457,6 +477,7 @@ namespace Fbt.Core
 
             Array.Clear(combatLevels, 0, combatLevels.Length);
             combatLevels[(int)ItemId.PigBrick] = (int)KvFloat(PigBrickKey, "CombatLevel", 1f);
+            combatLevels[(int)ItemId.HitogamiRat] = (int)KvFloat(HitogamiRatKey, "CombatLevel", 2f);
             combatLevels[(int)ItemId.PigBrickPoint] = (int)KvFloat(PigBrickPointKey, "CombatLevel", 1f);
             combatLevels[(int)ItemId.GuardCharm] = (int)KvFloat(GuardCharmKey, "CombatLevel", 1f);
             combatLevels[(int)ItemId.FatePig] = (int)KvFloat(FatePigKey, "CombatLevel", 3f);
@@ -475,6 +496,7 @@ namespace Fbt.Core
             CacheItemFlags(ItemId.Bat, BatKey, defaultDroppable: true);
             CacheItemFlags(ItemId.Kawarimi, KawarimiKey, defaultDroppable: true);
             CacheItemFlags(ItemId.DoomShroom, DoomShroomKey, defaultDroppable: true);
+            CacheItemFlags(ItemId.HitogamiRat, HitogamiRatKey, defaultDroppable: true);
             CacheItemFlags(ItemId.Squash, SquashKey, defaultDroppable: true);
             CacheItemFlags(ItemId.WardObserver, WardObserverKey, defaultDroppable: true);
             CacheItemFlags(ItemId.WardSentry, WardSentryKey, defaultDroppable: true);
@@ -568,6 +590,7 @@ namespace Fbt.Core
             ItemId.MegaShadowGuard => ItemTargetKind.Point,
             ItemId.DuelTomato => ItemTargetKind.Point,
             ItemId.PigBrick => ItemTargetKind.UnitEnemy,
+            ItemId.HitogamiRat => ItemTargetKind.UnitEnemy,
             _ => ItemTargetKind.None,
         };
 
@@ -647,7 +670,7 @@ namespace Fbt.Core
         {
             ItemId.FatePig or ItemId.DanteClock or ItemId.BlackMarketGuard
                 or ItemId.BlinkDagger or ItemId.Contract or ItemId.Strashilka or ItemId.BigBob or ItemId.CraftBeer
-                or ItemId.Squash => true,
+                or ItemId.Squash or ItemId.HitogamiRat => true,
             _ => false,
         };
 
@@ -694,7 +717,7 @@ namespace Fbt.Core
 
         public static bool IsStackable(ItemId id) =>
             id == ItemId.WardObserver || id == ItemId.WardSentry || id == ItemId.DustOfAppearance || id == ItemId.TeterivBeer
-            || id == ItemId.PigBrick || id == ItemId.PigBrickPoint || id == ItemId.FatePig || id == ItemId.Squash
+            || id == ItemId.PigBrick || id == ItemId.PigBrickPoint || id == ItemId.FatePig || id == ItemId.Squash || id == ItemId.HitogamiRat
             || id == ItemId.MegaPigShroom || IsDuelExclusiveItem(id);
 
         public static ushort MaxStackCharges(ItemId id) => IsStackable(id) ? ushort.MaxValue : InitialCharges(id);
@@ -844,6 +867,17 @@ namespace Fbt.Core
         public static float SquashRiseDuration { get { EnsureCache(); return squashRiseDuration; } }
         public static float SquashFallDuration { get { EnsureCache(); return squashFallDuration; } }
         public static float SquashSlamHoldDuration { get { EnsureCache(); return squashSlamHoldDuration; } }
+        public static float HitogamiRatCooldown { get { EnsureCache(); return hitogamiRatCooldown; } }
+        public static float HitogamiRatMoveSpeed { get { EnsureCache(); return hitogamiRatMoveSpeed; } }
+        public static float HitogamiRatChaseLifetime { get { EnsureCache(); return hitogamiRatChaseLifetime; } }
+        public static float HitogamiRatLatchRange { get { EnsureCache(); return hitogamiRatLatchRange; } }
+        public static float HitogamiRatLeapDuration { get { EnsureCache(); return hitogamiRatLeapDuration; } }
+        public static float HitogamiRatInflateDuration { get { EnsureCache(); return hitogamiRatInflateDuration; } }
+        public static float HitogamiRatExplosionRadius { get { EnsureCache(); return hitogamiRatExplosionRadius; } }
+        public static float HitogamiRatExplosionDamage { get { EnsureCache(); return hitogamiRatExplosionDamage; } }
+        public static float HitogamiRatPoisonDuration { get { EnsureCache(); return hitogamiRatPoisonDuration; } }
+        public static float HitogamiRatPoisonDps { get { EnsureCache(); return hitogamiRatPoisonDps; } }
+        public static float HitogamiRatPoisonTickInterval { get { EnsureCache(); return hitogamiRatPoisonTickInterval; } }
 
         public static byte InitialCharges(ItemId id) => id switch
         {
@@ -859,6 +893,7 @@ namespace Fbt.Core
             ItemId.BigBob => 1,
             ItemId.TeterivBeer => 1,
             ItemId.DoomShroom => 1,
+            ItemId.HitogamiRat => 1,
             ItemId.Squash => 1,
             ItemId.CraftBeer => 1,
             ItemId.MegaPigShroom => 1,
@@ -890,6 +925,7 @@ namespace Fbt.Core
             ItemId.DustOfAppearance => DustCooldown,
             ItemId.TeterivBeer => TeterivBeerCooldown,
             ItemId.DoomShroom => DoomShroomCooldown,
+            ItemId.HitogamiRat => HitogamiRatCooldown,
             ItemId.Squash => SquashCooldown,
             ItemId.CraftBeer => CraftBeerCooldown,
             ItemId.MegaPigShroom => FatePigCooldown,

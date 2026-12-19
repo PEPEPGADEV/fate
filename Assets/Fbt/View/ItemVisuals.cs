@@ -12,6 +12,9 @@ namespace Fbt.View
         public const string KaleidoscopeArriveMdx = "file00005387.mdx";
         public const string SquashCrackMdx = "war3mapimported/fbt-dilie2.mdx";
         public const string SquashDustMdx = "war3mapimported/fuzzystomp.mdx";
+        public const string HitogamiRatMdx = "units/critters/rat/rat.mdx";
+        public const string HitogamiRatBlastMdx = "abilities/spells/other/acidbomb/bottleimpact.mdx";
+        public const string HitogamiRatPoisonMdx = "abilities/spells/undead/plaguecloud/plaguecloudcaster.mdx";
 
         public static readonly string[] Effects =
         {
@@ -36,6 +39,9 @@ namespace Fbt.View
             KaleidoscopeArriveMdx,
             SquashCrackMdx,
             SquashDustMdx,
+            HitogamiRatMdx,
+            HitogamiRatBlastMdx,
+            HitogamiRatPoisonMdx,
         };
 
         static readonly Dictionary<string, Texture2D> iconCache = new Dictionary<string, Texture2D>();
@@ -174,6 +180,7 @@ namespace Fbt.View
             ItemId.Bat => LoadIcon("Hud/item_bat"),
             ItemId.Kawarimi => LoadIcon("Hud/item_kawarimi"),
             ItemId.DoomShroom => LoadIcon("Hud/item_doom_shroom"),
+            ItemId.HitogamiRat => LoadIcon("Hud/item_hitogami_rat"),
             ItemId.Squash => LoadIcon("Hud/item_squash"),
             ItemId.WardObserver => LoadIcon("Hud/item_ward_observer"),
             ItemId.WardSentry => LoadIcon("Hud/item_ward_sentry"),
@@ -220,6 +227,7 @@ namespace Fbt.View
             ItemId.Bat => "Летучая мышь",
             ItemId.Kawarimi => "Каварими",
             ItemId.DoomShroom => "Взрывной гриб",
+            ItemId.HitogamiRat => "Апостол Хитогами",
             ItemId.Squash => "Кабачок",
             ItemId.WardObserver => "Observer Ward",
             ItemId.WardSentry => "Sentry Ward",
@@ -376,6 +384,17 @@ namespace Fbt.View
                         .Stat("Внешнее кольцо", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.DoomShroomOuterRadius, "0"))} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Damage(ItemCatalog.DoomShroomOuterDamage, null, isPure: false)} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.DoomShroomOuterStun, "0.#"))}")
                         .Note("Расходуется при срабатывании · срабатывает только из основного инвентаря · задевает и союзников.")
                         .ToString();
+                case ItemId.HitogamiRat:
+                {
+                    float totalPoison = ItemCatalog.HitogamiRatPoisonDps * ItemCatalog.HitogamiRatPoisonDuration;
+                    return DescriptionBlocks.Create()
+                        .Summary($"Выпускает крысу на выбранного врага. Добежав до цели, она запрыгивает ей на голову, раздувается в течение {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.HitogamiRatInflateDuration, "0.##"))} и взрывается по площади, нанося магический урон и заражая ядом всех врагов в радиусе взрыва.")
+                        .Stat("Взрыв по площади", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.HitogamiRatExplosionRadius, "0"))} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Damage(ItemCatalog.HitogamiRatExplosionDamage, null, isPure: false)}")
+                        .Stat("Заражение ядом", $"{DescriptionBlocks.Damage(ItemCatalog.HitogamiRatPoisonDps, null, isPure: false)}{DescriptionBlocks.Muted("/с в течение")} {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.HitogamiRatPoisonDuration, "0.#"))} {DescriptionBlocks.Muted($"(всего {DescriptionBlocks.Num(totalPoison, "0")} · всем задетым врагам)")}")
+                        .Stat("Дальность / погоня", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.CastRange(id), "0"))} {DescriptionBlocks.Muted("· скорость")} {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.HitogamiRatMoveSpeed, "0"))} {DescriptionBlocks.Muted("· до")} {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.HitogamiRatChaseLifetime, "0.#"))}")
+                        .Note("Не прерывает способности и не оглушает · яд снимается развеиванием · не даёт обзора · складывается в стопку.")
+                        .ToString();
+                }
                 case ItemId.Squash:
                 {
                     float airTime = ItemCatalog.SquashRiseDuration + ItemCatalog.SquashFallDuration;

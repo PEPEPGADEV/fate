@@ -100,6 +100,29 @@ namespace Fbt.Core
         float RefillCharges(Unit caster);
     }
 
+    /// <summary>Describes one sandbox/training state preset button exposed by a hero ability in the Полигон drawer.</summary>
+    public readonly struct SandboxPresetInfo
+    {
+        public readonly string Label;
+        public readonly string Tooltip;
+        public readonly bool IsActive;
+
+        public SandboxPresetInfo(string label, string tooltip, bool isActive = false)
+        {
+            Label = label;
+            Tooltip = tooltip;
+            IsActive = isActive;
+        }
+    }
+
+    /// <summary>Role interface for hero abilities exposing training/sandbox presets (stacks, forms, evolutions) in the Полигон drawer.</summary>
+    public interface ISandboxPresetAbility
+    {
+        string SandboxSectionTitle { get; }
+        int GetSandboxPresets(Unit caster, Span<SandboxPresetInfo> presets);
+        void ApplySandboxPreset(Simulation sim, Unit caster, int presetIndex);
+    }
+
     /// <summary>Role interface for hero-unique resource abilities partially or fully refilled by Black Market Beer.</summary>
     public interface IUniqueResourceRefillAbility
     {
@@ -514,5 +537,138 @@ namespace Fbt.Core
     internal interface IProjectilePortalRedirectAbility
     {
         bool TryRedirectAllyProjectile(Simulation sim, Unit owner, Projectile projectile, Vector2 fromPos, Vector2 toPos, out Vector2 exitPos);
+    }
+
+    /// <summary>Logical QTE input key routed via <see cref="OrderKind.QteInput"/>.</summary>
+    public enum QteKey : byte
+    {
+        None = 0,
+        Q = 1,
+        W = 2,
+        E = 3,
+        R = 4,
+        Space = 5,
+    }
+
+    /// <summary>Active QTE prompt type shown by the HUD overlay.</summary>
+    public enum QtePromptKind : byte
+    {
+        None = 0,
+        TimingRing = 1,
+        ClashMash = 2,
+    }
+
+    /// <summary>Result grade of the latest QTE prompt resolution.</summary>
+    public enum QteJudge : byte
+    {
+        None = 0,
+        Perfect = 1,
+        Good = 2,
+        Early = 3,
+        Miss = 4,
+        WrongKey = 5,
+    }
+
+    /// <summary>Final resolution outcome of an isolated QTE trial.</summary>
+    public enum QteTrialOutcome : byte
+    {
+        None = 0,
+        Victory = 1,
+        Failure = 2,
+    }
+
+    /// <summary>Hero-agnostic HUD snapshot of an active isolated QTE cinematic trial.</summary>
+    public readonly struct QteTrialHudState
+    {
+        public readonly bool IsActive;
+        public readonly byte BranchId;
+        public readonly byte OpponentId;
+        public readonly byte PhaseId;
+        public readonly float PhaseElapsed;
+        public readonly float PhaseDuration;
+        public readonly QtePromptKind PromptKind;
+        public readonly QteKey ExpectedKey;
+        public readonly float WindowProgress;
+        public readonly float SweetSpotCenter;
+        public readonly float PerfectHalfWidth;
+        public readonly float GoodHalfWidth;
+        public readonly bool PromptResolved;
+        public readonly QteJudge LastJudge;
+        public readonly int JudgeSeq;
+        public readonly int ClashTapSeq;
+        public readonly float ClashMeter;
+        public readonly int CompletedBeats;
+        public readonly int TotalBeats;
+        public readonly int PerfectCount;
+        public readonly int MissCount;
+        public readonly int MaxMisses;
+        public readonly float ScreenAnchorX;
+        public readonly float ScreenAnchorY;
+        public readonly QteTrialOutcome Outcome;
+        public readonly int FailStackPenalty;
+
+        public QteTrialHudState(
+            bool isActive,
+            byte branchId,
+            byte opponentId,
+            byte phaseId,
+            float phaseElapsed,
+            float phaseDuration,
+            QtePromptKind promptKind,
+            QteKey expectedKey,
+            float windowProgress,
+            float sweetSpotCenter,
+            float perfectHalfWidth,
+            float goodHalfWidth,
+            bool promptResolved,
+            QteJudge lastJudge,
+            int judgeSeq,
+            int clashTapSeq,
+            float clashMeter,
+            int completedBeats,
+            int totalBeats,
+            int perfectCount,
+            int missCount,
+            int maxMisses,
+            float screenAnchorX,
+            float screenAnchorY,
+            QteTrialOutcome outcome,
+            int failStackPenalty)
+        {
+            IsActive = isActive;
+            BranchId = branchId;
+            OpponentId = opponentId;
+            PhaseId = phaseId;
+            PhaseElapsed = phaseElapsed;
+            PhaseDuration = phaseDuration;
+            PromptKind = promptKind;
+            ExpectedKey = expectedKey;
+            WindowProgress = windowProgress;
+            SweetSpotCenter = sweetSpotCenter;
+            PerfectHalfWidth = perfectHalfWidth;
+            GoodHalfWidth = goodHalfWidth;
+            PromptResolved = promptResolved;
+            LastJudge = lastJudge;
+            JudgeSeq = judgeSeq;
+            ClashTapSeq = clashTapSeq;
+            ClashMeter = clashMeter;
+            CompletedBeats = completedBeats;
+            TotalBeats = totalBeats;
+            PerfectCount = perfectCount;
+            MissCount = missCount;
+            MaxMisses = maxMisses;
+            ScreenAnchorX = screenAnchorX;
+            ScreenAnchorY = screenAnchorY;
+            Outcome = outcome;
+            FailStackPenalty = failStackPenalty;
+        }
+    }
+
+    /// <summary>Role interface for abilities that pull the caster into an isolated QTE trial with custom input interception and HUD overlay.</summary>
+    public interface IQteTrialAbility
+    {
+        bool IsQteTrialActive(Unit caster);
+        bool TryGetQteTrialState(Unit caster, out QteTrialHudState state);
+        bool TryHandleQteInput(Simulation sim, Unit caster, QteKey key);
     }
 }

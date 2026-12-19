@@ -8,7 +8,7 @@ namespace Fbt.View
     {
         sealed partial class RicardoLoadoutView : IUnitLoadoutView
         {
-            public Transform LeftHand, RightHand, LeftFoot, RightFoot, Chest, Overhead;
+            public Transform LeftHand, RightHand, LeftFoot, RightFoot, Chest, Overhead, HeadBone;
             public bool BonesSearched;
 
             public VfxPlayer.Effect SoundtrackAuraFx;
@@ -23,6 +23,7 @@ namespace Fbt.View
             public VfxPlayer.Effect CouponsWindFx;
             public VfxPlayer.Effect ComboHoldVictimFx;
             public VfxPlayer.Effect QSwingFx;
+            public EyeLaserRig EyeLasers;
 
             public float QSwingRemaining;
             public Vector3 QSwingLocalOffset;
@@ -102,6 +103,7 @@ namespace Fbt.View
                         case "Right Foot Ref": RightFoot = t; break;
                         case "Chest Ref": Chest = t; break;
                         case "Overhead Ref": Overhead = t; break;
+                        case "G_Head_Attach": HeadBone = t; break;
                     }
                 }
             }
@@ -121,8 +123,14 @@ namespace Fbt.View
             {
                 QAnimHoldRemaining = 0f;
                 StopLoopEffects(destroy: true);
+                EyeLasers?.Destroy();
+                EyeLasers = null;
+                HeadBone = null;
                 CleanupRicardoAudio(e, this);
             }
+
+            public void OnLateUpdate(UnitViews owner, Entry e, int entryIndex) =>
+                owner.UpdateRicardoEyeLasers(e, entryIndex, e.CurrentUnit, this);
 
             public void OnPauseChanged(UnitViews owner, Entry e, bool paused) => PauseRicardoAudio(e, this, paused);
 
@@ -145,6 +153,8 @@ namespace Fbt.View
                 StopOne(ref ComboHoldVictimFx, destroy);
                 StopOne(ref QSwingFx, destroy);
                 QSwingRemaining = 0f;
+                if (destroy) EyeLasers?.Stop();
+                else EyeLasers?.SetVisible(false);
             }
 
             static void StopOne(ref VfxPlayer.Effect fx, bool destroy)
@@ -199,6 +209,28 @@ namespace Fbt.View
             foreach (var fx in ricardoFamilyGuardFx.Values)
                 fx?.Destroy();
             ricardoFamilyGuardFx.Clear();
+        }
+
+        void UpdateRicardoEyeLasers(Entry e, int entryIndex, Unit unit, RicardoLoadoutView rv)
+        {
+            var rd = RicardoD.Of(unit);
+            bool fullStacks = unit != null && unit.IsAlive && rd != null && rd.IsFullStacks;
+            if (!fullStacks && (rv.EyeLasers == null || !rv.EyeLasers.IsActive)) return;
+
+            bool aliveVisible = unit != null && unit.IsAlive && !e.HiddenByFog && !e.HiddenInSky && !e.MeshHidden
+                && e.Transform != null && e.Transform.gameObject.activeSelf;
+            if (aliveVisible) rv.EnsureBones(e.Transform);
+
+            var cam = Camera.main;
+            Quaternion camRot = cam != null ? cam.transform.rotation : Quaternion.identity;
+            var eyeAnchor = EyeLaserAnchor.FromHeadLocal(
+                rv.HeadBone,
+                headFwdLocal: Vector3.up,
+                headUpLocal: Vector3.back,
+                localEyeL: new Vector3(-0.036f, 0.132f, -0.062f),
+                localEyeR: new Vector3(0.036f, 0.132f, -0.062f));
+            SyncHeroEyeLasers(ref rv.EyeLasers, EyeLaserStyle.Purple, e, entryIndex, unit,
+                fullStacks, aliveVisible, in eyeAnchor, cam, camRot);
         }
 
         void PlayRicardoClip(Entry e, Unit unit, string clip, float rate, float holdSeconds,

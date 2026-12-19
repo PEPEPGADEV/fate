@@ -77,7 +77,7 @@ namespace Fbt.Core
         public float RawDamage(Unit caster) => (caster?.Agility ?? 0f) * DamageMultiplier;
 
         public float EffectiveDashSpeed(Unit caster) =>
-            Math.Clamp((caster?.CurrentMoveSpeed ?? 340f) * DashSpeedMsMult, DashMinSpeed, DashMaxSpeed);
+            Math.Clamp((caster?.CurrentMoveSpeed ?? 340f) * DashSpeedMsMult * TohnoShikiD.NanayaDashSpeedMultiplier(caster), DashMinSpeed, DashMaxSpeed);
 
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) =>
             target.Unit != null && sim.CanHitEnemy(caster, target.Unit, isDirect: true);

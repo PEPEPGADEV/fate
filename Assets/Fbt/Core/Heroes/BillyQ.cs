@@ -119,7 +119,9 @@ namespace Fbt.Core
         }
 
         public override int BaseCombatLevel => CombatLevel;
-        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
+        public override bool HasCombatLevelFor(Unit caster) => !BillyTalents.HasFirstPerson(caster) && CombatLevel > 0;
+        public override int EffectiveCombatLevel(Unit caster) =>
+            BillyTalents.HasFirstPerson(caster) ? 0 : Simulation.BoostCombatLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => Range;
         public override float RangeHintFor(Unit caster) => EffectiveRange(caster);

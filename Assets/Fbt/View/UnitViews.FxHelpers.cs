@@ -95,6 +95,51 @@ namespace Fbt.View
             }
         }
 
+        void SyncHeroEyeLasers(
+            ref EyeLaserRig rig,
+            EyeLaserStyle style,
+            Entry e,
+            int entryIndex,
+            Unit unit,
+            bool desiredOn,
+            bool aliveVisible,
+            in EyeLaserAnchor anchor,
+            Camera cam,
+            Quaternion camRot)
+        {
+            if (unit == null || !unit.IsAlive)
+            {
+                rig?.Stop();
+                return;
+            }
+            if (!desiredOn && (rig == null || !rig.IsActive)) return;
+
+            EnsureSharedLeiHengVfxAssets();
+            rig ??= new EyeLaserRig(style);
+            block ??= new MaterialPropertyBlock();
+            float clock = ResolveUnitClock(entryIndex);
+            float dt = wasWorldPaused ? 0f : frameDt * clock;
+            Vector3 fallbackFwd = GetLeiHengForward(e, unit);
+            bool justIgnited = rig.SyncSustained(
+                desiredOn,
+                e.Transform,
+                lhQuadMesh, lhSpriteAlphaMat, lhSpriteAddMat, lhRingAddMat,
+                in anchor,
+                fallbackFwd,
+                e.HeadHeight,
+                aliveVisible,
+                cam, camRot,
+                dt, clock,
+                block);
+            if (justIgnited && aliveVisible && e.Transform != null)
+            {
+                Vector3 facePos = anchor.HeadBone != null
+                    ? anchor.HeadBone.position + fallbackFwd * 0.25f
+                    : e.Transform.position + Vector3.up * (e.HeadHeight > 0.2f ? e.HeadHeight : 1.95f) + fallbackFwd * 0.25f;
+                SpawnLeiHengFlashLight(unit.Id, facePos, rig.FlashLightColor, 4.6f, 4.8f, 0.30f);
+            }
+        }
+
         internal static string ResolveIdleClip(Simulation world, Unit unit, Animation anim) =>
             ResolveIdleClip(world, unit, anim, null);
 

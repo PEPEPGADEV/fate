@@ -58,6 +58,7 @@ namespace Fbt.Core
         public const string StrashilkaMine = "strashilka_mine";
         public const string StrashilkaHunter = "strashilka_hunter";
         public const string Squash = "squash";
+        public const string HitogamiRat = "hitogami_rat";
 
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno };
         public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, TohnoShiki };
@@ -72,7 +73,7 @@ namespace Fbt.Core
             HeroKey(loadout) != null || IsMaster(loadout)
             || loadout == Proto || loadout == HeraclesSummon || loadout == HeroDecoy || loadout == BrunoStand
             || loadout == WardObserver || loadout == WardSentry
-            || loadout == StrashilkaMine || loadout == StrashilkaHunter || loadout == Squash;
+            || loadout == StrashilkaMine || loadout == StrashilkaHunter || loadout == Squash || loadout == HitogamiRat;
 
         public static string HeroKey(string loadout) => loadout switch
         {
@@ -253,9 +254,9 @@ namespace Fbt.Core
         static readonly int[] RicardoSlots = { 0, 1, 2, 3, 4, 5, 6, 7 };
         // Bruno Bucciarati: Q(6 = Zipper Arm, overridden by 3 ExitQ / 9 RideKick), W(7 = Zipper Glide, overridden by 4 ExitW / 8 Recast / 10 RideReverse), E(15 = Zipper Split / 16 = Unzip, overridden by 5 ExitE), D(13 = Stand Barrier), F(0 = Open Zipper), R(14 = Ari Rush), T(11 = Zipper Slam / 12 = Arrivederci at 3 stacks), G(2 = Passione Gang Beatdown); hidden Stand controller at 1.
         static readonly int[] BrunoSlots = { 6, 7, 15, 13, 0, 14, 11, 2 };
-        // Tohno Shiki (sandbox): Q(0), W(1), E(2), D(3 = stance swap), R(4 = 17·Split), G(9 = Mystic Eyes);
-        // hidden Nanaya stance skills at 5 (Q), 6 (W), 7 (E), 8 (R).
-        static readonly int[] TohnoShikiSlots = { 0, 1, 2, 3, -1, 4, -1, 9 };
+        // Tohno Shiki (sandbox): Q(0), W(1), E(2), D(3 = stance swap), F(5 = SatsujinkiF, hidden until 100 Tohno stacks), R(4 = 17·Split), G(10 = Mystic Eyes);
+        // hidden Nanaya stance skills at 6 (Q), 7 (W), 8 (E), 9 (R), 11 (G).
+        static readonly int[] TohnoShikiSlots = { 0, 1, 2, 3, 5, 4, -1, 10 };
         // Q W E D F [skip R] + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, 3, 4, -1, 5, 6 };
         // Q W E D F R(HeraclesCharge, unlocked by Master Upgrade) T(Provision) G(ManaRestore).
@@ -510,6 +511,7 @@ namespace Fbt.Core
                     var te = unit.AddAbility(TohnoShikiE.FromData());
                     var td = unit.AddAbility(TohnoShikiD.FromData());
                     var tr = unit.AddAbility(TohnoShikiR.FromData());
+                    var sf = unit.AddAbility(SatsujinkiF.FromData());
                     var nq = unit.AddAbility(NanayaQ.FromData());
                     var nw = unit.AddAbility(NanayaW.FromData());
                     var ne = unit.AddAbility(NanayaE.FromData());
@@ -592,6 +594,9 @@ namespace Fbt.Core
                     return;
                 case Squash:
                     unit.AddAbility(new SquashAbility());
+                    return;
+                case HitogamiRat:
+                    unit.AddAbility(new HitogamiRatAbility());
                     return;
                 default:
                     throw new ArgumentException($"Unknown loadout '{unit.Loadout}'.");

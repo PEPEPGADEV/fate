@@ -14,6 +14,7 @@ namespace Fbt.Core
         Interact,
         ReleaseCast,
         WeaponSwitch,
+        QteInput,
     }
 
     // One player command, as data: it can be sent over the network and replayed.
@@ -72,6 +73,8 @@ namespace Fbt.Core
         public static Order ReleaseCast(int abilityIndex, Vector2 point) => new Order(OrderKind.ReleaseCast, point, abilityIndex);
         /// <summary>Switches first-person weapon (mode: 0 = toggle, 1 = primary/revolver, 2 = secondary/knife).</summary>
         public static Order WeaponSwitch(int mode = 0) => new Order(OrderKind.WeaponSwitch, default, mode);
+        /// <summary>Delivers a discrete QTE trial keypress through the authoritative 60 Hz input stream.</summary>
+        public static Order QteInput(QteKey key) => new Order(OrderKind.QteInput, default, (int)key);
         public Order WithMaster(bool forMaster = true) =>
             Kind == OrderKind.None ? this : new Order(Kind, Point, AbilityIndex, TargetUnitId, Angle, forMaster, NoCancel, IsVector);
         public Order WithNoCancel(bool noCancel = true) =>
@@ -124,7 +127,8 @@ namespace Fbt.Core
                             || order.Kind == OrderKind.Interact
                             || order.Kind == OrderKind.UseItem
                             || order.Kind == OrderKind.ReleaseCast
-                            || order.Kind == OrderKind.WeaponSwitch))
+                            || order.Kind == OrderKind.WeaponSwitch
+                            || order.Kind == OrderKind.QteInput))
                         || (last.Kind == OrderKind.Interact && order.Kind == OrderKind.Interact))
                     {
                         if (last.RequestsJump && order.Kind == OrderKind.Move && (order.AbilityIndex == 1 || order.IsStandFacing))

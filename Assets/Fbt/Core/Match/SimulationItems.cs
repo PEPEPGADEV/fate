@@ -268,6 +268,9 @@ namespace Fbt.Core
                 case ItemId.PigBrick:
                     executed = ExecutePigBrick(unit, slot, targetUnitId, originOverride);
                     break;
+                case ItemId.HitogamiRat:
+                    executed = ExecuteHitogamiRat(unit, slot, targetUnitId, originOverride);
+                    break;
                 case ItemId.PigBrickPoint:
                     BreakInvisForItem(unit);
                     ExecutePigBrickPoint(unit, slot, point, originOverride, defaultForward);

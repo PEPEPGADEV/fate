@@ -102,6 +102,7 @@ virtual void GetDisplayedCooldown(Simulation sim, Unit caster, out float remaini
 internal virtual bool GrantsEnemyFogVisionActive(Unit caster)
 internal virtual bool GrantsFreePathingActive(Unit caster)
 internal virtual bool GrantsTrueSightInVision(Unit owner)
+virtual bool HasCombatLevelFor(Unit caster)
 virtual bool HasTargetMark(Unit owner, int targetId, out float remainingSeconds)
 virtual bool HidesHud(Unit caster)
 virtual bool HidesOtherSlots(Unit caster, int slotAbilityIndex)
@@ -306,6 +307,7 @@ const string DustOfAppearanceKey = "item_dust_of_appearance"
 const string FatePigKey = "item_fate_pig"
 const string GuardCharmKey = "item_guard_charm"
 const string HeiRelicKey = "item_hei_relic"
+const string HitogamiRatKey = "item_hitogami_rat"
 const string IkkiRelicKey = "item_ikki_relic"
 const float ItemTransferRange = 600f
 const string KaleidoscopeKey = "item_kaleidoscope"
@@ -316,7 +318,7 @@ const string KawarimiKey = "item_kawarimi"
 const string LeiHengRelicKey = "item_lei_heng_relic"
 const string LiShuwenRelicKey = "item_li_shuwen_relic"
 const int MainSlotCount = 6
-const ItemId MaxItemId = ItemId.BigBob
+const ItemId MaxItemId = ItemId.HitogamiRat
 const float MegaShadowGuardCooldown = 25f
 const float MegaShadowGuardDefenseDuration = 4f
 const float MegaStrashilkaSquashPopDuration = 0.3f
@@ -378,6 +380,17 @@ static float FatePigSpeed { get; }
 static float GuardCharmCooldown { get; }
 static float GuardCharmDuration { get; }
 static int GuardCharmLevel { get; }
+static float HitogamiRatChaseLifetime { get; }
+static float HitogamiRatCooldown { get; }
+static float HitogamiRatExplosionDamage { get; }
+static float HitogamiRatExplosionRadius { get; }
+static float HitogamiRatInflateDuration { get; }
+static float HitogamiRatLatchRange { get; }
+static float HitogamiRatLeapDuration { get; }
+static float HitogamiRatMoveSpeed { get; }
+static float HitogamiRatPoisonDps { get; }
+static float HitogamiRatPoisonDuration { get; }
+static float HitogamiRatPoisonTickInterval { get; }
 static float IkkiRelicBonusAgility { get; }
 static float IkkiRelicDuration { get; }
 static float KaleidoscopeCooldown { get; }
@@ -483,6 +496,7 @@ const string Hei = "hei"
 const string HeiHero = "npc_dota_hero_hei_template"
 const string HeraclesSummon = "heracles_summon"
 const string HeroDecoy = "hero_decoy"
+const string HitogamiRat = "hitogami_rat"
 const string Ikki = "ikki"
 const string IkkiHero = "npc_dota_hero_juggernaut_template"
 const string Ilyasviel = "ilyasviel"
@@ -755,6 +769,7 @@ static Order CastVector(int abilityIndex, Vector2 point, float angle)
 static Order Interact(Vector2 point)
 static Order Move(Vector2 point)
 static Order MoveFacing(Vector2 point, float yawRad, bool jump = false)
+static Order QteInput(QteKey key)
 static Order ReleaseCast(int abilityIndex, Vector2 point)
 static Order StandFacing(float yawRad, bool jump = false)
 static Order Stop()
@@ -966,6 +981,7 @@ bool Apply(Unit unit, Order order)
 float ApplyDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false, float preResistanceAmount = -1f, bool isDirect = true, bool breaksInvisibility = true)
 DefenseModifier ApplyDefense(Unit target, Unit caster, int level, float duration, float angle, ParryKind parry, Ability source = null, bool persistent = false, bool projectilesOnly = false, bool bypassedByUnitTarget = false)
 internal void ApplyHeavySlashSlow(Unit target, Unit caster, IkkiT ability)
+internal void ApplyHitogamiPoisonTick(Unit caster, Unit target, float rawDamage)
 void ApplyKnockback(Unit target, Unit caster, Vector2 direction, float distance, float duration, float height = 0f, bool isDirect = true, Ability source = null, bool passThroughTerrain = false, bool sweepEnemies = false)
 float ApplyMagicalDamage(Unit source, Unit target, float rawAmount, bool bypassInvulnerability = false, bool isDirect = true, bool breaksInvisibility = true)
 T ApplyModifier<T>(Unit target, Unit caster, float duration, bool isDirect = true, bool bypassInvulnerability = false)
@@ -1003,6 +1019,7 @@ void CompleteCast(Unit unit, bool notifyReaction = false)
 int ComputeGoldGain(Unit hero, int baseAmount)
 internal void DamageWardHit(Unit hero, Unit ward)
 void DestroyProjectile(Projectile p, bool silent = true, ProjectileEnd reason = ProjectileEnd.Manual)
+internal void DetonateHitogamiRat(Unit rat, Vector2 blastPos)
 internal void DetonateSquashImpact(Unit squash, Vector2 landPos)
 internal float DetonateTremorBurst(Unit burster, Unit target, bool allowFriendly, bool forceScorch, float maxStunDuration, out bool triggeredScorch)
 bool DiscardItem(Unit hero, int slot)
@@ -1787,6 +1804,9 @@ internal static void GetOverheadStacks(Unit unit, Unit viewer, out int tremorSta
 const string DoomShroomBoomMdx = "war3mapimported/az_wsy_misslie.mdx"
 const string DoomShroomMdx = "war3mapimported/doomshroom.mdx"
 static readonly string[] Effects
+const string HitogamiRatBlastMdx = "abilities/spells/other/acidbomb/bottleimpact.mdx"
+const string HitogamiRatMdx = "units/critters/rat/rat.mdx"
+const string HitogamiRatPoisonMdx = "abilities/spells/undead/plaguecloud/plaguecloudcaster.mdx"
 const string KaleidoscopeArriveMdx = "file00005387.mdx"
 const string KaleidoscopeDepartMdx = "file00005388.mdx"
 const string SquashCrackMdx = "war3mapimported/fbt-dilie2.mdx"

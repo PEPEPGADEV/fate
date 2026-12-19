@@ -254,11 +254,11 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0, f.CurrentStacks(lh));
             Assert.IsNull(LeiHengInnerStrengthModifier.Of(lh));
 
-            // Non-burn damage grants +1 stack (+7 STR, +20 MS; no OutgoingDamageMultiplier change)
+            // Non-burn damage grants +1 stack (+7 STR, +10 MS; no OutgoingDamageMultiplier change)
             sim.ApplyDamage(lh, enemy, 50f);
             Assert.AreEqual(1, f.EarnedStacks);
             Assert.AreEqual(1, LeiHengInnerStrengthModifier.Of(lh).Stacks);
-            Assert.AreEqual(baseMs + 20f, lh.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(baseMs + 10f, lh.CurrentMoveSpeed, 1e-3f);
             Assert.AreEqual(baseStr + 7f, lh.Strength, 1e-3f);
             Assert.AreEqual(baseAp + 3.5f, LeiHengD.AttackPower(lh), 1e-3f);
             Assert.AreEqual(1f, lh.OutgoingDamageMultiplier, 1e-4f);
@@ -268,11 +268,11 @@ namespace Fbt.Core.Tests
             StepSeconds(sim, 1.2f);
             Assert.AreEqual(1, f.EarnedStacks, "Burn DoT must not grant Inner Strength stacks.");
 
-            // Missing 40% HP adds +4 stacks (total 5 -> +35 STR, +100 MS)
+            // Missing 40% HP adds +4 stacks (total 5 -> +35 STR, +50 MS)
             lh.Health = lh.MaxHealth * 0.60f;
             sim.Step();
             Assert.AreEqual(5, LeiHengInnerStrengthModifier.Of(lh).Stacks);
-            Assert.AreEqual(baseMs + 100f, lh.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(baseMs + 50f, lh.CurrentMoveSpeed, 1e-3f);
             Assert.AreEqual(baseStr + 35f, lh.Strength, 1e-3f);
 
             // Healing back to full removes missing-HP stacks while preserving earned stacks
@@ -280,13 +280,13 @@ namespace Fbt.Core.Tests
             sim.Step();
             Assert.AreEqual(1, LeiHengInnerStrengthModifier.Of(lh).Stacks);
 
-            // Total stacks cap strictly at 15 (+105 STR, +300 MS)
+            // Total stacks cap strictly at 15 (+105 STR, +150 MS)
             for (int i = 0; i < 20; i++) sim.ApplyDamage(lh, enemy, 20f);
             lh.Health = lh.MaxHealth * 0.20f;
             sim.Step();
             Assert.AreEqual(15, LeiHengInnerStrengthModifier.Of(lh).Stacks);
-            Assert.AreEqual(300f, LeiHengInnerStrengthModifier.Of(lh).MoveSpeedBonus, 1e-3f);
-            Assert.AreEqual(Unit.DefaultMoveSpeedCap, lh.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(150f, LeiHengInnerStrengthModifier.Of(lh).MoveSpeedBonus, 1e-3f);
+            Assert.AreEqual(baseMs + 150f, lh.CurrentMoveSpeed, 1e-3f);
             Assert.AreEqual(baseStr + 105f, lh.Strength, 1e-3f);
             Assert.AreEqual(1f, lh.OutgoingDamageMultiplier, 1e-4f);
 
@@ -1291,7 +1291,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void White1_ReloadMastery_ReducesQwerCooldownsBy3sOnly()
+        public void White1_ReloadMastery_ReducesQwerCooldownsBy1sOnly()
         {
             var sim = new Simulation();
             var lh = SpawnLeiHeng(sim, 0, Vector2.Zero);
@@ -1317,11 +1317,11 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(lh, Order.Cast(IndexOf<LeiHengD>(lh), Vector2.Zero)));
             StepSeconds(sim, d.CastTime + 0.05f);
 
-            // ~1.15 s elapsed + 3.0 s Reload Mastery reduction on Q/W/E/R only
-            Assert.AreEqual(6f - (d.CastTime + 0.05f) - 3f, q.CooldownRemaining, 0.15f);
-            Assert.AreEqual(8f - (d.CastTime + 0.05f) - 3f, w.CooldownRemaining, 0.15f);
-            Assert.AreEqual(9f - (d.CastTime + 0.05f) - 3f, e.CooldownRemaining, 0.15f);
-            Assert.AreEqual(12f - (d.CastTime + 0.05f) - 3f, r.CooldownRemaining, 0.15f);
+            // ~1.15 s elapsed + 1.0 s Reload Mastery reduction on Q/W/E/R only
+            Assert.AreEqual(6f - (d.CastTime + 0.05f) - 1f, q.CooldownRemaining, 0.15f);
+            Assert.AreEqual(8f - (d.CastTime + 0.05f) - 1f, w.CooldownRemaining, 0.15f);
+            Assert.AreEqual(9f - (d.CastTime + 0.05f) - 1f, e.CooldownRemaining, 0.15f);
+            Assert.AreEqual(12f - (d.CastTime + 0.05f) - 1f, r.CooldownRemaining, 0.15f);
             Assert.AreEqual(10f - (d.CastTime + 0.05f), f.CooldownRemaining, 0.15f, "F must not get Reload Mastery CDR.");
             Assert.AreEqual(50f - (d.CastTime + 0.05f), g.CooldownRemaining, 0.15f, "G must not get Reload Mastery CDR.");
         }
@@ -2382,7 +2382,7 @@ namespace Fbt.Core.Tests
             StepSeconds(sim, 1.2f);
             Assert.AreEqual(6, d.Ammo);
             Assert.IsTrue(d.ReloadUsedThisRound, "Non-full reload must consume Red 1's once-per-round reload.");
-            Assert.Less(q.CooldownRemaining, 6.5f, "Actual refill must trigger Reload Mastery -3 s CDR.");
+            Assert.Less(q.CooldownRemaining, 8.2f, "Actual refill must trigger Reload Mastery -1 s CDR.");
         }
 
         [Test]

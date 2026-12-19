@@ -399,6 +399,7 @@ namespace Fbt.Core
 
         public virtual int BaseCombatLevel => 0;
         public virtual bool HasCombatLevel => BaseCombatLevel > 0;
+        public virtual bool HasCombatLevelFor(Unit caster) => HasCombatLevel;
         public virtual int EffectiveCombatLevel(Unit caster) => BaseCombatLevel;
         public virtual DamageKind DamageKind => DamageKind.None;
         public virtual DamageKind DamageKindFor(Unit caster) => DamageKind;

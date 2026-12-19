@@ -503,6 +503,15 @@ namespace Fbt.View
                             string plantClip = (ev.Id & 1u) == 0u ? "Items/Squash/plant" : "Items/Squash/plant2";
                             PlayPositionalSound(plantClip, plantPos, unit.TimeScale, unit.Id, volumeScale: 1.15f, minDist: 28f, maxDist: 110f);
                         }
+                        else if (itemId == ItemId.HitogamiRat)
+                        {
+                            var spawnPos = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
+                            SpawnTimedAoeRingFlash(
+                                unit.Id, spawnPos, 68f, 0.34f,
+                                new Color(0.32f, 0.92f, 0.24f, 0.54f),
+                                new Color(0.62f, 1.00f, 0.36f, 0.88f),
+                                dashed: false, endScale: 1.55f);
+                        }
                         else if (itemId == ItemId.MegaStrashilkaSquash)
                         {
                             var plantPos = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
@@ -667,6 +676,55 @@ namespace Fbt.View
                                 }
                                 PlayPositionalSound("Items/doom_shroom_boom", worldPos, unit.TimeScale, unit.Id, volumeScale: 1.15f, minDist: 35f, maxDist: 150f);
                                 FollowCamera.Shake(18f, 0.50f);
+                            }
+                            break;
+                        }
+                        case ItemId.HitogamiRat:
+                        {
+                            if (ev.SecondaryId == 1)
+                            {
+                                if (posVisible)
+                                {
+                                    if (e.VoiceAudio != null)
+                                    {
+                                        ConfigureAudioSource(e.VoiceAudio, spatial: true, minDist: 22f, maxDist: 95f);
+                                        ViewClock.ApplyBulletTimeAudio(e.Audio, e.VoiceAudio, e.AudioLowPass, unit.TimeScale);
+                                        PlayOneShotOn(e.VoiceAudio, "Items/HitogamiRat/im_about_to_blow");
+                                    }
+                                    else
+                                    {
+                                        PlayPositionalSound("Items/HitogamiRat/im_about_to_blow", worldPos, unit.TimeScale, unit.Id, volumeScale: 1.15f, minDist: 22f, maxDist: 95f);
+                                    }
+                                }
+                            }
+                            else if (ev.SecondaryId == 2)
+                            {
+                                if (e.VoiceAudio != null && e.VoiceAudio.isPlaying)
+                                    e.VoiceAudio.Stop();
+                                if (posVisible)
+                                {
+                                    var acid = SpawnTimed(ItemVisual.HitogamiRatBlastMdx, unit, -1, null, 2.2f, worldPos + Vector3.up * 0.9f, Quaternion.identity);
+                                    if (acid != null)
+                                    {
+                                        acid.SetUniformScale(2.35f);
+                                        if (acid.Mdx != null) acid.Mdx.Tint = new System.Numerics.Vector4(0.55f, 1.45f, 0.32f, 1f);
+                                        acid.Stop();
+                                    }
+                                    var splat = SpawnTimed("war3mapimported/bloodex2.mdx", unit, -1, null, 2.5f, worldPos + Vector3.up * 0.7f, Quaternion.identity);
+                                    if (splat != null)
+                                    {
+                                        splat.SetUniformScale(1.55f);
+                                        if (splat.Mdx != null) splat.Mdx.Tint = new System.Numerics.Vector4(0.32f, 1.35f, 0.25f, 1f);
+                                        splat.Stop();
+                                    }
+                                    SpawnTimedAoeRingFlash(
+                                        unit.Id, worldPos, ItemCatalog.HitogamiRatExplosionRadius, 0.50f,
+                                        new Color(0.30f, 0.95f, 0.22f, 0.65f),
+                                        new Color(0.68f, 1.00f, 0.34f, 0.95f),
+                                        dashed: false, endScale: 1.12f);
+                                    PlayPositionalSound("Items/doom_shroom_boom", worldPos, unit.TimeScale, unit.Id, volumeScale: 1.05f, minDist: 28f, maxDist: 120f);
+                                    FollowCamera.Shake(12f, 0.35f);
+                                }
                             }
                             break;
                         }

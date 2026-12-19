@@ -242,7 +242,7 @@ namespace Fbt.Core
     {
         public int Stacks { get; internal set; }
         public float StrengthPerStack { get; internal set; } = 7f;
-        public float MoveSpeedPerStack { get; internal set; } = 20f;
+        public float MoveSpeedPerStack { get; internal set; } = 10f;
         public float MagicResistancePerStack { get; internal set; }
         public bool IsExtremeStrength { get; internal set; }
 

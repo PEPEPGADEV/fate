@@ -522,7 +522,8 @@ namespace Fbt.View
             SetLabelText(tooltipTitle, look?.Title ?? "Способность");
             bool passive = ability.IsPassiveFor(fogged ? null : targetUnit);
             SetLabelText(tooltipKey, passive ? "ПАССИВ" : (foreign && !isCommandingInspected) ? "ОСМОТР" : keyText);
-            ApplyLvlBadge(fogged ? ability.BaseCombatLevel : ability.EffectiveCombatLevel(targetUnit), ability.HasCombatLevel);
+            ApplyLvlBadge(fogged ? ability.BaseCombatLevel : ability.EffectiveCombatLevel(targetUnit),
+                fogged ? ability.HasCombatLevel : ability.HasCombatLevelFor(targetUnit));
 
             var dmg = fogged ? ability.DamageKind : ability.DamageKindFor(targetUnit);
             SetLabelText(tooltipType, passive ? "Пассивная"

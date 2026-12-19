@@ -976,6 +976,32 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     `spell_two` on Nanaya skills, authentic WC3 MDX/audio (e_basicstrike_blue, shikindg/shikindg2, re1/re2/re211,
     Mystic Eye iris, shiki knive, `Assets/Art/Audio/Resources/Audio/TohnoShiki/`), and glasses-off
     `stand_alternate`/`walk_alternate` for Nanaya stance instead of a tinted body aura.
+- 2026-12-19 — Tohno Shiki isolated Mindscape QTE evolution trial (`OrderKind.QteInput`, `IQteTrialAbility`,
+  `TohnoQteTrial`, `TohnoShikiD`, `TohnoQteArenaView`, `TohnoQteDirectorView`, `QteTrialOverlay`):
+  - **Off-map Mindscape stage + hero-agnostic `IQteTrialAbility` pipeline**: instead of carving navmesh geometry or
+    pausing the match for other players, `TohnoShikiD` isolates only Tohno via `Ability.IsHiddenFromMapActive`,
+    `Ability.IsComboProtectedActive`, `Ability.IsComboAnchoredActive`, `Ability.BlocksActions`, `Ability.BlocksOrder`,
+    and `ICaptureZoneExcludedAbility` while `TohnoQteTrial` steps deterministically at 60 Hz (`OrderKind.QteInput`
+    flows over `InputPacket` alongside combat orders, and `QteTrialOverlay` / `PlayerInput` depend strictly on
+    `IQteTrialAbility` with zero hero references). For the owning player only, `TohnoQteDirectorView` stages a
+    dedicated 3D Mindscape (`TohnoQteArenaView` at off-map world coords with `UnitViews.QueueSideComboCamera`
+    black backdrop and hidden HUD), keeping all Fuyuki combatants uninterrupted.
+  - **Custom Mindscape URP shaders, atmosphere isolation & WC3 legacy-rig bind-pose reset**: Fuyuki's daytime
+    directional light, ambient reflection (`reflectionIntensity = 1`), and scene fog wash out standard `URP/Lit`
+    floors and distant Moon billboards. `TohnoQteArenaView` therefore uses three custom unlit URP shaders
+    (`QteMindscapeFloor.shader`, `QteMindscapeMoon.shader`, `QteMindscapeSilhouette.shader`) and temporarily dims
+    directional lights, ambient light, and fog while the Mindscape is active (restoring cleanly on exit/dispose).
+    In `TohnoQteDirectorView`, every actor snapshots bone rest transforms on spawn and restores them on hard
+    `Animation` clip cuts (plus `SkinnedMeshRenderer.forceMatrixRecalculationPerRender`) so unkeyed head/hand bones
+    on `toono_shiki2.fbx`, `qiye1.fbx`, and `tohno_saju.fbx` never lag or detach across beats.
+  - **Interrupt-safe deferred trigger & 3-route variable-beat architecture**: auto-evolution at 100 stacks defers
+    safely while Tohno is stunned, knocked back, combo-anchored, casting, dashing, or mid-skill (never escaping enemy
+    CC or combos); passing the opponent's timing-ring beats (`Q/W/E/R`, up to 7 exchanges) + final `Space` blade-clash
+    completes `TohnoEvolution` (`TohnoEvolution.PureNanaya` vs `TohnoQteOpponent.EnemyNanaya`,
+    `TohnoEvolution.TrueTohno` vs `TohnoQteOpponent.EnemyTohno`, and `TohnoEvolution.Satsujinki` 2v1 vs
+    `TohnoQteOpponent.EnemyBoth`), whereas failing returns Tohno unevolved to `TohnoQteTrial.ReturnPosition` with a
+    `qte_fail_stack_penalty` rollback (`25`). View staging decomposes cleanly into `TohnoQteActor`,
+    `TohnoQteDirectorView`, and per-route choreography classes (`TohnoQteNanayaChoreography` first).
 
 ## Networking
 

@@ -89,6 +89,7 @@ namespace Fbt.View
         DeathRecapPanel deathRecap;
         MatchPodiumOverlay podiumOverlay;
         FirstPersonAimOverlay firstPersonOverlay;
+        QteTrialOverlay qteTrialOverlay;
         UnitBars bars;
         PerfSpikeOverlay perfOverlay;
         MapSky mapSky;
@@ -369,6 +370,7 @@ namespace Fbt.View
             bars = new UnitBars(root.Q("unit-bars"), root.Q("combat-text"));
             perfOverlay = new PerfSpikeOverlay(root);
             firstPersonOverlay = new FirstPersonAimOverlay(root);
+            qteTrialOverlay = new QteTrialOverlay(root, settings);
 
             var topSettings = root.Q<Button>("settings-button");
             if (topSettings != null)
@@ -489,6 +491,8 @@ namespace Fbt.View
             pingController?.Dispose();
             pingController = null;
             podiumOverlay?.Dispose(HudChrome.MainCamera);
+            qteTrialOverlay?.Dispose();
+            qteTrialOverlay = null;
             menu?.DisposeStage(HudChrome.MainCamera);
             if (activeHud == this) activeHud = null;
             lastForcedNight = false;
@@ -861,6 +865,7 @@ namespace Fbt.View
                 }
             }
             else if (!settingsMenu.IsOpen && !EditingMenuText && !realMatchEnded && blackMarket?.IsOpen != true
+                && qteTrialOverlay?.IsActive != true
                 && net != null && net.CanPreview)
             {
                 var matchMenuBind = settings.GetActionBind(ActionBinding.MatchMenu);
@@ -1045,7 +1050,26 @@ namespace Fbt.View
             UpdateRoundHud(world, own);
             UpdateSpectatorColorBar(world, own, hideBar: LobbyBlocking || hideHudChrome);
             podiumOverlay?.UpdateUi(world, own, victoryShown, realMatchEnded);
+            qteTrialOverlay?.Update(world, own, suppress: LobbyBlocking || victoryShown);
+            if (qteTrialOverlay?.IsActive == true)
+            {
+                if (menu?.IsOpen == true) menu.Show(false);
+                if (blackMarket?.IsOpen == true) blackMarket.Close();
+                if (duelMerchant?.IsOpen == true) duelMerchant.Close();
+                if (eventEncyclopedia?.IsOpen == true) eventEncyclopedia.Close();
+                if (eventBriefing?.IsOpen == true && !eventBriefing.IsAuthoritativePause) eventBriefing.ClosePreview();
+                if (shiroProjection?.IsOpen == true) shiroProjection.Close();
+                if (contractPicker?.IsOpen == true) contractPicker.Close();
+                if (strictRules?.IsOpen == true) strictRules.Close();
+                if (masterRoute?.IsOpen == true) masterRoute.Close();
+                if (talentTree?.IsOpen == true) talentTree.Close();
+                if (scoreboard?.IsOpen == true) scoreboard.Close();
+                deathRecap?.Close();
+                hero?.ClosePopovers();
+                hero?.HideTooltip();
+            }
             bool suppressFpOverlay = LobbyBlocking || victoryShown || cinematicHideHud || SuppressCombatInput
+                || qteTrialOverlay?.IsActive == true
                 || (playerInput != null && (playerInput.CanCommandInspected || (playerInput.ControllingMaster && !settings.FirstPersonMaster)));
             int fpLockedTargetId = playerInput != null ? playerInput.FirstPersonLockedTargetId : -1;
             bool fpLockedInRange = playerInput != null && playerInput.FirstPersonLockedTargetInItemRange;

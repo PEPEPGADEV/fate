@@ -204,7 +204,7 @@
 			"prey_duration"						"10.0"
 			"inner_strength_max_stacks"			"15"
 			"inner_strength_str_per_stack"		"7"
-			"inner_strength_ms_per_stack"		"20"
+			"inner_strength_ms_per_stack"		"10"
 			"inner_strength_out_of_combat_time"	"10.0"
 		}
 	}

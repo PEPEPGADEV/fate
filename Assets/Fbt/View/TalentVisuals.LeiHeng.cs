@@ -81,7 +81,7 @@ namespace Fbt.View
                     .AbilityIcon("E", "Hud/lei_heng_e", "Blasting Shatterslash [爆碎斬]")
                     .AbilityIcon("R", "Hud/lei_heng_r", "Tanglecleaver [快刀亂麻]")
                     .Summary("Фактическое пополнение патронов перезарядкой (D) сокращает текущую перезарядку Q, W, E и R.")
-                    .Stat("Сокращение КД", $"{DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(LeiHengTalents.ReloadMasteryCooldownReduction, "0.#")}")} {DescriptionBlocks.Muted("(0 → −3\u00A0с · Q, W, E, R)")}")
+                    .Stat("Сокращение КД", $"{DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(LeiHengTalents.ReloadMasteryCooldownReduction, "0.#")}")} {DescriptionBlocks.Muted("(0 → −1\u00A0с · Q, W, E, R)")}")
                     .Note("Контратака D (Capo IIII) без фактического пополнения патронов эффект не запускает.")
                     .ToString(),
                 LeiHengTalents.BeastlyInstinct => DescriptionBlocks.Create()

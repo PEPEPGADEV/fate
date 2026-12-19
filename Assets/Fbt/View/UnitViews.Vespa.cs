@@ -61,10 +61,11 @@ namespace Fbt.View
             public bool HasLastImpaledPos;
             public int LastImpaledTargetId = -1, LastSlashSoundIdx = -1;
             public int SeenHarpoonProjId = -1, SeenHarpoonProjSenderId = -1;
-            public Transform KatanaBone, HarpoonBone, HandRBone, ScabbardBone;
+            public Transform KatanaBone, HarpoonBone, HandRBone, ScabbardBone, HeadBone, EyeLBone, EyeRBone;
             public bool WeaponBonesSearched;
             public MangRingRig MangRig;
             public ShinAuraRig ShinRig;
+            public EyeLaserRig EyeLasers;
             public VespaVoiceState Voice;
 
             public void MarkSeen(Simulation drawnWorld, Unit unit, Entry e, bool resetActive)
@@ -174,7 +175,8 @@ namespace Fbt.View
                     HwandoBladeRibbon.Emitting = false;
                     if (destroy) HwandoBladeRibbon.Clear();
                 }
-                if (destroy) { HideMangRig(this); HideShinRig(this); StopVespaVoice(this); HideComboGlint(this); HideVespaHarpoonHandRig(HarpoonPose); }
+                if (destroy) { EyeLasers?.Stop(); HideMangRig(this); HideShinRig(this); StopVespaVoice(this); HideComboGlint(this); HideVespaHarpoonHandRig(HarpoonPose); }
+                else { EyeLasers?.SetVisible(false); }
             }
 
             static void ReleaseFx(ref VfxPlayer.Effect fx, bool destroy)
@@ -216,10 +218,30 @@ namespace Fbt.View
                 HasLastImpaledPos = false; LastImpaledTargetId = -1;
                 SeenHarpoonProjId = -1; SeenHarpoonProjSenderId = -1;
                 CleanupMangRig(this); CleanupShinRig(this); CleanupVespaVoice(this); CleanupVespaCombo(this); CleanupVespaHarpoonPose(this);
+                EyeLasers?.Destroy(); EyeLasers = null;
                 if (HwandoBladeRibbon != null) { HwandoBladeRibbon.Destroy(); HwandoBladeRibbon = null; }
                 if (HwandoBladeBase != null) { Destroy(HwandoBladeBase.gameObject); HwandoBladeBase = null; }
                 if (HwandoBladeTip != null) { Destroy(HwandoBladeTip.gameObject); HwandoBladeTip = null; }
             }
+
+            public void OnLateUpdate(UnitViews owner, Entry e, int entryIndex) =>
+                owner.UpdateVespaEyeLasers(e, entryIndex, e.CurrentUnit, this);
+        }
+
+        void UpdateVespaEyeLasers(Entry e, int entryIndex, Unit unit, VespaLoadoutView vv)
+        {
+            bool shinActive = unit != null && unit.IsAlive && ShinModifier.Of(unit) != null;
+            if (!shinActive && (vv.EyeLasers == null || !vv.EyeLasers.IsActive)) return;
+
+            bool aliveVisible = unit != null && unit.IsAlive && !e.HiddenByFog && !e.HiddenInSky && !e.MeshHidden
+                && e.Transform != null && e.Transform.gameObject.activeSelf;
+            if (aliveVisible) ResolveVespaWeaponBones(e, vv);
+
+            var cam = Camera.main;
+            Quaternion camRot = cam != null ? cam.transform.rotation : Quaternion.identity;
+            var eyeAnchor = EyeLaserAnchor.FromEyeBones(vv.HeadBone, vv.EyeLBone, vv.EyeRBone, forwardOffset: 0.066f, upOffset: 0.005f);
+            SyncHeroEyeLasers(ref vv.EyeLasers, EyeLaserStyle.Gold, e, entryIndex, unit,
+                shinActive, aliveVisible, in eyeAnchor, cam, camRot);
         }
 
         static VespaLoadoutView EnsureVespa(Entry e)

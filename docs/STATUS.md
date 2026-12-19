@@ -1,6 +1,6 @@
 # Status
 
-Snapshot of the project; history is in git. Last update: 2026-12-19.
+Snapshot of the project; history is in git. Last update: 2026-12-20.
 
 ## Where we are
 
@@ -14,7 +14,7 @@ batch-optimized Fuyuki (`Assets/Scenes/Fuyuki.unity`, `FuyukiMapOptimizer`, `Fuy
 Rin `RinBoundedField`, Illya `HeraclesCharge`, Len `LenSleepOrb`/`LenSnowstorm`, Shirou stages 1–7 + 4 mega-items),
 Rounds & Economy (`RoundState` 5×3 capture zones + KOTH overtime/shrink, Grail 3 boons, Round 8/16 `DuelState` event,
 Relics, `Simulation.Rematch`, 13 Base Shop items incl. `ItemId.Kaleidoscope`, `ItemId.DustOfAppearance`,
-`ItemId.TeterivBeer` & `ItemId.DoomShroom`, `BlackMarketState` incl. `ItemId.Squash`, `ItemId.BlinkDagger`,
+`ItemId.TeterivBeer` & `ItemId.DoomShroom`, `BlackMarketState` incl. `ItemId.Squash`, `ItemId.HitogamiRat`, `ItemId.BlinkDagger`,
 `ItemId.Contract` & `ItemId.CraftBeer`), unified server-timeline 60 Hz netcode (`GameNet`, `ClientPrediction`,
 `RemoteInterpolation`, `ServerInputQueue`), lobby/draft + 3D stage & podium (`MatchMenu`, `LobbyStagePreview`,
 `MatchPodiumStage`), Codex & Patch Notes (`CodexPanel`, `PatchNotesPanel`, `PatchNotesPanel.Archive.cs`,
@@ -26,37 +26,27 @@ Relics, `Simulation.Rematch`, 13 Base Shop items incl. `ItemId.Kaleidoscope`, `I
 (`VmdlModelImporter`, `BillyFpsImporter`, `VfxPlayer`, `MdxInstance`, `VfxCatalogGenerator`, `UnitViews.Bisection.cs`),
 Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 
-## Last session (2026-12-19)
+## Last session (2026-12-20)
 
-- **Tohno Shiki Dual Stacks & Mystic Eyes Perf/Match-Vision (sandbox)** (`TohnoShikiD.cs`, `TohnoShikiCombo.cs`,
-  `tohno_shiki_abilities.kv.txt`, `Ability.cs`, `Simulation.cs`, `MysticEyes.shader`,
-  `HoverOutlineRenderFeature.MysticEyes.cs`, `FogOfWarView.cs`, `HeroPanel.Resources.cs`, `HudModifiers.cs`,
-  `AbilityVisuals.TohnoShiki.cs`, `TohnoShikiTests.cs`): match-persistent Tohno/Nanaya stacks (0–100, +25 non-burnable
-  Len floor, dual bars + buffs); match-persistent G vision debuff; replaced 63-cell Voronoi shader with 256×256 LUT +
-  dominant-axis masking & quantized FoW radius (`16 u`) to fix G FPS drop.
-- **Nanaya G4 (`NanayaCombo`, sandbox)** (`NanayaCombo.cs`, `TohnoShikiD.cs`, `TohnoShikiCombo.cs`, `Loadouts.cs`,
-  `tohno_shiki_abilities.kv.txt`, `UnitViews.cs`, `FollowCamera.cs`, `GameHud.Overlays.cs`, `TohnoShikiLoadoutView.cs`,
-  `NanayaG4ComboView.cs`, `NanayaG4ComboCam.cs`, `AbilityVisuals.TohnoShiki.cs`, `TohnoShikiTests.cs`):
-  1-to-1 23 s jo_fbt G4 (LVL 4, 13.1×AGI, 20 orbit ticks, 1137.5 u peak, +200 u reveal pos, 2 s stun),
-  `qiye1.fbx`, void dome, `QY-CusBGM6`, WC3 masks, orbit trails, MDX VFX & cam.
-- **Hei W 25-Damage Threshold & Ikki T No Early Release (`0.6.14`)** (`HeiTalents.cs`, `HeiW.Anchor.cs`,
-  `IkkiT.cs`, `AbilityVisuals.Hei.cs`, `AbilityVisuals.Ikki.cs`, `TalentVisuals.Ikki.cs`, `PatchNotesPanel.cs`,
-  `HeiDaggerHoverTests.cs`, `IkkiTalentTests.cs`): `HeiW` requires damage `>= 25` (`HeiTalents.WInterruptMinDamage`)
-  for `HeiGrappleState.StunFall`; `IkkiTalents.PhantomStrike` removes early T recast/hold-release.
-- **Master Shirou Routes (Fate / UBW / Heaven's Feel) — paused (`ShiroEvolution.RoutesEnabled = false`)**
-  (`shirou.vmdl`, `shiro.kv.txt`, `MasterShiro.cs`, `MasterShiroRoutes.cs`, `MasterShiroBarrage.cs`,
-  `UnitViews.Shiro.cs`, `UnitViews.ShiroFx.cs`, `ShiroTraceFx.shader`, `ShiroDarkFx.shader`,
-  `MasterShiroRouteTests.cs`): all FUC strike clips (`caliburn`, `nine_lives`, `azoth_strike`, `nl_chop`,
-  `nl_uppercut`, `nl_cleave`, `nl_slam`), shaders & route code kept in repo for future return; classic
-  Shirou active in-game (12 s orbit & no Contract projection from `0.6.14` preserved).
-- **Tohno Shiki `NanayaR`, Q/W, G Combo & Hand Winding Fix (sandbox)** (`tohno_shiki_abilities.kv.txt`,
-  `NanayaR.cs`, `TohnoShikiCombo.cs`, `TohnoShikiQ.cs`, `NanayaQ.cs`, `NanayaW.cs`, `MysticEyes.shader`,
-  `HoverOutlineRenderFeature.MysticEyes.cs`, `TohnoShikiLoadoutView.cs`, `AbilityVisuals.TohnoShiki.cs`,
-  `HeroModelPostprocessor.cs`, `HeroMeshSimplifier.cs`, `TohnoShikiTests.cs`): ported jo_fbt 30-stack
-  Nanaya R (46 u / 0.50x hold, symmetric zhanji-blue-shu/kuriyamaq), W/Q & Tohno Q parity; G combo
-  `TohnoShikiCombo` slices frontal LVL 1 projectiles (240 u / 150°, `ISpatialBarrierAbility`), permanently
-  decays vision (−25 u/s), renders Death Lines + slice VFX; fixed 803 inverted hand/collar triangles on
-  `toono_shiki2.fbx`/`qiye1.fbx` via `HeroMeshSimplifier.RepairMixedWinding`.
+- **New Item: Apostle of Hitogami (`ItemId.HitogamiRat`, «Апостол Хитогами»)** (`hitogami_rat.kv.txt`,
+  `HitogamiRat.cs`, `Items.cs`, `ItemModifiers.cs`, `BlackMarketState.cs`, `Loadouts.cs`, `Modifier.cs`,
+  `SimulationItems.cs`, `SimulationItems.Deployables.cs`, `GameNet.cs`, `UnitViews.Items.cs`,
+  `UnitViews.Events.cs`, `ItemVisuals.cs`, `HudModifiers.cs`, `CodexCatalog.cs`, `PatchNotesPanel.cs`,
+  `HitogamiRatTests.cs`):
+  6000 g Black Market Purple-tier exclusive targeted rat summon using WC3 Rat, AcidBomb & PlagueCloud MDX,
+  custom HUD icon, and `im_about_to_blow.mp3` (3.37 s); chases enemy, leaps onto head, inflates 3.37 s without
+  interrupting combos/casts, explodes in AoE (450 u, LVL 2, 450 mag dmg), and infects all hit enemies with 10 s
+  dispellable `HitogamiPoisonModifier` (65 mag DPS).
+- **Tohno Shiki QTE Mindscape & Stage 1 (sandbox)** (`TohnoQteTrial.cs`, `TohnoShikiD.cs`,
+  `TohnoShikiCombo.cs`, `SatsujinkiF.cs`, `TohnoQteArenaView.cs`, `TohnoQteDirectorView.cs`,
+  `TohnoShikiStage1View.cs`, `QteTrialOverlay.cs`, `TohnoShikiTests.cs`):
+  off-map Tsukihime Mindscape 3-route QTE arena (`TohnoQteOpponent.EnemyNanaya` / `TohnoQteOpponent.EnemyTohno` / `TohnoQteOpponent.EnemyBoth`),
+  Stance-Cancel (`TohnoResonanceModifier`), Mind States (`TohnoMindState`), auto-evolution, and `SatsujinkiF`.
+- **Shared Eye Lasers** (`EyeLaserRig.cs`, `UnitViews.LeiHengFx.cs`, `UnitViews.Ricardo.cs`, `UnitViews.Vespa.cs`):
+  shared Crimson/Purple/Gold `EyeLaserRig` for Lei Heng max `LeiHengF`, Ricardo 10 `RicardoD`, and Vespa `ShinModifier`.
+- **Billy Red 1 No-LVL Q & Lei Heng Nerfs (`0.6.15`)** (`BillyQ.cs`, `BillyTalents.cs`, `LeiHengTalents.cs`,
+  `LeiHengF.cs`, `PatchNotesPanel.cs`): `BillyQ` under `BillyTalents.FirstPerson` has no combat LVL;
+  `LeiHengTalents.ReloadMasteryCooldownReduction` `3` → `1` s; `LeiHengF.InnerStrengthMoveSpeedPerStack` `20` → `10`.
 
 ## Not committed
 

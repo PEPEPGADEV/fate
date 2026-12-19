@@ -19,15 +19,19 @@ namespace Fbt.Core
         public const int CueGlassesOn = 2;
         public const int CueSliceProjectile = 3;
 
+        public float SatsujinkiCastTime { get; private set; } = 0.26f;
         public float RecastCooldown { get; private set; } = 1.0f;
         public float StartVisionRadius { get; private set; } = Simulation.HeroVisionRange;
         public float VisionDecayPerSecond { get; private set; } = 25f;
+        public float SatsujinkiVisionDecayPerSecond { get; private set; } = 18f;
         public float MinVisionRadius { get; private set; } = 180f;
         public float OutgoingDamagePercent { get; private set; } = 30f;
         public float MoveSpeedPercent { get; private set; } = 12f;
         public float ProjectileSliceRange { get; private set; } = 240f;
         public float ProjectileSliceAngle { get; private set; } = 150f;
+        public float TohnoDomSliceAngleBonus { get; private set; } = 30f;
         public int ProjectileSliceMaxLevel { get; private set; } = 1;
+        public int TohnoDomSliceMaxLevel { get; private set; } = 2;
 
         /// <summary>Accumulated permanent vision cap for the entire match (persists across rounds; resets on fresh match / rematch / training reset).</summary>
         public float PermanentVisionRadius { get; private set; } = Simulation.HeroVisionRange;
@@ -46,21 +50,45 @@ namespace Fbt.Core
             return new TohnoShikiCombo
             {
                 CastTime = Math.Max(0.05f, Kv1.Float(values, "custom_cast_time", 0.72f)),
+                SatsujinkiCastTime = Math.Max(0.05f, Kv1.Float(values, "satsujinki_cast_time", 0.26f)),
                 Cooldown = Math.Max(1.0f, Kv1.Float(values, "custom_cooldown", 60.0f)),
                 RecastCooldown = Math.Max(0.1f, Kv1.Float(values, "recast_cooldown", 1.0f)),
                 StartVisionRadius = startVis,
                 VisionDecayPerSecond = Math.Max(1f, Kv1.Float(values, "vision_decay_per_second", 25f)),
+                SatsujinkiVisionDecayPerSecond = Math.Max(1f, Kv1.Float(values, "satsujinki_vision_decay_per_second", 18f)),
                 MinVisionRadius = minVis,
                 OutgoingDamagePercent = Math.Max(0f, Kv1.Float(values, "outgoing_damage_percent", 30f)),
                 MoveSpeedPercent = Math.Max(0f, Kv1.Float(values, "move_speed_percent", 12f)),
                 ProjectileSliceRange = Math.Max(60f, Kv1.Float(values, "projectile_slice_range", 240f)),
                 ProjectileSliceAngle = Math.Clamp(Kv1.Float(values, "projectile_slice_angle", 150f), 30f, 360f),
+                TohnoDomSliceAngleBonus = Math.Clamp(Kv1.Float(values, "tohno_dom_slice_angle_bonus", 30f), 0f, 180f),
                 ProjectileSliceMaxLevel = Math.Max(1, (int)MathF.Round(Kv1.Float(values, "projectile_slice_max_level", 1f))),
+                TohnoDomSliceMaxLevel = Math.Max(1, (int)MathF.Round(Kv1.Float(values, "tohno_dom_slice_max_level", 2f))),
                 PermanentVisionRadius = startVis,
             };
         }
 
         public override bool IsCombo => true;
+        public override float CastTimeFor(Unit caster) =>
+            TohnoShikiD.IsSatsujinki(caster) ? SatsujinkiCastTime : CastTime;
+        public float EffectiveVisionDecayPerSecond(Unit caster) =>
+            TohnoShikiD.IsSatsujinki(caster) ? SatsujinkiVisionDecayPerSecond : VisionDecayPerSecond;
+        public int EffectiveProjectileSliceMaxLevel(Unit caster)
+        {
+            var d = TohnoShikiD.Of(caster);
+            if (d != null && (d.Evolution == TohnoEvolution.Satsujinki
+                || (d.GetMindState(caster) == TohnoMindState.TohnoDominant && d.TohnoStacks >= 50)))
+                return Math.Max(ProjectileSliceMaxLevel, TohnoDomSliceMaxLevel);
+            return ProjectileSliceMaxLevel;
+        }
+        public float EffectiveProjectileSliceAngle(Unit caster)
+        {
+            var d = TohnoShikiD.Of(caster);
+            bool boosted = d != null && (d.Evolution == TohnoEvolution.Satsujinki
+                || d.GetMindState(caster) == TohnoMindState.TohnoDominant);
+            return Math.Clamp(ProjectileSliceAngle + (boosted ? TohnoDomSliceAngleBonus : 0f), 30f, 360f);
+        }
+        protected internal override bool CanCast(Simulation sim, Unit caster) => !TohnoShikiD.IsPureNanaya(caster);
         public override Ability AltSlotAbility(Simulation sim, Unit caster) => NanayaCombo.Of(caster);
         public override bool IsToggleOn(Unit caster) => IsActive(caster);
         internal override bool IsComboAnchoredActive(Unit caster) => caster != null && caster.IsAlive && caster.Casting == this;
@@ -134,7 +162,7 @@ namespace Fbt.Core
             {
                 mod.Active = true;
                 mod.StartVisionRadius = StartVisionRadius;
-                mod.VisionDecayPerSecond = VisionDecayPerSecond;
+                mod.VisionDecayPerSecond = EffectiveVisionDecayPerSecond(caster);
                 mod.MinVisionRadius = MinVisionRadius;
                 mod.CurrentVisionRadius = startCur;
                 mod.OutgoingDamagePct = OutgoingDamagePercent;
@@ -144,7 +172,7 @@ namespace Fbt.Core
             EmitCue(sim, caster, CueGlassesOff);
         }
 
-        internal void PutGlassesOn(Simulation sim, Unit caster, bool startCooldown)
+        internal void PutGlassesOn(Simulation sim, Unit caster, bool startCooldown, bool triggerAnemia = true)
         {
             if (caster == null) return;
             var mod = TohnoMysticEyesModifier.Of(caster);
@@ -158,7 +186,7 @@ namespace Fbt.Core
                     caster.modifiers.Remove(mod);
             }
             if (TohnoShikiD.Of(caster) is TohnoShikiD stance)
-                stance.MysticEyesStackTimer = 0f;
+                stance.OnMysticEyesEnded(sim, caster, triggerAnemia && wasActive);
             if (startCooldown)
                 ApplyCompleteCooldown(sim, caster);
             if (wasActive && sim != null)
@@ -198,7 +226,9 @@ namespace Fbt.Core
             if (owner.IsStunned || owner.HasModifierActionBlocker || owner.IsHiddenFromMap || owner.IsHiddenByItem) return;
 
             var facingDir = owner.Facing.LengthSquared() > 1e-6f ? Vector2.Normalize(owner.Facing) : Vector2.UnitX;
-            float halfRad = ProjectileSliceAngle * 0.5f * (MathF.PI / 180f);
+            float sliceAngle = EffectiveProjectileSliceAngle(owner);
+            int maxSliceLevel = EffectiveProjectileSliceMaxLevel(owner);
+            float halfRad = sliceAngle * 0.5f * (MathF.PI / 180f);
             float cosHalf = MathF.Cos(halfRad);
             int selfIdx = owner.abilities.IndexOf(this);
 
@@ -218,7 +248,7 @@ namespace Fbt.Core
                 var attacker = sim.EffectiveProjectileAttacker(p, source);
                 int effProjLvl = Simulation.BoostLevelAgainst(attacker, owner, p.Params.Level, 0,
                     minLevel: 1, isItem: p.SourceItem != ItemId.None);
-                if (effProjLvl > ProjectileSliceMaxLevel) continue;
+                if (effProjLvl > maxSliceLevel) continue;
 
                 // Evaluate the tick travel segment [p.From, p.Position] so fast LVL 1 projectiles never tunnel past.
                 Vector2 seg = p.Position - p.From;
@@ -266,14 +296,14 @@ namespace Fbt.Core
         {
             if (caster == null) return;
             if (caster.Casting == this) sim.CancelCast(caster, startCooldown: false);
-            PutGlassesOn(sim, caster, startCooldown: false);
+            PutGlassesOn(sim, caster, startCooldown: false, triggerAnemia: false);
         }
 
         internal override void OnRoundReset(Simulation sim, Unit caster)
         {
             if (caster == null) return;
             if (caster.Casting == this) sim.CancelCast(caster, startCooldown: false);
-            PutGlassesOn(sim, caster, startCooldown: false);
+            PutGlassesOn(sim, caster, startCooldown: false, triggerAnemia: false);
         }
 
         internal override void OnOwnerKilled(Simulation sim, Unit caster)

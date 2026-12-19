@@ -8,7 +8,7 @@ namespace Fbt.Core
     public static class LeiHengTalents
     {
         // White talents (0..7, unrestricted)
-        /// <summary>Reload Mastery: Reloading (D) reduces Q, W, E, R cooldowns by 3 s.</summary>
+        /// <summary>Reload Mastery: Reloading (D) reduces Q, W, E, R cooldowns by 1 s.</summary>
         public const int ReloadMastery = 0;
         /// <summary>Beastly Instinct: +10% damage against targets whose current HP is greater than Lei Heng's.</summary>
         public const int BeastlyInstinct = 1;
@@ -78,7 +78,7 @@ namespace Fbt.Core
         public const float PreyMasterTrapDuration = 3f;
 
         // White tuning
-        public const float ReloadMasteryCooldownReduction = 3f;
+        public const float ReloadMasteryCooldownReduction = 1f;
         public const float BeastlyInstinctDamageBonusPct = 10f;
         public const float LetsDanceDashSpeedBonusPct = 20f;
         public const float TheThumbShopDiscountPct = 20f;

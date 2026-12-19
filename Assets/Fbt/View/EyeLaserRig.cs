@@ -3,17 +3,90 @@ using UnityEngine.Rendering;
 
 namespace Fbt.View
 {
+    internal enum EyeLaserStyle : byte
+    {
+        Crimson = 0,
+        Purple = 1,
+        Gold = 2,
+    }
+
+    internal readonly struct EyeLaserAnchor
+    {
+        public readonly Transform HeadBone;
+        public readonly Transform EyeL;
+        public readonly Transform EyeR;
+        public readonly Vector3 HeadFwdLocal;
+        public readonly Vector3 HeadUpLocal;
+        public readonly Vector3 LocalEyeL;
+        public readonly Vector3 LocalEyeR;
+        public readonly float EyeBoneFwdOffset;
+        public readonly float EyeBoneUpOffset;
+        public readonly bool UseHeadLocalEyes;
+
+        EyeLaserAnchor(
+            Transform headBone,
+            Transform eyeL,
+            Transform eyeR,
+            Vector3 headFwdLocal,
+            Vector3 headUpLocal,
+            Vector3 localEyeL,
+            Vector3 localEyeR,
+            float eyeBoneFwdOffset,
+            float eyeBoneUpOffset,
+            bool useHeadLocalEyes)
+        {
+            HeadBone = headBone;
+            EyeL = eyeL;
+            EyeR = eyeR;
+            HeadFwdLocal = headFwdLocal;
+            HeadUpLocal = headUpLocal;
+            LocalEyeL = localEyeL;
+            LocalEyeR = localEyeR;
+            EyeBoneFwdOffset = eyeBoneFwdOffset;
+            EyeBoneUpOffset = eyeBoneUpOffset;
+            UseHeadLocalEyes = useHeadLocalEyes;
+        }
+
+        public static EyeLaserAnchor FromEyeBones(
+            Transform headBone,
+            Transform eyeL,
+            Transform eyeR,
+            float forwardOffset,
+            float upOffset) =>
+            new EyeLaserAnchor(
+                headBone, eyeL, eyeR,
+                Vector3.forward, Vector3.up,
+                Vector3.zero, Vector3.zero,
+                forwardOffset, upOffset,
+                useHeadLocalEyes: false);
+
+        public static EyeLaserAnchor FromHeadLocal(
+            Transform headBone,
+            Vector3 headFwdLocal,
+            Vector3 headUpLocal,
+            Vector3 localEyeL,
+            Vector3 localEyeR) =>
+            new EyeLaserAnchor(
+                headBone, null, null,
+                headFwdLocal, headUpLocal,
+                localEyeL, localEyeR,
+                0f, 0f,
+                useHeadLocalEyes: true);
+    }
+
     /// <summary>
-    /// Purely visual twin crimson eye-laser rig triggered when Lei Heng procs his D (Capo IIII) counter.
-    /// Renders collimated 3-layer optical laser beams (opaque crimson outer aura, scarlet plasma shaft,
-    /// blinding white-hot inner filament), traveling optical shockwave rings, blazing eye flares,
-    /// tight crimson energy arcs, and a live ground-carving burn point (impact flash, molten scorch trench,
-    /// splashing sparks, heat smoke, and dynamic crimson point light) anchored to Eye_L / Eye_R in LateUpdate.
+    /// Purely visual twin optical eye-laser rig supporting per-hero color palettes (Crimson, Purple, Gold)
+    /// and both sustained state-driven playback and fixed-duration bursts.
+    /// Renders collimated 3-layer optical laser beams (opaque outer aura, plasma shaft, blinding white-hot
+    /// inner filament), traveling optical shockwave rings, blazing eye flares, tight crackling energy arcs,
+    /// and a live ground-carving burn point (impact flash, molten scorch trench, splashing sparks, heat smoke,
+    /// and dynamic point light) anchored to head/eye bones in LateUpdate.
     /// </summary>
-    internal sealed class LeiHengEyeLaserRig
+    internal sealed class EyeLaserRig
     {
         public const float DefaultDuration = 3.0f;
 
+        const int StyleCount = 3;
         const float BeamFallbackLength = 13.5f;
         const float TargetPitchY = -0.265f;
         const float MinPitchY = -0.34f;
@@ -56,43 +129,172 @@ namespace Fbt.View
         static readonly int RingParamsId = Shader.PropertyToID("_RingParams");
         static readonly int UseLumaAlphaId = Shader.PropertyToID("_UseLumaAlpha");
 
-        // Optical laser palette: opaque pure blood-red aura + scarlet wall + blinding white-hot center needle.
-        static readonly Color BackCoreColor = new Color(1.60f, 0.006f, 0.008f, 1f);
-        static readonly Color BackOuterColor = new Color(0.72f, 0.00f, 0.005f, 1f);
-        static readonly Color MidCoreColor = new Color(3.80f, 0.10f, 0.06f, 1f);
-        static readonly Color MidOuterColor = new Color(2.80f, 0.00f, 0.005f, 1f);
-        static readonly Color NeedleCoreColor = new Color(8.50f, 6.40f, 5.90f, 1f);
-        static readonly Color NeedleOuterColor = new Color(4.20f, 0.06f, 0.04f, 1f);
+        sealed class Palette
+        {
+            public Color BackCore, BackOuter;
+            public Color MidCore, MidOuter;
+            public Color NeedleCore, NeedleOuter;
+            public Color FlareCore, FlareOuter;
+            public Color StreakCore, StreakOuter;
+            public Color BoltCore, BoltOuter;
+            public Color RingCore, RingMid, RingOuter;
+            public Color ImpactScorchCore, ImpactScorchOuter;
+            public Color ImpactHotCore, ImpactHotOuter;
+            public Color ImpactLight, FlashLight;
+            public Color ScorchMatCore, ScorchMatOuter;
+            public Color SparkMatCore, SparkMatOuter;
+            public Color SmokeMatCore, SmokeMatOuter;
+            public Color ScorchGrad0, ScorchGrad1, ScorchGrad2, ScorchGrad3;
+            public Color SparkGrad0, SparkGrad1, SparkGrad2;
+            public Color SmokeGrad0, SmokeGrad1, SmokeGrad2;
+        }
 
-        static readonly Color FlareCoreColor = new Color(5.20f, 2.20f, 2.00f, 1f);
-        static readonly Color FlareOuterColor = new Color(1.50f, 0.00f, 0.01f, 1f);
-        static readonly Color StreakCoreColor = new Color(5.40f, 1.40f, 1.15f, 1f);
-        static readonly Color StreakOuterColor = new Color(4.00f, 0.00f, 0.015f, 1f);
-        static readonly Color BoltCoreColor = new Color(5.00f, 1.10f, 0.95f, 1f);
-        static readonly Color BoltOuterColor = new Color(1.60f, 0.00f, 0.01f, 1f);
+        static readonly Palette[] Palettes =
+        {
+            // 0: Crimson (Lei Heng)
+            new Palette
+            {
+                BackCore = new Color(1.60f, 0.006f, 0.008f, 1f),
+                BackOuter = new Color(0.72f, 0.00f, 0.005f, 1f),
+                MidCore = new Color(3.80f, 0.10f, 0.06f, 1f),
+                MidOuter = new Color(2.80f, 0.00f, 0.005f, 1f),
+                NeedleCore = new Color(8.50f, 6.40f, 5.90f, 1f),
+                NeedleOuter = new Color(4.20f, 0.06f, 0.04f, 1f),
+                FlareCore = new Color(5.20f, 2.20f, 2.00f, 1f),
+                FlareOuter = new Color(1.50f, 0.00f, 0.01f, 1f),
+                StreakCore = new Color(5.40f, 1.40f, 1.15f, 1f),
+                StreakOuter = new Color(4.00f, 0.00f, 0.015f, 1f),
+                BoltCore = new Color(5.00f, 1.10f, 0.95f, 1f),
+                BoltOuter = new Color(1.60f, 0.00f, 0.01f, 1f),
+                RingCore = new Color(3.90f, 0.32f, 0.20f, 1f),
+                RingMid = new Color(3.20f, 0.02f, 0.02f, 1f),
+                RingOuter = new Color(1.60f, 0.00f, 0.01f, 1f),
+                ImpactScorchCore = new Color(3.60f, 0.42f, 0.08f, 1f),
+                ImpactScorchOuter = new Color(0.28f, 0.005f, 0.008f, 1f),
+                ImpactHotCore = new Color(8.20f, 5.40f, 4.20f, 1f),
+                ImpactHotOuter = new Color(4.40f, 0.05f, 0.03f, 1f),
+                ImpactLight = new Color(1.00f, 0.10f, 0.04f),
+                FlashLight = new Color(1.00f, 0.08f, 0.06f),
+                ScorchMatCore = new Color(2.80f, 0.62f, 0.14f, 1f),
+                ScorchMatOuter = new Color(0.24f, 0.01f, 0.01f, 1f),
+                SparkMatCore = new Color(5.20f, 2.20f, 1.00f, 1f),
+                SparkMatOuter = new Color(3.40f, 0.08f, 0.02f, 1f),
+                SmokeMatCore = new Color(0.55f, 0.14f, 0.10f, 1f),
+                SmokeMatOuter = new Color(0.16f, 0.06f, 0.06f, 1f),
+                ScorchGrad0 = new Color(1.00f, 0.78f, 0.42f),
+                ScorchGrad1 = new Color(1.00f, 0.22f, 0.06f),
+                ScorchGrad2 = new Color(0.62f, 0.04f, 0.02f),
+                ScorchGrad3 = new Color(0.14f, 0.02f, 0.02f),
+                SparkGrad0 = new Color(1.00f, 0.92f, 0.72f),
+                SparkGrad1 = new Color(1.00f, 0.24f, 0.06f),
+                SparkGrad2 = new Color(0.80f, 0.04f, 0.02f),
+                SmokeGrad0 = new Color(0.95f, 0.35f, 0.20f),
+                SmokeGrad1 = new Color(0.32f, 0.18f, 0.18f),
+                SmokeGrad2 = new Color(0.18f, 0.14f, 0.15f),
+            },
+            // 1: Purple (Ricardo)
+            new Palette
+            {
+                BackCore = new Color(0.92f, 0.04f, 1.75f, 1f),
+                BackOuter = new Color(0.36f, 0.006f, 0.82f, 1f),
+                MidCore = new Color(2.35f, 0.22f, 4.20f, 1f),
+                MidOuter = new Color(1.45f, 0.02f, 3.10f, 1f),
+                NeedleCore = new Color(7.60f, 6.20f, 8.80f, 1f),
+                NeedleOuter = new Color(2.60f, 0.14f, 4.40f, 1f),
+                FlareCore = new Color(4.10f, 2.15f, 5.40f, 1f),
+                FlareOuter = new Color(0.95f, 0.02f, 1.75f, 1f),
+                StreakCore = new Color(3.80f, 1.35f, 5.60f, 1f),
+                StreakOuter = new Color(2.20f, 0.04f, 4.20f, 1f),
+                BoltCore = new Color(3.60f, 1.25f, 5.20f, 1f),
+                BoltOuter = new Color(1.05f, 0.02f, 1.85f, 1f),
+                RingCore = new Color(2.90f, 0.55f, 4.20f, 1f),
+                RingMid = new Color(1.85f, 0.08f, 3.40f, 1f),
+                RingOuter = new Color(0.95f, 0.01f, 1.75f, 1f),
+                ImpactScorchCore = new Color(2.50f, 0.36f, 3.80f, 1f),
+                ImpactScorchOuter = new Color(0.16f, 0.008f, 0.30f, 1f),
+                ImpactHotCore = new Color(7.20f, 5.20f, 8.40f, 1f),
+                ImpactHotOuter = new Color(2.60f, 0.12f, 4.50f, 1f),
+                ImpactLight = new Color(0.64f, 0.14f, 1.00f),
+                FlashLight = new Color(0.68f, 0.16f, 1.00f),
+                ScorchMatCore = new Color(2.00f, 0.45f, 3.10f, 1f),
+                ScorchMatOuter = new Color(0.16f, 0.01f, 0.28f, 1f),
+                SparkMatCore = new Color(4.40f, 2.30f, 5.40f, 1f),
+                SparkMatOuter = new Color(2.10f, 0.10f, 3.60f, 1f),
+                SmokeMatCore = new Color(0.40f, 0.14f, 0.58f, 1f),
+                SmokeMatOuter = new Color(0.12f, 0.06f, 0.18f, 1f),
+                ScorchGrad0 = new Color(0.92f, 0.72f, 1.00f),
+                ScorchGrad1 = new Color(0.68f, 0.18f, 1.00f),
+                ScorchGrad2 = new Color(0.36f, 0.04f, 0.65f),
+                ScorchGrad3 = new Color(0.09f, 0.02f, 0.16f),
+                SparkGrad0 = new Color(0.96f, 0.88f, 1.00f),
+                SparkGrad1 = new Color(0.68f, 0.20f, 1.00f),
+                SparkGrad2 = new Color(0.42f, 0.04f, 0.85f),
+                SmokeGrad0 = new Color(0.72f, 0.32f, 0.96f),
+                SmokeGrad1 = new Color(0.26f, 0.16f, 0.34f),
+                SmokeGrad2 = new Color(0.15f, 0.12f, 0.20f),
+            },
+            // 2: Gold / Yellow (Vespa Shin)
+            new Palette
+            {
+                BackCore = new Color(1.55f, 1.10f, 0.02f, 1f),
+                BackOuter = new Color(0.72f, 0.42f, 0.005f, 1f),
+                MidCore = new Color(3.90f, 3.05f, 0.16f, 1f),
+                MidOuter = new Color(2.80f, 1.75f, 0.01f, 1f),
+                NeedleCore = new Color(8.60f, 8.20f, 5.40f, 1f),
+                NeedleOuter = new Color(4.20f, 3.00f, 0.08f, 1f),
+                FlareCore = new Color(5.20f, 4.55f, 1.85f, 1f),
+                FlareOuter = new Color(1.65f, 1.05f, 0.01f, 1f),
+                StreakCore = new Color(5.40f, 4.45f, 1.25f, 1f),
+                StreakOuter = new Color(3.90f, 2.55f, 0.02f, 1f),
+                BoltCore = new Color(5.00f, 4.25f, 1.05f, 1f),
+                BoltOuter = new Color(1.75f, 1.10f, 0.01f, 1f),
+                RingCore = new Color(4.10f, 3.30f, 0.42f, 1f),
+                RingMid = new Color(3.20f, 2.15f, 0.04f, 1f),
+                RingOuter = new Color(1.65f, 0.92f, 0.01f, 1f),
+                ImpactScorchCore = new Color(3.60f, 2.55f, 0.18f, 1f),
+                ImpactScorchOuter = new Color(0.28f, 0.16f, 0.005f, 1f),
+                ImpactHotCore = new Color(8.40f, 7.60f, 4.20f, 1f),
+                ImpactHotOuter = new Color(4.30f, 2.85f, 0.06f, 1f),
+                ImpactLight = new Color(1.00f, 0.80f, 0.12f),
+                FlashLight = new Color(1.00f, 0.84f, 0.18f),
+                ScorchMatCore = new Color(2.90f, 2.05f, 0.22f, 1f),
+                ScorchMatOuter = new Color(0.26f, 0.14f, 0.008f, 1f),
+                SparkMatCore = new Color(5.30f, 4.65f, 1.80f, 1f),
+                SparkMatOuter = new Color(3.40f, 2.10f, 0.05f, 1f),
+                SmokeMatCore = new Color(0.58f, 0.44f, 0.12f, 1f),
+                SmokeMatOuter = new Color(0.18f, 0.14f, 0.06f, 1f),
+                ScorchGrad0 = new Color(1.00f, 0.97f, 0.72f),
+                ScorchGrad1 = new Color(1.00f, 0.76f, 0.10f),
+                ScorchGrad2 = new Color(0.65f, 0.36f, 0.02f),
+                ScorchGrad3 = new Color(0.16f, 0.10f, 0.02f),
+                SparkGrad0 = new Color(1.00f, 0.98f, 0.80f),
+                SparkGrad1 = new Color(1.00f, 0.78f, 0.12f),
+                SparkGrad2 = new Color(0.82f, 0.42f, 0.02f),
+                SmokeGrad0 = new Color(0.95f, 0.76f, 0.26f),
+                SmokeGrad1 = new Color(0.34f, 0.28f, 0.16f),
+                SmokeGrad2 = new Color(0.18f, 0.16f, 0.12f),
+            },
+        };
 
-        static readonly Color RingCoreColor = new Color(3.90f, 0.32f, 0.20f, 1f);
-        static readonly Color RingMidColor = new Color(3.20f, 0.02f, 0.02f, 1f);
-        static readonly Color RingOuterColor = new Color(1.60f, 0.00f, 0.01f, 1f);
-
-        static readonly Color ImpactScorchCoreColor = new Color(3.60f, 0.42f, 0.08f, 1f);
-        static readonly Color ImpactScorchOuterColor = new Color(0.28f, 0.005f, 0.008f, 1f);
-        static readonly Color ImpactHotCoreColor = new Color(8.20f, 5.40f, 4.20f, 1f);
-        static readonly Color ImpactHotOuterColor = new Color(4.40f, 0.05f, 0.03f, 1f);
+        sealed class StyleAssets
+        {
+            public Material ScorchTrailMat;
+            public Material SparkPsMat;
+            public Material SmokePsMat;
+            public Gradient ScorchTrailGradient;
+            public Gradient SparkColorGradient;
+            public Gradient SmokeColorGradient;
+        }
 
         static Mesh sharedBeamMesh;
-        static Material sharedScorchTrailMat;
-        static Material sharedSparkPsMat;
-        static Material sharedSmokePsMat;
+        static readonly StyleAssets[] sharedStyleAssets = new StyleAssets[StyleCount];
         static Gradient boltGradient;
         static Gradient browArcGradient;
-        static Gradient scorchTrailGradient;
-        static Gradient sparkColorGradient;
-        static Gradient smokeColorGradient;
         static AnimationCurve scorchWidthCurve;
         static AnimationCurve sparkSizeCurve;
         static AnimationCurve smokeSizeCurve;
 
+        EyeLaserStyle style;
         GameObject root;
         MeshRenderer beamLBack, beamLMid, beamLNeedle;
         MeshRenderer beamRBack, beamRMid, beamRNeedle;
@@ -117,19 +319,37 @@ namespace Fbt.View
         float smokeEmitAccum;
         float elapsed;
         float duration;
+        float fadeOutElapsed;
         float phase;
         bool active;
+        bool sustained;
+        bool fadingOut;
         bool hasLastImpactPos;
         Vector3 lastImpactPos;
 
+        public EyeLaserRig(EyeLaserStyle style = EyeLaserStyle.Crimson)
+        {
+            this.style = style;
+        }
+
         public bool IsActive => active;
+
+        public Color FlashLightColor => GetPalette(style).FlashLight;
+
+        static Palette GetPalette(EyeLaserStyle s) => Palettes[(int)s < Palettes.Length ? (int)s : 0];
 
         public static void DisposeSharedAssets()
         {
             DestroyObj(ref sharedBeamMesh);
-            DestroyObj(ref sharedScorchTrailMat);
-            DestroyObj(ref sharedSparkPsMat);
-            DestroyObj(ref sharedSmokePsMat);
+            for (int i = 0; i < sharedStyleAssets.Length; i++)
+            {
+                var sa = sharedStyleAssets[i];
+                if (sa == null) continue;
+                DestroyObj(ref sa.ScorchTrailMat);
+                DestroyObj(ref sa.SparkPsMat);
+                DestroyObj(ref sa.SmokePsMat);
+                sharedStyleAssets[i] = null;
+            }
         }
 
         static void DestroyObj<T>(ref T obj) where T : Object
@@ -186,7 +406,7 @@ namespace Fbt.View
                 }
             }
 
-            var mesh = new Mesh { name = "LeiHengEyeLaserBeam", hideFlags = HideFlags.HideAndDontSave };
+            var mesh = new Mesh { name = "EyeLaserBeam", hideFlags = HideFlags.HideAndDontSave };
             mesh.vertices = verts;
             mesh.uv = uvs;
             mesh.colors = cols;
@@ -196,15 +416,76 @@ namespace Fbt.View
             return mesh;
         }
 
-        static void EnsureSharedMaterials(Material alphaTemplate)
+        static StyleAssets EnsureStyleAssets(EyeLaserStyle style, Material alphaTemplate)
         {
-            if (sharedScorchTrailMat != null && sharedSparkPsMat != null && sharedSmokePsMat != null) return;
-            var sh = alphaTemplate != null ? alphaTemplate.shader : Shader.Find("Fbt/LeiHengVfx");
-            if (sh == null) return;
-
-            if (sharedScorchTrailMat == null)
+            int idx = (int)style < StyleCount ? (int)style : 0;
+            var sa = sharedStyleAssets[idx];
+            if (sa == null)
             {
-                var m = new Material(sh) { name = "LeiHengLaserScorchTrail", hideFlags = HideFlags.HideAndDontSave, renderQueue = 3012 };
+                sa = new StyleAssets();
+                sharedStyleAssets[idx] = sa;
+            }
+
+            var pal = Palettes[idx];
+            if (sa.ScorchTrailGradient == null)
+            {
+                sa.ScorchTrailGradient = new Gradient();
+                sa.ScorchTrailGradient.SetKeys(
+                    new[]
+                    {
+                        new GradientColorKey(pal.ScorchGrad0, 0f),
+                        new GradientColorKey(pal.ScorchGrad1, 0.22f),
+                        new GradientColorKey(pal.ScorchGrad2, 0.60f),
+                        new GradientColorKey(pal.ScorchGrad3, 1f),
+                    },
+                    new[]
+                    {
+                        new GradientAlphaKey(0.96f, 0f),
+                        new GradientAlphaKey(0.88f, 0.28f),
+                        new GradientAlphaKey(0.55f, 0.70f),
+                        new GradientAlphaKey(0f, 1f),
+                    });
+            }
+            if (sa.SparkColorGradient == null)
+            {
+                sa.SparkColorGradient = new Gradient();
+                sa.SparkColorGradient.SetKeys(
+                    new[]
+                    {
+                        new GradientColorKey(pal.SparkGrad0, 0f),
+                        new GradientColorKey(pal.SparkGrad1, 0.55f),
+                        new GradientColorKey(pal.SparkGrad2, 1f),
+                    },
+                    new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0.90f, 0.55f), new GradientAlphaKey(0f, 1f) });
+            }
+            if (sa.SmokeColorGradient == null)
+            {
+                sa.SmokeColorGradient = new Gradient();
+                sa.SmokeColorGradient.SetKeys(
+                    new[]
+                    {
+                        new GradientColorKey(pal.SmokeGrad0, 0f),
+                        new GradientColorKey(pal.SmokeGrad1, 0.45f),
+                        new GradientColorKey(pal.SmokeGrad2, 1f),
+                    },
+                    new[]
+                    {
+                        new GradientAlphaKey(0f, 0f),
+                        new GradientAlphaKey(0.45f, 0.18f),
+                        new GradientAlphaKey(0.28f, 0.62f),
+                        new GradientAlphaKey(0f, 1f),
+                    });
+            }
+
+            if (sa.ScorchTrailMat != null && sa.SparkPsMat != null && sa.SmokePsMat != null)
+                return sa;
+
+            var sh = alphaTemplate != null ? alphaTemplate.shader : Shader.Find("Fbt/LeiHengVfx");
+            if (sh == null) return sa;
+
+            if (sa.ScorchTrailMat == null)
+            {
+                var m = new Material(sh) { name = $"EyeLaserScorchTrail_{style}", hideFlags = HideFlags.HideAndDontSave, renderQueue = 3012 };
                 m.SetFloat("_Mode", 3f);
                 m.EnableKeyword("_LH_MODE_SPRITE");
                 m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
@@ -215,16 +496,16 @@ namespace Fbt.View
                 m.SetVector(NoiseParamsId, new Vector4(2.4f, 1.0f, 0f, 0f));
                 m.SetTexture(MainTexId, UnitViews.LoadLeiHengTex("FX_Tex_Line2"));
                 m.SetTexture(NoiseTexId, UnitViews.LoadLeiHengTex("fx_t_noise_16_hw"));
-                m.SetColor(CoreColorId, new Color(2.80f, 0.62f, 0.14f, 1f));
-                m.SetColor(OuterColorId, new Color(0.24f, 0.01f, 0.01f, 1f));
+                m.SetColor(CoreColorId, pal.ScorchMatCore);
+                m.SetColor(OuterColorId, pal.ScorchMatOuter);
                 m.SetFloat(IntensityId, 1.35f);
                 m.SetFloat(AlphaId, 1.45f);
-                sharedScorchTrailMat = m;
+                sa.ScorchTrailMat = m;
             }
 
-            if (sharedSparkPsMat == null)
+            if (sa.SparkPsMat == null)
             {
-                var m = new Material(sh) { name = "LeiHengLaserImpactSparks", hideFlags = HideFlags.HideAndDontSave, renderQueue = 3059 };
+                var m = new Material(sh) { name = $"EyeLaserImpactSparks_{style}", hideFlags = HideFlags.HideAndDontSave, renderQueue = 3059 };
                 m.SetFloat("_Mode", 3f);
                 m.EnableKeyword("_LH_MODE_SPRITE");
                 m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
@@ -233,16 +514,16 @@ namespace Fbt.View
                 m.SetFloat("_DissolveAmount", 0f);
                 m.SetFloat("_WarpStrength", 0f);
                 m.SetTexture(MainTexId, UnitViews.LoadLeiHengTex("Fx_T_Shape_Dot_01_hw"));
-                m.SetColor(CoreColorId, new Color(5.2f, 2.2f, 1.0f, 1f));
-                m.SetColor(OuterColorId, new Color(3.4f, 0.08f, 0.02f, 1f));
+                m.SetColor(CoreColorId, pal.SparkMatCore);
+                m.SetColor(OuterColorId, pal.SparkMatOuter);
                 m.SetFloat(IntensityId, 1.60f);
                 m.SetFloat(AlphaId, 1.0f);
-                sharedSparkPsMat = m;
+                sa.SparkPsMat = m;
             }
 
-            if (sharedSmokePsMat == null)
+            if (sa.SmokePsMat == null)
             {
-                var m = new Material(sh) { name = "LeiHengLaserImpactSmoke", hideFlags = HideFlags.HideAndDontSave, renderQueue = 3046 };
+                var m = new Material(sh) { name = $"EyeLaserImpactSmoke_{style}", hideFlags = HideFlags.HideAndDontSave, renderQueue = 3046 };
                 m.SetFloat("_Mode", 3f);
                 m.EnableKeyword("_LH_MODE_SPRITE");
                 m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
@@ -251,15 +532,17 @@ namespace Fbt.View
                 m.SetFloat("_DissolveAmount", 0f);
                 m.SetFloat("_WarpStrength", 0f);
                 m.SetTexture(MainTexId, UnitViews.LoadLeiHengTex("FX_Tex_Smoke3"));
-                m.SetColor(CoreColorId, new Color(0.55f, 0.14f, 0.10f, 1f));
-                m.SetColor(OuterColorId, new Color(0.16f, 0.06f, 0.06f, 1f));
+                m.SetColor(CoreColorId, pal.SmokeMatCore);
+                m.SetColor(OuterColorId, pal.SmokeMatOuter);
                 m.SetFloat(IntensityId, 0.95f);
                 m.SetFloat(AlphaId, 0.72f);
-                sharedSmokePsMat = m;
+                sa.SmokePsMat = m;
             }
+
+            return sa;
         }
 
-        static void EnsureCurvesAndGradients()
+        static void EnsureCurvesAndSharedGradients()
         {
             if (boltGradient == null)
             {
@@ -274,39 +557,6 @@ namespace Fbt.View
                 browArcGradient.SetKeys(
                     new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
                     new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.92f, 0.25f), new GradientAlphaKey(0.92f, 0.75f), new GradientAlphaKey(0f, 1f) });
-            }
-            if (scorchTrailGradient == null)
-            {
-                scorchTrailGradient = new Gradient();
-                scorchTrailGradient.SetKeys(
-                    new[]
-                    {
-                        new GradientColorKey(new Color(1.00f, 0.78f, 0.42f), 0f),
-                        new GradientColorKey(new Color(1.00f, 0.22f, 0.06f), 0.22f),
-                        new GradientColorKey(new Color(0.62f, 0.04f, 0.02f), 0.60f),
-                        new GradientColorKey(new Color(0.14f, 0.02f, 0.02f), 1f),
-                    },
-                    new[]
-                    {
-                        new GradientAlphaKey(0.96f, 0f),
-                        new GradientAlphaKey(0.88f, 0.28f),
-                        new GradientAlphaKey(0.55f, 0.70f),
-                        new GradientAlphaKey(0f, 1f),
-                    });
-            }
-            if (sparkColorGradient == null)
-            {
-                sparkColorGradient = new Gradient();
-                sparkColorGradient.SetKeys(
-                    new[] { new GradientColorKey(new Color(1f, 0.92f, 0.72f), 0f), new GradientColorKey(new Color(1f, 0.24f, 0.06f), 0.55f), new GradientColorKey(new Color(0.8f, 0.04f, 0.02f), 1f) },
-                    new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0.90f, 0.55f), new GradientAlphaKey(0f, 1f) });
-            }
-            if (smokeColorGradient == null)
-            {
-                smokeColorGradient = new Gradient();
-                smokeColorGradient.SetKeys(
-                    new[] { new GradientColorKey(new Color(0.95f, 0.35f, 0.20f), 0f), new GradientColorKey(new Color(0.32f, 0.18f, 0.18f), 0.45f), new GradientColorKey(new Color(0.18f, 0.14f, 0.15f), 1f) },
-                    new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.45f, 0.18f), new GradientAlphaKey(0.28f, 0.62f), new GradientAlphaKey(0f, 1f) });
             }
             if (scorchWidthCurve == null)
                 scorchWidthCurve = new AnimationCurve(new Keyframe(0f, 0.44f), new Keyframe(0.18f, 0.38f), new Keyframe(0.75f, 0.26f), new Keyframe(1f, 0.10f));
@@ -329,12 +579,13 @@ namespace Fbt.View
                 return;
             }
 
-            EnsureCurvesAndGradients();
-            EnsureSharedMaterials(alphaMat);
+            EnsureCurvesAndSharedGradients();
+            var sa = EnsureStyleAssets(style, alphaMat);
+            var pal = GetPalette(style);
             var beamMesh = EnsureBeamMesh();
             var ringMat = ringAddMat != null ? ringAddMat : addMat;
 
-            root = new GameObject("LeiHengEyeLasers");
+            root = new GameObject($"EyeLasers_{style}");
             root.hideFlags = HideFlags.DontSave;
             if (parent != null)
             {
@@ -351,7 +602,7 @@ namespace Fbt.View
             beamLNeedle = CreateMeshChild(root.transform, "BeamLNeedle", beamMesh, addMat);
             beamRNeedle = CreateMeshChild(root.transform, "BeamRNeedle", beamMesh, addMat);
 
-            // Eye glow flares, additive optical lens streaks & traveling crimson energy pulse rings
+            // Eye glow flares, additive optical lens streaks & traveling energy pulse rings
             flareL = CreateMeshChild(root.transform, "EyeFlareL", quadMesh, alphaMat);
             flareR = CreateMeshChild(root.transform, "EyeFlareR", quadMesh, alphaMat);
             streakL = CreateMeshChild(root.transform, "EyeStreakL", quadMesh, addMat);
@@ -361,7 +612,7 @@ namespace Fbt.View
             for (int i = 0; i < ShockRingCount; i++)
                 shockRings[i] = CreateMeshChild(root.transform, $"LaserShockRing_{i}", quadMesh, ringMat);
 
-            // Tight high-voltage crimson tendrils
+            // Tight high-voltage energy tendrils
             boltL = CreateBoltLine(root.transform, "LaserBoltL", BoltPoints, alphaMat, boltGradient);
             boltR = CreateBoltLine(root.transform, "LaserBoltR", BoltPoints, alphaMat, boltGradient);
             browArc = CreateBoltLine(root.transform, "EyeBrowArc", BrowArcPoints, alphaMat, browArcGradient);
@@ -389,19 +640,19 @@ namespace Fbt.View
             scorchTrail.alignment = LineAlignment.TransformZ;
             scorchTrail.textureMode = LineTextureMode.Stretch;
             scorchTrail.widthCurve = scorchWidthCurve;
-            scorchTrail.colorGradient = scorchTrailGradient;
+            scorchTrail.colorGradient = sa.ScorchTrailGradient;
             scorchTrail.emitting = false;
-            ConfigureRenderer(scorchTrail, sharedScorchTrailMat != null ? sharedScorchTrailMat : alphaMat);
+            ConfigureRenderer(scorchTrail, sa.ScorchTrailMat != null ? sa.ScorchTrailMat : alphaMat);
 
-            impactSparkPs = CreateImpactSparksPs(impactAnchor, sharedSparkPsMat != null ? sharedSparkPsMat : addMat);
-            impactSmokePs = CreateImpactSmokePs(impactAnchor, sharedSmokePsMat != null ? sharedSmokePsMat : alphaMat);
+            impactSparkPs = CreateImpactSparksPs(impactAnchor, sa.SparkPsMat != null ? sa.SparkPsMat : addMat, sa.SparkColorGradient);
+            impactSmokePs = CreateImpactSmokePs(impactAnchor, sa.SmokePsMat != null ? sa.SmokePsMat : alphaMat, sa.SmokeColorGradient);
 
             var lightGo = new GameObject("LaserImpactLight");
             lightGo.hideFlags = HideFlags.DontSave;
             lightGo.transform.SetParent(impactAnchor, false);
             impactLight = lightGo.AddComponent<Light>();
             impactLight.type = LightType.Point;
-            impactLight.color = new Color(1.0f, 0.10f, 0.04f);
+            impactLight.color = pal.ImpactLight;
             impactLight.intensity = 4.2f;
             impactLight.range = 4.5f;
             impactLight.shadows = LightShadows.None;
@@ -410,7 +661,7 @@ namespace Fbt.View
             root.SetActive(false);
         }
 
-        static ParticleSystem CreateImpactSparksPs(Transform parent, Material mat)
+        static ParticleSystem CreateImpactSparksPs(Transform parent, Material mat, Gradient grad)
         {
             var go = new GameObject("LaserImpactSparks");
             go.hideFlags = HideFlags.DontSave;
@@ -431,7 +682,7 @@ namespace Fbt.View
             em.enabled = false;
             var col = ps.colorOverLifetime;
             col.enabled = true;
-            col.color = sparkColorGradient;
+            col.color = grad;
             var sol = ps.sizeOverLifetime;
             sol.enabled = true;
             sol.size = new ParticleSystem.MinMaxCurve(1f, sparkSizeCurve);
@@ -443,7 +694,7 @@ namespace Fbt.View
             return ps;
         }
 
-        static ParticleSystem CreateImpactSmokePs(Transform parent, Material mat)
+        static ParticleSystem CreateImpactSmokePs(Transform parent, Material mat, Gradient grad)
         {
             var go = new GameObject("LaserImpactSmoke");
             go.hideFlags = HideFlags.DontSave;
@@ -465,7 +716,7 @@ namespace Fbt.View
             em.enabled = false;
             var col = ps.colorOverLifetime;
             col.enabled = true;
-            col.color = smokeColorGradient;
+            col.color = grad;
             var sol = ps.sizeOverLifetime;
             sol.enabled = true;
             sol.size = new ParticleSystem.MinMaxCurve(1f, smokeSizeCurve);
@@ -516,13 +767,79 @@ namespace Fbt.View
         {
             if (parent == null || quadMesh == null || alphaMat == null || addMat == null) return;
             EnsureRig(parent, quadMesh, alphaMat, addMat, ringAddMat);
+            BeginActive(isSustained: false, durationSec: Mathf.Max(0.25f, durationSec));
+        }
+
+        /// <summary>
+        /// Drives a sustained (condition-bound) eye laser with smooth ignition when <paramref name="desiredOn"/>
+        /// turns true and smooth fade-out when it turns false. Returns true on the exact frame it ignites.
+        /// </summary>
+        public bool SyncSustained(
+            bool desiredOn,
+            Transform unitTransform,
+            Mesh quadMesh,
+            Material alphaMat,
+            Material addMat,
+            Material ringAddMat,
+            in EyeLaserAnchor anchor,
+            Vector3 fallbackForward,
+            float fallbackHeadHeight,
+            bool visible,
+            Camera cam,
+            Quaternion camRot,
+            float dt,
+            float clock,
+            MaterialPropertyBlock mpb)
+        {
+            bool justIgnited = false;
+            if (desiredOn)
+            {
+                if (!active)
+                {
+                    if (unitTransform == null || quadMesh == null || alphaMat == null || addMat == null)
+                        return false;
+                    EnsureRig(unitTransform, quadMesh, alphaMat, addMat, ringAddMat);
+                    BeginActive(isSustained: true, durationSec: 0f);
+                    justIgnited = true;
+                }
+                else
+                {
+                    sustained = true;
+                    if (fadingOut)
+                    {
+                        fadingOut = false;
+                        fadeOutElapsed = 0f;
+                    }
+                }
+            }
+            else if (active && sustained && !fadingOut)
+            {
+                if (!visible)
+                {
+                    Stop();
+                    return false;
+                }
+                fadingOut = true;
+                fadeOutElapsed = 0f;
+            }
+
+            if (active)
+                Update(unitTransform, in anchor, fallbackForward, fallbackHeadHeight, visible, cam, camRot, dt, clock, mpb);
+            return justIgnited;
+        }
+
+        void BeginActive(bool isSustained, float durationSec)
+        {
             elapsed = 0f;
-            duration = Mathf.Max(0.25f, durationSec);
+            duration = durationSec;
+            fadeOutElapsed = 0f;
             phase = 0f;
             boltReseedAccum = 0f;
             sparkEmitAccum = 0f;
             smokeEmitAccum = 0f;
             hasLastImpactPos = false;
+            sustained = isSustained;
+            fadingOut = false;
             active = true;
             ReseedLightning();
             if (scorchTrail != null) { scorchTrail.emitting = false; scorchTrail.Clear(); }
@@ -548,7 +865,10 @@ namespace Fbt.View
         public void Stop()
         {
             active = false;
+            sustained = false;
+            fadingOut = false;
             elapsed = 0f;
+            fadeOutElapsed = 0f;
             hasLastImpactPos = false;
             if (scorchTrail != null) { scorchTrail.emitting = false; scorchTrail.Clear(); }
             if (impactSparkPs != null) impactSparkPs.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
@@ -560,7 +880,10 @@ namespace Fbt.View
         public void Destroy()
         {
             active = false;
+            sustained = false;
+            fadingOut = false;
             elapsed = 0f;
+            fadeOutElapsed = 0f;
             hasLastImpactPos = false;
             if (root != null)
             {
@@ -609,9 +932,7 @@ namespace Fbt.View
 
         public void Update(
             Transform unitTransform,
-            Transform headBone,
-            Transform eyeL,
-            Transform eyeR,
+            in EyeLaserAnchor anchor,
             Vector3 fallbackForward,
             float fallbackHeadHeight,
             bool visible,
@@ -624,10 +945,33 @@ namespace Fbt.View
             if (!active) return;
 
             elapsed += dt;
-            if (elapsed >= duration)
+            float fadeOut;
+            if (sustained)
             {
-                Stop();
-                return;
+                if (fadingOut)
+                {
+                    fadeOutElapsed += dt;
+                    if (fadeOutElapsed >= FadeOutSec)
+                    {
+                        Stop();
+                        return;
+                    }
+                    fadeOut = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(1f - fadeOutElapsed / FadeOutSec));
+                }
+                else
+                {
+                    fadeOut = 1f;
+                }
+            }
+            else
+            {
+                if (elapsed >= duration)
+                {
+                    Stop();
+                    return;
+                }
+                float timeLeft = duration - elapsed;
+                fadeOut = timeLeft < FadeOutSec ? Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(timeLeft / FadeOutSec)) : 1f;
             }
 
             if (root == null || unitTransform == null)
@@ -643,6 +987,7 @@ namespace Fbt.View
             }
             if (!root.activeSelf) root.SetActive(true);
 
+            var pal = GetPalette(style);
             bool paused = dt <= 1e-6f;
             phase += dt;
             if (!paused)
@@ -655,13 +1000,11 @@ namespace Fbt.View
                 }
             }
 
-            ResolveEyeGeometry(unitTransform, headBone, eyeL, eyeR, fallbackForward, fallbackHeadHeight,
+            ResolveEyeGeometry(unitTransform, in anchor, fallbackForward, fallbackHeadHeight,
                 out Vector3 eyePosL, out Vector3 eyePosR, out Vector3 beamFwd, out Vector3 headUp, out Vector3 sideAxis);
 
             float ignitionT = elapsed < IgnitionSec ? Mathf.Clamp01(elapsed / IgnitionSec) : 1f;
             float lenFactor = ignitionT < 1f ? 1f - Mathf.Pow(1f - ignitionT, 2.4f) : 1f;
-            float timeLeft = duration - elapsed;
-            float fadeOut = timeLeft < FadeOutSec ? Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(timeLeft / FadeOutSec)) : 1f;
             float flashBoost = elapsed < FlashSettleSec
                 ? Mathf.Lerp(1.50f, 1.0f, Mathf.SmoothStep(0f, 1f, elapsed / FlashSettleSec))
                 : 1.0f;
@@ -687,7 +1030,7 @@ namespace Fbt.View
             float midW = CoreHalfWidth * widthMult * invScale;
             float needleW = NeedleHalfWidth * widthMult * invScale;
 
-            // 1. Twin 3-layer collimated laser beams (deep crimson outer aura + scarlet wall + blinding white-hot needle)
+            // 1. Twin 3-layer collimated laser beams (deep outer aura + plasma wall + blinding white-hot needle)
             SetBeamTransform(beamLBack, eyePosL, rotL, backW, curLenL * invScale);
             SetBeamTransform(beamRBack, eyePosR, rotR, backW, curLenR * invScale);
             SetBeamTransform(beamLMid, eyePosL, rotL, midW, curLenL * invScale);
@@ -704,8 +1047,8 @@ namespace Fbt.View
             mpb.Clear();
             mpb.SetTexture(MainTexId, lineSoftTex);
             mpb.SetTexture(NoiseTexId, noiseTex);
-            mpb.SetColor(CoreColorId, BackCoreColor);
-            mpb.SetColor(OuterColorId, BackOuterColor);
+            mpb.SetColor(CoreColorId, pal.BackCore);
+            mpb.SetColor(OuterColorId, pal.BackOuter);
             mpb.SetFloat(IntensityId, 1.35f * flashBoost);
             mpb.SetFloat(AlphaId, 1.95f * fadeOut);
             mpb.SetFloat(PhaseId, phase);
@@ -719,8 +1062,8 @@ namespace Fbt.View
             mpb.Clear();
             mpb.SetTexture(MainTexId, lineSharpTex);
             mpb.SetTexture(NoiseTexId, noiseTex);
-            mpb.SetColor(CoreColorId, MidCoreColor);
-            mpb.SetColor(OuterColorId, MidOuterColor);
+            mpb.SetColor(CoreColorId, pal.MidCore);
+            mpb.SetColor(OuterColorId, pal.MidOuter);
             mpb.SetFloat(IntensityId, 1.45f * pulse * flashBoost);
             mpb.SetFloat(AlphaId, fadeOut);
             mpb.SetFloat(PhaseId, phase);
@@ -733,8 +1076,8 @@ namespace Fbt.View
 
             mpb.Clear();
             mpb.SetTexture(MainTexId, lineSharpTex);
-            mpb.SetColor(CoreColorId, NeedleCoreColor);
-            mpb.SetColor(OuterColorId, NeedleOuterColor);
+            mpb.SetColor(CoreColorId, pal.NeedleCore);
+            mpb.SetColor(OuterColorId, pal.NeedleOuter);
             mpb.SetFloat(IntensityId, 1.85f * pulse * flashBoost);
             mpb.SetFloat(AlphaId, fadeOut);
             mpb.SetFloat(WarpStrengthId, 0f);
@@ -743,7 +1086,7 @@ namespace Fbt.View
             beamLNeedle.SetPropertyBlock(mpb);
             beamRNeedle.SetPropertyBlock(mpb);
 
-            // 2. Blazing red-white eye flares, additive optical lens streaks & crimson laser shockwave rings
+            // 2. Blazing eye flares, additive optical lens streaks & traveling laser shockwave rings
             Vector3 eyeMid = (eyePosL + eyePosR) * 0.5f;
             Vector3 toCam = cam != null ? (cam.transform.position - eyeMid) : -beamFwd;
             if (toCam.sqrMagnitude > 1e-6f) toCam.Normalize();
@@ -765,8 +1108,8 @@ namespace Fbt.View
 
             mpb.Clear();
             mpb.SetTexture(MainTexId, dotTex);
-            mpb.SetColor(CoreColorId, FlareCoreColor);
-            mpb.SetColor(OuterColorId, FlareOuterColor);
+            mpb.SetColor(CoreColorId, pal.FlareCore);
+            mpb.SetColor(OuterColorId, pal.FlareOuter);
             mpb.SetFloat(IntensityId, 1.55f * pulse * flashBoost);
             mpb.SetFloat(AlphaId, 1.80f * fadeOut);
             mpb.SetFloat(WarpStrengthId, 0f);
@@ -775,20 +1118,20 @@ namespace Fbt.View
             flareL.SetPropertyBlock(mpb);
             flareR.SetPropertyBlock(mpb);
 
-            mpb.SetColor(CoreColorId, StreakCoreColor);
-            mpb.SetColor(OuterColorId, StreakOuterColor);
+            mpb.SetColor(CoreColorId, pal.StreakCore);
+            mpb.SetColor(OuterColorId, pal.StreakOuter);
             mpb.SetFloat(IntensityId, 1.65f * pulse * flashBoost);
             mpb.SetFloat(AlphaId, fadeOut);
             streakL.SetPropertyBlock(mpb);
             streakR.SetPropertyBlock(mpb);
 
-            // Soft volumetric crimson energy pulse waves racing down the twin beams
+            // Soft volumetric energy pulse waves racing down the twin beams
             mpb.Clear();
             mpb.SetTexture(NoiseTexId, noiseTex);
             mpb.SetTexture(DissolveTexId, dissTex);
-            mpb.SetColor(CoreColorId, RingCoreColor);
-            mpb.SetColor(MidColorId, RingMidColor);
-            mpb.SetColor(OuterColorId, RingOuterColor);
+            mpb.SetColor(CoreColorId, pal.RingCore);
+            mpb.SetColor(MidColorId, pal.RingMid);
+            mpb.SetColor(OuterColorId, pal.RingOuter);
             mpb.SetVector(NoiseParamsId, new Vector4(2.2f, 2.2f, 3.2f, 1.2f));
             mpb.SetFloat(WarpStrengthId, 0.08f);
             mpb.SetFloat(PhaseId, phase * 2.8f);
@@ -811,15 +1154,15 @@ namespace Fbt.View
                 ring.SetPropertyBlock(mpb);
             }
 
-            // 3. Tight crackling red energy tendrils hugging the beams & eye brow
+            // 3. Tight crackling energy tendrils hugging the beams & eye brow
             UpdateBeamBolt(boltL, eyePosL, dirL, sideAxis, headUp, curLenL * boltLenFracL, jitterL, widthMult);
             UpdateBeamBolt(boltR, eyePosR, dirR, sideAxis, headUp, curLenR * boltLenFracR, jitterR, widthMult);
             UpdateBrowArc(browArc, eyePosL, eyePosR, beamFwd, sideAxis, headUp, jitterBrow, widthMult);
 
             mpb.Clear();
             mpb.SetTexture(MainTexId, lineSharpTex);
-            mpb.SetColor(CoreColorId, BoltCoreColor);
-            mpb.SetColor(OuterColorId, BoltOuterColor);
+            mpb.SetColor(CoreColorId, pal.BoltCore);
+            mpb.SetColor(OuterColorId, pal.BoltOuter);
             mpb.SetFloat(IntensityId, 1.40f * flashBoost);
             mpb.SetFloat(AlphaId, 1.45f * fadeOut);
             mpb.SetFloat(WarpStrengthId, 0f);
@@ -832,10 +1175,11 @@ namespace Fbt.View
             // 4. Searing ground-carving burn spot, molten scorch trench, splashing sparks, heat smoke & dynamic light
             bool showImpact = (hitL || hitR) && ignitionT >= 0.85f;
             Vector3 impactPos = (hitL && hitR) ? (hitPosL + hitPosR) * 0.5f : (hitL ? hitPosL : hitPosR);
-            UpdateGroundImpact(impactPos, fallbackGroundY, beamFwd, showImpact, camRot, dt, clock, paused, fadeOut, pulse, flashBoost, invScale, dotTex, noiseTex, dissTex, mpb);
+            UpdateGroundImpact(pal, impactPos, fallbackGroundY, beamFwd, showImpact, camRot, dt, clock, paused, fadeOut, pulse, flashBoost, invScale, dotTex, noiseTex, dissTex, mpb);
         }
 
         void UpdateGroundImpact(
+            Palette pal,
             Vector3 impactPos,
             float fallbackGroundY,
             Vector3 beamFwd,
@@ -875,8 +1219,8 @@ namespace Fbt.View
 
                 mpb.Clear();
                 mpb.SetTexture(MainTexId, dotTex);
-                mpb.SetColor(CoreColorId, ImpactScorchCoreColor);
-                mpb.SetColor(OuterColorId, ImpactScorchOuterColor);
+                mpb.SetColor(CoreColorId, pal.ImpactScorchCore);
+                mpb.SetColor(OuterColorId, pal.ImpactScorchOuter);
                 mpb.SetFloat(IntensityId, 1.55f * pulse * flashBoost);
                 mpb.SetFloat(AlphaId, 1.90f * fadeOut);
                 mpb.SetFloat(WarpStrengthId, 0f);
@@ -884,7 +1228,7 @@ namespace Fbt.View
                 mpb.SetFloat(UseLumaAlphaId, 1f);
                 impactScorchMr.SetPropertyBlock(mpb);
 
-                // Pulsing ground-flat laser heat shockwave ring around the molten burn point
+                // Pulsing ground-flat laser heat shockwave ring around the burn point
                 if (impactRingMr != null)
                 {
                     float rCycle = Mathf.Repeat(phase * 3.8f, 1f);
@@ -894,9 +1238,9 @@ namespace Fbt.View
                     mpb.Clear();
                     mpb.SetTexture(NoiseTexId, noiseTex);
                     mpb.SetTexture(DissolveTexId, dissTex);
-                    mpb.SetColor(CoreColorId, ImpactHotCoreColor);
-                    mpb.SetColor(MidColorId, RingMidColor);
-                    mpb.SetColor(OuterColorId, RingOuterColor);
+                    mpb.SetColor(CoreColorId, pal.ImpactHotCore);
+                    mpb.SetColor(MidColorId, pal.RingMid);
+                    mpb.SetColor(OuterColorId, pal.RingOuter);
                     mpb.SetVector(NoiseParamsId, new Vector4(2.4f, 2.0f, 2.2f, 1.4f));
                     mpb.SetFloat(WarpStrengthId, 0.06f);
                     mpb.SetFloat(PhaseId, phase * 2.5f);
@@ -917,8 +1261,8 @@ namespace Fbt.View
 
                 mpb.Clear();
                 mpb.SetTexture(MainTexId, dotTex);
-                mpb.SetColor(CoreColorId, ImpactHotCoreColor);
-                mpb.SetColor(OuterColorId, ImpactHotOuterColor);
+                mpb.SetColor(CoreColorId, pal.ImpactHotCore);
+                mpb.SetColor(OuterColorId, pal.ImpactHotOuter);
                 mpb.SetFloat(IntensityId, 1.90f * pulse * flashBoost);
                 mpb.SetFloat(AlphaId, fadeOut);
                 mpb.SetFloat(WarpStrengthId, 0f);
@@ -1072,9 +1416,7 @@ namespace Fbt.View
 
         static void ResolveEyeGeometry(
             Transform unitTransform,
-            Transform headBone,
-            Transform eyeL,
-            Transform eyeR,
+            in EyeLaserAnchor anchor,
             Vector3 fallbackForward,
             float fallbackHeadHeight,
             out Vector3 eyePosL,
@@ -1083,21 +1425,48 @@ namespace Fbt.View
             out Vector3 headUp,
             out Vector3 sideAxis)
         {
-            var refHead = headBone != null ? headBone : (eyeL != null ? eyeL.parent : null);
-            Vector3 rawFwd = refHead != null ? refHead.forward : fallbackForward;
+            var refHead = anchor.HeadBone != null ? anchor.HeadBone : (anchor.EyeL != null ? anchor.EyeL.parent : null);
+            Vector3 rawFwd;
+            if (refHead != null)
+            {
+                rawFwd = anchor.HeadFwdLocal.sqrMagnitude > 1e-5f
+                    ? refHead.TransformDirection(anchor.HeadFwdLocal)
+                    : refHead.forward;
+            }
+            else
+            {
+                rawFwd = fallbackForward;
+            }
             if (rawFwd.sqrMagnitude < 1e-5f) rawFwd = Vector3.forward;
             else rawFwd.Normalize();
 
-            headUp = refHead != null ? refHead.up : Vector3.up;
+            if (refHead != null)
+            {
+                headUp = anchor.HeadUpLocal.sqrMagnitude > 1e-5f
+                    ? refHead.TransformDirection(anchor.HeadUpLocal)
+                    : refHead.up;
+            }
+            else
+            {
+                headUp = Vector3.up;
+            }
             if (headUp.sqrMagnitude < 1e-5f) headUp = Vector3.up;
             else headUp.Normalize();
 
-            if (eyeL != null && eyeR != null)
+            if (anchor.UseHeadLocalEyes && anchor.HeadBone != null)
             {
-                // Matches UnitViews.LeiHengFx.cs calibrated eye-surface offset on lei_heng.fbx.
-                Vector3 eyeOff = rawFwd * 0.076f + headUp * 0.011f;
-                eyePosL = eyeL.position + eyeOff;
-                eyePosR = eyeR.position + eyeOff;
+                eyePosL = anchor.HeadBone.TransformPoint(anchor.LocalEyeL);
+                eyePosR = anchor.HeadBone.TransformPoint(anchor.LocalEyeR);
+                sideAxis = eyePosR - eyePosL;
+                if (sideAxis.sqrMagnitude > 1e-6f) sideAxis.Normalize();
+                else sideAxis = Vector3.Cross(headUp, rawFwd).normalized;
+            }
+            else if (anchor.EyeL != null && anchor.EyeR != null)
+            {
+                float unitScale = Mathf.Max(0.25f, unitTransform.lossyScale.x);
+                Vector3 eyeOff = (rawFwd * anchor.EyeBoneFwdOffset + headUp * anchor.EyeBoneUpOffset) * unitScale;
+                eyePosL = anchor.EyeL.position + eyeOff;
+                eyePosR = anchor.EyeR.position + eyeOff;
                 sideAxis = eyePosR - eyePosL;
                 if (sideAxis.sqrMagnitude > 1e-6f) sideAxis.Normalize();
                 else sideAxis = Vector3.Cross(headUp, rawFwd).normalized;

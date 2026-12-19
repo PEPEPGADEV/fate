@@ -203,6 +203,9 @@ namespace Fbt.View
                     case "weapon": vv.HarpoonBone = t; break;
                     case "hand.R": vv.HandRBone = t; break;
                     case "scabbard": vv.ScabbardBone = t; break;
+                    case "head": vv.HeadBone = t; break;
+                    case "eye.L": vv.EyeLBone = t; break;
+                    case "eye.R": vv.EyeRBone = t; break;
                 }
             }
         }
@@ -430,6 +433,9 @@ namespace Fbt.View
             vv.HarpoonBone = null;
             vv.HandRBone = null;
             vv.ScabbardBone = null;
+            vv.HeadBone = null;
+            vv.EyeLBone = null;
+            vv.EyeRBone = null;
             vv.WeaponBonesSearched = false;
         }
 

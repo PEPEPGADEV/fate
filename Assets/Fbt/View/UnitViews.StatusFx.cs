@@ -539,6 +539,10 @@ namespace Fbt.View
             e.GuardCharmFx?.Destroy(); e.GuardCharmFx = null;
             e.DanteClockFx?.Destroy(); e.DanteClockFx = null;
             e.StrashilkaBaitFx?.Destroy(); e.StrashilkaBaitFx = null;
+            e.HitogamiRatFx?.Destroy(); e.HitogamiRatFx = null;
+            e.HitogamiPoisonFx?.Destroy(); e.HitogamiPoisonFx = null;
+            e.HitogamiRatSeq = -1;
+            if (e.VoiceAudio != null) e.VoiceAudio.Stop();
             CleanupTeterivBeerRig(id);
             if (e.StrashilkaWaitAudio != null) e.StrashilkaWaitAudio.Stop();
             ApplyUnitAlpha(e, 1f, Color.white);
@@ -603,8 +607,10 @@ namespace Fbt.View
 
         Entry Create(int id, string loadout, GameObject modelPrefab)
         {
-            var prefab = modelPrefab != null ? modelPrefab : unitModel;
-            var go = Instantiate(prefab, transform);
+            bool emptyRoot = loadout == Loadouts.HitogamiRat;
+            var prefab = emptyRoot ? null : (modelPrefab != null ? modelPrefab : unitModel);
+            var go = emptyRoot ? new GameObject($"Unit {id}") : Instantiate(prefab, transform);
+            if (emptyRoot) go.transform.SetParent(transform, false);
             go.name = $"Unit {id}";
             var bg = go.AddComponent<Bodygroups>();
             var anim = go.GetComponent<Animation>();
@@ -679,6 +685,11 @@ namespace Fbt.View
                 if (at.name == "chest") entry.HitLocation = at;
                 else if (at.name == "attach_hitloc" && entry.HitLocation == null) entry.HitLocation = at;
                 else if (chestFallback == null && (at.name == "Bip001 Spine1" || at.name == "Chest Ref")) chestFallback = at;
+                if (at.name == "attach_head" || at.name == "G_Head_Attach" || at.name == "Head" || at.name == "head" || at.name == "Bip001 Head" || at.name == "Bip01 Head")
+                    entry.HeadBone = at;
+                else if (entry.HeadBone == null && at.name.IndexOf("Head", System.StringComparison.OrdinalIgnoreCase) >= 0
+                    && at.name.IndexOf("Overhead", System.StringComparison.OrdinalIgnoreCase) < 0)
+                    entry.HeadBone = at;
                 if (ik != null)
                 {
                     if (at.name == "attach_sword") ik.Sword = at;

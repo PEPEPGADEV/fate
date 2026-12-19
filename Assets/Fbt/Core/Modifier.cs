@@ -1025,6 +1025,10 @@ namespace Fbt.Core
             Register<TohnoShikiRSlowModifier>();
             Register<TohnoMysticEyesModifier>();
             Register<ShiroAvalonModifier>();
+            Register<TohnoResonanceModifier>();
+            Register<TohnoAnemiaModifier>();
+            Register<TohnoVoidBanishModifier>();
+            Register<HitogamiPoisonModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

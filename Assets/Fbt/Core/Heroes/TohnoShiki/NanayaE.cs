@@ -125,7 +125,7 @@ namespace Fbt.Core
         public float RawWave2TotalDamage(Unit caster) => RawWave2HitDamage(caster) * Wave2HitCount;
 
         public float EffectiveDashSpeed(Unit caster) =>
-            Math.Clamp((caster?.CurrentMoveSpeed ?? 340f) * DashSpeedMsMult, DashMinSpeed, DashMaxSpeed);
+            Math.Clamp((caster?.CurrentMoveSpeed ?? 340f) * DashSpeedMsMult * TohnoShikiD.NanayaDashSpeedMultiplier(caster), DashMinSpeed, DashMaxSpeed);
 
         internal override bool BlocksActions(Unit caster) =>
             Phase == NanayaEPhase.Wave1Delay

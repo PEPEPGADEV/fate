@@ -962,5 +962,84 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(billy, Order.WeaponSwitch(0)), "Switching to Revolver must succeed once heavy knife CD ends.");
             Assert.IsFalse(d.KnifeEquipped);
         }
+
+        [Test]
+        public void Red1_Q_HasNoCombatLevel_IgnoresDefensesAndDoesNotClash()
+        {
+            var sim = new Simulation();
+            var billy = sim.Spawn(0, Vector2.Zero, 1900f, 330f, Loadouts.Billy);
+            var enemy = sim.Spawn(1, new Vector2(450f, 0f), 2000f, 300f, Loadouts.Proto);
+            var q = BillyQ.Of(billy);
+            var w = BillyW.Of(billy);
+
+            Assert.AreEqual(1, q.EffectiveCombatLevel(billy));
+            Assert.IsTrue(q.HasCombatLevelFor(billy));
+
+            UnlockRed1(sim, billy);
+            Assert.AreEqual(0, q.EffectiveCombatLevel(billy), "FPS Q must have no combat LVL.");
+            Assert.IsFalse(q.HasCombatLevelFor(billy), "FPS Q must hide LVL badge.");
+            Assert.AreEqual(1, w.EffectiveCombatLevel(billy), "FPS W must keep its LVL 1.");
+            Assert.IsTrue(w.HasCombatLevelFor(billy));
+
+            // +1 LVL Master blessing must NOT grant LVL to FPS Q (still 0), while W gets +1 LVL.
+            var ilya = sim.SpawnMaster(billy, Loadouts.Ilyasviel);
+            ilya.MasterUpgraded = true;
+            var bless = IlyasvielBlessing.Of(ilya);
+            Assert.IsNotNull(bless);
+            int blessIdx = -1;
+            for (int i = 0; i < ilya.Abilities.Count; i++)
+                if (ilya.Abilities[i] == bless) { blessIdx = i; break; }
+            Assert.IsTrue(sim.Apply(billy, Order.Cast(blessIdx, Vector2.Zero).WithMaster(true)));
+            Run(sim, bless.CastTime + 0.05);
+            Assert.AreEqual(0, q.EffectiveCombatLevel(billy), "FPS Q must stay no-LVL even with +1 LVL buffs.");
+            Assert.AreEqual(2, w.EffectiveCombatLevel(billy), "FPS W still receives +1 LVL.");
+
+            // 1. Ignores frontal LVL 2 parry/shield and deals full damage without breaking defense.
+            Simulation.Face(enemy, -Vector2.UnitX, instant: true);
+            var shield = sim.ApplyDefense(enemy, enemy, level: 2, duration: 2f, angle: 180f, ParryKind.Reflect);
+            Assert.IsNotNull(shield);
+            float hpBefore = enemy.Health;
+            float torsoPitch = MathF.Atan2(95f - BillyCombo.FirstPersonEyeHeight, Vector2.Distance(billy.Position, enemy.Position));
+            Assert.IsTrue(sim.Apply(billy, Order.CastVector(0, enemy.Position, torsoPitch)));
+            Assert.AreEqual(1, sim.Projectiles.Count);
+            Assert.AreEqual(0, sim.Projectiles[0].Params.Level);
+            Assert.IsFalse(sim.Projectiles[0].Params.CollideWithAttacks, "FPS Q projectile must not participate in attack clashes.");
+            Run(sim, 0.25);
+
+            Assert.Less(enemy.Health, hpBefore, "No-LVL FPS Q must ignore LVL defenses and damage the target.");
+            bool shieldStillPresent = false;
+            for (int i = 0; i < enemy.Modifiers.Count; i++)
+                if (enemy.Modifiers[i] == shield) { shieldStillPresent = true; break; }
+            Assert.IsTrue(shieldStillPresent, "No-LVL FPS Q must not trigger or break enemy LVL defense.");
+
+            // 2. Does NOT clash with an incoming LVL 1 enemy dash (dash continues uninterrupted).
+            Run(sim, 0.35);
+            enemy.Position = new Vector2(500f, 0f);
+            var dashParams = new DashParams
+            {
+                Duration = 0.5f,
+                HitRadius = 90f,
+                CollisionRadius = 90f,
+                Level = 1,
+                NoUnitHits = true,
+            };
+            sim.StartDash(enemy, enemy.Abilities[0], new Vector2(50f, 0f), 1200f, dashParams);
+            Assert.IsNotNull(enemy.Dash);
+
+            int clashCountBefore = 0;
+            for (int i = 0; i < sim.Events.Count; i++)
+                if (sim.Events[i].Kind == SimEventKind.AttackClash) clashCountBefore++;
+
+            float dashPitch = MathF.Atan2(95f - BillyCombo.FirstPersonEyeHeight, Vector2.Distance(billy.Position, enemy.Position));
+            Assert.IsTrue(sim.Apply(billy, Order.CastVector(0, enemy.Position, dashPitch)));
+            Run(sim, 0.15);
+
+            int clashCountAfter = 0;
+            for (int i = 0; i < sim.Events.Count; i++)
+                if (sim.Events[i].Kind == SimEventKind.AttackClash) clashCountAfter++;
+
+            Assert.AreEqual(clashCountBefore, clashCountAfter, "No-LVL FPS Q must never clash with LVL 1 dashes.");
+            Assert.IsNotNull(enemy.Dash, "Enemy LVL 1 dash must not be cancelled by no-LVL FPS Q.");
+        }
     }
 }

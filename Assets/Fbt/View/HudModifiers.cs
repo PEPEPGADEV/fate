@@ -756,6 +756,25 @@ namespace Fbt.View
                         });
                         break;
                     }
+                    case HitogamiPoisonModifier poison:
+                    {
+                        var icon = ItemVisual.IconOf(ItemId.HitogamiRat);
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "hitogami-poison",
+                            Kind = HudBuffKind.Debuff,
+                            Icon = icon,
+                            Glyph = icon == null ? "ЯД" : null,
+                            Badge = "ЯД",
+                            Remaining = poison.Remaining,
+                            Fraction = poison.TotalDuration > 0f ? Mathf.Clamp01(poison.Remaining / poison.TotalDuration) : -1f,
+                            Title = "Отравление Апостола Хитогами",
+                            Description = includeTooltipText
+                                ? $"Получает {Mathf.RoundToInt(poison.DamagePerSecond)} магического урона в секунду. Снимается развеиванием."
+                                : null,
+                        });
+                        break;
+                    }
                     case TeterivBeerModifier beer:
                     {
                         var icon = ItemVisual.IconOf(ItemId.TeterivBeer);
@@ -918,6 +937,63 @@ namespace Fbt.View
                             Title = "Семнадцать разрезов",
                             Description = includeTooltipText
                                 ? $"Восприятие замедлено: скорость передвижения снижена на {slowPct}%."
+                                : null,
+                        });
+                        break;
+                    }
+                    case TohnoResonanceModifier tohnoRes:
+                    {
+                        int dmgPct = Mathf.RoundToInt(tohnoRes.OutgoingDamagePct);
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "tohno-resonance",
+                            Kind = HudBuffKind.Buff,
+                            Glyph = "РИТМ",
+                            Badge = FormatPlusPct(dmgPct),
+                            Remaining = tohnoRes.Remaining,
+                            Fraction = tohnoRes.TotalDuration > 0.001f ? Mathf.Clamp01(tohnoRes.Remaining / tohnoRes.TotalDuration) : -1f,
+                            Title = "Резонанс смены стойки",
+                            Description = includeTooltipText
+                                ? $"Равновесие личностей: следующая атака нанесёт на {dmgPct}% больше урона."
+                                : null,
+                        });
+                        break;
+                    }
+                    case TohnoAnemiaModifier tohnoAnemia:
+                    {
+                        int slowPct = Mathf.RoundToInt(tohnoAnemia.MoveSpeedSlowPct);
+                        int ampPct = Mathf.RoundToInt(tohnoAnemia.IncomingDamageAmpPct);
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "tohno-anemia",
+                            Kind = HudBuffKind.Debuff,
+                            Glyph = "АНЕМ",
+                            Badge = FormatMinusPct(slowPct),
+                            Remaining = tohnoAnemia.Remaining,
+                            Fraction = tohnoAnemia.TotalDuration > 0.001f ? Mathf.Clamp01(tohnoAnemia.Remaining / tohnoAnemia.TotalDuration) : -1f,
+                            Title = "Анемия",
+                            Description = includeTooltipText
+                                ? $"Перегрузка от Мистических глаз: скорость передвижения снижена на {slowPct}%, получаемый урон увеличен на {ampPct}%."
+                                : null,
+                        });
+                        break;
+                    }
+                    case TohnoVoidBanishModifier voidBanish:
+                    {
+                        bool falling = voidBanish.Stage == TohnoVoidBanishModifier.StageFalling;
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "tohno-void-banish",
+                            Kind = HudBuffKind.Debuff,
+                            Glyph = "РАЗЛ",
+                            Badge = falling ? "ПАДЕНИЕ" : "ПУСТОТА",
+                            Remaining = voidBanish.Remaining,
+                            Fraction = (voidBanish.BanishDuration + voidBanish.DropDuration) > 0.01f
+                                ? Mathf.Clamp01(voidBanish.Remaining / (voidBanish.BanishDuration + voidBanish.DropDuration))
+                                : -1f,
+                            Title = "Разлом Смерти",
+                            Description = includeTooltipText
+                                ? (falling ? "Сброс с высоты: при приземлении нанесёт тяжёлый урон и оглушит." : "Поглощён разломом земли; после изгнания рухнет с неба.")
                                 : null,
                         });
                         break;
@@ -1350,6 +1426,71 @@ namespace Fbt.View
                 Title = "Заряды Нанаи",
                 Description = nanayaDesc,
             });
+
+            if (d.Evolution != TohnoEvolution.None)
+            {
+                bool saju = d.Evolution == TohnoEvolution.Satsujinki;
+                results.Add(new HudBuffInfo
+                {
+                    Key = "tohno-evolution",
+                    Kind = saju ? HudBuffKind.Buff : HudBuffKind.Parry,
+                    Glyph = saju ? "САЦУ" : "НАН+",
+                    Badge = saju ? "100" : "100",
+                    Remaining = -1f,
+                    Fraction = 1f,
+                    Title = saju ? "Пробуждение: Сацудзинки" : "Пробуждение: Чистый Наная",
+                    Description = includeTooltipText
+                        ? (saju
+                            ? "Обе стойки сохранены. Способность F в стойке Тоно заменена на Разлом Смерти; повязка (G) снимается быстрее и медленнее снижает обзор."
+                            : "Стойка Тоно навсегда отключена. Рывки Нанаи быстрее, перехват F оглушает врагов, а убийства сбрасывают Q и F.")
+                        : null,
+                });
+            }
+            else
+            {
+                var mind = d.GetMindState(unit);
+                if (mind != TohnoMindState.Neutral)
+                {
+                    results.Add(new HudBuffInfo
+                    {
+                        Key = "tohno-mind-state",
+                        Kind = mind == TohnoMindState.Balance ? HudBuffKind.Buff : (mind == TohnoMindState.TohnoDominant ? HudBuffKind.Buff : HudBuffKind.Parry),
+                        Glyph = mind == TohnoMindState.Balance ? "БАЛ" : (mind == TohnoMindState.TohnoDominant ? "ГЛАЗ" : "КРОВЬ"),
+                        Badge = mind == TohnoMindState.Balance ? "РИТМ" : (mind == TohnoMindState.TohnoDominant ? "ТОНО" : "НАНАЯ"),
+                        Remaining = -1f,
+                        Fraction = -1f,
+                        Title = mind == TohnoMindState.Balance
+                            ? "Состояние: Равновесие"
+                            : (mind == TohnoMindState.TohnoDominant ? "Состояние: Перекос Тоно" : "Состояние: Кровь Нанаи"),
+                        Description = includeTooltipText
+                            ? (mind == TohnoMindState.Balance
+                                ? "Ритм смены стойки (D) усилен: длиннее шаг, быстрее откат и бонус к урону следующей атаки."
+                                : (mind == TohnoMindState.TohnoDominant
+                                    ? "Шире сектор разреза снарядов в G (на 50+ зарядах — до LVL 2), но удержание G дольше 6 с вызывает анемию после надевания очков."
+                                    : "Рывки Нанаи быстрее, убийства сокращают перезарядку Q/W/E на 40%, но после убийства на 3.5 с фиксируется стойка Нанаи."))
+                            : null,
+                    });
+                }
+            }
+
+            if (d.BloodlustLockRemaining > 0.05f)
+            {
+                results.Add(new HudBuffInfo
+                {
+                    Key = "tohno-bloodlust-lock",
+                    Kind = HudBuffKind.Debuff,
+                    Glyph = "СРЫВ",
+                    Badge = "НАНАЯ",
+                    Remaining = d.BloodlustLockRemaining,
+                    Fraction = d.NanayaBloodlustLockDuration > 0.01f
+                        ? Mathf.Clamp01(d.BloodlustLockRemaining / d.NanayaBloodlustLockDuration)
+                        : -1f,
+                    Title = "Срыв в Нанаю",
+                    Description = includeTooltipText
+                        ? "Кровь убийцы подавляет рассудок: возврат в стойку Тоно временно заблокирован."
+                        : null,
+                });
+            }
         }
     }
 

@@ -7,6 +7,158 @@ namespace Fbt.View
         static PatchVersion[] BuildArchivedVersions() => new[]
         {
             new PatchVersion(
+                "0.6.14",
+                "2026-12-18",
+                "Правка «Пылающей Шуры» Икки, снятие запрета на телепортацию у Хэя и Бруно, ослабление F Широ и «Пива», «Большой Боб» и полный ассортимент Чёрного рынка Кирицугу в Дуэли",
+                new[]
+                {
+                    new PatchGroup(
+                        "Икки Куроганэ",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/ikki_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Жёлтый талант 1 («Инстинкт и выпад» · T): убран досрочный выпуск по повторному нажатию или отпусканию T — удар наносится только по завершении полной подготовки или по реакции на врага.",
+                                "Hud/ikki_t"),
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Красный талант 1 («Пылающая Шура»): когда тик выжигания должен убить Икки, Шура завершается вместо смерти и оставляет 1 HP.",
+                                "Hud/ikki_f"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Ikki }),
+                    new PatchGroup(
+                        "Хэй",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/hei_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "W («Я вижу неотсосанные члены?!»): сбитие полёта и оглушение от вражеского урона теперь срабатывает только при получении урона ≥ 25.",
+                                "Hud/hei_w"),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Q («Стальной трос»): привязь больше не запрещает телепортацию и применение W-печати Мастера (телепортация Мастера развеивает трос и освобождает цель).",
+                                "Hud/hei_q"),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "R («Шквал Чёрного Жнеца» · красный талант 1 «Приговор Контрактора»): подготовка направленного R во врага (0–3 молнии) теперь разрывается, если цель отошла дальше дальности применения + 350 (800 / 850 / 900 / 950; на 4–5 молниях по-прежнему без ограничения по карте).",
+                                "Hud/hei_r"),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Наэлектрилизованные проводящие объекты (D / Q / W / E / R / W+T / G): радиус поражения током уменьшен с +155 до +100 от радиуса объекта.",
+                                "Hud/hei_d"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Hei }),
+                    new PatchGroup(
+                        "Бруно Буччеллати",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/bruno_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Q («Zipper Arm»), R («Ari Rush»), T («Zipper Slam» / «Arrivederci») и жёлтый талант 4 («ZIPPER MINE») больше не запрещают применение W-печати Мастера. Запрет телепортации сохранён только у захвата через портал (F → E).",
+                                "Hud/bruno_q"),
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Захватывающие G-комбо врагов (Лэй Хэн, Ли Шувэнь, Веспа, Рикардо и зеркальный Бруно) теперь проходят сквозь Sticky Fingers, не стопорясь и не тратя попадание на Стенд (активный дэш Стенда по-прежнему клэшится).",
+                                "Hud/bruno_d"),
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "R («Ari Rush»): серия ударов ускорена на 35% (1.5 → 1.1 с, замах финишера 0.24 → 0.18 с, подбрасывание/обездвиживание 1.05 → 0.95 с; урон без изменений).",
+                                "Hud/bruno_r"),
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "T2 («Arrivederci»): ускорены погружение (0.42 → 0.28 с), серия ударов снизу (3.0 → 1.5 с), замах финишера (0.38 → 0.28 с), отбрасывание (0.42 → 0.34 с) и оглушение после финишера (0.55 → 0.35 с; урон без изменений).",
+                                "Hud/bruno_arrivederci"),
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "G («МЫ ТОЖЕ ОДНИ ПРИДЁМ»): ускорены все стадии комбо (серия Стенда 1.4 → 0.9 с, полёт 0.72 → 0.46 с, выход и избиение бандой 6.6 → 3.88 с, оглушение после финишера 0.55 → 0.4 с; суммарный урон без изменений).",
+                                "Hud/bruno_g"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Bruno }),
+                    new PatchGroup(
+                        "Широ Эмия",
+                        "МАСТЕР",
+                        "cat-master",
+                        "Hud/shiro_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            /* Временно отключено (ShiroEvolution.RoutesEnabled = false); сохранено на будущее.
+                            new PatchChange(
+                                PatchChangeKind.New,
+                                "Этап 4 — выбор рута (Fate / UBW / Heaven's Feel): Fate даёт защитные баффы с регеном ценой −12% исх. урона и +10% КД, а также переключение ПКМ по F между «Калибурн» (волна урона + хил на 5+Апгрейде) и «Авалон» (сильное развеивание ослаблений, щит 360° LVL 3→4, −60→80% урона, хил и контр-волна при блоке); UBW усиливает шквал клинков, КДР (−10%) и скидку Проекции (−10%) ценой +10% вход. урона; Heaven's Feel даёт буст статов/урона/скорости ценой −20% МР, +18% вход. урона и −25% лечения, плюс ПКМ по F между «Девять Жизней» (рывок + 8+1 ударов) и «Кинжал Azoth» (точечный удар с сильным развеиванием).",
+                                "Hud/shiro_passive_complete"),
+                            */
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "F («Проецируемое оружие»): длительность орбиты мечей на себя и союзников снижена с 25 до 12 с.",
+                                "Hud/shiro_f"),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Проекция предметов (R): «Контракт (НЕ СВО)» больше нельзя воссоздавать Проекцией Широ.",
+                                "Hud/item_contract",
+                                affectedItems: new[] { ItemId.Contract }),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Shiro }),
+                    new PatchGroup(
+                        "Эмия Кирицугу",
+                        "МАСТЕР",
+                        "cat-master",
+                        "Hud/kiritsugu_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Прямой Чёрный рынок в событии «Дуэль»: открыт весь фиолетовый и красный тиры без исключений (добавлены «Контракт», «Страж реакции», «Страшилка» и «Большой Боб»).",
+                                "Hud/kiritsugu_passive",
+                                affectedItems: new[] { ItemId.Strashilka, ItemId.BigBob, ItemId.Contract, ItemId.BlackMarketGuard }),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Kiritsugu }),
+                    new PatchGroup(
+                        "Событие «Дуэль»",
+                        "СИСТЕМА",
+                        "cat-system",
+                        "Hud/len_passive",
+                        isPortrait: false,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Применение комбо G заблокировано на всё время события «Дуэль» для всех героев (и дуэлянтов, и союзников во время врыва)."),
+                        }),
+                    new PatchGroup(
+                        "Предметы и Чёрный рынок",
+                        "ПРЕДМЕТЫ",
+                        "cat-items",
+                        "Hud/item_craft_beer",
+                        isPortrait: false,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "«Пиво»: мгновенное восстановление уникального ресурса героя снижено со 100% до 25% (округление вверх для целых зарядов: +2 патрона Билли и Лэй Хэну, +3 заряда Рикардо).",
+                                "Hud/item_craft_beer",
+                                affectedItems: new[] { ItemId.CraftBeer }),
+                            new PatchChange(
+                                PatchChangeKind.New,
+                                "«Большой Боб» добавлен в красный тир Чёрного рынка (10 000 з.): сбрасывается с неба в выбранную точку и до конца раунда преследует прыжками ближайшего врага (видит невидимых, без LVL, не бьёт союзников).",
+                                "Hud/duel_big_bob",
+                                affectedItems: new[] { ItemId.BigBob }),
+                        }),
+                }),
+            new PatchVersion(
                 "0.6.13",
                 "2026-12-17",
                 "Правки Мастера Лен (пассивка, R и арена «Снежная буря»), ослабление Красного таланта 1 Икки и фикс подбрасываний Бруно",

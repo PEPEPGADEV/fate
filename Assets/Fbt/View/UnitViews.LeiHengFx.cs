@@ -20,7 +20,7 @@ namespace Fbt.View
             public GameObject DProcGo;
             public Material DProcMat;
             public float DProcElapsed, DProcAspect = 16f / 9f;
-            public LeiHengEyeLaserRig EyeLasers;
+            public EyeLaserRig EyeLasers;
             public LeiHengAmmoKind LastQAmmo, LastEAmmo, LastRSlamAmmo;
             public Vector3 LastRibbonPos, LastOverdrivePos, LastOdTrailPos;
             public bool HasLastRibbonPos, HasLastOverdrivePos, HasLastOdTrailPos;
@@ -204,23 +204,6 @@ namespace Fbt.View
             UpdateLeiHengDProcPopup(e, fx, visible: true, cam != null ? cam.transform.rotation : Quaternion.identity, dt: 0f);
         }
 
-        void TriggerLeiHengEyeLasers(Entry e, LeiHengLoadoutView lv, LeiHengFxState fx, Unit unit)
-        {
-            if (e == null || e.Transform == null || fx == null || unit == null || !unit.IsAlive) return;
-            EnsureSharedLeiHengVfxAssets();
-            ResolveLeiHengFxBones(e, lv, fx);
-            fx.EyeLasers ??= new LeiHengEyeLaserRig();
-            fx.EyeLasers.Trigger(e.Transform, lhQuadMesh, lhSpriteAlphaMat, lhSpriteAddMat, lhRingAddMat, LhDProcDuration);
-            var cam = Camera.main;
-            block ??= new MaterialPropertyBlock();
-            fx.EyeLasers.Update(e.Transform, fx.HeadBone, fx.EyeL, fx.EyeR, GetLeiHengForward(e, unit), e.HeadHeight,
-                visible: true, cam, cam != null ? cam.transform.rotation : Quaternion.identity, dt: 0f, clock: Mathf.Max(0.01f, unit.TimeScale), block);
-            Vector3 facePos = fx.HeadBone != null
-                ? fx.HeadBone.position + fx.HeadBone.forward * 0.25f
-                : e.Transform.position + Vector3.up * (e.HeadHeight > 0.2f ? e.HeadHeight : 1.95f) + GetLeiHengForward(e, unit) * 0.25f;
-            SpawnLeiHengFlashLight(unit.Id, facePos, new Color(1f, 0.08f, 0.06f), 4.6f, 4.8f, 0.30f);
-        }
-
         static void UpdateLeiHengDProcPopup(Entry e, LeiHengFxState fx, bool visible, Quaternion camRot, float dt)
         {
             if (fx == null || fx.DProcGo == null) return;
@@ -391,7 +374,6 @@ namespace Fbt.View
             {
                 var fx = EnsureLeiHengFxState(lv);
                 SpawnLeiHengDProcPopup(e, lv, fx, unit);
-                TriggerLeiHengEyeLasers(e, lv, fx, unit);
             }
         }
 
@@ -719,6 +701,11 @@ namespace Fbt.View
             bool aliveVisible = unit != null && unit.IsAlive && !e.HiddenByFog && !e.HiddenInSky && !e.MeshHidden && e.Transform != null && e.Transform.gameObject.activeSelf;
             float clock = ResolveUnitClock(entryIndex);
             float dtPop = wasWorldPaused ? 0f : frameDt * clock;
+            var lf = LeiHengF.Of(unit);
+            int maxInner = lf != null ? lf.EffectiveMaxStacks(unit) : 15;
+            int innerCount = LeiHengInnerStrengthModifier.Of(unit)?.Stacks ?? (lf != null ? lf.CurrentStacks(unit) : 0);
+            bool maxInnerStacks = unit != null && unit.IsAlive && maxInner > 0 && innerCount >= maxInner;
+
             if (unit == null || !unit.IsAlive)
             {
                 DestroyLeiHengDProcPopup(fx);
@@ -727,11 +714,12 @@ namespace Fbt.View
             else
             {
                 UpdateLeiHengDProcPopup(e, fx, aliveVisible, camRot, dtPop);
-                if (fx.EyeLasers != null && fx.EyeLasers.IsActive)
+                if (maxInnerStacks || (fx.EyeLasers != null && fx.EyeLasers.IsActive))
                 {
                     if (aliveVisible) ResolveLeiHengFxBones(e, lv, fx);
-                    fx.EyeLasers.Update(e.Transform, fx.HeadBone, fx.EyeL, fx.EyeR, GetLeiHengForward(e, unit), e.HeadHeight,
-                        aliveVisible, cam, camRot, dtPop, clock, block);
+                    var eyeAnchor = EyeLaserAnchor.FromEyeBones(fx.HeadBone, fx.EyeL, fx.EyeR, forwardOffset: 0.076f, upOffset: 0.011f);
+                    SyncHeroEyeLasers(ref fx.EyeLasers, EyeLaserStyle.Crimson, e, entryIndex, unit,
+                        maxInnerStacks, aliveVisible, in eyeAnchor, cam, camRot);
                 }
             }
             if (!aliveVisible) { HideLeiHengFxRigs(fx, destroyExhale: e == null || e.HiddenByFog || e.MeshHidden); fx.WasPaused = wasWorldPaused; return; }
@@ -801,7 +789,6 @@ namespace Fbt.View
             }
 
             // 4. Eye_L & Eye_R crimson-gold glints
-            int innerCount = LeiHengInnerStrengthModifier.Of(unit)?.Stacks ?? 0;
             bool laserEyesOn = fx.EyeLasers != null && fx.EyeLasers.IsActive;
             bool eyesOn = !laserEyesOn && (innerCount >= 10 || comboActive || LeiHengShinModifier.Of(unit) != null);
             if (fx.EyeL != null && fx.EyeR != null)

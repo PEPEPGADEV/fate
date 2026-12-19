@@ -34,7 +34,7 @@ namespace Fbt.Core
         public const int Wanted = 11;
 
         // Red talents (12..13, mutually exclusive)
-        /// <summary>Red 1 — Gunfighter's Eyes («Глазами стрелка»): permanent first-person mode (no Noir filter), FPS controls, fast non-ricochet LMB Q, free D-empowered RMB W, 2 s Reload (10 s Stash ICD), directional Shift-dash, D permanently armed.</summary>
+        /// <summary>Red 1 — Gunfighter's Eyes («Глазами стрелка»): permanent first-person mode (no Noir filter), FPS controls, fast non-ricochet no-LVL LMB Q, free D-empowered RMB W, 2 s Reload (10 s Stash ICD), directional Shift-dash, D permanently armed.</summary>
         public const int FirstPerson = 12;
         /// <summary>Red 2 — Quickdraw («Быстрая рука»): removes Q and W cast points (W primary bullet +75% faster, W damage -20%, W+D stun 0.2 s/pellet), lets E target an enemy within 750 u to backdash into a 6-shot / 4 s rapid-Q stance (0 s CD, straight non-ricochet, 70% Q damage, no D bullet spend, exit on movement), and makes R ignore regular stuns.</summary>
         public const int Quickdraw = 13;

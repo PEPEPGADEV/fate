@@ -106,7 +106,7 @@ namespace Fbt.Core
         public float RawPassDamage(Unit caster) => (caster?.Agility ?? 0f) * PassDamageMultiplier;
 
         public float EffectivePassSpeed(Unit caster) =>
-            Math.Clamp((caster?.CurrentMoveSpeed ?? 340f) * PassSpeedMsMult, PassMinSpeed, PassMaxSpeed);
+            Math.Clamp((caster?.CurrentMoveSpeed ?? 340f) * PassSpeedMsMult * TohnoShikiD.NanayaDashSpeedMultiplier(caster), PassMinSpeed, PassMaxSpeed);
 
         internal override bool AffectsUnitHeight => true;
         internal override bool IsDirectOnlyActive(Unit caster) => Phase == NanayaWPhase.Backflip;

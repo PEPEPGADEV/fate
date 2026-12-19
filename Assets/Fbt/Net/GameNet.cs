@@ -559,7 +559,7 @@ namespace Fbt.Net
                 "hero_relics", "zelretch_sword", "pig_brick", "fate_pig",
                 "guard_charm", "vanish_step", "kaleidoscope", "tohsaka_tokiomi", "bat", "kawarimi", "wards",
                 "dante_clock", "strashilka", "black_market_guard", "blink_dagger", "teteriv_beer",
-                "contract", "dust_of_appearance", "doom_shroom", "squash", "craft_beer",
+                "contract", "dust_of_appearance", "doom_shroom", "squash", "craft_beer", "hitogami_rat",
             })
             {
                 string path = $"npc/items/{file}.kv";

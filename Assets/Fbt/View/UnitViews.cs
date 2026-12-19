@@ -74,7 +74,7 @@ namespace Fbt.View
 
         internal sealed class Entry
         {
-            public Transform Transform, HitLocation;
+            public Transform Transform, HitLocation, HeadBone;
             public Animation Animation;
             public Bodygroups Bodygroups;
             public ClipFades Fades;
@@ -106,8 +106,8 @@ namespace Fbt.View
             public readonly PredictedEventFilter PredictedEvents = new PredictedEventFilter();
             public float HitFlashRemaining, KnockbackTrailTimer = -1f, BleedBurstRemaining, BleedApplyCooldown, SquashFlattenHold, SquashFlattenElapsed, SquashMenacingTimer;
             public VfxPlayer.Effect StunFx, BoostFx, KiritsuguMark, LenSleepMark, ShiroAvalonFx, BleedLoopFx, BleedBurstFx;
-            public VfxPlayer.Effect GuardCharmFx, DanteClockFx, StrashilkaBaitFx;
-            public int SeenStrashilkaOpen, SeenStrashilkaSpawn, SeenStrashilkaStep, SeenStrashilkaThrow;
+            public VfxPlayer.Effect GuardCharmFx, DanteClockFx, StrashilkaBaitFx, HitogamiRatFx, HitogamiPoisonFx;
+            public int SeenStrashilkaOpen, SeenStrashilkaSpawn, SeenStrashilkaStep, SeenStrashilkaThrow, HitogamiRatSeq = -1;
             public float RenderedAlpha = 1f;
             public Color RenderedTint = Color.white;
             public bool UsingTranslucentMaterials, RenderedStealth, RenderedChameleon;
@@ -474,6 +474,7 @@ namespace Fbt.View
                 Loadouts.StrashilkaMine => FindTableModel("models/props_gameplay/neutral_stash.vmdl"),
                 Loadouts.StrashilkaHunter => FindTableModel("models/items/strashilka/bashenan_hei.vmdl"),
                 Loadouts.Squash => ResolveSquashPrefab() ?? unitModel,
+                Loadouts.HitogamiRat => null,
                 _ => unitModel,
             };
         }
@@ -765,7 +766,7 @@ namespace Fbt.View
                     int musicPriority = e.ComboMusic.spatialBlend < 0.5f ? 32 : 64;
                     if (e.ComboMusic.priority != musicPriority) e.ComboMusic.priority = musicPriority;
                 }
-                ViewClock.ApplyBulletTimeAudio(e.Audio, e.StrashilkaWaitAudio, e.AudioLowPass, unit.TimeScale);
+                ViewClock.ApplyBulletTimeAudio(e.Audio, e.StrashilkaWaitAudio ?? e.VoiceAudio, e.AudioLowPass, unit.TimeScale);
                 float unitDt = frameDt * unit.TimeScale;
                 if (e.LoadoutView is MasterLoadoutView mv && mv.KiritsuguHideRemaining > 0f)
                     mv.KiritsuguHideRemaining = Mathf.Max(0f, mv.KiritsuguHideRemaining - unitDt);
@@ -907,6 +908,8 @@ namespace Fbt.View
                     && ShowStrashilka(e, drawnWorld, unit, hidden);
                 if (loadout == Loadouts.Squash)
                     ShowSquash(e, drawnWorld, unit, hidden, ownUnit == null || sameTeam);
+                if (loadout == Loadouts.HitogamiRat)
+                    ShowHitogamiRat(e, drawnWorld, unit, hidden, ownUnit == null || sameTeam);
                 bool lenStealthEnemy = !sameTeam && drawnWorld.HasLenStealth(unit);
                 bool masterActing = ShowMasterAndCompanions(e, drawnWorld, unit, localOwned, hidden, ownUnit, unitSpeed);
                 ShowKiritsuguMark(e, unit, hidden);

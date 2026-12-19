@@ -40,6 +40,7 @@ namespace Fbt.Net
         SetDummyEnabled = 26,
         SetDummyConfig = 27,
         ResetDummyCombo = 28,
+        ApplyHeroSandboxPreset = 29,
     }
 
     /// <summary>Reliable sandbox tool action sent by clients in host-enabled Multiplayer Test Mode (strictly rejected when TestMode is off).</summary>
@@ -381,6 +382,19 @@ namespace Fbt.Net
                 case TestActionKind.ResetDummyCombo:
                     server.Dummy.ResetCombo();
                     return true;
+                case TestActionKind.ApplyHeroSandboxPreset:
+                {
+                    if (target == null) return false;
+                    for (int i = 0; i < target.Abilities.Count; i++)
+                    {
+                        if (target.Abilities[i] is ISandboxPresetAbility presetAb)
+                        {
+                            presetAb.ApplySandboxPreset(server, target, arg0);
+                            return true;
+                        }
+                    }
+                    return false;
+                }
                 default:
                     return false;
             }

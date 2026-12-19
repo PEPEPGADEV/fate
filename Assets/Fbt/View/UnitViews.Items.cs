@@ -29,7 +29,16 @@ namespace Fbt.View
                 e.DanteClockFx = null;
             }
 
-            if (unit.Loadout != Loadouts.Squash && unit.Loadout != Loadouts.StrashilkaMine)
+            var poison = !hidden && unit.IsAlive ? HitogamiPoisonModifier.Of(unit) : null;
+            SyncLoopEffect(ref e.HitogamiPoisonFx, poison != null, ItemVisual.HitogamiRatPoisonMdx,
+                unit.Id, e.Transform.position + Vector3.up * 0.45f, Quaternion.identity, destroyOnEnd: true,
+                onSpawn: fx =>
+                {
+                    fx.SetUniformScale(0.95f);
+                    if (fx.Mdx != null) fx.Mdx.Tint = new System.Numerics.Vector4(0.65f, 1.35f, 0.42f, 0.85f);
+                });
+
+            if (unit.Loadout != Loadouts.Squash && unit.Loadout != Loadouts.StrashilkaMine && unit.Loadout != Loadouts.HitogamiRat)
             {
                 var flat = unit.IsAlive ? SquashFlattenedModifier.Of(unit) : null;
                 if (flat != null)
@@ -549,6 +558,155 @@ namespace Fbt.View
                 yawDeg: -fillProgress * 70f, dashed: true);
             if (fillProgress > 0.01f)
                 PushAoeFillPulseDecal(landWorld, directR, fillProgress, glowCol * new Color(1f, 1f, 1f, 0.65f));
+        }
+
+        // WC3 Rat.mdx sequences: [0] Stand, [1] Walk, [2] Stand - 3, [3] Attack, [4] Death, [5] Spell
+        const int HitogamiRatSeqStand = 0;
+        const int HitogamiRatSeqWalk = 1;
+        const int HitogamiRatSeqAttack = 3;
+        const int HitogamiRatSeqSpell = 5;
+        const float HitogamiRatBaseScale = 1.40f;
+        const float HitogamiRatMaxScale = 4.65f;
+        // Rat.mdx geoset 0 paws start at Z ≈ +6.5 WC3 u (6.5 * 0.65 * 0.01 ≈ 0.0423 m per unit scale).
+        const float HitogamiRatFootOffsetPerScale = 0.045f;
+
+        static Vector3 ResolveHitogamiHeadTop(Entry victimEntry)
+        {
+            if (victimEntry == null || victimEntry.Transform == null)
+                return Vector3.zero;
+            if (victimEntry.HeadBone != null)
+                return victimEntry.HeadBone.position + Vector3.up * 0.14f;
+            if (victimEntry.HitLocation != null)
+                return victimEntry.HitLocation.position + Vector3.up * 0.42f;
+            float fallbackH = Mathf.Clamp(victimEntry.HeadHeight - 0.85f, 1.05f, 1.55f);
+            return victimEntry.Transform.position + Vector3.up * fallbackH;
+        }
+
+        void ShowHitogamiRat(Entry e, Simulation world, Unit unit, bool hidden, bool friendly)
+        {
+            var rat = HitogamiRatAbility.Of(unit);
+            if (rat == null || hidden || !unit.IsAlive || rat.Stage == HitogamiRatStage.Idle)
+            {
+                if (e.HitogamiRatFx != null)
+                {
+                    e.HitogamiRatFx.Destroy();
+                    e.HitogamiRatFx = null;
+                }
+                e.HitogamiRatSeq = -1;
+                if ((!unit.IsAlive || rat == null || rat.Stage == HitogamiRatStage.Idle) && e.VoiceAudio != null && e.VoiceAudio.isPlaying)
+                    e.VoiceAudio.Stop();
+                return;
+            }
+
+            float subTickDt = wasWorldPaused ? 0f : frameInterpT * Simulation.TickDt * unit.TimeScale;
+            float smoothElapsed = rat.StageElapsed + subTickDt;
+            float p = rat.StageDuration > 1e-4f ? Mathf.Clamp01(smoothElapsed / rat.StageDuration) : 1f;
+
+            Entry victimEntry = rat.TargetUnitId >= 0 && rat.TargetUnitId < entries.Count ? entries[rat.TargetUnitId] : null;
+            bool ridingLiveVictim = victimEntry != null && victimEntry.Transform != null
+                && victimEntry.CurrentUnit != null && victimEntry.CurrentUnit.IsAlive
+                && !victimEntry.HiddenByFog && victimEntry.Transform.gameObject.activeSelf;
+
+            Vector3 worldPos = e.Transform.position;
+            Quaternion worldRot = e.Transform.rotation;
+            float ratScale = HitogamiRatBaseScale;
+            int desiredSeq = HitogamiRatSeqWalk;
+            float animSpeed = 1.85f;
+            var tint = new System.Numerics.Vector4(1.08f, 1.08f, 1.05f, 1f);
+
+            switch (rat.Stage)
+            {
+                case HitogamiRatStage.Chasing:
+                {
+                    worldPos.y -= ratScale * HitogamiRatFootOffsetPerScale;
+                    desiredSeq = HitogamiRatSeqWalk;
+                    animSpeed = 1.95f;
+                    break;
+                }
+                case HitogamiRatStage.Leaping:
+                {
+                    Vector3 fromPos = WorldScale.ToWorld(rat.StartPosition);
+                    Vector3 headTop = ridingLiveVictim
+                        ? ResolveHitogamiHeadTop(victimEntry)
+                        : WorldScale.ToWorld(rat.LandPosition) + Vector3.up * 1.25f;
+                    Vector3 horiz = Vector3.Lerp(fromPos, headTop, p);
+                    float arcY = Mathf.Sin(p * Mathf.PI) * 0.65f;
+                    worldPos = new Vector3(horiz.x, horiz.y + arcY - ratScale * HitogamiRatFootOffsetPerScale, horiz.z);
+                    Vector3 flatDelta = headTop - fromPos;
+                    flatDelta.y = 0f;
+                    if (flatDelta.sqrMagnitude > 1e-4f)
+                        worldRot = Quaternion.LookRotation(flatDelta.normalized);
+                    desiredSeq = HitogamiRatSeqAttack;
+                    animSpeed = 2.2f;
+                    break;
+                }
+                case HitogamiRatStage.Inflating:
+                {
+                    Vector3 anchorBase = ridingLiveVictim
+                        ? victimEntry.Transform.position
+                        : e.Transform.position;
+                    float swell = Mathf.Pow(p, 1.32f);
+                    float pulse = Mathf.Sin(p * p * 38f) * (0.04f + 0.14f * p);
+                    ratScale = Mathf.Lerp(HitogamiRatBaseScale, HitogamiRatMaxScale, swell) * (1f + pulse);
+
+                    float shakeAmp = p > 0.50f ? ((p - 0.50f) / 0.50f) * 0.10f : 0f;
+                    float tPhase = (wasWorldPaused ? 0f : Time.time) * 44f + unit.Id * 2.1f;
+                    Vector3 jitter = shakeAmp > 0f
+                        ? new Vector3(Mathf.Sin(tPhase) * shakeAmp, Mathf.Abs(Mathf.Cos(tPhase * 1.3f)) * shakeAmp * 0.4f, Mathf.Cos(tPhase * 1.7f) * shakeAmp)
+                        : Vector3.zero;
+
+                    Vector3 seatPos = ridingLiveVictim ? ResolveHitogamiHeadTop(victimEntry) : anchorBase;
+                    seatPos.y -= ratScale * HitogamiRatFootOffsetPerScale;
+                    worldPos = seatPos + jitter;
+                    if (ridingLiveVictim)
+                        worldRot = victimEntry.Transform.rotation * Quaternion.Euler(0f, Mathf.Sin(p * 14f) * 10f * p, Mathf.Sin(tPhase * 0.5f) * 8f * p);
+
+                    desiredSeq = p < 0.72f ? HitogamiRatSeqSpell : HitogamiRatSeqStand;
+                    animSpeed = Mathf.Lerp(1.2f, 3.2f, p);
+
+                    float flash = 0.5f + 0.5f * Mathf.Sin(p * p * 42f);
+                    float rTint = Mathf.Lerp(1.05f, 1.55f, swell) + flash * 0.35f * p;
+                    float gTint = Mathf.Lerp(1.12f, 1.45f, Mathf.Sin(p * Mathf.PI)) * Mathf.Lerp(1f, 0.35f, swell * swell);
+                    float bTint = Mathf.Lerp(1.02f, 0.22f, swell);
+                    tint = new System.Numerics.Vector4(rTint, gTint, bTint, 1f);
+
+                    float blastR = ItemCatalog.HitogamiRatExplosionRadius;
+                    var baseCol = friendly
+                        ? new Color(0.32f, 0.92f, 0.24f, 0.26f + 0.20f * p)
+                        : new Color(0.74f, 0.94f, 0.18f, 0.30f + 0.24f * p);
+                    var glowCol = friendly
+                        ? new Color(0.55f, 1.00f, 0.36f, 0.58f + 0.34f * p)
+                        : new Color(0.98f, 0.42f, 0.16f, 0.66f + 0.32f * p);
+                    PushAoeZoneDecal(anchorBase, blastR, baseCol, glowCol, yawDeg: p * 160f, dashed: p < 0.78f);
+                    PushAoeFillPulseDecal(anchorBase, blastR, p, glowCol * new Color(1f, 1f, 1f, 0.48f), yawDeg: -p * 110f);
+                    break;
+                }
+            }
+
+            e.Transform.position = worldPos;
+            e.Transform.rotation = worldRot;
+
+            if (e.HitogamiRatFx == null || !e.HitogamiRatFx.IsAlive)
+            {
+                e.HitogamiRatFx = VfxPlayer.Play(ItemVisual.HitogamiRatMdx, worldPos, worldRot);
+                e.HitogamiRatFx?.BindClock(unit.Id);
+                e.HitogamiRatSeq = -1;
+            }
+            if (e.HitogamiRatFx != null)
+            {
+                e.HitogamiRatFx.SetControlPoint(0, worldPos, worldRot);
+                e.HitogamiRatFx.SetUniformScale(ratScale);
+                e.HitogamiRatFx.TimeScale = animSpeed * unit.TimeScale;
+                if (e.HitogamiRatFx.Mdx != null)
+                {
+                    if (e.HitogamiRatSeq != desiredSeq)
+                    {
+                        e.HitogamiRatFx.Mdx.SetSequence(desiredSeq);
+                        e.HitogamiRatSeq = desiredSeq;
+                    }
+                    e.HitogamiRatFx.Mdx.Tint = tint;
+                }
+            }
         }
     }
 }

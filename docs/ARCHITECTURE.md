@@ -99,7 +99,7 @@ Code lives under `Assets/Fbt`, one folder and `.asmdef` per assembly.
   `DescriptionBlocks`, and `HudModifiers` store UI copy/descriptors outside Core. `GameHud` hosts
   `DuelTopBar`, `HudMinimap`, `MatchMenu` (`LobbyStagePreview`, `KitInspectorView`), `CodexPanel`
   (`CodexCatalog`), `PatchNotesPanel`, `StrictRulesPanel`, `DeathRecapPanel`, `MapPingController`,
-  `ScoreboardPanel`, `MatchPodiumStage` (3D end-of-match podium), `FirstPersonAimOverlay`,
+  `ScoreboardPanel`, `MatchPodiumStage` (3D end-of-match podium), `FirstPersonAimOverlay`, `QteTrialOverlay`,
   hero-agnostic `HeroPanel`, `BlackMarketPanel`, `DuelMerchantPanel`, `EventBriefingPanel`,
   `EventEncyclopediaPanel` (sharing `EventEncyclopediaCatalog`), fullscreen `TalentTreePanel`,
   `UnitBars`, and procedural 3-style chrome (`HudStyleEngine`, `HudChrome`, `HudBars.cs`).

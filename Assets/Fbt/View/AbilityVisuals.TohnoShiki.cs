@@ -4,12 +4,17 @@ namespace Fbt.View
 {
     public sealed partial class AbilityVisual
     {
+        // WC3 MDX assets referenced by standalone TohnoShiki view classes (discovered automatically by Wc3MdxImporter).
+        internal const string TohnoSajuSlashRedMdx = "war3mapimported/e_basicstrike_blue_red.mdx";
+        internal const string TohnoSajuDeathLineRedMdx = "war3mapimported/re2.mdx";
+        internal const string SatsujinkiDiveRingMdx = "war3mapimported/dash sfx.mdx";
+        internal const string SatsujinkiImpactWebMdx = "war3mapimported/tx.mdx";
+        internal const string SatsujinkiFissureTelegraphMdx = "war3mapimported/cleave2.mdx";
+        internal const string SatsujinkiFissureCleaveMdx = "war3mapimported/cleave.mdx";
+
         static readonly AbilityVisual TohnoShikiQ = new AbilityVisual
         {
             Title = "Вспышка острова · Солнечный ветер",
-            Clip = "attack",
-            Rate = 2.00f,
-            CastFadeIn = 0.08f,
             PlayOutRate = -1f,
             DescribeWithUnit = (a, u) =>
             {
@@ -99,20 +104,60 @@ namespace Fbt.View
             DescribeWithUnit = (a, u) =>
             {
                 if (!(a is Core.TohnoShikiD d)) return null;
-                bool nanaya = d.NanayaStance;
+                bool nanaya = d.NanayaStance || d.Evolution == Core.TohnoEvolution.PureNanaya;
                 int tohnoStacks = d.TohnoStacks;
                 int nanayaStacks = d.NanayaStacks(u);
                 int lenFloor = d.NanayaFloor(u);
                 string nanayaVal = lenFloor > 0
                     ? $"{DescriptionBlocks.Val($"{nanayaStacks} / {d.MaxStacks}")} {DescriptionBlocks.Muted($"(минимум {lenFloor} от мастера Лен)")}"
                     : DescriptionBlocks.Val($"{nanayaStacks} / {d.MaxStacks}");
+                var mind = d.GetMindState(u);
+                string mindLabel = mind switch
+                {
+                    Core.TohnoMindState.Balance => "Равновесие (усиленный ритм смены стойки)",
+                    Core.TohnoMindState.TohnoDominant => "Перекос Тоно (усиленные глаза · анемия после G)",
+                    Core.TohnoMindState.NanayaDominant => "Кровь Нанаи (быстрее рывки · откат за убийство)",
+                    _ => "Нейтральное состояние",
+                };
+                string evoLabel = d.Evolution switch
+                {
+                    Core.TohnoEvolution.Satsujinki => "Сацудзинки (обе стойки · Разлом Смерти на F · быстрые глаза)",
+                    Core.TohnoEvolution.PureNanaya => "Чистый Наная (стойка Тоно отключена · ускоренные рывки и сброс Q)",
+                    Core.TohnoEvolution.TrueTohno => "Истинный Тоно (полный контроль обеих стоек и Равновесия)",
+                    _ => "Базовая форма (испытание пробуждения на 100 зарядах)",
+                };
+                string stanceLabel = nanaya
+                    ? "Наная (Q, W, E, R, G)"
+                    : (d.Evolution == Core.TohnoEvolution.Satsujinki ? "Тоно (Q, W, E, F, R, G)" : "Тоно (Q, W, E, R, G)");
                 var b = DescriptionBlocks.Create()
-                    .Summary("Активно: мгновенно переключает набор способностей на Q, W, E, R и G между стилем Тоно Сики и стилем Нанаи Сики без прерывания действий.")
-                    .Summary($"Пассивно: накапливает до {d.MaxStacks} зарядов Тоно и до {d.MaxStacks} зарядов Нанаи на протяжении всего матча (не сбрасываются между раундами).")
-                    .Stat("Текущая стойка", DescriptionBlocks.Val(nanaya ? "Наная (Q, W, E, R, G)" : "Тоно (Q, W, E, R, G)"))
+                    .Summary("Активно: мгновенно переключает набор способностей на Q, W, E, R и G между стилем Тоно Сики и стилем Нанаи Сики без прерывания действий. Нажатие D в короткое окно сразу после попадания способностью отменяет задержку после удара, делает шаг к курсору и даёт бонусные заряды выбранной стойки.")
+                    .Summary($"Пассивно: накапливает до {d.MaxStacks} зарядов Тоно и до {d.MaxStacks} зарядов Нанаи на весь матч. Баланс или перекос шкал меняет свойства героя, а достижение {d.MaxStacks} зарядов переносит Тоно на ментальную арену: победа в QTE-схватке навсегда пробуждает форму, а провал возвращает на поле боя с потерей {d.QteFailStackPenalty} зарядов.")
+                    .Stat("Форма и состояние", $"{DescriptionBlocks.Val(evoLabel)} · {DescriptionBlocks.Muted(mindLabel)}")
+                    .Stat("Текущая стойка", DescriptionBlocks.Val(stanceLabel))
                     .Stat("Заряды Тоно", $"{DescriptionBlocks.Val($"{tohnoStacks} / {d.MaxStacks}")} · {DescriptionBlocks.Guard($"+{d.SkillHitStacks}")} за поражённого врага способностью Тоно · {DescriptionBlocks.Guard("+1/с")} в режиме Мистических глаз (G) · {DescriptionBlocks.Ctrl($"−{d.KillTohnoPenalty}")} за убийство")
                     .Stat("Заряды Нанаи", $"{nanayaVal} · {DescriptionBlocks.Guard($"+{d.SkillHitStacks}")} за поражённого врага способностью Нанаи · {DescriptionBlocks.Guard($"+{d.KillNanayaGain}")} за убийство · {DescriptionBlocks.Ctrl($"−{d.DeathNanayaPenalty}")} за смерть · {DescriptionBlocks.Guard($"+{d.LenMasterNanayaBonus}")} несгораемо при мастере Лен")
-                    .Note("Перезарядки обеих стоек идут независимо друг от друга. Многоударные способности дают не более 1 заряда за каждого поражённого врага за одно применение.");
+                    .Stat("Ритм смены стойки", $"окно {DescriptionBlocks.Sec(d.StanceCancelWindowDuration, "0.##")} после попадания · шаг {DescriptionBlocks.Val(DescriptionBlocks.Num(d.StanceCancelStep, "0"))} ({DescriptionBlocks.Val(DescriptionBlocks.Num(d.BalanceStanceCancelStep, "0"))} в Равновесии) · {DescriptionBlocks.Guard($"+{d.StanceCancelBonusStacks}")} заряда · в Равновесии +{DescriptionBlocks.Val($"{DescriptionBlocks.Num(d.BalanceResonanceDamagePct, "0")}%")} урона следующей атаки")
+                    .Stat("Эволюция (100 · QTE)", $"100 Тоно → Сацудзинки (обе стойки, открывает F — Разлом Смерти, быстрые глаза) · 100 Нанаи → Чистый Наная (только Наная, +{DescriptionBlocks.Val($"{DescriptionBlocks.Num(d.PureNanayaDashSpeedPct, "0")}%")} к скорости рывков, сброс Q за убийство) · провал QTE снимает {DescriptionBlocks.Ctrl($"−{d.QteFailStackPenalty}")} зарядов")
+                    .Note("При перекосе в Нанаю убийство вражеского героя на 3.5 с принудительно фиксирует стойку Нанаи. При перекосе в Тоно удержание Мистических глаз дольше 6 с вызывает краткую анемию после надевания очков.");
+                return b.ToString();
+            },
+        };
+
+        static readonly AbilityVisual SatsujinkiF = new AbilityVisual
+        {
+            Title = "Сёмчхо · Пхальчжун (Разлом Смерти)",
+            PlayOutRate = -1f,
+            DescribeWithUnit = (a, u) =>
+            {
+                if (!(a is Core.SatsujinkiF f)) return null;
+                float slamDmg = f.RawSlamDamage(u);
+                int effLvl = f.EffectiveCombatLevel(u);
+                var b = DescriptionBlocks.Create()
+                    .Summary("После короткого замаха взмывает высоко в воздух и стремительно обрушивается на выбранную точку, оглушая врагов вокруг и раскалывая землю. Спустя мгновение разлом поглощает оставшихся в области врагов, а затем сбрасывает их с неба с сокрушительным ударом.")
+                    .Stat("Прыжок и удар", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(f.MaxRange, "0"))} · замах {DescriptionBlocks.Sec(f.WindupDuration, "0.##")} · область {DescriptionBlocks.Val(DescriptionBlocks.Num(f.ImpactRadius, "0"))} · оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(f.ImpactStunDuration, "0.##"))}")
+                    .Stat("Разлом земли", $"детонация через {DescriptionBlocks.Sec(f.FissureDelay, "0.##")} · область {DescriptionBlocks.Val(DescriptionBlocks.Num(f.FissureRadius, "0"))} · уровень {DescriptionBlocks.Guard($"LVL {effLvl}")}")
+                    .Stat("Изгнание и падение", $"исчезновение на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(f.BanishDuration, "0.##"))} · падение {DescriptionBlocks.Sec(f.DropDuration, "0.##")} · урон при падении {DescriptionBlocks.Damage(slamDmg, $"{DescriptionBlocks.Num(f.SlamDamageMult, "0.##")} × ЛОВ", isPure: false)} · оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(f.SlamStunDuration, "0.##"))}")
+                    .Note("Доступно на F в стойке Тоно после пробуждения формы Сацудзинки (100 зарядов Тоно). Во время замаха, прыжка и пике неуязвим к способностям по площади.");
                 return b.ToString();
             },
         };
@@ -186,9 +231,6 @@ namespace Fbt.View
         static readonly AbilityVisual NanayaR = new AbilityVisual
         {
             Title = "Сёмчхо · Пхальчхон (Кёкся · Наная)",
-            Clip = "spell_slam",
-            Rate = 1.55f,
-            CastFadeIn = 0.08f,
             PlayOutRate = -1f,
             DescribeWithUnit = (a, u) =>
             {
@@ -212,9 +254,6 @@ namespace Fbt.View
         static readonly AbilityVisual TohnoShikiCombo = new AbilityVisual
         {
             Title = "Мистические глаза восприятия смерти",
-            Clip = "morph",
-            Rate = 2.50f,
-            CastFadeIn = 0.08f,
             PlayOutRate = -1f,
             DescribeWithUnit = (a, u) =>
             {
@@ -223,8 +262,8 @@ namespace Fbt.View
                 var b = DescriptionBlocks.Create()
                     .Summary("Снимает очки, открывая Мистические глаза: мир вокруг покрывается красными линиями смерти, Тоно получает бонус к урону и скорости передвижения и автоматически разрезает вражеские снаряды LVL 1 перед собой. Пока очки сняты, его радиус обзора навсегда уменьшается каждую секунду до конца игры; повторное нажатие G мгновенно возвращает очки на место.")
                     .Stat("Усиление", $"+{DescriptionBlocks.Val(DescriptionBlocks.Num(g.OutgoingDamagePercent, "0"))}% исходящего урона · +{DescriptionBlocks.Val(DescriptionBlocks.Num(g.MoveSpeedPercent, "0"))}% скорости передвижения · {DescriptionBlocks.Guard("+1 заряд Тоно/с")}")
-                    .Stat("Разрез снарядов", $"вражеские снаряды до {DescriptionBlocks.Guard($"LVL {g.ProjectileSliceMaxLevel}")} впереди (радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(g.ProjectileSliceRange, "0"))} · сектор {DescriptionBlocks.Val(DescriptionBlocks.Num(g.ProjectileSliceAngle, "0"))}°)")
-                    .Stat("Необратимый срез обзора", $"−{DescriptionBlocks.Val(DescriptionBlocks.Num(g.VisionDecayPerSecond, "0"))} обзора в секунду навсегда до конца игры (от {DescriptionBlocks.Val(DescriptionBlocks.Num(g.StartVisionRadius, "0"))} до {DescriptionBlocks.Val(DescriptionBlocks.Num(g.MinVisionRadius, "0"))})")
+                    .Stat("Разрез снарядов", $"вражеские снаряды до {DescriptionBlocks.Guard($"LVL {g.EffectiveProjectileSliceMaxLevel(u)}")} впереди (радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(g.ProjectileSliceRange, "0"))} · сектор {DescriptionBlocks.Val(DescriptionBlocks.Num(g.EffectiveProjectileSliceAngle(u), "0"))}°)")
+                    .Stat("Необратимый срез обзора", $"−{DescriptionBlocks.Val(DescriptionBlocks.Num(g.EffectiveVisionDecayPerSecond(u), "0"))} обзора в секунду навсегда до конца игры (от {DescriptionBlocks.Val(DescriptionBlocks.Num(g.StartVisionRadius, "0"))} до {DescriptionBlocks.Val(DescriptionBlocks.Num(g.MinVisionRadius, "0"))})")
                     .Stat("Повторное нажатие", $"надеть очки через {DescriptionBlocks.Sec(g.RecastCooldown, "0.##")} · полный откат после снятия режима {DescriptionBlocks.Sec(g.Cooldown, "0")}");
                 float curVis = mod != null ? mod.CurrentVisionRadius : g.PermanentVisionRadius;
                 if (curVis < g.StartVisionRadius - 0.5f || (mod != null && mod.Active))
