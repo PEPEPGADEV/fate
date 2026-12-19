@@ -9,7 +9,7 @@ namespace Fbt.Core
     /// removes his Mystic Eye Killer glasses after a short combo-anchored cast, revealing Lines of Death
     /// across the world. While glasses are off, Tohno gains bonus outgoing damage and movement speed,
     /// automatically slices incoming enemy LVL 1 projectiles in a frontal arc before they hit him, and
-    /// permanently erodes his vision radius every second until round reset. Pressing G again puts his
+    /// permanently erodes his vision radius every second for the rest of the match. Pressing G again puts his
     /// glasses back on, ending the buffs and vision isolation while keeping the accumulated vision loss.
     /// </summary>
     public sealed class TohnoShikiCombo : Ability, ISpatialBarrierAbility
@@ -29,7 +29,7 @@ namespace Fbt.Core
         public float ProjectileSliceAngle { get; private set; } = 150f;
         public int ProjectileSliceMaxLevel { get; private set; } = 1;
 
-        /// <summary>Accumulated permanent vision cap for the current round (resets on round reset).</summary>
+        /// <summary>Accumulated permanent vision cap for the entire match (persists across rounds; resets on fresh match / rematch / training reset).</summary>
         public float PermanentVisionRadius { get; private set; } = Simulation.HeroVisionRange;
 
         public static TohnoShikiCombo Of(Unit unit) => unit?.FindAbility<TohnoShikiCombo>();
@@ -61,6 +61,7 @@ namespace Fbt.Core
         }
 
         public override bool IsCombo => true;
+        public override Ability AltSlotAbility(Simulation sim, Unit caster) => NanayaCombo.Of(caster);
         public override bool IsToggleOn(Unit caster) => IsActive(caster);
         internal override bool IsComboAnchoredActive(Unit caster) => caster != null && caster.IsAlive && caster.Casting == this;
         internal override bool HasSnapshotState => true;
@@ -77,6 +78,8 @@ namespace Fbt.Core
                 throw new InvalidDataException("Bad TohnoShikiCombo state.");
             PermanentVisionRadius = Math.Clamp(permVis, MinVisionRadius, StartVisionRadius);
         }
+
+        internal override void ResetSnapshotState() => PermanentVisionRadius = StartVisionRadius;
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {
@@ -154,6 +157,8 @@ namespace Fbt.Core
                 if (PermanentVisionRadius >= StartVisionRadius - 0.5f)
                     caster.modifiers.Remove(mod);
             }
+            if (TohnoShikiD.Of(caster) is TohnoShikiD stance)
+                stance.MysticEyesStackTimer = 0f;
             if (startCooldown)
                 ApplyCompleteCooldown(sim, caster);
             if (wasActive && sim != null)
@@ -268,8 +273,7 @@ namespace Fbt.Core
         {
             if (caster == null) return;
             if (caster.Casting == this) sim.CancelCast(caster, startCooldown: false);
-            PermanentVisionRadius = StartVisionRadius;
-            caster.modifiers.RemoveAll(m => m is TohnoMysticEyesModifier);
+            PutGlassesOn(sim, caster, startCooldown: false);
         }
 
         internal override void OnOwnerKilled(Simulation sim, Unit caster)
@@ -297,7 +301,7 @@ namespace Fbt.Core
     /// while <see cref="Active"/> is true (glasses off), isolates Tohno's vision, continuously shrinks his
     /// permanent vision cap every second, and grants bonus outgoing damage and movement speed.
     /// When glasses are put back on (<see cref="Active"/> = false), buffs and vision isolation end,
-    /// while the reduced <see cref="VisionRadiusCap"/> persists permanently until round reset.
+    /// while the reduced <see cref="VisionRadiusCap"/> persists permanently for the rest of the match.
     /// Must be registered append-only in <see cref="ModifierTypes"/>.
     /// </summary>
     public sealed class TohnoMysticEyesModifier : Modifier
@@ -326,7 +330,7 @@ namespace Fbt.Core
 
         public override bool InfiniteDuration => true;
         public override bool SurvivesDeath => true;
-        public override bool SurvivesRoundReset => false;
+        public override bool SurvivesRoundReset => true;
         public override bool IsolatesOwnerVision => Active;
         public override float VisionRadiusCap => Active || CurrentVisionRadius < StartVisionRadius - 0.5f ? CurrentVisionRadius : -1f;
         public override float OutgoingDamagePercent => Active ? OutgoingDamagePct : 0f;

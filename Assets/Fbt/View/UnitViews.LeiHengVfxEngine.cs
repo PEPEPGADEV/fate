@@ -203,6 +203,7 @@ namespace Fbt.View
             DisposeLeiHengThrusterAssets();
             DisposeLeiHengSwordTrailAssets();
             DisposeLeiHengPreyAssets();
+            LeiHengEyeLaserRig.DisposeSharedAssets();
             lhTexCache.Clear();
         }
 

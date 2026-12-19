@@ -870,7 +870,7 @@ namespace Fbt.View
                 subStyle = res.Style == ResourceBarStyle.Barrier ? 7
                     : res.Style == ResourceBarStyle.Vengeance ? 6
                     : res.Style == ResourceBarStyle.FightingSpirit ? 5
-                    : res.Style == ResourceBarStyle.Charge || res.Style == ResourceBarStyle.Harmony ? 2 : 3;
+                    : res.Style == ResourceBarStyle.Charge || res.Style == ResourceBarStyle.Harmony || res.Style == ResourceBarStyle.Tohno ? 2 : 3;
             }
 
             if (subFrac < 0f)

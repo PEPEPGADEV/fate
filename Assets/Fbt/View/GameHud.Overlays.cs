@@ -10,8 +10,10 @@ namespace Fbt.View
     public sealed partial class GameHud
     {
         static GameHud activeHud;
+        static readonly Dictionary<string, Texture2D> screenMaskCache = new Dictionary<string, Texture2D>(4);
         Color flashStart, flashEnd;
-        float flashElapsed, flashDuration;
+        float flashElapsed, flashDuration, flashHoldDuration;
+        Texture2D flashMask;
         float memeFlashElapsed, memeFlashDuration;
         Texture2D memeFlashTex;
 
@@ -63,13 +65,27 @@ namespace Fbt.View
             wardCacheValid = false;
         }
 
-        internal static void TriggerScreenFlash(Color startColor, Color endColor, float duration)
+        internal static void TriggerScreenFlash(Color startColor, Color endColor, float duration) =>
+            TriggerScreenFlash(startColor, endColor, duration, maskResourcesPath: null, holdEndDuration: 0f);
+
+        internal static void TriggerScreenFlash(Color startColor, Color endColor, float duration, string maskResourcesPath, float holdEndDuration = 0f)
         {
-            if (activeHud == null || duration <= 0f) return;
+            if (activeHud == null || (duration <= 0f && holdEndDuration <= 0f)) return;
+            Texture2D mask = null;
+            if (!string.IsNullOrEmpty(maskResourcesPath))
+            {
+                if (!screenMaskCache.TryGetValue(maskResourcesPath, out mask) || mask == null)
+                {
+                    mask = Resources.Load<Texture2D>(maskResourcesPath);
+                    screenMaskCache[maskResourcesPath] = mask;
+                }
+            }
             activeHud.flashStart = startColor;
             activeHud.flashEnd = endColor;
             activeHud.flashElapsed = 0f;
-            activeHud.flashDuration = duration;
+            activeHud.flashDuration = Mathf.Max(0f, duration);
+            activeHud.flashHoldDuration = Mathf.Max(0f, holdEndDuration);
+            activeHud.flashMask = mask;
         }
 
         internal static void TriggerMemeFlash(string resourcesPath, float duration = 0.72f)
@@ -91,6 +107,8 @@ namespace Fbt.View
         {
             if (activeHud == null) return;
             activeHud.flashDuration = 0f;
+            activeHud.flashHoldDuration = 0f;
+            activeHud.flashMask = null;
             activeHud.memeFlashDuration = 0f;
             HudChrome.SetDisplay(activeHud.screenFlash, DisplayStyle.None);
             HudChrome.SetDisplay(activeHud.memeFlashOverlay, DisplayStyle.None);
@@ -142,21 +160,37 @@ namespace Fbt.View
         void UpdateScreenFlash()
         {
             if (screenFlash == null) return;
-            if (flashDuration <= 0f)
+            float totalDur = flashDuration + flashHoldDuration;
+            if (totalDur <= 0f)
             {
                 HudChrome.SetDisplay(screenFlash, DisplayStyle.None);
                 return;
             }
             if (!VfxPlayer.Paused) flashElapsed += Time.deltaTime;
-            float t = Mathf.Clamp01(flashElapsed / flashDuration);
-            if (t >= 1f)
+            if (flashElapsed >= totalDur)
             {
                 flashDuration = 0f;
+                flashHoldDuration = 0f;
+                flashMask = null;
                 HudChrome.SetDisplay(screenFlash, DisplayStyle.None);
                 return;
             }
+            float t = flashDuration > 0f ? Mathf.Clamp01(flashElapsed / flashDuration) : 1f;
+            Color c = Color.Lerp(flashStart, flashEnd, t);
             HudChrome.SetDisplay(screenFlash, DisplayStyle.Flex);
-            screenFlash.style.backgroundColor = Color.Lerp(flashStart, flashEnd, t);
+            if (flashMask != null)
+            {
+                screenFlash.style.backgroundColor = Color.clear;
+                screenFlash.style.backgroundImage = new StyleBackground(flashMask);
+                screenFlash.style.backgroundSize = new BackgroundSize(Length.Percent(100), Length.Percent(100));
+                screenFlash.style.unityBackgroundImageTintColor = c;
+            }
+            else
+            {
+                screenFlash.style.backgroundImage = StyleKeyword.None;
+                screenFlash.style.unityBackgroundImageTintColor = Color.white;
+                screenFlash.style.backgroundColor = c;
+            }
         }
 
         bool TryProjectPoint(Camera cam, Vector3 worldPos, out Vector2 localPoint) =>
@@ -207,7 +241,7 @@ namespace Fbt.View
             bool staticZonesRebuilt = false;
             bool wardsRebuilt = false;
 
-            if (cam != null && !LobbyBlocking)
+            if (cam != null && !LobbyBlocking && !shownCinematicHideHud)
             {
                 if (world != null && world.Rounds.Enabled)
                     showStaticZones = RefreshCachedStaticZones(cam, world, own, out staticZonesRebuilt);

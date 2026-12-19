@@ -935,12 +935,12 @@ namespace Fbt.View
                                 Key = "tohno-mystic-eyes",
                                 Kind = HudBuffKind.Buff,
                                 Glyph = "ГЛАЗА",
-                                Badge = curVis.ToString(),
+                                Badge = FormatInt(curVis),
                                 Remaining = -1f,
                                 Fraction = 1f - mysticEyes.VisionStrain01,
                                 Title = "Мистические глаза восприятия смерти",
                                 Description = includeTooltipText
-                                    ? $"Очки сняты: +{dmgPct}% исходящего урона, +{msPct}% скорости передвижения; разрезает вражеские снаряды LVL 1 перед собой. Обзор постоянно падает до конца раунда (сейчас {curVis} из {startVis}). Нажмите G снова, чтобы надеть очки."
+                                    ? $"Очки сняты: +{dmgPct}% исходящего урона, +{msPct}% скорости передвижения; разрезает вражеские снаряды LVL 1 перед собой. Обзор постоянно падает на всю игру (сейчас {curVis} из {startVis}). Нажмите G снова, чтобы надеть очки."
                                     : null,
                             });
                         }
@@ -951,12 +951,12 @@ namespace Fbt.View
                                 Key = "tohno-vision-loss",
                                 Kind = HudBuffKind.Debuff,
                                 Glyph = "ЗРЕНИЕ",
-                                Badge = curVis.ToString(),
+                                Badge = FormatInt(curVis),
                                 Remaining = -1f,
                                 Fraction = 1f - mysticEyes.VisionStrain01,
                                 Title = "Ослабленное зрение",
                                 Description = includeTooltipText
-                                    ? $"Нагрузка от Мистических глаз навсегда ограничила радиус обзора до {curVis} из {startVis} до конца раунда."
+                                    ? $"Нагрузка от Мистических глаз навсегда ограничила радиус обзора до {curVis} из {startVis} до конца игры."
                                     : null,
                             });
                         }
@@ -1031,6 +1031,7 @@ namespace Fbt.View
             CollectLeiHengAmmoBuff(unit, results, includeTooltipText);
             CollectMetalBatStatusBuffs(unit, results, includeTooltipText);
             CollectHeiStatusBuffs(world, unit, results, includeTooltipText, viewer);
+            CollectTohnoShikiStatusBuffs(unit, results, includeTooltipText);
 
             if (!addedYellowHarpoon && VespaE.Of(unit) is VespaE vespaE && vespaE.HarpoonStacks > 0)
             {
@@ -1303,6 +1304,52 @@ namespace Fbt.View
                     });
                 }
             }
+        }
+
+        static void CollectTohnoShikiStatusBuffs(Unit unit, List<HudBuffInfo> results, bool includeTooltipText)
+        {
+            if (!(TohnoShikiD.Of(unit) is TohnoShikiD d))
+                return;
+
+            int max = Mathf.Max(1, d.MaxStacks);
+            int tohno = d.TohnoStacks;
+            int nanaya = d.NanayaStacks(unit);
+            int lenFloor = d.NanayaFloor(unit);
+
+            results.Add(new HudBuffInfo
+            {
+                Key = "tohno-stacks",
+                Kind = HudBuffKind.Buff,
+                Glyph = "ТОНО",
+                Badge = FormatInt(tohno),
+                Remaining = 0f,
+                Fraction = Mathf.Clamp01(tohno / (float)max),
+                Title = "Заряды Тоно",
+                Description = includeTooltipText
+                    ? $"Накоплено {tohno} из {max} (сохраняются на весь матч). +{d.SkillHitStacks} за каждого поражённого врага способностями Тоно, +1 каждую секунду при снятых очках (G), −{d.KillTohnoPenalty} за убийство вражеского героя."
+                    : null,
+            });
+
+            string nanayaDesc = null;
+            if (includeTooltipText)
+            {
+                string lenPart = lenFloor > 0
+                    ? $" Мастер Лен даёт постоянный несгораемый бонус +{lenFloor} (не опускается ниже {lenFloor})."
+                    : $" С мастером Лен получает постоянный несгораемый бонус +{d.LenMasterNanayaBonus}.";
+                nanayaDesc = $"Накоплено {nanaya} из {max} (сохраняются на весь матч). +{d.SkillHitStacks} за каждого поражённого врага способностями Нанаи, +{d.KillNanayaGain} за убийство вражеского героя, −{d.DeathNanayaPenalty} за смерть.{lenPart}";
+            }
+
+            results.Add(new HudBuffInfo
+            {
+                Key = "nanaya-stacks",
+                Kind = HudBuffKind.Parry,
+                Glyph = "НАНАЯ",
+                Badge = FormatInt(nanaya),
+                Remaining = 0f,
+                Fraction = Mathf.Clamp01(nanaya / (float)max),
+                Title = "Заряды Нанаи",
+                Description = nanayaDesc,
+            });
         }
     }
 

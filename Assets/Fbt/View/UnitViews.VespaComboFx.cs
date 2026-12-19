@@ -53,6 +53,9 @@ namespace Fbt.View
             public float Roll { get => DutchRollDegrees; set => DutchRollDegrees = value; }
             public float ExitRevealZoom;
             public float ExitRevealFov;
+            public float FarClipPlane;
+            public bool BlackBackdrop;
+            public bool HideHud;
         }
 
         internal SideComboCamera ActiveSideCamera;
@@ -353,7 +356,7 @@ namespace Fbt.View
             return maxDist;
         }
 
-        void CommitRendSpaceScreenFx()
+        void CommitSideCamera()
         {
             if (sideCameraPending)
             {
@@ -364,7 +367,10 @@ namespace Fbt.View
             {
                 ActiveSideCamera.Active = false;
             }
+        }
 
+        void CommitRendSpaceScreenFx()
+        {
             if (rendScreenPending)
             {
                 HoverOutlineRenderFeature.SetRendSpace(

@@ -235,6 +235,8 @@ namespace Fbt.Core
             if (!source.IsAlive || target == source || target.Team == source.Team)
                 return;
 
+            TohnoShikiD.RecordNanayaSkillHit(sim, source, target);
+
             if (KnifeStunDuration > 0f)
                 sim.ApplyModifier<StunModifier>(target, source, KnifeStunDuration, isDirect: false);
 
@@ -375,7 +377,10 @@ namespace Fbt.Core
 
             float raw = RawPassDamage(caster);
             float dealt = sim.ApplyMagicalDamage(caster, target, raw);
-            if (target.IsAlive && PassStunDuration > 0f && (raw <= 0f || !sim.WasHitCountered(caster, target, dealt)))
+            bool countered = raw > 0f && sim.WasHitCountered(caster, target, dealt);
+            if (!countered && target.Id != StalkTargetId)
+                TohnoShikiD.RecordNanayaSkillHit(sim, caster, target);
+            if (target.IsAlive && PassStunDuration > 0f && !countered)
                 sim.ApplyModifier<StunModifier>(target, caster, PassStunDuration);
 
             int selfIdx = caster.abilities.IndexOf(this);

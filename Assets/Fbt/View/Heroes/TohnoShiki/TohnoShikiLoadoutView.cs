@@ -65,6 +65,7 @@ namespace Fbt.View
         const string SfxNanayaRImpact = "TohnoShiki/ZQ";
         const string SfxNanayaRHoldVoice = "TohnoShiki/QY_YX_R41";
         const string SfxNanayaRFinishVoice = "TohnoShiki/QY_YX_R42";
+        const string SfxDeathLineSlice = "TohnoShiki/YY-GQG";
 
         // Subtle WC3 afterimage tones (no permanent body aura)
         static readonly Color TohnoGhostTint = new Color(0.92f, 0.96f, 1.00f, 1f);
@@ -98,6 +99,8 @@ namespace Fbt.View
         VfxPlayer.Effect nanayaEFlurryFx2;
         VfxPlayer.Effect nanayaAuraFx;
 
+        readonly NanayaG4ComboView nanayaG4 = new NanayaG4ComboView();
+
         bool afterimagesPrewarmed;
         int wSoundTick;
         int qVoiceToggle;
@@ -124,6 +127,35 @@ namespace Fbt.View
         Renderer geosetGlassesOff;
         Renderer geosetGlassesProp;
 
+        public bool PreserveAcrossModelSwap => true;
+        public bool HidesUnitMesh => nanayaG4.HidesCasterMesh;
+        public bool IsComboMusicActive => nanayaG4.IsComboMusicActive;
+        public bool TryGetDissolveVisual(Unit unit, out float alpha, out Color tint) => nanayaG4.TryGetCasterAlpha(out alpha, out tint);
+
+        public GameObject ResolveModelPrefab(UnitViews owner, Simulation world, Unit unit)
+        {
+            if (unit != null && (NanayaCombo.Of(unit)?.Active == true || unit.Casting is NanayaCombo))
+                return owner.ResolveTohnoShikiModel(1);
+            return null;
+        }
+
+        public void OnModelSwapped(UnitViews owner, UnitViews.Entry prev, UnitViews.Entry next)
+        {
+            cachedGeosetsRoot = null;
+            geosetGlassesOn = null;
+            geosetGlassesOff = null;
+            geosetGlassesProp = null;
+            forceGlassesOffThisFrame = false;
+            forceGlassesOnThisFrame = false;
+            afterimagesPrewarmed = false;
+            nanayaG4.OnModelSwapped(owner, prev, next);
+        }
+
+        public void OnPauseChanged(UnitViews owner, UnitViews.Entry e, bool paused)
+        {
+            nanayaG4.OnPauseChanged(paused);
+        }
+
         public void MarkSeen(Simulation drawnWorld, Unit unit, UnitViews.Entry e, bool resetActive)
         {
             if (resetActive)
@@ -142,6 +174,7 @@ namespace Fbt.View
                 ClearMysticEyesIfOwned();
                 ClearKnives(spawnEndBurst: false, null, null);
                 StopFlurryLoops(destroyImmediate: true);
+                nanayaG4.Reset(destroyImmediate: true);
             }
         }
 
@@ -165,10 +198,12 @@ namespace Fbt.View
             ClearMysticEyesIfOwned();
             ClearKnives(spawnEndBurst: false, owner, null);
             StopFlurryLoops(destroyImmediate: true);
+            nanayaG4.Reset(destroyImmediate: true);
         }
 
         public void OnLateUpdate(UnitViews owner, UnitViews.Entry e, int entryIndex)
         {
+            nanayaG4.OnLateUpdate(owner, e, entryIndex);
             if ((!forceGlassesOffThisFrame && !forceGlassesOnThisFrame) || e == null || e.MeshHidden || e.Transform == null)
                 return;
             EnsureGeosetRenderers(e.Transform);
@@ -245,6 +280,7 @@ namespace Fbt.View
             else if (ab is TohnoShikiCombo comboAb)
             {
                 PlayClipAt(e, unit, "morph", 0f, 2.50f, comboAb.CastTimeFor(unit) + 0.08f, -1f, 0.08f);
+                UnitViews.PlaySound(e, SfxRWindup, 0.85f);
             }
         }
 
@@ -353,7 +389,17 @@ namespace Fbt.View
                 forceGlassesOnThisFrame = false;
                 if (ownHeroUnit) ClearMysticEyesIfOwned();
                 StopFlurryLoops(destroyImmediate: false);
+                nanayaG4.Reset(destroyImmediate: false);
                 return false;
+            }
+
+            if (nanayaG4.Step(owner, e, entryIndex, drawnWorld, unit, hidden, ownHeroUnit))
+            {
+                forceGlassesOffThisFrame = false;
+                forceGlassesOnThisFrame = false;
+                if (ownHeroUnit) ClearMysticEyesIfOwned();
+                StopFlurryLoops(destroyImmediate: false);
+                return true;
             }
 
             var mysticMod = TohnoMysticEyesModifier.Of(unit);
@@ -744,6 +790,12 @@ namespace Fbt.View
             if ((uint)ev.AbilityIndex >= (uint)unit.Abilities.Count) return;
 
             var ab = unit.Abilities[ev.AbilityIndex];
+            if (ab is NanayaCombo)
+            {
+                nanayaG4.OnAbilityCue(owner, e, unit, in ev, own, hidden);
+                return;
+            }
+
             var fwd = FacingRot(unit);
             var casterWorld = e.Transform != null ? e.Transform.position : WorldScale.ToWorld(unit.Position);
             var cueWorld = ev.Position != default ? WorldScale.ToWorld(ev.Position) : casterWorld;
@@ -1439,8 +1491,6 @@ namespace Fbt.View
             {
                 if (ev.SecondaryId == TohnoShikiCombo.CueGlassesOff)
                 {
-                    if (!hidden)
-                        UnitViews.PlaySound(e, SfxFlash, 0.90f);
                     if (own)
                     {
                         mysticEyesPulse = 1f;
@@ -1452,8 +1502,6 @@ namespace Fbt.View
                 }
                 else if (ev.SecondaryId == TohnoShikiCombo.CueGlassesOn)
                 {
-                    if (!hidden)
-                        UnitViews.PlaySound(e, SfxFlash, 0.68f);
                     if (own)
                     {
                         mysticEyesPulse = 0f;
@@ -1469,10 +1517,10 @@ namespace Fbt.View
                             ? WorldScale.ToWorld(ev.Position) + Vector3.up * 0.88f
                             : casterWorld + fwd * Vector3.forward * 1.15f + Vector3.up * 0.88f;
 
-                        // Clean single Death-Line cut seam (re1.mdx) + single blade slice sound.
+                        // Clean single Death-Line cut seam (re1.mdx) + jo_fbt YY-GQG slice sound.
                         var re1 = owner.SpawnTimed(MdxDeathLineCut, unit, -1, null, 0.32f, cutPos, fwd * Quaternion.Euler(0f, 0f, -28f), destroyImmediate: true);
                         re1?.SetUniformScale(2.15f);
-                        UnitViews.PlaySound(e, SfxSlashCut, 0.90f);
+                        UnitViews.PlaySound(e, SfxDeathLineSlice, 0.90f);
                     }
                     if (own)
                     {
@@ -1889,6 +1937,8 @@ namespace Fbt.View
 
         public bool SnapsTurn(Unit unit) =>
             unit != null && (unit.Casting is NanayaR || unit.Casting is NanayaQ || unit.Casting is TohnoShikiQ
+                || unit.Casting is NanayaCombo
+                || (NanayaCombo.Of(unit)?.Active == true)
                 || (NanayaR.Of(unit) is NanayaR nr && nr.Phase != NanayaRPhase.None)
                 || (NanayaW.Of(unit) is NanayaW nw && nw.Phase != NanayaWPhase.None));
 

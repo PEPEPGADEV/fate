@@ -514,12 +514,14 @@ namespace Fbt.Core
                     var nw = unit.AddAbility(NanayaW.FromData());
                     var ne = unit.AddAbility(NanayaE.FromData());
                     var nr = unit.AddAbility(NanayaR.FromData());
-                    unit.AddAbility(TohnoShikiCombo.FromData());
+                    var tg = unit.AddAbility(TohnoShikiCombo.FromData());
+                    var ng = unit.AddAbility(NanayaCombo.FromData());
                     nq.CastFrom = tq;
                     nw.CastFrom = tw;
                     ne.CastFrom = te;
                     nr.CastFrom = tr;
-                    td.NanayaSkills = new Ability[] { nq, nw, ne, nr };
+                    ng.CastFrom = tg;
+                    td.NanayaSkills = new Ability[] { nq, nw, ne, nr, ng };
                     return;
                 }
                 case Kiritsugu:

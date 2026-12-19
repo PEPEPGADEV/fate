@@ -98,11 +98,21 @@ namespace Fbt.View
             Title = "Смена стойки: Тоно / Наная",
             DescribeWithUnit = (a, u) =>
             {
-                bool nanaya = a is Core.TohnoShikiD d && d.NanayaStance;
+                if (!(a is Core.TohnoShikiD d)) return null;
+                bool nanaya = d.NanayaStance;
+                int tohnoStacks = d.TohnoStacks;
+                int nanayaStacks = d.NanayaStacks(u);
+                int lenFloor = d.NanayaFloor(u);
+                string nanayaVal = lenFloor > 0
+                    ? $"{DescriptionBlocks.Val($"{nanayaStacks} / {d.MaxStacks}")} {DescriptionBlocks.Muted($"(минимум {lenFloor} от мастера Лен)")}"
+                    : DescriptionBlocks.Val($"{nanayaStacks} / {d.MaxStacks}");
                 var b = DescriptionBlocks.Create()
-                    .Summary("Мгновенно переключает набор способностей на Q, W, E и R между стилем Тоно Сики и стилем Нанаи Сики без прерывания действий.")
-                    .Stat("Текущая стойка", DescriptionBlocks.Val(nanaya ? "Наная (Q, W, E, R)" : "Тоно (Q, W, E, R)"))
-                    .Note("Перезарядки обеих стоек идут независимо друг от друга.");
+                    .Summary("Активно: мгновенно переключает набор способностей на Q, W, E, R и G между стилем Тоно Сики и стилем Нанаи Сики без прерывания действий.")
+                    .Summary($"Пассивно: накапливает до {d.MaxStacks} зарядов Тоно и до {d.MaxStacks} зарядов Нанаи на протяжении всего матча (не сбрасываются между раундами).")
+                    .Stat("Текущая стойка", DescriptionBlocks.Val(nanaya ? "Наная (Q, W, E, R, G)" : "Тоно (Q, W, E, R, G)"))
+                    .Stat("Заряды Тоно", $"{DescriptionBlocks.Val($"{tohnoStacks} / {d.MaxStacks}")} · {DescriptionBlocks.Guard($"+{d.SkillHitStacks}")} за поражённого врага способностью Тоно · {DescriptionBlocks.Guard("+1/с")} в режиме Мистических глаз (G) · {DescriptionBlocks.Ctrl($"−{d.KillTohnoPenalty}")} за убийство")
+                    .Stat("Заряды Нанаи", $"{nanayaVal} · {DescriptionBlocks.Guard($"+{d.SkillHitStacks}")} за поражённого врага способностью Нанаи · {DescriptionBlocks.Guard($"+{d.KillNanayaGain}")} за убийство · {DescriptionBlocks.Ctrl($"−{d.DeathNanayaPenalty}")} за смерть · {DescriptionBlocks.Guard($"+{d.LenMasterNanayaBonus}")} несгораемо при мастере Лен")
+                    .Note("Перезарядки обеих стоек идут независимо друг от друга. Многоударные способности дают не более 1 заряда за каждого поражённого врага за одно применение.");
                 return b.ToString();
             },
         };
@@ -211,15 +221,42 @@ namespace Fbt.View
                 if (!(a is Core.TohnoShikiCombo g)) return null;
                 var mod = TohnoMysticEyesModifier.Of(u);
                 var b = DescriptionBlocks.Create()
-                    .Summary("Снимает очки, открывая Мистические глаза: мир вокруг покрывается красными линиями смерти, Тоно получает бонус к урону и скорости передвижения и автоматически разрезает вражеские снаряды LVL 1 перед собой. Пока очки сняты, его радиус обзора навсегда уменьшается каждую секунду до конца раунда; повторное нажатие G мгновенно возвращает очки на место.")
-                    .Stat("Усиление", $"+{DescriptionBlocks.Val(DescriptionBlocks.Num(g.OutgoingDamagePercent, "0"))}% исходящего урона · +{DescriptionBlocks.Val(DescriptionBlocks.Num(g.MoveSpeedPercent, "0"))}% скорости передвижения")
+                    .Summary("Снимает очки, открывая Мистические глаза: мир вокруг покрывается красными линиями смерти, Тоно получает бонус к урону и скорости передвижения и автоматически разрезает вражеские снаряды LVL 1 перед собой. Пока очки сняты, его радиус обзора навсегда уменьшается каждую секунду до конца игры; повторное нажатие G мгновенно возвращает очки на место.")
+                    .Stat("Усиление", $"+{DescriptionBlocks.Val(DescriptionBlocks.Num(g.OutgoingDamagePercent, "0"))}% исходящего урона · +{DescriptionBlocks.Val(DescriptionBlocks.Num(g.MoveSpeedPercent, "0"))}% скорости передвижения · {DescriptionBlocks.Guard("+1 заряд Тоно/с")}")
                     .Stat("Разрез снарядов", $"вражеские снаряды до {DescriptionBlocks.Guard($"LVL {g.ProjectileSliceMaxLevel}")} впереди (радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(g.ProjectileSliceRange, "0"))} · сектор {DescriptionBlocks.Val(DescriptionBlocks.Num(g.ProjectileSliceAngle, "0"))}°)")
-                    .Stat("Необратимый срез обзора", $"−{DescriptionBlocks.Val(DescriptionBlocks.Num(g.VisionDecayPerSecond, "0"))} обзора в секунду навсегда до конца раунда (от {DescriptionBlocks.Val(DescriptionBlocks.Num(g.StartVisionRadius, "0"))} до {DescriptionBlocks.Val(DescriptionBlocks.Num(g.MinVisionRadius, "0"))})")
+                    .Stat("Необратимый срез обзора", $"−{DescriptionBlocks.Val(DescriptionBlocks.Num(g.VisionDecayPerSecond, "0"))} обзора в секунду навсегда до конца игры (от {DescriptionBlocks.Val(DescriptionBlocks.Num(g.StartVisionRadius, "0"))} до {DescriptionBlocks.Val(DescriptionBlocks.Num(g.MinVisionRadius, "0"))})")
                     .Stat("Повторное нажатие", $"надеть очки через {DescriptionBlocks.Sec(g.RecastCooldown, "0.##")} · полный откат после снятия режима {DescriptionBlocks.Sec(g.Cooldown, "0")}");
                 float curVis = mod != null ? mod.CurrentVisionRadius : g.PermanentVisionRadius;
                 if (curVis < g.StartVisionRadius - 0.5f || (mod != null && mod.Active))
                     b.Stat("Текущий лимит обзора", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(curVis, "0"))} из {DescriptionBlocks.Val(DescriptionBlocks.Num(g.StartVisionRadius, "0"))}");
-                b.Note("Пока очки сняты, Тоно видит только собственным сужающимся зрением (обзор союзников и вардов не раскрывает карту). Когда очки надеты обратно, общий обзор команды возвращается, но сниженный личный радиус обзора сохраняется до конца раунда.");
+                b.Note("Пока очки сняты, Тоно видит только собственным сужающимся зрением (обзор союзников и вардов не раскрывает карту). Когда очки надеты обратно, общий обзор команды возвращается, но сниженный личный радиус обзора сохраняется на всю игру.");
+                return b.ToString();
+            },
+        };
+
+        static readonly AbilityVisual NanayaCombo = new AbilityVisual
+        {
+            Title = "Наная · Сомёнчам",
+            Icon = "Hud/nanaya_combo",
+            Clip = "stand",
+            Rate = 1.00f,
+            CastFadeIn = 0.04f,
+            PlayOutRate = -1f,
+            DescribeWithUnit = (a, u) =>
+            {
+                if (!(a is Core.NanayaCombo g)) return null;
+                float agi = u != null ? u.Agility : 0f;
+                float totalDmg = agi * g.TotalAgiMult;
+                float finalDmg = agi * g.FinalAgiMult;
+                var b = DescriptionBlocks.Create()
+                    .Summary("Направленная в цель казнь в облике Нанаи: исчезает в темноте, обрушивает 8 атак двойников, переходит в круговую серию, подбрасывает врага высоко в воздух для серии разрезов и завершает падением на землю.")
+                    .Stat("Суммарный урон", DescriptionBlocks.Damage(totalDmg, $"{DescriptionBlocks.Num(g.TotalAgiMult, "0.##")} × ЛОВ", isPure: false))
+                    .Stat("Финальный удар", DescriptionBlocks.Damage(finalDmg, $"{DescriptionBlocks.Num(g.FinalAgiMult, "0.##")} × ЛОВ", isPure: false))
+                    .Stat("Этапы урона", $"({Core.NanayaCombo.SoloCount} × {DescriptionBlocks.Num(g.SoloStrikeAgiMult, "0.##")} + {Core.NanayaCombo.OrbitTickCount} × {DescriptionBlocks.Num(g.OrbitTickAgiMult, "0.##")} + {DescriptionBlocks.Num(g.CrossBurstAgiMult, "0.##")} + {Core.NanayaCombo.AerialTickCount} × {DescriptionBlocks.Num(g.AerialTickAgiMult, "0.##")} + {DescriptionBlocks.Num(g.Act2SlashAgiMult, "0.##")} + {DescriptionBlocks.Num(g.Act2BloodBurstAgiMult, "0.##")}) × ЛОВ")
+                    .Stat("Подброс", $"пик высоты {DescriptionBlocks.Val(DescriptionBlocks.Num(g.PeakHeight, "0"))} · длительность {DescriptionBlocks.Sec(g.TotalDuration, "0.##")}")
+                    .Stat("Контроль", $"удержание на время казни · оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(g.PostStunDuration, "0.##"))} после приземления")
+                    .Stat("Защита захвата", DescriptionBlocks.Guard($"уровень атаки LVL {g.EffectiveCombatLevel(u)}"))
+                    .Note("Доступно в стойке Нанаи. В раундовых матчах применяется один раз за раунд. Удары до приземления не могут убить цель раньше финального удара; при попадании автоматически надевает очки Тоно.");
                 return b.ToString();
             },
         };

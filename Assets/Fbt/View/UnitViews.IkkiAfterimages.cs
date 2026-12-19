@@ -395,7 +395,7 @@ namespace Fbt.View
                 ikkiAfterimageShader, source, "Ikki afterimage ");
         }
 
-        void HideIkkiAfterimagesFor(int entryIndex)
+        internal void HideIkkiAfterimagesFor(int entryIndex)
         {
             for (int i = 0; i < ikkiAfterimagePool.Count; i++)
             {

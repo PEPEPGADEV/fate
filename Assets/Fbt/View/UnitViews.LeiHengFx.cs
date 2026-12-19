@@ -17,6 +17,10 @@ namespace Fbt.View
             public LeiHengSwordTrailRig SwordTrail;
             public TrailRenderer OverdriveTrail;
             public float EChargeAccum, ECoilAccum, RLeapTrailAccum, OverdriveWindAccum, Phase;
+            public GameObject DProcGo;
+            public Material DProcMat;
+            public float DProcElapsed, DProcAspect = 16f / 9f;
+            public LeiHengEyeLaserRig EyeLasers;
             public LeiHengAmmoKind LastQAmmo, LastEAmmo, LastRSlamAmmo;
             public Vector3 LastRibbonPos, LastOverdrivePos, LastOdTrailPos;
             public bool HasLastRibbonPos, HasLastOverdrivePos, HasLastOdTrailPos;
@@ -25,6 +29,13 @@ namespace Fbt.View
         static readonly Vector3 LhBladeBaseOffset = new Vector3(0f, 0.42f, 0f), LhBladeTipOffset = new Vector3(0f, 1.35f, 0f);
         static readonly Color LhRibbonSavage = new Color(1f, 0.30f, 0.68f, 0.95f), LhRibbonTigermark = new Color(1f, 0.62f, 0.12f, 0.85f), LhRibbonSteel = new Color(0.95f, 0.88f, 0.78f, 0.65f);
 
+        const string LhDProcImagePath = "Hud/lei_heng_d_proc";
+        const float LhDProcDuration = 3.0f;
+        const float LhDProcHeight = 1.45f;
+        const float LhDProcHeadOffsetY = 2.35f;
+        const float LhDProcFallbackOffsetY = 2.00f;
+        const float LhDProcFloatY = 0.28f;
+        static Texture2D lhDProcTex;
         static Material lhCigarSmokePsMat, lhBladeFlamePsMat, lhOverdriveTrailMat;
         static Gradient lhGradBurnLow, lhGradBurnMid, lhGradBurnWhiteHeat, lhGradCigarSmoke, lhGradOverdriveTrail;
 
@@ -127,7 +138,7 @@ namespace Fbt.View
             fx.ReloadShellEjected = fx.WasReloading && reloadFrac >= 0.27f;
             fx.ReloadSlamFlashed = fx.WasReloading && reloadFrac >= 0.67f;
             fx.EChargeAccum = fx.ECoilAccum = fx.RLeapTrailAccum = fx.OverdriveWindAccum = 0f;
-            if (resetActive) HideLeiHengFxRigs(fx);
+            if (resetActive) { DestroyLeiHengDProcPopup(fx); fx.EyeLasers?.Stop(); HideLeiHengFxRigs(fx); }
         }
 
         static void HideLeiHengFxRigs(LeiHengFxState fx, bool destroyExhale = true)
@@ -136,6 +147,7 @@ namespace Fbt.View
             if (fx.BladeRibbon != null) { fx.BladeRibbon.Emitting = false; fx.BladeRibbon.BreakStrip(); fx.BladeRibbon.Clear(); }
             HideLeiHengCigarRig(fx.Cigar, destroyExhale);
             SetRigActive(fx.ChamberGlowMr, false); SetRigActive(fx.EyeLGlintMr, false); SetRigActive(fx.EyeRGlintMr, false);
+            fx.EyeLasers?.SetVisible(false);
             HideLeiHengThrusterRig(fx.Thrusters); HideLeiHengSwordTrailRig(fx.SwordTrail); StopTrail(fx.OverdriveTrail);
             fx.HasLastRibbonPos = fx.HasLastOverdrivePos = fx.HasLastOdTrailPos = false;
         }
@@ -144,11 +156,120 @@ namespace Fbt.View
         {
             if (lv?.Fx == null) return;
             var fx = lv.Fx; fx.BladeRibbon?.Destroy(); fx.BladeRibbon = null;
+            DestroyLeiHengDProcPopup(fx);
+            fx.EyeLasers?.Destroy(); fx.EyeLasers = null;
             CleanupLeiHengCigarRig(fx.Cigar);
             DestroyRigGo(fx.BladeBaseAnchor); DestroyRigGo(fx.BladeTipAnchor);
             DestroyRigGo(fx.ChamberGlowMr); DestroyLeiHengThrusterRig(ref fx.Thrusters); DestroyLeiHengSwordTrailRig(ref fx.SwordTrail); DestroyRigGo(fx.EyeLGlintMr); DestroyRigGo(fx.EyeRGlintMr);
             DestroyRigGo(fx.OverdriveTrail);
             lv.Fx = null;
+        }
+
+        static void DestroyLeiHengDProcPopup(LeiHengFxState fx)
+        {
+            if (fx == null) return;
+            if (fx.DProcGo != null) { Destroy(fx.DProcGo); fx.DProcGo = null; }
+            if (fx.DProcMat != null) { Destroy(fx.DProcMat); fx.DProcMat = null; }
+            fx.DProcElapsed = 0f;
+        }
+
+        static void SpawnLeiHengDProcPopup(Entry e, LeiHengLoadoutView lv, LeiHengFxState fx, Unit unit)
+        {
+            if (e == null || e.Transform == null || fx == null || unit == null || !unit.IsAlive) return;
+            DestroyLeiHengDProcPopup(fx);
+            if (lhDProcTex == null) lhDProcTex = Resources.Load<Texture2D>(LhDProcImagePath);
+            if (lhDProcTex == null) return;
+            var shader = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            if (shader == null) return;
+
+            ResolveLeiHengFxBones(e, lv, fx);
+            var mat = new Material(shader) { name = "LeiHengDProcPopupMat", hideFlags = HideFlags.DontSave };
+            mat.mainTexture = lhDProcTex;
+            mat.color = Color.white;
+            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", lhDProcTex);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
+            mat.renderQueue = 3100;
+
+            var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            quad.name = "LeiHengDProcPopup";
+            quad.hideFlags = HideFlags.DontSave;
+            if (quad.TryGetComponent<Collider>(out var col)) Destroy(col);
+            if (quad.TryGetComponent<MeshRenderer>(out var mr)) ConfigureRigRend(mr, mat);
+
+            fx.DProcGo = quad;
+            fx.DProcMat = mat;
+            fx.DProcElapsed = 0f;
+            fx.DProcAspect = (float)lhDProcTex.width / Mathf.Max(1, lhDProcTex.height);
+            var cam = Camera.main;
+            UpdateLeiHengDProcPopup(e, fx, visible: true, cam != null ? cam.transform.rotation : Quaternion.identity, dt: 0f);
+        }
+
+        void TriggerLeiHengEyeLasers(Entry e, LeiHengLoadoutView lv, LeiHengFxState fx, Unit unit)
+        {
+            if (e == null || e.Transform == null || fx == null || unit == null || !unit.IsAlive) return;
+            EnsureSharedLeiHengVfxAssets();
+            ResolveLeiHengFxBones(e, lv, fx);
+            fx.EyeLasers ??= new LeiHengEyeLaserRig();
+            fx.EyeLasers.Trigger(e.Transform, lhQuadMesh, lhSpriteAlphaMat, lhSpriteAddMat, lhRingAddMat, LhDProcDuration);
+            var cam = Camera.main;
+            block ??= new MaterialPropertyBlock();
+            fx.EyeLasers.Update(e.Transform, fx.HeadBone, fx.EyeL, fx.EyeR, GetLeiHengForward(e, unit), e.HeadHeight,
+                visible: true, cam, cam != null ? cam.transform.rotation : Quaternion.identity, dt: 0f, clock: Mathf.Max(0.01f, unit.TimeScale), block);
+            Vector3 facePos = fx.HeadBone != null
+                ? fx.HeadBone.position + fx.HeadBone.forward * 0.25f
+                : e.Transform.position + Vector3.up * (e.HeadHeight > 0.2f ? e.HeadHeight : 1.95f) + GetLeiHengForward(e, unit) * 0.25f;
+            SpawnLeiHengFlashLight(unit.Id, facePos, new Color(1f, 0.08f, 0.06f), 4.6f, 4.8f, 0.30f);
+        }
+
+        static void UpdateLeiHengDProcPopup(Entry e, LeiHengFxState fx, bool visible, Quaternion camRot, float dt)
+        {
+            if (fx == null || fx.DProcGo == null) return;
+            fx.DProcElapsed += dt;
+            if (fx.DProcElapsed >= LhDProcDuration)
+            {
+                DestroyLeiHengDProcPopup(fx);
+                return;
+            }
+            if (fx.DProcGo.activeSelf != visible) fx.DProcGo.SetActive(visible);
+            if (!visible || e == null || e.Transform == null) return;
+
+            float t = Mathf.Clamp01(fx.DProcElapsed / LhDProcDuration);
+            const float PopInEnd = 0.10f;
+            const float SettleEnd = 0.20f;
+            const float FadeOutWindow = 0.24f;
+            float timeLeft = LhDProcDuration - fx.DProcElapsed;
+            float scaleMult, alpha;
+            if (fx.DProcElapsed < PopInEnd)
+            {
+                scaleMult = Mathf.Lerp(0.18f, 1.18f, Mathf.SmoothStep(0f, 1f, fx.DProcElapsed / PopInEnd));
+                alpha = Mathf.Clamp01(fx.DProcElapsed / 0.06f);
+            }
+            else if (fx.DProcElapsed < SettleEnd)
+            {
+                scaleMult = Mathf.Lerp(1.18f, 1.00f, (fx.DProcElapsed - PopInEnd) / (SettleEnd - PopInEnd));
+                alpha = 1f;
+            }
+            else if (timeLeft < FadeOutWindow)
+            {
+                float u = Mathf.Clamp01(timeLeft / FadeOutWindow);
+                scaleMult = Mathf.Lerp(0.55f, 1.00f, u);
+                alpha = u;
+            }
+            else { scaleMult = 1.00f; alpha = 1f; }
+
+            Vector3 basePos = fx.HeadBone != null
+                ? fx.HeadBone.position + Vector3.up * LhDProcHeadOffsetY
+                : e.Transform.position + Vector3.up * (e.HeadHeight + LhDProcFallbackOffsetY);
+            fx.DProcGo.transform.position = basePos + Vector3.up * Mathf.SmoothStep(0f, LhDProcFloatY, t);
+            fx.DProcGo.transform.rotation = camRot;
+            float h = LhDProcHeight * scaleMult;
+            fx.DProcGo.transform.localScale = new Vector3(h * fx.DProcAspect, h, 1f);
+            if (fx.DProcMat != null)
+            {
+                var c = new Color(1f, 1f, 1f, alpha);
+                fx.DProcMat.color = c;
+                if (fx.DProcMat.HasProperty("_BaseColor")) fx.DProcMat.SetColor("_BaseColor", c);
+            }
         }
 
         void OnLeiHengFxCastStart(Entry e, LeiHengLoadoutView lv, Unit unit, int abilityIndex, bool hidden)
@@ -265,6 +386,13 @@ namespace Fbt.View
             var pos = e.Transform.position; var fwd = GetLeiHengForward(e, unit);
             if (ev.Kind == SimEventKind.DefenseBlocked || ev.Kind == SimEventKind.DefenseParried)
                 SpawnLeiHengImpactSparks(unit.Id, pos + Vector3.up * 1.05f + fwd * 0.72f, fwd, LeiHengAmmoKind.Tigermark, 1.35f, lanceFlash: true);
+            if (ev.Kind == SimEventKind.DefenseParried && (uint)ev.AbilityIndex < (uint)unit.Abilities.Count
+                && unit.Abilities[ev.AbilityIndex] is LeiHengD)
+            {
+                var fx = EnsureLeiHengFxState(lv);
+                SpawnLeiHengDProcPopup(e, lv, fx, unit);
+                TriggerLeiHengEyeLasers(e, lv, fx, unit);
+            }
         }
 
         void TriggerLeiHengTremorBurstFx(int casterUnitId, int targetId, bool isScorch)
@@ -589,10 +717,27 @@ namespace Fbt.View
         {
             var fx = EnsureLeiHengFxState(lv);
             bool aliveVisible = unit != null && unit.IsAlive && !e.HiddenByFog && !e.HiddenInSky && !e.MeshHidden && e.Transform != null && e.Transform.gameObject.activeSelf;
+            float clock = ResolveUnitClock(entryIndex);
+            float dtPop = wasWorldPaused ? 0f : frameDt * clock;
+            if (unit == null || !unit.IsAlive)
+            {
+                DestroyLeiHengDProcPopup(fx);
+                fx.EyeLasers?.Stop();
+            }
+            else
+            {
+                UpdateLeiHengDProcPopup(e, fx, aliveVisible, camRot, dtPop);
+                if (fx.EyeLasers != null && fx.EyeLasers.IsActive)
+                {
+                    if (aliveVisible) ResolveLeiHengFxBones(e, lv, fx);
+                    fx.EyeLasers.Update(e.Transform, fx.HeadBone, fx.EyeL, fx.EyeR, GetLeiHengForward(e, unit), e.HeadHeight,
+                        aliveVisible, cam, camRot, dtPop, clock, block);
+                }
+            }
             if (!aliveVisible) { HideLeiHengFxRigs(fx, destroyExhale: e == null || e.HiddenByFog || e.MeshHidden); fx.WasPaused = wasWorldPaused; return; }
 
             EnsureLeiHengFxMaterials(); ResolveLeiHengFxBones(e, lv, fx);
-            float clock = ResolveUnitClock(entryIndex); fx.Phase += wasWorldPaused ? 0f : frameDt * clock;
+            fx.Phase += dtPop;
             var d = LeiHengD.Of(unit);
             bool comboActive = LeiHengCombo.Of(unit)?.Active == true || unit.Casting is LeiHengCombo;
             var loadedAmmo = comboActive ? LeiHengAmmoKind.Savage : (d != null && d.Ammo > 0 ? d.LoadedKind : LeiHengAmmoKind.None);
@@ -657,7 +802,8 @@ namespace Fbt.View
 
             // 4. Eye_L & Eye_R crimson-gold glints
             int innerCount = LeiHengInnerStrengthModifier.Of(unit)?.Stacks ?? 0;
-            bool eyesOn = innerCount >= 10 || comboActive || LeiHengShinModifier.Of(unit) != null;
+            bool laserEyesOn = fx.EyeLasers != null && fx.EyeLasers.IsActive;
+            bool eyesOn = !laserEyesOn && (innerCount >= 10 || comboActive || LeiHengShinModifier.Of(unit) != null);
             if (fx.EyeL != null && fx.EyeR != null)
             {
                 if (fx.EyeLGlintMr == null)

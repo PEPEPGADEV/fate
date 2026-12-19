@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
 
@@ -55,6 +56,8 @@ namespace Fbt.Core
         public Vector2 ImpactCenter { get; internal set; }
         public int SlashesDone { get; internal set; }
         public float NextSlashAt { get; internal set; }
+
+        readonly List<int> stackHitIds = new List<int>(4);
 
         public static TohnoShikiR Of(Unit unit) => unit?.FindAbility<TohnoShikiR>();
 
@@ -149,6 +152,7 @@ namespace Fbt.Core
             ImpactCenter = default;
             SlashesDone = 0;
             NextSlashAt = 0f;
+            stackHitIds.Clear();
             EmitCue(sim, caster, CueWindup, caster.Position);
         }
 
@@ -263,6 +267,12 @@ namespace Fbt.Core
 
                 if (InitialStunDuration > 0f && hitTarget.IsAlive)
                     sim.ApplyModifier<StunModifier>(hitTarget, caster, InitialStunDuration, isDirect: false);
+
+                if (!stackHitIds.Contains(hitTarget.Id))
+                {
+                    stackHitIds.Add(hitTarget.Id);
+                    TohnoShikiD.RecordTohnoSkillHit(sim, caster, hitTarget);
+                }
 
                 if (!caster.IsAlive || caster.IsStunned)
                 {
@@ -453,8 +463,16 @@ namespace Fbt.Core
                         attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
                     if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
 
+                    int preTohno = TohnoShikiD.Of(caster)?.TohnoStacks ?? 0;
+                    bool wasAlive = u.IsAlive;
                     float dealt = sim.ApplyMagicalDamage(caster, u, raw, isDirect: false);
-                    if (u.IsAlive && SlashStunDuration > 0f && (raw <= 0f || !sim.WasHitCountered(caster, u, dealt)))
+                    bool countered = raw > 0f && sim.WasHitCountered(caster, u, dealt);
+                    if (!countered && !stackHitIds.Contains(u.Id))
+                    {
+                        stackHitIds.Add(u.Id);
+                        TohnoShikiD.RecordTohnoSkillHit(sim, caster, u, preTohno, killedByHit: wasAlive && !u.IsAlive);
+                    }
+                    if (u.IsAlive && SlashStunDuration > 0f && !countered)
                         sim.ApplyModifier<StunModifier>(u, caster, SlashStunDuration, isDirect: false);
 
                     if (!caster.IsAlive || caster.IsStunned)
@@ -527,6 +545,7 @@ namespace Fbt.Core
             ImpactCenter = default;
             SlashesDone = 0;
             NextSlashAt = 0f;
+            stackHitIds.Clear();
         }
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick) => CancelLeapAndReset(sim, caster);
@@ -566,6 +585,9 @@ namespace Fbt.Core
             w.Write(ImpactCenter.Y);
             w.Write(SlashesDone);
             w.Write(NextSlashAt);
+            w.Write((byte)Math.Min(stackHitIds.Count, 64));
+            for (int i = 0; i < Math.Min(stackHitIds.Count, 64); i++)
+                w.Write(stackHitIds[i]);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -578,6 +600,7 @@ namespace Fbt.Core
             var impactCenter = new Vector2(r.ReadSingle(), r.ReadSingle());
             int slashesDone = r.ReadInt32();
             float nextSlashAt = r.ReadSingle();
+            int hitCount = r.ReadByte();
 
             if (phaseRaw > (byte)TohnoRPhase.MissRecovery
                 || !float.IsFinite(timer) || timer < 0f || timer > 60f
@@ -586,8 +609,18 @@ namespace Fbt.Core
                 || !Simulation.IsFinite(leapEnd)
                 || !Simulation.IsFinite(impactCenter)
                 || slashesDone < 0 || slashesDone > 100
-                || !float.IsFinite(nextSlashAt) || nextSlashAt < 0f || nextSlashAt > 60f)
+                || !float.IsFinite(nextSlashAt) || nextSlashAt < 0f || nextSlashAt > 60f
+                || hitCount > 64)
                 throw new InvalidDataException("Bad TohnoShikiR state.");
+
+            stackHitIds.Clear();
+            for (int i = 0; i < hitCount; i++)
+            {
+                int id = r.ReadInt32();
+                if (id < 0 || sim.GetUnit(id) == null)
+                    throw new InvalidDataException("Bad TohnoShikiR stack hit id.");
+                stackHitIds.Add(id);
+            }
 
             Phase = (TohnoRPhase)phaseRaw;
             Timer = timer;

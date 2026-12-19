@@ -180,6 +180,7 @@ namespace Fbt.View
         internal static bool HasGroundDecals => groundDecals.Count > 0;
         internal static bool HasFogOfWar => hasFogOfWar && fowTexture != null;
         internal static bool HasRendSpace => rendSpaceIntensity > 0.001f;
+        static bool SuppressesWorldOverlays => FollowCamera.BlackBackdropActive;
 
         sealed class Pass : ScriptableRenderPass
         {
@@ -291,16 +292,16 @@ namespace Fbt.View
                 var resources = frameData.Get<UniversalResourceData>();
                 if (!resources.activeColorTexture.IsValid()) return;
 
-                if (groundDecals.Count > 0 && resources.cameraDepthTexture.IsValid() && resources.activeDepthTexture.IsValid())
+                if (!SuppressesWorldOverlays && groundDecals.Count > 0 && resources.cameraDepthTexture.IsValid() && resources.activeDepthTexture.IsValid())
                     RecordGroundDecalsPass(renderGraph, resources);
 
-                if (HasFogOfWar && !SuppressesFogOfWar && resources.cameraDepthTexture.IsValid())
+                if (!SuppressesWorldOverlays && HasFogOfWar && !SuppressesFogOfWar && resources.cameraDepthTexture.IsValid())
                     RecordFogPass(renderGraph, resources);
 
                 if (statusEntries.Count > 0)
                     RecordStatusPass(renderGraph, resources);
 
-                if (hasTarget && targetRenderers != null)
+                if (!SuppressesWorldOverlays && hasTarget && targetRenderers != null)
                     RecordHoverPasses(renderGraph, frameData.Get<UniversalCameraData>(), resources);
             }
 
@@ -803,7 +804,8 @@ namespace Fbt.View
 
         public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
         {
-            bool runOpaquePass = (HasFogOfWar && !SuppressesFogOfWar) || HasActiveTarget || HasStatusEntries || HasGroundDecals;
+            bool runOpaquePass = (!SuppressesWorldOverlays && ((HasFogOfWar && !SuppressesFogOfWar) || HasActiveTarget || HasGroundDecals))
+                || HasStatusEntries;
             bool runTranslucentHeroes = HasTranslucentEntries;
             bool runRendSpace = HasRendSpace;
             bool runSumiE = HasSumiE;
@@ -871,6 +873,7 @@ namespace Fbt.View
             noirAimMaterial = null;
             CoreUtils.Destroy(mysticEyesMaterial);
             mysticEyesMaterial = null;
+            DisposeMysticEyesResources();
         }
     }
 }

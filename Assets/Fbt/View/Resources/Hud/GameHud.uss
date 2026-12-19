@@ -1186,6 +1186,15 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 #hud-root.podium-open #speed-badge { visibility: hidden; }
 #hud-root.podium-ended #menu { visibility: hidden; }
 
+#hud-root.cinematic-hide-hud .duel-header,
+#hud-root.cinematic-hide-hud .session,
+#hud-root.cinematic-hide-hud #bottom-dock,
+#hud-root.cinematic-hide-hud #round-countdown-wrap,
+#hud-root.cinematic-hide-hud #speed-badge,
+#hud-root.cinematic-hide-hud #item-drag-ghost,
+#hud-root.cinematic-hide-hud #item-context-menu,
+#hud-root.cinematic-hide-hud #ability-tooltip { display: none; }
+
 .overlay { position: absolute; top: 0; bottom: 0; left: 0; right: 0; background-color: rgba(5, 7, 13, 0.78); align-items: center; justify-content: center; }
 
 .lobby-screen {

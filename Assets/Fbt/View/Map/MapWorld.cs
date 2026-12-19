@@ -150,11 +150,14 @@ namespace Fbt.View
         float occluderTimer;
         string shownZone = "";
         int shownSnowSlot;
+        bool backdropHidden;
+        readonly List<Renderer> hiddenBackdropRenderers = new List<Renderer>(512);
 
         public MapNavGrid Nav => nav;
         public MapMetadata Metadata => metadata;
         public string ShownZone => shownZone;
         public int ShownSnowSlot => shownZone == SnowZone ? shownSnowSlot : 0;
+        internal bool IsBackdropHidden => backdropHidden;
         public TextAsset NavAsset { get => navAsset; set => navAsset = value; }
         public Transform ArenaBase => arenaBase;
         public Transform Relief => relief;
@@ -206,6 +209,7 @@ namespace Fbt.View
 
         void OnDisable()
         {
+            SetBackdropHidden(false);
             RestoreAllOccluders();
             ClearGrappleObstacles();
             if (Current == this) Current = null;
@@ -216,12 +220,42 @@ namespace Fbt.View
 
         void OnDestroy()
         {
+            SetBackdropHidden(false);
             RestoreAllOccluders();
             foreach (var copy in fadedCopies.Values)
             {
                 if (copy != null) Destroy(copy);
             }
             fadedCopies.Clear();
+        }
+
+        internal void SetBackdropHidden(bool hide)
+        {
+            if (hide == backdropHidden) return;
+            backdropHidden = hide;
+            if (hide)
+            {
+                hiddenBackdropRenderers.Clear();
+                var rends = GetComponentsInChildren<Renderer>(includeInactive: true);
+                for (int i = 0; i < rends.Length; i++)
+                {
+                    var r = rends[i];
+                    if (r != null && r.enabled)
+                    {
+                        r.enabled = false;
+                        hiddenBackdropRenderers.Add(r);
+                    }
+                }
+            }
+            else
+            {
+                for (int i = 0; i < hiddenBackdropRenderers.Count; i++)
+                {
+                    var r = hiddenBackdropRenderers[i];
+                    if (r != null) r.enabled = true;
+                }
+                hiddenBackdropRenderers.Clear();
+            }
         }
 
         void RestoreAllOccluders()

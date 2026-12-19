@@ -414,7 +414,7 @@ namespace Fbt.Core
             owner.ClearBufferedOrders();
             CounterDirection = dir;
             Simulation.Face(owner, dir, instant: true);
-            sim.EmitEvent(owner.Id, SimEventKind.DefenseParried, position: owner.Position);
+            sim.EmitEvent(owner.Id, SimEventKind.DefenseParried, owner.abilities.IndexOf(this), position: owner.Position);
 
             if (dist > LeiHengTalents.CapoCounterInstantSlashRange && !owner.IsComboAnchored)
             {

@@ -154,7 +154,10 @@ namespace Fbt.Core
             bool isDirect = caster.Dash != null && caster.Dash.TargetUnitId == target.Id;
             float raw = RawDamage(caster);
             float dealt = sim.ApplyMagicalDamage(caster, target, raw, isDirect: isDirect);
-            if (target.IsAlive && (raw <= 0f || !sim.WasHitCountered(caster, target, dealt)))
+            bool countered = raw > 0f && sim.WasHitCountered(caster, target, dealt);
+            if (!countered)
+                TohnoShikiD.RecordNanayaSkillHit(sim, caster, target);
+            if (target.IsAlive && !countered)
             {
                 if (StunDuration > 0f)
                     sim.ApplyModifier<StunModifier>(target, caster, StunDuration, isDirect: isDirect);

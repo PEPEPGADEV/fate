@@ -81,8 +81,10 @@ namespace Fbt.View
                     : res.Style == ResourceBarStyle.Vengeance ? HudTheme.VengeanceFill
                     : res.Style == ResourceBarStyle.Barrier ? HudTheme.BarrierFill
                     : res.Style == ResourceBarStyle.PortalCharges ? HudTheme.PortalChargesFill
+                    : res.Style == ResourceBarStyle.Tohno ? HudTheme.TohnoFill
+                    : res.Style == ResourceBarStyle.Nanaya ? HudTheme.NanayaFill
                     : HudTheme.ManaFill;
-                var reserve = res.Style == ResourceBarStyle.Seals || res.Style == ResourceBarStyle.Destruction
+                var reserve = res.Style == ResourceBarStyle.Seals || res.Style == ResourceBarStyle.Destruction || res.Style == ResourceBarStyle.Nanaya
                     ? new Color(0.85f, 0.24f, 0.29f, 0.35f)
                     : res.Style == ResourceBarStyle.Shin || res.Style == ResourceBarStyle.ShinActive
                         ? new Color(1f, 0.72f, 0.18f, 0.35f)
@@ -92,8 +94,8 @@ namespace Fbt.View
                                 ? new Color(0.78f, 0.85f, 0.94f, 0.38f)
                                 : res.Style == ResourceBarStyle.Vengeance
                                     ? new Color(0.74f, 0.34f, 1f, 0.42f)
-                                    : res.Style == ResourceBarStyle.Barrier
-                                        ? new Color(0.96f, 0.82f, 0.34f, 0.40f)
+                                    : res.Style == ResourceBarStyle.Barrier || res.Style == ResourceBarStyle.Tohno
+                                        ? new Color(0.24f, 0.55f, 0.91f, 0.38f)
                                         : res.Style == ResourceBarStyle.PortalCharges
                                             ? new Color(0.99f, 0.81f, 0.30f, 0.44f)
                                             : new Color(0.27f, 0.60f, 0.84f, 0.35f);
@@ -154,6 +156,14 @@ namespace Fbt.View
                     label.text = auxTenths > 0 && cur < max
                         ? $"ВХОД В ПОРТАЛ   {cur} / {max}  ({auxTenths / 10f:0.0} с)"
                         : $"ВХОД В ПОРТАЛ   {cur} / {max}";
+                }
+                else if (res.Style == ResourceBarStyle.Tohno)
+                {
+                    label.text = $"ТОНО   {Mathf.RoundToInt(res.Value)} / {Mathf.RoundToInt(res.Max)}";
+                }
+                else if (res.Style == ResourceBarStyle.Nanaya)
+                {
+                    label.text = $"НАНАЯ   {Mathf.RoundToInt(res.Value)} / {Mathf.RoundToInt(res.Max)}";
                 }
                 else
                 {

@@ -1158,6 +1158,12 @@ namespace Fbt.Core
                     if (!u.inventory[s].IsEmpty) u.inventory[s].CooldownRemaining = 0f;
                 u.ClearItemCooldowns();
             }
+            for (int i = 0; i < units.Count; i++)
+                if (units[i].Kind == UnitKind.Master)
+                {
+                    ShiroEvolution.Sync(this, units[i]);
+                    LenPassive.Sync(this, units[i]);
+                }
             SyncTimeScales();
         }
 

@@ -275,6 +275,27 @@ namespace Fbt.View
             return 0f;
         }
 
+        bool backdropHidden;
+
+        internal void SetBackdropHidden(bool hidden)
+        {
+            if (hidden == backdropHidden) return;
+            backdropHidden = hidden;
+            if (hidden)
+            {
+                if (rootGo != null && rootGo.activeSelf) rootGo.SetActive(false);
+                foreach (var view in flying.Values)
+                {
+                    if (view.Go != null && view.Go.activeSelf) view.Go.SetActive(false);
+                    if (view.TrailFx != null) view.TrailFx.Hidden = true;
+                }
+            }
+            else if (rootGo != null && !rootGo.activeSelf)
+            {
+                rootGo.SetActive(true);
+            }
+        }
+
         public void Sync(
             MapWorld map,
             Simulation ownWorld,
@@ -304,6 +325,7 @@ namespace Fbt.View
             List<HoverOutlineRenderFeature.StatusDrawEntry> statusOut,
             List<HoverOutlineRenderFeature.GroundDecalEntry> decalOut)
         {
+            if (backdropHidden) return;
             if (map == null || !map.Nav.IsLoaded || ownWorld == null)
             {
                 if (boundMap != null) Dispose();
@@ -1035,6 +1057,7 @@ namespace Fbt.View
             boundMap = null;
             boundPropCount = -1;
             lastClutterVisible = false;
+            backdropHidden = false;
         }
     }
 }

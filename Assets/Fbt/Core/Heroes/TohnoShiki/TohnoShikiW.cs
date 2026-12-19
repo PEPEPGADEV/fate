@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
 
@@ -35,6 +36,8 @@ namespace Fbt.Core
         public int SlashesDone { get; internal set; }
         public float NextSlashAt { get; internal set; }
         public Vector2 Direction { get; internal set; } = Vector2.UnitX;
+
+        readonly List<int> stackHitIds = new List<int>(4);
 
         public static TohnoShikiW Of(Unit unit) => unit?.FindAbility<TohnoShikiW>();
 
@@ -95,6 +98,7 @@ namespace Fbt.Core
             SlashesDone = 0;
             NextSlashAt = FirstSlashDelay;
             Direction = dir;
+            stackHitIds.Clear();
 
             int defLvl = EffectiveDefenseLevel(caster);
             if (defLvl > 0 && DefenseAngle > 0f && FlurryDuration > 0f)
@@ -150,9 +154,17 @@ namespace Fbt.Core
                         attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
                     if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
 
+                    int preTohno = TohnoShikiD.Of(caster)?.TohnoStacks ?? 0;
+                    bool wasAlive = u.IsAlive;
                     float dealt = sim.ApplyMagicalDamage(caster, u, raw, isDirect: false);
                     EmitCue(sim, caster, CueHit, u.Position);
-                    if (u.IsAlive && (raw <= 0f || !sim.WasHitCountered(caster, u, dealt)))
+                    bool countered = raw > 0f && sim.WasHitCountered(caster, u, dealt);
+                    if (!countered && !stackHitIds.Contains(u.Id))
+                    {
+                        stackHitIds.Add(u.Id);
+                        TohnoShikiD.RecordTohnoSkillHit(sim, caster, u, preTohno, killedByHit: wasAlive && !u.IsAlive);
+                    }
+                    if (u.IsAlive && !countered)
                     {
                         if (stunDur > 0f)
                             sim.ApplyModifier<StunModifier>(u, caster, stunDur, isDirect: false);
@@ -203,6 +215,7 @@ namespace Fbt.Core
             SlashesDone = 0;
             NextSlashAt = 0f;
             Direction = Vector2.UnitX;
+            stackHitIds.Clear();
         }
 
         void EmitCue(Simulation sim, Unit caster, int cueId, Vector2 pos)
@@ -222,6 +235,9 @@ namespace Fbt.Core
             w.Write(NextSlashAt);
             w.Write(Direction.X);
             w.Write(Direction.Y);
+            w.Write((byte)Math.Min(stackHitIds.Count, 64));
+            for (int i = 0; i < Math.Min(stackHitIds.Count, 64); i++)
+                w.Write(stackHitIds[i]);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -231,11 +247,22 @@ namespace Fbt.Core
             int slashesDone = r.ReadInt32();
             float nextSlashAt = r.ReadSingle();
             var dir = new Vector2(r.ReadSingle(), r.ReadSingle());
+            int hitCount = r.ReadByte();
             if (!float.IsFinite(elapsed) || elapsed < 0f || elapsed > 60f
                 || slashesDone < 0 || slashesDone > 100
                 || !float.IsFinite(nextSlashAt) || nextSlashAt < 0f || nextSlashAt > 60f
-                || !Simulation.IsFinite(dir) || dir.LengthSquared() <= 1e-6f)
+                || !Simulation.IsFinite(dir) || dir.LengthSquared() <= 1e-6f
+                || hitCount > 64)
                 throw new InvalidDataException("Bad TohnoShikiW state.");
+
+            stackHitIds.Clear();
+            for (int i = 0; i < hitCount; i++)
+            {
+                int id = r.ReadInt32();
+                if (id < 0 || sim.GetUnit(id) == null)
+                    throw new InvalidDataException("Bad TohnoShikiW stack hit id.");
+                stackHitIds.Add(id);
+            }
 
             Active = active;
             Elapsed = elapsed;

@@ -104,7 +104,7 @@ namespace Fbt.View
         byte seenDuelResultSeq;
         float duelResultBannerUntil;
         string duelResultBannerText;
-        bool shownNoTimeLimit, shownOvertimeActive, shownZoneContested, victoryShown, realMatchEnded, shownMatchMode, shownMinimalHud, shownFpModeHud;
+        bool shownNoTimeLimit, shownOvertimeActive, shownZoneContested, victoryShown, realMatchEnded, shownMatchMode, shownMinimalHud, shownCinematicHideHud, shownFpModeHud;
         float shownDockLeft = float.NaN, shownDockWidth = float.NaN, shownDockHudWidth = float.NaN, shownDockMinLeft = float.NaN;
         bool dockLayoutDirty = true;
         int lastDockScreenW, lastDockScreenH, lastDockStyleKey;
@@ -215,6 +215,7 @@ namespace Fbt.View
             duelHeader = root.Q("duel-header");
             sessionBar = root.Q(className: "session");
             shownMinimalHud = false;
+            shownCinematicHideHud = false;
             shownSpeedHundredths = -1;
             clock = root.Q<Label>("clock");
             roundLabel = root.Q<Label>("round-label");
@@ -878,16 +879,18 @@ namespace Fbt.View
             var own = world != null ? world.GetUnit(net.Client.OwnUnitId) : null;
             realMatchEnded = world != null && world.Rounds.Enabled && world.Rounds.MatchEnded;
             bool minimalHud = world != null && own != null && world.HidesHud(own);
-            if (minimalHud && blackMarket?.IsOpen == true) blackMarket.Close();
-            if (minimalHud && duelMerchant?.IsOpen == true) duelMerchant.Close();
-            if (minimalHud && eventEncyclopedia?.IsOpen == true) eventEncyclopedia.Close();
-            if (minimalHud && shiroProjection?.IsOpen == true) shiroProjection.Close();
-            if (minimalHud && contractPicker?.IsOpen == true) contractPicker.Close();
-            if (minimalHud && strictRules?.IsOpen == true) strictRules.Close();
-            if (minimalHud && talentTree?.IsOpen == true) talentTree.Close();
+            bool sideCamHideHud = views != null && views.SideCamera.Active && views.SideCamera.HideHud;
+            bool hideHudChrome = minimalHud || sideCamHideHud;
+            if (hideHudChrome && blackMarket?.IsOpen == true) blackMarket.Close();
+            if (hideHudChrome && duelMerchant?.IsOpen == true) duelMerchant.Close();
+            if (hideHudChrome && eventEncyclopedia?.IsOpen == true) eventEncyclopedia.Close();
+            if (hideHudChrome && shiroProjection?.IsOpen == true) shiroProjection.Close();
+            if (hideHudChrome && contractPicker?.IsOpen == true) contractPicker.Close();
+            if (hideHudChrome && strictRules?.IsOpen == true) strictRules.Close();
+            if (hideHudChrome && talentTree?.IsOpen == true) talentTree.Close();
             bool allowSandboxDrawer = net.CanPreview;
             if (!allowSandboxDrawer && menu.IsOpen) menu.Show(false);
-            menu.Update(hideToggle: minimalHud || realMatchEnded || !allowSandboxDrawer);
+            menu.Update(hideToggle: hideHudChrome || realMatchEnded || !allowSandboxDrawer);
             bool lobbyOpen = menu?.LobbyShown == true;
             if (lobbyOpen)
             {
@@ -900,6 +903,15 @@ namespace Fbt.View
                 if (strictRules?.IsOpen == true) strictRules.Close();
             }
             victoryShown = !lobbyOpen && world != null && (realMatchEnded || (net.CanPreview && net.PreviewPodium));
+            bool cinematicHideHud = !lobbyOpen && !victoryShown && sideCamHideHud;
+            shownCinematicHideHud = cinematicHideHud;
+            if (cinematicHideHud)
+            {
+                hero?.ClosePopovers();
+                hero?.HideTooltip();
+                if (scoreboard?.IsOpen == true) scoreboard.Close();
+                deathRecap?.Close();
+            }
             if (victoryShown)
             {
                 if (blackMarket?.IsOpen == true) blackMarket.Close();
@@ -923,8 +935,8 @@ namespace Fbt.View
                 if (strictRules?.IsOpen == true) strictRules.Close();
                 if (talentTree?.IsOpen == true) talentTree.Close();
             }
-            ApplyMinimalHud(minimalHud || victoryShown);
-            pingController?.UpdateInput(SuppressCombatInput ? null : kb, mouse, blocked: LobbyBlocking || SuppressCombatInput || minimalHud);
+            ApplyMinimalHud(hideHudChrome || victoryShown);
+            pingController?.UpdateInput(SuppressCombatInput ? null : kb, mouse, blocked: LobbyBlocking || SuppressCombatInput || hideHudChrome);
             if (GameAudioManager.Instance != null) GameAudioManager.Instance.SetMatchActive(net.Client != null);
 
             int connState = net.IsSoloSandbox ? 4
@@ -1009,13 +1021,14 @@ namespace Fbt.View
             var commandSim = canCommandInspected ? inspectedSim : world;
             var hudClassTarget = hudRootEl ?? root;
             bool fpMasterAllowed = settings.FirstPersonMaster && playerInput != null && playerInput.ControllingMaster && !playerInput.CanCommandInspected;
-            bool fpModeHud = !lobbyOpen && !victoryShown && !minimalHud
+            bool fpModeHud = !lobbyOpen && !victoryShown && !hideHudChrome
                 && own != null && Simulation.HasFirstPersonMode(own)
                 && (playerInput == null || !playerInput.CanCommandInspected)
                 && (playerInput == null || !playerInput.ControllingMaster || settings.FirstPersonMaster);
             HudChrome.SetClass(hudClassTarget, "lobby-open", lobbyOpen);
             HudChrome.SetClass(hudClassTarget, "podium-open", victoryShown);
             HudChrome.SetClass(hudClassTarget, "podium-ended", victoryShown && realMatchEnded);
+            HudChrome.SetClass(hudClassTarget, "cinematic-hide-hud", cinematicHideHud);
             HudChrome.SetClass(hudClassTarget, "fp-mode-hud", fpModeHud);
             HudChrome.SetClass(hudClassTarget, "fp-minimap-bottom", fpModeHud && settings.FirstPersonMinimapBottom);
             if (fpModeHud != shownFpModeHud)
@@ -1030,9 +1043,9 @@ namespace Fbt.View
                 }
             }
             UpdateRoundHud(world, own);
-            UpdateSpectatorColorBar(world, own, hideBar: LobbyBlocking || minimalHud);
+            UpdateSpectatorColorBar(world, own, hideBar: LobbyBlocking || hideHudChrome);
             podiumOverlay?.UpdateUi(world, own, victoryShown, realMatchEnded);
-            bool suppressFpOverlay = LobbyBlocking || victoryShown || SuppressCombatInput
+            bool suppressFpOverlay = LobbyBlocking || victoryShown || cinematicHideHud || SuppressCombatInput
                 || (playerInput != null && (playerInput.CanCommandInspected || (playerInput.ControllingMaster && !settings.FirstPersonMaster)));
             int fpLockedTargetId = playerInput != null ? playerInput.FirstPersonLockedTargetId : -1;
             bool fpLockedInRange = playerInput != null && playerInput.FirstPersonLockedTargetInItemRange;
@@ -1040,20 +1053,20 @@ namespace Fbt.View
             firstPersonOverlay?.Update(world, own, views, suppress: suppressFpOverlay, freeCursor: FreeCursorActive,
                 lockedTargetId: fpLockedTargetId, lockedTargetInRange: fpLockedInRange,
                 controlledMaster: fpControlledMaster);
-            if (!LobbyBlocking && !minimalHud)
+            if (!LobbyBlocking && !hideHudChrome)
                 topBar?.Update(world, remote, own, commandHero);
             else
                 topBar?.ClosePopover();
-            minimap?.Update(world, remote, own, visible: !LobbyBlocking && !minimalHud);
+            minimap?.Update(world, remote, own, visible: !LobbyBlocking && !hideHudChrome);
             hero.Update(inspecting ? inspectedSim : world, own, inspecting ? inspected : controlled,
-                suppressTooltip: LobbyBlocking, inspecting: inspecting, inspectedVisible: inspectedVisible,
+                suppressTooltip: LobbyBlocking || cinematicHideHud, inspecting: inspecting, inspectedVisible: inspectedVisible,
                 canCommandInspected: canCommandInspected);
             blackMarket?.Update(commandSim, commandHero);
             duelMerchant?.Update(commandSim, commandHero);
-            eventBriefing?.Update(lobbyOpen ? null : world, own, suppressPreview: lobbyOpen || victoryShown || minimalHud);
+            eventBriefing?.Update(lobbyOpen ? null : world, own, suppressPreview: lobbyOpen || victoryShown || hideHudChrome);
             float perfWidth = perfStats != null && !float.IsNaN(perfStats.resolvedStyle.width) ? perfStats.resolvedStyle.width : 0f;
             eventEncyclopedia?.Update(
-                hideTopLeftButton: lobbyOpen || victoryShown || minimalHud || briefingActive,
+                hideTopLeftButton: lobbyOpen || victoryShown || hideHudChrome || briefingActive,
                 drawerOpen: menu?.IsOpen == true,
                 fpModeHud: fpModeHud,
                 fpBottomMinimap: settings.FirstPersonMinimapBottom,
@@ -1061,13 +1074,13 @@ namespace Fbt.View
                 perfStatsWidth: perfWidth);
             shiroProjection?.Update(commandSim, commandHero, commandSim?.GetMaster(commandHero));
             contractPicker?.Update(commandSim, commandHero);
-            strictRules?.Update(world, own, commandHero, suppressHud: lobbyOpen || victoryShown || minimalHud);
+            strictRules?.Update(world, own, commandHero, suppressHud: lobbyOpen || victoryShown || hideHudChrome);
             // Master route choice modal temporarily disabled while ShiroEvolution.RoutesEnabled == false (kept for future return).
-            // masterRoute?.Update(commandSim, commandHero, suppressHud: lobbyOpen || victoryShown || minimalHud);
+            // masterRoute?.Update(commandSim, commandHero, suppressHud: lobbyOpen || victoryShown || hideHudChrome);
             talentTree?.Update(commandSim, commandHero, lobbyHidden: lobbyOpen);
             if (scoreboard != null)
             {
-                scoreboard.SetMinimalHud(minimalHud);
+                scoreboard.SetMinimalHud(hideHudChrome);
                 scoreboard.SetSuppressWorldChrome(victoryShown);
                 scoreboard.SetDrawerOpen(menu?.IsOpen == true);
                 scoreboard.SetFirstPersonHud(fpModeHud);
@@ -1077,7 +1090,7 @@ namespace Fbt.View
             deathRecap?.Update(
                 world,
                 own,
-                suppress: LobbyBlocking || victoryShown || minimalHud || scoreboard?.IsOpen == true,
+                suppress: LobbyBlocking || victoryShown || hideHudChrome || scoreboard?.IsOpen == true,
                 drawerOpen: menu?.IsOpen == true,
                 fpTopMinimap: fpModeHud && !settings.FirstPersonMinimapBottom);
             AdjustBottomDockLayout();
@@ -1496,10 +1509,10 @@ namespace Fbt.View
                 var remote = net != null ? net.Client?.RemoteWorld : null;
                 var own = world != null ? world.GetUnit(net.Client.OwnUnitId) : null;
                 var controlled = playerInput != null && playerInput.ControllingMaster && own != null ? world.GetMaster(own) ?? own : own;
-                bars.Update(root.panel, world, remote, own, views, controlled, lobbyHidden: inLobby || victoryShown);
+                bars.Update(root.panel, world, remote, own, views, controlled, lobbyHidden: inLobby || victoryShown || shownCinematicHideHud);
                 firstPersonOverlay?.RefreshTargetLockProjection(world, views);
                 ProjectWorldOverlays(world, remote, own);
-                pingController?.UpdateAndProject(mainCam, world, remote, own, hideWorld: LobbyBlocking || victoryShown || shownMinimalHud);
+                pingController?.UpdateAndProject(mainCam, world, remote, own, hideWorld: LobbyBlocking || victoryShown || shownMinimalHud || shownCinematicHideHud);
                 UpdateScreenFlash();
                 UpdateMemeFlash();
                 UpdateGlassShatter();

@@ -147,11 +147,16 @@ namespace Fbt.Core
         void ApplyStrikeHit(Simulation sim, Unit caster, Unit target, Vector2 forward)
         {
             float raw = RawDamage(caster);
+            int preTohno = TohnoShikiD.Of(caster)?.TohnoStacks ?? 0;
+            bool wasAlive = target.IsAlive;
             float dealt = sim.ApplyMagicalDamage(caster, target, raw);
             int selfIdx = caster.abilities.IndexOf(this);
             if (selfIdx >= 0)
                 sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: target.Position, secondaryId: CueHit);
-            if (!target.IsAlive || (raw > 0f && sim.WasHitCountered(caster, target, dealt))) return;
+            bool countered = raw > 0f && sim.WasHitCountered(caster, target, dealt);
+            if (!countered)
+                TohnoShikiD.RecordTohnoSkillHit(sim, caster, target, preTohno, killedByHit: wasAlive && !target.IsAlive);
+            if (!target.IsAlive || countered) return;
             if (StunDuration > 0f)
                 sim.ApplyModifier<StunModifier>(target, caster, StunDuration);
             if (target.IsAlive && KnockbackDistance > 0f && KnockbackDuration > 0f)

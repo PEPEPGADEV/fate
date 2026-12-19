@@ -1,6 +1,6 @@
 # Status
 
-Snapshot of the project; history is in git. Last update: 2026-12-18.
+Snapshot of the project; history is in git. Last update: 2026-12-19.
 
 ## Where we are
 
@@ -26,8 +26,19 @@ Relics, `Simulation.Rematch`, 13 Base Shop items incl. `ItemId.Kaleidoscope`, `I
 (`VmdlModelImporter`, `BillyFpsImporter`, `VfxPlayer`, `MdxInstance`, `VfxCatalogGenerator`, `UnitViews.Bisection.cs`),
 Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 
-## Last session (2026-12-18)
+## Last session (2026-12-19)
 
+- **Tohno Shiki Dual Stacks & Mystic Eyes Perf/Match-Vision (sandbox)** (`TohnoShikiD.cs`, `TohnoShikiCombo.cs`,
+  `tohno_shiki_abilities.kv.txt`, `Ability.cs`, `Simulation.cs`, `MysticEyes.shader`,
+  `HoverOutlineRenderFeature.MysticEyes.cs`, `FogOfWarView.cs`, `HeroPanel.Resources.cs`, `HudModifiers.cs`,
+  `AbilityVisuals.TohnoShiki.cs`, `TohnoShikiTests.cs`): match-persistent Tohno/Nanaya stacks (0–100, +25 non-burnable
+  Len floor, dual bars + buffs); match-persistent G vision debuff; replaced 63-cell Voronoi shader with 256×256 LUT +
+  dominant-axis masking & quantized FoW radius (`16 u`) to fix G FPS drop.
+- **Nanaya G4 (`NanayaCombo`, sandbox)** (`NanayaCombo.cs`, `TohnoShikiD.cs`, `TohnoShikiCombo.cs`, `Loadouts.cs`,
+  `tohno_shiki_abilities.kv.txt`, `UnitViews.cs`, `FollowCamera.cs`, `GameHud.Overlays.cs`, `TohnoShikiLoadoutView.cs`,
+  `NanayaG4ComboView.cs`, `NanayaG4ComboCam.cs`, `AbilityVisuals.TohnoShiki.cs`, `TohnoShikiTests.cs`):
+  1-to-1 23 s jo_fbt G4 (LVL 4, 13.1×AGI, 20 orbit ticks, 1137.5 u peak, +200 u reveal pos, 2 s stun),
+  `qiye1.fbx`, void dome, `QY-CusBGM6`, WC3 masks, orbit trails, MDX VFX & cam.
 - **Hei W 25-Damage Threshold & Ikki T No Early Release (`0.6.14`)** (`HeiTalents.cs`, `HeiW.Anchor.cs`,
   `IkkiT.cs`, `AbilityVisuals.Hei.cs`, `AbilityVisuals.Ikki.cs`, `TalentVisuals.Ikki.cs`, `PatchNotesPanel.cs`,
   `HeiDaggerHoverTests.cs`, `IkkiTalentTests.cs`): `HeiW` requires damage `>= 25` (`HeiTalents.WInterruptMinDamage`)
@@ -46,18 +57,6 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
   `TohnoShikiCombo` slices frontal LVL 1 projectiles (240 u / 150°, `ISpatialBarrierAbility`), permanently
   decays vision (−25 u/s), renders Death Lines + slice VFX; fixed 803 inverted hand/collar triangles on
   `toono_shiki2.fbx`/`qiye1.fbx` via `HeroMeshSimplifier.RepairMixedWinding`.
-- **Bruno R, T2 Arrivederci & G Combo Tuning (`0.6.14`)** (`bruno_abilities.kv.txt`, `BrunoR.cs`,
-  `BrunoTArrivederci.cs`, `BrunoCombo.cs`, `UnitViews.BrunoR.cs`, `UnitViews.BrunoT.cs`,
-  `UnitViews.BrunoGangCombo.cs`, `UnitViews.BrunoGangComboCam.cs`, `AbilityVisuals.Bruno.cs`,
-  `PatchNotesPanel.cs`, `BrunoRTests.cs`, `BrunoTTests.cs`, `BrunoComboTests.cs`, `BrunoTests.cs`):
-  sped up `BrunoR` by 35% (`1.74 → 1.28 s` hold, `BrunoR.KnockupDuration`
-  `1.05 → 0.95 s`), shortened `BrunoTArrivederci` hold `3.80 → 2.06 s` (`BrunoTArrivederci.FinisherPostStunDuration`
-  `0.55 → 0.35 s`), and shortened `BrunoCombo` hold `8.72 → 5.24 s` (`BrunoCombo.PostStunDuration`
-  `0.55 → 0.40 s`), syncing all animations/zippers/camera with unchanged damage (kept `BrunoT` CD at `3.0` s).
-- **Ikki Red 1 Burning Shura Non-Lethal Expiry (`0.6.14`)** (`Ikki.cs`, `IkkiTalents.cs`,
-  `TalentVisuals.Ikki.cs`, `AbilityVisuals.Ikki.cs`, `HudModifiers.Ikki.cs`, `PatchNotesPanel.cs`,
-  `IkkiTalentTests.cs`): when a `CombatBoostModifier` burn tick under `IkkiTalents.EternalShura`
-  would kill Ikki, Burning Shura ends instead of calling `Simulation.ForceKill`, leaving Ikki at 1 HP.
 
 ## Not committed
 

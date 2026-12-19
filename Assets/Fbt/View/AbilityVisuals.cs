@@ -296,6 +296,7 @@ namespace Fbt.View
                 Core.NanayaE _ => NanayaE,
                 Core.NanayaR _ => NanayaR,
                 Core.TohnoShikiCombo _ => TohnoShikiCombo,
+                Core.NanayaCombo _ => NanayaCombo,
                 IkkiBookDash b => b.Name == IkkiBookDash.Q ? IkkiRQ : b.Name == IkkiBookDash.W ? IkkiRW : IkkiRE,
                 SealDelayedTeleport _ => SealQ,
                 SealShortTeleport _ => SealW,

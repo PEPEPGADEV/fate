@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
 
@@ -63,6 +64,8 @@ namespace Fbt.Core
         public Vector2 Direction { get; private set; } = Vector2.UnitX;
         public int Wave2HitsDone { get; private set; }
         public float NextWave2HitAt { get; private set; }
+
+        readonly List<int> stackHitIds = new List<int>(4);
 
         public static NanayaE Of(Unit unit) => unit?.FindAbility<NanayaE>();
 
@@ -147,6 +150,7 @@ namespace Fbt.Core
             Timer = 0f;
             Wave2HitsDone = 0;
             NextWave2HitAt = 0f;
+            stackHitIds.Clear();
 
             int level = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
             var dp = new DashParams
@@ -310,7 +314,13 @@ namespace Fbt.Core
                 int selfIdx = caster.abilities.IndexOf(this);
                 if (selfIdx >= 0)
                     sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: u.Position, secondaryId: CueHit);
-                if (u.IsAlive && (rawDamage <= 0f || !sim.WasHitCountered(caster, u, dealt)))
+                bool countered = rawDamage > 0f && sim.WasHitCountered(caster, u, dealt);
+                if (!countered && !stackHitIds.Contains(u.Id))
+                {
+                    stackHitIds.Add(u.Id);
+                    TohnoShikiD.RecordNanayaSkillHit(sim, caster, u);
+                }
+                if (u.IsAlive && !countered)
                 {
                     if (stunDuration > 0f)
                         sim.ApplyModifier<StunModifier>(u, caster, stunDuration, isDirect: false);
@@ -331,6 +341,7 @@ namespace Fbt.Core
             Timer = 0f;
             Wave2HitsDone = 0;
             NextWave2HitAt = 0f;
+            stackHitIds.Clear();
             if (sim != null && caster != null && caster.abilities.IndexOf(this) >= 0)
                 sim.RemoveDefense(caster, this);
         }
@@ -356,7 +367,8 @@ namespace Fbt.Core
             || Timer != 0f
             || Direction != Vector2.UnitX
             || Wave2HitsDone != 0
-            || NextWave2HitAt != 0f;
+            || NextWave2HitAt != 0f
+            || stackHitIds.Count > 0;
 
         internal override void ResetSnapshotState()
         {
@@ -365,6 +377,7 @@ namespace Fbt.Core
             Direction = Vector2.UnitX;
             Wave2HitsDone = 0;
             NextWave2HitAt = 0f;
+            stackHitIds.Clear();
         }
 
         internal override void WriteState(BinaryWriter w)
@@ -375,6 +388,9 @@ namespace Fbt.Core
             w.Write(Direction.Y);
             w.Write((byte)Math.Clamp(Wave2HitsDone, 0, 255));
             w.Write(NextWave2HitAt);
+            w.Write((byte)Math.Min(stackHitIds.Count, 64));
+            for (int i = 0; i < Math.Min(stackHitIds.Count, 64); i++)
+                w.Write(stackHitIds[i]);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -384,14 +400,25 @@ namespace Fbt.Core
             var dir = new Vector2(r.ReadSingle(), r.ReadSingle());
             int hitsDone = r.ReadByte();
             float nextHitAt = r.ReadSingle();
+            int hitCount = r.ReadByte();
 
             if (phase > (byte)NanayaEPhase.Wave2Slide
                 || !(timer >= 0f && timer <= 15f)
                 || !Simulation.IsFinite(dir) || dir.LengthSquared() < 1e-6f
                 || hitsDone > Math.Max(32, Wave2HitCount)
-                || !(nextHitAt >= 0f && nextHitAt <= 15f))
+                || !(nextHitAt >= 0f && nextHitAt <= 15f)
+                || hitCount > 64)
             {
                 throw new InvalidDataException("Bad NanayaE state.");
+            }
+
+            stackHitIds.Clear();
+            for (int i = 0; i < hitCount; i++)
+            {
+                int id = r.ReadInt32();
+                if (id < 0 || sim.GetUnit(id) == null)
+                    throw new InvalidDataException("Bad NanayaE stack hit id.");
+                stackHitIds.Add(id);
             }
 
             Phase = (NanayaEPhase)phase;

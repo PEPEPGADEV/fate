@@ -48,6 +48,9 @@ namespace Fbt.View
         {
             void MarkSeen(Simulation drawnWorld, Unit unit, Entry e, bool resetActive);
             void Cleanup(UnitViews owner, Entry e, int entryIndex, bool dropTimed);
+            GameObject ResolveModelPrefab(UnitViews owner, Simulation world, Unit unit) => null;
+            bool PreserveAcrossModelSwap => false;
+            void OnModelSwapped(UnitViews owner, Entry prev, Entry next) { }
             void OnPauseChanged(UnitViews owner, Entry e, bool paused) { }
             void OnLateUpdate(UnitViews owner, Entry e, int entryIndex) { }
             bool StepHeroView(UnitViews owner, Entry e, int entryIndex, Simulation drawnWorld, Unit unit, bool hidden, bool ownHeroUnit, Unit ownUnit, float unitSpeed) => false;
@@ -452,9 +455,11 @@ namespace Fbt.View
             }
         }
 
-        GameObject ResolveModelPrefab(Simulation world, Unit unit)
+        GameObject ResolveModelPrefab(Simulation world, Unit unit, IUnitLoadoutView existingView = null)
         {
             if (unit == null) return unitModel;
+            var variant = existingView?.ResolveModelPrefab(this, world, unit);
+            if (variant != null) return variant;
             return unit.Loadout switch
             {
                 Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.BrunoStand or Loadouts.TohnoShiki => ResolveHeroPrefab(unit.Loadout),
@@ -550,9 +555,11 @@ namespace Fbt.View
             SyncWorldPause(false);
             ClearHoveredUnit();
             ClearWorldAndOverlayFx(); HideShiroWorldVisuals(); ClearProjectilePoseTracks(); ClearSquashKatakana();
+            MapWorld.Current?.SetBackdropHidden(false);
             mapPropViews.Dispose();
             FogOfWarView.Clear();
             BaseZoneView.HideAll();
+            DuelZoneView.HideAll();
             RinBoundedFieldView.HideAll();
             LenSnowArenaView.HideAll();
             RestoreEnvironmentAudioMuffle();
@@ -640,8 +647,11 @@ namespace Fbt.View
                 HoverOutlineRenderFeature.ClearStatusEntries(); ClearGroundDecals();
                 HoverOutlineRenderFeature.ClearTranslucentEntries(); HoverOutlineRenderFeature.ClearSumiE();
                 HoverOutlineRenderFeature.ClearNoirAim();
+                MapWorld.Current?.SetBackdropHidden(false);
+                mapPropViews.SetBackdropHidden(false);
                 FogOfWarView.Clear();
                 BaseZoneView.HideAll();
+                DuelZoneView.HideAll();
                 RinBoundedFieldView.HideAll();
                 LenSnowArenaView.HideAll();
                 RestoreEnvironmentAudioMuffle();
@@ -704,7 +714,8 @@ namespace Fbt.View
                 var drawnWorld = world;
 
                 var loadout = unit.Loadout;
-                var desiredPrefab = ResolveModelPrefab(drawnWorld, unit);
+                var existingView = i < entries.Count && entries[i].Loadout == loadout ? entries[i].LoadoutView : null;
+                var desiredPrefab = ResolveModelPrefab(drawnWorld, unit, existingView);
                 if (i == entries.Count)
                 {
                     entries.Add(Create(i, loadout, desiredPrefab));
@@ -713,13 +724,19 @@ namespace Fbt.View
                 {
                     var prev = entries[i];
                     bool sameLoadoutVariant = prev.Loadout == loadout && !prev.Resync && prev.Transform != null;
+                    bool preserveView = sameLoadoutVariant && prev.LoadoutView?.PreserveAcrossModelSwap == true;
                     var prevPos = sameLoadoutVariant ? prev.Transform.position : default;
                     var prevRot = sameLoadoutVariant ? prev.Transform.rotation : Quaternion.identity;
-                    CleanupEntry(prev, i, dropTimed: !sameLoadoutVariant);
+                    CleanupEntry(prev, i, dropTimed: !sameLoadoutVariant, preserveLoadoutView: preserveView);
                     if (prev.Transform != null) Destroy(prev.Transform.gameObject);
                     var next = Create(i, loadout, desiredPrefab);
                     if (sameLoadoutVariant)
                     {
+                        if (preserveView)
+                        {
+                            next.LoadoutView = prev.LoadoutView;
+                            next.LoadoutView.OnModelSwapped(this, prev, next);
+                        }
                         CopyMasterCounters(prev, next);
                         next.Transform.SetPositionAndRotation(prevPos, prevRot);
                         next.WasUsingPredicted = prev.WasUsingPredicted;
@@ -999,7 +1016,7 @@ namespace Fbt.View
                     && (squashForRing.Stage == SquashStage.Armed || squashForRing.Stage == SquashStage.Looking
                         || squashForRing.Stage == SquashStage.PreLaunch
                         || (squashForRing.IsBigBob && squashForRing.Stage == SquashStage.Slammed));
-                bool canShowRing = !hidden && !firstPersonOwnHidden && !e.HiddenInSky && unit.IsAlive
+                bool canShowRing = !hidden && !firstPersonOwnHidden && !e.HiddenInSky && !meshHidden && unit.IsAlive
                     && (unit.Kind != UnitKind.Summon || isGroundedSquash) && !downedMaster && !hideCamoChrome;
                 bool steadyRing = canShowRing && (GameSettings.Current.SelectionRings || isGroundedSquash);
                 bool flashingRing = canShowRing && flashAlpha > 0.01f;
@@ -1052,6 +1069,16 @@ namespace Fbt.View
                 UpdateTeterivBeerFx(e, unit, hidden || e.HiddenByCamo, wasWorldPaused);
                 CollectUnitStatusFx(e, unit, ownUnit, hidden, downedMaster, worldPaused);
             }
+            CommitSideCamera();
+            bool blackBackdrop = ActiveSideCamera.Active && ActiveSideCamera.BlackBackdrop;
+            MapWorld.Current?.SetBackdropHidden(blackBackdrop);
+            mapPropViews.SetBackdropHidden(blackBackdrop);
+            if (blackBackdrop)
+            {
+                for (int i = 0; i < entries.Count; i++)
+                    if (entries[i].Ring != null && entries[i].Ring.enabled)
+                        entries[i].Ring.enabled = false;
+            }
             StepIkkiAfterimages(worldPaused);
             StepPendingIkkiFFHits();
             StepRendSpaceWorldFx(worldPaused);
@@ -1067,11 +1094,22 @@ namespace Fbt.View
             CommitStatusFxFrame();
             bool inMatchWorld = net.CurrentLobbyPhase == LobbyPhase.InMatch && !podiumActive;
             FogOfWarView.Update(world, ownUnit, this, inMatchWorld);
-            BaseZoneView.Update(world, ownUnit, this, inMatchWorld, frameDt);
-            DuelZoneView.Update(world, ownUnit, this, inMatchWorld, frameDt);
+            if (blackBackdrop)
+            {
+                EnemyVisionConeView.HideAll();
+                BaseZoneView.HideAll();
+                DuelZoneView.HideAll();
+                RinBoundedFieldView.HideAll();
+                LenSnowArenaView.HideAll();
+            }
+            else
+            {
+                BaseZoneView.Update(world, ownUnit, this, inMatchWorld, frameDt);
+                DuelZoneView.Update(world, ownUnit, this, inMatchWorld, frameDt);
+                RinBoundedFieldView.Update(world, ownUnit, this, inMatchWorld, frameDt);
+                LenSnowArenaView.Update(world, ownUnit, inMatchWorld, frameDt);
+            }
             DuelIntroTheaterView.Update(world, inMatchWorld, frameDt);
-            RinBoundedFieldView.Update(world, ownUnit, this, inMatchWorld, frameDt);
-            LenSnowArenaView.Update(world, ownUnit, inMatchWorld, frameDt);
             ApplyEnvironmentAudioMuffle();
             otherNonPassiveComboMusicActive = nextNonPassiveComboMusicActive;
             GameAudioManager.SuppressMatchMusic = ownComboMusicPlaying || DuelIntroTheaterView.IsSquashRainMusicActive;

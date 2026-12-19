@@ -334,7 +334,7 @@ namespace Fbt.View
         /// <see cref="HoverOutlineRenderFeature"/>) only while <paramref name="alpha"/> &lt; 1, and
         /// restoring the original opaque URP Lit materials and shadow casting at full opacity.
         /// </summary>
-        void ApplyUnitAlpha(Entry e, float alpha, Color tint, bool stealth = false, bool chameleon = false)
+        internal void ApplyUnitAlpha(Entry e, float alpha, Color tint, bool stealth = false, bool chameleon = false)
         {
             alpha = Mathf.Clamp01(alpha);
             if (Mathf.Approximately(alpha, e.RenderedAlpha) && tint == e.RenderedTint
@@ -518,12 +518,12 @@ namespace Fbt.View
             if (playSound) PlaySound(e, "Vespa/vespa_pierce_1_1");
         }
 
-        void CleanupEntry(Entry e, int id, bool dropTimed)
+        void CleanupEntry(Entry e, int id, bool dropTimed, bool preserveLoadoutView = false)
         {
             e.CurrentUnit = null;
             if (e.Audio != null) e.Audio.Stop();
             if (e.ComboMusic != null) e.ComboMusic.Stop();
-            e.LoadoutView?.Cleanup(this, e, id, dropTimed);
+            if (!preserveLoadoutView) e.LoadoutView?.Cleanup(this, e, id, dropTimed);
             e.TGhostRemaining = 0;
             e.TStage = HeavySlashStage.None;
             e.BoostFx?.Destroy(); e.BoostFx = null;

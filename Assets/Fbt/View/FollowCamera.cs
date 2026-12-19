@@ -22,6 +22,12 @@ namespace Fbt.View
         bool hasSmoothedFocus;
         Quaternion normalRotation, baseRotation, cinematicRotation;
         float normalFov = 60f;
+        float normalFarClip = 1000f;
+        CameraClearFlags normalClearFlags = CameraClearFlags.Skybox;
+        Color normalBgColor = Color.black;
+        bool normalFogEnabled;
+        bool sideBackdropActive;
+        internal static bool BlackBackdropActive { get; private set; }
         internal float NormalFov => normalFov;
         Vector3 cinematicPosition;
         bool wasCinematic, wasVespaSide, wasFirstPerson;
@@ -109,7 +115,13 @@ namespace Fbt.View
             if (units == null) units = FindFirstObjectByType<UnitViews>();
             offset = transform.position;
             normalRotation = transform.rotation;
-            if (cam != null) normalFov = cam.fieldOfView;
+            if (cam != null)
+            {
+                normalFov = cam.fieldOfView;
+                normalFarClip = cam.farClipPlane;
+                normalClearFlags = cam.clearFlags;
+                normalBgColor = cam.backgroundColor;
+            }
             baseRotation = normalRotation;
             smoothedZoom = DistancePercent / 100f;
             basePosition = offset * smoothedZoom;
@@ -125,6 +137,39 @@ namespace Fbt.View
                 Cursor.lockState = CursorLockMode.None;
             if (!Cursor.visible) Cursor.visible = true;
             wasFirstPerson = false;
+            RestoreSideBackdrop();
+        }
+
+        void SetSideBlackBackdrop(bool active)
+        {
+            if (active == BlackBackdropActive) return;
+            BlackBackdropActive = active;
+            MapWorld.Current?.SetBackdropHidden(active);
+            if (active)
+            {
+                normalFogEnabled = RenderSettings.fog;
+                RenderSettings.fog = false;
+            }
+            else
+            {
+                RenderSettings.fog = normalFogEnabled;
+            }
+        }
+
+        void RestoreSideBackdrop()
+        {
+            bool wasBlack = BlackBackdropActive;
+            SetSideBlackBackdrop(false);
+            if (!sideBackdropActive) return;
+            sideBackdropActive = false;
+            if (cam != null)
+            {
+                cam.farClipPlane = normalFarClip;
+                cam.clearFlags = normalClearFlags;
+                cam.backgroundColor = normalBgColor;
+            }
+            if (wasBlack)
+                MapSky.Current?.ReapplyBackdropToCamera();
         }
 
         void OnApplicationFocus(bool hasFocus)
@@ -156,6 +201,7 @@ namespace Fbt.View
         {
             if (hud != null && hud.IsStageCameraActive)
             {
+                RestoreSideBackdrop();
                 if (Cursor.lockState == CursorLockMode.Confined || Cursor.lockState == CursorLockMode.Locked)
                     Cursor.lockState = CursorLockMode.None;
                 if (!Cursor.visible) Cursor.visible = true;
@@ -302,6 +348,7 @@ namespace Fbt.View
                 panDrag = false;
                 wasCinematic = false;
                 wasVespaSide = false;
+                RestoreSideBackdrop();
                 hasSmoothedFocus = false;
                 if (own != null) focusPosition = own.position;
                 if (MapWorld.Current != null)
@@ -505,6 +552,35 @@ namespace Fbt.View
                     cam.fieldOfView = snapNow
                         ? desiredFov
                         : Mathf.Lerp(cam.fieldOfView, desiredFov, alpha);
+                    if (sc.BlackBackdrop || sc.FarClipPlane > 0.5f)
+                    {
+                        if (!sideBackdropActive)
+                        {
+                            normalClearFlags = cam.clearFlags;
+                            normalBgColor = cam.backgroundColor;
+                            sideBackdropActive = true;
+                        }
+                        if (sc.BlackBackdrop)
+                        {
+                            cam.clearFlags = CameraClearFlags.SolidColor;
+                            cam.backgroundColor = Color.black;
+                            SetSideBlackBackdrop(true);
+                        }
+                        else
+                        {
+                            bool wasBlack = BlackBackdropActive;
+                            SetSideBlackBackdrop(false);
+                            cam.clearFlags = normalClearFlags;
+                            cam.backgroundColor = normalBgColor;
+                            if (wasBlack)
+                                MapSky.Current?.ReapplyBackdropToCamera();
+                        }
+                        cam.farClipPlane = sc.FarClipPlane > 0.5f ? sc.FarClipPlane : normalFarClip;
+                    }
+                    else if (sideBackdropActive)
+                    {
+                        RestoreSideBackdrop();
+                    }
                 }
                 sideExitRevealZoom = sc.ExitRevealZoom;
                 sideExitRevealFov = sc.ExitRevealFov;
@@ -526,16 +602,18 @@ namespace Fbt.View
                 velocity = Vector3.zero;
                 wasCinematic = false;
                 if (own != null) focusPosition = own.position;
-                if (MapWorld.Current != null)
+                if (MapWorld.Current != null && !BlackBackdropActive)
                     MapWorld.Current.UpdateView(transform.position, sc.LookTarget, own != null, sideDt);
                 return;
             }
             bool justExitedSideReveal = false;
             float exitRevealZoom = 0f;
-            if (wasVespaSide)
+            if (wasVespaSide || sideBackdropActive || BlackBackdropActive)
             {
+                bool exitedSide = wasVespaSide;
                 wasVespaSide = false;
-                if (sideExitRevealZoom > 0.05f)
+                RestoreSideBackdrop();
+                if (exitedSide && sideExitRevealZoom > 0.05f)
                 {
                     justExitedSideReveal = true;
                     exitRevealZoom = sideExitRevealZoom;

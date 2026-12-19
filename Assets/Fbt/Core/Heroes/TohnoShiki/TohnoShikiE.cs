@@ -236,16 +236,22 @@ namespace Fbt.Core
             }
 
             float preHp = enemy.Health;
+            int preTohno = TohnoShikiD.Of(caster)?.TohnoStacks ?? 0;
+            bool wasAlive = enemy.IsAlive;
             float estLaunch = sim.EstimateHitDamage(caster, enemy, launchRaw, magical: true);
             float dealt = sim.ApplyMagicalDamage(caster, enemy, launchRaw, isDirect: true);
             EmitCue(sim, caster, CueLaunch, enemy.Position);
+
+            bool countered = launchRaw > 0f && sim.WasHitCountered(caster, enemy, dealt);
+            if (!countered)
+                TohnoShikiD.RecordTohnoSkillHit(sim, caster, enemy, preTohno, killedByHit: wasAlive && !enemy.IsAlive);
 
             if (!sim.SurvivedHit(caster, enemy, preHp, estLaunch) || !enemy.IsAlive)
             {
                 ResetState();
                 return;
             }
-            if (launchRaw > 0f && sim.WasHitCountered(caster, enemy, dealt))
+            if (countered)
             {
                 ResetState();
                 return;

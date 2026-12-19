@@ -84,6 +84,8 @@ namespace Fbt.View
         float curFogDensity, startFogDensity;
         float startNightShare;
 
+        public static MapSky Current { get; private set; }
+
         public MapSkyPreset[] Presets => presets;
 
         public static string PresetForRound(int roundNumber) =>
@@ -91,6 +93,7 @@ namespace Fbt.View
 
         void OnEnable()
         {
+            Current = this;
 #if UNITY_EDITOR
             if (!reloadHooked)
             {
@@ -109,6 +112,7 @@ namespace Fbt.View
 
         void OnDisable()
         {
+            if (Current == this) Current = null;
             CleanupAllGlowOverrides();
             Shader.SetGlobalFloat(MapNightShareId, 0f);
         }
@@ -396,17 +400,9 @@ namespace Fbt.View
 
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
             RenderSettings.ambientLight = curAmbient * curAmbientIntensity;
-            RenderSettings.fog = curFogDensity > 0.00001f;
-            RenderSettings.fogMode = FogMode.Exponential;
-            RenderSettings.fogColor = curFogColor;
-            RenderSettings.fogDensity = curFogDensity;
-
-            var cam = Application.isPlaying ? HudChrome.MainCamera : Camera.main;
-            if (cam != null)
-            {
-                cam.clearFlags = CameraClearFlags.SolidColor;
-                cam.backgroundColor = curBackground;
-            }
+            bool backdropLocked = Application.isPlaying && FollowCamera.BlackBackdropActive;
+            if (!backdropLocked)
+                ApplyBackdropSettings();
 
             ApplyNightLightsWithFog(effectiveLampShare);
 
@@ -444,6 +440,27 @@ namespace Fbt.View
                         }
                     }
                 }
+            }
+        }
+
+        internal void ReapplyBackdropToCamera()
+        {
+            if (Application.isPlaying && FollowCamera.BlackBackdropActive) return;
+            ApplyBackdropSettings();
+        }
+
+        void ApplyBackdropSettings()
+        {
+            RenderSettings.fog = curFogDensity > 0.00001f;
+            RenderSettings.fogMode = FogMode.Exponential;
+            RenderSettings.fogColor = curFogColor;
+            RenderSettings.fogDensity = curFogDensity;
+
+            var cam = Application.isPlaying ? HudChrome.MainCamera : Camera.main;
+            if (cam != null)
+            {
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = curBackground;
             }
         }
 

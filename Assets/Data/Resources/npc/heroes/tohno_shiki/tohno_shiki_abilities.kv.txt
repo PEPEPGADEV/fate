@@ -107,6 +107,13 @@
 		{
 			"custom_cast_time"			"0.0"
 			"custom_cooldown"			"0.5"
+			"max_stacks"				"100"
+			"skill_hit_stacks"			"1"
+			"kill_tohno_penalty"		"15"
+			"kill_nanaya_gain"			"15"
+			"death_nanaya_penalty"		"15"
+			"mystic_eyes_stack_interval"	"1.0"
+			"len_master_nanaya_bonus"	"25"
 		}
 	}
 
@@ -249,6 +256,25 @@
 			"projectile_slice_range"	"240"
 			"projectile_slice_angle"	"150"
 			"projectile_slice_max_level"	"1"
+		}
+	}
+
+	"nanaya_combo"
+	{
+		"CombatLevel"					"4"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.14"
+			"custom_cooldown"			"320.0"
+			"cast_range"				"220"
+			"solo_strike_agi_mult"		"0.25"
+			"orbit_tick_agi_mult"		"0.10"
+			"cross_burst_agi_mult"		"1.50"
+			"aerial_tick_agi_mult"		"0.10"
+			"act2_slash_agi_mult"		"0.60"
+			"act2_blood_burst_agi_mult"	"1.00"
+			"final_agi_mult"			"4.00"
+			"post_stun_duration"		"2.00"
 		}
 	}
 }

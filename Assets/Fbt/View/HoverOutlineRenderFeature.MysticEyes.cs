@@ -13,6 +13,11 @@ namespace Fbt.View
         static readonly int IdMysticEyesFocus = Shader.PropertyToID("_MysticEyesFocus");
         static readonly int IdMysticEyesTexel = Shader.PropertyToID("_MysticEyesTexel");
         static readonly int IdMysticEyesPulse = Shader.PropertyToID("_MysticEyesPulse");
+        static readonly int IdMysticEyesVoronoiTex = Shader.PropertyToID("_MysticEyesVoronoiTex");
+
+        const int MysticEyesLutSize = 256;
+        const int MysticEyesLutPeriod = 6;
+        static Texture2D mysticEyesVoronoiLut;
 
         static float mysticEyesIntensity;
         static float mysticEyesStrain;
@@ -23,6 +28,112 @@ namespace Fbt.View
         static float mysticEyesShockProgress;
 
         internal static bool HasMysticEyes => mysticEyesIntensity > 0.001f;
+
+        static Vector2 MysticHash22(float px, float py)
+        {
+            float x = px * 0.1031f; x -= Mathf.Floor(x);
+            float y = py * 0.1030f; y -= Mathf.Floor(y);
+            float z = px * 0.0973f; z -= Mathf.Floor(z);
+            float d = x * (y + 33.33f) + y * (z + 33.33f) + z * (x + 33.33f);
+            x += d; y += d; z += d;
+            float rx = (x + y) * z; rx -= Mathf.Floor(rx);
+            float ry = (x + z) * y; ry -= Mathf.Floor(ry);
+            return new Vector2(rx, ry);
+        }
+
+        static Texture2D EnsureMysticEyesVoronoiLut()
+        {
+            if (mysticEyesVoronoiLut != null) return mysticEyesVoronoiLut;
+
+            var format = SystemInfo.SupportsTextureFormat(TextureFormat.RGBAHalf)
+                ? TextureFormat.RGBAHalf
+                : TextureFormat.RGBA32;
+            var tex = new Texture2D(MysticEyesLutSize, MysticEyesLutSize, format, mipChain: false, linear: true)
+            {
+                name = "FbtMysticEyesVoronoiLut",
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Bilinear,
+                anisoLevel = 0,
+                hideFlags = HideFlags.HideAndDontSave,
+            };
+
+            var pts = new Vector2[MysticEyesLutPeriod * MysticEyesLutPeriod];
+            for (int cy = 0; cy < MysticEyesLutPeriod; cy++)
+            {
+                for (int cx = 0; cx < MysticEyesLutPeriod; cx++)
+                {
+                    var h = MysticHash22(cx, cy);
+                    pts[cy * MysticEyesLutPeriod + cx] = new Vector2(0.14f + 0.72f * h.x, 0.14f + 0.72f * h.y);
+                }
+            }
+
+            var pixels = new Color[MysticEyesLutSize * MysticEyesLutSize];
+            const float invSize = (float)MysticEyesLutPeriod / MysticEyesLutSize;
+            for (int py = 0; py < MysticEyesLutSize; py++)
+            {
+                float v = (py + 0.5f) * invSize;
+                int ny = (int)Mathf.Floor(v);
+                float fy = v - ny;
+                int rowOff = py * MysticEyesLutSize;
+
+                for (int px = 0; px < MysticEyesLutSize; px++)
+                {
+                    float u = (px + 0.5f) * invSize;
+                    int nx = (int)Mathf.Floor(u);
+                    float fx = u - nx;
+
+                    float d1 = 8f, d2 = 8f, d3 = 8f, idHash = 0f;
+                    for (int dj = -1; dj <= 1; dj++)
+                    {
+                        int cy = (ny + dj + MysticEyesLutPeriod) % MysticEyesLutPeriod;
+                        int cyOff = cy * MysticEyesLutPeriod;
+                        for (int di = -1; di <= 1; di++)
+                        {
+                            int cx = (nx + di + MysticEyesLutPeriod) % MysticEyesLutPeriod;
+                            var o = pts[cyOff + cx];
+                            float rx = di + o.x - fx;
+                            float ry = dj + o.y - fy;
+                            float d = rx * rx + ry * ry;
+                            if (d < d1)
+                            {
+                                d3 = d2;
+                                d2 = d1;
+                                d1 = d;
+                                idHash = o.x;
+                            }
+                            else if (d < d2)
+                            {
+                                d3 = d2;
+                                d2 = d;
+                            }
+                            else if (d < d3)
+                            {
+                                d3 = d;
+                            }
+                        }
+                    }
+
+                    float s1 = Mathf.Sqrt(d1);
+                    float edge = Mathf.Clamp01(Mathf.Sqrt(d2) - s1);
+                    float junc = Mathf.Clamp01(Mathf.Sqrt(d3) - s1);
+                    pixels[rowOff + px] = new Color(edge, junc, idHash, 1f);
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply(updateMipmaps: false, makeNoLongerReadable: true);
+            mysticEyesVoronoiLut = tex;
+            return tex;
+        }
+
+        static void DisposeMysticEyesResources()
+        {
+            if (mysticEyesVoronoiLut != null)
+            {
+                CoreUtils.Destroy(mysticEyesVoronoiLut);
+                mysticEyesVoronoiLut = null;
+            }
+        }
 
         internal static void SetMysticEyes(
             float intensity,
@@ -109,6 +220,8 @@ namespace Fbt.View
                     compositeSrc = copyTex;
                     compositeDst = resources.activeColorTexture;
                 }
+
+                Material.SetTexture(IdMysticEyesVoronoiTex, EnsureMysticEyesVoronoiLut());
 
                 using (var builder = renderGraph.AddRasterRenderPass<CompositeData>("Fbt Mystic Eyes Composite", out var data))
                 {

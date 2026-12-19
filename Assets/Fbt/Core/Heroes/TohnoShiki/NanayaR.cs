@@ -198,6 +198,8 @@ namespace Fbt.Core
             float raw = RawKnifeDamage(source);
             float dealt = sim.ApplyMagicalDamage(source, target, raw, isDirect: false);
             bool countered = raw > 0f && sim.WasHitCountered(source, target, dealt);
+            if (!countered)
+                TohnoShikiD.RecordNanayaSkillHit(sim, source, target);
             if (target.IsAlive && KnifeStunDuration > 0f && !countered)
                 sim.ApplyModifier<StunModifier>(target, source, KnifeStunDuration, isDirect: false);
 

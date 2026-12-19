@@ -522,7 +522,7 @@ namespace Fbt.View
             }
         }
 
-        static void HideAll()
+        internal static void HideAll()
         {
             for (int i = 0; i < rings.Length; i++) HideSlot(i);
             HideIntroBarriers();
