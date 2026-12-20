@@ -377,13 +377,8 @@ namespace Fbt.View
                 {
                     var go = new GameObject("BrunoArrivederciVoice") { hideFlags = HideFlags.DontSave };
                     go.transform.position = worldPos;
-                    ArrVoiceSource = go.AddComponent<AudioSource>();
-                    ArrVoiceSource.playOnAwake = false;
+                    ArrVoiceSource = AddAudioSource(go, spatial: true, minDist: 14f, maxDist: 105f);
                     ArrVoiceSource.loop = false;
-                    ArrVoiceSource.spatialBlend = 1f;
-                    ArrVoiceSource.rolloffMode = AudioRolloffMode.Linear;
-                    ArrVoiceSource.minDistance = 14f;
-                    ArrVoiceSource.maxDistance = 105f;
                     ArrVoiceLowPass = go.AddComponent<AudioLowPassFilter>();
                     ArrVoiceLowPass.enabled = false;
                 }

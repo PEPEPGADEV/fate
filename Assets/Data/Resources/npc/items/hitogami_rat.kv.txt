@@ -13,7 +13,7 @@
 		"AbilityCooldown" "0"
 		"AbilityManaCost" "0"
 		"CombatLevel" "2"
-		"ItemCost" "6000"
+		"ItemCost" "4500"
 		"ItemPurchasable" "0"
 		"ItemSellable" "1"
 		"ItemDroppable" "1"
@@ -33,8 +33,8 @@
 			"inflate_duration" "3.37"
 			"explosion_radius" "450"
 			"explosion_damage" "450"
-			"poison_duration" "10.0"
-			"poison_dps" "35"
+			"poison_duration" "5.0"
+			"poison_dps" "70"
 			"poison_tick_interval" "0.5"
 		}
 	}

@@ -123,45 +123,8 @@ namespace Fbt.Tools
         static void BuildEastOverlookBalustrade(MeshGen wallGen, MeshGen copingGen, MeshGen ironGen)
         {
             const float BaseY = 5.12f;
-            AddBalustradeRun(wallGen, copingGen, ironGen, new Vector3(-35.92f, BaseY, 63.06f), new Vector3(-30.22f, BaseY, 63.06f), segs: 3);
-            AddBalustradeRun(wallGen, copingGen, ironGen, new Vector3(-30.22f, BaseY, 63.06f), new Vector3(-30.22f, BaseY, 65.50f), segs: 1);
-        }
-
-        static void AddBalustradeRun(MeshGen wallGen, MeshGen copingGen, MeshGen ironGen, Vector3 from, Vector3 to, int segs)
-        {
-            Vector3 delta = to - from;
-            float totalLen = delta.magnitude;
-            Vector3 dir = delta / totalLen;
-            float yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
-
-            Vector3 mid = (from + to) * 0.5f;
-            wallGen.AddBox(mid + Vector3.up * 0.21f, new Vector3(0.30f, 0.42f, totalLen), yaw);
-            copingGen.AddBox(mid + Vector3.up * 0.45f, new Vector3(0.38f, 0.08f, totalLen), yaw);
-
-            float segLen = totalLen / segs;
-            for (int s = 0; s <= segs; s++)
-            {
-                Vector3 p = from + dir * (s * segLen);
-                wallGen.AddBox(p + Vector3.up * 0.50f, new Vector3(0.42f, 1.00f, 0.42f), yaw);
-                copingGen.AddBox(p + Vector3.up * 1.05f, new Vector3(0.52f, 0.10f, 0.52f), yaw);
-            }
-
-            for (int s = 0; s < segs; s++)
-            {
-                Vector3 p0 = from + dir * (s * segLen + 0.21f);
-                Vector3 p1 = from + dir * ((s + 1) * segLen - 0.21f);
-                float span = Vector3.Distance(p0, p1);
-                Vector3 smid = (p0 + p1) * 0.5f;
-                ironGen.AddBox(smid + Vector3.up * 0.62f, new Vector3(0.05f, 0.05f, span), yaw);
-                ironGen.AddBox(smid + Vector3.up * 0.96f, new Vector3(0.05f, 0.05f, span), yaw);
-
-                int pickets = Mathf.Max(2, Mathf.FloorToInt(span / 0.26f));
-                for (int k = 1; k < pickets; k++)
-                {
-                    Vector3 pk = Vector3.Lerp(p0, p1, k / (float)pickets);
-                    ironGen.AddBox(pk + Vector3.up * 0.74f, new Vector3(0.03f, 0.48f, 0.03f), yaw);
-                }
-            }
+            MeshGen.AddBalustradeRun(wallGen, copingGen, ironGen, new Vector3(-35.92f, BaseY, 63.06f), new Vector3(-30.22f, BaseY, 63.06f), segs: 3, in BalustradeSpec.NWTerraces);
+            MeshGen.AddBalustradeRun(wallGen, copingGen, ironGen, new Vector3(-30.22f, BaseY, 63.06f), new Vector3(-30.22f, BaseY, 65.50f), segs: 1, in BalustradeSpec.NWTerraces);
         }
 
         static Dictionary<string, Mesh> LoadOriginalReliefMeshByGoName() =>
@@ -173,8 +136,7 @@ namespace Fbt.Tools
             Material wallMat, Material copingMat, Material stepsMat, Material nosingMat, Material groundMat)
         {
             _ = stepsMat; _ = nosingMat; _ = groundMat;
-            var root = PrefabUtility.LoadPrefabContents(ReliefPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(ReliefPrefabPath, root =>
             {
                 foreach (var mf in root.GetComponentsInChildren<MeshFilter>(true))
                 {
@@ -190,13 +152,7 @@ namespace Fbt.Tools
                 group.transform.SetParent(fuyukiRelief, false);
                 FuyukiDistrictUtils.AddNode(group.transform, "walls_nw_retaining", wallsMesh, wallMat, MapSurfaceKind.Obstacle, false);
                 FuyukiDistrictUtils.AddNode(group.transform, "kerbs_nw_retaining", copingMesh, copingMat, MapSurfaceKind.Ignored, false);
-
-                PrefabUtility.SaveAsPrefabAsset(root, ReliefPrefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+            });
         }
 
         static void WireArenaBasePrefab(
@@ -204,8 +160,7 @@ namespace Fbt.Tools
             Mesh paraWallMesh, Mesh ironMesh, Mesh stoneMesh, Mesh woodMesh, Mesh lanternFrameMesh, Mesh lanternGlowMesh,
             Material wallMat, Material ironMat, Material stoneMat, Material woodMat, Material glowMat)
         {
-            var root = PrefabUtility.LoadPrefabContents(ArenaBasePrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(ArenaBasePrefabPath, root =>
             {
                 foreach (var kv in trimmedArena)
                 {
@@ -225,19 +180,12 @@ namespace Fbt.Tools
                 FuyukiDistrictUtils.AddNode(group.transform, "NWOverlookBenchWood", woodMesh, woodMat, MapSurfaceKind.Ignored, false);
                 FuyukiDistrictUtils.AddNode(group.transform, "NWOverlookLanternFrame", lanternFrameMesh, ironMat, MapSurfaceKind.Ignored, false);
                 FuyukiDistrictUtils.AddNode(group.transform, "NWOverlookLanternGlow", lanternGlowMesh, glowMat, MapSurfaceKind.Ignored, false);
-
-                PrefabUtility.SaveAsPrefabAsset(root, ArenaBasePrefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+            });
         }
 
         static void UpdateNWTrees()
         {
-            var root = PrefabUtility.LoadPrefabContents(TreesPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(TreesPrefabPath, root =>
             {
                 bool changed = false;
                 foreach (var tr in root.GetComponentsInChildren<FuyukiTreeInstance>(true))
@@ -272,12 +220,8 @@ namespace Fbt.Tools
                         if ((p - target).sqrMagnitude > 1e-4f) { tr.transform.localPosition = target; changed = true; }
                     }
                 }
-                if (changed) PrefabUtility.SaveAsPrefabAsset(root, TreesPrefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+                return changed;
+            });
         }
     }
 }

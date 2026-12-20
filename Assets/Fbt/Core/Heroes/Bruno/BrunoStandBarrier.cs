@@ -506,12 +506,6 @@ namespace Fbt.Core
             ResetSnapshotState();
         }
 
-        void EmitCue(Simulation sim, Unit caster, int cue, Vector2 pos)
-        {
-            int idx = caster.abilities.IndexOf(this);
-            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: pos, secondaryId: cue);
-        }
-
         internal override bool HasSnapshotState =>
             BarrierActive || BrokenLockout || ChargeFraction < 1f - 1e-5f || RegenDelayRemaining > 0f || SeenDamageTick >= 0;
 

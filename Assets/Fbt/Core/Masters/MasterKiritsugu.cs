@@ -48,7 +48,7 @@ namespace Fbt.Core
 
         void IHeroKillListener.OnAnyHeroKilled(Simulation sim, Unit owner, Unit victim, Unit killer, IReadOnlyList<int> assisterIds)
         {
-            if (!sim.IsAuthority || killer == null || victim == null || killer.Team == victim.Team) return;
+            if (!sim.IsAuthority || owner == null || !owner.MasterUpgraded || killer == null || victim == null || killer.Team == victim.Team) return;
             if (sim.GetHero(owner) == killer)
                 killer.Gold = Math.Min(10_000_000, killer.Gold + KillGoldBonus);
         }
@@ -250,9 +250,7 @@ namespace Fbt.Core
             bool upgraded = source.MasterUpgraded;
             sim.Dispel(target, strong: true, buffs: true, debuffs: false);
 
-            var prevSource = sim.activeDamageSource;
-            sim.activeDamageSource = DamageSourceKind.Master;
-            try
+            using (sim.BeginDamageSourceScope(DamageSourceKind.Master))
             {
                 if (MarkedMasterId >= 0 && target.Id == MarkedMasterId)
                 {
@@ -284,7 +282,6 @@ namespace Fbt.Core
                     if (revoke != null) revoke.TotalDuration = RevokeDuration;
                 }
             }
-            finally { sim.activeDamageSource = prevSource; }
         }
 
         protected internal override void OnProjectileFinish(Simulation sim, Unit source, Projectile projectile, ProjectileEnd reason)

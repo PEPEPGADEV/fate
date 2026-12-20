@@ -20,16 +20,16 @@ namespace Fbt.Tools
     /// </summary>
     public static class FuyukiFountainCleanupBuilder
     {
-        public const string CityDressPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/CityDress.prefab";
-        public const string CityDressMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/CityDress_meshes.asset";
-        public const string CleanFountainsMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiFountainsClean_meshes.asset";
+        public const string CityDressPrefabPath = FuyukiPaths.CityDressPrefab;
+        public const string CityDressMeshesPath = FuyukiPaths.CityDressMeshes;
+        public const string CleanFountainsMeshesPath = FuyukiPaths.MeshesDir + "/FuyukiFountainsClean_meshes.asset";
         public const string LampsGroupName = "SouthFountainLamps";
 
-        const string OptimizedMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiOptimized_meshes.asset";
-        const string OrigBindingsPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiOrigBindings.asset";
-        const string RailPostMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_109.mat";
-        const string RailBarMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_123.mat";
-        const string LanternGlowMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_lantern_glow.mat";
+        const string OptimizedMeshesPath = FuyukiPaths.MeshesDir + "/FuyukiOptimized_meshes.asset";
+        const string OrigBindingsPath = FuyukiPaths.OrigBindings;
+        const string RailPostMatPath = FuyukiPaths.RailPostMat;
+        const string RailBarMatPath = FuyukiPaths.RailBarMat;
+        const string LanternGlowMatPath = FuyukiPaths.LanternGlowMat;
 
         // Pristine outer stone ring ends at r <= 2.76m; benches, bushes, and tiny lamps all start at r >= 2.80m.
         const float KeepRadiusMeters = 2.78f;
@@ -84,8 +84,7 @@ namespace Fbt.Tools
             }
 
             var matCounts = new Dictionary<string, int>(StringComparer.Ordinal);
-            var probe = PrefabUtility.LoadPrefabContents(CityDressPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(CityDressPrefabPath, probe =>
             {
                 var fRoot = probe.transform.Find("FuyukiFountains");
                 foreach (var spec in Fountains)
@@ -94,8 +93,7 @@ namespace Fbt.Tools
                     if (tf != null && tf.TryGetComponent<MeshRenderer>(out var mr))
                         matCounts[spec.GoName] = mr.sharedMaterials.Length;
                 }
-            }
-            finally { PrefabUtility.UnloadPrefabContents(probe); }
+            }, save: false);
 
             var builtMeshes = new List<Mesh>();
             var meshKeyByGo = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -123,7 +121,7 @@ namespace Fbt.Tools
             }
 
             // Build 2 regular Fuyuki plinth streetlamps flanking o_jp_fountain_1 (South Plaza)
-            var lamps = FuyukiSWParkBuilder.LoadNorthCanalLampTemplates();
+            var lamps = FuyukiDistrictUtils.LoadNorthCanalLampTemplates();
             var plinthGen = new MeshGen();
             var poleGen = new MeshGen();
             var glowGen = new MeshGen();
@@ -141,14 +139,13 @@ namespace Fbt.Tools
             FuyukiDistrictUtils.SaveMeshLibrary(CleanFountainsMeshesPath, builtMeshes.ToArray());
             var saved = FuyukiDistrictUtils.LoadAssetMeshLookup(CleanFountainsMeshesPath);
 
-            var root = PrefabUtility.LoadPrefabContents(CityDressPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(CityDressPrefabPath, root =>
             {
                 var fRoot = root.transform.Find("FuyukiFountains");
                 if (fRoot == null)
                 {
                     Debug.LogError("FuyukiFountainCleanupBuilder: FuyukiFountains not found in CityDress.prefab.");
-                    return;
+                    return false;
                 }
 
                 // 1. Rewire all 3 fountain meshes
@@ -192,12 +189,8 @@ namespace Fbt.Tools
                 if (saved.TryGetValue("south_fountain_lamp_glows", out var glMesh))
                     FuyukiDistrictUtils.AddNode(group.transform, "SouthFountainLampGlows", glMesh, glowMat, MapSurfaceKind.Ignored, isOccluder: false);
 
-                PrefabUtility.SaveAsPrefabAsset(root, CityDressPrefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+                return true;
+            });
 
             AssetDatabase.SaveAssets();
             Debug.Log("FuyukiFountainCleanupBuilder: cleaned all 3 fountains and placed 2 plaza streetlamps by o_jp_fountain_1.");

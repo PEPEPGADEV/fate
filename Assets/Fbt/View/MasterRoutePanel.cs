@@ -10,7 +10,7 @@ namespace Fbt.View
     /// Hero-agnostic HUD picker for <see cref="IMasterRouteAbility"/> (Master Shirou Stage 4+ route choice:
     /// Fate / Unlimited Blade Works / Heaven's Feel). Provides a top-right trigger button and a 3-card modal.
     /// </summary>
-    public sealed class MasterRoutePanel
+    public sealed class MasterRoutePanel : IHudModal
     {
         readonly struct RouteCardSpec
         {

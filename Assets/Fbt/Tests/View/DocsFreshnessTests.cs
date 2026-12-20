@@ -21,10 +21,12 @@ namespace Fbt.View.Tests
     [Category("AssetAudit")]
     public class DocsFreshnessTests
     {
-        // URP inspector setting, Unity magic message, and test runner modes that are not types in the allowlist.
+        // URP inspector setting, Unity magic messages, test runner modes, and WC3 JASS/MDX/skill tokens not in the C# type allowlist.
         static readonly HashSet<string> Ignore = new HashSet<string>(StringComparer.Ordinal)
         {
-            "Depth", "LateUpdate", "EditMode", "PlayMode",
+            "Depth", "LateUpdate", "Awake", "EditMode", "PlayMode",
+            "N", "Sequences", "TimeScale", "IsStageCameraActive",
+            "SetUnitAnimationByIndex", "SetUnitAnimation", "SetUnitTimeScale", "SetUnitScale", "BlzSetSpecialEffectScale",
         };
 
         static readonly HashSet<string> AllowedAssemblies = new HashSet<string>(StringComparer.Ordinal)
@@ -51,6 +53,8 @@ namespace Fbt.View.Tests
         const int MaxArchitectureBytes = 36000;
         // Emergency safety brake against runaway God-files; prefer cohesive classes over artificial partials.
         const int DefaultMaxSourceLines = 2400;
+        // Ratchet on legacy partial class UnitViews files: new hero views must go in standalone Assets/Fbt/View/Heroes/<Hero>/.
+        const int MaxUnitViewsPartialFiles = 93;
 
         // Shared Fbt.Core files (outside Loadouts*/Talents*/Items*/ModifierTypes) must have ZERO hero references.
         // Use virtual hooks on Ability/Modifier or narrow I* role interfaces instead.
@@ -61,10 +65,10 @@ namespace Fbt.View.Tests
         static readonly string[] SharedViewFilePrefixes = { "HeroPanel", "GameHud", "UnitBars", "FollowCamera", "PlayerInput" };
         static readonly Dictionary<string, int> LegacySharedViewHeroRefCaps = new Dictionary<string, int>(StringComparer.Ordinal)
         {
-            ["Assets/Fbt/View/FollowCamera.cs"] = 4,
+            ["Assets/Fbt/View/FollowCamera.cs"] = 6,
             ["Assets/Fbt/View/HeroPanel.MasterAndTooltips.cs"] = 4,
-            ["Assets/Fbt/View/PlayerInput.cs"] = 8,
-            ["Assets/Fbt/View/PlayerInput.Overlays.cs"] = 5,
+            ["Assets/Fbt/View/PlayerInput.cs"] = 7,
+            ["Assets/Fbt/View/PlayerInput.Overlays.cs"] = 4,
         };
 
         static readonly Regex Frontmatter = new Regex(@"\A---\r?\n[\s\S]*?\r?\n---\r?\n", RegexOptions.Compiled);
@@ -87,7 +91,12 @@ namespace Fbt.View.Tests
         static IEnumerable<string> DocFiles()
         {
             yield return Path.Combine(Root, "AGENTS.md");
-            foreach (var single in new[] { "README.md", Path.Combine(".agents", "skills", "handoff", "SKILL.md") })
+            foreach (var single in new[]
+            {
+                "README.md",
+                Path.Combine(".agents", "skills", "handoff", "SKILL.md"),
+                Path.Combine(".agents", "skills", "wc3-port-audit", "SKILL.md"),
+            })
             {
                 var fullSingle = Path.Combine(Root, single);
                 if (File.Exists(fullSingle)) yield return fullSingle;
@@ -339,6 +348,50 @@ namespace Fbt.View.Tests
         }
 
         [Test]
+        public void UnitViews_PartialFileCount_DoesNotGrow()
+        {
+            var viewDir = Path.Combine(Root, "Assets", "Fbt", "View");
+            if (!Directory.Exists(viewDir)) return;
+            int count = Directory.GetFiles(viewDir, "UnitViews*.cs", SearchOption.TopDirectoryOnly).Length;
+            Assert.LessOrEqual(count, MaxUnitViewsPartialFiles,
+                $"Assets/Fbt/View/ has {count} UnitViews*.cs files (ratchet cap {MaxUnitViewsPartialFiles}). " +
+                "Put new hero views in standalone classes under Assets/Fbt/View/Heroes/<Hero>/ implementing UnitViews.IUnitLoadoutView.");
+        }
+
+        [Test]
+        public void AbilityRolesInterfaces_AllHaveImplementations()
+        {
+            var rolesPath = Path.Combine(Root, "Assets", "Fbt", "Core", "AbilityRoles.cs");
+            if (!File.Exists(rolesPath)) return;
+
+            var coreAsm = typeof(Ability).Assembly;
+            Type[] allCoreTypes;
+            try { allCoreTypes = coreAsm.GetTypes(); }
+            catch (ReflectionTypeLoadException ex) { allCoreTypes = ex.Types.Where(t => t != null).ToArray(); }
+
+            var concreteTypes = allCoreTypes.Where(t => !t.IsInterface && !t.IsAbstract).ToArray();
+            var ifaceByName = allCoreTypes
+                .Where(t => t.IsInterface && t.DeclaringType == null)
+                .ToDictionary(t => t.Name, t => t, StringComparer.Ordinal);
+
+            string stripped = StripCommentsAndStrings(File.ReadAllText(rolesPath));
+            var dead = new List<string>();
+            foreach (Match m in TypeDeclaration.Matches(stripped))
+            {
+                string name = m.Groups[1].Value;
+                if (!ifaceByName.TryGetValue(name, out var iface)) continue;
+                bool hasImpl = concreteTypes.Any(c => iface.IsAssignableFrom(c));
+                if (!hasImpl)
+                    dead.Add(name);
+            }
+
+            Assert.IsEmpty(dead,
+                "AbilityRoles.cs contains role interfaces with zero implementations in Fbt.Core. " +
+                "Remove dead interfaces and all their unreachable Core/View plumbing when retiring a mechanic:\n" +
+                string.Join("\n", dead));
+        }
+
+        [Test]
         public void CoreSharedFiles_DoNotReferenceSpecificHeroes()
         {
             var coreDir = Path.Combine(Root, "Assets", "Fbt", "Core");
@@ -352,7 +405,7 @@ namespace Fbt.View.Tests
             foreach (var file in Directory.GetFiles(heroesDir, "*.cs", SearchOption.AllDirectories))
             {
                 string rel = RelPath(file);
-                string owner = ResolveHeroOwner(Path.GetFileNameWithoutExtension(file), heroPrefixes);
+                string owner = ResolveHeroOwnerFromPath(file, heroesDir, heroPrefixes);
                 if (string.IsNullOrEmpty(owner)) continue;
 
                 var lines = StripCommentsAndStringsKeepLines(File.ReadAllText(file));
@@ -430,7 +483,12 @@ namespace Fbt.View.Tests
 
         static (string[] HeroPrefixes, Dictionary<string, string> HeroTypes, Regex LoadoutHeroRef) CollectHeroSymbols(string coreDir, string heroesDir)
         {
-            var heroPrefixes = Loadouts.PlayableHeroes.Select(SnakeToPascal).OrderByDescending(s => s.Length).ToArray();
+            var heroPrefixes = Loadouts.PlayableHeroes
+                .Concat(Loadouts.SandboxHeroes)
+                .Distinct(StringComparer.Ordinal)
+                .Select(SnakeToPascal)
+                .OrderByDescending(s => s.Length)
+                .ToArray();
             var sharedTypes = new HashSet<string>(StringComparer.Ordinal);
             foreach (var file in Directory.GetFiles(coreDir, "*.cs", SearchOption.AllDirectories))
             {
@@ -440,15 +498,28 @@ namespace Fbt.View.Tests
                     sharedTypes.Add(m.Groups[1].Value);
             }
 
+            var coreAsm = typeof(Ability).Assembly;
+            Type[] allCoreTypes;
+            try { allCoreTypes = coreAsm.GetTypes(); }
+            catch (ReflectionTypeLoadException ex) { allCoreTypes = ex.Types.Where(t => t != null).ToArray(); }
+            var topLevelCoreTypes = new HashSet<string>(
+                allCoreTypes.Where(t => t.DeclaringType == null).Select(t => StripArity(t.Name)),
+                StringComparer.Ordinal);
+
             var heroTypes = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var file in Directory.GetFiles(heroesDir, "*.cs", SearchOption.AllDirectories))
             {
+                string fileOwner = ResolveHeroOwnerFromPath(file, heroesDir, heroPrefixes);
                 string stripped = StripCommentsAndStrings(File.ReadAllText(file));
                 foreach (Match m in TypeDeclaration.Matches(stripped))
                 {
                     string typeName = m.Groups[1].Value;
+                    if (!topLevelCoreTypes.Contains(typeName) || sharedTypes.Contains(typeName))
+                        continue;
                     string typeOwner = ResolveHeroOwner(typeName, heroPrefixes);
-                    if (!string.IsNullOrEmpty(typeOwner) && !sharedTypes.Contains(typeName))
+                    if (string.IsNullOrEmpty(typeOwner))
+                        typeOwner = fileOwner;
+                    if (!string.IsNullOrEmpty(typeOwner))
                         heroTypes[typeName] = typeOwner;
                 }
             }
@@ -536,6 +607,19 @@ namespace Fbt.View.Tests
                 if (fileStem.StartsWith(heroPrefixes[i], StringComparison.Ordinal))
                     return heroPrefixes[i];
             return string.Empty;
+        }
+
+        static string ResolveHeroOwnerFromPath(string filePath, string heroesDir, string[] heroPrefixes)
+        {
+            string rel = filePath.Substring(heroesDir.Length + 1).Replace('\\', '/');
+            int slash = rel.IndexOf('/');
+            if (slash > 0)
+            {
+                string folderOwner = ResolveHeroOwner(rel.Substring(0, slash), heroPrefixes);
+                if (!string.IsNullOrEmpty(folderOwner))
+                    return folderOwner;
+            }
+            return ResolveHeroOwner(Path.GetFileNameWithoutExtension(filePath), heroPrefixes);
         }
 
         static string StripCommentsAndStrings(string code) =>

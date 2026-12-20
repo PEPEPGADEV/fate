@@ -40,39 +40,38 @@ namespace Fbt.View
         const string SfxHeavySlam = "TohnoShiki/Hit-D2";
         const string SfxBladeHit = "TohnoShiki/YY-W2";
 
-        // coarse slash blue.mdx PIVT[0] = (-445, 0, 27.3) WC3 u (0.0065 m/u).
-        const float CoarseBluePivotForwardMeters = 2.89f;
-        const float CoarseBlueCenterUpMeters = 0.177f;
-
         // Exact WC3 QY_F2 L132480 RGBA(255, 0, 255, 255) magenta arc & white translucent afterimages.
         static readonly Color E2FinisherSlashTint = new Color(1.00f, 0.15f, 1.00f, 1.00f);
         static readonly Color AfterimageTint = Color.white;
         static readonly Color AfterimageGlow = new Color(0.28f, 0.32f, 0.42f, 1f);
 
-        // Measured qiye1.fbx [19] spell_throw_three baked boot height (minY in meters) at 16 evenly spaced times [0.00..0.98s].
+        // Measured qiye1.fbx [19] spell_throw_three baked mesh foot height (BakeMesh minY in meters) at 16 evenly spaced times [0.00..0.98s].
         // Used to keep Nanaya level with the launched victim during AirFollow and arc him smoothly to 0.00m before spell_throw_two.
         static readonly float[] SpellThrowThreeMinY =
         {
-            0.88f, 1.86f, 2.48f, 3.34f, 3.74f, 3.72f, 3.61f, 3.50f,
-            3.41f, 4.35f, 4.42f, 4.41f, 4.33f, 4.14f, 3.82f, 3.43f,
+            0.20f, 0.64f, 1.12f, 2.13f, 2.29f, 2.35f, 2.30f, 2.24f,
+            2.76f, 3.53f, 3.43f, 3.28f, 3.09f, 2.90f, 2.65f, 2.07f,
         };
 
         VfxPlayer.Effect q2DashSlashFx;
-        VfxPlayer.Effect q2DashSlashCrossFx;
+        bool q2DashSlashSpawned;
         float slideDustAccum;
         int slideDustCount;
         float q2SlamStartFootY;
         bool hasQ2SlamStartFootY;
 
-        // Procedural vertical compensation applied in OnLateUpdate (preserving ground selection ring) and restored on exit.
+        // Procedural vertical compensation applied to the skeleton root bone in OnLateUpdate
+        // so e.Transform, ground selection ring, and UnitBars HP bar stay cleanly grounded.
         bool hasVisualOffsetY;
         bool appliedVisualOffset;
+        Transform offsetRootBone;
         Vector3 offsetBasePos;
         float visualOffsetY;
 
         public void Reset(bool destroyImmediate, UnitViews.Entry e = null)
         {
             StopQ2DashSlash(destroyImmediate);
+            q2DashSlashSpawned = false;
             slideDustAccum = 0f;
             slideDustCount = 0;
             q2SlamStartFootY = 0f;
@@ -80,6 +79,7 @@ namespace Fbt.View
             hasVisualOffsetY = false;
             visualOffsetY = 0f;
             RestoreVisualOffsetIfApplied(e);
+            offsetRootBone = null;
         }
 
         public void OnLateUpdate(UnitViews.Entry e)
@@ -94,8 +94,15 @@ namespace Fbt.View
                 appliedVisualOffset = false;
                 return;
             }
-            offsetBasePos = e.Transform.position;
-            e.Transform.position = offsetBasePos + Vector3.up * visualOffsetY;
+            var bone = ResolveSkeletonRootBone(e);
+            if (bone == null)
+            {
+                appliedVisualOffset = false;
+                return;
+            }
+            offsetRootBone = bone;
+            offsetBasePos = bone.position;
+            bone.position = offsetBasePos + Vector3.up * visualOffsetY;
             appliedVisualOffset = true;
         }
 
@@ -103,8 +110,23 @@ namespace Fbt.View
         {
             if (!appliedVisualOffset) return;
             appliedVisualOffset = false;
-            if (e != null && e.Transform != null)
-                e.Transform.position = offsetBasePos;
+            if (offsetRootBone != null)
+                offsetRootBone.position = offsetBasePos;
+        }
+
+        Transform ResolveSkeletonRootBone(UnitViews.Entry e)
+        {
+            if (offsetRootBone != null && offsetRootBone.IsChildOf(e.Transform))
+                return offsetRootBone;
+            var ringTr = e.Ring != null ? e.Ring.transform : null;
+            for (int i = 0; i < e.Transform.childCount; i++)
+            {
+                var c = e.Transform.GetChild(i);
+                if (c == ringTr) continue;
+                if (c.childCount > 0 && c.GetComponent<Renderer>() == null)
+                    return c;
+            }
+            return null;
         }
 
         static float SampleSpellThrowThreeMinY(float clipTime)
@@ -133,27 +155,33 @@ namespace Fbt.View
             bool q2Dash = q2 != null && q2.Phase == NanayaQ2Phase.Dash;
             if (q2Dash && !hidden)
             {
+                // Exact WC3 QY_Q2 L126280-126303 & L126173-126182: single coarse slash blue.mdx (Birth 0.40s NonLooping,
+                // spawned once per dash without re-looping) following caster at (+75u fwd, +5u right, +135u Z),
+                // dummy2 idx 6 (+9.6° UP = Unity Euler(-9.6f, 0, 0)), scale 0.74. No pivot shift (GEOS centered at X=0).
                 var fwd = FacingRot(unit);
                 var casterPos = e.Transform != null ? e.Transform.position : WorldScale.ToWorld(unit.Position);
-                const float slashScale = 0.74f;
-                // WC3 QY_Q2 +10° upward pitch = Unity Euler(-10f, 0, 0).
-                var slashRot = fwd * Quaternion.Euler(-10f, 0f, 0f);
-                var anchor = casterPos + fwd * new Vector3(0.05f, 0f, 0.35f) + Vector3.up * 1.05f;
-                var beamOrigin = anchor + (slashRot * Vector3.forward) * (CoarseBluePivotForwardMeters * slashScale);
-                float upOff = CoarseBlueCenterUpMeters * slashScale;
+                var slashRot = fwd * Quaternion.Euler(-9.6f, 0f, 0f);
+                var slashPos = casterPos + fwd * new Vector3(0.0325f, 0f, 0.4875f) + Vector3.up * 0.8775f;
 
-                UnitViews.SyncLoopEffect(ref q2DashSlashFx, true, MdxCoarseBlue, unit.Id,
-                    beamOrigin - (slashRot * Vector3.up) * upOff, slashRot, destroyOnEnd: true,
-                    onSpawn: fx => fx.SetUniformScale(slashScale));
-
-                var crossRot = slashRot * Quaternion.Euler(0f, 0f, 90f);
-                UnitViews.SyncLoopEffect(ref q2DashSlashCrossFx, true, MdxCoarseBlue, unit.Id,
-                    beamOrigin - (crossRot * Vector3.up) * upOff, crossRot, destroyOnEnd: true,
-                    onSpawn: fx => fx.SetUniformScale(slashScale));
+                if (!q2DashSlashSpawned)
+                {
+                    q2DashSlashSpawned = true;
+                    q2DashSlashFx = VfxPlayer.Play(MdxCoarseBlue, slashPos, slashRot);
+                    if (q2DashSlashFx != null)
+                    {
+                        q2DashSlashFx.SetUniformScale(0.74f);
+                        q2DashSlashFx.BindClock(unit.Id);
+                    }
+                }
+                else if (q2DashSlashFx != null && q2DashSlashFx.IsAlive)
+                {
+                    q2DashSlashFx.SetControlPoint(0, slashPos, slashRot);
+                }
             }
             else
             {
                 StopQ2DashSlash(destroyImmediate: true);
+                q2DashSlashSpawned = false;
             }
 
             if (q2 != null && q2.IsActive)
@@ -178,11 +206,11 @@ namespace Fbt.View
                             var victim = drawnWorld.GetUnit(q2.TargetId);
                             if (victim != null && victim.IsAlive)
                             {
-                                var vPos = WorldScale.ToWorld(victim.Position) + Vector3.up * 0.05f;
-                                var dust = owner.SpawnTimed(MdxSlideDust, unit, -1, null, 0.36f, vPos, Quaternion.identity, destroyImmediate: false);
+                                var vPos = WorldScale.ToWorld(victim.Position);
+                                var dust = owner.SpawnTimed(MdxSlideDust, unit, -1, null, 0.75f, vPos, Quaternion.identity, destroyImmediate: false);
                                 if (dust != null)
                                 {
-                                    dust.SetUniformScale(0.50f);
+                                    dust.SetUniformScale(1.00f);
                                     dust.Stop();
                                 }
                             }
@@ -205,7 +233,7 @@ namespace Fbt.View
                         float victimFootY = victim != null ? drawnWorld.UnitHeight(victim) * WorldScale.MetersPerUnit : 0f;
                         // WC3 QY_Q2_Duang L126680: Nanaya tracks right beside/slightly below victim while ascending so
                         // his overhead knife at t=0.50s meets the victim's chest cleanly without floating +1 m above them.
-                        float desiredFootY = Mathf.Max(0.15f, victimFootY - 0.35f);
+                        float desiredFootY = Mathf.Max(0.05f, victimFootY - 0.35f);
                         q2SlamStartFootY = desiredFootY;
                         visualOffsetY = desiredFootY - SampleSpellThrowThreeMinY(clipT);
                         hasVisualOffsetY = true;
@@ -230,8 +258,9 @@ namespace Fbt.View
                                     q2SlamStartFootY = Mathf.Max(0.5f, q2.VictimSlamStartHeight * WorldScale.MetersPerUnit - 0.35f);
                             }
                             float descentDur = Mathf.Max(0.06f, q2.LandPoseTime - q2.Hit3Time);
-                            float u = Mathf.Clamp01((q2.Timer - q2.Hit3Time) / descentDur);
-                            // Smooth gravity descent from aerial Hit 3 height down to 0.00m ground at LandPose (zero 4m teleport!).
+                            float clipHit3 = Mathf.Max(0f, q2.Hit3Time - q2.Hit2Time);
+                            float u = Mathf.Clamp01((clipT - clipHit3) / descentDur);
+                            // Smooth gravity descent driven by continuous clipT (zero 60Hz/180Hz beat) down to 0.00m at LandPose.
                             float desiredFootY = q2SlamStartFootY * (1f - u * u);
                             visualOffsetY = desiredFootY - SampleSpellThrowThreeMinY(clipT);
                             hasVisualOffsetY = true;
@@ -240,8 +269,11 @@ namespace Fbt.View
                     else
                     {
                         hasQ2SlamStartFootY = false;
+                        hasVisualOffsetY = false;
+                        visualOffsetY = 0f;
                         if (e.Clip != "spell_throw_two")
-                            PlayClipAt(e, unit, "spell_throw_two", Mathf.Max(0f, q2.Timer - q2.LandPoseTime), 1.00f, 0.16f, 1.00f, 0.04f, fallbackClip: "spell_throw_six");
+                            // Zero-fade snap avoids CrossFade blending bone04_2 (+4.1m in spell_throw_three) without offset!
+                            PlayClipAt(e, unit, "spell_throw_two", Mathf.Max(0f, q2.Timer - q2.LandPoseTime), 1.00f, 0.16f, 1.00f, 0f, fallbackClip: "spell_throw_six");
                     }
                 }
             }
@@ -260,7 +292,21 @@ namespace Fbt.View
             }
 
             if (e2 != null && e2.IsActive)
+            {
                 acting = true;
+                if (e2.Stage < 3)
+                    EnsureClipAtTime(e, unit, "spell_slam_three", Mathf.Clamp(e2.Timer * 2.00f, 0f, 0.99f), 2.00f, fallbackClip: "attack_1", wrap: WrapMode.ClampForever);
+                else if (e2.Stage < 6)
+                    EnsureClipAtTime(e, unit, "spell_slam_four", Mathf.Clamp((e2.Timer - e2.Step2Time) * 2.00f, 0f, 0.49f), 2.00f, fallbackClip: "attack_2", wrap: WrapMode.ClampForever);
+                else
+                    EnsureClipAtTime(e, unit, "spell_slam_five", Mathf.Clamp((e2.Timer - e2.Step3Time) * 2.00f, 0f, 0.69f), 2.00f, fallbackClip: "attack_1", wrap: WrapMode.ClampForever);
+            }
+            else if (float.IsPositiveInfinity(e.ActionRemaining)
+                && (e.Clip == "spell_slam_three" || e.Clip == "spell_slam_four" || e.Clip == "spell_slam_five"))
+            {
+                e.ActionRemaining = 0.08f;
+                e.PlayOutRate = 1.40f;
+            }
 
             return acting;
         }
@@ -319,6 +365,8 @@ namespace Fbt.View
 
                 case NanayaQ2.CueDashStart:
                 {
+                    StopQ2DashSlash(destroyImmediate: true);
+                    q2DashSlashSpawned = false;
                     slideDustAccum = 0f;
                     slideDustCount = 0;
                     PlayClipAt(e, unit, "spell_channel_one", 0f, 1.50f, float.PositiveInfinity, -1f, 0.03f, fallbackClip: "spell_four");
@@ -326,22 +374,23 @@ namespace Fbt.View
                     {
                         UnitViews.PlaySound(e, SfxDash, 0.72f);
 
-                        // WC3 QY_Q2: vertical white-qiquan ring (90° pitch, scale 1.10) + cf2 behind (scale 0.80).
-                        var ring = owner.SpawnTimed(MdxAirRing, unit, -1, null, 0.30f,
-                            casterWorld + Vector3.up * 0.90f, fwd * Quaternion.Euler(-90f, 0f, 0f), destroyImmediate: true);
-                        ring?.SetUniformScale(0.77f);
+                        // Exact WC3 QY_Q2 L126202-126221: vertical white-qiquan (+100u=+0.65m, -90°, scale 1.10)
+                        // + CF2.MDX behind (-150u=-0.975m, Z=0 since verts sit at +0.66m, scale 0.80).
+                        var ring = owner.SpawnTimed(MdxAirRing, unit, -1, null, 0.45f,
+                            casterWorld + Vector3.up * 0.65f, fwd * Quaternion.Euler(-90f, 0f, 0f), destroyImmediate: false);
+                        ring?.SetUniformScale(1.10f);
 
                         var cf2 = owner.SpawnTimed(MdxDashCone, unit, -1, null, 0.32f,
-                            casterWorld - fwdDir * 1.10f + Vector3.up * 0.70f, fwd, destroyImmediate: true);
-                        cf2?.SetUniformScale(0.62f);
+                            casterWorld - fwdDir * 0.975f, fwd, destroyImmediate: false);
+                        cf2?.SetUniformScale(0.80f);
                     }
-                    if (own) FollowCamera.Shake(0.45f, 0.06f);
                     break;
                 }
 
                 case NanayaQ2.CueHit1:
                 {
                     StopQ2DashSlash(destroyImmediate: true);
+                    q2DashSlashSpawned = false;
                     slideDustAccum = 0f;
                     slideDustCount = 0;
                     PlayClipAt(e, unit, "spell_channel_one", 0f, 1.00f, 0.24f, -1f, 0.02f, fallbackClip: "spell_four");
@@ -349,10 +398,10 @@ namespace Fbt.View
                     {
                         var hitCenter = cueGround + Vector3.up * 0.95f;
                         owner.PlayPositionalSound(SfxKickHit, hitCenter, unit.TimeScale, unit.Id, 0.84f);
-                        var spark = owner.SpawnTimed(MdxHitSpark, unit, -1, null, 0.34f, hitCenter, fwd, destroyImmediate: true);
-                        spark?.SetUniformScale(1.05f);
+                        var spark = owner.SpawnTimed(MdxHitSpark, unit, -1, null, 0.45f, hitCenter, fwd, destroyImmediate: false);
+                        spark?.SetUniformScale(1.00f);
                     }
-                    if (own || victimIsLocal) FollowCamera.Shake(0.65f, 0.08f);
+                    if (own || victimIsLocal) FollowCamera.Shake(0.65f, 0.10f);
                     break;
                 }
 
@@ -367,10 +416,10 @@ namespace Fbt.View
                     {
                         var hitCenter = cueGround + Vector3.up * 0.95f;
                         owner.PlayPositionalSound(SfxKickHit, hitCenter, unit.TimeScale, unit.Id, 0.88f);
-                        var spark = owner.SpawnTimed(MdxHitSpark, unit, -1, null, 0.36f, hitCenter, fwd, destroyImmediate: true);
-                        spark?.SetUniformScale(1.12f);
+                        var spark = owner.SpawnTimed(MdxHitSpark, unit, -1, null, 0.45f, hitCenter, fwd, destroyImmediate: false);
+                        spark?.SetUniformScale(1.00f);
                     }
-                    if (own || victimIsLocal) FollowCamera.Shake(0.80f, 0.08f);
+                    if (own || victimIsLocal) FollowCamera.Shake(0.75f, 0.16f);
                     break;
                 }
 
@@ -386,22 +435,27 @@ namespace Fbt.View
                         owner.PlayPositionalSound(SfxHeavySlam, airChest, unit.TimeScale, unit.Id, 0.90f);
                         UnitViews.PlaySound(e, SfxQ2SlamVoice, 0.86f);
 
-                        var spark = owner.SpawnTimed(MdxHitSpark, unit, -1, null, 0.38f, airChest, fwd, destroyImmediate: true);
-                        spark?.SetUniformScale(1.22f);
+                        var spark = owner.SpawnTimed(MdxHitSpark, unit, -1, null, 0.48f, airChest, fwd, destroyImmediate: false);
+                        spark?.SetUniformScale(1.00f);
 
-                        // WC3 QY_Q2_Duang: 2x bbb.mdx at 45° pitch around aerial impact + downward coarse slash blue (220°).
-                        var b1 = owner.SpawnTimed(MdxBurst, unit, -1, null, 0.36f,
-                            airBase + Vector3.up * 0.55f, fwd * Quaternion.Euler(45f, 0f, 0f), destroyImmediate: true);
+                        // Exact WC3 QY_Q2_Duang L126723-126734: 2x bbb.mdx stacked identically on the same e01F dummy
+                        // at (victim - 5u fwd, victimZ - 5u), dummy2 idx 31 (+45.3° UP = Unity Euler(-45f, 0, 0)), scale 0.94.
+                        var burstPos = airBase - fwdDir * 0.0325f - Vector3.up * 0.0325f;
+                        var burstRot = fwd * Quaternion.Euler(-45f, 0f, 0f);
+                        var b1 = owner.SpawnTimed(MdxBurst, unit, -1, null, 0.34f, burstPos, burstRot, destroyImmediate: true);
                         b1?.SetUniformScale(0.94f);
-
-                        var b2 = owner.SpawnTimed(MdxBurst, unit, -1, null, 0.36f,
-                            airBase + Vector3.up * 0.55f, fwd * Quaternion.Euler(45f, 90f, 0f), destroyImmediate: true);
+                        var b2 = owner.SpawnTimed(MdxBurst, unit, -1, null, 0.34f, burstPos, burstRot, destroyImmediate: true);
                         b2?.SetUniformScale(0.94f);
 
-                        var slamSlashRot = fwd * Quaternion.Euler(40f, 0f, 0f);
-                        SpawnCrossedCoarseBlue(owner, unit, airChest - fwdDir * 0.55f + Vector3.up * 0.45f, slamSlashRot, 0.84f, 0.34f);
+                        // Exact WC3 QY_Q2_Duang L126736-126758: single coarse slash blue.mdx centered on victim
+                        // at (victim - 20u fwd, victimZ + 10u), facing -fwd + dummy2 idx 151 (+216.7°) = fwd * Euler(+36.7f, 0, 180f),
+                        // scale 0.84, zero pivot shift (GEOS already centered at X=0).
+                        var slashPos = airBase - fwdDir * 0.13f + Vector3.up * 0.065f;
+                        var slashRot = fwd * Quaternion.Euler(36.7f, 0f, 180f);
+                        var slamSlash = owner.SpawnTimed(MdxCoarseBlue, unit, -1, null, 0.42f, slashPos, slashRot, destroyImmediate: false);
+                        slamSlash?.SetUniformScale(0.84f);
                     }
-                    if (own || victimIsLocal) FollowCamera.Shake(1.25f, 0.12f);
+                    if (own || victimIsLocal) FollowCamera.Shake(1.25f, 0.24f);
                     break;
                 }
 
@@ -409,28 +463,34 @@ namespace Fbt.View
                 {
                     if (!hidden)
                     {
-                        var crater = owner.SpawnTimed(MdxGroundStomp, unit, -1, null, 0.80f,
-                            cueGround + Vector3.up * 0.04f, Quaternion.identity, destroyImmediate: true);
-                        crater?.SetUniformScale(0.90f);
+                        var crater = owner.SpawnTimed(MdxGroundStomp, unit, -1, null, 0.86f,
+                            cueGround, Quaternion.identity, destroyImmediate: false);
+                        crater?.SetUniformScale(1.00f);
                     }
-                    if (own || victimIsLocal) FollowCamera.Shake(0.60f, 0.07f);
                     break;
                 }
 
                 case NanayaQ2.CueLandPose:
                 {
-                    PlayClipAt(e, unit, "spell_throw_two", 0f, 1.00f, 0.16f, 1.00f, 0.05f, fallbackClip: "spell_throw_six");
+                    // Clear aerial bone compensation immediately and snap (0 fade) into grounded spell_throw_two
+                    // so CrossFade never blends the uncompensated +4.1m spell_throw_three root bone upward!
+                    hasQ2SlamStartFootY = false;
+                    hasVisualOffsetY = false;
+                    visualOffsetY = 0f;
+                    PlayClipAt(e, unit, "spell_throw_two", 0f, 1.00f, 0.16f, 1.00f, 0f, fallbackClip: "spell_throw_six");
                     if (!hidden)
                     {
-                        var feet = casterWorld + Vector3.up * 0.05f;
-                        var ring = owner.SpawnTimed(MdxAirRing, unit, -1, null, 0.32f, feet, Quaternion.identity, destroyImmediate: true);
-                        ring?.SetUniformScale(0.72f);
+                        // Exact WC3 QY_Q2_Duang L126542-126569: white-qiquan (+5u=+0.0325m, scale 0.89),
+                        // fuzzystomp (Z=0, scale 1.15), bbb (Z=0, scale 1.15, BHwe 0.30s).
+                        var feet = WorldScale.ToWorld(unit.Position);
+                        var ring = owner.SpawnTimed(MdxAirRing, unit, -1, null, 0.48f, feet + Vector3.up * 0.0325f, Quaternion.identity, destroyImmediate: false);
+                        ring?.SetUniformScale(0.89f);
 
-                        var stomp = owner.SpawnTimed(MdxGroundStomp, unit, -1, null, 0.72f, feet, Quaternion.identity, destroyImmediate: true);
-                        stomp?.SetUniformScale(0.84f);
+                        var stomp = owner.SpawnTimed(MdxGroundStomp, unit, -1, null, 0.86f, feet, Quaternion.identity, destroyImmediate: false);
+                        stomp?.SetUniformScale(1.15f);
 
-                        var burst = owner.SpawnTimed(MdxBurst, unit, -1, null, 0.32f, feet, Quaternion.identity, destroyImmediate: true);
-                        burst?.SetUniformScale(0.86f);
+                        var burst = owner.SpawnTimed(MdxBurst, unit, -1, null, 0.34f, feet, Quaternion.identity, destroyImmediate: true);
+                        burst?.SetUniformScale(1.15f);
                     }
                     break;
                 }
@@ -459,7 +519,7 @@ namespace Fbt.View
             {
                 case NanayaE2.CueStart:
                 {
-                    PlayClipAt(e, unit, "spell_slam_three", 0f, 2.00f, 0.62f, -1f, 0.04f, fallbackClip: "attack_1");
+                    PlayClipAt(e, unit, "spell_slam_three", 0f, 2.00f, float.PositiveInfinity, -1f, 0.04f, fallbackClip: "attack_1", wrap: WrapMode.ClampForever);
                     if (!hidden)
                         UnitViews.PlaySound(e, SfxE2Voice, 0.88f);
                     break;
@@ -476,13 +536,13 @@ namespace Fbt.View
                 case NanayaE2.CueAfterimage1:
                 {
                     if (!hidden)
-                        SpawnFrozenAfterimage(owner, e, entryIndex, unit, "spell_slam_three", 0.32f, fallbackClip: "attack_1");
+                        SpawnFrozenAfterimage(owner, e, entryIndex, unit, cueGround, fwd, "spell_slam_three", 0.32f, fallbackClip: "attack_1");
                     break;
                 }
 
                 case NanayaE2.CueStep2:
                 {
-                    PlayClipAt(e, unit, "spell_slam_four", 0f, 2.00f, 0.36f, -1f, 0.03f, fallbackClip: "attack_2");
+                    PlayClipAt(e, unit, "spell_slam_four", 0f, 2.00f, float.PositiveInfinity, -1f, 0.03f, fallbackClip: "attack_2", wrap: WrapMode.ClampForever);
                     break;
                 }
 
@@ -497,13 +557,13 @@ namespace Fbt.View
                 case NanayaE2.CueAfterimage2:
                 {
                     if (!hidden)
-                        SpawnFrozenAfterimage(owner, e, entryIndex, unit, "spell_slam_four", 0.32f, fallbackClip: "attack_2");
+                        SpawnFrozenAfterimage(owner, e, entryIndex, unit, cueGround, fwd, "spell_slam_four", 0.32f, fallbackClip: "attack_2");
                     break;
                 }
 
                 case NanayaE2.CueStep3:
                 {
-                    PlayClipAt(e, unit, "spell_slam_five", 0f, 2.00f, 0.24f, 1.50f, 0.03f, fallbackClip: "attack_1");
+                    PlayClipAt(e, unit, "spell_slam_five", 0f, 2.00f, float.PositiveInfinity, -1f, 0.03f, fallbackClip: "attack_1", wrap: WrapMode.ClampForever);
                     if (!hidden)
                     {
                         var conePos = cueGround - fwdDir * 0.85f + Vector3.up * 0.72f;
@@ -519,11 +579,10 @@ namespace Fbt.View
                     {
                         SpawnE2HitImpact(owner, unit, cueGround, fwd, sparkScale: 1.24f, soundVol: 0.92f);
 
-                        // Exact WC3 QY_F2 L132480: magenta e_basicstrike_blue.mdx (RGBA 255,0,255),
-                        // WC3 offset (-45u, +125u) * 0.0065 m/u = (-0.29m, +0.81m), pitch -12°, roll 25°, scale 2.65, 1.75x, 0.30s.
+                        // Exact WC3 QY_F2 L132330-L132339: flat horizontal magenta e_basicstrike_blue.mdx (RGBA 255,0,255),
+                        // WC3 offset (-45u, +125u) * 0.0065 m/u = (-0.29m, +0.81m), scale 2.65, TimeScale 1.75, 0.30s.
                         var slashPos = cueGround - fwdDir * 0.29f + Vector3.up * 0.81f;
-                        var slashRot = fwd * Quaternion.Euler(-12f, 0f, 25f);
-                        var arc = owner.SpawnTimed(MdxSlashArc, unit, -1, null, 0.30f, slashPos, slashRot, destroyImmediate: true);
+                        var arc = owner.SpawnTimed(MdxSlashArc, unit, -1, null, 0.30f, slashPos, fwd, destroyImmediate: true);
                         if (arc != null)
                         {
                             arc.SetUniformScale(2.65f);
@@ -558,43 +617,32 @@ namespace Fbt.View
             UnitViews.Entry e,
             int entryIndex,
             Unit unit,
+            Vector3 worldPos,
+            Quaternion worldRot,
             string preferredClip,
             float clipTime,
             string fallbackClip)
         {
-            if (e.ModelPrefab == null || e.Transform == null) return;
+            if (e.ModelPrefab == null) return;
             string clip = e.Animation != null && e.Animation[preferredClip] != null
                 ? preferredClip
                 : fallbackClip;
             owner.SpawnIkkiAfterimage(
                 e.ModelPrefab,
-                e.Transform.position,
-                e.Transform.rotation,
+                worldPos,
+                worldRot,
                 clip,
                 clipTime,
                 ownerEntryIndex: entryIndex,
                 timeScale: unit.TimeScale,
                 animRate: 0f,
                 freezeDuration: 0.06f,
-                startAlpha: 0.52f,
+                startAlpha: 0.56f,
                 fadeDelay: 0.06f,
                 fadeDuration: 0.56f,
                 tint: AfterimageTint,
                 glow: AfterimageGlow,
                 hideWithOwner: false);
-        }
-
-        static void SpawnCrossedCoarseBlue(UnitViews owner, Unit unit, Vector3 origin, Quaternion rot, float scale, float duration)
-        {
-            var beamOrigin = origin + (rot * Vector3.forward) * (CoarseBluePivotForwardMeters * scale);
-            float upOffset = CoarseBlueCenterUpMeters * scale;
-
-            var flat = owner.SpawnTimed(MdxCoarseBlue, unit, -1, null, duration, beamOrigin - (rot * Vector3.up) * upOffset, rot, destroyImmediate: true);
-            flat?.SetUniformScale(scale);
-
-            var rotCross = rot * Quaternion.Euler(0f, 0f, 90f);
-            var cross = owner.SpawnTimed(MdxCoarseBlue, unit, -1, null, duration, beamOrigin - (rotCross * Vector3.up) * upOffset, rotCross, destroyImmediate: true);
-            cross?.SetUniformScale(scale);
         }
 
         void StopQ2DashSlash(bool destroyImmediate)
@@ -608,15 +656,6 @@ namespace Fbt.View
                 }
                 q2DashSlashFx = null;
             }
-            if (q2DashSlashCrossFx != null)
-            {
-                if (q2DashSlashCrossFx.IsAlive)
-                {
-                    if (destroyImmediate) q2DashSlashCrossFx.Destroy();
-                    else q2DashSlashCrossFx.Stop();
-                }
-                q2DashSlashCrossFx = null;
-            }
         }
 
         static Quaternion FacingRot(Unit unit)
@@ -626,7 +665,7 @@ namespace Fbt.View
             return dir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(dir, Vector3.up) : Quaternion.identity;
         }
 
-        static void EnsureClipAtTime(UnitViews.Entry e, Unit unit, string preferredClip, float expectedTime, float rate, string fallbackClip)
+        static void EnsureClipAtTime(UnitViews.Entry e, Unit unit, string preferredClip, float expectedTime, float rate, string fallbackClip, WrapMode wrap = WrapMode.Default)
         {
             if (e.Animation == null) return;
             string clip = e.Animation[preferredClip] != null
@@ -636,6 +675,8 @@ namespace Fbt.View
 
             if (e.Clip == clip && e.Animation.IsPlaying(clip) && e.Animation[clip] is AnimationState st)
             {
+                if (wrap != WrapMode.Default)
+                    st.wrapMode = wrap;
                 st.speed = rate * unit.TimeScale;
                 if (Mathf.Abs(st.time - expectedTime) > 0.14f && st.length > expectedTime)
                 {
@@ -647,7 +688,7 @@ namespace Fbt.View
                 e.PlayOutRate = -1f;
                 return;
             }
-            PlayClipAt(e, unit, clip, expectedTime, rate, float.PositiveInfinity, -1f, 0.03f);
+            PlayClipAt(e, unit, clip, expectedTime, rate, float.PositiveInfinity, -1f, 0.03f, wrap: wrap);
         }
 
         static void EnsureClipRunning(UnitViews.Entry e, Unit unit, string preferredClip, float rate, string fallbackClip)
@@ -666,7 +707,7 @@ namespace Fbt.View
                 e.PlayOutRate = -1f;
                 return;
             }
-            PlayClipAt(e, unit, clip, 0f, rate, float.PositiveInfinity, -1f, 0.04f);
+            TohnoShikiLoadoutView.PlayClipAt(e, unit, clip, 0f, rate, float.PositiveInfinity, -1f, 0.04f);
         }
 
         static void PlayClipAt(
@@ -678,44 +719,8 @@ namespace Fbt.View
             float holdSeconds,
             float playOutRate,
             float fadeIn,
-            string fallbackClip = null)
-        {
-            if (e.Animation == null) return;
-            string clip = e.Animation[preferredClip] != null ? preferredClip
-                : (!string.IsNullOrEmpty(fallbackClip) && e.Animation[fallbackClip] != null ? fallbackClip : null);
-            if (clip == null) return;
-
-            if (fadeIn <= 0.001f)
-            {
-                e.PlayOutRate = -1f;
-                e.ActionIgnoresStun = false;
-                e.ActionIgnoresInterrupt = false;
-                e.Animation.Play(clip, PlayMode.StopAll);
-                if (e.Animation[clip] is AnimationState state)
-                {
-                    state.speed = rate * unit.TimeScale;
-                    state.time = (startTime > 0f && clip == preferredClip && state.length > startTime) ? startTime : 0f;
-                    e.Bodygroups?.ApplyAt(state.clip, state.time);
-                }
-                e.Animation.Sample();
-                e.Clip = clip;
-                e.ActionBaseRate = rate;
-                e.ActionRemaining = holdSeconds;
-                e.PlayOutRate = playOutRate;
-                return;
-            }
-
-            if (UnitViews.PlayFromStart(e, clip, rate * unit.TimeScale, unit.TimeScale, fadeIn))
-            {
-                if (startTime > 0f && clip == preferredClip && e.Animation[clip] is AnimationState state && state.length > startTime)
-                {
-                    state.time = startTime;
-                    e.Bodygroups?.ApplyAt(state.clip, state.time);
-                }
-                e.ActionBaseRate = rate;
-                e.ActionRemaining = holdSeconds;
-                e.PlayOutRate = playOutRate;
-            }
-        }
+            string fallbackClip = null,
+            WrapMode wrap = WrapMode.Default) =>
+            TohnoShikiLoadoutView.PlayClipAt(e, unit, preferredClip, startTime, rate, holdSeconds, playOutRate, fadeIn, fallbackClip, wrap);
     }
 }

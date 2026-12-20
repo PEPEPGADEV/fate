@@ -1251,7 +1251,7 @@ namespace Fbt.Core.Tests
             Assert.IsNull(FindRegularDefense(mbP), "Pierced temporary LVL 3 DefenseModifier must break.");
             Assert.Less(mbP.Health, hpBeforeLvl4 - 150f, "LVL 4 attack piercing G's defense must actually damage Metal Bat.");
 
-            // 10. Sub-case: undispellable stun (MetalBatComboHoldModifier) cleanly cancels Slamming.
+            // 10. Sub-case: undispellable stun cleanly cancels Slamming.
             var simCancel = new Simulation();
             var mbC = simCancel.Spawn(0, Vector2.Zero, 2300f, 315f, Loadouts.MetalBat);
             var enemyC = simCancel.Spawn(1, new Vector2(220f, 0f), 3000f, 315f, Loadouts.Ikki);
@@ -1262,7 +1262,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(gC.IsVictimCameraActive(enemyC.Id));
             Assert.IsNotNull(FindRegularDefense(mbC));
 
-            Assert.IsNotNull(simCancel.ApplyModifier<MetalBatComboHoldModifier>(mbC, enemyC, 1.0f));
+            Assert.IsNotNull(simCancel.ApplyModifier<TestUndispellableStunModifier>(mbC, enemyC, 1.0f));
             Run(simCancel, 0.05);
             Assert.AreEqual(MetalBatComboStage.None, gC.Stage, "Undispellable stun must cleanly cancel Slamming.");
             Assert.IsNull(FindRegularDefense(mbC), "Canceled Slamming must remove temporary LVL 3 DefenseModifier.");
@@ -1271,6 +1271,53 @@ namespace Fbt.Core.Tests
                 "Canceled Slamming must restore normal MoveSpeed.");
             Assert.AreEqual(0, gC.HitVictims.Count, "Canceled Slamming must clear tracked HitVictims.");
             Assert.IsFalse(gC.IsVictimCameraActive(enemyC.Id));
+        }
+
+        [Test]
+        public void TUnbroken_AccumulatesSubThresholdDamageTo150_IncludingAt1HpUndying_AndRoundTripsSnapshot()
+        {
+            var sim = new Simulation();
+            var mb = sim.Spawn(0, Vector2.Zero, 2300f, 315f, Loadouts.MetalBat);
+            var enemy = sim.Spawn(1, new Vector2(260f, 0f), 3000f, 315f, Loadouts.Ikki);
+            Assert.IsTrue(sim.AddTalentCurrency(mb, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(mb, MetalBatTalents.UnbrokenSpirit));
+
+            // Put Metal Bat into 1-HP Undying so SubtractHpPool would report dealt == 0 on incoming hits.
+            var d = MetalBatD.Of(mb);
+            d.Spirit = 80f;
+            sim.ApplyDamage(enemy, mb, 5000f);
+            Assert.IsNotNull(MetalBatUndyingModifier.Of(mb), "Lethal hit with Spirit must activate Undying.");
+            Assert.AreEqual(1f, mb.Health, 1e-3f);
+
+            var tUnbroken = MetalBatTUnbroken.Of(mb);
+            Assert.AreEqual(75f, tUnbroken.CounterMinDamage, 1e-4f);
+            Assert.AreEqual(150f, tUnbroken.CounterAccumulatedDamage, 1e-4f);
+            Assert.IsTrue(sim.Apply(mb, Order.Cast(7, Vector2.Zero)));
+            Run(sim, 0.05);
+            Assert.AreEqual(MetalBatUnbrokenStage.Stance, tUnbroken.Stage);
+
+            // 50 + 50 + 49 = 149 < 150 (all single hits < 75): accumulates even at 1 HP Undying without triggering yet.
+            sim.ApplyDamage(enemy, mb, 50f);
+            sim.ApplyDamage(enemy, mb, 50f);
+            Assert.AreEqual(MetalBatUnbrokenStage.Stance, tUnbroken.Stage, "100 accumulated from <75 hits must not proc before 150.");
+            Assert.AreEqual(100f, tUnbroken.AccumulatedDamage, 1e-2f);
+
+            sim.ApplyDamage(enemy, mb, 49f);
+            Assert.AreEqual(MetalBatUnbrokenStage.Stance, tUnbroken.Stage);
+            Assert.AreEqual(149f, tUnbroken.AccumulatedDamage, 1e-2f);
+
+            // Snapshot preserves AccumulatedDamage cleanly.
+            var snap = Snapshot(sim);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, snap);
+            var mT = MetalBatTUnbroken.Of(mirror.GetUnit(mb.Id));
+            Assert.AreEqual(149f, mT.AccumulatedDamage, 1e-2f);
+            CollectionAssert.AreEqual(snap, Snapshot(mirror));
+
+            // Next 1 damage crosses 150 -> triggers counter windup and clears AccumulatedDamage.
+            Assert.AreEqual(0f, sim.ApplyDamage(enemy, mb, 1f), 1e-4f);
+            Assert.AreEqual(MetalBatUnbrokenStage.Windup, tUnbroken.Stage);
+            Assert.AreEqual(0f, tUnbroken.AccumulatedDamage, 1e-4f);
         }
     }
 }

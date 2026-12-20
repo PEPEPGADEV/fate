@@ -340,24 +340,16 @@ namespace Fbt.View
 
         public static void DisposeSharedAssets()
         {
-            DestroyObj(ref sharedBeamMesh);
+            ViewRuntimeUtils.DestroySafe(ref sharedBeamMesh);
             for (int i = 0; i < sharedStyleAssets.Length; i++)
             {
                 var sa = sharedStyleAssets[i];
                 if (sa == null) continue;
-                DestroyObj(ref sa.ScorchTrailMat);
-                DestroyObj(ref sa.SparkPsMat);
-                DestroyObj(ref sa.SmokePsMat);
+                ViewRuntimeUtils.DestroySafe(ref sa.ScorchTrailMat);
+                ViewRuntimeUtils.DestroySafe(ref sa.SparkPsMat);
+                ViewRuntimeUtils.DestroySafe(ref sa.SmokePsMat);
                 sharedStyleAssets[i] = null;
             }
-        }
-
-        static void DestroyObj<T>(ref T obj) where T : Object
-        {
-            if (obj == null) return;
-            if (Application.isPlaying) Object.Destroy(obj);
-            else Object.DestroyImmediate(obj);
-            obj = null;
         }
 
         static Mesh EnsureBeamMesh()

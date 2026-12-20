@@ -245,8 +245,8 @@ namespace Fbt.Tools
             Material redMat, Material blueMat, Material ochreMat,
             Material kioskMat, Material woodMat, Material glowMat)
         {
-            var root = PrefabUtility.LoadPrefabContents(ArenaBasePrefabPath);
-            try
+            var pm = m;
+            FuyukiDistrictUtils.EditPrefab(ArenaBasePrefabPath, root =>
             {
                 foreach (var tf in root.GetComponentsInChildren<Transform>(true))
                 {
@@ -266,23 +266,17 @@ namespace Fbt.Tools
                 var group = new GameObject("NEIndustrialPortApron");
                 group.transform.SetParent(root.transform, false);
 
-                FuyukiDistrictUtils.AddNode(group.transform, "NEPortQuayWall", m.QuayWall, quayMat, MapSurfaceKind.Obstacle, false);
-                FuyukiDistrictUtils.AddNode(group.transform, "NEPortHazardYellow", m.HazardYellow, yellowMat, MapSurfaceKind.Ignored, false);
-                FuyukiDistrictUtils.AddNode(group.transform, "NEPortHazardDark", m.HazardDark, darkMat, MapSurfaceKind.Ignored, false);
-                FuyukiDistrictUtils.AddNode(group.transform, "NEPortSafetyRailing", m.SafetyRailing, railBarMat, MapSurfaceKind.Obstacle, false);
-                FuyukiDistrictUtils.AddNode(group.transform, "NEPortContainerRed", m.ContainerRed, redMat, MapSurfaceKind.Obstacle, true);
-                FuyukiDistrictUtils.AddNode(group.transform, "NEPortContainerBlue", m.ContainerBlue, blueMat, MapSurfaceKind.Obstacle, true);
-                FuyukiDistrictUtils.AddNode(group.transform, "NEPortContainerOchre", m.ContainerOchre, ochreMat, MapSurfaceKind.Obstacle, true);
-                FuyukiDistrictUtils.AddNode(group.transform, "NEPortDispatchKiosk", m.KioskWalls, kioskMat, MapSurfaceKind.Obstacle, true);
-                FuyukiDistrictUtils.AddNode(group.transform, "NEPortCargoWood", m.CargoWood, woodMat, MapSurfaceKind.Obstacle, false);
-                FuyukiDistrictUtils.AddNode(group.transform, "NEPortLightsGlow", m.Glow, glowMat, MapSurfaceKind.Ignored, false);
-
-                PrefabUtility.SaveAsPrefabAsset(root, ArenaBasePrefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+                FuyukiDistrictUtils.AddNode(group.transform, "NEPortQuayWall", pm.QuayWall, quayMat, MapSurfaceKind.Obstacle, false);
+                FuyukiDistrictUtils.AddNode(group.transform, "NEPortHazardYellow", pm.HazardYellow, yellowMat, MapSurfaceKind.Ignored, false);
+                FuyukiDistrictUtils.AddNode(group.transform, "NEPortHazardDark", pm.HazardDark, darkMat, MapSurfaceKind.Ignored, false);
+                FuyukiDistrictUtils.AddNode(group.transform, "NEPortSafetyRailing", pm.SafetyRailing, railBarMat, MapSurfaceKind.Obstacle, false);
+                FuyukiDistrictUtils.AddNode(group.transform, "NEPortContainerRed", pm.ContainerRed, redMat, MapSurfaceKind.Obstacle, true);
+                FuyukiDistrictUtils.AddNode(group.transform, "NEPortContainerBlue", pm.ContainerBlue, blueMat, MapSurfaceKind.Obstacle, true);
+                FuyukiDistrictUtils.AddNode(group.transform, "NEPortContainerOchre", pm.ContainerOchre, ochreMat, MapSurfaceKind.Obstacle, true);
+                FuyukiDistrictUtils.AddNode(group.transform, "NEPortDispatchKiosk", pm.KioskWalls, kioskMat, MapSurfaceKind.Obstacle, true);
+                FuyukiDistrictUtils.AddNode(group.transform, "NEPortCargoWood", pm.CargoWood, woodMat, MapSurfaceKind.Obstacle, false);
+                FuyukiDistrictUtils.AddNode(group.transform, "NEPortLightsGlow", pm.Glow, glowMat, MapSurfaceKind.Ignored, false);
+            });
         }
 
         static void UpdateNortheastLights()
@@ -304,8 +298,7 @@ namespace Fbt.Tools
             var sakuraPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(SakuraPrefabPath);
             var greenPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(GreenTreePrefabPath);
 
-            var root = PrefabUtility.LoadPrefabContents(TreesPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(TreesPrefabPath, root =>
             {
                 var old = root.transform.Find("NortheastTrees");
                 if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
@@ -371,72 +364,13 @@ namespace Fbt.Tools
                     if (inst.TryGetComponent<FuyukiTreeInstance>(out var tree))
                         tree.Tint = sp.sakura ? sakuraTint : greenTint;
                 }
-
-                PrefabUtility.SaveAsPrefabAsset(root, TreesPrefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+            });
         }
 
-        static void AddBalustradeRun(MeshGen wallGen, MeshGen copingGen, MeshGen ironGen, Vector3 from, Vector3 to, int segs)
-        {
-            Vector3 delta = to - from;
-            float totalLen = delta.magnitude;
-            if (totalLen < 0.20f) return;
-            Vector3 dir = delta / totalLen;
-            float yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
+        static void AddBalustradeRun(MeshGen wallGen, MeshGen copingGen, MeshGen ironGen, Vector3 from, Vector3 to, int segs) =>
+            MeshGen.AddBalustradeRun(wallGen, copingGen, ironGen, from, to, segs, in BalustradeSpec.Northeast);
 
-            Vector3 mid = (from + to) * 0.5f;
-            wallGen.AddBox(mid + Vector3.up * 0.21f, new Vector3(0.28f, 0.42f, totalLen), yaw);
-            copingGen.AddBox(mid + Vector3.up * 0.45f, new Vector3(0.36f, 0.08f, totalLen), yaw);
-
-            float segLen = totalLen / segs;
-            for (int s = 0; s <= segs; s++)
-            {
-                Vector3 p = from + dir * (s * segLen);
-                wallGen.AddBox(p + Vector3.up * 0.48f, new Vector3(0.38f, 0.96f, 0.38f), yaw);
-                copingGen.AddBox(p + Vector3.up * 1.00f, new Vector3(0.46f, 0.09f, 0.46f), yaw);
-            }
-
-            for (int s = 0; s < segs; s++)
-            {
-                Vector3 p0 = from + dir * (s * segLen + 0.19f);
-                Vector3 p1 = from + dir * ((s + 1) * segLen - 0.19f);
-                float span = Vector3.Distance(p0, p1);
-                if (span < 0.16f) continue;
-                Vector3 smid = (p0 + p1) * 0.5f;
-                ironGen.AddBox(smid + Vector3.up * 0.60f, new Vector3(0.045f, 0.045f, span), yaw);
-                ironGen.AddBox(smid + Vector3.up * 0.92f, new Vector3(0.045f, 0.045f, span), yaw);
-
-                int pickets = Mathf.Max(2, Mathf.FloorToInt(span / 0.26f));
-                for (int k = 1; k < pickets; k++)
-                {
-                    Vector3 pk = Vector3.Lerp(p0, p1, k / (float)pickets);
-                    ironGen.AddBox(pk + Vector3.up * 0.72f, new Vector3(0.028f, 0.46f, 0.028f), yaw);
-                }
-            }
-        }
-
-        static void AddStairFlankHandrail(MeshGen hg, Vector3 bot, Vector3 top)
-        {
-            const float railH = 0.84f;
-            for (int i = 0; i <= 3; i++)
-            {
-                Vector3 p = Vector3.Lerp(bot, top, i / 3f);
-                hg.AddBox(p + Vector3.up * (railH * 0.5f), new Vector3(0.045f, railH, 0.045f));
-            }
-            Vector3 a = bot + Vector3.up * railH;
-            Vector3 b = top + Vector3.up * railH;
-            Vector3 d = b - a;
-            float len = d.magnitude;
-            if (len < 1e-4f) return;
-            hg.AddBox(
-                (a + b) * 0.5f,
-                new Vector3(0.05f, 0.05f, len + 0.08f),
-                yawDeg: Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg,
-                tiltDegX: -Mathf.Asin(Mathf.Clamp(d.y / len, -1f, 1f)) * Mathf.Rad2Deg);
-        }
+        static void AddStairFlankHandrail(MeshGen hg, Vector3 bot, Vector3 top) =>
+            hg.AddStairHandrail(bot, top, railH: 0.84f);
     }
 }

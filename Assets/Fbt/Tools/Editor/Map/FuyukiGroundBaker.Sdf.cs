@@ -101,9 +101,8 @@ namespace Fbt.Tools
             var grid = new float[Width * Height];
             Array.Fill(grid, -999f);
 
-            var reliefRoot = PrefabUtility.LoadPrefabContents(FuyukiStairsBuilder.ReliefPrefabPath);
             var seen = new HashSet<Mesh>();
-            try
+            FuyukiDistrictUtils.EditPrefab(FuyukiPaths.ReliefPrefab, reliefRoot =>
             {
                 foreach (var mf in reliefRoot.GetComponentsInChildren<MeshFilter>(true))
                 {
@@ -114,11 +113,7 @@ namespace Fbt.Tools
                     var tris = mesh.triangles;
                     RasterizeTrianglesXZ(verts, tris, null, grid, null);
                 }
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(reliefRoot);
-            }
+            }, save: false);
 
             for (int i = 0; i < grid.Length; i++)
                 if (grid[i] <= -500f) grid[i] = 2.56f;
@@ -128,8 +123,7 @@ namespace Fbt.Tools
         static bool[] BuildRoadAndSidewalkMask()
         {
             var mask = new bool[Width * Height];
-            var arenaRoot = PrefabUtility.LoadPrefabContents("Assets/Art/Maps/Fuyuki/Prefabs/Layers/ArenaBase.prefab");
-            try
+            FuyukiDistrictUtils.EditPrefab(FuyukiPaths.ArenaBasePrefab, arenaRoot =>
             {
                 foreach (var mf in arenaRoot.GetComponentsInChildren<MeshFilter>(true))
                 {
@@ -138,19 +132,14 @@ namespace Fbt.Tools
                         continue;
                     RasterizeMeshXZ(mf, mask);
                 }
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(arenaRoot);
-            }
+            }, save: false);
             return mask;
         }
 
         static bool[] BuildAllStairMask()
         {
             var mask = new bool[Width * Height];
-            var reliefRoot = PrefabUtility.LoadPrefabContents(FuyukiStairsBuilder.ReliefPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(FuyukiPaths.ReliefPrefab, reliefRoot =>
             {
                 foreach (var mf in reliefRoot.GetComponentsInChildren<MeshFilter>(true))
                 {
@@ -162,11 +151,7 @@ namespace Fbt.Tools
                         RasterizeMeshXZ(mf, mask);
                     }
                 }
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(reliefRoot);
-            }
+            }, save: false);
             return MorphDilate(mask, 6);
         }
 

@@ -161,7 +161,7 @@ namespace Fbt.Net
                 if (host == null) return false;
                 return ExecuteTestActionOnServer(host, isHost: true, kind, targetUnitId, arg0, arg1, strArg ?? "");
             }
-            if (!multiplayerTestMode || network == null || !network.ClientManager.Started || !network.ClientManager.Connection.IsAuthenticated)
+            if (!multiplayerTestMode || !IsClientAuthenticated)
                 return false;
             network.ClientManager.Broadcast(new TestActionBroadcast
             {
@@ -180,7 +180,7 @@ namespace Fbt.Net
             try
             {
                 if (!multiplayerTestMode || CurrentLobbyPhase != LobbyPhase.InMatch || server == null) return;
-                var sender = players.Find(p => p.Connection == conn);
+                var sender = FindPlayerByConnection(conn);
                 if (sender == null) return;
                 ExecuteTestActionOnServer(sender, IsHostConnection(conn), (TestActionKind)msg.Kind, msg.TargetUnitId, msg.Arg0, msg.Arg1, msg.StrArg ?? "");
             }
@@ -350,10 +350,11 @@ namespace Fbt.Net
                 case TestActionKind.SpawnEnemy:
                 {
                     var home = actor.HomeUnit ?? actor.Unit ?? target;
-                    if (home == null || Loadouts.HeroKey(strArg) == null) return false;
+                    DecodeSpawnLoadouts(strArg, out string heroLoadout, out string masterLoadout);
+                    if (home == null || Loadouts.HeroKey(heroLoadout) == null) return false;
                     bool ally = kind == TestActionKind.SpawnAlly;
                     int team = ally ? home.Team : (home.Team == 0 ? 1 : 0);
-                    SpawnHeroInFrontOf(home, team, strArg, null);
+                    SpawnHeroInFrontOf(home, team, heroLoadout, masterLoadout);
                     return true;
                 }
                 case TestActionKind.SetDummyEnabled:
@@ -468,11 +469,33 @@ namespace Fbt.Net
             server.Dummy.InfiniteHp = true;
         }
 
+        static string EncodeSpawnLoadouts(string loadout, string masterLoadout) =>
+            string.IsNullOrEmpty(masterLoadout) ? (loadout ?? "") : $"{loadout ?? ""}|{masterLoadout}";
+
+        static void DecodeSpawnLoadouts(string strArg, out string heroLoadout, out string masterLoadout)
+        {
+            if (string.IsNullOrEmpty(strArg))
+            {
+                heroLoadout = "";
+                masterLoadout = null;
+                return;
+            }
+            int sep = strArg.IndexOf('|');
+            if (sep < 0)
+            {
+                heroLoadout = strArg;
+                masterLoadout = null;
+                return;
+            }
+            heroLoadout = strArg.Substring(0, sep);
+            masterLoadout = sep + 1 < strArg.Length ? strArg.Substring(sep + 1) : null;
+        }
+
         public bool SpawnTestEnemy(string loadout, string masterLoadout = null) =>
-            RequestTestAction(TestActionKind.SpawnEnemy, strArg: loadout ?? "");
+            RequestTestAction(TestActionKind.SpawnEnemy, strArg: EncodeSpawnLoadouts(loadout, masterLoadout));
 
         public bool SpawnTestAlly(string loadout, string masterLoadout = null) =>
-            RequestTestAction(TestActionKind.SpawnAlly, strArg: loadout ?? "");
+            RequestTestAction(TestActionKind.SpawnAlly, strArg: EncodeSpawnLoadouts(loadout, masterLoadout));
 
         public bool SelectTestHero(int unitId)
         {

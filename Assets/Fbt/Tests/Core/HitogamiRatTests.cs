@@ -82,16 +82,18 @@ namespace Fbt.Core.Tests
         [Test]
         public void HitogamiRat_InfestsBuildingHiddenFromEnemy_TriggersOnPassByChases2sInflatesExplodesAndPoisons()
         {
-            Assert.AreEqual(6000, ItemCatalog.Cost(ItemId.HitogamiRat));
+            Assert.AreEqual(4500, ItemCatalog.Cost(ItemId.HitogamiRat));
             Assert.IsFalse(ItemCatalog.IsBaseShopItem(ItemId.HitogamiRat));
             Assert.IsTrue(ItemCatalog.IsBlackMarketExclusive(ItemId.HitogamiRat));
             Assert.IsTrue(BlackMarketState.IsLotItem(ItemId.HitogamiRat));
             Assert.IsTrue(BlackMarketState.TryGetDuelDirectTier(ItemId.HitogamiRat, out var bmTier));
             Assert.AreEqual(BlackMarketTier.Purple, bmTier.Tier);
-            Assert.AreEqual(6000, BlackMarketState.DuelDirectPrice(ItemId.HitogamiRat));
+            Assert.AreEqual(4500, BlackMarketState.DuelDirectPrice(ItemId.HitogamiRat));
             Assert.AreEqual(450f, ItemCatalog.HitogamiRatExplosionRadius, 0.01f);
             Assert.AreEqual(460f, ItemCatalog.HitogamiRatMoveSpeed, 0.01f);
             Assert.AreEqual(3.0f, ItemCatalog.HitogamiRatChaseLifetime, 0.01f);
+            Assert.AreEqual(5.0f, ItemCatalog.HitogamiRatPoisonDuration, 0.01f);
+            Assert.AreEqual(35f, ItemCatalog.HitogamiRatPoisonDps * ItemCatalog.HitogamiRatPoisonTickInterval, 0.01f);
             Assert.AreEqual(ItemTargetKind.Building, ItemCatalog.TargetKindOf(ItemId.HitogamiRat));
 
             var caster = sim.Spawn(0, new Vector2(-320f, 0f), 2000f, 320f, Loadouts.Ikki);
@@ -171,18 +173,19 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2000f, farEnemy.Health, 0.01f, "Far enemy outside 450 u must be untouched.");
 
             var poison = HitogamiPoisonModifier.Of(enemy);
-            Assert.IsNotNull(poison, "Explosion must apply 10-second poison debuff.");
-            Assert.AreEqual(10f, poison.Remaining, 0.05f);
+            Assert.IsNotNull(poison, "Explosion must apply 5-second poison debuff.");
+            Assert.AreEqual(5f, poison.Remaining, 0.05f);
+            Assert.AreEqual(35f, poison.DamagePerSecond * poison.TickInterval, 0.01f);
             Assert.IsNotNull(HitogamiPoisonModifier.Of(bystander), "Bystander in AoE must also be poisoned.");
             Assert.IsNull(HitogamiPoisonModifier.Of(farEnemy));
 
-            // Run full 10 seconds of poison ticks and confirm poison deals full DoT and expires cleanly.
+            // Run full 5 seconds of poison ticks and confirm poison deals full DoT and expires cleanly.
             float hpRightAfterBlast = enemy.Health;
-            Run(10.2);
-            Assert.IsNull(HitogamiPoisonModifier.Of(enemy), "Poison must expire after 10 s.");
+            Run(5.2);
+            Assert.IsNull(HitogamiPoisonModifier.Of(enemy), "Poison must expire after 5 s.");
             float expectedTotalPoison = ItemCatalog.HitogamiRatPoisonDps * ItemCatalog.HitogamiRatPoisonDuration * (1f - enemy.MagicResistance);
             float actualPoisonDealt = hpRightAfterBlast - enemy.Health;
-            Assert.AreEqual(expectedTotalPoison, actualPoisonDealt, 45f, "10 s poison ticks must deal expected magical damage.");
+            Assert.AreEqual(expectedTotalPoison, actualPoisonDealt, 45f, "5 s poison ticks must deal expected magical damage.");
         }
 
         [Test]
@@ -269,6 +272,38 @@ namespace Fbt.Core.Tests
 
             sim.Dispel(enemyLvl1, strong: false, buffs: false, debuffs: true);
             Assert.IsNull(HitogamiPoisonModifier.Of(enemyLvl1), "Hitogami poison must be basic-dispellable.");
+        }
+
+        [Test]
+        public void HitogamiPoison_TickInterruptsAirborneHeiW()
+        {
+            var caster = sim.Spawn(0, new Vector2(-400f, 0f), 2000f, 320f, Loadouts.Ikki);
+            var hei = sim.Spawn(1, new Vector2(450f, 0f), 2000f, 320f, Loadouts.Hei);
+            Assert.AreEqual(0.25f, hei.MagicResistance, 0.001f);
+
+            var w = HeiW.Of(hei);
+            Assert.IsNotNull(w);
+            int wIdx = -1;
+            for (int i = 0; i < hei.Abilities.Count; i++)
+                if (hei.Abilities[i] == w) { wIdx = i; break; }
+            Assert.GreaterOrEqual(wIdx, 0);
+
+            // Launch Hei onto building wall via W so he is airborne.
+            Assert.IsTrue(sim.Apply(hei, Order.Cast(wIdx, building.Center)));
+            Run(0.20);
+            Assert.IsTrue(w.State != HeiGrappleState.Idle && w.State != HeiGrappleState.StunFall,
+                $"Hei W must be active in flight before poison tick (state={w.State}).");
+
+            // Apply Hitogami poison with default catalog stats (70 DPS / 0.5 s tick = 35 raw -> 26.25 post-MR >= 25).
+            var poison = sim.ApplyModifier<HitogamiPoisonModifier>(hei, caster, ItemCatalog.HitogamiRatPoisonDuration);
+            poison.TotalDuration = ItemCatalog.HitogamiRatPoisonDuration;
+            poison.DamagePerSecond = ItemCatalog.HitogamiRatPoisonDps;
+            poison.TickInterval = ItemCatalog.HitogamiRatPoisonTickInterval;
+            poison.TickTimer = ItemCatalog.HitogamiRatPoisonTickInterval;
+
+            Run(ItemCatalog.HitogamiRatPoisonTickInterval + 0.05);
+            Assert.AreEqual(HeiGrappleState.StunFall, w.State,
+                "Hitogami poison tick (26.25 post-MR >= 25) must interrupt Hei W into StunFall.");
         }
     }
 }

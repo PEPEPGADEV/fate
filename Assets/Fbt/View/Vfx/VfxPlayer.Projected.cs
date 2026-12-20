@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.InteropServices;
-using System.Text.RegularExpressions;
 using Fbt.Vfx;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -98,9 +97,7 @@ namespace Fbt.View
             string text = VfxLibrary.Vmat(vmatPath);
             if (text == null) return asset;
 
-            var keys = new Dictionary<string, string>();
-            foreach (Match k in Regex.Matches(text, "^\\s*\"?(\\w+)\"?\\s+(?:\"([^\"]*)\"|(\\S+))", RegexOptions.Multiline))
-                keys[k.Groups[1].Value] = k.Groups[2].Success ? k.Groups[2].Value : k.Groups[3].Value;
+            var keys = VfxLibrary.ParseVmatKeys(text);
 
             Texture2D colorTex = keys.TryGetValue("TextureColor", out var cp) ? VfxLibrary.MaterialTexture(cp) : null;
             if (colorTex == null) return asset;

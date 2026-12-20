@@ -287,18 +287,32 @@ namespace Fbt.Core
             }
         }
 
+        internal static bool TryApplyLiShuwenWallSlam(
+            Simulation sim,
+            Unit caster,
+            Unit target,
+            Ability sourceAbility,
+            float wallStunDuration,
+            float wallDamageMultiplier,
+            Vector2? attackOrigin = null,
+            bool forceBackstab = false)
+        {
+            if (sim == null || caster == null || target == null || !target.IsAlive) return false;
+            if (wallStunDuration > 0f)
+                sim.ApplyModifier<StunModifier>(target, caster, wallStunDuration, isDirect: false);
+            if (wallDamageMultiplier > 0f)
+                LiShuwenTalents.DealSkillDamage(sim, caster, target, caster.Strength * wallDamageMultiplier,
+                    isDirect: false, attackOrigin: attackOrigin, sourceAbility: sourceAbility, forceBackstab: forceBackstab);
+            return true;
+        }
+
         protected internal override void OnKnockbackWallHit(Simulation sim, Unit caster, Unit target)
         {
             if (!target.IsAlive) return;
             sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, abilityIndex: 0, position: target.Position,
                 secondaryId: EncodeWallHitCue(target.Id));
-            float wallStun = EffectiveWallStunDuration(caster);
-            if (wallStun > 0f)
-                sim.ApplyModifier<StunModifier>(target, caster, wallStun, isDirect: false);
-            float wallDmg = EffectiveWallDamageMultiplier(caster);
-            if (wallDmg > 0f)
-                LiShuwenTalents.DealSkillDamage(sim, caster, target, caster.Strength * wallDmg,
-                    isDirect: false, sourceAbility: this);
+            TryApplyLiShuwenWallSlam(sim, caster, target, this,
+                EffectiveWallStunDuration(caster), EffectiveWallDamageMultiplier(caster));
         }
 
         internal void ConsumeRecast()

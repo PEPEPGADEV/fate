@@ -306,8 +306,8 @@ namespace Fbt.Core
     /// </summary>
     public sealed class HitogamiPoisonModifier : Modifier
     {
-        public float TotalDuration { get; internal set; } = 10f;
-        public float DamagePerSecond { get; internal set; } = 65f;
+        public float TotalDuration { get; internal set; } = 5f;
+        public float DamagePerSecond { get; internal set; } = 70f;
         public float TickInterval { get; internal set; } = 0.5f;
         public float TickTimer { get; internal set; } = 0.5f;
 

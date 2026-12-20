@@ -33,16 +33,8 @@ namespace Fbt.Core
             return null;
         }
 
-        internal override void OnDispelled(Simulation sim, Unit target)
-        {
-            if (sim != null && target != null && target.IsAlive)
-            {
-                var settled = sim.Nav != null && sim.Nav.IsLoaded
-                    ? sim.FindClearSpace(target, sim.SettleOnNav(target.Position))
-                    : sim.FindClearSpace(target, target.Position);
-                target.Position = settled;
-            }
-        }
+        internal override void OnDispelled(Simulation sim, Unit target) =>
+            BrunoD.SettleDispelledTarget(sim, target);
     }
 
     /// <summary>
@@ -366,9 +358,21 @@ namespace Fbt.Core
             }
         }
 
-        bool TryPointBlankContact(Simulation sim, Unit owner, Unit stand, Vector2 dir, int lvl, int clampDelta)
+        internal static Unit TryFindPointBlankContact(
+            Simulation sim,
+            Unit owner,
+            Unit stand,
+            Ability attackerAbility,
+            Vector2 dir,
+            float reach,
+            int lvl,
+            int clampDelta,
+            bool isCombo,
+            Func<Unit, bool> isValidCandidate,
+            Func<Unit, float> estimateBlockedDamage,
+            out bool clashed)
         {
-            float reach = HitRadius + ForwardRadius + Simulation.HullRadius;
+            clashed = false;
             float reachSq = reach * reach;
             Unit best = null;
             float bestDistSq = float.PositiveInfinity;
@@ -376,7 +380,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (u == owner || u == stand || !u.IsTargetable || u.IsProtected || u.IsComboProtected) continue;
+                if (u == owner || u == stand || !isValidCandidate(u)) continue;
                 if (!sim.CanHitEnemy(owner, u, isDirect: true)) continue;
                 var seen = sim.SeenPosition(owner, u);
                 float d2 = Vector2.DistanceSquared(stand.Position, seen);
@@ -384,7 +388,7 @@ namespace Fbt.Core
                 best = u;
                 bestDistSq = d2;
             }
-            if (best == null) return false;
+            if (best == null) return null;
 
             // Enforce LVL dash clash against active enemy dashes before defense/grab.
             if (best.Dash is DashState td && (td.Params.Level > 0 || td.Params.ClashesAtZeroLevel)
@@ -398,21 +402,44 @@ namespace Fbt.Core
                     sim.EmitEvent(stand.Id, equal ? SimEventKind.AttackClash : SimEventKind.DefensePierced);
                     if (equal && best.Dash == td)
                     {
-                        sim.EndDash(best, DashEnd.Collide);
-                        sim.EmitEvent(best.Id, SimEventKind.AttackClash);
+                        var dashAb = td.AbilityIndex >= 0 && td.AbilityIndex < best.abilities.Count ? best.abilities[td.AbilityIndex] : null;
+                        bool protectedDash = !isCombo && (best.IsComboAnchored
+                            || (dashAb != null && (dashAb.IsCombo || dashAb.IgnoresStunDuringDash(best, td) || dashAb.DeflectsClashingAttacks(best, td))));
+                        if (!protectedDash)
+                        {
+                            sim.EndDash(best, DashEnd.Collide);
+                            sim.EmitEvent(best.Id, SimEventKind.AttackClash);
+                        }
                     }
-                    EmitCue(sim, owner, CueClash, stand.Position, -1);
-                    return false;
+                    clashed = true;
+                    return null;
                 }
             }
 
             var seenBest = sim.SeenPosition(owner, best);
             var strikeDir = Simulation.SafeDirection(owner.Position, seenBest, dir, out _);
             var def = sim.ResolveDefense(best, lvl, strikeDir, stand.Position, canParry: false, out _, seenBest,
-                blockedDamage: EstimateStandDashHitDamage(sim, owner, stand, null, best),
-                attackerAbility: this, attacker: owner, attackLevelClampDelta: clampDelta);
+                blockedDamage: estimateBlockedDamage(best),
+                attackerAbility: attackerAbility, attacker: owner, attackLevelClampDelta: clampDelta);
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
+                return null;
+
+            return best;
+        }
+
+        bool TryPointBlankContact(Simulation sim, Unit owner, Unit stand, Vector2 dir, int lvl, int clampDelta)
+        {
+            var best = TryFindPointBlankContact(sim, owner, stand, this, dir,
+                HitRadius + ForwardRadius + Simulation.HullRadius, lvl, clampDelta, isCombo: false,
+                u => u.IsTargetable && !u.IsProtected && !u.IsComboProtected,
+                target => EstimateStandDashHitDamage(sim, owner, stand, null, target),
+                out bool clashed);
+            if (clashed)
+            {
+                EmitCue(sim, owner, CueClash, stand.Position, -1);
                 return false;
+            }
+            if (best == null) return false;
 
             ActivateOnTarget(sim, owner, stand, best);
             return Phase != BrunoRPhase.None;
@@ -426,9 +453,9 @@ namespace Fbt.Core
                 Simulation.Face(owner, dir, instant: true);
             Simulation.Face(stand, dir, instant: true);
 
-            int lvl = EffectiveCombatLevel(owner);
+            int lvl = Simulation.BoostCombatLevel(owner, CombatLevel, out int clampDelta);
             // Non-combo interrupt-safety audit: never hold/interrupt combos, stun-immune skills, Reaction Charm, or knockback-blocked targets.
-            if (!CanHoldRushTarget(sim, owner, target, lvl))
+            if (!CanHoldRushTarget(sim, owner, target, lvl, clampDelta))
             {
                 if (sim.IsAuthority)
                 {
@@ -770,31 +797,10 @@ namespace Fbt.Core
             return desired;
         }
 
-        static bool CanHoldRushTarget(Simulation sim, Unit caster, Unit target, int combatLevel)
-        {
-            if (target == null || !target.IsAlive || !target.IsTargetable) return false;
-            if (target.Kind == UnitKind.Ward || target.Kind == UnitKind.Summon) return false;
-            if (target.IsComboProtected || target.IsComboAnchored || target.IsAnchored || target.IsProtected || target.IsHiddenFromMap)
-                return false;
-            if (target.Casting != null && target.Casting.IsCombo)
-                return false;
-            if (Simulation.IgnoresActiveStun(target) || ReactionCharmModifier.IsStunGuarded(target))
-                return false;
-            if (sim.IsKnockbackBlocked(target, caster))
-                return false;
-            if (target.Dash is DashState d)
-            {
-                if (d.AbilityIndex >= 0 && d.AbilityIndex < target.abilities.Count)
-                {
-                    var dashAb = target.abilities[d.AbilityIndex];
-                    if (dashAb.IsCombo || dashAb.IgnoresStunDuringDash(target, d) || dashAb.DeflectsClashingAttacks(target, d))
-                        return false;
-                }
-                if (d.Params.Level > combatLevel)
-                    return false;
-            }
-            return true;
-        }
+        static bool CanHoldRushTarget(Simulation sim, Unit caster, Unit target, int combatLevel, int clampDelta = 0) =>
+            target != null && target.IsTargetable
+            && target.Kind != UnitKind.Ward && target.Kind != UnitKind.Summon
+            && Simulation.CanGrabEnemy(sim, caster, target, combatLevel, clampDelta);
 
         void Abort(Simulation sim, Unit caster, bool settleVictim)
         {
@@ -890,14 +896,8 @@ namespace Fbt.Core
                     victim.modifiers.RemoveAt(i);
         }
 
-        void EmitCue(Simulation sim, Unit caster, int cue, Vector2 pos, int victimId)
-        {
-            if (sim == null || caster == null) return;
-            int idx = caster.abilities.IndexOf(this);
-            if (idx < 0) return;
-            int packed = (cue << 12) | (Math.Max(0, victimId) & 0xFFF);
-            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: pos, secondaryId: packed);
-        }
+        void EmitCue(Simulation sim, Unit caster, int cue, Vector2 pos, int victimId) =>
+            base.EmitCue(sim, caster, (cue << 12) | (Math.Max(0, victimId) & 0xFFF), position: pos);
 
         public static void UnpackCue(int secondaryId, out int cue, out int victimId)
         {

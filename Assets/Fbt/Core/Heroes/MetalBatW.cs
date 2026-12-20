@@ -34,10 +34,10 @@ namespace Fbt.Core
         public float AirDuration { get; private set; } = 1.0f;
         public float PeakHeight { get; private set; } = 195f;
 
-        public int Charges { get; private set; } = 2;
-        public float ChargeRestoreRemaining { get; private set; }
+        public int Charges => charges.Charges;
+        public float ChargeRestoreRemaining => charges.RestoreRemaining;
         public byte TossVariant { get; private set; }
-        float lastChargeRestoreTotal = 7.5f;
+        ChargePool charges = new ChargePool(2, 7.5f);
 
         public static MetalBatW Of(Unit unit) => unit?.FindAbility<MetalBatW>();
 
@@ -53,9 +53,8 @@ namespace Fbt.Core
                 CastTime = Kv1.Float(v, "custom_cast_time", 0.20f),
                 Cooldown = Kv1.Float(v, "custom_cooldown", 0.25f),
                 MaxCharges = maxCharges,
-                Charges = maxCharges,
                 ChargeRestoreTime = restore,
-                lastChargeRestoreTotal = restore,
+                charges = new ChargePool(maxCharges, restore),
                 TossForwardOffset = Math.Max(60f, Kv1.Float(v, "toss_forward_offset", 135f)),
                 AirDuration = Math.Max(0.25f, Kv1.Float(v, "air_duration", 1.0f)),
                 PeakHeight = Math.Max(40f, Kv1.Float(v, "peak_height", 195f)),
@@ -101,11 +100,12 @@ namespace Fbt.Core
         public override float RangeHint => TossForwardOffset;
         public override bool AimOnHudClick => true;
         public override bool CanSteerCast => true;
-        public override (int current, int max) SlotCounter(Unit caster) => (Charges, EffectiveMaxCharges(caster));
+        public override (int current, int max) SlotCounter(Unit caster) =>
+            charges.SlotCounter(EffectiveMaxCharges(caster));
         public override (float remaining, float total) ChargeCooldown =>
-            ChargeRestoreRemaining > 0f ? (ChargeRestoreRemaining, lastChargeRestoreTotal) : (0f, 0f);
+            charges.ChargeCooldown(MaxCharges);
 
-        protected internal override bool CanCast(Simulation sim, Unit caster) => Charges > 0;
+        protected internal override bool CanCast(Simulation sim, Unit caster) => charges.Charges > 0;
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
@@ -123,19 +123,7 @@ namespace Fbt.Core
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
-            int max = EffectiveMaxCharges(caster);
-            float restoreTotal = EffectiveChargeRestoreTime(caster);
-            lastChargeRestoreTotal = restoreTotal;
-            if (sim.Wtf)
-            {
-                Charges = max;
-                ChargeRestoreRemaining = 0f;
-            }
-            else
-            {
-                if (Charges >= max) ChargeRestoreRemaining = restoreTotal;
-                Charges = Math.Max(0, Charges - 1);
-            }
+            charges.SpendCharge(EffectiveMaxCharges(caster), EffectiveChargeRestoreTime(caster), sim.Wtf);
 
             var dir = Simulation.SafeDirection(caster.Position, target.Point, caster.Facing, out _);
             Simulation.Face(caster, dir, instant: true);
@@ -155,59 +143,16 @@ namespace Fbt.Core
 
         internal void SyncTalents(Unit caster, bool grantBonusCharge)
         {
-            int max = EffectiveMaxCharges(caster);
-            float total = EffectiveChargeRestoreTime(caster);
-            lastChargeRestoreTotal = total;
-            if (grantBonusCharge)
-                Charges = Math.Min(max, Charges + MetalBatTalents.PitchKingBonusCharges);
-            else if (Charges > max)
-                Charges = max;
-
-            if (Charges >= max) ChargeRestoreRemaining = 0f;
-            else if (ChargeRestoreRemaining <= 0f) ChargeRestoreRemaining = total;
-            else if (ChargeRestoreRemaining > total) ChargeRestoreRemaining = total;
+            float unusedCd = 0f;
+            charges.SyncTalents(EffectiveMaxCharges(caster), MaxCharges, EffectiveChargeRestoreTime(caster), ref unusedCd,
+                grantBonusCharge ? MetalBatTalents.PitchKingBonusCharges : 0);
         }
 
-        public float RefillCharges(Unit caster = null)
-        {
-            int max = EffectiveMaxCharges(caster);
-            float total = EffectiveChargeRestoreTime(caster);
-            lastChargeRestoreTotal = total;
-            int missing = Math.Max(0, max - Charges);
-            float restored = missing > 0
-                ? (ChargeRestoreRemaining > 0f ? ChargeRestoreRemaining : total) + Math.Max(0, missing - 1) * total
-                : 0f;
-            Charges = max;
-            ChargeRestoreRemaining = 0f;
-            return restored;
-        }
+        public float RefillCharges(Unit caster = null) =>
+            charges.Refill(EffectiveMaxCharges(caster), MaxCharges, EffectiveChargeRestoreTime(caster));
 
-        void StepCharges(Simulation sim, Unit caster, float cdDt)
-        {
-            int max = EffectiveMaxCharges(caster);
-            float total = EffectiveChargeRestoreTime(caster);
-            lastChargeRestoreTotal = total;
-            if (sim.Wtf)
-            {
-                Charges = max;
-                ChargeRestoreRemaining = 0f;
-                return;
-            }
-            if (Charges >= max)
-            {
-                Charges = max;
-                ChargeRestoreRemaining = 0f;
-                return;
-            }
-            if (ChargeRestoreRemaining <= 0f) ChargeRestoreRemaining = total;
-            ChargeRestoreRemaining -= cdDt;
-            while (Charges < max && ChargeRestoreRemaining <= 1e-4f)
-            {
-                Charges++;
-                if (Charges < max) ChargeRestoreRemaining += total;
-                else ChargeRestoreRemaining = 0f;
-            }
-        }
+        void StepCharges(Simulation sim, Unit caster, float cdDt) =>
+            charges.Step(EffectiveMaxCharges(caster), MaxCharges, EffectiveChargeRestoreTime(caster), cdDt, sim.Wtf);
 
         internal override void StepWhileDead(Simulation sim, Unit caster, float dt) =>
             StepCharges(sim, caster, Simulation.TickDt * caster.TimeScaleFor(TimeChannel.Cooldown));
@@ -223,34 +168,34 @@ namespace Fbt.Core
         internal override void OnRoundReset(Simulation sim, Unit caster)
         {
             CancelActive(sim, caster);
-            Charges = EffectiveMaxCharges(caster);
-            ChargeRestoreRemaining = 0f;
+            charges.Reset(EffectiveMaxCharges(caster), EffectiveChargeRestoreTime(caster));
             TossVariant = 0;
         }
 
         internal override bool HasSnapshotState =>
-            Charges != MaxCharges || ChargeRestoreRemaining > 0f || TossVariant != 0;
+            charges.HasNonDefaultState(MaxCharges) || TossVariant != 0;
 
         internal override void WriteState(BinaryWriter w)
         {
-            w.Write(Charges);
-            w.Write(ChargeRestoreRemaining);
+            charges.WriteState(w);
             w.Write(TossVariant);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
         {
-            Charges = r.ReadInt32();
-            ChargeRestoreRemaining = r.ReadSingle();
-            TossVariant = r.ReadByte();
-            if (Charges < 0 || Charges > 10 || !(ChargeRestoreRemaining >= 0f && ChargeRestoreRemaining <= 60f))
+            var nextCharges = charges;
+            nextCharges.ReadState(r, 10, nameof(MetalBatW));
+            byte variant = r.ReadByte();
+            if (nextCharges.RestoreRemaining > 60f)
                 throw new InvalidDataException("Bad MetalBatW snapshot state.");
+            nextCharges.LastRestoreTotal = EffectiveChargeRestoreTime(caster);
+            charges = nextCharges;
+            TossVariant = variant;
         }
 
         internal override void ResetSnapshotState()
         {
-            Charges = MaxCharges;
-            ChargeRestoreRemaining = 0f;
+            charges.Reset(MaxCharges);
             TossVariant = 0;
         }
     }

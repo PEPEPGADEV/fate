@@ -10,10 +10,10 @@ namespace Fbt.Tools
 {
     public static partial class FuyukiNorthParkBuilder
     {
-        const string PipeCyanMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_pipe_cyan.mat";
-        const string DarkSteelMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_dark_steel.mat";
-        const string AsphaltMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_bridge_asphalt.mat";
-        const string RoadYellowMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_bridge_yellow.mat";
+        const string PipeCyanMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_pipe_cyan.mat";
+        const string DarkSteelMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_dark_steel.mat";
+        const string AsphaltMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_bridge_asphalt.mat";
+        const string RoadYellowMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_bridge_yellow.mat";
 
         static readonly string[] SakuraTreePrefabs =
         {
@@ -299,15 +299,14 @@ namespace Fbt.Tools
 
         static Material ResolveCanalWaterMaterial()
         {
-            var root = PrefabUtility.LoadPrefabContents(ArenaBasePrefabPath);
-            try
+            Material found = null;
+            FuyukiDistrictUtils.EditPrefab(ArenaBasePrefabPath, root =>
             {
                 var wt = FuyukiDistrictUtils.FindChildByName(root.transform, "m_water_journey_000_23_0_1");
                 if (wt != null && wt.TryGetComponent<MeshRenderer>(out var mr) && mr.sharedMaterial != null)
-                    return mr.sharedMaterial;
-            }
-            finally { PrefabUtility.UnloadPrefabContents(root); }
-            return AssetDatabase.LoadAssetAtPath<Material>(WaterFallbackMatPath);
+                    found = mr.sharedMaterial;
+            }, save: false);
+            return found != null ? found : AssetDatabase.LoadAssetAtPath<Material>(WaterFallbackMatPath);
         }
 
         static void AddArchSegmentBox(
@@ -369,8 +368,7 @@ namespace Fbt.Tools
             Material asphaltMat, Material yellowMat, Material wallMat, Material copingMat, Material ironMat,
             Material waterMat)
         {
-            var root = PrefabUtility.LoadPrefabContents(RiverPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(RiverPrefabPath, root =>
             {
                 var fr = root.transform.Find("FuyukiRiver") ?? root.transform;
 
@@ -422,10 +420,7 @@ namespace Fbt.Tools
 
                 if (waterMat != null)
                     FuyukiDistrictUtils.AddNode(fr, "NorthRiverMouthWater", meshes[15], waterMat, MapSurfaceKind.Water, false);
-
-                PrefabUtility.SaveAsPrefabAsset(root, RiverPrefabPath);
-            }
-            finally { PrefabUtility.UnloadPrefabContents(root); }
+            });
         }
 
         static void UpdateNorthParkTrees()
@@ -437,8 +432,7 @@ namespace Fbt.Tools
             for (int i = 0; i < GreenTreePrefabs.Length; i++)
                 grnPrefabs[i] = AssetDatabase.LoadAssetAtPath<GameObject>(GreenTreePrefabs[i]);
 
-            var root = PrefabUtility.LoadPrefabContents(TreesPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(TreesPrefabPath, root =>
             {
                 var old = root.transform.Find("NorthParkTrees");
                 if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
@@ -501,10 +495,7 @@ namespace Fbt.Tools
                     if (inst.TryGetComponent<FuyukiTreeInstance>(out var tree))
                         tree.Tint = sp.sakura ? sakuraTint : greenTint;
                 }
-
-                PrefabUtility.SaveAsPrefabAsset(root, TreesPrefabPath);
-            }
-            finally { PrefabUtility.UnloadPrefabContents(root); }
+            });
         }
 
         struct RailVert

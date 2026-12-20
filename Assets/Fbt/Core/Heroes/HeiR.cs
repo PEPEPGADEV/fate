@@ -11,7 +11,7 @@ namespace Fbt.Core
     /// 350 u AoE around his cast spot, culminating in a converging cross-cut finisher before Hei reappears.
     /// With red talent <see cref="HeiTalents.ContractorJudgment"/>:
     /// - R becomes unit-targeted (enemy or self on ground; enemy-only while airborne in <see cref="HeiW"/>).
-    /// - Self-targeted R acts as the AoE form: 23 s CD, casts in 0.8 s with anti-stun, runs 30% faster, and scatters 6 linked electric daggers.
+    /// - Self-targeted R acts as the AoE form: 23 s CD, casts in 0.8 s, runs 30% faster, and scatters 6 linked electric daggers.
     /// - Targeted R on an enemy scales with 0–5 lightning conditions (low HP, isolated, unseen at cast start, night,
     ///   previously targeted by R this round): 0 = finisher only; 1 = 7 strikes + finisher; 2 = 7 strikes become pure
     ///   damage delivered with the finisher in one impact; 3 = scatters 6 daggers around target; 4 = unlimited cast range;
@@ -110,8 +110,6 @@ namespace Fbt.Core
             HeiTalents.HasContractorJudgment(caster) && CastTime > 1e-4f
                 ? CastTime / HeiTalents.RedRCastTime
                 : 1f;
-        internal override bool IgnoresStunDuringCast(Unit caster) =>
-            HeiTalents.HasContractorJudgment(caster) && !Vanished;
         // Delay invisibility strip into PrepareCast so Condition 3 ("unseen when R pressed") sees active stealth,
         // and targeted Red 1 (ContractorJudgment) R preserves invisibility through its cast windup.
         internal override bool BreaksInvisibilityOnCast => false;

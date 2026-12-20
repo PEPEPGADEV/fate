@@ -241,12 +241,6 @@ namespace Fbt.View
             ExecuteSound = "ikki_F",
             BlinkSound = "YY-EXG",
         };
-        static string AttackMoveHint()
-        {
-            string k = GameSettings.Current.GetActionBind(ActionBinding.AttackMove).FormatShort();
-            if (string.IsNullOrEmpty(k)) k = "A";
-            return GameSettings.Current.GetEffectiveAttackMoveCastMode() == CastMode.Normal ? $"{k} + ЛКМ" : k;
-        }
 
         static string DescribeIkkiF(Ability a, Unit u)
         {
@@ -296,7 +290,7 @@ namespace Fbt.View
                 .Stat("Уровень умений", cursed
                     ? $"{DescriptionBlocks.Accent($"+{lvlBonus} LVL")} {DescriptionBlocks.Muted($"· подготовка −{DescriptionBlocks.Sec(IkkiTalents.CursedShuraCastReduction)} пока активна")}"
                     : $"{DescriptionBlocks.Accent($"+{lvlBonus} LVL")} {DescriptionBlocks.Muted("· быстрее Q, W, E2 и T")}")
-                .Stat($"Телепортация ({AttackMoveHint()})", $"до {DescriptionBlocks.Val(DescriptionBlocks.Num(blinkRange, "0"))} к курсору · КД {DescriptionBlocks.Val(DescriptionBlocks.Sec(blinkCd, "0.#"))} {DescriptionBlocks.Muted($"· сброс попаданием {blinkReset}")}");
+                .Stat($"Телепортация ({HudFormat.AttackMoveHint()})", $"до {DescriptionBlocks.Val(DescriptionBlocks.Num(blinkRange, "0"))} к курсору · КД {DescriptionBlocks.Val(DescriptionBlocks.Sec(blinkCd, "0.#"))} {DescriptionBlocks.Muted($"· сброс попаданием {blinkReset}")}");
 
             var ff = f.Dash ?? Core.IkkiFF.Of(u);
             string spendText = (eternal || cursed) ? "Не расходует постоянную Шуру." : "Расходует Шуру.";

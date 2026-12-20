@@ -18,24 +18,24 @@ namespace Fbt.Tools
     /// </summary>
     public static class FuyukiPlaygroundBuilder
     {
-        public const string ArenaBasePrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/ArenaBase.prefab";
-        public const string PlaygroundMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiPlayground_meshes.asset";
+        public const string ArenaBasePrefabPath = FuyukiPaths.ArenaBasePrefab;
+        public const string PlaygroundMeshesPath = FuyukiPaths.MeshesDir + "/FuyukiPlayground_meshes.asset";
         public const string GroupName = "SouthPlazaPlayground";
 
-        const string CurbMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_079.mat";
-        const string StoneMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_gothic_stone.mat";
-        const string WoodMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_park_wood.mat";
-        const string RedMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_port_container_red.mat";
-        const string BlueMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_port_container_blue.mat";
-        const string YellowMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_port_yellow.mat";
-        const string CyanMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_pipe_cyan.mat";
-        const string WhiteMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_buoy_white.mat";
-        const string DarkSteelMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_dark_steel.mat";
-        const string GlowMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_lantern_glow.mat";
+        const string CurbMatPath = FuyukiPaths.CopingMat;
+        const string StoneMatPath = FuyukiPaths.GothicStoneMat;
+        const string WoodMatPath = FuyukiPaths.ParkWoodMat;
+        const string RedMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_port_container_red.mat";
+        const string BlueMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_port_container_blue.mat";
+        const string YellowMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_port_yellow.mat";
+        const string CyanMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_pipe_cyan.mat";
+        const string WhiteMatPath = FuyukiPaths.BuoyWhiteMat;
+        const string DarkSteelMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_dark_steel.mat";
+        const string GlowMatPath = FuyukiPaths.LanternGlowMat;
 
-        const string MatAccentPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_playground_turf.mat";
-        const string SandMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_playground_sand.mat";
-        const string SlideSteelMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_playground_steel.mat";
+        const string MatAccentPath = FuyukiPaths.MaterialsDir + "/fuyuki_playground_turf.mat";
+        const string SandMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_playground_sand.mat";
+        const string SlideSteelMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_playground_steel.mat";
 
         const float GroundY = 2.56f;
         const float MatTopY = GroundY;
@@ -125,8 +125,7 @@ namespace Fbt.Tools
             FuyukiDistrictUtils.SaveMeshLibrary(PlaygroundMeshesPath, meshes.ToArray());
             var saved = FuyukiDistrictUtils.LoadAssetMeshLookup(PlaygroundMeshesPath);
 
-            var root = PrefabUtility.LoadPrefabContents(ArenaBasePrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(ArenaBasePrefabPath, root =>
             {
                 var existing = root.transform.Find(GroupName);
                 if (existing != null)
@@ -154,13 +153,7 @@ namespace Fbt.Tools
                 AddSaved(group.transform, saved, "SouthPlaygroundObs_Steel", "pg_obs_steel", steelMat, MapSurfaceKind.Obstacle);
                 AddSaved(group.transform, saved, "SouthPlaygroundObs_Stone", "pg_obs_stone", stoneMat, MapSurfaceKind.Obstacle);
                 AddSaved(group.transform, saved, "SouthPlayground_LanternGlow", "pg_obs_glow", glowMat, MapSurfaceKind.Ignored);
-
-                PrefabUtility.SaveAsPrefabAsset(root, ArenaBasePrefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+            });
 
             AssetDatabase.SaveAssets();
             Debug.Log($"FuyukiPlaygroundBuilder: rebuilt {GroupName} in {ArenaBasePrefabPath}.");
@@ -551,29 +544,7 @@ namespace Fbt.Tools
             steelGen.AddBox(pos + new Vector3(0.21f, 0.52f, 0f), new Vector3(0.09f, 0.04f, 0.05f));
         }
 
-        static void AddRod(MeshGen gen, Vector3 a, Vector3 b, float radius, int sides = 8)
-        {
-            Vector3 d = b - a;
-            float len = d.magnitude;
-            if (len < 1e-4f) return;
-            Vector3 axis = d / len;
-            Vector3 refVec = Mathf.Abs(axis.y) < 0.9f ? Vector3.up : Vector3.right;
-            Vector3 u = Vector3.Cross(axis, refVec).normalized * radius;
-            Vector3 v = Vector3.Cross(axis, u).normalized * radius;
-
-            for (int i = 0; i < sides; i++)
-            {
-                float a0 = i * Mathf.PI * 2f / sides;
-                float a1 = (i + 1) * Mathf.PI * 2f / sides;
-                Vector3 o0 = u * Mathf.Cos(a0) + v * Mathf.Sin(a0);
-                Vector3 o1 = u * Mathf.Cos(a1) + v * Mathf.Sin(a1);
-                Vector3 p00 = a + o0, p01 = a + o1;
-                Vector3 p10 = b + o0, p11 = b + o1;
-                Vector3 n = (o0 + o1).normalized;
-                gen.AddQuad(p00, p10, p11, p01, n);
-                gen.AddTri(a, p01, p00, -axis);
-                gen.AddTri(b, p10, p11, axis);
-            }
-        }
+        static void AddRod(MeshGen gen, Vector3 a, Vector3 b, float radius, int sides = 8) =>
+            gen.AddRod(a, b, radius, sides, capEnds: true);
     }
 }

@@ -308,19 +308,19 @@ namespace Fbt.View
                 if (unit.Casting == le)
                 {
                     acting = true;
-                    SampleLeiHengClipAt(e, "skill_2", Mathf.Lerp(0f, 19f, Mathf.Clamp01(le.CastFraction(unit))) / 30f);
+                    SampleClipAt(e, "skill_2", Mathf.Lerp(0f, 19f, Mathf.Clamp01(le.CastFraction(unit))) / 30f);
                 }
                 else if (le.Stage == LeiHengEStage.AfterHit1)
                 {
                     acting = true;
                     float p1 = Mathf.Clamp01(1f - le.StageRemaining / Mathf.Max(0.01f, le.Hit1Interval));
-                    SampleLeiHengClipAt(e, "skill_2", Mathf.Lerp(19f, 34f, p1) / 30f);
+                    SampleClipAt(e, "skill_2", Mathf.Lerp(19f, 34f, p1) / 30f);
                 }
                 else if (le.Stage == LeiHengEStage.Hit3Coil)
                 {
                     acting = true;
                     float p2 = Mathf.Clamp01(1f - le.StageRemaining / Mathf.Max(0.01f, le.Hit3Coil));
-                    SampleLeiHengClipAt(e, "skill_2", Mathf.Lerp(34f, 56f, p2) / 30f);
+                    SampleClipAt(e, "skill_2", Mathf.Lerp(34f, 56f, p2) / 30f);
                 }
             }
 
@@ -331,14 +331,14 @@ namespace Fbt.View
                 if (unit.Casting == lr)
                 {
                     acting = true;
-                    SampleLeiHengClipAt(e, "skill_3", Mathf.Lerp(0f, 17f, Mathf.Clamp01(lr.CastFraction(unit))) / 30f);
+                    SampleClipAt(e, "skill_3", Mathf.Lerp(0f, 17f, Mathf.Clamp01(lr.CastFraction(unit))) / 30f);
                 }
                 else if (lr.Leaping && unit.Dash != null && unit.Dash.Params.Duration > 1e-4f)
                 {
                     acting = true;
                     float p = Mathf.Clamp01(unit.Dash.Elapsed / unit.Dash.Params.Duration);
                     float fIdx = p < 0.70f ? Mathf.Lerp(11f, 20f, p / 0.70f) : Mathf.Lerp(20f, 27f, (p - 0.70f) / 0.30f);
-                    SampleLeiHengClipAt(e, "tanglecleaver", fIdx / 30f);
+                    SampleClipAt(e, "tanglecleaver", fIdx / 30f);
                 }
             }
 
@@ -350,16 +350,16 @@ namespace Fbt.View
                     acting = true;
                     float cf = Mathf.Clamp01(sdCast.CastFraction(unit));
                     if (sdCast.ActiveCastMode == LeiHengSlashCastMode.ChargeDash)
-                        SampleLeiHengClipAt(e, "skill_3", Mathf.Lerp(0f, 17f, cf) / 30f);
+                        SampleClipAt(e, "skill_3", Mathf.Lerp(0f, 17f, cf) / 30f);
                     else
-                        SampleLeiHengClipAt(e, "skill_1_q1", Mathf.Lerp(0f, 10f, cf) / 30f);
+                        SampleClipAt(e, "skill_1_q1", Mathf.Lerp(0f, 10f, cf) / 30f);
                 }
                 else if (unit.Dash != null && (uint)unit.Dash.AbilityIndex < (uint)unit.Abilities.Count
                     && unit.Abilities[unit.Dash.AbilityIndex] is LeiHengSlashDashBase sdDash && unit.Dash.Params.Duration > 1e-4f)
                 {
                     acting = true;
                     float sampleSec = Mathf.Lerp(18f, 31f, Mathf.Clamp01(unit.Dash.Elapsed / unit.Dash.Params.Duration)) / 30f;
-                    SampleLeiHengClipAt(e, "skill_3", sampleSec);
+                    SampleClipAt(e, "skill_3", sampleSec);
                     if (StepLeiHengDashAfterimage(e, lv, entryIndex, unit, hidden, "skill_3", sampleSec, sdDash.ActiveDashAmmo))
                         dashOrComboAfterimageActive = true;
                 }
@@ -368,7 +368,7 @@ namespace Fbt.View
                 {
                     acting = true;
                     float sampleSec = Mathf.Lerp(21f, 28f, Mathf.Clamp01(unit.Dash.Elapsed / unit.Dash.Params.Duration)) / 30f;
-                    SampleLeiHengClipAt(e, "skill_3", sampleSec);
+                    SampleClipAt(e, "skill_3", sampleSec);
                     if (StepLeiHengDashAfterimage(e, lv, entryIndex, unit, hidden, "skill_3", sampleSec, tDash.ActiveDashAmmo))
                         dashOrComboAfterimageActive = true;
                 }
@@ -377,7 +377,7 @@ namespace Fbt.View
                 {
                     acting = true;
                     float sampleSec = Mathf.Lerp(21f, 28f, Mathf.Clamp01(unit.Dash.Elapsed / unit.Dash.Params.Duration)) / 30f;
-                    SampleLeiHengClipAt(e, "skill_3", sampleSec);
+                    SampleClipAt(e, "skill_3", sampleSec);
                     var dashAmmo = dDash.Ammo > 0 ? dDash.LoadedKind : LeiHengAmmoKind.Tigermark;
                     if (StepLeiHengDashAfterimage(e, lv, entryIndex, unit, hidden, "skill_3", sampleSec, dashAmmo))
                         dashOrComboAfterimageActive = true;
@@ -393,7 +393,7 @@ namespace Fbt.View
                 {
                     acting = true;
                     lv.ComboCamSide = 0;
-                    SampleLeiHengClipAt(e, "skill_3", Mathf.Lerp(0f, 17f, Mathf.Clamp01(gc.CastFraction(unit))) / 30f);
+                    SampleClipAt(e, "skill_3", Mathf.Lerp(0f, 17f, Mathf.Clamp01(gc.CastFraction(unit))) / 30f);
                 }
                 else if (gc.Active && unit.IsAlive)
                 {
@@ -401,7 +401,7 @@ namespace Fbt.View
                     float p = gc.StageProgress;
                     ResolveLeiHengComboPose(gc, p, out string clipName, out float frameIdx, out bool emitAfterimage);
                     float sampleSec = frameIdx / 30f;
-                    SampleLeiHengClipAt(e, clipName, sampleSec);
+                    SampleClipAt(e, clipName, sampleSec);
 
                     if (emitAfterimage)
                     {
@@ -541,26 +541,6 @@ namespace Fbt.View
             e.Animation.Play(clip);
             st.time = clampedTime;
             st.speed = rate * unit.TimeScale;
-            e.Animation.Sample();
-        }
-
-        static void SampleLeiHengClipAt(Entry e, string clipName, float timeSec)
-        {
-            if (e.Animation == null || e.Animation[clipName] == null) return;
-            var st = e.Animation[clipName];
-            float clampedTime = Mathf.Clamp(timeSec, 0f, st.length);
-            bool switching = e.Clip != clipName;
-            e.Clip = clipName;
-            ClearActionClip(e);
-            e.ActionBaseRate = 0f;
-            e.Bodygroups?.ApplyAt(st.clip, clampedTime);
-            if (switching || !e.Animation.IsPlaying(clipName) || st.weight < 0.999f)
-            {
-                e.Animation.Stop();
-                e.Animation.Play(clipName);
-            }
-            st.time = clampedTime;
-            st.speed = 0f;
             e.Animation.Sample();
         }
 

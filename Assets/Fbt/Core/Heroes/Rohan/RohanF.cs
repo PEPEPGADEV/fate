@@ -173,10 +173,11 @@ namespace Fbt.Core
                 ClearZealRecast();
             }
 
-            int idx = caster.abilities.IndexOf(this);
-            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: ally.Position,
-                secondaryId: EncodeCue(ally.Id, hasZeal ? CueZealHeal : CueInspiration));
+            EmitCue(sim, caster, EncodeCue(ally.Id, hasZeal ? CueZealHeal : CueInspiration), position: ally.Position);
         }
+
+        internal void EmitZealDashCue(Simulation sim, Unit caster, int targetId, int cueKind) =>
+            EmitCue(sim, caster, EncodeCue(targetId, cueKind), position: caster?.Position);
 
         void ExecuteAreaInspiration(Simulation sim, Unit caster, CastTarget target)
         {
@@ -184,7 +185,6 @@ namespace Fbt.Core
             KeepStandReady(sim, caster);
 
             bool hasZeal = RohanTalents.HasZeal(caster);
-            int idx = caster.abilities.IndexOf(this);
             float rSq = RohanCombo.BeneficialInspirationRadius * RohanCombo.BeneficialInspirationRadius;
             int cueKind = hasZeal ? CueZealHeal : CueInspiration;
 
@@ -203,8 +203,7 @@ namespace Fbt.Core
                     continue;
 
                 ApplyInspirationToUnit(sim, caster, u, hasZeal);
-                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: u.Position,
-                    secondaryId: EncodeCue(u.Id, cueKind));
+                EmitCue(sim, caster, EncodeCue(u.Id, cueKind), position: u.Position);
 
                 if (hasZeal && u != caster)
                 {
@@ -431,10 +430,7 @@ namespace Fbt.Core
                     actionDuration: duration + 0.14f, holdDuration: duration, respectLeash: false, spawnAtOwner: true);
             }
 
-            int fIdx = caster.abilities.IndexOf(f);
-            if (fIdx >= 0)
-                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, fIdx, position: caster.Position,
-                    secondaryId: RohanF.EncodeCue(ally.Id, RohanF.CueZealDashStart));
+            f.EmitZealDashCue(sim, caster, ally.Id, RohanF.CueZealDashStart);
         }
 
         internal override void FollowAfterDashes(Simulation sim, Unit caster)
@@ -457,12 +453,7 @@ namespace Fbt.Core
         {
             sim.RemoveDefense(caster, this);
             if (CastFrom is RohanF f)
-            {
-                int fIdx = caster.abilities.IndexOf(f);
-                if (fIdx >= 0)
-                    sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, fIdx, position: caster.Position,
-                        secondaryId: RohanF.EncodeCue(dash?.TargetUnitId ?? caster.Id, RohanF.CueZealDashArrive));
-            }
+                f.EmitZealDashCue(sim, caster, dash?.TargetUnitId ?? caster.Id, RohanF.CueZealDashArrive);
         }
     }
 }

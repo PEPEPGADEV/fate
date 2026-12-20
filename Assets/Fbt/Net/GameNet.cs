@@ -279,7 +279,7 @@ namespace Fbt.Net
         void Update()
         {
             StepPendingSessionStart();
-            if (previewSpeed != 1f && !CanPreview) PreviewSpeed = 1f;
+            if (previewSpeed != 1f && !CanAdjustPreviewSpeed) PreviewSpeed = 1f;
             if ((ShowHitboxes || PreviewPodium) && !CanPreview && IsSessionActive)
             {
                 ShowHitboxes = false;
@@ -464,9 +464,7 @@ namespace Fbt.Net
             DraftRemaining = 0f;
             StopActiveNetwork();
             ResetSoloTestSelection();
-            PreviewSpeed = 1f;
-            ShowHitboxes = false;
-            PreviewPodium = false;
+            ResetPreviewOverlays();
         }
 
         public void RequestBuyRelic() => SendMatchAction(MatchActionKind.BuyRelic, 0, 0);
@@ -509,8 +507,7 @@ namespace Fbt.Net
                 ApplyMatchAction(FindLocalHostPlayer(), kind, arg0, arg1, isLocalClient: true);
                 return;
             }
-            if (Client == null || !hasClientMatchEpoch || CurrentLobbyPhase != LobbyPhase.InMatch
-                || network == null || !network.ClientManager.Started || !network.ClientManager.Connection.IsAuthenticated) return;
+            if (Client == null || !hasClientMatchEpoch || CurrentLobbyPhase != LobbyPhase.InMatch || !IsClientAuthenticated) return;
             network.ClientManager.Broadcast(new MatchActionBroadcast
             {
                 Kind = (byte)kind, Arg0 = arg0, Arg1 = arg1, MatchEpoch = clientMatchEpoch,
@@ -770,8 +767,7 @@ namespace Fbt.Net
             MapNavGrid nav,
             out bool enteredMatch,
             Action onEpochReset = null,
-            bool requireEpochAdvance = false,
-            bool deferReconcile = false)
+            bool requireEpochAdvance = false)
         {
             enteredMatch = false;
             if (client == null || assembler == null) return false;
@@ -819,9 +815,7 @@ namespace Fbt.Net
             try
             {
                 long snapTick = state.Count >= 8 ? System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(state.Array.AsSpan(state.Offset, 8)) : -1;
-                bool ingested = deferReconcile
-                    ? client.IngestSnapshot(state, msg.Ack, msg.OwnUnit, now)
-                    : client.OnSnapshot(state, msg.Ack, msg.OwnUnit, now);
+                bool ingested = client.OnSnapshot(state, msg.Ack, msg.OwnUnit, now);
                 if (ingested)
                 {
                     client.SetPaused(msg.ServerPaused, wantPauseTeam);
@@ -958,8 +952,7 @@ namespace Fbt.Net
                         ref client, ref snapshots, ref hasClientMatchEpoch, ref clientMatchEpoch,
                         ref lastServerSnapshotTick, msg, NetNowSeconds, ActiveNav,
                         out enteredMatch, onEpochResetCallback,
-                        requireEpochAdvance: CurrentLobbyPhase != LobbyPhase.InMatch,
-                        deferReconcile: false);
+                        requireEpochAdvance: CurrentLobbyPhase != LobbyPhase.InMatch);
                 }
                 finally
                 {
@@ -1047,7 +1040,7 @@ namespace Fbt.Net
                     ServerTick();
                     return;
                 }
-                if (Client != null && network.ClientManager.Started && network.ClientManager.Connection.IsAuthenticated) ClientTick();
+                if (Client != null && IsClientAuthenticated) ClientTick();
             }
             catch (Exception ex)
             {
@@ -1066,14 +1059,18 @@ namespace Fbt.Net
             return null;
         }
 
+        bool IsClientAuthenticated =>
+            network != null && network.ClientManager.Started && network.ClientManager.Connection.IsAuthenticated;
+
+        static bool IsRecipientReady(Player p, bool remoteOnly = false) =>
+            p != null && p.Connected && p.Connection != null && p.Connection.IsAuthenticated
+            && (!remoteOnly || !p.Connection.IsLocalClient);
+
         bool HasRemoteAuthenticatedPlayer()
         {
             for (int i = 0; i < players.Count; i++)
-            {
-                var p = players[i];
-                if (p.Connected && p.Connection != null && p.Connection.IsAuthenticated && !p.Connection.IsLocalClient)
+                if (IsRecipientReady(players[i], remoteOnly: true))
                     return true;
-            }
             return false;
         }
 
@@ -1179,7 +1176,7 @@ namespace Fbt.Net
             for (int i = 0; i < players.Count; i++)
             {
                 var p = players[i];
-                if (p.Connection != null && p.Connected && p.Connection.IsAuthenticated && !p.Connection.IsLocalClient)
+                if (IsRecipientReady(p, remoteOnly: true))
                 {
                     network.ServerManager.Broadcast(p.Connection, new DeathRecapBroadcast
                     {
@@ -1194,7 +1191,7 @@ namespace Fbt.Net
 
         void SendDeathRecapToPlayer(Player p)
         {
-            if (server == null || p?.Connection == null || !p.Connected || !p.Connection.IsAuthenticated || p.Connection.IsLocalClient)
+            if (server == null || !IsRecipientReady(p, remoteOnly: true))
                 return;
             network.ServerManager.Broadcast(p.Connection, new DeathRecapBroadcast
             {
@@ -1243,11 +1240,7 @@ namespace Fbt.Net
             {
                 clientMatchEpoch = serverMatchEpoch;
                 hasClientMatchEpoch = true;
-                Client = new ClientPrediction(ActiveNav);
-                snapshots = new SnapshotAssembler();
-                queuedOrders.Clear();
-                ClearPendingDeathRecap();
-                lastServerSnapshotTick = -1;
+                ResetClientSessionState(createClient: true, resetEpoch: false);
             }
 
             try
@@ -1296,7 +1289,7 @@ namespace Fbt.Net
 
         void SendSnapshotChunksToPlayer(Player p, List<ArraySegment<byte>> chunks)
         {
-            if (p.Connection == null || !p.Connected || !p.Connection.IsAuthenticated) return;
+            if (!IsRecipientReady(p)) return;
             int ownUnitId = p.Unit != null ? p.Unit.Id : -1;
             int pauseTeam = server.Paused ? server.PauseTeam : -1;
             if (++serverSnapshotSeq == 0) serverSnapshotSeq = 1;
@@ -1317,8 +1310,7 @@ namespace Fbt.Net
         void TryFlushImmediateClientOrders()
         {
             if (server != null || Client == null || Client.IsLocalHost || !hasClientMatchEpoch
-                || CurrentLobbyPhase != LobbyPhase.InMatch
-                || network == null || !network.ClientManager.Started || !network.ClientManager.Connection.IsAuthenticated)
+                || CurrentLobbyPhase != LobbyPhase.InMatch || !IsClientAuthenticated)
                 return;
             if (Client.OwnUnitId < 0 || Client.World.IsSimulationPaused || Client.IsServerSimulationPaused)
             {

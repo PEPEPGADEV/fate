@@ -212,16 +212,13 @@ namespace Fbt.Core
                     return;
             }
 
-            if (Stage < 2 && Timer + 1e-5f >= Afterimage1Time)
-            {
-                Stage = 2;
-                EmitCue(sim, caster, CueAfterimage1, caster.Position);
-            }
-
-            if (Stage < 3 && Timer + 1e-5f >= Step2Time)
+            if (Stage < 2 && Timer + 1e-5f >= Step2Time)
             {
                 Stage = 3;
+                var preStepPos = caster.Position;
                 SnapCasterInFrontOfTarget(sim, caster, target);
+                // WC3 QY_F2 L132435-132449: reveal Afterimage 1 at the previous strike spot right as Nanaya steps forward.
+                EmitCue(sim, caster, CueAfterimage1, preStepPos);
                 EmitCue(sim, caster, CueStep2, caster.Position);
             }
 
@@ -232,12 +229,6 @@ namespace Fbt.Core
                     return;
             }
 
-            if (Stage < 5 && Timer + 1e-5f >= Afterimage2Time)
-            {
-                Stage = 5;
-                EmitCue(sim, caster, CueAfterimage2, caster.Position);
-            }
-
             if (Stage < 6 && Timer + 1e-5f >= Step3Time)
             {
                 Stage = 6;
@@ -245,7 +236,7 @@ namespace Fbt.Core
                 StrikeDir = dir;
                 Simulation.Face(caster, dir, instant: true);
                 var preLungePos = caster.Position;
-                // WC3 L132454-L132476: lunge forward +125u (closing smoothly toward target without overshooting behind them).
+                // WC3 L132454-L132476: reveal Afterimage 2 behind and lunge forward +125u.
                 float advance = Math.Min(Step3LungeDistance, Math.Max(0f, (float)dist - CasterOffset * 0.85f));
                 if (advance > 1f)
                 {
@@ -258,6 +249,7 @@ namespace Fbt.Core
                     }
                     caster.Position = desired;
                 }
+                EmitCue(sim, caster, CueAfterimage2, preLungePos);
                 EmitCue(sim, caster, CueStep3, preLungePos);
             }
 
@@ -308,8 +300,10 @@ namespace Fbt.Core
 
         void SnapCasterInFrontOfTarget(Simulation sim, Unit caster, Unit target)
         {
-            var toCaster = Simulation.SafeDirection(target.Position, caster.Position, -StrikeDir, out _);
-            var desired = target.Position + toCaster * CasterOffset;
+            var sideDir = StrikeDir.LengthSquared() > 1e-6f
+                ? -Vector2.Normalize(StrikeDir)
+                : Simulation.SafeDirection(target.Position, caster.Position, -Vector2.UnitX, out _);
+            var desired = target.Position + sideDir * CasterOffset;
             if (sim.Nav != null && sim.Nav.IsLoaded)
             {
                 if (!sim.Nav.TraceDashSegment(target.Position, desired, out var safe))
@@ -320,13 +314,6 @@ namespace Fbt.Core
             var faceTarget = Simulation.SafeDirection(caster.Position, target.Position, StrikeDir, out _);
             Simulation.Face(caster, faceTarget, instant: true);
             StrikeDir = faceTarget;
-        }
-
-        void EmitCue(Simulation sim, Unit caster, int cueId, Vector2 pos)
-        {
-            int selfIdx = caster.abilities.IndexOf(this);
-            if (selfIdx >= 0)
-                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: pos, secondaryId: cueId);
         }
 
         void ResetActiveState()

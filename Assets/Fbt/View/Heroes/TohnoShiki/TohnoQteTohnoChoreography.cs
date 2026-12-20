@@ -1,5 +1,6 @@
 using Fbt.Core;
 using UnityEngine;
+using static Fbt.View.TohnoQteChoreographyShared;
 
 namespace Fbt.View
 {
@@ -19,86 +20,84 @@ namespace Fbt.View
     /// </summary>
     internal sealed class TohnoQteTohnoChoreography
     {
-        // Audited clean WC3 MDX VFX paths (ZERO chunky cartoon stars or blood-speck blobs!)
-        const string MdxMysticEyeIris = "war3mapimported/-!shikieye3!-.mdx";
-        const string MdxBlackBlink = "war3mapimported/blackblink.mdx";
-        const string MdxMirrorBurst = "war3mapimported/wos_mdx_effect_mirrorimage_black.mdx";
-        const string MdxSlashBlue = "war3mapimported/e_basicstrike_blue.mdx";
-        const string MdxSlashNanaya = "war3mapimported/basicstrikenanaya.mdx";
-        const string MdxCoarseBlue = "war3mapimported/coarse slash blue.mdx";
-        const string MdxCoarseViolet = "war3mapimported/coarse slash zi2.mdx";
-        const string MdxGroundRing = "war3mapimported/bbb.mdx";
-        const string MdxSteelSparks = "war3mapimported/qqqqq.mdx";
-        const string MdxRazorFlash = "war3mapimported/metal_bat_gather.mdx";
-        const string MdxSonicRing = "war3mapimported/metal_bat_blink.mdx";
-        const string MdxDeathLineCyan = "war3mapimported/re1.mdx";
-        const string MdxDeathLineRed = "war3mapimported/re2.mdx";
-        const string MdxCutViolet = "war3mapimported/re211.mdx";
-        const string MdxDimensionSlash = "war3mapimported/slash_sb3.mdx";
-        const string MdxBloodSlash = "war3mapimported/phantomassassin_c1.mdx";
+        const string SfxVoiceIntro = SfxVoiceAmbush; // 1.23 s — fits 1.25 s Intro cleanly without cutoff!
 
-        const float DimensionSlashPivotY = 0.855f;
-        const float CoarseVioletBeamLead = 1.15f;
-        const float BulletTimeScale = TohnoQteDirectorView.BulletTimeAnimRate;
+        static readonly ChoreoProfile Profile = new ChoreoProfile
+        {
+            PlayerIsTohno = false,
+            SealsOffStartPhase = TohnoQtePhase.Beat7,
+            PlayerGhostTint = NanayaGhostTint,
+            PlayerGhostGlow = NanayaGhostGlow,
+            EnemyGhostTint = TohnoGhostTint,
+            EnemyGhostGlow = TohnoGhostGlow,
+            DefApproachRate = 1.55f,
+            DefGuardBlendSec = 0.10f,
+            DefCamPushScale = 0.92f,
+            DefPreSmoothRate = 13.5f,
+            DefPostSmoothRate = 14f,
+            DefRecoilRate = 0.80f,
+            OffApproachRate = 1.75f,
+            OffSmoothRate = 13.5f,
+            OffRecoilRate = 0.80f,
+            OffMissHoldOffset = 0.12f,
+            OutroFailEnemyClip = "spell_two_alternate",
+            OutroFailEnemyStart = 0.42f,
+            OutroFailEnemyRate = 0.55f,
+        };
 
-        // Verified jo_fbt Audio (Assets/Art/Audio/Resources/Audio/TohnoShiki/) — strictly matched by character & clip length!
-        const string SfxVoiceIntro = "TohnoShiki/QY_YX_W2";      // 1.23 s — fits 1.25 s Intro cleanly without cutoff!
-        const string SfxVoiceG4Start = "TohnoShiki/QY_YX_HG1";   // 4.31 s — authentic jo_fbt G4 Opener monologue (plays uninterrupted through Act 8 -> Act 9!)
-        const string SfxVoiceQ1 = "TohnoShiki/QY_YX_Q1";         // 0.50 s — Nanaya lunge bark
-        const string SfxVoiceQ3 = "TohnoShiki/QY_YX_Q3";         // 0.86 s — Nanaya kick bark
-        const string SfxVoiceQ4 = "TohnoShiki/QY_YX_Q4";         // 0.91 s — Nanaya cleave bark
-        const string SfxVoiceW = "TohnoShiki/QY_YX_W";           // 0.78 s — Nanaya Sensaa leap bark
-        const string SfxTohnoQ = "TohnoShiki/YY-Q";              // 0.55 s — Enemy Tohno short bark
-        const string SfxTohnoW = "TohnoShiki/YY-W";              // 0.73 s — Enemy Tohno thrust bark
-        const string SfxTohnoD = "TohnoShiki/YY-D";              // 0.91 s — Enemy Tohno flying-kick bark
-        const string SfxTohnoAwaken = "TohnoShiki/YY-FYY";       // 1.04 s — Enemy Tohno Mystic Eyes awakening
-        const string SfxTohnoWinVoice = "TohnoShiki/YY-FYY2";    // 1.65 s — Enemy Tohno victory line on OutroFail
-        const string SfxDash = "TohnoShiki/LTL-SC";              // 1.07 s — full dash / shadow vanish whoosh (used sparingly!)
-        const string SfxQuickWhoosh = "TohnoShiki/4D-Q";         // 0.27 s — crisp short lunge / blink whoosh
-        const string SfxBladeCut = "TohnoShiki/214-KJ";          // 0.57 s — sharp dagger slash
-        const string SfxSlashHit1 = "TohnoShiki/YY-W2";          // 0.60 s — crisp steel clash A
-        const string SfxSlashHit2 = "TohnoShiki/QY-W2";          // 0.57 s — crisp steel clash B
-        const string SfxStrikeCrisp = "TohnoShiki/YY-D1";        // 0.48 s — clean follow-through slash
-        const string SfxClaHit = "TohnoShiki/QY-ClaHit";         // 1.45 s — heavy G4 steel resonance (reserved for Act 8+!)
-        const string SfxHeavySlam = "TohnoShiki/Hit-D2";         // 1.20 s — heavy kick impact (Act 3 ONLY!)
-        const string SfxNanayaCut = "TohnoShiki/QY-F";           // 0.39 s — predatory razor dagger slice
-        const string SfxFlash = "TohnoShiki/YY-EXG";             // 0.57 s — Mystic Eyes iris flash (Act 7 ONLY!)
-        const string SfxDeathLine = "TohnoShiki/YY-GQG";         // 0.86 s — Mystic Eyes Death-Line sever
-        const string SfxFailFlash = "TohnoShiki/YY-F4";          // 2.12 s — dramatic Tohno finisher resonance (OutroFail)
-        const string SfxHeavyGraze = "TohnoShiki/ZQ";            // 0.34 s — crisp snappy impact punch
-
-        static readonly Color TohnoCyan = new Color(0.24f, 0.90f, 1.00f, 1f);
-        static readonly Color SteelSilver = new Color(0.86f, 0.94f, 1.00f, 1f);
-        static readonly Color NanayaViolet = new Color(0.84f, 0.28f, 1.00f, 1f);
-        static readonly Color CrimsonDanger = new Color(1.00f, 0.14f, 0.26f, 1f);
-        static readonly Color TohnoGhostTint = new Color(0.82f, 0.95f, 1.00f, 1f);
-        static readonly Color TohnoGhostGlow = new Color(0.18f, 0.58f, 0.96f, 1f);
-        static readonly Color NanayaGhostTint = new Color(0.92f, 0.74f, 1.00f, 1f);
-        static readonly Color NanayaGhostGlow = new Color(0.48f, 0.16f, 0.86f, 1f);
-
-        static readonly Quaternion FaceRight = Quaternion.identity;
-        static readonly Quaternion FaceLeft = Quaternion.Euler(0f, 180f, 0f);
+        static readonly IntroSpec Intro = new IntroSpec
+        {
+            EmergeIsPlayer = true,
+            WalkZFrom = 2.25f,
+            WalkZTo = 1.60f,
+            WalkEndT = 0.56f,
+            EmergeInitZ = -2.15f,
+            EmergeT = 0.12f,
+            EmergeAlphaDur = 0.24f,
+            EmergeStepFrom = -2.20f,
+            EmergeStepTo = -1.60f,
+            EmergeClip = "spell_slam_one",
+            EmergeClipStart = 0.06f,
+            EmergeClipRate = 0.24f,
+            EmergeFxRot = FaceRight,
+            VoicePath = SfxVoiceIntro,
+            VoiceVol = 0.92f,
+            OptionalSfxPath = SfxQuickWhoosh,
+            OptionalSfxVol = 0.52f,
+            RippleScale = 1.20f,
+            PullDur = 1.10f,
+            CamStart = new Vector3(3.70f, 1.24f, 0.45f),
+            CamEnd = new Vector3(3.95f, 1.26f, 0.05f),
+            LookStart = new Vector3(0f, 1.18f, 0.25f),
+            LookEnd = new Vector3(0f, 1.18f, 0.05f),
+            FovStart = 41.5f,
+            FovEnd = 44.0f,
+            RollStart = -1.8f,
+            EmergeGhostTint = NanayaGhostTint,
+            RippleColor = NanayaViolet,
+        };
 
         readonly TohnoQteNanayaG4Finisher g4Finisher = new TohnoQteNanayaG4Finisher();
+        SharedBeatState beat;
 
         bool cue1Done;
         bool cue2Done;
-        bool impactFired;
-        bool resolvedWasHit;
-        bool resolvedWasPerfect;
-        float afterVisT;
-        float ghostTimer;
         bool lastFinisherWasHit;
 
-        Vector3 beatStartPlayerPos;
-        Vector3 beatStartEnemyPos;
-        Vector3 resolvedPlayerPos;
-        Vector3 resolvedEnemyPos;
-        float lastPlayerClipTime;
-        float lastEnemyClipTime;
-        float resolvedPlayerClipTime;
-        float resolvedEnemyClipTime;
-        bool hasResolvedPose;
+        bool impactFired { get => beat.ImpactFired; set => beat.ImpactFired = value; }
+        bool resolvedWasHit { get => beat.ResolvedWasHit; set => beat.ResolvedWasHit = value; }
+        bool resolvedWasPerfect { get => beat.ResolvedWasPerfect; set => beat.ResolvedWasPerfect = value; }
+        float afterVisT { get => beat.AfterVisT; set => beat.AfterVisT = value; }
+        float ghostTimer { get => beat.GhostTimer; set => beat.GhostTimer = value; }
+        Vector3 beatStartPlayerPos { get => beat.BeatStartPlayerPos; set => beat.BeatStartPlayerPos = value; }
+        Vector3 beatStartEnemyPos { get => beat.BeatStartEnemyPos; set => beat.BeatStartEnemyPos = value; }
+        Vector3 resolvedPlayerPos { get => beat.ResolvedPlayerPos; set => beat.ResolvedPlayerPos = value; }
+        Vector3 resolvedEnemyPos { get => beat.ResolvedEnemyPos; set => beat.ResolvedEnemyPos = value; }
+        float lastPlayerClipTime { get => beat.LastPlayerClipTime; set => beat.LastPlayerClipTime = value; }
+        float lastEnemyClipTime { get => beat.LastEnemyClipTime; set => beat.LastEnemyClipTime = value; }
+        float resolvedPlayerClipTime { get => beat.ResolvedPlayerClipTime; set => beat.ResolvedPlayerClipTime = value; }
+        float resolvedEnemyClipTime { get => beat.ResolvedEnemyClipTime; set => beat.ResolvedEnemyClipTime = value; }
+        bool hasResolvedPose { get => beat.HasResolvedPose; set => beat.HasResolvedPose = value; }
 
         public void OnPauseChanged(bool paused) => g4Finisher.OnPauseChanged(paused);
 
@@ -473,9 +472,9 @@ namespace Fbt.View
                 case TohnoQtePhase.Beat10:
                 case TohnoQtePhase.Beat11:
                 case TohnoQtePhase.Beat12:
-                    g4Finisher.StepG4Beat(dir, owner, entryIndex, unit, trial, rawDt, inHitStop, phaseChanged,
-                        resolvedWasHit, resolvedWasPerfect, afterVisT, branchAccent, ref fc,
-                        () => FireBeatImpact(dir, owner, entryIndex, unit, trial.Phase, isHit: false, false, 0.060f, branchAccent));
+                    if (g4Finisher.StepG4Beat(dir, owner, entryIndex, unit, trial, rawDt, inHitStop, phaseChanged,
+                        resolvedWasHit, resolvedWasPerfect, afterVisT, branchAccent, ref fc))
+                        FireBeatImpact(dir, owner, entryIndex, unit, trial.Phase, isHit: false, false, 0.060f, branchAccent);
                     break;
 
                 case TohnoQtePhase.OutroWin:
@@ -491,78 +490,14 @@ namespace Fbt.View
         }
 
         // =========================================================================
-        // INTRO (NANAYA EMERGES FROM SHADOWS ON LEFT, TOHNO STEPS IN ON RIGHT) & OUTRO FAIL
+        // INTRO, OUTRO FAIL, AND SHARED DEFENSE / OFFENSE ENGINES (Acts 1–5)
         // =========================================================================
 
-        void StepIntro(TohnoQteDirectorView dir, UnitViews owner, Unit unit, float t, bool phaseChanged, ref TohnoQteFrameCamera fc)
-        {
-            var player = dir.TohnoActor; // Nanaya
-            var enemy = dir.EnemyActor;  // Tohno
+        void StepIntro(TohnoQteDirectorView dir, UnitViews owner, Unit unit, float t, bool phaseChanged, ref TohnoQteFrameCamera fc) =>
+            TohnoQteChoreographyShared.StepIntro(in Intro, dir, owner, unit, t, phaseChanged, ref cue1Done, ref fc);
 
-            float walkU = TohnoQteDirectorView.EaseOutCubic(Mathf.Clamp01(t / 0.62f));
-            float ez = Mathf.Lerp(2.25f, 1.60f, walkU);
-            float pz = -2.15f;
-
-            if (t < 0.56f)
-                enemy?.SampleChoreoPose("walk", t * 1.45f, new Vector3(0f, 0f, ez), new Vector3(0f, 0f, pz), wrapLoop: true, sealsRemoved: false, blendSec: 0.08f);
-            else
-                enemy?.SampleChoreoPose("spell_channel_four", 0.24f + (t - 0.56f) * 0.14f, new Vector3(0f, 0f, ez), new Vector3(0f, 0f, pz), sealsRemoved: false, blendSec: 0.16f);
-
-            if (t >= 0.12f && !cue1Done)
-            {
-                cue1Done = true;
-                dir.SpawnFx(owner, unit, MdxBlackBlink, 0.55f, new Vector3(0f, 0.14f, pz), FaceRight, 1.35f);
-                dir.SpawnFx(owner, unit, MdxMirrorBurst, 0.58f, new Vector3(0f, 0.65f, pz), FaceRight, 1.25f);
-                dir.PlayVoice2D(SfxVoiceIntro, 0.92f);
-                dir.PlaySfx2D(SfxQuickWhoosh, 0.52f);
-                dir.Arena.TriggerImpactRipple(new Vector3(0f, 0f, pz), NanayaViolet, 1.20f);
-            }
-
-            float pAlpha = t < 0.12f ? 0f : Mathf.Clamp01((t - 0.12f) / 0.24f);
-            player?.SetAlpha(pAlpha, pAlpha < 0.99f ? NanayaGhostTint : (Color?)null);
-            if (pAlpha > 0.01f)
-            {
-                float pStepU = TohnoQteDirectorView.EaseOutCubic(Mathf.Clamp01((t - 0.12f) / 0.72f));
-                pz = Mathf.Lerp(-2.20f, -1.60f, pStepU);
-                player?.SampleChoreoPose("spell_slam_one", 0.06f + (t - 0.12f) * 0.24f, new Vector3(0f, 0f, pz), new Vector3(0f, 0f, ez), blendSec: 0.14f);
-            }
-
-            float pullU = TohnoQteDirectorView.EaseInOutCubic(Mathf.Clamp01(t / 1.10f));
-            fc.Position = dir.Stage(Vector3.Lerp(new Vector3(3.70f, 1.24f, 0.45f), new Vector3(3.95f, 1.26f, 0.05f), pullU));
-            fc.LookTarget = dir.Stage(Vector3.Lerp(new Vector3(0f, 1.18f, 0.25f), new Vector3(0f, 1.18f, 0.05f), pullU));
-            fc.Fov = Mathf.Lerp(41.5f, 44.0f, pullU);
-            fc.RollDeg = Mathf.Lerp(-1.8f, 0f, pullU);
-            fc.SmoothRate = dir.IsPaused ? 0f : 9f;
-            fc.SnapImmediate = phaseChanged;
-            fc.MoonPitchDeg = 8.4f;
-            fc.MoonScale = 1.00f;
-        }
-
-        void StepOutroFail(TohnoQteDirectorView dir, float t, float dur, bool inHitStop, ref TohnoQteFrameCamera fc)
-        {
-            var player = dir.TohnoActor;
-            var enemy = dir.EnemyActor;
-            float u = Mathf.Clamp01(t / dur);
-            float eA = inHitStop ? 0f : TohnoQteDirectorView.EaseOutCubic(Mathf.Clamp01(t / 0.60f));
-            float pz = Mathf.Lerp(-0.75f, -2.05f, eA);
-            float ez = Mathf.Lerp(0.75f, -0.25f, eA);
-            player?.SampleChoreoPose("death", t * 1.05f, new Vector3(0f, 0f, pz), new Vector3(0f, 0f, 2.0f), blendSec: 0.10f);
-            enemy?.SampleChoreoPose("spell_two_alternate", 0.42f + t * 0.55f, new Vector3(0f, 0f, ez), new Vector3(0f, 0f, pz), sealsRemoved: true, blendSec: 0.10f);
-
-            fc.Position = dir.Stage(Vector3.Lerp(new Vector3(3.45f, 1.30f, -1.25f), new Vector3(4.45f, 1.95f, -2.15f), u));
-            fc.LookTarget = dir.Stage(new Vector3(0f, 0.92f, -1.20f));
-            fc.Fov = Mathf.Lerp(44f, 50f, u);
-            fc.RollDeg = Mathf.Lerp(5.5f, 10.0f, u);
-            fc.SmoothRate = dir.IsPaused ? 0f : 8f;
-            fc.MoonYawDeg = -4f;
-            fc.MoonPitchDeg = 8.5f;
-            fc.MoonScale = 0.92f;
-            fc.VfxTimeScale = inHitStop ? 0.02f : 1.0f;
-        }
-
-        // =========================================================================
-        // CONTINUOUS FLOWING DEFENSE & OFFENSE ENGINES (Acts 1–5)
-        // =========================================================================
+        void StepOutroFail(TohnoQteDirectorView dir, float t, float dur, bool inHitStop, ref TohnoQteFrameCamera fc) =>
+            TohnoQteChoreographyShared.StepOutroFail(in Profile, dir, t, dur, inHitStop, ref fc);
 
         void StepDefenseBeat(
             TohnoQteDirectorView dir, UnitViews owner, int entryIndex, Unit unit, TohnoQteTrial trial,
@@ -577,138 +512,17 @@ namespace Fbt.View
             float pMissEndZ, float eMissEndZ,
             Vector3 camPos, Vector3 camLook, float fov, float roll, float moonYaw, float moonScale)
         {
-            TohnoQteTrial.TryGetBeatSpec(trial.Opponent, trial.Phase, out var beat);
-            var player = dir.TohnoActor;
-            var enemy = dir.EnemyActor;
-            float t = trial.PhaseElapsed;
-            bool sealsOff = trial.Phase >= TohnoQtePhase.Beat7;
-
-            if (!trial.PromptResolved)
+            if (TohnoQteChoreographyShared.StepDefenseBeat(
+                in Profile, ref beat, dir, owner, entryIndex, trial, inHitStop, ref fc, out var impact,
+                pGuardClip, pGuardStart, pGuardRate,
+                eApproachClip, eStrikeClip, eStrikeStart, eStrikeRate,
+                pZWin, eZWin, eZPreEnd, hitContactDur, hitStopDur,
+                pHitClip, pHitWind, pHitPeak, pHitEnd,
+                pHitContactZ, pHitEndZ, eHitContactZ, eHitEndZ, eRecoilClip,
+                eMissClip, eMissWind, eMissPeak, eMissEnd, pMissEndZ, eMissEndZ,
+                camPos, camLook, fov, roll, moonYaw, moonScale))
             {
-                bool inBT = t >= beat.WindowStart;
-                float visT = WarpPreResolveTime(t, beat.WindowStart);
-                float pz, ez;
-                if (!inBT)
-                {
-                    float u = EaseOutQuad(Mathf.Clamp01(t / Mathf.Max(0.05f, beat.WindowStart)));
-                    pz = Mathf.Lerp(beatStartPlayerPos.z, pZWin, u);
-                    ez = Mathf.Lerp(beatStartEnemyPos.z, eZWin, u);
-                    enemy?.SampleChoreoPose(eApproachClip, visT * 1.55f, new Vector3(0f, 0f, ez), new Vector3(0f, 0f, pz), wrapLoop: eApproachClip == "walk", sealsRemoved: sealsOff, blendSec: 0.10f);
-                    if (ghostTimer <= 0f)
-                    {
-                        ghostTimer = 0.085f;
-                        dir.SpawnGhost(owner, entryIndex, enemy, TohnoGhostTint, TohnoGhostGlow, 0.36f, 0.20f);
-                    }
-                }
-                else
-                {
-                    float btU = Mathf.Clamp01((t - beat.WindowStart) / Mathf.Max(0.05f, beat.WindowEnd - beat.WindowStart));
-                    pz = Mathf.Lerp(pZWin, pZWin + 0.10f, btU);
-                    ez = Mathf.Lerp(eZWin, eZPreEnd, btU);
-                    float eWinVis = (t - beat.WindowStart) * BulletTimeScale;
-                    lastEnemyClipTime = eStrikeStart + eWinVis * eStrikeRate;
-                    enemy?.SampleChoreoPose(eStrikeClip, lastEnemyClipTime, new Vector3(0f, 0f, ez), new Vector3(0f, 0f, pz), sealsRemoved: sealsOff, blendSec: 0.08f);
-                }
-
-                lastPlayerClipTime = pGuardStart + visT * pGuardRate;
-                player?.SampleChoreoPose(pGuardClip, lastPlayerClipTime, new Vector3(0f, 0f, pz), new Vector3(0f, 0f, ez), blendSec: 0.10f);
-
-                float pushU = Mathf.Clamp01(t / Mathf.Max(0.1f, beat.WindowEnd));
-                fc.Position = dir.Stage(Vector3.Lerp(camPos, camPos * 0.92f, pushU * 0.65f));
-                fc.LookTarget = dir.Stage(camLook);
-                fc.Fov = fov - dir.BulletTimeBlend * 3.0f;
-                fc.RollDeg = roll;
-                fc.SmoothRate = dir.IsPaused ? 0f : 13.5f;
-                fc.MoonYawDeg = moonYaw;
-                fc.MoonScale = moonScale;
-                fc.HasPromptWorld = true;
-                fc.PromptWorldPos = dir.Stage(new Vector3(0f, 1.22f, (pz + ez) * 0.5f));
-                fc.VfxTimeScale = inBT ? BulletTimeScale : 1.0f;
-            }
-            else
-            {
-                float followSpan = Mathf.Max(0.20f, beat.AftermathDuration - hitContactDur - hitStopDur);
-                Vector3 pStart = hasResolvedPose ? resolvedPlayerPos : new Vector3(0f, 0f, pZWin);
-                Vector3 eStart = hasResolvedPose ? resolvedEnemyPos : new Vector3(0f, 0f, eZPreEnd);
-
-                if (resolvedWasHit)
-                {
-                    if (afterVisT < hitContactDur)
-                    {
-                        float sU = EaseOutQuad(afterVisT / hitContactDur);
-                        float pz = Mathf.Lerp(pStart.z, pHitContactZ, sU);
-                        float ez = Mathf.Lerp(eStart.z, eHitContactZ, sU);
-                        float eFrom = Mathf.Clamp(resolvedEnemyClipTime, eStrikeStart, eMissPeak);
-                        player?.SampleChoreoPose(pHitClip, Mathf.Lerp(pHitWind, pHitPeak, sU), new Vector3(0f, 0f, pz), new Vector3(0f, 0f, ez), blendSec: 0.04f);
-                        enemy?.SampleChoreoPose(eStrikeClip, Mathf.Lerp(eFrom, eMissPeak, sU), new Vector3(0f, 0f, ez), new Vector3(0f, 0f, pz), sealsRemoved: sealsOff, blendSec: 0.04f);
-                    }
-                    else
-                    {
-                        float fU = TohnoQteDirectorView.EaseOutCubic(Mathf.Clamp01((afterVisT - hitContactDur) / followSpan));
-                        float pz = Mathf.Lerp(pHitContactZ, pHitEndZ, fU);
-                        float ez = Mathf.Lerp(eHitContactZ, eHitEndZ, fU);
-                        if (!impactFired)
-                        {
-                            // Pose exact contact apex BEFORE firing impact so VisualHandWorld matches blade collision!
-                            player?.SampleChoreoPose(pHitClip, pHitPeak, new Vector3(0f, 0f, pHitContactZ), new Vector3(0f, 0f, eHitContactZ), blendSec: 0f);
-                            enemy?.SampleChoreoPose(eStrikeClip, eMissPeak, new Vector3(0f, 0f, eHitContactZ), new Vector3(0f, 0f, pHitContactZ), sealsRemoved: sealsOff, blendSec: 0f);
-                            impactFired = true;
-                            FireBeatImpact(dir, owner, entryIndex, unit, trial.Phase, isHit: true, resolvedWasPerfect, hitStopDur, branchAccent);
-                        }
-                        else if (inHitStop)
-                        {
-                            // Freeze true blade-contact impact frame during HitStop before recoil!
-                            player?.SampleChoreoPose(pHitClip, pHitPeak, new Vector3(0f, 0f, pHitContactZ), new Vector3(0f, 0f, eHitContactZ), blendSec: 0.02f);
-                            enemy?.SampleChoreoPose(eRecoilClip, 0.02f, new Vector3(0f, 0f, eHitContactZ), new Vector3(0f, 0f, pHitContactZ), sealsRemoved: sealsOff, blendSec: 0.04f);
-                        }
-                        else
-                        {
-                            player?.SampleChoreoPose(pHitClip, Mathf.Lerp(pHitPeak, pHitEnd, fU), new Vector3(0f, 0f, pz), new Vector3(0f, 0f, ez), blendSec: 0.06f);
-                            enemy?.SampleChoreoPose(eRecoilClip, 0.04f + (afterVisT - hitContactDur) * 0.80f, new Vector3(0f, 0f, ez), new Vector3(0f, 0f, pz), sealsRemoved: sealsOff, blendSec: 0.06f);
-                        }
-                    }
-                    fc.Position = dir.Stage(camPos * 0.94f);
-                    fc.LookTarget = dir.Stage(camLook);
-                    fc.Fov = fov + 1.2f;
-                    fc.RollDeg = roll * 0.45f;
-                }
-                else
-                {
-                    if (afterVisT < hitContactDur)
-                    {
-                        float sU = EaseOutQuad(afterVisT / hitContactDur);
-                        float pz = Mathf.Lerp(pStart.z, pZWin - 0.15f, sU);
-                        float ez = Mathf.Lerp(eStart.z, pZWin + 0.72f, sU);
-                        player?.SampleChoreoPose(pGuardClip, pGuardStart + 0.08f, new Vector3(0f, 0f, pz), new Vector3(0f, 0f, ez), blendSec: 0.05f);
-                        enemy?.SampleChoreoPose(eMissClip, Mathf.Lerp(eMissWind, eMissPeak, sU), new Vector3(0f, 0f, ez), new Vector3(0f, 0f, pz), sealsRemoved: sealsOff, blendSec: 0.05f);
-                    }
-                    else
-                    {
-                        float fU = TohnoQteDirectorView.EaseOutCubic(Mathf.Clamp01((afterVisT - hitContactDur) / followSpan));
-                        float pz = Mathf.Lerp(pZWin - 0.15f, pMissEndZ, fU);
-                        float ez = Mathf.Lerp(pZWin + 0.72f, eMissEndZ, fU);
-                        if (!impactFired)
-                        {
-                            player?.SampleChoreoPose("stand_hit_2", 0.02f, new Vector3(0f, 0f, pZWin - 0.15f), new Vector3(0f, 0f, pZWin + 0.72f), blendSec: 0.03f);
-                            enemy?.SampleChoreoPose(eMissClip, eMissPeak, new Vector3(0f, 0f, pZWin + 0.72f), new Vector3(0f, 0f, pZWin - 0.15f), sealsRemoved: sealsOff, blendSec: 0f);
-                            impactFired = true;
-                            FireBeatImpact(dir, owner, entryIndex, unit, trial.Phase, isHit: false, false, 0.056f, branchAccent);
-                        }
-                        else
-                        {
-                            player?.SampleChoreoPose("stand_hit_2", 0.04f + (afterVisT - hitContactDur) * 1.15f, new Vector3(0f, 0f, pz), new Vector3(0f, 0f, ez), blendSec: 0.06f);
-                            enemy?.SampleChoreoPose(eMissClip, Mathf.Lerp(eMissPeak, eMissEnd, fU), new Vector3(0f, 0f, ez), new Vector3(0f, 0f, pz), sealsRemoved: sealsOff, blendSec: 0.06f);
-                        }
-                    }
-                    fc.Position = dir.Stage(camPos * 1.04f);
-                    fc.LookTarget = dir.Stage(camLook + new Vector3(0f, -0.05f, -0.25f));
-                    fc.Fov = fov + 2.5f;
-                    fc.RollDeg = -roll - 3.0f;
-                }
-                fc.SmoothRate = dir.IsPaused ? 0f : 14f;
-                fc.MoonYawDeg = moonYaw;
-                fc.MoonScale = moonScale;
-                fc.VfxTimeScale = inHitStop ? 0.02f : 1.0f;
+                FireBeatImpact(dir, owner, entryIndex, unit, trial.Phase, impact.IsHit, impact.IsPerfect, impact.HitStopDur, branchAccent);
             }
         }
 
@@ -725,128 +539,18 @@ namespace Fbt.View
             float pMissEndZ, float eMissEndZ,
             Vector3 camOffset, float lookLeadZ, float fov, float roll, float moonYaw, float moonScale)
         {
-            TohnoQteTrial.TryGetBeatSpec(trial.Opponent, trial.Phase, out var beat);
-            var player = dir.TohnoActor;
-            var enemy = dir.EnemyActor;
-            float t = trial.PhaseElapsed;
-            bool sealsOff = trial.Phase >= TohnoQtePhase.Beat7;
-
-            float pz, ez;
-            if (!trial.PromptResolved)
+            if (TohnoQteChoreographyShared.StepOffenseBeat(
+                in Profile, ref beat, dir, owner, entryIndex, trial, inHitStop, ref fc, out var impact,
+                pApproachClip, pWindowClip, pWinStart, pWinRate,
+                eGuardClip, eGuardStart, eGuardRate,
+                pZWin, pZPreEnd, eZWin, eZPreEnd, hitContactDur, hitStopDur,
+                pHitClip, pHitWind, pHitPeak, pHitEnd,
+                pHitContactZ, pHitEndZ, eHitContactZ, eHitEndZ, eRecoilClip,
+                eMissClip, eMissWind, eMissPeak, eMissEnd, pMissEndZ, eMissEndZ,
+                camOffset, lookLeadZ, fov, roll, moonYaw, moonScale))
             {
-                bool inBT = t >= beat.WindowStart;
-                float visT = WarpPreResolveTime(t, beat.WindowStart);
-                if (!inBT)
-                {
-                    float u = EaseOutQuad(Mathf.Clamp01(t / Mathf.Max(0.05f, beat.WindowStart)));
-                    pz = Mathf.Lerp(beatStartPlayerPos.z, pZWin, u);
-                    ez = Mathf.Lerp(beatStartEnemyPos.z, eZWin, u);
-                    player?.SampleChoreoPose(pApproachClip, visT * 1.75f, new Vector3(0f, 0f, pz), new Vector3(0f, 0f, ez), wrapLoop: pApproachClip == "walk", blendSec: 0.10f);
-                    if (ghostTimer <= 0f)
-                    {
-                        ghostTimer = 0.080f;
-                        dir.SpawnGhost(owner, entryIndex, player, NanayaGhostTint, NanayaGhostGlow, 0.38f, 0.20f);
-                    }
-                }
-                else
-                {
-                    float btU = Mathf.Clamp01((t - beat.WindowStart) / Mathf.Max(0.05f, beat.WindowEnd - beat.WindowStart));
-                    pz = Mathf.Lerp(pZWin, pZPreEnd, btU);
-                    ez = Mathf.Lerp(eZWin, eZPreEnd, btU);
-                    float winVis = (t - beat.WindowStart) * BulletTimeScale;
-                    lastPlayerClipTime = pWinStart + winVis * pWinRate;
-                    player?.SampleChoreoPose(pWindowClip, lastPlayerClipTime, new Vector3(0f, 0f, pz), new Vector3(0f, 0f, ez), blendSec: 0.08f);
-                }
-
-                lastEnemyClipTime = eGuardStart + visT * eGuardRate;
-                enemy?.SampleChoreoPose(eGuardClip, lastEnemyClipTime, new Vector3(0f, 0f, ez), new Vector3(0f, 0f, pz), sealsRemoved: sealsOff, blendSec: 0.10f);
-
-                fc.HasPromptWorld = true;
-                fc.PromptWorldPos = dir.Stage(new Vector3(0f, 1.24f, (pz + ez) * 0.5f));
-                fc.VfxTimeScale = inBT ? BulletTimeScale : 1.0f;
+                FireBeatImpact(dir, owner, entryIndex, unit, trial.Phase, impact.IsHit, impact.IsPerfect, impact.HitStopDur, branchAccent);
             }
-            else
-            {
-                float followSpan = Mathf.Max(0.20f, beat.AftermathDuration - hitContactDur - hitStopDur);
-                Vector3 pStart = hasResolvedPose ? resolvedPlayerPos : new Vector3(0f, 0f, pZPreEnd);
-                Vector3 eStart = hasResolvedPose ? resolvedEnemyPos : new Vector3(0f, 0f, eZPreEnd);
-
-                if (resolvedWasHit)
-                {
-                    if (afterVisT < hitContactDur)
-                    {
-                        float sU = EaseOutQuad(afterVisT / hitContactDur);
-                        pz = Mathf.Lerp(pStart.z, pHitContactZ, sU);
-                        ez = Mathf.Lerp(eStart.z, eHitContactZ, sU);
-                        // Start seamlessly from exact Bullet-Time frame when same clip, eliminating pose jumps on press!
-                        float pFrom = pWindowClip == pHitClip ? Mathf.Clamp(resolvedPlayerClipTime, pWinStart, pHitPeak - 0.04f) : pHitWind;
-                        player?.SampleChoreoPose(pHitClip, Mathf.Lerp(pFrom, pHitPeak, sU), new Vector3(0f, 0f, pz), new Vector3(0f, 0f, ez), blendSec: 0.04f);
-                        enemy?.SampleChoreoPose(eGuardClip, Mathf.Max(eGuardStart + 0.12f, resolvedEnemyClipTime) + sU * 0.08f, new Vector3(0f, 0f, ez), new Vector3(0f, 0f, pz), sealsRemoved: sealsOff, blendSec: 0.04f);
-                    }
-                    else
-                    {
-                        float fU = TohnoQteDirectorView.EaseOutCubic(Mathf.Clamp01((afterVisT - hitContactDur) / followSpan));
-                        pz = Mathf.Lerp(pHitContactZ, pHitEndZ, fU);
-                        ez = Mathf.Lerp(eHitContactZ, eHitEndZ, fU);
-                        if (!impactFired)
-                        {
-                            player?.SampleChoreoPose(pHitClip, pHitPeak, new Vector3(0f, 0f, pHitContactZ), new Vector3(0f, 0f, eHitContactZ), blendSec: 0f);
-                            enemy?.SampleChoreoPose(eGuardClip, eGuardStart + 0.22f, new Vector3(0f, 0f, eHitContactZ), new Vector3(0f, 0f, pHitContactZ), sealsRemoved: sealsOff, blendSec: 0f);
-                            impactFired = true;
-                            FireBeatImpact(dir, owner, entryIndex, unit, trial.Phase, isHit: true, resolvedWasPerfect, hitStopDur, branchAccent);
-                        }
-                        else if (inHitStop)
-                        {
-                            player?.SampleChoreoPose(pHitClip, pHitPeak, new Vector3(0f, 0f, pHitContactZ), new Vector3(0f, 0f, eHitContactZ), blendSec: 0.02f);
-                            enemy?.SampleChoreoPose(eRecoilClip, 0.02f, new Vector3(0f, 0f, eHitContactZ), new Vector3(0f, 0f, pHitContactZ), sealsRemoved: sealsOff, blendSec: 0.04f);
-                        }
-                        else
-                        {
-                            player?.SampleChoreoPose(pHitClip, Mathf.Lerp(pHitPeak, pHitEnd, fU), new Vector3(0f, 0f, pz), new Vector3(0f, 0f, ez), blendSec: 0.06f);
-                            enemy?.SampleChoreoPose(eRecoilClip, 0.04f + (afterVisT - hitContactDur) * 0.80f, new Vector3(0f, 0f, ez), new Vector3(0f, 0f, pz), sealsRemoved: sealsOff, blendSec: 0.06f);
-                        }
-                    }
-                }
-                else
-                {
-                    if (afterVisT < hitContactDur)
-                    {
-                        float sU = EaseOutQuad(afterVisT / hitContactDur);
-                        pz = Mathf.Lerp(pStart.z, eStart.z - 0.78f, sU);
-                        ez = eStart.z;
-                        player?.SampleChoreoPose(pWindowClip, pWinStart + 0.12f, new Vector3(0f, 0f, pz), new Vector3(0f, 0f, ez), blendSec: 0.05f);
-                        enemy?.SampleChoreoPose(eMissClip, Mathf.Lerp(eMissWind, eMissPeak, sU), new Vector3(0f, 0f, ez), new Vector3(0f, 0f, pz), sealsRemoved: sealsOff, blendSec: 0.05f);
-                    }
-                    else
-                    {
-                        float fU = TohnoQteDirectorView.EaseOutCubic(Mathf.Clamp01((afterVisT - hitContactDur) / followSpan));
-                        pz = Mathf.Lerp(eStart.z - 0.78f, pMissEndZ, fU);
-                        ez = Mathf.Lerp(eStart.z, eMissEndZ, fU);
-                        if (!impactFired)
-                        {
-                            player?.SampleChoreoPose("stand_hit_2", 0.02f, new Vector3(0f, 0f, eStart.z - 0.78f), new Vector3(0f, 0f, eStart.z), blendSec: 0.03f);
-                            enemy?.SampleChoreoPose(eMissClip, eMissPeak, new Vector3(0f, 0f, eStart.z), new Vector3(0f, 0f, eStart.z - 0.78f), sealsRemoved: sealsOff, blendSec: 0f);
-                            impactFired = true;
-                            FireBeatImpact(dir, owner, entryIndex, unit, trial.Phase, isHit: false, false, 0.056f, branchAccent);
-                        }
-                        else
-                        {
-                            player?.SampleChoreoPose("stand_hit_2", 0.04f + (afterVisT - hitContactDur) * 1.15f, new Vector3(0f, 0f, pz), new Vector3(0f, 0f, ez), blendSec: 0.06f);
-                            enemy?.SampleChoreoPose(eMissClip, Mathf.Lerp(eMissPeak, eMissEnd, fU), new Vector3(0f, 0f, ez), new Vector3(0f, 0f, pz), sealsRemoved: sealsOff, blendSec: 0.06f);
-                        }
-                    }
-                }
-                fc.VfxTimeScale = inHitStop ? 0.02f : 1.0f;
-            }
-
-            float midZ = (pz + ez) * 0.5f;
-            fc.Position = dir.Stage(new Vector3(camOffset.x, camOffset.y, midZ + camOffset.z));
-            fc.LookTarget = dir.Stage(new Vector3(0f, 1.18f, midZ + lookLeadZ));
-            fc.Fov = fov - dir.BulletTimeBlend * 3.0f;
-            fc.RollDeg = roll;
-            fc.SmoothRate = dir.IsPaused ? 0f : 13.5f;
-            fc.MoonYawDeg = moonYaw;
-            fc.MoonScale = moonScale;
         }
 
         // =========================================================================
@@ -870,7 +574,7 @@ namespace Fbt.View
                 float maxVis = WarpPreResolveTime(beat.WindowEnd, beat.WindowStart);
                 float u = Mathf.Clamp01(visT / Mathf.Max(0.1f, maxVis));
 
-                float ez = Mathf.Lerp(beatStartEnemyPos.z, 1.35f, EaseOutQuad(Mathf.Clamp01(t / 0.34f)));
+                float ez = Mathf.Lerp(beatStartEnemyPos.z, 1.35f, ViewRuntimeUtils.EaseOutQuad(Mathf.Clamp01(t / 0.34f)));
                 float pz = Mathf.Lerp(beatStartPlayerPos.z, 0.40f, u);
                 float py = Mathf.Sin(Mathf.Clamp01(u * 0.92f) * Mathf.PI) * 1.26f + 0.12f;
 
@@ -906,7 +610,7 @@ namespace Fbt.View
                 {
                     if (afterVisT < contactDur)
                     {
-                        float sU = EaseOutQuad(afterVisT / contactDur);
+                        float sU = ViewRuntimeUtils.EaseOutQuad(afterVisT / contactDur);
                         float pz = Mathf.Lerp(pStart.z, 0.65f, sU);
                         float py = Mathf.Lerp(pStart.y, 0.12f, sU);
                         float ez = Mathf.Lerp(eStart.z, 1.48f, sU);
@@ -1050,7 +754,7 @@ namespace Fbt.View
                 {
                     if (afterVisT < contactDur)
                     {
-                        float sU = EaseOutQuad(afterVisT / contactDur);
+                        float sU = ViewRuntimeUtils.EaseOutQuad(afterVisT / contactDur);
                         pz = Mathf.Lerp(pStart.z, -0.76f, sU);
                         ez = Mathf.Lerp(eStart.z, 0.18f, sU);
                         // Razor-sharp forward dagger counter-lunge (spell_four @0.42 s, dz=+0.93 m) clashing head-on with Awakened Tohno!
@@ -1146,7 +850,7 @@ namespace Fbt.View
 
                 if (!inBT)
                 {
-                    float u = EaseOutQuad(Mathf.Clamp01(t / Mathf.Max(0.05f, beat.WindowStart)));
+                    float u = ViewRuntimeUtils.EaseOutQuad(Mathf.Clamp01(t / Mathf.Max(0.05f, beat.WindowStart)));
                     pz = Mathf.Lerp(beatStartPlayerPos.z, -0.95f, u);
                     ez = Mathf.Lerp(beatStartEnemyPos.z, 0.45f, u);
                     enemy?.SampleChoreoPose("walk", visT * 1.90f, new Vector3(0f, 0f, ez), new Vector3(0f, 0f, pz), wrapLoop: true, sealsRemoved: true, blendSec: 0.08f);
@@ -1188,7 +892,7 @@ namespace Fbt.View
                 {
                     if (afterVisT < contactDur)
                     {
-                        float sU = EaseOutQuad(afterVisT / contactDur);
+                        float sU = ViewRuntimeUtils.EaseOutQuad(afterVisT / contactDur);
                         float pz = Mathf.Lerp(pStart.z, -0.68f, sU);
                         float ez = Mathf.Lerp(eStart.z, 0.20f, sU);
                         // Crisp deflection clash before vanishing into G4!
@@ -1223,7 +927,7 @@ namespace Fbt.View
                             dir.Arena.TriggerImpactRipple(new Vector3(0f, 0f, 0.20f), NanayaViolet, 1.75f);
                         }
 
-                        float slideU = EaseOutQuad(Mathf.Clamp01(vanT / 0.44f));
+                        float slideU = ViewRuntimeUtils.EaseOutQuad(Mathf.Clamp01(vanT / 0.44f));
                         float pz = Mathf.Lerp(-0.68f, -3.10f, slideU);
                         float ez = Mathf.Lerp(0.20f, 0.20f, slideU); // Tohno stays locked in the arena center for G4!
                         float fadeU = Mathf.Clamp01((vanT - 0.18f) / 0.48f);
@@ -1432,41 +1136,6 @@ namespace Fbt.View
                 dir.TriggerFlash(new Color(0.95f, 0.08f, 0.18f, 0.46f), new Color(0.18f, 0f, 0.04f, 0f), 0.20f);
                 FollowCamera.Shake(2.40f, 0.16f);
             }
-        }
-
-        // =========================================================================
-        // CLEAN CALIBRATED VFX HELPERS
-        // =========================================================================
-
-        static float WarpPreResolveTime(float elapsed, float windowStart) =>
-            elapsed <= windowStart ? elapsed : windowStart + (elapsed - windowStart) * BulletTimeScale;
-
-        static float EaseOutQuad(float x)
-        {
-            x = Mathf.Clamp01(x);
-            return 1f - (1f - x) * (1f - x);
-        }
-
-        static void SpawnNanayaCrescent(TohnoQteDirectorView dir, Vector3 worldPos, float yawDeg, float rollDeg, float scale)
-        {
-            dir.SpawnFxWorld(MdxSlashNanaya, 0.34f, worldPos, Quaternion.Euler(0f, yawDeg, rollDeg), scale);
-        }
-
-        static void SpawnTohnoCrescent(TohnoQteDirectorView dir, Vector3 worldPos, float yawDeg, float rollDeg, float scale)
-        {
-            dir.SpawnFxWorld(MdxSlashBlue, 0.34f, worldPos, Quaternion.Euler(0f, yawDeg, rollDeg), scale);
-        }
-
-        static void SpawnNanayaPierceBeam(TohnoQteDirectorView dir, Vector3 localPos, Quaternion rot, float scale)
-        {
-            Vector3 origin = localPos + (rot * Vector3.forward) * (CoarseVioletBeamLead * scale);
-            dir.SpawnFxWorld(MdxCoarseViolet, 0.34f, TohnoQteArenaView.StageOrigin + origin, rot * Quaternion.Euler(0f, 0f, 90f), scale);
-        }
-
-        static void SpawnFlashBar(TohnoQteDirectorView dir, UnitViews owner, Unit unit, Vector3 centerLocal, float yawDeg, float rollDeg, float scale, Color tint)
-        {
-            Quaternion rot = Quaternion.Euler(0f, yawDeg, rollDeg);
-            dir.SpawnFx(owner, unit, MdxDimensionSlash, 0.24f, centerLocal - rot * Vector3.up * (DimensionSlashPivotY * scale), rot, scale, tint);
         }
     }
 }

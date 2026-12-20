@@ -223,7 +223,7 @@ namespace Fbt.View
             }
         }
 
-        public void StepG4Beat(
+        public bool StepG4Beat(
             TohnoQteDirectorView dir,
             UnitViews owner,
             int entryIndex,
@@ -236,28 +236,29 @@ namespace Fbt.View
             bool resolvedWasPerfect,
             float afterVisT,
             Color branchAccent,
-            ref TohnoQteFrameCamera fc,
-            System.Action fireMissImpact)
+            ref TohnoQteFrameCamera fc)
         {
             EnsureClones(dir, owner);
             if (ghostTimer > 0f && rawDt > 0f && !inHitStop)
                 ghostTimer = Mathf.Max(0f, ghostTimer - rawDt);
 
+            bool fireMissImpact = false;
             switch (trial.Phase)
             {
                 case TohnoQtePhase.Beat9:
-                    StepBeat9FlankClones(dir, owner, entryIndex, unit, trial, rawDt, inHitStop, phaseChanged, resolvedWasHit, resolvedWasPerfect, afterVisT, branchAccent, ref fc, fireMissImpact);
+                    StepBeat9FlankClones(dir, owner, entryIndex, unit, trial, rawDt, inHitStop, phaseChanged, resolvedWasHit, resolvedWasPerfect, afterVisT, branchAccent, ref fc, out fireMissImpact);
                     break;
                 case TohnoQtePhase.Beat10:
-                    StepBeat10OrbitAndLaunch(dir, owner, entryIndex, unit, trial, rawDt, inHitStop, resolvedWasHit, resolvedWasPerfect, afterVisT, branchAccent, ref fc, fireMissImpact);
+                    StepBeat10OrbitAndLaunch(dir, owner, entryIndex, unit, trial, rawDt, inHitStop, resolvedWasHit, resolvedWasPerfect, afterVisT, branchAccent, ref fc, out fireMissImpact);
                     break;
                 case TohnoQtePhase.Beat11:
-                    StepBeat11AerialBarrage(dir, owner, entryIndex, unit, trial, rawDt, inHitStop, phaseChanged, resolvedWasHit, resolvedWasPerfect, afterVisT, branchAccent, ref fc, fireMissImpact);
+                    StepBeat11AerialBarrage(dir, owner, entryIndex, unit, trial, rawDt, inHitStop, phaseChanged, resolvedWasHit, resolvedWasPerfect, afterVisT, branchAccent, ref fc, out fireMissImpact);
                     break;
                 case TohnoQtePhase.Beat12:
-                    StepBeat12FinalExecution(dir, owner, entryIndex, unit, trial, rawDt, inHitStop, phaseChanged, resolvedWasHit, resolvedWasPerfect, afterVisT, branchAccent, ref fc, fireMissImpact);
+                    StepBeat12FinalExecution(dir, owner, entryIndex, unit, trial, rawDt, inHitStop, phaseChanged, resolvedWasHit, resolvedWasPerfect, afterVisT, branchAccent, ref fc, out fireMissImpact);
                     break;
             }
+            return fireMissImpact;
         }
 
         // =========================================================================
@@ -267,8 +268,9 @@ namespace Fbt.View
         void StepBeat9FlankClones(
             TohnoQteDirectorView dir, UnitViews owner, int entryIndex, Unit unit, TohnoQteTrial trial,
             float rawDt, bool inHitStop, bool phaseChanged, bool resolvedWasHit, bool resolvedWasPerfect, float afterVisT,
-            Color branchAccent, ref TohnoQteFrameCamera fc, System.Action fireMissImpact)
+            Color branchAccent, ref TohnoQteFrameCamera fc, out bool fireMissImpact)
         {
+            fireMissImpact = false;
             TohnoQteTrial.TryGetBeatSpec(trial.Opponent, trial.Phase, out var beat);
             var enemy = dir.EnemyActor;
             float t = trial.PhaseElapsed;
@@ -315,7 +317,7 @@ namespace Fbt.View
                 {
                     if (afterVisT < contactDur)
                     {
-                        float sU = EaseOutQuad(afterVisT / contactDur);
+                        float sU = ViewRuntimeUtils.EaseOutQuad(afterVisT / contactDur);
                         Vector3 posA = new Vector3(-0.16f, 0f, Mathf.Lerp(CenterZ - 0.78f, CenterZ - 0.18f, sU));
                         Vector3 posB = new Vector3(0.16f, 0f, Mathf.Lerp(CenterZ + 0.78f, CenterZ + 0.18f, sU));
                         cloneA?.SampleChoreoPose("attack", Mathf.Lerp(0.74f, 0.93f, sU), posA, victimPos, blendSec: 0.04f);
@@ -379,7 +381,7 @@ namespace Fbt.View
                     if (!impactDone && afterVisT >= contactDur)
                     {
                         impactDone = true;
-                        fireMissImpact?.Invoke();
+                        fireMissImpact = true;
                     }
                 }
                 fc.VfxTimeScale = inHitStop ? 0.02f : 1.0f;
@@ -404,8 +406,9 @@ namespace Fbt.View
         void StepBeat10OrbitAndLaunch(
             TohnoQteDirectorView dir, UnitViews owner, int entryIndex, Unit unit, TohnoQteTrial trial,
             float rawDt, bool inHitStop, bool resolvedWasHit, bool resolvedWasPerfect, float afterVisT,
-            Color branchAccent, ref TohnoQteFrameCamera fc, System.Action fireMissImpact)
+            Color branchAccent, ref TohnoQteFrameCamera fc, out bool fireMissImpact)
         {
+            fireMissImpact = false;
             TohnoQteTrial.TryGetBeatSpec(trial.Opponent, trial.Phase, out var beat);
             var enemy = dir.EnemyActor;
             float t = trial.PhaseElapsed;
@@ -470,7 +473,7 @@ namespace Fbt.View
                         dir.SpawnFx(owner, unit, MdxBlackBlink, 0.38f, new Vector3(0f, 0.14f, CenterZ + 1.55f), Quaternion.Euler(0f, 180f, 0f), 1.05f);
                         dir.SpawnFx(owner, unit, MdxBlackBlink, 0.38f, new Vector3(0f, 0.14f, CenterZ - 1.55f), FaceRight, 1.05f);
                     }
-                    float backU = EaseOutQuad(Mathf.Clamp01((t - orbitEndT) / Mathf.Max(0.05f, beat.WindowStart - orbitEndT)));
+                    float backU = ViewRuntimeUtils.EaseOutQuad(Mathf.Clamp01((t - orbitEndT) / Mathf.Max(0.05f, beat.WindowStart - orbitEndT)));
                     // Springs cleanly outward from exact orbit exit (z = ±1.55 -> ±2.45, ZERO snap!)
                     Vector3 posA = new Vector3(Mathf.Lerp(0f, 0.18f, backU), 0f, Mathf.Lerp(CenterZ + 1.55f, CenterZ + 2.45f, backU));
                     Vector3 posB = new Vector3(Mathf.Lerp(0f, -0.18f, backU), 0f, Mathf.Lerp(CenterZ - 1.55f, CenterZ - 2.45f, backU));
@@ -523,7 +526,7 @@ namespace Fbt.View
                 {
                     if (afterVisT < contactDur)
                     {
-                        float sU = EaseOutQuad(afterVisT / contactDur);
+                        float sU = ViewRuntimeUtils.EaseOutQuad(afterVisT / contactDur);
                         Vector3 posA = new Vector3(0.32f, Mathf.Lerp(1.42f, 0.82f, sU), Mathf.Lerp(CenterZ + 0.52f, CenterZ + 0.08f, sU));
                         Vector3 posB = new Vector3(-0.32f, Mathf.Lerp(1.42f, 0.82f, sU), Mathf.Lerp(CenterZ - 0.52f, CenterZ - 0.08f, sU));
                         cloneA?.SampleChoreoPose("spell_throw_five", Mathf.Lerp(0.72f, 1.05f, sU), posA, new Vector3(0f, 0f, -6f), blendSec: 0.04f);
@@ -616,7 +619,7 @@ namespace Fbt.View
                     if (!impactDone && afterVisT >= contactDur)
                     {
                         impactDone = true;
-                        fireMissImpact?.Invoke();
+                        fireMissImpact = true;
                     }
                     fc.Position = dir.Stage(new Vector3(4.45f, 2.20f + enemyY * 0.45f, CenterZ));
                     fc.LookTarget = dir.Stage(new Vector3(0f, 1.30f + enemyY * 0.72f, CenterZ));
@@ -635,8 +638,9 @@ namespace Fbt.View
         void StepBeat11AerialBarrage(
             TohnoQteDirectorView dir, UnitViews owner, int entryIndex, Unit unit, TohnoQteTrial trial,
             float rawDt, bool inHitStop, bool phaseChanged, bool resolvedWasHit, bool resolvedWasPerfect,
-            float afterVisT, Color branchAccent, ref TohnoQteFrameCamera fc, System.Action fireMissImpact)
+            float afterVisT, Color branchAccent, ref TohnoQteFrameCamera fc, out bool fireMissImpact)
         {
+            fireMissImpact = false;
             TohnoQteTrial.TryGetBeatSpec(trial.Opponent, trial.Phase, out var beat);
             var enemy = dir.EnemyActor;
             float t = trial.PhaseElapsed;
@@ -701,7 +705,7 @@ namespace Fbt.View
                 {
                     if (afterVisT < contactDur)
                     {
-                        float sU = EaseOutQuad(afterVisT / contactDur);
+                        float sU = ViewRuntimeUtils.EaseOutQuad(afterVisT / contactDur);
                         Vector3 posA = new Vector3(-0.18f, SkyAltitudeY + Mathf.Lerp(0.24f, 0.04f, sU), Mathf.Lerp(CenterZ - 0.82f, CenterZ - 0.16f, sU));
                         Vector3 posB = new Vector3(0.18f, SkyAltitudeY - Mathf.Lerp(0.24f, 0.04f, sU), Mathf.Lerp(CenterZ + 0.82f, CenterZ + 0.16f, sU));
                         cloneA?.SampleChoreoPose("attack", Mathf.Lerp(0.76f, 0.93f, sU), posA, victimSky, blendSec: 0.04f);
@@ -750,7 +754,7 @@ namespace Fbt.View
                     if (!impactDone && afterVisT >= contactDur)
                     {
                         impactDone = true;
-                        fireMissImpact?.Invoke();
+                        fireMissImpact = true;
                     }
                 }
                 fc.VfxTimeScale = inHitStop ? 0.02f : 1.0f;
@@ -775,8 +779,9 @@ namespace Fbt.View
         void StepBeat12FinalExecution(
             TohnoQteDirectorView dir, UnitViews owner, int entryIndex, Unit unit, TohnoQteTrial trial,
             float rawDt, bool inHitStop, bool phaseChanged, bool resolvedWasHit, bool resolvedWasPerfect,
-            float afterVisT, Color branchAccent, ref TohnoQteFrameCamera fc, System.Action fireMissImpact)
+            float afterVisT, Color branchAccent, ref TohnoQteFrameCamera fc, out bool fireMissImpact)
         {
+            fireMissImpact = false;
             TohnoQteTrial.TryGetBeatSpec(trial.Opponent, trial.Phase, out var beat);
             var player = dir.TohnoActor; // Real Nanaya!
             var enemy = dir.EnemyActor;  // Suspended Tohno!
@@ -823,7 +828,7 @@ namespace Fbt.View
                 if (execStep < 1 && afterVisT >= 0.085f)
                 {
                     execStep = 1;
-                    fireMissImpact?.Invoke();
+                    fireMissImpact = true;
                 }
                 fc.Position = dir.Stage(new Vector3(4.35f, yDrop + 1.35f, 0.10f));
                 fc.LookTarget = dir.Stage(new Vector3(0f, yDrop + 1.10f, 0.15f));
@@ -844,7 +849,7 @@ namespace Fbt.View
                 const float bisectT = 0.075f;
                 if (afterVisT < bisectT)
                 {
-                    float u = EaseOutQuad(afterVisT / bisectT);
+                    float u = ViewRuntimeUtils.EaseOutQuad(afterVisT / bisectT);
                     Vector3 pPos = new Vector3(0f, Mathf.Lerp(SkyAltitudeY + 1.08f, SkyAltitudeY - 0.45f, u), Mathf.Lerp(CenterZ - 0.56f, CenterZ - 0.15f, u));
                     player?.SampleChoreoPose("spell_throw_five", Mathf.Lerp(0.80f, 1.25f, u), pPos, new Vector3(0f, SkyAltitudeY - 4f, CenterZ), pitchDeg: 32f, blendSec: 0.04f);
                     enemy?.SampleChoreoPose("stand_hit_2", 0.24f, victimSky, new Vector3(0f, SkyAltitudeY, -4f), pitchDeg: 18f, sealsRemoved: true, blendSec: 0.04f);
@@ -1052,12 +1057,6 @@ namespace Fbt.View
         }
 
         static float WarpPreResolveTime(float elapsed, float windowStart) =>
-            elapsed <= windowStart ? elapsed : windowStart + (elapsed - windowStart) * BulletTimeScale;
-
-        static float EaseOutQuad(float x)
-        {
-            x = Mathf.Clamp01(x);
-            return 1f - (1f - x) * (1f - x);
-        }
+            TohnoQteChoreographyShared.WarpPreResolveTime(elapsed, windowStart);
     }
 }

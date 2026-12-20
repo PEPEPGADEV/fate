@@ -964,12 +964,6 @@ namespace Fbt.Core
             KickHitApplied = false;
         }
 
-        void EmitCue(Simulation sim, Unit caster, int cue, Vector2 pos)
-        {
-            int idx = caster.abilities.IndexOf(this);
-            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: pos, secondaryId: cue);
-        }
-
         internal override void CancelActive(Simulation sim, Unit caster)
         {
             if (IsOwnDash(caster))

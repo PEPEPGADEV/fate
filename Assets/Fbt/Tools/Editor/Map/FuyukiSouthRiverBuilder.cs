@@ -20,42 +20,42 @@ namespace Fbt.Tools
     /// </summary>
     public static partial class FuyukiSouthRiverBuilder
     {
-        public const string ReliefPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/Relief.prefab";
-        public const string RiverPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/River.prefab";
-        public const string ArenaBasePrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/ArenaBase.prefab";
-        public const string CityDressPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/CityDress.prefab";
-        public const string OutskirtsPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/OutskirtsPort.prefab";
-        public const string TreesPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/Trees.prefab";
-        public const string StreetLampsPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/StreetLamps.prefab";
+        public const string ReliefPrefabPath = FuyukiPaths.ReliefPrefab;
+        public const string RiverPrefabPath = FuyukiPaths.RiverPrefab;
+        public const string ArenaBasePrefabPath = FuyukiPaths.ArenaBasePrefab;
+        public const string CityDressPrefabPath = FuyukiPaths.CityDressPrefab;
+        public const string OutskirtsPrefabPath = FuyukiPaths.OutskirtsPortPrefab;
+        public const string TreesPrefabPath = FuyukiPaths.TreesPrefab;
+        public const string StreetLampsPrefabPath = FuyukiPaths.StreetLampsPrefab;
 
-        public const string ArenaMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/ArenaBase_meshes.asset";
-        public const string RiverMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/River_meshes.asset";
-        public const string OutskirtsMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/OutskirtsPort_meshes.asset";
-        public const string SouthRiverMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiSouthRiver_meshes.asset";
+        public const string ArenaMeshesPath = FuyukiPaths.ArenaMeshes;
+        public const string RiverMeshesPath = FuyukiPaths.RiverMeshes;
+        public const string OutskirtsMeshesPath = FuyukiPaths.OutskirtsMeshes;
+        public const string SouthRiverMeshesPath = FuyukiPaths.MeshesDir + "/FuyukiSouthRiver_meshes.asset";
 
-        const string CanalWallMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_103.mat";
-        const string CanalCopeMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_112.mat";
-        const string StoneWallMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_078.mat";
-        const string StoneCopeMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_079.mat";
-        const string DrainCollarMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_116.mat";
-        const string DrainDarkMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_117.mat";
-        const string RailPostMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_109.mat";
-        const string RailBarMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_123.mat";
-        const string HandrailMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_110.mat";
-        const string WaterMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_river_024.mat";
-        const string BuoyRedMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_buoy_red.mat";
-        const string BuoyWhiteMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_buoy_white.mat";
-        const string LanternGlowMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_lantern_glow.mat";
-        const string BridgeDeckMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_092.mat";
-        const string ParkWoodMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_park_wood.mat";
-        const string PeonyBushMatPath = "Assets/Art/Maps/Fuyuki/Materials/tinted_035.mat";
-        const string FernPlantMatPath = "Assets/Art/Maps/Fuyuki/Materials/plants_journey_001_057.mat";
-        const string WildflowerMatPath = "Assets/Art/Maps/Fuyuki/Materials/flowers_01_046.mat";
-        const string BlossomTexPath = "Assets/Art/Maps/Fuyuki/Textures/tex_046.png";
-        const string PlanterBlossomMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_planter_blossom.mat";
-        const string DeprecatedPlanterFoliageMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_planter_foliage.mat";
-        const string SakuraPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Trees/FuyukiTree_tex_370_02.prefab";
-        const string ShrubPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Trees/FuyukiTree_tex_371_01.prefab";
+        const string CanalWallMatPath = FuyukiPaths.StepsMat;
+        const string CanalCopeMatPath = FuyukiPaths.MaterialsDir + "/lit_112.mat";
+        const string StoneWallMatPath = FuyukiPaths.WallMat;
+        const string StoneCopeMatPath = FuyukiPaths.CopingMat;
+        const string DrainCollarMatPath = FuyukiPaths.MaterialsDir + "/lit_116.mat";
+        const string DrainDarkMatPath = FuyukiPaths.MaterialsDir + "/lit_117.mat";
+        const string RailPostMatPath = FuyukiPaths.RailPostMat;
+        const string RailBarMatPath = FuyukiPaths.RailBarMat;
+        const string HandrailMatPath = FuyukiPaths.HandrailMat;
+        const string WaterMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_river_024.mat";
+        const string BuoyRedMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_buoy_red.mat";
+        const string BuoyWhiteMatPath = FuyukiPaths.BuoyWhiteMat;
+        const string LanternGlowMatPath = FuyukiPaths.LanternGlowMat;
+        const string BridgeDeckMatPath = FuyukiPaths.MaterialsDir + "/lit_092.mat";
+        const string ParkWoodMatPath = FuyukiPaths.ParkWoodMat;
+        const string PeonyBushMatPath = FuyukiPaths.MaterialsDir + "/tinted_035.mat";
+        const string FernPlantMatPath = FuyukiPaths.MaterialsDir + "/plants_journey_001_057.mat";
+        const string WildflowerMatPath = FuyukiPaths.MaterialsDir + "/flowers_01_046.mat";
+        const string BlossomTexPath = FuyukiPaths.TexturesDir + "/tex_046.png";
+        const string PlanterBlossomMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_planter_blossom.mat";
+        const string DeprecatedPlanterFoliageMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_planter_foliage.mat";
+        const string SakuraPrefabPath = FuyukiPaths.TreesDir + "/FuyukiTree_tex_370_02.prefab";
+        const string ShrubPrefabPath = FuyukiPaths.TreesDir + "/FuyukiTree_tex_371_01.prefab";
 
         const float BedY = 0.00f;
         const float WaterY = 0.16f;
@@ -322,30 +322,22 @@ namespace Fbt.Tools
                 ("o_jp_zakkyo_34",  new Vector3( 5.05f,  1.28f,  -0.80f)),
             };
 
-            var root = PrefabUtility.LoadPrefabContents(CityDressPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(CityDressPrefabPath, root =>
             {
                 var towers = root.transform.Find("FuyukiTowers");
-                if (towers != null)
+                if (towers == null) return false;
+                foreach (var (nm, off) in moves)
                 {
-                    foreach (var (nm, off) in moves)
-                    {
-                        var t = towers.Find(nm);
-                        if (t != null) t.localPosition = off;
-                    }
-                    PrefabUtility.SaveAsPrefabAsset(root, CityDressPrefabPath);
+                    var t = towers.Find(nm);
+                    if (t != null) t.localPosition = off;
                 }
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+                return true;
+            });
         }
 
         static void UpdateRiversideTrees()
         {
-            var root = PrefabUtility.LoadPrefabContents(TreesPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(TreesPrefabPath, root =>
             {
                 var oldQuay = root.transform.Find("SouthRiverQuayTrees");
                 if (oldQuay != null) UnityEngine.Object.DestroyImmediate(oldQuay.gameObject);
@@ -430,13 +422,7 @@ namespace Fbt.Tools
                         if (inst.TryGetComponent<FuyukiTreeInstance>(out var ft)) ft.Tint = shrubTint;
                     }
                 }
-
-                PrefabUtility.SaveAsPrefabAsset(root, TreesPrefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+            });
         }
     }
 }

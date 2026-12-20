@@ -30,8 +30,9 @@ namespace Fbt.Core
         public float HwandoFollowMaxDistance { get; private set; } = VespaTalents.HwandoWFollowMaxDistance;
         public float HwandoFollowSpeed { get; private set; } = VespaTalents.HwandoWFollowSpeed;
 
-        public int Charges { get; private set; } = 3;
-        public float ChargeRestoreRemaining { get; private set; }
+        public int Charges => charges.Charges;
+        public float ChargeRestoreRemaining => charges.RestoreRemaining;
+        ChargePool charges = new ChargePool(3, 7.5f);
         public int PendingStrikeTargetId { get; private set; } = -1;
         public float PendingStrikeRemaining { get; private set; }
         public int FlurryChargesToSpend { get; private set; }
@@ -63,14 +64,15 @@ namespace Fbt.Core
             var kv = HeroData.Ability(Name);
             var values = Kv1.Block(kv, "AbilityValues");
             int maxCharges = Math.Max(1, (int)Kv1.Float(values, "max_charges", 3f));
+            float restore = Math.Max(0.5f, Kv1.Float(values, "charge_restore_time", 7.5f));
             return new VespaW
             {
                 CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 0f),
                 CastTime = Kv1.Float(values, "custom_cast_time"),
                 Cooldown = Kv1.Float(values, "custom_cooldown"),
                 MaxCharges = maxCharges,
-                Charges = maxCharges,
-                ChargeRestoreTime = Kv1.Float(values, "charge_restore_time", 7.5f),
+                ChargeRestoreTime = restore,
+                charges = new ChargePool(maxCharges, restore),
                 DashDistance = Kv1.Float(values, "dash_distance", 375f),
                 DashDuration = Kv1.Float(values, "dash_duration", 0.3f),
                 DefenseLevel = Math.Max(1, (int)Kv1.Float(values, "defense_level", 1f)),
@@ -90,6 +92,9 @@ namespace Fbt.Core
         public int EffectiveMaxCharges(Unit caster) =>
             MaxCharges + (VespaTalents.HasHigherSpeedMovement(caster) ? VespaTalents.HigherSpeedBonusCharges : 0);
 
+        public float EffectiveChargeRestoreTime(Unit caster) =>
+            Math.Max(0.5f, ChargeRestoreTime) * (caster?.CooldownMultiplier ?? 1f);
+
         public override int BaseCombatLevel => CombatLevel;
         public override bool HasCombatLevel => true;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostWeakCombatLevel(caster, CombatLevel);
@@ -100,14 +105,17 @@ namespace Fbt.Core
         public override bool AimOnHudClick => true;
         internal override bool BlocksActions(Unit caster) => FlurryActive;
         internal override bool BlocksOrder(Unit caster, Order order) => FlurryActive;
-        public override (int current, int max) SlotCounter(Unit caster) => (Charges, EffectiveMaxCharges(caster));
-        public override (float remaining, float total) ChargeCooldown => ChargeRestoreRemaining > 0f ? (ChargeRestoreRemaining, ChargeRestoreTime) : (0f, 0f);
+        public override (int current, int max) SlotCounter(Unit caster) =>
+            charges.SlotCounter(EffectiveMaxCharges(caster));
+        public override (float remaining, float total) ChargeCooldown =>
+            charges.ChargeCooldown(MaxCharges);
 
-        protected internal override bool CanCast(Simulation sim, Unit caster) => Charges > 0 && !FlurryActive;
+        protected internal override bool CanCast(Simulation sim, Unit caster) => charges.Charges > 0 && !FlurryActive;
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             int max = EffectiveMaxCharges(caster);
+            float restoreTotal = EffectiveChargeRestoreTime(caster);
             bool hwando = VespaTalents.HasHwando(caster);
             if (hwando)
             {
@@ -117,20 +125,20 @@ namespace Fbt.Core
             if (sim.Wtf)
             {
                 FlurryChargesToSpend = hwando ? max : 0;
-                Charges = max;
-                ChargeRestoreRemaining = 0f;
+                charges.SpendCharge(max, restoreTotal, wtf: true);
             }
             else if (hwando)
             {
-                FlurryChargesToSpend = Math.Max(1, Charges);
-                if (Charges >= max) ChargeRestoreRemaining = ChargeRestoreTime;
-                Charges = 0;
+                FlurryChargesToSpend = Math.Max(1, charges.Charges);
+                charges.LastRestoreTotal = restoreTotal;
+                if (charges.Charges >= max || charges.RestoreRemaining <= 1e-4f)
+                    charges.RestoreRemaining = restoreTotal;
+                charges.Charges = 0;
             }
             else
             {
                 FlurryChargesToSpend = 0;
-                if (Charges >= max) ChargeRestoreRemaining = ChargeRestoreTime;
-                Charges = Math.Max(0, Charges - 1);
+                charges.SpendCharge(max, restoreTotal, wtf: false);
             }
 
             VespaE.ResetCooldown(caster);
@@ -377,58 +385,18 @@ namespace Fbt.Core
             LastPokeHitTargetId = victim.Id;
         }
 
-        public float RefillCharges(Unit caster = null)
-        {
-            int max = EffectiveMaxCharges(caster);
-            int missing = Math.Max(0, max - Charges);
-            float restored = missing > 0
-                ? (ChargeRestoreRemaining > 0f ? ChargeRestoreRemaining : ChargeRestoreTime)
-                  + Math.Max(0, missing - 1) * ChargeRestoreTime
-                : 0f;
-            Charges = max;
-            ChargeRestoreRemaining = 0f;
-            return restored;
-        }
+        public float RefillCharges(Unit caster = null) =>
+            charges.Refill(EffectiveMaxCharges(caster), MaxCharges, EffectiveChargeRestoreTime(caster));
 
         internal void SyncMaxCharges(Unit caster, bool grantBonusCharge)
         {
-            int max = EffectiveMaxCharges(caster);
-            if (grantBonusCharge)
-                Charges = Math.Min(max, Charges + VespaTalents.HigherSpeedBonusCharges);
-            else if (Charges > max)
-                Charges = max;
-
-            if (Charges >= max)
-                ChargeRestoreRemaining = 0f;
-            else if (ChargeRestoreRemaining <= 0f)
-                ChargeRestoreRemaining = ChargeRestoreTime;
+            float unusedCd = 0f;
+            charges.SyncTalents(EffectiveMaxCharges(caster), MaxCharges, EffectiveChargeRestoreTime(caster), ref unusedCd,
+                grantBonusCharge ? VespaTalents.HigherSpeedBonusCharges : 0);
         }
 
-        void StepCharges(Simulation sim, Unit caster, float cdDt)
-        {
-            int max = EffectiveMaxCharges(caster);
-            if (sim.Wtf)
-            {
-                Charges = max;
-                ChargeRestoreRemaining = 0f;
-                return;
-            }
-            if (Charges >= max)
-            {
-                Charges = max;
-                ChargeRestoreRemaining = 0f;
-                return;
-            }
-            if (ChargeRestoreRemaining <= 0f)
-                ChargeRestoreRemaining = ChargeRestoreTime;
-            ChargeRestoreRemaining -= cdDt;
-            while (Charges < max && ChargeRestoreRemaining <= 1e-4f)
-            {
-                Charges++;
-                if (Charges < max) ChargeRestoreRemaining += ChargeRestoreTime;
-                else ChargeRestoreRemaining = 0f;
-            }
-        }
+        void StepCharges(Simulation sim, Unit caster, float cdDt) =>
+            charges.Step(EffectiveMaxCharges(caster), MaxCharges, EffectiveChargeRestoreTime(caster), cdDt, sim.Wtf);
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
         {
@@ -462,7 +430,7 @@ namespace Fbt.Core
         }
 
         internal override bool HasSnapshotState =>
-            Charges != MaxCharges || ChargeRestoreRemaining > 0f
+            charges.HasNonDefaultState(MaxCharges)
             || PendingStrikeTargetId >= 0 || PendingStrikeRemaining > 0f
             || FlurryChargesToSpend > 0 || FlurryTargetId >= 0 || FlurryRemainingHits > 0
             || FlurryTotalHits > 0 || FlurryTimer > 0f || flurryReducedF
@@ -471,8 +439,7 @@ namespace Fbt.Core
 
         internal override void WriteState(BinaryWriter w)
         {
-            w.Write(Charges);
-            w.Write(ChargeRestoreRemaining);
+            charges.WriteState(w);
             w.Write(PendingStrikeTargetId);
             w.Write(PendingStrikeRemaining);
             w.Write(FlurryChargesToSpend);
@@ -491,45 +458,59 @@ namespace Fbt.Core
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
         {
-            Charges = r.ReadInt32();
-            ChargeRestoreRemaining = r.ReadSingle();
-            PendingStrikeTargetId = r.ReadInt32();
-            PendingStrikeRemaining = r.ReadSingle();
-            FlurryChargesToSpend = r.ReadInt32();
-            FlurryTargetId = r.ReadInt32();
-            FlurryRemainingHits = r.ReadInt32();
-            FlurryTotalHits = r.ReadInt32();
-            FlurryTimer = r.ReadSingle();
-            flurryReducedF = r.ReadBoolean();
-            LastPokeStartTick = r.ReadInt64();
-            LastPokeHitTick = r.ReadInt64();
-            LastPokeHitTargetId = r.ReadInt32();
-            LastSlashTick = r.ReadInt64();
-            LastSlashTargetId = r.ReadInt32();
-            LastSlashIndex = r.ReadInt32();
             int max = EffectiveMaxCharges(caster);
-            if (Charges < 0 || Charges > max
-                || !(ChargeRestoreRemaining >= 0f && ChargeRestoreRemaining <= 60f)
-                || PendingStrikeTargetId < -1 || (PendingStrikeTargetId >= 0 && sim.GetUnit(PendingStrikeTargetId) == null)
-                || !(PendingStrikeRemaining >= 0f && PendingStrikeRemaining <= 10f)
-                || FlurryChargesToSpend < 0 || FlurryChargesToSpend > max + 4
-                || FlurryTargetId < -1 || (FlurryTargetId >= 0 && sim.GetUnit(FlurryTargetId) == null)
-                || FlurryRemainingHits < 0 || FlurryRemainingHits > max + 4
-                || FlurryTotalHits < 0 || FlurryTotalHits > max + 4
-                || !(FlurryTimer >= 0f && FlurryTimer <= 10f)
-                || LastPokeStartTick < -1 || LastPokeStartTick > sim.Tick
-                || LastPokeHitTick < -1 || LastPokeHitTick > sim.Tick
-                || LastPokeHitTargetId < -1 || (LastPokeHitTargetId >= 0 && sim.GetUnit(LastPokeHitTargetId) == null)
-                || LastSlashTick < -1 || LastSlashTick > sim.Tick
-                || LastSlashTargetId < -1 || (LastSlashTargetId >= 0 && sim.GetUnit(LastSlashTargetId) == null)
-                || LastSlashIndex < -1 || LastSlashIndex > max + 4)
+            var nextCharges = charges;
+            nextCharges.ReadState(r, max, nameof(VespaW));
+            int pendingTarget = r.ReadInt32();
+            float pendingRem = r.ReadSingle();
+            int flurrySpend = r.ReadInt32();
+            int flurryTarget = r.ReadInt32();
+            int flurryRem = r.ReadInt32();
+            int flurryTotal = r.ReadInt32();
+            float flurryTimer = r.ReadSingle();
+            bool reducedF = r.ReadBoolean();
+            long pokeStart = r.ReadInt64();
+            long pokeHit = r.ReadInt64();
+            int pokeHitTarget = r.ReadInt32();
+            long slashTick = r.ReadInt64();
+            int slashTarget = r.ReadInt32();
+            int slashIdx = r.ReadInt32();
+            if (nextCharges.RestoreRemaining > 60f
+                || pendingTarget < -1 || (pendingTarget >= 0 && sim.GetUnit(pendingTarget) == null)
+                || !(pendingRem >= 0f && pendingRem <= 10f)
+                || flurrySpend < 0 || flurrySpend > max + 4
+                || flurryTarget < -1 || (flurryTarget >= 0 && sim.GetUnit(flurryTarget) == null)
+                || flurryRem < 0 || flurryRem > max + 4
+                || flurryTotal < 0 || flurryTotal > max + 4
+                || !(flurryTimer >= 0f && flurryTimer <= 10f)
+                || pokeStart < -1 || pokeStart > sim.Tick
+                || pokeHit < -1 || pokeHit > sim.Tick
+                || pokeHitTarget < -1 || (pokeHitTarget >= 0 && sim.GetUnit(pokeHitTarget) == null)
+                || slashTick < -1 || slashTick > sim.Tick
+                || slashTarget < -1 || (slashTarget >= 0 && sim.GetUnit(slashTarget) == null)
+                || slashIdx < -1 || slashIdx > max + 4)
                 throw new InvalidDataException("Bad VespaW state.");
+            nextCharges.LastRestoreTotal = EffectiveChargeRestoreTime(caster);
+            charges = nextCharges;
+            PendingStrikeTargetId = pendingTarget;
+            PendingStrikeRemaining = pendingRem;
+            FlurryChargesToSpend = flurrySpend;
+            FlurryTargetId = flurryTarget;
+            FlurryRemainingHits = flurryRem;
+            FlurryTotalHits = flurryTotal;
+            FlurryTimer = flurryTimer;
+            flurryReducedF = reducedF;
+            LastPokeStartTick = pokeStart;
+            LastPokeHitTick = pokeHit;
+            LastPokeHitTargetId = pokeHitTarget;
+            LastSlashTick = slashTick;
+            LastSlashTargetId = slashTarget;
+            LastSlashIndex = slashIdx;
         }
 
         internal override void ResetSnapshotState()
         {
-            Charges = MaxCharges;
-            ChargeRestoreRemaining = 0f;
+            charges.Reset(MaxCharges);
             PendingStrikeTargetId = -1;
             PendingStrikeRemaining = 0f;
             ClearFlurryState();

@@ -225,39 +225,22 @@ namespace Fbt.Core
 
         int TryGiveItemToUnit(Unit hero, ItemId id, ushort charges)
         {
-            if (ItemCatalog.IsStackable(id))
+            int slot = FindItemPlacementSlot(hero, id, charges, projected: false, preferMain: true, allowStash: true, out bool merge);
+            if (slot < 0) return -1;
+            if (merge)
             {
-                for (int s = 0; s < ItemCatalog.MainSlotCount; s++)
-                {
-                    if (hero.inventory[s].Id == id)
-                    {
-                        hero.inventory[s].Charges = (ushort)Math.Min(ushort.MaxValue, hero.inventory[s].Charges + charges);
-                        return s;
-                    }
-                }
-                for (int s = ItemCatalog.MainSlotCount; s < ItemCatalog.TotalSlotCount; s++)
-                {
-                    if (hero.inventory[s].Id == id)
-                    {
-                        hero.inventory[s].Charges = (ushort)Math.Min(ushort.MaxValue, hero.inventory[s].Charges + charges);
-                        return s;
-                    }
-                }
+                hero.inventory[slot].Charges = (ushort)(hero.inventory[slot].Charges + charges);
             }
-            for (int s = 0; s < ItemCatalog.TotalSlotCount; s++)
+            else
             {
-                if (hero.inventory[s].IsEmpty)
+                hero.inventory[slot] = new ItemSlot
                 {
-                    hero.inventory[s] = new ItemSlot
-                    {
-                        Id = id,
-                        Charges = charges,
-                        CooldownRemaining = SharedCooldownRemaining(hero, id),
-                    };
-                    return s;
-                }
+                    Id = id,
+                    Charges = charges,
+                    CooldownRemaining = SharedCooldownRemaining(hero, id),
+                };
             }
-            return -1;
+            return slot;
         }
 
         void BeginDuelEventSelection()
@@ -538,15 +521,7 @@ namespace Fbt.Core
             ConsumeItemCharge(ally, slot, ItemId.DuelTagIn, DuelState.TagInTeamCooldown);
 
             // Put 15 s cooldown on all OTHER allied heroes' Tag-In copies (enemies unaffected).
-            if (!Wtf)
-            {
-                for (int i = 0; i < units.Count; i++)
-                {
-                    var u = units[i];
-                    if (u.Kind != UnitKind.Hero || u.Team != ally.Team || u.Id == ally.Id) continue;
-                    StartItemCooldown(u, -1, ItemId.DuelTagIn, DuelState.TagInTeamCooldown);
-                }
-            }
+            StartTeamItemCooldown(ally, ItemId.DuelTagIn, DuelState.TagInTeamCooldown);
 
             // Teleport immediately beside our Duelist inside ZoneDuel, facing the enemy Duelist.
             var enemy = GetUnit(Rounds.Duel.DuelistOf(1 - ally.Team));

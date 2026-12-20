@@ -256,7 +256,7 @@ namespace Fbt.Core
                     blockedDamage: estSingle, attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
                 if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
                 {
-                    caster.Position = SettleLeapLanding(sim, caster.Position, prevPos);
+                    caster.Position = TohnoShikiD.SettleLanding(sim, caster.Position, prevPos);
                     ResetState();
                     return;
                 }
@@ -290,7 +290,7 @@ namespace Fbt.Core
 
             if (u >= 1f - 1e-5f || hitWall)
             {
-                caster.Position = SettleLeapLanding(sim, caster.Position, prevPos);
+                caster.Position = TohnoShikiD.SettleLanding(sim, caster.Position, prevPos);
                 if (MissRecoveryLock > 0f)
                 {
                     Phase = TohnoRPhase.MissRecovery;
@@ -361,7 +361,7 @@ namespace Fbt.Core
             // Combos and higher-LVL dashes defeat our leap cleanly without cancelling the enemy dash.
             if (enemyIsCombo || defLvl > atkLvl)
             {
-                caster.Position = SettleLeapLanding(sim, caster.Position, prevPos);
+                caster.Position = TohnoShikiD.SettleLanding(sim, caster.Position, prevPos);
                 sim.EmitEvent(caster.Id, defLvl == atkLvl ? SimEventKind.AttackClash : SimEventKind.DefensePierced);
                 ResetState();
                 return true;
@@ -372,7 +372,7 @@ namespace Fbt.Core
             {
                 if (defLvl >= atkLvl)
                 {
-                    caster.Position = SettleLeapLanding(sim, caster.Position, prevPos);
+                    caster.Position = TohnoShikiD.SettleLanding(sim, caster.Position, prevPos);
                     sim.EmitEvent(clashEnemy.Id, SimEventKind.DefenseParried);
                     using (sim.BeginAbilityDamageScope(clashEnemy, enemyDash.AbilityIndex))
                         dashAb.OnDefenseParried(sim, clashEnemy, dir);
@@ -385,7 +385,7 @@ namespace Fbt.Core
             // Equal-LVL clash: end our leap cleanly; only cancel enemy dash if it is not unstoppable.
             if (defLvl == atkLvl)
             {
-                caster.Position = SettleLeapLanding(sim, caster.Position, prevPos);
+                caster.Position = TohnoShikiD.SettleLanding(sim, caster.Position, prevPos);
                 sim.EmitEvent(caster.Id, SimEventKind.AttackClash);
                 if (!enemyUnstoppable && clashEnemy.Dash == enemyDash)
                 {
@@ -513,15 +513,6 @@ namespace Fbt.Core
             return sim.ClampBlink(casterPos, desiredLand);
         }
 
-        Vector2 SettleLeapLanding(Simulation sim, Vector2 pos, Vector2 fallback)
-        {
-            if (sim.Nav != null && sim.Nav.IsLoaded)
-                return sim.Nav.IsWalkablePoint(pos.X, pos.Y)
-                    ? pos
-                    : sim.Nav.SettleDashPosition(pos, fallback);
-            return sim.SettleOnNav(pos);
-        }
-
         static float SegmentProgress(Vector2 point, Vector2 from, Vector2 delta, float lenSq) =>
             lenSq <= 1e-6f ? 0f : Math.Clamp(Vector2.Dot(point - from, delta) / lenSq, 0f, 1f);
 
@@ -561,13 +552,6 @@ namespace Fbt.Core
         internal override void CancelActive(Simulation sim, Unit caster) => CancelLeapAndReset(sim, caster);
 
         internal override void OnRoundReset(Simulation sim, Unit caster) => ResetState();
-
-        void EmitCue(Simulation sim, Unit caster, int cueId, Vector2 pos)
-        {
-            int selfIdx = caster.abilities.IndexOf(this);
-            if (selfIdx >= 0)
-                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: pos, secondaryId: cueId);
-        }
 
         internal override bool HasSnapshotState => Phase != TohnoRPhase.None;
 

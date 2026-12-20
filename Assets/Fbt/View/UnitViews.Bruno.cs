@@ -21,8 +21,6 @@ namespace Fbt.View
         static readonly Color BrunoSecondaryRing = new Color(0.24f, 0.56f, 0.96f, 0.48f);
         static readonly Color BrunoAttackHintRing = new Color(0.98f, 0.82f, 0.30f, 0.72f);
         static readonly Color BrunoAttackCooldownRing = new Color(0.45f, 0.52f, 0.65f, 0.32f);
-        static readonly Color BrunoWallPreviewCol = new Color(1.00f, 0.84f, 0.32f, 0.90f);
-        static readonly Color BrunoGroundPreviewCol = new Color(0.32f, 0.72f, 1.00f, 0.85f);
         static readonly Color BrunoUnlinkedCrossOuter = new Color(0.98f, 0.22f, 0.24f, 0.96f);
         static readonly Color BrunoUnlinkedCrossInner = new Color(1.00f, 0.52f, 0.46f, 0.96f);
 
@@ -48,6 +46,10 @@ namespace Fbt.View
             DestroyRuntimeObj(ref brunoIndicatorLineMat);
             DisposeSharedBrunoBarrierAssets();
             DisposeSharedBrunoGangPool();
+            BrunoZipperVfx.DisposeSharedAssets();
+            BrunoBodyZipperVfx.DisposeSharedAssets();
+            BrunoZipperArmVfx.DisposeSharedAssets();
+            BrunoKatakanaVfx.DisposeSharedAssets();
             s_brunoCircleCache.Clear();
             s_activeOverlayFrame = null;
         }
@@ -80,14 +82,12 @@ namespace Fbt.View
             public LineRenderer SelectedBeacon;
             public readonly LineRenderer[] SecondaryRings = new LineRenderer[BrunoD.MaxPortalsCap];
             public LineRenderer TravelArc;
-            public LineRenderer SurfacePreviewLine;
             public readonly LineRenderer[] AttackHintRings = new LineRenderer[BrunoD.MaxPortalsCap];
             public LineRenderer AimStrikeRing;
             public LineRenderer AimReachRing;
-            // Team-only red 'X' crosses above out-of-link-range (>2000 u) portals (plus placement preview cross).
+            // Team-only red 'X' crosses above out-of-link-range (>2000 u) portals.
             public readonly LineRenderer[] UnlinkedCrossA = new LineRenderer[BrunoD.MaxPortalsCap];
             public readonly LineRenderer[] UnlinkedCrossB = new LineRenderer[BrunoD.MaxPortalsCap];
-            public LineRenderer PreviewCrossA, PreviewCrossB;
             readonly List<LineRenderer> activeOverlayLines = new List<LineRenderer>(32);
             readonly HashSet<LineRenderer> activeOverlayLineSet = new HashSet<LineRenderer>();
             readonly HashSet<LineRenderer> frameOverlayLineSet = new HashSet<LineRenderer>();
@@ -130,11 +130,8 @@ namespace Fbt.View
                 SelectedInnerRing = CreateBrunoLine(OverlayRoot.transform, "SelectedInnerRing", 0.055f, loop: true);
                 SelectedBeacon = CreateBrunoLine(OverlayRoot.transform, "SelectedBeacon", 0.075f, loop: false);
                 TravelArc = CreateBrunoLine(OverlayRoot.transform, "TravelArc", 0.070f, loop: false);
-                SurfacePreviewLine = CreateBrunoLine(OverlayRoot.transform, "SurfacePreview", 0.080f, loop: false);
                 AimStrikeRing = CreateBrunoLine(OverlayRoot.transform, "AimStrikeRing", 0.085f, loop: true);
                 AimReachRing = CreateBrunoLine(OverlayRoot.transform, "AimReachRing", 0.045f, loop: true);
-                PreviewCrossA = CreateBrunoLine(OverlayRoot.transform, "PreviewCrossA", 0.105f, loop: false);
-                PreviewCrossB = CreateBrunoLine(OverlayRoot.transform, "PreviewCrossB", 0.105f, loop: false);
                 for (int i = 0; i < BrunoD.MaxPortalsCap; i++)
                 {
                     SecondaryRings[i] = CreateBrunoLine(OverlayRoot.transform, $"SecondaryExitRing{i}", 0.055f, loop: true);
@@ -267,8 +264,7 @@ namespace Fbt.View
                 activeOverlayLines.Clear();
                 activeOverlayLineSet.Clear();
                 frameOverlayLineSet.Clear();
-                SelectedRing = SelectedInnerRing = SelectedBeacon = TravelArc = SurfacePreviewLine = AimStrikeRing = AimReachRing = null;
-                PreviewCrossA = PreviewCrossB = null;
+                SelectedRing = SelectedInnerRing = SelectedBeacon = TravelArc = AimStrikeRing = AimReachRing = null;
                 System.Array.Clear(SecondaryRings, 0, SecondaryRings.Length);
                 System.Array.Clear(AttackHintRings, 0, AttackHintRings.Length);
                 System.Array.Clear(UnlinkedCrossA, 0, UnlinkedCrossA.Length);
@@ -1121,16 +1117,13 @@ namespace Fbt.View
                 && ownHeroUnit && !hiddenInside && !exitWindupActive
                 && (d.PortalCount > 0 || (w != null && w.CanInitiateRide(unit)))
                 && playerInput != null && playerInput.IsAttackArmed;
-            bool showSurfacePreview = ownHeroUnit
-                && (!hiddenInside || d.CanPlacePortalWhileHidden(unit))
-                && !exitWindupActive && playerInput != null && playerInput.HasSurfacePreview;
             bool showHiddenPlaceForming = BrunoLoadoutView.IsHiddenPlacementVisible(this, d, sameTeam);
             bool showAirborneLock = ownHeroUnit && !hiddenInside && !exitWindupActive && bv.HasBrunoTAirborneOverlay(drawnWorld, unit);
             bool showMineOverlay = ownHeroUnit && BrunoTalents.HasZipperMine(unit) && d.PortalCount > 0;
             bool allyHiddenOverlay = !ownHeroUnit && bv.HasLocalAllyHiddenInPortal(drawnWorld, unit, viewer);
             bool allyPortalHintOverlay = !ownHeroUnit && sameTeam && bv.HasLocalAllyPortalHints(this, unit, d, viewer);
 
-            if (!anyUnlinkedPortal && !hiddenInside && !exitWindupActive && !showPortalReach && !attackArmed && !showSurfacePreview && !showHiddenPlaceForming && !showAirborneLock && !showMineOverlay && !allyHiddenOverlay && !allyPortalHintOverlay)
+            if (!anyUnlinkedPortal && !hiddenInside && !exitWindupActive && !showPortalReach && !attackArmed && !showHiddenPlaceForming && !showAirborneLock && !showMineOverlay && !allyHiddenOverlay && !allyPortalHintOverlay)
             {
                 bv.HideAllOverlays();
                 return;
@@ -1260,40 +1253,6 @@ namespace Fbt.View
             }
 
             bv.SyncBrunoTalentOverlays(this, drawnWorld, unit, d, ownHeroUnit, sameTeam, hiddenInside, viewer);
-
-            if (showSurfacePreview)
-            {
-                Vector3 pc = playerInput.SurfacePreviewWorld;
-                Vector3 pn = playerInput.SurfacePreviewNormal;
-                bool isWall = playerInput.SurfacePreviewIsWall;
-                bool previewTooFar = d.WouldExceedLinkRange(playerInput.SurfacePreviewEntrySim, unit);
-                Vector3 axis;
-                if (isWall)
-                {
-                    axis = Vector3.up;
-                }
-                else if (hiddenInside && d.TryGetRangeOrigin(drawnWorld, unit, out var hiddenOrigin))
-                {
-                    var aimDir = Simulation.SafeDirection(hiddenOrigin, playerInput.SurfacePreviewEntrySim, unit.Facing, out _);
-                    axis = new Vector3(aimDir.X, 0f, aimDir.Y);
-                }
-                else
-                {
-                    axis = new Vector3(unit.Facing.X, 0f, unit.Facing.Y);
-                }
-                if (axis.sqrMagnitude < 1e-4f) axis = Vector3.forward;
-                else axis.Normalize();
-                float halfLen = isWall ? 1.05f : 1.12f;
-                Vector3 offset = isWall ? pn * 0.06f : Vector3.up * 0.08f;
-                SetLineActive(bv.SurfacePreviewLine, true);
-                var col = previewTooFar ? BrunoUnlinkedCrossOuter : (isWall ? BrunoWallPreviewCol : BrunoGroundPreviewCol);
-                SetLineColor(bv.SurfacePreviewLine, col, col);
-                if (bv.SurfacePreviewLine.positionCount != 2) bv.SurfacePreviewLine.positionCount = 2;
-                bv.SurfacePreviewLine.SetPosition(0, pc - axis * halfLen + offset);
-                bv.SurfacePreviewLine.SetPosition(1, pc + axis * halfLen + offset);
-                if (previewTooFar)
-                    DrawBrunoUnlinkedCross(bv.PreviewCrossA, bv.PreviewCrossB, pc, isWall, pn, bv.OverlayPhase);
-            }
             }
             finally
             {

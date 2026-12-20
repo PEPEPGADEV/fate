@@ -7,42 +7,6 @@ namespace Fbt.Tools
 {
     public static partial class FuyukiSWParkBuilder
     {
-        internal struct LampTemplates
-        {
-            public MeshStamp Pole;
-            public MeshStamp Plinth;
-            public MeshStamp Globe;
-        }
-
-        internal static LampTemplates LoadNorthCanalLampTemplates()
-        {
-            var riverLib = FuyukiDistrictUtils.LoadAssetMeshLookup(RiverMeshesPath);
-            if (!riverLib.TryGetValue("River_m372", out var railMesh) || railMesh == null)
-            {
-                Debug.LogError("FuyukiSWParkBuilder: missing River_m372 in River_meshes.asset.");
-                return default;
-            }
-            var pivot = new Vector3(8.970f, 1.370f, 70.392f);
-            var pole = MeshStamp.ExtractSubmeshRegion(railMesh, 0, pivot, (a, b, c) =>
-            {
-                Vector3 mn = Vector3.Min(a, Vector3.Min(b, c)), mx = Vector3.Max(a, Vector3.Max(b, c));
-                return mn.x >= 8.80f && mx.x <= 9.14f && mn.z >= 70.23f && mx.z <= 70.56f && mn.y >= 1.705f && (mx.z - mn.z) < 0.35f;
-            });
-            var plinth = MeshStamp.ExtractSubmeshRegion(railMesh, 1, pivot, (a, b, c) =>
-            {
-                Vector3 mid = (a + b + c) * (1f / 3f);
-                return mid.x >= 8.70f && mid.x <= 9.20f && mid.z >= 70.15f && mid.z <= 70.65f;
-            });
-            var globe = MeshStamp.ExtractSubmeshRegion(railMesh, 2, pivot, (a, b, c) =>
-            {
-                Vector3 mid = (a + b + c) * (1f / 3f);
-                return mid.x >= 8.80f && mid.x <= 9.15f && mid.z >= 70.20f && mid.z <= 70.58f;
-            });
-            if (!pole.IsValid || !plinth.IsValid || !globe.IsValid)
-                Debug.LogError($"FuyukiSWParkBuilder: River_m372 lamp template incomplete (pole={pole.IsValid}, plinth={plinth.IsValid}, globe={globe.IsValid}).");
-            return new LampTemplates { Pole = pole, Plinth = plinth, Globe = globe };
-        }
-
         sealed class RoadMeshBuf
         {
             public readonly string Name;

@@ -443,13 +443,6 @@ namespace Fbt.Core
             StrikeDir = faceTarget;
         }
 
-        void EmitCue(Simulation sim, Unit caster, int cueId, Vector2 pos)
-        {
-            int selfIdx = caster.abilities.IndexOf(this);
-            if (selfIdx >= 0)
-                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: pos, secondaryId: cueId);
-        }
-
         void ResetActiveState()
         {
             Phase = NanayaQ2Phase.None;

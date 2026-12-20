@@ -19,33 +19,33 @@ namespace Fbt.Tools
     /// </summary>
     public static partial class FuyukiRyuudouBuilder
     {
-        public const string ReliefPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/Relief.prefab";
-        public const string ArenaBasePrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/ArenaBase.prefab";
-        public const string TreesPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/Trees.prefab";
-        public const string StreetLampsPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/StreetLamps.prefab";
-        public const string OutskirtsPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/OutskirtsPort.prefab";
-        public const string ReliefMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/Relief_meshes.asset";
-        public const string ArenaMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/ArenaBase_meshes.asset";
-        public const string OutskirtsMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/OutskirtsPort_meshes.asset";
-        public const string SouthRiverMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiSouthRiver_meshes.asset";
-        public const string SWParkMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiSWPark_meshes.asset";
-        public const string NWMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiNWTerraces_meshes.asset";
-        public const string RyuudouMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiRyuudou_meshes.asset";
-        const string ChurchMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiChurchRedesign_meshes.asset";
+        public const string ReliefPrefabPath = FuyukiPaths.ReliefPrefab;
+        public const string ArenaBasePrefabPath = FuyukiPaths.ArenaBasePrefab;
+        public const string TreesPrefabPath = FuyukiPaths.TreesPrefab;
+        public const string StreetLampsPrefabPath = FuyukiPaths.StreetLampsPrefab;
+        public const string OutskirtsPrefabPath = FuyukiPaths.OutskirtsPortPrefab;
+        public const string ReliefMeshesPath = FuyukiPaths.ReliefMeshes;
+        public const string ArenaMeshesPath = FuyukiPaths.ArenaMeshes;
+        public const string OutskirtsMeshesPath = FuyukiPaths.OutskirtsMeshes;
+        public const string SouthRiverMeshesPath = FuyukiPaths.MeshesDir + "/FuyukiSouthRiver_meshes.asset";
+        public const string SWParkMeshesPath = FuyukiPaths.MeshesDir + "/FuyukiSWPark_meshes.asset";
+        public const string NWMeshesPath = FuyukiPaths.MeshesDir + "/FuyukiNWTerraces_meshes.asset";
+        public const string RyuudouMeshesPath = FuyukiPaths.MeshesDir + "/FuyukiRyuudou_meshes.asset";
+        const string ChurchMeshesPath = FuyukiPaths.MeshesDir + "/FuyukiChurchRedesign_meshes.asset";
 
-        const string WallMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_078.mat";
-        const string CopingMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_079.mat";
-        const string GraniteStepMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_077.mat";
-        const string PlasterMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_080.mat";
-        const string WoodMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_park_wood.mat";
-        const string RoofTileMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_686.mat";
-        const string DarkGraniteMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_tomb_granite.mat";
-        const string IronMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_wrought_iron.mat";
-        const string WaterMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_water_625.mat";
-        const string LanternGlowMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_lantern_glow.mat";
-        const string PlanterSoilMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_grave_turf.mat";
-        const string PlanterBlossomMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_planter_blossom.mat";
-        const string SakuraPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Trees/FuyukiTree_tex_370_02.prefab";
+        const string WallMatPath = FuyukiPaths.WallMat;
+        const string CopingMatPath = FuyukiPaths.CopingMat;
+        const string GraniteStepMatPath = FuyukiPaths.MaterialsDir + "/lit_077.mat";
+        const string PlasterMatPath = FuyukiPaths.MaterialsDir + "/lit_080.mat";
+        const string WoodMatPath = FuyukiPaths.ParkWoodMat;
+        const string RoofTileMatPath = FuyukiPaths.MaterialsDir + "/lit_686.mat";
+        const string DarkGraniteMatPath = FuyukiPaths.TombGraniteMat;
+        const string IronMatPath = FuyukiPaths.IronMat;
+        const string WaterMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_water_625.mat";
+        const string LanternGlowMatPath = FuyukiPaths.LanternGlowMat;
+        const string PlanterSoilMatPath = FuyukiPaths.GraveTurfMat;
+        const string PlanterBlossomMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_planter_blossom.mat";
+        const string SakuraPrefabPath = FuyukiPaths.TreesDir + "/FuyukiTree_tex_370_02.prefab";
 
         const float TempleY = 7.68f, BastionY = 5.12f, ParkY = 2.56f;
 

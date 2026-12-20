@@ -28,35 +28,16 @@ namespace Fbt.View
             }
             if (storyDrawActive || (views != null && views.ActiveFirstPersonCamera.Active))
             {
-                hud.ClearRangeCircle();
-                hud.ClearInnerRangeCircle();
-                hud.ClearCursorRing();
-                hud.ClearAimCone();
-                hud.ClearVectorFanPreview();
-                hud.ClearPlacementLinkCircles();
-                hud.ClearHoverRing();
-                hud.ClearDashRoute();
-                hud.ClearElevatedRoute();
-                hud.ClearBuildingHighlights();
+                hud.ClearAimOverlays();
                 ClearGrapplePreview();
-                ClearSurfacePreview();
                 if (views != null) views.ClearHoveredUnit();
                 if (storyDrawActive) GameCursor.Apply(CursorState.Default);
                 return;
             }
             if (world == null || commandHero == null || caster == null || !commandHero.IsAlive || hud.LobbyBlocking)
             {
-                hud.ClearRangeCircle();
-                hud.ClearInnerRangeCircle();
-                hud.ClearCursorRing();
-                hud.ClearAimCone();
-                hud.ClearVectorFanPreview();
-                hud.ClearPlacementLinkCircles();
-                hud.ClearHoverRing();
-                hud.ClearElevatedRoute();
-                hud.ClearBuildingHighlights();
+                hud.ClearAimOverlays();
                 ClearGrapplePreview();
-                ClearSurfacePreview();
                 if (views != null) views.ClearHoveredUnit();
                 GameCursor.Apply(CursorState.Default);
                 return;
@@ -297,12 +278,7 @@ namespace Fbt.View
             }
             else if (IsAttackArmed && settings.RangeOnAim)
             {
-                if (caster.Kind == UnitKind.Hero && CombatBoostModifier.Of(caster) is CombatBoostModifier boost && boost.BlinkReady)
-                {
-                    hud.ShowRangeCircle(casterPos, boost.TeleportRange, new Color(1f, 0.72f, 0.25f, 0.65f));
-                    showedRange = true;
-                }
-                else if (caster.Kind == UnitKind.Hero && TryGetAbilityAttackMoveBlinkRange(world, caster, out float blinkRange))
+                if (caster.Kind == UnitKind.Hero && TryGetAbilityAttackMoveBlinkRange(world, caster, out float blinkRange))
                 {
                     hud.ShowRangeCircle(casterPos, blinkRange, new Color(1f, 0.72f, 0.25f, 0.65f));
                     showedRange = true;
@@ -491,7 +467,6 @@ namespace Fbt.View
             if (!showedOuterCursor) hud.ClearOuterCursorRing();
             if (!showedAimCone) hud.ClearAimCone();
             UpdateGrapplePreviewOverlay(world, caster, slots, mousePos, overWorld, worldInput, point, aimSlot);
-            UpdateSurfacePreviewOverlay(world, caster, slots, mousePos, overWorld, worldInput, point, aimSlot);
             UpdatePlacementLinkOverlays(world, caster, slots, settings, aimSlot, worldInput, point);
             UpdateWallChainPreviewOverlay(world, caster, slots, activeWallChain, aimingBuildingAbility, aimSlot,
                 hoveredBuildingId, overWorld, worldInput, point, buildingPickRay);
@@ -790,24 +765,17 @@ namespace Fbt.View
             int count = linkPreview.GetPlacementLinkAnchors(caster, anchors);
             if (count <= 0) return;
 
-            bool hasCandidate = activelyAiming && (HasSurfacePreview || worldInput);
+            bool hasCandidate = activelyAiming && worldInput;
             System.Numerics.Vector2 candidateSim = default;
             if (hasCandidate)
             {
-                if (HasSurfacePreview)
-                {
-                    candidateSim = SurfacePreviewEntrySim;
-                }
-                else
-                {
-                    float range = active.RangeHintFor(caster);
-                    var origin = active.TryGetRangeOrigin(world, caster, out var customOrigin)
-                        ? customOrigin
-                        : caster.Position;
-                    var dir = Simulation.SafeDirection(origin, groundPoint, caster.Facing, out double rawDist);
-                    float dist = range > 0f ? (float)System.Math.Min(rawDist, range) : (float)rawDist;
-                    candidateSim = dist > 1e-3f ? origin + dir * dist : origin;
-                }
+                float range = active.RangeHintFor(caster);
+                var origin = active.TryGetRangeOrigin(world, caster, out var customOrigin)
+                    ? customOrigin
+                    : caster.Position;
+                var dir = Simulation.SafeDirection(origin, groundPoint, caster.Facing, out double rawDist);
+                float dist = range > 0f ? (float)System.Math.Min(rawDist, range) : (float)rawDist;
+                candidateSim = dist > 1e-3f ? origin + dir * dist : origin;
                 hud.SetPlacementLinkCandidate(candidateSim);
             }
 
@@ -882,21 +850,11 @@ namespace Fbt.View
             cachedGroundCursorFrame = -1;
             cachedGroundCursorCam = null;
             ClearGrapplePreview();
-            ClearSurfacePreview();
             HoveredSlot = -1;
             HoveredItemSlot = -1;
             if (hud != null)
             {
-                hud.ClearDashRoute();
-                hud.ClearElevatedRoute();
-                hud.ClearBuildingHighlights();
-                hud.ClearRangeCircle();
-                hud.ClearInnerRangeCircle();
-                hud.ClearCursorRing();
-                hud.ClearAimCone();
-                hud.ClearVectorFanPreview();
-                hud.ClearPlacementLinkCircles();
-                hud.ClearHoverRing();
+                hud.ClearAimOverlays();
                 hud.ClearGroundClicks();
                 hud.cursorIllusions.Clear();
             }
@@ -1199,26 +1157,6 @@ namespace Fbt.View
         {
             if (slot < 0 || slot >= ItemCatalog.MainSlotCount || targetUnitId < 0) return;
             QueueCommandOrder(Order.UseItem(slot, default, targetUnitId));
-        }
-
-        bool TryOpenEnemyHeroPicker(Simulation world, Unit hero, Unit caster, int slot, int abilityIndex, Ability active)
-        {
-            if (world == null || hero == null || caster == null || caster.Kind != UnitKind.Hero) return false;
-            if (!(active is IEnemyHeroPickerAbility picker) || !picker.UsesEnemyHeroPicker(world, caster)) return false;
-            if (!ValidateSlotBeforeAim(world, hero, caster, abilityIndex, active, slot)) return true;
-            ClearReadOnlyInspect();
-            armedSlot = armedItemSlot = releaseAimSlot = releaseAimKeySlot = releaseAimItemSlot = releaseAimItemKeySlot = -1;
-            releaseAimForMaster = false;
-            attackArmed = attackReleaseArmed = false;
-            CancelVectorAim();
-            hud?.ToggleAbilityEnemyPicker(hero, abilityIndex, AbilityVisual.For(active));
-            return true;
-        }
-
-        internal void QueueEnemyPickerAbilityTarget(int abilityIndex, int targetUnitId)
-        {
-            if (abilityIndex < 0 || targetUnitId < 0) return;
-            QueueCommandOrder(Order.CastOn(abilityIndex, targetUnitId, default));
         }
 
         bool TryOpenCommandBook(Simulation world, Unit hero, Unit caster, Ability active)

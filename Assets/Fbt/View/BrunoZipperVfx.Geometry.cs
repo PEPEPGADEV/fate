@@ -65,6 +65,14 @@ namespace Fbt.View
                 sharedSparkQuadMesh = BuildUnitQuadMesh();
         }
 
+        static void DisposeSharedGeometryAssets()
+        {
+            ViewRuntimeUtils.DestroySafe(ref sharedSliderMesh);
+            ViewRuntimeUtils.DestroySafe(ref sharedBottomStopMesh);
+            ViewRuntimeUtils.DestroySafe(ref sharedTopStopMesh);
+            ViewRuntimeUtils.DestroySafe(ref sharedSparkQuadMesh);
+        }
+
         static Mesh BuildUnitQuadMesh()
         {
             var m = new Mesh { name = "BrunoSparkQuad", hideFlags = HideFlags.DontSave };

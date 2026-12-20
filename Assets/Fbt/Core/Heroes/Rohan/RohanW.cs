@@ -449,6 +449,7 @@ namespace Fbt.Core
 
         static void EmitCue(Simulation sim, Unit caster, int abilityIndex, int targetUnitId, Vector2 pos, int cueKind)
         {
+            if (sim == null || caster == null || abilityIndex < 0) return;
             sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, abilityIndex, position: pos,
                 secondaryId: EncodeCue(targetUnitId, cueKind));
         }

@@ -4,6 +4,13 @@ using UnityEngine.UIElements;
 
 namespace Fbt.View
 {
+    /// <summary>Common contract for transient HUD modal overlays managed uniformly by <see cref="GameHud"/>.</summary>
+    internal interface IHudModal
+    {
+        bool IsOpen { get; }
+        void Close();
+    }
+
     /// <summary>
     /// Shared HUD projection, timeline-unit resolution, and UI Toolkit layout micro-builders.
     /// </summary>
@@ -84,6 +91,41 @@ namespace Fbt.View
             }
             localPoint = target.WorldToLocal(panelPt);
             return true;
+        }
+
+        public static VisualElement El(string name = null, bool ignorePick = true)
+        {
+            var el = new VisualElement { pickingMode = ignorePick ? PickingMode.Ignore : PickingMode.Position };
+            if (!string.IsNullOrEmpty(name)) el.name = name;
+            return el;
+        }
+
+        public static Label Lbl(string text = "", float size = 12f, Color color = default, FontStyle fontStyle = FontStyle.Normal, bool ignorePick = true)
+        {
+            var l = new Label(text) { pickingMode = ignorePick ? PickingMode.Ignore : PickingMode.Position };
+            l.style.fontSize = size;
+            if (color.a > 0f) l.style.color = color;
+            if (fontStyle != FontStyle.Normal) l.style.unityFontStyleAndWeight = fontStyle;
+            l.style.marginLeft = l.style.marginRight = l.style.marginTop = l.style.marginBottom = 0;
+            l.style.paddingLeft = l.style.paddingRight = l.style.paddingTop = l.style.paddingBottom = 0;
+            return l;
+        }
+
+        public static void MountInHudRoot(VisualElement root, VisualElement overlay, string anchorBefore = "settings-overlay", string fallbackAnchorBefore = "menu")
+        {
+            var hudRoot = root?.Q("hud-root");
+            if (hudRoot == null)
+            {
+                root?.Add(overlay);
+                return;
+            }
+            var anchor = !string.IsNullOrEmpty(anchorBefore) ? hudRoot.Q(anchorBefore) : null;
+            if (anchor == null && !string.IsNullOrEmpty(fallbackAnchorBefore))
+                anchor = hudRoot.Q(fallbackAnchorBefore);
+            if (anchor != null && anchor.parent == hudRoot)
+                hudRoot.Insert(hudRoot.IndexOf(anchor), overlay);
+            else
+                hudRoot.Add(overlay);
         }
 
         public static VisualElement Row()
@@ -666,6 +708,12 @@ namespace Fbt.View
                 mesh.SetNextIndex((ushort)(((i + 1) % count) + 1));
             }
         }
+
+        internal static void StrokeClosedPublic(Painter2D p, Vector2[] pts, int count, Color color, float width) =>
+            StrokeClosed(p, pts, count, color, width);
+
+        internal static void DrawSolidPolygonPublic(MeshGenerationContext ctx, Vector2[] pts, int count, Color color) =>
+            DrawSolidPolygon(ctx, pts, count, color);
 
         internal static void DrawPolygonGradientPublic(MeshGenerationContext ctx, Rect rect, Vector2[] pts, int count, Color top, Color bottom) =>
             DrawGradientPolygon(ctx, rect, pts, count, top, bottom);

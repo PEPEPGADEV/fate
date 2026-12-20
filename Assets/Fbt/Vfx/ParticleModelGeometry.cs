@@ -230,7 +230,7 @@ namespace Fbt.Vfx
                 if (even)
                 {
                     int sample = (s.Random.Seed + halton++) & int.MaxValue;
-                    var h = new Vector3(RadicalInverse(sample, 2), RadicalInverse(sample, 3), RadicalInverse(sample, 5));
+                    var h = new Vector3(PMath.RadicalInverse(sample, 2), PMath.RadicalInverse(sample, 3), PMath.RadicalInverse(sample, 5));
                     fraction = low + (high - low) * h;
                 }
                 else fraction = low + (high - low) * new Vector3(s.Random.NextSeededTwice(), s.Random.NextSeededTwice(), s.Random.NextSeededTwice());
@@ -250,11 +250,5 @@ namespace Fbt.Vfx
         public Vector3? Velocity(int index) => (uint)index < Count && (uint)index < PreviousCount && PreviousTime != -1f && Time > PreviousTime
             ? (Current[index].Position - Previous[index].Position) / (Time - PreviousTime) : (Vector3?)null;
         static float Component(Vector3 v, int i) => i == 0 ? v.X : i == 1 ? v.Y : v.Z;
-        static float RadicalInverse(int value, int basis)
-        {
-            float inv = 1f / basis, digit = inv, result = 0f;
-            while (value > 0) { result += (value % basis) * digit; value /= basis; digit *= inv; }
-            return result;
-        }
     }
 }

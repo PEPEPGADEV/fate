@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using Fbt.Vfx;
 using UnityEngine;
 
@@ -127,6 +128,9 @@ namespace Fbt.View
         static VfxModelTable modelTable;
         static readonly Dictionary<GameObject, UnityParticleModel> models = new Dictionary<GameObject, UnityParticleModel>();
         static readonly Dictionary<string, string> vmats = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        static readonly Regex VmatKeyValueRegex = new Regex(
+            "^\\s*\"?(\\w+)\"?\\s+(?:\"([^\"]*)\"|(\\S+))",
+            RegexOptions.Multiline | RegexOptions.Compiled);
         static readonly Dictionary<string, Texture2D> materialTextures = new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
 #if UNITY_EDITOR
         static bool reloadHooked;
@@ -172,6 +176,16 @@ namespace Fbt.View
             if (vmats.TryGetValue(key, out hit)) return hit;
             var asset = Resources.Load<TextAsset>("vfx/" + key);
             return vmats[key] = asset != null ? asset.text : null;
+        }
+
+        /// <summary>Parses top-level key/value entries from an imported .vmat text using a compiled regex.</summary>
+        public static Dictionary<string, string> ParseVmatKeys(string vmatText)
+        {
+            var keys = new Dictionary<string, string>();
+            if (string.IsNullOrEmpty(vmatText)) return keys;
+            foreach (Match k in VmatKeyValueRegex.Matches(vmatText))
+                keys[k.Groups[1].Value] = k.Groups[2].Success ? k.Groups[2].Value : k.Groups[3].Value;
+            return keys;
         }
 
         /// <summary>An imported texture by its Source path ("materials/x.png" or ".vtex"), or null.</summary>

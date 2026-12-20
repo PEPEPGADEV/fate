@@ -31,13 +31,7 @@ namespace Fbt.View
             DestroyRuntimeObject(ref sharedLiShuwenGlassesMaterial);
         }
 
-        static void DestroyRuntimeObject<T>(ref T obj) where T : Object
-        {
-            if (obj == null) return;
-            if (Application.isPlaying) Destroy(obj);
-            else DestroyImmediate(obj);
-            obj = null;
-        }
+        static void DestroyRuntimeObject<T>(ref T obj) where T : Object => ViewRuntimeUtils.DestroySafe(ref obj);
 
         static bool EnsureSharedLiShuwenGlassesAssets(GameObject prefab)
         {

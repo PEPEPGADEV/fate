@@ -493,28 +493,13 @@ namespace Fbt.Vfx
             var uvBR = new Vector2(uRight, v1);
             if (hasUvAnim)
             {
-                uvTL = TransformUv(uvTL, in uvMat);
-                uvBL = TransformUv(uvBL, in uvMat);
-                uvTR = TransformUv(uvTR, in uvMat);
-                uvBR = TransformUv(uvBR, in uvMat);
+                uvTL = Wc3Common.TransformUv(uvTL, in uvMat);
+                uvBL = Wc3Common.TransformUv(uvBL, in uvMat);
+                uvTR = Wc3Common.TransformUv(uvTR, in uvMat);
+                uvBR = Wc3Common.TransformUv(uvBR, in uvMat);
             }
 
-            var vTL = new Wc3Vertex { Position = s0Top, Normal = nrm, Uv = uvTL, Color = color };
-            var vBL = new Wc3Vertex { Position = s0Bot, Normal = nrm, Uv = uvBL, Color = color };
-            var vTR = new Wc3Vertex { Position = s1Top, Normal = nrm, Uv = uvTR, Color = color };
-            var vBR = new Wc3Vertex { Position = s1Bot, Normal = nrm, Uv = uvBR, Color = color };
-            if (indexedQuads)
-            {
-                // Indexed quad order [TL, TR, BL, BR] pairs with quadIndexBuffer (0,1,2, 2,1,3).
-                vertices[dst++] = vTL; vertices[dst++] = vTR; vertices[dst++] = vBL; vertices[dst++] = vBR;
-                return;
-            }
-            // Reversed winding (0, 2, 1) and (2, 3, 1) for Unity reflection (x, z, y).
-            vertices[dst++] = vTL; vertices[dst++] = vTR; vertices[dst++] = vBL;
-            vertices[dst++] = vTR; vertices[dst++] = vBR; vertices[dst++] = vBL;
+            Wc3Common.EmitQuadUv(ref vertices, ref dst, s0Top, s0Bot, s1Top, s1Bot, nrm, uvTL, uvBL, uvTR, uvBR, color, indexedQuads);
         }
-
-        static Vector2 TransformUv(Vector2 uv, in Matrix4x4 uvMat) =>
-            new Vector2(uvMat.M11 * uv.X + uvMat.M21 * uv.Y + uvMat.M41, uvMat.M12 * uv.X + uvMat.M22 * uv.Y + uvMat.M42);
     }
 }

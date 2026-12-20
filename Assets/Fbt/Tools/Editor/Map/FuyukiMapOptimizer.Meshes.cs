@@ -181,7 +181,7 @@ namespace Fbt.Tools
                         bindings.Entries.Add(new FuyukiOrigBindings.Entry
                         {
                             PrefabPath = prefabPath,
-                            TransformPath = GetRelativePath(root.transform, mr.transform),
+                            TransformPath = FuyukiDistrictUtils.GetRelativePath(root.transform, mr.transform),
                             OrigMesh = mf.sharedMesh,
                             OrigMaterials = mr.sharedMaterials,
                             OrigShadow = mr.shadowCastingMode,
@@ -215,7 +215,7 @@ namespace Fbt.Tools
                             bindings.Entries.Add(new FuyukiOrigBindings.Entry
                             {
                                 PrefabPath = prefabPath,
-                                TransformPath = GetRelativePath(root.transform, mr.transform),
+                                TransformPath = FuyukiDistrictUtils.GetRelativePath(root.transform, mr.transform),
                                 OrigMesh = mf.sharedMesh,
                                 OrigMaterials = mats,
                                 OrigShadow = mr.shadowCastingMode,
@@ -248,7 +248,7 @@ namespace Fbt.Tools
                             bindings.Entries.Add(new FuyukiOrigBindings.Entry
                             {
                                 PrefabPath = prefabPath,
-                                TransformPath = GetRelativePath(root.transform, mr.transform),
+                                TransformPath = FuyukiDistrictUtils.GetRelativePath(root.transform, mr.transform),
                                 OrigMesh = mf.sharedMesh,
                                 OrigMaterials = mr.sharedMaterials,
                                 OrigShadow = mr.shadowCastingMode,
@@ -636,7 +636,7 @@ namespace Fbt.Tools
                     bindings.Entries.Add(new FuyukiOrigBindings.Entry
                     {
                         PrefabPath = prefabPath,
-                        TransformPath = GetRelativePath(root.transform, mr.transform),
+                        TransformPath = FuyukiDistrictUtils.GetRelativePath(root.transform, mr.transform),
                         OrigMesh = mf.sharedMesh,
                         OrigMaterials = mats,
                         OrigShadow = mr.shadowCastingMode,

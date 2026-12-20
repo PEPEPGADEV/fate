@@ -22,6 +22,8 @@ namespace Fbt.Core
         internal const int ElectrifiedPropDamageCode = -10000;
         internal const int BleedDamageCode = -(int)ItemId.VespaRelic - 2;
 
+        internal static int ItemDamageCode(ItemId itemId) => -(int)itemId - 2;
+
         internal int activeDamageAbilityCode = int.MinValue;
         internal bool activeDamageFromMaster;
         internal bool activeDamageIsCombo;
@@ -37,6 +39,8 @@ namespace Fbt.Core
             readonly int prevCode;
             readonly bool prevMaster;
             readonly bool prevCombo;
+            readonly DamageSourceKind prevSource;
+            readonly bool restoreSource;
 
             internal DamageAttributionScope(Simulation sim, int code, bool fromMaster, bool isCombo)
             {
@@ -44,9 +48,25 @@ namespace Fbt.Core
                 prevCode = sim.activeDamageAbilityCode;
                 prevMaster = sim.activeDamageFromMaster;
                 prevCombo = sim.activeDamageIsCombo;
+                prevSource = sim.activeDamageSource;
+                restoreSource = false;
                 sim.activeDamageAbilityCode = code;
                 sim.activeDamageFromMaster = fromMaster;
                 sim.activeDamageIsCombo = isCombo;
+            }
+
+            internal DamageAttributionScope(Simulation sim, int code, bool fromMaster, bool isCombo, DamageSourceKind source)
+            {
+                this.sim = sim;
+                prevCode = sim.activeDamageAbilityCode;
+                prevMaster = sim.activeDamageFromMaster;
+                prevCombo = sim.activeDamageIsCombo;
+                prevSource = sim.activeDamageSource;
+                restoreSource = true;
+                sim.activeDamageAbilityCode = code;
+                sim.activeDamageFromMaster = fromMaster;
+                sim.activeDamageIsCombo = isCombo;
+                sim.activeDamageSource = source;
             }
 
             public void Dispose()
@@ -54,6 +74,7 @@ namespace Fbt.Core
                 sim.activeDamageAbilityCode = prevCode;
                 sim.activeDamageFromMaster = prevMaster;
                 sim.activeDamageIsCombo = prevCombo;
+                if (restoreSource) sim.activeDamageSource = prevSource;
             }
         }
 
@@ -68,6 +89,19 @@ namespace Fbt.Core
 
         internal DamageAttributionScope BeginDamageScope(int code, bool fromMaster = false, bool isCombo = false) =>
             new DamageAttributionScope(this, code, fromMaster, isCombo);
+
+        internal DamageAttributionScope BeginItemDamageScope(ItemId itemId, DamageSourceKind source = DamageSourceKind.Item) =>
+            new DamageAttributionScope(this, ItemDamageCode(itemId), fromMaster: false, isCombo: false, source: source);
+
+        internal DamageAttributionScope BeginMasterDamageScope(Unit master, Ability ability) =>
+            new DamageAttributionScope(this, master != null && ability != null ? master.abilities.IndexOf(ability) : int.MinValue,
+                fromMaster: true, isCombo: ability != null && ability.IsCombo, source: DamageSourceKind.Master);
+
+        internal DamageAttributionScope BeginDamageSourceScope(DamageSourceKind source) =>
+            new DamageAttributionScope(this, activeDamageAbilityCode, activeDamageFromMaster, activeDamageIsCombo, source);
+
+        internal DamageAttributionScope BeginDamageScope(int code, DamageSourceKind source, bool fromMaster = false, bool isCombo = false) =>
+            new DamageAttributionScope(this, code, fromMaster, isCombo, source);
 
         internal bool IsComboStun(Unit caster, Modifier stunModifier)
         {
@@ -621,6 +655,40 @@ namespace Fbt.Core
             return Vector2.Normalize(side - forward);
         }
 
+        /// <summary>
+        /// Non-mutating check matching <see cref="ResolveDefense"/>: returns true if <paramref name="target"/>
+        /// currently has any <see cref="DefenseModifier"/> covering <paramref name="travel"/> whose boosted level
+        /// is at least as high as <paramref name="attacker"/>'s boosted <paramref name="attackLevel"/>.
+        /// </summary>
+        internal static bool HasBlockingDefense(
+            Unit target,
+            Unit attacker,
+            int attackLevel,
+            Vector2 travel,
+            bool isProjectile = false,
+            bool isUnitTargeted = false,
+            int attackLevelClampDelta = 0)
+        {
+            if (target == null || !target.IsAlive) return false;
+            int effectiveAttack = BoostLevelAgainst(attacker, target, attackLevel, attackLevelClampDelta);
+            for (int i = 0; i < target.modifiers.Count; i++)
+            {
+                if (target.modifiers[i] is not DefenseModifier d) continue;
+                if (d.ProjectilesOnly && !isProjectile) continue;
+                if (d.BypassedByUnitTarget && isUnitTargeted) continue;
+                if (d.Angle < 360f)
+                {
+                    float length = travel.Length() * target.Facing.Length();
+                    if (length < 1e-6f) continue;
+                    float dot = -Vector2.Dot(target.Facing, travel) / length;
+                    if (dot < MathF.Cos(d.Angle * MathF.PI / 360f) - 1e-6f) continue;
+                }
+                int defLevel = BoostLevelAgainst(target, attacker, d.Level, minLevel: 0, isItem: d.SourceAbility < 0);
+                if (defLevel >= effectiveAttack) return true;
+            }
+            return false;
+        }
+
         /// <summary>Removes the target's defense if <paramref name="source"/> (its own ability) gave it.</summary>
         public void RemoveDefense(Unit target, Ability source)
         {
@@ -726,19 +794,48 @@ namespace Fbt.Core
             if (instant) unit.Facing = unit.FacingGoal;
         }
 
+        /// <summary>Rotates unit vector <paramref name="current"/> toward unit vector <paramref name="goal"/> by at most <paramref name="maxStepRad"/> radians.</summary>
+        internal static Vector2 StepDirectionToward(Vector2 current, Vector2 goal, float maxStepRad)
+        {
+            if (current == goal || !(maxStepRad > 0f)) return current;
+            float curAng = MathF.Atan2(current.Y, current.X);
+            float goalAng = MathF.Atan2(goal.Y, goal.X);
+            float delta = goalAng - curAng;
+            while (delta > MathF.PI) delta -= 2f * MathF.PI;
+            while (delta < -MathF.PI) delta += 2f * MathF.PI;
+            if (MathF.Abs(delta) <= maxStepRad) return goal;
+            float a = curAng + MathF.Sign(delta) * maxStepRad;
+            return new Vector2(MathF.Cos(a), MathF.Sin(a));
+        }
+
+        /// <summary>Clamps <paramref name="target"/> to stay within <paramref name="maxRange"/> of <paramref name="origin"/>.</summary>
+        internal static Vector2 ClampPointInRange(Vector2 origin, Vector2 target, Vector2 fallbackDir, float maxRange)
+        {
+            if (!(maxRange > 0f)) return origin;
+            var dir = SafeDirection(origin, target, fallbackDir, out double dist);
+            return dist <= maxRange ? target : origin + dir * maxRange;
+        }
+
+        /// <summary>Returns the closest point on segment [<paramref name="a"/>, <paramref name="b"/>] to <paramref name="p"/> along with normalized parameter <paramref name="t"/> in [0, 1].</summary>
+        internal static Vector2 ClosestPointOnSegment(Vector2 a, Vector2 b, Vector2 p, out float t)
+        {
+            var ab = b - a;
+            float lenSq = ab.LengthSquared();
+            if (lenSq <= 1e-6f)
+            {
+                t = 0f;
+                return a;
+            }
+            t = Math.Clamp(Vector2.Dot(p - a, ab) / lenSq, 0f, 1f);
+            return a + ab * t;
+        }
+
         /// <summary>Turns Facing toward FacingGoal by the Dota turn rate (radians per 0.03 s).</summary>
         static void Turn(Unit unit, float dt)
         {
             if (unit.Facing == unit.FacingGoal) return;
             float step = unit.CurrentTurnRate / 0.03f * dt;
-            float current = MathF.Atan2(unit.Facing.Y, unit.Facing.X);
-            float goal = MathF.Atan2(unit.FacingGoal.Y, unit.FacingGoal.X);
-            float delta = goal - current;
-            while (delta > MathF.PI) delta -= 2f * MathF.PI;
-            while (delta < -MathF.PI) delta += 2f * MathF.PI;
-            if (MathF.Abs(delta) <= step) { unit.Facing = unit.FacingGoal; return; }
-            float a = current + MathF.Sign(delta) * step;
-            unit.Facing = new Vector2(MathF.Cos(a), MathF.Sin(a));
+            unit.Facing = StepDirectionToward(unit.Facing, unit.FacingGoal, step);
         }
 
         /// <summary>Rotates Facing toward <paramref name="direction"/> at a scaled turn rate and syncs FacingGoal so standard turning does not snap ahead.</summary>
@@ -749,13 +846,7 @@ namespace Fbt.Core
             if (!float.IsFinite(lenSq) || lenSq < 1e-6f) return;
             var goalDir = Vector2.Normalize(direction);
             float step = Math.Max(0f, unit.CurrentTurnRate * turnRateScale) / 0.03f * dt;
-            float current = MathF.Atan2(unit.Facing.Y, unit.Facing.X);
-            float goal = MathF.Atan2(goalDir.Y, goalDir.X);
-            float delta = goal - current;
-            while (delta > MathF.PI) delta -= 2f * MathF.PI;
-            while (delta < -MathF.PI) delta += 2f * MathF.PI;
-            if (MathF.Abs(delta) <= step) unit.Facing = goalDir;
-            else { float a = current + MathF.Sign(delta) * step; unit.Facing = new Vector2(MathF.Cos(a), MathF.Sin(a)); }
+            unit.Facing = StepDirectionToward(unit.Facing, goalDir, step);
             unit.FacingGoal = unit.Facing;
         }
 

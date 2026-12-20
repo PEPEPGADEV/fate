@@ -652,6 +652,35 @@ namespace Fbt.View
             return !shifted;
         }
 
+        static void SampleClipAt(Entry e, string clipName, float timeSec)
+        {
+            if (e.Animation == null || e.Animation[clipName] == null) return;
+            var st = e.Animation[clipName];
+            float clampedTime = Mathf.Clamp(timeSec, 0f, st.length);
+            bool switching = e.Clip != clipName;
+            e.Clip = clipName;
+            ClearActionClip(e);
+            e.ActionBaseRate = 0f;
+            e.Bodygroups?.ApplyAt(st.clip, clampedTime);
+            if (switching || !e.Animation.IsPlaying(clipName) || st.weight < 0.999f)
+            {
+                e.Animation.Stop();
+                e.Animation.Play(clipName);
+            }
+            st.time = clampedTime;
+            st.speed = 0f;
+            e.Animation.Sample();
+        }
+
+        static string PickRandomVoice(string lastVoiceClip, string[] pool)
+        {
+            if (pool == null || pool.Length == 0) return null;
+            if (pool.Length == 1) return pool[0];
+            int idx = Random.Range(0, pool.Length);
+            if (pool[idx] == lastVoiceClip) idx = (idx + 1 + Random.Range(0, pool.Length - 1)) % pool.Length;
+            return pool[idx];
+        }
+
         internal void SpawnAfterimage(
             GameObject prefab, Vector3 position, Quaternion rotation, string clipName, float clipTime,
             int entryIndex = -1, float unitTimeScale = 1f, float animRate = -1f, float freezeDuration = 0.10f,

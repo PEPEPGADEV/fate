@@ -794,12 +794,25 @@ namespace Fbt.Core
                 ModifyNanayaStacks(caster, -DeathNanayaPenalty);
         }
 
+        internal static Vector2 StepHorizontallySafe(Simulation sim, Vector2 from, Vector2 desired)
+        {
+            if (sim.Nav != null && sim.Nav.IsLoaded)
+                return sim.Nav.TraceDashSegment(from, desired, out var safe) ? desired : safe;
+            return sim.ClampBlink(from, desired);
+        }
+
+        internal static Vector2 SettleLanding(Simulation sim, Vector2 pos, Vector2 fallback)
+        {
+            if (sim.Nav != null && sim.Nav.IsLoaded)
+                return sim.Nav.IsWalkablePoint(pos.X, pos.Y)
+                    ? pos
+                    : sim.Nav.SettleDashPosition(pos, fallback);
+            return sim.SettleOnNav(pos);
+        }
+
         void EmitSelfCue(Simulation sim, Unit caster, int cueId)
         {
-            if (sim == null || caster == null) return;
-            int selfIdx = caster.abilities.IndexOf(this);
-            if (selfIdx >= 0)
-                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: caster.Position, secondaryId: cueId);
+            if (caster != null) EmitCue(sim, caster, cueId, caster.Position);
         }
 
         internal override bool HasSnapshotState =>

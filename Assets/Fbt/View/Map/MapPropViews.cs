@@ -989,12 +989,7 @@ namespace Fbt.View
             return Color.white;
         }
 
-        static void SafeDestroy(UnityEngine.Object obj)
-        {
-            if (obj == null) return;
-            if (Application.isPlaying) UnityEngine.Object.Destroy(obj);
-            else UnityEngine.Object.DestroyImmediate(obj);
-        }
+        static void SafeDestroy(UnityEngine.Object obj) => ViewRuntimeUtils.DestroySafe(obj);
 
         public void ClearFlyingOnly()
         {

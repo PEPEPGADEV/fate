@@ -276,26 +276,15 @@ namespace Fbt.View
                         var mats = FadeMats[i];
                         if (mats == null) continue;
                         for (int m = 0; m < mats.Length; m++)
-                            DestroyObj(mats[m]);
+                            ViewRuntimeUtils.DestroySafe(mats[m]);
                     }
                     FadeMats = null;
                 }
-                if (Root != null)
-                {
-                    DestroyObj(Root);
-                    Root = null;
-                }
+                ViewRuntimeUtils.DestroySafe(ref Root);
                 Anim = null;
                 Renderers = null;
                 OpaqueMats = null;
                 CurrentClip = null;
-            }
-
-            static void DestroyObj(Object obj)
-            {
-                if (obj == null) return;
-                if (Application.isPlaying) Object.Destroy(obj);
-                else Object.DestroyImmediate(obj);
             }
         }
 

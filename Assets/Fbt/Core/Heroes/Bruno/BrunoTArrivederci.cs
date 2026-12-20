@@ -32,16 +32,8 @@ namespace Fbt.Core
             return null;
         }
 
-        internal override void OnDispelled(Simulation sim, Unit target)
-        {
-            if (sim != null && target != null && target.IsAlive)
-            {
-                var settled = sim.Nav != null && sim.Nav.IsLoaded
-                    ? sim.FindClearSpace(target, sim.SettleOnNav(target.Position))
-                    : sim.FindClearSpace(target, target.Position);
-                target.Position = settled;
-            }
-        }
+        internal override void OnDispelled(Simulation sim, Unit target) =>
+            BrunoD.SettleDispelledTarget(sim, target);
     }
 
     /// <summary>
@@ -245,7 +237,8 @@ namespace Fbt.Core
             if (BrunoCombo.Of(caster)?.IsControllingStand == true) return false;
             var standCtrl = BrunoStandController.Of(caster);
             if (standCtrl != null && standCtrl.IsStandStunned(sim)) return false;
-            return BrunoT.FindNearestAirborneEnemy(sim, caster, EffectiveCastRadius(caster), EffectiveCombatLevel(caster)) != null;
+            int lvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
+            return BrunoT.FindNearestAirborneEnemy(sim, caster, EffectiveCastRadius(caster), lvl, clampDelta) != null;
         }
 
         protected internal override bool CanCompleteCast(Simulation sim, Unit caster, CastTarget target)
@@ -257,7 +250,8 @@ namespace Fbt.Core
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
-            var victim = BrunoT.FindNearestAirborneEnemy(sim, caster, EffectiveCastRadius(caster), EffectiveCombatLevel(caster));
+            int lvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
+            var victim = BrunoT.FindNearestAirborneEnemy(sim, caster, EffectiveCastRadius(caster), lvl, clampDelta);
             PendingTargetId = victim != null ? victim.Id : -1;
             if (victim == null) return;
             var dir = Simulation.SafeDirection(caster.Position, victim.Position, caster.Facing, out _);
@@ -384,7 +378,7 @@ namespace Fbt.Core
 
         Unit ResolveExecutionTarget(Simulation sim, Unit caster)
         {
-            int lvl = EffectiveCombatLevel(caster);
+            int lvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
             float radius = EffectiveCastRadius(caster);
             if (PendingTargetId >= 0)
             {
@@ -392,10 +386,10 @@ namespace Fbt.Core
                 var origin = BrunoT.SearchOrigin(sim, caster);
                 if (pending != null
                     && Vector2.DistanceSquared(origin, pending.Position) <= (radius + 160f) * (radius + 160f)
-                    && BrunoT.IsValidAirborneVictim(sim, caster, pending, lvl))
+                    && BrunoT.IsValidAirborneVictim(sim, caster, pending, lvl, clampDelta))
                     return pending;
             }
-            return BrunoT.FindNearestAirborneEnemy(sim, caster, radius + 100f, lvl);
+            return BrunoT.FindNearestAirborneEnemy(sim, caster, radius + 100f, lvl, clampDelta);
         }
 
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
@@ -721,13 +715,8 @@ namespace Fbt.Core
                     victim.modifiers.RemoveAt(i);
         }
 
-        void EmitCue(Simulation sim, Unit caster, int cue, Vector2 pos, int victimId)
-        {
-            int idx = caster.abilities.IndexOf(this);
-            if (idx < 0) return;
-            int packed = (cue << 12) | (Math.Max(0, victimId) & 0xFFF);
-            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: pos, secondaryId: packed);
-        }
+        void EmitCue(Simulation sim, Unit caster, int cue, Vector2 pos, int victimId) =>
+            base.EmitCue(sim, caster, (cue << 12) | (Math.Max(0, victimId) & 0xFFF), position: pos);
 
         public static void UnpackCue(int secondaryId, out int cue, out int victimId)
         {

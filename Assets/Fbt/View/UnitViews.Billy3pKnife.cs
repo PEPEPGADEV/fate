@@ -67,10 +67,33 @@ namespace Fbt.View
         static readonly Vector3[] billy3pBladeBase = new Vector3[Billy3pKnifeStyleCount];
         static readonly Vector3[] billy3pBladeTip = new Vector3[Billy3pKnifeStyleCount];
         static Mesh billy3pFallbackKnifeMesh;
-        static Material billy3pKnifeMaterial, billy3pSlashMat;
-        static FirstPersonKnifeStyle billy3pKnifeMatStyle;
-        static FirstPersonKnifeSkin billy3pKnifeMatSkin;
-        static bool billy3pKnifeMatInitialized, billy3pRibbonPrecached;
+        static readonly Dictionary<(FirstPersonKnifeStyle, FirstPersonKnifeSkin), Material> billy3pKnifeMaterials =
+            new Dictionary<(FirstPersonKnifeStyle, FirstPersonKnifeSkin), Material>();
+        static Material billy3pSlashMat;
+        static bool billy3pRibbonPrecached, billy3pReloadHooked;
+
+        static void HookBilly3pKnifeReload()
+        {
+            if (billy3pReloadHooked) return;
+            billy3pReloadHooked = true;
+#if UNITY_EDITOR
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += DisposeBilly3pKnifeSharedAssets;
+#endif
+        }
+
+        static void DisposeBilly3pKnifeSharedAssets()
+        {
+            for (int i = 0; i < billy3pKnifeMeshes.Length; i++)
+            {
+                ViewRuntimeUtils.DestroySafe(ref billy3pKnifeMeshes[i]);
+                billy3pKnifeMeshAttempted[i] = false;
+            }
+            ViewRuntimeUtils.DestroySafe(ref billy3pFallbackKnifeMesh);
+            foreach (var mat in billy3pKnifeMaterials.Values)
+                ViewRuntimeUtils.DestroySafe(mat);
+            billy3pKnifeMaterials.Clear();
+            ViewRuntimeUtils.DestroySafe(ref billy3pSlashMat);
+        }
 
         struct Billy3pSlashFx
         {
@@ -419,6 +442,7 @@ namespace Fbt.View
             bladeTipLocal = isCurved ? new Vector3(0f, trackedTip.y, trackedTip.z) : new Vector3(0f, 0f, Mathf.Max(0.12f, trackedTip.z));
 
             var mesh = new Mesh { name = "Billy3pKnife_" + style, hideFlags = HideFlags.HideAndDontSave };
+            HookBilly3pKnifeReload();
             if (dstVerts.Length > 65535) mesh.indexFormat = IndexFormat.UInt32;
             mesh.vertices = dstVerts;
             if (dstNorms != null) mesh.normals = dstNorms;
@@ -433,6 +457,7 @@ namespace Fbt.View
         static Mesh GetOrBuildFallbackKnifeMesh()
         {
             if (billy3pFallbackKnifeMesh != null) return billy3pFallbackKnifeMesh;
+            HookBilly3pKnifeReload();
             var m = new Mesh { name = "Billy3pKnifeFallback", hideFlags = HideFlags.HideAndDontSave };
             m.vertices = new[]
             {
@@ -446,36 +471,34 @@ namespace Fbt.View
 
         static Material GetOrUpdateBilly3pKnifeMaterial(FirstPersonKnifeStyle style, FirstPersonKnifeSkin skin)
         {
-            if (billy3pKnifeMaterial == null)
+            var key = (style, skin);
+            if (billy3pKnifeMaterials.TryGetValue(key, out var cached) && cached != null)
+                return cached;
+
+            var shader = Shader.Find("Universal Render Pipeline/Lit")
+                ?? Resources.Load<Shader>("HeroLitTwoSided")
+                ?? Shader.Find("Fbt/HeroLitTwoSided")
+                ?? Shader.Find("Sprites/Default");
+            if (shader == null) return null;
+
+            HookBilly3pKnifeReload();
+            var m = new Material(shader) { name = $"Billy3pKnifeMat_{style}_{skin}", hideFlags = HideFlags.HideAndDontSave };
+            var tex = EnsureBillyFpRigs().GetKnifeTexture(style, skin);
+            var mp = KnifeBladeMatParamsFor(skin);
+            if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", tex);
+            if (m.HasProperty("_MainTex")) m.SetTexture("_MainTex", tex);
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", new Color(1.08f, 1.10f, 1.14f, 1f));
+            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", mp.x);
+            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", mp.y);
+            if (m.HasProperty("_Cull")) m.SetFloat("_Cull", 0f);
+            if (m.HasProperty("_EmissionColor"))
             {
-                var shader = Shader.Find("Universal Render Pipeline/Lit")
-                    ?? Resources.Load<Shader>("HeroLitTwoSided")
-                    ?? Shader.Find("Fbt/HeroLitTwoSided")
-                    ?? Shader.Find("Sprites/Default");
-                if (shader == null) return null;
-                billy3pKnifeMaterial = new Material(shader) { name = "Billy3pKnifeMat", hideFlags = HideFlags.HideAndDontSave };
-                billy3pKnifeMatInitialized = false;
+                m.EnableKeyword("_EMISSION");
+                if (m.HasProperty("_EmissionMap")) m.SetTexture("_EmissionMap", tex);
+                m.SetColor("_EmissionColor", new Color(0.22f, 0.24f, 0.28f, 1f));
             }
-            if (!billy3pKnifeMatInitialized || billy3pKnifeMatStyle != style || billy3pKnifeMatSkin != skin)
-            {
-                billy3pKnifeMatInitialized = true; billy3pKnifeMatStyle = style; billy3pKnifeMatSkin = skin;
-                var m = billy3pKnifeMaterial;
-                var tex = EnsureBillyFpRigs().GetKnifeTexture(style, skin);
-                var mp = KnifeBladeMatParamsFor(skin);
-                if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", tex);
-                if (m.HasProperty("_MainTex")) m.SetTexture("_MainTex", tex);
-                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", new Color(1.08f, 1.10f, 1.14f, 1f));
-                if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", mp.x);
-                if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", mp.y);
-                if (m.HasProperty("_Cull")) m.SetFloat("_Cull", 0f);
-                if (m.HasProperty("_EmissionColor"))
-                {
-                    m.EnableKeyword("_EMISSION");
-                    if (m.HasProperty("_EmissionMap")) m.SetTexture("_EmissionMap", tex);
-                    m.SetColor("_EmissionColor", new Color(0.22f, 0.24f, 0.28f, 1f));
-                }
-            }
-            return billy3pKnifeMaterial;
+            billy3pKnifeMaterials[key] = m;
+            return m;
         }
 
         void EnsureBilly3pKnifeProp(BillyThirdPersonKnifeState st, int entryIndex, FirstPersonKnifeStyle style, FirstPersonKnifeSkin skin)
@@ -803,6 +826,7 @@ namespace Fbt.View
         static Material EnsureBilly3pSlashMaterial()
         {
             if (billy3pSlashMat != null) return billy3pSlashMat;
+            HookBilly3pKnifeReload();
             var shader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
             if (shader != null)
             {
@@ -980,13 +1004,9 @@ namespace Fbt.View
             billy3pSlashMesh?.Clear(false);
             if (billy3pSlashRoot != null && billy3pSlashRoot.activeSelf) billy3pSlashRoot.SetActive(false);
             if (isActiveAndEnabled) return;
-            DestroyRuntimeObject(ref billy3pSlashMesh);
-            if (billy3pSlashRoot != null)
-            {
-                if (Application.isPlaying) Destroy(billy3pSlashRoot);
-                else DestroyImmediate(billy3pSlashRoot);
-                billy3pSlashRoot = null; billy3pSlashMr = null;
-            }
+            ViewRuntimeUtils.DestroySafe(ref billy3pSlashMesh);
+            ViewRuntimeUtils.DestroySafe(ref billy3pSlashRoot);
+            billy3pSlashMr = null;
         }
     }
 }

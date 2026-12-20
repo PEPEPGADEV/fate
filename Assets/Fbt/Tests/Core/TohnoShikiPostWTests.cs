@@ -266,5 +266,113 @@ namespace Fbt.Core.Tests
             sim.Step();
             Assert.IsFalse(e2.IsActive, "Stun must immediately cancel E2");
         }
+
+        static MapNavGrid CreateSimplePerchArena()
+        {
+            const int W = 40, H = 40;
+            const float Cell = 64f, Ox = -1280f, Oy = -1280f;
+            var flags = new byte[W * H];
+            var zones = new byte[W * H];
+            var heights = new float[W * H];
+            for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++)
+            {
+                int idx = y * W + x;
+                float wx = Ox + (x + 0.5f) * Cell;
+                float wy = Oy + (y + 0.5f) * Cell;
+                bool westB = wx >= -520f && wx <= -260f && wy >= -220f && wy <= 220f;
+                if (westB)
+                {
+                    flags[idx] = MapNavGrid.NavSightBlocked;
+                    zones[idx] = MapNavGrid.ZoneArena;
+                }
+                else
+                {
+                    flags[idx] = MapNavGrid.NavWalkable;
+                    zones[idx] = MapNavGrid.ZoneArena;
+                }
+            }
+            return MapNavGrid.Create(W, H, Cell, Ox, Oy, W, H, Cell, flags, zones, heights);
+        }
+
+        [Test]
+        public void NanayaF_CanCastNanayaR_WhilePerched_HitsTeleportsOffRoof_AndMissKeepsPerch()
+        {
+            var nav = CreateSimplePerchArena();
+            var sim = new Simulation { Nav = nav };
+            var bWest = nav.GetBuilding(0);
+
+            var shiki = SpawnTohno(sim, 0, new Vector2(-180f, 0f));
+            var enemy = sim.Spawn(1, new Vector2(220f, 0f), 4000f, 340f);
+            var slots = Loadouts.Slots(Loadouts.TohnoShiki);
+            EvolveToPureNanaya(sim, shiki);
+            var nf = NanayaF.Of(shiki);
+            var nr = NanayaR.Of(shiki);
+
+            // Climb onto West building roof.
+            Assert.IsTrue(sim.Apply(shiki, Order.CastLine(slots[4], bWest.Center, 320f)));
+            StepSeconds(sim, 0.50f);
+            Assert.AreEqual(NanayaFPhase.Planning, nf.Phase);
+            Assert.Greater(sim.UnitHeight(shiki), 200f);
+
+            // 1) Cast R away from enemy (miss) while perched: knife flies off building and Nanaya stays perched!
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[5], new Vector2(-390f, -800f))),
+                "Nanaya must be able to cast R while perched in NanayaF Planning");
+            StepSeconds(sim, 0.90f);
+            Assert.AreEqual(NanayaRPhase.None, nr.Phase, "Missed R knife must finish cleanly");
+            Assert.AreEqual(NanayaFPhase.Planning, nf.Phase, "Missed R knife must keep Nanaya perched in Planning");
+
+            // 2) Cast R directly at enemy from the roof perch: knife clears building, hits enemy, cancels F onto CancelCooldown, and teleports into R Hold -> Finisher!
+            nr.CooldownRemaining = 0f;
+            float hpBefore = enemy.Health;
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[5], enemy.Position)));
+            StepSeconds(sim, 0.70f);
+            Assert.AreEqual(NanayaFPhase.None, nf.Phase, "Hitting R knife from perch must cleanly release NanayaF");
+            Assert.Greater(nf.CooldownRemaining, 1f, "Releasing NanayaF via R hit must apply cancel cooldown");
+            Assert.AreEqual(NanayaRPhase.Hold, nr.Phase, "Hitting R knife from perch must teleport Nanaya into R Hold");
+            Assert.AreEqual(0f, sim.UnitHeight(shiki), 1e-3f);
+
+            StepSeconds(sim, 1.20f);
+            Assert.AreEqual(NanayaRPhase.None, nr.Phase);
+            Assert.Less(enemy.Health, hpBefore - 100f, "Perch-thrown R must complete full Hold + Finisher damage");
+        }
+
+        [Test]
+        public void NanayaF_FinalDive_UsesShorterRangeHigherDamageAndInstantFlashThrough()
+        {
+            var nav = CreateSimplePerchArena();
+            var sim = new Simulation { Nav = nav };
+            var bWest = nav.GetBuilding(0);
+
+            var shiki = SpawnTohno(sim, 0, new Vector2(-180f, 0f));
+            var enemy = sim.Spawn(1, new Vector2(120f, 0f), 4000f, 340f, Loadouts.Ikki);
+            var slots = Loadouts.Slots(Loadouts.TohnoShiki);
+            EvolveToPureNanaya(sim, shiki);
+            var nf = NanayaF.Of(shiki);
+            int nfIdx = SlotIdx(shiki, nf);
+
+            Assert.Less(nf.FinalDiveRange, nf.BounceRange, "F-W final dive range must be shorter than wall-bounce range");
+            Assert.Greater(nf.RawFinalDiveDamage(shiki, 0), nf.RawSegmentDamage(shiki, 0), "F-W final strike must hit harder");
+            Assert.Less(nf.EffectiveFinalDiveSpeed(shiki, 0), nf.EffectiveSegmentSpeed(shiki, 0), "F-W speed must be closer to Tohno R");
+
+            Assert.IsTrue(sim.Apply(shiki, Order.CastLine(slots[4], bWest.Center, 320f)));
+            StepSeconds(sim, 0.50f);
+            Assert.AreEqual(NanayaFPhase.Planning, nf.Phase);
+
+            float hpBefore = enemy.Health;
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[1], new Vector2(800f, 0f))));
+            int finalCues = 0;
+            for (int i = 0; i < TestTime.Ticks(1.5f); i++)
+            {
+                sim.Step();
+                finalCues += CountCueThisTick(sim, shiki.Id, nfIdx, NanayaF.CueFinalStrike);
+            }
+
+            Assert.AreEqual(1, finalCues, "F-W contact must emit CueFinalStrike");
+            Assert.AreEqual(NanayaFPhase.None, nf.Phase);
+            Assert.AreEqual(0f, sim.UnitHeight(shiki), 1e-3f);
+            Assert.Less(enemy.Health, hpBefore - 80f);
+            Assert.LessOrEqual(Vector2.Distance(shiki.Position, enemy.Position), nf.PassThroughAfterHit + 60f);
+        }
     }
 }

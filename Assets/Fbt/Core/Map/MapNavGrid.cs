@@ -975,8 +975,12 @@ namespace Fbt.Core
 
         public bool LineFree(Vector2 from, Vector2 to) => TraceSegment(from, to, out _);
 
-        bool TraceSegmentCore(Vector2 from, Vector2 to, float wallMargin, float cornerBuffer, bool forDash, out Vector2 lastFree)
+        bool TraceSegmentCore(Vector2 from, Vector2 to, float wallMargin, float cornerBuffer, bool forDash, out Vector2 lastFree) =>
+            TraceSegmentCore(from, to, wallMargin, cornerBuffer, forDash, computeNormal: false, out lastFree, out _);
+
+        bool TraceSegmentCore(Vector2 from, Vector2 to, float wallMargin, float cornerBuffer, bool forDash, bool computeNormal, out Vector2 lastFree, out Vector2 hitNormal)
         {
+            hitNormal = default;
             if (!Simulation.IsFinite(from) || !Simulation.IsFinite(to)) { lastFree = from; return false; }
             if (!IsLoaded) { lastFree = to; return true; }
             if (HasSnowZone && TryGetShiftedSnowOffsetX(from.X, from.Y, out float dx))
@@ -984,22 +988,29 @@ namespace Fbt.Core
                 bool okShifted = TraceSegmentCore(
                     new Vector2(from.X + dx, from.Y),
                     new Vector2(to.X + dx, to.Y),
-                    wallMargin, cornerBuffer, forDash, out var shiftedLast);
+                    wallMargin, cornerBuffer, forDash, computeNormal, out var shiftedLast, out hitNormal);
                 lastFree = new Vector2(shiftedLast.X - dx, shiftedLast.Y);
                 return okShifted;
+            }
+            Vector2 fallbackNormal = default;
+            if (computeNormal)
+            {
+                var rawDelta = to - from;
+                fallbackNormal = rawDelta.LengthSquared() > 1e-8f ? -Vector2.Normalize(rawDelta) : Vector2.UnitX;
             }
             if (!IsPointTraversableInMode(from.X, from.Y, ZoneOutside, forDash))
             {
                 CellOf(from.X, from.Y, out int fc, out int fr);
                 if (IsCellTraversableInMode(fc, fr, forDash))
                     from = ClampPointInCellMode(fc, fr, from, forDash);
-                else { lastFree = from; return false; }
+                else { lastFree = from; hitNormal = fallbackNormal; return false; }
             }
-            if (!IsPointTraversableInMode(from.X, from.Y, ZoneOutside, forDash)) { lastFree = from; return false; }
+            if (!IsPointTraversableInMode(from.X, from.Y, ZoneOutside, forDash)) { lastFree = from; hitNormal = fallbackNormal; return false; }
             if (!TryClipSegmentToBox(from, to, OriginX - Cell, OriginY - Cell,
                 OriginX + (Width + 1) * Cell, OriginY + (Height + 1) * Cell, out _, out to))
             {
                 lastFree = from;
+                hitNormal = fallbackNormal;
                 return false;
             }
 
@@ -1012,6 +1023,7 @@ namespace Fbt.Core
                 bool ok = ((col == endCol && row == endRow) || CanStepCellsInMode(col, row, endCol, endRow, forDash))
                     && IsPointTraversableInMode(to.X, to.Y, ZoneOutside, forDash);
                 lastFree = ok ? to : from;
+                if (!ok) hitNormal = fallbackNormal;
                 return ok;
             }
 
@@ -1037,15 +1049,18 @@ namespace Fbt.Core
                 byte mask = activeMask[row * Width + col];
 
                 if (mask != 0xFF && TryClipSegmentInCell(
-                    col, row, mask, from, to, delta, distSq, tEnter, tExit, inEndCell, wallMargin, cornerBuffer, out float hitT))
+                    col, row, mask, from, to, delta, distSq, tEnter, tExit, inEndCell, wallMargin, cornerBuffer, computeNormal, out float hitT, out var cellNormal))
                 {
                     lastFree = SafePointAlong(from, delta, tEnter, hitT, backoffT, forDash);
+                    if (computeNormal)
+                        hitNormal = cellNormal.LengthSquared() > 1e-6f ? Vector2.Normalize(cellNormal) : fallbackNormal;
                     return false;
                 }
                 if (inEndCell)
                 {
                     if (IsPointTraversableInMode(to.X, to.Y, ZoneOutside, forDash)) { lastFree = to; return true; }
                     lastFree = SafePointAlong(from, delta, tEnter, 1f, backoffT, forDash);
+                    hitNormal = fallbackNormal;
                     return false;
                 }
                 if (tNext >= 1f)
@@ -1053,6 +1068,7 @@ namespace Fbt.Core
                     if (CanStepCellsInMode(col, row, endCol, endRow, forDash) && IsPointTraversableInMode(to.X, to.Y, ZoneOutside, forDash))
                     { lastFree = to; return true; }
                     lastFree = SafePointAlong(from, delta, tEnter, 1f, backoffT, forDash);
+                    hitNormal = fallbackNormal;
                     return false;
                 }
 
@@ -1073,18 +1089,24 @@ namespace Fbt.Core
                 if (!CanStepCellsInMode(col, row, nextCol, nextRow, forDash))
                 {
                     lastFree = SafePointAlong(from, delta, tEnter, tNext, backoffT, forDash);
+                    if (computeNormal)
+                    {
+                        var stepNorm = new Vector2(col - nextCol, row - nextRow);
+                        hitNormal = stepNorm.LengthSquared() > 1e-6f ? Vector2.Normalize(stepNorm) : fallbackNormal;
+                    }
                     return false;
                 }
                 col = nextCol; row = nextRow; tEnter = tNext;
             }
 
             lastFree = SafePointAlong(from, delta, tEnter, tEnter, backoffT, forDash);
+            hitNormal = fallbackNormal;
             return false;
         }
 
         bool TryClipSegmentInCell(
             int col, int row, byte mask, Vector2 from, Vector2 to, Vector2 delta, float distSq,
-            float tEnter, float tExit, bool inEndCell, float wallMargin, float cornerBuffer, out float hitT)
+            float tEnter, float tExit, bool inEndCell, float wallMargin, float cornerBuffer, bool computeNormal, out float hitT, out Vector2 normal)
         {
             float cx0 = OriginX + col * Cell, cy0 = OriginY + row * Cell;
             float cx1 = cx0 + Cell, cy1 = cy0 + Cell;
@@ -1092,26 +1114,28 @@ namespace Fbt.Core
             float xExit = from.X + delta.X * tExit, yExit = from.Y + delta.Y * tExit;
             bool clipped = false;
             float bestT = float.PositiveInfinity;
+            Vector2 bestNormal = default;
 
             if ((mask & (1 << 1)) == 0)
-                ClipSlab(from.X, delta.X, xEnter, xExit, cx0 + SlabMargin(wallMargin, cornerBuffer, xEnter - cx0, inEndCell, to.X - cx0), true, tEnter, tExit, ref clipped, ref bestT);
+                ClipSlab(from.X, delta.X, xEnter, xExit, cx0 + SlabMargin(wallMargin, cornerBuffer, xEnter - cx0, inEndCell, to.X - cx0), true, tEnter, tExit, computeNormal, Vector2.UnitX, ref clipped, ref bestT, ref bestNormal);
             if ((mask & (1 << 0)) == 0)
-                ClipSlab(from.X, delta.X, xEnter, xExit, cx1 - SlabMargin(wallMargin, cornerBuffer, cx1 - xEnter, inEndCell, cx1 - to.X), false, tEnter, tExit, ref clipped, ref bestT);
+                ClipSlab(from.X, delta.X, xEnter, xExit, cx1 - SlabMargin(wallMargin, cornerBuffer, cx1 - xEnter, inEndCell, cx1 - to.X), false, tEnter, tExit, computeNormal, -Vector2.UnitX, ref clipped, ref bestT, ref bestNormal);
             if ((mask & (1 << 3)) == 0)
-                ClipSlab(from.Y, delta.Y, yEnter, yExit, cy0 + SlabMargin(wallMargin, cornerBuffer, yEnter - cy0, inEndCell, to.Y - cy0), true, tEnter, tExit, ref clipped, ref bestT);
+                ClipSlab(from.Y, delta.Y, yEnter, yExit, cy0 + SlabMargin(wallMargin, cornerBuffer, yEnter - cy0, inEndCell, to.Y - cy0), true, tEnter, tExit, computeNormal, Vector2.UnitY, ref clipped, ref bestT, ref bestNormal);
             if ((mask & (1 << 2)) == 0)
-                ClipSlab(from.Y, delta.Y, yEnter, yExit, cy1 - SlabMargin(wallMargin, cornerBuffer, cy1 - yEnter, inEndCell, cy1 - to.Y), false, tEnter, tExit, ref clipped, ref bestT);
+                ClipSlab(from.Y, delta.Y, yEnter, yExit, cy1 - SlabMargin(wallMargin, cornerBuffer, cy1 - yEnter, inEndCell, cy1 - to.Y), false, tEnter, tExit, computeNormal, -Vector2.UnitY, ref clipped, ref bestT, ref bestNormal);
 
             if ((mask & 0x8A) == 0x0A)
-                ClipCorner(cx0, cy0, wallMargin, cornerBuffer, from, to, delta, distSq, tEnter, tExit, ref clipped, ref bestT);
+                ClipCorner(cx0, cy0, wallMargin, cornerBuffer, from, to, delta, distSq, tEnter, tExit, computeNormal, ref clipped, ref bestT, ref bestNormal);
             if ((mask & 0x29) == 0x09)
-                ClipCorner(cx1, cy0, wallMargin, cornerBuffer, from, to, delta, distSq, tEnter, tExit, ref clipped, ref bestT);
+                ClipCorner(cx1, cy0, wallMargin, cornerBuffer, from, to, delta, distSq, tEnter, tExit, computeNormal, ref clipped, ref bestT, ref bestNormal);
             if ((mask & 0x46) == 0x06)
-                ClipCorner(cx0, cy1, wallMargin, cornerBuffer, from, to, delta, distSq, tEnter, tExit, ref clipped, ref bestT);
+                ClipCorner(cx0, cy1, wallMargin, cornerBuffer, from, to, delta, distSq, tEnter, tExit, computeNormal, ref clipped, ref bestT, ref bestNormal);
             if ((mask & 0x15) == 0x05)
-                ClipCorner(cx1, cy1, wallMargin, cornerBuffer, from, to, delta, distSq, tEnter, tExit, ref clipped, ref bestT);
+                ClipCorner(cx1, cy1, wallMargin, cornerBuffer, from, to, delta, distSq, tEnter, tExit, computeNormal, ref clipped, ref bestT, ref bestNormal);
 
             hitT = bestT;
+            normal = bestNormal;
             return clipped;
         }
 
@@ -1125,27 +1149,46 @@ namespace Fbt.Core
             return m;
         }
 
+        static void RecordClipHit(float t, Vector2 n, bool computeNormal, ref bool clipped, ref float bestT, ref Vector2 bestNormal)
+        {
+            if (!computeNormal)
+            {
+                clipped = true;
+                if (t < bestT) bestT = t;
+                return;
+            }
+            if (!clipped || t < bestT - 1e-5f)
+            {
+                clipped = true;
+                bestT = t;
+                bestNormal = n;
+            }
+            else if (MathF.Abs(t - bestT) <= 1e-5f)
+            {
+                bestNormal += n;
+            }
+        }
+
         static void ClipSlab(float fromCoord, float deltaCoord, float enterCoord, float exitCoord,
-            float bound, bool isMin, float tEnter, float tExit, ref bool clipped, ref float bestT)
+            float bound, bool isMin, float tEnter, float tExit, bool computeNormal, Vector2 n,
+            ref bool clipped, ref float bestT, ref Vector2 bestNormal)
         {
             if (isMin ? enterCoord < bound : enterCoord > bound)
             {
-                clipped = true;
-                if (tEnter < bestT) bestT = tEnter;
+                RecordClipHit(tEnter, n, computeNormal, ref clipped, ref bestT, ref bestNormal);
                 return;
             }
             bool crosses = isMin ? (deltaCoord < -1e-9f && exitCoord < bound) : (deltaCoord > 1e-9f && exitCoord > bound);
             if (crosses)
             {
                 float t = Math.Clamp((bound - fromCoord) / deltaCoord, tEnter, tExit);
-                clipped = true;
-                if (t < bestT) bestT = t;
+                RecordClipHit(t, n, computeNormal, ref clipped, ref bestT, ref bestNormal);
             }
         }
 
         void ClipCorner(float vx, float vy, float wallMargin, float cornerBuffer,
-            Vector2 from, Vector2 to, Vector2 delta, float distSq, float tEnter, float tExit,
-            ref bool clipped, ref float bestT)
+            Vector2 from, Vector2 to, Vector2 delta, float distSq, float tEnter, float tExit, bool computeNormal,
+            ref bool clipped, ref float bestT, ref Vector2 bestNormal)
         {
             float r = wallMargin;
             if (cornerBuffer > 0f)
@@ -1156,7 +1199,12 @@ namespace Fbt.Core
             }
             float rSq = r * r, fx = from.X - vx, fy = from.Y - vy;
             float ex = fx + delta.X * tEnter, ey = fy + delta.Y * tEnter;
-            if (ex * ex + ey * ey < rSq) { clipped = true; if (tEnter < bestT) bestT = tEnter; return; }
+            if (ex * ex + ey * ey < rSq)
+            {
+                var n = computeNormal ? (ex * ex + ey * ey > 1e-6f ? Vector2.Normalize(new Vector2(ex, ey)) : Vector2.UnitX) : default;
+                RecordClipHit(tEnter, n, computeNormal, ref clipped, ref bestT, ref bestNormal);
+                return;
+            }
             float b = fx * delta.X + fy * delta.Y, c = fx * fx + fy * fy;
             float disc = b * b - distSq * (c - rSq);
             if (disc <= 0f) return;
@@ -1167,7 +1215,16 @@ namespace Fbt.Core
             {
                 float mid = 0.5f * (lo + hi);
                 float mx = fx + delta.X * mid, my = fy + delta.Y * mid;
-                if (mx * mx + my * my < rSq) { clipped = true; if (lo < bestT) bestT = lo; }
+                if (mx * mx + my * my < rSq)
+                {
+                    Vector2 n = default;
+                    if (computeNormal)
+                    {
+                        var vn = new Vector2(fx + delta.X * lo, fy + delta.Y * lo);
+                        n = vn.LengthSquared() > 1e-6f ? Vector2.Normalize(vn) : Vector2.UnitX;
+                    }
+                    RecordClipHit(lo, n, computeNormal, ref clipped, ref bestT, ref bestNormal);
+                }
             }
         }
 

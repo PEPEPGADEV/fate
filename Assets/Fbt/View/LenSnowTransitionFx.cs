@@ -95,7 +95,7 @@ namespace Fbt.View
                 b.Remaining -= dt;
                 if (b.Remaining <= 0f || b.Root == null)
                 {
-                    if (b.Root != null) DestroyObj(b.Root);
+                    ViewRuntimeUtils.DestroySafe(b.Root);
                     Active.RemoveAt(i);
                 }
                 else
@@ -108,17 +108,17 @@ namespace Fbt.View
         internal static void ClearAll()
         {
             for (int i = 0; i < Active.Count; i++)
-                if (Active[i].Root != null) DestroyObj(Active[i].Root);
+                ViewRuntimeUtils.DestroySafe(Active[i].Root);
             Active.Clear();
         }
 
         internal static void Dispose()
         {
             ClearAll();
-            DestroyAsset(ref shardMat);
-            DestroyAsset(ref sparkMat);
-            DestroyAsset(ref shardTex);
-            DestroyAsset(ref sparkTex);
+            ViewRuntimeUtils.DestroySafe(ref shardMat);
+            ViewRuntimeUtils.DestroySafe(ref sparkMat);
+            ViewRuntimeUtils.DestroySafe(ref shardTex);
+            ViewRuntimeUtils.DestroySafe(ref sparkTex);
         }
 
         internal static void PrewarmAssets()
@@ -384,20 +384,6 @@ namespace Fbt.View
             tex.SetPixels32(px);
             tex.Apply(updateMipmaps: false, makeNoLongerReadable: true);
             return tex;
-        }
-
-        static void DestroyObj(Object obj)
-        {
-            if (obj == null) return;
-            if (Application.isPlaying) Object.Destroy(obj);
-            else Object.DestroyImmediate(obj);
-        }
-
-        static void DestroyAsset<T>(ref T obj) where T : Object
-        {
-            if (obj == null) return;
-            DestroyObj(obj);
-            obj = null;
         }
     }
 }

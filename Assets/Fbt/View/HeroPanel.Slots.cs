@@ -746,39 +746,18 @@ namespace Fbt.View
             }
 
             var sealEmblem = root.Q("master-seal-emblem");
-            if (sealEmblem != null && Resources.Load<Texture2D>("Hud/cmd_seal_1") is Texture2D sealTex)
+            if (sealEmblem != null && HudAssets.LoadTexture("Hud/cmd_seal_1") is Texture2D sealTex)
                 sealEmblem.style.backgroundImage = new StyleBackground(sealTex);
         }
 
         static readonly string[] QueueCountStrings = { "", "ОЧЕР", "ОЧ×2", "ОЧ×3", "ОЧ×4", "ОЧ×5", "ОЧ×6", "ОЧ×7", "ОЧ×8" };
-        static readonly string[] WholeSecStrings = BuildWholeSecStrings(301);
-        static readonly string[] TenthSecStrings = BuildTenthSecStrings(201);
-
-        static string[] BuildWholeSecStrings(int count)
-        {
-            var arr = new string[count];
-            for (int i = 0; i < count; i++) arr[i] = i + " с";
-            return arr;
-        }
-
-        static string[] BuildTenthSecStrings(int count)
-        {
-            var arr = new string[count];
-            for (int i = 0; i < count; i++) arr[i] = (i * 0.1f).ToString("0.0") + " с";
-            return arr;
-        }
 
         static string FormatQueueCount(int queued) =>
             (uint)queued < (uint)QueueCountStrings.Length ? QueueCountStrings[queued] : $"ОЧ×{queued}";
 
-        static string FormatWholeSec(int sec) =>
-            (uint)sec < (uint)WholeSecStrings.Length ? WholeSecStrings[sec] : FormatWholeInt(sec) + " с";
+        static string FormatWholeSec(int sec) => HudFormat.WholeSec(sec);
 
-        static string FormatTenthsSec(float value)
-        {
-            int tenths = Mathf.Max(0, Mathf.CeilToInt(value * 10f));
-            return (uint)tenths < (uint)TenthSecStrings.Length ? TenthSecStrings[tenths] : FormatTenths(value) + " с";
-        }
+        static string FormatTenthsSec(float value) => HudFormat.TenthSec(value);
 
         /// <summary>Radial cooldown mask, cast/charge reveal, golden active-window sweep, and sky-blue charge recharge ring.</summary>
         sealed class AbilityProgress : VisualElement

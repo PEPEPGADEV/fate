@@ -15,22 +15,22 @@ namespace Fbt.Tools
     /// </summary>
     public static class FuyukiEmiyaBuilder
     {
-        public const string CityDressPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/CityDress.prefab";
-        public const string TreesPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/Trees.prefab";
-        public const string StreetLampsPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/StreetLamps.prefab";
-        public const string EmiyaMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiEmiyaMeshes.asset";
+        public const string CityDressPrefabPath = FuyukiPaths.CityDressPrefab;
+        public const string TreesPrefabPath = FuyukiPaths.TreesPrefab;
+        public const string StreetLampsPrefabPath = FuyukiPaths.StreetLampsPrefab;
+        public const string EmiyaMeshesPath = FuyukiPaths.MeshesDir + "/FuyukiEmiyaMeshes.asset";
 
-        const string StonePlinthMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_078.mat";
-        const string StoneCopingMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_079.mat";
-        const string PlasterMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_080.mat";
-        const string RoofTileMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_686.mat";
-        const string DarkGraniteMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_tomb_granite.mat";
-        const string GravelMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_gothic_stone.mat";
-        const string EngawaWoodMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_park_wood.mat";
-        const string DarkTimberMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_dark_timber.mat";
-        const string LanternGlowMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_lantern_glow.mat";
-        const string WaterMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_water_625.mat";
-        const string BambooMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_grave_turf.mat";
+        const string StonePlinthMatPath = FuyukiPaths.WallMat;
+        const string StoneCopingMatPath = FuyukiPaths.CopingMat;
+        const string PlasterMatPath = FuyukiPaths.MaterialsDir + "/lit_080.mat";
+        const string RoofTileMatPath = FuyukiPaths.MaterialsDir + "/lit_686.mat";
+        const string DarkGraniteMatPath = FuyukiPaths.TombGraniteMat;
+        const string GravelMatPath = FuyukiPaths.GothicStoneMat;
+        const string EngawaWoodMatPath = FuyukiPaths.ParkWoodMat;
+        const string DarkTimberMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_dark_timber.mat";
+        const string LanternGlowMatPath = FuyukiPaths.LanternGlowMat;
+        const string WaterMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_water_625.mat";
+        const string BambooMatPath = FuyukiPaths.GraveTurfMat;
 
         static readonly string[] SakuraTreePrefabs =
         {
@@ -523,8 +523,8 @@ namespace Fbt.Tools
             Material walkStoneMat, Material wallStoneMat, Material plasterMat, Material roofMat, Material ridgeMat,
             Material darkTimberMat, Material engawaWoodMat, Material glowMat, Material gravelMat, Material waterMat, Material bambooMat)
         {
-            var root = PrefabUtility.LoadPrefabContents(CityDressPrefabPath);
-            try
+            var em = m;
+            FuyukiDistrictUtils.EditPrefab(CityDressPrefabPath, root =>
             {
                 var legacy = FuyukiDistrictUtils.FindChildByName(root.transform, "o_jp_emiya");
                 if (legacy != null) legacy.gameObject.SetActive(false);
@@ -535,26 +535,20 @@ namespace Fbt.Tools
                 var group = new GameObject("EmiyaResidence");
                 group.transform.SetParent(root.transform, false);
 
-                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaWalkThresholdsAndPaths", m.WalkStone, walkStoneMat, MapSurfaceKind.WalkableGround, false);
-                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaBuildingsAndWallStone", m.WallStone, wallStoneMat, MapSurfaceKind.Obstacle, false);
-                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaPlasterWalls", m.Plaster, plasterMat, MapSurfaceKind.Obstacle, true);
-                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaKawaraRoofs", m.RoofTiles, roofMat, MapSurfaceKind.Ignored, false);
-                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaRidgeTiles", m.RidgeGranite, ridgeMat, MapSurfaceKind.Ignored, false);
-                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaTimberStructure", m.TimberObs, darkTimberMat, MapSurfaceKind.Obstacle, false);
-                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaTimberBeamsHigh", m.TimberHigh, darkTimberMat, MapSurfaceKind.Ignored, false);
-                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaEngawaDeck", m.EngawaWood, engawaWoodMat, MapSurfaceKind.Obstacle, false);
-                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaShojiAndLanternGlow", m.ShojiGlow, glowMat, MapSurfaceKind.Ignored, false);
-                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaCourtyardStone", m.GardenStone, walkStoneMat, MapSurfaceKind.Obstacle, false);
-                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaTsukubaiGravel", m.Gravel, gravelMat, MapSurfaceKind.Ignored, false);
-                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaTsukubaiWater", m.Water, waterMat, MapSurfaceKind.Ignored, false);
-                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaTsukubaiBamboo", m.Bamboo, bambooMat, MapSurfaceKind.Ignored, false);
-
-                PrefabUtility.SaveAsPrefabAsset(root, CityDressPrefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaWalkThresholdsAndPaths", em.WalkStone, walkStoneMat, MapSurfaceKind.WalkableGround, false);
+                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaBuildingsAndWallStone", em.WallStone, wallStoneMat, MapSurfaceKind.Obstacle, false);
+                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaPlasterWalls", em.Plaster, plasterMat, MapSurfaceKind.Obstacle, true);
+                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaKawaraRoofs", em.RoofTiles, roofMat, MapSurfaceKind.Ignored, false);
+                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaRidgeTiles", em.RidgeGranite, ridgeMat, MapSurfaceKind.Ignored, false);
+                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaTimberStructure", em.TimberObs, darkTimberMat, MapSurfaceKind.Obstacle, false);
+                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaTimberBeamsHigh", em.TimberHigh, darkTimberMat, MapSurfaceKind.Ignored, false);
+                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaEngawaDeck", em.EngawaWood, engawaWoodMat, MapSurfaceKind.Obstacle, false);
+                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaShojiAndLanternGlow", em.ShojiGlow, glowMat, MapSurfaceKind.Ignored, false);
+                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaCourtyardStone", em.GardenStone, walkStoneMat, MapSurfaceKind.Obstacle, false);
+                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaTsukubaiGravel", em.Gravel, gravelMat, MapSurfaceKind.Ignored, false);
+                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaTsukubaiWater", em.Water, waterMat, MapSurfaceKind.Ignored, false);
+                FuyukiDistrictUtils.AddNode(group.transform, "EmiyaTsukubaiBamboo", em.Bamboo, bambooMat, MapSurfaceKind.Ignored, false);
+            });
         }
 
         static void UpdateEmiyaTrees()
@@ -563,8 +557,7 @@ namespace Fbt.Tools
             var mapPrefabs = LoadPrefabPool(MapleTreePrefabs);
             var pinPrefabs = LoadPrefabPool(PineTreePrefabs);
 
-            var root = PrefabUtility.LoadPrefabContents(TreesPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(TreesPrefabPath, root =>
             {
                 var old = root.transform.Find("EmiyaResidenceTrees");
                 if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
@@ -617,13 +610,7 @@ namespace Fbt.Tools
                     if (inst.TryGetComponent<FuyukiTreeInstance>(out var tree))
                         tree.Tint = sp.tint;
                 }
-
-                PrefabUtility.SaveAsPrefabAsset(root, TreesPrefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+            });
         }
 
         static GameObject[] LoadPrefabPool(string[] paths)

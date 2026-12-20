@@ -180,7 +180,8 @@ namespace Fbt.Core
             || id == ItemId.DuelTomato || id == ItemId.DuelBigBob;
 
         public const float MegaShadowGuardCooldown = 25f;
-        public const float BigBobCooldown = 30f;
+        public const float BigBobCooldown = 60f;
+        public const float BigBobLifetime = 30f;
         public const float MegaShadowGuardDefenseDuration = 4f;
         public const float MegaStrashilkaSquashPopDuration = 0.30f;
 
@@ -418,8 +419,8 @@ namespace Fbt.Core
             hitogamiRatInflateDuration = AbilityVal(HitogamiRatKey, "inflate_duration", 3.37f);
             hitogamiRatExplosionRadius = AbilityVal(HitogamiRatKey, "explosion_radius", 450f);
             hitogamiRatExplosionDamage = AbilityVal(HitogamiRatKey, "explosion_damage", 450f);
-            hitogamiRatPoisonDuration = AbilityVal(HitogamiRatKey, "poison_duration", 10f);
-            hitogamiRatPoisonDps = AbilityVal(HitogamiRatKey, "poison_dps", 35f);
+            hitogamiRatPoisonDuration = AbilityVal(HitogamiRatKey, "poison_duration", 5f);
+            hitogamiRatPoisonDps = AbilityVal(HitogamiRatKey, "poison_dps", 70f);
             hitogamiRatPoisonTickInterval = Math.Max(0.1f, AbilityVal(HitogamiRatKey, "poison_tick_interval", 0.5f));
 
             Array.Clear(costs, 0, costs.Length);
@@ -432,7 +433,7 @@ namespace Fbt.Core
             costs[(int)ItemId.Bat] = (int)KvFloat(BatKey, "ItemCost", 5000f);
             costs[(int)ItemId.Kawarimi] = (int)KvFloat(KawarimiKey, "ItemCost", 5000f);
             costs[(int)ItemId.DoomShroom] = (int)KvFloat(DoomShroomKey, "ItemCost", 7500f);
-            costs[(int)ItemId.HitogamiRat] = (int)KvFloat(HitogamiRatKey, "ItemCost", 6000f);
+            costs[(int)ItemId.HitogamiRat] = (int)KvFloat(HitogamiRatKey, "ItemCost", 4500f);
             costs[(int)ItemId.Squash] = (int)KvFloat(SquashKey, "ItemCost", 5000f);
             costs[(int)ItemId.WardObserver] = (int)KvFloat(WardObserverKey, "ItemCost", 2500f);
             costs[(int)ItemId.WardSentry] = (int)KvFloat(WardSentryKey, "ItemCost", 750f);

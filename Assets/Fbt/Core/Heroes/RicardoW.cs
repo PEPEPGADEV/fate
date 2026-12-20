@@ -253,7 +253,8 @@ namespace Fbt.Core
                 return;
             if (!RicardoR.CanCarry(target) || RicardoGrabHoldModifier.Of(target) != null)
                 return;
-            if (!RicardoR.CanGrabNonComboTarget(sim, caster, target))
+            int wLvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int wClamp);
+            if (!Simulation.CanGrabEnemy(sim, caster, target, wLvl, wClamp))
             {
                 End(sim, caster);
                 return;
@@ -268,7 +269,7 @@ namespace Fbt.Core
                 DriveHadMark = hadMark;
             }
 
-            if (target.Dash != null && !RicardoF.IsUnstoppableDash(target, target.Dash))
+            if (target.Dash != null)
             {
                 sim.EndDash(target, DashEnd.Collide);
                 sim.EmitEvent(target.Id, SimEventKind.DefensePierced);

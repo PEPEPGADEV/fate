@@ -740,10 +740,12 @@ namespace Fbt.View
             float health = HudPerception.Health(sim, own, unit, maxHealth);
             bool hideEnemyHp = isEnemy && !isWard && !isNoHpDeployable && unit.HidesHealthFromEnemies;
             WardModifier wardMod = isWard && !isEnemy ? WardModifier.Of(unit) : null;
-            SquashAbility squashMod = isSquash && !isEnemy ? SquashAbility.Of(unit) : null;
+            SquashAbility squashMod = isSquash ? SquashAbility.Of(unit) : null;
             StrashilkaMineAbility strashilkaMod = isStrashilkaMine ? StrashilkaMineAbility.Of(unit) : null;
+            bool showSquashTimer = squashMod != null && squashMod.LifetimeRemaining > 0f
+                && (squashMod.IsBigBob ? squashMod.LifetimeDuration > 0f : (!isEnemy && squashMod.Stage == SquashStage.Armed));
             float timerRemaining = wardMod != null ? wardMod.Remaining
-                : (squashMod != null && !squashMod.IsBigBob && squashMod.Stage == SquashStage.Armed ? squashMod.LifetimeRemaining : 0f);
+                : (showSquashTimer ? squashMod.LifetimeRemaining : 0f);
             bool showWardTimer = timerRemaining > 0f;
             bool showStrashilkaCharge = strashilkaMod != null && strashilkaMod.Stage == StrashilkaMineStage.Armed;
             bool showHpLabel = !isWard && !isNoHpDeployable && !hideEnemyHp && showNumbers;
@@ -875,8 +877,8 @@ namespace Fbt.View
             }
             else if (unit.Loadout == Loadouts.Squash)
             {
-                if (!isEnemy && SquashAbility.Of(unit) is SquashAbility sq && !sq.IsBigBob && sq.Stage == SquashStage.Armed
-                    && sq.LifetimeRemaining > 0f)
+                if (SquashAbility.Of(unit) is SquashAbility sq && sq.LifetimeRemaining > 0f
+                    && (sq.IsBigBob ? sq.LifetimeDuration > 0f : (!isEnemy && sq.Stage == SquashStage.Armed)))
                 {
                     float maxLife = sq.LifetimeDuration > 0f ? sq.LifetimeDuration : ItemCatalog.SquashLifetime;
                     subFrac = Mathf.Clamp01(sq.LifetimeRemaining / Mathf.Max(0.1f, maxLife));

@@ -19,7 +19,7 @@ namespace Fbt.Core
     /// Chasing (bursts out of the nearest building wall and runs toward the enemy for 3 s) ->
     /// Leaping (0.28 s hop onto enemy head) ->
     /// Inflating (3.37 s swelling atop enemy's head, synced to im_about_to_blow.mp3) ->
-    /// Detonates in an AoE dealing LVL 2 magical damage and applying 10 s HitogamiPoisonModifier.
+    /// Detonates in an AoE dealing LVL 2 magical damage and applying 5 s HitogamiPoisonModifier.
     /// Interrupt-safe: never stuns, locks, cancels casts/dashes, or interferes with combos.
     /// </summary>
     public sealed class HitogamiRatAbility : Ability
@@ -65,9 +65,7 @@ namespace Fbt.Core
             BuildingId = building != null ? building.Id : -1;
             CheckTimer = InfestCheckInterval;
             var pos = building != null ? building.Center : rat.Position;
-            rat.Position = pos;
-            for (int h = 0; h < rat.history.Length; h++) rat.history[h] = pos;
-            rat.LastTeleportTick = sim.Tick;
+            rat.SnapPosition(pos, sim.Tick);
             StartPosition = pos;
             LandPosition = pos;
         }
@@ -179,9 +177,7 @@ namespace Fbt.Core
                     if (closest == null) return;
 
                     BuildingId = -1;
-                    rat.Position = bestExit;
-                    for (int h = 0; h < rat.history.Length; h++) rat.history[h] = bestExit;
-                    rat.LastTeleportTick = sim.Tick;
+                    rat.SnapPosition(bestExit, sim.Tick);
                     Simulation.Face(rat, bestOutward, instant: true);
                     StartChase(sim, rat, closest);
                     sim.EmitEvent(rat.Id, SimEventKind.ItemEffect, (int)ItemId.HitogamiRat, secondaryId: 3, position: bestExit);

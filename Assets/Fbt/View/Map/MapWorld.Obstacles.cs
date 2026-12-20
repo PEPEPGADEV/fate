@@ -387,17 +387,7 @@ namespace Fbt.View
 
                 float rayOriginY = wb.max.y + 1.0f;
                 var ray = new Ray(new Vector3(worldX, rayOriginY, worldZ), Vector3.down);
-                var tr = e.Renderer.transform;
-                var w2l = tr.worldToLocalMatrix;
-                var l2w = tr.localToWorldMatrix;
-
-                Vector3 localOrigin = w2l.MultiplyPoint3x4(ray.origin);
-                Vector3 localDir = w2l.MultiplyVector(ray.direction);
-                float localDirLen = localDir.magnitude;
-                if (localDirLen < 1e-6f) continue;
-                Vector3 localDirNorm = localDir / localDirLen;
-
-                if (!TryClipRayToAabb(localOrigin, localDirNorm, e.LocalBounds.min, e.LocalBounds.max, out float tEnterLocal, out float tExitLocal))
+                if (!TryPrepareLocalRay(e, ray.origin, ray.direction, out var l2w, out var localOrigin, out var localDirNorm, out float localDirLen, out float tEnterLocal, out float tExitLocal))
                     continue;
 
                 float localBestT = float.IsNegativeInfinity(colBestY) ? float.PositiveInfinity : MathF.Max(0.01f, rayOriginY - colBestY);
@@ -406,49 +396,26 @@ namespace Fbt.View
 
                 if (e.Mesh.isReadable)
                 {
-                    if (!e.MeshDataCached) BuildMeshSpatialGrid(e);
-                    var verts = e.Verts;
-                    var tris = e.Tris;
-                    if (verts == null || tris == null || tris.Length < 3) continue;
-
-                    if (e.HasGrid)
+                    float tMaxLocal = MathF.Min(tExitLocal, localBestT * localDirLen);
+                    var filter = new ObstacleVerticalFilter
                     {
-                        float tMaxLocal = MathF.Min(tExitLocal, localBestT * localDirLen);
-                        Vector3 candHit = default;
-                        Vector3 candNormal = Vector3.up;
-                        if (RaycastGridTriangles(e, ray, localOrigin, localDirNorm, localDirLen, tEnterLocal, tMaxLocal,
-                            l2w, casterWorld, rangeLimitSq, ref localBestT, ref candHit, ref candNormal)
-                            && candHit.y > colBestY)
-                        {
-                            colBestY = bestY = candHit.y;
-                            bestHit = candHit;
-                            bestNormal = candNormal.y < 0f ? -candNormal : candNormal;
-                            hitAny = true;
-                        }
-                    }
-                    else
+                        Owner = this,
+                        WorldRay = ray,
+                        LocalDirLen = localDirLen,
+                        LocalBestT = localBestT,
+                        ColBestY = colBestY,
+                        RangeLimitSq = rangeLimitSq,
+                        CasterWorld = casterWorld,
+                        L2W = l2w,
+                        BestHit = bestHit,
+                        BestNormal = bestNormal,
+                    };
+                    if (RaycastMeshTriangles(e, localOrigin, localDirNorm, tEnterLocal, tMaxLocal, ref filter))
                     {
-                        for (int t = 0; t + 2 < tris.Length; t += 3)
-                        {
-                            var v0 = verts[tris[t]];
-                            var v1 = verts[tris[t + 1]];
-                            var v2 = verts[tris[t + 2]];
-                            if (!IntersectRayTriangle(localOrigin, localDirNorm, v0, v1, v2, out float localT, out var localN))
-                                continue;
-                            float worldT = localT / localDirLen;
-                            if (worldT <= 0.01f || worldT >= localBestT) continue;
-
-                            Vector3 wHit = ray.origin + ray.direction * worldT;
-                            if (wHit.y <= colBestY || !IsValidObstacleHit(wHit, casterWorld, rangeLimitSq)) continue;
-
-                            localBestT = worldT;
-                            colBestY = bestY = wHit.y;
-                            bestHit = wHit;
-                            Vector3 wn = l2w.MultiplyVector(localN);
-                            if (wn.y < 0f) wn = -wn;
-                            bestNormal = wn.sqrMagnitude > 1e-6f ? wn.normalized : Vector3.up;
-                            hitAny = true;
-                        }
+                        colBestY = bestY = filter.ColBestY;
+                        bestHit = filter.BestHit;
+                        bestNormal = filter.BestNormal;
+                        hitAny = true;
                     }
                 }
                 else
@@ -513,56 +480,32 @@ namespace Fbt.View
                 if (cand.BoundsDist > bestT) break;
 
                 var e = cand.Entry;
-                var tr = e.Renderer.transform;
-                var w2l = tr.worldToLocalMatrix;
-                var l2w = tr.localToWorldMatrix;
-
-                Vector3 localOrigin = w2l.MultiplyPoint3x4(ray.origin);
-                Vector3 localDir = w2l.MultiplyVector(ray.direction);
-                float localDirLen = localDir.magnitude;
-                if (localDirLen < 1e-6f) continue;
-                Vector3 localDirNorm = localDir / localDirLen;
-
-                if (!TryClipRayToAabb(localOrigin, localDirNorm, e.LocalBounds.min, e.LocalBounds.max, out float tEnterLocal, out float tExitLocal))
+                if (!TryPrepareLocalRay(e, ray.origin, ray.direction, out var l2w, out var localOrigin, out var localDirNorm, out float localDirLen, out float tEnterLocal, out float tExitLocal))
                     continue;
                 float worldBoundsT = tEnterLocal / localDirLen;
                 if (worldBoundsT > bestT) continue;
 
                 if (e.Mesh.isReadable)
                 {
-                    if (!e.MeshDataCached) BuildMeshSpatialGrid(e);
-                    var verts = e.Verts;
-                    var tris = e.Tris;
-                    if (verts == null || tris == null || tris.Length < 3) continue;
-
-                    if (e.HasGrid)
+                    float tMaxLocal = MathF.Min(tExitLocal, bestT * localDirLen);
+                    var filter = new ObstacleRayFilter
                     {
-                        float tMaxLocal = MathF.Min(tExitLocal, bestT * localDirLen);
-                        if (RaycastGridTriangles(e, ray, localOrigin, localDirNorm, localDirLen, tEnterLocal, tMaxLocal,
-                            l2w, casterWorld, rangeLimitSq, ref bestT, ref worldHit, ref worldNormal))
-                            hitAny = true;
-                    }
-                    else
+                        Owner = this,
+                        WorldRay = ray,
+                        LocalDirLen = localDirLen,
+                        BestT = bestT,
+                        RangeLimitSq = rangeLimitSq,
+                        CasterWorld = casterWorld,
+                        L2W = l2w,
+                        WorldHit = worldHit,
+                        WorldNormal = worldNormal,
+                    };
+                    if (RaycastMeshTriangles(e, localOrigin, localDirNorm, tEnterLocal, tMaxLocal, ref filter))
                     {
-                        for (int t = 0; t + 2 < tris.Length; t += 3)
-                        {
-                            var v0 = verts[tris[t]];
-                            var v1 = verts[tris[t + 1]];
-                            var v2 = verts[tris[t + 2]];
-                            if (!IntersectRayTriangle(localOrigin, localDirNorm, v0, v1, v2, out float localT, out var localN))
-                                continue;
-                            float worldT = localT / localDirLen;
-                            if (worldT <= 0.01f || worldT >= bestT) continue;
-
-                            Vector3 wHit = ray.origin + ray.direction * worldT;
-                            if (!IsValidObstacleHit(wHit, casterWorld, rangeLimitSq)) continue;
-
-                            bestT = worldT;
-                            worldHit = wHit;
-                            Vector3 wn = l2w.MultiplyVector(localN);
-                            worldNormal = wn.sqrMagnitude > 1e-6f ? wn.normalized : Vector3.up;
-                            hitAny = true;
-                        }
+                        bestT = filter.BestT;
+                        worldHit = filter.WorldHit;
+                        worldNormal = filter.WorldNormal;
+                        hitAny = true;
                     }
                 }
                 else
@@ -585,77 +528,171 @@ namespace Fbt.View
             return hitAny;
         }
 
-        bool RaycastGridTriangles(
-            GrappleObstacleEntry e,
-            Ray worldRay,
-            Vector3 localOrigin,
-            Vector3 localDir,
-            float localDirLen,
-            float tEnter,
-            float tExit,
-            Matrix4x4 l2w,
-            Vector3 casterWorld,
-            float rangeLimitSq,
-            ref float bestT,
-            ref Vector3 worldHit,
-            ref Vector3 worldNormal)
+        interface ITriangleHitFilter
         {
-            if (tExit < tEnter) return false;
+            bool Evaluate(float localT, Vector3 localNormal);
+        }
+
+        struct ObstacleVerticalFilter : ITriangleHitFilter
+        {
+            public MapWorld Owner;
+            public Ray WorldRay;
+            public float LocalDirLen, LocalBestT, ColBestY, RangeLimitSq;
+            public Vector3 CasterWorld;
+            public Matrix4x4 L2W;
+            public Vector3 BestHit, BestNormal;
+
+            public bool Evaluate(float localT, Vector3 localN)
+            {
+                float worldT = localT / LocalDirLen;
+                if (worldT <= 0.01f || worldT >= LocalBestT) return false;
+                Vector3 wHit = WorldRay.origin + WorldRay.direction * worldT;
+                if (wHit.y <= ColBestY || !Owner.IsValidObstacleHit(wHit, CasterWorld, RangeLimitSq)) return false;
+
+                LocalBestT = worldT;
+                ColBestY = wHit.y;
+                BestHit = wHit;
+                Vector3 wn = L2W.MultiplyVector(localN);
+                if (wn.y < 0f) wn = -wn;
+                BestNormal = wn.sqrMagnitude > 1e-6f ? wn.normalized : Vector3.up;
+                return true;
+            }
+        }
+
+        struct ObstacleRayFilter : ITriangleHitFilter
+        {
+            public MapWorld Owner;
+            public Ray WorldRay;
+            public float LocalDirLen, BestT, RangeLimitSq;
+            public Vector3 CasterWorld;
+            public Matrix4x4 L2W;
+            public Vector3 WorldHit, WorldNormal;
+
+            public bool Evaluate(float localT, Vector3 localN)
+            {
+                float worldT = localT / LocalDirLen;
+                if (worldT <= 0.01f || worldT >= BestT) return false;
+                Vector3 wHit = WorldRay.origin + WorldRay.direction * worldT;
+                if (!Owner.IsValidObstacleHit(wHit, CasterWorld, RangeLimitSq)) return false;
+
+                BestT = worldT;
+                WorldHit = wHit;
+                Vector3 wn = L2W.MultiplyVector(localN);
+                WorldNormal = wn.sqrMagnitude > 1e-6f ? wn.normalized : Vector3.up;
+                return true;
+            }
+        }
+
+        struct VisualGroundFilter : ITriangleHitFilter
+        {
+            public float RayStartY, LocalDirLen, MinY, MaxY, BestY;
+            public Matrix4x4 L2W;
+
+            public bool Evaluate(float localT, Vector3 localN)
+            {
+                float y = RayStartY - (localT / LocalDirLen);
+                if (y < MinY || y > MaxY || y <= BestY) return false;
+                Vector3 wn = L2W.MultiplyVector(localN);
+                float wnSq = wn.sqrMagnitude;
+                if (wnSq < 1e-8f || (wn.y * wn.y) < 0.35f * 0.35f * wnSq) return false;
+                BestY = y;
+                return true;
+            }
+        }
+
+        static bool TryPrepareLocalRay(
+            GrappleObstacleEntry e, Vector3 worldOrigin, Vector3 worldDir,
+            out Matrix4x4 l2w, out Vector3 localOrigin, out Vector3 localDirNorm, out float localDirLen,
+            out float tEnter, out float tExit)
+        {
+            var tr = e.Renderer.transform;
+            var w2l = tr.worldToLocalMatrix;
+            l2w = tr.localToWorldMatrix;
+
+            localOrigin = w2l.MultiplyPoint3x4(worldOrigin);
+            Vector3 localDir = w2l.MultiplyVector(worldDir);
+            localDirLen = localDir.magnitude;
+            if (localDirLen < 1e-6f)
+            {
+                localDirNorm = default;
+                tEnter = tExit = 0f;
+                return false;
+            }
+            localDirNorm = localDir / localDirLen;
+            return TryClipRayToAabb(localOrigin, localDirNorm, e.LocalBounds.min, e.LocalBounds.max, out tEnter, out tExit);
+        }
+
+        /// <summary>
+        /// Unified zero-allocation mesh triangle raycaster supporting both 16×16 XZ spatial-grid traversal
+        /// (with per-ray triangle deduplication stamps and overflow reset) and linear fallback for small meshes.
+        /// </summary>
+        bool RaycastMeshTriangles<TFilter>(
+            GrappleObstacleEntry e,
+            Vector3 localOrigin,
+            Vector3 localDirNorm,
+            float tEnter,
+            float tMaxLocal,
+            ref TFilter filter) where TFilter : struct, ITriangleHitFilter
+        {
+            if (!e.MeshDataCached) BuildMeshSpatialGrid(e);
             var verts = e.Verts;
             var tris = e.Tris;
-            int triCount = tris.Length / 3;
-            if (triStampScratch.Length < triCount)
-                triStampScratch = new int[Math.Max(triCount, triStampScratch.Length * 2)];
-            int stamp = ++rayStampCounter;
-            if (stamp == int.MaxValue)
-            {
-                Array.Clear(triStampScratch, 0, triStampScratch.Length);
-                stamp = rayStampCounter = 1;
-            }
-
-            Vector3 p0 = localOrigin + localDir * tEnter;
-            Vector3 p1 = localOrigin + localDir * tExit;
-            int cx0 = Math.Clamp((int)((MathF.Min(p0.x, p1.x) - e.GridMinX) * e.GridInvCellX), 0, ObstacleGridDim - 1);
-            int cx1 = Math.Clamp((int)((MathF.Max(p0.x, p1.x) - e.GridMinX) * e.GridInvCellX), 0, ObstacleGridDim - 1);
-            int cz0 = Math.Clamp((int)((MathF.Min(p0.z, p1.z) - e.GridMinZ) * e.GridInvCellZ), 0, ObstacleGridDim - 1);
-            int cz1 = Math.Clamp((int)((MathF.Max(p0.z, p1.z) - e.GridMinZ) * e.GridInvCellZ), 0, ObstacleGridDim - 1);
+            if (verts == null || tris == null || tris.Length < 3) return false;
 
             bool hitAny = false;
-            var offsets = e.CellOffsets;
-            var cellTris = e.CellTris;
-
-            for (int cz = cz0; cz <= cz1; cz++)
+            if (e.HasGrid)
             {
-                int row = cz * ObstacleGridDim;
-                for (int cx = cx0; cx <= cx1; cx++)
+                if (tMaxLocal < tEnter) return false;
+                int triCount = tris.Length / 3;
+                if (triStampScratch.Length < triCount)
+                    triStampScratch = new int[Math.Max(triCount, triStampScratch.Length * 2)];
+                int stamp = ++rayStampCounter;
+                if (stamp == int.MaxValue)
                 {
-                    int cellIdx = row + cx;
-                    int start = offsets[cellIdx];
-                    int end = offsets[cellIdx + 1];
-                    for (int k = start; k < end; k++)
+                    Array.Clear(triStampScratch, 0, triStampScratch.Length);
+                    stamp = rayStampCounter = 1;
+                }
+
+                Vector3 p0 = localOrigin + localDirNorm * tEnter;
+                Vector3 p1 = localOrigin + localDirNorm * tMaxLocal;
+                int cx0 = Math.Clamp((int)((MathF.Min(p0.x, p1.x) - e.GridMinX) * e.GridInvCellX), 0, ObstacleGridDim - 1);
+                int cx1 = Math.Clamp((int)((MathF.Max(p0.x, p1.x) - e.GridMinX) * e.GridInvCellX), 0, ObstacleGridDim - 1);
+                int cz0 = Math.Clamp((int)((MathF.Min(p0.z, p1.z) - e.GridMinZ) * e.GridInvCellZ), 0, ObstacleGridDim - 1);
+                int cz1 = Math.Clamp((int)((MathF.Max(p0.z, p1.z) - e.GridMinZ) * e.GridInvCellZ), 0, ObstacleGridDim - 1);
+
+                var offsets = e.CellOffsets;
+                var cellTris = e.CellTris;
+                for (int cz = cz0; cz <= cz1; cz++)
+                {
+                    int row = cz * ObstacleGridDim;
+                    for (int cx = cx0; cx <= cx1; cx++)
                     {
-                        int t = cellTris[k];
-                        int triIdx = t / 3;
-                        if (triStampScratch[triIdx] == stamp) continue;
-                        triStampScratch[triIdx] = stamp;
+                        int cellIdx = row + cx;
+                        int start = offsets[cellIdx];
+                        int end = offsets[cellIdx + 1];
+                        for (int k = start; k < end; k++)
+                        {
+                            int t = cellTris[k];
+                            int triIdx = t / 3;
+                            if (triStampScratch[triIdx] == stamp) continue;
+                            triStampScratch[triIdx] = stamp;
 
-                        var v0 = verts[tris[t]];
-                        var v1 = verts[tris[t + 1]];
-                        var v2 = verts[tris[t + 2]];
-                        if (!IntersectRayTriangle(localOrigin, localDir, v0, v1, v2, out float localT, out var localN))
-                            continue;
-                        float worldT = localT / localDirLen;
-                        if (worldT <= 0.01f || worldT >= bestT) continue;
-
-                        Vector3 wHit = worldRay.origin + worldRay.direction * worldT;
-                        if (!IsValidObstacleHit(wHit, casterWorld, rangeLimitSq)) continue;
-
-                        bestT = worldT;
-                        worldHit = wHit;
-                        Vector3 wn = l2w.MultiplyVector(localN);
-                        worldNormal = wn.sqrMagnitude > 1e-6f ? wn.normalized : Vector3.up;
-                        hitAny = true;
+                            if (!IntersectRayTriangle(localOrigin, localDirNorm, verts[tris[t]], verts[tris[t + 1]], verts[tris[t + 2]], out float localT, out var localN))
+                                continue;
+                            if (filter.Evaluate(localT, localN))
+                                hitAny = true;
+                        }
                     }
+                }
+            }
+            else
+            {
+                for (int t = 0; t + 2 < tris.Length; t += 3)
+                {
+                    if (!IntersectRayTriangle(localOrigin, localDirNorm, verts[tris[t]], verts[tris[t + 1]], verts[tris[t + 2]], out float localT, out var localN))
+                        continue;
+                    if (filter.Evaluate(localT, localN))
+                        hitAny = true;
                 }
             }
             return hitAny;
@@ -855,87 +892,22 @@ namespace Fbt.View
                 if (e.Renderer == null || e.Mesh == null || !e.Renderer.enabled || !e.Renderer.gameObject.activeInHierarchy)
                     continue;
 
-                var tr = e.Renderer.transform;
-                var w2l = tr.worldToLocalMatrix;
-                var l2w = tr.localToWorldMatrix;
-
-                Vector3 localOrigin = w2l.MultiplyPoint3x4(worldOrigin);
-                Vector3 localDir = w2l.MultiplyVector(Vector3.down);
-                float localDirLen = localDir.magnitude;
-                if (localDirLen < 1e-6f) continue;
-                Vector3 localDirNorm = localDir / localDirLen;
-
-                if (!TryClipRayToAabb(localOrigin, localDirNorm, e.LocalBounds.min, e.LocalBounds.max, out float tEnter, out float tExit))
+                if (!TryPrepareLocalRay(e, worldOrigin, Vector3.down, out var l2w, out var localOrigin, out var localDirNorm, out float localDirLen, out float tEnter, out float tExit))
                     continue;
 
-                if (!e.MeshDataCached) BuildMeshSpatialGrid(e);
-                var verts = e.Verts;
-                var tris = e.Tris;
-                if (verts == null || tris == null || tris.Length < 3) continue;
-
-                if (e.HasGrid)
+                var filter = new VisualGroundFilter
                 {
-                    int triCount = tris.Length / 3;
-                    if (triStampScratch.Length < triCount)
-                        triStampScratch = new int[Math.Max(triCount, triStampScratch.Length * 2)];
-                    int stamp = ++rayStampCounter;
-                    if (stamp == int.MaxValue)
-                    {
-                        Array.Clear(triStampScratch, 0, triStampScratch.Length);
-                        stamp = rayStampCounter = 1;
-                    }
-
-                    Vector3 p0 = localOrigin + localDirNorm * tEnter;
-                    Vector3 p1 = localOrigin + localDirNorm * tExit;
-                    int cx0 = Math.Clamp((int)((MathF.Min(p0.x, p1.x) - e.GridMinX) * e.GridInvCellX), 0, ObstacleGridDim - 1);
-                    int cx1 = Math.Clamp((int)((MathF.Max(p0.x, p1.x) - e.GridMinX) * e.GridInvCellX), 0, ObstacleGridDim - 1);
-                    int cz0 = Math.Clamp((int)((MathF.Min(p0.z, p1.z) - e.GridMinZ) * e.GridInvCellZ), 0, ObstacleGridDim - 1);
-                    int cz1 = Math.Clamp((int)((MathF.Max(p0.z, p1.z) - e.GridMinZ) * e.GridInvCellZ), 0, ObstacleGridDim - 1);
-
-                    var offsets = e.CellOffsets;
-                    var cellTris = e.CellTris;
-                    for (int cz = cz0; cz <= cz1; cz++)
-                    {
-                        int row = cz * ObstacleGridDim;
-                        for (int cx = cx0; cx <= cx1; cx++)
-                        {
-                            int cellIdx = row + cx;
-                            int start = offsets[cellIdx];
-                            int end = offsets[cellIdx + 1];
-                            for (int k = start; k < end; k++)
-                            {
-                                int t = cellTris[k];
-                                int triIdx = t / 3;
-                                if (triStampScratch[triIdx] == stamp) continue;
-                                triStampScratch[triIdx] = stamp;
-
-                                if (!IntersectRayTriangle(localOrigin, localDirNorm, verts[tris[t]], verts[tris[t + 1]], verts[tris[t + 2]], out float localT, out var localN))
-                                    continue;
-                                float y = rayStartY - (localT / localDirLen);
-                                if (y < minY || y > maxY || y <= bestY) continue;
-                                Vector3 wn = l2w.MultiplyVector(localN);
-                                float wnSq = wn.sqrMagnitude;
-                                if (wnSq < 1e-8f || (wn.y * wn.y) < 0.35f * 0.35f * wnSq) continue;
-                                bestY = y;
-                                found = true;
-                            }
-                        }
-                    }
-                }
-                else
+                    RayStartY = rayStartY,
+                    LocalDirLen = localDirLen,
+                    MinY = minY,
+                    MaxY = maxY,
+                    BestY = bestY,
+                    L2W = l2w,
+                };
+                if (RaycastMeshTriangles(e, localOrigin, localDirNorm, tEnter, tExit, ref filter))
                 {
-                    for (int t = 0; t + 2 < tris.Length; t += 3)
-                    {
-                        if (!IntersectRayTriangle(localOrigin, localDirNorm, verts[tris[t]], verts[tris[t + 1]], verts[tris[t + 2]], out float localT, out var localN))
-                            continue;
-                        float y = rayStartY - (localT / localDirLen);
-                        if (y < minY || y > maxY || y <= bestY) continue;
-                        Vector3 wn = l2w.MultiplyVector(localN);
-                        float wnSq = wn.sqrMagnitude;
-                        if (wnSq < 1e-8f || (wn.y * wn.y) < 0.35f * 0.35f * wnSq) continue;
-                        bestY = y;
-                        found = true;
-                    }
+                    bestY = filter.BestY;
+                    found = true;
                 }
             }
 

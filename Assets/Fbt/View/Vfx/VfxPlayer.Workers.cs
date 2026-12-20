@@ -600,14 +600,7 @@ namespace Fbt.View
             bool within = true;
             if (planes != null)
             {
-                var def = effect.System.Definition;
-                if (!def.IsScreenSpaceEffect && !def.InfiniteBounds && effect.HasBounds)
-                {
-                    var minU = ToUnity(effect.BoundsMin);
-                    var maxU = ToUnity(effect.BoundsMax);
-                    var bounds = new Bounds((minU + maxU) * 0.5f, Vector3.Max(maxU - minU, Vector3.zero));
-                    if (!GeometryUtility.TestPlanesAABB(planes, bounds)) return;
-                }
+                if (!TryTestEffectFrustum(effect, planes)) return;
                 alpha = DrawAlpha(effect, modelContext.Camera, out within);
             }
             modelContext.EffectAlpha = alpha;
@@ -620,14 +613,7 @@ namespace Fbt.View
             bool within = true;
             if (planes != null)
             {
-                var def = effect.System.Definition;
-                if (!def.IsScreenSpaceEffect && !def.InfiniteBounds && effect.HasBounds)
-                {
-                    var minU = ToUnity(effect.BoundsMin);
-                    var maxU = ToUnity(effect.BoundsMax);
-                    var bounds = new Bounds((minU + maxU) * 0.5f, Vector3.Max(maxU - minU, Vector3.zero));
-                    if (!GeometryUtility.TestPlanesAABB(planes, bounds)) return;
-                }
+                if (!TryTestEffectFrustum(effect, planes)) return;
                 alpha = DrawAlpha(effect, modelContext.Camera, out within);
             }
             if (!within) return;

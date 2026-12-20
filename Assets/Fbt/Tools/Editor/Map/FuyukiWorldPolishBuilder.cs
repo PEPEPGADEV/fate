@@ -20,19 +20,19 @@ namespace Fbt.Tools
     /// </summary>
     public static partial class FuyukiWorldPolishBuilder
     {
-        public const string MapPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/FuyukiMap.prefab";
-        public const string ArenaBasePrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/ArenaBase.prefab";
-        public const string ReliefPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/Relief.prefab";
-        public const string RiverPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/River.prefab";
-        public const string CityDressPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/CityDress.prefab";
-        public const string StreetLampsPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/StreetLamps.prefab";
-        public const string OutskirtsPortPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/OutskirtsPort.prefab";
-        public const string LanternGlowMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_lantern_glow.mat";
-        public const string RiverRailGlowMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_124.mat";
-        public const string StreetLampPoleMatPath = "Assets/Art/Maps/Fuyuki/Materials/light_pole_000.mat";
-        public const string StreetLampPoleTexPath = "Assets/Art/Maps/Fuyuki/Textures/tex_000.png";
-        public const string StreetLampPoleEmissionPath = "Assets/Art/Maps/Fuyuki/Textures/light_pole_000_emission.png";
-        public const string LegacyStreetLampGlowMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiStreetLampGlow.asset";
+        public const string MapPrefabPath = FuyukiPaths.MapPrefab;
+        public const string ArenaBasePrefabPath = FuyukiPaths.ArenaBasePrefab;
+        public const string ReliefPrefabPath = FuyukiPaths.ReliefPrefab;
+        public const string RiverPrefabPath = FuyukiPaths.RiverPrefab;
+        public const string CityDressPrefabPath = FuyukiPaths.CityDressPrefab;
+        public const string StreetLampsPrefabPath = FuyukiPaths.StreetLampsPrefab;
+        public const string OutskirtsPortPrefabPath = FuyukiPaths.OutskirtsPortPrefab;
+        public const string LanternGlowMatPath = FuyukiPaths.LanternGlowMat;
+        public const string RiverRailGlowMatPath = FuyukiPaths.RiverRailGlowMat;
+        public const string StreetLampPoleMatPath = FuyukiPaths.StreetLampPoleMat;
+        public const string StreetLampPoleTexPath = FuyukiPaths.TexturesDir + "/tex_000.png";
+        public const string StreetLampPoleEmissionPath = FuyukiPaths.TexturesDir + "/light_pole_000_emission.png";
+        public const string LegacyStreetLampGlowMeshesPath = FuyukiPaths.MeshesDir + "/FuyukiStreetLampGlow.asset";
 
         const int MaxActiveNightLights = 248;
         const float MicroPruneRadiusXZ = 7.5f;
@@ -105,8 +105,7 @@ namespace Fbt.Tools
         static int DisableLegacyArenaClutter()
         {
             int disabled = 0;
-            var root = PrefabUtility.LoadPrefabContents(ArenaBasePrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(ArenaBasePrefabPath, root =>
             {
                 bool changed = false;
                 foreach (var tf in root.GetComponentsInChildren<Transform>(true))
@@ -120,13 +119,8 @@ namespace Fbt.Tools
                         changed = true;
                     }
                 }
-                if (changed)
-                    PrefabUtility.SaveAsPrefabAsset(root, ArenaBasePrefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+                return changed;
+            });
             return disabled;
         }
 
@@ -161,8 +155,7 @@ namespace Fbt.Tools
                 EnableEmissiveMat(poleMat, WarmNightStreetLampEmission);
             }
 
-            var mapRoot = PrefabUtility.LoadPrefabContents(MapPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(MapPrefabPath, mapRoot =>
             {
                 foreach (var mf in mapRoot.GetComponentsInChildren<MeshFilter>(true))
                 {
@@ -170,26 +163,23 @@ namespace Fbt.Tools
                         PrefabUtility.RevertObjectOverride(mf, InteractionMode.AutomatedAction);
                 }
                 var sky = mapRoot.GetComponent<MapSky>();
-                if (sky == null) return;
+                if (sky == null) return false;
 
                 var so = new SerializedObject(sky);
                 var arr = so.FindProperty("glowEntries");
                 if (arr != null && arr.isArray)
                 {
-                    UpsertGlowEntry(arr, glowMat, WarmNightLanternEmission);
+                    FuyukiDistrictUtils.UpsertGlowEntry(arr, glowMat, WarmNightLanternEmission);
                     if (canalGlowMat != null)
-                        UpsertGlowEntry(arr, canalGlowMat, WarmNorthCanalEmission);
+                        FuyukiDistrictUtils.UpsertGlowEntry(arr, canalGlowMat, WarmNorthCanalEmission);
                     if (poleMat != null)
-                        UpsertGlowEntry(arr, poleMat, WarmNightStreetLampEmission);
+                        FuyukiDistrictUtils.UpsertGlowEntry(arr, poleMat, WarmNightStreetLampEmission);
                     so.ApplyModifiedPropertiesWithoutUndo();
                     EditorUtility.SetDirty(sky);
-                    PrefabUtility.SaveAsPrefabAsset(mapRoot, MapPrefabPath);
+                    return true;
                 }
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(mapRoot);
-            }
+                return false;
+            });
             FuyukiVendingMachinesBuilder.ConfigureSkyGlow();
         }
 
@@ -276,32 +266,6 @@ namespace Fbt.Tools
             mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
             mat.SetColor("_EmissionColor", emission);
             EditorUtility.SetDirty(mat);
-        }
-
-        static void UpsertGlowEntry(SerializedProperty arr, Material mat, Color nightEmission)
-        {
-            int idx = -1;
-            for (int i = 0; i < arr.arraySize; i++)
-            {
-                var el = arr.GetArrayElementAtIndex(i);
-                if (el.FindPropertyRelative("Material").objectReferenceValue == mat)
-                {
-                    idx = i;
-                    break;
-                }
-            }
-            if (idx < 0)
-            {
-                idx = arr.arraySize;
-                arr.arraySize++;
-            }
-            var entry = arr.GetArrayElementAtIndex(idx);
-            entry.FindPropertyRelative("Material").objectReferenceValue = mat;
-            entry.FindPropertyRelative("UseShaderGlow").boolValue = false;
-            entry.FindPropertyRelative("DayEmission").colorValue = Color.black;
-            entry.FindPropertyRelative("NightEmission").colorValue = nightEmission;
-            entry.FindPropertyRelative("DayGlow").floatValue = 0f;
-            entry.FindPropertyRelative("NightGlow").floatValue = 0f;
         }
 
         struct StreetLampPoleTarget
@@ -393,8 +357,7 @@ namespace Fbt.Tools
         {
             var poles = CollectStreetLampPoleTargets();
             int aligned = 0;
-            var root = PrefabUtility.LoadPrefabContents(StreetLampsPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(StreetLampsPrefabPath, root =>
             {
                 bool changed = false;
                 var old = root.transform.Find("StreetLampHeadGlow");
@@ -452,13 +415,8 @@ namespace Fbt.Tools
                 if (aligned != lights.Count || aligned != poles.Count)
                     Debug.LogWarning($"FuyukiWorldPolishBuilder: streetlamp alignment mismatch (aligned={aligned}, lights={lights.Count}, poles={poles.Count}).");
 
-                if (changed)
-                    PrefabUtility.SaveAsPrefabAsset(root, StreetLampsPrefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+                return changed;
+            });
 
             if (File.Exists(LegacyStreetLampGlowMeshesPath))
                 AssetDatabase.DeleteAsset(LegacyStreetLampGlowMeshesPath);
@@ -507,8 +465,7 @@ namespace Fbt.Tools
             // Pass 1: calibrate street/canal/bridge/district lights & restore CityDress micro-lights for deterministic re-pruning
             foreach (var prefabPath in layerPrefabs)
             {
-                var root = PrefabUtility.LoadPrefabContents(prefabPath);
-                try
+                FuyukiDistrictUtils.EditPrefab(prefabPath, root =>
                 {
                     bool changed = false;
                     bool isCityDress = prefabPath == CityDressPrefabPath;
@@ -518,7 +475,7 @@ namespace Fbt.Tools
                         var light = nl.GetComponent<Light>();
                         if (light == null) continue;
 
-                        string relPath = GetRelativePath(root.transform, nl.transform);
+                        string relPath = FuyukiDistrictUtils.GetRelativePath(root.transform, nl.transform);
                         string fullLabel = root.name + "/" + relPath;
 
                         if (isCityDress && light.range < 3.0f && !nl.gameObject.activeSelf)
@@ -558,13 +515,8 @@ namespace Fbt.Tools
                         });
                     }
 
-                    if (changed)
-                        PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
-                }
-                finally
-                {
-                    PrefabUtility.UnloadPrefabContents(root);
-                }
+                    return changed;
+                });
             }
 
             // Pass 2: prune micro-porch lights within 7.5m XZ of majors, then smallest-range micro-lights until <= 235
@@ -625,8 +577,7 @@ namespace Fbt.Tools
 
             foreach (var kv in toDisableByPrefab)
             {
-                var root = PrefabUtility.LoadPrefabContents(kv.Key);
-                try
+                FuyukiDistrictUtils.EditPrefab(kv.Key, root =>
                 {
                     bool changed = false;
                     foreach (var relPath in kv.Value)
@@ -638,13 +589,8 @@ namespace Fbt.Tools
                             changed = true;
                         }
                     }
-                    if (changed)
-                        PrefabUtility.SaveAsPrefabAsset(root, kv.Key);
-                }
-                finally
-                {
-                    PrefabUtility.UnloadPrefabContents(root);
-                }
+                    return changed;
+                });
             }
 
             return (calibrated, pruned, activeCount);
@@ -659,8 +605,7 @@ namespace Fbt.Tools
                 CityDressPrefabPath,
                 OutskirtsPortPrefabPath,
             };
-            var mapRoot = PrefabUtility.LoadPrefabContents(MapPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(MapPrefabPath, mapRoot =>
             {
                 for (int i = 0; i < mapRoot.transform.childCount; i++)
                 {
@@ -671,11 +616,7 @@ namespace Fbt.Tools
                     if (!string.IsNullOrEmpty(path) && child.GetComponentsInChildren<MapNightLight>(true).Length > 0)
                         set.Add(path);
                 }
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(mapRoot);
-            }
+            }, save: false);
             return new List<string>(set);
         }
 
@@ -798,19 +739,6 @@ namespace Fbt.Tools
             return best;
         }
 
-        static string GetRelativePath(Transform root, Transform t)
-        {
-            if (t == root) return "";
-            var parts = new List<string>();
-            while (t != null && t != root)
-            {
-                parts.Add(t.name);
-                t = t.parent;
-            }
-            parts.Reverse();
-            return string.Join("/", parts);
-        }
-
         sealed class GroundHeightSampler
         {
             struct Tri { public Vector3 A, B, C; }
@@ -862,8 +790,7 @@ namespace Fbt.Tools
             void AddFromPrefab(string prefabPath, Func<MeshFilter, bool> include)
             {
                 if (!File.Exists(prefabPath)) return;
-                var root = PrefabUtility.LoadPrefabContents(prefabPath);
-                try
+                FuyukiDistrictUtils.EditPrefab(prefabPath, root =>
                 {
                     foreach (var mf in root.GetComponentsInChildren<MeshFilter>(true))
                     {
@@ -872,11 +799,7 @@ namespace Fbt.Tools
                         if (mesh == null || !mesh.isReadable || !include(mf)) continue;
                         AddMesh(mesh, mf.transform.localToWorldMatrix);
                     }
-                }
-                finally
-                {
-                    PrefabUtility.UnloadPrefabContents(root);
-                }
+                }, save: false);
             }
 
             void AddMesh(Mesh mesh, Matrix4x4 xf)

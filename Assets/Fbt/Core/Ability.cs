@@ -81,8 +81,6 @@ namespace Fbt.Core
         public virtual bool RequiresUnitTarget => false;
         public virtual bool RequiresUnitTargetFor(Unit caster) => RequiresUnitTarget;
         public virtual bool AllowsOptionalUnitTarget(Unit caster) => false;
-        /// <summary>Maximum distance for optional unit targeting (0 = unlimited; defaults to RangeHintFor).</summary>
-        public virtual float OptionalUnitTargetRangeFor(Unit caster) => RangeHintFor(caster);
         /// <summary>True when a unit-targeted ability can also be cast at a ground point (no unit target) for this caster.</summary>
         public virtual bool AllowsPointTarget(Unit caster) => false;
         /// <summary>True when cursor unit picking should prefer allied units over overlapping enemies (e.g. ally-protect casts).</summary>
@@ -95,8 +93,6 @@ namespace Fbt.Core
         public virtual float UnitCastRangeFor(Simulation sim, Unit caster, Unit target) => UnitCastRangeFor(caster);
         protected internal virtual bool CanTarget(Simulation sim, Unit caster, CastTarget target) => !RequiresUnitTargetFor(caster) || target.Unit != null;
         public bool IsValidTarget(Simulation sim, Unit caster, CastTarget target) => CanTarget(sim, caster, target);
-        /// <summary>Optional close-range forward distance used when pressing Alt + cast in first-person mode (0 = none).</summary>
-        public virtual float CloseAlternateAimDistance(Unit caster) => 0f;
         /// <summary>True when first-person point aiming should snap onto a crosshair-locked active enemy Master (e.g. upgraded ambush).</summary>
         public virtual bool SnapsToLockedEnemyMaster(Unit caster) => false;
         /// <summary>The slot ability whose order casts this one (a recast, as Ikki E2 through E), or null.</summary>
@@ -231,9 +227,6 @@ namespace Fbt.Core
 
         /// <summary>A knockback started by this ability slammed <paramref name="knocked"/> into an intact map prop.</summary>
         protected internal virtual void OnKnockbackPropHit(Simulation sim, Unit caster, Unit knocked, int propId) { }
-
-        /// <summary>A projectile launched by this ability was batted/accelerated by <paramref name="batter"/>.</summary>
-        protected internal virtual void OnProjectileBatted(Simulation sim, Unit source, Projectile projectile, Unit batter) { }
 
         /// <summary>Optional per-target hit filter for linear projectiles (e.g. 3D elevation check for first-person shots).</summary>
         internal virtual bool CanProjectileHitTarget(Simulation sim, Unit source, Projectile projectile, Unit target) => true;
@@ -536,6 +529,15 @@ namespace Fbt.Core
             remainingSeconds = 0f;
             return false;
         }
+        /// <summary>Emits a <see cref="SimEventKind.AbilityCue"/> for this ability if it is attached to <paramref name="caster"/>.</summary>
+        protected void EmitCue(Simulation sim, Unit caster, int cue, Vector2? position = null)
+        {
+            if (sim == null || caster == null) return;
+            int idx = caster.abilities.IndexOf(this);
+            if (idx >= 0)
+                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: position ?? caster.Position, secondaryId: cue);
+        }
+
         public virtual string TargetMarkLabel => "МЕТКА";
         public virtual string TargetMarkStyleClass => null;
     }

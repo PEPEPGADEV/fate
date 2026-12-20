@@ -20,14 +20,14 @@ namespace Fbt.Tools
     /// </summary>
     public static class FuyukiCastleRoadBuilder
     {
-        public const string OutskirtsPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/OutskirtsPort.prefab";
-        public const string OutskirtsMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/OutskirtsPort_meshes.asset";
-        public const string StreetLampsPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/StreetLamps.prefab";
-        public const string CastleRoadMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiCastleRoadMeshes.asset";
+        public const string OutskirtsPrefabPath = FuyukiPaths.OutskirtsPortPrefab;
+        public const string OutskirtsMeshesPath = FuyukiPaths.OutskirtsMeshes;
+        public const string StreetLampsPrefabPath = FuyukiPaths.StreetLampsPrefab;
+        public const string CastleRoadMeshesPath = FuyukiPaths.MeshesDir + "/FuyukiCastleRoadMeshes.asset";
 
-        const string GothicStoneMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_gothic_stone.mat";
-        const string TombGraniteMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_tomb_granite.mat";
-        const string LanternGlowMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_lantern_glow.mat";
+        const string GothicStoneMatPath = FuyukiPaths.GothicStoneMat;
+        const string TombGraniteMatPath = FuyukiPaths.TombGraniteMat;
+        const string LanternGlowMatPath = FuyukiPaths.LanternGlowMat;
 
         const float HalfRoadWidth = 1.70f;
         const float CrownEdgeWidth = 1.45f;
@@ -71,16 +71,9 @@ namespace Fbt.Tools
                 return;
             }
 
-            Mesh trimmedRoads;
-            Mesh shapedGround;
-            Mesh roadMesh;
-            Mesh curbMesh;
-            Mesh lanternFrameMesh;
-            Mesh lanternGlowMesh;
-            Vector3[] lightPositions;
+            Vector3[] lightPositions = null;
 
-            var root = PrefabUtility.LoadPrefabContents(OutskirtsPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(OutskirtsPrefabPath, root =>
             {
                 var outskirts = root.transform.Find("FuyukiOutskirts") ?? root.transform;
                 var roadsTf = outskirts.Find("outskirts_roads");
@@ -91,7 +84,7 @@ namespace Fbt.Tools
                     || groundTf == null || !groundTf.TryGetComponent<MeshFilter>(out var groundMf))
                 {
                     Debug.LogError("FuyukiCastleRoadBuilder: outskirts_roads or outskirts_ground missing from OutskirtsPort.prefab.");
-                    return;
+                    return false;
                 }
 
                 Mesh origRoads = FuyukiDistrictUtils.FindOriginalMesh(outLib, roadsMf.sharedMesh, OutskirtsMeshesPath, null, "_castle_trimmed");
@@ -103,16 +96,16 @@ namespace Fbt.Tools
                 if (origRoads == null || !origRoads.isReadable || origGround == null || !origGround.isReadable)
                 {
                     Debug.LogError("FuyukiCastleRoadBuilder: original outskirts meshes are missing or not readable.");
-                    return;
+                    return false;
                 }
 
-                trimmedRoads = FuyukiDistrictUtils.TrimMeshOutsideRects(
+                var trimmedRoads = FuyukiDistrictUtils.TrimMeshOutsideRects(
                     origRoads, roadsTf, origRoads.name + "_castle_trimmed", new[] { CastleApproachTrimRect }, "_castle_trimmed");
 
                 var samples = BuildCausewaySpline(origRoads, roadsTf, origGround, groundTf, origCastle, castleTf);
-                shapedGround = ConformOutskirtsGround(groundMf.sharedMesh, origGround, groundTf, samples);
+                var shapedGround = ConformOutskirtsGround(groundMf.sharedMesh, origGround, groundTf, samples);
 
-                BuildCausewayGeometry(samples, out roadMesh, out curbMesh, out lanternFrameMesh, out lanternGlowMesh);
+                BuildCausewayGeometry(samples, out var roadMesh, out var curbMesh, out var lanternFrameMesh, out var lanternGlowMesh);
                 lightPositions = SampleLightPositions(samples);
 
                 FuyukiDistrictUtils.SaveMeshLibrary(
@@ -137,12 +130,9 @@ namespace Fbt.Tools
                 FuyukiDistrictUtils.AddNode(group.transform, "CastleApproachLanternGlow", lanternGlowMesh, glowMat, MapSurfaceKind.Ignored, false);
 
                 ClearRoadsideTrees(root.transform, samples);
-                PrefabUtility.SaveAsPrefabAsset(root, OutskirtsPrefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+                return true;
+            });
+            if (lightPositions == null) return;
 
             FuyukiDistrictUtils.UpdateNightLights(
                 StreetLampsPrefabPath,

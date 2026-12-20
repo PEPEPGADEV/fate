@@ -20,18 +20,7 @@ namespace Fbt.View
         const char Sep = '\u001E';
         const char BulletSep = '\u001D';
 
-        static readonly Dictionary<string, Texture2D> IconCache = new Dictionary<string, Texture2D>(StringComparer.Ordinal);
-
-        static Texture2D LoadIcon(string path)
-        {
-            if (string.IsNullOrEmpty(path)) return null;
-            if (!IconCache.TryGetValue(path, out var tex))
-            {
-                tex = Resources.Load<Texture2D>(path);
-                IconCache[path] = tex;
-            }
-            return tex;
-        }
+        static Texture2D LoadIcon(string path) => HudAssets.LoadTexture(path);
 
         public const string ColorValue = "#F2F6FF";
         public const string ColorMuted = "#95A2B8";

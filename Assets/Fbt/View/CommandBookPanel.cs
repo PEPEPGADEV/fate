@@ -16,7 +16,7 @@ namespace Fbt.View
     ///   - opens via D (empty draft, or casting D on ground / self) and closes cleanly on ESC / D / backdrop;
     ///   - displays a dramatic manga-page reveal banner to all players when a hidden inscribed rule triggers.
     /// </summary>
-    public sealed class CommandBookPanel
+    public sealed class CommandBookPanel : IHudModal
     {
         public readonly struct WordEntry
         {
@@ -72,9 +72,6 @@ namespace Fbt.View
         static readonly Color WashGoldSpecial = new Color(0.86f, 0.65f, 0.18f, 0.11f);
         static readonly Color WashReserved = new Color(0.24f, 0.20f, 0.14f, 0.055f);
         static readonly Color RevealPaper = HudTheme.Hex(0xF5EEDB);
-
-        static FontAsset cachedSerifFont;
-        static bool serifTried;
 
         readonly GameNet net;
         readonly VisualElement hudRoot;
@@ -161,17 +158,9 @@ namespace Fbt.View
             }
         }
 
-        static FontAsset SerifFont()
-        {
-            if (cachedSerifFont != null || serifTried) return cachedSerifFont;
-            serifTried = true;
-            cachedSerifFont = Resources.Load<FontAsset>("Hud/Fonts/PhilosopherBoldSDF");
-            return cachedSerifFont;
-        }
-
         static void ApplySerif(VisualElement el)
         {
-            var f = SerifFont();
+            var f = HudAssets.LoadSerifFont();
             if (f != null) el.style.unityFontDefinition = FontDefinition.FromSDFFont(f);
         }
 

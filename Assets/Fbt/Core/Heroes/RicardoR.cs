@@ -231,7 +231,7 @@ namespace Fbt.Core
                     blockedDamage: sim.EstimateHitDamage(caster, caught, estDmg, magical: true),
                     attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
                 if (def == DefenseResult.Blocked || def == DefenseResult.Parried
-                    || !CanGrabNonComboTarget(sim, caster, caught))
+                    || !Simulation.CanGrabEnemy(sim, caster, caught, lvl, clampDelta))
                 {
                     End(sim, caster);
                     return;
@@ -473,7 +473,10 @@ namespace Fbt.Core
             int ourLevel = Simulation.BoostLevelAgainst(caster, target, grabLevel, grabClampDelta);
             int enemyLevel = Simulation.BoostLevelAgainst(target, caster, dash.Params.Level, dash.Params.LevelClampDelta,
                 minLevel: dash.Params.ClashesAtZeroLevel ? 0 : 1);
-            bool enemyUnstoppable = !isComboGrab && RicardoF.IsUnstoppableDash(target, dash);
+            bool enemyUnstoppable = !isComboGrab && (target.IsComboProtected || target.IsComboAnchored || target.IsAnchored
+                || (dashAbility != null && (dashAbility.IsCombo
+                    || dashAbility.IgnoresStunDuringDash(target, dash)
+                    || dashAbility.IgnoresStunDuringActive(target))));
 
             if (enemyLevel > ourLevel)
             {
@@ -504,23 +507,21 @@ namespace Fbt.Core
             return RicardoGrabClash.Proceed;
         }
 
-        internal static bool CanGrabNonComboTarget(Simulation sim, Unit caster, Unit target)
-        {
-            if (sim == null || caster == null || target == null || !target.IsAlive) return false;
-            if (RicardoF.IsUnitInComboAction(target)) return false;
-            if (target.IsAnchored || ReactionCharmModifier.IsStunGuarded(target)) return false;
-            if (sim.IsKnockbackBlocked(target, caster)) return false;
-            if (Simulation.IgnoresActiveStun(target)) return false;
-            return true;
-        }
-
         internal static void ApplyRGrabHold(Simulation sim, Unit caster, Unit target, float duration, Ability source = null,
             bool allowSupportTeleport = true)
         {
             if (target.Casting != null && !target.Casting.IsCombo && !target.Casting.IgnoresStunDuringCast(target))
                 sim.CancelCast(target, startCooldown: true);
-            if (target.Dash != null && !RicardoF.IsUnstoppableDash(target, target.Dash))
-                sim.EndDash(target, DashEnd.Stunned);
+            if (target.Dash != null)
+            {
+                var d = target.Dash;
+                var dashAb = d.AbilityIndex >= 0 && d.AbilityIndex < target.abilities.Count
+                    ? target.abilities[d.AbilityIndex]
+                    : null;
+                if (dashAb == null || (!dashAb.IsCombo && !dashAb.IgnoresStunDuringDash(target, d)
+                    && !dashAb.IgnoresStunDuringActive(target) && !dashAb.DeflectsClashingAttacks(target, d)))
+                    sim.EndDash(target, DashEnd.Stunned);
+            }
             ApplyGrabHoldCommon(sim, caster, target, duration, source, allowSupportTeleport);
         }
 
@@ -608,12 +609,6 @@ namespace Fbt.Core
                 if (m is RicardoGrabHoldModifier && (m.Caster == null || m.Caster == caster))
                     victim.modifiers.RemoveAt(i);
             }
-        }
-
-        void EmitCue(Simulation sim, Unit caster, int cue, Vector2 pos)
-        {
-            int idx = caster.abilities.IndexOf(this);
-            if (idx >= 0) sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: pos, secondaryId: cue);
         }
 
         void End(Simulation sim, Unit caster)

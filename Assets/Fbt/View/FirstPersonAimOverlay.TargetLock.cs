@@ -134,31 +134,16 @@ namespace Fbt.View
             var rect = layer.contentRect;
             if (rect.width <= 1f || rect.height <= 1f) return false;
 
-            float headM = target.Kind == UnitKind.Master && target.MasterIsLenCat
-                ? 0.90f
-                : Mathf.Max(1.15f, Loadouts.HeadHeight(target.Loadout) * WorldScale.MetersPerUnit);
-            float torsoOffsetM = target.Kind == UnitKind.Master && target.MasterIsLenCat
-                ? 0.45f
-                : Mathf.Max(0.65f, headM * 0.55f);
-
-            Vector3 basePos;
-            if (views != null && views.Drawn(target.Id, out _) is Transform tr && tr != null && tr.gameObject.activeSelf)
-            {
-                basePos = tr.position;
-            }
-            else
-            {
-                float unitHeightM = world != null ? world.UnitHeight(target) * WorldScale.MetersPerUnit : 0f;
-                basePos = WorldScale.ToWorld(target.Position) + Vector3.up * unitHeightM;
-            }
+            PlayerInput.ResolveFirstPersonTargetVerticalSegment(
+                world, views, target, target.Position, out var feetWorld, out var torsoWorld, out var headWorld);
 
             var camPos = cam.transform.position;
             var camFwd = cam.transform.forward;
-            if (TryAcceptLockAnchor(layer, cam, camPos, camFwd, rect, basePos + Vector3.up * torsoOffsetM, out localPt, out camDistM))
+            if (TryAcceptLockAnchor(layer, cam, camPos, camFwd, rect, torsoWorld, out localPt, out camDistM))
                 return true;
-            if (TryAcceptLockAnchor(layer, cam, camPos, camFwd, rect, basePos + Vector3.up * headM, out localPt, out camDistM))
+            if (TryAcceptLockAnchor(layer, cam, camPos, camFwd, rect, headWorld, out localPt, out camDistM))
                 return true;
-            return TryAcceptLockAnchor(layer, cam, camPos, camFwd, rect, basePos + Vector3.up * 0.25f, out localPt, out camDistM);
+            return TryAcceptLockAnchor(layer, cam, camPos, camFwd, rect, feetWorld + Vector3.up * 0.25f, out localPt, out camDistM);
         }
 
         static bool TryAcceptLockAnchor(

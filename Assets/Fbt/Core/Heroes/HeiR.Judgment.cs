@@ -195,7 +195,7 @@ namespace Fbt.Core
 
             // Preserve mid-air height across the 0.8 s windup when truly airborne, or settle cleanly on ground
             // when cancelling a low-anchor ground pull, then hand off to standard IssueCastInternal
-            // (so PrepareCast evaluates Condition 3 before breaking stealth, anti-stun applies, etc.).
+            // (so PrepareCast evaluates Condition 3 before breaking stealth, etc.).
             float airH = MathF.Max(0f, sim.UnitHeight(caster));
             if (airH > 12f)
             {

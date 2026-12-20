@@ -15,7 +15,7 @@ namespace Fbt.View
     /// 3) Spectator Fun Strip (10 cosmetic throwable tomatoes from the stands, 500 g, once per hero);
     /// 4) Winner Betting Desk (2× payout on win, 1× refund on draw).
     /// </summary>
-    internal sealed class DuelMerchantPanel
+    internal sealed class DuelMerchantPanel : IHudModal
     {
         static readonly int[] BetAmounts = { 500, 1000, 2500, 5000, -1 };
         static readonly string[] BetAmountLabels = { "+500", "+1 000", "+2 500", "+5 000", "ВА-БАНК" };
@@ -68,17 +68,6 @@ namespace Fbt.View
         int lastSec = -1;
         Simulation currentWorld;
         Unit currentHero;
-
-        static Texture2D cachedPigIcon;
-        static Texture2D cachedPigSign;
-        static Texture2D cachedHorseIcon;
-        static Texture2D cachedDisrespectIcon;
-        static Texture2D cachedAssassinIcon;
-        static Texture2D cachedTagInIcon;
-        static Texture2D cachedSquashRainIcon;
-        static Texture2D cachedSquashSquadIcon;
-        static Texture2D cachedBigBobIcon;
-        static Texture2D cachedTomatoIcon;
 
         public bool IsOpen => isOpen;
 
@@ -1265,36 +1254,17 @@ namespace Fbt.View
             return false;
         }
 
-        static string FormatGold(int value) => value.ToString("N0").Replace(',', ' ');
+        static string FormatGold(int value) => HudFormat.Gold(value);
 
-        static Texture2D LoadPigIcon() =>
-            cachedPigIcon != null ? cachedPigIcon : (cachedPigIcon = Resources.Load<Texture2D>("Hud/item_fate_pig"));
-
-        static Texture2D LoadPigSign() =>
-            cachedPigSign != null ? cachedPigSign : (cachedPigSign = Resources.Load<Texture2D>("Hud/duel_pig_sign"));
-
-        static Texture2D LoadHorseIcon() =>
-            cachedHorseIcon != null ? cachedHorseIcon : (cachedHorseIcon = Resources.Load<Texture2D>("wc3/bq-8"));
-
-        static Texture2D LoadDisrespectIcon() =>
-            cachedDisrespectIcon != null ? cachedDisrespectIcon : (cachedDisrespectIcon = Resources.Load<Texture2D>("wc3/bq-2"));
-
-        static Texture2D LoadAssassinIcon() =>
-            cachedAssassinIcon != null ? cachedAssassinIcon : (cachedAssassinIcon = Resources.Load<Texture2D>("Hud/duel_assassin_icon") ?? Resources.Load<Texture2D>("Hud/li_shuwen_t"));
-
-        static Texture2D LoadTagInIcon() =>
-            cachedTagInIcon != null ? cachedTagInIcon : (cachedTagInIcon = Resources.Load<Texture2D>("Hud/item_duel_tag_in"));
-
-        static Texture2D LoadSquashRainIcon() =>
-            cachedSquashRainIcon != null ? cachedSquashRainIcon : (cachedSquashRainIcon = Resources.Load<Texture2D>("Hud/duel_squash_rain"));
-
-        static Texture2D LoadSquashSquadIcon() =>
-            cachedSquashSquadIcon != null ? cachedSquashSquadIcon : (cachedSquashSquadIcon = Resources.Load<Texture2D>("Hud/duel_squash_squad"));
-
-        static Texture2D LoadBigBobIcon() =>
-            cachedBigBobIcon != null ? cachedBigBobIcon : (cachedBigBobIcon = Resources.Load<Texture2D>("Hud/duel_big_bob") ?? Resources.Load<Texture2D>("Hud/item_squash"));
-
-        static Texture2D LoadTomatoIcon() =>
-            cachedTomatoIcon != null ? cachedTomatoIcon : (cachedTomatoIcon = Resources.Load<Texture2D>("Hud/item_duel_tomato"));
+        static Texture2D LoadPigIcon() => HudAssets.LoadTexture("Hud/item_fate_pig");
+        static Texture2D LoadPigSign() => HudAssets.LoadTexture("Hud/duel_pig_sign");
+        static Texture2D LoadHorseIcon() => HudAssets.LoadTexture("wc3/bq-8");
+        static Texture2D LoadDisrespectIcon() => HudAssets.LoadTexture("wc3/bq-2");
+        static Texture2D LoadAssassinIcon() => HudAssets.LoadTextureFallback("Hud/duel_assassin_icon", "Hud/li_shuwen_t");
+        static Texture2D LoadTagInIcon() => HudAssets.LoadTexture("Hud/item_duel_tag_in");
+        static Texture2D LoadSquashRainIcon() => HudAssets.LoadTexture("Hud/duel_squash_rain");
+        static Texture2D LoadSquashSquadIcon() => HudAssets.LoadTexture("Hud/duel_squash_squad");
+        static Texture2D LoadBigBobIcon() => HudAssets.LoadTextureFallback("Hud/duel_big_bob", "Hud/item_squash");
+        static Texture2D LoadTomatoIcon() => HudAssets.LoadTexture("Hud/item_duel_tomato");
     }
 }

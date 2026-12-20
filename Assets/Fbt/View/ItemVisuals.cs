@@ -46,16 +46,7 @@ namespace Fbt.View
 
         static readonly Dictionary<string, Texture2D> iconCache = new Dictionary<string, Texture2D>();
 
-        static Texture2D LoadIcon(string path)
-        {
-            if (string.IsNullOrEmpty(path)) return null;
-            if (!iconCache.TryGetValue(path, out var tex))
-            {
-                tex = Resources.Load<Texture2D>(path);
-                iconCache[path] = tex;
-            }
-            return tex;
-        }
+        static Texture2D LoadIcon(string path) => HudAssets.LoadTexture(path);
 
         static Texture2D LoadMegaIcon(ItemId id, ItemId first, ItemId second)
         {
@@ -142,7 +133,7 @@ namespace Fbt.View
                 var scratch = new Texture2D(size, size, TextureFormat.RGBA32, mipChain: false);
                 scratch.ReadPixels(new Rect(0, 0, size, size), 0, 0, recalculateMipMaps: false);
                 var pixels = scratch.GetPixels32();
-                Object.DestroyImmediate(scratch);
+                ViewRuntimeUtils.DestroySafe(scratch);
                 return pixels;
             }
             catch
@@ -398,13 +389,14 @@ namespace Fbt.View
                         .ToString();
                 case ItemId.HitogamiRat:
                 {
+                    float tickDmg = ItemCatalog.HitogamiRatPoisonDps * ItemCatalog.HitogamiRatPoisonTickInterval;
                     float totalPoison = ItemCatalog.HitogamiRatPoisonDps * ItemCatalog.HitogamiRatPoisonDuration;
                     return DescriptionBlocks.Create()
                         .Summary($"Заражает выбранное здание крысой Хитогами. Когда враг проходит рядом со зданием, крыса выбегает, преследует его до {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.HitogamiRatChaseLifetime, "0.#"))}, запрыгивает на голову, раздувается {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.HitogamiRatInflateDuration, "0.##"))} и взрывается по площади, нанося магический урон и заражая ядом всех врагов в радиусе взрыва.")
                         .Stat("Заражение здания", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.CastRange(id), "0"))} {DescriptionBlocks.Muted("· срабатывание в радиусе")} {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.HitogamiRatTriggerRadius, "0"))} {DescriptionBlocks.Muted("от стен здания")}")
                         .Stat("Погоня", $"до {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.HitogamiRatChaseLifetime, "0.#"))} {DescriptionBlocks.Muted("· скорость")} {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.HitogamiRatMoveSpeed, "0"))}")
                         .Stat("Взрыв по площади", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.HitogamiRatExplosionRadius, "0"))} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Damage(ItemCatalog.HitogamiRatExplosionDamage, null, isPure: false)}")
-                        .Stat("Заражение ядом", $"{DescriptionBlocks.Damage(ItemCatalog.HitogamiRatPoisonDps, null, isPure: false)}{DescriptionBlocks.Muted("/с в течение")} {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.HitogamiRatPoisonDuration, "0.#"))} {DescriptionBlocks.Muted($"(всего {DescriptionBlocks.Num(totalPoison, "0")} · всем задетым врагам)")}")
+                        .Stat("Заражение ядом", $"{DescriptionBlocks.Damage(tickDmg, null, isPure: false)} {DescriptionBlocks.Muted($"каждые {DescriptionBlocks.Sec(ItemCatalog.HitogamiRatPoisonTickInterval, "0.##")} ({DescriptionBlocks.Num(ItemCatalog.HitogamiRatPoisonDps, "0")}/с) в течение")} {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.HitogamiRatPoisonDuration, "0.#"))} {DescriptionBlocks.Muted($"(всего {DescriptionBlocks.Num(totalPoison, "0")} · всем задетым врагам)")}")
                         .Note("Скрыта от врагов до срабатывания · не прерывает способности и не оглушает · яд снимается развеиванием · не даёт обзора · пропадает в конце раунда · складывается в стопку.")
                         .ToString();
                 }
@@ -565,12 +557,13 @@ namespace Fbt.View
                         .ToString();
                 case ItemId.BigBob:
                     return DescriptionBlocks.Create()
-                        .Summary("Сбрасывает с неба в выбранную точку гигантского кабачка, который не исчезает после прыжка и до конца раунда преследует прыжками ближайшего врага (даже невидимого).")
+                        .Summary($"Сбрасывает с неба в выбранную точку гигантского кабачка, который не исчезает после прыжка и {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.BigBobLifetime, "0"))} преследует прыжками ближайшего врага (даже невидимого).")
                         .Stat("Дальность установки", DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.CastRange(id), "0")))
                         .Stat("Прямой удар", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(DuelState.BigBobDirectRadius, "0"))} · {DescriptionBlocks.Damage(DuelState.BigBobDirectDamage, null, isPure: false)} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(DuelState.BigBobDirectStunDuration, "0.#"))} {DescriptionBlocks.Muted("в блин")}")
                         .Stat("Край удара", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(DuelState.BigBobImpactRadius, "0"))} · {DescriptionBlocks.Damage(DuelState.BigBobSplashDamage, null, isPure: false)} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(DuelState.BigBobSplashStunDuration, "0.#"))}")
-                        .Stat("Преследование", $"дальность прыжка {DescriptionBlocks.Val(DescriptionBlocks.Num(DuelState.BigBobHopRange, "0"))} {DescriptionBlocks.Muted("· без LVL · до конца раунда")}")
-                        .Note("Одноразовый · не бьёт союзников · исчезает в конце раунда · отключён на арене события «Дуэль».")
+                        .Stat("Преследование", $"дальность прыжка {DescriptionBlocks.Val(DescriptionBlocks.Num(DuelState.BigBobHopRange, "0"))} · длительность {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.BigBobLifetime, "0"))} {DescriptionBlocks.Muted("· без LVL")}")
+                        .Stat("Общий КД команды", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.BigBobCooldown, "0"))} {DescriptionBlocks.Muted("(на врагов не действует)")}")
+                        .Note($"Одноразовый · не бьёт союзников · исчезает через {DescriptionBlocks.Sec(ItemCatalog.BigBobLifetime, "0")} или в конце раунда · отключён на арене события «Дуэль».")
                         .ToString();
                 case ItemId.DuelBigBob:
                     return DescriptionBlocks.Create()

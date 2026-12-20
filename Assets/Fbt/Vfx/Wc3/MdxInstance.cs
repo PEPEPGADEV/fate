@@ -543,7 +543,7 @@ namespace Fbt.Vfx
                                     dstV.Position = posArr[v];
                                     dstV.Normal = Vector3.UnitZ;
                                     Vector2 uv = (uint)v < (uint)uvSet.Length ? uvSet[v] : Vector2.Zero;
-                                    dstV.Uv = hasUvAnim ? TransformUv(uv, in uvMat) : uv;
+                                    dstV.Uv = hasUvAnim ? Wc3Common.TransformUv(uv, in uvMat) : uv;
                                     dstV.Color = vColor;
                                 }
                             }
@@ -557,7 +557,7 @@ namespace Fbt.Vfx
                                 dstV.Position = posArr[v];
                                 dstV.Normal = nrmArr[v];
                                 Vector2 uv = (uint)v < (uint)uvSet.Length ? uvSet[v] : Vector2.Zero;
-                                dstV.Uv = hasUvAnim ? TransformUv(uv, in uvMat) : uv;
+                                dstV.Uv = hasUvAnim ? Wc3Common.TransformUv(uv, in uvMat) : uv;
                                 dstV.Color = vColor;
                             }
                         }
@@ -600,13 +600,10 @@ namespace Fbt.Vfx
             dst.Position = scratchPositions[srcIdx];
             dst.Normal = needNormals ? scratchNormals[srcIdx] : Vector3.UnitZ;
             Vector2 uv = (uint)srcIdx < (uint)uvSet.Length ? uvSet[srcIdx] : Vector2.Zero;
-            if (hasUvAnim) uv = TransformUv(uv, in uvMat);
+            if (hasUvAnim) uv = Wc3Common.TransformUv(uv, in uvMat);
             dst.Uv = uv;
             dst.Color = color;
         }
-
-        static Vector2 TransformUv(Vector2 uv, in Matrix4x4 uvMat) =>
-            new Vector2(uvMat.M11 * uv.X + uvMat.M21 * uv.Y + uvMat.M41, uvMat.M12 * uv.X + uvMat.M22 * uv.Y + uvMat.M42);
 
         void SkinGeosetPositionsOnly(MdxGeoset geoset, Matrix4x4[] nodeMats, int vLen)
         {

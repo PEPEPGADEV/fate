@@ -345,15 +345,6 @@ namespace Fbt.View
             lv.Audio = null;
         }
 
-        static string PickMetalBatVoice(MetalBatAudioState st, string[] pool)
-        {
-            if (pool == null || pool.Length == 0) return null;
-            if (pool.Length == 1) return pool[0];
-            int idx = Random.Range(0, pool.Length);
-            if (pool[idx] == st.LastVoiceClip) idx = (idx + 1 + Random.Range(0, pool.Length - 1)) % pool.Length;
-            return pool[idx];
-        }
-
         bool IsMetalBatComboLocalParticipant(Unit caster, MetalBatCombo gc)
         {
             var viewer = boundClient != null && boundClient.OwnUnitId >= 0
@@ -397,7 +388,7 @@ namespace Fbt.View
         bool PlayMetalBatVoicePool(Entry e, MetalBatLoadoutView lv, Unit unit, string[] pool, int priority, bool onlyIfSilent = false, float chance = 1f, bool use2D = false)
         {
             if (lv == null || pool == null || pool.Length == 0 || (chance < 1f && Random.value > chance)) return false;
-            string clip = PickMetalBatVoice(EnsureMetalBatAudio(lv), pool);
+            string clip = PickRandomVoice(EnsureMetalBatAudio(lv).LastVoiceClip, pool);
             return clip != null && PlayMetalBatVoice(e, lv, unit, clip, priority, onlyIfSilent, use2D);
         }
 

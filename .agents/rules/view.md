@@ -13,14 +13,10 @@ globs: "**/Assets/Fbt/View/**"
   with zero rollback/pose-blend hacks. Show real RTT via `GameNet.PingMs` (`0 ms` on host) and buffer
   delay separately via `UnitViews.RemoteDelayMs`.
 - **View extension hygiene** (see `AGENTS.md` for global anti-duplication, `SimEvent`, and decomposition rules):
-  - Search the `Fbt.View` section of `docs/API_INDEX.md` and `UnitViews` `internal` helpers (`UnitViews.SyncLoopEffect`,
-    `UnitViews.SpawnTimed`, `UnitViews.PlayFromStart`, `UnitViews.PlayOut`, `UnitViews.PlaySound`, `UnitViews.HitPos`)
-    before writing local helpers; deduplicate rollback-safe one-shots via `PredictedEventFilter.IsTracked`.
-  - Keep hero types out of shared View/HUD (`HeroPanel`, `GameHud`, `UnitBars`, `FollowCamera`, `PlayerInput` — ratcheted
-    in `DocsFreshnessTests`): drive slots from `Loadouts.Slots`, visuals from `AbilityVisual` / `HeroVisual`, and put
-    **new** hero presentation in standalone non-`partial` classes under `Assets/Fbt/View/Heroes/<Hero>/` implementing
-    `internal` `UnitViews.IUnitLoadoutView` (taking `UnitViews` + `UnitViews.Entry` by reference rather than adding more
-    `partial class UnitViews` files).
+  - Search the `Fbt.View` section of `docs/API_INDEX.md` and shared facades (`ViewRuntimeUtils`, `HudAssets`, `HudFormat`, `IHudModal`, `HudChrome`, `RasterEmblemCompositor`, `MeshClusterUtils`, `BaseZoneView`, `UnitViews.SyncLoopEffect`, `UnitViews.SpawnTimed`, `UnitViews.PlayFromStart`, `UnitViews.PlayOut`, `UnitViews.PlaySound`, `UnitViews.HitPos`) before writing local helpers; deduplicate one-shots via `PredictedEventFilter.IsTracked`.
+  - **GPU resource & `MonoBehaviour` lifecycle hygiene**: never call `Resources.Load`/`Shader.Find` per frame or per proc (use `HudAssets.LoadTexture` / `ViewRuntimeUtils.ResolveShader`); never instantiate `new MaterialPropertyBlock()` in a `MonoBehaviour` field or static initializer (lazy-init on first use); every static `Mesh`/`Material`/`Texture2D` created with `HideFlags.DontSave`/`HideFlags.HideAndDontSave` MUST have a static disposal method (like `ViewRuntimeUtils.DisposeSharedAssets`) hooked to `#if UNITY_EDITOR AssemblyReloadEvents.beforeAssemblyReload` and `UnitViews.OnDestroy`; use `ViewRuntimeUtils.DestroySafe` instead of raw `Object.DestroyImmediate`.
+  - Register every new transient HUD modal on `IHudModal` in `GameHud` instead of adding manual open/close checks.
+  - Keep hero types out of shared View/HUD (`HeroPanel`, `GameHud`, `UnitBars`, `FollowCamera`, `PlayerInput` — ratcheted in `DocsFreshnessTests`): drive slots from `Loadouts.Slots`, visuals from `AbilityVisual` / `HeroVisual`, and put **new** hero presentation in standalone non-`partial` classes under `Assets/Fbt/View/Heroes/<Hero>/` implementing `internal` `UnitViews.IUnitLoadoutView` (`DocsFreshnessTests.UnitViews_PartialFileCount_DoesNotGrow` blocks new `UnitViews*.cs` files).
 - HUD uses UI Toolkit (`Assets/Fbt/View/Resources/Hud`); ignore WASD directional focus moves during combat at the panel root.
 - Models import via `VmdlModelImporter` (`.fbtmodel.json` + `.png`, or `.vmdl`/`.vmat`/`.png` beside FBX; portrait cameras stripped).
   Read FBX take metadata in OnPreprocessAnimation and verify clips move skinned bones; prefer exact vmdl parent name before space fallback.

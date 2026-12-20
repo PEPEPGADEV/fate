@@ -240,9 +240,10 @@ namespace Fbt.Core
                 return;
 
             // Hei is vulnerable and needs to be able to blink to weave the steel web around the hit victim.
-            if (!source.IsAlive || source.IsStunned || source.IsTeleportLocked || source.IsAnchored)
+            if (target == source || !source.IsAlive || source.IsStunned || source.IsTeleportLocked || source.IsAnchored)
                 return;
-            if (!Simulation.CanGrabEnemy(sim, source, target, EffectiveCombatLevel(source)))
+            int lvl = Simulation.BoostCombatLevel(source, CombatLevel, out int clampDelta);
+            if (!Simulation.CanGrabEnemy(sim, source, target, lvl, clampDelta))
                 return;
 
             BeginWeaveOnTarget(sim, source, target, projectile != null ? projectile.Direction : source.Facing, boosted);
@@ -305,6 +306,48 @@ namespace Fbt.Core
 
         void BeginWeaveOnTarget(Simulation sim, Unit caster, Unit victim, Vector2 shotDir, bool daggerBoosted)
         {
+            Vector2 center = victim.Position;
+            var approachDir = Simulation.SafeDirection(caster.Position, center, shotDir, out _);
+            float baseAngle = MathF.Atan2(-approachDir.Y, -approachDir.X);
+            BuildAnchors(sim, center, baseAngle);
+
+            if (sim.IsAuthority)
+            {
+                float rootDur = EffectiveRootDuration(caster);
+                float initialDur = TotalWeaveDuration + rootDur + 0.10f;
+                var trap = sim.ApplyModifier<HeiWebTrapModifier>(victim, caster, initialDur, isDirect: true);
+                if (trap == null)
+                    return;
+
+                trap.TotalDuration = rootDur;
+                trap.Center = center;
+                trap.ActiveStakes = 0;
+                trap.IsLocked = false;
+                for (int i = 0; i < StakeCount; i++)
+                {
+                    trap.AnchorXY[i] = anchorXY[i];
+                    trap.AnchorZ[i] = anchorZ[i];
+                    trap.AnchorIsWall[i] = anchorIsWall[i];
+                }
+
+                if (victim.Dash is DashState vd)
+                {
+                    var dashAb = vd.AbilityIndex >= 0 && vd.AbilityIndex < victim.abilities.Count
+                        ? victim.abilities[vd.AbilityIndex]
+                        : null;
+                    bool dashProtected = victim.IsComboAnchored || victim.IsComboProtected
+                        || (dashAb != null && (dashAb.IsCombo || dashAb.IgnoresStunDuringDash(victim, vd) || dashAb.DeflectsClashingAttacks(victim, vd)));
+                    if (!dashProtected)
+                        sim.EndDash(victim, DashEnd.Interrupted);
+                }
+                victim.MoveTarget = null;
+                victim.Knockback = null;
+
+                if (HeiTalents.HasSteelThreadMastery(caster))
+                    sim.ApplyDefense(caster, caster, level: Simulation.BoostDefenseLevel(caster, 1),
+                        duration: TotalWeaveDuration + 0.05f, angle: 360f, parry: ParryKind.None, source: this);
+            }
+
             if (HeiW.Of(caster) is HeiW w && w.State != HeiGrappleState.Idle)
                 w.CancelActive(sim, caster);
             if (caster.Dash != null)
@@ -318,13 +361,7 @@ namespace Fbt.Core
             caster.ClearPendingItem();
             caster.ClearBufferedOrders();
             caster.modifiers.RemoveAll(m => m is InvisibleModifier);
-
-            Vector2 center = victim.Position;
-            var approachDir = Simulation.SafeDirection(caster.Position, center, shotDir, out _);
             Simulation.Face(caster, approachDir, instant: true);
-
-            float baseAngle = MathF.Atan2(-approachDir.Y, -approachDir.X);
-            BuildAnchors(sim, center, baseAngle);
 
             Weaving = true;
             WeaveDaggerBoosted = daggerBoosted;
@@ -332,34 +369,6 @@ namespace Fbt.Core
             WebCenter = center;
             BlinksDone = 0;
             NextBlinkIn = 0f;
-
-            if (sim.IsAuthority)
-            {
-                if (victim.Dash != null)
-                    sim.EndDash(victim, DashEnd.Interrupted);
-                victim.MoveTarget = null;
-                victim.Knockback = null;
-
-                if (HeiTalents.HasSteelThreadMastery(caster))
-                    sim.ApplyDefense(caster, caster, level: 1, duration: TotalWeaveDuration + 0.05f, angle: 360f, parry: ParryKind.None);
-
-                float rootDur = EffectiveRootDuration(caster);
-                float initialDur = TotalWeaveDuration + rootDur + 0.10f;
-                var trap = sim.ApplyModifier<HeiWebTrapModifier>(victim, caster, initialDur, isDirect: true);
-                if (trap != null)
-                {
-                    trap.TotalDuration = rootDur;
-                    trap.Center = center;
-                    trap.ActiveStakes = 0;
-                    trap.IsLocked = false;
-                    for (int i = 0; i < StakeCount; i++)
-                    {
-                        trap.AnchorXY[i] = anchorXY[i];
-                        trap.AnchorZ[i] = anchorZ[i];
-                        trap.AnchorIsWall[i] = anchorIsWall[i];
-                    }
-                }
-            }
 
             ExecuteNextStakeBlink(sim, caster, victim);
         }
@@ -380,7 +389,7 @@ namespace Fbt.Core
             if (caster == null || !caster.IsAlive || caster.IsStunned
                 || caster.IsTeleportLocked || caster.IsAnchored)
             {
-                AbortWeave(sim);
+                AbortWeave(sim, caster);
                 return;
             }
 
@@ -388,7 +397,7 @@ namespace Fbt.Core
             if (victim == null || !victim.IsAlive || victim.IsHiddenFromMap || !victim.IsTargetable
                 || (sim.IsAuthority && HeiWebTrapModifier.Of(victim) == null))
             {
-                AbortWeave(sim);
+                AbortWeave(sim, caster);
                 return;
             }
 
@@ -440,13 +449,19 @@ namespace Fbt.Core
                 sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: anchorXY[step], secondaryId: CueBlinkStakeBase + step);
 
             if (victim == null || !victim.IsAlive)
+            {
+                if (sim.IsAuthority && caster != null)
+                    sim.RemoveDefense(caster, this);
                 ClearWeave();
+            }
         }
 
         void CompleteWebLock(Simulation sim, Unit caster, Unit victim)
         {
             Vector2 center = WebCenter;
             bool boosted = WeaveDaggerBoosted;
+            if (sim.IsAuthority && caster != null)
+                sim.RemoveDefense(caster, this);
             ClearWeave();
 
             if (FinishLock > 0f)
@@ -627,14 +642,41 @@ namespace Fbt.Core
                 AbortWeave(sim);
         }
 
-        void AbortWeave(Simulation sim)
+        void AbortWeave(Simulation sim, Unit caster = null)
         {
-            if (Weaving && sim != null && sim.IsAuthority && TargetId >= 0)
+            if (sim != null && sim.IsAuthority)
             {
-                var victim = sim.GetUnit(TargetId);
-                var trap = HeiWebTrapModifier.Of(victim);
-                if (trap != null && !trap.IsLocked)
-                    victim.modifiers.Remove(trap);
+                if (caster != null)
+                {
+                    sim.RemoveDefense(caster, this);
+                }
+                else if (Weaving)
+                {
+                    var trapCaster = TargetId >= 0 ? HeiWebTrapModifier.Of(sim.GetUnit(TargetId))?.Caster : null;
+                    if (trapCaster != null)
+                    {
+                        sim.RemoveDefense(trapCaster, this);
+                    }
+                    else
+                    {
+                        for (int i = 0; i < sim.Units.Count; i++)
+                        {
+                            var u = sim.Units[i];
+                            if (u.abilities.IndexOf(this) >= 0)
+                            {
+                                sim.RemoveDefense(u, this);
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (Weaving && TargetId >= 0)
+                {
+                    var victim = sim.GetUnit(TargetId);
+                    var trap = HeiWebTrapModifier.Of(victim);
+                    if (trap != null && !trap.IsLocked)
+                        victim.modifiers.Remove(trap);
+                }
             }
             ClearWeave();
         }
@@ -657,14 +699,14 @@ namespace Fbt.Core
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
         {
-            if (Weaving) AbortWeave(sim);
+            if (Weaving) AbortWeave(sim, caster);
         }
 
         internal override void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source)
         {
             if (displaced == null || source == this) return;
             if (Weaving && TargetId == displaced.Id)
-                AbortWeave(sim);
+                AbortWeave(sim, owner);
             if (sim != null && sim.IsAuthority)
             {
                 for (int i = displaced.modifiers.Count - 1; i >= 0; i--)
@@ -675,14 +717,14 @@ namespace Fbt.Core
 
         internal override void OnOwnerKilled(Simulation sim, Unit caster)
         {
-            if (Weaving) AbortWeave(sim);
+            if (Weaving) AbortWeave(sim, caster);
         }
 
-        internal override void CancelActive(Simulation sim, Unit caster) => AbortWeave(sim);
+        internal override void CancelActive(Simulation sim, Unit caster) => AbortWeave(sim, caster);
 
         internal override void OnRoundReset(Simulation sim, Unit caster)
         {
-            AbortWeave(sim);
+            AbortWeave(sim, caster);
             ActiveProjectileId = -1;
         }
 

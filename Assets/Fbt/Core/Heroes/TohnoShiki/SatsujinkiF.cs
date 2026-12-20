@@ -230,7 +230,7 @@ namespace Fbt.Core
             float dur = Math.Max(Simulation.TickDt, AscentDuration);
             float u = Math.Clamp(Timer / dur, 0f, 1f);
             var desired = Vector2.Lerp(StartPos, ApexPos, u);
-            caster.Position = StepHorizontallySafe(sim, caster.Position, desired);
+            caster.Position = TohnoShikiD.StepHorizontallySafe(sim, caster.Position, desired);
             // Exact jo_fbt YY_F2 Ctf_Pak parabola (4 * H * p * (1 - p) over p in [0 .. 0.50/1.40]), normalized to PeakHeight.
             float p = u * AscentHorizontalFrac;
             CasterHeight = PeakHeight * ((p * (1f - p)) / AscentParabolaPeakFactor);
@@ -255,12 +255,12 @@ namespace Fbt.Core
             float norm = 1f - MathF.Pow(0.8f, dur / 0.02f);
             float ease = norm > 1e-4f ? Math.Clamp(raw / norm, 0f, 1f) : u;
             var desired = Vector2.Lerp(ApexPos, TargetPos, ease);
-            caster.Position = StepHorizontallySafe(sim, caster.Position, desired);
+            caster.Position = TohnoShikiD.StepHorizontallySafe(sim, caster.Position, desired);
             CasterHeight = Math.Max(0f, PeakHeight * (1f - ease));
 
             if (Timer >= dur - 1e-5f)
             {
-                caster.Position = SettleLanding(sim, caster.Position, StartPos);
+                caster.Position = TohnoShikiD.SettleLanding(sim, caster.Position, StartPos);
                 CasterHeight = 0f;
                 ResolveGroundImpact(sim, caster);
 
@@ -338,9 +338,7 @@ namespace Fbt.Core
                 var u = units[i];
                 if (u.Kind == UnitKind.Ward) continue;
                 if (!sim.CanHitEnemy(caster, u, isDirect: false)) continue;
-                if (u.IsComboProtected || u.IsComboAnchored || u.IsAnchored) continue;
-                if (Simulation.IgnoresActiveStun(u) || ReactionCharmModifier.IsStunGuarded(u)) continue;
-                if (IsProtectedByDash(u, caster, attackLvl)) continue;
+                if (!Simulation.CanGrabEnemy(sim, caster, u, attackLvl, clampDelta, maintainingLeash: true)) continue;
 
                 var seen = sim.SeenPosition(caster, u);
                 if (Vector2.Distance(center, seen) > FissureRadius + u.ExtraHullRadius) continue;
@@ -383,24 +381,6 @@ namespace Fbt.Core
             EmitCue(sim, caster, CueFissureErupt, center);
         }
 
-        static bool IsProtectedByDash(Unit target, Unit attacker, int attackLvl)
-        {
-            if (target?.Dash == null) return false;
-            var dashAb = target.Dash.AbilityIndex >= 0 && target.Dash.AbilityIndex < target.abilities.Count
-                ? target.abilities[target.Dash.AbilityIndex]
-                : null;
-            if (dashAb != null && (dashAb.IsCombo || dashAb.IgnoresStunDuringDash(target, target.Dash)
-                || dashAb.DeflectsClashingAttacks(target, target.Dash)))
-                return true;
-            if (target.Dash.Params.Level > 0)
-            {
-                int effDashLvl = Simulation.BoostLevelAgainst(target, attacker, target.Dash.Params.Level, 0, minLevel: 1);
-                if (effDashLvl > attackLvl)
-                    return true;
-            }
-            return false;
-        }
-
         Vector2 ComputeDeterministicScatter(Simulation sim, Vector2 center, int victimId)
         {
             uint seed = (uint)(sim.Tick * 73856093 ^ victimId * 19349663 ^ 0x5A3F1C9B);
@@ -414,26 +394,10 @@ namespace Fbt.Core
             return sim.ClampBlink(center, desired);
         }
 
-        static Vector2 StepHorizontallySafe(Simulation sim, Vector2 from, Vector2 desired)
-        {
-            if (sim.Nav != null && sim.Nav.IsLoaded)
-                return sim.Nav.TraceDashSegment(from, desired, out var safe) ? desired : safe;
-            return sim.ClampBlink(from, desired);
-        }
-
-        static Vector2 SettleLanding(Simulation sim, Vector2 pos, Vector2 fallback)
-        {
-            if (sim.Nav != null && sim.Nav.IsLoaded)
-                return sim.Nav.IsWalkablePoint(pos.X, pos.Y)
-                    ? pos
-                    : sim.Nav.SettleDashPosition(pos, fallback);
-            return sim.SettleOnNav(pos);
-        }
-
         void AbortLeapAndReset(Simulation sim, Unit caster)
         {
             if (caster != null && sim != null && (Phase == SatsujinkiFPhase.Ascent || Phase == SatsujinkiFPhase.Dive))
-                caster.Position = SettleLanding(sim, caster.Position, StartPos);
+                caster.Position = TohnoShikiD.SettleLanding(sim, caster.Position, StartPos);
             ResetLeapState();
         }
 
@@ -456,13 +420,6 @@ namespace Fbt.Core
             FissureTimer = 0f;
             FissureCenter = default;
             FissureDir = Vector2.UnitX;
-        }
-
-        void EmitCue(Simulation sim, Unit caster, int cueId, Vector2 pos)
-        {
-            int selfIdx = caster.abilities.IndexOf(this);
-            if (selfIdx >= 0)
-                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: pos, secondaryId: cueId);
         }
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick) => AbortLeapAndReset(sim, caster);

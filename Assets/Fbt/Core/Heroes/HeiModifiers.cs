@@ -288,41 +288,6 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Hei R yellow talent («Неотвратимый шквал»): slows struck enemies by 45% movement speed.
-    /// </summary>
-    public sealed class HeiRStormSlowModifier : Modifier
-    {
-        public float TotalDuration { get; internal set; } = 1.20f;
-        public float SlowPercent { get; internal set; } = 45f;
-
-        public override float MoveSpeedPercent => -SlowPercent;
-        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
-        internal override bool RemovedOnCasterLoadoutChange => true;
-
-        public static HeiRStormSlowModifier Of(Unit unit)
-        {
-            if (unit != null)
-                for (int i = 0; i < unit.modifiers.Count; i++)
-                    if (unit.modifiers[i] is HeiRStormSlowModifier m) return m;
-            return null;
-        }
-
-        internal override void Write(BinaryWriter w)
-        {
-            w.Write(TotalDuration);
-            w.Write(SlowPercent);
-        }
-
-        internal override void Read(BinaryReader r)
-        {
-            TotalDuration = r.ReadSingle();
-            SlowPercent = r.ReadSingle();
-            if (!(TotalDuration > 0f && TotalDuration <= 30f) || !(SlowPercent >= 0f && SlowPercent <= 99f))
-                throw new InvalidDataException("Bad Hei R slow modifier.");
-        }
-    }
-
-    /// <summary>
     /// Hei F («Стальная паутина»): pins the hit victim in the center of a 3D 5-dagger braided steel-wire web
     /// anchored to surrounding walls, props, or ground. Immobilizes movement and dashes without blocking
     /// stuns, enemy defenses, or teleports / Master W seal; dispellable as a debuff.

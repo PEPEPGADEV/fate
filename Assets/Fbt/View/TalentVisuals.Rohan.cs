@@ -2,6 +2,9 @@ using System.Collections.Generic;
 using Fbt.Core;
 using UnityEngine;
 using UnityEngine.UIElements;
+#if UNITY_EDITOR
+using UnityEditor;
+#endif
 
 namespace Fbt.View
 {
@@ -34,8 +37,11 @@ namespace Fbt.View
         static Texture2D rohanCompositeTex;
 
         static bool rohanCompositeValid;
+        static bool rohanReloadHooked;
         static ushort rohanLastMask, rohanLastAvail;
         static int rohanLastHover = -2, rohanLastReject = -2;
+        static readonly RasterEmblemPartMode[] RohanPartModes = new RasterEmblemPartMode[TalentCatalog.TotalCount];
+        static readonly Vector2[] RohanCrossScratch = new Vector2[2];
 
         // Exact normalized manga panel polygons in 4 clean full-width rows (indexed by node id 0..13; 11 is Fountain Pen).
         // Story reads Japanese manga order (Right -> Left, Row 1 -> Row 2 -> Row 3 -> Row 4):
@@ -104,22 +110,17 @@ namespace Fbt.View
             new EmblemConduit(11, 10, new[] { new Vector2(0.8223f, 0.4660f), new Vector2(0.6760f, 0.8650f), new Vector2(0.5758f, 0.8971f) }),
         };
 
-        enum RohanPartMode : byte
-        {
-            Idle = 0,
-            Available = 1,
-            Hovered = 2,
-            Unlocked = 3,
-            UnlockedHovered = 4,
-            Excluded = 5,
-            ExcludedHovered = 6,
-            Rejected = 7,
-        }
-
         static EmblemSpace RohanSpace(float stageW, float stageH)
         {
             float unit = Mathf.Min(stageH * 0.96f, (stageW * 0.94f) / RohanAspect);
             return new EmblemSpace(stageW, stageH, unit * RohanAspect, unit, RohanCenterY, 432f);
+        }
+
+        static void DisposeRohanComposite()
+        {
+            ViewRuntimeUtils.DestroySafe(ref rohanCompositeTex);
+            rohanAssetsLoaded = false;
+            rohanCompositeValid = false;
         }
 
         static bool EnsureRohanAssets()
@@ -148,7 +149,7 @@ namespace Fbt.View
             rohanRoosterRow4BwPixels = TryLoadRohanRow4Strip(RohanRoosterRow4BwResourcePath, rohanTexW);
             rohanRoosterRow4ColPixels = TryLoadRohanRow4Strip(RohanRoosterRow4ColorResourcePath, rohanTexW);
 
-            if (rohanCompositeTex != null) Object.DestroyImmediate(rohanCompositeTex);
+            ViewRuntimeUtils.DestroySafe(ref rohanCompositeTex);
             rohanCompositeTex = new Texture2D(rohanTexW, rohanTexH, TextureFormat.RGBA32, mipChain: false, linear: false)
             {
                 name = "RohanMangaEmblemComposite",
@@ -156,6 +157,13 @@ namespace Fbt.View
                 wrapMode = TextureWrapMode.Clamp,
                 hideFlags = HideFlags.HideAndDontSave,
             };
+            if (!rohanReloadHooked)
+            {
+                rohanReloadHooked = true;
+#if UNITY_EDITOR
+                AssemblyReloadEvents.beforeAssemblyReload += DisposeRohanComposite;
+#endif
+            }
             rohanAssetsLoaded = true;
             rohanCompositeValid = false;
             return true;
@@ -168,8 +176,6 @@ namespace Fbt.View
                 return null;
             return tex.GetPixels32();
         }
-
-        static int DecodeRohanPartId(byte r) => r >= 8 ? ((r + 8) >> 4) - 1 : -1;
 
         static int HitTestRohanEmblem(Rect rect, Vector2 localPos)
         {
@@ -184,7 +190,7 @@ namespace Fbt.View
                 int idx = py * rohanTexW + px;
                 var bPix = rohanBasePixels[idx];
                 var pPix = rohanPartPixels[idx];
-                int pid = DecodeRohanPartId(pPix.r);
+                int pid = RasterEmblemCompositor.DecodePartId(pPix.r);
 
                 // 1. Direct pixel hit inside any manga panel or the fountain pen.
                 if (bPix.a > 24 && (uint)pid < TalentCatalog.TotalCount)
@@ -268,8 +274,12 @@ namespace Fbt.View
                         if (node.Tier == TalentTier.Red)
                         {
                             var crossCol = new Color(0.55f, 0.18f, 0.22f, s.Hovered ? 0.62f : 0.42f);
-                            StrokeEmblemPath(p, space, new[] { poly[0], poly[2] }, false, crossCol, 2.2f * scale);
-                            StrokeEmblemPath(p, space, new[] { poly[1], poly[3] }, false, crossCol, 2.2f * scale);
+                            RohanCrossScratch[0] = poly[0];
+                            RohanCrossScratch[1] = poly[2];
+                            StrokeEmblemPath(p, space, RohanCrossScratch, false, crossCol, 2.2f * scale);
+                            RohanCrossScratch[0] = poly[1];
+                            RohanCrossScratch[1] = poly[3];
+                            StrokeEmblemPath(p, space, RohanCrossScratch, false, crossCol, 2.2f * scale);
                         }
                     }
                     else if (active)
@@ -311,16 +321,16 @@ namespace Fbt.View
 
         static void RebuildRohanComposite(ushort mask, ushort availMask, int hoveredNodeIndex, int rejectedNodeIndex)
         {
-            var modes = new RohanPartMode[TalentCatalog.TotalCount];
+            var modes = RohanPartModes;
             for (int i = 0; i < modes.Length; i++)
             {
                 var s = new EmblemPartState(Loadouts.Rohan, mask, availMask, i, hoveredNodeIndex, rejectedNodeIndex);
-                modes[i] = s.Rejected ? RohanPartMode.Rejected
-                    : s.Excluded ? (s.Hovered ? RohanPartMode.ExcludedHovered : RohanPartMode.Excluded)
-                    : s.Unlocked ? (s.Hovered ? RohanPartMode.UnlockedHovered : RohanPartMode.Unlocked)
-                    : s.Hovered ? RohanPartMode.Hovered
-                    : s.Available ? RohanPartMode.Available
-                    : RohanPartMode.Idle;
+                modes[i] = s.Rejected ? RasterEmblemPartMode.Rejected
+                    : s.Excluded ? (s.Hovered ? RasterEmblemPartMode.ExcludedHovered : RasterEmblemPartMode.Excluded)
+                    : s.Unlocked ? (s.Hovered ? RasterEmblemPartMode.UnlockedHovered : RasterEmblemPartMode.Unlocked)
+                    : s.Hovered ? RasterEmblemPartMode.Hovered
+                    : s.Available ? RasterEmblemPartMode.Available
+                    : RasterEmblemPartMode.Idle;
             }
 
             var srcBw = rohanBasePixels;
@@ -356,8 +366,8 @@ namespace Fbt.View
                     continue;
                 }
 
-                int pid = DecodeRohanPartId(mp.r);
-                var mode = (uint)pid < TalentCatalog.TotalCount ? modes[pid] : RohanPartMode.Idle;
+                int pid = RasterEmblemCompositor.DecodePartId(mp.r);
+                var mode = (uint)pid < TalentCatalog.TotalCount ? modes[pid] : RasterEmblemPartMode.Idle;
 
                 // Pure exterior aura halo outside the manuscript page & fountain pen.
                 if (aByte <= 20)
@@ -424,22 +434,22 @@ namespace Fbt.View
             rohanCompositeTex.Apply(updateMipmaps: false, makeNoLongerReadable: false);
         }
 
-        static void ComputeRohanAuraColor(int pid, RohanPartMode mode, out float r, out float g, out float b, out float strength)
+        static void ComputeRohanAuraColor(int pid, RasterEmblemPartMode mode, out float r, out float g, out float b, out float strength)
         {
             if (pid == 11)
             {
-                if (mode == RohanPartMode.Rejected)
+                if (mode == RasterEmblemPartMode.Rejected)
                 {
                     r = 1.00f; g = 0.22f; b = 0.26f; strength = 0.92f;
                     return;
                 }
-                if (mode == RohanPartMode.Unlocked || mode == RohanPartMode.UnlockedHovered || mode == RohanPartMode.Hovered)
+                if (mode == RasterEmblemPartMode.Unlocked || mode == RasterEmblemPartMode.UnlockedHovered || mode == RasterEmblemPartMode.Hovered)
                 {
-                    bool bright = mode == RohanPartMode.Hovered || mode == RohanPartMode.UnlockedHovered;
+                    bool bright = mode == RasterEmblemPartMode.Hovered || mode == RasterEmblemPartMode.UnlockedHovered;
                     r = 1.00f; g = 0.82f; b = 0.24f; strength = bright ? 0.95f : 0.82f;
                     return;
                 }
-                if (mode == RohanPartMode.Available)
+                if (mode == RasterEmblemPartMode.Available)
                 {
                     r = 0.94f; g = 0.78f; b = 0.30f; strength = 0.62f;
                     return;
@@ -451,7 +461,7 @@ namespace Fbt.View
         }
 
         static void ApplyRohanPartGrading(
-            int pid, RohanPartMode mode, float rim, float gold,
+            int pid, RasterEmblemPartMode mode, float rim, float gold,
             float cr, float cg, float cb,
             ref float r, ref float g, ref float b)
         {
@@ -459,7 +469,7 @@ namespace Fbt.View
             // Smooth ink-line guard: keeps pure black manga ink outlines razor sharp.
             float ink = Mathf.Clamp01((lum - 0.10f) / 0.18f);
 
-            if (mode == RohanPartMode.Rejected)
+            if (mode == RasterEmblemPartMode.Rejected)
             {
                 float k = 0.58f * ink;
                 r = Mathf.Lerp(r, 0.96f, k);
@@ -470,20 +480,20 @@ namespace Fbt.View
             }
 
             // --- EXCLUDED (unchosen Red capstone) ---
-            if (mode == RohanPartMode.Excluded || mode == RohanPartMode.ExcludedHovered)
+            if (mode == RasterEmblemPartMode.Excluded || mode == RasterEmblemPartMode.ExcludedHovered)
             {
-                float lift = mode == RohanPartMode.ExcludedHovered ? 0.06f : 0.01f;
+                float lift = mode == RasterEmblemPartMode.ExcludedHovered ? 0.06f : 0.01f;
                 r = lum * 0.35f + lift * 1.15f;
                 g = lum * 0.33f + lift * 0.90f;
                 b = lum * 0.37f + lift;
-                BlendRim(ref r, ref g, ref b, rim * (mode == RohanPartMode.ExcludedHovered ? 0.50f : 0.28f), 0.62f, 0.22f, 0.26f);
+                BlendRim(ref r, ref g, ref b, rim * (mode == RasterEmblemPartMode.ExcludedHovered ? 0.50f : 0.28f), 0.62f, 0.22f, 0.26f);
                 return;
             }
 
             // --- UNLOCKED: 100% FULL-COLOR JOJO MANGA ILLUSTRATION (prevailing color baked into the art!) ---
-            if (mode == RohanPartMode.Unlocked || mode == RohanPartMode.UnlockedHovered)
+            if (mode == RasterEmblemPartMode.Unlocked || mode == RasterEmblemPartMode.UnlockedHovered)
             {
-                bool hovered = mode == RohanPartMode.UnlockedHovered;
+                bool hovered = mode == RasterEmblemPartMode.UnlockedHovered;
                 r = cr;
                 g = cg;
                 b = cb;
@@ -522,7 +532,7 @@ namespace Fbt.View
             }
 
             // --- HOVERED (unlearned preview): magical 65% color awakening right under the cursor! ---
-            if (mode == RohanPartMode.Hovered)
+            if (mode == RasterEmblemPartMode.Hovered)
             {
                 const float Reveal = 0.65f;
                 r = Mathf.Lerp(r, cr, Reveal);
@@ -539,7 +549,7 @@ namespace Fbt.View
             }
 
             // --- AVAILABLE (unlearned with currency): crisp B&W manga with a subtle 14% color whisper + inviting rim ---
-            if (mode == RohanPartMode.Available)
+            if (mode == RasterEmblemPartMode.Available)
             {
                 const float Whisper = 0.14f;
                 r = Mathf.Lerp(r, cr, Whisper);

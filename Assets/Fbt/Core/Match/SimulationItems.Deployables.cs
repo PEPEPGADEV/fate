@@ -5,12 +5,6 @@ namespace Fbt.Core
 {
     public sealed partial class Simulation
     {
-        static Vector2 ClampDeployOrigin(Vector2 origin, Vector2 target, Vector2 fallbackDir, float maxRange)
-        {
-            if (Vector2.DistanceSquared(origin, target) <= maxRange * maxRange) return target;
-            return origin + SafeDirection(origin, target, fallbackDir, out _) * maxRange;
-        }
-
         // ── Wards & Melee Ward Attacks (items/wards.lua) ─────────────────────
 
         void ExecutePlantWard(Unit hero, int slot, ItemId id, Vector2 point, Vector2? originOverride = null)
@@ -18,7 +12,7 @@ namespace Fbt.Core
             bool isSentry = id == ItemId.WardSentry;
             float range = ItemCatalog.CastRange(id);
             var origin = originOverride ?? hero.Position;
-            var pos = ClampDeployOrigin(origin, point, MasterCore.SafeForward(hero), range);
+            var pos = ClampPointInRange(origin, point, MasterCore.SafeForward(hero), range);
             pos = ResolveNearestInCurrentZone(origin, pos);
 
             ConsumeItemCharge(hero, slot, id, 0f);
@@ -53,11 +47,9 @@ namespace Fbt.Core
                     u.MaxHealth = maxHp;
                     u.Health = maxHp;
                     u.BaseTimeScale = 1f;
-                    u.Position = pos;
-                    for (int h = 0; h < u.history.Length; h++) u.history[h] = pos;
                     u.modifiers.Clear();
                     ResetUnitTransientEventsAndProjectiles(u);
-                    u.LastTeleportTick = Tick;
+                    u.SnapPosition(pos, Tick);
                     return u;
                 }
             }
@@ -301,10 +293,8 @@ namespace Fbt.Core
             hero.WardAttackCooldown = Math.Max(0f, HeroAttackInterval - HeroAttackPoint);
             hero.modifiers.RemoveAll(m => m is InvisibleModifier);
             if (!IsAuthority) return;
-            var prevSource = activeDamageSource;
-            activeDamageSource = DamageSourceKind.BasicAttack;
-            try { ApplyDamage(hero, target, hero.Agility, isDirect: true); }
-            finally { activeDamageSource = prevSource; }
+            using (BeginDamageSourceScope(DamageSourceKind.BasicAttack))
+                ApplyDamage(hero, target, hero.Agility, isDirect: true);
             if (!target.IsAlive)
                 hero.AttackWardId = -1;
         }
@@ -341,7 +331,7 @@ namespace Fbt.Core
         {
             float range = ItemCatalog.CastRange(itemId);
             var origin = originOverride ?? hero.Position;
-            var pos = ClampDeployOrigin(origin, point, MasterCore.SafeForward(hero), range);
+            var pos = ClampPointInRange(origin, point, MasterCore.SafeForward(hero), range);
             pos = ResolveNearestInCurrentZone(origin, pos);
 
             ConsumeItemCharge(hero, slot, itemId, 0f);
@@ -359,7 +349,7 @@ namespace Fbt.Core
         {
             float range = ItemCatalog.CastRange(ItemId.Squash);
             var origin = originOverride ?? hero.Position;
-            var pos = ClampDeployOrigin(origin, point, MasterCore.SafeForward(hero), range);
+            var pos = ClampPointInRange(origin, point, MasterCore.SafeForward(hero), range);
             pos = ResolveNearestInCurrentZone(origin, pos);
 
             ConsumeItemCharge(hero, slot, ItemId.Squash, ItemCatalog.SquashCooldown);
@@ -376,17 +366,18 @@ namespace Fbt.Core
         {
             float range = ItemCatalog.CastRange(ItemId.BigBob);
             var origin = originOverride ?? hero.Position;
-            var pos = ClampDeployOrigin(origin, point, MasterCore.SafeForward(hero), range);
+            var pos = ClampPointInRange(origin, point, MasterCore.SafeForward(hero), range);
             pos = ResolveNearestInCurrentZone(origin, pos);
 
             ConsumeItemCharge(hero, slot, ItemId.BigBob, ItemCatalog.BigBobCooldown);
+            StartTeamItemCooldown(hero, ItemId.BigBob, ItemCatalog.BigBobCooldown);
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.BigBob, position: pos);
             if (!IsAuthority) return;
 
             var squash = SpawnOrReuseStrashilkaUnit(hero, Loadouts.Squash, pos);
             var aimDir = TryDirection(origin, pos, out var d, out _) ? d : MasterCore.SafeForward(hero);
             Face(squash, aimDir, instant: true);
-            SquashAbility.Of(squash)?.ArmBigBob(squash, pos, DuelState.BigBobIntroFallDuration);
+            SquashAbility.Of(squash)?.ArmBigBob(squash, pos, DuelState.BigBobIntroFallDuration, ItemCatalog.BigBobLifetime);
         }
 
         internal void DetonateSquashImpact(Unit squash, Vector2 landPos)
@@ -408,40 +399,34 @@ namespace Fbt.Core
 
             bool fromChest = squashAb?.LaunchedFromChest == true;
             var damageItem = isBigBob ? (Rounds.Duel.IsActive ? ItemId.DuelBigBob : ItemId.BigBob) : fromChest ? ItemId.MegaStrashilkaSquash : ItemId.Squash;
-            var prevSource = activeDamageSource;
-            activeDamageSource = DamageSourceKind.Item;
-            using (BeginDamageScope(-(int)damageItem - 2))
+            using (BeginItemDamageScope(damageItem))
             {
-                try
+                for (int i = 0; i < units.Count; i++)
                 {
-                    for (int i = 0; i < units.Count; i++)
+                    var u = units[i];
+                    if (u.Kind == UnitKind.Ward || !CanHitEnemy(squash, u, isDirect: false)) continue;
+                    float d2 = Vector2.DistanceSquared(u.Position, landPos);
+                    if (d2 > outerR2) continue;
+
+                    bool direct = d2 <= directR2;
+                    float dmg = direct ? directDmg : splashDmg;
+                    float stun = direct ? directStun : splashStun;
+
+                    if (direct) directHitAny = true;
+                    ApplyMagicalDamage(ownerHero, u, dmg);
+                    if (stun > 0f && u.IsAlive && u.IsTargetable)
                     {
-                        var u = units[i];
-                        if (u.Kind == UnitKind.Ward || !CanHitEnemy(squash, u, isDirect: false)) continue;
-                        float d2 = Vector2.DistanceSquared(u.Position, landPos);
-                        if (d2 > outerR2) continue;
-
-                        bool direct = d2 <= directR2;
-                        float dmg = direct ? directDmg : splashDmg;
-                        float stun = direct ? directStun : splashStun;
-
-                        if (direct) directHitAny = true;
-                        ApplyMagicalDamage(ownerHero, u, dmg);
-                        if (stun > 0f && u.IsAlive && u.IsTargetable)
+                        if (direct)
                         {
-                            if (direct)
-                            {
-                                var flat = ApplyModifier<SquashFlattenedModifier>(u, ownerHero, stun);
-                                if (flat != null) flat.TotalDuration = stun;
-                            }
-                            else
-                            {
-                                ApplyModifier<StunModifier>(u, ownerHero, stun);
-                            }
+                            var flat = ApplyModifier<SquashFlattenedModifier>(u, ownerHero, stun);
+                            if (flat != null) flat.TotalDuration = stun;
+                        }
+                        else
+                        {
+                            ApplyModifier<StunModifier>(u, ownerHero, stun);
                         }
                     }
                 }
-                finally { activeDamageSource = prevSource; }
             }
 
             // SecondaryId 3 = direct pancake crush (clean, no hit VFX); SecondaryId 2 = miss/splash-only (ground crack + rings).
@@ -508,37 +493,31 @@ namespace Fbt.Core
             float poisonTick = ItemCatalog.HitogamiRatPoisonTickInterval;
             int atkLevel = BoostItemCombatLevel(ownerHero, ItemCatalog.CombatLevelOf(ItemId.HitogamiRat));
 
-            var prevSource = activeDamageSource;
-            activeDamageSource = DamageSourceKind.Item;
-            using (BeginDamageScope(-(int)ItemId.HitogamiRat - 2))
+            using (BeginItemDamageScope(ItemId.HitogamiRat))
             {
-                try
+                for (int i = 0; i < units.Count; i++)
                 {
-                    for (int i = 0; i < units.Count; i++)
+                    var u = units[i];
+                    if (u.Kind == UnitKind.Ward || !CanHitEnemy(rat, u, isDirect: false)) continue;
+                    if (Vector2.DistanceSquared(u.Position, blastPos) > radiusSq) continue;
+
+                    var travel = TryDirection(blastPos, u.Position, out var td, out _) ? td : MasterCore.SafeForward(rat);
+                    var def = ResolveDefense(u, atkLevel, travel, blastPos, canParry: false, out _, blockedDamage: blastDmg, attacker: ownerHero);
+                    if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
+
+                    ApplyMagicalDamage(ownerHero, u, blastDmg);
+                    if (poisonDur > 0f && u.IsAlive && u.IsTargetable && !u.IsProtected && !u.IsComboProtected)
                     {
-                        var u = units[i];
-                        if (u.Kind == UnitKind.Ward || !CanHitEnemy(rat, u, isDirect: false)) continue;
-                        if (Vector2.DistanceSquared(u.Position, blastPos) > radiusSq) continue;
-
-                        var travel = TryDirection(blastPos, u.Position, out var td, out _) ? td : MasterCore.SafeForward(rat);
-                        var def = ResolveDefense(u, atkLevel, travel, blastPos, canParry: false, out _, blockedDamage: blastDmg, attacker: ownerHero);
-                        if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
-
-                        ApplyMagicalDamage(ownerHero, u, blastDmg);
-                        if (poisonDur > 0f && u.IsAlive && u.IsTargetable && !u.IsProtected && !u.IsComboProtected)
+                        var poison = ApplyModifier<HitogamiPoisonModifier>(u, ownerHero, poisonDur);
+                        if (poison != null)
                         {
-                            var poison = ApplyModifier<HitogamiPoisonModifier>(u, ownerHero, poisonDur);
-                            if (poison != null)
-                            {
-                                poison.TotalDuration = poisonDur;
-                                poison.DamagePerSecond = poisonDps;
-                                poison.TickInterval = poisonTick;
-                                poison.TickTimer = poisonTick;
-                            }
+                            poison.TotalDuration = poisonDur;
+                            poison.DamagePerSecond = poisonDps;
+                            poison.TickInterval = poisonTick;
+                            poison.TickTimer = poisonTick;
                         }
                     }
                 }
-                finally { activeDamageSource = prevSource; }
             }
 
             EmitEvent(rat.Id, SimEventKind.ItemEffect, (int)ItemId.HitogamiRat, secondaryId: 2, position: blastPos);
@@ -549,13 +528,8 @@ namespace Fbt.Core
             if (!IsAuthority || target == null || !target.IsAlive || rawDamage <= 0f) return;
             if (target.IsProtected || target.IsComboProtected) return;
             var ownerHero = GetHero(caster) ?? caster;
-            var prevSource = activeDamageSource;
-            activeDamageSource = DamageSourceKind.Item;
-            using (BeginDamageScope(-(int)ItemId.HitogamiRat - 2))
-            {
-                try { ApplyMagicalDamage(ownerHero, target, rawDamage); }
-                finally { activeDamageSource = prevSource; }
-            }
+            using (BeginItemDamageScope(ItemId.HitogamiRat))
+                ApplyMagicalDamage(ownerHero, target, rawDamage);
         }
 
         internal void SummonStrashilkaHunter(Unit ownerHero, Unit mine, Unit victim)
@@ -585,14 +559,12 @@ namespace Fbt.Core
                     u.Health = 100f;
                     u.MoveSpeed = 0f;
                     u.BaseTimeScale = 1f;
-                    u.Position = pos;
-                    for (int h = 0; h < u.history.Length; h++) u.history[h] = pos;
                     u.modifiers.Clear();
                     u.Dash = null;
                     u.Knockback = null;
                     u.MoveTarget = null;
                     ResetUnitTransientEventsAndProjectiles(u);
-                    u.LastTeleportTick = Tick;
+                    u.SnapPosition(pos, Tick);
                     for (int a = 0; a < u.abilities.Count; a++) u.abilities[a].ResetSnapshotState();
                     SyncTimeScales();
                     return u;

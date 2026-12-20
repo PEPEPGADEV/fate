@@ -634,13 +634,9 @@ namespace Fbt.Core
             WallSlammedThisCast = true;
             WallHitTargetId = target.Id;
             WallHitSeq++;
-            float wallStun = EffectiveWallStunDuration(caster);
-            if (wallStun > 0f)
-                sim.ApplyModifier<StunModifier>(target, caster, wallStun, isDirect: false);
-            float wallDmg = EffectiveWallDamageMultiplier(caster);
-            if (wallDmg > 0f)
-                LiShuwenTalents.DealSkillDamage(sim, caster, target, caster.Strength * wallDmg,
-                    isDirect: false, attackOrigin: attackOrigin, sourceAbility: this, forceBackstab: forceBackstab);
+            LiShuwenQ.TryApplyLiShuwenWallSlam(sim, caster, target, this,
+                EffectiveWallStunDuration(caster), EffectiveWallDamageMultiplier(caster),
+                attackOrigin: attackOrigin, forceBackstab: forceBackstab);
         }
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)

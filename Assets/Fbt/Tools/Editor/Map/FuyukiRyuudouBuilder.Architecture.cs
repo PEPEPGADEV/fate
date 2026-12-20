@@ -168,16 +168,8 @@ namespace Fbt.Tools
             AddStairCenterHandrail(handrailGen, new Vector3(-77.36f, ParkY, 5.52f), new Vector3(-77.36f, BastionY, 9.68f));
         }
 
-        static void AddStairCenterHandrail(MeshGen hg, Vector3 bot, Vector3 top)
-        {
-            const float railH = 0.78f;
-            for (int i = 0; i <= 3; i++)
-                hg.AddBox(Vector3.Lerp(bot, top, i / 3f) + Vector3.up * (railH * 0.5f), new Vector3(0.045f, railH, 0.045f));
-            Vector3 a = bot + Vector3.up * railH, b = top + Vector3.up * railH, d = b - a;
-            float len = d.magnitude;
-            hg.AddBox((a + b) * 0.5f, new Vector3(0.05f, 0.05f, len + 0.08f),
-                yawDeg: Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg, tiltDegX: -Mathf.Asin(d.y / len) * Mathf.Rad2Deg);
-        }
+        static void AddStairCenterHandrail(MeshGen hg, Vector3 bot, Vector3 top) =>
+            hg.AddStairHandrail(bot, top);
 
         static void BuildKidanStepsAndSando(MeshGen graniteGen, MeshGen kerbGen, MeshGen stepGen)
         {
@@ -403,8 +395,8 @@ namespace Fbt.Tools
 
         static void WireReliefPrefab(Dictionary<string, Mesh> trimmedRelief, in ArchMeshes arch, Material wallMat, Material copingMat, Material stepMat, Material ironMat)
         {
-            var root = PrefabUtility.LoadPrefabContents(ReliefPrefabPath);
-            try
+            var m = arch;
+            FuyukiDistrictUtils.EditPrefab(ReliefPrefabPath, root =>
             {
                 foreach (var mf in root.GetComponentsInChildren<MeshFilter>(true))
                     if (trimmedRelief.TryGetValue(mf.gameObject.name, out var tm)) mf.sharedMesh = tm;
@@ -413,13 +405,11 @@ namespace Fbt.Tools
                 if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
                 var group = new GameObject("RyuudouWalls");
                 group.transform.SetParent(fuyukiRelief, false);
-                FuyukiDistrictUtils.AddNode(group.transform, "RyuudouRetainingWalls", arch.RetainingWalls, wallMat, MapSurfaceKind.Obstacle, false);
-                FuyukiDistrictUtils.AddNode(group.transform, "RyuudouRetainingCoping", arch.RetainingCoping, copingMat, MapSurfaceKind.Ignored, false);
-                FuyukiDistrictUtils.AddNode(group.transform, "RyuudouStairMidLandings", arch.MidLandings, stepMat, MapSurfaceKind.WalkableGround, false);
-                FuyukiDistrictUtils.AddNode(group.transform, "RyuudouStairHandrails", arch.Handrails, ironMat, MapSurfaceKind.Ignored, false);
-                PrefabUtility.SaveAsPrefabAsset(root, ReliefPrefabPath);
-            }
-            finally { PrefabUtility.UnloadPrefabContents(root); }
+                FuyukiDistrictUtils.AddNode(group.transform, "RyuudouRetainingWalls", m.RetainingWalls, wallMat, MapSurfaceKind.Obstacle, false);
+                FuyukiDistrictUtils.AddNode(group.transform, "RyuudouRetainingCoping", m.RetainingCoping, copingMat, MapSurfaceKind.Ignored, false);
+                FuyukiDistrictUtils.AddNode(group.transform, "RyuudouStairMidLandings", m.MidLandings, stepMat, MapSurfaceKind.WalkableGround, false);
+                FuyukiDistrictUtils.AddNode(group.transform, "RyuudouStairHandrails", m.Handrails, ironMat, MapSurfaceKind.Ignored, false);
+            });
         }
 
         static void WireArenaBasePrefab(
@@ -428,8 +418,8 @@ namespace Fbt.Tools
             Material woodMat, Material roofMat, Material darkGraniteMat, Material ironMat,
             Material waterMat, Material glowMat, Material soilMat, Material blossomMat)
         {
-            var root = PrefabUtility.LoadPrefabContents(ArenaBasePrefabPath);
-            try
+            var m = arch;
+            FuyukiDistrictUtils.EditPrefab(ArenaBasePrefabPath, root =>
             {
                 foreach (var nm in ArenaDisableProps)
                 {
@@ -445,30 +435,27 @@ namespace Fbt.Tools
                 if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
                 var g = new GameObject("RyuudouCourtyard");
                 g.transform.SetParent(root.transform, false);
-                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouKidanAndSando", arch.KidanAndSandoGranite, wallMat, MapSurfaceKind.Ignored, false);
-                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouCourtyardGraniteObs", arch.CourtyardGraniteObs, wallMat, MapSurfaceKind.Obstacle, false);
-                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouSandoAndStepKerbs", arch.SandoAndStepKerbs, copingMat, MapSurfaceKind.Ignored, false);
-                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouFrontGraniteSteps", arch.GraniteSteps, stepMat, MapSurfaceKind.Ignored, false);
-                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouTsuijibeiBase", arch.TsuijibeiBase, wallMat, MapSurfaceKind.Obstacle, false);
-                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouTsuijibeiPlaster", arch.TsuijibeiPlaster, plasterMat, MapSurfaceKind.Obstacle, true);
-                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouCourtyardWoodObs", arch.CourtyardWoodObs, woodMat, MapSurfaceKind.Obstacle, false);
-                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouCourtyardWoodHigh", arch.CourtyardWoodIgnored, woodMat, MapSurfaceKind.Ignored, false);
-                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouTiledRoofs", arch.TiledRoofs, roofMat, MapSurfaceKind.Ignored, false);
-                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouBronzeAndIron", arch.BronzeAndIron, ironMat, MapSurfaceKind.Obstacle, false);
-                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouChozuyaWater", arch.ChozuyaWater, waterMat, MapSurfaceKind.Ignored, false);
-                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouCourtyardStoneObs", arch.CourtyardStoneObs, copingMat, MapSurfaceKind.Obstacle, false);
-                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouLanternGlow", arch.LanternGlow, glowMat, MapSurfaceKind.Ignored, false);
-                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouPlanterSoil", arch.PlanterSoil, soilMat, MapSurfaceKind.Ignored, false);
-                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouPlanterBlossom", arch.PlanterBlossom, blossomMat, MapSurfaceKind.Ignored, false);
-                PrefabUtility.SaveAsPrefabAsset(root, ArenaBasePrefabPath);
-            }
-            finally { PrefabUtility.UnloadPrefabContents(root); }
+                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouKidanAndSando", m.KidanAndSandoGranite, wallMat, MapSurfaceKind.Ignored, false);
+                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouCourtyardGraniteObs", m.CourtyardGraniteObs, wallMat, MapSurfaceKind.Obstacle, false);
+                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouSandoAndStepKerbs", m.SandoAndStepKerbs, copingMat, MapSurfaceKind.Ignored, false);
+                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouFrontGraniteSteps", m.GraniteSteps, stepMat, MapSurfaceKind.Ignored, false);
+                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouTsuijibeiBase", m.TsuijibeiBase, wallMat, MapSurfaceKind.Obstacle, false);
+                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouTsuijibeiPlaster", m.TsuijibeiPlaster, plasterMat, MapSurfaceKind.Obstacle, true);
+                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouCourtyardWoodObs", m.CourtyardWoodObs, woodMat, MapSurfaceKind.Obstacle, false);
+                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouCourtyardWoodHigh", m.CourtyardWoodIgnored, woodMat, MapSurfaceKind.Ignored, false);
+                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouTiledRoofs", m.TiledRoofs, roofMat, MapSurfaceKind.Ignored, false);
+                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouBronzeAndIron", m.BronzeAndIron, ironMat, MapSurfaceKind.Obstacle, false);
+                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouChozuyaWater", m.ChozuyaWater, waterMat, MapSurfaceKind.Ignored, false);
+                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouCourtyardStoneObs", m.CourtyardStoneObs, copingMat, MapSurfaceKind.Obstacle, false);
+                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouLanternGlow", m.LanternGlow, glowMat, MapSurfaceKind.Ignored, false);
+                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouPlanterSoil", m.PlanterSoil, soilMat, MapSurfaceKind.Ignored, false);
+                FuyukiDistrictUtils.AddNode(g.transform, "RyuudouPlanterBlossom", m.PlanterBlossom, blossomMat, MapSurfaceKind.Ignored, false);
+            });
         }
 
         static void WireOutskirtsPrefab(Mesh outGround)
         {
-            var root = PrefabUtility.LoadPrefabContents(OutskirtsPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(OutskirtsPrefabPath, root =>
             {
                 bool dirty = false;
                 if (outGround != null)
@@ -493,16 +480,14 @@ namespace Fbt.Tools
                     }
                 }
 
-                if (dirty) PrefabUtility.SaveAsPrefabAsset(root, OutskirtsPrefabPath);
-            }
-            finally { PrefabUtility.UnloadPrefabContents(root); }
+                return dirty;
+            });
         }
 
         static void UpdateRyuudouTrees()
         {
             var sakuraPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(SakuraPrefabPath);
-            var root = PrefabUtility.LoadPrefabContents(TreesPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(TreesPrefabPath, root =>
             {
                 var old = root.transform.Find("RyuudouTempleTrees");
                 if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
@@ -542,9 +527,7 @@ namespace Fbt.Tools
                     }
                 }
                 CurateSouthGroveTrees(root.transform);
-                PrefabUtility.SaveAsPrefabAsset(root, TreesPrefabPath);
-            }
-            finally { PrefabUtility.UnloadPrefabContents(root); }
+            });
         }
     }
 }

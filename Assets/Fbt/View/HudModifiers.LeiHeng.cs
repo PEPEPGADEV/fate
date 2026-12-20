@@ -6,17 +6,6 @@ namespace Fbt.View
 {
     public static partial class HudModifiers
     {
-        static Texture2D tigermarkIcon, innerStrengthIcon, preyIcon, savageAmmoIcon, shinIcon, overheatIcon;
-        static bool tigermarkTried, innerStrengthTried, preyTried, savageAmmoTried, shinTried, overheatTried;
-
-        static Texture2D LoadHudIcon(ref Texture2D slot, ref bool tried, string path)
-        {
-            if (slot != null) return slot;
-            if (tried && ReferenceEquals(slot, null)) return null;
-            tried = true;
-            return slot = Resources.Load<Texture2D>(path);
-        }
-
         static void CollectHeroSpecificModifier(Unit unit, Modifier m, List<HudBuffInfo> results, bool includeTooltipText, Unit viewer = null)
         {
             if (TryCollectVespaModifier(unit, m, results, includeTooltipText))
@@ -54,7 +43,7 @@ namespace Fbt.View
                 }
                 case LeiHengShinModifier shin:
                 {
-                    var icon = LoadHudIcon(ref shinIcon, ref shinTried, "Hud/lei_heng_shin");
+                    var icon = HudAssets.LoadTexture("Hud/lei_heng_shin");
                     results.Add(new HudBuffInfo
                     {
                         Key = "lei-heng-shin",
@@ -73,7 +62,7 @@ namespace Fbt.View
                 }
                 case LeiHengOverheatModifier oh when oh.Stacks > 0:
                 {
-                    var icon = LoadHudIcon(ref overheatIcon, ref overheatTried, "Hud/lei_heng_overheat");
+                    var icon = HudAssets.LoadTexture("Hud/lei_heng_overheat");
                     float rem = oh.ClearRemaining;
                     results.Add(new HudBuffInfo
                     {
@@ -95,7 +84,7 @@ namespace Fbt.View
                 }
                 case LeiHengInnerStrengthModifier inner when inner.Stacks > 0:
                 {
-                    var icon = LoadHudIcon(ref innerStrengthIcon, ref innerStrengthTried, "Hud/lei_heng_inner_strength");
+                    var icon = HudAssets.LoadTexture("Hud/lei_heng_inner_strength");
                     var f = LeiHengF.Of(unit);
                     bool broken = unit.ArePassivesDisabled;
                     if (inner.IsExtremeStrength)
@@ -171,7 +160,7 @@ namespace Fbt.View
                 }
                 case LeiHengPreyModifier prey:
                 {
-                    var icon = LoadHudIcon(ref preyIcon, ref preyTried, "Hud/lei_heng_prey");
+                    var icon = HudAssets.LoadTexture("Hud/lei_heng_prey");
                     results.Add(new HudBuffInfo
                     {
                         Key = "lei-heng-prey",
@@ -238,8 +227,8 @@ namespace Fbt.View
             bool savage = d.LoadedKind == LeiHengAmmoKind.Savage;
             float dashPct = savage ? d.SavageDashSpeedBonusPct : d.DashSpeedBonusPct;
             var icon = savage
-                ? LoadHudIcon(ref savageAmmoIcon, ref savageAmmoTried, "Hud/lei_heng_savage_ammo")
-                : LoadHudIcon(ref tigermarkIcon, ref tigermarkTried, "Hud/lei_heng_tigermark");
+                ? HudAssets.LoadTexture("Hud/lei_heng_savage_ammo")
+                : HudAssets.LoadTexture("Hud/lei_heng_tigermark");
             string rSpendNote = hasTiantuiStar ? "R также тратит 1 патрон" : "R тратит все оставшиеся";
             results.Add(new HudBuffInfo
             {

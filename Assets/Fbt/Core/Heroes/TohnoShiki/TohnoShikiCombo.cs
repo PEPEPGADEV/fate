@@ -169,7 +169,7 @@ namespace Fbt.Core
                 mod.MoveSpeedPct = MoveSpeedPercent;
             }
 
-            EmitCue(sim, caster, CueGlassesOff);
+            EmitCue(sim, caster, CueGlassesOff, caster.Position);
         }
 
         internal void PutGlassesOn(Simulation sim, Unit caster, bool startCooldown, bool triggerAnemia = true)
@@ -190,7 +190,7 @@ namespace Fbt.Core
             if (startCooldown)
                 ApplyCompleteCooldown(sim, caster);
             if (wasActive && sim != null)
-                EmitCue(sim, caster, CueGlassesOn);
+                EmitCue(sim, caster, CueGlassesOn, caster.Position);
         }
 
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
@@ -318,12 +318,6 @@ namespace Fbt.Core
                 caster.modifiers.Remove(mod);
         }
 
-        void EmitCue(Simulation sim, Unit caster, int cueId)
-        {
-            int selfIdx = caster.abilities.IndexOf(this);
-            if (selfIdx >= 0)
-                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: caster.Position, secondaryId: cueId);
-        }
     }
 
     /// <summary>

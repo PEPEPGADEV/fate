@@ -24,14 +24,7 @@ namespace Fbt.Vfx
                 return new Vector3(s.Random.Between(min.X, max.X), s.Random.Between(min.Y, max.Y), s.Random.Between(min.Z, max.Z));
             int start = seed < 0 ? seed + s.Random.Seed : seed;
             int sample = (start + spawnIndex) & 0x7FFFFFFF;
-            return min + (max - min) * new Vector3(RadicalInverse(sample, 2), RadicalInverse(sample, 3), RadicalInverse(sample, 5));
-        }
-
-        static float RadicalInverse(int n, int b)
-        {
-            float inv = 1f / b, f = inv, r = 0f;
-            for (; n > 0; n /= b, f *= inv) r += (n % b) * f;
-            return r;
+            return min + (max - min) * new Vector3(PMath.RadicalInverse(sample, 2), PMath.RadicalInverse(sample, 3), PMath.RadicalInverse(sample, 5));
         }
     }
 

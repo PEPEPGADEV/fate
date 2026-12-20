@@ -67,24 +67,6 @@ namespace Fbt.View
                     });
                     return true;
                 }
-                case HeiRStormSlowModifier rSlow:
-                {
-                    results.Add(new HudBuffInfo
-                    {
-                        Key = "hei-r-slow",
-                        Kind = HudBuffKind.Debuff,
-                        Icon = AbilityVisual.HeiRIcon,
-                        Glyph = "ШКВАЛ",
-                        Badge = FormatMinusPct(Mathf.RoundToInt(rSlow.SlowPercent)),
-                        Remaining = rSlow.Remaining,
-                        Fraction = rSlow.TotalDuration > 0f ? Mathf.Clamp01(rSlow.Remaining / rSlow.TotalDuration) : -1f,
-                        Title = "Замедление шквала",
-                        Description = includeTooltipText
-                            ? $"Скорость передвижения снижена на {Mathf.RoundToInt(rSlow.SlowPercent)}% после удара «Шквала Чёрного Жнеца»."
-                            : null,
-                    });
-                    return true;
-                }
                 case HeiWebTrapModifier web:
                 {
                     results.Add(new HudBuffInfo

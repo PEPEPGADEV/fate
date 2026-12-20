@@ -438,10 +438,8 @@ namespace Fbt.Core
                     if (!sim.CanHitEnemy(hero, enemy, isDirect: false)) continue;
                     var delta = sim.SeenPosition(hero, enemy) - heracles.Position;
                     if (delta.LengthSquared() > r2) continue;
-                    var prevSource = sim.activeDamageSource;
-                    sim.activeDamageSource = DamageSourceKind.Master;
-                    try { sim.ApplyMagicalDamage(hero, enemy, dmgBase); }
-                    finally { sim.activeDamageSource = prevSource; }
+                    using (sim.BeginDamageSourceScope(DamageSourceKind.Master))
+                        sim.ApplyMagicalDamage(hero, enemy, dmgBase);
                     if (enemy.IsAlive && enemy.IsTargetable)
                     {
                         sim.ApplyModifier<StunModifier>(enemy, hero, interval);
@@ -709,10 +707,8 @@ namespace Fbt.Core
                 var seenPos = Carried && enemy.Id == GrabbedUnitId ? enemy.Position : sim.SeenPosition(hero, enemy);
                 if (Vector2.DistanceSquared(seenPos, center) > r2) continue;
                 float mult = (StrMultiplier + (Carried && enemy.Id == GrabbedUnitId ? GrabBonusStrMultiplier : 0f)) * share;
-                var prevSource = sim.activeDamageSource;
-                sim.activeDamageSource = DamageSourceKind.Master;
-                try { sim.ApplyMagicalDamage(hero, enemy, str * mult); }
-                finally { sim.activeDamageSource = prevSource; }
+                using (sim.BeginDamageSourceScope(DamageSourceKind.Master))
+                    sim.ApplyMagicalDamage(hero, enemy, str * mult);
                 if (stunDuration > 0f && enemy.IsAlive && enemy.IsTargetable)
                     sim.ApplyModifier<StunModifier>(enemy, hero, stunDuration);
             }

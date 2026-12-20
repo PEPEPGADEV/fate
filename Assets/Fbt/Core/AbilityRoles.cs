@@ -48,7 +48,6 @@ namespace Fbt.Core
     public interface IGrappleAnchorAbility
     {
         float GrappleMaxRange(Unit caster);
-        bool CanGrappleNow(Simulation sim, Unit caster);
         bool IsGrappleActive(Unit caster);
         bool TryGetGrappleAnchor(Unit caster, out Vector2 anchorXY, out float anchorZ);
         bool ResolveFallbackAnchor(Simulation sim, Unit caster, Vector2 groundPoint, out Vector2 anchorXY, out float anchorZ);
@@ -70,13 +69,6 @@ namespace Fbt.Core
     {
         int GetPriorityAirPoints(Simulation sim, Unit caster, Span<Vector3> points);
         bool IsAirPointTargetEnabled(Unit caster) => true;
-    }
-
-    /// <summary>Role interface for abilities that can place/anchor on either walkable ground or vertical 3D map walls/obstacles.</summary>
-    public interface ISurfaceAnchorAbility
-    {
-        float SurfaceMaxRange(Unit caster);
-        bool WantsSurfacePreview(Unit caster) => true;
     }
 
     /// <summary>Describes an existing anchor whose link radius (or pending eviction marker) should be shown while aiming a new placement.</summary>
@@ -107,13 +99,6 @@ namespace Fbt.Core
     {
         bool RevealsEnemyGold(Unit owner) => false;
         bool SharesInspectionWithTeam(Unit owner) => false;
-    }
-
-    /// <summary>Role interface for abilities that open an enemy-hero picker modal (e.g. Buy Phase target selection across Fog of War).</summary>
-    public interface IEnemyHeroPickerAbility
-    {
-        bool UsesEnemyHeroPicker(Simulation sim, Unit caster);
-        bool CanPickEnemyHero(Simulation sim, Unit caster, Unit target);
     }
 
     /// <summary>Role interface for charge-based abilities refreshed by round resets and Zelretch's Sword.</summary>
@@ -583,12 +568,6 @@ namespace Fbt.Core
         float AllyInteractiveZoneDistanceSq(Simulation sim, Unit owner, Unit ally, Vector2 point);
         int GetAllyInteractiveZones(Simulation sim, Unit owner, Unit ally, Span<Vector4> zones);
         bool TryAllyInteractGroundZone(Simulation sim, Unit owner, Unit ally, Vector2 point);
-    }
-
-    /// <summary>Role interface for abilities whose surface portals redirect allied projectiles mid-flight.</summary>
-    internal interface IProjectilePortalRedirectAbility
-    {
-        bool TryRedirectAllyProjectile(Simulation sim, Unit owner, Projectile projectile, Vector2 fromPos, Vector2 toPos, out Vector2 exitPos);
     }
 
     public enum PerceptionEffect : byte

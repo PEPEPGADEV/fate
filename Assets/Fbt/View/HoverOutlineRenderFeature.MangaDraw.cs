@@ -36,11 +36,6 @@ namespace Fbt.View
 
         sealed class MangaDrawPass : ScriptableRenderPass
         {
-            sealed class CopyData
-            {
-                public TextureHandle Source;
-            }
-
             sealed class CompositeData
             {
                 public TextureHandle Source;
@@ -58,51 +53,15 @@ namespace Fbt.View
                 if (!resources.activeColorTexture.IsValid()) return;
 
                 var cameraData = frameData.Get<UniversalCameraData>();
-                var desc = cameraData.cameraTargetDescriptor;
-                desc.depthBufferBits = 0;
-                desc.msaaSamples = 1;
-                desc.bindMS = false;
-                int w = Mathf.Max(1, desc.width);
-                int h = Mathf.Max(1, desc.height);
+                var colorDesc = renderGraph.GetTextureDesc(resources.activeColorTexture);
+                int w = Mathf.Max(1, colorDesc.width);
+                int h = Mathf.Max(1, colorDesc.height);
                 float aspect = (float)w / h;
 
-                TextureHandle compositeSrc = default;
-                TextureHandle compositeDst = default;
-                bool swappedColor = false;
-                if (!resources.isActiveTargetBackBuffer
-                    && cameraData.resolveFinalTarget
-                    && cameraData.renderType == CameraRenderType.Base
-                    && resources.cameraColor.IsValid())
-                {
-                    var srcDesc = renderGraph.GetTextureDesc(resources.cameraColor);
-                    if (srcDesc.msaaSamples == MSAASamples.None && !srcDesc.bindTextureMS)
-                    {
-                        srcDesc.name = "_FbtMangaDrawOut";
-                        srcDesc.clearBuffer = false;
-                        srcDesc.filterMode = FilterMode.Bilinear;
-                        compositeSrc = resources.cameraColor;
-                        compositeDst = renderGraph.CreateTexture(srcDesc);
-                        swappedColor = true;
-                    }
-                }
-
-                if (!swappedColor)
-                {
-                    var copyTex = UniversalRenderer.CreateRenderGraphTexture(renderGraph, desc, "_FbtMangaDrawCopy", false, FilterMode.Bilinear);
-                    using (var builder = renderGraph.AddRasterRenderPass<CopyData>("Fbt MangaDraw Copy", out var data))
-                    {
-                        data.Source = resources.activeColorTexture;
-                        builder.UseTexture(data.Source, AccessFlags.Read);
-                        builder.SetRenderAttachment(copyTex, 0, AccessFlags.Write);
-                        builder.AllowPassCulling(false);
-                        builder.SetRenderFunc((CopyData d, RasterGraphContext ctx) =>
-                        {
-                            Blitter.BlitTexture(ctx.cmd, d.Source, FullBlitScaleBias, 0, false);
-                        });
-                    }
-                    compositeSrc = copyTex;
-                    compositeDst = resources.activeColorTexture;
-                }
+                bool swappedColor = RecordColorSwapOrCopy(
+                    renderGraph, resources, cameraData,
+                    "_FbtMangaDrawOut", "_FbtMangaDrawCopy", "Fbt MangaDraw Copy",
+                    out var compositeSrc, out var compositeDst);
 
                 using (var builder = renderGraph.AddRasterRenderPass<CompositeData>("Fbt MangaDraw Composite", out var data))
                 {
@@ -116,7 +75,7 @@ namespace Fbt.View
                     builder.SetRenderAttachment(compositeDst, 0, AccessFlags.Write);
                     builder.AllowGlobalStateModification(true);
                     builder.AllowPassCulling(false);
-                    builder.SetRenderFunc((CompositeData d, RasterGraphContext ctx) =>
+                    builder.SetRenderFunc(static (CompositeData d, RasterGraphContext ctx) =>
                     {
                         ctx.cmd.SetGlobalVector(IdMangaParams, d.Params);
                         ctx.cmd.SetGlobalVector(IdMangaExtra, d.Extra);

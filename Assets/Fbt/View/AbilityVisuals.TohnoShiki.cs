@@ -300,19 +300,19 @@ namespace Fbt.View
             DescribeWithUnit = (a, u) =>
             {
                 if (!(a is Core.NanayaF f)) return null;
-                float baseDmg = f.RawSegmentDamage(u, 0);
+                float bounceDmg = f.RawSegmentDamage(u, 0);
+                float finalBaseDmg = f.RawFinalDiveDamage(u, 0);
                 float maxDmg = f.RawMaxBounceDamage(u);
-                float baseSpd = f.EffectiveSegmentSpeed(u, 0);
-                float maxSpd = f.EffectiveSegmentSpeed(u, f.MaxWallBounces);
+                float finalSpd = f.EffectiveFinalDiveSpeed(u, 0);
+                float bounceSpd = f.EffectiveSegmentSpeed(u, 0);
                 int repeatPct = (int)System.MathF.Round(f.RepeatHitDamageScale * 100f);
                 var b = DescriptionBlocks.Create()
-                    .Summary("Запрыгивает на выбранное здание Фуюки, может перепрыгивать со здания на здание, планирует молниеносную цепочку отталкиваний от соседних стен и с нарастающей скоростью проносится сквозь врагов на каждом отрезке.")
+                    .Summary("Запрыгивает на выбранное здание Фуюки, может перепрыгивать со здания на здание, метать нож R прямо с высоты или спланировать цепочку отталкиваний от соседних стен с сокрушительным пикирующим выпадом на W.")
                     .Stat("Подъём и перепрыжки", $"подъём {DescriptionBlocks.Val(DescriptionBlocks.Num(f.ClimbRange, "0"))} · до {DescriptionBlocks.Val(f.MaxVaults.ToString())} перепрыжек на F (дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(f.VaultRange, "0"))}) · окно планирования {DescriptionBlocks.Sec(f.PlanDuration, "0.#")}")
-                    .Stat("Цепочка отталкиваний", $"до {DescriptionBlocks.Val(f.MaxWallBounces.ToString())} отскоков от стен · дальность отрезка {DescriptionBlocks.Val(DescriptionBlocks.Num(f.BounceRange, "0"))} · пауза на стене {DescriptionBlocks.Sec(f.WallKickPauseDuration, "0.##")}")
-                    .Stat("Урон отрезка", $"{DescriptionBlocks.DamageRange(baseDmg, maxDmg, $"{DescriptionBlocks.Num(f.BaseDamageMult, "0.##")} → {DescriptionBlocks.Num(f.BaseDamageMult + f.MaxWallBounces * f.DamageBonusPerBounceMult, "0.##")} × ЛОВ", isPure: false)} (+{DescriptionBlocks.Val(DescriptionBlocks.Num(f.DamageBonusPerBounceMult, "0.##"))} × ЛОВ за каждый отскок · повторные попадания по той же цели {DescriptionBlocks.Val($"{repeatPct}%")})")
-                    .Stat("Скорость и ширина", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(baseSpd, "0"))} → {DescriptionBlocks.Val(DescriptionBlocks.Num(maxSpd, "0"))} (+{DescriptionBlocks.Val($"{DescriptionBlocks.Num(f.SpeedBonusPerBouncePct, "0")}%")}/отскок) · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(f.DashHitRadius * 2f, "0"))}")
-                    .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(f.PassStunDuration, "0.##"))} при пролёте · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(f.FinalStunDuration, "0.##"))} на финальном выпаде")
-                    .Note($"Открывается в форме «Чистый Наная» (100 зарядов Нанаи). Управление на здании: F на другое здание — акробатический перепрыг на новую стену с обновлением окна планирования; Q — добавить отталкивание от другого здания или финальную точку на земле; W — мгновенно запустить цепочку (к курсору, если конец ещё на стене); F на землю, ПКМ или Стоп — спрыгнуть вниз с сокращённой перезарядкой ({DescriptionBlocks.Sec(f.CancelCooldown, "0.#")}). Во время подъёма, перепрыжек и планирования неуязвим к способностям по площади.");
+                    .Stat("Отскоки (Q) и пике (W)", $"до {DescriptionBlocks.Val(f.MaxWallBounces.ToString())} отскоков на Q (дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(f.BounceRange, "0"))}, скорость {DescriptionBlocks.Val(DescriptionBlocks.Num(bounceSpd, "0"))}) · финальный выпад на W (дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(f.FinalDiveRange, "0"))}, скорость {DescriptionBlocks.Val(DescriptionBlocks.Num(finalSpd, "0"))}, самонаводка {DescriptionBlocks.Val(DescriptionBlocks.Num(f.HomingCorridorRadius, "0"))})")
+                    .Stat("Урон рикошета и выпада", $"отскок {DescriptionBlocks.Damage(bounceDmg, $"{DescriptionBlocks.Num(f.BaseDamageMult, "0.##")} × ЛОВ", isPure: false)} · финал {DescriptionBlocks.DamageRange(finalBaseDmg, maxDmg, $"{DescriptionBlocks.Num(f.FinalDamageMult, "0.##")} → {DescriptionBlocks.Num(f.FinalDamageMult + f.MaxWallBounces * f.DamageBonusPerBounceMult, "0.##")} × ЛОВ", isPure: false)} (+{DescriptionBlocks.Val(DescriptionBlocks.Num(f.DamageBonusPerBounceMult, "0.##"))} × ЛОВ за каждый отскок · повторные попадания {DescriptionBlocks.Val($"{repeatPct}%")})")
+                    .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(f.PassStunDuration, "0.##"))} на пролёте · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(f.FinalStunDuration, "0.##"))} на финальном ударе (мгновенный проход сквозь цель)")
+                    .Note($"Открывается в форме «Чистый Наная» (100 зарядов Нанаи). На здании: F на другое здание — перепрыг с обновлением окна; Q — добавить отталкивание от стены; W — запустить цепочку и обрушиться на цель; R — метнуть нож с высоты (при попадании спускается к цели); F на землю, ПКМ или Стоп — спрыгнуть вниз с перезарядкой {DescriptionBlocks.Sec(f.CancelCooldown, "0.#")}. Во время подъёма, перепрыжек и планирования неуязвим к способностям по площади.");
                 return b.ToString();
             },
         };
@@ -343,9 +343,10 @@ namespace Fbt.View
                 if (!(a is Core.NanayaFRouteOrder ro) || ro.Owner == null) return null;
                 var f = ro.Owner;
                 return DescriptionBlocks.Create()
-                    .Summary("Мгновенно запускает запланированную серию отталкиваний «Сэнсы». Если последняя точка маршрута находится на стене, финальный выпад направляется к курсору и наводится на видимого врага рядом с линией рывка.")
+                    .Summary("Мгновенно запускает серию отталкиваний и обрушивается финальным выпадом на цель. Если враг находится рядом с линией выпада, Наная наводится прямо в него и при касании мгновенно проходит насквозь с сокрушительным разрезом.")
+                    .Stat("Дальность и скорость выпада", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(f.FinalDiveRange, "0"))} · скорость {DescriptionBlocks.Val(DescriptionBlocks.Num(f.EffectiveFinalDiveSpeed(u, f.WallBouncesPlanned), "0"))}")
+                    .Stat("Урон финала", DescriptionBlocks.Damage(f.RawFinalDiveDamage(u, f.WallBouncesPlanned), $"{DescriptionBlocks.Num(f.FinalDamageMult + f.WallBouncesPlanned * f.DamageBonusPerBounceMult, "0.##")} × ЛОВ", isPure: false))
                     .Stat("Запланировано отскоков", DescriptionBlocks.Val($"{f.WallBouncesPlanned} / {f.MaxWallBounces}"))
-                    .Stat("Начальная скорость", DescriptionBlocks.Val(DescriptionBlocks.Num(f.EffectiveSegmentSpeed(u, 0), "0")))
                     .ToString();
             },
         };

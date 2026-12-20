@@ -311,12 +311,6 @@ namespace Fbt.View
             return null;
         }
 
-        static float SmoothRange01(float edge0, float edge1, float x)
-        {
-            float t = Mathf.Clamp01((x - edge0) / (edge1 - edge0));
-            return t * t * (3f - 2f * t);
-        }
-
         static Texture2D BuildPropRingTexture(int size, bool dashed)
         {
             var px = new Color[size * size];
@@ -330,14 +324,14 @@ namespace Fbt.View
 
                 float ang = Mathf.Atan2(v, u);
                 float rimDist = Mathf.Abs(r - 0.86f);
-                float core = 1f - SmoothRange01(0.024f, 0.052f, rimDist);
+                float core = 1f - ViewRuntimeUtils.SmoothRange01(0.024f, 0.052f, rimDist);
                 float halo = Mathf.Exp(-Mathf.Pow(rimDist / 0.085f, 2f)) * 0.42f;
-                float mask = dashed ? SmoothRange01(-0.12f, 0.16f, Mathf.Cos(ang * 12f)) : 1f;
+                float mask = dashed ? ViewRuntimeUtils.SmoothRange01(-0.12f, 0.16f, Mathf.Cos(ang * 12f)) : 1f;
                 // Four subtle crisp chrome tick notches on ready ring.
                 float notch = !dashed
-                    ? (1f - SmoothRange01(0.02f, 0.08f, Mathf.Abs(Mathf.Sin(ang * 2f)))) * SmoothRange01(0.72f, 0.76f, r) * (1f - SmoothRange01(0.86f, 0.90f, r)) * 0.85f
+                    ? (1f - ViewRuntimeUtils.SmoothRange01(0.02f, 0.08f, Mathf.Abs(Mathf.Sin(ang * 2f)))) * ViewRuntimeUtils.SmoothRange01(0.72f, 0.76f, r) * (1f - ViewRuntimeUtils.SmoothRange01(0.86f, 0.90f, r)) * 0.85f
                     : 0f;
-                float fill = !dashed ? SmoothRange01(0.64f, 0.86f, r) * (1f - SmoothRange01(0.85f, 0.89f, r)) * 0.22f : 0f;
+                float fill = !dashed ? ViewRuntimeUtils.SmoothRange01(0.64f, 0.86f, r) * (1f - ViewRuntimeUtils.SmoothRange01(0.85f, 0.89f, r)) * 0.22f : 0f;
 
                 float alpha = Mathf.Clamp01(Mathf.Max(Mathf.Max(core * mask, halo * (0.25f + 0.75f * mask)), Mathf.Max(notch, fill)));
                 px[y * size + x] = new Color(1f, 1f, 1f, alpha);
@@ -353,13 +347,13 @@ namespace Fbt.View
             {
                 float ax = Mathf.Abs((x + 0.5f) / size * 2f - 1f);
                 float v = (y + 0.5f) / size; // 0 = base, 1 = tip (+Z)
-                float sideClip = 1f - SmoothRange01(0.76f, 0.96f, ax);
-                float tipClip = SmoothRange01(0.06f, 0.14f, v) * (1f - SmoothRange01(0.92f, 0.99f, v));
+                float sideClip = 1f - ViewRuntimeUtils.SmoothRange01(0.76f, 0.96f, ax);
+                float tipClip = ViewRuntimeUtils.SmoothRange01(0.06f, 0.14f, v) * (1f - ViewRuntimeUtils.SmoothRange01(0.92f, 0.99f, v));
 
                 // Double nested silver chevrons pointing toward +v
-                float c1 = 1f - SmoothRange01(0.045f, 0.095f, Mathf.Abs(v - (0.86f - ax * 0.62f)));
-                float c2 = (1f - SmoothRange01(0.040f, 0.085f, Mathf.Abs(v - (0.54f - ax * 0.56f)))) * 0.72f;
-                float centerShaft = (1f - SmoothRange01(0.05f, 0.14f, ax)) * SmoothRange01(0.16f, 0.26f, v) * (1f - SmoothRange01(0.74f, 0.84f, v)) * 0.35f;
+                float c1 = 1f - ViewRuntimeUtils.SmoothRange01(0.045f, 0.095f, Mathf.Abs(v - (0.86f - ax * 0.62f)));
+                float c2 = (1f - ViewRuntimeUtils.SmoothRange01(0.040f, 0.085f, Mathf.Abs(v - (0.54f - ax * 0.56f)))) * 0.72f;
+                float centerShaft = (1f - ViewRuntimeUtils.SmoothRange01(0.05f, 0.14f, ax)) * ViewRuntimeUtils.SmoothRange01(0.16f, 0.26f, v) * (1f - ViewRuntimeUtils.SmoothRange01(0.74f, 0.84f, v)) * 0.35f;
 
                 float alpha = Mathf.Clamp01(Mathf.Max(Mathf.Max(c1, c2), centerShaft) * sideClip * tipClip);
                 px[y * size + x] = new Color(1f, 1f, 1f, alpha);
@@ -383,13 +377,13 @@ namespace Fbt.View
                 if (r >= 0.99f) { px[y * size + x] = Color.clear; continue; }
 
                 float fwdDot = r > 1e-4f ? v / r : 0f;
-                float bowBias = SmoothRange01(-0.10f, 0.85f, fwdDot);
+                float bowBias = ViewRuntimeUtils.SmoothRange01(-0.10f, 0.85f, fwdDot);
 
                 float rimDist = Mathf.Abs(r - PropFlightZoneRimNorm);
-                float baseRim = (1f - SmoothRange01(0.016f, 0.040f, rimDist)) * (0.48f + 0.52f * bowBias);
+                float baseRim = (1f - ViewRuntimeUtils.SmoothRange01(0.016f, 0.040f, rimDist)) * (0.48f + 0.52f * bowBias);
                 float bowGlow = Mathf.Exp(-Mathf.Pow(rimDist / 0.068f, 2f)) * (0.20f + 0.65f * bowBias);
-                float innerWake = SmoothRange01(0.18f, PropFlightZoneRimNorm - 0.04f, r)
-                    * (1f - SmoothRange01(PropFlightZoneRimNorm - 0.02f, PropFlightZoneRimNorm + 0.02f, r))
+                float innerWake = ViewRuntimeUtils.SmoothRange01(0.18f, PropFlightZoneRimNorm - 0.04f, r)
+                    * (1f - ViewRuntimeUtils.SmoothRange01(PropFlightZoneRimNorm - 0.02f, PropFlightZoneRimNorm + 0.02f, r))
                     * (0.10f + 0.16f * bowBias);
 
                 float alpha = Mathf.Clamp01(Mathf.Max(Mathf.Max(baseRim, bowGlow), innerWake));
@@ -408,7 +402,7 @@ namespace Fbt.View
                 float v = (y + 0.5f) / size * 2f - 1f;
                 float r = Mathf.Sqrt(u * u + v * v);
                 if (r >= 0.98f) { px[y * size + x] = Color.clear; continue; }
-                float alpha = (1f - SmoothRange01(0.28f, 0.96f, r)) * 0.85f;
+                float alpha = (1f - ViewRuntimeUtils.SmoothRange01(0.28f, 0.96f, r)) * 0.85f;
                 px[y * size + x] = new Color(1f, 1f, 1f, alpha);
             }
             return CreateRuntimeTex("PropFlightShadow", size, px);

@@ -93,15 +93,16 @@ namespace Fbt.Core
             IsBigBob = false;
         }
 
-        internal void ArmBigBob(Unit squash, Vector2 landPos, float introFallDuration)
+        internal void ArmBigBob(Unit squash, Vector2 landPos, float introFallDuration, float lifetime = 0f)
         {
             float dur = Math.Max(0.15f, introFallDuration);
+            float life = lifetime > 0f ? Math.Max(0.5f, lifetime) : 0f;
             squash.Position = landPos;
             Stage = SquashStage.Falling;
             StageElapsed = 0f;
             StageDuration = dur;
-            LifetimeRemaining = 0f;
-            LifetimeDuration = 0f;
+            LifetimeRemaining = life;
+            LifetimeDuration = life;
             ScanTimer = 0f;
             TargetUnitId = -1;
             StartPosition = landPos;
@@ -158,6 +159,15 @@ namespace Fbt.Core
             {
                 RemoveNow(squash);
                 return;
+            }
+            if (IsBigBob && LifetimeDuration > 0f)
+            {
+                LifetimeRemaining -= dt;
+                if (LifetimeRemaining <= 1e-4f)
+                {
+                    RemoveNow(squash);
+                    return;
+                }
             }
 
             switch (Stage)
@@ -345,14 +355,8 @@ namespace Fbt.Core
                 Simulation.Face(squash, dir, instant: true);
         }
 
-        static Vector2 ClampJumpDestination(Simulation sim, Vector2 origin, Vector2 desired, float maxRange)
-        {
-            var delta = desired - origin;
-            float len = delta.Length();
-            if (len > maxRange && len > 1e-4f)
-                desired = origin + delta / len * maxRange;
-            return sim.ClampBlink(origin, desired);
-        }
+        static Vector2 ClampJumpDestination(Simulation sim, Vector2 origin, Vector2 desired, float maxRange) =>
+            sim.ClampBlink(origin, Simulation.ClampPointInRange(origin, desired, Vector2.UnitX, maxRange));
 
         internal override bool HasSnapshotState =>
             Stage != SquashStage.Idle || StageElapsed != 0f || StageDuration != 0f || LifetimeRemaining != 0f

@@ -18,13 +18,13 @@ namespace Fbt.Tools
     /// </summary>
     public static class FuyukiDuelZoneBuilder
     {
-        public const string ZonesExtraPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/ZonesExtra.prefab";
-        public const string MeshAssetPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiDuelZone_meshes.asset";
-        public const string SignTexturePath = "Assets/Art/Maps/Fuyuki/Textures/duel_pig_sign.png";
-        public const string SignMaterialPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_duel_pig_sign.mat";
+        public const string ZonesExtraPrefabPath = FuyukiPaths.ZonesExtraPrefab;
+        public const string MeshAssetPath = FuyukiPaths.MeshesDir + "/FuyukiDuelZone_meshes.asset";
+        public const string SignTexturePath = FuyukiPaths.TexturesDir + "/duel_pig_sign.png";
+        public const string SignMaterialPath = FuyukiPaths.MaterialsDir + "/fuyuki_duel_pig_sign.mat";
 
-        const string TexRoot = "Assets/Art/Maps/Fuyuki/Textures/";
-        const string MatRoot = "Assets/Art/Maps/Fuyuki/Materials/";
+        const string TexRoot = FuyukiPaths.TexturesDir + "/";
+        const string MatRoot = FuyukiPaths.MaterialsDir + "/";
         const string PigMeshPath = "Assets/Art/Vfx/Models/PigBalloon/pig_balloon_fx.asset";
         const string PigMatPath = "Assets/Art/Vfx/Models/PigBalloon/pig_balloon_fx.mat";
         const string CrackedStoneSrcPath = TexRoot + "tex_024.png";
@@ -166,8 +166,7 @@ namespace Fbt.Tools
             var pigMesh = AssetDatabase.LoadAssetAtPath<Mesh>(PigMeshPath);
             var pigMat = AssetDatabase.LoadAssetAtPath<Material>(PigMatPath);
 
-            var root = PrefabUtility.LoadPrefabContents(ZonesExtraPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(ZonesExtraPrefabPath, root =>
             {
                 var existing = root.transform.Find(MapWorld.DuelZone);
                 if (existing != null)
@@ -246,13 +245,7 @@ namespace Fbt.Tools
                 {
                     Debug.LogWarning($"FuyukiDuelZoneBuilder: PigBalloon mesh/mat not found at {PigMeshPath}.");
                 }
-
-                PrefabUtility.SaveAsPrefabAsset(root, ZonesExtraPrefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+            });
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();

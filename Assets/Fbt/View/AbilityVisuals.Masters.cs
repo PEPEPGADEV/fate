@@ -197,11 +197,11 @@ namespace Fbt.View
                 .Summary("Усиливает экономику героя и приносит дополнительный осколок Святого Грааля в середине матча.")
                 .Stat("Печати", $"{DescriptionBlocks.Val($"{MasterCore.DefaultMaxMana(Loadouts.Kiritsugu)}")} макс. {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Val($"1 / {DescriptionBlocks.Sec(MasterCore.ManaInterval(Loadouts.Kiritsugu), "0")}")}")
                 .Stat("Золото", $"{DescriptionBlocks.Guard("+25%")} ко всему получаемому золоту {DescriptionBlocks.Muted("(3 125 вместо 2 500 за раунд)")}")
-                .Stat("Убийство врага", $"{DescriptionBlocks.Guard($"+{KiritsuguShot.KillGoldBonus:N0}".Replace(',', ' '))} золота {DescriptionBlocks.Muted("герою за убийство вражеского Слуги")}")
                 .Stat("Святой Грааль", $"{DescriptionBlocks.Accent("2 осколка")} в 6-м раунде {DescriptionBlocks.Muted("(вместо 1)")}");
             if (u?.MasterUpgraded == true)
             {
-                b.Talent("yellow", "ЧЁРНЫЙ РЫНОК · КЛИК ПО ИКОНКЕ",
+                b.Stat("Убийство врага", $"{DescriptionBlocks.Guard($"+{KiritsuguShot.KillGoldBonus:N0}".Replace(',', ' '))} золота {DescriptionBlocks.Muted("герою за убийство вражеского Слуги")}")
+                 .Talent("yellow", "ЧЁРНЫЙ РЫНОК · КЛИК ПО ИКОНКЕ",
                     $"Открывает аукцион редких предметов каждый раунд ({DescriptionBlocks.Val(DescriptionBlocks.Sec(BlackMarketState.AuctionDuration, "0"))}, до {DescriptionBlocks.Val($"{BlackMarketState.MaxLots}")} лотов, шаг ставки {DescriptionBlocks.Val($"{BlackMarketState.BidStep}")} золота).",
                     "Hud/kiritsugu_passive");
             }
@@ -486,7 +486,7 @@ namespace Fbt.View
             if (!(a is LenDream d)) return null;
             bool upgraded = u?.MasterUpgraded == true;
             float dur = upgraded ? d.UpgradedManifestDuration : d.ManifestDuration;
-            string atkHint = AttackMoveHint().ToUpperInvariant();
+            string atkHint = HudFormat.AttackMoveHint().ToUpperInvariant();
             var b = DescriptionBlocks.Create()
                 .Summary("Призывает невидимую управляемую кошку Лен с истинным зрением.")
                 .Stat("Длительность", upgraded

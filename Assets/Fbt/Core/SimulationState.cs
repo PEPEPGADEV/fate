@@ -726,6 +726,106 @@ namespace Fbt.Core
                 throw new InvalidDataException("Bad interp trailer length.");
         }
 
+        internal ref struct InterpTrailerReader
+        {
+            readonly ReadOnlySpan<byte> span;
+            int at;
+
+            public InterpTrailerReader(ReadOnlySpan<byte> trailerSpan)
+            {
+                span = trailerSpan;
+                at = 0;
+            }
+
+            public bool AtEnd => at == span.Length;
+
+            public void ReadHeader(out bool paused, out sbyte pauseTeam, out bool briefingPaused)
+            {
+                if (at + 2 > span.Length) throw new InvalidDataException("Truncated snapshot trailer header.");
+                byte pauseFlags = span[at++];
+                sbyte pTeam = (sbyte)span[at++];
+                if ((pauseFlags & ~(TrailerPausePaused | TrailerPauseBriefing)) != 0 || pTeam < -1 || pTeam > 2)
+                    throw new InvalidDataException("Bad snapshot trailer pause header.");
+                paused = (pauseFlags & TrailerPausePaused) != 0;
+                pauseTeam = paused ? pTeam : (sbyte)-1;
+                briefingPaused = (pauseFlags & TrailerPauseBriefing) != 0;
+            }
+
+            public int ReadCount(string label)
+            {
+                if (at + 2 > span.Length) throw new InvalidDataException($"Truncated snapshot trailer {label}.");
+                int count = BinaryPrimitives.ReadUInt16LittleEndian(span.Slice(at, 2));
+                at += 2;
+                if (count > 4096) throw new InvalidDataException($"Bad snapshot trailer {label} count.");
+                return count;
+            }
+
+            public void ReadUnit(out bool alive, out bool hasPos, out Vector2 pos, out float height, out long blinkTick, out long teleportTick, out int snapCount)
+            {
+                if (at >= span.Length) throw new InvalidDataException("Truncated snapshot trailer unit.");
+                byte uFlags = span[at++];
+                if ((uFlags & ~TrailerUnitValidMask) != 0) throw new InvalidDataException("Bad snapshot trailer unit flags.");
+                alive = (uFlags & TrailerUnitAlive) != 0;
+                hasPos = (uFlags & TrailerUnitPos) != 0;
+                pos = hasPos ? ReadFiniteVec2("unit pos") : default;
+                height = (uFlags & TrailerUnitHeight) != 0 ? ReadFiniteFloat("unit height") : 0f;
+                blinkTick = (uFlags & TrailerUnitBlink) != 0 ? ReadInt64("blink") : -1;
+                teleportTick = (uFlags & TrailerUnitTeleport) != 0 ? ReadInt64("teleport") : -1;
+                snapCount = (uFlags & TrailerUnitSnap) != 0 ? ReadInt32("snap") : 0;
+            }
+
+            public void ReadProjectile(out int id, out Vector2 pos, out Vector2 stepEndPos, out float speed, out bool portalTeleported)
+            {
+                if (at + 17 > span.Length) throw new InvalidDataException("Truncated snapshot trailer projectile.");
+                byte pFlags = span[at++];
+                id = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4)); at += 4;
+                float px = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                float py = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                speed = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                if ((pFlags & ~TrailerProjValidMask) != 0 || id < 1 || !float.IsFinite(px) || !float.IsFinite(py)
+                    || !(speed >= 0f) || float.IsInfinity(speed))
+                    throw new InvalidDataException("Bad snapshot trailer projectile.");
+                pos = new Vector2(px, py);
+                portalTeleported = (pFlags & TrailerProjPortal) != 0;
+                stepEndPos = (pFlags & TrailerProjStepEnd) != 0 ? ReadFiniteVec2("projectile step end") : pos;
+            }
+
+            Vector2 ReadFiniteVec2(string label)
+            {
+                if (at + 8 > span.Length) throw new InvalidDataException($"Truncated snapshot trailer {label}.");
+                float x = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4)));
+                float y = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at + 4, 4)));
+                at += 8;
+                if (!float.IsFinite(x) || !float.IsFinite(y)) throw new InvalidDataException($"Bad snapshot trailer {label}.");
+                return new Vector2(x, y);
+            }
+
+            float ReadFiniteFloat(string label)
+            {
+                if (at + 4 > span.Length) throw new InvalidDataException($"Truncated snapshot trailer {label}.");
+                float v = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4)));
+                at += 4;
+                if (!float.IsFinite(v)) throw new InvalidDataException($"Bad snapshot trailer {label}.");
+                return v;
+            }
+
+            long ReadInt64(string label)
+            {
+                if (at + 8 > span.Length) throw new InvalidDataException($"Truncated snapshot trailer {label}.");
+                long v = BinaryPrimitives.ReadInt64LittleEndian(span.Slice(at, 8));
+                at += 8;
+                return v;
+            }
+
+            int ReadInt32(string label)
+            {
+                if (at + 4 > span.Length) throw new InvalidDataException($"Truncated snapshot trailer {label}.");
+                int v = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4));
+                at += 4;
+                return v;
+            }
+        }
+
         internal static bool TryValidateInterpTrailer(
             ArraySegment<byte> state,
             out int trailerOffset,
@@ -748,71 +848,19 @@ namespace Fbt.Core
             int len = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(span.Length - 4, 4));
             if (len < 6 || len > span.Length - 14) throw new InvalidDataException("Bad snapshot trailer length.");
             int start = span.Length - 4 - len;
-            int end = span.Length - 4;
-            int at = start;
 
-            byte pauseFlags = span[at++];
-            sbyte pTeam = (sbyte)span[at++];
-            if ((pauseFlags & ~(TrailerPausePaused | TrailerPauseBriefing)) != 0 || pTeam < -1 || pTeam > 2)
-                throw new InvalidDataException("Bad snapshot trailer pause header.");
-
-            if (at + 2 > end) throw new InvalidDataException("Truncated snapshot trailer units.");
-            int unitCount = BinaryPrimitives.ReadUInt16LittleEndian(span.Slice(at, 2)); at += 2;
-            if (unitCount > 4096) throw new InvalidDataException("Bad snapshot trailer unit count.");
+            var reader = new InterpTrailerReader(span.Slice(start, len));
+            reader.ReadHeader(out paused, out pauseTeam, out briefingPaused);
+            int unitCount = reader.ReadCount("units");
             for (int i = 0; i < unitCount; i++)
-            {
-                if (at >= end) throw new InvalidDataException("Truncated snapshot trailer unit.");
-                byte uFlags = span[at++];
-                if ((uFlags & ~TrailerUnitValidMask) != 0) throw new InvalidDataException("Bad snapshot trailer unit flags.");
-                if ((uFlags & TrailerUnitPos) != 0)
-                {
-                    if (at + 8 > end) throw new InvalidDataException("Truncated snapshot trailer unit pos.");
-                    float ux = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4)));
-                    float uy = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at + 4, 4)));
-                    if (!float.IsFinite(ux) || !float.IsFinite(uy)) throw new InvalidDataException("Bad snapshot trailer unit pos.");
-                    at += 8;
-                }
-                if ((uFlags & TrailerUnitHeight) != 0)
-                {
-                    if (at + 4 > end) throw new InvalidDataException("Truncated snapshot trailer unit height.");
-                    float h = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4)));
-                    if (!float.IsFinite(h)) throw new InvalidDataException("Bad snapshot trailer unit height.");
-                    at += 4;
-                }
-                if ((uFlags & TrailerUnitBlink) != 0) { if (at + 8 > end) throw new InvalidDataException("Truncated snapshot trailer blink."); at += 8; }
-                if ((uFlags & TrailerUnitTeleport) != 0) { if (at + 8 > end) throw new InvalidDataException("Truncated snapshot trailer teleport."); at += 8; }
-                if ((uFlags & TrailerUnitSnap) != 0) { if (at + 4 > end) throw new InvalidDataException("Truncated snapshot trailer snap."); at += 4; }
-            }
-
-            if (at + 2 > end) throw new InvalidDataException("Truncated snapshot trailer projectiles.");
-            int projCount = BinaryPrimitives.ReadUInt16LittleEndian(span.Slice(at, 2)); at += 2;
-            if (projCount > 4096) throw new InvalidDataException("Bad snapshot trailer projectile count.");
+                reader.ReadUnit(out _, out _, out _, out _, out _, out _, out _);
+            int projCount = reader.ReadCount("projectiles");
             for (int i = 0; i < projCount; i++)
-            {
-                if (at + 17 > end) throw new InvalidDataException("Truncated snapshot trailer projectile.");
-                byte pFlags = span[at++];
-                int pid = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4)); at += 4;
-                float px = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
-                float py = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
-                float spd = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
-                if ((pFlags & ~TrailerProjValidMask) != 0 || pid < 1 || !float.IsFinite(px) || !float.IsFinite(py)
-                    || !(spd >= 0f) || float.IsInfinity(spd))
-                    throw new InvalidDataException("Bad snapshot trailer projectile.");
-                if ((pFlags & TrailerProjStepEnd) != 0)
-                {
-                    if (at + 8 > end) throw new InvalidDataException("Truncated snapshot trailer projectile step end.");
-                    float sx = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
-                    float sy = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
-                    if (!float.IsFinite(sx) || !float.IsFinite(sy)) throw new InvalidDataException("Bad snapshot trailer projectile step end.");
-                }
-            }
-            if (at != end) throw new InvalidDataException("Bad snapshot trailer alignment.");
+                reader.ReadProjectile(out _, out _, out _, out _, out _);
+            if (!reader.AtEnd) throw new InvalidDataException("Bad snapshot trailer alignment.");
 
             trailerOffset = state.Offset + start;
             trailerLen = len;
-            paused = (pauseFlags & TrailerPausePaused) != 0;
-            pauseTeam = paused ? pTeam : (sbyte)-1;
-            briefingPaused = (pauseFlags & TrailerPauseBriefing) != 0;
             return true;
         }
 

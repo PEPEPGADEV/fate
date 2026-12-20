@@ -151,21 +151,12 @@ namespace Fbt.View
             particleTex = particle != null ? particle : Texture2D.whiteTexture;
             hdrSketchTex = hdrSketch != null ? hdrSketch : auraTex;
 
-            var sketchRef = Resources.Load<Material>("Vfx/RohanSketchAuraRef");
-            var sh = sketchRef != null ? sketchRef.shader : Shader.Find("Fbt/RohanSketchAura");
-            sketchMat = sh != null
-                ? new Material(sh) { name = "RohanInspirationRuntime", hideFlags = HideFlags.DontSave }
-                : new Material(Shader.Find("Universal Render Pipeline/Unlit")) { hideFlags = HideFlags.DontSave };
+            sketchMat = RohanSharedVfxAssets.GetSketchAuraMaterial();
+            pageMat = RohanSharedVfxAssets.GetMangaPageMaterial();
 
-            var pageRef = Resources.Load<Material>("Vfx/RohanMangaPageRef");
-            var pageSh = pageRef != null ? pageRef.shader : Shader.Find("Fbt/RohanMangaPage");
-            pageMat = pageSh != null
-                ? new Material(pageSh) { name = "RohanInspirationCanvasRuntime", hideFlags = HideFlags.DontSave }
-                : new Material(Shader.Find("Universal Render Pipeline/Unlit")) { hideFlags = HideFlags.DontSave };
-
-            quadMesh = BuildQuad();
+            quadMesh = RohanSharedVfxAssets.GetUnitQuad();
             starMesh = BuildFourPointStarMesh(outerR: 0.34f, innerR: 0.055f);
-            ringMesh = BuildFlatRingMesh(segments: 48, innerR: 0.86f, outerR: 1.0f);
+            ringMesh = RohanSharedVfxAssets.GetInspirationRingMesh();
             helixMeshA = BuildHelixRibbonMesh(segments: 40, radius: 0.56f, height: 1.65f, turns: 1.35f, width: 0.13f, phaseOffset: 0f);
             helixMeshB = BuildHelixRibbonMesh(segments: 40, radius: 0.64f, height: 1.45f, turns: 1.15f, width: 0.10f, phaseOffset: Mathf.PI);
             airStrokeMesh = BuildAirStrokeRibbonMesh(segments: 28, radius: 0.62f, sweepDeg: 135f, width: 0.16f);
@@ -175,24 +166,20 @@ namespace Fbt.View
         public void Dispose()
         {
             Clear();
-            DestroyObj(sketchMat);
-            DestroyObj(pageMat);
-            DestroyObj(quadMesh);
-            DestroyObj(starMesh);
-            DestroyObj(ringMesh);
-            DestroyObj(helixMeshA);
-            DestroyObj(helixMeshB);
-            DestroyObj(airStrokeMesh);
-            DestroyObj(cometMesh);
+            ViewRuntimeUtils.DestroySafe(starMesh);
+            ViewRuntimeUtils.DestroySafe(helixMeshA);
+            ViewRuntimeUtils.DestroySafe(helixMeshB);
+            ViewRuntimeUtils.DestroySafe(airStrokeMesh);
+            ViewRuntimeUtils.DestroySafe(cometMesh);
         }
 
         public void Clear()
         {
-            for (int i = 0; i < transients.Count; i++) DestroyObj(transients[i].Go);
+            for (int i = 0; i < transients.Count; i++) ViewRuntimeUtils.DestroySafe(transients[i].Go);
             transients.Clear();
-            for (int i = 0; i < burstSparks.Count; i++) DestroyObj(burstSparks[i].Go);
+            for (int i = 0; i < burstSparks.Count; i++) ViewRuntimeUtils.DestroySafe(burstSparks[i].Go);
             burstSparks.Clear();
-            foreach (var kv in auras) DestroyObj(kv.Value.Root);
+            foreach (var kv in auras) ViewRuntimeUtils.DestroySafe(kv.Value.Root);
             auras.Clear();
         }
 
@@ -348,8 +335,8 @@ namespace Fbt.View
             for (int i = 0; i < 16; i++)
             {
                 float a = (i / 16f) * Mathf.PI * 2f + clock * 1.7f;
-                float r = 0.25f + 0.52f * Frac(Mathf.Sin(i * 19.3f + 2.1f) * 43758.5f);
-                float vy = 1.15f + 1.35f * Frac(Mathf.Sin(i * 37.1f + 5.3f) * 19311.7f);
+                float r = 0.25f + 0.52f * ViewRuntimeUtils.Frac(Mathf.Sin(i * 19.3f + 2.1f) * 43758.5f);
+                float vy = 1.15f + 1.35f * ViewRuntimeUtils.Frac(Mathf.Sin(i * 37.1f + 5.3f) * 19311.7f);
                 var spGo = new GameObject($"InspSpark_{i}");
                 spGo.transform.SetParent(parent, false);
                 var spMr = AddMesh(spGo, (i % 3 == 0) ? starMesh : quadMesh);
@@ -412,7 +399,7 @@ namespace Fbt.View
                 int id = dropIds[i];
                 if (auras.TryGetValue(id, out var inst))
                 {
-                    DestroyObj(inst.Root);
+                    ViewRuntimeUtils.DestroySafe(inst.Root);
                     auras.Remove(id);
                 }
             }
@@ -435,7 +422,7 @@ namespace Fbt.View
                 fx.Elapsed += dt;
                 if (fx.Elapsed >= fx.Duration)
                 {
-                    DestroyObj(fx.Go);
+                    ViewRuntimeUtils.DestroySafe(fx.Go);
                     transients.RemoveAt(i);
                     continue;
                 }
@@ -448,7 +435,7 @@ namespace Fbt.View
                 sp.Elapsed += dt;
                 if (sp.Elapsed >= sp.Duration)
                 {
-                    DestroyObj(sp.Go);
+                    ViewRuntimeUtils.DestroySafe(sp.Go);
                     burstSparks.RemoveAt(i);
                     continue;
                 }
@@ -819,7 +806,7 @@ namespace Fbt.View
             // 4. Rising sparkle motes
             for (int i = 0; i < inst.Motes.Length; i++)
             {
-                float cycle = Frac(inst.MotePhases[i] + t * 0.42f);
+                float cycle = ViewRuntimeUtils.Frac(inst.MotePhases[i] + t * 0.42f);
                 float ang = inst.MoteAngles[i] + t * (1.25f + (i % 3) * 0.35f);
                 float rad = inst.MoteRadii[i] * (1.0f - cycle * 0.25f);
                 float y = 0.12f + cycle * (inst.HeadHeight + 0.35f);
@@ -858,30 +845,6 @@ namespace Fbt.View
             return mr;
         }
 
-        static Mesh BuildQuad()
-        {
-            var m = new Mesh { name = "RohanInspQuad" };
-            m.vertices = new[]
-            {
-                new Vector3(-0.5f, -0.5f, 0f),
-                new Vector3(0.5f, -0.5f, 0f),
-                new Vector3(0.5f, 0.5f, 0f),
-                new Vector3(-0.5f, 0.5f, 0f),
-            };
-            m.uv = new[]
-            {
-                new Vector2(0f, 0f),
-                new Vector2(1f, 0f),
-                new Vector2(1f, 1f),
-                new Vector2(0f, 1f),
-            };
-            m.colors = new[] { Color.white, Color.white, Color.white, Color.white };
-            m.triangles = new[] { 0, 2, 1, 0, 3, 2 };
-            m.RecalculateNormals();
-            m.RecalculateBounds();
-            return m;
-        }
-
         /// <summary>Sharp 4-point anime/manga "spark of genius" diamond star with slender tips and luminous center.</summary>
         static Mesh BuildFourPointStarMesh(float outerR, float innerR)
         {
@@ -914,48 +877,6 @@ namespace Fbt.View
                 tris[i * 3 + 0] = 0;
                 tris[i * 3 + 1] = i + 1;
                 tris[i * 3 + 2] = next + 1;
-            }
-            m.vertices = verts;
-            m.uv = uvs;
-            m.colors = cols;
-            m.triangles = tris;
-            m.RecalculateNormals();
-            m.RecalculateBounds();
-            return m;
-        }
-
-        static Mesh BuildFlatRingMesh(int segments, float innerR, float outerR)
-        {
-            var m = new Mesh { name = "RohanInspRing" };
-            int vCount = (segments + 1) * 2;
-            var verts = new Vector3[vCount];
-            var uvs = new Vector2[vCount];
-            var cols = new Color[vCount];
-            var tris = new int[segments * 6];
-
-            for (int i = 0; i <= segments; i++)
-            {
-                float u = i / (float)segments;
-                float a = u * Mathf.PI * 2f;
-                float c = Mathf.Cos(a), s = Mathf.Sin(a);
-                // Gentle calligraphy thickness modulation around the ring
-                float stroke = 0.72f + 0.28f * Mathf.Sin(a * 2f);
-                float rIn = Mathf.Lerp(outerR, innerR, stroke);
-
-                verts[i * 2 + 0] = new Vector3(c * rIn, 0f, s * rIn);
-                verts[i * 2 + 1] = new Vector3(c * outerR, 0f, s * outerR);
-                uvs[i * 2 + 0] = new Vector2(0.08f, u);
-                uvs[i * 2 + 1] = new Vector2(0.92f, u);
-                cols[i * 2 + 0] = new Color(1f, 1f, 1f, 0.95f);
-                cols[i * 2 + 1] = new Color(1f, 1f, 1f, 0.95f);
-
-                if (i < segments)
-                {
-                    int b = i * 2;
-                    int t = i * 6;
-                    tris[t + 0] = b; tris[t + 1] = b + 2; tris[t + 2] = b + 1;
-                    tris[t + 3] = b + 1; tris[t + 4] = b + 2; tris[t + 5] = b + 3;
-                }
             }
             m.vertices = verts;
             m.uv = uvs;
@@ -1104,15 +1025,6 @@ namespace Fbt.View
             m.RecalculateNormals();
             m.RecalculateBounds();
             return m;
-        }
-
-        static float Frac(float x) => x - Mathf.Floor(x);
-
-        static void DestroyObj(UnityEngine.Object obj)
-        {
-            if (obj == null) return;
-            if (Application.isPlaying) UnityEngine.Object.Destroy(obj);
-            else UnityEngine.Object.DestroyImmediate(obj);
         }
     }
 }

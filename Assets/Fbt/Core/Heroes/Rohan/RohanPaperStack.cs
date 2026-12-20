@@ -578,12 +578,8 @@ namespace Fbt.Core
             return false;
         }
 
-        void EmitCue(Simulation sim, Unit caster, Vector2 pos, int secondaryId)
-        {
-            int idx = caster.abilities.IndexOf(this);
-            if (idx < 0) return;
-            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: pos, secondaryId: secondaryId);
-        }
+        void EmitCue(Simulation sim, Unit caster, Vector2 pos, int secondaryId) =>
+            base.EmitCue(sim, caster, secondaryId, position: pos);
 
         internal override bool HasSnapshotState =>
             stacks.Count > 0 || burstHits.Count > 0 || nextStackId != 0 || nextBurstId != 0;

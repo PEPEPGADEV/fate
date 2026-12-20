@@ -19,22 +19,22 @@ namespace Fbt.Tools
     /// </summary>
     public static partial class FuyukiChurchRedesignBuilder
     {
-        public const string ReliefPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/Relief.prefab";
-        public const string ArenaBasePrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/ArenaBase.prefab";
-        public const string TreesPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/Trees.prefab";
-        public const string StreetLampsPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/StreetLamps.prefab";
-        public const string ArenaMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/ArenaBase_meshes.asset";
-        public const string RedesignMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiChurchRedesign_meshes.asset";
+        public const string ReliefPrefabPath = FuyukiPaths.ReliefPrefab;
+        public const string ArenaBasePrefabPath = FuyukiPaths.ArenaBasePrefab;
+        public const string TreesPrefabPath = FuyukiPaths.TreesPrefab;
+        public const string StreetLampsPrefabPath = FuyukiPaths.StreetLampsPrefab;
+        public const string ArenaMeshesPath = FuyukiPaths.ArenaMeshes;
+        public const string RedesignMeshesPath = FuyukiPaths.MeshesDir + "/FuyukiChurchRedesign_meshes.asset";
 
-        const string WallMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_078.mat";
-        const string CopingMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_079.mat";
-        const string IronMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_wrought_iron.mat";
-        const string GothicStoneMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_gothic_stone.mat";
-        const string MausoleumRoofMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_mausoleum_roof.mat";
-        const string GraveTurfMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_grave_turf.mat";
-        const string LanternGlowMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_lantern_glow.mat";
-        const string TombGraniteMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_tomb_granite.mat";
-        const string CypressPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Trees/FuyukiTree_tex_372_07.prefab";
+        const string WallMatPath = FuyukiPaths.WallMat;
+        const string CopingMatPath = FuyukiPaths.CopingMat;
+        const string IronMatPath = FuyukiPaths.IronMat;
+        const string GothicStoneMatPath = FuyukiPaths.GothicStoneMat;
+        const string MausoleumRoofMatPath = FuyukiPaths.MausoleumRoofMat;
+        const string GraveTurfMatPath = FuyukiPaths.GraveTurfMat;
+        const string LanternGlowMatPath = FuyukiPaths.LanternGlowMat;
+        const string TombGraniteMatPath = FuyukiPaths.TombGraniteMat;
+        const string CypressPrefabPath = FuyukiPaths.TreesDir + "/FuyukiTree_tex_372_07.prefab";
 
         const float HillY = 3.84f;
         const float YardY = 2.56f;
@@ -129,8 +129,7 @@ namespace Fbt.Tools
             // 3. Idempotently trim floating SE Dota foliage/rocks in ArenaBase.prefab
             var origArena = FuyukiDistrictUtils.LoadAssetMeshLookup(ArenaMeshesPath);
             var trimmedArena = new Dictionary<string, Mesh>(StringComparer.Ordinal);
-            var arenaCheck = PrefabUtility.LoadPrefabContents(ArenaBasePrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(ArenaBasePrefabPath, arenaCheck =>
             {
                 foreach (var mf in arenaCheck.GetComponentsInChildren<MeshFilter>(true))
                 {
@@ -143,11 +142,7 @@ namespace Fbt.Tools
                     trimmedArena[n] = trimmed;
                     allMeshes.Add(trimmed);
                 }
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(arenaCheck);
-            }
+            }, save: false);
 
             FuyukiDistrictUtils.SaveMeshLibrary(RedesignMeshesPath, allMeshes.ToArray());
 

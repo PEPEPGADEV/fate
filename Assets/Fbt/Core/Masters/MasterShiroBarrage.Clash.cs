@@ -239,10 +239,8 @@ namespace Fbt.Core
             bool isSword = IsSwordProjectile(projectile.Params);
             float mult = isSword ? SwordIntMultiplier : PipeIntMultiplier;
             float stun = isSword ? SwordMicroStun : PipeStunDuration;
-            var prevSource = sim.activeDamageSource;
-            sim.activeDamageSource = DamageSourceKind.Master;
-            try { sim.ApplyMagicalDamage(attackerHero, target, hero.Intelligence * mult, isDirect: projectile.Params.DirectOnly); }
-            finally { sim.activeDamageSource = prevSource; }
+            using (sim.BeginDamageSourceScope(DamageSourceKind.Master))
+                sim.ApplyMagicalDamage(attackerHero, target, hero.Intelligence * mult, isDirect: projectile.Params.DirectOnly);
             if (target.IsAlive && target.IsTargetable && stun > 0f)
                 sim.ApplyModifier<StunModifier>(target, attackerHero, stun, isDirect: projectile.Params.DirectOnly);
 

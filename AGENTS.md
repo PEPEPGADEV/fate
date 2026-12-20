@@ -42,7 +42,9 @@ Hero duels on skills, no creeps: closer to a fighting game than a MOBA. Friends-
 
 ## Anti-duplication & extension rules
 
-- **Search facades before writing helpers**: check `docs/API_INDEX.md` (`Simulation`, `Unit`, `Ability`, `Modifier`, `MapNavGrid`, `WorldScale`, `UnitViews`, `HudChrome`, `PredictedEventFilter`) first. Never wrap or copy an existing helper (e.g. `WorldScale.ToWorld` already samples `WorldScale.GroundY`; `UnitViews` already has `UnitViews.SyncLoopEffect`, `UnitViews.SpawnTimed`, `UnitViews.PlayFromStart`, `UnitViews.PlayOut`, `UnitViews.PlaySound`).
+- **Search facades before writing helpers**: check `docs/API_INDEX.md` (`Simulation`, `Unit`, `Ability`, `StandControllerAbility`, `ChargePool`, `Modifier`, `MapNavGrid`, `WorldScale`, `ViewRuntimeUtils`, `HudAssets`, `HudFormat`, `HudChrome`, `UnitViews`, `PredictedEventFilter`, `FuyukiDistrictUtils`, `FuyukiMeshGen`) first. Never wrap or copy an existing helper.
+- **Rule of Two & dead-plumbing cleanup**: if a new ability, panel, VFX rig, or map builder would repeat ≥30 lines of logic from an existing one, extract the shared base/helper FIRST (and register any new shared facade in `ApiIndexGenerator.cs`) before writing the second copy. When removing or reworking a mechanic, delete ALL of its dead plumbing (zero-impl `AbilityRoles.cs` interfaces, unused flags, dead View branches) — never leave dormant hooks behind.
+- **Coordinator-first subagents**: if parallel `self` subagents need a new shared hook or helper, add it in the coordinator first, then delegate disjoint hero files. If a subagent discovers a missing shared helper mid-task, it must flag it to the coordinator instead of copy-pasting a local duplicate into its own file.
 - **Polymorphism & role interfaces over hero checks**: shared files in `Assets/Fbt/Core` (outside
   registries `Loadouts`, `TalentCatalog`, `ItemCatalog`, and `ModifierTypes`) and shared View/HUD
   (`HeroPanel`, `GameHud`, `UnitBars`, `FollowCamera`, `PlayerInput`) must never add references to
@@ -53,11 +55,10 @@ Hero duels on skills, no creeps: closer to a fighting game than a MOBA. Friends-
 - **Single event pipeline (`SimEvent`)**: never add new serialized `*Seq` or `Last*Tick` counters on abilities for one-shot View cues, and never guess hits in View from `Unit.LastDamagedTick` + distance. Emit `SimEvent` via `Simulation.EmitEvent` (`SimEventKind` + `PredictedEventFilter`).
 - **Cohesive classes over line-count hacks**: split files by responsibility into dedicated classes —
   never cram multiple statements onto one line or carve artificial `partial` fragments to dodge a
-  cap (`DocsFreshnessTests` enforces only a `2400`-line emergency brake), and never dump hero/shared
+  cap (`DocsFreshnessTests` enforces the `2400`-line brake, `UnitViews` partial-file ratchet, and zero-impl `AbilityRoles.cs` check), and never dump hero/shared
   code into another hero's file. Put **new** hero views in standalone non-`partial` classes under
   `Assets/Fbt/View/Heroes/<Hero>/` implementing `UnitViews.IUnitLoadoutView` (taking `UnitViews` by
   reference rather than adding another `partial class UnitViews`), and shared helpers in neutral facades.
-- **Coordinator-first subagents**: if parallel `self` subagents need a new shared hook or helper, add it in the coordinator first, then delegate disjoint hero files so subagents never invent local workarounds.
 
 ## Working rules
 

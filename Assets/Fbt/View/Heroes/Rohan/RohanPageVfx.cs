@@ -136,7 +136,6 @@ namespace Fbt.View
             public Transform StubTr;
             public MaterialPropertyBlock StubMpb = new MaterialPropertyBlock();
 
-            public Mesh PerfMesh;
             public MeshRenderer PerfRenderer;
             public Transform PerfTr;
             public MaterialPropertyBlock PerfMpb = new MaterialPropertyBlock();
@@ -211,26 +210,15 @@ namespace Fbt.View
             trailTex = trail != null ? trail : Resources.Load<Texture2D>("Vfx/RohanTrail");
             particleTex = particle != null ? particle : Resources.Load<Texture2D>("Vfx/RohanParticle");
 
-            var pageRef = Resources.Load<Material>("Vfx/RohanMangaPageRef");
-            var pageSh = pageRef != null ? pageRef.shader : Shader.Find("Fbt/RohanMangaPage");
-            pageMat = pageSh != null ? new Material(pageSh) { name = "RohanMangaPageRuntime" } : new Material(Shader.Find("Universal Render Pipeline/Unlit"));
-            pageMat.SetVector(UvRectId, new Vector4(0f, 0f, 1f, 1f));
-            pageMat.SetFloat(PageMarginId, 0f);
-            pageMat.SetFloat(CornerRoundId, 0f);
+            pageMat = RohanSharedVfxAssets.GetMangaPageMaterial();
+            sketchMat = RohanSharedVfxAssets.GetSketchAuraMaterial();
 
-            var sketchRef = Resources.Load<Material>("Vfx/RohanSketchAuraRef");
-            var sketchSh = sketchRef != null ? sketchRef.shader : Shader.Find("Fbt/RohanSketchAura");
-            sketchMat = sketchSh != null ? new Material(sketchSh) { name = "RohanSketchAuraRuntime" } : new Material(Shader.Find("Universal Render Pipeline/Unlit"));
-
-            sharedQuad = BuildUnitQuad();
+            sharedQuad = RohanSharedVfxAssets.GetUnitQuad();
         }
 
         public void Dispose()
         {
             Clear();
-            DestroyObj(pageMat);
-            DestroyObj(sketchMat);
-            DestroyObj(sharedQuad);
         }
 
         public void Clear()
@@ -241,9 +229,9 @@ namespace Fbt.View
             pageRips.Clear();
             for (int i = 0; i < overheadPages.Count; i++) DestroyOverheadPage(overheadPages[i]);
             overheadPages.Clear();
-            for (int i = 0; i < confetti.Count; i++) DestroyObj(confetti[i].Go);
+            for (int i = 0; i < confetti.Count; i++) ViewRuntimeUtils.DestroySafe(confetti[i].Go);
             confetti.Clear();
-            for (int i = 0; i < sketchBursts.Count; i++) DestroyObj(sketchBursts[i].Go);
+            for (int i = 0; i < sketchBursts.Count; i++) ViewRuntimeUtils.DestroySafe(sketchBursts[i].Go);
             sketchBursts.Clear();
         }
 
@@ -427,8 +415,7 @@ namespace Fbt.View
             var perfGo = new GameObject("TearPerforationGlow");
             perfGo.transform.SetParent(root.transform, false);
             inst.PerfTr = perfGo.transform;
-            inst.PerfMesh = BuildUnitQuad();
-            perfGo.AddComponent<MeshFilter>().sharedMesh = inst.PerfMesh;
+            perfGo.AddComponent<MeshFilter>().sharedMesh = sharedQuad;
             inst.PerfRenderer = perfGo.AddComponent<MeshRenderer>();
             inst.PerfRenderer.sharedMaterial = sketchMat;
             inst.PerfRenderer.shadowCastingMode = ShadowCastingMode.Off;
@@ -631,8 +618,8 @@ namespace Fbt.View
             {
                 bool isInk = includeInk && (i % 3 == 2);
                 float a = (i / (float)Mathf.Max(1, count)) * Mathf.PI * 2f + clock * 3.1f;
-                float r = 0.25f + 0.75f * Frac(Mathf.Sin(i * 19.13f + 4.7f) * 43758.5f);
-                float up = 0.35f + 0.95f * Frac(Mathf.Sin(i * 41.7f + 1.3f) * 19311.2f);
+                float r = 0.25f + 0.75f * ViewRuntimeUtils.Frac(Mathf.Sin(i * 19.13f + 4.7f) * 43758.5f);
+                float up = 0.35f + 0.95f * ViewRuntimeUtils.Frac(Mathf.Sin(i * 41.7f + 1.3f) * 19311.2f);
                 Vector3 vel = (fwd * (0.65f + r * 0.9f) + right * (Mathf.Cos(a) * 1.15f) + Vector3.up * up) * speedScale;
 
                 var go = new GameObject($"RohanShred_{i}");
@@ -650,9 +637,9 @@ namespace Fbt.View
                     Pos = origin + right * (Mathf.Cos(a) * 0.08f) + Vector3.up * (Mathf.Sin(a) * 0.09f),
                     Vel = vel,
                     SpinDeg = new Vector3(
-                        Mathf.Lerp(-420f, 420f, Frac(Mathf.Sin(i * 7.1f) * 999f)),
-                        Mathf.Lerp(-480f, 480f, Frac(Mathf.Sin(i * 13.7f) * 999f)),
-                        Mathf.Lerp(-360f, 360f, Frac(Mathf.Sin(i * 23.3f) * 999f))),
+                        Mathf.Lerp(-420f, 420f, ViewRuntimeUtils.Frac(Mathf.Sin(i * 7.1f) * 999f)),
+                        Mathf.Lerp(-480f, 480f, ViewRuntimeUtils.Frac(Mathf.Sin(i * 13.7f) * 999f)),
+                        Mathf.Lerp(-360f, 360f, ViewRuntimeUtils.Frac(Mathf.Sin(i * 23.3f) * 999f))),
                     Euler = new Vector3(a * 57f, a * 91f, a * 37f),
                     Duration = Mathf.Lerp(0.65f, 1.35f, r),
                     FlutterPhase = i * 1.7f,
@@ -743,7 +730,7 @@ namespace Fbt.View
                 c.Elapsed += dt;
                 if (c.Elapsed >= c.Duration)
                 {
-                    DestroyObj(c.Go);
+                    ViewRuntimeUtils.DestroySafe(c.Go);
                     confetti.RemoveAt(i);
                     continue;
                 }
@@ -792,7 +779,7 @@ namespace Fbt.View
                 sb.Elapsed += dt;
                 if (sb.Elapsed >= sb.Duration)
                 {
-                    DestroyObj(sb.Go);
+                    ViewRuntimeUtils.DestroySafe(sb.Go);
                     sketchBursts.RemoveAt(i);
                     continue;
                 }
@@ -1260,27 +1247,26 @@ namespace Fbt.View
         // =====================================================================
         // MESH BUILDERS & PROCEDURAL PAPER DEFORMERS
         // =====================================================================
-        static Mesh BuildUnitQuad()
-        {
-            var m = new Mesh { name = "RohanUnitQuad" };
-            m.vertices = new[]
-            {
-                new Vector3(-0.5f, -0.5f, 0f),
-                new Vector3( 0.5f, -0.5f, 0f),
-                new Vector3( 0.5f,  0.5f, 0f),
-                new Vector3(-0.5f,  0.5f, 0f),
-            };
-            m.normals = new[] { Vector3.back, Vector3.back, Vector3.back, Vector3.back };
-            m.uv = new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) };
-            m.colors = new[] { Color.white, Color.white, Color.white, Color.white };
-            m.triangles = new[] { 0, 2, 1, 0, 3, 2 };
-            m.RecalculateBounds();
-            return m;
-        }
-
         static Mesh flyingPage;
         static Material flyingPageMaterial;
         static MaterialPropertyBlock flyingPageInk;
+        static bool reloadHooked;
+
+        static void HookReload()
+        {
+            if (reloadHooked) return;
+            reloadHooked = true;
+#if UNITY_EDITOR
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += DisposeSharedAssets;
+#endif
+        }
+
+        internal static void DisposeSharedAssets()
+        {
+            ViewRuntimeUtils.DestroySafe(ref flyingPage);
+            flyingPageMaterial = null; // Resources asset — never destroy.
+            flyingPageInk = null;
+        }
 
         internal static void DrawFlyingPage(Vector3 position, Quaternion facing, float elapsed)
         {
@@ -1299,8 +1285,9 @@ namespace Fbt.View
             if (flyingPageMaterial == null) return;
             if (flyingPage == null)
             {
+                HookReload();
                 flyingPage = BuildCurvedPageMesh(8, 10);
-                flyingPage.hideFlags = HideFlags.DontSaveInEditor | HideFlags.DontSaveInBuild;
+                flyingPage.hideFlags = HideFlags.HideAndDontSave;
                 DeformCenteredWavePage(flyingPage, 0.83f, 1.15f, 0.18f, 0.5f, 0.75f);
                 flyingPageInk = new MaterialPropertyBlock();
                 flyingPageInk.SetFloat(SpineAOId, 0f);
@@ -1770,34 +1757,24 @@ namespace Fbt.View
             return b;
         }
 
-        static float Frac(float x) => x - Mathf.Floor(x);
-
         void DestroyFaceBook(FaceBookInstance fb)
         {
-            DestroyObj(fb.SpineMesh);
-            for (int i = 0; i < fb.Leaves.Count; i++) DestroyObj(fb.Leaves[i].Mesh);
-            DestroyObj(fb.Root);
+            ViewRuntimeUtils.DestroySafe(fb.SpineMesh);
+            for (int i = 0; i < fb.Leaves.Count; i++) ViewRuntimeUtils.DestroySafe(fb.Leaves[i].Mesh);
+            ViewRuntimeUtils.DestroySafe(fb.Root);
         }
 
         void DestroyPageRip(PageRipInstance rip)
         {
-            DestroyObj(rip.HeroPageMesh);
-            DestroyObj(rip.StubMesh);
-            DestroyObj(rip.PerfMesh);
-            DestroyObj(rip.Root);
+            ViewRuntimeUtils.DestroySafe(rip.HeroPageMesh);
+            ViewRuntimeUtils.DestroySafe(rip.StubMesh);
+            ViewRuntimeUtils.DestroySafe(rip.Root);
         }
 
         void DestroyOverheadPage(OverheadPageInstance ov)
         {
-            DestroyObj(ov.PageMesh);
-            DestroyObj(ov.Root);
-        }
-
-        static void DestroyObj(UnityEngine.Object o)
-        {
-            if (o == null) return;
-            if (Application.isPlaying) UnityEngine.Object.Destroy(o);
-            else UnityEngine.Object.DestroyImmediate(o);
+            ViewRuntimeUtils.DestroySafe(ov.PageMesh);
+            ViewRuntimeUtils.DestroySafe(ov.Root);
         }
     }
 }

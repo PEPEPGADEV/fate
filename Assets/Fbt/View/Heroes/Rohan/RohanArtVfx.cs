@@ -108,35 +108,22 @@ namespace Fbt.View
             this.auraTex = auraTex != null ? auraTex : Texture2D.whiteTexture;
             this.particleTex = particleTex != null ? particleTex : Texture2D.whiteTexture;
 
-            var pageRef = Resources.Load<Material>("Vfx/RohanMangaPageRef");
-            var pageSh = pageRef != null ? pageRef.shader : Shader.Find("Fbt/RohanMangaPage");
-            pageMat = pageSh != null
-                ? new Material(pageSh) { name = "RohanArtSheetRuntime", hideFlags = HideFlags.DontSave }
-                : new Material(Shader.Find("Universal Render Pipeline/Unlit")) { hideFlags = HideFlags.DontSave };
+            pageMat = RohanSharedVfxAssets.GetMangaPageMaterial();
+            sketchMat = RohanSharedVfxAssets.GetSketchAuraMaterial();
 
-            var sketchRef = Resources.Load<Material>("Vfx/RohanSketchAuraRef");
-            var sketchSh = sketchRef != null ? sketchRef.shader : Shader.Find("Fbt/RohanSketchAura");
-            sketchMat = sketchSh != null
-                ? new Material(sketchSh) { name = "RohanArtAuraRuntime", hideFlags = HideFlags.DontSave }
-                : new Material(Shader.Find("Universal Render Pipeline/Unlit")) { hideFlags = HideFlags.DontSave };
-
-            quadMesh = BuildQuad();
-            ringMesh = BuildRingMesh(32, 0.78f, 1.0f);
+            quadMesh = RohanSharedVfxAssets.GetUnitQuad();
+            ringMesh = RohanSharedVfxAssets.GetArtRingMesh();
         }
 
         public void Dispose()
         {
             Clear();
-            DestroyObj(pageMat);
-            DestroyObj(sketchMat);
-            DestroyObj(quadMesh);
-            DestroyObj(ringMesh);
         }
 
         public void Clear()
         {
-            if (artRoot != null) { DestroyObj(artRoot); artRoot = null; }
-            if (sheetMesh != null) { DestroyObj(sheetMesh); sheetMesh = null; }
+            ViewRuntimeUtils.DestroySafe(ref artRoot);
+            ViewRuntimeUtils.DestroySafe(ref sheetMesh);
             sheetPivot = null;
             sheetMr = null;
             sheetHaloTr = null;
@@ -154,7 +141,7 @@ namespace Fbt.View
             activeBlend = 0f;
 
             foreach (var kv in gazeIndicators)
-                if (kv.Value.Root != null) DestroyObj(kv.Value.Root);
+                ViewRuntimeUtils.DestroySafe(kv.Value.Root);
             gazeIndicators.Clear();
         }
 
@@ -389,7 +376,7 @@ namespace Fbt.View
             {
                 int id = dropIds[i];
                 if (gazeIndicators.TryGetValue(id, out var ind) && ind.Root != null)
-                    DestroyObj(ind.Root);
+                    ViewRuntimeUtils.DestroySafe(ind.Root);
                 gazeIndicators.Remove(id);
             }
         }
@@ -586,75 +573,6 @@ namespace Fbt.View
             mesh.vertices = verts;
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
-        }
-
-        static Mesh BuildQuad()
-        {
-            var m = new Mesh
-            {
-                name = "RohanArtQuad",
-                vertices = new[]
-                {
-                    new Vector3(-0.5f, -0.5f, 0f),
-                    new Vector3( 0.5f, -0.5f, 0f),
-                    new Vector3(-0.5f,  0.5f, 0f),
-                    new Vector3( 0.5f,  0.5f, 0f),
-                },
-                uv = new[]
-                {
-                    new Vector2(0f, 0f),
-                    new Vector2(1f, 0f),
-                    new Vector2(0f, 1f),
-                    new Vector2(1f, 1f),
-                },
-                normals = new[] { Vector3.back, Vector3.back, Vector3.back, Vector3.back },
-                triangles = new[] { 0, 2, 1, 1, 2, 3 },
-            };
-            m.RecalculateBounds();
-            return m;
-        }
-
-        static Mesh BuildRingMesh(int segs, float innerR, float outerR)
-        {
-            int count = (segs + 1) * 2;
-            var verts = new Vector3[count];
-            var uvs = new Vector2[count];
-            var tris = new int[segs * 6];
-            for (int i = 0; i <= segs; i++)
-            {
-                float f = (float)i / segs;
-                float a = f * Mathf.PI * 2f;
-                float c = Mathf.Cos(a);
-                float s = Mathf.Sin(a);
-                verts[i * 2] = new Vector3(c * innerR, 0f, s * innerR);
-                verts[i * 2 + 1] = new Vector3(c * outerR, 0f, s * outerR);
-                uvs[i * 2] = new Vector2(0.25f + f * 0.5f, 0.25f);
-                uvs[i * 2 + 1] = new Vector2(0.25f + f * 0.5f, 0.75f);
-            }
-            int t = 0;
-            for (int i = 0; i < segs; i++)
-            {
-                int i0 = i * 2;
-                int i1 = i0 + 1;
-                int i2 = i0 + 2;
-                int i3 = i0 + 3;
-                tris[t++] = i0; tris[t++] = i2; tris[t++] = i1;
-                tris[t++] = i1; tris[t++] = i2; tris[t++] = i3;
-            }
-            var m = new Mesh { name = "RohanGazeRingMesh" };
-            m.vertices = verts;
-            m.uv = uvs;
-            m.triangles = tris;
-            m.RecalculateNormals();
-            m.RecalculateBounds();
-            return m;
-        }
-
-        static void DestroyObj(UnityEngine.Object obj)
-        {
-            if (obj == null) return;
-            if (Application.isPlaying) UnityEngine.Object.Destroy(obj);
-            else UnityEngine.Object.DestroyImmediate(obj);
         }
     }
 }

@@ -67,24 +67,6 @@ namespace Fbt.View
                     });
                     return true;
                 }
-                case BillyDimensionalLockModifier dimLock:
-                {
-                    results.Add(new HudBuffInfo
-                    {
-                        Key = "billy-dim-lock",
-                        Kind = HudBuffKind.Debuff,
-                        Icon = AbilityVisual.BillyWIcon,
-                        Glyph = AbilityVisual.BillyWIcon == null ? "ЗАМОК" : null,
-                        Badge = "ЗАМОК",
-                        Remaining = dimLock.Remaining,
-                        Fraction = dimLock.TotalDuration > 0.001f ? Mathf.Clamp01(dimLock.Remaining / dimLock.TotalDuration) : -1f,
-                        Title = "Пространственный замок",
-                        Description = includeTooltipText
-                            ? "Запрещает телепортации (Блинк Даггер, Шаг в тень и печати переноса)."
-                            : null,
-                    });
-                    return true;
-                }
                 case BillyHighnoonSlowModifier rSlow:
                 {
                     int pct = Mathf.RoundToInt(rSlow.SlowPercent);

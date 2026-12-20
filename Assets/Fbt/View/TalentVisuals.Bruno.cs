@@ -12,17 +12,15 @@ namespace Fbt.View
         const string BrunoEmblemResourcePath = "Hud/bruno_stand_emblem";
         const string BrunoPartsResourcePath = "Hud/bruno_stand_parts";
 
-        // Cached source pixel buffers & reusable dynamic composite texture (updated only on state/hover change).
-        static bool brunoAssetsLoaded;
-        static int brunoTexW, brunoTexH;
-        static Color32[] brunoBasePixels;
-        static Color32[] brunoPartPixels;
-        static Color32[] brunoWorkPixels;
-        static Texture2D brunoCompositeTex;
-
-        static bool brunoCompositeValid;
-        static ushort brunoLastMask, brunoLastAvail;
-        static int brunoLastHover = -2, brunoLastReject = -2;
+        static readonly RasterEmblemCompositor BrunoCompositor = new RasterEmblemCompositor(
+            Loadouts.Bruno,
+            BrunoEmblemResourcePath,
+            BrunoPartsResourcePath,
+            "BrunoStandEmblemComposite",
+            BrunoAspect,
+            BrunoCenterY,
+            ComputeBrunoAuraColor,
+            ApplyBrunoPartGrading);
 
         // Post-factum constellation conduits routed strictly inside Sticky Fingers' body & arms.
         static readonly Vector2[] BrunoPath0To8 = { new Vector2(0.4515f, 0.1596f), new Vector2(0.4540f, 0.2100f), new Vector2(0.4564f, 0.2599f) };
@@ -64,56 +62,11 @@ namespace Fbt.View
             new EmblemConduit(3, 7, BrunoPath3To7),
         };
 
-        enum BrunoPartMode : byte
-        {
-            Idle = 0,
-            Available = 1,
-            Hovered = 2,
-            Unlocked = 3,
-            UnlockedHovered = 4,
-            Excluded = 5,
-            ExcludedHovered = 6,
-            Rejected = 7,
-        }
-
         static EmblemSpace BrunoSpace(float stageW, float stageH)
         {
-            float unit = Mathf.Min(stageH * 0.96f, (stageW * 0.94f) / BrunoAspect);
-            return new EmblemSpace(stageW, stageH, unit * BrunoAspect, unit, BrunoCenterY, 432f);
+            BrunoCompositor.ComputeBounds(stageW, stageH, out float w, out float h, out _, out _, out _);
+            return new EmblemSpace(stageW, stageH, w, h, BrunoCenterY, 432f);
         }
-
-        static bool EnsureBrunoAssets()
-        {
-            if (brunoAssetsLoaded && brunoBasePixels != null && brunoPartPixels != null && brunoCompositeTex != null)
-                return true;
-
-            var baseTex = Resources.Load<Texture2D>(BrunoEmblemResourcePath);
-            var partTex = Resources.Load<Texture2D>(BrunoPartsResourcePath);
-            if (baseTex == null || partTex == null || !baseTex.isReadable || !partTex.isReadable)
-                return false;
-            if (baseTex.width != partTex.width || baseTex.height != partTex.height)
-                return false;
-
-            brunoTexW = baseTex.width;
-            brunoTexH = baseTex.height;
-            brunoBasePixels = baseTex.GetPixels32();
-            brunoPartPixels = partTex.GetPixels32();
-            brunoWorkPixels = new Color32[brunoBasePixels.Length];
-
-            if (brunoCompositeTex != null) Object.DestroyImmediate(brunoCompositeTex);
-            brunoCompositeTex = new Texture2D(brunoTexW, brunoTexH, TextureFormat.RGBA32, mipChain: false, linear: false)
-            {
-                name = "BrunoStandEmblemComposite",
-                filterMode = FilterMode.Bilinear,
-                wrapMode = TextureWrapMode.Clamp,
-                hideFlags = HideFlags.HideAndDontSave,
-            };
-            brunoAssetsLoaded = true;
-            brunoCompositeValid = false;
-            return true;
-        }
-
-        static int DecodeBrunoPartId(byte r) => r >= 8 ? ((r + 8) >> 4) - 1 : -1;
 
         static int HitTestBrunoEmblem(Rect rect, Vector2 localPos)
         {
@@ -121,55 +74,17 @@ namespace Fbt.View
             var p = BrunoSpace(rect.width, rect.height).Unmap(localPos);
             if (p.x < 0f || p.x > 1f || p.y < 0f || p.y > 1f) return -1;
 
-            if (EnsureBrunoAssets())
-            {
-                int px = Mathf.Clamp(Mathf.RoundToInt(p.x * (brunoTexW - 1)), 0, brunoTexW - 1);
-                int py = Mathf.Clamp(Mathf.RoundToInt((1f - p.y) * (brunoTexH - 1)), 0, brunoTexH - 1);
-                int idx = py * brunoTexW + px;
-                var bPix = brunoBasePixels[idx];
-                var pPix = brunoPartPixels[idx];
-                int pid = DecodeBrunoPartId(pPix.r);
+            int hit = BrunoCompositor.HitTestPixel(p, rimAuraMin: 180);
+            if (hit >= 0) return hit;
 
-                // 1. Direct pixel hit inside the Stand silhouette.
-                if (bPix.a > 24 && (uint)pid < TalentCatalog.TotalCount)
-                    return pid;
-
-                // 2. Crisp outer contour forgiveness (within ~5px of silhouette rim).
-                if (bPix.a <= 24 && pPix.g >= 180 && (uint)pid < TalentCatalog.TotalCount)
-                    return pid;
-            }
-
-            // 3. Fallback to nearest diamond gem anchor.
+            // Fallback to nearest diamond gem anchor.
             return HitTestNearestAnchor(p, TalentCatalog.BrunoTree, 0.024f, BrunoAspect);
         }
 
         static bool TryBuildBrunoBackdrop(
             Rect rect, ushort mask, ushort availMask, int hoveredNodeIndex, int rejectedNodeIndex,
-            out Texture2D texture, out Rect bounds)
-        {
-            texture = null;
-            bounds = default;
-            if (rect.width <= 4f || rect.height <= 4f || !EnsureBrunoAssets())
-                return false;
-
-            if (!brunoCompositeValid || mask != brunoLastMask || availMask != brunoLastAvail
-                || hoveredNodeIndex != brunoLastHover || rejectedNodeIndex != brunoLastReject)
-            {
-                RebuildBrunoComposite(mask, availMask, hoveredNodeIndex, rejectedNodeIndex);
-                brunoLastMask = mask;
-                brunoLastAvail = availMask;
-                brunoLastHover = hoveredNodeIndex;
-                brunoLastReject = rejectedNodeIndex;
-                brunoCompositeValid = true;
-            }
-
-            var space = BrunoSpace(rect.width, rect.height);
-            var tl = space.Map(0f, 0f);
-            var br = space.Map(1f, 1f);
-            bounds = Rect.MinMaxRect(tl.x, tl.y, br.x, br.y);
-            texture = brunoCompositeTex;
-            return true;
-        }
+            out Texture2D texture, out Rect bounds) =>
+            BrunoCompositor.TryBuildBackdrop(rect, mask, availMask, hoveredNodeIndex, rejectedNodeIndex, out texture, out bounds);
 
         static void DrawBrunoEmblemStage(
             Painter2D p, Rect rect, IReadOnlyList<TalentNodeDef> tree,
@@ -184,101 +99,9 @@ namespace Fbt.View
             DrawEmblemGemMarkers(p, space, Loadouts.Bruno, tree, mask, availMask, hoveredNodeIndex, rejectedNodeIndex, backingExtra: 2.2f, backingAlpha: 0.90f);
         }
 
-        static void RebuildBrunoComposite(ushort mask, ushort availMask, int hoveredNodeIndex, int rejectedNodeIndex)
+        static void ComputeBrunoAuraColor(int pid, RasterEmblemPartMode mode, out float r, out float g, out float b, out float strength)
         {
-            var modes = new BrunoPartMode[TalentCatalog.TotalCount];
-            for (int i = 0; i < modes.Length; i++)
-            {
-                var s = new EmblemPartState(Loadouts.Bruno, mask, availMask, i, hoveredNodeIndex, rejectedNodeIndex);
-                modes[i] = s.Rejected ? BrunoPartMode.Rejected
-                    : s.Excluded ? (s.Hovered ? BrunoPartMode.ExcludedHovered : BrunoPartMode.Excluded)
-                    : s.Unlocked ? (s.Hovered ? BrunoPartMode.UnlockedHovered : BrunoPartMode.Unlocked)
-                    : s.Hovered ? BrunoPartMode.Hovered
-                    : s.Available ? BrunoPartMode.Available
-                    : BrunoPartMode.Idle;
-            }
-
-            var src = brunoBasePixels;
-            var map = brunoPartPixels;
-            var dst = brunoWorkPixels;
-            int count = src.Length;
-            const float Inv255 = 1f / 255f;
-
-            for (int i = 0; i < count; i++)
-            {
-                var sp = src[i];
-                var mp = map[i];
-                byte aByte = sp.a;
-                byte auraByte = mp.g;
-
-                if (aByte == 0 && auraByte == 0)
-                {
-                    dst[i] = default;
-                    continue;
-                }
-
-                int pid = DecodeBrunoPartId(mp.r);
-                var mode = (uint)pid < TalentCatalog.TotalCount ? modes[pid] : BrunoPartMode.Idle;
-
-                // Pure exterior Stand aura halo pixels outside the silhouette.
-                if (aByte <= 20)
-                {
-                    if (auraByte == 0)
-                    {
-                        dst[i] = default;
-                        continue;
-                    }
-                    ComputeBrunoAuraColor(pid, mode, out float ar, out float ag, out float ab, out float aStrength);
-                    float af = (auraByte * Inv255) * aStrength;
-                    dst[i] = new Color32(
-                        (byte)Mathf.Clamp(Mathf.RoundToInt(ar * 255f), 0, 255),
-                        (byte)Mathf.Clamp(Mathf.RoundToInt(ag * 255f), 0, 255),
-                        (byte)Mathf.Clamp(Mathf.RoundToInt(ab * 255f), 0, 255),
-                        (byte)Mathf.Clamp(Mathf.RoundToInt(af * 255f), 0, 255));
-                    continue;
-                }
-
-                float r = sp.r * Inv255;
-                float g = sp.g * Inv255;
-                float b = sp.b * Inv255;
-
-                if ((uint)pid < TalentCatalog.TotalCount)
-                {
-                    float rim = mp.b * Inv255;
-                    float gold = mp.a > 128 ? (mp.a - 128) / 127f : 0f;
-                    ApplyBrunoPartGrading(pid, mode, rim, gold, ref r, ref g, ref b);
-                }
-
-                // Softly blend silhouette outer edge pixels with the Stand aura for silky anti-aliased edges.
-                if (aByte < 240 && auraByte > 0)
-                {
-                    ComputeBrunoAuraColor(pid, mode, out float ar, out float ag, out float ab, out float aStrength);
-                    float fgAlpha = aByte * Inv255;
-                    float bgAlpha = (auraByte * Inv255) * aStrength * (1f - fgAlpha);
-                    float outAlpha = fgAlpha + bgAlpha;
-                    if (outAlpha > 1e-4f)
-                    {
-                        r = (r * fgAlpha + ar * bgAlpha) / outAlpha;
-                        g = (g * fgAlpha + ag * bgAlpha) / outAlpha;
-                        b = (b * fgAlpha + ab * bgAlpha) / outAlpha;
-                        aByte = (byte)Mathf.Clamp(Mathf.RoundToInt(outAlpha * 255f), 0, 255);
-                    }
-                }
-
-                dst[i] = new Color32(
-                    (byte)Mathf.Clamp(Mathf.RoundToInt(r * 255f), 0, 255),
-                    (byte)Mathf.Clamp(Mathf.RoundToInt(g * 255f), 0, 255),
-                    (byte)Mathf.Clamp(Mathf.RoundToInt(b * 255f), 0, 255),
-                    aByte);
-            }
-
-            brunoCompositeTex.SetPixels32(dst);
-            brunoCompositeTex.Apply(updateMipmaps: false, makeNoLongerReadable: false);
-        }
-
-        static void ComputeBrunoAuraColor(int pid, BrunoPartMode mode, out float r, out float g, out float b, out float strength)
-        {
-            if (mode == BrunoPartMode.Rejected)
+            if (mode == RasterEmblemPartMode.Rejected)
             {
                 r = 1.00f; g = 0.22f; b = 0.26f; strength = 0.90f;
                 return;
@@ -287,29 +110,29 @@ namespace Fbt.View
             // Red Arms (12, 13): blaze crimson ONLY when active/hovered, dimmed slate when excluded; cohesive cobalt aura in idle.
             if (pid == 12 || pid == 13)
             {
-                if (mode == BrunoPartMode.Excluded || mode == BrunoPartMode.ExcludedHovered)
+                if (mode == RasterEmblemPartMode.Excluded || mode == RasterEmblemPartMode.ExcludedHovered)
                 {
-                    r = 0.24f; g = 0.22f; b = 0.30f; strength = mode == BrunoPartMode.ExcludedHovered ? 0.42f : 0.22f;
+                    r = 0.24f; g = 0.22f; b = 0.30f; strength = mode == RasterEmblemPartMode.ExcludedHovered ? 0.42f : 0.22f;
                     return;
                 }
-                if (mode == BrunoPartMode.Unlocked || mode == BrunoPartMode.UnlockedHovered || mode == BrunoPartMode.Hovered)
+                if (mode == RasterEmblemPartMode.Unlocked || mode == RasterEmblemPartMode.UnlockedHovered || mode == RasterEmblemPartMode.Hovered)
                 {
-                    r = 1.00f; g = 0.18f; b = 0.28f; strength = mode == BrunoPartMode.UnlockedHovered || mode == BrunoPartMode.Hovered ? 0.94f : 0.84f;
+                    r = 1.00f; g = 0.18f; b = 0.28f; strength = mode == RasterEmblemPartMode.UnlockedHovered || mode == RasterEmblemPartMode.Hovered ? 0.94f : 0.84f;
                     return;
                 }
             }
 
             // Yellow Visor (8, 10) & Shoulders (9, 11): blaze gold ONLY when active/hovered; cohesive cobalt aura in idle.
-            if (pid >= 8 && pid <= 11 && (mode == BrunoPartMode.Unlocked || mode == BrunoPartMode.UnlockedHovered || mode == BrunoPartMode.Hovered))
+            if (pid >= 8 && pid <= 11 && (mode == RasterEmblemPartMode.Unlocked || mode == RasterEmblemPartMode.UnlockedHovered || mode == RasterEmblemPartMode.Hovered))
             {
-                r = 1.00f; g = 0.82f; b = 0.24f; strength = mode == BrunoPartMode.UnlockedHovered || mode == BrunoPartMode.Hovered ? 0.92f : 0.80f;
+                r = 1.00f; g = 0.82f; b = 0.24f; strength = mode == RasterEmblemPartMode.UnlockedHovered || mode == RasterEmblemPartMode.Hovered ? 0.92f : 0.80f;
                 return;
             }
 
             // White Helmet & Torso (0..7)
-            if (pid >= 0 && pid < 8 && (mode == BrunoPartMode.Unlocked || mode == BrunoPartMode.UnlockedHovered || mode == BrunoPartMode.Hovered))
+            if (pid >= 0 && pid < 8 && (mode == RasterEmblemPartMode.Unlocked || mode == RasterEmblemPartMode.UnlockedHovered || mode == RasterEmblemPartMode.Hovered))
             {
-                r = 0.78f; g = 0.92f; b = 1.00f; strength = mode == BrunoPartMode.UnlockedHovered || mode == BrunoPartMode.Hovered ? 0.86f : 0.72f;
+                r = 0.78f; g = 0.92f; b = 1.00f; strength = mode == RasterEmblemPartMode.UnlockedHovered || mode == RasterEmblemPartMode.Hovered ? 0.86f : 0.72f;
                 return;
             }
 
@@ -317,13 +140,13 @@ namespace Fbt.View
             r = 0.18f; g = 0.54f; b = 1.00f; strength = 0.52f;
         }
 
-        static void ApplyBrunoPartGrading(int pid, BrunoPartMode mode, float rim, float gold, ref float r, ref float g, ref float b)
+        static void ApplyBrunoPartGrading(int pid, RasterEmblemPartMode mode, float rim, float gold, ref float r, ref float g, ref float b)
         {
             float lum = 0.299f * r + 0.587f * g + 0.114f * b;
             // Smooth ink-line guard: keeps pure black anime outlines razor sharp.
             float ink = Mathf.Clamp01((lum - 0.08f) / 0.16f);
 
-            if (mode == BrunoPartMode.Rejected)
+            if (mode == RasterEmblemPartMode.Rejected)
             {
                 float k = 0.60f * ink;
                 r = Mathf.Lerp(r, 0.96f, k);
@@ -336,19 +159,19 @@ namespace Fbt.View
             // --- RED ARMS (12 Left Arm, 13 Right Arm) ---
             if (pid == 12 || pid == 13)
             {
-                if (mode == BrunoPartMode.Excluded || mode == BrunoPartMode.ExcludedHovered)
+                if (mode == RasterEmblemPartMode.Excluded || mode == RasterEmblemPartMode.ExcludedHovered)
                 {
-                    float lift = mode == BrunoPartMode.ExcludedHovered ? 0.06f : 0.02f;
+                    float lift = mode == RasterEmblemPartMode.ExcludedHovered ? 0.06f : 0.02f;
                     r = lum * 0.36f + lift * 1.1f;
                     g = lum * 0.38f + lift;
                     b = lum * 0.48f + lift * 1.2f;
-                    BlendRim(ref r, ref g, ref b, rim * (mode == BrunoPartMode.ExcludedHovered ? 0.52f : 0.30f), 0.64f, 0.24f, 0.28f);
+                    BlendRim(ref r, ref g, ref b, rim * (mode == RasterEmblemPartMode.ExcludedHovered ? 0.52f : 0.30f), 0.64f, 0.24f, 0.28f);
                     return;
                 }
 
-                if (mode == BrunoPartMode.Unlocked || mode == BrunoPartMode.UnlockedHovered || mode == BrunoPartMode.Hovered)
+                if (mode == RasterEmblemPartMode.Unlocked || mode == RasterEmblemPartMode.UnlockedHovered || mode == RasterEmblemPartMode.Hovered)
                 {
-                    bool litBright = mode == BrunoPartMode.Hovered || mode == BrunoPartMode.UnlockedHovered;
+                    bool litBright = mode == RasterEmblemPartMode.Hovered || mode == RasterEmblemPartMode.UnlockedHovered;
                     float preserveGold = 1f - gold * 0.82f;
                     bool isBlueSkin = b > r + 0.07f;
                     if (isBlueSkin)
@@ -384,9 +207,9 @@ namespace Fbt.View
             // --- YELLOW CLOSED EYE-VISOR (8 Left Visor, 10 Right Visor) ---
             if (pid == 8 || pid == 10)
             {
-                if (mode == BrunoPartMode.Unlocked || mode == BrunoPartMode.UnlockedHovered || mode == BrunoPartMode.Hovered)
+                if (mode == RasterEmblemPartMode.Unlocked || mode == RasterEmblemPartMode.UnlockedHovered || mode == RasterEmblemPartMode.Hovered)
                 {
-                    bool bright = mode == BrunoPartMode.Hovered || mode == BrunoPartMode.UnlockedHovered;
+                    bool bright = mode == RasterEmblemPartMode.Hovered || mode == RasterEmblemPartMode.UnlockedHovered;
                     float preserveGold = 1f - gold * 0.65f;
                     float tr = Mathf.Clamp01(lum * (bright ? 1.85f : 1.65f) + 0.24f);
                     float tg = Mathf.Clamp01(lum * (bright ? 1.45f : 1.25f) + 0.14f);
@@ -405,9 +228,9 @@ namespace Fbt.View
             // --- YELLOW SHOULDERS (9 Left Pauldron, 11 Right Pauldron) ---
             if (pid == 9 || pid == 11)
             {
-                if (mode == BrunoPartMode.Unlocked || mode == BrunoPartMode.UnlockedHovered || mode == BrunoPartMode.Hovered)
+                if (mode == RasterEmblemPartMode.Unlocked || mode == RasterEmblemPartMode.UnlockedHovered || mode == RasterEmblemPartMode.Hovered)
                 {
-                    bool bright = mode == BrunoPartMode.Hovered || mode == BrunoPartMode.UnlockedHovered;
+                    bool bright = mode == RasterEmblemPartMode.Hovered || mode == RasterEmblemPartMode.UnlockedHovered;
                     float spec = Mathf.Clamp01((lum - 0.74f) / 0.24f);
                     float tr = Mathf.Clamp01(lum * (bright ? 1.24f : 1.14f) + 0.06f);
                     float tg = Mathf.Clamp01(lum * (bright ? 0.96f : 0.84f) + 0.02f + spec * 0.10f);
@@ -424,9 +247,9 @@ namespace Fbt.View
             }
 
             // --- WHITE HELMET DOMES (0, 4) & TORSO PLATES (1..3, 5..7) ---
-            if (mode == BrunoPartMode.Unlocked || mode == BrunoPartMode.UnlockedHovered || mode == BrunoPartMode.Hovered)
+            if (mode == RasterEmblemPartMode.Unlocked || mode == RasterEmblemPartMode.UnlockedHovered || mode == RasterEmblemPartMode.Hovered)
             {
-                bool bright = mode == BrunoPartMode.Hovered || mode == BrunoPartMode.UnlockedHovered;
+                bool bright = mode == RasterEmblemPartMode.Hovered || mode == RasterEmblemPartMode.UnlockedHovered;
                 float preserveGold = 1f - gold * 0.86f;
                 float k = ink * preserveGold;
                 bool isBlue = b > r + 0.08f;

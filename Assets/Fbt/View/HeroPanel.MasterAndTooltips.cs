@@ -1035,31 +1035,9 @@ namespace Fbt.View
             }
         }
 
-        static readonly string[] CachedTenths = BuildCachedTenths();
-        static readonly string[] CachedWholeInts = BuildCachedWholeInts();
+        static string FormatTenths(float value) => HudFormat.Tenth(value);
 
-        static string[] BuildCachedTenths()
-        {
-            var arr = new string[1000];
-            for (int i = 0; i < arr.Length; i++) arr[i] = $"{i / 10}.{i % 10}";
-            return arr;
-        }
-
-        static string[] BuildCachedWholeInts()
-        {
-            var arr = new string[256];
-            for (int i = 0; i < arr.Length; i++) arr[i] = i.ToString();
-            return arr;
-        }
-
-        static string FormatTenths(float value)
-        {
-            int tenths = Mathf.Max(0, Mathf.CeilToInt(value * 10f));
-            return (uint)tenths < (uint)CachedTenths.Length ? CachedTenths[tenths] : $"{tenths / 10}.{tenths % 10}";
-        }
-
-        static string FormatWholeInt(int value) =>
-            (uint)value < (uint)CachedWholeInts.Length ? CachedWholeInts[value] : value.ToString();
+        static string FormatWholeInt(int value) => HudFormat.Int(value);
 
         static string StateBadge(Unit u, out bool danger, out bool buffed)
         {

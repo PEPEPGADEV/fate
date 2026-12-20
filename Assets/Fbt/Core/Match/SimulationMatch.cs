@@ -1021,68 +1021,84 @@ namespace Fbt.Core
         public bool TryAddItem(Unit hero, ItemId id, bool preferMain = true) =>
             TryAddItem(hero, id, preferMain, out _);
 
+        static int FindItemPlacementSlot(Unit hero, ItemId id, ushort addCharges, bool projected, bool preferMain, bool allowStash, out bool mergeIntoStack)
+        {
+            mergeIntoStack = false;
+            if (hero == null || id == ItemId.None) return -1;
+            bool stackable = ItemCatalog.IsStackable(id) && addCharges > 0;
+            ushort maxStack = stackable ? ItemCatalog.MaxStackCharges(id) : (ushort)0;
+
+            if (preferMain)
+            {
+                if (stackable)
+                {
+                    for (int s = 0; s < ItemCatalog.MainSlotCount; s++)
+                    {
+                        var cur = hero.inventory[s];
+                        if (!cur.IsEmpty && cur.Id == id && cur.Projected == projected && cur.Charges + addCharges <= maxStack)
+                        {
+                            mergeIntoStack = true;
+                            return s;
+                        }
+                    }
+                }
+                int openMain = hero.FindOpenSlot(includeStash: false);
+                if (openMain >= 0) return openMain;
+                if (!allowStash) return -1;
+                if (stackable)
+                {
+                    for (int s = ItemCatalog.MainSlotCount; s < hero.inventory.Length; s++)
+                    {
+                        var cur = hero.inventory[s];
+                        if (!cur.IsEmpty && cur.Id == id && cur.Projected == projected && cur.Charges + addCharges <= maxStack)
+                        {
+                            mergeIntoStack = true;
+                            return s;
+                        }
+                    }
+                }
+                return hero.FindOpenStashSlot();
+            }
+
+            if (stackable)
+            {
+                int stackLimit = allowStash ? hero.inventory.Length : ItemCatalog.MainSlotCount;
+                for (int s = 0; s < stackLimit; s++)
+                {
+                    var cur = hero.inventory[s];
+                    if (!cur.IsEmpty && cur.Id == id && cur.Projected == projected && cur.Charges + addCharges <= maxStack)
+                    {
+                        mergeIntoStack = true;
+                        return s;
+                    }
+                }
+            }
+            if (!allowStash) return hero.FindOpenSlot(includeStash: false);
+            int openStash = hero.FindOpenStashSlot();
+            return openStash >= 0 ? openStash : hero.FindOpenSlot(includeStash: false);
+        }
+
         bool TryAddItem(Unit hero, ItemId id, bool preferMain, out int placedSlot, bool projected = false, bool allowStash = true)
         {
             placedSlot = -1;
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || id == ItemId.None) return false;
             ushort addCharges = ItemCatalog.InitialChargesFor(id, projected);
-            if (ItemCatalog.IsStackable(id))
-            {
-                ushort maxStack = ItemCatalog.MaxStackCharges(id);
-                if (preferMain)
-                {
-                    for (int s = 0; s < ItemCatalog.MainSlotCount; s++)
-                        if (hero.inventory[s].Id == id && hero.inventory[s].Projected == projected && hero.inventory[s].Charges + addCharges <= maxStack)
-                        {
-                            hero.inventory[s].Charges = (ushort)(hero.inventory[s].Charges + addCharges);
-                            placedSlot = s;
-                            return true;
-                        }
-                    int mainOpen = hero.FindOpenSlot(includeStash: false);
-                    if (mainOpen >= 0)
-                    {
-                        hero.inventory[mainOpen] = new ItemSlot
-                        {
-                            Id = id,
-                            Charges = addCharges,
-                            CooldownRemaining = SharedCooldownRemaining(hero, id),
-                            Projected = projected,
-                        };
-                        placedSlot = mainOpen;
-                        return true;
-                    }
-                    if (!allowStash) return false;
-                    for (int s = ItemCatalog.MainSlotCount; s < hero.inventory.Length; s++)
-                        if (hero.inventory[s].Id == id && hero.inventory[s].Projected == projected && hero.inventory[s].Charges + addCharges <= maxStack)
-                        {
-                            hero.inventory[s].Charges = (ushort)(hero.inventory[s].Charges + addCharges);
-                            placedSlot = s;
-                            return true;
-                        }
-                }
-                else
-                {
-                    int stackLimit = allowStash ? hero.inventory.Length : ItemCatalog.MainSlotCount;
-                    for (int s = 0; s < stackLimit; s++)
-                        if (hero.inventory[s].Id == id && hero.inventory[s].Projected == projected && hero.inventory[s].Charges + addCharges <= maxStack)
-                        {
-                            hero.inventory[s].Charges = (ushort)(hero.inventory[s].Charges + addCharges);
-                            placedSlot = s;
-                            return true;
-                        }
-                }
-            }
-            int slot = !allowStash ? hero.FindOpenSlot(includeStash: false)
-                : preferMain ? hero.FindOpenSlot(includeStash: true) : hero.FindOpenStashSlot();
-            if (slot < 0 && allowStash && !preferMain) slot = hero.FindOpenSlot(includeStash: false);
+            int slot = FindItemPlacementSlot(hero, id, addCharges, projected, preferMain, allowStash, out bool merge);
             if (slot < 0) return false;
-            hero.inventory[slot] = new ItemSlot
+            if (merge)
             {
-                Id = id,
-                Charges = addCharges,
-                CooldownRemaining = SharedCooldownRemaining(hero, id),
-                Projected = projected,
-            };
+                hero.inventory[slot].Charges = (ushort)(hero.inventory[slot].Charges + addCharges);
+            }
+            else
+            {
+                hero.inventory[slot] = new ItemSlot
+                {
+                    Id = id,
+                    Charges = addCharges,
+                    CooldownRemaining = SharedCooldownRemaining(hero, id),
+                    Projected = projected,
+                };
+            }
             placedSlot = slot;
             return true;
         }
@@ -1508,40 +1524,8 @@ namespace Fbt.Core
             return wholeStack ? src.Charges : (ushort)Math.Min((int)src.Charges, pack);
         }
 
-        static int FindTransferDestinationSlot(Unit recipient, ItemId id, ushort moveCharges, bool projected, bool allowStash, out bool mergeIntoStack)
-        {
-            mergeIntoStack = false;
-            bool stackable = ItemCatalog.IsStackable(id);
-            ushort maxStack = ItemCatalog.MaxStackCharges(id);
-            if (stackable && moveCharges > 0)
-            {
-                for (int s = 0; s < ItemCatalog.MainSlotCount; s++)
-                {
-                    var dst = recipient.inventory[s];
-                    if (!dst.IsEmpty && dst.Id == id && dst.Projected == projected && dst.Charges + moveCharges <= maxStack)
-                    {
-                        mergeIntoStack = true;
-                        return s;
-                    }
-                }
-            }
-            int openMain = recipient.FindOpenSlot(includeStash: false);
-            if (openMain >= 0) return openMain;
-            if (!allowStash) return -1;
-            if (stackable && moveCharges > 0)
-            {
-                for (int s = ItemCatalog.MainSlotCount; s < recipient.inventory.Length; s++)
-                {
-                    var dst = recipient.inventory[s];
-                    if (!dst.IsEmpty && dst.Id == id && dst.Projected == projected && dst.Charges + moveCharges <= maxStack)
-                    {
-                        mergeIntoStack = true;
-                        return s;
-                    }
-                }
-            }
-            return recipient.FindOpenStashSlot();
-        }
+        static int FindTransferDestinationSlot(Unit recipient, ItemId id, ushort moveCharges, bool projected, bool allowStash, out bool mergeIntoStack) =>
+            FindItemPlacementSlot(recipient, id, moveCharges, projected, preferMain: true, allowStash, out mergeIntoStack);
 
         // ── Holy Grail Shards (holy_grail.lua) ───────────────────────────────
 

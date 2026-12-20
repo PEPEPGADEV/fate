@@ -977,7 +977,7 @@ namespace Fbt.Core
             Register<DustRevealModifier>();
             Register<MetalBatSpiritAuraModifier>();
             Register<MetalBatUndyingModifier>();
-            Register<MetalBatComboHoldModifier>();
+            RegisterRetired("MetalBatComboHoldModifier");
             Register<MetalBatLaunchedModifier>();
             Register<MetalBatCrippledModifier>();
             Register<MetalBatBarrierModifier>();
@@ -986,7 +986,7 @@ namespace Fbt.Core
             Register<BillyQuickTurnModifier>();
             Register<BillySkedaddleBuffModifier>();
             Register<BillyTripleShotSlowModifier>();
-            Register<BillyDimensionalLockModifier>();
+            RegisterRetired("BillyDimensionalLockModifier");
             Register<BillyHighnoonSlowModifier>();
             Register<BillyThundererMarkModifier>();
             Register<BillyThundererSlowModifier>();
@@ -994,8 +994,8 @@ namespace Fbt.Core
             Register<BillyWantedRewardModifier>();
             Register<BillyStashHasteModifier>();
             Register<RicardoVendettaModifier>();
-            Register<RicardoBleedModifier>();
-            Register<RicardoSoundtrackModifier>();
+            RegisterRetired("RicardoBleedModifier");
+            RegisterRetired("RicardoSoundtrackModifier");
             Register<RicardoBarrierModifier>();
             Register<RicardoSlowModifier>();
             Register<RicardoGrabHoldModifier>();
@@ -1006,7 +1006,7 @@ namespace Fbt.Core
             Register<HeiWireTetherModifier>();
             Register<HeiAmbushModifier>();
             Register<HeiFakeDeathModifier>();
-            Register<HeiRStormSlowModifier>();
+            RegisterRetired("HeiRStormSlowModifier");
             Register<HeiWebTrapModifier>();
             Register<HeiBlackoutModifier>();
             Register<HeiShadowExitHasteModifier>();
@@ -1058,7 +1058,7 @@ namespace Fbt.Core
             Register<RohanWrittenRuleModifier>();
             // Retire the five legacy command IDs without renumbering later modifiers.
             for (int i = 0; i < 5; i++)
-                factories.Add(() => throw new InvalidDataException("Obsolete command modifier."));
+                RegisterRetired("RohanCommand");
             Register<RohanPaperMarkModifier>();
             Register<RohanPunchHoldModifier>();
             Register<RohanCursorModifier>();
@@ -1094,6 +1094,9 @@ namespace Fbt.Core
                 return m;
             });
         }
+
+        static void RegisterRetired(string name) =>
+            factories.Add(() => throw new InvalidDataException($"Obsolete modifier: {name}."));
 
         internal static int IdOf(Modifier m)
         {

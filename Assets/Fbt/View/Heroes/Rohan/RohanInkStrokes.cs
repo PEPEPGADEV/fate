@@ -17,7 +17,27 @@ namespace Fbt.View
         static Material material;
         static MaterialPropertyBlock ink;
         static Mesh slash, trail, burst, orbit;
+        static bool reloadHooked;
         enum Brush { Slash, Trail, Burst, Orbit }
+
+        static void HookReload()
+        {
+            if (reloadHooked) return;
+            reloadHooked = true;
+#if UNITY_EDITOR
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += DisposeSharedAssets;
+#endif
+        }
+
+        internal static void DisposeSharedAssets()
+        {
+            ViewRuntimeUtils.DestroySafe(ref slash);
+            ViewRuntimeUtils.DestroySafe(ref trail);
+            ViewRuntimeUtils.DestroySafe(ref burst);
+            ViewRuntimeUtils.DestroySafe(ref orbit);
+            material = null; // Resources asset — never destroy.
+            ink = null;
+        }
 
         Vector3 position;
         Quaternion orientation;
@@ -80,6 +100,7 @@ namespace Fbt.View
                     }
                 }
             }
+            HookReload();
             var mesh = new Mesh { name = name, hideFlags = HideFlags.HideAndDontSave };
             mesh.vertices = vertices;
             mesh.colors = colors;

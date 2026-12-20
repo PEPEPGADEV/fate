@@ -671,13 +671,67 @@ namespace Fbt.View
             }
         }
 
-        sealed class RendSpacePass : ScriptableRenderPass
+        sealed class ColorCopyPassData
         {
-            sealed class CopyData
+            public TextureHandle Source;
+        }
+
+        static bool RecordColorSwapOrCopy(
+            RenderGraph renderGraph,
+            UniversalResourceData resources,
+            UniversalCameraData cameraData,
+            string outTextureName,
+            string copyTextureName,
+            string copyPassName,
+            out TextureHandle compositeSrc,
+            out TextureHandle compositeDst)
+        {
+            if (!resources.isActiveTargetBackBuffer
+                && cameraData.resolveFinalTarget
+                && cameraData.renderType == CameraRenderType.Base
+                && resources.cameraColor.IsValid())
             {
-                public TextureHandle Source;
+                var srcDesc = renderGraph.GetTextureDesc(resources.cameraColor);
+                if (srcDesc.msaaSamples == MSAASamples.None && !srcDesc.bindTextureMS)
+                {
+                    srcDesc.name = outTextureName;
+                    srcDesc.depthBufferBits = DepthBits.None;
+                    srcDesc.clearBuffer = false;
+                    srcDesc.filterMode = FilterMode.Bilinear;
+                    compositeSrc = resources.cameraColor;
+                    compositeDst = renderGraph.CreateTexture(srcDesc);
+                    return true;
+                }
             }
 
+            var copyDesc = renderGraph.GetTextureDesc(resources.activeColorTexture);
+            copyDesc.name = copyTextureName;
+            copyDesc.depthBufferBits = DepthBits.None;
+            copyDesc.msaaSamples = MSAASamples.None;
+            copyDesc.bindTextureMS = false;
+            copyDesc.clearBuffer = false;
+            copyDesc.filterMode = FilterMode.Bilinear;
+            var copyTex = renderGraph.CreateTexture(copyDesc);
+
+            using (var builder = renderGraph.AddRasterRenderPass<ColorCopyPassData>(copyPassName, out var data))
+            {
+                data.Source = resources.activeColorTexture;
+                builder.UseTexture(data.Source, AccessFlags.Read);
+                builder.SetRenderAttachment(copyTex, 0, AccessFlags.Write);
+                builder.AllowPassCulling(false);
+                builder.SetRenderFunc(static (ColorCopyPassData d, RasterGraphContext ctx) =>
+                {
+                    Blitter.BlitTexture(ctx.cmd, d.Source, FullBlitScaleBias, 0, false);
+                });
+            }
+
+            compositeSrc = copyTex;
+            compositeDst = resources.activeColorTexture;
+            return false;
+        }
+
+        sealed class RendSpacePass : ScriptableRenderPass
+        {
             sealed class CompositeData
             {
                 public TextureHandle Source;
@@ -696,49 +750,13 @@ namespace Fbt.View
                 if (!resources.activeColorTexture.IsValid()) return;
 
                 var cameraData = frameData.Get<UniversalCameraData>();
-                var desc = cameraData.cameraTargetDescriptor;
-                desc.depthBufferBits = 0;
-                desc.msaaSamples = 1;
-                desc.bindMS = false;
-                float aspect = desc.height > 0 ? (float)desc.width / desc.height : 16f / 9f;
+                var colorDesc = renderGraph.GetTextureDesc(resources.activeColorTexture);
+                float aspect = colorDesc.height > 0 ? (float)colorDesc.width / colorDesc.height : 16f / 9f;
 
-                TextureHandle compositeSrc = default;
-                TextureHandle compositeDst = default;
-                bool swappedColor = false;
-                if (!resources.isActiveTargetBackBuffer
-                    && cameraData.resolveFinalTarget
-                    && cameraData.renderType == CameraRenderType.Base
-                    && resources.cameraColor.IsValid())
-                {
-                    var srcDesc = renderGraph.GetTextureDesc(resources.cameraColor);
-                    if (srcDesc.msaaSamples == MSAASamples.None && !srcDesc.bindTextureMS)
-                    {
-                        srcDesc.name = "_FbtRendSpaceOut";
-                        srcDesc.clearBuffer = false;
-                        srcDesc.filterMode = FilterMode.Bilinear;
-                        compositeSrc = resources.cameraColor;
-                        compositeDst = renderGraph.CreateTexture(srcDesc);
-                        swappedColor = true;
-                    }
-                }
-
-                if (!swappedColor)
-                {
-                    var copyTex = UniversalRenderer.CreateRenderGraphTexture(renderGraph, desc, "_FbtRendSpaceCopy", false, FilterMode.Bilinear);
-                    using (var builder = renderGraph.AddRasterRenderPass<CopyData>("Fbt RendSpace Copy", out var data))
-                    {
-                        data.Source = resources.activeColorTexture;
-                        builder.UseTexture(data.Source, AccessFlags.Read);
-                        builder.SetRenderAttachment(copyTex, 0, AccessFlags.Write);
-                        builder.AllowPassCulling(false);
-                        builder.SetRenderFunc((CopyData d, RasterGraphContext ctx) =>
-                        {
-                            Blitter.BlitTexture(ctx.cmd, d.Source, FullBlitScaleBias, 0, false);
-                        });
-                    }
-                    compositeSrc = copyTex;
-                    compositeDst = resources.activeColorTexture;
-                }
+                bool swappedColor = RecordColorSwapOrCopy(
+                    renderGraph, resources, cameraData,
+                    "_FbtRendSpaceOut", "_FbtRendSpaceCopy", "Fbt RendSpace Copy",
+                    out var compositeSrc, out var compositeDst);
 
                 using (var builder = renderGraph.AddRasterRenderPass<CompositeData>("Fbt RendSpace Composite", out var data))
                 {
@@ -751,7 +769,7 @@ namespace Fbt.View
                     builder.SetRenderAttachment(compositeDst, 0, AccessFlags.Write);
                     builder.AllowGlobalStateModification(true);
                     builder.AllowPassCulling(false);
-                    builder.SetRenderFunc((CompositeData d, RasterGraphContext ctx) =>
+                    builder.SetRenderFunc(static (CompositeData d, RasterGraphContext ctx) =>
                     {
                         ctx.cmd.SetGlobalVector(IdRendSpaceLine, d.Line);
                         ctx.cmd.SetGlobalVector(IdRendSpaceParams, d.Params);

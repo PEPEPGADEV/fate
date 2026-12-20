@@ -830,13 +830,10 @@ namespace Fbt.Core
 
         void EmitCue(Simulation sim, Unit caster, int cue, Vector2 pos, int victimId, int subIndex = 0)
         {
-            if (sim == null || caster == null) return;
-            int idx = caster.abilities.IndexOf(this);
-            if (idx < 0) return;
             int packed = ((Math.Clamp(subIndex, 0, 15) & 0xF) << 17)
                 | ((cue & 0x1F) << 12)
                 | (Math.Max(0, victimId) & 0xFFF);
-            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: pos, secondaryId: packed);
+            base.EmitCue(sim, caster, packed, position: pos);
         }
 
         public static void UnpackCue(int secondaryId, out int cue, out int victimId)

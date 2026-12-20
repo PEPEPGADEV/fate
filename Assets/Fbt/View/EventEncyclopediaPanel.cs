@@ -10,7 +10,7 @@ namespace Fbt.View
     /// Top-left HUD button and illustrated modal window ("ЭНЦИКЛОПЕДИЯ ИВЕНТОВ") browsing all
     /// special match round events from <see cref="EventEncyclopediaCatalog"/>.
     /// </summary>
-    public sealed class EventEncyclopediaPanel
+    public sealed class EventEncyclopediaPanel : IHudModal
     {
         readonly Action onBeforeOpen;
         readonly Button topLeftBtn;
@@ -309,7 +309,7 @@ namespace Fbt.View
 
             modal.Add(bodyRow);
             backdrop.Add(modal);
-            MountOverlay(root, backdrop);
+            HudChrome.MountInHudRoot(root, backdrop);
 
             if (entries.Length > 0)
                 SelectEvent(entries[0].Id);
@@ -348,18 +348,6 @@ namespace Fbt.View
                 if (idx >= 0) { hudRoot.Insert(idx, button); return; }
             }
             root.Add(button);
-        }
-
-        static void MountOverlay(VisualElement root, VisualElement overlay)
-        {
-            var hudRoot = root.Q("hud-root");
-            var settingsOverlay = hudRoot?.Q("settings-overlay");
-            if (hudRoot != null && settingsOverlay != null)
-            {
-                int idx = hudRoot.IndexOf(settingsOverlay);
-                if (idx >= 0) { hudRoot.Insert(idx, overlay); return; }
-            }
-            root.Add(overlay);
         }
 
         public void Open(RoundEventId eventId = RoundEventId.None)

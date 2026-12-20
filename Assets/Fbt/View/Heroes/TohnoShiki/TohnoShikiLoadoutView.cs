@@ -109,6 +109,10 @@ namespace Fbt.View
             public Transform Anchor;
             public VfxPlayer.Effect KnifeFx;
             public Vector3 LastPos;
+            public Vector3 OriginWorld;
+            public float StartExtraHeight;
+            public bool IsNanayaW;
+            public float TotalDistanceMeters;
         }
 
         readonly Dictionary<int, KnifeVisual> activeKnives = new Dictionary<int, KnifeVisual>(2);
@@ -137,7 +141,6 @@ namespace Fbt.View
         bool wasDashActive;
         int lastDashAbilityIndex = -1;
         bool wasNanayaQPassThrough;
-        bool wasNanayaWPassDash;
         bool hasOwnUnit;
         System.Numerics.Vector2 lastOwnUnitPos;
         float mysticEyesBlend;
@@ -208,7 +211,6 @@ namespace Fbt.View
                 wasDashActive = false;
                 lastDashAbilityIndex = -1;
                 wasNanayaQPassThrough = false;
-                wasNanayaWPassDash = false;
                 hasOwnUnit = false;
                 forceGlassesOffThisFrame = false;
                 forceGlassesOnThisFrame = false;
@@ -233,7 +235,6 @@ namespace Fbt.View
             wasDashActive = false;
             lastDashAbilityIndex = -1;
             wasNanayaQPassThrough = false;
-            wasNanayaWPassDash = false;
             hasOwnUnit = false;
             forceGlassesOffThisFrame = false;
             forceGlassesOnThisFrame = false;
@@ -493,7 +494,6 @@ namespace Fbt.View
                 wasDashActive = false;
                 lastDashAbilityIndex = -1;
                 wasNanayaQPassThrough = false;
-                wasNanayaWPassDash = false;
                 forceGlassesOffThisFrame = false;
                 forceGlassesOnThisFrame = false;
                 if (ownHeroUnit) ClearMysticEyesIfOwned();
@@ -603,32 +603,6 @@ namespace Fbt.View
                     e.ActionRemaining = 0f;
                     e.PlayOutRate = -1f;
                 }
-                else if (endedAb is NanayaW && wasNanayaWPassDash && !hidden && !unit.IsStunned)
-                {
-                    // Exact jo_fbt QY_W2_Duang5 (L127660-L127687): slow attack_1 to 1.00x + magenta crescent slash (e01H, scale 2.65, 1.75x, 0.30 s)!
-                    var finFwd = FacingRot(unit);
-                    var finBase = e.Transform != null ? e.Transform.position : WorldScale.ToWorld(unit.Position);
-                    SpawnCleanSlashArc(owner, unit, finBase, finFwd, 2.65f, NanayaSlashTint, rate: 1.75f, fwdOffset: 0.52f, upOffset: 0.81f);
-                    if (e.Animation != null && e.Clip == "attack_1" && e.Animation["attack_1"] is AnimationState finSt)
-                        finSt.speed = 1.00f * unit.TimeScale;
-                    e.ActionBaseRate = 1.00f;
-                    e.ActionRemaining = 0.12f;
-                    e.PlayOutRate = 1.00f;
-                }
-                else if (endedAb is NanayaW && !wasNanayaWPassDash && !hidden && !unit.IsStunned)
-                {
-                    // Exact jo_fbt QY_W_Duang (L127222): subtle landing dust burst bbb.mdx on backflip touchdown + smooth somersault landing.
-                    var landPos = e.Transform != null ? e.Transform.position : WorldScale.ToWorld(unit.Position);
-                    var landBurst = owner.SpawnTimed(MdxBurst, unit, -1, null, 0.30f, landPos + Vector3.up * 0.08f, Quaternion.identity, destroyImmediate: true);
-                    if (landBurst != null)
-                    {
-                        landBurst.SetUniformScale(0.55f);
-                        landBurst.BindClock(unit.Id, 2.60f);
-                        landBurst.TimeScale = 2.60f;
-                    }
-                    e.ActionRemaining = 0.04f;
-                    e.PlayOutRate = 1.60f;
-                }
                 else if ((endedAb is TohnoShikiQ || endedAb is NanayaQ || endedAb is NanayaW || endedAb is NanayaE || endedAb is NanayaQ2)
                     && float.IsPositiveInfinity(e.ActionRemaining))
                 {
@@ -640,8 +614,6 @@ namespace Fbt.View
             lastDashAbilityIndex = dashIdx;
             wasNanayaQPassThrough = dashNow && (uint)dashIdx < (uint)unit.Abilities.Count
                 && unit.Abilities[dashIdx] is NanayaQ nqTrack && nqTrack.PassThroughActive;
-            wasNanayaWPassDash = dashNow && (uint)dashIdx < (uint)unit.Abilities.Count
-                && unit.Abilities[dashIdx] is NanayaW nwTrack && nwTrack.Phase == NanayaWPhase.PassDash;
 
             var form = DetectModelForm(e.Animation);
             bool isSajuUnit = TohnoShikiD.IsSatsujinki(unit);
@@ -687,15 +659,16 @@ namespace Fbt.View
                         if (form == ModelForm.Satsujinki)
                             EnsureLoopingOrHeldClip(e, unit, "spell_five", 0.04f, 2.15f);
                         else if (form == ModelForm.PureNanaya)
-                            EnsureLoopingOrHeldClip(e, unit, "spell_channel_two", 0.04f, 1.45f);
+                            // Exact jo_fbt QY_W L127102: qiye1 [11] spell_slam_two (0.667s, touchdown @ 0.53s -> 1.42x fits 0.371s backflip).
+                            EnsureLoopingOrHeldClip(e, unit, "spell_slam_two", 0.00f, 1.42f);
                         else
                             EnsureLoopingOrHeldClip(e, unit, "spell_channel_two", 0.10f, 2.25f);
                         e.ActionRemaining = 0f;
                         if (!hidden && ghostTimer <= 0f)
                         {
-                            // Exact jo_fbt QY_W Ghost_Pak (L127136): dense crisp white afterimage trail during backflip.
-                            ghostTimer = 0.035f;
-                            SpawnCurrentPoseGhost(owner, e, unit, entryIndex, NanayaGhostTint, NanayaGhostGlow, 0.42f, 0.22f);
+                            // Exact jo_fbt QY_W Ghost_Pak (L127136): dense white afterimage trail (0.02s cadence, alpha 0.39, 0.20s hold, 0.16s fade).
+                            ghostTimer = 0.02f;
+                            SpawnCurrentPoseGhost(owner, e, unit, entryIndex, NanayaGhostTint, NanayaGhostGlow, 0.39f, 0.16f, freezeDuration: 0.02f, fadeDelay: 0.20f);
                         }
                     }
                     else if (nw.Phase == NanayaWPhase.PassDash)
@@ -1335,35 +1308,59 @@ namespace Fbt.View
                 return;
             }
 
-            // --- Nanaya W (exact jo_fbt QY_W + QY_W2_Duang + QY_W2_Duang4 + QY_W2_Duang5:
-            //     backflip spell_channel_two + dense white ghosts -> qi1 + shiki knive -> clean blood spray + departure ghost
-            //     -> attack_alternate windup ("замах") -> attack pass dash + white-qiquan + chongfeng2 + CF2
-            //     -> hero_skeletonking_n2s_e_sta12r on hit -> magenta e_basicstrike_blue finishing slash!) ---
-            if (ab is NanayaW)
+            // --- Nanaya W (exact jo_fbt QY_W + QY_W_Duang + QY_W2_Duang + QY_W2_Duang2/4/5:
+            //     backflip [11] spell_slam_two + dense 0.02s white ghosts -> qi1 (1.00) + descending shiki knive (2.00, sticks 1s on miss)
+            //     -> PA blood + [17] spell_throw_two departure clone -> [2] attack_1 @ 1.75x windup & pass dash
+            //     + white-qiquan (1.10) + chongfeng2 (2.00, Z=0) + CF2 (0.97, Z=0) -> hero_skeletonking_n2s_e_sta12r -> magenta e_basicstrike_blue!) ---
+            if (ab is NanayaW nwCue)
             {
                 switch (ev.SecondaryId)
                 {
                     case NanayaW.CueBackflip:
-                        ghostTimer = 0.035f;
+                        ghostTimer = 0.02f;
                         if (!hidden)
                         {
-                            string bfClip = form == ModelForm.Satsujinki ? "spell_five" : "spell_channel_two";
-                            float bfStart = form == ModelForm.Satsujinki ? 0.04f : (form == ModelForm.PureNanaya ? 0.04f : 0.10f);
-                            float bfRate = form == ModelForm.Satsujinki ? 2.15f : (form == ModelForm.PureNanaya ? 1.45f : 2.25f);
-                            PlayClipAt(e, unit, bfClip, bfStart, bfRate, 0f, -1f, 0.06f);
+                            string bfClip = form == ModelForm.Satsujinki ? "spell_five"
+                                : (form == ModelForm.PureNanaya ? "spell_slam_two" : "spell_channel_two");
+                            float bfStart = form == ModelForm.Satsujinki ? 0.04f : (form == ModelForm.PureNanaya ? 0.00f : 0.10f);
+                            float bfRate = form == ModelForm.Satsujinki ? 2.15f : (form == ModelForm.PureNanaya ? 1.42f : 2.25f);
+                            PlayClipAt(e, unit, bfClip, bfStart, bfRate, 0f, -1f, 0.04f);
                             // Exact jo_fbt QY_W (L127105-L127120): QY_YX_W / QY_YX_GW voice + LTL-SC dash swoosh.
                             UnitViews.PlaySound(e, SfxDash, 0.78f);
                             UnitViews.PlaySound(e, ((wVoiceToggle++ & 1) == 0) ? SfxNanayaWBackVoice1 : SfxNanayaWBackVoice2, 0.88f);
-                            SpawnGhost(owner, e, unit, bfClip, bfStart + 0.06f, NanayaGhostTint, NanayaGhostGlow, 0.44f, 0.22f);
+                            SpawnGhost(owner, e, unit, bfClip, bfStart + 0.02f, NanayaGhostTint, NanayaGhostGlow, 0.39f, 0.16f, freezeDuration: 0.02f, fadeDelay: 0.20f);
+                        }
+                        break;
+
+                    case NanayaW.CueBackflipLand:
+                        if (!hidden && !unit.IsStunned)
+                        {
+                            // Exact jo_fbt QY_W_Duang (L127216-L127223): bbb.mdx at caster (Z=0, yaw+180°, scale 1.10, 1.00x, 0.30s).
+                            var landPos = WorldScale.ToWorld(ev.Position != default ? ev.Position : unit.Position);
+                            var landBurst = owner.SpawnTimed(MdxBurst, unit, -1, null, 0.34f,
+                                landPos, fwd * Quaternion.Euler(0f, 180f, 0f), destroyImmediate: true);
+                            landBurst?.SetUniformScale(1.10f);
+                            if (form == ModelForm.PureNanaya && e.Clip == "spell_slam_two")
+                            {
+                                e.ActionRemaining = 0.14f;
+                                e.PlayOutRate = 1.00f;
+                            }
+                            else
+                            {
+                                e.ActionRemaining = 0.04f;
+                                e.PlayOutRate = 1.60f;
+                            }
                         }
                         break;
 
                     case NanayaW.CueThrowKnife:
                         if (!hidden)
                         {
-                            var throwPos = casterWorld + Vector3.up * KnifeHeightMeters + fwd * Vector3.forward * 0.45f;
-                            var qi = owner.SpawnTimed(MdxAirQi, unit, -1, null, 0.30f, throwPos, fwd * Quaternion.Euler(-60f, 0f, 0f), destroyImmediate: true);
-                            qi?.SetUniformScale(0.42f);
+                            // Exact jo_fbt QY_WFunc019T (L127002-L127009): qi1.mdx at caster + 100u (+0.65m) fwd,
+                            // FlyHeight = casterH + 150u (+0.975m), dummy2 pitch 60° UP (-60° Unity), scale 1.00.
+                            var throwPos = casterWorld + Vector3.up * 0.975f + fwd * Vector3.forward * 0.65f;
+                            var qi = owner.SpawnTimed(MdxAirQi, unit, -1, null, 0.34f, throwPos, fwd * Quaternion.Euler(-60f, 0f, 0f), destroyImmediate: false);
+                            qi?.SetUniformScale(1.00f);
                             owner.PlayPositionalSound(SfxKnifeThrow, throwPos, unit.TimeScale, unit.Id, 0.82f);
                         }
                         break;
@@ -1378,35 +1375,44 @@ namespace Fbt.View
                             var pa2 = owner.SpawnTimed(MdxPaBlood2, unit, -1, null, 0.55f, hitPos, fwd, destroyImmediate: true);
                             pa2?.SetUniformScale(1.20f);
                         }
-                        if (own) FollowCamera.Shake(1.10f, 0.08f);
                         break;
 
                     case NanayaW.CueKnifeMiss:
                         if (!hidden)
                         {
-                            // Exact jo_fbt QY_W2_Duang2 (L127557): short 0.30 s ground shockwave ONLY when the knife misses / expires.
-                            var missRing = owner.SpawnTimed(MdxBurst, unit, -1, null, 0.32f, cueWorld + Vector3.up * 0.08f, Quaternion.identity, destroyImmediate: true);
-                            if (missRing != null)
-                            {
-                                missRing.SetUniformScale(0.55f);
-                                missRing.BindClock(unit.Id, 2.80f);
-                                missRing.TimeScale = 2.80f;
-                            }
+                            // Exact jo_fbt QY_W2_Duang2 (L127539-L127558): bbb.mdx at knife pos (Z=0, scale 0.84, 1.00x, 0.30s)
+                            // + shiki knive.mdx sticks into the ground at Z=0 for 1.00s (scale 2.00, 10° downward tilt).
+                            var knifeDir2 = nwCue.KnifeDir.LengthSquared() > 1e-4f ? nwCue.KnifeDir : nwCue.AimDir;
+                            var knifeFwd3 = knifeDir2.LengthSquared() > 1e-4f
+                                ? new Vector3(knifeDir2.X, 0f, knifeDir2.Y).normalized
+                                : fwd * Vector3.forward;
+                            var knifeRot = Quaternion.LookRotation(knifeFwd3, Vector3.up);
+
+                            var missRing = owner.SpawnTimed(MdxBurst, unit, -1, null, 0.34f,
+                                cueWorld, knifeRot * Quaternion.Euler(0f, 180f, 0f), destroyImmediate: true);
+                            missRing?.SetUniformScale(0.84f);
+
+                            var stuckKnife = owner.SpawnTimed(MdxShikiKnife, unit, -1, null, 1.00f,
+                                cueWorld + Vector3.up * 0.08f, knifeRot * Quaternion.Euler(10f, 0f, 0f), destroyImmediate: true);
+                            stuckKnife?.SetUniformScale(2.00f);
                         }
                         break;
 
                     case NanayaW.CueTeleport:
                         if (!hidden)
                         {
-                            // Authentic jo_fbt QY_W2_Duang (L127444-L127493): fading white afterimage left at the pre-teleport origin
-                            // in Nanaya's live pose, then instant cut into [2] attack_1 @ 1.75x behind the victim's back.
+                            // Exact jo_fbt QY_W2_Duang (L127470-L127493): departure afterimage at pre-teleport XY in
+                            // qiye1 [17] spell_throw_two @ 0.20s (alpha 130/255 = 0.51, hold 0.10s, fade 0.52s),
+                            // then instant cut into [2] attack_1 @ 1.75x behind the victim's back.
                             if (e.ModelPrefab != null && ev.Position != default)
                             {
                                 var toArrival = casterWorld - cueWorld;
                                 toArrival.y = 0f;
                                 var departRot = toArrival.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(toArrival, Vector3.up) : fwd;
-                                string departClip = !string.IsNullOrEmpty(e.Clip) ? e.Clip : "stand";
-                                float departTime = (e.Animation != null && e.Animation[departClip] is AnimationState dst) ? dst.time : 0f;
+                                bool hasThrowTwo = form == ModelForm.PureNanaya && e.Animation != null && e.Animation["spell_throw_two"] != null;
+                                string departClip = hasThrowTwo ? "spell_throw_two" : (!string.IsNullOrEmpty(e.Clip) ? e.Clip : "stand");
+                                float departTime = hasThrowTwo ? 0.20f
+                                    : ((e.Animation != null && e.Animation[departClip] is AnimationState dst) ? dst.time : 0f);
                                 owner.SpawnIkkiAfterimage(
                                     e.ModelPrefab,
                                     cueWorld,
@@ -1417,9 +1423,9 @@ namespace Fbt.View
                                     timeScale: unit.TimeScale,
                                     animRate: 0f,
                                     freezeDuration: 0.10f,
-                                    startAlpha: 0.52f,
+                                    startAlpha: 0.51f,
                                     fadeDelay: 0.10f,
-                                    fadeDuration: 0.42f,
+                                    fadeDuration: 0.52f,
                                     tint: NanayaGhostTint,
                                     glow: NanayaGhostGlow,
                                     hideWithOwner: false);
@@ -1432,24 +1438,48 @@ namespace Fbt.View
                         if (!hidden)
                         {
                             // Exact jo_fbt QY_W2_DuangFunc030T (L127283-L127358): keep [2] attack_1 @ 1.75x flowing unbroken from
-                            // StalkPause straight through the pass-through lunge + vertical air ring + sonic & dash cones + LTL-SC + QY_YX_W2!
+                            // StalkPause + white-qiquan (+0.65m, -90°, 1.10) + chongfeng2 (-0.975m, Z=0, 2.00) + CF2 (-0.975m, Z=0, 0.97).
                             ContinueOrPlayClip(e, unit, "attack_1", 0.36f, 1.75f, 0f, -1f, 0.00f);
-                            SpawnNanayaDashLaunch(owner, unit, casterWorld, fwd, withSonicCone: true, withDashCone: true, scale: 1.25f);
+                            var fwdVec = fwd * Vector3.forward;
+                            var ring = owner.SpawnTimed(MdxAirRing, unit, -1, null, 0.36f,
+                                casterWorld + Vector3.up * 0.65f, fwd * Quaternion.Euler(-90f, 0f, 0f), destroyImmediate: false);
+                            ring?.SetUniformScale(1.10f);
+
+                            var backPos = casterWorld - fwdVec * 0.975f;
+                            var cone = owner.SpawnTimed(MdxSonicCone, unit, -1, null, 0.34f, backPos, fwd, destroyImmediate: false);
+                            cone?.SetUniformScale(2.00f);
+
+                            var cf2 = owner.SpawnTimed(MdxDashCone, unit, -1, null, 0.34f, backPos, fwd, destroyImmediate: false);
+                            cf2?.SetUniformScale(0.97f);
+
                             UnitViews.PlaySound(e, SfxDash, 0.65f);
                             UnitViews.PlaySound(e, SfxNanayaWPassVoice, 0.90f);
                         }
-                        if (own) FollowCamera.Shake(1.65f, 0.11f);
                         break;
 
                     case NanayaW.CuePassHit:
                         if (!hidden)
                         {
                             var hitPos = cueWorld + Vector3.up * 0.95f;
-                            var flash = owner.SpawnTimed(MdxPassHitFlash, unit, -1, null, 0.48f, hitPos, fwd, destroyImmediate: true);
-                            flash?.SetUniformScale(0.95f);
+                            var flash = owner.SpawnTimed(MdxPassHitFlash, unit, -1, null, 0.48f, hitPos, fwd, destroyImmediate: false);
+                            flash?.SetUniformScale(1.00f);
                             owner.PlayPositionalSound(SfxSlashCut, hitPos, unit.TimeScale, unit.Id, 0.82f);
                         }
-                        if (own) FollowCamera.Shake(2.2f, 0.14f);
+                        break;
+
+                    case NanayaW.CuePassEnd:
+                        if (!hidden && !unit.IsStunned)
+                        {
+                            // Exact jo_fbt QY_W2_Duang5 (L127660-L127687): slow attack_1 to 1.00x + magenta crescent slash
+                            // (e01H, +0.52m fwd, +0.81m up, scale 2.65, 1.75x, 0.30 s) — ONLY on clean pass completion!
+                            var finBase = WorldScale.ToWorld(ev.Position != default ? ev.Position : unit.Position);
+                            SpawnCleanSlashArc(owner, unit, finBase, fwd, 2.65f, NanayaSlashTint, rate: 1.75f, fwdOffset: 0.52f, upOffset: 0.81f);
+                            if (e.Animation != null && e.Clip == "attack_1" && e.Animation["attack_1"] is AnimationState finSt)
+                                finSt.speed = 1.00f * unit.TimeScale;
+                            e.ActionBaseRate = 1.00f;
+                            e.ActionRemaining = 0.12f;
+                            e.PlayOutRate = 1.00f;
+                        }
                         break;
                 }
                 return;
@@ -1896,7 +1926,9 @@ namespace Fbt.View
             Color tint,
             Color glow,
             float alpha,
-            float fadeDuration)
+            float fadeDuration,
+            float freezeDuration = 0.04f,
+            float fadeDelay = 0.04f)
         {
             if (e.ModelPrefab == null || e.Transform == null) return;
             string clip = !string.IsNullOrEmpty(e.Clip) ? e.Clip : "stand";
@@ -1912,9 +1944,9 @@ namespace Fbt.View
                 ownerEntryIndex: entryIndex,
                 timeScale: unit.TimeScale,
                 animRate: 0f,
-                freezeDuration: 0.04f,
+                freezeDuration: freezeDuration,
                 startAlpha: alpha,
-                fadeDelay: 0.04f,
+                fadeDelay: fadeDelay,
                 fadeDuration: fadeDuration,
                 tint: tint,
                 glow: glow,
@@ -1930,7 +1962,9 @@ namespace Fbt.View
             Color tint,
             Color glow,
             float alpha,
-            float fadeDuration)
+            float fadeDuration,
+            float freezeDuration = 0.04f,
+            float fadeDelay = 0.04f)
         {
             if (e.ModelPrefab == null || e.Transform == null) return;
             owner.SpawnIkkiAfterimage(
@@ -1942,9 +1976,9 @@ namespace Fbt.View
                 ownerEntryIndex: -1,
                 timeScale: unit.TimeScale,
                 animRate: 0f,
-                freezeDuration: 0.04f,
+                freezeDuration: freezeDuration,
                 startAlpha: alpha,
-                fadeDelay: 0.04f,
+                fadeDelay: fadeDelay,
                 fadeDuration: fadeDuration,
                 tint: tint,
                 glow: glow,
@@ -2018,7 +2052,7 @@ namespace Fbt.View
             PlayClipAt(e, unit, clip, fallbackStartTime, rate, holdSeconds, playOutRate, fadeIn);
         }
 
-        static void PlayClipAt(
+        internal static void PlayClipAt(
             UnitViews.Entry e,
             Unit unit,
             string preferredClip,
@@ -2027,7 +2061,8 @@ namespace Fbt.View
             float holdSeconds,
             float playOutRate,
             float fadeIn,
-            string fallbackClip = null)
+            string fallbackClip = null,
+            WrapMode wrap = WrapMode.Default)
         {
             if (e.Animation == null) return;
             string clip = e.Animation[preferredClip] != null ? preferredClip
@@ -2042,6 +2077,8 @@ namespace Fbt.View
                 e.Animation.Play(clip, PlayMode.StopAll);
                 if (e.Animation[clip] is AnimationState state)
                 {
+                    if (wrap != WrapMode.Default)
+                        state.wrapMode = wrap;
                     state.speed = rate * unit.TimeScale;
                     state.time = (startTime > 0f && clip == preferredClip && state.length > startTime) ? startTime : 0f;
                     e.Bodygroups?.ApplyAt(state.clip, state.time);
@@ -2056,10 +2093,15 @@ namespace Fbt.View
 
             if (UnitViews.PlayFromStart(e, clip, rate * unit.TimeScale, unit.TimeScale, fadeIn))
             {
-                if (startTime > 0f && clip == preferredClip && e.Animation[clip] is AnimationState state && state.length > startTime)
+                if (e.Animation[clip] is AnimationState state)
                 {
-                    state.time = startTime;
-                    e.Bodygroups?.ApplyAt(state.clip, state.time);
+                    if (wrap != WrapMode.Default)
+                        state.wrapMode = wrap;
+                    if (startTime > 0f && clip == preferredClip && state.length > startTime)
+                    {
+                        state.time = startTime;
+                        e.Bodygroups?.ApplyAt(state.clip, state.time);
+                    }
                 }
                 e.ActionBaseRate = rate;
                 e.ActionRemaining = holdSeconds;
@@ -2102,32 +2144,74 @@ namespace Fbt.View
                         visible = fogVis;
 
                     var pos = WorldScale.ToWorld(p.Position);
-                    pos.y += KnifeHeightMeters;
                     var fwd = new Vector3(p.Direction.X, 0f, p.Direction.Y);
                     var rot = fwd.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(fwd, Vector3.up) : Quaternion.identity;
 
                     if (!activeKnives.TryGetValue(p.Id, out var kv) || kv.Anchor == null)
                     {
+                        bool isWKnife = p.AbilityIndex == nanayaWIndex;
+                        float startExtraH = p.AbilityIndex == nanayaRIndex
+                            ? Mathf.Max(0f, drawnWorld.UnitHeight(unit) * WorldScale.MetersPerUnit)
+                            : 0f;
+                        // Exact jo_fbt QY_WFunc019T (L127016-L127040): NanayaW knife spawns at +300u (+1.95m), scale 2.00,
+                        // pitched 10° downward and descending linearly to Z=0 over its travel range.
+                        float baseY = isWKnife ? 1.95f : (KnifeHeightMeters + startExtraH);
+                        var spawnPos = pos + Vector3.up * baseY;
+                        var spawnRot = isWKnife ? rot * Quaternion.Euler(10f, 0f, 0f) : rot;
                         var anchor = new GameObject("NanayaKnifeAnchor").transform;
-                        anchor.SetPositionAndRotation(pos, rot);
+                        anchor.SetPositionAndRotation(spawnPos, spawnRot);
                         VfxPlayer.Effect knifeFx = null;
                         if (visible)
                         {
-                            knifeFx = VfxPlayer.Play(MdxShikiKnife, pos, rot);
+                            knifeFx = VfxPlayer.Play(MdxShikiKnife, spawnPos, spawnRot);
                             if (knifeFx != null)
                             {
                                 knifeFx.BindClock(unit.Id);
                                 knifeFx.Attachment = anchor;
-                                knifeFx.SetUniformScale(2.15f);
+                                knifeFx.SetUniformScale(isWKnife ? 2.00f : 2.15f);
                             }
                         }
-                        kv = new KnifeVisual { Anchor = anchor, KnifeFx = knifeFx, LastPos = pos };
+                        kv = new KnifeVisual
+                        {
+                            Anchor = anchor,
+                            KnifeFx = knifeFx,
+                            LastPos = spawnPos,
+                            OriginWorld = pos,
+                            StartExtraHeight = startExtraH,
+                            IsNanayaW = isWKnife,
+                            TotalDistanceMeters = Mathf.Max(1.0f, p.Distance * WorldScale.MetersPerUnit),
+                        };
                         activeKnives[p.Id] = kv;
+                    }
+
+                    var finalRot = rot;
+                    if (kv.IsNanayaW)
+                    {
+                        float flown = Vector2.Distance(new Vector2(pos.x, pos.z), new Vector2(kv.OriginWorld.x, kv.OriginWorld.z));
+                        float descU = Mathf.Clamp01(flown / Mathf.Max(1.0f, kv.TotalDistanceMeters));
+                        pos.y += Mathf.Lerp(1.95f, 0.08f, descU);
+                        finalRot = rot * Quaternion.Euler(10f, 0f, 0f);
+                    }
+                    else
+                    {
+                        float extraH = 0f;
+                        if (kv.StartExtraHeight > 0.05f)
+                        {
+                            float flown = Vector2.Distance(new Vector2(pos.x, pos.z), new Vector2(kv.OriginWorld.x, kv.OriginWorld.z));
+                            float descU = Mathf.Clamp01(flown / 3.8f);
+                            extraH = kv.StartExtraHeight * (1f - descU);
+                            if (descU < 0.99f)
+                            {
+                                float pitchDown = Mathf.Clamp(Mathf.Atan2(kv.StartExtraHeight, 3.8f) * Mathf.Rad2Deg * (1f - descU * 0.5f), 0f, 38f);
+                                finalRot = rot * Quaternion.Euler(pitchDown, 0f, 0f);
+                            }
+                        }
+                        pos.y += KnifeHeightMeters + extraH;
                     }
 
                     if (visible)
                     {
-                        kv.Anchor.SetPositionAndRotation(pos, rot);
+                        kv.Anchor.SetPositionAndRotation(pos, finalRot);
                         kv.LastPos = pos;
                         if (kv.KnifeFx != null) kv.KnifeFx.Hidden = false;
                         activeKnives[p.Id] = kv;

@@ -188,13 +188,6 @@ namespace Fbt.Core
         public bool HasUnlimitedCharges(Simulation sim, Unit caster) =>
             (sim != null && sim.Wtf) || (HeiCombo.Of(caster)?.IsActiveFor(caster) == true);
 
-        public bool CanGrappleNow(Simulation sim, Unit caster) =>
-            caster != null && caster.IsAlive && !Simulation.IsEffectivelyStunned(caster) && !IsAirComboActive && !DaggerDiveActive && !AirTDropActive
-            && State != HeiGrappleState.GroundSpin && State != HeiGrappleState.StunFall
-            && (State == HeiGrappleState.Pulling
-                || State == HeiGrappleState.Shooting
-                || (IsReady && HasChargeOrFreeAirDagger(sim, caster)));
-
         public bool IsGrappleActive(Unit caster) => IsAirborne;
 
         public bool TryGetGrappleAnchor(Unit caster, out Vector2 anchorXY, out float anchorZ)
@@ -251,9 +244,14 @@ namespace Fbt.Core
         {
             int cap = EffectiveMaxCharges(caster);
             lastMaxCharges = cap;
+            float total = ChargeRestoreTime * (caster != null ? caster.CooldownMultiplier : 1f);
+            int missing = Math.Max(0, cap - Charges);
+            float restored = missing > 0
+                ? (ChargeRestoreRemaining > 1e-4f ? ChargeRestoreRemaining : total) + Math.Max(0, missing - 1) * total
+                : 0f;
             Charges = cap;
             ChargeRestoreRemaining = 0f;
-            return 0f;
+            return restored;
         }
 
         internal void RestoreOneCharge(Unit caster = null)

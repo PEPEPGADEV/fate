@@ -104,27 +104,14 @@ namespace Fbt.View
             this.particleTex = particleTex != null ? particleTex : Texture2D.whiteTexture;
             this.symbolsTex = symbolsTex != null ? symbolsTex : Texture2D.whiteTexture;
 
-            var sketchRef = Resources.Load<Material>("Vfx/RohanSketchAuraRef");
-            var sketchSh = sketchRef != null ? sketchRef.shader : Shader.Find("Fbt/RohanSketchAura");
-            auraMat = sketchSh != null
-                ? new Material(sketchSh) { name = "RohanReviveAuraRuntime", hideFlags = HideFlags.DontSave }
-                : new Material(Shader.Find("Sprites/Default")) { name = "RohanReviveAuraFallback", hideFlags = HideFlags.DontSave };
+            auraMat = RohanSharedVfxAssets.GetSketchAuraMaterial();
+            symbolMat = RohanSharedVfxAssets.GetJojoSymbolMaterial();
 
-            var symSh = Shader.Find("Sprites/Default");
-            symbolMat = new Material(symSh != null ? symSh : Shader.Find("Universal Render Pipeline/Unlit"))
-            {
-                name = "RohanJojoSymbolRuntime",
-                hideFlags = HideFlags.DontSave,
-                renderQueue = 3150,
-            };
-
-            quadMesh = BuildQuad(0f, 0f, 1f, 1f);
-            ringMesh = BuildRingMesh(36, 0.72f, 1.0f);
+            quadMesh = RohanSharedVfxAssets.GetUnitQuad();
+            ringMesh = RohanSharedVfxAssets.GetReviveRingMesh();
             // 2x2 atlas: (0)=top-left, (1)=top-right, (2)=bottom-left, (3)=bottom-right
-            symbolQuadMeshes[0] = BuildQuad(0.0f, 0.5f, 0.5f, 1.0f);
-            symbolQuadMeshes[1] = BuildQuad(0.5f, 0.5f, 1.0f, 1.0f);
-            symbolQuadMeshes[2] = BuildQuad(0.0f, 0.0f, 0.5f, 0.5f);
-            symbolQuadMeshes[3] = BuildQuad(0.5f, 0.0f, 1.0f, 0.5f);
+            for (int i = 0; i < symbolQuadMeshes.Length; i++)
+                symbolQuadMeshes[i] = RohanSharedVfxAssets.GetSymbolQuad(i);
         }
 
         public void TriggerReviveStart(Vector3 worldPos)
@@ -292,16 +279,9 @@ namespace Fbt.View
         public void Dispose()
         {
             Clear();
-            DestroyObj(rootGo);
-            rootGo = null;
+            ViewRuntimeUtils.DestroySafe(ref rootGo);
             rootTr = null;
             goldenLight = null;
-            DestroyObj(auraMat);
-            DestroyObj(symbolMat);
-            DestroyObj(quadMesh);
-            DestroyObj(ringMesh);
-            for (int i = 0; i < symbolQuadMeshes.Length; i++)
-                DestroyObj(symbolQuadMeshes[i]);
         }
 
         void EnsureBuilt()
@@ -573,71 +553,6 @@ namespace Fbt.View
             mr.shadowCastingMode = ShadowCastingMode.Off;
             mr.receiveShadows = false;
             return go;
-        }
-
-        static Mesh BuildQuad(float uMin, float vMin, float uMax, float vMax)
-        {
-            var m = new Mesh { name = "RohanReviveQuad", hideFlags = HideFlags.DontSave };
-            m.vertices = new[]
-            {
-                new Vector3(-0.5f, -0.5f, 0f),
-                new Vector3( 0.5f, -0.5f, 0f),
-                new Vector3( 0.5f,  0.5f, 0f),
-                new Vector3(-0.5f,  0.5f, 0f),
-            };
-            m.uv = new[]
-            {
-                new Vector2(uMin, vMin),
-                new Vector2(uMax, vMin),
-                new Vector2(uMax, vMax),
-                new Vector2(uMin, vMax),
-            };
-            m.triangles = new[] { 0, 2, 1, 0, 3, 2 };
-            m.RecalculateNormals();
-            m.RecalculateBounds();
-            return m;
-        }
-
-        static Mesh BuildRingMesh(int segments, float innerR, float outerR)
-        {
-            var m = new Mesh { name = "RohanReviveRing", hideFlags = HideFlags.DontSave };
-            int vCount = (segments + 1) * 2;
-            var verts = new Vector3[vCount];
-            var uvs = new Vector2[vCount];
-            var tris = new int[segments * 6];
-            for (int i = 0; i <= segments; i++)
-            {
-                float frac = i / (float)segments;
-                float a = frac * Mathf.PI * 2f;
-                float c = Mathf.Cos(a);
-                float s = Mathf.Sin(a);
-                verts[i * 2] = new Vector3(c * innerR, 0f, s * innerR);
-                verts[i * 2 + 1] = new Vector3(c * outerR, 0f, s * outerR);
-                uvs[i * 2] = new Vector2(frac * 3f, 0f);
-                uvs[i * 2 + 1] = new Vector2(frac * 3f, 1f);
-                if (i < segments)
-                {
-                    int b = i * 2;
-                    int t = i * 6;
-                    tris[t] = b;
-                    tris[t + 1] = b + 1;
-                    tris[t + 2] = b + 3;
-                    tris[t + 3] = b;
-                    tris[t + 4] = b + 3;
-                    tris[t + 5] = b + 2;
-                }
-            }
-            m.vertices = verts;
-            m.uv = uvs;
-            m.triangles = tris;
-            m.RecalculateNormals();
-            m.RecalculateBounds();
-            return m;
-        }
-
-        static void DestroyObj(UnityEngine.Object obj)
-        {
-            if (obj != null) UnityEngine.Object.Destroy(obj);
         }
     }
 }

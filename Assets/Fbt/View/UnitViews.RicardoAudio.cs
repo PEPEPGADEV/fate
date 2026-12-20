@@ -230,15 +230,6 @@ namespace Fbt.View
             return pool[idx];
         }
 
-        static string PickRicardoVoice(RicardoAudioState st, string[] pool)
-        {
-            if (pool == null || pool.Length == 0) return null;
-            if (pool.Length == 1) return pool[0];
-            int idx = Random.Range(0, pool.Length);
-            if (pool[idx] == st.LastVoiceClip) idx = (idx + 1 + Random.Range(0, pool.Length - 1)) % pool.Length;
-            return pool[idx];
-        }
-
         bool IsRicardoLocalParticipant(Unit caster, int victimId)
         {
             if (caster == null) return false;
@@ -287,7 +278,7 @@ namespace Fbt.View
             bool onlyIfSilent = false, float chance = 1f, float volumeScale = 1f)
         {
             if (rv == null || (chance < 1f && Random.value > chance)) return;
-            string clip = PickRicardoVoice(EnsureRicardoAudio(rv), pool);
+            string clip = PickRandomVoice(EnsureRicardoAudio(rv).LastVoiceClip, pool);
             if (clip != null) PlayRicardoVoice(e, rv, unit, clip, priority, onlyIfSilent, use2D: false, volumeScale: volumeScale);
         }
 

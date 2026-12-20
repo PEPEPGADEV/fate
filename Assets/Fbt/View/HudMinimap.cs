@@ -575,7 +575,7 @@ namespace Fbt.View
 
             if (boundMap != null)
             {
-                var baked = Resources.Load<Texture2D>($"Hud/minimap_{zoneName}");
+                var baked = HudAssets.LoadTexture($"Hud/minimap_{zoneName}");
                 if (baked != null)
                 {
                     textures[zoneName] = baked;

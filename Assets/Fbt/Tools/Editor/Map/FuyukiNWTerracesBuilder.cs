@@ -20,23 +20,23 @@ namespace Fbt.Tools
     /// </summary>
     public static partial class FuyukiNWTerracesBuilder
     {
-        public const string ReliefPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/Relief.prefab";
-        public const string ArenaBasePrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/ArenaBase.prefab";
-        public const string TreesPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/Trees.prefab";
-        public const string StreetLampsPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/StreetLamps.prefab";
-        public const string ReliefMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/Relief_meshes.asset";
-        public const string ArenaMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/ArenaBase_meshes.asset";
-        public const string NWMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiNWTerraces_meshes.asset";
+        public const string ReliefPrefabPath = FuyukiPaths.ReliefPrefab;
+        public const string ArenaBasePrefabPath = FuyukiPaths.ArenaBasePrefab;
+        public const string TreesPrefabPath = FuyukiPaths.TreesPrefab;
+        public const string StreetLampsPrefabPath = FuyukiPaths.StreetLampsPrefab;
+        public const string ReliefMeshesPath = FuyukiPaths.ReliefMeshes;
+        public const string ArenaMeshesPath = FuyukiPaths.ArenaMeshes;
+        public const string NWMeshesPath = FuyukiPaths.MeshesDir + "/FuyukiNWTerraces_meshes.asset";
 
-        const string WallMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_078.mat";
-        const string CopingMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_079.mat";
-        const string StepsMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_077.mat";
-        const string NosingMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_080.mat";
-        const string GroundMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_ground_076.mat";
-        const string IronMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_wrought_iron.mat";
-        const string GothicStoneMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_gothic_stone.mat";
-        const string LanternGlowMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_lantern_glow.mat";
-        const string ParkWoodMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_park_wood.mat";
+        const string WallMatPath = FuyukiPaths.WallMat;
+        const string CopingMatPath = FuyukiPaths.CopingMat;
+        const string StepsMatPath = FuyukiPaths.MaterialsDir + "/lit_077.mat";
+        const string NosingMatPath = FuyukiPaths.MaterialsDir + "/lit_080.mat";
+        const string GroundMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_ground_076.mat";
+        const string IronMatPath = FuyukiPaths.IronMat;
+        const string GothicStoneMatPath = FuyukiPaths.GothicStoneMat;
+        const string LanternGlowMatPath = FuyukiPaths.LanternGlowMat;
+        const string ParkWoodMatPath = FuyukiPaths.ParkWoodMat;
 
         static readonly Rect StairC01TrimXZ = Rect.MinMaxRect(-41.60f, 45.00f, -37.50f, 49.80f);
         static readonly Rect WallsNWTrimXZ = Rect.MinMaxRect(-50.00f, 44.50f, -29.50f, 67.00f);
@@ -151,8 +151,7 @@ namespace Fbt.Tools
             // 4. Build idempotently trimmed ArenaBase foliage/rock/log meshes
             var origArena = FuyukiDistrictUtils.LoadAssetMeshLookup(ArenaMeshesPath);
             var trimmedArena = new Dictionary<string, Mesh>(StringComparer.Ordinal);
-            var arenaCheckRoot = PrefabUtility.LoadPrefabContents(ArenaBasePrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(ArenaBasePrefabPath, arenaCheckRoot =>
             {
                 foreach (var propName in ArenaPropsToTrim)
                 {
@@ -167,11 +166,7 @@ namespace Fbt.Tools
                     trimmedArena[propName] = trimmed;
                     allMeshes.Add(trimmed);
                 }
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(arenaCheckRoot);
-            }
+            }, save: false);
 
             FuyukiDistrictUtils.SaveMeshLibrary(NWMeshesPath, allMeshes.ToArray());
 

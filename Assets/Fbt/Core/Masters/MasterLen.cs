@@ -294,10 +294,8 @@ namespace Fbt.Core
 
             FirstHit = true;
             CatHitEvent++;
-            var prevSource = sim.activeDamageSource;
-            sim.activeDamageSource = DamageSourceKind.Master;
-            try { sim.ApplyMagicalDamage(hero, target, hero.Agility * dream.DashAgiMultiplier); }
-            finally { sim.activeDamageSource = prevSource; }
+            using (sim.BeginDamageSourceScope(DamageSourceKind.Master))
+                sim.ApplyMagicalDamage(hero, target, hero.Agility * dream.DashAgiMultiplier);
             if (target.IsAlive && target.IsTargetable)
                 sim.ApplyModifier<StunModifier>(target, hero, dream.DashStunDuration);
         }
@@ -466,10 +464,8 @@ namespace Fbt.Core
             LastTrapHitUnitId = target.Id;
             TrapHitEvent++;
 
-            var prevSource = sim.activeDamageSource;
-            sim.activeDamageSource = DamageSourceKind.Master;
-            try { sim.ApplyMagicalDamage(attacker, target, hero.Agility * dream.CloneAgiMultiplier); }
-            finally { sim.activeDamageSource = prevSource; }
+            using (sim.BeginDamageSourceScope(DamageSourceKind.Master))
+                sim.ApplyMagicalDamage(attacker, target, hero.Agility * dream.CloneAgiMultiplier);
             if (!target.IsAlive || !target.IsTargetable) return;
 
             if (target.IsAnchored || Simulation.IgnoresActiveStun(target))

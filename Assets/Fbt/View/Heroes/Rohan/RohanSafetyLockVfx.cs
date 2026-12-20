@@ -104,17 +104,8 @@ namespace Fbt.View
             trailTex = trail != null ? trail : Texture2D.whiteTexture;
             particleTex = particle != null ? particle : Texture2D.whiteTexture;
 
-            var pageRef = Resources.Load<Material>("Vfx/RohanMangaPageRef");
-            var solidSh = pageRef != null ? pageRef.shader : Shader.Find("Fbt/RohanMangaPage");
-            solidMat = solidSh != null
-                ? new Material(solidSh) { name = "RohanSafetyLockSolidRuntime", hideFlags = HideFlags.DontSave }
-                : new Material(Shader.Find("Universal Render Pipeline/Lit")) { hideFlags = HideFlags.DontSave };
-
-            var sketchRef = Resources.Load<Material>("Vfx/RohanSketchAuraRef");
-            var glowSh = sketchRef != null ? sketchRef.shader : Shader.Find("Fbt/RohanSketchAura");
-            glowMat = glowSh != null
-                ? new Material(glowSh) { name = "RohanSafetyLockGlowRuntime", hideFlags = HideFlags.DontSave }
-                : new Material(Shader.Find("Universal Render Pipeline/Unlit")) { hideFlags = HideFlags.DontSave };
+            solidMat = RohanSharedVfxAssets.GetMangaPageMaterial();
+            glowMat = RohanSharedVfxAssets.GetSketchAuraMaterial();
 
             // BIG readable padlock (~0.84 m total height with shackle — huge on torso without hiding the hero's head!)
             bodyMesh = BuildBeveledBoxMesh(0.58f, 0.46f, 0.14f);
@@ -122,27 +113,23 @@ namespace Fbt.View
             shackleMesh = BuildShackleArchMesh(halfSpan: 0.19f, archRise: 0.27f, legHeight: 0.13f, tubeRadius: 0.052f, arcSteps: 22, radialSteps: 10);
             keyholeMesh = BuildKeyholeMesh(headR: 0.078f, slotTopW: 0.044f, slotBotW: 0.086f, slotLen: 0.145f);
             chainBandMesh = BuildBeltRingMesh(segments: 40, radius: 0.54f, bandWidth: 0.16f);
-            flashRingMesh = BuildFlatRingMesh(segments: 40, innerR: 0.78f, outerR: 1.0f);
-            quadMesh = BuildQuad();
+            flashRingMesh = RohanSharedVfxAssets.GetSafetyLockRingMesh();
+            quadMesh = RohanSharedVfxAssets.GetUnitQuad();
         }
 
         public void Dispose()
         {
             Clear();
-            DestroyObj(solidMat);
-            DestroyObj(glowMat);
-            DestroyObj(bodyMesh);
-            DestroyObj(trimMesh);
-            DestroyObj(shackleMesh);
-            DestroyObj(keyholeMesh);
-            DestroyObj(chainBandMesh);
-            DestroyObj(flashRingMesh);
-            DestroyObj(quadMesh);
+            ViewRuntimeUtils.DestroySafe(bodyMesh);
+            ViewRuntimeUtils.DestroySafe(trimMesh);
+            ViewRuntimeUtils.DestroySafe(shackleMesh);
+            ViewRuntimeUtils.DestroySafe(keyholeMesh);
+            ViewRuntimeUtils.DestroySafe(chainBandMesh);
         }
 
         public void Clear()
         {
-            foreach (var kv in locks) DestroyObj(kv.Value.Root);
+            foreach (var kv in locks) ViewRuntimeUtils.DestroySafe(kv.Value.Root);
             locks.Clear();
         }
 
@@ -200,7 +187,7 @@ namespace Fbt.View
                 int id = dropIds[i];
                 if (locks.TryGetValue(id, out var inst))
                 {
-                    DestroyObj(inst.Root);
+                    ViewRuntimeUtils.DestroySafe(inst.Root);
                     locks.Remove(id);
                 }
             }
@@ -616,60 +603,6 @@ namespace Fbt.View
             m.RecalculateNormals();
             m.RecalculateBounds();
             return m;
-        }
-
-        static Mesh BuildFlatRingMesh(int segments, float innerR, float outerR)
-        {
-            var m = new Mesh { name = "RohanSafetyLockFlashRing" };
-            int vc = (segments + 1) * 2;
-            var verts = new Vector3[vc];
-            var uvs = new Vector2[vc];
-            var cols = new Color[vc];
-            var tris = new int[segments * 6];
-            for (int i = 0; i <= segments; i++)
-            {
-                float u = i / (float)segments;
-                float a = u * Mathf.PI * 2f;
-                float c = Mathf.Cos(a), s = Mathf.Sin(a);
-                verts[i * 2 + 0] = new Vector3(c * innerR, 0f, s * innerR);
-                verts[i * 2 + 1] = new Vector3(c * outerR, 0f, s * outerR);
-                uvs[i * 2 + 0] = new Vector2(0.1f, u);
-                uvs[i * 2 + 1] = new Vector2(0.9f, u);
-                cols[i * 2 + 0] = Color.white;
-                cols[i * 2 + 1] = Color.white;
-                if (i < segments)
-                {
-                    int b = i * 2, t = i * 6;
-                    tris[t + 0] = b; tris[t + 1] = b + 2; tris[t + 2] = b + 1;
-                    tris[t + 3] = b + 1; tris[t + 4] = b + 2; tris[t + 5] = b + 3;
-                }
-            }
-            m.vertices = verts;
-            m.uv = uvs;
-            m.colors = cols;
-            m.triangles = tris;
-            m.RecalculateNormals();
-            m.RecalculateBounds();
-            return m;
-        }
-
-        static Mesh BuildQuad()
-        {
-            var m = new Mesh { name = "RohanLockQuad" };
-            m.vertices = new[] { new Vector3(-0.5f, -0.5f, 0f), new Vector3(0.5f, -0.5f, 0f), new Vector3(0.5f, 0.5f, 0f), new Vector3(-0.5f, 0.5f, 0f) };
-            m.uv = new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) };
-            m.colors = new[] { Color.white, Color.white, Color.white, Color.white };
-            m.triangles = new[] { 0, 2, 1, 0, 3, 2 };
-            m.RecalculateNormals();
-            m.RecalculateBounds();
-            return m;
-        }
-
-        static void DestroyObj(UnityEngine.Object obj)
-        {
-            if (obj == null) return;
-            if (Application.isPlaying) UnityEngine.Object.Destroy(obj);
-            else UnityEngine.Object.DestroyImmediate(obj);
         }
     }
 }

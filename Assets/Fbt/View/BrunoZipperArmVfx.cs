@@ -25,6 +25,28 @@ namespace Fbt.View
         static Mesh cachedZipperCuffMesh;
         static Mesh cachedCutCapMesh;
         static Material cachedCutCapMat;
+        static bool ownsCutCapMat;
+        static bool reloadHooked;
+
+        static void HookReload()
+        {
+            if (reloadHooked) return;
+            reloadHooked = true;
+#if UNITY_EDITOR
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += DisposeSharedAssets;
+#endif
+        }
+
+        internal static void DisposeSharedAssets()
+        {
+            ViewRuntimeUtils.DestroySafe(ref cachedDetachedArmMesh);
+            cachedDetachedArmMat = null; // Imported prefab material — never destroy.
+            ViewRuntimeUtils.DestroySafe(ref cachedZipperCuffMesh);
+            ViewRuntimeUtils.DestroySafe(ref cachedCutCapMesh);
+            if (ownsCutCapMat) ViewRuntimeUtils.DestroySafe(ref cachedCutCapMat);
+            else cachedCutCapMat = null;
+            ownsCutCapMat = false;
+        }
 
         readonly GameObject root;
         readonly Transform fistRoot;
@@ -405,6 +427,7 @@ namespace Fbt.View
 
         static void EnsureSharedArmAssets()
         {
+            HookReload();
             BrunoZipperVfx.EnsureSharedAssets();
             if (cachedZipperCuffMesh == null)
                 cachedZipperCuffMesh = BuildZipperCollarRingMesh(radius: 0.072f, teethCount: 16);
@@ -412,16 +435,17 @@ namespace Fbt.View
                 cachedCutCapMesh = BuildCutCapDiscMesh(radius: 0.064f, segs: 16);
             if (cachedCutCapMat == null)
             {
-                var refMat = Resources.Load<Material>("Vfx/BrunoZipperCutCapRef");
-                var sh = (refMat != null && refMat.shader != null) ? refMat.shader : Shader.Find("Fbt/BrunoZipperCutCap");
+                var sh = ViewRuntimeUtils.ResolveShader("Vfx/BrunoZipperCutCapRef", "Fbt/BrunoZipperCutCap", fallbackShaderName: null);
                 if (sh != null)
                 {
-                    cachedCutCapMat = new Material(sh) { name = "BrunoArmCutCapMat", hideFlags = HideFlags.DontSave };
+                    cachedCutCapMat = new Material(sh) { name = "BrunoArmCutCapMat", hideFlags = HideFlags.HideAndDontSave };
                     cachedCutCapMat.renderQueue = 3014;
+                    ownsCutCapMat = true;
                 }
                 else
                 {
                     cachedCutCapMat = BrunoZipperVfx.SharedVoidMat;
+                    ownsCutCapMat = false;
                 }
             }
         }

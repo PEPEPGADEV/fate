@@ -526,11 +526,9 @@ namespace Fbt.Core
 
         internal void EmitZipperMarksDetonateCue(Simulation sim, Unit bruno, Unit victim, int stacks)
         {
-            if (sim == null || bruno == null || victim == null) return;
-            int idx = bruno.abilities.IndexOf(this);
-            if (idx < 0) return;
+            if (victim == null) return;
             int packed = (CueZipperMarksDetonate << 10) | (Math.Clamp(stacks, 0, 7) << 7) | (victim.Id & 0x7F);
-            sim.EmitEvent(bruno.Id, SimEventKind.AbilityCue, idx, position: victim.Position, secondaryId: packed);
+            base.EmitCue(sim, bruno, packed, position: victim.Position);
         }
 
         // ── Yellow 4: ZIPPER MINE (F snaps portal on enemy standing on it) ───
@@ -733,7 +731,7 @@ namespace Fbt.Core
                 float dealt = dmg > 0f ? sim.ApplyMagicalDamage(caster, u, dmg, isDirect: false) : 0f;
                 if (sim.WasHitCountered(caster, u, dealt) || !u.IsAlive) continue;
 
-                if (CanTrapMineVictim(sim, caster, u, lvl) && sim.IsAuthority)
+                if (CanTrapMineVictim(sim, caster, u, lvl, clampDelta) && sim.IsAuthority)
                 {
                     var trap = sim.ApplyModifier<BrunoZipperMineModifier>(u, caster, BrunoTalents.ZipperMineStunDuration, isDirect: false);
                     if (trap != null)
@@ -761,24 +759,8 @@ namespace Fbt.Core
             EmitCue(sim, caster, CueZipperMineSnap, portal.SurfacePosition, portal.Id);
         }
 
-        static bool CanTrapMineVictim(Simulation sim, Unit caster, Unit target, int mineLevel)
-        {
-            if (target == null || !target.IsAlive || target.IsHiddenFromMap) return false;
-            if (target.IsComboProtected || target.IsComboAnchored || target.IsAnchored || target.IsProtected) return false;
-            if (target.Casting != null && target.Casting.IsCombo) return false;
-            if (Simulation.IgnoresActiveStun(target) || ReactionCharmModifier.IsStunGuarded(target)) return false;
-            if (target.Dash is DashState d)
-            {
-                if (d.AbilityIndex >= 0 && d.AbilityIndex < target.abilities.Count)
-                {
-                    var dashAb = target.abilities[d.AbilityIndex];
-                    if (dashAb.IsCombo || dashAb.IgnoresStunDuringDash(target, d) || dashAb.DeflectsClashingAttacks(target, d))
-                        return false;
-                }
-                if (d.Params.Level > mineLevel) return false;
-            }
-            return true;
-        }
+        static bool CanTrapMineVictim(Simulation sim, Unit caster, Unit target, int mineLevel, int clampDelta = 0) =>
+            Simulation.CanGrabEnemy(sim, caster, target, mineLevel, clampDelta);
 
         // ── Talent snapshot helpers ──────────────────────────────────────────
 

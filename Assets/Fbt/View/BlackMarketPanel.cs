@@ -11,7 +11,7 @@ namespace Fbt.View
     /// Kiritsugu's Crazy Black Market UI (black_market.js / black_market.css): faithful 800x600 PvZ Crazy Dave
     /// trunk scene with bitmap glyph fonts, rarity tier frames, live bid step controls, countdown, and PvZ sounds.
     /// </summary>
-    public sealed class BlackMarketPanel
+    public sealed class BlackMarketPanel : IHudModal
     {
         readonly struct GlyphSpec
         {

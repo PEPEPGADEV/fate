@@ -290,11 +290,8 @@ namespace Fbt.Core
             flurryDir = Vector2.UnitX;
         }
 
-        void EmitRCue(Simulation sim, Unit caster, int victimId, Vector2 pos, int cueBeat)
-        {
-            int idx = caster.abilities.IndexOf(this);
-            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: pos, secondaryId: EncodeCue(victimId, cueBeat));
-        }
+        void EmitRCue(Simulation sim, Unit caster, int victimId, Vector2 pos, int cueBeat) =>
+            EmitCue(sim, caster, EncodeCue(victimId, cueBeat), position: pos);
 
         internal override bool HasSnapshotState => FlexRemaining > 0f || FlurryVictimId >= 0 || FlurryBeatsDone != 0;
 

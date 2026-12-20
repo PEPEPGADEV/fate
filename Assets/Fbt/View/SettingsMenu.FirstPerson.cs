@@ -254,8 +254,8 @@ namespace Fbt.View
                     p.Stroke();
                     return;
                 }
-                FirstPersonAimOverlay.DrawReticleShape(
-                    ctx.painter2D,
+                FirstPersonAimOverlay.DrawReticlePreview(
+                    ctx,
                     center,
                     settings.FirstPersonReticle,
                     new Color(0.98f, 0.99f, 1.00f, 1f),

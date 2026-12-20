@@ -177,254 +177,33 @@ namespace Fbt.Tools
             return mask;
         }
 
-        static void RasterizeObstacles(MeshFilter mf, int onlySurf, float minTriH, float loPad,
-            float ox, float oy, int nw, int nh, float cell, int hw, int hh, float hcell,
-            float[] hgrid, byte[] blocked, byte[] ignoreMask = null, byte[] lowSmallBlocked = null)
+        readonly struct RasterTri
         {
-            const float LowPropMaxHeight = 85f;
-            var mesh = mf.sharedMesh;
-            if (mesh == null || !mesh.isReadable) return;
-            var xf = mf.transform.localToWorldMatrix;
-            var verts = mesh.vertices;
-            var norms = mesh.normals;
-            bool hasNorms = norms != null && norms.Length == verts.Length;
-            float u = WorldScale.MetersPerUnit;
+            public readonly float X0, Y0, X1, Y1, X2, Y2;
+            public readonly float MinZ, MaxZ;
+            public readonly float AbsNormalY;
+            public readonly int C0, C1, R0, R1;
 
-            int realSurf = onlySurf < 0 ? -1 : onlySurf;
-            int s0 = realSurf < 0 ? 0 : realSurf;
-            int s1 = realSurf < 0 ? mesh.subMeshCount - 1 : realSurf;
-
-            for (int s = s0; s <= s1 && s < mesh.subMeshCount; s++)
+            public RasterTri(float x0, float y0, float x1, float y1, float x2, float y2,
+                float minZ, float maxZ, float absNormalY, int c0, int c1, int r0, int r1)
             {
-                var tris = mesh.GetTriangles(s);
-                for (int t = 0; t + 2 < tris.Length; t += 3)
-                {
-                    int i0 = tris[t], i1 = tris[t + 1], i2 = tris[t + 2];
-                    Vector3 w0 = xf.MultiplyPoint3x4(verts[i0]);
-                    Vector3 w1 = xf.MultiplyPoint3x4(verts[i1]);
-                    Vector3 w2 = xf.MultiplyPoint3x4(verts[i2]);
-                    float ny;
-                    if (hasNorms)
-                    {
-                        ny = Mathf.Abs(xf.MultiplyVector(norms[i0] + norms[i1] + norms[i2]).normalized.y);
-                    }
-                    else
-                    {
-                        Vector3 fn = Vector3.Cross(w1 - w0, w2 - w0);
-                        float ln = fn.magnitude;
-                        if (ln < 1e-9f) continue;
-                        ny = Mathf.Abs(fn.y / ln);
-                    }
-
-                    float x0 = w0.x / u, y0 = w0.z / u, z0 = w0.y / u;
-                    float x1 = w1.x / u, y1 = w1.z / u, z1 = w1.y / u;
-                    float x2 = w2.x / u, y2 = w2.z / u, z2 = w2.y / u;
-                    float minz = Mathf.Min(z0, Mathf.Min(z1, z2));
-                    float maxz = Mathf.Max(z0, Mathf.Max(z1, z2));
-                    if (minTriH > 0f && (ny > 0.35f || (maxz - minz) < minTriH)) continue;
-
-                    float minx = Mathf.Min(x0, Mathf.Min(x1, x2));
-                    float maxx = Mathf.Max(x0, Mathf.Max(x1, x2));
-                    float miny = Mathf.Min(y0, Mathf.Min(y1, y2));
-                    float maxy = Mathf.Max(y0, Mathf.Max(y1, y2));
-                    int c0 = Mathf.Max(0, Mathf.FloorToInt((minx - ox) / cell));
-                    int c1 = Mathf.Min(nw - 1, Mathf.FloorToInt((maxx - ox) / cell));
-                    int r0 = Mathf.Max(0, Mathf.FloorToInt((miny - oy) / cell));
-                    int r1 = Mathf.Min(nh - 1, Mathf.FloorToInt((maxy - oy) / cell));
-                    bool flatTri = ny > 0.75f;
-
-                    for (int r = r0; r <= r1; r++)
-                    {
-                        float cy0 = oy + r * cell;
-                        float cy1 = cy0 + cell;
-                        int rowOff = r * nw;
-                        int hr = Mathf.Clamp(r * 2, 0, hh - 1);
-                        int hr1 = Mathf.Min(hr + 1, hh - 1);
-                        for (int c = c0; c <= c1; c++)
-                        {
-                            int idx = rowOff + c;
-                            if (blocked[idx] != 0 || (ignoreMask != null && ignoreMask[idx] != 0)) continue;
-                            float cx0 = ox + c * cell;
-                            float cx1 = cx0 + cell;
-                            if (!TriOverlapsRect(x0, y0, x1, y1, x2, y2, cx0, cy0, cx1, cy1)) continue;
-                            int hc = Mathf.Clamp(c * 2, 0, hw - 1);
-                            int hc1 = Mathf.Min(hc + 1, hw - 1);
-                            float g = (hgrid[hr * hw + hc] + hgrid[hr * hw + hc1] + hgrid[hr1 * hw + hc] + hgrid[hr1 * hw + hc1]) * 0.25f;
-                            if (minz > g + ObstacleHigh || maxz < g + loPad) continue;
-                            if (flatTri && maxz < g + 22f) continue;
-                            if (lowSmallBlocked != null && maxz <= g + LowPropMaxHeight)
-                                lowSmallBlocked[rowOff + c] = 1;
-                            else
-                                blocked[rowOff + c] = 1;
-                        }
-                    }
-                }
+                X0 = x0; Y0 = y0; X1 = x1; Y1 = y1; X2 = x2; Y2 = y2;
+                MinZ = minZ; MaxZ = maxZ; AbsNormalY = absNormalY;
+                C0 = c0; C1 = c1; R0 = r0; R1 = r1;
             }
         }
 
-        static void RasterizeJumpTops(MeshFilter mf, int onlySurf, float minTriH,
-            float ox, float oy, int nw, int nh, float cell,
-            byte[] eligible, byte[] ignoreMask, float[] cellG, float[] refG,
-            float[] coreTop, float[] fullTop, bool solidRoofBarrier = false)
+        delegate void MeshTriVisitor(in RasterTri tri);
+
+        static void ForEachMeshTriangle(MeshFilter mf, int onlySurf, float ox, float oy, int nw, int nh, float cell,
+            bool useVertexNormals, bool needNormal, MeshTriVisitor visitor)
         {
             var mesh = mf.sharedMesh;
             if (mesh == null || !mesh.isReadable) return;
             var xf = mf.transform.localToWorldMatrix;
             var verts = mesh.vertices;
-            var norms = mesh.normals;
+            var norms = useVertexNormals && needNormal ? mesh.normals : null;
             bool hasNorms = norms != null && norms.Length == verts.Length;
-            float u = WorldScale.MetersPerUnit;
-
-            int realSurf = onlySurf < 0 ? -1 : onlySurf;
-            int s0 = realSurf < 0 ? 0 : realSurf;
-            int s1 = realSurf < 0 ? mesh.subMeshCount - 1 : realSurf;
-
-            for (int s = s0; s <= s1 && s < mesh.subMeshCount; s++)
-            {
-                var tris = mesh.GetTriangles(s);
-                for (int t = 0; t + 2 < tris.Length; t += 3)
-                {
-                    int i0 = tris[t], i1 = tris[t + 1], i2 = tris[t + 2];
-                    Vector3 w0 = xf.MultiplyPoint3x4(verts[i0]);
-                    Vector3 w1 = xf.MultiplyPoint3x4(verts[i1]);
-                    Vector3 w2 = xf.MultiplyPoint3x4(verts[i2]);
-                    if (minTriH > 0f)
-                    {
-                        float ny;
-                        if (hasNorms)
-                            ny = Mathf.Abs(xf.MultiplyVector(norms[i0] + norms[i1] + norms[i2]).normalized.y);
-                        else
-                        {
-                            Vector3 fn = Vector3.Cross(w1 - w0, w2 - w0);
-                            float ln = fn.magnitude;
-                            if (ln < 1e-9f) continue;
-                            ny = Mathf.Abs(fn.y / ln);
-                        }
-                        if (ny > 0.35f) continue;
-                    }
-
-                    float x0 = w0.x / u, y0 = w0.z / u, z0 = w0.y / u;
-                    float x1 = w1.x / u, y1 = w1.z / u, z1 = w1.y / u;
-                    float x2 = w2.x / u, y2 = w2.z / u, z2 = w2.y / u;
-                    float minz = Mathf.Min(z0, Mathf.Min(z1, z2));
-                    float maxz = Mathf.Max(z0, Mathf.Max(z1, z2));
-                    if (minTriH > 0f && (maxz - minz) < minTriH) continue;
-
-                    float minx = Mathf.Min(x0, Mathf.Min(x1, x2));
-                    float maxx = Mathf.Max(x0, Mathf.Max(x1, x2));
-                    float miny = Mathf.Min(y0, Mathf.Min(y1, y2));
-                    float maxy = Mathf.Max(y0, Mathf.Max(y1, y2));
-                    int c0 = Mathf.Max(0, Mathf.FloorToInt((minx - ox) / cell));
-                    int c1 = Mathf.Min(nw - 1, Mathf.FloorToInt((maxx - ox) / cell));
-                    int r0 = Mathf.Max(0, Mathf.FloorToInt((miny - oy) / cell));
-                    int r1 = Mathf.Min(nh - 1, Mathf.FloorToInt((maxy - oy) / cell));
-
-                    for (int r = r0; r <= r1; r++)
-                    {
-                        float cy0 = oy + r * cell, cy1 = cy0 + cell;
-                        int rowOff = r * nw;
-                        for (int c = c0; c <= c1; c++)
-                        {
-                            int idx = rowOff + c;
-                            if (eligible[idx] == 0 || (ignoreMask != null && ignoreMask[idx] != 0)) continue;
-                            if (minz > refG[idx] + JumpOverheadCutoff || maxz < cellG[idx] + JumpMinObstacleRise) continue;
-                            float cx0 = ox + c * cell, cx1 = cx0 + cell;
-                            if (!TriOverlapsRect(x0, y0, x1, y1, x2, y2, cx0, cy0, cx1, cy1)) continue;
-                            float stamp = solidRoofBarrier ? float.PositiveInfinity : maxz;
-                            if (stamp > fullTop[idx]) fullTop[idx] = stamp;
-                            if (stamp > coreTop[idx]
-                                && TriOverlapsRect(x0, y0, x1, y1, x2, y2,
-                                    cx0 + JumpCoreInset, cy0 + JumpCoreInset,
-                                    cx1 - JumpCoreInset, cy1 - JumpCoreInset))
-                            {
-                                coreTop[idx] = stamp;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        static void RasterizeSightBlockers(MeshFilter mf,
-            float ox, float oy, int nw, int nh, float cell, int hw, int hh,
-            float[] hgrid, byte[] sightBlocked)
-        {
-            var mesh = mf.sharedMesh;
-            if (mesh == null || !mesh.isReadable) return;
-            var xf = mf.transform.localToWorldMatrix;
-            var verts = mesh.vertices;
-            var norms = mesh.normals;
-            bool hasNorms = norms != null && norms.Length == verts.Length;
-            float u = WorldScale.MetersPerUnit;
-
-            for (int s = 0; s < mesh.subMeshCount; s++)
-            {
-                var tris = mesh.GetTriangles(s);
-                for (int t = 0; t + 2 < tris.Length; t += 3)
-                {
-                    int i0 = tris[t], i1 = tris[t + 1], i2 = tris[t + 2];
-                    Vector3 w0 = xf.MultiplyPoint3x4(verts[i0]);
-                    Vector3 w1 = xf.MultiplyPoint3x4(verts[i1]);
-                    Vector3 w2 = xf.MultiplyPoint3x4(verts[i2]);
-                    float ny;
-                    if (hasNorms)
-                    {
-                        ny = Mathf.Abs(xf.MultiplyVector(norms[i0] + norms[i1] + norms[i2]).normalized.y);
-                    }
-                    else
-                    {
-                        Vector3 fn = Vector3.Cross(w1 - w0, w2 - w0);
-                        float ln = fn.magnitude;
-                        if (ln < 1e-9f) continue;
-                        ny = Mathf.Abs(fn.y / ln);
-                    }
-                    if (ny > 0.72f) continue;
-
-                    float x0 = w0.x / u, y0 = w0.z / u, z0 = w0.y / u;
-                    float x1 = w1.x / u, y1 = w1.z / u, z1 = w1.y / u;
-                    float x2 = w2.x / u, y2 = w2.z / u, z2 = w2.y / u;
-                    float minz = Mathf.Min(z0, Mathf.Min(z1, z2));
-                    float maxz = Mathf.Max(z0, Mathf.Max(z1, z2));
-
-                    float minx = Mathf.Min(x0, Mathf.Min(x1, x2));
-                    float maxx = Mathf.Max(x0, Mathf.Max(x1, x2));
-                    float miny = Mathf.Min(y0, Mathf.Min(y1, y2));
-                    float maxy = Mathf.Max(y0, Mathf.Max(y1, y2));
-                    int c0 = Mathf.Max(0, Mathf.FloorToInt((minx - ox) / cell));
-                    int c1 = Mathf.Min(nw - 1, Mathf.FloorToInt((maxx - ox) / cell));
-                    int r0 = Mathf.Max(0, Mathf.FloorToInt((miny - oy) / cell));
-                    int r1 = Mathf.Min(nh - 1, Mathf.FloorToInt((maxy - oy) / cell));
-
-                    for (int r = r0; r <= r1; r++)
-                    {
-                        float cy0 = oy + r * cell;
-                        float cy1 = cy0 + cell;
-                        int rowOff = r * nw;
-                        int hr = Mathf.Clamp(r * 2, 0, hh - 1);
-                        int hr1 = Mathf.Min(hr + 1, hh - 1);
-                        for (int c = c0; c <= c1; c++)
-                        {
-                            if (sightBlocked[rowOff + c] != 0) continue;
-                            float cx0 = ox + c * cell;
-                            float cx1 = cx0 + cell;
-                            if (!TriOverlapsRect(x0, y0, x1, y1, x2, y2, cx0, cy0, cx1, cy1)) continue;
-                            int hc = Mathf.Clamp(c * 2, 0, hw - 1);
-                            int hc1 = Mathf.Min(hc + 1, hw - 1);
-                            float g = (hgrid[hr * hw + hc] + hgrid[hr * hw + hc1] + hgrid[hr1 * hw + hc] + hgrid[hr1 * hw + hc1]) * 0.25f;
-                            if (minz > g + 125f || maxz < g + 175f) continue;
-                            sightBlocked[rowOff + c] = 1;
-                        }
-                    }
-                }
-            }
-        }
-
-        static void RasterizeRoadMask(MeshFilter mf, int onlySurf, float ox, float oy, int nw, int nh, float cell, byte[] roadMask)
-        {
-            var mesh = mf.sharedMesh;
-            if (mesh == null || !mesh.isReadable) return;
-            var xf = mf.transform.localToWorldMatrix;
-            var verts = mesh.vertices;
             float u = WorldScale.MetersPerUnit;
             int s0 = onlySurf < 0 ? 0 : onlySurf;
             int s1 = onlySurf < 0 ? mesh.subMeshCount - 1 : onlySurf;
@@ -434,16 +213,31 @@ namespace Fbt.Tools
                 var tris = mesh.GetTriangles(s);
                 for (int t = 0; t + 2 < tris.Length; t += 3)
                 {
-                    Vector3 w0 = xf.MultiplyPoint3x4(verts[tris[t]]);
-                    Vector3 w1 = xf.MultiplyPoint3x4(verts[tris[t + 1]]);
-                    Vector3 w2 = xf.MultiplyPoint3x4(verts[tris[t + 2]]);
-                    Vector3 fn = Vector3.Cross(w1 - w0, w2 - w0);
-                    float ln = fn.magnitude;
-                    if (ln < 1e-9f || Mathf.Abs(fn.y / ln) < 0.45f) continue;
+                    int i0 = tris[t], i1 = tris[t + 1], i2 = tris[t + 2];
+                    Vector3 w0 = xf.MultiplyPoint3x4(verts[i0]);
+                    Vector3 w1 = xf.MultiplyPoint3x4(verts[i1]);
+                    Vector3 w2 = xf.MultiplyPoint3x4(verts[i2]);
+                    float ny = 0f;
+                    if (needNormal)
+                    {
+                        if (hasNorms)
+                        {
+                            ny = Mathf.Abs(xf.MultiplyVector(norms[i0] + norms[i1] + norms[i2]).normalized.y);
+                        }
+                        else
+                        {
+                            Vector3 fn = Vector3.Cross(w1 - w0, w2 - w0);
+                            float ln = fn.magnitude;
+                            if (ln < 1e-9f) continue;
+                            ny = Mathf.Abs(fn.y / ln);
+                        }
+                    }
 
-                    float x0 = w0.x / u, y0 = w0.z / u;
-                    float x1 = w1.x / u, y1 = w1.z / u;
-                    float x2 = w2.x / u, y2 = w2.z / u;
+                    float x0 = w0.x / u, y0 = w0.z / u, z0 = w0.y / u;
+                    float x1 = w1.x / u, y1 = w1.z / u, z1 = w1.y / u;
+                    float x2 = w2.x / u, y2 = w2.z / u, z2 = w2.y / u;
+                    float minz = Mathf.Min(z0, Mathf.Min(z1, z2));
+                    float maxz = Mathf.Max(z0, Mathf.Max(z1, z2));
                     float minx = Mathf.Min(x0, Mathf.Min(x1, x2));
                     float maxx = Mathf.Max(x0, Mathf.Max(x1, x2));
                     float miny = Mathf.Min(y0, Mathf.Min(y1, y2));
@@ -452,20 +246,131 @@ namespace Fbt.Tools
                     int c1 = Mathf.Min(nw - 1, Mathf.FloorToInt((maxx - ox) / cell));
                     int r0 = Mathf.Max(0, Mathf.FloorToInt((miny - oy) / cell));
                     int r1 = Mathf.Min(nh - 1, Mathf.FloorToInt((maxy - oy) / cell));
-                    for (int r = r0; r <= r1; r++)
+                    if (c0 > c1 || r0 > r1) continue;
+
+                    var tri = new RasterTri(x0, y0, x1, y1, x2, y2, minz, maxz, ny, c0, c1, r0, r1);
+                    visitor(in tri);
+                }
+            }
+        }
+
+        static float SampleCellGround(float[] hgrid, int hw, int hh, int r, int c)
+        {
+            int hr = Mathf.Clamp(r * 2, 0, hh - 1);
+            int hr1 = Mathf.Min(hr + 1, hh - 1);
+            int hc = Mathf.Clamp(c * 2, 0, hw - 1);
+            int hc1 = Mathf.Min(hc + 1, hw - 1);
+            return (hgrid[hr * hw + hc] + hgrid[hr * hw + hc1] + hgrid[hr1 * hw + hc] + hgrid[hr1 * hw + hc1]) * 0.25f;
+        }
+
+        static void RasterizeObstacles(MeshFilter mf, int onlySurf, float minTriH, float loPad,
+            float ox, float oy, int nw, int nh, float cell, int hw, int hh, float hcell,
+            float[] hgrid, byte[] blocked, byte[] ignoreMask = null, byte[] lowSmallBlocked = null)
+        {
+            const float LowPropMaxHeight = 85f;
+            ForEachMeshTriangle(mf, onlySurf, ox, oy, nw, nh, cell, useVertexNormals: true, needNormal: true, (in RasterTri tri) =>
+            {
+                if (minTriH > 0f && (tri.AbsNormalY > 0.35f || (tri.MaxZ - tri.MinZ) < minTriH)) return;
+                bool flatTri = tri.AbsNormalY > 0.75f;
+                for (int r = tri.R0; r <= tri.R1; r++)
+                {
+                    float cy0 = oy + r * cell, cy1 = cy0 + cell;
+                    int rowOff = r * nw;
+                    for (int c = tri.C0; c <= tri.C1; c++)
                     {
-                        float py = oy + (r + 0.5f) * cell;
-                        int rowOff = r * nw;
-                        for (int c = c0; c <= c1; c++)
+                        int idx = rowOff + c;
+                        if (blocked[idx] != 0 || (ignoreMask != null && ignoreMask[idx] != 0)) continue;
+                        float cx0 = ox + c * cell, cx1 = cx0 + cell;
+                        if (!TriOverlapsRect(tri.X0, tri.Y0, tri.X1, tri.Y1, tri.X2, tri.Y2, cx0, cy0, cx1, cy1)) continue;
+                        float g = SampleCellGround(hgrid, hw, hh, r, c);
+                        if (tri.MinZ > g + ObstacleHigh || tri.MaxZ < g + loPad) continue;
+                        if (flatTri && tri.MaxZ < g + 22f) continue;
+                        if (lowSmallBlocked != null && tri.MaxZ <= g + LowPropMaxHeight)
+                            lowSmallBlocked[idx] = 1;
+                        else
+                            blocked[idx] = 1;
+                    }
+                }
+            });
+        }
+
+        static void RasterizeJumpTops(MeshFilter mf, int onlySurf, float minTriH,
+            float ox, float oy, int nw, int nh, float cell,
+            byte[] eligible, byte[] ignoreMask, float[] cellG, float[] refG,
+            float[] coreTop, float[] fullTop, bool solidRoofBarrier = false)
+        {
+            ForEachMeshTriangle(mf, onlySurf, ox, oy, nw, nh, cell, useVertexNormals: true, needNormal: minTriH > 0f, (in RasterTri tri) =>
+            {
+                if (minTriH > 0f && (tri.AbsNormalY > 0.35f || (tri.MaxZ - tri.MinZ) < minTriH)) return;
+                for (int r = tri.R0; r <= tri.R1; r++)
+                {
+                    float cy0 = oy + r * cell, cy1 = cy0 + cell;
+                    int rowOff = r * nw;
+                    for (int c = tri.C0; c <= tri.C1; c++)
+                    {
+                        int idx = rowOff + c;
+                        if (eligible[idx] == 0 || (ignoreMask != null && ignoreMask[idx] != 0)) continue;
+                        if (tri.MinZ > refG[idx] + JumpOverheadCutoff || tri.MaxZ < cellG[idx] + JumpMinObstacleRise) continue;
+                        float cx0 = ox + c * cell, cx1 = cx0 + cell;
+                        if (!TriOverlapsRect(tri.X0, tri.Y0, tri.X1, tri.Y1, tri.X2, tri.Y2, cx0, cy0, cx1, cy1)) continue;
+                        float stamp = solidRoofBarrier ? float.PositiveInfinity : tri.MaxZ;
+                        if (stamp > fullTop[idx]) fullTop[idx] = stamp;
+                        if (stamp > coreTop[idx]
+                            && TriOverlapsRect(tri.X0, tri.Y0, tri.X1, tri.Y1, tri.X2, tri.Y2,
+                                cx0 + JumpCoreInset, cy0 + JumpCoreInset,
+                                cx1 - JumpCoreInset, cy1 - JumpCoreInset))
                         {
-                            if (roadMask[rowOff + c] != 0) continue;
-                            float px = ox + (c + 0.5f) * cell;
-                            if (PointInTri(px, py, x0, y0, x1, y1, x2, y2))
-                                roadMask[rowOff + c] = 1;
+                            coreTop[idx] = stamp;
                         }
                     }
                 }
-            }
+            });
+        }
+
+        static void RasterizeSightBlockers(MeshFilter mf,
+            float ox, float oy, int nw, int nh, float cell, int hw, int hh,
+            float[] hgrid, byte[] sightBlocked)
+        {
+            ForEachMeshTriangle(mf, -1, ox, oy, nw, nh, cell, useVertexNormals: true, needNormal: true, (in RasterTri tri) =>
+            {
+                if (tri.AbsNormalY > 0.72f) return;
+                for (int r = tri.R0; r <= tri.R1; r++)
+                {
+                    float cy0 = oy + r * cell, cy1 = cy0 + cell;
+                    int rowOff = r * nw;
+                    for (int c = tri.C0; c <= tri.C1; c++)
+                    {
+                        int idx = rowOff + c;
+                        if (sightBlocked[idx] != 0) continue;
+                        float cx0 = ox + c * cell, cx1 = cx0 + cell;
+                        if (!TriOverlapsRect(tri.X0, tri.Y0, tri.X1, tri.Y1, tri.X2, tri.Y2, cx0, cy0, cx1, cy1)) continue;
+                        float g = SampleCellGround(hgrid, hw, hh, r, c);
+                        if (tri.MinZ > g + 125f || tri.MaxZ < g + 175f) continue;
+                        sightBlocked[idx] = 1;
+                    }
+                }
+            });
+        }
+
+        static void RasterizeRoadMask(MeshFilter mf, int onlySurf, float ox, float oy, int nw, int nh, float cell, byte[] roadMask)
+        {
+            ForEachMeshTriangle(mf, onlySurf, ox, oy, nw, nh, cell, useVertexNormals: false, needNormal: true, (in RasterTri tri) =>
+            {
+                if (tri.AbsNormalY < 0.45f) return;
+                for (int r = tri.R0; r <= tri.R1; r++)
+                {
+                    float py = oy + (r + 0.5f) * cell;
+                    int rowOff = r * nw;
+                    for (int c = tri.C0; c <= tri.C1; c++)
+                    {
+                        int idx = rowOff + c;
+                        if (roadMask[idx] != 0) continue;
+                        float px = ox + (c + 0.5f) * cell;
+                        if (PointInTri(px, py, tri.X0, tri.Y0, tri.X1, tri.Y1, tri.X2, tri.Y2))
+                            roadMask[idx] = 1;
+                    }
+                }
+            });
         }
 
         static bool TriOverlapsRect(float x0, float y0, float x1, float y1, float x2, float y2,

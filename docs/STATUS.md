@@ -30,29 +30,23 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 ## Last session (2026-12-20)
 
-- **Kishibe Rohan release (`0.6.16`), Relic, `RohanTalents.BeneficialArt`, `RohanTalents.ManuscriptDetonation` & damage pass**
-  (`Loadouts.cs`, `Items.cs`, `RohanAllyModifiers.cs`, `RohanBookCommand.cs`, `RohanCombo.cs`, `RohanPaperStack.cs`,
-  `RohanStory.cs`, `RohanStand.cs`, `CommandBookPanel.cs`, `RohanLoadoutView.cs`, `AbilityVisuals.Rohan.cs`,
-  `TalentVisuals.Rohan.cs`, `MangaDraw.shader`, `PatchNotesPanel.cs`, `RohanPaperStackTests.cs`, `RohanTalentsTests.cs`):
-  all 14 talents complete incl. Yellow 3 `RohanTalents.ManuscriptDetonation` (+1 stack, −4 s CD, +10 s duration,
-  piercing Q / knockback 320 u AoE detonation + 0.14 s chain), bumped Q/MeleeQ/W/R INT multipliers, and reworked `MangaDraw.shader`.
-- **Billy Red 2 Nerf & Duel Big Bob Lock (`0.6.16`)** (`BillyTalents.cs`, `BillyQ.cs`, `SimulationMasters.cs`,
-  `SimulationItems.cs`, `PatchNotesPanel.cs`, `BillyTests.Red2.cs`, `DuelEventTests.cs`):
-  nerfed `BillyTalents.Quickdraw` (Q `−15%`, W `+35%` spd / `−30%` dmg / `0.15` s stun, E `650`, stance `0.22` s CD / `50%` dmg / `3.2` s);
-  locked `ItemId.BigBob` during `DuelState` via `Simulation.IsItemLockedInDuel` (`DuelState.BigBobCost` `12500`, `ItemCatalog.BigBobCooldown` `30` s,
-  `DuelState.SquashRainCost` `8500`); removed placed Sentry Ward ground radius overlay (`GameHud.Overlays.cs`).
-- **Reworked Item: Apostle of Hitogami (`ItemId.HitogamiRat`, `0.6.16`)** (`HitogamiRat.cs`, `MapNavGrid.Buildings.cs`,
-  `SimulationItems.Deployables.cs`, `PlayerInput.cs`, `UnitViews.Items.cs`, `HitogamiRatTests.cs`):
-  targets map buildings (`ItemTargetKind.Building`, `600` u), hides (`HitogamiRatStage.Infested`) until an enemy enters `300` u,
-  chases `3.0` s (`460` spd), inflates `3.37` s, explodes (450 u, LVL 2, 450 mag dmg) + `10` s `HitogamiPoisonModifier` (35 mag DPS).
-- **Tohno Shiki QTE Mindscape & Pure Nanaya F / Post-W Q2 & E2** (`TohnoQteTrial.cs`, `TohnoShikiD.cs`, `NanayaW.cs`,
-  `NanayaF.cs`, `NanayaQ2.cs`, `NanayaE2.cs`, `NanayaFView.cs`, `NanayaPostWView.cs`, `TohnoQteDirectorView.cs`,
-  `TohnoShikiTests.cs`, `TohnoShikiPostWTests.cs`):
-  12-act QTE duels (`TohnoQteOpponent.EnemyNanaya` & `TohnoQteOpponent.EnemyTohno`);
-  `NanayaF` (`nanaya_f`, Сэнса: 1050 u climb, 4 s perch, F vaults, Q ≤4 rebounds, W launch at 2200 spd (+15%/bounce) with
-  280 u corridor homing, 260 u post-hit landing, dive-aligned `test_part_small1.vpcf`, `nanaya_jump` audio);
-  Pure Nanaya `NanayaW` finish opens a 3.5 s window unlocking `NanayaQ2` (Q: LVL 2 dash + 3-hit aerial launch/slam)
-  and `NanayaE2` (E: 3 melee strikes, 2 afterimages, magenta `e_basicstrike_blue.mdx`).
+- **Full codebase audit, P0 bugfixes & deduplication** (`StandControllerAbility.cs`, `ChargePool.cs`,
+  `SharedStatusModifiers.cs`, `ViewRuntimeUtils.cs`, `HudAssets.cs`, `RasterEmblemCompositor.cs`,
+  `MeshClusterUtils.cs`, `RohanSharedVfxAssets.cs`, `TohnoQteChoreographyShared.cs`, `SimTest.cs`,
+  `AuditRefactorRegressionTests.cs`, `PatchNotesPanel.ArchiveLegacy.cs`):
+  - Fixed Core/Net bugs: 5× Bruno `Simulation.CanGrabEnemy` LVL checks + `BrunoR` clash guards,
+    `LeiHengD`/`MetalBatT.cs`/`RicardoF` `Simulation.HasBlockingDefense`, `HeiW`/`HeiDaggerNetwork`
+    `IChargeAbility.RefillCharges` Zelretch CD refund, `HeiF` shield source + removal, `RohanStandController` stunned-leash cap,
+    `VespaW` CDR scaling, Duel `Simulation.TryGiveItemToUnit` stacking, `GameNet` session-reset / `GameNet.SpawnTestEnemy` / `GameNet.CanAdjustPreviewSpeed`.
+  - Fixed View/HUD/Map leaks & bugs: `GameHud` `IHudModal` registry + OnDisable glass-shatter leak,
+    per-frame `Resources.Load` in `HudModifiers`/`GameHud.Overlays.cs`, `UnitViews.LeiHengFx.cs` D-proc cache,
+    `UnitViews.Billy3pKnife.cs` mirror-match cache + 10 static GPU disposal hooks in `UnitViews`,
+    `DuelZoneView` shader fallback & `DuelZoneView.Dispose`, `TohnoQteChoreographyShared.cs` hit-stop parity, `MapWorld` 5× raycast dedup,
+    `FuyukiDistrictUtils.KnownDistrictSuffixes` NE suffix + map builder/VFX/dead-code cleanup, `DocsFreshnessTests` (`Loadouts.SandboxHeroes`).
+- **Cumulative counter thresholds (`0.6.16`)** (`LiShuwenF.cs`, `MetalBatT.cs`, `RicardoF.cs`, `PatchNotesPanel.cs`):
+  `LiShuwenF` (`>= 50` / `>= 150`), `MetalBatTUnbroken` & `RicardoF` (`>= 75` / `>= 150`) accumulate sub-threshold hits.
+- **Kishibe Rohan (`0.6.16`), Billy/Big Bob/Hei/`ItemId.HitogamiRat`, Tohno Shiki QTE & Pure Nanaya F/W/Q2/E2**:
+  14 Rohan talents & `MangaDraw.shader`; `ItemId.BigBob` locked in `DuelState`, `ItemId.HitogamiRat`; 12-act QTE & Pure Nanaya kit.
 
 ## Not committed
 

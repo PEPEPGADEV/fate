@@ -12,7 +12,7 @@ namespace Fbt.View
     /// procedural Unlimited Blade Works gears &amp; Magic Circuit backdrop, live Command Seal pips in the header,
     /// and a Structural Analysis blueprint inspector on the right with one-click casting.
     /// </summary>
-    public sealed class ShiroProjectionPanel
+    public sealed class ShiroProjectionPanel : IHudModal
     {
         enum ItemCategory : byte { BaseShop, BlackMarket, Special, Relic, Synthesis }
 
@@ -60,7 +60,6 @@ namespace Fbt.View
         int shownMana = -1, shownMaxMana = -1, shownFree = -1, shownMaxFree = -1, shownStage = -1, shownDiscount = -1, shownWtf = -1;
         int shownActiveTenths = -1, shownActiveDone = -1;
         int shownBpCost = -1, shownBpDone = -1, shownBpPlanned = -1, shownBpFreeUsed = -1, shownBpTenths = -1;
-        Texture2D idleEmblemTex;
 
         public bool IsOpen { get; private set; }
 
@@ -191,14 +190,7 @@ namespace Fbt.View
             overlay.Add(window);
 
             // Insert before #menu so the F10 sandbox drawer stays accessible beside the modal.
-            var host = root?.Q("hud-root") ?? root;
-            var menuEl = host?.Q("menu");
-            if (host != null)
-            {
-                int idx = menuEl != null ? host.IndexOf(menuEl) : -1;
-                if (idx >= 0) host.Insert(idx, overlay);
-                else host.Add(overlay);
-            }
+            HudChrome.MountInHudRoot(root, overlay, anchorBefore: "menu", fallbackAnchorBefore: null);
         }
 
         public void Open(Unit hero, Unit master, int abilityIndex)
@@ -634,8 +626,7 @@ namespace Fbt.View
                 bpCategoryLabel.text = "TRACE ON";
                 SetCategoryClasses(bpCategoryLabel, ItemCategory.BaseShop);
                 bpTitle.text = "Оценка конструкции";
-                idleEmblemTex ??= Resources.Load<Texture2D>("Hud/shiro_f");
-                bpIcon.style.backgroundImage = new StyleBackground(idleEmblemTex);
+                bpIcon.style.backgroundImage = new StyleBackground(HudAssets.LoadTexture("Hud/shiro_f"));
 
                 int disc = proj != null ? proj.DiscountPercent(currentMaster) : 0;
                 int free = proj != null ? proj.FreeProjections : 0;
@@ -977,8 +968,7 @@ namespace Fbt.View
 
         static VisualElement El(string className, string name = null, bool ignorePick = true, string extraClass = null)
         {
-            var el = new VisualElement { pickingMode = ignorePick ? PickingMode.Ignore : PickingMode.Position };
-            if (name != null) el.name = name;
+            var el = HudChrome.El(name, ignorePick);
             el.AddToClassList(className);
             if (extraClass != null) el.AddToClassList(extraClass);
             return el;

@@ -148,7 +148,7 @@ namespace Fbt.Tools
         }
 
         internal static SchoolCampusResult BuildSchoolCampusAndSportsCourt(
-            List<Mesh> allMeshes, in LampTemplates lamps, List<Vector3> lightPositions)
+            List<Mesh> allMeshes, in NorthCanalLampTemplates lamps, List<Vector3> lightPositions)
         {
             var wallGen = new MeshGen();
             var copingGen = new MeshGen();
@@ -260,13 +260,13 @@ namespace Fbt.Tools
             wallGen.AddSlopedWingBlock(new Vector2(-68.72f, 11.32f), new Vector2(-65.84f, 11.32f), SchoolWallBot, 2.62f, SchoolWallTop, 0.38f, copingGen);
 
             // Center steel handrails on Stair_10_SchoolBack and Stair_13_SchoolWestPark
-            AddStairCenterHandrail(handrailGen, new Vector3(-60.40f, TerracesY, 22.48f), new Vector3(-60.40f, SchoolY, 19.60f));
-            AddStairCenterHandrail(handrailGen, new Vector3(-68.72f, TerracesY, 9.84f), new Vector3(-65.84f, SchoolY, 9.84f));
+            handrailGen.AddStairHandrail(new Vector3(-60.40f, TerracesY, 22.48f), new Vector3(-60.40f, SchoolY, 19.60f));
+            handrailGen.AddStairHandrail(new Vector3(-68.72f, TerracesY, 9.84f), new Vector3(-65.84f, SchoolY, 9.84f));
         }
 
         static void BuildPerimeterFencesAndLamps(
             MeshGen plinthGen, MeshGen barGen, MeshGen frameGen, MeshGen glowGen,
-            in LampTemplates lamps, List<Vector3> lightPositions)
+            in NorthCanalLampTemplates lamps, List<Vector3> lightPositions)
         {
             var runs = new (Vector3 from, Vector3 to, float[] lamps)[]
             {
@@ -282,7 +282,7 @@ namespace Fbt.Tools
 
             foreach (var r in runs)
             {
-                AddNorthCanalFenceRun(plinthGen, barGen, frameGen, glowGen, r.from, r.to, r.lamps, in lamps, lightPositions);
+                FuyukiDistrictUtils.AddNorthCanalFenceRun(plinthGen, barGen, frameGen, glowGen, r.from, r.to, r.lamps, in lamps, lightPositions);
             }
         }
 
@@ -467,17 +467,6 @@ namespace Fbt.Tools
             stoneGen.AddBox(center + new Vector3(half - t * 0.5f, h * 0.5f, 0f), new Vector3(t, h, size - t * 2f));
         }
 
-        static void AddStairCenterHandrail(MeshGen hg, Vector3 bot, Vector3 top)
-        {
-            const float railH = 0.78f;
-            for (int i = 0; i <= 3; i++)
-            {
-                Vector3 p = Vector3.Lerp(bot, top, i / 3f);
-                hg.AddBox(p + Vector3.up * (railH * 0.5f), new Vector3(0.045f, railH, 0.045f));
-            }
-            AddBeam(hg, bot + Vector3.up * railH, top + Vector3.up * railH, 0.05f, endPad: 0.08f);
-        }
-
         static void AddBeam(MeshGen gen, Vector3 a, Vector3 b, float thickness, float endPad = 0f)
         {
             Vector3 d = b - a;
@@ -486,89 +475,6 @@ namespace Fbt.Tools
             float yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
             float pitch = -Mathf.Asin(Mathf.Clamp(d.y / len, -1f, 1f)) * Mathf.Rad2Deg;
             gen.AddBox((a + b) * 0.5f, new Vector3(thickness, thickness, len + endPad), yawDeg: yaw, tiltDegX: pitch);
-        }
-
-        static void AddNorthCanalFenceRun(
-            MeshGen plinthGen, MeshGen barGen,
-            MeshGen lanternFrameGen, MeshGen lanternGlowGen,
-            Vector3 from, Vector3 to, float[] lampStations,
-            in LampTemplates lamps, List<Vector3> lightPositions)
-        {
-            Vector3 delta = to - from;
-            float totalLen = delta.magnitude;
-            if (totalLen < 0.20f) return;
-
-            Vector3 dir = delta / totalLen;
-            Vector3 horizDir = new Vector3(delta.x, 0f, delta.z);
-            float horizLen = horizDir.magnitude;
-            float yaw = Mathf.Atan2(horizDir.x, horizDir.z) * Mathf.Rad2Deg;
-            float pitch = horizLen > 1e-4f ? -Mathf.Atan2(delta.y, horizLen) * Mathf.Rad2Deg : 0f;
-
-            var allPlinthStations = new List<float>();
-            if (lampStations != null) allPlinthStations.AddRange(lampStations);
-            allPlinthStations.Sort();
-
-            bool NearPlinth(float s, float pad)
-            {
-                for (int i = 0; i < allPlinthStations.Count; i++)
-                    if (Mathf.Abs(s - allPlinthStations[i]) < pad) return true;
-                return false;
-            }
-
-            if (lampStations != null)
-            {
-                foreach (float sLamp in lampStations)
-                {
-                    Vector3 lp = from + dir * sLamp;
-                    lamps.Plinth.Stamp(plinthGen, lp, yaw, Vector3.one);
-                    lamps.Pole.Stamp(lanternFrameGen, lp, yaw, Vector3.one);
-                    lamps.Globe.Stamp(lanternGlowGen, lp, yaw, Vector3.one);
-                    lightPositions.Add(lp + Vector3.up * 2.32f);
-                }
-            }
-
-            // Main ~1.0m vertical posts (0.052 x 0.610 x 0.056m)
-            int postSegs = Mathf.Max(1, Mathf.RoundToInt(totalLen / 1.00f));
-            var postStations = new List<float>(postSegs + 1);
-            for (int i = 0; i <= postSegs; i++)
-            {
-                float s = totalLen * (i / (float)postSegs);
-                if (NearPlinth(s, 0.21f)) continue;
-                postStations.Add(s);
-                barGen.AddBox(from + dir * s + Vector3.up * 0.305f, new Vector3(0.052f, 0.610f, 0.056f), yaw);
-            }
-
-            // Continuous top rail (+0.580m) & upper-mid rail (+0.490m)
-            Vector3 mid = (from + to) * 0.5f;
-            barGen.AddBox(mid + Vector3.up * 0.580f, new Vector3(0.048f, 0.040f, totalLen), yaw, pitch);
-            barGen.AddBox(mid + Vector3.up * 0.490f, new Vector3(0.026f, 0.026f, totalLen), yaw, pitch);
-
-            // Bottom rail (+0.090m) split at plinth edges (+-0.185m)
-            float cur = 0f;
-            for (int i = 0; i <= allPlinthStations.Count; i++)
-            {
-                float segEnd = i < allPlinthStations.Count ? allPlinthStations[i] - 0.185f : totalLen;
-                if (segEnd - cur > 0.06f)
-                {
-                    Vector3 subMid = from + dir * ((cur + segEnd) * 0.5f);
-                    barGen.AddBox(subMid + Vector3.up * 0.090f, new Vector3(0.026f, 0.026f, segEnd - cur), yaw, pitch);
-                }
-                if (i < allPlinthStations.Count)
-                    cur = Mathf.Max(cur, allPlinthStations[i] + 0.185f);
-            }
-
-            // Dense 0.120m vertical pickets
-            int picketCount = Mathf.FloorToInt(totalLen / 0.120f);
-            for (int k = 1; k < picketCount; k++)
-            {
-                float s = k * 0.120f;
-                if (s > totalLen - 0.06f || NearPlinth(s, 0.205f)) continue;
-                bool nearPost = false;
-                for (int p = 0; p < postStations.Count; p++)
-                    if (Mathf.Abs(s - postStations[p]) < 0.045f) { nearPost = true; break; }
-                if (nearPost) continue;
-                barGen.AddBox(from + dir * s + Vector3.up * 0.290f, new Vector3(0.018f, 0.400f, 0.018f), yaw);
-            }
         }
 
         static void AddCourtRectLine(MeshGen gen, float x0, float z0, float x1, float z1, float y)

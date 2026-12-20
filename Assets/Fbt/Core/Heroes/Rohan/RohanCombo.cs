@@ -427,12 +427,8 @@ namespace Fbt.Core
             }
         }
 
-        void EmitCue(Simulation sim, Unit caster, int cueKind)
-        {
-            int idx = caster.abilities.IndexOf(this);
-            if (idx >= 0)
-                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: caster.Position, secondaryId: cueKind);
-        }
+        void EmitCue(Simulation sim, Unit caster, int cueKind) =>
+            base.EmitCue(sim, caster, cueKind, position: caster?.Position);
 
         internal override bool HasSnapshotState =>
             Stage != RohanComboStage.None || StageRemaining > 0f || pushTimer != 0f || ReviveStartHealth > 0f || timeStopEnded;

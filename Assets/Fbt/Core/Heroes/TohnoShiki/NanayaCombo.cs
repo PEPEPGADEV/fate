@@ -601,12 +601,6 @@ namespace Fbt.Core
             && (u.Kind == UnitKind.Hero || (u.Kind == UnitKind.Master && u.MasterState == MasterState.Active))
             && !u.IsProtected && !u.IsHiddenFromMap && !u.IsComboProtected;
 
-        void EmitCue(Simulation sim, Unit caster, int cue, Vector2 pos)
-        {
-            int idx = caster.abilities.IndexOf(this);
-            if (idx >= 0) sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: pos, secondaryId: cue);
-        }
-
         internal override void CancelActive(Simulation sim, Unit caster) => End(sim, caster);
 
         internal override void ForceEndCombo(Simulation sim, Unit caster)

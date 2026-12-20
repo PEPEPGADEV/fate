@@ -507,12 +507,6 @@ namespace Fbt.Core
             return sim.FindClearSpace(caster, sim.SettleOnNav(desired, vZone, vComp));
         }
 
-        void EmitCue(Simulation sim, Unit caster, int cue, Vector2 pos)
-        {
-            int idx = caster.abilities.IndexOf(this);
-            if (idx >= 0) sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: pos, secondaryId: cue);
-        }
-
         void ClearActiveFields()
         {
             Stage = RicardoEStage.None;

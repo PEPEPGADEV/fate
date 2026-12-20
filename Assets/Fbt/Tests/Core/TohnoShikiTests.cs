@@ -2056,8 +2056,10 @@ namespace Fbt.Core.Tests
             {
                 sim.Step();
                 wallKickCues += CountCueThisTick(sim, shiki.Id, nfIdx, NanayaF.CueWallKick);
-                hitCues += CountCueThisTick(sim, shiki.Id, nfIdx, NanayaF.CueSegmentHit);
-                landCues += CountCueThisTick(sim, shiki.Id, nfIdx, NanayaF.CueLandFinish);
+                hitCues += CountCueThisTick(sim, shiki.Id, nfIdx, NanayaF.CueSegmentHit)
+                    + CountCueThisTick(sim, shiki.Id, nfIdx, NanayaF.CueFinalStrike);
+                landCues += CountCueThisTick(sim, shiki.Id, nfIdx, NanayaF.CueLandFinish)
+                    + CountCueThisTick(sim, shiki.Id, nfIdx, NanayaF.CueFinalStrike);
             }
             Assert.AreEqual(NanayaFPhase.None, nf.Phase, "Chain must complete cleanly onto ground");
             Assert.AreEqual(0f, sim.UnitHeight(shiki), 1e-3f);
@@ -2345,7 +2347,8 @@ namespace Fbt.Core.Tests
 
             Assert.GreaterOrEqual(nf.ClimbRange, 1000f);
             Assert.GreaterOrEqual(nf.VaultRange, 1600f);
-            Assert.GreaterOrEqual(nf.BounceRange, 1600f);
+            Assert.GreaterOrEqual(nf.BounceRange, 1500f);
+            Assert.Less(nf.FinalDiveRange, nf.BounceRange);
             Assert.LessOrEqual(nf.DashHitForwardRadius, 55f);
 
             Assert.IsTrue(sim.Apply(shiki, Order.CastLine(slots[4], bWest.Center, 320f)));

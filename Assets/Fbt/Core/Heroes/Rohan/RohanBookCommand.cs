@@ -311,7 +311,7 @@ namespace Fbt.Core
             }
         }
 
-        static void TrimRuleModifiersToCapacity(Unit target, Unit owner, int maxRules)
+        static void TrimRuleModifiersToCapacity<TMod>(Unit target, Unit owner, int maxRules) where TMod : Modifier
         {
             if (target == null) return;
             if (maxRules <= 1)
@@ -321,43 +321,14 @@ namespace Fbt.Core
             }
             int count = 0;
             for (int i = 0; i < target.modifiers.Count; i++)
-                if (target.modifiers[i] is RohanWrittenRuleModifier m && (owner == null || m.Caster == owner))
+                if (target.modifiers[i] is TMod m && (owner == null || m.Caster == owner))
                     count++;
             while (count >= maxRules)
             {
                 int oldest = -1;
                 for (int i = 0; i < target.modifiers.Count; i++)
                 {
-                    if (target.modifiers[i] is RohanWrittenRuleModifier m && (owner == null || m.Caster == owner))
-                    {
-                        oldest = i;
-                        break;
-                    }
-                }
-                if (oldest < 0) break;
-                target.modifiers.RemoveAt(oldest);
-                count--;
-            }
-        }
-
-        static void TrimAllyRuleModifiersToCapacity(Unit target, Unit owner, int maxRules)
-        {
-            if (target == null) return;
-            if (maxRules <= 1)
-            {
-                RemoveRuleModifiers(target, owner);
-                return;
-            }
-            int count = 0;
-            for (int i = 0; i < target.modifiers.Count; i++)
-                if (target.modifiers[i] is RohanAllyRuleModifier m && (owner == null || m.Caster == owner))
-                    count++;
-            while (count >= maxRules)
-            {
-                int oldest = -1;
-                for (int i = 0; i < target.modifiers.Count; i++)
-                {
-                    if (target.modifiers[i] is RohanAllyRuleModifier m && (owner == null || m.Caster == owner))
+                    if (target.modifiers[i] is TMod m && (owner == null || m.Caster == owner))
                     {
                         oldest = i;
                         break;
@@ -649,7 +620,7 @@ namespace Fbt.Core
                 if (sim.IsAuthority)
                 {
                     int maxRules = RohanCombo.IsAwakened(owner) ? 2 : 1;
-                    TrimAllyRuleModifiersToCapacity(target, owner, maxRules);
+                    TrimRuleModifiersToCapacity<RohanAllyRuleModifier>(target, owner, maxRules);
 
                     SpendSlotAndAdvance(sim, owner, slotIdx, slot);
 
@@ -685,7 +656,7 @@ namespace Fbt.Core
             if (sim.IsAuthority)
             {
                 int maxRules = RohanCombo.IsAwakened(owner) ? 2 : 1;
-                TrimRuleModifiersToCapacity(target, owner, maxRules);
+                TrimRuleModifiersToCapacity<RohanWrittenRuleModifier>(target, owner, maxRules);
 
                 SpendSlotAndAdvance(sim, owner, slotIdx, slot);
 
@@ -737,7 +708,7 @@ namespace Fbt.Core
                 {
                     var target = targets[i];
                     if (target == null || !target.IsAlive) continue;
-                    TrimRuleModifiersToCapacity(target, owner, maxRules);
+                    TrimRuleModifiersToCapacity<RohanWrittenRuleModifier>(target, owner, maxRules);
                     if (!sim.Wtf && ctrl.PerTargetCooldown > 0f)
                         SetTargetCooldown(target.Id, ctrl.PerTargetCooldown);
                     lastInscribedTargetId = target.Id;

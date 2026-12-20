@@ -278,7 +278,7 @@ namespace Fbt.View
                 // Vertical hex crystal barrier wall: visible while active or shattering out.
                 bool showWall = active || (slot.DissolveT >= 0f && slot.DissolveT < 1f);
                 float wallVis = active
-                    ? SmoothStep01(slot.EnterT)
+                    ? ViewRuntimeUtils.SmoothStep01(slot.EnterT)
                     : (slot.DissolveT >= 0f ? Mathf.Clamp01(1f - slot.DissolveT * 0.45f) : 0f);
                 float wallDissolve = active ? 0f : Mathf.Clamp01(slot.DissolveT);
                 float wallUrgency = active && field.FieldRemaining <= UrgencyWindowSeconds
@@ -333,10 +333,10 @@ namespace Fbt.View
             foreach (var kv in slots)
             {
                 var s = kv.Value;
-                DestroyRuntime(s.GroundMesh);
-                DestroyRuntime(s.GroundGo);
-                DestroyRuntime(s.WallMesh);
-                DestroyRuntime(s.WallGo);
+                ViewRuntimeUtils.DestroySafe(s.GroundMesh);
+                ViewRuntimeUtils.DestroySafe(s.GroundGo);
+                ViewRuntimeUtils.DestroySafe(s.WallMesh);
+                ViewRuntimeUtils.DestroySafe(s.WallGo);
             }
             slots.Clear();
         }
@@ -403,19 +403,6 @@ namespace Fbt.View
             slot.LastCenterX = centerSim.X;
             slot.LastCenterY = centerSim.Y;
             slot.LastRadiusSim = radiusSim;
-        }
-
-        static float SmoothStep01(float t)
-        {
-            t = Mathf.Clamp01(t);
-            return t * t * (3f - 2f * t);
-        }
-
-        static void DestroyRuntime(Object obj)
-        {
-            if (obj == null) return;
-            if (Application.isPlaying) Object.Destroy(obj);
-            else Object.DestroyImmediate(obj);
         }
     }
 }

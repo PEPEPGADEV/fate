@@ -278,49 +278,10 @@ namespace Fbt.View
                     }
 
                     // 2. Fullscreen noir monochrome + enemy color-pop / through-wall X-ray composite.
-                    TextureHandle compositeSrc;
-                    TextureHandle compositeDst;
-                    if (!resources.isActiveTargetBackBuffer
-                        && cameraData.resolveFinalTarget
-                        && cameraData.renderType == CameraRenderType.Base
-                        && resources.cameraColor.IsValid())
-                    {
-                        var srcDesc = renderGraph.GetTextureDesc(resources.cameraColor);
-                        if (srcDesc.msaaSamples == MSAASamples.None && !srcDesc.bindTextureMS)
-                        {
-                            srcDesc.name = "_FbtNoirAimOut";
-                            srcDesc.clearBuffer = false;
-                            srcDesc.filterMode = FilterMode.Bilinear;
-                            compositeSrc = resources.cameraColor;
-                            compositeDst = renderGraph.CreateTexture(srcDesc);
-                            swappedColor = true;
-                        }
-                        else
-                        {
-                            compositeSrc = default;
-                            compositeDst = default;
-                        }
-                    }
-                    else
-                    {
-                        compositeSrc = default;
-                        compositeDst = default;
-                    }
-
-                    if (!swappedColor)
-                    {
-                        var copyDesc = colorDesc;
-                        copyDesc.name = "_FbtNoirAimCopy";
-                        copyDesc.depthBufferBits = DepthBits.None;
-                        copyDesc.msaaSamples = MSAASamples.None;
-                        copyDesc.bindTextureMS = false;
-                        copyDesc.clearBuffer = false;
-                        copyDesc.filterMode = FilterMode.Bilinear;
-                        var copyTex = renderGraph.CreateTexture(copyDesc);
-                        renderGraph.AddBlitPass(resources.activeColorTexture, copyTex, Vector2.one, Vector2.zero, passName: "Fbt Noir Aim Copy");
-                        compositeSrc = copyTex;
-                        compositeDst = resources.activeColorTexture;
-                    }
+                    swappedColor = RecordColorSwapOrCopy(
+                        renderGraph, resources, cameraData,
+                        "_FbtNoirAimOut", "_FbtNoirAimCopy", "Fbt Noir Aim Copy",
+                        out var compositeSrc, out var compositeDst);
 
                     using (var builder = renderGraph.AddRasterRenderPass<CompositeData>("Fbt Noir Aim Composite", out var data))
                     {

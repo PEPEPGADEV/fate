@@ -24,30 +24,30 @@ namespace Fbt.Tools
     /// </summary>
     public static class FuyukiMatouBuilder
     {
-        public const string CityDressPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/CityDress.prefab";
-        public const string StreetLampsPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/StreetLamps.prefab";
-        public const string TreesPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/Trees.prefab";
-        public const string MatouMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiMatou_meshes.asset";
+        public const string CityDressPrefabPath = FuyukiPaths.CityDressPrefab;
+        public const string StreetLampsPrefabPath = FuyukiPaths.StreetLampsPrefab;
+        public const string TreesPrefabPath = FuyukiPaths.TreesPrefab;
+        public const string MatouMeshesPath = FuyukiPaths.MeshesDir + "/FuyukiMatou_meshes.asset";
         public const string GroupName = "MatouMansion";
 
-        const string WallStoneMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_078.mat";
-        const string CopingMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_079.mat";
-        const string RoofTileMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_686.mat";
-        const string IronMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_wrought_iron.mat";
-        const string DarkTimberMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_dark_timber.mat";
-        const string LanternGlowMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_lantern_glow.mat";
-        const string MapleTreePrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Trees/FuyukiTree_tex_371_01.prefab";
+        const string WallStoneMatPath = FuyukiPaths.WallMat;
+        const string CopingMatPath = FuyukiPaths.CopingMat;
+        const string RoofTileMatPath = FuyukiPaths.MaterialsDir + "/lit_686.mat";
+        const string IronMatPath = FuyukiPaths.IronMat;
+        const string DarkTimberMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_dark_timber.mat";
+        const string LanternGlowMatPath = FuyukiPaths.LanternGlowMat;
+        const string MapleTreePrefabPath = FuyukiPaths.TreesDir + "/FuyukiTree_tex_371_01.prefab";
 
         // Canonical Matou materials
-        const string MatouBrickMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_matou_plaster.mat";
-        const string MatouLimestoneMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_matou_trim_stone.mat";
-        const string MatouRoofMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_matou_roof.mat";
-        const string MatouGlassMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_matou_glass.mat";
-        const string MatouDomeGlassMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_matou_dome_glass.mat";
-        const string MatouIvyMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_matou_ivy.mat";
-        const string MatouLawnMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_matou_lawn.mat";
-        const string MatouFlagstoneMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_matou_flagstone.mat";
-        const string MatouAmberGlowMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_matou_amber_glow.mat";
+        const string MatouBrickMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_matou_plaster.mat";
+        const string MatouLimestoneMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_matou_trim_stone.mat";
+        const string MatouRoofMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_matou_roof.mat";
+        const string MatouGlassMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_matou_glass.mat";
+        const string MatouDomeGlassMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_matou_dome_glass.mat";
+        const string MatouIvyMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_matou_ivy.mat";
+        const string MatouLawnMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_matou_lawn.mat";
+        const string MatouFlagstoneMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_matou_flagstone.mat";
+        const string MatouAmberGlowMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_matou_amber_glow.mat";
 
         static readonly string[] HousesToDisable =
         {
@@ -187,8 +187,7 @@ namespace Fbt.Tools
             FuyukiDistrictUtils.SaveMeshLibrary(MatouMeshesPath, meshes.ToArray());
             var saved = FuyukiDistrictUtils.LoadAssetMeshLookup(MatouMeshesPath);
 
-            var root = PrefabUtility.LoadPrefabContents(CityDressPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(CityDressPrefabPath, root =>
             {
                 var housesRoot = root.transform.Find("FuyukiHouses");
                 if (housesRoot != null)
@@ -232,13 +231,7 @@ namespace Fbt.Tools
                 AddSaved(group.transform, saved, "MatouCourtyardObs_Iron", "matou_prop_iron", ironMat, MapSurfaceKind.Obstacle, occluder: false);
                 AddSaved(group.transform, saved, "MatouCourtyardObs_Timber", "matou_prop_timber", darkTimberMat, MapSurfaceKind.Obstacle, occluder: false);
                 AddSaved(group.transform, saved, "MatouLanternGlow", "matou_lantern_glow", glowMat, MapSurfaceKind.Ignored, occluder: false);
-
-                PrefabUtility.SaveAsPrefabAsset(root, CityDressPrefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+            });
 
             UpdateMatouTrees();
 
@@ -502,13 +495,13 @@ namespace Fbt.Tools
                 Vector3 dir = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
                 Vector3 pBot = new Vector3(conC.x, conBrickTop, conC.z) + dir * (conR + 0.02f);
                 Vector3 pTop = new Vector3(conC.x, conClerestoryTop + 0.02f, conC.z) + dir * (conR + 0.08f);
-                AddRod(ironGen, pBot, pTop, 0.055f, 6);
-                AddRod(ironGen, pTop, domeTip, 0.040f, 6);
+                ironGen.AddRod(pBot, pTop, 0.055f, 6);
+                ironGen.AddRod(pTop, domeTip, 0.040f, 6);
 
                 float aNext = (i + 1) * Mathf.PI * 2f / 8f;
                 Vector3 dirNext = new Vector3(Mathf.Cos(aNext), 0f, Mathf.Sin(aNext));
                 Vector3 pTopNext = new Vector3(conC.x, conClerestoryTop + 0.02f, conC.z) + dirNext * (conR + 0.08f);
-                AddRod(ironGen, Vector3.Lerp(pTop, domeTip, 0.42f), Vector3.Lerp(pTopNext, domeTip, 0.42f), 0.032f, 6);
+                ironGen.AddRod(Vector3.Lerp(pTop, domeTip, 0.42f), Vector3.Lerp(pTopNext, domeTip, 0.42f), 0.032f, 6);
             }
             ironGen.AddVerticalCylinder(domeTip, 0.032f, 0.45f, 6);
 
@@ -658,8 +651,7 @@ namespace Fbt.Tools
             var maplePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(MapleTreePrefabPath);
             if (maplePrefab == null) return;
 
-            var root = PrefabUtility.LoadPrefabContents(TreesPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(TreesPrefabPath, root =>
             {
                 var old = root.transform.Find("MatouMansionTrees");
                 if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
@@ -686,13 +678,7 @@ namespace Fbt.Tools
                     if (inst.TryGetComponent<FuyukiTreeInstance>(out var tree))
                         tree.Tint = autumnGold;
                 }
-
-                PrefabUtility.SaveAsPrefabAsset(root, TreesPrefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+            });
         }
 
         static void AddOverheadGateArch(MeshGen ironGen, Vector2 a, Vector2 b, float springY, float archRise)
@@ -709,9 +695,9 @@ namespace Fbt.Tools
                 Vector3 bot1 = new Vector3(p1.x, springY + s1 * archRise, p1.y);
                 Vector3 top0 = bot0 + Vector3.up * 0.26f;
                 Vector3 top1 = bot1 + Vector3.up * 0.26f;
-                AddRod(ironGen, bot0, bot1, 0.035f, 6);
-                AddRod(ironGen, top0, top1, 0.032f, 6);
-                if (i > 0) AddRod(ironGen, bot0, top0, 0.020f, 6);
+                ironGen.AddRod(bot0, bot1, 0.035f, 6);
+                ironGen.AddRod(top0, top1, 0.032f, 6);
+                if (i > 0) ironGen.AddRod(bot0, top0, 0.020f, 6);
             }
             Vector2 mid = (a + b) * 0.5f;
             float peakY = springY + archRise + 0.26f;
@@ -783,29 +769,6 @@ namespace Fbt.Tools
             foreach (float sz in new[] { -0.10f, 0.10f })
                 ironGen.AddBox(basePos + new Vector3(sx, 0.575f, sz), new Vector3(0.025f, 0.26f, 0.025f));
             glowGen.AddBox(basePos + Vector3.up * 0.575f, new Vector3(0.16f, 0.23f, 0.16f));
-        }
-
-        static void AddRod(MeshGen gen, Vector3 a, Vector3 b, float radius, int sides = 6)
-        {
-            Vector3 d = b - a;
-            float len = d.magnitude;
-            if (len < 1e-4f) return;
-            Vector3 axis = d / len;
-            Vector3 refVec = Mathf.Abs(axis.y) < 0.9f ? Vector3.up : Vector3.right;
-            Vector3 u = Vector3.Cross(axis, refVec).normalized * radius;
-            Vector3 v = Vector3.Cross(axis, u).normalized * radius;
-
-            for (int i = 0; i < sides; i++)
-            {
-                float a0 = i * Mathf.PI * 2f / sides;
-                float a1 = (i + 1) * Mathf.PI * 2f / sides;
-                Vector3 o0 = u * Mathf.Cos(a0) + v * Mathf.Sin(a0);
-                Vector3 o1 = u * Mathf.Cos(a1) + v * Mathf.Sin(a1);
-                Vector3 p00 = a + o0, p01 = a + o1;
-                Vector3 p10 = b + o0, p11 = b + o1;
-                Vector3 n = (o0 + o1).normalized;
-                gen.AddQuad(p00, p10, p11, p01, n);
-            }
         }
     }
 }

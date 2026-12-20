@@ -11,7 +11,7 @@ namespace Fbt.View
     /// per-wing/capstone mutual exclusion, Painter2D connectors or custom hero emblem stages,
     /// live currency pills, tier counters, and inspector bar.
     /// </summary>
-    public sealed partial class TalentTreePanel
+    public sealed partial class TalentTreePanel : IHudModal
     {
         const float DefaultStageWidth = 778f;
         const float DefaultStageHeight = 450f;
@@ -193,14 +193,7 @@ namespace Fbt.View
             overlay.Add(window);
 
             // Insert before #menu (above #lobby so Codex/Draft preview renders on top, while #menu F10 drawer stays above in-match).
-            var host = root?.Q("hud-root") ?? root;
-            var menuEl = host?.Q("menu");
-            if (host != null)
-            {
-                int idx = menuEl != null ? host.IndexOf(menuEl) : -1;
-                if (idx >= 0) host.Insert(idx, overlay);
-                else host.Add(overlay);
-            }
+            HudChrome.MountInHudRoot(root, overlay, anchorBefore: "menu", fallbackAnchorBefore: null);
 
             RebuildNodes(TalentCatalog.DefaultTree, null);
             RefreshDetailBar();
@@ -738,8 +731,7 @@ namespace Fbt.View
 
         static VisualElement El(string className, string name = null, bool ignorePick = true, string extraClass = null)
         {
-            var el = new VisualElement { pickingMode = ignorePick ? PickingMode.Ignore : PickingMode.Position };
-            if (name != null) el.name = name;
+            var el = HudChrome.El(name, ignorePick);
             el.AddToClassList(className);
             if (extraClass != null) el.AddToClassList(extraClass);
             return el;

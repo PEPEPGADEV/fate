@@ -824,7 +824,7 @@ namespace Fbt.View
             return bestId;
         }
 
-        static void ResolveFirstPersonTargetVerticalSegment(
+        internal static void ResolveFirstPersonTargetVerticalSegment(
             Simulation world, UnitViews unitViews, Unit target, System.Numerics.Vector2 seenPos,
             out Vector3 feetWorld, out Vector3 torsoWorld, out Vector3 headWorld)
         {
@@ -841,7 +841,7 @@ namespace Fbt.View
             }
             else
             {
-                float unitHeightM = world.UnitHeight(target) * WorldScale.MetersPerUnit;
+                float unitHeightM = world != null ? world.UnitHeight(target) * WorldScale.MetersPerUnit : 0f;
                 basePos = WorldScale.ToWorld(seenPos) + Vector3.up * unitHeightM;
             }
             feetWorld = basePos;

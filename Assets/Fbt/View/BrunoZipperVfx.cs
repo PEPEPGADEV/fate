@@ -124,6 +124,25 @@ namespace Fbt.View
         static Material sharedTapeMat;
         static Material sharedSparkMat;
         static Material sharedMetalMat;
+        static bool reloadHooked;
+
+        static void HookReload()
+        {
+            if (reloadHooked) return;
+            reloadHooked = true;
+#if UNITY_EDITOR
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += DisposeSharedAssets;
+#endif
+        }
+
+        internal static void DisposeSharedAssets()
+        {
+            ViewRuntimeUtils.DestroySafe(ref sharedVoidMat);
+            ViewRuntimeUtils.DestroySafe(ref sharedTapeMat);
+            ViewRuntimeUtils.DestroySafe(ref sharedSparkMat);
+            ViewRuntimeUtils.DestroySafe(ref sharedMetalMat);
+            DisposeSharedGeometryAssets();
+        }
 
         readonly Transform parentRoot;
         readonly List<ZipperInstance> zippers = new List<ZipperInstance>(12);
@@ -142,11 +161,8 @@ namespace Fbt.View
 
         public int ActiveCount => zippers.Count;
 
-        static Shader ResolveShader(string refMatResource, string shaderName)
-        {
-            var refMat = Resources.Load<Material>(refMatResource);
-            return refMat != null && refMat.shader != null ? refMat.shader : Shader.Find(shaderName);
-        }
+        static Shader ResolveShader(string refMatResource, string shaderName) =>
+            ViewRuntimeUtils.ResolveShader(refMatResource, shaderName, fallbackShaderName: null);
 
         internal static Material SharedVoidMat => sharedVoidMat;
         internal static Material SharedTapeMat => sharedTapeMat;
@@ -155,6 +171,7 @@ namespace Fbt.View
 
         internal static bool EnsureSharedAssets()
         {
+            HookReload();
             EnsureGeometryTemplates();
             if (sharedVoidMat != null && sharedTapeMat != null && sharedSparkMat != null && sharedMetalMat != null)
                 return true;

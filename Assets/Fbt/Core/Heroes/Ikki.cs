@@ -473,7 +473,7 @@ namespace Fbt.Core
     // shortcut: once per round is the 60 s custom_cooldown until rounds exist (Lua SetActivated(false) at the cast).
     // shortcut: the boost's movespeed limit 750 is not ported (nothing else changes speed).
     // The blink does not settle out of hulls (FindClearSpaceForUnit).
-    public sealed class IkkiF : Ability
+    public sealed class IkkiF : Ability, IAttackMoveBlinkAbility
     {
         public const string Name = "ikki_f";
         /// <summary>Stance from the WC3 original (Trig_YH_F: paused 1.5 s); the KV's custom_cast_time 2 is the Dota copy's.</summary>
@@ -520,6 +520,21 @@ namespace Fbt.Core
         protected internal override bool CanCast(Simulation sim, Unit caster) => IsAvailable(sim.Wtf);
         public override bool IsExhausted(Simulation sim, Unit caster) => !IsAvailable(sim.Wtf);
         internal override void ResetRoundUsage() => Used = false;
+
+        bool IAttackMoveBlinkAbility.HasAttackMoveBlinkReady(Simulation sim, Unit caster, out float range)
+        {
+            var boost = CombatBoostModifier.Of(caster);
+            if (boost != null && boost.BlinkReady)
+            {
+                range = boost.TeleportRange;
+                return true;
+            }
+            range = 0f;
+            return false;
+        }
+
+        bool IAttackMoveBlinkAbility.TryAttackMoveBlink(Simulation sim, Unit caster, Vector2 point) =>
+            CombatBoostModifier.Of(caster) is CombatBoostModifier boost && boost.TryBlink(sim, point);
         protected internal override Ability ActiveForm(Simulation sim, Unit caster) =>
             IkkiCommon.Boosted(caster) && Dash != null && IkkiTalents.HasShuraMastery(caster) ? Dash : this;
 
@@ -621,11 +636,7 @@ namespace Fbt.Core
         public float BlinkCooldownDuration => Boost.EffectiveTeleportCooldown(Parent);
         public float BlinkCooldownRemaining => BlinkReady ? 0f : Math.Max(0f, BlinkCooldown);
 
-        public static CombatBoostModifier Of(Unit unit)
-        {
-            foreach (var m in unit.modifiers) if (m is CombatBoostModifier b) return b;
-            return null;
-        }
+        public static CombatBoostModifier Of(Unit unit) => unit?.FindModifier<CombatBoostModifier>();
 
         internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
         {

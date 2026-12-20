@@ -18,7 +18,7 @@ namespace Fbt.View
             public TrailRenderer OverdriveTrail;
             public float EChargeAccum, ECoilAccum, RLeapTrailAccum, OverdriveWindAccum, Phase;
             public GameObject DProcGo;
-            public Material DProcMat;
+            public MeshRenderer DProcMr;
             public float DProcElapsed, DProcAspect = 16f / 9f;
             public EyeLaserRig EyeLasers;
             public LeiHengAmmoKind LastQAmmo, LastEAmmo, LastRSlamAmmo;
@@ -36,6 +36,10 @@ namespace Fbt.View
         const float LhDProcFallbackOffsetY = 2.00f;
         const float LhDProcFloatY = 0.28f;
         static Texture2D lhDProcTex;
+        static Material lhDProcMat;
+        static MaterialPropertyBlock lhDProcProps;
+        static readonly int LhDProcColorId = Shader.PropertyToID("_Color");
+        static readonly int LhDProcBaseColorId = Shader.PropertyToID("_BaseColor");
         static Material lhCigarSmokePsMat, lhBladeFlamePsMat, lhOverdriveTrailMat;
         static Gradient lhGradBurnLow, lhGradBurnMid, lhGradBurnWhiteHeat, lhGradCigarSmoke, lhGradOverdriveTrail;
 
@@ -85,6 +89,7 @@ namespace Fbt.View
 
         static void DisposeLeiHengFxStaticMaterials()
         {
+            DestroyRuntimeObj(ref lhDProcMat);
             DestroyRuntimeObj(ref lhCigarSmokePsMat);
             DestroyRuntimeObj(ref lhBladeFlamePsMat);
             DestroyRuntimeObj(ref lhOverdriveTrailMat);
@@ -168,36 +173,42 @@ namespace Fbt.View
         static void DestroyLeiHengDProcPopup(LeiHengFxState fx)
         {
             if (fx == null) return;
-            if (fx.DProcGo != null) { Destroy(fx.DProcGo); fx.DProcGo = null; }
-            if (fx.DProcMat != null) { Destroy(fx.DProcMat); fx.DProcMat = null; }
+            ViewRuntimeUtils.DestroySafe(ref fx.DProcGo);
+            fx.DProcMr = null;
             fx.DProcElapsed = 0f;
+        }
+
+        static Material EnsureLeiHengDProcMaterial()
+        {
+            if (lhDProcMat != null) return lhDProcMat;
+            if (lhDProcTex == null) lhDProcTex = Resources.Load<Texture2D>(LhDProcImagePath);
+            if (lhDProcTex == null) return null;
+            var shader = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            if (shader == null) return null;
+            lhDProcMat = new Material(shader) { name = "LeiHengDProcPopupMat", hideFlags = HideFlags.HideAndDontSave };
+            lhDProcMat.mainTexture = lhDProcTex;
+            lhDProcMat.color = Color.white;
+            if (lhDProcMat.HasProperty(LhDProcBaseColorId)) lhDProcMat.SetColor(LhDProcBaseColorId, Color.white);
+            if (lhDProcMat.HasProperty("_BaseMap")) lhDProcMat.SetTexture("_BaseMap", lhDProcTex);
+            lhDProcMat.renderQueue = 3100;
+            return lhDProcMat;
         }
 
         static void SpawnLeiHengDProcPopup(Entry e, LeiHengLoadoutView lv, LeiHengFxState fx, Unit unit)
         {
             if (e == null || e.Transform == null || fx == null || unit == null || !unit.IsAlive) return;
             DestroyLeiHengDProcPopup(fx);
-            if (lhDProcTex == null) lhDProcTex = Resources.Load<Texture2D>(LhDProcImagePath);
-            if (lhDProcTex == null) return;
-            var shader = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
-            if (shader == null) return;
+            var mat = EnsureLeiHengDProcMaterial();
+            if (mat == null || lhDProcTex == null) return;
 
             ResolveLeiHengFxBones(e, lv, fx);
-            var mat = new Material(shader) { name = "LeiHengDProcPopupMat", hideFlags = HideFlags.DontSave };
-            mat.mainTexture = lhDProcTex;
-            mat.color = Color.white;
-            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", lhDProcTex);
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
-            mat.renderQueue = 3100;
-
-            var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            quad.name = "LeiHengDProcPopup";
-            quad.hideFlags = HideFlags.DontSave;
-            if (quad.TryGetComponent<Collider>(out var col)) Destroy(col);
-            if (quad.TryGetComponent<MeshRenderer>(out var mr)) ConfigureRigRend(mr, mat);
+            var quad = new GameObject("LeiHengDProcPopup") { hideFlags = HideFlags.DontSave };
+            quad.AddComponent<MeshFilter>().sharedMesh = ViewRuntimeUtils.GetUnitQuadXY();
+            var mr = quad.AddComponent<MeshRenderer>();
+            ConfigureRigRend(mr, mat);
 
             fx.DProcGo = quad;
-            fx.DProcMat = mat;
+            fx.DProcMr = mr;
             fx.DProcElapsed = 0f;
             fx.DProcAspect = (float)lhDProcTex.width / Mathf.Max(1, lhDProcTex.height);
             var cam = Camera.main;
@@ -247,11 +258,14 @@ namespace Fbt.View
             fx.DProcGo.transform.rotation = camRot;
             float h = LhDProcHeight * scaleMult;
             fx.DProcGo.transform.localScale = new Vector3(h * fx.DProcAspect, h, 1f);
-            if (fx.DProcMat != null)
+            if (fx.DProcMr != null)
             {
                 var c = new Color(1f, 1f, 1f, alpha);
-                fx.DProcMat.color = c;
-                if (fx.DProcMat.HasProperty("_BaseColor")) fx.DProcMat.SetColor("_BaseColor", c);
+                var mpb = lhDProcProps ??= new MaterialPropertyBlock();
+                mpb.Clear();
+                mpb.SetColor(LhDProcColorId, c);
+                mpb.SetColor(LhDProcBaseColorId, c);
+                fx.DProcMr.SetPropertyBlock(mpb);
             }
         }
 

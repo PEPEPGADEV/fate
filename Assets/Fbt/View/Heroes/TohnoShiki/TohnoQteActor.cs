@@ -525,11 +525,6 @@ namespace Fbt.View
             }
         }
 
-        static void DestroyObj(Object obj, bool immediate)
-        {
-            if (obj == null) return;
-            if (immediate || !Application.isPlaying) Object.DestroyImmediate(obj);
-            else Object.Destroy(obj);
-        }
+        static void DestroyObj(Object obj, bool immediate) => TohnoQteChoreographyShared.DestroyQteObj(obj, immediate);
     }
 }

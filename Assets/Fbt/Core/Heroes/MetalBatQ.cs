@@ -32,12 +32,12 @@ namespace Fbt.Core
         public float SpiritOnHit { get; private set; } = 6f;
 
         public bool SwingToggle { get; private set; }
-        public int Charges { get; private set; } = 1;
-        public float ChargeRestoreRemaining { get; private set; }
+        public int Charges => charges.Charges;
+        public float ChargeRestoreRemaining => charges.RestoreRemaining;
         public bool NextCastBaseballFunded { get; private set; }
         public float BaseballWindowRemaining { get; private set; }
         public byte BaseballPenaltySteps { get; private set; }
-        float lastChargeRestoreTotal = 7.0f;
+        ChargePool charges = new ChargePool(1, 7.0f);
         bool currentExecuteBaseballFunded;
 
         public static MetalBatQ Of(Unit unit) => unit?.FindAbility<MetalBatQ>();
@@ -52,7 +52,7 @@ namespace Fbt.Core
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 1f)),
                 CastTime = Kv1.Float(v, "custom_cast_time", 0.28f),
                 Cooldown = cd,
-                lastChargeRestoreTotal = Math.Max(0.5f, cd),
+                charges = new ChargePool(1, Math.Max(0.5f, cd)),
                 SwingRadius = Math.Max(50f, Kv1.Float(v, "swing_radius", 290f)),
                 SwingAngle = Math.Clamp(Kv1.Float(v, "swing_angle", 195f), 30f, 360f),
                 DamageMultiplier = Kv1.Float(v, "damage_multiplier", 1.2f),
@@ -98,16 +98,13 @@ namespace Fbt.Core
         public override float InteractivePropReach(Unit caster) => SwingRadius;
         public override bool AimOnHudClick => true;
         internal override bool CollidesKnockbackWithUnits => true;
-        public override (int current, int max) SlotCounter(Unit caster)
-        {
-            int max = EffectiveMaxCharges(caster);
-            return max > 1 ? (Charges, max) : (0, 0);
-        }
+        public override (int current, int max) SlotCounter(Unit caster) =>
+            charges.SlotCounter(EffectiveMaxCharges(caster));
         public override (float remaining, float total) ChargeCooldown =>
-            ChargeRestoreRemaining > 0f ? (ChargeRestoreRemaining, lastChargeRestoreTotal) : (0f, 0f);
+            charges.ChargeCooldown(MaxCharges);
 
         protected internal override bool CanCast(Simulation sim, Unit caster) =>
-            EffectiveMaxCharges(caster) <= 1 || Charges > 0;
+            EffectiveMaxCharges(caster) <= 1 || charges.Charges > 0;
 
         void SpendChargeOrCooldown(Simulation sim, Unit caster, bool fromComplete)
         {
@@ -119,17 +116,8 @@ namespace Fbt.Core
                 CooldownRemaining = sim.Wtf ? 0f : EffectiveCooldown(caster);
                 return;
             }
-            float total = EffectiveChargeRestoreTime(caster);
-            lastChargeRestoreTotal = total;
             CooldownRemaining = 0f;
-            if (sim.Wtf)
-            {
-                Charges = max;
-                ChargeRestoreRemaining = 0f;
-                return;
-            }
-            if (Charges >= max) ChargeRestoreRemaining = total;
-            Charges = Math.Max(0, Charges - 1);
+            charges.SpendCharge(max, EffectiveChargeRestoreTime(caster), sim.Wtf);
         }
 
         protected internal override void ApplyCompleteCooldown(Simulation sim, Unit caster) =>
@@ -159,9 +147,8 @@ namespace Fbt.Core
             if (max > 1)
             {
                 // With 2 Q charges (Pro Athlete), Baseball only activates once 0 charges remain.
-                if (Charges > 0) return;
-                Charges = 1;
-                if (Charges >= max) ChargeRestoreRemaining = 0f;
+                if (charges.Charges > 0) return;
+                charges.RestoreOne(max);
             }
             else
             {
@@ -180,15 +167,8 @@ namespace Fbt.Core
         {
             NextCastBaseballFunded = false;
             int max = EffectiveMaxCharges(caster);
-            if (max > 1)
-            {
-                if (Charges < max) Charges++;
-                if (Charges >= max) ChargeRestoreRemaining = 0f;
-            }
-            else
-            {
-                CooldownRemaining = 0f;
-            }
+            if (max > 1) charges.RestoreOne(max);
+            else CooldownRemaining = 0f;
         }
 
         internal void SyncTalents(Unit caster, bool grantBonusCharge)
@@ -200,97 +180,24 @@ namespace Fbt.Core
                 BaseballPenaltySteps = 0;
             }
             int max = EffectiveMaxCharges(caster);
-            float total = EffectiveChargeRestoreTime(caster);
-            lastChargeRestoreTotal = total;
-            if (max <= 1)
-            {
-                if (Charges <= 0 && ChargeRestoreRemaining > 0f)
-                    CooldownRemaining = Math.Max(CooldownRemaining, ChargeRestoreRemaining);
-                if (CooldownRemaining > total) CooldownRemaining = total;
-                Charges = MaxCharges;
-                ChargeRestoreRemaining = 0f;
-                return;
-            }
-
-            if (grantBonusCharge)
-            {
-                if (CooldownRemaining > 0f)
-                {
-                    ChargeRestoreRemaining = Math.Min(total, CooldownRemaining);
-                    CooldownRemaining = 0f;
-                    Charges = Math.Min(max, MetalBatTalents.ProAthleteBonusQCharges);
-                }
-                else
-                {
-                    Charges = Math.Min(max, Charges + MetalBatTalents.ProAthleteBonusQCharges);
-                }
+            float cd = CooldownRemaining;
+            charges.SyncTalents(max, MaxCharges, EffectiveChargeRestoreTime(caster), ref cd,
+                grantBonusCharge ? MetalBatTalents.ProAthleteBonusQCharges : 0);
+            CooldownRemaining = cd;
+            if (max > 1 && grantBonusCharge)
                 NextCastBaseballFunded = false;
-            }
-            else if (Charges > max)
-            {
-                Charges = max;
-            }
-
-            if (Charges >= max) ChargeRestoreRemaining = 0f;
-            else if (ChargeRestoreRemaining <= 0f) ChargeRestoreRemaining = total;
-            else if (ChargeRestoreRemaining > total) ChargeRestoreRemaining = total;
         }
 
         public float RefillCharges(Unit caster = null)
         {
             NextCastBaseballFunded = false;
-            int max = EffectiveMaxCharges(caster);
-            float total = EffectiveChargeRestoreTime(caster);
-            lastChargeRestoreTotal = total;
-            if (max <= 1)
-            {
-                Charges = MaxCharges;
-                ChargeRestoreRemaining = 0f;
-                return 0f;
-            }
-            int missing = Math.Max(0, max - Charges);
-            float restored = missing > 0
-                ? (ChargeRestoreRemaining > 0f ? ChargeRestoreRemaining : total) + Math.Max(0, missing - 1) * total
-                : 0f;
-            Charges = max;
-            ChargeRestoreRemaining = 0f;
-            return restored;
+            return charges.Refill(EffectiveMaxCharges(caster), MaxCharges, EffectiveChargeRestoreTime(caster));
         }
 
         void StepCharges(Simulation sim, Unit caster, float cdDt)
         {
-            int max = EffectiveMaxCharges(caster);
-            float total = EffectiveChargeRestoreTime(caster);
-            lastChargeRestoreTotal = total;
-            if (max <= 1)
-            {
-                Charges = MaxCharges;
-                ChargeRestoreRemaining = 0f;
-                return;
-            }
-            if (sim.Wtf)
-            {
-                Charges = max;
-                ChargeRestoreRemaining = 0f;
+            if (charges.Step(EffectiveMaxCharges(caster), MaxCharges, EffectiveChargeRestoreTime(caster), cdDt, sim.Wtf))
                 NextCastBaseballFunded = false;
-                return;
-            }
-            if (Charges >= max)
-            {
-                Charges = max;
-                ChargeRestoreRemaining = 0f;
-                NextCastBaseballFunded = false;
-                return;
-            }
-            if (ChargeRestoreRemaining <= 0f) ChargeRestoreRemaining = total;
-            ChargeRestoreRemaining -= cdDt;
-            while (Charges < max && ChargeRestoreRemaining <= 1e-4f)
-            {
-                Charges++;
-                NextCastBaseballFunded = false;
-                if (Charges < max) ChargeRestoreRemaining += total;
-                else ChargeRestoreRemaining = 0f;
-            }
         }
 
         internal override void StepWhileDead(Simulation sim, Unit caster, float dt) =>
@@ -443,23 +350,20 @@ namespace Fbt.Core
         {
             CancelActive(sim, caster);
             SwingToggle = false;
-            Charges = EffectiveMaxCharges(caster);
-            ChargeRestoreRemaining = 0f;
+            charges.Reset(EffectiveMaxCharges(caster), EffectiveChargeRestoreTime(caster));
             NextCastBaseballFunded = false;
             BaseballWindowRemaining = 0f;
             BaseballPenaltySteps = 0;
-            lastChargeRestoreTotal = EffectiveChargeRestoreTime(caster);
         }
 
         internal override bool HasSnapshotState =>
-            SwingToggle || Charges != MaxCharges || ChargeRestoreRemaining > 0f
+            SwingToggle || charges.HasNonDefaultState(MaxCharges)
             || NextCastBaseballFunded || BaseballWindowRemaining > 0f || BaseballPenaltySteps != 0;
 
         internal override void WriteState(BinaryWriter w)
         {
             w.Write(SwingToggle);
-            w.Write((byte)Math.Clamp(Charges, 0, 8));
-            w.Write(ChargeRestoreRemaining);
+            charges.WriteState(w);
             w.Write(NextCastBaseballFunded);
             w.Write(BaseballWindowRemaining);
             w.Write(BaseballPenaltySteps);
@@ -467,30 +371,29 @@ namespace Fbt.Core
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
         {
-            SwingToggle = r.ReadBoolean();
-            int charges = r.ReadByte();
-            float rem = r.ReadSingle();
+            bool toggle = r.ReadBoolean();
+            var nextCharges = charges;
+            nextCharges.ReadState(r, 8, nameof(MetalBatQ));
             bool baseballFunded = r.ReadBoolean();
             float baseballWin = r.ReadSingle();
             byte baseballSteps = r.ReadByte();
-            if (charges > 8 || !(rem >= 0f && rem <= 60f)
+            if (nextCharges.RestoreRemaining > 60f
                 || !(baseballWin >= 0f && baseballWin <= 10f)
                 || baseballSteps > MetalBatTalents.BaseballMaxPenaltySteps)
                 throw new InvalidDataException("Bad MetalBatQ snapshot state.");
-            Charges = charges;
-            ChargeRestoreRemaining = rem;
+            SwingToggle = toggle;
+            nextCharges.LastRestoreTotal = EffectiveChargeRestoreTime(caster);
+            charges = nextCharges;
             NextCastBaseballFunded = baseballFunded;
             BaseballWindowRemaining = baseballWin;
             BaseballPenaltySteps = baseballSteps;
             currentExecuteBaseballFunded = false;
-            lastChargeRestoreTotal = EffectiveChargeRestoreTime(caster);
         }
 
         internal override void ResetSnapshotState()
         {
             SwingToggle = false;
-            Charges = MaxCharges;
-            ChargeRestoreRemaining = 0f;
+            charges.Reset(MaxCharges);
             NextCastBaseballFunded = false;
             BaseballWindowRemaining = 0f;
             BaseballPenaltySteps = 0;

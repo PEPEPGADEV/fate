@@ -117,8 +117,7 @@ namespace Fbt.Net
                 return true;
             }
 
-            if (Client == null || Client.OwnUnitId < 0 || !hasClientMatchEpoch || CurrentLobbyPhase != LobbyPhase.InMatch
-                || network == null || !network.ClientManager.Started || !network.ClientManager.Connection.IsAuthenticated)
+            if (Client == null || Client.OwnUnitId < 0 || !hasClientMatchEpoch || CurrentLobbyPhase != LobbyPhase.InMatch || !IsClientAuthenticated)
                 return false;
 
             network.ClientManager.Broadcast(new MapPingBroadcast
@@ -172,7 +171,7 @@ namespace Fbt.Net
                 for (int i = 0; i < players.Count; i++)
                 {
                     var recipient = players[i];
-                    if (recipient.Connection == null || !recipient.Connected || !recipient.Connection.IsAuthenticated) continue;
+                    if (!IsRecipientReady(recipient)) continue;
                     // Team-only privacy: deliver only to teammates (including sender) and spectators.
                     if (recipient.Team != senderTeam && recipient.Team != 2) continue;
                     network.ServerManager.Broadcast(recipient.Connection, outgoing, channel: Channel.Reliable);

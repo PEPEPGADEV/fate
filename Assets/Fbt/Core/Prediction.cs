@@ -114,8 +114,6 @@ namespace Fbt.Core
         public int OwnUnitId { get; private set; } = -1;
         public Unit OwnUnit => World.GetUnit(OwnUnitId);
         public int PendingCount => pending.Count;
-        /// <summary>Always 0 under unified server timeline (no client rollback resimulation).</summary>
-        public double LastResimMs => 0.0;
         /// <summary>Smoothed end-to-end input→ack RTT in milliseconds (0 on local host).</summary>
         public double SmoothedRttMs { get; private set; }
         /// <summary>True once at least one RTT sample has been measured (always true on local host).</summary>
@@ -240,17 +238,7 @@ namespace Fbt.Core
         {
             if (authoritativeWorld == null) throw new ArgumentNullException(nameof(authoritativeWorld));
             uint discardThrough = nextSeq - 1;
-            IsLocalHost = true;
-            localWorldAlias = authoritativeWorld;
-            pending.Clear();
-            lastHeartbeatTransmitSec = double.NaN;
-            lastSnapshotTick = authoritativeWorld.Tick;
-            OwnUnitId = ownUnitId;
-            latestServerPaused = authoritativeWorld.Paused;
-            latestServerPauseTeam = authoritativeWorld.PauseTeam;
-            latestServerBriefingPaused = authoritativeWorld.IsEventBriefingPaused;
-            SmoothedRttMs = 0.0;
-            HasMeasuredRtt = true;
+            SyncLocalHost(authoritativeWorld, ownUnitId);
             return discardThrough;
         }
 
@@ -500,9 +488,6 @@ namespace Fbt.Core
 
         /// <summary>Hard cap on queued frames per client to block packet-flood DoS.</summary>
         public const int MaxBuffer = Simulation.TickRate;
-
-        /// <summary>Legacy drain constant retained for compatibility.</summary>
-        public const int DrainWindow = Simulation.TickRate / 2;
 
         readonly List<InputFrame> frames = new List<InputFrame>();
         uint lastQueued;

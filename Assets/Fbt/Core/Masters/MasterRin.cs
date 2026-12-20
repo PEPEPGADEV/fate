@@ -294,7 +294,7 @@ namespace Fbt.Core
                 {
                     // Escaping outward across the perimeter.
                     var outDir = MasterCore.SafeDirection(FieldCenter, enemy.Position, MasterCore.SafeDirection(dash.From, enemy.Position, Vector2.UnitX));
-                    var rimPos = TryIntersectSegmentCircleExit(dash.From, enemy.Position, FieldCenter, r, out var hit)
+                    var rimPos = TryIntersectSegmentCircle(dash.From, enemy.Position, FieldCenter, r, exit: true, out var hit)
                         ? hit
                         : FieldCenter + outDir * r;
 
@@ -325,7 +325,7 @@ namespace Fbt.Core
                         }
                     }
                 }
-                else if (!wasInside && TryIntersectSegmentCircleEntry(dash.From, enemy.Position, FieldCenter, r, out var entryRimPos))
+                else if (!wasInside && TryIntersectSegmentCircle(dash.From, enemy.Position, FieldCenter, r, exit: false, out var entryRimPos))
                 {
                     // Diving inward from outside across the perimeter.
                     if (!IsPointOnRimBreached(entryRimPos))
@@ -373,14 +373,14 @@ namespace Fbt.Core
                         if (Vector2.Dot(p.Position - p.From, FieldCenter - p.From) <= 0f) continue;
                         rimHit = FieldCenter + MasterCore.SafeDirection(FieldCenter, p.From, Vector2.UnitX) * r;
                     }
-                    else if (!TryIntersectSegmentCircleEntry(p.From, p.Position, FieldCenter, hitR, out rimHit))
+                    else if (!TryIntersectSegmentCircle(p.From, p.Position, FieldCenter, hitR, exit: false, out rimHit))
                     {
                         continue;
                     }
                 }
                 else
                 {
-                    if (!TryIntersectSegmentCircleExit(p.From, p.Position, FieldCenter, r, out rimHit))
+                    if (!TryIntersectSegmentCircle(p.From, p.Position, FieldCenter, r, exit: true, out rimHit))
                         continue;
                 }
 
@@ -484,13 +484,10 @@ namespace Fbt.Core
             if (!sim.IsAuthority || enemy == null || !enemy.IsAlive) return;
             var attackerHero = hero ?? owner;
             float dmg = (hero != null ? hero.Intelligence : 0f) * ActiveBoundaryIntMult;
-            var prevSource = sim.activeDamageSource;
-            sim.activeDamageSource = DamageSourceKind.Master;
-            try
+            using (sim.BeginDamageSourceScope(DamageSourceKind.Master))
             {
                 if (dmg > 0f) sim.ApplyMagicalDamage(attackerHero, enemy, dmg);
             }
-            finally { sim.activeDamageSource = prevSource; }
 
             if (!enemy.IsAlive || !enemy.IsTargetable || enemy.IsComboProtected) return;
             sim.ApplyModifier<StunModifier>(enemy, attackerHero, BoundaryStunDuration);
@@ -556,41 +553,20 @@ namespace Fbt.Core
             return u.history[slot];
         }
 
-        static bool TryIntersectSegmentCircleEntry(Vector2 a, Vector2 b, Vector2 center, float radius, out Vector2 hit)
+        static bool TryIntersectSegmentCircle(Vector2 a, Vector2 b, Vector2 center, float radius, bool exit, out Vector2 hit)
         {
             hit = b;
             var d = b - a;
             var f = a - center;
             float qa = Vector2.Dot(d, d);
             if (qa < 1e-6f)
-                return Vector2.Dot(f, f) <= radius * radius;
+                return !exit && Vector2.Dot(f, f) <= radius * radius;
             float qb = 2f * Vector2.Dot(f, d);
             float qc = Vector2.Dot(f, f) - radius * radius;
             float disc = qb * qb - 4f * qa * qc;
             if (disc < 0f) return false;
             float sqrtDisc = MathF.Sqrt(disc);
-            float t = (-qb - sqrtDisc) / (2f * qa);
-            if (t >= 0f && t <= 1f)
-            {
-                hit = a + d * t;
-                return true;
-            }
-            return false;
-        }
-
-        static bool TryIntersectSegmentCircleExit(Vector2 a, Vector2 b, Vector2 center, float radius, out Vector2 hit)
-        {
-            hit = b;
-            var d = b - a;
-            var f = a - center;
-            float qa = Vector2.Dot(d, d);
-            if (qa < 1e-6f) return false;
-            float qb = 2f * Vector2.Dot(f, d);
-            float qc = Vector2.Dot(f, f) - radius * radius;
-            float disc = qb * qb - 4f * qa * qc;
-            if (disc < 0f) return false;
-            float sqrtDisc = MathF.Sqrt(disc);
-            float t = (-qb + sqrtDisc) / (2f * qa);
+            float t = (-qb + (exit ? sqrtDisc : -sqrtDisc)) / (2f * qa);
             if (t >= 0f && t <= 1f)
             {
                 hit = a + d * t;

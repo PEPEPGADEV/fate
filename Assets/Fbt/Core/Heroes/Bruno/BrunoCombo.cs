@@ -399,50 +399,17 @@ namespace Fbt.Core
 
         bool TryPointBlankContact(Simulation sim, Unit owner, Unit stand, Vector2 dir, int lvl, int clampDelta)
         {
-            float reach = HitRadius + ForwardRadius + Simulation.HullRadius;
-            float reachSq = reach * reach;
-            Unit best = null;
-            float bestDistSq = float.PositiveInfinity;
-
-            for (int i = 0; i < sim.Units.Count; i++)
+            var best = BrunoR.TryFindPointBlankContact(sim, owner, stand, this, dir,
+                HitRadius + ForwardRadius + Simulation.HullRadius, lvl, clampDelta, isCombo: true,
+                u => IsValidVictim(owner, u),
+                target => EstimateStandDashHitDamage(sim, owner, stand, null, target),
+                out bool clashed);
+            if (clashed)
             {
-                var u = sim.Units[i];
-                if (u == owner || u == stand || !IsValidVictim(owner, u) || !sim.CanHitEnemy(owner, u, isDirect: true))
-                    continue;
-                var seen = sim.SeenPosition(owner, u);
-                float d2 = Vector2.DistanceSquared(stand.Position, seen);
-                if (d2 > reachSq || d2 >= bestDistSq) continue;
-                best = u;
-                bestDistSq = d2;
+                EmitCue(sim, owner, CueClash, stand.Position);
+                return false;
             }
             if (best == null) return false;
-
-            if (best.Dash is DashState td && (td.Params.Level > 0 || td.Params.ClashesAtZeroLevel)
-                && td.PendingEnd == null && best.IsAlive && !Simulation.IsEffectivelyStunned(best) && !best.IsHiddenFromMap)
-            {
-                int atkLvl = Simulation.BoostLevelAgainst(stand, best, lvl, clampDelta, minLevel: 1);
-                int defLvl = Simulation.BoostLevelAgainst(best, stand, td.Params.Level, td.Params.LevelClampDelta, minLevel: td.Params.ClashesAtZeroLevel ? 0 : 1);
-                if (defLvl >= atkLvl)
-                {
-                    bool equal = defLvl == atkLvl;
-                    sim.EmitEvent(stand.Id, equal ? SimEventKind.AttackClash : SimEventKind.DefensePierced);
-                    if (equal && best.Dash == td)
-                    {
-                        sim.EndDash(best, DashEnd.Collide);
-                        sim.EmitEvent(best.Id, SimEventKind.AttackClash);
-                    }
-                    EmitCue(sim, owner, CueClash, stand.Position);
-                    return false;
-                }
-            }
-
-            var seenBest = sim.SeenPosition(owner, best);
-            var strikeDir = Simulation.SafeDirection(owner.Position, seenBest, dir, out _);
-            var def = sim.ResolveDefense(best, lvl, strikeDir, stand.Position, canParry: false, out _, seenBest,
-                blockedDamage: EstimateStandDashHitDamage(sim, owner, stand, null, best),
-                attackerAbility: this, attacker: owner, attackLevelClampDelta: clampDelta);
-            if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
-                return false;
 
             StartStandRush(sim, owner, stand, best);
             return Stage == BrunoComboStage.StandRush;
@@ -851,12 +818,6 @@ namespace Fbt.Core
                 && nav.IsWalkablePoint(center.X - radius, center.Y)
                 && nav.IsWalkablePoint(center.X, center.Y + radius)
                 && nav.IsWalkablePoint(center.X, center.Y - radius);
-        }
-
-        void EmitCue(Simulation sim, Unit caster, int cue, Vector2 pos)
-        {
-            int idx = caster.abilities.IndexOf(this);
-            if (idx >= 0) sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: pos, secondaryId: cue);
         }
 
         internal override void CancelActive(Simulation sim, Unit caster) => End(sim, caster);

@@ -400,7 +400,7 @@ namespace Fbt.Vfx
                                 NormalizeXy(p.Velocity.X, p.Velocity.Y, 1f, 0f, out float ux, out float uy);
                                 float c = ux * headScale, s = uy * headScale;
                                 Vector3 dx = modelEx * c + modelEy * s, dy = -modelEx * s + modelEy * c;
-                                EmitQuad(ref vertices, ref dst,
+                                Wc3Common.EmitQuad(ref vertices, ref dst,
                                     worldPos + dx + dy, worldPos - dx + dy, worldPos + dx - dy, worldPos - dx - dy,
                                     modelNrm, u0, v0, u1, v1, vColor, indexedQuads);
                             }
@@ -408,7 +408,7 @@ namespace Fbt.Vfx
                             {
                                 NormalizeXy(worldVel.X, worldVel.Y, p.SpawnUx, p.SpawnUy, out float ux, out float uy);
                                 float c = ux * headScale, s = uy * headScale;
-                                EmitQuad(ref vertices, ref dst,
+                                Wc3Common.EmitQuad(ref vertices, ref dst,
                                     worldPos + new Vector3(c - s, s + c, 0f), worldPos + new Vector3(-c - s, -s + c, 0f),
                                     worldPos + new Vector3(c + s, s - c, 0f), worldPos + new Vector3(-c + s, -s - c, 0f),
                                     Vector3.UnitZ, u0, v0, u1, v1, vColor, indexedQuads);
@@ -417,7 +417,7 @@ namespace Fbt.Vfx
                         else
                         {
                             Vector3 r = camRight * headScale, u = camUp * headScale;
-                            EmitQuad(ref vertices, ref dst, worldPos - r + u, worldPos - r - u, worldPos + r + u, worldPos + r - u,
+                            Wc3Common.EmitQuad(ref vertices, ref dst, worldPos - r + u, worldPos - r - u, worldPos + r + u, worldPos + r - u,
                                 negCamForward, u0, v0, u1, v1, vColor, indexedQuads);
                         }
                     }
@@ -431,7 +431,7 @@ namespace Fbt.Vfx
                         Vector3 tailOffset = -worldVel * def.TailLength;
                         Vector3 tailDir = PMath.SafeNormalize(-tailOffset, Vector3.Zero);
                         Vector3 side = Vector3.Cross(tailDir, negCamForward) * tailScale;
-                        EmitQuad(ref vertices, ref dst, worldPos + side, worldPos - side, worldPos + side + tailOffset, worldPos - side + tailOffset,
+                        Wc3Common.EmitQuad(ref vertices, ref dst, worldPos + side, worldPos - side, worldPos + side + tailOffset, worldPos - side + tailOffset,
                             negCamForward, u0, v0, u1, v1, vColor, indexedQuads);
                     }
                 }
@@ -567,31 +567,6 @@ namespace Fbt.Vfx
             float cw = 1f / cols, ch = 1f / rows;
             u0 = (cell % cols) * cw; u1 = u0 + cw;
             v0 = (cell / cols) * ch; v1 = v0 + ch;
-        }
-
-        static void EmitQuad(
-            ref Wc3Vertex[] vertices, ref int dst, Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3,
-            Vector3 normal, float u0, float v0, float u1, float v1, Vector4 color, bool indexedQuads) =>
-            EmitQuadUv(ref vertices, ref dst, p0, p1, p2, p3, normal,
-                new Vector2(u0, v0), new Vector2(u0, v1), new Vector2(u1, v0), new Vector2(u1, v1), color, indexedQuads);
-
-        static void EmitQuadUv(
-            ref Wc3Vertex[] vertices, ref int dst, Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3,
-            Vector3 normal, Vector2 uvTL, Vector2 uvBL, Vector2 uvTR, Vector2 uvBR, Vector4 color, bool indexedQuads)
-        {
-            var vTL = new Wc3Vertex { Position = p0, Normal = normal, Uv = uvTL, Color = color };
-            var vBL = new Wc3Vertex { Position = p1, Normal = normal, Uv = uvBL, Color = color };
-            var vTR = new Wc3Vertex { Position = p2, Normal = normal, Uv = uvTR, Color = color };
-            var vBR = new Wc3Vertex { Position = p3, Normal = normal, Uv = uvBR, Color = color };
-            if (indexedQuads)
-            {
-                // Indexed quad order [TL, TR, BL, BR] pairs with quadIndexBuffer (0,1,2, 2,1,3).
-                vertices[dst++] = vTL; vertices[dst++] = vTR; vertices[dst++] = vBL; vertices[dst++] = vBR;
-                return;
-            }
-            // Reversed winding (0, 2, 1) and (2, 3, 1) for Unity reflection (x, z, y).
-            vertices[dst++] = vTL; vertices[dst++] = vTR; vertices[dst++] = vBL;
-            vertices[dst++] = vTR; vertices[dst++] = vBR; vertices[dst++] = vBL;
         }
 
         static void NormalizeXy(float x, float y, float fbX, float fbY, out float ux, out float uy)

@@ -330,25 +330,11 @@ namespace Fbt.Core
             return bestSq;
         }
 
-        static bool HasBlockingNonProjectileDefense(Unit owner, Unit attacker, int attackLevel, int clampDelta, Vector2 travel)
+        static bool HasActiveStunImmuneCombo(Unit unit)
         {
-            if (attacker == null) return false;
-            int effAtk = Simulation.BoostLevelAgainst(owner, attacker, attackLevel, clampDelta, minLevel: 1);
-            float travelLen = travel.Length();
-            float facingLen = attacker.Facing.Length();
-            for (int i = 0; i < attacker.modifiers.Count; i++)
-            {
-                if (attacker.modifiers[i] is not DefenseModifier d || d.ProjectilesOnly) continue;
-                if (d.Angle < 360f)
-                {
-                    float denom = travelLen * facingLen;
-                    if (denom < 1e-6f) continue;
-                    float dot = -Vector2.Dot(attacker.Facing, travel) / denom;
-                    if (dot < MathF.Cos(d.Angle * MathF.PI / 360f) - 1e-6f) continue;
-                }
-                if (effAtk <= Simulation.BoostLevelAgainst(attacker, owner, d.Level))
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i].IsCombo && unit.abilities[i].IgnoresStunDuringActive(unit))
                     return true;
-            }
             return false;
         }
 
@@ -386,28 +372,66 @@ namespace Fbt.Core
             sim.CancelCast(owner, startCooldown: true);
             reloadStartedFull = startedFull;
 
-            // Halt any ongoing dash/cast/momentum immediately so high-speed dashers (Zenitsu, Vespa) and stun-immune
-            // dashes (Hwando Vespa E2) stop right at contact instead of zipping past the counter.
+            int counterLevel = EffectiveCounterCombatLevel(owner, out int clampDelta);
+            var approachDir = Simulation.SafeDirection(owner.Position, attacker.Position, owner.Facing, out _);
+            bool counterControlBlocked = attacker.IsComboAnchored
+                || attacker.IsAnchored
+                || HasActiveStunImmuneCombo(attacker)
+                || ReactionCharmModifier.IsStunGuarded(attacker)
+                || Simulation.HasBlockingDefense(attacker, owner, counterLevel, approachDir,
+                    isProjectile: false, isUnitTargeted: false, attackLevelClampDelta: clampDelta);
+
+            // Halt any interruptible non-combo melee dash/cast/momentum immediately so high-speed dashers
+            // (Zenitsu, Vespa) and stun-immune non-combo dashes (Hwando Vespa E2) stop right at contact
+            // instead of zipping past the counter, while respecting combos, stun-immune casts, deflecting/higher
+            // dashes, Reaction Charm, and blocking defenses.
+            bool dashProtected = false;
             if (attacker.Dash != null)
             {
-                var snap = contactPos;
-                if (Vector2.DistanceSquared(owner.Position, snap) < 56f * 56f)
+                var d = attacker.Dash;
+                var dashAb = d.AbilityIndex >= 0 && d.AbilityIndex < attacker.abilities.Count
+                    ? attacker.abilities[d.AbilityIndex]
+                    : null;
+                int dashLevel = Simulation.BoostLevelAgainst(attacker, owner, d.Params.Level, d.Params.LevelClampDelta,
+                    minLevel: d.Params.ClashesAtZeroLevel ? 0 : 1);
+                int effCounterLevel = Simulation.BoostLevelAgainst(owner, attacker, counterLevel, clampDelta);
+                bool higherDash = (d.Params.Level > 0 || d.Params.ClashesAtZeroLevel) && dashLevel > effCounterLevel;
+                dashProtected = counterControlBlocked
+                    || higherDash
+                    || (dashAb != null && (dashAb.IsCombo || dashAb.DeflectsClashingAttacks(attacker, d)));
+                if (!dashProtected)
                 {
-                    var back = Simulation.SafeDirection(owner.Position, approachFrom, -Simulation.SafeForward(attacker), out _);
-                    snap = owner.Position + back * 64f;
+                    var snap = contactPos;
+                    if (Vector2.DistanceSquared(owner.Position, snap) < 56f * 56f)
+                    {
+                        var back = Simulation.SafeDirection(owner.Position, approachFrom, -Simulation.SafeForward(attacker), out _);
+                        snap = owner.Position + back * 64f;
+                    }
+                    if (sim.Nav != null && sim.Nav.IsLoaded)
+                    {
+                        sim.Nav.ResolveZoneAndComponent(owner.Position, out byte zone, out ushort comp);
+                        snap = sim.SettleOnNav(snap, zone, comp);
+                    }
+                    attacker.Position = sim.FindClearSpace(attacker, snap);
+                    sim.EndDash(attacker, DashEnd.Interrupted);
                 }
-                if (sim.Nav != null && sim.Nav.IsLoaded)
-                {
-                    sim.Nav.ResolveZoneAndComponent(owner.Position, out byte zone, out ushort comp);
-                    snap = sim.SettleOnNav(snap, zone, comp);
-                }
-                attacker.Position = sim.FindClearSpace(attacker, snap);
-                sim.EndDash(attacker, DashEnd.Interrupted);
             }
-            if (attacker.Casting != null) sim.CancelCast(attacker, startCooldown: true);
-            attacker.MoveTarget = null;
-            attacker.Knockback = null;
-            attacker.ClearBufferedOrders();
+            bool castProtected = false;
+            if (attacker.Casting != null)
+            {
+                castProtected = counterControlBlocked
+                    || attacker.Casting.IsCombo
+                    || attacker.Casting.IgnoresStunDuringCast(attacker);
+                if (!castProtected)
+                    sim.CancelCast(attacker, startCooldown: true);
+            }
+            if (!counterControlBlocked && !dashProtected && !castProtected)
+            {
+                attacker.MoveTarget = null;
+                if (!sim.IsKnockbackBlocked(attacker, owner))
+                    attacker.Knockback = null;
+                attacker.ClearBufferedOrders();
+            }
 
             var dir = Simulation.SafeDirection(owner.Position, attacker.Position, owner.Facing, out double dist);
             owner.MoveTarget = null;
@@ -419,7 +443,6 @@ namespace Fbt.Core
 
             if (dist > LeiHengTalents.CapoCounterInstantSlashRange && !owner.IsComboAnchored)
             {
-                int counterLevel = EffectiveCounterCombatLevel(owner, out int clampDelta);
                 const float gapStandOff = 72f;
                 float travelDist = Math.Max(1f, (float)dist - gapStandOff);
                 float speed = LeiHengTalents.CapoCounterGapDashSpeed;
@@ -442,7 +465,8 @@ namespace Fbt.Core
                 {
                     owner.Dash.TargetUnitId = attacker.Id;
                     owner.Dash.TargetStopDistance = gapStandOff;
-                    if (!HasBlockingNonProjectileDefense(owner, attacker, counterLevel, clampDelta, dir))
+                    if (!Simulation.HasBlockingDefense(attacker, owner, counterLevel, dir,
+                        isProjectile: false, isUnitTargeted: false, attackLevelClampDelta: clampDelta))
                         sim.ApplyModifier<StunModifier>(attacker, owner, dur + 0.06f, isDirect: true);
                     return true;
                 }

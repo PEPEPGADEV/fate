@@ -503,67 +503,10 @@ namespace Fbt.Tools
             var verts = mesh.vertices;
             if (verts == null || verts.Length == 0) return;
 
-            var l2w = mf.transform.localToWorldMatrix;
-            var worldVerts = new Vector3[verts.Length];
-            for (int i = 0; i < verts.Length; i++)
-                worldVerts[i] = l2w.MultiplyPoint3x4(verts[i]);
-
-            var parent = new int[verts.Length];
-            for (int i = 0; i < parent.Length; i++) parent[i] = i;
-            int Find(int x) { while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
-            void Union(int a, int b) { a = Find(a); b = Find(b); if (a != b) parent[a] = b; }
-
-            for (int s = 0; s < mesh.subMeshCount; s++)
+            var clusters = MeshClusterUtils.ClusterMeshIslands(mf, mesh, verts, clusterDistMeters);
+            for (int i = 0; i < clusters.Count; i++)
             {
-                var tris = mesh.GetTriangles(s);
-                for (int t = 0; t + 2 < tris.Length; t += 3)
-                {
-                    Union(tris[t], tris[t + 1]);
-                    Union(tris[t + 1], tris[t + 2]);
-                }
-            }
-
-            var islands = new Dictionary<int, (Bounds b, int count)>();
-            for (int i = 0; i < worldVerts.Length; i++)
-            {
-                int r = Find(i);
-                var wv = worldVerts[i];
-                if (islands.TryGetValue(r, out var cur))
-                {
-                    cur.b.Encapsulate(wv);
-                    islands[r] = (cur.b, cur.count + 1);
-                }
-                else
-                {
-                    islands[r] = (new Bounds(wv, Vector3.zero), 1);
-                }
-            }
-
-            var rawList = new List<(Bounds b, int count)>(islands.Values);
-            var merged = new bool[rawList.Count];
-            for (int i = 0; i < rawList.Count; i++)
-            {
-                if (merged[i]) continue;
-                merged[i] = true;
-                var b = rawList[i].b;
-                int vCount = rawList[i].count;
-                bool grew = clusterDistMeters >= 0f;
-                while (grew)
-                {
-                    grew = false;
-                    var expanded = new Bounds(b.center, b.size + new Vector3(clusterDistMeters * 2f, 1.5f, clusterDistMeters * 2f));
-                    for (int j = i + 1; j < rawList.Count; j++)
-                    {
-                        if (merged[j]) continue;
-                        if (expanded.Intersects(rawList[j].b))
-                        {
-                            merged[j] = true;
-                            b.Encapsulate(rawList[j].b);
-                            vCount += rawList[j].count;
-                            grew = true;
-                        }
-                    }
-                }
+                var (b, vCount) = clusters[i];
                 if (vCount < minVerts) continue;
                 var simPos = new Num.Vector2(b.center.x / WorldScale.MetersPerUnit, b.center.z / WorldScale.MetersPerUnit);
                 if (isDuelZone)

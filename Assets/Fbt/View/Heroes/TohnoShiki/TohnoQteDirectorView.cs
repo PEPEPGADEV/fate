@@ -1129,11 +1129,6 @@ namespace Fbt.View
             return x < 0.5f ? 4f * x * x * x : 1f - Mathf.Pow(-2f * x + 2f, 3f) * 0.5f;
         }
 
-        static void DestroyObj(Object obj, bool immediate)
-        {
-            if (obj == null) return;
-            if (immediate || !Application.isPlaying) Object.DestroyImmediate(obj);
-            else Object.Destroy(obj);
-        }
+        static void DestroyObj(Object obj, bool immediate) => TohnoQteChoreographyShared.DestroyQteObj(obj, immediate);
     }
 }

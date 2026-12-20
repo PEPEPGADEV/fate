@@ -27,6 +27,8 @@ namespace Fbt.Core
         public const int CuePassHit = 5;
         public const int CueKnifeHit = 6;
         public const int CueKnifeMiss = 7;
+        public const int CueBackflipLand = 8;
+        public const int CuePassEnd = 9;
 
         public int CombatLevel { get; set; } = 2;
         public float BackDistance { get; private set; } = 520f;
@@ -141,7 +143,10 @@ namespace Fbt.Core
 
         internal override float UnitHeight(Simulation sim, Unit owner, Unit unit)
         {
-            if (Phase == NanayaWPhase.Backflip && unit == owner && owner.Dash != null && BackDistance > 1f)
+            // Pure Nanaya plays WC3 qiye1 [11] spell_slam_two, whose somersault height (+3.22 m) is baked into the clip
+            // (WC3 QY_W applies 0 FlyHeight); only BaseTohno/Satsujinki use the procedural backflip lift.
+            if (Phase == NanayaWPhase.Backflip && unit == owner && owner.Dash != null && BackDistance > 1f
+                && !TohnoShikiD.IsPureNanaya(owner))
             {
                 float u = Math.Clamp(Vector2.Distance(BackStart, owner.Position) / BackDistance, 0f, 1f);
                 return Math.Max(0f, 95f * 4f * u * (1f - u));
@@ -228,7 +233,12 @@ namespace Fbt.Core
                 }
                 Phase = NanayaWPhase.None;
                 if (finishedCleanly)
+                {
                     OpenPostWWindow(caster);
+                    int selfIdx = caster.abilities.IndexOf(this);
+                    if (selfIdx >= 0)
+                        sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: caster.Position, secondaryId: CueBackflipLand);
+                }
             }
             else if (Phase == NanayaWPhase.PassDash)
             {
@@ -241,7 +251,12 @@ namespace Fbt.Core
                 Phase = NanayaWPhase.None;
                 StalkTargetId = -1;
                 if (finishedCleanly)
+                {
                     OpenPostWWindow(caster);
+                    int selfIdx = caster.abilities.IndexOf(this);
+                    if (selfIdx >= 0)
+                        sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: caster.Position, secondaryId: CuePassEnd);
+                }
             }
         }
 

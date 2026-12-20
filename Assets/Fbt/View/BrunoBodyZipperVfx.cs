@@ -179,6 +179,23 @@ namespace Fbt.View
 
         static Material sharedCutCapMat;
         static Material sharedBridgeMat;
+        static bool reloadHooked;
+
+        static void HookReload()
+        {
+            if (reloadHooked) return;
+            reloadHooked = true;
+#if UNITY_EDITOR
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += DisposeSharedAssets;
+#endif
+        }
+
+        internal static void DisposeSharedAssets()
+        {
+            ViewRuntimeUtils.DestroySafe(ref sharedCutCapMat);
+            ViewRuntimeUtils.DestroySafe(ref sharedBridgeMat);
+            torsoBoneCache.Clear();
+        }
 
         readonly Transform parentRoot;
         readonly BrunoZipperVfx sparkHost;
@@ -212,10 +229,10 @@ namespace Fbt.View
         public static Material EnsureCutCapMaterial()
         {
             if (sharedCutCapMat != null) return sharedCutCapMat;
-            var refMat = Resources.Load<Material>("Vfx/BrunoZipperCutCapRef");
-            var sh = refMat != null && refMat.shader != null ? refMat.shader : Shader.Find("Fbt/BrunoZipperCutCap");
+            HookReload();
+            var sh = ViewRuntimeUtils.ResolveShader("Vfx/BrunoZipperCutCapRef", "Fbt/BrunoZipperCutCap", fallbackShaderName: null);
             if (sh == null) return null;
-            sharedCutCapMat = new Material(sh) { name = "BrunoZipperCutCapMat", hideFlags = HideFlags.DontSave };
+            sharedCutCapMat = new Material(sh) { name = "BrunoZipperCutCapMat", hideFlags = HideFlags.HideAndDontSave };
             return sharedCutCapMat;
         }
 
@@ -223,10 +240,11 @@ namespace Fbt.View
         {
             if (sharedBridgeMat != null) return sharedBridgeMat;
             if (!BrunoZipperVfx.EnsureSharedAssets() || BrunoZipperVfx.SharedVoidMat == null) return null;
+            HookReload();
             sharedBridgeMat = new Material(BrunoZipperVfx.SharedVoidMat.shader)
             {
                 name = "BrunoSplitBridgeMat",
-                hideFlags = HideFlags.DontSave,
+                hideFlags = HideFlags.HideAndDontSave,
             };
             sharedBridgeMat.SetFloat("_Mode", 2f);
             sharedBridgeMat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
@@ -1242,12 +1260,7 @@ namespace Fbt.View
             return mr;
         }
 
-        static void DestroySafe(UnityEngine.Object obj)
-        {
-            if (obj == null) return;
-            if (Application.isPlaying) UnityEngine.Object.Destroy(obj);
-            else UnityEngine.Object.DestroyImmediate(obj);
-        }
+        static void DestroySafe(UnityEngine.Object obj) => ViewRuntimeUtils.DestroySafe(obj);
 
         static void DisposeSlash(BodySlashInstance sl)
         {

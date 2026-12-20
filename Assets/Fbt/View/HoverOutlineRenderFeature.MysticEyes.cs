@@ -186,40 +186,18 @@ namespace Fbt.View
                 if (Material == null || !HasMysticEyes) return;
 
                 var resources = frameData.Get<UniversalResourceData>();
-                if (resources.isActiveTargetBackBuffer) return;
+                if (resources.isActiveTargetBackBuffer || !resources.activeColorTexture.IsValid()) return;
 
+                var cameraData = frameData.Get<UniversalCameraData>();
                 var colorDesc = renderGraph.GetTextureDesc(resources.activeColorTexture);
                 int w = Mathf.Max(1, colorDesc.width);
                 int h = Mathf.Max(1, colorDesc.height);
                 float aspect = (float)w / h;
 
-                bool swappedColor = false;
-                TextureHandle compositeSrc = resources.activeColorTexture;
-                TextureHandle compositeDst;
-
-                if (resources.activeColorTexture.Equals(resources.cameraColor))
-                {
-                    var dstDesc = colorDesc;
-                    dstDesc.name = "_FbtMysticEyesOut";
-                    dstDesc.depthBufferBits = DepthBits.None;
-                    dstDesc.clearBuffer = false;
-                    compositeDst = renderGraph.CreateTexture(dstDesc);
-                    swappedColor = true;
-                }
-                else
-                {
-                    var copyDesc = colorDesc;
-                    copyDesc.name = "_FbtMysticEyesCopy";
-                    copyDesc.depthBufferBits = DepthBits.None;
-                    copyDesc.msaaSamples = MSAASamples.None;
-                    copyDesc.bindTextureMS = false;
-                    copyDesc.clearBuffer = false;
-                    copyDesc.filterMode = FilterMode.Bilinear;
-                    var copyTex = renderGraph.CreateTexture(copyDesc);
-                    renderGraph.AddBlitPass(resources.activeColorTexture, copyTex, Vector2.one, Vector2.zero, passName: "Fbt Mystic Eyes Copy");
-                    compositeSrc = copyTex;
-                    compositeDst = resources.activeColorTexture;
-                }
+                bool swappedColor = RecordColorSwapOrCopy(
+                    renderGraph, resources, cameraData,
+                    "_FbtMysticEyesOut", "_FbtMysticEyesCopy", "Fbt Mystic Eyes Copy",
+                    out var compositeSrc, out var compositeDst);
 
                 Material.SetTexture(IdMysticEyesVoronoiTex, EnsureMysticEyesVoronoiLut());
 

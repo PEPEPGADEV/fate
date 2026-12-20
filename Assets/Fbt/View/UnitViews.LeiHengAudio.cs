@@ -134,15 +134,6 @@ namespace Fbt.View
             return pool[idx];
         }
 
-        static string PickLeiHengVoice(LeiHengAudioState st, string[] pool)
-        {
-            if (pool == null || pool.Length == 0) return null;
-            if (pool.Length == 1) return pool[0];
-            int idx = Random.Range(0, pool.Length);
-            if (pool[idx] == st.LastVoiceClip) idx = (idx + 1 + Random.Range(0, pool.Length - 1)) % pool.Length;
-            return pool[idx];
-        }
-
         bool PlayLeiHengVoice(Entry e, LeiHengLoadoutView lv, Unit unit, string clipPath, int priority, bool onlyIfSilent = false, bool use2D = false)
         {
             if (string.IsNullOrEmpty(clipPath) || e == null || lv == null) return false;
@@ -172,7 +163,7 @@ namespace Fbt.View
         void PlayLeiHengVoicePool(Entry e, LeiHengLoadoutView lv, Unit unit, string[] pool, int priority, bool onlyIfSilent = false, float chance = 1f)
         {
             if (lv == null || (chance < 1f && Random.value > chance)) return;
-            string clip = PickLeiHengVoice(EnsureLeiHengAudio(lv), pool);
+            string clip = PickRandomVoice(EnsureLeiHengAudio(lv).LastVoiceClip, pool);
             if (clip != null) PlayLeiHengVoice(e, lv, unit, clip, priority, onlyIfSilent);
         }
 

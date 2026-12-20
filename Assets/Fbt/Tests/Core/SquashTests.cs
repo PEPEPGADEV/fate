@@ -231,7 +231,8 @@ namespace Fbt.Core.Tests
         public void BigBob_IsRedTierBlackMarket10kItem_HuntsEnemiesAllRound_AndDespawnsOnRoundEnd()
         {
             Assert.AreEqual(12500, ItemCatalog.Cost(ItemId.BigBob));
-            Assert.AreEqual(30f, ItemCatalog.BaseCooldown(ItemId.BigBob), 0.001f);
+            Assert.AreEqual(60f, ItemCatalog.BaseCooldown(ItemId.BigBob), 0.001f);
+            Assert.AreEqual(30f, ItemCatalog.BigBobLifetime, 0.001f);
             Assert.AreEqual(0, ItemCatalog.CombatLevelOf(ItemId.BigBob));
             Assert.AreEqual(450f, ItemCatalog.CastRange(ItemId.BigBob), 0.001f);
             Assert.AreEqual(ItemTargetKind.Point, ItemCatalog.TargetKindOf(ItemId.BigBob));
@@ -272,29 +273,61 @@ namespace Fbt.Core.Tests
             var s0 = new Vector2(-1500f, 0f);
             var s1 = new Vector2(1500f, 0f);
             var owner = sim.Spawn(0, s0, 4000f, 400f, Loadouts.Ikki);
+            var ally = sim.Spawn(0, s0 + new Vector2(0f, 150f), 4000f, 400f, Loadouts.Vespa);
+            var lateAlly = sim.Spawn(0, s0 + new Vector2(0f, -150f), 4000f, 400f, Loadouts.LiShuwen);
             var enemy = sim.Spawn(1, s1, 4000f, 400f, Loadouts.Zenitsu);
             sim.StartMatch(s0, s1, Vector2.Zero);
             StepSeconds(sim, RoundState.DefaultBuyTime + 0.1f);
             Assert.IsFalse(sim.Rounds.InBuyPhase);
 
             owner.Position = Vector2.Zero;
+            ally.Position = new Vector2(0f, 150f);
+            lateAlly.Position = new Vector2(0f, -150f);
             enemy.Position = new Vector2(1200f, 0f);
-            enemy.Health = 4000f;
-            enemy.MaxHealth = 4000f;
+            enemy.Health = 20000f;
+            enemy.MaxHealth = 20000f;
             sim.ApplyModifier<InvisibleModifier>(enemy, enemy, 20f);
             Assert.IsTrue(sim.TryAddItem(owner, ItemId.BigBob));
             Assert.IsTrue(sim.TryAddItem(owner, ItemId.BigBob));
+            Assert.IsTrue(sim.TryAddItem(ally, ItemId.BigBob));
+            Assert.IsTrue(sim.TryAddItem(enemy, ItemId.BigBob));
             Assert.IsTrue(sim.Apply(owner, Order.UseItem(0, new Vector2(200f, 0f))));
             StepSeconds(sim, 0.05f);
             Assert.IsTrue(owner.Inventory[0].IsEmpty, "BigBob must be consumed on use.");
-            Assert.AreEqual(ItemCatalog.BigBobCooldown - 0.05f, owner.Inventory[1].CooldownRemaining, 0.15f, "Second BigBob copy must share the 30 s cooldown.");
-            Assert.IsFalse(sim.Apply(owner, Order.UseItem(1, new Vector2(200f, 0f))), "Second BigBob cannot be cast while on 30 s cooldown.");
+            Assert.AreEqual(ItemCatalog.BigBobCooldown - 0.05f, owner.Inventory[1].CooldownRemaining, 0.15f, "Second BigBob copy must share the 60 s cooldown.");
+            Assert.IsFalse(sim.Apply(owner, Order.UseItem(1, new Vector2(200f, 0f))), "Second BigBob cannot be cast while on 60 s cooldown.");
+            Assert.AreEqual(ItemCatalog.BigBobCooldown - 0.05f, ally.Inventory[0].CooldownRemaining, 0.15f, "Allied hero's BigBob must share the 60 s team cooldown.");
+            Assert.IsFalse(sim.Apply(ally, Order.UseItem(0, new Vector2(200f, 150f))), "Allied hero cannot cast BigBob during the 60 s team cooldown.");
+            Assert.IsTrue(sim.TryAddItem(lateAlly, ItemId.BigBob));
+            Assert.AreEqual(ItemCatalog.BigBobCooldown - 0.05f, lateAlly.Inventory[0].CooldownRemaining, 0.15f, "Allied hero acquiring BigBob mid-CD must inherit the remaining team cooldown.");
+            Assert.AreEqual(0f, enemy.Inventory[0].CooldownRemaining, 0.001f, "Enemy BigBob must not be affected by team 0's cooldown.");
+
+            // Snapshot round-trip preserves team-wide BigBob cooldown on allies.
+            byte[] snapBytes;
+            using (var ms = new MemoryStream())
+            using (var bw = new BinaryWriter(ms))
+            {
+                sim.WriteState(bw);
+                snapBytes = ms.ToArray();
+            }
+            var mirror = new Simulation(isAuthority: false);
+            using (var ms = new MemoryStream(snapBytes))
+            using (var br = new BinaryReader(ms))
+                mirror.ReadState(br);
+            Assert.AreEqual(ally.Inventory[0].CooldownRemaining, mirror.GetUnit(ally.Id).Inventory[0].CooldownRemaining, 0.02f);
+            Assert.AreEqual(lateAlly.Inventory[0].CooldownRemaining, mirror.GetUnit(lateAlly.Id).Inventory[0].CooldownRemaining, 0.02f);
 
             var bob = FindSquash(sim);
             Assert.IsNotNull(bob, "BigBob summon must spawn in regular round.");
             var ab = SquashAbility.Of(bob);
             Assert.IsTrue(ab.IsBigBob);
             Assert.AreEqual(SquashStage.Falling, ab.Stage);
+            Assert.AreEqual(ItemCatalog.BigBobLifetime, ab.LifetimeDuration, 0.001f);
+            Assert.AreEqual(ItemCatalog.BigBobLifetime - 0.05f, ab.LifetimeRemaining, 0.15f);
+            var mirroredBobAb = SquashAbility.Of(mirror.GetUnit(bob.Id));
+            Assert.IsNotNull(mirroredBobAb);
+            Assert.AreEqual(ab.LifetimeDuration, mirroredBobAb.LifetimeDuration, 0.01f);
+            Assert.AreEqual(ab.LifetimeRemaining, mirroredBobAb.LifetimeRemaining, 0.02f);
 
             float ownerHpBefore = owner.Health;
             StepSeconds(sim, DuelState.BigBobIntroFallDuration + DuelState.BigBobSlamHoldDuration + 0.10f);
@@ -304,13 +337,22 @@ namespace Fbt.Core.Tests
             float hopCycle = DuelState.BigBobHopRestDuration + DuelState.BigBobPreLaunchDuration
                 + DuelState.BigBobRiseDuration + DuelState.BigBobFallDuration + DuelState.BigBobSlamHoldDuration;
             StepSeconds(sim, hopCycle * 2.2f);
-            Assert.IsTrue(bob.IsAlive, "BigBob must persist across hops during a regular round.");
-            Assert.Less(enemy.Health, 4000f, "BigBob must chase and hit even an invisible enemy in a regular round.");
+            Assert.IsTrue(bob.IsAlive, "BigBob must persist across hops before 30 s expires.");
+            Assert.Less(enemy.Health, 20000f, "BigBob must chase and hit even an invisible enemy in a regular round.");
 
-            // Ending the round cleans up BigBob.
+            // After 30 s total lifetime, item BigBob automatically disappears even while the round is still running.
+            StepSeconds(sim, ItemCatalog.BigBobLifetime);
+            Assert.IsFalse(bob.IsAlive, "Item BigBob must despawn after 30 s.");
+
+            // Fresh enemy BigBob still despawns immediately if the round ends before its 30 s timer.
+            Assert.IsTrue(sim.Apply(enemy, Order.UseItem(0, enemy.Position + enemy.Facing * 200f)));
+            StepSeconds(sim, 0.25f);
+            var enemyBob = FindSquash(sim);
+            Assert.IsNotNull(enemyBob, "Enemy BigBob must spawn independently while team 0 is on cooldown.");
+            Assert.IsTrue(enemyBob.IsAlive);
             sim.ApplyDamage(owner, enemy, 99999f);
             StepSeconds(sim, RoundState.DefeatConfirmDuration + 0.2f);
-            Assert.IsFalse(bob.IsAlive, "BigBob must despawn when the regular round ends.");
+            Assert.IsFalse(enemyBob.IsAlive, "BigBob must despawn when the regular round ends.");
         }
     }
 }

@@ -519,7 +519,7 @@ namespace Fbt.Core
             if (!InterruptedFall && !caster.IsRooted && caster.Knockback == null && !caster.IsStunned)
             {
                 var desired = Vector2.Lerp(FallStartPos, FallEndPos, u);
-                caster.Position = StepHorizontallySafe(sim, caster.Position, desired);
+                caster.Position = TohnoShikiD.StepHorizontallySafe(sim, caster.Position, desired);
             }
 
             if (Timer >= dur - 1e-5f)
@@ -633,13 +633,6 @@ namespace Fbt.Core
             return sim.ClampBlink(from, desired);
         }
 
-        static Vector2 StepHorizontallySafe(Simulation sim, Vector2 from, Vector2 desired)
-        {
-            if (sim.Nav != null && sim.Nav.IsLoaded)
-                return sim.Nav.TraceDashSegment(from, desired, out var safe) ? desired : safe;
-            return sim.ClampBlink(from, desired);
-        }
-
         internal override void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source)
         {
             if (Phase == TohnoEPhase.None || displaced == null || source == this) return;
@@ -675,13 +668,6 @@ namespace Fbt.Core
         internal override void CancelActive(Simulation sim, Unit caster) => ResetState();
 
         internal override void OnRoundReset(Simulation sim, Unit caster) => ResetState();
-
-        void EmitCue(Simulation sim, Unit caster, int cueId, Vector2 pos)
-        {
-            int selfIdx = caster.abilities.IndexOf(this);
-            if (selfIdx >= 0)
-                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: pos, secondaryId: cueId);
-        }
 
         internal override bool HasSnapshotState => Phase != TohnoEPhase.None;
 

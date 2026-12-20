@@ -228,6 +228,16 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
 - 2026-12-14 — Extracted narrow `I*` role interfaces and `RoundRuleViewState` from
   `Ability.cs` into `AbilityRoles.cs` so base `Ability` contracts stay clean and rare
   1–2-hero mechanics never bloat `Ability.cs`.
+- 2026-12-20 — Codebase deduplication & shared Core abstractions (`StandControllerAbility.cs`,
+  `ChargePool.cs`, `SharedStatusModifiers.cs`, `SimulationCombat.cs`, `SimulationState.cs`,
+  `MapNavGrid.cs`, `SimulationDash.cs`): consolidated shared companion Stand lifecycle
+  (`BrunoStandController`/`RohanStandController`), multi-charge state machines (`ChargePool`),
+  Project Moon status modifiers (`TremorModifier`/`MangModifier` moved out of `VespaModifiers.cs`),
+  non-mutating shield checks (`Simulation.HasBlockingDefense`), damage-source scoping
+  (`Simulation.DamageAttributionScope`), single `Simulation.InterpTrailerReader`, and unified
+  nav/slide traces so diverging hero copy-paste bugs (LVL grab checks, Zelretch charge refunds,
+  stunned-leash hang, CDR scaling) cannot recur. Retired 5 unused `Modifier` slots in-place via
+  `ModifierTypes.RegisterRetired` to preserve network IDs.
 
 ## Heroes, masters & match systems
 
@@ -759,8 +769,8 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   - **Pure AGI scaling & cooldowns**: removed flat base damage across Q/W/E/R/T/G (`2.35/1.60`, `2.25/1.60`,
     `1.20`, `2.90`, `2.40`, `3.80 × AGI`, calibrated at Billy's `66` base AGI and `106` under E's `+40` AGI buff) to match
     every other Servant in `fbt_unity`; set cooldowns W = `10` s, E = `10` s, R = `30` s, T = `40` s.
-  - **W per-pellet stun & E terrain stop**: replaced `BillyW` D-empowered `BillyDimensionalLockModifier` (kept
-    registered in `ModifierTypes` to preserve network IDs) with stacking `0.30` s `StunModifier` per hit pellet
+  - **W per-pellet stun & E terrain stop**: replaced `BillyW` D-empowered dimensional-lock modifier (slot
+    retired in `ModifierTypes` to preserve network IDs) with stacking `0.30` s `StunModifier` per hit pellet
     (`0.30` / `0.60` / `0.90` s for 1–3 hits, additive on consecutive hits in the same burst so multi-pellet hits on
     the same tick actually scale per pellet). Changed base `BillyE` to `DashTerrainMode.Stop`, restoring
     `DashTerrainMode.PassThroughAndSettle` under Yellow 2 (`BillyTalents.EscapeArt`) alongside a hero-agnostic
@@ -873,9 +883,9 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     `Simulation.TrySplitSharedPairBlockedHit`), and Sticky Fingers executes melee
     auto-attacks while active.
   - **Surface portals, vector Q/W, staggered E, frontal D barrier & Arrivederci**: `BrunoD` (slot F)
-    anchors up to `3` (`4` with `BrunoTalents.DeepPocket`) ground/3D-wall portals via
-    `ISurfaceAnchorAbility` / `IGroundZoneInteractAbility` / `IAllyGroundZoneInteractAbility` /
-    `IProjectilePortalRedirectAbility` / `IHiddenItemCastOriginAbility`; `BrunoQ` supports portal-to-portal
+    anchors up to `3` (`4` with `BrunoTalents.DeepPocket`) ground portals via
+    `IGroundZoneInteractAbility` / `IAllyGroundZoneInteractAbility` /
+    `IHiddenItemCastOriginAbility`; `BrunoQ` supports portal-to-portal
     vector casts (`IVectorBounceAbility.VectorPreviewStartsAtHit`); `BrunoW` lays an interactive
     ground track with mid-ride Q kick / W reverse; `BrunoE` / `BrunoEUnzip` attach 3 staggered rifts
     (`0.10` s apart); `BrunoStandBarrier` (slot D) provides a `180`-degree LVL 1 frontal barrier
@@ -1098,7 +1108,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   unit/cooldown/polymorphic `Ability` state + `DashState.Waypoints` bool + omitted history
   (6 idle Zenitsus fit in 1 MTU), `InputPacket.MaxFrames` = 15 via `BinaryPrimitives`,
   60-tick `ClientPrediction.MaxPending` and `ServerInputQueue.MaxBuffer`, cast-preserving
-  `ServerInputQueue.DrainWindow`, zero-reserialize `RemoteInterpolation.Record`, snapped
+  drain window, zero-reserialize `RemoteInterpolation.Record`, snapped
   remote blinks, solo-training isolation + fresh `Simulation` on QuickPlay opponent join,
   polymorphic `Simulation.UnitHeight` / `Unit.IsDirectOnly` / `Unit.IsComboProtected`,
   0.5 s `Simulation.Events` ring (`SimEvent`, monotonic `SimEvent.Id`),
@@ -1609,6 +1619,14 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   kept Billy FPS CS2 rigs on transform-diff gated `SkinnedMeshRenderer.BakeMesh` rather than DrawRenderer because
   disabled/offscreen `SkinnedMeshRenderer`s skip Unity skinning jobs and multi-submesh arms need per-submesh
   `MaterialPropertyBlock`s in `HoverOutlineRenderFeature.NoirAim.cs`.
+- 2026-12-20 — Shared View/HUD/Map infrastructure (`IHudModal`, `HudAssets.cs`, `ViewRuntimeUtils.cs`,
+  `RasterEmblemCompositor.cs`, `MeshClusterUtils.cs`, `RohanSharedVfxAssets.cs`,
+  `TohnoQteChoreographyShared.cs`, `PatchNotesPanel.ArchiveLegacy.cs`): replaced 14 copy-pasted
+  modal lists in `GameHud` with a single `IHudModal` registry, centralized cached texture/font/string
+  helpers in `HudAssets`/`HudFormat` (removing per-frame `Resources.Load`), unified Play/Edit disposal
+  and quad/ring primitives in `ViewRuntimeUtils` with domain-reload cleanup, unified 5× `MapWorld`
+  spatial-grid triangle raycasts behind one generic struct filter, and split `PatchNotesPanel.Archive.cs`
+  to keep well below the `2400`-line file cap.
 
 ## Map & navigation
 

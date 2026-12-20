@@ -212,10 +212,8 @@ namespace Fbt.Core
                 if (sim.ResolveDefense(enemy, level, dir, WaveOrigin, canParry: false, out _) == DefenseResult.Blocked)
                     continue;
 
-                var prevSource = sim.activeDamageSource;
-                sim.activeDamageSource = DamageSourceKind.Master;
-                try { sim.ApplyMagicalDamage(hero, enemy, rawDamage, isDirect: false); }
-                finally { sim.activeDamageSource = prevSource; }
+                using (sim.BeginDamageSourceScope(DamageSourceKind.Master))
+                    sim.ApplyMagicalDamage(hero, enemy, rawDamage, isDirect: false);
 
                 if (enemy.IsAlive && enemy.IsTargetable)
                 {
@@ -556,10 +554,8 @@ namespace Fbt.Core
                         {
                             float mult = ShiroEvolution.HasStage(caster, 7) ? Stage7DamageMult : 1f;
                             float dmg = ((hero.Intelligence * FlurryIntMultiplier + FlurryBaseDamage) * mult) / Math.Max(1, SlashCount);
-                            var prevSource = sim.activeDamageSource;
-                            sim.activeDamageSource = DamageSourceKind.Master;
-                            try { sim.ApplyDamage(hero, enemy, dmg, isDirect: true); }
-                            finally { sim.activeDamageSource = prevSource; }
+                            using (sim.BeginDamageSourceScope(DamageSourceKind.Master))
+                                sim.ApplyDamage(hero, enemy, dmg, isDirect: true);
                             if (enemy.IsAlive && enemy.IsTargetable && SlashMicroStun > 0f)
                                 sim.ApplyModifier<StunModifier>(enemy, hero, SlashMicroStun, isDirect: true);
                         }
@@ -603,10 +599,8 @@ namespace Fbt.Core
                     {
                         float mult = ShiroEvolution.HasStage(caster, 7) ? Stage7DamageMult : 1f;
                         float dmg = (hero.Intelligence * FinisherIntMultiplier + FinisherBaseDamage) * mult;
-                        var prevSource = sim.activeDamageSource;
-                        sim.activeDamageSource = DamageSourceKind.Master;
-                        try { sim.ApplyDamage(hero, enemy, dmg, isDirect: true); }
-                        finally { sim.activeDamageSource = prevSource; }
+                        using (sim.BeginDamageSourceScope(DamageSourceKind.Master))
+                            sim.ApplyDamage(hero, enemy, dmg, isDirect: true);
                         if (enemy.IsAlive && enemy.IsTargetable)
                         {
                             if (FinisherStun > 0f)
@@ -858,10 +852,8 @@ namespace Fbt.Core
 
                 bool stage7 = ShiroEvolution.HasStage(caster, 7);
                 float dmg = hero.Intelligence * (stage7 ? Stage7IntMultiplier : IntMultiplier) + (stage7 ? Stage7BaseDamage : BaseDamage);
-                var prevSource = sim.activeDamageSource;
-                sim.activeDamageSource = DamageSourceKind.Master;
-                try { sim.ApplyMagicalDamage(hero, enemy, dmg, isDirect: true); }
-                finally { sim.activeDamageSource = prevSource; }
+                using (sim.BeginDamageSourceScope(DamageSourceKind.Master))
+                    sim.ApplyMagicalDamage(hero, enemy, dmg, isDirect: true);
 
                 if (enemy.IsAlive && enemy.IsTargetable && StunDuration > 0f)
                     sim.ApplyModifier<StunModifier>(enemy, hero, StunDuration, isDirect: true);
@@ -949,10 +941,8 @@ namespace Fbt.Core
                 if (sim.ResolveDefense(enemy, level, dir, origin, canParry: false, out _) == DefenseResult.Blocked)
                     continue;
 
-                var prevSource = sim.activeDamageSource;
-                sim.activeDamageSource = DamageSourceKind.Master;
-                try { sim.ApplyMagicalDamage(target, enemy, CounterDamage, isDirect: false); }
-                finally { sim.activeDamageSource = prevSource; }
+                using (sim.BeginMasterDamageScope(master, avalon))
+                    sim.ApplyMagicalDamage(target, enemy, CounterDamage, isDirect: false);
 
                 if (enemy.IsAlive && enemy.IsTargetable)
                 {

@@ -45,9 +45,8 @@ namespace Fbt.View
         static readonly string[] TimesBadges = BuildTimesBadges(64);
         static readonly string[] InfTimesBadges = BuildInfTimesBadges(16);
         static readonly string[] MinusBadges = BuildMinusBadges(256);
-        static readonly string[] IntBadges = BuildIntBadges(1024);
-        static readonly string[] TenthsBadges = BuildTenthsBadges(201);
-        static readonly string[] TenthsSecBadges = BuildTenthsSecBadges(201);
+        readonly struct CachedIntRange { public int Length => 1025; }
+        static readonly CachedIntRange IntBadges;
         static readonly string[] ReverbDebuffKeys = BuildIndexedKeys("vespa-reverb-debuff-", 0, 16);
         static readonly string[] ContractKeys = BuildIndexedKeys("contract-", 0, 32);
         static readonly string[,] StackRatioBadges = BuildStackRatioBadges(11, 11);
@@ -105,27 +104,6 @@ namespace Fbt.View
         {
             var arr = new string[count];
             for (int i = 0; i < count; i++) arr[i] = "-" + i;
-            return arr;
-        }
-
-        static string[] BuildIntBadges(int count)
-        {
-            var arr = new string[count];
-            for (int i = 0; i < count; i++) arr[i] = i.ToString();
-            return arr;
-        }
-
-        static string[] BuildTenthsBadges(int count)
-        {
-            var arr = new string[count];
-            for (int i = 0; i < count; i++) arr[i] = (i * 0.1f).ToString("0.0");
-            return arr;
-        }
-
-        static string[] BuildTenthsSecBadges(int count)
-        {
-            var arr = new string[count];
-            for (int i = 0; i < count; i++) arr[i] = (i * 0.1f).ToString("0.0") + "с";
             return arr;
         }
 
@@ -196,23 +174,15 @@ namespace Fbt.View
 
         static string FormatInt(int val)
         {
-            if ((uint)val < (uint)IntBadges.Length) return IntBadges[val];
+            if ((uint)val < (uint)IntBadges.Length) return HudFormat.Int(val);
             if (LargeIntBadges.TryGetValue(val, out var s)) return s;
             if (LargeIntBadges.Count >= 256) LargeIntBadges.Clear();
             return LargeIntBadges[val] = val.ToString();
         }
 
-        static string FormatTenths(float seconds)
-        {
-            int t = Mathf.RoundToInt(seconds * 10f);
-            return (uint)t < (uint)TenthsBadges.Length ? TenthsBadges[t] : $"{seconds:0.0}";
-        }
+        static string FormatTenths(float seconds) => HudFormat.Tenth(seconds);
 
-        static string FormatTenthsSec(float seconds)
-        {
-            int t = Mathf.Max(0, Mathf.RoundToInt(seconds * 10f));
-            return (uint)t < (uint)TenthsSecBadges.Length ? TenthsSecBadges[t] : $"{seconds:0.0}с";
-        }
+        static string FormatTenthsSec(float seconds) => HudFormat.TenthSec(seconds);
 
         static string FormatReverbDebuffKey(int idx) =>
             (uint)idx < (uint)ReverbDebuffKeys.Length ? ReverbDebuffKeys[idx] : $"vespa-reverb-debuff-{idx}";
@@ -287,10 +257,6 @@ namespace Fbt.View
                     case VespaBleedModifier bleed when bleed.Stacks > 0:
                         bleedStacks = bleed.Stacks;
                         bleedIcon = AbilityVisual.VespaBleedIcon;
-                        break;
-                    case RicardoBleedModifier ricBleed when ricBleed.Charges > 0 && bleedStacks == 0:
-                        bleedStacks = ricBleed.Charges;
-                        bleedIcon = AbilityVisual.RicardoBleedIcon;
                         break;
                     case LeiHengBurnModifier burn when burn.Stacks > 0:
                         burnStacks = burn.Stacks;
@@ -770,7 +736,7 @@ namespace Fbt.View
                             Fraction = poison.TotalDuration > 0f ? Mathf.Clamp01(poison.Remaining / poison.TotalDuration) : -1f,
                             Title = "Отравление Апостола Хитогами",
                             Description = includeTooltipText
-                                ? $"Получает {Mathf.RoundToInt(poison.DamagePerSecond)} магического урона в секунду. Снимается развеиванием."
+                                ? $"Получает {Mathf.RoundToInt(poison.DamagePerSecond * poison.TickInterval)} магического урона каждые {poison.TickInterval:0.##} с ({Mathf.RoundToInt(poison.DamagePerSecond)}/с). Снимается развеиванием."
                                 : null,
                         });
                         break;
@@ -1279,7 +1245,7 @@ namespace Fbt.View
 
             if (DuelHorseMotivationModifier.Of(unit) is DuelHorseMotivationModifier horseMod)
             {
-                var horseIcon = Resources.Load<Texture2D>("wc3/bq-8");
+                var horseIcon = HudAssets.LoadTexture("wc3/bq-8");
                 results.Add(new HudBuffInfo
                 {
                     Key = "duel-horse-motivation",
@@ -1298,7 +1264,7 @@ namespace Fbt.View
 
             if (DuelHorseDisrespectModifier.Of(unit) is DuelHorseDisrespectModifier disrespectMod)
             {
-                var disrespectIcon = Resources.Load<Texture2D>("wc3/bq-2");
+                var disrespectIcon = HudAssets.LoadTexture("wc3/bq-2");
                 results.Add(new HudBuffInfo
                 {
                     Key = "duel-horse-disrespect",
@@ -1317,7 +1283,7 @@ namespace Fbt.View
 
             if (DuelKneeBrokenModifier.Of(unit) is DuelKneeBrokenModifier kneeMod)
             {
-                var kneeIcon = Resources.Load<Texture2D>("Hud/duel_assassin_icon") ?? Resources.Load<Texture2D>("Hud/li_shuwen_t");
+                var kneeIcon = HudAssets.LoadTextureFallback("Hud/duel_assassin_icon", "Hud/li_shuwen_t");
                 results.Add(new HudBuffInfo
                 {
                     Key = "duel-knee-broken",

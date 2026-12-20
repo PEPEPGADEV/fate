@@ -273,8 +273,7 @@ namespace Fbt.Core.Tests
                 Assert.IsNotNull(slow);
                 Assert.GreaterOrEqual(slow.Stacks, 2, "Close target in cone should absorb multiple pellets.");
                 Assert.LessOrEqual(slow.Stacks, 3, "Pellet hits per cast must cap at max_hits=3.");
-                Assert.IsNull(BillyDimensionalLockModifier.Of(enemy), "D-empowered W must no longer apply Dimensional Lock.");
-                Assert.IsFalse(enemy.IsTeleportLocked);
+                Assert.IsFalse(enemy.IsTeleportLocked, "D-empowered W must no longer lock teleports.");
                 Assert.IsTrue(enemy.IsStunned, "D-empowered W pellets must stun the target.");
                 StunModifier stun = null;
                 for (int i = 0; i < enemy.Modifiers.Count; i++)

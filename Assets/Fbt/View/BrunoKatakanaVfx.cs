@@ -59,6 +59,22 @@ namespace Fbt.View
 
         static Material sharedMat;
         static Mesh sharedQuad;
+        static bool reloadHooked;
+
+        static void HookReload()
+        {
+            if (reloadHooked) return;
+            reloadHooked = true;
+#if UNITY_EDITOR
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += DisposeSharedAssets;
+#endif
+        }
+
+        internal static void DisposeSharedAssets()
+        {
+            ViewRuntimeUtils.DestroySafe(ref sharedMat);
+            ViewRuntimeUtils.DestroySafe(ref sharedQuad);
+        }
 
         readonly Transform parentRoot;
         readonly List<ActiveGlyph> pool = new List<ActiveGlyph>(48);
@@ -87,9 +103,10 @@ namespace Fbt.View
 
         static bool EnsureAssets()
         {
+            HookReload();
             if (sharedQuad == null)
             {
-                sharedQuad = new Mesh { name = "BrunoKatakanaQuad", hideFlags = HideFlags.DontSave };
+                sharedQuad = new Mesh { name = "BrunoKatakanaQuad", hideFlags = HideFlags.HideAndDontSave };
                 sharedQuad.vertices = new[]
                 {
                     new Vector3(-0.5f, -0.5f, 0f),
@@ -111,12 +128,11 @@ namespace Fbt.View
             }
 
             if (sharedMat != null) return true;
-            var refMat = Resources.Load<Material>("Vfx/BrunoKatakanaRef");
-            var sh = refMat != null && refMat.shader != null ? refMat.shader : Shader.Find("Fbt/BrunoKatakana");
+            var sh = ViewRuntimeUtils.ResolveShader("Vfx/BrunoKatakanaRef", "Fbt/BrunoKatakana", fallbackShaderName: null);
             if (sh == null) return false;
 
             var tex = Resources.Load<Texture2D>("Vfx/BrunoJojoKatakana");
-            sharedMat = new Material(sh) { name = "BrunoKatakanaMat", hideFlags = HideFlags.DontSave };
+            sharedMat = new Material(sh) { name = "BrunoKatakanaMat", hideFlags = HideFlags.HideAndDontSave };
             if (tex != null) sharedMat.SetTexture("_MainTex", tex);
             sharedMat.renderQueue = 3045;
             return true;
@@ -350,9 +366,7 @@ namespace Fbt.View
         public void Clear()
         {
             for (int i = 0; i < pool.Count; i++)
-            {
-                if (pool[i].Obj != null) UnityEngine.Object.DestroyImmediate(pool[i].Obj);
-            }
+                ViewRuntimeUtils.DestroySafe(pool[i].Obj);
             pool.Clear();
         }
 

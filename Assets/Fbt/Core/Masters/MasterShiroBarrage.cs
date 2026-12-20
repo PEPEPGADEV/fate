@@ -469,16 +469,9 @@ namespace Fbt.Core
         static Vector2 TurnDirectionClamped(Vector2 current, Vector2 desired, float maxRad)
         {
             if (desired.LengthSquared() <= 1e-6f) return current;
-            if (current.LengthSquared() <= 1e-6f) return Vector2.Normalize(desired);
-            var c = Vector2.Normalize(current);
-            var d = Vector2.Normalize(desired);
-            float dot = Math.Clamp(Vector2.Dot(c, d), -1f, 1f);
-            float angle = MathF.Acos(dot);
-            if (angle <= maxRad || angle <= 1e-4f) return d;
-            float cross = c.X * d.Y - c.Y * d.X;
-            float step = cross >= 0f ? maxRad : -maxRad;
-            float cs = MathF.Cos(step), sn = MathF.Sin(step);
-            return Vector2.Normalize(new Vector2(c.X * cs - c.Y * sn, c.X * sn + c.Y * cs));
+            var goal = Vector2.Normalize(desired);
+            if (current.LengthSquared() <= 1e-6f) return goal;
+            return Simulation.StepDirectionToward(Vector2.Normalize(current), goal, maxRad);
         }
 
         void StepMaterializingSwords(Simulation sim, Unit master, Unit hero, float dt)

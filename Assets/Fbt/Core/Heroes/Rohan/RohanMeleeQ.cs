@@ -317,8 +317,7 @@ namespace Fbt.Core
         }
 
         void Cue(Simulation sim, Unit caster, Unit victim, int cue) =>
-            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, caster.abilities.IndexOf(this),
-                position: victim.Position, secondaryId: cue);
+            EmitCue(sim, caster, cue, position: victim?.Position);
 
         internal override void OnEnemyDispelled(Simulation sim, Unit owner, Unit dispelledTarget, bool strong)
         {

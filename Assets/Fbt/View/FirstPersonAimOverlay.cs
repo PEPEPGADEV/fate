@@ -967,96 +967,13 @@ namespace Fbt.View
             }
         }
 
-        // Cold settings-menu preview compatibility overload (used by SettingsMenu.FirstPerson).
-        internal static void DrawReticleShape(
-            Painter2D p, Vector2 c, FirstPersonReticleStyle style, Color mainColor, float scale = 1f, bool emphasized = false)
+        internal static void DrawReticlePreview(
+            MeshGenerationContext ctx, Vector2 c, FirstPersonReticleStyle style, Color mainColor, float scale = 1f, bool emphasized = false)
         {
-            var outline = new Color(0.02f, 0.02f, 0.04f, 0.90f);
-            switch (style)
-            {
-                case FirstPersonReticleStyle.Cross:
-                    DrawCrossArms(p, c, gap: 4.5f * scale, len: 8.5f * scale, width: 2.0f * scale, mainColor, outline, includeTop: true);
-                    break;
-
-                case FirstPersonReticleStyle.CrossDot:
-                    DrawCrossArms(p, c, gap: 5.5f * scale, len: 7.5f * scale, width: 1.9f * scale, mainColor, outline, includeTop: true);
-                    DrawCenterDot(p, c, radius: (emphasized ? 2.6f : 2.0f) * scale, mainColor, outline);
-                    break;
-
-                case FirstPersonReticleStyle.CircleDot:
-                {
-                    float r = 10.5f * scale;
-                    p.lineWidth = 3.4f * scale;
-                    p.strokeColor = outline;
-                    p.BeginPath();
-                    p.Arc(c, r, 0f, 360f);
-                    p.Stroke();
-
-                    p.lineWidth = 1.6f * scale;
-                    p.strokeColor = mainColor;
-                    p.BeginPath();
-                    p.Arc(c, r, 0f, 360f);
-                    p.Stroke();
-
-                    DrawCrossArms(p, c, gap: r + 1.5f * scale, len: 3.5f * scale, width: 1.5f * scale, mainColor, outline, includeTop: true);
-                    DrawCenterDot(p, c, radius: (emphasized ? 2.7f : 2.1f) * scale, mainColor, outline);
-                    break;
-                }
-
-                case FirstPersonReticleStyle.TShape:
-                    DrawCrossArms(p, c, gap: 4.8f * scale, len: 8.2f * scale, width: 2.0f * scale, mainColor, outline, includeTop: false);
-                    DrawCenterDot(p, c, radius: (emphasized ? 2.5f : 1.9f) * scale, mainColor, outline);
-                    break;
-
-                case FirstPersonReticleStyle.None:
-                    break;
-
-                default:
-                    DrawCenterDot(p, c, radius: (emphasized ? 3.2f : 2.2f) * scale, mainColor, outline);
-                    break;
-            }
-        }
-
-        static void DrawCenterDot(Painter2D p, Vector2 c, float radius, Color mainColor, Color outline)
-        {
-            p.fillColor = outline;
-            p.BeginPath();
-            p.Arc(c, radius + 1.7f, 0f, 360f);
-            p.Fill();
-
-            p.fillColor = mainColor;
-            p.BeginPath();
-            p.Arc(c, radius, 0f, 360f);
-            p.Fill();
-        }
-
-        static void DrawCrossArms(Painter2D p, Vector2 c, float gap, float len, float width, Color mainColor, Color outline, bool includeTop)
-        {
-            float a = gap;
-            float b = gap + len;
-            float pad = 1.0f;
-
-            p.lineWidth = width + 2.0f;
-            p.strokeColor = outline;
-            DrawTick(p, c + new Vector2(-a + pad, 0f), c + new Vector2(-b - pad, 0f));
-            DrawTick(p, c + new Vector2( a - pad, 0f), c + new Vector2( b + pad, 0f));
-            DrawTick(p, c + new Vector2(0f,  a - pad), c + new Vector2(0f,  b + pad));
-            if (includeTop) DrawTick(p, c + new Vector2(0f, -a + pad), c + new Vector2(0f, -b - pad));
-
-            p.lineWidth = width;
-            p.strokeColor = mainColor;
-            DrawTick(p, c + new Vector2(-a, 0f), c + new Vector2(-b, 0f));
-            DrawTick(p, c + new Vector2( a, 0f), c + new Vector2( b, 0f));
-            DrawTick(p, c + new Vector2(0f,  a), c + new Vector2(0f,  b));
-            if (includeTop) DrawTick(p, c + new Vector2(0f, -a), c + new Vector2(0f, -b));
-        }
-
-        static void DrawTick(Painter2D p, Vector2 a, Vector2 b)
-        {
-            p.BeginPath();
-            p.MoveTo(a);
-            p.LineTo(b);
-            p.Stroke();
+            var mb = HudMeshBuilder.Scratch;
+            mb.Clear();
+            DrawReticleShape(mb, c, style, mainColor, scale, emphasized);
+            mb.Flush(ctx);
         }
 
         static byte EvaluateKnifeMeleeState(Simulation world, Unit own)

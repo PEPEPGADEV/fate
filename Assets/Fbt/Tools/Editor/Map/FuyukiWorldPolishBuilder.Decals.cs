@@ -6,7 +6,7 @@ namespace Fbt.Tools
 {
     public static partial class FuyukiWorldPolishBuilder
     {
-        const string MaterialsDir = "Assets/Art/Maps/Fuyuki/Materials";
+        const string MaterialsDir = FuyukiPaths.MaterialsDir;
         const string Lit118MatPath = MaterialsDir + "/lit_118.mat";
 
         static readonly string[] TransparentGroundDecalMaterials =

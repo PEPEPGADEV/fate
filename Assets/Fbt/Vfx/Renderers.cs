@@ -492,14 +492,6 @@ namespace Fbt.Vfx
 
         [ThreadStatic] static CardInstance[] cardScratch;
 
-        static void GrowArrayPreserve<T>(ref T[] arr, int needed)
-        {
-            if (arr != null && arr.Length >= needed) return;
-            int cap = arr == null || arr.Length == 0 ? 64 : arr.Length * 2;
-            while (cap < needed) cap *= 2;
-            Array.Resize(ref arr, cap);
-        }
-
         /// <summary>VRF RenderSprites.UpdateVertices: one card per visible particle, in draw order.</summary>
         public void Fill(ParticleSystem s, RenderContext ctx, List<CardInstance> into)
         {
@@ -536,7 +528,7 @@ namespace Fbt.Vfx
             var b = s.Particles;
             int count = b.Count;
             if (count == 0) return;
-            GrowArrayPreserve(ref items, outCount + count);
+            PMath.GrowArrayPreserve(ref items, outCount + count);
             bool sorted = SortsByDistance && count > 1;
             var order = sorted ? SortBackToFront(s, ctx.Camera.Location) : null;
             var pos = b.TryVectors(Field.Position); var cPos = b.ConstantVectors[(int)Field.Position];

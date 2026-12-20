@@ -1262,5 +1262,51 @@ namespace Fbt.Core.Tests
                 Assert.IsTrue(fuyukiNav.IsWalkablePoint(vic.Position.X, vic.Position.Y));
             }
         }
+
+        [Test]
+        public void F_AccumulatesDirectHeroDamageTo150_IgnoresDoT_AndTriggersOnThresholdCrossingHit()
+        {
+            var (sim, ric, enemy) = Pair(380f, 4000f);
+            var f = RicardoF.Of(ric);
+            Assert.AreEqual(75f, f.CounterMinDamage, 1e-4f);
+            Assert.AreEqual(150f, f.CounterAccumulatedDamage, 1e-4f);
+
+            Assert.IsTrue(sim.Apply(ric, Order.Cast(4, Vector2.Zero)));
+            Run(sim, 0.10);
+            Assert.AreEqual(RicardoFStage.Guard, f.Stage);
+
+            // DoT must NOT accumulate toward Ricardo F.
+            var prevSource = sim.activeDamageSource;
+            sim.activeDamageSource = DamageSourceKind.DamageOverTime;
+            try { Assert.AreEqual(60f, sim.ApplyDamage(enemy, ric, 60f, isDirect: false), 1e-2f); }
+            finally { sim.activeDamageSource = prevSource; }
+            Assert.AreEqual(RicardoFStage.Guard, f.Stage);
+            Assert.AreEqual(0f, f.AccumulatedDamage, 1e-4f, "DoT must not accumulate on Ricardo F.");
+
+            // Direct hits 50 + 50 + 49 = 149 < 150 (all single hits < 75) accumulate without triggering yet.
+            Assert.AreEqual(50f, sim.ApplyDamage(enemy, ric, 50f, isDirect: true), 1e-2f);
+            Assert.AreEqual(50f, sim.ApplyDamage(enemy, ric, 50f, isDirect: true), 1e-2f);
+            Assert.AreEqual(100f, f.AccumulatedDamage, 1e-2f);
+            Assert.AreEqual(RicardoFStage.Guard, f.Stage, "100 accumulated from <75 hits must not proc before 150.");
+
+            Assert.AreEqual(49f, sim.ApplyDamage(enemy, ric, 49f, isDirect: true), 1e-2f);
+            Assert.AreEqual(149f, f.AccumulatedDamage, 1e-2f);
+            Assert.AreEqual(RicardoFStage.Guard, f.Stage);
+
+            // Snapshot preserves AccumulatedDamage.
+            var snap = Snapshot(sim);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, snap);
+            Assert.AreEqual(149f, RicardoF.Of(mirror.GetUnit(ric.Id)).AccumulatedDamage, 1e-2f);
+            CollectionAssert.AreEqual(snap, Snapshot(mirror));
+
+            // Next 1 direct hit crosses 150 -> negates triggering hit, triggers counter, resets AccumulatedDamage.
+            float hpBeforeProc = ric.Health;
+            Assert.AreEqual(0f, sim.ApplyDamage(enemy, ric, 1f, isDirect: true), 1e-4f);
+            Assert.AreEqual(hpBeforeProc, ric.Health, 1e-3f);
+            Assert.AreEqual(RicardoFStage.CounterDash, f.Stage);
+            Assert.AreEqual(0f, f.AccumulatedDamage, 1e-4f);
+            Assert.IsNotNull(RicardoBarrierModifier.Of(ric));
+        }
     }
 }

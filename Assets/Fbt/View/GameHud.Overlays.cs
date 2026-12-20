@@ -10,10 +10,11 @@ namespace Fbt.View
     public sealed partial class GameHud
     {
         static GameHud activeHud;
-        static readonly Dictionary<string, Texture2D> screenMaskCache = new Dictionary<string, Texture2D>(4);
         Color flashStart, flashEnd;
         float flashElapsed, flashDuration, flashHoldDuration;
         Texture2D flashMask;
+        Texture2D appliedFlashMask;
+        int appliedFlashMaskMode = -1;
         float memeFlashElapsed, memeFlashDuration;
         Texture2D memeFlashTex;
 
@@ -50,6 +51,8 @@ namespace Fbt.View
             lastStaticOverlayHash = 0UL;
             drawStaticZoneRings = false;
             staticZonesValid = false;
+            appliedFlashMask = null;
+            appliedFlashMaskMode = -1;
         }
 
         internal static void TriggerScreenFlash(Color startColor, Color endColor, float duration) =>
@@ -58,15 +61,7 @@ namespace Fbt.View
         internal static void TriggerScreenFlash(Color startColor, Color endColor, float duration, string maskResourcesPath, float holdEndDuration = 0f)
         {
             if (activeHud == null || (duration <= 0f && holdEndDuration <= 0f)) return;
-            Texture2D mask = null;
-            if (!string.IsNullOrEmpty(maskResourcesPath))
-            {
-                if (!screenMaskCache.TryGetValue(maskResourcesPath, out mask) || mask == null)
-                {
-                    mask = Resources.Load<Texture2D>(maskResourcesPath);
-                    screenMaskCache[maskResourcesPath] = mask;
-                }
-            }
+            Texture2D mask = HudAssets.LoadTexture(maskResourcesPath);
             activeHud.flashStart = startColor;
             activeHud.flashEnd = endColor;
             activeHud.flashElapsed = 0f;
@@ -78,7 +73,7 @@ namespace Fbt.View
         internal static void TriggerMemeFlash(string resourcesPath, float duration = 0.72f)
         {
             if (activeHud == null || activeHud.memeFlashOverlay == null || duration <= 0f || string.IsNullOrEmpty(resourcesPath)) return;
-            var tex = Resources.Load<Texture2D>(resourcesPath);
+            var tex = HudAssets.LoadTexture(resourcesPath);
             if (tex == null) return;
             activeHud.memeFlashTex = tex;
             activeHud.memeFlashElapsed = 0f;
@@ -167,15 +162,25 @@ namespace Fbt.View
             HudChrome.SetDisplay(screenFlash, DisplayStyle.Flex);
             if (flashMask != null)
             {
-                screenFlash.style.backgroundColor = Color.clear;
-                screenFlash.style.backgroundImage = new StyleBackground(flashMask);
-                screenFlash.style.backgroundSize = new BackgroundSize(Length.Percent(100), Length.Percent(100));
+                if (appliedFlashMaskMode != 1 || appliedFlashMask != flashMask)
+                {
+                    appliedFlashMaskMode = 1;
+                    appliedFlashMask = flashMask;
+                    screenFlash.style.backgroundColor = Color.clear;
+                    screenFlash.style.backgroundImage = new StyleBackground(flashMask);
+                    screenFlash.style.backgroundSize = new BackgroundSize(Length.Percent(100), Length.Percent(100));
+                }
                 screenFlash.style.unityBackgroundImageTintColor = c;
             }
             else
             {
-                screenFlash.style.backgroundImage = StyleKeyword.None;
-                screenFlash.style.unityBackgroundImageTintColor = Color.white;
+                if (appliedFlashMaskMode != 0)
+                {
+                    appliedFlashMaskMode = 0;
+                    appliedFlashMask = null;
+                    screenFlash.style.backgroundImage = StyleKeyword.None;
+                    screenFlash.style.unityBackgroundImageTintColor = Color.white;
+                }
                 screenFlash.style.backgroundColor = c;
             }
         }

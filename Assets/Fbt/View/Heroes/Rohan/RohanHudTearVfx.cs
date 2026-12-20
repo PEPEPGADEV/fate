@@ -1,22 +1,34 @@
 using System;
 using UnityEngine;
-using UnityEngine.UIElements;
 
 namespace Fbt.View
 {
     /// <summary>
     /// Heaven's Door torn-HUD-button VFX ("дырка на бумаге вместо скилла"):
-    ///   - Procedurally generates ultra-crisp torn-paper hole textures (jagged multi-layer cream paper fibers,
-    ///     recessed dark halftone manga cavity, curled corner flaps casting drop shadows, torn-off ink stubs,
-    ///     and optional emerald-gold Heaven's Door seal rim).
-    ///   - Provides a live UI Toolkit overlay helper (AttachTornSlotOverlay) ready for HeroPanel ability slots.
-    ///   - Provides a mid-rip curling-page compositor so we can animate a skill button literally tearing off
-    ///     the HUD like a manga page!
+    /// procedurally generates crisp torn-paper hole &amp; flyer frame textures (jagged multi-layer cream paper fibers,
+    /// recessed dark halftone manga cavity, curled corner flaps casting drop shadows, torn-off ink stubs,
+    /// and emerald-gold Heaven's Door seal rim) registered with <see cref="HudChrome"/>.
     /// </summary>
     public static class RohanHudTearVfx
     {
         static Texture2D cachedHoleTex;
         static Texture2D cachedFlyerFrameTex;
+        static bool reloadHooked;
+
+        static void HookReload()
+        {
+            if (reloadHooked) return;
+            reloadHooked = true;
+#if UNITY_EDITOR
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += DisposeSharedAssets;
+#endif
+        }
+
+        internal static void DisposeSharedAssets()
+        {
+            ViewRuntimeUtils.DestroySafe(ref cachedHoleTex);
+            ViewRuntimeUtils.DestroySafe(ref cachedFlyerFrameTex);
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void RegisterHudProviderRuntime() => RegisterHudProvider();
@@ -35,14 +47,20 @@ namespace Fbt.View
         public static Texture2D GetOrCreateTornHoleTexture(int size = 256, float seed = 7.31f)
         {
             if (cachedHoleTex != null && cachedHoleTex.width == size) return cachedHoleTex;
+            HookReload();
+            ViewRuntimeUtils.DestroySafe(ref cachedHoleTex);
             cachedHoleTex = BuildTornHoleTexture(size, seed);
+            cachedHoleTex.hideFlags = HideFlags.HideAndDontSave;
             return cachedHoleTex;
         }
 
         public static Texture2D GetOrCreateTornFlyerFrameTexture(int size = 256, float seed = 13.7f)
         {
             if (cachedFlyerFrameTex != null && cachedFlyerFrameTex.width == size) return cachedFlyerFrameTex;
+            HookReload();
+            ViewRuntimeUtils.DestroySafe(ref cachedFlyerFrameTex);
             cachedFlyerFrameTex = BuildTornFlyerFrameTexture(size, seed);
+            cachedFlyerFrameTex.hideFlags = HideFlags.HideAndDontSave;
             return cachedFlyerFrameTex;
         }
 
@@ -266,261 +284,12 @@ namespace Fbt.View
             return new Color(0f, 0f, 0f, 0f);
         }
 
-        /// <summary>
-        /// Attaches a reusable UI Toolkit torn-paper hole overlay onto any HUD ability slot element
-        /// (ready to drop into HeroPanel when Rohan's skill-lock mechanic is wired).
-        /// </summary>
-        public static VisualElement AttachTornSlotOverlay(VisualElement slotImageElement, string sealTimerText = "")
-        {
-            var overlay = new VisualElement { name = "rohan-torn-slot-overlay" };
-            overlay.pickingMode = PickingMode.Ignore;
-            overlay.style.position = Position.Absolute;
-            overlay.style.left = -2;
-            overlay.style.right = -2;
-            overlay.style.top = -2;
-            overlay.style.bottom = -2;
-            overlay.style.backgroundImage = new StyleBackground(GetOrCreateTornHoleTexture());
-            overlay.style.alignItems = Align.Center;
-            overlay.style.justifyContent = Justify.Center;
-
-            if (!string.IsNullOrEmpty(sealTimerText))
-            {
-                var lbl = new Label(sealTimerText);
-                lbl.pickingMode = PickingMode.Ignore;
-                lbl.style.color = new Color(0.56f, 0.98f, 0.74f, 1f);
-                lbl.style.fontSize = 15;
-                lbl.style.unityFontStyleAndWeight = FontStyle.Bold;
-                lbl.style.unityTextAlign = TextAnchor.MiddleCenter;
-                overlay.Add(lbl);
-            }
-
-            slotImageElement.Add(overlay);
-            return overlay;
-        }
-
-        /// <summary>
-        /// Renders a crisp 2D torn-slot icon composite (for showcase &amp; live preview):
-        ///   - ripProgress 0.0: intact HUD skill slot
-        ///   - ripProgress 0.45: MID-RIP! Skill icon curling/peeling off like a manga page, revealing torn paper hole underneath + glowing emerald-gold tear line + flying scraps!
-        ///   - ripProgress 1.0: AFTERMATH! Jagged torn-paper hole in the HUD slot where the skill used to be!
-        /// </summary>
-        public static void CompositeTornSlotOnto(Texture2D canvas, int slotX, int slotY, int slotSize,
-            Texture2D skillIcon, Texture2D mangaBackTex, float ripProgress01, float seed = 7.31f,
-            bool drawGoldBorder = true)
-        {
-            int cw = canvas.width;
-            int ch = canvas.height;
-            int pad = Mathf.RoundToInt(slotSize * 0.55f); // extra margin for peeling page curl & flying paper scraps!
-
-            for (int dy = -pad; dy < slotSize + pad; dy++)
-            {
-                int py = slotY + dy;
-                if (py < 0 || py >= ch) continue;
-                float v = (dy + 0.5f) / slotSize;
-
-                for (int dx = -pad; dx < slotSize + pad; dx++)
-                {
-                    int px = slotX + dx;
-                    if (px < 0 || px >= cw) continue;
-                    float u = (dx + 0.5f) / slotSize;
-
-                    bool insideSlot = u >= 0f && u <= 1f && v >= 0f && v <= 1f;
-                    Color dst = canvas.GetPixel(px, py);
-
-                    // 1. Base slot content: surviving skill icon underneath + torn-paper hole overlay!
-                    if (insideSlot)
-                    {
-                        Color iconCol = skillIcon != null
-                            ? skillIcon.GetPixelBilinear(u, v)
-                            : new Color(0.22f, 0.26f, 0.34f, 1f);
-                        // Crisp FBT slot border (gold bevel)
-                        if (drawGoldBorder)
-                        {
-                            float bd = Mathf.Min(Mathf.Min(u, 1f - u), Mathf.Min(v, 1f - v));
-                            if (bd < 0.032f) iconCol = new Color(0.80f, 0.65f, 0.34f, 1f);
-                            else if (bd < 0.052f) iconCol = Color.Lerp(iconCol, new Color(0.06f, 0.07f, 0.11f, 1f), 0.75f);
-                        }
-
-                        // Always draw the surviving skill icon first so ragged torn icon corners cling around the paper hole!
-                        if (ripProgress01 <= 0.01f)
-                        {
-                            dst = AlphaBlend(dst, iconCol);
-                        }
-                        else
-                        {
-                            Color holeCol = EvalTornHolePixel(u, v, seed);
-                            // During mid-rip, diagonal rip line sweeps from top-right (u+v=1.8) down-left
-                            float diag = u * 0.78f + v * 0.78f;
-                            float jagLine = 0.075f * (Noise1D((u - v) * 14f + seed) - 0.5f)
-                                          + 0.025f * (Noise1D((u - v) * 34f + seed * 2.1f) - 0.5f);
-                            float tearEdge = Mathf.Lerp(1.55f, -0.20f, ripProgress01) + jagLine;
-
-                            if (ripProgress01 >= 0.95f)
-                            {
-                                // Aftermath: darkened surviving torn corners of skill icon + jagged paper hole punched right through!
-                                Color remnant = new Color(iconCol.r * 0.76f, iconCol.g * 0.76f, iconCol.b * 0.78f, 1f);
-                                dst = AlphaBlend(dst, remnant);
-                                dst = AlphaBlend(dst, holeCol);
-                            }
-                            else if (diag > tearEdge)
-                            {
-                                // Already ripped open (upper-right): show dark torn cavity + bright white paper fibers!
-                                Color remnant = new Color(iconCol.r * 0.76f, iconCol.g * 0.76f, iconCol.b * 0.78f, 1f);
-                                dst = AlphaBlend(dst, remnant);
-                                dst = AlphaBlend(dst, holeCol);
-                                // Bright cream fibrous edge right along the fresh diagonal tear line!
-                                float lipDist = diag - tearEdge;
-                                if (lipDist < 0.065f)
-                                {
-                                    float lipT = 1f - lipDist / 0.065f;
-                                    dst = AlphaBlend(dst, new Color(0.97f, 0.94f, 0.87f, lipT * 0.92f));
-                                }
-                            }
-                            else
-                            {
-                                // Still-attached bottom-left half of skill icon (with soft paper-lift shadow near tear line)
-                                float nearTear = Mathf.Clamp01((tearEdge - diag) * 7.5f);
-                                iconCol.r *= Mathf.Lerp(0.68f, 1f, nearTear);
-                                iconCol.g *= Mathf.Lerp(0.68f, 1f, nearTear);
-                                iconCol.b *= Mathf.Lerp(0.68f, 1f, nearTear);
-                                dst = AlphaBlend(dst, iconCol);
-                            }
-
-                            // Crisp emerald-gold Heaven's Door perforation energy spark right along the active rip!
-                            if (ripProgress01 > 0.05f && ripProgress01 < 0.92f)
-                            {
-                                float lineGlow = Mathf.Exp(-Mathf.Pow((diag - tearEdge) * 32f, 2f));
-                                if (lineGlow > 0.02f)
-                                {
-                                    dst.r = Mathf.Clamp01(dst.r + lineGlow * 0.45f);
-                                    dst.g = Mathf.Clamp01(dst.g + lineGlow * 0.95f);
-                                    dst.b = Mathf.Clamp01(dst.b + lineGlow * 0.52f);
-                                }
-                            }
-                        }
-                    }
-
-                    // 2. Mid-rip detached/peeling manga-backed page piece lifting UP-RIGHT away from the newly opened hole!
-                    if (ripProgress01 > 0.08f && ripProgress01 < 0.90f)
-                    {
-                        // Offset the torn-off upper-right chunk upward-right so the dark ripped hole underneath is clearly visible!
-                        float lift = Mathf.Lerp(0.06f, 0.34f, ripProgress01);
-                        float rot = -0.26f * ripProgress01; // slight curling twist as Rohan pulls it off!
-                        float cr = Mathf.Cos(rot), sr = Mathf.Sin(rot);
-                        float lx = u - 0.5f - lift * 0.95f;
-                        float ly = v - 0.5f - lift * 0.82f;
-                        float su = lx * cr - ly * sr + 0.5f;
-                        float sv = lx * sr + ly * cr + 0.5f;
-
-                        if (su >= 0f && su <= 1f && sv >= 0f && sv <= 1f)
-                        {
-                            float sDiag = su * 0.78f + sv * 0.78f;
-                            float sJag = 0.075f * (Noise1D((su - sv) * 14f + seed) - 0.5f)
-                                       + 0.025f * (Noise1D((su - sv) * 34f + seed * 2.1f) - 0.5f);
-                            float peelLine = Mathf.Lerp(1.55f, -0.20f, ripProgress01) + sJag;
-
-                            if (sDiag > peelLine)
-                            {
-                                // Backside of the peeled-off skill button is a cream manga page with crisp ink lines!
-                                Color back = mangaBackTex != null
-                                    ? mangaBackTex.GetPixelBilinear(1f - su, sv)
-                                    : new Color(0.95f, 0.93f, 0.87f, 1f);
-                                float distFromTear = sDiag - peelLine;
-                                // Realistic curled paper highlight near the torn edge & gentle warm shading toward the lifted corner
-                                float cyl = 0.86f + 0.20f * Mathf.Sin(Mathf.Clamp01(distFromTear / 0.55f) * Mathf.PI);
-                                Color paperBack = new Color(
-                                    Mathf.Clamp01(back.r * 0.98f * cyl),
-                                    Mathf.Clamp01(back.g * 0.96f * cyl),
-                                    Mathf.Clamp01(back.b * 0.90f * cyl),
-                                    1f);
-                                // Bright white fibrous tear lip along the jagged bottom-left cut of the lifted piece!
-                                if (distFromTear < 0.055f)
-                                {
-                                    float f = 1f - distFromTear / 0.055f;
-                                    paperBack = Color.Lerp(paperBack, new Color(1.0f, 0.98f, 0.92f, 1f), f * 0.88f);
-                                }
-                                // Crisp dark ink border on the untorn outer edges of the ripped piece
-                                float edge = Mathf.Min(1f - su, 1f - sv);
-                                if (edge < 0.032f) paperBack = Color.Lerp(paperBack, new Color(0.08f, 0.08f, 0.10f, 1f), 0.78f);
-                                dst = AlphaBlend(dst, paperBack);
-                            }
-                            else if (peelLine - sDiag < 0.075f)
-                            {
-                                // Soft cast shadow directly beneath the lifted torn page onto the HUD hole!
-                                float sh = (1f - (peelLine - sDiag) / 0.075f) * 0.42f;
-                                dst = AlphaBlend(dst, new Color(0.01f, 0.02f, 0.03f, sh));
-                            }
-                        }
-                    }
-
-                    canvas.SetPixel(px, py, dst);
-                }
-            }
-
-            // 3. Tiny angular flying torn paper shreds & delicate emerald ink sparks along the active tear gap!
-            if (ripProgress01 > 0.12f && ripProgress01 < 0.92f)
-            {
-                int scrapCount = 12;
-                for (int i = 0; i < scrapCount; i++)
-                {
-                    float r1 = Frac(Mathf.Sin(i * 17.3f + seed) * 43758.5f);
-                    float r2 = Frac(Mathf.Sin(i * 31.7f + seed) * 19311.2f);
-                    // Scatter right along the diagonal rip corridor
-                    float along = Mathf.Lerp(-0.35f, 0.48f, r1);
-                    float outDist = slotSize * (0.10f + ripProgress01 * (0.28f + r2 * 0.36f));
-                    int sx = slotX + Mathf.RoundToInt(slotSize * (0.52f + along * 0.75f) + outDist * 0.75f);
-                    int sy = slotY + Mathf.RoundToInt(slotSize * (0.52f - along * 0.75f) + outDist * 0.75f);
-                    bool isInk = (i % 4 == 3);
-                    int sw = Mathf.Max(2, Mathf.RoundToInt(slotSize * (isInk ? 0.028f : 0.068f) * (0.65f + 0.55f * r2)));
-                    int sh = Mathf.Max(1, Mathf.RoundToInt(sw * (isInk ? 1.0f : 0.45f)));
-                    Color col = isInk
-                        ? new Color(0.38f, 0.98f, 0.66f, 0.90f)
-                        : new Color(0.97f, 0.94f, 0.87f, 0.96f);
-                    DrawRotatedScrap(canvas, sx, sy, sw, sh, (r1 - 0.5f) * 3.1f, col, isInk);
-                }
-            }
-        }
-
-        static void DrawRotatedScrap(Texture2D tex, int cx, int cy, int hw, int hh, float rad, Color col, bool round)
-        {
-            float ca = Mathf.Cos(rad), sa = Mathf.Sin(rad);
-            int radPx = Mathf.Max(hw, hh) + 2;
-            for (int dy = -radPx; dy <= radPx; dy++)
-            {
-                int py = cy + dy;
-                if (py < 0 || py >= tex.height) continue;
-                for (int dx = -radPx; dx <= radPx; dx++)
-                {
-                    int px = cx + dx;
-                    if (px < 0 || px >= tex.width) continue;
-                    float lx = dx * ca + dy * sa;
-                    float ly = -dx * sa + dy * ca;
-                    bool hit = round
-                        ? (lx * lx + ly * ly) <= hw * hw
-                        : (Mathf.Abs(lx) <= hw && Mathf.Abs(ly) <= hh);
-                    if (!hit) continue;
-                    Color cur = tex.GetPixel(px, py);
-                    tex.SetPixel(px, py, AlphaBlend(cur, col));
-                }
-            }
-        }
-
-        static Color AlphaBlend(Color dst, Color src)
-        {
-            float a = Mathf.Clamp01(src.a);
-            return new Color(
-                dst.r * (1f - a) + src.r * a,
-                dst.g * (1f - a) + src.g * a,
-                dst.b * (1f - a) + src.b * a,
-                1f);
-        }
-
         static float Hash11(float p)
         {
-            p = Frac(p * 0.1031f);
+            p = ViewRuntimeUtils.Frac(p * 0.1031f);
             p *= p + 33.33f;
             p *= p + p;
-            return Frac(p);
+            return ViewRuntimeUtils.Frac(p);
         }
 
         static float Noise1D(float x)
@@ -530,7 +299,5 @@ namespace Fbt.View
             float u = f * f * (3f - 2f * f);
             return Mathf.Lerp(Hash11(i), Hash11(i + 1f), u);
         }
-
-        static float Frac(float x) => x - Mathf.Floor(x);
     }
 }

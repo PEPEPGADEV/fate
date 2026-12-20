@@ -27,10 +27,13 @@ namespace Fbt.Core
         const float TornadoTickStunDuration = 0.15f;
         const float TornadoEaseDuration = 0.28f;
 
+        public const float DefaultProcAccumulatedDamage = 150f;
+
         public int CombatLevel { get; private set; }
         public float StanceDuration { get; private set; }
         public float ProcHarmonyRestore { get; private set; } = 100f;
         public float ProcMinDamage { get; private set; } = 50f;
+        public float ProcAccumulatedDamage { get; private set; } = DefaultProcAccumulatedDamage;
         public float BehindOffset { get; private set; }
         public float StrikeDelay { get; private set; }
         public float BurstDelay { get; private set; }
@@ -50,6 +53,7 @@ namespace Fbt.Core
         public LiShuwenFStage Stage { get; private set; }
         public bool Active => Stage != LiShuwenFStage.None;
         public float Timer { get; private set; }
+        public float AccumulatedDamage { get; private set; }
         public int TargetId { get; private set; } = -1;
         public int FrozenTargetId { get; private set; } = -1;
         public Vector2 StrikeDir { get; private set; }
@@ -89,6 +93,7 @@ namespace Fbt.Core
                 StanceDuration = Kv1.Float(values, "stance_duration"),
                 ProcHarmonyRestore = Math.Max(0f, Kv1.Float(values, "proc_harmony_restore", 100f)),
                 ProcMinDamage = Math.Max(0f, Kv1.Float(values, "proc_min_damage", 50f)),
+                ProcAccumulatedDamage = Math.Max(0f, Kv1.Float(values, "proc_accumulated_damage", DefaultProcAccumulatedDamage)),
                 BehindOffset = Kv1.Float(values, "behind_offset"),
                 StrikeDelay = Kv1.Float(values, "strike_delay"),
                 BurstDelay = Kv1.Float(values, "burst_delay"),
@@ -146,15 +151,23 @@ namespace Fbt.Core
         internal override bool BlocksSameTickCounterHit(Simulation sim, Unit owner) => procTick == sim.Tick;
         internal override bool BlocksSameTickCounterHit(Simulation sim, Unit owner, Unit attacker) =>
             procTick == sim.Tick && (attacker == null || attacker.Id == counterTargetId);
+        bool MeetsCounterDamageThreshold(float amount)
+        {
+            if (!(amount > 0f)) return false;
+            if (ProcMinDamage <= 0f || amount >= ProcMinDamage - 1e-4f) return true;
+            return ProcAccumulatedDamage > 0f && AccumulatedDamage + amount >= ProcAccumulatedDamage - 1e-4f;
+        }
+
         internal override bool WillInterceptDamage(Simulation sim, Unit owner, Unit source, float expectedDamage = float.PositiveInfinity) =>
-            Stage == LiShuwenFStage.Stance && owner.IsAlive && source != null && source.Team != owner.Team
-            && (ProcMinDamage <= 0f || expectedDamage >= ProcMinDamage - 1e-4f);
+            Stage == LiShuwenFStage.Stance && owner.IsAlive && source != null && source != owner && source.Team != owner.Team
+            && MeetsCounterDamageThreshold(expectedDamage);
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             caster.MoveTarget = null;
             Stage = LiShuwenFStage.Stance;
             Timer = StanceDuration;
+            AccumulatedDamage = 0f;
             TargetId = -1;
             StanceSeq++;
         }
@@ -163,8 +176,14 @@ namespace Fbt.Core
         {
             if (Stage != LiShuwenFStage.Stance || !owner.IsAlive || source == null || source == owner || source.Team == owner.Team)
                 return false;
-            if (ProcMinDamage > 0f && amount < ProcMinDamage - 1e-4f)
+            if (!(amount > 0f))
                 return false;
+            if (!MeetsCounterDamageThreshold(amount))
+            {
+                if (ProcAccumulatedDamage > 0f)
+                    AccumulatedDamage = Math.Min(ProcAccumulatedDamage, AccumulatedDamage + amount);
+                return false;
+            }
 
             Unit attacker = source.IsAlive && source.IsTargetable && !source.IsComboProtected ? source : null;
             if (attacker == null)
@@ -173,7 +192,14 @@ namespace Fbt.Core
                 if (hero != null && hero.IsAlive && hero.Team != owner.Team && hero.IsTargetable && !hero.IsComboProtected)
                     attacker = hero;
             }
-            if (attacker == null) return false;
+            if (attacker == null)
+            {
+                if (ProcAccumulatedDamage > 0f)
+                    AccumulatedDamage = Math.Min(ProcAccumulatedDamage, AccumulatedDamage + amount);
+                return false;
+            }
+
+            AccumulatedDamage = 0f;
 
             var behindDir = -Simulation.SafeForward(attacker);
             var desired = attacker.Position + behindDir * BehindOffset;
@@ -185,10 +211,18 @@ namespace Fbt.Core
             var faceDir = Simulation.SafeDirection(owner.Position, attacker.Position, -behindDir, out _);
             Simulation.Face(owner, faceDir, instant: true);
 
-            // Stop & stun the attacker on counter proc so dashes/casts halt cleanly before the 0.30s follow-up strike.
-            sim.ApplyModifier<StunModifier>(attacker, owner, StrikeDelay + 0.08f);
-            attacker.MoveTarget = null;
-            attacker.Knockback = null;
+            // Stop & stun the attacker on counter proc so dashes/casts halt cleanly before the 0.30s follow-up strike,
+            // without stripping movement/knockback if stun/control is blocked by Reaction Charm, combos, or knockback guards.
+            bool controlBlocked = attacker.IsComboProtected || attacker.IsComboAnchored || attacker.IsAnchored
+                || Simulation.IgnoresActiveStun(attacker)
+                || ReactionCharmModifier.IsStunGuarded(attacker)
+                || sim.IsKnockbackBlocked(attacker, owner);
+            var stun = sim.ApplyModifier<StunModifier>(attacker, owner, StrikeDelay + 0.08f);
+            if (!controlBlocked && (!sim.IsAuthority || stun != null))
+            {
+                attacker.MoveTarget = null;
+                attacker.Knockback = null;
+            }
 
             Stage = LiShuwenFStage.Windup;
             Timer = StrikeDelay;
@@ -510,6 +544,7 @@ namespace Fbt.Core
             UnfreezeVictim(sim);
             Stage = LiShuwenFStage.None;
             Timer = 0f;
+            AccumulatedDamage = 0f;
             TargetId = -1;
         }
 
@@ -534,6 +569,7 @@ namespace Fbt.Core
         {
             Stage = LiShuwenFStage.None;
             Timer = 0f;
+            AccumulatedDamage = 0f;
             TargetId = -1;
             FrozenTargetId = -1;
             StrikeDir = default;
@@ -558,7 +594,7 @@ namespace Fbt.Core
         }
 
         internal override bool HasSnapshotState =>
-            Stage != LiShuwenFStage.None || FrozenTargetId >= 0 || TornadoDelayRemaining > 0f || TornadoRemaining > 0f
+            Stage != LiShuwenFStage.None || AccumulatedDamage > 0f || FrozenTargetId >= 0 || TornadoDelayRemaining > 0f || TornadoRemaining > 0f
             || tornadoBurstPeakSpeed != 0f
             || StanceSeq != 0 || ProcSeq != 0 || StrikeSeq != 0 || BurstSeq != 0 || TornadoSeq != 0;
 
@@ -566,6 +602,7 @@ namespace Fbt.Core
         {
             w.Write((byte)Stage);
             w.Write(Timer);
+            w.Write(AccumulatedDamage);
             w.Write(TargetId);
             w.Write(FrozenTargetId);
             w.Write(StrikeDir.X);
@@ -592,6 +629,7 @@ namespace Fbt.Core
         {
             byte stage = r.ReadByte();
             Timer = r.ReadSingle();
+            float accumDmg = r.ReadSingle();
             TargetId = r.ReadInt32();
             FrozenTargetId = r.ReadInt32();
             float sx = r.ReadSingle(), sy = r.ReadSingle();
@@ -612,6 +650,7 @@ namespace Fbt.Core
 
             if (stage > (byte)LiShuwenFStage.FrozenHold
                 || !(Timer >= 0f && Timer <= 10f)
+                || !(accumDmg >= 0f && accumDmg <= 10000f)
                 || TargetId < -1 || (TargetId >= 0 && sim.GetUnit(TargetId) == null)
                 || FrozenTargetId < -1 || (FrozenTargetId >= 0 && sim.GetUnit(FrozenTargetId) == null)
                 || burstTargetId < -1 || (burstTargetId >= 0 && sim.GetUnit(burstTargetId) == null)
@@ -628,6 +667,7 @@ namespace Fbt.Core
                 throw new InvalidDataException("Bad LiShuwenF state.");
 
             Stage = (LiShuwenFStage)stage;
+            AccumulatedDamage = accumDmg;
             var s = new Vector2(sx, sy);
             StrikeDir = s.LengthSquared() > 1e-6f ? Vector2.Normalize(s) : default;
             TornadoOrigin = new Vector2(ox, oy);

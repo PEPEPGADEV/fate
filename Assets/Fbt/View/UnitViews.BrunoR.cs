@@ -106,13 +106,8 @@ namespace Fbt.View
                 {
                     var go = new GameObject("BrunoRushVoice") { hideFlags = HideFlags.DontSave };
                     go.transform.position = worldPos;
-                    RushVoiceSource = go.AddComponent<AudioSource>();
-                    RushVoiceSource.playOnAwake = false;
+                    RushVoiceSource = AddAudioSource(go, spatial: true, minDist: 14f, maxDist: 105f);
                     RushVoiceSource.loop = false;
-                    RushVoiceSource.spatialBlend = 1f;
-                    RushVoiceSource.rolloffMode = AudioRolloffMode.Linear;
-                    RushVoiceSource.minDistance = 14f;
-                    RushVoiceSource.maxDistance = 105f;
                     RushVoiceLowPass = go.AddComponent<AudioLowPassFilter>();
                     RushVoiceLowPass.enabled = false;
                 }

@@ -207,19 +207,7 @@ namespace Fbt.View
             modal.Add(previewFooter);
 
             backdrop.Add(modal);
-            MountOverlay(root, backdrop);
-        }
-
-        static void MountOverlay(VisualElement root, VisualElement overlay)
-        {
-            var hudRoot = root.Q("hud-root");
-            var settingsOverlay = hudRoot?.Q("settings-overlay");
-            if (hudRoot != null && settingsOverlay != null)
-            {
-                int idx = hudRoot.IndexOf(settingsOverlay);
-                if (idx >= 0) { hudRoot.Insert(idx, overlay); return; }
-            }
-            root.Add(overlay);
+            HudChrome.MountInHudRoot(root, backdrop);
         }
 
         public void OpenPreview(RoundEventId eventId)

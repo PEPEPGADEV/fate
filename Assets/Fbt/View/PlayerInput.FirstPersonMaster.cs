@@ -188,15 +188,6 @@ namespace Fbt.View
                         return;
                     }
                 }
-                float closeDist = ab.CloseAlternateAimDistance(master);
-                if (closeDist > 1f)
-                {
-                    if (stopsCatMove) fpMasterWasMoving = false;
-                    var closeOrigin = isLenCat && !ab.CenterRangeOnOwnerHero ? master : anchorHero;
-                    var closePt = closeOrigin.Position + dir2 * closeDist;
-                    QueueCommandOrder(Order.Cast(abIdx, closePt).WithMaster(true));
-                    return;
-                }
                 if (stopsCatMove) fpMasterWasMoving = false;
                 var selfOrigin = isLenCat && !ab.CenterRangeOnOwnerHero ? master : anchorHero;
                 QueueCommandOrder(Order.Cast(abIdx, selfOrigin.Position).WithMaster(true));

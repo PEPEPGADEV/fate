@@ -172,6 +172,30 @@ namespace Fbt.Core
             return count > 0 && span[8] < count;
         }
 
+        static void PrepareSplitSource(
+            byte[] stateBuffer, int stateLength, int maxChunk, SnapshotCompressor compressor,
+            out long tick, out int payload, out byte[] srcBuffer, out int srcLength, out byte countFlags, out int count)
+        {
+            if (stateBuffer == null) throw new ArgumentNullException(nameof(stateBuffer));
+            payload = maxChunk - HeaderBytes;
+            if (payload <= 0) throw new ArgumentOutOfRangeException(nameof(maxChunk));
+            if (stateLength < 8 || stateLength > stateBuffer.Length)
+                throw new ArgumentOutOfRangeException(nameof(stateLength));
+
+            tick = BinaryPrimitives.ReadInt64LittleEndian(stateBuffer.AsSpan(0, 8));
+            srcBuffer = stateBuffer;
+            srcLength = stateLength;
+            countFlags = 0;
+            if (compressor != null && compressor.TryCompress(stateBuffer, stateLength, out var compressed, out int compressedLen))
+            {
+                srcBuffer = compressed;
+                srcLength = compressedLen;
+                countFlags = CompressedFlag;
+            }
+            count = Math.Max(1, (srcLength + payload - 1) / payload);
+            if (count > CountMask) throw new InvalidOperationException($"Snapshot of {srcLength} bytes needs {count} chunks.");
+        }
+
         /// <summary>
         /// Splits snapshot bytes into <see cref="ArraySegment{T}"/> chunks backed by fixed-capacity reusable buffers
         /// in <paramref name="chunkBuffers"/> (zero exact-length allocation misses on variable LZ4 tail chunks).
@@ -185,28 +209,11 @@ namespace Fbt.Core
             List<byte[]> chunkBuffers,
             SnapshotCompressor compressor = null)
         {
-            if (stateBuffer == null) throw new ArgumentNullException(nameof(stateBuffer));
             if (into == null) throw new ArgumentNullException(nameof(into));
             if (chunkBuffers == null) throw new ArgumentNullException(nameof(chunkBuffers));
             into.Clear();
-            int payload = maxChunk - HeaderBytes;
-            if (payload <= 0) throw new ArgumentOutOfRangeException(nameof(maxChunk));
-            if (stateLength < 8 || stateLength > stateBuffer.Length)
-                throw new ArgumentOutOfRangeException(nameof(stateLength));
-
-            long tick = BinaryPrimitives.ReadInt64LittleEndian(stateBuffer.AsSpan(0, 8));
-            byte[] srcBuffer = stateBuffer;
-            int srcLength = stateLength;
-            byte countFlags = 0;
-            if (compressor != null && compressor.TryCompress(stateBuffer, stateLength, out var compressed, out int compressedLen))
-            {
-                srcBuffer = compressed;
-                srcLength = compressedLen;
-                countFlags = CompressedFlag;
-            }
-
-            int count = Math.Max(1, (srcLength + payload - 1) / payload);
-            if (count > CountMask) throw new InvalidOperationException($"Snapshot of {srcLength} bytes needs {count} chunks.");
+            PrepareSplitSource(stateBuffer, stateLength, maxChunk, compressor,
+                out long tick, out int payload, out var srcBuffer, out int srcLength, out byte countFlags, out int count);
             if (into.Capacity < count) into.Capacity = count;
             for (int i = 0; i < count; i++)
             {
@@ -253,27 +260,10 @@ namespace Fbt.Core
         /// </summary>
         public static void Split(byte[] stateBuffer, int stateLength, int maxChunk, List<byte[]> into, List<byte[]> chunkPool, SnapshotCompressor compressor = null)
         {
-            if (stateBuffer == null) throw new ArgumentNullException(nameof(stateBuffer));
             if (into == null) throw new ArgumentNullException(nameof(into));
             into.Clear();
-            int payload = maxChunk - HeaderBytes;
-            if (payload <= 0) throw new ArgumentOutOfRangeException(nameof(maxChunk));
-            if (stateLength < 8 || stateLength > stateBuffer.Length)
-                throw new ArgumentOutOfRangeException(nameof(stateLength));
-
-            long tick = BinaryPrimitives.ReadInt64LittleEndian(stateBuffer.AsSpan(0, 8));
-            byte[] srcBuffer = stateBuffer;
-            int srcLength = stateLength;
-            byte countFlags = 0;
-            if (compressor != null && compressor.TryCompress(stateBuffer, stateLength, out var compressed, out int compressedLen))
-            {
-                srcBuffer = compressed;
-                srcLength = compressedLen;
-                countFlags = CompressedFlag;
-            }
-
-            int count = Math.Max(1, (srcLength + payload - 1) / payload);
-            if (count > CountMask) throw new InvalidOperationException($"Snapshot of {srcLength} bytes needs {count} chunks.");
+            PrepareSplitSource(stateBuffer, stateLength, maxChunk, compressor,
+                out long tick, out int payload, out var srcBuffer, out int srcLength, out byte countFlags, out int count);
             if (into.Capacity < count) into.Capacity = count;
             for (int i = 0; i < count; i++)
             {

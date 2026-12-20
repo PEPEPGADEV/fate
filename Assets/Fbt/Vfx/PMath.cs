@@ -56,6 +56,21 @@ namespace Fbt.Vfx
         public static float TruncateToQuarterSteps(float e) => (int)(Math.Clamp(e, -255f, 255f) * 4f) * 0.25f;
         public static float PowQuarterSteps(float v, float e) => MathF.Pow(v, TruncateToQuarterSteps(e));
 
+        public static float RadicalInverse(int n, int basis)
+        {
+            float inv = 1f / basis, digit = inv, result = 0f;
+            for (; n > 0; n /= basis, digit *= inv) result += (n % basis) * digit;
+            return result;
+        }
+
+        public static void GrowArrayPreserve<T>(ref T[] arr, int needed)
+        {
+            if (arr != null && arr.Length >= needed) return;
+            int cap = arr == null || arr.Length == 0 ? 64 : arr.Length * 2;
+            while (cap < needed) cap *= 2;
+            Array.Resize(ref arr, cap);
+        }
+
         /// <summary>VRF SinPi: sin(pi x) through its half-wave parabola.</summary>
         public static float SinPi(float x)
         {

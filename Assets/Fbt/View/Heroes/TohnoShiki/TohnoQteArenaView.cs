@@ -1075,11 +1075,6 @@ namespace Fbt.View
         Material Track(Material m) { if (m != null) ownedMaterials.Add(m); return m; }
         Texture2D Track(Texture2D t) { if (t != null) ownedTextures.Add(t); return t; }
 
-        static void DestroyObj(Object obj, bool immediate)
-        {
-            if (obj == null) return;
-            if (immediate || !Application.isPlaying) Object.DestroyImmediate(obj);
-            else Object.Destroy(obj);
-        }
+        static void DestroyObj(Object obj, bool immediate) => TohnoQteChoreographyShared.DestroyQteObj(obj, immediate);
     }
 }

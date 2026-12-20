@@ -134,20 +134,31 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Kiritsugu_EnemyHeroKill_Grants3000GoldToPairedHero()
+        public void Kiritsugu_EnemyHeroKill_Grants3000GoldOnlyWhenMasterUpgraded()
         {
-            var (hero, _) = SpawnPair(Loadouts.Ikki, Loadouts.Kiritsugu);
+            var (hero, kiri) = SpawnPair(Loadouts.Ikki, Loadouts.Kiritsugu);
             var (enemy, _) = SpawnPair(Loadouts.Ikki, Loadouts.Rin, team: 1, x: 500f);
             hero.Gold = 0;
             enemy.Gold = 0;
 
+            // Unupgraded Kiritsugu does NOT grant +3000 kill bonus.
+            Assert.IsFalse(kiri.MasterUpgraded);
             sim.ApplyDamage(hero, enemy, enemy.MaxHealth * 2f);
             Assert.IsFalse(enemy.IsAlive);
-            Assert.AreEqual(KiritsuguShot.KillGoldBonus, hero.Gold,
-                "Hero paired with Master Kiritsugu must gain +3000 gold on killing an enemy hero.");
+            Assert.AreEqual(0, hero.Gold,
+                "Unupgraded Master Kiritsugu must NOT grant +3000 gold on enemy hero kill.");
 
-            // Non-Kiritsugu hero does not gain the bonus.
-            var (hero2, _) = SpawnPair(Loadouts.Ikki, Loadouts.Rin, team: 0, x: 100f);
+            // Upgraded Kiritsugu grants +3000 kill bonus.
+            kiri.MasterUpgraded = true;
+            var (enemyUp, _) = SpawnPair(Loadouts.Ikki, Loadouts.Rin, team: 1, x: 550f);
+            sim.ApplyDamage(hero, enemyUp, enemyUp.MaxHealth * 2f);
+            Assert.IsFalse(enemyUp.IsAlive);
+            Assert.AreEqual(KiritsuguShot.KillGoldBonus, hero.Gold,
+                "Upgraded Master Kiritsugu must gain +3000 gold on killing an enemy hero.");
+
+            // Non-Kiritsugu hero (even with upgraded Master) does not gain the bonus.
+            var (hero2, rin2) = SpawnPair(Loadouts.Ikki, Loadouts.Rin, team: 0, x: 100f);
+            rin2.MasterUpgraded = true;
             var (enemy2, _) = SpawnPair(Loadouts.Ikki, Loadouts.Rin, team: 1, x: 600f);
             hero2.Gold = 0;
             sim.ApplyDamage(hero2, enemy2, enemy2.MaxHealth * 2f);
@@ -1075,7 +1086,7 @@ namespace Fbt.Core.Tests
             len.Abilities[4].CooldownRemaining = 0f;
             Assert.IsTrue(sim.Apply(hero, Order.Cast(4, Vector2.Zero).WithMaster()));
             Assert.IsTrue(len.MasterIsLenCat);
-            sim.ApplyModifier<BillyDimensionalLockModifier>(hero, enemy, 2f);
+            sim.ApplyModifier<TestTeleportLockModifier>(hero, enemy, 2f);
             Assert.IsTrue(hero.IsTeleportLocked);
             Assert.IsFalse(sim.Apply(hero, Order.Cast(4, Vector2.Zero).WithMaster()), "LenSwap must reject teleport-locked hero");
             Assert.IsTrue(len.MasterIsLenCat, "Rejected LenSwap must not consume cat");

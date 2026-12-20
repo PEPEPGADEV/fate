@@ -280,13 +280,8 @@ namespace Fbt.View
             {
                 var r = bladeRibbons[i];
                 if (r.Destroyed || r.Trail.LiveSegmentCount == 0) continue;
-                if (r.Trail.HasBounds)
-                {
-                    var minU = ToUnity(r.Trail.BoundsMin);
-                    var maxU = ToUnity(r.Trail.BoundsMax);
-                    var bounds = new Bounds((minU + maxU) * 0.5f, Vector3.Max(maxU - minU, Vector3.zero));
-                    if (!GeometryUtility.TestPlanesAABB(planes, bounds)) continue;
-                }
+                if (r.Trail.HasBounds && !TryTestSourceBoundsFrustum(r.Trail.BoundsMin, r.Trail.BoundsMax, planes))
+                    continue;
                 r.Trail.Fill(1f, ref bladeRibbonVertices.Items, ref bladeRibbonVertices.Count, wc3RibbonDraws, indexedQuads: true);
             }
         }
@@ -470,41 +465,50 @@ namespace Fbt.View
             }
         }
 
-        void DeferWc3Command(CameraBatch batch, MdxDefinition def, byte worker, in Wc3DrawCommand cmd, float hueShift, bool allowSoftFade)
+        bool TryResolveWc3Command(
+            CameraBatch batch, MdxDefinition def, in Wc3DrawCommand cmd, float hueShift, bool allowSoftFade,
+            out GraphicsBuffer geosetIb, out byte kind, out int drawCount, out Texture2D tex, out Material mat, out MaterialPropertyBlock block)
         {
-            if (cmd.VertexCount <= 0) return;
-            GraphicsBuffer geosetIb = null;
-            byte kind;
+            geosetIb = null;
+            kind = 0;
+            drawCount = 0;
+            tex = null;
+            mat = null;
+            block = null;
+            if (cmd.VertexCount <= 0) return false;
             if (cmd.IsIndexedGeoset)
             {
                 geosetIb = GetOrCreateWc3GeosetIndexBuffer(def, cmd.GeosetIndex);
-                if (geosetIb == null || cmd.IndexCount <= 0) return;
+                if (geosetIb == null || cmd.IndexCount <= 0) return false;
                 kind = 2;
+                drawCount = cmd.IndexCount;
             }
             else if (cmd.IsIndexedQuads)
             {
-                if ((cmd.VertexCount / 4) * 6 <= 0) return;
+                drawCount = (cmd.VertexCount / 4) * 6;
+                if (drawCount <= 0) return false;
                 kind = 1;
             }
             else
             {
-                kind = 0;
+                drawCount = cmd.VertexCount;
             }
 
-            Texture2D tex;
-            if (string.IsNullOrEmpty(cmd.TexturePath))
-            {
-                tex = Texture2D.whiteTexture;
-            }
-            else
-            {
-                tex = VfxLibrary.Wc3Texture(cmd.TexturePath);
-                if (tex == null) return;
-            }
+            tex = string.IsNullOrEmpty(cmd.TexturePath) ? Texture2D.whiteTexture : VfxLibrary.Wc3Texture(cmd.TexturePath);
+            if (tex == null) return false;
 
             byte wrapMode = (byte)(cmd.TextureFlags & (MdxTextureFlags.WrapWidth | MdxTextureFlags.WrapHeight));
-            var mat = MaterialForWc3(cmd.FilterMode, cmd.Shading, allowSoftFade);
-            var block = GetOrCreateWc3Block(batch, tex, wrapMode, hueShift);
+            mat = MaterialForWc3(cmd.FilterMode, cmd.Shading, allowSoftFade);
+            block = GetOrCreateWc3Block(batch, tex, wrapMode, hueShift);
+            return true;
+        }
+
+        void DeferWc3Command(CameraBatch batch, MdxDefinition def, byte worker, in Wc3DrawCommand cmd, float hueShift, bool allowSoftFade)
+        {
+            if (!TryResolveWc3Command(batch, def, in cmd, hueShift, allowSoftFade,
+                out var geosetIb, out byte kind, out _, out var tex, out var mat, out var block))
+                return;
+
             var key = new Wc3BatchKey { Material = mat, Block = block, IndexBuffer = geosetIb, Kind = kind };
             if (!activeWc3BatchMap.TryGetValue(key, out var group))
             {
@@ -553,66 +557,30 @@ namespace Fbt.View
                 wc3SortedDraws.Clear();
                 for (int i = 0; i < cmdCount; i++) wc3SortedDraws.Add((draws[i], i));
                 wc3SortedDraws.Sort(CompareWc3DrawOrder);
-                int lastPhase1 = cmdCount - 1;
-                if (deferWorker >= 0)
-                {
-                    // Defer only trailing depth-tested Additive/AddAlpha draws so intra-model ordering before Modulate/AlphaKey/Blend is strictly preserved.
-                    while (lastPhase1 >= 0 && IsWc3Phase2Batchable(wc3SortedDraws[lastPhase1].cmd)) lastPhase1--;
-                }
-                for (int i = 0; i <= lastPhase1; i++)
-                    EmitWc3Command(batch, def, srcVerts, wc3SortedDraws[i].cmd, hueShift, allowSoftFade);
-                for (int i = lastPhase1 + 1; i < cmdCount; i++)
-                    DeferWc3Command(batch, def, (byte)deferWorker, wc3SortedDraws[i].cmd, hueShift, allowSoftFade);
             }
-            else
+
+            int lastPhase1 = cmdCount - 1;
+            if (deferWorker >= 0)
             {
-                int lastPhase1 = cmdCount - 1;
-                if (deferWorker >= 0)
-                {
-                    while (lastPhase1 >= 0 && IsWc3Phase2Batchable(draws[lastPhase1])) lastPhase1--;
-                }
-                for (int i = 0; i <= lastPhase1; i++)
-                    EmitWc3Command(batch, def, srcVerts, draws[i], hueShift, allowSoftFade);
-                for (int i = lastPhase1 + 1; i < cmdCount; i++)
-                    DeferWc3Command(batch, def, (byte)deferWorker, draws[i], hueShift, allowSoftFade);
+                // Defer only trailing depth-tested Additive/AddAlpha draws so intra-model ordering before Modulate/AlphaKey/Blend is strictly preserved.
+                while (lastPhase1 >= 0 && IsWc3Phase2Batchable(needsSort ? wc3SortedDraws[lastPhase1].cmd : draws[lastPhase1]))
+                    lastPhase1--;
             }
+            for (int i = 0; i <= lastPhase1; i++)
+                EmitWc3Command(batch, def, srcVerts, needsSort ? wc3SortedDraws[i].cmd : draws[i], hueShift, allowSoftFade);
+            for (int i = lastPhase1 + 1; i < cmdCount; i++)
+                DeferWc3Command(batch, def, (byte)deferWorker, needsSort ? wc3SortedDraws[i].cmd : draws[i], hueShift, allowSoftFade);
         }
 
         void EmitWc3Command(CameraBatch batch, MdxDefinition def, Wc3Vertex[] srcVerts, in Wc3DrawCommand cmd, float hueShift = 0f, bool allowSoftFade = true)
         {
-            if (cmd.VertexCount <= 0) return;
-            GraphicsBuffer geosetIb = null;
-            bool indexed;
-            int drawCount;
-            if (cmd.IsIndexedGeoset)
-            {
-                geosetIb = GetOrCreateWc3GeosetIndexBuffer(def, cmd.GeosetIndex);
-                if (geosetIb == null || cmd.IndexCount <= 0) return;
-                indexed = true;
-                drawCount = cmd.IndexCount;
-            }
-            else
-            {
-                indexed = cmd.IsIndexedQuads;
-                drawCount = indexed ? (cmd.VertexCount / 4) * 6 : cmd.VertexCount;
-                if (drawCount <= 0) return;
-            }
-            Texture2D tex;
-            if (string.IsNullOrEmpty(cmd.TexturePath))
-            {
-                tex = Texture2D.whiteTexture;
-            }
-            else
-            {
-                tex = VfxLibrary.Wc3Texture(cmd.TexturePath);
-                if (tex == null) return;
-            }
-            int globalStart = batch.Wc3Vertices.AppendSlice(srcVerts, cmd.VertexStart, cmd.VertexCount);
+            if (!TryResolveWc3Command(batch, def, in cmd, hueShift, allowSoftFade,
+                out var geosetIb, out byte kind, out int drawCount, out _, out var mat, out var block))
+                return;
 
-            byte wrapMode = (byte)(cmd.TextureFlags & (MdxTextureFlags.WrapWidth | MdxTextureFlags.WrapHeight));
-            var mat = MaterialForWc3(cmd.FilterMode, cmd.Shading, allowSoftFade);
+            bool indexed = kind != 0;
+            int globalStart = batch.Wc3Vertices.AppendSlice(srcVerts, cmd.VertexStart, cmd.VertexCount);
             if (Wc3WritesDepth(cmd.FilterMode, cmd.Shading)) batch.HasDepthWrite = true;
-            var block = GetOrCreateWc3Block(batch, tex, wrapMode, hueShift);
             if (batch.Draws.Count > 0)
             {
                 int last = batch.Draws.Count - 1;

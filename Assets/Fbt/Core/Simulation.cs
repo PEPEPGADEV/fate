@@ -33,7 +33,6 @@ namespace Fbt.Core
         int cachedTopologyVersion = -1;
         bool anyUnitHasHeightAbility;
         bool anyProjectileSpeedModifier;
-        bool anyProjectilePortalRedirect;
         bool anySpatialBarrier;
         bool anyDynamicTerrain;
         bool anyVisionIsolation;
@@ -241,7 +240,6 @@ namespace Fbt.Core
         {
             bool anyHeight = false;
             bool anyProjSpeed = false;
-            bool anyPortalRedirect = false;
             bool anyBarrier = false;
             bool anyDynamic = false;
             bool anyVisIso = false;
@@ -251,7 +249,6 @@ namespace Fbt.Core
                 var u = units[i];
                 if (u.hasHeightAbility) anyHeight = true;
                 if (u.hasProjectileSpeedModifier) anyProjSpeed = true;
-                if (u.hasProjectilePortalRedirect) anyPortalRedirect = true;
                 if (u.hasSpatialBarrier) anyBarrier = true;
                 if (u.hasDynamicTerrain) anyDynamic = true;
                 if (u.hasVisionIsolation) anyVisIso = true;
@@ -259,7 +256,6 @@ namespace Fbt.Core
             }
             anyUnitHasHeightAbility = anyHeight;
             anyProjectileSpeedModifier = anyProjSpeed;
-            anyProjectilePortalRedirect = anyPortalRedirect;
             anySpatialBarrier = anyBarrier;
             anyDynamicTerrain = anyDynamic;
             anyVisionIsolation = anyVisIso;

@@ -19,14 +19,23 @@ namespace Fbt.View
         // jo_fbt QY_F3 / QY_F3_Duang / QY_F3_Duang2 MDX palette + Dota Nanaya F2 slash (test_part_small1.vpcf).
         const string MdxSprintRing = "war3mapimported/sprint_cast_base.mdx";
         const string MdxBurst = "war3mapimported/bbb.mdx";
+        const string MdxSonicCone = "war3mapimported/chongfeng2.mdx";
+        const string MdxSlashArc = "war3mapimported/e_basicstrike_blue.mdx";
+        const string MdxGroundStomp = "war3mapimported/fuzzystomp.mdx";
+        const string MdxPaBlood1 = "war3mapimported/phantomassassin_c1.mdx";
+        const string MdxPaBlood2 = "war3mapimported/phantomassassin_c3a.mdx";
         const string VfxHitSlash = "particles/main/heroes/nanaya/nanaya_f2/test_part_small1.vpcf";
         const string MdxHitSpark = "war3mapimported/qqqqq.mdx";
 
-        // Crisp Nanaya parkour audio (Dota nanaya_jump whoosh + jo_fbt LTL-SC dash + QY-FKJ slice).
+        // Crisp Nanaya parkour audio (Dota nanaya_jump whoosh + jo_fbt LTL-SC dash + QY-FKJ / Hit-D2 slice).
         const string SfxHop = "TohnoShiki/nanaya_jump";
         const string SfxWallKick = "TohnoShiki/nanaya_jump";
         const string SfxDashLaunch = "TohnoShiki/LTL-SC";
         const string SfxHitSlice = "TohnoShiki/QY-FKJ";
+        const string SfxHeavySlam = "TohnoShiki/Hit-D2";
+        const string SfxPlanMark = "TohnoShiki/YY-EXG";
+
+        static readonly Color FinalSlashTint = new Color(1.00f, 0.15f, 1.00f, 1.00f);
 
         // Exterior wall-cling/wall-kick sim positions sit 42u (0.42 m) outside the real 3D facade/balcony;
         // shifting boots 0.33 m back toward the facade kisses the exterior concrete cleanly (~9 cm clearance)
@@ -61,6 +70,8 @@ namespace Fbt.View
         Vector3 smoothedRoofFacing = Vector3.forward;
         bool hasSmoothedRoofFacing;
         Vector3 lastDashTravelDir = Vector3.forward;
+        Vector3 lastDashOriginWorld;
+        bool hasLastDashOrigin;
         Vector3 prevFeetPos;
         bool hasPrevFeetPos;
         NanayaFPhase lastPhase;
@@ -100,6 +111,8 @@ namespace Fbt.View
             smoothedRoofFacing = Vector3.forward;
             hasSmoothedRoofFacing = false;
             lastDashTravelDir = Vector3.forward;
+            lastDashOriginWorld = Vector3.zero;
+            hasLastDashOrigin = false;
             prevFeetPos = Vector3.zero;
             hasPrevFeetPos = false;
             lastPhase = NanayaFPhase.None;
@@ -215,6 +228,9 @@ namespace Fbt.View
                 lastPerchWallNormal = nf.PerchIsWallCling
                     ? ResolveWallNormalWorld(nf.PerchNormal, unit)
                     : Vector3.up;
+                lastDashOriginWorld = WorldScale.ToWorld(nf.PerchPos)
+                    + Vector3.up * (nf.PerchHeight * WorldScale.MetersPerUnit);
+                hasLastDashOrigin = true;
             }
 
             if (nf.Phase == NanayaFPhase.Dashing)
@@ -261,33 +277,40 @@ namespace Fbt.View
                     if (perchSettleTimer > 0f)
                         perchSettleTimer = Mathf.Max(0f, perchSettleTimer - dt);
                     float settle01 = Mathf.Clamp01(perchSettleTimer / 0.16f);
+                    bool throwingR = unit.Casting is NanayaR || NanayaR.Of(unit)?.Phase == NanayaRPhase.KnifeFlight;
 
                     if (nf.PerchIsWallCling)
                     {
-                        // Approved ~64 deg perpendicular vertical wall-stand (spell_six @ 0.22s, 0.33m boot inset).
-                        string wallClip = PickClip(e.Animation, "spell_six", "spell_four");
-                        float holdT = wallClip == "spell_six" ? 0.22f : 0.30f;
-                        float startT = wallClip == "spell_six" ? 0.12f : 0.20f;
-                        EnsureCrossFadeToHold(e, unit, wallClip, startTime: startT, holdTime: holdT, rate: 1.20f,
-                            forceRestart: enteredPhase, fadeSeconds: 0.10f);
+                        if (!throwingR)
+                        {
+                            // Approved ~64 deg perpendicular vertical wall-stand (spell_six @ 0.22s, 0.33m boot inset).
+                            string wallClip = PickClip(e.Animation, "spell_six", "spell_four");
+                            float holdT = wallClip == "spell_six" ? 0.22f : 0.30f;
+                            float startT = wallClip == "spell_six" ? 0.12f : 0.20f;
+                            EnsureCrossFadeToHold(e, unit, wallClip, startTime: startT, holdTime: holdT, rate: 1.20f,
+                                forceRestart: enteredPhase, fadeSeconds: 0.10f);
+                        }
 
                         var wallNormal = ResolveWallNormalWorld(nf.PerchNormal, unit);
-                        var flatFacing = UpdateSmoothedWallFacing(unit, wallNormal, dt, snap: enteredPhase);
-                        float breathDeg = Mathf.Sin(phaseBreathTime * 3.1f) * 1.2f + settle01 * 2.5f;
+                        var flatFacing = UpdateSmoothedWallFacing(unit, wallNormal, dt, snap: enteredPhase || throwingR);
+                        float breathDeg = throwingR ? 0f : (Mathf.Sin(phaseBreathTime * 3.1f) * 1.2f + settle01 * 2.5f);
                         ComputePerpendicularWallStandPose(wallNormal, flatFacing, breathDeg, out targetOffset, out targetRot);
                     }
                     else
                     {
-                        // Grounded one-knee rooftop stalker crouch (spell_throw_six @ 0.06s).
-                        string roofClip = PickClip(e.Animation, "spell_throw_six", "spell_four", "spell_six");
-                        float holdT = roofClip == "spell_throw_six" ? 0.06f : (roofClip == "spell_four" ? 0.30f : 0.22f);
-                        float startT = roofClip == "spell_throw_six" ? 0.00f : 0.16f;
-                        EnsureCrossFadeToHold(e, unit, roofClip, startTime: startT, holdTime: holdT, rate: 1.00f,
-                            forceRestart: enteredPhase, fadeSeconds: 0.10f);
+                        if (!throwingR)
+                        {
+                            // Grounded one-knee rooftop stalker crouch (spell_throw_six @ 0.06s).
+                            string roofClip = PickClip(e.Animation, "spell_throw_six", "spell_four", "spell_six");
+                            float holdT = roofClip == "spell_throw_six" ? 0.06f : (roofClip == "spell_four" ? 0.30f : 0.22f);
+                            float startT = roofClip == "spell_throw_six" ? 0.00f : 0.16f;
+                            EnsureCrossFadeToHold(e, unit, roofClip, startTime: startT, holdTime: holdT, rate: 1.00f,
+                                forceRestart: enteredPhase, fadeSeconds: 0.10f);
+                        }
 
-                        var roofFacing = UpdateSmoothedRoofFacing(unit, dt, snap: enteredPhase);
+                        var roofFacing = UpdateSmoothedRoofFacing(unit, dt, snap: enteredPhase || throwingR);
                         var roofRot = Quaternion.LookRotation(roofFacing, Vector3.up);
-                        float breathDeg = Mathf.Sin(phaseBreathTime * 3.0f) * 1.5f + settle01 * 3.2f;
+                        float breathDeg = throwingR ? 0f : (Mathf.Sin(phaseBreathTime * 3.0f) * 1.5f + settle01 * 3.2f);
                         targetRot = roofRot * Quaternion.Euler(breathDeg, 0f, 0f);
                     }
                     break;
@@ -343,9 +366,12 @@ namespace Fbt.View
             }
             else if (nf.Phase == NanayaFPhase.Dashing)
             {
+                // Tighten afterimage streak as multi-bounce chain escalates (1.25m -> 0.75m).
+                float ghostSpacing = Mathf.Max(0.75f, 1.25f - nf.BouncesCompleted * 0.13f);
+                float ghostAlpha = Mathf.Min(0.68f, 0.54f + nf.BouncesCompleted * 0.035f);
                 SpawnLivePoseGhostDistance(owner, e, entryIndex, unit, hidden,
                     baseFeetPos + smoothedPoseOffset, smoothedPoseRot,
-                    spacingMeters: 1.30f, startAlpha: 0.54f, fadeDelay: 0.06f, fadeDuration: 0.34f);
+                    spacingMeters: ghostSpacing, startAlpha: ghostAlpha, fadeDelay: 0.06f, fadeDuration: 0.36f);
             }
 
             poseBasePos = baseFeetPos;
@@ -448,15 +474,39 @@ namespace Fbt.View
 
                 case NanayaF.CuePlanNode:
                 {
+                    // Tactile wall-mark feedback on every Q route node placement.
+                    if (!hidden && nf.Nodes != null && nf.Nodes.Count >= 2)
+                    {
+                        var lastNode = nf.Nodes[nf.Nodes.Count - 1];
+                        var nodeWorld = WorldScale.ToWorld(lastNode.Pos) + Vector3.up * (lastNode.Height * WorldScale.MetersPerUnit);
+                        Quaternion markerRot = Quaternion.identity;
+                        if (lastNode.IsWall && lastNode.Normal.LengthSquared() > 1e-4f)
+                        {
+                            var nWorld = new Vector3(lastNode.Normal.X, 0f, lastNode.Normal.Y).normalized;
+                            markerRot = SurfaceRot(nWorld);
+                            nodeWorld -= nWorld * WallSurfaceFxInsetMeters;
+                        }
+                        else
+                        {
+                            nodeWorld += Vector3.up * 0.06f;
+                        }
+
+                        var markRing = owner.SpawnTimed(MdxSprintRing, unit, -1, null, 0.34f,
+                            nodeWorld, markerRot, destroyImmediate: true);
+                        markRing?.SetUniformScale(0.75f);
+                        SpawnBurstRing(owner, unit, nodeWorld, markerRot, 0.38f, 2.80f);
+                        if (own) UnitViews.PlaySound(e, SfxPlanMark, 0.42f);
+                    }
+                    if (own) FollowCamera.Shake(0.24f, 0.04f);
                     break;
                 }
 
                 case NanayaF.CueDashSegment:
                 {
                     CacheDashTravelDir(nf, unit);
+                    float escalate = 1f + nf.BouncesCompleted * 0.14f;
                     if (!hidden)
                     {
-                        // jo_fbt QY_F3 launch shockwave (L132711 bbb.mdx) flush on takeoff surface.
                         Vector3 takeoffNormal = nf.BouncesCompleted == 0
                             ? (lastPerchWasWallCling ? lastPerchWallNormal : Vector3.up)
                             : ResolveCurrentWallKickNormal(nf, unit);
@@ -464,13 +514,17 @@ namespace Fbt.View
                         Vector3 takeoffPos = verticalTakeoff
                             ? casterWorld - takeoffNormal * WallSurfaceFxInsetMeters + Vector3.up * 0.42f
                             : casterWorld + Vector3.up * 0.06f;
-                        SpawnBurstRing(owner, unit, takeoffPos, SurfaceRot(takeoffNormal), 0.42f, 2.60f);
+                        SpawnBurstRing(owner, unit, takeoffPos, SurfaceRot(takeoffNormal), 0.45f * escalate, 2.50f);
 
-                        if (nf.BouncesCompleted == 0)
-                            UnitViews.PlaySound(e, SfxDashLaunch, 0.66f);
-                        // Wall-kick relaunches (BouncesCompleted > 0) already fire SfxWallKick 0.08s earlier on CueWallKick.
+                        var dashFwd = ResolveDashTravelDir(nf, unit);
+                        var dashRot = Quaternion.LookRotation(dashFwd, Vector3.up);
+                        var cone = owner.SpawnTimed(MdxSonicCone, unit, -1, null, 0.30f,
+                            casterWorld - dashFwd * 0.65f + Vector3.up * 0.65f, dashRot, destroyImmediate: true);
+                        cone?.SetUniformScale(0.95f * escalate);
+
+                        UnitViews.PlaySound(e, SfxDashLaunch, Mathf.Min(0.84f, 0.60f + nf.BouncesCompleted * 0.06f));
                     }
-                    if (own) FollowCamera.Shake(0.52f, 0.06f);
+                    if (own) FollowCamera.Shake(0.55f * escalate, 0.06f);
                     break;
                 }
 
@@ -478,17 +532,18 @@ namespace Fbt.View
                 {
                     var wallWorld = cueGround + Vector3.up * (nf.CasterHeight * WorldScale.MetersPerUnit);
                     var wallNormal = ResolveCurrentWallKickNormal(nf, unit);
+                    float escalate = 1f + nf.BouncesCompleted * 0.14f;
                     if (!hidden)
                     {
                         var wallFacePos = wallWorld - wallNormal * WallSurfaceFxInsetMeters + Vector3.up * 0.42f;
                         var wallPlaneRot = SurfaceRot(wallNormal);
 
-                        var impactRing = owner.SpawnTimed(MdxSprintRing, unit, -1, null, 0.34f,
+                        var impactRing = owner.SpawnTimed(MdxSprintRing, unit, -1, null, 0.36f,
                             wallFacePos, wallPlaneRot, destroyImmediate: true);
-                        impactRing?.SetUniformScale(0.90f);
-                        SpawnBurstRing(owner, unit, wallFacePos + wallNormal * 0.04f, wallPlaneRot, 0.46f, 2.60f);
+                        impactRing?.SetUniformScale(0.92f * escalate);
+                        SpawnBurstRing(owner, unit, wallFacePos + wallNormal * 0.04f, wallPlaneRot, 0.50f * escalate, 2.40f);
 
-                        UnitViews.PlaySound(e, SfxWallKick, 0.62f);
+                        UnitViews.PlaySound(e, SfxWallKick, Mathf.Min(0.82f, 0.62f + nf.BouncesCompleted * 0.05f));
 
                         if (e.ModelPrefab != null && owner != null)
                         {
@@ -506,41 +561,56 @@ namespace Fbt.View
                                 timeScale: unit.TimeScale,
                                 animRate: 0f,
                                 freezeDuration: 0.08f,
-                                startAlpha: 0.56f,
+                                startAlpha: 0.60f,
                                 fadeDelay: 0.06f,
-                                fadeDuration: 0.32f,
+                                fadeDuration: 0.36f,
                                 tint: GhostTint,
                                 glow: GhostGlow,
                                 hideWithOwner: false);
                         }
                     }
-                    if (own) FollowCamera.Shake(0.85f, 0.08f);
+                    if (own) FollowCamera.Shake(0.85f * escalate, 0.08f);
                     break;
                 }
 
                 case NanayaF.CueSegmentHit:
                 {
-                    // Exact 1-to-1 jo_fbt 25+ stack QY_F3_Duang (war3map.j:133142-133349):
-                    //   - Immediate on chest contact: 0.10 s white impact flash + test_part_small1.vpcf + QQQQQ + QY-FKJ
-                    //   - Deferred to pass-through wake (never spawning ahead of Nanaya): bbb shockwave + spell_throw_six exit clone.
                     bool victimIsLocal = hasOwnUnit
                         && System.Numerics.Vector2.Distance(lastOwnUnitPos, ev.Position) <= 180f;
                     if (own || victimIsLocal)
-                        GameHud.TriggerScreenFlash(new Color(1.00f, 1.00f, 1.00f, 0.30f), new Color(1.00f, 1.00f, 1.00f, 0.00f), 0.10f);
+                        GameHud.TriggerScreenFlash(new Color(1.00f, 1.00f, 1.00f, 0.32f), new Color(1.00f, 1.00f, 1.00f, 0.00f), 0.10f);
 
                     if (!hidden)
                     {
-                        var dashFwd = ResolveDashTravelDir(nf, unit);
+                        // NanayaF.OnDashHit calls ResetState() immediately after EmitCue(CueFinalStrike), so
+                        // nf.SegmentFromPos / nf.Nodes are already cleared here. Derive strike forward from the
+                        // post-hit pass-through vector (victim -> caster landing) or unit.Facing (snapped in OnDashHit).
+                        Vector3 dashFwd;
+                        var passThrough = new Vector3(casterWorld.x - cueGround.x, 0f, casterWorld.z - cueGround.z);
+                        if (nf != null && nf.Phase == NanayaFPhase.Dashing)
+                            dashFwd = ResolveDashTravelDir(nf, unit);
+                        else if (passThrough.sqrMagnitude > 0.04f)
+                            dashFwd = passThrough.normalized;
+                        else
+                            dashFwd = ResolveFacingHorizontal(unit, lastDashTravelDir);
                         var dashRot = Quaternion.LookRotation(dashFwd, Vector3.up);
                         var hitCenter = cueGround + Vector3.up * 0.95f;
 
                         SpawnHitSlash(owner, unit, nf, casterWorld, cueGround, dashFwd, dashRot);
+                        hasLastDashOrigin = false;
 
                         var spark = owner.SpawnTimed(MdxHitSpark, unit, -1, null, 0.36f,
                             hitCenter, dashRot, destroyImmediate: true);
-                        spark?.SetUniformScale(1.15f);
+                        spark?.SetUniformScale(1.20f);
 
-                        owner.PlayPositionalSound(SfxHitSlice, hitCenter, unit.TimeScale, unit.Id, 0.88f);
+                        var pa1 = owner.SpawnTimed(MdxPaBlood1, unit, -1, null, 0.50f,
+                            hitCenter, dashRot * Quaternion.Euler(0f, -90f, 0f), destroyImmediate: true);
+                        pa1?.SetUniformScale(0.80f);
+                        var pa2 = owner.SpawnTimed(MdxPaBlood2, unit, -1, null, 0.50f,
+                            hitCenter, dashRot, destroyImmediate: true);
+                        pa2?.SetUniformScale(0.80f);
+
+                        owner.PlayPositionalSound(SfxHitSlice, hitCenter, unit.TimeScale, unit.Id, 0.90f);
 
                         if (pendingHitExits.Count < 4)
                         {
@@ -554,6 +624,101 @@ namespace Fbt.View
                         }
                     }
                     if (own || victimIsLocal) FollowCamera.Shake(1.45f, 0.10f);
+                    break;
+                }
+
+                case NanayaF.CueFinalStrike:
+                {
+                    // Tohno-R-style instant flash-through strike on F-W contact: crisp visual/audio crunch + grounded finish pose.
+                    hasActivePose = false;
+                    hasSmoothedPose = false;
+                    hasTakeoffPose = false;
+                    RestorePoseTransformIfApplied(e, unit);
+
+                    bool victimIsLocal = hasOwnUnit
+                        && System.Numerics.Vector2.Distance(lastOwnUnitPos, ev.Position) <= 220f;
+                    if (own || victimIsLocal)
+                        GameHud.TriggerScreenFlash(new Color(1.00f, 1.00f, 1.00f, 0.38f), new Color(1.00f, 1.00f, 1.00f, 0.00f), 0.12f);
+
+                    if (!hidden)
+                    {
+                        // NanayaF.OnDashHit calls ResetState() immediately after EmitCue(CueFinalStrike), so
+                        // nf.SegmentFromPos / nf.Nodes are already cleared here. Derive strike forward from the
+                        // post-hit pass-through vector (victim -> caster landing) or unit.Facing (snapped in OnDashHit).
+                        Vector3 dashFwd;
+                        var passThrough = new Vector3(casterWorld.x - cueGround.x, 0f, casterWorld.z - cueGround.z);
+                        if (nf != null && nf.Phase == NanayaFPhase.Dashing)
+                            dashFwd = ResolveDashTravelDir(nf, unit);
+                        else if (passThrough.sqrMagnitude > 0.04f)
+                            dashFwd = passThrough.normalized;
+                        else
+                            dashFwd = ResolveFacingHorizontal(unit, lastDashTravelDir);
+                        var dashRot = Quaternion.LookRotation(dashFwd, Vector3.up);
+                        var hitCenter = cueGround + Vector3.up * 0.95f;
+
+                        SpawnHitSlash(owner, unit, nf, casterWorld, cueGround, dashFwd, dashRot);
+                        hasLastDashOrigin = false;
+
+                        var spark = owner.SpawnTimed(MdxHitSpark, unit, -1, null, 0.40f,
+                            hitCenter, dashRot, destroyImmediate: true);
+                        spark?.SetUniformScale(1.35f);
+
+                        var pa1 = owner.SpawnTimed(MdxPaBlood1, unit, -1, null, 0.55f,
+                            hitCenter, dashRot * Quaternion.Euler(0f, -90f, 0f), destroyImmediate: true);
+                        pa1?.SetUniformScale(0.92f);
+                        var pa2 = owner.SpawnTimed(MdxPaBlood2, unit, -1, null, 0.55f,
+                            hitCenter, dashRot, destroyImmediate: true);
+                        pa2?.SetUniformScale(0.92f);
+
+                        // Flat magenta crescent cut across victim chest (calibrated Nanaya e_basicstrike_blue).
+                        var arc = owner.SpawnTimed(MdxSlashArc, unit, -1, null, 0.30f,
+                            cueGround - dashFwd * 0.29f + Vector3.up * 0.81f, dashRot, destroyImmediate: true);
+                        if (arc != null)
+                        {
+                            arc.SetUniformScale(2.65f);
+                            arc.SetTint(FinalSlashTint);
+                            arc.BindClock(unit.Id, 1.75f);
+                            arc.TimeScale = 1.75f;
+                            arc.SetSuppressParticles(true);
+                        }
+
+                        var stomp = owner.SpawnTimed(MdxGroundStomp, unit, -1, null, 0.78f,
+                            cueGround + Vector3.up * 0.04f, Quaternion.identity, destroyImmediate: true);
+                        stomp?.SetUniformScale(0.95f);
+
+                        SpawnBurstRing(owner, unit, cueGround + Vector3.up * 0.06f, Quaternion.identity, 1.15f, 1.85f);
+
+                        if (e.ModelPrefab != null)
+                        {
+                            string cloneClip = PickClip(e.Animation, "spell_throw_six", "spell_six", "spell_four");
+                            float cloneTime = cloneClip == "spell_throw_six" ? 0.06f : 0.22f;
+                            owner.SpawnIkkiAfterimage(
+                                e.ModelPrefab,
+                                cueGround + dashFwd * 0.65f,
+                                dashRot,
+                                cloneClip,
+                                cloneTime,
+                                ownerEntryIndex: entryIndex,
+                                timeScale: unit.TimeScale,
+                                animRate: 0f,
+                                freezeDuration: 0.06f,
+                                startAlpha: 0.60f,
+                                fadeDelay: 0.28f,
+                                fadeDuration: 0.32f,
+                                tint: GhostTint,
+                                glow: GhostGlow,
+                                hideWithOwner: false);
+                        }
+
+                        owner.PlayPositionalSound(SfxHitSlice, hitCenter, unit.TimeScale, unit.Id, 0.96f);
+                        owner.PlayPositionalSound(SfxHeavySlam, hitCenter, unit.TimeScale, unit.Id, 0.76f);
+
+                        // Grounded follow-through finish pose right behind the victim (matching Tohno R impact crunch).
+                        string finishClip = PickClip(e.Animation, "spell_slam_five", "spell_throw_six", "spell_six");
+                        float finishStart = finishClip == "spell_slam_five" ? 0.24f : 0.00f;
+                        PlayLandCrossFade(e, unit, finishClip, finishStart, 1.25f, 0.24f, 1.15f, fadeSeconds: 0.04f);
+                    }
+                    if (own || victimIsLocal) FollowCamera.Shake(1.85f, 0.14f);
                     break;
                 }
 
@@ -774,6 +939,15 @@ namespace Fbt.View
 
         void CacheDashTravelDir(NanayaF nf, Unit unit)
         {
+            if (nf != null && nf.Phase == NanayaFPhase.Dashing)
+            {
+                bool hasTakeoffNode = nf.Nodes != null && nf.CurrentSegment >= 0 && nf.CurrentSegment < nf.Nodes.Count;
+                var fromSimPos = hasTakeoffNode ? nf.Nodes[nf.CurrentSegment].Pos : nf.SegmentFromPos;
+                float fromSimHeight = hasTakeoffNode ? nf.Nodes[nf.CurrentSegment].Height : nf.SegmentFromHeight;
+                lastDashOriginWorld = WorldScale.ToWorld(fromSimPos)
+                    + Vector3.up * (fromSimHeight * WorldScale.MetersPerUnit);
+                hasLastDashOrigin = true;
+            }
             var delta = nf.SegmentToPos - nf.SegmentFromPos;
             if (delta.LengthSquared() > 1e-4f)
             {
@@ -989,7 +1163,7 @@ namespace Fbt.View
                 hideWithOwner: false);
         }
 
-        static void SpawnHitSlash(UnitViews owner, Unit unit, NanayaF nf, Vector3 casterWorld, Vector3 victimGround, Vector3 dashFwd, Quaternion dashRot)
+        void SpawnHitSlash(UnitViews owner, Unit unit, NanayaF nf, Vector3 casterWorld, Vector3 victimGround, Vector3 dashFwd, Quaternion dashRot)
         {
             if (owner == null) return;
             var dir = dashFwd.sqrMagnitude > 1e-4f ? dashFwd.normalized : Vector3.forward;
@@ -997,19 +1171,35 @@ namespace Fbt.View
 
             // Align strictly along Nanaya's true 3D dive trajectory from his takeoff perch through the victim
             // (zero lateral cant/twist), with a gentle downward angle floor so even low wall-to-wall hits cut downward.
-            float downwardPitchRad = 26f * Mathf.Deg2Rad;
-            if (nf != null)
+            // Only read live nf segment/node fields while nf.Phase == Dashing; CueFinalStrike fires right before
+            // ResetState() zeroes SegmentFromPos to (0,0), so use cached lastDashOriginWorld in that case.
+            float downwardPitchRad = 28f * Mathf.Deg2Rad;
+            bool hasOrigin = false;
+            Vector3 fromWorld = default;
+            if (nf != null && nf.Phase == NanayaFPhase.Dashing)
             {
                 bool hasTakeoffNode = nf.Nodes != null && nf.CurrentSegment >= 0 && nf.CurrentSegment < nf.Nodes.Count;
                 var fromSimPos = hasTakeoffNode ? nf.Nodes[nf.CurrentSegment].Pos : nf.SegmentFromPos;
                 float fromSimHeight = hasTakeoffNode ? nf.Nodes[nf.CurrentSegment].Height : nf.SegmentFromHeight;
-                var fromWorld = WorldScale.ToWorld(fromSimPos)
+                fromWorld = WorldScale.ToWorld(fromSimPos)
                     + Vector3.up * (fromSimHeight * WorldScale.MetersPerUnit);
+                hasOrigin = true;
+            }
+            else if (hasLastDashOrigin)
+            {
+                fromWorld = lastDashOriginWorld;
+                hasOrigin = true;
+            }
+
+            if (hasOrigin)
+            {
                 var fromToVictim = victimChest - fromWorld;
                 float horiz = Mathf.Sqrt(fromToVictim.x * fromToVictim.x + fromToVictim.z * fromToVictim.z);
-                if (horiz > 0.25f)
+                if (horiz > 0.25f && horiz < 24f)
                 {
-                    dir = new Vector3(fromToVictim.x / horiz, 0f, fromToVictim.z / horiz);
+                    var candDir = new Vector3(fromToVictim.x / horiz, 0f, fromToVictim.z / horiz);
+                    if (Vector3.Dot(candDir, dir) > 0.35f)
+                        dir = candDir;
                     float realDrop = fromWorld.y - victimChest.y;
                     if (realDrop > 0f)
                         downwardPitchRad = Mathf.Clamp(Mathf.Atan2(realDrop, horiz), 22f * Mathf.Deg2Rad, 44f * Mathf.Deg2Rad);

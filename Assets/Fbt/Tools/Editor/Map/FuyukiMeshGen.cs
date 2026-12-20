@@ -108,9 +108,66 @@ namespace Fbt.Tools
         }
     }
 
+    internal readonly struct BalustradeSpec
+    {
+        public readonly float MinLen;
+        public readonly float PlinthWidth, PlinthHeight;
+        public readonly float CopingWidth, CopingHeight, CopingY;
+        public readonly float PostWidth, PostHeight, PostCapWidth, PostCapHeight, PostCapY, PostInset;
+        public readonly float BotRailY, BotRailWidth, BotRailHeight;
+        public readonly float TopRailY, TopRailWidth, TopRailHeight;
+        public readonly float PicketSpacing, PicketY, PicketWidth, PicketHeight;
+
+        public BalustradeSpec(
+            float minLen,
+            float plinthWidth, float plinthHeight,
+            float copingWidth, float copingHeight, float copingY,
+            float postWidth, float postHeight, float postCapWidth, float postCapHeight, float postCapY, float postInset,
+            float botRailY, float botRailWidth, float botRailHeight,
+            float topRailY, float topRailWidth, float topRailHeight,
+            float picketSpacing, float picketY, float picketWidth, float picketHeight)
+        {
+            MinLen = minLen;
+            PlinthWidth = plinthWidth; PlinthHeight = plinthHeight;
+            CopingWidth = copingWidth; CopingHeight = copingHeight; CopingY = copingY;
+            PostWidth = postWidth; PostHeight = postHeight;
+            PostCapWidth = postCapWidth; PostCapHeight = postCapHeight; PostCapY = postCapY; PostInset = postInset;
+            BotRailY = botRailY; BotRailWidth = botRailWidth; BotRailHeight = botRailHeight;
+            TopRailY = topRailY; TopRailWidth = topRailWidth; TopRailHeight = topRailHeight;
+            PicketSpacing = picketSpacing; PicketY = picketY; PicketWidth = picketWidth; PicketHeight = picketHeight;
+        }
+
+        public static readonly BalustradeSpec Northeast = new BalustradeSpec(
+            minLen: 0.20f,
+            plinthWidth: 0.28f, plinthHeight: 0.42f,
+            copingWidth: 0.36f, copingHeight: 0.08f, copingY: 0.45f,
+            postWidth: 0.38f, postHeight: 0.96f, postCapWidth: 0.46f, postCapHeight: 0.09f, postCapY: 1.00f, postInset: 0.19f,
+            botRailY: 0.60f, botRailWidth: 0.045f, botRailHeight: 0.045f,
+            topRailY: 0.92f, topRailWidth: 0.045f, topRailHeight: 0.045f,
+            picketSpacing: 0.26f, picketY: 0.72f, picketWidth: 0.028f, picketHeight: 0.46f);
+
+        public static readonly BalustradeSpec NorthPark = new BalustradeSpec(
+            minLen: 0.25f,
+            plinthWidth: 0.30f, plinthHeight: 0.36f,
+            copingWidth: 0.36f, copingHeight: 0.06f, copingY: 0.39f,
+            postWidth: 0.40f, postHeight: 0.96f, postCapWidth: 0.48f, postCapHeight: 0.08f, postCapY: 1.00f, postInset: 0.20f,
+            botRailY: 0.56f, botRailWidth: 0.045f, botRailHeight: 0.045f,
+            topRailY: 0.90f, topRailWidth: 0.055f, topRailHeight: 0.050f,
+            picketSpacing: 0.24f, picketY: 0.68f, picketWidth: 0.028f, picketHeight: 0.48f);
+
+        public static readonly BalustradeSpec NWTerraces = new BalustradeSpec(
+            minLen: 0.20f,
+            plinthWidth: 0.30f, plinthHeight: 0.42f,
+            copingWidth: 0.38f, copingHeight: 0.08f, copingY: 0.45f,
+            postWidth: 0.42f, postHeight: 1.00f, postCapWidth: 0.52f, postCapHeight: 0.10f, postCapY: 1.05f, postInset: 0.21f,
+            botRailY: 0.62f, botRailWidth: 0.05f, botRailHeight: 0.05f,
+            topRailY: 0.96f, topRailWidth: 0.05f, topRailHeight: 0.05f,
+            picketSpacing: 0.26f, picketY: 0.74f, picketWidth: 0.03f, picketHeight: 0.48f);
+    }
+
     /// <summary>
     /// Shared procedural mesh builder for Fuyuki district editors (boxes, mitered walls/copings,
-    /// sloped spandrels, piers, pitched roofs, cylinders, and tangent-projected UVs).
+    /// sloped spandrels, piers, pitched roofs, cylinders, handrails, balustrades, rods, and tangent-projected UVs).
     /// </summary>
     internal sealed class FuyukiMeshGen
     {
@@ -339,6 +396,92 @@ namespace Fbt.Tools
                 AddQuad(b0, t0, t1, b1, n);
                 AddTri(baseCenter + Vector3.up * height, t1, t0, Vector3.up);
                 AddTri(baseCenter, b0, b1, Vector3.down);
+            }
+        }
+
+        public void AddRod(Vector3 a, Vector3 b, float radius, int sides = 8, bool capEnds = false)
+        {
+            Vector3 d = b - a;
+            float len = d.magnitude;
+            if (len < 1e-4f) return;
+            Vector3 axis = d / len;
+            Vector3 refVec = Mathf.Abs(axis.y) < 0.9f ? Vector3.up : Vector3.right;
+            Vector3 u = Vector3.Cross(axis, refVec).normalized * radius;
+            Vector3 v = Vector3.Cross(axis, u).normalized * radius;
+
+            for (int i = 0; i < sides; i++)
+            {
+                float a0 = i * Mathf.PI * 2f / sides;
+                float a1 = (i + 1) * Mathf.PI * 2f / sides;
+                Vector3 o0 = u * Mathf.Cos(a0) + v * Mathf.Sin(a0);
+                Vector3 o1 = u * Mathf.Cos(a1) + v * Mathf.Sin(a1);
+                Vector3 p00 = a + o0, p01 = a + o1;
+                Vector3 p10 = b + o0, p11 = b + o1;
+                Vector3 n = (o0 + o1).normalized;
+                AddQuad(p00, p10, p11, p01, n);
+                if (capEnds)
+                {
+                    AddTri(a, p01, p00, -axis);
+                    AddTri(b, p10, p11, axis);
+                }
+            }
+        }
+
+        public void AddStairHandrail(Vector3 bot, Vector3 top, float railH = 0.78f, float railWidth = 0.05f, float postWidth = 0.045f, float endPad = 0.08f, int postDivisions = 3)
+        {
+            for (int i = 0; i <= postDivisions; i++)
+            {
+                Vector3 p = Vector3.Lerp(bot, top, i / (float)postDivisions);
+                AddBox(p + Vector3.up * (railH * 0.5f), new Vector3(postWidth, railH, postWidth));
+            }
+            Vector3 a = bot + Vector3.up * railH;
+            Vector3 b = top + Vector3.up * railH;
+            Vector3 d = b - a;
+            float len = d.magnitude;
+            if (len < 1e-4f) return;
+            AddBox(
+                (a + b) * 0.5f,
+                new Vector3(railWidth, railWidth, len + endPad),
+                yawDeg: Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg,
+                tiltDegX: -Mathf.Asin(Mathf.Clamp(d.y / len, -1f, 1f)) * Mathf.Rad2Deg);
+        }
+
+        public static void AddBalustradeRun(FuyukiMeshGen wallGen, FuyukiMeshGen copingGen, FuyukiMeshGen ironGen, Vector3 from, Vector3 to, int segs, in BalustradeSpec spec)
+        {
+            Vector3 delta = to - from;
+            float totalLen = delta.magnitude;
+            if (totalLen < spec.MinLen) return;
+            Vector3 dir = delta / totalLen;
+            float yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
+
+            Vector3 mid = (from + to) * 0.5f;
+            wallGen.AddBox(mid + Vector3.up * (spec.PlinthHeight * 0.5f), new Vector3(spec.PlinthWidth, spec.PlinthHeight, totalLen), yaw);
+            copingGen.AddBox(mid + Vector3.up * spec.CopingY, new Vector3(spec.CopingWidth, spec.CopingHeight, totalLen), yaw);
+
+            float segLen = totalLen / segs;
+            for (int s = 0; s <= segs; s++)
+            {
+                Vector3 p = from + dir * (s * segLen);
+                wallGen.AddBox(p + Vector3.up * (spec.PostHeight * 0.5f), new Vector3(spec.PostWidth, spec.PostHeight, spec.PostWidth), yaw);
+                copingGen.AddBox(p + Vector3.up * spec.PostCapY, new Vector3(spec.PostCapWidth, spec.PostCapHeight, spec.PostCapWidth), yaw);
+            }
+
+            for (int s = 0; s < segs; s++)
+            {
+                Vector3 p0 = from + dir * (s * segLen + spec.PostInset);
+                Vector3 p1 = from + dir * ((s + 1) * segLen - spec.PostInset);
+                float span = Vector3.Distance(p0, p1);
+                if (span < 0.16f) continue;
+                Vector3 smid = (p0 + p1) * 0.5f;
+                ironGen.AddBox(smid + Vector3.up * spec.BotRailY, new Vector3(spec.BotRailWidth, spec.BotRailHeight, span), yaw);
+                ironGen.AddBox(smid + Vector3.up * spec.TopRailY, new Vector3(spec.TopRailWidth, spec.TopRailHeight, span), yaw);
+
+                int pickets = Mathf.Max(2, Mathf.FloorToInt(span / spec.PicketSpacing));
+                for (int k = 1; k < pickets; k++)
+                {
+                    Vector3 pk = Vector3.Lerp(p0, p1, k / (float)pickets);
+                    ironGen.AddBox(pk + Vector3.up * spec.PicketY, new Vector3(spec.PicketWidth, spec.PicketHeight, spec.PicketWidth), yaw);
+                }
             }
         }
 

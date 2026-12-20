@@ -419,7 +419,6 @@ namespace Fbt.View
             {
                 var prefab = e.ModelPrefab != null ? e.ModelPrefab : (liShuwenModel != null ? liShuwenModel : unitModel);
                 var pos = WorldScale.ToWorld(fromPos);
-                pos.y = WorldScale.GroundY(pos.x, pos.z);
                 var facing = new Vector3(unit.Facing.X, 0f, unit.Facing.Y);
                 var rot = facing.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(facing) : e.Transform.rotation;
                 string clip = !string.IsNullOrEmpty(e.Clip) ? e.Clip : "stand";

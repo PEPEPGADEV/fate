@@ -250,26 +250,26 @@ namespace Fbt.View
                 else Object.DestroyImmediate(audioHost);
                 audioHost = null;
             }
-            DestroyObj(ref snowDiskMesh);
-            DestroyObj(ref boulderMesh);
-            DestroyObj(ref pineMesh);
-            DestroyObj(ref spindriftMesh);
-            DestroyObj(ref mistVeilMesh);
-            DestroyObj(ref snowAlbedoTex);
-            DestroyObj(ref snowNormalTex);
-            DestroyObj(ref boulderTex);
-            DestroyObj(ref pineTex);
-            DestroyObj(ref grainTex);
-            DestroyObj(ref flakeAtlasTex);
-            DestroyObj(ref blizzardNoiseTex);
-            DestroyObj(ref snowGroundMat);
-            DestroyObj(ref boulderMat);
-            DestroyObj(ref pineMat);
-            DestroyObj(ref grainMat);
-            DestroyObj(ref flakeMat);
-            DestroyObj(ref spindriftMat);
-            DestroyObj(ref mistVeilMat);
-            DestroyObj(ref blizzardWindClip);
+            ViewRuntimeUtils.DestroySafe(ref snowDiskMesh);
+            ViewRuntimeUtils.DestroySafe(ref boulderMesh);
+            ViewRuntimeUtils.DestroySafe(ref pineMesh);
+            ViewRuntimeUtils.DestroySafe(ref spindriftMesh);
+            ViewRuntimeUtils.DestroySafe(ref mistVeilMesh);
+            ViewRuntimeUtils.DestroySafe(ref snowAlbedoTex);
+            ViewRuntimeUtils.DestroySafe(ref snowNormalTex);
+            ViewRuntimeUtils.DestroySafe(ref boulderTex);
+            ViewRuntimeUtils.DestroySafe(ref pineTex);
+            ViewRuntimeUtils.DestroySafe(ref grainTex);
+            ViewRuntimeUtils.DestroySafe(ref flakeAtlasTex);
+            ViewRuntimeUtils.DestroySafe(ref blizzardNoiseTex);
+            ViewRuntimeUtils.DestroySafe(ref snowGroundMat);
+            ViewRuntimeUtils.DestroySafe(ref boulderMat);
+            ViewRuntimeUtils.DestroySafe(ref pineMat);
+            ViewRuntimeUtils.DestroySafe(ref grainMat);
+            ViewRuntimeUtils.DestroySafe(ref flakeMat);
+            ViewRuntimeUtils.DestroySafe(ref spindriftMat);
+            ViewRuntimeUtils.DestroySafe(ref mistVeilMat);
+            ViewRuntimeUtils.DestroySafe(ref blizzardWindClip);
             nearSnowPs = null;
             midSnowPs = null;
             fineSquallPs = null;
@@ -468,8 +468,8 @@ namespace Fbt.View
         {
             if (snowAlbedoTex != null && snowNormalTex != null) return;
             EnsureEditorReloadHook();
-            DestroyObj(ref snowAlbedoTex);
-            DestroyObj(ref snowNormalTex);
+            ViewRuntimeUtils.DestroySafe(ref snowAlbedoTex);
+            ViewRuntimeUtils.DestroySafe(ref snowNormalTex);
             BuildSnowGroundTextures(512, out snowAlbedoTex, out snowNormalTex);
         }
 
@@ -1550,14 +1550,6 @@ namespace Fbt.View
             return tex;
         }
 
-        // HLSL-style smoothstep(edge0, edge1, x) returning 0 at <= edge0 and 1 at >= edge1.
-        // Note: Unity's Mathf.SmoothStep(from, to, t) outputs [from..to] instead of remapping!
-        static float SmoothRange(float edge0, float edge1, float x)
-        {
-            float t = Mathf.Clamp01((x - edge0) / Mathf.Max(1e-5f, edge1 - edge0));
-            return t * t * (3f - 2f * t);
-        }
-
         // Crisp wind-swept snow grain / ice sleet sliver (strictly 0 alpha at texture borders, non-glowing matte snow).
         static Texture2D BuildSnowGrainTexture(int size)
         {
@@ -1580,7 +1572,7 @@ namespace Fbt.View
                     float ey = Mathf.Abs(v) * 1.55f;
                     float dist = Mathf.Sqrt(ex * ex + ey * ey * (1f + 0.45f * ex));
                     float mask = Mathf.Clamp01(1f - dist);
-                    float a = SmoothRange(0.06f, 0.52f, mask);
+                    float a = ViewRuntimeUtils.SmoothRange01(0.06f, 0.52f, mask);
                     px[y * size + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(a * 255f));
                 }
             }
@@ -1652,7 +1644,7 @@ namespace Fbt.View
                             }
 
                             // Crisp matte snow edge (0 strictly outside tile margin so atlas bleeding never occurs).
-                            float a = SmoothRange(0.0f, 0.20f, edge - r);
+                            float a = ViewRuntimeUtils.SmoothRange01(0.0f, 0.20f, edge - r);
                             float rim = Mathf.Clamp01(r / Mathf.Max(0.25f, edge));
                             float cr = Mathf.Lerp(1.00f, 0.86f, rim * 0.70f);
                             float cg = Mathf.Lerp(1.00f, 0.92f, rim * 0.70f);
@@ -1781,14 +1773,6 @@ namespace Fbt.View
             rng ^= rng >> 17;
             rng ^= rng << 5;
             return ((rng & 0xFFFFu) / 32767.5f) - 1f;
-        }
-
-        static void DestroyObj<T>(ref T obj) where T : Object
-        {
-            if (obj == null) return;
-            if (Application.isPlaying) Object.Destroy(obj);
-            else Object.DestroyImmediate(obj);
-            obj = null;
         }
     }
 }

@@ -13,8 +13,8 @@ namespace Fbt.Tools
     /// </summary>
     public static partial class FuyukiGroundBaker
     {
-        public const string GroundMapPath = "Assets/Art/Maps/Fuyuki/Textures/tex_065.png";
-        public const string GroundStylePath = "Assets/Art/Maps/Fuyuki/Textures/tex_066.png";
+        public const string GroundMapPath = FuyukiPaths.TexturesDir + "/tex_065.png";
+        public const string GroundStylePath = FuyukiPaths.TexturesDir + "/tex_066.png";
         public const string OrigMapBackupPath = "Temp/FuyukiGroundOrig_065.png";
         public const string OrigStyleBackupPath = "Temp/FuyukiGroundOrig_066.png";
 

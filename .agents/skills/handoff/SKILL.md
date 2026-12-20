@@ -28,9 +28,15 @@ Work through the steps in order; skip a step only when nothing changed for it.
 
 4. **`docs/ARCHITECTURE.md` & API/VFX docs** — keep `docs/ARCHITECTURE.md` as a high-level
    subsystem map (≤ 36 KB, no exhaustive lists of partials or fields) for systems changed this
-   session, put VFX internals in `docs/VFX_RUNTIME.md`, and regenerate `docs/API_INDEX.md` via
-   `Fbt/Docs/Regenerate API Index` (`ApiIndexGenerator.Regenerate`) if public facades changed.
+   session, put VFX internals in `docs/VFX_RUNTIME.md`, register any new shared facade class in
+   `ApiIndexGenerator.cs`, and regenerate `docs/API_INDEX.md` via
+   `Fbt/Docs/Regenerate API Index` (`ApiIndexGenerator.Regenerate`) if public/indexed facades changed.
    No history, no step numbers; name types/constants instead of numbers.
+
+4b. **Duplication, dead-code & GPU-leak hygiene check** — review the session's `git diff`:
+   - Did we copy ≥30 lines from another hero/panel/builder instead of extracting a shared helper?
+   - If a mechanic was removed/reworked, were all dead `AbilityRoles.cs` interfaces, flags, and View branches deleted?
+   - Does every new static `Mesh`/`Material`/`Texture2D` (`HideFlags.DontSave`/`HideFlags.HideAndDontSave`) have static disposal (like `ViewRuntimeUtils.DisposeSharedAssets`) + `beforeAssemblyReload` + `UnitViews.OnDestroy` wiring?
 
 5. **`.agents/rules`** — every trap hit this session (a tool quirk, a broken version, an
    ordering rule, an easy mistake) goes into the rule file of the layer it belongs to (keeping

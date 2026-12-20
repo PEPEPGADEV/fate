@@ -55,7 +55,6 @@ namespace Fbt.View
             public StageCard[] Stages;
         }
 
-        static readonly Dictionary<string, Texture2D> IconCache = new Dictionary<string, Texture2D>(16);
 
         public static readonly RoundEventEntry[] Entries =
         {
@@ -231,15 +230,8 @@ namespace Fbt.View
             return Entries.Length > 0 ? Entries[0] : null;
         }
 
-        public static Texture2D LoadTexture(string resourcesPath)
-        {
-            if (string.IsNullOrEmpty(resourcesPath)) return null;
-            if (IconCache.TryGetValue(resourcesPath, out var cached) && cached != null)
-                return cached;
-            var loaded = Resources.Load<Texture2D>(resourcesPath);
-            IconCache[resourcesPath] = loaded;
-            return loaded;
-        }
+        public static Texture2D LoadTexture(string resourcesPath) =>
+            HudAssets.LoadTexture(resourcesPath);
 
         /// <summary>
         /// Builds the rich illustrated event story body (hero header, quick-scan timeline,

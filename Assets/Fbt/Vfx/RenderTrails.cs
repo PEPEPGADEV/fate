@@ -97,14 +97,6 @@ namespace Fbt.Vfx
 
         static float CropScaleValue(float v) => 1f - (int)(Math.Clamp(v * 0.5f, 0f, 1f) * 255f) / 255f;
 
-        static void GrowArrayPreserve<T>(ref T[] arr, int needed)
-        {
-            if (arr != null && arr.Length >= needed) return;
-            int cap = arr == null || arr.Length == 0 ? 64 : arr.Length * 2;
-            while (cap < needed) cap *= 2;
-            Array.Resize(ref arr, cap);
-        }
-
         internal override void InitState(ParticleSystem s) => EvaluateTrailInputs(s, s.State<TrailState>(this), allowSkip: true);
         public override void Restart(ParticleSystem s) => EvaluateTrailInputs(s, s.State<TrailState>(this), allowSkip: false);
         public override void InitializeParticles(ParticleSystem s, int first) => EvaluateTrailInputs(s, s.State<TrailState>(this), allowSkip: true);
@@ -179,7 +171,7 @@ namespace Fbt.Vfx
             var b = s.Particles;
             int count = b.Count;
             if (count == 0) return;
-            GrowArrayPreserve(ref items, outCount + count);
+            PMath.GrowArrayPreserve(ref items, outCount + count);
             bool sorted = SortsByDistance && count > 1;
             var order = sorted ? SortBackToFront(s, camera.Location) : null;
             int oTailTaper = 0, oHeadTaper = count, oTailAlpha = count * 2, oHeadAlpha = count * 3;

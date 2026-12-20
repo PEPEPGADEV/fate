@@ -350,12 +350,8 @@ namespace Fbt.Core
             return id;
         }
 
-        void EmitCue(Simulation sim, Unit owner, Vector2 pos, int cueKind)
-        {
-            int idx = owner.abilities.IndexOf(this);
-            if (idx >= 0)
-                sim.EmitEvent(owner.Id, SimEventKind.AbilityCue, idx, position: pos, secondaryId: cueKind);
-        }
+        void EmitCue(Simulation sim, Unit owner, Vector2 pos, int cueKind) =>
+            base.EmitCue(sim, owner, cueKind, position: pos);
 
         internal override void StepAlways(Simulation sim, Unit owner)
         {

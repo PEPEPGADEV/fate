@@ -80,11 +80,8 @@ namespace Fbt.Core
         public static Vector2 SafeForward(Unit unit) =>
             Simulation.SafeForward(unit);
 
-        public static Vector2 ClampTeleportLocation(Unit hero, Vector2 target, float maxDistance)
-        {
-            if (Vector2.Distance(hero.Position, target) <= maxDistance) return target;
-            return hero.Position + SafeDirection(hero.Position, target, SafeForward(hero)) * maxDistance;
-        }
+        public static Vector2 ClampTeleportLocation(Unit hero, Vector2 target, float maxDistance) =>
+            Simulation.ClampPointInRange(hero.Position, target, SafeForward(hero), maxDistance);
 
         public static bool TryTeleportHero(Simulation sim, Unit hero, Vector2 destination)
         {
@@ -99,6 +96,15 @@ namespace Fbt.Core
             return true;
         }
 
+        static Vector2 ClampDestinationForHeroZone(Simulation sim, Unit hero, Vector2 destination)
+        {
+            bool sameZoneDest = sim.Nav != null && sim.Nav.IsLoaded
+                && sim.Nav.IsWalkablePoint(destination.X, destination.Y)
+                && sim.Nav.ZoneId(destination.X, destination.Y) == sim.Nav.ZoneId(hero.Position.X, hero.Position.Y);
+            var anchor = sameZoneDest ? destination : hero.Position;
+            return sim.ClampBlink(anchor, destination);
+        }
+
         public static bool Activate(Simulation sim, Unit master, float? duration, Vector2 destination)
         {
             if (master == null || master.Kind != UnitKind.Master || master.MasterState != MasterState.Parked) return false;
@@ -108,11 +114,7 @@ namespace Fbt.Core
             var core = MasterCoreAbility.Of(master);
             if (core == null) return false;
 
-            bool sameZoneDest = sim.Nav != null && sim.Nav.IsLoaded
-                && sim.Nav.IsWalkablePoint(destination.X, destination.Y)
-                && sim.Nav.ZoneId(destination.X, destination.Y) == sim.Nav.ZoneId(hero.Position.X, hero.Position.Y);
-            var anchor = sameZoneDest ? destination : hero.Position;
-            destination = sim.ClampBlink(anchor, destination);
+            destination = ClampDestinationForHeroZone(sim, hero, destination);
 
             master.MasterState = MasterState.Active;
             master.MasterCastFacingLocked = false;
@@ -132,11 +134,7 @@ namespace Fbt.Core
             if (master.MasterState == MasterState.Parked)
                 return Activate(sim, master, duration, destination);
 
-            bool sameZoneDest = sim.Nav != null && sim.Nav.IsLoaded
-                && sim.Nav.IsWalkablePoint(destination.X, destination.Y)
-                && sim.Nav.ZoneId(destination.X, destination.Y) == sim.Nav.ZoneId(hero.Position.X, hero.Position.Y);
-            var anchor = sameZoneDest ? destination : hero.Position;
-            SnapUnit(sim, master, sim.ClampBlink(anchor, destination));
+            SnapUnit(sim, master, ClampDestinationForHeroZone(sim, hero, destination));
             var core = MasterCoreAbility.Of(master);
             if (core != null && core.HasReturnTimer)
                 core.ExtendReturnTimer(duration);
@@ -233,9 +231,7 @@ namespace Fbt.Core
         internal static void SnapUnit(Simulation sim, Unit unit, Vector2 position)
         {
             sim.DisplaceUnit(unit);
-            unit.LastTeleportTick = sim.Tick;
-            unit.Position = position;
-            for (int i = 0; i < unit.history.Length; i++) unit.history[i] = position;
+            unit.SnapPosition(position, sim.Tick);
         }
     }
 

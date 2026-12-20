@@ -157,9 +157,15 @@ namespace Fbt.Core
 
         public float RefillCharges(Unit caster)
         {
-            Charges = EffectiveMaxCharges(caster);
+            int cap = EffectiveMaxCharges(caster);
+            float total = EffectiveChargeRestoreTime(caster) * (caster != null ? caster.CooldownMultiplier : 1f);
+            int missing = Math.Max(0, cap - Charges);
+            float restored = missing > 0
+                ? (ChargeRestoreRemaining > 1e-4f ? ChargeRestoreRemaining : total) + Math.Max(0, missing - 1) * total
+                : 0f;
+            Charges = cap;
             ChargeRestoreRemaining = 0f;
-            return 0f;
+            return restored;
         }
 
         public bool TryGetDaggerBySeq(int seq, out PlantedDagger found)
@@ -423,14 +429,17 @@ namespace Fbt.Core
 
         // ── Projectile Launch & Planting ─────────────────────────────────────
 
+        void SpendDaggerCharge(Simulation sim, Unit caster)
+        {
+            if (sim.Wtf) return;
+            Charges = Math.Max(0, Charges - 1);
+            if (ChargeRestoreRemaining <= 0f)
+                ChargeRestoreRemaining = EffectiveChargeRestoreTime(caster) * caster.CooldownMultiplier;
+        }
+
         void LaunchDaggerProjectile(Simulation sim, Unit caster, Vector2 destination)
         {
-            if (!sim.Wtf)
-            {
-                Charges = Math.Max(0, Charges - 1);
-                if (ChargeRestoreRemaining <= 0f)
-                    ChargeRestoreRemaining = EffectiveChargeRestoreTime(caster) * caster.CooldownMultiplier;
-            }
+            SpendDaggerCharge(sim, caster);
 
             var dir = Simulation.SafeDirection(caster.Position, destination, caster.Facing, out double rawDist);
             float dist = Math.Clamp((float)rawDist, 40f, EffectiveRange(caster));
@@ -459,12 +468,7 @@ namespace Fbt.Core
             ClearPendingThrow();
             caster.modifiers.RemoveAll(m => m is InvisibleModifier);
 
-            if (!sim.Wtf)
-            {
-                Charges = Math.Max(0, Charges - 1);
-                if (ChargeRestoreRemaining <= 0f)
-                    ChargeRestoreRemaining = EffectiveChargeRestoreTime(caster) * caster.CooldownMultiplier;
-            }
+            SpendDaggerCharge(sim, caster);
 
             caster.WardAttackCooldown = MathF.Max(0.18f, AttackInterval - AttackPoint);
             caster.LastAttackTick = sim.Tick;
@@ -515,12 +519,7 @@ namespace Fbt.Core
             ClearPendingThrow();
             caster.modifiers.RemoveAll(m => m is InvisibleModifier);
 
-            if (!sim.Wtf)
-            {
-                Charges = Math.Max(0, Charges - 1);
-                if (ChargeRestoreRemaining <= 0f)
-                    ChargeRestoreRemaining = EffectiveChargeRestoreTime(caster) * caster.CooldownMultiplier;
-            }
+            SpendDaggerCharge(sim, caster);
 
             if (!Simulation.IsFinite(center))
                 center = caster.Position;

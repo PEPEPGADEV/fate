@@ -52,6 +52,25 @@ namespace Fbt.View
         static Material sharedEraserMat;
         static Material sharedEraserOccludedMat;
         static Material sharedOverlayMat;
+        static bool reloadHooked;
+
+        static void HookReload()
+        {
+            if (reloadHooked) return;
+            reloadHooked = true;
+#if UNITY_EDITOR
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += DisposeSharedAssets;
+#endif
+        }
+
+        internal static void DisposeSharedAssets()
+        {
+            ViewRuntimeUtils.DestroySafe(ref sharedWallMat);
+            ViewRuntimeUtils.DestroySafe(ref sharedWallOccludedMat);
+            ViewRuntimeUtils.DestroySafe(ref sharedEraserMat);
+            ViewRuntimeUtils.DestroySafe(ref sharedEraserOccludedMat);
+            ViewRuntimeUtils.DestroySafe(ref sharedOverlayMat);
+        }
 
         readonly Mesh wallMesh;
         readonly Mesh eraserMesh;
@@ -89,17 +108,17 @@ namespace Fbt.View
 
         public void Dispose()
         {
-            if (wallMesh != null) Object.Destroy(wallMesh);
-            if (eraserMesh != null) Object.Destroy(eraserMesh);
-            if (overlayMesh != null) Object.Destroy(overlayMesh);
+            ViewRuntimeUtils.DestroySafe(wallMesh);
+            ViewRuntimeUtils.DestroySafe(eraserMesh);
+            ViewRuntimeUtils.DestroySafe(overlayMesh);
         }
 
         static bool EnsureMaterials()
         {
+            HookReload();
             if (sharedWallMat == null)
             {
-                var wallRef = Resources.Load<Material>("Vfx/RohanInkWallRef");
-                var sh = wallRef != null ? wallRef.shader : Shader.Find("Fbt/RohanInkWall");
+                var sh = ViewRuntimeUtils.ResolveShader("Vfx/RohanInkWallRef", "Fbt/RohanInkWall", fallbackShaderName: null);
                 if (sh != null)
                 {
                     sharedWallMat = new Material(sh) { hideFlags = HideFlags.HideAndDontSave };
@@ -115,8 +134,7 @@ namespace Fbt.View
             }
             if (sharedEraserMat == null)
             {
-                var eraserRef = Resources.Load<Material>("Vfx/RohanEraserPathRef");
-                var sh = eraserRef != null ? eraserRef.shader : Shader.Find("Fbt/RohanEraserPath");
+                var sh = ViewRuntimeUtils.ResolveShader("Vfx/RohanEraserPathRef", "Fbt/RohanEraserPath", fallbackShaderName: null);
                 if (sh != null)
                 {
                     sharedEraserMat = new Material(sh) { hideFlags = HideFlags.HideAndDontSave };

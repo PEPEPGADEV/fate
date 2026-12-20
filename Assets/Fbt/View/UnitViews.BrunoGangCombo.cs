@@ -317,13 +317,6 @@ namespace Fbt.View
                 if (Anim != null) Anim.enabled = !paused;
             }
 
-            static void DestroyObj(Object obj)
-            {
-                if (obj == null) return;
-                if (Application.isPlaying) Object.Destroy(obj);
-                else Object.DestroyImmediate(obj);
-            }
-
             public void DestroyActor()
             {
                 if (FadeMats != null)
@@ -333,14 +326,14 @@ namespace Fbt.View
                         var mats = FadeMats[i];
                         if (mats == null) continue;
                         for (int m = 0; m < mats.Length; m++)
-                            DestroyObj(mats[m]);
+                            ViewRuntimeUtils.DestroySafe(mats[m]);
                     }
                     FadeMats = null;
                     FadeBaseColors = null;
                 }
                 if (Root != null)
                 {
-                    DestroyObj(Root);
+                    ViewRuntimeUtils.DestroySafe(Root);
                     Root = null;
                 }
                 Anim = null;

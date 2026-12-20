@@ -528,11 +528,8 @@ namespace Fbt.View
             if (overrides.TryGetValue(vmatPath, out var hit)) return hit;
             var o = new OverrideMaterial { Material = new Material(shader) { name = "VFX model " + vmatPath, enableInstancing = true } };
             var m = o.Material;
-            string text = VfxLibrary.Vmat(vmatPath);
-            var keys = new Dictionary<string, string>();
-            if (text != null)
-                foreach (Match k in Regex.Matches(text, "^\\s*\"?(\\w+)\"?\\s+(?:\"([^\"]*)\"|(\\S+))", RegexOptions.Multiline))
-                    keys[k.Groups[1].Value] = k.Groups[2].Success ? k.Groups[2].Value : k.Groups[3].Value;
+            var text = VfxLibrary.Vmat(vmatPath);
+            var keys = VfxLibrary.ParseVmatKeys(text);
             keys.TryGetValue("shader", out var vfx);
             bool On(string key) => keys.TryGetValue(key, out var v) && v == "1";
             float F(string key, float def) => keys.TryGetValue(key, out var v) && float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var f) ? f : def;

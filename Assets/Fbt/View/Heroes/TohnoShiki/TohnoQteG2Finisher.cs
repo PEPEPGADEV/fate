@@ -147,7 +147,7 @@ namespace Fbt.View
             }
         }
 
-        public void StepBeat12(
+        public bool StepBeat12(
             TohnoQteDirectorView dir,
             UnitViews owner,
             int entryIndex,
@@ -162,8 +162,7 @@ namespace Fbt.View
             Vector3 resolvedTohnoPos,
             Vector3 resolvedNanayaPos,
             Color branchAccent,
-            ref TohnoQteFrameCamera fc,
-            System.Action fireMissImpact)
+            ref TohnoQteFrameCamera fc)
         {
             TohnoQteTrial.TryGetBeatSpec(trial.Opponent, trial.Phase, out var beat);
             float t = trial.PhaseElapsed;
@@ -174,16 +173,14 @@ namespace Fbt.View
             if (!trial.PromptResolved)
             {
                 StepPreResolveKnifeThrow(dir, beat, t, phaseChanged, ref fc);
-                return;
+                return false;
             }
 
             if (!resolvedWasHit)
-            {
-                StepMissAftermath(dir, beat, afterVisT, resolvedTohnoPos, resolvedNanayaPos, inHitStop, ref fc, fireMissImpact);
-                return;
-            }
+                return StepMissAftermath(dir, beat, afterVisT, resolvedTohnoPos, resolvedNanayaPos, inHitStop, ref fc);
 
             StepG2HitExecution(dir, owner, entryIndex, unit, rawDt, inHitStop, resolvedWasPerfect, afterVisT, branchAccent, ref fc);
+            return false;
         }
 
         void StepPreResolveKnifeThrow(
@@ -297,7 +294,7 @@ namespace Fbt.View
             {
                 if (afterVisT < 0.08f)
                 {
-                    float u = EaseOutQuad(afterVisT / 0.08f);
+                    float u = ViewRuntimeUtils.EaseOutQuad(afterVisT / 0.08f);
                     float tz = Mathf.Lerp(tzBase, tzBase + 0.24f, u);
                     float ez = 2.48f;
                     // True forward extended deflection slash (spell_three 0.50 -> 0.70 s, dz=+0.70 m, facing Nanaya cleanly!)
@@ -342,7 +339,7 @@ namespace Fbt.View
                 }
 
                 // Hold anchored deflection stance for 0.06 s (0.08 -> 0.14 s) so blade-on-knife sparks read cleanly before the G2 blitz rush!
-                float rushU = afterVisT < 0.14f ? 0f : EaseOutQuad((afterVisT - 0.14f) / 0.14f);
+                float rushU = afterVisT < 0.14f ? 0f : ViewRuntimeUtils.EaseOutQuad((afterVisT - 0.14f) / 0.14f);
                 float rushTz = Mathf.Lerp(tzBase + 0.24f, 1.58f, rushU);
                 float rushEz = Mathf.Lerp(2.48f, 2.38f, rushU);
                 if (afterVisT < 0.14f)
@@ -449,7 +446,7 @@ namespace Fbt.View
                 else
                     tClip = Mathf.Lerp(0.58f, 0.74f, (afterVisT - 1.16f) / 0.10f);
 
-                float pushU = afterVisT < 0.84f ? 0f : EaseOutQuad(Mathf.Clamp01((afterVisT - 0.84f) / 0.14f));
+                float pushU = afterVisT < 0.84f ? 0f : ViewRuntimeUtils.EaseOutQuad(Mathf.Clamp01((afterVisT - 0.84f) / 0.14f));
                 Vector3 nPos = Vector3.Lerp(new Vector3(0f, 0f, 2.48f), new Vector3(0.32f, 0f, 3.26f), pushU);
                 tohno?.SampleChoreoPose("spell_two_alternate", tClip, new Vector3(0f, 0f, 1.90f), new Vector3(0f, 0f, 9.0f), sealsRemoved: true, blendSec: 0.05f);
                 nanaya?.SampleChoreoPose("stand_hit_2", afterVisT < 0.84f ? 0.06f : 0.24f, nPos, new Vector3(0f, 0f, -9.0f), blendSec: 0.06f);
@@ -546,7 +543,7 @@ namespace Fbt.View
                     dir.TrimActiveFx(0f);
                 }
 
-                float plungeU = EaseOutQuad(Mathf.Clamp01((afterVisT - 2.18f) / 0.18f));
+                float plungeU = ViewRuntimeUtils.EaseOutQuad(Mathf.Clamp01((afterVisT - 2.18f) / 0.18f));
                 float tz = Mathf.Lerp(1.90f, 2.16f, plungeU);
 
                 if (afterVisT < 2.68f)
@@ -602,16 +599,16 @@ namespace Fbt.View
             }
         }
 
-        void StepMissAftermath(
+        bool StepMissAftermath(
             TohnoQteDirectorView dir,
             in TohnoQteTrial.BeatSpec beat,
             float afterVisT,
             Vector3 resolvedTohnoPos,
             Vector3 resolvedNanayaPos,
             bool inHitStop,
-            ref TohnoQteFrameCamera fc,
-            System.Action fireMissImpact)
+            ref TohnoQteFrameCamera fc)
         {
+            bool fireMissImpact = false;
             var tohno = dir.TohnoActor;
             var nanaya = dir.EnemyActor;
             const float contactDur = 0.085f;
@@ -634,7 +631,7 @@ namespace Fbt.View
                 if (g2Step < 1)
                 {
                     g2Step = 1;
-                    fireMissImpact?.Invoke();
+                    fireMissImpact = true;
                 }
             }
 
@@ -646,6 +643,7 @@ namespace Fbt.View
             fc.MoonPitchDeg = 8.0f;
             fc.MoonScale = 1.16f;
             fc.VfxTimeScale = inHitStop ? 0.02f : 1.0f;
+            return fireMissImpact;
         }
 
         public void StepOutroWin(
@@ -786,16 +784,9 @@ namespace Fbt.View
             }
             if (knifeAnchorGo != null)
             {
-                if (destroyImmediate || !Application.isPlaying) Object.DestroyImmediate(knifeAnchorGo);
-                else Object.Destroy(knifeAnchorGo);
+                TohnoQteChoreographyShared.DestroyQteObj(knifeAnchorGo, destroyImmediate);
                 knifeAnchorGo = null;
             }
-        }
-
-        static float EaseOutQuad(float x)
-        {
-            x = Mathf.Clamp01(x);
-            return 1f - (1f - x) * (1f - x);
         }
     }
 }

@@ -627,25 +627,8 @@ namespace Fbt.View
             e.Animation.Sample();
         }
 
-        static void SampleMetalBatClipAt(Entry e, string clipName, float timeSec)
-        {
-            if (e.Animation == null || e.Animation[clipName] == null) return;
-            var st = e.Animation[clipName];
-            float clampedTime = Mathf.Clamp(timeSec, 0f, st.length);
-            bool switching = e.Clip != clipName;
-            e.Clip = clipName;
-            ClearActionClip(e);
-            e.ActionBaseRate = 0f;
-            e.Bodygroups?.ApplyAt(st.clip, clampedTime);
-            if (switching || !e.Animation.IsPlaying(clipName) || st.weight < 0.999f)
-            {
-                e.Animation.Stop();
-                e.Animation.Play(clipName);
-            }
-            st.time = clampedTime;
-            st.speed = 0f;
-            e.Animation.Sample();
-        }
+        static void SampleMetalBatClipAt(Entry e, string clipName, float timeSec) =>
+            SampleClipAt(e, clipName, timeSec);
 
         bool ShowMetalBat(Entry e, int entryIndex, Simulation drawnWorld, Unit unit, bool rollbackEvents, bool localOwned, bool hidden, Unit viewer)
         {

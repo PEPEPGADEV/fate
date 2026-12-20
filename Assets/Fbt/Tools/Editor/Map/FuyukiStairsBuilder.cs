@@ -14,15 +14,15 @@ namespace Fbt.Tools
     /// </summary>
     public static partial class FuyukiStairsBuilder
     {
-        public const string ReliefPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/Relief.prefab";
-        public const string RiverPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/River.prefab";
-        public const string TreesPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/Trees.prefab";
-        public const string ReliefMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/Relief_meshes.asset";
-        public const string AddedStairsMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiAddedStairs_meshes.asset";
+        public const string ReliefPrefabPath = FuyukiPaths.ReliefPrefab;
+        public const string RiverPrefabPath = FuyukiPaths.RiverPrefab;
+        public const string TreesPrefabPath = FuyukiPaths.TreesPrefab;
+        public const string ReliefMeshesPath = FuyukiPaths.ReliefMeshes;
+        public const string AddedStairsMeshesPath = FuyukiPaths.MeshesDir + "/FuyukiAddedStairs_meshes.asset";
 
-        const string StepsMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_077.mat";
-        const string KerbsMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_079.mat";
-        const string NosingMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_080.mat";
+        const string StepsMatPath = FuyukiPaths.MaterialsDir + "/lit_077.mat";
+        const string KerbsMatPath = FuyukiPaths.CopingMat;
+        const string NosingMatPath = FuyukiPaths.MaterialsDir + "/lit_080.mat";
 
         const float TargetStepRise = 0.061f;
         const float NoseDepth = 0.035f;
@@ -455,8 +455,7 @@ namespace Fbt.Tools
 
         static void ClearBlockingParkTrees()
         {
-            var root = PrefabUtility.LoadPrefabContents(TreesPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(TreesPrefabPath, root =>
             {
                 int disabled = 0;
                 foreach (var tr in root.GetComponentsInChildren<FuyukiTreeInstance>(true))
@@ -472,22 +471,16 @@ namespace Fbt.Tools
                         }
                     }
                 }
-                if (disabled > 0)
-                    PrefabUtility.SaveAsPrefabAsset(root, TreesPrefabPath);
                 Debug.Log($"FuyukiStairsBuilder: cleared {disabled} blocking sakura trees on Stair_07_ParkNorth.");
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+                return disabled > 0;
+            });
         }
 
         static void WireReliefPrefab(
             Mesh stepsMesh, Mesh nosingMesh, Mesh kerbsMesh,
             Material stepsMat, Material nosingMat, Material kerbsMat)
         {
-            var root = PrefabUtility.LoadPrefabContents(ReliefPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(ReliefPrefabPath, root =>
             {
                 var fuyukiRelief = root.transform.Find("FuyukiRelief") ?? root.transform;
                 var old = fuyukiRelief.Find("AddedStairs");
@@ -499,13 +492,7 @@ namespace Fbt.Tools
                 CreateMeshNode(container.transform, "AddedStairs_Steps", stepsMesh, stepsMat, MapSurfaceKind.WalkableGround);
                 CreateMeshNode(container.transform, "AddedStairs_Nosing", nosingMesh, nosingMat, MapSurfaceKind.Ignored);
                 CreateMeshNode(container.transform, "AddedStairs_Kerbs", kerbsMesh, kerbsMat, MapSurfaceKind.Ignored);
-
-                PrefabUtility.SaveAsPrefabAsset(root, ReliefPrefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+            });
         }
 
         static void CreateMeshNode(Transform parent, string name, Mesh mesh, Material mat, MapSurfaceKind roleKind)

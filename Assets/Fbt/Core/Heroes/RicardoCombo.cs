@@ -621,12 +621,6 @@ namespace Fbt.Core
                     victim.modifiers.RemoveAt(i);
         }
 
-        void EmitCue(Simulation sim, Unit caster, int cue, Vector2 pos)
-        {
-            int idx = caster.abilities.IndexOf(this);
-            if (idx >= 0) sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: pos, secondaryId: cue);
-        }
-
         void End(Simulation sim, Unit caster)
         {
             if (VictimId >= 0)

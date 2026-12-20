@@ -136,15 +136,17 @@ namespace Fbt.Core
             caster.MoveTarget = null;
             caster.Knockback = null;
 
+            bool fromHighPerch = NanayaF.Of(caster)?.Phase == NanayaFPhase.Planning;
             var desiredStart = caster.Position + dir * KnifeForwardOffset;
-            var startPos = sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.TraceDashSegment(caster.Position, desiredStart, out var safeStart)
+            var startPos = !fromHighPerch && sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.TraceDashSegment(caster.Position, desiredStart, out var safeStart)
                 ? safeStart
                 : desiredStart;
 
             int knifeLvl = Simulation.BoostCombatLevel(caster, KnifeLevel, out _);
             var pp = ProjectileParams.Linear(KnifeRadius, knifeLvl, destroyOnHit: true, dieWithSource: false);
             pp.CollisionRadius = KnifeCollisionRadius;
-            pp.StopOnTerrain = true;
+            // Thrown from a NanayaF roof/wall perch: clear the perch building footprint cleanly down into the street.
+            pp.StopOnTerrain = !fromHighPerch;
 
             float speed = EffectiveKnifeSpeed(caster);
             float flightDuration = Math.Min(KnifeMaxDuration, KnifeRange / Math.Max(1f, speed) + Simulation.TickDt * 2f);
@@ -210,6 +212,9 @@ namespace Fbt.Core
                 if (trackedKnife) ClearActiveState();
                 return;
             }
+
+            // If thrown from a NanayaF wall/roof perch, cleanly release F onto its short cancel cooldown as R teleports down.
+            NanayaF.Of(source)?.CancelForFollowUp(sim, source, applyCancelCooldown: true);
 
             var travelDir = Simulation.SafeForwardOr(projectile.Direction, ApproachDir);
             var desiredFront = target.Position - travelDir * TeleportFrontDistance;
@@ -388,13 +393,6 @@ namespace Fbt.Core
             ActiveKnifeProjectileId = -1;
             HoldTimer = 0f;
             HoldTargetId = -1;
-        }
-
-        void EmitCue(Simulation sim, Unit caster, int cueId, Vector2 pos)
-        {
-            int selfIdx = caster.abilities.IndexOf(this);
-            if (selfIdx >= 0)
-                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: pos, secondaryId: cueId);
         }
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick) => ClearActiveState();

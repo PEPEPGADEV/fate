@@ -902,7 +902,7 @@ namespace Fbt.Core.Tests
                 ric.Position = new Vector2(180f, 0f); // 940 u away
                 ric.MoveTarget = null;
                 ric.AttackWardId = -1;
-                var seal = sim.ApplyModifier<BillyDimensionalLockModifier>(ric, enemy, 2.0f, isDirect: true);
+                var seal = sim.ApplyModifier<TestTeleportLockModifier>(ric, enemy, 2.0f, isDirect: true);
                 Assert.IsNotNull(seal);
                 Assert.IsTrue(sim.Apply(ric, Order.AttackMove(enemy.Position)));
                 Assert.AreEqual(tpBefore, ric.LastTeleportTick);

@@ -187,13 +187,7 @@ namespace Fbt.View
             billyGunCache = null;
         }
 
-        static void DestroyBakedMesh(ref Mesh mesh)
-        {
-            if (mesh == null) return;
-            if (Application.isPlaying) Destroy(mesh);
-            else DestroyImmediate(mesh);
-            mesh = null;
-        }
+        static void DestroyBakedMesh(ref Mesh mesh) => ViewRuntimeUtils.DestroySafe(ref mesh);
 
         Material EnsureBillyFpRangeMat()
         {

@@ -362,8 +362,7 @@ namespace Fbt.Tools
             Mesh mMem, Mesh mMaus, Mesh mMausRoof, Mesh mLampFrame, Mesh mLampGlow,
             Material copingMat, Material wallMat, Material ironMat, Material stoneMat, Material roofMat, Material graveMat, Material turfMat, Material glowMat)
         {
-            var root = PrefabUtility.LoadPrefabContents(ArenaBasePrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(ArenaBasePrefabPath, root =>
             {
                 foreach (var legacyName in LegacyToDisable)
                 {
@@ -393,13 +392,7 @@ namespace Fbt.Tools
                 FuyukiDistrictUtils.AddNode(container.transform, "GraveyardMausoleumRoof", mMausRoof, roofMat, MapSurfaceKind.Ignored, true);
                 FuyukiDistrictUtils.AddNode(container.transform, "ChurchLanternFrames", mLampFrame, ironMat, MapSurfaceKind.Ignored, false);
                 FuyukiDistrictUtils.AddNode(container.transform, "ChurchLanternGlow", mLampGlow, glowMat, MapSurfaceKind.Ignored, false);
-
-                PrefabUtility.SaveAsPrefabAsset(root, ArenaBasePrefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+            });
         }
 
         static void UpdateCypressTrees()
@@ -407,8 +400,7 @@ namespace Fbt.Tools
             var cypressPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(CypressPrefabPath);
             if (cypressPrefab == null) return;
 
-            var root = PrefabUtility.LoadPrefabContents(TreesPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(TreesPrefabPath, root =>
             {
                 var old = root.transform.Find("ChurchCypressTrees");
                 if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
@@ -439,13 +431,7 @@ namespace Fbt.Tools
                     if (inst.TryGetComponent<FuyukiTreeInstance>(out var treeComp))
                         treeComp.Tint = darkCypress;
                 }
-
-                PrefabUtility.SaveAsPrefabAsset(root, TreesPrefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+            });
         }
     }
 }

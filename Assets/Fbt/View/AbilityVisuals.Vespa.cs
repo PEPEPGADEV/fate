@@ -608,26 +608,16 @@ namespace Fbt.View
             if (!loaded)
             {
                 loaded = true;
-                cache = Resources.Load<Texture2D>(path);
+                cache = HudAssets.LoadTexture(path);
             }
             return cache;
         }
 
-        static Texture2D vespaTremorIcon, vespaTremorHemorrhageIcon, vespaTremorReverbIcon, vespaTremorEntangledIcon, leiHengTremorScorchIcon;
-        static Texture2D vespaYellowHarpoonIcon, vespaLightningFastIcon, vespaMangIcon, vespaShinIcon, vespaBleedIcon;
-        static bool vespaTremorLoaded, vespaTremorHemorrhageLoaded, vespaTremorReverbLoaded, vespaTremorEntangledLoaded, leiHengTremorScorchLoaded;
-        static bool vespaYellowHarpoonLoaded, vespaLightningFastLoaded, vespaMangLoaded, vespaShinLoaded, vespaBleedLoaded;
-
-        internal static Texture2D VespaTremorIcon =>
-            LoadHudIcon(ref vespaTremorIcon, ref vespaTremorLoaded, "Hud/vespa_tremor");
-        internal static Texture2D VespaTremorHemorrhageIcon =>
-            LoadHudIcon(ref vespaTremorHemorrhageIcon, ref vespaTremorHemorrhageLoaded, "Hud/vespa_tremor_hemorrhage");
-        internal static Texture2D VespaTremorReverbIcon =>
-            LoadHudIcon(ref vespaTremorReverbIcon, ref vespaTremorReverbLoaded, "Hud/vespa_tremor_reverb");
-        internal static Texture2D VespaTremorEntangledIcon =>
-            LoadHudIcon(ref vespaTremorEntangledIcon, ref vespaTremorEntangledLoaded, "Hud/vespa_tremor_entangled");
-        internal static Texture2D LeiHengTremorScorchIcon =>
-            LoadHudIcon(ref leiHengTremorScorchIcon, ref leiHengTremorScorchLoaded, "Hud/lei_heng_tremor_scorch");
+        internal static Texture2D VespaTremorIcon => HudAssets.LoadTexture("Hud/vespa_tremor");
+        internal static Texture2D VespaTremorHemorrhageIcon => HudAssets.LoadTexture("Hud/vespa_tremor_hemorrhage");
+        internal static Texture2D VespaTremorReverbIcon => HudAssets.LoadTexture("Hud/vespa_tremor_reverb");
+        internal static Texture2D VespaTremorEntangledIcon => HudAssets.LoadTexture("Hud/vespa_tremor_entangled");
+        internal static Texture2D LeiHengTremorScorchIcon => HudAssets.LoadTexture("Hud/lei_heng_tremor_scorch");
 
         internal static Texture2D VespaTremorIconFor(TremorModifier tremor)
         {
@@ -649,15 +639,10 @@ namespace Fbt.View
             return VespaTremorIcon;
         }
 
-        internal static Texture2D VespaYellowHarpoonIcon =>
-            LoadHudIcon(ref vespaYellowHarpoonIcon, ref vespaYellowHarpoonLoaded, "Hud/vespa_yellow_harpoon");
-        internal static Texture2D VespaLightningFastIcon =>
-            LoadHudIcon(ref vespaLightningFastIcon, ref vespaLightningFastLoaded, "Hud/vespa_lightning_fast");
-        internal static Texture2D VespaMangIcon =>
-            LoadHudIcon(ref vespaMangIcon, ref vespaMangLoaded, "Hud/vespa_mang");
-        internal static Texture2D VespaShinIcon =>
-            LoadHudIcon(ref vespaShinIcon, ref vespaShinLoaded, "Hud/vespa_shin");
-        internal static Texture2D VespaBleedIcon =>
-            LoadHudIcon(ref vespaBleedIcon, ref vespaBleedLoaded, "Hud/vespa_bleed");
+        internal static Texture2D VespaYellowHarpoonIcon => HudAssets.LoadTexture("Hud/vespa_yellow_harpoon");
+        internal static Texture2D VespaLightningFastIcon => HudAssets.LoadTexture("Hud/vespa_lightning_fast");
+        internal static Texture2D VespaMangIcon => HudAssets.LoadTexture("Hud/vespa_mang");
+        internal static Texture2D VespaShinIcon => HudAssets.LoadTexture("Hud/vespa_shin");
+        internal static Texture2D VespaBleedIcon => HudAssets.LoadTexture("Hud/vespa_bleed");
     }
 }

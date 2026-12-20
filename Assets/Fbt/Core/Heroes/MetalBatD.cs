@@ -489,10 +489,6 @@ namespace Fbt.Core
             if (p.BatBoostCount < byte.MaxValue) p.BatBoostCount++;
             p.LastBattedTick = sim.Tick;
 
-            var source = sim.GetUnit(p.SourceId);
-            if (p.SourceItem == ItemId.None && source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
-                source.abilities[p.AbilityIndex].OnProjectileBatted(sim, source, p, batter);
-
             OnBattedProjectileEffects(sim, batter, p, emitHomeRunCue, grantSpirit: wasEnemy);
             return true;
         }

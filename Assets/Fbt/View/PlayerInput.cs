@@ -835,18 +835,12 @@ namespace Fbt.View
                     if (TryOpenCommandBook(world, commandHero, controlled, active)) continue;
                     if (selfCast)
                     {
-                        if (active is IEnemyHeroPickerAbility picker && picker.UsesEnemyHeroPicker(world, controlled))
-                        {
-                            NotifyRejected(i, "НЕЛЬЗЯ НА СЕБЯ");
-                            continue;
-                        }
                         armedItemSlot = -1;
                         releaseAimItemSlot = -1;
                         releaseAimItemKeySlot = -1;
                         TryCastSlot(world, commandHero, controlled, slots, i, castPoint, mousePos, comboFlight, forMaster, selfCast: true);
                         continue;
                     }
-                    if (TryOpenEnemyHeroPicker(world, commandHero, controlled, i, index, active)) continue;
                     bool needsAim = (active.AimOnHudClickFor(controlled) || active.RequiresUnitTargetFor(controlled))
                         && controlled.Casting != active
                         && !(active is IGrappleAnchorAbility activeGrapple && activeGrapple.IsGrappleActive(controlled));
@@ -1313,8 +1307,7 @@ namespace Fbt.View
         {
             if (!forMaster && TryInteractGroundZone(world, commandHero, point, mousePos, fromAttackMove: true, allowAllyAttackMoveFallback: false))
                 return;
-            bool boostBlinkReady = !forMaster && (CombatBoostModifier.Of(commandHero)?.BlinkReady == true
-                || TryGetAbilityAttackMoveBlinkRange(world, commandHero, out _)
+            bool boostBlinkReady = !forMaster && (TryGetAbilityAttackMoveBlinkRange(world, commandHero, out _)
                 || TryFindGroundAttackAbility(world, commandHero, out _));
             int targetId = !forMaster && !boostBlinkReady ? EnemyAttackTargetUnderCursor(world, commandHero, mousePos) : -1;
             if (targetId >= 0)
@@ -1522,12 +1515,6 @@ namespace Fbt.View
             bool selfCast = settings.IsSelfCastHeld(Keyboard.current, Mouse.current);
             if (active.IsPassiveFor(controlled) || TryOpenCommandBook(world, commandHero, controlled, active)
                 || TryOpenProjectionPicker(commandHero, controlled, index, active)) return;
-            if (selfCast && active is IEnemyHeroPickerAbility hudPicker && hudPicker.UsesEnemyHeroPicker(world, controlled))
-            {
-                NotifyRejected(slot, "НЕЛЬЗЯ НА СЕБЯ");
-                return;
-            }
-            if (!selfCast && TryOpenEnemyHeroPicker(world, commandHero, controlled, slot, index, active)) return;
 
             if (forMaster && !CanCommandInspected && TryFindFirstPersonMode(commandHero, out _)
                 && settings.FirstPersonMaster && !world.IsBenchedInDuel(commandHero))
@@ -1636,7 +1623,6 @@ namespace Fbt.View
             var active = world.ActiveForm(caster, index);
             if (active.IsPassiveFor(caster) || TryOpenCommandBook(world, commandHero, caster, active)
                 || TryOpenProjectionPicker(commandHero, caster, index, active)) return false;
-            if (!selfCast && TryOpenEnemyHeroPicker(world, commandHero, caster, slot, index, active)) return false;
 
             armedSlot = -1;
             if (releaseAimForMaster == forMaster)
@@ -1830,7 +1816,7 @@ namespace Fbt.View
                         includeProtected: false, preferEnemy: !active.PrefersAllyTarget(caster),
                         filter: u => active.IsValidTarget(world, caster, CastTarget.On(u)));
                     var unitTarget = target >= 0 ? world.GetUnit(target) : null;
-                    float range = active.OptionalUnitTargetRangeFor(caster);
+                    float range = active.RangeHintFor(caster);
                     var rangeHero = anchorHero ?? commandHero;
                     var origin = active.CenterRangeOnOwnerHero || (forMaster && caster.MasterState == MasterState.Parked) ? rangeHero.Position : caster.Position;
                     if (unitTarget != null && active.IsValidTarget(world, caster, CastTarget.On(unitTarget))
@@ -1856,9 +1842,6 @@ namespace Fbt.View
 
                 if (active is IGrappleAnchorAbility grapple)
                     return TryCastGrappleAbility(world, caster, slot, index, grapple, point, mousePos, forMaster);
-
-                if (active is ISurfaceAnchorAbility surfaceAnchor)
-                    return TryCastSurfaceAnchorAbility(world, caster, index, surfaceAnchor, point, mousePos, forMaster);
 
                 if (active is IPriorityAirPointAbility airPoint && airPoint.IsAirPointTargetEnabled(caster))
                     point = ResolvePriorityAirPointAim(world, caster, airPoint, mousePos, point);

@@ -9,25 +9,6 @@ namespace Fbt.View
     {
         const int MaxOverheadFpEffects = 8;
 
-        static readonly string[] TenthStrings = BuildTenthStrings();
-        static readonly string[] IntStrings = BuildIntStrings();
-
-        static string[] BuildTenthStrings()
-        {
-            var arr = new string[101]; // 0.0 .. 10.0
-            for (int i = 0; i < arr.Length; i++)
-                arr[i] = (i * 0.1f).ToString("0.#");
-            return arr;
-        }
-
-        static string[] BuildIntStrings()
-        {
-            var arr = new string[301]; // 0 .. 300
-            for (int i = 0; i < arr.Length; i++)
-                arr[i] = i.ToString();
-            return arr;
-        }
-
         sealed class OverheadEffectChip
         {
             public VisualElement Root;
@@ -197,12 +178,12 @@ namespace Fbt.View
                     else
                     {
                         chip.ShownTimeKey = timeKey;
-                        label = (uint)sec < (uint)IntStrings.Length ? IntStrings[sec] : sec.ToString();
+                        label = HudFormat.Int(sec);
                     }
                 }
                 else if (info.Remaining > 0.05f)
                 {
-                    int tenths = Mathf.RoundToInt(info.Remaining * 10f);
+                    int tenths = Mathf.Max(0, Mathf.CeilToInt(info.Remaining * 10f - 1e-4f));
                     if (chip.ShownTimeKey == tenths)
                     {
                         label = chip.ShownBadge;
@@ -210,9 +191,7 @@ namespace Fbt.View
                     else
                     {
                         chip.ShownTimeKey = tenths;
-                        label = (uint)tenths < (uint)TenthStrings.Length
-                            ? TenthStrings[tenths]
-                            : info.Remaining.ToString("0.#");
+                        label = HudFormat.Tenth(info.Remaining);
                     }
                 }
                 else

@@ -213,8 +213,8 @@ namespace Fbt.View
                     if (masterLoadout == Loadouts.Kiritsugu)
                     {
                         pNode.Tags.Add(new CodexTag("+25% получаемого золота", CodexTagKind.Synergy));
-                        pNode.Tags.Add(new CodexTag("+3 000 золота за убийство врага", CodexTagKind.Synergy));
                         pNode.Tags.Add(new CodexTag("2 осколка Грааля в 6-м раунде", CodexTagKind.Synergy));
+                        pNode.Tags.Add(new CodexTag("+3 000 золота за убийство врага (улучшение)", CodexTagKind.Upgrade));
                         pNode.Tags.Add(new CodexTag("Аукцион Чёрного рынка (улучшение)", CodexTagKind.Upgrade));
                     }
                     else if (masterLoadout == Loadouts.Rin)
@@ -371,7 +371,7 @@ namespace Fbt.View
                 case IkkiF f:
                     node.IsOncePerRound = true;
                     node.Tags.Add(new CodexTag("1× за раунд", CodexTagKind.OncePerRound));
-                    node.Tags.Add(new CodexTag($"{AttackMoveHint()} — блинк", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"{HudFormat.AttackMoveHint()} — блинк", CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag("Открывает G (и F-F с талантом)", CodexTagKind.Combo));
                     if (f.Dash != null)
                     {
@@ -921,7 +921,7 @@ namespace Fbt.View
                     var catDash = LenCatDash.Of(master);
                     if (catDash != null)
                     {
-                        var catNode = CreateNode(catDash, master, -1, AttackMoveHint(), "ПРИКАЗ КОШКЕ · атака кошки", CodexLinkKind.MasterAction);
+                        var catNode = CreateNode(catDash, master, -1, HudFormat.AttackMoveHint(), "ПРИКАЗ КОШКЕ · атака кошки", CodexLinkKind.MasterAction);
                         catNode.CombatLevel = withUpgrade ? dream.SecondDashCombatLevel : dream.CombatLevel;
                         catNode.DamageKind = DamageKind.Magical;
                         catNode.RangeHint = withUpgrade ? dream.DashDistance + dream.CarryDistance : dream.DashDistance;
@@ -1213,13 +1213,6 @@ namespace Fbt.View
             if (extraTag.HasValue)
                 entry.Tags.Add(extraTag.Value);
             return entry;
-        }
-
-        static string AttackMoveHint()
-        {
-            string k = GameSettings.Current.GetActionBind(ActionBinding.AttackMove).FormatShort();
-            if (string.IsNullOrEmpty(k)) k = "A";
-            return GameSettings.Current.GetEffectiveAttackMoveCastMode() == CastMode.Normal ? $"{k} + ЛКМ" : k;
         }
     }
 }

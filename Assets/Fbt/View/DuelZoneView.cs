@@ -100,6 +100,7 @@ namespace Fbt.View
             new List<(Light, float, bool, float)>(16);
         static MapWorld cachedPigWorld;
         static Material groundMat;
+        static bool ownsGroundMat;
         static int[] indices;
         static Vector2[] uv0;
         static bool reloadHooked;
@@ -447,8 +448,8 @@ namespace Fbt.View
             if (slot != null && slot.Go != null) return slot;
             slot = new RingSlot
             {
-                Go = new GameObject($"DuelZoneRing_{index}") { hideFlags = HideFlags.DontSave },
-                Mesh = new Mesh { name = $"DuelZoneRingMesh_{index}", hideFlags = HideFlags.DontSave },
+                Go = new GameObject($"DuelZoneRing_{index}") { hideFlags = HideFlags.HideAndDontSave },
+                Mesh = new Mesh { name = $"DuelZoneRingMesh_{index}", hideFlags = HideFlags.HideAndDontSave },
                 Props = new MaterialPropertyBlock(),
             };
             var mf = slot.Go.AddComponent<MeshFilter>();
@@ -467,14 +468,14 @@ namespace Fbt.View
             var slot = introBarriers[team];
             if (slot != null && slot.GroundGo != null && slot.WallGo != null) return slot;
 
-            var gGo = new GameObject($"DuelIntroBarrierGround_{team}") { hideFlags = HideFlags.DontSave };
-            var gMesh = new Mesh { name = $"DuelIntroBarrierGroundMesh_{team}", hideFlags = HideFlags.DontSave };
+            var gGo = new GameObject($"DuelIntroBarrierGround_{team}") { hideFlags = HideFlags.HideAndDontSave };
+            var gMesh = new Mesh { name = $"DuelIntroBarrierGroundMesh_{team}", hideFlags = HideFlags.HideAndDontSave };
             gGo.AddComponent<MeshFilter>().sharedMesh = gMesh;
             var gMr = BaseZoneView.ConfigureSharedRenderer(gGo.AddComponent<MeshRenderer>(), sharedGround);
             gGo.SetActive(false);
 
-            var wGo = new GameObject($"DuelIntroBarrierWall_{team}") { hideFlags = HideFlags.DontSave };
-            var wMesh = new Mesh { name = $"DuelIntroBarrierWallMesh_{team}", hideFlags = HideFlags.DontSave };
+            var wGo = new GameObject($"DuelIntroBarrierWall_{team}") { hideFlags = HideFlags.HideAndDontSave };
+            var wMesh = new Mesh { name = $"DuelIntroBarrierWallMesh_{team}", hideFlags = HideFlags.HideAndDontSave };
             wGo.AddComponent<MeshFilter>().sharedMesh = wMesh;
             var wMr = BaseZoneView.ConfigureSharedRenderer(wGo.AddComponent<MeshRenderer>(), sharedBarrier);
             wGo.SetActive(false);
@@ -498,9 +499,16 @@ namespace Fbt.View
         {
             HookReload();
             if (groundMat != null) return true;
-            var shader = Shader.Find("Fbt/BaseZoneGround");
+            if (BaseZoneView.TryGetSharedMaterials(out var sharedGround, out _))
+            {
+                groundMat = sharedGround;
+                ownsGroundMat = false;
+                return true;
+            }
+            var shader = Resources.Load<Shader>("BaseZoneGround") ?? Shader.Find("Fbt/BaseZoneGround");
             if (shader == null) return false;
-            groundMat = new Material(shader) { hideFlags = HideFlags.DontSave };
+            groundMat = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+            ownsGroundMat = true;
             return true;
         }
 
@@ -544,25 +552,23 @@ namespace Fbt.View
             {
                 var s = rings[i];
                 if (s == null) continue;
-                if (s.Go != null) Object.DestroyImmediate(s.Go);
-                if (s.Mesh != null) Object.DestroyImmediate(s.Mesh);
+                ViewRuntimeUtils.DestroySafe(s.Go);
+                ViewRuntimeUtils.DestroySafe(s.Mesh);
                 rings[i] = null;
             }
             for (int i = 0; i < introBarriers.Length; i++)
             {
                 var b = introBarriers[i];
                 if (b == null) continue;
-                if (b.GroundGo != null) Object.DestroyImmediate(b.GroundGo);
-                if (b.GroundMesh != null) Object.DestroyImmediate(b.GroundMesh);
-                if (b.WallGo != null) Object.DestroyImmediate(b.WallGo);
-                if (b.WallMesh != null) Object.DestroyImmediate(b.WallMesh);
+                ViewRuntimeUtils.DestroySafe(b.GroundGo);
+                ViewRuntimeUtils.DestroySafe(b.GroundMesh);
+                ViewRuntimeUtils.DestroySafe(b.WallGo);
+                ViewRuntimeUtils.DestroySafe(b.WallMesh);
                 introBarriers[i] = null;
             }
-            if (groundMat != null)
-            {
-                Object.DestroyImmediate(groundMat);
-                groundMat = null;
-            }
+            if (ownsGroundMat) ViewRuntimeUtils.DestroySafe(ref groundMat);
+            else groundMat = null;
+            ownsGroundMat = false;
             cachedLights.Clear();
             cachedPigWorld = null;
         }

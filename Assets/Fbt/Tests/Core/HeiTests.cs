@@ -280,7 +280,7 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(HeiAmbushModifier.Of(hei));
 
             // Block teleport temporarily and verify right-click does not blink while locked.
-            sim.ApplyModifier<BillyDimensionalLockModifier>(hei, enemy, 0.10f);
+            sim.ApplyModifier<TestTeleportLockModifier>(hei, enemy, 0.10f);
             Assert.IsTrue(sim.Apply(hei, Order.AttackUnit(enemy.Id, enemy.Position)));
             Assert.IsNotNull(HeiAmbushModifier.Of(hei), "teleport-disabled Hei must not consume ambush blink");
 
@@ -1074,7 +1074,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void R_RedContractorJudgmentTalent_AoECast08s_AntiStun_SpeedsUp30Pct_AndTargetedLock1Stack()
+        public void R_RedContractorJudgmentTalent_AoECast08s_NoAntiStun_SpeedsUp30Pct_AndTargetedLock1Stack()
         {
             // 1) Base R: 1.0 s cast, no anti-stun, non-targeted only.
             var simBase = new Simulation(isAuthority: true);
@@ -1085,7 +1085,7 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(rBase.RequiresUnitTargetFor(heiBase));
             Assert.IsFalse(rBase.AllowsSelfTarget(heiBase));
 
-            // 2) Red 1 R: strictly unit-targeted (self-cast runs the 0.8 s anti-stun 30%-faster AoE storm with 23 s CD).
+            // 2) Red 1 R: strictly unit-targeted (self-cast runs the 0.8 s 30%-faster AoE storm with 23 s CD; cast is stun-interruptible).
             var sim = new Simulation(isAuthority: true);
             var hei = sim.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Hei);
             var foe = sim.Spawn(1, new Vector2(200f, 0f), 2000f, 300f, Loadouts.Proto);
@@ -1093,7 +1093,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ContractorJudgment));
             var r = HeiR.Of(hei);
             Assert.AreEqual(0.8f, r.CastTimeFor(hei), 1e-4f, "Red 1 R must reduce cast time to 0.8 s");
-            Assert.IsTrue(r.IgnoresStunDuringCast(hei), "Red 1 R must grant anti-stun during cast");
+            Assert.IsFalse(r.IgnoresStunDuringCast(hei), "Red 1 R must NOT grant anti-stun during cast");
             Assert.IsTrue(r.RequiresUnitTargetFor(hei));
             Assert.IsTrue(r.AllowsSelfTarget(hei));
             Assert.IsFalse(r.AllowsOptionalUnitTarget(hei));
@@ -1107,16 +1107,25 @@ namespace Fbt.Core.Tests
             Assert.AreSame(r, hei.Casting);
             Assert.IsFalse(r.Vanished);
 
-            // Applying stun + damage mid-cast must NOT cancel or interrupt the cast (anti-stun), and does NOT instant-complete early.
+            // Applying stun mid-cast must interrupt Red 1 R (no anti-stun).
+            sim.ApplyModifier<StunModifier>(hei, foe, 0.5f, isDirect: true);
+            sim.Step();
+            Assert.IsNull(hei.Casting, "Red 1 R cast must be interrupted by stun");
+            Assert.IsFalse(r.Vanished, "Interrupted Red 1 R must not enter storm");
+
+            // Wait out stun, reset CD, and verify uninterrupted 0.8 s cast completes and enters accelerated storm (~1.27 s vs 1.65 s).
+            Run(sim, 0.6);
+            r.CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(hei, Order.CastOn(5, hei.Id, hei.Position)));
+            Run(sim, 0.25);
+            Assert.AreSame(r, hei.Casting);
             sim.ApplyDamage(foe, hei, 100f, isDirect: true);
-            sim.ApplyModifier<StunModifier>(hei, foe, 1.5f, isDirect: true);
-            Assert.AreSame(r, hei.Casting, "Red 1 R must ignore stun during cast without cancelling");
+            Assert.AreSame(r, hei.Casting, "Damage alone must not cancel Red 1 R cast");
             Assert.IsFalse(r.Vanished, "Red 1 R must complete normally at 0.8 s rather than instant-popping on hit");
 
-            // At 0.82 s total the 0.8 s cast completes and enters accelerated storm (~1.27 s vs 1.65 s).
             Run(sim, 0.58);
             Assert.IsNull(hei.Casting);
-            Assert.IsTrue(r.Vanished, "0.8 s Red 1 R cast must finish cleanly even after being stunned");
+            Assert.IsTrue(r.Vanished, "0.8 s Red 1 R cast must finish cleanly");
             Assert.AreEqual(23.0f, r.CooldownRemaining, 0.15f, "Non-targeted AoE Red 1 R must have lowered 23 s cooldown");
             Assert.Less(r.StormTotalDuration, rBase.EffectiveStormDuration / 1.25f, "Red 1 R storm must be 30% faster");
 

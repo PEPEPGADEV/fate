@@ -168,25 +168,6 @@ namespace Fbt.View
                     });
                     return true;
                 }
-                case MetalBatComboHoldModifier _:
-                {
-                    var icon = AbilityVisual.MetalBatComboIcon;
-                    results.Add(new HudBuffInfo
-                    {
-                        Key = "metal-bat-combo-hold",
-                        Kind = HudBuffKind.Debuff,
-                        Icon = icon,
-                        Glyph = icon == null ? "ЗАХВ" : null,
-                        Badge = "ЗАХВ",
-                        Remaining = 0f,
-                        Fraction = -1f,
-                        Title = "Гранд-слэм: захват",
-                        Description = includeTooltipText
-                            ? "Цель обездвижена и удерживается Стальной Битой во время комбо «Гранд-слэм Боевого Духа»."
-                            : null,
-                    });
-                    return true;
-                }
                 default:
                     return false;
             }

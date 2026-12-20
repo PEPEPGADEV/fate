@@ -95,21 +95,8 @@ namespace Fbt.Tools
             collarGen.AddBox(wallFacePos + new Vector3(dirX * 0.01f, -0.34f, 0f), new Vector3(0.03f, 0.36f, 0.34f));
         }
 
-        static void AddStairCenterHandrail(MeshGen hg, Vector3 bot, Vector3 top)
-        {
-            const float railH = 0.78f;
-            for (int i = 0; i <= 3; i++)
-            {
-                Vector3 p = Vector3.Lerp(bot, top, i / 3f);
-                hg.AddBox(p + Vector3.up * (railH * 0.5f), new Vector3(0.045f, railH, 0.045f));
-            }
-            Vector3 a = bot + Vector3.up * railH, b = top + Vector3.up * railH;
-            Vector3 d = b - a;
-            float len = d.magnitude;
-            float yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
-            float pitch = -Mathf.Asin(d.y / len) * Mathf.Rad2Deg;
-            hg.AddBox((a + b) * 0.5f, new Vector3(0.05f, 0.05f, len + 0.08f), yawDeg: yaw, tiltDegX: pitch);
-        }
+        static void AddStairCenterHandrail(MeshGen hg, Vector3 bot, Vector3 top) =>
+            hg.AddStairHandrail(bot, top);
 
         static void BuildSouthBuoyBoom(MeshGen redGen, MeshGen whiteGen, MeshGen cableGen)
         {
@@ -304,8 +291,7 @@ namespace Fbt.Tools
             Material bridgeDeckMat, Material woodMat, Material bushMat, Material fernMat,
             Material blossomMat, Material wildflowerMat)
         {
-            var root = PrefabUtility.LoadPrefabContents(RiverPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(RiverPrefabPath, root =>
             {
                 var fr = root.transform.Find("FuyukiRiver") ?? root.transform;
                 var old = fr.Find("SouthCanalExtension");
@@ -333,46 +319,32 @@ namespace Fbt.Tools
                 FuyukiDistrictUtils.AddNode(g.transform, "sr_planter_ferns", meshes[16], fernMat, MapSurfaceKind.Ignored, false);
                 FuyukiDistrictUtils.AddNode(g.transform, "sr_planter_blossom", meshes[17], blossomMat, MapSurfaceKind.Ignored, false);
                 FuyukiDistrictUtils.AddNode(g.transform, "sr_planter_wildflowers", meshes[18], wildflowerMat, MapSurfaceKind.Ignored, false);
-
-                PrefabUtility.SaveAsPrefabAsset(root, RiverPrefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+            });
         }
 
         static void WireOutskirtsPrefab(Mesh outGround, Mesh outFields)
         {
-            var root = PrefabUtility.LoadPrefabContents(OutskirtsPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(OutskirtsPrefabPath, root =>
             {
                 var fo = root.transform.Find("FuyukiOutskirts");
-                if (fo != null)
+                if (fo == null) return false;
+                if (outGround != null)
                 {
-                    if (outGround != null)
-                    {
-                        var gt = fo.Find("outskirts_ground");
-                        if (gt != null && gt.TryGetComponent<MeshFilter>(out var gmf)) gmf.sharedMesh = outGround;
-                    }
-                    if (outFields != null)
-                    {
-                        var ft = fo.Find("outskirts_fields");
-                        if (ft != null && ft.TryGetComponent<MeshFilter>(out var fmf)) fmf.sharedMesh = outFields;
-                    }
-                    PrefabUtility.SaveAsPrefabAsset(root, OutskirtsPrefabPath);
+                    var gt = fo.Find("outskirts_ground");
+                    if (gt != null && gt.TryGetComponent<MeshFilter>(out var gmf)) gmf.sharedMesh = outGround;
                 }
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+                if (outFields != null)
+                {
+                    var ft = fo.Find("outskirts_fields");
+                    if (ft != null && ft.TryGetComponent<MeshFilter>(out var fmf)) fmf.sharedMesh = outFields;
+                }
+                return true;
+            });
         }
 
         static void WireArenaBasePrefab(Dictionary<string, Mesh> trimmedArena, Mesh waterMesh, Material waterMat)
         {
-            var root = PrefabUtility.LoadPrefabContents(ArenaBasePrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(ArenaBasePrefabPath, root =>
             {
                 foreach (var nm in LegacyRiverPropsToDisable)
                 {
@@ -388,13 +360,7 @@ namespace Fbt.Tools
                 var old = root.transform.Find("SouthCanalWater");
                 if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
                 FuyukiDistrictUtils.AddNode(root.transform, "SouthCanalWater", waterMesh, waterMat, MapSurfaceKind.Water, false);
-
-                PrefabUtility.SaveAsPrefabAsset(root, ArenaBasePrefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+            });
         }
     }
 }

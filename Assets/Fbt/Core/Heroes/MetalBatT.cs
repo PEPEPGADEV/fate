@@ -143,11 +143,13 @@ namespace Fbt.Core
         public const int CueStanceStart = 3;
         public const int CueCounterProc = 4;
         public const float DefaultCounterMinDamage = 75f;
+        public const float DefaultCounterAccumulatedDamage = 150f;
 
         public int CombatLevel { get; set; } = 3;
         public int ChargeDefenseLevel { get; private set; } = 3;
         public float StanceDuration { get; private set; } = 1.0f;
         public float CounterMinDamage { get; private set; } = DefaultCounterMinDamage;
+        public float CounterAccumulatedDamage { get; private set; } = DefaultCounterAccumulatedDamage;
         public float ChargeDuration { get; private set; } = 0.58f;
         public float BehindOffset { get; private set; } = 92f;
         public float SlamForwardOffset { get; private set; } = 105f;
@@ -162,6 +164,7 @@ namespace Fbt.Core
         public MetalBatUnbrokenStage Stage { get; private set; }
         public bool Active => Stage != MetalBatUnbrokenStage.None;
         public float Timer { get; private set; }
+        public float AccumulatedDamage { get; private set; }
         public int TargetId { get; private set; } = -1;
         public Vector2 StrikeDir { get; private set; } = Vector2.UnitX;
 
@@ -184,6 +187,7 @@ namespace Fbt.Core
                 Cooldown = Kv1.Float(v, "custom_cooldown", 25.0f),
                 StanceDuration = Math.Max(0.25f, Kv1.Float(v, "stance_duration", 1.0f)),
                 CounterMinDamage = Math.Max(0f, Kv1.Float(v, "counter_min_damage", DefaultCounterMinDamage)),
+                CounterAccumulatedDamage = Math.Max(0f, Kv1.Float(v, "counter_accumulated_damage", DefaultCounterAccumulatedDamage)),
                 ChargeDuration = Math.Max(0.20f, Kv1.Float(v, "charge_duration", 0.58f)),
                 BehindOffset = Math.Max(40f, Kv1.Float(v, "behind_offset", 92f)),
                 SlamForwardOffset = Math.Max(0f, Kv1.Float(v, "slam_forward_offset", 105f)),
@@ -271,47 +275,11 @@ namespace Fbt.Core
         internal override bool BlocksSameTickCounterHit(Simulation sim, Unit owner) => procTick == sim.Tick;
         internal override bool BlocksSameTickCounterHit(Simulation sim, Unit owner, Unit attacker) =>
             procTick == sim.Tick && (attacker == null || attacker.Id == counterTargetId);
-        bool MeetsCounterDamageThreshold(float amount) =>
-            CounterMinDamage > 0f ? amount >= CounterMinDamage - 1e-4f : amount > 0f;
-
-        static bool HasBlockingDefense(Unit caster, Unit target, Vector2 attackPos, int attackLevel, int clampDelta)
+        bool MeetsCounterDamageThreshold(float amount)
         {
-            if (target == null || attackLevel <= 0) return false;
-            int effectiveAttack = Simulation.BoostLevelAgainst(caster, target, attackLevel, clampDelta);
-            var travel = Simulation.SafeDirection(attackPos, target.Position, caster.Facing, out _);
-            for (int i = 0; i < target.modifiers.Count; i++)
-            {
-                if (target.modifiers[i] is not DefenseModifier d || d.ProjectilesOnly) continue;
-                if (d.Angle < 360f)
-                {
-                    float len = travel.Length() * target.Facing.Length();
-                    if (len < 1e-6f) continue;
-                    float dot = -Vector2.Dot(target.Facing, travel) / len;
-                    if (dot < MathF.Cos(d.Angle * MathF.PI / 360f) - 1e-6f) continue;
-                }
-                if (effectiveAttack <= Simulation.BoostLevelAgainst(target, caster, d.Level, isItem: d.SourceAbility < 0))
-                    return true;
-            }
-            return false;
-        }
-
-        static bool CanStaggerCounterAttacker(Simulation sim, Unit owner, Unit attacker, Vector2 strikePos, int attackLevel, int clampDelta)
-        {
-            if (attacker == null || !attacker.IsAlive) return false;
-            if (attacker.IsComboProtected || attacker.IsComboAnchored || attacker.IsAnchored) return false;
-            if (ReactionCharmModifier.IsStunGuarded(attacker) || Simulation.IgnoresActiveStun(attacker)) return false;
-            if (attacker.Casting != null && (attacker.Casting.IsCombo || attacker.Casting.IgnoresStunDuringCast(attacker))) return false;
-            if (attacker.Dash != null && attacker.Dash.AbilityIndex >= 0 && attacker.Dash.AbilityIndex < attacker.abilities.Count)
-            {
-                var dashAb = attacker.abilities[attacker.Dash.AbilityIndex];
-                if (dashAb.IsCombo || dashAb.IgnoresStunDuringDash(attacker, attacker.Dash) || dashAb.IgnoresStunDuringActive(attacker))
-                    return false;
-            }
-            for (int i = 0; i < attacker.abilities.Count; i++)
-                if (attacker.abilities[i].IsCombo && attacker.abilities[i].IgnoresStunDuringActive(attacker))
-                    return false;
-            if (HasBlockingDefense(owner, attacker, strikePos, attackLevel, clampDelta)) return false;
-            return true;
+            if (!(amount > 0f)) return false;
+            if (CounterMinDamage <= 0f || amount >= CounterMinDamage - 1e-4f) return true;
+            return CounterAccumulatedDamage > 0f && AccumulatedDamage + amount >= CounterAccumulatedDamage - 1e-4f;
         }
 
         internal override bool WillInterceptDamage(Simulation sim, Unit owner, Unit source, float expectedDamage = float.PositiveInfinity) =>
@@ -323,6 +291,7 @@ namespace Fbt.Core
             caster.MoveTarget = null;
             Stage = MetalBatUnbrokenStage.Stance;
             Timer = StanceDuration;
+            AccumulatedDamage = 0f;
             TargetId = -1;
             StrikeDir = Simulation.SafeForward(caster);
             sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, caster.abilities.IndexOf(this),
@@ -333,8 +302,14 @@ namespace Fbt.Core
         {
             if (Stage != MetalBatUnbrokenStage.Stance || !owner.IsAlive || source == null || source == owner || source.Team == owner.Team)
                 return false;
-            if (!MeetsCounterDamageThreshold(amount))
+            if (!(amount > 0f))
                 return false;
+            if (!MeetsCounterDamageThreshold(amount))
+            {
+                if (CounterAccumulatedDamage > 0f)
+                    AccumulatedDamage = Math.Min(CounterAccumulatedDamage, AccumulatedDamage + amount);
+                return false;
+            }
 
             Unit attacker = source.IsAlive && source.IsTargetable && !source.IsComboProtected ? source : null;
             if (attacker == null)
@@ -343,7 +318,14 @@ namespace Fbt.Core
                 if (hero != null && hero.IsAlive && hero.Team != owner.Team && hero.IsTargetable && !hero.IsComboProtected)
                     attacker = hero;
             }
-            if (attacker == null) return false;
+            if (attacker == null)
+            {
+                if (CounterAccumulatedDamage > 0f)
+                    AccumulatedDamage = Math.Min(CounterAccumulatedDamage, AccumulatedDamage + amount);
+                return false;
+            }
+
+            AccumulatedDamage = 0f;
 
             var fromPos = owner.Position;
             var behindDir = -Simulation.SafeForward(attacker);
@@ -351,7 +333,10 @@ namespace Fbt.Core
             var blinkPos = ResolveSafeBlinkPoint(sim, owner, desiredBehind, attacker.Position);
 
             int attackLvl = Simulation.BoostCombatLevel(owner, CombatLevel, out int clampDelta);
-            bool canStagger = CanStaggerCounterAttacker(sim, owner, attacker, blinkPos, attackLvl, clampDelta);
+            var strikeTravel = Simulation.SafeDirection(blinkPos, attacker.Position, owner.Facing, out _);
+            bool canStagger = Simulation.CanGrabEnemy(sim, owner, attacker, attackLvl, clampDelta, maintainingLeash: true)
+                && !Simulation.HasBlockingDefense(attacker, owner, attackLvl, strikeTravel,
+                    isProjectile: false, isUnitTargeted: false, attackLevelClampDelta: clampDelta);
 
             // Halt any interruptible non-combo dash, cast, or momentum immediately so high-speed dashers (e.g. Zenitsu)
             // cannot zip past the counter, while respecting combos, stun-immune skills, Reaction Charm, and equal/higher defenses.
@@ -531,6 +516,7 @@ namespace Fbt.Core
                 RemoveOwnDefense(caster);
             Stage = MetalBatUnbrokenStage.None;
             Timer = 0f;
+            AccumulatedDamage = 0f;
             TargetId = -1;
         }
 
@@ -572,12 +558,13 @@ namespace Fbt.Core
         }
 
         internal override bool HasSnapshotState =>
-            Stage != MetalBatUnbrokenStage.None || Timer > 0f || TargetId != -1;
+            Stage != MetalBatUnbrokenStage.None || Timer > 0f || AccumulatedDamage > 0f || TargetId != -1;
 
         internal override void WriteState(BinaryWriter w)
         {
             w.Write((byte)Stage);
             w.Write(Timer);
+            w.Write(AccumulatedDamage);
             w.Write(TargetId);
             w.Write(StrikeDir.X);
             w.Write(StrikeDir.Y);
@@ -587,15 +574,18 @@ namespace Fbt.Core
         {
             byte stage = r.ReadByte();
             float timer = r.ReadSingle();
+            float accumDmg = r.ReadSingle();
             int targetId = r.ReadInt32();
             var dir = new Vector2(r.ReadSingle(), r.ReadSingle());
             if (stage > (byte)MetalBatUnbrokenStage.Windup
                 || !(timer >= 0f && timer <= 10f)
+                || !(accumDmg >= 0f && accumDmg <= 10000f)
                 || targetId < -1 || (targetId >= 0 && sim.GetUnit(targetId) == null)
                 || !Simulation.IsFinite(dir))
                 throw new InvalidDataException("Bad MetalBatTUnbroken snapshot state.");
             Stage = (MetalBatUnbrokenStage)stage;
             Timer = timer;
+            AccumulatedDamage = accumDmg;
             TargetId = targetId;
             StrikeDir = dir.LengthSquared() > 1e-6f ? Vector2.Normalize(dir) : Vector2.UnitX;
             procTick = -1;
@@ -606,6 +596,7 @@ namespace Fbt.Core
         {
             Stage = MetalBatUnbrokenStage.None;
             Timer = 0f;
+            AccumulatedDamage = 0f;
             TargetId = -1;
             StrikeDir = Vector2.UnitX;
             procTick = -1;

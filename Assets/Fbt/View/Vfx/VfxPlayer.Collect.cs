@@ -84,6 +84,28 @@ namespace Fbt.View
             return batch.FrustumPlanes;
         }
 
+        static bool TryTestSourceBoundsFrustum(Num.Vector3 boundsMin, Num.Vector3 boundsMax, Plane[] planes)
+        {
+            var minU = ToUnity(boundsMin);
+            var maxU = ToUnity(boundsMax);
+            if (!float.IsFinite(minU.x) || !float.IsFinite(minU.y) || !float.IsFinite(minU.z)
+                || !float.IsFinite(maxU.x) || !float.IsFinite(maxU.y) || !float.IsFinite(maxU.z))
+                return true;
+            var ext = maxU - minU;
+            var bounds = new Bounds((minU + maxU) * 0.5f, new Vector3(Mathf.Abs(ext.x), Mathf.Abs(ext.y), Mathf.Abs(ext.z)));
+            return GeometryUtility.TestPlanesAABB(planes, bounds);
+        }
+
+        static bool TryTestEffectFrustum(Effect effect, Plane[] planes)
+        {
+            if (planes == null) return true;
+            if (effect.Mdx != null)
+                return !effect.Mdx.HasBounds || TryTestSourceBoundsFrustum(effect.Mdx.BoundsMin, effect.Mdx.BoundsMax, planes);
+            var def = effect.System.Definition;
+            if (def.IsScreenSpaceEffect || def.InfiniteBounds || !effect.HasBounds) return true;
+            return TryTestSourceBoundsFrustum(effect.BoundsMin, effect.BoundsMax, planes);
+        }
+
         public static bool CameraWantsSceneColor(Camera camera)
         {
             if (!WantsSceneColor || instance == null || camera == null) return false;
@@ -103,18 +125,7 @@ namespace Fbt.View
                     if (effect.Destroyed || effect.Hidden || effect.Mdx != null || effect.System.Disabled) continue;
                     var def = effect.System.Definition;
                     if (!def.TreeWantsSceneColor) continue;
-                    if (!def.IsScreenSpaceEffect && !def.InfiniteBounds && effect.HasBounds)
-                    {
-                        var minU = ToUnity(effect.BoundsMin);
-                        var maxU = ToUnity(effect.BoundsMax);
-                        if (float.IsFinite(minU.x) && float.IsFinite(minU.y) && float.IsFinite(minU.z)
-                            && float.IsFinite(maxU.x) && float.IsFinite(maxU.y) && float.IsFinite(maxU.z))
-                        {
-                            var ext = maxU - minU;
-                            var bounds = new Bounds((minU + maxU) * 0.5f, new Vector3(Mathf.Abs(ext.x), Mathf.Abs(ext.y), Mathf.Abs(ext.z)));
-                            if (!GeometryUtility.TestPlanesAABB(planes, bounds)) continue;
-                        }
-                    }
+                    if (!TryTestEffectFrustum(effect, planes)) continue;
                     float alpha = DrawAlpha(effect, in view, out bool within);
                     if (!within || alpha <= 0f) continue;
                     if (HasDrawingRefractingCard(effect.System)) { wants = true; break; }
@@ -218,32 +229,14 @@ namespace Fbt.View
                 if (effect.Destroyed || effect.Hidden) continue;
                 if (effect.Mdx != null)
                 {
-                    bool hasBounds = effect.Mdx.HasBounds;
-                    if (hasBounds)
-                    {
-                        var minU = ToUnity(effect.Mdx.BoundsMin);
-                        var maxU = ToUnity(effect.Mdx.BoundsMax);
-                        var bounds = new Bounds((minU + maxU) * 0.5f, Vector3.Max(maxU - minU, Vector3.zero));
-                        if (!GeometryUtility.TestPlanesAABB(planes, bounds)) continue;
-                    }
-                    var mdxPos = hasBounds ? (effect.Mdx.BoundsMin + effect.Mdx.BoundsMax) * 0.5f : effect.LastPosition;
+                    if (!TryTestEffectFrustum(effect, planes)) continue;
+                    var mdxPos = effect.Mdx.HasBounds ? (effect.Mdx.BoundsMin + effect.Mdx.BoundsMax) * 0.5f : effect.LastPosition;
                     order.Add((Num.Vector3.Distance(mdxPos, view.Location), effect));
                     continue;
                 }
                 if (spritecardShader == null || effect.System.Disabled) continue;
                 var def = effect.System.Definition;
-                if (!def.IsScreenSpaceEffect && !def.InfiniteBounds && effect.HasBounds)
-                {
-                    var minU = ToUnity(effect.BoundsMin);
-                    var maxU = ToUnity(effect.BoundsMax);
-                    var ext = maxU - minU;
-                    if (float.IsFinite(minU.x) && float.IsFinite(minU.y) && float.IsFinite(minU.z)
-                        && float.IsFinite(maxU.x) && float.IsFinite(maxU.y) && float.IsFinite(maxU.z))
-                    {
-                        var bounds = new Bounds((minU + maxU) * 0.5f, new Vector3(Mathf.Abs(ext.x), Mathf.Abs(ext.y), Mathf.Abs(ext.z)));
-                        if (!GeometryUtility.TestPlanesAABB(planes, bounds)) continue;
-                    }
-                }
+                if (!TryTestEffectFrustum(effect, planes)) continue;
                 var center = (effect.BoundsMin + effect.BoundsMax) * 0.5f;
                 var sortPosition = def.SortOverridePositionControlPoint >= 0
                     ? effect.System.ControlPoint(def.SortOverridePositionControlPoint).Position : center;

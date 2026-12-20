@@ -33,16 +33,8 @@ namespace Fbt.Core
             return null;
         }
 
-        internal override void OnDispelled(Simulation sim, Unit target)
-        {
-            if (sim != null && target != null && target.IsAlive)
-            {
-                var settled = sim.Nav != null && sim.Nav.IsLoaded
-                    ? sim.FindClearSpace(target, sim.SettleOnNav(target.Position))
-                    : sim.FindClearSpace(target, target.Position);
-                target.Position = settled;
-            }
-        }
+        internal override void OnDispelled(Simulation sim, Unit target) =>
+            BrunoD.SettleDispelledTarget(sim, target);
     }
 
     /// <summary>
@@ -819,26 +811,9 @@ namespace Fbt.Core
                     victim.modifiers.RemoveAt(i);
         }
 
-        static bool CanPullTarget(Simulation sim, Unit source, Unit target, int hookLevel)
-        {
-            if (target == null || !target.IsAlive || target.Kind == UnitKind.Ward) return false;
-            if (target.IsComboProtected || target.IsComboAnchored || target.IsAnchored || target.IsProtected) return false;
-            if (target.Casting != null && target.Casting.IsCombo) return false;
-            if (Simulation.IgnoresActiveStun(target) || ReactionCharmModifier.IsStunGuarded(target)) return false;
-            if (sim.IsKnockbackBlocked(target, source)) return false;
-            if (target.Dash is DashState d)
-            {
-                if (d.AbilityIndex >= 0 && d.AbilityIndex < target.abilities.Count)
-                {
-                    var dashAb = target.abilities[d.AbilityIndex];
-                    if (dashAb.IsCombo || dashAb.IgnoresStunDuringDash(target, d) || dashAb.DeflectsClashingAttacks(target, d))
-                        return false;
-                }
-                if (d.Params.Level > hookLevel)
-                    return false;
-            }
-            return true;
-        }
+        static bool CanPullTarget(Simulation sim, Unit source, Unit target, int hookLevel) =>
+            target != null && target.Kind != UnitKind.Ward
+            && Simulation.CanGrabEnemy(sim, source, target, hookLevel);
 
         static Vector2 ComputeStandLaunchSpot(Simulation sim, Unit caster, BrunoStandController ctrl, Vector2 dir)
         {
@@ -916,12 +891,6 @@ namespace Fbt.Core
             VictimId = -1;
             PhaseElapsed = 0f;
             ClearPortalState();
-        }
-
-        void EmitCue(Simulation sim, Unit caster, int cue, Vector2 pos)
-        {
-            int idx = caster.abilities.IndexOf(this);
-            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: pos, secondaryId: cue);
         }
 
         internal override void CancelActive(Simulation sim, Unit caster)

@@ -628,6 +628,7 @@ namespace Fbt.View
             mapPropViews.Dispose();
             FogOfWarView.Dispose();
             BaseZoneView.Dispose();
+            DuelZoneView.Dispose();
             RinBoundedFieldView.Dispose();
             LenSnowArenaView.Dispose();
             DisposeIkkiAfterimages();
@@ -639,8 +640,14 @@ namespace Fbt.View
             DisposeSharedMetalBatAssets();
             DisposeSharedLiShuwenGlassesAssets(); DisposeSharedLiShuwenGComboAssets();
             DisposeSharedLeiHengVfxAssets(); DisposeShiroWorldVisuals(); DisposeSharedHeiAssets(); DisposeSharedBrunoAssets();
-            DestroyBillyTrailRenderers(); DisposeBillyBulletTrailAssets(); DisposeBillyComboAssets(); DisposeBillyFpRangeRing();
+            DestroyBillyTrailRenderers(); DisposeBillyBulletTrailAssets(); DisposeBillyComboAssets(); DisposeBilly3pKnifeSharedAssets(); DisposeBillyFpRangeRing();
             DisposeSelectionRing(); DisposeBisectionAssets(); DisposeSharedTeterivBeerAssets(); DisposeSharedGroundDecalAssets(); DisposeSquashKatakana();
+            RohanSharedVfxAssets.DisposeSharedAssets();
+            RohanStoryVfx.DisposeSharedAssets();
+            RohanPageVfx.DisposeSharedAssets();
+            RohanInkStrokes.DisposeSharedAssets();
+            RohanHudTearVfx.DisposeSharedAssets();
+            ViewRuntimeUtils.DisposeSharedAssets();
             ResetPrecacheState();
         }
 
@@ -765,7 +772,6 @@ namespace Fbt.View
                 var unit = world.Units[i];
                 bool ownHeroUnit = unit.Id == client.OwnUnitId;
                 bool localOwned = IsLocalOwned(world, unit, client.OwnUnitId);
-                const bool rollbackEvents = false;
                 var drawnWorld = world;
 
                 var loadout = unit.Loadout;
@@ -926,13 +932,12 @@ namespace Fbt.View
                 e.UntargetableForHud = hidden || !unit.IsAlive || unit.IsComboProtected || hideCamoChrome || unit.Kind == UnitKind.Summon || downedMaster;
 
                 if (!worldPaused) RestoreAnimationChannelScale(e);
-                ShowCastEvents(e, drawnWorld, unit, rollbackEvents, localOwned, hidden);
+                ShowCastEvents(e, drawnWorld, unit, localOwned, hidden);
                 if (unit.LastAttackTick < e.SeenAttackTick) e.SeenAttackTick = unit.LastAttackTick;
                 if (unit.LastAttackTick > e.SeenAttackTick)
                 {
-                    bool shifted = rollbackEvents && e.SeenAttackTick >= 0 && unit.LastAttackTick - e.SeenAttackTick < 6;
                     e.SeenAttackTick = unit.LastAttackTick;
-                    if (!shifted && !hidden && unit.IsAlive && unit.Casting == null && unit.Dash == null && e.Animation != null
+                    if (!hidden && unit.IsAlive && unit.Casting == null && unit.Dash == null && e.Animation != null
                         && !(e.LoadoutView?.SuppressBasicAttackClip(unit, unitSpeed) ?? false))
                     {
                         e.AttackAnimToggle = !e.AttackAnimToggle;
@@ -982,20 +987,20 @@ namespace Fbt.View
                         heroActing = IkkiFF.Of(unit)?.Stage == BoostDashStage.Hold;
                         break;
                     case Loadouts.Zenitsu:
-                        heroActing = ShowAllZenitsu(e, drawnWorld, unit, rollbackEvents, hidden, ownHeroUnit, ownUnit);
+                        heroActing = ShowAllZenitsu(e, drawnWorld, unit, false, hidden, ownHeroUnit, ownUnit);
                         if (ownHeroUnit) OwnCombo = ZenitsuCombo.Of(unit);
                         break;
                     case Loadouts.Vespa:
-                        heroActing = ShowVespa(e, i, drawnWorld, unit, rollbackEvents, localOwned, hidden, ownUnit, unitSpeed);
+                        heroActing = ShowVespa(e, i, drawnWorld, unit, false, localOwned, hidden, ownUnit, unitSpeed);
                         break;
                     case Loadouts.LiShuwen:
-                        heroActing = ShowLiShuwen(e, i, drawnWorld, unit, rollbackEvents, hidden, ownHeroUnit, ownUnit, interpT, unitSpeed);
+                        heroActing = ShowLiShuwen(e, i, drawnWorld, unit, false, hidden, ownHeroUnit, ownUnit, interpT, unitSpeed);
                         break;
                     case Loadouts.LeiHeng:
-                        heroActing = ShowLeiHeng(e, i, drawnWorld, unit, rollbackEvents, localOwned, hidden, ownUnit);
+                        heroActing = ShowLeiHeng(e, i, drawnWorld, unit, false, localOwned, hidden, ownUnit);
                         break;
                     case Loadouts.MetalBat:
-                        heroActing = ShowMetalBat(e, i, drawnWorld, unit, rollbackEvents, localOwned, hidden, ownUnit);
+                        heroActing = ShowMetalBat(e, i, drawnWorld, unit, false, localOwned, hidden, ownUnit);
                         break;
                     case Loadouts.Hei:
                         if ((disguise || e.MeshHidden) && e.LoadoutView is HeiLoadoutView heiHiddenView)
@@ -1009,7 +1014,7 @@ namespace Fbt.View
                         heroActing = ShowBilly(e, i, drawnWorld, unit, hidden, ownHeroUnit, ownUnit, lenStealthEnemy);
                         break;
                     case Loadouts.Ricardo:
-                        heroActing = ShowRicardo(e, i, drawnWorld, unit, rollbackEvents, hidden, ownHeroUnit, ownUnit, lenStealthEnemy);
+                        heroActing = ShowRicardo(e, i, drawnWorld, unit, false, hidden, ownHeroUnit, ownUnit, lenStealthEnemy);
                         break;
                     case Loadouts.Bruno:
                         heroActing = ShowBruno(e, drawnWorld, unit, hidden, ownHeroUnit, ownUnit);
@@ -1142,7 +1147,7 @@ namespace Fbt.View
                 bool visualHidden = hidden || e.MeshHidden;
                 if (loadout == Loadouts.Ikki)
                 {
-                    ShowPassive(e, unit, rollbackEvents, visualHidden, hideRing: lenStealthEnemy);
+                    ShowPassive(e, unit, false, visualHidden, hideRing: lenStealthEnemy);
                     ShowIkkiCombatBoost(e, i, unit, visualHidden);
                     ShowIkkiSwordRibbon(e, drawnWorld, unit, visualHidden);
                 }

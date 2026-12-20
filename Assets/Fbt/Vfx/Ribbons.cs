@@ -59,14 +59,6 @@ namespace Fbt.Vfx
             arr = new T[cap];
         }
 
-        static void GrowArrayPreserve<T>(ref T[] arr, int needed)
-        {
-            if (arr != null && arr.Length >= needed) return;
-            int cap = arr == null || arr.Length == 0 ? 64 : arr.Length * 2;
-            while (cap < needed) cap *= 2;
-            Array.Resize(ref arr, cap);
-        }
-
         static void GrowList<T>(List<T> list, int needed)
         {
             if (list.Capacity >= needed) return;
@@ -407,7 +399,7 @@ namespace Fbt.Vfx
                 if (srcItems == null || srcStart < 0 || srcStart + srcCount > srcItems.Length) return false;
                 float ratio = aScale.Radius / bScale.Radius;
                 bool scaleColor = aScale.Color != bScale.Color;
-                GrowArrayPreserve(ref dstItems, dstCount + srcCount);
+                PMath.GrowArrayPreserve(ref dstItems, dstCount + srcCount);
                 int dstBase = dstCount;
                 if (scaleColor)
                 {
@@ -480,7 +472,7 @@ namespace Fbt.Vfx
             bool lengthV = !Layers[0].HasSheet(ctx);
             int maxQuads = Math.Min(MaxQuads, segmentCount * subdivisions);
             int vertPerQuad = samplesOnly ? 2 : 4;
-            GrowArrayPreserve(ref items, outCount + maxQuads * vertPerQuad);
+            PMath.GrowArrayPreserve(ref items, outCount + maxQuads * vertPerQuad);
             int quads = 0;
             float arc = scrollRate * s.Age + st.VOffsetAccumulator;
             float stripX = 0f, stripY = 0f, stripZ = 0f;

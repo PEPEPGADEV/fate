@@ -1014,14 +1014,7 @@ namespace Fbt.Core
         static void TransferDuelist(Simulation sim, Unit unit, Vector2 destination, Vector2 facing)
         {
             if (unit == null || !unit.IsAlive) return;
-            if (unit.Casting != null && !unit.Casting.IsCombo)
-                sim.CancelCast(unit, startCooldown: true);
-            if (unit.Dash != null)
-                sim.EndDash(unit, DashEnd.Interrupted);
-            unit.Knockback = null;
-            unit.MoveTarget = null;
-            unit.ClearPendingCast();
-            unit.ClearBufferedOrders();
+            InterruptForStorm(sim, unit);
             MasterCore.SnapUnit(sim, unit, destination);
             Simulation.Face(unit, facing, instant: true);
         }

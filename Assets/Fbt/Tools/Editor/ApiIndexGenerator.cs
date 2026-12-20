@@ -19,14 +19,19 @@ namespace Fbt.Tools
             public string Display;
             public bool IncludeInternal;
             public bool IncludeExtensionHooks;
+            public bool ExcludeHeroPrefixedInternals;
         }
 
         static readonly TypeSpec[] Specs =
         {
             new TypeSpec { Assembly = "Fbt.Core", Lookup = "Simulation", Display = "Simulation", IncludeInternal = true },
-            new TypeSpec { Assembly = "Fbt.Core", Lookup = "Unit", Display = "Unit" },
+            new TypeSpec { Assembly = "Fbt.Core", Lookup = "Unit", Display = "Unit", IncludeInternal = true },
             new TypeSpec { Assembly = "Fbt.Core", Lookup = "Ability", Display = "Ability", IncludeExtensionHooks = true },
+            new TypeSpec { Assembly = "Fbt.Core", Lookup = "StandControllerAbility", Display = "StandControllerAbility", IncludeExtensionHooks = true },
+            new TypeSpec { Assembly = "Fbt.Core", Lookup = "ChargePool", Display = "ChargePool", IncludeInternal = true },
             new TypeSpec { Assembly = "Fbt.Core", Lookup = "Modifier", Display = "Modifier", IncludeExtensionHooks = true },
+            new TypeSpec { Assembly = "Fbt.Core", Lookup = "TremorModifier", Display = "TremorModifier" },
+            new TypeSpec { Assembly = "Fbt.Core", Lookup = "MangModifier", Display = "MangModifier" },
             new TypeSpec { Assembly = "Fbt.Core", Lookup = "DashParams", Display = "DashParams" },
             new TypeSpec { Assembly = "Fbt.Core", Lookup = "DashState", Display = "DashState" },
             new TypeSpec { Assembly = "Fbt.Core", Lookup = "DashTerrainMode", Display = "DashTerrainMode" },
@@ -46,10 +51,19 @@ namespace Fbt.Tools
             new TypeSpec { Assembly = "Fbt.Core", Lookup = "ClientOrderQueue", Display = "ClientOrderQueue" },
             new TypeSpec { Assembly = "Fbt.Net", Lookup = "GameNet", Display = "GameNet" },
             new TypeSpec { Assembly = "Fbt.View", Lookup = "WorldScale", Display = "WorldScale" },
+            new TypeSpec { Assembly = "Fbt.View", Lookup = "ViewRuntimeUtils", Display = "ViewRuntimeUtils", IncludeInternal = true },
+            new TypeSpec { Assembly = "Fbt.View", Lookup = "HudAssets", Display = "HudAssets", IncludeInternal = true },
+            new TypeSpec { Assembly = "Fbt.View", Lookup = "HudFormat", Display = "HudFormat", IncludeInternal = true },
+            new TypeSpec { Assembly = "Fbt.View", Lookup = "IHudModal", Display = "IHudModal", IncludeInternal = true },
+            new TypeSpec { Assembly = "Fbt.View", Lookup = "RasterEmblemCompositor", Display = "RasterEmblemCompositor", IncludeInternal = true },
+            new TypeSpec { Assembly = "Fbt.View", Lookup = "MeshClusterUtils", Display = "MeshClusterUtils", IncludeInternal = true },
+            new TypeSpec { Assembly = "Fbt.View", Lookup = "DescriptionBlocks", Display = "DescriptionBlocks", IncludeInternal = true },
+            new TypeSpec { Assembly = "Fbt.View", Lookup = "BaseZoneView", Display = "BaseZoneView", IncludeInternal = true },
             new TypeSpec { Assembly = "Fbt.View", Lookup = "VfxPlayer", Display = "VfxPlayer" },
             new TypeSpec { Assembly = "Fbt.View", Lookup = "VfxPlayer+Effect", Display = "VfxPlayer.Effect" },
+            new TypeSpec { Assembly = "Fbt.View", Lookup = "VfxLibrary", Display = "VfxLibrary", IncludeInternal = true },
             new TypeSpec { Assembly = "Fbt.View", Lookup = "FollowCamera", Display = "FollowCamera" },
-            new TypeSpec { Assembly = "Fbt.View", Lookup = "UnitViews", Display = "UnitViews" },
+            new TypeSpec { Assembly = "Fbt.View", Lookup = "UnitViews", Display = "UnitViews", IncludeInternal = true, ExcludeHeroPrefixedInternals = true },
             new TypeSpec { Assembly = "Fbt.View", Lookup = "PredictedEventFilter", Display = "PredictedEventFilter", IncludeInternal = true },
             new TypeSpec { Assembly = "Fbt.View", Lookup = "HudChrome", Display = "HudChrome", IncludeInternal = true },
             new TypeSpec { Assembly = "Fbt.View", Lookup = "HudModifiers", Display = "HudModifiers", IncludeInternal = true },
@@ -71,9 +85,13 @@ namespace Fbt.Tools
             new TypeSpec { Assembly = "Fbt.Vfx", Lookup = "ParticleSystem", Display = "ParticleSystem" },
             new TypeSpec { Assembly = "Fbt.Vfx", Lookup = "ParticleSystemDefinition", Display = "ParticleSystemDefinition" },
             new TypeSpec { Assembly = "Fbt.Vfx", Lookup = "Functions", Display = "Functions" },
+            new TypeSpec { Assembly = "Fbt.Vfx", Lookup = "PMath", Display = "PMath", IncludeInternal = true },
             new TypeSpec { Assembly = "Fbt.Vfx", Lookup = "MdxDefinition", Display = "MdxDefinition" },
             new TypeSpec { Assembly = "Fbt.Vfx", Lookup = "MdxInstance", Display = "MdxInstance" },
             new TypeSpec { Assembly = "Fbt.Vfx", Lookup = "MdxPath", Display = "MdxPath" },
+            new TypeSpec { Assembly = "Fbt.Vfx", Lookup = "Wc3Common", Display = "Wc3Common", IncludeInternal = true },
+            new TypeSpec { Assembly = "Fbt.Tools", Lookup = "FuyukiDistrictUtils", Display = "FuyukiDistrictUtils", IncludeInternal = true },
+            new TypeSpec { Assembly = "Fbt.Tools", Lookup = "FuyukiMeshGen", Display = "FuyukiMeshGen", IncludeInternal = true },
         };
 
         static readonly Dictionary<Type, string> Aliases = new Dictionary<Type, string>
@@ -118,7 +136,16 @@ namespace Fbt.Tools
             sb.Append("Auto-generated via `Fbt/Docs/Regenerate API Index` (`ApiIndexGenerator.Regenerate`).\n");
             sb.Append("Verified against code by `DocsFreshnessTests.ApiIndex_IsUpToDate`.\n");
 
-            var assemblyOrder = new[] { "Fbt.Core", "Fbt.Net", "Fbt.View", "Fbt.Vfx" };
+            var assemblyOrder = new[] { "Fbt.Core", "Fbt.Net", "Fbt.View", "Fbt.Vfx", "Fbt.Tools" };
+            var heroTokens = Fbt.Core.Loadouts.PlayableHeroes
+                .Concat(Fbt.Core.Loadouts.SandboxHeroes)
+                .Concat(Fbt.Core.Loadouts.PlayableMasters)
+                .Distinct(StringComparer.Ordinal)
+                .Select(s => string.Concat(s.Split('_').Where(p => p.Length > 0).Select(p => char.ToUpperInvariant(p[0]) + p.Substring(1))))
+                .Concat(new[] { "Nanaya", "Satsujinki", "Shiro", "Shin", "Mang", "RendSpace", "SumiE", "Noir", "Dagger", "Zipper", "Stand", "Cigar", "Teteriv", "Squash", "Strashilka" })
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+
             foreach (var asmName in assemblyOrder)
             {
                 if (!assemblies.TryGetValue(asmName, out var asm))
@@ -134,7 +161,7 @@ namespace Fbt.Tools
                 foreach (var spec in specsInAsm)
                 {
                     var type = ResolveType(types, spec);
-                    var lines = CollectMembers(type, spec);
+                    var lines = CollectMembers(type, spec, heroTokens);
 
                     sb.Append("\n### ").Append(spec.Display).Append('\n');
                     sb.Append("```csharp\n");
@@ -148,6 +175,21 @@ namespace Fbt.Tools
                             sb.Append(line).Append('\n');
                     }
                     sb.Append("```\n");
+                }
+
+                if (asmName == "Fbt.Core")
+                {
+                    var roleIfaces = types
+                        .Where(t => t.IsInterface && t.DeclaringType == null && t.Namespace == "Fbt.Core")
+                        .OrderBy(t => t.Name, StringComparer.Ordinal)
+                        .ToList();
+                    if (roleIfaces.Count > 0)
+                    {
+                        sb.Append("\n### AbilityRoles (Interfaces)\n```csharp\n");
+                        foreach (var iface in roleIfaces)
+                            sb.Append(iface.IsPublic ? "public " : "internal ").Append("interface ").Append(iface.Name).Append('\n');
+                        sb.Append("```\n");
+                    }
                 }
             }
 
@@ -185,16 +227,26 @@ namespace Fbt.Tools
             return match;
         }
 
-        static List<string> CollectMembers(Type type, TypeSpec spec)
+        static List<string> CollectMembers(Type type, TypeSpec spec, string[] heroTokens)
         {
             if (type.IsEnum)
                 return new List<string> { string.Join(", ", Enum.GetNames(type)) };
 
             bool allowInternal = spec.IncludeInternal || (!type.IsPublic && !type.IsNestedPublic);
             bool allowHooks = spec.IncludeExtensionHooks;
+            bool skipHeroInternals = spec.ExcludeHeroPrefixedInternals;
             var flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly
                         | ((allowInternal || allowHooks) ? BindingFlags.NonPublic : 0);
             var items = new List<(bool IsStatic, int KindOrder, string Name, int ParamCount, string Text)>();
+
+            bool IsSkippedHeroInternal(string memberName, bool isPublic)
+            {
+                if (isPublic || !skipHeroInternals) return false;
+                for (int i = 0; i < heroTokens.Length; i++)
+                    if (memberName.IndexOf(heroTokens[i], StringComparison.Ordinal) >= 0)
+                        return true;
+                return false;
+            }
 
             static bool MethodVisible(MethodInfo m, bool includeInternal, bool includeHooks, out string accessPrefix)
             {
@@ -221,7 +273,7 @@ namespace Fbt.Tools
                 if (IsGeneratedWeaveName(field.Name)) continue;
 
                 bool visible = field.IsPublic || (allowInternal && (field.IsAssembly || field.IsFamilyOrAssembly));
-                if (!visible) continue;
+                if (!visible || IsSkippedHeroInternal(field.Name, field.IsPublic)) continue;
 
                 if (field.IsStatic)
                 {
@@ -248,6 +300,7 @@ namespace Fbt.Tools
                 if (prop.GetIndexParameters().Length > 0) continue;
                 var getter = prop.GetMethod;
                 if (getter == null || !MethodVisible(getter, allowInternal, allowHooks, out var accessPrefix)) continue;
+                if (IsSkippedHeroInternal(prop.Name, getter.IsPublic)) continue;
                 if (getter.IsDefined(typeof(CompilerGeneratedAttribute), false)) continue;
                 if (IsInheritedNoise(getter)) continue;
 
@@ -263,6 +316,7 @@ namespace Fbt.Tools
             {
                 if (method.IsSpecialName) continue;
                 if (!MethodVisible(method, allowInternal, allowHooks, out var accessPrefix)) continue;
+                if (IsSkippedHeroInternal(method.Name, method.IsPublic)) continue;
                 if (method.IsDefined(typeof(CompilerGeneratedAttribute), false)) continue;
                 if (IsGeneratedWeaveName(method.Name)) continue;
                 if (IsInheritedNoise(method)) continue;

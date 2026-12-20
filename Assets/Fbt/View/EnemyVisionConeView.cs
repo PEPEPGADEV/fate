@@ -132,12 +132,11 @@ namespace Fbt.View
             for (int i = 0; i < slots.Count; i++)
             {
                 var s = slots[i];
-                DestroyRuntime(s.Mesh);
-                DestroyRuntime(s.Go);
+                ViewRuntimeUtils.DestroySafe(s.Mesh);
+                ViewRuntimeUtils.DestroySafe(s.Go);
             }
             slots.Clear();
-            DestroyRuntime(sharedMat);
-            sharedMat = null;
+            ViewRuntimeUtils.DestroySafe(ref sharedMat);
         }
 
         static ConeSlot EnsureSlot(int index)
@@ -309,13 +308,6 @@ namespace Fbt.View
                 slot.LastAlert = alert;
                 slot.LastCharge = charge;
             }
-        }
-
-        static void DestroyRuntime(Object obj)
-        {
-            if (obj == null) return;
-            if (Application.isPlaying) Object.Destroy(obj);
-            else Object.DestroyImmediate(obj);
         }
     }
 }

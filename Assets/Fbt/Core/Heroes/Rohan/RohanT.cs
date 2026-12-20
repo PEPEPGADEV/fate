@@ -546,13 +546,8 @@ namespace Fbt.Core
             gazeEntries.Clear();
         }
 
-        void EmitCue(Simulation sim, Unit caster, int victimId, Vector2 pos, int cueKind, int hudSlot = 0xF)
-        {
-            int idx = caster.abilities.IndexOf(this);
-            if (idx < 0) return;
-            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: pos,
-                secondaryId: EncodeCue(victimId, cueKind, hudSlot));
-        }
+        void EmitCue(Simulation sim, Unit caster, int victimId, Vector2 pos, int cueKind, int hudSlot = 0xF) =>
+            base.EmitCue(sim, caster, EncodeCue(victimId, cueKind, hudSlot), position: pos);
 
         internal override bool HasSnapshotState => IsShowingArt || gazeEntries.Count > 0 || pushTimer != 0f;
 

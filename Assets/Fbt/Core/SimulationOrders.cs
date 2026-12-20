@@ -776,27 +776,18 @@ namespace Fbt.Core
             if (Rounds.InBuyPhase && !ability.UsableInBuyPhaseFor(unit)) return false;
             if (!unit.HasAbility(ability) || ability.IsPassiveFor(unit) || unit.IsSilenced) return false;
             if (IsAbilityCastBlockedByModifiers(unit, ability, target, out _)) return false;
-            var picker = ability as IEnemyHeroPickerAbility;
-            bool enemyPickerPick = picker != null && picker.UsesEnemyHeroPicker(this, unit);
-            bool canFallbackToPoint = !enemyPickerPick && target.Unit != null
+            bool canFallbackToPoint = target.Unit != null
                 && ability.AllowsOptionalUnitTarget(unit) && ability.AllowsPointTarget(unit);
-            if (!enemyPickerPick)
+            bool invalidUnitTarget = target.Unit != null && (
+                (target.Unit != unit && IsCamouflagedFrom(target.Unit, unit))
+                || (unit.IsSkillOpponent(target.Unit) && (target.Unit.IsComboProtected || target.Unit.IsProtected || IsHarmPrevented(unit, target.Unit) || !IsVisibleTo(target.Unit, unit)))
+                || !ability.CanTarget(this, unit, target));
+            if (invalidUnitTarget)
             {
-                bool invalidUnitTarget = target.Unit != null && (
-                    (target.Unit != unit && IsCamouflagedFrom(target.Unit, unit))
-                    || (unit.IsSkillOpponent(target.Unit) && (target.Unit.IsComboProtected || target.Unit.IsProtected || IsHarmPrevented(unit, target.Unit) || !IsVisibleTo(target.Unit, unit)))
-                    || !ability.CanTarget(this, unit, target));
-                if (invalidUnitTarget)
-                {
-                    if (canFallbackToPoint) target = CastTarget.At(target.Point);
-                    else return false;
-                }
-                else if (target.Unit == null && !ability.CanTarget(this, unit, target))
-                {
-                    return false;
-                }
+                if (canFallbackToPoint) target = CastTarget.At(target.Point);
+                else return false;
             }
-            else if (target.Unit == null || !picker.CanPickEnemyHero(this, unit, target.Unit) || !ability.CanTarget(this, unit, target))
+            else if (target.Unit == null && !ability.CanTarget(this, unit, target))
             {
                 return false;
             }
@@ -982,12 +973,6 @@ namespace Fbt.Core
                     CancelCast(unit, startCooldown: true);
                 }
                 CancelDashOnOrder(unit);
-            }
-            if (!Rounds.InBuyPhase && CanAct(unit) && CombatBoostModifier.Of(unit) is CombatBoostModifier boost && boost.TryBlink(this, point))
-            {
-                unit.ClearPendingItem();
-                unit.ClearPendingCast();
-                return true;
             }
             if (!Rounds.InBuyPhase && CanAct(unit) && TryAbilityAttackMoveBlink(unit, point))
             {

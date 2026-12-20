@@ -17,15 +17,15 @@ namespace Fbt.Tools
     /// </summary>
     public static class FuyukiVendingMachinesBuilder
     {
-        public const string FbxPath = "Assets/Art/Maps/Fuyuki/Models/FuyukiVendingMachine.fbx";
-        public const string TexDir = "Assets/Art/Maps/Fuyuki/Textures";
-        public const string CabinetMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_vending_cabinet.mat";
-        public const string DrinksMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_vending_drinks.mat";
-        public const string LegacyVendingFrontMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_135.mat";
-        public const string OutputMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiVendingMachines_meshes.asset";
-        public const string CityDressPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/CityDress.prefab";
-        public const string MapPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/FuyukiMap.prefab";
-        public const string ReliefPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/Relief.prefab";
+        public const string FbxPath = FuyukiPaths.ModelsDir + "/FuyukiVendingMachine.fbx";
+        public const string TexDir = FuyukiPaths.TexturesDir;
+        public const string CabinetMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_vending_cabinet.mat";
+        public const string DrinksMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_vending_drinks.mat";
+        public const string LegacyVendingFrontMatPath = FuyukiPaths.MaterialsDir + "/lit_135.mat";
+        public const string OutputMeshesPath = FuyukiPaths.MeshesDir + "/FuyukiVendingMachines_meshes.asset";
+        public const string CityDressPrefabPath = FuyukiPaths.CityDressPrefab;
+        public const string MapPrefabPath = FuyukiPaths.MapPrefab;
+        public const string ReliefPrefabPath = FuyukiPaths.ReliefPrefab;
 
         const float MachineWidth = 0.90f;
         const float PairGap = 0.08f; // Clean 8cm street gap between two adjacent machines
@@ -272,8 +272,7 @@ namespace Fbt.Tools
         {
             var pts = new List<Vector3>(8192);
             if (!File.Exists(ReliefPrefabPath)) return pts;
-            var root = PrefabUtility.LoadPrefabContents(ReliefPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(ReliefPrefabPath, root =>
             {
                 foreach (var mf in root.GetComponentsInChildren<MeshFilter>(true))
                 {
@@ -284,11 +283,7 @@ namespace Fbt.Tools
                     for (int i = 0; i < verts.Length; i++)
                         pts.Add(l2w.MultiplyPoint3x4(verts[i]));
                 }
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+            }, save: false);
             return pts;
         }
 
@@ -502,14 +497,13 @@ namespace Fbt.Tools
 
         static void WireCityDressPrefab(Mesh mesh, Material cabMat, Material drkMat)
         {
-            var root = PrefabUtility.LoadPrefabContents(CityDressPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(CityDressPrefabPath, root =>
             {
                 var t = FuyukiDistrictUtils.FindChildByName(root.transform, "vending_machines");
                 if (t == null)
                 {
                     Debug.LogError("FuyukiVendingMachinesBuilder: 'vending_machines' child not found in CityDress.prefab.");
-                    return;
+                    return false;
                 }
                 if (t.TryGetComponent<MeshFilter>(out var mf))
                     mf.sharedMesh = mesh;
@@ -519,19 +513,14 @@ namespace Fbt.Tools
                     mr.shadowCastingMode = ShadowCastingMode.On;
                     mr.receiveShadows = true;
                 }
-                PrefabUtility.SaveAsPrefabAsset(root, CityDressPrefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+                return true;
+            });
         }
 
         static void ConfigureSkyGlow(Material cabMat, Material drkMat, Mesh expectedMesh = null)
         {
             var legacyMat = AssetDatabase.LoadAssetAtPath<Material>(LegacyVendingFrontMatPath);
-            var mapRoot = PrefabUtility.LoadPrefabContents(MapPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(MapPrefabPath, mapRoot =>
             {
                 // Strip any stale nested-prefab MeshFilter/MeshRenderer overrides on vending_machines
                 // so FuyukiMap.prefab always inherits CityDress.prefab's live mesh & materials cleanly.
@@ -539,7 +528,7 @@ namespace Fbt.Tools
                 StripVendingComponentOverrides(vt, expectedMesh);
 
                 var sky = mapRoot.GetComponent<MapSky>();
-                if (sky == null) return;
+                if (sky == null) return false;
 
                 var so = new SerializedObject(sky);
                 var arr = so.FindProperty("glowEntries");
@@ -556,18 +545,15 @@ namespace Fbt.Tools
                         }
                     }
 
-                    UpsertGlowEntry(arr, cabMat, CabinetDayEmission, CabinetNightEmission);
-                    UpsertGlowEntry(arr, drkMat, DrinksDayEmission, DrinksNightEmission);
+                    FuyukiDistrictUtils.UpsertGlowEntry(arr, cabMat, CabinetDayEmission, CabinetNightEmission);
+                    FuyukiDistrictUtils.UpsertGlowEntry(arr, drkMat, DrinksDayEmission, DrinksNightEmission);
 
                     so.ApplyModifiedPropertiesWithoutUndo();
                     EditorUtility.SetDirty(sky);
-                    PrefabUtility.SaveAsPrefabAsset(mapRoot, MapPrefabPath);
+                    return true;
                 }
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(mapRoot);
-            }
+                return false;
+            });
         }
 
         static void ClearStaleSceneVendingOverride(Mesh expectedMesh)
@@ -576,32 +562,6 @@ namespace Fbt.Tools
             if (mw == null || mw.CityDress == null) return;
             var vt = FuyukiDistrictUtils.FindChildByName(mw.CityDress, "vending_machines");
             StripVendingComponentOverrides(vt, expectedMesh);
-        }
-
-        static void UpsertGlowEntry(SerializedProperty arr, Material mat, Color dayEmission, Color nightEmission)
-        {
-            int idx = -1;
-            for (int i = 0; i < arr.arraySize; i++)
-            {
-                var el = arr.GetArrayElementAtIndex(i);
-                if (el.FindPropertyRelative("Material").objectReferenceValue == mat)
-                {
-                    idx = i;
-                    break;
-                }
-            }
-            if (idx < 0)
-            {
-                idx = arr.arraySize;
-                arr.arraySize++;
-            }
-            var entry = arr.GetArrayElementAtIndex(idx);
-            entry.FindPropertyRelative("Material").objectReferenceValue = mat;
-            entry.FindPropertyRelative("UseShaderGlow").boolValue = false;
-            entry.FindPropertyRelative("DayEmission").colorValue = dayEmission;
-            entry.FindPropertyRelative("NightEmission").colorValue = nightEmission;
-            entry.FindPropertyRelative("DayGlow").floatValue = 0f;
-            entry.FindPropertyRelative("NightGlow").floatValue = 0f;
         }
     }
 }

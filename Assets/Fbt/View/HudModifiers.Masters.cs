@@ -6,22 +6,12 @@ namespace Fbt.View
 {
     public static partial class HudModifiers
     {
-        static Texture2D shiroPassiveIcon, shiroPassiveCompleteIcon, shiroFIcon, rinFIcon, lenRIcon, lenR2Icon;
-        static bool shiroPassiveTried, shiroPassiveCompleteTried, shiroFTried, rinFTried, lenRTried, lenR2Tried;
         static readonly string[] ShiroStageBadges = { "ЭТ.0", "ЭТ.1", "ЭТ.2", "ЭТ.3", "ЭТ.4", "ЭТ.5", "ЭТ.6", "ЭТ.7" };
         static readonly string[] ShiroStageTitles =
         {
             "Путь Проекции · Этап 0", "Путь Проекции · Этап 1", "Путь Проекции · Этап 2", "Путь Проекции · Этап 3",
             "Путь Проекции · Этап 4", "Путь Проекции · Этап 5", "Путь Проекции · Этап 6", "Путь Проекции · Этап 7",
         };
-
-        static Texture2D LoadShiroIcon(ref Texture2D cache, ref bool tried, string path)
-        {
-            if (cache != null) return cache;
-            if (tried && ReferenceEquals(cache, null)) return null;
-            tried = true;
-            return cache = Resources.Load<Texture2D>(path);
-        }
 
         static void CollectMasterModifiers(Simulation world, Unit unit, List<HudBuffInfo> results, bool includeTooltipText)
         {
@@ -73,8 +63,8 @@ namespace Fbt.View
                     if (evo.HasMaxSealPenalty) desc += "\nМакс. печати Широ: −1 (снимается Улучшением Мастера)";
                 }
                 var icon = evo.HasAllStages
-                    ? LoadShiroIcon(ref shiroPassiveCompleteIcon, ref shiroPassiveCompleteTried, "Hud/shiro_passive_complete")
-                    : LoadShiroIcon(ref shiroPassiveIcon, ref shiroPassiveTried, "Hud/shiro_passive");
+                    ? HudAssets.LoadTexture("Hud/shiro_passive_complete")
+                    : HudAssets.LoadTexture("Hud/shiro_passive");
                 results.Add(new HudBuffInfo
                 {
                     Key = "shiro_evo",
@@ -91,7 +81,7 @@ namespace Fbt.View
 
             if (ShiroAvalonModifier.Of(unit) is ShiroAvalonModifier avalon)
             {
-                var icon = LoadShiroIcon(ref shiroPassiveCompleteIcon, ref shiroPassiveCompleteTried, "Hud/shiro_passive_complete");
+                var icon = HudAssets.LoadTexture("Hud/shiro_passive_complete");
                 results.Add(new HudBuffInfo
                 {
                     Key = "shiro_avalon",
@@ -112,7 +102,7 @@ namespace Fbt.View
 
             if (ShiroSwordOrbitModifier.Of(unit) is ShiroSwordOrbitModifier orbit)
             {
-                var icon = LoadShiroIcon(ref shiroFIcon, ref shiroFTried, "Hud/shiro_f");
+                var icon = HudAssets.LoadTexture("Hud/shiro_f");
                 results.Add(new HudBuffInfo
                 {
                     Key = "shiro_orbit",
@@ -132,7 +122,7 @@ namespace Fbt.View
 
             if (RinFieldLockModifier.Of(unit) is RinFieldLockModifier rinLock)
             {
-                var icon = LoadShiroIcon(ref rinFIcon, ref rinFTried, "Hud/rin_f");
+                var icon = HudAssets.LoadTexture("Hud/rin_f");
                 int slowPct = Mathf.RoundToInt(rinLock.MoveSlowPercent);
                 var field = RinBoundedField.Of(rinLock.Caster);
                 int lvl = field != null ? field.ActiveFieldLevel : (rinLock.RevealsTrueSight ? 3 : 2);
@@ -156,7 +146,7 @@ namespace Fbt.View
 
             if (LenSleepMarkModifier.Of(unit) is LenSleepMarkModifier sleepMark)
             {
-                var icon = LoadShiroIcon(ref lenRIcon, ref lenRTried, "Hud/len_r");
+                var icon = HudAssets.LoadTexture("Hud/len_r");
                 results.Add(new HudBuffInfo
                 {
                     Key = "len_sleep_mark",
@@ -175,7 +165,7 @@ namespace Fbt.View
 
             if (LenSleepSightModifier.Of(unit) is LenSleepSightModifier sleepSight)
             {
-                var icon = LoadShiroIcon(ref lenRIcon, ref lenRTried, "Hud/len_r");
+                var icon = HudAssets.LoadTexture("Hud/len_r");
                 int pct = Mathf.RoundToInt(sleepSight.VisionReductionPercent);
                 results.Add(new HudBuffInfo
                 {
@@ -195,7 +185,7 @@ namespace Fbt.View
 
             if (LenSnowstormDebuffModifier.Of(unit) is LenSnowstormDebuffModifier stormDebuff)
             {
-                var icon = LoadShiroIcon(ref lenR2Icon, ref lenR2Tried, "Hud/len_r2");
+                var icon = HudAssets.LoadTexture("Hud/len_r2");
                 int slowPct = Mathf.RoundToInt(stormDebuff.MoveSlowPercent);
                 int visionCap = Mathf.RoundToInt(stormDebuff.VisionCap);
                 results.Add(new HudBuffInfo

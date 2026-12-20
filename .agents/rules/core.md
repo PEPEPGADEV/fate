@@ -20,9 +20,10 @@ globs: "**/Assets/Fbt/Core/**"
 - New ability: subclass `Ability`, override `Ability.Execute` (`Ability.OnDashHit` for dashes), wire in `Loadouts`,
   and load KV numbers via `HeroData` (`Assets/Data/Resources/npc` `.kv.txt`).
 - **Core extension hygiene** (see `AGENTS.md` for global anti-duplication, `SimEvent`, and decomposition rules):
-  - Search the `Fbt.Core` section of `docs/API_INDEX.md` (`Simulation`, `Unit`, `Ability`, `Modifier`, `MapNavGrid`, `SimEventKind`) before adding helpers.
-  - Put rare 1–2-hero role interfaces (`I*`) in `AbilityRoles.cs` rather than adding one-off virtual flags to `Ability.cs`.
-  - Shared `Fbt.Core` files outside registries (`Loadouts`, `TalentCatalog`, `ItemCatalog`, `ModifierTypes`) must have zero references to concrete hero classes (`Loadouts.PlayableHeroes`), and hero files must never cross-couple (`DocsFreshnessTests` enforced).
+  - Search the `Fbt.Core` section of `docs/API_INDEX.md` (`Simulation`, `Unit`, `Ability`, `StandControllerAbility`, `ChargePool`, `Modifier`, `MapNavGrid`, `SimEventKind`, `AbilityRoles.cs`) before adding helpers.
+  - Reuse shared Core primitives instead of hero-local copies: `Ability.EmitCue`, `Unit.FindAbility`/`Unit.FindModifier`/`Unit.SnapPosition`, `Simulation.CanGrabEnemy`, `Simulation.HasBlockingDefense`, `Simulation.BeginItemDamageScope`/`Simulation.BeginMasterDamageScope`/`Simulation.BeginDamageSourceScope`, `ChargePool`, `StandControllerAbility`, and `SharedStatusModifiers.cs` (`TremorModifier`/`MangModifier`).
+  - Put rare 1–2-hero role interfaces (`I*`) in `AbilityRoles.cs` rather than adding one-off virtual flags to `Ability.cs`, and delete any interface once its last implementation is removed (`DocsFreshnessTests.AbilityRolesInterfaces_AllHaveImplementations`).
+  - Shared `Fbt.Core` files outside registries (`Loadouts`, `TalentCatalog`, `ItemCatalog`, `ModifierTypes`) must have zero references to concrete hero classes (`Loadouts.PlayableHeroes` + `Loadouts.SandboxHeroes`), and hero files must never cross-couple (`DocsFreshnessTests` enforced).
 - Step order: time scales, dash/projectile tick resets, passive & item cooldowns, `Ability.StepAlways`,
   dead-unit `Ability.StepWhileDead` + `Modifier.SurvivesDeath`; live units in spawn order (StepUnit:
   modifiers, cooldowns, lock, knockback, stun, turn, dash/cast/move/attack); projectiles, watched attacks,

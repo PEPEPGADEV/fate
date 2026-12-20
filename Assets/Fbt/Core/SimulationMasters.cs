@@ -259,19 +259,10 @@ namespace Fbt.Core
                     u.MoveTarget = null;
                     u.LockRemaining = 0f;
                     ResetUnitTransientEventsAndProjectiles(u);
-                    if (u.Loadout != loadout)
+                    for (int a = 0; a < u.abilities.Count; a++)
                     {
-                        u.ClearAbilities();
-                        u.SetLoadout(loadout);
-                        Loadouts.Apply(u);
-                    }
-                    else
-                    {
-                        for (int a = 0; a < u.abilities.Count; a++)
-                        {
-                            u.abilities[a].CooldownRemaining = 0f;
-                            u.abilities[a].ResetSnapshotState();
-                        }
+                        u.abilities[a].CooldownRemaining = 0f;
+                        u.abilities[a].ResetSnapshotState();
                     }
                     SyncTimeScales();
                     return u;
@@ -348,17 +339,7 @@ namespace Fbt.Core
             if (hero == null || hero.Kind != UnitKind.Hero || id == ItemId.None) return false;
             if (id == ItemId.BlackMarketGuard) return !hero.HasBlackMarketGuard;
             if (ItemCatalog.IsRelic(id) && hero.HasItem(id)) return false;
-            ushort addCharges = ItemCatalog.InitialChargesFor(id, projected);
-            int slotLimit = allowStash ? hero.inventory.Length : ItemCatalog.MainSlotCount;
-            if (ItemCatalog.IsStackable(id))
-            {
-                ushort maxStack = ItemCatalog.MaxStackCharges(id);
-                for (int s = 0; s < slotLimit; s++)
-                    if (hero.inventory[s].Id == id && hero.inventory[s].Projected == projected
-                        && hero.inventory[s].Charges + addCharges <= maxStack)
-                        return true;
-            }
-            return hero.FindOpenSlot(includeStash: allowStash) >= 0;
+            return FindItemPlacementSlot(hero, id, ItemCatalog.InitialChargesFor(id, projected), projected, preferMain: true, allowStash, out _) >= 0;
         }
 
         internal bool GrantProjectedItem(Unit hero, ItemId id)

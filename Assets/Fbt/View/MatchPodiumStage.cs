@@ -244,25 +244,16 @@ namespace Fbt.View
         public void Dispose(Camera cam)
         {
             SetVisible(false, cam, forceRestoreTransform: true);
-            if (stageRoot != null) DestroyObj(stageRoot);
+            ViewRuntimeUtils.DestroySafe(ref stageRoot);
             for (int i = 0; i < ownedMeshes.Count; i++)
-                if (ownedMeshes[i] != null) DestroyObj(ownedMeshes[i]);
+                ViewRuntimeUtils.DestroySafe(ownedMeshes[i]);
             for (int i = 0; i < ownedMaterials.Count; i++)
-                if (ownedMaterials[i] != null) DestroyObj(ownedMaterials[i]);
-            if (emberTex != null) DestroyObj(emberTex);
+                ViewRuntimeUtils.DestroySafe(ownedMaterials[i]);
+            ViewRuntimeUtils.DestroySafe(ref emberTex);
             ownedMeshes.Clear();
             ownedMaterials.Clear();
-            stageRoot = null;
-            emberTex = null;
             emberMesh = null;
             for (int i = 0; i < slots.Length; i++) slots[i] = null;
-        }
-
-        static void DestroyObj(Object o)
-        {
-            if (o == null) return;
-            if (Application.isPlaying) Object.Destroy(o);
-            else Object.DestroyImmediate(o);
         }
 
         void EnsureStageBuilt()
@@ -582,8 +573,7 @@ namespace Fbt.View
             slot.ShownLoadout = clean;
             if (slot.HeroInstance != null)
             {
-                DestroyObj(slot.HeroInstance);
-                slot.HeroInstance = null;
+                ViewRuntimeUtils.DestroySafe(ref slot.HeroInstance);
                 slot.HeroBodygroups = null;
                 slot.HeroAnim = null;
                 slot.HeroClip = null;

@@ -63,6 +63,17 @@ namespace Fbt.Core
             }
         }
 
+        internal void StartTeamItemCooldown(Unit caster, ItemId id, float cd)
+        {
+            if (Wtf || caster == null || cd <= 0f) return;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind != UnitKind.Hero || u.Team != caster.Team || u.Id == caster.Id) continue;
+                StartItemCooldown(u, -1, id, cd);
+            }
+        }
+
         void ConsumeItemCharge(Unit hero, int slot, ItemId id, float cd)
         {
             bool breakProjectedBm = hero.inventory[slot].Projected
@@ -559,13 +570,8 @@ namespace Fbt.Core
             bool direct = p.Params.DirectOnly;
             if (p.SourceItem == ItemId.PigBrick)
                 Dispel(target, strong: false, buffs: true, debuffs: false);
-            var prevSource = activeDamageSource;
-            activeDamageSource = DamageSourceKind.Item;
-            using (BeginDamageScope(-(int)p.SourceItem - 2))
-            {
-                try { ApplyMagicalDamage(attacker, target, ItemCatalog.PigBrickDamage, isDirect: direct); }
-                finally { activeDamageSource = prevSource; }
-            }
+            using (BeginItemDamageScope(p.SourceItem))
+                ApplyMagicalDamage(attacker, target, ItemCatalog.PigBrickDamage, isDirect: direct);
             if (!target.IsAlive || !target.IsTargetable) return;
             ApplyModifier<StunModifier>(target, attacker, ItemCatalog.PigBrickStunDuration, isDirect: direct);
             ApplyKnockback(target, attacker, p.Direction, ItemCatalog.PigBrickKnockbackDistance, ItemCatalog.PigBrickKnockbackDuration, isDirect: direct);
@@ -595,28 +601,22 @@ namespace Fbt.Core
             float maxDmg = ItemCatalog.FatePigMaxDamage * charge;
             float maxStun = ItemCatalog.FatePigMaxStun * charge;
             float r2 = radius * radius;
-            var prevSource = activeDamageSource;
-            activeDamageSource = DamageSourceKind.Item;
-            using (BeginDamageScope(-(int)damageItem - 2))
+            using (BeginItemDamageScope(damageItem))
             {
-                try
+                for (int i = 0; i < units.Count; i++)
                 {
-                    for (int i = 0; i < units.Count; i++)
-                    {
-                        var u = units[i];
-                        if (!u.IsTargetable || u.IsProtected || u.IsComboProtected || IsDirectOnlyFrom(u, attacker?.Team ?? -1)) continue;
-                        var uPos = attacker != null && !p.Parried && u.Team != attacker.Team ? SeenPosition(attacker, u) : u.Position;
-                        float d2 = Vector2.DistanceSquared(uPos, p.Position);
-                        if (d2 > r2) continue;
-                        float falloff = Math.Max(0f, 1f - MathF.Sqrt(d2) / radius);
-                        if (falloff <= 0f) continue;
-                        ApplyMagicalDamage(attacker, u, maxDmg * falloff);
-                        float stun = maxStun * falloff;
-                        if (stun > 0f && u.IsAlive && u.IsTargetable)
-                            ApplyModifier<StunModifier>(u, attacker, stun);
-                    }
+                    var u = units[i];
+                    if (!u.IsTargetable || u.IsProtected || u.IsComboProtected || IsDirectOnlyFrom(u, attacker?.Team ?? -1)) continue;
+                    var uPos = attacker != null && !p.Parried && u.Team != attacker.Team ? SeenPosition(attacker, u) : u.Position;
+                    float d2 = Vector2.DistanceSquared(uPos, p.Position);
+                    if (d2 > r2) continue;
+                    float falloff = Math.Max(0f, 1f - MathF.Sqrt(d2) / radius);
+                    if (falloff <= 0f) continue;
+                    ApplyMagicalDamage(attacker, u, maxDmg * falloff);
+                    float stun = maxStun * falloff;
+                    if (stun > 0f && u.IsAlive && u.IsTargetable)
+                        ApplyModifier<StunModifier>(u, attacker, stun);
                 }
-                finally { activeDamageSource = prevSource; }
             }
 
             // MegaPigShroom carries a growing Doom Shroom on its back that detonates together with the pig.
@@ -658,29 +658,23 @@ namespace Fbt.Core
             float innerR2 = innerR * innerR;
             float outerR2 = outerR * outerR;
             var damageItem = damageSourceOverride != ItemId.None ? damageSourceOverride : ItemId.DoomShroom;
-            var prevSource = activeDamageSource;
-            activeDamageSource = DamageSourceKind.Item;
-            using (BeginDamageScope(-(int)damageItem - 2))
+            using (BeginItemDamageScope(damageItem))
             {
-                try
+                for (int i = 0; i < units.Count; i++)
                 {
-                    for (int i = 0; i < units.Count; i++)
-                    {
-                        var u = units[i];
-                        if (!u.IsAlive || !u.IsTargetable || u.IsProtected || u.IsComboProtected || u.Kind == UnitKind.Ward) continue;
-                        if (u == attacker) continue;
-                        if (attacker != null && u.Team != attacker.Team && IsDirectOnlyFrom(u, attacker.Team)) continue;
-                        float d2 = Vector2.DistanceSquared(u.Position, p.Position);
-                        if (d2 > outerR2) continue;
-                        bool inner = d2 <= innerR2;
-                        float dmg = (inner ? ItemCatalog.DoomShroomInnerDamage : ItemCatalog.DoomShroomOuterDamage) * scale;
-                        float stun = (inner ? ItemCatalog.DoomShroomInnerStun : ItemCatalog.DoomShroomOuterStun) * scale;
-                        ApplyMagicalDamage(attacker, u, dmg);
-                        if (stun > 0f && u.IsAlive && u.IsTargetable)
-                            ApplyModifier<StunModifier>(u, attacker, stun);
-                    }
+                    var u = units[i];
+                    if (!u.IsAlive || !u.IsTargetable || u.IsProtected || u.IsComboProtected || u.Kind == UnitKind.Ward) continue;
+                    if (u == attacker) continue;
+                    if (attacker != null && u.Team != attacker.Team && IsDirectOnlyFrom(u, attacker.Team)) continue;
+                    float d2 = Vector2.DistanceSquared(u.Position, p.Position);
+                    if (d2 > outerR2) continue;
+                    bool inner = d2 <= innerR2;
+                    float dmg = (inner ? ItemCatalog.DoomShroomInnerDamage : ItemCatalog.DoomShroomOuterDamage) * scale;
+                    float stun = (inner ? ItemCatalog.DoomShroomInnerStun : ItemCatalog.DoomShroomOuterStun) * scale;
+                    ApplyMagicalDamage(attacker, u, dmg);
+                    if (stun > 0f && u.IsAlive && u.IsTargetable)
+                        ApplyModifier<StunModifier>(u, attacker, stun);
                 }
-                finally { activeDamageSource = prevSource; }
             }
         }
 
@@ -1022,9 +1016,7 @@ namespace Fbt.Core
             {
                 var pos = hero.Position;
                 pos = ResolveNearestInCurrentZone(pos, pos);
-                hero.Position = FindClearSpace(hero, pos);
-                for (int h = 0; h < hero.history.Length; h++) hero.history[h] = hero.Position;
-                hero.LastTeleportTick = Tick;
+                hero.SnapPosition(FindClearSpace(hero, pos), Tick);
                 hero.Casting = null;
                 hero.Dash = null;
                 hero.Knockback = null;

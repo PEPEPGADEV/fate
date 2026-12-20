@@ -475,6 +475,50 @@ namespace Fbt.Core.Tests
             Assert.Less(enemy.Health, startHp, "Shadow Clone F must damage enemy on far side of obstacle");
         }
 
+        [Test]
+        public void F_AccumulatesSubThresholdDamage_TriggersAt150AndNegatesThresholdCrossingHit_AndRoundTripsSnapshot()
+        {
+            var sim = new Simulation();
+            var li = SpawnLiShuwen(sim, 0, 0f, 0f);
+            var attacker = sim.Spawn(1, new Vector2(300f, 0f), 10000f, 300f, Loadouts.Proto);
+            var f = LiShuwenF.Of(li);
+            Assert.AreEqual(50f, f.ProcMinDamage, 1e-4f);
+            Assert.AreEqual(150f, f.ProcAccumulatedDamage, 1e-4f);
+
+            Assert.IsTrue(sim.Apply(li, Order.Cast(4, Vector2.Zero)));
+            sim.Step();
+            Assert.AreEqual(LiShuwenFStage.Stance, f.Stage);
+            Assert.AreEqual(0f, f.AccumulatedDamage, 1e-4f);
+
+            // 40 + 40 + 40 + 29 = 149 < 150 (all single hits < 50): passes through, stance stays active and accumulates.
+            Assert.AreEqual(40f, sim.ApplyDamage(attacker, li, 40f), 1e-2f);
+            Assert.AreEqual(40f, sim.ApplyDamage(attacker, li, 40f), 1e-2f);
+            Assert.AreEqual(LiShuwenFStage.Stance, f.Stage, "80 accumulated from <50 hits must not proc before 150");
+            Assert.AreEqual(40f, sim.ApplyDamage(attacker, li, 40f), 1e-2f);
+            Assert.AreEqual(29f, sim.ApplyDamage(attacker, li, 29f), 1e-2f);
+            Assert.AreEqual(LiShuwenFStage.Stance, f.Stage);
+            Assert.AreEqual(149f, f.AccumulatedDamage, 1e-2f);
+
+            // Snapshot preserves AccumulatedDamage so client prediction knows both 50 single-hit and 150 cumulative thresholds.
+            var mirror = new Simulation(isAuthority: false);
+            var mLi = SpawnLiShuwen(mirror, 0, 0f, 0f);
+            var mAtt = mirror.Spawn(1, new Vector2(300f, 0f), 10000f, 300f, Loadouts.Proto);
+            RoundTrip(sim, mirror);
+            var mF = LiShuwenF.Of(mLi);
+            Assert.AreEqual(149f, mF.AccumulatedDamage, 1e-2f);
+            Assert.IsFalse(mF.WillInterceptDamage(mirror, mLi, mAtt, 0.5f));
+            Assert.IsTrue(mF.WillInterceptDamage(mirror, mLi, mAtt, 1f));
+            Assert.IsTrue(mF.WillInterceptDamage(mirror, mLi, mAtt, 50f));
+
+            // Next 1 damage crosses 150 -> triggers F, negates the triggering hit, and clears AccumulatedDamage.
+            float hpBeforeProc = li.Health;
+            Assert.AreEqual(0f, sim.ApplyDamage(attacker, li, 1f), 1e-4f);
+            Assert.AreEqual(hpBeforeProc, li.Health, 1e-3f);
+            Assert.AreEqual(LiShuwenFStage.Windup, f.Stage);
+            Assert.AreEqual(0f, f.AccumulatedDamage, 1e-4f);
+            Assert.AreEqual(1, f.ProcSeq);
+        }
+
         static void RoundTrip(Simulation src, Simulation dst)
         {
             using var ms = new MemoryStream();

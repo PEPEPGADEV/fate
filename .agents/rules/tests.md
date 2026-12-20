@@ -5,9 +5,11 @@ globs: "**/Assets/Fbt/Tests/**"
 # Test rules
 
 - Scope & targeted runs (policy in `AGENTS.md`): write new tests only for critical invariants (snapshot round-trips,
-  prediction/reconciliation, core combat/tick-order/status/knockback rules, `MapNavGrid`/FoW geometry, complex Core state machines).
-  Run only affected fixtures via `run_tests` (`group_names=["<Fixture>"]`) + `DocsFreshnessTests`; run full `Fbt.Core.Tests`
-  only on shared Core/netcode plumbing changes and never run full `Fbt.View.Tests` unless asked.
+  prediction/reconciliation, core combat/tick-order/status/knockback rules, `MapNavGrid`/FoW geometry, complex Core state machines),
+  reusing `SimTest` (`SimTest.Snapshot`, `SimTest.Restore`, `SimTest.RoundTrip`, `SimTest.StepSeconds`, `SimTest.AbilityIndex`) instead of copy-pasting harness helpers.
+  Run affected fixtures via `run_tests` (`group_names=["<Fixture>"]`) + `DocsFreshnessTests`; run full `Fbt.Core.Tests`
+  on shared Core/netcode plumbing changes AND before publishing a release so balance patches never silently rot older suites.
+  Never run full `Fbt.View.Tests` unless asked.
 - Two EditMode assemblies, run via Unity MCP (stop Play Mode first):
   - `Fbt.Core.Tests` (`Assets/Fbt/Tests/Core`): pure `Fbt.Core`, `Fbt.Vfx`, `.kv.txt`/`.vpcf.txt` data, and `fuyuki.nav`.
   - `Fbt.View.Tests` (`Assets/Fbt/Tests/View`): `Fbt.View`, `Fbt.Tools`, HUD, FBX/shaders, and `DocsFreshnessTests`.

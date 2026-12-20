@@ -390,16 +390,14 @@ namespace Fbt.View
             {
                 var s = slots[i];
                 if (s == null) continue;
-                DestroyRuntime(s.GroundMesh);
-                DestroyRuntime(s.GroundGo);
-                DestroyRuntime(s.WallMesh);
-                DestroyRuntime(s.WallGo);
+                ViewRuntimeUtils.DestroySafe(s.GroundMesh);
+                ViewRuntimeUtils.DestroySafe(s.GroundGo);
+                ViewRuntimeUtils.DestroySafe(s.WallMesh);
+                ViewRuntimeUtils.DestroySafe(s.WallGo);
                 slots[i] = null;
             }
-            DestroyRuntime(groundMat);
-            DestroyRuntime(barrierMat);
-            groundMat = null;
-            barrierMat = null;
+            ViewRuntimeUtils.DestroySafe(ref groundMat);
+            ViewRuntimeUtils.DestroySafe(ref barrierMat);
         }
 
         static bool EnsureMaterials()
@@ -655,7 +653,7 @@ namespace Fbt.View
                     }
 
                     float slope = Mathf.Max(tanSlope, radSlope);
-                    float flatMask = 1f - SmoothRange(GroundSlopeFadeStart, GroundSlopeFadeEnd, slope);
+                    float flatMask = 1f - ViewRuntimeUtils.SmoothRange01(GroundSlopeFadeStart, GroundSlopeFadeEnd, slope);
                     float ang = a == AngularSegments ? Mathf.PI * 2f : a * stepRad;
                     bool walkable = false;
                     if (nav != null && nav.IsLoaded)
@@ -752,19 +750,6 @@ namespace Fbt.View
             if (nav != null && nav.IsLoaded)
                 return nav.GroundHeight(worldX / WorldScale.MetersPerUnit, worldZ / WorldScale.MetersPerUnit) * WorldScale.MetersPerUnit;
             return WorldScale.GroundY(worldX, worldZ);
-        }
-
-        static float SmoothRange(float edge0, float edge1, float x)
-        {
-            float t = Mathf.Clamp01((x - edge0) / (edge1 - edge0));
-            return t * t * (3f - 2f * t);
-        }
-
-        static void DestroyRuntime(Object obj)
-        {
-            if (obj == null) return;
-            if (Application.isPlaying) Object.Destroy(obj);
-            else Object.DestroyImmediate(obj);
         }
     }
 }

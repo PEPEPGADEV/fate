@@ -31,7 +31,6 @@ namespace Fbt.Core
         internal Simulation ownerSim;
         internal bool hasHeightAbility;
         internal bool hasProjectileSpeedModifier;
-        internal bool hasProjectilePortalRedirect;
         internal bool hasSpatialBarrier;
         internal bool hasDynamicTerrain;
         internal bool hasVisionIsolation;
@@ -1179,12 +1178,18 @@ namespace Fbt.Core
                 modifierPool.Add(m);
         }
 
+        internal void SnapPosition(Vector2 position, long teleportTick = -1)
+        {
+            Position = position;
+            for (int i = 0; i < history.Length; i++) history[i] = position;
+            if (teleportTick >= 0) LastTeleportTick = teleportTick;
+        }
+
         internal void ClearAbilities()
         {
             abilities.Clear();
             hasHeightAbility = false;
             hasProjectileSpeedModifier = false;
-            hasProjectilePortalRedirect = false;
             hasSpatialBarrier = false;
             hasDynamicTerrain = false;
             hasVisionIsolation = false;
@@ -1198,7 +1203,6 @@ namespace Fbt.Core
         {
             abilities.Add(ability);
             if (ability.AffectsUnitHeight) hasHeightAbility = true;
-            if (ability is IProjectilePortalRedirectAbility) hasProjectilePortalRedirect = true;
             if (ability is ISpatialBarrierAbility) hasSpatialBarrier = true;
             if (ability is IDynamicTerrainAbility) hasDynamicTerrain = true;
             if (ability is IAttackClockCaptor) hasAttackClockCaptor = true;

@@ -207,13 +207,7 @@ namespace Fbt.View
             lhTexCache.Clear();
         }
 
-        static void DestroyRuntimeObj<T>(ref T obj) where T : Object
-        {
-            if (obj == null) return;
-            if (Application.isPlaying) Destroy(obj);
-            else DestroyImmediate(obj);
-            obj = null;
-        }
+        static void DestroyRuntimeObj<T>(ref T obj) where T : Object => ViewRuntimeUtils.DestroySafe(ref obj);
 
         static void GetLeiHengPalette(LeiHengAmmoKind ammo, out Color core, out Color mid, out Color edge, out Color dark)
         {

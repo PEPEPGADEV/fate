@@ -53,6 +53,7 @@ namespace Fbt.Core
         public const int CueLandFinish = 7;
         public const int CueCancelDrop = 8;
         public const int CueVault = 9;
+        public const int CueFinalStrike = 10;
 
         public int CombatLevel { get; set; } = 2;
         public float CancelCooldown { get; private set; } = 6.0f;
@@ -70,21 +71,26 @@ namespace Fbt.Core
         public float MaxWallKickHeight { get; private set; } = 420f;
         public float PlanDuration { get; private set; } = 4.0f;
         public int MaxWallBounces { get; private set; } = 4;
-        public float BounceRange { get; private set; } = 1650f;
+        public float BounceRange { get; private set; } = 1550f;
+        public float FinalDiveRange { get; private set; } = 1050f;
         public float WallKickPauseDuration { get; private set; } = 0.08f;
-        public float BaseDashSpeed { get; private set; } = 2200f;
+        public float BaseDashSpeed { get; private set; } = 2050f;
+        public float FinalDiveSpeed { get; private set; } = 1350f;
         public float SpeedBonusPerBouncePct { get; private set; } = 15f;
         public float DashHitRadius { get; private set; } = 135f;
         public float DashHitForwardRadius { get; private set; } = 40f;
-        public float PassThroughAfterHit { get; private set; } = 260f;
-        public float HomingCorridorRadius { get; private set; } = 280f;
+        public float FinalHitRadius { get; private set; } = 175f;
+        public float FinalForwardRadius { get; private set; } = 110f;
+        public float PassThroughAfterHit { get; private set; } = 210f;
+        public float HomingCorridorRadius { get; private set; } = 340f;
         public float CollisionRadius { get; private set; } = 95f;
-        public float BaseDamageMult { get; private set; } = 1.25f;
-        public float DamageBonusPerBounceMult { get; private set; } = 0.35f;
-        public float RepeatHitDamageScale { get; private set; } = 0.65f;
+        public float BaseDamageMult { get; private set; } = 1.50f;
+        public float FinalDamageMult { get; private set; } = 2.45f;
+        public float DamageBonusPerBounceMult { get; private set; } = 0.50f;
+        public float RepeatHitDamageScale { get; private set; } = 0.70f;
         public float PassStunDuration { get; private set; } = 0.55f;
-        public float FinalStunDuration { get; private set; } = 1.00f;
-        public float PostLandLock { get; private set; } = 0.12f;
+        public float FinalStunDuration { get; private set; } = 1.15f;
+        public float PostLandLock { get; private set; } = 0.20f;
 
         public NanayaFPhase Phase { get; internal set; }
         public float Timer { get; internal set; }
@@ -167,21 +173,26 @@ namespace Fbt.Core
                 MaxWallKickHeight = maxKick,
                 PlanDuration = Math.Clamp(Kv1.Float(values, "plan_duration", 4.0f), 0.5f, 12.0f),
                 MaxWallBounces = Math.Clamp((int)MathF.Round(Kv1.Float(values, "max_wall_bounces", 4f)), 1, MaxTotalNodes - 2),
-                BounceRange = Math.Max(200f, Kv1.Float(values, "bounce_range", 1650f)),
+                BounceRange = Math.Max(200f, Kv1.Float(values, "bounce_range", 1550f)),
+                FinalDiveRange = Math.Max(200f, Kv1.Float(values, "final_dive_range", 1050f)),
                 WallKickPauseDuration = Math.Clamp(Kv1.Float(values, "wall_kick_pause", 0.08f), 0.02f, 0.40f),
-                BaseDashSpeed = Math.Max(600f, Kv1.Float(values, "base_dash_speed", 2200f)),
+                BaseDashSpeed = Math.Max(600f, Kv1.Float(values, "base_dash_speed", 2050f)),
+                FinalDiveSpeed = Math.Max(500f, Kv1.Float(values, "final_dive_speed", 1350f)),
                 SpeedBonusPerBouncePct = Math.Clamp(Kv1.Float(values, "speed_bonus_per_bounce_pct", 15f), 0f, 60f),
                 DashHitRadius = Math.Max(40f, Kv1.Float(values, "dash_hit_radius", 135f)),
                 DashHitForwardRadius = Math.Clamp(Kv1.Float(values, "dash_hit_forward_radius", 40f), 15f, 160f),
-                PassThroughAfterHit = Math.Clamp(Kv1.Float(values, "pass_through_after_hit", 260f), 80f, 600f),
-                HomingCorridorRadius = Math.Clamp(Kv1.Float(values, "homing_corridor_radius", 280f), 0f, 600f),
+                FinalHitRadius = Math.Max(60f, Kv1.Float(values, "final_hit_radius", 175f)),
+                FinalForwardRadius = Math.Clamp(Kv1.Float(values, "final_forward_radius", 110f), 25f, 200f),
+                PassThroughAfterHit = Math.Clamp(Kv1.Float(values, "pass_through_after_hit", 210f), 80f, 600f),
+                HomingCorridorRadius = Math.Clamp(Kv1.Float(values, "homing_corridor_radius", 340f), 0f, 600f),
                 CollisionRadius = Math.Max(40f, Kv1.Float(values, "collision_radius", 95f)),
-                BaseDamageMult = Math.Max(0f, Kv1.Float(values, "base_damage_mult", 1.25f)),
-                DamageBonusPerBounceMult = Math.Max(0f, Kv1.Float(values, "damage_bonus_per_bounce_mult", 0.35f)),
-                RepeatHitDamageScale = Math.Clamp(Kv1.Float(values, "repeat_hit_damage_scale", 0.65f), 0.1f, 1f),
+                BaseDamageMult = Math.Max(0f, Kv1.Float(values, "base_damage_mult", 1.50f)),
+                FinalDamageMult = Math.Max(0f, Kv1.Float(values, "final_damage_mult", 2.45f)),
+                DamageBonusPerBounceMult = Math.Max(0f, Kv1.Float(values, "damage_bonus_per_bounce_mult", 0.50f)),
+                RepeatHitDamageScale = Math.Clamp(Kv1.Float(values, "repeat_hit_damage_scale", 0.70f), 0.1f, 1f),
                 PassStunDuration = Math.Max(0f, Kv1.Float(values, "pass_stun_duration", 0.55f)),
-                FinalStunDuration = Math.Max(0f, Kv1.Float(values, "final_stun_duration", 1.00f)),
-                PostLandLock = Math.Max(0f, Kv1.Float(values, "post_land_lock", 0.12f)),
+                FinalStunDuration = Math.Max(0f, Kv1.Float(values, "final_stun_duration", 1.15f)),
+                PostLandLock = Math.Max(0f, Kv1.Float(values, "post_land_lock", 0.20f)),
             };
         }
 
@@ -189,10 +200,17 @@ namespace Fbt.Core
             BaseDashSpeed * (1f + Math.Max(0, bouncesCompleted) * SpeedBonusPerBouncePct * 0.01f)
             * TohnoShikiD.NanayaDashSpeedMultiplier(caster);
 
+        public float EffectiveFinalDiveSpeed(Unit caster, int bouncesCompleted) =>
+            FinalDiveSpeed * (1f + Math.Max(0, bouncesCompleted) * (SpeedBonusPerBouncePct * 0.80f) * 0.01f)
+            * TohnoShikiD.NanayaDashSpeedMultiplier(caster);
+
         public float RawSegmentDamage(Unit caster, int bouncesCompleted) =>
             (caster?.Agility ?? 0f) * (BaseDamageMult + Math.Max(0, bouncesCompleted) * DamageBonusPerBounceMult);
 
-        public float RawMaxBounceDamage(Unit caster) => RawSegmentDamage(caster, MaxWallBounces);
+        public float RawFinalDiveDamage(Unit caster, int bouncesCompleted) =>
+            (caster?.Agility ?? 0f) * (FinalDamageMult + Math.Max(0, bouncesCompleted) * DamageBonusPerBounceMult);
+
+        public float RawMaxBounceDamage(Unit caster) => RawFinalDiveDamage(caster, MaxWallBounces);
 
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
@@ -238,9 +256,11 @@ namespace Fbt.Core
             if (order.Kind == OrderKind.Cast && (uint)order.AbilityIndex < (uint)caster.abilities.Count)
             {
                 var slot = caster.abilities[order.AbilityIndex];
+                var nr = NanayaR.Of(caster);
                 if (slot == CastFrom || slot == this
                     || (RouteQ != null && slot == RouteQ.CastFrom)
-                    || (RouteW != null && slot == RouteW.CastFrom))
+                    || (RouteW != null && slot == RouteW.CastFrom)
+                    || (nr != null && (slot == nr || slot == nr.CastFrom)))
                 {
                     return false;
                 }
@@ -733,9 +753,8 @@ namespace Fbt.Core
                     if (homingTarget != null)
                     {
                         HomingTargetId = homingTarget.Id;
-                        var dirToTarget = Simulation.SafeDirection(caster.Position, homingTarget.Position, caster.Facing, out _);
-                        var guidedLand = ResolvePostHitLanding(sim, homingTarget.Position, dirToTarget);
-                        toNode.Pos = guidedLand;
+                        // Steer straight at the victim's body (not 210u past them) so Nanaya never skims past their side.
+                        toNode.Pos = homingTarget.Position;
                         nodes[CurrentSegment + 1] = toNode;
                     }
                 }
@@ -754,19 +773,21 @@ namespace Fbt.Core
                     return;
                 }
 
-                float speed = Math.Max(400f, EffectiveSegmentSpeed(caster, BouncesCompleted));
+                float speed = Math.Max(400f, isFinal
+                    ? EffectiveFinalDiveSpeed(caster, BouncesCompleted)
+                    : EffectiveSegmentSpeed(caster, BouncesCompleted));
                 float rawDuration = Math.Max(Simulation.TickDt, dist / speed);
                 float accelDur = Math.Min(0.08f, rawDuration * 0.28f);
                 const float accelStart = 0.50f;
                 float extraRampTime = 0.5f * (1f - accelStart) * accelDur;
                 float totalDuration = rawDuration + extraRampTime;
 
-                var dash = DashParams.Default(DashHitRadius);
-                dash.ForwardRadius = DashHitForwardRadius;
+                var dash = DashParams.Default(isFinal ? FinalHitRadius : DashHitRadius);
+                dash.ForwardRadius = isFinal ? FinalForwardRadius : DashHitForwardRadius;
                 dash.CollisionRadius = CollisionRadius;
                 dash.Level = EffectiveCombatLevel(caster);
-                dash.FrontOnly = true;
-                dash.Duration = totalDuration + Simulation.TickDt * 3f + (HomingTargetId >= 0 ? 0.25f : 0f);
+                dash.FrontOnly = !isFinal;
+                dash.Duration = totalDuration + Simulation.TickDt * 3f + (HomingTargetId >= 0 ? 0.30f : 0f);
                 dash.AccelerationDuration = accelDur;
                 dash.AccelerationStart = accelStart;
                 dash.StopOnHit = false;
@@ -805,6 +826,14 @@ namespace Fbt.Core
                     caster.LockRemaining = Math.Max(caster.LockRemaining, PostLandLock);
                 EmitCue(sim, caster, CueLandFinish, caster.Position);
             }
+            ResetState();
+        }
+
+        internal void CancelForFollowUp(Simulation sim, Unit caster, bool applyCancelCooldown)
+        {
+            if (Phase == NanayaFPhase.None) return;
+            if (applyCancelCooldown && sim != null && caster != null && CooldownRemaining <= 1e-4f)
+                ApplyCooldownSeconds(sim, caster, CancelCooldown);
             ResetState();
         }
 
@@ -993,6 +1022,11 @@ namespace Fbt.Core
             caster.MoveTarget = null;
             CasterHeight = PerchHeight;
 
+            // Keep perch alive while casting or waiting for a roof-thrown NanayaR knife.
+            bool throwingR = caster.Casting is NanayaR || NanayaR.Of(caster)?.Phase == NanayaRPhase.KnifeFlight;
+            if (throwingR)
+                return;
+
             Timer += dt;
             if (Timer < PlanDuration - 1e-5f)
                 return;
@@ -1031,39 +1065,49 @@ namespace Fbt.Core
 
             SegmentElapsed = Math.Min(SegmentDuration, SegmentElapsed + dt);
 
-            // Live homing steering on the final F-W dive until target is hit or leaves valid visibility/range.
-            if (HomingTargetId >= 0 && !CurrentSegmentToWall)
+            // Live homing steering on the final F-W dive directly into the enemy's body (zero side-skim).
+            if (!CurrentSegmentToWall && HomingCorridorRadius > 1f)
             {
-                var target = sim.GetUnit(HomingTargetId);
-                float maxTrack = BounceRange + 350f;
-                if (target != null
-                    && GetHitCount(target.Id) == 0
-                    && IsValidHomingCandidate(sim, caster, target)
-                    && Vector2.DistanceSquared(SegmentFromPos, target.Position) <= maxTrack * maxTrack)
+                if (HomingTargetId < 0)
                 {
-                    var dirToTarget = Simulation.SafeDirection(caster.Position, target.Position, caster.Facing, out double rawDistToTarget);
-                    float distToTarget = (float)rawDistToTarget;
-                    if (distToTarget > 20f)
-                    {
-                        var newDest = ResolvePostHitLanding(sim, target.Position, dirToTarget);
-                        SegmentToPos = newDest;
-                        if (nodes.Count > 0 && !nodes[nodes.Count - 1].IsWall)
-                        {
-                            var last = nodes[nodes.Count - 1];
-                            last.Pos = newDest;
-                            nodes[nodes.Count - 1] = last;
-                        }
-                        float speed = Math.Max(400f, caster.Dash.Speed);
-                        float remTime = (distToTarget + PassThroughAfterHit) / speed;
-                        float cappedMinDur = Math.Min(1.4f, caster.Dash.Elapsed + remTime + Simulation.TickDt * 2f);
-                        caster.Dash.RefreshLinear(newDest, cappedMinDur, clearArrived: false);
-                        SegmentDuration = Math.Max(SegmentElapsed + Simulation.TickDt, SegmentElapsed + Vector2.Distance(caster.Position, newDest) / speed);
-                        Simulation.Face(caster, dirToTarget, instant: true);
-                    }
+                    var opportunistic = FindHomingTarget(sim, caster, caster.Position, SegmentToPos);
+                    if (opportunistic != null && GetHitCount(opportunistic.Id) == 0)
+                        HomingTargetId = opportunistic.Id;
                 }
-                else
+
+                if (HomingTargetId >= 0)
                 {
-                    HomingTargetId = -1;
+                    var target = sim.GetUnit(HomingTargetId);
+                    float maxTrack = FinalDiveRange + 350f;
+                    if (target != null
+                        && GetHitCount(target.Id) == 0
+                        && IsValidHomingCandidate(sim, caster, target)
+                        && Vector2.DistanceSquared(SegmentFromPos, target.Position) <= maxTrack * maxTrack)
+                    {
+                        var dirToTarget = Simulation.SafeDirection(caster.Position, target.Position, caster.Facing, out double rawDistToTarget);
+                        float distToTarget = (float)rawDistToTarget;
+                        if (distToTarget > 8f)
+                        {
+                            var newDest = target.Position;
+                            SegmentToPos = newDest;
+                            if (nodes.Count > 0 && !nodes[nodes.Count - 1].IsWall)
+                            {
+                                var last = nodes[nodes.Count - 1];
+                                last.Pos = newDest;
+                                nodes[nodes.Count - 1] = last;
+                            }
+                            float speed = Math.Max(400f, caster.Dash.Speed);
+                            float remTime = distToTarget / speed;
+                            float cappedMinDur = Math.Min(1.6f, caster.Dash.Elapsed + remTime + Simulation.TickDt * 3f);
+                            caster.Dash.RefreshLinear(newDest, cappedMinDur, clearArrived: false);
+                            SegmentDuration = Math.Max(SegmentElapsed + Simulation.TickDt, SegmentElapsed + remTime);
+                            Simulation.Face(caster, dirToTarget, instant: true);
+                        }
+                    }
+                    else
+                    {
+                        HomingTargetId = -1;
+                    }
                 }
             }
 
@@ -1126,84 +1170,85 @@ namespace Fbt.Core
             if (caster == null || target == null) return 0f;
             int prior = GetHitCount(target.Id);
             float scale = prior > 0 ? MathF.Pow(RepeatHitDamageScale, prior) : 1f;
-            return sim.EstimateHitDamage(caster, target, RawSegmentDamage(caster, BouncesCompleted) * scale, magical: true);
+            float rawBase = !CurrentSegmentToWall
+                ? RawFinalDiveDamage(caster, BouncesCompleted)
+                : RawSegmentDamage(caster, BouncesCompleted);
+            return sim.EstimateHitDamage(caster, target, rawBase * scale, magical: true);
         }
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
             if (sim == null || caster == null || target == null) return;
+            bool isFinal = !CurrentSegmentToWall;
             int prior = GetHitCount(target.Id);
             float scale = prior > 0 ? MathF.Pow(RepeatHitDamageScale, prior) : 1f;
-            float raw = RawSegmentDamage(caster, BouncesCompleted) * scale;
+            float raw = (isFinal ? RawFinalDiveDamage(caster, BouncesCompleted) : RawSegmentDamage(caster, BouncesCompleted)) * scale;
             IncrementHitCount(target.Id);
 
-            bool isFinal = !CurrentSegmentToWall;
             float stun = isFinal ? FinalStunDuration : PassStunDuration;
-
+            bool countered = false;
             if (sim.IsAuthority)
             {
                 float dealt = sim.ApplyMagicalDamage(caster, target, raw);
-                bool countered = sim.WasHitCountered(caster, target, dealt);
+                countered = sim.WasHitCountered(caster, target, dealt);
                 if (!countered && target.IsAlive && stun > 0f)
                     sim.ApplyModifier<StunModifier>(target, caster, stun);
             }
 
-            TohnoShikiD.RecordNanayaSkillHit(sim, caster, target);
-            EmitCue(sim, caster, CueSegmentHit, target.Position);
+            if (!countered)
+                TohnoShikiD.RecordNanayaSkillHit(sim, caster, target);
 
-            if (isFinal)
-                ShortenFinalDashAfterHit(sim, caster, target);
-        }
-
-        void ShortenFinalDashAfterHit(Simulation sim, Unit caster, Unit target)
-        {
-            if (Phase != NanayaFPhase.Dashing || CurrentSegmentToWall) return;
-            HomingTargetId = -1;
-            var dash = caster.Dash;
-            if (dash == null || dash.AbilityIndex < 0 || dash.AbilityIndex >= caster.abilities.Count
-                || caster.abilities[dash.AbilityIndex] != this)
-                return;
-
-            var dir = Simulation.SafeDirection(SegmentFromPos, SegmentToPos, caster.Facing, out _);
-            float remainingPastTarget = Vector2.Dot(SegmentToPos - target.Position, dir);
-            if (remainingPastTarget <= PassThroughAfterHit + 15f)
-                return;
-
-            var resolved = ResolvePostHitLanding(sim, target.Position, dir);
-
-            if (!Simulation.IsFinite(resolved))
-                return;
-
-            float newProj = Vector2.Dot(resolved - SegmentFromPos, dir);
-            float oldProj = Vector2.Dot(SegmentToPos - SegmentFromPos, dir);
-            float aheadOfCaster = Vector2.Dot(resolved - caster.Position, dir);
-            if (newProj >= oldProj - 10f || aheadOfCaster < 0f)
-                return;
-
-            float currentHeight = CasterHeight;
-            SegmentToPos = resolved;
-            float speed = Math.Max(400f, dash.Speed);
-            float remDist = Vector2.Distance(caster.Position, resolved);
-            dash.RefreshLinear(resolved, dash.Elapsed + remDist / speed + Simulation.TickDt * 2f, clearArrived: true);
-            if (nodes.Count > 0 && !nodes[nodes.Count - 1].IsWall)
+            if (!isFinal)
             {
-                var last = nodes[nodes.Count - 1];
-                last.Pos = resolved;
-                nodes[nodes.Count - 1] = last;
+                EmitCue(sim, caster, CueSegmentHit, target.Position);
+                return;
             }
 
-            // Preserve current CasterHeight seamlessly along the shortened descent curve (zero vertical pop).
-            var newDelta = SegmentToPos - SegmentFromPos;
-            float newLenSq = newDelta.LengthSquared();
-            if (newLenSq > 1e-2f && currentHeight > 1e-2f)
+            // Tohno-R-style instant flash-through strike on F-W contact: slice through immediately without flying over the victim.
+            var dir = Simulation.SafeDirection(SegmentFromPos, target.Position, caster.Facing, out _);
+            Simulation.Face(caster, dir, instant: true);
+
+            // Cleave any tight-stacked secondary enemy right next to the primary impact point.
+            var units = sim.Units;
+            float cleaveR = FinalHitRadius;
+            for (int i = 0; i < units.Count; i++)
             {
-                float uNew = Math.Clamp(Vector2.Dot(caster.Position - SegmentFromPos, newDelta) / newLenSq, 0f, 0.96f);
-                float remainFactor = 1f - (uNew * uNew * (3f - 2f * uNew));
-                if (remainFactor > 0.02f)
-                    SegmentFromHeight = Math.Min(4000f, currentHeight / remainFactor);
+                var other = units[i];
+                if (other == target || !sim.CanHitEnemy(caster, other, isDirect: false)) continue;
+                if (Vector2.Distance(target.Position, other.Position) > cleaveR + other.ExtraHullRadius) continue;
+                int otherPrior = GetHitCount(other.Id);
+                float otherScale = otherPrior > 0 ? MathF.Pow(RepeatHitDamageScale, otherPrior) : 1f;
+                float otherRaw = RawFinalDiveDamage(caster, BouncesCompleted) * otherScale;
+                IncrementHitCount(other.Id);
+                if (sim.IsAuthority)
+                {
+                    float dealt = sim.ApplyMagicalDamage(caster, other, otherRaw);
+                    if (!sim.WasHitCountered(caster, other, dealt) && other.IsAlive && stun > 0f)
+                        sim.ApplyModifier<StunModifier>(other, caster, stun);
+                }
+                TohnoShikiD.RecordNanayaSkillHit(sim, caster, other);
             }
 
-            SegmentDuration = Math.Max(SegmentElapsed + Simulation.TickDt, SegmentElapsed + remDist / speed);
+            if (caster.IsAlive && !caster.IsStunned && !countered)
+            {
+                var oldPos = caster.Position;
+                var landPos = ResolvePostHitLanding(sim, target.Position, dir);
+                caster.Position = landPos;
+                caster.MoveTarget = null;
+                CasterHeight = 0f;
+                sim.RecordBlink(caster, oldPos);
+                if (PostLandLock > 0f)
+                    caster.LockRemaining = Math.Max(caster.LockRemaining, PostLandLock);
+            }
+            else if (caster.IsAlive)
+            {
+                caster.Position = sim.SettleOnNav(caster.Position);
+                CasterHeight = 0f;
+            }
+
+            EmitCue(sim, caster, CueFinalStrike, target.Position);
+            caster.Dash = null;
+            ResetState();
         }
 
         bool IsValidHomingCandidate(Simulation sim, Unit caster, Unit candidate)
@@ -1226,13 +1271,14 @@ namespace Fbt.Core
             var segDelta = aimedPos - fromPos;
             float segLen = segDelta.Length();
             var segDir = segLen > 1e-4f ? segDelta / segLen : Simulation.SafeForward(caster);
-            float rayLen = Math.Min(BounceRange + 150f, Math.Max(segLen, 160f) + HomingCorridorRadius);
+            float maxDiveRange = FinalDiveRange + 180f;
+            float rayLen = Math.Min(maxDiveRange, Math.Max(segLen, 180f) + HomingCorridorRadius);
             float maxCorridorSq = HomingCorridorRadius * HomingCorridorRadius;
-            float maxRangeSq = (BounceRange + 150f) * (BounceRange + 150f);
+            float maxRangeSq = maxDiveRange * maxDiveRange;
 
             Unit best = null;
             bool bestIsHero = false;
-            float bestPerpSq = float.MaxValue;
+            float bestScoreSq = float.MaxValue;
             float bestAlong = float.MaxValue;
 
             var units = sim.Units;
@@ -1242,22 +1288,26 @@ namespace Fbt.Core
                 if (!IsValidHomingCandidate(sim, caster, u)) continue;
                 var rel = u.Position - fromPos;
                 if (rel.LengthSquared() > maxRangeSq) continue;
+
                 float along = Vector2.Dot(rel, segDir);
-                if (along < -40f || along > rayLen) continue;
                 float clampedAlong = Math.Clamp(along, 0f, rayLen);
                 var closest = fromPos + segDir * clampedAlong;
                 float perpSq = Vector2.DistanceSquared(u.Position, closest);
-                if (perpSq > maxCorridorSq) continue;
+                float aimSq = Vector2.DistanceSquared(u.Position, aimedPos);
+                bool inCorridor = along >= -60f && along <= rayLen && perpSq <= maxCorridorSq;
+                bool nearCursor = aimSq <= maxCorridorSq;
+                if (!inCorridor && !nearCursor) continue;
 
+                float scoreSq = Math.Min(perpSq, aimSq);
                 bool isHero = u.Kind == UnitKind.Hero;
                 bool better = best == null
                     || (isHero && !bestIsHero)
-                    || (isHero == bestIsHero && (perpSq < bestPerpSq - 25f || (MathF.Abs(perpSq - bestPerpSq) <= 25f && along < bestAlong)));
+                    || (isHero == bestIsHero && (scoreSq < bestScoreSq - 25f || (MathF.Abs(scoreSq - bestScoreSq) <= 25f && along < bestAlong)));
                 if (better)
                 {
                     best = u;
                     bestIsHero = isHero;
-                    bestPerpSq = perpSq;
+                    bestScoreSq = scoreSq;
                     bestAlong = along;
                 }
             }
@@ -1373,82 +1423,28 @@ namespace Fbt.Core
             out Vector2 perchPos,
             out float perchHeight,
             out bool isWallCling,
-            out Vector2 perchNormal)
-        {
-            building = null;
-            wallPos = default;
-            perchPos = default;
-            perchHeight = DefaultPerchHeight;
-            isWallCling = false;
-            perchNormal = Vector2.Zero;
-            if (sim?.Nav == null || !sim.Nav.IsLoaded || caster == null || !Simulation.IsFinite(target.Point))
-                return false;
-
-            bool unpacked = BuildingSurfacePacking.TryUnpack(
-                target, out float unpackedH, out bool unpackedCling, out var unpackedNormal, out bool hasNormal);
-            bool exactSurface = target.IsVector && unpacked;
-
-            MapBuildingDef b = null;
-            bool found;
-            if (exactSurface)
-            {
-                Vector2 probe = (unpackedCling && hasNormal) ? target.Point - unpackedNormal * 90f : target.Point;
-                found = sim.Nav.TryFindBuildingAtOrNear(probe, MaxSurfaceSnapRadius, out b)
-                    || sim.Nav.TryFindBuildingAtOrNear(target.Point, MaxSurfaceSnapRadius, out b);
-            }
-            else
-            {
-                found = sim.Nav.TryFindBuildingAtOrNear(target.Point, BuildingSnapRadius, out b);
-            }
-            if (!found || b == null)
-                return false;
-
-            byte heroZone = sim.Nav.ZoneId(caster.Position.X, caster.Position.Y);
-            if (heroZone != MapNavGrid.ZoneOutside && b.Zone != heroZone)
-                return false;
-
-            float cellHalf = sim.Nav.Cell * 0.5f;
-            float d2 = b.DistanceToEdgeSq(caster.Position, cellHalf, out wallPos);
-            if (d2 > ClimbRange * ClimbRange)
-                return false;
-
-            perchHeight = unpacked
-                ? Math.Clamp(unpackedH, MinPerchHeight, MaxPerchHeight)
-                : DefaultPerchHeight;
-
-            if (exactSurface && IsValidSurfacePointForBuilding(b, target.Point, caster.Position, ClimbRange))
-            {
-                perchPos = target.Point;
-                isWallCling = unpackedCling;
-                if (unpackedCling)
-                {
-                    perchNormal = hasNormal
-                        ? NormalizeOrFallback(unpackedNormal, b, perchPos, caster.Position)
-                        : ComputeFallbackOutwardNormal(b, perchPos, caster.Position);
-                    wallPos = perchPos - perchNormal * FallbackWallStandOff;
-                }
-                else
-                {
-                    perchNormal = Vector2.Zero;
-                    wallPos = perchPos;
-                }
-                building = b;
-                return true;
-            }
-
-            // Fallback (pure Core tests / non-vector orders): roof perch inset onto building footprint.
-            var toCenter = b.Center - wallPos;
-            float centerDist = toCenter.Length();
-            float inset = Math.Min(85f, centerDist * 0.50f);
-            perchPos = centerDist > 1e-3f ? wallPos + (toCenter / centerDist) * inset : wallPos;
-            building = b;
-            return true;
-        }
+            out Vector2 perchNormal) =>
+            TryResolveBuildingApproach(sim, caster, target, isVault: false,
+                out building, out wallPos, out perchPos, out perchHeight, out isWallCling, out perchNormal);
 
         bool TryResolveVaultBuilding(
             Simulation sim,
             Unit caster,
             CastTarget target,
+            out MapBuildingDef building,
+            out Vector2 wallPos,
+            out Vector2 perchPos,
+            out float perchHeight,
+            out bool isWallCling,
+            out Vector2 perchNormal) =>
+            TryResolveBuildingApproach(sim, caster, target, isVault: true,
+                out building, out wallPos, out perchPos, out perchHeight, out isWallCling, out perchNormal);
+
+        bool TryResolveBuildingApproach(
+            Simulation sim,
+            Unit caster,
+            CastTarget target,
+            bool isVault,
             out MapBuildingDef building,
             out Vector2 wallPos,
             out Vector2 perchPos,
@@ -1483,29 +1479,33 @@ namespace Fbt.Core
             }
             if (!found || b == null)
                 return false;
-            if (b.Id == PerchBuildingId)
-                return false;
-            if (StartZone != MapNavGrid.ZoneOutside && b.Zone != StartZone)
+            if (isVault && b.Id == PerchBuildingId)
                 return false;
 
+            byte requiredZone = isVault ? StartZone : sim.Nav.ZoneId(caster.Position.X, caster.Position.Y);
+            if (requiredZone != MapNavGrid.ZoneOutside && b.Zone != requiredZone)
+                return false;
+
+            Vector2 origin = isVault ? PerchPos : caster.Position;
+            float maxRange = isVault ? VaultRange : ClimbRange;
             float cellHalf = sim.Nav.Cell * 0.5f;
-            float d2 = b.DistanceToEdgeSq(PerchPos, cellHalf, out var wallFromOrigin);
-            if (d2 > VaultRange * VaultRange)
+            float d2 = b.DistanceToEdgeSq(origin, cellHalf, out var wallFromOrigin);
+            if (d2 > maxRange * maxRange)
                 return false;
 
             perchHeight = unpacked
                 ? Math.Clamp(unpackedH, MinPerchHeight, MaxPerchHeight)
                 : DefaultPerchHeight;
 
-            if (exactSurface && IsValidSurfacePointForBuilding(b, target.Point, PerchPos, VaultRange))
+            if (exactSurface && IsValidSurfacePointForBuilding(b, target.Point, origin, maxRange))
             {
                 perchPos = target.Point;
                 isWallCling = unpackedCling;
                 if (unpackedCling)
                 {
                     perchNormal = hasNormal
-                        ? NormalizeOrFallback(unpackedNormal, b, perchPos, PerchPos)
-                        : ComputeFallbackOutwardNormal(b, perchPos, PerchPos);
+                        ? NormalizeOrFallback(unpackedNormal, b, perchPos, origin)
+                        : ComputeFallbackOutwardNormal(b, perchPos, origin);
                     wallPos = perchPos - perchNormal * FallbackWallStandOff;
                 }
                 else
@@ -1517,10 +1517,18 @@ namespace Fbt.Core
                 return true;
             }
 
-            b.DistanceToEdgeSq(target.Point, cellHalf, out var wallFromClick);
-            wallPos = Vector2.DistanceSquared(PerchPos, wallFromClick) <= VaultRange * VaultRange
-                ? wallFromClick
-                : wallFromOrigin;
+            // Fallback (pure Core tests / non-vector orders): roof perch inset onto building footprint.
+            if (isVault)
+            {
+                b.DistanceToEdgeSq(target.Point, cellHalf, out var wallFromClick);
+                wallPos = Vector2.DistanceSquared(origin, wallFromClick) <= maxRange * maxRange
+                    ? wallFromClick
+                    : wallFromOrigin;
+            }
+            else
+            {
+                wallPos = wallFromOrigin;
+            }
 
             var toCenter = b.Center - wallPos;
             float centerDist = toCenter.Length();
@@ -1569,8 +1577,8 @@ namespace Fbt.Core
 
             var delta = aimPoint - origin;
             float dist = delta.Length();
-            var desired = dist > BounceRange && dist > 1e-4f
-                ? origin + (delta / dist) * BounceRange
+            var desired = dist > FinalDiveRange && dist > 1e-4f
+                ? origin + (delta / dist) * FinalDiveRange
                 : aimPoint;
 
             if (sim?.Nav != null && sim.Nav.IsLoaded)
@@ -1622,14 +1630,6 @@ namespace Fbt.Core
             }
             hitUnitIds.Add(unitId);
             hitUnitCounts.Add(1);
-        }
-
-        void EmitCue(Simulation sim, Unit caster, int cueId, Vector2 pos)
-        {
-            if (sim == null || caster == null) return;
-            int idx = caster.abilities.IndexOf(this);
-            if (idx >= 0)
-                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: pos, secondaryId: cueId);
         }
 
         internal override bool HasSnapshotState =>
@@ -1818,7 +1818,7 @@ namespace Fbt.Core
             IsRelease = isRelease;
         }
 
-        public override float RangeHint => Owner?.BounceRange ?? 0f;
+        public override float RangeHint => Owner != null ? (IsRelease ? Owner.FinalDiveRange : Owner.BounceRange) : 0f;
         public override bool AimOnHudClick => !IsRelease || (Owner != null && !Owner.HasGroundEnd);
         public override bool SuppressesDefaultCastClip(Unit caster) => true;
 
@@ -1845,7 +1845,7 @@ namespace Fbt.Core
         }
 
         // IBuildingTargetAbility: Q highlights valid next buildings (always exterior wall-kick) and also accepts ground clicks as final dive.
-        public float BuildingCastRange(Unit caster) => Owner?.BounceRange ?? 0f;
+        public float BuildingCastRange(Unit caster) => Owner != null ? (IsRelease ? Owner.FinalDiveRange : Owner.BounceRange) : 0f;
         public bool BuildingAllowsGroundFallback(Unit caster) => true;
         public bool BuildingPrefersWallKick(Unit caster) => !IsRelease;
         public Vector2 BuildingRangeOrigin(Unit caster) => Owner != null && Owner.IsPlanning ? Owner.LastNodePos : (caster?.Position ?? default);

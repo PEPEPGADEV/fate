@@ -108,11 +108,6 @@ namespace Fbt.View
                 public Material Material;
             }
 
-            sealed class CopyData
-            {
-                public TextureHandle Source;
-            }
-
             sealed class CompositeData
             {
                 public TextureHandle Source;
@@ -173,7 +168,7 @@ namespace Fbt.View
                         data.Material = Material;
                         builder.SetRenderAttachment(maskTex, 0, AccessFlags.Write);
                         builder.AllowPassCulling(false);
-                        builder.SetRenderFunc((MaskData d, RasterGraphContext ctx) =>
+                        builder.SetRenderFunc(static (MaskData d, RasterGraphContext ctx) =>
                         {
                             for (int i = 0; i < d.Renderers.Count; i++)
                             {
@@ -192,43 +187,10 @@ namespace Fbt.View
                     maskTex = renderGraph.defaultResources.blackTexture;
                 }
 
-                TextureHandle compositeSrc = default;
-                TextureHandle compositeDst = default;
-                bool swappedColor = false;
-                if (!resources.isActiveTargetBackBuffer
-                    && cameraData.resolveFinalTarget
-                    && cameraData.renderType == CameraRenderType.Base
-                    && resources.cameraColor.IsValid())
-                {
-                    var srcDesc = renderGraph.GetTextureDesc(resources.cameraColor);
-                    if (srcDesc.msaaSamples == MSAASamples.None && !srcDesc.bindTextureMS)
-                    {
-                        srcDesc.name = "_FbtSumiEOut";
-                        srcDesc.clearBuffer = false;
-                        srcDesc.filterMode = FilterMode.Bilinear;
-                        compositeSrc = resources.cameraColor;
-                        compositeDst = renderGraph.CreateTexture(srcDesc);
-                        swappedColor = true;
-                    }
-                }
-
-                if (!swappedColor)
-                {
-                    var copyTex = UniversalRenderer.CreateRenderGraphTexture(renderGraph, desc, "_FbtSumiECopy", false, FilterMode.Bilinear);
-                    using (var builder = renderGraph.AddRasterRenderPass<CopyData>("Fbt Sumi-E Copy", out var data))
-                    {
-                        data.Source = resources.activeColorTexture;
-                        builder.UseTexture(data.Source, AccessFlags.Read);
-                        builder.SetRenderAttachment(copyTex, 0, AccessFlags.Write);
-                        builder.AllowPassCulling(false);
-                        builder.SetRenderFunc((CopyData d, RasterGraphContext ctx) =>
-                        {
-                            Blitter.BlitTexture(ctx.cmd, d.Source, FullBlitScaleBias, 0, false);
-                        });
-                    }
-                    compositeSrc = copyTex;
-                    compositeDst = resources.activeColorTexture;
-                }
+                bool swappedColor = RecordColorSwapOrCopy(
+                    renderGraph, resources, cameraData,
+                    "_FbtSumiEOut", "_FbtSumiECopy", "Fbt Sumi-E Copy",
+                    out var compositeSrc, out var compositeDst);
 
                 var kanjiTex = sumiEKanjiTexture != null ? sumiEKanjiTexture : Texture2D.blackTexture;
                 if (lastKanjiTex != kanjiTex || lastKanjiMat != Material)
@@ -253,7 +215,7 @@ namespace Fbt.View
                     builder.SetRenderAttachment(compositeDst, 0, AccessFlags.Write);
                     builder.AllowGlobalStateModification(true);
                     builder.AllowPassCulling(false);
-                    builder.SetRenderFunc((CompositeData d, RasterGraphContext ctx) =>
+                    builder.SetRenderFunc(static (CompositeData d, RasterGraphContext ctx) =>
                     {
                         ctx.cmd.SetGlobalTexture(IdSumiEMaskTex, d.Mask);
                         ctx.cmd.SetGlobalVector(IdSumiEParams, d.Params);

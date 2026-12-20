@@ -15,37 +15,37 @@ namespace Fbt.Tools
     /// </summary>
     public static partial class FuyukiNorthParkBuilder
     {
-        public const string ReliefPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/Relief.prefab";
-        public const string RiverPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/River.prefab";
-        public const string ArenaBasePrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/ArenaBase.prefab";
-        public const string CityDressPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/CityDress.prefab";
-        public const string OutskirtsPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/OutskirtsPort.prefab";
-        public const string TreesPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/Trees.prefab";
-        public const string StreetLampsPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/StreetLamps.prefab";
+        public const string ReliefPrefabPath = FuyukiPaths.ReliefPrefab;
+        public const string RiverPrefabPath = FuyukiPaths.RiverPrefab;
+        public const string ArenaBasePrefabPath = FuyukiPaths.ArenaBasePrefab;
+        public const string CityDressPrefabPath = FuyukiPaths.CityDressPrefab;
+        public const string OutskirtsPrefabPath = FuyukiPaths.OutskirtsPortPrefab;
+        public const string TreesPrefabPath = FuyukiPaths.TreesPrefab;
+        public const string StreetLampsPrefabPath = FuyukiPaths.StreetLampsPrefab;
 
-        public const string RiverMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/River_meshes.asset";
-        public const string ArenaMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/ArenaBase_meshes.asset";
-        public const string CityDressMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/CityDress_meshes.asset";
-        public const string NorthParkMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiNorthPark_meshes.asset";
-        public const string NorthBridgesMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiNorthBridges_meshes.asset";
+        public const string RiverMeshesPath = FuyukiPaths.RiverMeshes;
+        public const string ArenaMeshesPath = FuyukiPaths.ArenaMeshes;
+        public const string CityDressMeshesPath = FuyukiPaths.CityDressMeshes;
+        public const string NorthParkMeshesPath = FuyukiPaths.MeshesDir + "/FuyukiNorthPark_meshes.asset";
+        public const string NorthBridgesMeshesPath = FuyukiPaths.MeshesDir + "/FuyukiNorthBridges_meshes.asset";
 
-        const string WallMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_078.mat";
-        const string CopingMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_079.mat";
-        const string ConcreteMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_103.mat";
-        const string BridgeDeckMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_092.mat";
-        const string RoofTileMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_686.mat";
-        const string IronMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_wrought_iron.mat";
-        const string DarkGraniteMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_tomb_granite.mat";
-        const string ParkWoodMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_park_wood.mat";
-        const string DarkTimberMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_dark_timber.mat";
-        const string TurfMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_grave_turf.mat";
-        const string LanternGlowMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_lantern_glow.mat";
-        const string PeonyBushMatPath = "Assets/Art/Maps/Fuyuki/Materials/tinted_035.mat";
-        const string FernPlantMatPath = "Assets/Art/Maps/Fuyuki/Materials/plants_journey_001_057.mat";
-        const string WildflowerMatPath = "Assets/Art/Maps/Fuyuki/Materials/flowers_01_046.mat";
-        const string BlossomTexPath = "Assets/Art/Maps/Fuyuki/Textures/tex_046.png";
-        const string PlanterBlossomMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_planter_blossom.mat";
-        const string WaterFallbackMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_river_024.mat";
+        const string WallMatPath = FuyukiPaths.WallMat;
+        const string CopingMatPath = FuyukiPaths.CopingMat;
+        const string ConcreteMatPath = FuyukiPaths.StepsMat;
+        const string BridgeDeckMatPath = FuyukiPaths.MaterialsDir + "/lit_092.mat";
+        const string RoofTileMatPath = FuyukiPaths.MaterialsDir + "/lit_686.mat";
+        const string IronMatPath = FuyukiPaths.IronMat;
+        const string DarkGraniteMatPath = FuyukiPaths.TombGraniteMat;
+        const string ParkWoodMatPath = FuyukiPaths.ParkWoodMat;
+        const string DarkTimberMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_dark_timber.mat";
+        const string TurfMatPath = FuyukiPaths.GraveTurfMat;
+        const string LanternGlowMatPath = FuyukiPaths.LanternGlowMat;
+        const string PeonyBushMatPath = FuyukiPaths.MaterialsDir + "/tinted_035.mat";
+        const string FernPlantMatPath = FuyukiPaths.MaterialsDir + "/plants_journey_001_057.mat";
+        const string WildflowerMatPath = FuyukiPaths.MaterialsDir + "/flowers_01_046.mat";
+        const string BlossomTexPath = FuyukiPaths.TexturesDir + "/tex_046.png";
+        const string PlanterBlossomMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_planter_blossom.mat";
+        const string WaterFallbackMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_river_024.mat";
 
         const float ParkY = 2.56f;
         const float BankY = 1.28f;
@@ -240,21 +240,21 @@ namespace Fbt.Tools
         static Mesh BuildTrimmedFountainMesh()
         {
             var cityLib = FuyukiDistrictUtils.LoadAssetMeshLookup(CityDressMeshesPath);
-            var root = PrefabUtility.LoadPrefabContents(CityDressPrefabPath);
-            try
+            Mesh dst = null;
+            FuyukiDistrictUtils.EditPrefab(CityDressPrefabPath, root =>
             {
                 var ftnTf = FuyukiDistrictUtils.FindChildByName(root.transform, "o_jp_fountain_0");
                 if (ftnTf == null || !ftnTf.TryGetComponent<MeshFilter>(out var mf))
-                    return null;
+                    return;
 
                 Mesh orig = FuyukiDistrictUtils.FindOriginalMesh(
                     cityLib, mf.sharedMesh, CityDressMeshesPath, "CityDress_m514", "_np_trimmed");
                 if (orig == null || !orig.isReadable)
                     orig = mf.sharedMesh;
                 if (orig == null || !orig.isReadable)
-                    return null;
+                    return;
 
-                var dst = UnityEngine.Object.Instantiate(orig);
+                dst = UnityEngine.Object.Instantiate(orig);
                 dst.name = "o_jp_fountain_0_np_trimmed";
                 var verts = dst.vertices;
                 for (int s = 0; s < dst.subMeshCount; s++)
@@ -272,15 +272,13 @@ namespace Fbt.Tools
                     dst.SetTriangles(kept, s);
                 }
                 dst.RecalculateBounds();
-                return dst;
-            }
-            finally { PrefabUtility.UnloadPrefabContents(root); }
+            }, save: false);
+            return dst;
         }
 
         static void UpdateCityDressPrefab(Mesh trimmedFountain)
         {
-            var root = PrefabUtility.LoadPrefabContents(CityDressPrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(CityDressPrefabPath, root =>
             {
                 bool changed = false;
                 foreach (var nm in new[] { "o_jp_house_33", "jp_yard_33" })
@@ -301,9 +299,8 @@ namespace Fbt.Tools
                         changed = true;
                     }
                 }
-                if (changed) PrefabUtility.SaveAsPrefabAsset(root, CityDressPrefabPath);
-            }
-            finally { PrefabUtility.UnloadPrefabContents(root); }
+                return changed;
+            });
         }
 
         static void BuildRetainingWallsAndBalustrades(MeshGen wallGen, MeshGen copingGen, MeshGen ironGen)
@@ -350,11 +347,11 @@ namespace Fbt.Tools
                     wallGen.AddSlopedWingBlock(new Vector2(0.40f, sz), new Vector2(-2.60f, sz), 0.80f, BankY + 0.06f, ParkY + 0.02f, 0.32f, copingGen);
                     wallGen.AddPier(new Vector2(-2.60f, sz), 0.80f, ParkY + 0.92f, 0.40f, copingGen, capH: 0.07f);
                     wallGen.AddPier(new Vector2(0.40f, sz), 0.80f, BankY + 0.92f, 0.36f, copingGen, capH: 0.07f);
-                    AddHandrailSlope(ironGen, new Vector3(0.40f, BankY + 0.06f, sz), new Vector3(-2.60f, ParkY + 0.06f, sz), 0.82f);
+                    ironGen.AddStairHandrail(new Vector3(0.40f, BankY + 0.06f, sz), new Vector3(-2.60f, ParkY + 0.06f, sz), railH: 0.82f, railWidth: 0.055f);
                 }
 
                 // Center steel handrail + 4 granite bollards at top & bottom stair entrances
-                AddHandrailSlope(ironGen, new Vector3(0.40f, BankY, zc), new Vector3(-2.60f, ParkY, zc), 0.80f);
+                ironGen.AddStairHandrail(new Vector3(0.40f, BankY, zc), new Vector3(-2.60f, ParkY, zc), railH: 0.80f, railWidth: 0.055f);
                 float bolOff = halfW + 0.32f;
                 foreach (float bz in new[] { zc - bolOff, zc + bolOff })
                 {
@@ -368,7 +365,7 @@ namespace Fbt.Tools
             MeshGen graniteObsGen, MeshGen copingGen, MeshGen turfGen,
             MeshGen bushGen, MeshGen fernGen, MeshGen blossomGen, MeshGen wildflowerGen)
         {
-            var flora = LoadBotanicalTemplates();
+            var flora = FuyukiDistrictUtils.LoadBotanicalTemplates(ArenaMeshesPath);
             const float rIn = 4.25f, rOut = 5.75f, wallH = 0.28f, copeH = 0.055f;
             const int arcSegs = 4;
 
@@ -551,96 +548,14 @@ namespace Fbt.Tools
             return lanterns;
         }
 
-        static void AddBalustradeRun(MeshGen plinthGen, MeshGen copingGen, MeshGen ironGen, Vector3 from, Vector3 to, int segs)
-        {
-            Vector3 delta = to - from;
-            float totalLen = delta.magnitude;
-            if (totalLen < 0.25f) return;
-            Vector3 dir = delta / totalLen;
-            float yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
-
-            plinthGen.AddBox((from + to) * 0.5f + Vector3.up * 0.18f, new Vector3(0.30f, 0.36f, totalLen), yaw);
-            copingGen.AddBox((from + to) * 0.5f + Vector3.up * 0.39f, new Vector3(0.36f, 0.06f, totalLen), yaw);
-
-            float segLen = totalLen / segs;
-            for (int s = 0; s <= segs; s++)
-            {
-                Vector3 p = from + dir * (s * segLen);
-                plinthGen.AddBox(p + Vector3.up * 0.48f, new Vector3(0.40f, 0.96f, 0.40f), yaw);
-                copingGen.AddBox(p + Vector3.up * 1.00f, new Vector3(0.48f, 0.08f, 0.48f), yaw);
-            }
-            for (int s = 0; s < segs; s++)
-            {
-                Vector3 p0 = from + dir * (s * segLen + 0.20f), p1 = from + dir * ((s + 1) * segLen - 0.20f);
-                float span = Vector3.Distance(p0, p1);
-                if (span < 0.16f) continue;
-                Vector3 smid = (p0 + p1) * 0.5f;
-                ironGen.AddBox(smid + Vector3.up * 0.56f, new Vector3(0.045f, 0.045f, span), yaw);
-                ironGen.AddBox(smid + Vector3.up * 0.90f, new Vector3(0.055f, 0.050f, span), yaw);
-                int pickets = Mathf.Max(2, Mathf.FloorToInt(span / 0.24f));
-                for (int k = 1; k < pickets; k++)
-                    ironGen.AddBox(Vector3.Lerp(p0, p1, k / (float)pickets) + Vector3.up * 0.68f, new Vector3(0.028f, 0.48f, 0.028f), yaw);
-            }
-        }
-
-        static void AddHandrailSlope(MeshGen ironGen, Vector3 bot, Vector3 top, float railH)
-        {
-            for (int i = 0; i <= 3; i++)
-                ironGen.AddBox(Vector3.Lerp(bot, top, i / 3f) + Vector3.up * (railH * 0.5f), new Vector3(0.045f, railH, 0.045f));
-            Vector3 a = bot + Vector3.up * railH, b = top + Vector3.up * railH, d = b - a;
-            float len = d.magnitude;
-            ironGen.AddBox((a + b) * 0.5f, new Vector3(0.055f, 0.055f, len + 0.08f),
-                yawDeg: Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg, tiltDegX: -Mathf.Asin(d.y / len) * Mathf.Rad2Deg);
-        }
+        static void AddBalustradeRun(MeshGen plinthGen, MeshGen copingGen, MeshGen ironGen, Vector3 from, Vector3 to, int segs) =>
+            MeshGen.AddBalustradeRun(plinthGen, copingGen, ironGen, from, to, segs, in BalustradeSpec.NorthPark);
 
         static void AddGraniteBollard(MeshGen graniteObsGen, MeshGen copingGen, Vector3 pos)
         {
             graniteObsGen.AddBox(pos + Vector3.up * 0.08f, new Vector3(0.36f, 0.16f, 0.36f));
             graniteObsGen.AddVerticalCylinder(pos + Vector3.up * 0.16f, 0.13f, 0.66f, 10);
             copingGen.AddVerticalCylinder(pos + Vector3.up * 0.82f, 0.15f, 0.06f, 10);
-        }
-
-        struct BotanicalTemplates
-        {
-            public MeshStamp BushPeony, FernRosette, PinkBlossomA, PinkBlossomB, Wildflowers;
-        }
-
-        static BotanicalTemplates LoadBotanicalTemplates()
-        {
-            var arenaLib = FuyukiDistrictUtils.LoadAssetMeshLookup(ArenaMeshesPath);
-            MeshStamp Extract(string mn, Vector2 pivot, Func<Vector3, Vector3, Vector3, bool> pred) =>
-                arenaLib.TryGetValue(mn, out var m) && m != null
-                    ? MeshStamp.ExtractNormalizedTriRegion(m, 0, pivot, pred)
-                    : default;
-
-            return new BotanicalTemplates
-            {
-                BushPeony = Extract("ArenaBase_m139", new Vector2(7.97f, 47.67f), (a, b, c) =>
-                {
-                    Vector3 mid = (a + b + c) * (1f / 3f);
-                    return mid.x >= 7.10f && mid.x <= 8.80f && mid.z >= 46.85f && mid.z <= 48.45f;
-                }),
-                FernRosette = Extract("ArenaBase_m260", new Vector2(17.94f, 53.44f), (a, b, c) =>
-                {
-                    Vector3 mid = (a + b + c) * (1f / 3f);
-                    return mid.x >= 17.00f && mid.x <= 18.90f && mid.z >= 52.40f && mid.z <= 54.50f;
-                }),
-                PinkBlossomA = Extract("ArenaBase_m254", new Vector2(15.56f, 67.05f), (a, b, c) =>
-                {
-                    float mz = (a.z + b.z + c.z) * (1f / 3f);
-                    return mz >= 66.35f && mz <= 67.70f;
-                }),
-                PinkBlossomB = Extract("ArenaBase_m254", new Vector2(15.47f, 68.25f), (a, b, c) =>
-                {
-                    float mz = (a.z + b.z + c.z) * (1f / 3f);
-                    return mz >= 67.80f && mz <= 68.70f;
-                }),
-                Wildflowers = Extract("ArenaBase_m212", new Vector2(1.24f, 59.25f), (a, b, c) =>
-                {
-                    Vector3 mid = (a + b + c) * (1f / 3f);
-                    return mid.x >= 0.85f && mid.x <= 1.65f && mid.z >= 58.85f && mid.z <= 59.65f;
-                }),
-            };
         }
 
         static void WireArenaBasePrefab(
@@ -650,8 +565,7 @@ namespace Fbt.Tools
             Material turfMat, Material bushMat, Material fernMat, Material blossomMat,
             Material wildflowerMat, Material glowMat)
         {
-            var root = PrefabUtility.LoadPrefabContents(ArenaBasePrefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(ArenaBasePrefabPath, root =>
             {
                 var strayBench = FuyukiDistrictUtils.FindChildByName(root.transform, "m_shop_set_seat001_106_-1_1");
                 if (strayBench != null) strayBench.gameObject.SetActive(false);
@@ -677,10 +591,7 @@ namespace Fbt.Tools
                 FuyukiDistrictUtils.AddNode(g.transform, "NorthParkWildflowers", meshes[13], wildflowerMat, MapSurfaceKind.Ignored, false);
                 FuyukiDistrictUtils.AddNode(g.transform, "NorthParkLanternFrames", meshes[14], ironMat, MapSurfaceKind.Ignored, false);
                 FuyukiDistrictUtils.AddNode(g.transform, "NorthParkLanternGlow", meshes[15], glowMat, MapSurfaceKind.Ignored, false);
-
-                PrefabUtility.SaveAsPrefabAsset(root, ArenaBasePrefabPath);
-            }
-            finally { PrefabUtility.UnloadPrefabContents(root); }
+            });
         }
     }
 }

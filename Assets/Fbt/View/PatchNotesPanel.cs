@@ -96,10 +96,13 @@ namespace Fbt.View
         static PatchVersion[] BuildVersions()
         {
             var archived = BuildArchivedVersions();
-            var all = new PatchVersion[1 + archived.Length];
+            var legacy = BuildLegacyArchivedVersions();
+            var all = new PatchVersion[1 + archived.Length + legacy.Length];
             all[0] = BuildLatestVersion();
             for (int i = 0; i < archived.Length; i++)
-                all[i + 1] = archived[i];
+                all[1 + i] = archived[i];
+            for (int i = 0; i < legacy.Length; i++)
+                all[1 + archived.Length + i] = legacy[i];
             return all;
         }
 
@@ -201,6 +204,76 @@ namespace Fbt.View
                         },
                         affectedLoadouts: new[] { Loadouts.Billy }),
                     new PatchGroup(
+                        "Хэй",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/hei_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Красный талант 1 («Приговор Контрактора»): убрана невосприимчивость к оглушению во время подготовки R.",
+                                "Hud/hei_r"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Hei }),
+                    new PatchGroup(
+                        "Ли Шувэнь",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/li_shuwen_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Контрстойка F («Ответный поток»): теперь накапливает входящий урон за время стойки и срабатывает при достижении ≥ 150 суммарно (гася решающий удар), помимо прежнего срабатывания от одного удара ≥ 50.",
+                                "Hud/li_shuwen_f"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.LiShuwen }),
+                    new PatchGroup(
+                        "Стальная Бита",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/metal_bat_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Красный талант 1 — T («НЕ УПАЛ»): контрстойка теперь накапливает входящий урон за время стойки и срабатывает при достижении ≥ 150 суммарно (гася решающий удар), помимо прежнего срабатывания от одного удара ≥ 75.",
+                                "Hud/metal_bat_t"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.MetalBat }),
+                    new PatchGroup(
+                        "Рикардо",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/ricardo_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "F («Стойка Среднего»): теперь накапливает прямой входящий урон вражеских героев за время стойки и срабатывает при достижении ≥ 150 суммарно (поглощая решающий удар в радиусе контратаки), помимо прежнего срабатывания от одного удара ≥ 75.",
+                                "Hud/ricardo_f"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Ricardo }),
+                    new PatchGroup(
+                        "Эмия Кирицугу",
+                        "МАСТЕР",
+                        "cat-master",
+                        "Hud/kiritsugu_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Подготовка Кирицугу: бонус +3 000 золота за убийство вражеского Слуги теперь действует только при улучшенном Мастере.",
+                                "Hud/kiritsugu_passive"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Kiritsugu }),
+                    new PatchGroup(
                         "Предметы",
                         "ПРЕДМЕТ",
                         "cat-item",
@@ -210,12 +283,12 @@ namespace Fbt.View
                         {
                             new PatchChange(
                                 PatchChangeKind.Adjust,
-                                "Апостол Хитогами: теперь применяется на здание (дальность 600 от стен), скрыто заражая его до конца раунда. Когда враг проходит в радиусе 300 от стен заражённого здания, крыса выбегает из ближайшей стены и преследует его до 3 с (скорость снижена с 620 до 460), после чего запрыгивает на голову, раздувается 3.37 с и взрывается (радиус 450, LVL 2, 450 маг. урона); урон от яда снижен с 65 до 35 маг. урона/с на 10 с (всего 350 вместо 650).",
+                                "Апостол Хитогами: цена снижена с 6000 до 4500 з.; теперь применяется на здание (дальность 600 от стен), скрыто заражая его до конца раунда. Когда враг проходит в радиусе 300 от стен заражённого здания, крыса выбегает из ближайшей стены и преследует его до 3 с (скорость снижена с 620 до 460), после чего запрыгивает на голову, раздувается 3.37 с и взрывается (радиус 450, LVL 2, 450 маг. урона); яд теперь длится 5 с вместо 10 с и наносит 35 маг. урона за тик каждые 0.5 с (70/с, всего 350 вместо 650; 26.25 после 25% сопр. магии — сбивает W Хэя).",
                                 "Hud/item_hitogami_rat",
                                 affectedItems: new[] { ItemId.HitogamiRat }),
                             new PatchChange(
                                 PatchChangeKind.Adjust,
-                                "Большой Боб: цена повышена с 10 000 до 12 500 з. (в Чёрном рынке Кирицугу и в лавке свина в «Дуэли»); предмету добавлена перезарядка 30 с; применение инвентарного и спроецированного Широ Большого Боба заблокировано на всё время события «Дуэль» — на арене допускается только Большой Боб, купленный у свина-торговца.",
+                                "Большой Боб: цена повышена с 10 000 до 12 500 з. (в Чёрном рынке Кирицугу и в лавке свина в «Дуэли»); предмету добавлены общая на команду перезарядка 60 с и время жизни 30 с; применение инвентарного и спроецированного Широ Большого Боба заблокировано на всё время события «Дуэль» — на арене допускается только Большой Боб, купленный у свина-торговца (он по-прежнему действует всю битву).",
                                 "Hud/duel_big_bob",
                                 affectedItems: new[] { ItemId.BigBob, ItemId.DuelBigBob }),
                             new PatchChange(
@@ -226,7 +299,6 @@ namespace Fbt.View
                         }),
                 });
 
-        static readonly Dictionary<string, Texture2D> IconCache = new Dictionary<string, Texture2D>(48);
         static readonly HashSet<string> RecentLoadouts = new HashSet<string>();
         static readonly HashSet<ItemId> RecentItems = new HashSet<ItemId>();
 
@@ -299,16 +371,7 @@ namespace Fbt.View
             _ => false,
         };
 
-        static Texture2D LoadIcon(string path)
-        {
-            if (string.IsNullOrEmpty(path)) return null;
-            if (!IconCache.TryGetValue(path, out var tex))
-            {
-                tex = Resources.Load<Texture2D>(path);
-                IconCache[path] = tex;
-            }
-            return tex;
-        }
+        static Texture2D LoadIcon(string path) => HudAssets.LoadTexture(path);
 
         readonly VisualElement root;
         readonly List<Button> versionButtons = new List<Button>(Versions.Length);

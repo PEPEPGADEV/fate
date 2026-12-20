@@ -38,13 +38,7 @@ namespace Fbt.Core
         {
             PullingDown = false;
             HiddenInZipper = false;
-            if (sim != null && target != null && target.IsAlive)
-            {
-                var settled = sim.Nav != null && sim.Nav.IsLoaded
-                    ? sim.FindClearSpace(target, sim.SettleOnNav(target.Position))
-                    : sim.FindClearSpace(target, target.Position);
-                target.Position = settled;
-            }
+            BrunoD.SettleDispelledTarget(sim, target);
         }
 
         internal override void Write(BinaryWriter w)
@@ -471,7 +465,7 @@ namespace Fbt.Core
             int level = Simulation.BoostCombatLevel(caster, GrabCombatLevel, out int clampDelta);
             var attackDir = Simulation.SafeDirection(exitPortal.SurfacePosition, target.Position, ExitStrikeDir, out _);
 
-            if (!CanGrabTarget(sim, caster, target, level)) return false;
+            if (!CanGrabTarget(sim, caster, target, level, clampDelta)) return false;
 
             float estGrabDmg = sim.EstimateHitDamage(caster, target, caster.Agility * EffectiveGrabDamageMultiplier(caster), magical: true);
             var def = sim.ResolveDefense(target, level, attackDir, hitCenter, canParry: true, out _,
@@ -763,7 +757,7 @@ namespace Fbt.Core
         {
             var hitCenter = ExitStrikePoint;
             float hitRadius = GrabRadius;
-            int level = ExitE != null ? ExitE.EffectiveCombatLevel(caster) : GrabCombatLevel;
+            int level = Simulation.BoostCombatLevel(caster, GrabCombatLevel, out int clampDelta);
             Unit best = null;
             bool bestIsHero = false;
             float bestDistSq = float.PositiveInfinity;
@@ -774,7 +768,7 @@ namespace Fbt.Core
                 if (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Master) continue;
                 if (!sim.CanHitEnemy(caster, u, isDirect: true)) continue;
                 if (!IsInsidePortalHitVolume(portal, hitCenter, hitRadius, u)) continue;
-                if (!CanGrabTarget(sim, caster, u, level)) continue;
+                if (!CanGrabTarget(sim, caster, u, level, clampDelta)) continue;
 
                 bool isHero = u.Kind == UnitKind.Hero;
                 float dSq = Vector2.DistanceSquared(u.Position, hitCenter);
@@ -788,28 +782,8 @@ namespace Fbt.Core
             return best;
         }
 
-        static bool CanGrabTarget(Simulation sim, Unit caster, Unit target, int grabLevel)
-        {
-            if (target == null || !target.IsAlive || target.IsHiddenFromMap) return false;
-            if (target.IsComboProtected || target.IsComboAnchored) return false;
-            if (target.Casting != null && target.Casting.IsCombo) return false;
-            if (target.Dash != null)
-            {
-                var d = target.Dash;
-                if (d.AbilityIndex >= 0 && d.AbilityIndex < target.abilities.Count)
-                {
-                    var dashAb = target.abilities[d.AbilityIndex];
-                    if (dashAb.IsCombo || dashAb.IgnoresStunDuringDash(target, d) || dashAb.DeflectsClashingAttacks(target, d))
-                        return false;
-                }
-                if (d.Params.Level > grabLevel)
-                    return false;
-            }
-            if (target.IsAnchored || ReactionCharmModifier.IsStunGuarded(target)) return false;
-            if (sim.IsKnockbackBlocked(target, caster)) return false;
-            if (Simulation.IgnoresActiveStun(target)) return false;
-            return true;
-        }
+        static bool CanGrabTarget(Simulation sim, Unit caster, Unit target, int grabLevel, int clampDelta = 0) =>
+            Simulation.CanGrabEnemy(sim, caster, target, grabLevel, clampDelta);
 
         static bool IsInsidePortalHitVolume(in BrunoZipperPortal portal, Vector2 hitCenter, float hitRadius, Unit target)
         {

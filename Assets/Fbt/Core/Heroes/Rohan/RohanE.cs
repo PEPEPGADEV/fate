@@ -338,9 +338,7 @@ namespace Fbt.Core
         void EmitRipCue(Simulation sim, Unit caster, int victimId, Vector2 pos, int hudSlot, int cueKind)
         {
             ripSeq = (ripSeq + 1) & 0xFFFF;
-            int idx = caster.abilities.IndexOf(this);
-            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: pos,
-                secondaryId: EncodeRipCue(victimId, hudSlot, cueKind, ripSeq));
+            EmitCue(sim, caster, EncodeRipCue(victimId, hudSlot, cueKind, ripSeq), position: pos);
         }
 
         static bool TryPickRippableSlot(Simulation sim, Unit caster, Unit victim, int seq, out int abilityIndex, out int hudSlot)

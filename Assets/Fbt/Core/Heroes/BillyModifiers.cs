@@ -99,28 +99,6 @@ namespace Fbt.Core
         }
     }
 
-    /// <summary>Billy W+D Dimensional Lock (blocks blinks and teleport seals for 1 s; dispellable).</summary>
-    public sealed class BillyDimensionalLockModifier : Modifier
-    {
-        public float TotalDuration { get; internal set; } = 1f;
-        public override bool DisablesTeleport => true;
-        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
-
-        public static BillyDimensionalLockModifier Of(Unit unit)
-        {
-            if (unit != null) foreach (var m in unit.modifiers) if (m is BillyDimensionalLockModifier l) return l;
-            return null;
-        }
-
-        internal override void Write(BinaryWriter w) => w.Write(TotalDuration);
-        internal override void Read(BinaryReader r)
-        {
-            TotalDuration = r.ReadSingle();
-            if (!(TotalDuration > 0f && TotalDuration <= 30f))
-                throw new InvalidDataException("Bad Billy dimensional lock modifier.");
-        }
-    }
-
     /// <summary>Billy R+D Highnoon slow (-30% MS for 3 s; dispellable).</summary>
     public sealed class BillyHighnoonSlowModifier : Modifier
     {

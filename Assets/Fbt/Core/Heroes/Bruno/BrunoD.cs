@@ -1070,12 +1070,16 @@ namespace Fbt.Core
             ClearPendingHiddenPlacement();
         }
 
-        void EmitCue(Simulation sim, Unit caster, int cue, Vector2 pos, int portalId)
+        internal static void SettleDispelledTarget(Simulation sim, Unit target)
         {
-            int idx = caster.abilities.IndexOf(this);
-            int packed = (cue << 10) | (portalId & 0x3FF);
-            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: pos, secondaryId: packed);
+            if (sim == null || target == null || !target.IsAlive) return;
+            target.Position = sim.Nav != null && sim.Nav.IsLoaded
+                ? sim.FindClearSpace(target, sim.SettleOnNav(target.Position))
+                : sim.FindClearSpace(target, target.Position);
         }
+
+        void EmitCue(Simulation sim, Unit caster, int cue, Vector2 pos, int portalId) =>
+            base.EmitCue(sim, caster, (cue << 10) | (portalId & 0x3FF), position: pos);
 
         public static void UnpackCue(int secondaryId, out int cue, out int portalId)
         {

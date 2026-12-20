@@ -52,9 +52,10 @@ namespace Fbt.Core
 
         public HeiQRecast Recast { get; internal set; }
 
-        public int Charges { get; private set; } = 1;
-        public float ChargeRestoreRemaining { get; private set; }
-        float lastChargeRestoreTotal = 10.0f;
+        ChargePool charges = new ChargePool(1, 10.0f);
+
+        public int Charges => charges.Charges;
+        public float ChargeRestoreRemaining => charges.RestoreRemaining;
 
         public int ActiveProjectileId { get; private set; } = -1;
         public int TetheredTargetId { get; internal set; } = -1;
@@ -79,14 +80,11 @@ namespace Fbt.Core
         public override DamageKind DamageKind => DamageKind.Magical;
         public override bool IsToggleOn(Unit caster) => !TargetsProps;
 
-        public override (int current, int max) SlotCounter(Unit caster)
-        {
-            int max = EffectiveMaxCharges(caster);
-            return max > 1 ? (Charges, max) : (0, 0);
-        }
+        public override (int current, int max) SlotCounter(Unit caster) =>
+            charges.SlotCounter(EffectiveMaxCharges(caster));
 
         public override (float remaining, float total) ChargeCooldown =>
-            ChargeRestoreRemaining > 0f ? (ChargeRestoreRemaining, lastChargeRestoreTotal) : (0f, 0f);
+            charges.ChargeCooldown(MaxCharges);
 
         bool IRightClickToggleAbility.CanRightClickToggle(Unit caster) => caster != null && caster.IsAlive;
         bool IRightClickToggleAbility.ToggleRightClickMode(Simulation sim, Unit caster)
@@ -98,7 +96,7 @@ namespace Fbt.Core
         internal override bool HasSnapshotState =>
             ActiveProjectileId >= 0 || TetheredTargetId >= 0 || TetheredPropId >= 0 || TetheredDaggerSeq > 0
             || PullingPropId >= 0 || PullingPropProjectileId >= 0 || RecastRemaining > 1e-4f
-            || !TargetsProps || Charges != MaxCharges || ChargeRestoreRemaining > 1e-4f;
+            || !TargetsProps || charges.HasNonDefaultState(MaxCharges);
 
         public static HeiQ FromData()
         {
@@ -109,7 +107,7 @@ namespace Fbt.Core
             {
                 CastTime = Kv1.Float(v, "custom_cast_time", 0.22f),
                 Cooldown = cd,
-                lastChargeRestoreTotal = Math.Max(0.5f, cd),
+                charges = new ChargePool(1, Math.Max(0.5f, cd)),
                 Range = Kv1.Float(v, "range", 1150f),
                 Speed = Kv1.Float(v, "speed", 4400f),
                 HitRadius = Kv1.Float(v, "radius", 65f),
@@ -181,27 +179,17 @@ namespace Fbt.Core
         public float RawPropShockDamage(Unit caster) => (caster?.Agility ?? 0f) * PropShockAgiMult;
 
         protected internal override bool CanCast(Simulation sim, Unit caster) =>
-            EffectiveMaxCharges(caster) <= 1 || Charges > 0;
+            EffectiveMaxCharges(caster) <= 1 || charges.Charges > 0;
 
         void SpendChargeOrCooldown(Simulation sim, Unit caster)
         {
             int max = EffectiveMaxCharges(caster);
-            if (max <= 1)
+            if (!charges.SpendCharge(max, EffectiveChargeRestoreTime(caster), sim.Wtf))
             {
                 CooldownRemaining = sim.Wtf ? 0f : EffectiveCooldown(caster);
                 return;
             }
-            float total = EffectiveChargeRestoreTime(caster);
-            lastChargeRestoreTotal = total;
             CooldownRemaining = 0f;
-            if (sim.Wtf)
-            {
-                Charges = max;
-                ChargeRestoreRemaining = 0f;
-                return;
-            }
-            if (Charges >= max) ChargeRestoreRemaining = total;
-            Charges = Math.Max(0, Charges - 1);
         }
 
         protected internal override void ApplyCompleteCooldown(Simulation sim, Unit caster) =>
@@ -214,94 +202,21 @@ namespace Fbt.Core
 
         internal void OnTalentsChanged(Unit caster, int unlockedNode)
         {
-            int max = EffectiveMaxCharges(caster);
-            float total = EffectiveChargeRestoreTime(caster);
-            lastChargeRestoreTotal = total;
-            if (max <= 1)
-            {
-                if (Charges <= 0 && ChargeRestoreRemaining > 0f)
-                    CooldownRemaining = Math.Max(CooldownRemaining, ChargeRestoreRemaining);
-                if (CooldownRemaining > total) CooldownRemaining = total;
-                Charges = MaxCharges;
-                ChargeRestoreRemaining = 0f;
-                return;
-            }
-
-            if (unlockedNode == HeiTalents.ShadowDouble)
-            {
-                if (CooldownRemaining > 0f)
-                {
-                    ChargeRestoreRemaining = Math.Min(total, CooldownRemaining);
-                    CooldownRemaining = 0f;
-                    Charges = Math.Min(max, HeiTalents.ShadowDoubleBonusQCharges);
-                }
-                else
-                {
-                    Charges = Math.Min(max, Charges + HeiTalents.ShadowDoubleBonusQCharges);
-                }
-            }
-            else if (Charges > max)
-            {
-                Charges = max;
-            }
-
-            if (Charges >= max) ChargeRestoreRemaining = 0f;
-            else if (ChargeRestoreRemaining <= 0f) ChargeRestoreRemaining = total;
-            else if (ChargeRestoreRemaining > total) ChargeRestoreRemaining = total;
+            float cd = CooldownRemaining;
+            charges.SyncTalents(
+                EffectiveMaxCharges(caster),
+                MaxCharges,
+                EffectiveChargeRestoreTime(caster),
+                ref cd,
+                unlockedNode == HeiTalents.ShadowDouble ? HeiTalents.ShadowDoubleBonusQCharges : 0);
+            CooldownRemaining = cd;
         }
 
-        public float RefillCharges(Unit caster = null)
-        {
-            int max = EffectiveMaxCharges(caster);
-            float total = EffectiveChargeRestoreTime(caster);
-            lastChargeRestoreTotal = total;
-            if (max <= 1)
-            {
-                Charges = MaxCharges;
-                ChargeRestoreRemaining = 0f;
-                return 0f;
-            }
-            int missing = Math.Max(0, max - Charges);
-            float restored = missing > 0
-                ? (ChargeRestoreRemaining > 0f ? ChargeRestoreRemaining : total) + Math.Max(0, missing - 1) * total
-                : 0f;
-            Charges = max;
-            ChargeRestoreRemaining = 0f;
-            return restored;
-        }
+        public float RefillCharges(Unit caster = null) =>
+            charges.Refill(EffectiveMaxCharges(caster), MaxCharges, EffectiveChargeRestoreTime(caster));
 
-        void StepCharges(Simulation sim, Unit caster, float cdDt)
-        {
-            int max = EffectiveMaxCharges(caster);
-            float total = EffectiveChargeRestoreTime(caster);
-            lastChargeRestoreTotal = total;
-            if (max <= 1)
-            {
-                Charges = MaxCharges;
-                ChargeRestoreRemaining = 0f;
-                return;
-            }
-            if (sim.Wtf)
-            {
-                Charges = max;
-                ChargeRestoreRemaining = 0f;
-                return;
-            }
-            if (Charges >= max)
-            {
-                Charges = max;
-                ChargeRestoreRemaining = 0f;
-                return;
-            }
-            if (ChargeRestoreRemaining <= 0f) ChargeRestoreRemaining = total;
-            ChargeRestoreRemaining -= cdDt;
-            while (Charges < max && ChargeRestoreRemaining <= 1e-4f)
-            {
-                Charges++;
-                if (Charges < max) ChargeRestoreRemaining += total;
-                else ChargeRestoreRemaining = 0f;
-            }
-        }
+        void StepCharges(Simulation sim, Unit caster, float cdDt) =>
+            charges.Step(EffectiveMaxCharges(caster), MaxCharges, EffectiveChargeRestoreTime(caster), cdDt, sim.Wtf);
 
         internal override void StepWhileDead(Simulation sim, Unit caster, float dt) =>
             StepCharges(sim, caster, Simulation.TickDt * caster.TimeScaleFor(TimeChannel.Cooldown));
@@ -875,14 +790,11 @@ namespace Fbt.Core
         internal override void OnRoundReset(Simulation sim, Unit caster)
         {
             CancelActive(sim, caster);
-            Charges = EffectiveMaxCharges(caster);
-            ChargeRestoreRemaining = 0f;
-            lastChargeRestoreTotal = EffectiveChargeRestoreTime(caster);
+            charges.Reset(EffectiveMaxCharges(caster), EffectiveChargeRestoreTime(caster));
         }
 
         internal override void WriteState(BinaryWriter w)
         {
-            int maxAllowed = MaxCharges + HeiTalents.ShadowDoubleBonusQCharges;
             w.Write(ActiveProjectileId);
             w.Write(TetheredTargetId);
             w.Write(TetheredPropId);
@@ -891,33 +803,37 @@ namespace Fbt.Core
             w.Write(PullingPropProjectileId);
             w.Write(RecastRemaining);
             w.Write(TargetsProps);
-            w.Write((byte)Math.Clamp(Charges, 0, maxAllowed));
-            w.Write(ChargeRestoreRemaining);
+            charges.WriteState(w);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
         {
-            ActiveProjectileId = r.ReadInt32();
-            TetheredTargetId = r.ReadInt32();
-            TetheredPropId = r.ReadInt32();
-            TetheredDaggerSeq = r.ReadInt32();
-            PullingPropId = r.ReadInt32();
-            PullingPropProjectileId = r.ReadInt32();
-            RecastRemaining = r.ReadSingle();
-            TargetsProps = r.ReadBoolean();
-            int charges = r.ReadByte();
-            float restoreRem = r.ReadSingle();
+            int activeProj = r.ReadInt32();
+            int tetherTarget = r.ReadInt32();
+            int tetherProp = r.ReadInt32();
+            int tetherDagger = r.ReadInt32();
+            int pullProp = r.ReadInt32();
+            int pullPropProj = r.ReadInt32();
+            float recastRem = r.ReadSingle();
+            bool targetsProps = r.ReadBoolean();
             int maxAllowed = MaxCharges + HeiTalents.ShadowDoubleBonusQCharges;
-            if (ActiveProjectileId < -1 || TetheredTargetId < -1 || TetheredPropId < -1
-                || TetheredDaggerSeq < -1
-                || PullingPropId < -1 || PullingPropProjectileId < -1
-                || !(RecastRemaining >= 0f && RecastRemaining <= 30f)
-                || charges > maxAllowed
-                || !(restoreRem >= 0f && restoreRem <= 120f))
+            var nextCharges = new ChargePool(MaxCharges, EffectiveChargeRestoreTime(caster));
+            nextCharges.ReadState(r, maxAllowed, nameof(HeiQ));
+            if (activeProj < -1 || tetherTarget < -1 || tetherProp < -1
+                || tetherDagger < -1
+                || pullProp < -1 || pullPropProj < -1
+                || !(recastRem >= 0f && recastRem <= 30f)
+                || nextCharges.RestoreRemaining > 120f)
                 throw new InvalidDataException("Bad HeiQ snapshot state.");
-            Charges = charges;
-            ChargeRestoreRemaining = restoreRem;
-            lastChargeRestoreTotal = EffectiveChargeRestoreTime(caster);
+            ActiveProjectileId = activeProj;
+            TetheredTargetId = tetherTarget;
+            TetheredPropId = tetherProp;
+            TetheredDaggerSeq = tetherDagger;
+            PullingPropId = pullProp;
+            PullingPropProjectileId = pullPropProj;
+            RecastRemaining = recastRem;
+            TargetsProps = targetsProps;
+            charges = nextCharges;
         }
 
         internal override void ResetSnapshotState()
@@ -930,8 +846,7 @@ namespace Fbt.Core
             PullingPropProjectileId = -1;
             RecastRemaining = 0f;
             TargetsProps = true;
-            Charges = MaxCharges;
-            ChargeRestoreRemaining = 0f;
+            charges.Reset(MaxCharges);
         }
     }
 }

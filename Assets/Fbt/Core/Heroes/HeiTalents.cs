@@ -54,8 +54,8 @@ namespace Fbt.Core
 
         // Red talents (12..13, mutually exclusive)
         /// <summary>
-        /// Red 1 — Contractor's Judgment («Приговор Контрактора»): upgrades non-targeted AoE R (23 s CD, 0.8 s cast
-        /// with anti-stun, +30% speed, 6-dagger ring scatter), allows casting targeted R during W, and unlocks
+        /// Red 1 — Contractor's Judgment («Приговор Контрактора»): upgrades non-targeted AoE R (23 s CD, 0.8 s cast,
+        /// +30% speed, 6-dagger ring scatter), allows casting targeted R during W, and unlocks
         /// targeted R on an enemy whose range (+50/stack up to 3, global at 4+) and effects scale with 0–5 lightning
         /// conditions (finisher-only → 7 strikes + finisher → pure single-impact strikes → 6-dagger ring → global
         /// range → 750 u prop electrify + 1500 u electrified prop pull), applying a 15 s reveal + 9%/stack

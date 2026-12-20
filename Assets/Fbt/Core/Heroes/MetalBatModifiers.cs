@@ -112,24 +112,6 @@ namespace Fbt.Core
         }
     }
 
-    /// <summary>Immobilizes and anchors the captured victim during Metal Bat's Grand Slam combo.</summary>
-    public sealed class MetalBatComboHoldModifier : Modifier
-    {
-        public override bool Stuns => true;
-        public override bool Anchors => true;
-        public override bool BlocksActions => true;
-        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
-
-        public static MetalBatComboHoldModifier Of(Unit unit)
-        {
-            if (unit != null) foreach (var m in unit.modifiers) if (m is MetalBatComboHoldModifier h) return h;
-            return null;
-        }
-
-        internal override void Write(BinaryWriter w) { }
-        internal override void Read(BinaryReader r) { }
-    }
-
     /// <summary>
     /// Yellow 2 (Heavy Ball / «Тяжёлый мяч») airborne suspension on an enemy hero:
     /// floats them up along <see cref="DynamicMapProp.ComputeFloatArcHeight"/> so Q can bat them like an object

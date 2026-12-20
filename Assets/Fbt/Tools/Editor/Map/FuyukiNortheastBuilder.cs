@@ -14,34 +14,34 @@ namespace Fbt.Tools
     /// </summary>
     public static partial class FuyukiNortheastBuilder
     {
-        public const string ReliefPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/Relief.prefab";
-        public const string ArenaBasePrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/ArenaBase.prefab";
-        public const string OutskirtsPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/OutskirtsPort.prefab";
-        public const string TreesPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/Trees.prefab";
-        public const string StreetLampsPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/StreetLamps.prefab";
+        public const string ReliefPrefabPath = FuyukiPaths.ReliefPrefab;
+        public const string ArenaBasePrefabPath = FuyukiPaths.ArenaBasePrefab;
+        public const string OutskirtsPrefabPath = FuyukiPaths.OutskirtsPortPrefab;
+        public const string TreesPrefabPath = FuyukiPaths.TreesPrefab;
+        public const string StreetLampsPrefabPath = FuyukiPaths.StreetLampsPrefab;
 
-        public const string OutskirtsMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/OutskirtsPort_meshes.asset";
-        public const string ReliefMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/Relief_meshes.asset";
-        public const string NortheastMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiNortheast_meshes.asset";
+        public const string OutskirtsMeshesPath = FuyukiPaths.OutskirtsMeshes;
+        public const string ReliefMeshesPath = FuyukiPaths.ReliefMeshes;
+        public const string NortheastMeshesPath = FuyukiPaths.MeshesDir + "/FuyukiNortheast_meshes.asset";
 
-        const string WallMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_078.mat";
-        const string CopingMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_079.mat";
-        const string IronMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_wrought_iron.mat";
-        const string RailBarMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_123.mat";
-        const string HandrailMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_110.mat";
-        const string LanternGlowMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_lantern_glow.mat";
-        const string WoodMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_park_wood.mat";
-        const string QuayConcreteMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_103.mat";
+        const string WallMatPath = FuyukiPaths.WallMat;
+        const string CopingMatPath = FuyukiPaths.CopingMat;
+        const string IronMatPath = FuyukiPaths.IronMat;
+        const string RailBarMatPath = FuyukiPaths.RailBarMat;
+        const string HandrailMatPath = FuyukiPaths.HandrailMat;
+        const string LanternGlowMatPath = FuyukiPaths.LanternGlowMat;
+        const string WoodMatPath = FuyukiPaths.ParkWoodMat;
+        const string QuayConcreteMatPath = FuyukiPaths.StepsMat;
 
-        const string ContainerRedMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_port_container_red.mat";
-        const string ContainerBlueMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_port_container_blue.mat";
-        const string ContainerOchreMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_port_container_ochre.mat";
-        const string HazardYellowMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_port_yellow.mat";
-        const string HazardDarkMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_port_dark.mat";
-        const string KioskWallMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_port_kiosk.mat";
+        const string ContainerRedMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_port_container_red.mat";
+        const string ContainerBlueMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_port_container_blue.mat";
+        const string ContainerOchreMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_port_container_ochre.mat";
+        const string HazardYellowMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_port_yellow.mat";
+        const string HazardDarkMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_port_dark.mat";
+        const string KioskWallMatPath = FuyukiPaths.MaterialsDir + "/fuyuki_port_kiosk.mat";
 
-        const string SakuraPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Trees/FuyukiTree_tex_370_02.prefab";
-        const string GreenTreePrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Trees/FuyukiTree_tex_371_01.prefab";
+        const string SakuraPrefabPath = FuyukiPaths.TreesDir + "/FuyukiTree_tex_370_02.prefab";
+        const string GreenTreePrefabPath = FuyukiPaths.TreesDir + "/FuyukiTree_tex_371_01.prefab";
 
         const float PromenadeY = 1.28f;
         const float ShintoUpperY = 2.56f;
@@ -620,8 +620,8 @@ namespace Fbt.Tools
             in TerraceWallMeshes m,
             Material wallMat, Material copingMat, Material ironMat, Material handrailMat)
         {
-            var root = PrefabUtility.LoadPrefabContents(ReliefPrefabPath);
-            try
+            var walls = m;
+            FuyukiDistrictUtils.EditPrefab(ReliefPrefabPath, root =>
             {
                 foreach (var mf in root.GetComponentsInChildren<MeshFilter>(true))
                 {
@@ -648,17 +648,11 @@ namespace Fbt.Tools
 
                 var group = new GameObject("NortheastTerraceWalls");
                 group.transform.SetParent(fuyukiRelief, false);
-                FuyukiDistrictUtils.AddNode(group.transform, "walls_ne_retaining", m.RetainingWalls, wallMat, MapSurfaceKind.Obstacle, false);
-                FuyukiDistrictUtils.AddNode(group.transform, "kerbs_ne_retaining", m.RetainingCoping, copingMat, MapSurfaceKind.Ignored, false);
-                FuyukiDistrictUtils.AddNode(group.transform, "iron_ne_balustrade", m.BalustradeIron, ironMat, MapSurfaceKind.Ignored, false);
-                FuyukiDistrictUtils.AddNode(group.transform, "handrails_ne_stairs", m.Handrails, handrailMat, MapSurfaceKind.Ignored, false);
-
-                PrefabUtility.SaveAsPrefabAsset(root, ReliefPrefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+                FuyukiDistrictUtils.AddNode(group.transform, "walls_ne_retaining", walls.RetainingWalls, wallMat, MapSurfaceKind.Obstacle, false);
+                FuyukiDistrictUtils.AddNode(group.transform, "kerbs_ne_retaining", walls.RetainingCoping, copingMat, MapSurfaceKind.Ignored, false);
+                FuyukiDistrictUtils.AddNode(group.transform, "iron_ne_balustrade", walls.BalustradeIron, ironMat, MapSurfaceKind.Ignored, false);
+                FuyukiDistrictUtils.AddNode(group.transform, "handrails_ne_stairs", walls.Handrails, handrailMat, MapSurfaceKind.Ignored, false);
+            });
         }
     }
 }

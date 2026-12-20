@@ -90,8 +90,9 @@ namespace Fbt.View
             if (victim.HiddenByFog || victim.Transform == null || !victim.Transform.gameObject.activeSelf) return;
 
             var victimUnit = drawnWorld?.GetUnit(targetId);
-            var pos = victimUnit != null ? WorldScale.ToWorld(victimUnit.Position) : victim.Transform.position;
-            pos.y = WorldScale.GroundY(pos.x, pos.z);
+            Vector3 pos;
+            if (victimUnit != null) pos = WorldScale.ToWorld(victimUnit.Position);
+            else { pos = victim.Transform.position; pos.y = WorldScale.GroundY(pos.x, pos.z); }
             var rot = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
 
             SpawnWc3ChestEffect(AbilityVisual.LiShuwenEHitEnemyEffect, caster, targetId, victim, 1.20f);

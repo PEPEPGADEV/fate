@@ -12,9 +12,6 @@ namespace Fbt.View
         const float BookRulePopPeakScale = 1.34f;
         static readonly string[] BookRuleRoman = { "I", "II", "III" };
 
-        static FontAsset cachedBookRuleSerif;
-        static bool bookRuleSerifTried;
-
         struct CommandBookSource
         {
             public Unit Owner;
@@ -60,14 +57,6 @@ namespace Fbt.View
         readonly List<CommandBookSource> commandBookSources = new List<CommandBookSource>(4);
         bool commandBookSourcesPrepared;
 
-        static FontAsset BookRuleSerifFont()
-        {
-            if (cachedBookRuleSerif != null || bookRuleSerifTried) return cachedBookRuleSerif;
-            bookRuleSerifTried = true;
-            cachedBookRuleSerif = Resources.Load<FontAsset>("Hud/Fonts/PhilosopherBoldSDF");
-            return cachedBookRuleSerif;
-        }
-
         static void InitCommandBookBadge(Bar bar)
         {
             var root = new VisualElement { pickingMode = PickingMode.Ignore };
@@ -76,7 +65,7 @@ namespace Fbt.View
 
             var label = new Label { pickingMode = PickingMode.Ignore };
             label.AddToClassList("world-book-rule-label");
-            var serif = BookRuleSerifFont();
+            var serif = HudAssets.LoadSerifFont();
             if (serif != null)
                 label.style.unityFontDefinition = FontDefinition.FromSDFFont(serif);
 

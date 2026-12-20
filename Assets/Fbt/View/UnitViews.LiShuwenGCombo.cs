@@ -210,8 +210,9 @@ namespace Fbt.View
             var dir2 = combo.AttackDir.LengthSquared() > 1e-6f ? combo.AttackDir : Simulation.SafeForward(unit);
             var dir3 = new Vector3(dir2.X, 0f, dir2.Y).normalized;
             var rot = dir3.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(dir3) : (e.Transform != null ? e.Transform.rotation : Quaternion.identity);
-            var casterGround = e.Transform != null ? e.Transform.position : WorldScale.ToWorld(unit.Position);
-            casterGround.y = WorldScale.GroundY(casterGround.x, casterGround.z);
+            Vector3 casterGround;
+            if (e.Transform != null) { casterGround = e.Transform.position; casterGround.y = WorldScale.GroundY(casterGround.x, casterGround.z); }
+            else casterGround = WorldScale.ToWorld(unit.Position);
             var eventPos = ev.Position.LengthSquared() > 1e-4f ? WorldScale.ToWorld(ev.Position) : casterGround;
             bool visible = participant || !hidden || IsPointVisible(ev.Position);
 
@@ -644,8 +645,9 @@ namespace Fbt.View
                 var dir2 = combo.AttackDir.LengthSquared() > 1e-6f ? combo.AttackDir : Simulation.SafeForward(unit);
                 var dir3 = new Vector3(dir2.X, 0f, dir2.Y).normalized;
                 var rot = dir3.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(dir3) : casterRot;
-                var cGround = e.Transform != null ? e.Transform.position : WorldScale.ToWorld(unit.Position);
-                cGround.y = WorldScale.GroundY(cGround.x, cGround.z);
+                Vector3 cGround;
+                if (e.Transform != null) { cGround = e.Transform.position; cGround.y = WorldScale.GroundY(cGround.x, cGround.z); }
+                else cGround = WorldScale.ToWorld(unit.Position);
                 var vGround = combo.VictimId >= 0 && combo.VictimId < entries.Count && entries[combo.VictimId]?.Transform != null
                     ? entries[combo.VictimId].Transform.position
                     : WorldScale.ToWorld(combo.VictimAnchor);

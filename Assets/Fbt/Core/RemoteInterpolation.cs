@@ -206,41 +206,32 @@ namespace Fbt.Core
                 lastBlinks[u.Id] = (u.LastBlinkTick, u.LastTeleportTick, u.VisualSnapCount);
             }
 
-            StateEntry entry;
-            if (rawState.Array != null)
-            {
-                entry = CreatePooledEntry(world.Tick, rawState);
-            }
-            else
-            {
-                writeStream.SetLength(0);
-                world.WriteState(writeWriter);
-                writeWriter.Flush();
-                int len = (int)writeStream.Length;
-                byte[] buf = RentStateBuffer(len, out bool pooled);
-                Buffer.BlockCopy(writeStream.GetBuffer(), 0, buf, 0, len);
-                entry = new StateEntry(world.Tick, buf, len, pooled);
-            }
-
+            StateEntry entry = CaptureWorldEntry(world, rawState);
             ApplySameTickEntry(world.Tick, entry);
+        }
+
+        StateEntry CaptureWorldEntry(Simulation world, ArraySegment<byte> rawState)
+        {
+            if (rawState.Array != null)
+                return CreatePooledEntry(world.Tick, rawState);
+            writeStream.SetLength(0);
+            world.WriteState(writeWriter);
+            writeWriter.Flush();
+            int len = (int)writeStream.Length;
+            byte[] buf = RentStateBuffer(len, out bool pooled);
+            Buffer.BlockCopy(writeStream.GetBuffer(), 0, buf, 0, len);
+            return new StateEntry(world.Tick, buf, len, pooled);
         }
 
         internal void UpdateSameTickFromTrailer(long tick, ArraySegment<byte> rawState, int trailerOffset, int trailerLen)
         {
             if (tick != latestTick || latestTick < 0) return;
-            var span = rawState.Array.AsSpan(trailerOffset, trailerLen);
-            int at = 2; // skip pauseFlags, pauseTeam
-            int unitCount = BinaryPrimitives.ReadUInt16LittleEndian(span.Slice(at, 2)); at += 2;
+            var reader = new Simulation.InterpTrailerReader(rawState.Array.AsSpan(trailerOffset, trailerLen));
+            reader.ReadHeader(out _, out _, out _);
+            int unitCount = reader.ReadCount("units");
             for (int uId = 0; uId < unitCount; uId++)
             {
-                byte uFlags = span[at++];
-                bool alive = (uFlags & Simulation.TrailerUnitAlive) != 0;
-                bool hasPos = (uFlags & Simulation.TrailerUnitPos) != 0;
-                Vector2 pos = hasPos ? ReadVec2(span, ref at) : default;
-                float height = (uFlags & Simulation.TrailerUnitHeight) != 0 ? ReadSingle(span, ref at) : 0f;
-                long blinkTick = (uFlags & Simulation.TrailerUnitBlink) != 0 ? ReadInt64(span, ref at) : -1;
-                long tpTick = (uFlags & Simulation.TrailerUnitTeleport) != 0 ? ReadInt64(span, ref at) : -1;
-                int comboBlink = (uFlags & Simulation.TrailerUnitSnap) != 0 ? ReadInt32(span, ref at) : 0;
+                reader.ReadUnit(out bool alive, out bool hasPos, out var pos, out float height, out long blinkTick, out long tpTick, out int comboBlink);
                 if (!hasPos)
                 {
                     if (!history.TryGetValue(uId, out var existing) || existing.Count == 0) continue;
@@ -392,40 +383,19 @@ namespace Fbt.Core
             }
             PruneStaleProjectileHistories(world.Tick);
 
-            StateEntry entry;
-            if (rawState.Array != null)
-            {
-                entry = CreatePooledEntry(world.Tick, rawState);
-            }
-            else
-            {
-                writeStream.SetLength(0);
-                world.WriteState(writeWriter);
-                writeWriter.Flush();
-                int len = (int)writeStream.Length;
-                byte[] buf = RentStateBuffer(len, out bool pooled);
-                Buffer.BlockCopy(writeStream.GetBuffer(), 0, buf, 0, len);
-                entry = new StateEntry(world.Tick, buf, len, pooled);
-            }
+            StateEntry entry = CaptureWorldEntry(world, rawState);
             FinishRecordEntry(world.Tick, world.IsSimulationPaused, entry, now);
         }
 
         void RecordFromTrailerCore(long tick, bool isSimPaused, ArraySegment<byte> rawState, int trailerOffset, int trailerLen, double now)
         {
             latestTick = tick;
-            var span = rawState.Array.AsSpan(trailerOffset, trailerLen);
-            int at = 2; // skip pauseFlags, pauseTeam
-            int unitCount = BinaryPrimitives.ReadUInt16LittleEndian(span.Slice(at, 2)); at += 2;
+            var reader = new Simulation.InterpTrailerReader(rawState.Array.AsSpan(trailerOffset, trailerLen));
+            reader.ReadHeader(out _, out _, out _);
+            int unitCount = reader.ReadCount("units");
             for (int uId = 0; uId < unitCount; uId++)
             {
-                byte uFlags = span[at++];
-                bool alive = (uFlags & Simulation.TrailerUnitAlive) != 0;
-                bool hasPos = (uFlags & Simulation.TrailerUnitPos) != 0;
-                Vector2 pos = hasPos ? ReadVec2(span, ref at) : default;
-                float height = (uFlags & Simulation.TrailerUnitHeight) != 0 ? ReadSingle(span, ref at) : 0f;
-                long blinkTick = (uFlags & Simulation.TrailerUnitBlink) != 0 ? ReadInt64(span, ref at) : -1;
-                long tpTick = (uFlags & Simulation.TrailerUnitTeleport) != 0 ? ReadInt64(span, ref at) : -1;
-                int comboBlink = (uFlags & Simulation.TrailerUnitSnap) != 0 ? ReadInt32(span, ref at) : 0;
+                reader.ReadUnit(out bool alive, out bool hasPos, out var pos, out float height, out long blinkTick, out long tpTick, out int comboBlink);
 
                 if (!hasPos)
                 {
@@ -443,15 +413,10 @@ namespace Fbt.Core
                 RecordUnitSample(uId, tick, pos, height, alive, blinkTick, tpTick, comboBlink, samples);
             }
 
-            int projCount = BinaryPrimitives.ReadUInt16LittleEndian(span.Slice(at, 2)); at += 2;
+            int projCount = reader.ReadCount("projectiles");
             for (int i = 0; i < projCount; i++)
             {
-                byte pFlags = span[at++];
-                int pid = ReadInt32(span, ref at);
-                Vector2 pos = ReadVec2(span, ref at);
-                float speed = ReadSingle(span, ref at);
-                Vector2 stepEndPos = (pFlags & Simulation.TrailerProjStepEnd) != 0 ? ReadVec2(span, ref at) : pos;
-                bool portalTeleported = (pFlags & Simulation.TrailerProjPortal) != 0;
+                reader.ReadProjectile(out int pid, out var pos, out var stepEndPos, out float speed, out bool portalTeleported);
                 RecordProjectileSample(pid, tick, pos, stepEndPos, speed, portalTeleported);
             }
             PruneStaleProjectileHistories(tick);

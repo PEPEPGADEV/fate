@@ -163,16 +163,8 @@ namespace Fbt.Core
             return null;
         }
 
-        internal override void OnDispelled(Simulation sim, Unit target)
-        {
-            if (sim != null && target != null && target.IsAlive)
-            {
-                var settled = sim.Nav != null && sim.Nav.IsLoaded
-                    ? sim.FindClearSpace(target, sim.SettleOnNav(target.Position))
-                    : sim.FindClearSpace(target, target.Position);
-                target.Position = settled;
-            }
-        }
+        internal override void OnDispelled(Simulation sim, Unit target) =>
+            BrunoD.SettleDispelledTarget(sim, target);
 
         internal override void Write(BinaryWriter w)
         {

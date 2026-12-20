@@ -584,7 +584,7 @@ namespace Fbt.View
                         "Бесшумно ведёт за целью под маскировкой с сохранением медитации (скрыта полоска здоровья, нельзя выделить, защита от способностей по площади).",
                         "Сбивается получением урона; при истинном зрении цель видит Ли Шувэня, а следование замедляется.")
                     .TalentPoints("red", "F · ОТВЕТНЫЙ ПОТОК", "Hud/li_shuwen_f",
-                        $"Контрстойка {DescriptionBlocks.Guard("1\u00A0с")} {DescriptionBlocks.Muted("(подготовка 0\u00A0с, КД 30\u00A0с, LVL 2, порог ≥ 50 урона)")}: гасит вражеский удар и даёт {DescriptionBlocks.Guard("+100")} Гармонии.",
+                        $"Контрстойка {DescriptionBlocks.Guard("1\u00A0с")} {DescriptionBlocks.Muted($"(подготовка 0\u00A0с, КД 30\u00A0с, LVL 2, порог ≥ 50 за удар или ≥ {DescriptionBlocks.Num(LiShuwenF.DefaultProcAccumulatedDamage, "0")} суммарно)")}: гасит решающий вражеский удар и даёт {DescriptionBlocks.Guard("+100")} Гармонии.",
                         $"Перенос за спину: контрудар {DescriptionBlocks.Accent("1.38 × ЛОВ")} {DescriptionBlocks.Muted("(заморозка 0.6\u00A0с)")}, отталкивание {DescriptionBlocks.Accent("1.92 × ЛОВ")}.",
                         $"Вихревое торнадо на {DescriptionBlocks.Val("1.8\u00A0с")}: {DescriptionBlocks.Accent("2.2 × ЛОВ")}.")
                     .TalentPoints("red", "Q · БЕЗ ВТОРОГО УДАРА", "Hud/li_shuwen_q",

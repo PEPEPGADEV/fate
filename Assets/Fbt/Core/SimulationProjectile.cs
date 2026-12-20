@@ -387,15 +387,6 @@ namespace Fbt.Core
                     }
                 }
                 var nextPos = p.Position + p.Direction * step;
-                if (!p.PortalTeleported && p.Params.HitUnits && step > 1e-4f
-                    && TryRedirectProjectileThroughPortals(p, p.Position, nextPos, out var warpedPos))
-                {
-                    p.PortalTeleported = true;
-                    p.Position = warpedPos;
-                    p.From = warpedPos;
-                    p.Traveled += step;
-                    continue;
-                }
                 if ((p.Params.StopOnTerrain || p.Params.StopOnProps) && step > 1e-4f)
                 {
                     bool hitTerrain = false;
@@ -476,26 +467,6 @@ namespace Fbt.Core
                     finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
                 }
             }
-        }
-
-        bool TryRedirectProjectileThroughPortals(Projectile p, Vector2 fromPos, Vector2 toPos, out Vector2 exitPos)
-        {
-            exitPos = default;
-            if (p == null || p.PortalTeleported) return false;
-            EnsureAbilityCapabilities();
-            if (!anyProjectilePortalRedirect) return false;
-            for (int u = 0; u < units.Count; u++)
-            {
-                var owner = units[u];
-                if (owner == null || !owner.hasProjectilePortalRedirect || !owner.IsAlive || owner.Team != p.Team) continue;
-                for (int a = 0; a < owner.abilities.Count; a++)
-                {
-                    if (owner.abilities[a] is IProjectilePortalRedirectAbility redir
-                        && redir.TryRedirectAllyProjectile(this, owner, p, fromPos, toPos, out exitPos))
-                        return true;
-                }
-            }
-            return false;
         }
 
         // Lua ProjectileManagerEx:Parry: mirrors heading (or re-homes tracking projectile on previous sender / redirect target),
@@ -718,13 +689,6 @@ namespace Fbt.Core
                 p.Duration = Math.Max(p.Duration, p.Elapsed + Math.Max(0.25f, bonusDuration));
                 if (p.BatBoostCount < byte.MaxValue) p.BatBoostCount++;
                 p.LastBattedTick = Tick;
-
-                var source = GetUnit(p.SourceId);
-                if (p.SourceItem == ItemId.None && source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
-                {
-                    using (BeginAbilityDamageScope(source, p.AbilityIndex))
-                        source.abilities[p.AbilityIndex].OnProjectileBatted(this, source, p, batter);
-                }
 
                 outBatted?.Add(p);
                 count++;

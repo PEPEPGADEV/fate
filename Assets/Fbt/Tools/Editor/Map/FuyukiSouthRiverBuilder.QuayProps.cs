@@ -8,22 +8,6 @@ namespace Fbt.Tools
 {
     public static partial class FuyukiSouthRiverBuilder
     {
-        struct LampTemplates
-        {
-            public MeshStamp Pole;
-            public MeshStamp Plinth;
-            public MeshStamp Globe;
-        }
-
-        struct BotanicalTemplates
-        {
-            public MeshStamp BushPeony;
-            public MeshStamp FernRosette;
-            public MeshStamp PinkBlossomA;
-            public MeshStamp PinkBlossomB;
-            public MeshStamp Wildflowers;
-        }
-
         static List<Vector3> BuildLowerTierQuayProps(
             MeshGen canalWallGen, MeshGen canalCopeGen,
             MeshGen upperWallGen, MeshGen upperCopeGen,
@@ -36,8 +20,8 @@ namespace Fbt.Tools
             MeshGen planterBlossomGen, MeshGen planterWildflowerGen)
         {
             var lightPositions = new List<Vector3>();
-            var lamps = LoadNorthCanalLampTemplates();
-            var flora = LoadBotanicalTemplates();
+            var lamps = FuyukiDistrictUtils.LoadNorthCanalLampTemplates(RiverMeshesPath);
+            var flora = FuyukiDistrictUtils.LoadBotanicalTemplates(ArenaMeshesPath);
 
             // 1. Central Arched Pedestrian Footbridge (Z = 2.48, X in [-0.36, 13.32]) with jp_river_rail fences
             BuildCentralFootbridge(
@@ -86,90 +70,10 @@ namespace Fbt.Tools
             return lightPositions;
         }
 
-        static LampTemplates LoadNorthCanalLampTemplates()
-        {
-            var riverLib = FuyukiDistrictUtils.LoadAssetMeshLookup(RiverMeshesPath);
-            if (!riverLib.TryGetValue("River_m372", out var railMesh) || railMesh == null)
-            {
-                Debug.LogError("FuyukiSouthRiverBuilder: missing River_m372 in River_meshes.asset.");
-                return default;
-            }
-
-            var pivot = new Vector3(8.970f, 1.370f, 70.392f);
-            var pole = MeshStamp.ExtractSubmeshRegion(railMesh, 0, pivot, (a, b, c) =>
-            {
-                Vector3 mn = Vector3.Min(a, Vector3.Min(b, c));
-                Vector3 mx = Vector3.Max(a, Vector3.Max(b, c));
-                return mn.x >= 8.80f && mx.x <= 9.14f && mn.z >= 70.23f && mx.z <= 70.56f && mn.y >= 1.705f && (mx.z - mn.z) < 0.35f;
-            });
-            var plinth = MeshStamp.ExtractSubmeshRegion(railMesh, 1, pivot, (a, b, c) =>
-            {
-                Vector3 mid = (a + b + c) * (1f / 3f);
-                return mid.x >= 8.70f && mid.x <= 9.20f && mid.z >= 70.15f && mid.z <= 70.65f;
-            });
-            var globe = MeshStamp.ExtractSubmeshRegion(railMesh, 2, pivot, (a, b, c) =>
-            {
-                Vector3 mid = (a + b + c) * (1f / 3f);
-                return mid.x >= 8.80f && mid.x <= 9.15f && mid.z >= 70.20f && mid.z <= 70.58f;
-            });
-
-            if (!pole.IsValid || !plinth.IsValid || !globe.IsValid)
-                Debug.LogError($"FuyukiSouthRiverBuilder: River_m372 lamp template incomplete (pole={pole.IsValid}, plinth={plinth.IsValid}, globe={globe.IsValid}).");
-
-            return new LampTemplates { Pole = pole, Plinth = plinth, Globe = globe };
-        }
-
-        static BotanicalTemplates LoadBotanicalTemplates()
-        {
-            var arenaLib = FuyukiDistrictUtils.LoadAssetMeshLookup(ArenaMeshesPath);
-
-            MeshStamp Extract(string meshName, Vector2 pivotXZ, Func<Vector3, Vector3, Vector3, bool> pred)
-            {
-                if (!arenaLib.TryGetValue(meshName, out var mesh) || mesh == null)
-                {
-                    Debug.LogError($"FuyukiSouthRiverBuilder: missing botanical source mesh {meshName}.");
-                    return default;
-                }
-                var stamp = MeshStamp.ExtractNormalizedTriRegion(mesh, 0, pivotXZ, pred);
-                if (!stamp.IsValid)
-                    Debug.LogError($"FuyukiSouthRiverBuilder: botanical region filter matched 0 tris in {meshName}.");
-                return stamp;
-            }
-
-            return new BotanicalTemplates
-            {
-                BushPeony = Extract("ArenaBase_m139", new Vector2(7.97f, 47.67f), (a, b, c) =>
-                {
-                    Vector3 mid = (a + b + c) * (1f / 3f);
-                    return mid.x >= 7.10f && mid.x <= 8.80f && mid.z >= 46.85f && mid.z <= 48.45f;
-                }),
-                FernRosette = Extract("ArenaBase_m260", new Vector2(17.94f, 53.44f), (a, b, c) =>
-                {
-                    Vector3 mid = (a + b + c) * (1f / 3f);
-                    return mid.x >= 17.00f && mid.x <= 18.90f && mid.z >= 52.40f && mid.z <= 54.50f;
-                }),
-                PinkBlossomA = Extract("ArenaBase_m254", new Vector2(15.56f, 67.05f), (a, b, c) =>
-                {
-                    Vector3 mid = (a + b + c) * (1f / 3f);
-                    return mid.z >= 66.35f && mid.z <= 67.70f;
-                }),
-                PinkBlossomB = Extract("ArenaBase_m254", new Vector2(15.47f, 68.25f), (a, b, c) =>
-                {
-                    Vector3 mid = (a + b + c) * (1f / 3f);
-                    return mid.z >= 67.80f && mid.z <= 68.70f;
-                }),
-                Wildflowers = Extract("ArenaBase_m212", new Vector2(1.24f, 59.25f), (a, b, c) =>
-                {
-                    Vector3 mid = (a + b + c) * (1f / 3f);
-                    return mid.x >= 0.85f && mid.x <= 1.65f && mid.z >= 58.85f && mid.z <= 59.65f;
-                }),
-            };
-        }
-
         static void BuildAllRiverFencesAndLamps(
             MeshGen plinthGen, MeshGen railBarGen,
             MeshGen lanternFrameGen, MeshGen lanternGlowGen,
-            in LampTemplates lamps, List<Vector3> lightPositions)
+            in NorthCanalLampTemplates lamps, List<Vector3> lightPositions)
         {
             const float LowerCopeTopY = 1.350f;
             const float UpperCopeTopY = 2.630f;
@@ -225,98 +129,17 @@ namespace Fbt.Tools
             MeshGen plinthGen, MeshGen railBarGen,
             MeshGen lanternFrameGen, MeshGen lanternGlowGen,
             Vector3 from, Vector3 to, float[] lampStations,
-            in LampTemplates lamps, List<Vector3> lightPositions,
-            float[] plinthOnlyStations = null)
-        {
-            Vector3 delta = to - from;
-            float totalLen = delta.magnitude;
-            if (totalLen < 0.20f) return;
-
-            Vector3 dir = delta / totalLen;
-            Vector3 horizDir = new Vector3(delta.x, 0f, delta.z);
-            float horizLen = horizDir.magnitude;
-            float yaw = Mathf.Atan2(horizDir.x, horizDir.z) * Mathf.Rad2Deg;
-            float pitch = horizLen > 1e-4f ? -Mathf.Atan2(delta.y, horizLen) * Mathf.Rad2Deg : 0f;
-
-            var allPlinthStations = new List<float>();
-            if (lampStations != null) allPlinthStations.AddRange(lampStations);
-            if (plinthOnlyStations != null) allPlinthStations.AddRange(plinthOnlyStations);
-            allPlinthStations.Sort();
-
-            bool NearPlinth(float s, float pad)
-            {
-                for (int i = 0; i < allPlinthStations.Count; i++)
-                    if (Mathf.Abs(s - allPlinthStations[i]) < pad) return true;
-                return false;
-            }
-
-            if (lampStations != null)
-            {
-                foreach (float sLamp in lampStations)
-                {
-                    Vector3 lp = from + dir * sLamp;
-                    lamps.Plinth.Stamp(plinthGen, lp, yaw, Vector3.one);
-                    lamps.Pole.Stamp(lanternFrameGen, lp, yaw, Vector3.one);
-                    lamps.Globe.Stamp(lanternGlowGen, lp, yaw, Vector3.one);
-                    lightPositions.Add(lp + Vector3.up * 2.32f);
-                }
-            }
-            if (plinthOnlyStations != null)
-            {
-                foreach (float sPlinth in plinthOnlyStations)
-                    lamps.Plinth.Stamp(plinthGen, from + dir * sPlinth, yaw, Vector3.one);
-            }
-
-            // Main ~1.0m vertical posts (lit_123, 0.052 x 0.610 x 0.056m)
-            int postSegs = Mathf.Max(1, Mathf.RoundToInt(totalLen / 1.00f));
-            var postStations = new List<float>(postSegs + 1);
-            for (int i = 0; i <= postSegs; i++)
-            {
-                float s = totalLen * (i / (float)postSegs);
-                if (NearPlinth(s, 0.21f)) continue;
-                postStations.Add(s);
-                railBarGen.AddBox(from + dir * s + Vector3.up * 0.305f, new Vector3(0.052f, 0.610f, 0.056f), yaw);
-            }
-
-            // Continuous top rail (+0.580m) & upper-middle rail (+0.490m) passing above 0.343m stone plinths
-            Vector3 mid = (from + to) * 0.5f;
-            railBarGen.AddBox(mid + Vector3.up * 0.580f, new Vector3(0.048f, 0.040f, totalLen), yaw, pitch);
-            railBarGen.AddBox(mid + Vector3.up * 0.490f, new Vector3(0.026f, 0.026f, totalLen), yaw, pitch);
-
-            // Bottom rail (+0.090m) split neatly at stone plinth edges (+-0.185m)
-            float cur = 0f;
-            for (int i = 0; i <= allPlinthStations.Count; i++)
-            {
-                float segEnd = i < allPlinthStations.Count ? allPlinthStations[i] - 0.185f : totalLen;
-                if (segEnd - cur > 0.06f)
-                {
-                    Vector3 subMid = from + dir * ((cur + segEnd) * 0.5f);
-                    railBarGen.AddBox(subMid + Vector3.up * 0.090f, new Vector3(0.026f, 0.026f, segEnd - cur), yaw, pitch);
-                }
-                if (i < allPlinthStations.Count)
-                    cur = Mathf.Max(cur, allPlinthStations[i] + 0.185f);
-            }
-
-            // Dense 0.120m vertical pickets (0.018m square bars between bottom & upper-middle rails)
-            int picketCount = Mathf.FloorToInt(totalLen / 0.120f);
-            for (int k = 1; k < picketCount; k++)
-            {
-                float s = k * 0.120f;
-                if (s > totalLen - 0.06f || NearPlinth(s, 0.205f)) continue;
-                bool nearPost = false;
-                for (int p = 0; p < postStations.Count; p++)
-                    if (Mathf.Abs(s - postStations[p]) < 0.045f) { nearPost = true; break; }
-                if (nearPost) continue;
-                railBarGen.AddBox(from + dir * s + Vector3.up * 0.290f, new Vector3(0.018f, 0.400f, 0.018f), yaw);
-            }
-        }
+            in NorthCanalLampTemplates lamps, List<Vector3> lightPositions,
+            float[] plinthOnlyStations = null) =>
+            FuyukiDistrictUtils.AddNorthCanalFenceRun(plinthGen, railBarGen, lanternFrameGen, lanternGlowGen,
+                from, to, lampStations, in lamps, lightPositions, plinthOnlyStations);
 
         static void BuildCentralFootbridge(
             MeshGen canalWallGen, MeshGen canalCopeGen,
             MeshGen upperWallGen, MeshGen upperCopeGen,
             MeshGen railPostGen, MeshGen railBarGen,
             MeshGen lanternFrameGen, MeshGen lanternGlowGen,
-            MeshGen deckGen, in LampTemplates lamps, List<Vector3> lightPositions)
+            MeshGen deckGen, in NorthCanalLampTemplates lamps, List<Vector3> lightPositions)
         {
             const float xStart = -0.36f, xEnd = 13.32f;
             const float zMin = 0.96f, zMax = 4.00f;

@@ -138,74 +138,29 @@ namespace Fbt.Core
             dash.Params.TerrainMode == DashTerrainMode.Slide;
 
         // Advances along dir by step, sliding along MapNavGrid walls/corners instead of stopping on contact.
-        internal static Vector2 SlideStep(MapNavGrid nav, Vector2 pos, Vector2 dir, float step)
-        {
-            if (step <= 1e-4f || dir.LengthSquared() <= 1e-6f) return pos;
-            dir = Vector2.Normalize(dir);
-            var desired = pos + dir * step;
-            if (nav == null || !nav.IsLoaded || nav.TraceDashSegment(pos, desired, out var safe))
-                return desired;
-
-            float moved = Vector2.Distance(pos, safe);
-            pos = safe;
-            float rem = step - moved;
-            if (rem <= 1e-4f) return pos;
-
-            var best = pos;
-            float bestDistSq = 0f;
-            TryAxis(new Vector2(dir.X * rem, 0f));
-            TryAxis(new Vector2(0f, dir.Y * rem));
-            if (bestDistSq > 1e-4f) return best;
-
-            ReadOnlySpan<float> sinVals = stackalloc float[] { 0.5f, 0.70710678f, 0.8660254f };
-            ReadOnlySpan<float> cosVals = stackalloc float[] { 0.8660254f, 0.70710678f, 0.5f };
-            for (int i = 0; i < sinVals.Length; i++)
-            {
-                float c = cosVals[i], s = sinVals[i];
-                var left = new Vector2(dir.X * c - dir.Y * s, dir.X * s + dir.Y * c);
-                var right = new Vector2(dir.X * c + dir.Y * s, -dir.X * s + dir.Y * c);
-                float dLeft = Probe(left, out var pLeft);
-                float dRight = Probe(right, out var pRight);
-                if (dLeft > 1e-4f || dRight > 1e-4f)
-                    return dLeft >= dRight ? pLeft : pRight;
-            }
-            return pos;
-
-            void TryAxis(Vector2 delta)
-            {
-                if (delta.LengthSquared() <= 1e-6f) return;
-                var cand = pos + delta;
-                var end = nav.TraceDashSegment(pos, cand, out var s) ? cand : s;
-                float d2 = Vector2.DistanceSquared(pos, end);
-                if (d2 > bestDistSq) { bestDistSq = d2; best = end; }
-            }
-
-            float Probe(Vector2 probeDir, out Vector2 end)
-            {
-                float proj = MathF.Max(0f, Vector2.Dot(probeDir, dir));
-                var cand = pos + probeDir * (rem * proj);
-                end = nav.TraceDashSegment(pos, cand, out var s) ? cand : s;
-                return Vector2.DistanceSquared(pos, end);
-            }
-        }
+        internal static Vector2 SlideStep(MapNavGrid nav, Vector2 pos, Vector2 dir, float step) =>
+            SlideStepCore(sim: null, unit: null, nav: nav, pos: pos, dir: dir, step: step, attackLevel: 0, attackLevelClampDelta: 0);
 
         // Instance SlideStep / SlidePath: respects both static MapNavGrid and dynamic obstacles (e.g. Rohan's ink walls),
         // letting attack steps whose level exceeds the wall shield shatter it while blocking equal/lower-LVL steps.
-        internal Vector2 SlideStep(Unit unit, Vector2 pos, Vector2 dir, float step, int attackLevel = 0, int attackLevelClampDelta = 0)
+        internal Vector2 SlideStep(Unit unit, Vector2 pos, Vector2 dir, float step, int attackLevel = 0, int attackLevelClampDelta = 0) =>
+            SlideStepCore(sim: this, unit: unit, nav: Nav, pos: pos, dir: dir, step: step, attackLevel: attackLevel, attackLevelClampDelta: attackLevelClampDelta);
+
+        static Vector2 SlideStepCore(Simulation sim, Unit unit, MapNavGrid nav, Vector2 pos, Vector2 dir, float step, int attackLevel, int attackLevelClampDelta)
         {
             if (step <= 1e-4f || dir.LengthSquared() <= 1e-6f) return pos;
             dir = Vector2.Normalize(dir);
             var desired = pos + dir * step;
             float obsRadius = HullRadius * 0.65f;
-            if (attackLevel > 0)
-                TryBreachDynamicObstacles(unit, pos, desired, obsRadius, attackLevel, attackLevelClampDelta);
+            if (sim != null && attackLevel > 0)
+                sim.TryBreachDynamicObstacles(unit, pos, desired, obsRadius, attackLevel, attackLevelClampDelta);
 
-            bool hasNav = Nav != null && Nav.IsLoaded && (unit == null || !unit.HasFreePathing);
+            bool hasNav = nav != null && nav.IsLoaded && (unit == null || !unit.HasFreePathing);
             Vector2 navSafe = desired;
-            bool navBlocked = hasNav && !Nav.TraceDashSegment(pos, desired, out navSafe);
+            bool navBlocked = hasNav && !nav.TraceDashSegment(pos, desired, out navSafe);
             var navEnd = navBlocked ? navSafe : desired;
 
-            if (TraceDynamicObstacleSegment(unit, pos, navEnd, obsRadius, out var obsSafe, out var obsNormal))
+            if (sim != null && sim.TraceDynamicObstacleSegment(unit, pos, navEnd, obsRadius, out var obsSafe, out var obsNormal))
             {
                 var rem = navEnd - obsSafe;
                 if (rem.LengthSquared() > 1e-4f && obsNormal.LengthSquared() > 1e-6f)
@@ -215,9 +170,9 @@ namespace Fbt.Core
                     if (MathF.Abs(slide) > 1e-3f)
                     {
                         var slid = obsSafe + tangent * slide;
-                        if (hasNav && !Nav.TraceDashSegment(obsSafe, slid, out slid))
+                        if (hasNav && !nav.TraceDashSegment(obsSafe, slid, out slid))
                             { }
-                        if (TraceDynamicObstacleSegment(unit, obsSafe, slid, obsRadius, out var slideObsSafe, out _))
+                        if (sim.TraceDynamicObstacleSegment(unit, obsSafe, slid, obsRadius, out var slideObsSafe, out _))
                             slid = slideObsSafe;
                         if (Vector2.DistanceSquared(obsSafe, slid) > 1e-4f)
                             return slid;
@@ -254,13 +209,18 @@ namespace Fbt.Core
             }
             return pos;
 
+            Vector2 TraceStep(Vector2 from, Vector2 to)
+            {
+                var end = nav.TraceDashSegment(from, to, out var s) ? to : s;
+                if (sim != null && sim.TraceDynamicObstacleSegment(unit, from, end, obsRadius, out var obsEnd, out _))
+                    end = obsEnd;
+                return end;
+            }
+
             void TryAxis(Vector2 delta)
             {
                 if (delta.LengthSquared() <= 1e-6f) return;
-                var cand = pos + delta;
-                var end = Nav.TraceDashSegment(pos, cand, out var s) ? cand : s;
-                if (TraceDynamicObstacleSegment(unit, pos, end, obsRadius, out var obsEnd, out _))
-                    end = obsEnd;
+                var end = TraceStep(pos, pos + delta);
                 float d2 = Vector2.DistanceSquared(pos, end);
                 if (d2 > bestDistSq) { bestDistSq = d2; best = end; }
             }
@@ -268,46 +228,37 @@ namespace Fbt.Core
             float Probe(Vector2 probeDir, out Vector2 end)
             {
                 float proj = MathF.Max(0f, Vector2.Dot(probeDir, dir));
-                var cand = pos + probeDir * (remDist * proj);
-                end = Nav.TraceDashSegment(pos, cand, out var s) ? cand : s;
-                if (TraceDynamicObstacleSegment(unit, pos, end, obsRadius, out var obsEnd, out _))
-                    end = obsEnd;
+                end = TraceStep(pos, pos + probeDir * (remDist * proj));
                 return Vector2.DistanceSquared(pos, end);
             }
         }
 
         internal Vector2 SlidePath(Unit unit, Vector2 start, Vector2 dir, float distance, int attackLevel = 0, int attackLevelClampDelta = 0)
         {
-            if (distance <= 1e-4f || dir.LengthSquared() <= 1e-6f) return start;
-            dir = Vector2.Normalize(dir);
             EnsureAbilityCapabilities();
-            if ((Nav == null || !Nav.IsLoaded) && !anyDynamicTerrain) return start + dir * distance;
-            const float chunk = 16f;
-            var pos = start;
-            float remaining = distance;
-            while (remaining > 1e-4f)
-            {
-                float step = MathF.Min(chunk, remaining);
-                var next = SlideStep(unit, pos, dir, step, attackLevel, attackLevelClampDelta);
-                if (Vector2.DistanceSquared(pos, next) <= 1e-6f) break;
-                pos = next;
-                remaining -= step;
-            }
-            return pos;
+            if ((Nav == null || !Nav.IsLoaded) && !anyDynamicTerrain)
+                return distance > 1e-4f && dir.LengthSquared() > 1e-6f ? start + Vector2.Normalize(dir) * distance : start;
+            return SlidePathCore(sim: this, unit: unit, nav: Nav, start: start, dir: dir, distance: distance, attackLevel: attackLevel, attackLevelClampDelta: attackLevelClampDelta);
         }
 
         internal static Vector2 SlidePath(MapNavGrid nav, Vector2 start, Vector2 dir, float distance)
         {
+            if (nav == null || !nav.IsLoaded)
+                return distance > 1e-4f && dir.LengthSquared() > 1e-6f ? start + Vector2.Normalize(dir) * distance : start;
+            return SlidePathCore(sim: null, unit: null, nav: nav, start: start, dir: dir, distance: distance, attackLevel: 0, attackLevelClampDelta: 0);
+        }
+
+        static Vector2 SlidePathCore(Simulation sim, Unit unit, MapNavGrid nav, Vector2 start, Vector2 dir, float distance, int attackLevel, int attackLevelClampDelta)
+        {
             if (distance <= 1e-4f || dir.LengthSquared() <= 1e-6f) return start;
             dir = Vector2.Normalize(dir);
-            if (nav == null || !nav.IsLoaded) return start + dir * distance;
             const float chunk = 16f;
             var pos = start;
             float remaining = distance;
             while (remaining > 1e-4f)
             {
                 float step = MathF.Min(chunk, remaining);
-                var next = SlideStep(nav, pos, dir, step);
+                var next = SlideStepCore(sim, unit, nav, pos, dir, step, attackLevel, attackLevelClampDelta);
                 if (Vector2.DistanceSquared(pos, next) <= 1e-6f) break;
                 pos = next;
                 remaining -= step;

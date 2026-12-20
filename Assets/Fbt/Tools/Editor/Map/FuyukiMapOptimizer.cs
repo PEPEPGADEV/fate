@@ -20,13 +20,13 @@ namespace Fbt.Tools
     /// </summary>
     public static partial class FuyukiMapOptimizer
     {
-        const string OutRoot = "Assets/Art/Maps/Fuyuki";
-        const string MatDir = OutRoot + "/Materials";
-        const string MeshDir = OutRoot + "/Meshes";
-        const string LayerPrefabDir = OutRoot + "/Prefabs/Layers";
-        const string MapPrefabPath = OutRoot + "/Prefabs/FuyukiMap.prefab";
+        const string OutRoot = FuyukiPaths.Root;
+        const string MatDir = FuyukiPaths.MaterialsDir;
+        const string MeshDir = FuyukiPaths.MeshesDir;
+        const string LayerPrefabDir = FuyukiPaths.LayersDir;
+        const string MapPrefabPath = FuyukiPaths.MapPrefab;
         const string OptMeshesPath = MeshDir + "/FuyukiOptimized_meshes.asset";
-        const string OrigBindingsPath = MeshDir + "/FuyukiOrigBindings.asset";
+        const string OrigBindingsPath = FuyukiPaths.OrigBindings;
         const string PaletteMatPath = MatDir + "/fuyuki_building_palette.mat";
         const string PaletteTwoSidedMatPath = MatDir + "/fuyuki_building_palette_twosided.mat";
         const string BarkChunkMatPath = MatDir + "/fuyuki_bark_chunk.mat";
@@ -355,8 +355,7 @@ namespace Fbt.Tools
             foreach (var kv in byPrefab)
             {
                 if (!File.Exists(kv.Key)) continue;
-                var root = PrefabUtility.LoadPrefabContents(kv.Key);
-                try
+                FuyukiDistrictUtils.EditPrefab(kv.Key, root =>
                 {
                     bool changed = false;
                     foreach (var e in kv.Value)
@@ -374,12 +373,8 @@ namespace Fbt.Tools
                             changed = true;
                         }
                     }
-                    if (changed) PrefabUtility.SaveAsPrefabAsset(root, kv.Key);
-                }
-                finally
-                {
-                    PrefabUtility.UnloadPrefabContents(root);
-                }
+                    return changed;
+                });
             }
             bindings.Entries.Clear();
         }
@@ -387,8 +382,7 @@ namespace Fbt.Tools
         static void RevertMegaChunks(string prefabPath)
         {
             if (!File.Exists(prefabPath)) return;
-            var root = PrefabUtility.LoadPrefabContents(prefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(prefabPath, root =>
             {
                 bool changed = RemoveOptContainers(root.transform);
                 foreach (var mr in root.GetComponentsInChildren<MeshRenderer>(true))
@@ -399,19 +393,14 @@ namespace Fbt.Tools
                         changed = true;
                     }
                 }
-                if (changed) PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+                return changed;
+            });
         }
 
         static void RevertTreesAndOutskirtsChunks(string prefabPath)
         {
             if (!File.Exists(prefabPath)) return;
-            var root = PrefabUtility.LoadPrefabContents(prefabPath);
-            try
+            FuyukiDistrictUtils.EditPrefab(prefabPath, root =>
             {
                 bool changed = RemoveOptContainers(root.transform);
                 foreach (Transform ch in root.GetComponentsInChildren<Transform>(true))
@@ -429,12 +418,8 @@ namespace Fbt.Tools
                     if (mr != null && !mr.enabled) { mr.enabled = true; changed = true; }
                     tr.ApplyTint();
                 }
-                if (changed) PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
-            }
-            finally
-            {
-                PrefabUtility.UnloadPrefabContents(root);
-            }
+                return changed;
+            });
         }
 
         static bool RemoveOptContainers(Transform root)
@@ -654,19 +639,6 @@ namespace Fbt.Tools
                 prop.boolValue = false;
                 so.ApplyModifiedPropertiesWithoutUndo();
             }
-        }
-
-        static string GetRelativePath(Transform root, Transform t)
-        {
-            if (t == root) return "";
-            var parts = new List<string>();
-            while (t != null && t != root)
-            {
-                parts.Add(t.name);
-                t = t.parent;
-            }
-            parts.Reverse();
-            return string.Join("/", parts);
         }
     }
 }

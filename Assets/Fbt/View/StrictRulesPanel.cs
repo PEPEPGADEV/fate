@@ -11,7 +11,7 @@ namespace Fbt.View
     /// provides the round-start rule &amp; activation-time picker modal and the animated top-right
     /// peeking-face banner showing the active prohibition, team-private countdown, and violation alert.
     /// </summary>
-    public sealed class StrictRulesPanel
+    public sealed class StrictRulesPanel : IHudModal
     {
         readonly struct RuleOption
         {
@@ -100,8 +100,8 @@ namespace Fbt.View
         public StrictRulesPanel(VisualElement root, GameNet net)
         {
             this.net = net;
-            faceTexture = Resources.Load<Texture2D>("Hud/ricardo_strict_face");
-            violatedFaceTexture = Resources.Load<Texture2D>("Hud/ricardo_strict_violated");
+            faceTexture = HudAssets.LoadTexture("Hud/ricardo_strict_face");
+            violatedFaceTexture = HudAssets.LoadTexture("Hud/ricardo_strict_violated");
             hudRoot = root?.Q("hud-root") ?? root;
             sessionBar = root?.Q(className: "session");
 

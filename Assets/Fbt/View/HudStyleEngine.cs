@@ -668,8 +668,8 @@ namespace Fbt.View
                     Color botGlow = new Color(0.92f, 0.66f, 0.18f, 0.14f);
                     ChamferFrame.DrawPolygonGradientPublic(ctx, r, pts, count, topGlow, botGlow);
 
-                    StrokeClosed(p, pts, count, new Color(1f, 0.90f, 0.56f, 0.32f), 4.0f);
-                    StrokeClosed(p, pts, count, new Color(1f, 0.92f, 0.68f, 0.92f), 1.8f);
+                    ChamferFrame.StrokeClosedPublic(p, pts, count, new Color(1f, 0.90f, 0.56f, 0.32f), 4.0f);
+                    ChamferFrame.StrokeClosedPublic(p, pts, count, new Color(1f, 0.92f, 0.68f, 0.92f), 1.8f);
                 }
                 else if (HudStyleEngine.IsBlade(spec.Style))
                 {
@@ -679,8 +679,8 @@ namespace Fbt.View
                     Color botGlow = new Color(acc.r, acc.g, acc.b, 0.20f);
                     ChamferFrame.DrawPolygonGradientPublic(ctx, r, pts, count, topGlow, botGlow);
 
-                    StrokeClosed(p, pts, count, new Color(border.r, border.g, border.b, 0.36f), 4.2f);
-                    StrokeClosed(p, pts, count, HudTheme.Lighten(border, 0.32f), 1.8f);
+                    ChamferFrame.StrokeClosedPublic(p, pts, count, new Color(border.r, border.g, border.b, 0.36f), 4.2f);
+                    ChamferFrame.StrokeClosedPublic(p, pts, count, HudTheme.Lighten(border, 0.32f), 1.8f);
 
                     if (count >= 6)
                     {
@@ -782,13 +782,13 @@ namespace Fbt.View
                     : spec.Style == HudVisualStyle.NocturneSakura
                         ? new Color(0.05f, 0.01f, 0.11f, active ? 0.86f : 0.52f)
                         : new Color(0.01f, 0.02f, 0.05f, active ? 0.84f : 0.52f);
-                DrawSolidPoly(ctx, auxPts, sc, shCol);
+                ChamferFrame.DrawSolidPolygonPublic(ctx, auxPts, sc, shCol);
             }
             else if (spec.Style == HudVisualStyle.Grimoire)
             {
                 int sc = BuildTabShape(spec.Style, r, -2.0f, auxPts);
                 ShiftPoints(auxPts, sc, new Vector2(0f, 2.5f));
-                DrawSolidPoly(ctx, auxPts, sc, new Color(0f, 0f, 0f, active ? 0.34f : 0.22f));
+                ChamferFrame.DrawSolidPolygonPublic(ctx, auxPts, sc, new Color(0f, 0f, 0f, active ? 0.34f : 0.22f));
             }
 
             // Fill gradient per style & state
@@ -854,16 +854,16 @@ namespace Fbt.View
         void DrawGrimoire(Painter2D p, Rect r, int count, bool active)
         {
             ref readonly var spec = ref HudStyleEngine.Current;
-            StrokeClosed(p, polyPts, count, new Color(0f, 0f, 0f, active ? 0.90f : 0.70f), active ? 2.8f : 2.0f);
+            ChamferFrame.StrokeClosedPublic(p, polyPts, count, new Color(0f, 0f, 0f, active ? 0.90f : 0.70f), active ? 2.8f : 2.0f);
             Color rim = !active
                 ? new Color(spec.FrameBorder.r, spec.FrameBorder.g, spec.FrameBorder.b, 0.30f)
                 : hovered || isOpen ? spec.FrameAccent : HudTheme.Lighten(spec.FrameBorder, 0.24f);
-            StrokeClosed(p, polyPts, count, rim, active ? 1.6f : 1.1f);
+            ChamferFrame.StrokeClosedPublic(p, polyPts, count, rim, active ? 1.6f : 1.1f);
 
             if (active && r.width > 14f && r.height > 28f)
             {
                 int ic = BuildTabShape(HudVisualStyle.Grimoire, r, 3.0f, auxPts);
-                StrokeClosed(p, auxPts, ic, new Color(spec.FrameAccent.r, spec.FrameAccent.g, spec.FrameAccent.b, 0.36f), 0.9f);
+                ChamferFrame.StrokeClosedPublic(p, auxPts, ic, new Color(spec.FrameAccent.r, spec.FrameAccent.g, spec.FrameAccent.b, 0.36f), 0.9f);
                 OrnamentDivider.DrawDiamond(p, new Vector2(r.center.x, r.yMin), 2.8f, spec.FrameAccent, fill: true);
                 OrnamentDivider.DrawDiamond(p, new Vector2(r.center.x, r.yMax), 2.6f, spec.FrameBorder, fill: true);
             }
@@ -871,11 +871,11 @@ namespace Fbt.View
 
         void DrawNocturne(Painter2D p, Rect r, int count, bool active, in HudStyleSpec spec)
         {
-            StrokeClosed(p, polyPts, count, new Color(0f, 0f, 0f, active ? 0.92f : 0.72f), active ? 2.6f : 2.0f);
+            ChamferFrame.StrokeClosedPublic(p, polyPts, count, new Color(0f, 0f, 0f, active ? 0.92f : 0.72f), active ? 2.6f : 2.0f);
             Color rim = !active
                 ? new Color(spec.FrameBorder.r, spec.FrameBorder.g, spec.FrameBorder.b, 0.28f)
                 : hovered ? HudTheme.Lighten(spec.FrameBorder, 0.28f) : spec.FrameBorder;
-            StrokeClosed(p, polyPts, count, rim, active ? 1.5f : 1.1f);
+            ChamferFrame.StrokeClosedPublic(p, polyPts, count, rim, active ? 1.5f : 1.1f);
 
             if (active && count >= 6)
             {
@@ -992,38 +992,6 @@ namespace Fbt.View
         static void ShiftPoints(Vector2[] pts, int count, Vector2 delta)
         {
             for (int i = 0; i < count; i++) pts[i] += delta;
-        }
-
-        static void StrokeClosed(Painter2D p, Vector2[] pts, int count, Color color, float width)
-        {
-            if (count < 3) return;
-            p.strokeColor = color;
-            p.lineWidth = width;
-            p.lineJoin = LineJoin.Miter;
-            p.BeginPath();
-            p.MoveTo(pts[0]);
-            for (int i = 1; i < count; i++) p.LineTo(pts[i]);
-            p.ClosePath();
-            p.Stroke();
-        }
-
-        static void DrawSolidPoly(MeshGenerationContext ctx, Vector2[] pts, int count, Color color)
-        {
-            if (count < 3) return;
-            var mesh = ctx.Allocate(count + 1, count * 3);
-            var c32 = (Color32)color;
-            Vector2 center = Vector2.zero;
-            for (int i = 0; i < count; i++) center += pts[i];
-            center /= count;
-            mesh.SetNextVertex(new Vertex { position = new Vector3(center.x, center.y, Vertex.nearZ), tint = c32 });
-            for (int i = 0; i < count; i++)
-                mesh.SetNextVertex(new Vertex { position = new Vector3(pts[i].x, pts[i].y, Vertex.nearZ), tint = c32 });
-            for (ushort i = 0; i < count; i++)
-            {
-                mesh.SetNextIndex(0);
-                mesh.SetNextIndex((ushort)(i + 1));
-                mesh.SetNextIndex((ushort)(((i + 1) % count) + 1));
-            }
         }
 
         static void DrawReticle(Painter2D p, Vector2 c, float arm, Color col)
