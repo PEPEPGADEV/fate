@@ -1251,5 +1251,145 @@ namespace Fbt.View.Tests
             }
             Assert.IsNotNull(root.Q<Toggle>("no-time-limit"), "Missing UXML toggle #no-time-limit");
         }
+
+        [Test]
+        public void UnitBars_StrictRulesBlinkCooldown_CoexistsWithRohanSideBadges()
+        {
+            var sim = new Simulation();
+            sim.StartMatch(new Vector2(-2000f, 0f), new Vector2(2000f, 0f), startRoundImmediately: true, buyTime: 0f, zoneActivationDelay: 120f);
+            var ric = sim.Spawn(0, Vector2.Zero, 2100f, 320f, Loadouts.Ricardo);
+            var rohan = sim.Spawn(0, new Vector2(180f, 0f), 2000f, 310f, Loadouts.Rohan);
+            var enemy = sim.Spawn(1, new Vector2(460f, 0f), 3000f, 300f, Loadouts.Ikki);
+
+            Assert.IsTrue(sim.AddTalentCurrency(ric, TalentTier.Yellow, 1));
+            Assert.IsTrue(sim.UnlockTalent(ric, RicardoTalents.StrictRules));
+            Assert.IsTrue(sim.SelectRoundRule(ric, RicardoTalents.RuleDontTouchDad, activationSeconds: RicardoTalents.StrictRuleMinActivationSeconds));
+            Run(sim, RicardoTalents.StrictRuleMinActivationSeconds + 0.15);
+
+            // Enemy violates Strict Rules (> 1250 dmg to Ricardo) -> 30 s debuff with ready A-blink.
+            sim.ApplyDamage(enemy, ric, 1300f, isDirect: true);
+            Assert.IsNotNull(RicardoStrictRulePenaltyModifier.Of(enemy));
+
+            // Rohan inscribes a Command Book rule (creating BookIcons + BookCd) and lands a Q sheet (PersonalMark) on the same enemy.
+            var book = RohanStandController.Of(rohan);
+            Assert.IsNotNull(book);
+            Assert.IsTrue(sim.PrepareCommandBook(rohan, 0, 0, 0));
+            Assert.IsTrue(sim.SelectCommandBookSlot(rohan, 0));
+            int dIndex = rohan.abilities.IndexOf(book);
+            Assert.IsTrue(sim.Apply(rohan, Order.CastOn(dIndex, enemy.Id, enemy.Position)));
+            Run(sim, book.CastTime + 0.35);
+            rohan.Position = new Vector2(80f, 0f);
+            rohan.MoveTarget = null;
+            var sheet = RohanQ.Of(rohan);
+            int qIndex = rohan.abilities.IndexOf(sheet);
+            Assert.GreaterOrEqual(qIndex, 0);
+            Assert.IsTrue(sim.Apply(rohan, Order.Cast(qIndex, enemy.Position)));
+            Run(sim, sheet.CastTime + sheet.Range / Math.Max(1f, sheet.Speed) + 0.35f);
+            Assert.IsNotNull(RohanPaperMarkModifier.Of(enemy, rohan));
+
+            var container = new VisualElement();
+            var bars = new UnitBars(container);
+
+            // 1. Ricardo's view: BookIcons + BookCd + ready Strict Rules blink badge ("A", beside-other).
+            bars.SyncUnitBar(0, sim, sim, ric, ric, enemy, UnityEngine.Vector2.zero, showBars: true, showNumbers: true, dt: 0.016f);
+            var sideMarks = container[0].Q(className: "world-side-marks");
+            var bookIcons = sideMarks.Q(className: "world-book-icons");
+            var bookCd = sideMarks.Q(className: "world-book-cd");
+            var blinkBadge = sideMarks.Q(className: "world-blink-cd");
+            Assert.IsNotNull(blinkBadge);
+            Assert.AreEqual(DisplayStyle.Flex, bookIcons.style.display.value);
+            Assert.AreEqual(DisplayStyle.Flex, bookCd.style.display.value);
+            Assert.AreEqual(DisplayStyle.Flex, blinkBadge.style.display.value);
+            Assert.IsTrue(blinkBadge.ClassListContains("blink-ready"));
+            Assert.IsTrue(blinkBadge.ClassListContains("beside-other"));
+            Assert.AreEqual("A", blinkBadge.Q<Label>(className: "world-blink-cd-label")?.text);
+
+            // 2. After Ricardo A-blinks, badge switches to 10 s countdown and stays cleanly separated beside Rohan's badges.
+            Assert.IsTrue(sim.Apply(ric, Order.AttackMove(enemy.Position)));
+            bars.SyncUnitBar(0, sim, sim, ric, ric, enemy, UnityEngine.Vector2.zero, showBars: true, showNumbers: true, dt: 0.016f);
+            Assert.AreEqual(DisplayStyle.Flex, blinkBadge.style.display.value);
+            Assert.IsFalse(blinkBadge.ClassListContains("blink-ready"));
+            Assert.AreEqual("10", blinkBadge.Q<Label>(className: "world-blink-cd-label")?.text);
+            Assert.AreEqual(DisplayStyle.Flex, blinkBadge.Q(className: "world-blink-cd-fill").style.display.value);
+
+            // 3. Rohan's view: PersonalMark is inserted before TargetBlink in SideMarks so all 4 side badges lay out cleanly.
+            bars.SyncUnitBar(0, sim, sim, rohan, rohan, enemy, UnityEngine.Vector2.zero, showBars: true, showNumbers: true, dt: 0.016f);
+            var personalMark = sideMarks.Q(className: "world-personal-mark");
+            Assert.IsNotNull(personalMark);
+            Assert.AreEqual(DisplayStyle.Flex, personalMark.style.display.value);
+            Assert.IsTrue(personalMark.ClassListContains("beside-rule"));
+            Assert.AreEqual(DisplayStyle.Flex, blinkBadge.style.display.value);
+            Assert.IsTrue(blinkBadge.ClassListContains("beside-other"));
+            Assert.Less(sideMarks.IndexOf(personalMark), sideMarks.IndexOf(blinkBadge),
+                "PersonalMark must sit before TargetBlink in SideMarks so margins never collapse.");
+
+            // 4. Enemy's own view must not see Ricardo's blink cooldown indicator.
+            bars.SyncUnitBar(0, sim, sim, enemy, enemy, enemy, UnityEngine.Vector2.zero, showBars: true, showNumbers: true, dt: 0.016f);
+            Assert.AreEqual(DisplayStyle.None, blinkBadge.style.display.value);
+        }
+
+        [Test]
+        public void StrictRulesPanel_ShowsAllMultipleViolators_InBannerAndActiveStrip()
+        {
+            var sim = new Simulation();
+            sim.StartMatch(new Vector2(-2000f, 0f), new Vector2(2000f, 0f), startRoundImmediately: true, buyTime: 0f, zoneActivationDelay: 120f);
+            var ric = sim.Spawn(0, Vector2.Zero, 2100f, 320f, Loadouts.Ricardo);
+            var ally = sim.Spawn(0, new Vector2(-200f, 0f), 2000f, 310f, Loadouts.Bruno);
+            var enemy1 = sim.Spawn(1, new Vector2(360f, 0f), 3000f, 300f, Loadouts.Ikki);
+            var enemy2 = sim.Spawn(1, new Vector2(520f, 0f), 3000f, 300f, Loadouts.Rohan);
+
+            Assert.IsTrue(sim.AddTalentCurrency(ric, TalentTier.Yellow, 1));
+            Assert.IsTrue(sim.UnlockTalent(ric, RicardoTalents.StrictRules));
+            Assert.IsTrue(sim.SelectRoundRule(ric, RicardoTalents.RuleEndure, activationSeconds: RicardoTalents.StrictRuleMinActivationSeconds));
+            Run(sim, RicardoTalents.StrictRuleMinActivationSeconds + 0.15);
+
+            var root = new VisualElement();
+            var panel = new StrictRulesPanel(root, net: null);
+
+            // Three players (two enemies + one ally) violate RuleEndure via counter/defensive items.
+            Assert.IsTrue(sim.TryAddItem(enemy1, ItemId.TohsakaTokiomi) && sim.Apply(enemy1, Order.UseItem(0)));
+            Assert.IsTrue(sim.TryAddItem(enemy2, ItemId.GuardCharm) && sim.Apply(enemy2, Order.UseItem(0)));
+            Assert.IsTrue(sim.TryAddItem(ally, ItemId.DanteClock) && sim.Apply(ally, Order.UseItem(0)));
+
+            Assert.IsTrue(RicardoStrictRulePenaltyModifier.Of(enemy1)?.HasStrictMark == true);
+            Assert.IsTrue(RicardoStrictRulePenaltyModifier.Of(enemy2)?.HasStrictMark == true);
+            Assert.IsNotNull(RicardoStrictRulePenaltyModifier.Of(ally));
+
+            // 1. During Violated banner alert: all 3 violator portraits are displayed and banner text mentions all 3.
+            panel.Update(sim, ric, ric, suppressHud: false);
+            var vRow = root.Q("strict-rules-violators-row");
+            Assert.IsNotNull(vRow);
+            Assert.AreEqual(DisplayStyle.Flex, vRow.style.display.value);
+            Assert.AreEqual(DisplayStyle.Flex, root.Q("strict-rules-violator-icon").style.display.value);
+            Assert.AreEqual(DisplayStyle.Flex, root.Q("strict-rules-violator-icon-1").style.display.value);
+            Assert.AreEqual(DisplayStyle.Flex, root.Q("strict-rules-violator-icon-2").style.display.value);
+            Assert.AreEqual(DisplayStyle.None, root.Q("strict-rules-violator-icon-3").style.display.value);
+
+            var descLabel = typeof(StrictRulesPanel).GetField("bannerDesc", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(panel) as Label;
+            var headerLabel = typeof(StrictRulesPanel).GetField("bannerHeader", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(panel) as Label;
+            Assert.IsNotNull(descLabel);
+            Assert.IsNotNull(headerLabel);
+            StringAssert.Contains("×3", headerLabel.text);
+            StringAssert.Contains(HeroVisual.For(Loadouts.Ikki).ShortName, descLabel.text);
+            StringAssert.Contains(HeroVisual.For(Loadouts.Rohan).ShortName, descLabel.text);
+            StringAssert.Contains(HeroVisual.For(Loadouts.Bruno).ShortName, descLabel.text);
+
+            // 2. After 2.5 s alert flash returns to Active rule mode, compact strip still shows all 3 violators.
+            Run(sim, 2.7);
+            panel.Update(sim, ric, ric, suppressHud: false);
+            var activeRow = root.Q("strict-rules-active-violators");
+            Assert.IsNotNull(activeRow);
+            Assert.AreEqual(DisplayStyle.Flex, activeRow.style.display.value);
+            Assert.AreEqual(DisplayStyle.Flex, root.Q("strict-rules-active-violator-0").style.display.value);
+            Assert.AreEqual(DisplayStyle.Flex, root.Q("strict-rules-active-violator-1").style.display.value);
+            Assert.AreEqual(DisplayStyle.Flex, root.Q("strict-rules-active-violator-2").style.display.value);
+            Assert.AreEqual(DisplayStyle.None, root.Q("strict-rules-active-violator-3").style.display.value);
+
+            // 3. When rule expires naturally, final banner still shows all 3 violators (not cleared on expiry).
+            Run(sim, 7.0);
+            panel.Update(sim, ric, ric, suppressHud: false);
+            Assert.AreEqual(DisplayStyle.Flex, vRow.style.display.value);
+            Assert.AreEqual(DisplayStyle.Flex, root.Q("strict-rules-violator-icon-2").style.display.value);
+        }
     }
 }

@@ -451,15 +451,18 @@ namespace Fbt.View
                 }
                 if (statusScratch.Count == 0) return;
 
-                bool useDepth = resources.cameraDepthTexture.IsValid();
+                bool useActiveDepth = resources.activeDepthTexture.IsValid();
+                bool useSampleDepth = !useActiveDepth && resources.cameraDepthTexture.IsValid();
                 using (var builder = renderGraph.AddRasterRenderPass<StatusData>("Fbt Unit Status FX", out var data))
                 {
                     data.Entries = statusScratch;
                     data.MatScratch = matScratch;
                     data.Material = Material;
-                    data.UseDepth = useDepth;
+                    data.UseDepth = useSampleDepth;
                     builder.SetRenderAttachment(resources.activeColorTexture, 0, AccessFlags.ReadWrite);
-                    if (useDepth)
+                    if (useActiveDepth)
+                        builder.SetRenderAttachmentDepth(resources.activeDepthTexture, AccessFlags.Read);
+                    else if (useSampleDepth)
                         builder.UseTexture(resources.cameraDepthTexture, AccessFlags.Read);
                     builder.AllowGlobalStateModification(true);
                     builder.AllowPassCulling(false);

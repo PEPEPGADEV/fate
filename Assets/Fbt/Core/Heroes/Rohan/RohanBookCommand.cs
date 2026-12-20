@@ -47,10 +47,17 @@ namespace Fbt.Core
         byte usedEffMask;
         byte usedPowMask;
 
+        struct TargetCooldownEntry
+        {
+            public int UnitId;
+            public float Remaining;
+            public byte RemainingCasts;
+        }
+
         readonly RuleSlotData[] slots = new RuleSlotData[RohanBookData.HandSize];
         sbyte activeSlot;
 
-        readonly List<(int unitId, float remaining)> targetCooldowns = new List<(int, float)>(8);
+        readonly List<TargetCooldownEntry> targetCooldowns = new List<TargetCooldownEntry>(8);
 
         int lastInscribedTargetId = -1;
 
@@ -258,8 +265,11 @@ namespace Fbt.Core
         {
             if (targetUnitId < 0) return 0f;
             for (int i = 0; i < targetCooldowns.Count; i++)
-                if (targetCooldowns[i].unitId == targetUnitId)
-                    return Math.Max(0f, targetCooldowns[i].remaining);
+            {
+                var entry = targetCooldowns[i];
+                if (entry.UnitId == targetUnitId)
+                    return entry.RemainingCasts == 0 ? Math.Max(0f, entry.Remaining) : 0f;
+            }
             return 0f;
         }
 
@@ -267,20 +277,33 @@ namespace Fbt.Core
 
         public void ClearTargetCooldowns() => targetCooldowns.Clear();
 
-        void SetTargetCooldown(int targetUnitId, float duration)
+        void RecordTargetCast(int targetUnitId, int maxCasts, float duration)
         {
             if (targetUnitId < 0 || !(duration > 0f)) return;
+            int clampedMax = Math.Clamp(maxCasts, 1, 4);
             for (int i = 0; i < targetCooldowns.Count; i++)
             {
-                if (targetCooldowns[i].unitId == targetUnitId)
+                var entry = targetCooldowns[i];
+                if (entry.UnitId == targetUnitId)
                 {
-                    targetCooldowns[i] = (targetUnitId, duration);
+                    byte nextCasts = entry.RemainingCasts > 0 ? (byte)(entry.RemainingCasts - 1) : (byte)0;
+                    targetCooldowns[i] = new TargetCooldownEntry
+                    {
+                        UnitId = targetUnitId,
+                        Remaining = duration,
+                        RemainingCasts = nextCasts,
+                    };
                     return;
                 }
             }
             if (targetCooldowns.Count >= MaxTrackedTargetCooldowns)
                 targetCooldowns.RemoveAt(0);
-            targetCooldowns.Add((targetUnitId, duration));
+            targetCooldowns.Add(new TargetCooldownEntry
+            {
+                UnitId = targetUnitId,
+                Remaining = duration,
+                RemainingCasts = (byte)(clampedMax - 1),
+            });
         }
 
         public void OnRoundReset(Simulation sim, Unit owner)
@@ -654,7 +677,7 @@ namespace Fbt.Core
                     SpendSlotAndAdvance(sim, owner, slotIdx, slot);
 
                     if (!sim.Wtf && ctrl.PerTargetCooldown > 0f)
-                        SetTargetCooldown(target.Id, ctrl.PerTargetCooldown);
+                        RecordTargetCast(target.Id, maxRules, ctrl.PerTargetCooldown);
 
                     lastInscribedTargetId = target.Id;
                     var allyCond = (RohanAllyCondition)cond;
@@ -690,7 +713,7 @@ namespace Fbt.Core
                 SpendSlotAndAdvance(sim, owner, slotIdx, slot);
 
                 if (!sim.Wtf && ctrl.PerTargetCooldown > 0f)
-                    SetTargetCooldown(target.Id, ctrl.PerTargetCooldown);
+                    RecordTargetCast(target.Id, maxRules, ctrl.PerTargetCooldown);
 
                 lastInscribedTargetId = target.Id;
                 target.modifiers.Add(new RohanWrittenRuleModifier
@@ -739,7 +762,7 @@ namespace Fbt.Core
                     if (target == null || !target.IsAlive) continue;
                     TrimRuleModifiersToCapacity(target, owner, maxRules);
                     if (!sim.Wtf && ctrl.PerTargetCooldown > 0f)
-                        SetTargetCooldown(target.Id, ctrl.PerTargetCooldown);
+                        RecordTargetCast(target.Id, maxRules, ctrl.PerTargetCooldown);
                     lastInscribedTargetId = target.Id;
                     target.modifiers.Add(new RohanWrittenRuleModifier
                     {
@@ -803,9 +826,14 @@ namespace Fbt.Core
             float cdDt = Simulation.TickDt * owner.TimeScaleFor(TimeChannel.Cooldown);
             for (int i = targetCooldowns.Count - 1; i >= 0; i--)
             {
-                float rem = targetCooldowns[i].remaining - cdDt;
+                var entry = targetCooldowns[i];
+                float rem = entry.Remaining - cdDt;
                 if (rem <= 1e-4f) targetCooldowns.RemoveAt(i);
-                else targetCooldowns[i] = (targetCooldowns[i].unitId, rem);
+                else
+                {
+                    entry.Remaining = rem;
+                    targetCooldowns[i] = entry;
+                }
             }
         }
 
@@ -824,8 +852,7 @@ namespace Fbt.Core
             }
             if (itemId is ItemId.PigBrick or ItemId.PigBrickPoint or ItemId.FatePig or ItemId.MegaPigShroom)
                 CheckUse(sim, owner, user, ctrl, RohanBookCondition.UsePig);
-            else if (ItemCatalog.SharedCooldownGroup(itemId) == "reaction_charm"
-                || itemId is ItemId.GuardCharm or ItemId.MegaShadowGuard or ItemId.BlackMarketGuard)
+            else if (ItemCatalog.IsCounterOrDefensiveItem(itemId))
                 CheckUse(sim, owner, user, ctrl, RohanBookCondition.UseCounter);
         }
 
@@ -852,7 +879,7 @@ namespace Fbt.Core
         void CheckUse(Simulation sim, Unit owner, Unit caster, RohanStandController ctrl, RohanBookCondition condition)
         {
             if (sim == null || !sim.IsAuthority || owner == null || !owner.IsAlive) return;
-            var target = sim.GetHero(caster);
+            var target = caster != null && caster.Kind == UnitKind.Master ? sim.GetMasterTargetHero(caster) : sim.GetHero(caster);
             if (target == null || !target.IsAlive || target.IsHiddenFromMap || target.IsComboProtected || target.IsProtected) return;
             for (int i = target.modifiers.Count - 1; i >= 0; i--)
             {
@@ -885,7 +912,11 @@ namespace Fbt.Core
             triggerBannerRemaining = RohanBookData.TriggerBannerDuration;
 
             float duration = ctrl.GetPowerDuration((byte)pow, owner);
-            var active = eff == RohanBookEffect.Inventory ? Perception.Find(target, PerceptionEffect.Inventory) : null;
+            var active = eff == RohanBookEffect.Inventory
+                ? Perception.Find(target, PerceptionEffect.Inventory)
+                : eff == RohanBookEffect.Doubles
+                    ? Perception.Find(target, PerceptionEffect.Doubles)
+                    : null;
             RohanCommandDebuffModifier applied = eff switch
             {
                 RohanBookEffect.Cursors => sim.ApplyModifier<RohanCursorModifier>(target, owner, duration),
@@ -901,8 +932,8 @@ namespace Fbt.Core
             if (applied != null)
             {
                 applied.TotalDuration = applied.Remaining;
-                if (applied is RohanInventoryModifier inventory && active != null)
-                    inventory.Seed = active.Seed;
+                if ((applied is RohanInventoryModifier || applied is RohanDoublesModifier) && active != null)
+                    applied.Seed = active.Seed;
                 else
                 {
                     applied.Seed = unchecked((int)NextRand());
@@ -1155,8 +1186,9 @@ namespace Fbt.Core
                 w.Write((byte)count);
                 for (int i = 0; i < count; i++)
                 {
-                    w.Write(targetCooldowns[i].unitId);
-                    w.Write(targetCooldowns[i].remaining);
+                    w.Write(targetCooldowns[i].UnitId);
+                    w.Write(targetCooldowns[i].Remaining);
+                    w.Write(targetCooldowns[i].RemainingCasts);
                 }
             }
 
@@ -1253,9 +1285,10 @@ namespace Fbt.Core
                 {
                     int uid = r.ReadInt32();
                     float rem = r.ReadSingle();
-                    if (uid < 0 || uid >= sim.Units.Count || !(rem >= 0f && rem <= 30f))
+                    byte remCasts = r.ReadByte();
+                    if (uid < 0 || uid >= sim.Units.Count || !(rem >= 0f && rem <= 30f) || remCasts > 4)
                         throw new InvalidDataException("Bad RohanBookCommand targetCooldown entry.");
-                    targetCooldowns.Add((uid, rem));
+                    targetCooldowns.Add(new TargetCooldownEntry { UnitId = uid, Remaining = rem, RemainingCasts = remCasts });
                 }
             }
 

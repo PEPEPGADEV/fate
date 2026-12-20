@@ -67,19 +67,21 @@ namespace Fbt.Core
         public const int RuleCount = 7;
         public const float StrictRuleActiveDuration = 15.0f;
         public const float StrictRuleViolationDurationPenalty = 2.0f;
-        public const float StrictRulePenaltyDuration = 10.0f;
+        public const float StrictRulePenaltyDuration = 30.0f;
         public const float StrictRulePenaltyMr = -0.15f;
         public const float StrictRulePenaltyAllStats = -15f;
         public const float StrictRuleEnemyStunDuration = 0.5f;
         public const float StrictRuleSelfStunDuration = 3.0f;
-        public const float StrictRuleStillThreshold = 3.0f;
-        public const float StrictRuleDamageThreshold = 500f;
+        public const float StrictRuleStillThreshold = 1.5f;
+        public const float StrictRuleDamageThreshold = 1250f;
         public const float StrictRulePickWindow = 15.0f;
         public const float StrictRuleBlinkRange = 1000f;
+        public const float StrictRuleBlinkCooldown = 10.0f;
         public const int StrictRuleMinActivationSeconds = 10;
         public const int StrictRuleMaxActivationSeconds = 90;
 
         // Red: The Family ("БРАТАААН!")
+        public const float TheFamilyAuraRadius = 1000f;
         public const float TheFamilyGuardRange = 1200f;
         public const float TheFamilyGuardDuration = 1.0f;
         public const float TheFamilyGuardCooldown = 18.0f;

@@ -164,9 +164,9 @@ namespace Fbt.View
                         ? $"Пока противник в поле зрения, Рохан и вся его команда при осмотре видят, сколько осталось до готовности его способностей и комбо. При осмотре и в таблице счёта вся команда видит предметы противника, их заряды и время перезарядки {DescriptionBlocks.Val("даже в тумане войны")}."
                         : $"Пока противник в поле зрения, Рохан при осмотре видит, сколько осталось до готовности его способностей и комбо. При осмотре и в таблице счёта Рохан видит предметы противника, их заряды и время перезарядки {DescriptionBlocks.Val("даже в тумане войны")}.")
                     .Stat("Запись правил", (enemyAreaAwakened
-                        ? $"по площади {DescriptionBlocks.Val(DescriptionBlocks.Num(castRange, "0"))} · до 2 правил на цель"
+                        ? $"по площади {DescriptionBlocks.Val(DescriptionBlocks.Num(castRange, "0"))} · до 2 правил на цель (КД после 2-го)"
                         : beneficialAwakened
-                            ? $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(castRange, "0"))} · на себя и союзников · до 2 правил на цель"
+                            ? $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(castRange, "0"))} · на себя и союзников · до 2 правил на цель (КД после 2-го)"
                             : beneficial
                                 ? $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(castRange, "0"))} · на союзных героев"
                                 : $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(castRange, "0"))}") + $" · слотов {DescriptionBlocks.Val("3 (2 + авто)")} · КД на цель {DescriptionBlocks.Val(DescriptionBlocks.Sec(perTargetCd, "0.#"))}")
@@ -508,7 +508,7 @@ namespace Fbt.View
 
         static readonly AbilityVisual RohanG = new AbilityVisual
         {
-            Icon = "Hud/rohan_manga_emblem",
+            Icon = "Hud/rohan_g",
             Title = "Но я отказываюсь!",
             Clip = null,
             CastFadeIn = 0f,
@@ -525,8 +525,8 @@ namespace Fbt.View
                     .Stat("Отталкивание", $"отбрасывает всех врагов вокруг на дистанцию до {DescriptionBlocks.Val(DescriptionBlocks.Num(g.PushRadius, "0"))}")
                     .Stat("Усиление до конца раунда", $"{DescriptionBlocks.Guard($"+{g.LevelBonus} LVL")} ко всем способностям · {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(g.MoveSpeedBonus, "0")}")} к скорости передвижения · {DescriptionBlocks.Val("чистый урон")} · мгновенный сброс перезарядки " + (beneficial ? "всех способностей, кроме G (включая F)" : "всех способностей, кроме G и F"))
                     .Stat(beneficial ? "Усиленные T, D и F" : "Усиленные T и D", beneficial
-                        ? $"T действует {DescriptionBlocks.Val("вокруг Рохана (360°)")} · D работает {DescriptionBlocks.Val("на себя и союзников")} (дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(Core.RohanCombo.BeneficialBookCastRange, "0"))}, до {DescriptionBlocks.Val("2 правил")}) · F применяется {DescriptionBlocks.Val($"сразу на Рохана и всех союзников в радиусе {DescriptionBlocks.Num(Core.RohanCombo.BeneficialInspirationRadius, "0")}")}"
-                        : $"T действует {DescriptionBlocks.Val("вокруг Рохана (360°)")} · D накладывается на {DescriptionBlocks.Val("всех врагов в радиусе 1000")} и позволяет вешать {DescriptionBlocks.Val("2 правила")} на одну цель");
+                        ? $"T действует {DescriptionBlocks.Val("вокруг Рохана (360°)")} · D работает {DescriptionBlocks.Val("на себя и союзников")} (дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(Core.RohanCombo.BeneficialBookCastRange, "0"))}, можно сразу вписать {DescriptionBlocks.Val("2 правила")} до КД на цель) · F применяется {DescriptionBlocks.Val($"сразу на Рохана и всех союзников в радиусе {DescriptionBlocks.Num(Core.RohanCombo.BeneficialInspirationRadius, "0")}")}"
+                        : $"T действует {DescriptionBlocks.Val("вокруг Рохана (360°)")} · D накладывается на {DescriptionBlocks.Val("всех врагов в радиусе 1000")} и позволяет сразу вписать {DescriptionBlocks.Val("2 правила")} на цель до индивидуального КД");
                 if (beneficial)
                     b.Talent("red", "Искусство во благо", $"Вместо записи по площади на врагов: D можно применять на себя и союзников (дальность {DescriptionBlocks.Num(Core.RohanCombo.BeneficialBookCastRange, "0")}, до 2 правил), пробуждение сбрасывает КД и у F, а F («Вдохновение») действует на Рохана и всех союзников в радиусе {DescriptionBlocks.Num(Core.RohanCombo.BeneficialInspirationRadius, "0")}.");
                 return b

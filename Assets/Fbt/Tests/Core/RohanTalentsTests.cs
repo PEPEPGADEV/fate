@@ -210,10 +210,11 @@ namespace Fbt.Core.Tests
             StepSeconds(sim, 1.0f);
             Assert.Less(enemy.Position.X, 320f - 10f, "Impassable ink wall must block walking straight across");
 
-            // Ink slowly regenerates after pause
+            // Ink slowly regenerates after pause (150 max, 3.75/s regen)
+            Assert.AreEqual(150f, RohanTalents.StoryMaxInk, 1e-3f);
             float inkAfterPause = story.Ink;
             StepSeconds(sim, 1.5f);
-            Assert.Greater(story.Ink, inkAfterPause + 5f, "Ink must slowly regenerate");
+            Assert.AreEqual(inkAfterPause + RohanTalents.StoryInkRegenPerSec * 1.5f, story.Ink, 0.15f, "Ink must slowly regenerate at StoryInkRegenPerSec");
 
             // Rohan uses RMB eraser across the wall -> erases overlapping wall segments and opens passage
             Assert.IsTrue(sim.Apply(rohan, Order.DrawStroke(new Vector2(260f, 0f), RohanStoryAbility.OpEraseStart)));
@@ -406,6 +407,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(f.ZealRecastReady, dstF.ZealRecastReady);
             Assert.AreEqual(f.ZealTargetId, dstF.ZealTargetId);
             Assert.AreEqual(srcStory.Ink, dstStory.Ink, 1e-4f);
+            Assert.AreEqual(srcStory.InsideObstacleElapsed, dstStory.InsideObstacleElapsed, 1e-4f);
             Assert.AreEqual(srcStory.Segments.Count, dstStory.Segments.Count);
             for (int i = 0; i < srcStory.Segments.Count; i++)
             {
@@ -413,6 +415,104 @@ namespace Fbt.Core.Tests
                 Assert.AreEqual(srcStory.Segments[i].StrokeId, dstStory.Segments[i].StrokeId);
                 Assert.AreEqual(srcStory.Segments[i].Remaining, dstStory.Segments[i].Remaining, 1e-4f);
             }
+        }
+
+        [Test]
+        public void YellowWriteStory_EjectsRohanFromBuildingAfter4Seconds_AndPausesInkRegenOnEraserLine()
+        {
+            const int w = 32, h = 32;
+            const float cell = 64f, origin = -1024f;
+            var flags = new byte[w * h];
+            var zones = new byte[w * h];
+            var heights = new float[w * h];
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    float cx = origin + (x + 0.5f) * cell;
+                    float cy = origin + (y + 0.5f) * cell;
+                    bool building = cx >= 192f && cx <= 512f && cy >= -256f && cy <= 256f;
+                    flags[y * w + x] = building ? MapNavGrid.NavSightBlocked : MapNavGrid.NavWalkable;
+                    zones[y * w + x] = MapNavGrid.ZoneArena;
+                }
+            }
+            var nav = MapNavGrid.Create(w, h, cell, origin, origin, w, h, cell, flags, zones, heights);
+            var sim = new Simulation(nav: nav);
+            var rohan = SpawnRohan(sim, 0, new Vector2(64f, 0f));
+            var story = RohanStoryAbility.Of(rohan);
+            Assert.IsNotNull(story);
+            Unlock(sim, rohan, RohanTalents.WriteStory);
+
+            // Draw an RMB eraser corridor from walkable ground (64, 0) into the center of the building (352, 0)
+            Assert.IsTrue(sim.Apply(rohan, Order.DrawStroke(new Vector2(64f, 0f), RohanStoryAbility.OpEraseStart)));
+            Assert.IsTrue(sim.Apply(rohan, Order.DrawStroke(new Vector2(352f, 0f), RohanStoryAbility.OpEraseMove)));
+            Assert.IsTrue(sim.Apply(rohan, Order.DrawStroke(new Vector2(352f, 0f), RohanStoryAbility.OpLift)));
+            Assert.Less(story.Ink, RohanTalents.StoryMaxInk);
+
+            // 1. Standing on the RMB eraser line (even on walkable ground) must pause ink regeneration
+            Assert.IsTrue(nav.IsWalkablePoint(rohan.Position.X, rohan.Position.Y));
+            float inkOnEraser = story.Ink;
+            StepSeconds(sim, RohanTalents.StoryInkRegenDelay + 1.5f);
+            Assert.AreEqual(inkOnEraser, story.Ink, 1e-4f,
+                "Ink must NOT regenerate while Rohan stands on an RMB eraser line");
+
+            // 2. Stepping off the RMB eraser line immediately resumes ink regeneration
+            rohan.Position = new Vector2(-300f, 0f);
+            StepSeconds(sim, 1.0f);
+            Assert.Greater(story.Ink, inkOnEraser + RohanTalents.StoryInkRegenPerSec * 0.85f,
+                "Ink must regenerate once Rohan leaves the RMB eraser line");
+
+            // 3. Draw fresh RMB eraser inside the building and place Rohan inside the building
+            rohan.Position = new Vector2(64f, 0f);
+            Assert.IsTrue(sim.Apply(rohan, Order.DrawStroke(new Vector2(64f, 0f), RohanStoryAbility.OpEraseStart)));
+            Assert.IsTrue(sim.Apply(rohan, Order.DrawStroke(new Vector2(352f, 0f), RohanStoryAbility.OpEraseMove)));
+            Assert.IsTrue(sim.Apply(rohan, Order.DrawStroke(new Vector2(352f, 0f), RohanStoryAbility.OpLift)));
+
+            rohan.Position = new Vector2(352f, 0f);
+            Assert.IsFalse(nav.IsWalkablePoint(rohan.Position.X, rohan.Position.Y), "Test position must lie inside building");
+
+            StepSeconds(sim, 2.5f);
+            Assert.IsFalse(nav.IsWalkablePoint(rohan.Position.X, rohan.Position.Y), "Rohan may stay inside building up to 4 s");
+            Assert.AreEqual(2.5f, story.InsideObstacleElapsed, 0.05f);
+
+            // Snapshot must preserve InsideObstacleElapsed accurately
+            using (var ms = new MemoryStream())
+            {
+                using (var bw = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true))
+                    sim.WriteState(bw);
+                var mirror = new Simulation(isAuthority: false, nav: nav);
+                ms.Position = 0;
+                using (var br = new BinaryReader(ms))
+                    mirror.ReadState(br);
+                var mirrorStory = RohanStoryAbility.Of(mirror.GetUnit(rohan.Id));
+                Assert.AreEqual(story.InsideObstacleElapsed, mirrorStory.InsideObstacleElapsed, 1e-4f);
+            }
+
+            // Redrawing another RMB eraser inside the building must NOT reset the 4 s timer or allow ink regen
+            Assert.IsTrue(sim.Apply(rohan, Order.DrawStroke(new Vector2(320f, 0f), RohanStoryAbility.OpEraseStart)));
+            Assert.IsTrue(sim.Apply(rohan, Order.DrawStroke(new Vector2(384f, 0f), RohanStoryAbility.OpEraseMove)));
+            Assert.IsTrue(sim.Apply(rohan, Order.DrawStroke(new Vector2(384f, 0f), RohanStoryAbility.OpLift)));
+            float inkAfterRedraw = story.Ink;
+
+            StepSeconds(sim, 1.3f); // 3.8 s total inside building
+            Assert.IsFalse(nav.IsWalkablePoint(rohan.Position.X, rohan.Position.Y), "Must not eject before 4 s");
+            Assert.AreEqual(inkAfterRedraw, story.Ink, 1e-4f, "Ink must stay paused while standing on eraser inside building");
+
+            // Stepping past 4.0 s must push Rohan out onto walkable ground and emit CueObstacleEject
+            bool sawEjectCue = false;
+            int ticks = TestTime.Ticks(0.35f);
+            for (int t = 0; t < ticks; t++)
+            {
+                sim.Step();
+                foreach (var ev in sim.Events)
+                    if (ev.Kind == SimEventKind.AbilityCue && ev.UnitId == rohan.Id && ev.SecondaryId == RohanStoryAbility.CueObstacleEject)
+                        sawEjectCue = true;
+            }
+
+            Assert.IsTrue(nav.IsWalkablePoint(rohan.Position.X, rohan.Position.Y),
+                "Rohan must be pushed out of the building after 4 seconds");
+            Assert.AreEqual(0f, story.InsideObstacleElapsed, 1e-4f, "Inside-obstacle timer must reset after ejection");
+            Assert.IsTrue(sawEjectCue, "Ejection must emit CueObstacleEject");
         }
 
         [Test]

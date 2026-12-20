@@ -46,6 +46,7 @@ namespace Fbt.Core
         public const int CueInkEmpty = 5;
         public const int CueWallBlock = 6;
         public const int CueWallBreak = 7;
+        public const int CueObstacleEject = 8;
 
         public const int MaxSegments = 96;
         const float MinStepDist = 18f;
@@ -56,6 +57,7 @@ namespace Fbt.Core
 
         public float Ink { get; private set; } = RohanTalents.StoryMaxInk;
         float regenPauseRemaining;
+        float insideObstacleTime;
         byte activeStrokeMode; // 0 = none, 1 = wall, 2 = eraser
         ushort activeStrokeId;
         ushort nextStrokeId = 1;
@@ -64,6 +66,9 @@ namespace Fbt.Core
 
         public IReadOnlyList<RohanStorySegment> Segments => segments;
         public bool IsActivelyDrawing => activeStrokeMode != 0;
+        public float InsideObstacleElapsed => insideObstacleTime;
+        public float InsideObstacleRemaining =>
+            insideObstacleTime > 1e-4f ? MathF.Max(0f, RohanTalents.StoryMaxInsideObstacleDuration - insideObstacleTime) : 0f;
         public bool IsPointInEraser(Vector2 point)
         {
             float r = RohanTalents.StoryEraserHalfWidth;
@@ -121,6 +126,7 @@ namespace Fbt.Core
             LiftPen();
             Ink = RohanTalents.StoryMaxInk;
             regenPauseRemaining = 0f;
+            insideObstacleTime = 0f;
             if (hadErasers && sim != null && owner != null && owner.IsAlive && !owner.HasFreePathing
                 && sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.IsWalkablePoint(owner.Position.X, owner.Position.Y))
                 sim.SettleAfterFreePathing(owner);
@@ -304,7 +310,8 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (!u.IsAlive || u.IsHiddenFromMap || u.Kind == UnitKind.Ward || u.Kind == UnitKind.Decoy) continue;
+                if (!u.IsAlive || u.IsHiddenFromMap || !u.IsTargetable
+                    || u.Kind == UnitKind.Ward || u.Kind == UnitKind.Decoy || u.Kind == UnitKind.Summon) continue;
                 if (owner != null && u.Team == owner.Team) continue;
                 if (u.HasFreePathing || u.IsProtected || u.IsComboProtected || u.IsComboAnchored || u.IsAnchored
                     || u.Dash != null || u.Knockback != null || RohanThrowCarryModifier.Of(u) != null) continue;
@@ -357,6 +364,45 @@ namespace Fbt.Core
                 sim.EmitEvent(owner.Id, SimEventKind.AbilityCue, idx, position: pos, secondaryId: cueKind);
         }
 
+        void RemoveEraserStrokesAt(Vector2 point)
+        {
+            float r = RohanTalents.StoryEraserHalfWidth + 10f;
+            float rSq = r * r;
+            Span<ushort> hitStrokes = stackalloc ushort[MaxSegments];
+            int hitCount = 0;
+
+            for (int i = 0; i < segments.Count; i++)
+            {
+                var seg = segments[i];
+                if (seg.Kind != RohanStoryStrokeKind.Eraser || seg.Remaining <= 1e-4f) continue;
+                if (DistSqPointToSegment(point, seg.A, seg.B, out _) > rSq) continue;
+
+                ushort sid = seg.StrokeId;
+                bool seen = false;
+                for (int k = 0; k < hitCount; k++)
+                    if (hitStrokes[k] == sid) { seen = true; break; }
+                if (!seen && hitCount < hitStrokes.Length)
+                    hitStrokes[hitCount++] = sid;
+            }
+
+            if (hitCount == 0) return;
+
+            for (int i = segments.Count - 1; i >= 0; i--)
+            {
+                var seg = segments[i];
+                if (seg.Kind != RohanStoryStrokeKind.Eraser) continue;
+                ushort sid = seg.StrokeId;
+                for (int k = 0; k < hitCount; k++)
+                {
+                    if (hitStrokes[k] == sid)
+                    {
+                        segments.RemoveAt(i);
+                        break;
+                    }
+                }
+            }
+        }
+
         internal override void StepAlways(Simulation sim, Unit owner)
         {
             if (sim == null || owner == null) return;
@@ -378,12 +424,43 @@ namespace Fbt.Core
                 }
             }
 
-            if (eraserExpired && owner.IsAlive && !owner.HasFreePathing && owner.Dash == null
+            bool onEraser = owner.IsAlive && IsPointInTerrainBypassInternal(owner, owner, owner.Position);
+            bool inUnwalkable = owner.IsAlive && !owner.IsHiddenFromMap && !owner.HasFreePathing
                 && sim.Nav != null && sim.Nav.IsLoaded
-                && !IsPointInTerrainBypassInternal(owner, owner, owner.Position)
-                && !sim.Nav.IsWalkablePoint(owner.Position.X, owner.Position.Y))
+                && !sim.Nav.IsWalkablePoint(owner.Position.X, owner.Position.Y);
+
+            if (!inUnwalkable)
             {
-                sim.SettleAfterFreePathing(owner);
+                insideObstacleTime = 0f;
+            }
+            else if (owner.Dash == null && owner.Knockback == null)
+            {
+                if (eraserExpired && !onEraser)
+                {
+                    sim.SettleAfterFreePathing(owner);
+                    insideObstacleTime = 0f;
+                    onEraser = IsPointInTerrainBypassInternal(owner, owner, owner.Position);
+                }
+                else
+                {
+                    insideObstacleTime += worldDt;
+                    if (insideObstacleTime >= RohanTalents.StoryMaxInsideObstacleDuration - 1e-4f)
+                    {
+                        Vector2 prevPos = owner.Position;
+                        RemoveEraserStrokesAt(prevPos);
+                        if (activeStrokeMode == 2) LiftPen();
+                        sim.SettleAfterFreePathing(owner);
+                        owner.MoveTarget = null;
+                        owner.moveWaypoints.Clear();
+                        insideObstacleTime = 0f;
+                        onEraser = IsPointInTerrainBypassInternal(owner, owner, owner.Position);
+                        EmitCue(sim, owner, owner.Position, CueObstacleEject);
+                    }
+                }
+            }
+            else
+            {
+                insideObstacleTime = MathF.Min(RohanTalents.StoryMaxInsideObstacleDuration, insideObstacleTime + worldDt);
             }
 
             if (!RohanTalents.HasWriteStory(owner)) return;
@@ -401,13 +478,31 @@ namespace Fbt.Core
                 return;
             }
 
+            if (onEraser)
+                return;
+
             if (Ink < RohanTalents.StoryMaxInk)
-                Ink = MathF.Min(RohanTalents.StoryMaxInk, Ink + RohanTalents.StoryInkRegenPerSec * worldDt);
+                Ink = MathF.Min(RohanTalents.StoryMaxInk, Ink + RohanTalents.StoryInkRegenPerSec * owner.ResourceGainMultiplier * worldDt);
         }
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick) => LiftPen();
-        internal override void OnOwnerKilled(Simulation sim, Unit caster) => LiftPen();
+        internal override void OnOwnerKilled(Simulation sim, Unit caster)
+        {
+            LiftPen();
+            insideObstacleTime = 0f;
+        }
         internal override void CancelActive(Simulation sim, Unit caster) => LiftPen();
+
+        internal override void ClearInSnowSlot(Simulation sim, Unit caster, int slot)
+        {
+            for (int i = segments.Count - 1; i >= 0; i--)
+            {
+                var s = segments[i];
+                if (MapNavGrid.SnowArenaSlotOf(s.A.X, s.A.Y) == slot
+                    || MapNavGrid.SnowArenaSlotOf(s.B.X, s.B.Y) == slot)
+                    segments.RemoveAt(i);
+            }
+        }
 
         internal override void OnRoundReset(Simulation sim, Unit caster)
         {
@@ -416,6 +511,7 @@ namespace Fbt.Core
             LiftPen();
             Ink = RohanTalents.StoryMaxInk;
             regenPauseRemaining = 0f;
+            insideObstacleTime = 0f;
         }
 
         // ---- IDynamicTerrainAbility ----
@@ -686,6 +782,22 @@ namespace Fbt.Core
             return FindWallSegmentHit(from, to, moverRadius, out safe, out normal);
         }
 
+        bool IDynamicTerrainAbility.IsPointInsideDynamicObstacle(Unit owner, Unit mover, Vector2 point, float moverRadius)
+        {
+            if (mover != null && owner != null && mover.Team == owner.Team)
+                return false;
+            float r = RohanTalents.StoryWallHalfWidth + MathF.Max(0f, moverRadius);
+            float rSq = r * r;
+            for (int i = 0; i < segments.Count; i++)
+            {
+                var seg = segments[i];
+                if (seg.Kind != RohanStoryStrokeKind.Wall || seg.Remaining <= 1e-4f) continue;
+                if (DistSqPointToSegment(point, seg.A, seg.B, out _) < rSq)
+                    return true;
+            }
+            return false;
+        }
+
         bool IDynamicTerrainAbility.TryBreachDynamicObstacle(Simulation sim, Unit owner, Unit mover,
             Vector2 from, Vector2 to, float moverRadius, int attackLevel, int attackLevelClampDelta)
         {
@@ -908,8 +1020,11 @@ namespace Fbt.Core
 
         float IRewindableResourceAbility.CaptureClockResource() => Ink;
 
-        void IRewindableResourceAbility.RestoreClockResource(float value) =>
+        void IRewindableResourceAbility.RestoreClockResource(float value)
+        {
             Ink = Math.Clamp(value, 0f, RohanTalents.StoryMaxInk);
+            regenPauseRemaining = 0f;
+        }
 
         bool IUniqueResourceRefillAbility.RefillUniqueResource(Simulation sim, Unit owner, float fraction)
         {
@@ -927,6 +1042,7 @@ namespace Fbt.Core
             segments.Count > 0
             || MathF.Abs(Ink - RohanTalents.StoryMaxInk) > 1e-4f
             || regenPauseRemaining > 0f
+            || insideObstacleTime > 1e-4f
             || activeStrokeMode != 0
             || nextStrokeId != 1;
 
@@ -934,6 +1050,7 @@ namespace Fbt.Core
         {
             w.Write(Ink);
             w.Write(regenPauseRemaining);
+            w.Write(insideObstacleTime);
             w.Write(activeStrokeMode);
             w.Write(activeStrokeId);
             w.Write(nextStrokeId);
@@ -963,6 +1080,7 @@ namespace Fbt.Core
         {
             float ink = r.ReadSingle();
             float pause = r.ReadSingle();
+            float insideTime = r.ReadSingle();
             byte mode = r.ReadByte();
             ushort actId = r.ReadUInt16();
             ushort nextId = r.ReadUInt16();
@@ -979,6 +1097,7 @@ namespace Fbt.Core
             byte count = r.ReadByte();
             if (!(ink >= 0f && ink <= RohanTalents.StoryMaxInk + 1e-2f)
                 || !(pause >= 0f && pause <= 30f)
+                || !(insideTime >= 0f && insideTime <= RohanTalents.StoryMaxInsideObstacleDuration + 1f)
                 || mode > 2 || nextId == 0 || count > MaxSegments)
                 throw new InvalidDataException("Bad RohanStoryAbility header.");
 
@@ -1007,6 +1126,7 @@ namespace Fbt.Core
 
             Ink = ink;
             regenPauseRemaining = pause;
+            insideObstacleTime = insideTime;
             activeStrokeMode = mode;
             activeStrokeId = actId;
             nextStrokeId = nextId;
@@ -1019,6 +1139,7 @@ namespace Fbt.Core
             segments.Clear();
             Ink = RohanTalents.StoryMaxInk;
             regenPauseRemaining = 0f;
+            insideObstacleTime = 0f;
             LiftPen();
             nextStrokeId = 1;
         }

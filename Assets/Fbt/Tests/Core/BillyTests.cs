@@ -368,6 +368,7 @@ namespace Fbt.Core.Tests
             Run(sim, 0.5);
 
             var r = BillyR.Of(billy);
+            Assert.AreEqual(3f, r.MaxDamageMult, 1e-4f, "Highnoon max damage multiplier must be 3x.");
             Assert.AreEqual(HighnoonStage.Channeling, r.Stage);
             Assert.IsTrue(r.HasTargetMark(billy, enemy.Id, out _));
 

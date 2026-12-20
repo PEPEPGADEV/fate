@@ -138,6 +138,7 @@ namespace Fbt.View
         public static readonly InputBind DefaultPauseMatchBind = InputBind.FromKey(Key.F9);
         public static readonly InputBind DefaultPingBind = InputBind.FromKey(Key.V);
         public static readonly InputBind DefaultDrawStoryBind = InputBind.FromKey(Key.X);
+        public static readonly InputBind DefaultRemovePortalBind = InputBind.FromKey(Key.C);
         public static readonly InputBind DefaultSelfCastBind = InputBind.FromSelfCastKey(Key.LeftAlt);
 
         public static readonly int FirstPersonBindCount = Enum.GetValues(typeof(FirstPersonBinding)).Length;
@@ -186,6 +187,7 @@ namespace Fbt.View
         const string KeyPauseMatchStr = "Fbt.BindStr.PauseMatch";
         const string KeyPingStr = "Fbt.BindStr.Ping";
         const string KeyDrawStoryStr = "Fbt.BindStr.DrawStory";
+        const string KeyRemovePortalStr = "Fbt.BindStr.RemovePortal";
         const string KeySelfCastStr = "Fbt.BindStr.SelfCast";
         const string KeyItemBindStrPrefix = "Fbt.BindStr.Item";
         const string KeyItemCastPrefix = "Fbt.CastMode.Item";
@@ -984,7 +986,7 @@ namespace Fbt.View
             return 3;
         }
 
-        InputBind attackMoveBind, stopBind, cameraCenterBind, cameraToggleBind, matchMenuBind, switchControlBind, selectHeroBind, selectMasterBind, scoreboardBind, pauseMatchBind, pingBind, drawStoryBind, selfCastBind;
+        InputBind attackMoveBind, stopBind, cameraCenterBind, cameraToggleBind, matchMenuBind, switchControlBind, selectHeroBind, selectMasterBind, scoreboardBind, pauseMatchBind, pingBind, drawStoryBind, removePortalBind, selfCastBind;
         CastMode attackMoveCastMode;
         bool lastFocused = true;
 
@@ -1064,7 +1066,9 @@ namespace Fbt.View
                 || IsExactModifiedBindPress(selectMasterBind, exclude, kb, mouse)
                 || IsExactModifiedBindPress(scoreboardBind, exclude, kb, mouse)
                 || IsExactModifiedBindPress(pauseMatchBind, exclude, kb, mouse)
-                || IsExactModifiedBindPress(pingBind, exclude, kb, mouse);
+                || IsExactModifiedBindPress(pingBind, exclude, kb, mouse)
+                || IsExactModifiedBindPress(drawStoryBind, exclude, kb, mouse)
+                || IsExactModifiedBindPress(removePortalBind, exclude, kb, mouse);
         }
 
         bool HasMoreSpecificRawBindPress(InputBind candidate, Keyboard kb, Mouse mouse)
@@ -1083,7 +1087,9 @@ namespace Fbt.View
                 || IsMoreSpecificRawBindPress(selectMasterBind, candidate, kb, mouse)
                 || IsMoreSpecificRawBindPress(scoreboardBind, candidate, kb, mouse)
                 || IsMoreSpecificRawBindPress(pauseMatchBind, candidate, kb, mouse)
-                || IsMoreSpecificRawBindPress(pingBind, candidate, kb, mouse);
+                || IsMoreSpecificRawBindPress(pingBind, candidate, kb, mouse)
+                || IsMoreSpecificRawBindPress(drawStoryBind, candidate, kb, mouse)
+                || IsMoreSpecificRawBindPress(removePortalBind, candidate, kb, mouse);
         }
 
         /// <summary>True when any configured modified bind (Ctrl/Alt/Shift + key/mouse) matched its exact modifiers this frame.</summary>

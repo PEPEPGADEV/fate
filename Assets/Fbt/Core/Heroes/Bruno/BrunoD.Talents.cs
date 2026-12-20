@@ -567,6 +567,14 @@ namespace Fbt.Core
         public bool HasAnyZipperMineTarget(Simulation sim, Unit caster) =>
             FindZipperMinePortalIndex(sim, caster, default, anyPortalFallback: true) >= 0;
 
+        internal bool IsZipperMineTarget(Simulation sim, Unit caster, CastTarget target, bool hidden)
+        {
+            if (!BrunoTalents.HasZipperMine(caster)) return false;
+            var aimPt = Simulation.IsFinite(target.Point) ? target.Point : (HasAimPoint ? AimPoint : caster.Position);
+            bool anyFallback = hidden && !BrunoTalents.HasOldOpezdalMemories(caster);
+            return FindZipperMinePortalIndex(sim, caster, aimPt, anyPortalFallback: anyFallback) >= 0;
+        }
+
         internal int FindZipperMinePortalIndex(Simulation sim, Unit caster, Vector2 clickPoint, bool anyPortalFallback)
         {
             if (sim == null || caster == null || !BrunoTalents.HasZipperMine(caster) || portalCount <= 0)

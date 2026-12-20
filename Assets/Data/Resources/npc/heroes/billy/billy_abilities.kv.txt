@@ -127,7 +127,7 @@
 			"shot_interval"				"0.03"
 			"fire_anim_time"			"0.55"
 			"agi_mult"					"2.40"
-			"max_damage_mult"			"4.0"
+			"max_damage_mult"			"3.0"
 			"d_slow_pct"				"30"
 			"d_slow_duration"			"3.0"
 			"d_pure_pct"				"15"

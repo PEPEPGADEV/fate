@@ -526,6 +526,18 @@ namespace Fbt.Core
                 hero.abilities[i].ResetRoundUsage();
         }
 
+        bool HasRoundEndBlocker()
+        {
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!IsRoundHero(u)) continue;
+                if (Rounds.Duel.IsFighting && !Rounds.Duel.IsDuelist(u)) continue;
+                if (u.BlocksRoundEnd) return true;
+            }
+            return false;
+        }
+
         bool IsTeamDefeated(int team)
         {
             if (Rounds.Duel.IsPreFight) return false;
@@ -619,10 +631,16 @@ namespace Fbt.Core
             StepBlackMarket(globalDt);
 
             // Defeat confirmation windows (7 simulated seconds per team).
+            if (Rounds.DefeatRemaining0 >= 0f && !IsTeamDefeated(0))
+                Rounds.DefeatRemaining0 = -1f;
+            if (Rounds.DefeatRemaining1 >= 0f && !IsTeamDefeated(1))
+                Rounds.DefeatRemaining1 = -1f;
             if (Rounds.DefeatRemaining0 < 0f && Rounds.Team0HadDeath && IsTeamDefeated(0))
                 Rounds.DefeatRemaining0 = RoundState.DefeatConfirmDuration;
             if (Rounds.DefeatRemaining1 < 0f && Rounds.Team1HadDeath && IsTeamDefeated(1))
                 Rounds.DefeatRemaining1 = RoundState.DefeatConfirmDuration;
+            if (HasRoundEndBlocker())
+                return;
             if (StepTeamDefeatTimer(0, globalDt) || !Rounds.Active) return;
             if (StepTeamDefeatTimer(1, globalDt) || !Rounds.Active) return;
 
@@ -711,7 +729,7 @@ namespace Fbt.Core
                 return false;
             }
             for (int i = 0; i < units.Count; i++)
-                if (units[i].IsAlive && units[i].PausesDefeatTimer)
+                if ((units[i].IsAlive || units[i].RoundRevivePending) && units[i].PausesDefeatTimer)
                     return false;
             rem = Math.Max(0f, rem - globalDt);
             if (team == 0) Rounds.DefeatRemaining0 = rem;

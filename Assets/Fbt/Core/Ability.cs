@@ -356,6 +356,10 @@ namespace Fbt.Core
         internal virtual bool GrantsFreePathingActive(Unit caster) => false;
         internal virtual bool IsComboProtectedActive(Unit caster) => false;
         internal virtual bool PausesDefeatTimer(Unit caster) => IsComboProtectedActive(caster);
+        /// <summary>True while this ability prevents the round from ending (e.g. an active resurrection sequence).</summary>
+        internal virtual bool BlocksRoundEnd(Unit caster) => false;
+        /// <summary>True while a dead owner has a pending revive from this ability.</summary>
+        internal virtual bool HasPendingRoundRevive(Unit caster) => false;
         internal virtual bool IsComboAnchoredActive(Unit caster) => false;
         internal virtual bool GrantsEnemyFogVisionActive(Unit caster) => false;
         internal virtual bool RevealsOwnerToEnemiesActive(Unit caster) => false;
@@ -387,6 +391,7 @@ namespace Fbt.Core
         internal virtual void OnOwnerStunnedBy(Simulation sim, Unit owner, Unit attacker, Modifier stun) { }
         internal virtual void OnOwnerCastInterruptedBy(Simulation sim, Unit owner, Unit attacker) { }
         internal virtual void CancelActive(Simulation sim, Unit caster) { }
+        internal virtual void ClearInSnowSlot(Simulation sim, Unit caster, int slot) { }
         internal virtual void OnRoundReset(Simulation sim, Unit caster) => CancelActive(sim, caster);
         internal virtual void OnRoundStarted(Simulation sim, Unit caster) { }
         internal virtual void OnRoundEnded(Simulation sim, Unit caster, int winnerTeam) { }

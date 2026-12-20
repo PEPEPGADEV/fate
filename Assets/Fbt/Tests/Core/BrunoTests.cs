@@ -260,7 +260,7 @@ namespace Fbt.Core.Tests
             int firstId = d.GetPortal(0).Id;
 
             // Even if CastVector is sent, portals must NEVER be placed on walls anymore.
-            Assert.IsTrue(sim.Apply(bruno, Order.CastVector(0, new Vector2(300f, 120f), System.MathF.PI)));
+            Assert.IsTrue(sim.Apply(bruno, Order.CastVector(0, new Vector2(0f, 360f), System.MathF.PI)));
             for (int i = 0; i < TestTime.Ticks(0.32f); i++) sim.Step();
             Assert.AreEqual(2, d.PortalCount);
             Assert.IsFalse(d.GetPortal(1).IsWall, "Wall portals are removed: CastVector must place a normal ground portal");
@@ -287,7 +287,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(thirdId, mD.GetPortal(2).Id);
 
             // Placing a 4th portal evicts only the oldest (firstId), keeping secondId, thirdId, and the new 4th.
-            Assert.IsTrue(sim.Apply(bruno, Order.Cast(0, new Vector2(0f, -260f))));
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(0, new Vector2(0f, -360f))));
             for (int i = 0; i < TestTime.Ticks(0.32f); i++) sim.Step();
             Assert.AreEqual(3, d.PortalCount);
             Assert.AreEqual(secondId, d.GetPortal(0).Id);
@@ -310,10 +310,11 @@ namespace Fbt.Core.Tests
             Assert.AreEqual((3, 3), d.SlotCounter(bruno));
             Assert.AreEqual((0f, 0f), d.ChargeCooldown);
 
-            // Spend all 3 charges consecutively (0.26 s cast + 0.25 s inter-cast CD).
+            // Spend all 3 charges consecutively (0.26 s cast + 0.25 s inter-cast CD), spaced >= MinPortalSpacing apart.
+            var spots = new[] { new Vector2(420f, 0f), new Vector2(-210f, 365f), new Vector2(-210f, -365f) };
             for (int n = 0; n < 3; n++)
             {
-                Assert.IsTrue(sim.Apply(bruno, Order.Cast(0, new Vector2(140f + n * 70f, 0f))), $"Portal #{n + 1} must cast");
+                Assert.IsTrue(sim.Apply(bruno, Order.Cast(0, spots[n])), $"Portal #{n + 1} must cast");
                 for (int i = 0; i < TestTime.Ticks(0.60f); i++) sim.Step();
                 Assert.AreEqual(2 - n, d.Charges, $"Charges remaining after portal #{n + 1}");
             }
@@ -324,7 +325,7 @@ namespace Fbt.Core.Tests
             Assert.Greater(d.ChargeCooldown.remaining, 3.5f);
             Assert.AreEqual(6.0f, d.ChargeCooldown.total, 1e-3f);
             Assert.IsFalse(d.CanCast(sim, bruno), "Cannot cast F at 0 charges");
-            Assert.IsFalse(sim.Apply(bruno, Order.Cast(0, new Vector2(0f, 200f))), "4th portal cast must fail at 0 charges");
+            Assert.IsFalse(sim.Apply(bruno, Order.Cast(0, new Vector2(210f, 365f))), "4th portal cast must fail at 0 charges");
 
             // Snapshot round-trip preserves cast charges and restore timer.
             var mirror = new Simulation(isAuthority: false);
@@ -345,13 +346,13 @@ namespace Fbt.Core.Tests
             Assert.Greater(d.ChargeRestoreRemaining, 5.5f);
 
             // Cancel cast with Stop -> does NOT spend a charge.
-            Assert.IsTrue(sim.Apply(bruno, Order.Cast(0, new Vector2(0f, 200f))));
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(0, new Vector2(210f, 365f))));
             for (int i = 0; i < TestTime.Ticks(0.08f); i++) sim.Step();
             Assert.IsTrue(sim.Apply(bruno, Order.Stop()));
             Assert.AreEqual(1, d.Charges, "Manual Stop during F windup must not spend a charge");
 
             // Stun interrupt mid-windup -> DOES spend a charge.
-            Assert.IsTrue(sim.Apply(bruno, Order.Cast(0, new Vector2(0f, 200f))));
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(0, new Vector2(210f, 365f))));
             for (int i = 0; i < TestTime.Ticks(0.08f); i++) sim.Step();
             sim.ApplyModifier<StunModifier>(bruno, enemy, 0.4f);
             sim.Step();
@@ -376,6 +377,34 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(bruno.IsAlive);
             for (int i = 0; i < TestTime.Ticks(1.1f); i++) sim.Step();
             Assert.AreEqual(2, d.Charges, "Cast charges must continue recharging while dead");
+        }
+
+        [Test]
+        public void OpenZipperD_RejectsPlacementTooCloseToExistingPortal_WithoutSpendingCharge()
+        {
+            var sim = new Simulation();
+            var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+            var d = BrunoD.Of(bruno);
+            Assert.AreEqual(350f, d.MinPortalSpacing, 1e-3f);
+
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(0, new Vector2(100f, 0f))));
+            for (int i = 0; i < TestTime.Ticks(0.60f); i++) sim.Step();
+            Assert.AreEqual(1, d.PortalCount);
+            int chargesAfterFirst = d.Charges;
+
+            // Cannot place on top of or within MinPortalSpacing (< 350 u) of an existing portal.
+            Assert.IsFalse(sim.Apply(bruno, Order.Cast(0, new Vector2(100f, 0f))), "Exact overlap must be rejected");
+            Assert.IsFalse(sim.Apply(bruno, Order.Cast(0, new Vector2(300f, 0f))), "200 u spacing must be rejected");
+            Assert.IsFalse(sim.Apply(bruno, Order.Cast(0, new Vector2(440f, 0f))), "340 u spacing must be rejected");
+            Assert.IsNull(bruno.Casting, "Rejected placement must not start cast");
+            Assert.AreEqual(chargesAfterFirst, d.Charges, "Rejected placement must not spend a charge");
+            Assert.AreEqual(1, d.PortalCount);
+
+            // Placing at >= 350 u (360 u away) succeeds cleanly.
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(0, new Vector2(460f, 0f))), "360 u spacing must be allowed");
+            for (int i = 0; i < TestTime.Ticks(0.32f); i++) sim.Step();
+            Assert.AreEqual(2, d.PortalCount);
+            Assert.AreEqual(chargesAfterFirst - 1, d.Charges);
         }
 
         [Test]
@@ -2199,6 +2228,85 @@ namespace Fbt.Core.Tests
                 }
                 Assert.AreEqual(bruno.MaxHealth, bruno.Health, 0.1f, "Passing through Stand must not chip Bruno's HP");
             }
+        }
+
+        [Test]
+        public void ZipperPortal_RemoveZoneOrder_RemovesFromAnyRange_AndBlocksWhileInsidePortal()
+        {
+            var sim = new Simulation();
+            var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+            var d = BrunoD.Of(bruno);
+            int dIdx = AbilityIndex(bruno, d);
+            Assert.GreaterOrEqual(dIdx, 0);
+
+            // Place two portals, then walk far away (3500 u) and remove the first portal remotely.
+            var p1Pos = new Vector2(260f, 0f);
+            var p2Pos = new Vector2(-260f, 0f);
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(dIdx, p1Pos)));
+            for (int i = 0; i < TestTime.Ticks(0.55f); i++) sim.Step();
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(dIdx, p2Pos)));
+            for (int i = 0; i < TestTime.Ticks(0.55f); i++) sim.Step();
+            Assert.AreEqual(2, d.PortalCount);
+
+            int p1Id = d.GetPortal(0).Id;
+            int p2Id = d.GetPortal(1).Id;
+            int chargesBefore = d.Charges;
+
+            bruno.Position = new Vector2(3800f, 0f);
+            Assert.IsTrue(sim.Apply(bruno, Order.Move(new Vector2(4200f, 0f))));
+            Assert.IsTrue(bruno.MoveTarget.HasValue);
+
+            // Missing all portals does nothing.
+            Assert.IsFalse(sim.Apply(bruno, Order.RemoveZone(new Vector2(1500f, 1500f))));
+            Assert.AreEqual(2, d.PortalCount);
+
+            // Round-trip wire serialization of Order.RemoveZone through InputPacket.
+            var removeOrder = Order.RemoveZone(p1Pos);
+            var wire = InputPacket.Write(new[] { new InputFrame(42u, removeOrder) });
+            var decoded = new System.Collections.Generic.List<InputFrame>();
+            Assert.IsTrue(InputPacket.TryRead(wire, decoded));
+            Assert.AreEqual(1, decoded.Count);
+            Assert.AreEqual(OrderKind.RemoveZone, decoded[0].Order.Kind);
+            Assert.AreEqual(p1Pos.X, decoded[0].Order.Point.X, 1e-3f);
+            Assert.AreEqual(p1Pos.Y, decoded[0].Order.Point.Y, 1e-3f);
+
+            // Removing p1 from 3500+ u succeeds without spending charges or cancelling movement.
+            Assert.IsTrue(sim.Apply(bruno, decoded[0].Order));
+            Assert.AreEqual(1, d.PortalCount);
+            Assert.AreEqual(p2Id, d.GetPortal(0).Id);
+            Assert.IsFalse(d.TryGetPortalById(p1Id, out _));
+            Assert.AreEqual(chargesBefore, d.Charges, "Removing a portal must not spend or refund F charges");
+            Assert.IsTrue(bruno.MoveTarget.HasValue, "Remote portal removal must not interrupt Bruno's movement");
+
+            // Removing a portal while Approaching it cancels Approaching cleanly.
+            bruno.Position = new Vector2(200f, 0f);
+            Assert.IsTrue(sim.Apply(bruno, Order.Interact(p2Pos)));
+            Assert.AreEqual(BrunoZipperPhase.Approaching, d.Phase);
+            Assert.IsTrue(sim.Apply(bruno, Order.RemoveZone(p2Pos)));
+            Assert.AreEqual(0, d.PortalCount);
+            Assert.AreEqual(BrunoZipperPhase.None, d.Phase);
+
+            // Place a fresh portal, enter it, and verify removal is blocked while Entering and while Hidden.
+            sim.Wtf = true;
+            sim.Step();
+            bruno.Position = Vector2.Zero;
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(dIdx, p1Pos)));
+            for (int i = 0; i < TestTime.Ticks(0.55f); i++) sim.Step();
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(dIdx, p2Pos)));
+            for (int i = 0; i < TestTime.Ticks(0.55f); i++) sim.Step();
+            Assert.AreEqual(2, d.PortalCount);
+
+            bruno.Position = p1Pos;
+            Assert.IsTrue(sim.Apply(bruno, Order.Interact(p1Pos)));
+            Assert.AreEqual(BrunoZipperPhase.Entering, d.Phase);
+            Assert.IsFalse(sim.Apply(bruno, Order.RemoveZone(p2Pos)), "Cannot remove portals while Entering a portal");
+            Assert.AreEqual(2, d.PortalCount);
+
+            for (int i = 0; i < TestTime.Ticks(1.0f) && d.Phase != BrunoZipperPhase.Hidden; i++) sim.Step();
+            Assert.AreEqual(BrunoZipperPhase.Hidden, d.Phase);
+            Assert.IsFalse(sim.Apply(bruno, Order.RemoveZone(p1Pos)), "Cannot remove entry portal while Hidden inside portal");
+            Assert.IsFalse(sim.Apply(bruno, Order.RemoveZone(p2Pos)), "Cannot remove other portal while Hidden inside portal");
+            Assert.AreEqual(2, d.PortalCount);
         }
     }
 }

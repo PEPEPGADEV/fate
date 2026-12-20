@@ -59,6 +59,7 @@ protected internal virtual void ApplyInterruptCooldown(Simulation sim, Unit cast
 virtual float AreaHintFor(Unit caster)
 internal virtual bool BlocksActions(Unit caster)
 internal virtual bool BlocksOrder(Unit caster, Order order)
+internal virtual bool BlocksRoundEnd(Unit caster)
 internal virtual bool BlocksSameTickCounterHit(Simulation sim, Unit owner)
 internal virtual bool BlocksSameTickCounterHit(Simulation sim, Unit owner, Unit attacker)
 internal virtual bool BlocksTargetKnockback(Unit owner, Unit target)
@@ -82,6 +83,7 @@ internal virtual float CastRateMultiplier(Unit caster)
 virtual float CastTimeFor(Unit caster)
 virtual float CastTimeFor(Unit caster, CastTarget target)
 virtual Vector2 ClampAreaCenter(Simulation sim, Unit caster, Vector2 point)
+internal virtual void ClearInSnowSlot(Simulation sim, Unit caster, int slot)
 virtual float CloseAlternateAimDistance(Unit caster)
 virtual float ConeAngleHintFor(Unit caster)
 virtual float CooldownRemainingFor(Unit caster)
@@ -105,6 +107,7 @@ internal virtual bool GrantsEnemyFogVisionActive(Unit caster)
 internal virtual bool GrantsFreePathingActive(Unit caster)
 internal virtual bool GrantsTrueSightInVision(Unit owner)
 virtual bool HasCombatLevelFor(Unit caster)
+internal virtual bool HasPendingRoundRevive(Unit caster)
 virtual bool HasTargetMark(Unit owner, int targetId, out float remainingSeconds)
 virtual bool HidesHud(Unit caster)
 virtual bool HidesOtherSlots(Unit caster, int slotAbilityIndex)
@@ -479,6 +482,7 @@ static bool IsActive(ItemId id)
 static bool IsBaseShopItem(ItemId id)
 static bool IsBlackMarketExclusive(ItemId id)
 static bool IsBuyableAnywhere(ItemId id)
+static bool IsCounterOrDefensiveItem(ItemId id)
 static bool IsDroppable(ItemId id)
 static bool IsDuelExclusiveItem(ItemId id)
 static bool IsImmediate(ItemId id)
@@ -806,6 +810,7 @@ static Order Move(Vector2 point)
 static Order MoveFacing(Vector2 point, float yawRad, bool jump = false)
 static Order QteInput(QteKey key)
 static Order ReleaseCast(int abilityIndex, Vector2 point)
+static Order RemoveZone(Vector2 point)
 static Order StandFacing(float yawRad, bool jump = false)
 static Order Stop()
 static Order UseItem(int slot, Vector2 point = default, int targetUnitId = -1)
@@ -1141,6 +1146,7 @@ bool IsMapPropAtOrigin(int propId)
 bool IsMapPropAvailable(int propId)
 bool IsMasterAbilityLockedInDuel(Unit master, Ability ability)
 bool IsPhysicallyInOwnBase(Unit hero)
+internal bool IsPointBlockedByDynamicObstacle(Unit mover, Vector2 point, float moverRadius)
 internal bool IsPointInTerrainBypass(Unit mover, Vector2 point)
 bool IsPropElectrified(int propId)
 bool IsSlotVisible(Unit unit, int abilityIndex)
@@ -1358,6 +1364,7 @@ bool AreSealsRevoked { get; }
 float Barrier { get; }
 float BaseShopDiscountPercent { get; }
 float BaseTimeScale { get; set; }
+bool BlocksRoundEnd { get; }
 int BufferedOrderCount { get; }
 IReadOnlyList<Order> BufferedOrders { get; }
 bool CanInspectEnemies { get; }
@@ -1664,6 +1671,7 @@ static readonly InputBind[] DefaultItemBinds
 static readonly InputBind DefaultMatchMenuBind
 static readonly InputBind DefaultPauseMatchBind
 static readonly InputBind DefaultPingBind
+static readonly InputBind DefaultRemovePortalBind
 static readonly InputBind DefaultScoreboardBind
 static readonly InputBind DefaultSelectHeroBind
 static readonly InputBind DefaultSelectMasterBind
@@ -1863,7 +1871,9 @@ void Update(Simulation world, Simulation remote, Unit own, bool visible)
 internal static void AddLiShuwenRVisionBuff(List<HudBuffInfo> results, LiShuwenRVisionModifier vision, bool includeTooltipText)
 static void Collect(Simulation world, Unit unit, List<HudBuffInfo> results, bool includeTooltipText = true, Unit viewer = null)
 internal static void GetOverheadStacks(Unit unit, Unit viewer, out int tremorStacks, out Texture2D tremorIcon, out int bleedStacks, out Texture2D bleedIcon, out int burnStacks, out Texture2D burnIcon, out int shredStacks, out Texture2D shredIcon)
+internal static bool TryGetOverheadRippedPages(Unit unit, Unit viewer, out int stacks, out int maxStacks, out Texture2D icon, out int tier)
 internal static bool TryGetPersonalMark(Unit target, Unit viewer, out int stacks, out int required, out float remaining, out float duration)
+internal static bool TryGetTargetBlinkCooldown(Unit target, Unit viewer, Unit controlled, Simulation world, out float remaining, out float duration, out bool ready, out Texture2D icon)
 ```
 
 ### ItemVisual

@@ -108,48 +108,64 @@ namespace Fbt.View
 
         public bool IsComboMusicActive => comboMusicPlaying;
 
+        public bool TryGetComboProtectedStyle(Unit unit, out Color fill, out Color rim, out float rimPower)
+        {
+            var rohanCombo = RohanCombo.Of(unit);
+            if (rohanCombo != null && rohanCombo.IsReviving)
+            {
+                float pulse = 0.88f + 0.12f * Mathf.Sin(Time.time * 10.5f);
+                fill = new Color(1.00f, 0.88f, 0.22f, 0.08f * pulse);
+                rim = new Color(1.00f, 0.95f, 0.38f, 0.96f * pulse);
+                rimPower = 2.0f;
+                return true;
+            }
+            fill = rim = default;
+            rimPower = 0f;
+            return false;
+        }
+
         public bool TryGetActiveStatusStyle(Unit unit, out Color fill, out Color rim, out float rimPower)
         {
             var rohanCombo = RohanCombo.Of(unit);
             if (rohanCombo != null && rohanCombo.IsReviving)
             {
-                float pulse = 0.86f + 0.14f * Mathf.Sin(Time.time * 10.5f);
-                fill = new Color(1.00f, 0.89f, 0.14f, 0.40f * pulse);
-                rim = new Color(1.00f, 0.96f, 0.30f, 1.00f * pulse);
-                rimPower = 1.32f;
+                float pulse = 0.88f + 0.12f * Mathf.Sin(Time.time * 10.5f);
+                fill = new Color(1.00f, 0.88f, 0.22f, 0.08f * pulse);
+                rim = new Color(1.00f, 0.95f, 0.38f, 0.96f * pulse);
+                rimPower = 2.0f;
                 return true;
             }
             var rohanT = RohanT.Of(unit);
             if (rohanT != null && (rohanT.IsShowingArt || unit.Casting == rohanT))
             {
-                float pulse = 0.86f + 0.14f * Mathf.Sin(Time.time * 4.5f);
-                fill = new Color(0.62f, 1.00f, 0.78f, 0.08f * pulse);
-                rim = new Color(0.98f, 0.94f, 0.56f, 0.64f * pulse);
-                rimPower = 2.6f;
+                float pulse = 0.88f + 0.12f * Mathf.Sin(Time.time * 4.5f);
+                fill = new Color(0.45f, 1.00f, 0.72f, 0.035f * pulse);
+                rim = new Color(0.88f, 1.00f, 0.62f, 0.80f * pulse);
+                rimPower = 2.5f;
                 return true;
             }
             if (unit?.Dash != null && (uint)unit.Dash.AbilityIndex < (uint)unit.Abilities.Count
                 && unit.Abilities[unit.Dash.AbilityIndex] is RohanFZealDash)
             {
-                fill = new Color(0.32f, 0.98f, 0.68f, 0.16f);
+                fill = new Color(0.32f, 0.98f, 0.68f, 0.06f);
                 rim = new Color(1.00f, 0.86f, 0.36f, 0.85f);
-                rimPower = 2.2f;
+                rimPower = 2.3f;
                 return true;
             }
             if (unit != null && RohanStoryAbility.Of(unit)?.IsPointInEraser(unit.Position) == true)
             {
                 float pulse = 0.84f + 0.16f * Mathf.Sin(Time.time * 6.0f);
-                fill = new Color(0.98f, 0.95f, 0.84f, 0.16f * pulse);
-                rim = new Color(0.34f, 1.00f, 0.72f, 0.72f * pulse);
-                rimPower = 2.4f;
+                fill = new Color(0.98f, 0.95f, 0.84f, 0.07f * pulse);
+                rim = new Color(0.34f, 1.00f, 0.72f, 0.75f * pulse);
+                rimPower = 2.5f;
                 return true;
             }
             if (RohanCombo.IsAwakened(unit))
             {
                 float pulse = 0.88f + 0.12f * Mathf.Sin(Time.time * 4.2f);
-                fill = new Color(0.24f, 0.92f, 0.54f, 0.06f * pulse);
-                rim = new Color(1.00f, 0.86f, 0.38f, 0.48f * pulse);
-                rimPower = 2.9f;
+                fill = new Color(1.00f, 0.88f, 0.20f, 0.04f * pulse);
+                rim = new Color(1.00f, 0.91f, 0.26f, 0.84f * pulse);
+                rimPower = 2.4f;
                 return true;
             }
             fill = rim = default;
@@ -699,28 +715,32 @@ namespace Fbt.View
 
         void HandleComboCue(UnitViews owner, UnitViews.Entry e, Unit rohan, RohanCombo combo, int cueKind, bool own, bool hidden)
         {
+            bool suppressGlobal = owner.ShouldSuppressGlobalComboCue(rohan, hidden);
             if (cueKind == RohanCombo.CueReviveStart)
             {
-                EnsureTexturesLoaded();
-                cutInOwnerUnitId = rohan.Id;
-                CutInOverlay.Show(
-                    cachedCutInSheet,
-                    cols: 4,
-                    rows: 3,
-                    duration: Mathf.Max(1.12f, combo.TimeStopDuration + 0.12f),
-                    symbolAtlas: cachedJojoSymbols,
-                    accentColor: new Color(1.00f, 0.88f, 0.22f, 1f),
-                    subtitleMain: "「だが断る」",
-                    subtitleSub: "НО Я ОТКАЗЫВАЮСЬ!",
-                    ownerUnitId: rohan.Id);
-                GameHud.TriggerScreenFlash(
-                    new Color(1.00f, 0.91f, 0.24f, 0.44f),
-                    new Color(1.00f, 0.88f, 0.20f, 0f),
-                    0.32f);
+                if (!suppressGlobal)
+                {
+                    EnsureTexturesLoaded();
+                    cutInOwnerUnitId = rohan.Id;
+                    CutInOverlay.Show(
+                        cachedCutInSheet,
+                        cols: 4,
+                        rows: 3,
+                        duration: Mathf.Max(1.12f, combo.TimeStopDuration + 0.12f),
+                        symbolAtlas: cachedJojoSymbols,
+                        accentColor: new Color(1.00f, 0.88f, 0.22f, 1f),
+                        subtitleMain: "「だが断る」",
+                        subtitleSub: "НО Я ОТКАЗЫВАЮСЬ!",
+                        ownerUnitId: rohan.Id);
+                    GameHud.TriggerScreenFlash(
+                        new Color(1.00f, 0.91f, 0.24f, 0.44f),
+                        new Color(1.00f, 0.88f, 0.20f, 0f),
+                        0.32f);
 
-                PlayComboVoice2D(e, VoiceDagaKotowaru, ComboVoiceVolume);
-                pendingComboMusicDelay = ComboMusicStartDelay;
-                pendingComboFollowupDelay = ComboFollowupVoiceDelay;
+                    PlayComboVoice2D(e, VoiceDagaKotowaru, ComboVoiceVolume);
+                    pendingComboMusicDelay = ComboMusicStartDelay;
+                    pendingComboFollowupDelay = ComboFollowupVoiceDelay;
+                }
                 reviveVfxPulseTimer = 0f;
 
                 if (!hidden && e?.Transform != null)
@@ -736,14 +756,18 @@ namespace Fbt.View
                         ReviveGoldPrimary, ReviveGoldSecondary);
                     vfx.SpawnPaperBurst(burstPos, Vector3.up * 1.65f, count: 24, speedScale: 1.75f, includeInk: true);
                 }
-                FollowCamera.Shake(own ? 9.5f : 5.5f, 0.32f);
+                if (!suppressGlobal)
+                    FollowCamera.Shake(own ? 9.5f : 5.5f, 0.32f);
             }
             else if (cueKind == RohanCombo.CueTimeResume)
             {
-                GameHud.TriggerScreenFlash(
-                    new Color(1.00f, 0.95f, 0.38f, 0.38f),
-                    new Color(1.00f, 0.88f, 0.22f, 0f),
-                    0.26f);
+                if (!suppressGlobal)
+                {
+                    GameHud.TriggerScreenFlash(
+                        new Color(1.00f, 0.95f, 0.38f, 0.38f),
+                        new Color(1.00f, 0.88f, 0.22f, 0f),
+                        0.26f);
+                }
                 if (!hidden && e?.Transform != null)
                 {
                     UnitViews.PlaySound(e, SfxStandSlam, 0.92f);
@@ -756,7 +780,8 @@ namespace Fbt.View
                         ReviveGoldSecondary, ReviveGoldPrimary);
                     vfx.SpawnPaperBurst(burstPos, Vector3.up * 1.95f, count: 26, speedScale: 2.05f, includeInk: true);
                 }
-                FollowCamera.Shake(own ? 10.5f : 6.0f, 0.30f);
+                if (!suppressGlobal)
+                    FollowCamera.Shake(own ? 10.5f : 6.0f, 0.30f);
             }
             else if (cueKind == RohanCombo.CueAwakened)
             {
@@ -772,7 +797,8 @@ namespace Fbt.View
                         ReviveGoldPrimary, ReviveGoldSecondary);
                     vfx.SpawnPaperBurst(burstPos, Vector3.up * 1.80f, count: 28, speedScale: 1.90f, includeInk: true);
                 }
-                FollowCamera.Shake(own ? 7.0f : 3.5f, 0.22f);
+                if (!suppressGlobal)
+                    FollowCamera.Shake(own ? 7.0f : 3.5f, 0.22f);
             }
         }
 
@@ -789,7 +815,8 @@ namespace Fbt.View
             if (comboMusicPlaying && e?.ComboMusic != null)
                 e.ComboMusic.volume = GameSettings.Current.MusicVolume;
 
-            bool keepComboAudio = combo != null && unit.IsAlive && (combo.IsReviving || combo.IsAwakenedStage);
+            bool keepComboAudio = combo != null && unit.IsAlive && (combo.IsReviving || combo.IsAwakenedStage)
+                && !owner.ShouldSuppressGlobalComboCue(unit, hidden);
             if (!keepComboAudio)
             {
                 if (comboMusicPlaying || pendingComboMusicDelay >= 0f || pendingComboFollowupDelay >= 0f)
@@ -818,10 +845,11 @@ namespace Fbt.View
             }
 
             bool isReviving = combo != null && unit.IsAlive && combo.IsReviving;
-            if (isReviving || reviveVfx != null)
+            bool isAwakened = unit.IsAlive && RohanCombo.IsAwakened(unit);
+            if (isReviving || isAwakened || reviveVfx != null)
             {
-                var rfx = isReviving ? EnsureReviveVfx() : reviveVfx;
-                rfx?.Sync(e?.Transform, isReviving, hidden, paused ? 0f : baseDt, cam);
+                var rfx = (isReviving || isAwakened) ? EnsureReviveVfx() : reviveVfx;
+                rfx?.Sync(e?.Transform, isReviving, isAwakened, hidden, paused ? 0f : baseDt, cam);
             }
 
             if (isReviving)
@@ -1660,6 +1688,16 @@ namespace Fbt.View
                     0.55f, 1.38f, 0.32f, 0.96f, SlamImpactSecondary, SlamImpactPrimary);
                 vfx.SpawnPaperBurst(wp + Vector3.up * 0.65f, Vector3.up * 0.65f,
                     count: 10, speedScale: 1.25f, includeInk: true);
+            }
+            else if (cueKind == RohanStoryAbility.CueObstacleEject)
+            {
+                owner.PlayPositionalSound(SfxSkillWind, wp, rohan.TimeScale, rohan.Id, 0.58f);
+                owner.PlayPositionalSound(SfxPageHit, wp, rohan.TimeScale, rohan.Id, 0.48f);
+                var vfx = EnsurePageVfx();
+                vfx.SpawnSketchBurst(wp + Vector3.up * 0.55f, Vector3.up * 0.30f,
+                    0.48f, 1.20f, 0.28f, 0.94f, new Color(2.15f, 2.02f, 1.72f, 1f), RipImpactPrimary);
+                vfx.SpawnPaperBurst(wp + Vector3.up * 0.55f, Vector3.up * 0.55f,
+                    count: 8, speedScale: 1.15f, includeInk: false);
             }
         }
 

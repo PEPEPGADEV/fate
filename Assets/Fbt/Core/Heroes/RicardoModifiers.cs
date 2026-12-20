@@ -432,15 +432,16 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Yellow talent "Strict Rules" violation penalty (10s, undispellable):
-    /// -15 all stats, -15% MR, optional fog reveal, and optional non-removable Mark of Vengeance (enemies only).
+    /// Yellow talent "Strict Rules" violation penalty (30s, undispellable):
+    /// -15 all stats, -15% MR, optional fog reveal, and optional non-removable Mark of Vengeance with 10 s A-blink CD (enemies only).
     /// </summary>
     public sealed class RicardoStrictRulePenaltyModifier : Modifier
     {
         public float TotalDuration { get; internal set; } = RicardoTalents.StrictRulePenaltyDuration;
         public bool HasStrictMark { get; internal set; }
         public bool RevealsToEnemies { get; internal set; }
-        public bool BlinkAvailable { get; internal set; }
+        public float BlinkCooldownRemaining { get; internal set; }
+        public bool BlinkAvailable => HasStrictMark && BlinkCooldownRemaining <= 1e-4f;
 
         public override float StrengthBonus => RicardoTalents.StrictRulePenaltyAllStats;
         public override float AgilityBonus => RicardoTalents.StrictRulePenaltyAllStats;
@@ -452,11 +453,19 @@ namespace Fbt.Core
         public override bool RevealsParentThroughFogToTeam(int viewerTeam) =>
             RevealsToEnemies && Parent != null && viewerTeam != Parent.Team;
 
-        public static RicardoStrictRulePenaltyModifier Of(Unit unit)
+        internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
+        {
+            if (BlinkCooldownRemaining > 0f)
+                BlinkCooldownRemaining = Math.Max(0f, BlinkCooldownRemaining - dt);
+            return base.StepModifier(sim, unit, dt, ref syncTime);
+        }
+
+        public static RicardoStrictRulePenaltyModifier Of(Unit unit, Unit caster = null)
         {
             if (unit == null) return null;
             for (int i = 0; i < unit.modifiers.Count; i++)
-                if (unit.modifiers[i] is RicardoStrictRulePenaltyModifier m) return m;
+                if (unit.modifiers[i] is RicardoStrictRulePenaltyModifier m && (caster == null || m.Caster == caster))
+                    return m;
             return null;
         }
 
@@ -465,7 +474,7 @@ namespace Fbt.Core
             w.Write(TotalDuration);
             w.Write(HasStrictMark);
             w.Write(RevealsToEnemies);
-            w.Write(BlinkAvailable);
+            w.Write(BlinkCooldownRemaining);
         }
 
         internal override void Read(BinaryReader r)
@@ -473,8 +482,9 @@ namespace Fbt.Core
             TotalDuration = r.ReadSingle();
             HasStrictMark = r.ReadBoolean();
             RevealsToEnemies = r.ReadBoolean();
-            BlinkAvailable = r.ReadBoolean();
-            if (!(TotalDuration > 0f && TotalDuration <= 60f))
+            BlinkCooldownRemaining = r.ReadSingle();
+            if (!(TotalDuration > 0f && TotalDuration <= 60f)
+                || !(BlinkCooldownRemaining >= 0f && BlinkCooldownRemaining <= 60f))
                 throw new InvalidDataException("Bad Ricardo strict rule penalty modifier.");
         }
     }

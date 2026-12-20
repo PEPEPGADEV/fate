@@ -444,8 +444,9 @@ namespace Fbt.Core
                     finally { sim.activeDamageSource = prevSource; }
                     if (enemy.IsAlive && enemy.IsTargetable)
                     {
-                        sim.ApplyModifier<StunModifier>(enemy, hero, interval);
-                        sim.ApplyKnockback(enemy, master, delta, PulsePushDistance, interval);
+                        bool stunned = sim.ApplyModifier<StunModifier>(enemy, hero, interval) != null;
+                        if (stunned && !ReactionCharmModifier.IsStunGuarded(enemy) && !Simulation.IgnoresActiveStun(enemy))
+                            sim.ApplyKnockback(enemy, hero, delta, PulsePushDistance, interval);
                     }
                 }
             }
@@ -456,7 +457,7 @@ namespace Fbt.Core
             if (Stage != HeraclesStage.Charge || Carried) return;
             var master = sim.GetUnit(heracles.OwnerUnitId);
             var hero = sim.GetMasterTargetHero(master);
-            if (master == null || hero == null || !hero.IsAlive || victim == null || victim.Team == hero.Team) return;
+            if (master == null || hero == null || !hero.IsAlive || victim == null || !sim.CanHitEnemy(hero, victim, isDirect: false)) return;
 
             Carried = true;
             GrabbedUnitId = victim.Id;
@@ -598,6 +599,7 @@ namespace Fbt.Core
             if (victim == null) return;
             var victimPos = MovePassThroughWalls(sim, heracles.Position, heracles.Position + EndFacing * GrabCarryOffset, settle);
             victim.Position = victimPos;
+            victim.LastHostileForcedMoveTick = sim.Tick;
             if (allowHeraclesBackoff && Vector2.Dot(victimPos - heracles.Position, EndFacing) < GrabCarryOffset - 5f)
                 heracles.Position = MovePassThroughWalls(sim, victimPos, victimPos - EndFacing * GrabCarryOffset, settle);
         }
@@ -655,6 +657,7 @@ namespace Fbt.Core
             var victim = GrabbedUnitId >= 0 ? sim.GetUnit(GrabbedUnitId) : null;
             if (victim == null || !victim.IsAlive || !victim.IsTargetable
                 || victim.IsProtected || victim.IsComboProtected
+                || !sim.CanHitEnemy(hero, victim, isDirect: false)
                 || Vector2.Distance(heracles.Position, victim.Position) > FollowupMaxRealignRange)
             {
                 Despawn(sim, heracles);
@@ -675,6 +678,7 @@ namespace Fbt.Core
         {
             var victim = GrabbedUnitId >= 0 ? sim.GetUnit(GrabbedUnitId) : null;
             if (victim != null && victim.IsAlive && victim.IsTargetable
+                && sim.CanHitEnemy(hero, victim, isDirect: false)
                 && Vector2.Distance(heracles.Position, victim.Position) <= FollowupMaxRealignRange)
             {
                 RealignForFollowup(sim, heracles, victim);

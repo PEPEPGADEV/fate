@@ -264,12 +264,13 @@ namespace Fbt.Core
 
         void StepPointDash(Simulation sim, Unit caster, float dt)
         {
+            var prevPos = caster.Position;
             float stepDt = Math.Min(dt, Math.Max(0f, StageDuration - (Elapsed - dt)));
-            var desired = caster.Position + AttackDir * (PointDashSpeed * stepDt);
+            var desired = prevPos + AttackDir * (PointDashSpeed * stepDt);
             bool hitBoundary = false;
             if (sim.Nav != null && sim.Nav.IsLoaded)
             {
-                sim.GetArenaBounds(caster.Position, out var min, out var max);
+                sim.GetArenaBounds(prevPos, out var min, out var max);
                 var clamped = Vector2.Clamp(desired, min, max);
                 hitBoundary = Vector2.DistanceSquared(clamped, desired) > 1e-3f;
                 caster.Position = clamped;
@@ -280,8 +281,44 @@ namespace Fbt.Core
             }
 
             Simulation.Face(caster, AttackDir, instant: true);
+
+            var hitEnemy = FindPointDashEnemy(sim, caster, prevPos, caster.Position);
+            if (hitEnemy != null)
+            {
+                CooldownRemaining = sim.Wtf ? 0f : EffectiveCooldown(caster);
+                StartBehindDash(sim, caster, hitEnemy, forcedEmpowered: false, forcedHadMark: false, extraStun: 0f, isCounter: false);
+                return;
+            }
+
             if (hitBoundary || Elapsed >= StageDuration)
                 End(sim, caster);
+        }
+
+        Unit FindPointDashEnemy(Simulation sim, Unit caster, Vector2 segStart, Vector2 segEnd)
+        {
+            Unit first = null;
+            float bestAlong = float.PositiveInfinity;
+            float bestDist = float.PositiveInfinity;
+            var units = sim.Units;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u == caster || u.Kind == UnitKind.Ward || !sim.CanHitEnemy(caster, u, isDirect: true))
+                    continue;
+                var seen = sim.SeenPosition(caster, u);
+                float along = Vector2.Dot(seen - segStart, AttackDir);
+                if (along < -u.HullRadius) continue;
+                float catchRadius = Math.Max(105f, caster.HullRadius + u.HullRadius + 25f);
+                float d = Simulation.DistanceToSegment(seen, segStart, segEnd);
+                if (d > catchRadius) continue;
+                if (along < bestAlong - 1e-3f || (MathF.Abs(along - bestAlong) <= 1e-3f && d < bestDist))
+                {
+                    bestAlong = along;
+                    bestDist = d;
+                    first = u;
+                }
+            }
+            return first;
         }
 
         void StepBehindDash(Simulation sim, Unit caster, float dt)

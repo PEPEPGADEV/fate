@@ -227,7 +227,7 @@ namespace Fbt.View
                         : -1f,
                     Title = "Огневая стойка",
                     Description = includeTooltipText
-                        ? $"Осталось выстрелов: {be.StanceShotsRemaining}/{BillyTalents.QuickdrawStanceMaxShots}. Q с КД {DescriptionBlocks.Sec(BillyTalents.QuickdrawStanceQCooldown, "0.##")}, летит прямо без рикошета, не тратит патроны (D) и наносит {pct}% базового урона Q. Выход — движением."
+                        ? $"Осталось выстрелов: {be.StanceShotsRemaining}/{BillyTalents.QuickdrawStanceMaxShots}. Q имеет перезарядку {DescriptionBlocks.Sec(BillyTalents.QuickdrawStanceQCooldown, "0.##")}, LVL 0, летит прямо без рикошета, не тратит патроны (D) и наносит {pct}% базового урона Q. Выход — движением."
                         : null,
                 });
             }

@@ -115,6 +115,7 @@ namespace Fbt.View.Tests
             Assert.AreEqual("Backquote", s.GetActionBind(ActionBinding.Scoreboard).ToString());
             Assert.AreEqual("F9", s.GetActionBind(ActionBinding.PauseMatch).ToString());
             Assert.AreEqual("S", s.GetActionBind(ActionBinding.Stop).ToString());
+            Assert.AreEqual("C", s.GetActionBind(ActionBinding.RemovePortal).ToString());
 
             CollectionAssert.AreEqual(
                 new[] { Key.Q, Key.W, Key.E, Key.D, Key.F, Key.R, Key.T, Key.G },
@@ -238,6 +239,7 @@ namespace Fbt.View.Tests
             Assert.AreEqual("Backquote", s.GetActionBind(ActionBinding.Scoreboard).ToString());
             Assert.AreEqual("F9", s.GetActionBind(ActionBinding.PauseMatch).ToString());
             Assert.AreEqual("S", s.GetActionBind(ActionBinding.Stop).ToString());
+            Assert.AreEqual("C", s.GetActionBind(ActionBinding.RemovePortal).ToString());
 
             CollectionAssert.AreEqual(
                 new[] { Key.Q, Key.W, Key.E, Key.D, Key.F, Key.R, Key.T, Key.G },

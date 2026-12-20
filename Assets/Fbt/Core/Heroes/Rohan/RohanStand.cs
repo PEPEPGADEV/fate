@@ -409,6 +409,7 @@ namespace Fbt.Core
                     && !target.Unit.IsHiddenFromMap
                     && target.Unit.Kind == UnitKind.Hero
                     && target.Unit.Team == caster.Team
+                    && LenSnowstorm.AreInSameArena(sim, caster, target.Unit)
                     && (target.Unit != caster || RohanCombo.IsBeneficialAwakened(caster))
                     && (sim.Wtf || !book.IsTargetOnCooldown(target.Unit.Id));
             }
@@ -944,6 +945,7 @@ namespace Fbt.Core
 
             // Every hero teleport/blink moves Rohan and Heaven's Door together (preserving Stand modifiers/stun state).
             var dest = FrontPositionOf(sim, owner);
+            sim.DisplaceUnit(stand);
             stand.Position = dest;
             for (int h = 0; h < stand.history.Length; h++) stand.history[h] = dest;
             stand.Knockback = null;

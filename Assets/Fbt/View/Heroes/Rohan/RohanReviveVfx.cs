@@ -91,11 +91,12 @@ namespace Fbt.View
 
         float clock;
         float glowBlend;
+        float awakenedBlend;
         float burstFlash;
         float spawnTimer;
         int rngState = 0x51A7F03D;
 
-        public bool IsActive => glowBlend > 0.005f || burstFlash > 0.005f || HasLiveParticles();
+        public bool IsActive => glowBlend > 0.005f || awakenedBlend > 0.005f || burstFlash > 0.005f || HasLiveParticles();
 
         public RohanReviveVfx(Transform parent, Texture2D auraTex, Texture2D particleTex, Texture2D symbolsTex)
         {
@@ -147,9 +148,9 @@ namespace Fbt.View
             SpawnSymbolBurst(count: 12, outwardSpeed: 2.85f, scaleBoost: 1.35f);
         }
 
-        public void Sync(Transform rohanTr, bool reviving, bool hidden, float dt, Camera cam)
+        public void Sync(Transform rohanTr, bool reviving, bool awakened, bool hidden, float dt, Camera cam)
         {
-            if (!reviving && !IsActive)
+            if (!reviving && !awakened && !IsActive)
             {
                 if (rootGo != null && rootGo.activeSelf)
                     rootGo.SetActive(false);
@@ -165,6 +166,8 @@ namespace Fbt.View
                     glowBlend = 0f;
                     burstFlash = 0f;
                 }
+                if (!awakened)
+                    awakenedBlend = 0f;
                 return;
             }
 
@@ -172,8 +175,12 @@ namespace Fbt.View
 
             clock += dt;
             float targetGlow = reviving ? 1f : 0f;
-            float rate = reviving ? 5.5f : 1.15f;
+            float rate = reviving ? 5.5f : 1.35f;
             glowBlend = dt > 0f ? Mathf.MoveTowards(glowBlend, targetGlow, dt * rate) : targetGlow;
+
+            float targetAwakened = !reviving && awakened ? 1f : 0f;
+            awakenedBlend = dt > 0f ? Mathf.MoveTowards(awakenedBlend, targetAwakened, dt * 2.4f) : targetAwakened;
+
             burstFlash = dt > 0f ? Mathf.MoveTowards(burstFlash, 0f, dt * 2.1f) : burstFlash;
 
             float groundY = WorldScale.GroundY(rohanTr.position.x, rohanTr.position.z);
@@ -181,19 +188,24 @@ namespace Fbt.View
             rootTr.position = groundPos;
 
             float pulse = 0.88f + 0.12f * Mathf.Sin(clock * 11.5f);
-            float intensityBoost = 1f + burstFlash * 0.75f;
+            float awakenedPulse = 0.88f + 0.12f * Mathf.Sin(clock * 4.2f);
+            float intensityBoost = 1f + burstFlash * 0.65f;
 
-            // Golden dynamic point light bathing Rohan and ground.
+            // Golden dynamic point light bathing Rohan and ground (restrained in Awakened so Rohan stays crisp).
             if (goldenLight != null)
             {
-                float lightVal = (glowBlend * 14.5f + burstFlash * 10.5f) * pulse;
+                float reviveLight = (glowBlend * 11.5f + burstFlash * 8.5f) * pulse;
+                float awakeLight = awakenedBlend * 3.0f * awakenedPulse;
+                float lightVal = Mathf.Max(reviveLight, awakeLight);
                 goldenLight.enabled = lightVal > 0.05f;
                 goldenLight.intensity = lightVal;
-                goldenLight.range = 8.5f + glowBlend * 3.5f + burstFlash * 2.5f;
+                goldenLight.range = glowBlend > 0.05f
+                    ? 8.0f + glowBlend * 3.2f + burstFlash * 2.2f
+                    : 4.8f + awakenedBlend * 1.4f;
                 goldenLight.transform.localPosition = new Vector3(0f, 1.55f + 0.15f * Mathf.Sin(clock * 6f), 0f);
             }
 
-            // Crossed golden light pillars (3 wide outer curtains + 1 intense narrow core).
+            // Crossed golden light pillars during revive (softened so Rohan stays clearly solid and readable inside).
             for (int i = 0; i < PillarCount; i++)
             {
                 bool core = i == PillarCount - 1;
@@ -203,25 +215,25 @@ namespace Fbt.View
 
                 float angle = i * 60f + clock * (core ? -42f : 26f);
                 float width = core
-                    ? (1.15f + 0.18f * Mathf.Sin(clock * 14f)) * (0.75f + 0.25f * glowBlend)
-                    : (2.35f + 0.28f * Mathf.Sin(clock * 9f + i)) * (0.80f + 0.20f * glowBlend);
+                    ? (1.05f + 0.15f * Mathf.Sin(clock * 14f)) * (0.75f + 0.25f * glowBlend)
+                    : (2.25f + 0.24f * Mathf.Sin(clock * 9f + i)) * (0.80f + 0.20f * glowBlend);
                 float height = core
-                    ? 7.2f * (0.55f + 0.45f * glowBlend)
-                    : 5.8f * (0.45f + 0.55f * glowBlend);
+                    ? 7.0f * (0.55f + 0.45f * glowBlend)
+                    : 5.6f * (0.45f + 0.55f * glowBlend);
 
                 tr.localPosition = new Vector3(0f, height * 0.5f + 0.06f, 0f);
                 tr.localRotation = Quaternion.Euler(0f, angle, 0f);
                 tr.localScale = new Vector3(width, height, 1f);
 
-                float alpha = (core ? 0.92f : 0.62f) * glowBlend * pulse * intensityBoost;
+                float alpha = (core ? 0.50f : 0.34f) * glowBlend * pulse * intensityBoost;
                 mr.enabled = alpha > 0.01f;
                 if (mr.enabled)
                 {
                     mpb.SetTexture(MainTexId, auraTex);
-                    mpb.SetColor(ColorId, (core ? GoldWhiteHdr : GoldCoreHdr) * intensityBoost);
-                    mpb.SetColor(SecondaryColorId, GoldBrightHdr * intensityBoost);
+                    mpb.SetColor(ColorId, (core ? GoldCoreHdr : GoldBrightHdr) * (0.78f * intensityBoost));
+                    mpb.SetColor(SecondaryColorId, GoldBrightHdr * (0.82f * intensityBoost));
                     mpb.SetFloat(RevealId, 1.35f);
-                    mpb.SetFloat(RadialFadeId, 0.85f);
+                    mpb.SetFloat(RadialFadeId, 0.88f);
                     mpb.SetFloat(PhaseId, clock * (core ? 2.4f : 1.7f) + i * 0.7f);
                     mpb.SetFloat(AlphaId, Mathf.Clamp01(alpha));
                     mpb.SetFloat(IgnoreFowId, 0f);
@@ -229,20 +241,25 @@ namespace Fbt.View
                 }
             }
 
-            // Ground golden radiance disc.
+            // Ground golden radiance disc (intense during revive, subtle grounding aura during Awakened).
             if (groundHaloMr != null)
             {
-                float discSize = (3.4f + 0.45f * Mathf.Sin(clock * 8.5f) + burstFlash * 1.1f) * (0.6f + 0.4f * glowBlend);
+                float reviveDiscAlpha = (glowBlend * 0.78f + burstFlash * 0.42f) * pulse;
+                float awakeDiscAlpha = awakenedBlend * 0.30f * awakenedPulse;
+                float discAlpha = Mathf.Clamp01(Mathf.Max(reviveDiscAlpha, awakeDiscAlpha));
+                float reviveSize = (3.4f + 0.45f * Mathf.Sin(clock * 8.5f) + burstFlash * 1.1f) * (0.6f + 0.4f * glowBlend);
+                float awakeSize = 2.05f + 0.14f * Mathf.Sin(clock * 3.8f);
+                float discSize = Mathf.Lerp(awakeSize, reviveSize, Mathf.Clamp01(glowBlend + burstFlash));
                 groundHaloTr.localPosition = new Vector3(0f, 0.09f, 0f);
-                groundHaloTr.localRotation = Quaternion.Euler(90f, clock * 35f, 0f);
+                groundHaloTr.localRotation = Quaternion.Euler(90f, clock * (reviving ? 35f : 16f), 0f);
                 groundHaloTr.localScale = new Vector3(discSize, discSize, 1f);
-                float discAlpha = Mathf.Clamp01((glowBlend * 0.82f + burstFlash * 0.45f) * pulse);
                 groundHaloMr.enabled = discAlpha > 0.01f;
                 if (groundHaloMr.enabled)
                 {
+                    float colorMul = Mathf.Lerp(0.68f, intensityBoost, Mathf.Clamp01(glowBlend + burstFlash));
                     groundHaloMpb.SetTexture(MainTexId, particleTex);
-                    groundHaloMpb.SetColor(ColorId, GoldCoreHdr * intensityBoost);
-                    groundHaloMpb.SetColor(SecondaryColorId, GoldWhiteHdr);
+                    groundHaloMpb.SetColor(ColorId, GoldCoreHdr * colorMul);
+                    groundHaloMpb.SetColor(SecondaryColorId, GoldWhiteHdr * Mathf.Lerp(0.65f, 1.0f, glowBlend));
                     groundHaloMpb.SetFloat(RevealId, 1.4f);
                     groundHaloMpb.SetFloat(RadialFadeId, 1.0f);
                     groundHaloMpb.SetFloat(PhaseId, clock * 1.5f);
@@ -252,14 +269,25 @@ namespace Fbt.View
                 }
             }
 
-            // Continuously spawn floating 3D JoJo menacing symbols while reviving.
-            if (reviving && dt > 0f)
+            // Continuously spawn floating 3D JoJo menacing symbols while reviving, and sparse subtle ones while Awakened.
+            if (dt > 0f && (reviving || awakened))
             {
                 spawnTimer -= dt;
-                while (spawnTimer <= 0f)
+                if (reviving)
                 {
-                    spawnTimer += 0.095f;
-                    SpawnAmbientSymbol();
+                    while (spawnTimer <= 0f)
+                    {
+                        spawnTimer += 0.095f;
+                        SpawnAmbientSymbol(subtle: false);
+                    }
+                }
+                else
+                {
+                    if (spawnTimer <= 0f)
+                    {
+                        spawnTimer = Mathf.Lerp(0.55f, 0.90f, NextFloat());
+                        SpawnAmbientSymbol(subtle: true);
+                    }
                 }
             }
 
@@ -270,6 +298,7 @@ namespace Fbt.View
         public void Clear()
         {
             glowBlend = 0f;
+            awakenedBlend = 0f;
             burstFlash = 0f;
             spawnTimer = 0f;
             for (int i = 0; i < symbols.Length; i++)
@@ -367,23 +396,33 @@ namespace Fbt.View
             }
         }
 
-        void SpawnAmbientSymbol()
+        void SpawnAmbientSymbol(bool subtle)
         {
             var slot = AcquireSymbolSlot();
             if (slot == null) return;
 
             float angle = NextFloat() * Mathf.PI * 2f;
-            float radius = Mathf.Lerp(0.75f, 2.25f, NextFloat());
-            float height = Mathf.Lerp(0.35f, 1.55f, NextFloat());
+            float radius = subtle
+                ? Mathf.Lerp(0.85f, 1.55f, NextFloat())
+                : Mathf.Lerp(0.85f, 2.25f, NextFloat());
+            float height = subtle
+                ? Mathf.Lerp(0.45f, 1.35f, NextFloat())
+                : Mathf.Lerp(0.35f, 1.55f, NextFloat());
 
             slot.Active = true;
             slot.Age = 0f;
-            slot.Lifetime = Mathf.Lerp(0.75f, 1.25f, NextFloat());
+            slot.Lifetime = subtle
+                ? Mathf.Lerp(0.85f, 1.25f, NextFloat())
+                : Mathf.Lerp(0.75f, 1.25f, NextFloat());
             slot.OriginOffset = new Vector3(Mathf.Cos(angle) * radius, height, Mathf.Sin(angle) * radius);
-            slot.Velocity = new Vector3(Mathf.Cos(angle) * 0.35f, Mathf.Lerp(1.15f, 2.10f, NextFloat()), Mathf.Sin(angle) * 0.35f);
-            slot.BaseScale = Mathf.Lerp(0.55f, 0.98f, NextFloat());
+            slot.Velocity = subtle
+                ? new Vector3(Mathf.Cos(angle) * 0.22f, Mathf.Lerp(0.75f, 1.25f, NextFloat()), Mathf.Sin(angle) * 0.22f)
+                : new Vector3(Mathf.Cos(angle) * 0.35f, Mathf.Lerp(1.15f, 2.10f, NextFloat()), Mathf.Sin(angle) * 0.35f);
+            slot.BaseScale = subtle
+                ? Mathf.Lerp(0.34f, 0.54f, NextFloat())
+                : Mathf.Lerp(0.55f, 0.98f, NextFloat());
             slot.BaseRollDeg = Mathf.Lerp(-16f, 16f, NextFloat());
-            slot.JitterFreq = Mathf.Lerp(38f, 64f, NextFloat());
+            slot.JitterFreq = subtle ? Mathf.Lerp(26f, 42f, NextFloat()) : Mathf.Lerp(38f, 64f, NextFloat());
             slot.JitterSeed = NextFloat() * 100f;
             slot.QuadIdx = NextInt(4);
             slot.Mf.sharedMesh = symbolQuadMeshes[slot.QuadIdx];

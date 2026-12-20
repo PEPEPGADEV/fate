@@ -122,8 +122,8 @@ namespace Fbt.Core
         public const int UnzipMarkMaxStacks = 20;
 
         // Yellow 4 (ZIPPER MINE) tuning
-        public const float ZipperMineTriggerRadius = 140f;
-        public const float ZipperMineClickRadius = 195f;
+        public const float ZipperMineTriggerRadius = 200f;
+        public const float ZipperMineClickRadius = 255f;
         public const float ZipperMineStunDuration = 1.50f;
         public const float ZipperMinePortalCooldown = 10.0f;
         public const float ZipperMineDamageAgiMult = 1.60f;

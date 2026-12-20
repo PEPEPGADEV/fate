@@ -664,7 +664,7 @@ namespace Fbt.Core
         public float TotalDuration { get; internal set; } = 5f;
         public override bool SurvivesDeath => true;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs;
-        internal override void OnDispelled(Simulation sim, Unit target) => target.RoundRevivePending = false;
+        internal override void OnDispelled(Simulation sim, Unit target) => target.SyncRoundRevivePending();
 
         internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
         {

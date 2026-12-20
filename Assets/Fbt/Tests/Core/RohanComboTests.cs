@@ -489,6 +489,414 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(rHero.HasItem(ItemId.IkkiRelic));
         }
 
+        [Test]
+        public void Awakened_DPerTargetCooldown_AllowsTwoImmediateRulesBeforeEightSecondLockout()
+        {
+            Assert.IsFalse(sim.Wtf);
+            var book = RohanStandController.Of(rohan);
+            var enemy2 = sim.Spawn(1, new Vector2(1500f, 0f), 2500f, 320f, Loadouts.Ikki);
+            ArmAndAwaken();
+
+            enemy.Position = new Vector2(550f, 0f);
+            enemy2.Position = new Vector2(1500f, 0f);
+
+            book.SetBookHandForTest(
+                RohanBookCondition.ShowBack, RohanBookCondition.UseCounter, RohanBookCondition.UsePig,
+                RohanBookEffect.Health, RohanBookEffect.Cooldowns, RohanBookEffect.Doubles,
+                RohanBookPower.Ink, RohanBookPower.Ink, RohanBookPower.Ink);
+            Assert.IsTrue(sim.PrepareCommandBook(rohan, 0, 0, 0));
+            Assert.IsTrue(sim.PrepareCommandBook(rohan, 1, 1, 1));
+            Assert.IsTrue(sim.SelectCommandBookSlot(rohan, 0));
+
+            int dIdx = rohan.abilities.IndexOf(book);
+            // Cast 1 onto enemy: inscribes rule 1 and does NOT lock enemy out yet.
+            Assert.IsTrue(sim.Apply(rohan, Order.Cast(dIdx, rohan.Position)));
+            Step(book.CastTime + 0.06f);
+            Assert.AreEqual(1, CountRules(enemy));
+            Assert.AreEqual(0f, book.TargetCooldownRemaining(enemy.Id), 1e-4f,
+                "First awakened D rule must leave 1 immediate follow-up cast available without per-target lockout.");
+            Assert.IsTrue(book.HasAnyAreaTargetInRange(sim, rohan));
+
+            // Snapshot round-trip between Cast 1 and Cast 2 preserves the 1-cast burst state.
+            using (var ms = new MemoryStream())
+            {
+                using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true))
+                    sim.WriteState(w);
+                ms.Position = 0;
+                var mirror = new Simulation(isAuthority: false);
+                using (var r = new BinaryReader(ms))
+                    mirror.ReadState(r);
+                var mRohan = mirror.GetUnit(rohan.Id);
+                var mBook = RohanStandController.Of(mRohan);
+                Assert.AreEqual(0f, mBook.TargetCooldownRemaining(enemy.Id), 1e-4f);
+                Assert.IsTrue(mBook.HasAnyAreaTargetInRange(mirror, mRohan));
+            }
+
+            // Bring enemy2 into range, wait only D's short 0.4s global CD, then cast 2 immediately.
+            enemy2.Position = new Vector2(0f, 650f);
+            Step(book.Cooldown + 0.05f);
+            Assert.IsTrue(sim.Apply(rohan, Order.Cast(dIdx, rohan.Position)));
+            Step(book.CastTime + 0.06f);
+
+            Assert.AreEqual(2, CountRules(enemy), "Rohan must be able to throw 2 rules immediately on enemy without waiting 8 s.");
+            Assert.AreEqual(1, CountRules(enemy2), "enemy2 received its 1st rule.");
+            Assert.Greater(book.TargetCooldownRemaining(enemy.Id), book.PerTargetCooldown - 0.5f,
+                "After 2nd awakened rule, enemy must enter full 8 s individual cooldown.");
+            Assert.AreEqual(0f, book.TargetCooldownRemaining(enemy2.Id), 1e-4f,
+                "enemy2 only received 1 rule so it must remain castable immediately.");
+
+            // Cast 3: skips enemy (on CD), inscribes 2nd rule on enemy2 and puts enemy2 on CD too.
+            Step(book.Cooldown + 0.05f);
+            Assert.IsTrue(sim.Apply(rohan, Order.Cast(dIdx, rohan.Position)));
+            Step(book.CastTime + 0.06f);
+            Assert.AreEqual(2, CountRules(enemy));
+            Assert.AreEqual(2, CountRules(enemy2));
+            Assert.Greater(book.TargetCooldownRemaining(enemy2.Id), book.PerTargetCooldown - 0.5f);
+            Assert.IsFalse(book.HasAnyAreaTargetInRange(sim, rohan));
+            Assert.IsTrue(book.HasAnyAreaEnemyOnCooldownInRange(sim, rohan, out float minCd));
+            Assert.Greater(minCd, 6f);
+
+            // Prepare a fresh hand, wait for enemy's 8 s CD to expire -> can again throw 2 rules immediately!
+            Step(book.TargetCooldownRemaining(enemy.Id) + 0.1f);
+            Assert.AreEqual(0f, book.TargetCooldownRemaining(enemy.Id), 1e-4f);
+            book.SetBookHandForTest(
+                RohanBookCondition.ShowBack, RohanBookCondition.UseCounter, RohanBookCondition.UsePig,
+                RohanBookEffect.Health, RohanBookEffect.Cooldowns, RohanBookEffect.Doubles,
+                RohanBookPower.Ink, RohanBookPower.Ink, RohanBookPower.Ink);
+            Assert.IsTrue(sim.PrepareCommandBook(rohan, 0, 0, 0));
+            Assert.IsTrue(sim.PrepareCommandBook(rohan, 1, 1, 1));
+            Assert.IsTrue(sim.Apply(rohan, Order.Cast(dIdx, rohan.Position)));
+            Step(book.CastTime + 0.06f);
+            Assert.AreEqual(0f, book.TargetCooldownRemaining(enemy.Id), 1e-4f,
+                "After 8 s CD expires, enemy must again allow 2 back-to-back rules.");
+            Step(book.Cooldown + 0.05f);
+            Assert.IsTrue(sim.Apply(rohan, Order.Cast(dIdx, rohan.Position)));
+            Step(book.CastTime + 0.06f);
+            Assert.Greater(book.TargetCooldownRemaining(enemy.Id), book.PerTargetCooldown - 0.5f);
+        }
+
+        [Test]
+        public void Awakened_BeneficialArtD_AllowsTwoImmediateRulesOnSelfBeforeCooldown()
+        {
+            Assert.IsFalse(sim.Wtf);
+            sim.Spawn(0, new Vector2(0f, 500f), 2000f, 320f, Loadouts.Ikki);
+            Assert.IsTrue(TalentCatalog.TryGetNode(rohan.Loadout, RohanTalents.BeneficialArt, out var benNode));
+            Assert.IsTrue(sim.AddTalentCurrency(rohan, benNode.Tier, benNode.Cost));
+            Assert.IsTrue(sim.UnlockTalent(rohan, RohanTalents.BeneficialArt));
+
+            var book = RohanStandController.Of(rohan);
+            ArmAndAwaken();
+
+            book.SetAllyBookHandForTest(
+                RohanAllyCondition.UnderFire, RohanAllyCondition.TrumpCard, RohanAllyCondition.OnTheBrink,
+                RohanAllyEffect.PlotArmor, RohanAllyEffect.Montage, RohanAllyEffect.SecondWind);
+            Assert.IsTrue(sim.PrepareCommandBook(rohan, 0, 0, 0));
+            Assert.IsTrue(sim.PrepareCommandBook(rohan, 1, 1, 1));
+            int dIdx = rohan.abilities.IndexOf(book);
+
+            // Cast 1 on self -> no lockout yet.
+            Assert.IsTrue(sim.Apply(rohan, Order.CastOn(dIdx, rohan.Id, rohan.Position)));
+            Step(book.CastTime + 0.06f);
+            Assert.AreEqual(1, book.GetInscribedRules(rohan, rohan, out _, out _, out _, out _));
+            Assert.AreEqual(0f, book.TargetCooldownRemaining(rohan.Id), 1e-4f);
+
+            // Cast 2 on self immediately after 0.4s D CD -> 2 rules active, now 8s lockout starts.
+            Step(book.Cooldown + 0.05f);
+            Assert.IsTrue(sim.Apply(rohan, Order.CastOn(dIdx, rohan.Id, rohan.Position)));
+            Step(book.CastTime + 0.06f);
+            Assert.AreEqual(2, book.GetInscribedRules(rohan, rohan, out _, out _, out _, out _));
+            Assert.Greater(book.TargetCooldownRemaining(rohan.Id), book.PerTargetCooldown - 0.5f);
+
+            // Cast 3 on self is rejected by per-target cooldown.
+            Step(book.Cooldown + 0.05f);
+            Assert.IsFalse(sim.Apply(rohan, Order.CastOn(dIdx, rohan.Id, rohan.Position)));
+        }
+
+        [Test]
+        public void RoundEnd_DoesNotTriggerDuringDeadDelayOrReviving_ForTimeoutZoneOvertimeOrDefeatTimer()
+        {
+            // 1. Round clock timeout while Rohan is in DeadDelay & post-TimeStop Reviving.
+            {
+                var s = new Simulation();
+                var r = s.Spawn(0, Vector2.Zero, 2000f, 325f, Loadouts.Rohan);
+                var e = s.Spawn(1, new Vector2(300f, 0f), 2500f, 320f, Loadouts.Ricardo);
+                s.StartMatch(Vector2.Zero, new Vector2(300f, 0f), buyTime: 0f);
+                s.GiveHeroRelic(r);
+                s.Rounds.Remaining = 0.5f;
+                var g = RohanCombo.Of(r);
+                Assert.IsTrue(s.Apply(r, Order.Cast(r.abilities.IndexOf(g), r.Position)));
+                s.ApplyDamage(e, r, r.MaxHealth * 5f, bypassInvulnerability: true);
+                Assert.AreEqual(RohanComboStage.DeadDelay, g.Stage);
+
+                // Step past DeadDelay + TimeStop + almost full Reviving (3.4 s total > 0.5 s remaining).
+                for (int i = TestTime.Ticks(g.ReviveDelay + g.ReviveDuration - 0.15f); i > 0; i--)
+                {
+                    s.Step();
+                    Assert.IsTrue(s.Rounds.Active, "Round must NOT end by timeout while Rohan is resurrecting.");
+                    Assert.AreEqual(1, s.Rounds.RoundNumber);
+                }
+
+                // Finish revive -> awakened, then remaining 0.5 s ticks out and ends the round cleanly.
+                for (int i = TestTime.Ticks(0.25f); i > 0; i--) s.Step();
+                Assert.AreEqual(RohanComboStage.Awakened, g.Stage);
+                Assert.IsTrue(s.Rounds.Active);
+                for (int i = TestTime.Ticks(0.75f); i > 0; i--) s.Step();
+                Assert.AreEqual(RoundEndReason.TimeoutDraw, s.Rounds.LastEndReason);
+            }
+
+            // 2. Capture zone almost captured (19.5 / 20.0 s) & enemy standing inside while Rohan resurrects.
+            {
+                var s = new Simulation();
+                var r = s.Spawn(0, new Vector2(2000f, 0f), 2000f, 325f, Loadouts.Rohan);
+                var e = s.Spawn(1, Vector2.Zero, 2500f, 320f, Loadouts.Ricardo);
+                s.StartMatch(new Vector2(-500f, 0f), new Vector2(500f, 0f), captureZoneCenter: Vector2.Zero, zoneActivationDelay: 0f, buyTime: 0f);
+                s.GiveHeroRelic(r);
+                r.Position = new Vector2(2000f, 0f);
+                e.Position = Vector2.Zero;
+                s.Rounds.ZoneProgress1 = RoundState.ZoneCaptureTime - 0.3f;
+
+                var g = RohanCombo.Of(r);
+                Assert.IsTrue(s.Apply(r, Order.Cast(r.abilities.IndexOf(g), r.Position)));
+                s.ApplyDamage(e, r, r.MaxHealth * 5f, bypassInvulnerability: true);
+
+                for (int i = TestTime.Ticks(g.ReviveDelay + g.ReviveDuration - 0.10f); i > 0; i--)
+                {
+                    s.Step();
+                    Assert.IsTrue(s.Rounds.Active, "Round must NOT end by zone capture while Rohan is resurrecting.");
+                }
+                for (int i = TestTime.Ticks(0.20f); i > 0; i--) s.Step();
+                Assert.AreEqual(RohanComboStage.Awakened, g.Stage);
+            }
+
+            // 3. Enemy team already wiped with 0.3 s left on DefeatRemaining1 when Rohan dies with G armed.
+            {
+                var s = new Simulation();
+                var r = s.Spawn(0, Vector2.Zero, 2000f, 325f, Loadouts.Rohan);
+                var e = s.Spawn(1, new Vector2(300f, 0f), 2500f, 320f, Loadouts.Ricardo);
+                s.StartMatch(Vector2.Zero, new Vector2(300f, 0f), buyTime: 0f);
+                s.GiveHeroRelic(r);
+                s.ApplyDamage(r, e, e.MaxHealth * 5f, bypassInvulnerability: true);
+                Assert.Greater(s.Rounds.DefeatRemaining1, 0f);
+                s.Rounds.DefeatRemaining1 = 0.3f;
+
+                var g = RohanCombo.Of(r);
+                Assert.IsTrue(s.Apply(r, Order.Cast(r.abilities.IndexOf(g), r.Position)));
+                s.ApplyDamage(e, r, r.MaxHealth * 5f, bypassInvulnerability: true);
+                Assert.AreEqual(RohanComboStage.DeadDelay, g.Stage);
+                Assert.Less(s.Rounds.DefeatRemaining0, 0f, "Rohan's team must not arm defeat timer during DeadDelay.");
+
+                for (int i = TestTime.Ticks(g.ReviveDelay + g.ReviveDuration - 0.10f); i > 0; i--)
+                {
+                    s.Step();
+                    Assert.IsTrue(s.Rounds.Active, "Enemy defeat timer must pause while Rohan is resurrecting.");
+                }
+                for (int i = TestTime.Ticks(0.20f); i > 0; i--) s.Step();
+                Assert.AreEqual(RohanComboStage.Awakened, g.Stage);
+                // After revive completes, enemy's remaining 0.3 s finishes and Rohan's team wins.
+                for (int i = TestTime.Ticks(0.50f); i > 0; i--) s.Step();
+                Assert.AreEqual(0, s.Rounds.LastRoundWinner);
+                Assert.AreEqual(RoundEndReason.Elimination, s.Rounds.LastEndReason);
+            }
+
+            // 4. Dante's Clock expiring during DeadDelay keeps RoundRevivePending synced and transitions into Reviving cleanly.
+            {
+                var s = new Simulation();
+                var r = s.Spawn(0, Vector2.Zero, 2000f, 325f, Loadouts.Rohan);
+                var e = s.Spawn(1, new Vector2(300f, 0f), 2500f, 320f, Loadouts.Ricardo);
+                s.StartMatch(Vector2.Zero, new Vector2(300f, 0f), buyTime: 0f);
+                s.GiveHeroRelic(r);
+                Assert.IsTrue(s.TryAddItem(r, ItemId.DanteClock));
+                Assert.IsTrue(s.Apply(r, Order.UseItem(r.FindItemSlot(ItemId.DanteClock))));
+                var g = RohanCombo.Of(r);
+                Assert.IsTrue(s.Apply(r, Order.Cast(r.abilities.IndexOf(g), r.Position)));
+                s.ApplyDamage(e, r, r.MaxHealth * 5f, bypassInvulnerability: true);
+                Assert.AreEqual(RohanComboStage.DeadDelay, g.Stage);
+                Assert.IsTrue(r.RoundRevivePending);
+
+                DanteClockModifier.Of(r).Remaining = 0.2f;
+                for (int i = TestTime.Ticks(0.30f); i > 0; i--) s.Step();
+                Assert.IsNull(DanteClockModifier.Of(r));
+                Assert.IsTrue(r.IsAlive, "Dante's Clock revived Rohan early during DeadDelay.");
+                Assert.IsTrue(r.RoundRevivePending, "SyncRoundRevivePending must keep RoundRevivePending true while DeadDelay is still active.");
+                Assert.Less(s.Rounds.DefeatRemaining0, 0f);
+
+                for (int i = TestTime.Ticks(g.ReviveDelay + g.ReviveDuration + 0.1f); i > 0; i--) s.Step();
+                Assert.AreEqual(RohanComboStage.Awakened, g.Stage);
+                Assert.IsFalse(r.RoundRevivePending);
+            }
+
+            // 5. Overtime return grace (1.5 s) does not expire and end the round while Rohan is resurrecting.
+            {
+                var s = new Simulation();
+                var r = s.Spawn(0, Vector2.Zero, 2000f, 325f, Loadouts.Rohan);
+                var e = s.Spawn(1, new Vector2(2000f, 0f), 2500f, 320f, Loadouts.Ricardo);
+                s.StartMatch(new Vector2(-500f, 0f), new Vector2(500f, 0f), captureZoneCenter: Vector2.Zero, zoneActivationDelay: 0f, buyTime: 0f);
+                s.GiveHeroRelic(r);
+                r.Position = Vector2.Zero;
+                e.Position = new Vector2(2000f, 0f);
+                s.Rounds.Remaining = 0f;
+                s.Rounds.OvertimeActive = true;
+                s.Rounds.OvertimeGraceRemaining = 0.4f;
+
+                var g = RohanCombo.Of(r);
+                Assert.IsTrue(s.Apply(r, Order.Cast(r.abilities.IndexOf(g), r.Position)));
+                s.ApplyDamage(e, r, r.MaxHealth * 5f, bypassInvulnerability: true);
+                Assert.AreEqual(RohanComboStage.DeadDelay, g.Stage);
+
+                for (int i = TestTime.Ticks(g.ReviveDelay + g.ReviveDuration - 0.10f); i > 0; i--)
+                {
+                    s.Step();
+                    Assert.IsTrue(s.Rounds.Active, "Overtime grace must not end the round while Rohan is resurrecting.");
+                }
+                for (int i = TestTime.Ticks(0.20f); i > 0; i--) s.Step();
+                Assert.AreEqual(RohanComboStage.Awakened, g.Stage);
+                Assert.IsTrue(s.Rounds.Active);
+            }
+        }
+
+        [Test]
+        public void CrossInteractions_DanteClock_Illya_Len_WithRohan()
+        {
+            // 1. BeginRevive after early DanteClock revival cleanly cancels active RohanT (no art lingering in TimeStop).
+            {
+                var s = new Simulation();
+                var r = s.Spawn(0, Vector2.Zero, 2000f, 325f, Loadouts.Rohan);
+                var e = s.Spawn(1, new Vector2(300f, 0f), 2500f, 320f, Loadouts.Ricardo);
+                s.GiveHeroRelic(r);
+                Assert.IsTrue(s.TryAddItem(r, ItemId.DanteClock));
+                int clockSlot = r.FindItemSlot(ItemId.DanteClock);
+                Assert.GreaterOrEqual(clockSlot, 0);
+                Assert.IsTrue(s.Apply(r, Order.UseItem(clockSlot)));
+                var g = RohanCombo.Of(r);
+                Assert.IsTrue(s.Apply(r, Order.Cast(r.abilities.IndexOf(g), r.Position)));
+                s.ApplyDamage(e, r, r.MaxHealth * 5f, bypassInvulnerability: true);
+                Assert.AreEqual(RohanComboStage.DeadDelay, g.Stage);
+
+                DanteClockModifier.Of(r).Remaining = 0.2f;
+                for (int i = TestTime.Ticks(0.30f); i > 0; i--) s.Step();
+                Assert.IsTrue(r.IsAlive);
+
+                var t = RohanT.Of(r);
+                Assert.IsTrue(s.Apply(r, Order.Cast(r.abilities.IndexOf(t), e.Position)));
+                for (int i = TestTime.Ticks(t.CastTime + 0.05f); i > 0; i--) s.Step();
+                Assert.IsTrue(t.IsShowingArt, "RohanT must be active before G BeginRevive.");
+
+                for (int i = TestTime.Ticks(g.ReviveDelay); i > 0; i--) s.Step();
+                Assert.AreEqual(RohanComboStage.Reviving, g.Stage);
+                Assert.IsFalse(t.IsShowingArt, "BeginRevive must cancel active RohanT instead of carrying it into TimeStop.");
+            }
+
+            // 2. Book D UseCounter triggers on DanteClock activation.
+            {
+                var s = new Simulation();
+                var r = s.Spawn(0, Vector2.Zero, 2000f, 325f, Loadouts.Rohan);
+                var e = s.Spawn(1, new Vector2(250f, 0f), 2500f, 320f, Loadouts.Ricardo);
+                var book = RohanStandController.Of(r);
+                book.SetBookHandForTest(
+                    RohanBookCondition.UseCounter, RohanBookCondition.ShowBack, RohanBookCondition.UsePig,
+                    RohanBookEffect.Doubles, RohanBookEffect.Health, RohanBookEffect.Cooldowns,
+                    RohanBookPower.Ink, RohanBookPower.Ink, RohanBookPower.Ink);
+                Assert.IsTrue(s.PrepareCommandBook(r, 0, 0, 0));
+                Assert.IsTrue(s.Apply(r, Order.CastOn(r.abilities.IndexOf(book), e.Id, e.Position)));
+                for (int i = TestTime.Ticks(book.CastTime + RohanBookData.ArmGraceSeconds + 0.10f); i > 0; i--) s.Step();
+
+                Assert.IsTrue(s.TryAddItem(e, ItemId.DanteClock));
+                Assert.IsTrue(s.Apply(e, Order.UseItem(0)));
+                Assert.IsNotNull(Perception.Find(e, PerceptionEffect.Doubles), "UseCounter must trigger on Dante's Clock.");
+            }
+
+            // 3. Illya D-seal (ProtectionModifier) protects RohanStand from transferring lethal damage to Rohan.
+            {
+                var s = new Simulation();
+                var r = s.Spawn(0, Vector2.Zero, 2000f, 325f, Loadouts.Rohan);
+                var e = s.Spawn(1, new Vector2(250f, 0f), 2500f, 320f, Loadouts.Ricardo);
+                var standCtrl = RohanStandController.Of(r);
+                var stand = standCtrl.SummonOrCommandStand(s, r, new Vector2(80f, 0f), Vector2.UnitX, RohanStandAction.Idle, 0f, 5f);
+                Assert.IsNotNull(stand);
+
+                s.ApplyModifier<ProtectionModifier>(r, r, 3f, bypassInvulnerability: true);
+                Assert.IsFalse(s.CanHitEnemy(e, stand, isDirect: false), "Protected Rohan's Stand must not be targetable by enemy attacks.");
+                float hpBefore = r.Health;
+                float dealt = s.ApplyDamage(e, stand, 600f);
+                Assert.AreEqual(0f, dealt, 1e-3f);
+                Assert.AreEqual(hpBefore, r.Health, 1e-3f);
+            }
+
+            // 4. RohanSafetyLockModifier blocks enemy Master / Summon harm (Len & Illya Heracles).
+            {
+                var s = new Simulation();
+                var r = s.Spawn(0, Vector2.Zero, 2000f, 325f, Loadouts.Rohan);
+                var e = s.Spawn(1, new Vector2(300f, 0f), 2500f, 320f, Loadouts.Ricardo);
+                var lenMaster = s.SpawnMaster(e, Loadouts.Len);
+                Assert.IsNotNull(lenMaster);
+                RohanSafetyLockModifier.Apply(s, e, r, r.Id, 5f);
+
+                Assert.IsTrue(s.IsHarmPrevented(lenMaster, r), "Safety Lock on enemy hero must prevent harm from their Master.");
+                Assert.IsFalse(s.CanHitEnemy(lenMaster, r, isDirect: false));
+
+                var storm = LenSnowstorm.Of(lenMaster);
+                lenMaster.MasterUpgraded = true;
+                s.ApplyModifier<LenSleepMarkModifier>(r, lenMaster, 3f, bypassInvulnerability: true);
+                Assert.IsTrue(s.IsAbilityCastBlockedByModifiers(lenMaster, storm, new CastTarget(r.Position, r), out _),
+                    "Safety Lock must block Master Len from casting Snowstorm onto protected Rohan.");
+            }
+        }
+
+        [Test]
+        public void ActivatedWhileBleeding_LethalBleedOnCastStillTriggersReviveAndAwakening()
+        {
+            sim.Rounds.Enabled = true;
+            sim.Rounds.Active = true;
+            sim.Rounds.BuyTimeRemaining = 0f;
+            sim.Rounds.Remaining = 120f;
+            Assert.IsTrue(sim.GiveHeroRelic(rohan));
+
+            var vespa = sim.Spawn(1, new Vector2(400f, 0f), 2200f, 330f, Loadouts.Vespa);
+            vespa.BaseAgility = 200f;
+            rohan.Health = 50f;
+            VespaD.ApplyBleed(sim, vespa, rohan, 10);
+            Assert.IsNotNull(VespaBleedModifier.Of(rohan));
+
+            int gIdx = rohan.abilities.IndexOf(combo);
+            Assert.IsTrue(sim.Apply(rohan, Order.Cast(gIdx, rohan.Position)));
+
+            Assert.IsFalse(rohan.IsAlive, "Lethal bleed proc on pressing G must kill Rohan.");
+            Assert.AreEqual(RohanComboStage.DeadDelay, combo.Stage, "Dying to bleed triggered by G must enter DeadDelay.");
+            Assert.IsTrue(rohan.RoundRevivePending, "RoundRevivePending must stay armed after lethal bleed on G cast.");
+            Assert.Greater(combo.CooldownRemaining, 290f, "G cooldown must still start when lethal bleed triggers revive.");
+            Assert.Less(sim.Rounds.DefeatRemaining0, 0f, "Round defeat timer must not arm while bleed-triggered G revive is pending.");
+
+            Step(combo.ReviveDelay + combo.ReviveDuration + 0.15f);
+            Assert.IsTrue(rohan.IsAlive, "Rohan must resurrect after dying to bleed while activating G.");
+            Assert.AreEqual(RohanComboStage.Awakened, combo.Stage);
+            Assert.AreEqual(rohan.MaxHealth * 0.5f, rohan.Health, 2f);
+            Assert.IsNull(VespaBleedModifier.Of(rohan), "Bleed debuff must be cleared on death.");
+        }
+
+        [Test]
+        public void ActivatedWhileBleeding_NonLethalOnG_ThenLethalBleedOnNextSkillStillRevives()
+        {
+            var vespa = sim.Spawn(1, new Vector2(400f, 0f), 2200f, 330f, Loadouts.Vespa);
+            vespa.BaseAgility = 100f;
+            VespaD.ApplyBleed(sim, vespa, rohan, 10);
+            // Set HP so first bleed proc (on G) leaves Rohan alive, and second bleed proc (on Q) kills him.
+            rohan.Health = 200f;
+
+            int gIdx = rohan.abilities.IndexOf(combo);
+            Assert.IsTrue(sim.Apply(rohan, Order.Cast(gIdx, rohan.Position)));
+            Assert.IsTrue(rohan.IsAlive, "First bleed proc should leave Rohan alive.");
+            Assert.AreEqual(RohanComboStage.Armed, combo.Stage);
+
+            int qIdx = rohan.abilities.IndexOf(RohanQ.Of(rohan));
+            Assert.IsTrue(sim.Apply(rohan, Order.Cast(qIdx, vespa.Position)));
+            Assert.IsFalse(rohan.IsAlive, "Second bleed proc on Q must kill Rohan.");
+            Assert.AreEqual(RohanComboStage.DeadDelay, combo.Stage);
+
+            Step(combo.ReviveDelay + combo.ReviveDuration + 0.15f);
+            Assert.IsTrue(rohan.IsAlive);
+            Assert.AreEqual(RohanComboStage.Awakened, combo.Stage);
+        }
+
         static bool HasModifier<T>(Unit u) where T : Modifier
         {
             for (int i = 0; i < u.Modifiers.Count; i++)

@@ -18,7 +18,7 @@ namespace Fbt.Core
     /// Billy R — Highnoon (LVL 2, Magical + 15% Pure split under D): 2 s narrowing cone channel (150° → 30°,
     /// 2000 u vision cone) marking visible enemies every 0.1 s. Own order after 0.3 s grace releases volley
     /// early, locking targets currently inside the cone at release; stun/silence/death cancels with no shots.
-    /// Volley scales 1× → 4× damage left-to-right.
+    /// Volley scales 1× → 3× damage left-to-right.
     /// </summary>
     public sealed class BillyR : Ability
     {
@@ -51,7 +51,7 @@ namespace Fbt.Core
         public float ShotInterval { get; set; } = 0.03f;
         public float FireAnimTime { get; set; } = 0.55f;
         public float AgiMult { get; set; } = 2.40f;
-        public float MaxDamageMult { get; set; } = 4f;
+        public float MaxDamageMult { get; set; } = 3f;
         public float DSlowPct { get; set; } = 30f;
         public float DSlowDuration { get; set; } = 3f;
         public float DPurePct { get; set; } = 15f;

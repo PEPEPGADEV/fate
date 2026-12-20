@@ -619,6 +619,8 @@ namespace Fbt.View
                 return;
 
             bool hasAimPoint = worldInput || (!cursorSampled && combatActive && TryGetCachedGroundCursor(mouse, mousePos, out point));
+            if (TryHandleRemoveZoneBind(world, commandHero, slots, combatActive, forMaster, settings, keyboard, mouse, worldInput, point, mousePos))
+                return;
             var originUnit = forMaster && controlled != null && controlled.MasterState == MasterState.Active ? controlled : masterAnchorHero;
             var castPoint = hasAimPoint ? point : (originUnit != null ? originUnit.Position + MasterCore.SafeForward(originUnit) * 200f : default);
 
@@ -1864,7 +1866,15 @@ namespace Fbt.View
                     point = ResolvePriorityAirPointAim(world, caster, airPoint, mousePos, point);
             }
 
-            if (world.IsAbilityCastBlockedByModifiers(caster, active, CastTarget.At(point), out string areaBlockReason))
+            var areaTarget = CastTarget.At(point);
+            if (caster.Casting != active && !active.IsValidTarget(world, caster, areaTarget))
+            {
+                string ptReject = AbilityVisual.For(active)?.PointRejectReason?.Invoke(world, caster, active, point);
+                NotifyRejected(slot, ptReject ?? "НЕЛЬЗЯ ПРИМЕНИТЬ ЗДЕСЬ");
+                return false;
+            }
+
+            if (world.IsAbilityCastBlockedByModifiers(caster, active, areaTarget, out string areaBlockReason))
             {
                 NotifyRejected(slot, areaBlockReason);
                 return false;

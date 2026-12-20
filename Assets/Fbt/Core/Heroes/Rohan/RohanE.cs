@@ -366,6 +366,7 @@ namespace Fbt.Core
                 int abIdx = slots[h];
                 if (abIdx < 0 || abIdx >= victim.Abilities.Count) continue;
                 var ab = victim.Abilities[abIdx];
+                if (ab.IsHiddenSlot(victim)) continue;
                 if (ab.IsPassiveFor(victim) && !ab.HasActiveForm) continue;
 
                 eligibleAb[eligibleCount] = abIdx;

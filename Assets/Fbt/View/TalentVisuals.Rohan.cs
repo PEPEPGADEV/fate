@@ -669,8 +669,8 @@ namespace Fbt.View
                     .AbilityIcon("✎", "Hud/rohan_manga_color", "Написать историю")
                     .Summary("Открывает режим рисования отдельной клавишей (настраивается в разделе «Клавиши»). В этом режиме Рохан тратит медленно восстанавливающиеся чернила, рисуя чернильные стены и проходы-ластики прямо на поле боя.")
                     .Stat("ЛКМ · Чернильные стены", $"непроходимы для врагов (союзники проходят свободно) · длительность {DescriptionBlocks.Val(DescriptionBlocks.Sec(RohanTalents.StoryWallDuration, "0"))} · прочность {DescriptionBlocks.Guard($"щит LVL {RohanTalents.StoryWallShieldLevel}")} (блокируют вражеские снаряды и рывки LVL 1; пробиваются и разрушаются атаками LVL 2+)")
-                    .Stat("ПКМ · Ластик", $"широкая полоса (ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(RohanTalents.StoryEraserHalfWidth * 2f, "0"))}) на {DescriptionBlocks.Val(DescriptionBlocks.Sec(RohanTalents.StoryEraserDuration, "0"))} · стирает свои стены и позволяет Рохану свободно проходить сквозь стены и возвышенности")
-                    .Stat("Чернила", $"запас {DescriptionBlocks.Val(DescriptionBlocks.Num(RohanTalents.StoryMaxInk, "0"))} · восстановление {DescriptionBlocks.Val($"{DescriptionBlocks.Num(RohanTalents.StoryInkRegenPerSec, "0.#")}/с")} · радиус холста {DescriptionBlocks.Val(DescriptionBlocks.Num(RohanTalents.StoryCanvasRadius, "0"))}")
+                    .Stat("ПКМ · Ластик", $"широкая полоса (ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(RohanTalents.StoryEraserHalfWidth * 2f, "0"))}) на {DescriptionBlocks.Val(DescriptionBlocks.Sec(RohanTalents.StoryEraserDuration, "0"))} · стирает свои стены и позволяет Рохану свободно проходить сквозь стены, здания и возвышенности (внутри здания или стены — не дольше {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(RohanTalents.StoryMaxInsideObstacleDuration, "0"))}, после чего Рохана выталкивает наружу)")
+                    .Stat("Чернила", $"запас {DescriptionBlocks.Val(DescriptionBlocks.Num(RohanTalents.StoryMaxInk, "0"))} · восстановление {DescriptionBlocks.Val($"{DescriptionBlocks.Num(RohanTalents.StoryInkRegenPerSec, "0.##")}/с")} (приостанавливается, пока Рохан стоит на линии ластика) · радиус холста {DescriptionBlocks.Val(DescriptionBlocks.Num(RohanTalents.StoryCanvasRadius, "0"))}")
                     .Note("Для чернил появляется отдельная полоска в интерфейсе и под полосой здоровья. Повторное нажатие клавиши режима, ESC или применение способности мгновенно закрывает режим рисования.")
                     .ToString(),
 
@@ -700,7 +700,7 @@ namespace Fbt.View
                         $"6 страниц: время применения способностей замедлено на {DescriptionBlocks.Ctrl($"{DescriptionBlocks.Num(RohanTalents.HarmfulArtCastSlowPercent, "0")}%")}, все боевые и защитные уровни снижены на {DescriptionBlocks.Ctrl(RohanTalents.HarmfulArtLevelReduction.ToString())}.",
                         $"7 страниц: скорость передвижения фиксируется на {DescriptionBlocks.Ctrl(DescriptionBlocks.Num(RohanTalents.HarmfulArtLockedMoveSpeed, "0"))} без возможности повысить.",
                         $"8 страниц: враг {DescriptionBlocks.Accent("гарантированно погибает")} (игнорирует неуязвимость, защиту от смертельного урона и возрождение).")
-                    .Note("Заряд добавляется при каждом вырывании страницы (E, усиленная Q, пачка бумаги при отбрасывании, срабатывание правила D и обращение в книгу от T с «Бессмертным искусством»). Эффект нельзя развеять, он сохраняется после возрождения и сбрасывается в конце раунда.")
+                    .Note("Заряд добавляется при каждом вырывании страницы (E, усиленная Q, пачка бумаги при отбрасывании, срабатывание правила D и обращение в книгу от T с «Бессмертным искусством»). Счётчик отображается над целью и виден ей и Рохану. Эффект нельзя развеять, он сохраняется после возрождения и сбрасывается в конце раунда.")
                     .ToString(),
 
                 _ => null,

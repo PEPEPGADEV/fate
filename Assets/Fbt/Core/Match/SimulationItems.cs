@@ -1014,10 +1014,11 @@ namespace Fbt.Core
 
         internal void FinishDanteClock(Unit hero, DanteClockModifier dante)
         {
-            hero.RoundRevivePending = false;
+            hero.SyncRoundRevivePending();
             if (!IsAuthority) return;
             bool wasDead = !hero.IsAlive;
             hero.Health = Math.Clamp(dante.SavedHealth, 1f, hero.MaxHealth);
+            SyncSharedCompanionHealth(hero);
             if (wasDead)
             {
                 var pos = hero.Position;

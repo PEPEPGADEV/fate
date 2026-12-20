@@ -108,6 +108,7 @@
 			"cast_range"		"500"
 			"max_zippers"		"3"
 			"link_max_range"		"2000"
+			"min_portal_spacing"		"350"
 			"click_radius"		"135"
 			"enter_range"		"115"
 			"enter_duration"		"0.36"

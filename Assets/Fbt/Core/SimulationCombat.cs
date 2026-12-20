@@ -149,8 +149,8 @@ namespace Fbt.Core
             for (int i = 0; i < attacker.modifiers.Count; i++)
                 if (attacker.modifiers[i].PreventsHarmingUnit(this, attacker, target))
                     return true;
-            // A companion's own dash/projectile resolves contact before its owner's hit callback.
-            if (attacker.Kind != UnitKind.Hero && attacker.SharesOwnerHealth && GetHero(attacker) is Unit owner)
+            // A companion, master, or summon delivers attacks/effects on behalf of its owner hero.
+            if (attacker.Kind != UnitKind.Hero && GetHero(attacker) is Unit owner && owner != attacker)
                 return IsHarmPrevented(owner, target);
             return false;
         }
@@ -175,6 +175,18 @@ namespace Fbt.Core
                     return true;
                 }
             }
+            if (caster.Kind == UnitKind.Master && GetHero(caster) is Unit owner && owner != caster)
+            {
+                for (int i = 0; i < owner.modifiers.Count; i++)
+                {
+                    var m = owner.modifiers[i];
+                    if (m.BlocksAbilityCast(this, owner, ability, target))
+                    {
+                        reason = m.CastBlockReason(this, owner, ability, target) ?? "ЗАПРЕТ АТАКИ";
+                        return true;
+                    }
+                }
+            }
             return false;
         }
 
@@ -193,6 +205,11 @@ namespace Fbt.Core
             if (!friendly && (Rounds.Duel.IsPreFight || IsBenchedInDuel(target) || IsHarmPrevented(caster, target))) return false;
             if (!friendly && target.IsComboProtected) return false;
             if (!friendly && target.IsProtected && !(bypassInvulnerability && target.Kind == UnitKind.Hero)) return false;
+            if (!friendly && target.SharesOwnerHealth && GetHero(target) is Unit targetOwner && targetOwner != target)
+            {
+                if (targetOwner.IsComboProtected) return false;
+                if (targetOwner.IsProtected && !bypassInvulnerability) return false;
+            }
             if (caster != target && IsDirectOnlyFrom(target, caster?.Team ?? -1) && !isDirect) return false;
             return true;
         }
@@ -244,6 +261,8 @@ namespace Fbt.Core
         internal bool IsCounterBlocked(Unit attacker, Unit target)
         {
             if (target == null) return false;
+            if (target.AllyInterceptBlockTick == Tick && attacker != null && SkillOpponent(attacker, target))
+                return true;
             for (int a = 0; a < target.abilities.Count; a++)
                 if (target.abilities[a].BlocksSameTickCounterHit(this, target, attacker)) return true;
             return false;
@@ -1358,7 +1377,10 @@ namespace Fbt.Core
                             {
                                 using (BeginAbilityDamageScope(ally, a))
                                     if (interceptor.InterceptAllyHeroDamage(this, ally, target, source, ref amount, isDoT))
+                                    {
+                                        target.AllyInterceptBlockTick = Tick;
                                         return 0f;
+                                    }
                             }
                         }
                         if (amount <= 1e-4f) return 0f;
@@ -1396,6 +1418,9 @@ namespace Fbt.Core
             bool isSharedCompanion = target.SharesOwnerHealth;
             Unit hpUnit = isSharedCompanion ? GetHero(target) : target;
             if (hpUnit == null || !hpUnit.IsAlive) return 0f;
+            if (isSharedCompanion && hpUnit != target && !bypassInvulnerability
+                && (hpUnit.IsProtected || hpUnit.IsComboProtected))
+                return 0f;
             Unit sharedPartner = GetSharedHealthPartner(target);
             var attackerHero = source == null ? null : (source.Kind == UnitKind.Hero ? source : GetHero(source));
             int dmgAbilityCode = ResolveDamageAbilityCode(source, attackerHero);

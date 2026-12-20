@@ -68,11 +68,12 @@ namespace Fbt.Core
         public const float ManuscriptChainDelay = 0.14f;
 
         // Yellow «Write Story» tuning
-        public const float StoryMaxInk = 100f;
-        public const float StoryInkRegenPerSec = 7.5f;
+        public const float StoryMaxInk = 150f;
+        public const float StoryInkRegenPerSec = 3.75f;
         public const float StoryInkRegenDelay = 0.55f;
         public const float StoryWallDuration = 6.0f;
         public const float StoryEraserDuration = 6.0f;
+        public const float StoryMaxInsideObstacleDuration = 4.0f;
         public const int StoryWallShieldLevel = 1;
         public const float StoryWallBreachRadius = 110f;
         public const float StoryCanvasRadius = 1000f;

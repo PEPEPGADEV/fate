@@ -738,6 +738,11 @@ namespace Fbt.Core
             _ => null,
         };
 
+        /// <summary>True for defensive, shield, and counter/reaction items checked by anti-counter rules (Rohan D, Ricardo Strict Rules).</summary>
+        public static bool IsCounterOrDefensiveItem(ItemId id) =>
+            SharedCooldownGroup(id) == "reaction_charm"
+            || id is ItemId.GuardCharm or ItemId.MegaShadowGuard or ItemId.BlackMarketGuard or ItemId.DanteClock;
+
         public static ItemId RelicForHero(string loadout) => loadout switch
         {
             Loadouts.Ikki => ItemId.IkkiRelic,

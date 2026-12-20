@@ -16,6 +16,7 @@ namespace Fbt.Core
         WeaponSwitch,
         QteInput,
         DrawStroke,
+        RemoveZone,
     }
 
     // One player command, as data: it can be sent over the network and replayed.
@@ -79,6 +80,8 @@ namespace Fbt.Core
         public static Order QteInput(QteKey key) => new Order(OrderKind.QteInput, default, (int)key);
         /// <summary>Freehand drawing stroke command (op: 0 = Lift, 1 = WallStart, 2 = WallMove, 3 = EraseStart, 4 = EraseMove).</summary>
         public static Order DrawStroke(Vector2 point, int op) => new Order(OrderKind.DrawStroke, point, op);
+        /// <summary>Remotely removes a deployed ground/wall zone under <paramref name="point"/> (any range, hero-defined eligibility).</summary>
+        public static Order RemoveZone(Vector2 point) => new Order(OrderKind.RemoveZone, point, -1);
         public Order WithMaster(bool forMaster = true) =>
             Kind == OrderKind.None ? this : new Order(Kind, Point, AbilityIndex, TargetUnitId, Angle, forMaster, NoCancel, IsVector);
         public Order WithNoCancel(bool noCancel = true) =>

@@ -31,16 +31,17 @@ namespace Fbt.View
         const float CompactFaceW = 84f, CompactFaceH = 26f, ExpandedFaceW = 108f, ExpandedFaceH = 52f;
         const float ViolatedFaceW = 104f, ViolatedFaceH = 74f;
         const float CompactPlacardW = 296f, ExpandedPlacardW = 336f;
+        const int MaxShownViolators = 8;
 
         static readonly RuleOption[] Rules =
         {
             new RuleOption(1, "Никакой внешней помощи", "Запрещено применять Мастера и Командные Печати."),
             new RuleOption(2, "Не выделываться", "Запрещено применять Комбо (G)."),
             new RuleOption(3, "Никакой выпивки", "Запрещено применять Пиво и Пиво «Тетерів»."),
-            new RuleOption(4, "Не прохлаждаться", "Запрещено стоять на месте более 3 с (время в оглушении не считается)."),
+            new RuleOption(4, "Не прохлаждаться", "Запрещено стоять на месте более 1,5 с (время в оглушении не считается)."),
             new RuleOption(5, "Харам", "Запрещено применять все варианты свиней."),
-            new RuleOption(6, "Папу не трожь", "Запрещено наносить Рикардо более 500 урона за время действия правила (учитывается отдельно для каждого)."),
-            new RuleOption(7, "Терпи", "Запрещено применять способности контратаки."),
+            new RuleOption(6, "Папу не трожь", "Запрещено наносить Рикардо более 1250 урона за время действия правила (учитывается отдельно для каждого)."),
+            new RuleOption(7, "Терпи", "Запрещено применять способности контратаки и защитные/контр-предметы (амулеты реакции, щиты, Часы Данте)."),
         };
 
         static readonly int[] TimePresets = { 10, 15, 20, 25, 30, 45, 60, 75 };
@@ -76,8 +77,13 @@ namespace Fbt.View
         bool shownModalForNextRound;
         int shownModalSubtitleSec = int.MinValue;
 
-        VisualElement bannerRoot, bannerStack, faceFrame, goldTrimBar, placard, bannerBadge, violatorIconFrame, progressTrack, progressFill;
-        Image faceImage, violatorIconImage;
+        VisualElement bannerRoot, bannerStack, faceFrame, goldTrimBar, placard, bannerBadge, progressTrack, progressFill;
+        VisualElement violatorIconsRow, activeViolatorsRow;
+        readonly VisualElement[] violatorIconFrames = new VisualElement[MaxShownViolators];
+        readonly Image[] violatorIconImages = new Image[MaxShownViolators];
+        readonly VisualElement[] activeViolatorFrames = new VisualElement[MaxShownViolators];
+        readonly Image[] activeViolatorImages = new Image[MaxShownViolators];
+        Image faceImage;
         Label bannerHeader, bannerBadgeLabel, bannerDesc;
 
         int selectedRule = 1, selectedSeconds = DefaultActivationSeconds, activeMinSeconds = MinActivationSeconds;
@@ -85,8 +91,12 @@ namespace Fbt.View
         RoundRuleViewState lastPickerState;
 
         BannerMode shownMode = BannerMode.None;
-        int shownRuleId = -1, shownWaitSec = -1, shownActivationSec = -1, shownActiveTenths = -1, shownViolatorKind = -1, shownViolatorUnitId = -1;
-        string shownViolatorLoadout;
+        int shownRuleId = -1, shownWaitSec = -1, shownActivationSec = -1, shownActiveTenths = -1;
+        int shownViolatorCount = -1;
+        readonly int[] shownViolatorIds = new int[MaxShownViolators];
+        readonly string[] shownViolatorLoadouts = new string[MaxShownViolators];
+        readonly int[] scratchViolatorIds = new int[MaxShownViolators];
+        readonly System.Text.StringBuilder violatorNamesSb = new System.Text.StringBuilder(128);
         bool shownIsFriendly, shownInBuyPhase;
         float shownProgressFrac = -1f;
 
@@ -144,7 +154,7 @@ namespace Fbt.View
 
             bool hasPicker = TryFindRuleStateOnUnit(world, commandHero, out var pickerState) && pickerState.CanPickNow;
             if (hasPicker) lastPickerState = pickerState;
-            bool hasBannerState = TryFindPrimaryBannerState(world, out var bannerState);
+            bool hasBannerState = TryFindPrimaryBannerState(world, out var bannerState, out var bannerRule);
 
             if (hasPicker && pickerState.InBuyPhase && !pickerState.PickingForNextRound)
             {
@@ -168,7 +178,7 @@ namespace Fbt.View
 
             float safeTop = ComputeSafeTopAnchor();
             BannerMode targetMode = hasBannerState ? ClassifyBannerMode(bannerState) : BannerMode.None;
-            UpdateBanner(world, targetMode, bannerState, ownHero, safeTop);
+            UpdateBanner(world, targetMode, bannerState, bannerRule, ownHero, safeTop);
             bool bannerShown = targetMode != BannerMode.None || slideProgress > 0.005f;
             UpdateFloatingButton(hasPicker && !IsOpen, pickerState, bannerShown, safeTop);
         }
@@ -329,7 +339,7 @@ namespace Fbt.View
             : s.SelectedRule > 0 && !s.IsActive && !s.Violated && !s.Expired && s.ActiveRemaining <= 0f ? BannerMode.Waiting
             : BannerMode.None;
 
-        void UpdateBanner(Simulation world, BannerMode mode, in RoundRuleViewState s, Unit ownHero, float safeTop)
+        void UpdateBanner(Simulation world, BannerMode mode, in RoundRuleViewState s, IRoundRuleAbility bannerRule, Unit ownHero, float safeTop)
         {
             float dt = Mathf.Min(0.05f, Time.unscaledDeltaTime);
             if (mode == BannerMode.None)
@@ -351,24 +361,43 @@ namespace Fbt.View
             pulseTime += dt;
 
             if (mode != shownMode) ApplyBannerModeStyle(mode);
-            UpdateBannerContent(world, mode, s, ownHero);
+            UpdateBannerContent(world, mode, s, bannerRule, ownHero);
 
             float fadeMult = mode == BannerMode.Violated && !s.IsActive && s.BannerRemaining < 1.0f ? Mathf.Clamp01(s.BannerRemaining) : 1f;
             ApplyBannerAnimation(slideProgress, expandProgress, fadeMult, mode);
         }
 
+        void ClearShownViolators()
+        {
+            shownViolatorCount = -1;
+            for (int i = 0; i < MaxShownViolators; i++)
+            {
+                shownViolatorIds[i] = -1;
+                shownViolatorLoadouts[i] = null;
+            }
+        }
+
+        void HideAllViolatorStrips()
+        {
+            HudChrome.SetDisplay(violatorIconsRow, false);
+            HudChrome.SetDisplay(activeViolatorsRow, false);
+            for (int i = 0; i < MaxShownViolators; i++)
+            {
+                if (violatorIconFrames[i] != null) HudChrome.SetDisplay(violatorIconFrames[i], false);
+                if (violatorIconImages[i] != null) violatorIconImages[i].image = null;
+                if (activeViolatorFrames[i] != null) HudChrome.SetDisplay(activeViolatorFrames[i], false);
+                if (activeViolatorImages[i] != null) activeViolatorImages[i].image = null;
+            }
+        }
+
         void ApplyBannerModeStyle(BannerMode mode)
         {
             shownMode = mode;
-            shownRuleId = shownWaitSec = shownActivationSec = shownActiveTenths = shownViolatorKind = shownViolatorUnitId = -1;
-            shownViolatorLoadout = null;
+            shownRuleId = shownWaitSec = shownActivationSec = shownActiveTenths = -1;
+            ClearShownViolators();
             shownProgressFrac = -1f;
             HudChrome.SetDisplay(progressTrack, mode == BannerMode.Active);
-            if (mode != BannerMode.Violated)
-            {
-                HudChrome.SetDisplay(violatorIconFrame, false);
-                if (violatorIconImage != null) violatorIconImage.image = null;
-            }
+            HideAllViolatorStrips();
 
             bool violated = mode == BannerMode.Violated;
             bool active = mode == BannerMode.Active;
@@ -388,7 +417,56 @@ namespace Fbt.View
             bannerDesc.style.color = violated ? HudTheme.Hex(0xFFF0F4) : active ? HudTheme.Hex(0xEFE4FF) : HudTheme.Hex(0xDDD0F0);
         }
 
-        void UpdateBannerContent(Simulation world, BannerMode mode, in RoundRuleViewState s, Unit ownHero)
+        int CollectViolatorIds(in RoundRuleViewState s, IRoundRuleAbility bannerRule)
+        {
+            int count = 0;
+            var list = bannerRule?.RoundRuleViolatorIds;
+            if (list != null && list.Count > 0)
+            {
+                for (int i = 0; i < list.Count && count < MaxShownViolators; i++)
+                {
+                    int uid = list[i];
+                    if (uid >= 0) scratchViolatorIds[count++] = uid;
+                }
+            }
+            if (count == 0 && s.Violated && s.ViolatorUnitId >= 0)
+                scratchViolatorIds[count++] = s.ViolatorUnitId;
+            return count;
+        }
+
+        bool ViolatorListChanged(Simulation world, int count)
+        {
+            if (count != shownViolatorCount) return true;
+            for (int i = 0; i < count; i++)
+            {
+                int uid = scratchViolatorIds[i];
+                if (shownViolatorIds[i] != uid) return true;
+                var u = world != null ? world.GetUnit(uid) : null;
+                if (!string.Equals(shownViolatorLoadouts[i], u?.Loadout, StringComparison.Ordinal)) return true;
+            }
+            return false;
+        }
+
+        void RecordShownViolators(Simulation world, int count)
+        {
+            shownViolatorCount = count;
+            for (int i = 0; i < MaxShownViolators; i++)
+            {
+                if (i < count)
+                {
+                    int uid = scratchViolatorIds[i];
+                    shownViolatorIds[i] = uid;
+                    shownViolatorLoadouts[i] = world?.GetUnit(uid)?.Loadout;
+                }
+                else
+                {
+                    shownViolatorIds[i] = -1;
+                    shownViolatorLoadouts[i] = null;
+                }
+            }
+        }
+
+        void UpdateBannerContent(Simulation world, BannerMode mode, in RoundRuleViewState s, IRoundRuleAbility bannerRule, Unit ownHero)
         {
             var rule = GetRuleOption(s.SelectedRule);
             if (mode == BannerMode.Waiting)
@@ -447,6 +525,41 @@ namespace Fbt.View
                     shownProgressFrac = frac;
                     progressFill.style.scale = new Scale(new Vector2(frac, 1f));
                 }
+
+                int vCount = CollectViolatorIds(s, bannerRule);
+                if (ViolatorListChanged(world, vCount))
+                {
+                    RecordShownViolators(world, vCount);
+                    bool anyVisible = false;
+                    for (int i = 0; i < MaxShownViolators; i++)
+                    {
+                        var frame = activeViolatorFrames[i];
+                        var img = activeViolatorImages[i];
+                        if (i < vCount)
+                        {
+                            var u = world?.GetUnit(scratchViolatorIds[i]);
+                            var portrait = u?.Loadout != null ? HeroVisual.For(u.Loadout)?.PortraitTexture : null;
+                            if (img != null) img.image = portrait;
+                            bool showSlot = portrait != null;
+                            if (frame != null)
+                            {
+                                HudChrome.SetDisplay(frame, showSlot);
+                                if (showSlot)
+                                {
+                                    bool isEnemy = u != null && u.Team != s.OwnerTeam;
+                                    HudChrome.BorderColor(frame, isEnemy ? ViolationCrimson : GoldTrim);
+                                }
+                            }
+                            anyVisible |= showSlot;
+                        }
+                        else
+                        {
+                            if (frame != null) HudChrome.SetDisplay(frame, false);
+                            if (img != null) img.image = null;
+                        }
+                    }
+                    HudChrome.SetDisplay(activeViolatorsRow, anyVisible);
+                }
             }
             else if (mode == BannerMode.Violated)
             {
@@ -473,33 +586,81 @@ namespace Fbt.View
                     bannerBadgeLabel.text = "КАРА СРЕДНЕГО";
                 }
 
-                int kind = s.ViolatorIsOwner ? 0 : (s.ViolatorTeam == s.OwnerTeam ? 1 : 2);
-                var violator = world != null && s.ViolatorUnitId >= 0 ? world.GetUnit(s.ViolatorUnitId) : null;
-                var violatorLoadout = violator?.Loadout;
-                if (shownViolatorKind != kind || shownViolatorUnitId != s.ViolatorUnitId
-                    || !string.Equals(shownViolatorLoadout, violatorLoadout, StringComparison.Ordinal))
+                int vCount = CollectViolatorIds(s, bannerRule);
+                if (ViolatorListChanged(world, vCount))
                 {
-                    shownViolatorKind = kind;
-                    shownViolatorUnitId = s.ViolatorUnitId;
-                    shownViolatorLoadout = violatorLoadout;
-                    var visual = violatorLoadout != null ? HeroVisual.For(violatorLoadout) : null;
-                    var portrait = visual?.PortraitTexture;
-                    if (violatorIconImage != null) violatorIconImage.image = portrait;
-                    HudChrome.SetDisplay(violatorIconFrame, portrait != null);
-                    if (violatorIconFrame != null)
-                        HudChrome.BorderColor(violatorIconFrame, kind == 2 ? ViolationCrimson : GoldTrim);
+                    RecordShownViolators(world, vCount);
+                    bool multi = vCount > 1;
+                    float frameSize = multi ? 34f : 44f;
+                    bool anyPortrait = false;
+                    for (int i = 0; i < MaxShownViolators; i++)
+                    {
+                        var frame = violatorIconFrames[i];
+                        var img = violatorIconImages[i];
+                        if (i < vCount)
+                        {
+                            var u = world?.GetUnit(scratchViolatorIds[i]);
+                            var portrait = u?.Loadout != null ? HeroVisual.For(u.Loadout)?.PortraitTexture : null;
+                            if (img != null) img.image = portrait;
+                            bool showSlot = portrait != null;
+                            if (frame != null)
+                            {
+                                frame.style.width = frameSize;
+                                frame.style.height = frameSize;
+                                HudChrome.SetDisplay(frame, showSlot);
+                                if (showSlot)
+                                {
+                                    bool isEnemy = u != null && u.Team != s.OwnerTeam;
+                                    HudChrome.BorderColor(frame, isEnemy ? ViolationCrimson : GoldTrim);
+                                }
+                            }
+                            anyPortrait |= showSlot;
+                        }
+                        else
+                        {
+                            if (frame != null) HudChrome.SetDisplay(frame, false);
+                            if (img != null) img.image = null;
+                        }
+                    }
+                    HudChrome.SetDisplay(violatorIconsRow, anyPortrait);
 
-                    string heroName = visual != null && !string.IsNullOrEmpty(visual.ShortName) ? visual.ShortName : null;
-                    bannerHeader.text = "ПРАВИЛО НАРУШЕНО!";
-                    bannerDesc.text = kind == 0
-                        ? "Рикардо нарушил собственное правило — заряды Мести сброшены, оглушение 3 с!"
-                        : kind == 1
-                            ? (heroName != null
-                                ? $"{heroName} (союзник) нарушил правило — раскрыт, −15 характеристик и −15% маг. сопротивления!"
-                                : "Союзник нарушил правило — раскрыт, −15 характеристик и −15% маг. сопротивления!")
-                            : (heroName != null
-                                ? $"{heroName} нарушил правило — оглушение 0,5 с, неснимаемая Метка мести, раскрыт, −15 характеристик, −15% маг. сопротивления и перенос через A (до 1000)!"
-                                : "Враг нарушил правило — оглушение 0,5 с, неснимаемая Метка мести, раскрыт, −15 характеристик, −15% маг. сопротивления и перенос через A (до 1000)!");
+                    if (multi)
+                    {
+                        violatorNamesSb.Clear();
+                        for (int i = 0; i < vCount; i++)
+                        {
+                            if (i > 0) violatorNamesSb.Append(", ");
+                            int uid = scratchViolatorIds[i];
+                            var u = world?.GetUnit(uid);
+                            var vis = u?.Loadout != null ? HeroVisual.For(u.Loadout) : null;
+                            string name = vis != null && !string.IsNullOrEmpty(vis.ShortName) ? vis.ShortName : "Герой";
+                            violatorNamesSb.Append(name);
+                            if (uid == s.OwnerUnitId) violatorNamesSb.Append(" (Рикардо)");
+                            else if (u != null && u.Team == s.OwnerTeam) violatorNamesSb.Append(" (союзник)");
+                        }
+                        bannerHeader.text = $"ПРАВИЛО НАРУШЕНО! (×{vCount})";
+                        bannerDesc.text = $"{violatorNamesSb} нарушили правило — на всех наложен штраф Среднего (30 с)!";
+                    }
+                    else
+                    {
+                        int uid = vCount == 1 ? scratchViolatorIds[0] : s.ViolatorUnitId;
+                        var violator = world != null && uid >= 0 ? world.GetUnit(uid) : null;
+                        bool isOwner = uid == s.OwnerUnitId || (vCount == 0 && s.ViolatorIsOwner);
+                        bool isAlly = !isOwner && ((violator != null && violator.Team == s.OwnerTeam) || (violator == null && s.ViolatorTeam == s.OwnerTeam));
+                        int kind = isOwner ? 0 : (isAlly ? 1 : 2);
+                        var visual = violator?.Loadout != null ? HeroVisual.For(violator.Loadout) : null;
+                        string heroName = visual != null && !string.IsNullOrEmpty(visual.ShortName) ? visual.ShortName : null;
+                        bannerHeader.text = "ПРАВИЛО НАРУШЕНО!";
+                        bannerDesc.text = kind == 0
+                            ? "Рикардо нарушил собственное правило — заряды Мести сброшены, оглушение 3 с!"
+                            : kind == 1
+                                ? (heroName != null
+                                    ? $"{heroName} (союзник) нарушил правило — раскрыт, −15 характеристик и −15% маг. сопротивления на 30 с!"
+                                    : "Союзник нарушил правило — раскрыт, −15 характеристик и −15% маг. сопротивления на 30 с!")
+                                : (heroName != null
+                                    ? $"{heroName} нарушил правило — оглушение 0,5 с, неснимаемая Метка мести, раскрыт, −15 характеристик, −15% маг. сопротивления на 30 с и перенос через A (КД 10 с)!"
+                                    : "Враг нарушил правило — оглушение 0,5 с, неснимаемая Метка мести, раскрыт, −15 характеристик, −15% маг. сопротивления на 30 с и перенос через A (КД 10 с)!");
+                    }
                 }
             }
         }
@@ -557,10 +718,9 @@ namespace Fbt.View
         {
             slideProgress = expandProgress = 0f;
             shownMode = BannerMode.None;
-            shownViolatorKind = shownViolatorUnitId = -1;
-            shownViolatorLoadout = null;
+            ClearShownViolators();
             appliedTranslateY = appliedOpacity = float.NaN;
-            HudChrome.SetDisplay(violatorIconFrame, false);
+            HideAllViolatorStrips();
             HudChrome.SetDisplay(bannerRoot, false);
         }
 
@@ -577,9 +737,10 @@ namespace Fbt.View
             return false;
         }
 
-        static bool TryFindPrimaryBannerState(Simulation world, out RoundRuleViewState best)
+        static bool TryFindPrimaryBannerState(Simulation world, out RoundRuleViewState best, out IRoundRuleAbility bestRule)
         {
             best = default;
+            bestRule = null;
             int bestPrio = 0;
             var units = world.Units;
             for (int i = 0; i < units.Count; i++)
@@ -593,7 +754,7 @@ namespace Fbt.View
                     int prio = s.Violated && s.BannerRemaining > 0f ? 3
                         : s.IsActive ? 2
                         : s.SelectedRule > 0 && !s.Violated && !s.Expired && s.ActiveRemaining <= 0f ? 1 : 0;
-                    if (prio > bestPrio) { bestPrio = prio; best = s; }
+                    if (prio > bestPrio) { bestPrio = prio; best = s; bestRule = r; }
                 }
             }
             return bestPrio > 0;
@@ -697,26 +858,71 @@ namespace Fbt.View
             bodyRow.style.alignItems = Align.Center;
             bodyRow.style.marginTop = 3f;
 
-            violatorIconFrame = MakeBox(ignorePick: true, name: "strict-rules-violator-icon");
-            violatorIconFrame.style.width = 44f;
-            violatorIconFrame.style.height = 44f;
-            violatorIconFrame.style.marginRight = 9f;
-            violatorIconFrame.style.flexShrink = 0f;
-            violatorIconFrame.style.overflow = Overflow.Hidden;
-            violatorIconFrame.style.backgroundColor = new Color(0.07f, 0.02f, 0.05f, 0.96f);
-            HudChrome.Border(violatorIconFrame, 1.5f, ViolationCrimson, 4f);
-            violatorIconFrame.style.display = DisplayStyle.None;
+            violatorIconsRow = MakeBox(ignorePick: true, name: "strict-rules-violators-row");
+            violatorIconsRow.style.flexDirection = FlexDirection.Row;
+            violatorIconsRow.style.flexWrap = Wrap.Wrap;
+            violatorIconsRow.style.alignItems = Align.Center;
+            violatorIconsRow.style.marginTop = 5f;
+            violatorIconsRow.style.display = DisplayStyle.None;
+            for (int i = 0; i < MaxShownViolators; i++)
+            {
+                var frame = MakeBox(ignorePick: true, name: i == 0 ? "strict-rules-violator-icon" : $"strict-rules-violator-icon-{i}");
+                frame.style.width = 44f;
+                frame.style.height = 44f;
+                frame.style.marginRight = 5f;
+                frame.style.marginBottom = 3f;
+                frame.style.flexShrink = 0f;
+                frame.style.overflow = Overflow.Hidden;
+                frame.style.backgroundColor = new Color(0.07f, 0.02f, 0.05f, 0.96f);
+                HudChrome.Border(frame, 1.5f, ViolationCrimson, 4f);
+                frame.style.display = DisplayStyle.None;
 
-            violatorIconImage = new Image { scaleMode = ScaleMode.ScaleAndCrop, pickingMode = PickingMode.Ignore };
-            violatorIconImage.style.width = Length.Percent(100f);
-            violatorIconImage.style.height = Length.Percent(100f);
-            violatorIconFrame.Add(violatorIconImage);
-            bodyRow.Add(violatorIconFrame);
+                var img = new Image { scaleMode = ScaleMode.ScaleAndCrop, pickingMode = PickingMode.Ignore };
+                img.style.width = Length.Percent(100f);
+                img.style.height = Length.Percent(100f);
+                frame.Add(img);
+                violatorIconsRow.Add(frame);
+                violatorIconFrames[i] = frame;
+                violatorIconImages[i] = img;
+            }
 
             bannerDesc = HudChrome.AddLabel(bodyRow, "", 11f, HudTheme.Hex(0xE8DCF8));
             bannerDesc.style.flexGrow = bannerDesc.style.flexShrink = 1f;
             bannerDesc.style.whiteSpace = WhiteSpace.Normal;
             placard.Add(bodyRow);
+            placard.Add(violatorIconsRow);
+
+            activeViolatorsRow = MakeBox(ignorePick: true, name: "strict-rules-active-violators");
+            activeViolatorsRow.style.flexDirection = FlexDirection.Row;
+            activeViolatorsRow.style.flexWrap = Wrap.Wrap;
+            activeViolatorsRow.style.alignItems = Align.Center;
+            activeViolatorsRow.style.marginTop = 4f;
+            activeViolatorsRow.style.display = DisplayStyle.None;
+            var activeViolatorsLbl = HudChrome.AddLabel(activeViolatorsRow, "НАРУШИТЕЛИ:", 9.5f, HudTheme.Hex(0xFFB4C8), bold: true, spacing: 0.4f);
+            activeViolatorsLbl.style.marginRight = 6f;
+            activeViolatorsLbl.style.flexShrink = 0f;
+            for (int i = 0; i < MaxShownViolators; i++)
+            {
+                var frame = MakeBox(ignorePick: true, name: $"strict-rules-active-violator-{i}");
+                frame.style.width = 24f;
+                frame.style.height = 24f;
+                frame.style.marginRight = 4f;
+                frame.style.marginBottom = 2f;
+                frame.style.flexShrink = 0f;
+                frame.style.overflow = Overflow.Hidden;
+                frame.style.backgroundColor = new Color(0.07f, 0.02f, 0.05f, 0.96f);
+                HudChrome.Border(frame, 1.2f, ViolationCrimson, 3f);
+                frame.style.display = DisplayStyle.None;
+
+                var img = new Image { scaleMode = ScaleMode.ScaleAndCrop, pickingMode = PickingMode.Ignore };
+                img.style.width = Length.Percent(100f);
+                img.style.height = Length.Percent(100f);
+                frame.Add(img);
+                activeViolatorsRow.Add(frame);
+                activeViolatorFrames[i] = frame;
+                activeViolatorImages[i] = img;
+            }
+            placard.Add(activeViolatorsRow);
 
             progressTrack = MakeBox(ignorePick: true);
             progressTrack.style.height = 5f; progressTrack.style.marginTop = 5f;
