@@ -311,7 +311,7 @@ namespace Fbt.Core
             {
                 var u = units[i];
                 if (!IsVictimAliveForCombo(u) || (u.Id != VictimId && !HasComboHoldFrom(u, caster))) continue;
-                if (LeiHengBurnModifier.Of(u) is LeiHengBurnModifier burn)
+                if (BurnModifier.Of(u) is BurnModifier burn)
                 {
                     burn.TickAccum = 0f;
                     burn.Remaining = Math.Max(burn.Remaining, burn.TotalDuration);
@@ -661,7 +661,7 @@ namespace Fbt.Core
                 float expectedRaw = raw;
                 if (d != null)
                 {
-                    int burnStacks = Math.Min(d.EffectiveBurnMaxStacks(caster), (LeiHengBurnModifier.Of(sim.HealthPoolUnit(t))?.Stacks ?? 0) + FinisherBurnStacks);
+                    int burnStacks = Math.Min(d.EffectiveBurnMaxStacks(caster), (BurnModifier.Of(sim.HealthPoolUnit(t))?.Stacks ?? 0) + FinisherBurnStacks);
                     if (burnStacks > 0)
                         expectedRaw += burnStacks * d.ScorchDamagePerBurn;
                 }

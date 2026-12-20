@@ -141,7 +141,7 @@ namespace Fbt.View
                                 ? $"Отключено эффектом Break: бонусы не действуют ({mang.Stacks} стак.: +{mang.Stacks} LVL к атакам способностей"
                                   + (agiBonus > 0 ? $", +{agiBonus} к ловкости" : "")
                                   + ")."
-                                : $"Кольца света на активном оружии: {mang.Stacks} стак(а). Даёт +{mang.Stacks} LVL к атакам способностей Веспы (не к щитам и не к предметам)"
+                                : $"Кольца света на активном оружии: {mang.Stacks} стак(а). Даёт +{mang.Stacks} LVL к атакам способностей (не к щитам и не к предметам)"
                                   + (agiBonus > 0 ? $" и +{agiBonus} к ловкости." : "."))
                               + (decaying ? $" Без боя через {rem:0.0} с 2-й стак сменится полным Shin ({d.ShinMax:0})." : ""),
                     });
@@ -176,9 +176,9 @@ namespace Fbt.View
             float statDur = passive != null ? passive.WaspstingStatDebuffDuration : VespaTalents.WaspstingStatDebuffDuration;
             var scorchSource = (sim != null && tremor.ScorchSourceId >= 0 ? sim.GetUnit(tremor.ScorchSourceId) : null)
                 ?? (LeiHengD.Of(tremor.Caster) != null ? tremor.Caster : null)
-                ?? LeiHengBurnModifier.Of(tremor.Parent)?.Caster;
+                ?? BurnModifier.Of(tremor.Parent)?.Caster;
             float scorchPerBurn = LeiHengD.Of(scorchSource)?.ScorchDamagePerBurn ?? 20f;
-            int targetBurn = LeiHengBurnModifier.Of(tremor.Parent)?.Stacks ?? 0;
+            int targetBurn = BurnModifier.Of(tremor.Parent)?.Stacks ?? 0;
             float scorchBurstDmg = targetBurn * scorchPerBurn;
             string stunCapNote = burstStun > 1.801f && (scorch || LeiHengD.Of(scorchSource) != null)
                 ? " (макс. 1.8 с при взрыве Лэй Хэном)"

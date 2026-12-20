@@ -83,6 +83,9 @@ namespace Fbt.Core
             Segments?.Clear();
             StartZone = MapNavGrid.ZoneOutside;
             StartComponent = 0;
+            Cast = CastRef.None;
+            ClashDamageScale = 1f;
+            clashedAttackIds.Clear();
         }
 
         public Vector2 Destination { get; internal set; }
@@ -131,6 +134,15 @@ namespace Fbt.Core
         public byte StartZone { get; internal set; }
         public ushort StartComponent { get; internal set; }
         public IReadOnlyList<int> HitIds => hitIds;
+        /// <summary>The cast that started this dash; every dash of one cast shares it (<see cref="Simulation.CurrentCast(Unit, int)"/>).</summary>
+        public CastRef Cast { get; internal set; } = CastRef.None;
+        /// <summary>
+        /// Damage scale after a lost clash of an <see cref="IUnbreakableAttack"/> dash (1 = none). The owning ability
+        /// multiplies its own hit damage by it; the engine never applies it.
+        /// </summary>
+        public float ClashDamageScale { get; internal set; } = 1f;
+        // Attack clock ids this unbreakable dash already resolved a clash against: the pair never clashes twice.
+        internal readonly List<int> clashedAttackIds = new List<int>();
 
         // Within one Step only (not snapshot state): where this tick's move started, whether it moved,
         // reached the destination, and an end decided by a clash.

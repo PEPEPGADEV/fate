@@ -13,9 +13,9 @@ namespace Fbt.Core
     /// </summary>
     public static class InputPacket
     {
-        /// <summary>24 frames (~400 ms at 60 Hz continuous moves, ~601 B): covers high RTT + loss bursts well inside 1 MTU.</summary>
+        /// <summary>24 frames (~400 ms at 60 Hz continuous moves, ~697 B): covers high RTT + loss bursts well inside 1 MTU.</summary>
         public const int MaxFrames = 24;
-        const int FrameBytes = 4 + 1 + 8 + 4 + 4 + 4;
+        const int FrameBytes = 4 + 1 + 8 + 4 + 4 + 4 + 4;
         /// <summary>Maximum encoded byte size of one <see cref="InputPacket"/>.</summary>
         public const int MaxEncodedBytes = 1 + MaxFrames * FrameBytes;
         const byte MasterFlag = 0x80;
@@ -101,6 +101,7 @@ namespace Fbt.Core
             BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), f.Order.AbilityIndex); at += 4;
             BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), f.Order.TargetUnitId); at += 4;
             BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(f.Order.Angle)); at += 4;
+            BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), f.ViewTick >= 0 && f.ViewTick <= int.MaxValue ? (int)f.ViewTick : -1); at += 4;
         }
 
         /// <summary>Client data: false for a malformed packet. Order values are validated later by Simulation.Apply.</summary>
@@ -135,7 +136,8 @@ namespace Fbt.Core
                 int ability = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4)); at += 4;
                 int target = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4)); at += 4;
                 float angle = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
-                into.Add(new InputFrame(seq, new Order(kind, new Vector2(px, py), ability, target, angle, forMaster, noCancel, isVector)));
+                int viewTick = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4)); at += 4;
+                into.Add(new InputFrame(seq, new Order(kind, new Vector2(px, py), ability, target, angle, forMaster, noCancel, isVector), viewTick));
             }
             return true;
         }

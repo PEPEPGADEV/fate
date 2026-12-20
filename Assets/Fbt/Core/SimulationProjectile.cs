@@ -102,6 +102,8 @@ namespace Fbt.Core
         public int AbilityIndex { get; internal set; }
         /// <summary>Item that launched this projectile, or <see cref="ItemId.None"/> for ability projectiles.</summary>
         public ItemId SourceItem { get; internal set; }
+        /// <summary>The source's cast that launched it (<see cref="CastRef.None"/> for item projectiles).</summary>
+        public CastRef Cast { get; internal set; } = CastRef.None;
         /// <summary>Current controlling team (starts as source's team; flips to the defender's team on parry).</summary>
         public int Team { get; internal set; }
         public ProjectileParams Params { get; internal set; }
@@ -198,6 +200,7 @@ namespace Fbt.Core
                 SenderId = source.Id,
                 TargetUnitId = p.TargetUnitId,
             };
+            proj.Cast = sourceItem == ItemId.None ? CurrentCast(source, proj.AbilityIndex) : CastRef.None;
             projectiles.Add(proj);
             // Utility and non-colliding projectiles also trigger D.
             TrySlowAttack(proj.Clock, proj.Team, proj.Position);
@@ -433,18 +436,13 @@ namespace Fbt.Core
                         if (p.SourceItem == ItemId.None && source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
                         {
                             var srcAb = source.abilities[p.AbilityIndex];
-                            int prevCode = activeDamageAbilityCode;
-                            bool prevMaster = activeDamageFromMaster;
-                            activeDamageAbilityCode = p.AbilityIndex;
-                            activeDamageFromMaster = source.Kind == UnitKind.Master;
                             bool handled;
-                            try
+                            using (Acting(source, p.AbilityIndex))
                             {
                                 handled = useProp
                                     ? srcAb.OnProjectilePropHit(this, source, p, propHitId, stopPos, stopNormal)
                                     : srcAb.OnProjectileTerrainHit(this, source, p, stopPos, stopNormal);
                             }
-                            finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
                             if (handled)
                                 continue;
                         }
@@ -459,12 +457,7 @@ namespace Fbt.Core
                 if (p.PendingEnd == null && p.SourceItem == ItemId.None && source != null
                     && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
                 {
-                    int prevCode = activeDamageAbilityCode;
-                    bool prevMaster = activeDamageFromMaster;
-                    activeDamageAbilityCode = p.AbilityIndex;
-                    activeDamageFromMaster = source.Kind == UnitKind.Master;
-                    try { source.abilities[p.AbilityIndex].OnProjectileStep(this, source, p, p.From, p.Position); }
-                    finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
+                    using (Acting(source, p.AbilityIndex)) source.abilities[p.AbilityIndex].OnProjectileStep(this, source, p, p.From, p.Position);
                 }
             }
         }
@@ -819,7 +812,8 @@ namespace Fbt.Core
                 {
                     int projLvl = BoostLevelAgainst(attacker, target, p.Params.Level, 0, minLevel: 0, isItem: p.SourceItem != ItemId.None);
                     int dashLvl = BoostLevelAgainst(target, attacker, td.Params.Level, td.Params.LevelClampDelta, minLevel: td.Params.ClashesAtZeroLevel ? 0 : 1);
-                    if (dashLvl >= projLvl)
+                    DescribeProjectileAttack(p, out var meetAttacker, out int meetAbility, out var meetCast);
+                    if (dashLvl >= projLvl && !EvadesClash(target, dashLvl, meetAttacker, meetAbility, meetCast, p.Clock.Id, projLvl))
                     {
                         float hitT = p.TargetUnitId >= 0 ? 1f : HitProgress(at, p.From, delta, lengthSq);
                         if (DashDeflectProjectile(target, p, hitT, dashLvl, projLvl))
@@ -831,9 +825,11 @@ namespace Fbt.Core
                         if (!silent) EmitEvent(p.SourceId, equal ? SimEventKind.AttackClash : SimEventKind.DefensePierced, position: p.Position);
                         if (equal)
                         {
-                            td.PendingEnd = DashEnd.Collide;
+                            if (!KeepsUnbreakableDash(target, lost: false, p.Clock.Id)) td.PendingEnd = DashEnd.Collide;
                             EmitEvent(target.Id, SimEventKind.AttackClash);
                         }
+                        QueueClashOutcome(target, td.AbilityIndex, td.Cast, equal ? ClashOutcome.Tied : ClashOutcome.Won, meetAttacker, meetAbility, meetCast, viaDefense: false);
+                        FlushClashOutcomes();
                         break;
                     }
                 }
@@ -846,7 +842,9 @@ namespace Fbt.Core
                 p.hitTimes[target.Id] = p.Elapsed;
                 if (GetSharedHealthPartner(target) is Unit sharedPartner)
                     p.hitTimes[sharedPartner.Id] = p.Elapsed;
-                var result = ResolveDefenseInternal(target, p.Params.Level, p.Direction, contact, canParry: true, isProjectile: true, out var normal, out var resolvedDefense, at, EffectiveProjectileAttacker(p, source), zeroLevelBlocked: p.Params.CollideWithAttacks, isUnitTargeted: p.TargetUnitId >= 0, isItemAttack: p.SourceItem != ItemId.None);
+                DescribeProjectileAttack(p, out var projAttacker, out int projAbility, out var projCast);
+                var result = ResolveDefenseInternal(target, p.Params.Level, p.Direction, contact, canParry: true, isProjectile: true, out var normal, out var resolvedDefense, at, projAttacker, zeroLevelBlocked: p.Params.CollideWithAttacks, isUnitTargeted: p.TargetUnitId >= 0, isItemAttack: p.SourceItem != ItemId.None);
+                ReportDefenseClash(target, resolvedDefense, result, projAttacker, projAbility, projCast);
                 if (p.PendingEnd != null) break;
                 if (result == DefenseResult.Parried || result == DefenseResult.Blocked)
                 {
@@ -877,6 +875,7 @@ namespace Fbt.Core
                 var prevProjTravel = activeDamageTravelDir;
                 activeDamageIsProjectile = true;
                 activeDamageTravelDir = p.Direction;
+                var prevHit = PushActiveHit(HitVia.Projectile, projAttacker?.Id ?? -1, projAbility, p.Params.Level, projCast);
                 try
                 {
                     if (p.SourceItem != ItemId.None)
@@ -895,6 +894,7 @@ namespace Fbt.Core
                 {
                     activeDamageIsProjectile = prevProjDmg;
                     activeDamageTravelDir = prevProjTravel;
+                    activeHit = prevHit;
                 }
                 if (p.PendingEnd != null || !projectiles.Contains(p)) break;
                 if (p.Params.DestroyOnHit)
@@ -925,14 +925,7 @@ namespace Fbt.Core
             if (p.SourceItem != ItemId.None)
                 OnItemProjectileFinish(source, p, reason);
             else if (source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
-            {
-                int prevCode = activeDamageAbilityCode;
-                bool prevMaster = activeDamageFromMaster;
-                activeDamageAbilityCode = p.AbilityIndex;
-                activeDamageFromMaster = source.Kind == UnitKind.Master;
-                try { source.abilities[p.AbilityIndex].OnProjectileFinish(this, source, p, reason); }
-                finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
-            }
+                using (Acting(source, p.AbilityIndex)) source.abilities[p.AbilityIndex].OnProjectileFinish(this, source, p, reason);
         }
     }
 }

@@ -9,7 +9,7 @@ Steps 1–7 done: 11 playable Servants (Ikki, Zenitsu, Vespa, Li Shuwen, Lei Hen
 **Hei** `Loadouts.Hei` (`HeiDaggerNetwork`, `ItemId.HeiRelic`, `TalentCatalog.HeiTree`), **Bruno Bucciarati**
 `Loadouts.Bruno` (`Loadouts.BrunoStand`, `ItemId.BrunoRelic`, `TalentCatalog.BrunoTree`), and **Kishibe Rohan**
 `Loadouts.Rohan` (`Loadouts.RohanStand`, `CommandBookPanel`, `ItemId.RohanRelic`, `TalentCatalog.RohanTree`)) + sandbox
-**Tohno Shiki** (`Loadouts.TohnoShiki`); all 11 playable Servants have 14-node custom emblem trees via
+**Tohno Shiki** (`Loadouts.TohnoShiki`) + contributed hero **Valencina** (`Loadouts.Valencina`, 14 talents, `TalentVisuals.ValencinaSwords.cs`); all 11 playable Servants have 14-node custom emblem trees via
 `TalentCatalog`/`TalentTreePanel`/`TalentVisual`,
 batch-optimized Fuyuki (`Assets/Scenes/Fuyuki.unity`, `FuyukiMapOptimizer`, `FuyukiNavBaker`, `MapNavGrid`,
 `MapNavGrid.DynamicProps.cs`, `MapPropViews`, `CaptureZoneEditorWindow`, `MapNightLight`), 5 Masters & Seals (`Loadouts`,
@@ -28,7 +28,11 @@ Relics, `Simulation.Rematch`, 13 Base Shop items incl. `ItemId.Kaleidoscope`, `I
 (`VmdlModelImporter`, `BillyFpsImporter`, `VfxPlayer`, `MdxInstance`, `VfxCatalogGenerator`, `UnitViews.Bisection.cs`),
 Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 
-## Last session (2026-12-20)
+## Last session (2026-12-21)
+
+- **Valencina merged onto `0.6.17`** (kit in `docs/ABILITIES.md`, choices in `docs/DECISIONS.md`): shared hooks `CombatHooks.cs`,
+  `SimulationHits.cs`, `StatusEffects.cs` (`BurnModifier`), `RhythmScale.cs`; her views in `Assets/Fbt/View/Heroes/Valencina/`.
+  Contrappunto: a read inside a series takes E off cooldown and loads the drum (`ValencinaCue.Reload`).
 
 - **Codebase audit fixes, shared abstractions & agent guardrails** (`StandControllerAbility.cs`, `ChargePool.cs`,
   `SharedStatusModifiers.cs`, `ViewRuntimeUtils.cs`, `HudAssets.cs`, `RasterEmblemCompositor.cs`,

@@ -504,7 +504,7 @@ namespace Fbt.View
             else if (unit.IsComboProtected || unit.Casting == combo || (sim != null && combo.ActiveWindowFraction(sim, unit, out _) >= 0f))
                 state = 3;
             else if (HudPerception.Cooldown(sim, own, unit, combo, combo.EffectiveCooldown(unit)) <= 0f
-                && (sim == null || (!combo.IsExhausted(sim, unit) && !combo.IsLocked(sim, unit))))
+                && (sim == null || (!combo.IsExhausted(sim, unit) && !combo.IsLocked(sim, unit) && combo.IsOpen(sim, unit))))
                 state = 2;
             else
                 state = 1;

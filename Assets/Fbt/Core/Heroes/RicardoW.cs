@@ -254,7 +254,7 @@ namespace Fbt.Core
             if (!RicardoR.CanCarry(target) || RicardoGrabHoldModifier.Of(target) != null)
                 return;
             int wLvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int wClamp);
-            if (!Simulation.CanGrabEnemy(sim, caster, target, wLvl, wClamp))
+            if (!Simulation.CanGrabEnemy(sim, caster, target, wLvl, wClamp) || sim.IsSkillControlIntercepted(caster, target, this))
             {
                 End(sim, caster);
                 return;

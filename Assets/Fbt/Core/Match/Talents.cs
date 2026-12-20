@@ -397,6 +397,30 @@ namespace Fbt.Core
             new TalentNodeDef(RohanTalents.HarmfulArt, "rohan_red_rooster", TalentTier.Red, 1, Array.Empty<int>(), 0.5758f, 0.5029f, RedGroup),
         };
 
+        /// <summary>
+        /// Valencina's tree on the Game Target sign: the rapier is Contrappunto, whites 0..3 and yellows 8..9, the saber Candela,
+        /// whites 4..7 and yellows 10..11; each sword holds the yellows that suit its red.
+        /// </summary>
+        public static readonly TalentNodeDef[] ValencinaTree =
+        {
+            new TalentNodeDef(ValencinaTalents.Casing, "valencina_white_1", TalentTier.White, 1, Array.Empty<int>(), 0.3472f, 0.3455f),
+            new TalentNodeDef(ValencinaTalents.CoolHead, "valencina_white_2", TalentTier.White, 1, Array.Empty<int>(), 0.4285f, 0.4277f),
+            new TalentNodeDef(ValencinaTalents.RedLine, "valencina_white_3", TalentTier.White, 1, Array.Empty<int>(), 0.5771f, 0.5780f),
+            new TalentNodeDef(ValencinaTalents.BorrowedBeat, "valencina_white_4", TalentTier.White, 1, Array.Empty<int>(), 0.6584f, 0.6602f),
+            new TalentNodeDef(ValencinaTalents.InStep, "valencina_white_5", TalentTier.White, 1, Array.Empty<int>(), 0.6539f, 0.3553f),
+            new TalentNodeDef(ValencinaTalents.NoBow, "valencina_white_6", TalentTier.White, 1, Array.Empty<int>(), 0.5786f, 0.4358f),
+            new TalentNodeDef(ValencinaTalents.Duelist, "valencina_white_7", TalentTier.White, 1, Array.Empty<int>(), 0.4348f, 0.5812f),
+            new TalentNodeDef(ValencinaTalents.DeepCut, "valencina_white_8", TalentTier.White, 1, Array.Empty<int>(), 0.3573f, 0.6553f),
+
+            new TalentNodeDef(ValencinaTalents.Contrattempo, "valencina_yellow_1", TalentTier.Yellow, 1, Array.Empty<int>(), 0.7538f, 0.7565f, NoExclusiveGroup),
+            new TalentNodeDef(ValencinaTalents.Fuoco, "valencina_yellow_2", TalentTier.Yellow, 1, Array.Empty<int>(), 0.8590f, 0.8628f, NoExclusiveGroup),
+            new TalentNodeDef(ValencinaTalents.Preda, "valencina_yellow_3", TalentTier.Yellow, 1, Array.Empty<int>(), 0.2640f, 0.7409f, NoExclusiveGroup),
+            new TalentNodeDef(ValencinaTalents.Spada, "valencina_yellow_4", TalentTier.Yellow, 1, Array.Empty<int>(), 0.1660f, 0.8266f, NoExclusiveGroup),
+
+            new TalentNodeDef(ValencinaTalents.Contrappunto, "valencina_contrappunto", TalentTier.Red, 1, Array.Empty<int>(), 0.1494f, 0.1457f, RedGroup),
+            new TalentNodeDef(ValencinaTalents.Candela, "valencina_candela", TalentTier.Red, 1, Array.Empty<int>(), 0.8315f, 0.1527f, RedGroup),
+        };
+
         public static IReadOnlyList<TalentNodeDef> TreeForHero(string loadout) =>
             loadout == Loadouts.Vespa ? VespaTree
             : loadout == Loadouts.LiShuwen ? LiShuwenTree
@@ -409,6 +433,7 @@ namespace Fbt.Core
             : loadout == Loadouts.Hei ? HeiTree
             : loadout == Loadouts.Bruno ? BrunoTree
             : loadout == Loadouts.Rohan ? RohanTree
+            : loadout == Loadouts.Valencina ? ValencinaTree
             : DefaultTree;
 
         public static bool TryGetNode(string loadout, int index, out TalentNodeDef node)
@@ -557,6 +582,7 @@ namespace Fbt.Core
             HeiTalents.OnTalentsChanged(this, hero, nodeIndex);
             BrunoTalents.OnTalentsChanged(this, hero, nodeIndex);
             RohanTalents.OnTalentsChanged(this, hero, nodeIndex);
+            ValencinaTalents.OnTalentsChanged(this, hero, nodeIndex);
             return true;
         }
 
@@ -592,6 +618,7 @@ namespace Fbt.Core
             HeiTalents.OnTalentsChanged(this, hero, -1);
             BrunoTalents.OnTalentsChanged(this, hero, -1);
             RohanTalents.OnTalentsChanged(this, hero, -1);
+            ValencinaTalents.OnTalentsChanged(this, hero, -1);
             if (hadFreePathing && !hero.HasFreePathing) SettleAfterFreePathing(hero);
             return true;
         }

@@ -40,6 +40,17 @@ Code lives under `Assets/Fbt`, one folder and `.asmdef` per assembly.
   terrain/props, clash by Combat LVL, and resolve `DefenseModifier` via `Simulation.ResolveDefense`
   emitting `SimEvent`s (`SimEventKind`). Hero-agnostic extension hooks live on `Ability`, `Modifier`,
   and role interfaces in `AbilityRoles.cs` (zero hero references in shared Core).
+- **Combat hooks** (`CombatHooks.cs`, `SimulationHits.cs`, `SimulationClashes.cs`, `StatusEffects.cs`): `CastRef` names one
+  cast (`DashState.Cast`, `Projectile.Cast`, `Simulation.CurrentCast`); `IClashOutcomeListener` hears both sides of every
+  attack and defense clash (`ClashInfo`); `IUnbreakableAttack` keeps a dash through lost/tied clashes and blocks
+  (`DashState.ClashDamageScale`); `IIncomingHitInterceptor` evades or grazes skill (and, if it asks, item) hits with their
+  LVL and cast (`IncomingHit`), `IIncomingControlInterceptor` drops the stun or push of a skill (a grab that adds its hold by itself asks
+  `Simulation.IsSkillControlIntercepted` first); `IClashEvader` lets a dash slip past an attack with neither cancelled; `MeleeStep` is the shared
+  step of a close strike; `RhythmScaleState` (`IRhythmScale`) is the timing scale the HUD draws; `IKillListener` credits the
+  killing hero; `IBasicAttackOverride`, `IMoveSpeedSource`, `IDashStopFilter`, `IDashTargetFilter`, `ICastsThroughControl`
+  (`Simulation.CanCastThroughControl`) and `IPressTiming` (a press judged by the frame its player saw) are opt-in roles;
+  `TremorBurstPart` splits a Tremor Burst; `StatusEffects` owns the shared `BurnModifier` / `TremorModifier` and Scorch
+  (`StatusEffects.DealScorch`); `Simulation.Roll` is an authority-only chance roll.
 - **Masters, items & match (`Assets/Fbt/Core/Masters`, `Assets/Fbt/Core/Match`)**: each Servant
   pairs with a `UnitKind.Master` (`MasterCore`, shared Seal economy, `Simulation.GetMasterTargetHero`
   redirection during Round 8 Duel). `RoundState` drives rounds (`120` s, `12` wins, pre-round Buy
@@ -64,7 +75,7 @@ Code lives under `Assets/Fbt`, one folder and `.asmdef` per assembly.
   `Simulation.WriteState`/`Simulation.ReadState` in solo) and uses `RemoteInterpolation.World` on
   remote clients (single `Simulation.ReadState` via compact interpolation trailer, trimmed P95−P5
   jitter buffer over `1.5` s, `RemoteInterpolation.TryGetProjectilePosition`, zero position rollback,
-  `Unit.ViewLag = 0`), measuring real RTT via `ClientPrediction.SmoothedRttMs` (`GameNet.PingMs`).
+  `Unit.ViewLag = 0`; `InputFrame.ViewTick` only feeds `Unit.PressLag`), measuring real RTT via `ClientPrediction.SmoothedRttMs` (`GameNet.PingMs`).
 - **FishNet glue (`GameNet`)**: drives the 60 Hz server tick (`GameNet.BeforeNetworkTick` samples
   input before each tick, remote clients flush fresh discrete orders immediately, catch-up server ticks
   coalesce remote snapshot broadcasts, `LateUpdate` flushes late UI broadcasts via dirty-frame Tugboat

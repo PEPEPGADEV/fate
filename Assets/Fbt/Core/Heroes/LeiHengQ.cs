@@ -18,8 +18,6 @@ namespace Fbt.Core
     /// </summary>
     public abstract class LeiHengSlashDashBase : Ability
     {
-        protected const float MeleeStandOff = 64f;
-        protected const float BodyBlockHalfWidth = 135f;
         public const float SpeedBonusDamageRatio = 1.0f;
         public const float MaxSpeedBonusDamagePct = 100f;
 
@@ -397,38 +395,8 @@ namespace Fbt.Core
                 burn, TremorStacks, kbDist, kbDur, clampDelta: clampDelta);
         }
 
-        internal static void StepForwardMelee(Simulation sim, Unit caster, Vector2 dir, float stepDistance, int directTargetId = -1, bool useLivePositions = false, int attackLevel = 0, int attackLevelClampDelta = 0)
-        {
-            caster.MoveTarget = null;
-            caster.Knockback = null;
-            if (stepDistance <= 1e-4f) return;
-
-            float allowedStep = stepDistance;
-            for (int i = 0; i < sim.Units.Count; i++)
-            {
-                var u = sim.Units[i];
-                bool isDirect = u.Id == directTargetId;
-                if (!sim.CanHitEnemy(caster, u, isDirect: isDirect) || (!isDirect && !sim.IsVisibleTo(u, caster))) continue;
-                var pos = useLivePositions ? u.Position : sim.SeenPosition(caster, u);
-                var rel = pos - caster.Position;
-                float along = Vector2.Dot(rel, dir);
-                if (along <= 0f) continue;
-                float perp = MathF.Abs(rel.X * dir.Y - rel.Y * dir.X);
-                if (perp <= BodyBlockHalfWidth)
-                    allowedStep = Math.Min(allowedStep, Math.Max(0f, along - MeleeStandOff));
-            }
-            if (allowedStep <= 1e-4f) return;
-
-            var origin = caster.Position;
-            var moved = sim.SlidePath(caster, origin, dir, allowedStep, attackLevel, attackLevelClampDelta);
-            if (sim.Nav != null && sim.Nav.IsLoaded)
-            {
-                byte startZone = sim.Nav.ZoneId(origin.X, origin.Y);
-                ushort startComp = sim.Nav.ComponentId(origin.X, origin.Y);
-                moved = sim.Nav.SettleDashPosition(moved, origin, startZone, startComp);
-            }
-            caster.Position = sim.FindClearSpace(caster, moved);
-        }
+        internal static void StepForwardMelee(Simulation sim, Unit caster, Vector2 dir, float stepDistance, int directTargetId = -1, bool useLivePositions = false, int attackLevel = 0, int attackLevelClampDelta = 0) =>
+            MeleeStep.Forward(sim, caster, dir, stepDistance, directTargetId, useLivePositions, attackLevel, attackLevelClampDelta);
 
         internal static void ExecuteArcSlash(Simulation sim, Unit caster, Ability source, Vector2 dir, float radius, float angle,
             float rawDmg, int level, int burnStacks, int tremorStacks, float knockbackDist, float knockbackDur, float stunDuration = 0f, int clampDelta = 0, int directTargetId = -1, bool useLivePositions = false)

@@ -57,6 +57,8 @@ namespace Fbt.Core
         /// its last input left, 0..<see cref="Simulation.MaxRewindTicks"/>. Its hits test targets there.
         /// </summary>
         public float ViewLag { get; internal set; }
+        /// <summary>Server only: how many ticks old the picture was on which this unit's player gave its last order, 0..<see cref="Simulation.MaxPressLag"/>.</summary>
+        internal int PressLag;
         // Position at the end of each recent tick, indexed by tick modulo the length (Simulation.SeenPosition).
         internal readonly Vector2[] history = new Vector2[Simulation.HistoryLength];
 
@@ -556,10 +558,13 @@ namespace Fbt.Core
                     float hc = m.MoveSpeedHardCap;
                     if (hc >= 0f && (hardCap < 0f || hc < hardCap)) hardCap = hc;
                 }
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i] is IMoveSpeedSource source) flat += source.MoveSpeedBonus(this);
                 float normal = Math.Clamp((MoveSpeed + flat) * Math.Max(0f, 1f + percent / 100f), 0f, cap);
                 float result = absolute >= 0f ? (ignoreSlows ? Math.Max(absolute, normal) : absolute) : normal;
                 if (hardCap >= 0f) result = Math.Min(result, hardCap);
                 return result;
+
             }
         }
         // Percent turn slows never change cast or dash speeds.

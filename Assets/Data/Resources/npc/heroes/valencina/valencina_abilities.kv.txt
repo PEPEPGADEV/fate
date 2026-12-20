@@ -1,0 +1,501 @@
+"DOTAAbilities"
+{
+	// D: passive Eye (30, only falls), Accelerating Future (AF, its peak burns the eye), drum, golden presses and their price, overheat.
+	// Active: Sezionatura di Cervo (lunge + three rhythm hits), Foresight on a second press during the lunge.
+	"valencina_d"
+	{
+		"CombatLevel"				"1"
+		"AbilityValues"
+		{
+			"eye_max"						"30"
+			"eye_clear"						"20"
+			"eye_dim"						"10"
+			"distraction_eye"				"1"
+			"clash_loss_eye"				"3"
+			"hit_taken_eye"					"1"
+			"evade_eye"						"1"
+			"graze_eye"						"2"
+			"graze_damage_reduction_pct"	"50"
+			"read_repeat_window"			"1.0"
+
+			"future_max"					"10"
+			"future_opener_gain"			"1"
+			"future_gain_clear"				"2"
+			"future_gain"					"1"
+			"peak_eye_interval"				"1.0"
+			"future_decay_delay"			"4.0"
+			"future_decay_interval"			"1.0"
+			"future_cooldown_pct"			"3"
+			"future_cast_speed_pct"			"3"
+			"future_rhythm_pct"				"5"
+			"future_move_speed"				"25"
+			"future_attack_speed_pct"		"5"
+
+			"basic1_at"						"0.28"
+			"basic1_damage_multiplier"		"0.6"
+			"basic1_tremor_stacks"			"1"
+			"basic1_burn_stacks"			"0"
+			"basic2_at"						"0.48"
+			"basic2_damage_multiplier"		"0.6"
+			"basic2_tremor_stacks"			"0"
+			"basic2_burn_stacks"			"1"
+
+			"level_cap"						"3"
+
+			"drum_max"						"10"
+			"rhythm_length"					"0.65"
+			"rhythm_zone"					"0.20"
+			"skill_beat"					"0.2"
+			"rhythm_miss_eye"				"3"
+			"rhythm_miss_future_pct"		"50"
+			"rhythm_miss_stance"			"0.4"
+			"golden_damage_pct"				"30"
+			"golden_shield_damage_pct"		"150"
+
+			"overheat_exit"					"30"
+			"overheat_gain_per_second"		"2"
+			"overheat_clash_gain"			"3"
+			"overheat_damage_reduction_pct"	"50"
+			"unbreakable_loss_damage_pct"	"50"
+
+			"poise_max"						"20"
+			"poise_crit_pct"				"5"
+			"poise_per_golden"				"2"
+			"poise_per_clash"				"2"
+			"poise_crit_loss_pct"			"50"
+			"crit_damage_pct"				"30"
+			"poise_decay_delay"				"4.0"
+			"poise_decay_interval"			"1.0"
+
+			"counter_before"				"0.12"
+			"counter_after"					"0.15"
+
+			"burn_stacks_per_round"			"1"
+			"burn_dps_per_stack"			"6.0"
+			"burn_max_stacks"				"12"
+			"burn_duration"					"5.0"
+			"tremor_stacks"					"1"
+			"tremor_duration"				"9.0"
+			"tremor_max_stacks"				"10"
+			"tremor_stun_per_stack"			"0.2"
+			"scorch_damage_per_burn"		"12"
+			"scorch_burn_stacks"			"1"
+
+			// Incision: so many golden hits on one hero open the mark; the last hit of D or R tears it.
+			"incision_cuts"					"3"
+			"incision_cut_duration"			"8.0"
+			"incision_duration"				"6.0"
+			"incision_damage_multiplier"	"1.4"
+
+			"custom_cooldown"				"17"
+			"lunge_distance"				"400"
+			"lunge_speed"					"1400"
+			"lunge_hit_radius"				"110"
+			"lunge_collision_radius"		"100"
+			"lunge_damage_multiplier"		"1"
+			"foresight_window"				"0.25"
+			"foresight_eye"					"5"
+			"slip_eye"						"2"
+			"slip_max"						"3"
+			"slip_damage_pct"				"20"
+			// Windows of the later strikes here and below count in overheat only: otherwise the window is the scale.
+			"chain_window"					"1.5"
+			"hit_step"						"120"
+			"hit_turn_deg"					"30"
+			"hit_radius"					"250"
+			"hit_angle"						"200"
+			"hit1_damage_multiplier"		"1"
+			"hit2_damage_multiplier"		"1"
+			"hit3_damage_multiplier"		"1.5"
+			"hit3_level"					"2"
+			"hit1_windup"					"0.14"
+			"hit2_windup"					"0.14"
+			"hit3_windup"					"0.20"
+			"hit1_zone_start"				"0.25"
+			"hit2_zone_start"				"0.31"
+			"hit3_zone_start"				"0.39"
+			"burst_max_stun"				"2.0"
+			"burst_min_gap"					"0.2"
+			"burst_scorch"					"1"
+			"stance_duration"				"0.35"
+		}
+	}
+
+	// Q1 Colpi di Taglio: a step and a saber spin; opens the rhythm window of Q2.
+	"valencina_q"
+	{
+		"CombatLevel"				"1"
+		"AbilityValues"
+		{
+			"custom_cooldown"				"8"
+			"windup"						"0.23"
+			"step"							"120"
+			"radius"						"260"
+			"angle"							"360"
+			"damage_multiplier"				"1.1"
+			"recast_window"					"2.5"
+			"recast_zone_start"				"0.39"
+		}
+	}
+
+	// Q2 Colpo di Punta: a piercing rapier pass.
+	"valencina_q_recast"
+	{
+		"CombatLevel"				"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"				"0.15"
+			"custom_cooldown"				"0"
+			"dash_distance"					"350"
+			"dash_speed"					"1800"
+			"hit_radius"					"110"
+			"collision_radius"				"100"
+			"damage_multiplier"				"1.5"
+		}
+	}
+
+	// W1 Sezionatura di Coniglio: a pass through the target; opens the rhythm window of W2. Also the free answer to an E read.
+	"valencina_w"
+	{
+		"CombatLevel"				"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"				"0.20"
+			"custom_cooldown"				"12"
+			"dash_distance"					"450"
+			"dash_speed"					"1500"
+			"hit_radius"					"110"
+			"collision_radius"				"100"
+			"damage_multiplier"				"1.2"
+			"recast_window"					"2.5"
+			"recast_zone_start"				"0.31"
+			"counter_range"					"1400"
+			"counter_seconds"				"0.5"
+			"counter_overshoot"				"100"
+		}
+	}
+
+	// W2: turns round and passes back through the target, Tremor Burst.
+	"valencina_w_recast"
+	{
+		"CombatLevel"				"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"				"0.15"
+			"custom_cooldown"				"0"
+			"dash_distance"					"450"
+			"dash_speed"					"1800"
+			"hit_radius"					"110"
+			"collision_radius"				"100"
+			"damage_multiplier"				"1.7"
+			"tremor_bursts"					"1"
+			"scorch"						"1"
+			"turn_deg"						"45"
+		}
+	}
+
+	// F1 I'll Gladly Blast a Hole Through You: a long thrust that stops in the first enemy, the shot pushes it ahead.
+	// Every thrust spends a round; with an empty drum only the blade hits (dry). Meeting a hero opens the series.
+	"valencina_f"
+	{
+		"CombatLevel"				"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"				"0.25"
+			"custom_cooldown"				"14"
+			"dash_distance"					"800"
+			"dash_speed"					"1900"
+			"hit_radius"					"110"
+			"collision_radius"				"100"
+			"damage_multiplier"				"1"
+			"dry_damage_multiplier"			"0.65"
+			"push"							"150"
+			"push_duration"					"0.15"
+			"shoots"						"1"
+			"stop_on_hit"					"1"
+			"recast_window"					"1.5"
+			"turn_deg"						"30"
+		}
+	}
+
+	// F2: the second thrust with a shot.
+	"valencina_f_recast"
+	{
+		"CombatLevel"				"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"				"0.15"
+			"custom_cooldown"				"0"
+			"dash_distance"					"450"
+			"dash_speed"					"1800"
+			"hit_radius"					"110"
+			"collision_radius"				"100"
+			"damage_multiplier"				"1"
+			"dry_damage_multiplier"			"0.65"
+			"push"							"150"
+			"push_duration"					"0.15"
+			"shoots"						"1"
+			"stop_on_hit"					"1"
+			"zone_start"					"0.31"
+		}
+	}
+
+	// F3: a heavy saber pass through the target, Tremor Burst; no round of its own.
+	"valencina_f_finish"
+	{
+		"CombatLevel"				"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"				"0.20"
+			"custom_cooldown"				"0"
+			"dash_distance"					"450"
+			"dash_speed"					"1800"
+			"hit_radius"					"110"
+			"collision_radius"				"100"
+			"damage_multiplier"				"1.4"
+			"tremor_bursts"					"1"
+			"zone_start"					"0.39"
+		}
+	}
+
+	// R1 Sezionatura di Elefante: a charge of four lunges, each fires a round. Neither stuns nor lost clashes break it.
+	// The first three stop in the target and the shot drives it ahead. The series goes on after a miss too.
+	"valencina_r"
+	{
+		"CombatLevel"				"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"				"0.25"
+			"custom_cooldown"				"23"
+			"dash_distance"					"600"
+			"dash_speed"					"1900"
+			"hit_radius"					"110"
+			"collision_radius"				"100"
+			"damage_multiplier"				"0.95"
+			"push"							"150"
+			"push_duration"					"0.15"
+			"shoots"						"1"
+			"stop_on_hit"					"1"
+			"unbreakable"					"1"
+			"recast_window"					"1.5"
+			"turn_deg"						"30"
+		}
+	}
+
+	// R2: the heavy thrust.
+	"valencina_r_2"
+	{
+		"CombatLevel"				"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"				"0.15"
+			"custom_cooldown"				"0"
+			"dash_distance"					"450"
+			"dash_speed"					"1800"
+			"hit_radius"					"110"
+			"collision_radius"				"100"
+			"damage_multiplier"				"0.95"
+			"push"							"150"
+			"push_duration"					"0.15"
+			"shoots"						"1"
+			"stop_on_hit"					"1"
+			"unbreakable"					"1"
+			"zone_start"					"0.31"
+		}
+	}
+
+	// R3: the turn and the first cuts of the chain.
+	"valencina_r_3"
+	{
+		"CombatLevel"				"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"				"0.20"
+			"custom_cooldown"				"0"
+			"dash_distance"					"450"
+			"dash_speed"					"1800"
+			"hit_radius"					"110"
+			"collision_radius"				"100"
+			"damage_multiplier"				"0.95"
+			"push"							"150"
+			"push_duration"					"0.15"
+			"shoots"						"1"
+			"stop_on_hit"					"1"
+			"unbreakable"					"1"
+			"zone_start"					"0.31"
+		}
+	}
+
+	// R4: the heavy cut through the target, a double Tremor Burst, then the low stance (punishable).
+	"valencina_r_4"
+	{
+		"CombatLevel"				"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"				"0.35"
+			"custom_cooldown"				"0"
+			"dash_distance"					"450"
+			"dash_speed"					"1800"
+			"hit_radius"					"110"
+			"collision_radius"				"100"
+			"damage_multiplier"				"1.4"
+			"shoots"						"1"
+			"unbreakable"					"1"
+			"tremor_bursts"					"2"
+			"tears_incision"				"1"
+			"zone_start"					"0.39"
+			"stance_duration"				"0.35"
+		}
+	}
+
+	// G1 Disposal: once per round, open from the end of her first overheat. Stops in the first enemy hero, flies through
+	// Masters. Only a hit hero opens the four strikes; their window is the rhythm scale itself. No control stops the series.
+	"valencina_g"
+	{
+		"CombatLevel"				"3"
+		"AbilityValues"
+		{
+			"custom_cast_time"				"0.4"
+			"custom_cooldown"				"0"
+			"dash_distance"					"900"
+			"dash_speed"					"1900"
+			"hit_radius"					"110"
+			"collision_radius"				"100"
+			"damage_multiplier"				"1.0"
+			"push"							"90"
+			"push_duration"					"0.12"
+			"stop_on_hit"					"1"
+			"unbreakable"					"1"
+			"turn_deg"						"45"
+			"eye_base_pct"					"40"
+			"eye_pct"						"2"
+			"future_base_pct"				"40"
+			"future_pct"					"6"
+			"execute_health_pct"			"50"
+			"execute_prey_health_pct"		"60"
+			"execute_bonus_pct"				"50"
+			"stagger"						"0.3"
+			"finale_max_stun"				"1.0"
+			"empty_stance"					"0.35"
+			"kill_mark_duration"			"8.0"
+		}
+	}
+
+	// G2: the second cut.
+	"valencina_g_2"
+	{
+		"CombatLevel"				"3"
+		"AbilityValues"
+		{
+			"custom_cast_time"				"0.15"
+			"custom_cooldown"				"0"
+			"dash_distance"					"450"
+			"dash_speed"					"1800"
+			"hit_radius"					"110"
+			"collision_radius"				"100"
+			"damage_multiplier"				"0.8"
+			"push"							"90"
+			"push_duration"					"0.12"
+			"stop_on_hit"					"1"
+			"unbreakable"					"1"
+			"zone_start"					"0.31"
+		}
+	}
+
+	// G3: the turn and the third cut.
+	"valencina_g_3"
+	{
+		"CombatLevel"				"3"
+		"AbilityValues"
+		{
+			"custom_cast_time"				"0.25"
+			"custom_cooldown"				"0"
+			"dash_distance"					"450"
+			"dash_speed"					"1800"
+			"hit_radius"					"110"
+			"collision_radius"				"100"
+			"damage_multiplier"				"0.8"
+			"push"							"90"
+			"push_duration"					"0.12"
+			"stop_on_hit"					"1"
+			"unbreakable"					"1"
+			"zone_start"					"0.31"
+		}
+	}
+
+	// G4: the plunge. The blade stays in the target and holds it stunned until the end of G5.
+	"valencina_g_4"
+	{
+		"CombatLevel"				"3"
+		"AbilityValues"
+		{
+			"custom_cast_time"				"0.25"
+			"custom_cooldown"				"0"
+			"dash_distance"					"450"
+			"dash_speed"					"1800"
+			"hit_radius"					"110"
+			"collision_radius"				"100"
+			"damage_multiplier"				"1.0"
+			"pins"							"1"
+			"stop_on_hit"					"1"
+			"unbreakable"					"1"
+			"zone_start"					"0.31"
+		}
+	}
+
+	// G5: the trigger, point-blank: empties the drum, knocks the target away, a triple Tremor Burst.
+	"valencina_g_5"
+	{
+		"CombatLevel"				"3"
+		"AbilityValues"
+		{
+			"custom_cast_time"				"0.15"
+			"custom_cooldown"				"0"
+			"dash_distance"					"450"
+			"dash_speed"					"1800"
+			"hit_radius"					"110"
+			"collision_radius"				"100"
+			"damage_multiplier"				"1.4"
+			"push"							"400"
+			"push_duration"					"0.25"
+			"empties_drum"					"1"
+			"scorch"						"1"
+			"stop_on_hit"					"1"
+			"unbreakable"					"1"
+			"zone_start"					"0.31"
+		}
+	}
+
+	// E Precognition: reads any skill for a moment; the cast itself reloads the drum.
+	"valencina_e"
+	{
+		"AbilityValues"
+		{
+			"custom_cooldown"				"9.0"
+			"window"						"0.4"
+			"miss_eye"						"3"
+			"read_level_clear"				"2"
+			"read_level_dim"				"1"
+			"read_level_low"				"0"
+
+			"slash_window"					"3.0"
+			"slash_range"					"600"
+			"slash_overshoot"				"100"
+			"slash_speed"					"2000"
+			"slash_hit_radius"				"110"
+		}
+	}
+
+	// T Time to Hunt: marks one enemy hero (Game Target). Her dashes hit only the prey, clashes with it give more AF,
+	// clashes with any other hero give none and cost eye.
+	"valencina_t"
+	{
+		"AbilityValues"
+		{
+			"custom_cooldown"				"30.0"
+			"cast_range"					"1400"
+			"duration"						"10.0"
+			"prey_future_bonus"				"1"
+		}
+	}
+}

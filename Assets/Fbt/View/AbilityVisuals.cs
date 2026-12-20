@@ -19,6 +19,8 @@ namespace Fbt.View
         public System.Func<Simulation, Unit, Ability, System.Numerics.Vector2, string> PointRejectReason;
         public System.Func<Ability, string> Describe;
         public System.Func<Ability, Unit, string> DescribeWithUnit;
+        /// <summary>Icon and text of the mark this ability keeps on its target; without it the HUD calls the mark a delayed strike.</summary>
+        public AbilityVisual Mark;
 
         Texture2D cachedIcon;
         bool iconLoaded;
@@ -253,6 +255,17 @@ namespace Fbt.View
                 Core.BillyT _ => BillyT,
                 Core.BillyCombo _ => BillyCombo,
                 Core.BillyComboShot _ => BillyComboShot,
+                Core.ValencinaQ _ => ValencinaQ,
+                Core.ValencinaQRecast _ => ValencinaQRecast,
+                Core.ValencinaW _ => ValencinaW,
+                Core.ValencinaWRecast _ => ValencinaWRecast,
+                Core.ValencinaF _ => ValencinaF,
+                Core.ValencinaR _ => ValencinaR,
+                Core.ValencinaG _ => ValencinaG,
+                Core.ValencinaSeriesStrike s => (s.Series is Core.ValencinaF ? ValencinaFStrikes : s.Series is Core.ValencinaG ? ValencinaGStrikes : ValencinaRStrikes)[s.Number - 2],
+                Core.ValencinaT _ => ValencinaT,
+                Core.ValencinaD _ => ValencinaD,
+                Core.ValencinaE _ => ValencinaE,
                 Core.IkkiW _ => IkkiW,
                 Core.IkkiE _ => IkkiE,
                 Core.IkkiEE _ => IkkiEE,
@@ -376,6 +389,7 @@ namespace Fbt.View
             if (shown is Core.LeiHengCombo g && g.CooldownRemaining <= 1e-4f && !g.UsedThisRound
                 && (world == null || !g.IsLocked(world, unit)))
                 return LeiHengComboReady;
+            if (shown is Core.ValencinaG { Open: true } disposal && !disposal.IsLocked(world, unit)) return ValencinaGReady;
             return For(shown, unit);
         }
 

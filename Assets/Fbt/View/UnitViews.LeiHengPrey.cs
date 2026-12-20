@@ -256,7 +256,7 @@ namespace Fbt.View
             {
                 var e = entries[i]; var unit = e?.CurrentUnit;
                 bool aliveVisible = unit != null && unit.IsAlive && !e.HiddenByFog && !e.HiddenInSky && !e.MeshHidden && e.Transform != null && e.Transform.gameObject.activeSelf;
-                var burn = aliveVisible ? LeiHengBurnModifier.Of(unit) : null;
+                var burn = aliveVisible ? BurnModifier.Of(unit) : null;
                 int burnStacks = burn != null && burn.Stacks > 0 ? burn.Stacks : 0;
                 bool hasPrey = aliveVisible && LeiHengPreyModifier.Of(unit) != null;
 

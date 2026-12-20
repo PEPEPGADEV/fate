@@ -154,6 +154,9 @@ namespace Fbt.Core
         public override bool AimOnHudClick => true;
         public override float RangeHint => MaxRange;
         public override int BaseCombatLevel => 0;
+        // The wire itself has no LVL; the slam, the yank and the throw have, and only while they strike.
+        int strikeLevel;
+        internal override int HitLevel(Unit caster) => strikeLevel;
         public override DamageKind DamageKind => DamageKind.None;
         public override bool CanBypassCooldown(Unit caster) =>
             State == HeiGrappleState.Pulling

@@ -81,6 +81,9 @@ namespace Fbt.View
         readonly GradientBar healthBar, resourceBar, secondaryResourceBar, masterHpBar;
         readonly SealPipsView masterSealPips;
         readonly VisualElement resourceTrack, secondaryResourceTrack;
+        readonly EyeResourceBar eyeBar = new EyeResourceBar(large: true);
+        readonly RhythmBar rhythmBar;
+        System.Func<Ability, string> keyOfOwnSlot;
         readonly VisualElement comboCol, comboDivider, comboBanner, comboArt, comboCurtain;
         readonly AbilityProgress comboProgress;
         readonly VisualElement masterCard, masterCardArt, masterAbilitiesRow;
@@ -228,6 +231,7 @@ namespace Fbt.View
             heroName = root.Q<Label>("hero-name");
             stateLabel = root.Q<Label>("hero-state");
             castToast = root.Q<Label>("cast-toast");
+            rhythmBar = new RhythmBar(root.Q(className: "bottom-center"));
 
             if (portrait != null)
             {
@@ -267,6 +271,8 @@ namespace Fbt.View
             resourceBar.SetColor(HudTheme.ManaFill);
             resourceTrack?.Insert(0, resourceBar);
             CreateSecondaryResourceTrack(out secondaryResourceTrack, out secondaryResourceBar, out secondaryResourceLabel);
+            eyeBar.StretchToParentSize();
+            resourceTrack?.Add(eyeBar);
 
             comboCol = root.Q("combo-col");
             comboDivider = root.Q("combo-divider");
@@ -469,6 +475,7 @@ namespace Fbt.View
 
             bool minimalHud = !isInspecting && world != null && unit != null && world.HidesHud(unit);
             ApplyMinimalHud(minimalHud);
+            rhythmBar.Sync(ownHero, minimalHud, keyOfOwnSlot ??= KeyOfOwnSlot);
 
             bool isMaster = unit != null && unit.Kind == UnitKind.Master;
             var heroForStats = isInspecting

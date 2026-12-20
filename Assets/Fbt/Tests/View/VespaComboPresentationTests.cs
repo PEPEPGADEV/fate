@@ -93,6 +93,7 @@ namespace Fbt.View.Tests
         [TestCase(Loadouts.Vespa, "Assets/Art/Heroes/Vespa/vespa.fbx")]
         [TestCase(Loadouts.Ikki, "Assets/Art/Heroes/Ikki/htyh_fixed.fbx")]
         [TestCase(Loadouts.Zenitsu, "Assets/Art/Heroes/Zenitsu/zenitsu_anim_fixed.fbx")]
+        [TestCase(Loadouts.Valencina, "Assets/Art/Heroes/valencina/valencina.fbx")]
         public void HeadBoneAndDecapitationMeshExtraction_WorksForAllPlayableHeroes(string loadout, string fbxPath)
         {
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);

@@ -16,6 +16,8 @@ namespace Fbt.View
                 return;
             if (TryCollectHeiModifier(unit, m, results, includeTooltipText))
                 return;
+            if (TryCollectValencinaModifier(m, results, includeTooltipText))
+                return;
             if (TryCollectBrunoModifier(unit, m, results, includeTooltipText))
                 return;
             if (TryCollectRohanModifier(unit, m, results, includeTooltipText, viewer))
@@ -136,7 +138,7 @@ namespace Fbt.View
                     }
                     break;
                 }
-                case LeiHengBurnModifier burn when burn.Stacks > 0:
+                case BurnModifier burn when burn.Stacks > 0:
                 {
                     var icon = AbilityVisual.LeiHengBurnIcon;
                     results.Add(new HudBuffInfo
@@ -151,7 +153,7 @@ namespace Fbt.View
                         Title = "Burn",
                         Description = includeTooltipText
                             ? $"Периодический маг. урон: {burn.Stacks * burn.DpsPerStack:0}/с ({burn.Stacks} стак.)."
-                              + (burn.PowderChokeActive
+                              + (burn.ChokeActive
                                   ? $" Powder Choke: −{LeiHengTalents.PowderChokeMoveSlowPct:0}% скорости бега, −{LeiHengTalents.PowderChokeHealReductionPct:0}% лечения."
                                   : "")
                             : null,

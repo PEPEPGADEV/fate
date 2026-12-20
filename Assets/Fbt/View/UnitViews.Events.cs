@@ -91,7 +91,7 @@ namespace Fbt.View
             pendingCallouts.Clear();
         }
 
-        void AddCallout(int unitId, Vector3 worldPosition, CombatCalloutKind kind)
+        internal void AddCallout(int unitId, Vector3 worldPosition, CombatCalloutKind kind)
         {
             if (pendingCallouts.Count >= 24) pendingCallouts.RemoveAt(0);
             pendingCallouts.Add(new CombatCallout(unitId, worldPosition, kind));
@@ -1323,7 +1323,7 @@ namespace Fbt.View
                     ? 0f : visual.DashRate * unit.TimeScale * unit.DashSpeedMultiplier * d.Clock.Scale;
         }
 
-        static void ClearActionClip(Entry e)
+        internal static void ClearActionClip(Entry e)
         {
             e.ActionRemaining = 0f;
             e.PlayOutRate = -1f;

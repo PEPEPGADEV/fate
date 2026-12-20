@@ -119,7 +119,7 @@ namespace Fbt.View
 
         public void Update(VfxPlayer.Effect effect, bool paused)
         {
-            if (effect == null || effect.System == null) return;
+            if (effect == null || effect.Muted || effect.System == null) return;
             UpdateTree(effect, effect.System, paused);
         }
 

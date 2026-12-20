@@ -26,7 +26,7 @@ namespace Fbt.View
             public readonly ParticleSystem System;
             /// <summary>The WC3 MDX model instance when playing an imported .mdx effect (null for Source 2 .vpcf effects).</summary>
             public readonly MdxInstance Mdx;
-            internal bool Destroyed, Hidden, Stopped;
+            internal bool Destroyed, Hidden, Stopped, Muted; // Muted: its RenderSound slots stay silent
             internal float EndCapElapsed;
             internal Num.Vector3 BoundsMin, BoundsMax;
             internal Num.Vector3 LastPosition;

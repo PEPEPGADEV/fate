@@ -1,0 +1,453 @@
+using System.Linq;
+using System.Numerics;
+using NUnit.Framework;
+using static Fbt.Core.Tests.TestTime;
+
+namespace Fbt.Core.Tests
+{
+    /// <summary>The beat between her skills, and the chains one skill drops for another.</summary>
+    public sealed partial class ValencinaTests
+    {
+        void OpenChain(int skill)
+        {
+            Press(skill, enemy.Position);
+            Until(() => ChainOpen(skill));
+        }
+
+        bool ChainOpen(int skill) => skill switch
+        {
+            Q => ValencinaQ.Of(v).RecastRemaining > 0f,
+            W => Coniglio.RecastRemaining > 0f,
+            F => Blast.RecastRemaining > 0f,
+            R => Elefante.RecastRemaining > 0f,
+            _ => d.Stage == ValencinaCervoStage.Open,
+        };
+
+        [TestCase(Q, W)]
+        [TestCase(W, Q)]
+        [TestCase(F, Q)]
+        [TestCase(R, F)]
+        [TestCase(D, Q)]
+        [TestCase(Q, D)]
+        [TestCase(W, D)]
+        [TestCase(F, T)]
+        public void AnotherSkill_DropsTheOpenChain_MovingAndEDoNot(int chain, int other)
+        {
+            OpenChain(chain);
+            Assert.IsTrue(sim.Apply(v, Order.Move(v.Position + new Vector2(0f, 300f))));
+            Run(0.1);
+            Assert.IsTrue(ChainOpen(chain), "Moving keeps the chain.");
+            Press(E);
+            sim.Step();
+            Assert.IsTrue(v.FindAbility<ValencinaE>().WindowOpen, "E does not wait for the beat.");
+            Run(0.42);
+            Assert.IsTrue(ChainOpen(chain), "So does E.");
+            if (other == T) MarkPrey(enemy);
+            else Press(other, enemy.Position);
+            sim.Step();
+            Assert.IsFalse(ChainOpen(chain));
+            Assert.AreEqual(ValencinaRhythmChain.None, d.Rhythm);
+        }
+
+        [TestCase(Q)]
+        [TestCase(W)]
+        [TestCase(F)]
+        [TestCase(R)]
+        [TestCase(D)]
+        public void PressesBeforeTheScale_AreDropped_AndAnUnpressedSeriesJustCloses(int skill)
+        {
+            enemy.Position = new Vector2(300f, 0f);
+            Press(skill, enemy.Position);
+            sim.Step();
+            d.Foreseeing = skill == D; // not what is tested here
+            for (int i = 0; i < 120 && !ChainOpen(skill); i++)
+            {
+                sim.Apply(v, Order.Cast(skill, enemy.Position));
+                sim.Step();
+            }
+            Assert.IsTrue(ChainOpen(skill));
+            Assert.AreEqual(0, v.BufferedOrderCount);
+            int eye = d.Eye, future = d.Future;
+            Until(() => !ChainOpen(skill));
+            Assert.IsNull(v.Casting);
+            Assert.AreEqual((eye, future, 0f), (d.Eye, d.Future, v.LockRemaining), "Not pressed = no price.");
+        }
+
+        [TestCase(0, 0.2f, 0)]
+        [TestCase(9, 0.2f / 1.45f, 4)]
+        public void APressInsideTheBeat_StrikesAtItsEnd_AsAMiss(int future, float beat, int left)
+        {
+            d.Future = future;
+            d.FutureDecayRemaining = 4f;
+            enemy.Position = new Vector2(0f, 900f); // nobody to hit: AF stays
+            Press(D);
+            Until(() => d.Stage == ValencinaCervoStage.Open);
+            Press(D);
+            int waited = 0;
+            while (d.Stage == ValencinaCervoStage.Open && waited < 60) { sim.Step(); waited++; }
+            Assert.AreEqual(beat, waited * Simulation.TickDt, 0.035f);
+            Assert.IsFalse(d.PressGolden, "The beat ends before the zone.");
+            Until(() => d.Stage == ValencinaCervoStage.Stance);
+            Assert.AreEqual(0.4f, d.StageRemaining, 0.02f);
+            Assert.AreEqual((27, left), (d.Eye, d.Future), "Half of AF, rounded down.");
+            Until(() => d.Stage == ValencinaCervoStage.None);
+            Assert.AreEqual(0f, d.StageRemaining);
+        }
+
+        // No scale in overheat: the old windows, the presses may wait in the queue, and nothing is a miss.
+        [Test]
+        public void InOverheat_MashingRunsTheWholeSeries_WithoutAPrice()
+        {
+            LoseEyeTo(0);
+            Press(D);
+            int hits = 0;
+            for (int i = 0; i < Ticks(4) && d.Stage != ValencinaCervoStage.Stance; i++)
+            {
+                if (d.Stage == ValencinaCervoStage.Open) { hits = d.CervoHit; Press(D, enemy.Position); }
+                sim.Step();
+            }
+            Assert.AreEqual(3, hits);
+            Assert.AreEqual(0.35f, d.StageRemaining, 0.02f);
+            Assert.AreEqual(10, d.Drum);
+            Until(() => d.Stage == ValencinaCervoStage.None);
+            OpenChain(Q);
+            Run(2);
+            Assert.IsTrue(ChainOpen(Q), "The window of 2.5 s.");
+            Press(Q, enemy.Position);
+            Until(() => v.Dash != null);
+            Until(() => v.Dash == null);
+            Assert.AreEqual(0f, v.LockRemaining);
+        }
+
+        [Test]
+        public void Beat_LetsHerMove_AndHoldsTheNextSkill()
+        {
+            Press(Q);
+            Until(() => ChainOpen(Q));
+            Assert.IsTrue(sim.Apply(v, Order.Move(v.Position + new Vector2(0f, 300f))));
+            Press(W);
+            float y = v.Position.Y;
+            Run(0.1);
+            Assert.IsNull(v.Casting, "W waits.");
+            Assert.Greater(v.Position.Y, y, "She walks meanwhile.");
+            Run(0.15);
+            Assert.IsInstanceOf<ValencinaW>(v.Casting);
+        }
+
+        // ---- Basic attack and the pace of AF ----
+
+        [Test]
+        public void BasicAttack_CutsTwice_FirstTremorThenBurn_AndBreakingOffGivesNoEarlyOne()
+        {
+            enemy.Position = new Vector2(120f, 0f);
+            Assert.IsTrue(sim.Apply(v, Order.AttackUnit(enemy.Id, enemy.Position)));
+            Run(0.32);
+            float cut = v.Agility * 0.6f;
+            Assert.AreEqual(5000f - cut, enemy.Health, 0.01f);
+            Assert.AreEqual(1, TremorModifier.Of(enemy).Stacks);
+            Assert.IsNull(BurnModifier.Of(enemy));
+            Run(0.2);
+            Assert.AreEqual(5000f - 2f * cut, enemy.Health, 0.5f);
+            Assert.AreEqual(1, BurnModifier.Of(enemy).Stacks);
+            Assert.AreEqual(d.DrumMax, d.Drum, "No round is spent.");
+            Run(1.2); // 1.72: the second swing has made its first cut at 1.78 at the earliest
+            Assert.AreEqual(1, TremorModifier.Of(enemy).Stacks);
+            Run(0.12);
+            Assert.AreEqual(2, TremorModifier.Of(enemy).Stacks);
+
+            // Off after the first cut: the pause still counts from it.
+            Assert.IsTrue(sim.Apply(v, Order.Move(v.Position + new Vector2(0f, 20f))));
+            sim.Step();
+            Assert.IsTrue(sim.Apply(v, Order.AttackUnit(enemy.Id, enemy.Position)));
+            Run(1);
+            Assert.AreEqual(2, TremorModifier.Of(enemy).Stacks);
+            Assert.AreEqual(1, BurnModifier.Of(enemy).Stacks);
+        }
+
+        [Test]
+        public void Future_SpeedsUpHerWalkAndHerBasicAttacks()
+        {
+            float walk = v.CurrentMoveSpeed;
+            d.Future = 10;
+            Assert.AreEqual(System.Math.Min(walk + 250f, Unit.DefaultMoveSpeedCap), v.CurrentMoveSpeed, 0.01f);
+            enemy.Position = new Vector2(120f, 0f);
+            Assert.IsTrue(sim.Apply(v, Order.AttackUnit(enemy.Id, enemy.Position)));
+            for (int i = Ticks(1.25); i > 0; i--)
+            {
+                d.FutureDecayRemaining = 4f;
+                sim.Step();
+            }
+            Assert.AreEqual(2, TremorModifier.Of(enemy).Stacks, "One attack a second at ten AF.");
+        }
+
+        [Test]
+        public void ReadSlash_DashesThroughTheTargetOnce_AndDetonates_WithTheFreePassUntouched()
+        {
+            enemy.Position = new Vector2(400f, 0f);
+            poke.Level = 1;
+            var read = v.FindAbility<ValencinaE>();
+            Press(E);
+            sim.Step();
+            PokeNow(1);
+            Assert.AreEqual(read.SlashWindow, read.SlashRemaining, 0.05f);
+            Until(() => v.Dash != null);
+            Assert.IsTrue(sim.Apply(v, Order.AttackUnit(enemy.Id, enemy.Position)), "A click inside the free pass waits.");
+            Until(() => v.Dash == null);
+            Assert.Greater(read.SlashRemaining, read.SlashWindow - 0.1f, "The free pass does not eat the window.");
+            Assert.Greater(ValencinaW.Of(v).RecastRemaining, 0f);
+            enemy.Position = v.Position + new Vector2(500f, 0f);
+            enemy.modifiers.Clear();
+            float before = enemy.Health;
+            int eye = d.Eye, drum = d.Drum, future = d.Future;
+            Until(() => v.Dash != null);
+            Assert.AreEqual(0f, read.SlashRemaining);
+            Until(() => v.Dash == null);
+            Assert.AreEqual(v.Agility * 1.2f, before - enemy.Health, 1f);
+            Assert.Greater(v.Position.X, enemy.Position.X + 50f, "Behind the target.");
+            Assert.IsNull(TremorModifier.Of(enemy), "The burst takes the new stack too.");
+            Assert.AreEqual(1, BurnModifier.Of(enemy).Stacks);
+            Assert.IsTrue(enemy.IsStunned);
+            Assert.AreEqual((eye, drum, future), (d.Eye, d.Drum, d.Future));
+            Until(() => v.AttackSwingRemaining > 0f);
+            Assert.IsNull(v.Dash, "The next one is an ordinary attack.");
+        }
+
+        // One cast has one outcome: the dash she has read is still flying when her free pass starts, and they must not clash.
+        [TestCase(ValencinaD.Name, 1)]
+        [TestCase(ValencinaW.Name, 1)]
+        [TestCase(null, 2)]
+        public void FreePass_IsNotCancelledByTheVeryDashItAnswers(string skill, int level)
+        {
+            if (skill != null) enemy = sim.Spawn(1, new Vector2(300f, 0f), 5000f, 310f, Loadouts.Valencina);
+            else enemy.AddAbility(new Rush { Level = level });
+            sim.Units[1].Position = skill != null ? new Vector2(5000f, 0f) : new Vector2(300f, 0f);
+            enemy.Facing = enemy.FacingGoal = new Vector2(-1f, 0f);
+            int index = skill == null ? enemy.Abilities.Count - 1 : skill == ValencinaD.Name ? D : W;
+            float health = enemy.Health;
+            typeof(ValencinaE).GetProperty(nameof(ValencinaE.Window)).SetValue(Read, 2f);
+            Press(E);
+            Assert.IsTrue(sim.Apply(enemy, Order.Cast(index, v.Position)));
+            Until(() => !Read.WindowOpen);
+            Assert.IsNotNull(enemy.Dash, "The dash itself goes on.");
+            Until(() => v.Dash != null, 0.1);
+            Until(() => v.Dash == null);
+            Assert.Greater(v.Position.Length(), 350f, "The whole pass.");
+            if (skill == null) Assert.Less(enemy.Health, health, "Another Valencina meets the pass with her own strike, so only the dash is sure to cut.");
+            Assert.AreEqual((2000f, 30), (v.Health, d.Eye));
+            Assert.IsTrue(ChainOpen(W));
+        }
+
+        // Without it the window outlived the scale by the length of the slash, and a press there struck without a price.
+        [TestCase(Q)]
+        [TestCase(W)]
+        [TestCase(F)]
+        [TestCase(D)]
+        public void ReadSlash_HoldsTheScaleTogetherWithTheWindow(int skill)
+        {
+            OpenChain(skill);
+            Read.SlashRemaining = Read.SlashWindow;
+            enemy.Position = v.Position + new Vector2(500f, 0f);
+            Until(() => d.RhythmElapsed > 0.2f);
+            Assert.IsTrue(sim.Apply(v, Order.AttackUnit(enemy.Id, enemy.Position)));
+            Until(() => v.Dash != null, 0.1);
+            float at = d.RhythmElapsed;
+            Until(() => v.Dash == null);
+            Assert.AreEqual(at, d.RhythmElapsed, 0.04f, "The needle has waited.");
+            Assert.IsTrue(ChainOpen(skill));
+            while (d.Rhythm != ValencinaRhythmChain.None) sim.Step();
+            sim.Step();
+            Assert.IsFalse(ChainOpen(skill), "They close together.");
+        }
+        /// <summary>Takes every hit on itself, like Li Shuwen's stance.</summary>
+        sealed class Wall : Ability
+        {
+            protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) { }
+            internal override bool TryInterceptDamage(Simulation sim, Unit owner, Unit source, float amount) => true;
+            internal override bool WillInterceptDamage(Simulation sim, Unit owner, Unit source, float expectedDamage = float.PositiveInfinity) => true;
+        }
+
+        // The mark of a cut is drawn by a cue of its own: none without damage, but the killing cut has one.
+        [TestCase(false, false, true)]
+        [TestCase(true, false, false)]
+        [TestCase(false, true, true)]
+        public void BasicCuts_MarkOnlyATargetThatTookDamage(bool walled, bool dying, bool marked)
+        {
+            int Seen(ValencinaCue cue) => sim.Events.Count(e => e.Kind == SimEventKind.AbilityCue && e.UnitId == v.Id
+                && ValencinaD.DecodeCue(e.SecondaryId, out _, out _) == cue);
+            if (walled) enemy.AddAbility(new Wall());
+            enemy.Position = new Vector2(120f, 0f);
+            if (dying) enemy.Health = 1f;
+            Assert.IsTrue(sim.Apply(v, Order.AttackUnit(enemy.Id, enemy.Position)));
+            Run(0.32);
+            Assert.AreEqual((1, marked ? 1 : 0), (Seen(ValencinaCue.Slash1), Seen(ValencinaCue.SlashMark1)));
+
+            SetUp();
+            if (walled) enemy.AddAbility(new Wall());
+            if (dying) enemy.Health = 1f;
+            v.FindAbility<ValencinaE>().Succeed(sim);
+            Assert.IsTrue(sim.Apply(v, Order.AttackUnit(enemy.Id, enemy.Position)));
+            Run(0.3);
+            Assert.AreEqual((1, marked ? 1 : 0), (Seen(ValencinaCue.ReadSlashHit), Seen(ValencinaCue.ReadSlashMark)));
+            Assert.AreEqual(walled, enemy.Health == 5000f);
+            Assert.AreEqual(marked && !dying, BurnModifier.Of(enemy) != null, "Nothing else comes through either.");
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ReadSlash_HitsEveryoneInTheWay_WhileHuntingOnlyThePreyAndTheNamedTarget(bool hunting)
+        {
+            enemy.Position = new Vector2(500f, 0f);
+            var near = SpawnOther(new Vector2(250f, 60f));
+            var prey = SpawnOther(new Vector2(350f, -60f));
+            var aside = SpawnOther(new Vector2(300f, 500f));
+            if (hunting) MarkPrey(prey);
+            v.FindAbility<ValencinaE>().Succeed(sim);
+            Assert.IsTrue(sim.Apply(v, Order.AttackUnit(enemy.Id, enemy.Position)));
+            Run(0.4);
+            float cut = v.Agility * 1.2f;
+            Assert.AreEqual(5000f - cut, enemy.Health, 1f);
+            Assert.AreEqual(5000f - cut, prey.Health, 1f);
+            Assert.AreEqual(hunting ? 5000f : 5000f - cut, near.Health, 1f);
+            Assert.AreEqual(hunting ? 0 : 1, BurnModifier.Of(near)?.Stacks ?? 0);
+            Assert.IsNull(TremorModifier.Of(near));
+            Assert.AreEqual(5000f, aside.Health);
+        }
+
+        [Test]
+        public void ReadSlash_IsPredictedThroughDelay()
+        {
+            var link = new SyncTests.Link(Ticks(0.1), loadout: Loadouts.Valencina, remoteAt: new Vector2(500f, 0f));
+            link.Idle(Ticks(0.5));
+            var read = link.ServerUnit.FindAbility<ValencinaE>();
+            read.Succeed(link.Server);
+            link.Idle(Ticks(0.5));
+            link.Tick(Order.AttackUnit(link.ServerRemote.Id, link.ServerRemote.Position));
+            link.Idle(Ticks(1));
+            Assert.AreEqual(0f, read.SlashRemaining);
+            Assert.AreEqual(1, BurnModifier.Of(link.ServerRemote)?.Stacks ?? 0);
+            Assert.Less(link.MaxCorrection, 0.01f);
+        }
+
+        [Test]
+        public void BasicAttack_IsPredictedThroughDelay()
+        {
+            var link = new SyncTests.Link(Ticks(0.1), loadout: Loadouts.Valencina, remoteAt: new Vector2(500f, 0f));
+            link.Idle(Ticks(0.5));
+            link.Tick(Order.AttackUnit(link.ServerRemote.Id, link.ServerRemote.Position));
+            link.Idle(Ticks(3));
+            Assert.Less(link.MaxCorrection, 0.01f);
+            Assert.GreaterOrEqual(TremorModifier.Of(link.ServerRemote).Stacks, 1);
+        }
+
+        [Test]
+        public void E_PassesThePressThatWaitsForTheBeat()
+        {
+            Press(W);
+            Until(() => v.Dash != null);
+            Press(Q);
+            Press(E);
+            Until(() => v.Dash == null);
+            Run(0.05);
+            Assert.IsTrue(v.FindAbility<ValencinaE>().WindowOpen);
+            Assert.AreEqual(1, v.BufferedOrderCount, "Q still waits.");
+        }
+
+        [Test]
+        public void Mashing_IsPredictedThroughDelay()
+        {
+            var link = new SyncTests.Link(Ticks(0.1), loadout: Loadouts.Valencina, remoteAt: new Vector2(500f, 0f));
+            link.Idle(Ticks(0.5));
+            var keys = new[] { F, F, Q, F, W, Q, D, D };
+            for (int i = 0; i < Ticks(5); i++)
+                link.Tick(i % 3 == 0 ? Order.Cast(keys[i / 3 % keys.Length], East) : Order.None);
+            link.Idle(Ticks(1));
+            Assert.Less(link.MaxCorrection, 0.01f);
+            Assert.AreEqual(ValencinaD.Of(link.ServerUnit).Drum, ValencinaD.Of(link.Client.OwnUnit).Drum);
+        }
+
+        // ---- A free pass of E through an open chain: two zones on one scale ----
+
+        void ReadInsideCervo()
+        {
+            Press(D);
+            Until(() => d.Stage == ValencinaCervoStage.Open);
+            Run(0.4); // the rest of the window is shorter than the free pass
+            Press(E);
+            sim.Step();
+            PokeNow(2);
+            Until(() => v.Dash != null);
+            Assert.AreEqual(ValencinaRhythmChain.None, d.Rhythm, "No needle runs during the pass.");
+            Until(() => v.Dash == null);
+            Assert.AreEqual(ValencinaCervoStage.Open, d.Stage, "The window waits for the pass.");
+            Assert.AreEqual(ValencinaRhythmChain.W, d.Rhythm);
+            Assert.AreEqual(ValencinaRhythmChain.Cervo, d.RhythmSecond);
+            d.Future = 0; // the scale at its own pace
+        }
+
+        // First hit of Cervo: its zone is 0.25-0.45, the one of the pass back 0.31-0.51.
+        [TestCase(D, 0.30, true)]
+        [TestCase(D, 0.50, false)]
+        [TestCase(W, 0.25, false)]
+        [TestCase(W, 0.37, true)]
+        public void FreePassInsideCervo_LeavesTheChoice_EachKeyByItsOwnZone(int key, double pressAfter, bool golden)
+        {
+            ReadInsideCervo();
+            Run(pressAfter);
+            int drum = d.Drum;
+            Press(key, enemy.Position);
+            Until(() => d.Drum < drum || (key == D ? d.Stage == ValencinaCervoStage.Stance : v.Dash != null));
+            Assert.AreEqual(golden ? drum - 1 : drum, d.Drum);
+            if (key == D) Assert.AreEqual(0f, Coniglio.RecastRemaining, "The hit drops the pass back.");
+            else Assert.AreEqual(ValencinaCervoStage.None, d.Stage, "The pass back drops the series.");
+        }
+
+        [TestCase(F)]
+        [TestCase(R)]
+        [TestCase(Q)]
+        public void FreePassInsideAnotherChain_KeepsItsZoneToo(int key)
+        {
+            OpenChain(key);
+            var chain = d.Rhythm;
+            Run(0.4);
+            v.FindAbility<ValencinaW>().QueueCounter(sim, enemy);
+            Until(() => v.Dash != null);
+            Until(() => v.Dash == null);
+            Assert.AreEqual(ValencinaRhythmChain.W, d.Rhythm);
+            Assert.AreEqual(chain, d.RhythmSecond);
+            Press(key, enemy.Position);
+            Until(() => v.Dash != null);
+            Assert.AreEqual(0f, Coniglio.RecastRemaining);
+            Assert.AreEqual(ValencinaRhythmChain.None, d.RhythmSecond);
+        }
+
+        [TestCase(D)]
+        [TestCase(W)]
+        public void TheChoiceAfterAFreePass_IsJudgedByThePictureOfThePlayer(int key)
+        {
+            for (int press = Ticks(0.2); press <= Ticks(0.5); press++)
+            {
+                var link = new SyncTests.Link(Ticks(0.1), loadout: Loadouts.Valencina, remoteAt: new Vector2(700f, 0f));
+                link.Idle(Ticks(0.5));
+                link.Tick(Order.Cast(D, East));
+                link.Idle(Ticks(0.6));
+                ValencinaW.Of(link.ServerUnit).QueueCounter(link.Server, link.ServerRemote);
+                var client = ValencinaD.Of(link.Client.OwnUnit);
+                for (int i = 0; i < Ticks(2) && client.RhythmSecond == ValencinaRhythmChain.None; i++)
+                {
+                    link.Tick(Order.None);
+                    client = ValencinaD.Of(link.Client.OwnUnit);
+                }
+                Assert.AreEqual(ValencinaRhythmChain.Cervo, client.RhythmSecond);
+                link.Idle(press);
+                int before = ValencinaD.Of(link.ServerUnit).Drum;
+                link.Tick(Order.Cast(key, new Vector2(-1000f, 0f)));
+                // What was on the screen when the press left.
+                client = ValencinaD.Of(link.Client.OwnUnit);
+                float into = client.RhythmElapsed - (client.Rhythm == (key == W ? ValencinaRhythmChain.W : ValencinaRhythmChain.Cervo) ? client.RhythmZoneStart : client.RhythmSecondStart);
+                bool seenGolden = into >= -1e-3f && into <= client.RhythmZone + 1e-3f;
+                link.Idle(Ticks(0.6));
+                Assert.AreEqual(seenGolden ? before - 1 : before, ValencinaD.Of(link.ServerUnit).Drum, $"key {key}, press {press}");
+            }
+        }
+    }
+}

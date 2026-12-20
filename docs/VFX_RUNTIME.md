@@ -170,6 +170,19 @@ Source space uses game units (100 = 1 m), Z up, X forward.
   `HoverOutlineRenderFeature` after transparents and before `VfxRenderFeature`). `VfxPreview` + `VfxPreviewEditor` (`Fbt.Tools`) + `PreviewOrbitCamera` inspect single
   effects with scene CP handles and step/pause controls.
 
+### Skill effects built in code (`SkillFxLayer`)
+
+- `SkillFxLayer` (`Assets/Fbt/View/Vfx/SkillFxLayer.cs`) is the hero-neutral per-caster layer: pooled ribbons (`SkillRibbon.shader`), flame quads (`SkillFire.shader`), one sprite batch (`SkillSprite.shader`) and one flash light. All shaders are premultiplied, so a trail has a solid body on bright ground and still feeds the bloom.
+- `BladePathSet` stores blade sweeps baked from a clip in hero space. The trail head is looked up by clip time, so it stays on the blade at any frame rate. Rebake after the clip changes.
+- `ValencinaFx` is the first user: cues in clip seconds, one look per `ValencinaStrike`, impact crosses only from `ValencinaFx.Hit`. `ValencinaFxPreview` bakes the paths and plays a skill in the open scene without a match (hidden unsaved objects, the scene is never dirtied).
+- Ribbon heads follow a blade sweep, run at a fixed speed (`SkillFxLayer.Elem.HeadStops` holds them at the end of the path) or run with the caster (`SkillFxLayer.Elem.HeadAtHero`: needle and floor line of a dash). `ValencinaFx.Pierce.cs` holds the thrust language: line, threads, ribs, furrow.
+- Trails ride with the caster only while `SkillFxLayer.Riding` is set (a dash). Otherwise each one is left in the world as soon as the blade has drawn it, so a caster who walks off or turns after the blow does not drag it along.
+- A skill that turns the caster round between two passes calls `SkillFxLayer.Detach` first: trails drawn on the caster stay in the world instead of swinging with the turn.
+- A skill whose pose waits for the player (stages instead of one clip) sets `SkillFxLayer.PoseClock` to the clip time she is posed at and marks its trails `SkillFxLayer.Elem.Posed`: the head follows the blade, colours still live in real seconds. `SkillFxLayer.Elem.Hold` keeps the first colour longer on a heavy blow. Example: `ValencinaFx.Cervo.cs`. A skill split into pieces that each have their own clock rate starts every piece with its own cue list instead (`ValencinaFx.Blast.cs`, `ValencinaFx.Elefante.cs`, `ValencinaFx.Disposal.cs`).
+- A mark that shows a state of the game (the rhythm glint, `ValencinaFx.Glint.cs`) is not a timed sprite: `SkillFxLayer.EmitOnce` draws it for one `SkillFxLayer.Step`, so the owner re-emits it every frame from the state and it can be neither early nor late. The same way `ValencinaFx.States.cs` draws what she is rather than what she does (blade glow, smoke, mark of the hunt). A mark on another unit needs a `SkillFxLayer` of its own, because one layer is shown or hidden as a whole.
+- `SkillFxLayer.FadeOut` takes only what is already drawn: an effect started after it (the cross of a lost clash over a torn trail) stays at full strength.
+- Wheels that turn edge-on to the top camera lean by a fixed angle in the vertex shader; the lean is released at the end of the path, so the trail ends on the real blade.
+
 ## Warcraft 3 Classic MDX (`Assets/Fbt/Vfx/Wc3`, `Assets/Fbt/Tools/Editor/Wc3MdxImporter.cs`)
 
 - **Reference Sources (never invent WC3 MDX or shader rules — verify against source)**:

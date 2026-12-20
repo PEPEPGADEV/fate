@@ -952,7 +952,7 @@ namespace Fbt.Core
             Register<LiShuwenShredModifier>();
             Register<LiShuwenTStanceModifier>();
             Register<LeiHengPassiveStatsModifier>();
-            Register<LeiHengBurnModifier>();
+            Register<BurnModifier>();
             Register<LeiHengPreyModifier>();
             Register<LeiHengSlowModifier>();
             Register<LeiHengComboHoldModifier>();
@@ -1081,6 +1081,7 @@ namespace Fbt.Core
             Register<RohanSecondWindModifier>();
             Register<RohanOffscreenModifier>();
             Register<RohanOmniscientModifier>();
+            Register<ValencinaIncisionModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

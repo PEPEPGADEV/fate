@@ -5,7 +5,7 @@ namespace Fbt.Core
 {
     public enum DamageKind : byte { None, Magical, Pure, Adaptive }
 
-    public enum ResourceBarStyle : byte { None, Charge, Overcharge, ComboFlight, Seals, Shin, ShinActive, Harmony, Destruction, FightingSpirit, Vengeance, Barrier, PortalCharges, Tohno, Nanaya, Ink }
+    public enum ResourceBarStyle : byte { None, Charge, Overcharge, ComboFlight, Seals, Shin, ShinActive, Harmony, Destruction, FightingSpirit, Vengeance, Barrier, PortalCharges, Tohno, Nanaya, Ink, Eye }
 
     public readonly struct ResourceBarState
     {
@@ -73,6 +73,9 @@ namespace Fbt.Core
             remaining = CooldownRemainingFor(caster);
             total = EffectiveCooldown(caster);
         }
+        // Latest cast of this ability, for its late hits (CurrentCast); not snapshot state, only the authority reads it.
+        internal long LastCastTick = -1;
+        internal int LastCastTargetId = -1;
         // Passive slots show cooldowns but never accept cast orders unless HasActiveForm swaps them to an active ability.
         public virtual bool IsPassive => false;
         public virtual bool IsPassiveFor(Unit caster) => IsPassive;
@@ -298,6 +301,8 @@ namespace Fbt.Core
         /// <summary>Called before an order executes on <paramref name="caster"/>; return true to consume the order.</summary>
         internal virtual bool OnOwnerOrder(Simulation sim, Unit caster, Order order) => false;
         internal virtual bool BlocksActions(Unit caster) => false;
+        /// <summary>True while a new cast of <paramref name="cast"/> must wait: a player's press is buffered, and the unit may move meanwhile.</summary>
+        internal virtual bool DelaysCast(Unit caster, Ability cast) => false;
         internal virtual bool BypassesOrderBuffer => false;
         internal virtual bool AllowsOrderBuffering(Unit caster) => true;
         internal virtual bool CancelsOnMoveOrOtherCast => false;
@@ -408,6 +413,8 @@ namespace Fbt.Core
         public virtual bool HasCombatLevel => BaseCombatLevel > 0;
         public virtual bool HasCombatLevelFor(Unit caster) => HasCombatLevel;
         public virtual int EffectiveCombatLevel(Unit caster) => BaseCombatLevel;
+        /// <summary>LVL of the hit this ability lands right now; override when one cast strikes with different LVLs.</summary>
+        internal virtual int HitLevel(Unit caster) => EffectiveCombatLevel(caster);
         public virtual DamageKind DamageKind => DamageKind.None;
         public virtual DamageKind DamageKindFor(Unit caster) => DamageKind;
         public virtual float RangeHint => 0f;
@@ -481,6 +488,10 @@ namespace Fbt.Core
 
             return false;
         }
+
+        /// <summary>From how far the next basic attack may start while this ability empowers it, 0 = it does not. The owner sees it as a circle.</summary>
+        public virtual float EmpoweredAttackRange => 0f;
+
         public virtual bool IsCombo => false;
         /// <summary>True when casting this ability enters a counter-attack or reactive ambush stance.</summary>
         public virtual bool IsCounterAbility(Unit caster) => false;
@@ -491,6 +502,8 @@ namespace Fbt.Core
         public virtual bool CanUseWhileStunned => false;
         public virtual bool IsExhausted(Simulation sim, Unit caster) => false;
         public virtual bool IsLocked(Simulation sim, Unit caster) => false;
+        /// <summary>False while a condition of the fight (not a relic, not a cooldown) still keeps the ability closed.</summary>
+        public virtual bool IsOpen(Simulation sim, Unit caster) => true;
         public virtual bool AimOnHudClick => RequiresUnitTarget;
         public virtual bool AimOnHudClickFor(Unit caster) => AimOnHudClick || RequiresUnitTargetFor(caster);
         public virtual bool CastCountsUp => false;

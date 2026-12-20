@@ -303,19 +303,15 @@ namespace Fbt.Core
                 && sim.CanAffect(caster, target, isDirect);
         }
 
+        /// <summary>Vespa's Tremor: shared <see cref="StatusEffects.AddTremor"/> with D's KV numbers; Beesting adds Hemorrhage + Bleed, Waspsting adds Reverb.</summary>
         internal static void ApplyTremor(Simulation sim, Unit caster, Unit target, int stacks, bool allowFriendly = false)
         {
             if (!sim.IsAuthority || stacks <= 0 || caster == null || caster.ArePassivesDisabled) return;
-            if (sim.IsCounterBlocked(caster, target)) return;
-            if (!CanHitTremorTarget(sim, caster, target, isDirect: true, allowFriendly)) return;
-
-            if (!sim.TryClaimSharedPairDebuff(target, caster, Simulation.SharedDebuffTagTremor, out var host))
-                return;
 
             var passive = Of(caster);
-            float duration = passive != null ? passive.TremorDuration : 9f;
-            int maxStacks = passive != null ? passive.MaxTremorStacks : 10;
-            float stunPerStack = passive != null ? passive.StunPerStack : 0.2f;
+            var p = passive != null
+                ? new TremorParams(passive.MaxTremorStacks, passive.TremorDuration, passive.StunPerStack)
+                : new TremorParams(10, 9f, 0.2f);
 
             bool hasBeesting = VespaTalents.HasBeesting(caster);
             bool hasWaspsting = VespaTalents.HasWaspsting(caster);
@@ -323,37 +319,8 @@ namespace Fbt.Core
                 | (hasWaspsting ? TremorFlavor.Reverb : TremorFlavor.None);
             float reverbAmp = hasWaspsting ? (passive?.WaspstingDamageAmpPerStack ?? VespaTalents.WaspstingDamageAmpPerStack) : 0f;
 
-            var existing = TremorModifier.Of(host);
-            if (existing != null)
-            {
-                existing.Caster = caster;
-                existing.MaxStacks = Math.Max(existing.MaxStacks, maxStacks);
-                existing.Stacks = Math.Min(existing.MaxStacks, existing.Stacks + stacks);
-                existing.StunPerStack = Math.Max(existing.StunPerStack, stunPerStack);
-                existing.TotalDuration = Math.Max(existing.TotalDuration, duration);
-                existing.Remaining = Math.Max(existing.Remaining, duration);
-                existing.Flavors |= addedFlavors;
-                if (hasBeesting) existing.HemorrhageSourceId = caster.Id;
-                if (hasWaspsting) { existing.ReverbSourceId = caster.Id; existing.ReverbAmpPerStack = Math.Max(existing.ReverbAmpPerStack, reverbAmp); }
-            }
-            else
-            {
-                host.modifiers.Add(new TremorModifier
-                {
-                    Parent = host,
-                    Caster = caster,
-                    Remaining = duration,
-                    Stacks = Math.Min(maxStacks, stacks),
-                    MaxStacks = maxStacks,
-                    TotalDuration = duration,
-                    StunPerStack = stunPerStack,
-                    Flavors = addedFlavors,
-                    ReverbAmpPerStack = reverbAmp,
-                    HemorrhageSourceId = hasBeesting ? caster.Id : -1,
-                    ReverbSourceId = hasWaspsting ? caster.Id : -1,
-                });
-            }
-
+            if (!StatusEffects.AddTremor(sim, caster, target, stacks, p, addedFlavors, reverbAmp, allowFriendly, isDirect: true))
+                return;
             if (hasBeesting)
                 ApplyBleed(sim, caster, target, stacks, allowFriendly);
         }
@@ -405,7 +372,7 @@ namespace Fbt.Core
                   | (VespaTalents.HasWaspsting(owner) ? TremorFlavor.Reverb : TremorFlavor.None);
 
         void ITremorBurstListener.OnTremorBurst(Simulation sim, Unit owner, Unit burster, Unit target, int stacks,
-            ref TremorFlavor remainingFlavors, bool allowFriendly, bool forceScorch)
+            ref TremorFlavor remainingFlavors, bool allowFriendly, bool forceScorch, TremorBurstPart part)
         {
             if (stacks <= 0 || owner == null || owner.ArePassivesDisabled || !target.IsAlive) return;
             if ((remainingFlavors & TremorFlavor.Hemorrhage) != 0 && VespaTalents.HasBeesting(owner))

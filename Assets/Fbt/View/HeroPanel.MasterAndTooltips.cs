@@ -467,6 +467,16 @@ namespace Fbt.View
         string FormatItemKey(int slot) =>
             FormatKeyFromBind(GameSettings.Current.GetItemBind(ResolveItemKeySlot(slot)));
 
+        // The keycap of the own hero's ability; null while the panel shows somebody else.
+        string KeyOfOwnSlot(Ability ability)
+        {
+            if (unit != ownHero) return null;
+            for (int i = 0; i < slots.Count; i++)
+                if (slots[i].AbilityIndex < ownHero.Abilities.Count && ownHero.Abilities[slots[i].AbilityIndex] == ability) return slots[i].Key;
+            if (comboSlot != null && comboSlot.AbilityIndex < ownHero.Abilities.Count && ownHero.Abilities[comboSlot.AbilityIndex] == ability) return comboSlot.Key;
+            return null;
+        }
+
         string FormatSlotKey(int slot) =>
             FormatKeyFromBind(GameSettings.Current.GetSlotBind(ResolveSkillKeySlot(slot)));
 

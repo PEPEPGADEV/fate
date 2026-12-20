@@ -40,6 +40,10 @@ namespace Fbt.View
             bool hasSecondary = hasPrimary && world.TryGetSecondaryResourceBar(unit, out secRes) && secRes.Max > 0f
                 && !(hideEnemySeals && secRes.Style == ResourceBarStyle.Seals);
 
+            bool eye = hasPrimary && res.Style == ResourceBarStyle.Eye;
+            SetDisplay(eyeBar, eye ? DisplayStyle.Flex : DisplayStyle.None);
+            if (resourceLabel != null) SetDisplay(resourceLabel, eye ? DisplayStyle.None : DisplayStyle.Flex);
+            if (eye) eyeBar.Show(res, onlyEye: hideEnemySeals);
             ApplyResourceTrack(resourceTrack, resourceBar, resourceLabel, hasPrimary, res,
                 ref shownResStyle, ref shownResTenths, ref shownResMaxTenths, ref shownResAuxTenths, ref shownResCompact, compact: hasSecondary);
             ApplyResourceTrack(secondaryResourceTrack, secondaryResourceBar, secondaryResourceLabel, hasSecondary, secRes,

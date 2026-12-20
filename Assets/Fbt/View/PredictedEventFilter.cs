@@ -32,13 +32,13 @@ namespace Fbt.View
             SimEventKind.Parry or SimEventKind.Blink
             or SimEventKind.DefenseBlocked or SimEventKind.DefenseParried or SimEventKind.DefensePierced or SimEventKind.AttackClash
             or SimEventKind.ItemUse or SimEventKind.RelicAcquired or SimEventKind.ItemEffect or SimEventKind.ItemBroken
-            or SimEventKind.DashHit or SimEventKind.AbilityCue or SimEventKind.PropShocked or SimEventKind.DuelCue => true,
+            or SimEventKind.DashHit or SimEventKind.AbilityCue or SimEventKind.PropShocked or SimEventKind.DuelCue or SimEventKind.CastCancel => true,
             _ => false,
         };
 
         static int KeyOf(in SimEvent ev) => ev.Kind switch
         {
-            SimEventKind.ItemUse or SimEventKind.RelicAcquired or SimEventKind.ItemBroken => ev.AbilityIndex,
+            SimEventKind.ItemUse or SimEventKind.RelicAcquired or SimEventKind.ItemBroken or SimEventKind.CastCancel => ev.AbilityIndex,
             SimEventKind.ItemEffect or SimEventKind.DashHit or SimEventKind.AbilityCue or SimEventKind.PropShocked or SimEventKind.DuelCue => (ev.AbilityIndex << 16) ^ (ev.SecondaryId & 0xFFFF),
             _ => -1,
         };

@@ -546,6 +546,21 @@ namespace Fbt.View
                 AbilityVisual.StunEffect,
             },
         };
+        static readonly HeroVisual Valencina = new HeroVisual
+        {
+            Name = "ВАЛЕНСИНА",
+            ShortName = "ВАЛЕНСИНА",
+            RoleSubtitle = "Nursefather Большого Пальца · Предвидение, разгон и золотые удары в ритм",
+            AccentColor = HudTheme.Gold,
+            Portrait = "Hud/valencina_portrait",
+            TopBanner = "Hud/valencina_top",
+
+            Effects = new[]
+            {
+                AbilityVisual.ParryEffect,
+                AbilityVisual.StunEffect,
+            },
+        };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };
 
         public static HeroVisual For(string loadout) => loadout switch
@@ -564,6 +579,7 @@ namespace Fbt.View
             Loadouts.Rohan => Rohan,
             Loadouts.RohanStand => RohanStand,
             Loadouts.TohnoShiki => TohnoShiki,
+            Loadouts.Valencina => Valencina,
             Loadouts.Kiritsugu => Kiritsugu,
             Loadouts.Rin => Rin,
             Loadouts.Ilyasviel => Ilyasviel,

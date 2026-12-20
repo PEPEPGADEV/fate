@@ -98,6 +98,8 @@ namespace Fbt.Core
             Simulation.BoostCombatLevel(caster, Hit3CombatLevel);
 
         public override int EffectiveCombatLevel(Unit caster) => Hits12Level(caster);
+        int slashLevel;
+        internal override int HitLevel(Unit caster) => slashLevel > 0 ? slashLevel : EffectiveCombatLevel(caster);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => Hit1Step + Hit2Step + Hit3Step + SlashRadius;
         public override bool AimOnHudClick => true;
@@ -177,7 +179,7 @@ namespace Fbt.Core
             var dir = Simulation.SafeForwardOr(SlashDirection, caster.Facing);
             SlashDirection = dir;
             Simulation.Face(caster, dir, instant: true);
-            int attackLevel = Simulation.BoostCombatLevel(caster, baseLevel, out int clampDelta);
+            int attackLevel = slashLevel = Simulation.BoostCombatLevel(caster, baseLevel, out int clampDelta);
             LeiHengSlashDashBase.StepForwardMelee(sim, caster, dir, stepDist, attackLevel: attackLevel, attackLevelClampDelta: clampDelta);
 
             var d = LeiHengD.Of(caster);
@@ -227,6 +229,7 @@ namespace Fbt.Core
                 if (isFinisher && enemy.IsAlive)
                     d?.TriggerTremorBurst(sim, caster, enemy, isScorch: false);
             }
+            slashLevel = 0;
         }
 
         void CancelSequence()

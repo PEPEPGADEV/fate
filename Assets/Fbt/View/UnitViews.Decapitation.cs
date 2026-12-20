@@ -42,7 +42,7 @@ namespace Fbt.View
             string exactName = loadout switch
             {
                 Loadouts.Vespa => "head",
-                Loadouts.LeiHeng => "Head",
+                Loadouts.LeiHeng or Loadouts.Valencina => "Head",
                 Loadouts.Billy => "Head",
                 Loadouts.MetalBat => "Bone neck upper",
                 Loadouts.Zenitsu => "YDFBip001 Head25",

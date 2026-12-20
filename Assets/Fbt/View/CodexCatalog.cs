@@ -569,6 +569,34 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag("Талант: Winged Tiger", CodexTagKind.Upgrade));
                     node.Tags.Add(new CodexTag($"Тратит 1 патрон · до {lht.MaxUsesBeforeReload}× до перезарядки · КД {lht.EffectiveCooldown(unit):0.#} с · отмена рывка Q/W", CodexTagKind.Synergy));
                     break;
+                case ValencinaD vd:
+                    node.Tags.Add(new CodexTag($"Глаз {vd.EyeMax} · барабан {vd.DrumMax} · разгон до {vd.FutureMax}", CodexTagKind.Passive));
+                    node.Tags.Add(new CodexTag("D → D → D в ритм · третий удар: двойной Tremor Burst", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"Мимо ритма: разгон −{vd.MissFuturePct:0}%, −{vd.MissEye} глаза, конец серии", CodexTagKind.Passive));
+                    break;
+                case ValencinaQ vq:
+                    node.Tags.Add(new CodexTag("В золотой зоне: −1 патрон, +1 LVL, Burn, разгон", CodexTagKind.Synergy));
+                    if (vq.Recast != null)
+                        node.Children.Add(CreateNode(vq.Recast, unit, -1, "Q → Q", "РЕКАСТ В РИТМ · проход сквозь врагов", CodexLinkKind.Recast));
+                    break;
+                case ValencinaW vw:
+                    node.Tags.Add(new CodexTag("Удачное E начинает первый проход бесплатно", CodexTagKind.Synergy));
+                    if (vw.Recast != null)
+                        node.Children.Add(CreateNode(vw.Recast, unit, -1, "W → W", "РЕКАСТ В РИТМ · проход обратно, Tremor Burst", CodexLinkKind.Recast));
+                    break;
+                case ValencinaF vf:
+                    node.Tags.Add(new CodexTag($"{vf.StrikeCount} удара на F · два выстрела, затем разрез с Tremor Burst", CodexTagKind.Combo));
+                    break;
+                case ValencinaR vr:
+                    node.Tags.Add(new CodexTag($"{vr.StrikeCount} выпада на R · последний: двойной Tremor Burst", CodexTagKind.Combo));
+                    break;
+                case ValencinaG vg:
+                    node.RequiresRelic = true;
+                    node.IsOncePerRound = true;
+                    node.Tags.Add(new CodexTag("Требует реликвию · 1× за раунд", CodexTagKind.Relic));
+                    node.Tags.Add(new CodexTag("Открывается в конце первого перегрева", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"{vg.StrikeCount} ударов · удар 4 держит цель · сброс за убийство", CodexTagKind.Combo));
+                    break;
                 case LeiHengCombo lhg:
                     node.RequiresRelic = true;
                     node.IsOncePerRound = true;

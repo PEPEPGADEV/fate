@@ -81,6 +81,8 @@ namespace Fbt.Core
             CounterHitsRemaining >= 2 && caster?.Dash is DashState dash
             && dash.AbilityIndex >= 0 && dash.AbilityIndex < caster.Abilities.Count
             && caster.Abilities[dash.AbilityIndex] == this;
+        // Its only hits are the counter slashes, with a LVL of their own.
+        internal override int HitLevel(Unit caster) => EffectiveCounterCombatLevel(caster, out _);
         internal override bool BlocksActions(Unit caster) => CounterHitsRemaining > 0;
         internal override bool BlocksSameTickCounterHit(Simulation sim, Unit owner, Unit attacker) =>
             counterProcTick == sim.Tick && (attacker == null || attacker.Id == counterTargetId);
@@ -483,7 +485,7 @@ namespace Fbt.Core
             CounterHitsRemaining = 1;
             CounterStepRemaining = LeiHengQ.Of(caster)?.CloseHitInterval ?? 0.22f;
             CounterSlashIndex = 1;
-            PerformCounterSlash(sim, caster, slashIndex: 1, stunDuration: LeiHengTalents.CapoCounterStunHit1, isFinal: false);
+            using (sim.Acting(caster, this)) PerformCounterSlash(sim, caster, slashIndex: 1, stunDuration: LeiHengTalents.CapoCounterStunHit1, isFinal: false);
         }
 
         void RefreshCounterDirection(Simulation sim, Unit caster)
@@ -573,35 +575,10 @@ namespace Fbt.Core
 
         void CancelCounter() { CounterHitsRemaining = 0; CounterStepRemaining = 0f; CounterSlashIndex = 0; counterTargetId = -1; reloadStartedFull = false; }
 
-        public void ApplyBurn(Simulation sim, Unit caster, Unit target, int stacks, bool allowFriendly = false, bool isDirect = false)
-        {
-            if (!sim.IsAuthority || stacks <= 0 || caster == null || target == null || target == caster) return;
-            if (sim.IsCounterBlocked(caster, target)) return;
-            bool canHit = allowFriendly
-                ? (!target.IsComboProtected && !target.IsProtected && sim.CanAffect(caster, target, isDirect: isDirect))
-                : sim.CanHitEnemy(caster, target, isDirect: isDirect);
-            if (!canHit) return;
-            if (!sim.TryClaimSharedPairDebuff(target, caster, Simulation.SharedDebuffTagBurn, out var host)) return;
-            bool choke = LeiHengTalents.HasPowderChoke(caster);
-            int maxStacks = EffectiveBurnMaxStacks(caster);
-            var existing = LeiHengBurnModifier.Of(host);
-            if (existing == null)
-                host.modifiers.Add(new LeiHengBurnModifier
-                {
-                    Parent = host, Caster = caster, Stacks = Math.Min(maxStacks, stacks), MaxStacks = maxStacks,
-                    DpsPerStack = BurnDpsPerStack, TotalDuration = BurnDuration, Remaining = BurnDuration, PowderChokeActive = choke,
-                });
-            else
-            {
-                existing.Caster = caster;
-                existing.MaxStacks = Math.Max(existing.MaxStacks, maxStacks);
-                existing.DpsPerStack = Math.Max(existing.DpsPerStack, BurnDpsPerStack);
-                existing.Stacks = Math.Min(existing.MaxStacks, existing.Stacks + stacks);
-                existing.TotalDuration = BurnDuration;
-                existing.Remaining = Math.Max(existing.Remaining, BurnDuration);
-                if (choke) existing.PowderChokeActive = true;
-            }
-        }
+        /// <summary>Lei Heng's Burn: shared <see cref="StatusEffects.ApplyBurn"/> with D's KV numbers; Powder Choke turns on Choke.</summary>
+        public void ApplyBurn(Simulation sim, Unit caster, Unit target, int stacks, bool allowFriendly = false, bool isDirect = false) =>
+            StatusEffects.ApplyBurn(sim, caster, target, stacks, new BurnParams(EffectiveBurnMaxStacks(caster), BurnDpsPerStack, BurnDuration),
+                allowFriendly, isDirect, choke: LeiHengTalents.HasPowderChoke(caster), source: this);
 
         internal void TriggerBladeDeflection(Simulation sim, Unit caster, Vector2 direction, float radius, float angle)
         {
@@ -642,44 +619,22 @@ namespace Fbt.Core
             return sim.ParryProjectile(projectile, owner.Team, normal, owner);
         }
 
+        /// <summary>Lei Heng's Tremor: shared <see cref="StatusEffects.AddTremor"/> with D's KV numbers; Red 1 adds stacks, Yellow 2 adds Scorch.</summary>
         public void AddTremor(Simulation sim, Unit caster, Unit target, int stacks, bool isDirect = false)
         {
-            if (!sim.IsAuthority || stacks <= 0 || !sim.CanHitEnemy(caster, target, isDirect: isDirect)) return;
-            if (sim.IsCounterBlocked(caster, target)) return;
-            if (!sim.TryClaimSharedPairDebuff(target, caster, Simulation.SharedDebuffTagTremor, out var host)) return;
+            if (!sim.IsAuthority || stacks <= 0 || caster == null) return;
             if (LeiHengTalents.HasLeiHengRed(caster))
                 stacks += LeiHengTalents.Red1BonusTremor;
-            bool isScorch = LeiHengTalents.HasTiantuiStarsBlade(caster);
-            var addedFlavor = isScorch ? TremorFlavor.Scorch : TremorFlavor.None;
-
-            var existing = TremorModifier.Of(host);
-            if (existing == null)
-            {
-                host.modifiers.Add(new TremorModifier
-                {
-                    Parent = host, Caster = caster, Stacks = Math.Min(TremorMaxStacks, stacks), MaxStacks = TremorMaxStacks,
-                    TotalDuration = TremorDuration, StunPerStack = TremorStunPerStack, Remaining = TremorDuration,
-                    Flavors = addedFlavor, ScorchSourceId = isScorch ? caster.Id : -1,
-                });
-            }
-            else
-            {
-                existing.Caster = caster;
-                existing.MaxStacks = Math.Max(existing.MaxStacks, TremorMaxStacks);
-                existing.Stacks = Math.Min(existing.MaxStacks, existing.Stacks + stacks);
-                existing.TotalDuration = Math.Max(existing.TotalDuration, TremorDuration);
-                existing.StunPerStack = Math.Max(existing.StunPerStack, TremorStunPerStack);
-                existing.Remaining = Math.Max(existing.Remaining, TremorDuration);
-                existing.Flavors |= addedFlavor;
-                if (isScorch) existing.ScorchSourceId = caster.Id;
-            }
+            var addedFlavor = LeiHengTalents.HasTiantuiStarsBlade(caster) ? TremorFlavor.Scorch : TremorFlavor.None;
+            StatusEffects.AddTremor(sim, caster, target, stacks, new TremorParams(TremorMaxStacks, TremorDuration, TremorStunPerStack),
+                addedFlavor, isDirect: isDirect);
         }
 
         TremorFlavor ITremorBurstListener.ContributeTremorBurstFlavors(Unit owner) =>
             LeiHengTalents.HasTiantuiStarsBlade(owner) ? TremorFlavor.Scorch : TremorFlavor.None;
 
         void ITremorBurstListener.OnTremorBurst(Simulation sim, Unit owner, Unit burster, Unit target, int stacks,
-            ref TremorFlavor remainingFlavors, bool allowFriendly, bool forceScorch)
+            ref TremorFlavor remainingFlavors, bool allowFriendly, bool forceScorch, TremorBurstPart part)
         {
             if ((remainingFlavors & TremorFlavor.Scorch) == 0 || !target.IsAlive) return;
             if (!LeiHengTalents.HasTiantuiStarsBlade(owner) && !(forceScorch && owner == burster)) return;
@@ -687,16 +642,8 @@ namespace Fbt.Core
             if (target == owner) return;
             remainingFlavors &= ~TremorFlavor.Scorch;
 
-            var host = sim.HealthPoolUnit(target);
-            int burnStacks = LeiHengBurnModifier.Of(host)?.Stacks ?? 0;
-            if (burnStacks > 0 && ScorchDamagePerBurn > 0f)
-            {
-                var prevSource = sim.activeDamageSource;
-                sim.activeDamageSource = DamageSourceKind.Proc;
-                try { sim.ApplyMagicalDamage(owner, target, burnStacks * ScorchDamagePerBurn, isDirect: true); }
-                finally { sim.activeDamageSource = prevSource; }
-            }
-            if (target.IsAlive)
+            StatusEffects.DealScorch(sim, owner, target, ScorchDamagePerBurn, part);
+            if (target.IsAlive && part.IsFinal)
                 ApplyBurn(sim, owner, target, LeiHengTalents.ScorchBonusBurnStacks, allowFriendly);
 
             if (owner != burster)
@@ -710,7 +657,7 @@ namespace Fbt.Core
             if (!sim.IsAuthority || !sim.CanHitEnemy(caster, target) || sim.IsCounterBlocked(caster, target)) return;
             var host = sim.HealthPoolUnit(target);
             var tremor = TremorModifier.Of(host);
-            int burnStacks = LeiHengBurnModifier.Of(host)?.Stacks ?? 0;
+            int burnStacks = BurnModifier.Of(host)?.Stacks ?? 0;
             bool hasTremor = tremor != null && tremor.Stacks > 0;
             if (!hasTremor && (!isScorch || burnStacks <= 0)) return;
 

@@ -246,6 +246,15 @@ namespace Fbt.Core
 
     internal interface IAttackClockCaptor { }
 
+    /// <summary>
+    /// Role interface for skills that judge the moment of a press by the frame its player saw (<see cref="Unit.PressLag"/>):
+    /// a press made before its window was on the screen is dropped, as one queued before the window opens is.
+    /// </summary>
+    internal interface IPressTiming
+    {
+        bool IsPressBeforeItsTime(Unit owner, Ability pressed);
+    }
+
     /// <summary>Role interface for passive abilities that grant dynamic stat, magic-resistance, healing, incoming-damage, or stealth effects.</summary>
     public interface IPassiveStatsAbility
     {
@@ -287,7 +296,7 @@ namespace Fbt.Core
     internal interface ITremorBurstListener
     {
         TremorFlavor ContributeTremorBurstFlavors(Unit owner);
-        void OnTremorBurst(Simulation sim, Unit owner, Unit burster, Unit target, int stacks, ref TremorFlavor remainingFlavors, bool allowFriendly, bool forceScorch);
+        void OnTremorBurst(Simulation sim, Unit owner, Unit burster, Unit target, int stacks, ref TremorFlavor remainingFlavors, bool allowFriendly, bool forceScorch, TremorBurstPart part);
     }
 
     internal interface IProjectileReflector

@@ -501,13 +501,13 @@ namespace Fbt.Core.Tests
         {
             var lei = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.LeiHeng);
             var target = sim.Spawn(1, new Vector2(200f, 0f), 4000f, 300f, Loadouts.Vespa);
-            var burn = sim.ApplyModifier<LeiHengBurnModifier>(target, lei, 8f);
+            var burn = sim.ApplyModifier<BurnModifier>(target, lei, 8f);
             Assert.IsNotNull(burn);
             burn.Stacks = 5;
             burn.MaxStacks = 10;
             burn.DpsPerStack = 10f;
             burn.TotalDuration = 8f;
-            burn.TickAccum = LeiHengBurnModifier.TickInterval - 1e-5f;
+            burn.TickAccum = BurnModifier.TickInterval - 1e-5f;
 
             var mirror = new Simulation(isAuthority: false);
             for (int i = 0; i < Ticks(3.0); i++)
@@ -705,7 +705,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(victim.IsAlive, "Dante's Clock must revive victim after burn death.");
             Assert.IsFalse(victim.RoundRevivePending);
             Assert.AreEqual(1200f, victim.Health, 1f, "Dante's Clock must restore saved HP on revive.");
-            Assert.IsNull(LeiHengBurnModifier.Of(victim), "Death clears burn DoT before revive.");
+            Assert.IsNull(BurnModifier.Of(victim), "Death clears burn DoT before revive.");
             Assert.IsTrue(sim.Rounds.Active, "Round must still be active after successful Dante's Clock revive.");
         }
 

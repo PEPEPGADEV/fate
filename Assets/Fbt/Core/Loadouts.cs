@@ -51,6 +51,10 @@ namespace Fbt.Core
         public const string TohnoShiki = "tohno_shiki";
         public const string TohnoShikiHero = "npc_dota_hero_tohno_shiki_template";
 
+        public const string Valencina = "valencina";
+        public const string ValencinaHero = "npc_dota_hero_valencina_template";
+
+
         public const string Kiritsugu = "kiritsugu";
         public const string Rin = "rin";
         public const string Ilyasviel = "ilyasviel";
@@ -65,8 +69,8 @@ namespace Fbt.Core
         public const string Squash = "squash";
         public const string HitogamiRat = "hitogami_rat";
 
-        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan };
-        public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, TohnoShiki };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki };
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableMasters = new[] { Kiritsugu, Rin, Ilyasviel, Len, Shiro };
 
         public static bool IsSandboxOnly(string loadout) => loadout == TohnoShiki;
@@ -94,6 +98,7 @@ namespace Fbt.Core
             Bruno => BrunoHero,
             Rohan => RohanHero,
             TohnoShiki => TohnoShikiHero,
+            Valencina => ValencinaHero,
             _ => null,
         };
 
@@ -267,6 +272,8 @@ namespace Fbt.Core
         // Tohno Shiki (sandbox): Q(0), W(1), E(2), D(3 = stance swap), F(5 = SatsujinkiF / NanayaF), R(4 = 17·Split), G(10 = Mystic Eyes);
         // hidden Nanaya stance skills at 6 (Q), 7 (W), 8 (E), 9 (R), 11 (G), 12 (F), 13 (F-Q), 14 (F-W), 15 (Q2 after W), 16 (E2 after W).
         static readonly int[] TohnoShikiSlots = { 0, 1, 2, 3, 5, 4, -1, 10 };
+        // Q(0), W(4), E(3), D(2), F(6), R(9), T(13), G(14); hidden recasts at 1 (Q2), 5 (W2), 7-8 (F2, F3), 10-12 (R2-R4), 15-18 (G2-G5).
+        static readonly int[] ValencinaSlots = { 0, 4, 3, 2, 6, 9, 13, 14 };
         // Q W E D F [skip R] + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, 3, 4, -1, 5, 6 };
         // Q W E D F R(HeraclesCharge, unlocked by Master Upgrade) T(Provision) G(ManaRestore).
@@ -285,6 +292,7 @@ namespace Fbt.Core
             Vespa => VespaSlots,
             LiShuwen => LiShuwenSlots,
             LeiHeng => LeiHengSlots,
+            Valencina => ValencinaSlots,
             MetalBat => MetalBatSlots,
             Hei => HeiSlots,
             Billy => BillySlots,
@@ -296,6 +304,7 @@ namespace Fbt.Core
             Ilyasviel => IlyasvielSlots,
             Len => LenSlots,
             Shiro => ShiroSlots,
+
             _ => NoSlots,
         };
 
@@ -575,6 +584,22 @@ namespace Fbt.Core
                     td.NanayaSkills = new Ability[] { nq, nw, ne, nr, ng, nf };
                     return;
                 }
+                case Valencina:
+                    var vaq = unit.AddAbility(ValencinaQ.FromData());
+                    vaq.Recast = unit.AddAbility(ValencinaQRecast.FromData());
+                    vaq.Recast.Primary = vaq;
+                    vaq.Recast.CastFrom = vaq;
+                    unit.AddAbility(ValencinaD.FromData());
+                    unit.AddAbility(ValencinaE.FromData());
+                    var vaw = unit.AddAbility(ValencinaW.FromData());
+                    vaw.Recast = unit.AddAbility(ValencinaWRecast.FromData());
+                    vaw.Recast.Primary = vaw;
+                    vaw.Recast.CastFrom = vaw;
+                    ValencinaF.AddTo(unit);
+                    ValencinaR.AddTo(unit);
+                    unit.AddAbility(ValencinaT.FromData());
+                    ValencinaG.AddTo(unit);
+                    return;
                 case Kiritsugu:
                 case Rin:
                 case Ilyasviel:

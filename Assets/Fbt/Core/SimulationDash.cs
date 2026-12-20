@@ -13,9 +13,6 @@ namespace Fbt.Core
         const float MaxTrackDashDistanceSq = 2400f * 2400f;
 
         readonly List<(Unit unit, Vector2 at)> hitCandidates = new List<(Unit, Vector2)>();
-        readonly List<MovingAttack> clashAttacks = new List<MovingAttack>();
-        readonly List<(float t, int lowId, int highId, int a, int b)> clashes = new List<(float, int, int, int, int)>();
-        readonly HashSet<int> deflectedDashUnitIds = new HashSet<int>();
 
         static float HitProgress(Vector2 point, Vector2 from, Vector2 delta, float lengthSq) =>
             lengthSq <= 1e-6f ? 0f : Math.Clamp(Vector2.Dot(point - from, delta) / lengthSq, 0f, 1f);
@@ -39,28 +36,6 @@ namespace Fbt.Core
                     j--;
                 }
                 candidates[j + 1] = key;
-            }
-        }
-
-        readonly struct MovingAttack
-        {
-            public readonly bool IsProjectile;
-            public readonly int Index;
-            public readonly Projectile Projectile;
-            public readonly int AttackId;
-            public readonly int Team;
-            public readonly int Level;
-            public readonly float CollisionRadius;
-
-            public MovingAttack(bool isProjectile, int index, Projectile projectile, int attackId, int team, int level, float collisionRadius)
-            {
-                IsProjectile = isProjectile;
-                Index = index;
-                Projectile = projectile;
-                AttackId = attackId;
-                Team = team;
-                Level = level;
-                CollisionRadius = collisionRadius;
             }
         }
 
@@ -97,7 +72,8 @@ namespace Fbt.Core
             if (p.Level == 0 && !p.ClashesAtZeroLevel && source != null && source.HasCombatLevel && unit.CombatLevelBonus < 0)
                 p.ClashesAtZeroLevel = true;
             unit.MoveTarget = null;
-            unit.Dash = new DashState(destination, speed, unit.abilities.IndexOf(source), p) { From = unit.Position };
+            int sourceIndex = unit.abilities.IndexOf(source);
+            unit.Dash = new DashState(destination, speed, sourceIndex, p) { From = unit.Position, Cast = CurrentCast(unit, sourceIndex) };
             if (Nav != null && Nav.IsLoaded)
             {
                 Nav.ResolveZoneAndComponent(unit.Position, out byte startZone, out ushort startComp);
@@ -448,277 +424,6 @@ namespace Fbt.Core
             if (end < 1f) dash.Segments.Add(new DashSegment(unit.Position, unit.Position, end, 1f, -1));
         }
 
-        // Lua CombatColliderManager:Resolve across all active dashes and attacking projectiles:
-        // earliest contact first; Book W deflects equal/lower LVL dashes and projectiles without losing to higher LVL;
-        // otherwise equal LVL cancels both and higher LVL cancels only the lower.
-        // shortcut: clashes are not lag-compensated (both attacks move now); revisit if duels feel unfair at high ping.
-        void ResolveAttackClashes()
-        {
-            clashAttacks.Clear();
-            for (int i = 0; i < units.Count; i++)
-            {
-                var u = units[i];
-                var d = u.Dash;
-                if (d != null && (d.Params.Level > 0 || d.Params.ClashesAtZeroLevel) && d.PendingEnd == null
-                    && u.IsAlive && !IsEffectivelyStunned(u) && !u.IsHiddenFromMap
-                    && (!u.IsComboProtected || AllowsComboDash(u, d)))
-                    clashAttacks.Add(new MovingAttack(false, i, null, d.Clock.Id, u.Team, d.Params.Level, d.Params.CollisionRadius));
-            }
-            for (int i = 0; i < projectiles.Count; i++)
-            {
-                var p = projectiles[i];
-                if (p.Params.CollideWithAttacks && p.Params.Level >= 0 && p.PendingEnd == null)
-                    clashAttacks.Add(new MovingAttack(true, i, p, p.Clock.Id, p.Team, p.Params.Level, p.EffectiveCollisionRadius));
-            }
-
-            clashes.Clear();
-            for (int i = 0; i < clashAttacks.Count; i++)
-            for (int j = i + 1; j < clashAttacks.Count; j++)
-            {
-                var a = clashAttacks[i];
-                var b = clashAttacks[j];
-                if (a.Team == b.Team) continue;
-                if (IsDashProtectedFrom(a, b) || IsDashProtectedFrom(b, a)) continue;
-                if (AttackContactTime(a, b) is float t)
-                {
-                    int low = Math.Min(a.AttackId, b.AttackId);
-                    int high = Math.Max(a.AttackId, b.AttackId);
-                    clashes.Add((t, low, high, i, j));
-                }
-            }
-            if (clashes.Count > 1)
-                clashes.Sort((x, y) => x.t != y.t ? x.t.CompareTo(y.t) : x.lowId != y.lowId ? x.lowId.CompareTo(y.lowId) : x.highId.CompareTo(y.highId));
-
-            foreach (var (t, _, _, ai, bi) in clashes)
-            {
-                var a = clashAttacks[ai];
-                var b = clashAttacks[bi];
-                if (!IsAttackActive(a, out int teamA, out int la) || !IsAttackActive(b, out int teamB, out int lb)) continue;
-                if (teamA == teamB) continue;
-                if (IsDashProtectedFrom(a, b) || IsDashProtectedFrom(b, a)) continue;
-                var ua = a.IsProjectile ? EffectiveProjectileAttacker(a.Projectile, GetUnit(a.Projectile.SourceId)) : units[a.Index];
-                var ub = b.IsProjectile ? EffectiveProjectileAttacker(b.Projectile, GetUnit(b.Projectile.SourceId)) : units[b.Index];
-                if (IsHarmPrevented(ua, ub) || IsHarmPrevented(ub, ua)) continue;
-                la = BoostLevelAgainst(ua, ub, la, a.IsProjectile ? 0 : units[a.Index].Dash.Params.LevelClampDelta, a.IsProjectile ? (a.Projectile.Params.CollideWithAttacks ? 0 : 1) : (units[a.Index].Dash.Params.ClashesAtZeroLevel ? 0 : 1), isItem: a.IsProjectile && a.Projectile.SourceItem != ItemId.None);
-                lb = BoostLevelAgainst(ub, ua, lb, b.IsProjectile ? 0 : units[b.Index].Dash.Params.LevelClampDelta, b.IsProjectile ? (b.Projectile.Params.CollideWithAttacks ? 0 : 1) : (units[b.Index].Dash.Params.ClashesAtZeroLevel ? 0 : 1), isItem: b.IsProjectile && b.Projectile.SourceItem != ItemId.None);
-
-                // Full-charge dashes only clash with attacks of their own LVL or higher (unless the lower projectile opts in, e.g. Stage 7 Shirou swords).
-                if ((!a.IsProjectile && la > lb && IgnoresLowerClash(units[a.Index]) && !(b.IsProjectile && ProjectileEngagesIgnoringHigherClash(b.Projectile)))
-                    || (!b.IsProjectile && lb > la && IgnoresLowerClash(units[b.Index]) && !(a.IsProjectile && ProjectileEngagesIgnoringHigherClash(a.Projectile)))) continue;
-
-                // Deflecting dashes parry dashes and projectiles without losing a clash to a stronger attack.
-                if (!a.IsProjectile && !b.IsProjectile)
-                {
-                    if (la == lb && DeflectsClashes(ua) && DeflectsClashes(ub))
-                    {
-                        CancelAtContact(ua, t, DashEnd.Parried); CancelAtContact(ub, t, DashEnd.Parried);
-                        EmitEvent(ua.Id, SimEventKind.DefenseParried); EmitEvent(ub.Id, SimEventKind.DefenseParried);
-                        continue;
-                    }
-                    if (la >= lb ? (DashDeflectClash(ua, ub, t, la, lb) || DashDeflectClash(ub, ua, t, lb, la)) : (DashDeflectClash(ub, ua, t, lb, la) || DashDeflectClash(ua, ub, t, la, lb))) continue;
-                }
-                else if (!a.IsProjectile && b.IsProjectile && DashDeflectProjectile(units[a.Index], b.Projectile, t, la, lb)) continue;
-                else if (a.IsProjectile && !b.IsProjectile && DashDeflectProjectile(units[b.Index], a.Projectile, t, lb, la)) continue;
-
-                bool silentA = la < lb && a.IsProjectile && NotifyProjectileLostClash(a.Projectile, b.IsProjectile ? b.Projectile : null, b.IsProjectile ? null : units[b.Index], t);
-                bool silentB = lb < la && b.IsProjectile && NotifyProjectileLostClash(b.Projectile, a.IsProjectile ? a.Projectile : null, a.IsProjectile ? null : units[a.Index], t);
-                if (la <= lb) CancelAttackAtContact(a, t, la == lb, silentA);
-                if (lb <= la) CancelAttackAtContact(b, t, la == lb, silentB);
-            }
-        }
-
-        static bool AllowsComboDash(Unit u, DashState d) =>
-            d.AbilityIndex >= 0 && u.abilities[d.AbilityIndex].AllowsDashWhileComboAnchored;
-
-        bool IsDashProtectedFrom(MovingAttack dashSide, MovingAttack other) =>
-            !dashSide.IsProjectile && units[dashSide.Index].IsProtected
-            && !(other.IsProjectile && other.Projectile.Params.BypassInvulnerability && units[dashSide.Index].Kind == UnitKind.Hero);
-
-        static bool IgnoresLowerClash(Unit u) =>
-            u.Dash is DashState d && d.AbilityIndex >= 0 && u.abilities[d.AbilityIndex].IgnoresLowerLevelClash(u, d);
-
-        static bool DeflectsClashes(Unit u) =>
-            u.Dash is DashState d && d.AbilityIndex >= 0 && u.abilities[d.AbilityIndex].DeflectsClashingAttacks(u, d);
-
-        bool IsAttackActive(MovingAttack m, out int team, out int level)
-        {
-            if (m.IsProjectile)
-            {
-                var p = m.Projectile;
-                team = p.Team;
-                level = p.Params.Level;
-                return p.PendingEnd == null && projectiles.Contains(p);
-            }
-            var u = units[m.Index];
-            team = u.Team;
-            level = u.Dash?.Params.Level ?? 0;
-            return u.IsAlive && !IsEffectivelyStunned(u) && u.Dash != null && u.Dash.PendingEnd == null
-                && !deflectedDashUnitIds.Contains(u.Id);
-        }
-
-        float? AttackContactTime(MovingAttack a, MovingAttack b)
-        {
-            if (!a.IsProjectile && !b.IsProjectile)
-                return DashContactTime(units[a.Index], units[b.Index], Math.Max(a.CollisionRadius, b.CollisionRadius) + HullRadius + 1f);
-            if (a.IsProjectile && b.IsProjectile)
-            {
-                var pa = a.Projectile;
-                var pb = b.Projectile;
-                return ContactTime(pa.From, pa.Position, pb.From, pb.Position, a.CollisionRadius + b.CollisionRadius);
-            }
-            var dashUnit = a.IsProjectile ? units[b.Index] : units[a.Index];
-            var proj = a.IsProjectile ? a.Projectile : b.Projectile;
-            // Lua combat_collision.lua: a projectile meets the dashing body, not the dash's wider hit reach.
-            return DashProjectileContactTime(dashUnit, proj, proj.EffectiveCollisionRadius + HullRadius + 1f);
-        }
-
-        static float? DashProjectileContactTime(Unit dashUnit, Projectile proj, float radius)
-        {
-            var segments = dashUnit.Dash.Segments;
-            if (segments == null || segments.Count == 0)
-                return ContactTime(dashUnit.Dash.From, dashUnit.Position, proj.From, proj.Position, radius);
-            var pDelta = proj.Position - proj.From;
-            for (int i = 0; i < segments.Count; i++)
-            {
-                var seg = segments[i];
-                var pStart = proj.From + pDelta * seg.Start;
-                var pEnd = proj.From + pDelta * seg.End;
-                if (ContactTime(seg.From, seg.To, pStart, pEnd, radius) is float t)
-                    return seg.Start + (seg.End - seg.Start) * t;
-            }
-            return null;
-        }
-
-        void CancelAttackAtContact(MovingAttack m, float t, bool equalLevel, bool silent = false)
-        {
-            var kind = equalLevel ? SimEventKind.AttackClash : SimEventKind.DefensePierced;
-            if (m.IsProjectile)
-            {
-                var p = m.Projectile;
-                p.PendingEnd = ProjectileEnd.Collide;
-                p.Position = p.From + (p.Position - p.From) * t;
-                if (!silent) EmitEvent(p.SourceId, kind, position: p.Position);
-            }
-            else { CancelAtContact(units[m.Index], t); if (!silent) EmitEvent(units[m.Index].Id, kind); }
-        }
-
-        bool DashDeflectProjectile(Unit defender, Projectile proj, float t, int defLevel, int projLevel)
-        {
-            if (!DeflectsClashes(defender)) return false;
-            var own = defender.Dash;
-            if (projLevel > defLevel) return true;
-            var projAt = proj.From + (proj.Position - proj.From) * t;
-            var defAt = DashPositionAt(defender, t, out _);
-            var normal = DeflectNormal(proj.Direction, projAt - defAt, (Tick + defender.Id) % 2 == 0);
-            Unit redirectTarget = null;
-            if (own.AbilityIndex >= 0 && own.AbilityIndex < defender.abilities.Count
-                && defender.abilities[own.AbilityIndex] is IParryRedirectAbility redirector)
-                redirector.TryChooseParryRedirectTarget(this, defender, EffectiveProjectileAttacker(proj, GetUnit(proj.SourceId)), projAt, out redirectTarget);
-            proj.Position = projAt;
-            if (ParryProjectile(proj, defender.Team, normal, defender, redirectTarget))
-            {
-                EmitEvent(defender.Id, SimEventKind.DefenseParried);
-                if (own.AbilityIndex >= 0)
-                {
-                    using (BeginAbilityDamageScope(defender, own.AbilityIndex))
-                        defender.abilities[own.AbilityIndex].OnDefenseParried(this, defender, proj.Direction);
-                }
-                if (projLevel == defLevel && own.PendingEnd == null) own.PendingEnd = DashEnd.Parried;
-                return true;
-            }
-            return projLevel < defLevel;
-        }
-
-        // Deflect protection stays until FinishDashes, including an equal-LVL parry.
-        bool DashDeflectClash(Unit defender, Unit attacker, float t, int defLevel, int atkLevel)
-        {
-            if (!DeflectsClashes(defender)) return false;
-            var own = defender.Dash;
-            var other = attacker.Dash;
-            if (atkLevel > defLevel) return !DeflectsClashes(attacker);
-            if (other.Parried) return true;
-            var attackerAt = DashPositionAt(attacker, t, out int segIndex);
-            var defenderAt = DashPositionAt(defender, t, out _);
-            if (segIndex >= 0 && other.Waypoints != null && segIndex < other.Waypoints.Length)
-            {
-                other.WaypointIndex = segIndex;
-                other.Destination = other.Waypoints[segIndex];
-                if (other.Arrived && (segIndex + 1 < other.Waypoints.Length || Vector2.DistanceSquared(attackerAt, other.Destination) > 1f))
-                    other.Arrived = false;
-            }
-            else if (other.Arrived && Vector2.DistanceSquared(attackerAt, other.Destination) > 1f)
-            {
-                other.Arrived = false;
-            }
-            var heading = other.Destination - attackerAt;
-            if (heading.LengthSquared() < 1e-6f && other.Waypoints != null && other.WaypointIndex + 1 < other.Waypoints.Length)
-            {
-                other.Destination = other.Waypoints[++other.WaypointIndex];
-                heading = other.Destination - attackerAt;
-            }
-            var normal = DeflectNormal(heading, attackerAt - defenderAt, (Tick + defender.Id) % 2 == 0);
-            Unit redirectTarget = null;
-            if (own.AbilityIndex >= 0 && own.AbilityIndex < defender.abilities.Count
-                && defender.abilities[own.AbilityIndex] is IParryRedirectAbility redirector)
-                redirector.TryChooseParryRedirectTarget(this, defender, attacker, attackerAt, out redirectTarget);
-            attacker.Position = attackerAt;
-            other.From = attackerAt;
-            other.Segments?.Clear();
-            if (ParryDash(attacker, other, normal, defender, redirectTarget))
-            {
-                deflectedDashUnitIds.Add(attacker.Id);
-                EmitEvent(defender.Id, SimEventKind.DefenseParried);
-                if (own.AbilityIndex >= 0)
-                {
-                    using (BeginAbilityDamageScope(defender, own.AbilityIndex))
-                        defender.abilities[own.AbilityIndex].OnDefenseParried(this, defender, heading);
-                }
-            }
-            else
-                CancelAtContact(attacker, t);
-            if (atkLevel == defLevel && own.PendingEnd == null) own.PendingEnd = DashEnd.Parried;
-            return true;
-        }
-
-        internal static Vector2 DashPositionAt(Unit unit, float t, out int segmentIndex)
-        {
-            var d = unit.Dash;
-            segmentIndex = -1;
-            if (d.Segments != null)
-                foreach (var segment in d.Segments)
-                    if (t <= segment.End) { segmentIndex = segment.Index; return segment.At(t); }
-            return d.From + (unit.Position - d.From) * t;
-        }
-
-        static void CancelAtContact(Unit unit, float t, DashEnd reason = DashEnd.Collide)
-        {
-            unit.Dash.PendingEnd = reason;
-            unit.Position = DashPositionAt(unit, t, out _);
-        }
-
-        static float? DashContactTime(Unit a, Unit b, float radius)
-        {
-            var first = a.Dash.Segments;
-            var second = b.Dash.Segments;
-            int firstCount = first != null && first.Count > 0 ? first.Count : 1;
-            int secondCount = second != null && second.Count > 0 ? second.Count : 1;
-            if ((first == null || first.Count == 0) && (second == null || second.Count == 0))
-                return ContactTime(a.Dash.From, a.Position, b.Dash.From, b.Position, radius);
-
-            int i = 0, j = 0;
-            while (i < firstCount && j < secondCount)
-            {
-                var x = first != null && first.Count > 0 ? first[i] : new DashSegment(a.Dash.From, a.Position, 0f, 1f, 0);
-                var y = second != null && second.Count > 0 ? second[j] : new DashSegment(b.Dash.From, b.Position, 0f, 1f, 0);
-                float start = Math.Max(x.Start, y.Start), end = Math.Min(x.End, y.End);
-                if (ContactTime(x.At(start), x.At(end), y.At(start), y.At(end), radius) is float t)
-                    return start + (end - start) * t;
-                if (x.End <= y.End) i++;
-                if (y.End <= x.End) j++;
-            }
-            return null;
-        }
-
         // Lua ContactTime: first t in [0, 1] of this tick's moves at which the two are within radius.
         internal static float? ContactTime(Vector2 aFrom, Vector2 aTo, Vector2 bFrom, Vector2 bTo, float radius)
         {
@@ -772,12 +477,7 @@ namespace Fbt.Core
                 }
                 if (d.AbilityIndex >= 0 && d.AbilityIndex < u.abilities.Count)
                 {
-                    int prevCode = activeDamageAbilityCode;
-                    bool prevMaster = activeDamageFromMaster;
-                    activeDamageAbilityCode = d.AbilityIndex;
-                    activeDamageFromMaster = u.Kind == UnitKind.Master;
-                    try { u.abilities[d.AbilityIndex].OnDashStep(this, u, d, d.From, u.Position); }
-                    finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
+                    using (Acting(u, d.AbilityIndex)) u.abilities[d.AbilityIndex].OnDashStep(this, u, d, d.From, u.Position);
                 }
                 if (u.Dash != d) continue;
                 if (!u.IsAlive) { EndDash(u, DashEnd.Interrupted); continue; }
@@ -803,6 +503,7 @@ namespace Fbt.Core
             float baseWidth = Math.Max(p.HitRadius, p.ForwardRadius);
             hitCandidates.Clear();
             if (Rounds.Duel.IsPreFight) return false;
+            var filter = dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.abilities.Count ? unit.abilities[dash.AbilityIndex] as IDashTargetFilter : null;
             for (int i = 0; i < units.Count; i++)
             {
                 var other = units[i];
@@ -810,6 +511,7 @@ namespace Fbt.Core
                 if (!dash.Parried && other.Team == unit.Team && (dash.AbilityIndex < 0 || !SkillOpponent(unit, other))) continue;
                 if (!dash.Parried && IsHarmPrevented(unit, other)) continue;
                 if (IsBenchedInDuel(other)) continue;
+                if (filter != null && !filter.DashCanHit(this, unit, dash, other)) continue;
                 // Targets where the dasher's player saw them (lag compensation).
                 var seen = SeenPosition(unit, other);
                 if (DistanceToSegment(seen, from, to) > baseWidth + other.HullRadius) continue;
@@ -833,22 +535,31 @@ namespace Fbt.Core
                 if ((p.Level > 0 || p.ClashesAtZeroLevel)
                     && target.Dash is DashState td && (td.Params.Level > 0 || td.Params.ClashesAtZeroLevel)
                     && td.PendingEnd == null && target.IsAlive && !IsEffectivelyStunned(target) && !target.IsHiddenFromMap
-                    && !deflectedDashUnitIds.Contains(target.Id))
+                    && !deflectedDashUnitIds.Contains(target.Id)
+                    && !dash.clashedAttackIds.Contains(td.Clock.Id) && !td.clashedAttackIds.Contains(dash.Clock.Id))
                 {
                     int atkLvl = BoostLevelAgainst(unit, target, p.Level, p.LevelClampDelta, minLevel: p.ClashesAtZeroLevel ? 0 : 1);
                     int defLvl = BoostLevelAgainst(target, unit, td.Params.Level, td.Params.LevelClampDelta, minLevel: td.Params.ClashesAtZeroLevel ? 0 : 1);
-                    if (defLvl >= atkLvl && !(defLvl > atkLvl && IgnoresLowerClash(target)))
+                    if (defLvl >= atkLvl && !(defLvl > atkLvl && IgnoresLowerClash(target))
+                        && !EvadesClash(unit, atkLvl, target, td.AbilityIndex, td.Cast, td.Clock.Id, defLvl)
+                        && !EvadesClash(target, defLvl, unit, dash.AbilityIndex, dash.Cast, dash.Clock.Id, atkLvl))
                     {
                         bool equal = defLvl == atkLvl;
-                        PlaceAtContact(unit, p, from, to, at);
-                        EndDash(unit, DashEnd.Collide);
+                        bool survives = KeepsUnbreakableDash(unit, lost: !equal, td.Clock.Id);
+                        QueueClashOutcome(unit, dash, equal ? ClashOutcome.Tied : ClashOutcome.Lost, target, td, viaDefense: false);
+                        if (!survives)
+                        {
+                            PlaceAtContact(unit, p, from, to, at);
+                            EndDash(unit, DashEnd.Collide);
+                        }
                         EmitEvent(unit.Id, equal ? SimEventKind.AttackClash : SimEventKind.DefensePierced);
                         if (equal && target.Dash == td)
                         {
-                            EndDash(target, DashEnd.Collide);
+                            if (!KeepsUnbreakableDash(target, lost: false, dash.Clock.Id)) EndDash(target, DashEnd.Collide);
                             EmitEvent(target.Id, SimEventKind.AttackClash);
                         }
-                        return true;
+                        FlushClashOutcomes();
+                        if (!survives || unit.Dash != dash) return true;
                     }
                 }
                 var srcAb = dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.abilities.Count ? unit.abilities[dash.AbilityIndex] : null;
@@ -863,6 +574,12 @@ namespace Fbt.Core
                 var result = ResolveDefenseInternal(target, p.Level, travel, contact, canParry: true, isProjectile: false, out var normal, out var resolvedDefense, at, unit, p.LevelClampDelta, zeroLevelBlocked: p.ClashesAtZeroLevel, isUnitTargeted: dashTargeted);
                 if (result == DefenseResult.Parried || result == DefenseResult.Blocked)
                     NotifyDefenseBlockedDamage(target, resolvedDefense, srcAb?.EstimateDashHitDamage(this, unit, dash, target) ?? 0f, result == DefenseResult.Parried, srcAb, unit);
+                // An unbreakable dash goes on past a defense that beat it, without hitting that defender; an equal LVL costs it nothing.
+                bool unbroken = (result == DefenseResult.Parried || result == DefenseResult.Blocked) && KeepsUnbreakableDash(unit,
+                    lost: resolvedDefense != null && BoostLevelAgainst(target, unit, resolvedDefense.Level, minLevel: 0, isItem: resolvedDefense.SourceAbility < 0)
+                        > BoostLevelAgainst(unit, target, p.Level, p.LevelClampDelta, minLevel: p.ClashesAtZeroLevel ? 0 : 1), -1);
+                ReportDefenseClash(target, resolvedDefense, result, unit, dash.AbilityIndex, dash.Cast);
+                if (unbroken) continue;
                 if (result == DefenseResult.Parried)
                 {
                     PlaceAtContact(unit, p, from, to, at, target.HullRadius);
@@ -886,13 +603,16 @@ namespace Fbt.Core
                     EndDash(unit, DashEnd.Blocked);
                     return true;
                 }
+                bool stops = p.StopOnHit && !(dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.abilities.Count
+                    && unit.abilities[dash.AbilityIndex] is IDashStopFilter stopFilter && !stopFilter.DashStopsAt(unit, dash, target));
                 // Before the hit: this step may have carried the dasher past the target.
-                if (p.StopOnHit) PlaceAtContact(unit, p, from, to, at, target.HullRadius);
+                if (stops) PlaceAtContact(unit, p, from, to, at, target.HullRadius);
                 if (srcAb != null)
                 {
                     var prevTravel = activeDamageTravelDir;
                     int prevCode = activeDamageAbilityCode;
                     bool prevMaster = activeDamageFromMaster;
+                    var prevHit = PushActiveHit(HitVia.Dash, unit.Id, dash.AbilityIndex, p.Level, dash.Cast);
                     activeDamageTravelDir = travel;
                     activeDamageAbilityCode = dash.AbilityIndex;
                     activeDamageFromMaster = unit.Kind == UnitKind.Master;
@@ -902,10 +622,11 @@ namespace Fbt.Core
                         activeDamageTravelDir = prevTravel;
                         activeDamageAbilityCode = prevCode;
                         activeDamageFromMaster = prevMaster;
+                        activeHit = prevHit;
                     }
                 }
                 if (unit.Dash != dash) return true;
-                if (p.StopOnHit) { EndDash(unit, DashEnd.Hit); return true; }
+                if (stops) { EndDash(unit, DashEnd.Hit); return true; }
                 if (!unit.IsAlive || IsEffectivelyStunned(unit)) return true;
             }
             return false;
@@ -1029,14 +750,7 @@ namespace Fbt.Core
             }
             RecordDashEnd(unit, dash.AbilityIndex, reason);
             if (dash.AbilityIndex >= 0)
-            {
-                int prevCode = activeDamageAbilityCode;
-                bool prevMaster = activeDamageFromMaster;
-                activeDamageAbilityCode = dash.AbilityIndex;
-                activeDamageFromMaster = unit.Kind == UnitKind.Master;
-                try { unit.abilities[dash.AbilityIndex].OnDashFinish(this, unit, dash, reason); }
-                finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
-            }
+                using (Acting(unit, dash.AbilityIndex)) unit.abilities[dash.AbilityIndex].OnDashFinish(this, unit, dash, reason);
             if (unit.Dash == null) SettleUnit(unit);
         }
 

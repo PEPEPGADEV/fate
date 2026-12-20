@@ -27,6 +27,8 @@ namespace Fbt.View
         public int CombatLevel;
         public string Title;
         public string Description;
+        /// <summary>Hidden from a player who inspects an enemy.</summary>
+        public bool OwnSideOnly;
     }
 
     /// <summary>
@@ -258,7 +260,7 @@ namespace Fbt.View
                         bleedStacks = bleed.Stacks;
                         bleedIcon = AbilityVisual.VespaBleedIcon;
                         break;
-                    case LeiHengBurnModifier burn when burn.Stacks > 0:
+                    case BurnModifier burn when burn.Stacks > 0:
                         burnStacks = burn.Stacks;
                         burnIcon = AbilityVisual.LeiHengBurnIcon;
                         break;
@@ -1079,6 +1081,7 @@ namespace Fbt.View
             CollectMetalBatStatusBuffs(unit, results, includeTooltipText);
             CollectHeiStatusBuffs(world, unit, results, includeTooltipText, viewer);
             CollectTohnoShikiStatusBuffs(unit, results, includeTooltipText);
+            AddValencinaBuffs(unit, results, includeTooltipText);
 
             if (!addedYellowHarpoon && VespaE.Of(unit) is VespaE vespaE && vespaE.HarpoonStacks > 0)
             {
@@ -1356,18 +1359,19 @@ namespace Fbt.View
                     var ability = other.Abilities[a];
                     if (!ability.HasTargetMark(other, unit.Id, out float markRem)) continue;
                     var vis = AbilityVisual.For(ability);
+                    var icon = (vis?.Mark ?? vis)?.IconTexture;
                     results.Add(new HudBuffInfo
                     {
                         Key = FormatMarkKey(other.Id, a),
                         Kind = HudBuffKind.Debuff,
-                        Icon = vis?.IconTexture,
-                        Glyph = vis?.IconTexture == null ? "МЕТКА" : null,
+                        Icon = icon,
+                        Glyph = icon == null ? "МЕТКА" : null,
                         Badge = "МЕТКА",
                         Remaining = markRem,
                         Fraction = -1f,
                         CombatLevel = ability.EffectiveCombatLevel(other),
-                        Title = FormatMarkTitle(vis?.Title),
-                        Description = !includeTooltipText ? null : markRem > 0f
+                        Title = vis?.Mark?.Title ?? FormatMarkTitle(vis?.Title),
+                        Description = !includeTooltipText ? null : vis?.Mark != null ? vis.Mark.GetDescription(ability, other) : markRem > 0f
                             ? $"Отложенный удар сработает через {markRem:0.0} с."
                             : "На герое активна боевая метка врага — при завершении серии последует детонация.",
                     });

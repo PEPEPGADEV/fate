@@ -143,6 +143,24 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(q.HasActiveUnitTether, "ShadowDouble Q tether must expire after 4.0 s");
         }
 
+        // W has no LVL of its own, its slam has: without it an evader would take the slam for an unreadable hit.
+        [Test]
+        public void W_SlamIsReadAsItsOwnLevel()
+        {
+            var sim = new Simulation(isAuthority: true, nav: CreateGrid(addWall: true));
+            var hei = sim.Spawn(0, new Vector2(-420f, 0f), 2000f, 330f, Loadouts.Hei);
+            var victim = sim.Spawn(1, new Vector2(-120f, 0f), 4000f, 300f, Loadouts.Valencina);
+            var eye = ValencinaD.Of(victim);
+            Assert.IsTrue(sim.Apply(hei, Order.CastVector(1, new Vector2(192f, 0f), 320f)));
+            for (int t = 0; t < TestTime.Ticks(0.8) && hei.Position.X < -160f; t++) sim.Step();
+            Assert.IsTrue(sim.Apply(hei, Order.Stop()));
+            Assert.IsTrue(sim.Apply(hei, Order.Stop()));
+            Run(sim, 0.55);
+            Assert.AreEqual(eye.EyeMax - eye.GrazeEye, eye.Eye, "LVL 1 only grazes a clear eye.");
+            Assert.AreEqual(sim.EstimateHitDamage(hei, victim, hei.Agility * 2.75f, magical: true) * 0.5f, 4000f - victim.Health, 1.5f);
+            Assert.IsFalse(victim.IsStunned);
+        }
+
         [Test]
         public void W_Red2DamageDoubled_AndSSSlamTripled_Red2BystanderDoesNotExceedPrimary()
         {
