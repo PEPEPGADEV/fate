@@ -357,8 +357,9 @@ namespace Fbt.Core
             for (int i = 0; i < hero.abilities.Count; i++)
             {
                 var a = hero.abilities[i];
-                if (upgraded && (!a.IsCombo || refreshCombo)) refreshed += a.ResetRoundUsageCooldown();
-                if (!refreshCombo && a.IsCombo) continue;
+                bool isCombo = a.IsComboFor(hero);
+                if (upgraded && (!isCombo || refreshCombo)) refreshed += a.ResetRoundUsageCooldown();
+                if (!refreshCombo && isCombo) continue;
                 if (a.CooldownRemaining > 0f)
                 {
                     refreshed += a.CooldownRemaining;

@@ -647,51 +647,52 @@ namespace Fbt.View
 
         void UpdateBranchAndChrome(in QteTrialHudState state, float dt, float now)
         {
-            if (state.BranchId != shownBranchId)
+            if (state.BranchId != shownBranchId || state.OpponentId != shownOpponentId)
             {
+                bool oppChanged = state.OpponentId != shownOpponentId;
                 shownBranchId = state.BranchId;
-                ResolveBranchPalette(state.BranchId, out currentAccent, out currentAccentSoft, out currentSecondaryGlow);
-                titleLabel.text = FormatTrialHeader(state.BranchId);
+                shownOpponentId = state.OpponentId;
+                ResolveBranchPalette(state.BranchId, state.OpponentId, out currentAccent, out currentAccentSoft, out currentSecondaryGlow);
+                titleLabel.text = FormatTrialHeader(state.BranchId, state.OpponentId);
                 opponentLabel.style.color = currentAccentSoft;
                 topBar.style.borderBottomColor = currentAccent;
                 bottomBar.style.borderTopColor = currentSecondaryGlow;
                 HudChrome.BorderColor(clashBarFrame, currentSecondaryGlow);
-                // Force beat pips to repaint with new branch accent.
+                // Force beat pips & role tag to repaint with new route accent.
                 shownCompletedBeats = -1;
-            }
 
-            if (state.OpponentId != shownOpponentId)
-            {
-                shownOpponentId = state.OpponentId;
-                if (state.OpponentId == 1)
+                if (oppChanged)
                 {
-                    opponentLabel.text = "ПРОТИВНИК: НАНАЯ СИКИ";
-                    HudChrome.SetDisplay(opponentLabel, true);
-                    clashLeftName.text = "ТОНО";
-                    clashRightName.text = "НАНАЯ";
+                    if (state.OpponentId == 1)
+                    {
+                        opponentLabel.text = "ПРОТИВНИК: НАНАЯ СИКИ";
+                        HudChrome.SetDisplay(opponentLabel, true);
+                        clashLeftName.text = "ТОНО";
+                        clashRightName.text = "НАНАЯ";
+                    }
+                    else if (state.OpponentId == 2)
+                    {
+                        opponentLabel.text = "ПРОТИВНИК: ТОНО СИКИ";
+                        HudChrome.SetDisplay(opponentLabel, true);
+                        clashLeftName.text = "НАНАЯ";
+                        clashRightName.text = "ТОНО";
+                    }
+                    else if (state.OpponentId == 3)
+                    {
+                        opponentLabel.text = "ПРОТИВНИКИ: НАНАЯ И ТОНО";
+                        HudChrome.SetDisplay(opponentLabel, true);
+                        clashLeftName.text = "СИКИ";
+                        clashRightName.text = "НАНАЯ · ТОНО";
+                    }
+                    else
+                    {
+                        opponentLabel.text = "";
+                        HudChrome.SetDisplay(opponentLabel, false);
+                        clashLeftName.text = "ИГРОК";
+                        clashRightName.text = "ПРОТИВНИК";
+                    }
+                    shownPhaseId = -1;
                 }
-                else if (state.OpponentId == 2)
-                {
-                    opponentLabel.text = "ПРОТИВНИК: ТОНО СИКИ";
-                    HudChrome.SetDisplay(opponentLabel, true);
-                    clashLeftName.text = "СИКИ";
-                    clashRightName.text = "ТОНО";
-                }
-                else if (state.OpponentId == 3)
-                {
-                    opponentLabel.text = "ПРОТИВНИКИ: НАНАЯ И ТОНО";
-                    HudChrome.SetDisplay(opponentLabel, true);
-                    clashLeftName.text = "СИКИ";
-                    clashRightName.text = "НАНАЯ · ТОНО";
-                }
-                else
-                {
-                    opponentLabel.text = "";
-                    HudChrome.SetDisplay(opponentLabel, false);
-                    clashLeftName.text = "ИГРОК";
-                    clashRightName.text = "ПРОТИВНИК";
-                }
-                shownPhaseId = -1;
             }
 
             if (state.PhaseId != shownPhaseId)
@@ -881,9 +882,9 @@ namespace Fbt.View
                         };
                         roleTagLabel.style.color = state.PromptRole switch
                         {
-                            QtePromptRole.Offense => Branch3Soft,
+                            QtePromptRole.Offense => shownOpponentId == 2 ? Color.Lerp(Branch2Soft, Branch1Soft, 0.42f) : Branch3Soft,
                             QtePromptRole.Finisher => RingPerfectGold,
-                            _ => Branch2Soft,
+                            _ => shownOpponentId == 2 ? Branch2Soft : Branch2Soft,
                         };
                     }
 
@@ -1137,9 +1138,12 @@ namespace Fbt.View
 
                 bool isOffense = drawPromptRole == QtePromptRole.Offense;
                 bool isFinisher = drawPromptRole == QtePromptRole.Finisher;
-                Color roleAccent = isFinisher ? RingPerfectGold : (isOffense ? Branch3Accent : currentAccent);
-                Color roleSoft = isFinisher ? RingPerfectFlare : (isOffense ? Branch3Soft : currentAccentSoft);
-                Color roleGlow = isFinisher ? Branch1Accent : (isOffense ? Branch3Accent : currentSecondaryGlow);
+                bool nanayaHunt = shownOpponentId == 2;
+                Color offAccent = nanayaHunt ? Color.Lerp(Branch2Accent, Branch1Accent, 0.36f) : Branch3Accent;
+                Color offSoft = nanayaHunt ? Color.Lerp(Branch2Soft, Branch1Soft, 0.36f) : Branch3Soft;
+                Color roleAccent = isFinisher ? RingPerfectGold : (isOffense ? offAccent : currentAccent);
+                Color roleSoft = isFinisher ? RingPerfectFlare : (isOffense ? offSoft : currentAccentSoft);
+                Color roleGlow = isFinisher ? Branch1Accent : (isOffense ? (nanayaHunt ? Branch1Accent : Branch3Accent) : currentSecondaryGlow);
 
                 // 1. Good-zone annulus band centered around TargetRadius matching exact GoodHalfWidth.
                 float rGoodOuter = ComputeApproachRadius(Mathf.Clamp01(sweet - drawGoodHalf), sweet);
@@ -1238,20 +1242,23 @@ namespace Fbt.View
                 mb.AddRing(sc, mainR, mainW + 6f, WithAlpha(waveCol, 0.28f * fade), segments: 56);
                 mb.AddRing(sc, mainR, mainW, WithAlpha(waveCol, 0.96f * fade), segments: 56);
 
-                if (shockwaveJudge == QteJudge.Perfect)
+                if (shockwaveJudge == QteJudge.Perfect || shockwaveJudge == QteJudge.Good)
                 {
-                    float innerR = shockwaveStartRadius + ease * 58f;
-                    mb.AddRing(sc, innerR, Mathf.Lerp(3.2f, 0.9f, ease), WithAlpha(RingPerfectFlare, 0.92f * fade), segments: 48);
+                    bool isPerf = shockwaveJudge == QteJudge.Perfect;
+                    float innerR = shockwaveStartRadius + ease * (isPerf ? 62f : 42f);
+                    Color flareCol = isPerf ? RingPerfectFlare : Color.Lerp(waveCol, Color.white, 0.45f);
+                    mb.AddRing(sc, innerR, Mathf.Lerp(isPerf ? 3.6f : 2.2f, 0.8f, ease), WithAlpha(flareCol, (isPerf ? 0.94f : 0.72f) * fade), segments: 48);
 
-                    // 4 crisp diagonal anime flare rays on Perfect timing.
-                    float rayIn = shockwaveStartRadius * 0.92f + ease * 34f;
-                    float rayOut = rayIn + Mathf.Lerp(26f, 8f, ease);
+                    // Razor X-slash blade cut slicing outward across the reticle on every successful strike!
+                    float rayIn = isPerf ? Mathf.Lerp(12f, 44f, ease) : (shockwaveStartRadius * 0.85f + ease * 26f);
+                    float rayOut = rayIn + Mathf.Lerp(isPerf ? 68f : 32f, isPerf ? 18f : 8f, ease);
                     const float Diag = 0.70710678f;
-                    Color rayCol = WithAlpha(RingPerfectFlare, 0.90f * fade);
-                    mb.AddLine(sc + new Vector2(Diag * rayIn, Diag * rayIn), sc + new Vector2(Diag * rayOut, Diag * rayOut), 2.4f, rayCol);
-                    mb.AddLine(sc + new Vector2(-Diag * rayIn, Diag * rayIn), sc + new Vector2(-Diag * rayOut, Diag * rayOut), 2.4f, rayCol);
-                    mb.AddLine(sc + new Vector2(Diag * rayIn, -Diag * rayIn), sc + new Vector2(Diag * rayOut, -Diag * rayOut), 2.4f, rayCol);
-                    mb.AddLine(sc + new Vector2(-Diag * rayIn, -Diag * rayIn), sc + new Vector2(-Diag * rayOut, -Diag * rayOut), 2.4f, rayCol);
+                    float rayW = isPerf ? 2.8f : 2.0f;
+                    Color rayCol = WithAlpha(flareCol, (isPerf ? 0.95f : 0.78f) * fade);
+                    mb.AddLine(sc + new Vector2(Diag * rayIn, Diag * rayIn), sc + new Vector2(Diag * rayOut, Diag * rayOut), rayW, rayCol);
+                    mb.AddLine(sc + new Vector2(-Diag * rayIn, Diag * rayIn), sc + new Vector2(-Diag * rayOut, Diag * rayOut), rayW, rayCol);
+                    mb.AddLine(sc + new Vector2(Diag * rayIn, -Diag * rayIn), sc + new Vector2(Diag * rayOut, -Diag * rayOut), rayW, rayCol);
+                    mb.AddLine(sc + new Vector2(-Diag * rayIn, -Diag * rayIn), sc + new Vector2(-Diag * rayOut, -Diag * rayOut), rayW, rayCol);
                 }
             }
 
@@ -1294,8 +1301,16 @@ namespace Fbt.View
             };
         }
 
-        static void ResolveBranchPalette(byte branchId, out Color accent, out Color accentSoft, out Color secondaryGlow)
+        static void ResolveBranchPalette(byte branchId, byte opponentId, out Color accent, out Color accentSoft, out Color secondaryGlow)
         {
+            if (opponentId == 2)
+            {
+                // Predatory Nanaya Hunt palette: electric violet + crimson Blood-Moon edge!
+                accent = Branch2Accent;
+                accentSoft = Branch2Soft;
+                secondaryGlow = Branch1Accent;
+                return;
+            }
             switch (branchId)
             {
                 case 2:
@@ -1316,13 +1331,18 @@ namespace Fbt.View
             }
         }
 
-        static string FormatTrialHeader(byte branchId) => branchId switch
+        static string FormatTrialHeader(byte branchId, byte opponentId)
         {
-            1 => "МЕНТАЛЬНАЯ АРЕНА · САЦУДЗИНКИ",
-            2 => "МЕНТАЛЬНАЯ АРЕНА · ЧИСТЫЙ НАНАЯ",
-            3 => "МЕНТАЛЬНАЯ АРЕНА · ИСТИННЫЙ ТОНО",
-            _ => "МЕНТАЛЬНАЯ АРЕНА",
-        };
+            if (opponentId == 2)
+                return "МЕНТАЛЬНАЯ АРЕНА · ОХОТА НАНАИ";
+            return branchId switch
+            {
+                1 => "МЕНТАЛЬНАЯ АРЕНА · САЦУДЗИНКИ",
+                2 => "МЕНТАЛЬНАЯ АРЕНА · ЧИСТЫЙ НАНАЯ",
+                3 => "МЕНТАЛЬНАЯ АРЕНА · ИСТИННЫЙ ТОНО",
+                _ => "МЕНТАЛЬНАЯ АРЕНА",
+            };
+        }
 
         static string FormatBranchDisplayName(byte branchId) => branchId switch
         {
@@ -1338,19 +1358,19 @@ namespace Fbt.View
             {
                 return phaseId switch
                 {
-                    1 => "Наная выходит на охоту — напротив стоит Тоно Сики…",
-                    2 => "ХИЩНЫЙ РЫВОК! Прорви первую стойку Тоно!",
-                    3 => "Ответный выпад Тоно — перехвати клинок и контратакуй!",
-                    4 => "УДАР С ЛЁТА! Взломай его блок вертикальным рассечением!",
-                    5 => "ДОЖИМ! Снеси защиту Тоно широким прорезом!",
-                    6 => "Удар Тоно в прыжке! Уйди с линии и ответь клинком!",
-                    7 => "СЭНСА С НЕБА! Обрушься на Тоно из-под Алой Луны!",
-                    8 => "ТОНО СНИМАЕТ ОЧКИ! Отрази первую Линию Смерти!",
-                    9 => "Шквал Мистических Глаз — уйди в тень и запусти G4!",
+                    1 => "Наная выходит на охоту — в свете Алой Луны стоит Тоно Сики…",
+                    2 => "СЭНСА! Ворвись в низком рывке и вскрой первую стойку Тоно!",
+                    3 => "ОТВЕТНЫЙ ВЫПАД! Сбей клинок Тоно разворотным парированием!",
+                    4 => "БРОСОК НОЖА! Раскрой его блок и обрушь высокий удар ногой!",
+                    5 => "КЁКУСИ! Уйди тенью за спину Тоно и рассеки позвоночник!",
+                    6 => "Удар Тоно в прыжке! Нырни под клинок и врежь восходящим разрезом!",
+                    7 => "ШКВАЛ НАНАИ! Задави Тоно серией ударов обратным хватом!",
+                    8 => "ТОНО СНИМАЕТ ОЧКИ! Перехвати первый прорез Линии Смерти!",
+                    9 => "Двойная Линия Смерти — отрази натиск и растворись во тьме G4!",
                     10 => "G4 · ТЕНЕВЫЕ ДВОЙНИКИ! Рассеки Тоно с обоих флангов!",
-                    11 => "G4 · ВИХРЬ КЛОНОВ! Сбей его перекрёстным прыжком в небо!",
-                    12 => "G4 · ВОЗДУШНЫЙ ШКВАЛ! Растерзай Тоно в воздухе!",
-                    13 => "G4 · СМЕРТОНОСНЫЙ МЕЧ ТЕНЕЙ — ФИНАЛЬНЫЙ РАЗРЕЗ!",
+                    11 => "G4 · ВИХРЬ ТЕНЕЙ! Сомкни перекрёстный прыжок и подбрось его в небо!",
+                    12 => "G4 · ВОЗДУШНЫЙ ШКВАЛ! Изрешети Тоно на фоне Алой Луны!",
+                    13 => "G4 · КЭЙКЁКУ СОМЭЙДЗАН — РАССЕКИ НЕБО ДО ЗЕМЛИ!",
                     PhaseClashId => "СТОЛКНОВЕНИЕ ДВУХ «Я» — БЫСТРО ЖМИ [SPACE]!",
                     PhaseOutroWinId => "ПРОБУЖДЕНИЕ ЗАВЕРШЕНО",
                     PhaseOutroFailId => "РАЗУМ НЕ ВЫДЕРЖАЛ",

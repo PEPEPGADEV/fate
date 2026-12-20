@@ -478,9 +478,11 @@ namespace Fbt.View
                     MixOverlayColor(
                         MixOverlayHash(
                             MixOverlayHash(
-                                MixOverlayHash(MixOverlayPoint(hash, m.Center), Mathf.RoundToInt(m.Radius * 2f)),
-                                Mathf.RoundToInt(m.Width * 10f)),
-                            m.IsDiamond ? 1 : 0),
+                                MixOverlayHash(
+                                    MixOverlayHash(MixOverlayPoint(hash, m.Center), Mathf.RoundToInt(m.Radius * 2f)),
+                                    Mathf.RoundToInt(m.Width * 10f)),
+                                (m.IsDiamond ? 1 : 0) | (m.IsActiveOrigin ? 2 : 0)),
+                            m.StepNumber),
                         m.Color),
                     m.CoreColor);
             }
@@ -1017,30 +1019,81 @@ namespace Fbt.View
             ProjectWorldLine(cam, camPos, camFwd, roofCorner, roofCorner - Vector3.up * drop, tickCol, tickWidth, projectedZoneArcs, projectedZonePoints);
         }
 
-        static Vector3 EvaluateElevatedArcWorld(System.Numerics.Vector4 fromNode, System.Numerics.Vector4 toNode, float u)
+        static Vector3 EvaluateElevatedArcWorld(System.Numerics.Vector4 fromNode, System.Numerics.Vector4 toNode, float u,
+            float swoopHeightUnits = ElevatedRouteSwoopHeightUnits, float lateralBowMeters = 0f)
         {
-            var simPt = System.Numerics.Vector2.Lerp(
-                new System.Numerics.Vector2(fromNode.X, fromNode.Y),
-                new System.Numerics.Vector2(toNode.X, toNode.Y),
-                u);
+            var fromSim = new System.Numerics.Vector2(fromNode.X, fromNode.Y);
+            var toSim = new System.Numerics.Vector2(toNode.X, toNode.Y);
+            var simPt = System.Numerics.Vector2.Lerp(fromSim, toSim, u);
             float h;
             if (toNode.W > 0.5f)
             {
                 float lerpH = Mathf.Lerp(fromNode.Z, toNode.Z, u);
                 float dip = 4f * u * (1f - u) * 0.80f;
-                h = lerpH * (1f - dip) + ElevatedRouteSwoopHeightUnits * dip;
+                h = lerpH * (1f - dip) + swoopHeightUnits * dip;
             }
             else
             {
                 float smooth = u * u * (3f - 2f * u);
                 h = Mathf.Max(0f, fromNode.Z * (1f - smooth));
             }
-            return WorldScale.ToWorld(simPt) + Vector3.up * (h * WorldScale.MetersPerUnit + 0.08f);
+            var wp = WorldScale.ToWorld(simPt) + Vector3.up * (h * WorldScale.MetersPerUnit + 0.08f);
+            if (Mathf.Abs(lateralBowMeters) > 1e-3f)
+            {
+                var d = toSim - fromSim;
+                float lenSq = d.LengthSquared();
+                if (lenSq > 1e-2f)
+                {
+                    float inv = 1f / Mathf.Sqrt(lenSq);
+                    // Canonical perpendicular direction (sign-invariant across A->B and B->A) so opposite legs fan cleanly apart.
+                    var perp = new Vector3(-d.Y * inv, 0f, d.X * inv);
+                    if (perp.x < -1e-3f || (Mathf.Abs(perp.x) <= 1e-3f && perp.z < 0f))
+                        perp = -perp;
+                    wp += perp * (4f * u * (1f - u) * lateralBowMeters);
+                }
+            }
+            return wp;
+        }
+
+        static Color ElevatedBounceColor(int segmentIndex)
+        {
+            switch (segmentIndex)
+            {
+                case 0: return new Color(0.42f, 0.86f, 1.00f, 0.96f); // 1st bounce: crisp cyan-ice
+                case 1: return new Color(0.80f, 0.44f, 1.00f, 0.96f); // 2nd bounce: vivid violet
+                case 2: return new Color(1.00f, 0.34f, 0.86f, 0.96f); // 3rd bounce: hot magenta
+                default: return new Color(1.00f, 0.34f, 0.52f, 0.96f); // 4th bounce: crimson-rose
+            }
+        }
+
+        static float ElevatedBounceSwoopHeight(int segmentIndex, bool staggered)
+        {
+            if (!staggered) return ElevatedRouteSwoopHeightUnits;
+            switch (segmentIndex % 4)
+            {
+                case 0: return 72f;
+                case 1: return 132f;
+                case 2: return 36f;
+                default: return 178f;
+            }
+        }
+
+        static float ElevatedBounceLateralBow(int segmentIndex, bool staggered)
+        {
+            if (!staggered) return 0f;
+            switch (segmentIndex % 4)
+            {
+                case 0: return -0.32f;
+                case 1: return 0.36f;
+                case 2: return -0.68f;
+                default: return 0.72f;
+            }
         }
 
         void ProjectElevatedSegment(Camera cam, Vector3 camPos, Vector3 camFwd,
             System.Numerics.Vector4 fromNode, System.Numerics.Vector4 toNode,
-            Color mainColor, bool isPreview)
+            Color mainColor, bool isPreview, float swoopHeightUnits = ElevatedRouteSwoopHeightUnits,
+            float lateralBowMeters = 0f)
         {
             var fromSim = new System.Numerics.Vector2(fromNode.X, fromNode.Y);
             var toSim = new System.Numerics.Vector2(toNode.X, toNode.Y);
@@ -1091,7 +1144,7 @@ namespace Fbt.View
                 int arcCount = 0;
                 for (int k = 0; k <= arcSteps; k++)
                 {
-                    var wp = EvaluateElevatedArcWorld(fromNode, toNode, k / (float)arcSteps);
+                    var wp = EvaluateElevatedArcWorld(fromNode, toNode, k / (float)arcSteps, swoopHeightUnits, lateralBowMeters);
                     if (TryProjectPoint(cam, wp, out var lp))
                     {
                         projectedArcPoints.Add(lp);
@@ -1123,8 +1176,8 @@ namespace Fbt.View
                 {
                     float u0 = (d + 0.08f) / dashes;
                     float u1 = (d + 0.66f) / dashes;
-                    var wA = EvaluateElevatedArcWorld(fromNode, toNode, u0);
-                    var wB = EvaluateElevatedArcWorld(fromNode, toNode, u1);
+                    var wA = EvaluateElevatedArcWorld(fromNode, toNode, u0, swoopHeightUnits, lateralBowMeters);
+                    var wB = EvaluateElevatedArcWorld(fromNode, toNode, u1, swoopHeightUnits, lateralBowMeters);
                     if (TryProjectNearClippedSegment(cam, camPos, camFwd, wA, wB, out var pA, out var pB))
                     {
                         int idx = projectedArcPoints.Count;
@@ -1137,8 +1190,8 @@ namespace Fbt.View
             }
 
             // 3. Sharp directional flow chevrons along the elevated trajectory.
-            var wStart = EvaluateElevatedArcWorld(fromNode, toNode, 0f);
-            var wEnd = EvaluateElevatedArcWorld(fromNode, toNode, 1f);
+            var wStart = EvaluateElevatedArcWorld(fromNode, toNode, 0f, swoopHeightUnits, lateralBowMeters);
+            var wEnd = EvaluateElevatedArcWorld(fromNode, toNode, 1f, swoopHeightUnits, lateralBowMeters);
             float screenSpan = (TryProjectPoint(cam, wStart, out var sA) && TryProjectPoint(cam, wEnd, out var sB))
                 ? Vector2.Distance(sA, sB)
                 : 120f;
@@ -1152,8 +1205,8 @@ namespace Fbt.View
             for (int c = 0; c < chevronCount; c++)
             {
                 float u = chevronCount == 2 ? (c == 0 ? 0.36f : 0.70f) : 0.54f;
-                var wPrev = EvaluateElevatedArcWorld(fromNode, toNode, Mathf.Max(0f, u - 0.05f));
-                var wCur = EvaluateElevatedArcWorld(fromNode, toNode, u);
+                var wPrev = EvaluateElevatedArcWorld(fromNode, toNode, Mathf.Max(0f, u - 0.05f), swoopHeightUnits, lateralBowMeters);
+                var wCur = EvaluateElevatedArcWorld(fromNode, toNode, u, swoopHeightUnits, lateralBowMeters);
                 if (!TryProjectPoint(cam, wPrev, out var pPrev) || !TryProjectPoint(cam, wCur, out var pCur))
                     continue;
                 var dir2D = pCur - pPrev;
@@ -1174,8 +1227,9 @@ namespace Fbt.View
 
         void ProjectElevatedRouteNode(Camera cam, Vector3 camPos, Vector3 camFwd,
             System.Numerics.Vector4 node, System.Numerics.Vector3 normalInfo,
-            bool isOrigin, bool isPreview, Color previewColor)
+            int nodeIndex, bool isActiveOrigin, bool isPreview, Color nodeAccentColor, int markerBaseCount)
         {
+            bool isOrigin = nodeIndex == 0;
             float s = WorldScale.MetersPerUnit;
             var simPos = new System.Numerics.Vector2(node.X, node.Y);
             var groundBase = WorldScale.ToWorld(simPos);
@@ -1183,9 +1237,9 @@ namespace Fbt.View
             var nodeWorld = groundBase + Vector3.up * (Mathf.Max(0f, node.Z) * s + 0.08f);
 
             bool isWall = node.W > 0.5f;
-            var wallCol = isPreview ? previewColor : new Color(0.98f, 0.36f, 0.94f, 0.98f);
-            var wallCore = new Color(1.00f, 0.88f, 1.00f, isPreview ? 0.88f : 0.98f);
-            var goldCol = isPreview ? previewColor : new Color(1.00f, 0.80f, 0.28f, 0.98f);
+            var wallCol = nodeAccentColor.a > 0.01f ? nodeAccentColor : new Color(0.98f, 0.36f, 0.94f, 0.98f);
+            var wallCore = new Color(1.00f, 0.92f, 1.00f, isPreview ? 0.88f : 0.98f);
+            var goldCol = isPreview ? nodeAccentColor : new Color(1.00f, 0.80f, 0.28f, 0.98f);
             var goldCore = new Color(1.00f, 0.96f, 0.78f, isPreview ? 0.88f : 0.98f);
 
             // 1. Vertical anchor drop-line locking planned/preview wall nodes down to the building base on the street
@@ -1237,19 +1291,42 @@ namespace Fbt.View
                 ProjectWorldLine(cam, camPos, camFwd, groundPos - Vector3.forward * 0.34f, groundPos - Vector3.forward * 0.72f, gBright, 1.7f, projectedArcs, projectedArcPoints);
             }
 
-            // 4. Clean small diamond (wall-kick) or ring (ground finisher) marker — skipped on node 0 so the perched hero stays unobstructed.
-            if (!isOrigin && TryProjectPoint(cam, nodeWorld, out var localPt))
+            // 4. Numbered step badge (1..4) on committed wall bounces + pulsing active-origin halo on the tail node
+            //    from which the next Q/W jumps. Offset duplicate badges slightly when ping-ponging back to the same wall.
+            if (isOrigin)
+                return;
+
+            if (TryProjectPoint(cam, nodeWorld, out var localPt))
             {
+                int stepNum = (!isPreview && isWall && nodeIndex >= 1 && nodeIndex <= 4) ? nodeIndex : -1;
+                if (stepNum > 0)
+                {
+                    // If an earlier bounce badge already occupies this wall spot (ping-pong A->B->A->B), nudge slightly so both digits read cleanly.
+                    int overlapCount = 0;
+                    for (int prev = markerBaseCount; prev < projectedRouteMarkers.Count; prev++)
+                    {
+                        if (projectedRouteMarkers[prev].StepNumber > 0
+                            && (projectedRouteMarkers[prev].Center - localPt).sqrMagnitude < 22f * 22f)
+                        {
+                            overlapCount++;
+                        }
+                    }
+                    if (overlapCount > 0)
+                        localPt += new Vector2(18f * overlapCount, -14f * overlapCount);
+                }
+
                 if (isWall)
                 {
                     projectedRouteMarkers.Add(new ProjectedRouteMarker
                     {
                         Center = localPt,
-                        Radius = isPreview ? 4.8f : 5.6f,
+                        Radius = stepNum > 0 ? 8.6f : (isPreview ? 5.0f : 5.6f),
                         Width = isPreview ? 1.8f : 2.1f,
                         Color = wallCol,
                         CoreColor = wallCore,
-                        IsDiamond = true,
+                        IsDiamond = stepNum <= 0,
+                        StepNumber = stepNum,
+                        IsActiveOrigin = isActiveOrigin && !isPreview,
                     });
                 }
                 else
@@ -1257,11 +1334,13 @@ namespace Fbt.View
                     projectedRouteMarkers.Add(new ProjectedRouteMarker
                     {
                         Center = localPt,
-                        Radius = isPreview ? 4.6f : 5.2f,
+                        Radius = isPreview ? 4.6f : 5.6f,
                         Width = isPreview ? 1.75f : 2.0f,
                         Color = goldCol,
                         CoreColor = goldCore,
                         IsDiamond = false,
+                        StepNumber = -1,
+                        IsActiveOrigin = false,
                     });
                 }
             }
@@ -1276,31 +1355,48 @@ namespace Fbt.View
             Vector3 camPos = camTr.position;
             Vector3 camFwd = camTr.forward;
 
-            var wallSegCol = new Color(1.00f, 0.38f, 0.94f, 0.96f);
             var landSegCol = new Color(1.00f, 0.80f, 0.28f, 0.96f);
+            bool staggerArcs = count >= 3;
 
             for (int i = 0; i < count - 1; i++)
             {
                 var from = elevatedRouteNodes[i];
                 var to = elevatedRouteNodes[i + 1];
-                ProjectElevatedSegment(cam, camPos, camFwd, from, to, to.W > 0.5f ? wallSegCol : landSegCol, isPreview: false);
+                bool toWall = to.W > 0.5f;
+                var segCol = toWall ? ElevatedBounceColor(i) : landSegCol;
+                float swoopH = toWall ? ElevatedBounceSwoopHeight(i, staggerArcs) : ElevatedRouteSwoopHeightUnits;
+                float bow = toWall ? ElevatedBounceLateralBow(i, staggerArcs) : 0f;
+                ProjectElevatedSegment(cam, camPos, camFwd, from, to, segCol, isPreview: false, swoopHeightUnits: swoopH, lateralBowMeters: bow);
             }
 
             if (hasElevatedPreview)
             {
                 var last = elevatedRouteNodes[count - 1];
-                ProjectElevatedSegment(cam, camPos, camFwd, last, elevatedPreviewTarget, elevatedPreviewColor, isPreview: true);
+                bool previewToWall = elevatedPreviewTarget.W > 0.5f;
+                int nextIdx = Mathf.Max(0, count - 1);
+                var previewCol = previewToWall ? Color.Lerp(ElevatedBounceColor(nextIdx), Color.white, 0.20f) : elevatedPreviewColor;
+                float previewSwoop = previewToWall ? ElevatedBounceSwoopHeight(nextIdx, count >= 2) : ElevatedRouteSwoopHeightUnits;
+                float previewBow = previewToWall ? ElevatedBounceLateralBow(nextIdx, count >= 2) : 0f;
+                ProjectElevatedSegment(cam, camPos, camFwd, last, elevatedPreviewTarget, previewCol, isPreview: true, swoopHeightUnits: previewSwoop, lateralBowMeters: previewBow);
             }
 
+            int markerBase = projectedRouteMarkers.Count;
+            bool chainOpen = elevatedRouteNodes[count - 1].W > 0.5f;
             for (int i = 0; i < count; i++)
             {
                 var nInfo = i < elevatedRouteNormals.Count ? elevatedRouteNormals[i] : default;
-                ProjectElevatedRouteNode(cam, camPos, camFwd, elevatedRouteNodes[i], nInfo, isOrigin: i == 0, isPreview: false, previewColor: default);
+                bool isActiveTail = chainOpen && i == count - 1 && count >= 2;
+                var nodeCol = i >= 1 && elevatedRouteNodes[i].W > 0.5f ? ElevatedBounceColor(i - 1) : landSegCol;
+                ProjectElevatedRouteNode(cam, camPos, camFwd, elevatedRouteNodes[i], nInfo,
+                    nodeIndex: i, isActiveOrigin: isActiveTail, isPreview: false, nodeAccentColor: nodeCol, markerBaseCount: markerBase);
             }
 
             if (hasElevatedPreview)
             {
-                ProjectElevatedRouteNode(cam, camPos, camFwd, elevatedPreviewTarget, elevatedPreviewNormal, isOrigin: false, isPreview: true, previewColor: elevatedPreviewColor);
+                int nextIdx = Mathf.Max(0, count - 1);
+                var previewCol = elevatedPreviewTarget.W > 0.5f ? Color.Lerp(ElevatedBounceColor(nextIdx), Color.white, 0.20f) : elevatedPreviewColor;
+                ProjectElevatedRouteNode(cam, camPos, camFwd, elevatedPreviewTarget, elevatedPreviewNormal,
+                    nodeIndex: count, isActiveOrigin: false, isPreview: true, nodeAccentColor: previewCol, markerBaseCount: markerBase);
             }
         }
 
@@ -1448,8 +1544,22 @@ namespace Fbt.View
             for (int i = 0; i < projectedRouteMarkers.Count; i++)
             {
                 var m = projectedRouteMarkers[i];
-                var backing = new Color(0.05f, 0.02f, 0.09f, m.Color.a * 0.65f);
-                if (m.IsDiamond)
+                var backing = new Color(0.05f, 0.02f, 0.09f, m.Color.a * 0.78f);
+                if (m.IsActiveOrigin)
+                {
+                    // Unmistakable outer active-tail halo marking the node from which the next Q/W bounce launches.
+                    float pulseR = m.Radius + 4.4f;
+                    mb.AddRing(m.Center, pulseR, 3.4f, new Color(0.05f, 0.02f, 0.09f, 0.62f), segments: 20);
+                    mb.AddRing(m.Center, pulseR, 1.85f, new Color(0.86f, 0.98f, 1.00f, 0.95f), segments: 20);
+                }
+
+                if (m.StepNumber > 0)
+                {
+                    mb.AddDisc(m.Center, m.Radius + 1.0f, backing, segments: 18);
+                    mb.AddRing(m.Center, m.Radius, m.Width, m.Color, segments: 18);
+                    DrawRouteStepDigit(mb, m.Center, m.StepNumber, m.CoreColor);
+                }
+                else if (m.IsDiamond)
                 {
                     float r = m.Radius;
                     diamondScratch[0] = new Vector2(m.Center.x, m.Center.y - r);
@@ -1466,6 +1576,39 @@ namespace Fbt.View
                     mb.AddRing(m.Center, m.Radius, m.Width, m.Color, segments: 16);
                     mb.AddDisc(m.Center, Mathf.Max(1.5f, m.Radius * 0.34f), m.CoreColor, segments: 10);
                 }
+            }
+        }
+
+        static void DrawRouteStepDigit(HudMeshBuilder mb, Vector2 c, int digit, Color col)
+        {
+            const float w = 2.6f;
+            const float h = 4.2f;
+            const float stroke = 1.65f;
+            switch (digit)
+            {
+                case 1:
+                    mb.AddLine(new Vector2(c.x + 0.3f, c.y - h), new Vector2(c.x + 0.3f, c.y + h), stroke, col);
+                    mb.AddLine(new Vector2(c.x - 1.6f, c.y - h + 1.9f), new Vector2(c.x + 0.5f, c.y - h), stroke, col);
+                    mb.AddLine(new Vector2(c.x - 1.9f, c.y + h), new Vector2(c.x + 2.2f, c.y + h), stroke, col);
+                    break;
+                case 2:
+                    mb.AddLine(new Vector2(c.x - w, c.y - h), new Vector2(c.x + w, c.y - h), stroke, col);
+                    mb.AddLine(new Vector2(c.x + w, c.y - h), new Vector2(c.x + w, c.y), stroke, col);
+                    mb.AddLine(new Vector2(c.x + w, c.y), new Vector2(c.x - w, c.y), stroke, col);
+                    mb.AddLine(new Vector2(c.x - w, c.y), new Vector2(c.x - w, c.y + h), stroke, col);
+                    mb.AddLine(new Vector2(c.x - w, c.y + h), new Vector2(c.x + w, c.y + h), stroke, col);
+                    break;
+                case 3:
+                    mb.AddLine(new Vector2(c.x - w, c.y - h), new Vector2(c.x + w, c.y - h), stroke, col);
+                    mb.AddLine(new Vector2(c.x + w, c.y - h), new Vector2(c.x + w, c.y + h), stroke, col);
+                    mb.AddLine(new Vector2(c.x - w + 0.5f, c.y), new Vector2(c.x + w, c.y), stroke, col);
+                    mb.AddLine(new Vector2(c.x - w, c.y + h), new Vector2(c.x + w, c.y + h), stroke, col);
+                    break;
+                case 4:
+                    mb.AddLine(new Vector2(c.x - w, c.y - h), new Vector2(c.x - w, c.y + 0.4f), stroke, col);
+                    mb.AddLine(new Vector2(c.x - w, c.y + 0.4f), new Vector2(c.x + w, c.y + 0.4f), stroke, col);
+                    mb.AddLine(new Vector2(c.x + w * 0.65f, c.y - h), new Vector2(c.x + w * 0.65f, c.y + h), stroke, col);
+                    break;
             }
         }
 

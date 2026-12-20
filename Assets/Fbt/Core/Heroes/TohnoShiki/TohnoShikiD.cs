@@ -30,9 +30,11 @@ namespace Fbt.Core
     /// steps toward aim, grants +2 stacks to the target stance, and in Balance triggers <see cref="TohnoResonanceModifier"/>.</item>
     /// <item>Personality states: Balance (stronger Stance-Cancel), Tohno Dominant (upgraded Mystic Eyes slice + post-G Anemia),
     /// Nanaya Dominant (faster Nanaya dashes, kill CD refund, post-kill bloodlust stance lock).</item>
-    /// <item>Automatic match-permanent evolution at 100 stacks: 100 Tohno → Satsujinki (<c>tohno_saju.fbx</c>, keeps both stances,
-    /// unlocks <see cref="SatsujinkiF"/> and fast blindfold G); 100 Nanaya → Pure Nanaya (<c>qiye1.fbx</c>, disables Tohno stance,
-    /// empowers Nanaya dashes and kill reset on <see cref="NanayaQ"/>).</item>
+    /// <item>Automatic match-permanent evolution at 100 stacks: 100 Tohno → Satsujinki (<c>tohno_saju.fbx</c>, keeps both stances
+    /// and fast blindfold G); 100 Nanaya → Pure Nanaya (<c>qiye1.fbx</c>, disables Tohno stance, unlocks <see cref="NanayaF"/>
+    /// and <see cref="PureNanayaCombo"/>, empowers Nanaya dashes and kill reset on <see cref="NanayaQ"/>);
+    /// True Tohno (disables stance swap, moves Mystic Eyes to D, unlocks <see cref="SatsujinkiF"/> on F and <see cref="TrueTohnoCombo"/> on G,
+    /// passively stores deferred Death-Line damage).</item>
     /// </list>
     /// </summary>
     public sealed class TohnoShikiD : Ability, IHeroKillListener, ISandboxPresetAbility, IQteTrialAbility, ICaptureZoneExcludedAbility
@@ -47,6 +49,7 @@ namespace Fbt.Core
         public const int CueQteEnter = 7;
         public const int CueQteSuccess = 8;
         public const int CueQteFail = 9;
+        public const int CueDeferredPop = 10;
         public const int DefaultMaxStacks = 100;
 
         public int MaxStacks { get; private set; } = DefaultMaxStacks;
@@ -77,6 +80,12 @@ namespace Fbt.Core
         public float NanayaDomKillCdRefundPct { get; private set; } = 40f;
         public float NanayaBloodlustLockDuration { get; private set; } = 3.5f;
         public int QteFailStackPenalty { get; private set; } = 25;
+        public float DeferredStorePct { get; private set; } = 30f;
+        public float DeferredPopHitRatio { get; private set; } = 0.60f;
+        public float DeferredPopMinFrac { get; private set; } = 0.08f;
+        public float DeferredSettleDelay { get; private set; } = 0.28f;
+        public float DeferredDecayDelay { get; private set; } = 5.0f;
+        public float DeferredDecayPctPerSec { get; private set; } = 6.0f;
 
         public bool NanayaStance { get; internal set; }
         public int TohnoStacks { get; internal set; }
@@ -126,7 +135,7 @@ namespace Fbt.Core
             int nanaya = NanayaStacks(caster);
 
             if (Evolution == TohnoEvolution.TrueTohno)
-                return TohnoMindState.Balance;
+                return TohnoMindState.TohnoDominant;
 
             if (Evolution == TohnoEvolution.Satsujinki)
             {
@@ -191,14 +200,20 @@ namespace Fbt.Core
                 NanayaDomKillCdRefundPct = Math.Clamp(Kv1.Float(values, "nanaya_dom_kill_cd_refund_pct", 40f), 0f, 100f),
                 NanayaBloodlustLockDuration = Math.Max(0f, Kv1.Float(values, "nanaya_bloodlust_lock_duration", 3.5f)),
                 QteFailStackPenalty = Math.Clamp((int)MathF.Round(Kv1.Float(values, "qte_fail_stack_penalty", 25f)), 1, maxStacks),
+                DeferredStorePct = Math.Clamp(Kv1.Float(values, "deferred_store_pct", 30f), 0f, 100f),
+                DeferredPopHitRatio = Math.Clamp(Kv1.Float(values, "deferred_pop_hit_ratio", 0.60f), 0.05f, 2f),
+                DeferredPopMinFrac = Math.Clamp(Kv1.Float(values, "deferred_pop_min_frac", 0.08f), 0.01f, 1f),
+                DeferredSettleDelay = Math.Clamp(Kv1.Float(values, "deferred_settle_delay", 0.28f), 0f, 3f),
+                DeferredDecayDelay = Math.Clamp(Kv1.Float(values, "deferred_decay_delay", 5.0f), 0.5f, 30f),
+                DeferredDecayPctPerSec = Math.Clamp(Kv1.Float(values, "deferred_decay_pct_per_sec", 6.0f), 0.5f, 50f),
             };
         }
 
         public override bool IsInstantToggle => true;
-        public override bool IsPassiveFor(Unit caster) => Evolution == TohnoEvolution.PureNanaya;
+        public override bool IsPassiveFor(Unit caster) => Evolution == TohnoEvolution.PureNanaya || Evolution == TohnoEvolution.TrueTohno;
         public override bool CanUseWhileStunned => true;
         public override bool UsableInBuyPhase => true;
-        internal override bool BypassesOrderBuffer => true;
+        internal override bool BypassesOrderBuffer => Evolution != TohnoEvolution.TrueTohno;
         internal override bool BreaksInvisibilityOnCast => false;
         internal override bool IsHiddenFromMapActive(Unit caster) => QteTrial.Active;
         internal override bool IsComboProtectedActive(Unit caster) => QteTrial.Active;
@@ -232,7 +247,7 @@ namespace Fbt.Core
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {
-            if (StanceCancelWindow > 1e-4f && Evolution != TohnoEvolution.PureNanaya)
+            if (StanceCancelWindow > 1e-4f && Evolution != TohnoEvolution.PureNanaya && Evolution != TohnoEvolution.TrueTohno)
             {
                 remainingSeconds = StanceCancelWindow;
                 return Math.Clamp(StanceCancelWindow / Math.Max(0.05f, StanceCancelWindowDuration), 0f, 1f);
@@ -244,6 +259,7 @@ namespace Fbt.Core
         public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
             caster != null && caster.IsAlive && !caster.HasModifierActionBlocker
             && Evolution != TohnoEvolution.PureNanaya
+            && Evolution != TohnoEvolution.TrueTohno
             && BloodlustLockRemaining <= 1e-5f
             && !IsStanceSwapLocked(caster)
             && (sim == null || !sim.IsAbilityBlockedInDuel(caster, this))
@@ -296,7 +312,9 @@ namespace Fbt.Core
             || (NanayaQ2.Of(caster) is NanayaQ2 nq2 && nq2.IsActive)
             || (NanayaE2.Of(caster) is NanayaE2 ne2 && ne2.IsActive)
             || (NanayaR.Of(caster) is NanayaR nr && nr.Phase != NanayaRPhase.None)
-            || (NanayaF.Of(caster) is NanayaF nf && nf.IsActive);
+            || (NanayaF.Of(caster) is NanayaF nf && nf.IsActive)
+            || TrueTohnoCombo.Of(caster)?.Active == true
+            || PureNanayaCombo.Of(caster)?.Active == true;
 
         bool CanEnterQteTrial(Simulation sim, Unit caster)
         {
@@ -342,6 +360,8 @@ namespace Fbt.Core
                 NanayaE.Of(caster)?.CancelActive(sim, caster);
                 NanayaR.Of(caster)?.CancelActive(sim, caster);
                 NanayaCombo.Of(caster)?.CancelActive(sim, caster);
+                TrueTohnoCombo.Of(caster)?.CancelActive(sim, caster);
+                PureNanayaCombo.Of(caster)?.CancelActive(sim, caster);
                 NanayaF.Of(caster)?.CancelActive(sim, caster);
                 SatsujinkiF.Of(caster)?.CancelActive(sim, caster);
             }
@@ -389,9 +409,13 @@ namespace Fbt.Core
                 if (TohnoShikiCombo.Of(caster) is TohnoShikiCombo combo && TohnoShikiCombo.IsActive(caster))
                     combo.PutGlassesOn(sim, caster, startCooldown: false, triggerAnemia: false);
 
+                NanayaCombo.Of(caster)?.CancelActive(sim, caster);
+                TrueTohnoCombo.Of(caster)?.CancelActive(sim, caster);
+
                 if (caster.Casting is TohnoShikiQ || caster.Casting is TohnoShikiW
                     || caster.Casting is TohnoShikiE || caster.Casting is TohnoShikiR
-                    || caster.Casting is TohnoShikiCombo)
+                    || caster.Casting is TohnoShikiCombo || caster.Casting is NanayaCombo
+                    || caster.Casting is TrueTohnoCombo)
                 {
                     sim.CancelCast(caster, startCooldown: false);
                 }
@@ -402,7 +426,28 @@ namespace Fbt.Core
 
             if (evo == TohnoEvolution.TrueTohno)
             {
+                NanayaStance = false;
+                StanceCancelWindow = 0f;
                 AnemiaArmed = false;
+                MysticEyesContinuousTime = 0f;
+
+                NanayaW.Of(caster)?.CancelActive(sim, caster);
+                NanayaE.Of(caster)?.CancelActive(sim, caster);
+                NanayaR.Of(caster)?.CancelActive(sim, caster);
+                NanayaF.Of(caster)?.CancelActive(sim, caster);
+                NanayaQ2.Of(caster)?.CancelActive(sim, caster);
+                NanayaE2.Of(caster)?.CancelActive(sim, caster);
+                NanayaCombo.Of(caster)?.CancelActive(sim, caster);
+                PureNanayaCombo.Of(caster)?.CancelActive(sim, caster);
+
+                if (caster.Casting is NanayaQ || caster.Casting is NanayaW || caster.Casting is NanayaE
+                    || caster.Casting is NanayaR || caster.Casting is NanayaF || caster.Casting is NanayaQ2
+                    || caster.Casting is NanayaE2 || caster.Casting is NanayaCombo
+                    || caster.Casting is PureNanayaCombo)
+                {
+                    sim.CancelCast(caster, startCooldown: false);
+                }
+
                 EmitSelfCue(sim, caster, CueEvolveTrueTohno);
             }
         }
@@ -434,9 +479,76 @@ namespace Fbt.Core
 
         internal void ArmStanceCancel(Unit caster)
         {
-            if (caster == null || !caster.IsAlive || Evolution == TohnoEvolution.PureNanaya)
+            if (caster == null || !caster.IsAlive || Evolution == TohnoEvolution.PureNanaya || Evolution == TohnoEvolution.TrueTohno)
                 return;
             StanceCancelWindow = StanceCancelWindowDuration;
+        }
+
+        internal static void OnTrueTohnoSkillDamage(Simulation sim, Unit caster, Unit target, Ability sourceAbility, float dealt)
+        {
+            if (sim == null || !sim.IsAuthority || caster == null || target == null || !(dealt > 0f))
+                return;
+            if (!IsTrueTohno(caster) || caster.ArePassivesDisabled)
+                return;
+            if (target == caster || target.Team == caster.Team || target.Kind != UnitKind.Hero)
+                return;
+
+            var d = Of(caster);
+            if (d == null) return;
+
+            bool isTrigger = (sourceAbility is TohnoShikiR) || TohnoShikiCombo.IsActive(caster);
+
+            // Step 1: Gradual detonation of previously stored deferred wounds when hit by R or under Mystic Eyes.
+            if (isTrigger && target.IsAlive)
+            {
+                var existing = TohnoDeferredDamageModifier.Of(target, caster);
+                if (existing != null && existing.StoredDamage > 0.5f)
+                {
+                    float chunk = MathF.Min(existing.StoredDamage,
+                        MathF.Max(dealt * d.DeferredPopHitRatio, existing.PeakDamage * d.DeferredPopMinFrac));
+                    if (existing.StoredDamage - chunk < 1.0f)
+                        chunk = existing.StoredDamage;
+                    existing.StoredDamage = Math.Max(0f, existing.StoredDamage - chunk);
+
+                    using (sim.BeginAbilityDamageScope(caster, d))
+                        sim.ApplyStoredDamage(caster, target, chunk, isDirect: false, breaksInvisibility: false);
+
+                    d.EmitCue(sim, caster, CueDeferredPop, target.Position);
+
+                    if (existing.TotalDeferredDamage <= 0.5f)
+                        target.modifiers.Remove(existing);
+                }
+            }
+
+            // Step 2: Store a share of this skill hit's dealt damage as deferred Death-Line wounds.
+            if (!target.IsAlive || d.DeferredStorePct <= 0f)
+                return;
+
+            float add = dealt * (d.DeferredStorePct * 0.01f);
+            if (add <= 0.05f)
+                return;
+
+            var mod = TohnoDeferredDamageModifier.Of(target, caster)
+                ?? sim.ApplyModifier<TohnoDeferredDamageModifier>(target, caster, 9999f);
+            if (mod == null)
+                return;
+
+            mod.SettleDelay = d.DeferredSettleDelay;
+            mod.DecayDelay = d.DeferredDecayDelay;
+            mod.DecayPctPerSec = d.DeferredDecayPctPerSec;
+            mod.DecayDelayRemaining = d.DeferredDecayDelay;
+
+            if (isTrigger && d.DeferredSettleDelay > 1e-4f)
+            {
+                // Hold freshly generated wounds briefly while an R/Eyes flurry drains previously stored wounds.
+                mod.PendingDamage += add;
+                mod.SettleRemaining = d.DeferredSettleDelay;
+            }
+            else
+            {
+                mod.StoredDamage += add;
+            }
+            mod.PeakDamage = Math.Max(mod.PeakDamage, mod.TotalDeferredDamage);
         }
 
         internal static void RecordTohnoSkillHit(Simulation sim, Unit caster, Unit target, int preTohnoStacks = -1, bool killedByHit = false, int bonusStacks = 0)
@@ -490,7 +602,7 @@ namespace Fbt.Core
         {
             MysticEyesStackTimer = 0f;
             bool shouldTrigger = triggerAnemia && AnemiaArmed && caster != null && caster.IsAlive
-                && Evolution != TohnoEvolution.PureNanaya;
+                && Evolution != TohnoEvolution.PureNanaya && Evolution != TohnoEvolution.TrueTohno;
             MysticEyesContinuousTime = 0f;
             AnemiaArmed = false;
 
@@ -509,8 +621,12 @@ namespace Fbt.Core
         static bool IsStanceSwapLocked(Unit caster) =>
             (Of(caster)?.QteTrial.Active == true)
             || NanayaCombo.Of(caster)?.Active == true
+            || TrueTohnoCombo.Of(caster)?.Active == true
+            || PureNanayaCombo.Of(caster)?.Active == true
             || caster.Casting is TohnoShikiCombo
             || caster.Casting is NanayaCombo
+            || caster.Casting is TrueTohnoCombo
+            || caster.Casting is PureNanayaCombo
             || (NanayaF.Of(caster) is NanayaF nf && nf.IsActive)
             || (SatsujinkiF.Of(caster) is SatsujinkiF sf && sf.Phase != SatsujinkiFPhase.None);
 
@@ -518,7 +634,7 @@ namespace Fbt.Core
         {
             if (caster == null || !caster.IsAlive || caster.HasModifierActionBlocker)
                 return false;
-            if (Evolution == TohnoEvolution.PureNanaya || BloodlustLockRemaining > 1e-5f)
+            if (Evolution == TohnoEvolution.PureNanaya || Evolution == TohnoEvolution.TrueTohno || BloodlustLockRemaining > 1e-5f)
                 return false;
             if (IsStanceSwapLocked(caster))
                 return false;
@@ -611,6 +727,13 @@ namespace Fbt.Core
         {
             if (slot == null) return null;
 
+            if (Evolution == TohnoEvolution.TrueTohno)
+            {
+                if (slot == this) return TohnoShikiCombo.Of(caster);
+                if (slot is TohnoShikiCombo) return TrueTohnoCombo.Of(caster);
+                return null;
+            }
+
             if (NanayaF.Of(caster) is NanayaF nf && nf.OverridePlanningSlot(slot) is Ability planSlot)
                 return planSlot;
 
@@ -620,6 +743,8 @@ namespace Fbt.Core
             bool nanaya = NanayaStance || Evolution == TohnoEvolution.PureNanaya;
             if (nanaya)
             {
+                if (Evolution == TohnoEvolution.PureNanaya && slot is TohnoShikiCombo)
+                    return PureNanayaCombo.Of(caster);
                 if (NanayaSkills == null) return null;
                 for (int i = 0; i < NanayaSkills.Length; i++)
                 {
@@ -705,6 +830,8 @@ namespace Fbt.Core
 
             if (Evolution == TohnoEvolution.PureNanaya && !NanayaStance)
                 NanayaStance = true;
+            else if (Evolution == TohnoEvolution.TrueTohno && NanayaStance)
+                NanayaStance = false;
 
             if (caster != null && caster.IsAlive && TohnoShikiCombo.IsActive(caster) && MysticEyesStackInterval > 0.01f)
             {
@@ -719,7 +846,8 @@ namespace Fbt.Core
                     }
                 }
 
-                if (GetMindState(caster) == TohnoMindState.TohnoDominant && Evolution != TohnoEvolution.Satsujinki)
+                if (GetMindState(caster) == TohnoMindState.TohnoDominant
+                    && Evolution != TohnoEvolution.Satsujinki && Evolution != TohnoEvolution.TrueTohno)
                 {
                     MysticEyesContinuousTime += dt;
                     if (MysticEyesContinuousTime >= TohnoAnemiaTriggerTime - 1e-5f)
@@ -884,7 +1012,7 @@ namespace Fbt.Core
 
         int ISandboxPresetAbility.GetSandboxPresets(Unit caster, Span<SandboxPresetInfo> presets)
         {
-            if (caster == null || presets.Length < 11) return 0;
+            if (caster == null || presets.Length < 12) return 0;
             var mind = GetMindState(caster);
             presets[0] = new SandboxPresetInfo("Сброс 0/0", "Сбросить стаки, эволюцию, QTE и потерю обзора G", Evolution == TohnoEvolution.None && TohnoStacks == 0 && NanayaBaseStacks == 0 && !QteTrial.Active);
             presets[1] = new SandboxPresetInfo("+25 Тоно", "Добавить +25 зарядов Тоно (на 100 — QTE-арена Сацудзинки)");
@@ -892,12 +1020,13 @@ namespace Fbt.Core
             presets[3] = new SandboxPresetInfo("Баланс 30/30", "Выставить Равновесие (30 Тоно / 30 Наная)", Evolution == TohnoEvolution.None && mind == TohnoMindState.Balance);
             presets[4] = new SandboxPresetInfo("Тоно 60/10", "Выставить Перекос Тоно (60 / 10)", Evolution == TohnoEvolution.None && mind == TohnoMindState.TohnoDominant);
             presets[5] = new SandboxPresetInfo("Наная 10/60", "Выставить Кровь Нанаи (10 / 60)", Evolution == TohnoEvolution.None && mind == TohnoMindState.NanayaDominant);
-            presets[6] = new SandboxPresetInfo("Сацудзинки", "Мгновенная эволюция в Сацудзинки (100 Тоно, без QTE)", Evolution == TohnoEvolution.Satsujinki);
-            presets[7] = new SandboxPresetInfo("Чистый Наная", "Мгновенная эволюция в Чистого Нанаю (100 Нанаи, без QTE)", Evolution == TohnoEvolution.PureNanaya);
-            presets[8] = new SandboxPresetInfo("QTE: Наная", "Запустить QTE-битву Тоно против Нанаи (12 актов + финал G2)", QteTrial.Active && QteTrial.TargetEvolution == TohnoEvolution.PureNanaya);
-            presets[9] = new SandboxPresetInfo("QTE: Сацу", "Запустить QTE-арену Сацудзинки (бой 1 против 2: Наная и Тоно)", QteTrial.Active && QteTrial.TargetEvolution == TohnoEvolution.Satsujinki);
-            presets[10] = new SandboxPresetInfo("QTE: Ист. Тоно", "Запустить QTE-битву Нанаи против Тоно (12 актов + интерактивная G4)", QteTrial.Active && QteTrial.TargetEvolution == TohnoEvolution.TrueTohno);
-            return 11;
+            presets[6] = new SandboxPresetInfo("Сацудзинки", "Мгновенная эволюция в Сацудзинки (100 Тоно, обе стойки, быстрые глаза, без QTE)", Evolution == TohnoEvolution.Satsujinki);
+            presets[7] = new SandboxPresetInfo("Чистый Наная", "Мгновенная эволюция в Чистого Нанаю (100 Нанаи, F — Сэнса, G — контр Кёкся · Наная)", Evolution == TohnoEvolution.PureNanaya);
+            presets[8] = new SandboxPresetInfo("Истинный Тоно", "Мгновенная эволюция в Истинного Тоно (D — Глаза, F — Разлом Смерти, G — Смертельный выпад)", Evolution == TohnoEvolution.TrueTohno);
+            presets[9] = new SandboxPresetInfo("QTE: Тоно vs Наная", "Запустить QTE-битву Тоно против Нанаи (12 актов + финал G2)", QteTrial.Active && QteTrial.TargetEvolution == TohnoEvolution.PureNanaya);
+            presets[10] = new SandboxPresetInfo("QTE: Сацу", "Запустить QTE-арену Сацудзинки (бой 1 против 2: Наная и Тоно)", QteTrial.Active && QteTrial.TargetEvolution == TohnoEvolution.Satsujinki);
+            presets[11] = new SandboxPresetInfo("QTE: Наная vs Тоно", "Запустить QTE-битву Нанаи против Тоно (12 актов + интерактивная G4)", QteTrial.Active && QteTrial.TargetEvolution == TohnoEvolution.TrueTohno);
+            return 12;
         }
 
         void ISandboxPresetAbility.ApplySandboxPreset(Simulation sim, Unit caster, int presetIndex)
@@ -913,9 +1042,21 @@ namespace Fbt.Core
                         combo.PutGlassesOn(sim, caster, startCooldown: false, triggerAnemia: false);
                         combo.ResetSnapshotState();
                     }
+                    if (TrueTohnoCombo.Of(caster) is TrueTohnoCombo ttg)
+                    {
+                        ttg.CancelActive(sim, caster);
+                        ttg.ResetSnapshotState();
+                    }
+                    if (PureNanayaCombo.Of(caster) is PureNanayaCombo png)
+                    {
+                        png.CancelActive(sim, caster);
+                        png.ResetSnapshotState();
+                    }
                     ResetSnapshotState();
                     NanayaF.Of(caster)?.CancelActive(sim, caster);
                     caster.modifiers.RemoveAll(m => m is TohnoMysticEyesModifier || m is TohnoAnemiaModifier || m is TohnoResonanceModifier);
+                    for (int i = 0; i < sim.Units.Count; i++)
+                        sim.Units[i].modifiers.RemoveAll(m => m is TohnoDeferredDamageModifier dm && (dm.Caster == null || dm.Caster == caster));
                     break;
 
                 case 1: // +25 Tohno
@@ -966,21 +1107,29 @@ namespace Fbt.Core
                     CompleteEvolution(sim, caster, TohnoEvolution.PureNanaya);
                     break;
 
-                case 8: // QTE: Pure Nanaya vs Enemy Nanaya (7-beat + Clash duel of two selves)
+                case 8: // True Tohno (instant)
+                    QteTrial.Reset();
+                    NanayaStance = false;
+                    TohnoStacks = MaxStacks;
+                    NanayaBaseStacks = Math.Max(0, MaxStacks - NanayaFloor(caster));
+                    CompleteEvolution(sim, caster, TohnoEvolution.TrueTohno);
+                    break;
+
+                case 9: // QTE: Pure Nanaya vs Enemy Nanaya (7-beat + Clash duel of two selves)
                     QteTrial.Reset();
                     Evolution = TohnoEvolution.None;
                     NanayaBaseStacks = Math.Max(0, MaxStacks - NanayaFloor(caster));
                     StartQteTrial(sim, caster, TohnoEvolution.PureNanaya, ResolveQteOpponent(TohnoEvolution.PureNanaya), forceFromSandbox: true);
                     break;
 
-                case 9: // QTE: Satsujinki vs Both (Nanaya & Tohno 2v1)
+                case 10: // QTE: Satsujinki vs Both (Nanaya & Tohno 2v1)
                     QteTrial.Reset();
                     Evolution = TohnoEvolution.None;
                     TohnoStacks = MaxStacks;
                     StartQteTrial(sim, caster, TohnoEvolution.Satsujinki, ResolveQteOpponent(TohnoEvolution.Satsujinki), forceFromSandbox: true);
                     break;
 
-                case 10: // QTE: True Tohno vs Enemy Tohno
+                case 11: // QTE: True Tohno vs Enemy Tohno
                     QteTrial.Reset();
                     Evolution = TohnoEvolution.None;
                     TohnoStacks = MaxStacks;

@@ -80,12 +80,12 @@ namespace Fbt.Core
 
         internal DamageAttributionScope BeginAbilityDamageScope(Unit owner, int abilityIndex) =>
             new DamageAttributionScope(this, abilityIndex, owner != null && owner.Kind == UnitKind.Master,
-                owner != null && abilityIndex >= 0 && abilityIndex < owner.abilities.Count && owner.abilities[abilityIndex].IsCombo);
+                owner != null && abilityIndex >= 0 && abilityIndex < owner.abilities.Count && owner.abilities[abilityIndex].IsComboFor(owner));
 
         internal DamageAttributionScope BeginAbilityDamageScope(Unit owner, Ability ability) =>
             new DamageAttributionScope(this, owner != null && ability != null ? owner.abilities.IndexOf(ability) : int.MinValue,
                 owner != null && owner.Kind == UnitKind.Master,
-                ability != null && ability.IsCombo);
+                ability != null && ability.IsComboFor(owner));
 
         internal DamageAttributionScope BeginDamageScope(int code, bool fromMaster = false, bool isCombo = false) =>
             new DamageAttributionScope(this, code, fromMaster, isCombo);
@@ -107,7 +107,7 @@ namespace Fbt.Core
         {
             if (activeDamageIsCombo) return true;
             if (caster != null && activeDamageAbilityCode >= 0 && activeDamageAbilityCode < caster.abilities.Count
-                && caster.abilities[activeDamageAbilityCode].IsCombo)
+                && caster.abilities[activeDamageAbilityCode].IsComboFor(caster))
                 return true;
             return false;
         }
@@ -195,6 +195,11 @@ namespace Fbt.Core
             reason = null;
             if (caster == null || ability == null) return false;
             int slotAbilityIndex = caster.abilities.IndexOf(ability.CastFrom ?? ability);
+            if (slotAbilityIndex >= 0 && ActiveForm(caster, slotAbilityIndex) != ability)
+            {
+                for (int i = 0; i < caster.abilities.Count; i++)
+                    if (ActiveForm(caster, i) == ability) { slotAbilityIndex = i; break; }
+            }
             for (int i = 0; i < caster.modifiers.Count; i++)
             {
                 var m = caster.modifiers[i];
@@ -325,7 +330,7 @@ namespace Fbt.Core
             if (target == null || !target.IsAlive || target.IsHiddenFromMap) return false;
             if (target.IsComboProtected || target.IsComboAnchored || target.IsAnchored || target.IsProtected)
                 return false;
-            if (target.Casting != null && target.Casting.IsCombo)
+            if (target.Casting != null && target.Casting.IsComboFor(target))
                 return false;
             if (IgnoresActiveStun(target) || ReactionCharmModifier.IsStunGuarded(target))
                 return false;

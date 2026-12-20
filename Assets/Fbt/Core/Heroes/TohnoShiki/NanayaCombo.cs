@@ -187,6 +187,7 @@ namespace Fbt.Core
         protected internal override bool CanCast(Simulation sim, Unit caster)
         {
             if (caster == null || !caster.IsAlive || Active || caster.IsHiddenFromMap) return false;
+            if (TohnoShikiD.IsPureNanaya(caster)) return false;
             if (sim != null && sim.Rounds.Enabled && UsedThisRound && !sim.Wtf) return false;
             return true;
         }

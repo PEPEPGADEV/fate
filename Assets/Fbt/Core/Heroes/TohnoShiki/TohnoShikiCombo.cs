@@ -69,6 +69,7 @@ namespace Fbt.Core
         }
 
         public override bool IsCombo => true;
+        public override bool IsComboFor(Unit caster) => !TohnoShikiD.IsTrueTohno(caster);
         public override float CastTimeFor(Unit caster) =>
             TohnoShikiD.IsSatsujinki(caster) ? SatsujinkiCastTime : CastTime;
         public float EffectiveVisionDecayPerSecond(Unit caster) =>
@@ -77,6 +78,7 @@ namespace Fbt.Core
         {
             var d = TohnoShikiD.Of(caster);
             if (d != null && (d.Evolution == TohnoEvolution.Satsujinki
+                || d.Evolution == TohnoEvolution.TrueTohno
                 || (d.GetMindState(caster) == TohnoMindState.TohnoDominant && d.TohnoStacks >= 50)))
                 return Math.Max(ProjectileSliceMaxLevel, TohnoDomSliceMaxLevel);
             return ProjectileSliceMaxLevel;
@@ -85,13 +87,16 @@ namespace Fbt.Core
         {
             var d = TohnoShikiD.Of(caster);
             bool boosted = d != null && (d.Evolution == TohnoEvolution.Satsujinki
+                || d.Evolution == TohnoEvolution.TrueTohno
                 || d.GetMindState(caster) == TohnoMindState.TohnoDominant);
             return Math.Clamp(ProjectileSliceAngle + (boosted ? TohnoDomSliceAngleBonus : 0f), 30f, 360f);
         }
         protected internal override bool CanCast(Simulation sim, Unit caster) => !TohnoShikiD.IsPureNanaya(caster);
-        public override Ability AltSlotAbility(Simulation sim, Unit caster) => NanayaCombo.Of(caster);
+        public override Ability AltSlotAbility(Simulation sim, Unit caster) =>
+            TohnoShikiD.IsTrueTohno(caster) ? null : NanayaCombo.Of(caster);
         public override bool IsToggleOn(Unit caster) => IsActive(caster);
-        internal override bool IsComboAnchoredActive(Unit caster) => caster != null && caster.IsAlive && caster.Casting == this;
+        internal override bool IsComboAnchoredActive(Unit caster) =>
+            IsComboFor(caster) && caster != null && caster.IsAlive && caster.Casting == this;
         internal override bool HasSnapshotState => true;
 
         internal override void WriteState(BinaryWriter w)
@@ -199,7 +204,8 @@ namespace Fbt.Core
             var mod = TohnoMysticEyesModifier.Of(caster);
             if (mod != null && mod.Active)
             {
-                mod.StepVision(dt);
+                if (TrueTohnoCombo.Of(caster)?.Active != true)
+                    mod.StepVision(dt);
                 PermanentVisionRadius = mod.CurrentVisionRadius;
             }
             else if (PermanentVisionRadius < StartVisionRadius - 0.5f && mod == null && sim.IsAuthority)

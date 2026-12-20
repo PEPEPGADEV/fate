@@ -1062,6 +1062,7 @@ namespace Fbt.Core
         bool IsWallChainPlanning(Unit caster);
         bool IsWallChainClosed(Unit caster);
         float WallChainBounceRange(Unit caster);
+        float WallChainFinalDiveRange(Unit caster) => WallChainBounceRange(caster);
         /// <summary>Writes committed chain nodes into <paramref name="nodes"/> (X/Y = sim XY, Z = height above ground in sim units, W = 1 wall / 0 ground).</summary>
         int GetWallChainNodes(Unit caster, Span<Vector4> nodes);
         /// <summary>Writes per-node outward wall normal (X/Y = sim normal, zero for roof/ground) and wall-cling flag (Z = 1 wall-cling/kick, 0 roof/ground).</summary>

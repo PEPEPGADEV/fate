@@ -558,11 +558,15 @@ namespace Fbt.Core
                     var nfW = unit.AddAbility(new NanayaFRouteOrder(nf, isRelease: true));
                     var nq2 = unit.AddAbility(NanayaQ2.FromData());
                     var ne2 = unit.AddAbility(NanayaE2.FromData());
+                    var ttg = unit.AddAbility(TrueTohnoCombo.FromData());
+                    var png = unit.AddAbility(PureNanayaCombo.FromData());
                     nq.CastFrom = tq;
                     nw.CastFrom = tw;
                     ne.CastFrom = te;
                     nr.CastFrom = tr;
                     ng.CastFrom = tg;
+                    ttg.CastFrom = tg;
+                    png.CastFrom = tg;
                     nf.CastFrom = sf;
                     nfQ.CastFrom = tq;
                     nfW.CastFrom = tw;

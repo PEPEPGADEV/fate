@@ -1088,6 +1088,7 @@ namespace Fbt.View
                     || (!isDead && unit.Dash != null && (uint)unit.Dash.AbilityIndex < (uint)unit.Abilities.Count && unit.Abilities[unit.Dash.AbilityIndex] is ZenitsuF)
                     || (!isDead && e.HiddenInSky)
                     || (!isDead && e.LoadoutView?.HidesUnitMesh == true)
+                    || (!isDead && IsCinematicMeshHidden(unit.Id))
                     || (!isDead && loadout == Loadouts.Zenitsu && ZenitsuE.Of(unit)?.Falling == true);
                 bool showDouble = doubles != null && !isDead && !meshHidden && unit.Kind != UnitKind.Ward;
                 if (disguise)

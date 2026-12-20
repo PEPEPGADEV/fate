@@ -160,7 +160,8 @@ namespace Fbt.View
                 {
                     if (slots[i] < 0 || !world.IsSlotVisible(caster, slots[i])) continue;
                     var ab = world.ActiveForm(caster, slots[i]);
-                    if (ab is IBuildingTargetAbility bt && bt.ShouldHighlightBuildings(world, caster)
+                    if (ab is IBuildingTargetAbility bt && bt.BuildingPrefersWallKick(caster)
+                        && bt.ShouldHighlightBuildings(world, caster)
                         && ab.CanUseInCurrentState(world, caster))
                     {
                         aimingBuildingAbility = bt;
@@ -721,10 +722,11 @@ namespace Fbt.View
                 }
                 else if (worldInput && float.IsFinite(groundPoint.X) && float.IsFinite(groundPoint.Y))
                 {
+                    float diveRange = chain.WallChainFinalDiveRange(caster);
                     var delta = groundPoint - origin;
                     float dist = delta.Length();
-                    var land = dist > maxRange && dist > 1e-4f
-                        ? origin + (delta / dist) * maxRange
+                    var land = diveRange > 0f && dist > diveRange && dist > 1e-4f
+                        ? origin + (delta / dist) * diveRange
                         : groundPoint;
                     previewTarget = new System.Numerics.Vector4(land.X, land.Y, 0f, 0f);
                     previewNormal = default;

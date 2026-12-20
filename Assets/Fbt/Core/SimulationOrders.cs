@@ -99,7 +99,7 @@ namespace Fbt.Core
 
         /// <summary>True when hero Combo (G) is blocked by the Duel event (disabled for all heroes during Duel, including duelists and Tag-In allies).</summary>
         public bool IsAbilityBlockedInDuel(Unit unit, Ability ability) =>
-            ability != null && ability.IsCombo && unit != null && (Rounds.Duel.IsActive || DuelIntrusionModifier.Of(unit) != null);
+            ability != null && ability.IsComboFor(unit) && unit != null && (Rounds.Duel.IsActive || DuelIntrusionModifier.Of(unit) != null);
 
         public bool Apply(Unit unit, Order order)
         {
@@ -273,7 +273,7 @@ namespace Fbt.Core
                     }
                     if (allowCancel)
                     {
-                        if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsCombo && !unit.Casting.IgnoresStunDuringCast(unit) && !unit.IsStunned)
+                        if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsComboFor(unit) && !unit.Casting.IgnoresStunDuringCast(unit) && !unit.IsStunned)
                         {
                             unit.ClearBufferedOrders();
                             CancelCast(unit, startCooldown: false);
@@ -431,7 +431,7 @@ namespace Fbt.Core
             CancelAbilityShadow(unit);
             if (!unit.MasterCastFacingLocked) unit.FacingGoal = unit.Facing;
             CancelDashOnOrder(unit);
-            if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsCombo && !unit.Casting.IgnoresStunDuringCast(unit) && !unit.IsStunned)
+            if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsComboFor(unit) && !unit.Casting.IgnoresStunDuringCast(unit) && !unit.IsStunned)
                 CancelCast(unit, startCooldown: false);
             else if (unit.Casting != null && unit.Casting.CancelsOnMoveOrOtherCastFor(unit))
                 CancelCast(unit, startCooldown: true);
@@ -456,7 +456,7 @@ namespace Fbt.Core
             if (unit.Casting != null && unit.Casting != incomingCast)
             {
                 if (unit.Casting.CancelsOnMoveOrOtherCastFor(unit)) return true;
-                if (HasLenOrderCancel(unit) && !unit.Casting.IsCombo && !unit.Casting.IgnoresStunDuringCast(unit) && !unit.IsStunned
+                if (HasLenOrderCancel(unit) && !unit.Casting.IsComboFor(unit) && !unit.Casting.IgnoresStunDuringCast(unit) && !unit.IsStunned
                     && (incomingCast == null || (incomingCast.IsReadyFor(this, unit) && incomingCast.CanCast(this, unit))))
                     return true;
             }
@@ -594,7 +594,7 @@ namespace Fbt.Core
             }
             if (allowCancel)
             {
-                if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsCombo && !unit.Casting.IgnoresStunDuringCast(unit) && !unit.IsStunned)
+                if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsComboFor(unit) && !unit.Casting.IgnoresStunDuringCast(unit) && !unit.IsStunned)
                 {
                     unit.ClearBufferedOrders();
                     CancelCast(unit, startCooldown: false);
@@ -878,7 +878,7 @@ namespace Fbt.Core
                 if (allowCancel)
                 {
                     CancelDashOnOrder(unit);
-                    if (HasLenOrderCancel(unit) && unit.Casting != null && unit.Casting != ability && !unit.Casting.IsCombo && !unit.Casting.IgnoresStunDuringCast(unit))
+                    if (HasLenOrderCancel(unit) && unit.Casting != null && unit.Casting != ability && !unit.Casting.IsComboFor(unit) && !unit.Casting.IgnoresStunDuringCast(unit))
                     {
                         unit.ClearBufferedOrders();
                         CancelCast(unit, startCooldown: false);
@@ -1004,7 +1004,7 @@ namespace Fbt.Core
             if (Paused || IsMasterWithDeadHero(unit)) return false;
             if (allowCancel)
             {
-                if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsCombo && !unit.Casting.IgnoresStunDuringCast(unit) && !unit.IsStunned)
+                if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsComboFor(unit) && !unit.Casting.IgnoresStunDuringCast(unit) && !unit.IsStunned)
                 {
                     unit.ClearBufferedOrders();
                     CancelCast(unit, startCooldown: false);

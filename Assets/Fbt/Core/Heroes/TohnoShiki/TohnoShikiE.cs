@@ -98,7 +98,8 @@ namespace Fbt.Core
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
-        public override Ability AltSlotAbility(Simulation sim, Unit caster) => caster?.FindAbility<NanayaE>();
+        public override Ability AltSlotAbility(Simulation sim, Unit caster) =>
+            TohnoShikiD.IsTrueTohno(caster) ? null : caster?.FindAbility<NanayaE>();
 
         internal override bool PreservesAirArcOnWallHit => true;
         internal override bool AffectsUnitHeight => true;
@@ -244,7 +245,10 @@ namespace Fbt.Core
 
             bool countered = launchRaw > 0f && sim.WasHitCountered(caster, enemy, dealt);
             if (!countered)
+            {
                 TohnoShikiD.RecordTohnoSkillHit(sim, caster, enemy, preTohno, killedByHit: wasAlive && !enemy.IsAlive);
+                TohnoShikiD.OnTrueTohnoSkillDamage(sim, caster, enemy, this, dealt);
+            }
 
             if (!sim.SurvivedHit(caster, enemy, preHp, estLaunch) || !enemy.IsAlive)
             {
@@ -424,6 +428,10 @@ namespace Fbt.Core
             float dealt = sim.ApplyMagicalDamage(caster, target, slamRaw, isDirect: true);
             EmitCue(sim, caster, CueSlam, target.Position);
 
+            bool slamCountered = slamRaw > 0f && sim.WasHitCountered(caster, target, dealt);
+            if (!slamCountered && dealt > 0f)
+                TohnoShikiD.OnTrueTohnoSkillDamage(sim, caster, target, this, dealt);
+
             if (!caster.IsAlive)
             {
                 ResetState();
@@ -437,7 +445,7 @@ namespace Fbt.Core
 
             bool survivedAndNotCountered = sim.SurvivedHit(caster, target, preHp, estSlam)
                 && target.IsAlive
-                && (slamRaw <= 0f || !sim.WasHitCountered(caster, target, dealt));
+                && !slamCountered;
 
             if (survivedAndNotCountered && SlamStunDuration > 0f)
                 sim.ApplyModifier<StunModifier>(target, caster, SlamStunDuration, isDirect: true);

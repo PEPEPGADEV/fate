@@ -131,25 +131,25 @@ namespace Fbt.Core
             new BeatSpec(QteKey.R, 4.80f, 0.42f, 1.14f, 0.72f, 0.10f, 0.24f, 3.55f, 0.50f, 0.46f, QtePromptRole.Finisher),
         };
 
-        // 12-act 4-chapter Nanaya-vs-Tohno duel transitioning into interactive jo_fbt G4 (W->Q->E->W->Q->E->W->Q->E->W->Q->R, NO static Space Clash):
-        //   Ch.1 Predator Rush:    Beat1 [W Off] lunge -> Beat2 [Q Def] parry -> Beat3 [E Off] high axe-kick -> Beat4 [W Off] horizontal sweep
-        //   Ch.2 Awakened Tohno:   Beat5 [Q Def] side-kick counter -> Beat6 [E Off] Sensaa dive -> Beat7 [W Def] Tohno removes glasses + Death-Line clash
-        //   Ch.3 G4 Vanish Opener: Beat8 [Q Def] parry Mystic Eyes cleave -> backward shadow-ghost fadeout launching G4!
-        //   Ch.4 Interactive G4:   Beat9 [E Off] flank clones -> Beat10 [W Off] dual orbit + converging cross-leap launch -> Beat11 [Q Off] aerial void barrage -> Beat12 [R Finisher] giant vertical cleave + suspended blood shatter + ground slam -> OutroWin!
+        // 12-act 4-chapter Nanaya-vs-Tohno duel transitioning into interactive jo_fbt G4 (Q->Q->W->E -> Q->Q->W -> E -> E->W->Q->R, NO static Space Clash):
+        //   Ch.1 Predator Kit Blitz: Beat1 [Q Off] Sensaa dash slash -> Beat2 [Q Def] rebound spin parry -> Beat3 [W Off] knife throw + vertical axe-kick -> Beat4 [E Off] Kyokushi blink backstab
+        //   Ch.2 Steel & Mystic Eyes: Beat5 [Q Def] duck kick + rising uppercut -> Beat6 [Q Off] close-quarters dagger flurry -> Beat7 [W Def] Tohno removes glasses + first Death-Line clash
+        //   Ch.3 G4 Shadow Vanish:   Beat8 [E Def] deflect twin Death-Lines -> authentic jo_fbt G4 backward shadow-ghost fadeout!
+        //   Ch.4 Interactive G4:     Beat9 [E Off] flank clones -> Beat10 [W Off] dual orbit + scissor-leap crimson launch -> Beat11 [Q Off] aerial void barrage -> Beat12 [R Finisher] giant vertical cleave + suspended blood burst + ground slam -> OutroWin!
         static readonly BeatSpec[] EnemyTohnoBeats =
         {
-            new BeatSpec(QteKey.W, 1.54f, 0.26f, 0.98f, 0.72f, 0.11f, 0.24f, 0.54f, 0.54f, 0.48f, QtePromptRole.Offense),
-            new BeatSpec(QteKey.Q, 1.36f, 0.20f, 0.82f, 0.72f, 0.11f, 0.24f, 0.52f, 0.50f, 0.48f, QtePromptRole.Defense),
-            new BeatSpec(QteKey.E, 1.46f, 0.24f, 0.92f, 0.72f, 0.11f, 0.24f, 0.54f, 0.54f, 0.44f, QtePromptRole.Offense),
-            new BeatSpec(QteKey.W, 1.42f, 0.22f, 0.88f, 0.72f, 0.11f, 0.24f, 0.54f, 0.55f, 0.46f, QtePromptRole.Offense),
-            new BeatSpec(QteKey.Q, 1.50f, 0.26f, 0.94f, 0.72f, 0.11f, 0.24f, 0.54f, 0.50f, 0.46f, QtePromptRole.Defense),
-            new BeatSpec(QteKey.E, 1.62f, 0.34f, 1.04f, 0.72f, 0.11f, 0.24f, 0.56f, 0.54f, 0.42f, QtePromptRole.Offense),
-            new BeatSpec(QteKey.W, 2.18f, 0.86f, 1.54f, 0.72f, 0.11f, 0.24f, 0.60f, 0.50f, 0.46f, QtePromptRole.Defense),
-            new BeatSpec(QteKey.Q, 1.82f, 0.24f, 0.90f, 0.72f, 0.11f, 0.24f, 0.90f, 0.50f, 0.48f, QtePromptRole.Defense),
-            new BeatSpec(QteKey.E, 1.48f, 0.30f, 0.92f, 0.72f, 0.11f, 0.24f, 0.54f, 0.50f, 0.48f, QtePromptRole.Offense),
-            new BeatSpec(QteKey.W, 2.26f, 0.68f, 1.30f, 0.72f, 0.11f, 0.24f, 0.92f, 0.50f, 0.44f, QtePromptRole.Offense),
-            new BeatSpec(QteKey.Q, 1.40f, 0.26f, 0.84f, 0.72f, 0.11f, 0.24f, 0.54f, 0.50f, 0.46f, QtePromptRole.Offense),
-            new BeatSpec(QteKey.R, 4.60f, 0.40f, 1.10f, 0.72f, 0.10f, 0.24f, 3.35f, 0.50f, 0.46f, QtePromptRole.Finisher),
+            new BeatSpec(QteKey.Q, 1.54f, 0.26f, 0.96f, 0.72f, 0.11f, 0.24f, 0.56f, 0.54f, 0.48f, QtePromptRole.Offense),
+            new BeatSpec(QteKey.Q, 1.38f, 0.20f, 0.84f, 0.72f, 0.11f, 0.24f, 0.52f, 0.48f, 0.48f, QtePromptRole.Defense),
+            new BeatSpec(QteKey.W, 1.62f, 0.34f, 1.00f, 0.72f, 0.11f, 0.24f, 0.58f, 0.54f, 0.42f, QtePromptRole.Offense),
+            new BeatSpec(QteKey.E, 1.64f, 0.36f, 1.00f, 0.72f, 0.11f, 0.24f, 0.60f, 0.58f, 0.46f, QtePromptRole.Offense),
+            new BeatSpec(QteKey.Q, 1.48f, 0.24f, 0.88f, 0.72f, 0.11f, 0.24f, 0.56f, 0.48f, 0.48f, QtePromptRole.Defense),
+            new BeatSpec(QteKey.Q, 1.44f, 0.26f, 0.88f, 0.72f, 0.11f, 0.24f, 0.54f, 0.50f, 0.46f, QtePromptRole.Offense),
+            new BeatSpec(QteKey.W, 2.24f, 0.90f, 1.54f, 0.72f, 0.11f, 0.24f, 0.64f, 0.50f, 0.46f, QtePromptRole.Defense),
+            new BeatSpec(QteKey.E, 1.88f, 0.24f, 0.86f, 0.72f, 0.11f, 0.24f, 0.96f, 0.48f, 0.48f, QtePromptRole.Defense),
+            new BeatSpec(QteKey.E, 1.50f, 0.28f, 0.88f, 0.72f, 0.11f, 0.24f, 0.58f, 0.50f, 0.48f, QtePromptRole.Offense),
+            new BeatSpec(QteKey.W, 2.34f, 0.70f, 1.28f, 0.72f, 0.11f, 0.24f, 1.00f, 0.50f, 0.44f, QtePromptRole.Offense),
+            new BeatSpec(QteKey.Q, 1.44f, 0.26f, 0.82f, 0.72f, 0.11f, 0.24f, 0.58f, 0.50f, 0.44f, QtePromptRole.Offense),
+            new BeatSpec(QteKey.R, 4.72f, 0.38f, 1.08f, 0.72f, 0.10f, 0.24f, 3.52f, 0.50f, 0.46f, QtePromptRole.Finisher),
         };
 
         // Interim 4-beat table for Satsujinki (2v1 vs Nanaya & Tohno).

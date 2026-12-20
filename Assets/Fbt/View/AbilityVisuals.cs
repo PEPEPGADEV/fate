@@ -308,6 +308,8 @@ namespace Fbt.View
                 Core.SatsujinkiF _ => SatsujinkiF,
                 Core.TohnoShikiCombo _ => TohnoShikiCombo,
                 Core.NanayaCombo _ => NanayaCombo,
+                Core.TrueTohnoCombo _ => TrueTohnoCombo,
+                Core.PureNanayaCombo _ => PureNanayaCombo,
                 IkkiBookDash b => b.Name == IkkiBookDash.Q ? IkkiRQ : b.Name == IkkiBookDash.W ? IkkiRW : IkkiRE,
                 SealDelayedTeleport _ => SealQ,
                 SealShortTeleport _ => SealW,
@@ -366,6 +368,8 @@ namespace Fbt.View
                 return HeiDActive;
             if (ability is Core.RohanMeleeQ melee && melee.IsEmpoweredFor(caster))
                 return RohanEmpoweredQ;
+            if (ability is Core.TohnoShikiD && Core.TohnoShikiD.IsNanayaStance(caster))
+                return TohnoShikiDNanaya;
             return For(ability, caster != null && CombatBoostModifier.Of(caster) != null);
         }
 

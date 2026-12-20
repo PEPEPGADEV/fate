@@ -482,6 +482,8 @@ namespace Fbt.Core
             return false;
         }
         public virtual bool IsCombo => false;
+        /// <summary>Context-aware combo check for abilities whose combo tier depends on the caster's active form.</summary>
+        public virtual bool IsComboFor(Unit caster) => IsCombo;
         /// <summary>True when casting this ability enters a counter-attack or reactive ambush stance.</summary>
         public virtual bool IsCounterAbility(Unit caster) => false;
         /// <summary>True for dedicated defensive stances, parries, barriers, deflects, invulnerabilities, or counters.</summary>

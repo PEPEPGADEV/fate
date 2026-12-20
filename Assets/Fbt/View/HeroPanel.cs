@@ -730,9 +730,11 @@ namespace Fbt.View
                 int max = Mathf.CeilToInt(maxF);
                 bool infiniteHp = world != null && hpPool != null && world.Dummy.IsInfiniteHpTarget(world, hpPool);
                 float barrierVal = healthFake || hpPool == null ? 0f : hpPool.Barrier;
+                float deferredVal = healthFake || hpPool == null ? 0f : hpPool.DeferredDamage;
                 int barrier = Mathf.CeilToInt(barrierVal);
                 float hpFraction = maxF > 0f ? Mathf.Clamp01((float)hp / maxF) : 0f;
                 float barrierFraction = maxF > 0f ? Mathf.Clamp01(barrierVal / maxF) : 0f;
+                float deferredFraction = maxF > 0f ? Mathf.Clamp01(deferredVal / maxF) : 0f;
 
                 if (hp != shownHp || max != shownMaxHp || barrier != shownBarrier || infiniteHp != shownInfiniteHp)
                 {
@@ -752,7 +754,7 @@ namespace Fbt.View
                 else if (world == null || !world.IsSimulationPaused)
                     damageTrailFraction = Mathf.MoveTowards(damageTrailFraction, hpFraction, Time.unscaledDeltaTime * 0.65f);
 
-                healthBar.SetFill(hpFraction, damageTrailFraction, 0f, barrierFraction);
+                healthBar.SetFill(hpFraction, damageTrailFraction, 0f, barrierFraction, deferredFraction);
             }
 
             var s = StateBadge(unit, out bool danger, out bool buffed);

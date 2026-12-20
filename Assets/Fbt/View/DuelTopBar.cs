@@ -481,9 +481,10 @@ namespace Fbt.View
             Ability combo = null;
             for (int i = 0; i < unit.Abilities.Count; i++)
             {
-                if (unit.Abilities[i].IsCombo)
+                var ab = sim != null ? sim.ActiveForm(unit, i) : unit.Abilities[i];
+                if (ab != null && ab.IsComboFor(unit))
                 {
-                    combo = unit.Abilities[i];
+                    combo = ab;
                     break;
                 }
             }

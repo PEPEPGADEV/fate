@@ -59,7 +59,8 @@ namespace Fbt.Core
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => DashDistance;
         public override bool AimOnHudClick => true;
-        public override Ability AltSlotAbility(Simulation sim, Unit caster) => caster?.FindAbility<NanayaQ>();
+        public override Ability AltSlotAbility(Simulation sim, Unit caster) =>
+            TohnoShikiD.IsTrueTohno(caster) ? null : caster?.FindAbility<NanayaQ>();
 
         public float RawDamage(Unit caster) => (caster?.Agility ?? 0f) * DamageMultiplier;
 
@@ -155,7 +156,10 @@ namespace Fbt.Core
                 sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: target.Position, secondaryId: CueHit);
             bool countered = raw > 0f && sim.WasHitCountered(caster, target, dealt);
             if (!countered)
+            {
                 TohnoShikiD.RecordTohnoSkillHit(sim, caster, target, preTohno, killedByHit: wasAlive && !target.IsAlive);
+                TohnoShikiD.OnTrueTohnoSkillDamage(sim, caster, target, this, dealt);
+            }
             if (!target.IsAlive || countered) return;
             if (StunDuration > 0f)
                 sim.ApplyModifier<StunModifier>(target, caster, StunDuration);

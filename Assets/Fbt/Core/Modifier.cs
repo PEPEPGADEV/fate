@@ -109,6 +109,8 @@ namespace Fbt.Core
         public virtual bool PreventsLethalDamage => false;
         public virtual float BarrierAmount => 0f;
         public virtual float BarrierMaxAmount => 0f;
+        /// <summary>Stored deferred-damage wounds currently pending detonation on <see cref="Parent"/> (rendered as a grey HP-bar segment).</summary>
+        public virtual float DeferredDamageAmount => 0f;
         internal virtual float AbsorbBarrier(float amount) => 0f;
         internal virtual float AbsorbBarrier(Simulation sim, float amount, Unit target, Unit source, bool isDamageOverTime, Vector2? attackTravel) =>
             AbsorbBarrier(amount);
@@ -1081,6 +1083,7 @@ namespace Fbt.Core
             Register<RohanSecondWindModifier>();
             Register<RohanOffscreenModifier>();
             Register<RohanOmniscientModifier>();
+            Register<TohnoDeferredDamageModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

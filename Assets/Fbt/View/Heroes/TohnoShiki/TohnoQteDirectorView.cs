@@ -88,7 +88,10 @@ namespace Fbt.View
             public Quaternion RotOffset;
             public bool FollowRotation;
             public float Remaining;
+            public float Age;
         }
+
+        const float HitStopFxSnapOpenWindow = 0.072f;
 
         internal const float BulletTimeAnimRate = 0.34f;
         internal const float FarClipMindscape = 180f;
@@ -131,6 +134,8 @@ namespace Fbt.View
         float clashSparkTimer;
         bool lastBeatWasHit;
         UnitViews.Entry lastEntry;
+        UnitViews lastOwner;
+        int lastEntryIndex = -1;
         bool hasLiveCam;
         Vector3 liveCamPos;
         Vector3 liveCamLook;
@@ -271,6 +276,10 @@ namespace Fbt.View
             clashPushKick = 0f;
             clashSparkTimer = 0f;
             lastBeatWasHit = false;
+            if (lastOwner != null && lastEntryIndex >= 0)
+                lastOwner.HideIkkiAfterimagesFor(lastEntryIndex);
+            lastOwner = null;
+            lastEntryIndex = -1;
             lastEntry = null;
             hasLiveCam = false;
             liveCamFov = 44f;
@@ -297,6 +306,8 @@ namespace Fbt.View
             }
 
             lastEntry = e;
+            lastOwner = owner;
+            lastEntryIndex = entryIndex;
             owner.HideCinematicChromeFor(unit.Id, hideBar: true, hideOutline: true);
 
             bool justEntered = !active;
@@ -308,7 +319,7 @@ namespace Fbt.View
             bool isTohnoRoute = trial.Opponent == TohnoQteOpponent.EnemyTohno;
             bool isDualRoute = trial.Opponent == TohnoQteOpponent.EnemyBoth;
             float rawDt = (isPaused || VfxPlayer.Paused) ? 0f : Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.08f);
-            Color branchAccent = ResolveBranchAccent(trial.TargetEvolution);
+            Color branchAccent = isTohnoRoute ? NanayaAccent : ResolveBranchAccent(trial.TargetEvolution);
 
             SyncBgm(e);
 
@@ -397,9 +408,9 @@ namespace Fbt.View
             // Re-read inHitStop AFTER choreo.Step (impact frame can trigger HitStop inside Step!)
             bool postStepHitStop = hitStopRemaining > 0f;
             float vfxScale = postStepHitStop
-                ? 0.02f
+                ? 0.04f
                 : (frameCam.VfxTimeScale > 0.001f ? frameCam.VfxTimeScale : Mathf.Lerp(1.0f, BulletTimeAnimRate, bulletTimeBlend));
-            StepActiveFx(rawDt, vfxScale);
+            StepActiveFx(rawDt, vfxScale, postStepHitStop);
             if (isNanayaRoute)
                 nanayaChoreo.SyncExtraVfxClocks(vfxScale);
             else if (isTohnoRoute)
@@ -457,13 +468,19 @@ namespace Fbt.View
             if (secondaryEnemyActor != null && secondaryEnemyActor.RigKind == TohnoQteRigKind.Tohno)
                 secondaryEnemyActor.ApplyHeadGear(glassesOffActive);
 
-            // Sync grounded mirror reflection pools & contact shadows directly under duelists
+            // Sync grounded mirror reflection pools & contact shadows directly under duelists (using active G4 clone when real Nanaya is hidden!)
+            Vector3 pAnchorPos = tohnoActor != null ? tohnoActor.LocalPos : new Vector3(0f, 0f, -2.0f);
             float tAlpha = tohnoActor != null && tohnoActor.Root != null && tohnoActor.Root.activeSelf ? tohnoActor.AppliedAlpha : 0f;
+            if (isTohnoRoute && tAlpha <= 0.02f && tohnoChoreo.TryGetPrimaryCloneAnchor(out Vector3 clonePos, out float cloneAlpha))
+            {
+                pAnchorPos = clonePos;
+                tAlpha = cloneAlpha;
+            }
             float eAlpha = enemyActor != null && enemyActor.Root != null && enemyActor.Root.activeSelf ? enemyActor.AppliedAlpha : 0f;
             Color playerPoolCol = isTohnoRoute ? NanayaAccent : TohnoGlowCol;
             Color enemyPoolCol = isTohnoRoute ? TrueTohnoAccent : (isDualRoute ? DualAccent : NanayaAccent);
             arena.SetFighterAnchors(
-                tohnoActor != null ? tohnoActor.LocalPos : new Vector3(0f, 0f, -2.0f),
+                pAnchorPos,
                 tAlpha,
                 enemyActor != null ? enemyActor.LocalPos : new Vector3(0f, 0f, 2.4f),
                 eAlpha,
@@ -877,10 +894,10 @@ namespace Fbt.View
             var fx = VfxPlayer.Play(path, Stage(localPos), rot);
             if (fx == null) return null;
             fx.HasBoundClock = false; // Owned exclusively by QTE unified clock — never overwritten by UnitViews.timedEffects!
-            fx.TimeScale = hitStopRemaining > 0f ? 0.02f : Mathf.Lerp(1.0f, BulletTimeAnimRate, bulletTimeBlend);
+            fx.TimeScale = hitStopRemaining > 0f ? 1.0f : Mathf.Lerp(1.0f, BulletTimeAnimRate, bulletTimeBlend);
             if (Mathf.Abs(scale - 1f) > 1e-3f) fx.SetUniformScale(scale);
             if (tint.HasValue) fx.SetTint(tint.Value);
-            activeFx.Add(new QteFxEntry { Effect = fx, Remaining = Mathf.Max(0.06f, lifetime) });
+            activeFx.Add(new QteFxEntry { Effect = fx, Remaining = Mathf.Max(0.06f, lifetime), Age = 0f });
             return fx;
         }
 
@@ -897,12 +914,12 @@ namespace Fbt.View
             var fx = VfxPlayer.Play(path, worldPos, rot);
             if (fx == null) return null;
             fx.HasBoundClock = false;
-            fx.TimeScale = hitStopRemaining > 0f ? 0.02f : Mathf.Lerp(1.0f, BulletTimeAnimRate, bulletTimeBlend);
+            fx.TimeScale = hitStopRemaining > 0f ? 1.0f : Mathf.Lerp(1.0f, BulletTimeAnimRate, bulletTimeBlend);
             if (sequence >= 0) fx.SetSequence(sequence);
             if (Mathf.Abs(scale - 1f) > 1e-3f) fx.SetUniformScale(scale);
             if (tint.HasValue) fx.SetTint(tint.Value);
             if (playDeathImmediately) fx.Stop();
-            activeFx.Add(new QteFxEntry { Effect = fx, Remaining = Mathf.Max(0.06f, lifetime) });
+            activeFx.Add(new QteFxEntry { Effect = fx, Remaining = Mathf.Max(0.06f, lifetime), Age = 0f });
             return fx;
         }
 
@@ -922,7 +939,7 @@ namespace Fbt.View
             var fx = VfxPlayer.Play(path, pos, rot);
             if (fx == null) return null;
             fx.HasBoundClock = false;
-            fx.TimeScale = hitStopRemaining > 0f ? 0.02f : Mathf.Lerp(1.0f, BulletTimeAnimRate, bulletTimeBlend);
+            fx.TimeScale = hitStopRemaining > 0f ? 1.0f : Mathf.Lerp(1.0f, BulletTimeAnimRate, bulletTimeBlend);
             if (Mathf.Abs(scale - 1f) > 1e-3f) fx.SetUniformScale(scale);
             if (tint.HasValue) fx.SetTint(tint.Value);
             activeFx.Add(new QteFxEntry
@@ -933,8 +950,15 @@ namespace Fbt.View
                 RotOffset = rotOffset,
                 FollowRotation = followRotation,
                 Remaining = Mathf.Max(0.06f, lifetime),
+                Age = 0f,
             });
             return fx;
+        }
+
+        internal void ClearAfterimages(UnitViews owner, int entryIndex)
+        {
+            if (owner != null && entryIndex >= 0)
+                owner.HideIkkiAfterimagesFor(entryIndex);
         }
 
         internal void SpawnGhost(
@@ -1022,9 +1046,8 @@ namespace Fbt.View
             impactZoomRemaining = impactZoomDuration;
         }
 
-        void StepActiveFx(float rawDt, float vfxScale)
+        void StepActiveFx(float rawDt, float vfxScale, bool inHitStop = false)
         {
-            float scaledDt = rawDt * Mathf.Max(0.02f, vfxScale);
             for (int i = activeFx.Count - 1; i >= 0; i--)
             {
                 var entry = activeFx[i];
@@ -1034,14 +1057,18 @@ namespace Fbt.View
                     activeFx.RemoveAt(i);
                     continue;
                 }
+                // Let freshly spawned impact slashes/Death-Lines/blood bursts snap open to peak MDX extension (~0.16 s) RIGHT INSIDE the 70 ms HitStop freeze!
+                float entryScale = (inHitStop && entry.Age < 0.165f) ? 2.35f : Mathf.Max(0.02f, vfxScale);
+                float scaledDt = rawDt * entryScale;
                 fx.HasBoundClock = false;
-                fx.TimeScale = vfxScale;
+                fx.TimeScale = entryScale;
                 if (entry.Attachment != null)
                 {
                     Vector3 pos = entry.Attachment.position + (entry.FollowRotation ? entry.Attachment.rotation * entry.LocalOffset : entry.LocalOffset);
                     Quaternion rot = entry.FollowRotation ? entry.Attachment.rotation * entry.RotOffset : entry.RotOffset;
                     fx.SetControlPoint(0, pos, rot);
                 }
+                entry.Age += scaledDt;
                 entry.Remaining -= scaledDt;
                 if (entry.Remaining <= 0f)
                 {

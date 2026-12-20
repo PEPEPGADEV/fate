@@ -96,7 +96,8 @@ namespace Fbt.Core
         public override float RangeHint => LeapDistance;
         public override float AreaHint => SlashRadius;
         public override bool AimOnHudClick => true;
-        public override Ability AltSlotAbility(Simulation sim, Unit caster) => caster?.FindAbility<NanayaR>();
+        public override Ability AltSlotAbility(Simulation sim, Unit caster) =>
+            TohnoShikiD.IsTrueTohno(caster) ? null : caster?.FindAbility<NanayaR>();
 
         public float RawDamagePerSlash(Unit caster) => (caster?.Agility ?? 0f) * DamagePerSlashMult;
         public float RawTotalDamage(Unit caster) => RawDamagePerSlash(caster) * SlashCount;
@@ -472,6 +473,8 @@ namespace Fbt.Core
                         stackHitIds.Add(u.Id);
                         TohnoShikiD.RecordTohnoSkillHit(sim, caster, u, preTohno, killedByHit: wasAlive && !u.IsAlive);
                     }
+                    if (!countered && dealt > 0f)
+                        TohnoShikiD.OnTrueTohnoSkillDamage(sim, caster, u, this, dealt);
                     if (u.IsAlive && SlashStunDuration > 0f && !countered)
                         sim.ApplyModifier<StunModifier>(u, caster, SlashStunDuration, isDirect: false);
 

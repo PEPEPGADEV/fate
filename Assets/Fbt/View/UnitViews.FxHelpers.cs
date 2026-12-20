@@ -8,11 +8,13 @@ namespace Fbt.View
     {
         readonly HashSet<int> cinematicHiddenBarUnits = new HashSet<int>();
         readonly HashSet<int> cinematicHiddenOutlineUnits = new HashSet<int>();
+        readonly HashSet<int> cinematicHiddenMeshUnits = new HashSet<int>();
 
         void BeginCinematicChromeFrame()
         {
             cinematicHiddenBarUnits.Clear();
             cinematicHiddenOutlineUnits.Clear();
+            cinematicHiddenMeshUnits.Clear();
         }
 
         internal void HideCinematicChromeFor(int unitId, bool hideBar = true, bool hideOutline = true)
@@ -21,6 +23,28 @@ namespace Fbt.View
             if (hideBar) cinematicHiddenBarUnits.Add(unitId);
             if (hideOutline) cinematicHiddenOutlineUnits.Add(unitId);
         }
+
+        internal void HideCinematicMeshFor(int unitId)
+        {
+            if (unitId < 0) return;
+            cinematicHiddenMeshUnits.Add(unitId);
+            if (unitId < entries.Count)
+            {
+                var e = entries[unitId];
+                if (e != null && !e.MeshHidden)
+                {
+                    e.MeshHidden = true;
+                    if (e.Bodygroups != null) e.Bodygroups.SetMeshHidden(true, e.Renderers);
+                    else if (e.Renderers != null) foreach (var r in e.Renderers) if (r != null) r.enabled = false;
+                }
+            }
+        }
+
+        internal bool IsCinematicMeshHidden(int unitId) =>
+            unitId >= 0 && cinematicHiddenMeshUnits.Contains(unitId);
+
+        internal GameObject GetUnitModelPrefab(int unitId) =>
+            (uint)unitId < (uint)entries.Count ? entries[unitId]?.ModelPrefab : null;
 
         internal bool IsOverheadBarHidden(int unitId) =>
             unitId >= 0 && cinematicHiddenBarUnits.Contains(unitId);

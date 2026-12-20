@@ -1038,26 +1038,36 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     freeze, tight face & raised-knife close-up with razor cyan tip gleam, and wide execution plunge where Nanaya arches
     backward tall while Tohno rises upright before `TohnoQtePhase.OutroWin` so fighters never double-kneel, while capping
     missed Act 12 aftermath to `0.78` s). `TohnoQteOpponent.EnemyTohno` mirrors the same 12-act, 4-chapter, no-Clash
-    standard from Nanaya's perspective (`TohnoQteTohnoChoreography` + `TohnoQteNanayaG4Finisher`: `W→Q→E→W→Q→E→W→Q→E→W→Q→R`,
-    playing Nanaya on the left with violet rim against Enemy Tohno on the right with icy-cyan rim, Act 7 Enemy Tohno
-    Mystic Eyes glasses-removal portrait with Geoset_5 prop, Act 8 authentic WC3 G4 backward shadow-ghost vanish opener,
-    and 4 interactive G4 beats across Acts 9–12 — flank clones, twin orbit & scissor-leap cross-slash blood launch,
-    high-altitude aerial void barrage against the Blood Moon, and giant vertical sky-to-floor cleave + low-angle hero
-    suspended crimson shatter + gravity slam into `TohnoQtePhase.OutroWin`). Only `TohnoQteOpponent.EnemyBoth` currently
+    standard from Nanaya's perspective (`TohnoQteTohnoChoreography` + `TohnoQteNanayaG4Finisher`: `Q→Q→W→E→Q→Q→W→E→E→W→Q→R`
+    mapped to Nanaya's real skill slots, playing Nanaya on the left with predatory violet-crimson HUD/rim palette against
+    Enemy Tohno on the right with icy-cyan rim — Act 3 live 3D `shiki knive.mdx` throw deflected into grounded vertical
+    axe-kick `spell_slam_six`, Act 4 Kyokushi decoy + behind-the-back cross-through slash, Act 5 lateral duck-weave into
+    rising `spell_slam_five`, Act 6 orbiting `shikindg2` reverse-grip flurry, Act 7 Enemy Tohno glasses-in-hand `morph`
+    portrait with Geoset_5 prop, Act 8 authentic WC3 G4 backward shadow-ghost vanish opener, and 4 interactive G4 beats
+    across Acts 9–12 — flank clones with clone-anchored floor pools & isolated center cyan light, twin orbit & high/low
+    asymmetric scissor-leap X-slash + `!blood-special-2`/`biaoxue_2` crimson geyser launch, high-altitude aerial void
+    barrage with `-38°` backward-pitched Tohno against the Blood Moon, and YZ-plane `86°` giant vertical sky-to-floor
+    cleave + foreground 3/4 turn-away hero landing with suspended crimson blood burst + collapsed hands-and-knees ground
+    slam into `TohnoQtePhase.OutroWin`). Only `TohnoQteOpponent.EnemyBoth` currently
     retains the interim 4-beat + `Space` Clash structure until promoted to a bespoke choreography; failing returns Tohno
     unevolved to `TohnoQteTrial.ReturnPosition` with a `qte_fail_stack_penalty` rollback (`25`).
     `TohnoQteDirectorView` mirrors `FollowCamera`'s exact exponential position/FOV smoothing (with fast FOV response for
     crisp crash-zoom punches) so `TohnoQteArenaView` Moon/lights and 3D-projected `QteTrialOverlay` reticles stay locked
-    to the live gliding camera. `TohnoQteNanayaChoreography` preserves the 180-degree rule across all interactive beats
+    to the live gliding camera, clears lingering afterimages alongside `TohnoQteDirectorView.TrimActiveFx` on hard cuts
+    (`TohnoQteDirectorView.ClearAfterimages`), and pre-warms freshly spawned impact MDX effects at `2.35×` across their
+    initial `0.165` s MDX age window during HitStop so Death-Lines (`re1`/`re2`), vertical cleaves, and crimson bursts
+    snap open to peak extension inside the frozen impact frame instead of stalling at `t = 0`. `TohnoQteNanayaChoreography`
+    preserves the 180-degree rule across all interactive beats
     (keeping `+X` hemisphere angles + clean `+X` 3/4 flurry sweep so Tohno stays left and Nanaya right during prompts;
     reserving `-X` cuts for non-interactive G2 execution, paired with `TohnoQteDirectorView.TrimActiveFx`), samples exact
     bone-measured forward blade-extension peaks (spell_three 0.70 s, attack_1 0.35 s, spell_four 0.42 s, attack
     0.93 s, spell_one_alternate 1.84 s) with gap-clamped contact sparks, and drives QTE-owned `VfxPlayer` clocks
-    (`1.0×` → `0.34×` via `TohnoQteDirectorView.BulletTimeAnimRate`, `0.02×` hit-stop). VFX follow a strict 3-tier
-    escalation: Acts 1–8 (glasses ON) use metallic sparks, razor silver flash needles, sonic shock rings, rolled crescents,
-    flurry ribbons, and shadow blinks with zero Death-Lines; Acts 9–11 (glasses OFF) unlock scaled, offset cyan/crimson
-    Death-Lines; Act 12 adds crimson mist + crossed spatial beams + sonic burst. (Rejected: `UnitViews.SpawnTimed`,
-    decoupled `AnimationState.speed`, horizontal-split slow-mo kicks, oversized cartoon starbursts, stacked Death-Line
+    (`1.0×` → `0.34×` via `TohnoQteDirectorView.BulletTimeAnimRate`, `0.04×` post-burst hit-stop). VFX follow a strict 3-tier
+    escalation: glasses-ON acts use metallic glints, razor flash needles, sonic shock rings, rolled crescents,
+    flurry ribbons, and shadow blinks with zero Death-Lines; glasses-OFF acts unlock scaled, offset cyan/crimson
+    Death-Lines; climax acts add crimson blood sprays + crossed spatial beams + sonic burst. (Rejected: `UnitViews.SpawnTimed`,
+    decoupled `AnimationState.speed`, freezing `0`-age MDX slashes at `0.02×` during HitStop, upright `stand_hit_2` in mid-air,
+    symmetrical co-altitude clone leaps, horizontal-split slow-mo kicks, oversized cartoon starbursts, stacked Death-Line
     white cores, flat grey shatter triangles, and `-X` interactive flips — all broke spatial readability or hid blades.)
 - 2026-12-20 — Nanaya F wall-kick parkour (`NanayaF`, `NanayaFRouteOrder`, `IBuildingTargetAbility`,
   `IWallChainPreviewAbility`, `NanayaFView`):
@@ -1070,6 +1080,52 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     fidelity and lets repeated crossings slice enemies with diminishing repeat damage while escalating per bounce.
     (Rejected: custom `Ability.StepAbility` line sweep bypassing `Simulation.StartDash` — would duplicate clash/barrier logic;
     hardcoding building heights — mismatched tall vs low Fuyuki roofs.)
+- 2026-12-20 — True Tohno form (`TohnoEvolution.TrueTohno`, `TohnoShikiD`, `TohnoDeferredDamageModifier`, `TrueTohnoCombo`,
+  `Ability.IsComboFor`, `TrueTohnoGComboView`, `TrueTohnoGComboCam`):
+  - **Context-aware `Ability.IsComboFor(Unit)` for form-remapped G → F Mystic Eyes**: in `TohnoEvolution.TrueTohno`,
+    `TohnoShikiD.OverrideSlotForm` remaps F (`SatsujinkiF`) → `TohnoShikiCombo` and G (`TohnoShikiCombo`) → `TrueTohnoCombo`
+    while keeping `HeroPanel` slot layout bound to base slot `Ability.IsCombo`. Overriding `Ability.IsComboFor(Unit)` on
+    `TohnoShikiCombo` (returning `false` in `TohnoEvolution.TrueTohno`) keeps shared `SimulationOrders.cs`,
+    `SimulationCombat.cs`, `SimulationItems.cs`, and `DuelTopBar` hero-agnostic so Mystic Eyes on F is usable during Duel,
+    refreshable by non-combo resets, interruptible like a regular F skill, and never falsely combo-anchored, while
+    `TrueTohnoCombo` holds full G-combo rules. (Rejected: duplicating `TohnoShikiCombo` into a second ability class — would
+    split permanent vision cap state.)
+  - **Pending-settle + gradual-drain `TohnoDeferredDamageModifier`**: True Tohno's Q/W/E/R deal normal damage and store
+    30% of dealt damage into `TohnoDeferredDamageModifier` (registered append-only in `ModifierTypes`, using `Remaining = 9999f`
+    with `InfiniteDuration == false` so `Simulation` steps it every tick). When triggered by `TohnoShikiR` or any skill under
+    Mystic Eyes, each hit consumes `max(dealt * 0.60, peak * 0.08)` from `TohnoDeferredDamageModifier.StoredDamage` via
+    `Simulation.ApplyStoredDamage` (pre-mitigated, no double scaling/recursion) while freshly generated wounds from the
+    triggering hit wait `0.28` s in `TohnoDeferredDamageModifier.PendingDamage` before promoting to
+    `TohnoDeferredDamageModifier.StoredDamage`, preventing multi-hit flurries (`TohnoShikiW`/`TohnoShikiR`) from
+    self-bouncing `0 → +x → 0` on the same cast; `TohnoDeferredDamageModifier.TotalDeferredDamage` feeds both overhead
+    badges (`ЛИНИИ`/`КАЗНЬ`) and `TrueTohnoCombo`'s `< 35%` effective-HP execute check (`Health - TotalDeferredDamage < 0.35 * MaxHealth`).
+    (Rejected: dumping 100% deferred damage on a single R slash — felt like instant burst rather than Death-Line unraveling.)
+  - **1-to-1 WC3 YY_GYC (`TrueTohnoCombo`, `TrueTohnoGComboView`, `TrueTohnoGComboCam`)**: deterministic piecewise
+    sampling of `sequence_39` → `spell_two_alternate` with exact `0.42`/`0.58`/`1.04` s freeze holds and bind-pose reset
+    (`TohnoComboCloneRig` + `Bodygroups.Init`) on clip switches prevents unkeyed neck/head bone drift; neutral
+    `UnitViews.HideCinematicMeshFor` hides any victim hero/master mesh per frame without hero checks or stuck-invisible
+    leaks. Authentic `fbt.w3x`/`jo_fbt` MDX assets are used 1-to-1: `orgia mode6.mdx`, `slash_ref2_e.mdx` (`1.05`,
+    `BASE_ANG + 90°`), `slash_ref4_e.mdx` (`1.05`, `BASE_ANG + 90°`), `re1.mdx` (`1.25`), `starcyclenoneshockwave.mdx`
+    (`0.35`), authentic `27208` B `deathanimve.mdx` (`2.75` + immediate `VfxPlayer.Effect.Stop()` for Death shatter sequence + `pieces.png`),
+    and `kuriyamaq.mdx` (`1.75`). `TrueTohnoCombo.RushDistWc3 = 198f` over `0.12` s matches WC3
+    `YDWETimerPatternRushSlide(150, 0.10, 0.03)` (`90 + 63 + 36 + 9`), and `TrueTohnoGComboCam` uses WC3 4:3 Hor+
+    vertical FoV so Shiki, the knocked-down victim (Stand frame 0 pitched `-82°`), and overhead knife glint stay
+    cleanly framed on 16:9 screens. (Only camera shortcut: Cut 3's singular `0° → 90°` WC3 hFoV starts at `44° → 72°`.)
+- 2026-12-21 — Pure Nanaya counter G combo (`PureNanayaCombo`, `PureNanayaGComboView`, `PureNanayaGComboCam`, `TohnoComboCloneRig`):
+  - **Live `MdxInstance` mesh for `e01N` opener without mutating `qiye1.fbx`**: WC3 QY_G2 spawns `e01N` (`nanaya shiki.mdx`,
+    SEQ 0 spanning `15333..17000` ms) for the `0.00..0.52` s backstep-spin-overhead-knife opener, whereas `qiye1.fbx`'s
+    `spell_five` was trimmed to `15880..17000` ms (mid-leap). `PureNanayaGComboView` renders `war3mapimported/nanaya shiki.mdx`
+    directly through `MdxInstance` (`UnitScale = 0.74f`, exact `1.905` m match to `qiye1.fbx`) onto a live URP `MeshRenderer`
+    sharing `qiye1.fbx`'s HeroLitTwoSided material and lazy `Fbt/ParticleModel` fade, preserving 1-to-1 opener staging
+    without re-authoring `qiye1.fbx`. Shared `TohnoComboCloneRig` (Rule of Two) serves both `TrueTohnoGComboView` and
+    `PureNanayaGComboView` for rest-pose-safe `Animation` sampling and smooth alpha fade.
+  - **No black backdrop & fair duel counter rules**: per design, `PureNanayaGComboCam` omits WC3's `e01J` black dome
+    (`BlackBackdrop = false`, `FarClipPlane = 0`) so all 4 WC3 cuts (preserving WC3's `0.52 → 1.00` timer jump = `2.72` s
+    wall-clock) play over live Fuyuki. During the `1.00` s `PureNanayaComboStage.Stance`, Pure Nanaya moves/acts freely with
+    zero false invulnerability or combo-anchoring; single non-DoT enemy hits `>= 75` trigger the LVL 4 counter (respecting
+    LVL 4+ defenses and `Unit.IsComboProtected`/`Unit.IsComboAnchored`), finishing with `11.0 × AGI` magical damage or execution at
+    `<= 40%` HP (adapted from WC3's `60%` for `2000`-HP duels) plus `2.00` s stun. (Rejected: `qiye1.fbx` `spell_five`
+    fallback — loses the iconic backstep-spin knife raise; keeping WC3's `e01J` black dome — hides live Fuyuki.)
 
 ## Networking
 

@@ -1009,6 +1009,35 @@ namespace Fbt.View
                         }
                         break;
                     }
+                    case TohnoDeferredDamageModifier tDef when tDef.TotalDeferredDamage > 0.5f:
+                    {
+                        int totalDmg = Mathf.RoundToInt(tDef.TotalDeferredDamage);
+                        float frac = tDef.PeakDamage > 0.5f ? Mathf.Clamp01(tDef.TotalDeferredDamage / tDef.PeakDamage) : 1f;
+                        var combo = TrueTohnoCombo.Of(tDef.Caster);
+                        bool execReady = combo != null && TrueTohnoCombo.IsExecuteThresholdMet(tDef.Caster, unit, combo.ExecuteHpPercent);
+                        string desc = null;
+                        if (includeTooltipText)
+                        {
+                            string execNote = execReady
+                                ? " Цель в пороге казни G «Смертельный выпад» (<35% эффективного здоровья)!"
+                                : " Учитывается в пороге казни G «Смертельный выпад» (<35% эффективного здоровья).";
+                            desc = tDef.DecayDelayRemaining > 0.05f
+                                ? $"Накоплено {totalDmg} отложенного урона от Истинного Тоно. Попадания R или способностями при открытых Мистических глазах (F) постепенно раскрывают этот урон. Спад начнётся через {tDef.DecayDelayRemaining:0.0} с (нельзя развеять).{execNote}"
+                                : $"Накоплено {totalDmg} отложенного урона от Истинного Тоно (угасает). Попадания R или способностями при открытых Мистических глазах (F) постепенно раскрывают этот урон (нельзя развеять).{execNote}";
+                        }
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = $"tohno-deferred-dmg-{tDef.Caster?.Id ?? -1}",
+                            Kind = HudBuffKind.Debuff,
+                            Glyph = execReady ? "КАЗНЬ" : "ЛИНИИ",
+                            Badge = totalDmg.ToString(),
+                            Remaining = tDef.DecayDelayRemaining > 0.05f ? tDef.DecayDelayRemaining : 0f,
+                            Fraction = frac,
+                            Title = execReady ? "Линии смерти · Порог казни" : "Линии смерти (отложенный урон)",
+                            Description = desc,
+                        });
+                        break;
+                    }
                     case ZenitsuStoredDamageModifier zStored when zStored.StoredDamage > 0.5f:
                     {
                         int dmg = Mathf.RoundToInt(zStored.StoredDamage);
@@ -1423,19 +1452,24 @@ namespace Fbt.View
             if (d.Evolution != TohnoEvolution.None)
             {
                 bool saju = d.Evolution == TohnoEvolution.Satsujinki;
+                bool trueTohno = d.Evolution == TohnoEvolution.TrueTohno;
                 results.Add(new HudBuffInfo
                 {
                     Key = "tohno-evolution",
-                    Kind = saju ? HudBuffKind.Buff : HudBuffKind.Parry,
-                    Glyph = saju ? "САЦУ" : "НАН+",
-                    Badge = saju ? "100" : "100",
+                    Kind = (saju || trueTohno) ? HudBuffKind.Buff : HudBuffKind.Parry,
+                    Glyph = trueTohno ? "ИСТ" : (saju ? "САЦУ" : "НАН+"),
+                    Badge = "100",
                     Remaining = -1f,
                     Fraction = 1f,
-                    Title = saju ? "Пробуждение: Сацудзинки" : "Пробуждение: Чистый Наная",
+                    Title = trueTohno
+                        ? "Пробуждение: Истинный Тоно"
+                        : (saju ? "Пробуждение: Сацудзинки" : "Пробуждение: Чистый Наная"),
                     Description = includeTooltipText
-                        ? (saju
-                            ? "Обе стойки сохранены. Способность F в стойке Тоно заменена на Разлом Смерти; повязка (G) снимается быстрее и медленнее снижает обзор."
-                            : "Стойка Тоно навсегда отключена. Рывки Нанаи быстрее, перехват F оглушает врагов, а убийства сбрасывают Q и F.")
+                        ? (trueTohno
+                            ? "Смена стойки на D отключена: способности накладывают отложенный урон, постепенно раскрывающийся от R или с открытыми глазами. Мистические глаза перенесены на F, а на G открыт «Смертельный выпад» (казнь при эффективном здоровье ниже 35%)."
+                            : (saju
+                                ? "Обе стойки сохранены. Способность F в стойке Тоно заменена на Разлом Смерти; повязка (G) снимается быстрее и медленнее снижает обзор."
+                                : "Стойка Тоно навсегда отключена. Рывки Нанаи быстрее, перехват F оглушает врагов, а убийства сбрасывают Q и F."))
                         : null,
                 });
             }

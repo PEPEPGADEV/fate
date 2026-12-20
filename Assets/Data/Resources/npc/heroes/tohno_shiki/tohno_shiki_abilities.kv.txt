@@ -134,6 +134,12 @@
 			"nanaya_dom_kill_cd_refund_pct"	"40"
 			"nanaya_bloodlust_lock_duration"	"3.5"
 			"qte_fail_stack_penalty"		"25"
+			"deferred_store_pct"			"30"
+			"deferred_pop_hit_ratio"		"0.60"
+			"deferred_pop_min_frac"			"0.08"
+			"deferred_settle_delay"			"0.28"
+			"deferred_decay_delay"			"5.0"
+			"deferred_decay_pct_per_sec"	"6.0"
 		}
 	}
 
@@ -440,6 +446,33 @@
 			"act2_slash_agi_mult"		"0.60"
 			"act2_blood_burst_agi_mult"	"1.00"
 			"final_agi_mult"			"4.00"
+			"post_stun_duration"		"2.00"
+		}
+	}
+
+	"true_tohno_combo"
+	{
+		"CombatLevel"					"4"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.10"
+			"custom_cooldown"			"260.0"
+			"cast_range"				"220"
+			"execute_hp_percent"		"35"
+		}
+	}
+
+	"pure_nanaya_combo"
+	{
+		"CombatLevel"					"4"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.0"
+			"custom_cooldown"			"200.0"
+			"stance_duration"			"1.00"
+			"counter_min_damage"		"75"
+			"damage_agi_mult"			"11.0"
+			"execute_hp_percent"		"40"
 			"post_stun_duration"		"2.00"
 		}
 	}

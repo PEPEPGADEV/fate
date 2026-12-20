@@ -1,0 +1,413 @@
+using Fbt.Core;
+using UnityEngine;
+
+namespace Fbt.View
+{
+    /// <summary>
+    /// Exact 1-to-1 presentation controller for True Tohno Shiki's G ultimate (<c>true_tohno_combo</c>,
+    /// WC3 <c>A04R</c> / <c>Trig_YY_GYC</c>, <c>4.20 s</c> on <c>toono_shiki2.fbx</c>).
+    /// Zero speedup, zero invented extras: deterministic clip sampling (<c>sequence_39</c> → <c>spell_two_alternate</c>
+    /// with exact <c>0.42</c>/<c>0.58</c>/<c>1.04 s</c> freeze holds), glasses-off geoset enforcement, cloned victim
+    /// with recoil freeze + <c>1.84 s</c> knockdown + <c>3.20 s</c> shatter over the live Fuyuki map (no black backdrop),
+    /// WC3 MDX VFX (<c>orgia mode6</c>, <c>slash_ref2_e</c>, <c>slash_ref4_e</c>, <c>re1</c>,
+    /// <c>starcyclenoneshockwave</c>, <c>DeathAnimVE</c>, <c>kuriyamaq</c>),
+    /// and WC3 SFX/voice lines (<c>YY-F1</c>, <c>YY-FYY</c>, <c>YY-FYY2</c>, <c>YY-F3</c>, <c>YY-F4</c>).
+    /// </summary>
+    internal sealed class TrueTohnoGComboView
+    {
+        const float Wc3ToMeters = TrueTohnoCombo.Wc3ToSim * WorldScale.MetersPerUnit; // 0.0065 m/WC3u
+
+        const string MdxOrgia = AbilityVisual.TrueTohnoOrgiaMdx;
+        const string MdxSlash1 = AbilityVisual.TrueTohnoSlash1Mdx;
+        const string MdxSlash2 = AbilityVisual.TrueTohnoSlash2Mdx;
+        const string MdxDeathLine = "war3mapimported/re1.mdx";
+        const string MdxStarGlint = AbilityVisual.TrueTohnoStarGlintMdx;
+        const string MdxDeathShatter = "war3mapimported/deathanimve.mdx";
+        const string MdxBloodMist = "war3mapimported/kuriyamaq.mdx";
+
+        const string SfxSlash = "TohnoShiki/YY-F1";
+        const string SfxVoiceThisIs = "TohnoShiki/YY-FYY";
+        const string SfxVoiceKills = "TohnoShiki/YY-FYY2";
+        const string SfxShatter = "TohnoShiki/YY-F3";
+        const string SfxPlungeFlash = "TohnoShiki/YY-F4";
+
+        const string ClipOpener = "sequence_39";
+        const string ClipExecute = "spell_two_alternate";
+
+        static readonly Color FlashRed90 = new Color(1.00f, 0.00f, 0.00f, 0.90f);
+        static readonly Color FlashRedClear = new Color(1.00f, 0.00f, 0.00f, 0.00f);
+        static readonly Color FlashWhite100 = new Color(1.00f, 1.00f, 1.00f, 1.00f);
+        static readonly Color FlashWhite90 = new Color(1.00f, 1.00f, 1.00f, 0.90f);
+        static readonly Color FlashWhiteClear = new Color(1.00f, 1.00f, 1.00f, 0.00f);
+
+        readonly TrueTohnoGComboCam camDirector = new TrueTohnoGComboCam();
+
+        TohnoComboCloneRig casterRig;
+        TohnoComboCloneRig victimRig;
+        string victimIdleClip;
+        string victimHitClip;
+        int clonedVictimId = -1;
+
+        bool active;
+        bool ownsScreenFlash;
+        bool isPaused;
+
+        bool cueOpenerFired;
+        bool cueSlash1Fired;
+        bool cueSlash2Fired;
+        bool cueCloseupFired;
+        bool cueGlintFired;
+        bool cueVoiceKillsFired;
+        bool cuePlungeFired;
+
+        public bool HidesCasterMesh => active;
+
+        public void Reset(bool destroyImmediate)
+        {
+            if (ownsScreenFlash)
+            {
+                ownsScreenFlash = false;
+                GameHud.ClearScreenFlash();
+            }
+            DestroyClones();
+            active = false;
+            cueOpenerFired = false;
+            cueSlash1Fired = false;
+            cueSlash2Fired = false;
+            cueCloseupFired = false;
+            cueGlintFired = false;
+            cueVoiceKillsFired = false;
+            cuePlungeFired = false;
+            camDirector.Reset();
+        }
+
+        public void OnPauseChanged(bool paused)
+        {
+            isPaused = paused;
+            camDirector.SetPaused(paused);
+        }
+
+        public void OnModelSwapped(UnitViews owner, UnitViews.Entry prev, UnitViews.Entry next)
+        {
+            // Clones own their own toono_shiki2 instance; no dependency on the real unit's swapped model.
+        }
+
+        public void OnLateUpdate(UnitViews owner, UnitViews.Entry e, int entryIndex)
+        {
+            // All clone transforms and sampled poses are driven cleanly during Step().
+        }
+
+        public bool Step(
+            UnitViews owner,
+            UnitViews.Entry e,
+            int entryIndex,
+            Simulation drawnWorld,
+            Unit unit,
+            bool hidden,
+            bool ownHeroUnit)
+        {
+            var combo = unit != null ? TrueTohnoCombo.Of(unit) : null;
+            if (combo == null || !combo.Active || !unit.IsAlive)
+            {
+                if (active)
+                    Reset(destroyImmediate: false);
+                return false;
+            }
+
+            if (!active)
+            {
+                // Fresh start (or repeat cast): clear any leftover flags cleanly.
+                Reset(destroyImmediate: false);
+                active = true;
+            }
+
+            float total = combo.TotalElapsed;
+            var stage = combo.Stage;
+
+            Vector3 groundAnchor = WorldScale.ToWorld(combo.CasterAnchorPos);
+            Vector3 fwd = ResolveFacing(combo);
+            Vector3 left = new Vector3(-fwd.z, 0f, fwd.x);
+            Vector3 groundVictim = groundAnchor + fwd * (TrueTohnoCombo.SeparationWc3 * Wc3ToMeters);
+
+            float rushT = stage == TrueTohnoComboStage.Opener
+                ? 0f
+                : (stage == TrueTohnoComboStage.RushAndSlash1 ? Mathf.Clamp01(combo.StageElapsed / TrueTohnoCombo.RushDuration) : 1f);
+            float rushU = 1f - (1f - rushT) * (1f - rushT);
+            Vector3 casterNow = groundAnchor + fwd * (TrueTohnoCombo.RushDistWc3 * rushU * Wc3ToMeters);
+            Vector3 casterRushed = groundAnchor + fwd * (TrueTohnoCombo.RushDistWc3 * Wc3ToMeters);
+
+            int viewerId = owner.ActiveOwnUnit != null ? owner.ActiveOwnUnit.Id : -1;
+            bool isParticipant = ownHeroUnit || (viewerId >= 0 && viewerId == combo.VictimId);
+            bool sceneVisible = isParticipant || !hidden;
+
+            // Hide real caster chrome + real victim mesh & chrome (auto-restored on next frame when combo ends).
+            if (isParticipant)
+                owner.HideCinematicChromeFor(unit.Id, hideBar: true, hideOutline: true);
+            if (combo.VictimId >= 0)
+            {
+                owner.HideCinematicMeshFor(combo.VictimId);
+                if (isParticipant)
+                    owner.HideCinematicChromeFor(combo.VictimId, hideBar: true, hideOutline: true);
+            }
+
+            // Spawn & pose caster clone (toono_shiki2.fbx, glasses OFF) and victim clone.
+            EnsureClones(owner, combo.VictimId);
+            UpdateCasterClone(casterNow, fwd, total, sceneVisible);
+            UpdateVictimClone(groundAnchor.y, groundVictim, casterRushed, fwd, left, total, stage, sceneVisible);
+
+            // Deterministic timeline cues matching war3map.j:60296-60949.
+            TriggerTimelineCues(owner, unit, combo, groundAnchor, groundVictim, casterRushed, fwd, left, total, sceneVisible, isParticipant);
+
+            // Queue exact 5-cut WC3 camera for participants.
+            camDirector.QueueCamera(owner, combo, groundAnchor, fwd, isParticipant);
+            return true;
+        }
+
+        public void OnAbilityCue(UnitViews owner, UnitViews.Entry e, Unit unit, in SimEvent ev, bool own, bool hidden)
+        {
+            if (ev.SecondaryId == TrueTohnoCombo.CueEnd && active)
+                Reset(destroyImmediate: false);
+        }
+
+        void EnsureClones(UnitViews owner, int victimId)
+        {
+            if (casterRig == null)
+            {
+                var prefab = owner.ResolveTohnoShikiModel(0);
+                casterRig = TohnoComboCloneRig.Spawn(prefab, "TrueTohnoG_CasterClone", isTohnoCaster: true);
+            }
+
+            if (victimId >= 0 && (victimRig == null || clonedVictimId != victimId))
+            {
+                victimRig?.DestroyRig();
+                victimRig = null;
+                clonedVictimId = victimId;
+                var vPrefab = owner.GetUnitModelPrefab(victimId) ?? owner.ResolveTohnoShikiModel(0);
+                victimRig = TohnoComboCloneRig.Spawn(vPrefab, "TrueTohnoG_VictimClone", isTohnoCaster: false);
+                victimIdleClip = null;
+                victimHitClip = null;
+                if (victimRig?.Anim != null)
+                {
+                    victimIdleClip = TohnoComboCloneRig.PickClip(victimRig.Anim, "stand", "stand_ready", "idle");
+                    victimHitClip = TohnoComboCloneRig.PickClip(victimRig.Anim, "stand_hit", "stand_hit_1", "stand_hit_2", "death", victimIdleClip);
+                }
+            }
+        }
+
+        void UpdateCasterClone(Vector3 pos, Vector3 fwd, float total, bool visible)
+        {
+            if (casterRig == null || casterRig.Root == null) return;
+            if (casterRig.Root.activeSelf != visible) casterRig.Root.SetActive(visible);
+            if (!visible) return;
+
+            casterRig.Root.transform.position = pos;
+            casterRig.Root.transform.rotation = Quaternion.LookRotation(fwd, Vector3.up);
+
+            if (total < TrueTohnoCombo.OpenerDuration)
+                casterRig.Sample(ClipOpener, 0f, forceGlassesOff: true);
+            else
+                casterRig.Sample(ClipExecute, SampleSpellTwoAlternateTime(total), forceGlassesOff: true);
+        }
+
+        /// <summary>
+        /// Exact deterministic piecewise playback of <c>spell_two_alternate</c> across <c>1.00..4.20 s</c>
+        /// matching <c>war3map.j:60309-60635</c> freeze intervals (<c>1.42..1.74</c>, <c>1.90..2.14</c>, <c>2.60..3.00 s</c>).
+        /// </summary>
+        internal static float SampleSpellTwoAlternateTime(float totalElapsed)
+        {
+            if (totalElapsed <= 1.00f) return 0f;
+            if (totalElapsed <= 1.42f) return totalElapsed - 1.00f;               // 0.00 -> 0.42
+            if (totalElapsed <= 1.74f) return 0.42f;                              // Freeze #1 (0.32 s)
+            if (totalElapsed <= 1.90f) return 0.42f + (totalElapsed - 1.74f);     // 0.42 -> 0.58
+            if (totalElapsed <= 2.14f) return 0.58f;                              // Freeze #2 (0.24 s)
+            if (totalElapsed <= 2.60f) return 0.58f + (totalElapsed - 2.14f);     // 0.58 -> 1.04
+            if (totalElapsed <= 3.00f) return 1.04f;                              // Freeze #3 (0.40 s, raised knife)
+            return 1.04f + (totalElapsed - 3.00f);                                // 1.04 -> 1.867+ (plunge & crouch)
+        }
+
+        void UpdateVictimClone(
+            float floorY,
+            Vector3 groundVictim,
+            Vector3 casterRushed,
+            Vector3 fwd,
+            Vector3 left,
+            float total,
+            TrueTohnoComboStage stage,
+            bool visible)
+        {
+            if (victimRig == null || victimRig.Root == null) return;
+
+            bool shattered = stage == TrueTohnoComboStage.PlungeAndKill || total >= 3.20f;
+            bool show = visible && !shattered;
+            if (victimRig.Root.activeSelf != show) victimRig.Root.SetActive(show);
+            if (!show) return;
+
+            if (total < 1.84f)
+            {
+                victimRig.Root.transform.position = new Vector3(groundVictim.x, floorY, groundVictim.z);
+                victimRig.Root.transform.rotation = Quaternion.LookRotation(-fwd, Vector3.up);
+                if (total < 1.20f)
+                    victimRig.Sample(victimIdleClip, total % 1.0f, forceGlassesOff: false);
+                else
+                    victimRig.Sample(victimHitClip, Mathf.Min(0.10f, total - 1.20f), forceGlassesOff: false);
+            }
+            else
+            {
+                // Knocked flat onto ground (WC3 e006 pitch -280° at caster + 65*(facing+90°) + 85*(facing+180°), L60468-60487).
+                // WC3 e006 attaches the victim model frozen at Stand frame 0 so every hero lies cleanly on top of the floor.
+                Vector3 liePos = casterRushed + left * (65f * Wc3ToMeters) - fwd * (85f * Wc3ToMeters);
+                liePos.y = floorY + 0.14f;
+                victimRig.Root.transform.position = liePos;
+                victimRig.Root.transform.rotation = Quaternion.LookRotation(-fwd, Vector3.up) * Quaternion.Euler(-82f, 0f, 0f);
+                victimRig.Sample(victimIdleClip, 0f, forceGlassesOff: false);
+            }
+        }
+
+        void TriggerTimelineCues(
+            UnitViews owner,
+            Unit unit,
+            TrueTohnoCombo combo,
+            Vector3 groundAnchor,
+            Vector3 groundVictim,
+            Vector3 casterRushed,
+            Vector3 fwd,
+            Vector3 left,
+            float total,
+            bool sceneVisible,
+            bool isParticipant)
+        {
+            Quaternion fwdRot = Quaternion.LookRotation(fwd, Vector3.up);
+            Quaternion leftRot = Quaternion.LookRotation(left, Vector3.up);
+
+            // 0.00 s: Opener orgia mode6.mdx at caster origin (0.50 s, L60810).
+            if (!cueOpenerFired)
+            {
+                cueOpenerFired = true;
+                if (sceneVisible)
+                {
+                    var fx = owner.SpawnTimed(MdxOrgia, unit, -1, null, 0.50f, groundAnchor, fwdRot, destroyImmediate: false);
+                    fx?.SetUniformScale(1.00f);
+                }
+            }
+
+            // 1.20 s: Slash #1 — leg cut (slash_ref2_e at BASE_ANG+90° + re1 at BASE_ANG, Z=135, 0.30 s, red flash 0.10 s, YY-F1, L60345-60384).
+            if (!cueSlash1Fired && (total >= 1.20f - 1e-4f || (combo.PhaseFlags & TrueTohnoCombo.FlagSlash1) != 0))
+            {
+                cueSlash1Fired = true;
+                if (sceneVisible)
+                {
+                    Vector3 hitPos = new Vector3(groundVictim.x, groundAnchor.y + 135f * Wc3ToMeters, groundVictim.z);
+                    var slash = owner.SpawnTimed(MdxSlash1, unit, -1, null, 0.30f, hitPos, leftRot, destroyImmediate: true);
+                    slash?.SetUniformScale(1.05f);
+                    var line = owner.SpawnTimed(MdxDeathLine, unit, -1, null, 0.30f, hitPos, fwdRot, destroyImmediate: true);
+                    line?.SetUniformScale(1.25f);
+                    Play2DOrPositional(owner, unit, SfxSlash, hitPos, isParticipant, 0.95f);
+                }
+                if (isParticipant)
+                {
+                    ownsScreenFlash = true;
+                    GameHud.TriggerScreenFlash(FlashRed90, FlashRedClear, 0.10f);
+                }
+            }
+
+            // 1.84 s: Slash #2 + knockdown (slash_ref4_e at BASE_ANG+90° + re1 at BASE_ANG, Z=135, 0.30 s, white flash 0.25 s, YY-F1, L60424-60467).
+            if (!cueSlash2Fired && (total >= 1.84f - 1e-4f || combo.Stage >= TrueTohnoComboStage.Slash2AndKnockdown))
+            {
+                cueSlash2Fired = true;
+                if (sceneVisible)
+                {
+                    Vector3 hitPos = new Vector3(groundVictim.x, groundAnchor.y + 135f * Wc3ToMeters, groundVictim.z);
+                    var slash = owner.SpawnTimed(MdxSlash2, unit, -1, null, 0.30f, hitPos, leftRot, destroyImmediate: true);
+                    slash?.SetUniformScale(1.05f);
+                    var line = owner.SpawnTimed(MdxDeathLine, unit, -1, null, 0.30f, hitPos, fwdRot, destroyImmediate: true);
+                    line?.SetUniformScale(1.25f);
+                    Play2DOrPositional(owner, unit, SfxSlash, hitPos, isParticipant, 0.95f);
+                }
+                if (isParticipant)
+                {
+                    ownsScreenFlash = true;
+                    GameHud.TriggerScreenFlash(FlashWhite100, FlashWhiteClear, 0.25f);
+                }
+            }
+
+            // 2.30 s: Close-up ("This is--", white flash 0.15 s, YY-FYY, L60500-60510).
+            if (!cueCloseupFired && (total >= 2.30f - 1e-4f || combo.Stage >= TrueTohnoComboStage.CloseupRaise))
+            {
+                cueCloseupFired = true;
+                if (sceneVisible)
+                    Play2DOrPositional(owner, unit, SfxVoiceThisIs, casterRushed, isParticipant, 1.00f);
+                if (isParticipant)
+                {
+                    ownsScreenFlash = true;
+                    GameHud.TriggerScreenFlash(FlashWhite90, FlashWhiteClear, 0.15f);
+                }
+            }
+
+            // 2.60 s: Raised-knife star glint (starcyclenoneshockwave.mdx scale 0.35, life 0.50 s, L60544-60556).
+            if (!cueGlintFired && (total >= 2.60f - 1e-4f || (combo.PhaseFlags & TrueTohnoCombo.FlagKnifeGlint) != 0))
+            {
+                cueGlintFired = true;
+                if (sceneVisible)
+                {
+                    Vector3 glintPos = casterRig?.RightHandBone != null
+                        ? casterRig.RightHandBone.position + Vector3.up * 0.24f
+                        : casterRushed + left * (30f * Wc3ToMeters) + fwd * (10f * Wc3ToMeters) + Vector3.up * (287f * Wc3ToMeters);
+                    var star = owner.SpawnTimed(MdxStarGlint, unit, -1, null, 0.50f, glintPos, fwdRot, destroyImmediate: false);
+                    star?.SetUniformScale(0.35f);
+                }
+            }
+
+            // 3.00 s: Resume plunge voice ("This is--exactly what 'kills'...!", YY-FYY2, L60558-60565).
+            if (!cueVoiceKillsFired && (total >= 3.00f - 1e-4f || (combo.PhaseFlags & TrueTohnoCombo.FlagVoiceKills) != 0))
+            {
+                cueVoiceKillsFired = true;
+                if (sceneVisible)
+                    Play2DOrPositional(owner, unit, SfxVoiceKills, casterRushed, isParticipant, 1.00f);
+            }
+
+            // 3.20 s: Plunge shatter (DeathAnimVE 2.75 immediate Death + kuriyamaq 1.75 at caster + 85*left Z=35, life 1.50 s, YY-F3 + YY-F4, L60567-60635).
+            if (!cuePlungeFired && (total >= 3.20f - 1e-4f || combo.Stage >= TrueTohnoComboStage.PlungeAndKill))
+            {
+                cuePlungeFired = true;
+                if (sceneVisible)
+                {
+                    Vector3 plungePos = casterRushed + left * (85f * Wc3ToMeters) + Vector3.up * (35f * Wc3ToMeters);
+                    var shatter = owner.SpawnTimed(MdxDeathShatter, unit, -1, null, 1.50f, plungePos, fwdRot, destroyImmediate: true);
+                    if (shatter != null)
+                    {
+                        shatter.SetUniformScale(2.75f);
+                        shatter.Stop(); // Exact WC3 YDWETimerDestroyEffect(0.00): enter SEQ[1] Death shatter immediately.
+                    }
+                    var mist = owner.SpawnTimed(MdxBloodMist, unit, -1, null, 1.50f, plungePos, fwdRot, destroyImmediate: true);
+                    mist?.SetUniformScale(1.75f);
+                    Play2DOrPositional(owner, unit, SfxShatter, plungePos, isParticipant, 1.00f);
+                    Play2DOrPositional(owner, unit, SfxPlungeFlash, plungePos, isParticipant, 0.90f);
+                }
+            }
+        }
+
+        void DestroyClones()
+        {
+            casterRig?.DestroyRig();
+            casterRig = null;
+            victimRig?.DestroyRig();
+            victimRig = null;
+            victimIdleClip = null;
+            victimHitClip = null;
+            clonedVictimId = -1;
+        }
+
+        static Vector3 ResolveFacing(TrueTohnoCombo combo)
+        {
+            var f = combo.FacingDir;
+            var v = new Vector3(f.X, 0f, f.Y);
+            return v.sqrMagnitude > 1e-4f ? v.normalized : Vector3.forward;
+        }
+
+        static void Play2DOrPositional(UnitViews owner, Unit unit, string clipPath, Vector3 worldPos, bool isParticipant, float volume)
+        {
+            owner.PlayPositionalSound(clipPath, worldPos, unit != null ? unit.TimeScale : 1f, unit != null ? unit.Id : -1,
+                volumeScale: volume, spatial: !isParticipant, bypassEnvironmentMuffle: isParticipant);
+        }
+    }
+}

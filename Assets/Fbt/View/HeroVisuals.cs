@@ -540,6 +540,7 @@ namespace Fbt.View
             ShortName = "ШИКИ",
             RoleSubtitle = "Мистические глаза восприятия смерти · Полигон",
             AccentColor = new Color(0.28f, 0.44f, 0.88f, 1f),
+            Portrait = "Hud/tohno_portrait",
             Effects = new[]
             {
                 AbilityVisual.ParryEffect,

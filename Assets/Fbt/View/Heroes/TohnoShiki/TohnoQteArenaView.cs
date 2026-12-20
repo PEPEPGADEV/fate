@@ -123,11 +123,13 @@ namespace Fbt.View
         float smoothedCyanIntensity = 0.35f;
 
         Vector3 fighterALocal = new Vector3(0f, 0f, -2.4f);
+        float fighterAVisible = 1f;
         float fighterAGlow = 0.65f;
         float fighterAShadow = 1f;
         Color fighterAColor = CyanMystic;
 
         Vector3 fighterBLocal = new Vector3(0f, 0f, 3.0f);
+        float fighterBVisible = 1f;
         float fighterBGlow = 0.75f;
         float fighterBShadow = 1f;
         Color fighterBColor = VioletNanaya;
@@ -172,12 +174,14 @@ namespace Fbt.View
             Color colB)
         {
             fighterALocal = fighterALoc;
+            fighterAVisible = Mathf.Clamp01(fighterAGroundFade);
             float hA = Mathf.Clamp01(1f - Mathf.Max(0f, fighterALoc.y) * 0.38f);
             fighterAGlow = fighterAGroundFade * hA;
             fighterAShadow = fighterAGroundFade * hA;
             fighterAColor = colA;
 
             fighterBLocal = fighterBLoc;
+            fighterBVisible = Mathf.Clamp01(fighterBGroundFade);
             float hB = Mathf.Clamp01(1f - Mathf.Max(0f, fighterBLoc.y) * 0.38f);
             fighterBGlow = fighterBGroundFade * hB;
             fighterBShadow = fighterBGroundFade * hB;
@@ -220,7 +224,7 @@ namespace Fbt.View
             bool mysticFlare = isNanaya
                 ? (phase >= TohnoQtePhase.Beat9 && phase <= TohnoQtePhase.Beat12) || phase == TohnoQtePhase.OutroWin
                 : (isTohnoMirror
-                    ? (phase == TohnoQtePhase.Beat7 || phase == TohnoQtePhase.Beat8)
+                    ? (phase >= TohnoQtePhase.Beat7 && phase <= TohnoQtePhase.Beat12) || phase == TohnoQtePhase.OutroWin
                     : (phase == TohnoQtePhase.Beat4 || phase == TohnoQtePhase.Clash || phase == TohnoQtePhase.OutroWin));
             bool bulletTime = trial != null && trial.IsBulletTimeActive;
             float clashMeter = trial != null ? trial.ClashMeter : 0.5f;
@@ -297,10 +301,13 @@ namespace Fbt.View
             float waveA = 0.88f + 0.12f * Mathf.Sin(animTime * pulseFreq);
             float waveB = 0.84f + 0.16f * Mathf.Sin(animTime * (pulseFreq * 1.33f) + 1.1f);
 
+            bool g4Domain = isTohnoMirror && ((phase >= TohnoQtePhase.Beat9 && phase <= TohnoQtePhase.Beat12) || phase == TohnoQtePhase.OutroWin);
             Color primaryCrackColor = isDual
                 ? Color.Lerp(CrimsonPrimary, ScarletHot, 0.45f)
-                : (isTohnoMirror ? CrimsonPrimary : Color.Lerp(CrimsonPrimary, VioletNanaya, 0.18f));
-            Color secondaryCrackColor = Color.Lerp(CyanMystic, branchAccent, mysticFlare ? 0.22f : 0.10f);
+                : (g4Domain ? Color.Lerp(CrimsonPrimary, VioletNanaya, 0.36f) : (isTohnoMirror ? CrimsonPrimary : Color.Lerp(CrimsonPrimary, VioletNanaya, 0.18f)));
+            Color secondaryCrackColor = g4Domain
+                ? Color.Lerp(CyanMystic, VioletNanaya, 0.42f)
+                : Color.Lerp(CyanMystic, branchAccent, mysticFlare ? 0.22f : 0.10f);
 
             // Live 0-lag camera basis from director target pose
             Vector3 camFwd = camLookWorld - camWorldPos;
@@ -427,18 +434,23 @@ namespace Fbt.View
             duelAxis.y = 0f;
             duelAxis = duelAxis.sqrMagnitude > 1e-4f ? duelAxis.normalized : Vector3.forward;
 
+            bool g4FlankClones = isTohnoMirror && phase >= TohnoQtePhase.Beat9 && phase <= TohnoQtePhase.Beat11;
             if (tohnoAccentLight != null)
             {
                 // Separation rim strictly locked to Fighter A (left): icy-cyan Tohno on EnemyNanaya/EnemyBoth, predatory violet Nanaya on EnemyTohno!
-                Vector3 lightLoc = fighterALocal + Vector3.up * 1.80f - duelAxis * 1.05f - horizFwd * 1.15f;
+                // Uses fighterAVisible (not floor-clamped fighterAGlow) so aerial phases (Y = 4.15 m) keep full rim sculpting!
+                Vector3 lightLoc = g4FlankClones
+                    ? fighterBLocal + Vector3.up * 2.15f - horizFwd * 1.65f
+                    : fighterALocal + Vector3.up * 1.80f - duelAxis * 1.05f - horizFwd * 1.15f;
                 tohnoAccentLight.transform.localPosition = lightLoc;
+                tohnoAccentLight.range = g4FlankClones ? 5.6f : 4.1f;
                 if (isTohnoMirror)
                 {
                     bool g4Void = phase >= TohnoQtePhase.Beat9 && phase <= TohnoQtePhase.Beat12;
-                    tohnoAccentLight.color = g4Void ? new Color(0.92f, 0.22f, 1.00f) : VioletNanaya;
+                    tohnoAccentLight.color = g4Void ? new Color(0.92f, 0.26f, 1.00f) : VioletNanaya;
                     float portraitTrim = moonDim < 0.85f ? 0.35f : 1.0f;
-                    float visMask = fighterAGlow > 0.02f ? 1.0f : 0.05f;
-                    tohnoAccentLight.intensity = (phase == TohnoQtePhase.OutroWin ? 12.5f : 11.0f) * portraitTrim * visMask;
+                    float visMask = (g4FlankClones || fighterAVisible > 0.02f) ? 1.0f : 0.08f;
+                    tohnoAccentLight.intensity = (phase == TohnoQtePhase.OutroWin ? 13.0f : (g4FlankClones ? 12.2f : 11.5f)) * portraitTrim * visMask;
                 }
                 else
                 {
@@ -449,15 +461,20 @@ namespace Fbt.View
             }
             if (nanayaAccentLight != null)
             {
-                // Separation rim strictly locked to Fighter B (right): icy-cyan Enemy Tohno on EnemyTohno, predatory violet/crimson Enemy Nanaya otherwise!
-                Vector3 lightLoc = fighterBLocal + Vector3.up * 1.80f + duelAxis * 1.05f - horizFwd * 1.05f;
+                // Separation rim strictly locked to Fighter B (right): during G4 flank-clone phases (Acts 9–11), keep Enemy Tohno's
+                // cyan light tightly centered behind him (range 2.25 m, zero +Z lateral push) so right-flank Nanaya clones NEVER turn cyan!
+                Vector3 lightLoc = g4FlankClones
+                    ? fighterBLocal + Vector3.up * 1.48f - horizFwd * 0.90f
+                    : fighterBLocal + Vector3.up * 1.80f + duelAxis * 1.05f - horizFwd * 1.05f;
                 nanayaAccentLight.transform.localPosition = lightLoc;
+                nanayaAccentLight.range = g4FlankClones ? 2.25f : 4.1f;
                 if (isTohnoMirror)
                 {
                     nanayaAccentLight.color = mysticFlare ? new Color(0.28f, 0.96f, 1.00f) : new Color(0.42f, 0.88f, 1.00f);
                     float portraitTrim = moonDim < 0.85f ? 0.22f : 1.0f;
-                    float baseInt = phase == TohnoQtePhase.OutroWin ? 4.5f : (mysticFlare ? 12.5f : 9.0f);
-                    nanayaAccentLight.intensity = baseInt * portraitTrim;
+                    float visMask = fighterBVisible > 0.02f ? 1.0f : 0.05f;
+                    float baseInt = phase == TohnoQtePhase.OutroWin ? 4.5f : (g4FlankClones ? 7.2f : (mysticFlare ? 11.5f : 9.0f));
+                    nanayaAccentLight.intensity = baseInt * portraitTrim * visMask;
                 }
                 else
                 {

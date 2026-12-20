@@ -1021,6 +1021,16 @@ namespace Fbt.Core
             }
         }
 
+        public float DeferredDamage
+        {
+            get
+            {
+                float total = 0f;
+                for (int i = 0; i < modifiers.Count; i++) total += modifiers[i].DeferredDamageAmount;
+                return Math.Max(0f, total);
+            }
+        }
+
         internal float AbsorbBarrierDamage(float amount, Unit source = null, bool isDamageOverTime = false, Vector2? attackTravel = null, Simulation sim = null)
         {
             if (!(amount > 0f)) return 0f;

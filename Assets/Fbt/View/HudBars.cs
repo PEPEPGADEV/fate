@@ -20,6 +20,7 @@ namespace Fbt.View
         float trailFraction;
         float reserveFraction;
         float barrierFraction;
+        float deferredFraction;
         float maxValue;
         float stepTick;
         float t1, t2, t3;
@@ -59,21 +60,24 @@ namespace Fbt.View
 
         internal Color EffectiveFillColor => ResolveStyledFill(in HudStyleEngine.Current);
 
-        public void SetFill(float fraction, float trail = 0f, float reserve = 0f, float barrier = 0f)
+        public void SetFill(float fraction, float trail = 0f, float reserve = 0f, float barrier = 0f, float deferred = 0f)
         {
             fraction = Mathf.Clamp01(fraction);
             trail = Mathf.Clamp01(trail);
             reserve = Mathf.Clamp01(reserve);
             barrier = Mathf.Clamp01(barrier);
+            deferred = Mathf.Clamp01(deferred);
             if (Mathf.Abs(fillFraction - fraction) < 0.001f
                 && Mathf.Abs(trailFraction - trail) < 0.001f
                 && Mathf.Abs(reserveFraction - reserve) < 0.001f
-                && Mathf.Abs(barrierFraction - barrier) < 0.001f)
+                && Mathf.Abs(barrierFraction - barrier) < 0.001f
+                && Mathf.Abs(deferredFraction - deferred) < 0.001f)
                 return;
             fillFraction = fraction;
             trailFraction = trail;
             reserveFraction = reserve;
             barrierFraction = barrier;
+            deferredFraction = deferred;
             MarkDirtyRepaint();
         }
 
@@ -195,6 +199,26 @@ namespace Fbt.View
                         new Vector2(edgeX - skew * 0.5f, yMax),
                         new Vector2(edgeX - 1.8f - skew * 0.5f, yMax),
                         meniscus, meniscus, meniscus, meniscus);
+                }
+            }
+
+            // 4b. Deferred Damage Segment (grey overlay on the right end of current HP)
+            if (deferredFraction > 0.001f && fillFraction > 0.001f)
+            {
+                float shownDef = Mathf.Min(fillFraction, deferredFraction);
+                float defEnd = xMin + usableW * fillFraction;
+                float defStart = xMin + usableW * (fillFraction - shownDef);
+                if (defEnd - defStart >= 1f)
+                {
+                    var dTop = new Color(0.68f, 0.71f, 0.76f, 0.96f);
+                    var dBot = new Color(0.38f, 0.41f, 0.47f, 0.96f);
+                    float defPoint = fillFraction > 0.98f ? point : 0f;
+                    AddBarSpan(mb, defStart, defEnd, yMin, yMax, skew, defPoint, dTop, dTop, dBot, dBot);
+                    AddBarSpan(mb, defStart, defEnd, yMin, yMin + h * 0.38f, skew * 0.38f, defPoint * 0.4f,
+                        new Color(1f, 1f, 1f, 0.14f), new Color(1f, 1f, 1f, 0.14f),
+                        new Color(1f, 1f, 1f, 0.02f), new Color(1f, 1f, 1f, 0.02f));
+                    if (shownDef < fillFraction - 0.002f)
+                        mb.AddLine(new Vector2(defStart + skew * 0.5f, yMin), new Vector2(defStart - skew * 0.5f, yMax), 1.4f, new Color(0.08f, 0.09f, 0.12f, 0.88f));
                 }
             }
 
@@ -361,6 +385,23 @@ namespace Fbt.View
                 // Leading horizontal meniscus edge at top of fill
                 if (fillFraction < 0.992f)
                     mb.AddRectFilled(xMin, fillTop, xMax, fillTop + 1.8f, new Color(1f, 1f, 1f, 0.78f));
+            }
+
+            // 4b. Deferred Damage Segment (grey overlay on top end of current vertical HP)
+            if (deferredFraction > 0.001f && fillFraction > 0.001f)
+            {
+                float shownDef = Mathf.Min(fillFraction, deferredFraction);
+                float defTop = yMax - usableH * fillFraction;
+                float defBot = yMax - usableH * (fillFraction - shownDef);
+                if (defBot - defTop >= 1f)
+                {
+                    var dLeft = new Color(0.68f, 0.71f, 0.76f, 0.96f);
+                    var dRight = new Color(0.38f, 0.41f, 0.47f, 0.96f);
+                    float defPoint = fillFraction > 0.98f ? point : 0f;
+                    AddVerticalSpan(mb, xMin, xMax, defTop, defBot, defPoint, dLeft, dRight, dRight, dLeft);
+                    if (shownDef < fillFraction - 0.002f)
+                        mb.AddLine(new Vector2(xMin, defBot), new Vector2(xMax, defBot), 1.4f, new Color(0.08f, 0.09f, 0.12f, 0.88f));
+                }
             }
 
             // 5. Shield Barrier

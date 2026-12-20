@@ -447,7 +447,7 @@ namespace Fbt.View
             // 2. Exterior Wall-Cling / Wall-Kick (tall/balcony buildings, obstructed roofs, or Q bounce nodes).
             return TrySampleExteriorWall(
                 buildingId, def, unionBounds, zoneName, originSim, aimSim, maxRange,
-                forceWallCling, hitPickRayOnSideFace, pickRaySideNormalXZ, roofTopUnits, out sample);
+                forceWallCling, hitPickRayOnSideFace, pickRaySideNormalXZ, pickRay, roofTopUnits, out sample);
         }
 
         bool TrySampleRoofPerch(
@@ -600,75 +600,132 @@ namespace Fbt.View
             bool forceWallCling,
             bool hitPickRayOnSideFace,
             Vector2 pickRaySideNormalXZ,
+            Ray? pickRay,
             float roofTopUnits,
             out BuildingSurfaceSample sample)
         {
             float s = WorldScale.MetersPerUnit;
             float cellHalf = nav.Cell * 0.5f;
 
-            def.DistanceToEdgeSq(aimSim, cellHalf, out var wallAim);
             def.DistanceToEdgeSq(originSim, cellHalf, out var wallOrigin);
 
             var centerXZ = new Vector2(unionBounds.center.x, unionBounds.center.z);
             var originXZ = new Vector2(originSim.X * s, originSim.Y * s);
             var aimXZ = new Vector2(aimSim.X * s, aimSim.Y * s);
-            var aimEdgeXZ = new Vector2(wallAim.X * s, wallAim.Y * s);
             var originEdgeXZ = new Vector2(wallOrigin.X * s, wallOrigin.Y * s);
 
-            // When clicking the middle/roof of a building without hitting a specific 3D side facade,
-            // prefer the exterior face directly facing originSim (never snap to a narrower perpendicular side wall!).
-            bool aimDeepInside = !hitPickRayOnSideFace
-                && Mathf.Abs(aimXZ.x - unionBounds.center.x) <= unionBounds.extents.x * 0.65f
-                && Mathf.Abs(aimXZ.y - unionBounds.center.z) <= unionBounds.extents.z * 0.65f;
+            float groundAtCenter = SafeGroundHeightWorld(unionBounds.center.x, unionBounds.center.z, def);
+            float estClingHeightU = forceWallCling
+                ? Mathf.Clamp(roofTopUnits * 0.65f, 165f, 260f)
+                : Mathf.Clamp(roofTopUnits * 0.45f, 220f, 300f);
+            if (roofTopUnits > 160f && estClingHeightU > roofTopUnits - 60f)
+                estClingHeightU = Mathf.Max(150f, roofTopUnits - 60f);
 
-            bool aimInRange = maxRange <= 0f || Num.Vector2.DistanceSquared(originSim, wallAim) <= (maxRange + 140f) * (maxRange + 140f);
+            // Compute signed displacement from unionBounds to originXZ so we always know which exterior face(s)
+            // genuinely face the launch origin (prevents the 55-deg camera's South-face raycast from ever picking
+            // a building's far/back wall or a perpendicular sidewalk when bouncing across an alley!).
+            float dxOut = originXZ.x < unionBounds.min.x ? originXZ.x - unionBounds.min.x
+                : (originXZ.x > unionBounds.max.x ? originXZ.x - unionBounds.max.x : 0f);
+            float dzOut = originXZ.y < unionBounds.min.z ? originXZ.y - unionBounds.min.z
+                : (originXZ.y > unionBounds.max.z ? originXZ.y - unionBounds.max.z : 0f);
+
             Vector2 toOriginFromCenter = originXZ - centerXZ;
-            Vector2 toAimFromCenter = aimEdgeXZ - centerXZ;
-            bool aimOutsideApproachHemisphere = !hitPickRayOnSideFace
-                && toOriginFromCenter.sqrMagnitude > 0.25f
-                && toAimFromCenter.sqrMagnitude > 0.04f
-                && Vector2.Dot(toAimFromCenter.normalized, toOriginFromCenter.normalized) < 0.05f;
+            Vector2 approachDir = (dxOut != 0f || dzOut != 0f)
+                ? new Vector2(dxOut, dzOut).normalized
+                : (toOriginFromCenter.sqrMagnitude > 1e-4f ? toOriginFromCenter.normalized : Vector2.down);
 
-            bool useAimFace = hitPickRayOnSideFace || (aimInRange && !aimDeepInside && !aimOutsideApproachHemisphere);
-            Vector2 chosenAnchorXZ = useAimFace
-                ? (hitPickRayOnSideFace ? aimXZ : aimEdgeXZ)
-                : originEdgeXZ;
+            // Project pickRay onto the wall-kick elevation plane so sliding the mouse across a tall building
+            // maps smoothly along its alley-facing wall instead of sticking to the camera-facing South corner.
+            Vector2 planeAimXZ = aimXZ;
+            if (pickRay.HasValue && Mathf.Abs(pickRay.Value.direction.y) > 0.08f)
+            {
+                float planeY = groundAtCenter + estClingHeightU * s;
+                float tPlane = (planeY - pickRay.Value.origin.y) / pickRay.Value.direction.y;
+                if (tPlane > 0.1f && tPlane < 180f)
+                {
+                    var pHit = pickRay.Value.origin + pickRay.Value.direction * tPlane;
+                    planeAimXZ = new Vector2(pHit.x, pHit.z);
+                }
+            }
 
-            // Determine clean outward approach direction for the horizontal wall raycast.
+            // Accept a direct 3D side-face ray hit ONLY when that face actually faces originSim and does not force
+            // Nanaya to fly through the building's interior.
+            bool pickFaceValid = hitPickRayOnSideFace
+                && pickRaySideNormalXZ.sqrMagnitude > 0.5f
+                && Vector2.Dot(pickRaySideNormalXZ, approachDir) >= 0.45f
+                && !SegmentPassesThroughBuilding(originSim, aimSim, buildingId);
+
             Vector2 outDir;
-            if (hitPickRayOnSideFace && pickRaySideNormalXZ.sqrMagnitude > 0.5f)
+            Vector2 chosenAnchorXZ;
+            if (pickFaceValid)
             {
                 outDir = pickRaySideNormalXZ;
-            }
-            else if (!useAimFace && toOriginFromCenter.sqrMagnitude > 0.04f)
-            {
-                // Snap cleanly toward the facing side of unionBounds (preserves exact West/East/North/South approach).
-                Vector2 rel = originEdgeXZ - centerXZ;
-                float nx = unionBounds.extents.x > 0.1f ? rel.x / unionBounds.extents.x : 0f;
-                float nz = unionBounds.extents.z > 0.1f ? rel.y / unionBounds.extents.z : 0f;
-                if (Mathf.Abs(nx) > Mathf.Abs(nz) * 1.15f)
-                    outDir = new Vector2(Mathf.Sign(nx), 0f);
-                else if (Mathf.Abs(nz) > Mathf.Abs(nx) * 1.15f)
-                    outDir = new Vector2(0f, Mathf.Sign(nz));
-                else
-                    outDir = toOriginFromCenter.normalized;
+                chosenAnchorXZ = aimXZ;
             }
             else
             {
-                outDir = chosenAnchorXZ - centerXZ;
-                if (outDir.sqrMagnitude < 1e-4f)
-                    outDir = toOriginFromCenter;
-                if (outDir.sqrMagnitude < 1e-4f)
-                    outDir = Vector2.right;
+                float absDx = Mathf.Abs(dxOut);
+                float absDz = Mathf.Abs(dzOut);
+                if (absDx > 1e-3f && absDz > 1e-3f && absDx <= absDz * 1.35f && absDz <= absDx * 1.35f)
+                {
+                    // True diagonal approach (~45 deg corner): both X and Z faces confront originSim cleanly,
+                    // so let the player's cursor choose whichever of the two facing walls they aim closer to.
+                    Vector2 xDir = new Vector2(Mathf.Sign(dxOut), 0f);
+                    Vector2 zDir = new Vector2(0f, Mathf.Sign(dzOut));
+                    float xFaceCoord = xDir.x > 0f ? unionBounds.max.x : unionBounds.min.x;
+                    float zFaceCoord = zDir.y > 0f ? unionBounds.max.z : unionBounds.min.z;
+                    float distToXFace = Mathf.Abs(planeAimXZ.x - xFaceCoord) / Mathf.Max(0.5f, unionBounds.extents.x);
+                    float distToZFace = Mathf.Abs(planeAimXZ.y - zFaceCoord) / Mathf.Max(0.5f, unionBounds.extents.z);
+                    outDir = distToXFace <= distToZFace ? xDir : zDir;
+                }
+                else if (absDx >= absDz && absDx > 1e-3f)
+                {
+                    outDir = new Vector2(Mathf.Sign(dxOut), 0f);
+                }
+                else if (absDz > 1e-3f)
+                {
+                    outDir = new Vector2(0f, Mathf.Sign(dzOut));
+                }
                 else
-                    outDir.Normalize();
+                {
+                    // Origin sits inside unionBounds XZ envelope (e.g., recessed L-building alcove): snap via originEdgeXZ.
+                    Vector2 rel = originEdgeXZ - centerXZ;
+                    float nx = unionBounds.extents.x > 0.1f ? rel.x / unionBounds.extents.x : 0f;
+                    float nz = unionBounds.extents.z > 0.1f ? rel.y / unionBounds.extents.z : 0f;
+                    outDir = Mathf.Abs(nx) >= Mathf.Abs(nz)
+                        ? new Vector2(nx >= 0f ? 1f : -1f, 0f)
+                        : new Vector2(0f, nz >= 0f ? 1f : -1f);
+                }
+
+                // Slide smoothly along the chosen facing wall's tangent using the elevation-plane cursor hit,
+                // keeping a clean inset from empty AABB corners and staying inside cast range of originSim.
+                float insetX = Mathf.Min(0.85f, unionBounds.extents.x * 0.28f);
+                float insetZ = Mathf.Min(0.85f, unionBounds.extents.z * 0.28f);
+                float minX = unionBounds.min.x + insetX;
+                float maxX = unionBounds.max.x - insetX;
+                float minZ = unionBounds.min.z + insetZ;
+                float maxZ = unionBounds.max.z - insetZ;
+                if (minX > maxX) minX = maxX = unionBounds.center.x;
+                if (minZ > maxZ) minZ = maxZ = unionBounds.center.z;
+
+                Vector2 slideAnchor = Mathf.Abs(outDir.x) > 0.5f
+                    ? new Vector2(outDir.x > 0f ? unionBounds.max.x : unionBounds.min.x, Mathf.Clamp(planeAimXZ.y, minZ, maxZ))
+                    : new Vector2(Mathf.Clamp(planeAimXZ.x, minX, maxX), outDir.y > 0f ? unionBounds.max.z : unionBounds.min.z);
+
+                var slideSim = new Num.Vector2(slideAnchor.x / s, slideAnchor.y / s);
+                bool slideInRange = maxRange <= 0f
+                    || Num.Vector2.DistanceSquared(originSim, slideSim) <= (maxRange + 140f) * (maxRange + 140f);
+                chosenAnchorXZ = (slideInRange && !SegmentPassesThroughBuilding(originSim, slideSim, buildingId))
+                    ? slideAnchor
+                    : originEdgeXZ;
             }
 
-            // Compute face point on unionBounds along chosenAnchorXZ, then pull back into the open alley
-            // without entering any neighboring building across the street.
+            // Clamp anchor cleanly onto unionBounds and push to the exterior face along outDir.
+            float marginX = Mathf.Abs(outDir.x) < 0.5f ? Mathf.Min(0.65f, unionBounds.extents.x * 0.25f) : 0f;
+            float marginZ = Mathf.Abs(outDir.y) < 0.5f ? Mathf.Min(0.65f, unionBounds.extents.z * 0.25f) : 0f;
             Vector2 clampedOnBounds = new Vector2(
-                Mathf.Clamp(chosenAnchorXZ.x, unionBounds.min.x, unionBounds.max.x),
-                Mathf.Clamp(chosenAnchorXZ.y, unionBounds.min.z, unionBounds.max.z));
+                Mathf.Clamp(chosenAnchorXZ.x, unionBounds.min.x + marginX, unionBounds.max.x - marginX),
+                Mathf.Clamp(chosenAnchorXZ.y, unionBounds.min.z + marginZ, unionBounds.max.z - marginZ));
 
             // Push clampedOnBounds to the outer face of unionBounds along outDir so we start strictly outside overhangs.
             float exitDist = DistanceToAabbExitXZ(clampedOnBounds, outDir, unionBounds.min.x, unionBounds.max.x, unionBounds.min.z, unionBounds.max.z);
@@ -692,11 +749,7 @@ namespace Fbt.View
             var tangent2D = new Vector2(-outDir.y, outDir.x);
 
             float groundAtAnchor = SafeGroundHeightWorld(outerFaceXZ.x, outerFaceXZ.y, def);
-            float clingHeightU = forceWallCling
-                ? Mathf.Clamp(roofTopUnits * 0.65f, 165f, 260f)
-                : Mathf.Clamp(roofTopUnits * 0.45f, 220f, 300f);
-            if (roofTopUnits > 160f && clingHeightU > roofTopUnits - 60f)
-                clingHeightU = Mathf.Max(150f, roofTopUnits - 60f);
+            float clingHeightU = estClingHeightU;
             float feetY = groundAtAnchor + clingHeightU * s;
 
             // Long enough to traverse outer margin + deep inset facades (e.g. #13 zakkyo +183u inside Min.X).
@@ -769,6 +822,22 @@ namespace Fbt.View
                 RoofTopUnits = roofTopUnits,
             };
             return true;
+        }
+
+        bool SegmentPassesThroughBuilding(Num.Vector2 fromSim, Num.Vector2 toSim, int targetBuildingId)
+        {
+            if (nav == null || !nav.IsLoaded) return false;
+            const int samples = 7;
+            for (int k = 1; k < samples; k++)
+            {
+                // Skip the final ~15% right at the target facade (64u nav cell padding can touch the wall surface).
+                float t = (k / (float)samples) * 0.85f;
+                var pt = Num.Vector2.Lerp(fromSim, toSim, t);
+                nav.CellOf(pt.X, pt.Y, out int c, out int r);
+                if (nav.GetBuildingIdAtCell(c, r) == targetBuildingId)
+                    return true;
+            }
+            return false;
         }
 
         float SafeGroundHeightWorld(float wx, float wz, MapBuildingDef def)

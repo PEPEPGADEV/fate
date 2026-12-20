@@ -156,6 +156,8 @@ namespace Fbt.View
             public Color Color;
             public Color CoreColor;
             public bool IsDiamond;
+            public int StepNumber;
+            public bool IsActiveOrigin;
         }
         readonly List<ProjectedRouteMarker> projectedRouteMarkers = new List<ProjectedRouteMarker>(16);
         readonly Vector2[] diamondScratch = new Vector2[4];

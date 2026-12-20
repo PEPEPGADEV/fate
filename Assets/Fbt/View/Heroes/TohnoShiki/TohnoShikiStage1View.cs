@@ -15,6 +15,7 @@ namespace Fbt.View
     /// </summary>
     internal sealed class TohnoShikiStage1View
     {
+        const string MdxDeathLineCut = "war3mapimported/re1.mdx";
         const string MdxDeathLineCutRed = AbilityVisual.TohnoSajuDeathLineRedMdx;
         const string MdxCutViolet = "war3mapimported/re211.mdx";
         const string MdxAirRing = "war3mapimported/white-qiquan.mdx";
@@ -56,6 +57,7 @@ namespace Fbt.View
         bool wasSajuLandingFreeze;
         Vector3 lastCasterWorld;
         bool hasLastCasterWorld;
+        float lastDeferredPopSfxTime = -10f;
 
         public void Reset(bool destroyImmediate)
         {
@@ -118,20 +120,21 @@ namespace Fbt.View
                 }
             }
 
-            // SatsujinkiF 1-to-1 jo_fbt YY_F2 multi-phase poses & afterimages:
-            //   Windup        (0.42 s) -> spell_throw_three (0.72 -> 1.31 s @ 1.40x) + 4 pure-white ghosts (0.12/0.24/0.36/0.42 s)
-            //   Ascent        (0.50 s) -> spell_throw_four  (0.20 -> 1.30 s @ 2.20x) + 6 pure-white ghosts (0.08..0.50 s)
-            //   Dive          (0.28 s) -> spell_five        (0.28 -> 0.85 s @ 2.04x), zero dive ghosts (exact jo_fbt)
-            //   LandingFreeze (0.24 s) -> spell_five frozen @ 0.85 s (speed 0), then smooth stand-up via PlayOutRate = 1.20x
+            // True Tohno F (SatsujinkiF / jo_fbt YY_F2) multi-phase poses & afterimages on toono_shiki2.fbx (spell_slam 1.500 s, SEQ #21):
+            //   Windup        (0.42 s) -> spell_slam (0.00 -> 0.34 s) + 4 pure-white ghosts (0.12/0.24/0.36/0.42 s)
+            //   Ascent        (0.50 s) -> spell_slam (0.34 -> 0.88 s) + 6 pure-white ghosts (0.08..0.50 s)
+            //   Dive          (0.28 s) -> spell_slam (0.88 -> 1.18 s), zero dive ghosts (exact jo_fbt)
+            //   LandingFreeze (0.24 s) -> spell_slam frozen @ 1.18 s (speed 0), then smooth stand-up (1.18 -> 1.50 s @ 1.00x)
             var sf = SatsujinkiF.Of(unit);
             bool inLandingFreeze = sf != null && sf.Phase == SatsujinkiFPhase.LandingFreeze;
             if (wasSajuLandingFreeze && !inLandingFreeze && !hidden && unit.IsAlive && !unit.IsStunned
-                && anim != null && e.Clip == "spell_five" && anim["spell_five"] is AnimationState standSt)
+                && anim != null && (e.Clip == "spell_slam" || e.Clip == "spell_five") && anim[e.Clip] is AnimationState standSt)
             {
-                standSt.speed = 1.20f * Mathf.Max(0f, unit.TimeScale);
-                e.ActionBaseRate = 1.20f;
+                float standRate = e.Clip == "spell_slam" ? 1.00f : 1.20f;
+                standSt.speed = standRate * Mathf.Max(0f, unit.TimeScale);
+                e.ActionBaseRate = standRate;
                 e.ActionRemaining = 0.04f;
-                e.PlayOutRate = 1.20f;
+                e.PlayOutRate = standRate;
             }
             wasSajuLandingFreeze = inLandingFreeze;
 
@@ -140,19 +143,29 @@ namespace Fbt.View
                 acting = true;
                 e.ActionRemaining = 0f;
                 e.PlayOutRate = -1f;
+                bool hasToonoSlam = anim != null && anim["spell_slam"] != null;
 
                 switch (sf.Phase)
                 {
                     case SatsujinkiFPhase.Windup:
                     {
-                        string wClip = PickClip(anim, "spell_throw_three", "spell_slam", "birth");
-                        EnsureClipFrom(e, unit, wClip, wClip == "spell_throw_three" ? 0.72f : 0.00f, 1.40f, 0.05f);
+                        float dur = Mathf.Max(0.05f, sf.WindupDuration);
+                        string wClip = hasToonoSlam ? "spell_slam" : PickClip(anim, "spell_throw_three", "birth");
+                        if (hasToonoSlam)
+                        {
+                            float targetTime = Mathf.Lerp(0.00f, 0.34f, Mathf.Clamp01(sf.Timer / dur));
+                            EnsurePhaseClipSynced(e, unit, wClip, targetTime, 0.34f / dur, 0.05f);
+                        }
+                        else
+                        {
+                            EnsureClipFrom(e, unit, wClip, wClip == "spell_throw_three" ? 0.72f : 0.00f, 1.40f, 0.05f);
+                        }
                         while (!hidden && e.ModelPrefab != null && !string.IsNullOrEmpty(wClip)
                             && sajuWindupGhosts < SajuWindupGhostTimes.Length
                             && sf.Timer >= SajuWindupGhostTimes[sajuWindupGhosts] - 1e-4f)
                         {
                             float gRate = SajuWindupGhostRates[sajuWindupGhosts];
-                            float gTime = anim != null && anim[wClip] is AnimationState wst ? wst.time : 0.72f;
+                            float gTime = anim != null && anim[wClip] is AnimationState wst ? wst.time : 0.18f;
                             sajuWindupGhosts++;
                             owner.SpawnIkkiAfterimage(e.ModelPrefab, casterPos, fwd, wClip, gTime,
                                 ownerEntryIndex: entryIndex, timeScale: unit.TimeScale, animRate: gRate,
@@ -164,13 +177,22 @@ namespace Fbt.View
 
                     case SatsujinkiFPhase.Ascent:
                     {
-                        string aClip = PickClip(anim, "spell_throw_four", "spell_slam", "spell_three_alternate");
-                        EnsureClipFrom(e, unit, aClip, 0.20f, 2.20f, 0.05f);
+                        float dur = Mathf.Max(0.05f, sf.AscentDuration);
+                        string aClip = hasToonoSlam ? "spell_slam" : PickClip(anim, "spell_throw_four", "spell_three_alternate");
+                        if (hasToonoSlam)
+                        {
+                            float targetTime = Mathf.Lerp(0.34f, 0.88f, Mathf.Clamp01(sf.Timer / dur));
+                            EnsurePhaseClipSynced(e, unit, aClip, targetTime, 0.54f / dur, 0.04f);
+                        }
+                        else
+                        {
+                            EnsureClipFrom(e, unit, aClip, 0.20f, 2.20f, 0.05f);
+                        }
                         while (!hidden && e.ModelPrefab != null && !string.IsNullOrEmpty(aClip)
                             && sajuAscentGhosts < SajuAscentGhostTimes.Length
                             && sf.Timer >= SajuAscentGhostTimes[sajuAscentGhosts] - 1e-4f)
                         {
-                            float gTime = anim != null && anim[aClip] is AnimationState ast ? ast.time : 0.35f;
+                            float gTime = anim != null && anim[aClip] is AnimationState ast ? ast.time : 0.55f;
                             sajuAscentGhosts++;
                             owner.SpawnIkkiAfterimage(e.ModelPrefab, casterPos, fwd, aClip, gTime,
                                 ownerEntryIndex: entryIndex, timeScale: unit.TimeScale, animRate: 0.85f,
@@ -182,15 +204,24 @@ namespace Fbt.View
 
                     case SatsujinkiFPhase.Dive:
                     {
-                        string dClip = PickClip(anim, "spell_five", "spell_slam", "spell_four");
-                        EnsureClipFrom(e, unit, dClip, 0.28f, 2.04f, 0.04f);
+                        float dur = Mathf.Max(0.05f, sf.DiveDuration);
+                        string dClip = hasToonoSlam ? "spell_slam" : PickClip(anim, "spell_five", "spell_four");
+                        if (hasToonoSlam)
+                        {
+                            float targetTime = Mathf.Lerp(0.88f, 1.18f, Mathf.Clamp01(sf.Timer / dur));
+                            EnsurePhaseClipSynced(e, unit, dClip, targetTime, 0.30f / dur, 0.03f);
+                        }
+                        else
+                        {
+                            EnsureClipFrom(e, unit, dClip, 0.28f, 2.04f, 0.04f);
+                        }
                         break;
                     }
 
                     case SatsujinkiFPhase.LandingFreeze:
                     {
-                        string lClip = PickClip(anim, "spell_five", "spell_slam", "spell_channel_three");
-                        EnsureFrozenAt(e, lClip, lClip == "spell_five" ? 0.85f : 0.55f);
+                        string lClip = hasToonoSlam ? "spell_slam" : PickClip(anim, "spell_five", "spell_channel_three");
+                        EnsureFrozenAt(e, lClip, hasToonoSlam ? 1.18f : (lClip == "spell_five" ? 0.85f : 0.55f));
                         break;
                     }
                 }
@@ -349,6 +380,28 @@ namespace Fbt.View
                     return true;
                 }
 
+                if (ev.SecondaryId == TohnoShikiD.CueDeferredPop)
+                {
+                    bool vis = own || IsCuePositionVisible(hidden, ev.Position);
+                    if (vis)
+                    {
+                        var cutPos = evPos + Vector3.up * 0.92f;
+                        var cut = owner.SpawnTimed(MdxDeathLineCut, unit, -1, null, 0.28f, cutPos, fwd, destroyImmediate: false);
+                        if (cut != null)
+                        {
+                            cut.SetUniformScale(1.15f);
+                            cut.BindClock(unit.Id, 1.35f);
+                            cut.TimeScale = 1.35f;
+                        }
+                        if (Time.unscaledTime - lastDeferredPopSfxTime >= 0.09f)
+                        {
+                            lastDeferredPopSfxTime = Time.unscaledTime;
+                            owner.PlayPositionalSound(SfxDeathLineSlice, cutPos, unit.TimeScale, unit.Id, 0.52f);
+                        }
+                    }
+                    return true;
+                }
+
                 return false;
             }
 
@@ -478,6 +531,31 @@ namespace Fbt.View
             if (!string.IsNullOrEmpty(fallback2) && anim[fallback2] != null) return fallback2;
             if (!string.IsNullOrEmpty(fallback3) && anim[fallback3] != null) return fallback3;
             return null;
+        }
+
+        static void EnsurePhaseClipSynced(UnitViews.Entry e, Unit unit, string clip, float targetTime, float rate, float fade)
+        {
+            if (e?.Animation == null || string.IsNullOrEmpty(clip)) return;
+            var st = e.Animation[clip];
+            if (st == null) return;
+            float clamped = Mathf.Clamp(targetTime, 0f, Mathf.Max(0f, st.length - 0.01f));
+            float scaled = rate * Mathf.Max(0f, unit.TimeScale);
+            if (e.Clip != clip || !e.Animation.IsPlaying(clip))
+            {
+                st.time = clamped;
+                st.speed = scaled;
+                e.Clip = clip;
+                e.ActionBaseRate = rate;
+                if (fade > 0.001f) e.Animation.CrossFade(clip, fade, PlayMode.StopAll);
+                else e.Animation.Play(clip, PlayMode.StopAll);
+            }
+            else
+            {
+                if (Mathf.Abs(st.time - clamped) > 0.06f)
+                    st.time = clamped;
+                st.speed = scaled;
+                e.ActionBaseRate = rate;
+            }
         }
 
         static void EnsureClipFrom(UnitViews.Entry e, Unit unit, string clip, float startTime, float rate, float fade)

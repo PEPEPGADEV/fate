@@ -119,6 +119,7 @@ internal virtual bool IgnoresStunDuringDash(Unit caster, DashState dash)
 virtual float InnerRangeHintFor(Unit caster)
 virtual float InteractivePropReach(Unit caster)
 internal virtual bool IsComboAnchoredActive(Unit caster)
+virtual bool IsComboFor(Unit caster)
 internal virtual bool IsComboProtectedActive(Unit caster)
 virtual bool IsCounterAbility(Unit caster)
 virtual bool IsDefensiveAbility(Unit caster)
@@ -734,6 +735,7 @@ virtual float CooldownPercent { get; }
 virtual float CooldownTickRateMultiplier { get; }
 virtual float DashSpeedPercent { get; }
 virtual int DefenseLevelBonus { get; }
+virtual float DeferredDamageAmount { get; }
 virtual bool DisablesHealing { get; }
 virtual bool DisablesPassives { get; }
 virtual bool DisablesTeleport { get; }
@@ -1461,6 +1463,7 @@ float CurrentMoveSpeed { get; }
 float CurrentTurnRate { get; }
 float DashSpeedMultiplier { get; }
 int DefenseLevelBonus { get; }
+float DeferredDamage { get; }
 float ExtraHullRadius { get; }
 bool GrantsEnemyFogVision { get; }
 bool HasActionBlocker { get; }
@@ -2336,7 +2339,10 @@ internal void ClearPreviewActorFx()
 void ConsumeCallouts(List<CombatCallout> target)
 Transform Drawn(int unitId, out bool hidden)
 internal GameObject GetPreviewPrefab(string loadout)
+internal GameObject GetUnitModelPrefab(int unitId)
 internal void HideCinematicChromeFor(int unitId, bool hideBar = true, bool hideOutline = true)
+internal void HideCinematicMeshFor(int unitId)
+internal bool IsCinematicMeshHidden(int unitId)
 internal bool IsOverheadBarHidden(int unitId)
 internal bool IsPointVisible(Vector2 simPos)
 internal void PlayFirstPersonKnifeCombatSwing(Unit unit, bool heavy, bool backstab = false)

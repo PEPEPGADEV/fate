@@ -14,14 +14,15 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Satsujinki F (<c>satsujinki_f</c>, Death Fissure / Разлом Смерти — faithful 1-to-1 port of
+    /// True Tohno F (<c>satsujinki_f</c>, Death Fissure / Разлом Смерти — port of
     /// <c>jo_fbt</c> Tohno 100-mana <c>YY_F2</c> / <c>A04D</c>):
-    /// crouches through a 0.42 s windup, launches into a high 0.50 s parabolic arc (<c>Ctf_Pak</c>), then dives
-    /// straight down over 0.28 s into the target point. On impact, stuns enemies in a 400 u radius for 1.50 s,
-    /// holds the landing pose (0.24 s), and cracks the earth. 1.00 s later the fissure erupts: enemies still
-    /// inside are swallowed into the void for 5.00 s (<see cref="TohnoVoidBanishModifier"/>), then dropped from
-    /// the sky onto a nearby walkable point over 0.50 s for heavy magical damage and a 2.00 s stun.
-    /// Hidden from HUD until evolved to Satsujinki (100 Tohno stacks) and active in Tohno stance.
+    /// crouches through a 0.42 s windup, launches into a smooth 0.50 s parabolic arc, then smoothly dives
+    /// over 0.28 s into the target point with continuous velocity and zero teleport snaps. On impact, stuns
+    /// enemies in a 400 u radius for 1.50 s, holds the landing pose (0.24 s), and cracks the earth. 1.00 s
+    /// later the fissure erupts: enemies still inside are swallowed into the void for 5.00 s
+    /// (<see cref="TohnoVoidBanishModifier"/>), then dropped from the sky right beside Tohno over 0.50 s
+    /// for heavy magical damage and a 2.00 s stun.
+    /// Hidden from HUD outside True Tohno (and replaced by <see cref="NanayaF"/> in Pure Nanaya).
     /// </summary>
     public sealed class SatsujinkiF : Ability
     {
@@ -114,17 +115,19 @@ namespace Fbt.Core
 
         public float RawSlamDamage(Unit caster) => (caster?.Agility ?? 0f) * SlamDamageMult;
 
-        const float AscentHorizontalFrac = 0.50f / 1.40f; // Exact jo_fbt YY_F2 Ctf_Pak parabola (0.50 s of 1.40 s arc)
-        const float AscentParabolaPeakFactor = AscentHorizontalFrac * (1f - AscentHorizontalFrac);
+        // Continuous C1-matched horizontal split across Ascent (0.50 s) and Dive (0.28 s):
+        // Ascent covers 60% at constant rate 1.20 D/s; Dive covers remaining 40% via 0.84*u + 0.16*u^2 (1.20 -> 1.66 D/s),
+        // eliminating WC3's exponential snap-teleport while staying crisp and readable.
+        const float AscentHorizontalFrac = 0.60f;
 
         public override bool SuppressesDefaultCastClip(Unit caster) => true;
 
-        // Slot F shows SatsujinkiF in Satsujinki Tohno stance and NanayaF in PureNanaya form (hidden otherwise).
+        // Slot F shows Death Fissure in TrueTohno and NanayaF in PureNanaya; hidden in Base and Satsujinki.
         internal override bool IsHiddenSlot(Unit caster) =>
-            !(TohnoShikiD.IsPureNanaya(caster) || (TohnoShikiD.IsSatsujinki(caster) && !TohnoShikiD.IsNanayaStance(caster)));
+            !(TohnoShikiD.IsPureNanaya(caster) || TohnoShikiD.IsTrueTohno(caster));
 
         protected internal override bool CanCast(Simulation sim, Unit caster) =>
-            TohnoShikiD.IsSatsujinki(caster) && !TohnoShikiD.IsNanayaStance(caster);
+            TohnoShikiD.IsTrueTohno(caster);
 
         internal override bool AffectsUnitHeight => true;
         // Exact jo_fbt YY_F2 (L59336..L58750): untargetable / AoE-immune ('A009') from windup start through landing.
@@ -231,9 +234,8 @@ namespace Fbt.Core
             float u = Math.Clamp(Timer / dur, 0f, 1f);
             var desired = Vector2.Lerp(StartPos, ApexPos, u);
             caster.Position = TohnoShikiD.StepHorizontallySafe(sim, caster.Position, desired);
-            // Exact jo_fbt YY_F2 Ctf_Pak parabola (4 * H * p * (1 - p) over p in [0 .. 0.50/1.40]), normalized to PeakHeight.
-            float p = u * AscentHorizontalFrac;
-            CasterHeight = PeakHeight * ((p * (1f - p)) / AscentParabolaPeakFactor);
+            // Smooth sine climb: brisk takeoff, zero vertical slope at apex (matches Dive start smoothly).
+            CasterHeight = PeakHeight * MathF.Sin(u * (MathF.PI * 0.5f));
 
             if (Timer >= dur - 1e-5f)
             {
@@ -250,13 +252,12 @@ namespace Fbt.Core
             Timer += dt;
             float dur = Math.Max(Simulation.TickDt, DiveDuration);
             float u = Math.Clamp(Timer / dur, 0f, 1f);
-            // Exact jo_fbt YY_F2 per-0.02s 1/5 remaining exponential dive, normalized to touch down crisply at dur.
-            float raw = 1f - MathF.Pow(0.8f, Math.Min(Timer, dur) / 0.02f);
-            float norm = 1f - MathF.Pow(0.8f, dur / 0.02f);
-            float ease = norm > 1e-4f ? Math.Clamp(raw / norm, 0f, 1f) : u;
-            var desired = Vector2.Lerp(ApexPos, TargetPos, ease);
+            // Smooth C1-matched accelerating dive (zero exponential teleport snap).
+            float horizEase = 0.84f * u + 0.16f * u * u;
+            float vertEase = MathF.Pow(u, 1.55f);
+            var desired = Vector2.Lerp(ApexPos, TargetPos, horizEase);
             caster.Position = TohnoShikiD.StepHorizontallySafe(sim, caster.Position, desired);
-            CasterHeight = Math.Max(0f, PeakHeight * (1f - ease));
+            CasterHeight = Math.Max(0f, PeakHeight * (1f - vertEase));
 
             if (Timer >= dur - 1e-5f)
             {
