@@ -248,7 +248,7 @@ namespace Fbt.Core.Tests
             var bruno = SpawnBruno(sim, 0, Vector2.Zero);
             var d = BrunoD.Of(bruno);
             Assert.AreEqual(3, d.MaxZippers, "Base Open Zipper F max portals must be 3");
-            Assert.AreEqual(0.36f, d.EnterDuration, 1e-3f, "Portal enter duration must be 30% faster (0.36 s)");
+            Assert.AreEqual(0.50f, d.EnterDuration, 1e-3f, "Portal enter duration must be 0.50 s");
             Assert.AreEqual(260f, d.UppercutRadius, 1e-3f, "Exit W uppercut radius must be bumped (+75 -> 260)");
             Assert.AreEqual(250f, d.GrabRadius, 1e-3f, "Exit E grab radius must be bumped (+75 -> 250)");
             Assert.AreEqual((3, 3), d.SlotCounter(bruno));
@@ -518,10 +518,13 @@ namespace Fbt.Core.Tests
             var z2 = d.GetPortal(1);
             EnterZipperUntilHidden(sim, bruno, z2);
 
-            // While hidden, Q/W/E exit slots become visible!
+            // While hidden, Q/W/E exit slots become visible and reenter cooldown stays paused at full 7.0 s!
             Assert.IsTrue(sim.IsSlotVisible(bruno, 3));
             Assert.IsTrue(sim.IsSlotVisible(bruno, 4));
             Assert.IsTrue(sim.IsSlotVisible(bruno, 5));
+            for (int i = 0; i < TestTime.Ticks(1.0f); i++) sim.Step();
+            Assert.AreEqual(BrunoZipperPhase.Hidden, d.Phase);
+            Assert.AreEqual(7.0f, d.ReenterCooldownRemaining, 1e-3f, "Portal reenter cooldown must stay paused while Hidden inside portal");
 
             // Aiming at unlinked z1 must NOT switch SelectedExitZipperId away from z2!
             Assert.IsTrue(sim.Apply(bruno, Order.Aim(z1.Position)));

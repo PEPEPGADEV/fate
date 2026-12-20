@@ -1448,6 +1448,29 @@ namespace Fbt.View
         void HandleSafetyLockCue(UnitViews owner, UnitViews.Entry e, Unit rohan, int secondaryId, bool own, bool rohanHidden)
         {
             RohanR.DecodeCue(secondaryId, out int victimId, out int cueBeat);
+            if (cueBeat == RohanR.CueDashStart)
+            {
+                if (!rohanHidden && e?.Transform != null)
+                {
+                    UnitViews.PlaySound(e, SfxSkillWind, 0.62f);
+                    Vector3 fwd = ResolveForward(rohan, e.Transform);
+                    Vector3 burstPos = e.Transform.position + fwd * 0.65f + Vector3.up * 1.15f;
+                    EnsurePageVfx().SpawnPaperBurst(burstPos, fwd * 1.35f + Vector3.up * 0.35f,
+                        count: 8, speedScale: 1.25f, includeInk: true);
+                }
+                return;
+            }
+            if (cueBeat == RohanR.CueClash)
+            {
+                if (!rohanHidden && e?.Transform != null)
+                {
+                    UnitViews.PlaySound(e, SfxSpark, 0.72f);
+                    UnitViews.PlaySound(e, SfxFlash, 0.60f);
+                }
+                if (own) FollowCamera.Shake(4.2f, 0.10f);
+                return;
+            }
+
             var victimTr = owner.Drawn(victimId, out bool victimHidden);
 
             if (cueBeat > RohanR.CueSlam)

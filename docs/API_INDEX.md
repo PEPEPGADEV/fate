@@ -1745,6 +1745,7 @@ bool HoldChargeRelease { get; set; }
 bool HoverHighlight { get; set; }
 float InterfaceVolume { get; }
 int InterfaceVolumePercent { get; set; }
+bool LockCommandBookWhenFull { get; set; }
 float MasterVolume { get; }
 int MasterVolumePercent { get; set; }
 int MaxVfxLights { get; }

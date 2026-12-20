@@ -615,7 +615,7 @@ namespace Fbt.View
                 RohanTalents.RangeRW => DescriptionBlocks.Create()
                     .AbilityIcon("W", "Hud/rohan_w", "За шкирку")
                     .AbilityIcon("R", "Hud/rohan_r", "Предохранитель")
-                    .Summary("Увеличивает дальность применения способностей «За шкирку» (W) и «Предохранитель» (R), а также максимальный поводок Heaven's Door.")
+                    .Summary("Увеличивает дальность применения «За шкирку» (W), дальность рывка «Предохранителя» (R) и максимальный поводок Heaven's Door.")
                     .Stat("Дальность W и R", DescriptionBlocks.Val($"+{DescriptionBlocks.Num(RohanTalents.BonusRangeRW, "0")}"))
                     .ToString(),
 
@@ -680,7 +680,7 @@ namespace Fbt.View
                     .AbilityIcon("R", "Hud/rohan_r", "Предохранитель")
                     .Summary("Перестраивает Heaven's Door в командную поддержку: превращает тетрадь D в Книгу благословений для союзников, усиливает бросок W и «Предохранитель» (R), а также делится разведкой Рохана со всей командой.")
                     .TalentPoints("red", "Эффекты таланта", null,
-                        $"Книга благословений (D): накладывает на союзных героев правила из {DescriptionBlocks.Val($"{RohanBookData.AllyConditionCount}")} условий и {DescriptionBlocks.Val($"{RohanBookData.AllyEffectCount}")} благословений длительностью {DescriptionBlocks.Val(DescriptionBlocks.Sec(RohanTalents.BeneficialArtDuration, "0"))}. После пробуждения G дальность D вырастает до {DescriptionBlocks.Val(DescriptionBlocks.Num(RohanCombo.BeneficialBookCastRange, "0"))}, открывается применение на себя и до {DescriptionBlocks.Val("2")} правил на одном союзнике; пробуждение также сбрасывает перезарядку F и делает «Вдохновение» круговым в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(RohanCombo.BeneficialInspirationRadius, "0"))}.",
+                        $"Книга благословений (D): накладывает на союзных героев и на самого Рохана правила из {DescriptionBlocks.Val($"{RohanBookData.AllyConditionCount}")} условий и {DescriptionBlocks.Val($"{RohanBookData.AllyEffectCount}")} благословений длительностью {DescriptionBlocks.Val(DescriptionBlocks.Sec(RohanTalents.BeneficialArtDuration, "0"))} (на Рохане «Плечом к плечу» требует сближения с союзным героем). После пробуждения G дальность D вырастает до {DescriptionBlocks.Val(DescriptionBlocks.Num(RohanCombo.BeneficialBookCastRange, "0"))} и открывается до {DescriptionBlocks.Val("2")} правил на одной цели; пробуждение также сбрасывает перезарядку F и делает «Вдохновение» круговым в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(RohanCombo.BeneficialInspirationRadius, "0"))}.",
                         $"Предохранитель (R): снижает весь исходящий урон цели под Предохранителем на {DescriptionBlocks.Ctrl($"{DescriptionBlocks.Num(RohanTalents.BeneficialArtSafetyLockDamageReductionPercent, "0")}%")}.",
                         $"За шкирку (W): бросок союзного героя накладывает на него барьер прочностью {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(RohanTalents.BeneficialArtWAllyBarrierIntMult, "0.#")} × ИНТ")} на {DescriptionBlocks.Val(DescriptionBlocks.Sec(RohanTalents.BeneficialArtWAllyBarrierDuration, "0"))} и сокращает перезарядку W на {DescriptionBlocks.Val(DescriptionBlocks.Sec(RohanTalents.BeneficialArtWAllyCooldownRefund, "0"))}.",
                         "Командная разведка: вся команда видит перезарядки способностей и предметы врагов, как сам Рохан (а с талантом «Редакторский взгляд» — и золото противников даже в тумане войны).")
@@ -690,8 +690,9 @@ namespace Fbt.View
                 RohanTalents.HarmfulArt => DescriptionBlocks.Create()
                     .AbilityIcon("D", "Hud/rohan_d", "Heaven's Door")
                     .AbilityIcon("E", "Hud/rohan_e", "Вырвать страницу")
-                    .Summary("Продлевает эффекты Heaven's Door (D), усиливает урон вырывания страниц и превращает вырванные страницы в накапливающийся неразвеиваемый эффект на вражеском герое до конца раунда.")
+                    .Summary("Продлевает эффекты Heaven's Door (D), открывает глобальную запись правил через верхнюю панель в начале раунда, усиливает урон вырывания страниц и превращает вырванные страницы в накапливающийся неразвеиваемый эффект на вражеском герое до конца раунда.")
                     .Stat("Длительность эффектов D", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(RohanBookData.FixedDuration, "0"))} → {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(RohanBookData.FixedDuration + RohanTalents.HarmfulArtBookDurationBonus, "0"))}")
+                    .Stat("Запись через верхнюю панель", $"первые {DescriptionBlocks.Val(DescriptionBlocks.Sec(RohanTalents.HarmfulArtTopBarWindowSeconds, "0"))} раунда — применение D на любого врага по его портрету сверху (сквозь туман войны и без ограничения дальности)")
                     .Stat("Урон вырывания страницы", $"{DescriptionBlocks.Val("10%")} → {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(RohanTalents.HarmfulArtPageMaxHealthPercent, "0")}% макс. здоровья цели")}")
                     .TalentPoints("red", "Пороги вырванных за раунд страниц (складываются)", null,
                         $"3 страницы: дальность обзора снижается на {DescriptionBlocks.Ctrl(DescriptionBlocks.Num(RohanTalents.HarmfulArtVisionReduction, "0"))}.",

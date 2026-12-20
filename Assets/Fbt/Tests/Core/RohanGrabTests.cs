@@ -33,9 +33,11 @@ namespace Fbt.Core.Tests
             int index = Loadouts.Slots(Loadouts.Rohan)[slot];
             var order = slot == W
                 ? Order.CastUnitVector(index, victim.Id, victim.Position + Vector2.UnitX * 400f, 0f)
-                : Order.CastOn(index, victim.Id, victim.Position);
+                : slot == R
+                    ? Order.Cast(index, victim.Position)
+                    : Order.CastOn(index, victim.Id, victim.Position);
             Assert.IsTrue(sim.Apply(rohan, order));
-            Step(rohan.Abilities[index].CastTime + 0.05f);
+            Step(rohan.Abilities[index].CastTime + (slot == R ? 0.14f : 0.05f));
             Assert.Greater(rohan.Abilities[index].CooldownRemaining, 0f);
         }
 
@@ -50,7 +52,7 @@ namespace Fbt.Core.Tests
 
         [TestCase(W, 1)]
         [TestCase(E, 2)]
-        [TestCase(R, 2)]
+        [TestCase(R, 3)]
         public void Grab_DoesNotStopEqualOrStrongerDash(int slot, int level)
         {
             sim.StartDash(victim, null, new Vector2(550f, 0f), 100f,
@@ -58,6 +60,18 @@ namespace Fbt.Core.Tests
             Cast(slot);
             AssertNoGrab();
             Assert.IsNotNull(victim.Dash);
+        }
+
+        [Test]
+        public void RohanR_Lvl2Dash_ClashesWithEqualLvl2EnemyDash()
+        {
+            victim.Position = new Vector2(220f, 0f);
+            sim.StartDash(victim, null, new Vector2(-100f, 0f), 600f,
+                new DashParams { Level = 2, Duration = 1.5f, HitRadius = 60f, CollisionRadius = 80f });
+            Cast(R);
+            AssertNoGrab();
+            Assert.IsNull(victim.Dash, "Equal LVL 2 dash clash must stop both dashes.");
+            Assert.IsFalse(RohanR.Of(rohan).IsDashing);
         }
 
         sealed class ProtectedCast : Ability
@@ -220,6 +234,7 @@ namespace Fbt.Core.Tests
         [Test]
         public void RohanEAndR_OnEnemyStand_RedirectPageRipAndSafetyLockToOwnerHero()
         {
+            victim.Position = new Vector2(-1000f, 0f);
             var enemyRohan = sim.Spawn(1, new Vector2(360f, 0f), 1950f, 325f, Loadouts.Rohan);
             var stand = RohanStandController.Of(enemyRohan).SummonOrCommandStand(
                 sim, enemyRohan, new Vector2(140f, 0f), -Vector2.UnitX, RohanStandAction.Summon, 0.5f, 3f);
@@ -232,8 +247,8 @@ namespace Fbt.Core.Tests
                 "Ripping a page from an enemy Stand must disable a QWER slot on its owner hero.");
 
             int rIdx = Loadouts.Slots(Loadouts.Rohan)[R];
-            Assert.IsTrue(sim.Apply(rohan, Order.CastOn(rIdx, stand.Id, stand.Position)));
-            Step(RohanR.Of(rohan).CastTime + 0.05f);
+            Assert.IsTrue(sim.Apply(rohan, Order.Cast(rIdx, stand.Position)));
+            Step(RohanR.Of(rohan).CastTime + 0.14f);
             Assert.IsNotNull(RohanSafetyLockModifier.Of(enemyRohan, rohan),
                 "Casting R on an enemy Stand must apply Safety Lock onto the owner hero.");
             Assert.IsTrue(sim.IsHarmPrevented(enemyRohan, rohan));

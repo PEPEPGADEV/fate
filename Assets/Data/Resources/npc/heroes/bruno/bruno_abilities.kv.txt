@@ -111,7 +111,7 @@
 			"min_portal_spacing"		"350"
 			"click_radius"		"135"
 			"enter_range"		"115"
-			"enter_duration"		"0.36"
+			"enter_duration"		"0.50"
 			"hide_duration"		"3.0"
 			"min_hide_duration"		"0.20"
 			"exit_duration"		"0.46"

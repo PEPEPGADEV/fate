@@ -201,8 +201,9 @@ namespace Fbt.Core
                 ReenterCooldownRemaining = 0f;
                 return;
             }
-            // Pause portal recharge while Bruno is actively inside or emerging from a zipper (matches base post-exit CD).
-            bool pausedInZipper = Phase == BrunoZipperPhase.Hidden
+            // Pause portal recharge while Bruno is entering, hidden inside, or emerging from a zipper (matches base post-exit CD).
+            bool pausedInZipper = Phase == BrunoZipperPhase.Entering
+                || Phase == BrunoZipperPhase.Hidden
                 || Phase == BrunoZipperPhase.Exiting
                 || Phase == BrunoZipperPhase.UppercutWindup
                 || Phase == BrunoZipperPhase.GrabWindup

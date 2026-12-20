@@ -109,6 +109,7 @@ namespace Fbt.View
             cancelActionOnlyWithStop = getInt(KeyCancelActionOnlyWithStop, 0) != 0;
             autoRepeatRightMouse = getInt(KeyAutoRepeatRmb, 1) != 0;
             groundZoneInteractByAttackClick = getInt(KeyGroundZoneInteractByAttackClick, 0) != 0;
+            lockCommandBookWhenFull = getInt(KeyLockCommandBookWhenFull, 0) != 0;
             wheelCameraZoom = getInt(KeyWheelZoom, 1) != 0;
 
             if (getInt(KeyCameraMobaV1, 0) == 0)
@@ -236,6 +237,7 @@ namespace Fbt.View
                     cancelActionOnlyWithStop = false; setInt(KeyCancelActionOnlyWithStop, 0);
                     autoRepeatRightMouse = true; setInt(KeyAutoRepeatRmb, 1);
                     groundZoneInteractByAttackClick = false; setInt(KeyGroundZoneInteractByAttackClick, 0);
+                    lockCommandBookWhenFull = false; setInt(KeyLockCommandBookWhenFull, 0);
                     break;
                 case "keys":
                     for (int i = 0; i < SlotCount; i++)

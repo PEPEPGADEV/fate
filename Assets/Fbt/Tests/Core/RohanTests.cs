@@ -224,8 +224,8 @@ namespace Fbt.Core.Tests
             var attacker = RohanStandController.Of(enemy).GetActiveStand(sim);
             Assert.IsNotNull(attacker);
             var r = RohanR.Of(rohan);
-            Assert.IsTrue(sim.Apply(rohan, Order.CastOn(AbilityIndexOf(rohan, r), enemy.Id, enemy.Position)));
-            StepSeconds(sim, r.CastTime + 0.05f);
+            Assert.IsTrue(sim.Apply(rohan, Order.Cast(AbilityIndexOf(rohan, r), enemy.Position)));
+            StepSeconds(sim, r.CastTime + 0.16f);
             var stand = RohanStandController.Of(rohan).GetActiveStand(sim);
             Assert.IsNotNull(stand);
             Assert.IsTrue(sim.IsHarmPrevented(attacker, stand));
@@ -251,21 +251,28 @@ namespace Fbt.Core.Tests
 
             var r = RohanR.Of(rohan);
             Assert.IsNotNull(r);
+            Assert.AreEqual(2, r.CombatLevel);
+            Assert.IsFalse(r.RequiresUnitTarget, "Rohan R must be a non-targeted point Stand dash");
             Assert.AreEqual(24f, r.Cooldown, 1e-3f);
-            Assert.AreEqual(400f, r.CastRange, 1e-3f);
+            Assert.AreEqual(440f, r.DashDistance, 1e-3f);
             int rIdx = AbilityIndexOf(rohan, r);
 
             float enemyHp0 = enemy.Health;
             float enemyX0 = enemy.Position.X;
-            Assert.IsTrue(sim.Apply(rohan, Order.CastOn(rIdx, enemy.Id, enemy.Position)));
-            // Mid-windup: Heaven's Door should be rushing from Rohan toward the enemy
+            Assert.IsTrue(sim.Apply(rohan, Order.Cast(rIdx, enemy.Position)));
+            // Mid-windup: Heaven's Door should be preparing in front of Rohan
             sim.Step();
             var rushingStand = RohanStandController.Of(rohan).GetActiveStand(sim);
             Assert.IsNotNull(rushingStand);
             Assert.AreEqual(RohanStandAction.RushToTarget, RohanStandCore.Of(rushingStand).Action);
-            Assert.Less(rushingStand.Position.X, enemyX0 - 80f, "Heaven's Door must launch from Rohan and fly into the enemy");
+            Assert.Less(rushingStand.Position.X, enemyX0 - 80f, "Heaven's Door must launch from Rohan and dash into the enemy");
 
-            StepSeconds(sim, r.CastTime + 0.04f);
+            // After cast time, Stand starts dashing toward the target point before contacting the enemy.
+            StepSeconds(sim, r.CastTime + 0.02f);
+            Assert.IsTrue(r.IsDashing || r.IsFlexing, "Heaven's Door must dash toward the aimed point after windup");
+
+            // Step right onto impact (260 u at 1950 u/s reaches contact in ~0.05 s) so initial knockback is active.
+            StepSeconds(sim, 0.06f);
 
             Assert.Less(enemy.Health, enemyHp0, "R must deal INT-scaled magical damage");
             Assert.IsTrue(enemy.IsStunned, "R must stun target for 1.0 s");
@@ -415,8 +422,27 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(e.IsRipping);
             Assert.IsTrue(src.Apply(rohan, Order.CastOn(AbilityIndexOf(rohan, f), rohan.Id, rohan.Position)));
             StepSeconds(src, f.CastTime + 0.04f);
-            Assert.IsTrue(src.Apply(rohan, Order.CastOn(AbilityIndexOf(rohan, r), enemy.Id, enemy.Position)));
-            StepSeconds(src, r.CastTime + 0.06f);
+            Assert.IsTrue(src.Apply(rohan, Order.Cast(AbilityIndexOf(rohan, r), enemy.Position)));
+            StepSeconds(src, r.CastTime + 0.02f);
+            Assert.IsTrue(r.IsDashing, "Heaven's Door must enter Stand dash after R cast time");
+
+            // Round-trip snapshot mid-dash (verifies RohanR.IsDashing serialization).
+            byte[] midDashBytes;
+            using (var ms = new MemoryStream())
+            using (var w = new BinaryWriter(ms))
+            {
+                src.WriteState(w);
+                midDashBytes = ms.ToArray();
+            }
+            var dstDash = new Simulation();
+            using (var ms = new MemoryStream(midDashBytes))
+            using (var rdr = new BinaryReader(ms))
+                dstDash.ReadState(rdr);
+            Assert.IsTrue(RohanR.Of(dstDash.GetUnit(rohan.Id)).IsDashing);
+
+            // Advance until Stand connects (even if IkkiD slowed the dash clock) so Rohan enters flex pose.
+            for (int tick = 0; tick < TestTime.Ticks(1.5f) && !r.IsFlexing; tick++)
+                src.Step();
             Assert.IsTrue(r.IsFlexing);
 
             byte[] bytes;
@@ -674,10 +700,26 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(enemy.IsSilenced);
             Assert.IsTrue(sim.Apply(enemy, Order.UseItem(blinkSlot, new Vector2(650f, 0f))), "After Master dispel, enemy must regain items immediately");
 
-            // Stop cancels RohanT early cleanly
+            // Stop cancels RohanT early cleanly (after 0.5 s active)
             Assert.IsTrue(t.IsShowingArt);
             Assert.IsTrue(sim.Apply(rohan, Order.Stop()));
-            Assert.IsFalse(t.IsShowingArt, "Stop order must cancel RohanT early");
+            Assert.IsFalse(t.IsShowingArt, "Stop order must cancel RohanT early after 0.5 s");
+
+            // Cannot cancel RohanT before 0.5 s via Stop or recast T; CAN cancel via recast T at 0.5 s+
+            t.CooldownRemaining = 0f;
+            int tIdx = AbilityIndexOf(rohan, t);
+            Assert.IsTrue(sim.Apply(rohan, Order.Cast(tIdx, new Vector2(400f, 0f))));
+            StepSeconds(sim, t.CastTime + 0.25f);
+            Assert.IsTrue(t.IsShowingArt);
+            Assert.IsFalse(t.CanCancelNow, "RohanT must not be cancellable before 0.5 s");
+            sim.Apply(rohan, Order.Stop());
+            Assert.IsTrue(t.IsShowingArt, "Early Stop before 0.5 s must not cancel RohanT");
+            sim.Apply(rohan, Order.Cast(tIdx, new Vector2(400f, 0f)));
+            Assert.IsTrue(t.IsShowingArt, "Early recast T before 0.5 s must not cancel RohanT");
+            StepSeconds(sim, 0.30f);
+            Assert.IsTrue(t.CanCancelNow, "RohanT must become cancellable after 0.5 s");
+            Assert.IsTrue(sim.Apply(rohan, Order.Cast(tIdx, new Vector2(400f, 0f))));
+            Assert.IsFalse(t.IsShowingArt, "Recast T after 0.5 s must cancel RohanT cleanly");
 
             // Stunning Rohan cancels RohanT cleanly
             t.CooldownRemaining = 0f;

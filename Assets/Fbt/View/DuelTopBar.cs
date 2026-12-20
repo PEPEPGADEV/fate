@@ -35,6 +35,8 @@ namespace Fbt.View
             public int ShownPaletteVersion = -1;
             public HudVisualStyle ShownUiStyle = (HudVisualStyle)255;
             public bool CanPickBounty;
+            public bool CanCastTopBarBook;
+            public bool ShownTopBarBookTip;
             public bool ShownBountyMarked;
             public bool ShownBountyClaimed;
             public bool ShownBountyGold;
@@ -71,6 +73,7 @@ namespace Fbt.View
         int shownPopoverSig = int.MinValue;
         int dropHighlightUnitId = -1;
         bool dropHighlightValid;
+        int hoveredUnitId = -1;
         Simulation lastWorld;
         Unit lastSenderHero;
         int shownLeftTeam = -1;
@@ -115,6 +118,7 @@ namespace Fbt.View
         }
 
         internal bool HasOpenPopover => goldPopoverUnitId >= 0;
+        internal int HoveredUnitId => hoveredUnitId;
 
         internal bool ClosePopover()
         {
@@ -187,6 +191,7 @@ namespace Fbt.View
             lastRoundNumber = curRoundNumber;
 
             var ownBounty = FindBountyAbility(own);
+            var topBarBook = FindTopBarBookAbility(world, lastSenderHero, out var topBarBookAbility);
             bool inspectEnemies = own?.CanInspectEnemies == true;
             bool seeEnemyGold = own?.CanSeeEnemyGold == true;
             bool ownPickOpen = ownBounty != null && ownBounty.IsBountyPickOpen;
@@ -199,7 +204,9 @@ namespace Fbt.View
                 var predicted = i < count ? world.Units[i] : null;
                 if (predicted == null || predicted.Kind != UnitKind.Hero || string.IsNullOrEmpty(predicted.Loadout))
                 {
+                    if (hoveredUnitId == card.UnitId) hoveredUnitId = -1;
                     card.CanPickBounty = false;
+                    card.CanCastTopBarBook = false;
                     HudChrome.SetDisplay(card.Root, DisplayStyle.None);
                     continue;
                 }
@@ -208,22 +215,29 @@ namespace Fbt.View
                 var unit = HudChrome.ResolveDrawnUnit(world, remote, own, predicted, out var drawnSim);
                 if (unit == null || drawnSim == null)
                 {
+                    if (hoveredUnitId == card.UnitId) hoveredUnitId = -1;
                     card.CanPickBounty = false;
+                    card.CanCastTopBarBook = false;
                     HudChrome.SetDisplay(card.Root, DisplayStyle.None);
                     continue;
                 }
 
                 if (card.UnitId != predicted.Id || freshMatchReset || (card.LastVisTick >= 0 && drawnSim.Tick + 30 < card.LastVisTick))
                 {
+                    if (hoveredUnitId == card.UnitId && card.UnitId != predicted.Id) hoveredUnitId = -1;
                     card.UnitId = predicted.Id;
                     card.LastVisTick = -1;
                     card.LastVisibleHp = 1f;
                 }
                 HudChrome.SetDisplay(card.Root, DisplayStyle.Flex);
                 bool canPickBounty = ownPickOpen && own != null && ownBounty.CanPickBountyTarget(world, own, predicted);
+                bool canCastBook = topBarBook != null && topBarBookAbility != null && lastSenderHero != null
+                    && predicted.Team != lastSenderHero.Team
+                    && topBarBookAbility.IsValidTarget(world, lastSenderHero, CastTarget.On(predicted));
                 card.CanPickBounty = canPickBounty;
+                card.CanCastTopBarBook = canCastBook;
                 bool canRightClickGold = lastSenderHero != null && unit.Team == lastSenderHero.Team && unit.Id != lastSenderHero.Id;
-                var nextPick = (canSelect || playerInput != null || canPickBounty || canRightClickGold) ? PickingMode.Position : PickingMode.Ignore;
+                var nextPick = (canSelect || playerInput != null || canPickBounty || canCastBook || canRightClickGold) ? PickingMode.Position : PickingMode.Ignore;
                 if (card.Root.pickingMode != nextPick) card.Root.pickingMode = nextPick;
 
                 bool isLeftSide = unit.Team == leftTeam;
@@ -265,7 +279,7 @@ namespace Fbt.View
                     }
                 }
 
-                if (card.ShownLoadout != unit.Loadout || card.ShownDisconnected != disconnected)
+                if (card.ShownLoadout != unit.Loadout || card.ShownDisconnected != disconnected || card.ShownTopBarBookTip != canCastBook)
                 {
                     var vis = HeroVisual.For(unit.Loadout);
                     if (card.ShownLoadout != unit.Loadout)
@@ -275,8 +289,11 @@ namespace Fbt.View
                         card.Art.style.backgroundImage = tex != null ? new StyleBackground(tex) : StyleKeyword.None;
                         HudChrome.SetDisplay(card.Fallback, tex == null);
                     }
+                    card.ShownTopBarBookTip = canCastBook;
                     string baseTip = disconnected ? $"{vis.Name} · ОТКЛЮЧЁН" : vis.Name;
-                    card.Root.tooltip = canRightClickGold ? $"{baseTip} · ПКМ: передать золото" : baseTip;
+                    card.Root.tooltip = canRightClickGold ? $"{baseTip} · ПКМ: передать золото"
+                        : canCastBook ? $"{baseTip} · D по портрету / ЛКМ с D: вписать правило"
+                        : baseTip;
                 }
 
                 if (card.ShownDisconnected != disconnected)
@@ -305,7 +322,7 @@ namespace Fbt.View
                 int bountyGold = bountyMarked ? bountyMark.Gold : 0;
                 HudChrome.SetClass(card.Root, "bounty-marked", bountyMarked);
                 HudChrome.SetClass(card.Root, "bounty-claimed", bountyMarked && bountyClaimed);
-                HudChrome.SetClass(card.Root, "bounty-pickable", canPickBounty);
+                HudChrome.SetClass(card.Root, "bounty-pickable", canPickBounty || canCastBook);
                 if (bountyMarked != card.ShownBountyMarked || (bountyMarked && bountyClaimed != card.ShownBountyClaimed))
                 {
                     if (bountyMarked) EnsureBountyTextures();
@@ -573,6 +590,11 @@ namespace Fbt.View
                 GoldLabel = goldLabel,
             };
 
+            root.RegisterCallback<PointerEnterEvent>(_ => hoveredUnitId = card.UnitId);
+            root.RegisterCallback<PointerLeaveEvent>(_ =>
+            {
+                if (hoveredUnitId == card.UnitId) hoveredUnitId = -1;
+            });
             root.RegisterCallback<PointerDownEvent>(e =>
             {
                 if (e.button == 1)
@@ -593,6 +615,11 @@ namespace Fbt.View
                     e.StopPropagation();
                     GameAudioManager.PlayUiClick();
                     net.RequestSelectBountyTarget(card.UnitId);
+                    return;
+                }
+                if (playerInput != null && playerInput.TryCastArmedTopBarAbility(card.UnitId))
+                {
+                    e.StopPropagation();
                     return;
                 }
                 if (net != null && net.CanCommandForeignUnits && net.SelectTestHero(card.UnitId))
@@ -760,6 +787,22 @@ namespace Fbt.View
             for (int i = 0; i < abilities.Count; i++)
                 if (abilities[i] is IBountyHunterAbility bounty && bounty.IsBountyActive(unit))
                     return bounty;
+            return null;
+        }
+
+        static ICommandBookAbility FindTopBarBookAbility(Simulation world, Unit unit, out Ability ability)
+        {
+            ability = null;
+            if (world == null || unit == null || unit.Kind != UnitKind.Hero || !unit.IsAlive) return null;
+            var abilities = unit.Abilities;
+            for (int i = 0; i < abilities.Count; i++)
+            {
+                if (abilities[i] is ICommandBookAbility book && book.CanCastViaTopBar(world, unit))
+                {
+                    ability = abilities[i];
+                    return book;
+                }
+            }
             return null;
         }
 

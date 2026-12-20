@@ -47,6 +47,12 @@ namespace Fbt.View
                 "По умолчанию интерактивные объекты на земле (молнии и порталы) активируются простым ПКМ. Включите, чтобы активировать их только через приказ атаки (A-клик).",
                 settings.GroundZoneInteractByAttackClick,
                 v => settings.GroundZoneInteractByAttackClick = v);
+
+            AddToggleRow(
+                "Не открывать книгу Рохана, если все 3 правила собраны",
+                "Когда все 3 слота книги Heaven's Door (D) уже настроены, нажатие D мимо цели не будет открывать окно книги до раздачи новой тройки слов.",
+                settings.LockCommandBookWhenFull,
+                v => settings.LockCommandBookWhenFull = v);
         }
 
         void BuildKeysTab()

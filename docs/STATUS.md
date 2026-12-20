@@ -30,28 +30,23 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 ## Last session (2026-12-20)
 
-- **Billy the Kid balance (`0.6.16`)** (`billy_abilities.kv.txt`, `BillyTalents.cs`, `BillyQ.cs`, `BillyR.cs`,
-  `LeiHengD.cs`, `VespaHwandoD.cs`, `AbilityVisuals.Billy.cs`, `TalentVisuals.Billy.cs`, `HudModifiers.Billy.cs`,
-  `PatchNotesPanel.cs`, `BillyTests.Red2.cs`, `BillyFirstPersonTests.cs`):
-  lowered `BillyR.MaxDamageMult` `4` → `3`; tuned `BillyTalents.Quickdraw` (normal Q & ricochets `−15%`,
-  W `−30%` dmg / `0.15` s stun keeping `+75%` speed, E target range `750` u, stance `3.2` s / `0.1` s CD / `55%` dmg
-  with instant Q refresh on entry); switched Quickdraw EQ stance and Red 1 (`BillyTalents.FirstPerson`) LMB bullets
-  to weak combat LVL 0 (`Simulation.BoostWeakCombatLevel` + `ProjectileParams.CollideWithAttacks`).
-- **Ricardo & Bruno balance (`0.6.16`)** (`RicardoTalents.cs`, `RicardoD.cs`, `RicardoE.cs`, `StrictRulesPanel.cs`,
-  `BrunoD.cs`, `BrunoTalents.cs`, `PlayerInput.cs`, `UnitBars.Badges.cs`, `RicardoTests.cs`, `BrunoTests.cs`):
-  `RicardoTalents.TheFamilyAuraRadius` `1000` u + ally push fixes, `RicardoTalents.BrushItOff` point-dash enemy
-  trigger, `RicardoTalents.StrictRulePenaltyDuration` `30` s + `10` s repeatable A-blink CD indicator & rule tuning
-  (`ItemCatalog.IsCounterOrDefensiveItem`, `IRoundRuleAbility.RoundRuleViolatorIds`); `BrunoD.MinPortalSpacing`
-  (`350` u), `BrunoTalents.ZipperMineTriggerRadius` `200` u, and `ActionBinding.RemovePortal` (`OrderKind.RemoveZone`).
-- **Hitogami Rat building rework & Duel Big Bob lock (`0.6.16`)** (`HitogamiRat.cs`, `MapNavGrid.Buildings.cs`,
-  `SimulationItems.Deployables.cs`, `SimulationItems.cs`, `DuelEventTests.cs`, `HitogamiRatTests.cs`):
-  `ItemId.HitogamiRat` targets buildings (`600` u), hides (`HitogamiRatStage.Infested`) until `300` u, chases `3.0` s
-  (`460` spd), inflates `3.37` s, explodes (`450` u, LVL 2, `450` dmg + `10` s `35` DPS poison); locked `ItemId.BigBob`
-  during `DuelState` (`Simulation.IsItemLockedInDuel`, `12500`g / `30` s CD, `DuelState.SquashRainCost` `8500`).
-- **Tohno Shiki QTE Mindscape, Pure Nanaya F/Q2/E2 & Kishibe Rohan (`0.6.16`)** (`TohnoQteTrial.cs`, `NanayaF.cs`,
-  `NanayaQ2.cs`, `NanayaE2.cs`, `NanayaFView.cs`, `NanayaPostWView.cs`, `RohanCombo.cs`, `RohanStory.cs`):
-  12-act QTE duels (`TohnoQteOpponent.EnemyNanaya` & `TohnoQteOpponent.EnemyTohno`), `NanayaF` wall/roof perch +
-  post-W `NanayaQ2`/`NanayaE2`, and all 14 Rohan talents + awakened G (`Unit.BlocksRoundEnd`).
+- **Kishibe Rohan balance & book UX (`0.6.17`)** (`rohan_abilities.kv.txt`, `RohanR.cs`, `RohanT.cs`, `RohanStand.cs`,
+  `RohanBookCommand.cs`, `RohanBookData.cs`, `RohanModifiers.cs`, `RohanAllyModifiers.cs`, `RohanTalents.cs`,
+  `AbilityRoles.cs`, `CommandBookPanel.cs`, `DuelTopBar.cs`, `GameSettings.cs`, `PlayerInput.cs`, `PatchNotesPanel.cs`):
+  reworked `RohanR` into a non-targeted LVL 2 Stand dash (`440` u, like `BrunoR`); gated `RohanT` early cancel
+  (Stop / recast T) behind `RohanT.CancelDelay` (`0.5` s); added weighted pseudo-random dealing in `RohanBookCommand`,
+  `RohanBookData.ShowBackRohanMaxDistance` (`1500` u), `RohanTalents.ZealDashRange` (`2000` u), `RohanTalents.BeneficialArtDuration`
+  (`15` s) with unawakened self-cast (`RohanAllyCondition.SideBySide` on self checks nearby ally), `RohanTalents.HarmfulArt`
+  first-15 s global top-bar D casting (`DuelTopBar` / `PlayerInput`), owner+violator-only D reveal banner, and `GameSettings.LockCommandBookWhenFull`.
+- **Bruno portal balance & Q ring fix (`0.6.17`)** (`bruno_abilities.kv.txt`, `BrunoD.cs`, `BrunoD.Talents.cs`,
+  `BrunoTalents.cs`, `UnitViews.BrunoQ.cs`, `UnitViews.Bruno.cs`, `AbilityVisuals.Bruno.cs`, `TalentVisuals.Bruno.cs`,
+  `PatchNotesPanel.cs`, `PatchNotesPanel.Archive.cs`, `PatchNotesPanel.ArchiveLegacy.cs`, `BrunoTests.cs`, `BrunoTalentTests.cs`):
+  reverted `BrunoD.EnterDuration` `0.36` → `0.50` s, removed stun/knockback enter immunity from
+  `BrunoTalents.OldOpezdalMemories`, extended portal-enter charge recharge pause to `BrunoZipperPhase.Entering`,
+  and removed stale portal-ID-only caching in `UnitViews.BrunoQ.cs` (which left Q reach/target circles at prior-round coordinates after `BrunoD.OnRoundReset`).
+- **Billy the Kid, Ricardo, Bruno, Hitogami Rat & Rohan (`0.6.16`)** (`billy_abilities.kv.txt`, `BillyTalents.cs`,
+  `RicardoTalents.cs`, `BrunoD.cs`, `HitogamiRat.cs`, `TohnoQteTrial.cs`, `RohanCombo.cs`, `RohanStory.cs`):
+  Billy R max mult `4` → `3` & Quickdraw/Red 1 LVL 0 tuning; Ricardo aura `1000` u, `RicardoTalents.StrictRules` `30` s & Bruno `BrunoD.MinPortalSpacing` `350` u + `OrderKind.RemoveZone`; Hitogami Rat building infestation & Duel Big Bob lock; Tohno QTE & Kishibe Rohan release.
 
 ## Not committed
 

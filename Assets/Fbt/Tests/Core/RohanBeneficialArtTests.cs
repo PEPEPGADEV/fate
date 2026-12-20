@@ -64,6 +64,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(d.TargetsAllies(rohan));
             Assert.IsTrue(d.TryGetCommandBookState(sim, rohan, out var st));
             Assert.IsTrue(st.TargetsAllies);
+            Assert.AreEqual(15.0f, RohanTalents.BeneficialArtDuration, 1e-3f);
             Assert.AreEqual(RohanTalents.BeneficialArtDuration, d.GetPowerDuration((byte)RohanBookPower.Ink, rohan), 1e-3f);
 
             // Team scouting: ally inherits enemy inspection from Rohan (and gold once Gold talent unlocked).
@@ -72,15 +73,40 @@ namespace Fbt.Core.Tests
             Unlock(RohanTalents.SeeEnemyGold);
             Assert.IsTrue(ally.CanSeeEnemyGold, "BeneficialArt must share enemy gold vision when Rohan has SeeEnemyGold.");
 
-            // Rejects enemy hero and non-awakened self-cast.
+            // Rejects enemy hero, allows both self and allied heroes even without G Awakening.
             d.SetAllyBookHandForTest(
                 RohanAllyCondition.DiveIn, RohanAllyCondition.TrumpCard, RohanAllyCondition.DuelGaze,
                 RohanAllyEffect.Montage, RohanAllyEffect.PlotArmor, RohanAllyEffect.SecondWind);
             Assert.IsTrue(d.TryPrepareBookCommand(sim, rohan, 0, 0, 0, 0));
+            Assert.IsTrue(d.TryPrepareBookCommand(sim, rohan, 1, 1, 1, 1));
             int dIdx = rohan.abilities.IndexOf(d);
             Assert.IsFalse(sim.Apply(rohan, Order.CastOn(dIdx, enemy.Id, enemy.Position)), "Ally book must reject enemy heroes.");
-            Assert.IsFalse(sim.Apply(rohan, Order.CastOn(dIdx, rohan.Id, rohan.Position)), "Non-awakened ally book must reject self.");
+            Assert.IsTrue(d.AllowsSelfTarget(rohan), "BeneficialArt must allow self-targeting without Awakening.");
+            Assert.IsTrue(sim.Apply(rohan, Order.CastOn(dIdx, rohan.Id, rohan.Position)), "Ally book must allow casting on self.");
+            Step(d.CastTime + 0.04f);
+            Assert.IsNotNull(RohanAllyRuleModifier.Of(rohan, rohan), "Self-cast ally rule must be inscribed on Rohan.");
+            d.CooldownRemaining = 0f;
             Assert.IsTrue(sim.Apply(rohan, Order.CastOn(dIdx, ally.Id, ally.Position)), "Ally book must target allied heroes.");
+        }
+
+        [Test]
+        public void Condition_SideBySide_OnSelf_TriggersOnlyWhenNearAlliedHero()
+        {
+            // Keep ally far away: SideBySide on Rohan himself must NOT auto-trigger after 0.4 s grace.
+            ally.Position = rohan.Position + new Vector2(1200f, 0f);
+            PrepareAndCastAllyRule(rohan, RohanAllyCondition.SideBySide, RohanAllyEffect.Montage);
+
+            Step(0.80f);
+            Assert.IsNotNull(RohanAllyRuleModifier.Of(rohan, rohan),
+                "SideBySide on Rohan himself must wait until an allied hero is within 380 u.");
+            Assert.IsNull(RohanMontageModifier.Of(rohan, rohan));
+
+            // Move ally within 380 u -> triggers immediately.
+            ally.Position = rohan.Position + new Vector2(200f, 0f);
+            Step(0.05f);
+            Assert.IsNull(RohanAllyRuleModifier.Of(rohan, rohan),
+                "SideBySide on Rohan himself must trigger once an allied hero enters 380 u.");
+            Assert.IsNotNull(RohanMontageModifier.Of(rohan, rohan));
         }
 
         [Test]

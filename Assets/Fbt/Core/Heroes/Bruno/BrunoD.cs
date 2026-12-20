@@ -66,7 +66,7 @@ namespace Fbt.Core
     /// </summary>
     public sealed partial class BrunoD : Ability, IGroundZoneInteractAbility, IGroundZoneRemoveAbility,
         IPlacementLinkPreviewAbility, ICaptureZoneExcludedAbility, IChargeAbility, IOverheadChargeBarAbility,
-        IHiddenItemCastOriginAbility, IAllyGroundZoneInteractAbility, ISameTickStunGuardAbility
+        IHiddenItemCastOriginAbility, IAllyGroundZoneInteractAbility
     {
         public const string Name = "bruno_d";
         public const int MaxPortalsCap = 6;
@@ -99,7 +99,7 @@ namespace Fbt.Core
         public float MinPortalSpacing { get; set; } = 350f;
         public float ClickRadius { get; set; } = 135f;
         public float EnterRange { get; set; } = 115f;
-        public float EnterDuration { get; set; } = 0.36f;
+        public float EnterDuration { get; set; } = 0.50f;
         public float MaxHideDuration { get; set; } = 3.0f;
         public float MinHideDuration { get; set; } = 0.20f;
         public float ExitDuration { get; set; } = 0.46f;
@@ -182,7 +182,7 @@ namespace Fbt.Core
                 MinPortalSpacing = Math.Max(0f, F("min_portal_spacing", 350f)),
                 ClickRadius = F("click_radius", 135f),
                 EnterRange = F("enter_range", 115f),
-                EnterDuration = F("enter_duration", 0.36f),
+                EnterDuration = F("enter_duration", 0.50f),
                 MaxHideDuration = F("hide_duration", 3.0f),
                 MinHideDuration = F("min_hide_duration", 0.20f),
                 ExitDuration = F("exit_duration", 0.46f),
@@ -385,18 +385,9 @@ namespace Fbt.Core
 
         public bool IsExcludedFromCaptureZone(Unit caster) => IsHiddenFromMapActive(caster);
 
-        internal override bool IgnoresStunDuringActive(Unit caster) =>
-            Phase == BrunoZipperPhase.Entering && BrunoTalents.HasOldOpezdalMemories(caster);
-
-        bool ISameTickStunGuardAbility.BlocksSameTickStun(Simulation sim, Unit target, Modifier stun) =>
-            Phase == BrunoZipperPhase.Entering && BrunoTalents.HasOldOpezdalMemories(target)
-            && (sim == null || !sim.IsComboStun(stun?.Caster, stun))
-            && stun != null && stun.CanDispel(strong: false, buffs: false, debuffs: true);
-
         internal override bool BlocksTargetKnockback(Unit owner, Unit target) =>
-            (Phase == BrunoZipperPhase.Entering && owner != null && owner == target && BrunoTalents.HasOldOpezdalMemories(owner))
-            || ((Phase == BrunoZipperPhase.GrabPulling || Phase == BrunoZipperPhase.GrabTransit || Phase == BrunoZipperPhase.GrabBeatdown)
-                && target != null && target.Id == GrabVictimId);
+            (Phase == BrunoZipperPhase.GrabPulling || Phase == BrunoZipperPhase.GrabTransit || Phase == BrunoZipperPhase.GrabBeatdown)
+            && target != null && target.Id == GrabVictimId;
 
         internal override bool IsHiddenFromMapActive(Unit caster) =>
             Phase == BrunoZipperPhase.Hidden
@@ -1092,11 +1083,8 @@ namespace Fbt.Core
                     break;
 
                 case BrunoZipperPhase.Entering:
-                    bool uninterruptibleEnter = BrunoTalents.HasOldOpezdalMemories(caster);
                     bool enterBroken = !TryGetPortalById(ActiveZipperId, out var enterPortal) || enterPortal.IsMineSnapped
-                        || (uninterruptibleEnter
-                            ? (caster.IsComboProtected || caster.IsComboAnchored || Simulation.HasUndispellableStun(caster))
-                            : (caster.Knockback != null || Simulation.IsEffectivelyStunned(caster)));
+                        || caster.Knockback != null || Simulation.IsEffectivelyStunned(caster);
                     if (enterBroken)
                     {
                         ClearTransientPhase();
@@ -1222,11 +1210,10 @@ namespace Fbt.Core
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
         {
-            if (Phase == BrunoZipperPhase.Approaching)
-                ClearTransientPhase();
-            else if (Phase == BrunoZipperPhase.Entering && !BrunoTalents.HasOldOpezdalMemories(caster))
-                ClearTransientPhase();
-            else if (Phase == BrunoZipperPhase.Exiting || Phase == BrunoZipperPhase.UppercutWindup)
+            if (Phase == BrunoZipperPhase.Approaching
+                || Phase == BrunoZipperPhase.Entering
+                || Phase == BrunoZipperPhase.Exiting
+                || Phase == BrunoZipperPhase.UppercutWindup)
                 ClearTransientPhase();
         }
 
@@ -1235,8 +1222,6 @@ namespace Fbt.Core
             if (displaced == owner && source != this
                 && (Phase == BrunoZipperPhase.Entering || Phase == BrunoZipperPhase.Exiting || Phase == BrunoZipperPhase.UppercutWindup))
             {
-                if (Phase == BrunoZipperPhase.Entering && BrunoTalents.HasOldOpezdalMemories(owner) && (source == null || !source.IsCombo))
-                    return;
                 ClearTransientPhase();
             }
             else if (displaced != null && displaced.Id == GrabVictimId && source != this

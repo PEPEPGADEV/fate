@@ -821,9 +821,12 @@ namespace Fbt.Core
                 && ability.AllowsOptionalUnitTarget(unit) && ability.AllowsPointTarget(unit);
             if (!enemyPickerPick)
             {
+                bool topBarBookCast = ability is ICommandBookAbility topBarBook
+                    && topBarBook.CanCastViaTopBar(this, unit)
+                    && target.Unit != null && target.Unit.Kind == UnitKind.Hero && unit.IsSkillOpponent(target.Unit);
                 bool invalidUnitTarget = target.Unit != null && (
-                    (target.Unit != unit && IsCamouflagedFrom(target.Unit, unit))
-                    || (unit.IsSkillOpponent(target.Unit) && (target.Unit.IsComboProtected || target.Unit.IsProtected || IsHarmPrevented(unit, target.Unit) || !IsVisibleTo(target.Unit, unit)))
+                    (!topBarBookCast && target.Unit != unit && IsCamouflagedFrom(target.Unit, unit))
+                    || (unit.IsSkillOpponent(target.Unit) && (target.Unit.IsComboProtected || target.Unit.IsProtected || IsHarmPrevented(unit, target.Unit) || (!topBarBookCast && !IsVisibleTo(target.Unit, unit))))
                     || !ability.CanTarget(this, unit, target));
                 if (invalidUnitTarget)
                 {

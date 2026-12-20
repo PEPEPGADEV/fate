@@ -147,8 +147,23 @@ namespace Fbt.Core
 
         bool CheckSideBySide(Simulation sim, Unit unit, RohanStandController book)
         {
-            if (unit == Caster) return true;
             float rSq = RohanTalents.BeneficialArtRegroupDistance * RohanTalents.BeneficialArtRegroupDistance;
+            if (unit == Caster)
+            {
+                var units = sim.Units;
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var other = units[i];
+                    if (other == unit || other.Kind != UnitKind.Hero || other.Team != unit.Team
+                        || !other.IsAlive || other.IsHiddenFromMap)
+                        continue;
+                    if (!LenSnowstorm.AreInSameArena(sim, unit, other))
+                        continue;
+                    if (Vector2.DistanceSquared(unit.Position, other.Position) <= rSq)
+                        return true;
+                }
+                return false;
+            }
             if (!Caster.IsHiddenFromMap && Vector2.DistanceSquared(unit.Position, Caster.Position) <= rSq)
                 return true;
             var stand = book.GetActiveStand(sim);

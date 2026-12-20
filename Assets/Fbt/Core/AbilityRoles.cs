@@ -759,6 +759,9 @@ namespace Fbt.Core
         public int ReadySlotCount =>
             (Slot0.IsReady ? 1 : 0) + (Slot1.IsReady ? 1 : 0) + (Slot2.IsReady ? 1 : 0);
 
+        /// <summary>True once all 3 rule slots in the current hand are already configured (Ready or Spent, none Empty).</summary>
+        public bool AllSlotsConfigured => !Slot0.IsEmpty && !Slot1.IsEmpty && !Slot2.IsEmpty;
+
         public bool HasPrepared => ActiveSlot >= 0 && ActiveSlot < 3 && GetSlot(ActiveSlot).IsReady;
         public sbyte PreparedCondSlot => HasPrepared ? GetSlot(ActiveSlot).CondSlot : (sbyte)-1;
         public sbyte PreparedEffSlot => HasPrepared ? GetSlot(ActiveSlot).EffSlot : (sbyte)-1;
@@ -808,6 +811,10 @@ namespace Fbt.Core
         float GetPowerDuration(byte powerId, Unit owner) => GetPowerDuration(powerId);
         /// <summary>True when this command book inscribes beneficial rules onto allied heroes instead of curses onto enemies.</summary>
         bool TargetsAllies(Unit caster) => false;
+        /// <summary>True when this command book can currently target enemy heroes globally via the top bar (ignoring fog and range).</summary>
+        bool CanCastViaTopBar(Simulation sim, Unit caster) => false;
+        /// <summary>Remaining seconds of the top-bar targeting window (&lt; 0 when unlimited in sandbox, 0 when closed).</summary>
+        float TopBarWindowRemaining(Simulation sim, Unit caster) => 0f;
         /// <summary>True when casting the prepared command book applies to all valid targets around the caster rather than a single hovered unit.</summary>
         bool CastsAroundOwner(Unit caster) => false;
         /// <summary>True when at least one valid target is in area cast range and off per-target cooldown.</summary>

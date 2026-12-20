@@ -1246,6 +1246,55 @@ namespace Fbt.View
             QueueCommandOrder(Order.CastOn(abilityIndex, targetUnitId, default));
         }
 
+        internal bool TryCastArmedTopBarAbility(int targetUnitId)
+        {
+            if (armedSlot < 0 || targetUnitId < 0 || net == null || net.Client == null) return false;
+            var world = net.Client.World;
+            var commandHero = ResolveCommandHero(world);
+            if (world == null || commandHero == null || !commandHero.IsAlive) return false;
+            if (controllingMaster && world.GetMaster(commandHero) != null) return false;
+            var slots = Loadouts.Slots(commandHero.Loadout);
+            if (armedSlot >= slots.Count || slots[armedSlot] < 0) return false;
+            int index = slots[armedSlot];
+            if (!world.IsSlotVisible(commandHero, index)) return false;
+            var active = world.ActiveForm(commandHero, index);
+            if (!(active is ICommandBookAbility cmdBook) || !cmdBook.CanCastViaTopBar(world, commandHero))
+                return false;
+            var target = world.GetUnit(targetUnitId);
+            if (target == null || target.Kind != UnitKind.Hero || target.Team == commandHero.Team)
+                return false;
+
+            int slot = armedSlot;
+            float targetCd = world.Wtf ? 0f : cmdBook.TargetCooldownRemaining(target.Id);
+            if (targetCd > 1e-4f)
+            {
+                NotifyRejected(slot, $"КД НА ЦЕЛЬ ({targetCd:0.0} с)");
+                return true;
+            }
+            if (!ValidateSlotBeforeAim(world, commandHero, commandHero, index, active, slot))
+                return true;
+            if (!active.IsValidTarget(world, commandHero, CastTarget.On(target)))
+            {
+                NotifyRejected(slot, "НЕДОСТУПНАЯ ЦЕЛЬ");
+                return true;
+            }
+            if (world.IsAbilityCastBlockedByModifiers(commandHero, active, CastTarget.On(target), out string blockReason))
+            {
+                NotifyRejected(slot, blockReason);
+                return true;
+            }
+
+            armedSlot = -1;
+            QueueCommandOrder(Order.CastOn(index, target.Id, target.Position));
+            return true;
+        }
+
+        static bool IsCommandBookOpenLocked(Simulation world, Unit hero, Ability active) =>
+            GameSettings.Current.LockCommandBookWhenFull
+            && active is ICommandBookAbility book
+            && book.TryGetCommandBookState(world, hero, out var state)
+            && state.AllSlotsConfigured;
+
         bool TryOpenCommandBook(Simulation world, Unit hero, Unit caster, Ability active)
         {
             if (world == null || hero == null || caster == null || caster.Kind != UnitKind.Hero) return false;
@@ -1257,6 +1306,16 @@ namespace Fbt.View
         internal void OpenCommandBook(Simulation world, Unit hero)
         {
             if (world == null || hero == null) return;
+            if (GameSettings.Current.LockCommandBookWhenFull && hud?.IsCommandBookOpen != true)
+            {
+                for (int i = 0; i < hero.Abilities.Count; i++)
+                {
+                    if (hero.Abilities[i] is ICommandBookAbility book
+                        && book.TryGetCommandBookState(world, hero, out var state)
+                        && state.AllSlotsConfigured)
+                        return;
+                }
+            }
             ClearReadOnlyInspect();
             armedSlot = armedItemSlot = releaseAimSlot = releaseAimKeySlot = releaseAimItemSlot = releaseAimItemKeySlot = -1;
             attackArmed = attackReleaseArmed = false;

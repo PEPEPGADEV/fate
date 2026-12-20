@@ -167,7 +167,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2, w.EffectiveCombatLevel(rohan));
             Assert.AreEqual(2, e.EffectiveCombatLevel(rohan));
             Assert.AreEqual(2, e.PaperStack.EffectiveCombatLevel(rohan));
-            Assert.AreEqual(2, r.EffectiveCombatLevel(rohan));
+            Assert.AreEqual(3, r.EffectiveCombatLevel(rohan));
             Assert.AreEqual(DamageKind.Pure, q.DamageKindFor(rohan));
             Assert.AreEqual(DamageKind.Pure, w.DamageKindFor(rohan));
             Assert.AreEqual(DamageKind.Pure, e.DamageKindFor(rohan));

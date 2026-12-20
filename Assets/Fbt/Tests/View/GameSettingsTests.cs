@@ -90,6 +90,7 @@ namespace Fbt.View.Tests
             Assert.AreEqual(3000, s.FreeCameraSpeed);
             Assert.AreEqual(true, s.AutoRepeatRightMouse);
             Assert.AreEqual(false, s.GroundZoneInteractByAttackClick);
+            Assert.AreEqual(false, s.LockCommandBookWhenFull);
             Assert.AreEqual(false, s.RightClickCancelsAim);
             Assert.AreEqual(false, s.CancelActionOnlyWithStop);
             Assert.AreEqual(CastMode.Quick, s.DefaultCastMode);
@@ -942,6 +943,33 @@ namespace Fbt.View.Tests
             Assert.AreEqual(2, s.ShadowQuality);
             Assert.IsTrue(s.Ssao);
             Assert.IsTrue(s.PostProcessing);
+        }
+
+        [Test]
+        public void LockCommandBookWhenFull_PersistsAndResets_AndRevealBannerIsLimitedToOwnerAndViolator()
+        {
+            var (s, store) = CreateSettings();
+            Assert.IsFalse(s.LockCommandBookWhenFull);
+            s.LockCommandBookWhenFull = true;
+            Assert.IsTrue(s.LockCommandBookWhenFull);
+
+            var (reloaded, _) = CreateSettings(store.Data, store.Strings);
+            Assert.IsTrue(reloaded.LockCommandBookWhenFull);
+
+            reloaded.ResetTab("control");
+            Assert.IsFalse(reloaded.LockCommandBookWhenFull);
+
+            var sim = new Fbt.Core.Simulation();
+            var rohan = sim.Spawn(0, System.Numerics.Vector2.Zero, 1950f, 325f, Fbt.Core.Loadouts.Rohan);
+            var rohanAlly = sim.Spawn(0, new System.Numerics.Vector2(100f, 0f), 1950f, 325f, Fbt.Core.Loadouts.Ikki);
+            var violator = sim.Spawn(1, new System.Numerics.Vector2(200f, 0f), 1950f, 325f, Fbt.Core.Loadouts.Bruno);
+            var enemyAlly = sim.Spawn(1, new System.Numerics.Vector2(300f, 0f), 1950f, 325f, Fbt.Core.Loadouts.Hei);
+
+            Assert.IsTrue(CommandBookPanel.CanSeeTriggeredReveal(null, rohan, violator.Id), "Spectator sees reveal.");
+            Assert.IsTrue(CommandBookPanel.CanSeeTriggeredReveal(rohan, rohan, violator.Id), "Rohan sees reveal.");
+            Assert.IsTrue(CommandBookPanel.CanSeeTriggeredReveal(violator, rohan, violator.Id), "Violator sees reveal.");
+            Assert.IsFalse(CommandBookPanel.CanSeeTriggeredReveal(rohanAlly, rohan, violator.Id), "Rohan's ally must not see reveal.");
+            Assert.IsFalse(CommandBookPanel.CanSeeTriggeredReveal(enemyAlly, rohan, violator.Id), "Violator's ally must not see reveal.");
         }
     }
 }
