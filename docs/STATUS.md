@@ -31,7 +31,7 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 ## Last session (2026-12-21)
 
-- **Round 12 Pepsiman Race & Big Pepsi Can (`0.6.17`, local)** (`PepsimanRaceState.cs`, `PepsimanModifiers.cs`,
+- **Round 12 Pepsiman Race & Big Pepsi Can (`0.6.17`, `v0.1.29`)** (`PepsimanRaceState.cs`, `PepsimanModifiers.cs`,
   `SimulationMatch.Pepsiman.cs`, `PepsimanUnitView.cs`, `PepsimanVendingView.cs`, `BigPepsiCanView.cs`,
   `PepsimanRaceOverlayView.cs`, `VmdlModelImporter.cs`, `EventEncyclopediaCatalog.cs`, `MatchMenu.Drawer.cs`,
   `PepsimanEventTests.cs`):
