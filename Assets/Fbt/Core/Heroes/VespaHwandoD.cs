@@ -13,6 +13,7 @@ namespace Fbt.Core
     public sealed class VespaHwandoD : Ability
     {
         public const string Name = "vespa_d_hwando";
+        public override bool IsDefensiveAbility(Unit caster) => true;
 
         public int DefenseLevel { get; private set; } = 2;
         public float DefenseAngle { get; private set; } = 360f;

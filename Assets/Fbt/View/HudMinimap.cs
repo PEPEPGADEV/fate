@@ -43,6 +43,8 @@ namespace Fbt.View
             public byte ColorKind; // 0 = friend green, 1 = spectator team 0 blue, 2 = enemy / team 1 red
             public bool IsHero;
             public bool IsMaster;
+            public bool Disguised;
+            public Color32 DisguiseColor;
         }
 
         readonly GameNet net;
@@ -70,6 +72,7 @@ namespace Fbt.View
         ulong lastOverlayHash;
 
         FollowCamera followCam;
+        UnitViews views;
         MapWorld boundMap;
         bool initializedMetadata;
         Vector3 lastCamPos = new Vector3(float.NaN, 0f, 0f);
@@ -225,7 +228,7 @@ namespace Fbt.View
         public void Update(Simulation world, Simulation remote, Unit own, bool visible)
         {
             if (container == null) return;
-            bool show = visible && world != null;
+            bool show = visible && world != null && Perception.Find(own, PerceptionEffect.Health) == null;
             HudChrome.SetDisplay(container, show);
             if (!show)
             {
@@ -251,6 +254,10 @@ namespace Fbt.View
             markers.Clear();
             int ownTeam = own != null ? own.Team : (HudChrome.SpectatorTeam >= 0 ? HudChrome.SpectatorTeam : 0);
             int ownId = own?.Id ?? -1;
+            var circles = Perception.Find(own, PerceptionEffect.Circles);
+            var doubles = Perception.Find(own, PerceptionEffect.Doubles);
+            if (doubles != null && views == null)
+                views = UnityEngine.Object.FindFirstObjectByType<UnitViews>();
 
             for (int i = 0; i < world.Units.Count; i++)
             {
@@ -273,15 +280,39 @@ namespace Fbt.View
                 byte colorKind = isTeamColorMode ? (u.Team == 0 ? (byte)1 : (byte)2)
                     : isAlly ? (byte)0
                     : (byte)2;
+                bool disguised = circles != null && u.Kind != UnitKind.Ward
+                    && (u.Kind == UnitKind.Hero || u.Kind == UnitKind.Master || u.Kind == UnitKind.Decoy || u.SharesOwnerHealth);
+                Color32 disguiseColor = disguised ? (Color32)UnitViews.PerceptionCircleColor(circles.Seed, u.Id) : default;
 
-                markers.Add(new Marker
+                var marker = new Marker
                 {
                     SimPos = u.Position,
                     IsSelf = isOwn,
                     ColorKind = colorKind,
                     IsHero = u.Kind == UnitKind.Hero,
                     IsMaster = u.Kind == UnitKind.Master,
-                });
+                    Disguised = disguised,
+                    DisguiseColor = disguiseColor,
+                };
+                markers.Add(marker);
+
+                if (doubles != null && u.Kind != UnitKind.Ward)
+                {
+                    Vector3 doubleOffset = default;
+                    bool hasDoubleOffset = views != null && views.TryGetDoubleOffset(u.Id, out doubleOffset);
+                    if (!hasDoubleOffset && disguised)
+                    {
+                        doubleOffset = CharacterDouble.Displacement(
+                            WorldScale.ToWorld(u.Position), doubles.Seed, u.Id, drawnWorld.Nav, u.Position);
+                        hasDoubleOffset = true;
+                    }
+                    if (hasDoubleOffset)
+                    {
+                        var doubleMarker = marker;
+                        doubleMarker.SimPos = u.Position + WorldScale.ToSim(doubleOffset);
+                        markers.Add(doubleMarker);
+                    }
+                }
             }
 
             hasBaseZones = world.Rounds.Enabled && string.Equals(activeZone, MapWorld.ArenaZone, StringComparison.Ordinal);
@@ -354,8 +385,10 @@ namespace Fbt.View
             for (int i = 0; i < markers.Count; i++)
             {
                 var m = markers[i];
-                int flags = (m.IsSelf ? 1 : 0) | ((m.ColorKind & 3) << 1) | (m.IsHero ? 8 : 0) | (m.IsMaster ? 16 : 0);
+                int flags = (m.IsSelf ? 1 : 0) | ((m.ColorKind & 3) << 1) | (m.IsHero ? 8 : 0) | (m.IsMaster ? 16 : 0) | (m.Disguised ? 32 : 0);
                 hash = Mix(MixQ(MixQ(hash, m.SimPos.X), m.SimPos.Y), flags);
+                if (m.Disguised)
+                    hash = Mix(hash, m.DisguiseColor.r | (m.DisguiseColor.g << 8) | (m.DisguiseColor.b << 16));
             }
             var pings = pingController?.ActivePings;
             int pingCount = pings != null ? pings.Count : 0;
@@ -801,7 +834,12 @@ namespace Fbt.View
                 Color dotColor = m.ColorKind == 0 ? HudTheme.Health
                     : m.ColorKind == 1 ? HudTheme.Mana
                     : HudTheme.Enemy;
-                if (m.IsSelf)
+                if (m.Disguised)
+                {
+                    overlayMesh.AddDisc(pt, 4.4f, new Color(0f, 0f, 0f, 0.8f), segments: 12);
+                    overlayMesh.AddDisc(pt, 3.4f, m.DisguiseColor, segments: 12);
+                }
+                else if (m.IsSelf)
                 {
                     overlayMesh.AddDisc(pt, 5.5f, SelfHalo, segments: 12);
                     overlayMesh.AddDisc(pt, 3.5f, dotColor, segments: 12);

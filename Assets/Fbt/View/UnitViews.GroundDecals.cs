@@ -37,17 +37,23 @@ namespace Fbt.View
         static Texture2D groundCorridorBaseTex;
         static Texture2D groundCorridorGlowTex;
         static Texture2D groundCorridorDashedTex;
+        static readonly Dictionary<int, (Texture2D BaseTex, Texture2D GlowTex)> groundConeTexCache =
+            new Dictionary<int, (Texture2D, Texture2D)>(4);
 
         readonly List<HoverOutlineRenderFeature.GroundDecalEntry> groundDecalDrawList =
             new List<HoverOutlineRenderFeature.GroundDecalEntry>(16);
         readonly List<HoverOutlineRenderFeature.GroundDecalOccluderEntry> groundDecalOccluderList =
             new List<HoverOutlineRenderFeature.GroundDecalOccluderEntry>(8);
         readonly List<TimedGroundDecal> timedGroundDecals = new List<TimedGroundDecal>(8);
+        bool heroStencilMaskRequested;
+
+        internal void RequestHeroStencilMask() => heroStencilMaskRequested = true;
 
         void BeginGroundDecalsFrame()
         {
             groundDecalDrawList.Clear();
             groundDecalOccluderList.Clear();
+            heroStencilMaskRequested = false;
         }
 
         void StepTimedGroundDecals(bool worldPaused)
@@ -112,7 +118,7 @@ namespace Fbt.View
 
         void CommitGroundDecalsFrame()
         {
-            if (groundDecalDrawList.Count == 0)
+            if (groundDecalDrawList.Count == 0 && !heroStencilMaskRequested)
             {
                 HoverOutlineRenderFeature.ClearGroundDecals();
                 return;
@@ -124,23 +130,27 @@ namespace Fbt.View
                     || e.Renderers == null || e.Renderers.Length == 0 || !e.Transform.gameObject.activeInHierarchy)
                     continue;
                 var pos = e.Transform.position;
-                bool nearAny = false;
-                for (int d = 0; d < groundDecalDrawList.Count; d++)
-                {
-                    var dec = groundDecalDrawList[d];
-                    float dx = pos.x - dec.Center.x;
-                    float dz = pos.z - dec.Center.z;
-                    float reach = Mathf.Max(dec.Diameter, dec.Length) * 0.5f + 1.4f;
-                    if (dx * dx + dz * dz <= reach * reach && Mathf.Abs(pos.y - dec.Center.y) <= dec.Height * 0.5f + 2.5f)
-                    {
-                        nearAny = true;
-                        break;
-                    }
-                }
-                if (nearAny)
+                if (heroStencilMaskRequested || IsNearAnyGroundDecal(pos))
                     groundDecalOccluderList.Add(new HoverOutlineRenderFeature.GroundDecalOccluderEntry { Renderers = e.Renderers, Skip = e.Ring });
+                if (e.Double != null && e.Double.Visible && e.Double.Renderers != null && e.Double.Renderers.Length > 0
+                    && (heroStencilMaskRequested || IsNearAnyGroundDecal(pos + e.Double.Offset)))
+                    groundDecalOccluderList.Add(new HoverOutlineRenderFeature.GroundDecalOccluderEntry { Renderers = e.Double.Renderers, Skip = e.Double.Ring });
             }
-            HoverOutlineRenderFeature.SetGroundDecals(groundDecalDrawList, groundDecalOccluderList);
+            HoverOutlineRenderFeature.SetGroundDecals(groundDecalDrawList, groundDecalOccluderList, heroStencilMaskRequested);
+        }
+
+        bool IsNearAnyGroundDecal(Vector3 pos)
+        {
+            for (int d = 0; d < groundDecalDrawList.Count; d++)
+            {
+                var dec = groundDecalDrawList[d];
+                float dx = pos.x - dec.Center.x;
+                float dz = pos.z - dec.Center.z;
+                float reach = Mathf.Max(dec.Diameter, dec.Length) * 0.5f + 1.4f;
+                if (dx * dx + dz * dz <= reach * reach && Mathf.Abs(pos.y - dec.Center.y) <= dec.Height * 0.5f + 2.5f)
+                    return true;
+            }
+            return false;
         }
 
         void ClearGroundDecals()
@@ -148,13 +158,29 @@ namespace Fbt.View
             timedGroundDecals.Clear();
             groundDecalDrawList.Clear();
             groundDecalOccluderList.Clear();
+            heroStencilMaskRequested = false;
             HoverOutlineRenderFeature.ClearGroundDecals();
         }
 
         static float SimRadiusToDecalDiameter(float simRadius) =>
             Mathf.Max(0f, simRadius * WorldScale.MetersPerUnit * 2f / GroundIndicatorRimNorm);
 
-        void PushAoeZoneDecal(Vector3 groundCenter, float simRadius, Color baseTint, Color glowTint,
+        internal static Color PerceptionCircleColor(int seed, int unitId)
+        {
+            // Random palette per application with a golden-angle step to separate nearby IDs.
+            float hue = Mathf.Repeat((seed & 65535) / 65536f + unitId * 0.618034f, 1f);
+            return Color.HSVToRGB(hue, 0.90f, 1f);
+        }
+
+        void ShowPerceptionCircle(Vector3 center, int seed, int unitId)
+        {
+            var tint = PerceptionCircleColor(seed, unitId);
+            PushAoeZoneDecal(center, 65f, tint, tint);
+            tint.a = 0.78f;
+            PushAoeFillPulseDecal(center, 65f, 1f, tint);
+        }
+
+        internal void PushAoeZoneDecal(Vector3 groundCenter, float simRadius, Color baseTint, Color glowTint,
             float yawDeg = 0f, bool dashed = false, float height = DefaultGroundIndicatorHeight)
         {
             if (simRadius <= 1e-3f) return;
@@ -262,6 +288,50 @@ namespace Fbt.View
             }
         }
 
+        internal void PushGroundConeDecal(Vector3 groundCenter, float simRadius, float coneAngleDeg, float yawDeg,
+            Color baseTint, Color glowTint, float height = DefaultGroundIndicatorHeight)
+        {
+            if (simRadius <= 1e-3f || coneAngleDeg <= 1f) return;
+            int angleKey = Mathf.Clamp(Mathf.RoundToInt(coneAngleDeg), 10, 360);
+            if (!groundConeTexCache.TryGetValue(angleKey, out var pair) || pair.BaseTex == null || pair.GlowTex == null)
+            {
+                pair = (BuildGroundConeBaseTexture(512, angleKey), BuildGroundConeGlowTexture(512, angleKey));
+                groundConeTexCache[angleKey] = pair;
+            }
+
+            float diameter = SimRadiusToDecalDiameter(simRadius);
+            float boxHeight = Mathf.Max(height, 4.4f);
+
+            if (pair.BaseTex != null && baseTint.a > 0.002f)
+            {
+                groundDecalDrawList.Add(new HoverOutlineRenderFeature.GroundDecalEntry
+                {
+                    Center = groundCenter,
+                    Diameter = diameter,
+                    Length = diameter,
+                    Height = boxHeight,
+                    YawDeg = yawDeg,
+                    Texture = pair.BaseTex,
+                    Tint = baseTint,
+                    Additive = false,
+                });
+            }
+            if (pair.GlowTex != null && glowTint.a > 0.002f)
+            {
+                groundDecalDrawList.Add(new HoverOutlineRenderFeature.GroundDecalEntry
+                {
+                    Center = groundCenter,
+                    Diameter = diameter,
+                    Length = diameter,
+                    Height = boxHeight,
+                    YawDeg = yawDeg,
+                    Texture = pair.GlowTex,
+                    Tint = glowTint,
+                    Additive = true,
+                });
+            }
+        }
+
         void SpawnTimedAoeRingFlash(int clockUnitId, Vector3 groundCenter, float simRadius, float duration,
             Color baseTint, Color glowTint, bool dashed = false, float endScale = 1.04f, float yawDeg = 0f,
             float height = DefaultGroundIndicatorHeight, Texture2D customTexture = null)
@@ -306,6 +376,14 @@ namespace Fbt.View
             DestroyRuntimeObj(ref groundCorridorBaseTex);
             DestroyRuntimeObj(ref groundCorridorGlowTex);
             DestroyRuntimeObj(ref groundCorridorDashedTex);
+            foreach (var kv in groundConeTexCache)
+            {
+                var b = kv.Value.BaseTex;
+                var g = kv.Value.GlowTex;
+                DestroyRuntimeObj(ref b);
+                DestroyRuntimeObj(ref g);
+            }
+            groundConeTexCache.Clear();
         }
 
         // HLSL-style smoothstep(edge0, edge1, x): returns 0 at <= edge0, 1 at >= edge1.
@@ -542,6 +620,103 @@ namespace Fbt.View
                 px[y * size + x] = new Color(1f, 1f, 1f, alpha);
             }
             return CreateDecalTexture("GroundCorridorDashed", size, px);
+        }
+
+        static Texture2D BuildGroundConeBaseTexture(int size, float coneAngleDeg)
+        {
+            float halfRad = coneAngleDeg * 0.5f * Mathf.Deg2Rad;
+            float innerCut = 0.06f;
+            var px = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float u = (x + 0.5f) / size * 2f - 1f;
+                float v = (y + 0.5f) / size * 2f - 1f;
+                float r = Mathf.Sqrt(u * u + v * v);
+                if (r >= 0.996f || r <= innerCut * 0.5f) { px[y * size + x] = Color.clear; continue; }
+
+                // Forward axis in decal space is +v (local +Z).
+                float ang = Mathf.Atan2(Mathf.Abs(u), v);
+                float sideDist = r * Mathf.Sin(Mathf.Abs(ang - halfRad));
+                bool outsideAngle = ang > halfRad;
+                float signedSide = outsideAngle ? sideDist : -sideDist;
+
+                float outerClip = 1f - SmoothRange(0.968f, 0.996f, r);
+                float innerFade = SmoothRange(innerCut * 0.5f, innerCut * 1.45f, r);
+                float angleClip = 1f - SmoothRange(0.022f, 0.048f, signedSide);
+                float clip = outerClip * innerFade * angleClip;
+                if (clip <= 0.002f) { px[y * size + x] = Color.clear; continue; }
+
+                float insideAngle = 1f - SmoothRange(-0.012f, 0.008f, signedSide);
+                float insideR = 1f - SmoothRange(GroundIndicatorRimNorm - 0.012f, GroundIndicatorRimNorm + 0.006f, r);
+                float insideSector = insideAngle * insideR;
+
+                float arcDist = Mathf.Abs(r - GroundIndicatorRimNorm);
+                float arcCore = (1f - SmoothRange(0.010f, 0.022f, arcDist)) * insideAngle;
+                float sideCore = (1f - SmoothRange(0.009f, 0.021f, sideDist)) * insideR;
+                float rimCore = Mathf.Max(arcCore, sideCore);
+
+                float arcDark = (1f - SmoothRange(0.020f, 0.042f, arcDist)) * (1f - arcCore) * insideAngle;
+                float sideDark = (1f - SmoothRange(0.019f, 0.040f, sideDist)) * (1f - sideCore) * insideR;
+                float darkFrame = Mathf.Max(arcDark, sideDark) * (1f - rimCore);
+
+                float innerArc = (1f - SmoothRange(0.005f, 0.013f, Mathf.Abs(r - 0.845f))) * insideSector * 0.45f;
+                float midArc = (1f - SmoothRange(0.004f, 0.011f, Mathf.Abs(r - 0.52f))) * insideSector * 0.22f;
+                float fill = Mathf.Lerp(0.11f, 0.26f, Mathf.Pow(Mathf.Clamp01(r / GroundIndicatorRimNorm), 1.45f)) * insideSector;
+
+                float brightMask = Mathf.Clamp01(Mathf.Max(rimCore, Mathf.Max(innerArc, midArc)));
+                float alpha = Mathf.Clamp01(Mathf.Max(fill, Mathf.Max(brightMask, darkFrame * 0.78f)) * clip);
+                float lum = Mathf.Lerp(0.84f, 1.0f, brightMask);
+                lum = Mathf.Lerp(lum, 0.14f, darkFrame * (1f - brightMask));
+                px[y * size + x] = new Color(lum, lum, lum, alpha);
+            }
+            return CreateDecalTexture($"GroundConeBase_{Mathf.RoundToInt(coneAngleDeg)}", size, px);
+        }
+
+        static Texture2D BuildGroundConeGlowTexture(int size, float coneAngleDeg)
+        {
+            float halfRad = coneAngleDeg * 0.5f * Mathf.Deg2Rad;
+            float innerCut = 0.06f;
+            var px = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float u = (x + 0.5f) / size * 2f - 1f;
+                float v = (y + 0.5f) / size * 2f - 1f;
+                float r = Mathf.Sqrt(u * u + v * v);
+                if (r >= 0.996f || r <= innerCut * 0.5f) { px[y * size + x] = Color.clear; continue; }
+
+                float ang = Mathf.Atan2(Mathf.Abs(u), v);
+                float sideDist = r * Mathf.Sin(Mathf.Abs(ang - halfRad));
+                float signedSide = ang > halfRad ? sideDist : -sideDist;
+
+                float outerClip = 1f - SmoothRange(0.968f, 0.996f, r);
+                float innerFade = SmoothRange(innerCut * 0.5f, innerCut * 1.45f, r);
+                float angleClip = 1f - SmoothRange(0.022f, 0.048f, signedSide);
+                float clip = outerClip * innerFade * angleClip;
+                if (clip <= 0.002f) { px[y * size + x] = Color.clear; continue; }
+
+                float insideAngle = 1f - SmoothRange(-0.012f, 0.008f, signedSide);
+                float insideR = 1f - SmoothRange(GroundIndicatorRimNorm - 0.010f, GroundIndicatorRimNorm + 0.008f, r);
+                float insideSector = insideAngle * insideR;
+
+                float arcDist = Mathf.Abs(r - GroundIndicatorRimNorm);
+                float arcCore = (1f - SmoothRange(0.009f, 0.020f, arcDist)) * insideAngle;
+                float arcHalo = Mathf.Exp(-Mathf.Pow(arcDist / 0.036f, 2f)) * 0.42f * insideAngle;
+
+                float sideCore = (1f - SmoothRange(0.008f, 0.019f, sideDist)) * insideR;
+                float sideHalo = Mathf.Exp(-Mathf.Pow(sideDist / 0.034f, 2f)) * 0.38f * insideR;
+
+                float innerArc = Mathf.Exp(-Mathf.Pow((r - 0.845f) / 0.010f, 2f)) * 0.32f * insideSector;
+                float midArc = Mathf.Exp(-Mathf.Pow((r - 0.52f) / 0.009f, 2f)) * 0.18f * insideSector;
+                float edgeWash = SmoothRange(0.72f, GroundIndicatorRimNorm, r) * insideSector * 0.10f;
+
+                float alpha = Mathf.Clamp01(Mathf.Max(
+                    Mathf.Max(arcCore, arcHalo),
+                    Mathf.Max(Mathf.Max(sideCore, sideHalo), Mathf.Max(edgeWash, Mathf.Max(innerArc, midArc)))) * clip);
+                px[y * size + x] = new Color(1f, 1f, 1f, alpha);
+            }
+            return CreateDecalTexture($"GroundConeGlow_{Mathf.RoundToInt(coneAngleDeg)}", size, px);
         }
     }
 }

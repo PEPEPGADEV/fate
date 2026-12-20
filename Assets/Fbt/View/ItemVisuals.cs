@@ -156,6 +156,14 @@ namespace Fbt.View
             }
         }
 
+        internal static float DisplayedCooldown(Unit hero, in ItemSlot item, out BatRecastModifier recast)
+        {
+            recast = item.Id == ItemId.Bat ? BatRecastModifier.Of(hero) : null;
+            if (recast != null && recast.CanRecastNow) return 0f;
+            if (recast != null && recast.LockoutRemaining > 0f) return recast.LockoutRemaining;
+            return item.IsEmpty ? 0f : item.CooldownRemaining;
+        }
+
         public static Texture2D RelicTokenIcon => LoadIcon("Hud/item_hero_relic");
 
         public static Texture2D IconOf(ItemId id) => id switch
@@ -170,6 +178,7 @@ namespace Fbt.View
             ItemId.RicardoRelic => LoadIcon("Hud/item_ricardo_relic"),
             ItemId.HeiRelic => LoadIcon("Hud/item_hei_relic") ?? LoadIcon("Hud/item_hero_relic"),
             ItemId.BrunoRelic => LoadIcon("Hud/item_bruno_relic") ?? LoadIcon("Hud/item_hero_relic"),
+            ItemId.RohanRelic => LoadIcon("Hud/item_rohan_relic") ?? LoadIcon("Hud/item_hero_relic"),
             ItemId.ZelretchSword => LoadIcon("Hud/item_zelretch_sword"),
             ItemId.PigBrick => LoadIcon("Hud/item_pig_brick"),
             ItemId.PigBrickPoint => LoadIcon("Hud/item_pig_brick_point"),
@@ -217,6 +226,7 @@ namespace Fbt.View
             ItemId.RicardoRelic => "Книга мести",
             ItemId.HeiRelic => "Маска Чёрного Жнеца",
             ItemId.BrunoRelic => "Реликвия Бруно",
+            ItemId.RohanRelic => "Реликвия Рохана",
             ItemId.ZelretchSword => "Меч Зельретча",
             ItemId.PigBrick => "Свиной кирпич (цель)",
             ItemId.PigBrickPoint => "Свиной кирпич (направл.)",
@@ -276,6 +286,8 @@ namespace Fbt.View
                     return DescribeRelic("Ночь Чёрного Жнеца (G)");
                 case ItemId.BrunoRelic:
                     return DescribeRelic("МЫ ТОЖЕ ОДНИ ПРИДЁМ (G)");
+                case ItemId.RohanRelic:
+                    return DescribeRelic("«Но я отказываюсь!» (G)");
                 case ItemId.ZelretchSword:
                 {
                     var master = world?.GetMaster(hero);

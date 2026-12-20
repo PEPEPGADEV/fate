@@ -1,0 +1,14 @@
+{
+  "primaryMeshSource": "rohan_eff_2d_hdr1.fbx",
+  "scale": 100.0,
+  "materials": [
+    {
+      "from": "Mat_RohanEff2dHdr",
+      "texture": "4rhn01_eff_2d_hdr01.png",
+      "twoSided": true,
+      "alphaClip": true
+    }
+  ],
+  "hiddenNodes": [],
+  "clips": []
+}

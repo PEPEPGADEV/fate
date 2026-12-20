@@ -187,6 +187,8 @@ namespace Fbt.View
             lastRoundNumber = curRoundNumber;
 
             var ownBounty = FindBountyAbility(own);
+            bool inspectEnemies = own?.CanInspectEnemies == true;
+            bool seeEnemyGold = own?.CanSeeEnemyGold == true;
             bool ownPickOpen = ownBounty != null && ownBounty.IsBountyPickOpen;
             UpdateBountyPickBanner(world, ownBounty, ownPickOpen);
             CollectBountyMarks(world, remote, own);
@@ -357,6 +359,9 @@ namespace Fbt.View
                     : fogged ? card.LastVisibleHp
                     : unit.MaxHealth > 0f ? Mathf.Clamp01(unit.Health / unit.MaxHealth) : 0f;
                 if (!fogged && !dead && !hideEnemyHp) card.LastVisibleHp = hpFrac;
+                // Change only the displayed fraction, never the fog cache.
+                if (!dead && !hideEnemyHp)
+                    hpFrac = HudPerception.HealthFraction(drawnSim, own, unit) ?? hpFrac;
 
                 if (Mathf.Abs(hpFrac - card.ShownHp) > 0.001f)
                 {
@@ -366,7 +371,7 @@ namespace Fbt.View
 
                 if (card.GoldLabel != null)
                 {
-                    if (isFriendly)
+                    if (isFriendly || (seeEnemyGold && !bountyMarked))
                     {
                         if (card.ShownBountyGold)
                         {
@@ -410,7 +415,7 @@ namespace Fbt.View
                     HudChrome.SetDisplay(card.Overlay, overlay.Length > 0);
                 }
 
-                UpdateUltPip(card, drawnSim, unit, showUlt: isFriendly);
+                UpdateUltPip(card, drawnSim, own, unit, showUlt: isFriendly || (inspectEnemies && !dead && !fogged));
             }
 
             if (aliveAlly != null && (allyAliveCount != shownAllyAlive || enemyAliveCount != shownEnemyAlive))
@@ -444,7 +449,7 @@ namespace Fbt.View
             UpdateAllyGoldPopover(world);
         }
 
-        static void UpdateUltPip(Card card, Simulation sim, Unit unit, bool showUlt)
+        static void UpdateUltPip(Card card, Simulation sim, Unit own, Unit unit, bool showUlt)
         {
             if (!showUlt)
             {
@@ -481,7 +486,8 @@ namespace Fbt.View
                 state = 1;
             else if (unit.IsComboProtected || unit.Casting == combo || (sim != null && combo.ActiveWindowFraction(sim, unit, out _) >= 0f))
                 state = 3;
-            else if (combo.IsReady && (sim == null || (!combo.IsExhausted(sim, unit) && !combo.IsLocked(sim, unit))))
+            else if (HudPerception.Cooldown(sim, own, unit, combo, combo.EffectiveCooldown(unit)) <= 0f
+                && (sim == null || (!combo.IsExhausted(sim, unit) && !combo.IsLocked(sim, unit))))
                 state = 2;
             else
                 state = 1;

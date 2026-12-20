@@ -340,7 +340,7 @@ namespace Fbt.Core
                 return;
             if (stand.Dash?.Parried == true && target.Team == owner.Team)
                 return;
-            if (!sim.CanAffect(owner, target, isDirect: true))
+            if (!sim.CanHitEnemy(owner, target, isDirect: true))
                 return;
 
             ActivateOnTarget(sim, owner, stand, target);
@@ -377,7 +377,7 @@ namespace Fbt.Core
             {
                 var u = sim.Units[i];
                 if (u == owner || u == stand || !u.IsTargetable || u.IsProtected || u.IsComboProtected) continue;
-                if (u.Team == owner.Team || !sim.CanAffect(owner, u, isDirect: true)) continue;
+                if (!sim.CanHitEnemy(owner, u, isDirect: true)) continue;
                 var seen = sim.SeenPosition(owner, u);
                 float d2 = Vector2.DistanceSquared(stand.Position, seen);
                 if (d2 > reachSq || d2 >= bestDistSq) continue;

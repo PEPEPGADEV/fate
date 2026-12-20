@@ -23,6 +23,21 @@ namespace Fbt.Core
         }
     }
 
+    /// <summary>
+    /// Role interface for unit-targeted abilities that also accept a vector direction and distance
+    /// (lock a valid unit as the anchor, drag to aim direction and distance up to max range, release to cast).
+    /// </summary>
+    public interface IUnitVectorTargetAbility
+    {
+        bool CanUnitVectorCast(Simulation sim, Unit caster);
+        /// <summary>Computes the throw/push route from <paramref name="anchorUnit"/> toward <paramref name="aimPoint"/> (or default direction when <paramref name="hasDrag"/> is false).</summary>
+        bool ComputeUnitVectorRoute(Simulation sim, Unit caster, Unit anchorUnit, Vector2 aimPoint, bool hasDrag,
+            out Vector2 startPoint, out Vector2 endPoint, out float impactRadius);
+        /// <summary>Computes the locked route while winding up from <see cref="Unit.CastTarget"/>.</summary>
+        bool ComputeLockedUnitVectorRoute(Simulation sim, Unit caster, CastTarget target,
+            out Vector2 startPoint, out Vector2 endPoint, out float impactRadius);
+    }
+
     /// <summary>Role interface for abilities that pull their owner off the ground battlefield (e.g. high-altitude sky flight) so they cannot capture or contest the round zone.</summary>
     public interface ICaptureZoneExcludedAbility
     {
@@ -87,6 +102,13 @@ namespace Fbt.Core
         int GetPlacementLinkAnchors(Unit caster, Span<PlacementLinkAnchor> anchors);
     }
 
+    /// <summary>Owner can inspect visible enemies' skill cooldowns, track their inventory through fog, and optionally read enemy gold.</summary>
+    internal interface IEnemyInspectionPassive
+    {
+        bool RevealsEnemyGold(Unit owner) => false;
+        bool SharesInspectionWithTeam(Unit owner) => false;
+    }
+
     /// <summary>Role interface for abilities that open an enemy-hero picker modal (e.g. Buy Phase target selection across Fog of War).</summary>
     public interface IEnemyHeroPickerAbility
     {
@@ -139,6 +161,12 @@ namespace Fbt.Core
     internal interface ISameTickStunGuardAbility
     {
         bool BlocksSameTickStun(Simulation sim, Unit target, Modifier stun);
+    }
+
+    /// <summary>Role interface for abilities that highlight their HUD slot while an empowered or primed window is active (even before switching forms).</summary>
+    public interface ISlotHighlightAbility
+    {
+        bool IsSlotHighlighted(Simulation sim, Unit caster);
     }
 
     internal interface INonComboKnockbackGuardAbility
@@ -442,6 +470,30 @@ namespace Fbt.Core
         void ResolveSpatialBarrier(Simulation sim, Unit owner);
     }
 
+    /// <summary>Role interface for dynamic world obstacles (drawn walls) and personal terrain-bypass corridors (erased paths).</summary>
+    internal interface IDynamicTerrainAbility
+    {
+        bool HasDynamicObstacles { get; }
+        bool HasTerrainBypassFor(Unit owner, Unit mover);
+        bool IsPointInTerrainBypass(Unit owner, Unit mover, Vector2 point);
+        bool TrySlideAlongTerrainBypass(Unit owner, Unit mover, Vector2 from, Vector2 goal, float budget, out Vector2 next);
+        bool TryBuildTerrainBypassPath(Simulation sim, Unit owner, Unit mover, Vector2 from, Vector2 goal, System.Collections.Generic.List<Vector2> outWaypoints);
+        bool TraceDynamicObstacle(Simulation sim, Unit owner, Unit mover, Vector2 from, Vector2 to, float moverRadius, out Vector2 safe, out Vector2 normal);
+        bool TryBreachDynamicObstacle(Simulation sim, Unit owner, Unit mover, Vector2 from, Vector2 to, float moverRadius, int attackLevel, int attackLevelClampDelta = 0) => false;
+    }
+
+    /// <summary>Role interface for abilities supporting a freehand world-space ink/eraser drawing mode driven by <see cref="OrderKind.DrawStroke"/>.</summary>
+    public interface IInkDrawingAbility
+    {
+        bool CanDrawStory(Simulation sim, Unit owner);
+        float DrawCanvasRadius { get; }
+        float EraserHalfWidth { get; }
+        float WallHalfWidth { get; }
+        float CurrentInk { get; }
+        float MaxInk { get; }
+        bool HandleDrawStroke(Simulation sim, Unit owner, Vector2 point, int op);
+    }
+
     /// <summary>Snapshot of a caster-only overhead condition pip bar displayed above an opposing unit (e.g. lightning stacks).</summary>
     public readonly struct TargetConditionBarState
     {
@@ -537,6 +589,245 @@ namespace Fbt.Core
     internal interface IProjectilePortalRedirectAbility
     {
         bool TryRedirectAllyProjectile(Simulation sim, Unit owner, Projectile projectile, Vector2 fromPos, Vector2 toPos, out Vector2 exitPos);
+    }
+
+    public enum PerceptionEffect : byte
+    {
+        None, Cursors, Health, FriendlyFire, Inventory, Doubles, Cooldowns, Circles, Sounds
+    }
+
+    public interface IPerceptionModifier
+    {
+        PerceptionEffect Effect { get; }
+        int Seed { get; }
+    }
+
+    internal interface ITemporaryInventoryOrder
+    {
+        void Restore(Unit unit);
+    }
+
+    public static class Perception
+    {
+        public static IPerceptionModifier Find(Unit viewer, PerceptionEffect effect)
+        {
+            if (viewer == null || !viewer.IsAlive) return null;
+            foreach (var modifier in viewer.modifiers)
+                if (modifier is IPerceptionModifier active && active.Effect == effect && modifier.Remaining > 0f)
+                    return active;
+            return null;
+        }
+
+        public static bool HitsAllies(this Unit caster) =>
+            Find(caster, PerceptionEffect.FriendlyFire) != null;
+
+        public static bool IsSkillOpponent(this Unit caster, Unit target) =>
+            caster != null && target != null && caster != target
+            && (caster.Team != target.Team || (caster.HitsAllies()
+                && !(target.SharesOwnerHealth && target.OwnerUnitId == caster.Id)
+                && !(target.Kind == UnitKind.Master && target.OwnerUnitId == caster.Id)
+                && target.Kind != UnitKind.Ward));
+    }
+
+    public enum CommandBookSlotStatus : byte
+    {
+        Empty = 0,
+        Ready = 1,
+        Spent = 2,
+    }
+
+    public readonly struct CommandBookRuleSlot
+    {
+        public readonly CommandBookSlotStatus Status;
+        public readonly sbyte CondSlot;
+        public readonly sbyte EffSlot;
+        public readonly sbyte PowSlot;
+        public readonly bool IsAuto;
+
+        public CommandBookRuleSlot(CommandBookSlotStatus status, sbyte condSlot, sbyte effSlot, sbyte powSlot, bool isAuto = false)
+        {
+            Status = status;
+            CondSlot = condSlot;
+            EffSlot = effSlot;
+            PowSlot = powSlot;
+            IsAuto = isAuto;
+        }
+
+        public bool IsEmpty => Status == CommandBookSlotStatus.Empty;
+        public bool IsReady => Status == CommandBookSlotStatus.Ready;
+        public bool IsSpent => Status == CommandBookSlotStatus.Spent;
+    }
+
+    /// <summary>Snapshot of a word-drafting command book ability exposed hero-agnostically to HUD panels.</summary>
+    public readonly struct CommandBookViewState
+    {
+        public readonly int OwnerUnitId;
+        public readonly int OwnerTeam;
+        public readonly int AbilityIndex;
+        public readonly byte Cond0, Cond1, Cond2;
+        public readonly byte Eff0, Eff1, Eff2;
+        public readonly byte Pow0, Pow1, Pow2;
+        public readonly byte UsedCondMask;
+        public readonly byte UsedEffMask;
+        public readonly byte UsedPowMask;
+        public readonly CommandBookRuleSlot Slot0;
+        public readonly CommandBookRuleSlot Slot1;
+        public readonly CommandBookRuleSlot Slot2;
+        public readonly sbyte ActiveSlot;
+        public readonly int ActiveTargetUnitId;
+        public readonly byte ActiveCondId;
+        public readonly byte ActiveEffId;
+        public readonly byte ActivePowId;
+        public readonly int LastTriggeredTargetId;
+        public readonly byte LastTriggeredCondId;
+        public readonly byte LastTriggeredEffId;
+        public readonly byte LastTriggeredPowId;
+        public readonly float TriggerBannerRemaining;
+        public readonly int TriggerSeq;
+        public readonly float CooldownRemaining;
+        public readonly float CastRange;
+        public readonly float PerTargetCooldown;
+        public readonly bool TargetsAllies;
+
+        public CommandBookViewState(
+            int ownerUnitId, int ownerTeam, int abilityIndex,
+            byte cond0, byte cond1, byte cond2,
+            byte eff0, byte eff1, byte eff2,
+            byte pow0, byte pow1, byte pow2,
+            byte usedCondMask, byte usedEffMask, byte usedPowMask,
+            CommandBookRuleSlot slot0, CommandBookRuleSlot slot1, CommandBookRuleSlot slot2,
+            sbyte activeSlot,
+            int activeTargetUnitId, byte activeCondId, byte activeEffId, byte activePowId,
+            int lastTriggeredTargetId, byte lastTriggeredCondId, byte lastTriggeredEffId, byte lastTriggeredPowId,
+            float triggerBannerRemaining, int triggerSeq,
+            float cooldownRemaining, float castRange, float perTargetCooldown,
+            bool targetsAllies = false)
+        {
+            OwnerUnitId = ownerUnitId;
+            OwnerTeam = ownerTeam;
+            AbilityIndex = abilityIndex;
+            Cond0 = cond0; Cond1 = cond1; Cond2 = cond2;
+            Eff0 = eff0; Eff1 = eff1; Eff2 = eff2;
+            Pow0 = pow0; Pow1 = pow1; Pow2 = pow2;
+            UsedCondMask = usedCondMask;
+            UsedEffMask = usedEffMask;
+            UsedPowMask = usedPowMask;
+            Slot0 = slot0;
+            Slot1 = slot1;
+            Slot2 = slot2;
+            ActiveSlot = activeSlot;
+            ActiveTargetUnitId = activeTargetUnitId;
+            ActiveCondId = activeCondId;
+            ActiveEffId = activeEffId;
+            ActivePowId = activePowId;
+            LastTriggeredTargetId = lastTriggeredTargetId;
+            LastTriggeredCondId = lastTriggeredCondId;
+            LastTriggeredEffId = lastTriggeredEffId;
+            LastTriggeredPowId = lastTriggeredPowId;
+            TriggerBannerRemaining = triggerBannerRemaining;
+            TriggerSeq = triggerSeq;
+            CooldownRemaining = cooldownRemaining;
+            CastRange = castRange;
+            PerTargetCooldown = perTargetCooldown;
+            TargetsAllies = targetsAllies;
+        }
+
+        public CommandBookRuleSlot GetSlot(int index) => index == 0 ? Slot0 : (index == 1 ? Slot1 : Slot2);
+        public byte GetCondId(int slot) => slot == 0 ? Cond0 : (slot == 1 ? Cond1 : Cond2);
+        public byte GetEffId(int slot) => slot == 0 ? Eff0 : (slot == 1 ? Eff1 : Eff2);
+        public byte GetPowId(int slot) => slot == 0 ? Pow0 : (slot == 1 ? Pow1 : Pow2);
+        public bool IsCondUsed(int slot) => slot >= 0 && slot < 3 && (UsedCondMask & (1 << slot)) != 0;
+        public bool IsEffUsed(int slot) => slot >= 0 && slot < 3 && (UsedEffMask & (1 << slot)) != 0;
+        public bool IsPowUsed(int slot) => slot >= 0 && slot < 3 && (UsedPowMask & (1 << slot)) != 0;
+
+        public int ReadySlotCount =>
+            (Slot0.IsReady ? 1 : 0) + (Slot1.IsReady ? 1 : 0) + (Slot2.IsReady ? 1 : 0);
+
+        public bool HasPrepared => ActiveSlot >= 0 && ActiveSlot < 3 && GetSlot(ActiveSlot).IsReady;
+        public sbyte PreparedCondSlot => HasPrepared ? GetSlot(ActiveSlot).CondSlot : (sbyte)-1;
+        public sbyte PreparedEffSlot => HasPrepared ? GetSlot(ActiveSlot).EffSlot : (sbyte)-1;
+        public sbyte PreparedPowSlot => HasPrepared ? GetSlot(ActiveSlot).PowSlot : (sbyte)-1;
+        public byte PreparedCondId => HasPrepared && PreparedCondSlot >= 0 ? GetCondId(PreparedCondSlot) : (byte)0;
+        public byte PreparedEffId => HasPrepared && PreparedEffSlot >= 0 ? GetEffId(PreparedEffSlot) : (byte)0;
+        public byte PreparedPowId => HasPrepared && PreparedPowSlot >= 0 ? GetPowId(PreparedPowSlot) : (byte)0;
+
+        /// <summary>Returns the Ready slot index (0..2) that currently holds word <paramref name="wordSlot"/> in category (0=cond, 1=eff, 2=pow), or -1.</summary>
+        public int FindOwnerReadySlot(int category, int wordSlot, int excludeRuleSlot = -1)
+        {
+            for (int s = 0; s < 3; s++)
+            {
+                if (s == excludeRuleSlot) continue;
+                var sl = GetSlot(s);
+                if (!sl.IsReady) continue;
+                sbyte assigned = category == 0 ? sl.CondSlot : (category == 1 ? sl.EffSlot : sl.PowSlot);
+                if (assigned == wordSlot) return s;
+            }
+            return -1;
+        }
+
+        public int RemainingCommands
+        {
+            get
+            {
+                int rem = 0;
+                for (int i = 0; i < 3; i++)
+                    if ((UsedCondMask & (1 << i)) == 0) rem++;
+                return rem;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Role interface for abilities that open a word-drafting command book HUD to compose up to 3 secret conditional
+    /// commands (first two manual, third auto-assembled from leftover words) and cast them onto enemy targets.
+    /// </summary>
+    public interface ICommandBookAbility
+    {
+        bool ShouldOpenCommandBookOnPress(Simulation sim, Unit caster);
+        bool TryGetCommandBookState(Simulation sim, Unit owner, out CommandBookViewState state);
+        bool TryPrepareBookCommand(Simulation sim, Unit owner, int slotIndex, int condSlot, int effSlot, int powSlot);
+        bool TrySelectBookSlot(Simulation sim, Unit owner, int slotIndex);
+        float TargetCooldownRemaining(int targetUnitId);
+        float GetPowerDuration(byte powerId);
+        float GetPowerDuration(byte powerId, Unit owner) => GetPowerDuration(powerId);
+        /// <summary>True when this command book inscribes beneficial rules onto allied heroes instead of curses onto enemies.</summary>
+        bool TargetsAllies(Unit caster) => false;
+        /// <summary>True when casting the prepared command book applies to all valid targets around the caster rather than a single hovered unit.</summary>
+        bool CastsAroundOwner(Unit caster) => false;
+        /// <summary>True when at least one valid target is in area cast range and off per-target cooldown.</summary>
+        bool HasAnyAreaTargetInRange(Simulation sim, Unit caster) => false;
+        /// <summary>True when at least one visible enemy hero is in area cast range but blocked by per-target cooldown.</summary>
+        bool HasAnyAreaEnemyOnCooldownInRange(Simulation sim, Unit caster, out float minRemaining)
+        {
+            minRemaining = 0f;
+            return false;
+        }
+        /// <summary>True when at least one valid area target is in cast range but blocked by per-target cooldown.</summary>
+        bool HasAnyAreaTargetOnCooldownInRange(Simulation sim, Unit caster, out float minRemaining) =>
+            HasAnyAreaEnemyOnCooldownInRange(sim, caster, out minRemaining);
+        /// <summary>Maximum simultaneous inscribed written rules allowed on a single enemy hero.</summary>
+        int MaxRulesPerTarget(Unit caster) => 1;
+        /// <summary>Returns the 0-based rule slot index (0..2) currently inscribed by <paramref name="owner"/> onto <paramref name="target"/>, or -1 if none.</summary>
+        int GetInscribedRuleSlot(Unit owner, Unit target) => -1;
+        /// <summary>Gets the 0-based rule slot, condition id, and effect id currently inscribed by <paramref name="owner"/> onto <paramref name="target"/>.</summary>
+        bool TryGetInscribedRule(Unit owner, Unit target, out int slotIndex, out byte condId, out byte effId)
+        {
+            slotIndex = GetInscribedRuleSlot(owner, target);
+            condId = 0;
+            effId = 0;
+            return slotIndex >= 0;
+        }
+        /// <summary>Returns up to 2 simultaneous inscribed rules (condition + effect pairs) by <paramref name="owner"/> on <paramref name="target"/>.</summary>
+        int GetInscribedRules(Unit owner, Unit target, out byte cond1, out byte eff1, out byte cond2, out byte eff2)
+        {
+            cond2 = 0;
+            eff2 = 0;
+            if (TryGetInscribedRule(owner, target, out _, out cond1, out eff1) && cond1 != 0 && eff1 != 0)
+                return 1;
+            cond1 = 0;
+            eff1 = 0;
+            return 0;
+        }
     }
 
     /// <summary>Logical QTE input key routed via <see cref="OrderKind.QteInput"/>.</summary>

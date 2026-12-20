@@ -119,6 +119,12 @@ namespace Fbt.Core
             origin = SearchOrigin(sim, caster);
             return true;
         }
+        internal override bool WouldThreatenProtectedUnit(Simulation sim, Unit caster, CastTarget target, Unit protectedUnit)
+        {
+            if (sim == null || caster == null || protectedUnit == null || !protectedUnit.IsAlive) return false;
+            float r = EffectiveCastRadius(caster) + Simulation.HullRadius;
+            return Vector2.DistanceSquared(SearchOrigin(sim, caster), protectedUnit.Position) <= r * r;
+        }
         public override bool AimOnHudClick => false;
         internal override bool HasActiveForm => ArrivederciForm != null;
         internal override bool AffectsUnitHeight => true;

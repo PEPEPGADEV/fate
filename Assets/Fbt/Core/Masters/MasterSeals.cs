@@ -275,6 +275,7 @@ namespace Fbt.Core
     public sealed class SealProtection : MasterAbilityBase
     {
         public const string Name = "player_support_invulnerability";
+        public override bool IsDefensiveAbility(Unit caster) => true;
         public float Duration { get; set; }
         public int ProtectEvent { get; private set; }
 

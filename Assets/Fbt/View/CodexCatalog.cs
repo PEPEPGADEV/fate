@@ -833,6 +833,66 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag("От захвата до приземления Рикардо защищён от оглушения, жертве недоступны движение и W Мастера", CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag($"Прыжок в небо и удар по площади (радиус {rc.LandingRadius:0})", CodexTagKind.Combo));
                     break;
+                case RohanQ rq:
+                    node.Tags.Add(new CodexTag($"Сквозь стены · {rq.HitsRequired} попадания → усиленная Q (радиус {rq.EmpoweredRange:0})", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"В радиусе {rq.MeleeRange:0} → взмахи пером (раздельная перезарядка)", CodexTagKind.Neutral));
+                    if (rq.Melee != null)
+                    {
+                        var mq = CreateNode(rq.Melee, unit, -1, "Q · близко", "ВБЛИЗИ · взмахи пером", CodexLinkKind.StanceForm);
+                        mq.Tags.Add(new CodexTag($"{rq.Melee.HitCount} удара · отбрасывание {rq.Melee.KnockbackDistance:0}", CodexTagKind.Neutral));
+                        node.Children.Add(mq);
+
+                        var eq = CreateNode(rq.Melee, unit, -1, "Q · метка", "ПОЛНАЯ МЕТКА · захват", CodexLinkKind.StanceForm);
+                        eq.Visual = AbilityVisual.RohanEmpoweredQVisual;
+                        eq.Title = eq.Visual.Title;
+                        eq.Cooldown = 0f;
+                        eq.Tags.Add(new CodexTag($"Без перезарядки · радиус {rq.EmpoweredRange:0} · вырывает случайную базовую способность", CodexTagKind.Combo));
+                        node.Children.Add(eq);
+                    }
+                    break;
+                case RohanStandController rd:
+                    node.Tags.Add(new CodexTag($"3 правила за раздачу (2 + авто) · проверка через {RohanBookData.ArmGraceSeconds:0.#} с", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Стенд Heaven's Door · поводок {rd.EffectiveLeashRange(unit):0} · маг. сопр. {Mathf.RoundToInt(rd.StandMagicResist * 100f)}%", CodexTagKind.Passive));
+                    node.Tags.Add(new CodexTag("Видит КД способностей в обзоре и предметы врагов даже в тумане", CodexTagKind.Passive));
+                    break;
+                case RohanW rw:
+                    node.Tags.Add(new CodexTag($"Векторный бросок до {rw.MaxThrowDistance:0} · работает на себя, союзников и врагов", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Падение: радиус {rw.ImpactRadius:0} · замедление −{rw.SlowPercent:0}% на {rw.SlowDuration:0.#} с · LVL {rw.CombatLevel}", CodexTagKind.Combo));
+                    break;
+                case RohanE re:
+                    node.Tags.Add(new CodexTag($"Оглушение {re.StunDuration:0.##} с · отключение случайной способности на {re.EffectiveDisableDuration(unit):0.#} с", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag("Отбрасывание + раздельная пачка бумаги при применении на землю", CodexTagKind.Synergy));
+                    if (re.PaperStack != null)
+                    {
+                        var ps = CreateNode(re.PaperStack, unit, -1, "E · земля", "НА ЗЕМЛЮ · пачка бумаги", CodexLinkKind.StanceForm);
+                        ps.Tags.Add(new CodexTag($"До {re.PaperStack.MaxStacks} пачек ({re.PaperStack.StackDuration:0} с) · {re.PaperStack.SheetCount} листов · {re.PaperStack.KnockbackDamageMultiplier:0.#}× при закидывании", CodexTagKind.Synergy));
+                        node.Children.Add(ps);
+                    }
+                    break;
+                case RohanR rr:
+                    node.Tags.Add(new CodexTag($"Оглушение {rr.StunDuration:0.##} с · запрет атаковать Рохана на {rr.LockDuration:0.#} с · LVL {rr.CombatLevel}", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag("Защищает Рохана и Стенд от атак, направленных и площадных умений цели", CodexTagKind.Synergy));
+                    break;
+                case RohanF rf:
+                    node.Tags.Add(new CodexTag($"Развеивание · +{rf.MoveSpeedBonus:0} скорости · +{rf.AllStatsBonus:0} ко всем характеристикам ({rf.Duration:0.#} с)", CodexTagKind.Synergy));
+                    if (rf.ZealDash != null)
+                    {
+                        var zd = CreateNode(rf.ZealDash, unit, -1, "F → F", "ТАЛАНТ «РВЕНИЕ» · перенос к союзнику", CodexLinkKind.Recast);
+                        zd.Tags.Add(new CodexTag($"Дальность {RohanTalents.ZealDashRange:0} · круговая защита LVL {rf.ZealDash.EffectiveDefenseLevel(unit)}", CodexTagKind.Upgrade));
+                        node.Children.Add(zd);
+                    }
+                    break;
+                case RohanT rt:
+                    node.Tags.Add(new CodexTag($"Сектор {rt.ConeAngle:0}° · дальность {rt.ConeRange:0} · длительность {rt.Duration:0.#} с", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"Взгляд {rt.GazeRequired:0.#} с → безмолвие и блокировка предметов на {rt.DebuffDuration:0.#} с", CodexTagKind.Synergy));
+                    break;
+                case RohanCombo rg:
+                    node.RequiresRelic = true;
+                    node.IsOncePerRound = true;
+                    node.Tags.Add(new CodexTag("Требует реликвию · 1× за раунд", CodexTagKind.Relic));
+                    node.Tags.Add(new CodexTag($"Скрытое окно {rg.ArmWindow:0.#} с → остановка времени {rg.TimeStopDuration:0.#} с и воскрешение ({rg.ReviveHealthPercent:0}% здоровья)", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"До конца раунда: +{rg.LevelBonus} LVL, +{rg.MoveSpeedBonus:0} скорости, чистый урон, T 360° и усиленная D", CodexTagKind.Synergy));
+                    break;
             }
         }
 

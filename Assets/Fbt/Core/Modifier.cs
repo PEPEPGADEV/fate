@@ -57,8 +57,12 @@ namespace Fbt.Core
         public virtual float MoveSpeedBonus => 0f;
         /// <summary>Raises the unit's move speed cap above <see cref="Unit.DefaultMoveSpeedCap"/> when positive (e.g. 1000 for Master Len).</summary>
         public virtual float MoveSpeedCap => 0f;
+        /// <summary>Hard upper ceiling on <see cref="Unit.CurrentMoveSpeed"/> when &gt;= 0, overriding buffs, haste, absolute speeds, and slow immunity; negative means uncapped.</summary>
+        public virtual float MoveSpeedHardCap => -1f;
         // T slows movement and turning independently of action clocks.
         public virtual float MoveSpeedPercent => 0f;
+        /// <summary>Additive percentage modifier on cast-point progression speed (e.g. -30 slows cast points by 30%).</summary>
+        public virtual float CastSpeedPercent => 0f;
         /// <summary>True when this modifier grants immunity to move-speed slows (not time slows).</summary>
         public virtual bool IgnoresMoveSpeedSlows => false;
         public virtual float TurnRatePercent => 0f;
@@ -97,6 +101,8 @@ namespace Fbt.Core
         public virtual bool RevealsParentThroughFogToTeam(int viewerTeam) => false;
         /// <summary>Grants True Sight over <see cref="Parent"/> to <paramref name="viewerTeam"/> (e.g. Dust of Appearance).</summary>
         public virtual bool RevealsParentWithTrueSightToTeam(int viewerTeam) => false;
+        /// <summary>Positive radius when <see cref="Parent"/> emits a True Sight aura around itself for its team.</summary>
+        public virtual float TrueSightAuraRadius => 0f;
         public virtual float IncomingHealingReductionPercent => 0f;
         public virtual float BaseShopDiscountPercent => 0f;
         public virtual bool PreventsMasterReturn => false;
@@ -110,6 +116,8 @@ namespace Fbt.Core
         public virtual float ResourceGainPercent => 0f;
         public virtual int CombatLevelBonus => 0;
         public virtual int DefenseLevelBonus => CombatLevelBonus;
+        /// <summary>When true, negative level modifiers may reduce LVL 1 skills, items, and shields down to weak LVL 0 (instead of clamping at LVL 1).</summary>
+        public virtual bool CanLowerLevelToZero => false;
         /// <summary>True when this modifier's LVL bonuses also apply to active items; hero self-buffs override to false so LVL only boosts skills.</summary>
         public virtual bool CombatLevelAppliesToItems => true;
         /// <summary>Combat/defense LVL bonus granted to this modifier's <see cref="Caster"/> whenever clashing against <see cref="Parent"/>.</summary>
@@ -133,6 +141,10 @@ namespace Fbt.Core
         internal virtual bool RemovedOnDisplace(Ability source) => false;
         internal virtual void OnDisplaced(Simulation sim, Unit target) { }
         internal virtual bool RemovedOnDamage(Unit source, float dealtDamage) => false;
+        /// <summary>Called on the authority when <paramref name="parent"/> takes positive damage (after HP/barrier loss, while still alive).</summary>
+        internal virtual void OnParentTookDamage(Simulation sim, Unit parent, Unit source, float dealtDamage) { }
+        /// <summary>Called on the authority when <paramref name="parent"/> deals positive damage to an opposing hero.</summary>
+        internal virtual void OnParentDealtHeroDamage(Simulation sim, Unit parent, Unit victimHero, float dealtDamage) { }
         /// <summary>True when dealing damage removes this modifier from the damage source.</summary>
         internal virtual bool RemovedOnDealDamage => false;
         /// <summary>Advances the modifier by <paramref name="dt"/>; returns true if the modifier should be removed from the parent.</summary>
@@ -144,6 +156,7 @@ namespace Fbt.Core
         }
         internal virtual void StepPostCooldown(Simulation sim, Unit unit) { }
         internal virtual void OnParentSkillCast(Simulation sim, Unit parent) { }
+        internal virtual void OnParentAbilityExecuted(Simulation sim, Unit parent, Ability ability) { }
         public virtual bool CanSteerParentActive(Unit parent) => false;
         /// <summary>True when pressing <paramref name="slotIndex"/> must fire an immediate cast order directly to this modifier (bypassing normal aim/cooldown checks, e.g. allied portal Q-exit).</summary>
         public virtual bool InterceptsDirectSlotCast(Unit parent, int slotIndex) => false;
@@ -151,6 +164,16 @@ namespace Fbt.Core
         internal virtual bool OnParentOrder(Simulation sim, Unit parent, Order order) => false;
         internal virtual bool BlocksParentOrder(Unit parent, Order order) => false;
         internal virtual bool TryInterceptParentOrder(Simulation sim, Unit parent, Order order) => false;
+        /// <summary>True when this modifier disables a specific ability slot on <paramref name="parent"/>.</summary>
+        public virtual bool DisablesAbilitySlot(Unit parent, int abilityIndex, Ability activeAbility) => false;
+        /// <summary>Remaining disable duration (seconds) for <paramref name="abilityIndex"/>, or 0 when not disabled by this modifier.</summary>
+        public virtual float DisabledSlotRemaining(Unit parent, int abilityIndex, Ability activeAbility) => 0f;
+        /// <summary>True when this modifier prevents <paramref name="parent"/> from targeting, attacking, or harming <paramref name="target"/>.</summary>
+        public virtual bool PreventsHarmingUnit(Simulation sim, Unit parent, Unit target) => false;
+        /// <summary>True when this modifier forbids casting <paramref name="ability"/> with <paramref name="target"/>.</summary>
+        public virtual bool BlocksAbilityCast(Simulation sim, Unit parent, Ability ability, CastTarget target) => false;
+        /// <summary>Short UI reason label when <see cref="BlocksAbilityCast"/> or <see cref="DisablesAbilitySlot"/> rejects a cast.</summary>
+        public virtual string CastBlockReason(Simulation sim, Unit parent, Ability ability, CastTarget target) => null;
 
         /// <summary>Extra snapshot state of the modifier type, written after the common fields.</summary>
         internal virtual void Write(BinaryWriter w) { }
@@ -454,10 +477,7 @@ namespace Fbt.Core
             float dt = Simulation.TickDt * owner.TimeScale * ClockScale;
             TotalElapsed += dt;
             ArcElapsed += dt;
-            if (sim.Nav != null && sim.Nav.IsLoaded)
-                unit.Position = Simulation.SlideStep(sim.Nav, unit.Position, Direction, LenCatDash.JuggleSpeed * dt);
-            else
-                unit.Position = StartPosition + Direction * (LenCatDash.JuggleSpeed * TotalElapsed);
+            unit.Position = sim.SlideStep(unit, unit.Position, Direction, LenCatDash.JuggleSpeed * dt);
             if (ArcElapsed >= LenCatDash.JuggleTime - 1e-4f)
             {
                 SettleTarget(sim, unit);
@@ -1029,6 +1049,38 @@ namespace Fbt.Core
             Register<TohnoAnemiaModifier>();
             Register<TohnoVoidBanishModifier>();
             Register<HitogamiPoisonModifier>();
+            Register<RohanRippedPageModifier>();
+            Register<RohanSafetyLockModifier>();
+            Register<RohanInspirationModifier>();
+            Register<RohanArtBookModifier>();
+            Register<RohanThrowCarryModifier>();
+            Register<RohanThrowSlowModifier>();
+            Register<RohanWrittenRuleModifier>();
+            // Retire the five legacy command IDs without renumbering later modifiers.
+            for (int i = 0; i < 5; i++)
+                factories.Add(() => throw new InvalidDataException("Obsolete command modifier."));
+            Register<RohanPaperMarkModifier>();
+            Register<RohanPunchHoldModifier>();
+            Register<RohanCursorModifier>();
+            Register<RohanHealthModifier>();
+            Register<RohanFriendlyFireModifier>();
+            Register<RohanInventoryModifier>();
+            Register<RohanDoublesModifier>();
+            Register<RohanCooldownModifier>();
+            Register<RohanCirclesModifier>();
+            Register<RohanSoundModifier>();
+            Register<RohanArtSlowModifier>();
+            Register<RohanComboAwakenedModifier>();
+            Register<RohanHarmfulArtModifier>();
+            Register<RohanComboTimeStopModifier>();
+            Register<RohanAllyRuleModifier>();
+            Register<RohanPlotArmorModifier>();
+            Register<RohanWAllyBarrierModifier>();
+            Register<RohanProtagonistModifier>();
+            Register<RohanMontageModifier>();
+            Register<RohanSecondWindModifier>();
+            Register<RohanOffscreenModifier>();
+            Register<RohanOmniscientModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

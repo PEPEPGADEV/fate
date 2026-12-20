@@ -61,7 +61,7 @@ namespace Fbt.Core
             if (bruno == null || !bruno.IsAlive || !BrunoTalents.HasUnzipYourAss(bruno)) return;
             if (target == null || !target.IsAlive) return;
             if (!sim.TryClaimSharedPairDebuff(target, bruno, Simulation.SharedDebuffTagMark, out var host)) return;
-            if (host == null || !host.IsAlive || host.Team == bruno.Team) return;
+            if (host == null || !host.IsAlive || !bruno.IsSkillOpponent(host)) return;
             if (host.Kind != UnitKind.Hero && host.Kind != UnitKind.Master) return;
 
             var existing = Of(host, bruno);

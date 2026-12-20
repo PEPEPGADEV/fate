@@ -49,6 +49,8 @@ Code lives under `Assets/Fbt`, one folder and `.asmdef` per assembly.
   `ItemCatalog` / `Unit.Inventory` handle 6+6 slots, base-shop vs `1.5×` remote consumables,
   grace/half-price selling, and `BlackMarketState` auctions. `TalentCatalog` defines 14-node
   (8 White / 4 Yellow / 2 Red) custom-emblem trees unlocked via lost rounds, Grail shards, and Relics.
+- **Per-player effects**: `Perception.Find` reads timed modifiers on the local viewer for HUD, model,
+  pointer and audio changes. Skill eligibility and temporary item slot order are resolved in Core.
 - **Replication**: `Simulation.IsAuthority` gates authority-only combat effects;
   `Simulation.WriteState` / `Simulation.ReadState` serialize full binary state with bitmasks.
   Details: `docs/API_INDEX.md`, `docs/ABILITIES.md`, `.agents/rules/core.md`.

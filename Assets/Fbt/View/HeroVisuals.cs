@@ -512,6 +512,28 @@ namespace Fbt.View
             Portrait = "Hud/bruno_portrait",
             TopBanner = "Hud/bruno_top",
         };
+        static readonly HeroVisual Rohan = new HeroVisual
+        {
+            Name = "РОХАН КИШИБЕ",
+            ShortName = "РОХАН",
+            RoleSubtitle = "Стенд Heaven's Door · Страницы и правила",
+            AccentColor = new Color(0.28f, 0.84f, 0.56f, 1f),
+            Portrait = "Hud/rohan_portrait",
+            TopBanner = "Hud/rohan_top",
+            Effects = new[]
+            {
+                AbilityVisual.StunEffect,
+            },
+        };
+        static readonly HeroVisual RohanStand = new HeroVisual
+        {
+            Name = "HEAVEN'S DOOR",
+            ShortName = "HEAVEN'S DOOR",
+            RoleSubtitle = "Стенд Рохана Кишибе",
+            AccentColor = new Color(0.28f, 0.84f, 0.56f, 1f),
+            Portrait = "Hud/rohan_portrait",
+            TopBanner = "Hud/rohan_top",
+        };
         static readonly HeroVisual TohnoShiki = new HeroVisual
         {
             Name = "ТОНО ШИКИ",
@@ -539,6 +561,8 @@ namespace Fbt.View
             Loadouts.Ricardo => Ricardo,
             Loadouts.Bruno => Bruno,
             Loadouts.BrunoStand => BrunoStand,
+            Loadouts.Rohan => Rohan,
+            Loadouts.RohanStand => RohanStand,
             Loadouts.TohnoShiki => TohnoShiki,
             Loadouts.Kiritsugu => Kiritsugu,
             Loadouts.Rin => Rin,

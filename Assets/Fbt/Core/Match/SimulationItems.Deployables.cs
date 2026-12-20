@@ -70,6 +70,7 @@ namespace Fbt.Core
 
         internal bool IsValidAttackTarget(Unit hero, Unit target) =>
             hero != null && target != null && target != hero && target.IsAlive && target.Team != hero.Team && !IsCamouflagedFrom(target, hero.Team)
+            && !IsHarmPrevented(hero, target)
             && (target.Kind == UnitKind.Ward || (target.IsTargetable && !target.IsProtected && !target.IsComboProtected));
 
         static IRangedBasicAttackAbility FindRangedBasicAttack(Unit hero)
@@ -276,7 +277,7 @@ namespace Fbt.Core
 
         void LandHeroAttack(Unit hero, Unit target)
         {
-            if (hero.IsDisarmed)
+            if (hero.IsDisarmed || IsHarmPrevented(hero, target))
             {
                 hero.AttackWardId = -1;
                 hero.AttackSwingRemaining = 0f;
@@ -595,7 +596,7 @@ namespace Fbt.Core
                 case ItemTargetKind.UnitEnemy:
                 {
                     var target = GetUnit(targetUnitId);
-                    if (!CanHitEnemy(hero, target, isDirect: true) || IsCamouflagedFrom(target, hero) || !IsVisibleTo(target, hero))
+                    if (target?.Team == hero.Team || !CanHitEnemy(hero, target, isDirect: true) || IsCamouflagedFrom(target, hero) || !IsVisibleTo(target, hero))
                         return false;
                     float range = ItemCatalog.CastRange(id);
                     var seen = SeenPosition(hero, target);
@@ -1049,6 +1050,9 @@ namespace Fbt.Core
                         return true;
                     continue;
                 }
+                float modTsRadius = MaxModifierTrueSightAuraRadius(u);
+                if (modTsRadius > 0f && Vector2.DistanceSquared(u.Position, point) <= modTsRadius * modTsRadius)
+                    return true;
                 bool grantsTrueSight = false;
                 for (int a = 0; a < u.abilities.Count; a++)
                 {
@@ -1087,6 +1091,13 @@ namespace Fbt.Core
                             return true;
                     }
                     continue;
+                }
+                float modTs = MaxModifierTrueSightAuraRadius(u);
+                if (modTs > 0f)
+                {
+                    float effTs = upgradedLen ? modTs * 0.5f : modTs;
+                    if (Vector2.DistanceSquared(u.Position, target.Position) <= effTs * effTs)
+                        return true;
                 }
                 bool grantsTrueSight = false;
                 for (int a = 0; a < u.abilities.Count; a++)
@@ -1149,6 +1160,13 @@ namespace Fbt.Core
             if (!IsVisionIsolated(viewer)) return HasTrueSight(target, viewer.Team);
             if (HasUnitTargetReveal(viewer, target) || HasModifierTrueSightReveal(target, viewer.Team)) return true;
             if (!viewer.IsAlive || viewer.IsHiddenByItem) return false;
+            float selfAura = MaxModifierTrueSightAuraRadius(viewer);
+            if (selfAura > 0f)
+            {
+                float effSelfAura = HasUpgradedLenStealth(target) ? selfAura * 0.5f : selfAura;
+                if (Vector2.DistanceSquared(viewer.Position, target.Position) <= effSelfAura * effSelfAura)
+                    return true;
+            }
             bool grantsTrueSight = false;
             for (int a = 0; a < viewer.abilities.Count; a++)
             {
@@ -1169,6 +1187,46 @@ namespace Fbt.Core
             if (viewer == null || !viewer.IsAlive || target == null || !target.IsAlive) return false;
             for (int a = 0; a < viewer.abilities.Count; a++)
                 if (viewer.abilities[a].RevealsTargetWithTrueSight(viewer, target)) return true;
+            return false;
+        }
+
+        static float MaxModifierTrueSightAuraRadius(Unit unit)
+        {
+            if (unit == null) return 0f;
+            float max = 0f;
+            for (int i = 0; i < unit.modifiers.Count; i++)
+            {
+                float r = unit.modifiers[i].TrueSightAuraRadius;
+                if (r > max) max = r;
+            }
+            return max;
+        }
+
+        internal bool HasTeamSharedEnemyInspection(int viewerTeam, Unit excludeUnit = null)
+        {
+            if (viewerTeam < 0) return false;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u == excludeUnit || u.Kind != UnitKind.Hero || u.Team != viewerTeam || u.ArePassivesDisabled) continue;
+                for (int a = 0; a < u.abilities.Count; a++)
+                    if (u.abilities[a] is IEnemyInspectionPassive p && p.SharesInspectionWithTeam(u))
+                        return true;
+            }
+            return false;
+        }
+
+        internal bool HasTeamSharedEnemyGold(int viewerTeam, Unit excludeUnit = null)
+        {
+            if (viewerTeam < 0) return false;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u == excludeUnit || u.Kind != UnitKind.Hero || u.Team != viewerTeam || u.ArePassivesDisabled) continue;
+                for (int a = 0; a < u.abilities.Count; a++)
+                    if (u.abilities[a] is IEnemyInspectionPassive p && p.SharesInspectionWithTeam(u) && p.RevealsEnemyGold(u))
+                        return true;
+            }
             return false;
         }
 

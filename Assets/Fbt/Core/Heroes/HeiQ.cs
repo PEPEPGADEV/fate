@@ -311,7 +311,7 @@ namespace Fbt.Core
             if (sim == null || caster == null || !caster.IsAlive || TetheredTargetId < 0 || RecastRemaining <= 1e-4f)
                 return null;
             var target = sim.GetUnit(TetheredTargetId);
-            if (target == null || !target.IsAlive || !target.IsTargetable || target.Team == caster.Team)
+            if (target == null || !target.IsAlive || !target.IsTargetable || !caster.IsSkillOpponent(target))
                 return null;
             if (TetherBreakRange > 0f && Vector2.DistanceSquared(caster.Position, target.Position) > TetherBreakRange * TetherBreakRange)
                 return null;
@@ -741,13 +741,13 @@ namespace Fbt.Core
             if (!sim.IsAuthority || !HasActiveUnitTether)
                 return;
             var victim = sim.GetUnit(TetheredTargetId);
-            if (victim == null || !victim.IsAlive || !victim.IsTargetable || victim.Team == caster.Team)
+            if (victim == null || !victim.IsAlive || !victim.IsTargetable || !caster.IsSkillOpponent(victim))
                 return;
             var tether = HeiWireTetherModifier.Of(victim, caster);
             if (tether == null || tether.IsTowed)
                 return;
 
-            if (victim.IsAnchored || victim.IsComboProtected)
+            if (!Simulation.CanGrabEnemy(sim, caster, victim, EffectiveCombatLevel(caster), maintainingLeash: true))
             {
                 tether.LastCasterPos = caster.Position;
                 tether.LastVictimPos = victim.Position;

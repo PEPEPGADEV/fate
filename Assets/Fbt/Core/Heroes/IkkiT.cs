@@ -426,7 +426,7 @@ namespace Fbt.Core
     {
         internal void ApplyHeavySlashSlow(Unit target, Unit caster, IkkiT ability)
         {
-            if (!IsAuthority || target.IsComboProtected && target.Team != caster.Team) return;
+            if (!IsAuthority || target.IsComboProtected && caster.IsSkillOpponent(target)) return;
             target.modifiers.Add(new HeavySlashSlowModifier { Parent = target, Caster = caster, Remaining = ability.SlowDuration,
                 CastId = ability.CastId, MovePercent = ability.MoveSlowPercent, TurnPercent = ability.TurnSlowPercent });
         }

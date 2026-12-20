@@ -117,6 +117,10 @@ namespace Fbt.View
 
             var cardUnit = inMaster ? ownHero : master;
             masterCardUnit = cardUnit;
+            bool fogged = isCommandingInspected && this.ownHero != null && cardUnit.Team != this.ownHero.Team
+                && this.ownHero.CanInspectEnemies && !world.IsVisibleTo(cardUnit, this.ownHero);
+            if (masterCardSkillsFogged != fogged) nextTooltipRefresh = 0f;
+            masterCardSkillsFogged = fogged;
             var look = HeroVisual.For(cardUnit.Loadout);
             var tex = look.PortraitTexture;
             if (tex != shownCardPortrait && masterCardArt != null)
@@ -161,15 +165,16 @@ namespace Fbt.View
                 }
             }
 
-            float hpFrac = cardUnit.MaxHealth > 0f ? Mathf.Clamp01(cardUnit.Health / cardUnit.MaxHealth) : 0f;
+            float cardHealth = HudPerception.Health(world, this.ownHero, cardUnit, cardUnit.MaxHealth);
+            float hpFrac = cardUnit.MaxHealth > 0f ? Mathf.Clamp01(cardHealth / cardUnit.MaxHealth) : 0f;
             if (!cardUnit.IsAlive) hpFrac = 0f;
             masterHpBar?.SetColor(downed || hpFrac <= 0.3f ? HudTheme.LowHealthFill : HudTheme.HealthFill);
             masterHpBar?.SetFill(hpFrac);
 
-            var restore = !inMaster ? ManaRestoreAbility.Of(master) : null;
-            int regenSec = (!inMaster && master.MasterMana < master.MasterMaxMana && restore != null && restore.CooldownRemaining > 0f)
-                ? Mathf.CeilToInt(restore.CooldownRemaining) : 0;
-            int cardHpInt = regenSec > 0 ? -1 : Mathf.CeilToInt(cardUnit.Health);
+            var restore = !inMaster && !masterCardSkillsFogged ? ManaRestoreAbility.Of(master) : null;
+            int regenSec = master.MasterMana < master.MasterMaxMana && restore != null
+                ? Mathf.CeilToInt(HudPerception.Cooldown(world, this.ownHero, master, restore, restore.EffectiveCooldown(master))) : 0;
+            int cardHpInt = regenSec > 0 ? -1 : Mathf.CeilToInt(cardHealth);
             if ((regenSec != shownMasterRegenVal || cardHpInt != shownMasterHpVal) && masterHpLabel != null)
             {
                 shownMasterRegenVal = regenSec;
@@ -346,11 +351,14 @@ namespace Fbt.View
                 HudChrome.SetClass(ms.Root, "toggled", toggled);
                 HudChrome.SetDisplay(ms.Keycap, !passive);
 
-                bool spent = world != null && ab.IsExhausted(world, cardUnit);
-                bool lockedSlot = !passive && cardUnit.Kind == UnitKind.Master && world != null && world.IsMasterAbilityLockedInDuel(cardUnit, ab);
+                bool spent = !masterCardSkillsFogged && world != null && ab.IsExhausted(world, cardUnit);
+                bool lockedSlot = !masterCardSkillsFogged && !passive && cardUnit.Kind == UnitKind.Master && world != null && world.IsMasterAbilityLockedInDuel(cardUnit, ab);
                 float rem = 0f, cdTotal = 0f;
                 if (world != null) ab.GetDisplayedCooldown(world, cardUnit, out rem, out cdTotal);
                 else { rem = ab.CooldownRemaining; cdTotal = ab.EffectiveCooldown(cardUnit); }
+                if (masterCardSkillsFogged) rem = 0f;
+                else if (Perception.Find(ownHero, PerceptionEffect.Cooldowns) != null)
+                    rem = HudPerception.Cooldown(world, ownHero, cardUnit, ab, cdTotal > 0f ? cdTotal : ab.EffectiveCooldown(cardUnit));
                 float cdFrac = cdTotal > 0f && rem > 0f ? rem / cdTotal : 0f;
                 ms.Progress.SetProgress(cdFrac, -1f, -1f);
                 HudChrome.SetClass(ms.Root, "cooling", rem > 0f || spent || lockedSlot);
@@ -464,7 +472,7 @@ namespace Fbt.View
 
         void OpenSlotTooltip(Slot slot, VisualElement anchor)
         {
-            if (unit == null || world == null || slot.AbilityIndex >= unit.Abilities.Count) return;
+            if (unit == null || world == null || slot == null || slot.ShownSealed || slot.AbilityIndex >= unit.Abilities.Count) return;
             bool sameAnchor = anchor == positionedTooltipAnchor && hoveredSlot == slot;
             ClearTooltipHoverState();
             if (!sameAnchor) ResetTooltipPosition();
@@ -506,7 +514,7 @@ namespace Fbt.View
         void FillAbilityTooltip(Unit targetUnit, int abilityIndex, string keyText)
         {
             bool foreign = isInspecting && targetUnit == unit;
-            bool fogged = foreign && inspectedFogged;
+            bool fogged = foreign ? inspectedSkillsFogged : targetUnit == masterCardUnit && masterCardSkillsFogged;
             Ability ability;
             AbilityVisual look;
             if (fogged)
@@ -518,7 +526,7 @@ namespace Fbt.View
             {
                 look = AbilityVisual.ForSlot(world, targetUnit, abilityIndex, out ability);
             }
-            bool hideEnemyCd = foreign && ownHero != null && targetUnit.Team != ownHero.Team && !(net != null && net.CanPreview);
+            bool hideEnemyCd = foreign && hideAbilityCooldowns;
             SetLabelText(tooltipTitle, look?.Title ?? "Способность");
             bool passive = ability.IsPassiveFor(fogged ? null : targetUnit);
             SetLabelText(tooltipKey, passive ? "ПАССИВ" : (foreign && !isCommandingInspected) ? "ОСМОТР" : keyText);
@@ -546,12 +554,13 @@ namespace Fbt.View
             SetDisplay(tooltipCast, !string.IsNullOrEmpty(castMeta) ? DisplayStyle.Flex : DisplayStyle.None);
 
             float cd = ability.EffectiveCooldown(fogged ? null : targetUnit);
+            float remaining = hideEnemyCd || fogged ? 0f : HudPerception.Cooldown(world, ownHero, targetUnit, ability, cd);
             bool lockedByRelic = !fogged && ability.IsLocked(world, targetUnit);
             bool exhausted = !fogged && !lockedByRelic && !hideEnemyCd && ability.IsExhausted(world, targetUnit);
             string cdText = lockedByRelic ? "Нужна реликвия"
                 : exhausted ? "Раз за раунд (использовано)"
-                : cd > 0f ? (!hideEnemyCd && !fogged && ability.CooldownRemaining > 0f
-                    ? $"КД: {cd:0.#} с ({FormatTenths(ability.CooldownRemaining)} с)"
+                : cd > 0f ? (remaining > 0f
+                    ? $"КД: {cd:0.#} с ({FormatTenths(remaining)} с)"
                     : $"КД: {cd:0.#} с")
                 : "";
             SetLabelText(tooltipCd, cdText);
@@ -585,7 +594,7 @@ namespace Fbt.View
         }
 
         ItemSlot DisplayedItemSlot(Unit itemHero, int slotIndex) =>
-            isInspecting && inspectedHeroFogged
+            inspectedHeroFogged && restrictEnemyItems
                 ? (hasSeenInspectHeroData && slotIndex < seenInspectInventory.Length ? seenInspectInventory[slotIndex] : default)
                 : itemHero.Inventory[slotIndex];
 
@@ -594,7 +603,7 @@ namespace Fbt.View
             if (contextMenuSlot >= 0) return;
             var itemHero = economyHero ?? ownHero;
             if (itemHero == null || world == null || slotIndex < 0 || slotIndex >= ItemCatalog.TotalSlotCount) return;
-            if (DisplayedItemSlot(itemHero, slotIndex).IsEmpty) return;
+            if (IsItemConcealed(itemHero, slotIndex) || DisplayedItemSlot(itemHero, slotIndex).IsEmpty) return;
             bool sameAnchor = anchor == positionedTooltipAnchor && hoveredItemSlot == slotIndex;
             ClearTooltipHoverState();
             if (!sameAnchor) ResetTooltipPosition();
@@ -610,10 +619,9 @@ namespace Fbt.View
             var itemHero = economyHero ?? ownHero;
             if (itemHero == null || world == null || slotIndex < 0 || slotIndex >= ItemCatalog.TotalSlotCount) return;
             var item = DisplayedItemSlot(itemHero, slotIndex);
-            if (item.IsEmpty) { HideTooltip(); return; }
+            if (item.IsEmpty || IsItemConcealed(itemHero, slotIndex)) { HideTooltip(); return; }
 
             bool isStash = slotIndex >= ItemCatalog.MainSlotCount;
-            bool hideEnemyCd = isInspecting && ownHero != null && itemHero.Team != ownHero.Team && !(net != null && net.CanPreview);
             SetLabelText(tooltipTitle, ItemVisual.TitleOf(item.Id));
             SetLabelText(tooltipKey, IsReadOnlyInspect ? "ОСМОТР" : isStash ? "ТАЙНИК" : ItemCatalog.IsActive(item.Id) ? FormatItemKey(slotIndex) : "ПАССИВ");
             ApplyLvlBadge(ItemCatalog.CombatLevelOf(item.Id));
@@ -630,8 +638,9 @@ namespace Fbt.View
             SetDisplay(tooltipCast, item.Charges > 0 ? DisplayStyle.Flex : DisplayStyle.None);
 
             float baseCd = ItemCatalog.BaseCooldown(item.Id);
-            string cdText = !hideEnemyCd && item.CooldownRemaining > 0f
-                ? $"КД: {FormatTenths(item.CooldownRemaining)} с"
+            float remaining = restrictEnemyItems ? 0f : ItemVisual.DisplayedCooldown(itemHero, item, out _);
+            string cdText = remaining > 0f
+                ? $"КД: {FormatTenths(remaining)} с"
                 : baseCd > 0f ? $"КД: {baseCd:0.#} с" : "";
             SetLabelText(tooltipCd, cdText);
             SetDisplay(tooltipCd, string.IsNullOrEmpty(cdText) ? DisplayStyle.None : DisplayStyle.Flex);

@@ -55,7 +55,7 @@ namespace Fbt.View
         {
             if (e == null || e.VoiceAudio == null || !e.VoiceAudio.isActiveAndEnabled || string.IsNullOrEmpty(clipPath)) return;
             var clip = LoadClip(clipPath, defaultIkkiFolder: false);
-            if (clip != null) e.VoiceAudio.PlayOneShot(clip, GameSettings.Current.SfxVolume * volumeScale);
+            if (clip != null && !PhantomSounds.ShouldSuppressRealSound()) e.VoiceAudio.PlayOneShot(clip, GameSettings.Current.SfxVolume * volumeScale);
         }
 
         static string RandomBillyShotSound() => BillyShotSounds[Random.Range(0, BillyShotSounds.Length)];

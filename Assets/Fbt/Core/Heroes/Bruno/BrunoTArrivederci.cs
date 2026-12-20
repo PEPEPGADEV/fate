@@ -147,6 +147,12 @@ namespace Fbt.Core
             origin = BrunoT.SearchOrigin(sim, caster);
             return true;
         }
+        internal override bool WouldThreatenProtectedUnit(Simulation sim, Unit caster, CastTarget target, Unit protectedUnit)
+        {
+            if (sim == null || caster == null || protectedUnit == null || !protectedUnit.IsAlive) return false;
+            float r = EffectiveCastRadius(caster) + Simulation.HullRadius;
+            return Vector2.DistanceSquared(BrunoT.SearchOrigin(sim, caster), protectedUnit.Position) <= r * r;
+        }
         public override bool AimOnHudClick => false;
         internal override bool AffectsUnitHeight => true;
         internal override bool PreservesAirArcOnWallHit => true;

@@ -35,6 +35,7 @@ namespace Fbt.Core
         bool anyProjectileSpeedModifier;
         bool anyProjectilePortalRedirect;
         bool anySpatialBarrier;
+        bool anyDynamicTerrain;
         bool anyVisionIsolation;
         bool anyInteractivePropBatter;
 
@@ -242,6 +243,7 @@ namespace Fbt.Core
             bool anyProjSpeed = false;
             bool anyPortalRedirect = false;
             bool anyBarrier = false;
+            bool anyDynamic = false;
             bool anyVisIso = false;
             bool anyPropClutter = false;
             for (int i = 0; i < units.Count; i++)
@@ -251,6 +253,7 @@ namespace Fbt.Core
                 if (u.hasProjectileSpeedModifier) anyProjSpeed = true;
                 if (u.hasProjectilePortalRedirect) anyPortalRedirect = true;
                 if (u.hasSpatialBarrier) anyBarrier = true;
+                if (u.hasDynamicTerrain) anyDynamic = true;
                 if (u.hasVisionIsolation) anyVisIso = true;
                 if (u.hasPropClutterAbility) anyPropClutter = true;
             }
@@ -258,6 +261,7 @@ namespace Fbt.Core
             anyProjectileSpeedModifier = anyProjSpeed;
             anyProjectilePortalRedirect = anyPortalRedirect;
             anySpatialBarrier = anyBarrier;
+            anyDynamicTerrain = anyDynamic;
             anyVisionIsolation = anyVisIso;
             anyInteractivePropBatter = anyPropClutter;
             cachedTopologyVersion = abilityTopologyVersion;
@@ -437,6 +441,190 @@ namespace Fbt.Core
                     }
                 }
             }
+        }
+
+        internal bool HasActiveTerrainBypass(Unit mover)
+        {
+            if (mover == null) return false;
+            EnsureAbilityCapabilities();
+            if (!anyDynamicTerrain) return false;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!u.hasDynamicTerrain) continue;
+                for (int a = 0; a < u.abilities.Count; a++)
+                    if (u.abilities[a] is IDynamicTerrainAbility dt && dt.HasTerrainBypassFor(u, mover))
+                        return true;
+            }
+            return false;
+        }
+
+        internal bool IsPointInTerrainBypass(Unit mover, Vector2 point)
+        {
+            if (mover == null) return false;
+            EnsureAbilityCapabilities();
+            if (!anyDynamicTerrain) return false;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!u.hasDynamicTerrain) continue;
+                for (int a = 0; a < u.abilities.Count; a++)
+                    if (u.abilities[a] is IDynamicTerrainAbility dt && dt.IsPointInTerrainBypass(u, mover, point))
+                        return true;
+            }
+            return false;
+        }
+
+        internal bool TrySlideAlongTerrainBypass(Unit mover, Vector2 from, Vector2 goal, float budget, out Vector2 next)
+        {
+            next = from;
+            if (mover == null) return false;
+            EnsureAbilityCapabilities();
+            if (!anyDynamicTerrain) return false;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!u.hasDynamicTerrain) continue;
+                for (int a = 0; a < u.abilities.Count; a++)
+                    if (u.abilities[a] is IDynamicTerrainAbility dt && dt.TrySlideAlongTerrainBypass(u, mover, from, goal, budget, out next))
+                        return true;
+            }
+            return false;
+        }
+
+        internal bool TryBuildTerrainBypassPath(Unit mover, Vector2 from, Vector2 goal, List<Vector2> outWaypoints)
+        {
+            if (mover == null) return false;
+            EnsureAbilityCapabilities();
+            if (!anyDynamicTerrain) return false;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!u.hasDynamicTerrain) continue;
+                for (int a = 0; a < u.abilities.Count; a++)
+                    if (u.abilities[a] is IDynamicTerrainAbility dt && dt.TryBuildTerrainBypassPath(this, u, mover, from, goal, outWaypoints))
+                        return true;
+            }
+            return false;
+        }
+
+        internal bool CanDirectTraverseWithTerrainBypass(Unit mover, Vector2 from, Vector2 to)
+        {
+            if (mover == null || Nav == null || !Nav.IsLoaded || !HasActiveTerrainBypass(mover)) return false;
+            byte zone = ResolveUnitZone(from);
+            if (Nav.IsExterior(to.X, to.Y, zone)) return false;
+            var delta = to - from;
+            float dist = delta.Length();
+            if (dist <= 1f) return IsPointInTerrainBypass(mover, to) || Nav.IsWalkablePoint(to.X, to.Y);
+            int steps = Math.Max(2, (int)MathF.Ceiling(dist / 28f));
+            bool touchedBypass = IsPointInTerrainBypass(mover, from) || IsPointInTerrainBypass(mover, to);
+            Vector2 prev = from;
+            for (int s = 1; s <= steps; s++)
+            {
+                float t = s / (float)steps;
+                var p = from + delta * t;
+                if (Nav.IsExterior(p.X, p.Y, zone)) return false;
+                bool inBypass = IsPointInTerrainBypass(mover, p);
+                if (inBypass)
+                {
+                    touchedBypass = true;
+                }
+                else if (!Nav.IsWalkablePoint(p.X, p.Y)
+                    || (!IsPointInTerrainBypass(mover, prev) && !Nav.TraceSegment(prev, p, out _)))
+                {
+                    return false;
+                }
+                prev = p;
+            }
+            return touchedBypass;
+        }
+
+        internal bool TraceDynamicObstacleSegment(Unit mover, Vector2 from, Vector2 to, float moverRadius, out Vector2 safe, out Vector2 normal)
+        {
+            safe = to;
+            normal = Vector2.Zero;
+            EnsureAbilityCapabilities();
+            if (!anyDynamicTerrain) return false;
+            if (mover != null && (mover.HasFreePathing || mover.IsComboProtected || mover.IsComboAnchored || IsPointInTerrainBypass(mover, from) || IsPointInTerrainBypass(mover, to)))
+                return false;
+
+            bool hitAny = false;
+            float bestDistSq = float.PositiveInfinity;
+            var bestSafe = to;
+            var bestNormal = Vector2.Zero;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!u.hasDynamicTerrain) continue;
+                for (int a = 0; a < u.abilities.Count; a++)
+                {
+                    if (u.abilities[a] is IDynamicTerrainAbility dt && dt.HasDynamicObstacles
+                        && dt.TraceDynamicObstacle(this, u, mover, from, to, moverRadius, out var candSafe, out var candNormal))
+                    {
+                        float dSq = Vector2.DistanceSquared(from, candSafe);
+                        if (dSq < bestDistSq)
+                        {
+                            bestDistSq = dSq;
+                            bestSafe = candSafe;
+                            bestNormal = candNormal;
+                            hitAny = true;
+                        }
+                    }
+                }
+            }
+            if (!hitAny) return false;
+            safe = bestSafe;
+            normal = bestNormal;
+            return true;
+        }
+
+        internal bool TryBreachDynamicObstacles(Unit mover, Vector2 from, Vector2 to, float moverRadius, int attackLevel, int attackLevelClampDelta = 0)
+        {
+            if (mover == null || attackLevel <= 0) return false;
+            EnsureAbilityCapabilities();
+            if (!anyDynamicTerrain) return false;
+            bool breached = false;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!u.hasDynamicTerrain) continue;
+                for (int a = 0; a < u.abilities.Count; a++)
+                {
+                    if (u.abilities[a] is IDynamicTerrainAbility dt && dt.HasDynamicObstacles
+                        && dt.TryBreachDynamicObstacle(this, u, mover, from, to, moverRadius, attackLevel, attackLevelClampDelta))
+                        breached = true;
+                }
+            }
+            return breached;
+        }
+
+        Vector2 ResolveDynamicWalkStep(Unit unit, Vector2 from, Vector2 desired, out bool blockedByObstacle, out Vector2 obstacleNormal)
+        {
+            blockedByObstacle = false;
+            obstacleNormal = Vector2.Zero;
+            if (!TraceDynamicObstacleSegment(unit, from, desired, HullRadius * 0.72f, out var safe, out var norm))
+                return desired;
+            blockedByObstacle = true;
+            obstacleNormal = norm;
+            var remaining = desired - safe;
+            if (remaining.LengthSquared() > 1e-4f && norm.LengthSquared() > 1e-6f)
+            {
+                var tangent = new Vector2(-norm.Y, norm.X);
+                float slide = Vector2.Dot(remaining, tangent);
+                if (MathF.Abs(slide) > 1e-3f)
+                {
+                    var slidCand = safe + tangent * slide;
+                    bool navOk = Nav == null || !Nav.IsLoaded || Nav.TraceSegment(safe, slidCand, out slidCand);
+                    if (navOk)
+                    {
+                        if (!TraceDynamicObstacleSegment(unit, safe, slidCand, HullRadius * 0.72f, out var slideSafe, out _))
+                            return slidCand;
+                        if (Vector2.DistanceSquared(safe, slideSafe) > 1e-4f)
+                            return slideSafe;
+                    }
+                }
+            }
+            return safe;
         }
 
         void StepItemCooldowns()
@@ -648,10 +836,12 @@ namespace Fbt.Core
                 if (!HasFirstPersonMode(unit) && !unit.MasterDirectFacingMove) Face(unit, dir, instant: false);
                 bool arrived = dist <= budget;
                 var desired = arrived ? goal : unit.Position + dir * budget;
-                bool goalOccupied = IsGoalOccupiedByBlockingUnit(unit, desired, goal);
-                var resolved = ResolveWalkHullStep(unit, unit.Position, desired, out bool blockedByHull, !goalOccupied);
+                var obsResolved = ResolveDynamicWalkStep(unit, unit.Position, desired, out bool blockedByObs, out _);
+                bool goalOccupied = IsGoalOccupiedByBlockingUnit(unit, obsResolved, goal);
+                var resolved = ResolveWalkHullStep(unit, unit.Position, obsResolved, out bool blockedByHull, !goalOccupied);
+                float movedNoNav = Vector2.Distance(unit.Position, resolved);
                 unit.Position = resolved;
-                if ((arrived && !blockedByHull) || (blockedByHull && goalOccupied))
+                if ((arrived && !blockedByHull && !blockedByObs) || (blockedByHull && goalOccupied) || (blockedByObs && movedNoNav <= 1e-4f))
                     unit.MoveTarget = null;
                 return;
             }
@@ -665,7 +855,8 @@ namespace Fbt.Core
             var fpMode = ActiveFirstPersonMode(unit);
             if (fpMode?.TryStepAirMove(Nav, unit, budget) == true) return;
 
-            if (!Nav.IsWalkablePoint(unit.Position.X, unit.Position.Y))
+            bool onTerrainBypass = IsPointInTerrainBypass(unit, unit.Position);
+            if (!onTerrainBypass && !Nav.IsWalkablePoint(unit.Position.X, unit.Position.Y))
                 unit.Position = SettleOnNav(unit.Position);
 
             bool repathedThisTick = false;
@@ -679,21 +870,83 @@ namespace Fbt.Core
                 if (fpMode == null && !unit.MasterDirectFacingMove) Face(unit, dir, instant: false);
                 bool arrived = dist <= budget;
                 var desired = arrived ? goal : unit.Position + dir * budget;
+                bool desiredInBypass = IsPointInTerrainBypass(unit, desired);
+                if (onTerrainBypass || desiredInBypass)
+                {
+                    byte zone = ResolveUnitZone(unit.Position);
+                    if (!Nav.IsExterior(desired.X, desired.Y, zone) && (desiredInBypass || Nav.IsWalkablePoint(desired.X, desired.Y)))
+                    {
+                        var from = unit.Position;
+                        bool goalOccupied = unit.moveWaypoints.Count == 0 && IsGoalOccupiedByBlockingUnit(unit, desired, goal);
+                        var resolved = ResolveWalkHullStep(unit, from, desired, out bool blockedByHull, !goalOccupied);
+                        unit.Position = resolved;
+                        onTerrainBypass = IsPointInTerrainBypass(unit, unit.Position);
+                        budget -= (float)Math.Min(dist, budget);
+                        if (arrived && !blockedByHull) AdvanceMoveWaypoint(unit);
+                        else if (blockedByHull && goalOccupied) unit.MoveTarget = null;
+                        if (Vector2.DistanceSquared(from, resolved) <= 1e-6f || unit.MoveTarget == null) break;
+                        continue;
+                    }
+                    if (onTerrainBypass)
+                    {
+                        // Smoothly slide along the erased corridor toward the goal so diagonal clicks never snag on walls.
+                        if (TrySlideAlongTerrainBypass(unit, unit.Position, goal, budget, out var corridorNext)
+                            && !Nav.IsExterior(corridorNext.X, corridorNext.Y, zone))
+                        {
+                            float movedC = Vector2.Distance(unit.Position, corridorNext);
+                            unit.Position = corridorNext;
+                            onTerrainBypass = IsPointInTerrainBypass(unit, unit.Position);
+                            budget = MathF.Max(0f, budget - movedC);
+                            if (Vector2.DistanceSquared(unit.Position, goal) <= 12f * 12f)
+                                AdvanceMoveWaypoint(unit);
+                            if (movedC <= 1e-4f) break;
+                            continue;
+                        }
+                        var candX = new Vector2(desired.X, unit.Position.Y);
+                        var candY = new Vector2(unit.Position.X, desired.Y);
+                        bool okX = MathF.Abs(desired.X - unit.Position.X) > 1e-4f && !Nav.IsExterior(candX.X, candX.Y, zone)
+                            && (IsPointInTerrainBypass(unit, candX) || Nav.IsWalkablePoint(candX.X, candX.Y));
+                        bool okY = MathF.Abs(desired.Y - unit.Position.Y) > 1e-4f && !Nav.IsExterior(candY.X, candY.Y, zone)
+                            && (IsPointInTerrainBypass(unit, candY) || Nav.IsWalkablePoint(candY.X, candY.Y));
+                        if (okX || okY)
+                        {
+                            var chosen = okX && okY
+                                ? (Vector2.DistanceSquared(candX, goal) <= Vector2.DistanceSquared(candY, goal) ? candX : candY)
+                                : (okX ? candX : candY);
+                            unit.Position = chosen;
+                            onTerrainBypass = IsPointInTerrainBypass(unit, unit.Position);
+                            break;
+                        }
+                        if (unit.moveWaypoints.Count > 0)
+                        {
+                            AdvanceMoveWaypoint(unit);
+                            continue;
+                        }
+                        unit.MoveTarget = null;
+                        break;
+                    }
+                }
                 if (Nav.TraceSegment(unit.Position, desired, out var safe))
                 {
                     var from = unit.Position;
-                    bool goalOccupied = unit.moveWaypoints.Count == 0 && IsGoalOccupiedByBlockingUnit(unit, desired, goal);
-                    var resolved = ResolveWalkHullStep(unit, from, desired, out bool blockedByHull, !goalOccupied);
+                    var stepDesired = ResolveDynamicWalkStep(unit, from, desired, out bool blockedByObs, out _);
+                    bool goalOccupied = unit.moveWaypoints.Count == 0 && IsGoalOccupiedByBlockingUnit(unit, stepDesired, goal);
+                    var resolved = ResolveWalkHullStep(unit, from, stepDesired, out bool blockedByHull, !goalOccupied);
                     unit.Position = resolved;
                     float moved = Vector2.Distance(from, resolved);
                     budget -= (float)Math.Min(dist, budget);
-                    if (arrived && !blockedByHull) AdvanceMoveWaypoint(unit);
+                    if (arrived && !blockedByHull && !blockedByObs) AdvanceMoveWaypoint(unit);
+                    else if (blockedByObs)
+                    {
+                        if (moved <= 1e-4f) unit.MoveTarget = null;
+                        break;
+                    }
                     else if (blockedByHull)
                     {
                         if (unit.moveWaypoints.Count > 0
                             && (Nav.LineFreeForPath(unit.Position, unit.moveWaypoints[0])
                                 || (Vector2.DistanceSquared(unit.Position, goal) <= (HullRadius * 2f + 16f) * (HullRadius * 2f + 16f)
-                                    && IsGoalOccupiedByBlockingUnit(unit, desired, goal))))
+                                    && IsGoalOccupiedByBlockingUnit(unit, stepDesired, goal))))
                         {
                             AdvanceMoveWaypoint(unit);
                         }
@@ -704,11 +957,18 @@ namespace Fbt.Core
                 else
                 {
                     var from = unit.Position;
-                    bool goalOccupied = unit.moveWaypoints.Count == 0 && IsGoalOccupiedByBlockingUnit(unit, safe, goal);
-                    var resolvedSafe = ResolveWalkHullStep(unit, from, safe, out bool blockedByHull, !goalOccupied);
+                    var stepSafe = ResolveDynamicWalkStep(unit, from, safe, out bool blockedByObs, out _);
+                    bool goalOccupied = unit.moveWaypoints.Count == 0 && IsGoalOccupiedByBlockingUnit(unit, stepSafe, goal);
+                    var resolvedSafe = ResolveWalkHullStep(unit, from, stepSafe, out bool blockedByHull, !goalOccupied);
                     unit.Position = resolvedSafe;
                     float moved = Vector2.Distance(from, resolvedSafe);
                     budget = MathF.Max(0f, budget - moved);
+
+                    if (blockedByObs)
+                    {
+                        if (moved <= 1e-4f) unit.MoveTarget = null;
+                        break;
+                    }
 
                     if (unit.moveWaypoints.Count > 0)
                     {
@@ -834,6 +1094,8 @@ namespace Fbt.Core
             void ConsiderCandidate(Vector2 target)
             {
                 var end = Nav.TraceSegment(unit.Position, target, out var safe) ? target : safe;
+                if (TraceDynamicObstacleSegment(unit, unit.Position, end, HullRadius * 0.72f, out var obsSafe, out _))
+                    end = obsSafe;
                 float d2 = Vector2.DistanceSquared(unit.Position, end);
                 if (d2 > bestDistSq)
                 {
@@ -869,6 +1131,8 @@ namespace Fbt.Core
         void StepKnockback(Unit unit, KnockbackState k)
         {
             var owner = GetUnit(k.ClockOwnerId) ?? unit;
+            if (owner != unit && owner.Team != unit.Team)
+                unit.LastHostileForcedMoveTick = Tick;
             var sourceAbility = k.SourceAbilityIndex >= 0 && owner != null && k.SourceAbilityIndex < owner.abilities.Count
                 ? owner.abilities[k.SourceAbilityIndex]
                 : null;
@@ -893,6 +1157,20 @@ namespace Fbt.Core
                         return;
                     }
                 }
+            }
+            else if (Vector2.DistanceSquared(prevPos, desired) > 1e-6f
+                && TraceDynamicObstacleSegment(unit, prevPos, desired, HullRadius * 0.65f, out var obsSafe, out _))
+            {
+                unit.Position = Nav != null && Nav.IsLoaded ? SettleOnNav(obsSafe) : obsSafe;
+                unit.Knockback = null;
+                SettleUnit(unit);
+                if (sourceAbility != null && !k.SuppressImpactCallback)
+                {
+                    SuppressSharedPartnerKnockbackImpact(unit, k);
+                    using (BeginAbilityDamageScope(owner, k.SourceAbilityIndex))
+                        sourceAbility.OnKnockbackWallHit(this, owner, unit);
+                }
+                return;
             }
             else if (Vector2.DistanceSquared(prevPos, desired) > 1e-6f && Nav != null && Nav.IsLoaded && !Nav.TraceDashSegment(prevPos, desired, out var safe))
             {
@@ -933,7 +1211,7 @@ namespace Fbt.Core
                 for (int i = 0; i < units.Count; i++)
                 {
                     var other = units[i];
-                    if (other == unit || other == unitPartner || other == owner || other.Team == owner.Team) continue;
+                    if (other == unit || other == unitPartner || !owner.IsSkillOpponent(other)) continue;
                     if (!other.IsTargetable || other.Kind == UnitKind.Ward || other.IsComboProtected || other.IsProtected) continue;
                     // Units already riding together in the same sweeping bowling knockback (or their shared-health partner) do not re-collide.
                     if (k.SweepEnemies && other.Knockback is KnockbackState okb && okb.ClockOwnerId == k.ClockOwnerId && okb.SweepEnemies) continue;
@@ -1097,6 +1375,17 @@ namespace Fbt.Core
         }
 
 
+        // Death and bulk resets remove modifiers without calling their dispel hooks.
+        static void RestoreInventoryOrder(Unit unit)
+        {
+            foreach (var m in unit.modifiers)
+                if (m is ITemporaryInventoryOrder order)
+                {
+                    order.Restore(unit);
+                    return;
+                }
+        }
+
         public void RestoreTrainingUnits()
         {
             if (!IsAuthority) return;
@@ -1106,11 +1395,13 @@ namespace Fbt.Core
             foreach (var u in units)
             {
                 if (u.Loadout == null) continue;
+                RestoreInventoryOrder(u);
                 u.modifiers.Clear();
                 u.Casting = null;
                 u.MoveTarget = null;
                 u.Dash = null;
                 u.Knockback = null;
+                u.LastHostileForcedMoveTick = -1;
                 u.LockRemaining = 0f;
                 u.BaseTimeScale = 1f;
                 u.ClearAllChannelMultipliers();
@@ -1178,10 +1469,46 @@ namespace Fbt.Core
                 for (int i = unit.modifiers.Count - 1; i >= 0; i--)
                     if (unit.modifiers[i] is DanteClockModifier)
                         unit.modifiers.RemoveAt(i);
+                for (int i = 0; i < unit.abilities.Count; i++)
+                    unit.abilities[i].OnPreventRevive(this, unit);
                 unit.RoundRevivePending = false;
             }
             unit.Health = 0f;
+            SyncSharedCompanionHealth(unit);
             Kill(unit);
+        }
+
+        /// <summary>
+        /// Guaranteed execution bypassing invulnerability, lethal-damage guards, barriers, and revives
+        /// (also cancels pending revives if the target died earlier on the same tick).
+        /// </summary>
+        internal void ExecuteGuaranteedKill(Unit caster, Unit target, int abilityIndex)
+        {
+            if (!IsAuthority || target == null || target.Kind != UnitKind.Hero) return;
+            if (target.IsAlive)
+            {
+                var killerHero = caster == null ? null : (caster.Kind == UnitKind.Hero ? caster : GetHero(caster));
+                if (killerHero != null && killerHero.Team != target.Team)
+                {
+                    target.LastDamageSourceHeroId = killerHero.Id;
+                    target.LastDamageAbilityCode = abilityIndex;
+                    if (target.Health > 0f)
+                        target.RecordIncomingDamage(killerHero.Id, DeathRecapSourceKind.HeroAbility,
+                            (short)Math.Clamp(abilityIndex, short.MinValue, short.MaxValue),
+                            DeathRecapDamageType.Pure, target.Health, 0f, Tick);
+                }
+                ForceKill(target, preventRevive: true);
+            }
+            else if (target.RoundRevivePending)
+            {
+                for (int i = target.modifiers.Count - 1; i >= 0; i--)
+                    if (target.modifiers[i] is DanteClockModifier)
+                        target.modifiers.RemoveAt(i);
+                for (int i = 0; i < target.abilities.Count; i++)
+                    target.abilities[i].OnPreventRevive(this, target);
+                target.RoundRevivePending = false;
+                NotifyRoundHeroKilled(target);
+            }
         }
 
         void Kill(Unit unit)
@@ -1203,6 +1530,7 @@ namespace Fbt.Core
                 }
                 else i++;
             }
+            RestoreInventoryOrder(unit);
             for (int i = unit.modifiers.Count - 1; i >= 0; i--)
                 if (!unit.modifiers[i].SurvivesDeath) unit.modifiers.RemoveAt(i);
             unit.AttackWardId = -1;

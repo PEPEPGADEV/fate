@@ -15,6 +15,7 @@ namespace Fbt.Core
     public sealed class MetalBatF : Ability, IProjectileReflector
     {
         public const string Name = "metal_bat_f";
+        public override bool IsDefensiveAbility(Unit caster) => true;
         public const int CueSpinStart = 1;
         public const int CueSpinTick = 2;
         public const int CueSpinFinisher = 3;

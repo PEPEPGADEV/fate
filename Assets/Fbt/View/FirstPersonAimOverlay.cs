@@ -66,6 +66,7 @@ namespace Fbt.View
         int shownShots = -1;
         int shownMaxShots = -1;
         int shownHp = -1;
+        int lastActualHp = -1;
         int shownMaxHp = -1;
         int shownBarrier = -1;
         float hpDamageFlash;
@@ -408,6 +409,7 @@ namespace Fbt.View
                     visible = false;
                     shownTimerFrac = -1f;
                     shownHp = -1;
+                    lastActualHp = -1;
                     shownMaxHp = -1;
                     shownBarrier = -1;
                     hpDamageFlash = 0f;
@@ -567,11 +569,22 @@ namespace Fbt.View
 
                 byte nextMeleeState = knifeEquipped ? EvaluateKnifeMeleeState(world, own) : (byte)0;
                 float rawKnifeCd = knifeEquipped ? Simulation.FirstPersonSecondaryCooldown(own) : 0f;
-                if (rawKnifeCd > knifeCdPeak) knifeCdPeak = rawKnifeCd;
-                else if (rawKnifeCd <= 0.01f) knifeCdPeak = 0f;
-                float nextKnifeCdFrac = rawKnifeCd > 0.01f && knifeCdPeak > 0.05f
-                    ? Mathf.Clamp01(rawKnifeCd / knifeCdPeak)
-                    : 0f;
+                float nextKnifeCdFrac;
+                if (knifeEquipped && Perception.Find(own, PerceptionEffect.Cooldowns) != null)
+                {
+                    const float spoofMax = 0.9f;
+                    float spoofCd = HudPerception.Cooldown(world, own, own, ability: null, maximum: spoofMax, charge: rawKnifeCd);
+                    knifeCdPeak = 0f;
+                    nextKnifeCdFrac = Mathf.Clamp01(spoofCd / spoofMax);
+                }
+                else
+                {
+                    if (rawKnifeCd > knifeCdPeak) knifeCdPeak = rawKnifeCd;
+                    else if (rawKnifeCd <= 0.01f) knifeCdPeak = 0f;
+                    nextKnifeCdFrac = rawKnifeCd > 0.01f && knifeCdPeak > 0.05f
+                        ? Mathf.Clamp01(rawKnifeCd / knifeCdPeak)
+                        : 0f;
+                }
 
                 var freeReticle = settings.FirstPersonReticle;
                 float freeHit = views != null ? views.FirstPersonHitmarkerAlpha : 0f;
@@ -629,14 +642,28 @@ namespace Fbt.View
                 topTitle.text = heroName;
             }
 
+            bool healthFake = Perception.Find(own, PerceptionEffect.Health) != null;
             float maxHpF = Mathf.Max(1f, own.MaxHealth);
-            float hpF = Mathf.Clamp(own.Health, 0f, maxHpF);
-            float barrierF = Mathf.Max(0f, own.Barrier);
+            float hpF = Mathf.Clamp(HudPerception.Health(world, own, own, maxHpF), 0f, maxHpF);
+            float barrierF = healthFake ? 0f : Mathf.Max(0f, own.Barrier);
             int hpInt = Mathf.CeilToInt(hpF);
             int maxHpInt = Mathf.CeilToInt(maxHpF);
             int barrierInt = Mathf.CeilToInt(barrierF);
-            if (shownHp >= 0 && hpInt < shownHp)
+            int actualHp = Mathf.CeilToInt(Mathf.Clamp(own.Health, 0f, maxHpF));
+            if (healthFake)
+            {
+                if (hpDamageFlash > 0f)
+                {
+                    hpDamageFlash = 0f;
+                    hpBarWrap.style.borderLeftColor = hpBarWrap.style.borderRightColor =
+                        hpBarWrap.style.borderTopColor = hpBarWrap.style.borderBottomColor = HpBorderNormal;
+                }
+            }
+            else if (lastActualHp >= 0 && actualHp < lastActualHp)
+            {
                 hpDamageFlash = 1f;
+            }
+            lastActualHp = actualHp;
             if (hpInt != shownHp || maxHpInt != shownMaxHp || barrierInt != shownBarrier)
             {
                 shownHp = hpInt;
@@ -1067,7 +1094,7 @@ namespace Fbt.View
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u == null || !u.IsAlive || u.Team == own.Team || u.IsHiddenFromMap) continue;
+                if (u == null || !u.IsAlive || !own.IsSkillOpponent(u) || u.IsHiddenFromMap) continue;
                 if (u.Kind == UnitKind.Master && u.MasterState != MasterState.Active && u.MasterState != MasterState.LenLastStand) continue;
                 if (world.IsCamouflagedFrom(u, own) || !world.IsVisibleTo(u, own)) continue;
 

@@ -17,7 +17,7 @@ namespace Fbt.View
             return slot = Resources.Load<Texture2D>(path);
         }
 
-        static void CollectHeroSpecificModifier(Unit unit, Modifier m, List<HudBuffInfo> results, bool includeTooltipText)
+        static void CollectHeroSpecificModifier(Unit unit, Modifier m, List<HudBuffInfo> results, bool includeTooltipText, Unit viewer = null)
         {
             if (TryCollectVespaModifier(unit, m, results, includeTooltipText))
                 return;
@@ -28,6 +28,8 @@ namespace Fbt.View
             if (TryCollectHeiModifier(unit, m, results, includeTooltipText))
                 return;
             if (TryCollectBrunoModifier(unit, m, results, includeTooltipText))
+                return;
+            if (TryCollectRohanModifier(unit, m, results, includeTooltipText, viewer))
                 return;
 
             switch (m)

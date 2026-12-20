@@ -380,7 +380,7 @@ namespace Fbt.View
                 {
                     e.StopPropagation();
                     CloseItemContextMenu();
-                    if (economyHero != null && !economyHero.Inventory[slotIndex].IsEmpty)
+                    if (economyHero != null && !economyHero.Inventory[slotIndex].IsEmpty && !IsItemConcealed(economyHero, slotIndex))
                     {
                         ClearItemDragVisuals();
                         dragItemSlot = slotIndex;
@@ -400,6 +400,11 @@ namespace Fbt.View
                 {
                     e.StopPropagation();
                     CancelItemDrag(slotRoot, e.pointerId);
+                    if (economyHero != null && IsItemConcealed(economyHero, slotIndex))
+                    {
+                        CloseItemContextMenu();
+                        return;
+                    }
                     if (e.shiftKey && economyHero != null && !economyHero.Inventory[slotIndex].IsEmpty)
                     {
                         CloseItemContextMenu();
@@ -423,7 +428,7 @@ namespace Fbt.View
             slotRoot.RegisterCallback<PointerMoveEvent>(e =>
             {
                 if (dragItemSlot != slotIndex) return;
-                if ((e.pressedButtons & 1) == 0)
+                if ((e.pressedButtons & 1) == 0 || (economyHero != null && IsItemConcealed(economyHero, slotIndex)))
                 {
                     CancelItemDrag(slotRoot, e.pointerId);
                     return;
@@ -435,7 +440,7 @@ namespace Fbt.View
                     HideTooltip();
                     if (itemDragGhost != null && economyHero != null && !economyHero.Inventory[slotIndex].IsEmpty)
                     {
-                        var tex = ItemVisual.IconOf(economyHero.Inventory[slotIndex].Id);
+                        var tex = IsItemConcealed(economyHero, slotIndex) ? null : ItemVisual.IconOf(economyHero.Inventory[slotIndex].Id);
                         itemDragGhost.style.backgroundImage = tex != null ? new StyleBackground(tex) : new StyleBackground(StyleKeyword.None);
                         HudChrome.SetDisplay(itemDragGhost, DisplayStyle.Flex);
                     }
@@ -552,6 +557,7 @@ namespace Fbt.View
             if (nextTarget == dragItemSlot) nextTarget = -1;
             ItemSynthesisRecipe combineRecipe = default;
             bool canCombineTarget = nextTarget >= 0 && world != null && economyHero != null && dragItemSlot >= 0
+                && !IsItemConcealed(economyHero, dragItemSlot) && !IsItemConcealed(economyHero, nextTarget)
                 && world.CanCombineItemSlots(economyHero, dragItemSlot, nextTarget, out combineRecipe, out _);
             if (nextTarget != dropTargetSlot)
             {
@@ -589,7 +595,8 @@ namespace Fbt.View
             {
                 var v = itemSlotViews[i];
                 if (v == null) continue;
-                bool match = i != sourceSlot && world.CanCombineItemSlots(economyHero, sourceSlot, i, out _, out _);
+                bool match = i != sourceSlot && !IsItemConcealed(economyHero, sourceSlot) && !IsItemConcealed(economyHero, i)
+                    && world.CanCombineItemSlots(economyHero, sourceSlot, i, out _, out _);
                 HudChrome.SetClass(v.Root, "combine-candidate", match);
             }
         }
@@ -707,6 +714,9 @@ namespace Fbt.View
             HudChrome.SetDisplay(itemDragGhost, DisplayStyle.None);
         }
 
+        bool IsItemConcealed(Unit hero, int slot) =>
+            slot >= 0 && slot < ItemCatalog.MainSlotCount && HudPerception.InventoryEffect(ownHero, hero) != null;
+
         void UpdateEconomy(Simulation world, Unit hero, bool readOnly = false)
         {
             economyHero = hero;
@@ -731,7 +741,6 @@ namespace Fbt.View
             }
 
             HudChrome.SetDisplay(economyCard, DisplayStyle.Flex);
-            bool hideEnemyCd = readOnly && ownHero != null && hero.Team != ownHero.Team && !(net != null && net.CanPreview);
 
             if (readOnly)
             {
@@ -741,7 +750,13 @@ namespace Fbt.View
                 ResetStashDockShift();
                 CloseItemContextMenu();
                 ClearItemDragVisuals();
-                HudChrome.SetDisplay(goldLabel, DisplayStyle.None);
+                bool showEnemyGold = ownHero != null && ownHero.CanSeeEnemyGold && hero.Team != ownHero.Team;
+                HudChrome.SetDisplay(goldLabel, showEnemyGold ? DisplayStyle.Flex : DisplayStyle.None);
+                if (showEnemyGold && hero.Gold != shownGold)
+                {
+                    shownGold = hero.Gold;
+                    if (goldLabel != null) goldLabel.text = $"{hero.Gold:N0}";
+                }
                 HudChrome.SetDisplay(shopZoneLabel, DisplayStyle.None);
                 HudChrome.SetDisplay(shopToggleBtn, DisplayStyle.None);
                 HudChrome.SetDisplay(grailToggleBtn, DisplayStyle.None);
@@ -766,7 +781,9 @@ namespace Fbt.View
                     shownGold = hero.Gold;
                     if (goldLabel != null) goldLabel.text = $"{hero.Gold:N0}";
                 }
-                if (draggingItem)
+                if (dragItemSlot >= 0 && IsItemConcealed(hero, dragItemSlot))
+                    ClearItemDragVisuals();
+                else if (draggingItem)
                 {
                     if (dragItemSlot < 0 || dragItemSlot >= ItemCatalog.TotalSlotCount || hero.Inventory[dragItemSlot].IsEmpty)
                         ClearItemDragVisuals();
@@ -794,49 +811,47 @@ namespace Fbt.View
             }
 
             int stashCount = 0;
+            var inventoryEffect = HudPerception.InventoryEffect(ownHero, hero);
+            bool hidden = inventoryEffect != null;
+            if (hidden && hoveredItemSlot >= 0 && hoveredItemSlot < ItemCatalog.MainSlotCount) HideTooltip();
             int slotLimit = readOnly ? ItemCatalog.MainSlotCount : ItemCatalog.TotalSlotCount;
             for (int i = 0; i < slotLimit; i++)
             {
                 var view = itemSlotViews[i];
                 if (view == null) continue;
-                var item = readOnly && inspectedHeroFogged
-                    ? (hasSeenInspectHeroData && i < seenInspectInventory.Length ? seenInspectInventory[i] : default)
-                    : hero.Inventory[i];
+                var item = DisplayedItemSlot(hero, i);
                 if (i >= ItemCatalog.MainSlotCount && !item.IsEmpty) stashCount++;
 
-                if (item.Id != view.ShownId)
+                bool concealedSlot = hidden && i < ItemCatalog.MainSlotCount;
+                var shownId = concealedSlot ? ItemId.None : item.Id;
+                if (shownId != view.ShownId)
                 {
-                    view.ShownId = item.Id;
-                    var tex = ItemVisual.IconOf(item.Id);
+                    view.ShownId = shownId;
+                    var tex = ItemVisual.IconOf(shownId);
                     view.Root.style.backgroundImage = tex != null
                         ? new StyleBackground(tex)
                         : new StyleBackground(StyleKeyword.None);
+                    if (draggingItem && dragItemSlot == i && itemDragGhost != null)
+                        itemDragGhost.style.backgroundImage = view.Root.style.backgroundImage;
                     if (hoveredItemSlot == i && item.IsEmpty) HideTooltip();
                 }
 
-                if (item.Charges != view.ShownCharges)
+                ushort count = HudPerception.ItemCount(world, inventoryEffect, i, item);
+                if (count != view.ShownCharges)
                 {
-                    view.ShownCharges = item.Charges;
-                    view.Charges.text = item.Charges > 0 ? FormatWholeInt(item.Charges) : "";
-                    HudChrome.SetDisplay(view.Charges, item.Charges > 0);
+                    view.ShownCharges = count;
+                    view.Charges.text = count > 0 ? FormatWholeInt(count) : "";
+                    HudChrome.SetDisplay(view.Charges, count > 0);
                 }
 
-                bool duelItemLocked = !item.IsEmpty && !inspectedHeroFogged && world != null && world.IsItemLockedInDuel(hero, item);
-                var batRecast = !hideEnemyCd && item.Id == ItemId.Bat ? BatRecastModifier.Of(hero) : null;
-                bool batRecastReady = batRecast != null && batRecast.CanRecastNow;
-                float cdRem = item.IsEmpty || hideEnemyCd ? 0f : item.CooldownRemaining;
-                float cdTotal = item.IsEmpty ? 0f : ItemCatalog.BaseCooldown(item.Id);
+                bool duelItemLocked = !concealedSlot && !item.IsEmpty && !inspectedHeroFogged && world != null && world.IsItemLockedInDuel(hero, item);
+                BatRecastModifier batRecast = null;
+                float cdRem = (restrictEnemyItems || concealedSlot) ? 0f : ItemVisual.DisplayedCooldown(hero, item, out batRecast);
+                bool batRecastReady = !concealedSlot && !duelItemLocked && batRecast != null && batRecast.CanRecastNow;
+                float cdTotal = concealedSlot ? 0f
+                    : batRecast != null && batRecast.LockoutRemaining > 0f
+                        ? ItemCatalog.BatGuardRecastLockout : item.IsEmpty ? 0f : ItemCatalog.BaseCooldown(item.Id);
                 float cdFrac = duelItemLocked ? 1f : cdRem > 0f ? (cdTotal > 0f ? Mathf.Clamp01(cdRem / cdTotal) : 1f) : 0f;
-                if (!duelItemLocked && batRecastReady)
-                {
-                    cdRem = 0f;
-                    cdFrac = 0f;
-                }
-                else if (!duelItemLocked && batRecast != null && batRecast.LockoutRemaining > 0f)
-                {
-                    cdRem = batRecast.LockoutRemaining;
-                    cdFrac = Mathf.Clamp01(batRecast.LockoutRemaining / ItemCatalog.BatGuardRecastLockout);
-                }
                 view.Progress.SetProgress(cdFrac, -1f, -1f);
 
                 int cdKey = duelItemLocked ? -999
@@ -858,10 +873,12 @@ namespace Fbt.View
                 if (i < ItemCatalog.MainSlotCount)
                     HudChrome.SetDisplay(view.Keycap, !readOnly);
 
+                bool mutedItem = !concealedSlot && !inspectedHeroFogged && !item.IsEmpty && ItemCatalog.IsActive(item.Id) && i < ItemCatalog.MainSlotCount && hero.IsSilenced;
                 HudChrome.SetClass(view.Root, "filled", !item.IsEmpty);
-                HudChrome.SetClass(view.Root, "mega-item", !item.IsEmpty && ItemCatalog.IsMegaItem(item.Id));
-                HudChrome.SetClass(view.Root, "active-item", !readOnly && !item.IsEmpty && !duelItemLocked && ItemCatalog.IsActive(item.Id) && i < ItemCatalog.MainSlotCount);
+                HudChrome.SetClass(view.Root, "mega-item", !concealedSlot && !item.IsEmpty && ItemCatalog.IsMegaItem(item.Id));
+                HudChrome.SetClass(view.Root, "active-item", !concealedSlot && !readOnly && !mutedItem && !duelItemLocked && !item.IsEmpty && ItemCatalog.IsActive(item.Id) && i < ItemCatalog.MainSlotCount);
                 HudChrome.SetClass(view.Root, "cooling", cdRem > 0f || duelItemLocked);
+                HudChrome.SetClass(view.Root, "silenced", mutedItem);
                 HudChrome.SetClass(view.Root, "armed", !readOnly && i < ItemCatalog.MainSlotCount
                     && ((playerInput != null && playerInput.ArmedItemSlot == i) || batRecastReady));
                 HudChrome.SetClass(view.Root, "menu-open", !readOnly && contextMenuSlot == i);
@@ -1109,13 +1126,16 @@ namespace Fbt.View
                             if (masterRefreshCostLabel != null) masterRefreshCostLabel.text = $"{refreshCost:N0}";
                         }
                         bool canBuySeal = inBaseShop && hero.IsAlive && shopMaster.MasterMana < shopMaster.MasterMaxMana && hero.Gold >= sealCost;
-                        bool anyMasterCd = false;
-                        for (int a = 0; a < shopMaster.Abilities.Count; a++)
+                        bool anyMasterCd = Perception.Find(ownHero, PerceptionEffect.Cooldowns) != null;
+                        if (!anyMasterCd)
                         {
-                            if (shopMaster.Abilities[a] is MasterAbilityBase seal && seal.IsCommonSeal && seal.CooldownRemaining > 0f)
+                            for (int a = 0; a < shopMaster.Abilities.Count; a++)
                             {
-                                anyMasterCd = true;
-                                break;
+                                if (shopMaster.Abilities[a] is MasterAbilityBase seal && seal.IsCommonSeal && seal.CooldownRemaining > 0f)
+                                {
+                                    anyMasterCd = true;
+                                    break;
+                                }
                             }
                         }
                         bool canRefreshSeals = inBaseShop && hero.IsAlive && anyMasterCd && hero.Gold >= refreshCost;

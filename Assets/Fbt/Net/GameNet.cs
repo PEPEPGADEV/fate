@@ -74,6 +74,7 @@ namespace Fbt.Net
         PlaceDuelBet = 21,
         BuyDuelBlackMarketItem = 22,
         SelectMasterRoute = 23,
+        PrepareCommandBook = 24,
     }
 
     /// <summary>Low-frequency reliable UI actions (shop purchase, Holy Grail boon, stash transfer/swap).</summary>
@@ -493,6 +494,11 @@ namespace Fbt.Net
         public void RequestBuyDuelBlackMarketItem(ItemId item) => SendMatchAction(MatchActionKind.BuyDuelBlackMarketItem, (int)item, 0);
         public void RequestSelectMasterRoute(int routeId) => SendMatchAction(MatchActionKind.SelectMasterRoute, routeId, 0);
         public void RequestAcknowledgeEventBriefing() => SendMatchAction(MatchActionKind.AcknowledgeEventBriefing, 0, 0);
+        public void RequestPrepareCommandBook(int slotIndex, int condSlot, int effSlot, int powSlot) =>
+            SendMatchAction(MatchActionKind.PrepareCommandBook,
+                ((condSlot + 1) & 0xF) | (((effSlot + 1) & 0xF) << 4) | (((powSlot + 1) & 0xF) << 8), slotIndex);
+        public void RequestSelectCommandBookSlot(int slotIndex) =>
+            SendMatchAction(MatchActionKind.PrepareCommandBook, slotIndex, 10);
 
         void SendMatchAction(MatchActionKind kind, int arg0, int arg1)
         {
@@ -678,6 +684,10 @@ namespace Fbt.Net
                 MatchActionKind.BuyDuelBlackMarketItem => arg0 > 0 && arg0 <= (int)ItemCatalog.MaxItemId
                     && server.BuyDuelBlackMarketItem(actionUnit, (ItemId)arg0),
                 MatchActionKind.SelectMasterRoute => server.SelectMasterRoute(actionUnit, arg0),
+                MatchActionKind.PrepareCommandBook => arg1 == 10
+                    ? (arg0 >= -1 && arg0 < 3 && server.SelectCommandBookSlot(actionUnit, arg0))
+                    : (arg1 >= -1 && arg1 <= 1 && (arg0 & ~0xFFF) == 0
+                        && server.PrepareCommandBook(actionUnit, (arg0 & 0xF) - 1, ((arg0 >> 4) & 0xF) - 1, ((arg0 >> 8) & 0xF) - 1, arg1)),
                 _ => false,
             };
             if (changed)

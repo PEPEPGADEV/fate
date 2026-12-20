@@ -1,0 +1,1232 @@
+{
+  "primaryMeshSource": "rohan_stand.fbx",
+  "scale": 100.0,
+  "materials": [
+    {
+      "from": "Mat_HeavensDoor",
+      "texture": "rohan_stand.png",
+      "twoSided": true,
+      "alphaClip": false
+    },
+    {
+      "from": "Mat_HeavensDoorEye",
+      "texture": "rohan_stand_iris.png",
+      "twoSided": true,
+      "alphaClip": false
+    }
+  ],
+  "hiddenNodes": [],
+  "clips": [
+    {
+      "name": "stand",
+      "source": "rohan_stand.fbx",
+      "startFrame": 0,
+      "endFrame": 41,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        71.0
+      ]
+    },
+    {
+      "name": "walk",
+      "source": "rohan_stand.fbx",
+      "startFrame": 47,
+      "endFrame": 88,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        74.0
+      ]
+    },
+    {
+      "name": "walk_back",
+      "source": "rohan_stand.fbx",
+      "startFrame": 94,
+      "endFrame": 135,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        50.0
+      ]
+    },
+    {
+      "name": "dash",
+      "source": "rohan_stand.fbx",
+      "startFrame": 141,
+      "endFrame": 156,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        68.0
+      ]
+    },
+    {
+      "name": "birth",
+      "source": "rohan_stand.fbx",
+      "startFrame": 162,
+      "endFrame": 178,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        82.0
+      ]
+    },
+    {
+      "name": "summon",
+      "source": "rohan_stand.fbx",
+      "startFrame": 162,
+      "endFrame": 178,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        82.0
+      ]
+    },
+    {
+      "name": "dismiss",
+      "source": "rohan_stand.fbx",
+      "startFrame": 184,
+      "endFrame": 194,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        92.0
+      ]
+    },
+    {
+      "name": "attack_1",
+      "source": "rohan_stand.fbx",
+      "startFrame": 200,
+      "endFrame": 221,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        30.0
+      ]
+    },
+    {
+      "name": "attack_2",
+      "source": "rohan_stand.fbx",
+      "startFrame": 227,
+      "endFrame": 257,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        65.0
+      ]
+    },
+    {
+      "name": "attack_3",
+      "source": "rohan_stand.fbx",
+      "startFrame": 263,
+      "endFrame": 289,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        90.0
+      ]
+    },
+    {
+      "name": "guard",
+      "source": "rohan_stand.fbx",
+      "startFrame": 295,
+      "endFrame": 306,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        70.0
+      ]
+    },
+    {
+      "name": "guard_loop",
+      "source": "rohan_stand.fbx",
+      "startFrame": 312,
+      "endFrame": 318,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        50.0
+      ]
+    },
+    {
+      "name": "hurt",
+      "source": "rohan_stand.fbx",
+      "startFrame": 324,
+      "endFrame": 340,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        65.0
+      ]
+    },
+    {
+      "name": "hha_start",
+      "source": "rohan_stand.fbx",
+      "startFrame": 346,
+      "endFrame": 409,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        85.0
+      ]
+    },
+    {
+      "name": "hha_hit",
+      "source": "rohan_stand.fbx",
+      "startFrame": 415,
+      "endFrame": 463,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        38.0
+      ]
+    },
+    {
+      "name": "gha_start",
+      "source": "rohan_stand.fbx",
+      "startFrame": 469,
+      "endFrame": 478,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "gha_hit",
+      "source": "rohan_stand.fbx",
+      "startFrame": 484,
+      "endFrame": 530,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        45.0
+      ]
+    },
+    {
+      "name": "gha_end",
+      "source": "rohan_stand.fbx",
+      "startFrame": 536,
+      "endFrame": 567,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        62.0
+      ]
+    },
+    {
+      "name": "atk_s_2h",
+      "source": "rohan_stand.fbx",
+      "startFrame": 263,
+      "endFrame": 289,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        90.0
+      ]
+    },
+    {
+      "name": "atk_s_2m",
+      "source": "rohan_stand.fbx",
+      "startFrame": 573,
+      "endFrame": 594,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        58.0
+      ]
+    },
+    {
+      "name": "atk_s_5h",
+      "source": "rohan_stand.fbx",
+      "startFrame": 227,
+      "endFrame": 257,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        65.0
+      ]
+    },
+    {
+      "name": "atk_s_5m",
+      "source": "rohan_stand.fbx",
+      "startFrame": 200,
+      "endFrame": 221,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        30.0
+      ]
+    },
+    {
+      "name": "atk_s_8h",
+      "source": "rohan_stand.fbx",
+      "startFrame": 600,
+      "endFrame": 624,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        65.0
+      ]
+    },
+    {
+      "name": "atk_s_8m",
+      "source": "rohan_stand.fbx",
+      "startFrame": 630,
+      "endFrame": 651,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        70.0
+      ]
+    },
+    {
+      "name": "bas_s_air_recovery",
+      "source": "rohan_stand.fbx",
+      "startFrame": 657,
+      "endFrame": 673,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        38.0
+      ]
+    },
+    {
+      "name": "bas_s_air_recovery_lp",
+      "source": "rohan_stand.fbx",
+      "startFrame": 679,
+      "endFrame": 690,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        38.0
+      ]
+    },
+    {
+      "name": "bas_s_axis_back",
+      "source": "rohan_stand.fbx",
+      "startFrame": 696,
+      "endFrame": 710,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        68.0
+      ]
+    },
+    {
+      "name": "bas_s_axis_front",
+      "source": "rohan_stand.fbx",
+      "startFrame": 716,
+      "endFrame": 730,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        62.0
+      ]
+    },
+    {
+      "name": "bas_s_crouch",
+      "source": "rohan_stand.fbx",
+      "startFrame": 736,
+      "endFrame": 777,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        35.0
+      ]
+    },
+    {
+      "name": "bas_s_crouch_nut",
+      "source": "rohan_stand.fbx",
+      "startFrame": 783,
+      "endFrame": 789,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        54.0
+      ]
+    },
+    {
+      "name": "bas_s_crouch_turn",
+      "source": "rohan_stand.fbx",
+      "startFrame": 795,
+      "endFrame": 800,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        40.0
+      ]
+    },
+    {
+      "name": "bas_s_dash_front",
+      "source": "rohan_stand.fbx",
+      "startFrame": 141,
+      "endFrame": 156,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        68.0
+      ]
+    },
+    {
+      "name": "bas_s_jump",
+      "source": "rohan_stand.fbx",
+      "startFrame": 806,
+      "endFrame": 827,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        67.0
+      ]
+    },
+    {
+      "name": "bas_s_jump_back",
+      "source": "rohan_stand.fbx",
+      "startFrame": 833,
+      "endFrame": 854,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        41.0
+      ]
+    },
+    {
+      "name": "bas_s_jump_back_lp",
+      "source": "rohan_stand.fbx",
+      "startFrame": 860,
+      "endFrame": 871,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        43.0
+      ]
+    },
+    {
+      "name": "bas_s_jump_front",
+      "source": "rohan_stand.fbx",
+      "startFrame": 877,
+      "endFrame": 898,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        48.0
+      ]
+    },
+    {
+      "name": "bas_s_jump_front_lp",
+      "source": "rohan_stand.fbx",
+      "startFrame": 904,
+      "endFrame": 915,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        52.0
+      ]
+    },
+    {
+      "name": "bas_s_jump_lp",
+      "source": "rohan_stand.fbx",
+      "startFrame": 921,
+      "endFrame": 932,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        70.0
+      ]
+    },
+    {
+      "name": "bas_s_land",
+      "source": "rohan_stand.fbx",
+      "startFrame": 938,
+      "endFrame": 948,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        53.0
+      ]
+    },
+    {
+      "name": "bas_s_nut",
+      "source": "rohan_stand.fbx",
+      "startFrame": 0,
+      "endFrame": 41,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        71.0
+      ]
+    },
+    {
+      "name": "bas_s_nut_crouch",
+      "source": "rohan_stand.fbx",
+      "startFrame": 954,
+      "endFrame": 960,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        50.0
+      ]
+    },
+    {
+      "name": "bas_s_nut_jump",
+      "source": "rohan_stand.fbx",
+      "startFrame": 966,
+      "endFrame": 970,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        66.0
+      ]
+    },
+    {
+      "name": "bas_s_nut_turn",
+      "source": "rohan_stand.fbx",
+      "startFrame": 976,
+      "endFrame": 981,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        70.0
+      ]
+    },
+    {
+      "name": "bas_s_step_back_ed",
+      "source": "rohan_stand.fbx",
+      "startFrame": 987,
+      "endFrame": 994,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        86.0
+      ]
+    },
+    {
+      "name": "bas_s_step_back_st",
+      "source": "rohan_stand.fbx",
+      "startFrame": 1000,
+      "endFrame": 1008,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        83.0
+      ]
+    },
+    {
+      "name": "bas_s_step_front_ed",
+      "source": "rohan_stand.fbx",
+      "startFrame": 1014,
+      "endFrame": 1021,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        59.0
+      ]
+    },
+    {
+      "name": "bas_s_step_front_st",
+      "source": "rohan_stand.fbx",
+      "startFrame": 1027,
+      "endFrame": 1035,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        60.0
+      ]
+    },
+    {
+      "name": "bas_s_walk_back",
+      "source": "rohan_stand.fbx",
+      "startFrame": 94,
+      "endFrame": 135,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        50.0
+      ]
+    },
+    {
+      "name": "bas_s_walk_front",
+      "source": "rohan_stand.fbx",
+      "startFrame": 47,
+      "endFrame": 88,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        74.0
+      ]
+    },
+    {
+      "name": "dmg_s_air",
+      "source": "rohan_stand.fbx",
+      "startFrame": 1041,
+      "endFrame": 1057,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "dmg_s_air_lp",
+      "source": "rohan_stand.fbx",
+      "startFrame": 1063,
+      "endFrame": 1074,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "dmg_s_blow_front",
+      "source": "rohan_stand.fbx",
+      "startFrame": 1080,
+      "endFrame": 1101,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        15.0
+      ]
+    },
+    {
+      "name": "dmg_s_blow_front_lp",
+      "source": "rohan_stand.fbx",
+      "startFrame": 1107,
+      "endFrame": 1118,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "dmg_s_blow_up",
+      "source": "rohan_stand.fbx",
+      "startFrame": 1124,
+      "endFrame": 1145,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        35.0
+      ]
+    },
+    {
+      "name": "dmg_s_blow_up_lp",
+      "source": "rohan_stand.fbx",
+      "startFrame": 1151,
+      "endFrame": 1162,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "dmg_s_crouch",
+      "source": "rohan_stand.fbx",
+      "startFrame": 1168,
+      "endFrame": 1184,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        52.0
+      ]
+    },
+    {
+      "name": "dmg_s_nut",
+      "source": "rohan_stand.fbx",
+      "startFrame": 324,
+      "endFrame": 340,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        65.0
+      ]
+    },
+    {
+      "name": "grd_s_crash",
+      "source": "rohan_stand.fbx",
+      "startFrame": 1190,
+      "endFrame": 1221,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        60.0
+      ]
+    },
+    {
+      "name": "grd_s_crouch",
+      "source": "rohan_stand.fbx",
+      "startFrame": 1227,
+      "endFrame": 1238,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        70.0
+      ]
+    },
+    {
+      "name": "grd_s_crouch_lp",
+      "source": "rohan_stand.fbx",
+      "startFrame": 1244,
+      "endFrame": 1250,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        58.0
+      ]
+    },
+    {
+      "name": "grd_s_nut",
+      "source": "rohan_stand.fbx",
+      "startFrame": 295,
+      "endFrame": 306,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        70.0
+      ]
+    },
+    {
+      "name": "grd_s_nut_lp",
+      "source": "rohan_stand.fbx",
+      "startFrame": 312,
+      "endFrame": 318,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        50.0
+      ]
+    },
+    {
+      "name": "hha_01_hit",
+      "source": "rohan_stand.fbx",
+      "startFrame": 415,
+      "endFrame": 463,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        38.0
+      ]
+    },
+    {
+      "name": "hha_01_str",
+      "source": "rohan_stand.fbx",
+      "startFrame": 346,
+      "endFrame": 409,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        85.0
+      ]
+    },
+    {
+      "name": "spa_04_hit",
+      "source": "rohan_stand.fbx",
+      "startFrame": 1256,
+      "endFrame": 1287,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        22.0
+      ]
+    },
+    {
+      "name": "spa_04_str",
+      "source": "rohan_stand.fbx",
+      "startFrame": 1293,
+      "endFrame": 1329,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        45.0
+      ]
+    },
+    {
+      "name": "spa_05_01",
+      "source": "rohan_stand.fbx",
+      "startFrame": 1335,
+      "endFrame": 1376,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        33.0
+      ]
+    },
+    {
+      "name": "spa_05_02",
+      "source": "rohan_stand.fbx",
+      "startFrame": 1382,
+      "endFrame": 1413,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        38.0
+      ]
+    },
+    {
+      "name": "sty_s_in",
+      "source": "rohan_stand.fbx",
+      "startFrame": 162,
+      "endFrame": 178,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        82.0
+      ]
+    },
+    {
+      "name": "sty_s_out",
+      "source": "rohan_stand.fbx",
+      "startFrame": 184,
+      "endFrame": 194,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        92.0
+      ]
+    },
+    {
+      "name": "ghh1_e",
+      "source": "rohan_stand.fbx",
+      "startFrame": 536,
+      "endFrame": 567,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        62.0
+      ]
+    },
+    {
+      "name": "ghh1_hit",
+      "source": "rohan_stand.fbx",
+      "startFrame": 484,
+      "endFrame": 530,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [],
+      "offsetRotation": [
+        0.0,
+        0.0,
+        45.0
+      ]
+    },
+    {
+      "name": "ghh1_s",
+      "source": "rohan_stand.fbx",
+      "startFrame": 469,
+      "endFrame": 478,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    }
+  ]
+}

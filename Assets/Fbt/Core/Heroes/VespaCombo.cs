@@ -460,7 +460,7 @@ namespace Fbt.Core
             if (target.IsProtected || target.IsComboProtected) return;
             if (!sim.IsAuthority)
             {
-                if (!comboHitDealt && target.Team != caster.Team && VespaF.HitDealtSkillDamage(sim, caster, target, 0f, rawAmount))
+                if (!comboHitDealt && caster.IsSkillOpponent(target) && VespaF.HitDealtSkillDamage(sim, caster, target, 0f, rawAmount))
                 {
                     comboHitDealt = true;
                     VespaF.OnSkillDamageDealt(caster);
@@ -488,7 +488,7 @@ namespace Fbt.Core
                 if (rawAmount > 0f)
                 {
                     float dealt = sim.ApplyMagicalDamage(caster, target, rawAmount, isDirect: true);
-                    if (!comboHitDealt && target.Team != caster.Team && dealt > 0f)
+                    if (!comboHitDealt && caster.IsSkillOpponent(target) && dealt > 0f)
                     {
                         comboHitDealt = true;
                         VespaF.OnSkillDamageDealt(caster);

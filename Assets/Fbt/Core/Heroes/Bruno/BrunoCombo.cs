@@ -372,6 +372,8 @@ namespace Fbt.Core
             if (target == owner || target == stand || !IsValidVictim(owner, target)) return;
             if (stand.Dash?.Parried == true && target.Team == owner.Team) return;
 
+            if (!sim.CanHitEnemy(owner, target, isDirect: true)) return;
+
             StartStandRush(sim, owner, stand, target);
         }
 
@@ -405,7 +407,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (u == owner || u == stand || !IsValidVictim(owner, u) || !sim.CanAffect(owner, u, isDirect: true))
+                if (u == owner || u == stand || !IsValidVictim(owner, u) || !sim.CanHitEnemy(owner, u, isDirect: true))
                     continue;
                 var seen = sim.SeenPosition(owner, u);
                 float d2 = Vector2.DistanceSquared(stand.Position, seen);
@@ -819,7 +821,7 @@ namespace Fbt.Core
         }
 
         static bool IsValidVictim(Unit caster, Unit u) =>
-            u != null && u.IsAlive && u.Id != caster.Id && u.Team != caster.Team
+            u != null && u.IsAlive && u.Id != caster.Id
             && (u.Kind == UnitKind.Hero || (u.Kind == UnitKind.Master && u.MasterState == MasterState.Active))
             && !u.IsProtected && !u.IsHiddenFromMap && !u.IsComboProtected;
 

@@ -517,10 +517,8 @@ namespace Fbt.Core
                 if (dist > CounterContactDistance)
                 {
                     float move = (float)Math.Min(CounterDashSpeed * dt, Math.Max(0.0, dist - CounterContactDistance * 0.72));
-                    if (sim.Nav != null && sim.Nav.IsLoaded)
-                        caster.Position = Simulation.SlideStep(sim.Nav, caster.Position, dir, move);
-                    else
-                        caster.Position += dir * move;
+                    int counterLvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int counterClamp);
+                    caster.Position = sim.SlideStep(caster, caster.Position, dir, move, counterLvl, counterClamp);
                     dist = Vector2.Distance(caster.Position, victim.Position);
                 }
 

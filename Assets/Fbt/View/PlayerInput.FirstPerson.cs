@@ -547,7 +547,7 @@ namespace Fbt.View
                     }
                     int targetId = FirstPersonLockedTargetId;
                     var target = targetId >= 0 ? world.GetUnit(targetId) : null;
-                    if (!IsValidFirstPersonEnemyTarget(world, commandHero, target))
+                    if (target?.Team == commandHero.Team || !IsValidFirstPersonEnemyTarget(world, commandHero, target))
                     {
                         NotifyRejected(-1, "НЕТ ЦЕЛИ");
                         return true;
@@ -627,7 +627,7 @@ namespace Fbt.View
         {
             if (world == null || commandHero == null || target == null) return false;
             if (target.Id == commandHero.Id || !target.IsAlive || !target.IsTargetable) return false;
-            if (target.Team == commandHero.Team || target.Kind == UnitKind.Ward) return false;
+            if (target.Kind == UnitKind.Ward) return false;
             if (target.Kind == UnitKind.Master && target.MasterState == MasterState.Parked) return false;
             if (!world.CanHitEnemy(commandHero, target, isDirect: true)) return false;
             if (!world.IsVisibleTo(target, commandHero) || world.IsCamouflagedFrom(target, commandHero)) return false;
@@ -650,7 +650,7 @@ namespace Fbt.View
                     if (range <= 0f || System.Numerics.Vector2.DistanceSquared(commandHero.Position, seenPos) <= range * range)
                     {
                         QueueCommandOrder(Order.CastOn(abilityIndex, targetId, seenPos));
-                        views?.FlashOrderRing(targetId, isEnemy: target.Team != commandHero.Team);
+                        views?.FlashOrderRing(targetId, isEnemy: commandHero.IsSkillOpponent(target));
                     }
                     else
                     {

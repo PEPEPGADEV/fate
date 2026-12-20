@@ -10,6 +10,7 @@ namespace Fbt.View
     {
         const float VectorHoldDelaySeconds = 0.16f;
         const float VectorDragPixels = 32f;
+        const float VectorUnitDragPixels = 14f;
         const float VectorPassThroughDragPixels = 44f;
         const float VectorSteerMinSimDist = 36f;
         const float VectorPassThroughDragNormalDot = 0.15f;
@@ -18,6 +19,7 @@ namespace Fbt.View
         int vectorSlot = -1;
         int vectorKeySlot = -1;
         int vectorAbilityIndex = -1;
+        int vectorUnitTargetId = -1;
         bool vectorMouseDrag;
         bool vectorEngaged;
         bool vectorAnchorHitWall;
@@ -26,6 +28,7 @@ namespace Fbt.View
         System.Numerics.Vector2 vectorAnchorPoint;
         bool vectorPreviewHasBounce;
         System.Numerics.Vector2 vectorPreviewBouncePoint;
+        float vectorPreviewRingRadius;
 
         bool IsVectorAiming => vectorSlot >= 0;
         bool HasVectorRoutePreview => vectorPreviewHasBounce || (vectorSlot >= 0 && vectorEngaged);
@@ -38,9 +41,10 @@ namespace Fbt.View
             return vectorSlot >= 0 && vectorEngaged;
         }
 
-        bool TryGetVectorBouncePoint(out System.Numerics.Vector2 bouncePoint)
+        bool TryGetVectorBouncePoint(out System.Numerics.Vector2 bouncePoint, out float ringRadius)
         {
             bouncePoint = vectorPreviewBouncePoint;
+            ringRadius = vectorPreviewRingRadius > 0f ? vectorPreviewRingRadius : 52f;
             return vectorPreviewHasBounce;
         }
 
@@ -50,10 +54,12 @@ namespace Fbt.View
             vectorSlot = -1;
             vectorKeySlot = -1;
             vectorAbilityIndex = -1;
+            vectorUnitTargetId = -1;
             vectorMouseDrag = false;
             vectorEngaged = false;
             vectorAnchorHitWall = false;
             vectorPreviewHasBounce = false;
+            vectorPreviewRingRadius = 0f;
             if (had && hud != null)
             {
                 hud.ClearDashRoute();
@@ -68,6 +74,43 @@ namespace Fbt.View
         {
             if (forMaster || comboFlight || mode == CastMode.Normal || bind.UsesWheel) return false;
             if (controlled == null || controlled.Casting != null) return false;
+
+            if (active is IUnitVectorTargetAbility uv)
+            {
+                if (!ValidateSlotBeforeAim(world, commandHero, controlled, abilityIndex, active, slot)) return true;
+                if (!uv.CanUnitVectorCast(world, controlled)) return false;
+
+                int targetId = TargetUnderCursorForAbility(world, commandHero, controlled, active, mousePos);
+                var unitTarget = targetId >= 0 ? world.GetUnit(targetId) : null;
+                if (unitTarget == null || !active.IsValidTarget(world, controlled, CastTarget.On(unitTarget)))
+                {
+                    NotifyRejected(slot, "НЕТ ЦЕЛИ");
+                    return true;
+                }
+                if (world.IsAbilityCastBlockedByModifiers(controlled, active, CastTarget.On(unitTarget), out string blockReason))
+                {
+                    NotifyRejected(slot, blockReason);
+                    return true;
+                }
+
+                if (bind.BaseWasReleasedThisFrame(keyboard, mouse) || !IsBaseBindHeld(bind, keyboard, mouse))
+                {
+                    CancelVectorAim();
+                    if (uv.ComputeUnitVectorRoute(world, controlled, unitTarget, castPoint, hasDrag: false, out var sPt, out var ePt, out _))
+                    {
+                        var dir = ePt - sPt;
+                        float angle = dir.LengthSquared() > 1e-4f ? MathF.Atan2(dir.Y, dir.X) : 0f;
+                        QueueCommandOrder(Order.CastUnitVector(abilityIndex, targetId, ePt, angle));
+                        if (views != null) views.FlashOrderRing(targetId, isEnemy: commandHero.IsSkillOpponent(unitTarget));
+                    }
+                    return true;
+                }
+
+                ClearReadOnlyInspect();
+                StartUnitVectorHold(slot, keySlot, abilityIndex, targetId, mouseDrag: false, unitTarget.Position, mousePos);
+                return true;
+            }
+
             if (!(active is IVectorBounceAbility vb) || !vb.CanVectorCast(controlled)) return false;
             if (vb.VectorPreviewStartsAtHit && !vb.ComputeVectorRoute(world, controlled, castPoint, null, out _, out _, out _))
                 return false;
@@ -99,6 +142,44 @@ namespace Fbt.View
             int index = slots[slot];
             if (!world.IsSlotVisible(controlled, index)) return false;
             var active = world.ActiveForm(controlled, index);
+
+            if (active is IUnitVectorTargetAbility uv)
+            {
+                if (!ValidateSlotBeforeAim(world, commandHero, controlled, index, active, slot))
+                {
+                    armedSlot = -1;
+                    return true;
+                }
+                if (!uv.CanUnitVectorCast(world, controlled)) return false;
+
+                int targetId = TargetUnderCursorForAbility(world, commandHero, controlled, active, mousePos);
+                var unitTarget = targetId >= 0 ? world.GetUnit(targetId) : null;
+                if (unitTarget == null || !active.IsValidTarget(world, controlled, CastTarget.On(unitTarget)))
+                {
+                    NotifyRejected(slot, "НЕТ ЦЕЛИ");
+                    return true;
+                }
+                if (world.IsAbilityCastBlockedByModifiers(controlled, active, CastTarget.On(unitTarget), out string blockReason))
+                {
+                    NotifyRejected(slot, blockReason);
+                    return true;
+                }
+                if (mouse == null || mouse.leftButton.wasReleasedThisFrame || !mouse.leftButton.isPressed)
+                {
+                    if (uv.ComputeUnitVectorRoute(world, controlled, unitTarget, point, hasDrag: false, out var sPt, out var ePt, out _))
+                    {
+                        var dir = ePt - sPt;
+                        float angle = dir.LengthSquared() > 1e-4f ? MathF.Atan2(dir.Y, dir.X) : 0f;
+                        QueueCommandOrder(Order.CastUnitVector(index, targetId, ePt, angle));
+                        if (views != null) views.FlashOrderRing(targetId, isEnemy: commandHero.IsSkillOpponent(unitTarget));
+                    }
+                    return true;
+                }
+                ClearReadOnlyInspect();
+                StartUnitVectorHold(slot, slot, index, targetId, mouseDrag: true, unitTarget.Position, mousePos);
+                return true;
+            }
+
             if (!(active is IVectorBounceAbility vb) || !vb.CanVectorCast(controlled))
                 return false;
             if (vb.VectorPreviewStartsAtHit && !vb.ComputeVectorRoute(world, controlled, point, null, out _, out _, out _))
@@ -113,6 +194,31 @@ namespace Fbt.View
             ClearReadOnlyInspect();
             StartVectorHold(world, controlled, slot, slot, index, mouseDrag: true, point, mousePos, vb);
             return true;
+        }
+
+        void StartUnitVectorHold(int slot, int keySlot, int abilityIndex, int targetUnitId,
+            bool mouseDrag, System.Numerics.Vector2 anchorPoint, Vector2 mousePos)
+        {
+            armedSlot = -1;
+            armedItemSlot = -1;
+            releaseAimSlot = -1;
+            releaseAimKeySlot = -1;
+            releaseAimItemSlot = -1;
+            releaseAimItemKeySlot = -1;
+            attackArmed = false;
+            attackReleaseArmed = false;
+            aimingW = -1;
+
+            vectorSlot = slot;
+            vectorKeySlot = keySlot;
+            vectorAbilityIndex = abilityIndex;
+            vectorUnitTargetId = targetUnitId;
+            vectorMouseDrag = mouseDrag;
+            vectorEngaged = true;
+            vectorAnchorHitWall = true;
+            vectorPressTime = Time.unscaledTime;
+            vectorStartMouse = mousePos;
+            vectorAnchorPoint = anchorPoint;
         }
 
         void StartVectorHold(Simulation world, Unit controlled, int slot, int keySlot, int abilityIndex,
@@ -131,6 +237,7 @@ namespace Fbt.View
             vectorSlot = slot;
             vectorKeySlot = keySlot;
             vectorAbilityIndex = abilityIndex;
+            vectorUnitTargetId = -1;
             vectorMouseDrag = mouseDrag;
             vectorEngaged = false;
             vectorPressTime = Time.unscaledTime;
@@ -146,9 +253,88 @@ namespace Fbt.View
             System.Numerics.Vector2 castPoint, Vector2 mousePos, bool comboFlight, bool forMaster)
         {
             vectorPreviewHasBounce = false;
+            vectorPreviewRingRadius = 0f;
             if (!combatActive || forMaster || comboFlight || world == null || controlled == null || !controlled.IsAlive || IsHardStunned(controlled))
             {
                 if (vectorSlot >= 0) CancelVectorAim();
+                return;
+            }
+
+            if (vectorSlot >= 0 && vectorUnitTargetId >= 0)
+            {
+                if (controlled.Casting != null || vectorAbilityIndex < 0 || vectorAbilityIndex >= controlled.Abilities.Count)
+                {
+                    CancelVectorAim();
+                    return;
+                }
+                var activeAb = world.ActiveForm(controlled, vectorAbilityIndex);
+                var anchorUnit = world.GetUnit(vectorUnitTargetId);
+                if (!(activeAb is IUnitVectorTargetAbility uv) || !uv.CanUnitVectorCast(world, controlled)
+                    || anchorUnit == null || !activeAb.IsValidTarget(world, controlled, CastTarget.On(anchorUnit)))
+                {
+                    CancelVectorAim();
+                    return;
+                }
+
+                bool released;
+                bool stillHeld;
+                if (vectorMouseDrag)
+                {
+                    released = mouse != null && mouse.leftButton.wasReleasedThisFrame;
+                    stillHeld = mouse != null && mouse.leftButton.isPressed;
+                }
+                else
+                {
+                    var heldBind = settings.GetSlotBind(vectorKeySlot >= 0 ? vectorKeySlot : vectorSlot);
+                    released = heldBind.BaseWasReleasedThisFrame(keyboard, mouse);
+                    stillHeld = IsBaseBindHeld(heldBind, keyboard, mouse);
+                }
+
+                float dragSq = (mousePos - vectorStartMouse).sqrMagnitude;
+                bool hasDrag = worldInput && dragSq >= VectorUnitDragPixels * VectorUnitDragPixels;
+                bool hasRoute = uv.ComputeUnitVectorRoute(world, controlled, anchorUnit, castPoint, hasDrag,
+                    out var startPt, out var endPt, out float impactRadius);
+                vectorAnchorPoint = startPt;
+
+                if (released)
+                {
+                    int slot = vectorSlot;
+                    int index = vectorAbilityIndex;
+                    int targetId = vectorUnitTargetId;
+                    CancelVectorAim();
+
+                    if (hasRoute)
+                    {
+                        var dir = endPt - startPt;
+                        float finalAngle = dir.LengthSquared() > 1e-4f ? MathF.Atan2(dir.Y, dir.X) : 0f;
+                        var castOrder = Order.CastUnitVector(index, targetId, endPt, finalAngle);
+                        if (world.IsAbilityCastBlockedByModifiers(controlled, activeAb, CastTarget.On(anchorUnit), out string blockReason))
+                        {
+                            NotifyRejected(slot, blockReason);
+                            return;
+                        }
+                        QueueCommandOrder(castOrder);
+                        if (views != null) views.FlashOrderRing(targetId, isEnemy: commandHero.IsSkillOpponent(anchorUnit));
+                    }
+                    return;
+                }
+
+                if (!stillHeld)
+                {
+                    CancelVectorAim();
+                    return;
+                }
+
+                if (hasRoute && hud != null)
+                {
+                    hud.ClearVectorFanPreview();
+                    Span<System.Numerics.Vector2> route = stackalloc System.Numerics.Vector2[1];
+                    route[0] = endPt;
+                    hud.ShowDashRoute(startPt, route);
+                    vectorPreviewHasBounce = true;
+                    vectorPreviewBouncePoint = endPt;
+                    vectorPreviewRingRadius = impactRadius > 0f ? impactRadius : 52f;
+                }
                 return;
             }
 
@@ -258,6 +444,7 @@ namespace Fbt.View
                         }
                         vectorPreviewHasBounce = true;
                         vectorPreviewBouncePoint = bounceHit;
+                        vectorPreviewRingRadius = 52f;
                     }
                     else
                     {
@@ -272,23 +459,35 @@ namespace Fbt.View
                 return;
             }
 
-            // While charging/winding up a vector-targeted ability, keep displaying its locked route/fan.
-            if (hud != null && controlled.Casting is IVectorBounceAbility activeVb && controlled.CastTarget.IsVector
-                && activeVb.ComputeVectorRoute(world, controlled, controlled.CastTarget.Point, controlled.CastTarget.Angle, out var lockedHit, out _, out var lockedEnd))
+            // While charging/winding up a unit-vector-targeted ability, keep displaying its locked throw route + landing AoE.
+            if (hud != null && controlled.Casting is IUnitVectorTargetAbility activeUv && controlled.CastTarget.Unit != null
+                && activeUv.ComputeLockedUnitVectorRoute(world, controlled, controlled.CastTarget, out var lockedStart, out var lockedEnd, out float lockedImpactRadius))
+            {
+                hud.ClearVectorFanPreview();
+                Span<System.Numerics.Vector2> route = stackalloc System.Numerics.Vector2[1];
+                route[0] = lockedEnd;
+                hud.ShowDashRoute(lockedStart, route);
+                vectorPreviewHasBounce = true;
+                vectorPreviewBouncePoint = lockedEnd;
+                vectorPreviewRingRadius = lockedImpactRadius > 0f ? lockedImpactRadius : 52f;
+            }
+            // While charging/winding up a point-vector-targeted ability, keep displaying its locked route/fan.
+            else if (hud != null && controlled.Casting is IVectorBounceAbility activeVb && controlled.CastTarget.IsVector
+                && activeVb.ComputeVectorRoute(world, controlled, controlled.CastTarget.Point, controlled.CastTarget.Angle, out var lockedHit, out _, out var lockedEnd2))
             {
                 if (activeVb.TryGetVectorFanPreview(controlled, out int rayCount, out float spreadDeg, out float rayLen))
                 {
                     Span<System.Numerics.Vector2> route = stackalloc System.Numerics.Vector2[1];
                     route[0] = lockedHit;
                     hud.ShowDashRoute(DrawnSimPos(controlled), route);
-                    var fanDir = Simulation.SafeDirection(lockedHit, lockedEnd, controlled.Facing, out _);
+                    var fanDir = Simulation.SafeDirection(lockedHit, lockedEnd2, controlled.Facing, out _);
                     hud.ShowVectorFanPreview(lockedHit, fanDir, rayCount, spreadDeg, rayLen, new Color(1.00f, 0.72f, 0.24f, 0.94f));
                 }
                 else if (activeVb.VectorPreviewStartsAtHit)
                 {
                     hud.ClearVectorFanPreview();
                     Span<System.Numerics.Vector2> route = stackalloc System.Numerics.Vector2[1];
-                    route[0] = lockedEnd;
+                    route[0] = lockedEnd2;
                     hud.ShowDashRoute(lockedHit, route);
                 }
                 else
@@ -296,11 +495,12 @@ namespace Fbt.View
                     hud.ClearVectorFanPreview();
                     Span<System.Numerics.Vector2> route = stackalloc System.Numerics.Vector2[2];
                     route[0] = lockedHit;
-                    route[1] = lockedEnd;
+                    route[1] = lockedEnd2;
                     hud.ShowDashRoute(DrawnSimPos(controlled), route);
                 }
                 vectorPreviewHasBounce = true;
                 vectorPreviewBouncePoint = lockedHit;
+                vectorPreviewRingRadius = 52f;
             }
             else if (hud != null)
             {

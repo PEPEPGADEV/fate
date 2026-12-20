@@ -1099,7 +1099,7 @@ namespace Fbt.View
                     }
                     default:
                     {
-                        CollectHeroSpecificModifier(unit, mod, results, includeTooltipText);
+                        CollectHeroSpecificModifier(unit, mod, results, includeTooltipText, viewer);
                         break;
                     }
                 }
@@ -1216,23 +1216,44 @@ namespace Fbt.View
                 });
             }
 
-            if (world.GlobalTimeScale < 0.999f && IkkiComboTimeSlowModifier.Of(unit) == null)
+            if (world.GlobalTimeScale < 0.999f && unit.TimeScale < 0.999f
+                && IkkiComboTimeSlowModifier.Of(unit) == null && !IsRohanTimeStopOwner(unit))
             {
-                int slowPct = Mathf.RoundToInt((1f - world.GlobalTimeScale) * 100f);
-                results.Add(new HudBuffInfo
+                if (HasActiveRohanTimeStop(world))
                 {
-                    Key = "global-time-slow",
-                    Kind = HudBuffKind.Debuff,
-                    Icon = AbilityVisual.IkkiComboIcon,
-                    Glyph = AbilityVisual.IkkiComboIcon == null ? "ВРЕМЯ" : null,
-                    Badge = FormatMinusPct(slowPct),
-                    Remaining = 0f,
-                    Fraction = -1f,
-                    Title = "Замедление времени",
-                    Description = includeTooltipText
-                        ? $"Скорость течения времени для героя снижена на {slowPct}%."
-                        : null,
-                });
+                    results.Add(new HudBuffInfo
+                    {
+                        Key = "global-time-stop",
+                        Kind = HudBuffKind.Debuff,
+                        Icon = AbilityVisual.RohanGIcon,
+                        Glyph = AbilityVisual.RohanGIcon == null ? "СТОП" : null,
+                        Badge = "СТОП",
+                        Remaining = 0f,
+                        Fraction = -1f,
+                        Title = "Остановка времени",
+                        Description = includeTooltipText
+                            ? "Время остановлено."
+                            : null,
+                    });
+                }
+                else
+                {
+                    int slowPct = Mathf.RoundToInt((1f - world.GlobalTimeScale) * 100f);
+                    results.Add(new HudBuffInfo
+                    {
+                        Key = "global-time-slow",
+                        Kind = HudBuffKind.Debuff,
+                        Icon = AbilityVisual.IkkiComboIcon,
+                        Glyph = AbilityVisual.IkkiComboIcon == null ? "ВРЕМЯ" : null,
+                        Badge = FormatMinusPct(slowPct),
+                        Remaining = 0f,
+                        Fraction = -1f,
+                        Title = "Замедление времени",
+                        Description = includeTooltipText
+                            ? $"Скорость течения времени для героя снижена на {slowPct}%."
+                            : null,
+                    });
+                }
             }
 
             for (int i = 0; i < unit.Modifiers.Count; i++)

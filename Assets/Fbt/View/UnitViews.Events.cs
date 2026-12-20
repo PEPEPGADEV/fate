@@ -34,6 +34,17 @@ namespace Fbt.View
                 return false;
             }
 
+            if (e.MeshHidden && IsOverheadBarHidden(unitId))
+            {
+                // Disguised flat ground circle (radius 65 sim = 0.65 m, outer rim ~0.73 m):
+                // give a ground-hugging pick capsule matching the full visual circle so targeted clicks land reliably.
+                radius = 0.78f;
+                var circleBase = e.Transform.position;
+                bottom = circleBase + Vector3.up * 0.05f;
+                top = circleBase + Vector3.up * 0.45f;
+                return true;
+            }
+
             float bodyHeight;
             if (unit != null && unit.Kind == UnitKind.Ward)
             {
@@ -1153,7 +1164,8 @@ namespace Fbt.View
                 var simPos = SampleTrackedProjectileSimPos(p, world, t, own, out bool pushed, out var actualStep);
                 view.NearEnd = p.Duration - p.Elapsed <= 2f * tick || p.Distance - p.Traveled <= 2f * p.CurrentSpeed * tick;
                 bool fxAlive = view.Effect != null && view.Effect.IsAlive;
-                if (!view.IsBillyBullet && !fxAlive) continue;
+                var drawProjectile = p.SourceItem == ItemId.None ? visual?.DrawProjectile : null;
+                if (!view.IsBillyBullet && !fxAlive && drawProjectile == null) continue;
                 bool projHidden = ownTeam >= 0 && p.Team != ownTeam && visionWorld != null
                     && !(FogOfWarView.TrySampleSimPointVisible(simPos, out bool projVis, ownTeam)
                         ? projVis
@@ -1177,6 +1189,7 @@ namespace Fbt.View
                 var rot = dir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(dir) : Quaternion.identity;
                 if (view.IsBillyBullet)
                     UpdateBillyBulletView(view, world, p, simPos, groundY, clockMult, extSlow, projHidden, out pos, out rot);
+                if (!projHidden) drawProjectile?.Invoke(pos, rot, p.Elapsed);
                 view.LastPos = pos;
                 view.LastRot = rot;
                 if (p.BatBoostCount > 0)
@@ -1432,6 +1445,7 @@ namespace Fbt.View
         internal static void PlaySound(Entry entry, string name, float volumeScale = 1f)
         {
             if (name == null || entry == null || entry.Audio == null || !entry.Audio.isActiveAndEnabled) return;
+            if (PhantomSounds.ShouldSuppressRealSound()) return;
             var clip = LoadClip(name, defaultIkkiFolder: true);
             if (clip != null) entry.Audio.PlayOneShot(clip, GameSettings.Current.SfxVolume * volumeScale);
         }
@@ -1439,6 +1453,7 @@ namespace Fbt.View
         internal static void PlayOneShotOn(AudioSource source, string clipPath)
         {
             if (source == null || string.IsNullOrEmpty(clipPath)) return;
+            if (PhantomSounds.ShouldSuppressRealSound()) return;
             var clip = LoadClip(clipPath);
             if (clip != null) source.PlayOneShot(clip, GameSettings.Current.SfxVolume);
         }

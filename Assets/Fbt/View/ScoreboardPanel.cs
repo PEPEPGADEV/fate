@@ -50,9 +50,11 @@ namespace Fbt.View
             public readonly Button[] TransferBtns = new Button[4];
             public readonly VisualElement[] ItemIcons = new VisualElement[ItemCatalog.MainSlotCount];
             public readonly Label[] ItemCharges = new Label[ItemCatalog.MainSlotCount];
+            public readonly Label[] ItemCooldowns = new Label[ItemCatalog.MainSlotCount];
             public readonly VisualElement[] BoonPips = new VisualElement[RoundState.GrailBoonCount];
             public readonly ItemId[] ShownItemIds = new ItemId[ItemCatalog.MainSlotCount];
             public readonly ushort[] ShownItemCharges = new ushort[ItemCatalog.MainSlotCount];
+            public readonly int[] ShownItemSeconds = new int[ItemCatalog.MainSlotCount];
             public bool ItemsInitialized;
             public string ShownHeroLoadout, ShownMasterLoadout, ShownPlayerName;
             public int ShownKills = -1, ShownDeaths = -1, ShownAssists = -1, ShownDmgRound = -1, ShownDmgTotal = -1, ShownZoneTenths = -1, ShownGold = int.MinValue;
@@ -688,6 +690,8 @@ namespace Fbt.View
             }
 
             int ownTeam = own?.Team ?? 0, idx0 = 0, idx1 = 0;
+            bool inspectEnemies = own?.CanInspectEnemies == true;
+            bool seeEnemyGold = own?.CanSeeEnemyGold == true;
             for (int i = 0; i < world.Units.Count; i++)
             {
                 var u = world.Units[i];
@@ -699,21 +703,28 @@ namespace Fbt.View
                 if (own == null || unit.Team == ownTeam || (!unit.IsHiddenFromMap && drawnSim.IsVisibleTo(unit, own)))
                 {
                     for (int s = 0; s < ItemCatalog.MainSlotCount; s++) { snap.Items[s] = unit.Inventory[s].Id; snap.Charges[s] = unit.Inventory[s].Charges; }
-                    var relicId = ItemCatalog.RelicForHero(unit.Loadout);
-                    snap.HasRelic = relicId != ItemId.None && unit.HasItem(relicId);
+                    snap.HasRelic = HasRelic(unit);
                     snap.GrailMask = unit.GrailBoonsMask;
                 }
                 var rows = unit.Team == 0 ? team0Rows : team1Rows;
                 var host = unit.Team == 0 ? team0RowsHost : team1RowsHost;
                 int rowIdx = unit.Team == 0 ? idx0++ : idx1++;
                 while (rows.Count <= rowIdx) { var c = CreateScoreRow(); rows.Add(c); host.Add(c.Root); }
-                BindScoreRow(rows[rowIdx], drawnSim, unit, snap, own, ownTeam);
+                BindScoreRow(rows[rowIdx], drawnSim, unit, snap, own, ownTeam,
+                    inspectEnemies && unit.Team != ownTeam,
+                    seeEnemyGold && unit.Team != ownTeam);
             }
             for (int i = idx0; i < team0Rows.Count; i++) SetDisplay(team0Rows[i].Root, DisplayStyle.None);
             for (int i = idx1; i < team1Rows.Count; i++) SetDisplay(team1Rows[i].Root, DisplayStyle.None);
         }
 
-        void BindScoreRow(ScoreRowView row, Simulation sim, Unit unit, FogSnapshot snap, Unit own, int ownTeam)
+        static bool HasRelic(Unit unit)
+        {
+            var relicId = ItemCatalog.RelicForHero(unit.Loadout);
+            return relicId != ItemId.None && unit.HasItem(relicId);
+        }
+
+        void BindScoreRow(ScoreRowView row, Simulation sim, Unit unit, FogSnapshot snap, Unit own, int ownTeam, bool inspectItems, bool revealEnemyGold)
         {
             row.BoundUnitId = unit.Id;
             SetDisplay(row.Root, DisplayStyle.Flex);
@@ -811,13 +822,14 @@ namespace Fbt.View
                 row.ShownZoneTenths = zoneTenths;
                 row.ZoneTime.text = MatchPodiumOverlay.FormatZoneDuration(unit.ZoneContestSeconds);
             }
-            int goldVal = isAlly ? unit.Gold : -1;
-            if (row.ShownGold != goldVal || row.ShownGoldAlly != isAlly)
+            bool showGold = isAlly || revealEnemyGold;
+            int goldVal = showGold ? unit.Gold : -1;
+            if (row.ShownGold != goldVal || row.ShownGoldAlly != showGold)
             {
                 row.ShownGold = goldVal;
-                row.ShownGoldAlly = isAlly;
-                row.Gold.text = isAlly ? $"{unit.Gold:N0}" : "—";
-                row.Gold.style.color = isAlly ? HudTheme.Gold : HudTheme.Muted;
+                row.ShownGoldAlly = showGold;
+                row.Gold.text = showGold ? $"{unit.Gold:N0}" : "—";
+                row.Gold.style.color = showGold ? HudTheme.Gold : HudTheme.Muted;
             }
 
             var sender = activeSenderHero;
@@ -842,11 +854,15 @@ namespace Fbt.View
                 }
             }
 
+            // Read privileged inventory directly so losing the passive restores the ordinary sight cache.
             bool init = row.ItemsInitialized;
+            var inventoryEffect = HudPerception.InventoryEffect(own, unit);
             for (int s = 0; s < ItemCatalog.MainSlotCount; s++)
             {
-                var id = snap.Items[s];
-                ushort charges = snap.Charges[s];
+                var item = inspectItems || inventoryEffect != null ? unit.Inventory[s] : default;
+                var id = inventoryEffect != null ? ItemId.None : inspectItems ? item.Id : snap.Items[s];
+                ushort charges = inventoryEffect != null ? HudPerception.ItemCount(sim, inventoryEffect, s, item)
+                    : inspectItems ? item.Charges : snap.Charges[s];
                 if (!init || row.ShownItemIds[s] != id)
                 {
                     row.ShownItemIds[s] = id;
@@ -862,15 +878,25 @@ namespace Fbt.View
                     SetDisplay(chLbl, charges > 0 ? DisplayStyle.Flex : DisplayStyle.None);
                     if (charges > 0) chLbl.text = charges.ToString();
                 }
+                int seconds = inspectItems && inventoryEffect == null
+                    ? Mathf.CeilToInt(ItemVisual.DisplayedCooldown(unit, in item, out _)) : 0;
+                if (row.ShownItemSeconds[s] != seconds)
+                {
+                    row.ShownItemSeconds[s] = seconds;
+                    var timer = row.ItemCooldowns[s];
+                    SetDisplay(timer, seconds > 0 ? DisplayStyle.Flex : DisplayStyle.None);
+                    if (seconds > 0) timer.text = seconds.ToString();
+                }
             }
             row.ItemsInitialized = true;
 
-            sbyte relicState = snap.HasRelic ? (sbyte)1 : (sbyte)0;
+            bool hasRelic = inspectItems ? HasRelic(unit) : snap.HasRelic;
+            sbyte relicState = hasRelic ? (sbyte)1 : (sbyte)0;
             if (row.ShownHasRelic != relicState)
             {
                 row.ShownHasRelic = relicState;
-                row.RelicBadge.style.color = snap.HasRelic ? HudTheme.GoldBright : HudTheme.LineStrong;
-                BorderColor(row.RelicBadge, snap.HasRelic ? HudTheme.Gold : HudTheme.Line);
+                row.RelicBadge.style.color = hasRelic ? HudTheme.GoldBright : HudTheme.LineStrong;
+                BorderColor(row.RelicBadge, hasRelic ? HudTheme.Gold : HudTheme.Line);
             }
             if (row.ShownGrailMask != snap.GrailMask)
             {
@@ -986,6 +1012,13 @@ namespace Fbt.View
                 ch.style.position = Position.Absolute; ch.style.right = 1f; ch.style.bottom = 0f;
                 ch.style.backgroundColor = new Color(0.04f, 0.05f, 0.08f, 0.88f);
                 ch.style.paddingLeft = ch.style.paddingRight = 2f; ch.style.display = DisplayStyle.None;
+                var timer = AddLabel(slot, "", 9f, HudTheme.GoldBright, bold: true, center: true);
+                timer.style.position = Position.Absolute;
+                timer.style.left = timer.style.top = 0f;
+                timer.style.backgroundColor = ch.style.backgroundColor;
+                timer.style.paddingLeft = timer.style.paddingRight = 1f;
+                timer.style.display = DisplayStyle.None;
+                v.ItemCooldowns[s] = timer;
                 v.ItemIcons[s] = slot; v.ItemCharges[s] = ch;
                 itemsGroup.Add(slot);
             }

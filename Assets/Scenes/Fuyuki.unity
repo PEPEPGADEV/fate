@@ -1006,6 +1006,8 @@ MonoBehaviour:
   ricardoModel: {fileID: 919132149155446097, guid: 41ad856e72a06db468051f1c7c11e9de, type: 3}
   brunoModel: {fileID: 919132149155446097, guid: 34264d5cc6c60e543af4c840f860dc45, type: 3}
   brunoStandModel: {fileID: 919132149155446097, guid: d1ce5a994c8dccb40805dd9434a2842e, type: 3}
+  rohanModel: {fileID: 919132149155446097, guid: 7ad359ba86d71654da84811a4875e1bd, type: 3}
+  rohanStandModel: {fileID: 919132149155446097, guid: 89dd0f836d5f8954da0b8bdc825d67a6, type: 3}
   tohnoShikiModel: {fileID: 919132149155446097, guid: b5aa65932dfd6e84f91918598b73b80d, type: 3}
   tohnoShikiQiyeModel: {fileID: 919132149155446097, guid: cc0502e6eb2e6284abd5f19518a6f4fa, type: 3}
   tohnoShikiSajuModel: {fileID: 919132149155446097, guid: f2e15845ddeb93242b61cb126540cfc0, type: 3}

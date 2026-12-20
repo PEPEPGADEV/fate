@@ -584,7 +584,7 @@ namespace Fbt.Core
 
         internal void TryApplyHarmonyCooldownReduction(Simulation sim, Unit owner, Unit target, Ability sourceAbility)
         {
-            if (!sim.IsAuthority || owner == null || target == null || target == owner || target.Team == owner.Team
+            if (!sim.IsAuthority || owner == null || target == null || !owner.IsSkillOpponent(target)
                 || owner.ArePassivesDisabled || !LiShuwenTalents.HasGrandmasterFlow(owner)
                 || sourceAbility == null || sourceAbility.IsPassive)
                 return;
@@ -604,7 +604,7 @@ namespace Fbt.Core
 
         internal void OnSkillDamageDealt(Simulation sim, Unit owner, Unit target, float damage, Ability sourceAbility = null)
         {
-            if (!sim.IsAuthority || owner == null || target == null || target == owner || target.Team == owner.Team
+            if (!sim.IsAuthority || owner == null || target == null || !owner.IsSkillOpponent(target)
                 || !target.IsAlive || !(damage > 0f) || owner.ArePassivesDisabled)
                 return;
 

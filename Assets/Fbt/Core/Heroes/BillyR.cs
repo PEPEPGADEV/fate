@@ -266,7 +266,7 @@ namespace Fbt.Core
 
             bool IsTargetInCone(Unit unit)
             {
-                if (unit == null || !unit.IsAlive || unit.Team == caster.Team)
+                if (unit == null || !unit.IsAlive)
                     return false;
                 var s = sim.SeenPosition(caster, unit);
                 if (Vector2.DistanceSquared(caster.Position, s) > maxRangeSq
@@ -311,7 +311,7 @@ namespace Fbt.Core
                 var mk = marks[i];
                 var u = sim.GetUnit(mk.UnitId);
                 bool inCone = false;
-                if (u != null && u.IsAlive && u.Team != caster.Team)
+                if (u != null && u.IsAlive)
                 {
                     var seen = sim.SeenPosition(caster, u);
                     if (Vector2.DistanceSquared(caster.Position, seen) <= maxRangeSq
@@ -342,7 +342,7 @@ namespace Fbt.Core
             for (int i = marks.Count - 1; i >= 0; i--)
             {
                 var u = sim.GetUnit(marks[i].UnitId);
-                if (u == null || !u.IsAlive || u.Team == caster.Team)
+                if (u == null || !u.IsAlive)
                 {
                     marks.RemoveAt(i);
                     continue;
@@ -365,7 +365,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (!u.IsAlive || u.Team == caster.Team) continue;
+                if (!u.IsAlive) continue;
                 var seen = sim.SeenPosition(caster, u);
                 if (Vector2.DistanceSquared(caster.Position, seen) > maxRangeSq
                     || !IsInCone(caster.Position, seen, Simulation.HullRadius, releaseAngle))

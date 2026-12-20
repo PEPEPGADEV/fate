@@ -80,6 +80,7 @@ namespace Fbt.View
                     : res.Style == ResourceBarStyle.FightingSpirit ? HudTheme.FightingSpiritFill
                     : res.Style == ResourceBarStyle.Vengeance ? HudTheme.VengeanceFill
                     : res.Style == ResourceBarStyle.Barrier ? HudTheme.BarrierFill
+                    : res.Style == ResourceBarStyle.Ink ? HudTheme.InkFill
                     : res.Style == ResourceBarStyle.PortalCharges ? HudTheme.PortalChargesFill
                     : res.Style == ResourceBarStyle.Tohno ? HudTheme.TohnoFill
                     : res.Style == ResourceBarStyle.Nanaya ? HudTheme.NanayaFill
@@ -98,6 +99,8 @@ namespace Fbt.View
                                         ? new Color(0.24f, 0.55f, 0.91f, 0.38f)
                                         : res.Style == ResourceBarStyle.PortalCharges
                                             ? new Color(0.99f, 0.81f, 0.30f, 0.44f)
+                                            : res.Style == ResourceBarStyle.Ink
+                                                ? new Color(0.95f, 0.78f, 0.28f, 0.38f)
                                             : new Color(0.27f, 0.60f, 0.84f, 0.35f);
                 bar.SetColor(fill, reserve);
             }
@@ -148,6 +151,10 @@ namespace Fbt.View
                 {
                     string barPrefix = res.Threshold1 > 0f ? "БАРЬЕР (СЛОМАН)" : "БАРЬЕР";
                     label.text = $"{barPrefix}   {Mathf.CeilToInt(res.Value)} / {Mathf.RoundToInt(res.Max)}";
+                }
+                else if (res.Style == ResourceBarStyle.Ink)
+                {
+                    label.text = $"ЧЕРНИЛА   {Mathf.FloorToInt(res.Value)} / {Mathf.RoundToInt(res.Max)}";
                 }
                 else if (res.Style == ResourceBarStyle.PortalCharges)
                 {

@@ -84,8 +84,8 @@ namespace Fbt.Core
                 var victim = q.GetTetheredTarget(sim, caster);
                 if (victim == null || !victim.IsAlive || victim.Kind == UnitKind.Ward || victim.Id == AnchorUnitId) return;
                 var tether = HeiWireTetherModifier.Of(victim, caster);
-                if (!sim.CanAffect(caster, victim, isDirect: true) || victim.IsAnchored || sim.IsKnockbackBlocked(victim, caster)
-                    || Simulation.IgnoresActiveStun(victim)
+                if (!sim.CanHitEnemy(caster, victim, isDirect: true)
+                    || !Simulation.CanGrabEnemy(sim, caster, victim, q.EffectiveCombatLevel(caster))
                     || (tether != null && sim.IsStunBlocked(victim, caster, tether)))
                     return;
 
@@ -186,7 +186,7 @@ namespace Fbt.Core
             {
                 var victim = sim.GetUnit(TowTargetId);
                 bool victimOk = victim != null && victim.IsAlive && victim.IsTargetable
-                    && !victim.IsAnchored && sim.CanAffect(caster, victim, isDirect: true);
+                    && !victim.IsAnchored && sim.CanHitEnemy(caster, victim, isDirect: true);
                 bool tetherGone = (sim.IsAuthority && victim != null && HeiWireTetherModifier.Of(victim, caster) == null)
                     || q == null || q.TetheredTargetId != (victim?.Id ?? -1);
                 if (!victimOk || tetherGone)

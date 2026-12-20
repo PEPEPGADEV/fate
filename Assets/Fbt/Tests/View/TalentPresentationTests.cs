@@ -927,6 +927,109 @@ namespace Fbt.View.Tests
         }
 
         [Test]
+        public void TalentTreePanel_RohanMangaEmblemLayoutHasNonOverlappingNodesAndHitTesting()
+        {
+            var uxml = Resources.Load<VisualTreeAsset>("Hud/GameHud");
+            Assert.IsNotNull(uxml);
+            var root = uxml.CloneTree();
+
+            var panel = new TalentTreePanel(root, null);
+            var sim = new Simulation();
+            var rohan = sim.Spawn(0, Vector2.Zero, 2000f, 325f, Loadouts.Rohan);
+
+            panel.Open();
+            panel.Update(sim, rohan);
+
+            var nodesLayer = root.Q("talent-nodes-layer");
+            Assert.IsNotNull(nodesLayer);
+            Assert.IsTrue(nodesLayer.ClassListContains("compact-nodes"), "Rohan manga emblem should enable compact node styling.");
+            Assert.IsTrue(nodesLayer.ClassListContains("emblem-pins"), "Rohan manga emblem should render minimal marker pins with direct shape hit-testing.");
+            Assert.IsTrue(TalentVisual.UsesEmblemHitTest(Loadouts.Rohan));
+
+            const float stageW = 778f, stageH = 450f;
+            var stageRect = new Rect(0f, 0f, stageW, stageH);
+            var tree = TalentCatalog.RohanTree;
+            Assert.AreSame(tree, TalentCatalog.TreeForHero(Loadouts.Rohan));
+            var rects = new Rect[tree.Length];
+            for (int i = 0; i < tree.Length; i++)
+            {
+                var node = root.Q($"talent-node-{i}");
+                Assert.IsNotNull(node, $"Missing Rohan talent node #{i}");
+                Assert.AreEqual(PickingMode.Ignore, node.pickingMode, $"Emblem marker pin {i} should pass pointer events to stage hit-test.");
+                var pos = TalentVisual.MapNodePosition(Loadouts.Rohan, tree[i], stageW, stageH);
+                Assert.AreEqual(i, TalentVisual.HitTestCustomStage(Loadouts.Rohan, stageRect, pos), $"HitTest should resolve anchor of Rohan node #{i}.");
+                float size = TalentVisual.NodeSize(Loadouts.Rohan, tree[i].Tier, stageW, stageH);
+                rects[i] = new Rect(pos.x - size * 0.5f, pos.y - size * 0.5f, size, size);
+                Assert.GreaterOrEqual(rects[i].xMin, 0f, $"Rohan node {i} overflows left edge.");
+                Assert.LessOrEqual(rects[i].xMax, stageW, $"Rohan node {i} overflows right edge.");
+                Assert.GreaterOrEqual(rects[i].yMin, 0f, $"Rohan node {i} overflows top edge.");
+                Assert.LessOrEqual(rects[i].yMax, stageH, $"Rohan node {i} overflows bottom edge.");
+            }
+            for (int a = 0; a < rects.Length; a++)
+            {
+                for (int b = a + 1; b < rects.Length; b++)
+                    Assert.IsFalse(rects[a].Overlaps(rects[b]), $"Rohan talent nodes {a} and {b} overlap ({rects[a]} vs {rects[b]}).");
+            }
+
+            // Verify custom textured manga backdrop builds cleanly and swaps Row 4 ending when Pig (12) vs Rooster (13) is unlocked.
+            Assert.IsTrue(TalentVisual.TryBuildCustomBackdrop(Loadouts.Rohan, stageRect, (ushort)(1 << 4), 0, -1, -1, out var rohanTex, out var rohanBounds));
+            Assert.IsNotNull(rohanTex);
+            Assert.Greater(rohanBounds.width, 100f);
+            Assert.Greater(rohanBounds.height, 100f);
+            int sampleX = Mathf.RoundToInt(0.1193f * (rohanTex.width - 1));
+            int sampleY = Mathf.RoundToInt((1f - 0.8397f) * (rohanTex.height - 1));
+            Color32 neutralW4 = rohanTex.GetPixel(sampleX, sampleY);
+            Assert.IsTrue(TalentVisual.TryBuildCustomBackdrop(Loadouts.Rohan, stageRect, (ushort)((1 << 4) | (1 << 12)), 0, -1, -1, out rohanTex, out _));
+            Color32 pigW4 = rohanTex.GetPixel(sampleX, sampleY);
+            Assert.IsTrue(TalentVisual.TryBuildCustomBackdrop(Loadouts.Rohan, stageRect, (ushort)((1 << 4) | (1 << 13)), 0, -1, -1, out rohanTex, out _));
+            Color32 roosterW4 = rohanTex.GetPixel(sampleX, sampleY);
+            Assert.IsTrue(neutralW4.r != pigW4.r || neutralW4.g != pigW4.g || neutralW4.b != pigW4.b, "Row 4 finale should change when Pig Red talent is unlocked.");
+            Assert.IsTrue(pigW4.r != roosterW4.r || pigW4.g != roosterW4.g || pigW4.b != roosterW4.b, "Row 4 finale should differ between Pig Victory and Rooster Roast endings.");
+
+            // Direct pixel shape hit-testing away from gem pins: all 13 manga frames (incl. Pig 12 & Rooster 13) + separate Fountain Pen 11 + empty corners.
+            static UnityEngine.Vector2 MangaPos(float nx, float ny) =>
+                TalentVisual.MapNodePosition(Loadouts.Rohan, new TalentNodeDef(0, "", TalentTier.White, 1, null, nx, ny), stageW, stageH);
+
+            Assert.AreEqual(0, TalentVisual.HitTestCustomStage(Loadouts.Rohan, stageRect, MangaPos(0.1312f, 0.1559f)));
+            Assert.AreEqual(1, TalentVisual.HitTestCustomStage(Loadouts.Rohan, stageRect, MangaPos(0.5185f, 0.1559f)));
+            Assert.AreEqual(2, TalentVisual.HitTestCustomStage(Loadouts.Rohan, stageRect, MangaPos(0.2723f, 0.6426f)));
+            Assert.AreEqual(3, TalentVisual.HitTestCustomStage(Loadouts.Rohan, stageRect, MangaPos(0.4010f, 0.6426f)));
+            Assert.AreEqual(4, TalentVisual.HitTestCustomStage(Loadouts.Rohan, stageRect, MangaPos(0.1193f, 0.8397f)));
+            Assert.AreEqual(5, TalentVisual.HitTestCustomStage(Loadouts.Rohan, stageRect, MangaPos(0.2528f, 0.8397f)));
+            Assert.AreEqual(6, TalentVisual.HitTestCustomStage(Loadouts.Rohan, stageRect, MangaPos(0.3802f, 0.8397f)));
+            Assert.AreEqual(7, TalentVisual.HitTestCustomStage(Loadouts.Rohan, stageRect, MangaPos(0.5336f, 0.6426f)));
+            Assert.AreEqual(8, TalentVisual.HitTestCustomStage(Loadouts.Rohan, stageRect, MangaPos(0.3239f, 0.1559f)));
+            Assert.AreEqual(9, TalentVisual.HitTestCustomStage(Loadouts.Rohan, stageRect, MangaPos(0.1283f, 0.6426f)));
+            Assert.AreEqual(10, TalentVisual.HitTestCustomStage(Loadouts.Rohan, stageRect, MangaPos(0.5232f, 0.8397f)));
+            Assert.AreEqual(11, TalentVisual.HitTestCustomStage(Loadouts.Rohan, stageRect, MangaPos(0.9280f, 0.2735f)));
+            Assert.AreEqual(11, TalentVisual.HitTestCustomStage(Loadouts.Rohan, stageRect, MangaPos(0.7595f, 0.6765f)));
+            Assert.AreEqual(12, TalentVisual.HitTestCustomStage(Loadouts.Rohan, stageRect, MangaPos(0.1870f, 0.3971f)));
+            Assert.AreEqual(13, TalentVisual.HitTestCustomStage(Loadouts.Rohan, stageRect, MangaPos(0.4645f, 0.3971f)));
+            Assert.AreEqual(-1, TalentVisual.HitTestCustomStage(Loadouts.Rohan, stageRect, new UnityEngine.Vector2(8f, 8f)));
+            Assert.AreEqual(-1, TalentVisual.HitTestCustomStage(Loadouts.Rohan, stageRect, new UnityEngine.Vector2(stageW - 8f, stageH - 8f)));
+
+            // Verify Yellow non-exclusion (all 4 including Fountain Pen learnable) and Red Pig/Rooster mutual exclusion.
+            Assert.IsTrue(sim.AddTalentCurrency(rohan, TalentTier.Yellow, 4));
+            Assert.IsTrue(sim.AddTalentCurrency(rohan, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(rohan, 11)); // Fountain Pen
+            Assert.IsFalse(sim.UnlockTalent(rohan, 12), "Beneficial Art must stay locked when Rohan has no allied hero.");
+            sim.Spawn(0, new System.Numerics.Vector2(300f, 0f), 2000f, 320f, Loadouts.Ikki);
+            Assert.IsTrue(sim.UnlockTalent(rohan, 12)); // Classic Pig
+            panel.Update(sim, rohan);
+
+            foreach (int availYellowIdx in new[] { 8, 9, 10 })
+            {
+                var el = root.Q($"talent-node-{availYellowIdx}");
+                Assert.IsFalse(el.ClassListContains("state-excluded"), $"Rohan yellow {availYellowIdx} must NOT be excluded.");
+                Assert.IsTrue(el.ClassListContains("state-available"), $"Rohan yellow {availYellowIdx} should remain state-available.");
+            }
+            var excludedRed = root.Q("talent-node-13");
+            Assert.IsTrue(excludedRed.ClassListContains("state-excluded"), "Rohan Rooster Red frame should show state-excluded.");
+            Assert.IsFalse(excludedRed.ClassListContains("state-available"));
+            Assert.AreEqual("✕", excludedRed.Q<Label>(className: "talent-node-badge").text);
+        }
+
+        [Test]
         public void TalentTreePanel_StaysHeroAgnostic()
         {
             string viewDir = Path.GetFullPath(Path.Combine(Application.dataPath, "Fbt/View"));
@@ -940,6 +1043,7 @@ namespace Fbt.View.Tests
             Assert.IsFalse(code.Contains("Billy"), "TalentTreePanel.cs must stay hero-agnostic (no Billy references).");
             Assert.IsFalse(Regex.IsMatch(code, @"\bHei\b") || code.Contains("HeiTalents"), "TalentTreePanel.cs must stay hero-agnostic (no Hei references).");
             Assert.IsFalse(code.Contains("Bruno"), "TalentTreePanel.cs must stay hero-agnostic (no Bruno references).");
+            Assert.IsFalse(code.Contains("Rohan"), "TalentTreePanel.cs must stay hero-agnostic (no Rohan references).");
         }
     }
 }

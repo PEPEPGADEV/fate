@@ -63,6 +63,7 @@ namespace Fbt.Core
         public override DamageKind DamageKind => DamageKind.Magical;
         public override int BaseCombatLevel => 0;
         public override bool IsCounterAbility(Unit caster) => LeiHengTalents.HasCapoIIII(caster);
+        public override bool IsDefensiveAbility(Unit caster) => true;
         public int EffectiveDefenseLevel(Unit caster) =>
             LeiHengTalents.HasCapoIIII(caster)
                 ? Simulation.BoostDefenseLevel(caster, LeiHengTalents.CapoProjectileDefenseLevel)
@@ -657,7 +658,7 @@ namespace Fbt.Core
         {
             if ((remainingFlavors & TremorFlavor.Scorch) == 0 || !target.IsAlive) return;
             if (!LeiHengTalents.HasTiantuiStarsBlade(owner) && !(forceScorch && owner == burster)) return;
-            if (!allowFriendly && owner.Team == target.Team) return;
+            if (!allowFriendly && !owner.IsSkillOpponent(target)) return;
             if (target == owner) return;
             remainingFlavors &= ~TremorFlavor.Scorch;
 

@@ -145,7 +145,8 @@ namespace Fbt.View
                 return;
             }
             if (itemContextMenu == null || IsReadOnlyInspect || world == null || economyHero == null
-                || slotIndex < 0 || slotIndex >= ItemCatalog.TotalSlotCount)
+                || slotIndex < 0 || slotIndex >= ItemCatalog.TotalSlotCount
+                || IsItemConcealed(economyHero, slotIndex))
             {
                 CloseItemContextMenu();
                 return;
@@ -183,7 +184,8 @@ namespace Fbt.View
         void UpdateItemContextMenu(Simulation sim, Unit hero, bool readOnly)
         {
             if (contextMenuSlot < 0) return;
-            if (readOnly || sim == null || hero == null || contextMenuSlot >= ItemCatalog.TotalSlotCount)
+            if (readOnly || sim == null || hero == null || contextMenuSlot >= ItemCatalog.TotalSlotCount
+                || IsItemConcealed(hero, contextMenuSlot))
             {
                 CloseItemContextMenu();
                 return;
@@ -249,7 +251,7 @@ namespace Fbt.View
                     int partnerSlot = -1;
                     for (int s = 0; s < searchLimit; s++)
                     {
-                        if (s == contextMenuSlot) continue;
+                        if (s == contextMenuSlot || IsItemConcealed(hero, s)) continue;
                         if (hero.Inventory[s].Id == partnerId) { partnerSlot = s; break; }
                     }
                     if (partnerSlot < 0) continue;
@@ -271,12 +273,17 @@ namespace Fbt.View
                 }
             }
             bool hasTransferSection = shareable && ctxAllyBuffer.Count > 0;
+            var inventoryEffect = isStash ? null : HudPerception.InventoryEffect(ownHero, hero);
+            bool hidden = inventoryEffect != null;
+            ushort shownCount = HudPerception.ItemCount(sim, inventoryEffect, contextMenuSlot, item);
 
             int sig = 17;
             unchecked
             {
                 sig = sig * 31 + (int)item.Id;
+                sig = sig * 31 + (hidden ? 1 : 0);
                 sig = sig * 31 + item.Charges;
+                sig = sig * 31 + shownCount;
                 sig = sig * 31 + (item.Projected ? 1 : 0);
                 sig = sig * 31 + (inOwnBase ? 1 : 0);
                 sig = sig * 31 + (canSellHere ? 1 : 0);
@@ -312,7 +319,7 @@ namespace Fbt.View
             shownCtxSig = sig;
 
             if (itemCtxTitle != null)
-                itemCtxTitle.text = item.Charges > 1
+                itemCtxTitle.text = hidden ? $"Неизвестный предмет ×{shownCount}" : item.Charges > 1
                     ? $"{ItemVisual.TitleOf(item.Id)} ×{item.Charges}"
                     : ItemVisual.TitleOf(item.Id);
 
@@ -381,7 +388,7 @@ namespace Fbt.View
                 if (showAll)
                 {
                     itemCtxSellAllBtn.SetEnabled(true);
-                    itemCtxSellAllBtn.text = $"Продать весь стак (×{item.Charges})  +{sellAll:N0} зол.";
+                    itemCtxSellAllBtn.text = $"Продать весь стак (×{shownCount})  +{sellAll:N0} зол.";
                 }
             }
 
@@ -431,7 +438,7 @@ namespace Fbt.View
                 {
                     itemCtxDiscardBtn.SetEnabled(true);
                     itemCtxDiscardBtn.text = hasMultiplePacks
-                        ? $"Выбросить стак (×{item.Charges})"
+                        ? $"Выбросить стак (×{shownCount})"
                         : "Выбросить";
                 }
             }

@@ -337,10 +337,8 @@ namespace Fbt.Core
                     return;
                 }
 
-                if (sim.Nav != null && sim.Nav.IsLoaded)
-                    caster.Position = Simulation.SlideStep(sim.Nav, caster.Position, MoveDir, DriveSpeed * dt);
-                else
-                    caster.Position += MoveDir * (DriveSpeed * dt);
+                int driveLvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int driveClamp);
+                caster.Position = sim.SlideStep(caster, caster.Position, MoveDir, DriveSpeed * dt, driveLvl, driveClamp);
 
                 if (!victim.IsAnchored)
                 {

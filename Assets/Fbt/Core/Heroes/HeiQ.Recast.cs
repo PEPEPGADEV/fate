@@ -314,13 +314,13 @@ namespace Fbt.Core
                     {
                         var target = units[i];
                         if (target == null || !target.IsAlive || !target.IsTargetable
-                            || target.Team == attacker.Team || target.Kind == UnitKind.Ward)
+                            || target.Kind == UnitKind.Ward)
                             continue;
                         if (projectile.hitTimes.ContainsKey(target.Id))
                             continue;
                         if (Vector2.DistanceSquared(projectile.Position, target.Position) > r2)
                             continue;
-                        if (!sim.CanAffect(attacker, target, isDirect: false))
+                        if (!sim.CanHitEnemy(attacker, target, isDirect: false))
                             continue;
 
                         float preHp = target.Health;

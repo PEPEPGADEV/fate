@@ -7,6 +7,59 @@ namespace Fbt.View
         static PatchVersion[] BuildArchivedVersions() => new[]
         {
             new PatchVersion(
+                "0.6.15",
+                "2026-12-20",
+                "Новый предмет «Апостол Хитогами», снятие LVL с выстрелов Билли в режиме от 1-го лица и ослабления Лэй Хэна",
+                new[]
+                {
+                    new PatchGroup(
+                        "Предметы",
+                        "ПРЕДМЕТ",
+                        "cat-item",
+                        "Hud/item_hitogami_rat",
+                        isPortrait: false,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.New,
+                                "Апостол Хитогами (6 000 золота · фиолетовый лот Чёрного рынка Кирицугу): выпускает крысу на врага (дальность 900). Добежав до цели, она запрыгивает ей на голову, раздувается 3.37 с и взрывается по площади (радиус 450, LVL 2, 450 магического урона), заражая всех врагов в радиусе ядом на 10 с (65 магического урона/с).",
+                                "Hud/item_hitogami_rat",
+                                affectedItems: new[] { ItemId.HitogamiRat }),
+                        }),
+                    new PatchGroup(
+                        "Билли Кид",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/billy_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Красный талант 1 («Глазами стрелка» · Q / ЛКМ): убран боевой уровень (LVL) на выстрелах — они не сталкиваются со способностями и игнорируют защиту по LVL.",
+                                "Hud/billy_trickshot"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Billy }),
+                    new PatchGroup(
+                        "Лэй Хэн",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/lei_heng_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "F («Chachihu» — Inner Strength / Extreme Strength): бонус скорости передвижения за заряд снижен с +20 до +10 (до +150 на 15 зарядах / до +200 на 20 зарядах с красным талантом 1).",
+                                "Hud/lei_heng_inner_strength"),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Белый талант 1 («Reload Mastery»): сокращение перезарядки Q, W, E и R при пополнении патронов перезарядкой (D) снижено с −3 до −1 с.",
+                                "Hud/lei_heng_d"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.LeiHeng }),
+                }),
+            new PatchVersion(
                 "0.6.14",
                 "2026-12-18",
                 "Правка «Пылающей Шуры» Икки, снятие запрета на телепортацию у Хэя и Бруно, ослабление F Широ и «Пива», «Большой Боб» и полный ассортимент Чёрного рынка Кирицугу в Дуэли",

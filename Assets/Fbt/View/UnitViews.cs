@@ -85,6 +85,7 @@ namespace Fbt.View
             public Vector3 LastRingGroundPos = new Vector3(float.NaN, 0f, 0f);
             public Quaternion LastRingRotation = Quaternion.identity;
             public Renderer[] Renderers;
+            public CharacterDouble Double;
             public GameObject ModelPrefab;
             public SceneModelObject ParticleModel;
             public AudioSource Audio, VoiceAudio, ComboMusic, StrashilkaWaitAudio;
@@ -148,6 +149,8 @@ namespace Fbt.View
         [SerializeField] GameObject ricardoModel;
         [SerializeField] GameObject brunoModel;
         [SerializeField] GameObject brunoStandModel;
+        [SerializeField] GameObject rohanModel;
+        [SerializeField] GameObject rohanStandModel;
         [SerializeField] GameObject tohnoShikiModel;
         [SerializeField] GameObject tohnoShikiQiyeModel;
         [SerializeField] GameObject tohnoShikiSajuModel;
@@ -346,6 +349,13 @@ namespace Fbt.View
             return true;
         }
 
+        internal bool TryGetDoubleOffset(int unitId, out Vector3 offset)
+        {
+            var copy = (uint)unitId < (uint)entries.Count ? entries[unitId].Double : null;
+            offset = copy?.Offset ?? default;
+            return copy != null && copy.Visible;
+        }
+
         /// <summary>Current interpolation delay for other units, in milliseconds.</summary>
         public double RemoteDelayMs => boundClient == null ? 0.0
             : boundClient.IsLocalHost ? Simulation.TickDt * 1000.0
@@ -358,10 +368,16 @@ namespace Fbt.View
             block = new MaterialPropertyBlock();
         }
 
+        internal int LocalOwnUnitId => boundClient?.OwnUnitId ?? -1;
+        internal int LocalOwnTeam => boundClient != null && boundClient.OwnUnitId >= 0
+            ? (boundClient.World.GetUnit(boundClient.OwnUnitId)?.Team ?? -1)
+            : -1;
+        internal PlayerInput Input => playerInput;
+
         static bool IsLocalOwned(Simulation world, Unit unit, int ownUnitId) =>
             ownUnitId >= 0 && unit != null && (unit.Id == ownUnitId || world.GetHero(unit)?.Id == ownUnitId);
 
-        bool IsPointVisible(System.Numerics.Vector2 simPos)
+        internal bool IsPointVisible(System.Numerics.Vector2 simPos)
         {
             var world = boundClient?.World;
             if (world == null || boundClient.OwnUnitId < 0) return true;
@@ -405,6 +421,24 @@ namespace Fbt.View
 #if UNITY_EDITOR
                 brunoStandModel = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/bruno/bruno_stand.fbx");
                 if (brunoStandModel != null) return brunoStandModel;
+#endif
+                return unitModel;
+            }
+            if (loadout == Loadouts.Rohan)
+            {
+                if (rohanModel != null) return rohanModel;
+#if UNITY_EDITOR
+                rohanModel = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/rohan/rohan.fbx");
+                if (rohanModel != null) return rohanModel;
+#endif
+                return unitModel;
+            }
+            if (loadout == Loadouts.RohanStand)
+            {
+                if (rohanStandModel != null) return rohanStandModel;
+#if UNITY_EDITOR
+                rohanStandModel = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/rohan/rohan_stand.fbx");
+                if (rohanStandModel != null) return rohanStandModel;
 #endif
                 return unitModel;
             }
@@ -462,7 +496,7 @@ namespace Fbt.View
             if (variant != null) return variant;
             return unit.Loadout switch
             {
-                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.BrunoStand or Loadouts.TohnoShiki => ResolveHeroPrefab(unit.Loadout),
+                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.BrunoStand or Loadouts.Rohan or Loadouts.RohanStand or Loadouts.TohnoShiki => ResolveHeroPrefab(unit.Loadout),
                 Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
                 Loadouts.Rin => rinModel != null ? rinModel : unitModel,
                 Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
@@ -623,6 +657,7 @@ namespace Fbt.View
             int activeCount = client != null ? client.World.Units.Count : 0;
             for (int i = activeCount; i < entries.Count; i++)
             {
+                CharacterDouble.Release(ref entries[i].Double);
                 entries[i].CurrentUnit = null;
                 if (entries[i].Transform != null && entries[i].Transform.gameObject.activeSelf)
                     entries[i].Transform.gameObject.SetActive(false);
@@ -687,6 +722,8 @@ namespace Fbt.View
             ViewClock.GlobalTimeScale = world.GlobalTimeScale;
             ViewClock.StepMapShaderClock(frameDt, ViewClock.GlobalTimeScale, VfxPlayer.Paused);
             var ownUnit = world.GetUnit(client.OwnUnitId);
+            var circles = Perception.Find(ownUnit, PerceptionEffect.Circles);
+            var doubles = Perception.Find(ownUnit, PerceptionEffect.Doubles);
             if (ownUnit != null && ownUnit.IsAlive
                 && LiShuwenDisorientModifier.Of(ownUnit) is LiShuwenDisorientModifier disorient
                 && Mathf.Abs(disorient.YawDegrees) > 0.01f)
@@ -777,7 +814,8 @@ namespace Fbt.View
                 bool drawn = localHost
                     ? smoothing.TryGetPosition(unit.Id, t, out var p)
                     : remote.TryGetPosition(unit.Id, out p);
-                var pos = WorldScale.ToWorld(drawn ? p : unit.Position);
+                var drawnSimPos = drawn ? p : unit.Position;
+                var pos = WorldScale.ToWorld(drawnSimPos);
                 var curPos = e.Transform.position;
 
                 bool drawnHeight = localHost
@@ -902,8 +940,10 @@ namespace Fbt.View
                 if (unit.Kind == UnitKind.Hero && unitSpeed > RunThreshold && unit.Casting == null && unit.Dash == null && unit.AttackSwingRemaining <= 0f && unit.LockRemaining <= 0f
                     && (e.Clip == "attack_1" || e.Clip == "attack_2" || e.Clip == "attack_3" || e.Clip == "attack_heavy" || e.Clip == "attack" || e.Clip == "lancer2_attack_poke" || e.Clip == "lancer2_attack_thrash"))
                     e.ActionRemaining = 0f;
+                bool disguise = circles != null
+                    && (unit.Kind == UnitKind.Hero || unit.Kind == UnitKind.Master || unit.Kind == UnitKind.Decoy || unit.SharesOwnerHealth);
                 if (hideCamoChrome) HideCinematicChromeFor(unit.Id, hideBar: true, hideOutline: true);
-                ShowItemVisuals(e, drawnWorld, unit, hidden, ownUnit == null || sameTeam, camoShader);
+                ShowItemVisuals(e, drawnWorld, unit, hidden || disguise || e.MeshHidden, ownUnit == null || sameTeam, camoShader);
                 bool strashilkaActing = (loadout == Loadouts.StrashilkaMine || loadout == Loadouts.StrashilkaHunter)
                     && ShowStrashilka(e, drawnWorld, unit, hidden);
                 if (loadout == Loadouts.Squash)
@@ -941,6 +981,11 @@ namespace Fbt.View
                         heroActing = ShowMetalBat(e, i, drawnWorld, unit, rollbackEvents, localOwned, hidden, ownUnit);
                         break;
                     case Loadouts.Hei:
+                        if ((disguise || e.MeshHidden) && e.LoadoutView is HeiLoadoutView heiHiddenView)
+                        {
+                            heiHiddenView.DashAfterimageRemaining = 0f;
+                            heiHiddenView.LatchAfterimageRemaining = 0f;
+                        }
                         heroActing = ShowHei(e, i, drawnWorld, unit, hidden, ownHeroUnit, ownUnit, unitSpeed);
                         break;
                     case Loadouts.Billy:
@@ -954,6 +999,12 @@ namespace Fbt.View
                         break;
                     case Loadouts.BrunoStand:
                         heroActing = ShowBrunoStand(e, drawnWorld, unit, hidden);
+                        break;
+                    case Loadouts.Rohan:
+                        heroActing = (e.LoadoutView as RohanLoadoutView)?.UpdateUnit(this, e, drawnWorld, unit, hidden) ?? false;
+                        break;
+                    case Loadouts.RohanStand:
+                        heroActing = (e.LoadoutView as RohanStandLoadoutView)?.UpdateStand(this, e, drawnWorld, unit, hidden) ?? false;
                         break;
                     default:
                         heroActing = e.LoadoutView?.StepHeroView(this, e, i, drawnWorld, unit, hidden, ownHeroUnit, ownUnit, unitSpeed) ?? false;
@@ -1005,6 +1056,18 @@ namespace Fbt.View
                     || (!isDead && e.HiddenInSky)
                     || (!isDead && e.LoadoutView?.HidesUnitMesh == true)
                     || (!isDead && loadout == Loadouts.Zenitsu && ZenitsuE.Of(unit)?.Falling == true);
+                bool showDouble = doubles != null && !isDead && !meshHidden && unit.Kind != UnitKind.Ward;
+                if (disguise)
+                {
+                    if (!meshHidden && !isDead && !hideCamoChrome && !lenStealthEnemy)
+                    {
+                        ShowPerceptionCircle(pos, circles.Seed, unit.Id);
+                        if (showDouble)
+                            ShowPerceptionCircle(pos + CharacterDouble.Displacement(pos, doubles.Seed, unit.Id, drawnWorld.Nav, drawnSimPos), circles.Seed, unit.Id);
+                    }
+                    HideCinematicChromeFor(unit.Id);
+                    meshHidden = true;
+                }
                 if (meshHidden != e.MeshHidden)
                 {
                     e.MeshHidden = meshHidden;
@@ -1019,7 +1082,7 @@ namespace Fbt.View
                     && (squashForRing.Stage == SquashStage.Armed || squashForRing.Stage == SquashStage.Looking
                         || squashForRing.Stage == SquashStage.PreLaunch
                         || (squashForRing.IsBigBob && squashForRing.Stage == SquashStage.Slammed));
-                bool canShowRing = !hidden && !firstPersonOwnHidden && !e.HiddenInSky && !meshHidden && unit.IsAlive
+                bool canShowRing = !hidden && !disguise && !firstPersonOwnHidden && !e.HiddenInSky && !meshHidden && unit.IsAlive
                     && (unit.Kind != UnitKind.Summon || isGroundedSquash) && !downedMaster && !hideCamoChrome;
                 bool steadyRing = canShowRing && (GameSettings.Current.SelectionRings || isGroundedSquash);
                 bool flashingRing = canShowRing && flashAlpha > 0.01f;
@@ -1059,18 +1122,27 @@ namespace Fbt.View
                     }
                     ApplyRingColor(e, ringColor);
                 }
+                bool visualHidden = hidden || e.MeshHidden;
                 if (loadout == Loadouts.Ikki)
                 {
-                    ShowPassive(e, unit, rollbackEvents, hidden, hideRing: lenStealthEnemy);
-                    ShowIkkiCombatBoost(e, i, unit, hidden);
-                    ShowIkkiSwordRibbon(e, drawnWorld, unit, hidden);
+                    ShowPassive(e, unit, rollbackEvents, visualHidden, hideRing: lenStealthEnemy);
+                    ShowIkkiCombatBoost(e, i, unit, visualHidden);
+                    ShowIkkiSwordRibbon(e, drawnWorld, unit, visualHidden);
                 }
                 else if (loadout == Loadouts.Vespa)
                 {
-                    ShowVespaAfterimages(e, i, unit, hidden);
+                    ShowVespaAfterimages(e, i, unit, visualHidden);
                 }
                 UpdateTeterivBeerFx(e, unit, hidden || e.HiddenByCamo, wasWorldPaused);
                 CollectUnitStatusFx(e, unit, ownUnit, hidden, downedMaster, worldPaused);
+                if (doubles == null || disguise || isDead)
+                    CharacterDouble.Release(ref e.Double);
+                else if (showDouble)
+                {
+                    e.Double ??= new CharacterDouble(e);
+                    e.Double.Show(CharacterDouble.Displacement(pos, doubles.Seed, unit.Id, drawnWorld.Nav, drawnSimPos));
+                }
+                else e.Double?.Hide();
             }
             CommitSideCamera();
             bool blackBackdrop = ActiveSideCamera.Active && ActiveSideCamera.BlackBackdrop;

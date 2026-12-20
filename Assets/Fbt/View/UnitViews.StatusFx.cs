@@ -9,11 +9,18 @@ namespace Fbt.View
         internal partial interface IUnitLoadoutView
         {
             bool TryGetComboProtectedStyle(Unit unit, out Color fill, out Color rim, out float rimPower) { fill = rim = default; rimPower = 0f; return false; }
+            bool TryGetActiveStatusStyle(Unit unit, out Color fill, out Color rim, out float rimPower) { fill = rim = default; rimPower = 0f; return false; }
             bool TryGetHeroAuraStyle(Unit unit, out Color fill, out Color rim, out float rimPower) { fill = rim = default; rimPower = 0f; return false; }
             bool TryGetDissolveVisual(Unit unit, out float alphaScale, out Color tint) { alphaScale = 1f; tint = Color.white; return false; }
         }
 
         const float HitFlashDuration = 0.12f;
+
+        internal void TriggerHitFlash(int unitId, float duration = HitFlashDuration)
+        {
+            if ((uint)unitId < (uint)entries.Count && entries[unitId] is Entry ve && !ve.HiddenByFog && !ve.MeshHidden)
+                ve.HitFlashRemaining = Mathf.Max(ve.HitFlashRemaining, duration);
+        }
         const float StealthAlpha = 0.38f;
         static readonly Color StealthTint = Color.white;
         static readonly int IdRingBaseColor = Shader.PropertyToID("_BaseColor");
@@ -159,6 +166,23 @@ namespace Fbt.View
         void CommitStatusFxFrame()
         {
             FilterCinematicStatusOutlines();
+            foreach (var e in entries)
+            {
+                if (e.Double == null || !e.Double.Visible) continue;
+                if (e.UsingTranslucentMaterials)
+                    translucentDrawList.Add(new HoverOutlineRenderFeature.TranslucentDepthEntry
+                    {
+                        Renderers = e.Double.Renderers,
+                        Chameleon = e.RenderedChameleon,
+                    });
+                for (int i = statusDrawList.Count - 1; i >= 0; i--)
+                {
+                    var overlay = statusDrawList[i];
+                    if (overlay.Renderers != e.Renderers) continue;
+                    overlay.Renderers = e.Double.Renderers;
+                    statusDrawList.Add(overlay);
+                }
+            }
             HoverOutlineRenderFeature.SetStatusEntries(statusDrawList);
             HoverOutlineRenderFeature.SetTranslucentEntries(translucentDrawList);
             CommitGroundDecalsFrame();
@@ -258,6 +282,11 @@ namespace Fbt.View
                 baseFill = new Color(0.92f, 0.36f, 0.68f, 0f);
                 baseRim = new Color(0.92f, 0.36f, 0.68f, 0.65f);
                 baseRimPower = 2.2f;
+            }
+            else if (e.LoadoutView != null
+                && e.LoadoutView.TryGetActiveStatusStyle(unit, out baseFill, out baseRim, out baseRimPower))
+            {
+                hasBase = true;
             }
             else if (unit.Loadout == Loadouts.Squash)
             {
@@ -520,6 +549,7 @@ namespace Fbt.View
 
         void CleanupEntry(Entry e, int id, bool dropTimed, bool preserveLoadoutView = false)
         {
+            CharacterDouble.Release(ref e.Double);
             e.CurrentUnit = null;
             if (e.Audio != null) e.Audio.Stop();
             if (e.ComboMusic != null) e.ComboMusic.Stop();

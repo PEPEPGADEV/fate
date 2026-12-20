@@ -190,8 +190,14 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u == null || u.Kind != UnitKind.Hero || u.Team == caster.Team || sim.IsBenchedInDuel(u)) continue;
+                if (u == null || u.Kind != UnitKind.Hero || sim.IsBenchedInDuel(u)) continue;
                 var existing = HeiBlackoutModifier.Of(u, caster);
+                // The round-long aura must stop affecting allies as soon as friendly fire ends.
+                if (!caster.IsSkillOpponent(u))
+                {
+                    if (existing != null) u.modifiers.Remove(existing);
+                    continue;
+                }
                 if (existing != null)
                 {
                     existing.VisionCap = EnemyVisionCap;
@@ -261,7 +267,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var enemy = units[i];
-                if (enemy == null || !enemy.IsAlive || enemy.Team == caster.Team
+                if (enemy == null || !enemy.IsAlive
                     || !enemy.IsTargetable || enemy.IsHiddenByItem || enemy.IsHiddenFromMap || enemy.IsComboProtected)
                     continue;
 
@@ -270,7 +276,7 @@ namespace Fbt.Core
                     || (enemy.Kind == UnitKind.Summon && enemy.Loadout != Loadouts.StrashilkaMine && enemy.Loadout != Loadouts.StrashilkaHunter && enemy.Loadout != Loadouts.Squash);
                 if (!validKind) continue;
                 if (IsTargetOnCooldown(enemy.Id)) continue;
-                if (!sim.CanAffect(caster, enemy, isDirect: false) || sim.IsCamouflagedFrom(enemy, caster)) continue;
+                if (!sim.CanHitEnemy(caster, enemy, isDirect: false) || sim.IsCamouflagedFrom(enemy, caster)) continue;
 
                 int bestPropId = -1;
                 Vector2 bestPropPos = default;

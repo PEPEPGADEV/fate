@@ -12,6 +12,12 @@ namespace Fbt.View
         /// <summary>Spectator perspective color mode: -1 = Team colors (Blue vs Red), 0 = Blue as allies, 1 = Red as allies.</summary>
         public static int SpectatorTeam = -1;
 
+        /// <summary>Optional hero-agnostic texture providers for sealed/torn ability slot overlays and fly-off frames in <see cref="HeroPanel"/>.</summary>
+        public static System.Func<Texture2D> SlotSealedOverlayTextureProvider;
+        public static System.Func<Texture2D> SlotSealedFlyerFrameTextureProvider;
+        public static Texture2D GetSlotSealedOverlayTexture() => SlotSealedOverlayTextureProvider?.Invoke();
+        public static Texture2D GetSlotSealedFlyerFrameTexture() => SlotSealedFlyerFrameTextureProvider?.Invoke();
+
         /// <summary>
         /// Resolves ally/enemy relationship for world coloring (HP bars, rings, chevrons, minimap).
         /// Players see own/allies vs enemies; spectators see Blue vs Red by default or chosen team as allies vs enemies.
@@ -286,6 +292,7 @@ namespace Fbt.View
         public static readonly Color FightingSpiritFill = Hex(0xC8D8EC);
         public static readonly Color VengeanceFill = Hex(0xA64DFF);
         public static readonly Color BarrierFill = Hex(0x3DA6FF);
+        public static readonly Color InkFill = Hex(0x1FD68A);
         public static readonly Color PortalChargesFill = Hex(0xFCCE4C);
         public static readonly Color TohnoFill = Hex(0x3D8CE8);
         public static readonly Color NanayaFill = Hex(0xD93244);

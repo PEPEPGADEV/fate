@@ -33,6 +33,7 @@ namespace Fbt.Core
         internal bool hasProjectileSpeedModifier;
         internal bool hasProjectilePortalRedirect;
         internal bool hasSpatialBarrier;
+        internal bool hasDynamicTerrain;
         internal bool hasVisionIsolation;
         internal bool hasPropClutterAbility;
         internal bool hasAttackClockCaptor;
@@ -112,6 +113,9 @@ namespace Fbt.Core
         public bool HasPendingItem => PendingItemSlot >= 0;
         public int PendingCastAbilityIndex { get; internal set; } = -1;
         public int PendingCastTargetId { get; internal set; } = -1;
+        public bool PendingCastIsVector { get; internal set; }
+        public Vector2 PendingCastVectorOffset { get; internal set; }
+        public float PendingCastAngle { get; internal set; }
         public bool HasPendingCast => PendingCastAbilityIndex >= 0;
 
         internal void ClearPendingItem()
@@ -204,6 +208,9 @@ namespace Fbt.Core
         {
             PendingCastAbilityIndex = -1;
             PendingCastTargetId = -1;
+            PendingCastIsVector = false;
+            PendingCastVectorOffset = default;
+            PendingCastAngle = 0f;
         }
         public ReadOnlySpan<ItemSlot> Inventory => inventory;
         internal void ClearItemCooldowns() => Array.Clear(itemCooldowns, 0, itemCooldowns.Length);
@@ -401,6 +408,30 @@ namespace Fbt.Core
                 return false;
             }
         }
+        public bool CanInspectEnemies
+        {
+            get
+            {
+                if (!ArePassivesDisabled)
+                {
+                    for (int i = 0; i < abilities.Count; i++)
+                        if (abilities[i] is IEnemyInspectionPassive) return true;
+                }
+                return ownerSim != null && ownerSim.HasTeamSharedEnemyInspection(Team, this);
+            }
+        }
+        public bool CanSeeEnemyGold
+        {
+            get
+            {
+                if (!ArePassivesDisabled)
+                {
+                    for (int i = 0; i < abilities.Count; i++)
+                        if (abilities[i] is IEnemyInspectionPassive p && p.RevealsEnemyGold(this)) return true;
+                }
+                return ownerSim != null && ownerSim.HasTeamSharedEnemyGold(Team, this);
+            }
+        }
         public bool GrantsEnemyFogVision
         {
             get
@@ -480,6 +511,7 @@ namespace Fbt.Core
                     if (modifiers[i].IgnoresMoveSpeedSlows) { ignoreSlows = true; break; }
                 float absolute = -1f, flat = 0f, percent = 0f;
                 float cap = Math.Max(DefaultMoveSpeedCap, MoveSpeed);
+                float hardCap = -1f;
                 for (int i = 0; i < abilities.Count; i++)
                 {
                     if (abilities[i] is IPassiveStatsAbility ps)
@@ -496,10 +528,13 @@ namespace Fbt.Core
                     if (!ignoreSlows || m.MoveSpeedBonus > 0f) flat += m.MoveSpeedBonus;
                     if (!ignoreSlows || m.MoveSpeedPercent > 0f) percent += m.MoveSpeedPercent;
                     if (m.MoveSpeedCap > cap) cap = m.MoveSpeedCap;
+                    float hc = m.MoveSpeedHardCap;
+                    if (hc >= 0f && (hardCap < 0f || hc < hardCap)) hardCap = hc;
                 }
                 float normal = Math.Clamp((MoveSpeed + flat) * Math.Max(0f, 1f + percent / 100f), 0f, cap);
-                if (absolute >= 0f) return ignoreSlows ? Math.Max(absolute, normal) : absolute;
-                return normal;
+                float result = absolute >= 0f ? (ignoreSlows ? Math.Max(absolute, normal) : absolute) : normal;
+                if (hardCap >= 0f) result = Math.Min(result, hardCap);
+                return result;
             }
         }
         // Percent turn slows never change cast or dash speeds.
@@ -593,6 +628,12 @@ namespace Fbt.Core
                     if (m != 1f) scale *= Math.Max(0.01f, m);
                 }
             }
+            else if (channel == TimeChannel.Cast)
+            {
+                float pct = 0f;
+                for (int i = 0; i < modifiers.Count; i++) pct += modifiers[i].CastSpeedPercent;
+                if (pct != 0f) scale *= Math.Clamp(1f + pct / 100f, 0.1f, 3f);
+            }
             return Math.Max(0.0001f, scale);
         }
 
@@ -675,6 +716,8 @@ namespace Fbt.Core
         /// <summary>Simulated seconds of post-cast control lock left: no orders (Lua CustomControlLock).</summary>
         public float LockRemaining { get; internal set; }
         public KnockbackState Knockback { get; internal set; }
+        /// <summary>Same-tick marker set while this unit is being moved by an enemy knockback or throw.</summary>
+        internal long LastHostileForcedMoveTick { get; set; } = -1;
         /// <summary>Last cast start and completion, for the view (animation, effects): ability index and tick.</summary>
         public int LastCastAbility { get; internal set; } = -1;
         public long LastCastTick { get; internal set; } = -1;
@@ -794,6 +837,31 @@ namespace Fbt.Core
                     if (m.Silences) return true;
                 return false;
             }
+        }
+
+        public bool IsAbilityDisabled(int abilityIndex, Ability activeAbility = null)
+        {
+            if (abilityIndex < 0 && activeAbility != null)
+                abilityIndex = abilities.IndexOf(activeAbility.CastFrom ?? activeAbility);
+            if (abilityIndex < 0) return false;
+            for (int i = 0; i < modifiers.Count; i++)
+                if (modifiers[i].DisablesAbilitySlot(this, abilityIndex, activeAbility))
+                    return true;
+            return false;
+        }
+
+        public float GetAbilityDisabledRemaining(int abilityIndex, Ability activeAbility = null)
+        {
+            if (abilityIndex < 0 && activeAbility != null)
+                abilityIndex = abilities.IndexOf(activeAbility.CastFrom ?? activeAbility);
+            if (abilityIndex < 0) return 0f;
+            float maxRem = 0f;
+            for (int i = 0; i < modifiers.Count; i++)
+            {
+                float rem = modifiers[i].DisabledSlotRemaining(this, abilityIndex, activeAbility);
+                if (rem > maxRem) maxRem = rem;
+            }
+            return maxRem;
         }
 
         public bool IsDisarmed
@@ -1005,6 +1073,16 @@ namespace Fbt.Core
             }
         }
 
+        public bool AllowsZeroLevelReduction
+        {
+            get
+            {
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i].CanLowerLevelToZero) return true;
+                return false;
+            }
+        }
+
         internal int VisualSnapCount
         {
             get
@@ -1108,6 +1186,7 @@ namespace Fbt.Core
             hasProjectileSpeedModifier = false;
             hasProjectilePortalRedirect = false;
             hasSpatialBarrier = false;
+            hasDynamicTerrain = false;
             hasVisionIsolation = false;
             hasPropClutterAbility = false;
             hasAttackClockCaptor = false;
@@ -1121,6 +1200,7 @@ namespace Fbt.Core
             if (ability.AffectsUnitHeight) hasHeightAbility = true;
             if (ability is IProjectilePortalRedirectAbility) hasProjectilePortalRedirect = true;
             if (ability is ISpatialBarrierAbility) hasSpatialBarrier = true;
+            if (ability is IDynamicTerrainAbility) hasDynamicTerrain = true;
             if (ability is IAttackClockCaptor) hasAttackClockCaptor = true;
             byte caps = GetAbilityOverrideCaps(ability.GetType());
             if ((caps & CapProjectileSpeed) != 0) hasProjectileSpeedModifier = true;

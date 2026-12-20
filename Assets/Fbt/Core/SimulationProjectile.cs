@@ -173,6 +173,13 @@ namespace Fbt.Core
             if (!IsFinite(start)) start = source.Position;
             p.Radius = float.IsFinite(p.Radius) ? Math.Max(0f, p.Radius) : 0f;
             p.Level = Math.Clamp(p.Level, 0, 6);
+            if (p.HitUnits && p.Level == 0 && !p.CollideWithAttacks && source != null)
+            {
+                int bonus = sourceItem != ItemId.None ? source.ItemCombatLevelBonus : source.CombatLevelBonus;
+                if (bonus < 0 && ((ability != null && ability.HasCombatLevel)
+                    || (sourceItem != ItemId.None && ItemCatalog.CombatLevelOf(sourceItem) > 0)))
+                    p.CollideWithAttacks = true;
+            }
             var proj = new Projectile
             {
                 Id = nextProjectileId++,
@@ -348,26 +355,35 @@ namespace Fbt.Core
                 if (p.TargetUnitId >= 0)
                 {
                     var target = GetUnit(p.TargetUnitId);
-                    bool validTarget = target != null && target.IsAlive
-                        && (target.IsTargetable || (p.Params.CanHitWards && target.Kind == UnitKind.Ward));
-                    if (!validTarget)
+                    var attacker = EffectiveProjectileAttacker(p, GetUnit(p.SourceId));
+                    if (target != null && attacker != null && IsHarmPrevented(attacker, target))
                     {
-                        p.PendingEnd = ProjectileEnd.TargetLost;
-                        continue;
+                        // Harm-prevented tracking projectiles detach and fly straight past harmlessly.
+                        p.TargetUnitId = -1;
                     }
-                    var to = target.Position - p.Position;
-                    float dist = to.Length();
-                    if (dist > 0.001f) p.Direction = to / dist;
-                    step = Math.Min(step, dist);
-                    // Absorb/disjoint tracking projectiles on contact with invulnerable or combo-protected targets
-                    // instead of parking at distance 0 until protection expires.
-                    if (dist - step <= p.Params.Radius + target.HullRadius
-                        && (target.IsComboProtected || (target.IsProtected && !(p.Params.BypassInvulnerability && target.Kind == UnitKind.Hero))))
+                    else
                     {
-                        p.Position += p.Direction * step;
-                        p.Traveled += step;
-                        p.PendingEnd = ProjectileEnd.Blocked;
-                        continue;
+                        bool validTarget = target != null && target.IsAlive
+                            && (target.IsTargetable || (p.Params.CanHitWards && target.Kind == UnitKind.Ward));
+                        if (!validTarget)
+                        {
+                            p.PendingEnd = ProjectileEnd.TargetLost;
+                            continue;
+                        }
+                        var to = target.Position - p.Position;
+                        float dist = to.Length();
+                        if (dist > 0.001f) p.Direction = to / dist;
+                        step = Math.Min(step, dist);
+                        // Absorb/disjoint tracking projectiles on contact with invulnerable or combo-protected targets
+                        // instead of parking at distance 0 until protection expires.
+                        if (dist - step <= p.Params.Radius + target.HullRadius
+                            && (target.IsComboProtected || (target.IsProtected && !(p.Params.BypassInvulnerability && target.Kind == UnitKind.Hero))))
+                        {
+                            p.Position += p.Direction * step;
+                            p.Traveled += step;
+                            p.PendingEnd = ProjectileEnd.Blocked;
+                            continue;
+                        }
                     }
                 }
                 var nextPos = p.Position + p.Direction * step;
@@ -753,14 +769,19 @@ namespace Fbt.Core
         void ResolveProjectileHits(Projectile p)
         {
             var source = GetUnit(p.SourceId);
+            var attacker = EffectiveProjectileAttacker(p, source);
             var delta = p.Position - p.From;
             float lengthSq = delta.LengthSquared();
             hitCandidates.Clear();
 
+            bool canHitAllies = !p.Parried && p.SourceItem == ItemId.None && p.AbilityIndex >= 0
+                && attacker != null && attacker.Team == p.Team;
             if (p.TargetUnitId >= 0)
             {
                 var target = GetUnit(p.TargetUnitId);
-                bool canTarget = target != null && target.IsAlive && target.Team != p.Team && !target.IsComboProtected
+                bool canTarget = target != null && target.IsAlive && !target.IsComboProtected
+                    && (target.Team != p.Team || (canHitAllies && SkillOpponent(attacker, target)))
+                    && !IsHarmPrevented(attacker, target)
                     && !Rounds.Duel.IsPreFight && !IsBenchedInDuel(target)
                     && (target.IsTargetable || (p.Params.CanHitWards && target.Kind == UnitKind.Ward))
                     && !(target.IsProtected && !(p.Params.BypassInvulnerability && target.Kind == UnitKind.Hero));
@@ -779,8 +800,9 @@ namespace Fbt.Core
                 for (int i = 0; i < units.Count; i++)
                 {
                     var other = units[i];
-                    if (!other.IsAlive || other.Team == p.Team) continue;
+                    if (!other.IsAlive || (other.Team == p.Team && !(canHitAllies && SkillOpponent(attacker, other)))) continue;
                     if (!p.Parried && other.Id == p.SourceId) continue;
+                    if (IsHarmPrevented(attacker, other)) continue;
                     if (IsBenchedInDuel(other)) continue;
                     var at = !p.Parried && source != null ? SeenPosition(source, other) : other.Position;
                     if (DistanceToSegment(at, p.From, p.Position) > baseQueryRadius + other.HullRadius) continue;
@@ -805,7 +827,8 @@ namespace Fbt.Core
             {
                 if (p.PendingEnd != null) break;
                 if (!CanRehit(p, target.Id)) continue;
-                if (!target.IsAlive || (!target.IsTargetable && !(p.Params.CanHitWards && target.Kind == UnitKind.Ward))
+                if (!target.IsAlive || IsHarmPrevented(attacker, target)
+                    || (!target.IsTargetable && !(p.Params.CanHitWards && target.Kind == UnitKind.Ward))
                     || target.IsComboProtected || Rounds.Duel.IsPreFight || IsBenchedInDuel(target)
                     || (target.IsProtected && !(p.Params.BypassInvulnerability && target.Kind == UnitKind.Hero))
                     || (!p.Params.DirectOnly && IsDirectOnlyFrom(target, p.Team))) continue;
@@ -830,7 +853,6 @@ namespace Fbt.Core
                     && td.PendingEnd == null && target.IsAlive && !IsEffectivelyStunned(target) && !target.IsHiddenFromMap
                     && !deflectedDashUnitIds.Contains(target.Id))
                 {
-                    var attacker = EffectiveProjectileAttacker(p, source);
                     int projLvl = BoostLevelAgainst(attacker, target, p.Params.Level, 0, minLevel: 0, isItem: p.SourceItem != ItemId.None);
                     int dashLvl = BoostLevelAgainst(target, attacker, td.Params.Level, td.Params.LevelClampDelta, minLevel: td.Params.ClashesAtZeroLevel ? 0 : 1);
                     if (dashLvl >= projLvl)

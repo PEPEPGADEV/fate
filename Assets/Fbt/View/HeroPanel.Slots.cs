@@ -12,7 +12,7 @@ namespace Fbt.View
         {
             if (unit == null || world == null || slot.AbilityIndex >= unit.Abilities.Count) return;
 
-            bool visible = inspectedFogged || world.IsSlotVisible(unit, slot.AbilityIndex);
+            bool visible = inspectedSkillsFogged || world.IsSlotVisible(unit, slot.AbilityIndex);
             HudChrome.SetDisplay(slot.Root, visible);
             if (!visible)
             {
@@ -24,7 +24,7 @@ namespace Fbt.View
             var baseAbility = unit.Abilities[slot.AbilityIndex];
             Ability ability;
             AbilityVisual look;
-            if (inspectedFogged)
+            if (inspectedSkillsFogged)
             {
                 ability = baseAbility;
                 look = AbilityVisual.For(baseAbility, boosted: false);
@@ -33,35 +33,47 @@ namespace Fbt.View
             {
                 look = AbilityVisual.ForSlot(world, unit, slot.AbilityIndex, out ability);
             }
-            bool recast = !inspectedFogged && ability != baseAbility;
-            bool passive = ability.IsPassiveFor(inspectedFogged ? null : unit);
-            bool toggled = !inspectedFogged && ability.IsToggleOn(unit);
-            bool casting = !inspectedFogged && unit.Casting == ability;
-            bool lockedByRelic = !inspectedFogged && ability.IsLocked(world, unit);
-            bool hideEnemyCd = isInspecting && ownHero != null && unit.Team != ownHero.Team && !(net != null && net.CanPreview);
-            bool spent = !inspectedFogged && !lockedByRelic && !hideEnemyCd && ability.IsExhausted(world, unit);
-            int queued = hideEnemyCd || inspectedFogged ? 0 : world.QueuedCountForSlot(unit, slot.AbilityIndex);
-            bool usable = passive || casting || queued > 0 || (!lockedByRelic && (hideEnemyCd || inspectedFogged || ability.CanUseInCurrentState(world, unit)));
+            bool recast = !inspectedSkillsFogged && ability != baseAbility;
+            bool passive = ability.IsPassiveFor(inspectedSkillsFogged ? null : unit);
+            bool toggled = !inspectedSkillsFogged && ability.IsToggleOn(unit);
+            bool casting = !inspectedSkillsFogged && unit.Casting == ability;
+            bool lockedByRelic = !inspectedSkillsFogged && ability.IsLocked(world, unit);
+            bool spent = !hideAbilityCooldowns && !lockedByRelic && ability.IsExhausted(world, unit);
+            float sealedRem = hideEnemyDetails ? 0f : unit.GetAbilityDisabledRemaining(slot.AbilityIndex, ability);
+            bool sealedSlot = sealedRem > 0f;
+            bool silencedSlot = !inspectedSkillsFogged && !passive && unit.IsSilenced;
+            bool cooldownsSpoofed = !hideAbilityCooldowns && Perception.Find(ownHero, PerceptionEffect.Cooldowns) != null;
+            int queued = hideEnemyDetails ? 0 : world.QueuedCountForSlot(unit, slot.AbilityIndex);
+            bool usable = !sealedSlot && !silencedSlot && (passive || casting || queued > 0 || (!lockedByRelic && (hideEnemyDetails || cooldownsSpoofed || ability.CanUseInCurrentState(world, unit))));
 
             var icon = look?.IconTexture;
             if (icon != slot.ShownIcon)
             {
                 slot.ShownIcon = icon;
-                slot.Image.style.backgroundImage = icon != null
-                    ? new StyleBackground(icon)
-                    : new StyleBackground(StyleKeyword.None);
+                if (!sealedSlot)
+                {
+                    slot.Image.style.backgroundImage = icon != null
+                        ? new StyleBackground(icon)
+                        : new StyleBackground(StyleKeyword.None);
+                }
             }
-            HudChrome.SetDisplay(slot.Fallback, icon == null);
+            HudChrome.SetDisplay(slot.Fallback, !sealedSlot && icon == null);
 
             float remaining = 0f, cdTotal = 0f;
-            if (!hideEnemyCd && !inspectedFogged)
+            if (!hideAbilityCooldowns)
+            {
                 ability.GetDisplayedCooldown(world, unit, out remaining, out cdTotal);
+                if (cooldownsSpoofed)
+                    remaining = HudPerception.Cooldown(world, ownHero, unit, ability, cdTotal > 0f ? cdTotal : ability.EffectiveCooldown(unit));
+            }
             else
-                cdTotal = ability.EffectiveCooldown(inspectedFogged ? null : unit);
-            var (chargeRem, chargeTotal) = hideEnemyCd || inspectedFogged ? (0f, 0f) : ability.ChargeCooldown;
+                cdTotal = ability.EffectiveCooldown(inspectedSkillsFogged ? null : unit);
+            var (chargeRem, chargeTotal) = (hideAbilityCooldowns || cooldownsSpoofed) ? (0f, 0f) : ability.ChargeCooldown;
+            if (chargeTotal > 0f)
+                chargeRem = HudPerception.Cooldown(world, ownHero, unit, ability, chargeTotal, chargeRem);
             bool chargeActive = chargeRem > 0f && chargeTotal > 0f;
             bool showingChargeAsMainCd = false;
-            if (!hideEnemyCd && !inspectedFogged && remaining <= 0f && !usable && !spent && chargeActive)
+            if (!cooldownsSpoofed && remaining <= 0f && !usable && !spent && chargeActive)
             {
                 remaining = chargeRem;
                 cdTotal = chargeTotal;
@@ -69,12 +81,16 @@ namespace Fbt.View
             }
             float cdFraction = cdTotal > 0f ? remaining / cdTotal : 0f;
             float castFraction = casting ? ability.CastFraction(unit) : -1f;
-            float activeWindow = hideEnemyCd || inspectedFogged ? -1f : ability.ActiveWindowFraction(world, unit, out _);
+            float activeWindow = hideEnemyDetails ? -1f : ability.ActiveWindowFraction(world, unit, out _);
+            bool slotHighlighted = !inspectedSkillsFogged && !hideEnemyDetails && !sealedSlot && !cooldownsSpoofed
+                && ((ability is ISlotHighlightAbility hl && hl.IsSlotHighlighted(world, unit))
+                    || (baseAbility != ability && baseAbility is ISlotHighlightAbility baseHl && baseHl.IsSlotHighlighted(world, unit)));
+            float highlightPulse = slotHighlighted ? 0.72f + 0.28f * Mathf.Sin(now * 6.5f) : 0f;
             float chargeFraction = chargeActive && !showingChargeAsMainCd ? Mathf.Clamp01(1f - chargeRem / chargeTotal) : -1f;
-            slot.Progress.SetProgress(cdFraction, castFraction, activeWindow, chargeFraction);
+            slot.Progress.SetProgress(cdFraction, castFraction, activeWindow, chargeFraction, highlightPulse);
 
-            bool duelMasterLocked = !inspectedFogged && !passive && unit.Kind == UnitKind.Master && world.IsMasterAbilityLockedInDuel(unit, ability);
-            bool passiveOff = !inspectedFogged && ability is MasterProvisionPassive rProv
+            bool duelMasterLocked = !inspectedSkillsFogged && !passive && unit.Kind == UnitKind.Master && world.IsMasterAbilityLockedInDuel(unit, ability);
+            bool passiveOff = !inspectedSkillsFogged && ability is MasterProvisionPassive rProv
                 && rProv.MasterType == Loadouts.Rin && unit.MasterUpgraded && rProv.DisableZelretchComboRefresh;
             string text = lockedByRelic ? "РЕЛ."
                 : duelMasterLocked ? "БЛОК"
@@ -95,13 +111,13 @@ namespace Fbt.View
                 HudChrome.SetDisplay(slot.ChargeTimer, !string.IsNullOrEmpty(chargeText));
             }
 
-            var (curCount, maxCount) = hideEnemyCd || inspectedFogged ? (0, 0) : ability.SlotCounter(unit);
-            bool duelFreeSeal = !inspectedFogged && !hideEnemyCd && unit.Kind == UnitKind.Master
+            var (curCount, maxCount) = (hideEnemyDetails || cooldownsSpoofed) ? (0, 0) : ability.SlotCounter(unit);
+            bool duelFreeSeal = !inspectedSkillsFogged && !hideAbilityCooldowns && unit.Kind == UnitKind.Master
                 && world.Rounds.Duel.IsFighting && !world.IsMasterAbilityLockedInDuel(unit, ability)
                 && ability is MasterAbilityBase mbDuel && mbDuel.IsCommonSeal && !spent;
             int sealCost = maxCount != 0 ? 0
                 : duelFreeSeal ? -1
-                : (ability is MasterAbilityBase mbCost ? mbCost.EffectiveManaCost(inspectedFogged ? null : world, inspectedFogged ? null : unit) : 0);
+                : (ability is MasterAbilityBase mbCost ? mbCost.EffectiveManaCost(inspectedSkillsFogged ? null : world, inspectedSkillsFogged ? null : unit) : 0);
             if (curCount != slot.ShownCountCur || maxCount != slot.ShownCountMax || sealCost != slot.ShownSealCost)
             {
                 slot.ShownCountCur = curCount;
@@ -122,22 +138,209 @@ namespace Fbt.View
                 SetDisplay(slot.QueueBadge, queued > 0 ? DisplayStyle.Flex : DisplayStyle.None);
             }
 
-            var alt = hideEnemyCd || inspectedFogged ? null : (ability.AltSlotAbility(world, unit) ?? baseAbility.AltSlotAbility(world, unit));
-            HudChrome.SetClass(slot.AltPip, "alt-ready", alt != null && alt.IsReady);
-            HudChrome.SetClass(slot.AltPip, "alt-cooling", alt != null && !alt.IsReady);
+            var alt = hideEnemyDetails ? null : (ability.AltSlotAbility(world, unit) ?? baseAbility.AltSlotAbility(world, unit));
+            float altTotal = alt != null ? alt.EffectiveCooldown(inspectedSkillsFogged ? null : unit) : 0f;
+            float altRem = alt != null && !hideAbilityCooldowns
+                ? HudPerception.Cooldown(world, ownHero, unit, alt, altTotal)
+                : 0f;
+            bool altReady = alt != null && altRem <= 0f;
+            bool showDualCard = !sealedSlot && !inspectedSkillsFogged && !hideEnemyDetails && alt != null
+                && (ability.ShowsDualCooldownSlot(world, unit) || baseAbility.ShowsDualCooldownSlot(world, unit));
+            HudChrome.SetDisplay(slot.AltPip, !showDualCard);
+            HudChrome.SetClass(slot.AltPip, "alt-ready", !showDualCard && altReady);
+            HudChrome.SetClass(slot.AltPip, "alt-cooling", !showDualCard && alt != null && !altReady);
 
-            HudChrome.SetDisplay(slot.Keycap, !IsReadOnlyInspect && !passive);
+            if (slot.AltCard != null)
+            {
+                HudChrome.SetDisplay(slot.AltCard, showDualCard);
+                if (showDualCard)
+                {
+                    var altVis = AbilityVisual.For(alt, unit);
+                    var altIcon = altVis?.IconTexture;
+                    if (altIcon != slot.ShownAltIcon)
+                    {
+                        slot.ShownAltIcon = altIcon;
+                        slot.AltCardImage.style.backgroundImage = altIcon != null
+                            ? new StyleBackground(altIcon)
+                            : new StyleBackground(StyleKeyword.None);
+                    }
+                    float altFrac = altTotal > 0f ? altRem / altTotal : 0f;
+                    slot.AltCardProgress.SetProgress(altFrac, -1f, -1f);
+                    string altCdText = altRem >= 1f ? FormatWholeInt(Mathf.CeilToInt(altRem))
+                        : altRem > 0f ? FormatTenths(altRem)
+                        : "";
+                    if (altCdText != slot.ShownAltCooldown)
+                        slot.AltCardCooldown.text = slot.ShownAltCooldown = altCdText;
+                    HudChrome.SetClass(slot.AltCard, "alt-ready", altReady);
+                    HudChrome.SetClass(slot.AltCard, "alt-cooling", !altReady);
+                }
+            }
 
+            if (slot.SealedOverlay != null)
+            {
+                bool stateChanged = !slot.SealedStateInit || sealedSlot != slot.ShownSealed;
+                if (stateChanged)
+                {
+                    bool justSealedLive = slot.SealedStateInit && !slot.ShownSealed && sealedSlot;
+                    slot.SealedStateInit = true;
+                    slot.ShownSealed = sealedSlot;
+
+                    if (sealedSlot)
+                    {
+                        var sealTex = HudChrome.GetSlotSealedOverlayTexture();
+                        if (sealTex != null && slot.SealedOverlay.style.backgroundImage.value.texture != sealTex)
+                            slot.SealedOverlay.style.backgroundImage = new StyleBackground(sealTex);
+                        // Completely erase the skill icon & chrome so nothing peeks behind the torn-out hole!
+                        slot.Image.style.backgroundImage = new StyleBackground(StyleKeyword.None);
+                        if (justSealedLive)
+                        {
+                            slot.SealedAnimStart = now;
+                            if (slot.SealedFlyer != null)
+                            {
+                                slot.SealedFlyer.style.backgroundImage = slot.ShownIcon != null
+                                    ? new StyleBackground(slot.ShownIcon)
+                                    : new StyleBackground(StyleKeyword.None);
+                                if (slot.SealedFlyerFrame != null)
+                                {
+                                    var frameTex = HudChrome.GetSlotSealedFlyerFrameTexture();
+                                    if (frameTex != null && slot.SealedFlyerFrame.style.backgroundImage.value.texture != frameTex)
+                                        slot.SealedFlyerFrame.style.backgroundImage = new StyleBackground(frameTex);
+                                }
+                            }
+                        }
+                    }
+                    else
+                    {
+                        // Restore the skill icon cleanly when the seal expires or is dispelled.
+                        slot.Image.style.backgroundImage = slot.ShownIcon != null
+                            ? new StyleBackground(slot.ShownIcon)
+                            : new StyleBackground(StyleKeyword.None);
+                        slot.Root.style.translate = new Translate(0f, 0f);
+                        HudChrome.SetDisplay(slot.SealedFlash, false);
+                        HudChrome.SetDisplay(slot.SealedFlyer, false);
+                        if (slot.SealedScraps != null)
+                            for (int s = 0; s < slot.SealedScraps.Length; s++)
+                                HudChrome.SetDisplay(slot.SealedScraps[s], false);
+                    }
+                    HudChrome.SetDisplay(slot.SealedOverlay, sealedSlot);
+                }
+
+                // Hide all normal slot UI children while ripped out so ONLY the torn hole + timer show
+                HudChrome.SetDisplay(slot.Progress, !sealedSlot);
+                HudChrome.SetDisplay(slot.Cooldown, !sealedSlot);
+                HudChrome.SetDisplay(slot.ChargeTimer, !sealedSlot && !string.IsNullOrEmpty(chargeText));
+                HudChrome.SetDisplay(slot.Counter, !sealedSlot && !string.IsNullOrEmpty(slot.ShownCounter));
+                HudChrome.SetDisplay(slot.QueueBadge, !sealedSlot && queued > 0);
+
+                if (sealedSlot)
+                {
+                    if (hoveredSlot == slot) HideTooltip();
+                    if (playerInput != null && playerInput.HoveredSlot == slot.SlotIndex) playerInput.HoveredSlot = -1;
+                }
+
+                if (sealedSlot && slot.SealedTimer != null)
+                {
+                    string sealText = sealedRem >= 1f ? FormatWholeInt(Mathf.CeilToInt(sealedRem)) : FormatTenths(sealedRem);
+                    if (sealText != slot.ShownSealedTimer)
+                        slot.SealedTimer.text = slot.ShownSealedTimer = sealText;
+                }
+
+                StepSealedSlotTearFx(slot, sealedSlot, now);
+            }
+
+            HudChrome.SetDisplay(slot.Keycap, !sealedSlot && !IsReadOnlyInspect && !passive);
+
+            HudChrome.SetClass(slot.Root, "sealed", sealedSlot);
             HudChrome.SetClass(slot.Root, "passive", passive);
             HudChrome.SetClass(slot.Root, "passive-off", passiveOff);
             HudChrome.SetClass(slot.Root, "recast", recast && !toggled);
+            HudChrome.SetClass(slot.Root, "highlighted", slotHighlighted && !toggled);
             HudChrome.SetClass(slot.Root, "toggled", toggled);
             HudChrome.SetClass(slot.Root, "casting", casting);
-            HudChrome.SetClass(slot.Root, "cooling", remaining > 0f);
-            HudChrome.SetClass(slot.Root, "spent", spent);
-            HudChrome.SetClass(slot.Root, "locked", !usable && remaining <= 0f && !spent);
-            HudChrome.SetClass(slot.Root, "armed", !IsReadOnlyInspect && playerInput != null && playerInput.ArmedSlot == slot.SlotIndex);
+            HudChrome.SetClass(slot.Root, "cooling", !sealedSlot && remaining > 0f);
+            HudChrome.SetClass(slot.Root, "alt-ready-main-cooling", showDualCard && remaining > 0f && altReady);
+            HudChrome.SetClass(slot.Root, "spent", !sealedSlot && spent);
+            HudChrome.SetClass(slot.Root, "silenced", !sealedSlot && silencedSlot);
+            HudChrome.SetClass(slot.Root, "locked", !sealedSlot && !silencedSlot && !usable && remaining <= 0f && !spent);
+            HudChrome.SetClass(slot.Root, "armed", !sealedSlot && !IsReadOnlyInspect && playerInput != null && playerInput.ArmedSlot == slot.SlotIndex);
             HudChrome.SetClass(slot.Root, "rejected", !IsReadOnlyInspect && now < slot.RejectUntil);
+        }
+
+        static void StepSealedSlotTearFx(Slot slot, bool sealedSlot, float now)
+        {
+            if (!sealedSlot) return;
+            float elapsed = now - slot.SealedAnimStart;
+            const float shakeDur = 0.26f;
+            const float flashDur = 0.30f;
+            const float flyDur = 0.62f;
+
+            // 1. Violent slot jolt/shake when torn out
+            if (elapsed >= 0f && elapsed < shakeDur)
+            {
+                float k = 1f - elapsed / shakeDur;
+                float sx = Mathf.Sin(elapsed * 88f) * 5.5f * k;
+                float sy = Mathf.Cos(elapsed * 72f) * 3.8f * k;
+                slot.Root.style.translate = new Translate(sx, sy);
+            }
+            else
+            {
+                slot.Root.style.translate = new Translate(0f, 0f);
+            }
+
+            // 2. Emerald-gold rip flash
+            if (slot.SealedFlash != null)
+            {
+                bool showFlash = elapsed >= 0f && elapsed < flashDur;
+                HudChrome.SetDisplay(slot.SealedFlash, showFlash);
+                if (showFlash)
+                {
+                    float t = elapsed / flashDur;
+                    slot.SealedFlash.style.opacity = Mathf.Pow(1f - t, 1.8f) * 0.92f;
+                    float sc = Mathf.Lerp(1.0f, 1.24f, t);
+                    slot.SealedFlash.style.scale = new Scale(new Vector2(sc, sc));
+                }
+            }
+
+            // 3. Ripped-off skill card flying up & twisting off the skillbar!
+            if (slot.SealedFlyer != null)
+            {
+                bool showFly = elapsed >= 0f && elapsed < flyDur;
+                HudChrome.SetDisplay(slot.SealedFlyer, showFly);
+                if (showFly)
+                {
+                    float t = elapsed / flyDur;
+                    float easeOut = 1f - Mathf.Pow(1f - t, 2.4f);
+                    float fx = Mathf.Lerp(0f, 30f, easeOut);
+                    float fy = Mathf.Lerp(0f, -96f, easeOut);
+                    float rot = Mathf.Lerp(0f, 25f, easeOut);
+                    float sc = t < 0.22f ? Mathf.Lerp(1.0f, 1.18f, t / 0.22f) : Mathf.Lerp(1.18f, 0.78f, (t - 0.22f) / 0.78f);
+                    float alpha = t < 0.48f ? 1f : 1f - Mathf.InverseLerp(0.48f, 1f, t);
+                    slot.SealedFlyer.style.translate = new Translate(fx, fy);
+                    slot.SealedFlyer.style.rotate = new Rotate(Angle.Degrees(rot));
+                    slot.SealedFlyer.style.scale = new Scale(new Vector2(sc, sc));
+                    slot.SealedFlyer.style.opacity = alpha;
+                }
+            }
+
+            // 4. Tiny torn paper shreds bursting outward from the hole
+            if (slot.SealedScraps != null)
+            {
+                bool showScraps = elapsed >= 0f && elapsed < flyDur;
+                for (int s = 0; s < slot.SealedScraps.Length; s++)
+                {
+                    var sc = slot.SealedScraps[s];
+                    HudChrome.SetDisplay(sc, showScraps);
+                    if (!showScraps) continue;
+                    float t = elapsed / flyDur;
+                    float eOut = 1f - Mathf.Pow(1f - t, 2.0f);
+                    float vx = s == 0 ? -42f : (s == 1 ? 46f : (s == 2 ? -24f : 28f));
+                    float vy = s == 0 ? -56f : (s == 1 ? -72f : (s == 2 ? -22f : -44f));
+                    float grav = 42f * t * t;
+                    sc.style.translate = new Translate(vx * eOut, vy * eOut + grav);
+                    sc.style.rotate = new Rotate(Angle.Degrees((s * 73f - 110f) + t * (s % 2 == 0 ? 280f : -320f)));
+                    sc.style.opacity = 1f - Mathf.SmoothStep(0.45f, 1f, t);
+                }
+            }
         }
 
         void UpdateComboBanner(Slot slot, float now)
@@ -148,7 +351,7 @@ namespace Fbt.View
                 HudChrome.SetDisplay(comboDivider, DisplayStyle.None);
                 return;
             }
-            bool visible = inspectedFogged || world.IsSlotVisible(unit, slot.AbilityIndex);
+            bool visible = inspectedSkillsFogged || world.IsSlotVisible(unit, slot.AbilityIndex);
             HudChrome.SetDisplay(comboCol, visible);
             HudChrome.SetDisplay(comboDivider, visible);
             if (!visible)
@@ -159,7 +362,7 @@ namespace Fbt.View
 
             Ability ability;
             AbilityVisual look;
-            if (inspectedFogged)
+            if (inspectedSkillsFogged)
             {
                 ability = unit.Abilities[slot.AbilityIndex];
                 look = AbilityVisual.For(ability, boosted: false);
@@ -175,24 +378,27 @@ namespace Fbt.View
             }
             HudChrome.SetDisplay(comboFallback, slot.ShownIcon == null && comboArt?.style.backgroundImage.keyword == StyleKeyword.None);
 
-            bool hideEnemyCd = isInspecting && ownHero != null && unit.Team != ownHero.Team && !(net != null && net.CanPreview);
-            float rem = hideEnemyCd || inspectedFogged ? 0f : ability.CooldownRemaining;
-            bool casting = !inspectedFogged && unit.Casting == ability;
-            bool lockedByRelic = !inspectedFogged && ability.IsLocked(world, unit);
-            bool blockedInDuel = !inspectedFogged && world.IsAbilityBlockedInDuel(unit, ability);
+            float cdTotal = ability.EffectiveCooldown(inspectedSkillsFogged ? null : unit);
+            float rem = hideAbilityCooldowns ? 0f : HudPerception.Cooldown(world, ownHero, unit, ability, cdTotal);
+            bool cooldownsSpoofed = !hideAbilityCooldowns && Perception.Find(ownHero, PerceptionEffect.Cooldowns) != null;
+            bool casting = !inspectedSkillsFogged && unit.Casting == ability;
+            bool lockedByRelic = !inspectedSkillsFogged && ability.IsLocked(world, unit);
+            bool blockedInDuel = !inspectedSkillsFogged && world.IsAbilityBlockedInDuel(unit, ability);
             float activeRem = 0f;
-            float activeWin = hideEnemyCd || inspectedFogged ? -1f : ability.ActiveWindowFraction(world, unit, out activeRem);
-            bool active = !inspectedFogged && (unit.IsComboProtected || activeWin >= 0f);
-            bool canCastNow = !inspectedFogged && !lockedByRelic && !blockedInDuel && (hideEnemyCd || ability.CanUseInCurrentState(world, unit));
-            float cdFrac = ability.Cooldown > 0f && rem > 0f ? Mathf.Clamp01(rem / ability.Cooldown) : 0f;
+            float activeWin = hideEnemyDetails ? -1f : ability.ActiveWindowFraction(world, unit, out activeRem);
+            bool active = !inspectedSkillsFogged && (unit.IsComboProtected || activeWin >= 0f);
+            bool silencedCombo = !inspectedSkillsFogged && unit.IsSilenced;
+            bool canCastNow = !inspectedSkillsFogged && !lockedByRelic && !blockedInDuel && !silencedCombo && (hideAbilityCooldowns || cooldownsSpoofed || ability.CanUseInCurrentState(world, unit));
+            float cdFrac = cdTotal > 0f && rem > 0f ? Mathf.Clamp01(rem / cdTotal) : 0f;
             float castFrac = casting ? ability.CastFraction(unit) : -1f;
             comboProgress?.SetProgress(cdFrac, castFrac, activeWin);
             HudChrome.SetDisplay(comboKeycap, !IsReadOnlyInspect);
 
-            bool ready = !inspectedFogged && rem <= 0f && !active && unit.IsAlive && canCastNow;
-            bool cooling = inspectedFogged || rem > 0f || lockedByRelic || (!active && !casting && !canCastNow);
+            bool ready = !inspectedSkillsFogged && rem <= 0f && !active && unit.IsAlive && canCastNow;
+            bool cooling = inspectedSkillsFogged || rem > 0f || lockedByRelic || (!active && !casting && !canCastNow);
             HudChrome.SetClass(comboBanner, "ready", ready);
             HudChrome.SetClass(comboBanner, "cooling", cooling);
+            HudChrome.SetClass(comboBanner, "silenced", silencedCombo);
             HudChrome.SetClass(comboBanner, "active", active || casting);
             HudChrome.SetClass(comboBanner, "rejected", !IsReadOnlyInspect && now < slot.RejectUntil);
             HudChrome.SetClass(comboCol, "cooling", cooling);
@@ -201,7 +407,7 @@ namespace Fbt.View
             int comboKind;
             int comboVal = 0;
             float comboFloat = 0f;
-            if (inspectedFogged) comboKind = 0;
+            if (inspectedSkillsFogged) comboKind = 0;
             else if (blockedInDuel) comboKind = 9;
             else if (lockedByRelic) comboKind = 1;
             else if (active)
@@ -321,6 +527,16 @@ namespace Fbt.View
                 slot.Counter.AddToClassList("slot-counter");
                 slot.ChargeTimer = new Label { pickingMode = PickingMode.Ignore };
                 slot.ChargeTimer.AddToClassList("slot-charge-cd");
+                slot.AltCard = new VisualElement { pickingMode = PickingMode.Ignore };
+                slot.AltCard.AddToClassList("slot-alt-card");
+                slot.AltCardImage = new VisualElement { pickingMode = PickingMode.Ignore };
+                slot.AltCardImage.AddToClassList("slot-alt-image");
+                slot.AltCardProgress = new AbilityProgress();
+                slot.AltCardCooldown = new Label { pickingMode = PickingMode.Ignore };
+                slot.AltCardCooldown.AddToClassList("slot-alt-cd");
+                slot.AltCard.Add(slot.AltCardImage);
+                slot.AltCard.Add(slot.AltCardProgress);
+                slot.AltCard.Add(slot.AltCardCooldown);
                 slot.QueueBadge = new Label { pickingMode = PickingMode.Ignore };
                 slot.QueueBadge.AddToClassList("slot-queue");
                 slot.AltPip = new VisualElement { pickingMode = PickingMode.Ignore };
@@ -334,8 +550,86 @@ namespace Fbt.View
                 slot.Image.Add(slot.Cooldown);
                 slot.Image.Add(slot.Keycap);
                 slot.Image.Add(slot.ChargeTimer);
+                slot.Image.Add(slot.AltCard);
                 slot.Image.Add(slot.Counter);
                 slot.Image.Add(slot.QueueBadge);
+
+                slot.SealedOverlay = new VisualElement { name = "slot-sealed-overlay", pickingMode = PickingMode.Ignore };
+                slot.SealedOverlay.style.position = Position.Absolute;
+                slot.SealedOverlay.style.left = -6;
+                slot.SealedOverlay.style.right = -6;
+                slot.SealedOverlay.style.top = -6;
+                slot.SealedOverlay.style.bottom = -6;
+                slot.SealedOverlay.style.alignItems = Align.Center;
+                slot.SealedOverlay.style.justifyContent = Justify.Center;
+                slot.SealedOverlay.style.display = DisplayStyle.None;
+                slot.SealedTimer = new Label { pickingMode = PickingMode.Ignore };
+                slot.SealedTimer.style.color = new Color(0.76f, 1.0f, 0.86f, 1f);
+                slot.SealedTimer.style.fontSize = 18;
+                slot.SealedTimer.style.unityFontStyleAndWeight = FontStyle.Bold;
+                slot.SealedTimer.style.unityTextAlign = TextAnchor.MiddleCenter;
+                slot.SealedTimer.style.textShadow = new TextShadow
+                {
+                    offset = new Vector2(0f, 1.5f),
+                    blurRadius = 4f,
+                    color = new Color(0.02f, 0.14f, 0.08f, 0.98f),
+                };
+                slot.SealedOverlay.Add(slot.SealedTimer);
+                slot.Image.Add(slot.SealedOverlay);
+
+                // Moment-of-rip flash + flying ripped-off skill card + paper scraps (hero-agnostic tear animation)
+                slot.SealedFlash = new VisualElement { name = "slot-sealed-flash", pickingMode = PickingMode.Ignore };
+                slot.SealedFlash.style.position = Position.Absolute;
+                slot.SealedFlash.style.left = -8;
+                slot.SealedFlash.style.right = -8;
+                slot.SealedFlash.style.top = -8;
+                slot.SealedFlash.style.bottom = -8;
+                slot.SealedFlash.style.borderTopLeftRadius = 6;
+                slot.SealedFlash.style.borderTopRightRadius = 6;
+                slot.SealedFlash.style.borderBottomLeftRadius = 6;
+                slot.SealedFlash.style.borderBottomRightRadius = 6;
+                slot.SealedFlash.style.backgroundColor = new Color(0.45f, 1.0f, 0.72f, 0.92f);
+                slot.SealedFlash.style.display = DisplayStyle.None;
+                slot.Image.Add(slot.SealedFlash);
+
+                slot.SealedFlyer = new VisualElement { name = "slot-sealed-flyer", pickingMode = PickingMode.Ignore };
+                slot.SealedFlyer.style.position = Position.Absolute;
+                slot.SealedFlyer.style.left = 3;
+                slot.SealedFlyer.style.right = 3;
+                slot.SealedFlyer.style.top = 3;
+                slot.SealedFlyer.style.bottom = 3;
+                slot.SealedFlyer.style.borderTopLeftRadius = 8;
+                slot.SealedFlyer.style.borderTopRightRadius = 8;
+                slot.SealedFlyer.style.borderBottomLeftRadius = 8;
+                slot.SealedFlyer.style.borderBottomRightRadius = 8;
+                slot.SealedFlyer.style.overflow = Overflow.Visible;
+                slot.SealedFlyer.style.display = DisplayStyle.None;
+                slot.SealedFlyerFrame = new VisualElement { name = "slot-sealed-flyer-frame", pickingMode = PickingMode.Ignore };
+                slot.SealedFlyerFrame.style.position = Position.Absolute;
+                slot.SealedFlyerFrame.style.left = -8;
+                slot.SealedFlyerFrame.style.right = -8;
+                slot.SealedFlyerFrame.style.top = -8;
+                slot.SealedFlyerFrame.style.bottom = -8;
+                slot.SealedFlyer.Add(slot.SealedFlyerFrame);
+                slot.Image.Add(slot.SealedFlyer);
+
+                slot.SealedScraps = new VisualElement[4];
+                for (int s = 0; s < slot.SealedScraps.Length; s++)
+                {
+                    var sc = new VisualElement { name = $"slot-sealed-scrap-{s}", pickingMode = PickingMode.Ignore };
+                    sc.style.position = Position.Absolute;
+                    sc.style.left = 22;
+                    sc.style.top = 22;
+                    sc.style.width = s == 3 ? 7 : 10;
+                    sc.style.height = s == 3 ? 7 : 6;
+                    sc.style.backgroundColor = s == 3
+                        ? new Color(0.42f, 1.0f, 0.70f, 0.96f)
+                        : new Color(0.98f, 0.95f, 0.88f, 0.98f);
+                    sc.style.display = DisplayStyle.None;
+                    slot.Image.Add(sc);
+                    slot.SealedScraps[s] = sc;
+                }
+
                 slot.Root.Add(slot.Image);
                 slot.Root.Add(slot.AltPip);
 
@@ -356,6 +650,20 @@ namespace Fbt.View
                                 GameAudioManager.PlayUiClick();
                                 net?.RequestToggleAbilityMode(slot.AbilityIndex, isMaster: unit.Kind == UnitKind.Master);
                                 if (hoveredSlot == slot) nextTooltipRefresh = 0f;
+                                return;
+                            }
+                            if (active is ICommandBookAbility cmdBook)
+                            {
+                                e.StopPropagation();
+                                if (cmdBook.TryGetCommandBookState(world, unit, out var cbState) && cbState.ReadySlotCount >= 2)
+                                {
+                                    GameAudioManager.PlayUiClick();
+                                    net?.RequestSelectCommandBookSlot(-1);
+                                }
+                                else
+                                {
+                                    playerInput?.OpenCommandBook(world, unit);
+                                }
                                 return;
                             }
                         }
@@ -384,6 +692,7 @@ namespace Fbt.View
                 });
                 slot.Root.RegisterCallback<PointerEnterEvent>(_ =>
                 {
+                    if (slot.ShownSealed) return;
                     if (!IsReadOnlyInspect && playerInput != null) playerInput.HoveredSlot = slot.SlotIndex;
                     OpenSlotTooltip(slot, slot.Root);
                 });
@@ -480,7 +789,7 @@ namespace Fbt.View
             static readonly Color ChargeFillColor = new Color(0.42f, 0.78f, 1.00f, 0.96f);
             static readonly Color WindowArcColor = new Color(0.96f, 0.79f, 0.36f, 0.95f);
 
-            float cooldown, cast = -1f, window = -1f, charge = -1f;
+            float cooldown, cast = -1f, window = -1f, charge = -1f, highlight;
 
             public AbilityProgress()
             {
@@ -489,20 +798,23 @@ namespace Fbt.View
                 generateVisualContent += Draw;
             }
 
-            public void SetProgress(float cooldownFraction, float castFraction, float windowFraction, float chargeFraction = -1f)
+            public void SetProgress(float cooldownFraction, float castFraction, float windowFraction, float chargeFraction = -1f, float highlightPulse = 0f)
             {
                 cooldownFraction = Mathf.Clamp01(cooldownFraction);
                 castFraction = castFraction < 0f ? -1f : Mathf.Clamp01(castFraction);
                 windowFraction = windowFraction < 0f ? -1f : Mathf.Clamp01(windowFraction);
                 chargeFraction = chargeFraction < 0f ? -1f : Mathf.Clamp01(chargeFraction);
+                highlightPulse = Mathf.Clamp01(highlightPulse);
                 if (Mathf.Abs(cooldown - cooldownFraction) < 0.002f
                     && Mathf.Abs(cast - castFraction) < 0.002f
                     && Mathf.Abs(window - windowFraction) < 0.002f
-                    && Mathf.Abs(charge - chargeFraction) < 0.002f) return;
+                    && Mathf.Abs(charge - chargeFraction) < 0.002f
+                    && Mathf.Abs(highlight - highlightPulse) < 0.015f) return;
                 cooldown = cooldownFraction;
                 cast = castFraction;
                 window = windowFraction;
                 charge = chargeFraction;
+                highlight = highlightPulse;
                 MarkDirtyRepaint();
             }
 
@@ -512,7 +824,8 @@ namespace Fbt.View
                 bool hasCast = cast >= 0f && cast < 1f;
                 bool hasCharge = charge >= 0f;
                 bool hasWindow = window > 0f;
-                if (!hasCd && !hasCast && !hasCharge && !hasWindow) return;
+                bool hasHighlight = highlight > 0f;
+                if (!hasCd && !hasCast && !hasCharge && !hasWindow && !hasHighlight) return;
 
                 var rect = contentRect;
                 if (rect.width <= 0f || rect.height <= 0f) return;
@@ -533,6 +846,17 @@ namespace Fbt.View
                     float sweep = cast * 360f;
                     if (sweep >= 0.5f)
                         mb.AddSector(center, radius, -90f, sweep, CastMaskColor);
+                }
+                if (hasHighlight)
+                {
+                    mb.AddRectFilled(rect, new Color(1.00f, 0.84f, 0.30f, 0.16f * highlight));
+                    const float inset = 1.5f;
+                    mb.AddRectOutline(
+                        new Vector2(rect.xMin + inset, rect.yMin + inset),
+                        Mathf.Max(0f, rect.width - inset * 2f),
+                        Mathf.Max(0f, rect.height - inset * 2f),
+                        2.5f,
+                        new Color(1.00f, 0.88f, 0.44f, 0.92f * highlight));
                 }
                 if (hasCharge)
                 {

@@ -1,0 +1,14 @@
+{
+  "primaryMeshSource": "rohan_brush.fbx",
+  "scale": 100.0,
+  "materials": [
+    {
+      "from": "Mat_RohanBrush",
+      "texture": "t_w4rhn01hude1.png",
+      "twoSided": true,
+      "alphaClip": false
+    }
+  ],
+  "hiddenNodes": [],
+  "clips": []
+}

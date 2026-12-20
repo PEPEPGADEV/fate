@@ -281,9 +281,8 @@ namespace Fbt.Core
                 float moveStep = Math.Min(dist - meleeStandOff, HwandoFollowSpeed * dt);
                 if (moveStep > 1e-3f)
                 {
-                    caster.Position = sim.Nav != null && sim.Nav.IsLoaded
-                        ? Simulation.SlideStep(sim.Nav, caster.Position, toTarget, moveStep)
-                        : caster.Position + toTarget * moveStep;
+                    int wLvl = Simulation.BoostWeakCombatLevel(caster, CombatLevel);
+                    caster.Position = sim.SlideStep(caster, caster.Position, toTarget, moveStep, wLvl);
                 }
             }
             Simulation.Face(caster, toTarget, instant: true);

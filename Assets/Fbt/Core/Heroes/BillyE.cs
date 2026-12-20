@@ -66,7 +66,6 @@ namespace Fbt.Core
             if (target.Unit == null) return true;
             return sim != null && caster != null && BillyTalents.HasQuickdraw(caster)
                 && target.Unit.Kind != UnitKind.Ward
-                && target.Unit.Team != caster.Team
                 && sim.CanHitEnemy(caster, target.Unit, isDirect: true);
         }
 
@@ -131,7 +130,7 @@ namespace Fbt.Core
             bool targetedStance = false;
             Vector2 aimPoint = target.Point;
             if (BillyTalents.HasQuickdraw(caster) && target.Unit != null && target.Unit.IsAlive
-                && target.Unit.Kind != UnitKind.Ward && target.Unit.Team != caster.Team
+                && target.Unit.Kind != UnitKind.Ward
                 && sim.CanHitEnemy(caster, target.Unit, isDirect: true))
             {
                 aimPoint = sim.SeenPosition(caster, target.Unit);

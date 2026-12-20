@@ -368,19 +368,20 @@ namespace Fbt.View
 
         void UpdateHeiAmbushChargeFx(HeiLoadoutView hv, Entry e, Unit unit, bool hidden)
         {
-            bool active = !hidden && unit != null && unit.IsAlive
+            bool meshHidden = e != null && e.MeshHidden;
+            bool active = !hidden && !meshHidden && unit != null && unit.IsAlive
                 && (HeiAmbushModifier.Of(unit) != null || unit.Casting is HeiR);
             if (!active || e?.Transform == null)
             {
                 bool hadOverlay = hv.AmbushDaggerOverlay != null && hv.AmbushDaggerOverlay.enabled;
                 hv.StopAmbushFx();
-                if (hadOverlay && hv.DaggerRenderer != null && !e.MeshHidden && !IsHeiHandDaggerOut(e, hv, unit))
+                if (hadOverlay && hv.DaggerRenderer != null && !meshHidden && !IsHeiHandDaggerOut(e, hv, unit))
                     hv.DaggerRenderer.enabled = true;
                 return;
             }
 
             bool outOfHand = IsHeiHandDaggerOut(e, hv, unit);
-            bool showGlowDagger = !outOfHand && !e.UsingTranslucentMaterials && hv.AmbushDaggerOverlay != null;
+            bool showGlowDagger = !outOfHand && !meshHidden && !e.UsingTranslucentMaterials && hv.AmbushDaggerOverlay != null;
             if (hv.AmbushDaggerOverlay != null && hv.AmbushDaggerOverlay.enabled != showGlowDagger)
                 hv.AmbushDaggerOverlay.enabled = showGlowDagger;
             if (hv.DaggerRenderer != null && !e.MeshHidden)

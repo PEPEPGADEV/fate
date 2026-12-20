@@ -372,7 +372,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (!u.IsAlive || u.Team == caster.Team) continue;
+                if (!u.IsAlive || !caster.IsSkillOpponent(u)) continue;
                 var m = BrunoBodyZipperModifier.Of(u, caster);
                 if (m == null || m.IsDetonating) continue;
                 found = true;
@@ -395,7 +395,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (!u.IsAlive || u.Team == caster.Team || u.IsHiddenFromMap || u.IsHiddenByItem) continue;
+                if (!u.IsAlive || !caster.IsSkillOpponent(u) || u.IsHiddenFromMap || u.IsHiddenByItem) continue;
                 var m = BrunoBodyZipperModifier.Of(u, caster);
                 if (m == null || m.IsDetonating) continue;
                 float dSq = Vector2.DistanceSquared(caster.Position, u.Position);
@@ -416,7 +416,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (!u.IsAlive || u.Team == caster.Team || u.IsHiddenFromMap || u.IsHiddenByItem) continue;
+                if (!u.IsAlive || !caster.IsSkillOpponent(u) || u.IsHiddenFromMap || u.IsHiddenByItem) continue;
                 var m = BrunoBodyZipperModifier.Of(u, caster);
                 if (m == null || m.IsDetonating) continue;
                 if (requireMinDelay && m.ArmElapsed < UnzipMinDelay - 1e-4f) continue;
@@ -532,9 +532,9 @@ namespace Fbt.Core
                 EmitCue(sim, caster, CueEvadeSuccess, caster.Position, attacker != null ? attacker.Id : 0);
             }
 
-            if (attacker == null || !attacker.IsAlive || attacker.Team == caster.Team) return;
+            if (attacker == null || !attacker.IsAlive || !caster.IsSkillOpponent(attacker)) return;
             var markTarget = attacker.SharesOwnerHealth ? sim.GetHero(attacker) : attacker;
-            if (markTarget == null || !markTarget.IsAlive || markTarget.Team == caster.Team) return;
+            if (markTarget == null || !markTarget.IsAlive) return;
             if (markTarget.Kind != UnitKind.Hero && markTarget.Kind != UnitKind.Master) return;
             if (Vector2.DistanceSquared(caster.Position, markTarget.Position) > EvadeMarkRadius * EvadeMarkRadius) return;
             if (!sim.CanHitEnemy(caster, markTarget, isDirect: true)) return;
@@ -596,7 +596,7 @@ namespace Fbt.Core
             }
 
             var markTarget = target.SharesOwnerHealth ? sim.GetHero(target) : target;
-            if (markTarget == null || !markTarget.IsAlive || markTarget.Team == caster.Team) return;
+            if (markTarget == null || !markTarget.IsAlive || !caster.IsSkillOpponent(markTarget)) return;
             if (markTarget.Kind != UnitKind.Hero && markTarget.Kind != UnitKind.Master) return;
             if (markTarget.IsComboProtected || markTarget.IsProtected || markTarget.IsHiddenFromMap) return;
 
@@ -654,7 +654,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (!u.IsAlive || u.Team == caster.Team || u.IsHiddenFromMap || u.IsHiddenByItem) continue;
+                if (!u.IsAlive || !caster.IsSkillOpponent(u) || u.IsHiddenFromMap || u.IsHiddenByItem) continue;
                 var m = BrunoBodyZipperModifier.Of(u, caster);
                 if (m == null || m.IsDetonating) continue;
                 if (Vector2.DistanceSquared(caster.Position, u.Position) > rangeSq) continue;

@@ -879,7 +879,7 @@ namespace Fbt.Core
             for (int uIdx = 0; uIdx < units.Count; uIdx++)
             {
                 var u = units[uIdx];
-                if (u == null || !u.IsAlive || u.Team == caster.Team || u.IsHiddenFromMap)
+                if (u == null || !u.IsAlive || u.IsHiddenFromMap)
                     continue;
                 bool validKind = u.Kind == UnitKind.Hero
                     || (u.Kind == UnitKind.Master && (u.MasterState == MasterState.Active || u.MasterState == MasterState.LenLastStand));
@@ -888,7 +888,7 @@ namespace Fbt.Core
 
                 if (!IsTouchingNetwork(sim, u.Position, nodeRadiusSq))
                     continue;
-                if (!sim.CanAffect(caster, u, isDirect: false))
+                if (!sim.CanHitEnemy(caster, u, isDirect: false))
                     continue;
 
                 var mod = sim.ApplyModifier<HeiDaggerWireSlowModifier>(u, caster, WireSlowDuration, isDirect: false);

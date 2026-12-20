@@ -60,7 +60,7 @@ namespace Fbt.Core
 
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) =>
             target.Unit != null && sim != null && caster != null
-            && target.Unit.Team != caster.Team && sim.CanHitEnemy(caster, target.Unit, isDirect: true);
+            && sim.CanHitEnemy(caster, target.Unit, isDirect: true);
 
         protected internal override bool CanCast(Simulation sim, Unit caster) =>
             MetalBatTalents.HasHeavyBall(caster);

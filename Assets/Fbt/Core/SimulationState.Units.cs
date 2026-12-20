@@ -246,7 +246,15 @@ namespace Fbt.Core
             }
             w.Write((sbyte)u.PendingCastAbilityIndex);
             if (u.PendingCastAbilityIndex >= 0)
+            {
                 w.Write(u.PendingCastTargetId);
+                w.Write(u.PendingCastIsVector);
+                if (u.PendingCastIsVector)
+                {
+                    Write(w, u.PendingCastVectorOffset);
+                    w.Write(u.PendingCastAngle);
+                }
+            }
 
             w.Write((byte)u.abilities.Count);
             uint cdMask = 0;
@@ -728,8 +736,20 @@ namespace Fbt.Core
                 int pendingTarget = r.ReadInt32();
                 if (pendingTarget < 0 || pendingTarget >= units.Count)
                     throw new InvalidDataException("Bad pending cast target.");
+                bool pendingVec = r.ReadBoolean();
+                Vector2 pendingOff = default;
+                float pendingAng = 0f;
+                if (pendingVec)
+                {
+                    pendingOff = ReadFiniteVector(r, "pending cast offset");
+                    pendingAng = r.ReadSingle();
+                    if (!float.IsFinite(pendingAng)) throw new InvalidDataException("Bad pending cast angle.");
+                }
                 u.PendingCastAbilityIndex = pendingIdx;
                 u.PendingCastTargetId = pendingTarget;
+                u.PendingCastIsVector = pendingVec;
+                u.PendingCastVectorOffset = pendingOff;
+                u.PendingCastAngle = pendingAng;
             }
 
             CheckCount(r.ReadByte(), u.abilities.Count);

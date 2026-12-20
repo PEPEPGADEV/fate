@@ -14,6 +14,8 @@ namespace Fbt.Core
     {
         public const string Name = "hei_d";
 
+        public override bool IsCounterAbility(Unit caster) => HeiTalents.HasFakeDeath(caster);
+
         public const int CueArm = 1;
         public const int CueFakeDeath = 2;
 

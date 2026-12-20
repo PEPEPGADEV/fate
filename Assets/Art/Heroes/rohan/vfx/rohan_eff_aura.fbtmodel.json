@@ -1,0 +1,14 @@
+{
+  "primaryMeshSource": "rohan_eff_aura.fbx",
+  "scale": 100.0,
+  "materials": [
+    {
+      "from": "Mat_RohanEffAura",
+      "texture": "4rhn01_eff_aura01.png",
+      "twoSided": true,
+      "alphaClip": false
+    }
+  ],
+  "hiddenNodes": [],
+  "clips": []
+}

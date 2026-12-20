@@ -242,6 +242,8 @@ namespace Fbt.Core
             // Hei is vulnerable and needs to be able to blink to weave the steel web around the hit victim.
             if (!source.IsAlive || source.IsStunned || source.IsTeleportLocked || source.IsAnchored)
                 return;
+            if (!Simulation.CanGrabEnemy(sim, source, target, EffectiveCombatLevel(source)))
+                return;
 
             BeginWeaveOnTarget(sim, source, target, projectile != null ? projectile.Direction : source.Facing, boosted);
         }

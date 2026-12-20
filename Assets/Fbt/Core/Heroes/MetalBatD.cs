@@ -273,7 +273,7 @@ namespace Fbt.Core
         internal override void OnOwnerDealtDamage(Simulation sim, Unit owner, Unit target, float damage)
         {
             if (!sim.IsAuthority || owner == null || !owner.IsAlive || !(damage > 0f)) return;
-            if (target == null || target.Team == owner.Team || target.Kind == UnitKind.Ward) return;
+            if (target == null || !owner.IsSkillOpponent(target) || target.Kind == UnitKind.Ward) return;
             OutOfCombatElapsed = 0f;
             if (!SuppressAbilitySpiritGain && sim.activeDamageSource == DamageSourceKind.Ability && !owner.ArePassivesDisabled)
                 AddSpirit(owner, SpiritOnAbilityHit);

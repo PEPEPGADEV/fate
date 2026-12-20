@@ -609,6 +609,13 @@ namespace Fbt.View
             }
             StopFirstPersonMovesOnExit(world, commandHero, combatActive);
 
+            for (int s = 0; s < storySkillSlotMap.Length; s++)
+                storySkillSlotMap[s] = skillDisorient != null ? skillDisorient.SkillSlotForKey(s) : s;
+            for (int s = 0; s < storyItemSlotMap.Length; s++)
+                storyItemSlotMap[s] = itemDisorient != null ? itemDisorient.ItemSlotForKey(s) : s;
+            if (HandleStoryDrawingMode(world, commandHero, slots, combatActive, forMaster, settings, keyboard, mouse, !overWorld, storySkillSlotMap, storyItemSlotMap))
+                return;
+
             bool hasAimPoint = worldInput || (!cursorSampled && combatActive && TryGetCachedGroundCursor(mouse, mousePos, out point));
             var originUnit = forMaster && controlled != null && controlled.MasterState == MasterState.Active ? controlled : masterAnchorHero;
             var castPoint = hasAimPoint ? point : (originUnit != null ? originUnit.Position + MasterCore.SafeForward(originUnit) * 200f : default);
@@ -791,11 +798,29 @@ namespace Fbt.View
                 for (int keySlot = 0; keySlot < GameSettings.SlotCount; keySlot++)
                 {
                     var bind = settings.GetSlotBind(keySlot);
-                    if (!settings.IsBindPressed(bind, keyboard, mouse)) continue;
+                    bool bindPressed = settings.IsBindPressed(bind, keyboard, mouse);
+                    bool altCommandBook = !bind.IsEmpty && !bind.Alt && bind.WithAlt().WasPressedThisFrame(keyboard, mouse);
+                    if (!bindPressed && !altCommandBook) continue;
+
+                    int i = skillDisorient != null ? skillDisorient.SkillSlotForKey(keySlot) : keySlot;
+                    if (altCommandBook && i >= 0 && i < slots.Count && slots[i] >= 0)
+                    {
+                        int altIndex = slots[i];
+                        if (world.IsSlotVisible(controlled, altIndex)
+                            && world.ActiveForm(controlled, altIndex) is ICommandBookAbility cmdBook
+                            && cmdBook.TryGetCommandBookState(world, controlled, out var cbState)
+                            && cbState.ReadySlotCount >= 2)
+                        {
+                            if (bind.UsesWheel) ConsumedWheelThisFrame = true;
+                            GameAudioManager.PlayUiClick();
+                            net?.RequestSelectCommandBookSlot(-1);
+                            continue;
+                        }
+                    }
+                    if (!bindPressed) continue;
                     if (bind.UsesWheel) ConsumedWheelThisFrame = true;
                     bool selfCast = settings.IsSelfCastActiveFor(bind, keyboard, mouse);
 
-                    int i = skillDisorient != null ? skillDisorient.SkillSlotForKey(keySlot) : keySlot;
                     if (skipWPress && i == 1) continue;
                     if (i < 0 || i >= slots.Count || slots[i] < 0) continue;
                     int index = slots[i];
@@ -805,6 +830,7 @@ namespace Fbt.View
 
                     var active = world.ActiveForm(controlled, index);
                     if (active.IsPassiveFor(controlled)) continue;
+                    if (TryOpenCommandBook(world, commandHero, controlled, active)) continue;
                     if (selfCast)
                     {
                         if (active is IEnemyHeroPickerAbility picker && picker.UsesEnemyHeroPicker(world, controlled))
@@ -845,6 +871,11 @@ namespace Fbt.View
                     }
                     else if (needsAim && mode == CastMode.Normal)
                     {
+                        if (active is ICommandBookAbility && (armedSlot == i || !active.IsReady))
+                        {
+                            OpenCommandBook(world, commandHero);
+                            continue;
+                        }
                         if ((!forMaster && comboFlight && i == 0) || ValidateSlotBeforeAim(world, commandHero, controlled, index, active, i))
                         {
                             ClearReadOnlyInspect();
@@ -861,6 +892,11 @@ namespace Fbt.View
                     }
                     else if (needsAim && mode == CastMode.QuickRelease && !bind.UsesWheel)
                     {
+                        if (active is ICommandBookAbility && !active.IsReady)
+                        {
+                            OpenCommandBook(world, commandHero);
+                            continue;
+                        }
                         if ((!forMaster && comboFlight && i == 0) || ValidateSlotBeforeAim(world, commandHero, controlled, index, active, i))
                         {
                             if (bind.BaseWasReleasedThisFrame(keyboard, mouse) || !IsBaseBindHeld(bind, keyboard, mouse))
@@ -1037,6 +1073,10 @@ namespace Fbt.View
                     {
                         hud.OpenDuelMerchant();
                     }
+                    else if (Perception.Find(own, PerceptionEffect.Circles) != null)
+                    {
+                        if (inspectedUnitId >= 0) SetInspectedUnit(-1);
+                    }
                     else
                     {
                         int picked = SelectUnitUnderCursor(world, own, mousePos);
@@ -1054,7 +1094,7 @@ namespace Fbt.View
                         {
                             SetInspectedUnit(picked);
                             var pickedUnit = world.GetUnit(picked);
-                            if (views != null) views.FlashOrderRing(picked, isEnemy: pickedUnit != null && own != null && pickedUnit.Team != own.Team);
+                            if (views != null) views.FlashOrderRing(picked, isEnemy: pickedUnit != null && own != null && own.IsSkillOpponent(pickedUnit));
                         }
                         else if (inspectedUnitId >= 0)
                         {
@@ -1098,6 +1138,8 @@ namespace Fbt.View
                         {
                             QueueCommandOrder(Order.AttackUnit(attackTargetId, point));
                             if (views != null) views.FlashOrderRing(attackTargetId, isEnemy: true);
+                            if (hudAlive && hud.cursorIllusions.Active)
+                                ShowPointerClick(mousePos, point, GameHud.GroundClickKind.Move, 1f);
                             suppressRmbMoveUntilRelease = true;
                         }
                         else
@@ -1122,13 +1164,13 @@ namespace Fbt.View
                             {
                                 if (allyClickId >= 0 && views != null)
                                     views.FlashOrderRing(allyClickId, isEnemy: false);
-                                else if (hudAlive)
-                                    hud.ShowGroundClick(point, GameHud.GroundClickKind.Move, 1f);
+                                if (hudAlive && (allyClickId < 0 || views == null || hud.cursorIllusions.Active))
+                                    ShowPointerClick(mousePos, point, GameHud.GroundClickKind.Move, 1f);
                                 nextHeldMovePulseTime = Time.unscaledTime + HeldMovePulseInterval;
                             }
                             else if (Time.unscaledTime >= nextHeldMovePulseTime)
                             {
-                                if (hudAlive) hud.ShowGroundClick(point, GameHud.GroundClickKind.Move, 0.72f);
+                                ShowPointerClick(mousePos, point, GameHud.GroundClickKind.Move, 0.72f);
                                 nextHeldMovePulseTime = Time.unscaledTime + HeldMovePulseInterval;
                             }
                         }
@@ -1261,13 +1303,15 @@ namespace Fbt.View
             {
                 QueueCommandOrder(Order.AttackUnit(targetId, point, fromAttackCommand: true));
                 if (views != null) views.FlashOrderRing(targetId, isEnemy: true);
+                if (hud != null && hud.cursorIllusions.Active)
+                    ShowPointerClick(mousePos, point, GameHud.GroundClickKind.AttackMove, 1.05f);
                 return;
             }
             if (!forMaster && !boostBlinkReady && !GameSettings.Current.GroundZoneInteractByAttackClick
                 && TryInteractGroundZone(world, commandHero, point, mousePos, fromAttackMove: true, allowAllyAttackMoveFallback: true))
                 return;
             QueueCommandOrder(Order.AttackMove(point).WithMaster(forMaster));
-            if (hud != null) hud.ShowGroundClick(point, GameHud.GroundClickKind.AttackMove, 1.05f);
+            ShowPointerClick(mousePos, point, GameHud.GroundClickKind.AttackMove, 1.05f);
         }
 
         internal void ClickItemSlot(int slot) =>
@@ -1402,7 +1446,7 @@ namespace Fbt.View
             {
                 int target = TargetUnderCursor(world, commandHero, mousePos, commandHero.Id);
                 var unitTarget = target >= 0 ? world.GetUnit(target) : null;
-                if (unitTarget == null || !world.CanHitEnemy(commandHero, unitTarget, isDirect: true) || !world.IsVisibleTo(unitTarget, commandHero))
+                if (unitTarget == null || unitTarget.Team == commandHero.Team || !world.CanHitEnemy(commandHero, unitTarget, isDirect: true) || !world.IsVisibleTo(unitTarget, commandHero))
                 {
                     NotifyRejected(-1, "НЕТ ЦЕЛИ");
                     return;
@@ -1430,7 +1474,8 @@ namespace Fbt.View
             var active = world.ActiveForm(controlled, index);
             var settings = GameSettings.Current;
             bool selfCast = settings.IsSelfCastHeld(Keyboard.current, Mouse.current);
-            if (active.IsPassiveFor(controlled) || TryOpenProjectionPicker(commandHero, controlled, index, active)) return;
+            if (active.IsPassiveFor(controlled) || TryOpenCommandBook(world, commandHero, controlled, active)
+                || TryOpenProjectionPicker(commandHero, controlled, index, active)) return;
             if (selfCast && active is IEnemyHeroPickerAbility hudPicker && hudPicker.UsesEnemyHeroPicker(world, controlled))
             {
                 NotifyRejected(slot, "НЕЛЬЗЯ НА СЕБЯ");
@@ -1469,6 +1514,24 @@ namespace Fbt.View
                 return;
             }
 
+            if (active is ICommandBookAbility && !active.IsReady)
+            {
+                OpenCommandBook(world, commandHero);
+                return;
+            }
+
+            if (active is ICommandBookAbility clickBook && clickBook.CastsAroundOwner(controlled) && controlled.Casting != active)
+            {
+                if (!clickBook.HasAnyAreaTargetInRange(world, controlled))
+                {
+                    if (clickBook.HasAnyAreaEnemyOnCooldownInRange(world, controlled, out float minCd))
+                        NotifyRejected(slot, $"КД НА ЦЕЛЬ ({minCd:0.0} с)");
+                    else
+                        NotifyRejected(slot, "НЕТ ЦЕЛЕЙ В РАДИУСЕ");
+                    return;
+                }
+            }
+
             if (ValidateSlotBeforeAim(world, commandHero, controlled, index, active, slot))
             {
                 if ((active.AimOnHudClickFor(controlled) || active.RequiresUnitTargetFor(controlled)) && controlled.Casting != active)
@@ -1495,6 +1558,11 @@ namespace Fbt.View
                 var targetHero = forMaster ? (world.GetMasterTargetHero(controlled) ?? commandHero) : commandHero;
                 var originUnit = forMaster && controlled.MasterState == MasterState.Active ? controlled : targetHero;
                 var aim = originUnit.Position + MasterCore.SafeForward(originUnit) * 200f;
+                if (world.IsAbilityCastBlockedByModifiers(controlled, active, CastTarget.At(aim), out string clickBlockReason))
+                {
+                    NotifyRejected(slot, clickBlockReason);
+                    return;
+                }
                 if (!forMaster && ZenitsuCombo.Of(commandHero)?.InFlight == true && slot == 0)
                     QueueCommandOrder(Order.CastLine(index, commandHero.Position, comboAngle));
                 else
@@ -1520,7 +1588,8 @@ namespace Fbt.View
             if (!world.IsSlotVisible(caster, index)) return false;
 
             var active = world.ActiveForm(caster, index);
-            if (active.IsPassiveFor(caster) || TryOpenProjectionPicker(commandHero, caster, index, active)) return false;
+            if (active.IsPassiveFor(caster) || TryOpenCommandBook(world, commandHero, caster, active)
+                || TryOpenProjectionPicker(commandHero, caster, index, active)) return false;
             if (!selfCast && TryOpenEnemyHeroPicker(world, commandHero, caster, slot, index, active)) return false;
 
             armedSlot = -1;
@@ -1550,6 +1619,54 @@ namespace Fbt.View
                 return true;
             }
 
+            if (active is ICommandBookAbility cmdBook && caster.Casting != active)
+            {
+                int directPick = PickUnitByRay(world, commandHero, mousePos, excludeUnitId: -1, includeTargetable: true,
+                    includeEnemyWardsOnly: false, includeAllWards: false, includeProtected: false, preferEnemy: false);
+                bool hoveredSelf = directPick == caster.Id;
+                if (cmdBook.CastsAroundOwner(caster))
+                {
+                    if (hoveredSelf)
+                    {
+                        OpenCommandBook(world, commandHero);
+                        return false;
+                    }
+                    if (!cmdBook.HasAnyAreaTargetInRange(world, caster))
+                    {
+                        if (cmdBook.HasAnyAreaEnemyOnCooldownInRange(world, caster, out float minCd))
+                            NotifyRejected(slot, $"КД НА ЦЕЛЬ ({minCd:0.0} с)");
+                        else
+                            NotifyRejected(slot, "НЕТ ЦЕЛЕЙ В РАДИУСЕ");
+                        return false;
+                    }
+                }
+                else
+                {
+                    bool allowSelf = active.AllowsSelfTarget(caster);
+                    bool preferAlly = active.PrefersAllyTarget(caster);
+                    if ((!hoveredSelf || allowSelf) && directPick >= 0 && world.GetUnit(directPick) is Unit directUnit
+                        && directUnit.Kind == UnitKind.Hero
+                        && (preferAlly
+                            ? (directUnit.Team == caster.Team && (allowSelf || directUnit.Id != caster.Id))
+                            : (world.CanHitEnemy(caster, directUnit, isDirect: true) && world.IsVisibleTo(directUnit, caster))))
+                    {
+                        float targetCd = world.Wtf ? 0f : cmdBook.TargetCooldownRemaining(directUnit.Id);
+                        if (targetCd > 1e-4f)
+                        {
+                            NotifyRejected(slot, $"КД НА ЦЕЛЬ ({targetCd:0.0} с)");
+                            return false;
+                        }
+                    }
+                    int pickedTargetId = (hoveredSelf && !allowSelf) ? -1 : TargetUnderCursorForAbility(world, commandHero, caster, active, mousePos);
+                    var pickedTarget = pickedTargetId >= 0 ? world.GetUnit(pickedTargetId) : null;
+                    if ((hoveredSelf && !allowSelf) || pickedTarget == null || !active.IsValidTarget(world, caster, CastTarget.On(pickedTarget)))
+                    {
+                        OpenCommandBook(world, commandHero);
+                        return false;
+                    }
+                }
+            }
+
             if (!ValidateSlotBeforeAim(world, commandHero, caster, index, active, slot)) return false;
 
             if (active.RequiresUnitTargetFor(caster) && caster.Casting != active)
@@ -1566,7 +1683,13 @@ namespace Fbt.View
                 }
                 if (unitTarget != null)
                 {
-                    if (active.IsValidTarget(world, caster, CastTarget.On(unitTarget)))
+                    var uTarget = CastTarget.On(unitTarget);
+                    if (world.IsAbilityCastBlockedByModifiers(caster, active, uTarget, out string unitBlockReason))
+                    {
+                        NotifyRejected(slot, unitBlockReason);
+                        return false;
+                    }
+                    if (active.IsValidTarget(world, caster, uTarget))
                     {
                         string validTargetReason = AbilityVisual.For(active)?.TargetRejectReason?.Invoke(world, commandHero, caster, active, unitTarget);
                         if (validTargetReason != null)
@@ -1588,9 +1711,16 @@ namespace Fbt.View
                                 return false;
                             }
                         }
+                        float cdLead = RemoteAbilityBufferLeadSeconds(caster);
+                        if (!active.IsReadyForTarget(world, caster, uTarget)
+                            && (cdLead <= 0f || active.CooldownRemainingForTarget(world, caster, uTarget) > cdLead))
+                        {
+                            NotifyRejected(slot, "ПЕРЕЗАРЯДКА");
+                            return false;
+                        }
                         var targetPos = selfCast ? unitTarget.Position : point;
                         QueueCommandOrder(Order.CastOn(index, unitTarget.Id, targetPos).WithMaster(forMaster));
-                        if (views != null) views.FlashOrderRing(unitTarget.Id, isEnemy: unitTarget.Team != commandHero.Team);
+                        if (views != null) views.FlashOrderRing(unitTarget.Id, isEnemy: commandHero.IsSkillOpponent(unitTarget));
                         return true;
                     }
                     string targetReason = AbilityVisual.For(active)?.TargetRejectReason?.Invoke(world, commandHero, caster, active, unitTarget);
@@ -1602,6 +1732,25 @@ namespace Fbt.View
                 }
                 if (active.AllowsPointTarget(caster))
                 {
+                    var ptTarget = CastTarget.At(point);
+                    float cdLead = RemoteAbilityBufferLeadSeconds(caster);
+                    if (!active.IsReadyForTarget(world, caster, ptTarget)
+                        && (cdLead <= 0f || active.CooldownRemainingForTarget(world, caster, ptTarget) > cdLead))
+                    {
+                        NotifyRejected(slot, "ПЕРЕЗАРЯДКА");
+                        return false;
+                    }
+                    if (!active.IsValidTarget(world, caster, ptTarget))
+                    {
+                        string ptReject = AbilityVisual.For(active)?.PointRejectReason?.Invoke(world, caster, active, point);
+                        NotifyRejected(slot, ptReject ?? "НЕЛЬЗЯ ПРИМЕНИТЬ ЗДЕСЬ");
+                        return false;
+                    }
+                    if (world.IsAbilityCastBlockedByModifiers(caster, active, ptTarget, out string ptBlockReason))
+                    {
+                        NotifyRejected(slot, ptBlockReason);
+                        return false;
+                    }
                     QueueCommandOrder(Order.Cast(index, point).WithMaster(forMaster));
                     return true;
                 }
@@ -1639,7 +1788,7 @@ namespace Fbt.View
                     var rangeHero = anchorHero ?? commandHero;
                     var origin = active.CenterRangeOnOwnerHero || (forMaster && caster.MasterState == MasterState.Parked) ? rangeHero.Position : caster.Position;
                     if (unitTarget != null && active.IsValidTarget(world, caster, CastTarget.On(unitTarget))
-                        && (unitTarget.Team == caster.Team || range <= 0f || System.Numerics.Vector2.Distance(origin, unitTarget.Position) <= range))
+                        && (!caster.IsSkillOpponent(unitTarget) || range <= 0f || System.Numerics.Vector2.Distance(origin, unitTarget.Position) <= range))
                     {
                         string targetReason = AbilityVisual.For(active)?.TargetRejectReason?.Invoke(world, commandHero, caster, active, unitTarget);
                         if (targetReason != null)
@@ -1648,7 +1797,7 @@ namespace Fbt.View
                             return false;
                         }
                         QueueCommandOrder(Order.CastOn(index, target, point).WithMaster(forMaster));
-                        if (views != null) views.FlashOrderRing(target, isEnemy: unitTarget.Team != commandHero.Team);
+                        if (views != null) views.FlashOrderRing(target, isEnemy: commandHero.IsSkillOpponent(unitTarget));
                         return true;
                     }
                 }
@@ -1666,6 +1815,12 @@ namespace Fbt.View
                     point = ResolvePriorityAirPointAim(world, caster, airPoint, mousePos, point);
             }
 
+            if (world.IsAbilityCastBlockedByModifiers(caster, active, CastTarget.At(point), out string areaBlockReason))
+            {
+                NotifyRejected(slot, areaBlockReason);
+                return false;
+            }
+
             QueueCommandOrder(Order.Cast(index, point).WithMaster(forMaster));
             return true;
         }
@@ -1675,6 +1830,7 @@ namespace Fbt.View
             if (net != null) net.BeforeNetworkTick -= OnBeforeNetworkTick;
             lastInputSampleFrame = -1;
             ResetFirstPersonMoveState();
+            ClearMangaDrawOnDisable();
             ClearTransientStateOnDisable();
         }
     }

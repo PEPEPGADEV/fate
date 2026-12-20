@@ -1,0 +1,174 @@
+"DOTAAbilities"
+{
+	"rohan_q"
+	{
+		"CombatLevel"		"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"		"0.16"
+			"custom_cooldown"		"2.0"
+			"range"				"1050"
+			"speed"				"1500"
+			"hit_radius"			"65"
+			"damage_multiplier"		"1.0"
+			"mark_duration"			"6"
+			"hits_required"			"3"
+			"melee_range"			"250"
+			"empowered_range"		"600"
+		}
+	}
+	"rohan_q_melee"
+	{
+		"CombatLevel"		"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"		"0.12"
+			"custom_cooldown"		"5.0"
+			"hit_count"			"3"
+			"hit_interval"			"0.14"
+			"damage_multiplier"		"0.65"
+			"knockback_distance"		"170"
+			"knockback_duration"		"0.14"
+			"punch_multiplier"		"1.35"
+			"punch_duration"		"0.45"
+			"jump_duration"			"0.30"
+			"jump_height"			"100"
+		}
+	}
+	"rohan_d"
+	{
+		"AbilityValues"
+		{
+			"custom_cast_time"		"0.22"
+			"custom_cooldown"		"0.40"
+			"cast_range"			"1000"
+			"leash_range"			"1250"
+			"per_target_cooldown"	"8.0"
+			"stand_leash_range"		"500"
+			"stand_magic_resist"		"30"
+			"stand_linger_duration"		"6.0"
+			"stand_return_speed"		"1800"
+			"stand_resummon_delay"		"0.22"
+		}
+	}
+	"rohan_w"
+	{
+		"CombatLevel"		"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"		"0.16"
+			"custom_cooldown"		"11.0"
+			"cast_range"		"450"
+			"leash_range"		"600"
+			"min_throw_distance"		"80"
+			"max_throw_distance"		"500"
+			"grab_hold_duration"		"0.16"
+			"impact_radius"		"260"
+			"damage_multiplier"		"1.65"
+			"slow_percent"		"50"
+			"slow_duration"		"1.5"
+		}
+	}
+	"rohan_e"
+	{
+		"CombatLevel"		"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"		"0.18"
+			"custom_cooldown"		"12.0"
+			"cast_range"		"185"
+			"leash_range"		"420"
+			"max_health_percent"		"10"
+			"stun_duration"		"0.50"
+			"knockback_distance"		"135"
+			"knockback_duration"		"0.14"
+			"disable_duration"		"5.0"
+		}
+	}
+	"rohan_e_stack"
+	{
+		"CombatLevel"		"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"		"0.16"
+			"custom_cooldown"		"10.0"
+			"cast_range"		"650"
+			"duration"		"20.0"
+			"trigger_radius"		"75"
+			"min_stack_spacing"		"200"
+			"sheet_count"		"8"
+			"sheet_range"		"1050"
+			"knockback_damage_multiplier"		"3.0"
+			"knockback_mark_stacks"		"1"
+			"max_stacks"		"3"
+		}
+	}
+	"rohan_r"
+	{
+		"CombatLevel"		"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"		"0.24"
+			"custom_cooldown"		"24.0"
+			"cast_range"		"400"
+			"leash_range"		"600"
+			"damage_multiplier"		"2.00"
+			"stun_duration"		"1.00"
+			"knockback_distance"		"55"
+			"knockback_duration"		"0.10"
+			"knockback_height"		"14"
+			"micro_knockback_distance"		"18"
+			"micro_knockback_duration"		"0.07"
+			"finish_knockback_distance"		"125"
+			"finish_knockback_duration"		"0.16"
+			"finish_knockback_height"		"28"
+			"lock_duration"		"5.0"
+		}
+	}
+	"rohan_f"
+	{
+		"AbilityValues"
+		{
+			"custom_cast_time"		"0.22"
+			"custom_cooldown"		"20.0"
+			"cast_range"		"600"
+			"leash_range"		"800"
+			"duration"		"12.0"
+			"move_speed_bonus"		"50"
+			"all_stats_bonus"		"15"
+		}
+	}
+	"rohan_t"
+	{
+		"AbilityValues"
+		{
+			"custom_cast_time"		"0.22"
+			"custom_cooldown"		"24.0"
+			"duration"				"3.0"
+			"cone_range"			"700"
+			"cone_angle"			"150"
+			"enemy_look_half_angle"	"85"
+			"gaze_required"			"1.0"
+			"look_away_reset"		"0.5"
+			"debuff_duration"		"2.0"
+			"turn_rate_scale"		"0.15"
+		}
+	}
+	"rohan_combo"
+	{
+		"AbilityValues"
+		{
+			"custom_cast_time"		"0.0"
+			"custom_cooldown"		"300.0"
+			"arm_window"			"1.5"
+			"revive_delay"			"1.5"
+			"time_stop_duration"	"1.0"
+			"revive_duration"		"2.0"
+			"revive_health_percent"	"50"
+			"push_radius"			"600"
+			"push_interval"			"0.12"
+			"level_bonus"			"1"
+			"move_speed_bonus"		"100"
+		}
+	}
+}

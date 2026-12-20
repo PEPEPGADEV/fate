@@ -42,6 +42,7 @@ namespace Fbt.View
             ActionBinding.Scoreboard => scoreboardBind,
             ActionBinding.PauseMatch => pauseMatchBind,
             ActionBinding.Ping => pingBind,
+            ActionBinding.DrawStory => drawStoryBind,
             ActionBinding.SelfCast => selfCastBind,
             _ => InputBind.Empty,
         };
@@ -193,6 +194,7 @@ namespace Fbt.View
             ActionBinding.Scoreboard => "Таблица счёта",
             ActionBinding.PauseMatch => "Пауза матча",
             ActionBinding.Ping => "Пинг на карте",
+            ActionBinding.DrawStory => "Режим рисования (Написать историю)",
             ActionBinding.SelfCast => "Применение на себя",
             _ => action.ToString(),
         };
@@ -331,6 +333,10 @@ namespace Fbt.View
                 case ActionBinding.Ping:
                     pingBind = bind;
                     setString(KeyPingStr, bind.ToString());
+                    break;
+                case ActionBinding.DrawStory:
+                    drawStoryBind = bind;
+                    setString(KeyDrawStoryStr, bind.ToString());
                     break;
                 case ActionBinding.SelfCast:
                     selfCastBind = bind;

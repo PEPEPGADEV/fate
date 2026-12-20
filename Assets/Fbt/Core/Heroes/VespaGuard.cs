@@ -14,6 +14,7 @@ namespace Fbt.Core
     public sealed class VespaGuard : Ability
     {
         public const string Name = "vespa_guard";
+        public override bool IsDefensiveAbility(Unit caster) => true;
 
         public int DefenseLevel { get; private set; } = 1;
         public float DefenseAngle { get; private set; } = 180f;

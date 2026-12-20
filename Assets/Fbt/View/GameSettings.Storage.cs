@@ -95,6 +95,7 @@ namespace Fbt.View
             scoreboardBind = LoadActionBind(KeyScoreboardStr, null, Key.None, DefaultScoreboardBind);
             pauseMatchBind = LoadActionBind(KeyPauseMatchStr, null, Key.None, DefaultPauseMatchBind);
             pingBind = LoadActionBind(KeyPingStr, null, Key.None, DefaultPingBind);
+            drawStoryBind = LoadActionBind(KeyDrawStoryStr, null, Key.None, DefaultDrawStoryBind);
             string rawSelfCast = getString(KeySelfCastStr, null);
             selfCastBind = rawSelfCast != null && InputBind.TryParseSelfCast(rawSelfCast, out var parsedSelfCast)
                 ? parsedSelfCast
@@ -263,6 +264,7 @@ namespace Fbt.View
                     WriteActionBind(ActionBinding.Scoreboard, DefaultScoreboardBind);
                     WriteActionBind(ActionBinding.PauseMatch, DefaultPauseMatchBind);
                     WriteActionBind(ActionBinding.Ping, DefaultPingBind);
+                    WriteActionBind(ActionBinding.DrawStory, DefaultDrawStoryBind);
                     WriteActionBind(ActionBinding.SelfCast, DefaultSelfCastBind);
                     SyncLegacyKeyFields();
                     break;

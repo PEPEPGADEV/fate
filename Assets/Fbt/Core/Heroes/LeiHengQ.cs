@@ -379,10 +379,10 @@ namespace Fbt.Core
             var dir = Simulation.SafeForwardOr(FlurryDirection, caster.Facing);
             FlurryDirection = dir;
             Simulation.Face(caster, dir, instant: true);
-            StepForwardMelee(sim, caster, dir, CloseStepDistance);
+            int slashLevel = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
+            StepForwardMelee(sim, caster, dir, CloseStepDistance, attackLevel: slashLevel, attackLevelClampDelta: clampDelta);
 
             var d = LeiHengD.Of(caster);
-            int slashLevel = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
             var ammo = d?.ConsumeOneRound(sim, caster) ?? LeiHengAmmoKind.None;
             int abIdx = caster.abilities.IndexOf(this);
             sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, abIdx, position: caster.Position,
@@ -397,7 +397,7 @@ namespace Fbt.Core
                 burn, TremorStacks, kbDist, kbDur, clampDelta: clampDelta);
         }
 
-        internal static void StepForwardMelee(Simulation sim, Unit caster, Vector2 dir, float stepDistance, int directTargetId = -1, bool useLivePositions = false)
+        internal static void StepForwardMelee(Simulation sim, Unit caster, Vector2 dir, float stepDistance, int directTargetId = -1, bool useLivePositions = false, int attackLevel = 0, int attackLevelClampDelta = 0)
         {
             caster.MoveTarget = null;
             caster.Knockback = null;
@@ -420,7 +420,7 @@ namespace Fbt.Core
             if (allowedStep <= 1e-4f) return;
 
             var origin = caster.Position;
-            var moved = Simulation.SlidePath(sim.Nav, origin, dir, allowedStep);
+            var moved = sim.SlidePath(caster, origin, dir, allowedStep, attackLevel, attackLevelClampDelta);
             if (sim.Nav != null && sim.Nav.IsLoaded)
             {
                 byte startZone = sim.Nav.ZoneId(origin.X, origin.Y);
@@ -709,9 +709,9 @@ namespace Fbt.Core
 
             var dir = Simulation.SafeDirection(caster.Position, target.Point, caster.Facing, out _);
             Simulation.Face(caster, dir, instant: true);
-            LeiHengSlashDashBase.StepForwardMelee(sim, caster, dir, StepDistance);
-
             int slashLevel = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
+            LeiHengSlashDashBase.StepForwardMelee(sim, caster, dir, StepDistance, attackLevel: slashLevel, attackLevelClampDelta: clampDelta);
+
             var ammo = LeiHengD.Of(caster)?.ConsumeOneRound(sim, caster) ?? LeiHengAmmoKind.None;
             LastExecutedAmmo = ammo;
             int abIdx = caster.abilities.IndexOf(this);

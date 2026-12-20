@@ -567,16 +567,11 @@ namespace Fbt.Core
             }
         }
 
-        internal static bool StepDashSlide(Simulation sim, Unit caster, Vector2 moveDir, float step)
+        internal static bool StepDashSlide(Simulation sim, Unit caster, Vector2 moveDir, float step, int attackLevel = 2, int attackLevelClampDelta = 0)
         {
             var start = caster.Position;
-            if (sim.Nav != null && sim.Nav.IsLoaded)
-            {
-                caster.Position = Simulation.SlideStep(sim.Nav, start, moveDir, step);
-                return step > 1e-3f && Vector2.Distance(start, caster.Position) < Math.Min(step * 0.15f, 1.5f);
-            }
-            caster.Position = start + moveDir * step;
-            return false;
+            caster.Position = sim.SlideStep(caster, start, moveDir, step, attackLevel, attackLevelClampDelta);
+            return step > 1e-3f && Vector2.Distance(start, caster.Position) < Math.Min(step * 0.15f, 1.5f);
         }
 
         // A downed Master and Len in her last stand still have HP, but cannot be carried.

@@ -38,6 +38,7 @@ namespace Fbt.View
         Scoreboard,
         PauseMatch,
         Ping,
+        DrawStory,
         SelfCast,
     }
 
@@ -96,6 +97,10 @@ namespace Fbt.View
 
         public static InputBind FromMouse(BindMouseButton mouse, bool ctrl = false, bool alt = false, bool shift = false) =>
             mouse != BindMouseButton.None ? new InputBind(Key.None, mouse, ctrl, alt, shift) : Empty;
+
+        public InputBind WithAlt() => IsEmpty
+            ? Empty
+            : new InputBind(Key, Mouse, Ctrl, alt: true, Shift);
 
         public bool Equals(InputBind other) =>
             Key == other.Key && Mouse == other.Mouse && Ctrl == other.Ctrl && Alt == other.Alt && Shift == other.Shift;

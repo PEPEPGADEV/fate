@@ -74,6 +74,7 @@ namespace Fbt.View
             Loadouts.Billy => "Billy",
             Loadouts.Ricardo => "Ricardo",
             Loadouts.Bruno or Loadouts.BrunoStand => "Bruno",
+            Loadouts.Rohan or Loadouts.RohanStand => "Rohan",
             Loadouts.TohnoShiki => "TohnoShiki",
             Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.HeraclesSummon => "Masters",
             _ => null,

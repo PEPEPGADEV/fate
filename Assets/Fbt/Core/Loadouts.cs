@@ -42,6 +42,11 @@ namespace Fbt.Core
         public const string BrunoHero = "npc_dota_hero_bruno_template";
         public const string BrunoStand = "bruno_stand";
 
+        /// <summary>Kishibe Rohan (JoJo Part 4) &amp; Heaven's Door Stand unit.</summary>
+        public const string Rohan = "rohan";
+        public const string RohanHero = "npc_dota_hero_rohan";
+        public const string RohanStand = "rohan_stand";
+
         /// <summary>Tohno Shiki (Tsukihime): sandbox-only hero with three runtime form models.</summary>
         public const string TohnoShiki = "tohno_shiki";
         public const string TohnoShikiHero = "npc_dota_hero_tohno_shiki_template";
@@ -60,8 +65,8 @@ namespace Fbt.Core
         public const string Squash = "squash";
         public const string HitogamiRat = "hitogami_rat";
 
-        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno };
-        public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, TohnoShiki };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, TohnoShiki };
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableMasters = new[] { Kiritsugu, Rin, Ilyasviel, Len, Shiro };
 
         public static bool IsSandboxOnly(string loadout) => loadout == TohnoShiki;
@@ -71,7 +76,7 @@ namespace Fbt.Core
 
         public static bool IsKnownLoadout(string loadout) =>
             HeroKey(loadout) != null || IsMaster(loadout)
-            || loadout == Proto || loadout == HeraclesSummon || loadout == HeroDecoy || loadout == BrunoStand
+            || loadout == Proto || loadout == HeraclesSummon || loadout == HeroDecoy || loadout == BrunoStand || loadout == RohanStand
             || loadout == WardObserver || loadout == WardSentry
             || loadout == StrashilkaMine || loadout == StrashilkaHunter || loadout == Squash || loadout == HitogamiRat;
 
@@ -87,6 +92,7 @@ namespace Fbt.Core
             Billy => BillyHero,
             Ricardo => RicardoHero,
             Bruno => BrunoHero,
+            Rohan => RohanHero,
             TohnoShiki => TohnoShikiHero,
             _ => null,
         };
@@ -105,6 +111,8 @@ namespace Fbt.Core
             Hei => 185f,
             Bruno => 186f,
             BrunoStand => 194f,
+            Rohan => 184f,
+            RohanStand => 168f,
             TohnoShiki => 184f,
             Kiritsugu => 180f,
             Rin => 179f,
@@ -254,6 +262,8 @@ namespace Fbt.Core
         static readonly int[] RicardoSlots = { 0, 1, 2, 3, 4, 5, 6, 7 };
         // Bruno Bucciarati: Q(6 = Zipper Arm, overridden by 3 ExitQ / 9 RideKick), W(7 = Zipper Glide, overridden by 4 ExitW / 8 Recast / 10 RideReverse), E(15 = Zipper Split / 16 = Unzip, overridden by 5 ExitE), D(13 = Stand Barrier), F(0 = Open Zipper), R(14 = Ari Rush), T(11 = Zipper Slam / 12 = Arrivederci at 3 stacks), G(2 = Passione Gang Beatdown); hidden Stand controller at 1.
         static readonly int[] BrunoSlots = { 6, 7, 15, 13, 0, 14, 11, 2 };
+        // Q (6) automatically switches to melee (7). Keep existing ability indices stable.
+        static readonly int[] RohanSlots = { 6, 5, 1, 0, 3, 2, 4, 11 };
         // Tohno Shiki (sandbox): Q(0), W(1), E(2), D(3 = stance swap), F(5 = SatsujinkiF, hidden until 100 Tohno stacks), R(4 = 17·Split), G(10 = Mystic Eyes);
         // hidden Nanaya stance skills at 6 (Q), 7 (W), 8 (E), 9 (R), 11 (G).
         static readonly int[] TohnoShikiSlots = { 0, 1, 2, 3, 5, 4, -1, 10 };
@@ -280,6 +290,7 @@ namespace Fbt.Core
             Billy => BillySlots,
             Ricardo => RicardoSlots,
             Bruno => BrunoSlots,
+            Rohan => RohanSlots,
             TohnoShiki => TohnoShikiSlots,
             Kiritsugu or Rin => MasterSlots,
             Ilyasviel => IlyasvielSlots,
@@ -503,6 +514,30 @@ namespace Fbt.Core
                 case BrunoStand:
                     unit.MagicResistance = 0.30f;
                     unit.AddAbility(new BrunoStandCore());
+                    return;
+                case Rohan:
+                    unit.AddAbility(RohanStandController.FromData());
+                    var ripPage = RohanE.FromData();
+                    unit.AddAbility(ripPage);
+                    unit.AddAbility(RohanR.FromData());
+                    var inspiration = RohanF.FromData();
+                    unit.AddAbility(inspiration);
+                    unit.AddAbility(RohanT.FromData());
+                    unit.AddAbility(RohanW.FromData());
+                    var paper = RohanQ.FromData();
+                    unit.AddAbility(paper);
+                    paper.Melee.CastFrom = paper;
+                    unit.AddAbility(paper.Melee);
+                    ripPage.PaperStack.CastFrom = ripPage;
+                    unit.AddAbility(ripPage.PaperStack);
+                    inspiration.ZealDash.CastFrom = inspiration;
+                    unit.AddAbility(inspiration.ZealDash);
+                    unit.AddAbility(new RohanStoryAbility());
+                    unit.AddAbility(RohanCombo.FromData());
+                    return;
+                case RohanStand:
+                    unit.MagicResistance = 0.30f;
+                    unit.AddAbility(new RohanStandCore());
                     return;
                 case TohnoShiki:
                 {

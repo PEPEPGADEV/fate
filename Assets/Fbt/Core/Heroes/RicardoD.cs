@@ -193,7 +193,7 @@ namespace Fbt.Core
             if (target == null) return false;
             if (RicardoVendettaModifier.Of(target, caster)?.Stacks > 0) return true;
             var strict = RicardoStrictRulePenaltyModifier.Of(target);
-            return strict != null && strict.HasStrictMark && (caster == null || target.Team != caster.Team);
+            return strict != null && strict.HasStrictMark && (caster == null || caster.IsSkillOpponent(target));
         }
 
         public bool IsEmpoweredTarget(Unit caster, Unit target) =>
@@ -241,7 +241,7 @@ namespace Fbt.Core
         {
             if (sim == null || !sim.IsAuthority || caster == null || target == null || addStacks <= 0) return;
             if (!permanentUntilConsumed && (!caster.IsAlive || caster.ArePassivesDisabled)) return;
-            if (target.Kind != UnitKind.Hero || target.Team == caster.Team || !target.IsAlive) return;
+            if (target.Kind != UnitKind.Hero || !caster.IsSkillOpponent(target) || !target.IsAlive) return;
 
             int maxMarks = RicardoTalents.HasTheMiddle(caster) ? RicardoTalents.TheMiddleMaxMarks : 1;
             float dur = EffectiveMarkDuration(caster);
@@ -759,7 +759,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (!u.IsAlive || u.Team == caster.Team || u.Kind != UnitKind.Hero) continue;
+                if (!u.IsAlive || !caster.IsSkillOpponent(u) || u.Kind != UnitKind.Hero) continue;
                 float bestRem = -2f;
                 var vendetta = RicardoVendettaModifier.Of(u, caster);
                 if (vendetta != null && vendetta.Stacks > 0)

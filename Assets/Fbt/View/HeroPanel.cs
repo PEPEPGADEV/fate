@@ -17,16 +17,20 @@ namespace Fbt.View
     {
         sealed class Slot
         {
-            public VisualElement Root, Image, AltPip, Fallback;
-            public AbilityProgress Progress;
-            public Label Cooldown, Keycap, Counter, ChargeTimer, QueueBadge;
+            public VisualElement Root, Image, AltPip, AltCard, AltCardImage, Fallback, SealedOverlay, SealedFlash, SealedFlyer, SealedFlyerFrame;
+            public VisualElement[] SealedScraps;
+            public AbilityProgress Progress, AltCardProgress;
+            public Label Cooldown, Keycap, Counter, ChargeTimer, AltCardCooldown, QueueBadge, SealedTimer;
             public int SlotIndex;
             public int AbilityIndex;
             public string Key;
-            public Texture2D ShownIcon;
-            public string ShownCooldown, ShownCounter, ShownChargeTimer, ShownQueue;
+            public Texture2D ShownIcon, ShownAltIcon;
+            public string ShownCooldown, ShownCounter, ShownChargeTimer, ShownAltCooldown, ShownQueue, ShownSealedTimer;
             public int ShownCountCur = int.MinValue, ShownCountMax = int.MinValue, ShownSealCost = int.MinValue;
             public int ShownQueued = -1;
+            public bool ShownSealed;
+            public bool SealedStateInit;
+            public float SealedAnimStart = -10f;
             public float RejectUntil;
         }
 
@@ -164,6 +168,11 @@ namespace Fbt.View
         bool IsReadOnlyInspect => isInspecting && !isCommandingInspected;
         bool inspectedFogged;
         bool inspectedHeroFogged;
+        bool inspectedSkillsFogged;
+        bool masterCardSkillsFogged;
+        bool hideEnemyDetails;
+        bool restrictEnemyItems;
+        bool hideAbilityCooldowns => inspectedSkillsFogged || restrictEnemyItems;
         bool hasSeenInspectData;
         bool hasSeenInspectHeroData;
         bool seenInspectHasRelic;
@@ -174,7 +183,9 @@ namespace Fbt.View
         int shownDisorientKeySig = int.MinValue;
 
         int shownHp = -1, shownMaxHp = -1, shownBarrier = -1;
+        int lastSeenLivingHp = -1;
         bool shownInfiniteHp;
+        bool shownHealthFake;
         float damageTrailFraction = 1f;
         float peakLockDuration;
         int shownAgi = -1, shownAgiBonus = -999, shownStr = -1, shownStrBonus = -999, shownInt = -1, shownIntBonus = -999, shownSpd = -1, shownMr = -1, shownTurn = -1;
@@ -366,6 +377,16 @@ namespace Fbt.View
             isCommandingInspected = isInspecting && canCommandInspected;
             bool isEnemyInspect = isInspecting && ownHero != null && unit.Team != ownHero.Team;
             bool canPreview = net != null && net.CanPreview;
+            bool inspectEnemies = isEnemyInspect && ownHero.CanInspectEnemies;
+            // Sandbox control normally bypasses fog. Keep the passive's skill timers tied to real sight.
+            bool skillsOutOfSight = isInspecting && !inspectedVisible && (!canPreview || inspectEnemies);
+            bool restrictItems = isEnemyInspect && !canPreview && !inspectEnemies;
+            if (inspectedSkillsFogged != skillsOutOfSight || restrictEnemyItems != restrictItems)
+                nextTooltipRefresh = 0f;
+            inspectedSkillsFogged = skillsOutOfSight;
+            restrictEnemyItems = restrictItems;
+            hideEnemyDetails = (isEnemyInspect && !canPreview) || inspectedSkillsFogged;
+            inspectedVisible |= canPreview;
             inspectedFogged = isInspecting && !inspectedVisible;
 
             var srcHero = isInspecting
@@ -397,6 +418,7 @@ namespace Fbt.View
                 damageTrailFraction = -1f;
                 peakLockDuration = 0f;
                 shownHp = shownMaxHp = shownBarrier = -1;
+                lastSeenLivingHp = -1;
                 shownInfiniteHp = false;
                 shownStatusKind = -1;
                 shownStatusFrac = -1f;
@@ -483,7 +505,7 @@ namespace Fbt.View
                     var relicUnit = heroForStats;
                     var relicId = relicUnit != null ? ItemCatalog.RelicForHero(relicUnit.Loadout) : ItemId.None;
                     bool hasRelic = relicId != ItemId.None && relicUnit != null
-                        && (isInspecting ? (heroStatsVisible ? relicUnit.HasItem(relicId) : seenInspectHasRelic) : relicUnit.HasItem(relicId));
+                        && (restrictEnemyItems && !heroStatsVisible ? seenInspectHasRelic : relicUnit.HasItem(relicId));
                     string badge = isMaster ? "М"
                         : unit != null && unit.Kind == UnitKind.Ward ? "В"
                         : hasRelic ? "★"
@@ -584,7 +606,7 @@ namespace Fbt.View
                 else if (hoveredItemSlot >= 0)
                 {
                     RefreshItemTooltipContent(hoveredItemSlot);
-                    PositionTooltipAbove(itemSlotViews[hoveredItemSlot].Root, isRefresh: true);
+                    if (hoveredItemSlot >= 0) PositionTooltipAbove(itemSlotViews[hoveredItemSlot].Root, isRefresh: true);
                 }
                 else if (hoveredGrailBoon > 0)
                 {
@@ -653,6 +675,22 @@ namespace Fbt.View
                     healthLabel.text = "В ТУМАНЕ";
                     healthBar.SetFill(0f, 0f);
                 }
+                else if (lastSeenLivingHp >= 0 && shownMaxHp > 0)
+                {
+                    // Allow an illusion to start or expire while inspecting a hero who left sight.
+                    bool healthFake = Perception.Find(ownHero, PerceptionEffect.Health) != null;
+                    int hp = Mathf.CeilToInt(HudPerception.Health(world, ownHero, unit, shownMaxHp, lastSeenLivingHp));
+                    int barrier = healthFake ? 0 : shownBarrier;
+                    if (hp != shownHp || barrier != shownBarrier)
+                    {
+                        shownHp = hp;
+                        shownBarrier = barrier;
+                        healthLabel.text = LivingHpText(hp, shownMaxHp, barrier, shownInfiniteHp);
+                        damageTrailFraction = Mathf.Clamp01((float)hp / shownMaxHp);
+                        healthBar.SetColor(damageTrailFraction <= 0.3f ? HudTheme.LowHealthFill : HudTheme.HealthFill);
+                        healthBar.SetFill(damageTrailFraction, damageTrailFraction, 0f, Mathf.Clamp01((float)barrier / shownMaxHp));
+                    }
+                }
                 if (shownState != "В ТУМАНЕ")
                 {
                     shownState = "В ТУМАНЕ";
@@ -673,6 +711,7 @@ namespace Fbt.View
                 && unit.Team != ownHero.Team && unit.HidesHealthFromEnemies;
             if (hideEnemyHp)
             {
+                lastSeenLivingHp = -1;
                 shownHp = shownMaxHp = shownBarrier = -1;
                 shownInfiniteHp = false;
                 healthLabel.text = "?";
@@ -682,12 +721,15 @@ namespace Fbt.View
             }
             else
             {
+                bool healthFake = Perception.Find(ownHero, PerceptionEffect.Health) != null;
                 var hpPool = world != null && unit != null ? world.HealthPoolUnit(unit) : unit;
-                int hp = unit != null ? Mathf.CeilToInt(unit.Health) : 0;
                 float maxF = hpPool != null ? hpPool.MaxHealth : 0f;
+                int hp = Mathf.CeilToInt(HudPerception.Health(world, ownHero, unit, maxF));
+                lastSeenLivingHp = unit != null && unit.IsAlive && !(unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Downed)
+                    ? Mathf.CeilToInt(unit.Health) : -1;
                 int max = Mathf.CeilToInt(maxF);
                 bool infiniteHp = world != null && hpPool != null && world.Dummy.IsInfiniteHpTarget(world, hpPool);
-                float barrierVal = hpPool != null ? hpPool.Barrier : 0f;
+                float barrierVal = healthFake || hpPool == null ? 0f : hpPool.Barrier;
                 int barrier = Mathf.CeilToInt(barrierVal);
                 float hpFraction = maxF > 0f ? Mathf.Clamp01((float)hp / maxF) : 0f;
                 float barrierFraction = maxF > 0f ? Mathf.Clamp01(barrierVal / maxF) : 0f;
@@ -703,7 +745,9 @@ namespace Fbt.View
                     healthBar.SetColor(max > 0 && hpFraction <= 0.3f ? HudTheme.LowHealthFill : HudTheme.HealthFill);
                 }
 
-                if (unit == null || damageTrailFraction < 0f || hpFraction >= damageTrailFraction)
+                bool fakeToggled = healthFake != shownHealthFake;
+                shownHealthFake = healthFake;
+                if (unit == null || fakeToggled || damageTrailFraction < 0f || hpFraction >= damageTrailFraction)
                     damageTrailFraction = hpFraction;
                 else if (world == null || !world.IsSimulationPaused)
                     damageTrailFraction = Mathf.MoveTowards(damageTrailFraction, hpFraction, Time.unscaledDeltaTime * 0.65f);
@@ -772,11 +816,11 @@ namespace Fbt.View
 
             static string deadText(Unit u, int h, int m, int b, bool inf) =>
                 u.Kind == UnitKind.Master && u.MasterState == MasterState.Downed ? $"ПОВЕРЖЕН  (1 / {m})"
-                : u.IsAlive
-                    ? (b > 0
-                        ? (inf ? $"{h} (+{b}) / {m}  ∞" : $"{h} (+{b}) / {m}")
-                        : (inf ? $"{h} / {m}  ∞" : $"{h} / {m}"))
-                    : $"ПОГИБ  (0 / {m})";
+                : u.IsAlive ? LivingHpText(h, m, b, inf) : $"ПОГИБ  (0 / {m})";
+
+            static string LivingHpText(int h, int m, int b, bool inf) =>
+                b > 0 ? (inf ? $"{h} (+{b}) / {m}  ∞" : $"{h} (+{b}) / {m}")
+                    : (inf ? $"{h} / {m}  ∞" : $"{h} / {m}");
         }
 
         void UpdateStats(Unit unit, Unit heroRef)

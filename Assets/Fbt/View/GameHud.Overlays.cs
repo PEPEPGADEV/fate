@@ -272,7 +272,23 @@ namespace Fbt.View
                 if (hasRangeCircle && rangeCircleRadius > 0f)
                     ProjectCircle(cam, rangeCircleOrigin, rangeCircleRadius, projectedCirclePoints);
                 if (hasCursorRing && cursorRingRadius > 0f)
+                {
                     ProjectCircle(cam, cursorRingOrigin, cursorRingRadius, projectedCursorPoints);
+                    if (cursorIllusions.Active && playerInput != null && Mouse.current != null)
+                    {
+                        var mousePos = Mouse.current.position.ReadValue();
+                        for (int i = 0; i < CursorIllusions.Count; i++)
+                        {
+                            if (i == cursorIllusions.LiveIndex) continue;
+                            if (!playerInput.ScreenPointOnGround(cursorIllusions.ScreenPoint(mousePos, i), out var center)) continue;
+                            center = playerInput.ClampCursorRingPoint(world, center);
+                            ProjectClippedCircle(cam, center, cursorRingRadius, RangeCircleSegments, cursorRingColor, 2f);
+                            if (hasOuterCursorRing)
+                                ProjectClippedDashedCircleInto(cam, center, outerCursorRingRadius, 36, outerCursorRingColor,
+                                    2f, projectedZoneArcs, projectedZonePoints);
+                        }
+                    }
+                }
                 ProjectExtraAimOverlays(cam);
                 if (hasHoverRing && hoverRingRadius > 0f)
                     ProjectCircle(cam, hoverRingOrigin, hoverRingRadius, projectedHoverPoints);

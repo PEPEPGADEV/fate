@@ -71,6 +71,7 @@ namespace Fbt.Core
     public sealed class BrunoStandBarrier : Ability, ISameTickStunGuardAbility
     {
         public const string Name = "bruno_stand_barrier";
+        public override bool IsDefensiveAbility(Unit caster) => true;
 
         public const int CueBarrierRaise = 1;
         public const int CueBarrierLower = 2;

@@ -83,6 +83,7 @@ namespace Fbt.View
         static bool hasChameleonEntries;
         static readonly List<GroundDecalEntry> groundDecals = new List<GroundDecalEntry>(8);
         static readonly List<GroundDecalOccluderEntry> groundDecalOccluders = new List<GroundDecalOccluderEntry>(8);
+        static bool requireHeroStencil;
         static Texture fowTexture;
         static Vector4 fowBounds;
         static Vector4 fowTexelSize;
@@ -103,12 +104,14 @@ namespace Fbt.View
 
         Material material;
         Material noirAimMaterial;
+        Material mangaDrawMaterial;
         Material mysticEyesMaterial;
         Pass pass;
         TranslucentHeroPass translucentHeroPass;
         RendSpacePass rendSpacePass;
         SumiEPass sumiEPass;
         NoirAimPass noirAimPass;
+        MangaDrawPass mangaDrawPass;
         MysticEyesPass mysticEyesPass;
 
         internal static void SetTarget(Renderer[] renderers, Renderer skip, Color color)
@@ -139,16 +142,18 @@ namespace Fbt.View
 
         internal static void ClearTranslucentEntries() { translucentEntries.Clear(); hasChameleonEntries = false; }
 
-        internal static void SetGroundDecals(List<GroundDecalEntry> decals, List<GroundDecalOccluderEntry> occluders)
+        internal static void SetGroundDecals(List<GroundDecalEntry> decals, List<GroundDecalOccluderEntry> occluders, bool requireStencil = false)
         {
             groundDecals.Clear();
             groundDecalOccluders.Clear();
-            if (decals == null || decals.Count == 0) return;
-            groundDecals.AddRange(decals);
-            if (occluders != null && occluders.Count > 0) groundDecalOccluders.AddRange(occluders);
+            requireHeroStencil = requireStencil;
+            bool hasDecals = decals != null && decals.Count > 0;
+            if (hasDecals) groundDecals.AddRange(decals);
+            if ((hasDecals || requireStencil) && occluders != null && occluders.Count > 0)
+                groundDecalOccluders.AddRange(occluders);
         }
 
-        internal static void ClearGroundDecals() { groundDecals.Clear(); groundDecalOccluders.Clear(); }
+        internal static void ClearGroundDecals() { groundDecals.Clear(); groundDecalOccluders.Clear(); requireHeroStencil = false; }
 
         internal static void SetFogOfWar(Texture tex, Vector4 bounds, Vector4 texelSize, Color color)
         {
@@ -177,7 +182,7 @@ namespace Fbt.View
         internal static bool HasActiveTarget => hasTarget && targetRenderers != null && targetRenderers.Length > 0;
         internal static bool HasStatusEntries => statusEntries.Count > 0;
         internal static bool HasTranslucentEntries => translucentEntries.Count > 0;
-        internal static bool HasGroundDecals => groundDecals.Count > 0;
+        internal static bool HasGroundDecals => groundDecals.Count > 0 || (requireHeroStencil && groundDecalOccluders.Count > 0);
         internal static bool HasFogOfWar => hasFogOfWar && fowTexture != null;
         internal static bool HasRendSpace => rendSpaceIntensity > 0.001f;
         static bool SuppressesWorldOverlays => FollowCamera.BlackBackdropActive;
@@ -292,7 +297,7 @@ namespace Fbt.View
                 var resources = frameData.Get<UniversalResourceData>();
                 if (!resources.activeColorTexture.IsValid()) return;
 
-                if (!SuppressesWorldOverlays && groundDecals.Count > 0 && resources.cameraDepthTexture.IsValid() && resources.activeDepthTexture.IsValid())
+                if (!SuppressesWorldOverlays && HasGroundDecals && resources.cameraDepthTexture.IsValid() && resources.activeDepthTexture.IsValid())
                     RecordGroundDecalsPass(renderGraph, resources);
 
                 if (!SuppressesWorldOverlays && HasFogOfWar && !SuppressesFogOfWar && resources.cameraDepthTexture.IsValid())
@@ -344,7 +349,8 @@ namespace Fbt.View
                     if (z1 > maxZ) maxZ = z1;
                     decalCount++;
                 }
-                if (decalCount == 0) return;
+                bool writeAllOccluders = requireHeroStencil;
+                if (decalCount == 0 && !writeAllOccluders) return;
 
                 decalOccluderList.Clear();
                 for (int i = 0; i < groundDecalOccluders.Count; i++)
@@ -355,14 +361,18 @@ namespace Fbt.View
                     {
                         var r = entry.Renderers[rIdx];
                         if (r == null || r == entry.Skip || !r.enabled || !r.gameObject.activeInHierarchy) continue;
-                        var rb = r.bounds;
-                        var rMin = rb.min;
-                        var rMax = rb.max;
-                        if (rMax.x < minX || rMin.x > maxX || rMax.y < minY || rMin.y > maxY || rMax.z < minZ || rMin.z > maxZ)
-                            continue;
+                        if (!writeAllOccluders)
+                        {
+                            var rb = r.bounds;
+                            var rMin = rb.min;
+                            var rMax = rb.max;
+                            if (rMax.x < minX || rMin.x > maxX || rMax.y < minY || rMin.y > maxY || rMax.z < minZ || rMin.z > maxZ)
+                                continue;
+                        }
                         decalOccluderList.Add(r);
                     }
                 }
+                if (decalCount == 0 && decalOccluderList.Count == 0) return;
 
                 using (var builder = renderGraph.AddRasterRenderPass<GroundDecalsData>("Fbt Ground Decals", out var data))
                 {
@@ -791,6 +801,15 @@ namespace Fbt.View
                 requiresIntermediateTexture = true,
                 Material = noirAimMaterial,
             };
+            var mangaShader = Resources.Load<Shader>("MangaDraw") ?? Shader.Find("Fbt/MangaDraw");
+            if (mangaShader != null && mangaDrawMaterial == null)
+                mangaDrawMaterial = CoreUtils.CreateEngineMaterial(mangaShader);
+            mangaDrawPass = new MangaDrawPass
+            {
+                renderPassEvent = RenderPassEvent.AfterRenderingTransparents + 2,
+                requiresIntermediateTexture = true,
+                Material = mangaDrawMaterial,
+            };
             var mysticShader = Resources.Load<Shader>("MysticEyes") ?? Shader.Find("Fbt/MysticEyes");
             if (mysticShader != null && mysticEyesMaterial == null)
                 mysticEyesMaterial = CoreUtils.CreateEngineMaterial(mysticShader);
@@ -810,8 +829,9 @@ namespace Fbt.View
             bool runRendSpace = HasRendSpace;
             bool runSumiE = HasSumiE;
             bool runNoirAim = HasAnyNoirPass;
+            bool runMangaDraw = HasMangaDraw;
             bool runMysticEyes = HasMysticEyes;
-            if (!runOpaquePass && !runTranslucentHeroes && !runRendSpace && !runSumiE && !runNoirAim && !runMysticEyes) return;
+            if (!runOpaquePass && !runTranslucentHeroes && !runRendSpace && !runSumiE && !runNoirAim && !runMangaDraw && !runMysticEyes) return;
             if (renderingData.cameraData.cameraType != CameraType.Game) return;
             if (renderingData.cameraData.renderType != CameraRenderType.Base) return;
             if (runOpaquePass || runRendSpace || runSumiE)
@@ -826,6 +846,11 @@ namespace Fbt.View
             {
                 var noirShader = Resources.Load<Shader>("NoirAim") ?? Shader.Find("Fbt/NoirAim");
                 if (noirShader != null) noirAimMaterial = CoreUtils.CreateEngineMaterial(noirShader);
+            }
+            if (runMangaDraw && mangaDrawMaterial == null)
+            {
+                var mangaShader = Resources.Load<Shader>("MangaDraw") ?? Shader.Find("Fbt/MangaDraw");
+                if (mangaShader != null) mangaDrawMaterial = CoreUtils.CreateEngineMaterial(mangaShader);
             }
             if (runMysticEyes && mysticEyesMaterial == null)
             {
@@ -857,6 +882,12 @@ namespace Fbt.View
                 noirAimPass.ConfigureInput(ScriptableRenderPassInput.Depth);
                 renderer.EnqueuePass(noirAimPass);
             }
+            if (runMangaDraw && mangaDrawMaterial != null)
+            {
+                mangaDrawPass.Material = mangaDrawMaterial;
+                mangaDrawPass.ConfigureInput(ScriptableRenderPassInput.Depth);
+                renderer.EnqueuePass(mangaDrawPass);
+            }
             if (runMysticEyes && mysticEyesMaterial != null)
             {
                 mysticEyesPass.Material = mysticEyesMaterial;
@@ -871,6 +902,8 @@ namespace Fbt.View
             material = null;
             CoreUtils.Destroy(noirAimMaterial);
             noirAimMaterial = null;
+            CoreUtils.Destroy(mangaDrawMaterial);
+            mangaDrawMaterial = null;
             CoreUtils.Destroy(mysticEyesMaterial);
             mysticEyesMaterial = null;
             DisposeMysticEyesResources();

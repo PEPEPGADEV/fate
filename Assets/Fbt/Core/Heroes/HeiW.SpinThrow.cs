@@ -181,8 +181,7 @@ namespace Fbt.Core
                 var tether = HeiWireTetherModifier.Of(victim, caster);
                 if (sim.WasHitCountered(caster, victim, dealt)
                     || !sim.CanDisplaceAfterHit(caster, victim, preHp, estDmg)
-                    || victim.IsAnchored || sim.IsKnockbackBlocked(victim, caster)
-                    || Simulation.IgnoresActiveStun(victim)
+                    || !Simulation.CanGrabEnemy(sim, caster, victim, level, clampDelta)
                     || (tether != null && sim.IsStunBlocked(victim, caster, tether)))
                 {
                     q.ClearTether(sim, caster);
@@ -477,7 +476,7 @@ namespace Fbt.Core
             {
                 var target = units[i];
                 if (target == null || !target.IsAlive || !target.IsTargetable
-                    || target.Team == caster.Team || target.Kind == UnitKind.Ward)
+                    || target.Kind == UnitKind.Ward)
                     continue;
                 if (target.Id >= 0 && target.Id < 64 && (ThrownHitMask & (1UL << target.Id)) != 0UL)
                     continue;
@@ -487,7 +486,7 @@ namespace Fbt.Core
                 var closest = prevPos + seg * proj;
                 if (Vector2.DistanceSquared(closest, target.Position) > hitR2)
                     continue;
-                if (!sim.CanAffect(caster, target, isDirect: true))
+                if (!sim.CanHitEnemy(caster, target, isDirect: true))
                     continue;
                 MarkThrownHit(sim, target);
 
@@ -685,13 +684,13 @@ namespace Fbt.Core
                 {
                     var other = units[i];
                     if (other == null || other == victim || !other.IsAlive || !other.IsTargetable
-                        || other.Team == caster.Team || other.Kind == UnitKind.Ward)
+                        || other.Kind == UnitKind.Ward)
                         continue;
                     if (other.Id >= 0 && other.Id < 64 && (ThrownHitMask & (1UL << other.Id)) != 0UL)
                         continue;
                     if (Vector2.DistanceSquared(victim.Position, other.Position) > r2)
                         continue;
-                    if (!sim.CanAffect(caster, other, isDirect: true))
+                    if (!sim.CanHitEnemy(caster, other, isDirect: true))
                         continue;
 
                     MarkThrownHit(sim, other);
@@ -752,13 +751,13 @@ namespace Fbt.Core
                     {
                         var other = units[i];
                         if (other == null || other == victim || !other.IsAlive || !other.IsTargetable
-                            || other.Team == caster.Team || other.Kind == UnitKind.Ward)
+                            || other.Kind == UnitKind.Ward)
                             continue;
                         if (other.Id >= 0 && other.Id < 64 && (ThrownHitMask & (1UL << other.Id)) != 0UL)
                             continue;
                         if (Vector2.DistanceSquared(victim.Position, other.Position) > impactR2)
                             continue;
-                        if (!sim.CanAffect(caster, other, isDirect: false))
+                        if (!sim.CanHitEnemy(caster, other, isDirect: false))
                             continue;
                         MarkThrownHit(sim, other);
 

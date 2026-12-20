@@ -161,7 +161,7 @@ namespace Fbt.Core
         void IEnemyCastReactionAbility.OnEnemyCastStarted(Simulation sim, Unit owner, Unit enemy, bool isItem)
         {
             if (isItem || Stage != ThundererStage.Ambush || !owner.IsAlive) return;
-            if (enemy == null || !enemy.IsAlive || enemy.Kind != UnitKind.Hero || enemy.Team == owner.Team || enemy.IsComboProtected)
+            if (enemy == null || !enemy.IsAlive || enemy.Kind != UnitKind.Hero || !owner.IsSkillOpponent(enemy) || enemy.IsComboProtected)
                 return;
 
             float range = CurrentRange;

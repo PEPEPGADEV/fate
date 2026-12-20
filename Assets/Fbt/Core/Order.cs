@@ -15,6 +15,7 @@ namespace Fbt.Core
         ReleaseCast,
         WeaponSwitch,
         QteInput,
+        DrawStroke,
     }
 
     // One player command, as data: it can be sent over the network and replayed.
@@ -64,6 +65,7 @@ namespace Fbt.Core
         public static Order CastOn(int abilityIndex, int unitId, Vector2 point) => new Order(OrderKind.Cast, point, abilityIndex, unitId);
         public static Order CastLine(int abilityIndex, Vector2 point, float angle) => new Order(OrderKind.Cast, point, abilityIndex, -1, angle);
         public static Order CastVector(int abilityIndex, Vector2 point, float angle) => new Order(OrderKind.Cast, point, abilityIndex, -1, angle, false, false, isVector: true);
+        public static Order CastUnitVector(int abilityIndex, int targetUnitId, Vector2 point, float angle) => new Order(OrderKind.Cast, point, abilityIndex, targetUnitId, angle, false, false, isVector: true);
         // Active inventory slot use (0..5) through the 60 Hz input stream.
         public static Order UseItem(int slot, Vector2 point = default, int targetUnitId = -1) =>
             new Order(OrderKind.UseItem, point, slot, targetUnitId);
@@ -75,6 +77,8 @@ namespace Fbt.Core
         public static Order WeaponSwitch(int mode = 0) => new Order(OrderKind.WeaponSwitch, default, mode);
         /// <summary>Delivers a discrete QTE trial keypress through the authoritative 60 Hz input stream.</summary>
         public static Order QteInput(QteKey key) => new Order(OrderKind.QteInput, default, (int)key);
+        /// <summary>Freehand drawing stroke command (op: 0 = Lift, 1 = WallStart, 2 = WallMove, 3 = EraseStart, 4 = EraseMove).</summary>
+        public static Order DrawStroke(Vector2 point, int op) => new Order(OrderKind.DrawStroke, point, op);
         public Order WithMaster(bool forMaster = true) =>
             Kind == OrderKind.None ? this : new Order(Kind, Point, AbilityIndex, TargetUnitId, Angle, forMaster, NoCancel, IsVector);
         public Order WithNoCancel(bool noCancel = true) =>

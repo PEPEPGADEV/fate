@@ -368,6 +368,35 @@ namespace Fbt.Core
             new TalentNodeDef(BrunoTalents.RandomBullshitGo, "bruno_random_bullshit_go", TalentTier.Red, 1, Array.Empty<int>(), 0.8375f, 0.6844f, RedGroup),
         };
 
+        /// <summary>
+        /// Kishibe Rohan's manga manuscript page &amp; fountain pen talent tree (normalized 1.553:1 emblem space):
+        /// 8 White manga panels (0..7) distributed across the page, 3 Yellow featured manga panels on the page
+        /// (8 top-center, 9 lower-left, 10 bottom-right) plus 1 separate Yellow fountain pen on the right (11; all 4 learnable),
+        /// and 2 mutually exclusive Red climax showdown panels in the center row (12 classic pig, 13 rooster; pick 1).
+        /// </summary>
+        public static readonly TalentNodeDef[] RohanTree =
+        {
+            // Manga page White panels (0..7)
+            new TalentNodeDef(0, "rohan_white_vitality_speed", TalentTier.White, 1, Array.Empty<int>(), 0.1824f, 0.2091f),
+            new TalentNodeDef(1, "rohan_white_int", TalentTier.White, 1, Array.Empty<int>(), 0.5758f, 0.2088f),
+            new TalentNodeDef(2, "rohan_white_ripped_duration", TalentTier.White, 1, Array.Empty<int>(), 0.3082f, 0.7001f),
+            new TalentNodeDef(3, "rohan_white_ripped_slow", TalentTier.White, 1, Array.Empty<int>(), 0.4354f, 0.7001f),
+            new TalentNodeDef(4, "rohan_white_range_rw", TalentTier.White, 1, Array.Empty<int>(), 0.1653f, 0.8971f),
+            new TalentNodeDef(5, "rohan_white_melee_q_stun", TalentTier.White, 1, Array.Empty<int>(), 0.2922f, 0.8971f),
+            new TalentNodeDef(6, "rohan_white_damage_er", TalentTier.White, 1, Array.Empty<int>(), 0.4206f, 0.8972f),
+            new TalentNodeDef(7, "rohan_white_enemy_gold", TalentTier.White, 1, Array.Empty<int>(), 0.5758f, 0.7000f),
+
+            // 3 Yellow featured manga panels (8..10) + separate Yellow fountain pen on the right (11), all learnable
+            new TalentNodeDef(8, "rohan_yellow_zeal", TalentTier.Yellow, 1, Array.Empty<int>(), 0.4040f, 0.2091f, NoExclusiveGroup),
+            new TalentNodeDef(9, "rohan_yellow_immortal_art", TalentTier.Yellow, 1, Array.Empty<int>(), 0.1778f, 0.7001f, NoExclusiveGroup),
+            new TalentNodeDef(RohanTalents.ManuscriptDetonation, "rohan_yellow_manuscript", TalentTier.Yellow, 1, Array.Empty<int>(), 0.5758f, 0.8971f, NoExclusiveGroup),
+            new TalentNodeDef(11, "rohan_yellow_pen", TalentTier.Yellow, 1, Array.Empty<int>(), 0.8223f, 0.4660f, NoExclusiveGroup),
+
+            // Center climax Red showdown panels (12 classic pig, 13 rooster; pick 1)
+            new TalentNodeDef(12, "rohan_red_pig", TalentTier.Red, 1, Array.Empty<int>(), 0.0777f, 0.5000f, RedGroup),
+            new TalentNodeDef(RohanTalents.HarmfulArt, "rohan_red_rooster", TalentTier.Red, 1, Array.Empty<int>(), 0.5758f, 0.5029f, RedGroup),
+        };
+
         public static IReadOnlyList<TalentNodeDef> TreeForHero(string loadout) =>
             loadout == Loadouts.Vespa ? VespaTree
             : loadout == Loadouts.LiShuwen ? LiShuwenTree
@@ -379,6 +408,7 @@ namespace Fbt.Core
             : loadout == Loadouts.Ricardo ? RicardoTree
             : loadout == Loadouts.Hei ? HeiTree
             : loadout == Loadouts.Bruno ? BrunoTree
+            : loadout == Loadouts.Rohan ? RohanTree
             : DefaultTree;
 
         public static bool TryGetNode(string loadout, int index, out TalentNodeDef node)
@@ -441,6 +471,11 @@ namespace Fbt.Core
             if (hero.Loadout == Loadouts.Ricardo && nodeIndex == RicardoTalents.TheFamily && !RicardoTalents.CanUnlockTheFamily(sim, hero))
             {
                 reason = "Нельзя выбрать, если Рикардо единственный герой в команде";
+                return true;
+            }
+            if (hero.Loadout == Loadouts.Rohan && nodeIndex == RohanTalents.BeneficialArt && !RohanTalents.CanUnlockBeneficialArt(sim, hero))
+            {
+                reason = "Нельзя выбрать, если Рохан единственный герой в команде";
                 return true;
             }
             return false;
@@ -521,6 +556,7 @@ namespace Fbt.Core
             RicardoTalents.OnTalentsChanged(this, hero, nodeIndex);
             HeiTalents.OnTalentsChanged(this, hero, nodeIndex);
             BrunoTalents.OnTalentsChanged(this, hero, nodeIndex);
+            RohanTalents.OnTalentsChanged(this, hero, nodeIndex);
             return true;
         }
 
@@ -555,6 +591,7 @@ namespace Fbt.Core
             RicardoTalents.OnTalentsChanged(this, hero, -1);
             HeiTalents.OnTalentsChanged(this, hero, -1);
             BrunoTalents.OnTalentsChanged(this, hero, -1);
+            RohanTalents.OnTalentsChanged(this, hero, -1);
             if (hadFreePathing && !hero.HasFreePathing) SettleAfterFreePathing(hero);
             return true;
         }

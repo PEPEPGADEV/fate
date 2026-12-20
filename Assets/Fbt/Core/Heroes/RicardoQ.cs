@@ -301,10 +301,8 @@ namespace Fbt.Core
                     float move = speed * stepDt;
                     if (move > 1e-4f)
                     {
-                        if (sim.Nav != null && sim.Nav.IsLoaded)
-                            caster.Position = Simulation.SlideStep(sim.Nav, caster.Position, LungeDir, move);
-                        else
-                            caster.Position += LungeDir * move;
+                        int lungeLvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int lungeClamp);
+                        caster.Position = sim.SlideStep(caster, caster.Position, LungeDir, move, lungeLvl, lungeClamp);
                     }
                     LungeRemaining = Math.Max(0f, LungeRemaining - stepDt);
                     if (LungeRemaining <= 1e-4f)

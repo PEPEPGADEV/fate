@@ -1,0 +1,23 @@
+fileFormatVersion: 2
+guid: 234f781c825b49b4a58532897d34f04b
+AudioImporter:
+  externalObjects: {}
+  serializedVersion: 8
+  defaultSettings:
+    serializedVersion: 2
+    loadType: 0
+    sampleRateSetting: 0
+    sampleRateOverride: 48000
+    compressionFormat: 0
+    quality: 1
+    conversionMode: 0
+    preloadAudioData: 1
+  platformSettingOverrides: {}
+  forceToMono: 0
+  normalize: 1
+  loadInBackground: 0
+  ambisonic: 0
+  3D: 1
+  userData: "tearing paper4.wav by keweldog (CC0) https://freesound.org/people/keweldog/sounds/181773/ - trimmed, EQ and gain adjusted"
+  assetBundleName:
+  assetBundleVariant:

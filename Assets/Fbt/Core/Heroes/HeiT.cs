@@ -285,7 +285,7 @@ namespace Fbt.Core
             {
                 var u = units[i];
                 if (u == null || u == caster || u.Kind == UnitKind.Ward || !u.IsAlive || !u.IsTargetable) continue;
-                if (u.Team == caster.Team || !sim.CanAffect(caster, u, isDirect: true)) continue;
+                if (!sim.CanHitEnemy(caster, u, isDirect: true)) continue;
                 if (!IsConductiveTarget(u)) continue;
 
                 var rel = u.Position - caster.Position;
@@ -312,7 +312,7 @@ namespace Fbt.Core
             {
                 distSq = float.PositiveInfinity;
                 if (u == null || u == caster || u.Kind == UnitKind.Ward || !u.IsAlive || !u.IsTargetable) return false;
-                if (u.Team == caster.Team || !sim.CanAffect(caster, u, isDirect: true)) return false;
+                if (!sim.CanHitEnemy(caster, u, isDirect: true)) return false;
 
                 var rel = u.Position - caster.Position;
                 distSq = rel.LengthSquared();
@@ -398,7 +398,7 @@ namespace Fbt.Core
                     DaggerBoosted = true;
             }
 
-            BeginContactHold(sim, caster, best);
+            BeginContactHold(sim, caster, best, effLevel, clampDelta);
             return true;
         }
 
@@ -417,7 +417,9 @@ namespace Fbt.Core
                 while (guard++ < 32 && net.TryConsumeDaggerOnSegment(sim, caster, fromPos, target.Position, hitR, out _))
                     DaggerBoosted = true;
             }
-            BeginContactHold(sim, caster, target);
+            var dash = caster.Dash;
+            BeginContactHold(sim, caster, target, dash?.Params.Level ?? EffectiveCombatLevel(caster),
+                dash?.Params.LevelClampDelta ?? 0);
         }
 
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
@@ -473,9 +475,24 @@ namespace Fbt.Core
             }
         }
 
-        void BeginContactHold(Simulation sim, Unit caster, Unit victim)
+        float DealContactDamage(Simulation sim, Unit caster, Unit victim)
+        {
+            float contactDmg = RawContactDamage(caster) * (DaggerBoosted ? HeiTalents.DaggerConsumeDamageMultiplier : 1f);
+            if (contactDmg <= 0f) return 0f;
+            var prevSource = sim.activeDamageSource;
+            sim.activeDamageSource = DamageSourceKind.Ability;
+            try { return sim.ApplyMagicalDamage(caster, victim, contactDmg, isDirect: true); }
+            finally { sim.activeDamageSource = prevSource; }
+        }
+
+        void BeginContactHold(Simulation sim, Unit caster, Unit victim, int level, int clampDelta)
         {
             LaunchHeight = 0f;
+            if (!Simulation.CanGrabEnemy(sim, caster, victim, level, clampDelta))
+            {
+                if (sim.IsAuthority) DealContactDamage(sim, caster, victim);
+                return;
+            }
             caster.Knockback = null;
             caster.MoveTarget = null;
             caster.AttackWardId = -1;
@@ -523,16 +540,7 @@ namespace Fbt.Core
                     sim.EndDash(victim, DashEnd.Interrupted);
                 victim.MoveTarget = null;
 
-                float contactDmg = RawContactDamage(caster) * (DaggerBoosted ? HeiTalents.DaggerConsumeDamageMultiplier : 1f);
-                float dealt = 0f;
-                if (contactDmg > 0f)
-                {
-                    var prevSource = sim.activeDamageSource;
-                    sim.activeDamageSource = DamageSourceKind.Ability;
-                    try { dealt = sim.ApplyMagicalDamage(caster, victim, contactDmg, isDirect: true); }
-                    finally { sim.activeDamageSource = prevSource; }
-                }
-
+                float dealt = DealContactDamage(sim, caster, victim);
                 if (sim.WasHitCountered(caster, victim, dealt))
                 {
                     ClearHold();

@@ -5,7 +5,7 @@ namespace Fbt.Core
 {
     public enum DamageKind : byte { None, Magical, Pure, Adaptive }
 
-    public enum ResourceBarStyle : byte { None, Charge, Overcharge, ComboFlight, Seals, Shin, ShinActive, Harmony, Destruction, FightingSpirit, Vengeance, Barrier, PortalCharges, Tohno, Nanaya }
+    public enum ResourceBarStyle : byte { None, Charge, Overcharge, ComboFlight, Seals, Shin, ShinActive, Harmony, Destruction, FightingSpirit, Vengeance, Barrier, PortalCharges, Tohno, Nanaya, Ink }
 
     public readonly struct ResourceBarState
     {
@@ -63,12 +63,14 @@ namespace Fbt.Core
         public float Cooldown { get; set; }
         public float CooldownRemaining { get; internal set; }
         public bool IsReady => CooldownRemaining <= 0f;
+        public virtual bool IsReadyFor(Unit caster) => IsReady;
+        public virtual float CooldownRemainingFor(Unit caster) => CooldownRemaining;
         /// <summary>Context-aware readiness check (e.g. Round 8 Duel 1-use seals ignoring pre-duel CDs and respecting 1 s ally lockout).</summary>
-        public virtual bool IsReadyFor(Simulation sim, Unit caster) => IsReady;
+        public virtual bool IsReadyFor(Simulation sim, Unit caster) => IsReadyFor(caster);
         /// <summary>Returns the cooldown values that HUD/tooltips should render for this caster in the current context.</summary>
         public virtual void GetDisplayedCooldown(Simulation sim, Unit caster, out float remaining, out float total)
         {
-            remaining = CooldownRemaining;
+            remaining = CooldownRemainingFor(caster);
             total = EffectiveCooldown(caster);
         }
         // Passive slots show cooldowns but never accept cast orders unless HasActiveForm swaps them to an active ability.
@@ -128,6 +130,12 @@ namespace Fbt.Core
 
         /// <summary>The ability an order for this slot casts (Lua Spellbook swaps, as E to its recast while the marker flies).</summary>
         protected internal virtual Ability ActiveForm(Simulation sim, Unit caster) => this;
+        /// <summary>Optional target-dependent form routing (e.g. unit-targeted vs ground-targeted secondary ability with an independent cooldown).</summary>
+        protected internal virtual Ability ResolveCastAbility(Simulation sim, Unit caster, CastTarget target) => this;
+        public bool IsReadyForTarget(Simulation sim, Unit caster, CastTarget target) =>
+            ResolveCastAbility(sim, caster, target).IsReadyFor(sim, caster);
+        public float CooldownRemainingForTarget(Simulation sim, Unit caster, CastTarget target) =>
+            ResolveCastAbility(sim, caster, target).CooldownRemainingFor(caster);
         protected internal virtual Ability OverrideSlotForm(Simulation sim, Unit caster, Ability slot) => null;
         protected internal virtual bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled) { handled = false; return false; }
 
@@ -385,6 +393,7 @@ namespace Fbt.Core
         internal virtual void ResetRoundUsage() { }
         internal virtual float ResetRoundUsageCooldown() { ResetRoundUsage(); return 0f; }
         internal virtual void OnOwnerKilled(Simulation sim, Unit caster) { }
+        internal virtual void OnPreventRevive(Simulation sim, Unit caster) { }
         internal virtual void OnOwnerDealtDamage(Simulation sim, Unit owner, Unit target, float damage) { }
         internal virtual bool TryInterceptDamage(Simulation sim, Unit owner, Unit source, float amount) => false;
         internal virtual bool WillInterceptDamage(Simulation sim, Unit owner, Unit source, float expectedDamage = float.PositiveInfinity) => false;
@@ -420,9 +429,65 @@ namespace Fbt.Core
             origin = default;
             return false;
         }
+        /// <summary>
+        /// True when casting this ability with <paramref name="target"/> targets <paramref name="protectedUnit"/> directly
+        /// or places <paramref name="protectedUnit"/> inside its expected AoE/cone hit region (used by harm-prevention rules).
+        /// Pure linear dashes/projectiles return false so they can still be cast and pass harmlessly through the protected unit.
+        /// </summary>
+        internal virtual bool WouldThreatenProtectedUnit(Simulation sim, Unit caster, CastTarget target, Unit protectedUnit)
+        {
+            if (sim == null || caster == null || protectedUnit == null || !protectedUnit.IsAlive) return false;
+            if (target.Unit != null && target.Unit.Id == protectedUnit.Id && target.Unit.Team != caster.Team)
+                return true;
+            if (DamageKindFor(caster) == DamageKind.None && !HasCombatLevel)
+                return false;
+
+            float area = AreaHintFor(caster);
+            float outerArea = OuterAreaHintFor(caster);
+            float effectiveArea = Math.Max(area, outerArea);
+            float coneAngle = ConeAngleHintFor(caster);
+            float hull = Simulation.HullRadius;
+
+            if (target.Unit != null && target.Unit.Team != caster.Team && effectiveArea > 0f)
+            {
+                float r = effectiveArea + hull;
+                return Vector2.DistanceSquared(target.Unit.Position, protectedUnit.Position) <= r * r;
+            }
+
+            if (coneAngle > 0f)
+            {
+                float coneRadius = effectiveArea > 0f ? effectiveArea : RangeHintFor(caster);
+                if (coneRadius <= 0f) return false;
+                var origin = TryGetRangeOrigin(sim, caster, out var ro) ? ro : caster.Position;
+                var toProtected = protectedUnit.Position - origin;
+                float dist = toProtected.Length();
+                if (dist > coneRadius + hull) return false;
+                if (dist <= hull) return true;
+                var aimDir = Simulation.SafeDirection(origin, target.Point, caster.Facing, out _);
+                float halfRad = coneAngle * 0.5f * (MathF.PI / 180f);
+                float hullPad = MathF.Asin(Math.Clamp(hull / dist, 0f, 1f));
+                float dot = Math.Clamp(Vector2.Dot(aimDir, toProtected / dist), -1f, 1f);
+                return MathF.Acos(dot) <= halfRad + hullPad;
+            }
+
+            if (effectiveArea > 0f)
+            {
+                Vector2 center;
+                if (AimOnHudClickFor(caster))
+                    center = ClampAreaCenter(sim, caster, target.Point);
+                else
+                    center = TryGetRangeOrigin(sim, caster, out var ro) ? ro : caster.Position;
+                float r = effectiveArea + hull;
+                return Vector2.DistanceSquared(center, protectedUnit.Position) <= r * r;
+            }
+
+            return false;
+        }
         public virtual bool IsCombo => false;
         /// <summary>True when casting this ability enters a counter-attack or reactive ambush stance.</summary>
         public virtual bool IsCounterAbility(Unit caster) => false;
+        /// <summary>True for dedicated defensive stances, parries, barriers, deflects, invulnerabilities, or counters.</summary>
+        public virtual bool IsDefensiveAbility(Unit caster) => IsCounterAbility(caster);
         public virtual bool CanBypassCooldown(Unit caster) => false;
         public virtual bool IsToggleOn(Unit caster) => false;
         public virtual bool CanUseWhileStunned => false;
@@ -446,6 +511,8 @@ namespace Fbt.Core
         public virtual (int current, int max) SlotCounter(Unit caster) => (0, 0);
         public virtual (float remaining, float total) ChargeCooldown => (0f, 0f);
         public virtual Ability AltSlotAbility(Simulation sim, Unit caster) => null;
+        /// <summary>True when the HUD should show a dedicated mini-icon + independent cooldown badge for <see cref="AltSlotAbility"/>.</summary>
+        public virtual bool ShowsDualCooldownSlot(Simulation sim, Unit caster) => false;
         public virtual int QueuedOrderCount(Unit caster, int abilityIndex) => 0;
         public virtual bool HidesOtherSlots(Unit caster, int slotAbilityIndex) => false;
         internal virtual bool IsHiddenSlot(Unit caster) => false;

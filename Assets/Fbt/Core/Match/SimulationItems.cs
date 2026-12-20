@@ -219,8 +219,7 @@ namespace Fbt.Core
                 case ItemId.Kawarimi:
                     BreakInvisForItem(unit);
                     ExecuteReactionCharmCast(unit, slot, id);
-                    executed = true;
-                    break;
+                    return true;
                 case ItemId.DanteClock:
                     BreakInvisForItem(unit);
                     ExecuteDanteClock(unit, slot);
@@ -481,7 +480,7 @@ namespace Fbt.Core
             if (target.Team == hero.Team || target.IsComboProtected || !hero.IsAlive || hero.IsComboProtected || hero.IsAnchored) return false;
             hero.modifiers.Remove(recast);
             BreakInvisForItem(hero);
-            NotifyItemUsed(hero, ItemId.Bat);
+            NotifyItemUsed(hero);
             if (!hero.IsAlive) return true;
             var behind = target.Position - MasterCore.SafeForward(target) * ItemCatalog.BatBehindDistance;
             if (!MasterCore.TryTeleportHero(this, hero, behind)) return true;
@@ -496,7 +495,7 @@ namespace Fbt.Core
         {
             var origin = originOverride ?? hero.Position;
             var target = GetUnit(targetUnitId);
-            if (!CanHitEnemy(hero, target, isDirect: true) || IsCamouflagedFrom(target, hero) || !IsVisibleTo(target, hero))
+            if (target?.Team == hero.Team || !CanHitEnemy(hero, target, isDirect: true) || IsCamouflagedFrom(target, hero) || !IsVisibleTo(target, hero))
                 return false;
             float range = ItemCatalog.CastRange(ItemId.PigBrick);
             if (Vector2.DistanceSquared(origin, SeenPosition(hero, target)) > range * range)
@@ -539,7 +538,7 @@ namespace Fbt.Core
             var dir = TryDirection(origin, point, out var d, out _) ? d : fallback;
             float speed = ItemCatalog.FatePigSpeed;
             float duration = ItemCatalog.FatePigChargeTime;
-            var p = ProjectileParams.Linear(64f, ItemCatalog.CombatLevelOf(itemId), destroyOnHit: false);
+            var p = ProjectileParams.Linear(64f, BoostItemCombatLevel(hero, ItemCatalog.CombatLevelOf(itemId)), destroyOnHit: false);
             LaunchProjectile(hero, null, dir, speed, speed * duration * 2f, duration, p, origin: origin, sourceItem: itemId);
             ConsumeItemCharge(hero, slot, itemId, ItemCatalog.FatePigCooldown);
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)itemId, position: origin);
@@ -826,9 +825,16 @@ namespace Fbt.Core
 
         void ExecuteReactionCharmCast(Unit hero, int slot, ItemId charmId)
         {
+            StartItemCooldown(hero, slot, charmId, ItemCatalog.ReactionCharmCooldown);
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)charmId);
             if (IsAuthority)
             {
+                // Commit cost first. A penalty for using the charm precedes its reaction window,
+                // while incoming attacks in response to that use must still trigger the charm.
                 hero.modifiers.RemoveAll(m => m is ReactionCharmModifier);
+                for (int i = 0; i < units.Count; i++)
+                    NotifyItemObservers(units[i], hero, charmId);
+                if (!hero.IsAlive) return;
                 hero.modifiers.Add(new ReactionCharmModifier
                 {
                     Parent = hero,
@@ -839,8 +845,7 @@ namespace Fbt.Core
                     Remaining = ItemCatalog.ReactionCharmDuration,
                 });
             }
-            StartItemCooldown(hero, slot, charmId, ItemCatalog.ReactionCharmCooldown);
-            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)charmId);
+            NotifyItemUsed(hero);
         }
 
         void OnReactionCharmDamage(Unit attacker, Unit target, float rawAmount)
@@ -868,7 +873,7 @@ namespace Fbt.Core
                     for (int i = 0; i < units.Count; i++)
                     {
                         var enemy = units[i];
-                        if (!CanHitEnemy(parent, enemy, isDirect: false)) continue;
+                        if (enemy.Team == parent.Team || !CanHitEnemy(parent, enemy, isDirect: false)) continue;
                         if (Vector2.DistanceSquared(SeenPosition(parent, enemy), parent.Position) <= r2)
                             ApplyModifier<StunModifier>(enemy, parent, stun);
                     }

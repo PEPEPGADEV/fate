@@ -48,12 +48,21 @@ namespace Fbt.View
         };
 
         static Texture2D[] textures;
+        internal const int CopySpacing = Size * 2;
+        const int CopySide = CopySpacing + Size;
+        static readonly Color[][] sourcePixels = new Color[StateCount][];
+        static Color[] copyPixels;
+        static Texture2D composite;
+        static int compositeKey = -1;
         static int appliedState = -1;
 #if UNITY_EDITOR
         static bool reloadHooked;
         static void DisposeEditorTextures()
         {
             appliedState = -1;
+            compositeKey = -1;
+            if (composite != null) Object.DestroyImmediate(composite);
+            System.Array.Clear(sourcePixels, 0, sourcePixels.Length);
             if (textures == null) return;
             for (int i = 0; i < textures.Length; i++)
                 if (textures[i] != null) Object.DestroyImmediate(textures[i]);
@@ -85,13 +94,48 @@ namespace Fbt.View
             if (appliedState == idx && textures != null && textures[idx] != null) return;
             EnsureTextures();
             appliedState = idx;
-            var hotspot = idx >= (int)CursorState.AttackMove ? ReticleHotspot : PointerHotspot;
-            Cursor.SetCursor(textures[idx], hotspot, CursorMode.Auto);
+            compositeKey = -1;
+            Cursor.SetCursor(textures[idx], Hotspot(idx), CursorMode.Auto);
+        }
+
+        static Vector2 Hotspot(int state) => state >= (int)CursorState.AttackMove ? ReticleHotspot : PointerHotspot;
+
+        internal static void ApplyCopies(CursorIllusions layout)
+        {
+            int key = layout.LiveIndex;
+            for (int i = 0; i < CursorIllusions.Count; i++)
+                key = key * StateCount + (int)layout.States[i];
+            if (key == compositeKey && composite != null) return;
+
+            // Reuse a single four-pointer texture. Only the live hotspot participates in input.
+            EnsureTextures();
+            copyPixels ??= new Color[CopySide * CopySide];
+            for (int i = 0; i < CursorIllusions.Count; i++)
+            {
+                int state = (int)layout.States[i];
+                var original = sourcePixels[state] ??= textures[state].GetPixels();
+                var corner = CursorIllusions.Corner(i);
+                int start = (CopySpacing - (int)corner.y) * CopySide + (int)corner.x;
+                for (int row = 0; row < Size; row++)
+                    System.Array.Copy(original, row * Size, copyPixels, start + row * CopySide, Size);
+            }
+            if (composite == null)
+                composite = CreateCursorTexture(copyPixels, CopySide);
+            else
+            {
+                composite.SetPixels(copyPixels);
+                composite.Apply(false, false);
+            }
+            appliedState = -1;
+            compositeKey = key;
+            var hotspot = Hotspot((int)layout.States[layout.LiveIndex]) + CursorIllusions.Corner(layout.LiveIndex);
+            Cursor.SetCursor(composite, hotspot, CursorMode.ForceSoftware);
         }
 
         internal static void Reset()
         {
             appliedState = -1;
+            compositeKey = -1;
             Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
         }
 
@@ -276,9 +320,9 @@ namespace Fbt.View
             return CreateCursorTexture(pixels);
         }
 
-        static Texture2D CreateCursorTexture(Color[] pixels)
+        static Texture2D CreateCursorTexture(Color[] pixels, int side = Size)
         {
-            var tex = new Texture2D(Size, Size, TextureFormat.RGBA32, mipChain: false)
+            var tex = new Texture2D(side, side, TextureFormat.RGBA32, mipChain: false)
             {
                 filterMode = FilterMode.Bilinear,
                 wrapMode = TextureWrapMode.Clamp,

@@ -12,6 +12,8 @@ namespace Fbt.View
 
         sealed partial class Bar
         {
+            public VisualElement SideMarks;
+            public PersonalMarkBadge PersonalMark;
             public Label CounterPill;
             public VisualElement LightningPill;
             public VisualElement LightningIconLeft, LightningIconRight;
@@ -21,6 +23,72 @@ namespace Fbt.View
             public string ShownCounterPrefix;
             public int ShownCounterCount = -1;
             public int ShownCounterMax = -1;
+        }
+
+        sealed class PersonalMarkBadge
+        {
+            readonly VisualElement root = new VisualElement { pickingMode = PickingMode.Ignore };
+            readonly Label count = new Label { pickingMode = PickingMode.Ignore };
+            readonly Label time = new Label { pickingMode = PickingMode.Ignore };
+            readonly VisualElement fill = new VisualElement { pickingMode = PickingMode.Ignore };
+            int shownStacks, shownRequired, shownTenths;
+            float shownFraction = -1f;
+
+            public PersonalMarkBadge(VisualElement row)
+            {
+                root.AddToClassList("world-personal-mark");
+                count.AddToClassList("world-personal-count");
+                time.AddToClassList("world-personal-time");
+                fill.AddToClassList("world-personal-fill");
+                root.Add(count);
+                root.Add(time);
+                root.Add(fill);
+                row.Add(root);
+            }
+
+            public void Hide() => SetDisplay(root, DisplayStyle.None);
+
+            public void Sync(int stacks, int required, float remaining, float duration, bool besideRule)
+            {
+                HudChrome.SetClass(root, "beside-rule", besideRule);
+                if (shownStacks != stacks || shownRequired != required)
+                {
+                    shownStacks = stacks;
+                    shownRequired = required;
+                    count.text = $"{stacks}/{required}";
+                    HudChrome.SetClass(root, "mark-ready", stacks >= required);
+                }
+                int tenths = Mathf.Max(1, Mathf.CeilToInt(remaining * 10f));
+                if (tenths != shownTenths)
+                {
+                    shownTenths = tenths;
+                    time.text = $"{tenths / 10}.{tenths % 10} с";
+                }
+                float fraction = duration > 0f ? Mathf.Clamp01(remaining / duration) : 0f;
+                if (Mathf.Abs(fraction - shownFraction) > 0.002f)
+                {
+                    shownFraction = fraction;
+                    fill.style.scale = new Scale(new Vector2(fraction, 1f));
+                }
+                SetDisplay(root, DisplayStyle.Flex);
+            }
+        }
+
+        static void UpdateSideMarks(Bar bar, Unit unit, Unit own)
+        {
+            bool hasRule = bar.HasBookBadge;
+            bool hasMark = HudModifiers.TryGetPersonalMark(unit, own, out int stacks, out int required,
+                out float remaining, out float duration);
+            if (hasMark)
+            {
+                bar.PersonalMark ??= new PersonalMarkBadge(bar.SideMarks);
+                bar.PersonalMark.Sync(stacks, required, remaining, duration, hasRule);
+            }
+            else bar.PersonalMark?.Hide();
+
+            if (hasRule || hasMark)
+                HudChrome.SetClass(bar.SideMarks, "side-left",
+                    bar.AmmoRoot != null && bar.AmmoRoot.style.display == DisplayStyle.Flex);
         }
 
         static void InitCounterBadge(Bar bar)

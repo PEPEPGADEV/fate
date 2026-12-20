@@ -1,0 +1,14 @@
+{
+  "primaryMeshSource": "rohan_page_sheet.fbx",
+  "scale": 100.0,
+  "materials": [
+    {
+      "from": "Mat_RohanPage2",
+      "texture": "t_4rhn01_page2.png",
+      "twoSided": true,
+      "alphaClip": false
+    }
+  ],
+  "hiddenNodes": [],
+  "clips": []
+}

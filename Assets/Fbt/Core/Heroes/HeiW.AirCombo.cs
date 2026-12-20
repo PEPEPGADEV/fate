@@ -61,21 +61,22 @@ namespace Fbt.Core
             if (!hasUnitAnchor && curHeight > HeiTalents.SkyReaperMaxGrabHeight)
                 return false;
 
+            int grabLevel = Simulation.BoostCombatLevel(caster, 2, out int clampDelta);
             float bestDistSq = HeiTalents.SkyReaperGrabRadius * HeiTalents.SkyReaperGrabRadius;
             Unit enemy = null;
             var all = sim.Units;
             for (int i = 0; i < all.Count; i++)
             {
                 var u = all[i];
-                if (u == null || u == caster || !u.IsAlive || u.Team == caster.Team || u.Kind == UnitKind.Ward)
+                if (u == null || u == caster || !u.IsAlive || u.Kind == UnitKind.Ward)
                     continue;
                 bool validKind = u.Kind == UnitKind.Hero
                     || (u.Kind == UnitKind.Master && (u.MasterState == MasterState.Active || u.MasterState == MasterState.LenLastStand));
                 if (!validKind) continue;
-                if (u.IsHiddenFromMap || u.IsAnchored || u.IsComboProtected) continue;
                 if (IsAirComboTargetOnCooldown(u.Id)) continue;
-                if (sim.IsDirectOnlyFrom(u, caster.Team)) continue;
-                if (!sim.CanAffect(caster, u, isDirect: false) || sim.IsKnockbackBlocked(u, caster)) continue;
+                if (!sim.CanHitEnemy(caster, u, isDirect: false)
+                    || sim.IsDirectOnlyFrom(u, caster.Team)
+                    || !Simulation.CanGrabEnemy(sim, caster, u, grabLevel, clampDelta)) continue;
                 float uHeight = sim.UnitHeight(u);
                 if (u.Id == AnchorUnitId)
                 {
@@ -99,7 +100,6 @@ namespace Fbt.Core
             Vector2 travel = VelXY.LengthSquared() > 25f
                 ? Vector2.Normalize(VelXY)
                 : Simulation.SafeDirection(caster.Position, enemy.Position, Simulation.SafeForward(caster), out _);
-            int grabLevel = Simulation.BoostCombatLevel(caster, 2, out int clampDelta);
             float estRaw = caster.Agility * (HeiTalents.SkyReaperSlashCount * HeiTalents.SkyReaperSlashAgiMult + HeiTalents.SkyReaperSlamVictimAgiMult);
             float estDmg = sim.EstimateHitDamage(caster, enemy, estRaw, magical: true);
             var def = sim.ResolveDefense(
@@ -762,12 +762,12 @@ namespace Fbt.Core
             for (int i = 0; i < all.Count; i++)
             {
                 var u = all[i];
-                if (u == null || u == caster || !u.IsAlive || u.Team == caster.Team || u.Kind == UnitKind.Ward)
+                if (u == null || u == caster || !u.IsAlive || u.Kind == UnitKind.Ward)
                     continue;
                 bool isVictim = primaryVictimId >= 0 && u.Id == primaryVictimId;
                 if (!isVictim && Vector2.DistanceSquared(center, u.Position) > rSq)
                     continue;
-                if (!sim.CanAffect(caster, u, isDirect: isVictim))
+                if (!sim.CanHitEnemy(caster, u, isDirect: isVictim))
                     continue;
 
                 float rawDmg = isVictim ? victimRawDmg : splashRawDmg;

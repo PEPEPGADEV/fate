@@ -838,7 +838,7 @@ namespace Fbt.View
                             {
                                 var te = entries[i];
                                 var u = te?.CurrentUnit;
-                                if (u == null || !u.IsAlive || u.Team == ownUnit.Team || u.Kind == UnitKind.Ward) continue;
+                                if (u == null || !u.IsAlive || u.Id == ownUnit.Id || !ownUnit.IsSkillOpponent(u) || u.Kind == UnitKind.Ward) continue;
                                 if (te.HiddenByFog || te.MeshHidden || te.Transform == null || !te.Transform.gameObject.activeSelf) continue;
                                 if (u.Kind == UnitKind.Master && u.MasterState != MasterState.Active && u.MasterState != MasterState.LenLastStand) continue;
                                 var zone = billyQ.EvaluateFpShotZone(world, ownUnit.Position, fOriginZ, fDir2, fPitch, ownUnit, u);
@@ -967,7 +967,7 @@ namespace Fbt.View
                 {
                     var te = entries[i];
                     var u = te?.CurrentUnit;
-                    if (u == null || !u.IsAlive || u.Team == ownUnit.Team || u.Kind == UnitKind.Ward) continue;
+                    if (u == null || !u.IsAlive || u.Id == ownUnit.Id || !ownUnit.IsSkillOpponent(u) || u.Kind == UnitKind.Ward) continue;
                     if (te.HiddenByFog || te.MeshHidden || te.Transform == null || !te.Transform.gameObject.activeSelf) continue;
                     if (u.Kind == UnitKind.Master && u.MasterState != MasterState.Active && u.MasterState != MasterState.LenLastStand) continue;
                     if (te.Renderers != null)

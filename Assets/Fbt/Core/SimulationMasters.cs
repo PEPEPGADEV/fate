@@ -198,6 +198,7 @@ namespace Fbt.Core
             ResetTalents(hero, refundCurrency: true);
             hero.ClearBufferedOrders();
             ResetUnitTransientEventsAndProjectiles(hero);
+            RestoreInventoryOrder(hero);
             hero.modifiers.RemoveAll(m => !(m is BlackMarketGuardModifier));
             hero.BaseTimeScale = 1f;
             hero.ClearAllChannelMultipliers();
@@ -239,7 +240,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u.Kind == kind && u.OwnerUnitId == ownerMaster.Id)
+                if (u.Kind == kind && u.OwnerUnitId == ownerMaster.Id && u.Loadout == loadout)
                 {
                     u.MaxHealth = maxHealth;
                     u.Health = maxHealth;

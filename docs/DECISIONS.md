@@ -231,6 +231,14 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
 
 ## Heroes, masters & match systems
 
+- 2026-12-19 — Heaven's Door effects carry a seed and an independent modifier lifetime so a reconnect can reconstruct the victim's presentation. Friendly fire changes skill target eligibility without changing teams, preserving vision, ally support and kill attribution. The dormant power picker retains the three-slot network contract by binding power slots to conditions. A reaction charm pays its cost before observer penalties and opens its response window immediately afterward, so its own penalty cannot consume the charm and erase the command. A reversible slot permutation keeps server item orders and hotkeys aligned. Undo acts on current slot contents so cleansing cannot duplicate spent items.
+
+- 2026-12-18 — `RohanQ` selects a form from visible, hittable enemies, so a hidden unit cannot
+  give itself away by switching the player's Q icon. Each form owns its ordinary cooldown.
+  `RohanMeleeQ` hands the victim to `RohanE.BeginRip` on landing so both skills share defensive
+  checks, damage and page selection while keeping the original attack's attribution. The punch
+  hold follows the punch and dash clocks so a slowed jump can finish and a clash releases the victim.
+
 - 2026-11-08 — Hybrid hero rule: mechanics from Dota addon, staging from
   WC3 map (cast times, pauses, pose run-out, shake). Applied to `IkkiQ`
   (0.14 s pause) and `IkkiW` (0.12 s pause); stuns halved to `0.625 s`
@@ -1415,6 +1423,10 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   `PlayerInput.InspectedUnitId` without losing control); keep `HeroPanel` open across
   fog/invisibility/death freezing last-seen HP/stats/items while hiding live buffs,
   resources, and enemy cooldowns outside preview.
+- 2026-12-17 — Heaven's Door grants `Unit.CanInspectEnemies` to the viewer. Skill timers follow
+  `Simulation.IsVisibleTo` even in solo preview. Inventory reads bypass the last-seen cache so
+  suppressing the passive restores ordinary fog information without revealing unseen purchases,
+  Grail boons, or the enemy's position. Existing snapshots already carry the item and ability state.
 - 2026-12-05 — F10 drawer ergonomics & Talents-to-Heroes layout (`GameHud.uxml`, `GameHud.uss`,
   `MatchMenu.cs`, `MatchMenu.Drawer.cs`, `GameHud.cs`, `ScoreboardPanel.SetDrawerOpen`, `TalentTreePanel`):
   - Move per-hero talent controls from the Match tab into Heroes with tier-colored buttons, live

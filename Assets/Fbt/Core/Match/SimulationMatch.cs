@@ -198,6 +198,7 @@ namespace Fbt.Core
                 u.BaseIntelligence = Kv1.Float(kv, "AttributeBaseIntelligence", 0f);
             }
             u.Health = u.MaxHealth;
+            if (!clearInventory) RestoreInventoryOrder(u);
             u.modifiers.Clear();
             u.Casting = null;
             u.Dash = null;
@@ -369,7 +370,10 @@ namespace Fbt.Core
                 hero.ClearRollingDamageLog();
                 ResetOncePerRound(hero);
                 if (Rounds.RoundNumber > 1)
+                {
+                    RestoreInventoryOrder(hero);
                     hero.modifiers.RemoveAll(m => !m.SurvivesRoundReset || m is DanteClockModifier || m is ContractModifier);
+                }
                 else
                     hero.modifiers.RemoveAll(m => m is ContractModifier);
                 hero.RoundRevivePending = false;
@@ -474,7 +478,8 @@ namespace Fbt.Core
                 if (!IsRoundHero(u)) continue;
                 for (int a = 0; a < u.abilities.Count; a++)
                     u.abilities[a].OnRoundReset(this, u);
-                u.modifiers.RemoveAll(m => !m.SurvivesDeath || m is DanteClockModifier || m is ContractModifier);
+                RestoreInventoryOrder(u);
+                u.modifiers.RemoveAll(m => !m.SurvivesRoundReset || m is DanteClockModifier || m is ContractModifier);
                 u.RoundRevivePending = false;
                 u.BaseTimeScale = 1f;
                 u.ClearAllChannelMultipliers();
@@ -1131,6 +1136,8 @@ namespace Fbt.Core
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero) return false;
             if (fromSlot < 0 || fromSlot >= ItemCatalog.TotalSlotCount || toSlot < 0 || toSlot >= ItemCatalog.TotalSlotCount || fromSlot == toSlot)
                 return false;
+            bool touchesMain = fromSlot < ItemCatalog.MainSlotCount || toSlot < ItemCatalog.MainSlotCount;
+            if (touchesMain && Perception.Find(hero, PerceptionEffect.Inventory) != null) return false;
             bool touchesStash = fromSlot >= ItemCatalog.MainSlotCount || toSlot >= ItemCatalog.MainSlotCount;
             if (touchesStash && !IsInOwnBase(hero)) return false;
             if (TryMergeItemStacks(ref hero.inventory[fromSlot], ref hero.inventory[toSlot])) return true;

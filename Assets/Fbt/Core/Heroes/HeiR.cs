@@ -248,7 +248,7 @@ namespace Fbt.Core
 
         internal bool IsValidStormLockTarget(Simulation sim, Unit caster, Unit target) =>
             sim != null && caster != null && target != null && target != caster
-            && target.IsAlive && target.Kind != UnitKind.Ward && target.Team != caster.Team
+            && target.IsAlive && target.Kind != UnitKind.Ward
             && sim.CanHitEnemy(caster, target, isDirect: true);
 
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target)
@@ -375,7 +375,7 @@ namespace Fbt.Core
                 w.CancelActive(sim, caster);
 
             if (CastIsTargeted && caster.CastTarget.Unit is Unit targetUnit
-                && targetUnit != caster && targetUnit.Team != caster.Team && targetUnit.IsAlive)
+                && caster.IsSkillOpponent(targetUnit) && targetUnit.IsAlive)
             {
                 var dir = Simulation.SafeDirection(caster.Position, targetUnit.Position, caster.Facing, out _);
                 Simulation.Face(caster, dir, instant: true);
@@ -442,8 +442,8 @@ namespace Fbt.Core
             Vector2 center = caster.Position;
             Unit lockUnit = null;
             if (wasTargeted && HeiTalents.HasContractorJudgment(caster) && target.Unit is Unit cand
-                && cand != caster && cand.IsAlive && cand.IsTargetable
-                && cand.Kind != UnitKind.Ward && cand.Team != caster.Team)
+                && cand.IsAlive && cand.IsTargetable
+                && cand.Kind != UnitKind.Ward && caster.IsSkillOpponent(cand))
             {
                 lockUnit = cand;
                 lockedId = cand.Id;
@@ -620,7 +620,7 @@ namespace Fbt.Core
                 if (caster != null && caster.IsAlive && caster.Casting == this)
                 {
                     if (CastIsTargeted && caster.CastTarget.Unit is Unit castTarget
-                        && castTarget != caster && castTarget.Team != caster.Team && castTarget.IsAlive)
+                        && caster.IsSkillOpponent(castTarget) && castTarget.IsAlive)
                     {
                         var dir = Simulation.SafeDirection(caster.Position, castTarget.Position, caster.Facing, out _);
                         Simulation.Face(caster, dir, instant: true);
@@ -783,7 +783,7 @@ namespace Fbt.Core
             {
                 var target = scratchTargets[i];
                 if (target == null || !target.IsAlive || !target.IsTargetable) continue;
-                if (!sim.CanAffect(caster, target, isDirect: true)) continue;
+                if (!sim.CanHitEnemy(caster, target, isDirect: true)) continue;
 
                 Vector2 attackOrigin = StormCenter;
                 Vector2 hitDir;
@@ -824,7 +824,7 @@ namespace Fbt.Core
             if (LockedTargetId >= 0)
             {
                 var locked = sim.GetUnit(LockedTargetId);
-                if (locked != null && locked != caster && locked.IsAlive && locked.IsTargetable && locked.Team != caster.Team)
+                if (locked != null && locked != caster && locked.IsAlive && locked.IsTargetable && caster.IsSkillOpponent(locked))
                     scratchTargets.Add(locked);
                 return;
             }
@@ -835,7 +835,7 @@ namespace Fbt.Core
             {
                 var u = units[i];
                 if (u == null || u == caster || !u.IsAlive || !u.IsTargetable) continue;
-                if (u.Team == caster.Team) continue;
+                if (!caster.IsSkillOpponent(u)) continue;
                 if (Vector2.DistanceSquared(StormCenter, u.Position) <= r2)
                     scratchTargets.Add(u);
             }

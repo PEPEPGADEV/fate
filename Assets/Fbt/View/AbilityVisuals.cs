@@ -16,6 +16,7 @@ namespace Fbt.View
         public string UnavailableStatus;
         public System.Func<Simulation, Unit, Unit, Ability, string> RejectReason;
         public System.Func<Simulation, Unit, Unit, Ability, Unit, string> TargetRejectReason;
+        public System.Func<Simulation, Unit, Ability, System.Numerics.Vector2, string> PointRejectReason;
         public System.Func<Ability, string> Describe;
         public System.Func<Ability, Unit, string> DescribeWithUnit;
 
@@ -79,6 +80,8 @@ namespace Fbt.View
         public float EffectAhead;
         /// <summary>Drawn on each projectile this ability launches (Lua particle_name: CP0/CP3 position, CP1 ahead, CP2 speed).</summary>
         public string ProjectileEffect;
+        // Optional procedural geometry, drawn on the same interpolated trajectory and fog mask as effects.
+        internal System.Action<Vector3, Quaternion, float> DrawProjectile;
         public float ProjectileHeight;
         public float ProjectileScale = 1f;
         public bool ProjectileStopOnDestroy;
@@ -286,6 +289,9 @@ namespace Fbt.View
                 Core.BrunoT _ => BrunoT,
                 Core.BrunoTArrivederci _ => BrunoTArrivederci,
                 Core.BrunoCombo _ => BrunoCombo,
+                Core.RohanStandController _ or Core.RohanStandCore _ or Core.RohanE _ or Core.RohanPaperStack _
+                    or Core.RohanR _ or Core.RohanF _ or Core.RohanFZealDash _ or Core.RohanW _ or Core.RohanT _
+                    or Core.RohanQ _ or Core.RohanMeleeQ _ or Core.RohanCombo _ => ResolveRohanAbility(ability),
                 Core.TohnoShikiQ _ => TohnoShikiQ,
                 Core.TohnoShikiW _ => TohnoShikiW,
                 Core.TohnoShikiE _ => TohnoShikiE,
@@ -354,6 +360,8 @@ namespace Fbt.View
                 return BillyDActive;
             if (ability is Core.HeiD && Core.HeiTalents.HasFakeDeath(caster))
                 return HeiDActive;
+            if (ability is Core.RohanMeleeQ melee && melee.IsEmpoweredFor(caster))
+                return RohanEmpoweredQ;
             return For(ability, caster != null && CombatBoostModifier.Of(caster) != null);
         }
 

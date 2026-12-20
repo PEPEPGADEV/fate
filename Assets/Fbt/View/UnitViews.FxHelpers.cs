@@ -88,6 +88,9 @@ namespace Fbt.View
                 StepBillyBulletTrails(wasWorldPaused);
                 for (int i = 0; i < entries.Count; i++)
                     entries[i].LoadoutView?.OnLateUpdate(this, entries[i], i);
+                // Sample after all cross-unit pose adjustments, including holds and cinematic moves.
+                foreach (var e in entries)
+                    e.Double?.CopyPose(e);
             }
             finally
             {
@@ -258,6 +261,8 @@ namespace Fbt.View
             Loadouts.Ricardo => new RicardoLoadoutView(),
             Loadouts.Bruno => new BrunoLoadoutView(),
             Loadouts.BrunoStand => new BrunoStandLoadoutView(),
+            Loadouts.Rohan => new RohanLoadoutView(),
+            Loadouts.RohanStand => new RohanStandLoadoutView(),
             Loadouts.TohnoShiki => new TohnoShikiLoadoutView(),
             Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.HeraclesSummon => new MasterLoadoutView(),
             _ => null,
@@ -277,6 +282,8 @@ namespace Fbt.View
             if (unit.Loadout == Loadouts.Ricardo || RicardoD.Of(unit) != null) return new RicardoLoadoutView();
             if (unit.Loadout == Loadouts.Bruno || BrunoD.Of(unit) != null) return new BrunoLoadoutView();
             if (unit.Loadout == Loadouts.BrunoStand || BrunoStandCore.Of(unit) != null) return new BrunoStandLoadoutView();
+            if (unit.Loadout == Loadouts.Rohan || RohanStandController.Of(unit) != null) return new RohanLoadoutView();
+            if (unit.Loadout == Loadouts.RohanStand || RohanStandCore.Of(unit) != null) return new RohanStandLoadoutView();
             if (unit.Loadout == Loadouts.TohnoShiki) return new TohnoShikiLoadoutView();
             if (unit.Kind == UnitKind.Master || unit.Loadout == Loadouts.HeraclesSummon) return new MasterLoadoutView();
             return null;
@@ -286,7 +293,7 @@ namespace Fbt.View
 
         internal GameObject GetPreviewPrefab(string loadout) => loadout switch
         {
-            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.TohnoShiki => ResolveHeroPrefab(loadout),
+            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.Rohan or Loadouts.TohnoShiki => ResolveHeroPrefab(loadout),
             Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
             Loadouts.Rin => rinModel != null ? rinModel : unitModel,
             Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
@@ -371,6 +378,7 @@ namespace Fbt.View
         internal void PlayPositionalSound(string clipPath, Vector3 position, float unitTimeScale = 1f, int unitId = -1, float volumeScale = 1f, float minDist = 12f, float maxDist = 95f, bool spatial = true, bool bypassEnvironmentMuffle = false, float pitchScale = 1f)
         {
             if (string.IsNullOrEmpty(clipPath)) return;
+            if (PhantomSounds.ShouldSuppressRealSound()) return;
             var clip = LoadClip(clipPath, defaultIkkiFolder: true);
             if (clip == null) return;
             int idx = -1;

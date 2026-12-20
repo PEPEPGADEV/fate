@@ -177,11 +177,11 @@ namespace Fbt.Core
             var dir = Simulation.SafeForwardOr(SlashDirection, caster.Facing);
             SlashDirection = dir;
             Simulation.Face(caster, dir, instant: true);
-            LeiHengSlashDashBase.StepForwardMelee(sim, caster, dir, stepDist);
+            int attackLevel = Simulation.BoostCombatLevel(caster, baseLevel, out int clampDelta);
+            LeiHengSlashDashBase.StepForwardMelee(sim, caster, dir, stepDist, attackLevel: attackLevel, attackLevelClampDelta: clampDelta);
 
             var d = LeiHengD.Of(caster);
             d?.TriggerBladeDeflection(sim, caster, dir, SlashRadius, SlashAngle);
-            int attackLevel = Simulation.BoostCombatLevel(caster, baseLevel, out int clampDelta);
             var ammo = d?.ConsumeOneRound(sim, caster) ?? LeiHengAmmoKind.None;
             sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, caster.abilities.IndexOf(this),
                 position: caster.Position, secondaryId: LeiHengSlashDashBase.EncodeSlashCue(slashIndex, ammo));
