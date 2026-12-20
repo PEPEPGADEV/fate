@@ -46,9 +46,14 @@ namespace Fbt.Core
             return false;
         }
 
-        /// <summary>True when <paramref name="item"/> is Master Rin's passive Zelretch's Sword locked during a Duel.</summary>
+        /// <summary>
+        /// True when <paramref name="item"/> is locked during the Round 8/16 Duel event:
+        /// Master Rin's passive Zelretch's Sword (non-projected) and inventory/projected Big Bob
+        /// (<see cref="ItemId.BigBob"/>; only the Pig Merchant's auto-spawned Duel Big Bob is allowed in the arena).
+        /// </summary>
         public bool IsItemLockedInDuel(Unit unit, ItemSlot item) =>
-            Rounds.Duel.IsActive && !item.IsEmpty && item.Id == ItemId.ZelretchSword && !item.Projected;
+            Rounds.Duel.IsActive && !item.IsEmpty
+            && ((item.Id == ItemId.ZelretchSword && !item.Projected) || item.Id == ItemId.BigBob);
 
         /// <summary>True when <paramref name="unit"/> is a non-dueling ally waiting in the Round 8 Duel lobby (not currently intruding via Tag-In).</summary>
         public bool IsBenchedInDuel(Unit unit) => Rounds.Duel.IsBenchedHero(unit);

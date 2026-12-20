@@ -121,6 +121,43 @@ namespace Fbt.View
 
         readonly List<System.Numerics.Vector2> dashRouteSimPoints = new List<System.Numerics.Vector2>();
         readonly List<Vector2> projectedRoutePoints = new List<Vector2>();
+        readonly List<System.Numerics.Vector4> elevatedRouteNodes = new List<System.Numerics.Vector4>(8);
+        readonly List<System.Numerics.Vector3> elevatedRouteNormals = new List<System.Numerics.Vector3>(8);
+        bool hasElevatedPreview;
+        System.Numerics.Vector4 elevatedPreviewTarget;
+        System.Numerics.Vector3 elevatedPreviewNormal;
+        Color elevatedPreviewColor;
+
+        internal struct BuildingHighlight
+        {
+            public System.Numerics.Vector2 Min;
+            public System.Numerics.Vector2 Max;
+            public Bounds WorldBounds;
+            public float RoofHeightUnits;
+            public System.Numerics.Vector2 MarkerPos;
+            public System.Numerics.Vector2 MarkerNormal;
+            public float MarkerHeight;
+            public Color Color;
+            public float Width;
+            public bool HasWorldBounds;
+            public bool IsHovered;
+            public bool ShowMarker;
+            public bool MarkerIsWallCling;
+            public bool DrawMarkerDropLine;
+        }
+        readonly List<BuildingHighlight> buildingHighlights = new List<BuildingHighlight>(32);
+
+        struct ProjectedRouteMarker
+        {
+            public Vector2 Center;
+            public float Radius;
+            public float Width;
+            public Color Color;
+            public Color CoreColor;
+            public bool IsDiamond;
+        }
+        readonly List<ProjectedRouteMarker> projectedRouteMarkers = new List<ProjectedRouteMarker>(16);
+        readonly Vector2[] diamondScratch = new Vector2[4];
         readonly List<Vector2> projectedCirclePoints = new List<Vector2>(RangeCircleSegments + 1);
         readonly List<Vector2> projectedCursorPoints = new List<Vector2>(RangeCircleSegments + 1);
         readonly List<Vector2> projectedHoverPoints = new List<Vector2>(RangeCircleSegments + 1);
@@ -679,6 +716,72 @@ namespace Fbt.View
         }
 
         internal void ClearDashRoute() => dashRouteSimPoints.Clear();
+
+        internal void ShowElevatedRoute(
+            System.ReadOnlySpan<System.Numerics.Vector4> committedNodes,
+            System.ReadOnlySpan<System.Numerics.Vector3> committedNormals = default,
+            bool hasPreview = false,
+            System.Numerics.Vector4 previewTarget = default,
+            System.Numerics.Vector3 previewNormal = default,
+            Color previewColor = default)
+        {
+            elevatedRouteNodes.Clear();
+            elevatedRouteNormals.Clear();
+            for (int i = 0; i < committedNodes.Length; i++)
+            {
+                elevatedRouteNodes.Add(committedNodes[i]);
+                elevatedRouteNormals.Add(i < committedNormals.Length ? committedNormals[i] : default);
+            }
+            hasElevatedPreview = hasPreview && committedNodes.Length > 0;
+            elevatedPreviewTarget = previewTarget;
+            elevatedPreviewNormal = previewNormal;
+            elevatedPreviewColor = previewColor;
+        }
+
+        internal void ClearElevatedRoute()
+        {
+            elevatedRouteNodes.Clear();
+            elevatedRouteNormals.Clear();
+            hasElevatedPreview = false;
+        }
+
+        internal void ClearBuildingHighlights() => buildingHighlights.Clear();
+
+        internal void AddBuildingHighlight(
+            System.Numerics.Vector2 min,
+            System.Numerics.Vector2 max,
+            Color color,
+            float width = 2.0f,
+            float roofHeightUnits = 0f,
+            bool hasWorldBounds = false,
+            Bounds worldBounds = default,
+            bool isHovered = false,
+            bool showMarker = false,
+            System.Numerics.Vector2 markerPos = default,
+            float markerHeight = 0f,
+            bool markerIsWallCling = false,
+            System.Numerics.Vector2 markerNormal = default,
+            bool drawMarkerDropLine = true)
+        {
+            if (buildingHighlights.Count >= 32) return;
+            buildingHighlights.Add(new BuildingHighlight
+            {
+                Min = min,
+                Max = max,
+                WorldBounds = worldBounds,
+                RoofHeightUnits = roofHeightUnits,
+                Color = color,
+                Width = width,
+                HasWorldBounds = hasWorldBounds,
+                IsHovered = isHovered,
+                ShowMarker = showMarker,
+                MarkerPos = markerPos,
+                MarkerNormal = markerNormal,
+                MarkerHeight = markerHeight,
+                MarkerIsWallCling = markerIsWallCling,
+                DrawMarkerDropLine = drawMarkerDropLine,
+            });
+        }
 
         internal void ShowRangeCircle(System.Numerics.Vector2 origin, float radius, Color color, float outerRadius = 0f, Color outerColor = default)
         {

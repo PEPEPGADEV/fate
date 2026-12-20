@@ -293,7 +293,10 @@ namespace Fbt.Core
             || (TohnoShikiR.Of(caster) is TohnoShikiR tr && tr.Phase != TohnoRPhase.None)
             || (NanayaW.Of(caster) is NanayaW nw && nw.Phase != NanayaWPhase.None)
             || (NanayaE.Of(caster) is NanayaE ne && ne.Phase != NanayaEPhase.None)
-            || (NanayaR.Of(caster) is NanayaR nr && nr.Phase != NanayaRPhase.None);
+            || (NanayaQ2.Of(caster) is NanayaQ2 nq2 && nq2.IsActive)
+            || (NanayaE2.Of(caster) is NanayaE2 ne2 && ne2.IsActive)
+            || (NanayaR.Of(caster) is NanayaR nr && nr.Phase != NanayaRPhase.None)
+            || (NanayaF.Of(caster) is NanayaF nf && nf.IsActive);
 
         bool CanEnterQteTrial(Simulation sim, Unit caster)
         {
@@ -339,6 +342,7 @@ namespace Fbt.Core
                 NanayaE.Of(caster)?.CancelActive(sim, caster);
                 NanayaR.Of(caster)?.CancelActive(sim, caster);
                 NanayaCombo.Of(caster)?.CancelActive(sim, caster);
+                NanayaF.Of(caster)?.CancelActive(sim, caster);
                 SatsujinkiF.Of(caster)?.CancelActive(sim, caster);
             }
 
@@ -507,6 +511,7 @@ namespace Fbt.Core
             || NanayaCombo.Of(caster)?.Active == true
             || caster.Casting is TohnoShikiCombo
             || caster.Casting is NanayaCombo
+            || (NanayaF.Of(caster) is NanayaF nf && nf.IsActive)
             || (SatsujinkiF.Of(caster) is SatsujinkiF sf && sf.Phase != SatsujinkiFPhase.None);
 
         internal bool Toggle(Simulation sim, Unit caster, CastTarget target = default)
@@ -606,14 +611,25 @@ namespace Fbt.Core
         {
             if (slot == null) return null;
 
+            if (NanayaF.Of(caster) is NanayaF nf && nf.OverridePlanningSlot(slot) is Ability planSlot)
+                return planSlot;
+
+            if (NanayaW.Of(caster) is NanayaW nw && nw.OverridePostWSlot(caster, slot) is Ability postWSlot)
+                return postWSlot;
+
             bool nanaya = NanayaStance || Evolution == TohnoEvolution.PureNanaya;
             if (nanaya)
             {
                 if (NanayaSkills == null) return null;
                 for (int i = 0; i < NanayaSkills.Length; i++)
                 {
-                    if (NanayaSkills[i] != null && NanayaSkills[i].CastFrom == slot)
-                        return NanayaSkills[i];
+                    var skill = NanayaSkills[i];
+                    if (skill != null && skill.CastFrom == slot)
+                    {
+                        if (skill is NanayaF && Evolution != TohnoEvolution.PureNanaya)
+                            return null;
+                        return skill;
+                    }
                 }
                 return null;
             }
@@ -741,6 +757,7 @@ namespace Fbt.Core
                 if (NanayaQ.Of(owner) is NanayaQ nq) nq.CooldownRemaining *= keepFactor;
                 if (NanayaW.Of(owner) is NanayaW nw) nw.CooldownRemaining *= keepFactor;
                 if (NanayaE.Of(owner) is NanayaE ne) ne.CooldownRemaining *= keepFactor;
+                if (NanayaF.Of(owner) is NanayaF nf) nf.CooldownRemaining *= keepFactor;
 
                 if (NanayaBloodlustLockDuration > 0f && owner.IsAlive && !IsStanceSwapLocked(owner))
                 {
@@ -864,9 +881,9 @@ namespace Fbt.Core
             presets[5] = new SandboxPresetInfo("Наная 10/60", "Выставить Кровь Нанаи (10 / 60)", Evolution == TohnoEvolution.None && mind == TohnoMindState.NanayaDominant);
             presets[6] = new SandboxPresetInfo("Сацудзинки", "Мгновенная эволюция в Сацудзинки (100 Тоно, без QTE)", Evolution == TohnoEvolution.Satsujinki);
             presets[7] = new SandboxPresetInfo("Чистый Наная", "Мгновенная эволюция в Чистого Нанаю (100 Нанаи, без QTE)", Evolution == TohnoEvolution.PureNanaya);
-            presets[8] = new SandboxPresetInfo("QTE: Наная", "Запустить QTE-битву двух «я» (Чистый Наная vs Наная, 7 фаз + клэш)", QteTrial.Active && QteTrial.TargetEvolution == TohnoEvolution.PureNanaya);
+            presets[8] = new SandboxPresetInfo("QTE: Наная", "Запустить QTE-битву Тоно против Нанаи (12 актов + финал G2)", QteTrial.Active && QteTrial.TargetEvolution == TohnoEvolution.PureNanaya);
             presets[9] = new SandboxPresetInfo("QTE: Сацу", "Запустить QTE-арену Сацудзинки (бой 1 против 2: Наная и Тоно)", QteTrial.Active && QteTrial.TargetEvolution == TohnoEvolution.Satsujinki);
-            presets[10] = new SandboxPresetInfo("QTE: Ист. Тоно", "Запустить QTE-арену Истинного Тоно (дуэль против Тоно)", QteTrial.Active && QteTrial.TargetEvolution == TohnoEvolution.TrueTohno);
+            presets[10] = new SandboxPresetInfo("QTE: Ист. Тоно", "Запустить QTE-битву Нанаи против Тоно (12 актов + интерактивная G4)", QteTrial.Active && QteTrial.TargetEvolution == TohnoEvolution.TrueTohno);
             return 11;
         }
 
@@ -884,6 +901,7 @@ namespace Fbt.Core
                         combo.ResetSnapshotState();
                     }
                     ResetSnapshotState();
+                    NanayaF.Of(caster)?.CancelActive(sim, caster);
                     caster.modifiers.RemoveAll(m => m is TohnoMysticEyesModifier || m is TohnoAnemiaModifier || m is TohnoResonanceModifier);
                     break;
 

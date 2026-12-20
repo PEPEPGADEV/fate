@@ -571,6 +571,7 @@ namespace Fbt.View
             e.StrashilkaBaitFx?.Destroy(); e.StrashilkaBaitFx = null;
             e.HitogamiRatFx?.Destroy(); e.HitogamiRatFx = null;
             e.HitogamiPoisonFx?.Destroy(); e.HitogamiPoisonFx = null;
+            e.HitogamiInfestFx?.Destroy(); e.HitogamiInfestFx = null;
             e.HitogamiRatSeq = -1;
             if (e.VoiceAudio != null) e.VoiceAudio.Stop();
             CleanupTeterivBeerRig(id);

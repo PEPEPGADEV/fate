@@ -212,6 +212,7 @@ namespace Fbt.View
             SetBackdropHidden(false);
             RestoreAllOccluders();
             ClearGrappleObstacles();
+            ClearBuildingVisualCache();
             if (Current == this) Current = null;
             if (GameNet.SpawnResolver == ResolveSpawn) GameNet.SpawnResolver = null;
             if (GameNet.MatchGeometryResolver == ResolveMatchGeometry) GameNet.MatchGeometryResolver = null;
@@ -279,6 +280,7 @@ namespace Fbt.View
         public void ReloadNav()
         {
             LoadNav();
+            ClearBuildingVisualCache();
             if (enabled && Current == this) GameNet.SetActiveNav(nav.IsLoaded ? nav : null);
         }
 
@@ -798,7 +800,15 @@ namespace Fbt.View
                         var wb = entry.WorldBounds;
                         var bMin = wb.min;
                         var bMax = wb.max;
-                        if (bMax.x >= rayMinX && bMin.x <= rayMaxX
+                        // Keep rooftops solid when the watched hero stands on or above this building (including pitched roofs with antennas).
+                        bool heroAboveRoof = hasHero
+                            && (watchedWorld.y >= bMax.y - 0.65f
+                                || (watchedWorld.x >= bMin.x && watchedWorld.x <= bMax.x
+                                    && watchedWorld.z >= bMin.z && watchedWorld.z <= bMax.z
+                                    && watchedWorld.y >= bMax.y - 2.25f
+                                    && watchedWorld.y >= GroundHeightWorld(watchedWorld.x, watchedWorld.z) + 1.10f));
+                        if (!heroAboveRoof
+                            && bMax.x >= rayMinX && bMin.x <= rayMaxX
                             && bMax.y >= rayMinY && bMin.y <= rayMaxY
                             && bMax.z >= rayMinZ && bMin.z <= rayMaxZ)
                         {
@@ -928,6 +938,7 @@ namespace Fbt.View
 
         void CollectOccluders()
         {
+            ClearBuildingVisualCache();
             occluders.Clear();
             if (arenaBase != null) CollectOccludersUnder(arenaBase, ArenaZone, filterToArenaWalk: false);
             if (cityDress != null) CollectOccludersUnder(cityDress, ArenaZone, filterToArenaWalk: true);

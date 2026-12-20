@@ -29,16 +29,6 @@ namespace Fbt.View
         float cachedCapRadius;
         float displayedCapRadius;
         Color32 cachedCapColor;
-        readonly List<ProjectedArc> cachedWardArcs = new List<ProjectedArc>(8);
-        readonly List<Vector2> cachedWardPoints = new List<Vector2>(256);
-        bool wardCacheValid;
-        Matrix4x4 cachedWardWorldToCam, cachedWardProj;
-        Vector2 cachedWardOverlaySize;
-        int cachedWardScreenW, cachedWardScreenH;
-        MapWorld cachedWardMapWorld;
-        ulong cachedWardSig;
-        int cachedWardCount;
-        static readonly Color SentryWardRingColor = new Color(0.32f, 0.82f, 1f, 0.42f);
         static readonly Color RouteLineColor = new Color(1f, 0.82f, 0.28f, 0.88f);
         const ulong OverlayHashOffset = 14695981039346656037UL;
         const ulong OverlayHashPrime = 1099511628211UL;
@@ -49,7 +39,6 @@ namespace Fbt.View
         ulong lastStaticOverlayHash;
         bool hadStaticOverlay;
         bool drawStaticZoneRings;
-        bool drawStaticWardRings;
 
         void ResetWorldOverlayState()
         {
@@ -60,9 +49,7 @@ namespace Fbt.View
             hadStaticOverlay = false;
             lastStaticOverlayHash = 0UL;
             drawStaticZoneRings = false;
-            drawStaticWardRings = false;
             staticZonesValid = false;
-            wardCacheValid = false;
         }
 
         internal static void TriggerScreenFlash(Color startColor, Color endColor, float duration) =>
@@ -222,6 +209,7 @@ namespace Fbt.View
             projectedClickRingPoints.Clear();
             projectedClickArrows.Clear();
             projectedClickDots.Clear();
+            projectedRouteMarkers.Clear();
 
             float dt = Time.unscaledDeltaTime;
             for (int i = groundClicks.Count - 1; i >= 0; i--)
@@ -235,18 +223,13 @@ namespace Fbt.View
             }
 
             bool prevDrawStaticZones = drawStaticZoneRings;
-            bool prevDrawStaticWards = drawStaticWardRings;
             bool showStaticZones = false;
-            bool showStaticWards = false;
             bool staticZonesRebuilt = false;
-            bool wardsRebuilt = false;
 
             if (cam != null && !LobbyBlocking && !shownCinematicHideHud)
             {
                 if (world != null && world.Rounds.Enabled)
                     showStaticZones = RefreshCachedStaticZones(cam, world, own, out staticZonesRebuilt);
-                if (world != null && own != null)
-                    showStaticWards = RefreshCachedSentryWards(cam, world, own, out wardsRebuilt);
 
                 if (world != null && views != null)
                     ProjectUnitGroundCues(cam, world, remote, own);
@@ -266,6 +249,9 @@ namespace Fbt.View
                         projectedRoutePoints.Add(pt);
                     }
                 }
+
+                if (elevatedRouteNodes.Count >= 1)
+                    ProjectElevatedRoute(cam);
 
                 if (hasRangeCircle && rangeOuterRadius > 0f)
                     ProjectClippedCircle(cam, rangeCircleOrigin, rangeOuterRadius, RangeCircleSegments, rangeOuterColor, 1.5f);
@@ -292,20 +278,19 @@ namespace Fbt.View
                 ProjectExtraAimOverlays(cam);
                 if (hasHoverRing && hoverRingRadius > 0f)
                     ProjectCircle(cam, hoverRingOrigin, hoverRingRadius, projectedHoverPoints);
+                if (buildingHighlights.Count > 0)
+                    ProjectBuildingHighlights(cam);
                 if (groundClicks.Count > 0)
                     ProjectGroundClicks(cam);
             }
 
             drawStaticZoneRings = showStaticZones && cachedStaticZoneArcs.Count > 0;
-            drawStaticWardRings = showStaticWards && cachedWardArcs.Count > 0;
-            bool hasStaticOverlay = drawStaticZoneRings || drawStaticWardRings;
+            bool hasStaticOverlay = drawStaticZoneRings;
             if (hasStaticOverlay || hadStaticOverlay)
             {
                 bool staticDirty = hasStaticOverlay != hadStaticOverlay
                     || drawStaticZoneRings != prevDrawStaticZones
-                    || drawStaticWardRings != prevDrawStaticWards
-                    || staticZonesRebuilt
-                    || wardsRebuilt;
+                    || staticZonesRebuilt;
                 if (staticDirty)
                 {
                     ulong staticHash = hasStaticOverlay ? ComputeStaticWorldOverlayHash() : 0UL;
@@ -324,6 +309,7 @@ namespace Fbt.View
                 || projectedClickRings.Count > 0
                 || projectedClickArrows.Count > 0
                 || projectedClickDots.Count > 0
+                || projectedRouteMarkers.Count > 0
                 || projectedRoutePoints.Count >= 2
                 || projectedCirclePoints.Count >= 3
                 || projectedCursorPoints.Count >= 3
@@ -414,80 +400,6 @@ namespace Fbt.View
             return true;
         }
 
-        bool RefreshCachedSentryWards(Camera cam, Simulation world, Unit own, out bool rebuilt)
-        {
-            rebuilt = false;
-            ulong sig = OverlayHashOffset;
-            int count = 0;
-            var units = world.Units;
-            int ownTeam = own.Team;
-            for (int i = 0; i < units.Count; i++)
-            {
-                var u = units[i];
-                if (u.Kind != UnitKind.Ward || !u.IsAlive || u.Team != ownTeam) continue;
-                var wm = WardModifier.Of(u);
-                if (wm == null || wm.TrueSightRadius <= 0f) continue;
-                count++;
-                unchecked
-                {
-                    sig = (sig ^ (uint)u.Id) * OverlayHashPrime;
-                    sig = (sig ^ (uint)Mathf.RoundToInt(u.Position.X * 16f)) * OverlayHashPrime;
-                    sig = (sig ^ (uint)Mathf.RoundToInt(u.Position.Y * 16f)) * OverlayHashPrime;
-                    sig = (sig ^ (uint)Mathf.RoundToInt(wm.TrueSightRadius * 16f)) * OverlayHashPrime;
-                }
-            }
-            if (count == 0)
-            {
-                if (cachedWardCount != 0)
-                {
-                    cachedWardCount = 0;
-                    cachedWardArcs.Clear();
-                    cachedWardPoints.Clear();
-                    wardCacheValid = false;
-                    rebuilt = true;
-                }
-                return false;
-            }
-
-            var worldToCam = cam.worldToCameraMatrix;
-            var proj = cam.projectionMatrix;
-            var overlaySize = worldStaticOverlay.contentRect.size;
-            int sw = Screen.width, sh = Screen.height;
-            var mw = MapWorld.Current;
-
-            if (!wardCacheValid
-                || cachedWardCount != count || cachedWardSig != sig
-                || cachedWardWorldToCam != worldToCam || cachedWardProj != proj
-                || cachedWardOverlaySize != overlaySize || cachedWardScreenW != sw || cachedWardScreenH != sh
-                || cachedWardMapWorld != mw)
-            {
-                wardCacheValid = true;
-                rebuilt = true;
-                cachedWardCount = count;
-                cachedWardSig = sig;
-                cachedWardWorldToCam = worldToCam;
-                cachedWardProj = proj;
-                cachedWardOverlaySize = overlaySize;
-                cachedWardScreenW = sw;
-                cachedWardScreenH = sh;
-                cachedWardMapWorld = mw;
-
-                cachedWardArcs.Clear();
-                cachedWardPoints.Clear();
-                for (int i = 0; i < units.Count; i++)
-                {
-                    var u = units[i];
-                    if (u.Kind != UnitKind.Ward || !u.IsAlive || u.Team != ownTeam) continue;
-                    var wm = WardModifier.Of(u);
-                    if (wm != null && wm.TrueSightRadius > 0f)
-                        ProjectClippedCircleInto(cam, u.Position, wm.TrueSightRadius, 48,
-                            SentryWardRingColor, 1.6f, cachedWardArcs, cachedWardPoints, worldStaticOverlay);
-                }
-            }
-
-            return true;
-        }
-
         static ulong MixOverlayHash(ulong h, int v) => unchecked((h ^ (uint)v) * OverlayHashPrime);
 
         static ulong MixOverlayPoint(ulong h, Vector2 pt) =>
@@ -527,9 +439,6 @@ namespace Fbt.View
             hash = MixOverlayHash(hash, drawStaticZoneRings ? 1 : 0);
             if (drawStaticZoneRings)
                 hash = MixOverlayArcs(hash, cachedStaticZoneArcs, cachedStaticZonePoints);
-            hash = MixOverlayHash(hash, drawStaticWardRings ? 1 : 0);
-            if (drawStaticWardRings)
-                hash = MixOverlayArcs(hash, cachedWardArcs, cachedWardPoints);
             return hash;
         }
 
@@ -555,6 +464,20 @@ namespace Fbt.View
             {
                 var c = projectedClickArrows[i];
                 hash = MixOverlayHash(MixOverlayColor(MixOverlayPoint(MixOverlayPoint(MixOverlayPoint(hash, c.Left), c.Tip), c.Right), c.Color), Mathf.RoundToInt(c.Width * 10f));
+            }
+            hash = MixOverlayHash(hash, projectedRouteMarkers.Count);
+            for (int i = 0; i < projectedRouteMarkers.Count; i++)
+            {
+                var m = projectedRouteMarkers[i];
+                hash = MixOverlayColor(
+                    MixOverlayColor(
+                        MixOverlayHash(
+                            MixOverlayHash(
+                                MixOverlayHash(MixOverlayPoint(hash, m.Center), Mathf.RoundToInt(m.Radius * 2f)),
+                                Mathf.RoundToInt(m.Width * 10f)),
+                            m.IsDiamond ? 1 : 0),
+                        m.Color),
+                    m.CoreColor);
             }
             hash = MixOverlayHash(hash, projectedClickDots.Count);
             for (int i = 0; i < projectedClickDots.Count; i++)
@@ -762,6 +685,620 @@ namespace Fbt.View
             }
         }
 
+        const float ElevatedRouteSwoopHeightUnits = 72f;
+
+        void ProjectWorldLine(Camera cam, Vector3 camPos, Vector3 camFwd, Vector3 worldA, Vector3 worldB,
+            Color color, float width, List<ProjectedArc> targetArcs, List<Vector2> targetPoints)
+        {
+            if (color.a <= 0.004f || width <= 0.05f) return;
+            if (!TryProjectNearClippedSegment(cam, camPos, camFwd, worldA, worldB, out var ptA, out var ptB))
+                return;
+            int startIdx = targetPoints.Count;
+            targetPoints.Add(ptA);
+            targetPoints.Add(ptB);
+            targetArcs.Add(new ProjectedArc { StartIndex = startIdx, PointCount = 2, Color = color, Width = width });
+        }
+
+        void ProjectClosedWorldQuad(Camera cam, Vector3 camPos, Vector3 camFwd,
+            Vector3 w0, Vector3 w1, Vector3 w2, Vector3 w3,
+            Color primaryColor, float primaryWidth,
+            Color glowColor, float glowWidth,
+            Color innerColor, float innerWidth,
+            List<ProjectedArc> targetArcs, List<Vector2> targetPoints)
+        {
+            bool allInFront = Vector3.Dot(w0 - camPos, camFwd) >= NearClipMinCamZ
+                && Vector3.Dot(w1 - camPos, camFwd) >= NearClipMinCamZ
+                && Vector3.Dot(w2 - camPos, camFwd) >= NearClipMinCamZ
+                && Vector3.Dot(w3 - camPos, camFwd) >= NearClipMinCamZ;
+
+            if (allInFront
+                && TryProjectPoint(cam, w0, out var p0)
+                && TryProjectPoint(cam, w1, out var p1)
+                && TryProjectPoint(cam, w2, out var p2)
+                && TryProjectPoint(cam, w3, out var p3))
+            {
+                int startIdx = targetPoints.Count;
+                targetPoints.Add(p0);
+                targetPoints.Add(p1);
+                targetPoints.Add(p2);
+                targetPoints.Add(p3);
+                targetPoints.Add(p0); // 5th point closes loop and miter-joins all 4 corners cleanly
+                if (glowColor.a > 0.004f && glowWidth > 0.05f)
+                    targetArcs.Add(new ProjectedArc { StartIndex = startIdx, PointCount = 5, Color = glowColor, Width = glowWidth });
+                if (primaryColor.a > 0.004f && primaryWidth > 0.05f)
+                    targetArcs.Add(new ProjectedArc { StartIndex = startIdx, PointCount = 5, Color = primaryColor, Width = primaryWidth });
+                if (innerColor.a > 0.004f && innerWidth > 0.05f)
+                    targetArcs.Add(new ProjectedArc { StartIndex = startIdx, PointCount = 5, Color = innerColor, Width = innerWidth });
+                return;
+            }
+
+            // Near-plane clipped fallback: draw every visible edge independently so partial frames never vanish.
+            ProjectWorldQuadEdge(cam, camPos, camFwd, w0, w1, primaryColor, primaryWidth, glowColor, glowWidth, innerColor, innerWidth, targetArcs, targetPoints);
+            ProjectWorldQuadEdge(cam, camPos, camFwd, w1, w2, primaryColor, primaryWidth, glowColor, glowWidth, innerColor, innerWidth, targetArcs, targetPoints);
+            ProjectWorldQuadEdge(cam, camPos, camFwd, w2, w3, primaryColor, primaryWidth, glowColor, glowWidth, innerColor, innerWidth, targetArcs, targetPoints);
+            ProjectWorldQuadEdge(cam, camPos, camFwd, w3, w0, primaryColor, primaryWidth, glowColor, glowWidth, innerColor, innerWidth, targetArcs, targetPoints);
+        }
+
+        void ProjectWorldQuadEdge(Camera cam, Vector3 camPos, Vector3 camFwd, Vector3 a, Vector3 b,
+            Color primaryColor, float primaryWidth, Color glowColor, float glowWidth, Color innerColor, float innerWidth,
+            List<ProjectedArc> targetArcs, List<Vector2> targetPoints)
+        {
+            if (!TryProjectNearClippedSegment(cam, camPos, camFwd, a, b, out var pA, out var pB))
+                return;
+            int startIdx = targetPoints.Count;
+            targetPoints.Add(pA);
+            targetPoints.Add(pB);
+            if (glowColor.a > 0.004f && glowWidth > 0.05f)
+                targetArcs.Add(new ProjectedArc { StartIndex = startIdx, PointCount = 2, Color = glowColor, Width = glowWidth });
+            if (primaryColor.a > 0.004f && primaryWidth > 0.05f)
+                targetArcs.Add(new ProjectedArc { StartIndex = startIdx, PointCount = 2, Color = primaryColor, Width = primaryWidth });
+            if (innerColor.a > 0.004f && innerWidth > 0.05f)
+                targetArcs.Add(new ProjectedArc { StartIndex = startIdx, PointCount = 2, Color = innerColor, Width = innerWidth });
+        }
+
+        void ProjectWorldHorizontalRing(Camera cam, Vector3 centerWorld, float radiusMeters, int segments,
+            Color primaryColor, float primaryWidth, Color glowColor, float glowWidth,
+            List<ProjectedArc> targetArcs, List<Vector2> targetPoints)
+        {
+            if (radiusMeters <= 0.02f || segments < 6) return;
+            float step = Mathf.PI * 2f / segments;
+            int startIdx = targetPoints.Count;
+            bool allOk = true;
+            for (int k = 0; k <= segments; k++)
+            {
+                float a = k == segments ? 0f : k * step;
+                var wp = centerWorld + new Vector3(Mathf.Cos(a) * radiusMeters, 0f, Mathf.Sin(a) * radiusMeters);
+                if (!TryProjectPoint(cam, wp, out var pt))
+                {
+                    allOk = false;
+                    break;
+                }
+                targetPoints.Add(pt);
+            }
+            if (!allOk)
+            {
+                targetPoints.RemoveRange(startIdx, targetPoints.Count - startIdx);
+                return;
+            }
+            int ptCount = segments + 1;
+            if (glowColor.a > 0.004f && glowWidth > 0.05f)
+                targetArcs.Add(new ProjectedArc { StartIndex = startIdx, PointCount = ptCount, Color = glowColor, Width = glowWidth });
+            if (primaryColor.a > 0.004f && primaryWidth > 0.05f)
+                targetArcs.Add(new ProjectedArc { StartIndex = startIdx, PointCount = ptCount, Color = primaryColor, Width = primaryWidth });
+        }
+
+        void ProjectWorldWallBracket(Camera cam, Vector3 camPos, Vector3 camFwd,
+            Vector3 wallCenterWorld, Vector3 outwardNormal, Color color, float scale, bool drawOutwardArrow)
+        {
+            var n = new Vector3(outwardNormal.x, 0f, outwardNormal.z);
+            float nSq = n.sqrMagnitude;
+            if (nSq < 1e-5f) n = Vector3.forward;
+            else n /= Mathf.Sqrt(nSq);
+            var tangent = new Vector3(-n.z, 0f, n.x);
+
+            var faceCenter = wallCenterWorld + n * 0.05f;
+            float halfW = 0.42f * scale;
+            float halfH = 0.46f * scale;
+            float armW = 0.16f * scale;
+            float armH = 0.17f * scale;
+            var bright = Color.Lerp(color, Color.white, 0.36f);
+            bright.a = Mathf.Clamp01(color.a * 0.98f);
+            var glow = new Color(color.r, color.g, color.b, color.a * 0.30f);
+
+            // Four flush L-shaped architectural corner brackets on the exterior facade plane.
+            for (int c = 0; c < 4; c++)
+            {
+                float sx = (c == 0 || c == 3) ? -1f : 1f;
+                float sy = (c == 0 || c == 1) ? 1f : -1f;
+                var corner = faceCenter + tangent * (sx * halfW) + Vector3.up * (sy * halfH);
+                var legH = corner - tangent * (sx * armW);
+                var legV = corner - Vector3.up * (sy * armH);
+                if (TryProjectPoint(cam, legH, out var pH)
+                    && TryProjectPoint(cam, corner, out var pC)
+                    && TryProjectPoint(cam, legV, out var pV))
+                {
+                    projectedClickArrows.Add(new ProjectedChevron { Left = pH, Tip = pC, Right = pV, Color = glow, Width = 4.4f * scale });
+                    projectedClickArrows.Add(new ProjectedChevron { Left = pH, Tip = pC, Right = pV, Color = bright, Width = 2.1f * scale });
+                }
+            }
+
+            // Inner flush diamond in the wall plane.
+            float dW = 0.20f * scale;
+            float dH = 0.22f * scale;
+            ProjectClosedWorldQuad(cam, camPos, camFwd,
+                faceCenter + Vector3.up * dH,
+                faceCenter + tangent * dW,
+                faceCenter - Vector3.up * dH,
+                faceCenter - tangent * dW,
+                bright, 1.8f * scale,
+                glow, 3.8f * scale,
+                default, 0f,
+                projectedArcs, projectedArcPoints);
+
+            // Short outward kick-off normal indicator pointing away from the facade into the street.
+            if (drawOutwardArrow)
+            {
+                var arrowStart = faceCenter + n * 0.04f;
+                var arrowTip = faceCenter + n * (0.48f * scale);
+                ProjectWorldLine(cam, camPos, camFwd, arrowStart, arrowTip, glow, 3.8f, projectedArcs, projectedArcPoints);
+                ProjectWorldLine(cam, camPos, camFwd, arrowStart, arrowTip, bright, 1.8f, projectedArcs, projectedArcPoints);
+                var wingBase = arrowTip - n * (0.14f * scale);
+                if (TryProjectPoint(cam, arrowTip, out var pTip)
+                    && TryProjectPoint(cam, wingBase + tangent * (0.11f * scale), out var pL)
+                    && TryProjectPoint(cam, wingBase - tangent * (0.11f * scale), out var pR))
+                {
+                    projectedClickArrows.Add(new ProjectedChevron { Left = pL, Tip = pTip, Right = pR, Color = new Color(0.05f, 0.02f, 0.08f, 0.65f), Width = 3.8f });
+                    projectedClickArrows.Add(new ProjectedChevron { Left = pL, Tip = pTip, Right = pR, Color = bright, Width = 2.0f });
+                }
+            }
+        }
+
+        const float TallBuildingRoofThresholdUnits = 500f;
+        const float TallBuildingHighlightBandUnits = 310f;
+
+        void ProjectBuildingHighlights(Camera cam)
+        {
+            var camTr = cam.transform;
+            Vector3 camPos = camTr.position;
+            Vector3 camFwd = camTr.forward;
+            float s = WorldScale.MetersPerUnit;
+
+            for (int i = 0; i < buildingHighlights.Count; i++)
+            {
+                var bh = buildingHighlights[i];
+
+                float navMinX = bh.Min.X * s;
+                float navMaxX = bh.Max.X * s;
+                float navMinZ = bh.Min.Y * s;
+                float navMaxZ = bh.Max.Y * s;
+                float navSizeX = Mathf.Max(0.5f, navMaxX - navMinX);
+                float navSizeZ = Mathf.Max(0.5f, navMaxZ - navMinZ);
+
+                // Prefer real 3D mesh WorldBounds XZ when tight to the building, guarding against wide merged occluders.
+                bool useBoundsXZ = bh.HasWorldBounds
+                    && bh.WorldBounds.size.x > 0.25f && bh.WorldBounds.size.z > 0.25f
+                    && bh.WorldBounds.size.x <= navSizeX + 2.0f
+                    && bh.WorldBounds.size.z <= navSizeZ + 2.0f;
+
+                float wx0 = useBoundsXZ ? bh.WorldBounds.min.x : navMinX;
+                float wx1 = useBoundsXZ ? bh.WorldBounds.max.x : navMaxX;
+                float wz0 = useBoundsXZ ? bh.WorldBounds.min.z : navMinZ;
+                float wz1 = useBoundsXZ ? bh.WorldBounds.max.z : navMaxZ;
+
+                float gy0 = WorldScale.GroundY(wx0, wz0);
+                float gy1 = WorldScale.GroundY(wx1, wz0);
+                float gy2 = WorldScale.GroundY(wx1, wz1);
+                float gy3 = WorldScale.GroundY(wx0, wz1);
+                float maxGroundY = Mathf.Max(Mathf.Max(gy0, gy1), Mathf.Max(gy2, gy3));
+                float avgGroundY = 0.25f * (gy0 + gy1 + gy2 + gy3);
+
+                // Low walkable houses hug their true roofline; tall wall-cling towers cap at the ~3.1m wall-cling belt
+                // so 10-story wireframes never shoot off the top of the viewport.
+                float rawRoofUnits = bh.RoofHeightUnits > 50f
+                    ? bh.RoofHeightUnits
+                    : (bh.HasWorldBounds && bh.WorldBounds.max.y > maxGroundY + 0.6f
+                        ? (bh.WorldBounds.max.y - avgGroundY) / s
+                        : 280f);
+                bool isTallWallCling = rawRoofUnits > TallBuildingRoofThresholdUnits
+                    || (bh.ShowMarker && bh.MarkerIsWallCling);
+
+                float bandUnits = isTallWallCling
+                    ? (bh.ShowMarker && bh.MarkerIsWallCling && bh.MarkerHeight > 100f
+                        ? Mathf.Clamp(bh.MarkerHeight, 220f, 340f)
+                        : TallBuildingHighlightBandUnits)
+                    : rawRoofUnits;
+                float roofY = avgGroundY + bandUnits * s + 0.06f;
+                if (roofY < maxGroundY + 0.8f) roofY = maxGroundY + 0.8f;
+
+                var g0 = new Vector3(wx0, gy0 + 0.06f, wz0);
+                var g1 = new Vector3(wx1, gy1 + 0.06f, wz0);
+                var g2 = new Vector3(wx1, gy2 + 0.06f, wz1);
+                var g3 = new Vector3(wx0, gy3 + 0.06f, wz1);
+
+                var r0 = new Vector3(wx0, roofY, wz0);
+                var r1 = new Vector3(wx1, roofY, wz0);
+                var r2 = new Vector3(wx1, roofY, wz1);
+                var r3 = new Vector3(wx0, roofY, wz1);
+
+                // 1. Grounded base footprint on the hovered building only (keeps dense non-hovered streets uncluttered).
+                if (bh.IsHovered)
+                {
+                    var footprintCol = new Color(bh.Color.r, bh.Color.g, bh.Color.b, bh.Color.a * 0.36f);
+                    ProjectClosedWorldQuad(cam, camPos, camFwd, g0, g1, g2, g3,
+                        footprintCol, 1.45f,
+                        default, 0f, default, 0f,
+                        projectedZoneArcs, projectedZonePoints);
+                }
+
+                // 2. Architectural corner vertical ticks (and compact vertical edges on hovered building).
+                var tickCol = new Color(bh.Color.r, bh.Color.g, bh.Color.b, bh.Color.a * (bh.IsHovered ? 0.78f : 0.56f));
+                var edgeCol = new Color(bh.Color.r, bh.Color.g, bh.Color.b, bh.Color.a * 0.28f);
+                float tickWidth = bh.IsHovered ? 2.0f : 1.45f;
+                ProjectBuildingCorner(cam, camPos, camFwd, r0, g0, bh.IsHovered, tickCol, edgeCol, tickWidth);
+                ProjectBuildingCorner(cam, camPos, camFwd, r1, g1, bh.IsHovered, tickCol, edgeCol, tickWidth);
+                ProjectBuildingCorner(cam, camPos, camFwd, r2, g2, bh.IsHovered, tickCol, edgeCol, tickWidth);
+                ProjectBuildingCorner(cam, camPos, camFwd, r3, g3, bh.IsHovered, tickCol, edgeCol, tickWidth);
+
+                // 3. Closed 5-point roof / wall-cling belt perimeter.
+                var roofGlow = new Color(bh.Color.r, bh.Color.g, bh.Color.b, bh.Color.a * (bh.IsHovered ? 0.30f : 0.22f));
+                var roofMain = new Color(bh.Color.r, bh.Color.g, bh.Color.b, bh.Color.a * (bh.IsHovered ? 0.96f : 0.84f));
+                var roofInner = bh.IsHovered
+                    ? Color.Lerp(bh.Color, Color.white, 0.50f)
+                    : default;
+                if (bh.IsHovered) roofInner.a = bh.Color.a * 0.86f;
+
+                ProjectClosedWorldQuad(cam, camPos, camFwd, r0, r1, r2, r3,
+                    roofMain, bh.Width,
+                    roofGlow, bh.Width + (bh.IsHovered ? 3.2f : 2.2f),
+                    roofInner, bh.IsHovered ? 1.25f : 0f,
+                    projectedZoneArcs, projectedZonePoints);
+
+                // 4. Hovered building exact landing pad (roof) or flush facade bracket (wall-cling).
+                if (bh.ShowMarker)
+                {
+                    var mGroundBase = WorldScale.ToWorld(bh.MarkerPos);
+                    var mGround = mGroundBase + Vector3.up * 0.06f;
+                    var mWorld = mGroundBase + Vector3.up * (Mathf.Max(0f, bh.MarkerHeight) * s + 0.06f);
+
+                    if (bh.MarkerIsWallCling && bh.DrawMarkerDropLine && bh.MarkerHeight > 30f)
+                    {
+                        var tetherCol = Color.Lerp(bh.Color, Color.white, 0.22f);
+                        tetherCol.a = bh.Color.a * 0.44f;
+                        ProjectWorldLine(cam, camPos, camFwd, mWorld, mGround, tetherCol, 1.35f, projectedZoneArcs, projectedZonePoints);
+                        ProjectWorldHorizontalRing(cam, mGround, 0.26f, 12,
+                            new Color(bh.Color.r, bh.Color.g, bh.Color.b, bh.Color.a * 0.52f), 1.35f,
+                            default, 0f, projectedZoneArcs, projectedZonePoints);
+                    }
+
+                    if (bh.MarkerIsWallCling)
+                    {
+                        var outward = new Vector3(bh.MarkerNormal.X, 0f, bh.MarkerNormal.Y);
+                        if (outward.sqrMagnitude < 1e-4f)
+                        {
+                            var bCenter = new Vector3(0.5f * (wx0 + wx1), 0f, 0.5f * (wz0 + wz1));
+                            outward = new Vector3(mWorld.x - bCenter.x, 0f, mWorld.z - bCenter.z);
+                        }
+                        ProjectWorldWallBracket(cam, camPos, camFwd, mWorld, outward, bh.Color, scale: 1.0f, drawOutwardArrow: true);
+                    }
+                    else
+                    {
+                        // Walkable rooftop landing pad: double horizontal ring + 4 inward reticle ticks.
+                        var padBright = Color.Lerp(bh.Color, Color.white, 0.42f);
+                        padBright.a = bh.Color.a * 0.94f;
+                        var padGlow = new Color(bh.Color.r, bh.Color.g, bh.Color.b, bh.Color.a * 0.30f);
+                        ProjectWorldHorizontalRing(cam, mWorld, 0.50f, 20, bh.Color, 2.1f, padGlow, 4.4f, projectedArcs, projectedArcPoints);
+                        ProjectWorldHorizontalRing(cam, mWorld, 0.24f, 16, padBright, 1.45f, default, 0f, projectedArcs, projectedArcPoints);
+
+                        const float tickIn = 0.30f;
+                        const float tickOut = 0.60f;
+                        ProjectWorldLine(cam, camPos, camFwd, mWorld + Vector3.right * tickIn, mWorld + Vector3.right * tickOut, padBright, 1.8f, projectedArcs, projectedArcPoints);
+                        ProjectWorldLine(cam, camPos, camFwd, mWorld - Vector3.right * tickIn, mWorld - Vector3.right * tickOut, padBright, 1.8f, projectedArcs, projectedArcPoints);
+                        ProjectWorldLine(cam, camPos, camFwd, mWorld + Vector3.forward * tickIn, mWorld + Vector3.forward * tickOut, padBright, 1.8f, projectedArcs, projectedArcPoints);
+                        ProjectWorldLine(cam, camPos, camFwd, mWorld - Vector3.forward * tickIn, mWorld - Vector3.forward * tickOut, padBright, 1.8f, projectedArcs, projectedArcPoints);
+                    }
+                }
+            }
+        }
+
+        void ProjectBuildingCorner(Camera cam, Vector3 camPos, Vector3 camFwd,
+            Vector3 roofCorner, Vector3 groundCorner, bool isHovered,
+            Color tickCol, Color edgeCol, float tickWidth)
+        {
+            float height = roofCorner.y - groundCorner.y;
+            if (height < 0.25f) return;
+            if (isHovered)
+                ProjectWorldLine(cam, camPos, camFwd, roofCorner, groundCorner, edgeCol, 1.25f, projectedZoneArcs, projectedZonePoints);
+            float drop = Mathf.Min(isHovered ? 1.15f : 0.90f, height * 0.28f);
+            ProjectWorldLine(cam, camPos, camFwd, roofCorner, roofCorner - Vector3.up * drop, tickCol, tickWidth, projectedZoneArcs, projectedZonePoints);
+        }
+
+        static Vector3 EvaluateElevatedArcWorld(System.Numerics.Vector4 fromNode, System.Numerics.Vector4 toNode, float u)
+        {
+            var simPt = System.Numerics.Vector2.Lerp(
+                new System.Numerics.Vector2(fromNode.X, fromNode.Y),
+                new System.Numerics.Vector2(toNode.X, toNode.Y),
+                u);
+            float h;
+            if (toNode.W > 0.5f)
+            {
+                float lerpH = Mathf.Lerp(fromNode.Z, toNode.Z, u);
+                float dip = 4f * u * (1f - u) * 0.80f;
+                h = lerpH * (1f - dip) + ElevatedRouteSwoopHeightUnits * dip;
+            }
+            else
+            {
+                float smooth = u * u * (3f - 2f * u);
+                h = Mathf.Max(0f, fromNode.Z * (1f - smooth));
+            }
+            return WorldScale.ToWorld(simPt) + Vector3.up * (h * WorldScale.MetersPerUnit + 0.08f);
+        }
+
+        void ProjectElevatedSegment(Camera cam, Vector3 camPos, Vector3 camFwd,
+            System.Numerics.Vector4 fromNode, System.Numerics.Vector4 toNode,
+            Color mainColor, bool isPreview)
+        {
+            var fromSim = new System.Numerics.Vector2(fromNode.X, fromNode.Y);
+            var toSim = new System.Numerics.Vector2(toNode.X, toNode.Y);
+            bool toWall = toNode.W > 0.5f;
+
+            // 1. Ground-shadow slash corridor at GroundY + 0.08m directly beneath the aerial segment.
+            const int groundSteps = 6;
+            var corridorRibbon = new Color(mainColor.r, mainColor.g, mainColor.b, isPreview ? 0.13f : 0.19f);
+            var corridorTrack = new Color(mainColor.r, mainColor.g, mainColor.b, isPreview ? 0.34f : 0.46f);
+            int ribbonStart = projectedZonePoints.Count;
+            int ribbonCount = 0;
+            for (int k = 0; k <= groundSteps; k++)
+            {
+                var simPt = System.Numerics.Vector2.Lerp(fromSim, toSim, k / (float)groundSteps);
+                var gWorld = WorldScale.ToWorld(simPt) + Vector3.up * 0.08f;
+                if (TryProjectPoint(cam, gWorld, out var gLocal))
+                {
+                    projectedZonePoints.Add(gLocal);
+                    ribbonCount++;
+                }
+                else
+                {
+                    if (ribbonCount >= 2)
+                    {
+                        projectedZoneArcs.Add(new ProjectedArc { StartIndex = ribbonStart, PointCount = ribbonCount, Color = corridorRibbon, Width = isPreview ? 6.0f : 7.8f });
+                        projectedZoneArcs.Add(new ProjectedArc { StartIndex = ribbonStart, PointCount = ribbonCount, Color = corridorTrack, Width = 1.5f });
+                    }
+                    ribbonStart = projectedZonePoints.Count;
+                    ribbonCount = 0;
+                }
+            }
+            if (ribbonCount >= 2)
+            {
+                projectedZoneArcs.Add(new ProjectedArc { StartIndex = ribbonStart, PointCount = ribbonCount, Color = corridorRibbon, Width = isPreview ? 6.0f : 7.8f });
+                projectedZoneArcs.Add(new ProjectedArc { StartIndex = ribbonStart, PointCount = ribbonCount, Color = corridorTrack, Width = 1.5f });
+            }
+
+            // 2. Elevated 3D swooping trajectory (solid layered glow for committed, crisp dashes for live preview).
+            var glowCol = new Color(mainColor.r, mainColor.g, mainColor.b, isPreview ? 0.26f : 0.36f);
+            var coreCol = new Color(mainColor.r, mainColor.g, mainColor.b, isPreview ? 0.90f : 0.98f);
+            var innerCol = Color.Lerp(mainColor, Color.white, 0.56f);
+            innerCol.a = isPreview ? 0.78f : 0.88f;
+
+            if (!isPreview)
+            {
+                const int arcSteps = 10;
+                int arcStart = projectedArcPoints.Count;
+                int arcCount = 0;
+                for (int k = 0; k <= arcSteps; k++)
+                {
+                    var wp = EvaluateElevatedArcWorld(fromNode, toNode, k / (float)arcSteps);
+                    if (TryProjectPoint(cam, wp, out var lp))
+                    {
+                        projectedArcPoints.Add(lp);
+                        arcCount++;
+                    }
+                    else
+                    {
+                        if (arcCount >= 2)
+                        {
+                            projectedArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = glowCol, Width = 5.6f });
+                            projectedArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = coreCol, Width = 2.6f });
+                            projectedArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = innerCol, Width = 1.15f });
+                        }
+                        arcStart = projectedArcPoints.Count;
+                        arcCount = 0;
+                    }
+                }
+                if (arcCount >= 2)
+                {
+                    projectedArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = glowCol, Width = 5.6f });
+                    projectedArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = coreCol, Width = 2.6f });
+                    projectedArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = innerCol, Width = 1.15f });
+                }
+            }
+            else
+            {
+                const int dashes = 8;
+                for (int d = 0; d < dashes; d++)
+                {
+                    float u0 = (d + 0.08f) / dashes;
+                    float u1 = (d + 0.66f) / dashes;
+                    var wA = EvaluateElevatedArcWorld(fromNode, toNode, u0);
+                    var wB = EvaluateElevatedArcWorld(fromNode, toNode, u1);
+                    if (TryProjectNearClippedSegment(cam, camPos, camFwd, wA, wB, out var pA, out var pB))
+                    {
+                        int idx = projectedArcPoints.Count;
+                        projectedArcPoints.Add(pA);
+                        projectedArcPoints.Add(pB);
+                        projectedArcs.Add(new ProjectedArc { StartIndex = idx, PointCount = 2, Color = glowCol, Width = 4.4f });
+                        projectedArcs.Add(new ProjectedArc { StartIndex = idx, PointCount = 2, Color = coreCol, Width = 2.1f });
+                    }
+                }
+            }
+
+            // 3. Sharp directional flow chevrons along the elevated trajectory.
+            var wStart = EvaluateElevatedArcWorld(fromNode, toNode, 0f);
+            var wEnd = EvaluateElevatedArcWorld(fromNode, toNode, 1f);
+            float screenSpan = (TryProjectPoint(cam, wStart, out var sA) && TryProjectPoint(cam, wEnd, out var sB))
+                ? Vector2.Distance(sA, sB)
+                : 120f;
+            int chevronCount = screenSpan >= 105f ? 2 : 1;
+            var chevronBack = new Color(0.05f, 0.02f, 0.09f, isPreview ? 0.56f : 0.72f);
+            var chevronCore = toWall
+                ? Color.Lerp(mainColor, Color.white, 0.44f)
+                : new Color(1.00f, 0.90f, 0.50f, 0.98f);
+            chevronCore.a = isPreview ? 0.90f : 0.98f;
+
+            for (int c = 0; c < chevronCount; c++)
+            {
+                float u = chevronCount == 2 ? (c == 0 ? 0.36f : 0.70f) : 0.54f;
+                var wPrev = EvaluateElevatedArcWorld(fromNode, toNode, Mathf.Max(0f, u - 0.05f));
+                var wCur = EvaluateElevatedArcWorld(fromNode, toNode, u);
+                if (!TryProjectPoint(cam, wPrev, out var pPrev) || !TryProjectPoint(cam, wCur, out var pCur))
+                    continue;
+                var dir2D = pCur - pPrev;
+                float len = dir2D.magnitude;
+                if (len < 1.5f) continue;
+                dir2D /= len;
+                var perp2D = new Vector2(-dir2D.y, dir2D.x);
+                float tipLen = isPreview ? 4.8f : 5.6f;
+                float backLen = isPreview ? 4.0f : 4.6f;
+                float wingHalf = isPreview ? 4.4f : 5.2f;
+                var tip = pCur + dir2D * tipLen;
+                var left = pCur - dir2D * backLen + perp2D * wingHalf;
+                var right = pCur - dir2D * backLen - perp2D * wingHalf;
+                projectedClickArrows.Add(new ProjectedChevron { Left = left, Tip = tip, Right = right, Color = chevronBack, Width = isPreview ? 3.8f : 4.4f });
+                projectedClickArrows.Add(new ProjectedChevron { Left = left, Tip = tip, Right = right, Color = chevronCore, Width = isPreview ? 1.9f : 2.2f });
+            }
+        }
+
+        void ProjectElevatedRouteNode(Camera cam, Vector3 camPos, Vector3 camFwd,
+            System.Numerics.Vector4 node, System.Numerics.Vector3 normalInfo,
+            bool isOrigin, bool isPreview, Color previewColor)
+        {
+            float s = WorldScale.MetersPerUnit;
+            var simPos = new System.Numerics.Vector2(node.X, node.Y);
+            var groundBase = WorldScale.ToWorld(simPos);
+            var groundPos = groundBase + Vector3.up * 0.08f;
+            var nodeWorld = groundBase + Vector3.up * (Mathf.Max(0f, node.Z) * s + 0.08f);
+
+            bool isWall = node.W > 0.5f;
+            var wallCol = isPreview ? previewColor : new Color(0.98f, 0.36f, 0.94f, 0.98f);
+            var wallCore = new Color(1.00f, 0.88f, 1.00f, isPreview ? 0.88f : 0.98f);
+            var goldCol = isPreview ? previewColor : new Color(1.00f, 0.80f, 0.28f, 0.98f);
+            var goldCore = new Color(1.00f, 0.96f, 0.78f, isPreview ? 0.88f : 0.98f);
+
+            // 1. Vertical anchor drop-line locking planned/preview wall nodes down to the building base on the street
+            //    (skipped on node 0 so the perched hero stays crisp without a line or ring under their boots).
+            if (!isOrigin && node.Z > 30f)
+            {
+                var dropCol = isWall ? wallCol : goldCol;
+                var tetherCol = Color.Lerp(dropCol, Color.white, 0.20f);
+                tetherCol.a = isPreview ? 0.38f : 0.48f;
+                ProjectWorldLine(cam, camPos, camFwd, nodeWorld, groundPos, tetherCol, 1.45f, projectedZoneArcs, projectedZonePoints);
+
+                var baseRingCol = new Color(dropCol.r, dropCol.g, dropCol.b, isPreview ? 0.42f : 0.56f);
+                ProjectWorldHorizontalRing(cam, groundPos, 0.26f, 10, baseRingCol, 1.35f, default, 0f, projectedZoneArcs, projectedZonePoints);
+            }
+
+            // 2. For committed wall-kick nodes with outward normals, add a subtle flush 3D wall-face diamond.
+            if (!isOrigin && !isPreview && isWall && normalInfo.Z > 0.5f)
+            {
+                var n = new Vector3(normalInfo.X, 0f, normalInfo.Y);
+                if (n.sqrMagnitude > 1e-4f)
+                {
+                    n.Normalize();
+                    var tangent = new Vector3(-n.z, 0f, n.x);
+                    var c = nodeWorld - n * 0.36f; // pulls subtle diamond right onto the wall face behind the bounce point
+                    var faceCol = new Color(wallCol.r, wallCol.g, wallCol.b, 0.74f);
+                    ProjectClosedWorldQuad(cam, camPos, camFwd,
+                        c + Vector3.up * 0.26f,
+                        c + tangent * 0.24f,
+                        c - Vector3.up * 0.26f,
+                        c - tangent * 0.24f,
+                        faceCol, 1.75f,
+                        new Color(wallCol.r, wallCol.g, wallCol.b, 0.22f), 3.6f,
+                        default, 0f,
+                        projectedZoneArcs, projectedZonePoints);
+                }
+            }
+
+            // 3. For ground landing finishers, draw a crisp warm-gold 3D ground impact ring + cross ticks.
+            if (!isOrigin && !isWall)
+            {
+                var gGlow = new Color(goldCol.r, goldCol.g, goldCol.b, isPreview ? 0.24f : 0.32f);
+                var gBright = Color.Lerp(goldCol, Color.white, 0.38f);
+                gBright.a = isPreview ? 0.86f : 0.96f;
+                ProjectWorldHorizontalRing(cam, groundPos, 0.62f, 20, goldCol, isPreview ? 1.9f : 2.2f, gGlow, 4.4f, projectedArcs, projectedArcPoints);
+                ProjectWorldHorizontalRing(cam, groundPos, 0.28f, 14, gBright, 1.35f, default, 0f, projectedArcs, projectedArcPoints);
+                ProjectWorldLine(cam, camPos, camFwd, groundPos + Vector3.right * 0.34f, groundPos + Vector3.right * 0.72f, gBright, 1.7f, projectedArcs, projectedArcPoints);
+                ProjectWorldLine(cam, camPos, camFwd, groundPos - Vector3.right * 0.34f, groundPos - Vector3.right * 0.72f, gBright, 1.7f, projectedArcs, projectedArcPoints);
+                ProjectWorldLine(cam, camPos, camFwd, groundPos + Vector3.forward * 0.34f, groundPos + Vector3.forward * 0.72f, gBright, 1.7f, projectedArcs, projectedArcPoints);
+                ProjectWorldLine(cam, camPos, camFwd, groundPos - Vector3.forward * 0.34f, groundPos - Vector3.forward * 0.72f, gBright, 1.7f, projectedArcs, projectedArcPoints);
+            }
+
+            // 4. Clean small diamond (wall-kick) or ring (ground finisher) marker — skipped on node 0 so the perched hero stays unobstructed.
+            if (!isOrigin && TryProjectPoint(cam, nodeWorld, out var localPt))
+            {
+                if (isWall)
+                {
+                    projectedRouteMarkers.Add(new ProjectedRouteMarker
+                    {
+                        Center = localPt,
+                        Radius = isPreview ? 4.8f : 5.6f,
+                        Width = isPreview ? 1.8f : 2.1f,
+                        Color = wallCol,
+                        CoreColor = wallCore,
+                        IsDiamond = true,
+                    });
+                }
+                else
+                {
+                    projectedRouteMarkers.Add(new ProjectedRouteMarker
+                    {
+                        Center = localPt,
+                        Radius = isPreview ? 4.6f : 5.2f,
+                        Width = isPreview ? 1.75f : 2.0f,
+                        Color = goldCol,
+                        CoreColor = goldCore,
+                        IsDiamond = false,
+                    });
+                }
+            }
+        }
+
+        void ProjectElevatedRoute(Camera cam)
+        {
+            int count = elevatedRouteNodes.Count;
+            if (count <= 0 || (count == 1 && !hasElevatedPreview)) return;
+
+            var camTr = cam.transform;
+            Vector3 camPos = camTr.position;
+            Vector3 camFwd = camTr.forward;
+
+            var wallSegCol = new Color(1.00f, 0.38f, 0.94f, 0.96f);
+            var landSegCol = new Color(1.00f, 0.80f, 0.28f, 0.96f);
+
+            for (int i = 0; i < count - 1; i++)
+            {
+                var from = elevatedRouteNodes[i];
+                var to = elevatedRouteNodes[i + 1];
+                ProjectElevatedSegment(cam, camPos, camFwd, from, to, to.W > 0.5f ? wallSegCol : landSegCol, isPreview: false);
+            }
+
+            if (hasElevatedPreview)
+            {
+                var last = elevatedRouteNodes[count - 1];
+                ProjectElevatedSegment(cam, camPos, camFwd, last, elevatedPreviewTarget, elevatedPreviewColor, isPreview: true);
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                var nInfo = i < elevatedRouteNormals.Count ? elevatedRouteNormals[i] : default;
+                ProjectElevatedRouteNode(cam, camPos, camFwd, elevatedRouteNodes[i], nInfo, isOrigin: i == 0, isPreview: false, previewColor: default);
+            }
+
+            if (hasElevatedPreview)
+            {
+                ProjectElevatedRouteNode(cam, camPos, camFwd, elevatedPreviewTarget, elevatedPreviewNormal, isOrigin: false, isPreview: true, previewColor: elevatedPreviewColor);
+            }
+        }
+
         void ProjectCircle(Camera cam, System.Numerics.Vector2 origin, float radius, List<Vector2> dest)
         {
             float step = Mathf.PI * 2f / RangeCircleSegments;
@@ -865,8 +1402,6 @@ namespace Fbt.View
 
             if (drawStaticZoneRings)
                 DrawArcs(mb, cachedStaticZoneArcs, cachedStaticZonePoints);
-            if (drawStaticWardRings)
-                DrawArcs(mb, cachedWardArcs, cachedWardPoints);
 
             mb.Flush(context);
         }
@@ -892,6 +1427,7 @@ namespace Fbt.View
 
             DrawArcs(mb, projectedClickRings, projectedClickRingPoints);
             DrawChevrons(mb, projectedClickArrows, 2.2f);
+            DrawRouteMarkers(mb);
 
             for (int i = 0; i < projectedClickDots.Count; i++)
             {
@@ -900,6 +1436,32 @@ namespace Fbt.View
             }
 
             mb.Flush(context);
+        }
+
+        void DrawRouteMarkers(HudMeshBuilder mb)
+        {
+            for (int i = 0; i < projectedRouteMarkers.Count; i++)
+            {
+                var m = projectedRouteMarkers[i];
+                var backing = new Color(0.05f, 0.02f, 0.09f, m.Color.a * 0.65f);
+                if (m.IsDiamond)
+                {
+                    float r = m.Radius;
+                    diamondScratch[0] = new Vector2(m.Center.x, m.Center.y - r);
+                    diamondScratch[1] = new Vector2(m.Center.x + r, m.Center.y);
+                    diamondScratch[2] = new Vector2(m.Center.x, m.Center.y + r);
+                    diamondScratch[3] = new Vector2(m.Center.x - r, m.Center.y);
+                    mb.AddClosedPolygonOutline(diamondScratch, 4, m.Width + 2.0f, backing);
+                    mb.AddClosedPolygonOutline(diamondScratch, 4, m.Width, m.Color);
+                    mb.AddDiamond(m.Center, Mathf.Max(1.6f, r * 0.42f), m.CoreColor);
+                }
+                else
+                {
+                    mb.AddRing(m.Center, m.Radius, m.Width + 2.0f, backing, segments: 16);
+                    mb.AddRing(m.Center, m.Radius, m.Width, m.Color, segments: 16);
+                    mb.AddDisc(m.Center, Mathf.Max(1.5f, m.Radius * 0.34f), m.CoreColor, segments: 10);
+                }
+            }
         }
 
         static void DrawArcs(HudMeshBuilder mb, List<ProjectedArc> arcs, List<Vector2> pts)

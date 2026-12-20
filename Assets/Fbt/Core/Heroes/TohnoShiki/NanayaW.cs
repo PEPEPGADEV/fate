@@ -50,6 +50,7 @@ namespace Fbt.Core
         public float PassDamageMultiplier { get; private set; } = 2.60f;
         public float PassStunDuration { get; private set; } = 1.15f;
         public float PostPassLock { get; private set; } = 0.12f;
+        public float PostWWindowDuration { get; private set; } = 3.50f;
 
         public NanayaWPhase Phase { get; private set; }
         public bool KnifeThrown { get; private set; }
@@ -58,6 +59,10 @@ namespace Fbt.Core
         public Vector2 KnifeDir { get; private set; } = Vector2.UnitX;
         public float StalkTimer { get; private set; }
         public int StalkTargetId { get; private set; } = -1;
+        public float PostWWindowRemaining { get; internal set; }
+
+        public NanayaQ2 FollowUpQ2 { get; internal set; }
+        public NanayaE2 FollowUpE2 { get; internal set; }
 
         public static NanayaW Of(Unit unit) => unit?.FindAbility<NanayaW>();
 
@@ -93,6 +98,7 @@ namespace Fbt.Core
                 PassDamageMultiplier = Math.Max(0f, Kv1.Float(values, "pass_damage_mult", 2.60f)),
                 PassStunDuration = Math.Max(0f, Kv1.Float(values, "pass_stun_duration", 1.20f)),
                 PostPassLock = Math.Max(0f, Kv1.Float(values, "post_pass_lock", 0.12f)),
+                PostWWindowDuration = Math.Clamp(Kv1.Float(values, "post_w_window_duration", 3.50f), 0.5f, 10f),
             };
         }
 
@@ -112,6 +118,26 @@ namespace Fbt.Core
         internal override bool IsDirectOnlyActive(Unit caster) => Phase == NanayaWPhase.Backflip;
 
         internal override bool BlocksActions(Unit caster) => Phase == NanayaWPhase.StalkPause;
+
+        internal void OpenPostWWindow(Unit caster)
+        {
+            if (caster != null && caster.IsAlive && TohnoShikiD.IsPureNanaya(caster) && PostWWindowDuration > 0f)
+                PostWWindowRemaining = PostWWindowDuration;
+        }
+
+        internal void ConsumePostWWindow() => PostWWindowRemaining = 0f;
+
+        internal Ability OverridePostWSlot(Unit caster, Ability slot)
+        {
+            if (slot == null || !TohnoShikiD.IsPureNanaya(caster))
+                return null;
+            bool windowOpen = PostWWindowRemaining > 1e-4f;
+            if (FollowUpQ2 != null && FollowUpQ2.CastFrom == slot && (windowOpen || FollowUpQ2.IsActive || caster.Casting == FollowUpQ2))
+                return FollowUpQ2;
+            if (FollowUpE2 != null && FollowUpE2.CastFrom == slot && (windowOpen || FollowUpE2.IsActive || caster.Casting == FollowUpE2))
+                return FollowUpE2;
+            return null;
+        }
 
         internal override float UnitHeight(Simulation sim, Unit owner, Unit unit)
         {
@@ -194,22 +220,28 @@ namespace Fbt.Core
         {
             if (Phase == NanayaWPhase.Backflip)
             {
-                if (!KnifeThrown && caster.IsAlive && !caster.IsStunned
-                    && (reason == DashEnd.Completed || reason == DashEnd.Duration))
+                bool finishedCleanly = caster.IsAlive && !caster.IsStunned
+                    && (reason == DashEnd.Completed || reason == DashEnd.Duration);
+                if (!KnifeThrown && finishedCleanly)
                 {
                     LaunchKnife(sim, caster);
                 }
                 Phase = NanayaWPhase.None;
+                if (finishedCleanly)
+                    OpenPostWWindow(caster);
             }
             else if (Phase == NanayaWPhase.PassDash)
             {
-                if ((reason == DashEnd.Completed || reason == DashEnd.Duration)
-                    && caster.IsAlive && !caster.IsStunned && PostPassLock > 0f)
+                bool finishedCleanly = (reason == DashEnd.Completed || reason == DashEnd.Duration)
+                    && caster.IsAlive && !caster.IsStunned;
+                if (finishedCleanly && PostPassLock > 0f)
                 {
                     caster.LockRemaining = Math.Max(caster.LockRemaining, PostPassLock);
                 }
                 Phase = NanayaWPhase.None;
                 StalkTargetId = -1;
+                if (finishedCleanly)
+                    OpenPostWWindow(caster);
             }
         }
 
@@ -315,6 +347,14 @@ namespace Fbt.Core
 
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
         {
+            if (PostWWindowRemaining > 0f)
+            {
+                if (caster == null || !caster.IsAlive || !TohnoShikiD.IsPureNanaya(caster))
+                    PostWWindowRemaining = 0f;
+                else
+                    PostWWindowRemaining = Math.Max(0f, PostWWindowRemaining - dt);
+            }
+
             if (Phase != NanayaWPhase.StalkPause)
                 return;
 
@@ -397,7 +437,11 @@ namespace Fbt.Core
         }
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick) => ClearActivePhase();
-        internal override void OnOwnerKilled(Simulation sim, Unit caster) => ClearActivePhase();
+        internal override void OnOwnerKilled(Simulation sim, Unit caster)
+        {
+            ClearActivePhase();
+            PostWWindowRemaining = 0f;
+        }
         internal override void CancelActive(Simulation sim, Unit caster) => ClearActivePhase();
 
         internal override void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source)
@@ -415,7 +459,8 @@ namespace Fbt.Core
             || BackStart != default
             || KnifeDir != Vector2.UnitX
             || StalkTimer != 0f
-            || StalkTargetId != -1;
+            || StalkTargetId != -1
+            || PostWWindowRemaining > 0f;
 
         internal override void ResetSnapshotState()
         {
@@ -426,6 +471,7 @@ namespace Fbt.Core
             KnifeDir = Vector2.UnitX;
             StalkTimer = 0f;
             StalkTargetId = -1;
+            PostWWindowRemaining = 0f;
         }
 
         internal override void WriteState(BinaryWriter w)
@@ -440,6 +486,7 @@ namespace Fbt.Core
             w.Write(KnifeDir.Y);
             w.Write(StalkTimer);
             w.Write(StalkTargetId);
+            w.Write(PostWWindowRemaining);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -451,13 +498,15 @@ namespace Fbt.Core
             var knifeDir = new Vector2(r.ReadSingle(), r.ReadSingle());
             float stalkTimer = r.ReadSingle();
             int stalkTargetId = r.ReadInt32();
+            float postWWindow = r.ReadSingle();
 
             if (phase > (byte)NanayaWPhase.PassDash
                 || !Simulation.IsFinite(aimDir) || aimDir.LengthSquared() < 1e-6f
                 || !Simulation.IsFinite(backStart)
                 || !Simulation.IsFinite(knifeDir) || knifeDir.LengthSquared() < 1e-6f
                 || !(stalkTimer >= 0f && stalkTimer <= 10f)
-                || (stalkTargetId != -1 && sim.GetUnit(stalkTargetId) == null))
+                || (stalkTargetId != -1 && sim.GetUnit(stalkTargetId) == null)
+                || !float.IsFinite(postWWindow) || postWWindow < 0f || postWWindow > 20f)
             {
                 throw new InvalidDataException("Bad NanayaW state.");
             }
@@ -469,6 +518,7 @@ namespace Fbt.Core
             KnifeDir = Vector2.Normalize(knifeDir);
             StalkTimer = stalkTimer;
             StalkTargetId = stalkTargetId;
+            PostWWindowRemaining = postWWindow;
         }
     }
 }

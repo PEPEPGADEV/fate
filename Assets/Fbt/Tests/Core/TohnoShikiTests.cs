@@ -92,8 +92,11 @@ namespace Fbt.Core.Tests
             var nr = NanayaR.Of(shiki);
             var tg = TohnoShikiCombo.Of(shiki);
             var ng = NanayaCombo.Of(shiki);
+            var nf = NanayaF.Of(shiki);
 
-            Assert.AreEqual(12, shiki.Abilities.Count, "Tohno Shiki loadout must have 12 abilities (no TohnoF/NanayaF)");
+            Assert.AreEqual(17, shiki.Abilities.Count, "Tohno Shiki loadout must have 17 abilities (incl. NanayaF + RouteQ/W + Q2/E2)");
+            Assert.IsNotNull(NanayaQ2.Of(shiki));
+            Assert.IsNotNull(NanayaE2.Of(shiki));
             Assert.IsNotNull(tq);
             Assert.IsNotNull(tw);
             Assert.IsNotNull(te);
@@ -106,6 +109,9 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(nr);
             Assert.IsNotNull(tg);
             Assert.IsNotNull(ng);
+            Assert.IsNotNull(nf);
+            Assert.IsNotNull(nf.RouteQ);
+            Assert.IsNotNull(nf.RouteW);
             Assert.IsTrue(tg.IsCombo);
             Assert.IsTrue(ng.IsCombo);
             Assert.IsFalse(sim.IsSlotVisible(shiki, slots[4]), "SatsujinkiF slot must be hidden before evolving to Satsujinki");
@@ -115,13 +121,17 @@ namespace Fbt.Core.Tests
             Assert.AreSame(te, ne.CastFrom);
             Assert.AreSame(tr, nr.CastFrom);
             Assert.AreSame(tg, ng.CastFrom);
+            Assert.AreSame(sf, nf.CastFrom);
+            Assert.AreSame(tq, nf.RouteQ.CastFrom);
+            Assert.AreSame(tw, nf.RouteW.CastFrom);
             Assert.AreSame(nq, tq.AltSlotAbility(sim, shiki));
             Assert.AreSame(tq, nq.AltSlotAbility(sim, shiki));
             Assert.AreSame(nw, tw.AltSlotAbility(sim, shiki));
             Assert.AreSame(ne, te.AltSlotAbility(sim, shiki));
             Assert.AreSame(nr, tr.AltSlotAbility(sim, shiki));
             Assert.AreSame(tr, nr.AltSlotAbility(sim, shiki));
-            Assert.IsNull(sf.AltSlotAbility(sim, shiki));
+            Assert.IsNull(sf.AltSlotAbility(sim, shiki), "SatsujinkiF and PureNanaya-only NanayaF are mutually exclusive evolutions");
+            Assert.IsNull(nf.AltSlotAbility(sim, shiki));
             Assert.AreSame(ng, tg.AltSlotAbility(sim, shiki));
             Assert.AreSame(tg, ng.AltSlotAbility(sim, shiki));
         }
@@ -1563,10 +1573,13 @@ namespace Fbt.Core.Tests
             Assert.IsInstanceOf<SatsujinkiF>(simA.ActiveForm(saju, slots[4]), "Satsujinki Tohno stance F must be SatsujinkiF");
             Assert.Less(TohnoShikiCombo.Of(saju).CastTimeFor(saju), 0.35f, "Satsujinki G cast must be fast");
 
-            // Satsujinki keeps BOTH stances, and hides F when swapped to Nanaya stance!
+            // Satsujinki keeps BOTH stances, while NanayaF remains exclusive to PureNanaya (so F hides in Satsujinki Nanaya stance).
             Assert.IsTrue(simA.Apply(saju, Order.Cast(slots[3], Vector2.Zero)));
             Assert.IsTrue(dA.NanayaStance);
-            Assert.IsFalse(simA.IsSlotVisible(saju, slots[4]), "Satsujinki Nanaya stance must hide F slot");
+            Assert.IsFalse(simA.IsSlotVisible(saju, slots[4]), "Satsujinki Nanaya stance must hide slot F");
+            Assert.IsNotInstanceOf<NanayaF>(simA.ActiveForm(saju, slots[4]), "Satsujinki Nanaya stance must not expose PureNanaya-only NanayaF");
+            Assert.IsFalse(NanayaF.Of(saju).CanUseInCurrentState(simA, saju), "Satsujinki must not be able to use PureNanaya-only NanayaF");
+            Assert.IsFalse(NanayaF.Of(saju).ShouldHighlightBuildings(simA, saju));
 
             // Persists across death & round reset.
             simA.ForceKill(saju);
@@ -1587,7 +1600,8 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(TohnoShikiD.IsNanayaStance(pure));
             Assert.IsTrue(dB.IsPassiveFor(pure), "PureNanaya must disable active D toggle");
             Assert.IsFalse(dB.CanUseInCurrentState(simB, pure));
-            Assert.IsFalse(simB.IsSlotVisible(pure, slots[4]), "PureNanaya must have no F slot");
+            Assert.IsTrue(simB.IsSlotVisible(pure, slots[4]), "PureNanaya must expose NanayaF on F slot");
+            Assert.IsInstanceOf<NanayaF>(simB.ActiveForm(pure, slots[4]));
 
             NanayaQ.Of(pure).CooldownRemaining = 5f;
             simB.ApplyDamage(pure, victim, victim.MaxHealth + 100f);
@@ -1767,7 +1781,7 @@ namespace Fbt.Core.Tests
             var d = TohnoShikiD.Of(shiki);
             var slots = Loadouts.Slots(Loadouts.TohnoShiki);
 
-            // 100 Nanaya stacks -> PureNanaya route vs EnemyNanaya (7 timing beats + Space Clash = 8 stages).
+            // 100 Nanaya stacks -> PureNanaya route vs EnemyNanaya (12 two-way timing acts with repeated keys, no static Space Clash).
             d.NanayaBaseStacks = 100;
             sim.Step();
 
@@ -1775,8 +1789,9 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(TohnoEvolution.PureNanaya, d.QteTrial.TargetEvolution);
             Assert.AreEqual(TohnoQteOpponent.EnemyNanaya, d.QteTrial.Opponent);
             Assert.AreEqual(TohnoQtePhase.Intro, d.QteTrial.Phase);
-            Assert.AreEqual(8, d.QteTrial.CurrentTotalBeats);
-            Assert.AreEqual(4, d.QteTrial.CurrentMaxMisses);
+            Assert.IsFalse(TohnoQteTrial.UsesClashPhase(TohnoQteOpponent.EnemyNanaya));
+            Assert.AreEqual(12, d.QteTrial.CurrentTotalBeats);
+            Assert.AreEqual(5, d.QteTrial.CurrentMaxMisses);
             Assert.AreEqual(TohnoEvolution.None, d.Evolution, "Evolution must not apply before QTE finishes");
 
             // Complete Fuyuki isolation while inside Mindscape arena.
@@ -1792,9 +1807,10 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(shiki.IsStunned, "Enemy stuns must not pierce QTE Mindscape isolation");
             Assert.IsFalse(sim.Apply(shiki, Order.Cast(slots[0], Vector2.Zero)), "Normal casts must be blocked during QTE");
 
-            // Step into Beat1 and hit Perfect [Q], then round-trip snapshot mid-trial!
-            StepSeconds(sim, TohnoQteTrial.NanayaIntroDuration + 1.24f);
+            // Step into Beat1 sweet spot (0.28 + 0.72 * 0.76 = 0.827 s) and hit Perfect [Q], then round-trip snapshot mid-trial!
+            StepSeconds(sim, TohnoQteTrial.NanayaIntroDuration + 0.83f);
             Assert.AreEqual(TohnoQtePhase.Beat1, d.QteTrial.Phase);
+            Assert.AreEqual(QtePromptRole.Defense, d.QteTrial.BuildHudState(d.QteFailStackPenalty).PromptRole);
             Assert.IsTrue(sim.Apply(shiki, Order.QteInput(QteKey.Q)));
             Assert.IsTrue(d.QteTrial.PromptResolved);
             Assert.AreEqual(QteJudge.Perfect, d.QteTrial.LastJudge);
@@ -1810,12 +1826,21 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(startPos.X, clonedD.QteTrial.ReturnPosition.X, 1e-2f);
             Assert.AreEqual(startPos.Y, clonedD.QteTrial.ReturnPosition.Y, 1e-2f);
 
-            // Finish remaining 6 timing beats + Space clash -> returns to startPos evolved as PureNanaya!
+            // Step into Beat2 (repeated [Q] Defense chain), hit [Q], then confirm Beat3 is [W] Offense!
+            StepSeconds(sim, 0.62f);
+            Assert.AreEqual(TohnoQtePhase.Beat2, d.QteTrial.Phase);
+            Assert.AreEqual(QtePromptRole.Defense, d.QteTrial.BuildHudState(d.QteFailStackPenalty).PromptRole);
+            StepSeconds(sim, 0.66f);
+            Assert.IsTrue(sim.Apply(shiki, Order.QteInput(QteKey.Q)));
+            StepSeconds(sim, 0.60f);
+            Assert.AreEqual(TohnoQtePhase.Beat3, d.QteTrial.Phase);
+            Assert.AreEqual(QtePromptRole.Offense, d.QteTrial.BuildHudState(d.QteFailStackPenalty).PromptRole);
+
             int totalHits = CompleteQteTrialWithVictory(sim, shiki);
             Assert.IsFalse(d.QteTrial.Active);
             Assert.IsFalse(shiki.IsHiddenFromMap);
             Assert.AreEqual(TohnoEvolution.PureNanaya, d.Evolution);
-            Assert.AreEqual(7, totalHits, "All 7 Nanaya timing beats must resolve as hits");
+            Assert.AreEqual(12, totalHits, "All 12 Nanaya timing acts must resolve as hits without a Clash phase");
             Assert.AreEqual(startPos.X, shiki.Position.X, 1e-1f);
             Assert.AreEqual(startPos.Y, shiki.Position.Y, 1e-1f);
         }
@@ -1828,27 +1853,39 @@ namespace Fbt.Core.Tests
             var shiki = SpawnTohno(sim, 0, startPos);
             var d = TohnoShikiD.Of(shiki);
 
-            // 1) PureNanaya route (vs EnemyNanaya): missing 4 beats exits early via OutroFail with -25 stack rollback.
+            // 1) PureNanaya route (vs EnemyNanaya): late-press Miss is reachable, and missing 5 beats exits via OutroFail with -25 stack rollback.
             d.NanayaBaseStacks = 100;
             sim.Step();
             Assert.IsTrue(d.QteTrial.Active);
             Assert.AreEqual(TohnoEvolution.PureNanaya, d.QteTrial.TargetEvolution);
             Assert.AreEqual(TohnoQteOpponent.EnemyNanaya, d.QteTrial.Opponent);
 
+            // Press right at progress ~0.975 (past SweetSpot + GoodHalfWidth = 0.96) -> must honestly judge as late Miss!
+            Assert.IsTrue(TohnoQteTrial.TryGetBeatSpec(TohnoQteOpponent.EnemyNanaya, TohnoQtePhase.Beat1, out var beat1));
+            float latePressElapsed = beat1.WindowStart + (beat1.WindowEnd - beat1.WindowStart) * 0.975f;
+            StepSeconds(sim, TohnoQteTrial.NanayaIntroDuration + latePressElapsed);
+            Assert.AreEqual(TohnoQtePhase.Beat1, d.QteTrial.Phase);
+            Assert.IsTrue(sim.Apply(shiki, Order.QteInput(QteKey.Q)));
+            Assert.AreEqual(QteJudge.Miss, d.QteTrial.LastJudge, "Late press past SweetSpot+GoodHalfWidth must register as Miss");
+            Assert.AreEqual(1, d.QteTrial.MissCount);
+
             StepSeconds(sim, 14.0f);
-            Assert.IsFalse(d.QteTrial.Active, "Failing 4 timing beats on Nanaya route must exit QTE via OutroFail");
+            Assert.IsFalse(d.QteTrial.Active, "Failing 5 timing acts on Nanaya route must exit QTE via OutroFail");
             Assert.IsFalse(shiki.IsHiddenFromMap);
             Assert.AreEqual(TohnoEvolution.None, d.Evolution, "Failed QTE must not grant evolution");
             Assert.AreEqual(100 - d.QteFailStackPenalty, d.NanayaStacks(shiki), "Failed QTE must roll back stacks by QteFailStackPenalty");
             Assert.AreEqual(startPos.X, shiki.Position.X, 1e-1f);
             Assert.AreEqual(startPos.Y, shiki.Position.Y, 1e-1f);
 
-            // 2) TrueTohno route (preset 10) -> fights EnemyTohno (not Satsujinki!).
+            // 2) TrueTohno route (preset 10) -> fights EnemyTohno (12-act Nanaya vs Tohno + interactive G4 climax, no Clash!).
             ((ISandboxPresetAbility)d).ApplySandboxPreset(sim, shiki, 10);
             Assert.IsTrue(d.QteTrial.Active);
             Assert.AreEqual(TohnoEvolution.TrueTohno, d.QteTrial.TargetEvolution);
             Assert.AreEqual(TohnoQteOpponent.EnemyTohno, d.QteTrial.Opponent);
-            CompleteQteTrialWithVictory(sim, shiki);
+            Assert.IsFalse(TohnoQteTrial.UsesClashPhase(TohnoQteOpponent.EnemyTohno));
+            Assert.AreEqual(12, d.QteTrial.CurrentTotalBeats);
+            Assert.AreEqual(5, d.QteTrial.CurrentMaxMisses);
+            Assert.AreEqual(12, CompleteQteTrialWithVictory(sim, shiki), "EnemyTohno route must resolve all 12 timing acts");
             Assert.AreEqual(TohnoEvolution.TrueTohno, d.Evolution);
 
             // 3) Satsujinki route (preset 9) -> fights EnemyBoth (Nanaya & Tohno 2v1)!
@@ -1905,6 +1942,522 @@ namespace Fbt.Core.Tests
             Assert.AreEqual((int)QteKey.R, dst[0].Order.AbilityIndex);
             Assert.AreEqual(OrderKind.QteInput, dst[1].Order.Kind);
             Assert.AreEqual((int)QteKey.Space, dst[1].Order.AbilityIndex);
+        }
+
+        // 48x48 walkable arena (cell=64, origin=(-1536,-1536)) with 3 distinct 4x4 buildings flanking a central street.
+        static MapNavGrid CreateThreeBuildingArena()
+        {
+            const int W = 48;
+            const int H = 48;
+            const float Cell = 64f;
+            const float Ox = -W * 0.5f * Cell;
+            const float Oy = -H * 0.5f * Cell;
+            var flags = new byte[W * H];
+            var zones = new byte[W * H];
+            var heights = new float[W * H];
+            for (int r = 0; r < H; r++)
+            for (int c = 0; c < W; c++)
+            {
+                int idx = r * W + c;
+                bool b0 = c >= 14 && c <= 17 && r >= 22 && r <= 25; // West building (~ -512, 0)
+                bool b1 = c >= 28 && c <= 31 && r >= 22 && r <= 25; // East building (~ +384, 0)
+                bool b2 = c >= 21 && c <= 24 && r >= 30 && r <= 33; // North building (~ -64, +512)
+                if (b0 || b1 || b2)
+                {
+                    flags[idx] = MapNavGrid.NavSightBlocked;
+                    zones[idx] = MapNavGrid.ZoneOutside;
+                }
+                else
+                {
+                    flags[idx] = MapNavGrid.NavWalkable;
+                    zones[idx] = MapNavGrid.ZoneArena;
+                }
+            }
+            return MapNavGrid.Create(W, H, Cell, Ox, Oy, W, H, Cell, flags, zones, heights);
+        }
+
+        static void EvolveToPureNanaya(Simulation sim, Unit shiki)
+        {
+            ((ISandboxPresetAbility)TohnoShikiD.Of(shiki)).ApplySandboxPreset(sim, shiki, 7);
+        }
+
+        [Test]
+        public void NanayaF_ClimbPlanWallChainAndExecute_SlicesAlleywayEnemyWithEscalatingBounces()
+        {
+            var nav = CreateThreeBuildingArena();
+            var sim = new Simulation { Nav = nav };
+            Assert.AreEqual(3, nav.BuildingCount);
+            var bWest = nav.GetBuilding(0);
+            var bEast = nav.GetBuilding(1);
+            var bNorth = nav.GetBuilding(2);
+
+            var shiki = SpawnTohno(sim, 0, new Vector2(-200f, 0f));
+            var enemy = sim.Spawn(1, new Vector2(-64f, 0f), 4000f, 340f);
+            var slots = Loadouts.Slots(Loadouts.TohnoShiki);
+
+            // Base Nanaya stance (pre-evolution): F slot is hidden and NanayaF cannot be cast or highlight buildings.
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[3], Vector2.Zero)));
+            Assert.IsFalse(sim.IsSlotVisible(shiki, slots[4]), "F slot must be hidden in base Nanaya stance before PureNanaya");
+            Assert.IsFalse(sim.Apply(shiki, Order.CastLine(slots[4], bWest.Center, 360f)), "Base Nanaya stance must not cast NanayaF");
+            Assert.IsFalse(NanayaF.Of(shiki).ShouldHighlightBuildings(sim, shiki), "Base Nanaya stance must not highlight buildings");
+
+            // Evolve to PureNanaya: F slot reveals NanayaF.
+            EvolveToPureNanaya(sim, shiki);
+            Assert.IsTrue(sim.IsSlotVisible(shiki, slots[4]), "NanayaF must be visible in PureNanaya form");
+            var nf = sim.ActiveForm(shiki, slots[4]) as NanayaF;
+            Assert.IsNotNull(nf);
+            Assert.IsTrue(nf.ShouldHighlightBuildings(sim, shiki));
+
+            // Clicking open ground fails CanTarget cleanly without cooldown.
+            Assert.IsFalse(sim.Apply(shiki, Order.Cast(slots[4], new Vector2(0f, -600f))));
+            Assert.AreEqual(NanayaFPhase.None, nf.Phase);
+            Assert.AreEqual(0f, nf.CooldownRemaining, 1e-4f);
+
+            // Cast F onto West building with 360 u roof height -> climbs and enters Planning.
+            Assert.IsTrue(sim.Apply(shiki, Order.CastLine(slots[4], bWest.Center, 360f)));
+            Assert.AreEqual(NanayaFPhase.Climbing, nf.Phase);
+            Assert.IsTrue(shiki.IsDirectOnly);
+
+            StepSeconds(sim, 0.50f);
+            Assert.AreEqual(NanayaFPhase.Planning, nf.Phase);
+            Assert.Greater(sim.UnitHeight(shiki), 250f, "Nanaya must perch elevated on the roof");
+            Assert.AreEqual(1, nf.Nodes.Count);
+            Assert.IsInstanceOf<NanayaFRouteOrder>(sim.ActiveForm(shiki, slots[0]));
+            Assert.IsInstanceOf<NanayaFRouteOrder>(sim.ActiveForm(shiki, slots[1]));
+
+            // Cannot bounce onto the exact same building twice in a row.
+            Assert.IsFalse(nf.IsNextBounceBuildingValid(sim, shiki, bWest.Id, out _));
+            Assert.IsFalse(sim.Apply(shiki, Order.CastLine(slots[0], bWest.Center, 300f)));
+            Assert.AreEqual(1, nf.Nodes.Count, "Same building click must not add a bounce node");
+
+            // Q -> East building (bounce 1, crosses enemy in the street!)
+            Assert.IsTrue(sim.Apply(shiki, Order.CastLine(slots[0], bEast.Center, 320f)));
+            Assert.AreEqual(2, nf.Nodes.Count);
+            Assert.AreEqual(1, nf.WallBouncesPlanned);
+
+            // Q -> North building (bounce 2)
+            Assert.IsTrue(sim.Apply(shiki, Order.CastLine(slots[0], bNorth.Center, 300f)));
+            Assert.AreEqual(3, nf.Nodes.Count);
+            Assert.AreEqual(2, nf.WallBouncesPlanned);
+
+            // W -> final dive back south across the enemy to (0, -320)!
+            float hpBefore = enemy.Health;
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[1], new Vector2(-64f, -320f))));
+            Assert.AreEqual(NanayaFPhase.Dashing, nf.Phase);
+            Assert.AreEqual(4, nf.Nodes.Count);
+            Assert.Greater(nf.CooldownRemaining, nf.Cooldown * 0.9f, "Launching chain must start full cooldown");
+
+            int nfIdx = SlotIdx(shiki, nf);
+            int wallKickCues = 0;
+            int hitCues = 0;
+            int landCues = 0;
+            int steps = TestTime.Ticks(2.40f);
+            for (int i = 0; i < steps; i++)
+            {
+                sim.Step();
+                wallKickCues += CountCueThisTick(sim, shiki.Id, nfIdx, NanayaF.CueWallKick);
+                hitCues += CountCueThisTick(sim, shiki.Id, nfIdx, NanayaF.CueSegmentHit);
+                landCues += CountCueThisTick(sim, shiki.Id, nfIdx, NanayaF.CueLandFinish);
+            }
+            Assert.AreEqual(NanayaFPhase.None, nf.Phase, "Chain must complete cleanly onto ground");
+            Assert.AreEqual(0f, sim.UnitHeight(shiki), 1e-3f);
+            Assert.IsTrue(nav.IsWalkablePoint(shiki.Position.X, shiki.Position.Y), "Landing spot must be walkable");
+            Assert.Less(enemy.Health, hpBefore, "Enemy standing in the street between buildings must take damage");
+            Assert.AreEqual(2, wallKickCues, "Two wall-kick rebounds (East & North) must each emit CueWallKick");
+            Assert.GreaterOrEqual(hitCues, 2, "Alleyway enemy must be sliced across both crossings");
+            Assert.AreEqual(1, landCues, "Final landing must emit CueLandFinish");
+        }
+
+        [Test]
+        public void NanayaF_CancelAndStunInterrupt_SettleSafelyToWalkableGroundWithCancelCooldown()
+        {
+            var nav = CreateThreeBuildingArena();
+            var sim = new Simulation { Nav = nav };
+            var bWest = nav.GetBuilding(0);
+
+            var shiki = SpawnTohno(sim, 0, new Vector2(-200f, 0f));
+            var enemy = sim.Spawn(1, new Vector2(-100f, 0f), 2000f, 340f);
+            var slots = Loadouts.Slots(Loadouts.TohnoShiki);
+            EvolveToPureNanaya(sim, shiki);
+            var nf = NanayaF.Of(shiki);
+
+            // Climb and then press Stop to cancel -> drops onto walkable ground with CancelCooldown.
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[4], bWest.Center)));
+            StepSeconds(sim, 0.50f);
+            Assert.AreEqual(NanayaFPhase.Planning, nf.Phase);
+
+            Assert.IsTrue(sim.Apply(shiki, Order.Stop()));
+            Assert.AreEqual(NanayaFPhase.None, nf.Phase);
+            Assert.AreEqual(0f, sim.UnitHeight(shiki), 1e-3f);
+            Assert.IsTrue(nav.IsWalkablePoint(shiki.Position.X, shiki.Position.Y));
+            Assert.AreEqual(nf.CancelCooldown, nf.CooldownRemaining, 0.05f, "Cancel must apply short cancel cooldown");
+
+            // Reset CD, climb again, and get hit by a direct stun -> aborts cleanly to walkable ground.
+            nf.CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[4], bWest.Center)));
+            StepSeconds(sim, 0.50f);
+            Assert.AreEqual(NanayaFPhase.Planning, nf.Phase);
+
+            sim.ApplyModifier<StunModifier>(shiki, enemy, 0.80f, isDirect: true);
+            sim.Step();
+            Assert.AreEqual(NanayaFPhase.None, nf.Phase, "Direct stun on roof must abort planning cleanly");
+            Assert.AreEqual(0f, sim.UnitHeight(shiki), 1e-3f);
+            Assert.IsTrue(nav.IsWalkablePoint(shiki.Position.X, shiki.Position.Y));
+        }
+
+        [Test]
+        public void NanayaF_SnapshotRoundTrip_PreservesPlannedNodesAndHeight()
+        {
+            var nav = CreateThreeBuildingArena();
+            var sim = new Simulation { Nav = nav };
+            var bWest = nav.GetBuilding(0);
+            var bEast = nav.GetBuilding(1);
+
+            var shiki = SpawnTohno(sim, 0, new Vector2(-200f, 0f));
+            var slots = Loadouts.Slots(Loadouts.TohnoShiki);
+            EvolveToPureNanaya(sim, shiki);
+            var nf = NanayaF.Of(shiki);
+
+            Assert.IsTrue(sim.Apply(shiki, Order.CastLine(slots[4], bWest.Center, 340f)));
+            StepSeconds(sim, 0.50f);
+            Assert.IsTrue(sim.Apply(shiki, Order.CastLine(slots[0], bEast.Center, 280f)));
+            Assert.AreEqual(2, nf.Nodes.Count);
+
+            var clone = CloneSnapshot(sim);
+            var cloneNf = NanayaF.Of(clone.GetUnit(shiki.Id));
+            Assert.AreEqual(NanayaFPhase.Planning, cloneNf.Phase);
+            Assert.AreEqual(2, cloneNf.Nodes.Count);
+            Assert.AreEqual(nf.PerchBuildingId, cloneNf.PerchBuildingId);
+            Assert.AreEqual(nf.PerchHeight, cloneNf.PerchHeight, 1e-3f);
+            Assert.AreEqual(nf.Nodes[1].BuildingId, cloneNf.Nodes[1].BuildingId);
+            Assert.AreEqual(nf.Nodes[1].Height, cloneNf.Nodes[1].Height, 1e-3f);
+        }
+
+        [Test]
+        public void NanayaF_LiveWallToWallVault_JumpsAcrossBuildingsAndResetsPlanWindow()
+        {
+            var nav = CreateThreeBuildingArena();
+            var sim = new Simulation { Nav = nav };
+            var bWest = nav.GetBuilding(0);
+            var bEast = nav.GetBuilding(1);
+            var bNorth = nav.GetBuilding(2);
+
+            var shiki = SpawnTohno(sim, 0, new Vector2(-200f, 0f));
+            var slots = Loadouts.Slots(Loadouts.TohnoShiki);
+            EvolveToPureNanaya(sim, shiki);
+            var nf = NanayaF.Of(shiki);
+            int nfIdx = SlotIdx(shiki, nf);
+
+            // Climb West building.
+            Assert.IsTrue(sim.Apply(shiki, Order.CastLine(slots[4], bWest.Center, 340f)));
+            StepSeconds(sim, 0.50f);
+            Assert.AreEqual(NanayaFPhase.Planning, nf.Phase);
+            Assert.AreEqual(bWest.Id, nf.PerchBuildingId);
+
+            // Let half of planning timer elapse, then press F onto East building to vault live!
+            StepSeconds(sim, 1.50f);
+            Assert.Greater(nf.Timer, 1.0f);
+            Assert.IsTrue(sim.Apply(shiki, Order.CastLine(slots[4], bEast.Center, 420f)));
+            Assert.AreEqual(NanayaFPhase.Vaulting, nf.Phase);
+            Assert.AreEqual(1, nf.VaultsUsed);
+            Assert.AreEqual(1, CountCueThisTick(sim, shiki.Id, nfIdx, NanayaF.CueVault));
+
+            // Mid-vault snapshot round-trip preserves Vaulting state & VaultsUsed.
+            StepSeconds(sim, 0.22f);
+            Assert.Greater(sim.UnitHeight(shiki), 420f, "Mid-vault arc must clear both rooftops");
+            var clone = CloneSnapshot(sim);
+            var cloneNf = NanayaF.Of(clone.GetUnit(shiki.Id));
+            Assert.AreEqual(NanayaFPhase.Vaulting, cloneNf.Phase);
+            Assert.AreEqual(1, cloneNf.VaultsUsed);
+
+            // Complete vault -> lands on East roof with refreshed planning timer!
+            StepSeconds(sim, 0.30f);
+            Assert.AreEqual(NanayaFPhase.Planning, nf.Phase);
+            Assert.AreEqual(bEast.Id, nf.PerchBuildingId);
+            Assert.Less(nf.Timer, 0.30f, "Landing on a new building must refresh the planning window");
+
+            // Second live vault onto North building -> succeeds and updates PerchBuildingId.
+            Assert.IsTrue(sim.Apply(shiki, Order.CastLine(slots[4], bNorth.Center, 360f)));
+            Assert.AreEqual(NanayaFPhase.Vaulting, nf.Phase);
+            Assert.AreEqual(2, nf.VaultsUsed);
+            StepSeconds(sim, 0.65f);
+            Assert.AreEqual(NanayaFPhase.Planning, nf.Phase);
+            Assert.AreEqual(bNorth.Id, nf.PerchBuildingId);
+        }
+
+        [Test]
+        public void NanayaF_BuildingSurfacePacking_RoundTripsRoofAndWallClingNormalsLosslessly()
+        {
+            // Roof perch (no normal)
+            float packedRoof = BuildingSurfacePacking.Pack(385f, isWallCling: false, Vector2.Zero);
+            var roofTarget = new CastTarget(Vector2.Zero, null, packedRoof, isVector: true);
+            Assert.IsTrue(BuildingSurfacePacking.TryUnpack(roofTarget, out float rh, out bool rCling, out var rn, out bool rHasN));
+            Assert.AreEqual(385f, rh, 1e-3f);
+            Assert.IsFalse(rCling);
+            Assert.IsFalse(rHasN);
+            Assert.AreEqual(Vector2.Zero, rn);
+
+            // Tall angled facade wall-cling (like Fuyuki #12 o_jp_office_4)
+            var angled = Vector2.Normalize(new Vector2(-0.71f, -0.71f));
+            float packedWall = BuildingSurfacePacking.Pack(268f, isWallCling: true, angled);
+            var wallTarget = new CastTarget(Vector2.Zero, null, packedWall, isVector: true);
+            Assert.IsTrue(BuildingSurfacePacking.TryUnpack(wallTarget, out float wh, out bool wCling, out var wn, out bool wHasN));
+            Assert.AreEqual(268f, wh, 1e-3f);
+            Assert.IsTrue(wCling);
+            Assert.IsTrue(wHasN);
+            Assert.Less(Vector2.Distance(angled, wn), 0.015f, "Packed normal must preserve angled facade within 1 degree");
+
+            // Legacy Order.CastLine (isVector = false) compatibility
+            var legacyTarget = new CastTarget(Vector2.Zero, null, 410f, isVector: false);
+            Assert.IsTrue(BuildingSurfacePacking.TryUnpack(legacyTarget, out float lh, out bool lCling, out _, out bool lHasN));
+            Assert.AreEqual(410f, lh, 1e-3f);
+            Assert.IsFalse(lCling);
+            Assert.IsFalse(lHasN);
+        }
+
+        [Test]
+        public void NanayaF_ExteriorWallClingAndWallKickNormals_KeepPositionOutsideBuildingAndRoundTripSnapshot()
+        {
+            var nav = CreateThreeBuildingArena();
+            var sim = new Simulation { Nav = nav };
+            var bWest = nav.GetBuilding(0);
+            var bEast = nav.GetBuilding(1);
+            var bNorth = nav.GetBuilding(2);
+
+            var shiki = SpawnTohno(sim, 0, new Vector2(-180f, 0f));
+            var slots = Loadouts.Slots(Loadouts.TohnoShiki);
+            EvolveToPureNanaya(sim, shiki);
+            var nf = NanayaF.Of(shiki);
+
+            // Climb onto West building's exterior east-facing wall (42u strictly OUTSIDE bWest.Max.X).
+            var westClingPos = new Vector2(bWest.Max.X + 42f, 0f);
+            var westNormal = new Vector2(1f, 0f);
+            float westPacked = BuildingSurfacePacking.Pack(270f, isWallCling: true, westNormal);
+            Assert.IsTrue(sim.Apply(shiki, Order.CastVector(slots[4], westClingPos, westPacked)));
+            Assert.AreEqual(NanayaFPhase.Climbing, nf.Phase);
+            Assert.IsTrue(nf.PerchIsWallCling);
+            Assert.AreEqual(westClingPos.X, nf.PerchPos.X, 1e-2f, "Wall-cling perch must stay strictly outside building edge");
+            Assert.AreEqual(270f, nf.PerchHeight, 1e-2f);
+            Assert.Less(Vector2.Distance(westNormal, nf.PerchNormal), 0.02f);
+
+            StepSeconds(sim, 0.50f);
+            Assert.AreEqual(NanayaFPhase.Planning, nf.Phase);
+            Assert.Greater(Vector2.Dot(shiki.Facing, westNormal), 0.95f, "Wall-cling must face outward into street upon latching");
+            Assert.AreEqual(1, nf.Nodes.Count);
+            Assert.IsTrue(nf.Nodes[0].IsWallCling);
+            Assert.Less(Vector2.Distance(westNormal, nf.Nodes[0].Normal), 0.02f);
+
+            // Add Q exterior wall-kick on East building (42u outside bEast.Min.X) with angled outward normal.
+            var eastKickPos = new Vector2(bEast.Min.X - 42f, 10f);
+            var eastNormal = Vector2.Normalize(new Vector2(-0.85f, -0.52f));
+            float eastPacked = BuildingSurfacePacking.Pack(245f, isWallCling: true, eastNormal);
+            Assert.IsTrue(sim.Apply(shiki, Order.CastVector(slots[0], eastKickPos, eastPacked)));
+            Assert.AreEqual(2, nf.Nodes.Count);
+            Assert.AreEqual(eastKickPos.X, nf.Nodes[1].Pos.X, 1e-2f, "Wall-kick node must stay outside building facade");
+            Assert.AreEqual(245f, nf.Nodes[1].Height, 1e-2f);
+            Assert.IsTrue(nf.Nodes[1].IsWallCling);
+            Assert.Less(Vector2.Distance(eastNormal, nf.Nodes[1].Normal), 0.02f);
+
+            // Verify hero-agnostic IWallChainPreviewAbility exposes per-node normals cleanly.
+            System.Span<Vector3> previewNormals = stackalloc Vector3[4];
+            int nCount = ((IWallChainPreviewAbility)nf).GetWallChainNodeNormals(shiki, previewNormals);
+            Assert.AreEqual(2, nCount);
+            Assert.AreEqual(1f, previewNormals[0].Z, 1e-3f);
+            Assert.AreEqual(1f, previewNormals[1].Z, 1e-3f);
+            Assert.Less(Vector2.Distance(eastNormal, new Vector2(previewNormals[1].X, previewNormals[1].Y)), 0.02f);
+
+            // Snapshot round-trip during Planning preserves wall-cling flags & normals.
+            var planClone = CloneSnapshot(sim);
+            var planCloneNf = NanayaF.Of(planClone.GetUnit(shiki.Id));
+            Assert.IsTrue(planCloneNf.PerchIsWallCling);
+            Assert.Less(Vector2.Distance(nf.PerchNormal, planCloneNf.PerchNormal), 1e-4f);
+            Assert.AreEqual(2, planCloneNf.Nodes.Count);
+            Assert.IsTrue(planCloneNf.Nodes[1].IsWallCling);
+            Assert.Less(Vector2.Distance(nf.Nodes[1].Normal, planCloneNf.Nodes[1].Normal), 1e-4f);
+
+            // Launch W chain and step until WallKickPause on East wall -> verify CurrentWallKickNormal + snapshot!
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[1], new Vector2(0f, -320f))));
+            bool sawWallKickPause = false;
+            for (int i = 0; i < TestTime.Ticks(1.5f); i++)
+            {
+                sim.Step();
+                if (nf.Phase == NanayaFPhase.WallKickPause)
+                {
+                    sawWallKickPause = true;
+                    Assert.Less(Vector2.Distance(eastNormal, nf.CurrentWallKickNormal), 0.02f);
+                    var kickClone = CloneSnapshot(sim);
+                    var kickCloneNf = NanayaF.Of(kickClone.GetUnit(shiki.Id));
+                    Assert.AreEqual(NanayaFPhase.WallKickPause, kickCloneNf.Phase);
+                    Assert.Less(Vector2.Distance(nf.CurrentWallKickNormal, kickCloneNf.CurrentWallKickNormal), 1e-4f);
+                    break;
+                }
+            }
+            Assert.IsTrue(sawWallKickPause, "Must enter WallKickPause at East exterior wall");
+
+            // Finish chain -> cleanly grounded and wall-cling/normal state reset.
+            StepSeconds(sim, 1.5f);
+            Assert.AreEqual(NanayaFPhase.None, nf.Phase);
+            Assert.IsFalse(nf.PerchIsWallCling);
+            Assert.AreEqual(Vector2.Zero, nf.PerchNormal);
+            Assert.AreEqual(Vector2.Zero, nf.CurrentWallKickNormal);
+            Assert.AreEqual(0f, sim.UnitHeight(shiki), 1e-3f);
+            Assert.IsTrue(nav.IsWalkablePoint(shiki.Position.X, shiki.Position.Y));
+
+            // Live F->F vault from a Roof-Perch (bWest) onto an Exterior Wall-Cling (bNorth south facade).
+            nf.CooldownRemaining = 0f;
+            shiki.Position = new Vector2(-180f, 0f);
+            Assert.IsTrue(sim.Apply(shiki, Order.CastVector(slots[4], bWest.Center, BuildingSurfacePacking.Pack(340f, isWallCling: false, Vector2.Zero))));
+            StepSeconds(sim, 0.50f);
+            Assert.AreEqual(NanayaFPhase.Planning, nf.Phase);
+            Assert.IsFalse(nf.PerchIsWallCling);
+
+            var northClingPos = new Vector2(-64f, bNorth.Min.Y - 42f);
+            var northNormal = new Vector2(0f, -1f);
+            Assert.IsTrue(sim.Apply(shiki, Order.CastVector(slots[4], northClingPos, BuildingSurfacePacking.Pack(280f, isWallCling: true, northNormal))));
+            Assert.AreEqual(NanayaFPhase.Vaulting, nf.Phase);
+            StepSeconds(sim, 0.65f);
+            Assert.AreEqual(NanayaFPhase.Planning, nf.Phase);
+            Assert.IsTrue(nf.PerchIsWallCling);
+            Assert.AreEqual(bNorth.Id, nf.PerchBuildingId);
+            Assert.Less(Vector2.Distance(northNormal, nf.PerchNormal), 0.02f);
+
+            // Cancel from wall-cling drops cleanly to walkable ground.
+            Assert.IsTrue(sim.Apply(shiki, Order.Stop()));
+            Assert.AreEqual(NanayaFPhase.None, nf.Phase);
+            Assert.IsFalse(nf.PerchIsWallCling);
+            Assert.IsTrue(nav.IsWalkablePoint(shiki.Position.X, shiki.Position.Y));
+        }
+
+        [Test]
+        public void NanayaF_ForwardHitTiming_TriggersNearContactNotEarly()
+        {
+            var nav = CreateThreeBuildingArena();
+            var sim = new Simulation { Nav = nav };
+            var bWest = nav.GetBuilding(0);
+            var bEast = nav.GetBuilding(1);
+
+            var shiki = SpawnTohno(sim, 0, new Vector2(-200f, 0f));
+            var enemy = sim.Spawn(1, new Vector2(0f, 0f), 4000f, 340f);
+            var slots = Loadouts.Slots(Loadouts.TohnoShiki);
+            EvolveToPureNanaya(sim, shiki);
+            var nf = NanayaF.Of(shiki);
+            int nfIdx = SlotIdx(shiki, nf);
+
+            Assert.GreaterOrEqual(nf.ClimbRange, 1000f);
+            Assert.GreaterOrEqual(nf.VaultRange, 1600f);
+            Assert.GreaterOrEqual(nf.BounceRange, 1600f);
+            Assert.LessOrEqual(nf.DashHitForwardRadius, 55f);
+
+            Assert.IsTrue(sim.Apply(shiki, Order.CastLine(slots[4], bWest.Center, 320f)));
+            StepSeconds(sim, 0.50f);
+            Assert.AreEqual(NanayaFPhase.Planning, nf.Phase);
+            Assert.IsTrue(sim.Apply(shiki, Order.CastLine(slots[0], bEast.Center, 260f)));
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[1], new Vector2(0f, -320f))));
+
+            float distAtHit = -1f;
+            for (int i = 0; i < TestTime.Ticks(1.0f); i++)
+            {
+                sim.Step();
+                if (CountCueThisTick(sim, shiki.Id, nfIdx, NanayaF.CueSegmentHit) > 0)
+                {
+                    distAtHit = Vector2.Distance(shiki.Position, enemy.Position);
+                    break;
+                }
+            }
+            Assert.GreaterOrEqual(distAtHit, 0f, "F-W dash must hit enemy standing on the street");
+            Assert.LessOrEqual(distAtHit, 95f, "Hit must trigger near real body contact, not ~170u early");
+        }
+
+        [Test]
+        public void NanayaF_FinalDive_HitShortensLandingNearTarget()
+        {
+            var nav = CreateThreeBuildingArena();
+            var sim = new Simulation { Nav = nav };
+            var bWest = nav.GetBuilding(0);
+
+            var shiki = SpawnTohno(sim, 0, new Vector2(-200f, 0f));
+            var enemy = sim.Spawn(1, new Vector2(0f, 0f), 4000f, 340f);
+            var slots = Loadouts.Slots(Loadouts.TohnoShiki);
+            EvolveToPureNanaya(sim, shiki);
+            var nf = NanayaF.Of(shiki);
+
+            // Climb onto West building, then launch direct F-W far past the enemy (1000u beyond enemy).
+            Assert.IsTrue(sim.Apply(shiki, Order.CastLine(slots[4], bWest.Center, 320f)));
+            StepSeconds(sim, 0.50f);
+            Assert.AreEqual(NanayaFPhase.Planning, nf.Phase);
+
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[1], new Vector2(1000f, 0f))));
+            Assert.AreEqual(NanayaFPhase.Dashing, nf.Phase);
+
+            StepSeconds(sim, 1.2f);
+            Assert.AreEqual(NanayaFPhase.None, nf.Phase, "Shortened final dive must finish cleanly");
+            Assert.Less(enemy.Health, enemy.MaxHealth, "Final dive must hit the enemy");
+
+            float distFromVictim = Vector2.Distance(shiki.Position, enemy.Position);
+            Assert.LessOrEqual(distFromVictim, nf.PassThroughAfterHit + 65f,
+                "F-W final dive must finish near the hit enemy instead of overshooting to the far click");
+            Assert.GreaterOrEqual(distFromVictim, 80f,
+                "F-W final dive must still pass cleanly through the enemy");
+        }
+
+        [Test]
+        public void NanayaF_FinalDive_HomesOntoEnemyNearLineAndTracksMovement()
+        {
+            var nav = CreateThreeBuildingArena();
+            var sim = new Simulation { Nav = nav };
+            var bWest = nav.GetBuilding(0);
+
+            var shiki = SpawnTohno(sim, 0, new Vector2(-200f, 0f));
+            // Enemy stands 220u off-axis from the aimed horizontal W line (outside raw 135u hit radius, inside 280u homing corridor).
+            var enemy = sim.Spawn(1, new Vector2(180f, 220f), 4000f, 340f);
+            var slots = Loadouts.Slots(Loadouts.TohnoShiki);
+            EvolveToPureNanaya(sim, shiki);
+            var nf = NanayaF.Of(shiki);
+
+            Assert.IsTrue(sim.Apply(shiki, Order.CastLine(slots[4], bWest.Center, 320f)));
+            StepSeconds(sim, 0.50f);
+            Assert.AreEqual(NanayaFPhase.Planning, nf.Phase);
+
+            // Launch F-W straight East (y = 0) while enemy sidesteps further North (y = 220 -> 340).
+            Assert.IsTrue(sim.Apply(enemy, Order.Move(new Vector2(180f, 520f))));
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[1], new Vector2(900f, 0f))));
+            Assert.AreEqual(NanayaFPhase.Dashing, nf.Phase);
+            Assert.AreEqual(enemy.Id, nf.HomingTargetId, "Enemy within homing corridor of F-W line must be locked");
+
+            // Snapshot round-trip preserves HomingTargetId cleanly.
+            var clone = CloneSnapshot(sim);
+            Assert.AreEqual(enemy.Id, NanayaF.Of(clone.GetUnit(shiki.Id)).HomingTargetId);
+
+            StepSeconds(sim, 1.2f);
+            Assert.AreEqual(NanayaFPhase.None, nf.Phase);
+            Assert.Less(enemy.Health, enemy.MaxHealth, "Homing F-W must curve onto and hit the sidestepping enemy");
+            Assert.LessOrEqual(Vector2.Distance(shiki.Position, enemy.Position), nf.PassThroughAfterHit + 80f,
+                "Homing F-W must finish cleanly near the hit enemy");
+        }
+
+        [Test]
+        public void NanayaF_FinalDive_DoesNotHomeOntoInvisibleEnemy()
+        {
+            var nav = CreateThreeBuildingArena();
+            var sim = new Simulation { Nav = nav };
+            var bWest = nav.GetBuilding(0);
+
+            var shiki = SpawnTohno(sim, 0, new Vector2(-200f, 0f));
+            var enemy = sim.Spawn(1, new Vector2(180f, 220f), 4000f, 340f);
+            sim.ApplyModifier<InvisibleModifier>(enemy, enemy, 5f);
+            var slots = Loadouts.Slots(Loadouts.TohnoShiki);
+            EvolveToPureNanaya(sim, shiki);
+            var nf = NanayaF.Of(shiki);
+
+            Assert.IsTrue(sim.Apply(shiki, Order.CastLine(slots[4], bWest.Center, 320f)));
+            StepSeconds(sim, 0.50f);
+            Assert.AreEqual(NanayaFPhase.Planning, nf.Phase);
+
+            Assert.IsTrue(sim.Apply(shiki, Order.Cast(slots[1], new Vector2(900f, 0f))));
+            Assert.AreEqual(-1, nf.HomingTargetId, "F-W must never home onto invisible enemies");
+
+            StepSeconds(sim, 1.2f);
+            Assert.AreEqual(enemy.MaxHealth, enemy.Health, "Straight un-homed dive must miss invisible off-axis enemy");
         }
     }
 }

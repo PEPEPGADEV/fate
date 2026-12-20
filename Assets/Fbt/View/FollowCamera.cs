@@ -255,7 +255,7 @@ namespace Fbt.View
             bool centerHeld = false;
             bool localConsumedWheel = false;
 
-            if (!uiBlocking && !units.ActiveFirstPersonCamera.Active)
+            if (!uiBlocking && !units.ActiveFirstPersonCamera.Active && !units.ActiveSideCamera.Active)
             {
                 var toggleBind = settings.GetActionBind(ActionBinding.CameraToggle);
                 if (toggleBind.WasPressedThisFrame(kb, mouse))
@@ -549,9 +549,10 @@ namespace Fbt.View
                 if (cam != null)
                 {
                     float desiredFov = sc.FieldOfView > 1f ? sc.FieldOfView : normalFov;
+                    float fovAlpha = 1f - Mathf.Exp(-Mathf.Max(26f, sc.SmoothRate * 2.5f) * sideDt);
                     cam.fieldOfView = snapNow
                         ? desiredFov
-                        : Mathf.Lerp(cam.fieldOfView, desiredFov, alpha);
+                        : Mathf.Lerp(cam.fieldOfView, desiredFov, fovAlpha);
                     if (sc.BlackBackdrop || sc.FarClipPlane > 0.5f)
                     {
                         if (!sideBackdropActive)

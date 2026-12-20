@@ -876,11 +876,11 @@ namespace Fbt.Core.Tests
             t0[1].Gold = 60000;
             t1[0].Gold = 60000;
 
-            // 1. Squash Rain: 15 000 g, max 1 per team (both teams can buy 1), 2x denser (0.12 s), non-overlapping.
-            Assert.AreEqual(15000, DuelState.SquashRainCost);
+            // 1. Squash Rain: 8 500 g, max 1 per team (both teams can buy 1), non-overlapping.
+            Assert.AreEqual(8500, DuelState.SquashRainCost);
             Assert.AreEqual(0.36f, DuelState.SquashRainSpawnInterval, 1e-4f);
             Assert.IsTrue(sim.BuyDuelOffer(t0[1], DuelMerchantOffer.SquashRain));
-            Assert.AreEqual(45000, t0[1].Gold);
+            Assert.AreEqual(51500, t0[1].Gold);
             Assert.IsFalse(sim.BuyDuelOffer(t0[0], DuelMerchantOffer.SquashRain), "Team 0 cannot buy Squash Rain twice.");
             Assert.IsTrue(sim.BuyDuelOffer(t1[0], DuelMerchantOffer.SquashRain), "Enemy Team 1 must be able to buy its own Squash Rain.");
 
@@ -1293,9 +1293,9 @@ namespace Fbt.Core.Tests
             t0[1].Gold = 30000;
             t1[0].Gold = 30000;
 
-            // 1. Purchase: 10 000 g, max 1 per team, auto-buff (does NOT occupy an inventory slot!).
+            // 1. Purchase: 12 500 g, max 1 per team, auto-buff (does NOT occupy an inventory slot!).
             Assert.IsTrue(sim.BuyDuelOffer(t0[1], DuelMerchantOffer.BigBob));
-            Assert.AreEqual(20000, t0[1].Gold);
+            Assert.AreEqual(17500, t0[1].Gold);
             Assert.IsTrue(sim.Rounds.Duel.HasBoughtBigBob(0));
             Assert.AreEqual(-1, t0[1].FindItemSlot(ItemId.DuelBigBob), "Big Bob is an auto-buff, not an inventory item.");
             Assert.IsFalse(sim.BuyDuelOffer(t0[0], DuelMerchantOffer.BigBob), "Team 0 cannot buy Big Bob twice.");
@@ -1377,6 +1377,83 @@ namespace Fbt.Core.Tests
             // 7. Round end cleans up Big Bob cleanly.
             sim.EndRound(0, RoundEndReason.Forced);
             Assert.IsFalse(bob0.IsAlive, "Big Bob must be cleaned up when the duel round ends.");
+        }
+
+        [Test]
+        public void InventoryAndProjectedBigBob_BlockedDuringDuelArena_OnlyMerchantBigBobAllowed()
+        {
+            var sim = CreateMatchSim(2, out var t0, out var t1, out _, out _, useNav: false);
+            sim.StartDuelEventRound(showBriefing: false);
+            t0[0].Gold = 30000;
+            t0[1].Gold = 30000;
+
+            // Give Team 0 duelist a regular Black Market BigBob, Team 1 duelist a Shirou-projected BigBob,
+            // and Team 0 benched ally both Tag-In and a regular BigBob.
+            Assert.IsTrue(sim.TryAddItem(t0[0], ItemId.BigBob));
+            Assert.IsTrue(sim.GrantProjectedItem(t1[0], ItemId.BigBob));
+            Assert.IsTrue(sim.TryAddItem(t0[1], ItemId.BigBob));
+            Assert.IsTrue(sim.BuyDuelOffer(t0[1], DuelMerchantOffer.TagInItem));
+
+            // Only Team 0 buys the Pig Merchant's Arena Big Bob.
+            Assert.IsTrue(sim.BuyDuelOffer(t0[0], DuelMerchantOffer.BigBob));
+
+            int bobSlot0 = t0[0].FindItemSlot(ItemId.BigBob);
+            int bobSlot1 = t1[0].FindItemSlot(ItemId.BigBob);
+            int allyBobSlot = t0[1].FindItemSlot(ItemId.BigBob);
+            int tagInSlot = t0[1].FindItemSlot(ItemId.DuelTagIn);
+            Assert.GreaterOrEqual(bobSlot0, 0);
+            Assert.GreaterOrEqual(bobSlot1, 0);
+            Assert.GreaterOrEqual(allyBobSlot, 0);
+            Assert.GreaterOrEqual(tagInSlot, 0);
+
+            Assert.IsTrue(sim.IsItemLockedInDuel(t0[0], t0[0].Inventory[bobSlot0]), "Regular BigBob must be locked during Duel Selection.");
+            Assert.IsTrue(sim.IsItemLockedInDuel(t1[0], t1[0].Inventory[bobSlot1]), "Projected BigBob must also be locked during Duel.");
+
+            AdvanceToFight(sim, t0[0], t1[0]);
+
+            int CountActiveBigBobs()
+            {
+                int count = 0;
+                for (int i = 0; i < sim.Units.Count; i++)
+                {
+                    var u = sim.Units[i];
+                    if (u.Loadout == Loadouts.Squash && u.IsAlive && SquashAbility.Of(u)?.IsBigBob == true)
+                        count++;
+                }
+                return count;
+            }
+
+            // Purchased Merchant Big Bob spawned normally (exactly 1 active).
+            Assert.AreEqual(1, CountActiveBigBobs(), "Only the purchased Pig Merchant Big Bob should spawn at fight start.");
+
+            // Both duelists (regular & projected) are blocked from casting ItemId.BigBob in the arena.
+            Assert.IsTrue(sim.IsItemLockedInDuel(t0[0], t0[0].Inventory[bobSlot0]));
+            Assert.IsTrue(sim.IsItemLockedInDuel(t1[0], t1[0].Inventory[bobSlot1]));
+            Assert.IsFalse(sim.Apply(t0[0], Order.UseItem(bobSlot0, t0[0].Position + new Vector2(120f, 0f))),
+                "Duelist must NOT cast Black Market BigBob in the arena.");
+            Assert.IsFalse(sim.Apply(t1[0], Order.UseItem(bobSlot1, t1[0].Position + new Vector2(-120f, 0f))),
+                "Duelist must NOT cast Shirou-projected BigBob in the arena.");
+
+            // Tag-In intruding ally is also blocked from dropping ItemId.BigBob in the arena.
+            Assert.IsTrue(sim.Apply(t0[1], Order.UseItem(tagInSlot)), "Benched ally Tag-In must succeed.");
+            Assert.IsNotNull(DuelIntrusionModifier.Of(t0[1]));
+            Assert.IsFalse(sim.Apply(t0[1], Order.UseItem(allyBobSlot, t0[1].Position + new Vector2(120f, 0f))),
+                "Tag-In ally must NOT cast Black Market BigBob in the arena.");
+
+            // Inventory items remain unconsumed and no extra Big Bobs were spawned.
+            Assert.AreEqual(ItemId.BigBob, t0[0].Inventory[bobSlot0].Id);
+            Assert.AreEqual(ItemId.BigBob, t1[0].Inventory[bobSlot1].Id);
+            Assert.AreEqual(ItemId.BigBob, t0[1].Inventory[allyBobSlot].Id);
+            Assert.AreEqual(1, CountActiveBigBobs(), "No extra Big Bobs may spawn from inventory items in the arena.");
+
+            // Once Duel finishes and a regular round starts, inventory BigBob unlocks and casts normally again.
+            sim.EndRound(0, RoundEndReason.Forced);
+            sim.StartRound();
+            sim.Rounds.BuyTimeRemaining = 0f;
+            Assert.IsFalse(sim.Rounds.Duel.IsActive);
+            Assert.IsFalse(sim.IsItemLockedInDuel(t0[0], t0[0].Inventory[bobSlot0]), "BigBob must unlock after Duel ends.");
+            Assert.IsTrue(sim.Apply(t0[0], Order.UseItem(bobSlot0, t0[0].Position + new Vector2(120f, 0f))),
+                "Saved BigBob must cast normally in the next regular round.");
         }
 
         static byte[] WriteBytes(Simulation src)

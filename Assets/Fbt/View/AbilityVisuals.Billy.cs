@@ -173,9 +173,12 @@ namespace Fbt.View
                         $"Мгновенный выстрел без задержки, остановки движения и боевого уровня (LVL — не сталкивается со способностями и игнорирует защиту по LVL), перезарядка {DescriptionBlocks.Guard(DescriptionBlocks.Sec(BillyTalents.FirstPersonQCooldown, "0.##"))}, урон снижен на {DescriptionBlocks.Ctrl($"{Mathf.RoundToInt((1f - BillyTalents.FirstPersonQDamageMult) * 100f)}%")}, попадание в голову наносит {DescriptionBlocks.Accent($"×{DescriptionBlocks.Num(BillyTalents.FirstPersonHeadshotMult, "0.##")}")} урона. Общая дальность с W отмечена кругом на земле.")
                     .ToString();
             }
+            float primaryDisplayMult = BillyTalents.HasQuickdraw(u)
+                ? primaryMult * BillyTalents.QuickdrawQDamageMult
+                : primaryMult;
             var b = DescriptionBlocks.Create()
                 .Summary("Векторный пробивающий выстрел в выбранную точку с управляемым первым рикошетом по заданному направлению. Ускоряет разворот Билли после выстрела.")
-                .Stat("Урон (основной)", BillyDamageStr(u, primaryMult))
+                .Stat("Урон (основной)", BillyDamageStr(u, primaryDisplayMult))
                 .Stat("Урон (рикошет)", BillyDamageStr(u, ricochetMult))
                 .Stat("Дальность", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(range, "0"))} {DescriptionBlocks.Muted($"· первый рикошет {DescriptionBlocks.Num(q.RicochetRange, "0")}")}")
                 .Stat("Быстрый разворот", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(q.QuickTurnPct, "0")}%")} скорости поворота на {DescriptionBlocks.Val(DescriptionBlocks.Sec(q.QuickTurnDuration, "0.#"))}")
@@ -184,8 +187,9 @@ namespace Fbt.View
             {
                 float stanceMult = primaryMult * BillyTalents.QuickdrawStanceQDamageMult;
                 int stancePct = Mathf.RoundToInt(BillyTalents.QuickdrawStanceQDamageMult * 100f);
+                int qPenaltyPct = Mathf.RoundToInt((1f - BillyTalents.QuickdrawQDamageMult) * 100f);
                 b.Talent("red", "БЫСТРАЯ РУКА",
-                    $"Подготовка полностью убрана {DescriptionBlocks.Guard("(0\u00A0с)")}. В огневой стойке от направленного E (до {DescriptionBlocks.Val($"{BillyTalents.QuickdrawStanceMaxShots} выстрелов")}) стреляет {DescriptionBlocks.Guard("без перезарядки")}, летит прямо без рикошета, не тратит патроны (D) и наносит {DescriptionBlocks.Ctrl($"{stancePct}%")} от основного урона ({BillyDamageStr(u, stanceMult)}).");
+                    $"Подготовка полностью убрана {DescriptionBlocks.Guard("(0\u00A0с)")}, урон Q и рикошетов снижен на {DescriptionBlocks.Ctrl($"{qPenaltyPct}%")}. В огневой стойке от направленного E (до {DescriptionBlocks.Val($"{BillyTalents.QuickdrawStanceMaxShots} выстрелов")}) стреляет с КД {DescriptionBlocks.Guard(DescriptionBlocks.Sec(BillyTalents.QuickdrawStanceQCooldown, "0.##"))}, летит прямо без рикошета, не тратит патроны (D) и наносит {DescriptionBlocks.Ctrl($"{stancePct}%")} от базового урона Q ({BillyDamageStr(u, stanceMult)}).");
             }
             return b.ToString();
         }
@@ -280,7 +284,7 @@ namespace Fbt.View
                     "Рывок направлен по зажатым клавишам WASD (либо назад, если стоите на месте), а веер из 3 пуль всегда летит в противоположную от рывка сторону.");
             if (BillyTalents.HasQuickdraw(u))
                 b.Talent("red", "БЫСТРАЯ РУКА",
-                    $"Можно применить прямо на врага в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(BillyTalents.QuickdrawETargetRange, "0"))} {DescriptionBlocks.Muted("(область видна кругом, цель под курсором подсвечивается золотом и прицелом)")}: Билли отскакивает от цели и встаёт в огневую стойку на {DescriptionBlocks.Val($"{BillyTalents.QuickdrawStanceMaxShots} выстрелов")} {DescriptionBlocks.Muted($"(до {DescriptionBlocks.Sec(BillyTalents.QuickdrawStanceMaxDuration, "0.#")})")}. В стойке Q стреляет {DescriptionBlocks.Guard("без перезарядки")}, летит прямо без рикошета, не тратит патроны (D) и наносит {DescriptionBlocks.Ctrl($"{Mathf.RoundToInt(BillyTalents.QuickdrawStanceQDamageMult * 100f)}%")} от основного урона (выход — после {BillyTalents.QuickdrawStanceMaxShots}-го выстрела, движением, остановкой, контролем или R / T / G). Применение в землю работает как обычный отскок без стойки.");
+                    $"Можно применить прямо на врага в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(BillyTalents.QuickdrawETargetRange, "0"))} {DescriptionBlocks.Muted("(область видна кругом, цель под курсором подсвечивается золотом и прицелом)")}: Билли отскакивает от цели и встаёт в огневую стойку на {DescriptionBlocks.Val($"{BillyTalents.QuickdrawStanceMaxShots} выстрелов")} {DescriptionBlocks.Muted($"(до {DescriptionBlocks.Sec(BillyTalents.QuickdrawStanceMaxDuration, "0.#")})")}. В стойке Q стреляет с КД {DescriptionBlocks.Guard(DescriptionBlocks.Sec(BillyTalents.QuickdrawStanceQCooldown, "0.##"))}, летит прямо без рикошета, не тратит патроны (D) и наносит {DescriptionBlocks.Ctrl($"{Mathf.RoundToInt(BillyTalents.QuickdrawStanceQDamageMult * 100f)}%")} от базового урона Q (выход — после {BillyTalents.QuickdrawStanceMaxShots}-го выстрела, движением, остановкой, контролем или R / T / G). Применение в землю работает как обычный отскок без стойки.");
             return b.ToString();
         }
 

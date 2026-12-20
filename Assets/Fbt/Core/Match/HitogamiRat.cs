@@ -7,22 +7,26 @@ namespace Fbt.Core
     public enum HitogamiRatStage : byte
     {
         Idle = 0,
-        Chasing = 1,
-        Leaping = 2,
-        Inflating = 3,
+        Infested = 1,
+        Chasing = 2,
+        Leaping = 3,
+        Inflating = 4,
     }
 
     /// <summary>
-    /// Apostle of Hitogami ("Апостол Хитогами") rat summon:
-    /// Chasing (runs toward enemy hero with nav pathfinding) -> Leaping (0.28 s hop onto enemy head) ->
+    /// Apostle of Hitogami ("Апостол Хитогами") building-trap rat summon:
+    /// Infested (hidden inside an infected map building until an enemy passes within trigger_radius of its walls) ->
+    /// Chasing (bursts out of the nearest building wall and runs toward the enemy for 3 s) ->
+    /// Leaping (0.28 s hop onto enemy head) ->
     /// Inflating (3.37 s swelling atop enemy's head, synced to im_about_to_blow.mp3) ->
-    /// Detonates in an AoE dealing LVL 1 magical damage and applying 10 s HitogamiPoisonModifier.
+    /// Detonates in an AoE dealing LVL 2 magical damage and applying 10 s HitogamiPoisonModifier.
     /// Interrupt-safe: never stuns, locks, cancels casts/dashes, or interferes with combos.
     /// </summary>
     public sealed class HitogamiRatAbility : Ability
     {
         public const float RetargetRadius = 900f;
         const float RepathTargetDelta = 48f;
+        const float InfestCheckInterval = 0.05f;
 
         public override bool IsPassive => true;
 
@@ -31,6 +35,8 @@ namespace Fbt.Core
         public float StageDuration { get; private set; }
         public float LifetimeRemaining { get; private set; }
         public int TargetUnitId { get; private set; } = -1;
+        public int BuildingId { get; private set; } = -1;
+        public float CheckTimer { get; private set; }
         public Vector2 StartPosition { get; private set; }
         public Vector2 LandPosition { get; private set; }
 
@@ -45,14 +51,36 @@ namespace Fbt.Core
             return null;
         }
 
+        internal void StartInfest(Simulation sim, Unit rat, MapBuildingDef building)
+        {
+            rat.MoveSpeed = 0f;
+            rat.MoveTarget = null;
+            rat.moveWaypoints.Clear();
+            Stage = HitogamiRatStage.Infested;
+            StageElapsed = 0f;
+            float infestLife = Math.Max(0f, ItemCatalog.HitogamiRatInfestLifetime);
+            StageDuration = infestLife;
+            LifetimeRemaining = infestLife;
+            TargetUnitId = -1;
+            BuildingId = building != null ? building.Id : -1;
+            CheckTimer = InfestCheckInterval;
+            var pos = building != null ? building.Center : rat.Position;
+            rat.Position = pos;
+            for (int h = 0; h < rat.history.Length; h++) rat.history[h] = pos;
+            rat.LastTeleportTick = sim.Tick;
+            StartPosition = pos;
+            LandPosition = pos;
+        }
+
         internal void StartChase(Simulation sim, Unit rat, Unit target)
         {
             rat.MoveSpeed = ItemCatalog.HitogamiRatMoveSpeed;
             Stage = HitogamiRatStage.Chasing;
             StageElapsed = 0f;
-            StageDuration = Math.Max(0.5f, ItemCatalog.HitogamiRatChaseLifetime);
+            StageDuration = Math.Max(0.25f, ItemCatalog.HitogamiRatChaseLifetime);
             LifetimeRemaining = StageDuration;
             TargetUnitId = target?.Id ?? -1;
+            CheckTimer = 0f;
             StartPosition = rat.Position;
             LandPosition = target != null ? target.Position : rat.Position;
             if (target != null)
@@ -70,6 +98,8 @@ namespace Fbt.Core
             StageDuration = 0f;
             LifetimeRemaining = 0f;
             TargetUnitId = -1;
+            BuildingId = -1;
+            CheckTimer = 0f;
             StartPosition = default;
             LandPosition = default;
             rat.MoveTarget = null;
@@ -86,6 +116,78 @@ namespace Fbt.Core
 
             switch (Stage)
             {
+                case HitogamiRatStage.Infested:
+                {
+                    rat.MoveTarget = null;
+                    StageElapsed += dt;
+                    if (StageDuration > 1e-4f)
+                    {
+                        LifetimeRemaining -= dt;
+                        if (LifetimeRemaining <= 1e-4f)
+                        {
+                            RemoveNow(rat);
+                            return;
+                        }
+                    }
+
+                    CheckTimer -= dt;
+                    if (CheckTimer > 1e-4f) return;
+                    CheckTimer = InfestCheckInterval;
+
+                    var nav = sim.Nav;
+                    var building = nav != null && nav.IsLoaded ? nav.GetBuilding(BuildingId) : null;
+                    if (building == null)
+                    {
+                        RemoveNow(rat);
+                        return;
+                    }
+
+                    float triggerR = ItemCatalog.HitogamiRatTriggerRadius;
+                    float triggerR2 = triggerR * triggerR;
+                    float cellHalf = nav.Cell * 0.5f;
+
+                    Unit closest = null;
+                    float bestD2 = float.MaxValue;
+                    Vector2 bestExit = default;
+                    Vector2 bestOutward = Vector2.UnitX;
+
+                    for (int i = 0; i < sim.Units.Count; i++)
+                    {
+                        var u = sim.Units[i];
+                        if (!u.IsAlive || u.Team == rat.Team || (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Decoy)) continue;
+                        if (u.IsHiddenFromMap || sim.IsBenchedInDuel(u)) continue;
+                        if (!sim.CanHitEnemy(rat, u, isDirect: false)) continue;
+                        if (u.IsInvisible && !sim.HasTrueSight(u, rat.Team)) continue;
+                        if (building.AabbDistanceSq(u.Position) > triggerR2) continue;
+                        if (nav.ZoneId(u.Position.X, u.Position.Y) != building.Zone) continue;
+
+                        float d2 = building.DistanceToEdgeSq(u.Position, cellHalf, out _);
+                        if (d2 > triggerR2 || d2 >= bestD2) continue;
+
+                        if (!building.TryFindNearestExit(u.Position, out var exitPos, out var outwardDir))
+                            continue;
+                        float exitZ = nav.GroundHeight(exitPos.X, exitPos.Y);
+                        float enemyZ = nav.GroundHeight(u.Position.X, u.Position.Y);
+                        if (MathF.Abs(enemyZ - exitZ) > MapNavGrid.CliffSightHeight) continue;
+
+                        bestD2 = d2;
+                        closest = u;
+                        bestExit = exitPos;
+                        bestOutward = outwardDir;
+                    }
+
+                    if (closest == null) return;
+
+                    BuildingId = -1;
+                    rat.Position = bestExit;
+                    for (int h = 0; h < rat.history.Length; h++) rat.history[h] = bestExit;
+                    rat.LastTeleportTick = sim.Tick;
+                    Simulation.Face(rat, bestOutward, instant: true);
+                    StartChase(sim, rat, closest);
+                    sim.EmitEvent(rat.Id, SimEventKind.ItemEffect, (int)ItemId.HitogamiRat, secondaryId: 3, position: bestExit);
+                    return;
+                }
+
                 case HitogamiRatStage.Chasing:
                 {
                     LifetimeRemaining -= dt;
@@ -265,7 +367,7 @@ namespace Fbt.Core
                 var u = sim.Units[i];
                 if (!u.IsAlive || u.Team == rat.Team || (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Decoy)) continue;
                 if (u.IsHiddenFromMap || sim.IsBenchedInDuel(u)) continue;
-                if (!sim.IsVisibleToTeam(u, rat.Team)) continue;
+                if (u.IsInvisible && !sim.HasTrueSight(u, rat.Team)) continue;
                 float d2 = Vector2.DistanceSquared(u.Position, rat.Position);
                 if (d2 > r2 || d2 >= bestD2) continue;
                 bestD2 = d2;
@@ -276,7 +378,7 @@ namespace Fbt.Core
 
         internal override bool HasSnapshotState =>
             Stage != HitogamiRatStage.Idle || StageElapsed != 0f || StageDuration != 0f
-            || LifetimeRemaining != 0f || TargetUnitId >= 0;
+            || LifetimeRemaining != 0f || TargetUnitId >= 0 || BuildingId >= 0 || CheckTimer != 0f;
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -285,6 +387,8 @@ namespace Fbt.Core
             w.Write(StageDuration);
             w.Write(LifetimeRemaining);
             w.Write(TargetUnitId);
+            w.Write(BuildingId);
+            w.Write(CheckTimer);
             w.Write(StartPosition.X);
             w.Write(StartPosition.Y);
             w.Write(LandPosition.X);
@@ -298,13 +402,17 @@ namespace Fbt.Core
             StageDuration = r.ReadSingle();
             LifetimeRemaining = r.ReadSingle();
             TargetUnitId = r.ReadInt32();
+            BuildingId = r.ReadInt32();
+            CheckTimer = r.ReadSingle();
             StartPosition = new Vector2(r.ReadSingle(), r.ReadSingle());
             LandPosition = new Vector2(r.ReadSingle(), r.ReadSingle());
             if (st > (byte)HitogamiRatStage.Inflating
-                || !float.IsFinite(StageElapsed) || StageElapsed < 0f || StageElapsed > 60f
-                || !float.IsFinite(StageDuration) || StageDuration < 0f || StageDuration > 60f
-                || !float.IsFinite(LifetimeRemaining) || LifetimeRemaining < -1f || LifetimeRemaining > 60f
+                || !float.IsFinite(StageElapsed) || StageElapsed < 0f || StageElapsed > 3600f
+                || !float.IsFinite(StageDuration) || StageDuration < 0f || StageDuration > 3600f
+                || !float.IsFinite(LifetimeRemaining) || LifetimeRemaining < -1f || LifetimeRemaining > 3600f
                 || TargetUnitId < -1
+                || BuildingId < -1
+                || !float.IsFinite(CheckTimer) || CheckTimer < -1f || CheckTimer > 10f
                 || !Simulation.IsFinite(StartPosition) || !Simulation.IsFinite(LandPosition))
                 throw new InvalidDataException("Bad hitogami rat state.");
             Stage = (HitogamiRatStage)st;
@@ -317,6 +425,8 @@ namespace Fbt.Core
             StageDuration = 0f;
             LifetimeRemaining = 0f;
             TargetUnitId = -1;
+            BuildingId = -1;
+            CheckTimer = 0f;
             StartPosition = default;
             LandPosition = default;
         }

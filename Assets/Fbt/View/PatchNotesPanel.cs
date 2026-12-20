@@ -112,7 +112,7 @@ namespace Fbt.View
         static PatchVersion BuildLatestVersion() => new PatchVersion(
                 "0.6.16",
                 "2026-12-20",
-                "Новый играбельный Слуга — Рохан Кишибе (полный набор Q/W/E/D/F/R/T/G, 14 талантов и Реликвия)",
+                "Новый Слуга Рохан Кишибе, переработка «Апостола Хитогами», запрет сторонних Больших Бобов в дуэли и ослабление 2-го красного таланта Билли",
                 new[]
                 {
                     new PatchGroup(
@@ -186,6 +186,44 @@ namespace Fbt.View
                                 affectedItems: new[] { ItemId.RohanRelic }),
                         },
                         affectedLoadouts: new[] { Loadouts.Rohan }),
+                    new PatchGroup(
+                        "Билли Кид",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/billy_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Красный талант 2 («Быстрая рука»): урон обычного Q и рикошетов снижен на 15%; ускорение основной пули W снижено (+75% → +35%, 3500 → 2700), урон W снижен (−20% → −30%), оглушение дробинок W+D снижено (0.20 → 0.15 с, до 0.45 с); дальность выбора цели для E снижена (750 → 650), в огневой стойке добавлена пауза между выстрелами Q (0 → 0.22 с), урон выстрелов стойки снижен (70% → 50%), длительность стойки сокращена (4.0 → 3.2 с).",
+                                "Hud/billy_trickshot"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Billy }),
+                    new PatchGroup(
+                        "Предметы",
+                        "ПРЕДМЕТ",
+                        "cat-item",
+                        "Hud/item_hitogami_rat",
+                        isPortrait: false,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Апостол Хитогами: теперь применяется на здание (дальность 600 от стен), скрыто заражая его до конца раунда. Когда враг проходит в радиусе 300 от стен заражённого здания, крыса выбегает из ближайшей стены и преследует его до 3 с (скорость снижена с 620 до 460), после чего запрыгивает на голову, раздувается 3.37 с и взрывается (радиус 450, LVL 2, 450 маг. урона); урон от яда снижен с 65 до 35 маг. урона/с на 10 с (всего 350 вместо 650).",
+                                "Hud/item_hitogami_rat",
+                                affectedItems: new[] { ItemId.HitogamiRat }),
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Большой Боб: цена повышена с 10 000 до 12 500 з. (в Чёрном рынке Кирицугу и в лавке свина в «Дуэли»); предмету добавлена перезарядка 30 с; применение инвентарного и спроецированного Широ Большого Боба заблокировано на всё время события «Дуэль» — на арене допускается только Большой Боб, купленный у свина-торговца.",
+                                "Hud/duel_big_bob",
+                                affectedItems: new[] { ItemId.BigBob, ItemId.DuelBigBob }),
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Кабачковый дождь (лавка свина в «Дуэли»): цена снижена с 15 000 до 8 500 з.",
+                                "Hud/duel_squash_rain",
+                                affectedItems: new[] { ItemId.DuelSquashRain }),
+                        }),
                 });
 
         static readonly Dictionary<string, Texture2D> IconCache = new Dictionary<string, Texture2D>(48);

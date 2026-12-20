@@ -7,6 +7,7 @@ Shader "Fbt/QteMindscapeFloor"
         _MoonColor ("Moon Reflection Color", Color) = (1.0, 0.14, 0.24, 1.0)
         _IntensityParams ("x=Crimson, y=Cyan, z=Time, w=MysticFlare", Vector) = (1.2, 0.35, 0.0, 0.0)
         _StageOrigin ("Stage Origin WS", Vector) = (0, -260, -440, 0)
+        _MoonPosWS ("Moon World Pos", Vector) = (0, -243, -378, 0)
         _FighterA ("Fighter A local xz, glow, shadow", Vector) = (0, -2.4, 0.6, 1.0)
         _FighterB ("Fighter B local xz, glow, shadow", Vector) = (0,  3.0, 0.7, 1.0)
         _FighterACol ("Fighter A Glow Color", Color) = (0.22, 0.78, 1.0, 1.0)
@@ -20,17 +21,18 @@ Shader "Fbt/QteMindscapeFloor"
         Tags
         {
             "RenderPipeline" = "UniversalPipeline"
-            "RenderType" = "Opaque"
-            "Queue" = "Geometry"
+            "RenderType" = "Transparent"
+            "Queue" = "Transparent-20"
             "IgnoreProjector" = "True"
         }
 
         Pass
         {
             Name "QteMindscapeFloor"
-            ZWrite On
+            ZWrite Off
             ZTest LEqual
             Cull Off
+            Blend SrcAlpha OneMinusSrcAlpha
 
             HLSLPROGRAM
             #pragma target 3.5
@@ -44,6 +46,7 @@ Shader "Fbt/QteMindscapeFloor"
                 float4 _MoonColor;
                 float4 _IntensityParams;
                 float4 _StageOrigin;
+                float4 _MoonPosWS;
                 float4 _FighterA;
                 float4 _FighterB;
                 float4 _FighterACol;
@@ -166,98 +169,102 @@ Shader "Fbt/QteMindscapeFloor"
                 float cyanInt = _IntensityParams.y;
                 float mystic = _IntensityParams.w;
 
-                // Seamless fade to pure void black before outer disc rim (zero hard horizon line).
-                float edgeFade = 1.0 - smoothstep(10.5, 29.5, dist);
-                edgeFade *= edgeFade;
-                if (edgeFade <= 0.0005)
-                    return half4(0.0, 0.0, 0.0, 1.0);
+                // Soft feathered alpha edge so outer floor melts into the Blood Moon & mist with zero hard horizon cut.
+                float alphaFade = 1.0 - smoothstep(9.5, 25.5, dist);
+                alphaFade *= alphaFade;
+                if (alphaFade <= 0.002)
+                    discard;
 
-                // Dark wet volcanic glass / obsidian ripple normal
-                float n1 = Fbm(p * 0.42 + float2(t * 0.04, -t * 0.06));
-                float n2 = Fbm(p * 1.65 + float2(-t * 0.08, t * 0.05));
-                float rippleX = (n1 - 0.5) * 0.14 + (n2 - 0.5) * 0.08;
-                float rippleZ = (Fbm(p * 0.48 + float2(4.2, -t * 0.05)) - 0.5) * 0.14;
+                // Calm wet obsidian mirror water ripple normal
+                float n1 = Fbm(p * 0.38 + float2(t * 0.035, -t * 0.05));
+                float n2 = Fbm(p * 1.45 + float2(-t * 0.06, t * 0.04));
+                float rippleX = (n1 - 0.5) * 0.11 + (n2 - 0.5) * 0.05;
+                float rippleZ = (Fbm(p * 0.42 + float2(4.2, -t * 0.045)) - 0.5) * 0.11;
                 float3 N = normalize(float3(rippleX, 1.0, rippleZ));
 
                 float3 viewDir = normalize(_WorldSpaceCameraPos.xyz - IN.posWS);
                 float ndotv = saturate(dot(N, viewDir));
-                float fresnel = pow(1.0 - ndotv, 3.2);
+                float fresnel = pow(1.0 - ndotv, 3.0);
 
-                // Dark wet volcanic glass / obsidian mirror base with rich low-key sheen
-                float3 col = float3(0.008, 0.006, 0.014) + float3(0.014, 0.007, 0.018) * n1;
-                col += _MoonColor.rgb * (0.040 * fresnel);
+                // Deep wet volcanic glass / obsidian mirror base (~90% ink black reflecting the crimson Moon trail)
+                float3 col = float3(0.007, 0.006, 0.014) + float3(0.010, 0.006, 0.016) * n1;
+                col += _MoonColor.rgb * (0.024 * fresnel);
 
-                // Shimmering Blood-Moon reflection path along +Z (wet dark obsidian mirror water reflection)
-                float3 moonDir = normalize((_StageOrigin.xyz + float3(0.0, 14.5, 62.0)) - IN.posWS);
+                // Shimmering Blood-Moon reflection path dynamically aligned with the compositional Moon position
+                float3 moonDir = normalize(_MoonPosWS.xyz - IN.posWS);
                 float3 reflDir = reflect(-viewDir, N);
-                float moonSpec = pow(saturate(dot(reflDir, moonDir)), 72.0);
+                float moonSpec = pow(saturate(dot(reflDir, moonDir)), 78.0);
                 float moonBroad = pow(saturate(dot(reflDir, moonDir)), 18.0);
-                float shimmer = 0.62 + 0.38 * sin(p.y * 4.6 - t * 2.4 + n2 * 6.5);
-                col += _MoonColor.rgb * (moonSpec * 0.92 * shimmer + moonBroad * 0.11);
+                float shimmer = 0.65 + 0.35 * sin(dot(p, normalize(moonDir.xz + 1e-4)) * 4.4 - t * 2.2 + n2 * 5.2);
+                float horizonSoft = smoothstep(0.03, 0.18, ndotv);
+                col += _MoonColor.rgb * ((moonSpec * 0.88 * shimmer + moonBroad * 0.11) * horizonSoft);
 
-                // Subtle thin obsidian ritual rings around the duel circle
-                float ring1 = exp(-abs(dist - 3.6) * 26.0);
-                float ring2 = exp(-abs(dist - 8.2) * 18.0);
-                float rings = ring1 * 0.42 + ring2 * 0.22;
-                col += lerp(_CrimsonColor.rgb, _CyanColor.rgb, mystic * 0.45) * (rings * 0.32 * crimsonInt);
+                // Subtle thin ritual duel circle around the arena center
+                float ring1 = exp(-abs(dist - 3.6) * 32.0) * horizonSoft;
+                col += lerp(_CrimsonColor.rgb, _CyanColor.rgb, mystic * 0.55) * (ring1 * 0.22 * crimsonInt);
 
-                // Organic domain-warped razor-thin Mystic Eyes Death Lines (keeps ~85% mirror black!)
+                // Surgical, sparse Tsukihime Death Lines (large obsidian plates, selective fracture clusters — never uniform honeycomb!)
                 float2 warpVec = float2(
-                    Fbm(p * 0.36 + float2(3.1, -2.7)) - 0.5,
-                    Fbm(p * 0.36 + float2(-5.4, 4.9)) - 0.5
-                ) * 1.55;
-                float e1 = VoronoiEdge(p * 0.22 + warpVec);
-                float e2 = VoronoiEdge(p * 0.44 - warpVec * 0.85 + float2(7.3, -4.1));
+                    Fbm(p * 0.28 + float2(3.1, -2.7)) - 0.5,
+                    Fbm(p * 0.28 + float2(-5.4, 4.9)) - 0.5
+                ) * 1.65;
+                float e1 = VoronoiEdge(p * 0.135 + warpVec);
+                float e2 = VoronoiEdge(p * 0.27 - warpVec * 0.78 + float2(7.3, -4.1));
 
-                // Spatial vein clusters so cracks feel surgical & hand-drawn instead of uniform honeycomb
-                float cluster1 = smoothstep(0.26, 0.68, Fbm(p * 0.18 + float2(1.4, -0.8)));
-                float cluster2 = smoothstep(0.32, 0.72, Fbm(p * 0.26 + float2(-2.9, 3.3)));
+                float fw1 = max(fwidth(e1), 0.0022);
+                float fw2 = max(fwidth(e2), 0.0022);
 
-                float crackSharp1 = 1.0 - smoothstep(0.002, 0.015, e1);
-                float crackHalo1  = (1.0 - smoothstep(0.008, 0.055, e1)) * 0.22;
-                float pulseWave1  = 0.60 + 0.40 * sin(dist * 0.85 - t * 3.0 + n1 * 4.0);
+                float cluster1 = smoothstep(0.42, 0.76, Fbm(p * 0.16 + float2(1.4, -0.8)));
+                float cluster2 = smoothstep(0.46, 0.80, Fbm(p * 0.22 + float2(-2.9, 3.3)));
 
-                float crackSharp2 = 1.0 - smoothstep(0.002, 0.012, e2);
-                float crackHalo2  = (1.0 - smoothstep(0.006, 0.042, e2)) * 0.18;
-                float pulseWave2  = 0.55 + 0.45 * sin(dist * 1.35 - t * 4.4 + 1.8);
+                float aaFade1 = saturate(0.042 / max(fw1, 0.011));
+                float aaFade2 = saturate(0.038 / max(fw2, 0.011));
 
-                float centerMask = 1.0 - smoothstep(8.5, 20.5, dist);
-                float3 redCrack = (_CrimsonColor.rgb * 1.15 + float3(0.45, 0.12, 0.18) * crackSharp1)
-                    * ((crackSharp1 * 0.95 + crackHalo1) * crimsonInt * pulseWave1 * centerMask * (0.28 + 0.72 * cluster1));
-                float3 cyanCrack = (_CyanColor.rgb * 1.10 + float3(0.35, 0.55, 0.65) * crackSharp2)
-                    * ((crackSharp2 * 0.85 + crackHalo2) * cyanInt * pulseWave2 * centerMask * (0.20 + 0.80 * cluster2));
+                float crackSharp1 = (1.0 - smoothstep(0.001, 0.0055 + fw1 * 1.5, e1)) * aaFade1;
+                float crackHalo1  = (1.0 - smoothstep(0.005, 0.032 + fw1 * 2.0, e1)) * 0.18;
+                float pulseWave1  = 0.66 + 0.34 * sin(dist * 0.80 - t * 2.8 + n1 * 3.2);
+
+                float crackSharp2 = (1.0 - smoothstep(0.001, 0.0048 + fw2 * 1.5, e2)) * aaFade2;
+                float crackHalo2  = (1.0 - smoothstep(0.004, 0.026 + fw2 * 1.9, e2)) * 0.16;
+                float pulseWave2  = 0.62 + 0.38 * sin(dist * 1.20 - t * 4.0 + 1.8);
+
+                float centerMask = (1.0 - smoothstep(7.5, 18.5, dist)) * smoothstep(0.05, 0.22, ndotv);
+                float baseVeinScale = lerp(0.58, 1.05, mystic);
+                float3 redCrack = (_CrimsonColor.rgb * 1.15 + float3(0.48, 0.14, 0.20) * crackSharp1)
+                    * ((crackSharp1 * 0.92 + crackHalo1) * crimsonInt * baseVeinScale * pulseWave1 * centerMask * (0.12 + 0.88 * cluster1));
+                float3 cyanCrack = (_CyanColor.rgb * 1.18 + float3(0.40, 0.68, 0.80) * crackSharp2)
+                    * ((crackSharp2 * 0.90 + crackHalo2) * cyanInt * lerp(0.55, 1.20, mystic) * pulseWave2 * centerMask * (0.10 + 0.90 * cluster2));
 
                 col += redCrack + cyanCrack;
 
-                // Grounded fighter pools + crisp contact shadows directly under boots
+                // Grounded fighter contact shadows & crisp colored mirror aura pools under boots
                 float dA = length(p - _FighterA.xy);
                 float dB = length(p - _FighterB.xy);
-                float shadowA = 1.0 - _FighterA.w * 0.88 * exp(-dA * dA * 3.6);
-                float shadowB = 1.0 - _FighterB.w * 0.88 * exp(-dB * dB * 3.6);
+                float shadowA = 1.0 - _FighterA.w * 0.88 * exp(-dA * dA * 4.4);
+                float shadowB = 1.0 - _FighterB.w * 0.88 * exp(-dB * dB * 4.4);
                 col *= shadowA * shadowB;
 
-                float poolA = exp(-dA * 1.25) * _FighterA.z;
-                float poolB = exp(-dB * 1.25) * _FighterB.z;
-                col += _FighterACol.rgb * (poolA * 0.18);
+                float poolA = exp(-dA * 1.45) * _FighterA.z;
+                float poolB = exp(-dB * 1.45) * _FighterB.z;
+                col += _FighterACol.rgb * (poolA * 0.20);
                 col += _FighterBCol.rgb * (poolB * 0.22);
 
-                // Live expanding impact shockwave ring across the obsidian mirror
+                // Expanding impact shockwave ring lighting up hidden obsidian Death Lines across the floor!
                 float impAge = _ImpactData.z;
                 float impStr = _ImpactData.w;
-                if (impStr > 0.001 && impAge >= 0.0 && impAge < 1.1)
+                if (impStr > 0.001 && impAge >= 0.0 && impAge < 1.05)
                 {
                     float impDist = length(p - _ImpactData.xy);
-                    float waveR = impAge * 21.0;
-                    float band = exp(-abs(impDist - waveR) * 3.4);
-                    float sharpLead = exp(-abs(impDist - waveR) * 18.0);
-                    float lifeFade = (1.0 - smoothstep(0.15, 0.95, impAge));
-                    float fractureBoost = (1.0 - smoothstep(0.004, 0.040, e1)) * band * 2.4;
-                    col += (_ImpactColor.rgb * (band * 0.45 + fractureBoost) + float3(1.0, 0.96, 0.98) * sharpLead * 0.85)
-                        * (impStr * lifeFade);
+                    float waveR = impAge * 20.0;
+                    float band = exp(-abs(impDist - waveR) * 3.8);
+                    float sharpLead = exp(-abs(impDist - waveR) * 20.0);
+                    float lifeFade = (1.0 - smoothstep(0.14, 0.92, impAge));
+                    float fractureBoost = (1.0 - smoothstep(0.003, 0.032 + fw1 * 2.0, e1)) * band * 3.1 * aaFade1;
+                    col += (_ImpactColor.rgb * (band * 0.44 + fractureBoost) + float3(1.0, 0.96, 0.98) * sharpLead * 0.82)
+                        * (impStr * lifeFade * horizonSoft);
                 }
 
-                col *= edgeFade;
-                return half4(col, 1.0);
+                return half4(col, alphaFade);
             }
             ENDHLSL
         }

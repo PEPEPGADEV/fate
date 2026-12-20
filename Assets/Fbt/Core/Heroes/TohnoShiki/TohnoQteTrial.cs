@@ -22,7 +22,8 @@ namespace Fbt.Core
 
     /// <summary>
     /// Authoritative cinematic phase of Tohno Shiki's evolution QTE trial.
-    /// Individual opponent routes use 1..7 timing beats (<see cref="Beat1"/>..<see cref="Beat7"/>) before <see cref="Clash"/>.
+    /// Individual opponent routes use 1..12 timing beats (<see cref="Beat1"/>..<see cref="Beat12"/>) before optional <see cref="Clash"/>.
+    /// Non-beat sentinels (<see cref="Clash"/>, <see cref="OutroWin"/>, <see cref="OutroFail"/>) use stable high byte IDs so adding beats never shifts HUD phase checks.
     /// </summary>
     public enum TohnoQtePhase : byte
     {
@@ -35,9 +36,14 @@ namespace Fbt.Core
         Beat5 = 6,
         Beat6 = 7,
         Beat7 = 8,
-        Clash = 9,
-        OutroWin = 10,
-        OutroFail = 11,
+        Beat8 = 9,
+        Beat9 = 10,
+        Beat10 = 11,
+        Beat11 = 12,
+        Beat12 = 13,
+        Clash = 240,
+        OutroWin = 241,
+        OutroFail = 242,
     }
 
     /// <summary>
@@ -60,6 +66,7 @@ namespace Fbt.Core
             public readonly float AftermathDuration;
             public readonly float AnchorX;
             public readonly float AnchorY;
+            public readonly QtePromptRole Role;
 
             public BeatSpec(
                 QteKey key,
@@ -71,7 +78,8 @@ namespace Fbt.Core
                 float goodHalfWidth,
                 float aftermathDuration,
                 float anchorX,
-                float anchorY)
+                float anchorY,
+                QtePromptRole role = QtePromptRole.Defense)
             {
                 Key = key;
                 TotalDuration = totalDuration;
@@ -83,57 +91,75 @@ namespace Fbt.Core
                 AftermathDuration = aftermathDuration;
                 AnchorX = anchorX;
                 AnchorY = anchorY;
+                Role = role;
             }
         }
 
-        public const float IntroDuration = 1.75f;
-        public const float NanayaIntroDuration = 2.30f;
-        public const float ClashDuration = 3.40f;
+        public const float IntroDuration = 1.65f;
+        public const float NanayaIntroDuration = 1.25f;
+        public const float ClashDuration = 2.80f;
         public const float ClashMinFinishTime = 0.55f;
-        public const float ClashTapGain = 0.11f;
-        public const float ClashBaseDrainPerSec = 0.23f;
+        public const float ClashTapGain = 0.115f;
+        public const float ClashBaseDrainPerSec = 0.24f;
         public const float ClashMissDrainBonus = 0.022f;
         public const float ClashPerfectDrainRelief = 0.010f;
         public const float OutroWinDuration = 1.90f;
-        public const float NanayaOutroWinDuration = 2.35f;
+        public const float NanayaOutroWinDuration = 1.95f;
         public const float OutroFailDuration = 1.65f;
         public const float InputGraceTime = 0.05f;
-        public const int MaxTimingBeats = 7;
+        public const int MaxTimingBeats = 12;
 
-        // 7-beat escalating duel of two "selves" vs Nanaya (Q -> W -> E -> Q -> E -> W -> R), followed by Space Clash:
-        //   Beat1 (Q): First Flash Blitz (sliding assassin rush -> parry & riposte)
-        //   Beat2 (W): Sensaa Aerial Sky-Kick (flying side-kick / moon axe-kick -> front-flip somersault vault counter)
-        //   Beat3 (E): Nanaya Throwing Knife (backflip 3D knife projectile -> mid-flight blade deflection)
-        //   Beat4 (Q): Shadow Dance Flurry (handstand vault into rapid close-quarters steel storm)
-        //   Beat5 (E): Kyokushi Shadow Decoy (mirage front decoy + real Nanaya 180-deg blindspot backstab)
-        //   Beat6 (W): Glasses Off / Mystic Eyes Awakening (0.56s reveal hold -> Death-Line iaido counter-cut)
-        //   Beat7 (R): Counter-Sever Overdrive (aerial killer dive vs 17-Split diagonal intercept into Clash)
+        // 12-act 4-chapter two-way reference duel vs Nanaya (Q->Q->W->W->E->E->Q->E->W->Q->W->R, NO static Space Clash; ~19-20 s total):
+        //   Ch.1 Contact & Counter: Beat1 [Q Def], Beat2 [Q Def] rapid double-parry -> Beat3 [W Off], Beat4 [W Off] lunge thrust & low cross-sweep
+        //   Ch.2 Sky & Steel:       Beat5 [E Def] Sensaa diving plunge -> Beat6 [E Off] heroic side-kick -> Beat7 [Q Off] rapid steel flurry
+        //   Ch.3 Mirage & Eyes:     Beat8 [E Def] Kyokushi decoy backstab -> Beat9 [W Off] frontal Mystic Eyes portrait & awakened breakthrough
+        //   Ch.4 Death-Line Climax: Beat10 [Q Def] relentless high kick -> Beat11 [W Off] guard shatter -> Beat12 [R Finisher] knife throw -> intercept -> jo_fbt Tohno G2 -> OutroWin!
+        // Varied chapter cadence (0.72 s opening -> 0.62 s rebound -> 0.60 s flurry -> 0.58 s climax) + full G2 HitStop headroom (WindowEnd + Aftermath <= TotalDuration).
         static readonly BeatSpec[] EnemyNanayaBeats =
         {
-            new BeatSpec(QteKey.Q, 2.15f, 0.26f, 1.52f, 0.78f, 0.10f, 0.24f, 0.62f, 0.58f, 0.48f),
-            new BeatSpec(QteKey.W, 2.20f, 0.28f, 1.56f, 0.78f, 0.10f, 0.24f, 0.64f, 0.44f, 0.39f),
-            new BeatSpec(QteKey.E, 2.15f, 0.28f, 1.52f, 0.78f, 0.10f, 0.24f, 0.62f, 0.52f, 0.44f),
-            new BeatSpec(QteKey.Q, 2.10f, 0.24f, 1.46f, 0.78f, 0.10f, 0.24f, 0.62f, 0.56f, 0.50f),
-            new BeatSpec(QteKey.E, 2.25f, 0.32f, 1.60f, 0.78f, 0.10f, 0.24f, 0.64f, 0.62f, 0.48f),
-            new BeatSpec(QteKey.W, 2.45f, 0.56f, 1.84f, 0.78f, 0.10f, 0.24f, 0.64f, 0.48f, 0.45f),
-            new BeatSpec(QteKey.R, 2.20f, 0.28f, 1.54f, 0.78f, 0.10f, 0.24f, 0.64f, 0.50f, 0.44f),
+            new BeatSpec(QteKey.Q, 1.56f, 0.28f, 1.00f, 0.72f, 0.11f, 0.24f, 0.54f, 0.52f, 0.48f, QtePromptRole.Defense),
+            new BeatSpec(QteKey.Q, 1.36f, 0.20f, 0.82f, 0.72f, 0.11f, 0.24f, 0.52f, 0.50f, 0.48f, QtePromptRole.Defense),
+            new BeatSpec(QteKey.W, 1.48f, 0.26f, 0.94f, 0.72f, 0.11f, 0.24f, 0.52f, 0.56f, 0.46f, QtePromptRole.Offense),
+            new BeatSpec(QteKey.W, 1.42f, 0.22f, 0.88f, 0.72f, 0.11f, 0.24f, 0.54f, 0.55f, 0.44f, QtePromptRole.Offense),
+            new BeatSpec(QteKey.E, 1.66f, 0.34f, 1.06f, 0.72f, 0.11f, 0.24f, 0.58f, 0.52f, 0.42f, QtePromptRole.Defense),
+            new BeatSpec(QteKey.E, 1.42f, 0.22f, 0.86f, 0.72f, 0.11f, 0.24f, 0.54f, 0.52f, 0.46f, QtePromptRole.Offense),
+            new BeatSpec(QteKey.Q, 1.30f, 0.20f, 0.80f, 0.72f, 0.11f, 0.24f, 0.50f, 0.50f, 0.48f, QtePromptRole.Offense),
+            new BeatSpec(QteKey.E, 1.64f, 0.38f, 1.04f, 0.72f, 0.11f, 0.24f, 0.56f, 0.50f, 0.48f, QtePromptRole.Defense),
+            new BeatSpec(QteKey.W, 2.16f, 0.86f, 1.54f, 0.72f, 0.11f, 0.24f, 0.58f, 0.54f, 0.46f, QtePromptRole.Offense),
+            new BeatSpec(QteKey.Q, 1.28f, 0.20f, 0.78f, 0.72f, 0.11f, 0.24f, 0.50f, 0.50f, 0.48f, QtePromptRole.Defense),
+            new BeatSpec(QteKey.W, 1.28f, 0.20f, 0.78f, 0.72f, 0.11f, 0.24f, 0.50f, 0.54f, 0.46f, QtePromptRole.Offense),
+            new BeatSpec(QteKey.R, 4.80f, 0.42f, 1.14f, 0.72f, 0.10f, 0.24f, 3.55f, 0.50f, 0.46f, QtePromptRole.Finisher),
         };
 
-        // Interim 4-beat tables for True Tohno (vs Tohno) and Satsujinki (2v1 vs Nanaya & Tohno).
+        // 12-act 4-chapter Nanaya-vs-Tohno duel transitioning into interactive jo_fbt G4 (W->Q->E->W->Q->E->W->Q->E->W->Q->R, NO static Space Clash):
+        //   Ch.1 Predator Rush:    Beat1 [W Off] lunge -> Beat2 [Q Def] parry -> Beat3 [E Off] high axe-kick -> Beat4 [W Off] horizontal sweep
+        //   Ch.2 Awakened Tohno:   Beat5 [Q Def] side-kick counter -> Beat6 [E Off] Sensaa dive -> Beat7 [W Def] Tohno removes glasses + Death-Line clash
+        //   Ch.3 G4 Vanish Opener: Beat8 [Q Def] parry Mystic Eyes cleave -> backward shadow-ghost fadeout launching G4!
+        //   Ch.4 Interactive G4:   Beat9 [E Off] flank clones -> Beat10 [W Off] dual orbit + converging cross-leap launch -> Beat11 [Q Off] aerial void barrage -> Beat12 [R Finisher] giant vertical cleave + suspended blood shatter + ground slam -> OutroWin!
         static readonly BeatSpec[] EnemyTohnoBeats =
         {
-            new BeatSpec(QteKey.Q, 2.05f, 0.22f, 1.47f, 0.78f, 0.10f, 0.24f, 0.54f, 0.54f, 0.48f),
-            new BeatSpec(QteKey.W, 2.00f, 0.20f, 1.45f, 0.78f, 0.10f, 0.24f, 0.54f, 0.46f, 0.43f),
-            new BeatSpec(QteKey.E, 2.00f, 0.20f, 1.45f, 0.78f, 0.10f, 0.24f, 0.54f, 0.58f, 0.49f),
-            new BeatSpec(QteKey.R, 2.05f, 0.22f, 1.47f, 0.78f, 0.10f, 0.24f, 0.56f, 0.50f, 0.46f),
+            new BeatSpec(QteKey.W, 1.54f, 0.26f, 0.98f, 0.72f, 0.11f, 0.24f, 0.54f, 0.54f, 0.48f, QtePromptRole.Offense),
+            new BeatSpec(QteKey.Q, 1.36f, 0.20f, 0.82f, 0.72f, 0.11f, 0.24f, 0.52f, 0.50f, 0.48f, QtePromptRole.Defense),
+            new BeatSpec(QteKey.E, 1.46f, 0.24f, 0.92f, 0.72f, 0.11f, 0.24f, 0.54f, 0.54f, 0.44f, QtePromptRole.Offense),
+            new BeatSpec(QteKey.W, 1.42f, 0.22f, 0.88f, 0.72f, 0.11f, 0.24f, 0.54f, 0.55f, 0.46f, QtePromptRole.Offense),
+            new BeatSpec(QteKey.Q, 1.50f, 0.26f, 0.94f, 0.72f, 0.11f, 0.24f, 0.54f, 0.50f, 0.46f, QtePromptRole.Defense),
+            new BeatSpec(QteKey.E, 1.62f, 0.34f, 1.04f, 0.72f, 0.11f, 0.24f, 0.56f, 0.54f, 0.42f, QtePromptRole.Offense),
+            new BeatSpec(QteKey.W, 2.18f, 0.86f, 1.54f, 0.72f, 0.11f, 0.24f, 0.60f, 0.50f, 0.46f, QtePromptRole.Defense),
+            new BeatSpec(QteKey.Q, 1.82f, 0.24f, 0.90f, 0.72f, 0.11f, 0.24f, 0.90f, 0.50f, 0.48f, QtePromptRole.Defense),
+            new BeatSpec(QteKey.E, 1.48f, 0.30f, 0.92f, 0.72f, 0.11f, 0.24f, 0.54f, 0.50f, 0.48f, QtePromptRole.Offense),
+            new BeatSpec(QteKey.W, 2.26f, 0.68f, 1.30f, 0.72f, 0.11f, 0.24f, 0.92f, 0.50f, 0.44f, QtePromptRole.Offense),
+            new BeatSpec(QteKey.Q, 1.40f, 0.26f, 0.84f, 0.72f, 0.11f, 0.24f, 0.54f, 0.50f, 0.46f, QtePromptRole.Offense),
+            new BeatSpec(QteKey.R, 4.60f, 0.40f, 1.10f, 0.72f, 0.10f, 0.24f, 3.35f, 0.50f, 0.46f, QtePromptRole.Finisher),
         };
+
+        // Interim 4-beat table for Satsujinki (2v1 vs Nanaya & Tohno).
 
         static readonly BeatSpec[] EnemyBothBeats =
         {
-            new BeatSpec(QteKey.Q, 2.05f, 0.22f, 1.47f, 0.78f, 0.10f, 0.24f, 0.54f, 0.55f, 0.48f),
-            new BeatSpec(QteKey.W, 2.10f, 0.24f, 1.50f, 0.78f, 0.10f, 0.24f, 0.56f, 0.47f, 0.42f),
-            new BeatSpec(QteKey.E, 2.00f, 0.20f, 1.45f, 0.78f, 0.10f, 0.24f, 0.54f, 0.59f, 0.47f),
-            new BeatSpec(QteKey.R, 2.10f, 0.24f, 1.50f, 0.78f, 0.10f, 0.24f, 0.58f, 0.50f, 0.46f),
+            new BeatSpec(QteKey.Q, 1.90f, 0.24f, 1.24f, 0.72f, 0.11f, 0.24f, 0.54f, 0.55f, 0.48f),
+            new BeatSpec(QteKey.W, 1.90f, 0.26f, 1.22f, 0.72f, 0.11f, 0.24f, 0.56f, 0.47f, 0.42f),
+            new BeatSpec(QteKey.E, 1.85f, 0.24f, 1.18f, 0.72f, 0.11f, 0.24f, 0.54f, 0.59f, 0.47f),
+            new BeatSpec(QteKey.R, 1.90f, 0.26f, 1.18f, 0.72f, 0.10f, 0.23f, 0.58f, 0.50f, 0.46f),
         };
 
         public bool Active { get; internal set; }
@@ -163,21 +189,28 @@ namespace Fbt.Core
             _ => EnemyNanayaBeats,
         };
 
+        public static bool UsesClashPhase(TohnoQteOpponent opponent) =>
+            opponent != TohnoQteOpponent.EnemyNanaya && opponent != TohnoQteOpponent.EnemyTohno;
+
         public static int GetTimingBeatCount(TohnoQteOpponent opponent) => ResolveBeatTable(opponent).Length;
 
-        public static int GetTotalBeats(TohnoQteOpponent opponent) => GetTimingBeatCount(opponent) + 1;
+        public static int GetTotalBeats(TohnoQteOpponent opponent) =>
+            GetTimingBeatCount(opponent) + (UsesClashPhase(opponent) ? 1 : 0);
 
-        public static int GetMaxMisses(TohnoQteOpponent opponent) =>
-            GetTimingBeatCount(opponent) >= 6 ? 4 : 3;
+        public static int GetMaxMisses(TohnoQteOpponent opponent)
+        {
+            int count = GetTimingBeatCount(opponent);
+            return count >= 10 ? 5 : (count >= 6 ? 4 : 3);
+        }
 
         public static float GetIntroDuration(TohnoQteOpponent opponent) =>
-            opponent == TohnoQteOpponent.EnemyNanaya ? NanayaIntroDuration : IntroDuration;
+            (opponent == TohnoQteOpponent.EnemyNanaya || opponent == TohnoQteOpponent.EnemyTohno) ? NanayaIntroDuration : IntroDuration;
 
         public static float GetOutroWinDuration(TohnoQteOpponent opponent) =>
-            opponent == TohnoQteOpponent.EnemyNanaya ? NanayaOutroWinDuration : OutroWinDuration;
+            (opponent == TohnoQteOpponent.EnemyNanaya || opponent == TohnoQteOpponent.EnemyTohno) ? NanayaOutroWinDuration : OutroWinDuration;
 
         public static bool IsTimingBeat(TohnoQtePhase phase) =>
-            phase >= TohnoQtePhase.Beat1 && phase <= TohnoQtePhase.Beat7;
+            phase >= TohnoQtePhase.Beat1 && phase <= TohnoQtePhase.Beat12;
 
         public static int TimingBeatIndex(TohnoQtePhase phase) =>
             IsTimingBeat(phase) ? (int)phase - (int)TohnoQtePhase.Beat1 : -1;
@@ -226,7 +259,7 @@ namespace Fbt.Core
             {
                 if (!Active) return 0;
                 int timingCount = CurrentTimingBeatCount;
-                int total = timingCount + 1;
+                int total = CurrentTotalBeats;
                 if (Phase == TohnoQtePhase.Intro) return 0;
                 if (IsTimingBeat(Phase))
                 {
@@ -345,7 +378,10 @@ namespace Fbt.Core
                 if (judge == QteJudge.Perfect)
                     PerfectCount++;
             }
-            PhaseDuration = MathF.Min(PhaseDuration, PhaseElapsed + beat.AftermathDuration);
+            bool cappedFinisherMiss = (Opponent == TohnoQteOpponent.EnemyNanaya || Opponent == TohnoQteOpponent.EnemyTohno)
+                && Phase == TohnoQtePhase.Beat12 && isMiss;
+            float aftermath = cappedFinisherMiss ? 0.78f : beat.AftermathDuration;
+            PhaseDuration = MathF.Min(PhaseDuration, PhaseElapsed + aftermath);
         }
 
         /// <summary>
@@ -385,9 +421,13 @@ namespace Fbt.Core
                     {
                         EnterPhase((TohnoQtePhase)((byte)TohnoQtePhase.Beat1 + beatIdx + 1));
                     }
-                    else
+                    else if (UsesClashPhase(Opponent))
                     {
                         EnterClash();
+                    }
+                    else
+                    {
+                        EnterOutro(victory: true);
                     }
                 }
                 return false;
@@ -458,16 +498,11 @@ namespace Fbt.Core
             PromptResolved = true;
             ResolvedAtElapsed = 0f;
             Outcome = victory ? QteTrialOutcome.Victory : QteTrialOutcome.Failure;
+            // Do not increment JudgeSeq here: Outro shows the Outcome Banner, not a stale timing-ring callout.
             if (Phase == TohnoQtePhase.OutroWin)
-            {
                 LastJudge = QteJudge.Perfect;
-                JudgeSeq++;
-            }
             else if (LastJudge == QteJudge.None || LastJudge == QteJudge.Perfect || LastJudge == QteJudge.Good)
-            {
                 LastJudge = QteJudge.Miss;
-                JudgeSeq++;
-            }
         }
 
         public QteTrialHudState BuildHudState(int failStackPenalty)
@@ -476,10 +511,11 @@ namespace Fbt.Core
                 return default;
 
             QtePromptKind promptKind = QtePromptKind.None;
+            QtePromptRole promptRole = QtePromptRole.Defense;
             QteKey expectedKey = QteKey.None;
             float windowProgress = -1f;
-            float sweetSpot = 0.78f;
-            float perfHalf = 0.10f;
+            float sweetSpot = 0.72f;
+            float perfHalf = 0.11f;
             float goodHalf = 0.24f;
             float anchorX = 0.50f;
             float anchorY = 0.50f;
@@ -487,6 +523,7 @@ namespace Fbt.Core
             if (TryGetBeatSpec(Opponent, Phase, out var beat))
             {
                 expectedKey = beat.Key;
+                promptRole = beat.Role;
                 sweetSpot = beat.SweetSpotCenter;
                 perfHalf = beat.PerfectHalfWidth;
                 goodHalf = beat.GoodHalfWidth;
@@ -535,7 +572,8 @@ namespace Fbt.Core
                 screenAnchorX: anchorX,
                 screenAnchorY: anchorY,
                 outcome: Outcome,
-                failStackPenalty: failStackPenalty);
+                failStackPenalty: failStackPenalty,
+                promptRole: promptRole);
         }
 
         internal void Write(BinaryWriter w)
@@ -591,9 +629,11 @@ namespace Fbt.Core
             var retFace = new Vector2(r.ReadSingle(), r.ReadSingle());
             byte outcome = r.ReadByte();
 
+            bool validPhase = phase <= (byte)TohnoQtePhase.Beat12
+                || (phase >= (byte)TohnoQtePhase.Clash && phase <= (byte)TohnoQtePhase.OutroFail);
             if (targetEvo > (byte)TohnoEvolution.TrueTohno
                 || opponent > (byte)TohnoQteOpponent.EnemyBoth
-                || phase > (byte)TohnoQtePhase.OutroFail
+                || !validPhase
                 || !float.IsFinite(phaseElapsed) || phaseElapsed < 0f || phaseElapsed > 60f
                 || !float.IsFinite(phaseDuration) || phaseDuration < 0f || phaseDuration > 60f
                 || !float.IsFinite(totalElapsed) || totalElapsed < 0f || totalElapsed > 120f

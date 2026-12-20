@@ -85,6 +85,13 @@ namespace Fbt.View
         float startNightShare;
 
         public static MapSky Current { get; private set; }
+        internal static bool SuppressMapSkyLighting;
+
+        internal void ReapplyLighting()
+        {
+            if (!SuppressMapSkyLighting)
+                PushValues();
+        }
 
         public MapSkyPreset[] Presets => presets;
 
@@ -391,15 +398,19 @@ namespace Fbt.View
             float effectiveLampShare = currentNightShare * curLampScale;
             Shader.SetGlobalFloat(MapNightShareId, effectiveLampShare);
 
-            if (sun != null)
+            bool suppressLighting = Application.isPlaying && SuppressMapSkyLighting;
+            if (!suppressLighting)
             {
-                sun.transform.rotation = Quaternion.Euler(curAngles.x, curAngles.y, 0f);
-                sun.color = curSunColor;
-                sun.intensity = curSunIntensity;
-            }
+                if (sun != null)
+                {
+                    sun.transform.rotation = Quaternion.Euler(curAngles.x, curAngles.y, 0f);
+                    sun.color = curSunColor;
+                    sun.intensity = curSunIntensity;
+                }
 
-            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-            RenderSettings.ambientLight = curAmbient * curAmbientIntensity;
+                RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+                RenderSettings.ambientLight = curAmbient * curAmbientIntensity;
+            }
             bool backdropLocked = Application.isPlaying && FollowCamera.BlackBackdropActive;
             if (!backdropLocked)
                 ApplyBackdropSettings();

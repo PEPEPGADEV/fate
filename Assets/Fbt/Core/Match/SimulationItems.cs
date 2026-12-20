@@ -156,9 +156,8 @@ namespace Fbt.Core
             if (outOfRange)
             {
                 if (usingHiddenOrigin || HasFirstPersonMode(unit)) return false;
-                var target = GetUnit(targetUnitId);
-                if (target == null) return false;
-                if (IssueMove(unit, target.Position) && unit.MoveTarget.HasValue)
+                if (!TryGetItemChaseGoal(unit, item.Id, point, targetUnitId, out var goalPos)) return false;
+                if (IssueMove(unit, goalPos) && unit.MoveTarget.HasValue)
                 {
                     unit.PendingItemSlot = slot;
                     unit.PendingItemId = item.Id;
@@ -268,7 +267,7 @@ namespace Fbt.Core
                     executed = ExecutePigBrick(unit, slot, targetUnitId, originOverride);
                     break;
                 case ItemId.HitogamiRat:
-                    executed = ExecuteHitogamiRat(unit, slot, targetUnitId, originOverride);
+                    executed = ExecuteHitogamiRat(unit, slot, point, originOverride);
                     break;
                 case ItemId.PigBrickPoint:
                     BreakInvisForItem(unit);
@@ -317,6 +316,7 @@ namespace Fbt.Core
                     executed = true;
                     break;
                 case ItemId.BigBob:
+                    if (Rounds.Duel.IsActive) return false;
                     BreakInvisForItem(unit);
                     ExecutePlantBigBob(unit, slot, point, originOverride);
                     executed = true;

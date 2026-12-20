@@ -16,7 +16,7 @@ namespace Fbt.Core.Tests
         [Test]
         public void Red2_Quickdraw_RemovesQAndWCastPoints_AppliesWBalanceNerf_AndKeepsVectorRicochetOutsideStance()
         {
-            // 1. Instant Q (0 s cast point) keeps full 100% damage and vector ricochet outside E stance.
+            // 1. Instant Q (0 s cast point) applies QuickdrawQDamageMult (0.85x) and keeps vector ricochet outside E stance.
             var sim = new Simulation();
             var billy = sim.Spawn(0, Vector2.Zero, 1900f, 330f, Loadouts.Billy);
             var sideTarget = sim.Spawn(1, new Vector2(400f, 250f), 2000f, 300f, Loadouts.Proto);
@@ -29,15 +29,17 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(q.CanVectorCast(billy), "Outside E stance, Red 2 Q must keep vector ricochet.");
             Assert.IsTrue(w.CanVectorCast(billy), "Red 2 W must keep vector shatter.");
 
-            // Vector Q completes on the exact same tick (no Casting windup) and bounces +Y onto sideTarget.
+            // Vector Q completes on the exact same tick (no Casting windup) and bounces +Y onto sideTarget with QuickdrawQDamageMult (0.85x).
+            float expectedRicochetDmg = billy.Agility * q.RicochetAgiMult * BillyTalents.QuickdrawQDamageMult * (1f - sideTarget.MagicResistance);
             Assert.IsTrue(sim.Apply(billy, Order.CastVector(0, new Vector2(400f, 0f), MathF.PI * 0.5f)));
             Assert.IsNull(billy.Casting, "Zero cast point Q must execute immediately with no cast windup.");
             Assert.IsNotNull(sim.ProjectileOf(billy, q), "Zero cast point Q must spawn its bullet immediately.");
             Assert.AreEqual(3.0f, q.CooldownRemaining, 1e-3f, "Outside stance, Q keeps its normal 3.0 s cooldown.");
             Run(sim, 0.5);
-            Assert.Less(sideTarget.Health, 2000f, "Outside stance, instant Red 2 Q must still ricochet along chosen vector.");
+            Assert.AreEqual(expectedRicochetDmg, 2000f - sideTarget.Health, 1.5f,
+                "Outside stance, instant Red 2 Q ricochet must apply QuickdrawQDamageMult (0.85x).");
 
-            // 2. Instant W (0 s cast point) deals 80% damage and reduces D-pellet stun from 0.30 s to 0.20 s per pellet.
+            // 2. Instant W (0 s cast point) deals 70% damage and reduces D-pellet stun from 0.30 s to 0.15 s per pellet.
             var simBase = new Simulation();
             var bBase = simBase.Spawn(0, Vector2.Zero, 1900f, 330f, Loadouts.Billy);
             var eBase = simBase.Spawn(1, new Vector2(445f, 0f), 4000f, 300f, Loadouts.Proto);
@@ -60,7 +62,7 @@ namespace Fbt.Core.Tests
             Run(simQd, 0.30);
             float qdWDmg = 4000f - eQd.Health;
             Assert.AreEqual(baseWDmg * BillyTalents.QuickdrawWDamageMult, qdWDmg, 2.0f,
-                "Red 2 W must apply QuickdrawWDamageMult (0.80x) for balance.");
+                "Red 2 W must apply QuickdrawWDamageMult (0.70x) for balance.");
 
             var slow = BillyTripleShotSlowModifier.Of(eQd);
             Assert.IsNotNull(slow);
@@ -70,7 +72,7 @@ namespace Fbt.Core.Tests
                 if (eQd.Modifiers[i] is StunModifier sm) { stun = sm; break; }
             Assert.IsNotNull(stun, "D-empowered Red 2 W pellets must still stun.");
             Assert.LessOrEqual(stun.Remaining, BillyTalents.QuickdrawWDStunPerPellet * slow.Stacks + 0.05f,
-                "Red 2 W+D pellet stun must cap at 0.20 s per pellet (max 0.60 s).");
+                "Red 2 W+D pellet stun must cap at 0.15 s per pellet (max 0.45 s).");
         }
 
         [Test]
@@ -131,12 +133,12 @@ namespace Fbt.Core.Tests
             int bulletsInStance = d.Bullets;
 
             // Fire stance Q at enemy (passing vector angle +90 deg toward sideDummy to verify NO ricochet occurs).
-            // Immediately move AFTER firing so the bullet hits AFTER Billy exits stance: damage must STILL be 70% stance damage!
+            // Immediately move AFTER firing so the bullet hits AFTER Billy exits stance: damage must STILL be 50% stance damage!
             float hpBeforeStanceQ = enemy.Health;
             float expectedStanceDmg = billy.Agility * q.EffectivePrimaryAgiMult(billy) * BillyTalents.QuickdrawStanceQDamageMult
                 * (1f - enemy.MagicResistance);
             Assert.IsTrue(sim.Apply(billy, Order.CastVector(0, enemy.Position, MathF.PI * 0.5f)));
-            Assert.AreEqual(0f, q.CooldownRemaining, 1e-3f, "Stance Q must have zero cooldown inside stance.");
+            Assert.AreEqual(BillyTalents.QuickdrawStanceQCooldown, q.CooldownRemaining, 1e-3f, "Stance Q must apply QuickdrawStanceQCooldown between shots.");
             Assert.AreEqual(bulletsInStance, d.Bullets, "Stance Q must not spend D bullets since it does not ricochet.");
             var stanceProj = sim.ProjectileOf(billy, q);
             Assert.IsNotNull(stanceProj);
@@ -156,7 +158,7 @@ namespace Fbt.Core.Tests
                 "In-flight stance Q bullet must deal 70% primary Q damage even if Billy exited stance before impact.");
             Assert.AreEqual(4000f, sideDummy.Health, 0.1f, "Stance Q must not ricochet onto sideDummy.");
 
-            // Verify zero-cooldown rapid 6-shot fanning inside stance + auto-exit & normal Q CD on the 6th shot!
+            // Verify cadence-capped 6-shot fanning inside stance + auto-exit & normal Q CD on the 6th shot!
             e.CooldownRemaining = 0f;
             q.CooldownRemaining = 0f;
             billy.MoveTarget = null;
@@ -173,12 +175,16 @@ namespace Fbt.Core.Tests
             for (int shot = 1; shot <= BillyTalents.QuickdrawStanceMaxShots; shot++)
             {
                 Assert.IsTrue(e.InStance, $"Stance must remain active before shot {shot}.");
-                Assert.IsTrue(sim.Apply(billy, Order.Cast(0, enemy.Position)), $"Zero-CD stance shot {shot} must fire immediately back-to-back.");
+                Assert.IsTrue(sim.Apply(billy, Order.Cast(0, enemy.Position)), $"Stance shot {shot} must fire once stance CD expires.");
                 if (shot < BillyTalents.QuickdrawStanceMaxShots)
                 {
                     Assert.IsTrue(e.InStance, $"Stance must remain active after shot {shot} of 6.");
                     Assert.AreEqual(BillyTalents.QuickdrawStanceMaxShots - shot, e.StanceShotsRemaining);
-                    Assert.AreEqual(0f, q.CooldownRemaining, 1e-4f, "Q must stay at 0 s CD between stance shots.");
+                    Assert.AreEqual(BillyTalents.QuickdrawStanceQCooldown, q.CooldownRemaining, 1e-3f,
+                        "Stance Q must apply QuickdrawStanceQCooldown between shots.");
+                    Assert.IsFalse(sim.Apply(billy, Order.Cast(0, enemy.Position)),
+                        "Stance Q must not allow instant same-tick spam.");
+                    Run(sim, BillyTalents.QuickdrawStanceQCooldown + 0.02f);
                 }
             }
             Assert.IsFalse(e.InStance, "Firing the 6th stance shot must automatically exit Quickdraw stance.");
@@ -217,8 +223,8 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(billy, Order.CastOn(2, enemy.Id, enemy.Position)));
             Run(sim, 0.50);
             Assert.IsTrue(e.InStance);
-            Run(sim, 4.10);
-            Assert.IsFalse(e.InStance, "Quickdraw stance must expire cleanly after QuickdrawStanceMaxDuration (4.0 s).");
+            Run(sim, BillyTalents.QuickdrawStanceMaxDuration + 0.10f);
+            Assert.IsFalse(e.InStance, "Quickdraw stance must expire cleanly after QuickdrawStanceMaxDuration (3.2 s).");
 
             // Being stunned mid-dash prevents entering stance on dash finish.
             e.CooldownRemaining = 0f;

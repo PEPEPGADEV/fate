@@ -464,6 +464,8 @@ namespace Fbt.View
                 {
                     SpawnRicardoMdx(AbilityVisual.RicardoMirrorBlinkMdx, unit, origin + Vector3.up * 0.2f, rot, 0.85f, 1.25f);
                     SpawnRicardoMdx(AbilityVisual.RicardoBackDashMdx, unit, origin, rot, 0.55f, 1.10f);
+                    var eyeAnchor = MakeRicardoEyeAnchor(rv);
+                    TriggerHeroEyeLasers(ref rv.EyeLasers, EyeLaserStyle.Purple, e, unit, in eyeAnchor);
                 }
                 return;
             }
@@ -476,6 +478,8 @@ namespace Fbt.View
                 {
                     SpawnRicardoMdx(AbilityVisual.RicardoDarkFlashMdx, unit, origin + Vector3.up * 0.65f, Quaternion.identity, 0.95f, isT ? 1.15f : 0.95f);
                     SpawnRicardoMdx(AbilityVisual.RicardoEnergyBurstMdx, unit, origin + Vector3.up * 0.45f, Quaternion.identity, 0.90f, isT ? 1.05f : 0.90f);
+                    var eyeAnchor = MakeRicardoEyeAnchor(rv);
+                    TriggerHeroEyeLasers(ref rv.EyeLasers, EyeLaserStyle.Purple, e, unit, in eyeAnchor);
                 }
                 if (own) FollowCamera.Shake(isT ? 12.0f : 9.0f, 0.25f);
                 return;

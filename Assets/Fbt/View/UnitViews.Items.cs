@@ -565,8 +565,8 @@ namespace Fbt.View
         const int HitogamiRatSeqWalk = 1;
         const int HitogamiRatSeqAttack = 3;
         const int HitogamiRatSeqSpell = 5;
-        const float HitogamiRatBaseScale = 1.40f;
-        const float HitogamiRatMaxScale = 4.65f;
+        const float HitogamiRatBaseScale = 2.05f;
+        const float HitogamiRatMaxScale = 4.85f;
         // Rat.mdx geoset 0 paws start at Z ≈ +6.5 WC3 u (6.5 * 0.65 * 0.01 ≈ 0.0423 m per unit scale).
         const float HitogamiRatFootOffsetPerScale = 0.045f;
 
@@ -592,10 +592,80 @@ namespace Fbt.View
                     e.HitogamiRatFx.Destroy();
                     e.HitogamiRatFx = null;
                 }
+                if (e.HitogamiInfestFx != null)
+                {
+                    e.HitogamiInfestFx.Destroy();
+                    e.HitogamiInfestFx = null;
+                }
                 e.HitogamiRatSeq = -1;
                 if ((!unit.IsAlive || rat == null || rat.Stage == HitogamiRatStage.Idle) && e.VoiceAudio != null && e.VoiceAudio.isPlaying)
                     e.VoiceAudio.Stop();
                 return;
+            }
+
+            if (rat.Stage == HitogamiRatStage.Infested)
+            {
+                if (e.HitogamiRatFx != null)
+                {
+                    e.HitogamiRatFx.Destroy();
+                    e.HitogamiRatFx = null;
+                }
+                e.HitogamiRatSeq = -1;
+
+                var building = world.Nav?.GetBuilding(rat.BuildingId);
+                Vector3 infestCenter = building != null ? WorldScale.ToWorld(building.Center) : e.Transform.position;
+                float fxY = infestCenter.y + 1.4f;
+                float fxScale = building != null ? Mathf.Clamp(building.ApproxRadius * 0.0045f, 1.15f, 2.60f) : 1.50f;
+                if (MapWorld.Current != null && rat.BuildingId >= 0)
+                {
+                    if (MapWorld.Current.TryGetBuildingBounds(rat.BuildingId, out var bBounds))
+                    {
+                        infestCenter = new Vector3(bBounds.center.x, bBounds.min.y, bBounds.center.z);
+                        fxY = bBounds.min.y + Mathf.Min(2.4f, bBounds.size.y * 0.45f);
+                    }
+                    var bRenderers = MapWorld.Current.GetBuildingRenderers(rat.BuildingId);
+                    if (bRenderers != null && bRenderers.Length > 0)
+                    {
+                        float phase = (wasWorldPaused ? 0f : Time.time) * 2.8f + unit.Id * 1.3f;
+                        float pulse = 0.5f + 0.5f * Mathf.Sin(phase);
+                        statusDrawList.Add(new HoverOutlineRenderFeature.StatusDrawEntry
+                        {
+                            Renderers = bRenderers,
+                            Fill = new Color(0.24f, 0.92f, 0.20f, 0.14f + 0.10f * pulse),
+                            Rim = new Color(0.55f, 1.00f, 0.30f, 0.72f + 0.24f * pulse),
+                            RimPower = 1.9f,
+                        });
+                    }
+                }
+
+                SyncLoopEffect(ref e.HitogamiInfestFx, true, ItemVisual.HitogamiRatPoisonMdx,
+                    unit.Id, new Vector3(infestCenter.x, fxY, infestCenter.z), Quaternion.identity, destroyOnEnd: true,
+                    onSpawn: fx =>
+                    {
+                        fx.SetUniformScale(fxScale);
+                        if (fx.Mdx != null) fx.Mdx.Tint = new System.Numerics.Vector4(0.55f, 1.40f, 0.35f, 0.80f);
+                    });
+
+                if (building != null)
+                {
+                    float ringR = building.ApproxRadius + ItemCatalog.HitogamiRatTriggerRadius;
+                    float ringPhase = (wasWorldPaused ? 0f : Time.time) * 14f + unit.Id * 23f;
+                    PushAoeZoneDecal(
+                        WorldScale.ToWorld(building.Center),
+                        ringR,
+                        new Color(0.26f, 0.88f, 0.20f, 0.18f),
+                        new Color(0.52f, 1.00f, 0.34f, 0.46f),
+                        yawDeg: ringPhase,
+                        dashed: true,
+                        height: 5.0f);
+                }
+                return;
+            }
+
+            if (rat.Stage != HitogamiRatStage.Chasing && e.HitogamiInfestFx != null)
+            {
+                e.HitogamiInfestFx.Destroy();
+                e.HitogamiInfestFx = null;
             }
 
             float subTickDt = wasWorldPaused ? 0f : frameInterpT * Simulation.TickDt * unit.TimeScale;
@@ -607,11 +677,12 @@ namespace Fbt.View
                 && victimEntry.CurrentUnit != null && victimEntry.CurrentUnit.IsAlive
                 && !victimEntry.HiddenByFog && victimEntry.Transform.gameObject.activeSelf;
 
-            Vector3 worldPos = e.Transform.position;
+            Vector3 groundBase = e.Transform.position;
+            Vector3 worldPos = groundBase;
             Quaternion worldRot = e.Transform.rotation;
             float ratScale = HitogamiRatBaseScale;
             int desiredSeq = HitogamiRatSeqWalk;
-            float animSpeed = 1.85f;
+            float animSpeed = 1.75f;
             var tint = new System.Numerics.Vector4(1.08f, 1.08f, 1.05f, 1f);
 
             switch (rat.Stage)
@@ -620,7 +691,30 @@ namespace Fbt.View
                 {
                     worldPos.y -= ratScale * HitogamiRatFootOffsetPerScale;
                     desiredSeq = HitogamiRatSeqWalk;
-                    animSpeed = 1.95f;
+                    animSpeed = 1.65f;
+                    float chasePhase = (wasWorldPaused ? 0f : Time.time) * 10f + unit.Id * 1.7f;
+                    float pulse = 0.5f + 0.5f * Mathf.Sin(chasePhase);
+                    tint = new System.Numerics.Vector4(0.76f + 0.30f * pulse, 1.58f + 0.35f * pulse, 0.36f, 1f);
+
+                    var chaseBase = friendly
+                        ? new Color(0.28f, 0.94f, 0.24f, 0.34f + 0.14f * pulse)
+                        : new Color(0.98f, 0.52f, 0.12f, 0.40f + 0.18f * pulse);
+                    var chaseGlow = friendly
+                        ? new Color(0.56f, 1.00f, 0.36f, 0.78f + 0.20f * pulse)
+                        : new Color(1.00f, 0.88f, 0.20f, 0.88f + 0.12f * pulse);
+                    float chaseRingR = Mathf.Max(92f, ItemCatalog.HitogamiRatLatchRange + 10f);
+                    PushAoeZoneDecal(groundBase, chaseRingR, chaseBase, chaseGlow, yawDeg: chasePhase * 18f, dashed: false);
+                    PushAoeFillPulseDecal(groundBase, chaseRingR, 0.35f + 0.55f * (1f - p), chaseGlow * new Color(1f, 1f, 1f, 0.42f));
+
+                    SyncLoopEffect(ref e.HitogamiInfestFx, true, ItemVisual.HitogamiRatPoisonMdx,
+                        unit.Id, groundBase + Vector3.up * 0.28f, Quaternion.identity, destroyOnEnd: true,
+                        onSpawn: fx =>
+                        {
+                            fx.SetUniformScale(0.72f);
+                            if (fx.Mdx != null) fx.Mdx.Tint = new System.Numerics.Vector4(0.55f, 1.55f, 0.32f, 0.92f);
+                        });
+                    if (e.HitogamiInfestFx != null)
+                        e.HitogamiInfestFx.SetUniformScale(0.72f);
                     break;
                 }
                 case HitogamiRatStage.Leaping:

@@ -176,10 +176,12 @@ namespace Fbt.Core
             EffectivePrimaryAgiMult(caster)
             * (BillyTalents.HasFirstPerson(caster) ? BillyTalents.FirstPersonQDamageMult
                 : IsQuickdrawStance(caster) ? BillyTalents.QuickdrawStanceQDamageMult
+                : BillyTalents.HasQuickdraw(caster) ? BillyTalents.QuickdrawQDamageMult
                 : 1f);
 
         public float EffectiveRicochetAgiMult(Unit caster) =>
-            RicochetAgiMult + (BillyTalents.HasHollowPoint(caster) ? BillyTalents.HollowPointQRicochetAgiBonus : 0f);
+            (RicochetAgiMult + (BillyTalents.HasHollowPoint(caster) ? BillyTalents.HollowPointQRicochetAgiBonus : 0f))
+            * (BillyTalents.HasQuickdraw(caster) ? BillyTalents.QuickdrawQDamageMult : 1f);
 
         public bool ComputeVectorRoute(Simulation sim, Unit caster, Vector2 aimPoint, float? bounceAngle,
             out Vector2 firstHit, out Vector2 hitNormal, out Vector2 secondEnd)
@@ -381,13 +383,19 @@ namespace Fbt.Core
 
         float ResolveProjectileAgiMult(Unit attacker, Unit source, Projectile projectile)
         {
+            bool hasQuickdraw = BillyTalents.HasQuickdraw(attacker) || (attacker != source && BillyTalents.HasQuickdraw(source));
             bool isRicochet = projectile.Variant == VariantRicochet || projectile.Variant == VariantRicochetD;
-            if (isRicochet) return EffectiveRicochetAgiMult(attacker);
+            if (isRicochet)
+            {
+                float ricBase = RicochetAgiMult + (BillyTalents.HasHollowPoint(attacker) ? BillyTalents.HollowPointQRicochetAgiBonus : 0f);
+                return hasQuickdraw ? ricBase * BillyTalents.QuickdrawQDamageMult : ricBase;
+            }
             bool isStance = projectile.Variant == VariantStance;
             float baseMult = EffectivePrimaryAgiMult(attacker);
             if (isStance) return baseMult * BillyTalents.QuickdrawStanceQDamageMult;
             if (BillyTalents.HasFirstPerson(attacker) || (attacker != source && BillyTalents.HasFirstPerson(source)))
                 return baseMult * BillyTalents.FirstPersonQDamageMult;
+            if (hasQuickdraw) return baseMult * BillyTalents.QuickdrawQDamageMult;
             return baseMult;
         }
 

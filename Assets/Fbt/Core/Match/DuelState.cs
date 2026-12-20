@@ -64,7 +64,7 @@ namespace Fbt.Core
         public const int TagInCost = 7500;
         public const float TagInDuration = 3f;
         public const float TagInTeamCooldown = 15f;
-        public const int SquashRainCost = 15000;
+        public const int SquashRainCost = 8500;
         public const float SquashRainDuration = 15f;
         public const float SquashRainSpawnInterval = 0.36f;
         public const float SquashRainFallDuration = 0.68f;
@@ -76,7 +76,7 @@ namespace Fbt.Core
         public const int TomatoCost = 500;
         public const byte TomatoCharges = 10;
         public const float TomatoCooldown = 0.25f;
-        public const int BigBobCost = 10000;
+        public const int BigBobCost = 12500;
         public const float BigBobSpawnForwardOffset = 220f;
         public const float BigBobSpawnSideOffset = 140f;
         public const float BigBobVisualScale = 1.85f;

@@ -211,11 +211,17 @@ namespace Fbt.View
             ricardoFamilyGuardFx.Clear();
         }
 
+        static EyeLaserAnchor MakeRicardoEyeAnchor(RicardoLoadoutView rv) =>
+            EyeLaserAnchor.FromHeadLocal(
+                rv.HeadBone,
+                headFwdLocal: Vector3.up,
+                headUpLocal: Vector3.back,
+                localEyeL: new Vector3(-0.036f, 0.132f, -0.062f),
+                localEyeR: new Vector3(0.036f, 0.132f, -0.062f));
+
         void UpdateRicardoEyeLasers(Entry e, int entryIndex, Unit unit, RicardoLoadoutView rv)
         {
-            var rd = RicardoD.Of(unit);
-            bool fullStacks = unit != null && unit.IsAlive && rd != null && rd.IsFullStacks;
-            if (!fullStacks && (rv.EyeLasers == null || !rv.EyeLasers.IsActive)) return;
+            if (rv.EyeLasers == null || !rv.EyeLasers.IsActive) return;
 
             bool aliveVisible = unit != null && unit.IsAlive && !e.HiddenByFog && !e.HiddenInSky && !e.MeshHidden
                 && e.Transform != null && e.Transform.gameObject.activeSelf;
@@ -223,14 +229,8 @@ namespace Fbt.View
 
             var cam = Camera.main;
             Quaternion camRot = cam != null ? cam.transform.rotation : Quaternion.identity;
-            var eyeAnchor = EyeLaserAnchor.FromHeadLocal(
-                rv.HeadBone,
-                headFwdLocal: Vector3.up,
-                headUpLocal: Vector3.back,
-                localEyeL: new Vector3(-0.036f, 0.132f, -0.062f),
-                localEyeR: new Vector3(0.036f, 0.132f, -0.062f));
-            SyncHeroEyeLasers(ref rv.EyeLasers, EyeLaserStyle.Purple, e, entryIndex, unit,
-                fullStacks, aliveVisible, in eyeAnchor, cam, camRot);
+            var eyeAnchor = MakeRicardoEyeAnchor(rv);
+            StepHeroEyeLasers(rv.EyeLasers, e, entryIndex, unit, aliveVisible, in eyeAnchor, cam, camRot);
         }
 
         void PlayRicardoClip(Entry e, Unit unit, string clip, float rate, float holdSeconds,

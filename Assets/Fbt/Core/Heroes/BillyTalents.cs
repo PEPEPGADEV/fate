@@ -36,7 +36,7 @@ namespace Fbt.Core
         // Red talents (12..13, mutually exclusive)
         /// <summary>Red 1 — Gunfighter's Eyes («Глазами стрелка»): permanent first-person mode (no Noir filter), FPS controls, fast non-ricochet no-LVL LMB Q, free D-empowered RMB W, 2 s Reload (10 s Stash ICD), directional Shift-dash, D permanently armed.</summary>
         public const int FirstPerson = 12;
-        /// <summary>Red 2 — Quickdraw («Быстрая рука»): removes Q and W cast points (W primary bullet +75% faster, W damage -20%, W+D stun 0.2 s/pellet), lets E target an enemy within 750 u to backdash into a 6-shot / 4 s rapid-Q stance (0 s CD, straight non-ricochet, 70% Q damage, no D bullet spend, exit on movement), and makes R ignore regular stuns.</summary>
+        /// <summary>Red 2 — Quickdraw («Быстрая рука»): removes Q and W cast points (Q damage -15%, W primary bullet +35% faster, W damage -30%, W+D stun 0.15 s/pellet), lets E target an enemy within 650 u to backdash into a 6-shot / 3.2 s rapid-Q stance (0.22 s CD, straight non-ricochet, 50% Q damage, no D bullet spend, exit on movement), and makes R ignore regular stuns.</summary>
         public const int Quickdraw = 13;
 
         // White 1..8 tuning
@@ -118,15 +118,16 @@ namespace Fbt.Core
 
         // Red 2 tuning — Quickdraw («Быстрая рука»)
         public const float QuickdrawQCastTime = 0f;
+        public const float QuickdrawQDamageMult = 0.85f;
         public const float QuickdrawWCastTime = 0f;
-        public const float QuickdrawWSpeedMult = 1.75f;
-        public const float QuickdrawWDamageMult = 0.80f;
-        public const float QuickdrawWDStunPerPellet = 0.20f;
-        public const float QuickdrawETargetRange = 750f;
+        public const float QuickdrawWSpeedMult = 1.35f;
+        public const float QuickdrawWDamageMult = 0.70f;
+        public const float QuickdrawWDStunPerPellet = 0.15f;
+        public const float QuickdrawETargetRange = 650f;
         public const int QuickdrawStanceMaxShots = 6;
-        public const float QuickdrawStanceMaxDuration = 4.0f;
-        public const float QuickdrawStanceQCooldown = 0f;
-        public const float QuickdrawStanceQDamageMult = 0.70f;
+        public const float QuickdrawStanceMaxDuration = 3.2f;
+        public const float QuickdrawStanceQCooldown = 0.22f;
+        public const float QuickdrawStanceQDamageMult = 0.50f;
 
         public static bool Has(Unit unit, int index) =>
             unit != null && unit.Loadout == Loadouts.Billy && unit.HasTalent(index);

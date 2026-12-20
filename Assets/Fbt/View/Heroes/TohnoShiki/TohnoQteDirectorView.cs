@@ -5,11 +5,33 @@ using UnityEngine;
 namespace Fbt.View
 {
     /// <summary>
+    /// Live camera + compositional Blood Moon + 3D prompt anchor bundle produced per frame by a QTE choreography.
+    /// </summary>
+    internal struct TohnoQteFrameCamera
+    {
+        public Vector3 Position;
+        public Vector3 LookTarget;
+        public float Fov;
+        public float RollDeg;
+        public float SmoothRate;
+        public bool SnapImmediate;
+        public float MoonYawDeg;
+        public float MoonPitchDeg;
+        public float MoonScale;
+        public float MoonDim;
+        public bool HasPromptWorld;
+        public Vector3 PromptWorldPos;
+        /// <summary>Optional unified choreography time scale (&gt;= 0) for QTE VFX synced to actor sampling.</summary>
+        public float VfxTimeScale;
+    }
+
+    /// <summary>
     /// Interactive anime cinematic director for Tohno Shiki's isolated Mindscape evolution QTE trials
     /// (local owning player only). Owns <see cref="TohnoQteArenaView"/>, actor rigs (<see cref="TohnoQteActor"/>),
-    /// 2D non-spatial BGM/SFX, tracked WC3 MDX VFX, screen flashes, and camera routing across all three routes:
+    /// 2D non-spatial BGM/SFX + dedicated interruptible voice channel, bullet-time-synced WC3 MDX VFX,
+    /// live 3D-projected timing-ring anchors, and camera routing across all three routes:
     /// <list type="bullet">
-    /// <item><see cref="TohnoQteOpponent.EnemyNanaya"/> (<c>qiye1.fbx</c>): delegated to <see cref="TohnoQteNanayaChoreography"/> (7-beat + Clash "Battle of Two Selves").</item>
+    /// <item><see cref="TohnoQteOpponent.EnemyNanaya"/> (<c>qiye1.fbx</c>): delegated to <see cref="TohnoQteNanayaChoreography"/> (5-act + Clash "Battle of Two Selves").</item>
     /// <item><see cref="TohnoQteOpponent.EnemyTohno"/> (<c>toono_shiki2.fbx</c>): True Tohno mirror duel.</item>
     /// <item><see cref="TohnoQteOpponent.EnemyBoth"/> (<c>qiye1.fbx</c> + <c>toono_shiki2.fbx</c>): Satsujinki 2v1 crucible.</item>
     /// </list>
@@ -17,7 +39,6 @@ namespace Fbt.View
     internal sealed class TohnoQteDirectorView
     {
         // Shared interim MDX & audio paths for EnemyTohno / EnemyBoth + Clash taps
-        const string MdxNanayaAura = "war3mapimported/wos_1baise_4p1.mdx";
         const string MdxAirRing = "war3mapimported/white-qiquan.mdx";
         const string MdxSonicCone = "war3mapimported/chongfeng2.mdx";
         const string MdxSlashBlue = "war3mapimported/e_basicstrike_blue.mdx";
@@ -44,7 +65,6 @@ namespace Fbt.View
         const string SfxFlash = "TohnoShiki/YY-EXG";
         const string SfxDeathLine = "TohnoShiki/YY-GQG";
         const string SfxFinishBurst = "TohnoShiki/YY-F3";
-        const string SfxFinishFlash = "TohnoShiki/YY-F4";
         const string SfxNanayaCut = "TohnoShiki/QY-F";
         const string SfxHeavyGraze = "TohnoShiki/ZQ";
 
@@ -53,22 +73,33 @@ namespace Fbt.View
             SfxClaHit, SfxClaHit2, SfxClaHit18, SfxClaHit21, SfxClaHit22, SfxClaHit23,
         };
 
-        static readonly Color TohnoGlowCol = new Color(0.24f, 0.84f, 1.00f, 1f);
-        static readonly Color NanayaAuraTint = new Color(0.84f, 0.24f, 1.00f, 0.82f);
+        static readonly Color TohnoGlowCol = new Color(0.24f, 0.88f, 1.00f, 1f);
         static readonly Color DualAccent = new Color(1.00f, 0.16f, 0.26f, 1f);
         static readonly Color NanayaAccent = new Color(0.78f, 0.24f, 1.00f, 1f);
         static readonly Color TrueTohnoAccent = new Color(0.24f, 0.90f, 1.00f, 1f);
         static readonly Color TohnoGhostTint = new Color(0.82f, 0.94f, 1.00f, 1f);
         static readonly Color TohnoGhostGlow = new Color(0.18f, 0.56f, 0.92f, 1f);
 
-        internal const float BulletTimeAnimRate = 0.18f;
+        struct QteFxEntry
+        {
+            public VfxPlayer.Effect Effect;
+            public Transform Attachment;
+            public Vector3 LocalOffset;
+            public Quaternion RotOffset;
+            public bool FollowRotation;
+            public float Remaining;
+        }
+
+        internal const float BulletTimeAnimRate = 0.34f;
         internal const float FarClipMindscape = 180f;
-        internal const float ClashHalfSeparation = 1.18f;
+        // Verified tight blade-lock distance: Tohno attack_alternate@0.36 (+8 deg lean) crosses blades cleanly with Nanaya spell_slam_three@0.34 without shoulder overlap!
+        internal const float ClashHalfSeparation = 0.78f;
 
         readonly TohnoQteArenaView arena = new TohnoQteArenaView();
         readonly TohnoQteNanayaChoreography nanayaChoreo = new TohnoQteNanayaChoreography();
-        readonly List<VfxPlayer.Effect> activeFx = new List<VfxPlayer.Effect>(24);
-        static readonly Dictionary<string, AudioClip> AudioCache = new Dictionary<string, AudioClip>(24);
+        readonly TohnoQteTohnoChoreography tohnoChoreo = new TohnoQteTohnoChoreography();
+        readonly List<QteFxEntry> activeFx = new List<QteFxEntry>(32);
+        static readonly Dictionary<string, AudioClip> AudioCache = new Dictionary<string, AudioClip>(36);
 
         TohnoQteActor tohnoActor;
         TohnoQteActor enemyActor;
@@ -76,27 +107,35 @@ namespace Fbt.View
         TohnoQteActor decoyActor;
         TohnoQteOpponent spawnedOpponent;
 
-        VfxPlayer.Effect enemyAuraFx;
         GameObject sfxHost;
         AudioSource sfxSource;
+        AudioSource voiceSource;
 
         bool active;
         bool isPaused;
         bool comboMusicStarted;
         bool ownsScreenFlash;
         bool glassesOffActive;
+        bool allowMorphGlassesProp;
         TohnoQtePhase lastPhase;
         int lastJudgeSeq;
         int lastClashTapSeq;
         int clashSfxCursor;
         float hitStopRemaining;
         float bulletTimeBlend;
+        float impactZoomFov;
+        float impactZoomRemaining;
+        float impactZoomDuration;
         float smoothedClashMeter = 0.42f;
         float clashPushKick;
         float clashSparkTimer;
         bool lastBeatWasHit;
-        bool interimOutroFlashDone;
         UnitViews.Entry lastEntry;
+        bool hasLiveCam;
+        Vector3 liveCamPos;
+        Vector3 liveCamLook;
+        float liveCamFov = 44f;
+        float liveCamRoll;
 
         public bool IsActive => active;
         public bool IsMusicActive => active && comboMusicStarted;
@@ -108,6 +147,7 @@ namespace Fbt.View
         internal TohnoQteActor DecoyActor => decoyActor;
         internal bool IsPaused => isPaused;
         internal bool GlassesOffActive { get => glassesOffActive; set => glassesOffActive = value; }
+        internal bool AllowMorphGlassesProp { get => allowMorphGlassesProp; set => allowMorphGlassesProp = value; }
         internal float HitStopRemaining { get => hitStopRemaining; set => hitStopRemaining = value; }
         internal float BulletTimeBlend => bulletTimeBlend;
         internal float SmoothedClashMeter => smoothedClashMeter;
@@ -121,10 +161,16 @@ namespace Fbt.View
             enemyActor?.SetPaused(paused);
             secondaryEnemyActor?.SetPaused(paused);
             decoyActor?.SetPaused(paused);
+            tohnoChoreo.OnPauseChanged(paused);
             if (sfxSource != null)
             {
                 if (paused) sfxSource.Pause();
                 else sfxSource.UnPause();
+            }
+            if (voiceSource != null)
+            {
+                if (paused) voiceSource.Pause();
+                else voiceSource.UnPause();
             }
             if (comboMusicStarted && lastEntry?.ComboMusic != null)
             {
@@ -165,9 +211,9 @@ namespace Fbt.View
         public void OnLateUpdate()
         {
             if (!active) return;
-            tohnoActor?.ApplyHeadGear(glassesOffActive);
+            tohnoActor?.ApplyHeadGear(glassesOffActive, allowMorphGlassesProp);
             if (enemyActor != null && enemyActor.RigKind == TohnoQteRigKind.Tohno)
-                enemyActor.ApplyHeadGear(glassesOffActive);
+                enemyActor.ApplyHeadGear(glassesOffActive, allowMorphGlassesProp);
             if (secondaryEnemyActor != null && secondaryEnemyActor.RigKind == TohnoQteRigKind.Tohno)
                 secondaryEnemyActor.ApplyHeadGear(glassesOffActive);
         }
@@ -175,27 +221,27 @@ namespace Fbt.View
         public void Reset(bool destroyImmediate)
         {
             nanayaChoreo.Reset(destroyImmediate);
+            tohnoChoreo.Reset(destroyImmediate);
+            QteTrialOverlay.ClearLivePromptAnchor();
 
             if (comboMusicStarted && lastEntry?.ComboMusic != null)
                 lastEntry.ComboMusic.Stop();
             comboMusicStarted = false;
 
-            if (sfxSource != null)
-                sfxSource.Stop();
+            if (sfxSource != null) sfxSource.Stop();
+            if (voiceSource != null) voiceSource.Stop();
             if (destroyImmediate && sfxHost != null)
             {
                 DestroyObj(sfxHost, true);
                 sfxHost = null;
                 sfxSource = null;
+                voiceSource = null;
             }
 
             if (ownsScreenFlash)
             {
                 ownsScreenFlash = false;
-                bool normalOutroExit = !destroyImmediate
-                    && (lastPhase == TohnoQtePhase.OutroWin || lastPhase == TohnoQtePhase.OutroFail);
-                if (!normalOutroExit)
-                    GameHud.ClearScreenFlash();
+                GameHud.ClearScreenFlash();
             }
 
             StopAllEffects(destroyImmediate);
@@ -211,18 +257,24 @@ namespace Fbt.View
 
             active = false;
             glassesOffActive = false;
+            allowMorphGlassesProp = false;
             lastPhase = TohnoQtePhase.None;
             lastJudgeSeq = 0;
             lastClashTapSeq = 0;
             clashSfxCursor = 0;
             hitStopRemaining = 0f;
             bulletTimeBlend = 0f;
+            impactZoomFov = 0f;
+            impactZoomRemaining = 0f;
+            impactZoomDuration = 0.20f;
             smoothedClashMeter = 0.42f;
             clashPushKick = 0f;
             clashSparkTimer = 0f;
             lastBeatWasHit = false;
-            interimOutroFlashDone = false;
             lastEntry = null;
+            hasLiveCam = false;
+            liveCamFov = 44f;
+            liveCamRoll = 0f;
         }
 
         public bool Step(
@@ -253,19 +305,21 @@ namespace Fbt.View
             EnsureActorsAndAudio(owner, trial.Opponent);
 
             bool isNanayaRoute = trial.Opponent == TohnoQteOpponent.EnemyNanaya;
+            bool isTohnoRoute = trial.Opponent == TohnoQteOpponent.EnemyTohno;
             bool isDualRoute = trial.Opponent == TohnoQteOpponent.EnemyBoth;
             float rawDt = (isPaused || VfxPlayer.Paused) ? 0f : Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.08f);
             Color branchAccent = ResolveBranchAccent(trial.TargetEvolution);
 
             SyncBgm(e);
-            PruneDeadEffects();
 
             float btTarget = trial.IsBulletTimeActive ? 1f : 0f;
-            float btSpeed = btTarget > bulletTimeBlend ? 11f : 16f;
+            float btSpeed = btTarget > bulletTimeBlend ? 14f : 20f;
             bulletTimeBlend = rawDt > 0f ? Mathf.MoveTowards(bulletTimeBlend, btTarget, rawDt * btSpeed) : btTarget;
 
             if (hitStopRemaining > 0f && rawDt > 0f)
                 hitStopRemaining = Mathf.Max(0f, hitStopRemaining - rawDt);
+            if (impactZoomRemaining > 0f && rawDt > 0f)
+                impactZoomRemaining = Mathf.Max(0f, impactZoomRemaining - rawDt);
 
             bool inHitStop = hitStopRemaining > 0f;
             float actorRateMult = inHitStop ? 0.02f : Mathf.Lerp(1.0f, BulletTimeAnimRate, bulletTimeBlend);
@@ -276,10 +330,12 @@ namespace Fbt.View
             {
                 lastPhase = phase;
                 lastBeatWasHit = false;
-                interimOutroFlashDone = false;
-                clashSparkTimer = 0.20f;
+                allowMorphGlassesProp = false;
+                clashSparkTimer = 0.16f;
                 if (isNanayaRoute)
                     nanayaChoreo.OnEnterPhase(this, owner, entryIndex, unit, phase, branchAccent);
+                else if (isTohnoRoute)
+                    tohnoChoreo.OnEnterPhase(this, owner, entryIndex, unit, phase, branchAccent);
                 else
                     OnEnterInterimPhase(owner, unit, trial.Opponent, phase, branchAccent);
 
@@ -302,6 +358,8 @@ namespace Fbt.View
                     bool isPerfect = trial.LastJudge == QteJudge.Perfect;
                     if (isNanayaRoute)
                         nanayaChoreo.OnTimingBeatResolved(this, owner, entryIndex, unit, phase, lastBeatWasHit, isPerfect, branchAccent);
+                    else if (isTohnoRoute)
+                        tohnoChoreo.OnTimingBeatResolved(this, owner, entryIndex, unit, phase, lastBeatWasHit, isPerfect, branchAccent);
                     else
                         OnInterimBeatResolved(owner, entryIndex, unit, phase, lastBeatWasHit, isPerfect, branchAccent);
                 }
@@ -315,47 +373,115 @@ namespace Fbt.View
 
             if (rawDt > 0f)
             {
-                smoothedClashMeter = Mathf.Lerp(smoothedClashMeter, trial.ClashMeter, 1f - Mathf.Exp(-14f * rawDt));
-                clashPushKick = Mathf.MoveTowards(clashPushKick, 0f, rawDt * 1.45f);
+                smoothedClashMeter = Mathf.Lerp(smoothedClashMeter, trial.ClashMeter, 1f - Mathf.Exp(-15f * rawDt));
+                clashPushKick = Mathf.MoveTowards(clashPushKick, 0f, rawDt * 1.60f);
+                if (!inHitStop)
+                {
+                    tohnoActor?.StepPoseBlend(rawDt);
+                    enemyActor?.StepPoseBlend(rawDt);
+                    secondaryEnemyActor?.StepPoseBlend(rawDt);
+                    decoyActor?.StepPoseBlend(rawDt);
+                    if (isTohnoRoute)
+                        tohnoChoreo.StepExtraPoseBlends(rawDt);
+                }
             }
 
+            TohnoQteFrameCamera frameCam;
             if (isNanayaRoute)
-                nanayaChoreo.Step(this, owner, entryIndex, unit, trial, rawDt, actorRateMult, inHitStop, phaseChanged, branchAccent);
+                frameCam = nanayaChoreo.Step(this, owner, entryIndex, unit, trial, rawDt, actorRateMult, inHitStop, phaseChanged, branchAccent);
+            else if (isTohnoRoute)
+                frameCam = tohnoChoreo.Step(this, owner, entryIndex, unit, trial, rawDt, actorRateMult, inHitStop, phaseChanged, branchAccent);
             else
-                StepInterimChoreography(owner, unit, trial, rawDt, actorRateMult, inHitStop, phaseChanged, branchAccent);
+                frameCam = StepInterimChoreography(owner, unit, trial, rawDt, actorRateMult, inHitStop, phaseChanged, branchAccent);
 
-            tohnoActor?.ApplyHeadGear(glassesOffActive);
+            // Re-read inHitStop AFTER choreo.Step (impact frame can trigger HitStop inside Step!)
+            bool postStepHitStop = hitStopRemaining > 0f;
+            float vfxScale = postStepHitStop
+                ? 0.02f
+                : (frameCam.VfxTimeScale > 0.001f ? frameCam.VfxTimeScale : Mathf.Lerp(1.0f, BulletTimeAnimRate, bulletTimeBlend));
+            StepActiveFx(rawDt, vfxScale);
+            if (isNanayaRoute)
+                nanayaChoreo.SyncExtraVfxClocks(vfxScale);
+            else if (isTohnoRoute)
+                tohnoChoreo.SyncExtraVfxClocks(vfxScale);
+
+            // Apply visceral inward crash-zoom FOV impulse on Hit/Finisher (replaces flat reverse zoom-out)
+            float zoomT = impactZoomDuration > 1e-4f ? Mathf.Clamp01(impactZoomRemaining / impactZoomDuration) : 0f;
+            float activeZoomOffset = impactZoomFov * (zoomT * zoomT);
+            float effectiveFov = Mathf.Clamp(frameCam.Fov + activeZoomOffset, 24f, 65f);
+
+            // Queue camera + mirror FollowCamera's exact exponential smoothing so Moon, lights, embers,
+            // and 3D-projected QTE prompt rings stay 100% locked to the live gliding camera in Play Mode!
+            float smoothRate = frameCam.SnapImmediate ? 0f : frameCam.SmoothRate;
+            QueueCamera(owner, frameCam.Position, frameCam.LookTarget, effectiveFov, frameCam.RollDeg,
+                smoothRate, frameCam.SnapImmediate);
+
+            if (!hasLiveCam || justEntered || frameCam.SnapImmediate || smoothRate <= 0.01f || rawDt <= 0f)
+            {
+                liveCamPos = frameCam.Position;
+                liveCamLook = frameCam.LookTarget;
+                liveCamFov = effectiveFov;
+                liveCamRoll = frameCam.RollDeg;
+                hasLiveCam = true;
+            }
+            else
+            {
+                float posAlpha = 1f - Mathf.Exp(-Mathf.Max(1f, smoothRate) * rawDt);
+                float fovAlpha = 1f - Mathf.Exp(-Mathf.Max(26f, smoothRate * 2.5f) * rawDt);
+                liveCamPos = Vector3.Lerp(liveCamPos, frameCam.Position, posAlpha);
+                liveCamLook = Vector3.Lerp(liveCamLook, frameCam.LookTarget, posAlpha);
+                liveCamRoll = Mathf.LerpAngle(liveCamRoll, frameCam.RollDeg, posAlpha);
+                liveCamFov = Mathf.Lerp(liveCamFov, effectiveFov, fovAlpha);
+            }
+
+            if (frameCam.HasPromptWorld && TohnoQteTrial.IsTimingBeat(phase) && !trial.PromptResolved)
+            {
+                var projCam = frameCam;
+                projCam.Position = liveCamPos;
+                projCam.LookTarget = liveCamLook;
+                projCam.Fov = liveCamFov;
+                projCam.RollDeg = liveCamRoll;
+                if (TryProjectToOverlay(projCam, frameCam.PromptWorldPos, out float ax, out float ay))
+                    QteTrialOverlay.SetLivePromptAnchor(ax, ay);
+                else
+                    QteTrialOverlay.ClearLivePromptAnchor();
+            }
+            else
+            {
+                QteTrialOverlay.ClearLivePromptAnchor();
+            }
+
+            tohnoActor?.ApplyHeadGear(glassesOffActive, allowMorphGlassesProp);
             if (enemyActor != null && enemyActor.RigKind == TohnoQteRigKind.Tohno)
-                enemyActor.ApplyHeadGear(glassesOffActive);
+                enemyActor.ApplyHeadGear(glassesOffActive, allowMorphGlassesProp);
             if (secondaryEnemyActor != null && secondaryEnemyActor.RigKind == TohnoQteRigKind.Tohno)
                 secondaryEnemyActor.ApplyHeadGear(glassesOffActive);
 
             // Sync grounded mirror reflection pools & contact shadows directly under duelists
             float tAlpha = tohnoActor != null && tohnoActor.Root != null && tohnoActor.Root.activeSelf ? tohnoActor.AppliedAlpha : 0f;
             float eAlpha = enemyActor != null && enemyActor.Root != null && enemyActor.Root.activeSelf ? enemyActor.AppliedAlpha : 0f;
-            Color enemyPoolCol = isDualRoute ? DualAccent : (isNanayaRoute ? NanayaAccent : TrueTohnoAccent);
+            Color playerPoolCol = isTohnoRoute ? NanayaAccent : TohnoGlowCol;
+            Color enemyPoolCol = isTohnoRoute ? TrueTohnoAccent : (isDualRoute ? DualAccent : NanayaAccent);
             arena.SetFighterAnchors(
-                tohnoActor != null ? tohnoActor.LocalPos : new Vector3(0f, 0f, -2.4f),
+                tohnoActor != null ? tohnoActor.LocalPos : new Vector3(0f, 0f, -2.0f),
                 tAlpha,
-                enemyActor != null ? enemyActor.LocalPos : new Vector3(0f, 0f, 3.0f),
+                enemyActor != null ? enemyActor.LocalPos : new Vector3(0f, 0f, 2.4f),
                 eAlpha,
-                TohnoGlowCol,
+                playerPoolCol,
                 enemyPoolCol);
 
-            // Subtle violet Nanaya predator aura on Nanaya opponent
-            bool showEnemyAura = enemyActor != null && enemyActor.RigKind == TohnoQteRigKind.Nanaya
-                && enemyActor.Root != null && enemyActor.Root.activeSelf
-                && enemyActor.AppliedAlpha > 0.25f && phase != TohnoQtePhase.OutroWin;
-            Vector3 auraPos = enemyActor != null ? enemyActor.WorldPos + Vector3.up * 0.08f : TohnoQteArenaView.StageOrigin;
-            Quaternion auraRot = enemyActor?.Root != null ? enemyActor.Root.transform.rotation : Quaternion.identity;
-            UnitViews.SyncLoopEffect(ref enemyAuraFx, showEnemyAura, MdxNanayaAura, unit.Id, auraPos, auraRot,
-                destroyOnEnd: true, onSpawn: fx =>
-                {
-                    fx.SetUniformScale(0.78f);
-                    fx.SetTint(NanayaAuraTint);
-                });
-
-            arena.Step(rawDt, trial, branchAccent, Camera.main);
+            // Drive Mindscape arena from exact live smoothed camera pose + compositional Blood Moon cues
+            arena.Step(
+                rawDt,
+                trial,
+                branchAccent,
+                liveCamPos,
+                liveCamLook,
+                liveCamRoll,
+                frameCam.MoonYawDeg,
+                frameCam.MoonPitchDeg > 0.1f ? frameCam.MoonPitchDeg : 8.5f,
+                frameCam.MoonScale > 0.1f ? frameCam.MoonScale : 1.0f,
+                frameCam.MoonDim >= 0f ? frameCam.MoonDim : 1.0f);
             return true;
         }
 
@@ -378,9 +504,9 @@ namespace Fbt.View
                     tohnoActor?.SetClip("stand_alternate", 1.0f, 0f, WrapMode.Loop, fade: 0f, forceRestart: true, sealsRemoved: false);
                     enemyActor?.SetClip("stand", 1.0f, 0f, WrapMode.Loop, fade: 0f, forceRestart: true, sealsRemoved: false);
                     secondaryEnemyActor?.SetClip("stand_alternate", 1.0f, 0f, WrapMode.Loop, fade: 0f, forceRestart: true, sealsRemoved: false);
-                    SpawnFx(owner, unit, MdxBlackBlink, 0.65f, new Vector3(0f, 0.12f, 3.2f), faceTohno, 1.55f);
+                    SpawnFx(owner, unit, MdxBlackBlink, 0.65f, new Vector3(0f, 0.12f, 2.8f), faceTohno, 1.55f);
                     PlaySfx2D(SfxFlash, 0.85f);
-                    arena.TriggerImpactRipple(new Vector3(0f, 0f, 3.2f), branchAccent, 1.15f);
+                    arena.TriggerImpactRipple(new Vector3(0f, 0f, 2.8f), branchAccent, 1.15f);
                     break;
 
                 case TohnoQtePhase.Beat1:
@@ -388,17 +514,19 @@ namespace Fbt.View
                 case TohnoQtePhase.Beat3:
                 case TohnoQtePhase.Beat4:
                     glassesOffActive = phase >= TohnoQtePhase.Beat4;
-                    tohnoActor?.SetClip(phase == TohnoQtePhase.Beat4 ? "morph" : "spell_ready_alternate", 1.5f, 0.04f, WrapMode.ClampForever, fade: 0f, forceRestart: true, sealsRemoved: glassesOffActive);
-                    enemyActor?.SetClip(phase == TohnoQtePhase.Beat2 ? "spell_channel_one" : "attack", 1.35f, 0.04f, WrapMode.ClampForever, fade: 0f, forceRestart: true, sealsRemoved: glassesOffActive);
-                    secondaryEnemyActor?.SetClip("attack_1", 1.30f, 0.04f, WrapMode.ClampForever, fade: 0f, forceRestart: true, sealsRemoved: glassesOffActive);
-                    SpawnFx(owner, unit, MdxSonicCone, 0.55f, new Vector3(0f, 0.75f, 3.5f), faceTohno, 1.35f, branchAccent);
+                    tohnoActor?.SetClip(phase == TohnoQtePhase.Beat4 ? "morph" : "attack_alternate", 1.2f, 0.14f, WrapMode.ClampForever, fade: 0.06f, forceRestart: false, sealsRemoved: glassesOffActive);
+                    bool enemyAirLoop = phase == TohnoQtePhase.Beat2 && enemyActor != null && enemyActor.RigKind == TohnoQteRigKind.Nanaya;
+                    enemyActor?.SetClip(phase == TohnoQtePhase.Beat2 ? "spell_channel_one" : "attack", 1.35f, 0.04f,
+                        enemyAirLoop ? WrapMode.Loop : WrapMode.ClampForever, fade: 0.05f, forceRestart: false, sealsRemoved: glassesOffActive);
+                    secondaryEnemyActor?.SetClip("attack_1", 1.30f, 0.04f, WrapMode.ClampForever, fade: 0.05f, forceRestart: false, sealsRemoved: glassesOffActive);
+                    SpawnFx(owner, unit, MdxSonicCone, 0.55f, new Vector3(0f, 0.75f, 3.0f), faceTohno, 1.35f, branchAccent);
                     PlaySfx2D(SfxDash, 0.90f);
                     break;
 
                 case TohnoQtePhase.Clash:
                     glassesOffActive = true;
-                    SpawnFx(owner, unit, MdxHitSpark, 0.50f, new Vector3(0f, 1.15f, 0f), faceMoon, 2.0f);
-                    SpawnFx(owner, unit, MdxStarFlash, 0.48f, new Vector3(0f, 1.15f, 0f), faceMoon, 1.65f, branchAccent);
+                    SpawnFx(owner, unit, MdxHitSpark, 0.50f, new Vector3(0f, 1.18f, 0f), faceMoon, 2.0f);
+                    SpawnFx(owner, unit, MdxStarFlash, 0.48f, new Vector3(0f, 1.18f, 0f), faceMoon, 1.65f, branchAccent);
                     PlaySfx2D(SfxClaHit, 1.00f);
                     arena.TriggerImpactRipple(Vector3.zero, branchAccent, 1.50f);
                     FollowCamera.Shake(2.60f, 0.18f);
@@ -414,9 +542,9 @@ namespace Fbt.View
                     SpawnFx(owner, unit, MdxDimensionSlash, 0.80f, new Vector3(0f, 1.05f, 0.65f), faceMoon, 2.15f, branchAccent);
                     SpawnFx(owner, unit, MdxKuriyama, 1.10f, new Vector3(0f, 0.90f, 0.65f), faceMoon, 1.45f, branchAccent);
                     arena.TriggerImpactRipple(new Vector3(0f, 0f, 0.65f), branchAccent, 2.0f);
-                    PlaySfx2D(SfxFinishBurst, 1.00f);
+                    PlaySfx2D(SfxFinishBurst, 0.95f);
                     PlaySfx2D(SfxDeathLine, 0.95f);
-                    TriggerFlash(new Color(1.00f, 0.96f, 0.98f, 0.82f), new Color(branchAccent.r, branchAccent.g, branchAccent.b, 0f), 0.34f);
+                    TriggerFlash(new Color(1.00f, 0.96f, 0.98f, 0.72f), new Color(branchAccent.r, branchAccent.g, branchAccent.b, 0f), 0.30f);
                     FollowCamera.Shake(3.50f, 0.25f);
                     break;
 
@@ -431,7 +559,7 @@ namespace Fbt.View
                     arena.TriggerImpactRipple(new Vector3(0f, 0f, -0.75f), DualAccent, 1.80f);
                     PlaySfx2D(SfxNanayaCut, 1.00f);
                     PlaySfx2D(SfxHeavyGraze, 0.95f);
-                    TriggerFlash(new Color(0.96f, 0.05f, 0.14f, 0.68f), new Color(0.14f, 0f, 0.02f, 0f), 0.32f);
+                    TriggerFlash(new Color(0.96f, 0.05f, 0.14f, 0.62f), new Color(0.14f, 0f, 0.02f, 0f), 0.28f);
                     FollowCamera.Shake(3.20f, 0.24f);
                     break;
             }
@@ -444,7 +572,7 @@ namespace Fbt.View
             var faceTohno = Quaternion.Euler(0f, 180f, 0f);
             if (isHit)
             {
-                tohnoActor?.SetClip("spell_four_alternate", 1.80f, 0.04f, WrapMode.ClampForever, fade: 0f, forceRestart: true, sealsRemoved: glassesOffActive);
+                tohnoActor?.SetClip("spell_two_alternate", 1.80f, 0.36f, WrapMode.ClampForever, fade: 0f, forceRestart: true, sealsRemoved: glassesOffActive);
                 enemyActor?.SetClip("stand_hit_2", 1.30f, 0f, WrapMode.ClampForever, fade: 0f, forceRestart: true, sealsRemoved: glassesOffActive);
                 secondaryEnemyActor?.SetClip("stand_hit_1", 1.30f, 0f, WrapMode.ClampForever, fade: 0f, forceRestart: true, sealsRemoved: glassesOffActive);
                 SpawnFx(owner, unit, MdxSlashBlue, 0.45f, new Vector3(0f, 1.10f, -0.45f), faceMoon, 2.0f);
@@ -455,8 +583,8 @@ namespace Fbt.View
                 PlaySfx2D(SfxClaHit, 1.00f);
                 PlaySfx2D(SfxBladeCut, 0.88f);
                 SpawnGhost(owner, entryIndex, tohnoActor, TohnoGhostTint, TohnoGhostGlow, 0.48f, 0.32f);
-                TriggerFlash(isPerfect ? new Color(1f, 0.94f, 0.62f, 0.48f) : new Color(0.45f, 0.90f, 1f, 0.32f),
-                    new Color(branchAccent.r, branchAccent.g, branchAccent.b, 0f), 0.18f);
+                TriggerFlash(isPerfect ? new Color(1f, 0.94f, 0.62f, 0.44f) : new Color(0.45f, 0.90f, 1f, 0.30f),
+                    new Color(branchAccent.r, branchAccent.g, branchAccent.b, 0f), 0.16f);
                 FollowCamera.Shake(isPerfect ? 2.75f : 1.85f, 0.16f);
             }
             else
@@ -465,105 +593,116 @@ namespace Fbt.View
                 SpawnFx(owner, unit, MdxCutViolet, 0.60f, new Vector3(0f, 1.05f, -1.6f), faceTohno, 2.0f);
                 arena.TriggerImpactRipple(new Vector3(0f, 0f, -1.6f), DualAccent, 1.5f);
                 PlaySfx2D(SfxNanayaCut, 0.95f);
-                TriggerFlash(new Color(0.95f, 0.08f, 0.18f, 0.54f), new Color(0.18f, 0f, 0.04f, 0f), 0.22f);
+                TriggerFlash(new Color(0.95f, 0.08f, 0.18f, 0.50f), new Color(0.18f, 0f, 0.04f, 0f), 0.20f);
                 FollowCamera.Shake(2.60f, 0.18f);
             }
         }
 
-        void StepInterimChoreography(UnitViews owner, Unit unit, TohnoQteTrial trial, float rawDt, float actorRateMult, bool inHitStop, bool phaseChanged, Color branchAccent)
+        TohnoQteFrameCamera StepInterimChoreography(UnitViews owner, Unit unit, TohnoQteTrial trial, float rawDt, float actorRateMult, bool inHitStop, bool phaseChanged, Color branchAccent)
         {
             var phase = trial.Phase;
             bool isDual = trial.Opponent == TohnoQteOpponent.EnemyBoth;
             float t = trial.PhaseElapsed;
             float dur = Mathf.Max(0.1f, trial.PhaseDuration);
 
-            Vector3 camPos = Stage(new Vector3(-2.65f, 1.38f, -5.05f));
-            Vector3 camLook = Stage(new Vector3(0f, 1.55f, 3.8f));
-            float fov = 45f;
-            float roll = 0f;
-            float smooth = isPaused ? 0f : 11f;
+            // Consistent +X side framing: Tohno (-Z) LEFT, opponent (+Z) RIGHT
+            var fc = new TohnoQteFrameCamera
+            {
+                Position = Stage(new Vector3(4.10f, 1.38f, 0.20f)),
+                LookTarget = Stage(new Vector3(0f, 1.24f, 0.25f)),
+                Fov = 44f,
+                RollDeg = 0f,
+                SmoothRate = isPaused ? 0f : 11f,
+                SnapImmediate = phaseChanged,
+                MoonYawDeg = 0f,
+                MoonPitchDeg = 12.5f,
+                MoonScale = 1.02f,
+                MoonDim = 1.0f,
+            };
 
             if (phase == TohnoQtePhase.Intro)
             {
-                tohnoActor?.SetPose(new Vector3(0f, 0f, -2.5f), new Vector3(0f, 0f, 3.2f));
-                enemyActor?.SetPose(new Vector3(isDual ? -1.05f : 0f, 0f, 3.2f), new Vector3(0f, 0f, -2.5f));
-                secondaryEnemyActor?.SetPose(new Vector3(1.05f, 0f, 3.35f), new Vector3(0f, 0f, -2.5f));
+                tohnoActor?.SetPose(new Vector3(0f, 0f, -2.0f), new Vector3(0f, 0f, 2.6f));
+                enemyActor?.SetPose(new Vector3(isDual ? -0.75f : 0f, 0f, 2.6f), new Vector3(0f, 0f, -2.0f));
+                secondaryEnemyActor?.SetPose(new Vector3(0.75f, 0f, 2.75f), new Vector3(0f, 0f, -2.0f));
             }
             else if (TohnoQteTrial.IsTimingBeat(phase))
             {
                 TohnoQteTrial.TryGetBeatSpec(trial.Opponent, phase, out var beat);
                 float u = Mathf.Clamp01(t / Mathf.Max(0.1f, beat.WindowEnd));
-                float ez = trial.PromptResolved ? (lastBeatWasHit ? 3.2f : -1.2f) : Mathf.Lerp(3.6f, -0.7f, u);
-                float ey = (phase == TohnoQtePhase.Beat2 && !trial.PromptResolved) ? Mathf.Sin(u * Mathf.PI) * 2.2f : 0f;
-                tohnoActor?.SetPose(new Vector3(0f, 0f, -2.1f), new Vector3(0f, 0f, ez));
-                enemyActor?.SetPose(new Vector3(isDual ? -0.95f : 0f, ey, ez), new Vector3(0f, 0f, -2.1f));
-                secondaryEnemyActor?.SetPose(new Vector3(0.95f, ey * 0.5f, ez + 0.55f), new Vector3(0f, 0f, -2.1f));
-                tohnoActor?.SetSpeed(inHitStop ? 0.02f : actorRateMult);
-                enemyActor?.SetSpeed(inHitStop ? 0.02f : 1.25f * actorRateMult);
-                secondaryEnemyActor?.SetSpeed(inHitStop ? 0.02f : 1.25f * actorRateMult);
-                camPos = Stage(new Vector3(-3.95f, 1.38f, -2.15f));
-                camLook = Stage(new Vector3(0f, 1.18f, 0.25f));
-                fov = 45f - bulletTimeBlend * 2.5f;
-                roll = phase == TohnoQtePhase.Beat2 ? -4.5f : 3.5f;
+                float ez = trial.PromptResolved ? (lastBeatWasHit ? 2.4f : -1.0f) : Mathf.Lerp(2.8f, -0.5f, u);
+                float ey = (phase == TohnoQtePhase.Beat2 && !trial.PromptResolved) ? Mathf.Sin(u * Mathf.PI) * 1.9f : 0f;
+                tohnoActor?.SetPose(new Vector3(0f, 0f, -1.8f), new Vector3(0f, 0f, ez));
+                enemyActor?.SetPose(new Vector3(isDual ? -0.75f : 0f, ey, ez), new Vector3(0f, 0f, -1.8f));
+                secondaryEnemyActor?.SetPose(new Vector3(0.75f, ey * 0.5f, ez + 0.45f), new Vector3(0f, 0f, -1.8f));
+                tohnoActor?.SetSpeed(inHitStop ? 0.03f : actorRateMult);
+                enemyActor?.SetSpeed(inHitStop ? 0.03f : 1.20f * actorRateMult);
+                secondaryEnemyActor?.SetSpeed(inHitStop ? 0.03f : 1.20f * actorRateMult);
+                fc.Position = Stage(new Vector3(3.85f, 1.32f, -0.45f));
+                fc.LookTarget = Stage(new Vector3(0f, 1.22f, 0.15f));
+                fc.Fov = 44f - bulletTimeBlend * 2.5f;
+                fc.RollDeg = phase == TohnoQtePhase.Beat2 ? 4.2f : -3.2f;
+                fc.HasPromptWorld = true;
+                fc.PromptWorldPos = Stage(new Vector3(0f, 1.18f + ey * 0.4f, (ez - 1.8f) * 0.5f));
             }
             else if (phase == TohnoQtePhase.Clash)
             {
-                float shift = (smoothedClashMeter - 0.5f) * 1.90f + clashPushKick * 0.42f;
+                float shift = (smoothedClashMeter - 0.5f) * 1.45f + clashPushKick * 0.30f;
                 Vector3 tPos = new Vector3(0f, 0f, -ClashHalfSeparation + shift);
-                Vector3 ePos = new Vector3(isDual ? -0.58f : 0f, 0f, ClashHalfSeparation + shift);
-                tohnoActor?.SetPose(tPos, new Vector3(0f, 0f, ClashHalfSeparation + shift));
+                Vector3 ePos = new Vector3(isDual ? -0.42f : 0f, 0f, ClashHalfSeparation + shift);
+                tohnoActor?.SetPoseWithTilt(tPos, new Vector3(0f, 0f, ClashHalfSeparation + shift), 8f);
                 enemyActor?.SetPose(ePos, tPos);
-                secondaryEnemyActor?.SetPose(new Vector3(0.58f, 0f, ClashHalfSeparation + 0.28f + shift), tPos);
-                tohnoActor?.SetFrozenPose("spell_two", 0.10f, sealsRemoved: true);
-                enemyActor?.SetFrozenPose("spell_two", 0.10f, sealsRemoved: true);
-                secondaryEnemyActor?.SetFrozenPose("spell_two", 0.10f, sealsRemoved: true);
+                secondaryEnemyActor?.SetPose(new Vector3(0.42f, 0f, ClashHalfSeparation + 0.24f + shift), tPos);
+                tohnoActor?.SetFrozenPose("attack_alternate", 0.36f, sealsRemoved: true);
+                if (enemyActor != null && enemyActor.RigKind == TohnoQteRigKind.Nanaya)
+                    enemyActor.SetFrozenPose("spell_slam_three", 0.34f, sealsRemoved: false);
+                else
+                    enemyActor?.SetFrozenPose("attack_alternate", 0.36f, sealsRemoved: true);
+                secondaryEnemyActor?.SetFrozenPose("attack_alternate", 0.36f, sealsRemoved: true);
                 if (rawDt > 0f)
                 {
                     clashSparkTimer -= rawDt;
                     if (clashSparkTimer <= 0f)
                     {
-                        clashSparkTimer = 0.22f;
-                        SpawnFx(owner, unit, MdxHitSpark, 0.36f, new Vector3(0f, 1.18f, shift), Quaternion.Euler(0f, t * 210f, 0f), 1.40f);
-                        SpawnFx(owner, unit, MdxStarFlash, 0.38f, new Vector3(0f, 1.18f, shift), Quaternion.identity, 1.25f, branchAccent);
+                        clashSparkTimer = 0.20f;
+                        SpawnFx(owner, unit, MdxHitSpark, 0.34f, new Vector3(0f, 1.20f, shift), Quaternion.Euler(0f, t * 210f, 0f), 1.35f);
+                        SpawnFx(owner, unit, MdxStarFlash, 0.36f, new Vector3(0f, 1.20f, shift), Quaternion.identity, 1.20f, branchAccent);
                     }
                 }
-                float orbitRad = (-62f + t * 32f) * Mathf.Deg2Rad;
-                camPos = Stage(new Vector3(Mathf.Sin(orbitRad) * 4.25f, 1.40f, shift - Mathf.Cos(orbitRad) * 4.25f));
-                camLook = Stage(new Vector3(0f, 1.16f, shift));
-                fov = 44f;
-                roll = Mathf.Sin(t * 2.6f) * 5.2f;
+                float orbitRad = (74f + Mathf.Clamp01(t / dur) * 32f) * Mathf.Deg2Rad;
+                float radius = 3.05f - Mathf.Clamp01(t / dur) * 0.40f;
+                fc.Position = Stage(new Vector3(Mathf.Sin(orbitRad) * radius, 1.32f, shift - Mathf.Cos(orbitRad) * radius));
+                fc.LookTarget = Stage(new Vector3(0f, 1.20f, shift));
+                fc.Fov = 42f - Mathf.Clamp01(t / dur) * 3.5f;
+                fc.RollDeg = Mathf.Sin(t * 2.6f) * 4.5f;
             }
             else
             {
                 float u = Mathf.Clamp01(t / dur);
-                if (t >= dur - 0.36f && !interimOutroFlashDone)
-                {
-                    interimOutroFlashDone = true;
-                    TriggerFlash(new Color(1f, 0.94f, 0.96f, 0.08f),
-                        phase == TohnoQtePhase.OutroWin ? new Color(1f, 0.92f, 0.96f, 0.95f) : new Color(0.02f, 0.01f, 0.03f, 0.96f), 0.36f);
-                }
-                camPos = Stage(Vector3.Lerp(new Vector3(3.10f, 1.30f, -2.65f), new Vector3(-2.10f, 1.25f, -4.60f), u));
-                camLook = Stage(new Vector3(0f, 1.25f, 0.85f));
+                fc.Position = Stage(Vector3.Lerp(new Vector3(4.20f, 1.24f, 0.35f), new Vector3(4.85f, 1.30f, 0.55f), u));
+                fc.LookTarget = Stage(new Vector3(0f, 1.22f, 0.45f));
+                fc.MoonPitchDeg = 11.5f;
+                fc.MoonScale = 1.14f;
             }
 
-            QueueCamera(owner, camPos, camLook, fov, roll, phaseChanged ? 0f : smooth, snapImmediate: phaseChanged);
+            return fc;
         }
 
         void OnClashTap(UnitViews owner, Unit unit, TohnoQteTrial trial, Color branchAccent)
         {
-            clashPushKick = Mathf.Min(1f, clashPushKick + 0.45f);
-            float shift = (trial.ClashMeter - 0.5f) * 2.0f;
-            Vector3 mid = new Vector3(0f, 1.18f, shift);
-            SpawnFx(owner, unit, MdxHitSpark, 0.34f, mid, Quaternion.Euler(0f, clashSfxCursor * 67f, 0f), 1.65f);
-            SpawnFx(owner, unit, MdxDarkSlash, 0.30f, mid, Quaternion.Euler(0f, clashSfxCursor * -53f, 0f), 1.25f);
-            SpawnFx(owner, unit, MdxStarFlash, 0.34f, mid, Quaternion.identity, 1.40f, branchAccent);
-            SpawnFx(owner, unit, MdxAirRing, 0.30f, mid, Quaternion.Euler(90f, 0f, 0f), 0.72f, branchAccent);
-            arena.TriggerImpactRipple(new Vector3(0f, 0f, shift), branchAccent, 0.95f);
+            clashPushKick = Mathf.Min(1f, clashPushKick + 0.48f);
+            float shift = (trial.ClashMeter - 0.5f) * 1.45f;
+            Vector3 mid = new Vector3(0f, 1.22f, shift);
+            SpawnFx(owner, unit, MdxHitSpark, 0.32f, mid, Quaternion.Euler(0f, clashSfxCursor * 67f, 0f), 1.55f);
+            SpawnFx(owner, unit, MdxDarkSlash, 0.28f, mid, Quaternion.Euler(0f, clashSfxCursor * -53f, 0f), 1.20f);
+            SpawnFx(owner, unit, MdxStarFlash, 0.32f, mid, Quaternion.identity, 1.35f, branchAccent);
+            SpawnFx(owner, unit, MdxAirRing, 0.28f, mid, Quaternion.Euler(90f, 0f, 0f), 0.65f, branchAccent);
+            arena.TriggerImpactRipple(new Vector3(0f, 0f, shift), branchAccent, 0.90f);
 
             string sfx = ClashSfxCycle[clashSfxCursor % ClashSfxCycle.Length];
             clashSfxCursor++;
             PlaySfx2D(sfx, 0.94f);
-            FollowCamera.Shake(1.60f, 0.09f);
+            FollowCamera.Shake(1.65f, 0.085f);
         }
 
         // --- Shared Helpers exposed to Choreography Modules ---
@@ -574,16 +713,34 @@ namespace Fbt.View
             {
                 sfxHost = new GameObject("TohnoQteAudio2D") { hideFlags = HideFlags.DontSave };
                 sfxSource = UnitViews.AddAudioSource(sfxHost, spatial: false, priority: 24);
-                if (isPaused && sfxSource != null) sfxSource.Pause();
+                voiceSource = UnitViews.AddAudioSource(sfxHost, spatial: false, priority: 20);
+                if (isPaused)
+                {
+                    sfxSource?.Pause();
+                    voiceSource?.Pause();
+                }
             }
 
             var tohnoPrefab = owner.ResolveTohnoShikiModel(0);
             var nanayaPrefab = owner.ResolveTohnoShikiModel(1);
 
-            if (tohnoActor == null && tohnoPrefab != null)
+            // EnemyTohno route plays FROM NANAYA'S SIDE (qiye1.fbx) against Enemy Tohno (toono_shiki2.fbx)!
+            var desiredPlayerRig = opponent == TohnoQteOpponent.EnemyTohno ? TohnoQteRigKind.Nanaya : TohnoQteRigKind.Tohno;
+            if (tohnoActor != null && tohnoActor.RigKind != desiredPlayerRig)
             {
-                tohnoActor = TohnoQteActor.Spawn(tohnoPrefab, "TohnoQteHeroActor", TohnoQteRigKind.Tohno, isPaused);
-                tohnoActor?.SetPose(new Vector3(0f, 0f, -2.5f), new Vector3(0f, 0f, 3.2f));
+                tohnoActor.Dispose(false);
+                tohnoActor = null;
+            }
+            if (tohnoActor == null)
+            {
+                var playerPrefab = desiredPlayerRig == TohnoQteRigKind.Nanaya ? (nanayaPrefab != null ? nanayaPrefab : tohnoPrefab) : tohnoPrefab;
+                if (playerPrefab != null)
+                {
+                    tohnoActor = TohnoQteActor.Spawn(playerPrefab,
+                        desiredPlayerRig == TohnoQteRigKind.Nanaya ? "TohnoQtePlayerNanayaActor" : "TohnoQteHeroActor",
+                        desiredPlayerRig, isPaused);
+                    tohnoActor?.SetPose(new Vector3(0f, 0f, -2.0f), new Vector3(0f, 0f, 2.4f));
+                }
             }
 
             if (spawnedOpponent != opponent || enemyActor == null)
@@ -597,9 +754,13 @@ namespace Fbt.View
                 {
                     if (tohnoPrefab != null)
                     {
-                        enemyActor = TohnoQteActor.Spawn(tohnoPrefab, "TohnoQteMirrorTohnoActor", TohnoQteRigKind.Tohno, isPaused);
-                        enemyActor?.SetPose(new Vector3(0f, 0f, 3.2f), new Vector3(0f, 0f, -2.5f));
-                        decoyActor = TohnoQteActor.Spawn(tohnoPrefab, "TohnoQteMirrorDecoyActor", TohnoQteRigKind.Tohno, isPaused);
+                        enemyActor = TohnoQteActor.Spawn(tohnoPrefab, "TohnoQteEnemyTohnoActor", TohnoQteRigKind.Tohno, isPaused);
+                        enemyActor?.SetPose(new Vector3(0f, 0f, 2.4f), new Vector3(0f, 0f, -2.0f));
+                    }
+                    var nPref = nanayaPrefab != null ? nanayaPrefab : tohnoPrefab;
+                    if (nPref != null)
+                    {
+                        decoyActor = TohnoQteActor.Spawn(nPref, "TohnoQteNanayaDecoyActor", TohnoQteRigKind.Nanaya, isPaused);
                         decoyActor?.SetAlpha(0f);
                     }
                 }
@@ -609,12 +770,12 @@ namespace Fbt.View
                     if (nPref != null)
                     {
                         enemyActor = TohnoQteActor.Spawn(nPref, "TohnoQteDualNanayaActor", TohnoQteRigKind.Nanaya, isPaused);
-                        enemyActor?.SetPose(new Vector3(-1.05f, 0f, 3.2f), new Vector3(0f, 0f, -2.5f));
+                        enemyActor?.SetPose(new Vector3(-0.75f, 0f, 2.6f), new Vector3(0f, 0f, -2.0f));
                     }
                     if (tohnoPrefab != null)
                     {
                         secondaryEnemyActor = TohnoQteActor.Spawn(tohnoPrefab, "TohnoQteDualTohnoActor", TohnoQteRigKind.Tohno, isPaused);
-                        secondaryEnemyActor?.SetPose(new Vector3(1.05f, 0f, 3.35f), new Vector3(0f, 0f, -2.5f));
+                        secondaryEnemyActor?.SetPose(new Vector3(0.75f, 0f, 2.75f), new Vector3(0f, 0f, -2.0f));
                     }
                 }
                 else
@@ -623,7 +784,7 @@ namespace Fbt.View
                     if (nPref != null)
                     {
                         enemyActor = TohnoQteActor.Spawn(nPref, "TohnoQteEnemyNanayaActor", TohnoQteRigKind.Nanaya, isPaused);
-                        enemyActor?.SetPose(new Vector3(0f, 0f, 3.2f), new Vector3(0f, 0f, -2.5f));
+                        enemyActor?.SetPose(new Vector3(0f, 0f, 2.4f), new Vector3(0f, 0f, -2.0f));
                         decoyActor = TohnoQteActor.Spawn(nPref, "TohnoQteEnemyDecoyActor", TohnoQteRigKind.Nanaya, isPaused);
                         decoyActor?.SetAlpha(0f);
                     }
@@ -663,7 +824,7 @@ namespace Fbt.View
             }
         }
 
-        internal void QueueCamera(UnitViews owner, Vector3 camPos, Vector3 camLook, float fov, float roll, float smooth, bool snapImmediate)
+        void QueueCamera(UnitViews owner, Vector3 camPos, Vector3 camLook, float fov, float roll, float smooth, bool snapImmediate)
         {
             owner.QueueSideComboCamera(new UnitViews.SideComboCamera
             {
@@ -681,7 +842,27 @@ namespace Fbt.View
             });
         }
 
-        internal void SpawnFx(
+        static bool TryProjectToOverlay(in TohnoQteFrameCamera cam, Vector3 worldPos, out float anchorX, out float anchorY)
+        {
+            anchorX = 0.5f;
+            anchorY = 0.5f;
+            Vector3 fwd = cam.LookTarget - cam.Position;
+            if (fwd.sqrMagnitude < 1e-5f) return false;
+            Quaternion rot = Quaternion.LookRotation(fwd.normalized, Vector3.up) * Quaternion.AngleAxis(cam.RollDeg, Vector3.forward);
+            Vector3 local = Quaternion.Inverse(rot) * (worldPos - cam.Position);
+            if (local.z <= 0.1f) return false;
+
+            float aspect = Screen.height > 0 ? (float)Screen.width / Screen.height : (16f / 9f);
+            float tanHalfFov = Mathf.Tan(Mathf.Clamp(cam.Fov, 15f, 110f) * 0.5f * Mathf.Deg2Rad);
+            float ndcY = local.y / (local.z * tanHalfFov);
+            float ndcX = local.x / (local.z * tanHalfFov * aspect);
+
+            anchorX = ndcX * 0.5f + 0.5f;
+            anchorY = 0.5f - ndcY * 0.5f; // UI Toolkit top-down Y
+            return float.IsFinite(anchorX) && float.IsFinite(anchorY);
+        }
+
+        internal VfxPlayer.Effect SpawnFx(
             UnitViews owner,
             Unit unit,
             string path,
@@ -691,11 +872,69 @@ namespace Fbt.View
             float scale = 1f,
             Color? tint = null)
         {
-            var fx = owner.SpawnTimed(path, unit, -1, null, lifetime, Stage(localPos), rot, destroyImmediate: true);
-            if (fx == null) return;
+            _ = owner;
+            _ = unit;
+            var fx = VfxPlayer.Play(path, Stage(localPos), rot);
+            if (fx == null) return null;
+            fx.HasBoundClock = false; // Owned exclusively by QTE unified clock — never overwritten by UnitViews.timedEffects!
+            fx.TimeScale = hitStopRemaining > 0f ? 0.02f : Mathf.Lerp(1.0f, BulletTimeAnimRate, bulletTimeBlend);
             if (Mathf.Abs(scale - 1f) > 1e-3f) fx.SetUniformScale(scale);
             if (tint.HasValue) fx.SetTint(tint.Value);
-            activeFx.Add(fx);
+            activeFx.Add(new QteFxEntry { Effect = fx, Remaining = Mathf.Max(0.06f, lifetime) });
+            return fx;
+        }
+
+        internal VfxPlayer.Effect SpawnFxWorld(
+            string path,
+            float lifetime,
+            Vector3 worldPos,
+            Quaternion rot,
+            float scale = 1f,
+            Color? tint = null,
+            bool playDeathImmediately = false,
+            int sequence = -1)
+        {
+            var fx = VfxPlayer.Play(path, worldPos, rot);
+            if (fx == null) return null;
+            fx.HasBoundClock = false;
+            fx.TimeScale = hitStopRemaining > 0f ? 0.02f : Mathf.Lerp(1.0f, BulletTimeAnimRate, bulletTimeBlend);
+            if (sequence >= 0) fx.SetSequence(sequence);
+            if (Mathf.Abs(scale - 1f) > 1e-3f) fx.SetUniformScale(scale);
+            if (tint.HasValue) fx.SetTint(tint.Value);
+            if (playDeathImmediately) fx.Stop();
+            activeFx.Add(new QteFxEntry { Effect = fx, Remaining = Mathf.Max(0.06f, lifetime) });
+            return fx;
+        }
+
+        internal VfxPlayer.Effect SpawnAttachedFx(
+            string path,
+            float lifetime,
+            Transform attach,
+            Vector3 localOffset,
+            Quaternion rotOffset,
+            bool followRotation = true,
+            float scale = 1f,
+            Color? tint = null)
+        {
+            if (attach == null) return null;
+            Vector3 pos = attach.position + (followRotation ? attach.rotation * localOffset : localOffset);
+            Quaternion rot = followRotation ? attach.rotation * rotOffset : rotOffset;
+            var fx = VfxPlayer.Play(path, pos, rot);
+            if (fx == null) return null;
+            fx.HasBoundClock = false;
+            fx.TimeScale = hitStopRemaining > 0f ? 0.02f : Mathf.Lerp(1.0f, BulletTimeAnimRate, bulletTimeBlend);
+            if (Mathf.Abs(scale - 1f) > 1e-3f) fx.SetUniformScale(scale);
+            if (tint.HasValue) fx.SetTint(tint.Value);
+            activeFx.Add(new QteFxEntry
+            {
+                Effect = fx,
+                Attachment = attach,
+                LocalOffset = localOffset,
+                RotOffset = rotOffset,
+                FollowRotation = followRotation,
+                Remaining = Mathf.Max(0.06f, lifetime),
+            });
+            return fx;
         }
 
         internal void SpawnGhost(
@@ -707,7 +946,7 @@ namespace Fbt.View
             float alpha,
             float duration)
         {
-            if (actor == null || actor.Prefab == null || actor.Root == null || !actor.Root.activeSelf || string.IsNullOrEmpty(actor.CurrentClip))
+            if (owner == null || actor == null || actor.Prefab == null || actor.Root == null || !actor.Root.activeSelf || string.IsNullOrEmpty(actor.CurrentClip))
                 return;
             bool sealsOff = glassesOffActive;
             System.Action<Transform> fixHead = actor.RigKind == TohnoQteRigKind.Tohno
@@ -725,9 +964,10 @@ namespace Fbt.View
                     }
                 }
                 : null;
+            // Spawn at Root.transform.position (includes root-XZ compensation so ghost aligns 1:1 with visual body!)
             owner.SpawnIkkiAfterimage(
                 actor.Prefab,
-                actor.WorldPos,
+                actor.Root.transform.position,
                 actor.Root.transform.rotation,
                 actor.CurrentClip,
                 actor.CurrentClipTime,
@@ -752,24 +992,97 @@ namespace Fbt.View
             sfxSource.PlayOneShot(clip, Mathf.Clamp01(volume) * masterSfx);
         }
 
-        internal void TriggerFlash(Color startColor, Color endColor, float duration)
+        /// <summary>
+        /// Dedicated interruptible voice channel so long WC3 voice clips never overlap into audio clutter across beats.
+        /// </summary>
+        internal void PlayVoice2D(string resourceSubPath, float volume = 0.92f)
         {
-            ownsScreenFlash = true;
-            GameHud.TriggerScreenFlash(startColor, endColor, duration);
+            float masterSfx = GameSettings.Current.SfxVolume;
+            if (voiceSource == null || masterSfx <= 0.001f) return;
+            var clip = LoadAudioClip(resourceSubPath);
+            if (clip == null) return;
+            voiceSource.Stop();
+            voiceSource.clip = clip;
+            voiceSource.volume = Mathf.Clamp01(volume) * masterSfx;
+            voiceSource.time = 0f;
+            voiceSource.Play();
+            if (isPaused) voiceSource.Pause();
         }
 
-        void PruneDeadEffects()
+        internal void TriggerFlash(Color startColor, Color endColor, float duration, string maskResourcesPath = null)
+        {
+            ownsScreenFlash = true;
+            GameHud.TriggerScreenFlash(startColor, endColor, duration, maskResourcesPath);
+        }
+
+        internal void TriggerCrashZoom(float fovDeltaDeg, float duration = 0.22f)
+        {
+            impactZoomFov = fovDeltaDeg;
+            impactZoomDuration = Mathf.Max(0.06f, duration);
+            impactZoomRemaining = impactZoomDuration;
+        }
+
+        void StepActiveFx(float rawDt, float vfxScale)
+        {
+            float scaledDt = rawDt * Mathf.Max(0.02f, vfxScale);
+            for (int i = activeFx.Count - 1; i >= 0; i--)
+            {
+                var entry = activeFx[i];
+                var fx = entry.Effect;
+                if (fx == null || !fx.IsAlive)
+                {
+                    activeFx.RemoveAt(i);
+                    continue;
+                }
+                fx.HasBoundClock = false;
+                fx.TimeScale = vfxScale;
+                if (entry.Attachment != null)
+                {
+                    Vector3 pos = entry.Attachment.position + (entry.FollowRotation ? entry.Attachment.rotation * entry.LocalOffset : entry.LocalOffset);
+                    Quaternion rot = entry.FollowRotation ? entry.Attachment.rotation * entry.RotOffset : entry.RotOffset;
+                    fx.SetControlPoint(0, pos, rot);
+                }
+                entry.Remaining -= scaledDt;
+                if (entry.Remaining <= 0f)
+                {
+                    fx.Destroy();
+                    activeFx.RemoveAt(i);
+                }
+                else
+                {
+                    activeFx[i] = entry;
+                }
+            }
+        }
+
+        internal void TrimActiveFx(float maxRemaining)
         {
             for (int i = activeFx.Count - 1; i >= 0; i--)
-                if (activeFx[i] == null || !activeFx[i].IsAlive)
+            {
+                var e = activeFx[i];
+                if (e.Effect == null || !e.Effect.IsAlive)
+                {
                     activeFx.RemoveAt(i);
+                    continue;
+                }
+                if (maxRemaining <= 0f)
+                {
+                    e.Effect.Destroy();
+                    activeFx.RemoveAt(i);
+                }
+                else if (e.Remaining > maxRemaining)
+                {
+                    e.Remaining = maxRemaining;
+                    activeFx[i] = e;
+                }
+            }
         }
 
         void StopAllEffects(bool destroyImmediate)
         {
             for (int i = 0; i < activeFx.Count; i++)
             {
-                var fx = activeFx[i];
+                var fx = activeFx[i].Effect;
                 if (fx != null && fx.IsAlive)
                 {
                     if (destroyImmediate) fx.Destroy();
@@ -777,15 +1090,6 @@ namespace Fbt.View
                 }
             }
             activeFx.Clear();
-            if (enemyAuraFx != null)
-            {
-                if (enemyAuraFx.IsAlive)
-                {
-                    if (destroyImmediate) enemyAuraFx.Destroy();
-                    else enemyAuraFx.Stop();
-                }
-                enemyAuraFx = null;
-            }
         }
 
         static AudioClip LoadAudioClip(string subPath)
@@ -817,6 +1121,12 @@ namespace Fbt.View
         {
             float inv = 1f - Mathf.Clamp01(x);
             return 1f - inv * inv * inv;
+        }
+
+        internal static float EaseInOutCubic(float x)
+        {
+            x = Mathf.Clamp01(x);
+            return x < 0.5f ? 4f * x * x * x : 1f - Mathf.Pow(-2f * x + 2f, 3f) * 0.5f;
         }
 
         static void DestroyObj(Object obj, bool immediate)

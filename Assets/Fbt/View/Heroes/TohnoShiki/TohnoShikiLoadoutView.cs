@@ -122,6 +122,8 @@ namespace Fbt.View
 
         readonly NanayaG4ComboView nanayaG4 = new NanayaG4ComboView();
         readonly TohnoShikiStage1View stage1View = new TohnoShikiStage1View();
+        readonly NanayaFView nanayaFView = new NanayaFView();
+        readonly NanayaPostWView postWView = new NanayaPostWView();
         readonly TohnoQteDirectorView qteDirector = new TohnoQteDirectorView();
         int lastEntryIndex = -1;
 
@@ -184,6 +186,8 @@ namespace Fbt.View
             forceSajuBlindfoldOffThisFrame = false;
             afterimagesPrewarmed = false;
             nanayaG4.OnModelSwapped(owner, prev, next);
+            nanayaFView.Reset(prev);
+            postWView.Reset(destroyImmediate: true, prev);
             qteDirector.OnModelSwapped(owner, prev, next);
         }
 
@@ -214,6 +218,8 @@ namespace Fbt.View
                 StopFlurryLoops(destroyImmediate: true);
                 nanayaG4.Reset(destroyImmediate: true);
                 stage1View.Reset(destroyImmediate: true);
+                nanayaFView.Reset(e);
+                postWView.Reset(destroyImmediate: true, e);
                 qteDirector.Reset(destroyImmediate: true);
             }
         }
@@ -243,6 +249,8 @@ namespace Fbt.View
             StopFlurryLoops(destroyImmediate: true);
             nanayaG4.Reset(destroyImmediate: true);
             stage1View.Reset(destroyImmediate: true);
+            nanayaFView.Reset(e);
+            postWView.Reset(destroyImmediate: true, e);
             qteDirector.Reset(destroyImmediate: true);
         }
 
@@ -250,6 +258,8 @@ namespace Fbt.View
         {
             nanayaG4.OnLateUpdate(owner, e, entryIndex);
             qteDirector.OnLateUpdate();
+            nanayaFView.OnLateUpdate(e);
+            postWView.OnLateUpdate(e);
             if (e == null || e.MeshHidden || e.Transform == null)
                 return;
             EnsureGeosetRenderers(e.Transform, e.Animation);
@@ -490,6 +500,8 @@ namespace Fbt.View
                 StopFlurryLoops(destroyImmediate: false);
                 nanayaG4.Reset(destroyImmediate: false);
                 stage1View.Reset(destroyImmediate: false);
+                nanayaFView.Reset(e);
+                postWView.Reset(destroyImmediate: false, e);
                 qteDirector.Reset(destroyImmediate: false);
                 return false;
             }
@@ -617,7 +629,7 @@ namespace Fbt.View
                     e.ActionRemaining = 0.04f;
                     e.PlayOutRate = 1.60f;
                 }
-                else if ((endedAb is TohnoShikiQ || endedAb is NanayaQ || endedAb is NanayaW || endedAb is NanayaE)
+                else if ((endedAb is TohnoShikiQ || endedAb is NanayaQ || endedAb is NanayaW || endedAb is NanayaE || endedAb is NanayaQ2)
                     && float.IsPositiveInfinity(e.ActionRemaining))
                 {
                     e.ActionRemaining = 0.06f;
@@ -701,8 +713,10 @@ namespace Fbt.View
                 }
             }
 
-            // Nanaya stance indicator: sleek rising violet energy aura (idle & walk stay regular Tohno stand/walk).
-            UnitViews.SyncLoopEffect(ref nanayaAuraFx, !hidden && TohnoShikiD.IsNanayaStance(unit),
+            // Nanaya stance indicator: sleek rising violet energy aura (suppressed during NanayaF parkour so no
+            // vertical purple pillar sticks out of rooftops or sideways wall-stands).
+            bool inNanayaF = NanayaF.Of(unit)?.IsActive == true;
+            UnitViews.SyncLoopEffect(ref nanayaAuraFx, !hidden && !inNanayaF && TohnoShikiD.IsNanayaStance(unit),
                 MdxNanayaAura, unit.Id, casterPos + Vector3.up * 0.08f, fwd, destroyOnEnd: false,
                 onSpawn: fx =>
                 {
@@ -926,7 +940,13 @@ namespace Fbt.View
                     EnsureLoopingOrHeldClip(e, unit, "spell_three", 0.53f, form == ModelForm.Satsujinki ? 0.88f : 1.10f);
             }
 
-            if (stage1View.Step(owner, e, entryIndex, drawnWorld, unit, hidden, Time.deltaTime * unitSpeed))
+            if (stage1View.Step(owner, e, entryIndex, drawnWorld, unit, hidden, dt))
+                acting = true;
+
+            if (nanayaFView.Step(owner, e, entryIndex, unit, ownHeroUnit, hidden, dt))
+                acting = true;
+
+            if (postWView.Step(owner, e, drawnWorld, unit, hidden, dt))
                 acting = true;
 
             return acting;
@@ -948,6 +968,12 @@ namespace Fbt.View
             }
 
             if (stage1View.OnAbilityCue(owner, e, lastEntryIndex, unit, ab, ev, own, hidden, hasOwnUnit, lastOwnUnitPos))
+                return;
+
+            if (nanayaFView.OnAbilityCue(owner, e, lastEntryIndex, unit, ab, ev, own, hidden, hasOwnUnit, lastOwnUnitPos))
+                return;
+
+            if (postWView.OnAbilityCue(owner, e, lastEntryIndex, unit, ab, in ev, own, hidden, hasOwnUnit, lastOwnUnitPos))
                 return;
 
             var form = DetectModelForm(e.Animation);
@@ -2142,10 +2168,13 @@ namespace Fbt.View
         }
 
         public bool SnapsTurn(Unit unit) =>
-            unit != null && (unit.Casting is NanayaR || unit.Casting is NanayaQ || unit.Casting is TohnoShikiQ
+            unit != null && (unit.Casting is NanayaR || unit.Casting is NanayaQ || unit.Casting is NanayaQ2 || unit.Casting is TohnoShikiQ
                 || unit.Casting is NanayaCombo
                 || (NanayaCombo.Of(unit)?.Active == true)
                 || (SatsujinkiF.Of(unit) is SatsujinkiF sf && sf.Phase != SatsujinkiFPhase.None)
+                || (NanayaF.Of(unit) is NanayaF nf && nf.IsActive)
+                || (NanayaQ2.Of(unit) is NanayaQ2 nq2 && nq2.IsActive)
+                || (NanayaE2.Of(unit) is NanayaE2 ne2 && ne2.IsActive)
                 || (NanayaR.Of(unit) is NanayaR nr && nr.Phase != NanayaRPhase.None)
                 || (NanayaW.Of(unit) is NanayaW nw && nw.Phase != NanayaWPhase.None));
 

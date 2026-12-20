@@ -538,6 +538,42 @@ namespace Fbt.View
                     QueueCommandOrder(Order.UseItem(actualSlot, itemPoint));
                     return true;
                 }
+                if (targetKind == ItemTargetKind.Building)
+                {
+                    if (selfCast)
+                    {
+                        NotifyRejected(-1, "НЕЛЬЗЯ НА СЕБЯ");
+                        return true;
+                    }
+                    if (IsHardStunned(commandHero)) { NotifyRejected(-1, "ОГЛУШЕНИЕ"); return true; }
+                    if (IsHardSilenced(commandHero)) { NotifyRejected(-1, "БЕЗМОЛВИЕ"); return true; }
+                    if (!slotData.IsReady && (inputLead <= 0f || slotData.CooldownRemaining > inputLead))
+                    {
+                        NotifyRejected(-1, "ПЕРЕЗАРЯДКА");
+                        return true;
+                    }
+                    float maxRange = ItemCatalog.CastRange(slotData.Id);
+                    var fallbackPt = ResolveFirstPersonPointItemPoint(commandHero, camPos, camFwd, dir2, maxRange > 0f ? maxRange : 600f);
+                    if (MapWorld.Current == null
+                        || !MapWorld.Current.TryPickBuilding(new Ray(camPos, camFwd), fallbackPt, out int bId, out _)
+                        || !(world.Nav?.GetBuilding(bId) is MapBuildingDef fpBuilding))
+                    {
+                        NotifyRejected(-1, "НУЖНО ЗДАНИЕ");
+                        return true;
+                    }
+                    if (world.HasTeamInfestedBuilding(commandHero.Team, bId))
+                    {
+                        NotifyRejected(-1, "УЖЕ ЗАРАЖЕНО");
+                        return true;
+                    }
+                    if (maxRange > 0f && fpBuilding.DistanceToEdgeSq(commandHero.Position, world.Nav.Cell * 0.5f, out _) > maxRange * maxRange)
+                    {
+                        NotifyRejected(-1, "ВНЕ ДАЛЬНОСТИ");
+                        return true;
+                    }
+                    QueueCommandOrder(Order.UseItem(actualSlot, fpBuilding.Center));
+                    return true;
+                }
                 if (targetKind == ItemTargetKind.UnitEnemy)
                 {
                     if (selfCast)

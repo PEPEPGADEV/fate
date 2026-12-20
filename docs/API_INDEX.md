@@ -303,6 +303,7 @@ const float BatGuardMicroStunDuration = 0.35f
 const float BatGuardRecastLockout = 1f
 const float BatGuardVisionDuration = 5f
 const string BatKey = "item_bat"
+const float BigBobCooldown = 30f
 const string BillyRelicKey = "item_billy_relic"
 static readonly ItemId[] BlackMarketExclusives
 const string BlackMarketGuardKey = "item_black_market_guard"
@@ -394,6 +395,7 @@ static float HitogamiRatChaseLifetime { get; }
 static float HitogamiRatCooldown { get; }
 static float HitogamiRatExplosionDamage { get; }
 static float HitogamiRatExplosionRadius { get; }
+static float HitogamiRatInfestLifetime { get; }
 static float HitogamiRatInflateDuration { get; }
 static float HitogamiRatLatchRange { get; }
 static float HitogamiRatLeapDuration { get; }
@@ -401,6 +403,7 @@ static float HitogamiRatMoveSpeed { get; }
 static float HitogamiRatPoisonDps { get; }
 static float HitogamiRatPoisonDuration { get; }
 static float HitogamiRatPoisonTickInterval { get; }
+static float HitogamiRatTriggerRadius { get; }
 static float IkkiRelicBonusAgility { get; }
 static float IkkiRelicDuration { get; }
 static float KaleidoscopeCooldown { get; }
@@ -608,6 +611,8 @@ static Vector2 SnowArenaCenterOf(int slot)
 static int SnowArenaSlotOf(float x, float y)
 static float SnowSlotOffsetX(int slot)
 static bool TryGetShiftedSnowOffsetX(float x, float y, out float offsetX)
+int BuildingCount { get; }
+ReadOnlySpan<MapBuildingDef> Buildings { get; }
 ReadOnlySpan<byte> Flags { get; }
 bool HasSnowZone { get; }
 ReadOnlySpan<float> Heights { get; }
@@ -627,6 +632,8 @@ void CellOf(float x, float y, out int col, out int row)
 Vector2 ClampBlink(Vector2 from, Vector2 desired)
 Vector2 ClampPointInCell(int col, int row, Vector2 pos)
 ushort ComponentId(float x, float y)
+MapBuildingDef GetBuilding(int id)
+int GetBuildingIdAtCell(int col, int row)
 int GetDynamicSightStamp()
 float GroundHeight(float x, float y)
 bool HasLineOfSight(Vector2 from, Vector2 to)
@@ -665,6 +672,7 @@ bool TraceDashSegment(Vector2 from, Vector2 to, out Vector2 lastFree)
 bool TraceDashSegmentWithNormal(Vector2 from, Vector2 to, out Vector2 lastFree, out Vector2 hitNormal)
 bool TraceSegment(Vector2 from, Vector2 to, out Vector2 lastFree)
 bool TryDepenetrateJumpPoint(Vector2 point, float feetHeight, float stepUp, byte zone, ushort allowedComponent, out Vector2 resolved)
+bool TryFindBuildingAtOrNear(Vector2 simPoint, float maxDist, out MapBuildingDef building)
 bool TryGetPropCellBounds(Vector2 center, float radius, out int c0, out int r0, out int c1, out int r1)
 bool TryGetPropCellBounds(float minX, float minY, float maxX, float maxY, out int c0, out int r0, out int c1, out int r1)
 bool TryGetZoneWalkBounds(byte zoneId, out Vector2 min, out Vector2 max)
@@ -1099,6 +1107,7 @@ bool HasModifierFogReveal(Unit target, int viewerTeam)
 bool HasModifierTrueSightReveal(Unit target, int viewerTeam)
 bool HasSightFor(Unit viewer, Vector2 point, bool ignoreWardsAndZone = false)
 bool HasTeamEnemyFogVision(int viewerTeam)
+bool HasTeamInfestedBuilding(int team, int buildingId)
 internal bool HasTeamSharedEnemyGold(int viewerTeam, Unit excludeUnit = null)
 internal bool HasTeamSharedEnemyInspection(int viewerTeam, Unit excludeUnit = null)
 bool HasTeamSight(Vector2 point, int viewerTeam, bool ignoreWardsAndZone = false)
@@ -1935,8 +1944,10 @@ Transform Trees { get; }
 Transform ZonesExtra { get; }
 Vector3 ClampFocus(Vector3 focusWorld)
 void Configure(TextAsset navBytes, MapMetadata meta, Transform arenaBaseRoot, Transform reliefRoot, Transform riverRoot, Transform cityDressRoot, Transform treesRoot, Transform outskirtsPortRoot, Transform zonesExtraRoot, Transform streetLampsRoot, Transform spawns)
+Renderer[] GetBuildingRenderers(int buildingId)
 float GroundHeightSim(float simX, float simY)
 float GroundHeightWorld(float worldX, float worldZ)
+bool IsBuildingRoofPerchable(int buildingId)
 bool RayGround(Ray ray, out Vector2 simPoint)
 bool RayGroundOrWall(Ray ray, float maxSimRange, out Vector2 simPoint, float wallBackoffSim = 24f)
 void ReloadNav()
@@ -1944,10 +1955,14 @@ void ShowZone(string zoneName, int snowSlot = 0)
 void ShowZoneForSimPoint(Vector2 sim)
 void ShowZoneForWorld(Vector3 worldPos)
 Vector3 SoftenFocus(Vector3 focusWorld)
+bool TryGetBuildingBounds(int buildingId, out Bounds bounds)
+bool TryGetBuildingRoofHeightUnits(int buildingId, out float roofHeightUnits)
 bool TryGetSpawn(int team, int slotIndex, out Vector2 simPos)
 bool TryGetTeamSpawnCenter(int team, out Vector2 center)
+bool TryPickBuilding(Ray ray, Vector2 groundSim, out int buildingId, out Renderer[] renderers)
 bool TryRayObstacle(Ray ray, Vector3 casterWorld, float maxRangeMeters, out Vector3 worldHit, out Vector3 worldNormal)
 bool TryRayObstacleWithSnap(Ray ray, Vector3 casterWorld, float maxRangeMeters, out Vector3 worldHit, out Vector3 worldNormal)
+bool TrySampleBuildingSurface(int buildingId, Vector2 originSim, Vector2 clickSim, float maxRange, bool forceWallCling, out BuildingSurfaceSample sample, Ray? pickRay = null)
 bool TrySampleVisualGroundY(float worldX, float worldZ, float navHintY, out float hitY)
 bool TryValidateFlatWallFace(Vector3 approxHit, Vector3 approxOutNormal, float groundY, float halfWidthMeters, out Vector3 snappedHit, out Vector3 snappedNormal)
 void UpdateView(Vector3 camPos, Vector3 watchedWorld, bool hasHero, float dt)

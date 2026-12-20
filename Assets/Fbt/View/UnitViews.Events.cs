@@ -518,10 +518,16 @@ namespace Fbt.View
                         {
                             var spawnPos = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
                             SpawnTimedAoeRingFlash(
-                                unit.Id, spawnPos, 68f, 0.34f,
-                                new Color(0.32f, 0.92f, 0.24f, 0.54f),
-                                new Color(0.62f, 1.00f, 0.36f, 0.88f),
-                                dashed: false, endScale: 1.55f);
+                                unit.Id, spawnPos, 95f, 0.42f,
+                                new Color(0.28f, 0.92f, 0.22f, 0.56f),
+                                new Color(0.62f, 1.00f, 0.36f, 0.90f),
+                                dashed: false, endScale: 1.75f);
+                            var puff = SpawnTimed(ItemVisual.HitogamiRatPoisonMdx, unit, -1, null, 1.4f, spawnPos + Vector3.up * 0.8f, Quaternion.identity);
+                            if (puff != null)
+                            {
+                                puff.SetUniformScale(1.25f);
+                                if (puff.Mdx != null) puff.Mdx.Tint = new System.Numerics.Vector4(0.55f, 1.45f, 0.34f, 0.90f);
+                            }
                         }
                         else if (itemId == ItemId.MegaStrashilkaSquash)
                         {
@@ -735,6 +741,23 @@ namespace Fbt.View
                                         dashed: false, endScale: 1.12f);
                                     PlayPositionalSound("Items/doom_shroom_boom", worldPos, unit.TimeScale, unit.Id, volumeScale: 1.05f, minDist: 28f, maxDist: 120f);
                                     FollowCamera.Shake(12f, 0.35f);
+                                }
+                            }
+                            else if (ev.SecondaryId == 3)
+                            {
+                                if (posVisible)
+                                {
+                                    var puff = SpawnTimed(ItemVisual.HitogamiRatPoisonMdx, unit, -1, null, 1.6f, worldPos + Vector3.up * 0.6f, Quaternion.identity);
+                                    if (puff != null)
+                                    {
+                                        puff.SetUniformScale(1.35f);
+                                        if (puff.Mdx != null) puff.Mdx.Tint = new System.Numerics.Vector4(0.58f, 1.45f, 0.34f, 0.95f);
+                                    }
+                                    SpawnTimedAoeRingFlash(
+                                        unit.Id, worldPos, 110f, 0.40f,
+                                        new Color(0.34f, 0.94f, 0.22f, 0.54f),
+                                        new Color(0.72f, 1.00f, 0.36f, 0.92f),
+                                        dashed: false, endScale: 1.65f);
                                 }
                             }
                             break;

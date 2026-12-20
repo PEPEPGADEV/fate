@@ -994,22 +994,72 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     `IQteTrialAbility` with zero hero references). For the owning player only, `TohnoQteDirectorView` stages a
     dedicated 3D Mindscape (`TohnoQteArenaView` at off-map world coords with `UnitViews.QueueSideComboCamera`
     black backdrop and hidden HUD), keeping all Fuyuki combatants uninterrupted.
-  - **Custom Mindscape URP shaders, atmosphere isolation & WC3 legacy-rig bind-pose reset**: Fuyuki's daytime
-    directional light, ambient reflection (`reflectionIntensity = 1`), and scene fog wash out standard `URP/Lit`
-    floors and distant Moon billboards. `TohnoQteArenaView` therefore uses three custom unlit URP shaders
-    (`QteMindscapeFloor.shader`, `QteMindscapeMoon.shader`, `QteMindscapeSilhouette.shader`) and temporarily dims
-    directional lights, ambient light, and fog while the Mindscape is active (restoring cleanly on exit/dispose).
-    In `TohnoQteDirectorView`, every actor snapshots bone rest transforms on spawn and restores them on hard
-    `Animation` clip cuts (plus `SkinnedMeshRenderer.forceMatrixRecalculationPerRender`) so unkeyed head/hand bones
-    on `toono_shiki2.fbx`, `qiye1.fbx`, and `tohno_saju.fbx` never lag or detach across beats.
-  - **Interrupt-safe deferred trigger & 3-route variable-beat architecture**: auto-evolution at 100 stacks defers
-    safely while Tohno is stunned, knocked back, combo-anchored, casting, dashing, or mid-skill (never escaping enemy
-    CC or combos); passing the opponent's timing-ring beats (`Q/W/E/R`, up to 7 exchanges) + final `Space` blade-clash
-    completes `TohnoEvolution` (`TohnoEvolution.PureNanaya` vs `TohnoQteOpponent.EnemyNanaya`,
-    `TohnoEvolution.TrueTohno` vs `TohnoQteOpponent.EnemyTohno`, and `TohnoEvolution.Satsujinki` 2v1 vs
-    `TohnoQteOpponent.EnemyBoth`), whereas failing returns Tohno unevolved to `TohnoQteTrial.ReturnPosition` with a
-    `qte_fail_stack_penalty` rollback (`25`). View staging decomposes cleanly into `TohnoQteActor`,
-    `TohnoQteDirectorView`, and per-route choreography classes (`TohnoQteNanayaChoreography` first).
+  - **Custom Mindscape URP shaders, full lighting isolation & WC3 legacy-rig animation blending**: Fuyuki's daytime
+    directional light, `MapSky` preset transitions, and scene fog wash out standard `URP/Lit` floors and vary
+    Mindscape brightness across rounds. `TohnoQteArenaView` therefore uses two custom URP shaders
+    (`QteMindscapeFloor.shader` with `Transparent-20` feathered outer alpha + surgical obsidian glass `fwidth()`
+    antialiased Death Lines so the outer rim never slices the Blood Moon corona, and `QteMindscapeMoon.shader` at
+    `Transparent-40` anchored to the `-X` sky backdrop with 42% yaw parallax, `One/One` additive mist clouds, and
+    strictly glow-gated cyan ring so dimmed portraits sit against pure void), sets `MapSky.SuppressMapSkyLighting`
+    while disabling Fuyuki directional lights, and drives a deterministic 4-light anime rig (camera-relative lunar
+    key + Blood-Moon crimson rim + per-fighter upper-torso cyan/violet rims positioned along the world-space duel axis
+    with tight `4.1` m range and portrait intensity trim so `-X` reverse cuts never invert fighter rim colors or blow out
+    close-up faces).
+    (Rejected: static world-space Moon quad + camera-right-offset rim lights + 4-sided silhouette shards + low floor
+    bounce point light + dimming Fuyuki's sun by `0.22×` — caused swapped cyan/violet lights on `-X` cuts, pitch-black
+    silhouettes, blown-out ankles, chopped Moon coronas, and 4.5× brightness variance across Fuyuki presets.)
+    In `TohnoQteActor`, rigs snapshot bone rest transforms on spawn, preserve glasses-in-hand prop (Geoset_5) during
+    Act 9's unobstructed low-angle frontal morph → stand_alternate Mystic Eyes reveal, and provide deterministic
+    `TohnoQteActor.SampleChoreoPose` paired with zero-allocation bone-pose crossfade (`TohnoQteActor.StepPoseBlend`,
+    `TohnoQteActor.ResetPoseBlend`, smoothstep-interpolating cached live bone transforms across clip switches before
+    compensating up to `2.81` m of WC3 horizontal chest-bone drift, eliminating 1-frame puppet snaps across all 12
+    acts and producing a smooth `0.32` s rise in Act 12E into `TohnoQtePhase.OutroWin`).
+  - **Unified choreography clock, 180°-rule camera sync, 3-tier VFX escalation & 12-act two-way QTE architecture**: auto-evolution at 100 stacks
+    defers safely while Tohno is stunned, knocked back, combo-anchored, casting, dashing, or mid-skill (never escaping
+    enemy CC or combos); `TohnoQteOpponent.EnemyNanaya` serves as the reference choreography with 12 alternating two-way
+    acts across 4 chapters (`Q→Q→W→W→E→E→Q→E→W→Q→W→R`, ~20 s total, accelerating chapter tempo `0.72` s → `0.58` s windows,
+    `SweetSpotCenter = 0.72` so late-Miss is honest & reachable, no static `Space` Clash via `TohnoQteTrial.UsesClashPhase`,
+    stable high sentinel byte IDs for `TohnoQtePhase.Clash`/`TohnoQtePhase.OutroWin`/`TohnoQtePhase.OutroFail` so adding
+    beats never shifts HUD checks) tagged by `QtePromptRole` (`QtePromptRole.Defense` / `QtePromptRole.Offense` /
+    `QtePromptRole.Finisher`) with distinct `QteTrialOverlay` reticles, culminating in `TohnoQteG2Finisher` (Act 12: wide
+    two-shot knife throw in bullet-time → anchored blade-slash mid-air intercept → full WC3 Tohno G2 multi-cut execution
+    inside `TohnoQtePhase.Beat12`'s `3.55` s hit aftermath with full HitStop headroom — Slash 1 low leg-cut + freeze,
+    dramatic non-interactive `-X` reverse cut via dual-hemisphere Blood Moon parallax in `TohnoQteArenaView` + Slash 2 +
+    freeze, tight face & raised-knife close-up with razor cyan tip gleam, and wide execution plunge where Nanaya arches
+    backward tall while Tohno rises upright before `TohnoQtePhase.OutroWin` so fighters never double-kneel, while capping
+    missed Act 12 aftermath to `0.78` s). `TohnoQteOpponent.EnemyTohno` mirrors the same 12-act, 4-chapter, no-Clash
+    standard from Nanaya's perspective (`TohnoQteTohnoChoreography` + `TohnoQteNanayaG4Finisher`: `W→Q→E→W→Q→E→W→Q→E→W→Q→R`,
+    playing Nanaya on the left with violet rim against Enemy Tohno on the right with icy-cyan rim, Act 7 Enemy Tohno
+    Mystic Eyes glasses-removal portrait with Geoset_5 prop, Act 8 authentic WC3 G4 backward shadow-ghost vanish opener,
+    and 4 interactive G4 beats across Acts 9–12 — flank clones, twin orbit & scissor-leap cross-slash blood launch,
+    high-altitude aerial void barrage against the Blood Moon, and giant vertical sky-to-floor cleave + low-angle hero
+    suspended crimson shatter + gravity slam into `TohnoQtePhase.OutroWin`). Only `TohnoQteOpponent.EnemyBoth` currently
+    retains the interim 4-beat + `Space` Clash structure until promoted to a bespoke choreography; failing returns Tohno
+    unevolved to `TohnoQteTrial.ReturnPosition` with a `qte_fail_stack_penalty` rollback (`25`).
+    `TohnoQteDirectorView` mirrors `FollowCamera`'s exact exponential position/FOV smoothing (with fast FOV response for
+    crisp crash-zoom punches) so `TohnoQteArenaView` Moon/lights and 3D-projected `QteTrialOverlay` reticles stay locked
+    to the live gliding camera. `TohnoQteNanayaChoreography` preserves the 180-degree rule across all interactive beats
+    (keeping `+X` hemisphere angles + clean `+X` 3/4 flurry sweep so Tohno stays left and Nanaya right during prompts;
+    reserving `-X` cuts for non-interactive G2 execution, paired with `TohnoQteDirectorView.TrimActiveFx`), samples exact
+    bone-measured forward blade-extension peaks (spell_three 0.70 s, attack_1 0.35 s, spell_four 0.42 s, attack
+    0.93 s, spell_one_alternate 1.84 s) with gap-clamped contact sparks, and drives QTE-owned `VfxPlayer` clocks
+    (`1.0×` → `0.34×` via `TohnoQteDirectorView.BulletTimeAnimRate`, `0.02×` hit-stop). VFX follow a strict 3-tier
+    escalation: Acts 1–8 (glasses ON) use metallic sparks, razor silver flash needles, sonic shock rings, rolled crescents,
+    flurry ribbons, and shadow blinks with zero Death-Lines; Acts 9–11 (glasses OFF) unlock scaled, offset cyan/crimson
+    Death-Lines; Act 12 adds crimson mist + crossed spatial beams + sonic burst. (Rejected: `UnitViews.SpawnTimed`,
+    decoupled `AnimationState.speed`, horizontal-split slow-mo kicks, oversized cartoon starbursts, stacked Death-Line
+    white cores, flat grey shatter triangles, and `-X` interactive flips — all broke spatial readability or hid blades.)
+- 2026-12-20 — Nanaya F wall-kick parkour (`NanayaF`, `NanayaFRouteOrder`, `IBuildingTargetAbility`,
+  `IWallChainPreviewAbility`, `NanayaFView`):
+  - **Building-perch route planning + native per-segment `Simulation.StartDash`**: `NanayaF` reuses
+    `MapNavGrid.Buildings` + `MapWorld.TryPickBuilding` / `MapWorld.TryGetBuildingBounds` via neutral
+    `IBuildingTargetAbility` and `IWallChainPreviewAbility` role interfaces (carrying real 3D building height through
+    `Order.CastLine` with Core clamping), keeping `PlayerInput` and `GameHud` hero-agnostic. Executing each rebound
+    as a native LVL 2 `DashTerrainMode.PassThrough` dash (and `DashTerrainMode.PassThroughAndSettle` on the final
+    ground dive) separated by a `0.06` s `NanayaFPhase.WallKickPause` guarantees full LVL clash/barrier/shield
+    fidelity and lets repeated crossings slice enemies with diminishing repeat damage while escalating per bounce.
+    (Rejected: custom `Ability.StepAbility` line sweep bypassing `Simulation.StartDash` — would duplicate clash/barrier logic;
+    hardcoding building heights — mismatched tall vs low Fuyuki roofs.)
 
 ## Networking
 

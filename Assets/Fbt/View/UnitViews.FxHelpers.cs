@@ -98,35 +98,60 @@ namespace Fbt.View
             }
         }
 
-        void SyncHeroEyeLasers(
+        void TriggerHeroEyeLasers(
             ref EyeLaserRig rig,
             EyeLaserStyle style,
             Entry e,
+            Unit unit,
+            in EyeLaserAnchor anchor,
+            float durationSec = EyeLaserRig.DefaultDuration)
+        {
+            if (e == null || e.Transform == null || unit == null || !unit.IsAlive) return;
+            EnsureSharedLeiHengVfxAssets();
+            rig ??= new EyeLaserRig(style);
+            block ??= new MaterialPropertyBlock();
+            rig.Trigger(e.Transform, lhQuadMesh, lhSpriteAlphaMat, lhSpriteAddMat, lhRingAddMat, durationSec);
+            var cam = Camera.main;
+            Quaternion camRot = cam != null ? cam.transform.rotation : Quaternion.identity;
+            Vector3 fallbackFwd = GetLeiHengForward(e, unit);
+            rig.Update(
+                e.Transform,
+                in anchor,
+                fallbackFwd,
+                e.HeadHeight,
+                visible: true,
+                cam, camRot,
+                dt: 0f,
+                clock: Mathf.Max(0.01f, unit.TimeScale),
+                block);
+            Vector3 facePos = anchor.HeadBone != null
+                ? anchor.HeadBone.position + fallbackFwd * 0.25f
+                : e.Transform.position + Vector3.up * (e.HeadHeight > 0.2f ? e.HeadHeight : 1.95f) + fallbackFwd * 0.25f;
+            SpawnLeiHengFlashLight(unit.Id, facePos, rig.FlashLightColor, 4.6f, 4.8f, 0.30f);
+        }
+
+        void StepHeroEyeLasers(
+            EyeLaserRig rig,
+            Entry e,
             int entryIndex,
             Unit unit,
-            bool desiredOn,
             bool aliveVisible,
             in EyeLaserAnchor anchor,
             Camera cam,
             Quaternion camRot)
         {
-            if (unit == null || !unit.IsAlive)
+            if (rig == null || !rig.IsActive) return;
+            if (unit == null || !unit.IsAlive || e == null || e.Transform == null)
             {
-                rig?.Stop();
+                rig.Stop();
                 return;
             }
-            if (!desiredOn && (rig == null || !rig.IsActive)) return;
-
-            EnsureSharedLeiHengVfxAssets();
-            rig ??= new EyeLaserRig(style);
             block ??= new MaterialPropertyBlock();
             float clock = ResolveUnitClock(entryIndex);
             float dt = wasWorldPaused ? 0f : frameDt * clock;
             Vector3 fallbackFwd = GetLeiHengForward(e, unit);
-            bool justIgnited = rig.SyncSustained(
-                desiredOn,
+            rig.Update(
                 e.Transform,
-                lhQuadMesh, lhSpriteAlphaMat, lhSpriteAddMat, lhRingAddMat,
                 in anchor,
                 fallbackFwd,
                 e.HeadHeight,
@@ -134,13 +159,6 @@ namespace Fbt.View
                 cam, camRot,
                 dt, clock,
                 block);
-            if (justIgnited && aliveVisible && e.Transform != null)
-            {
-                Vector3 facePos = anchor.HeadBone != null
-                    ? anchor.HeadBone.position + fallbackFwd * 0.25f
-                    : e.Transform.position + Vector3.up * (e.HeadHeight > 0.2f ? e.HeadHeight : 1.95f) + fallbackFwd * 0.25f;
-                SpawnLeiHengFlashLight(unit.Id, facePos, rig.FlashLightColor, 4.6f, 4.8f, 0.30f);
-            }
         }
 
         internal static string ResolveIdleClip(Simulation world, Unit unit, Animation anim) =>

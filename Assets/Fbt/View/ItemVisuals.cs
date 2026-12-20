@@ -400,11 +400,12 @@ namespace Fbt.View
                 {
                     float totalPoison = ItemCatalog.HitogamiRatPoisonDps * ItemCatalog.HitogamiRatPoisonDuration;
                     return DescriptionBlocks.Create()
-                        .Summary($"Выпускает крысу на выбранного врага. Добежав до цели, она запрыгивает ей на голову, раздувается в течение {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.HitogamiRatInflateDuration, "0.##"))} и взрывается по площади, нанося магический урон и заражая ядом всех врагов в радиусе взрыва.")
+                        .Summary($"Заражает выбранное здание крысой Хитогами. Когда враг проходит рядом со зданием, крыса выбегает, преследует его до {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.HitogamiRatChaseLifetime, "0.#"))}, запрыгивает на голову, раздувается {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.HitogamiRatInflateDuration, "0.##"))} и взрывается по площади, нанося магический урон и заражая ядом всех врагов в радиусе взрыва.")
+                        .Stat("Заражение здания", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.CastRange(id), "0"))} {DescriptionBlocks.Muted("· срабатывание в радиусе")} {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.HitogamiRatTriggerRadius, "0"))} {DescriptionBlocks.Muted("от стен здания")}")
+                        .Stat("Погоня", $"до {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.HitogamiRatChaseLifetime, "0.#"))} {DescriptionBlocks.Muted("· скорость")} {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.HitogamiRatMoveSpeed, "0"))}")
                         .Stat("Взрыв по площади", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.HitogamiRatExplosionRadius, "0"))} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Damage(ItemCatalog.HitogamiRatExplosionDamage, null, isPure: false)}")
                         .Stat("Заражение ядом", $"{DescriptionBlocks.Damage(ItemCatalog.HitogamiRatPoisonDps, null, isPure: false)}{DescriptionBlocks.Muted("/с в течение")} {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.HitogamiRatPoisonDuration, "0.#"))} {DescriptionBlocks.Muted($"(всего {DescriptionBlocks.Num(totalPoison, "0")} · всем задетым врагам)")}")
-                        .Stat("Дальность / погоня", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.CastRange(id), "0"))} {DescriptionBlocks.Muted("· скорость")} {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.HitogamiRatMoveSpeed, "0"))} {DescriptionBlocks.Muted("· до")} {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.HitogamiRatChaseLifetime, "0.#"))}")
-                        .Note("Не прерывает способности и не оглушает · яд снимается развеиванием · не даёт обзора · складывается в стопку.")
+                        .Note("Скрыта от врагов до срабатывания · не прерывает способности и не оглушает · яд снимается развеиванием · не даёт обзора · пропадает в конце раунда · складывается в стопку.")
                         .ToString();
                 }
                 case ItemId.Squash:
@@ -569,7 +570,7 @@ namespace Fbt.View
                         .Stat("Прямой удар", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(DuelState.BigBobDirectRadius, "0"))} · {DescriptionBlocks.Damage(DuelState.BigBobDirectDamage, null, isPure: false)} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(DuelState.BigBobDirectStunDuration, "0.#"))} {DescriptionBlocks.Muted("в блин")}")
                         .Stat("Край удара", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(DuelState.BigBobImpactRadius, "0"))} · {DescriptionBlocks.Damage(DuelState.BigBobSplashDamage, null, isPure: false)} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(DuelState.BigBobSplashStunDuration, "0.#"))}")
                         .Stat("Преследование", $"дальность прыжка {DescriptionBlocks.Val(DescriptionBlocks.Num(DuelState.BigBobHopRange, "0"))} {DescriptionBlocks.Muted("· без LVL · до конца раунда")}")
-                        .Note("Одноразовый · не бьёт союзников · исчезает в конце раунда.")
+                        .Note("Одноразовый · не бьёт союзников · исчезает в конце раунда · отключён на арене события «Дуэль».")
                         .ToString();
                 case ItemId.DuelBigBob:
                     return DescriptionBlocks.Create()

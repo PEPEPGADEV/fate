@@ -264,8 +264,8 @@ namespace Fbt.Core
         static readonly int[] BrunoSlots = { 6, 7, 15, 13, 0, 14, 11, 2 };
         // Q (6) automatically switches to melee (7). Keep existing ability indices stable.
         static readonly int[] RohanSlots = { 6, 5, 1, 0, 3, 2, 4, 11 };
-        // Tohno Shiki (sandbox): Q(0), W(1), E(2), D(3 = stance swap), F(5 = SatsujinkiF, hidden until 100 Tohno stacks), R(4 = 17·Split), G(10 = Mystic Eyes);
-        // hidden Nanaya stance skills at 6 (Q), 7 (W), 8 (E), 9 (R), 11 (G).
+        // Tohno Shiki (sandbox): Q(0), W(1), E(2), D(3 = stance swap), F(5 = SatsujinkiF / NanayaF), R(4 = 17·Split), G(10 = Mystic Eyes);
+        // hidden Nanaya stance skills at 6 (Q), 7 (W), 8 (E), 9 (R), 11 (G), 12 (F), 13 (F-Q), 14 (F-W), 15 (Q2 after W), 16 (E2 after W).
         static readonly int[] TohnoShikiSlots = { 0, 1, 2, 3, 5, 4, -1, 10 };
         // Q W E D F [skip R] + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, 3, 4, -1, 5, 6 };
@@ -553,12 +553,26 @@ namespace Fbt.Core
                     var nr = unit.AddAbility(NanayaR.FromData());
                     var tg = unit.AddAbility(TohnoShikiCombo.FromData());
                     var ng = unit.AddAbility(NanayaCombo.FromData());
+                    var nf = unit.AddAbility(NanayaF.FromData());
+                    var nfQ = unit.AddAbility(new NanayaFRouteOrder(nf, isRelease: false));
+                    var nfW = unit.AddAbility(new NanayaFRouteOrder(nf, isRelease: true));
+                    var nq2 = unit.AddAbility(NanayaQ2.FromData());
+                    var ne2 = unit.AddAbility(NanayaE2.FromData());
                     nq.CastFrom = tq;
                     nw.CastFrom = tw;
                     ne.CastFrom = te;
                     nr.CastFrom = tr;
                     ng.CastFrom = tg;
-                    td.NanayaSkills = new Ability[] { nq, nw, ne, nr, ng };
+                    nf.CastFrom = sf;
+                    nfQ.CastFrom = tq;
+                    nfW.CastFrom = tw;
+                    nq2.CastFrom = tq;
+                    ne2.CastFrom = te;
+                    nf.RouteQ = nfQ;
+                    nf.RouteW = nfW;
+                    nw.FollowUpQ2 = nq2;
+                    nw.FollowUpE2 = ne2;
+                    td.NanayaSkills = new Ability[] { nq, nw, ne, nr, ng, nf };
                     return;
                 }
                 case Kiritsugu:

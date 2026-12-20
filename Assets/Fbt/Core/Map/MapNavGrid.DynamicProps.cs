@@ -150,6 +150,8 @@ namespace Fbt.Core
                 compBounds = src.compBounds,
                 props = src.props,
                 propSpatialGrid = spatial,
+                buildings = src.buildings,
+                buildingIdByCell = src.buildingIdByCell,
                 dashZones = src.dashZones,
                 dashStepMask = src.dashStepMask,
                 jumpObstacleTops = src.jumpObstacleTops,

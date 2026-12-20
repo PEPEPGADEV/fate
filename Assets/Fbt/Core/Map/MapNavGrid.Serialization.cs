@@ -434,6 +434,7 @@ namespace Fbt.Core
             }
 
             BuildDashNavigationCaches();
+            BuildBuildingCache();
         }
 
 

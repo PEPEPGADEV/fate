@@ -66,6 +66,7 @@ namespace Fbt.View
             public MangRingRig MangRig;
             public ShinAuraRig ShinRig;
             public EyeLaserRig EyeLasers;
+            public VespaShinPhase SeenEyeLaserShinPhase = VespaShinPhase.Charging;
             public VespaVoiceState Voice;
 
             public void MarkSeen(Simulation drawnWorld, Unit unit, Entry e, bool resetActive)
@@ -76,6 +77,7 @@ namespace Fbt.View
                 SeenWSlashTick = w?.LastSlashTick ?? -1;
                 var d = VespaD.Of(unit);
                 SeenBurstTick = d?.LastBurstTick ?? -1;
+                SeenEyeLaserShinPhase = d?.ShinPhase ?? VespaShinPhase.Charging;
                 MarkVespaVoiceSeen(this, unit);
                 var f = VespaF.Of(unit);
                 SeenFMoveBurstTick = f?.LastMoveBurstTick ?? -1;
@@ -228,10 +230,12 @@ namespace Fbt.View
                 owner.UpdateVespaEyeLasers(e, entryIndex, e.CurrentUnit, this);
         }
 
+        static EyeLaserAnchor MakeVespaEyeAnchor(VespaLoadoutView vv) =>
+            EyeLaserAnchor.FromEyeBones(vv.HeadBone, vv.EyeLBone, vv.EyeRBone, forwardOffset: 0.066f, upOffset: 0.005f);
+
         void UpdateVespaEyeLasers(Entry e, int entryIndex, Unit unit, VespaLoadoutView vv)
         {
-            bool shinActive = unit != null && unit.IsAlive && ShinModifier.Of(unit) != null;
-            if (!shinActive && (vv.EyeLasers == null || !vv.EyeLasers.IsActive)) return;
+            if (vv.EyeLasers == null || !vv.EyeLasers.IsActive) return;
 
             bool aliveVisible = unit != null && unit.IsAlive && !e.HiddenByFog && !e.HiddenInSky && !e.MeshHidden
                 && e.Transform != null && e.Transform.gameObject.activeSelf;
@@ -239,9 +243,8 @@ namespace Fbt.View
 
             var cam = Camera.main;
             Quaternion camRot = cam != null ? cam.transform.rotation : Quaternion.identity;
-            var eyeAnchor = EyeLaserAnchor.FromEyeBones(vv.HeadBone, vv.EyeLBone, vv.EyeRBone, forwardOffset: 0.066f, upOffset: 0.005f);
-            SyncHeroEyeLasers(ref vv.EyeLasers, EyeLaserStyle.Gold, e, entryIndex, unit,
-                shinActive, aliveVisible, in eyeAnchor, cam, camRot);
+            var eyeAnchor = MakeVespaEyeAnchor(vv);
+            StepHeroEyeLasers(vv.EyeLasers, e, entryIndex, unit, aliveVisible, in eyeAnchor, cam, camRot);
         }
 
         static VespaLoadoutView EnsureVespa(Entry e)
@@ -433,6 +436,23 @@ namespace Fbt.View
 
             ShowVespaExecute(e, vv, drawnWorld, unit, hidden);
             StepVespaPassiveVoice(e, vv, unit, hidden);
+            var vd = VespaD.Of(unit);
+            if (!unit.IsAlive)
+            {
+                vv.SeenEyeLaserShinPhase = vd?.ShinPhase ?? VespaShinPhase.Charging;
+            }
+            else if (vd != null)
+            {
+                var prevPhase = vv.SeenEyeLaserShinPhase;
+                var curPhase = vd.ShinPhase;
+                vv.SeenEyeLaserShinPhase = curPhase;
+                if (curPhase == VespaShinPhase.DualMang && prevPhase != VespaShinPhase.DualMang && !hidden)
+                {
+                    ResolveVespaWeaponBones(e, vv);
+                    var eyeAnchor = MakeVespaEyeAnchor(vv);
+                    TriggerHeroEyeLasers(ref vv.EyeLasers, EyeLaserStyle.Gold, e, unit, in eyeAnchor);
+                }
+            }
 
             // 1. Cast windup golden reality rift (T, E2, & Combo prep) + 360-deg golden shield (E2 cast).
             bool casterVisible = !hidden && unit.IsAlive && e.Transform != null && e.Transform.gameObject.activeSelf;

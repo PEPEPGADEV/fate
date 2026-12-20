@@ -230,7 +230,8 @@ namespace Fbt.Core.Tests
         [Test]
         public void BigBob_IsRedTierBlackMarket10kItem_HuntsEnemiesAllRound_AndDespawnsOnRoundEnd()
         {
-            Assert.AreEqual(10000, ItemCatalog.Cost(ItemId.BigBob));
+            Assert.AreEqual(12500, ItemCatalog.Cost(ItemId.BigBob));
+            Assert.AreEqual(30f, ItemCatalog.BaseCooldown(ItemId.BigBob), 0.001f);
             Assert.AreEqual(0, ItemCatalog.CombatLevelOf(ItemId.BigBob));
             Assert.AreEqual(450f, ItemCatalog.CastRange(ItemId.BigBob), 0.001f);
             Assert.AreEqual(ItemTargetKind.Point, ItemCatalog.TargetKindOf(ItemId.BigBob));
@@ -263,7 +264,7 @@ namespace Fbt.Core.Tests
                 }
             }
             Assert.IsTrue(inRed, "BigBob must belong to BlackMarketTier.Red.");
-            Assert.AreEqual(10000, startPrice);
+            Assert.AreEqual(12500, startPrice);
 
             // Regular match round: cast BigBob onto a ground point, verify it stays alive during the fight,
             // chases invisible enemies without hurting allies, and vanishes when the round ends.
@@ -282,9 +283,12 @@ namespace Fbt.Core.Tests
             enemy.MaxHealth = 4000f;
             sim.ApplyModifier<InvisibleModifier>(enemy, enemy, 20f);
             Assert.IsTrue(sim.TryAddItem(owner, ItemId.BigBob));
+            Assert.IsTrue(sim.TryAddItem(owner, ItemId.BigBob));
             Assert.IsTrue(sim.Apply(owner, Order.UseItem(0, new Vector2(200f, 0f))));
             StepSeconds(sim, 0.05f);
             Assert.IsTrue(owner.Inventory[0].IsEmpty, "BigBob must be consumed on use.");
+            Assert.AreEqual(ItemCatalog.BigBobCooldown - 0.05f, owner.Inventory[1].CooldownRemaining, 0.15f, "Second BigBob copy must share the 30 s cooldown.");
+            Assert.IsFalse(sim.Apply(owner, Order.UseItem(1, new Vector2(200f, 0f))), "Second BigBob cannot be cast while on 30 s cooldown.");
 
             var bob = FindSquash(sim);
             Assert.IsNotNull(bob, "BigBob summon must spawn in regular round.");

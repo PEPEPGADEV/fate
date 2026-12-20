@@ -12,15 +12,35 @@ namespace Fbt.View
     /// </summary>
     internal sealed class QteTrialOverlay
     {
-        const int MaxBeatPips = 8;
+        const int MaxBeatPips = 16;
         const int MaxGuardShards = 6;
-        const float CoreRadius = 42f;
+        const byte PhaseClashId = 240;
+        const byte PhaseOutroWinId = 241;
+        const byte PhaseOutroFailId = 242;
+        const float CoreRadius = 40f;
         const float TargetRadius = 56f;
-        const float ApproachStartMult = 2.55f;
-        const float ApproachEndMult = 0.62f;
+        const float ApproachStartRadius = 142f;
+        const float ApproachMinRadius = 43f;
         const float ShockwaveDuration = 0.42f;
-        const float CalloutDuration = 0.85f;
+        const float CalloutDuration = 0.80f;
         const float ClashBarWidth = 440f;
+
+        // Optional hero-agnostic 3D-projected live prompt anchor set by active QTE directors.
+        static bool hasLivePromptAnchor;
+        static float livePromptAnchorX = 0.5f;
+        static float livePromptAnchorY = 0.5f;
+
+        internal static void SetLivePromptAnchor(float viewportX, float topDownY)
+        {
+            hasLivePromptAnchor = true;
+            livePromptAnchorX = Mathf.Clamp(viewportX, 0.22f, 0.78f);
+            livePromptAnchorY = Mathf.Clamp(topDownY, 0.24f, 0.72f);
+        }
+
+        internal static void ClearLivePromptAnchor()
+        {
+            hasLivePromptAnchor = false;
+        }
 
         static readonly Color LetterboxBg = new Color(5f / 255f, 4f / 255f, 8f / 255f, 0.92f);
         static readonly Color ObsidianCore = new Color(0.028f, 0.022f, 0.052f, 0.88f);
@@ -72,6 +92,7 @@ namespace Fbt.View
 
         readonly VisualElement keycapWrap;
         readonly Label keycapLabel;
+        readonly Label roleTagLabel;
         readonly Label calloutLabel;
 
         readonly VisualElement clashWrap;
@@ -90,6 +111,7 @@ namespace Fbt.View
         readonly Label outcomeTitle;
         readonly Label outcomeBranch;
         readonly Label outcomeStats;
+        readonly VisualElement exitVeil;
 
         readonly HudMeshBuilder ringMesh = new HudMeshBuilder(1024, 3072);
 
@@ -125,6 +147,8 @@ namespace Fbt.View
         // Timing ring draw snapshot
         bool drawTimingRing;
         bool drawPromptResolved;
+        QtePromptRole drawPromptRole = QtePromptRole.Defense;
+        QtePromptRole shownRoleTag = (QtePromptRole)255;
         float drawAnchorX = 0.5f;
         float drawAnchorY = 0.5f;
         float drawProgress;
@@ -279,6 +303,12 @@ namespace Fbt.View
             keycapLabel = HudChrome.AddLabel(keycapWrap, "Q", 30f, Color.white, bold: true, center: true, spacing: 0.8f);
             keycapLabel.style.unityTextOutlineWidth = 1.4f;
             keycapLabel.style.unityTextOutlineColor = DarkOutline;
+
+            roleTagLabel = HudChrome.AddLabel(keycapWrap, "", 10.5f, Branch3Soft, bold: true, center: true, spacing: 2.0f);
+            roleTagLabel.style.position = Position.Absolute;
+            roleTagLabel.style.top = -34f;
+            roleTagLabel.style.unityTextOutlineWidth = 1.2f;
+            roleTagLabel.style.unityTextOutlineColor = DarkOutline;
             root.Add(keycapWrap);
 
             // Pop-in / fade-out judgment callout near the resolved timing prompt.
@@ -459,6 +489,13 @@ namespace Fbt.View
 
             root.Add(outcomeBanner);
 
+            // Fullscreen exit fade veil drawn ABOVE letterbox & outcome banner so QTE dissolves smoothly back to Fuyuki.
+            exitVeil = new VisualElement { name = "qte-exit-veil", pickingMode = PickingMode.Ignore };
+            exitVeil.usageHints |= UsageHints.DynamicColor;
+            exitVeil.StretchToParentSize();
+            exitVeil.style.display = DisplayStyle.None;
+            root.Add(exitVeil);
+
             EnsureSettingsSubscription(settings ?? GameSettings.Current);
             root.RegisterCallback<DetachFromPanelEvent>(_ => DetachSettingsSubscription());
             parent?.Add(root);
@@ -582,6 +619,8 @@ namespace Fbt.View
             activeBeatIndex = -1;
             drawTimingRing = false;
             drawPromptResolved = false;
+            drawPromptRole = QtePromptRole.Defense;
+            shownRoleTag = (QtePromptRole)255;
             ringFadeAlpha = 0f;
             hasLastRingPose = false;
             lastRingAnchorX = 0.5f;
@@ -600,6 +639,8 @@ namespace Fbt.View
             HudChrome.SetDisplay(calloutLabel, false);
             HudChrome.SetDisplay(clashWrap, false);
             HudChrome.SetDisplay(outcomeBanner, false);
+            HudChrome.SetDisplay(exitVeil, false);
+            ClearLivePromptAnchor();
             ringCanvas.MarkDirtyRepaint();
             root.style.display = DisplayStyle.None;
         }
@@ -657,9 +698,9 @@ namespace Fbt.View
             {
                 shownPhaseId = state.PhaseId;
                 subtitleLabel.text = FormatPhaseSubtitle(state.PhaseId, state.OpponentId);
-                subtitleLabel.style.color = state.PromptKind == QtePromptKind.ClashMash || state.PhaseId == 9
+                subtitleLabel.style.color = state.PromptKind == QtePromptKind.ClashMash || state.PhaseId == PhaseClashId
                     ? RingPerfectGold
-                    : (state.Outcome == QteTrialOutcome.Failure || state.PhaseId == 11 ? JudgeMissCol : IvoryText);
+                    : (state.Outcome == QteTrialOutcome.Failure || state.PhaseId == PhaseOutroFailId ? JudgeMissCol : IvoryText);
             }
 
             if (guardBreakFlash > 0f)
@@ -683,7 +724,8 @@ namespace Fbt.View
         {
             int totalBeats = Mathf.Clamp(state.TotalBeats > 0 ? state.TotalBeats : 5, 1, MaxBeatPips);
             int completed = Mathf.Clamp(state.CompletedBeats, 0, totalBeats);
-            int nextActive = state.PhaseId >= 2 && state.PhaseId <= 9 && completed < totalBeats ? completed : -1;
+            bool inActiveExchange = (state.PhaseId >= 2 && state.PhaseId < PhaseClashId) || state.PhaseId == PhaseClashId;
+            int nextActive = inActiveExchange && completed < totalBeats ? completed : -1;
 
             if (totalBeats != shownTotalBeats || completed != shownCompletedBeats || nextActive != activeBeatIndex)
             {
@@ -691,6 +733,8 @@ namespace Fbt.View
                 shownCompletedBeats = completed;
                 activeBeatIndex = nextActive;
 
+                float pipW = totalBeats > 10 ? 13f : (totalBeats > 8 ? 16f : 22f);
+                float pipGap = totalBeats > 10 ? 3.5f : 5f;
                 for (int i = 0; i < MaxBeatPips; i++)
                 {
                     var pip = beatPips[i];
@@ -700,6 +744,8 @@ namespace Fbt.View
                         continue;
                     }
                     HudChrome.SetDisplay(pip, true);
+                    pip.style.width = pipW;
+                    pip.style.marginLeft = i == 0 ? 0f : pipGap;
                     if (i < completed)
                     {
                         pip.style.backgroundColor = currentAccent;
@@ -757,14 +803,17 @@ namespace Fbt.View
 
         void UpdateTimingRingAndJudge(in QteTrialHudState state, GameSettings settings, float dt)
         {
-            float clampedX = Mathf.Clamp(state.ScreenAnchorX > 0.001f ? state.ScreenAnchorX : 0.5f, 0.12f, 0.88f);
-            float clampedY = Mathf.Clamp(state.ScreenAnchorY > 0.001f ? state.ScreenAnchorY : 0.5f, 0.18f, 0.82f);
+            float rawX = hasLivePromptAnchor ? livePromptAnchorX : (state.ScreenAnchorX > 0.001f ? state.ScreenAnchorX : 0.5f);
+            float rawY = hasLivePromptAnchor ? livePromptAnchorY : (state.ScreenAnchorY > 0.001f ? state.ScreenAnchorY : 0.5f);
+            float clampedX = Mathf.Clamp(rawX, 0.18f, 0.82f);
+            float clampedY = Mathf.Clamp(rawY, 0.22f, 0.74f);
 
-            // Detect new prompt judgment event for shockwave + callout.
+            // Detect new prompt judgment event for shockwave + callout (never over Outro banners).
             if (state.JudgeSeq != lastJudgeSeq)
             {
                 lastJudgeSeq = state.JudgeSeq;
-                if (state.JudgeSeq > 0 && state.LastJudge != QteJudge.None)
+                bool isOutro = state.PhaseId >= PhaseOutroWinId || state.Outcome != QteTrialOutcome.None;
+                if (!isOutro && state.JudgeSeq > 0 && state.LastJudge != QteJudge.None)
                 {
                     bool usePrevPose = (!state.PromptResolved || state.PromptKind != QtePromptKind.TimingRing) && hasLastRingPose;
                     float fxX = usePrevPose ? lastRingAnchorX : clampedX;
@@ -790,10 +839,11 @@ namespace Fbt.View
             {
                 drawTimingRing = true;
                 drawPromptResolved = state.PromptResolved;
+                drawPromptRole = state.PromptRole;
                 drawAnchorX = clampedX;
                 drawAnchorY = clampedY;
                 drawProgress = Mathf.Clamp01(state.WindowProgress);
-                drawSweetCenter = Mathf.Clamp(state.SweetSpotCenter > 0.01f ? state.SweetSpotCenter : 0.78f, 0.1f, 0.95f);
+                drawSweetCenter = Mathf.Clamp(state.SweetSpotCenter > 0.01f ? state.SweetSpotCenter : 0.72f, 0.1f, 0.95f);
                 drawPerfectHalf = Mathf.Max(0.01f, state.PerfectHalfWidth);
                 drawGoodHalf = Mathf.Max(drawPerfectHalf + 0.01f, state.GoodHalfWidth);
                 if (!state.PromptResolved)
@@ -820,6 +870,23 @@ namespace Fbt.View
                     keycapWrap.style.top = Length.Percent(clampedY * 100f);
                     keycapWrap.style.opacity = ringFadeAlpha;
 
+                    if (state.PromptRole != shownRoleTag)
+                    {
+                        shownRoleTag = state.PromptRole;
+                        roleTagLabel.text = state.PromptRole switch
+                        {
+                            QtePromptRole.Offense => "АТАКУЙ!",
+                            QtePromptRole.Finisher => "РАССЕКИ!",
+                            _ => "ОТРАЗИ",
+                        };
+                        roleTagLabel.style.color = state.PromptRole switch
+                        {
+                            QtePromptRole.Offense => Branch3Soft,
+                            QtePromptRole.Finisher => RingPerfectGold,
+                            _ => Branch2Soft,
+                        };
+                    }
+
                     if (state.ExpectedKey != shownExpectedKey || settingsVersion != shownKeySettingsVer)
                     {
                         shownExpectedKey = state.ExpectedKey;
@@ -830,10 +897,10 @@ namespace Fbt.View
                     }
 
                     bool inPerfect = Mathf.Abs(drawProgress - drawSweetCenter) <= drawPerfectHalf;
-                    bool pastSweet = drawProgress > drawSweetCenter + drawPerfectHalf;
+                    bool inLateMiss = drawProgress > drawSweetCenter + drawGoodHalf;
                     keycapLabel.style.color = inPerfect
                         ? RingPerfectFlare
-                        : (pastSweet ? Branch1Soft : Color.white);
+                        : (inLateMiss ? Branch1Soft : Color.white);
                     float keyScale = inPerfect ? 1.10f : 1f;
                     keycapWrap.style.scale = new StyleScale(new Scale(new Vector3(keyScale, keyScale, 1f)));
                 }
@@ -956,8 +1023,8 @@ namespace Fbt.View
             var outcome = state.Outcome;
             if (outcome == QteTrialOutcome.None)
             {
-                if (state.PhaseId == 7) outcome = QteTrialOutcome.Victory;
-                else if (state.PhaseId == 8) outcome = QteTrialOutcome.Failure;
+                if (state.PhaseId == PhaseOutroWinId) outcome = QteTrialOutcome.Victory;
+                else if (state.PhaseId == PhaseOutroFailId) outcome = QteTrialOutcome.Failure;
             }
 
             if (outcome == QteTrialOutcome.None)
@@ -968,10 +1035,29 @@ namespace Fbt.View
                     outcomeAnim = 0f;
                     HudChrome.SetDisplay(outcomeBanner, false);
                 }
+                HudChrome.SetDisplay(exitVeil, false);
                 return;
             }
 
-            int timingTotal = state.TotalBeats > 1 ? state.TotalBeats - 1 : 4;
+            // Smooth full-screen exit dissolve over letterbox & banner during the last 0.36 s of Outro.
+            float rem = Mathf.Max(0f, state.PhaseDuration - state.PhaseElapsed);
+            if (state.PhaseDuration > 0.4f && rem < 0.36f)
+            {
+                float fadeU = Mathf.Clamp01(1f - rem / 0.36f);
+                float veilAlpha = fadeU * fadeU * 0.96f;
+                exitVeil.style.backgroundColor = outcome == QteTrialOutcome.Victory
+                    ? new Color(0.98f, 0.96f, 1.00f, veilAlpha)
+                    : new Color(0.02f, 0.01f, 0.03f, veilAlpha);
+                HudChrome.SetDisplay(exitVeil, true);
+            }
+            else
+            {
+                HudChrome.SetDisplay(exitVeil, false);
+            }
+
+            int timingTotal = (state.OpponentId == 1 || state.OpponentId == 2)
+                ? Mathf.Max(1, state.TotalBeats)
+                : (state.TotalBeats > 1 ? state.TotalBeats - 1 : 4);
             int perfectTotal = Mathf.Max(timingTotal, state.PerfectCount);
 
             if (outcome != shownOutcome
@@ -1047,46 +1133,67 @@ namespace Fbt.View
 
                 bool inPerfect = !drawPromptResolved && Mathf.Abs(p - sweet) <= drawPerfectHalf;
                 bool inGood = !drawPromptResolved && Mathf.Abs(p - sweet) <= drawGoodHalf;
-                bool pastSweet = !drawPromptResolved && p > sweet + drawPerfectHalf;
+                bool inLateMiss = !drawPromptResolved && p > sweet + drawGoodHalf;
 
-                // 1. Good-zone annulus band centered around TargetRadius.
+                bool isOffense = drawPromptRole == QtePromptRole.Offense;
+                bool isFinisher = drawPromptRole == QtePromptRole.Finisher;
+                Color roleAccent = isFinisher ? RingPerfectGold : (isOffense ? Branch3Accent : currentAccent);
+                Color roleSoft = isFinisher ? RingPerfectFlare : (isOffense ? Branch3Soft : currentAccentSoft);
+                Color roleGlow = isFinisher ? Branch1Accent : (isOffense ? Branch3Accent : currentSecondaryGlow);
+
+                // 1. Good-zone annulus band centered around TargetRadius matching exact GoodHalfWidth.
                 float rGoodOuter = ComputeApproachRadius(Mathf.Clamp01(sweet - drawGoodHalf), sweet);
                 float rGoodInner = ComputeApproachRadius(Mathf.Clamp01(sweet + drawGoodHalf), sweet);
-                rGoodInner = Mathf.Max(CoreRadius + 1.5f, Mathf.Min(TargetRadius - 4f, rGoodInner));
-                rGoodOuter = Mathf.Max(TargetRadius + 5f, Mathf.Min(TargetRadius + 24f, rGoodOuter));
+                rGoodInner = Mathf.Max(ApproachMinRadius, Mathf.Min(TargetRadius - 3f, rGoodInner));
+                rGoodOuter = Mathf.Max(TargetRadius + 5f, Mathf.Min(ApproachStartRadius - 8f, rGoodOuter));
                 float goodMidR = (rGoodInner + rGoodOuter) * 0.5f;
                 float goodBandW = Mathf.Max(4f, rGoodOuter - rGoodInner);
 
-                Color goodTint = inPerfect ? RingPerfectGold : currentAccent;
-                float goodAlpha = (inGood ? 0.24f : 0.14f) * alpha;
+                Color goodTint = inPerfect ? RingPerfectGold : roleAccent;
+                float goodAlpha = (inGood ? 0.28f : 0.15f) * alpha;
                 mb.AddRing(c, goodMidR, goodBandW, WithAlpha(goodTint, goodAlpha), segments: 56);
-                mb.AddRing(c, rGoodOuter, 1.2f, WithAlpha(goodTint, 0.34f * alpha), segments: 56);
-                mb.AddRing(c, rGoodInner, 1.1f, WithAlpha(goodTint, 0.26f * alpha), segments: 48);
+                mb.AddRing(c, rGoodOuter, 1.2f, WithAlpha(goodTint, 0.36f * alpha), segments: 56);
+                mb.AddRing(c, rGoodInner, 1.1f, WithAlpha(goodTint, 0.28f * alpha), segments: 48);
 
-                // 2. Translucent obsidian core circle (r = 42 px) with crisp accent rim.
+                // 2. Translucent obsidian core circle (r = 40 px) with role-coded accent rim.
                 mb.AddDisc(c, CoreRadius, WithAlpha(ObsidianCore, ObsidianCore.a * alpha), segments: 48);
                 Color rimCol = inPerfect
                     ? RingPerfectGold
-                    : (pastSweet ? RingLateCrimson : currentAccent);
-                mb.AddRing(c, CoreRadius, 2.2f, WithAlpha(rimCol, 0.90f * alpha), segments: 48);
-                mb.AddRing(c, CoreRadius - 3.5f, 1.0f, WithAlpha(Color.white, 0.16f * alpha), segments: 44);
+                    : (inLateMiss ? RingLateCrimson : roleAccent);
+                mb.AddRing(c, CoreRadius, isFinisher ? 2.8f : 2.2f, WithAlpha(rimCol, 0.92f * alpha), segments: 48);
+                mb.AddRing(c, CoreRadius - 3.5f, 1.0f, WithAlpha(Color.white, 0.18f * alpha), segments: 44);
 
-                // 3. Perfect target ring at TargetRadius = 56 px + cardinal anime ticks.
-                float targetWidth = inPerfect ? 4.2f : 2.6f;
-                Color targetCol = inPerfect ? RingPerfectFlare : Color.Lerp(currentAccentSoft, Color.white, 0.55f);
-                Color haloCol = inPerfect ? RingPerfectGold : currentSecondaryGlow;
-                mb.AddRing(c, TargetRadius, inPerfect ? 12f : 7.5f, WithAlpha(haloCol, (inPerfect ? 0.42f : 0.20f) * alpha), segments: 56);
-                mb.AddRing(c, TargetRadius, targetWidth, WithAlpha(targetCol, (inPerfect ? 1.0f : 0.92f) * alpha), segments: 56);
+                // 3. Perfect target ring at TargetRadius = 56 px + role-specific reticle ticks:
+                //    Defense = cardinal cross ticks, Offense = 45° Death-Point X-slashes, Finisher = 8-ray radiant star!
+                float targetWidth = inPerfect ? 4.4f : (isFinisher ? 3.2f : 2.6f);
+                Color targetCol = inPerfect ? RingPerfectFlare : Color.Lerp(roleSoft, Color.white, 0.55f);
+                Color haloCol = inPerfect ? RingPerfectGold : roleGlow;
+                mb.AddRing(c, TargetRadius, inPerfect ? 13f : (isFinisher ? 10f : 7.5f), WithAlpha(haloCol, (inPerfect ? 0.44f : 0.24f) * alpha), segments: 56);
+                mb.AddRing(c, TargetRadius, targetWidth, WithAlpha(targetCol, (inPerfect ? 1.0f : 0.94f) * alpha), segments: 56);
 
-                float tickIn = TargetRadius - 5f;
-                float tickOut = TargetRadius + (inPerfect ? 9f : 6f);
-                Color tickCol = WithAlpha(inPerfect ? RingPerfectFlare : currentAccentSoft, 0.85f * alpha);
-                mb.AddLine(new Vector2(c.x, c.y - tickOut), new Vector2(c.x, c.y - tickIn), 1.8f, tickCol);
-                mb.AddLine(new Vector2(c.x, c.y + tickIn), new Vector2(c.x, c.y + tickOut), 1.8f, tickCol);
-                mb.AddLine(new Vector2(c.x - tickOut, c.y), new Vector2(c.x - tickIn, c.y), 1.8f, tickCol);
-                mb.AddLine(new Vector2(c.x + tickIn, c.y), new Vector2(c.x + tickOut, c.y), 1.8f, tickCol);
+                float tickIn = TargetRadius - 6f;
+                float tickOut = TargetRadius + (inPerfect ? 11f : (isFinisher ? 10f : 7f));
+                Color tickCol = WithAlpha(inPerfect ? RingPerfectFlare : roleSoft, 0.90f * alpha);
+                if (!isOffense || isFinisher)
+                {
+                    mb.AddLine(new Vector2(c.x, c.y - tickOut), new Vector2(c.x, c.y - tickIn), 1.9f, tickCol);
+                    mb.AddLine(new Vector2(c.x, c.y + tickIn), new Vector2(c.x, c.y + tickOut), 1.9f, tickCol);
+                    mb.AddLine(new Vector2(c.x - tickOut, c.y), new Vector2(c.x - tickIn, c.y), 1.9f, tickCol);
+                    mb.AddLine(new Vector2(c.x + tickIn, c.y), new Vector2(c.x + tickOut, c.y), 1.9f, tickCol);
+                }
+                if (isOffense || isFinisher)
+                {
+                    const float D = 0.70710678f;
+                    float dIn = TargetRadius - (isFinisher ? 9f : 7f);
+                    float dOut = TargetRadius + (inPerfect ? 14f : (isFinisher ? 15f : 11f));
+                    float dW = isFinisher ? 2.4f : 2.1f;
+                    mb.AddLine(c + new Vector2(D * dIn, D * dIn), c + new Vector2(D * dOut, D * dOut), dW, tickCol);
+                    mb.AddLine(c + new Vector2(-D * dIn, D * dIn), c + new Vector2(-D * dOut, D * dOut), dW, tickCol);
+                    mb.AddLine(c + new Vector2(D * dIn, -D * dIn), c + new Vector2(D * dOut, -D * dOut), dW, tickCol);
+                    mb.AddLine(c + new Vector2(-D * dIn, -D * dIn), c + new Vector2(-D * dOut, -D * dOut), dW, tickCol);
+                }
 
-                // 4. Shrinking approach ring (2.55x -> 1.00x at sweet spot -> 0.62x at 1.0).
+                // 4. Shrinking approach ring at uniform linear speed (never overlaps keycap text).
                 if (!drawPromptResolved)
                 {
                     float approachR = ComputeApproachRadius(p, sweet);
@@ -1095,13 +1202,14 @@ namespace Fbt.View
                     {
                         approachCol = RingPerfectGold;
                     }
-                    else if (pastSweet)
+                    else if (inLateMiss)
                     {
                         approachCol = RingLateCrimson;
                     }
                     else if (inGood)
                     {
-                        float t = Mathf.Clamp01(1f - (sweet - p - drawPerfectHalf) / Mathf.Max(0.01f, drawGoodHalf - drawPerfectHalf));
+                        float distFromPerfect = Mathf.Max(0f, Mathf.Abs(p - sweet) - drawPerfectHalf);
+                        float t = Mathf.Clamp01(1f - distFromPerfect / Mathf.Max(0.01f, drawGoodHalf - drawPerfectHalf));
                         approachCol = Color.Lerp(RingApproachIce, RingPerfectGold, t);
                     }
                     else
@@ -1154,9 +1262,10 @@ namespace Fbt.View
         {
             float sweet = Mathf.Clamp(sweetCenter, 0.1f, 0.95f);
             float p = Mathf.Clamp01(windowProgress);
-            return p <= sweet
-                ? Mathf.Lerp(ApproachStartMult * TargetRadius, TargetRadius, p / sweet)
-                : Mathf.Lerp(TargetRadius, ApproachEndMult * TargetRadius, (p - sweet) / (1f - sweet));
+            // Constant shrink velocity across the sweet spot, softly clamped above the core keycap rim.
+            float pxPerUnit = (ApproachStartRadius - TargetRadius) / sweet;
+            float r = TargetRadius + (sweet - p) * pxPerUnit;
+            return Mathf.Max(ApproachMinRadius, r);
         }
 
         static string ResolveKeycapText(GameSettings settings, QteKey key)
@@ -1229,14 +1338,22 @@ namespace Fbt.View
             {
                 return phaseId switch
                 {
-                    1 => "В зеркале разума стоит Тоно Сики…",
-                    2 => "Отрази стремительный выпад отражения",
-                    3 => "Перехвати нисходящий разрез клинка",
-                    4 => "Обернись и ответь на фланговую атаку",
-                    5 => "Раскрой Мистические Глаза — разруби Линию Смерти",
-                    9 => "СТОЛКНОВЕНИЕ ДВУХ «Я» — БЫСТРО ЖМИ [SPACE]!",
-                    10 => "ПРОБУЖДЕНИЕ ЗАВЕРШЕНО",
-                    11 => "РАЗУМ НЕ ВЫДЕРЖАЛ",
+                    1 => "Наная выходит на охоту — напротив стоит Тоно Сики…",
+                    2 => "ХИЩНЫЙ РЫВОК! Прорви первую стойку Тоно!",
+                    3 => "Ответный выпад Тоно — перехвати клинок и контратакуй!",
+                    4 => "УДАР С ЛЁТА! Взломай его блок вертикальным рассечением!",
+                    5 => "ДОЖИМ! Снеси защиту Тоно широким прорезом!",
+                    6 => "Удар Тоно в прыжке! Уйди с линии и ответь клинком!",
+                    7 => "СЭНСА С НЕБА! Обрушься на Тоно из-под Алой Луны!",
+                    8 => "ТОНО СНИМАЕТ ОЧКИ! Отрази первую Линию Смерти!",
+                    9 => "Шквал Мистических Глаз — уйди в тень и запусти G4!",
+                    10 => "G4 · ТЕНЕВЫЕ ДВОЙНИКИ! Рассеки Тоно с обоих флангов!",
+                    11 => "G4 · ВИХРЬ КЛОНОВ! Сбей его перекрёстным прыжком в небо!",
+                    12 => "G4 · ВОЗДУШНЫЙ ШКВАЛ! Растерзай Тоно в воздухе!",
+                    13 => "G4 · СМЕРТОНОСНЫЙ МЕЧ ТЕНЕЙ — ФИНАЛЬНЫЙ РАЗРЕЗ!",
+                    PhaseClashId => "СТОЛКНОВЕНИЕ ДВУХ «Я» — БЫСТРО ЖМИ [SPACE]!",
+                    PhaseOutroWinId => "ПРОБУЖДЕНИЕ ЗАВЕРШЕНО",
+                    PhaseOutroFailId => "РАЗУМ НЕ ВЫДЕРЖАЛ",
                     _ => "",
                 };
             }
@@ -1249,25 +1366,30 @@ namespace Fbt.View
                     3 => "Перехвати перекрёстную атаку с воздуха",
                     4 => "Обернись и разорви теневое окружение",
                     5 => "Покори обе грани — разруби Линию Смерти",
-                    9 => "СТОЛКНОВЕНИЕ С ДВУМЯ «Я» — БЫСТРО ЖМИ [SPACE]!",
-                    10 => "ПРОБУЖДЕНИЕ ЗАВЕРШЕНО",
-                    11 => "РАЗУМ НЕ ВЫДЕРЖАЛ",
+                    PhaseClashId => "СТОЛКНОВЕНИЕ С ДВУМЯ «Я» — БЫСТРО ЖМИ [SPACE]!",
+                    PhaseOutroWinId => "ПРОБУЖДЕНИЕ ЗАВЕРШЕНО",
+                    PhaseOutroFailId => "РАЗУМ НЕ ВЫДЕРЖАЛ",
                     _ => "",
                 };
             }
             return phaseId switch
             {
                 1 => "Из твоего отражения выходит Наная Сики…",
-                2 => "Отрази молниеносный выпад своего «я»",
-                3 => "Сэнса! Перепрыгни лунный удар с небес",
-                4 => "Отбей летящий клинок Нанаи в полёте",
-                5 => "Зеркальный шквал — ответь клинком на клинок!",
-                6 => "Двойник спереди! Обернись и прерви засаду со спины",
-                7 => "Сними очки — прозри и разруби Линию Смерти!",
-                8 => "Встречный разрез — сокруши последний рывок тени!",
-                9 => "СТОЛКНОВЕНИЕ ДВУХ «Я» — БЫСТРО ЖМИ [SPACE]!",
-                10 => "ПРОБУЖДЕНИЕ ЗАВЕРШЕНО",
-                11 => "ТЕНЬ ПОГЛОТИЛА РАЗУМ",
+                2 => "Отрази первый выпад тени!",
+                3 => "Повторный удар! Отбей ответный разрез и забери инициативу!",
+                4 => "НАТИСК! Пробей блок Нанаи стремительным выпадом!",
+                5 => "НИЖНИЙ ПРОРЕЗ! Рассеки стойку Нанаи на сближении!",
+                6 => "Сэнса! Уйди с линии пикирующего удара и контратакуй!",
+                7 => "ПРОЛОМ В ПРЫЖКЕ! Сбей блок Нанаи мощным ударом с лёта!",
+                8 => "ШКВАЛ СТАЛИ! Задави его серией ударов вплотную!",
+                9 => "Мираж Кёкуси спереди! Обернись и прерви засаду со спины!",
+                10 => "ПРОБУЖДЕНИЕ МИСТИЧЕСКИХ ГЛАЗ — ПРОРВИ ОБОРОНУ!",
+                11 => "Стремительный удар тени — прочти траекторию и рассеки!",
+                12 => "ПРОЛОМ! Вскрой Точку Смерти перед финалом!",
+                13 => "НОЖ НАНАИ — ПЕРЕХВАТИ И ПРОНЗИ ТОЧКУ СМЕРТИ!",
+                PhaseClashId => "СТОЛКНОВЕНИЕ ДВУХ «Я» — БЫСТРО ЖМИ [SPACE]!",
+                PhaseOutroWinId => "ПРОБУЖДЕНИЕ ЗАВЕРШЕНО",
+                PhaseOutroFailId => "ТЕНЬ ПОГЛОТИЛА РАЗУМ",
                 _ => "",
             };
         }

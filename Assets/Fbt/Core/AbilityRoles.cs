@@ -860,6 +860,14 @@ namespace Fbt.Core
         WrongKey = 5,
     }
 
+    /// <summary>Tactical role of a timing-ring QTE beat so HUD reticles distinguish Defense, Offense, and Finisher exchanges.</summary>
+    public enum QtePromptRole : byte
+    {
+        Defense = 0,
+        Offense = 1,
+        Finisher = 2,
+    }
+
     /// <summary>Final resolution outcome of an isolated QTE trial.</summary>
     public enum QteTrialOutcome : byte
     {
@@ -897,6 +905,7 @@ namespace Fbt.Core
         public readonly float ScreenAnchorY;
         public readonly QteTrialOutcome Outcome;
         public readonly int FailStackPenalty;
+        public readonly QtePromptRole PromptRole;
 
         public QteTrialHudState(
             bool isActive,
@@ -924,7 +933,8 @@ namespace Fbt.Core
             float screenAnchorX,
             float screenAnchorY,
             QteTrialOutcome outcome,
-            int failStackPenalty)
+            int failStackPenalty,
+            QtePromptRole promptRole = QtePromptRole.Defense)
         {
             IsActive = isActive;
             BranchId = branchId;
@@ -952,6 +962,7 @@ namespace Fbt.Core
             ScreenAnchorY = screenAnchorY;
             Outcome = outcome;
             FailStackPenalty = failStackPenalty;
+            PromptRole = promptRole;
         }
     }
 
@@ -961,5 +972,97 @@ namespace Fbt.Core
         bool IsQteTrialActive(Unit caster);
         bool TryGetQteTrialState(Unit caster, out QteTrialHudState state);
         bool TryHandleQteInput(Simulation sim, Unit caster, QteKey key);
+    }
+
+    /// <summary>
+    /// Hero-agnostic packing of 3D building surface metadata (walkable roof perch vs. exterior wall-cling/wall-kick,
+    /// height above ground in sim units, and outward horizontal wall normal) into <see cref="Order.CastVector"/>'s
+    /// finite float <c>Angle</c> field (bit-exact in IEEE-754 float32 across network and snapshot replay).
+    /// </summary>
+    public static class BuildingSurfacePacking
+    {
+        const int AngleBuckets = 512;
+        const int NoNormalBin = 511;
+        const int NormalSteps = 510; // ~0.706 deg resolution across [-pi, pi)
+
+        public static float Pack(float heightUnits, bool isWallCling, Vector2 outwardNormal)
+        {
+            int h = Math.Clamp((int)MathF.Round(heightUnits), 1, 4095);
+            int aBin = NoNormalBin;
+            if (outwardNormal.LengthSquared() > 1e-4f)
+            {
+                float rad = MathF.Atan2(outwardNormal.Y, outwardNormal.X);
+                float norm01 = (rad + MathF.PI) / (2f * MathF.PI);
+                aBin = (int)MathF.Round(norm01 * NormalSteps) % NormalSteps;
+                if (aBin < 0) aBin += NormalSteps;
+            }
+            int packed = h * AngleBuckets + aBin;
+            return isWallCling ? -packed : packed;
+        }
+
+        public static bool TryUnpack(
+            CastTarget target,
+            out float heightUnits,
+            out bool isWallCling,
+            out Vector2 outwardNormal,
+            out bool hasNormal)
+        {
+            heightUnits = 0f;
+            isWallCling = false;
+            outwardNormal = default;
+            hasNormal = false;
+
+            if (!float.IsFinite(target.Angle) || target.Angle == 0f)
+                return false;
+
+            if (target.IsVector)
+            {
+                isWallCling = target.Angle < 0f;
+                int mag = (int)MathF.Round(MathF.Abs(target.Angle));
+                int h = mag / AngleBuckets;
+                int aBin = mag % AngleBuckets;
+                if (h <= 0 || h > 4095) return false;
+                heightUnits = h;
+                if (aBin >= 0 && aBin < NormalSteps)
+                {
+                    float rad = (aBin / (float)NormalSteps) * (2f * MathF.PI) - MathF.PI;
+                    outwardNormal = new Vector2(MathF.Cos(rad), MathF.Sin(rad));
+                    hasNormal = true;
+                }
+                return true;
+            }
+
+            // Legacy / Core-test Order.CastLine(slot, point, height): plain positive height in sim units.
+            if (target.Angle > 0f && target.Angle <= 4095f)
+            {
+                heightUnits = target.Angle;
+                isWallCling = false;
+                return true;
+            }
+            return false;
+        }
+    }
+
+    /// <summary>Role interface for abilities that target solid Fuyuki buildings via <see cref="MapNavGrid.Buildings"/> (with optional ground fallback).</summary>
+    public interface IBuildingTargetAbility
+    {
+        float BuildingCastRange(Unit caster);
+        bool BuildingAllowsGroundFallback(Unit caster) => false;
+        bool BuildingPrefersWallKick(Unit caster) => false;
+        Vector2 BuildingRangeOrigin(Unit caster) => caster?.Position ?? default;
+        bool ShouldHighlightBuildings(Simulation sim, Unit caster) => true;
+        bool IsBuildingTargetValid(Simulation sim, Unit caster, int buildingId, out string rejectReason);
+    }
+
+    /// <summary>Role interface for elevated wall-bounce route-planning abilities exposing committed 3D nodes for HUD/world preview.</summary>
+    public interface IWallChainPreviewAbility
+    {
+        bool IsWallChainPlanning(Unit caster);
+        bool IsWallChainClosed(Unit caster);
+        float WallChainBounceRange(Unit caster);
+        /// <summary>Writes committed chain nodes into <paramref name="nodes"/> (X/Y = sim XY, Z = height above ground in sim units, W = 1 wall / 0 ground).</summary>
+        int GetWallChainNodes(Unit caster, Span<Vector4> nodes);
+        /// <summary>Writes per-node outward wall normal (X/Y = sim normal, zero for roof/ground) and wall-cling flag (Z = 1 wall-cling/kick, 0 roof/ground).</summary>
+        int GetWallChainNodeNormals(Unit caster, Span<Vector3> normals) => 0;
     }
 }

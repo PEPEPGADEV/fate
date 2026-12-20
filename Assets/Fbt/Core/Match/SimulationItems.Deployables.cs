@@ -379,7 +379,7 @@ namespace Fbt.Core
             var pos = ClampDeployOrigin(origin, point, MasterCore.SafeForward(hero), range);
             pos = ResolveNearestInCurrentZone(origin, pos);
 
-            ConsumeItemCharge(hero, slot, ItemId.BigBob, 0f);
+            ConsumeItemCharge(hero, slot, ItemId.BigBob, ItemCatalog.BigBobCooldown);
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.BigBob, position: pos);
             if (!IsAuthority) return;
 
@@ -450,28 +450,49 @@ namespace Fbt.Core
 
         // ── Apostle of Hitogami ("Апостол Хитогами") ────────────────────────
 
-        bool ExecuteHitogamiRat(Unit hero, int slot, int targetUnitId, Vector2? originOverride = null)
+        public bool HasTeamInfestedBuilding(int team, int buildingId)
         {
-            var target = GetUnit(targetUnitId);
-            if (!CanHitEnemy(hero, target, isDirect: true) || IsCamouflagedFrom(target, hero) || !IsVisibleTo(target, hero))
+            if (buildingId < 0) return false;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!u.IsAlive || u.Team != team || u.Loadout != Loadouts.HitogamiRat) continue;
+                var ratAb = HitogamiRatAbility.Of(u);
+                if (ratAb != null && ratAb.Stage == HitogamiRatStage.Infested && ratAb.BuildingId == buildingId)
+                    return true;
+            }
+            return false;
+        }
+
+        bool TryResolveInfestableBuilding(Unit hero, Vector2 point, out MapBuildingDef building)
+        {
+            building = null;
+            if (hero == null || Nav == null || !Nav.IsLoaded) return false;
+            if (!Nav.TryFindBuildingAtOrNear(point, maxDist: 160f, out var b)) return false;
+            byte heroZone = Nav.ZoneId(hero.Position.X, hero.Position.Y);
+            if (heroZone != MapNavGrid.ZoneOutside && b.Zone != heroZone) return false;
+            if (HasTeamInfestedBuilding(hero.Team, b.Id)) return false;
+            building = b;
+            return true;
+        }
+
+        bool ExecuteHitogamiRat(Unit hero, int slot, Vector2 point, Vector2? originOverride = null)
+        {
+            if (!TryResolveInfestableBuilding(hero, point, out var building))
                 return false;
             var origin = originOverride ?? hero.Position;
             float range = ItemCatalog.CastRange(ItemId.HitogamiRat);
-            var seen = SeenPosition(hero, target);
-            if (range > 0f && Vector2.DistanceSquared(origin, seen) > range * range)
+            float distSq = building.DistanceToEdgeSq(origin, Nav.Cell * 0.5f, out var wallPoint);
+            if (range > 0f && distSq > range * range)
                 return false;
 
             BreakInvisForItem(hero);
-            var dir = TryDirection(origin, seen, out var d, out _) ? d : MasterCore.SafeForward(hero);
-            var spawnPos = ResolveNearestInCurrentZone(origin, origin + dir * 55f);
-
             ConsumeItemCharge(hero, slot, ItemId.HitogamiRat, ItemCatalog.HitogamiRatCooldown);
-            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.HitogamiRat, position: spawnPos);
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.HitogamiRat, position: wallPoint);
             if (!IsAuthority) return true;
 
-            var rat = SpawnOrReuseStrashilkaUnit(hero, Loadouts.HitogamiRat, spawnPos);
-            Face(rat, dir, instant: true);
-            HitogamiRatAbility.Of(rat)?.StartChase(this, rat, target);
+            var rat = SpawnOrReuseStrashilkaUnit(hero, Loadouts.HitogamiRat, building.Center);
+            HitogamiRatAbility.Of(rat)?.StartInfest(this, rat, building);
             return true;
         }
 
@@ -609,6 +630,21 @@ namespace Fbt.Core
                         needsTurn = !fp && Vector2.Dot(SafeForward(hero), dir) < ItemCastTurnToleranceCos;
                     return true;
                 }
+                case ItemTargetKind.Building:
+                {
+                    if (!TryResolveInfestableBuilding(hero, point, out var building))
+                        return false;
+                    float range = ItemCatalog.CastRange(id);
+                    float distSq = building.DistanceToEdgeSq(origin, Nav.Cell * 0.5f, out var wallPoint);
+                    if (range > 0f && distSq > range * range)
+                    {
+                        outOfRange = true;
+                        return true;
+                    }
+                    if (TryDirection(origin, wallPoint, out dir, out _))
+                        needsTurn = !fp && Vector2.Dot(SafeForward(hero), dir) < ItemCastTurnToleranceCos;
+                    return true;
+                }
                 case ItemTargetKind.Point:
                 {
                     if (id != ItemId.BlinkDagger && id != ItemId.MegaBlinkShroom
@@ -618,6 +654,30 @@ namespace Fbt.Core
                 }
                 case ItemTargetKind.NoTarget:
                     return true;
+                default:
+                    return false;
+            }
+        }
+
+        bool TryGetItemChaseGoal(Unit hero, ItemId id, Vector2 point, int targetUnitId, out Vector2 goalPos)
+        {
+            goalPos = default;
+            switch (ItemCatalog.TargetKindOf(id))
+            {
+                case ItemTargetKind.UnitEnemy:
+                {
+                    var target = GetUnit(targetUnitId);
+                    if (target == null) return false;
+                    goalPos = target.Position;
+                    return true;
+                }
+                case ItemTargetKind.Building:
+                {
+                    if (!TryResolveInfestableBuilding(hero, point, out var building))
+                        return false;
+                    goalPos = building.TryFindNearestExit(hero.Position, out var exit, out _) ? exit : building.Center;
+                    return true;
+                }
                 default:
                     return false;
             }
@@ -643,7 +703,8 @@ namespace Fbt.Core
                 return false;
             }
             var slotItem = hero.inventory[hero.PendingItemSlot];
-            if (slotItem.IsEmpty || slotItem.Id != hero.PendingItemId || !slotItem.IsReady)
+            if (slotItem.IsEmpty || slotItem.Id != hero.PendingItemId || !slotItem.IsReady
+                || Rounds.Duel.IsPreFight || IsItemLockedInDuel(hero, slotItem))
             {
                 hero.ClearPendingItem();
                 hero.MoveTarget = null;
@@ -663,12 +724,12 @@ namespace Fbt.Core
                     hero.ClearPendingItem();
                     return false;
                 }
-                var target = GetUnit(hero.PendingItemTargetId);
                 int pendingSlot = hero.PendingItemSlot;
                 var pendingId = hero.PendingItemId;
                 var pendingPoint = hero.PendingItemPoint;
                 int pendingTargetId = hero.PendingItemTargetId;
-                if (target != null && StepChaseMove(hero, target.Position))
+                if (TryGetItemChaseGoal(hero, pendingId, pendingPoint, pendingTargetId, out var goalPos)
+                    && StepChaseMove(hero, goalPos))
                 {
                     hero.PendingItemSlot = pendingSlot;
                     hero.PendingItemId = pendingId;
@@ -1238,6 +1299,8 @@ namespace Fbt.Core
             if (target.Team == viewer.Team) return true;
             if (target.Loadout == Loadouts.StrashilkaMine && StrashilkaMineAbility.Of(target)?.Stage != StrashilkaMineStage.Opening)
                 return false;
+            if (target.Loadout == Loadouts.HitogamiRat && HitogamiRatAbility.Of(target)?.Stage == HitogamiRatStage.Infested)
+                return false;
 
             if (TryGetPersonalTargetVisionMultiplier(viewer, target, out float targetVisionMult))
             {
@@ -1267,6 +1330,8 @@ namespace Fbt.Core
             if (target == null || !target.IsAlive || target.IsHiddenFromMap) return false;
             if (target.Team == viewerTeam) return true;
             if (target.Loadout == Loadouts.StrashilkaMine && StrashilkaMineAbility.Of(target)?.Stage != StrashilkaMineStage.Opening)
+                return false;
+            if (target.Loadout == Loadouts.HitogamiRat && HitogamiRatAbility.Of(target)?.Stage == HitogamiRatStage.Infested)
                 return false;
             bool selfRevealed = (target.RevealsOwnerToEnemies && !HasLenStealth(target)) || HasTeamTargetReveal(target, viewerTeam);
             bool modFogReveal = HasModifierFogReveal(target, viewerTeam);

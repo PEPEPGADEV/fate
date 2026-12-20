@@ -107,7 +107,7 @@ namespace Fbt.View
             public readonly PredictedEventFilter PredictedEvents = new PredictedEventFilter();
             public float HitFlashRemaining, KnockbackTrailTimer = -1f, BleedBurstRemaining, BleedApplyCooldown, SquashFlattenHold, SquashFlattenElapsed, SquashMenacingTimer;
             public VfxPlayer.Effect StunFx, BoostFx, KiritsuguMark, LenSleepMark, ShiroAvalonFx, BleedLoopFx, BleedBurstFx;
-            public VfxPlayer.Effect GuardCharmFx, DanteClockFx, StrashilkaBaitFx, HitogamiRatFx, HitogamiPoisonFx;
+            public VfxPlayer.Effect GuardCharmFx, DanteClockFx, StrashilkaBaitFx, HitogamiRatFx, HitogamiPoisonFx, HitogamiInfestFx;
             public int SeenStrashilkaOpen, SeenStrashilkaSpawn, SeenStrashilkaStep, SeenStrashilkaThrow, HitogamiRatSeq = -1;
             public float RenderedAlpha = 1f;
             public Color RenderedTint = Color.white;
@@ -190,6 +190,7 @@ namespace Fbt.View
         ClientPrediction boundClient;
         int boundUnitId = -1;
         int hoveredUnitId = -1;
+        Renderer[] hoveredWorldRenderers;
         Color hoveredOutlineColor;
         MaterialPropertyBlock block;
 
@@ -239,6 +240,7 @@ namespace Fbt.View
         public ZenitsuCombo OwnCombo { get; private set; }
         internal DisorientCameraState DisorientCamera { get; private set; }
         internal float FlightZoomBoost { get; private set; }
+        internal void ApplyFlightZoomBoost(float boost) => FlightZoomBoost = Mathf.Max(FlightZoomBoost, boost);
         internal Vector3 FlightLookAhead { get; private set; }
         internal FirstPersonCameraState ActiveFirstPersonCamera;
         internal int FirstPersonHiddenUnitId { get; private set; } = -1;
@@ -252,14 +254,24 @@ namespace Fbt.View
         internal void SetHoveredUnit(int unitId, Color outlineColor)
         {
             hoveredUnitId = unitId;
+            hoveredWorldRenderers = null;
+            hoveredOutlineColor = outlineColor;
+            SyncHoverOutline();
+        }
+
+        internal void SetHoveredRenderers(Renderer[] renderers, Color outlineColor)
+        {
+            hoveredUnitId = -1;
+            hoveredWorldRenderers = renderers;
             hoveredOutlineColor = outlineColor;
             SyncHoverOutline();
         }
 
         internal void ClearHoveredUnit()
         {
-            if (hoveredUnitId < 0) return;
+            if (hoveredUnitId < 0 && hoveredWorldRenderers == null) return;
             hoveredUnitId = -1;
+            hoveredWorldRenderers = null;
             HoverOutlineRenderFeature.Clear();
         }
 
@@ -274,6 +286,11 @@ namespace Fbt.View
 
         void SyncHoverOutline()
         {
+            if (hoveredWorldRenderers != null && hoveredWorldRenderers.Length > 0)
+            {
+                HoverOutlineRenderFeature.SetTarget(hoveredWorldRenderers, null, hoveredOutlineColor);
+                return;
+            }
             if (hoveredUnitId < 0 || hoveredUnitId >= entries.Count) { HoverOutlineRenderFeature.Clear(); return; }
             var e = entries[hoveredUnitId];
             if (e == null || e.Transform == null || !e.Transform.gameObject.activeSelf || e.UntargetableForHud || e.MeshHidden)

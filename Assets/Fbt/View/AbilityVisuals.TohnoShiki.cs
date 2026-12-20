@@ -122,12 +122,12 @@ namespace Fbt.View
                 string evoLabel = d.Evolution switch
                 {
                     Core.TohnoEvolution.Satsujinki => "Сацудзинки (обе стойки · Разлом Смерти на F · быстрые глаза)",
-                    Core.TohnoEvolution.PureNanaya => "Чистый Наная (стойка Тоно отключена · ускоренные рывки и сброс Q)",
+                    Core.TohnoEvolution.PureNanaya => "Чистый Наная (стойка Тоно отключена · открывает F — Сэнса · ускоренные рывки и сброс Q)",
                     Core.TohnoEvolution.TrueTohno => "Истинный Тоно (полный контроль обеих стоек и Равновесия)",
                     _ => "Базовая форма (испытание пробуждения на 100 зарядах)",
                 };
                 string stanceLabel = nanaya
-                    ? "Наная (Q, W, E, R, G)"
+                    ? (d.Evolution == Core.TohnoEvolution.PureNanaya ? "Наная (Q, W, E, F, R, G)" : "Наная (Q, W, E, R, G)")
                     : (d.Evolution == Core.TohnoEvolution.Satsujinki ? "Тоно (Q, W, E, F, R, G)" : "Тоно (Q, W, E, R, G)");
                 var b = DescriptionBlocks.Create()
                     .Summary("Активно: мгновенно переключает набор способностей на Q, W, E, R и G между стилем Тоно Сики и стилем Нанаи Сики без прерывания действий. Нажатие D в короткое окно сразу после попадания способностью отменяет задержку после удара, делает шаг к курсору и даёт бонусные заряды выбранной стойки.")
@@ -137,7 +137,7 @@ namespace Fbt.View
                     .Stat("Заряды Тоно", $"{DescriptionBlocks.Val($"{tohnoStacks} / {d.MaxStacks}")} · {DescriptionBlocks.Guard($"+{d.SkillHitStacks}")} за поражённого врага способностью Тоно · {DescriptionBlocks.Guard("+1/с")} в режиме Мистических глаз (G) · {DescriptionBlocks.Ctrl($"−{d.KillTohnoPenalty}")} за убийство")
                     .Stat("Заряды Нанаи", $"{nanayaVal} · {DescriptionBlocks.Guard($"+{d.SkillHitStacks}")} за поражённого врага способностью Нанаи · {DescriptionBlocks.Guard($"+{d.KillNanayaGain}")} за убийство · {DescriptionBlocks.Ctrl($"−{d.DeathNanayaPenalty}")} за смерть · {DescriptionBlocks.Guard($"+{d.LenMasterNanayaBonus}")} несгораемо при мастере Лен")
                     .Stat("Ритм смены стойки", $"окно {DescriptionBlocks.Sec(d.StanceCancelWindowDuration, "0.##")} после попадания · шаг {DescriptionBlocks.Val(DescriptionBlocks.Num(d.StanceCancelStep, "0"))} ({DescriptionBlocks.Val(DescriptionBlocks.Num(d.BalanceStanceCancelStep, "0"))} в Равновесии) · {DescriptionBlocks.Guard($"+{d.StanceCancelBonusStacks}")} заряда · в Равновесии +{DescriptionBlocks.Val($"{DescriptionBlocks.Num(d.BalanceResonanceDamagePct, "0")}%")} урона следующей атаки")
-                    .Stat("Эволюция (100 · QTE)", $"100 Тоно → Сацудзинки (обе стойки, открывает F — Разлом Смерти, быстрые глаза) · 100 Нанаи → Чистый Наная (только Наная, +{DescriptionBlocks.Val($"{DescriptionBlocks.Num(d.PureNanayaDashSpeedPct, "0")}%")} к скорости рывков, сброс Q за убийство) · провал QTE снимает {DescriptionBlocks.Ctrl($"−{d.QteFailStackPenalty}")} зарядов")
+                    .Stat("Эволюция (100 · QTE)", $"100 Тоно → Сацудзинки (обе стойки, открывает F — Разлом Смерти, быстрые глаза) · 100 Нанаи → Чистый Наная (только Наная, открывает F — Сэнса, +{DescriptionBlocks.Val($"{DescriptionBlocks.Num(d.PureNanayaDashSpeedPct, "0")}%")} к скорости рывков, сброс Q за убийство) · провал QTE снимает {DescriptionBlocks.Ctrl($"−{d.QteFailStackPenalty}")} зарядов")
                     .Note("При перекосе в Нанаю убийство вражеского героя на 3.5 с принудительно фиксирует стойку Нанаи. При перекосе в Тоно удержание Мистических глаз дольше 6 с вызывает краткую анемию после надевания очков.");
                 return b.ToString();
             },
@@ -198,7 +198,49 @@ namespace Fbt.View
                     .Stat("Урон прохода", DescriptionBlocks.Damage(dmg, $"{DescriptionBlocks.Num(w.PassDamageMultiplier, "0.##")} × ЛОВ", isPure: false))
                     .Stat("Проход насквозь", $"пауза {DescriptionBlocks.Sec(w.StalkPauseDuration, "0.##")} · дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(w.PassDistance, "0"))} · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(w.PassHitRadius * 2f, "0"))}")
                     .Stat("Контроль прохода", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(w.PassStunDuration, "0.##"))}")
-                    .Note("Во время отскока назад неуязвим к способностям по площади.");
+                    .Note($"Во время отскока назад неуязвим к способностям по площади. В форме «Чистый Наная» завершение отскока или прохода на {DescriptionBlocks.Sec(w.PostWWindowDuration, "0.#")} открывает приёмы продолжения на Q и E.");
+                return b.ToString();
+            },
+        };
+
+        static readonly AbilityVisual NanayaQ2 = new AbilityVisual
+        {
+            Title = "Сёмчхо · Чхирья (Восходящий удар)",
+            PlayOutRate = -1f,
+            DescribeWithUnit = (a, u) =>
+            {
+                if (!(a is Core.NanayaQ2 q2)) return null;
+                float h1 = q2.RawHit1Damage(u);
+                float h2 = q2.RawHit2Damage(u);
+                float h3 = q2.RawHit3Damage(u);
+                float total = q2.RawTotalDamage(u);
+                var b = DescriptionBlocks.Create()
+                    .Summary("После короткого замаха совершает стремительный рывок-удар в выбранном направлении. При столкновении с врагом протаскивает его вперёд, подбрасывает в воздух ударом ноги и в прыжке вбивает обратно в землю с отскоком назад.")
+                    .Stat("Рывок", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(q2.DashDistance, "0"))} · скорость {DescriptionBlocks.Val(DescriptionBlocks.Num(q2.EffectiveDashSpeed(u), "0"))} · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(q2.DashHitRadius * 2f, "0"))}")
+                    .Stat("Серия из 3 ударов", $"{DescriptionBlocks.Damage(total, $"{DescriptionBlocks.Num(q2.Hit1DamageMult + q2.Hit2DamageMult + q2.Hit3DamageMult, "0.##")} × ЛОВ", isPure: false)} ({DescriptionBlocks.Val(DescriptionBlocks.Num(h1, "0.#"))} + {DescriptionBlocks.Val(DescriptionBlocks.Num(h2, "0.#"))} + {DescriptionBlocks.Val(DescriptionBlocks.Num(h3, "0.#"))})")
+                    .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(q2.Hit1StunDuration, "0.##"))} → подбрасывание (высота {DescriptionBlocks.Val(DescriptionBlocks.Num(q2.LaunchHeight, "0"))}) → вбивание в землю {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(q2.Hit3StunDuration, "0.##"))}")
+                    .Note("Доступно на Q после применения W в форме «Чистый Наная». Оглушение Нанаи или уход цели прерывает серию.");
+                return b.ToString();
+            },
+        };
+
+        static readonly AbilityVisual NanayaE2 = new AbilityVisual
+        {
+            Title = "Сёмчхо · Кёкся (Тройной выпад)",
+            PlayOutRate = -1f,
+            DescribeWithUnit = (a, u) =>
+            {
+                if (!(a is Core.NanayaE2 e2)) return null;
+                float s1 = e2.RawStrike1Damage(u);
+                float s2 = e2.RawStrike2Damage(u);
+                float s3 = e2.RawStrike3Damage(u);
+                float total = e2.RawTotalDamage(u);
+                var b = DescriptionBlocks.Create()
+                    .Summary("Мгновенно перехватывает выбранного врага в ближнем бою и проводит молниеносную серию из трёх рассекающих выпадов с преследованием цели и мощным отбрасывающим финальным разрезом.")
+                    .Stat("Дальность применения", DescriptionBlocks.Val(DescriptionBlocks.Num(e2.CastRange, "0")))
+                    .Stat("Серия из 3 ударов", $"{DescriptionBlocks.Damage(total, $"{DescriptionBlocks.Num(e2.Strike1DamageMult + e2.Strike2DamageMult + e2.Strike3DamageMult, "0.##")} × ЛОВ", isPure: false)} ({DescriptionBlocks.Val(DescriptionBlocks.Num(s1, "0.#"))} + {DescriptionBlocks.Val(DescriptionBlocks.Num(s2, "0.#"))} + {DescriptionBlocks.Val(DescriptionBlocks.Num(s3, "0.#"))})")
+                    .Stat("Контроль и отбрасывание", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(e2.StrikeStunDuration, "0.##"))} ({DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(e2.Strike3StunDuration, "0.##"))} на 3-м ударе) · отбрасывание {DescriptionBlocks.Val(DescriptionBlocks.Num(e2.Knockback1Distance, "0"))} / {DescriptionBlocks.Val(DescriptionBlocks.Num(e2.Knockback1Distance, "0"))} / {DescriptionBlocks.Val(DescriptionBlocks.Num(e2.Knockback3Distance, "0"))}")
+                    .Note("Доступно на E после применения W в форме «Чистый Наная». Оглушение Нанаи или разрыв дистанции прерывает серию.");
                 return b.ToString();
             },
         };
@@ -248,6 +290,63 @@ namespace Fbt.View
                     .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(r.KnifeStunDuration, "0.##"))} при попадании ножа · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(r.FinisherStunDuration, "0.##"))} при добивании")
                     .Note("Оглушение Нанаи или уход цели дальше допустимой дистанции во время паузы прерывает добивание.");
                 return b.ToString();
+            },
+        };
+
+        static readonly AbilityVisual NanayaF = new AbilityVisual
+        {
+            Title = "Сэнса · Цепь рикошетов",
+            PlayOutRate = -1f,
+            DescribeWithUnit = (a, u) =>
+            {
+                if (!(a is Core.NanayaF f)) return null;
+                float baseDmg = f.RawSegmentDamage(u, 0);
+                float maxDmg = f.RawMaxBounceDamage(u);
+                float baseSpd = f.EffectiveSegmentSpeed(u, 0);
+                float maxSpd = f.EffectiveSegmentSpeed(u, f.MaxWallBounces);
+                int repeatPct = (int)System.MathF.Round(f.RepeatHitDamageScale * 100f);
+                var b = DescriptionBlocks.Create()
+                    .Summary("Запрыгивает на выбранное здание Фуюки, может перепрыгивать со здания на здание, планирует молниеносную цепочку отталкиваний от соседних стен и с нарастающей скоростью проносится сквозь врагов на каждом отрезке.")
+                    .Stat("Подъём и перепрыжки", $"подъём {DescriptionBlocks.Val(DescriptionBlocks.Num(f.ClimbRange, "0"))} · до {DescriptionBlocks.Val(f.MaxVaults.ToString())} перепрыжек на F (дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(f.VaultRange, "0"))}) · окно планирования {DescriptionBlocks.Sec(f.PlanDuration, "0.#")}")
+                    .Stat("Цепочка отталкиваний", $"до {DescriptionBlocks.Val(f.MaxWallBounces.ToString())} отскоков от стен · дальность отрезка {DescriptionBlocks.Val(DescriptionBlocks.Num(f.BounceRange, "0"))} · пауза на стене {DescriptionBlocks.Sec(f.WallKickPauseDuration, "0.##")}")
+                    .Stat("Урон отрезка", $"{DescriptionBlocks.DamageRange(baseDmg, maxDmg, $"{DescriptionBlocks.Num(f.BaseDamageMult, "0.##")} → {DescriptionBlocks.Num(f.BaseDamageMult + f.MaxWallBounces * f.DamageBonusPerBounceMult, "0.##")} × ЛОВ", isPure: false)} (+{DescriptionBlocks.Val(DescriptionBlocks.Num(f.DamageBonusPerBounceMult, "0.##"))} × ЛОВ за каждый отскок · повторные попадания по той же цели {DescriptionBlocks.Val($"{repeatPct}%")})")
+                    .Stat("Скорость и ширина", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(baseSpd, "0"))} → {DescriptionBlocks.Val(DescriptionBlocks.Num(maxSpd, "0"))} (+{DescriptionBlocks.Val($"{DescriptionBlocks.Num(f.SpeedBonusPerBouncePct, "0")}%")}/отскок) · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(f.DashHitRadius * 2f, "0"))}")
+                    .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(f.PassStunDuration, "0.##"))} при пролёте · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(f.FinalStunDuration, "0.##"))} на финальном выпаде")
+                    .Note($"Открывается в форме «Чистый Наная» (100 зарядов Нанаи). Управление на здании: F на другое здание — акробатический перепрыг на новую стену с обновлением окна планирования; Q — добавить отталкивание от другого здания или финальную точку на земле; W — мгновенно запустить цепочку (к курсору, если конец ещё на стене); F на землю, ПКМ или Стоп — спрыгнуть вниз с сокращённой перезарядкой ({DescriptionBlocks.Sec(f.CancelCooldown, "0.#")}). Во время подъёма, перепрыжек и планирования неуязвим к способностям по площади.");
+                return b.ToString();
+            },
+        };
+
+        static readonly AbilityVisual NanayaFRouteQ = new AbilityVisual
+        {
+            Title = "Сэнса · Точка рикошета",
+            PlayOutRate = -1f,
+            DescribeWithUnit = (a, u) =>
+            {
+                if (!(a is Core.NanayaFRouteOrder ro) || ro.Owner == null) return null;
+                var f = ro.Owner;
+                return DescriptionBlocks.Create()
+                    .Summary("Добавляет следующее здание в цепочку отталкиваний «Сэнсы» или указывает финальную точку приземления на земле.")
+                    .Stat("Дальность отрезка", DescriptionBlocks.Val(DescriptionBlocks.Num(f.BounceRange, "0")))
+                    .Stat("Отскоки от стен", $"{DescriptionBlocks.Val($"{f.WallBouncesPlanned} / {f.MaxWallBounces}")}")
+                    .Note("Нельзя отталкиваться от одного и того же здания два раза подряд. Клик по земле завершает маршрут.")
+                    .ToString();
+            },
+        };
+
+        static readonly AbilityVisual NanayaFRouteW = new AbilityVisual
+        {
+            Title = "Сэнса · Запуск цепи",
+            PlayOutRate = -1f,
+            DescribeWithUnit = (a, u) =>
+            {
+                if (!(a is Core.NanayaFRouteOrder ro) || ro.Owner == null) return null;
+                var f = ro.Owner;
+                return DescriptionBlocks.Create()
+                    .Summary("Мгновенно запускает запланированную серию отталкиваний «Сэнсы». Если последняя точка маршрута находится на стене, финальный выпад направляется к курсору и наводится на видимого врага рядом с линией рывка.")
+                    .Stat("Запланировано отскоков", DescriptionBlocks.Val($"{f.WallBouncesPlanned} / {f.MaxWallBounces}"))
+                    .Stat("Начальная скорость", DescriptionBlocks.Val(DescriptionBlocks.Num(f.EffectiveSegmentSpeed(u, 0), "0")))
+                    .ToString();
             },
         };
 

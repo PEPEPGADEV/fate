@@ -34,21 +34,25 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
   (`Loadouts.cs`, `Items.cs`, `RohanAllyModifiers.cs`, `RohanBookCommand.cs`, `RohanCombo.cs`, `RohanPaperStack.cs`,
   `RohanStory.cs`, `RohanStand.cs`, `CommandBookPanel.cs`, `RohanLoadoutView.cs`, `AbilityVisuals.Rohan.cs`,
   `TalentVisuals.Rohan.cs`, `MangaDraw.shader`, `PatchNotesPanel.cs`, `RohanPaperStackTests.cs`, `RohanTalentsTests.cs`):
-  all 14 talents complete incl. Yellow 3 «Взрыв рукописи» (`RohanTalents.ManuscriptDetonation`: +1 stack, −4 s CD,
-  +10 s duration, piercing Q / knockback 320 u AoE detonation + 0.14 s chain reaction), bumped Q/MeleeQ/W/R INT multipliers,
-  and reworked `MangaDraw.shader` to a readable linear-HDR drafting-vellum filter.
-- **New Item: Apostle of Hitogami (`ItemId.HitogamiRat`, «Апостол Хитогами»)** (`HitogamiRat.cs`, `BlackMarketState.cs`,
-  `UnitViews.Items.cs`, `PatchNotesPanel.Archive.cs`, `HitogamiRatTests.cs`): 6000 g Black Market Purple-tier rat summon;
-  chases enemy, inflates 3.37 s on head without interrupting casts/combos, explodes in AoE (450 u, LVL 2, 450 mag dmg) +
-  10 s dispellable `HitogamiPoisonModifier` (65 mag DPS).
-- **Tohno Shiki QTE Mindscape & Stage 1 (sandbox)** (`TohnoQteTrial.cs`, `TohnoShikiD.cs`, `TohnoShikiCombo.cs`,
-  `SatsujinkiF.cs`, `TohnoQteArenaView.cs`, `TohnoShikiStage1View.cs`, `QteTrialOverlay.cs`, `TohnoShikiTests.cs`):
-  off-map 3-route QTE arena (`TohnoQteOpponent.EnemyNanaya` / `TohnoQteOpponent.EnemyTohno` / `TohnoQteOpponent.EnemyBoth`),
-  `TohnoResonanceModifier`, `TohnoMindState`, auto-evolution, and `SatsujinkiF`.
-- **Shared Eye Lasers, 30 Hz snapshots & `0.6.15` balance** (`EyeLaserRig.cs`, `BillyQ.cs`, `LeiHengF.cs`,
-  `LeiHengTalents.cs`, `PatchNotesPanel.cs`, `PatchNotesPanel.Archive.cs`): shared Crimson/Purple/Gold `EyeLaserRig`
-  (Lei Heng `LeiHengF`, Ricardo `RicardoD`, Vespa `ShinModifier`); `BillyQ` under `BillyTalents.FirstPerson` has no LVL;
-  `LeiHengTalents.ReloadMasteryCooldownReduction` `3` → `1` s; `LeiHengF.InnerStrengthMoveSpeedPerStack` `20` → `10`.
+  all 14 talents complete incl. Yellow 3 `RohanTalents.ManuscriptDetonation` (+1 stack, −4 s CD, +10 s duration,
+  piercing Q / knockback 320 u AoE detonation + 0.14 s chain), bumped Q/MeleeQ/W/R INT multipliers, and reworked `MangaDraw.shader`.
+- **Billy Red 2 Nerf & Duel Big Bob Lock (`0.6.16`)** (`BillyTalents.cs`, `BillyQ.cs`, `SimulationMasters.cs`,
+  `SimulationItems.cs`, `PatchNotesPanel.cs`, `BillyTests.Red2.cs`, `DuelEventTests.cs`):
+  nerfed `BillyTalents.Quickdraw` (Q `−15%`, W `+35%` spd / `−30%` dmg / `0.15` s stun, E `650`, stance `0.22` s CD / `50%` dmg / `3.2` s);
+  locked `ItemId.BigBob` during `DuelState` via `Simulation.IsItemLockedInDuel` (`DuelState.BigBobCost` `12500`, `ItemCatalog.BigBobCooldown` `30` s,
+  `DuelState.SquashRainCost` `8500`); removed placed Sentry Ward ground radius overlay (`GameHud.Overlays.cs`).
+- **Reworked Item: Apostle of Hitogami (`ItemId.HitogamiRat`, `0.6.16`)** (`HitogamiRat.cs`, `MapNavGrid.Buildings.cs`,
+  `SimulationItems.Deployables.cs`, `PlayerInput.cs`, `UnitViews.Items.cs`, `HitogamiRatTests.cs`):
+  targets map buildings (`ItemTargetKind.Building`, `600` u), hides (`HitogamiRatStage.Infested`) until an enemy enters `300` u,
+  chases `3.0` s (`460` spd), inflates `3.37` s, explodes (450 u, LVL 2, 450 mag dmg) + `10` s `HitogamiPoisonModifier` (35 mag DPS).
+- **Tohno Shiki QTE Mindscape & Pure Nanaya F / Post-W Q2 & E2** (`TohnoQteTrial.cs`, `TohnoShikiD.cs`, `NanayaW.cs`,
+  `NanayaF.cs`, `NanayaQ2.cs`, `NanayaE2.cs`, `NanayaFView.cs`, `NanayaPostWView.cs`, `TohnoQteDirectorView.cs`,
+  `TohnoShikiTests.cs`, `TohnoShikiPostWTests.cs`):
+  12-act QTE duels (`TohnoQteOpponent.EnemyNanaya` & `TohnoQteOpponent.EnemyTohno`);
+  `NanayaF` (`nanaya_f`, Сэнса: 1050 u climb, 4 s perch, F vaults, Q ≤4 rebounds, W launch at 2200 spd (+15%/bounce) with
+  280 u corridor homing, 260 u post-hit landing, dive-aligned `test_part_small1.vpcf`, `nanaya_jump` audio);
+  Pure Nanaya `NanayaW` finish opens a 3.5 s window unlocking `NanayaQ2` (Q: LVL 2 dash + 3-hit aerial launch/slam)
+  and `NanayaE2` (E: 3 melee strikes, 2 afterimages, magenta `e_basicstrike_blue.mdx`).
 
 ## Not committed
 

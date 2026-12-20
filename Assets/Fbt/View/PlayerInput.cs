@@ -180,6 +180,8 @@ namespace Fbt.View
             if (hud != null)
             {
                 hud.ClearDashRoute();
+                hud.ClearElevatedRoute();
+                hud.ClearBuildingHighlights();
                 hud.ClearRangeCircle();
                 hud.ClearCursorRing();
                 hud.ClearPlacementLinkCircles();
@@ -523,7 +525,7 @@ namespace Fbt.View
                 if (hudAlive) hud.ClearDashRoute();
             }
 
-            if (combatActive && !forMaster && TryFindActiveQteTrial(commandHero, out var qteTrial))
+            if (combatActive && TryFindActiveQteTrial(commandHero, out var qteTrial))
             {
                 ClearAimAndHoverState();
                 ClearHoldChargeState();
@@ -1223,26 +1225,42 @@ namespace Fbt.View
 
         static QteKey ReadPressedQteKey(GameSettings settings, Keyboard keyboard, Mouse mouse, QteKey expectedKey = QteKey.None)
         {
-            if (expectedKey == QteKey.Space && keyboard != null && keyboard.spaceKey.wasPressedThisFrame)
-                return QteKey.Space;
+            if (expectedKey == QteKey.Space)
+                return keyboard != null && keyboard.spaceKey.wasPressedThisFrame ? QteKey.Space : QteKey.None;
 
-            if (settings != null)
-            {
-                if (settings.GetSlotBind(0).WasPressedThisFrame(keyboard, mouse)) return QteKey.Q;
-                if (settings.GetSlotBind(1).WasPressedThisFrame(keyboard, mouse)) return QteKey.W;
-                if (settings.GetSlotBind(2).WasPressedThisFrame(keyboard, mouse)) return QteKey.E;
-                if (settings.GetSlotBind(5).WasPressedThisFrame(keyboard, mouse)) return QteKey.R;
-            }
+            // Favor the expected key first so same-frame key chords never unfairly register as WrongKey.
+            if (expectedKey != QteKey.None && IsQteTimingKeyPressed(settings, keyboard, mouse, expectedKey))
+                return expectedKey;
 
-            if (keyboard != null)
-            {
-                if (keyboard.spaceKey.wasPressedThisFrame) return QteKey.Space;
-                if (keyboard.qKey.wasPressedThisFrame) return QteKey.Q;
-                if (keyboard.wKey.wasPressedThisFrame) return QteKey.W;
-                if (keyboard.eKey.wasPressedThisFrame) return QteKey.E;
-                if (keyboard.rKey.wasPressedThisFrame) return QteKey.R;
-            }
+            if (IsQteTimingKeyPressed(settings, keyboard, mouse, QteKey.Q)) return QteKey.Q;
+            if (IsQteTimingKeyPressed(settings, keyboard, mouse, QteKey.W)) return QteKey.W;
+            if (IsQteTimingKeyPressed(settings, keyboard, mouse, QteKey.E)) return QteKey.E;
+            if (IsQteTimingKeyPressed(settings, keyboard, mouse, QteKey.R)) return QteKey.R;
             return QteKey.None;
+        }
+
+        static bool IsQteTimingKeyPressed(GameSettings settings, Keyboard keyboard, Mouse mouse, QteKey key)
+        {
+            int slot = key switch
+            {
+                QteKey.Q => 0,
+                QteKey.W => 1,
+                QteKey.E => 2,
+                QteKey.R => 5,
+                _ => -1,
+            };
+            if (slot < 0) return false;
+            if (settings != null)
+                return settings.GetSlotBind(slot).WasPressedThisFrame(keyboard, mouse);
+            if (keyboard == null) return false;
+            return key switch
+            {
+                QteKey.Q => keyboard.qKey.wasPressedThisFrame,
+                QteKey.W => keyboard.wKey.wasPressedThisFrame,
+                QteKey.E => keyboard.eKey.wasPressedThisFrame,
+                QteKey.R => keyboard.rKey.wasPressedThisFrame,
+                _ => false,
+            };
         }
 
         static bool TryFindFirstPersonAim(Unit unit, out IFirstPersonAimAbility fpAim)
@@ -1381,7 +1399,7 @@ namespace Fbt.View
                 armedItemSlot = -1;
                 releaseAimItemSlot = -1;
                 releaseAimItemKeySlot = -1;
-                if (targetKind == ItemTargetKind.UnitEnemy)
+                if (targetKind == ItemTargetKind.UnitEnemy || targetKind == ItemTargetKind.Building)
                 {
                     NotifyRejected(-1, "НЕЛЬЗЯ НА СЕБЯ");
                     return;
@@ -1453,6 +1471,34 @@ namespace Fbt.View
                 }
                 QueueCommandOrder(Order.UseItem(slot, point, target));
                 if (views != null) views.FlashOrderRing(target, isEnemy: true);
+                return;
+            }
+            if (targetKind == ItemTargetKind.Building)
+            {
+                if (cam == null || MapWorld.Current == null
+                    || !MapWorld.Current.TryPickBuilding(cam.ScreenPointToRay(mousePos), point, out int buildingId, out _))
+                {
+                    NotifyRejected(-1, "НУЖНО ЗДАНИЕ");
+                    return;
+                }
+                var building = world.Nav?.GetBuilding(buildingId);
+                if (building == null)
+                {
+                    NotifyRejected(-1, "НУЖНО ЗДАНИЕ");
+                    return;
+                }
+                byte heroZone = world.Nav.ZoneId(commandHero.Position.X, commandHero.Position.Y);
+                if (heroZone != MapNavGrid.ZoneOutside && building.Zone != heroZone)
+                {
+                    NotifyRejected(-1, "НУЖНО ЗДАНИЕ");
+                    return;
+                }
+                if (world.HasTeamInfestedBuilding(commandHero.Team, buildingId))
+                {
+                    NotifyRejected(-1, "УЖЕ ЗАРАЖЕНО");
+                    return;
+                }
+                QueueCommandOrder(Order.UseItem(slot, building.Center));
                 return;
             }
             QueueCommandOrder(Order.UseItem(slot, point));
@@ -1805,6 +1851,9 @@ namespace Fbt.View
 
             if (!selfCast)
             {
+                if (active is IBuildingTargetAbility buildingTarget)
+                    return TryCastBuildingTargetAbility(world, caster, slot, index, buildingTarget, point, mousePos, forMaster);
+
                 if (active is IGrappleAnchorAbility grapple)
                     return TryCastGrappleAbility(world, caster, slot, index, grapple, point, mousePos, forMaster);
 

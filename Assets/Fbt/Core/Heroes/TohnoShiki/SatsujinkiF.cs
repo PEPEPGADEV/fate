@@ -119,8 +119,9 @@ namespace Fbt.Core
 
         public override bool SuppressesDefaultCastClip(Unit caster) => true;
 
+        // Slot F shows SatsujinkiF in Satsujinki Tohno stance and NanayaF in PureNanaya form (hidden otherwise).
         internal override bool IsHiddenSlot(Unit caster) =>
-            !TohnoShikiD.IsSatsujinki(caster) || TohnoShikiD.IsNanayaStance(caster);
+            !(TohnoShikiD.IsPureNanaya(caster) || (TohnoShikiD.IsSatsujinki(caster) && !TohnoShikiD.IsNanayaStance(caster)));
 
         protected internal override bool CanCast(Simulation sim, Unit caster) =>
             TohnoShikiD.IsSatsujinki(caster) && !TohnoShikiD.IsNanayaStance(caster);

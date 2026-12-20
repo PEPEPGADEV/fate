@@ -273,7 +273,7 @@ namespace Fbt.Core
 
                 bool validKind = enemy.Kind == UnitKind.Hero
                     || (enemy.Kind == UnitKind.Master && (enemy.MasterState == MasterState.Active || enemy.MasterState == MasterState.LenLastStand))
-                    || (enemy.Kind == UnitKind.Summon && enemy.Loadout != Loadouts.StrashilkaMine && enemy.Loadout != Loadouts.StrashilkaHunter && enemy.Loadout != Loadouts.Squash);
+                    || (enemy.Kind == UnitKind.Summon && enemy.Loadout != Loadouts.StrashilkaMine && enemy.Loadout != Loadouts.StrashilkaHunter && enemy.Loadout != Loadouts.Squash && enemy.Loadout != Loadouts.HitogamiRat);
                 if (!validKind) continue;
                 if (IsTargetOnCooldown(enemy.Id)) continue;
                 if (!sim.CanHitEnemy(caster, enemy, isDirect: false) || sim.IsCamouflagedFrom(enemy, caster)) continue;

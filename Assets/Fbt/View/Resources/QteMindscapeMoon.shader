@@ -14,7 +14,7 @@ Shader "Fbt/QteMindscapeMoon"
         {
             "RenderPipeline" = "UniversalPipeline"
             "RenderType" = "Transparent"
-            "Queue" = "Transparent-30"
+            "Queue" = "Transparent-40"
             "IgnoreProjector" = "True"
         }
 
@@ -134,12 +134,12 @@ Shader "Fbt/QteMindscapeMoon"
                     float limb = pow(z, lerp(0.32, 0.46, isSaju));
                     float rimFire = pow(saturate(1.0 - z), 2.8);
 
-                    float3 darkSea = lerp(float3(0.18, 0.009, 0.024), float3(0.11, 0.005, 0.012), isSaju);
-                    float3 midCrimson = _CoreColor.rgb * lerp(0.82, 0.90, isSaju);
-                    float3 palePeak = lerp(float3(1.45, 0.44, 0.38), float3(1.55, 0.36, 0.24), isSaju);
+                    float3 darkSea = lerp(float3(0.12, 0.008, 0.020), float3(0.08, 0.004, 0.010), isSaju);
+                    float3 midCrimson = _CoreColor.rgb * lerp(0.84, 0.92, isSaju);
+                    float3 palePeak = lerp(float3(1.50, 0.56, 0.46), float3(1.58, 0.42, 0.28), isSaju);
 
                     float3 surface = lerp(darkSea, midCrimson, highland);
-                    surface = lerp(surface, palePeak, smoothstep(0.66, 0.98, highland) * 0.48);
+                    surface = lerp(surface, palePeak, smoothstep(0.64, 0.98, highland) * 0.52);
                     surface *= limb * lightBias;
 
                     // Fiery crimson eclipse rim + subtle inner glow pulse
@@ -162,10 +162,10 @@ Shader "Fbt/QteMindscapeMoon"
 
                 float3 coronaCol = _RimColor.rgb * ((eclipseRing + innerHalo + outerAura) * glow * boxKill);
 
-                // Subtle Mystic Eyes cyan corona shimmer during Beat4/Clash climax
-                if (mystic > 0.01)
+                // Subtle Mystic Eyes cyan corona shimmer during Awakening/Finisher (scaled by glow so dimmed portraits stay clean)
+                if (mystic > 0.01 && glow > 0.02)
                 {
-                    float cyanRing = exp(-pow((d - (R + 0.022)) * 24.0, 2.0)) * mystic * 0.38 * boxKill;
+                    float cyanRing = exp(-pow((d - (R + 0.022)) * 24.0, 2.0)) * mystic * 0.36 * saturate(glow * 1.4) * boxKill;
                     coronaCol += _MysticColor.rgb * cyanRing;
                 }
 

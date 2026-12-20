@@ -374,6 +374,9 @@ namespace Fbt.View
             {
                 var fx = EnsureLeiHengFxState(lv);
                 SpawnLeiHengDProcPopup(e, lv, fx, unit);
+                ResolveLeiHengFxBones(e, lv, fx);
+                var eyeAnchor = MakeLeiHengEyeAnchor(fx);
+                TriggerHeroEyeLasers(ref fx.EyeLasers, EyeLaserStyle.Crimson, e, unit, in eyeAnchor, LhDProcDuration);
             }
         }
 
@@ -695,16 +698,15 @@ namespace Fbt.View
             mr.SetPropertyBlock(block);
         }
 
+        static EyeLaserAnchor MakeLeiHengEyeAnchor(LeiHengFxState fx) =>
+            EyeLaserAnchor.FromEyeBones(fx.HeadBone, fx.EyeL, fx.EyeR, forwardOffset: 0.076f, upOffset: 0.011f);
+
         void UpdateLeiHengBoneRigs(Entry e, int entryIndex, Unit unit, LeiHengLoadoutView lv, Camera cam, Quaternion camRot)
         {
             var fx = EnsureLeiHengFxState(lv);
             bool aliveVisible = unit != null && unit.IsAlive && !e.HiddenByFog && !e.HiddenInSky && !e.MeshHidden && e.Transform != null && e.Transform.gameObject.activeSelf;
             float clock = ResolveUnitClock(entryIndex);
             float dtPop = wasWorldPaused ? 0f : frameDt * clock;
-            var lf = LeiHengF.Of(unit);
-            int maxInner = lf != null ? lf.EffectiveMaxStacks(unit) : 15;
-            int innerCount = LeiHengInnerStrengthModifier.Of(unit)?.Stacks ?? (lf != null ? lf.CurrentStacks(unit) : 0);
-            bool maxInnerStacks = unit != null && unit.IsAlive && maxInner > 0 && innerCount >= maxInner;
 
             if (unit == null || !unit.IsAlive)
             {
@@ -714,12 +716,11 @@ namespace Fbt.View
             else
             {
                 UpdateLeiHengDProcPopup(e, fx, aliveVisible, camRot, dtPop);
-                if (maxInnerStacks || (fx.EyeLasers != null && fx.EyeLasers.IsActive))
+                if (fx.EyeLasers != null && fx.EyeLasers.IsActive)
                 {
                     if (aliveVisible) ResolveLeiHengFxBones(e, lv, fx);
-                    var eyeAnchor = EyeLaserAnchor.FromEyeBones(fx.HeadBone, fx.EyeL, fx.EyeR, forwardOffset: 0.076f, upOffset: 0.011f);
-                    SyncHeroEyeLasers(ref fx.EyeLasers, EyeLaserStyle.Crimson, e, entryIndex, unit,
-                        maxInnerStacks, aliveVisible, in eyeAnchor, cam, camRot);
+                    var eyeAnchor = MakeLeiHengEyeAnchor(fx);
+                    StepHeroEyeLasers(fx.EyeLasers, e, entryIndex, unit, aliveVisible, in eyeAnchor, cam, camRot);
                 }
             }
             if (!aliveVisible) { HideLeiHengFxRigs(fx, destroyExhale: e == null || e.HiddenByFog || e.MeshHidden); fx.WasPaused = wasWorldPaused; return; }
@@ -789,6 +790,7 @@ namespace Fbt.View
             }
 
             // 4. Eye_L & Eye_R crimson-gold glints
+            int innerCount = LeiHengInnerStrengthModifier.Of(unit)?.Stacks ?? 0;
             bool laserEyesOn = fx.EyeLasers != null && fx.EyeLasers.IsActive;
             bool eyesOn = !laserEyesOn && (innerCount >= 10 || comboActive || LeiHengShinModifier.Of(unit) != null);
             if (fx.EyeL != null && fx.EyeR != null)
