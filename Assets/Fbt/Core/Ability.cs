@@ -381,6 +381,7 @@ namespace Fbt.Core
             return false;
         }
         internal virtual void StepAlways(Simulation sim, Unit caster) { }
+        internal virtual bool CanInterceptCast(Simulation sim, Unit caster) => false;
         internal virtual void StepWhileDead(Simulation sim, Unit caster, float dt) { }
         internal virtual void StepAbility(Simulation sim, Unit caster, float dt, float cdDt) { }
         internal virtual bool StepPostTurn(Simulation sim, Unit caster, float dt) => false;

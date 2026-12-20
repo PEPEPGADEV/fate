@@ -473,6 +473,12 @@ namespace Fbt.Core
             int ourLevel = Simulation.BoostLevelAgainst(caster, target, grabLevel, grabClampDelta);
             int enemyLevel = Simulation.BoostLevelAgainst(target, caster, dash.Params.Level, dash.Params.LevelClampDelta,
                 minLevel: dash.Params.ClashesAtZeroLevel ? 0 : 1);
+            int ownAbilityIdx = sim.AttackingAbilityIndex(caster, null);
+            var ownCast = sim.CurrentCast(caster, ownAbilityIdx);
+            if (sim.EvadesClash(caster, ourLevel, target, dash.AbilityIndex, dash.Cast, dash.Clock.Id, enemyLevel)
+                || sim.EvadesClash(target, enemyLevel, caster, ownAbilityIdx, ownCast, -1, ourLevel))
+                return RicardoGrabClash.Proceed;
+
             bool enemyUnstoppable = !isComboGrab && (target.IsComboProtected || target.IsComboAnchored || target.IsAnchored
                 || (dashAbility != null && (dashAbility.IsCombo
                     || dashAbility.IgnoresStunDuringDash(target, dash)
@@ -480,30 +486,42 @@ namespace Fbt.Core
 
             if (enemyLevel > ourLevel)
             {
+                sim.QueueClashOutcome(caster, ownAbilityIdx, ownCast, ClashOutcome.Lost, target, dash.AbilityIndex, dash.Cast, viaDefense: false);
                 sim.EmitEvent(caster.Id, SimEventKind.DefensePierced);
+                sim.FlushClashOutcomes();
                 return RicardoGrabClash.Abort;
             }
             if (enemyLevel == ourLevel)
             {
                 if (dashAbility != null && dashAbility.DeflectsClashingAttacks(target, dash))
                 {
-                    sim.EndDash(target, DashEnd.Parried);
+                    sim.QueueClashOutcome(target, dash.AbilityIndex, dash.Cast, ClashOutcome.Won, caster, ownAbilityIdx, ownCast, viaDefense: true, enemyLevel);
+                    if (!sim.KeepsUnbreakableDash(target, lost: false, -1, opponentIsCombo: isComboGrab))
+                        sim.EndDash(target, DashEnd.Parried);
                     sim.EmitEvent(target.Id, SimEventKind.DefenseParried);
                     dashAbility.OnDefenseParried(sim, target, moveDir);
+                    sim.FlushClashOutcomes();
                     return RicardoGrabClash.Abort;
                 }
+                sim.QueueClashOutcome(caster, ownAbilityIdx, ownCast, ClashOutcome.Tied, target, dash.AbilityIndex, dash.Cast, viaDefense: false);
                 if (enemyUnstoppable)
                 {
                     sim.EmitEvent(caster.Id, SimEventKind.AttackClash);
+                    sim.FlushClashOutcomes();
                     return RicardoGrabClash.Abort;
                 }
-                sim.EndDash(target, DashEnd.Collide);
+                if (!sim.KeepsUnbreakableDash(target, lost: false, -1, opponentIsCombo: isComboGrab))
+                    sim.EndDash(target, DashEnd.Collide);
                 sim.EmitEvent(caster.Id, SimEventKind.AttackClash);
                 sim.EmitEvent(target.Id, SimEventKind.AttackClash);
+                sim.FlushClashOutcomes();
                 return RicardoGrabClash.Abort;
             }
             if (enemyUnstoppable)
                 return RicardoGrabClash.Abort;
+            sim.QueueClashOutcome(caster, ownAbilityIdx, ownCast, ClashOutcome.Won, target, dash.AbilityIndex, dash.Cast, viaDefense: false);
+            sim.KeepsUnbreakableDash(target, lost: true, -1, opponentIsCombo: isComboGrab);
+            sim.FlushClashOutcomes();
             return RicardoGrabClash.Proceed;
         }
 

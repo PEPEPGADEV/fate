@@ -536,12 +536,8 @@ namespace Fbt.Core
 
             if (sim.IsAuthority)
             {
-                if (victim.Dash != null)
-                    sim.EndDash(victim, DashEnd.Interrupted);
-                victim.MoveTarget = null;
-
                 float dealt = DealContactDamage(sim, caster, victim);
-                if (sim.WasHitCountered(caster, victim, dealt))
+                if (sim.WasHitCountered(caster, victim, dealt) || sim.WasHitIntercepted(caster, victim))
                 {
                     ClearHold();
                     return;
@@ -560,10 +556,18 @@ namespace Fbt.Core
 
                 if (victim.IsTargetable)
                 {
+                    var stun = sim.ApplyModifier<StunModifier>(victim, caster, totalDur + 0.04f, isDirect: true);
+                    if (stun == null)
+                    {
+                        ClearHold();
+                        return;
+                    }
+                    if (victim.Dash != null)
+                        sim.EndDash(victim, DashEnd.Interrupted);
+                    victim.MoveTarget = null;
                     for (int i = 0; i < victim.modifiers.Count; i++)
                         if (victim.modifiers[i] is HeiWebTrapModifier webTrap)
                             webTrap.Remaining = MathF.Max(webTrap.Remaining, totalDur + 0.06f);
-                    sim.ApplyModifier<StunModifier>(victim, caster, totalDur + 0.04f, isDirect: true);
                 }
             }
         }

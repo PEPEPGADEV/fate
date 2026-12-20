@@ -108,6 +108,8 @@ namespace Fbt.Core
 
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
+        int counterHitLevel = -1;
+        internal override int HitLevel(Unit caster) => counterHitLevel >= 0 ? counterHitLevel : EffectiveCombatLevel(caster);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => CounterMaxRange;
         public override bool IsCounterAbility(Unit caster) => true;
@@ -332,6 +334,17 @@ namespace Fbt.Core
             if (!snapDashContact && float.IsFinite(maxLockRange)
                 && Vector2.DistanceSquared(caster.Position, attacker.Position) > maxLockRange * maxLockRange)
                 return false;
+
+            int prevCounterHitLevel = counterHitLevel;
+            counterHitLevel = counterLevel;
+            try
+            {
+                using (sim.Acting(caster, this))
+                using (sim.BeginDamageSourceScope(DamageSourceKind.Ability))
+                    if (sim.IsSkillControlIntercepted(caster, attacker, this))
+                        return false;
+            }
+            finally { counterHitLevel = prevCounterHitLevel; }
 
             var fallbackApproach = -Simulation.SafeForward(attacker);
 

@@ -499,9 +499,10 @@ namespace Fbt.Core
                 if (d2 > r2) continue;
                 var dir = d2 > 1e-4f ? delta : fallbackDir;
                 if (HasShieldCovering(enemy, dir)) continue;
-                sim.ApplyKnockback(enemy, caster, dir,
-                    RohanTalents.ImmortalArtPushDistance, RohanTalents.ImmortalArtPushDuration,
-                    height: 0f, isDirect: false, source: this);
+                using (sim.BeginDamageSourceScope(DamageSourceKind.Proc))
+                    sim.ApplyKnockback(enemy, caster, dir,
+                        RohanTalents.ImmortalArtPushDistance, RohanTalents.ImmortalArtPushDuration,
+                        height: 0f, isDirect: false, source: this);
             }
         }
 

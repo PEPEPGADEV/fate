@@ -12,7 +12,7 @@ namespace Fbt.View
     internal sealed class EyeResourceBar : VisualElement
     {
         const int FutureCells = 10;
-        static readonly Color Well = HudTheme.Hex(0x080A10, 0.94f), EmptyCell = HudTheme.Hex(0x2B3346),
+        static readonly Color EmptyCell = HudTheme.Hex(0x2B3346),
             EyeDark = HudTheme.Hex(0xA8641A), EyeLight = HudTheme.Hex(0xFFD266), FutureLow = HudTheme.Hex(0xFFB03C), FutureHigh = HudTheme.Hex(0xF03A22),
             Burnt = HudTheme.Hex(0x4C0E12), BurntDark = HudTheme.Hex(0x24070A), Char = HudTheme.Hex(0x0E0405), Ash = HudTheme.Hex(0x8A2420),
             BrassDark = HudTheme.Hex(0x8A5A1C), BrassLight = HudTheme.Hex(0xFFDD86), CopperDark = HudTheme.Hex(0x7E3018), CopperLight = HudTheme.Hex(0xF09058),
@@ -22,12 +22,14 @@ namespace Fbt.View
         readonly bool large;
         ResourceBarState shown;
         bool cellsLit = true, eyeOnly;
+        float pulseTime;
 
         public EyeResourceBar(bool large)
         {
             this.large = large;
             eyeOnly = !large;
             pickingMode = PickingMode.Ignore;
+            HudStyleEngine.RegisterPainted(this);
             generateVisualContent += Draw;
             if (!large) return;
             number = new Label { pickingMode = PickingMode.Ignore };
@@ -44,10 +46,18 @@ namespace Fbt.View
         }
 
         /// <param name="onlyEye">For an enemy: neither acceleration nor rounds.</param>
-        public void Show(in ResourceBarState state, bool onlyEye)
+        public void Show(in ResourceBarState state, bool onlyEye, bool paused = false)
         {
             bool atPeak = !onlyEye && state.StepTick <= 0f && state.Reserve >= state.Threshold1;
-            bool lit = !atPeak || Mathf.Repeat(Time.unscaledTime, 0.4f) < 0.24f;
+            if (atPeak)
+            {
+                if (!paused) pulseTime += Time.unscaledDeltaTime;
+            }
+            else
+            {
+                pulseTime = 0f;
+            }
+            bool lit = !atPeak || Mathf.Repeat(pulseTime, 0.4f) < 0.24f;
             bool same = state.Max == shown.Max && lit == cellsLit && onlyEye == eyeOnly && state.StepTick == shown.StepTick && Mathf.Abs(state.Reserve - shown.Reserve) < 0.05f
                 && state.Threshold1 == shown.Threshold1 && state.Threshold2 == shown.Threshold2 && state.Threshold3 == shown.Threshold3
                 && Mathf.Abs(state.Value - shown.Value) < 0.1f;
@@ -68,18 +78,21 @@ namespace Fbt.View
         {
             var r = contentRect;
             if (r.width <= 20f || r.height <= 2f || shown.Max <= 0f) return;
-            if (eyeOnly) { DrawEye(ctx, r); return; }
+            ref readonly var spec = ref HudStyleEngine.Current;
+            var well = spec.EmptyTrack;
+            var border = new Color(spec.FrameBorder.r, spec.FrameBorder.g, spec.FrameBorder.b, 0.72f);
+            if (eyeOnly) { DrawEye(ctx, r, well, border); return; }
             const float gap = 6f;
             float third = (r.width - gap * 2f) / 3f;
-            DrawEye(ctx, new Rect(r.x, r.y, third, r.height));
-            DrawFuture(ctx, new Rect(r.x + third + gap, r.y, third, r.height));
-            DrawDrum(ctx, new Rect(r.x + (third + gap) * 2f, r.y, third, r.height));
+            DrawEye(ctx, new Rect(r.x, r.y, third, r.height), well, border);
+            DrawFuture(ctx, new Rect(r.x + third + gap, r.y, third, r.height), well, border);
+            DrawDrum(ctx, new Rect(r.x + (third + gap) * 2f, r.y, third, r.height), well, border);
         }
 
-        void DrawEye(MeshGenerationContext ctx, Rect r)
+        void DrawEye(MeshGenerationContext ctx, Rect r, Color well, Color border)
         {
             bool burnt = shown.StepTick > 0f;
-            GradientBar.FillSolidRect(ctx, r, Well);
+            GradientBar.FillSolidRect(ctx, r, well);
             var inner = Inset(r, 1f);
             if (burnt) DrawBurnt(ctx, inner);
             else
@@ -93,7 +106,7 @@ namespace Fbt.View
                     if (w < inner.width - 1f) GradientBar.FillSolidRect(ctx, new Rect(fill.xMax - 2f, fill.y, 2f, fill.height), HudTheme.GoldBright);
                 }
             }
-            Frame(ctx, r, burnt ? Ash : HudTheme.GoldLine);
+            Frame(ctx, r, burnt ? Ash : border);
             if (large) DrawEyeGlyph(ctx.painter2D, new Vector2(r.x + r.height * 0.95f, r.center.y), r.height * 0.62f, burnt);
         }
 
@@ -134,10 +147,10 @@ namespace Fbt.View
             p.Fill();
         }
 
-        void DrawFuture(MeshGenerationContext ctx, Rect r)
+        void DrawFuture(MeshGenerationContext ctx, Rect r, Color well, Color border)
         {
             bool heat = shown.StepTick > 0f;
-            GradientBar.FillSolidRect(ctx, r, Well);
+            GradientBar.FillSolidRect(ctx, r, well);
             var inner = Inset(r, 2f);
             const float gap = 2f;
             float lean = inner.height * 0.30f, cell = (inner.width - lean - gap * (FutureCells - 1)) / FutureCells;
@@ -154,17 +167,17 @@ namespace Fbt.View
                 var bottom = lit ? HudTheme.Darken(color, 0.35f) : HudTheme.Darken(top, 0.25f);
                 ChamferFrame.DrawQuadGradient(ctx, new Vector2(x + lean, inner.y), new Vector2(x + lean + cell, inner.y), new Vector2(x + cell, inner.yMax), new Vector2(x, inner.yMax), top, top, bottom, bottom);
             }
-            Frame(ctx, r, HudTheme.GoldLine);
+            Frame(ctx, r, border);
         }
 
-        void DrawDrum(MeshGenerationContext ctx, Rect r)
+        void DrawDrum(MeshGenerationContext ctx, Rect r, Color well, Color border)
         {
-            GradientBar.FillSolidRect(ctx, r, Well);
+            GradientBar.FillSolidRect(ctx, r, well);
             int rounds = Mathf.Max(1, Mathf.RoundToInt(shown.Threshold3));
             float cell = (r.width - 4f) / rounds;
             for (int i = 0; i < rounds; i++)
                 DrawRound(ctx, new Vector2(r.x + 2f + (i + 0.5f) * cell, r.center.y), Mathf.Min(cell * 0.60f, r.height * 0.46f), r.height - 4f, i < shown.Threshold2);
-            Frame(ctx, r, HudTheme.GoldLine);
+            Frame(ctx, r, border);
         }
 
         /// <summary>A cartridge standing on its rim; spent, the bullet is gone and the casing is empty.</summary>
@@ -252,7 +265,7 @@ namespace Fbt.View
             ResourceBarState state = default;
             bool show = sim != null && unit.IsAlive && sim.TryGetResourceBar(unit, out state) && state.Style == ResourceBarStyle.Eye;
             bar.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
-            if (show) bar.Show(state, onlyEye: true);
+            if (show) bar.Show(state, onlyEye: true, paused: sim.IsSimulationPaused);
         }
     }
 }

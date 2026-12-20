@@ -374,7 +374,15 @@ namespace Fbt.Core
 
             if (!sim.CanHitEnemy(owner, target, isDirect: true)) return;
 
-            StartStandRush(sim, owner, stand, target);
+            int ownerAbilityIdx = owner.abilities.IndexOf(this);
+            int hitLevel = stand.Dash != null ? stand.Dash.Params.Level : EffectiveCombatLevel(owner);
+            var ownerCast = sim.CurrentCast(owner, ownerAbilityIdx);
+            using (sim.Acting(owner, this))
+            {
+                var prevHit = sim.PushActiveHit(HitVia.Dash, owner.Id, ownerAbilityIdx, hitLevel, ownerCast);
+                try { StartStandRush(sim, owner, stand, target); }
+                finally { sim.activeHit = prevHit; }
+            }
         }
 
         internal void OnStandDashFinish(Simulation sim, Unit owner, Unit stand, DashState dash, DashEnd reason)

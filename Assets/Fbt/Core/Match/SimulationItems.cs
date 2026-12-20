@@ -571,11 +571,15 @@ namespace Fbt.Core
             bool direct = p.Params.DirectOnly;
             if (p.SourceItem == ItemId.PigBrick)
                 Dispel(target, strong: false, buffs: true, debuffs: false);
+            float dealt;
             using (BeginItemDamageScope(p.SourceItem))
-                ApplyMagicalDamage(attacker, target, ItemCatalog.PigBrickDamage, isDirect: direct);
-            if (!target.IsAlive || !target.IsTargetable) return;
-            ApplyModifier<StunModifier>(target, attacker, ItemCatalog.PigBrickStunDuration, isDirect: direct);
-            ApplyKnockback(target, attacker, p.Direction, ItemCatalog.PigBrickKnockbackDistance, ItemCatalog.PigBrickKnockbackDuration, isDirect: direct);
+                dealt = ApplyMagicalDamage(attacker, target, ItemCatalog.PigBrickDamage, isDirect: direct);
+            if (!target.IsAlive || !target.IsTargetable || WasHitCountered(attacker, target, dealt)) return;
+            using (BeginItemDamageScope(p.SourceItem))
+            {
+                ApplyModifier<StunModifier>(target, attacker, ItemCatalog.PigBrickStunDuration, isDirect: direct);
+                ApplyKnockback(target, attacker, p.Direction, ItemCatalog.PigBrickKnockbackDistance, ItemCatalog.PigBrickKnockbackDuration, isDirect: direct);
+            }
         }
 
         bool OnItemProjectileParried(Unit source, Projectile p, Unit parrier) => false;
@@ -857,6 +861,7 @@ namespace Fbt.Core
             if (!IsAuthority || !parent.IsAlive) return;
             Dispel(parent, strong: false, buffs: false, debuffs: true);
 
+            using (BeginItemDamageScope(charm.CharmId))
             switch (charm.CharmId)
             {
                 case ItemId.TohsakaTokiomi:

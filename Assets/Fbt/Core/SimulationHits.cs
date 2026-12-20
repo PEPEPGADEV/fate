@@ -106,7 +106,9 @@ namespace Fbt.Core
         bool TryInterceptIncomingHit(Unit source, Unit target, ref float amount, ref float preResistanceAmount)
         {
             bool item = activeDamageSource == DamageSourceKind.Item;
-            if ((!item && activeDamageSource != DamageSourceKind.Ability) || target.Kind == UnitKind.Master) return false;
+            if ((!item && activeDamageSource != DamageSourceKind.Ability)
+                || activeDamageFromMaster || source == null || source.Kind == UnitKind.Master
+                || target.Kind == UnitKind.Master) return false;
             float before = amount;
             bool asked = false;
             IncomingHit hit = default;
@@ -129,6 +131,7 @@ namespace Fbt.Core
         internal bool IsSkillControlIntercepted(Unit source, Unit target, Ability sourceAbility)
         {
             if (!IsAuthority || source == null || target == null || source.Team == target.Team
+                || activeDamageFromMaster || source.Kind == UnitKind.Master
                 || activeDamageSource != DamageSourceKind.Ability || target.Kind == UnitKind.Master) return false;
             bool asked = false;
             IncomingHit hit = default;
@@ -172,7 +175,12 @@ namespace Fbt.Core
             bool moving = activeHit.IsMovingFrom(source);
             var ability = index >= 0 && index < source.abilities.Count ? source.abilities[index] : null;
             int level = moving ? activeHit.Level : ability?.HitLevel(source) ?? IncomingHit.UnknownLevel;
-            if (level <= 0 && ability?.HasCombatLevel != true) level = IncomingHit.UnknownLevel;
+            if (level <= 0 && ability?.HasCombatLevelFor(source) != true) level = IncomingHit.UnknownLevel;
+            else if (level >= 0)
+            {
+                int clampDelta = moving && activeHit.Via == HitVia.Dash && source.Dash != null ? source.Dash.Params.LevelClampDelta : 0;
+                level = BoostLevelAgainst(source, target, level, clampDelta, minLevel: 0);
+            }
             // shortcut: "targeted" = the ability's latest cast had this unit as its unit target and the hit is not a dash
             // or projectile hit; an area hit of a unit-targeted cast also counts when it lands on that unit.
             bool targeted = !moving && ability != null && ability.LastCastTargetId == target.Id
@@ -187,7 +195,7 @@ namespace Fbt.Core
         {
             int ability = victim.LastDamageAbilityCode;
             Kill(victim);
-            if (attackerHero != null && victim.Kind == UnitKind.Hero && attackerHero.Team != victim.Team)
+            if (!victim.IsAlive && attackerHero != null && victim.Kind == UnitKind.Hero && attackerHero.Team != victim.Team)
                 NotifyKillListeners(attackerHero, victim, ability);
         }
 
@@ -205,11 +213,13 @@ namespace Fbt.Core
         /// damage (<see cref="DashState.ClashDamageScale"/>, min with earlier losses). <paramref name="opponentAttackId"/>
         /// (an attack clock id, or -1 for a defense) is remembered so the pair never clashes again.
         /// </summary>
-        internal bool KeepsUnbreakableDash(Unit unit, bool lost, int opponentAttackId)
+        internal bool KeepsUnbreakableDash(Unit unit, bool lost, int opponentAttackId, bool opponentIsCombo = false)
         {
             var dash = unit?.Dash;
             if (dash == null || dash.AbilityIndex < 0 || dash.AbilityIndex >= unit.abilities.Count
                 || !(unit.abilities[dash.AbilityIndex] is IUnbreakableAttack attack) || !attack.IsUnbreakable(unit, dash))
+                return false;
+            if (opponentIsCombo && !unit.abilities[dash.AbilityIndex].IsComboFor(unit))
                 return false;
             if (lost)
             {
@@ -223,13 +233,13 @@ namespace Fbt.Core
 
         // ---- Evaded clashes (IClashEvader) ----
 
-        bool EvadesClash(Unit unit, int level, Unit opponent, int opponentAbility, in CastRef opponentCast, int opponentAttackId, int opponentLevel)
+        internal bool EvadesClash(Unit unit, int level, Unit opponent, int opponentAbility, in CastRef opponentCast, int opponentAttackId, int opponentLevel)
         {
-            if (!IsAuthority || opponent == null || !(unit?.Dash is DashState dash)) return false;
+            if (!IsAuthority || opponent == null || opponent.Kind == UnitKind.Master || !(unit?.Dash is DashState dash)) return false;
             for (int i = 0; i < unit.abilities.Count; i++)
             {
                 if (!(unit.abilities[i] is IClashEvader evader) || !evader.EvadesClash(this, unit, level, opponent, opponentAbility, in opponentCast, opponentLevel)) continue;
-                if (dash.clashedAttackIds.Count < MaxDashClashedAttacks && !dash.clashedAttackIds.Contains(opponentAttackId))
+                if (opponentAttackId > 0 && dash.clashedAttackIds.Count < MaxDashClashedAttacks && !dash.clashedAttackIds.Contains(opponentAttackId))
                     dash.clashedAttackIds.Add(opponentAttackId);
                 return true;
             }
@@ -251,25 +261,35 @@ namespace Fbt.Core
             cast = own ? p.Cast : CastRef.None;
         }
 
-        void QueueClashOutcome(Unit a, DashState da, ClashOutcome aOutcome, Unit b, DashState db, bool viaDefense, int defenseLevel = 0) =>
+        internal void QueueClashOutcome(Unit a, DashState da, ClashOutcome aOutcome, Unit b, DashState db, bool viaDefense, int defenseLevel = 0) =>
             QueueClashOutcome(a, da?.AbilityIndex ?? -1, da?.Cast ?? CastRef.None, aOutcome, b, db?.AbilityIndex ?? -1, db?.Cast ?? CastRef.None, viaDefense, defenseLevel);
 
         // Attack clashes are queued and delivered after the whole clash pass (listeners may start or end attacks).
-        void QueueClashOutcome(Unit a, int aAbility, CastRef aCast, ClashOutcome aOutcome, Unit b, int bAbility, CastRef bCast, bool viaDefense, int defenseLevel = 0)
+        internal void QueueClashOutcome(Unit a, int aAbility, CastRef aCast, ClashOutcome aOutcome, Unit b, int bAbility, CastRef bCast, bool viaDefense, int defenseLevel = 0)
         {
             if (a == null || b == null) return;
             pendingClashOutcomes.Add((a.Id, aAbility, new ClashInfo(b.Id, bAbility, bCast, aOutcome, viaDefense, defenseLevel)));
             pendingClashOutcomes.Add((b.Id, bAbility, new ClashInfo(a.Id, aAbility, aCast, Opposite(aOutcome), viaDefense, defenseLevel)));
         }
 
-        void FlushClashOutcomes()
+        internal void ClearPendingClashOutcomes() => pendingClashOutcomes.Clear();
+
+        internal void FlushClashOutcomes()
         {
-            for (int i = 0; i < pendingClashOutcomes.Count; i++)
+            if (pendingClashOutcomes.Count == 0) return;
+            int idx = 0;
+            try
             {
-                var (ownerId, abilityIndex, info) = pendingClashOutcomes[i];
-                NotifyClashListeners(GetUnit(ownerId), abilityIndex, info);
+                while (idx < pendingClashOutcomes.Count)
+                {
+                    var (ownerId, abilityIndex, info) = pendingClashOutcomes[idx++];
+                    NotifyClashListeners(GetUnit(ownerId), abilityIndex, info);
+                }
             }
-            pendingClashOutcomes.Clear();
+            finally
+            {
+                pendingClashOutcomes.Clear();
+            }
         }
 
         /// <summary>

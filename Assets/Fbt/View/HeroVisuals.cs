@@ -551,7 +551,7 @@ namespace Fbt.View
         {
             Name = "ВАЛЕНСИНА",
             ShortName = "ВАЛЕНСИНА",
-            RoleSubtitle = "Nursefather Большого Пальца · Предвидение, разгон и золотые удары в ритм",
+            RoleSubtitle = "Наставница Большого Пальца · Предвидение, разгон и золотые удары в ритм",
             AccentColor = HudTheme.Gold,
             Portrait = "Hud/valencina_portrait",
             TopBanner = "Hud/valencina_top",

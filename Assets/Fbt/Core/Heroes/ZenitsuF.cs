@@ -191,8 +191,11 @@ namespace Fbt.Core
             float stun = MinStun + (MaxStun - MinStun) * progress;
             if (stun > 0f) sim.ApplyModifier<StunModifier>(target, caster, stun);
             // Unlike Q/W/E, the Dota F sets marks even below one charge.
-            var passive = ZenitsuD.Of(caster);
-            passive?.MarkTarget(caster, target, passive.MarkMinCharge);
+            if (!sim.WasHitIntercepted(caster, target))
+            {
+                var passive = ZenitsuD.Of(caster);
+                passive?.MarkTarget(caster, target, passive.MarkMinCharge);
+            }
         }
 
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason) =>

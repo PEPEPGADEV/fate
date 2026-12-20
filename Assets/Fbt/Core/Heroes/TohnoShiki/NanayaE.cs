@@ -114,8 +114,8 @@ namespace Fbt.Core
 
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
-        int waveLevel; // of the wave that strikes now: the first one is weaker
-        internal override int HitLevel(Unit caster) => waveLevel > 0 ? waveLevel : EffectiveCombatLevel(caster);
+        int waveLevel = -1; // of the wave that strikes now: the first one is weaker
+        internal override int HitLevel(Unit caster) => waveLevel >= 0 ? waveLevel : EffectiveCombatLevel(caster);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => DashDistance;
         public override float AreaHint => Wave2Radius;
@@ -294,48 +294,53 @@ namespace Fbt.Core
             float rawDamage, float stunDuration, float pushDistance, float pushDuration)
         {
             int attackLvl = Simulation.BoostCombatLevel(caster, baseLevel, out int clampDelta);
+            int prevWaveLevel = waveLevel;
             waveLevel = attackLvl;
-            var units = sim.Units;
-            for (int i = 0; i < units.Count; i++)
+            try
             {
-                var u = units[i];
-                if (!sim.CanHitEnemy(caster, u, isDirect: false))
-                    continue;
-
-                var seen = sim.SeenPosition(caster, u);
-                float maxDist = radius + u.ExtraHullRadius;
-                if (Vector2.DistanceSquared(center, seen) > maxDist * maxDist)
-                    continue;
-
-                var def = sim.ResolveDefense(u, attackLvl, Direction, caster.Position, canParry: false, out _, seen,
-                    blockedDamage: sim.EstimateHitDamage(caster, u, rawDamage, magical: true),
-                    attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
-                if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
-                    continue;
-
-                float dealt = sim.ApplyMagicalDamage(caster, u, rawDamage, isDirect: false);
-                int selfIdx = caster.abilities.IndexOf(this);
-                if (selfIdx >= 0)
-                    sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: u.Position, secondaryId: CueHit);
-                bool countered = rawDamage > 0f && sim.WasHitCountered(caster, u, dealt);
-                if (!countered && !stackHitIds.Contains(u.Id))
+                var units = sim.Units;
+                for (int i = 0; i < units.Count; i++)
                 {
-                    stackHitIds.Add(u.Id);
-                    TohnoShikiD.RecordNanayaSkillHit(sim, caster, u);
-                }
-                if (u.IsAlive && !countered)
-                {
-                    if (stunDuration > 0f)
-                        sim.ApplyModifier<StunModifier>(u, caster, stunDuration, isDirect: false);
-                    if (u.IsAlive && pushDistance > 0f && pushDuration > 0f)
-                        sim.ApplyKnockback(u, caster, Direction, pushDistance, pushDuration, isDirect: false, source: this);
-                }
-                if (!caster.IsAlive || caster.IsStunned || Phase == NanayaEPhase.None)
-                {
-                    CancelFlurry(sim, caster);
-                    return;
+                    var u = units[i];
+                    if (!sim.CanHitEnemy(caster, u, isDirect: false))
+                        continue;
+
+                    var seen = sim.SeenPosition(caster, u);
+                    float maxDist = radius + u.ExtraHullRadius;
+                    if (Vector2.DistanceSquared(center, seen) > maxDist * maxDist)
+                        continue;
+
+                    var def = sim.ResolveDefense(u, attackLvl, Direction, caster.Position, canParry: false, out _, seen,
+                        blockedDamage: sim.EstimateHitDamage(caster, u, rawDamage, magical: true),
+                        attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
+                    if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
+                        continue;
+
+                    float dealt = sim.ApplyMagicalDamage(caster, u, rawDamage, isDirect: false);
+                    int selfIdx = caster.abilities.IndexOf(this);
+                    if (selfIdx >= 0)
+                        sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: u.Position, secondaryId: CueHit);
+                    bool countered = rawDamage > 0f && sim.WasHitCountered(caster, u, dealt);
+                    if (!countered && !stackHitIds.Contains(u.Id))
+                    {
+                        stackHitIds.Add(u.Id);
+                        TohnoShikiD.RecordNanayaSkillHit(sim, caster, u);
+                    }
+                    if (u.IsAlive && !countered)
+                    {
+                        if (stunDuration > 0f)
+                            sim.ApplyModifier<StunModifier>(u, caster, stunDuration, isDirect: false);
+                        if (u.IsAlive && pushDistance > 0f && pushDuration > 0f)
+                            sim.ApplyKnockback(u, caster, Direction, pushDistance, pushDuration, isDirect: false, source: this);
+                    }
+                    if (!caster.IsAlive || caster.IsStunned || Phase == NanayaEPhase.None)
+                    {
+                        CancelFlurry(sim, caster);
+                        return;
+                    }
                 }
             }
+            finally { waveLevel = prevWaveLevel; }
         }
 
         void CancelFlurry(Simulation sim, Unit caster)

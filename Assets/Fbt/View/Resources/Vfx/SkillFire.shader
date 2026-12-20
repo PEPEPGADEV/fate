@@ -12,7 +12,7 @@ Shader "Fbt/SkillFire"
         Tags { "RenderType" = "Transparent" "Queue" = "Transparent+52" "RenderPipeline" = "UniversalPipeline" "IgnoreProjector" = "True" }
         Pass
         {
-            Blend One OneMinusSrcAlpha
+            Blend One OneMinusSrcAlpha, Zero One
             ZWrite Off
             ZTest LEqual
             Cull Off
@@ -20,6 +20,7 @@ Shader "Fbt/SkillFire"
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
+            #pragma multi_compile_fog
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
             TEXTURE2D(_ShapeTex); SAMPLER(sampler_ShapeTex);
@@ -34,13 +35,14 @@ Shader "Fbt/SkillFire"
             CBUFFER_END
 
             struct Attributes { float4 positionOS : POSITION; float2 uv : TEXCOORD0; };
-            struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; };
+            struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; float fogFactor : TEXCOORD1; };
 
             Varyings vert(Attributes IN)
             {
                 Varyings OUT;
                 OUT.positionCS = TransformObjectToHClip(IN.positionOS.xyz);
                 OUT.uv = IN.uv;
+                OUT.fogFactor = ComputeFogFactor(OUT.positionCS.z);
                 return OUT;
             }
 
@@ -71,7 +73,9 @@ Shader "Fbt/SkillFire"
 
                 float heat = saturate(shape * 0.45 + flame * 0.75 + rib * 0.35);
                 float3 col = Ramp(_Age + (1.0 - heat) * 0.62) * _Intensity;
-                return half4(col * a, a * _Cover);
+                float cover = saturate(_Cover);
+                col = MixFogColor(col, unity_FogColor.rgb * cover, IN.fogFactor);
+                return half4(col * a, a * cover);
             }
             ENDHLSL
         }

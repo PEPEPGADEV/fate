@@ -393,7 +393,9 @@ namespace Fbt.View
             if (shown is Core.LeiHengCombo g && g.CooldownRemaining <= 1e-4f && !g.UsedThisRound
                 && (world == null || !g.IsLocked(world, unit)))
                 return LeiHengComboReady;
-            if (shown is Core.ValencinaG { Open: true } disposal && !disposal.IsLocked(world, unit)) return ValencinaGReady;
+            if (shown is Core.ValencinaG disposal && disposal.IsOpen(world, unit) && !disposal.IsLocked(world, unit)
+                && (disposal.Running || Core.ValencinaD.Of(unit) is not Core.ValencinaD vd || (!vd.Overheated && vd.Eye > 0)))
+                return ValencinaGReady;
             return For(shown, unit);
         }
 

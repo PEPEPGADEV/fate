@@ -20,7 +20,7 @@ namespace Fbt.Core
         {
             caster.MoveTarget = null;
             caster.Knockback = null;
-            if (stepDistance <= 1e-4f) return;
+            if (caster.IsRooted || stepDistance <= 1e-4f) return;
 
             float allowedStep = stepDistance;
             for (int i = 0; i < sim.Units.Count; i++)

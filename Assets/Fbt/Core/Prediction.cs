@@ -133,7 +133,7 @@ namespace Fbt.Core
                 if (pending.Count > 0) return default;
                 if (now >= 0.0 && now - lastSentSec < HeartbeatIntervalSeconds) return default;
             }
-            var frame = new InputFrame(nextSeq++, order, IsLocalHost ? -1 : World.Tick);
+            var frame = new InputFrame(nextSeq++, order, IsLocalHost || World.Tick <= 0 ? -1 : World.Tick);
             if (pending.Count >= MaxPending) EvictOldestExpendable();
             pending.Add(frame);
             lastHeartbeatTransmitSec = double.NaN;
@@ -491,6 +491,7 @@ namespace Fbt.Core
 
         readonly List<InputFrame> frames = new List<InputFrame>();
         uint lastQueued;
+        double maxViewTick = -1.0;
 
         /// <summary>Seq of the last applied frame; send it with the snapshot.</summary>
         public uint LastApplied { get; private set; }
@@ -501,6 +502,19 @@ namespace Fbt.Core
             frames.Clear();
             lastQueued = Math.Max(lastQueued, seq);
             LastApplied = Math.Max(LastApplied, seq);
+            maxViewTick = -1.0;
+        }
+
+        double ClampMonotonicViewTick(Simulation sim, double viewTick)
+        {
+            if (viewTick < 0.0 || sim == null) return viewTick;
+            // Reset monotonic floor if the simulation restarted from an earlier tick (e.g. fresh sim).
+            if (maxViewTick > sim.Tick) maxViewTick = -1.0;
+            // Ignore spoofed future ViewTicks so they cannot advance or poison the monotonic floor.
+            if (viewTick > sim.Tick) return sim.Tick;
+            if (maxViewTick >= 0.0 && viewTick < maxViewTick) return maxViewTick;
+            maxViewTick = viewTick;
+            return viewTick;
         }
 
         /// <summary>Drops queued pre-pause inputs without resetting sequence tracking.</summary>
@@ -524,7 +538,11 @@ namespace Fbt.Core
             // Drain all leading empty heartbeat frames immediately so they never add input latency.
             int lead = 0;
             while (lead < frames.Count && frames[lead].Order.Kind == OrderKind.None)
-                LastApplied = Math.Max(LastApplied, frames[lead++].Seq);
+            {
+                var hb = frames[lead++];
+                LastApplied = Math.Max(LastApplied, hb.Seq);
+                if (hb.ViewTick >= 0.0) ClampMonotonicViewTick(sim, hb.ViewTick);
+            }
             if (lead > 0) frames.RemoveRange(0, lead);
 
             if (frames.Count == 0)
@@ -565,7 +583,11 @@ namespace Fbt.Core
             }
             frames.RemoveRange(0, consumed);
 
-            if (unit != null && sim != null) sim.Apply(unit, chosen);
+            if (unit != null && sim != null)
+            {
+                double clampedViewTick = ClampMonotonicViewTick(sim, chosen.ViewTick);
+                sim.Apply(unit, clampedViewTick == chosen.ViewTick ? chosen : new InputFrame(chosen.Seq, chosen.Order, clampedViewTick));
+            }
 
             // Under extreme packet flood (> 2x MaxQueued), coalesce continuous frames and shed expendables without dropping discrete orders.
             if (frames.Count > MaxQueued * 2)

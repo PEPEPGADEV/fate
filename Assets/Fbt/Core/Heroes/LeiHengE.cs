@@ -98,8 +98,8 @@ namespace Fbt.Core
             Simulation.BoostCombatLevel(caster, Hit3CombatLevel);
 
         public override int EffectiveCombatLevel(Unit caster) => Hits12Level(caster);
-        int slashLevel;
-        internal override int HitLevel(Unit caster) => slashLevel > 0 ? slashLevel : EffectiveCombatLevel(caster);
+        int slashLevel = -1;
+        internal override int HitLevel(Unit caster) => slashLevel >= 0 ? slashLevel : EffectiveCombatLevel(caster);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => Hit1Step + Hit2Step + Hit3Step + SlashRadius;
         public override bool AimOnHudClick => true;
@@ -179,57 +179,61 @@ namespace Fbt.Core
             var dir = Simulation.SafeForwardOr(SlashDirection, caster.Facing);
             SlashDirection = dir;
             Simulation.Face(caster, dir, instant: true);
+            int prevSlashLevel = slashLevel;
             int attackLevel = slashLevel = Simulation.BoostCombatLevel(caster, baseLevel, out int clampDelta);
-            LeiHengSlashDashBase.StepForwardMelee(sim, caster, dir, stepDist, attackLevel: attackLevel, attackLevelClampDelta: clampDelta);
-
-            var d = LeiHengD.Of(caster);
-            d?.TriggerBladeDeflection(sim, caster, dir, SlashRadius, SlashAngle);
-            var ammo = d?.ConsumeOneRound(sim, caster) ?? LeiHengAmmoKind.None;
-            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, caster.abilities.IndexOf(this),
-                position: caster.Position, secondaryId: LeiHengSlashDashBase.EncodeSlashCue(slashIndex, ammo));
-
-            float rawDmg = LeiHengD.AttackPower(caster) * (damageMult + BlastBonus(ammo));
-            int burnStacks = BurnStacksFor(ammo);
-            float maxReach = SlashRadius + Simulation.HullRadius;
-            float minDot = MathF.Cos(SlashAngle * MathF.PI / 360f);
-            float kbDist = isFinisher ? Hit3KnockbackDistance : slashIndex == 2 ? Hit2KnockbackDistance : Hit1KnockbackDistance;
-            float kbDur = isFinisher ? Hit3KnockupDuration : slashIndex == 2 ? Hit2KnockbackDuration : Hit1KnockbackDuration;
-            float kbHeight = isFinisher ? Hit3KnockupHeight : 0f;
-
-            var units = sim.Units;
-            for (int i = 0; i < units.Count; i++)
+            try
             {
-                var enemy = units[i];
-                if (!sim.CanHitEnemy(caster, enemy)) continue;
-                var seen = sim.SeenPosition(caster, enemy);
-                var toEnemy = seen - caster.Position;
-                float dist = toEnemy.Length();
-                if (dist > maxReach) continue;
-                if (dist > 1e-4f && Vector2.Dot(dir, toEnemy) < dist * minDot - 1e-6f) continue;
+                LeiHengSlashDashBase.StepForwardMelee(sim, caster, dir, stepDist, attackLevel: attackLevel, attackLevelClampDelta: clampDelta);
 
-                var travel = dist > 1e-4f ? toEnemy : dir;
-                var def = sim.ResolveDefense(enemy, attackLevel, travel, caster.Position, canParry: false, out _, seen,
-                    blockedDamage: sim.EstimateHitDamage(caster, enemy, rawDmg, magical: true),
-                    attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
-                if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
-                    continue;
+                var d = LeiHengD.Of(caster);
+                d?.TriggerBladeDeflection(sim, caster, dir, SlashRadius, SlashAngle);
+                var ammo = d?.ConsumeOneRound(sim, caster) ?? LeiHengAmmoKind.None;
+                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, caster.abilities.IndexOf(this),
+                    position: caster.Position, secondaryId: LeiHengSlashDashBase.EncodeSlashCue(slashIndex, ammo));
 
-                float preHitHp = enemy.Health;
-                float dealt = sim.ApplyMagicalDamage(caster, enemy, rawDmg);
-                if (sim.WasHitCountered(caster, enemy, dealt)) continue;
+                float rawDmg = LeiHengD.AttackPower(caster) * (damageMult + BlastBonus(ammo));
+                int burnStacks = BurnStacksFor(ammo);
+                float maxReach = SlashRadius + Simulation.HullRadius;
+                float minDot = MathF.Cos(SlashAngle * MathF.PI / 360f);
+                float kbDist = isFinisher ? Hit3KnockbackDistance : slashIndex == 2 ? Hit2KnockbackDistance : Hit1KnockbackDistance;
+                float kbDur = isFinisher ? Hit3KnockupDuration : slashIndex == 2 ? Hit2KnockbackDuration : Hit1KnockbackDuration;
+                float kbHeight = isFinisher ? Hit3KnockupHeight : 0f;
 
-                if (enemy.IsAlive)
+                var units = sim.Units;
+                for (int i = 0; i < units.Count; i++)
                 {
-                    d?.AddTremor(sim, caster, enemy, TremorPerHit);
-                    if (burnStacks > 0)
-                        d?.ApplyBurn(sim, caster, enemy, burnStacks);
+                    var enemy = units[i];
+                    if (!sim.CanHitEnemy(caster, enemy)) continue;
+                    var seen = sim.SeenPosition(caster, enemy);
+                    var toEnemy = seen - caster.Position;
+                    float dist = toEnemy.Length();
+                    if (dist > maxReach) continue;
+                    if (dist > 1e-4f && Vector2.Dot(dir, toEnemy) < dist * minDot - 1e-6f) continue;
+
+                    var travel = dist > 1e-4f ? toEnemy : dir;
+                    var def = sim.ResolveDefense(enemy, attackLevel, travel, caster.Position, canParry: false, out _, seen,
+                        blockedDamage: sim.EstimateHitDamage(caster, enemy, rawDmg, magical: true),
+                        attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
+                    if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
+                        continue;
+
+                    float preHitHp = enemy.Health;
+                    float dealt = sim.ApplyMagicalDamage(caster, enemy, rawDmg);
+                    if (sim.WasHitCountered(caster, enemy, dealt)) continue;
+
+                    if (enemy.IsAlive)
+                    {
+                        d?.AddTremor(sim, caster, enemy, TremorPerHit);
+                        if (burnStacks > 0)
+                            d?.ApplyBurn(sim, caster, enemy, burnStacks);
+                    }
+                    if ((kbDist > 0f || kbHeight > 0f) && kbDur > 0f && sim.CanDisplaceAfterHit(caster, enemy, preHitHp, dealt))
+                        sim.ApplyKnockback(enemy, caster, dir, kbDist, kbDur, height: kbHeight, source: this);
+                    if (isFinisher && enemy.IsAlive)
+                        d?.TriggerTremorBurst(sim, caster, enemy, isScorch: false);
                 }
-                if ((kbDist > 0f || kbHeight > 0f) && kbDur > 0f && sim.CanDisplaceAfterHit(caster, enemy, preHitHp, dealt))
-                    sim.ApplyKnockback(enemy, caster, dir, kbDist, kbDur, height: kbHeight, source: this);
-                if (isFinisher && enemy.IsAlive)
-                    d?.TriggerTremorBurst(sim, caster, enemy, isScorch: false);
             }
-            slashLevel = 0;
+            finally { slashLevel = prevSlashLevel; }
         }
 
         void CancelSequence()

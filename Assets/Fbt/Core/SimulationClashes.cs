@@ -88,11 +88,11 @@ namespace Fbt.Core
                 la = BoostLevelAgainst(ua, ub, la, a.IsProjectile ? 0 : units[a.Index].Dash.Params.LevelClampDelta, a.IsProjectile ? (a.Projectile.Params.CollideWithAttacks ? 0 : 1) : (units[a.Index].Dash.Params.ClashesAtZeroLevel ? 0 : 1), isItem: a.IsProjectile && a.Projectile.SourceItem != ItemId.None);
                 lb = BoostLevelAgainst(ub, ua, lb, b.IsProjectile ? 0 : units[b.Index].Dash.Params.LevelClampDelta, b.IsProjectile ? (b.Projectile.Params.CollideWithAttacks ? 0 : 1) : (units[b.Index].Dash.Params.ClashesAtZeroLevel ? 0 : 1), isItem: b.IsProjectile && b.Projectile.SourceItem != ItemId.None);
 
-                if (EvadesClash(a, ua, la, b, ub, lb) || EvadesClash(b, ub, lb, a, ua, la)) continue;
-
                 // Full-charge dashes only clash with attacks of their own LVL or higher (unless the lower projectile opts in, e.g. Stage 7 Shirou swords).
                 if ((!a.IsProjectile && la > lb && IgnoresLowerClash(units[a.Index]) && !(b.IsProjectile && ProjectileEngagesIgnoringHigherClash(b.Projectile)))
                     || (!b.IsProjectile && lb > la && IgnoresLowerClash(units[b.Index]) && !(a.IsProjectile && ProjectileEngagesIgnoringHigherClash(a.Projectile)))) continue;
+
+                if (EvadesClash(a, ua, la, b, ub, lb) || EvadesClash(b, ub, lb, a, ua, la)) continue;
 
                 // Deflecting dashes parry dashes and projectiles without losing a clash to a stronger attack.
                 if (!a.IsProjectile && !b.IsProjectile)
@@ -114,14 +114,20 @@ namespace Fbt.Core
                 // Described before the cancel: a cancelled dash keeps its state until FinishDashes.
                 MovingAttackSource(a, ua, out int ia, out var ca);
                 MovingAttackSource(b, ub, out int ib, out var cb);
+                bool aIsCombo = IsMovingAttackCombo(ua, ia);
+                bool bIsCombo = IsMovingAttackCombo(ub, ib);
                 bool silentA = la < lb && a.IsProjectile && NotifyProjectileLostClash(a.Projectile, b.IsProjectile ? b.Projectile : null, b.IsProjectile ? null : units[b.Index], t);
                 bool silentB = lb < la && b.IsProjectile && NotifyProjectileLostClash(b.Projectile, a.IsProjectile ? a.Projectile : null, a.IsProjectile ? null : units[a.Index], t);
-                if (la <= lb) CancelAttackAtContact(a, t, la == lb, b.AttackId, silentA);
-                if (lb <= la) CancelAttackAtContact(b, t, la == lb, a.AttackId, silentB);
+                if (la <= lb) CancelAttackAtContact(a, t, la == lb, b.AttackId, silentA, opponentIsCombo: bIsCombo);
+                if (lb <= la) CancelAttackAtContact(b, t, la == lb, a.AttackId, silentB, opponentIsCombo: aIsCombo);
                 QueueClashOutcome(ua, ia, ca, la > lb ? ClashOutcome.Won : la == lb ? ClashOutcome.Tied : ClashOutcome.Lost, ub, ib, cb, viaDefense: false);
             }
             FlushClashOutcomes();
         }
+
+        static bool IsMovingAttackCombo(Unit attacker, int abilityIndex) =>
+            attacker != null && abilityIndex >= 0 && abilityIndex < attacker.abilities.Count
+            && attacker.abilities[abilityIndex].IsComboFor(attacker);
 
         static bool AllowsComboDash(Unit u, DashState d) =>
             d.AbilityIndex >= 0 && u.abilities[d.AbilityIndex].AllowsDashWhileComboAnchored;
@@ -205,7 +211,7 @@ namespace Fbt.Core
             return null;
         }
 
-        void CancelAttackAtContact(MovingAttack m, float t, bool equalLevel, int opponentAttackId, bool silent = false)
+        void CancelAttackAtContact(MovingAttack m, float t, bool equalLevel, int opponentAttackId, bool silent = false, bool opponentIsCombo = false)
         {
             var kind = equalLevel ? SimEventKind.AttackClash : SimEventKind.DefensePierced;
             if (m.IsProjectile)
@@ -218,7 +224,7 @@ namespace Fbt.Core
             else
             {
                 var u = units[m.Index];
-                if (!KeepsUnbreakableDash(u, lost: !equalLevel, opponentAttackId)) CancelAtContact(u, t);
+                if (!KeepsUnbreakableDash(u, lost: !equalLevel, opponentAttackId, opponentIsCombo)) CancelAtContact(u, t);
                 if (!silent) EmitEvent(u.Id, kind);
             }
         }
@@ -261,8 +267,21 @@ namespace Fbt.Core
             if (atkLevel > defLevel) return !DeflectsClashes(attacker);
             if (other.Parried) return true;
             QueueClashOutcome(defender, own, ClashOutcome.Won, attacker, other, viaDefense: true, defLevel);
-            if (KeepsUnbreakableDash(attacker, lost: atkLevel < defLevel, own.Clock.Id))
+            if (KeepsUnbreakableDash(attacker, lost: atkLevel < defLevel, own.Clock.Id, opponentIsCombo: IsMovingAttackCombo(defender, own.AbilityIndex)))
             {
+                EmitEvent(defender.Id, SimEventKind.DefenseParried);
+                if (own.AbilityIndex >= 0 && own.AbilityIndex < defender.abilities.Count)
+                {
+                    var headingDir = other.Destination - DashPositionAt(attacker, t, out _);
+                    using (BeginAbilityDamageScope(defender, own.AbilityIndex))
+                        defender.abilities[own.AbilityIndex].OnDefenseParried(this, defender, headingDir);
+                }
+                if (atkLevel < defLevel)
+                {
+                    other.hitIds.Add(defender.Id);
+                    if (GetSharedHealthPartner(defender) is Unit sharedPartner)
+                        other.hitIds.Add(sharedPartner.Id);
+                }
                 if (atkLevel == defLevel && own.PendingEnd == null) own.PendingEnd = DashEnd.Parried;
                 return true;
             }

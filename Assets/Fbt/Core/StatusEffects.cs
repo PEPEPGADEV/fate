@@ -52,6 +52,7 @@ namespace Fbt.Core
         public override float MoveSpeedPercent => Stacks > 0 && ChokeActive ? -ChokeMoveSlowPct : 0f;
         public override float IncomingHealingReductionPercent => Stacks > 0 && ChokeActive ? ChokeHealReductionPct : 0f;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
+        internal override bool RemovedOnCasterLoadoutChange => true;
         internal override int DamageRecapAbilityIndex(Unit caster) => SourceAbility;
 
         public static BurnModifier Of(Unit unit)
@@ -103,6 +104,7 @@ namespace Fbt.Core
             TotalDuration = r.ReadSingle();
             TickAccum = r.ReadSingle();
             ChokeActive = r.ReadBoolean();
+            SourceAbility = -1;
             if (Stacks < 0 || Stacks > 100 || MaxStacks <= 0 || MaxStacks > 100
                 || !(DpsPerStack >= 0f && DpsPerStack <= 500f)
                 || !(TotalDuration > 0f && TotalDuration <= 60f)
@@ -121,7 +123,7 @@ namespace Fbt.Core
         public static bool CanApplyStatus(Simulation sim, Unit caster, Unit target, bool isDirect, bool allowFriendly)
         {
             if (caster == null || target == null || target == caster) return false;
-            if (sim.IsCounterBlocked(caster, target)) return false;
+            if (sim.IsCounterBlocked(caster, target) || sim.IsSkillFollowUpBlocked(caster, target, includeGraze: true)) return false;
             return allowFriendly
                 ? !target.IsComboProtected && !target.IsProtected && sim.CanAffect(caster, target, isDirect)
                 : sim.CanHitEnemy(caster, target, isDirect);

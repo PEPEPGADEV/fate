@@ -46,6 +46,7 @@ namespace Fbt.View
 
         ValencinaFx fx;
         float fxRate = 1f;
+        bool poseDrivingFxRate;
         ValencinaStrike lastStrike;
         bool lastSpent;
         int lastStreak; // counted by presses: the running strike is in it
@@ -55,6 +56,9 @@ namespace Fbt.View
         float drumShare; // of the drum, what the last strike of G fires
         float tailFrom; // clip time at which the end of the last strike began
         bool cervoShown, deathShown;
+        System.Numerics.Vector2 lastTearPos;
+        int lastTearUnitId = -1;
+        float tearFxTimer;
 
         ValencinaBones bones;
         bool bonesSearched;
@@ -68,6 +72,10 @@ namespace Fbt.View
             walkedOff = false;
             if (!resetActive) return;
             pendingShot = ValencinaCue.None;
+            fxRate = 1f;
+            poseDrivingFxRate = false;
+            tearFxTimer = 0f;
+            lastTearUnitId = -1;
             fx?.Clear();
         }
 
@@ -78,11 +86,15 @@ namespace Fbt.View
             fx = null;
             hand = null;
             bones = null;
-            handSearched = bonesSearched = walkedOff = false;
+            handSearched = bonesSearched = walkedOff = poseDrivingFxRate = false;
+            fxRate = 1f;
+            tearFxTimer = 0f;
+            lastTearUnitId = -1;
             pendingShot = ValencinaCue.None;
         }
 
         public bool IsComboMusicActive => audio.MusicActive;
+        public bool IsPassiveHeroMusic => true;
         // Her clips are made at the real times of the two cuts; the saber is back in the scabbard and she stands at 0.92.
         public bool TryResolveBasicAttackAnim(Unit unit, Animation anim, bool toggle, out string clip, out float rate, out float duration)
         {
@@ -145,9 +157,15 @@ namespace Fbt.View
                 StartFx(owner, unit, rate, w2.Golden)?.PlayWReturn(lastStrike, lastSpent, ReturnFrom);
             }
             else if (ability is ValencinaF)
+            {
+                fxRate = 1f;
                 PlayActionClipAt(e, unit, BlastClip, 0f, cast, DrawTo / Mathf.Max(0.05f, cast), -1f, fade: 0.05f);
+            }
             else if (ability is ValencinaR)
+            {
+                fxRate = 1f;
                 PlayActionClipAt(e, unit, ElefanteClip, 0f, cast, DrawTo / Mathf.Max(0.05f, cast), -1f, fade: 0.05f);
+            }
             else if (ability is ValencinaG)
             {
                 float rate = (ValencinaFx.DisposalStart[0] - ValencinaFx.DisposalDrawStart) / Mathf.Max(0.05f, cast);
@@ -216,6 +234,7 @@ namespace Fbt.View
             if (ev.Kind == SimEventKind.CastCancel)
             {
                 pendingShot = ValencinaCue.None;
+                fxRate = 1f;
                 fx?.Cancel();
             }
             audio.OnSimEvent(owner, e, unit, in ev, hidden);
@@ -301,9 +320,17 @@ namespace Fbt.View
         }
 
         /// <summary>Cervo and the waits of F, R and G are posed by their own clocks; any other skill clip ends here: at once when she walks, softly when she stands.</summary>
-        public bool StepPose(UnitViews owner, Entry e, Unit unit, float unitSpeed, bool hidden)
+        public bool StepHeroView(UnitViews owner, Entry e, int entryIndex, Simulation drawnWorld, Unit unit, bool hidden, bool ownHeroUnit, Unit ownUnit, float unitSpeed)
         {
-            if (StepSkillPose(e, unit, unitSpeed, hidden)) return true;
+            bool sameTeam = ownUnit != null && unit != null && unit.Team == ownUnit.Team;
+            bool lenStealthEnemy = !sameTeam && unit != null && drawnWorld != null && drawnWorld.HasLenStealth(unit);
+            audio.Step(owner, e, unit, hidden, lenStealthEnemy);
+            poseDrivingFxRate = false;
+            if (StepSkillPose(e, unit, unitSpeed, hidden))
+            {
+                poseDrivingFxRate = true;
+                return true;
+            }
             if (unit == null || !unit.IsAlive || unit.Casting != null || unit.Dash != null || e.Clip == null || !e.Clip.StartsWith("skill_", System.StringComparison.Ordinal)) return false;
             if (Walks(unit, unitSpeed)) ClearActionClip(e); // a held pose must not slide over the ground
             // After a missed press she stays open in the end of her strike.
@@ -399,6 +426,7 @@ namespace Fbt.View
             {
                 int struck = series.NextStrike - 2;
                 PoseTail(e, d, DisposalClip, ValencinaFx.DisposalHit[struck], ValencinaFx.DisposalHold[struck], waited, series.NextZoneStart);
+                fxRate = d.RhythmRate;
                 return true;
             }
             bool blast = series is ValencinaF;
@@ -411,6 +439,7 @@ namespace Fbt.View
                 _ => (Elefante3Hit, Elefante3Hold),
             };
             PoseTail(e, d, blast ? BlastClip : ElefanteClip, from, hold, waited, series.NextZoneStart);
+            fxRate = 1f;
             return true;
         }
 
@@ -542,6 +571,20 @@ namespace Fbt.View
                 fxRate = 1f;
                 effects?.PlayCervo(lastStrike, lastSpent);
             }
+            if (cue == ValencinaCue.Tear)
+            {
+                bool targetHidden = IsTargetHidden(owner, unit, ev.Position, out int tearTargetId);
+                if (!targetHidden && !FollowCamera.BlackBackdropActive)
+                {
+                    lastTearPos = ev.Position;
+                    lastTearUnitId = tearTargetId;
+                    tearFxTimer = 0.55f;
+                    var tearWorld = WorldScale.ToWorld(ev.Position);
+                    Fx(owner).TearIncision(tearWorld + Vector3.up * 1.15f, Camera.main);
+                    owner.AddCallout(unit.Id, tearWorld + Vector3.up * (e.HeadHeight * 0.78f), CombatCalloutKind.Incision);
+                }
+                return;
+            }
             if (hidden) return;
             ShowStateCue(owner, e, unit, cue, in ev);
             if (golden && VfxPlayer.Play(AbilityVisual.ParryEffect, Hand(e).position, Quaternion.identity) is { } sparks)
@@ -560,13 +603,31 @@ namespace Fbt.View
                 ValencinaCue.CounterLost => CombatCalloutKind.Pierce,
                 ValencinaCue.Overheat => CombatCalloutKind.Overheat,
                 ValencinaCue.Crit => CombatCalloutKind.Crit,
-                ValencinaCue.Tear => CombatCalloutKind.Incision,
                 _ => null,
             };
-            // A crit and a torn mark are shown over the target, the rest over her.
-            var under = cue is ValencinaCue.Crit or ValencinaCue.Tear ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
+            // A crit is shown over the target, the rest over her.
+            var under = cue == ValencinaCue.Crit ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
             if (kind is CombatCalloutKind shown)
                 owner.AddCallout(unit.Id, under + Vector3.up * (e.HeadHeight * 0.78f), shown);
+        }
+
+        static bool IsTargetHidden(UnitViews owner, Unit caster, System.Numerics.Vector2 simPos, out int targetUnitId)
+        {
+            targetUnitId = -1;
+            if (!owner.IsPointVisible(simPos)) return true;
+            Entry nearest = null;
+            float bestSq = 225f * 225f;
+            for (int i = 0; i < owner.entries.Count; i++)
+            {
+                var entry = owner.entries[i];
+                var u = entry?.CurrentUnit;
+                if (u == null || u.Id == caster.Id || u.Kind != UnitKind.Hero) continue;
+                float dx = u.Position.X - simPos.X, dy = u.Position.Y - simPos.Y;
+                float sq = dx * dx + dy * dy;
+                if (sq < bestSq) { bestSq = sq; nearest = entry; }
+            }
+            if (nearest?.CurrentUnit != null) targetUnitId = nearest.CurrentUnit.Id;
+            return nearest != null && (nearest.HiddenByFog || nearest.MeshHidden);
         }
 
         /// <summary>Counter-hits and the flashes of the eye.</summary>
@@ -586,9 +647,6 @@ namespace Fbt.View
                     foresight.Slip(owner, e, unit);
                     Fx(owner).EyeFlash(true);
                     break;
-                case ValencinaCue.Tear:
-                    Fx(owner).TearIncision(WorldScale.ToWorld(ev.Position) + Vector3.up * 1.15f, Camera.main);
-                    break;
                 case ValencinaCue.Read:
                 case ValencinaCue.OverheatEnd:
                 case ValencinaCue.Foresight:
@@ -605,44 +663,59 @@ namespace Fbt.View
             }
         }
 
-        /// <summary>Eye, momentum, overheat smoke and the images of Foresight, drawn from her state every frame while she lives.</summary>
-        void StepStates(UnitViews owner, Entry e, int entryIndex, Unit unit, ValencinaD d, float dt, bool visible)
+        /// <summary>Eye, momentum, overheat smoke and the images of Foresight, drawn from her state every frame while she lives and is visible.</summary>
+        void StepStates(UnitViews owner, Entry e, int entryIndex, Unit unit, ValencinaD d, float dt)
         {
             if (!bonesSearched)
             {
                 bonesSearched = true;
                 bones = ValencinaBones.Find(e.Transform);
             }
-            seenEye = d.Eye;
             Fx(owner).States(bones, ValencinaMood.Of(d), dt);
-            foresight.Step(owner, e, entryIndex, unit, d.Foreseeing && visible, dt);
+            foresight.Step(owner, e, entryIndex, unit, d.Foreseeing, dt);
         }
 
         // The mark hangs on the prey, so it is drawn even while she herself is in the fog.
-        void StepHunt(UnitViews owner, Unit unit, float dt, Camera cam)
+        void StepHunt(UnitViews owner, Unit unit, float frameDt, Camera cam, bool backdrop)
         {
             var hunt = ValencinaT.Of(unit);
             int id = hunt != null && hunt.MarkRemaining > 0f ? hunt.PreyId : -1;
             var prey = id >= 0 && id < owner.entries.Count ? owner.entries[id] : null;
             bool drawn = prey?.Transform != null && prey.CurrentUnit is { IsAlive: true };
-            fx.Hunt(drawn ? prey.Transform.position + Vector3.up * 1.15f : Vector3.zero, drawn ? hunt.MarkRemaining : 0f, dt, cam,
-                drawn && !prey.HiddenByFog && !prey.MeshHidden);
+            bool preyVisible = drawn && !backdrop && !prey.HiddenByFog && !prey.MeshHidden;
+            if (!preyVisible && fx == null) return;
+            float huntDt = frameDt * (drawn ? prey.CurrentTimeScale : ViewClock.GlobalTimeScale);
+            var effects = preyVisible ? Fx(owner) : fx;
+            effects?.Hunt(drawn ? prey.Transform.position + Vector3.up * 1.15f : Vector3.zero, drawn ? hunt.MarkRemaining : 0f, huntDt, cam, preyVisible);
         }
 
         // Like the hunt, the mark belongs to the one who carries it: she may be in the fog herself.
-        void StepIncisions(UnitViews owner, Unit unit, float dt, Camera cam)
+        void StepIncisions(UnitViews owner, Unit unit, float frameDt, Camera cam, bool backdrop)
         {
+            bool anyVisible = false;
+            float incisionScale = ViewClock.GlobalTimeScale;
+            bool hasScale = false;
             for (int i = 0; unit != null && i < owner.entries.Count; i++)
             {
                 var marked = owner.entries[i];
-                if (marked?.Transform == null || marked.HiddenByFog || marked.MeshHidden || !(marked.CurrentUnit is { IsAlive: true } target)) continue;
+                if (marked?.Transform == null || !(marked.CurrentUnit is { IsAlive: true } target)) continue;
                 if (ValencinaIncisionModifier.Of(target, unit) is not { } mark) continue;
+                if (backdrop || marked.HiddenByFog || marked.MeshHidden) continue;
+                anyVisible = true;
+                if (!hasScale) { incisionScale = marked.CurrentTimeScale; hasScale = true; }
+                float targetDt = frameDt * marked.CurrentTimeScale;
                 var body = marked.Transform.position + Vector3.up * 1.15f;
                 float age = mark.TotalDuration - mark.Remaining;
-                if (mark.IsOpen) Fx(owner).Incision(body, age, mark.Remaining, dt, cam);
+                if (mark.IsOpen) Fx(owner).Incision(body, age, mark.Remaining, targetDt, cam);
                 else Fx(owner).IncisionStrokes(body, mark.Cuts, age, mark.Remaining, cam);
             }
-            fx?.StepIncisions(dt, cam);
+            if (!hasScale && tearFxTimer > 0f && lastTearUnitId >= 0 && lastTearUnitId < owner.entries.Count
+                && owner.entries[lastTearUnitId]?.CurrentUnit is { IsAlive: true })
+                incisionScale = owner.entries[lastTearUnitId].CurrentTimeScale;
+            float stepDt = frameDt * incisionScale;
+            if (tearFxTimer > 0f) tearFxTimer = Mathf.Max(0f, tearFxTimer - stepDt);
+            bool tearVisible = !backdrop && tearFxTimer > 0f && owner.IsPointVisible(lastTearPos);
+            fx?.StepIncisions(stepDt, cam, !backdrop && (anyVisible || tearVisible));
         }
 
         Transform Hand(Entry e)
@@ -658,20 +731,31 @@ namespace Fbt.View
 
         public void OnLateUpdate(UnitViews owner, Entry e, int entryIndex)
         {
-            audio.Step(owner, e);
             if (e.Transform == null) return;
             var cam = Camera.main;
-            float dt = owner.wasWorldPaused ? 0f : Time.deltaTime * e.CurrentTimeScale;
-            bool visible = cam != null && !e.HiddenByFog && !e.MeshHidden && e.Transform.gameObject.activeSelf;
+            float frameDt = owner.wasWorldPaused ? 0f : Mathf.Min(Time.deltaTime, 0.05f);
+            float dt = frameDt * e.CurrentTimeScale;
+            bool backdrop = FollowCamera.BlackBackdropActive;
+            bool visible = cam != null && !backdrop && !e.HiddenByFog && !e.MeshHidden && e.Transform.gameObject.activeSelf;
+            bool clipDriving = e.CurrentUnit is { IsAlive: true } cur
+                && (poseDrivingFxRate
+                    || (e.ActionRemaining > 0f && (!cur.IsStunned || e.ActionIgnoresStun)
+                        && e.Clip != null && (e.Clip.StartsWith("skill_", System.StringComparison.Ordinal) || e.Clip == "attack_1" || e.Clip == "attack_2")));
+            if (!clipDriving) fxRate = 1f;
             if (e.CurrentUnit is { IsAlive: true } unit)
             {
-                if (ValencinaD.Of(unit) is ValencinaD d) StepStates(owner, e, entryIndex, unit, d, dt, visible);
+                if (ValencinaD.Of(unit) is ValencinaD d)
+                {
+                    seenEye = d.Eye;
+                    if (visible) StepStates(owner, e, entryIndex, unit, d, dt);
+                    else foresight.Step(owner, e, entryIndex, unit, false, dt);
+                }
                 // The glint at her hand is the golden zone itself, seen by everyone.
-                if (RhythmScaleState.TryGet(unit, out var scale)) Fx(owner).Glint(Hand(e).position, scale.AsOneZone());
+                if (visible && RhythmScaleState.TryGet(unit, out var scale)) Fx(owner).Glint(Hand(e).position, scale.AsOneZone());
             }
-            StepIncisions(owner, e.CurrentUnit, dt, cam);
+            StepIncisions(owner, e.CurrentUnit, frameDt, cam, backdrop);
+            StepHunt(owner, e.CurrentUnit, frameDt, cam, backdrop);
             if (fx == null) return;
-            StepHunt(owner, e.CurrentUnit, dt, cam);
             var her = e.CurrentUnit;
             fx.Moving(her?.Dash != null, her != null && her.Dash == null && her.Casting == null && e.Clip is "walk" or "run");
             fx.Step(dt * fxRate, e.Transform.position, e.Transform.rotation, cam, visible);

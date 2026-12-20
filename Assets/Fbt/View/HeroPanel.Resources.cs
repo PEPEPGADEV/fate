@@ -42,10 +42,30 @@ namespace Fbt.View
 
             bool eye = hasPrimary && res.Style == ResourceBarStyle.Eye;
             SetDisplay(eyeBar, eye ? DisplayStyle.Flex : DisplayStyle.None);
+            if (resourceBar != null) SetDisplay(resourceBar, eye ? DisplayStyle.None : DisplayStyle.Flex);
             if (resourceLabel != null) SetDisplay(resourceLabel, eye ? DisplayStyle.None : DisplayStyle.Flex);
-            if (eye) eyeBar.Show(res, onlyEye: hideEnemySeals);
-            ApplyResourceTrack(resourceTrack, resourceBar, resourceLabel, hasPrimary, res,
-                ref shownResStyle, ref shownResTenths, ref shownResMaxTenths, ref shownResAuxTenths, ref shownResCompact, compact: hasSecondary);
+            if (eye)
+            {
+                if (resourceTrack != null)
+                {
+                    SetDisplay(resourceTrack, DisplayStyle.Flex);
+                    int compactKey = resourceBar != null && resourceBar.IsVertical ? -2 : (hasSecondary ? 1 : 0);
+                    if (compactKey != shownResCompact)
+                    {
+                        shownResCompact = compactKey;
+                        resourceTrack.style.height = (resourceBar == null || !resourceBar.IsVertical) && hasSecondary ? 14f : StyleKeyword.Null;
+                    }
+                }
+                shownResStyle = ResourceBarStyle.Eye;
+                shownResTenths = -1;
+                shownResAuxTenths = -1;
+                eyeBar.Show(res, onlyEye: hideEnemySeals, paused: world != null && world.IsSimulationPaused);
+            }
+            else
+            {
+                ApplyResourceTrack(resourceTrack, resourceBar, resourceLabel, hasPrimary, res,
+                    ref shownResStyle, ref shownResTenths, ref shownResMaxTenths, ref shownResAuxTenths, ref shownResCompact, compact: hasSecondary);
+            }
             ApplyResourceTrack(secondaryResourceTrack, secondaryResourceBar, secondaryResourceLabel, hasSecondary, secRes,
                 ref shownSecResStyle, ref shownSecResTenths, ref shownSecResMaxTenths, ref shownSecResAuxTenths, ref shownSecResCompact, compact: hasSecondary);
         }

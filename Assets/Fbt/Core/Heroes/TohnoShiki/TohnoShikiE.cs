@@ -172,8 +172,8 @@ namespace Fbt.Core
             }
 
             // Closer to jo_fbt YY_D: short 0.10 s cast locks into a brief close-range windup hold before the upward launch strike.
-            sim.ApplyModifier<StunModifier>(enemy, caster, LaunchWindupDuration + 0.12f, isDirect: true);
-            if (!enemy.IsAlive || !caster.IsAlive || caster.IsStunned)
+            var hold = sim.ApplyModifier<StunModifier>(enemy, caster, LaunchWindupDuration + 0.12f, isDirect: true);
+            if ((sim.IsAuthority && hold == null) || !enemy.IsAlive || !caster.IsAlive || caster.IsStunned)
                 return;
 
             Phase = TohnoEPhase.LaunchWindup;

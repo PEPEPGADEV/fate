@@ -1077,4 +1077,133 @@ namespace Fbt.Core
         /// <summary>Writes per-node outward wall normal (X/Y = sim normal, zero for roof/ground) and wall-cling flag (Z = 1 wall-cling/kick, 0 roof/ground).</summary>
         int GetWallChainNodeNormals(Unit caster, Span<Vector3> normals) => 0;
     }
+
+    /// <summary>
+    /// Notified on both sides of every resolved clash; <paramref name="ownAbility"/> is the owner's clashing ability or
+    /// defense source (null when unknown: item defenses, a parried projectile now owned by its parrier).
+    /// Runs on the authority and the client mirror alike (keep it deterministic). Attack-vs-attack outcomes arrive after
+    /// the whole clash pass (<c>Simulation.ResolveAttackClashes</c>); attack-vs-defense outcomes arrive at once, right
+    /// after the defense resolved (like <see cref="Ability.OnDefenseParried"/>).
+    /// </summary>
+    internal interface IClashOutcomeListener
+    {
+        void OnClashOutcome(Simulation sim, Unit owner, Ability ownAbility, in ClashInfo info);
+    }
+
+    /// <summary>
+    /// Evasion / counter-strike hook, asked (authority only, inside <see cref="Simulation.ApplyDamage"/>) before an enemy
+    /// skill hit damages the owner. Return true to negate the hit (0 damage, no on-damage callbacks); otherwise
+    /// <paramref name="amount"/> may be scaled (graze) before damage multipliers. Only for
+    /// <see cref="DamageSourceKind.Ability"/>, and for items if <see cref="InterceptsItems"/>: never for damage over time,
+    /// basic attacks, procs or Master skills, and never for Master owners.
+    /// </summary>
+    internal interface IIncomingHitInterceptor
+    {
+        /// <summary>Asked about item hits too: no ability and no cast behind them, the LVL is known for a thrown item only.</summary>
+        bool InterceptsItems => false;
+        bool InterceptHit(Simulation sim, Unit owner, in IncomingHit hit, ref float amount);
+        /// <summary>True when the specific enemy ability cast (<paramref name="abilityIndex"/>, <paramref name="cast"/>) was intercepted this tick (and should drop follow-up statuses/CC).</summary>
+        bool BlocksSameTickAbilityFollowUp(Simulation sim, Unit owner, Unit attacker, int abilityIndex, in CastRef cast, bool includeGraze) => false;
+    }
+
+    /// <summary>
+    /// Evasion of skill control: asked (authority only) before an enemy skill stuns or knocks back the owner, so a
+    /// skill that pushes or holds without a damaging hit can still be read. Return true to negate that control.
+    /// After a damaging hit it is asked again with the same <see cref="IncomingHit.Cast"/>: remember the verdict.
+    /// Only control whose ability is known (the caller's source, the ability whose hook is running, or a skill
+    /// executed this tick); never for damage over time, items, Master skills or Master owners.
+    /// </summary>
+    internal interface IIncomingControlInterceptor
+    {
+        bool InterceptControl(Simulation sim, Unit owner, in IncomingHit hit);
+    }
+
+    /// <summary>
+    /// A dash that slips past an opposing attack instead of clashing with it: asked (authority only) by every ability of the
+    /// dashing unit when their contact is about to be judged. True = neither side is cancelled and the pair never clashes again.
+    /// The opposing attack may still reach the dasher, so the same ability answers its hit (<see cref="IIncomingHitInterceptor"/>).
+    /// Both LVLs are the ones the clash would compare.
+    /// </summary>
+    internal interface IClashEvader
+    {
+        bool EvadesClash(Simulation sim, Unit owner, int ownLevel, Unit opponent, int opponentAbility, in CastRef opponentCast, int opponentLevel);
+    }
+
+    /// <summary>
+    /// Attack that is never cancelled by a lost or tied clash: the dash goes on, and a lost clash scales its
+    /// remaining damage by <see cref="DashState.ClashDamageScale"/> (the ability applies it to its own hits).
+    /// Also against defenses: a block or parry neither stops nor reflects it, but that defender is not hit.
+    /// Each opposing attack is resolved once per dash. The opponent resolves as usual.
+    /// </summary>
+    internal interface IUnbreakableAttack
+    {
+        bool IsUnbreakable(Unit caster, DashState dash);
+        /// <summary>Damage scale applied to the dash after a lost clash (e.g. 0.5).</summary>
+        float LostClashDamageScale(Unit caster, DashState dash);
+    }
+
+    /// <summary>
+    /// Dash that passes through some units untouched (no defense check, no hit, the dash goes on), e.g. a hunting
+    /// dash that stops only on its prey. Asked every tick for every unit in reach, on the authority and the client
+    /// mirror alike (keep it deterministic). Clashes with other attacks are not filtered.
+    /// </summary>
+    internal interface IDashTargetFilter
+    {
+        bool DashCanHit(Simulation sim, Unit caster, DashState dash, Unit target);
+    }
+
+    /// <summary>A dash with <see cref="DashParams.StopOnHit"/> that stops only at some of the units it hits and runs through the rest.</summary>
+    internal interface IDashStopFilter
+    {
+        bool DashStopsAt(Unit caster, DashState dash, Unit target);
+    }
+
+    /// <summary>
+    /// A cast that stuns and silences do not prevent, e.g. the next strike of a series already running. Holds that also
+    /// block actions and undispellable stuns (enemy combos) still do: ask <see cref="Simulation.CanCastThroughControl"/>.
+    /// </summary>
+    public interface ICastsThroughControl
+    {
+        bool CastsThroughControl(Unit caster);
+    }
+
+    /// <summary>
+    /// The owner's damage killed <paramref name="victim"/> (enemy heroes only; the owner is the attacking hero, also for
+    /// its summons). Called once, after the kill: the victim is dead and <see cref="SimEventKind.HeroKilled"/> is emitted.
+    /// <paramref name="abilityIndex"/> is the victim's last damage code (<see cref="Unit.LastDamageAbilityCode"/>, negative for items).
+    /// </summary>
+    internal interface IKillListener
+    {
+        void OnOwnerKilledUnit(Simulation sim, Unit owner, Unit victim, int abilityIndex);
+    }
+
+    /// <summary>
+    /// The owner's basic attack instead of the shared one hit of <see cref="Unit.Agility"/>: several hits per swing, their share of damage,
+    /// its pace and what a hit adds. Read on the authority and the client mirror alike (keep it deterministic).
+    /// Wards are still struck by the shared rule.
+    /// </summary>
+    internal interface IBasicAttackOverride
+    {
+        int BasicHitCount { get; }
+        /// <summary>Seconds from the start of the swing to hit <paramref name="hit"/> (0-based, ascending) at pace 1.</summary>
+        float BasicHitAt(int hit);
+        /// <summary>Share of the attacker's Agility this hit deals.</summary>
+        float BasicHitDamage(int hit);
+        /// <summary>1 = the shared pace; shortens the swing and the pause after it.</summary>
+        float BasicAttackRate(Unit owner);
+        /// <summary>A hit in reach. <paramref name="blocked"/>: no damage came through (intercepted, untouchable); authority only.</summary>
+        void OnBasicHit(Simulation sim, Unit owner, Unit target, int hit, bool blocked);
+        /// <summary>From how far the next attack on <paramref name="target"/> (never a ward) may start.</summary>
+        float BasicReach(Unit owner, Unit target) => Simulation.WardAttackRange;
+        /// <summary>True = the owner attacked in its own way (a dash) instead of the swing; the shared pause follows.</summary>
+        bool TryBeginBasic(Simulation sim, Unit owner, Unit target) => false;
+    }
+
+    /// <summary>Ability whose chain is pressed on a timing scale; the HUD draws it for the owner.</summary>
+    internal interface IRhythmScale
+    {
+        /// <summary>False at rest; the length, the rounds and the streak are filled anyway.</summary>
+        bool TryGetRhythmScale(Unit owner, out RhythmScaleState state);
+        Ability StrikingOnBeat(Unit owner);
+    }
 }

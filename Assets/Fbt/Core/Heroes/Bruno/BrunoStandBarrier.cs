@@ -31,6 +31,14 @@ namespace Fbt.Core
             }
         }
 
+        internal override float BarrierAmountFor(Unit target, Unit source, bool isDamageOverTime, Vector2? attackTravel)
+        {
+            if (isDamageOverTime) return 0f;
+            var barrier = BrunoStandBarrier.Of(Parent);
+            if (barrier == null || !barrier.BarrierActive || !barrier.IsInsideFrontArc(Parent, source, attackTravel)) return 0f;
+            return barrier.CurrentCharge(Parent);
+        }
+
         internal override float AbsorbBarrier(float amount) =>
             AbsorbBarrier(null, amount, Parent, source: null, isDamageOverTime: false, attackTravel: null);
 

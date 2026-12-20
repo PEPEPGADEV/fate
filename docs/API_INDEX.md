@@ -68,6 +68,7 @@ internal virtual bool CanAbsorbElectrifiedPropShock(Unit owner)
 virtual bool CanBypassCooldown(Unit caster)
 protected internal virtual bool CanCast(Simulation sim, Unit caster)
 protected internal virtual bool CanCompleteCast(Simulation sim, Unit caster, CastTarget target)
+internal virtual bool CanInterceptCast(Simulation sim, Unit caster)
 internal virtual bool CanProjectileHitTarget(Simulation sim, Unit source, Projectile projectile, Unit target)
 virtual bool CanSteerActive(Unit caster)
 protected internal virtual bool CanTarget(Simulation sim, Unit caster, CastTarget target)
@@ -245,6 +246,34 @@ IReadOnlyList<BlackMarketLot> Lots { get; }
 int EffectiveTierChancePercent(BlackMarketTier tier)
 ```
 
+### BurnModifier
+```csharp
+const float ChokeHealReductionPct = 25f
+const float ChokeMoveSlowPct = 10f
+const float TickInterval = 0.5f
+static BurnModifier Of(Unit unit)
+float IncomingHealingReductionPercent { get; }
+float MoveSpeedPercent { get; }
+bool CanDispel(bool strong, bool buffs, bool debuffs)
+```
+
+### BurnParams
+```csharp
+readonly float DpsPerStack
+readonly float Duration
+readonly int MaxStacks
+```
+
+### CastRef
+```csharp
+static CastRef None { get; }
+readonly int AbilityIndex
+readonly int Tick
+readonly int UnitId
+bool IsValid { get; }
+bool Equals(CastRef other)
+```
+
 ### ChargePool
 ```csharp
 int Charges
@@ -262,6 +291,21 @@ bool SpendCharge(int maxCharges, float restoreTotal, bool wtf)
 bool Step(int maxCharges, int baseMaxCharges, float restoreTotal, float cdDt, bool wtf)
 void SyncTalents(int maxCharges, int baseMaxCharges, float restoreTotal, ref float abilityCooldown, int grantBonusCharges)
 void WriteState(BinaryWriter w)
+```
+
+### ClashInfo
+```csharp
+readonly int DefenseLevel
+readonly int OpponentAbilityIndex
+readonly CastRef OpponentCast
+readonly int OpponentId
+readonly ClashOutcome Outcome
+readonly bool ViaDefense
+```
+
+### ClashOutcome
+```csharp
+Won, Tied, Lost
 ```
 
 ### ClientOrderQueue
@@ -788,6 +832,7 @@ virtual float VisionRadiusCap { get; }
 virtual float VisionRadiusPercent { get; }
 internal virtual float AbsorbBarrier(float amount)
 internal virtual float AbsorbBarrier(Simulation sim, float amount, Unit target, Unit source, bool isDamageOverTime, Vector2? attackTravel)
+internal virtual float BarrierAmountFor(Unit target, Unit source, bool isDamageOverTime, Vector2? attackTravel)
 virtual bool BlocksAbilityCast(Simulation sim, Unit parent, Ability ability, CastTarget target)
 internal virtual bool BlocksParentOrder(Unit parent, Order order)
 virtual bool CanDispel(bool strong, bool buffs, bool debuffs)
@@ -862,6 +907,30 @@ readonly Vector2 Point
 readonly int TargetUnitId
 Order WithMaster(bool forMaster = true)
 Order WithNoCancel(bool noCancel = true)
+```
+
+### RhythmScaleState
+```csharp
+static Ability StrikingOnBeat(Unit unit)
+static bool TryFind(Unit unit, out RhythmScaleState state, out bool running)
+static bool TryGet(Unit unit, out RhythmScaleState state)
+readonly bool InSecond
+readonly bool InZone
+readonly float Length
+readonly bool Loaded
+readonly float Position
+readonly bool Reversed
+readonly int Rounds
+readonly float SecondEnd
+readonly Ability SecondSlot
+readonly float SecondStart
+readonly Ability Slot
+readonly int Streak
+readonly float ZoneEnd
+readonly float ZoneStart
+bool HasSecond { get; }
+RhythmScaleState AsOneZone()
+RhythmScaleState WithSecond(Ability slot, Ability secondSlot, float start, float end, bool inSecond)
 ```
 
 ### RoundState
@@ -1108,6 +1177,7 @@ internal void CancelHeroActiveState(Unit hero, bool cancelCastWithCooldown)
 internal Vector2 ClampBlink(Vector2 from, Vector2 desired)
 internal void ClearAllMasterDuelState()
 internal void ClearDustTrueSightZones()
+internal void ClearPendingClashOutcomes()
 bool CombineItemSlots(Unit hero, int slotA, int slotB)
 void CompleteCast(Unit unit, bool notifyReaction = false)
 int ComputeGoldGain(Unit hero, int baseAmount)
@@ -1127,6 +1197,7 @@ internal void EmitEvent(int unitId, SimEventKind kind, int abilityIndex = -1, Da
 internal void EndDash(Unit unit, DashEnd reason)
 void EndRound(int winner, RoundEndReason reason = RoundEndReason.Forced)
 internal float EstimateHitDamage(Unit source, Unit target, float rawAmount, bool magical)
+internal bool EvadesClash(Unit unit, int level, Unit opponent, int opponentAbility, in CastRef opponentCast, int opponentAttackId, int opponentLevel)
 internal bool ExecuteDuelSquashRain(Unit caster, int slot)
 internal bool ExecuteDuelTagIn(Unit ally, int slot)
 internal bool ExecuteDuelTomato(Unit caster, int slot, Vector2 point)
@@ -1136,6 +1207,7 @@ Vector2 FindClearSpace(Unit unit, Vector2 desired)
 DynamicMapProp FindDynamicProp(int propId)
 internal void FinishDanteClock(Unit hero, DanteClockModifier dante)
 internal void FinishKaleidoscope(Unit hero, KaleidoscopeModifier mod)
+internal void FlushClashOutcomes()
 internal void ForceCompleteCast(Unit caster, Ability ability)
 void ForceEndHeroCombos(Unit hero)
 internal void ForceKill(Unit unit, bool preventRevive = false)
@@ -1204,6 +1276,7 @@ internal bool IsPointBlockedByDynamicObstacle(Unit mover, Vector2 point, float m
 internal bool IsPointInTerrainBypass(Unit mover, Vector2 point)
 bool IsPropElectrified(int propId)
 internal bool IsSkillControlIntercepted(Unit source, Unit target, Ability sourceAbility)
+internal bool IsSkillFollowUpBlocked(Unit attacker, Unit target, bool includeGraze)
 bool IsSlotVisible(Unit unit, int abilityIndex)
 internal bool IsStunBlocked(Unit target, Unit caster, Modifier stunModifier)
 internal bool IsValidAttackTarget(Unit hero, Unit target)
@@ -1215,7 +1288,7 @@ bool IssueAttackMove(Unit unit, Vector2 point, bool allowCancel = true)
 bool IssueCast(Unit unit, Ability ability, CastTarget target)
 bool IssueMove(Unit unit, Vector2 point, bool allowCancel = true, bool hasFacingAngle = false, float facingAngle = 0f, bool jumpRequested = false)
 bool IssueStop(Unit unit)
-internal bool KeepsUnbreakableDash(Unit unit, bool lost, int opponentAttackId)
+internal bool KeepsUnbreakableDash(Unit unit, bool lost, int opponentAttackId, bool opponentIsCombo = false)
 void LandMapProp(int propId, Vector2 landingPos, float yawRad)
 Projectile LaunchProjectile(Unit source, Ability ability, Vector2 direction, float speed, float distance, float duration, bool slowImmune = false)
 Projectile LaunchProjectile(Unit source, Ability ability, Vector2 direction, float speed, float distance, float duration, ProjectileParams p, bool slowImmune = false, Vector2? origin = null, ItemId sourceItem = ItemId.None)
@@ -1239,6 +1312,8 @@ internal bool ProjectileEngagesIgnoringHigherClash(Projectile p)
 Projectile ProjectileOf(Unit source, Ability ability)
 float ProjectileSpeedScale(Projectile p)
 internal ActiveHit PushActiveHit(HitVia via, int sourceId, int abilityIndex, int level, CastRef cast)
+internal void QueueClashOutcome(Unit a, DashState da, ClashOutcome aOutcome, Unit b, DashState db, bool viaDefense, int defenseLevel = 0)
+internal void QueueClashOutcome(Unit a, int aAbility, CastRef aCast, ClashOutcome aOutcome, Unit b, int bAbility, CastRef bCast, bool viaDefense, int defenseLevel = 0)
 int QueuedCountForSlot(Unit unit, int abilityIndex)
 void ReadDeathRecaps(BinaryReader r)
 internal void ReadDustTrueSightZones(BinaryReader r)
@@ -1397,6 +1472,14 @@ protected abstract void StepStandCoreAction(Unit owner, Unit stand, float standD
 internal virtual void WriteState(BinaryWriter w)
 ```
 
+### StatusEffects
+```csharp
+static bool AddTremor(Simulation sim, Unit caster, Unit target, int stacks, in TremorParams p, TremorFlavor addedFlavors = TremorFlavor.None, float reverbAmpPerStack = 0f, bool allowFriendly = false, bool isDirect = false)
+static bool ApplyBurn(Simulation sim, Unit caster, Unit target, int stacks, in BurnParams p, bool allowFriendly = false, bool isDirect = false, bool choke = false, Ability source = null)
+static bool CanApplyStatus(Simulation sim, Unit caster, Unit target, bool isDirect, bool allowFriendly)
+static void DealScorch(Simulation sim, Unit owner, Unit target, float damagePerBurn, TremorBurstPart part)
+```
+
 ### TalentCatalog
 ```csharp
 static readonly TalentNodeDef[] BillyTree
@@ -1450,12 +1533,29 @@ void ResetCombo()
 void SyncEnemyCombatLevels(Simulation sim)
 ```
 
+### TremorBurstPart
+```csharp
+static TremorBurstPart Whole { get; }
+readonly int Count
+readonly int Index
+bool IsFinal { get; }
+int PartsLeft { get; }
+float Share { get; }
+```
+
 ### TremorModifier
 ```csharp
 const float DefaultReverbDamageAmpPerStack = 2f
 static TremorModifier Of(Unit unit)
 float IncomingDamageAmpPercent { get; }
 bool CanDispel(bool strong, bool buffs, bool debuffs)
+```
+
+### TremorParams
+```csharp
+readonly float Duration
+readonly int MaxStacks
+readonly float StunPerStack
 ```
 
 ### Unit
@@ -1540,6 +1640,7 @@ int TotalTalentCurrency { get; }
 internal int VisualSnapCount { get; }
 internal float AbsorbBarrierDamage(float amount, Unit source = null, bool isDamageOverTime = false, Vector2? attackTravel = null, Simulation sim = null)
 T AddAbility<T>(T ability)
+internal float BarrierFor(Unit source, bool isDamageOverTime = false, Vector2? attackTravel = null)
 internal void BufferOrder(Order order)
 internal void ClearAbilities()
 void ClearAllChannelMultipliers()
@@ -1622,7 +1723,6 @@ public interface IInkDrawingAbility
 public interface IItemProjectionAbility
 internal interface IKillListener
 public interface IMasterRouteAbility
-internal interface IMoveSpeedSource
 internal interface INonComboKnockbackGuardAbility
 internal interface IOutgoingDamageDeferrer
 public interface IOverheadChargeBarAbility
@@ -2345,6 +2445,7 @@ internal static float Median5(float a, float b, float c, float d, float e)
 internal static bool NeedsHeroSnapTurn(Unit unit)
 internal static void PauseSource(AudioSource src, bool paused)
 internal static Color PerceptionCircleColor(int seed, int unitId)
+internal static string PickRandomNoRepeat(string[] pool, ref int lastIdx)
 internal static void PlayActionClipAt(UnitViews.Entry e, Unit unit, string clip, float startSec, float duration, float rate, float playOutRate, bool ignoresStun = false, bool ignoresInterrupt = false, float fade = 0f)
 internal static bool PlayFromStart(UnitViews.Entry e, string clip, float speed, float unitTimeScale = 1f, float fadeOverride = -1f)
 internal static void PlayOneShotOn(AudioSource source, string clipPath)

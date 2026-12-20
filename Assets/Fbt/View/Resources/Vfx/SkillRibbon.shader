@@ -14,7 +14,7 @@ Shader "Fbt/SkillRibbon"
         Tags { "RenderType" = "Transparent" "Queue" = "Transparent+50" "RenderPipeline" = "UniversalPipeline" "IgnoreProjector" = "True" }
         Pass
         {
-            Blend One OneMinusSrcAlpha
+            Blend One OneMinusSrcAlpha, Zero One
             ZWrite Off
             ZTest LEqual
             Cull Off
@@ -23,6 +23,7 @@ Shader "Fbt/SkillRibbon"
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
+            #pragma multi_compile_fog
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
             TEXTURE2D(_ShapeTex); SAMPLER(sampler_ShapeTex);
@@ -48,7 +49,7 @@ Shader "Fbt/SkillRibbon"
             CBUFFER_END
 
             struct Attributes { float4 positionOS : POSITION; float2 uv : TEXCOORD0; float2 uv1 : TEXCOORD1; };
-            struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; float2 uv1 : TEXCOORD1; };
+            struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; float2 uv1 : TEXCOORD1; float fogFactor : TEXCOORD2; };
 
             Varyings vert(Attributes IN)
             {
@@ -60,6 +61,7 @@ Shader "Fbt/SkillRibbon"
                 OUT.positionCS = TransformObjectToHClip(rel + _Pivot.xyz);
                 OUT.uv = IN.uv;
                 OUT.uv1 = IN.uv1;
+                OUT.fogFactor = ComputeFogFactor(OUT.positionCS.z);
                 return OUT;
             }
 
@@ -77,6 +79,7 @@ Shader "Fbt/SkillRibbon"
                 float s = IN.uv.x, v = IN.uv.y;
                 float k = (_Head - IN.uv1.x - s) / max(0.01, _Len * IN.uv1.y);
                 clip(min(k, 1.0 - k));
+                k = saturate(k);
 
                 float2 shapeUv = float2(lerp(_ShapeRect.x, _ShapeRect.y, k * sqrt(k)), lerp(_ShapeRect.z, _ShapeRect.w, v));
                 float shape = SAMPLE_TEXTURE2D_LOD(_ShapeTex, sampler_ShapeTex, shapeUv, 0).r;
@@ -98,7 +101,9 @@ Shader "Fbt/SkillRibbon"
                 float hot = saturate(1.0 - _Age * 6.0) * smoothstep(0.38, 0.72, v) * smoothstep(1.0, 0.86, v) * saturate(1.15 - k * 1.3) * (0.65 + 0.7 * n);
                 col = lerp(col, max(col.r, max(col.g, col.b)) * float3(1.0, 0.88, 0.58), saturate(hot)) * _Intensity;
                 col *= 1.0 - 0.85 * smoothstep(0.90, 0.99, v) * smoothstep(0.80, 1.0, _Age);
-                return half4(col * a, a * _Cover);
+                float cover = saturate(_Cover);
+                col = MixFogColor(col, unity_FogColor.rgb * cover, IN.fogFactor);
+                return half4(col * a, a * cover);
             }
             ENDHLSL
         }

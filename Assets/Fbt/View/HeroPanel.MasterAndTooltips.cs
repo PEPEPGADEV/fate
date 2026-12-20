@@ -467,13 +467,14 @@ namespace Fbt.View
         string FormatItemKey(int slot) =>
             FormatKeyFromBind(GameSettings.Current.GetItemBind(ResolveItemKeySlot(slot)));
 
-        // The keycap of the own hero's ability; null while the panel shows somebody else.
+        // The keycap of the commanded hero's ability; null while the panel shows somebody else.
         string KeyOfOwnSlot(Ability ability)
         {
-            if (unit != ownHero) return null;
+            var target = isCommandingInspected ? unit : ownHero;
+            if (target == null || unit != target) return null;
             for (int i = 0; i < slots.Count; i++)
-                if (slots[i].AbilityIndex < ownHero.Abilities.Count && ownHero.Abilities[slots[i].AbilityIndex] == ability) return slots[i].Key;
-            if (comboSlot != null && comboSlot.AbilityIndex < ownHero.Abilities.Count && ownHero.Abilities[comboSlot.AbilityIndex] == ability) return comboSlot.Key;
+                if (slots[i].AbilityIndex < target.Abilities.Count && target.Abilities[slots[i].AbilityIndex] == ability) return slots[i].Key;
+            if (comboSlot != null && comboSlot.AbilityIndex < target.Abilities.Count && target.Abilities[comboSlot.AbilityIndex] == ability) return comboSlot.Key;
             return null;
         }
 

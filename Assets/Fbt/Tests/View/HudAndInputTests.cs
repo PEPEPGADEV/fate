@@ -1426,5 +1426,102 @@ namespace Fbt.View.Tests
             Assert.AreEqual(DisplayStyle.Flex, vRow.style.display.value);
             Assert.AreEqual(DisplayStyle.Flex, root.Q("strict-rules-violator-icon-2").style.display.value);
         }
+
+        [Test]
+        public void ValencinaHud_HidesPrivateBuffsFromEnemies_AlignsDisposalIcon_AndStructuresCodex()
+        {
+            var sim = new Simulation();
+            var valencina = sim.Spawn(0, Vector2.Zero, 2000f, 310f, Loadouts.Valencina);
+            var ally = sim.Spawn(0, new Vector2(-200f, 0f), 2000f, 300f, Loadouts.Ikki);
+            var enemy = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 300f, Loadouts.Ikki);
+
+            var d = ValencinaD.Of(valencina);
+            var g = ValencinaG.Of(valencina);
+            Assert.IsNotNull(d);
+            Assert.IsNotNull(g);
+
+            d.Future = 6;
+            d.Poise = 8;
+            d.Drum = 7;
+            d.FuocoHits = 2;
+            d.DuelTargetId = enemy.Id;
+            d.DuelRemaining = 2f;
+            d.SpadaStacks = 1;
+            d.SpadaRemaining = 3f;
+            d.Foreseeing = true;
+            d.Slips = 1;
+
+            // Enemy viewer (both HeroPanel inspect and FPS UnitBars.Effects) must never receive private Valencina buffs.
+            var enemyBuffs = new System.Collections.Generic.List<HudBuffInfo>();
+            HudModifiers.Collect(sim, valencina, enemyBuffs, includeTooltipText: true, viewer: enemy);
+            Assert.IsFalse(enemyBuffs.Any(b => b.Key == "valencina-rounds"), "Enemy must not see drum rounds.");
+            Assert.IsFalse(enemyBuffs.Any(b => b.Key == "valencina-fuoco"), "Enemy must not see Fuoco counter.");
+            Assert.IsFalse(enemyBuffs.Any(b => b.Key == "valencina-duel"), "Enemy must not see Duelist crit window.");
+            Assert.IsFalse(enemyBuffs.Any(b => b.Key == "valencina-future"), "Enemy must not see Accelerating Future.");
+            Assert.IsTrue(enemyBuffs.Any(b => b.Key == "valencina-poise"));
+            Assert.IsTrue(enemyBuffs.Any(b => b.Key == "valencina-spada"));
+            Assert.IsTrue(enemyBuffs.Any(b => b.Key == "valencina-foresight"));
+
+            // Own/allied viewer sees all private buffs, and Разгон tooltip reports basic attack speed & move speed.
+            var ownBuffs = new System.Collections.Generic.List<HudBuffInfo>();
+            HudModifiers.Collect(sim, valencina, ownBuffs, includeTooltipText: true, viewer: ally);
+            Assert.IsTrue(ownBuffs.Any(b => b.Key == "valencina-rounds"));
+            Assert.IsTrue(ownBuffs.Any(b => b.Key == "valencina-fuoco"));
+            Assert.IsTrue(ownBuffs.Any(b => b.Key == "valencina-duel"));
+            var futureBuff = ownBuffs.First(b => b.Key == "valencina-future");
+            StringAssert.Contains($"{d.Future * d.FutureAttackSpeedPct:0}%", futureBuff.Description);
+            StringAssert.Contains($"+{d.Future * d.FutureMoveSpeed:0}", futureBuff.Description);
+
+            // Disposal (G) ready icon aligns with WTF mode and does not falsely light up during a 2nd overheat.
+            int gIdx = valencina.Abilities.ToList().IndexOf(g);
+            Assert.AreEqual("Hud/valencina_g", AbilityVisual.ForSlot(sim, valencina, gIdx, out _).Icon);
+            sim.Wtf = true;
+            Assert.AreEqual("Hud/valencina_g_ready", AbilityVisual.ForSlot(sim, valencina, gIdx, out _).Icon);
+            sim.Wtf = false;
+            g.Open = true;
+            d.Overheated = true;
+            d.Eye = 0;
+            Assert.AreEqual("Hud/valencina_g", AbilityVisual.ForSlot(sim, valencina, gIdx, out _).Icon, "2nd overheat must not show G as ready.");
+            d.Overheated = false;
+            d.Eye = d.EyeMax;
+            Assert.AreEqual("Hud/valencina_g_ready", AbilityVisual.ForSlot(sim, valencina, gIdx, out _).Icon);
+
+            // Codex covers E/T tags, follow-up strike children for F/R/G, and strict Russian structured descriptions.
+            var kit = CodexCatalog.BuildHeroKit(Loadouts.Valencina, withRelic: true);
+            Assert.IsNotNull(kit);
+            Assert.Greater(kit.PrimaryAbilities.First(n => n.Ability is ValencinaE).Tags.Count, 0);
+            Assert.Greater(kit.PrimaryAbilities.First(n => n.Ability is ValencinaT).Tags.Count, 0);
+            Assert.AreEqual(2, kit.PrimaryAbilities.First(n => n.Ability is ValencinaF).Children.Count);
+            Assert.AreEqual(3, kit.PrimaryAbilities.First(n => n.Ability is ValencinaR).Children.Count);
+            Assert.AreEqual(4, kit.SecondaryAbilities.First(n => n.Ability is ValencinaG).Children.Count);
+
+            static void AssertCleanRussian(string text, string label)
+            {
+                Assert.IsTrue(DescriptionBlocks.IsStructured(text), $"{label} must use DescriptionBlocks.");
+                Assert.IsFalse(text.Contains("отброс"), $"{label} must not use 'отброс'.");
+                Assert.IsFalse(text.Contains("Tremor Burst"), $"{label} must not use English 'Tremor Burst'.");
+                Assert.IsFalse(text.Contains("Burn"), $"{label} must not use English 'Burn'.");
+                Assert.IsFalse(text.Contains("Poise"), $"{label} must not use English 'Poise'.");
+                Assert.IsFalse(text.Contains("HP"), $"{label} must not use 'HP'.");
+            }
+            foreach (var node in kit.PrimaryAbilities.Concat(kit.SecondaryAbilities))
+            {
+                AssertCleanRussian(node.Description, node.Title);
+                foreach (var child in node.Children)
+                    AssertCleanRussian(child.Description, child.Title);
+            }
+
+            // HeroPanel hides the underlying GradientBar and skips "ЗАРЯД" label for Eye style, and binds RhythmBar to a commandable dummy.
+            var uxml = Resources.Load<VisualTreeAsset>("Hud/GameHud");
+            Assert.IsNotNull(uxml);
+            var root = uxml.CloneTree();
+            var panel = new HeroPanel(root);
+            d.StartRhythm(valencina, ValencinaRhythmChain.Q, 0.39f);
+            panel.Update(sim, enemy, valencina, inspecting: true, inspectedVisible: true, canCommandInspected: true);
+            var resLabel = root.Q<Label>("resource-label");
+            Assert.AreEqual(DisplayStyle.None, resLabel.style.display.value);
+            Assert.IsFalse((resLabel.text ?? "").Contains("ЗАРЯД"), "Eye resource style must not format default ЗАРЯД label.");
+            Assert.IsTrue(root.Q(className: "bottom-center").ClassListContains("has-rhythm"), "Commandable sandbox dummy must drive RhythmBar.");
+        }
     }
 }

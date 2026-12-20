@@ -1,10 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
 using UnityEngine;
 using UnityEngine.Rendering;
-
-[assembly: InternalsVisibleTo("Fbt.Tools")]
 
 namespace Fbt.View
 {
@@ -91,6 +88,7 @@ namespace Fbt.View
         }
 
         const int MaxSprites = 640;
+        const float MaxFlashIntensity = 14f; // matches VfxLightPlayer.MaxUnityIntensity
 
         static readonly int IdShape = Shader.PropertyToID("_ShapeTex"), IdNoise = Shader.PropertyToID("_NoiseTex"),
             IdChevTex = Shader.PropertyToID("_ChevTex"), IdShapeRect = Shader.PropertyToID("_ShapeRect"),
@@ -103,15 +101,15 @@ namespace Fbt.View
             IdRamp3 = Shader.PropertyToID("_Ramp3"), IdRamp4 = Shader.PropertyToID("_Ramp4");
 
         static Material ribbonMaterial, fireMaterial;
-        static Mesh quadMesh;
+        static readonly Dictionary<string, Material> spriteMaterials = new Dictionary<string, Material>();
         static readonly Dictionary<string, Texture2D> textures = new Dictionary<string, Texture2D>();
 
         readonly Transform root;
-        readonly Material spriteMaterial;
+        readonly string spriteAtlas;
         readonly MeshRenderer spriteRenderer;
         readonly Mesh spriteMesh;
-        readonly Light light;
-        readonly MaterialPropertyBlock block = new MaterialPropertyBlock();
+        Light light;
+        MaterialPropertyBlock block;
         readonly List<Elem> elems = new List<Elem>(16);
         readonly Stack<Elem> pool = new Stack<Elem>(16);
         readonly Sprite[] sprites = new Sprite[MaxSprites];
@@ -126,26 +124,33 @@ namespace Fbt.View
 
         public SkillFxLayer(string name, Transform parent, string spriteAtlas)
         {
-            var go = new GameObject(name) { hideFlags = HideFlags.DontSave };
+            this.spriteAtlas = spriteAtlas;
+            var go = new GameObject(name) { hideFlags = HideFlags.HideAndDontSave };
             root = go.transform;
             if (parent != null) root.SetParent(parent, false);
 
-            spriteMaterial = new Material(Resources.Load<Shader>("Vfx/SkillSprite")) { name = name + " sprites", hideFlags = HideFlags.DontSave };
-            spriteMaterial.mainTexture = Texture(spriteAtlas);
-            spriteMesh = new Mesh { name = name + " sprites", hideFlags = HideFlags.DontSave };
+            spriteMesh = new Mesh { name = name + " sprites", hideFlags = HideFlags.HideAndDontSave };
             spriteMesh.MarkDynamic();
             spriteMesh.bounds = new Bounds(Vector3.zero, Vector3.one * 4000f);
             spriteRenderer = NewRenderer("Sprites", out var filter);
             filter.sharedMesh = spriteMesh;
-            spriteRenderer.sharedMaterial = spriteMaterial;
-
-            var lightGo = new GameObject("Flash") { hideFlags = HideFlags.DontSave };
-            lightGo.transform.SetParent(root, false);
-            light = lightGo.AddComponent<Light>();
-            light.type = LightType.Point;
-            light.shadows = LightShadows.None;
-            light.enabled = false;
+            spriteRenderer.sharedMaterial = GetSpriteMaterial(spriteAtlas);
         }
+
+        internal static void DisposeSharedAssets()
+        {
+            ViewRuntimeUtils.DestroySafe(ref ribbonMaterial);
+            ViewRuntimeUtils.DestroySafe(ref fireMaterial);
+            foreach (var mat in spriteMaterials.Values)
+                ViewRuntimeUtils.DestroySafe(mat);
+            spriteMaterials.Clear();
+            textures.Clear();
+        }
+
+#if UNITY_EDITOR
+        [UnityEditor.InitializeOnLoadMethod]
+        static void HookEditorCleanup() => UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += DisposeSharedAssets;
+#endif
 
         /// <summary>Clip time of a posed skill, set by the owner before <see cref="Step"/>.</summary>
         public float PoseClock;
@@ -156,7 +161,9 @@ namespace Fbt.View
         /// </summary>
         public bool Riding = true;
 
-        public bool IsIdle => elems.Count == 0 && spriteCount == 0 && lightLife <= 0f;
+        public bool IsIdle => elems.Count == 0 && spriteCount == 0 && lightLife <= 0f
+            && (spriteRenderer == null || !spriteRenderer.enabled)
+            && (light == null || !light.enabled);
         public Transform Root => root;
 
         public static Texture2D Texture(string path)
@@ -172,7 +179,7 @@ namespace Fbt.View
 
         public Elem Ribbon(Mesh mesh, Anchor anchor, float life)
         {
-            if (ribbonMaterial == null) ribbonMaterial = NewMaterial("SkillRibbon");
+            if (ribbonMaterial == null) ribbonMaterial = NewMaterial("SkillRibbon", "Fbt/SkillRibbon");
             var e = Rent(mesh, ribbonMaterial, anchor, life);
             e.Quad = false;
             return e;
@@ -180,9 +187,8 @@ namespace Fbt.View
 
         public Elem Fire(Anchor anchor, float life)
         {
-            if (fireMaterial == null) fireMaterial = NewMaterial("SkillFire");
-            if (quadMesh == null) quadMesh = NewQuad();
-            var e = Rent(quadMesh, fireMaterial, anchor, life);
+            if (fireMaterial == null) fireMaterial = NewMaterial("SkillFire", "Fbt/SkillFire");
+            var e = Rent(ViewRuntimeUtils.GetUnitQuadXY(), fireMaterial, anchor, life);
             e.Quad = e.FaceCamera = true;
             return e;
         }
@@ -206,10 +212,20 @@ namespace Fbt.View
 
         public void Flash(Vector3 position, Color color, float intensity, float range, float seconds)
         {
+            if (root == null) return;
+            if (light == null)
+            {
+                var lightGo = new GameObject("Flash") { hideFlags = HideFlags.HideAndDontSave };
+                lightGo.transform.SetParent(root, false);
+                light = lightGo.AddComponent<Light>();
+                light.type = LightType.Point;
+                light.shadows = LightShadows.None;
+                light.enabled = false;
+            }
             light.transform.position = position;
             light.color = color;
             light.range = range;
-            lightPeak = intensity;
+            lightPeak = Mathf.Clamp(intensity, 0f, MaxFlashIntensity);
             lightAge = 0f;
             lightLife = seconds;
             lightFading = false;
@@ -265,14 +281,21 @@ namespace Fbt.View
             StepSprites(dt, Riding ? heroPosition - casterAt : Vector3.zero, camera, visible);
             casterAt = heroPosition;
 
-            if (lightLife > 0f)
+            if (light != null)
             {
-                lightAge += dt;
-                float p = lightAge / lightLife;
-                if (p >= 1f) lightLife = 0f;
-                else light.intensity = lightPeak * (lightFading ? fade : 1f) * (1f - p) * (1f - p);
+                if (lightLife > 0f)
+                {
+                    lightAge += dt;
+                    float p = lightAge / lightLife;
+                    if (p >= 1f) lightLife = 0f;
+                    else light.intensity = lightPeak * (lightFading ? fade : 1f) * (1f - p) * (1f - p);
+                }
+                light.enabled = visible && lightLife > 0f;
             }
-            light.enabled = visible && lightLife > 0f;
+            else
+            {
+                lightLife = 0f;
+            }
         }
 
         public void Clear()
@@ -282,37 +305,44 @@ namespace Fbt.View
             lightLife = fadeSpeed = 0f;
             fade = 1f;
             spriteMesh.Clear();
-            spriteRenderer.enabled = light.enabled = false;
+            spriteRenderer.enabled = false;
+            if (light != null) light.enabled = false;
         }
 
         public void Dispose()
         {
-            Kill(spriteMesh);
-            Kill(spriteMaterial);
-            if (root != null) Kill(root.gameObject);
+            ViewRuntimeUtils.DestroySafe(spriteMesh);
+            if (root != null) ViewRuntimeUtils.DestroySafe(root.gameObject);
         }
 
-        static void Kill(UnityEngine.Object o)
+        static Shader ResolveSkillShader(string resourceName, string shaderName)
         {
-            if (o == null) return;
-            if (Application.isPlaying) UnityEngine.Object.Destroy(o); else UnityEngine.Object.DestroyImmediate(o);
+            var sh = Resources.Load<Shader>("Vfx/" + resourceName);
+            return sh != null ? sh : ViewRuntimeUtils.ResolveShader(null, shaderName);
         }
 
-        static Material NewMaterial(string shader) =>
-            new Material(Resources.Load<Shader>("Vfx/" + shader)) { name = shader, hideFlags = HideFlags.DontSave };
-
-        static Mesh NewQuad()
+        static Material NewMaterial(string resourceName, string shaderName)
         {
-            var m = new Mesh { name = "SkillFxQuad", hideFlags = HideFlags.DontSave };
-            m.vertices = new[] { new Vector3(-0.5f, -0.5f), new Vector3(0.5f, -0.5f), new Vector3(0.5f, 0.5f), new Vector3(-0.5f, 0.5f) };
-            m.uv = new[] { Vector2.zero, Vector2.right, Vector2.one, Vector2.up };
-            m.triangles = new[] { 0, 2, 1, 0, 3, 2 };
-            return m;
+            var sh = ResolveSkillShader(resourceName, shaderName);
+            if (sh == null) return null;
+            return new Material(sh) { name = resourceName, hideFlags = HideFlags.HideAndDontSave };
+        }
+
+        static Material GetSpriteMaterial(string atlasPath)
+        {
+            string key = atlasPath ?? string.Empty;
+            if (spriteMaterials.TryGetValue(key, out var mat) && mat != null) return mat;
+            var sh = ResolveSkillShader("SkillSprite", "Fbt/SkillSprite");
+            if (sh == null) return null;
+            mat = new Material(sh) { name = "SkillSprite:" + key, hideFlags = HideFlags.HideAndDontSave };
+            mat.mainTexture = Texture(key);
+            spriteMaterials[key] = mat;
+            return mat;
         }
 
         MeshRenderer NewRenderer(string name, out MeshFilter filter)
         {
-            var go = new GameObject(name) { hideFlags = HideFlags.DontSave };
+            var go = new GameObject(name) { hideFlags = HideFlags.HideAndDontSave };
             go.transform.SetParent(root, false);
             filter = go.AddComponent<MeshFilter>();
             var r = go.AddComponent<MeshRenderer>();
@@ -366,8 +396,9 @@ namespace Fbt.View
                 if (e.Age >= e.Life + e.Hold) { Return(i); continue; }
                 if (e.Posed) e.PosedAt = Mathf.Max(e.PosedAt, PoseClock);
                 if (!Riding && Drawn(e)) Detach(e, heroPosition, heroRotation);
-                e.Renderer.enabled = visible;
-                if (!visible) continue;
+                bool canDraw = visible && e.Renderer.sharedMaterial != null;
+                e.Renderer.enabled = canDraw;
+                if (!canDraw) continue;
 
                 bool onHero = e.Anchor == Anchor.Hero;
                 var pos = onHero ? heroPosition + heroRotation * e.Position : e.Position;
@@ -384,7 +415,11 @@ namespace Fbt.View
                         {
                             var axis = onHero ? heroRotation * e.Axis : e.Axis;
                             var toCamera = camera.transform.position - pos;
-                            rot = Quaternion.LookRotation(Vector3.ProjectOnPlane(-toCamera, axis), Vector3.Cross(-toCamera, axis));
+                            var forward = Vector3.ProjectOnPlane(-toCamera, axis);
+                            var up = Vector3.Cross(-toCamera, axis);
+                            rot = forward.sqrMagnitude >= 1e-6f && up.sqrMagnitude >= 1e-6f
+                                ? Quaternion.LookRotation(forward, up)
+                                : camera.transform.rotation * e.Rotation;
                         }
                     }
                     tr.localScale = new Vector3(size.x, size.y, 1f);
@@ -403,6 +438,7 @@ namespace Fbt.View
 
         void Apply(Elem e)
         {
+            block ??= new MaterialPropertyBlock();
             block.Clear();
             block.SetTexture(IdShape, e.Shape);
             block.SetTexture(IdNoise, e.Noise);
@@ -452,12 +488,29 @@ namespace Fbt.View
                 DropOnce();
                 return;
             }
+            if (spriteRenderer.sharedMaterial == null)
+            {
+                spriteRenderer.sharedMaterial = GetSpriteMaterial(spriteAtlas);
+                if (spriteRenderer.sharedMaterial == null)
+                {
+                    spriteRenderer.enabled = false;
+                    DropOnce();
+                    return;
+                }
+            }
 
             verts.Clear(); uvs.Clear(); colors.Clear(); indices.Clear();
             var camPos = camera.transform.position;
             Vector3 camRight = camera.transform.right, camUp = camera.transform.up;
             for (int i = 0; i < spriteCount; i++)
                 if (sprites[i].Age >= 0f) AddSprite(ref sprites[i], camPos, camRight, camUp);
+
+            if (verts.Count == 0)
+            {
+                spriteRenderer.enabled = false;
+                DropOnce();
+                return;
+            }
 
             spriteMesh.Clear();
             spriteMesh.SetVertices(verts);
@@ -542,7 +595,7 @@ namespace Fbt.View
 
         public static Mesh BuildMesh(string name, List<Vector3> v, List<Vector2> uv, List<Vector2> uv1, List<int> tris)
         {
-            var m = new Mesh { name = name, hideFlags = HideFlags.DontSave };
+            var m = new Mesh { name = name, hideFlags = HideFlags.HideAndDontSave };
             m.SetVertices(v); m.SetUVs(0, uv); m.SetUVs(1, uv1); m.SetTriangles(tris, 0);
             // The vertex shader tilts and grows the band: leave room for it.
             var b = m.bounds; b.Expand(3f); m.bounds = b;

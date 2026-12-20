@@ -644,6 +644,40 @@ namespace Fbt.View.Tests
         }
 
         [Test]
+        public void TalentVisual_ValencinaDescriptions_UseStructuredRussianCopyAndMatchingAbilityChips()
+        {
+            var tree = TalentCatalog.ValencinaTree;
+            for (int i = 0; i < tree.Length; i++)
+            {
+                string title = TalentVisual.TitleOf(tree[i], Loadouts.Valencina);
+                string desc = TalentVisual.DescriptionOf(tree[i], Loadouts.Valencina);
+                Assert.IsFalse(string.IsNullOrWhiteSpace(title), $"Missing title for Valencina talent #{i}");
+                Assert.IsTrue(DescriptionBlocks.IsStructured(desc), $"Valencina talent #{i} must use DescriptionBlocks.");
+                Assert.IsFalse(desc.Contains("Poise"), $"Valencina talent #{i} must not use English 'Poise'.");
+                Assert.IsFalse(desc.Contains("Burn"), $"Valencina talent #{i} must not use English 'Burn'.");
+                Assert.IsFalse(desc.Contains("Tremor Burst"), $"Valencina talent #{i} must not use English 'Tremor Burst'.");
+                Assert.IsFalse(desc.Contains("отброс"), $"Valencina talent #{i} must not use 'отброс'.");
+            }
+
+            string noBowDesc = TalentVisual.DescriptionOf(tree[ValencinaTalents.NoBow], Loadouts.Valencina);
+            StringAssert.Contains("Hud/valencina_d", noBowDesc);
+            StringAssert.Contains("Hud/valencina_r", noBowDesc);
+
+            string deepCutDesc = TalentVisual.DescriptionOf(tree[ValencinaTalents.DeepCut], Loadouts.Valencina);
+            StringAssert.Contains("Hud/valencina_d", deepCutDesc);
+            StringAssert.Contains("Hud/valencina_r", deepCutDesc);
+
+            // Unlocking every Valencina talent renders dynamic callout cards on D.
+            var sim = new Simulation();
+            var val = sim.Spawn(0, Vector2.Zero, 2000f, 310f, Loadouts.Valencina);
+            val.TalentMask = (ushort)((1 << TalentCatalog.TotalCount) - 1);
+            var d = ValencinaD.Of(val);
+            string dDesc = AbilityVisual.For(d, val).GetDescription(d, val);
+            foreach (string heading in new[] { "ГИЛЬЗА", "ХОЛОДНАЯ ГОЛОВА", "НА КРАСНОЙ ЧЕРТЕ", "ЧУЖОЙ ТАКТ", "ШАГ В ТАКТ", "БЕЗ ПОКЛОНА", "ДУЭЛЯНТ", "ГЛУБОКИЙ НАДРЕЗ", "CONTRATTEMPO", "FUOCO A VOLONTÀ", "PREDA SEGNATA", "LA SPADA DI PALERMO", "КОНТРАПУНКТ", "СВЕЧА С ДВУХ КОНЦОВ" })
+                StringAssert.Contains(heading, dDesc);
+        }
+
+        [Test]
         public void TalentTreePanel_BillyRevolverEmblemLayoutHasNonOverlappingNodesAndHitTesting()
         {
             var uxml = Resources.Load<VisualTreeAsset>("Hud/GameHud");

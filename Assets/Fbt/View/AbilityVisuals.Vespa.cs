@@ -603,7 +603,7 @@ namespace Fbt.View
                 .ToString();
         }
 
-        internal static Texture2D LoadHudIcon(ref Texture2D cache, ref bool loaded, string path)
+        static Texture2D LoadHudIcon(ref Texture2D cache, ref bool loaded, string path)
         {
             if (!loaded)
             {

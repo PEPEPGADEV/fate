@@ -115,9 +115,32 @@ namespace Fbt.View
         static PatchVersion BuildLatestVersion() => new PatchVersion(
                 "0.6.17",
                 "2026-12-20",
-                "Правки Рохана, Бруно, контрстоек, Хэя, Кирицугу, Истинного Тоно и предметов",
+                "Новый Слуга Валенсина; правки Рохана, Бруно, контрстоек, Хэя, Кирицугу, Истинного Тоно и предметов",
                 new[]
                 {
+                    new PatchGroup(
+                        "Валенсина",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/valencina_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(PatchChangeKind.New,
+                                "Новый Слуга — Валенсина (Наставница Большого Пальца): Глаз предвидения, Разгон, барабан на 10 патронов, Выдержка, перегрев и шкала золотого ритма для продолжения серий.",
+                                "Hud/valencina_d"),
+                            new PatchChange(PatchChangeKind.New,
+                                "Способности: Colpi di Taglio / Colpo di Punta (Q), Sezionatura di Coniglio (W), Предвидение (E) с перезарядкой барабана и ответным разрезом, Sezionatura di Cervo (D) с Прозрением и Вскрытием, I'll Gladly Blast a Hole Through You (F), Sezionatura di Elefante (R), Time to Hunt (T) и комбо Disposal (G).",
+                                "Hud/valencina_g_ready"),
+                            new PatchChange(PatchChangeKind.New,
+                                "14 талантов в древе «Два клинка» (8 белых, 4 жёлтых и 2 красных — «Контрапункт» и «Свеча с двух концов»).",
+                                "Hud/valencina_golden"),
+                            new PatchChange(PatchChangeKind.New,
+                                "Реликвия Валенсины: открывает комбо Disposal (G) в раундах.",
+                                "Hud/item_valencina_relic",
+                                affectedItems: new[] { ItemId.ValencinaRelic }),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Valencina }),
                     new PatchGroup(
                         "Тоно Сики",
                         "СЛУГА",

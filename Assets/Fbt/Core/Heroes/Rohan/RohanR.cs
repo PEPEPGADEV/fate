@@ -226,7 +226,15 @@ namespace Fbt.Core
             if (!sim.CanHitEnemy(owner, target, isDirect: true))
                 return;
 
-            ActivateOnTarget(sim, owner, stand, target);
+            int ownerAbilityIdx = owner.abilities.IndexOf(this);
+            int hitLevel = stand.Dash != null ? stand.Dash.Params.Level : EffectiveCombatLevel(owner);
+            var ownerCast = sim.CurrentCast(owner, ownerAbilityIdx);
+            using (sim.Acting(owner, this))
+            {
+                var prevHit = sim.PushActiveHit(HitVia.Dash, owner.Id, ownerAbilityIdx, hitLevel, ownerCast);
+                try { ActivateOnTarget(sim, owner, stand, target); }
+                finally { sim.activeHit = prevHit; }
+            }
         }
 
         internal void OnStandDashFinish(Simulation sim, Unit owner, Unit stand, DashState dash, DashEnd reason)
@@ -276,15 +284,29 @@ namespace Fbt.Core
                 int atkLvl = Simulation.BoostLevelAgainst(stand, best, lvl, clampDelta, minLevel: 1);
                 int defLvl = Simulation.BoostLevelAgainst(best, stand, td.Params.Level, td.Params.LevelClampDelta,
                     minLevel: td.Params.ClashesAtZeroLevel ? 0 : 1);
-                if (defLvl >= atkLvl)
+                int ownAbilityIdx = owner != null ? owner.abilities.IndexOf(this) : -1;
+                var ownCast = sim.CurrentCast(owner, ownAbilityIdx);
+                if (defLvl >= atkLvl
+                    && !sim.EvadesClash(owner, atkLvl, best, td.AbilityIndex, td.Cast, td.Clock.Id, defLvl)
+                    && !sim.EvadesClash(best, defLvl, owner, ownAbilityIdx, ownCast, -1, atkLvl))
                 {
                     bool equal = defLvl == atkLvl;
+                    sim.QueueClashOutcome(owner, ownAbilityIdx, ownCast, equal ? ClashOutcome.Tied : ClashOutcome.Lost,
+                        best, td.AbilityIndex, td.Cast, viaDefense: false);
                     sim.EmitEvent(stand.Id, equal ? SimEventKind.AttackClash : SimEventKind.DefensePierced);
                     if (equal && best.Dash == td)
                     {
-                        sim.EndDash(best, DashEnd.Collide);
-                        sim.EmitEvent(best.Id, SimEventKind.AttackClash);
+                        var dashAb = td.AbilityIndex >= 0 && td.AbilityIndex < best.abilities.Count ? best.abilities[td.AbilityIndex] : null;
+                        bool protectedDash = best.IsComboAnchored
+                            || (dashAb != null && (dashAb.IsCombo || dashAb.IgnoresStunDuringDash(best, td) || dashAb.DeflectsClashingAttacks(best, td)));
+                        if (!protectedDash)
+                        {
+                            if (!sim.KeepsUnbreakableDash(best, lost: false, -1, opponentIsCombo: IsComboFor(owner)))
+                                sim.EndDash(best, DashEnd.Collide);
+                            sim.EmitEvent(best.Id, SimEventKind.AttackClash);
+                        }
                     }
+                    sim.FlushClashOutcomes();
                     EmitRCue(sim, owner, victimId: -1, stand.Position, CueClash);
                     return false;
                 }

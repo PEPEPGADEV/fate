@@ -109,6 +109,7 @@ namespace Fbt.Core
         public virtual bool PreventsLethalDamage => false;
         public virtual float BarrierAmount => 0f;
         public virtual float BarrierMaxAmount => 0f;
+        internal virtual float BarrierAmountFor(Unit target, Unit source, bool isDamageOverTime, Vector2? attackTravel) => BarrierAmount;
         /// <summary>Stored deferred-damage wounds currently pending detonation on <see cref="Parent"/> (rendered as a grey HP-bar segment).</summary>
         public virtual float DeferredDamageAmount => 0f;
         internal virtual float AbsorbBarrier(float amount) => 0f;

@@ -292,10 +292,6 @@ namespace Fbt.Core
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
                 return;
 
-            // Each successful press of T grants 1 round stack (replaces T with Arrivederci at MaxStacks = 3).
-            if (Stacks < MaxStacks)
-                Stacks++;
-
             float currentH = sim.UnitHeight(victim);
             StartHeight = Math.Clamp(currentH > 10f ? currentH : 180f, 110f, 480f);
             SlamSpot = sim.Nav != null && sim.Nav.IsLoaded
@@ -304,20 +300,25 @@ namespace Fbt.Core
 
             if (sim.IsAuthority)
             {
+                float holdDur = SlamWindup + SlamDropDuration + 0.14f;
+                var hold = sim.ApplyModifier<BrunoSlamHoldModifier>(victim, caster, holdDur, isDirect: true);
+                if (hold == null) return;
                 sim.DisplaceUnit(victim, this);
                 victim.Position = SlamSpot;
                 victim.MoveTarget = null;
                 victim.Knockback = null;
                 victim.AttackWardId = -1;
                 victim.AttackSwingRemaining = 0f;
-                float holdDur = SlamWindup + SlamDropDuration + 0.14f;
-                sim.ApplyModifier<BrunoSlamHoldModifier>(victim, caster, holdDur, isDirect: true);
             }
             else
             {
                 victim.MoveTarget = null;
                 victim.Knockback = null;
             }
+
+            // Each successful press of T grants 1 round stack (replaces T with Arrivederci at MaxStacks = 3).
+            if (Stacks < MaxStacks)
+                Stacks++;
 
             VictimId = victim.Id;
             Phase = BrunoTPhase.SlamWindup;

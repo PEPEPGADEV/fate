@@ -58,10 +58,10 @@ namespace Fbt.Core
             float to = secondFirst ? ZoneStart : SecondStart, toEnd = secondFirst ? ZoneEnd : SecondEnd;
             if (to > fromEnd)
             {
-                bool later = Position >= to;
-                return new RhythmScaleState(Position, later ? to : from, later ? toEnd : fromEnd, Length, InZone || InSecond, Loaded, Rounds, Streak);
+                bool later = Position > fromEnd;
+                return new RhythmScaleState(Position, later ? to : from, later ? toEnd : fromEnd, Length, InZone || InSecond, Loaded, Rounds, Streak, Reversed);
             }
-            return new RhythmScaleState(Position, from, toEnd > fromEnd ? toEnd : fromEnd, Length, InZone || InSecond, Loaded, Rounds, Streak);
+            return new RhythmScaleState(Position, from, toEnd > fromEnd ? toEnd : fromEnd, Length, InZone || InSecond, Loaded, Rounds, Streak, Reversed);
         }
 
         /// <summary>A scale with a needle on it.</summary>
@@ -90,13 +90,5 @@ namespace Fbt.Core
                     if (ability is IRhythmScale scale && scale.StrikingOnBeat(unit) is Ability slot) return slot;
             return null;
         }
-    }
-
-    /// <summary>Ability whose chain is pressed on a timing scale; the HUD draws it for the owner.</summary>
-    internal interface IRhythmScale
-    {
-        /// <summary>False at rest; the length, the rounds and the streak are filled anyway.</summary>
-        bool TryGetRhythmScale(Unit owner, out RhythmScaleState state);
-        Ability StrikingOnBeat(Unit owner);
     }
 }

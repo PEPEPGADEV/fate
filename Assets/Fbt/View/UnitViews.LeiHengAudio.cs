@@ -126,13 +126,8 @@ namespace Fbt.View
             lv.Audio = null;
         }
 
-        internal static string PickLeiHengRandom(string[] pool, ref int lastIdx)
-        {
-            int count = pool.Length, idx = Random.Range(0, count);
-            if (count > 1 && idx == lastIdx) idx = (idx + 1 + Random.Range(0, count - 1)) % count;
-            lastIdx = idx;
-            return pool[idx];
-        }
+        static string PickLeiHengRandom(string[] pool, ref int lastIdx) =>
+            PickRandomNoRepeat(pool, ref lastIdx);
 
         bool PlayLeiHengVoice(Entry e, LeiHengLoadoutView lv, Unit unit, string clipPath, int priority, bool onlyIfSilent = false, bool use2D = false)
         {

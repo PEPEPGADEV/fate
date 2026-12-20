@@ -545,7 +545,7 @@ namespace Fbt.Core
                         && !EvadesClash(target, defLvl, unit, dash.AbilityIndex, dash.Cast, dash.Clock.Id, atkLvl))
                     {
                         bool equal = defLvl == atkLvl;
-                        bool survives = KeepsUnbreakableDash(unit, lost: !equal, td.Clock.Id);
+                        bool survives = KeepsUnbreakableDash(unit, lost: !equal, td.Clock.Id, opponentIsCombo: IsMovingAttackCombo(target, td.AbilityIndex));
                         QueueClashOutcome(unit, dash, equal ? ClashOutcome.Tied : ClashOutcome.Lost, target, td, viaDefense: false);
                         if (!survives)
                         {
@@ -555,7 +555,7 @@ namespace Fbt.Core
                         EmitEvent(unit.Id, equal ? SimEventKind.AttackClash : SimEventKind.DefensePierced);
                         if (equal && target.Dash == td)
                         {
-                            if (!KeepsUnbreakableDash(target, lost: false, dash.Clock.Id)) EndDash(target, DashEnd.Collide);
+                            if (!KeepsUnbreakableDash(target, lost: false, dash.Clock.Id, opponentIsCombo: IsMovingAttackCombo(unit, dash.AbilityIndex))) EndDash(target, DashEnd.Collide);
                             EmitEvent(target.Id, SimEventKind.AttackClash);
                         }
                         FlushClashOutcomes();

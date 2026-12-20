@@ -27,8 +27,6 @@ namespace Fbt.View
         public int CombatLevel;
         public string Title;
         public string Description;
-        /// <summary>Hidden from a player who inspects an enemy.</summary>
-        public bool OwnSideOnly;
     }
 
     /// <summary>
@@ -1110,7 +1108,7 @@ namespace Fbt.View
             CollectMetalBatStatusBuffs(unit, results, includeTooltipText);
             CollectHeiStatusBuffs(world, unit, results, includeTooltipText, viewer);
             CollectTohnoShikiStatusBuffs(unit, results, includeTooltipText);
-            AddValencinaBuffs(unit, results, includeTooltipText);
+            AddValencinaBuffs(world, unit, results, includeTooltipText, viewer);
 
             if (!addedYellowHarpoon && VespaE.Of(unit) is VespaE vespaE && vespaE.HarpoonStacks > 0)
             {

@@ -378,6 +378,7 @@
 			"finale_max_stun"				"1.0"
 			"empty_stance"					"0.35"
 			"kill_mark_duration"			"8.0"
+			"zelretch_refresh_cooldown"		"300"
 		}
 	}
 

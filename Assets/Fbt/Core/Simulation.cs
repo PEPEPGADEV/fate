@@ -703,7 +703,7 @@ namespace Fbt.Core
                 var ab = unit.abilities[i];
                 var prePos = unit.Position;
                 using (Acting(unit, i)) ab.StepAbility(this, unit, dt, cdDt);
-                if (unit.IsRooted && !ab.IsCombo && !unit.IsComboAnchored
+                if (unit.IsRooted && !ab.IsComboFor(unit) && !unit.IsComboAnchored
                     && unit.LastTeleportTick != Tick && unit.LastBlinkTick != Tick
                     && unit.Position != prePos)
                     unit.Position = prePos;
@@ -743,8 +743,16 @@ namespace Fbt.Core
             if (!unit.MasterCastFacingLocked) Turn(unit, dt);
             for (int i = 0; i < unit.abilities.Count; i++)
             {
+                var ab = unit.abilities[i];
+                var prePos = unit.Position;
+                bool stopped;
                 using (BeginAbilityDamageScope(unit, i))
-                    if (unit.abilities[i].StepPostTurn(this, unit, dt)) return;
+                    stopped = ab.StepPostTurn(this, unit, dt);
+                if (unit.IsRooted && !ab.IsComboFor(unit) && !unit.IsComboAnchored
+                    && unit.LastTeleportTick != Tick && unit.LastBlinkTick != Tick
+                    && unit.Position != prePos)
+                    unit.Position = prePos;
+                if (stopped) return;
             }
 
             if (ReplayBufferedOrder(unit)) return;
@@ -1575,6 +1583,12 @@ namespace Fbt.Core
             u.LastTeleportTick = -1;
             u.LastDamagedTick = -1;
             u.LastAttackTick = -1;
+            u.PressLag = 0;
+            for (int i = 0; i < u.abilities.Count; i++)
+            {
+                u.abilities[i].LastCastTick = -1;
+                u.abilities[i].LastCastTargetId = -1;
+            }
             int id = u.Id;
             for (int i = events.Count - 1; i >= 0; i--)
                 if (events[i].UnitId == id) events.RemoveAt(i);

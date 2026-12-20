@@ -199,7 +199,7 @@ namespace Fbt.Core
                 float before = hero.AttackSwingRemaining, after = before - dt * (style?.BasicAttackRate(hero) ?? 1f);
                 hero.AttackSwingRemaining = after <= Epsilon ? 0f : after;
                 if (proxyUnit != null) proxyUnit.AttackSwingRemaining = hero.AttackSwingRemaining;
-                float landRange = attackRange + 60f;
+                float landRange = Math.Max(attackRange, style?.BasicReach(hero, target) ?? 0f) + 60f;
                 bool inRange = Vector2.DistanceSquared(hero.Position, seen) <= landRange * landRange;
                 if (!inRange && proxyUnit != null)
                 {

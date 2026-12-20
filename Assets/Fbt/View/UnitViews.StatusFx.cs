@@ -201,6 +201,14 @@ namespace Fbt.View
             else if (source.HasProperty("_MainTex")) m.SetTexture("_BaseMap", source.GetTexture("_MainTex"));
             if (source.HasProperty("_BaseColor")) m.SetColor("_BaseColor", source.GetColor("_BaseColor"));
             if (source.HasProperty("_Cull")) m.SetFloat("_Cull", source.GetFloat("_Cull"));
+            bool alphaClip = source.IsKeywordEnabled("_ALPHATEST_ON")
+                || (source.HasProperty("_AlphaClip") && source.GetFloat("_AlphaClip") > 0.5f);
+            if (alphaClip)
+            {
+                m.EnableKeyword("_ALPHATEST_ON");
+                m.SetFloat("_AlphaClip", 1f);
+                m.SetFloat("_Cutoff", source.HasProperty("_Cutoff") ? source.GetFloat("_Cutoff") : 0.5f);
+            }
             m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
             VfxPlayer.EnqueueMaterialWarmup(m);
             return heroTranslucentMaterials[source] = m;

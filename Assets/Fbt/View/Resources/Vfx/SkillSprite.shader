@@ -8,7 +8,7 @@ Shader "Fbt/SkillSprite"
         Tags { "RenderType" = "Transparent" "Queue" = "Transparent+58" "RenderPipeline" = "UniversalPipeline" "IgnoreProjector" = "True" }
         Pass
         {
-            Blend One OneMinusSrcAlpha
+            Blend One OneMinusSrcAlpha, Zero One
             ZWrite Off
             ZTest LEqual
             Cull Off
@@ -16,12 +16,13 @@ Shader "Fbt/SkillSprite"
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
+            #pragma multi_compile_fog
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
             TEXTURE2D(_MainTex); SAMPLER(sampler_MainTex);
 
             struct Attributes { float4 positionOS : POSITION; float4 uv : TEXCOORD0; float4 color : COLOR; };
-            struct Varyings { float4 positionCS : SV_POSITION; float4 uv : TEXCOORD0; float4 color : COLOR; };
+            struct Varyings { float4 positionCS : SV_POSITION; float4 uv : TEXCOORD0; float4 color : COLOR; float fogFactor : TEXCOORD1; };
 
             Varyings vert(Attributes IN)
             {
@@ -29,6 +30,7 @@ Shader "Fbt/SkillSprite"
                 OUT.positionCS = TransformObjectToHClip(IN.positionOS.xyz);
                 OUT.uv = IN.uv;
                 OUT.color = IN.color;
+                OUT.fogFactor = ComputeFogFactor(OUT.positionCS.z);
                 return OUT;
             }
 
@@ -38,7 +40,9 @@ Shader "Fbt/SkillSprite"
                 float a = t.a * IN.color.a;
                 // The dark heart of the impact cross keeps a hint of its own colour.
                 float3 col = IN.color.rgb * lerp(0.18, 1.0, t.r / max(t.a, 0.02)) * IN.uv.z;
-                return half4(col * a, a * IN.uv.w);
+                float cover = saturate(IN.uv.w);
+                col = MixFogColor(col, unity_FogColor.rgb * cover, IN.fogFactor);
+                return half4(col * a, a * cover);
             }
             ENDHLSL
         }

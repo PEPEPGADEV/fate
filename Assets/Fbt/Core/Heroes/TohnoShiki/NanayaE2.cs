@@ -167,7 +167,10 @@ namespace Fbt.Core
                 return;
 
             if (sim.IsAuthority && InitialStunDuration > 0f)
-                sim.ApplyModifier<StunModifier>(enemy, caster, InitialStunDuration, isDirect: true);
+            {
+                if (sim.ApplyModifier<StunModifier>(enemy, caster, InitialStunDuration, isDirect: true) == null)
+                    return;
+            }
 
             if (!enemy.IsAlive || !caster.IsAlive || caster.IsStunned)
                 return;

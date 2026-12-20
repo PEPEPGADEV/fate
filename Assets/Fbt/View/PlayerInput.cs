@@ -497,7 +497,7 @@ namespace Fbt.View
                 var relAnchorHero = releaseAimForMaster && relCaster != null && world != null
                     ? (world.GetMasterTargetHero(relCaster) ?? commandHero)
                     : commandHero;
-                if (relCaster == null || !relCaster.IsAlive || IsHardStunned(relCaster)
+                if (relCaster == null || !relCaster.IsAlive || StunBreaksAim(world, relCaster)
                     || (world != null && world.Rounds.Duel.IsPreFight)
                     || (releaseAimForMaster && (relAnchorHero == null || !relAnchorHero.IsAlive || relCaster.MasterState == MasterState.Downed)))
                 {

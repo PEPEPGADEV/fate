@@ -98,13 +98,14 @@ namespace Fbt.View
         {
             Title = "Time to Hunt",
             Icon = "Hud/valencina_t",
-            Describe = DescribeValencinaT,
+            Describe = a => DescribeValencinaT(a, null),
+            DescribeWithUnit = DescribeValencinaT,
             RejectReason = RejectInOverheat,
             Mark = new AbilityVisual
             {
-                Title = "Game Target",
+                Title = "Цель охоты",
                 Icon = "Hud/valencina_game_target",
-                Describe = _ => "Валенсина охотится на этого героя: её команда видит его сквозь туман, а её рывки проходят мимо остальных и бьют только его. Союзники могут встречать её удары: каждое такое столкновение стоит ей глаза.",
+                Describe = _ => "Валенсина охотится на этого героя: её команда видит его сквозь туман войны, а её рывки проходят мимо остальных и поражают только его. Союзники могут встречать её удары: каждое такое столкновение отнимает у неё глаз.",
             },
         };
 
@@ -115,6 +116,7 @@ namespace Fbt.View
             Describe = a => DescribeValencinaStrike(a, null),
             DescribeWithUnit = DescribeValencinaStrike,
         };
+
         static readonly AbilityVisual ValencinaE = new AbilityVisual
         {
             Title = "Предвидение",
@@ -127,101 +129,316 @@ namespace Fbt.View
         static string RejectInOverheat(Simulation world, Unit hero, Unit caster, Ability active) =>
             Core.ValencinaD.Of(caster) is Core.ValencinaD d && (d.Overheated || d.Eye <= 0) ? "ПЕРЕГРЕВ" : null;
 
-        static string ValencinaDmg(Unit u, float mult) =>
-            u != null && u.Agility > 0f ? $" ({UnityEngine.Mathf.RoundToInt(u.Agility * mult)})" : "";
+        static string AgiFormula(float mult) => $"{DescriptionBlocks.Num(mult, "0.##")} × ЛОВ";
+
+        static string ScorchText(bool scorch, Core.ValencinaD d) => !scorch || d == null ? ""
+            : $" {DescriptionBlocks.Muted($"(Ожог: {DescriptionBlocks.Num(d.ScorchDamagePerBurn, "0")} урона за стак Горения, затем +{d.ScorchBurnStacks} Горения)")}";
+
+        static Core.ValencinaSeriesStrike FindValencinaStrike(Unit u, Core.ValencinaSeries series, int number)
+        {
+            if (u == null || series == null) return null;
+            for (int i = 0; i < u.Abilities.Count; i++)
+                if (u.Abilities[i] is Core.ValencinaSeriesStrike s && s.Series == series && s.Number == number)
+                    return s;
+            return null;
+        }
 
         static string DescribeValencinaD(Ability a, Unit u)
         {
             if (!(a is Core.ValencinaD d)) return null;
             bool candela = Core.ValencinaTalents.HasCandela(u);
-            return $"Рывок на {d.LungeDistance:0} сквозь врагов, LVL {d.EffectiveCombatLevel(u)}: {d.LungeDamageMultiplier:0.##} × ЛОВ{ValencinaDmg(u, d.LungeDamageMultiplier)} маг. урона. " +
-                   $"Затем до трёх ударов повторным D ({d.HitDamage(1):0.##} / {d.HitDamage(2):0.##} / {d.HitDamage(3):0.##} × ЛОВ), третий LVL {d.FinalHitLevel} взрывает Тремор дважды{ScorchText(d.CervoScorch, d)} и оставляет её в стойке на {d.StanceDuration:0.##} с.\n" +
-                   $"Вскрытие: золотые попадания оставляют на герое надрезы, {(Core.ValencinaTalents.Has(u, Core.ValencinaTalents.Preda) ? $"{Core.ValencinaTalents.PredaCuts} надреза на добыче T или {Core.ValencinaTalents.PredaOtherCuts} на остальных" : $"{d.IncisionCuts} надреза")} открывают метку на {d.IncisionDuration:0.#} с. Без нового надреза они заживают за {d.IncisionCutDuration:0.#} с. Третий удар D или последний удар R срывает её: ещё {d.IncisionDamageMultiplier:0.##} × ЛОВ{ValencinaDmg(u, d.IncisionDamageMultiplier)} тем же ударом. Сами эти два удара надрезов не оставляют; проигранное столкновение и перегрев сорвать не дают.\n" +
-                   $"D ещё раз в первые {d.ForesightWindow:0.##} с рывка: −{d.ForesightEye} глаза, Прозрение до стойки: она проходит мимо вражеских умений не выше LVL своего удара, не сбивая их. Каждое стоит −{d.SlipEye} глаза и даёт третьему удару +{d.SlipDamagePct:0}% урона, до {d.SlipMax} раз.\n" +
-                   $"Пассивно. Ритм: каждое продолжение серии нажимать в золотой зоне. Попала: +{d.GoldenDamagePct:0}% урона, +1 LVL и Burn за патрон, с пустым барабаном только +1 LVL. " +
-                   $"Мимо: удар проходит обычным, но серия обрывается, {(candela ? $"−{Core.ValencinaTalents.CandelaMissEye}" : $"разгон падает на {d.MissFuturePct:0}%, −{d.MissEye}")} глаза и {d.MissStance:0.##} с открытой стойки. Не нажать вовсе можно без штрафа.\n" +
-                   $"Разгон, до {d.FutureMax}: +{d.FutureOpenerGain} за первый удар умения по герою, +{d.FutureGainClear} за золотой удар по герою, выигранное столкновение, ничью или удачное E (при глазе ниже {d.EyeClear} только +{d.FutureGain}). " +
-                   $"Стак ускоряет откаты и замахи на {d.FutureCooldownPct:0}%, ритм и базовые атаки на {d.FutureAttackSpeedPct:0}%, бег на {d.FutureMoveSpeed:0}.\n" +
-                   $"Глаз: {d.EyeMax}, только падает. {(candela ? "Со «Свечой» разгон всегда полный, а глаз от первого попадания по герою до перегрева" : "На полном разгоне")} сгорает по 1 за {d.PeakEyeInterval:0.#} с; ещё −{d.ClashLossEye} за проигранное столкновение, −{d.HitTakenEye} за пропущенное умение. " +
-                   (Core.ValencinaTalents.HasContrappunto(u) ? "С «Контрапунктом» сама не уклоняется: только через E.\n"
-                       : $"От умений LVL 0 уклоняется (−{d.EvadeEye}), пока глаз не меньше {d.EyeDim}; умения LVL 1 при глазе от {d.EyeClear} задевают её вскользь: −{d.GrazeEye} глаза, урона меньше на {d.GrazeDamageReductionPct:0}%.\n") +
-                   $"Глаз на нуле — перегрев на {d.OverheatExit / d.OverheatGainPerSecond:0} с: урон −{d.OverheatDamageReductionPct:0}%, нет Burn, уклонений, ритма, E и G, зато её ударов не сбить. После него глаз и барабан полные, разгон с нуля, G открыт.\n" +
-                   $"Базовая атака: два пореза по {d.BasicCutDamage(0):0.##} и {d.BasicCutDamage(1):0.##} × ЛОВ, первый вешает Тремор, второй Burn.\n" +
-                   $"Poise: +{d.PoisePerGolden} за золотой удар, +{d.PoisePerClash} за выигранное столкновение, ничью или удачное E. Стак даёт {d.PoiseCritPct:0.#}% шанса, что удар умения нанесёт +{d.CritDamagePct:0}% урона; крит снимает {d.PoiseCritLossPct:0}% стаков.";
+            bool contrappunto = Core.ValencinaTalents.HasContrappunto(u);
+            bool preda = Core.ValencinaTalents.Has(u, Core.ValencinaTalents.Preda);
+            float h1 = d.HitDamage(1), h2 = d.HitDamage(2), h3 = d.HitDamage(3);
+            string cutsText = preda
+                ? $"{Core.ValencinaTalents.PredaCuts} по цели охоты T · {Core.ValencinaTalents.PredaOtherCuts} по остальным"
+                : $"{d.IncisionCuts} золотых попадания";
+
+            var desc = DescriptionBlocks.Create()
+                .Summary($"{DescriptionBlocks.Accent("Активно:")} совершает рывок сквозь врагов и открывает серию до {DescriptionBlocks.Val(Core.ValencinaD.CervoHits.ToString())} ударов по повторному нажатию D в ритм. Повторное нажатие D в первые {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.ForesightWindow))} рывка включает {DescriptionBlocks.Guard("Прозрение")}.")
+                .Stat("Рывок", $"{DescriptionBlocks.Damage(AgiDmg(u, d.LungeDamageMultiplier), AgiFormula(d.LungeDamageMultiplier), false)} {DescriptionBlocks.Muted($"· дальность {DescriptionBlocks.Num(d.LungeDistance, "0")} · ширина {DescriptionBlocks.Num(d.LungeHitRadius * 2f, "0")}")}")
+                .Stat("Удары 1–3", $"{DescriptionBlocks.DamageRange(AgiDmg(u, h1), AgiDmg(u, h3), $"{DescriptionBlocks.Num(h1, "0.##")} / {DescriptionBlocks.Num(h2, "0.##")} / {DescriptionBlocks.Num(h3, "0.##")} × ЛОВ", false)} {DescriptionBlocks.Muted($"· шаг {DescriptionBlocks.Num(d.HitStep, "0")} · дуга {DescriptionBlocks.Num(d.HitAngle, "0")}° · радиус {DescriptionBlocks.Num(d.HitRadius, "0")}")}")
+                .Stat("3-й удар", $"{DescriptionBlocks.Val($"LVL {d.FinalHitLevel}")} {DescriptionBlocks.Muted("· двойной")} {DescriptionBlocks.Ctrl("Взрыв Тремора")}{ScorchText(d.CervoScorch, d)} {DescriptionBlocks.Muted("· срывает Вскрытие · стойка")} {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.StanceDuration))}")
+                .Stat("Прозрение", $"{DescriptionBlocks.Ctrl($"−{d.ForesightEye}")} глаза {DescriptionBlocks.Muted("· проходит мимо вражеских способностей не выше LVL своего удара без их отмены · каждое уклонение")} {DescriptionBlocks.Ctrl($"−{d.SlipEye}")} глаза {DescriptionBlocks.Muted($"и +{DescriptionBlocks.Num(d.SlipDamagePct, "0")}% к 3-му удару (до {d.SlipMax} раз)")}")
+                .Stat("Вскрытие", $"{DescriptionBlocks.Val(cutsText)} {DescriptionBlocks.Muted($"(заживают за {DescriptionBlocks.Sec(d.IncisionCutDuration, "0.#")})")} → метка {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.IncisionDuration, "0.#"))} {DescriptionBlocks.Muted("· срыв 3-м ударом D или 4-м R:")} +{DescriptionBlocks.Damage(AgiDmg(u, d.IncisionDamageMultiplier), AgiFormula(d.IncisionDamageMultiplier), false)}")
+                .Summary($"{DescriptionBlocks.Guard("Пассивно:")} управляет Глазом предвидения, Разгоном, барабаном патронов и Выдержкой. Удары способностей накладывают Тремор, потраченный патрон — Горение; базовая атака наносит 2 разреза.")
+                .Stat("Золотой ритм", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(d.GoldenDamagePct, "0")}%")} урона {DescriptionBlocks.Muted($"(+{DescriptionBlocks.Num(d.GoldenShieldDamagePct, "0")}% по барьерам)")}, {DescriptionBlocks.Guard("+1 LVL")} {DescriptionBlocks.Muted($"(до LVL {d.LevelCap})")} и Горение за 1 патрон {DescriptionBlocks.Muted("(без патронов только +1 LVL)")}")
+                .Stat("Промах ритма", $"обрыв серии, {DescriptionBlocks.Ctrl($"−{(candela ? Core.ValencinaTalents.CandelaMissEye : d.MissEye)}")} глаза{(candela ? "" : $", Разгон {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(d.MissFuturePct, "0")}%")}")}, стойка {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.MissStance))} {DescriptionBlocks.Muted("(пропуск нажатия без штрафа)")}")
+                .Stat("Разгон", $"до {DescriptionBlocks.Val(d.FutureMax.ToString())} {DescriptionBlocks.Muted($"(+{d.FutureOpenerGain} за 1-й удар по герою, +{d.FutureGainClear}/+{d.FutureGain} за золотой удар, столкновение, ничью или E; спад через {DescriptionBlocks.Sec(d.FutureDecayDelay, "0.#")})")}: перезарядка {DescriptionBlocks.Guard($"−{DescriptionBlocks.Num(d.FutureCooldownPct, "0")}%")}, подготовка {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(d.FutureCastSpeedPct, "0")}%")}, ритм {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(d.FutureRhythmPct, "0")}%")}, базовая атака {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(d.FutureAttackSpeedPct, "0")}%")}, скорость {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(d.FutureMoveSpeed, "0")}")} за стак")
+                .Stat("Глаз и уклонение", $"{DescriptionBlocks.Val(d.EyeMax.ToString())} {DescriptionBlocks.Muted($"(на пике Разгона −1 за {DescriptionBlocks.Sec(d.PeakEyeInterval, "0.#")}; проигрыш столкновения −{d.ClashLossEye}, пропущенный удар −{d.HitTakenEye})")}"
+                    + (contrappunto
+                        ? $" {DescriptionBlocks.Muted("· пассивное уклонение отключено «Контрапунктом»")}"
+                        : $" · уклонение от LVL 0 при глазе ≥ {d.EyeDim} ({DescriptionBlocks.Ctrl($"−{d.EvadeEye}")}) · скользящий удар LVL 1 при глазе ≥ {d.EyeClear} ({DescriptionBlocks.Ctrl($"−{d.GrazeEye}")}, урон {DescriptionBlocks.Guard($"−{DescriptionBlocks.Num(d.GrazeDamageReductionPct, "0")}%")})"))
+                .Stat("Перегрев", $"при 0 глаза на {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.OverheatExit / d.OverheatGainPerSecond, "0"))} {DescriptionBlocks.Muted($"(столкновения +{DescriptionBlocks.Num(d.OverheatClashGain, "0")}/{DescriptionBlocks.Num(d.OverheatExit, "0")})")}: урон {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(d.OverheatDamageReductionPct, "0")}%")}, без Горения, ритма, уклонений, E и G, но удары несбиваемы; по выходе глаз и барабан полные, открыт G")
+                .Stat("Выдержка", $"до {DescriptionBlocks.Val(d.PoiseMax.ToString())} {DescriptionBlocks.Muted($"(+{d.PoisePerGolden} за золотой удар, +{d.PoisePerClash} за столкновение/ничью/E; спад через {DescriptionBlocks.Sec(d.PoiseDecayDelay, "0.#")})")}: {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(d.PoiseCritPct, "0.#")}%")} шанса крита за стак ({DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(d.CritDamagePct, "0")}%")} урона, снимает {DescriptionBlocks.Num(d.PoiseCritLossPct, "0")}% стаков)")
+                .Stat("Базовая атака", $"2 разреза по {DescriptionBlocks.Damage(AgiDmg(u, d.BasicCutDamage(0)), $"{DescriptionBlocks.Num(d.BasicCutDamage(0), "0.##")} + {DescriptionBlocks.Num(d.BasicCutDamage(1), "0.##")} × ЛОВ", false)} {DescriptionBlocks.Muted("(1-й — Тремор, 2-й — Горение)")}")
+                .Stat("Барабан", $"{DescriptionBlocks.Val(d.DrumMax.ToString())} патронов {DescriptionBlocks.Muted("(пополняется применением E, окончанием G и выходом из перегрева)")}");
+
+            if (Core.ValencinaTalents.Has(u, Core.ValencinaTalents.Casing))
+                desc.Talent("white", "ГИЛЬЗА", "Критический золотой удар возвращает 1 патрон в барабан (не более 1 за удар).", "Hud/valencina_round");
+            if (Core.ValencinaTalents.Has(u, Core.ValencinaTalents.CoolHead))
+                desc.Talent("white", "ХОЛОДНАЯ ГОЛОВА", $"Проигранное столкновение даёт {DescriptionBlocks.Val($"+{Core.ValencinaTalents.CoolHeadPoise}")} Выдержки (глаз тратится как обычно).", "Hud/valencina_poise");
+            if (Core.ValencinaTalents.Has(u, Core.ValencinaTalents.RedLine))
+                desc.Talent("white", "НА КРАСНОЙ ЧЕРТЕ", $"Пока полный Разгон сжигает глаз, удары способностей наносят {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(Core.ValencinaTalents.RedLineDamagePct, "0")}%")} урона.", "Hud/valencina_future");
+            if (Core.ValencinaTalents.Has(u, Core.ValencinaTalents.BorrowedBeat))
+                desc.Talent("white", "ЧУЖОЙ ТАКТ", "Каждая вражеская способность, мимо которой она прошла под Прозрением, возвращает 1 патрон.", "Hud/valencina_round");
+            if (Core.ValencinaTalents.Has(u, Core.ValencinaTalents.InStep))
+                desc.Talent("white", "ШАГ В ТАКТ", $"Золотой удар даёт {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(Core.ValencinaTalents.InStepSpeed, "0")}")} к скорости передвижения на {DescriptionBlocks.Val(DescriptionBlocks.Sec(Core.ValencinaTalents.InStepDuration, "0.#"))}.", "Hud/valencina_golden");
+            if (Core.ValencinaTalents.Has(u, Core.ValencinaTalents.NoBow))
+                desc.Talent("white", "БЕЗ ПОКЛОНА", "Если вся серия D или R сыграна золотыми ударами, низкой стойки после финала нет.", "Hud/valencina_d");
+            if (Core.ValencinaTalents.Has(u, Core.ValencinaTalents.Duelist))
+                desc.Talent("white", "ДУЭЛЯНТ", $"После выигранного столкновения первый золотой удар по этому врагу в течение {DescriptionBlocks.Val(DescriptionBlocks.Sec(Core.ValencinaTalents.DuelistDuration, "0.#"))} гарантированно наносит критический удар.", "Hud/valencina_top");
+            if (Core.ValencinaTalents.Has(u, Core.ValencinaTalents.DeepCut))
+                desc.Talent("white", "ГЛУБОКИЙ НАДРЕЗ", $"Сорванная метка Вскрытия накладывает {DescriptionBlocks.Accent($"{Core.ValencinaTalents.DeepCutBurn} Горения")} до Взрыва Тремора от того же удара.", "Hud/valencina_spada");
+            if (Core.ValencinaTalents.Has(u, Core.ValencinaTalents.Contrattempo))
+                desc.Talent("yellow", "CONTRATTEMPO", $"После {Core.ValencinaTalents.ContrattempoStreak} золотых нажатий подряд следующая шкала бежит справа налево с поздней зоной: золотой удар бьёт дважды (+{DescriptionBlocks.Num(Core.ValencinaTalents.ContrattempoDamagePct, "0")}% урона вторым ударом).", "Hud/valencina_golden");
+            if (Core.ValencinaTalents.Has(u, Core.ValencinaTalents.Fuoco))
+                desc.Talent("yellow", "FUOCO A VOLONTÀ", $"Каждое {Core.ValencinaTalents.FuocoHits}-е золотое попадание по вражескому герою усиливает следующую базовую атаку так же, как удачное E.", "Hud/valencina_e");
+            if (preda)
+                desc.Talent("yellow", "PREDA SEGNATA", $"На цели охоты T Вскрытие открывается с {Core.ValencinaTalents.PredaCuts} надрезов, на остальных героях — с {Core.ValencinaTalents.PredaOtherCuts}.", "Hud/valencina_t");
+            if (Core.ValencinaTalents.Has(u, Core.ValencinaTalents.Spada))
+                desc.Talent("yellow", "LA SPADA DI PALERMO", $"Золотое попадание по герою лечит {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(Core.ValencinaTalents.SpadaHealPct, "0.#")}%")} макс. ОЗ; каждый Взрыв Тремора от способностей даёт {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(Core.ValencinaTalents.SpadaDamagePct, "0")}%")} урона способностей на {DescriptionBlocks.Sec(Core.ValencinaTalents.SpadaDuration, "0.#")} (до {Core.ValencinaTalents.SpadaMax} раз).", "Hud/valencina_golden");
+            if (contrappunto)
+                desc.Talent("red", "КОНТРАПУНКТ", "Внутри серии Q, W, D, F или R нажатие E в золотой зоне само выполняет следующий удар серии и читает 1 вражескую способность на ходу. Отключает пассивное уклонение и смягчение LVL 1.", "Hud/valencina_e");
+            if (candela)
+                desc.Talent("red", "СВЕЧА С ДВУХ КОНЦОВ", $"Разгон всегда полный вне перегрева; с первого попадания по герою глаз горит непрерывно до перегрева. Промах мимо ритма не снижает Разгон, но стоит {DescriptionBlocks.Ctrl($"−{Core.ValencinaTalents.CandelaMissEye}")} глаза.", "Hud/valencina_d");
+
+            return desc.ToString();
         }
 
-        static string DescribeValencinaQ(Ability a, Unit u) => a is Core.ValencinaQ q
-            ? $"Шаг на {q.Step:0} и вращение саблей, радиус {q.Radius:0}, LVL {q.EffectiveCombatLevel(u)}: {q.DamageMultiplier:0.##} × ЛОВ{ValencinaDmg(u, q.DamageMultiplier)} маг. урона. " +
-              "Открывает рекаст на одну шкалу ритма: в золотой зоне он золотой, мимо неё — штраф (см. D)."
-            : null;
+        static string DescribeValencinaQ(Ability a, Unit u)
+        {
+            if (!(a is Core.ValencinaQ q)) return null;
+            var desc = DescriptionBlocks.Create()
+                .Summary("Делает шаг вперёд и выполняет круговой удар саблей, открывая повторное применение Q2 на шкале ритма.")
+                .Stat("Урон", DescriptionBlocks.Damage(AgiDmg(u, q.DamageMultiplier), AgiFormula(q.DamageMultiplier), false))
+                .Stat("Область", $"шаг {DescriptionBlocks.Val(DescriptionBlocks.Num(q.Step, "0"))} · радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(q.Radius, "0"))} {DescriptionBlocks.Muted($"({DescriptionBlocks.Num(q.Angle, "0")}°)")}")
+                .Stat("Окно ритма", $"1 шкала ритма {DescriptionBlocks.Muted($"(в перегреве {DescriptionBlocks.Sec(q.RecastWindow, "0.#")})")}");
 
-        static string DescribeValencinaQRecast(Ability a, Unit u) => a is Core.ValencinaQRecast q2
-            ? $"Укол рапирой с проходом сквозь врагов на {q2.DashDistance:0}, LVL {q2.EffectiveCombatLevel(u)}: {q2.DamageMultiplier:0.##} × ЛОВ{ValencinaDmg(u, q2.DamageMultiplier)} маг. урона."
-            : null;
+            var q2 = q.Recast;
+            string q2Body = q2 != null
+                ? $"Укол рапирой с проходом сквозь врагов на {DescriptionBlocks.Val(DescriptionBlocks.Num(q2.DashDistance, "0"))} {DescriptionBlocks.Muted($"(ширина {DescriptionBlocks.Num(q2.HitRadius * 2f, "0")}, LVL {q2.EffectiveCombatLevel(u)})")}: {DescriptionBlocks.Damage(AgiDmg(u, q2.DamageMultiplier), AgiFormula(q2.DamageMultiplier), false)}. В золотой зоне ритма получает усиление урона, +1 LVL и Горение."
+                : "Укол рапирой с проходом сквозь врагов; в золотой зоне ритма получает усиление урона, +1 LVL и Горение.";
+            desc.Recast("РЕКАСТ Q2 · COLPO DI PUNTA", q2Body, "Hud/valencina_q2");
 
-        static string DescribeValencinaW(Ability a, Unit u) => a is Core.ValencinaW w
-            ? $"Проход сквозь врагов на {w.DashDistance:0}, LVL {w.EffectiveCombatLevel(u)}: {w.DamageMultiplier:0.##} × ЛОВ{ValencinaDmg(u, w.DamageMultiplier)} маг. урона. " +
-              "Открывает обратный проход на одну шкалу ритма: в золотой зоне он золотой, мимо неё — штраф (см. D).\n" +
-              $"Удачное E начинает первый проход бесплатно, если атакующий ближе {w.CounterRange:0}."
-            : null;
+            if (Core.ValencinaTalents.HasContrappunto(u))
+                desc.Talent("red", "КОНТРАПУНКТ", "Нажатие E в золотой зоне шкалы Q само выполняет Q2 и читает 1 вражескую способность на ходу.", "Hud/valencina_e");
+            return desc.ToString();
+        }
 
-        static string DescribeValencinaWRecast(Ability a, Unit u) => a is Core.ValencinaWRecast w2
-            ? $"Разворот и проход обратно на {w2.DashDistance:0}, курсор доворачивает до {w2.TurnDeg:0}°, LVL {w2.EffectiveCombatLevel(u)}: " +
-              $"{w2.DamageMultiplier:0.##} × ЛОВ{ValencinaDmg(u, w2.DamageMultiplier)} маг. урона и взрыв Тремора{ScorchText(w2.Scorch, Core.ValencinaD.Of(u))}."
-            : null;
+        static string DescribeValencinaQRecast(Ability a, Unit u)
+        {
+            if (!(a is Core.ValencinaQRecast q2)) return null;
+            return DescriptionBlocks.Create()
+                .Summary("Пронзающий выпад рапирой сквозь всех врагов на линии. В золотой зоне ритма получает бонус урона, +1 LVL и Горение.")
+                .Stat("Урон", DescriptionBlocks.Damage(AgiDmg(u, q2.DamageMultiplier), AgiFormula(q2.DamageMultiplier), false))
+                .Stat("Рывок", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(q2.DashDistance, "0"))} · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(q2.HitRadius * 2f, "0"))}")
+                .ToString();
+        }
 
-        static string ScorchText(bool scorch, Core.ValencinaD d) => !scorch || d == null ? ""
-            : $" (Scorch: {d.ScorchDamagePerBurn:0} урона за стак Burn на цели, затем +{d.ScorchBurnStacks} Burn)";
+        static string DescribeValencinaW(Ability a, Unit u)
+        {
+            if (!(a is Core.ValencinaW w)) return null;
+            var d = Core.ValencinaD.Of(u);
+            var desc = DescriptionBlocks.Create()
+                .Summary("Проходит рывком сквозь врагов на линии, открывая обратный проход W2 на шкале ритма. Удачное чтение E запускает первый проход бесплатно по атакующему.")
+                .Stat("Урон", DescriptionBlocks.Damage(AgiDmg(u, w.DamageMultiplier), AgiFormula(w.DamageMultiplier), false))
+                .Stat("Рывок", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(w.DashDistance, "0"))} · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(w.HitRadius * 2f, "0"))}")
+                .Stat("Ответ после E", $"бесплатный проход при дистанции до атакующего ≤ {DescriptionBlocks.Val(DescriptionBlocks.Num(w.CounterRange, "0"))}");
 
-        static string DescribeValencinaF(Ability a, Unit u) => a is Core.ValencinaF f
-            ? $"Выпад на {f.DashDistance:0} до первого врага, LVL {f.EffectiveCombatLevel(u)}: рапира входит в него и стреляет, " +
-              $"{f.DamageMultiplier:0.##} × ЛОВ{ValencinaDmg(u, f.DamageMultiplier)} маг. урона, цель отбрасывает на {f.Push:0}. " +
-              $"Выстрел всегда тратит патрон; с пустым барабаном бьёт только клинок: {f.DryDamageMultiplier:0.##} × ЛОВ, без отброса.\n" +
-              $"Встретила врага — ещё два нажатия в ритм: второй выстрел и тяжёлый разрез. Каждое доворачивает до {f.TurnDeg:0}° на ближайшего врага."
-            : null;
+            var w2 = w.Recast;
+            string w2Body = w2 != null
+                ? $"Разворот и проход обратно на {DescriptionBlocks.Val(DescriptionBlocks.Num(w2.DashDistance, "0"))} {DescriptionBlocks.Muted($"(ширина {DescriptionBlocks.Num(w2.HitRadius * 2f, "0")}, доворот курсором до {DescriptionBlocks.Num(w2.TurnDeg, "0")}°, LVL {w2.EffectiveCombatLevel(u)})")}: {DescriptionBlocks.Damage(AgiDmg(u, w2.DamageMultiplier), AgiFormula(w2.DamageMultiplier), false)} и {DescriptionBlocks.Ctrl("Взрыв Тремора")}{ScorchText(w2.Scorch, d)}."
+                : "Разворот и проход обратно сквозь врагов с Взрывом Тремора.";
+            desc.Recast("РЕКАСТ W2 · ОБРАТНЫЙ ПРОХОД", w2Body, "Hud/valencina_w2");
 
-        static string DescribeValencinaR(Ability a, Unit u) => a is Core.ValencinaR r
-            ? $"Натиск из {r.StrikeCount} выпадов, LVL {r.EffectiveCombatLevel(u)}. Первый на {r.DashDistance:0} до первого врага: " +
-              $"{r.DamageMultiplier:0.##} × ЛОВ{ValencinaDmg(u, r.DamageMultiplier)} маг. урона, выстрел отбрасывает цель на {r.Push:0}. Каждый выпад тратит патрон; с пустым барабаном отброса нет.\n" +
-              $"Дальше нажимать R в ритм, выпад доворачивает до {r.TurnDeg:0}° на ближайшего врага. Выпад в пустоту серию не обрывает, нажатие мимо зоны обрывает.\n" +
-              $"Начатый выпад не прерывают ни оглушение, ни проигранное столкновение (оно режет урон)."
-            : null;
+            if (Core.ValencinaTalents.Has(u, Core.ValencinaTalents.Spada))
+                desc.Talent("yellow", "LA SPADA DI PALERMO", $"Взрыв Тремора от W2 даёт {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(Core.ValencinaTalents.SpadaDamagePct, "0")}%")} урона способностей на {DescriptionBlocks.Sec(Core.ValencinaTalents.SpadaDuration, "0.#")}.", "Hud/valencina_golden");
+            if (Core.ValencinaTalents.HasContrappunto(u))
+                desc.Talent("red", "КОНТРАПУНКТ", "Нажатие E в золотой зоне шкалы W само выполняет W2 и читает 1 вражескую способность на ходу (без бесплатного ответного W).", "Hud/valencina_e");
+            return desc.ToString();
+        }
 
-        static string DescribeValencinaG(Ability a, Unit u) => a is Core.ValencinaG g
-            ? $"Раз за раунд, открывается в конце первого перегрева, в самом перегреве недоступен. Проход на {g.DashDistance:0} до первого героя (Мастеров пролетает насквозь), LVL {g.EffectiveCombatLevel(u)}: " +
-              $"{g.DamageMultiplier:0.##} × ЛОВ{ValencinaDmg(u, g.DamageMultiplier)} маг. урона. Никого не встретила — G потерян.\n" +
-              $"Попала — ещё {g.StrikeCount - 1} нажатия G, на каждое одна шкала ритма; нажатие мимо зоны бьёт, но обрывает серию. Четвёртый удар оставляет клинок в цели и держит её в оглушении до конца пятого, пятый разряжает весь барабан и отбрасывает. После серии барабан полный.\n" +
-              $"Начатую серию контроль не прерывает: жать G можно и в нём, но такой удар слабее вдвое.\n" +
-              $"Урон всей серии задан первым нажатием: ({g.EyeBasePct:0}% + {g.EyePct:0.#}% за единицу глаза) × ({g.FutureBasePct:0}% + {g.FuturePct:0.#}% за стак разгона)" +
-              $"{(Core.ValencinaD.Of(u) is Core.ValencinaD d ? $", сейчас {g.PowerShare(g.Running ? g.EyeAtStart : d.Eye, g.Running ? g.FutureAtStart : d.Future) * 100f:0}%" : "")}. По цели с {g.ExecuteHealthPct:0}% HP и ниже (добыча T — {g.ExecutePreyHealthPct:0}%) +{g.ExecuteBonusPct:0}%. " +
-              $"Убила героя — G снова готов (один раз), а другой враг помечен на {g.KillMarkDuration:0.#} с."
-            : null;
+        static string DescribeValencinaWRecast(Ability a, Unit u)
+        {
+            if (!(a is Core.ValencinaWRecast w2)) return null;
+            return DescriptionBlocks.Create()
+                .Summary("Разворачивается и проходит рывком обратно сквозь врагов (с доведением по курсору), вызывая Взрыв Тремора.")
+                .Stat("Урон", DescriptionBlocks.Damage(AgiDmg(u, w2.DamageMultiplier), AgiFormula(w2.DamageMultiplier), false))
+                .Stat("Рывок", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(w2.DashDistance, "0"))} · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(w2.HitRadius * 2f, "0"))} · доворот до {DescriptionBlocks.Val($"{DescriptionBlocks.Num(w2.TurnDeg, "0")}°")}")
+                .Stat("Эффект", $"{DescriptionBlocks.Ctrl("Взрыв Тремора")}{ScorchText(w2.Scorch, Core.ValencinaD.Of(u))}")
+                .ToString();
+        }
+
+        static string DescribeValencinaE(Ability a, Unit u)
+        {
+            if (!(a is Core.ValencinaE e)) return null;
+            var desc = DescriptionBlocks.Create()
+                .Summary("Перезаряжает барабан и на короткое время читает 1 вражескую способность (включая направленные в цель) или брошенный предмет. Успех запускает бесплатный проход W и усиливает следующую базовую атаку.")
+                .Stat("Окно чтения", DescriptionBlocks.Val(DescriptionBlocks.Sec(e.Window)))
+                .Stat("Уровень чтения", $"ясный глаз — до {DescriptionBlocks.Guard($"LVL {e.ReadLevelClear}")} · тусклый — {DescriptionBlocks.Guard($"LVL {e.ReadLevelDim}")} · угасающий — {DescriptionBlocks.Guard($"LVL {e.ReadLevelLow}")}")
+                .Stat("Ответный разрез", $"в течение {DescriptionBlocks.Val(DescriptionBlocks.Sec(e.SlashWindow, "0.#"))} базовая атака бьёт с дистанции {DescriptionBlocks.Val(DescriptionBlocks.Num(e.SlashRange, "0"))} {DescriptionBlocks.Muted("(рывок сквозь цель и всех на пути: Тремор, Горение и Взрыв Тремора)")}")
+                .Stat("Штраф за промах", $"{DescriptionBlocks.Ctrl($"−{e.MissEye}")} глаза")
+                .Note("Недоступно в перегреве.");
+
+            if (Core.ValencinaTalents.Has(u, Core.ValencinaTalents.Fuoco))
+                desc.Talent("yellow", "FUOCO A VOLONTÀ", $"Каждое {Core.ValencinaTalents.FuocoHits}-е золотое попадание по вражескому герою также открывает Ответный разрез.", "Hud/valencina_e");
+            if (Core.ValencinaTalents.HasContrappunto(u))
+                desc.Talent("red", "КОНТРАПУНКТ", "Внутри серии Q, W, D, F или R нажатие E в золотой зоне само выполняет следующий удар серии и читает на ходу (без бесплатного W). Успешное чтение перезаряжает барабан и сбрасывает перезарядку E; промах обрывает серию и тратит глаз.", "Hud/valencina_e");
+            return desc.ToString();
+        }
+
+        static string DescribeValencinaF(Ability a, Unit u)
+        {
+            if (!(a is Core.ValencinaF f)) return null;
+            var s2 = FindValencinaStrike(u, f, 2);
+            var s3 = FindValencinaStrike(u, f, 3);
+
+            var desc = DescriptionBlocks.Create()
+                .Summary("Выпад до первого врага с выстрелом в упор и отбрасыванием. При попадании открывает ещё 2 удара серии по повторному нажатию F в ритм.")
+                .Stat("Урон (с патроном)", DescriptionBlocks.Damage(AgiDmg(u, f.DamageMultiplier), AgiFormula(f.DamageMultiplier), false))
+                .Stat("Без патрона", $"{DescriptionBlocks.Damage(AgiDmg(u, f.DryDamageMultiplier), AgiFormula(f.DryDamageMultiplier), false)} {DescriptionBlocks.Muted("(без отбрасывания)")}")
+                .Stat("Рывок и контроль", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(f.DashDistance, "0"))} · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(f.HitRadius * 2f, "0"))} · отбрасывание {DescriptionBlocks.Val(DescriptionBlocks.Num(f.Push, "0"))}")
+                .Stat("Доведение серии", $"до {DescriptionBlocks.Val($"{DescriptionBlocks.Num(f.TurnDeg, "0")}°")} на ближайшего врага");
+
+            string recastBody = s2 != null && s3 != null
+                ? $"2-й удар: выпад на {DescriptionBlocks.Val(DescriptionBlocks.Num(s2.DashDistance, "0"))} с выстрелом — {DescriptionBlocks.Damage(AgiDmg(u, s2.DamageMultiplier), AgiFormula(s2.DamageMultiplier), false)} {DescriptionBlocks.Muted($"(без патрона {AgiFormula(s2.DryDamageMultiplier)})")} и отбрасывание {DescriptionBlocks.Val(DescriptionBlocks.Num(s2.Push, "0"))}. " +
+                  $"3-й удар: сквозной разрез на {DescriptionBlocks.Val(DescriptionBlocks.Num(s3.DashDistance, "0"))} — {DescriptionBlocks.Damage(AgiDmg(u, s3.DamageMultiplier), AgiFormula(s3.DamageMultiplier), false)} и {DescriptionBlocks.Ctrl("Взрыв Тремора")}."
+                : "2-й удар: выпад с выстрелом и отбрасыванием. 3-й удар: тяжёлый сквозной разрез саблей с Взрывом Тремора.";
+            desc.Recast("СЕРИЯ F2–F3 · ВЫСТРЕЛ И РАЗРЕЗ", recastBody, "Hud/valencina_f");
+
+            if (Core.ValencinaTalents.Has(u, Core.ValencinaTalents.Spada))
+                desc.Talent("yellow", "LA SPADA DI PALERMO", $"Взрыв Тремора от 3-го удара F даёт {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(Core.ValencinaTalents.SpadaDamagePct, "0")}%")} урона способностей на {DescriptionBlocks.Sec(Core.ValencinaTalents.SpadaDuration, "0.#")}.", "Hud/valencina_golden");
+            if (Core.ValencinaTalents.HasContrappunto(u))
+                desc.Talent("red", "КОНТРАПУНКТ", "Нажатие E в золотой зоне шкалы F само выполняет следующий удар серии и читает 1 вражескую способность на ходу.", "Hud/valencina_e");
+            return desc.ToString();
+        }
+
+        static string DescribeValencinaR(Ability a, Unit u)
+        {
+            if (!(a is Core.ValencinaR r)) return null;
+            var s2 = FindValencinaStrike(u, r, 2);
+            var s3 = FindValencinaStrike(u, r, 3);
+            var s4 = FindValencinaStrike(u, r, 4);
+
+            var desc = DescriptionBlocks.Create()
+                .Summary("Несбиваемый натиск из серии выпадов с выстрелами, отбрасывающими цель вперёд. Выпад в пустоту не обрывает серию, нажатие мимо золотой зоны — обрывает.")
+                .Stat("Серия", $"{DescriptionBlocks.Val(r.StrikeCount.ToString())} выпада · доворот до {DescriptionBlocks.Val($"{DescriptionBlocks.Num(r.TurnDeg, "0")}°")} на ближайшего врага")
+                .Stat("1-й выпад", $"{DescriptionBlocks.Damage(AgiDmg(u, r.DamageMultiplier), AgiFormula(r.DamageMultiplier), false)} {DescriptionBlocks.Muted($"· дальность {DescriptionBlocks.Num(r.DashDistance, "0")} · ширина {DescriptionBlocks.Num(r.HitRadius * 2f, "0")} · отбрасывание {DescriptionBlocks.Num(r.Push, "0")} (с патроном)")}")
+                .Stat("Устойчивость", $"{DescriptionBlocks.Guard("несбиваемо")} {DescriptionBlocks.Muted("(оглушение и проигранное столкновение не прерывают выпад; проигрыш столкновения снижает урон)")}");
+
+            string recastBody = s2 != null && s3 != null && s4 != null
+                ? $"2-й и 3-й выпады: по {DescriptionBlocks.Val(DescriptionBlocks.Num(s2.DashDistance, "0"))} до первого врага с выстрелом — {DescriptionBlocks.Damage(AgiDmg(u, s2.DamageMultiplier), AgiFormula(s2.DamageMultiplier), false)} и отбрасывание {DescriptionBlocks.Val(DescriptionBlocks.Num(s2.Push, "0"))} (с патроном). " +
+                  $"4-й выпад: сквозной разрез на {DescriptionBlocks.Val(DescriptionBlocks.Num(s4.DashDistance, "0"))} — {DescriptionBlocks.Damage(AgiDmg(u, s4.DamageMultiplier), AgiFormula(s4.DamageMultiplier), false)}, двойной {DescriptionBlocks.Ctrl("Взрыв Тремора")}, срыв Вскрытия и стойка {DescriptionBlocks.Val(DescriptionBlocks.Sec(s4.StanceDuration))}."
+                : "2-й и 3-й выпады: рывки с выстрелом и отбрасыванием. 4-й выпад: сквозной разрез с двойным Взрывом Тремора, срывом Вскрытия и открытой стойкой.";
+            desc.Recast("СЕРИЯ R2–R4 · НАТИСК И ФИНАЛ", recastBody, "Hud/valencina_r");
+
+            if (Core.ValencinaTalents.Has(u, Core.ValencinaTalents.NoBow))
+                desc.Talent("white", "БЕЗ ПОКЛОНА", "Если вся серия R сыграна золотыми ударами, низкой стойки после 4-го выпада нет.", "Hud/valencina_r");
+            if (Core.ValencinaTalents.Has(u, Core.ValencinaTalents.DeepCut))
+                desc.Talent("white", "ГЛУБОКИЙ НАДРЕЗ", $"Срыв Вскрытия 4-м выпадом накладывает {DescriptionBlocks.Accent($"{Core.ValencinaTalents.DeepCutBurn} Горения")} до двойного Взрыва Тремора.", "Hud/valencina_spada");
+            if (Core.ValencinaTalents.Has(u, Core.ValencinaTalents.Spada))
+                desc.Talent("yellow", "LA SPADA DI PALERMO", $"Двойной Взрыв Тремора от 4-го выпада даёт сразу 2 стака (+{DescriptionBlocks.Num(Core.ValencinaTalents.SpadaDamagePct * 2f, "0")}% урона способностей).", "Hud/valencina_golden");
+            if (Core.ValencinaTalents.HasContrappunto(u))
+                desc.Talent("red", "КОНТРАПУНКТ", "Нажатие E в золотой зоне шкалы R само выполняет следующий выпад серии и читает 1 вражескую способность на ходу.", "Hud/valencina_e");
+            return desc.ToString();
+        }
+
+        static string DescribeValencinaT(Ability a, Unit u)
+        {
+            if (!(a is Core.ValencinaT t)) return null;
+            var d = Core.ValencinaD.Of(u);
+            var desc = DescriptionBlocks.Create()
+                .Summary("Мгновенно отмечает вражеского героя целью охоты: команда видит его сквозь туман войны, а рывки Валенсины проходят сквозь остальных врагов, поражая только цель охоты.")
+                .Stat("Дальность и длительность", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(t.CastRange, "0"))} · длительность {DescriptionBlocks.Val(DescriptionBlocks.Sec(t.MarkDuration, "0.#"))}")
+                .Stat("Бонус охоты", $"столкновение с целью охоты даёт дополнительно {DescriptionBlocks.Accent($"+{t.PreyFutureBonus}")} Разгона")
+                .Stat("Отвлечение", $"столкновение с другим героем отнимает {DescriptionBlocks.Ctrl($"−{d?.DistractionEye ?? 1}")} глаза и не даёт Разгона")
+                .Note("Метка одна, снимается развеиванием и перегревом; в перегреве недоступно.");
+
+            if (Core.ValencinaTalents.Has(u, Core.ValencinaTalents.Preda))
+                desc.Talent("yellow", "PREDA SEGNATA", $"На цели охоты Вскрытие открывается с {Core.ValencinaTalents.PredaCuts} надрезов (на остальных героях — с {Core.ValencinaTalents.PredaOtherCuts}).", "Hud/valencina_t");
+            return desc.ToString();
+        }
+
+        static string DescribeValencinaG(Ability a, Unit u)
+        {
+            if (!(a is Core.ValencinaG g)) return null;
+            var d = Core.ValencinaD.Of(u);
+            var s2 = FindValencinaStrike(u, g, 2);
+            var s3 = FindValencinaStrike(u, g, 3);
+            var s4 = FindValencinaStrike(u, g, 4);
+            var s5 = FindValencinaStrike(u, g, 5);
+
+            string powerNow = d != null
+                ? $" {DescriptionBlocks.Accent($"· сейчас {g.PowerShare(g.Running ? g.EyeAtStart : d.Eye, g.Running ? g.FutureAtStart : d.Future) * 100f:0}%")}"
+                : "";
+            var desc = DescriptionBlocks.Create()
+                .Summary("Стремительный проход до первого вражеского героя (Мастеров пролетает насквозь), открывающий несбиваемую серию из 5 ударов в ритм. Убийство героя этой серией один раз за раунд обновляет Disposal и отмечает охотой другого врага.")
+                .Stat("Доступность", $"1× за раунд · открывается после выхода из первого перегрева {DescriptionBlocks.Muted("(в перегреве недоступно)")}")
+                .Stat("1-й проход", $"{DescriptionBlocks.Damage(AgiDmg(u, g.DamageMultiplier), AgiFormula(g.DamageMultiplier), false)} {DescriptionBlocks.Muted($"· дальность {DescriptionBlocks.Num(g.DashDistance, "0")} · ширина {DescriptionBlocks.Num(g.HitRadius * 2f, "0")} · отбрасывание {DescriptionBlocks.Num(g.Push, "0")} · оглушение {DescriptionBlocks.Sec(g.Stagger, "0.#")}")}")
+                .Stat("Множитель силы", $"({DescriptionBlocks.Num(g.EyeBasePct, "0")}% + {DescriptionBlocks.Num(g.EyePct, "0.#")}% × глаз) × ({DescriptionBlocks.Num(g.FutureBasePct, "0")}% + {DescriptionBlocks.Num(g.FuturePct, "0.#")}% × Разгон){powerNow}")
+                .Stat("Добивание", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(g.ExecuteBonusPct, "0")}%")} урона при ≤ {DescriptionBlocks.Val($"{DescriptionBlocks.Num(g.ExecuteHealthPct, "0")}%")} ОЗ цели {DescriptionBlocks.Muted($"(по цели охоты T — ≤ {DescriptionBlocks.Num(g.ExecutePreyHealthPct, "0")}% ОЗ)")}")
+                .Stat("Сброс за убийство", $"открывает Disposal повторно (1× за раунд) и вешает метку T на другого вражеского героя на {DescriptionBlocks.Val(DescriptionBlocks.Sec(g.KillMarkDuration, "0.#"))}");
+
+            string recastBody = s2 != null && s3 != null && s4 != null && s5 != null
+                ? $"2–3-й удары: выпады по {DescriptionBlocks.Val(DescriptionBlocks.Num(s2.DashDistance, "0"))} — по {DescriptionBlocks.Damage(AgiDmg(u, s2.DamageMultiplier), AgiFormula(s2.DamageMultiplier), false)}, отбрасывание {DescriptionBlocks.Val(DescriptionBlocks.Num(s2.Push, "0"))} и оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(g.Stagger, "0.#"))}. " +
+                  $"4-й удар: {DescriptionBlocks.Damage(AgiDmg(u, s4.DamageMultiplier), AgiFormula(s4.DamageMultiplier), false)}, оставляет клинок и держит цель в оглушении до конца 5-го удара. " +
+                  $"5-й удар: {DescriptionBlocks.Damage(AgiDmg(u, s5.DamageMultiplier), AgiFormula(s5.DamageMultiplier), false)}, разряжает весь барабан в упор, отбрасывание {DescriptionBlocks.Val(DescriptionBlocks.Num(s5.Push, "0"))} и тройной {DescriptionBlocks.Ctrl("Взрыв Тремора")}{ScorchText(s5.Scorch, d)} (до {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(g.FinaleMaxStun, "0.#"))}). После серии барабан полон."
+                : $"Ещё {g.StrikeCount - 1} удара в ритм: 4-й удар держит цель в оглушении клинком, 5-й разряжает весь барабан в упор с отбрасыванием и тройным Взрывом Тремора. После серии барабан полон.";
+            desc.Recast("СЕРИЯ G2–G5 · КАЗНЬ В РИТМ", recastBody, "Hud/valencina_g_ready");
+
+            desc.Note($"Если 1-й проход не встретил вражеского героя, серия не открывается (стойка {DescriptionBlocks.Sec(g.EmptyStance)}). Начатую серию контроль не прерывает: нажимать G можно даже в оглушении или безмолвии, но такой удар слабее вдвое.");
+
+            if (Core.ValencinaTalents.HasCandela(u))
+                desc.Talent("red", "СВЕЧА С ДВУХ КОНЦОВ", "После перегрева Разгон сразу максимальный — Disposal сразу бьёт в полную силу.", "Hud/valencina_d");
+            if (Core.ValencinaTalents.Has(u, Core.ValencinaTalents.Spada))
+                desc.Talent("yellow", "LA SPADA DI PALERMO", "Тройной Взрыв Тремора от 5-го удара накапливает бонус урона способностей за каждый взрыв.", "Hud/valencina_golden");
+            return desc.ToString();
+        }
 
         static string DescribeValencinaStrike(Ability a, Unit u)
         {
             if (!(a is Core.ValencinaSeriesStrike s)) return null;
-            string text = $"Выпад на {s.DashDistance:0} {(s.Series is Core.ValencinaG ? "до первого героя" : s.StopsOnHit ? "до первого врага" : "сквозь врагов")}, LVL {s.EffectiveCombatLevel(u)}: " +
-                $"{s.DamageMultiplier:0.##} × ЛОВ{ValencinaDmg(u, s.DamageMultiplier)} маг. урона";
-            if (s.Push > 0f) text += $" и отброс на {s.Push:0}";
-            if (s.TremorBursts > 0) text += s.TremorBursts > 1 ? " и двойной взрыв Тремора" : " и взрыв Тремора";
-            if (s.Tears) text += "; срывает Вскрытие (см. D)";
-            if (s.Pins) text += "; клинок остаётся в цели и держит её в оглушении до конца следующего удара";
-            if (s.EmptiesDrum) return text + $" и тройной взрыв Тремора{ScorchText(s.Scorch, Core.ValencinaD.Of(u))}. Разряжает весь барабан.";
-            text += s.Shoots ? ". Тратит патрон (в перегреве стреляет без него)" : ". Патрон тратит только в золотой зоне";
-            if (s.Shoots && s.DryDamageMultiplier < s.DamageMultiplier) text += $"; с пустым барабаном {s.DryDamageMultiplier:0.##} × ЛОВ";
-            if (s.Shoots && s.Push > 0f) text += "; без патрона нет отброса";
-            return s.StanceDuration > 0f ? text + $". После него низкая стойка {s.StanceDuration:0.##} с: её можно наказать." : text + ".";
-        }
-        static string DescribeValencinaT(Ability a) => a is Core.ValencinaT t
-            ? $"Мгновенно метит вражеского героя в радиусе {t.CastRange:0} на {t.MarkDuration:0.#} с. Метка одна, команда видит добычу сквозь туман.\n" +
-              $"Охота: столкновение с добычей даёт ещё +{t.PreyFutureBonus} разгона. Рывки проходят сквозь остальных, не задевая их, и бьют только добычу.\n" +
-              "Отвлечение: столкновение с другим героем отнимает глаз и не даёт разгона. Перегрев снимает метку, в нём охота недоступна."
-            : null;
+            var d = Core.ValencinaD.Of(u);
+            string targetRule = s.Series is Core.ValencinaG ? "до первого вражеского героя"
+                : s.StopsOnHit ? "до первого врага" : "сквозь врагов";
+            var desc = DescriptionBlocks.Create()
+                .Summary($"Продолжение серии в ритм: выпад {targetRule}.")
+                .Stat("Урон", DescriptionBlocks.Damage(AgiDmg(u, s.DamageMultiplier), AgiFormula(s.DamageMultiplier), false))
+                .Stat("Рывок", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(s.DashDistance, "0"))} · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(s.HitRadius * 2f, "0"))}");
 
-        static string DescribeValencinaE(Ability a, Unit u) => a is Core.ValencinaE e
-            ? $"Перезаряжает барабан и {e.Window:0.##} с читает одно умение врага, даже направленное в неё, или брошенный предмет: " +
-              $"LVL {e.ReadLevelClear} и ниже при ясном глазе, {e.ReadLevelDim} при тусклом, {e.ReadLevelLow} при угасающем. Удача: бесплатный Coniglio по атакующему, а следующая базовая атака за {e.SlashWindow:0.#} с бьёт с {e.SlashRange:0}: рывок сквозь цель и всех на пути, Тремор, Burn и взрыв Тремора. Промах: −{e.MissEye} глаза. В перегреве недоступно." +
-              (Core.ValencinaTalents.HasContrappunto(u) ? "\nКонтрапункт: в серии Q, W, D, F или R нажать в золотой зоне вместо кнопки умения. Следующий удар выходит сам и читает на ходу, без прохода Coniglio. Ничего не прочитала — серия кончается; мимо зоны — обычный промах." : "")
-            : null;
+            if (s.Shoots && s.DryDamageMultiplier < s.DamageMultiplier)
+                desc.Stat("Без патрона", $"{DescriptionBlocks.Damage(AgiDmg(u, s.DryDamageMultiplier), AgiFormula(s.DryDamageMultiplier), false)}{(s.Push > 0f ? $" {DescriptionBlocks.Muted("(без отбрасывания)")}" : "")}");
+
+            if (s.EmptiesDrum)
+            {
+                string pushPart = s.Push > 0f ? $"отбрасывание {DescriptionBlocks.Val(DescriptionBlocks.Num(s.Push, "0"))} · " : "";
+                desc.Stat("Контроль", $"{pushPart}тройной {DescriptionBlocks.Ctrl("Взрыв Тремора")}{ScorchText(s.Scorch, d)}");
+                desc.Stat("Патроны", "разряжает весь барабан в упор");
+            }
+            else
+            {
+                if (s.Pins)
+                    desc.Stat("Контроль", $"{DescriptionBlocks.Ctrl("удержание в оглушении")} {DescriptionBlocks.Muted("(клинок остаётся в цели до конца следующего удара)")}");
+                else if (s.Push > 0f || s.TremorBursts > 0)
+                {
+                    string ctrl = "";
+                    if (s.Push > 0f) ctrl = $"отбрасывание {DescriptionBlocks.Val(DescriptionBlocks.Num(s.Push, "0"))}{(s.Shoots ? $" {DescriptionBlocks.Muted("(с патроном)")}" : "")}";
+                    if (s.TremorBursts > 0)
+                    {
+                        string burst = s.TremorBursts > 1 ? $"двойной {DescriptionBlocks.Ctrl("Взрыв Тремора")}" : DescriptionBlocks.Ctrl("Взрыв Тремора");
+                        ctrl = string.IsNullOrEmpty(ctrl) ? burst + ScorchText(s.Scorch, d) : $"{ctrl} · {burst}{ScorchText(s.Scorch, d)}";
+                    }
+                    desc.Stat("Контроль", ctrl);
+                }
+                desc.Stat("Патроны", s.Shoots ? "тратит 1 патрон (в перегреве стреляет без него)" : "тратит 1 патрон только в золотой зоне");
+            }
+
+            if (s.StanceDuration > 0f)
+                desc.Stat("Стойка после удара", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(s.StanceDuration))} {DescriptionBlocks.Muted("(открыта для наказания)")}");
+            if (s.Tears)
+                desc.Note("Срывает открытую метку Вскрытия (см. D).");
+            return desc.ToString();
+        }
     }
 }

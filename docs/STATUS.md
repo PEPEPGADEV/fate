@@ -33,10 +33,13 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 - **Valencina PR #1 integrated & audited** (`Loadouts.Valencina`, `CombatHooks.cs`, `SimulationHits.cs`, `SimulationClashes.cs`,
   `StatusEffects.cs`, `SkillFxLayer.cs`, `ValencinaLoadoutView.cs`): merged PR #1 onto `feat/valencina-integration` with
-  `TrueTohno` + `PureNanaya`, fixing P0/P1 combo/Master/ReactionCharm/Vespa/Stand/Duel/VFX/HUD/audio issues.
-- **Pure Nanaya & True Tohno forms** (`PureNanayaCombo.cs`, `TrueTohnoCombo.cs`, `TohnoShikiD.cs`, `TohnoShikiModifiers.cs`,
-  `Ability.IsComboFor`, `NanayaF.cs`, `TohnoComboCloneRig.cs`, `TohnoQteDirectorView.cs`): WC3 1-to-1 `QY_G2` / `YY_GYC` /
-  Nanaya R/F pinball & 12-act QTE overhaul.
+  `TohnoEvolution.TrueTohno` + `TohnoEvolution.PureNanaya`, fixing P0/P1 combo/Master/ReactionCharm/Vespa/Stand/Duel/VFX/HUD/audio issues.
+- **Pure Nanaya & True Tohno forms** (`PureNanayaCombo.cs`, `TrueTohnoCombo.cs`, `TohnoShikiD.cs`, `SatsujinkiF.cs`,
+  `TohnoShikiModifiers.cs`, `Modifier.cs`, `Unit.cs`, `HudBars.cs`, `UnitBars.cs`, `HeroPanel.cs`, `TrueTohnoGComboView.cs`,
+  `TrueTohnoGComboCam.cs`, `TohnoShikiStage1View.cs`, `AbilityVisuals.TohnoShiki.cs`, `HeroVisuals.cs`, `NanayaF.cs`,
+  `TohnoComboCloneRig.cs`, `TohnoQteDirectorView.cs`): WC3 QY_G2 / YY_GYC (live over Fuyuki, no black backdrop),
+  neutral grey deferred-damage HP-bar overlay, True Tohno D Eyes + smooth F-F (`spell_slam`, drops beside Tohno; F removed
+  from Satsujinki), 18 `jo_fbt` Tohno/Nanaya HUD icons, Nanaya R/F pinball & 12-act QTE overhaul.
 - **Codebase audit & guardrails** (`StandControllerAbility.cs`, `ChargePool.cs`, `SharedStatusModifiers.cs`,
   `ViewRuntimeUtils.cs`, `HudAssets.cs`, `AuditRefactorRegressionTests.cs`, `DocsFreshnessTests.cs`):
   Core/Net P0 combat & reset fixes, View/HUD/Map GPU-leak cleanup, and zero-impl/`UnitViews` partial ratchets.

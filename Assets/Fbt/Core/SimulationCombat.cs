@@ -355,14 +355,26 @@ namespace Fbt.Core
             return false;
         }
 
-        /// <summary>True when an <see cref="IIncomingHitInterceptor"/> of the target evaded or grazed the attacker's hit this tick (authority only).</summary>
-        internal bool WasHitIntercepted(Unit attacker, Unit target)
+        /// <summary>True when an <see cref="IIncomingHitInterceptor"/> of <paramref name="target"/> intercepted the current enemy skill cast this tick (authority only).</summary>
+        internal bool IsSkillFollowUpBlocked(Unit attacker, Unit target, bool includeGraze)
         {
-            if (!IsAuthority || target == null) return false;
+            if (!IsAuthority || attacker == null || target == null
+                || activeDamageSource != DamageSourceKind.Ability
+                || activeDamageFromMaster || attacker.Kind == UnitKind.Master
+                || activeDamageIsCombo) return false;
+            int abilityIndex = AttackingAbilityIndex(attacker, null);
+            if (abilityIndex < 0) return false;
+            var cast = CastOfAttack(attacker, abilityIndex);
             for (int a = 0; a < target.abilities.Count; a++)
-                if (target.abilities[a] is IIncomingHitInterceptor && target.abilities[a].BlocksSameTickCounterHit(this, target, attacker)) return true;
+                if (target.abilities[a] is IIncomingHitInterceptor interceptor
+                    && interceptor.BlocksSameTickAbilityFollowUp(this, target, attacker, abilityIndex, in cast, includeGraze))
+                    return true;
             return false;
         }
+
+        /// <summary>True when an <see cref="IIncomingHitInterceptor"/> of the target evaded or grazed the attacker's current skill hit this tick (authority only).</summary>
+        internal bool WasHitIntercepted(Unit attacker, Unit target) =>
+            IsSkillFollowUpBlocked(attacker, target, includeGraze: true);
 
         internal bool WasHitCountered(Unit attacker, Unit target, float dealt)
         {
@@ -416,7 +428,7 @@ namespace Fbt.Core
 
         internal bool IsKnockbackBlocked(Unit target, Unit attacker = null)
         {
-            if (IsCounterBlocked(attacker, target)) return true;
+            if (IsCounterBlocked(attacker, target) || IsSkillFollowUpBlocked(attacker, target, includeGraze: true)) return true;
             for (int i = 0; i < units.Count; i++)
             {
                 var owner = units[i];
@@ -607,7 +619,10 @@ namespace Fbt.Core
             {
                 var propShield = TryResolveAirbornePropShield(target, effectiveAttack, attacker, attackPosition, targetPosition);
                 if (propShield != DefenseResult.NoDefense)
+                {
+                    resolvedDefense = null;
                     return propShield;
+                }
             }
             return result;
         }
@@ -935,6 +950,8 @@ namespace Fbt.Core
         {
             if (target.IsAnchored || ReactionCharmModifier.IsStunGuarded(target))
                 return true;
+            if (IsSkillFollowUpBlocked(caster, target, includeGraze: true))
+                return true;
             for (int i = 0; i < target.abilities.Count; i++)
             {
                 var a = target.abilities[i];
@@ -955,7 +972,7 @@ namespace Fbt.Core
         public T ApplyModifier<T>(Unit target, Unit caster, float duration, bool isDirect = true, bool bypassInvulnerability = false) where T : Modifier, new()
         {
             if (!IsAuthority || !(duration > 0f) || !CanAffect(caster, target, isDirect, bypassInvulnerability)) return null;
-            if (SkillOpponent(caster, target) && IsCounterBlocked(caster, target))
+            if (SkillOpponent(caster, target) && (IsCounterBlocked(caster, target) || IsSkillFollowUpBlocked(caster, target, includeGraze: true)))
                 return null;
             T existing = null;
             for (int i = 0; i < target.modifiers.Count; i++)
@@ -1054,7 +1071,7 @@ namespace Fbt.Core
             if (target.Kind != UnitKind.Hero || target == caster) return null;
             if (!allowFriendly && !SkillOpponent(caster, target)) return null;
             if (!CanAffect(caster, target, isDirect: true)) return null;
-            if (SkillOpponent(caster, target) && IsCounterBlocked(caster, target)) return null;
+            if (SkillOpponent(caster, target) && (IsCounterBlocked(caster, target) || IsSkillFollowUpBlocked(caster, target, includeGraze: true))) return null;
 
             var existing = VespaBleedModifier.Of(target);
             if (existing != null)
@@ -1384,7 +1401,7 @@ namespace Fbt.Core
                     RecordHeroIncomingDamage(hpTarget, attacker, attackerHero, total, absorbed, preResistanceAmount: 0f);
                 }
                 if (Dummy.Enabled) Dummy.RecordHit(this, attackerHero, hpTarget, total);
-                if (!hpTarget.IsAlive) Kill(hpTarget);
+                if (!hpTarget.IsAlive) KillWithCredit(hpTarget, attackerHero);
             }
             return total;
         }
@@ -1849,7 +1866,7 @@ namespace Fbt.Core
         {
             triggeredScorch = false;
             if (!IsAuthority || burster == null || target == null) return 0f;
-            if (IsCounterBlocked(burster, target)) return 0f;
+            if (IsCounterBlocked(burster, target) || IsSkillFollowUpBlocked(burster, target, includeGraze: true)) return 0f;
             bool canHit = allowFriendly
                 ? (target != burster && !target.IsComboProtected && !target.IsProtected && CanAffect(burster, target, isDirect: false))
                 : CanHitEnemy(burster, target, isDirect: false);
@@ -1868,8 +1885,10 @@ namespace Fbt.Core
             }
 
             int total = Math.Min(tremor.Stacks, tremor.MaxStacks);
-            int stacks = part.PartsLeft <= 1 ? total : Math.Min(total, (total + part.PartsLeft - 1) / part.PartsLeft);
-            bool keepsRest = stacks < total;
+            int stacks = part.PartsLeft <= 1
+                ? total
+                : (total >= part.PartsLeft ? Math.Min(total, (total + part.PartsLeft - 1) / part.PartsLeft) : 0);
+            bool keepsRest = part.PartsLeft > 1 && total - stacks > 0;
             var flavors = tremor.Flavors;
             flavors |= CollectTremorFlavors(burster);
             if (tremor.Caster != null && tremor.Caster != burster && tremor.Caster.Team == burster.Team)

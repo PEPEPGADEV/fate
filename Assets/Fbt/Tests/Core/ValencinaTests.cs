@@ -178,9 +178,11 @@ namespace Fbt.Core.Tests
             Press(E);
             sim.Step();
             Assert.IsTrue(read.WindowOpen);
-            VespaHwandoD.Of(vespa).Execute(sim, vespa, default);
+            var hwando = VespaHwandoD.Of(vespa);
             vespa.LastExecuteTick = sim.Tick;
-            vespa.LastExecuteAbility = vespa.abilities.IndexOf(VespaHwandoD.Of(vespa));
+            vespa.LastExecuteAbility = vespa.abilities.IndexOf(hwando);
+            using (sim.Acting(vespa, hwando))
+                hwando.Execute(sim, vespa, default);
             Assert.IsFalse(read.WindowOpen, "The spin-up was read.");
             Assert.IsFalse(v.IsStunned);
             Assert.IsNull(v.Knockback);

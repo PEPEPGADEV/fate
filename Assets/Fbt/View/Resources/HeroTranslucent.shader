@@ -10,6 +10,8 @@ Shader "Fbt/HeroTranslucent"
     {
         _BaseMap ("Base Map", 2D) = "white" {}
         _BaseColor ("Base Color", Color) = (1, 1, 1, 1)
+        _Cutoff ("Alpha Cutoff", Range(0, 1)) = 0.5
+        [Toggle(_ALPHATEST_ON)] _AlphaClip ("Alpha Clip", Float) = 0
         _Tint ("Tint", Color) = (1, 1, 1, 1)
         _Alpha ("Alpha", Range(0, 1)) = 1
         _Stealth ("Stealth", Range(0, 1)) = 0
@@ -35,23 +37,31 @@ Shader "Fbt/HeroTranslucent"
             #pragma vertex VertDepth
             #pragma fragment FragDepth
             #pragma multi_compile_instancing
+            #pragma shader_feature_local _ALPHATEST_ON
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+            TEXTURE2D(_BaseMap);
+            SAMPLER(sampler_BaseMap);
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
                 half4 _BaseColor;
+                half _Cutoff;
+                float _AlphaClip;
                 float _Cull;
             CBUFFER_END
 
             struct AttributesDepth
             {
                 float4 positionOS : POSITION;
+                float2 uv : TEXCOORD0;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
             struct VaryingsDepth
             {
                 float4 positionCS : SV_POSITION;
+                float2 uv : TEXCOORD0;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -61,10 +71,17 @@ Shader "Fbt/HeroTranslucent"
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
                 output.positionCS = GetVertexPositionInputs(input.positionOS.xyz).positionCS;
+                output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
                 return output;
             }
 
-            half4 FragDepth(VaryingsDepth input) : SV_Target { return 0; }
+            half4 FragDepth(VaryingsDepth input) : SV_Target
+            {
+                #ifdef _ALPHATEST_ON
+                    clip(SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv).a * _BaseColor.a - _Cutoff);
+                #endif
+                return 0;
+            }
             ENDHLSL
         }
 
@@ -88,6 +105,7 @@ Shader "Fbt/HeroTranslucent"
             #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
+            #pragma shader_feature_local _ALPHATEST_ON
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
@@ -100,6 +118,8 @@ Shader "Fbt/HeroTranslucent"
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
                 half4 _BaseColor;
+                half _Cutoff;
+                float _AlphaClip;
                 float _Cull;
             CBUFFER_END
 
@@ -149,7 +169,11 @@ Shader "Fbt/HeroTranslucent"
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
 
-                half3 baseRgb = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv).rgb * _BaseColor.rgb;
+                half4 baseSample = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv);
+                #ifdef _ALPHATEST_ON
+                    clip(baseSample.a * _BaseColor.a - _Cutoff);
+                #endif
+                half3 baseRgb = baseSample.rgb * _BaseColor.rgb;
                 half3 tint = (half3)UNITY_ACCESS_INSTANCED_PROP(Props, _Tint).rgb;
                 half alpha = (half)saturate(UNITY_ACCESS_INSTANCED_PROP(Props, _Alpha));
                 half stealth = (half)saturate(UNITY_ACCESS_INSTANCED_PROP(Props, _Stealth));
@@ -325,8 +349,12 @@ Shader "Fbt/HeroTranslucent"
             #pragma fragment FragShadow
             #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
             #pragma multi_compile_instancing
+            #pragma shader_feature_local _ALPHATEST_ON
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
+
+            TEXTURE2D(_BaseMap);
+            SAMPLER(sampler_BaseMap);
 
             float3 _LightDirection;
             float3 _LightPosition;
@@ -334,6 +362,8 @@ Shader "Fbt/HeroTranslucent"
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
                 half4 _BaseColor;
+                half _Cutoff;
+                float _AlphaClip;
                 float _Cull;
             CBUFFER_END
 
@@ -341,12 +371,14 @@ Shader "Fbt/HeroTranslucent"
             {
                 float4 positionOS : POSITION;
                 float3 normalOS : NORMAL;
+                float2 uv : TEXCOORD0;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
             struct VaryingsShadow
             {
                 float4 positionCS : SV_POSITION;
+                float2 uv : TEXCOORD0;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -369,10 +401,17 @@ Shader "Fbt/HeroTranslucent"
                     posCS.z = max(posCS.z, UNITY_NEAR_CLIP_VALUE);
                 #endif
                 output.positionCS = posCS;
+                output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
                 return output;
             }
 
-            half4 FragShadow(VaryingsShadow input) : SV_Target { return 0; }
+            half4 FragShadow(VaryingsShadow input) : SV_Target
+            {
+                #ifdef _ALPHATEST_ON
+                    clip(SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv).a * _BaseColor.a - _Cutoff);
+                #endif
+                return 0;
+            }
             ENDHLSL
         }
     }

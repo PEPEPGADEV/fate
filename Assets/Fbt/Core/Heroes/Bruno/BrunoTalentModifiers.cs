@@ -111,7 +111,10 @@ namespace Fbt.Core
                     Stacks = 0;
                     float dmg = stacks * BrunoTalents.UnzipMarkDamagePerStackAgiMult * Caster.Agility;
                     if (dmg > 0f)
-                        sim.ApplyMagicalDamage(Caster, unit, dmg, isDirect: false);
+                    {
+                        using (sim.BeginDamageSourceScope(DamageSourceKind.Proc))
+                            sim.ApplyMagicalDamage(Caster, unit, dmg, isDirect: false);
+                    }
                     BrunoD.Of(Caster)?.EmitZipperMarksDetonateCue(sim, Caster, unit, stacks);
                     return true;
                 }

@@ -1080,37 +1080,46 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     fidelity and lets repeated crossings slice enemies with diminishing repeat damage while escalating per bounce.
     (Rejected: custom `Ability.StepAbility` line sweep bypassing `Simulation.StartDash` — would duplicate clash/barrier logic;
     hardcoding building heights — mismatched tall vs low Fuyuki roofs.)
-- 2026-12-20 — True Tohno form (`TohnoEvolution.TrueTohno`, `TohnoShikiD`, `TohnoDeferredDamageModifier`, `TrueTohnoCombo`,
-  `Ability.IsComboFor`, `TrueTohnoGComboView`, `TrueTohnoGComboCam`):
-  - **Context-aware `Ability.IsComboFor(Unit)` for form-remapped G → F Mystic Eyes**: in `TohnoEvolution.TrueTohno`,
-    `TohnoShikiD.OverrideSlotForm` remaps F (`SatsujinkiF`) → `TohnoShikiCombo` and G (`TohnoShikiCombo`) → `TrueTohnoCombo`
-    while keeping `HeroPanel` slot layout bound to base slot `Ability.IsCombo`. Overriding `Ability.IsComboFor(Unit)` on
-    `TohnoShikiCombo` (returning `false` in `TohnoEvolution.TrueTohno`) keeps shared `SimulationOrders.cs`,
-    `SimulationCombat.cs`, `SimulationItems.cs`, and `DuelTopBar` hero-agnostic so Mystic Eyes on F is usable during Duel,
-    refreshable by non-combo resets, interruptible like a regular F skill, and never falsely combo-anchored, while
-    `TrueTohnoCombo` holds full G-combo rules. (Rejected: duplicating `TohnoShikiCombo` into a second ability class — would
-    split permanent vision cap state.)
-  - **Pending-settle + gradual-drain `TohnoDeferredDamageModifier`**: True Tohno's Q/W/E/R deal normal damage and store
-    30% of dealt damage into `TohnoDeferredDamageModifier` (registered append-only in `ModifierTypes`, using `Remaining = 9999f`
-    with `InfiniteDuration == false` so `Simulation` steps it every tick). When triggered by `TohnoShikiR` or any skill under
-    Mystic Eyes, each hit consumes `max(dealt * 0.60, peak * 0.08)` from `TohnoDeferredDamageModifier.StoredDamage` via
-    `Simulation.ApplyStoredDamage` (pre-mitigated, no double scaling/recursion) while freshly generated wounds from the
-    triggering hit wait `0.28` s in `TohnoDeferredDamageModifier.PendingDamage` before promoting to
-    `TohnoDeferredDamageModifier.StoredDamage`, preventing multi-hit flurries (`TohnoShikiW`/`TohnoShikiR`) from
-    self-bouncing `0 → +x → 0` on the same cast; `TohnoDeferredDamageModifier.TotalDeferredDamage` feeds both overhead
-    badges (`ЛИНИИ`/`КАЗНЬ`) and `TrueTohnoCombo`'s `< 35%` effective-HP execute check (`Health - TotalDeferredDamage < 0.35 * MaxHealth`).
+- 2026-12-20 — True Tohno form (`TohnoEvolution.TrueTohno`, `TohnoShikiD`, `TohnoDeferredDamageModifier`, `SatsujinkiF`,
+  `TrueTohnoCombo`, `Ability.IsComboFor`, `Modifier.DeferredDamageAmount`, `Unit.DeferredDamage`, `TrueTohnoGComboView`,
+  `TrueTohnoGComboCam`):
+  - **Context-aware `Ability.IsComboFor(Unit)` for form-remapped D Eyes + F Death Fissure + G Fatal Strike**: in
+    `TohnoEvolution.TrueTohno`, `TohnoShikiD.OverrideSlotForm` remaps D (`TohnoShikiD` itself, with
+    `BypassesOrderBuffer => Evolution != TohnoEvolution.TrueTohno`) → `TohnoShikiCombo` and G (`TohnoShikiCombo`) →
+    `TrueTohnoCombo`, while slot F exposes `SatsujinkiF` (removed from `TohnoEvolution.Satsujinki` so Death Fissure
+    belongs exclusively to True Tohno) and `HeroPanel` keeps slot layout bound to base slot `Ability.IsCombo`. Overriding
+    `Ability.IsComboFor(Unit)` on `TohnoShikiCombo` (returning `false` in `TohnoEvolution.TrueTohno`) keeps shared
+    `SimulationOrders.cs`, `SimulationCombat.cs`, `SimulationItems.cs`, and `DuelTopBar` hero-agnostic so Mystic Eyes on D
+    is usable during Duel, refreshable by non-combo resets, interruptible like a regular D skill, and never falsely
+    combo-anchored, while `TrueTohnoCombo` holds full G-combo rules. (Rejected: duplicating `TohnoShikiCombo` into a
+    second ability class — would split permanent vision cap state.)
+  - **Pending-settle + gradual-drain `TohnoDeferredDamageModifier` + neutral grey HP-bar overlay**: True Tohno's Q/W/E/R/F
+    deal normal damage and store 30% of dealt damage into `TohnoDeferredDamageModifier` (registered append-only in
+    `ModifierTypes`, using `Remaining = 9999f` with `InfiniteDuration == false` so `Simulation` steps it every tick). When
+    triggered by `TohnoShikiR` or any skill under Mystic Eyes, each hit consumes `max(dealt * 0.60, peak * 0.08)` from
+    `TohnoDeferredDamageModifier.StoredDamage` via `Simulation.ApplyStoredDamage` (pre-mitigated, no double
+    scaling/recursion) while freshly generated wounds wait `0.28` s in `TohnoDeferredDamageModifier.PendingDamage` before
+    promoting to `TohnoDeferredDamageModifier.StoredDamage`. Exposing neutral `Modifier.DeferredDamageAmount` + `Unit.DeferredDamage` (mirroring
+    `Modifier.BarrierAmount`/`Unit.Barrier`) lets shared `HudBars.cs` (`GradientBar`), `UnitBars`, and `HeroPanel` render a steel-grey
+    deferred-damage segment inside the right edge of current HP with zero hero checks, alongside overhead badges
+    (`ЛИНИИ`/`КАЗНЬ`) and `TrueTohnoCombo`'s `< 35%` effective-HP execute check (`Health - TotalDeferredDamage < 0.35 * MaxHealth`).
     (Rejected: dumping 100% deferred damage on a single R slash — felt like instant burst rather than Death-Line unraveling.)
-  - **1-to-1 WC3 YY_GYC (`TrueTohnoCombo`, `TrueTohnoGComboView`, `TrueTohnoGComboCam`)**: deterministic piecewise
-    sampling of `sequence_39` → `spell_two_alternate` with exact `0.42`/`0.58`/`1.04` s freeze holds and bind-pose reset
-    (`TohnoComboCloneRig` + `Bodygroups.Init`) on clip switches prevents unkeyed neck/head bone drift; neutral
-    `UnitViews.HideCinematicMeshFor` hides any victim hero/master mesh per frame without hero checks or stuck-invisible
-    leaks. Authentic `fbt.w3x`/`jo_fbt` MDX assets are used 1-to-1: `orgia mode6.mdx`, `slash_ref2_e.mdx` (`1.05`,
-    `BASE_ANG + 90°`), `slash_ref4_e.mdx` (`1.05`, `BASE_ANG + 90°`), `re1.mdx` (`1.25`), `starcyclenoneshockwave.mdx`
-    (`0.35`), authentic `27208` B `deathanimve.mdx` (`2.75` + immediate `VfxPlayer.Effect.Stop()` for Death shatter sequence + `pieces.png`),
-    and `kuriyamaq.mdx` (`1.75`). `TrueTohnoCombo.RushDistWc3 = 198f` over `0.12` s matches WC3
-    `YDWETimerPatternRushSlide(150, 0.10, 0.03)` (`90 + 63 + 36 + 9`), and `TrueTohnoGComboCam` uses WC3 4:3 Hor+
-    vertical FoV so Shiki, the knocked-down victim (Stand frame 0 pitched `-82°`), and overhead knife glint stay
-    cleanly framed on 16:9 screens. (Only camera shortcut: Cut 3's singular `0° → 90°` WC3 hFoV starts at `44° → 72°`.)
+  - **Smooth C1-continuous `SatsujinkiF` (YY_F2) flight & live drop-beside-Tohno**: replaced WC3's exponential `0.8^(t/0.02)`
+    dive snap (which teleported 67% of remaining distance in the first `0.10` s) with a C1-matched parabolic climb
+    (`AscentHorizontalFrac = 0.60f`, sine height) and smooth accelerating dive (`0.84*u + 0.16*u^2` horizontal, `u^1.55`
+    vertical), adapted `TohnoShikiStage1View` to `toono_shiki2.fbx`'s single continuous `spell_slam` (`1.50` s, WC3 SEQ #21)
+    with drift-clamped phase syncing, and moved `TohnoVoidBanishModifier` drop placement to live resolution on
+    `StageBanished -> StageFalling` (`130` u ahead of `Modifier.Caster` `Unit.Position`, fanned for multi-victim banishes, clamped on nav)
+    so banished enemies always drop right beside Tohno.
+  - **Live-Fuyuki WC3 YY_GYC (`TrueTohnoCombo`, `TrueTohnoGComboView`, `TrueTohnoGComboCam`)**: omits WC3's `e01J` black
+    dome (`BlackBackdrop = false`, `FarClipPlane = 0`) so True Tohno G blends naturally with other combos over the live
+    Fuyuki map. Deterministic piecewise sampling of `sequence_39` → `spell_two_alternate` with exact `0.42`/`0.58`/`1.04` s
+    freeze holds and bind-pose reset (`TohnoComboCloneRig` + `Bodygroups.Init`) prevents unkeyed neck/head bone drift;
+    neutral `UnitViews.HideCinematicMeshFor` hides any victim mesh per frame without hero checks. Authentic
+    `fbt.w3x`/`jo_fbt` MDX assets are used 1-to-1 (`orgia mode6.mdx`, `slash_ref2_e.mdx`, `slash_ref4_e.mdx`, `re1.mdx`,
+    `starcyclenoneshockwave.mdx`, `27208` B `deathanimve.mdx` + `pieces.png`, `kuriyamaq.mdx`), `TrueTohnoCombo.RushDistWc3 = 198f`,
+    and WC3 4:3 Hor+ vertical FoV frames all 5 cuts cleanly on 16:9 screens. (Only camera shortcut: Cut 3's singular
+    `0° → 90°` WC3 hFoV starts at `44° → 72°`.)
 - 2026-12-21 — Pure Nanaya counter G combo (`PureNanayaCombo`, `PureNanayaGComboView`, `PureNanayaGComboCam`, `TohnoComboCloneRig`):
   - **Live `MdxInstance` mesh for `e01N` opener without mutating `qiye1.fbx`**: WC3 QY_G2 spawns `e01N` (`nanaya shiki.mdx`,
     SEQ 0 spanning `15333..17000` ms) for the `0.00..0.52` s backstep-spin-overhead-knife opener, whereas `qiye1.fbx`'s
@@ -1156,7 +1165,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   - The Cervo lunge passes through its target, so she turns back to it at the end; otherwise the hits (30° of turn) would swing into empty air. An eye burnt out during Cervo overheats after the series. The second half of the double Burst waits for the first stun to end.
   - The clips have more cuts than the kit has hits, and the kit's damage wins. Q1 hits on the first cut (0.23 s; the second, 0.48 s, is only follow-through), Q2 plays from 0.92 s and hits on the piercing thrust (1.23 s), Cervo hits on 0.79, 1.08 and 1.98 s and skips the cuts near 0.55 and 1.48 s.
   - Cervo is posed from its stage clock through the new StepPose hook of the loadout view, so a press at any moment of the window meets the right cut; `UnitViews.PlayActionClipAt` and `UnitViews.SampleClipAt` are Lei Heng's clip helpers made neutral.
-  - HUD: one eye bar (`EyeResourceBar`) in the hero panel; since 2026-12-20 the overhead bar shows only the eye (`EyeStrip`), to everyone, while Acceleration and rounds are hidden from enemies (`HudBuffInfo.OwnSideOnly`; the user's request); the rhythm scale is the owner's (first an arc at the hero, since 2026-12-20 `RhythmBar` in the hero panel), the glint at her hand is seen by everyone and is exactly the golden zone (grey with an empty drum). Callout texts moved to `CombatCallouts.cs`. Effects, sounds, icons and portrait are missing on purpose: effect design needs the user first.
+  - HUD: one eye bar (`EyeResourceBar`) in the hero panel; since 2026-12-20 the overhead bar shows only the eye (`EyeStrip`), to everyone, while Acceleration and rounds are hidden from enemies (gated by viewer team in `HudModifiers.Valencina.cs`; the user's request); the rhythm scale is the owner's (first an arc at the hero, since 2026-12-20 `RhythmBar` in the hero panel), the glint at her hand is seen by everyone and is exactly the golden zone (grey with an empty drum). Callout texts moved to `CombatCallouts.cs`. Effects, sounds, icons and portrait are missing on purpose: effect design needs the user first.
 - 2026-12-20 — Valencina W, Sezionatura di Coniglio (`ValencinaW`, `ValencinaWRecast`; the slice D, Q, E was accepted by the user):
   - Q2 and both W passes share one base, `ValencinaPass` (round, unbreakable flag, dash, hits, snapshot byte); F will use it too.
   - The pass back runs against the first pass, not toward the cursor: the cursor steers it by at most 45°. A free second dash in any direction would be an escape, and the kit asks for a turn back through the target.
@@ -1180,7 +1189,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   - An empty drum takes the push and nothing else: the kit has no weaker number for a dry R.
   - The low stance is `Unit.LockRemaining` (0.35 s) after the last lunge, hit or miss. Windups 0.25 / 0.15 / 0.2 / 0.35 s fill a gap in the kit: the last is the longest because the clip needs a second of cuts before the heavy one.
   - The accepted D effects are connected (`ValencinaLoadoutView`).
-- 2026-12-20 — Valencina sounds and voice (`ValencinaAudio.cs`, clips in `Assets/Fbt/View/Resources/Audio/Valencina`):
+- 2026-12-20 — Valencina sounds and voice (`ValencinaAudio.cs`, clips in `Assets/Art/Audio/Resources/Audio/Valencina`):
   - Only Limbus sounds of her own or shared ones; the user does not want Lei Heng's files on her. Sounds hang on the kit's cues, not on clip seconds, since cast speed scales the clips.
   - A thrust and its round are two sounds (Limbus has one): the thrust on the pass cue, the shot on the first `SimEventKind.DashHit` of a shooting pass. An empty drum gives a dry click instead, and the grey glint clicks too. The parry sparks on her golden strike are muted (`VfxPlayer.Effect.Muted`): `parry_ember` carries a Dota sound, and the user heard it as a bell.
   - G: one of two phrases for the whole series, taking turns; a stun in the windup cuts it off. The later cuts of its clip stay silent: they would cover the glint of the rhythm scale.
@@ -1239,7 +1248,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
 - 2026-12-20 — Valencina: the basic attack is two cuts with Tremor and Burn, and AF speeds up her walk and attacks (the user's request; the numbers are a proposal and live in KV):
   - A hero replaces the shared attack through `IBasicAttackOverride` (hit times, share of AGI, pace, effect) on one of its abilities; heroes without it keep one hit at 0.35 s. `Unit.AttackSwingRemaining` counts down to the last hit, so the hits passed follow from it and the snapshot did not grow.
   - The pause is counted from the first cut on, so breaking off after it never gives the next attack early.
-  - The pace of AF is read from the ability (`IMoveSpeedSource`), not from a modifier: AF is already snapshot state and the client predicts it.
+  - The pace of AF is read from the ability (`IPassiveStatsAbility`), not from a modifier: AF is already snapshot state and the client predicts it.
   - Wards are still struck by the shared rule, one hit and no pace.
 - 2026-12-20 — Valencina: after a read her next basic attack is a dash through the target with a Tremor Burst (the user's request, on top of the free Coniglio):
   - The state and the dash belong to `ValencinaE`, not to D: D's dash hooks are the Cervo lunge, and a dash of E is no strike for clashes, counter-hits and the red line.

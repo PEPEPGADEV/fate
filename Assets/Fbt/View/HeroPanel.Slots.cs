@@ -919,7 +919,6 @@ namespace Fbt.View
         void UpdateBuffBar(Simulation world, Unit unit, bool hideWardTimer = false)
         {
             HudModifiers.Collect(world, unit, buffBuffer, includeTooltipText: hoveredBuff != null, viewer: ownHero);
-            if (isInspecting && ownHero != null && unit.Team != ownHero.Team && !(net != null && net.CanPreview)) buffBuffer.RemoveAll(b => b.OwnSideOnly);
             if (hideWardTimer)
             {
                 for (int i = buffBuffer.Count - 1; i >= 0; i--)

@@ -143,5 +143,50 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(4f, burn.Remaining, 1e-4f, "Remaining never shrinks on reapply.");
             Assert.IsTrue(burn.ChokeActive);
         }
+
+        [TestCase(1)]
+        [TestCase(2)]
+        public void SplitBurst_WithFewerStacksThanParts_PreservesAllyLeiHengScorchAcrossAllParts(int tremorStacks)
+        {
+            var sim = new Simulation();
+            var kv = HeroData.Hero(Loadouts.LeiHengHero);
+            var lh = sim.Spawn(0, Vector2.Zero, Kv1.Float(kv, "StatusHealth", 2200f), Kv1.Float(kv, "MovementSpeed", 315f), Loadouts.LeiHeng);
+            var allyBurster = SpawnDummy(sim, 0, new Vector2(0f, 200f));
+            var whole = SpawnDummy(sim, 1, new Vector2(300f, 0f));
+            var split = SpawnDummy(sim, 1, new Vector2(300f, 300f));
+
+            sim.AddTalentCurrency(lh, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim.UnlockTalent(lh, LeiHengTalents.TiantuiStarsBlade));
+            var d = LeiHengD.Of(lh);
+
+            foreach (var enemy in new[] { whole, split })
+            {
+                d.ApplyBurn(sim, lh, enemy, 5);
+                d.AddTremor(sim, lh, enemy, tremorStacks);
+                Assert.AreEqual(TremorFlavor.Scorch, TremorModifier.Of(enemy).Flavors);
+            }
+
+            float wholeHp = whole.Health;
+            sim.DetonateTremorBurst(allyBurster, whole, allowFriendly: false, forceScorch: false, maxStunDuration: 1.8f, out bool wholeScorch);
+            float wholeDamage = wholeHp - whole.Health;
+
+            float splitHp = split.Health;
+            var burnAfterPart = new int[3];
+            for (int i = 0; i < 3; i++)
+            {
+                sim.DetonateTremorBurst(allyBurster, split, allowFriendly: false, forceScorch: false, maxStunDuration: 1.8f,
+                    out bool partScorch, new TremorBurstPart(i, 3));
+                Assert.IsTrue(partScorch, $"Part {i} of 3 must preserve ally Lei Heng Scorch even with only {tremorStacks} Tremor stack(s).");
+                burnAfterPart[i] = BurnModifier.Of(split).Stacks;
+            }
+            float splitDamage = splitHp - split.Health;
+
+            Assert.IsTrue(wholeScorch);
+            Assert.Greater(wholeDamage, 0f);
+            Assert.AreEqual(wholeDamage, splitDamage, wholeDamage * 1e-3f, "Total split Scorch damage must match whole burst.");
+            Assert.IsNull(TremorModifier.Of(split), "Final part must consume all remaining Tremor.");
+            int bonus = LeiHengTalents.ScorchBonusBurnStacks;
+            CollectionAssert.AreEqual(new[] { 5, 5, 5 + bonus }, burnAfterPart, "Bonus Burn must land only on the final part.");
+        }
     }
 }

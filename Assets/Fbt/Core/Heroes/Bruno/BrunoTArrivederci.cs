@@ -339,14 +339,21 @@ namespace Fbt.Core
 
             if (sim.IsAuthority)
             {
+                float holdDur = DiveDuration + BarrageDuration + FinisherWindupDuration + 0.35f;
+                var hold = sim.ApplyModifier<BrunoArrivederciHoldModifier>(victim, caster, holdDur, isDirect: true);
+                if (hold == null)
+                {
+                    ClearShields(sim, caster);
+                    if (src != null)
+                        src.CooldownRemaining = sim.Wtf ? 0f : EffectiveCooldown(caster);
+                    return;
+                }
                 sim.DisplaceUnit(victim, this);
                 victim.Position = VictimPos;
                 victim.MoveTarget = null;
                 victim.Knockback = null;
                 victim.AttackWardId = -1;
                 victim.AttackSwingRemaining = 0f;
-                float holdDur = DiveDuration + BarrageDuration + FinisherWindupDuration + 0.35f;
-                sim.ApplyModifier<BrunoArrivederciHoldModifier>(victim, caster, holdDur, isDirect: true);
             }
             else
             {

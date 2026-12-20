@@ -10,6 +10,10 @@ namespace Fbt.Core
         const int MaxTrackedProjCastGroups = 32;
         const int MaxTrackedUnitCastKnockbacks = 16;
 
+        int propHitLevel = -1;
+        internal override int HitLevel(Unit caster) =>
+            propHitLevel >= 0 ? propHitLevel : Simulation.BoostCombatLevel(caster, 1);
+
         struct ProjCastGroup
         {
             public int ProjId;
@@ -473,7 +477,10 @@ namespace Fbt.Core
             if (reason == ProjectileEnd.Blocked && isCar)
             {
                 ComputePropHitStats(attacker, projectile, kind, out float rawDmg, out _, out _, out _);
-                DealPropShrapnelSplash(sim, attacker, projectile.Position, rawDmg * 0.65f, 0f, 260f, excludeUnitId: -1, excludeHitTimes: projectile.hitTimes);
+                int prevPropHitLevel = propHitLevel;
+                propHitLevel = projectile.Params.Level;
+                try { DealPropShrapnelSplash(sim, attacker, projectile.Position, rawDmg * 0.65f, 0f, 260f, excludeUnitId: -1, excludeHitTimes: projectile.hitTimes); }
+                finally { propHitLevel = prevPropHitLevel; }
             }
 
             MetalBatTCatch.Of(attacker)?.OnProjectileEnded(projectile.Id, projectile.Position);

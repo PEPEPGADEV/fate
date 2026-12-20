@@ -232,7 +232,8 @@ namespace Fbt.Core
             if (!sim.SurvivedHit(caster, target, hpBefore, dmg * caster.OutgoingDamageMultiplier)) return;
             float stun = close ? closeFinalStun : MaxStunDuration * ChargeProgress;
             if (stun > 0f) sim.ApplyModifier<StunModifier>(target, caster, stun, isDirect: direct);
-            ZenitsuD.Of(caster)?.MarkTarget(caster, target, ChargeProgress * CastTime);
+            if (!sim.WasHitIntercepted(caster, target))
+                ZenitsuD.Of(caster)?.MarkTarget(caster, target, ChargeProgress * CastTime);
         }
 
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)

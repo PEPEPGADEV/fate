@@ -475,7 +475,10 @@ namespace Fbt.View
 
             bool minimalHud = !isInspecting && world != null && unit != null && world.HidesHud(unit);
             ApplyMinimalHud(minimalHud);
-            rhythmBar.Sync(ownHero, minimalHud, keyOfOwnSlot ??= KeyOfOwnSlot);
+            var rhythmHero = isCommandingInspected
+                ? (unit.Kind == UnitKind.Hero ? unit : unit.Kind == UnitKind.Master ? world?.GetHero(unit) : null)
+                : ownHero;
+            rhythmBar.Sync(rhythmHero, minimalHud, keyOfOwnSlot ??= KeyOfOwnSlot, paused: world != null && world.IsSimulationPaused);
 
             bool isMaster = unit != null && unit.Kind == UnitKind.Master;
             var heroForStats = isInspecting

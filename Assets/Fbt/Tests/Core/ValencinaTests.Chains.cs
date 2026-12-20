@@ -169,7 +169,7 @@ namespace Fbt.Core.Tests
         {
             float walk = v.CurrentMoveSpeed;
             d.Future = 10;
-            Assert.AreEqual(System.Math.Min(walk + 250f, Unit.DefaultMoveSpeedCap), v.CurrentMoveSpeed, 0.01f);
+            Assert.AreEqual(walk + 250f, v.CurrentMoveSpeed, 0.01f);
             enemy.Position = new Vector2(120f, 0f);
             Assert.IsTrue(sim.Apply(v, Order.AttackUnit(enemy.Id, enemy.Position)));
             for (int i = Ticks(1.25); i > 0; i--)
@@ -448,6 +448,85 @@ namespace Fbt.Core.Tests
                 link.Idle(Ticks(0.6));
                 Assert.AreEqual(seenGolden ? before - 1 : before, ValencinaD.Of(link.ServerUnit).Drum, $"key {key}, press {press}");
             }
+        }
+
+        [Test]
+        public void InStep_AtTenFuture_ExceedsDefaultMoveSpeedCap()
+        {
+            Learn(sim, v, ValencinaTalents.InStep);
+            OpenChain(Q);
+            d.Future = d.FutureMax;
+            d.FutureDecayRemaining = d.FutureDecayDelay;
+            PressGolden(Q, enemy.Position);
+            Until(() => v.Dash != null);
+            Assert.Greater(d.InStepRemaining, 0f);
+            Assert.Greater(v.CurrentMoveSpeed, Unit.DefaultMoveSpeedCap, "10 AF + In Step must exceed the 550 default cap.");
+            Assert.AreEqual(v.MoveSpeed + d.FutureMax * d.FutureMoveSpeed + ValencinaTalents.InStepSpeed, v.CurrentMoveSpeed, 0.01f);
+        }
+
+        [Test]
+        public void Root_AbortsCervoLunge_BlocksCervoSteps_AndPreservesReadSlash()
+        {
+            // 1) Root during Cervo Lunge aborts Cervo instead of opening steps 1..3.
+            Press(D);
+            sim.Step();
+            Assert.AreEqual(ValencinaCervoStage.Lunge, d.Stage);
+            Assert.IsNotNull(v.Dash);
+            sim.ApplyModifier<RootModifier>(v, enemy, 1f);
+            sim.Step();
+            Assert.IsNull(v.Dash);
+            Assert.AreEqual(ValencinaCervoStage.None, d.Stage, "Rooting the lunge must abort Cervo.");
+
+            // 2) Root during Cervo Open blocks forward steps on hits 1..3.
+            SetUp();
+            Press(D);
+            Until(() => d.Stage == ValencinaCervoStage.Open && d.BeatRemaining <= 0f);
+            var anchoredPos = v.Position;
+            sim.ApplyModifier<RootModifier>(v, enemy, 2f);
+            Press(D, enemy.Position);
+            Until(() => d.Stage != ValencinaCervoStage.Windup);
+            Assert.AreEqual(0f, Vector2.Distance(anchoredPos, v.Position), 0.01f, "Root must block Cervo's forward step.");
+
+            // 3) Root blocks ReadSlash without burning SlashRemaining or triggering attack cooldown.
+            SetUp();
+            enemy.Position = new Vector2(400f, 0f);
+            Read.Empower();
+            sim.ApplyModifier<RootModifier>(v, enemy, 2f);
+            Assert.IsFalse(Read.SlashReady(v), "Rooted Valencina cannot start ReadSlash.");
+            sim.Apply(v, Order.AttackUnit(enemy.Id, enemy.Position));
+            Run(0.1);
+            Assert.IsNull(v.Dash, "Root must prevent the ReadSlash dash.");
+            Assert.Greater(Read.SlashRemaining, 0f, "Rooted attack attempt must not burn ReadSlash.");
+            Assert.AreEqual(0f, v.WardAttackCooldown, 1e-4f, "Rooted attack attempt out of melee range must not trigger attack cooldown.");
+        }
+
+        [Test]
+        public void PassivesDisabled_GatesPassiveScalingsAndProcs()
+        {
+            Learn(sim, v, ValencinaTalents.InStep);
+            Learn(sim, v, ValencinaTalents.Candela);
+            d.Future = 10;
+            d.FutureDecayRemaining = 0.2f;
+            d.InStepRemaining = 1.5f;
+            d.Poise = 20;
+            d.PoiseCritPct = 100f;
+            Read.CooldownRemaining = 5f;
+
+            var brk = sim.ApplyModifier<KiritsuguBulletModifier>(v, enemy, 2f);
+            Assert.IsNotNull(brk);
+            Assert.IsTrue(v.ArePassivesDisabled);
+            Assert.AreEqual(0f, ((IPassiveStatsAbility)d).MoveSpeedBonus(v), 1e-4f);
+            Assert.AreEqual(0f, ((IPassiveStatsAbility)d).MoveSpeedCap(v), 1e-4f);
+            Assert.AreEqual(1f, ((IBasicAttackOverride)d).BasicAttackRate(v), 1e-4f);
+            Assert.AreEqual(1f, ValencinaD.CastRate(v), 1e-4f);
+
+            ((IBasicAttackOverride)d).OnBasicHit(sim, v, enemy, 0, blocked: false);
+            Assert.IsNull(TremorModifier.Of(enemy), "OnBasicHit must not apply Tremor while passives are disabled.");
+
+            float cdBefore = Read.CooldownRemaining;
+            Run(0.5);
+            Assert.AreEqual(cdBefore - 0.5f, Read.CooldownRemaining, 0.05f, "AF cooldown acceleration must pause while broken.");
+            Assert.Less(d.Future, 10, "Candela must not pin AF at 10 while broken.");
         }
     }
 }

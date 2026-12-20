@@ -312,6 +312,15 @@ namespace Fbt.View
             _ => null,
         };
 
+        internal static string PickRandomNoRepeat(string[] pool, ref int lastIdx)
+        {
+            if (pool == null || pool.Length == 0) return null;
+            int count = pool.Length, idx = Random.Range(0, count);
+            if (count > 1 && idx == lastIdx) idx = (idx + 1 + Random.Range(0, count - 1)) % count;
+            lastIdx = idx;
+            return pool[idx];
+        }
+
         static IUnitLoadoutView CreateLoadoutViewForUnit(Unit unit)
         {
             if (unit == null) return null;

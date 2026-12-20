@@ -6,14 +6,11 @@ namespace Fbt.View
 {
     public static partial class HudModifiers
     {
-        static Texture2D valencinaFutureIcon, valencinaOverheatIcon, valencinaSlashIcon, valencinaPoiseIcon, valencinaRoundIcon, valencinaIncisionIcon, valencinaGoldenIcon, valencinaDuelIcon;
-        static bool valencinaFutureTried, valencinaOverheatTried, valencinaSlashTried, valencinaPoiseTried, valencinaRoundTried, valencinaIncisionTried, valencinaGoldenTried, valencinaDuelTried;
-
         /// <summary>What she leaves on an enemy.</summary>
         static bool TryCollectValencinaModifier(Modifier m, List<HudBuffInfo> results, bool includeTooltipText)
         {
             if (!(m is ValencinaIncisionModifier mark)) return false;
-            var icon = AbilityVisual.LoadHudIcon(ref valencinaIncisionIcon, ref valencinaIncisionTried, "Hud/valencina_spada");
+            var icon = HudAssets.LoadTexture("Hud/valencina_spada");
             float bonus = ValencinaD.Of(mark.Caster)?.IncisionDamageMultiplier ?? 0f;
             results.Add(new HudBuffInfo
             {
@@ -32,12 +29,15 @@ namespace Fbt.View
             return true;
         }
 
-        // Her states live on the ability, not on modifiers. The eye is on its bar only; momentum and rounds are not shown to an enemy.
-        static void AddValencinaBuffs(Unit unit, List<HudBuffInfo> results, bool includeTooltipText)
+        // Her states live on the ability, not on modifiers. The eye is on its bar only; private states are hidden from enemies.
+        static void AddValencinaBuffs(Simulation world, Unit unit, List<HudBuffInfo> results, bool includeTooltipText, Unit viewer)
         {
             if (!(ValencinaD.Of(unit) is ValencinaD d)) return;
+            bool ownSide = viewer == null || viewer.Team == unit.Team;
+
+            if (ownSide)
             {
-                var icon = AbilityVisual.LoadHudIcon(ref valencinaRoundIcon, ref valencinaRoundTried, "Hud/valencina_round");
+                var icon = HudAssets.LoadTexture("Hud/valencina_round");
                 results.Add(new HudBuffInfo
                 {
                     Key = "valencina-rounds",
@@ -46,15 +46,14 @@ namespace Fbt.View
                     Glyph = icon == null ? "ПАТР" : null,
                     Badge = FormatTimes(d.Drum),
                     Fraction = -1f,
-                    OwnSideOnly = true,
                     Title = "Патроны",
                     Description = !includeTooltipText ? null
-                        : $"В барабане {d.Drum} из {d.DrumMax}. Золотой удар тратит патрон: больше урона и Burn. Полный барабан дают E, конец G и конец перегрева. Нельзя развеять.",
+                        : $"В барабане {d.Drum} из {d.DrumMax}. Золотой удар тратит патрон: больше урона и Горение. Полный барабан дают E, окончание G и выход из перегрева. Нельзя развеять.",
                 });
             }
             if (d.Overheated)
             {
-                var icon = AbilityVisual.LoadHudIcon(ref valencinaOverheatIcon, ref valencinaOverheatTried, "Hud/valencina_overheat");
+                var icon = HudAssets.LoadTexture("Hud/valencina_overheat");
                 results.Add(new HudBuffInfo
                 {
                     Key = "valencina-overheat",
@@ -65,13 +64,13 @@ namespace Fbt.View
                     Fraction = Mathf.Clamp01(d.ExitProgress / d.OverheatExit),
                     Title = "Перегрев",
                     Description = !includeTooltipText ? null
-                        : $"Глаз погас: нет уклонений, ритма, Burn, E и G, урон −{d.OverheatDamageReductionPct:0}%. Зато её ударов не сбить, и выстрелы не тратят патроны. " +
-                          $"Выход при {d.OverheatExit:0}: +{d.OverheatGainPerSecond:0.#} в секунду, +{d.OverheatClashGain:0} за столкновение. Потом глаз и барабан полные, разгон с нуля, G открыт.",
+                        : $"Глаз погас: нет уклонений, ритма, Горения, E и G, урон −{d.OverheatDamageReductionPct:0}%. Зато её удары несбиваемы, а выстрелы не тратят патроны. " +
+                          $"Выход при {d.OverheatExit:0}: +{d.OverheatGainPerSecond:0.#} в секунду, +{d.OverheatClashGain:0} за столкновение. По выходе глаз и барабан полные, Разгон с нуля, G открыт.",
                 });
             }
             if (unit.FindAbility<ValencinaE>() is { SlashRemaining: > 0f } read)
             {
-                var icon = AbilityVisual.LoadHudIcon(ref valencinaSlashIcon, ref valencinaSlashTried, "Hud/valencina_e");
+                var icon = HudAssets.LoadTexture("Hud/valencina_e");
                 results.Add(new HudBuffInfo
                 {
                     Key = "valencina-read-slash",
@@ -82,12 +81,12 @@ namespace Fbt.View
                     Fraction = Mathf.Clamp01(read.SlashRemaining / read.SlashWindow),
                     Title = "Ответный разрез",
                     Description = !includeTooltipText ? null
-                        : $"Следующая базовая атака бьёт с {read.SlashRange:0}: рывок сквозь цель и всех на пути, Тремор, Burn и взрыв Тремора.",
+                        : $"Следующая базовая атака бьёт с дистанции {read.SlashRange:0}: рывок сквозь цель и всех на пути, Тремор, Горение и Взрыв Тремора.",
                 });
             }
             if (d.Foreseeing)
             {
-                var icon = AbilityVisual.LoadHudIcon(ref valencinaSlashIcon, ref valencinaSlashTried, "Hud/valencina_e");
+                var icon = HudAssets.LoadTexture("Hud/valencina_e");
                 results.Add(new HudBuffInfo
                 {
                     Key = "valencina-foresight",
@@ -98,12 +97,12 @@ namespace Fbt.View
                     Fraction = -1f,
                     Title = "Прозрение",
                     Description = !includeTooltipText ? null
-                        : $"До конца серии D проходит мимо вражеских умений не выше LVL своего удара: они не задевают её и не сбиваются. Каждое стоит {d.SlipEye} глаза и усиливает третий удар на {d.SlipDamagePct:0}%, до {d.SlipMax} раз.",
+                        : $"До конца серии D проходит мимо вражеских способностей не выше LVL своего удара: они не задевают её и не прерываются. Каждое уклонение стоит {d.SlipEye} глаза и усиливает третий удар на +{d.SlipDamagePct:0}%, до {d.SlipMax} раз.",
                 });
             }
             if (d.SpadaStacks > 0)
             {
-                var icon = AbilityVisual.LoadHudIcon(ref valencinaGoldenIcon, ref valencinaGoldenTried, "Hud/valencina_golden");
+                var icon = HudAssets.LoadTexture("Hud/valencina_golden");
                 results.Add(new HudBuffInfo
                 {
                     Key = "valencina-spada",
@@ -115,12 +114,12 @@ namespace Fbt.View
                     Fraction = Mathf.Clamp01(d.SpadaRemaining / ValencinaTalents.SpadaDuration),
                     Title = "La Spada di Palermo",
                     Description = !includeTooltipText ? null
-                        : $"Урон умений +{d.SpadaStacks * ValencinaTalents.SpadaDamagePct:0}%. Каждый взрыв Тремора от её умений даёт ещё {ValencinaTalents.SpadaDamagePct:0}%, до {ValencinaTalents.SpadaMax} раз, и продлевает эффект.",
+                        : $"Урон способностей +{d.SpadaStacks * ValencinaTalents.SpadaDamagePct:0}%. Каждый Взрыв Тремора от её способностей даёт ещё +{ValencinaTalents.SpadaDamagePct:0}%, до {ValencinaTalents.SpadaMax} раз, и обновляет длительность.",
                 });
             }
-            if (d.FuocoHits > 0)
+            if (ownSide && d.FuocoHits > 0)
             {
-                var icon = AbilityVisual.LoadHudIcon(ref valencinaSlashIcon, ref valencinaSlashTried, "Hud/valencina_e");
+                var icon = HudAssets.LoadTexture("Hud/valencina_e");
                 results.Add(new HudBuffInfo
                 {
                     Key = "valencina-fuoco",
@@ -129,14 +128,14 @@ namespace Fbt.View
                     Glyph = icon == null ? "FUOCO" : null,
                     Badge = $"{d.FuocoHits}/{ValencinaTalents.FuocoHits}",
                     Fraction = -1f,
-                    OwnSideOnly = true,
                     Title = "Fuoco a Volontà",
-                    Description = !includeTooltipText ? null : $"Золотых попаданий по героям: {d.FuocoHits}. На {ValencinaTalents.FuocoHits}-м следующая базовая атака станет рывком, как после удачного E.",
+                    Description = !includeTooltipText ? null
+                        : $"Золотых попаданий по вражеским героям: {d.FuocoHits}. На {ValencinaTalents.FuocoHits}-м следующая базовая атака станет рывком, как после удачного E.",
                 });
             }
-            if (d.DuelTargetId >= 0)
+            if (ownSide && d.DuelTargetId >= 0)
             {
-                var icon = AbilityVisual.LoadHudIcon(ref valencinaDuelIcon, ref valencinaDuelTried, "Hud/valencina_top");
+                var icon = HudAssets.LoadTexture("Hud/valencina_top");
                 results.Add(new HudBuffInfo
                 {
                     Key = "valencina-duel",
@@ -145,15 +144,15 @@ namespace Fbt.View
                     Glyph = icon == null ? "ДУЭЛЬ" : null,
                     Badge = $"{d.DuelRemaining:0.0}",
                     Fraction = Mathf.Clamp01(d.DuelRemaining / ValencinaTalents.DuelistDuration),
-                    OwnSideOnly = true,
                     Title = "Дуэлянт",
-                    Description = !includeTooltipText ? null : "Первый золотой удар по герою, который проиграл ей столкновение, станет критом.",
+                    Description = !includeTooltipText ? null
+                        : "Первый золотой удар по герою, проигравшему ей столкновение, гарантированно станет критическим.",
                 });
             }
             bool candela = ValencinaTalents.HasCandela(unit);
-            if (d.Future > 0)
+            if (ownSide && d.Future > 0)
             {
-                var icon = AbilityVisual.LoadHudIcon(ref valencinaFutureIcon, ref valencinaFutureTried, "Hud/valencina_future");
+                var icon = HudAssets.LoadTexture("Hud/valencina_future");
                 results.Add(new HudBuffInfo
                 {
                     Key = "valencina-future",
@@ -161,20 +160,19 @@ namespace Fbt.View
                     Icon = icon,
                     Glyph = icon == null ? "РАЗГ" : null,
                     Badge = FormatTimes(d.Future),
-                    OwnSideOnly = true,
                     Fraction = -1f,
                     Title = candela ? d.Lit ? "Свеча горит" : "Свеча" : "Разгон",
                     Description = !includeTooltipText ? null
-                        : $"Откаты быстрее на {d.Future * d.FutureCooldownPct:0}%, замахи на {d.Future * d.FutureCastSpeedPct:0}%, ритм на {d.Future * d.FutureRhythmPct:0}%. " +
+                        : $"Перезарядка быстрее на {d.Future * d.FutureCooldownPct:0}%, подготовка на {d.Future * d.FutureCastSpeedPct:0}%, ритм на {d.Future * d.FutureRhythmPct:0}%, базовые атаки на {d.Future * d.FutureAttackSpeedPct:0}%, скорость передвижения +{d.Future * d.FutureMoveSpeed:0}. " +
                           (candela ? (d.Lit ? $"Глаз горит по 1 за {d.PeakEyeInterval:0.#} с до самого перегрева, и вне боя тоже. " : "Глаз загорится от первого попадания по герою. ") +
-                              $"Нажатие мимо ритма не трогает разгон, но стоит {ValencinaTalents.CandelaMissEye} глаза."
-                          : (d.AtPeak ? "Полный разгон сжигает глаз. " : "") +
-                              $"Нажатие мимо ритма снимает {d.MissFuturePct:0}%. Через {d.FutureDecayDelay:0.#} с без столкновений и урона (своего или полученного) начинает падать."),
+                              $"Нажатие мимо ритма не трогает Разгон, но стоит {ValencinaTalents.CandelaMissEye} глаза."
+                          : (d.AtPeak ? "Полный Разгон сжигает глаз. " : "") +
+                              $"Нажатие мимо ритма снимает {d.MissFuturePct:0}%. Через {d.FutureDecayDelay:0.#} с без столкновений и урона (своего или полученного) начинает снижаться."),
                 });
             }
             if (d.Poise > 0)
             {
-                var icon = AbilityVisual.LoadHudIcon(ref valencinaPoiseIcon, ref valencinaPoiseTried, "Hud/valencina_poise");
+                var icon = HudAssets.LoadTexture("Hud/valencina_poise");
                 results.Add(new HudBuffInfo
                 {
                     Key = "valencina-poise",
@@ -183,10 +181,10 @@ namespace Fbt.View
                     Glyph = icon == null ? "КРИТ" : null,
                     Badge = FormatTimes(d.Poise),
                     Fraction = -1f,
-                    Title = "Poise",
+                    Title = "Выдержка",
                     Description = !includeTooltipText ? null
-                        : $"Шанс крита умений {d.CritChance * 100f:0}%: {d.PoiseCritPct:0.#}% за стак, максимум {d.PoiseMax} стаков. Крит наносит +{d.CritDamagePct:0}% урона и снимает {d.PoiseCritLossPct:0}% стаков. " +
-                          $"+{d.PoisePerGolden} за золотой удар, +{d.PoisePerClash} за выигранное столкновение, ничью или удачное E. Через {d.PoiseDecayDelay:0.#} с без столкновений и урона начинает таять.",
+                        : $"Шанс критического удара способностей {d.CritChance * 100f:0}%: {d.PoiseCritPct:0.#}% за стак, максимум {d.PoiseMax} стаков. Критический удар наносит +{d.CritDamagePct:0}% урона и снимает {d.PoiseCritLossPct:0}% стаков. " +
+                          $"+{d.PoisePerGolden} за золотой удар, +{d.PoisePerClash} за выигранное столкновение, ничью или удачное E. Через {d.PoiseDecayDelay:0.#} с без столкновений и урона начинает снижаться.",
                 });
             }
         }

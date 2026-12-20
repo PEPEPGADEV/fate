@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 
 namespace Fbt.Core
@@ -59,6 +60,18 @@ namespace Fbt.Core
         public long LastShinActivateTick { get; private set; } = -1;
         public long LastBurstTick { get; private set; } = -1;
         public int LastBurstTargetId { get; private set; } = -1;
+
+        struct SplitBurstTrack
+        {
+            public int LastPartIndex;
+            public int PartCount;
+            public int AccumulatedStacks;
+            public long LastTick;
+        }
+
+        // Authority-only accumulator across parts of a split Tremor Burst so Beesting Bleed and Waspsting Reverb
+        // match a whole burst without losing stacks to per-part floor/max truncation.
+        readonly Dictionary<int, SplitBurstTrack> splitBurstTracks = new Dictionary<int, SplitBurstTrack>();
 
         public VespaTDash HarpoonDash { get; internal set; }
         public VespaHwandoD HwandoActive { get; internal set; }
@@ -374,28 +387,66 @@ namespace Fbt.Core
         void ITremorBurstListener.OnTremorBurst(Simulation sim, Unit owner, Unit burster, Unit target, int stacks,
             ref TremorFlavor remainingFlavors, bool allowFriendly, bool forceScorch, TremorBurstPart part)
         {
-            if (stacks <= 0 || owner == null || owner.ArePassivesDisabled || !target.IsAlive) return;
-            if ((remainingFlavors & TremorFlavor.Hemorrhage) != 0 && VespaTalents.HasBeesting(owner))
+            if (owner == null || owner.ArePassivesDisabled || !target.IsAlive) return;
+            bool wantsHemorrhage = (remainingFlavors & TremorFlavor.Hemorrhage) != 0 && VespaTalents.HasBeesting(owner);
+            bool wantsReverb = (remainingFlavors & TremorFlavor.Reverb) != 0 && VespaTalents.HasWaspsting(owner);
+            if (!wantsHemorrhage && !wantsReverb) return;
+
+            var debuffHost = sim.HealthPoolUnit(target);
+            int hostId = debuffHost?.Id ?? target.Id;
+            int safeStacks = Math.Max(0, stacks);
+            int prevAccum = 0;
+            int accum = safeStacks;
+
+            if (part.Count <= 1)
+            {
+                splitBurstTracks.Remove(hostId);
+            }
+            else
+            {
+                if (part.Index > 0 && splitBurstTracks.TryGetValue(hostId, out var prev)
+                    && prev.PartCount == part.Count
+                    && part.Index > prev.LastPartIndex
+                    && sim.Tick - prev.LastTick <= 10 * Simulation.TickRate)
+                {
+                    prevAccum = prev.AccumulatedStacks;
+                }
+                accum = prevAccum + safeStacks;
+                if (part.IsFinal)
+                    splitBurstTracks.Remove(hostId);
+                else
+                    splitBurstTracks[hostId] = new SplitBurstTrack
+                    {
+                        LastPartIndex = part.Index,
+                        PartCount = part.Count,
+                        AccumulatedStacks = accum,
+                        LastTick = sim.Tick,
+                    };
+            }
+
+            if (safeStacks <= 0) return;
+
+            if (wantsHemorrhage)
             {
                 remainingFlavors &= ~TremorFlavor.Hemorrhage;
                 float ratio = BleedTremorBurstRatio;
-                int bonusBleed = (int)MathF.Floor(stacks * ratio + 1e-4f);
+                int bonusBleed = (int)MathF.Floor(accum * ratio + 1e-4f) - (int)MathF.Floor(prevAccum * ratio + 1e-4f);
                 if (bonusBleed > 0)
                     ApplyBleed(sim, owner, target, bonusBleed, allowFriendly);
             }
-            if ((remainingFlavors & TremorFlavor.Reverb) != 0 && VespaTalents.HasWaspsting(owner))
+            if (wantsReverb)
             {
                 remainingFlavors &= ~TremorFlavor.Reverb;
                 float statPerStack = WaspstingStatReductionPerStack;
                 float debuffDur = WaspstingStatDebuffDuration;
-                var debuffHost = sim.HealthPoolUnit(target);
-                if (statPerStack > 0f && debuffDur > 0f && debuffHost != null && debuffHost.IsAlive)
+                int reverbStacks = Math.Min(MaxTremorStacks, accum);
+                if (statPerStack > 0f && debuffDur > 0f && debuffHost != null && debuffHost.IsAlive && reverbStacks > 0)
                 {
                     var existing = debuffHost.FindModifier<TremorReverbDebuffModifier>();
                     if (existing != null)
                     {
                         existing.Caster = owner;
-                        existing.Stacks = Math.Max(existing.Stacks, stacks);
+                        existing.Stacks = Math.Max(existing.Stacks, reverbStacks);
                         existing.StatReductionPerStack = Math.Max(existing.StatReductionPerStack, statPerStack);
                         existing.TotalDuration = Math.Max(existing.TotalDuration, debuffDur);
                         existing.Remaining = Math.Max(existing.Remaining, debuffDur);
@@ -407,7 +458,7 @@ namespace Fbt.Core
                             Parent = debuffHost,
                             Caster = owner,
                             Remaining = debuffDur,
-                            Stacks = stacks,
+                            Stacks = reverbStacks,
                             StatReductionPerStack = statPerStack,
                             TotalDuration = debuffDur,
                         });
@@ -557,6 +608,7 @@ namespace Fbt.Core
             LastShinActivateTick = -1;
             LastBurstTick = -1;
             LastBurstTargetId = -1;
+            splitBurstTracks.Clear();
         }
     }
 

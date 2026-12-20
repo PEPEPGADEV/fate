@@ -28,8 +28,12 @@ namespace Fbt.View
         /// <summary>How long a press on the beat stays on screen after the scale has stopped.</summary>
         const float FlashSeconds = 0.28f;
 
-        static readonly Texture2D[] art = new Texture2D[8];
-        static Texture2D Art(int index, string name) => art[index] != null ? art[index] : art[index] = Resources.Load<Texture2D>("Hud/rhythm_" + name);
+        static readonly string[] ArtPaths =
+        {
+            "Hud/rhythm_frame", "Hud/rhythm_round", "Hud/rhythm_zone_lit", "Hud/rhythm_zone_dry",
+            "Hud/rhythm_zone_late", "Hud/rhythm_zone", "Hud/rhythm_star", "Hud/rhythm_needle",
+        };
+        static Texture2D Art(int index) => HudAssets.LoadTexture(ArtPaths[index]);
 
         readonly VisualElement host;
         readonly Label key, secondKey; // under the lower zone and over the upper one
@@ -80,7 +84,7 @@ namespace Fbt.View
         // A backward needle is the same scale in a mirror.
         float X(float at) => TrackFrom + TrackLength * Mathf.Clamp01((shown.Reversed ? shown.Length - at : at) / shown.Length);
 
-        public void Sync(Unit hero, bool hidden, Func<Ability, string> keyOf)
+        public void Sync(Unit hero, bool hidden, Func<Ability, string> keyOf, bool paused = false)
         {
             bool show = RhythmScaleState.TryFind(hero, out var state, out bool runs) && !hidden && state.Length > 0f;
             bool alive = show && hero.IsAlive;
@@ -93,7 +97,7 @@ namespace Fbt.View
             }
             else if (flash >= 0f)
             {
-                flash += Time.deltaTime;
+                if (!paused) flash += Time.deltaTime;
                 if (!alive || flash >= FlashSeconds) flash = -1f;
             }
             running = runs;
@@ -126,18 +130,18 @@ namespace Fbt.View
             var r = picture.contentRect;
             if (r.width <= 20f || !(shown.Length > 0f)) return;
             float k = r.width / FrameWidth;
-            void Put(int index, string name, float x, float y, float width, float height, float alpha = 1f, float light = 1f) =>
-                Quad(ctx, Art(index, name), new Rect(r.x + x * k, r.y + y * k, width * k, height * k), alpha, light);
+            void Put(int index, float x, float y, float width, float height, float alpha = 1f, float light = 1f) =>
+                Quad(ctx, Art(index), new Rect(r.x + x * k, r.y + y * k, width * k, height * k), alpha, light);
 
             bool hit = flash >= 0f;
-            Put(0, "frame", 0f, 0f, FrameWidth, FrameHeight);
+            Put(0, 0f, 0f, FrameWidth, FrameHeight);
             int rounds = Mathf.Min(Sockets, shown.Rounds - (hit ? 1 : 0));
             float opens = shown.HasSecond ? Mathf.Min(shown.ZoneStart, shown.SecondStart) : shown.ZoneStart;
             float lit = hit || idle || shown.Position >= opens - 1e-4f ? 1f : 0.6f; // dim until the zone opens
             for (int i = 0; i < rounds; i++)
             {
                 float angle = 2f * Mathf.PI * i / Sockets;
-                Put(1, "round", DrumX + Mathf.Sin(angle) * SocketRadius - RoundSize * 0.5f, Axis - Mathf.Cos(angle) * SocketRadius - RoundSize * 0.5f, RoundSize, RoundSize, 1f, lit);
+                Put(1, DrumX + Mathf.Sin(angle) * SocketRadius - RoundSize * 0.5f, Axis - Mathf.Cos(angle) * SocketRadius - RoundSize * 0.5f, RoundSize, RoundSize, 1f, lit);
             }
 
             if (idle) return;
@@ -148,7 +152,7 @@ namespace Fbt.View
                 if (!hit || flashSlot == shown.SecondSlot) Zone(shown.SecondStart, shown.SecondEnd, shown.InSecond, Axis - LaneOffset, LaneScale);
                 if (!hit || flashSlot == shown.Slot) Zone(shown.ZoneStart, shown.ZoneEnd, shown.InZone, Axis + LaneOffset, LaneScale);
             }
-            Put(7, "needle", X(shown.Position) - NeedleWidth * 0.5f, 0f, NeedleWidth, FrameHeight);
+            Put(7, X(shown.Position) - NeedleWidth * 0.5f, 0f, NeedleWidth, FrameHeight);
 
             void Zone(float start, float end, bool inZone, float middle, float tall)
             {
@@ -158,18 +162,18 @@ namespace Fbt.View
                 float left = from - ZonePad * caps, right = to + ZonePad * caps;
                 float leftEnd = left + ZoneLeftCap * caps, rightEnd = right - ZoneRightCap * caps;
                 // An empty drum (dry) dims the zone only until it opens: the press counts all the same.
-                var (index, name) = hit || inZone ? (2, "zone_lit") : !shown.Loaded ? (3, "zone_dry")
-                    : shown.Position > end ? (4, "zone_late") : (5, "zone");
+                int index = hit || inZone ? 2 : !shown.Loaded ? 3
+                    : shown.Position > end ? 4 : 5;
                 Slice(left, leftEnd, 0f, ZoneLeftCap);
                 Slice(leftEnd, rightEnd, ZoneLeftCap, ZoneWidth - ZoneRightCap);
                 Slice(rightEnd, right, ZoneWidth - ZoneRightCap, ZoneWidth);
                 void Slice(float x0, float x1, float u0, float u1) =>
-                    Quad(ctx, Art(index, name), new Rect(r.x + x0 * k, r.y + (middle - Axis * tall) * k, (x1 - x0) * k, FrameHeight * tall * k), 1f, 1f, u0 / ZoneWidth, u1 / ZoneWidth);
+                    Quad(ctx, Art(index), new Rect(r.x + x0 * k, r.y + (middle - Axis * tall) * k, (x1 - x0) * k, FrameHeight * tall * k), 1f, 1f, u0 / ZoneWidth, u1 / ZoneWidth);
 
                 float glow = hit ? 1f - flash / FlashSeconds : inZone ? 0.45f : 0f;
                 if (glow <= 0f) return;
                 float scale = (hit ? 1f + 0.35f * flash / FlashSeconds : 0.7f) * (tall < 1f ? 0.7f : 1f);
-                Put(6, "star", (from + to) * 0.5f - StarWidth * 0.5f * scale, middle - StarHeight * 0.5f * scale, StarWidth * scale, StarHeight * scale, Mathf.Min(1f, glow * 1.3f));
+                Put(6, (from + to) * 0.5f - StarWidth * 0.5f * scale, middle - StarHeight * 0.5f * scale, StarWidth * scale, StarHeight * scale, Mathf.Min(1f, glow * 1.3f));
             }
         }
 
@@ -177,7 +181,9 @@ namespace Fbt.View
         {
             if (texture == null || !(rect.width > 0f)) return;
             var mesh = ctx.Allocate(4, 6, texture);
+#pragma warning disable CS0618
             var uv = mesh.uvRegion;
+#pragma warning restore CS0618
             float uLeft = Mathf.Lerp(uv.xMin, uv.xMax, u0), uRight = Mathf.Lerp(uv.xMin, uv.xMax, u1);
             byte grey = (byte)(255f * light);
             var tint = new Color32(grey, grey, grey, (byte)(255f * Mathf.Clamp01(alpha)));

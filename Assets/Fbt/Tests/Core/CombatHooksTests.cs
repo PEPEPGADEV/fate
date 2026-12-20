@@ -20,6 +20,7 @@ namespace Fbt.Core.Tests
             public int HitOnlyUnitId = -1;
             public bool Evade;
             public float Graze = 1f;
+            public int DefenseBlockedCount;
             public readonly List<(Ability own, ClashInfo info)> Outcomes = new List<(Ability, ClashInfo)>();
             public readonly List<IncomingHit> Incoming = new List<IncomingHit>();
             public readonly List<(int victimId, int abilityIndex)> Kills = new List<(int, int)>();
@@ -34,6 +35,9 @@ namespace Fbt.Core.Tests
                 p.StopOnHit = StopOnHit;
                 sim.StartDash(caster, this, caster.Position + dir * Range, Speed, p);
             }
+
+            protected internal override void OnDefenseBlocked(Simulation sim, Unit defender, Unit attacker, bool parried) =>
+                DefenseBlockedCount++;
 
             protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target) =>
                 sim.ApplyDamage(caster, target, Damage * (caster.Dash?.ClashDamageScale ?? 1f));
@@ -359,6 +363,54 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(a.Dash.Cast, md.Cast);
             Assert.AreEqual(a.Dash.ClashDamageScale, md.ClashDamageScale);
             CollectionAssert.AreEqual(a.Dash.clashedAttackIds, md.clashedAttackIds);
+        }
+
+        [Test]
+        public void ResolveDefenseInternal_PiercedRegularShieldAndAirbornePropShield_DoesNotLeakPiercedShield()
+        {
+            var (a, ha) = Spawn(sim, 0, Vector2.Zero, 2);
+            var (b, hb) = Spawn(sim, 1, new Vector2(400f, 0f), 1);
+            Assert.IsNotNull(sim.ApplyDefense(b, b, level: 1, duration: 5f, angle: 360f, ParryKind.None, hb));
+            Assert.IsNotNull(sim.SpawnAirborneProp(b, MapPropKind.Car, new Vector2(200f, 0f), 0f, airDuration: 5f, peakHeight: 100f, shieldLevel: 3));
+
+            var result = sim.ResolveDefense(b, attackLevel: 2, Vector2.UnitX, a.Position, canParry: false, out _, b.Position,
+                blockedDamage: 100f, attackerAbility: ha, attacker: a);
+
+            Assert.AreEqual(DefenseResult.Blocked, result, "LVL 3 airborne prop shield must block the LVL 2 attack after LVL 1 regular shield is pierced.");
+            Assert.IsNull(b.FindModifier<DefenseModifier>(), "Pierced LVL 1 regular shield must be removed.");
+            Assert.AreEqual(0, hb.DefenseBlockedCount, "Pierced regular shield must not receive OnDefenseBlocked from the airborne prop block.");
+            Assert.AreEqual(0, hb.Outcomes.Count, "Pierced regular shield must not leak into ReportDefenseClash.");
+        }
+
+        [Test]
+        public void ServerInputQueue_MonotonicViewTick_BlocksDownwardSpoofing()
+        {
+            var u = sim.Spawn(0, Vector2.Zero, 2000f, 310f, Loadouts.Valencina);
+            Steps(30); // sim.Tick == 30
+            var queue = new ServerInputQueue();
+
+            // Normal frame at ViewTick 26 -> PressLag = 4.
+            queue.Enqueue(new InputFrame(1, Order.Move(new Vector2(100f, 0f)), viewTick: 26.0));
+            queue.ApplyTick(sim, u);
+            Assert.AreEqual(4, u.PressLag);
+
+            // Next tick (31): spoofed downward ViewTick 10 must clamp to monotonic floor 26 -> PressLag = 5, not 21.
+            sim.Step();
+            queue.Enqueue(new InputFrame(2, Order.Move(new Vector2(200f, 0f)), viewTick: 10.0));
+            queue.ApplyTick(sim, u);
+            Assert.AreEqual(5, u.PressLag, "Downward-spoofed ViewTick must not increase PressLag past monotonic maxViewTick.");
+
+            // Next tick (32): spoofed future ViewTick 999 clamps to current tick (PressLag 0) without poisoning monotonic floor.
+            sim.Step();
+            queue.Enqueue(new InputFrame(3, Order.Move(new Vector2(300f, 0f)), viewTick: 999.0));
+            queue.ApplyTick(sim, u);
+            Assert.AreEqual(0, u.PressLag);
+
+            // Next tick (33): legitimate ViewTick 28 still works (not poisoned by 999).
+            sim.Step();
+            queue.Enqueue(new InputFrame(4, Order.Move(new Vector2(400f, 0f)), viewTick: 28.0));
+            queue.ApplyTick(sim, u);
+            Assert.AreEqual(5, u.PressLag, "Future ViewTick spoof must not poison maxViewTick.");
         }
     }
 }

@@ -14,6 +14,8 @@ namespace Fbt.Core
             var cast = unit?.Casting;
             if (cast == null) return;
             unit.Casting = null;
+            cast.LastCastTick = -1;
+            cast.LastCastTargetId = -1;
             EmitEvent(unit.Id, SimEventKind.CastCancel, unit.abilities.IndexOf(cast));
             cast.ApplyInterruptCooldown(this, unit, startCooldown, beforeCastStart);
             cast.OnCastInterrupted(this, unit);
@@ -895,7 +897,9 @@ namespace Fbt.Core
                 NotifyAbilityExecutedModifiers(unit, ability);
                 return true;
             }
-            if (unit.IsAlive && !(IsEffectivelyStunned(unit) && controlled) && IsCastDelayed(unit, ability))
+            if (unit.IsAlive && !unit.HasModifierActionBlocker && !(IsEffectivelyStunned(unit) && controlled)
+                && IsCastDelayed(unit, ability)
+                && ((ability.IsReadyFor(this, unit) && ability.CanCast(this, unit)) || ability.CanInterceptCast(this, unit)))
             {
                 if (bufferOnBusy) unit.BufferOrder(rawOrder);
                 return bufferOnBusy;

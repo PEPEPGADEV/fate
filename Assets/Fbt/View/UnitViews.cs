@@ -5,6 +5,7 @@ using Fbt.Net;
 using UnityEngine;
 
 [assembly: InternalsVisibleTo("Fbt.View.Tests")]
+[assembly: InternalsVisibleTo("Fbt.Tools")]
 
 namespace Fbt.View
 {
@@ -44,8 +45,6 @@ namespace Fbt.View
             bool IsComboMusicActive => false;
             bool SuppressesMatchMusic => false;
             bool IsPassiveHeroMusic => false;
-            /// <summary>Poses the model for a running stage of an ability; true keeps idle and run clips out this frame.</summary>
-            bool StepPose(UnitViews owner, Entry e, Unit unit, float unitSpeed, bool hidden) => false;
             /// <summary>A basic attack has just begun to show: its clip (0 = attack_1, 1 = attack_2) runs at <paramref name="pace"/>.</summary>
             void OnAttackStart(UnitViews owner, Unit unit, int variant, float pace) { }
         }
@@ -638,6 +637,8 @@ namespace Fbt.View
             RohanPageVfx.DisposeSharedAssets();
             RohanInkStrokes.DisposeSharedAssets();
             RohanHudTearVfx.DisposeSharedAssets();
+            SkillFxLayer.DisposeSharedAssets();
+            ValencinaFx.DisposeSharedAssets();
             ViewRuntimeUtils.DisposeSharedAssets();
             ResetPrecacheState();
         }
@@ -943,7 +944,7 @@ namespace Fbt.View
                         }
                         if (clip != null)
                         {
-                            float pace = Simulation.BasicAttackRate(unit);
+                            float pace = Mathf.Max(0.1f, Simulation.BasicAttackRate(unit));
                             e.ActionBaseRate = attackRate * pace;
                             e.ActionRemaining = attackDur / pace;
                             e.PlayOutRate = -1f;
@@ -1032,7 +1033,7 @@ namespace Fbt.View
                 bool interrupted = unit.Casting == null && unit.LastExecuteTick < unit.LastCastTick && unit.LastAttackTick <= unit.LastCastTick;
                 bool isDead = !unit.IsAlive || downedMaster;
                 bool vanishFading = !hidden && !isDead && VanishStepModifier.Of(unit) is VanishStepModifier vsm && !vsm.Hidden;
-                bool specialActing = masterActing || heroActing || strashilkaActing || e.LoadoutView?.StepPose(this, e, unit, unitSpeed, hidden) == true || vanishFading;
+                bool specialActing = masterActing || heroActing || strashilkaActing || vanishFading;
                 bool clipActing = ResolveClipActing(e, unit, isDead, specialActing, interrupted, worldPaused);
                 bool acting = (!isDead && specialActing) || clipActing;
                 bool hasBoundModelFx = e.ParticleModel != null && VfxPlayer.HasBoundModelEffect(e.ParticleModel);

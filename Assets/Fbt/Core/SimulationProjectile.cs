@@ -808,7 +808,8 @@ namespace Fbt.Core
                 if (p.Params.CollideWithAttacks && p.Params.Level >= 0
                     && target.Dash is DashState td && (td.Params.Level > 0 || td.Params.ClashesAtZeroLevel)
                     && td.PendingEnd == null && target.IsAlive && !IsEffectivelyStunned(target) && !target.IsHiddenFromMap
-                    && !deflectedDashUnitIds.Contains(target.Id))
+                    && !deflectedDashUnitIds.Contains(target.Id)
+                    && !td.clashedAttackIds.Contains(p.Clock.Id))
                 {
                     int projLvl = BoostLevelAgainst(attacker, target, p.Params.Level, 0, minLevel: 0, isItem: p.SourceItem != ItemId.None);
                     int dashLvl = BoostLevelAgainst(target, attacker, td.Params.Level, td.Params.LevelClampDelta, minLevel: td.Params.ClashesAtZeroLevel ? 0 : 1);
@@ -817,7 +818,10 @@ namespace Fbt.Core
                     {
                         float hitT = p.TargetUnitId >= 0 ? 1f : HitProgress(at, p.From, delta, lengthSq);
                         if (DashDeflectProjectile(target, p, hitT, dashLvl, projLvl))
+                        {
+                            FlushClashOutcomes();
                             break;
+                        }
                         bool equal = dashLvl == projLvl;
                         bool silent = !equal && NotifyProjectileLostClash(p, null, target, hitT);
                         p.PendingEnd = ProjectileEnd.Collide;
@@ -825,7 +829,7 @@ namespace Fbt.Core
                         if (!silent) EmitEvent(p.SourceId, equal ? SimEventKind.AttackClash : SimEventKind.DefensePierced, position: p.Position);
                         if (equal)
                         {
-                            if (!KeepsUnbreakableDash(target, lost: false, p.Clock.Id)) td.PendingEnd = DashEnd.Collide;
+                            if (!KeepsUnbreakableDash(target, lost: false, p.Clock.Id, opponentIsCombo: IsMovingAttackCombo(meetAttacker, meetAbility))) td.PendingEnd = DashEnd.Collide;
                             EmitEvent(target.Id, SimEventKind.AttackClash);
                         }
                         QueueClashOutcome(target, td.AbilityIndex, td.Cast, equal ? ClashOutcome.Tied : ClashOutcome.Won, meetAttacker, meetAbility, meetCast, viaDefense: false);
@@ -882,12 +886,8 @@ namespace Fbt.Core
                         OnItemProjectileHit(source, p, target);
                     else if (srcAb != null)
                     {
-                        int prevCode = activeDamageAbilityCode;
-                        bool prevMaster = activeDamageFromMaster;
-                        activeDamageAbilityCode = p.AbilityIndex;
-                        activeDamageFromMaster = source.Kind == UnitKind.Master;
-                        try { srcAb.OnProjectileHit(this, source, p, target); }
-                        finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
+                        using (BeginAbilityDamageScope(source, p.AbilityIndex))
+                            srcAb.OnProjectileHit(this, source, p, target);
                     }
                 }
                 finally

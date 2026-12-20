@@ -243,7 +243,7 @@ namespace Fbt.Core
             if (target == source || !source.IsAlive || source.IsStunned || source.IsTeleportLocked || source.IsAnchored)
                 return;
             int lvl = Simulation.BoostCombatLevel(source, CombatLevel, out int clampDelta);
-            if (!Simulation.CanGrabEnemy(sim, source, target, lvl, clampDelta))
+            if (sim.WasHitIntercepted(source, target) || !Simulation.CanGrabEnemy(sim, source, target, lvl, clampDelta))
                 return;
 
             BeginWeaveOnTarget(sim, source, target, projectile != null ? projectile.Direction : source.Facing, boosted);

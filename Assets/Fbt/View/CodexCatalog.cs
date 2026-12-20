@@ -570,32 +570,45 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag($"Тратит 1 патрон · до {lht.MaxUsesBeforeReload}× до перезарядки · КД {lht.EffectiveCooldown(unit):0.#} с · отмена рывка Q/W", CodexTagKind.Synergy));
                     break;
                 case ValencinaD vd:
-                    node.Tags.Add(new CodexTag($"Глаз {vd.EyeMax} · барабан {vd.DrumMax} · разгон до {vd.FutureMax}", CodexTagKind.Passive));
-                    node.Tags.Add(new CodexTag("D → D → D в ритм · третий удар: двойной Tremor Burst", CodexTagKind.Combo));
-                    node.Tags.Add(new CodexTag($"Мимо ритма: разгон −{vd.MissFuturePct:0}%, −{vd.MissEye} глаза, конец серии", CodexTagKind.Passive));
+                    node.Tags.Add(new CodexTag($"Глаз {vd.EyeMax} · барабан {vd.DrumMax} · Разгон до {vd.FutureMax}", CodexTagKind.Passive));
+                    node.Tags.Add(new CodexTag("D → D → D в ритм · 3-й удар: двойной Взрыв Тремора", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"Мимо ритма: Разгон −{vd.MissFuturePct:0}%, −{vd.MissEye} глаза, конец серии", CodexTagKind.Passive));
                     break;
                 case ValencinaQ vq:
-                    node.Tags.Add(new CodexTag("В золотой зоне: −1 патрон, +1 LVL, Burn, разгон", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("В золотой зоне: −1 патрон, +1 LVL, Горение, Разгон", CodexTagKind.Synergy));
                     if (vq.Recast != null)
                         node.Children.Add(CreateNode(vq.Recast, unit, -1, "Q → Q", "РЕКАСТ В РИТМ · проход сквозь врагов", CodexLinkKind.Recast));
                     break;
                 case ValencinaW vw:
                     node.Tags.Add(new CodexTag("Удачное E начинает первый проход бесплатно", CodexTagKind.Synergy));
                     if (vw.Recast != null)
-                        node.Children.Add(CreateNode(vw.Recast, unit, -1, "W → W", "РЕКАСТ В РИТМ · проход обратно, Tremor Burst", CodexLinkKind.Recast));
+                        node.Children.Add(CreateNode(vw.Recast, unit, -1, "W → W", "РЕКАСТ В РИТМ · проход обратно, Взрыв Тремора", CodexLinkKind.Recast));
+                    break;
+                case ValencinaE ve:
+                    node.Tags.Add(new CodexTag($"Окно чтения {ve.Window:0.##} с · перезарядка барабана", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Успех: бесплатный проход W и ответный разрез ({ve.SlashRange:0})", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Промах: −{ve.MissEye} глаза · недоступно в перегреве", CodexTagKind.Passive));
                     break;
                 case ValencinaF vf:
-                    node.Tags.Add(new CodexTag($"{vf.StrikeCount} удара на F · два выстрела, затем разрез с Tremor Burst", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"{vf.StrikeCount} удара на F · два выстрела, затем разрез с Взрывом Тремора", CodexTagKind.Combo));
+                    AddValencinaSeriesChildren(node, vf, unit, "F", CodexLinkKind.Recast);
                     break;
                 case ValencinaR vr:
-                    node.Tags.Add(new CodexTag($"{vr.StrikeCount} выпада на R · последний: двойной Tremor Burst", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"{vr.StrikeCount} выпада на R · последний: двойной Взрыв Тремора", CodexTagKind.Combo));
+                    AddValencinaSeriesChildren(node, vr, unit, "R", CodexLinkKind.Recast);
+                    break;
+                case ValencinaT vt:
+                    node.Tags.Add(new CodexTag($"Цель охоты ({vt.MarkDuration:0.#} с) · обзор сквозь туман войны", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Рывки поражают только цель охоты · столкновение с ней: +{vt.PreyFutureBonus} Разгона", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Снимается развеиванием и перегревом", CodexTagKind.Passive));
                     break;
                 case ValencinaG vg:
                     node.RequiresRelic = true;
                     node.IsOncePerRound = true;
                     node.Tags.Add(new CodexTag("Требует реликвию · 1× за раунд", CodexTagKind.Relic));
                     node.Tags.Add(new CodexTag("Открывается в конце первого перегрева", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag($"{vg.StrikeCount} ударов · удар 4 держит цель · сброс за убийство", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"{vg.StrikeCount} ударов · 4-й держит цель · сброс за убийство", CodexTagKind.Combo));
+                    AddValencinaSeriesChildren(node, vg, unit, "G", CodexLinkKind.ComboForm);
                     break;
                 case LeiHengCombo lhg:
                     node.RequiresRelic = true;
@@ -921,6 +934,27 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag($"Скрытое окно {rg.ArmWindow:0.#} с → остановка времени {rg.TimeStopDuration:0.#} с и воскрешение ({rg.ReviveHealthPercent:0}% здоровья)", CodexTagKind.Combo));
                     node.Tags.Add(new CodexTag($"До конца раунда: +{rg.LevelBonus} LVL, +{rg.MoveSpeedBonus:0} скорости, чистый урон, T 360° и усиленная D", CodexTagKind.Synergy));
                     break;
+            }
+        }
+
+        static void AddValencinaSeriesChildren(CodexAbilityNode parent, ValencinaSeries series, Unit unit, string key, CodexLinkKind linkKind)
+        {
+            if (parent == null || series == null || unit == null) return;
+            for (int number = 2; number <= series.StrikeCount; number++)
+            {
+                for (int i = 0; i < unit.Abilities.Count; i++)
+                {
+                    if (!(unit.Abilities[i] is ValencinaSeriesStrike strike) || strike.Series != series || strike.Number != number)
+                        continue;
+                    string detail = strike.EmptiesDrum ? "разрядка барабана, тройной Взрыв Тремора"
+                        : strike.Pins ? "клинок удерживает цель в оглушении"
+                        : strike.TremorBursts > 1 ? "сквозной разрез, двойной Взрыв Тремора"
+                        : strike.TremorBursts == 1 ? "сквозной разрез, Взрыв Тремора"
+                        : strike.Shoots ? "выстрел и отбрасывание"
+                        : "проход и оглушение";
+                    parent.Children.Add(CreateNode(strike, unit, -1, $"{key} → {key}{number}", $"{number}-Й УДАР В РИТМ · {detail}", linkKind));
+                    break;
+                }
             }
         }
 

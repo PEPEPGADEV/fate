@@ -48,8 +48,8 @@ namespace Fbt.View
                 clips = System.Array.ConvertAll(ids, id => Lines + id);
             }
 
-            public string Next() => PickLeiHengRandom(clips, ref last);
-            public void Load() { foreach (string clip in clips) LoadClip(clip); }
+            public string Next() => PickRandomNoRepeat(clips, ref last);
+            public void Reset() => last = -1;
         }
 
         // Families as Limbus numbers them; the quiet ones (BR1, BR3-1) play at full volume.
@@ -74,7 +74,18 @@ namespace Fbt.View
         // One phrase for the whole G, the other one the next time.
         static readonly LinePool Disposal = new LinePool(1f, "07-1", "07-2");
 
-        static bool loaded;
+        static readonly LinePool[] AllPools =
+        {
+            Light, Breath, Strike, CervoShort, CervoHeavy, BlastSecond, BlastFinish,
+            ElefanteLaugh, ElefanteThird, ElefanteFinish, Won, Tied, ReadHit, ReadMissed, Disposal,
+        };
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics()
+        {
+            for (int i = 0; i < AllPools.Length; i++)
+                AllPools[i].Reset();
+        }
 
         AudioSource voice;
         int voicePriority;
@@ -95,16 +106,6 @@ namespace Fbt.View
 
         public void MarkSeen(Unit unit, bool resetActive)
         {
-            // Loaded with the hero, so that no strike waits for its first decode.
-            if (!loaded)
-            {
-                loaded = true;
-                foreach (string clip in new[] { Draw, Slash, SlashBack, Shot, Slide, Thrust, Ignite, LowSpin, Cut, HeavyCut, GoldenLayer, ClashWonTail,
-                    Leap, Reload, DryClick, Evade, Graze, Plunge, Finale, FinaleStep }) LoadClip(clip);
-                foreach (string clip in Clashes) LoadClip(clip);
-                foreach (var pool in new[] { Light, Breath, Strike, CervoShort, CervoHeavy, BlastSecond, BlastFinish, ElefanteLaugh, ElefanteThird,
-                    ElefanteFinish, Won, Tied, ReadHit, ReadMissed, Disposal }) pool.Load();
-            }
             delayed.Clear();
             shotArmed = secondCutArmed = disposalDraw = false;
             wasInZone = ValencinaD.Of(unit)?.InRhythmZone == true;
@@ -121,7 +122,7 @@ namespace Fbt.View
             if (e?.ComboMusic != null) e.ComboMusic.Stop();
             delayed.Clear();
             StopVoice();
-            if (voice != null) Object.Destroy(voice);
+            if (voice != null) ViewRuntimeUtils.DestroySafe(voice);
             voice = null;
         }
 
@@ -136,6 +137,7 @@ namespace Fbt.View
         /// <summary>One voice at a time: a lower priority waits, an equal or higher one cuts in.</summary>
         void Say(UnitViews owner, Entry e, Unit unit, LinePool pool, int priority, float chance = 1f)
         {
+            if (PhantomSounds.ShouldSuppressRealSound()) return;
             if (chance < 1f && Random.value > chance) return;
             if (voice == null)
             {
@@ -351,11 +353,11 @@ namespace Fbt.View
                     break;
                 case ValencinaCue.CounterTied:
                     if (!TakeClash()) break;
-                    PlaySound(e, PickLeiHengRandom(Clashes, ref lastClash));
+                    PlaySound(e, PickRandomNoRepeat(Clashes, ref lastClash));
                     Say(owner, e, unit, Tied, priority: 1);
                     break;
                 case ValencinaCue.CounterLost:
-                    if (TakeClash()) PlaySound(e, PickLeiHengRandom(Clashes, ref lastClash), 0.6f);
+                    if (TakeClash()) PlaySound(e, PickRandomNoRepeat(Clashes, ref lastClash), 0.6f);
                     break;
                 case ValencinaCue.Overheat:
                     PlaySound(e, Ignite);
@@ -424,7 +426,7 @@ namespace Fbt.View
             }
             else if (ev.Kind == SimEventKind.AttackClash && !hidden && TakeClash())
             {
-                PlaySound(e, PickLeiHengRandom(Clashes, ref lastClash));
+                PlaySound(e, PickRandomNoRepeat(Clashes, ref lastClash));
                 Say(owner, e, unit, Tied, priority: 1);
             }
         }
@@ -447,8 +449,15 @@ namespace Fbt.View
         public void Step(UnitViews owner, Entry e)
         {
             var unit = e.CurrentUnit;
-            if (unit == null || owner.wasWorldPaused) return;
-            StepTheme(owner, e, unit);
+            Step(owner, e, unit, e.HiddenByFog || e.MeshHidden, lenStealthEnemy: false);
+        }
+
+        /// <summary>Every frame: delayed sounds, the golden zone, strikes on wards, the voice's pitch and volume.</summary>
+        public void Step(UnitViews owner, Entry e, Unit unit, bool hidden, bool lenStealthEnemy = false)
+        {
+            if (unit == null) return;
+            StepTheme(owner, e, unit, hidden, lenStealthEnemy);
+            if (owner.wasWorldPaused) return;
             if (!unit.IsAlive)
             {
                 StopVoice();
@@ -458,7 +467,6 @@ namespace Fbt.View
                 return;
             }
             if (voice != null) SyncVoice(unit);
-            bool hidden = e.HiddenByFog || e.MeshHidden;
             // No control stops a running G.
             if (unit.IsStunned && ValencinaG.Of(unit)?.Running != true)
             {
@@ -503,10 +511,27 @@ namespace Fbt.View
 
         /// <summary>
         /// Her theme runs from the first overheat of the round, the way to G, until her death. Through the fog it does not start:
-        /// it would tell that she burnt out. It goes silent under the combo music of another hero.
+        /// it would tell that she burnt out. It goes silent under the combo music of another hero and stays spatial/muted under Len stealth.
         /// </summary>
-        void StepTheme(UnitViews owner, Entry e, Unit unit)
+        void StepTheme(UnitViews owner, Entry e, Unit unit, bool hidden, bool lenStealthEnemy)
         {
+            bool previewPodium = owner.net != null && owner.net.CanPreview && owner.net.PreviewPodium;
+            bool inMatch = owner.net != null && owner.net.CurrentLobbyPhase == LobbyPhase.InMatch;
+            if (!GameSettings.Current.MusicEnabled || previewPodium || !inMatch)
+            {
+                if (e.ComboMusic != null && e.ComboMusic.isPlaying) e.ComboMusic.Stop();
+                themeGain = 0f;
+                MusicActive = false;
+                return;
+            }
+
+            if (owner.wasWorldPaused)
+            {
+                if (e.ComboMusic != null && MusicActive)
+                    e.ComboMusic.volume = GameSettings.Current.MusicVolume * ThemeVolume * themeGain;
+                return;
+            }
+
             var rounds = owner.boundClient?.World?.Rounds;
             bool roundsOn = rounds != null && rounds.Enabled;
             int round = roundsOn ? rounds.RoundNumber : -1;
@@ -517,18 +542,20 @@ namespace Fbt.View
             if (overheated && !wasOverheated && !over) themeOn = true;
             wasOverheated = overheated;
 
-            bool play = themeOn && GameSettings.Current.MusicEnabled
-                && owner.net != null && owner.net.CurrentLobbyPhase == LobbyPhase.InMatch;
+            if (e.ComboMusic != null && (e.ComboMusic.spatialBlend > 0.5f) != lenStealthEnemy)
+                ConfigureAudioSource(e.ComboMusic, spatial: lenStealthEnemy);
+
+            bool own = owner.boundClient != null && owner.boundClient.OwnUnitId == unit.Id;
+            bool play = themeOn && !(lenStealthEnemy && hidden && !own);
             bool running = e.ComboMusic != null && e.ComboMusic.isPlaying;
             MusicActive = running;
             if (!play && !running) return;
             if (!running)
             {
-                bool own = owner.boundClient != null && owner.boundClient.OwnUnitId == unit.Id;
-                if ((e.HiddenByFog && !own) || e.Transform == null) return;
+                if (((e.HiddenByFog || (lenStealthEnemy && hidden)) && !own) || e.Transform == null) return;
                 var clip = LoadClip(Theme);
                 if (clip == null) return;
-                if (e.ComboMusic == null) e.ComboMusic = AddAudioSource(e.Transform.gameObject, spatial: false);
+                if (e.ComboMusic == null) e.ComboMusic = AddAudioSource(e.Transform.gameObject, spatial: lenStealthEnemy);
                 e.ComboMusic.clip = clip;
                 e.ComboMusic.loop = true;
                 themeGain = 0f;
@@ -536,7 +563,8 @@ namespace Fbt.View
                 e.ComboMusic.Play();
                 MusicActive = true;
             }
-            float target = play && !OtherComboMusic(owner, e) ? 1f : 0f;
+            bool duck = owner.IsOtherComboMusicActive || EarlierValencinaMusic(owner, e);
+            float target = play && !duck ? 1f : 0f;
             themeGain = Mathf.MoveTowards(themeGain, target, Time.deltaTime / ThemeFadeSeconds);
             e.ComboMusic.volume = GameSettings.Current.MusicVolume * ThemeVolume * themeGain;
             if (play || themeGain > 0f) return;
@@ -544,15 +572,14 @@ namespace Fbt.View
             MusicActive = false;
         }
 
-        // Of two Valencinas the earlier one is heard.
-        static bool OtherComboMusic(UnitViews owner, Entry e)
+        // Of two Valencinas the earlier one is heard; other heroes' passive themes (e.g. Ricardo) do not duck her.
+        static bool EarlierValencinaMusic(UnitViews owner, Entry e)
         {
-            bool later = false;
             foreach (var other in owner.entries)
             {
-                if (other == e) later = true;
-                else if (other != null && !(later && other.LoadoutView is ValencinaLoadoutView)
-                    && ((other.ComboMusic != null && other.ComboMusic.isPlaying) || other.LoadoutView?.IsComboMusicActive == true)) return true;
+                if (other == e) return false;
+                if (other != null && other.LoadoutView is ValencinaLoadoutView { IsComboMusicActive: true })
+                    return true;
             }
             return false;
         }

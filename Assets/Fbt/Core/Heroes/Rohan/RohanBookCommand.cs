@@ -1136,9 +1136,10 @@ namespace Fbt.Core
                 if (d2 > r2) continue;
                 var dir = d2 > 1e-4f ? delta : fallbackDir;
                 if (RohanT.HasShieldCovering(enemy, dir)) continue;
-                sim.ApplyKnockback(enemy, owner, dir,
-                    RohanTalents.PlotArmorPushDistance, RohanTalents.PlotArmorPushDuration,
-                    height: 0f, isDirect: false, source: ctrl);
+                using (sim.BeginDamageSourceScope(DamageSourceKind.Proc))
+                    sim.ApplyKnockback(enemy, owner, dir,
+                        RohanTalents.PlotArmorPushDistance, RohanTalents.PlotArmorPushDuration,
+                        height: 0f, isDirect: false, source: ctrl);
             }
         }
 

@@ -280,5 +280,30 @@ namespace Fbt.Core.Tests
             sim.AddTalentCurrency(v, TalentTier.White, 1);
             for (int i = 0; i < 8; i++) Assert.IsTrue(TalentCatalog.CanUnlock(sim, v, i), $"White {i}");
         }
+
+        [Test]
+        public void Candela_UnlitAtPeak_IsFalseImmediatelyAfterReadStateRoundTrip()
+        {
+            sim = new Simulation();
+            v = sim.Spawn(0, Vector2.Zero, 2000f, 310f, Loadouts.Valencina);
+            enemy = sim.Spawn(1, new Vector2(200f, 0f), 5000f, 300f, Loadouts.Proto);
+            d = ValencinaD.Of(v);
+            Learn(sim, v, ValencinaTalents.Candela);
+            Assert.AreEqual(d.FutureMax, d.Future);
+            Assert.IsTrue(d.HasCandle);
+            Assert.IsFalse(d.Lit);
+            Assert.IsFalse(d.AtPeak, "Unlit Candela must not be AtPeak on authority.");
+
+            var bytes = Bytes(sim);
+            var mirror = new Simulation(isAuthority: false);
+            using (var r = new System.IO.BinaryReader(new System.IO.MemoryStream(bytes)))
+                mirror.ReadState(r);
+
+            var mirrorD = ValencinaD.Of(mirror.GetUnit(v.Id));
+            Assert.AreEqual(d.FutureMax, mirrorD.Future);
+            Assert.IsTrue(mirrorD.HasCandle, "Mirror must restore Candela flag immediately in ReadState.");
+            Assert.IsFalse(mirrorD.Lit);
+            Assert.IsFalse(mirrorD.AtPeak, "AtPeak with unlit Candela must stay false immediately after ReadState before Step().");
+        }
     }
 }

@@ -102,7 +102,13 @@ namespace Fbt.Core
         {
             var d = Source ?? BrunoD.Of(caster);
             if (d == null) { handled = false; return false; }
-            return d.TryTriggerExitFromForm(sim, caster, ExitKind, target.Point, out handled);
+            bool intercepted = d.TryTriggerExitFromForm(sim, caster, ExitKind, target.Point, out handled);
+            if (handled)
+            {
+                LastCastTick = sim.Tick;
+                LastCastTargetId = -1;
+            }
+            return intercepted;
         }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) { }
@@ -121,6 +127,7 @@ namespace Fbt.Core
         protected override bool RequiresStand => true;
         public override bool AimOnHudClick => true;
         public override int BaseCombatLevel => Source != null ? Source.UppercutCombatLevel : 1;
+        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, BaseCombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
     }
 
@@ -130,6 +137,7 @@ namespace Fbt.Core
         protected override bool RequiresStand => true;
         public override bool AimOnHudClick => true;
         public override int BaseCombatLevel => Source != null ? Source.GrabCombatLevel : 1;
+        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, BaseCombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
     }
 
@@ -405,38 +413,45 @@ namespace Fbt.Core
             float hitRadius = UppercutRadius;
             int level = Simulation.BoostCombatLevel(caster, UppercutCombatLevel, out int clampDelta);
             float dmg = caster.Agility * EffectiveUppercutDamageMultiplier(caster);
+            Ability strikeAbility = (Ability)ExitW ?? this;
 
-            for (int i = 0; i < sim.Units.Count; i++)
+            using (sim.Acting(caster, strikeAbility))
             {
-                var u = sim.Units[i];
-                if (!sim.CanHitEnemy(caster, u, isDirect: true)) continue;
-                if (!IsInsidePortalHitVolume(portal, hitCenter, hitRadius, u)) continue;
-
-                var attackDir = Simulation.SafeDirection(portal.SurfacePosition, u.Position, ExitStrikeDir, out _);
-                float estDmg = sim.EstimateHitDamage(caster, u, dmg, magical: true);
-                var def = sim.ResolveDefense(u, level, attackDir, hitCenter, canParry: true, out _,
-                    blockedDamage: estDmg, attackerAbility: (Ability)ExitW ?? this, attacker: caster, attackLevelClampDelta: clampDelta);
-                if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
-
+                int prevStrikeLevel = strikeLevel;
                 strikeLevel = level;
-                float dealt;
-                try { dealt = sim.ApplyMagicalDamage(caster, u, dmg, isDirect: true); }
-                finally { strikeLevel = 0; }
-                if (sim.WasHitCountered(caster, u, dealt) || !u.IsAlive) continue;
-
-                BrunoZipperMarkModifier.ApplyMarks(sim, caster, u, 1);
-
-                bool castingCombo = u.Casting != null && u.Casting.IsCombo;
-                if (UppercutStunDuration > 0f && !u.IsComboProtected && !u.IsComboAnchored && !castingCombo
-                    && !Simulation.IgnoresActiveStun(u) && !ReactionCharmModifier.IsStunGuarded(u))
-                    sim.ApplyModifier<RootModifier>(u, caster, UppercutStunDuration, isDirect: true);
-
-                if (UppercutKnockupDuration > 0f && !sim.IsKnockbackBlocked(u, caster) && !u.IsComboProtected && !u.IsComboAnchored && !castingCombo)
+                try
                 {
-                    float pushDist = portal.IsWall ? UppercutKnockupDistance : Math.Min(32f, UppercutKnockupDistance);
-                    sim.ApplyKnockback(u, caster, attackDir, pushDist, UppercutKnockupDuration,
-                        height: UppercutKnockupHeight, isDirect: true, source: (Ability)ExitW ?? this);
+                    for (int i = 0; i < sim.Units.Count; i++)
+                    {
+                        var u = sim.Units[i];
+                        if (!sim.CanHitEnemy(caster, u, isDirect: true)) continue;
+                        if (!IsInsidePortalHitVolume(portal, hitCenter, hitRadius, u)) continue;
+
+                        var attackDir = Simulation.SafeDirection(portal.SurfacePosition, u.Position, ExitStrikeDir, out _);
+                        float estDmg = sim.EstimateHitDamage(caster, u, dmg, magical: true);
+                        var def = sim.ResolveDefense(u, level, attackDir, hitCenter, canParry: true, out _,
+                            blockedDamage: estDmg, attackerAbility: strikeAbility, attacker: caster, attackLevelClampDelta: clampDelta);
+                        if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
+
+                        float dealt = sim.ApplyMagicalDamage(caster, u, dmg, isDirect: true);
+                        if (sim.WasHitCountered(caster, u, dealt) || !u.IsAlive) continue;
+
+                        BrunoZipperMarkModifier.ApplyMarks(sim, caster, u, 1);
+
+                        bool castingCombo = u.Casting != null && u.Casting.IsCombo;
+                        if (UppercutStunDuration > 0f && !u.IsComboProtected && !u.IsComboAnchored && !castingCombo
+                            && !Simulation.IgnoresActiveStun(u) && !ReactionCharmModifier.IsStunGuarded(u))
+                            sim.ApplyModifier<RootModifier>(u, caster, UppercutStunDuration, isDirect: true);
+
+                        if (UppercutKnockupDuration > 0f && !sim.IsKnockbackBlocked(u, caster) && !u.IsComboProtected && !u.IsComboAnchored && !castingCombo)
+                        {
+                            float pushDist = portal.IsWall ? UppercutKnockupDistance : Math.Min(32f, UppercutKnockupDistance);
+                            sim.ApplyKnockback(u, caster, attackDir, pushDist, UppercutKnockupDuration,
+                                height: UppercutKnockupHeight, isDirect: true, source: strikeAbility);
+                        }
+                    }
                 }
+                finally { strikeLevel = prevStrikeLevel; }
             }
 
             EmitCue(sim, caster, CueUppercutHit, hitCenter, portal.Id);
@@ -471,16 +486,21 @@ namespace Fbt.Core
             if (!CanGrabTarget(sim, caster, target, level, clampDelta)) return false;
 
             float estGrabDmg = sim.EstimateHitDamage(caster, target, caster.Agility * EffectiveGrabDamageMultiplier(caster), magical: true);
-            var def = sim.ResolveDefense(target, level, attackDir, hitCenter, canParry: true, out _,
-                blockedDamage: estGrabDmg, attackerAbility: (Ability)ExitE ?? this, attacker: caster, attackLevelClampDelta: clampDelta);
-            if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return false;
-
-            float holdDur = GrabPullDuration
-                + (BrunoTalents.HasAreYouPrepared(caster) ? BrunoTalents.AreYouPreparedBeatdownDuration + 0.45f : GrabTransitDuration + 0.35f);
-            strikeLevel = level;
+            Ability strikeAbility = (Ability)ExitE ?? this;
             BrunoZipperGrabModifier hold;
-            try { hold = sim.ApplyModifier<BrunoZipperGrabModifier>(target, caster, holdDur, isDirect: true); }
-            finally { strikeLevel = 0; }
+            using (sim.Acting(caster, strikeAbility))
+            {
+                var def = sim.ResolveDefense(target, level, attackDir, hitCenter, canParry: true, out _,
+                    blockedDamage: estGrabDmg, attackerAbility: strikeAbility, attacker: caster, attackLevelClampDelta: clampDelta);
+                if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return false;
+
+                float holdDur = GrabPullDuration
+                    + (BrunoTalents.HasAreYouPrepared(caster) ? BrunoTalents.AreYouPreparedBeatdownDuration + 0.45f : GrabTransitDuration + 0.35f);
+                int prevStrikeLevel = strikeLevel;
+                strikeLevel = level;
+                try { hold = sim.ApplyModifier<BrunoZipperGrabModifier>(target, caster, holdDur, isDirect: true); }
+                finally { strikeLevel = prevStrikeLevel; }
+            }
             if (hold == null && sim.IsAuthority) return false;
             if (hold != null)
             {
@@ -610,7 +630,17 @@ namespace Fbt.Core
                 GrabBeatdownHitsDone++;
 
                 if (sim.IsAuthority && victim.IsAlive && BrunoTalents.AreYouPreparedHitAgiMult > 0f)
-                    ApplyNonLethalBeatdownDamage(sim, caster, victim, hold, caster.Agility * BrunoTalents.AreYouPreparedHitAgiMult);
+                {
+                    Ability strikeAbility = (Ability)ExitE ?? this;
+                    int grabLvl = Simulation.BoostCombatLevel(caster, GrabCombatLevel);
+                    using (sim.Acting(caster, strikeAbility))
+                    {
+                        int prevStrikeLevel = strikeLevel;
+                        strikeLevel = grabLvl;
+                        try { ApplyNonLethalBeatdownDamage(sim, caster, victim, hold, caster.Agility * BrunoTalents.AreYouPreparedHitAgiMult); }
+                        finally { strikeLevel = prevStrikeLevel; }
+                    }
+                }
 
                 EmitCue(sim, caster, CueGrabBeatdownHit, entryPortal.SurfacePosition, entryPortal.Id);
                 if (!victim.IsAlive)
@@ -683,36 +713,47 @@ namespace Fbt.Core
             float dmg = caster.Agility * (fromBeatdown
                 ? EffectiveAreYouPreparedFinisherMultiplier(caster)
                 : EffectiveGrabDamageMultiplier(caster));
-            float dealt = sim.ApplyMagicalDamage(caster, victim, dmg, isDirect: true);
-            if (!sim.WasHitCountered(caster, victim, dealt) && victim.IsAlive)
+            Ability strikeAbility = (Ability)ExitE ?? this;
+            int grabLvl = Simulation.BoostCombatLevel(caster, GrabCombatLevel);
+            using (sim.Acting(caster, strikeAbility))
             {
-                BrunoZipperMarkModifier.ApplyMarks(sim, caster, victim, 1);
+                int prevStrikeLevel = strikeLevel;
+                strikeLevel = grabLvl;
+                try
+                {
+                    float dealt = sim.ApplyMagicalDamage(caster, victim, dmg, isDirect: true);
+                    if (!sim.WasHitCountered(caster, victim, dealt) && victim.IsAlive)
+                    {
+                        BrunoZipperMarkModifier.ApplyMarks(sim, caster, victim, 1);
 
-                if (fromBeatdown)
-                {
-                    if (!sim.IsKnockbackBlocked(victim, caster) && !victim.IsComboProtected && !victim.IsComboAnchored)
-                    {
-                        sim.ApplyKnockback(victim, caster, entryOut,
-                            BrunoTalents.AreYouPreparedSpitKnockupDistance,
-                            BrunoTalents.AreYouPreparedSpitKnockupDuration,
-                            height: BrunoTalents.AreYouPreparedSpitKnockupHeight,
-                            isDirect: true, source: (Ability)ExitE ?? this);
-                    }
-                    if (BrunoTalents.AreYouPreparedSpitRootDuration > 0f
-                        && !victim.IsComboProtected && !victim.IsComboAnchored
-                        && !Simulation.IgnoresActiveStun(victim) && !ReactionCharmModifier.IsStunGuarded(victim))
-                    {
-                        sim.ApplyModifier<RootModifier>(victim, caster, BrunoTalents.AreYouPreparedSpitRootDuration, isDirect: true);
+                        if (fromBeatdown)
+                        {
+                            if (!sim.IsKnockbackBlocked(victim, caster) && !victim.IsComboProtected && !victim.IsComboAnchored)
+                            {
+                                sim.ApplyKnockback(victim, caster, entryOut,
+                                    BrunoTalents.AreYouPreparedSpitKnockupDistance,
+                                    BrunoTalents.AreYouPreparedSpitKnockupDuration,
+                                    height: BrunoTalents.AreYouPreparedSpitKnockupHeight,
+                                    isDirect: true, source: strikeAbility);
+                            }
+                            if (BrunoTalents.AreYouPreparedSpitRootDuration > 0f
+                                && !victim.IsComboProtected && !victim.IsComboAnchored
+                                && !Simulation.IgnoresActiveStun(victim) && !ReactionCharmModifier.IsStunGuarded(victim))
+                            {
+                                sim.ApplyModifier<RootModifier>(victim, caster, BrunoTalents.AreYouPreparedSpitRootDuration, isDirect: true);
+                            }
+                        }
+                        else
+                        {
+                            if (GrabPostStunDuration > 0f && !victim.IsComboProtected && !victim.IsComboAnchored
+                                && !Simulation.IgnoresActiveStun(victim) && !ReactionCharmModifier.IsStunGuarded(victim))
+                                sim.ApplyModifier<StunModifier>(victim, caster, GrabPostStunDuration, isDirect: true);
+                            if (!sim.IsKnockbackBlocked(victim, caster) && !victim.IsComboProtected && !victim.IsComboAnchored)
+                                sim.ApplyKnockback(victim, caster, entryOut, 78f, 0.28f, height: 85f, isDirect: true, source: strikeAbility);
+                        }
                     }
                 }
-                else
-                {
-                    if (GrabPostStunDuration > 0f && !victim.IsComboProtected && !victim.IsComboAnchored
-                        && !Simulation.IgnoresActiveStun(victim) && !ReactionCharmModifier.IsStunGuarded(victim))
-                        sim.ApplyModifier<StunModifier>(victim, caster, GrabPostStunDuration, isDirect: true);
-                    if (!sim.IsKnockbackBlocked(victim, caster) && !victim.IsComboProtected && !victim.IsComboAnchored)
-                        sim.ApplyKnockback(victim, caster, entryOut, 78f, 0.28f, height: 85f, isDirect: true, source: (Ability)ExitE ?? this);
-                }
+                finally { strikeLevel = prevStrikeLevel; }
             }
 
             GrabVictimId = -1;

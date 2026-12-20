@@ -113,15 +113,16 @@ namespace Fbt.View
             return fillBase;
         }
 
-        void Draw(MeshGenerationContext ctx)
+        void Draw(MeshGenerationContext ctx) => DrawRect(ctx, contentRect);
+
+        internal void DrawRect(MeshGenerationContext ctx, Rect rect)
         {
-            var rect = contentRect;
             if (vertical)
             {
                 DrawVertical(ctx, rect);
                 return;
             }
-            if (rect.width <= 4f || rect.height <= 2f) return;
+            if (!(rect.width > 4f && rect.height > 2f)) return;
 
             ref readonly var spec = ref HudStyleEngine.Current;
             bool isBlade = HudStyleEngine.IsBlade(spec.Style);

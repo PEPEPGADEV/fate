@@ -56,7 +56,7 @@ namespace Fbt.View
 
         static int AfterimagePrewarmCountForLoadout(string loadout) => loadout switch
         {
-            Loadouts.Ikki or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.Hei => 4,
+            Loadouts.Ikki or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.Hei or Loadouts.Valencina => 4,
             Loadouts.LeiHeng => 3,
             Loadouts.MetalBat => 2,
             _ => 0,
@@ -69,6 +69,7 @@ namespace Fbt.View
             Loadouts.Vespa => "Vespa",
             Loadouts.LiShuwen => "LiShuwen",
             Loadouts.LeiHeng => "LeiHeng",
+            Loadouts.Valencina => "Valencina",
             Loadouts.MetalBat => "MetalBat",
             Loadouts.Hei => "Hei",
             Loadouts.Billy => "Billy",
@@ -372,6 +373,7 @@ namespace Fbt.View
                 Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng
                     or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo
                     or Loadouts.Bruno or Loadouts.BrunoStand or Loadouts.TohnoShiki => ResolveHeroPrefab(loadout),
+                Loadouts.Valencina => valencinaModel,
                 Loadouts.Kiritsugu => kiritsuguModel,
                 Loadouts.Rin => rinModel,
                 Loadouts.Ilyasviel => ilyasvielModel,
@@ -496,6 +498,26 @@ namespace Fbt.View
 
                 case Loadouts.Len:
                     LenSnowTransitionFx.PrewarmAssets();
+                    break;
+
+                case Loadouts.Valencina:
+                    _ = Resources.Load<BladePathSet>("Vfx/Valencina/blade_paths");
+                    _ = Resources.Load<Shader>("Vfx/SkillSprite");
+                    _ = Resources.Load<Shader>("Vfx/SkillRibbon");
+                    _ = Resources.Load<Shader>("Vfx/SkillFire");
+                    SkillFxLayer.Texture("Valencina/valencina_sprites");
+                    SkillFxLayer.Texture("Valencina/Fx_T_Shape_Slash_05_hw_Blur");
+                    SkillFxLayer.Texture("Valencina/fx_t_noise_08");
+                    SkillFxLayer.Texture("Valencina/fx_t_noise_21_hw");
+                    SkillFxLayer.Texture("Valencina/FX_T_Noise_Sheephorn_Pattern1");
+                    SkillFxLayer.Texture("Valencina/FX_T_Noise_Sheephorn_Pattern2_NonOutter");
+                    SkillFxLayer.Texture("LeiHeng/Fx_T_Shape_Slash_16");
+                    SkillFxLayer.Texture("LeiHeng/Fx_T_Shape_Slash_01_hw");
+                    SkillFxLayer.Texture("LeiHeng/Fx_T_Shape_Slash_09_hw");
+                    SkillFxLayer.Texture("LeiHeng/fx_t_noise_15_hw");
+                    SkillFxLayer.Texture("LeiHeng/Fx_T_Shape_LineFlash_01");
+                    SkillFxLayer.Texture("LeiHeng/Fx_T_Shape_Ground_Wind_01");
+                    LoadClip("Valencina/valencina_theme", defaultIkkiFolder: false);
                     break;
 
                 case Loadouts.Shiro:

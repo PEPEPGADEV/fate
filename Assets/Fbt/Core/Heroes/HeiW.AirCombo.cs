@@ -113,6 +113,22 @@ namespace Fbt.Core
                 return false;
             }
 
+            if (sim.IsAuthority)
+            {
+                var prevSource = sim.activeDamageSource;
+                int prevStrikeLevel = strikeLevel;
+                sim.activeDamageSource = DamageSourceKind.Ability;
+                strikeLevel = grabLevel;
+                bool intercepted;
+                try { intercepted = sim.IsSkillControlIntercepted(caster, enemy, this); }
+                finally { sim.activeDamageSource = prevSource; strikeLevel = prevStrikeLevel; }
+                if (intercepted)
+                {
+                    AirComboUsedThisFlight = true;
+                    return false;
+                }
+            }
+
             AirComboUsedThisFlight = true;
             SetAirComboTargetCooldown(enemy.Id, HeiTalents.SkyReaperTargetCooldown);
             AnchorUnitId = -1;
@@ -306,10 +322,13 @@ namespace Fbt.Core
                     float rawSlash = caster.Agility * HeiTalents.SkyReaperSlashAgiMult;
                     if (rawSlash > 0f)
                     {
+                        int slashLvl = Simulation.BoostCombatLevel(caster, 2);
                         var prevSource = sim.activeDamageSource;
+                        int prevStrikeLevel = strikeLevel;
                         sim.activeDamageSource = DamageSourceKind.Ability;
+                        strikeLevel = slashLvl;
                         try { sim.ApplyMagicalDamage(caster, victim, rawSlash, isDirect: true); }
-                        finally { sim.activeDamageSource = prevSource; }
+                        finally { sim.activeDamageSource = prevSource; strikeLevel = prevStrikeLevel; }
                     }
                 }
 

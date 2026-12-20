@@ -408,6 +408,7 @@ namespace Fbt.Core
             }
 
             Paused = r.ReadBoolean();
+            ClearPendingClashOutcomes();
             sbyte pauseTeam = r.ReadSByte();
             if (pauseTeam < -1 || pauseTeam > 2) throw new InvalidDataException("Bad pause team.");
             PauseTeam = pauseTeam;
@@ -424,7 +425,7 @@ namespace Fbt.Core
                 var source = GetUnit(r.ReadInt32()) ?? throw new InvalidDataException("Bad projectile source.");
                 int abilityIndex = ReadAbilityIndex(r, source);
                 int castTick = abilityIndex >= 0 ? r.ReadInt32() : -1;
-                if (castTick < -1) throw new InvalidDataException("Bad projectile cast.");
+                if (castTick < -1 || castTick > Tick) throw new InvalidDataException("Bad projectile cast.");
                 var position = ReadFiniteVector(r, "projectile position");
                 var direction = ReadDirection(r);
                 float speed = r.ReadSingle();
@@ -891,7 +892,7 @@ namespace Fbt.Core
             byte flags = r.ReadByte();
             if (flags > (DashHookCast | DashHookScale | DashHookClashed)) throw new InvalidDataException("Bad dash hook flags.");
             int castTick = (flags & DashHookCast) != 0 ? r.ReadInt32() : -1;
-            if ((flags & DashHookCast) != 0 && (castTick < 0 || d.AbilityIndex < 0)) throw new InvalidDataException("Bad dash cast.");
+            if ((flags & DashHookCast) != 0 && (castTick < 0 || castTick > Tick || d.AbilityIndex < 0)) throw new InvalidDataException("Bad dash cast.");
             d.Cast = castTick >= 0 ? new CastRef(u.Id, d.AbilityIndex, castTick) : CastRef.None;
             d.ClashDamageScale = (flags & DashHookScale) != 0 ? r.ReadSingle() : 1f;
             if (!(d.ClashDamageScale >= 0f && d.ClashDamageScale <= 1f)) throw new InvalidDataException("Bad dash clash scale.");

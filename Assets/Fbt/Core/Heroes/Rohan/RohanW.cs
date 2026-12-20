@@ -408,17 +408,17 @@ namespace Fbt.Core
 
                         var hitDir = Simulation.SafeDirection(impactPos, u.Position, throwDir, out _);
                         float estDmg = sim.EstimateHitDamage(caster, u, rawDmg, magical: !RohanCombo.IsAwakened(caster));
-                        // The grab targets a unit but its landing is an area hit. ResolveDefense
-                        // would infer unit targeting from W and skip area-only shields.
-                        var defense = sim.ResolveDefenseInternal(
+                        // The grab targets a unit but its landing is an area hit: leave attackerAbility null so
+                        // ResolveDefense keeps isUnitTargeted = false (area-only shields still apply) while the
+                        // enclosing BeginAbilityDamageScope(caster, resolvedIdx) still attributes block/clash cues to W.
+                        var defense = sim.ResolveDefense(
                             u, effLevel, hitDir, impactPos,
-                            canParry: false, isProjectile: false, out _, out var shield,
-                            u.Position, attacker: caster, isUnitTargeted: false);
+                            canParry: false, out _, u.Position, isProjectile: false,
+                            blockedDamage: estDmg, attackerAbility: null, attacker: caster,
+                            zeroLevelBlocked: effLevel == 0 && ability.HasCombatLevel,
+                            isUnitTargeted: false);
                         if (defense == DefenseResult.Blocked || defense == DefenseResult.Parried)
-                        {
-                            sim.NotifyDefenseBlockedDamage(u, shield, estDmg, defense == DefenseResult.Parried, ability, caster);
                             continue;
-                        }
 
                         float dealt = rawDmg > 0f ? RohanCombo.ApplyRohanDamage(sim, caster, u, rawDmg, isDirect: false) : 0f;
                         if (u.IsAlive && !sim.WasHitCountered(caster, u, dealt) && ability.SlowDuration > 0f && ability.SlowPercent > 0f)

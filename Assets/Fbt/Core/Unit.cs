@@ -558,8 +558,6 @@ namespace Fbt.Core
                     float hc = m.MoveSpeedHardCap;
                     if (hc >= 0f && (hardCap < 0f || hc < hardCap)) hardCap = hc;
                 }
-                for (int i = 0; i < abilities.Count; i++)
-                    if (abilities[i] is IMoveSpeedSource source) flat += source.MoveSpeedBonus(this);
                 float normal = Math.Clamp((MoveSpeed + flat) * Math.Max(0f, 1f + percent / 100f), 0f, cap);
                 float result = absolute >= 0f ? (ignoreSlows ? Math.Max(absolute, normal) : absolute) : normal;
                 if (hardCap >= 0f) result = Math.Min(result, hardCap);
@@ -1014,6 +1012,14 @@ namespace Fbt.Core
                 foreach (var m in modifiers) total += m.BarrierAmount;
                 return Math.Max(0f, total);
             }
+        }
+
+        internal float BarrierFor(Unit source, bool isDamageOverTime = false, Vector2? attackTravel = null)
+        {
+            float total = 0f;
+            for (int i = 0; i < modifiers.Count; i++)
+                total += modifiers[i].BarrierAmountFor(this, source, isDamageOverTime, attackTravel);
+            return Math.Max(0f, total);
         }
 
         public float MaxBarrier

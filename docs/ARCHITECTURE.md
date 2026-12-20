@@ -47,7 +47,7 @@ Code lives under `Assets/Fbt`, one folder and `.asmdef` per assembly.
   LVL and cast (`IncomingHit`), `IIncomingControlInterceptor` drops the stun or push of a skill (a grab that adds its hold by itself asks
   `Simulation.IsSkillControlIntercepted` first); `IClashEvader` lets a dash slip past an attack with neither cancelled; `MeleeStep` is the shared
   step of a close strike; `RhythmScaleState` (`IRhythmScale`) is the timing scale the HUD draws; `IKillListener` credits the
-  killing hero; `IBasicAttackOverride`, `IMoveSpeedSource`, `IDashStopFilter`, `IDashTargetFilter`, `ICastsThroughControl`
+  killing hero; `IBasicAttackOverride`, `IPassiveStatsAbility`, `IDashStopFilter`, `IDashTargetFilter`, `ICastsThroughControl`
   (`Simulation.CanCastThroughControl`) and `IPressTiming` (a press judged by the frame its player saw) are opt-in roles;
   `TremorBurstPart` splits a Tremor Burst; `StatusEffects` owns the shared `BurnModifier` / `TremorModifier` and Scorch
   (`StatusEffects.DealScorch`); `Simulation.Roll` is an authority-only chance roll.

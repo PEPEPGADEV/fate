@@ -95,6 +95,11 @@ namespace Fbt.Core
             var q = HeiQ.Of(caster);
             if (q != null)
             {
+                if (q.Recast != null)
+                {
+                    q.Recast.LastCastTick = sim.Tick;
+                    q.Recast.LastCastTargetId = -1;
+                }
                 float spinFloor = TowSpinDurationConst + 0.12f;
                 if (TowTargetId >= 0 && sim.IsAuthority && sim.GetUnit(TowTargetId) is Unit spinVictim
                     && HeiWireTetherModifier.Of(spinVictim, caster) is HeiWireTetherModifier spinTether)
@@ -128,6 +133,12 @@ namespace Fbt.Core
             var recast = q?.Recast;
             if (q == null || recast == null || !q.HasActiveTether)
                 return false;
+            int recastIdx = caster.abilities.IndexOf(recast);
+            if (caster.LastExecuteTick != sim.Tick || caster.LastExecuteAbility != recastIdx)
+            {
+                recast.LastCastTick = sim.Tick;
+                recast.LastCastTargetId = -1;
+            }
 
             bool hadWire = IsWireAttached;
             Vector2 towedPos;
@@ -160,35 +171,46 @@ namespace Fbt.Core
                 int level = Simulation.BoostCombatLevel(caster, recast.CombatLevel, out int clampDelta);
                 float yankRawDmg = caster.Agility * 0.25f * HeiQ.EffectiveQDamageScale(caster);
                 float estDmg = sim.EstimateHitDamage(caster, victim, yankRawDmg, magical: true);
-                var def = sim.ResolveDefense(victim, level, dirToVictim, caster.Position,
-                    canParry: false, out _, isProjectile: false, blockedDamage: estDmg,
-                    attackerAbility: recast, attacker: caster, attackLevelClampDelta: clampDelta, isUnitTargeted: true);
-                if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
+                Ability strikeAbility = (Ability)recast ?? this;
+                using (sim.Acting(caster, strikeAbility))
                 {
-                    q.ClearTether(sim, caster);
-                    return false;
-                }
+                    var def = sim.ResolveDefense(victim, level, dirToVictim, caster.Position,
+                        canParry: false, out _, isProjectile: false, blockedDamage: estDmg,
+                        attackerAbility: strikeAbility, attacker: caster, attackLevelClampDelta: clampDelta, isUnitTargeted: true);
+                    if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
+                    {
+                        q.ClearTether(sim, caster);
+                        return false;
+                    }
 
-                float preHp = victim.Health;
-                float dealt = 0f;
-                if (sim.IsAuthority && yankRawDmg > 0f)
-                {
-                    var prevSource = sim.activeDamageSource;
-                    sim.activeDamageSource = DamageSourceKind.Ability;
+                    float preHp = victim.Health;
+                    float dealt = 0f;
+                    int prevStrikeLevel = strikeLevel;
                     strikeLevel = level;
-                    try { dealt = sim.ApplyMagicalDamage(caster, victim, yankRawDmg, isDirect: true); }
-                    finally { sim.activeDamageSource = prevSource; strikeLevel = 0; }
-                }
-                var tether = HeiWireTetherModifier.Of(victim, caster);
-                if (sim.WasHitCountered(caster, victim, dealt)
-                    || !sim.CanDisplaceAfterHit(caster, victim, preHp, estDmg)
-                    || !Simulation.CanGrabEnemy(sim, caster, victim, level, clampDelta)
-                    || (tether != null && sim.IsStunBlocked(victim, caster, tether)))
-                {
-                    q.ClearTether(sim, caster);
-                    return false;
+                    try
+                    {
+                        if (sim.IsAuthority && yankRawDmg > 0f)
+                        {
+                            var prevSource = sim.activeDamageSource;
+                            sim.activeDamageSource = DamageSourceKind.Ability;
+                            try { dealt = sim.ApplyMagicalDamage(caster, victim, yankRawDmg, isDirect: true); }
+                            finally { sim.activeDamageSource = prevSource; }
+                        }
+                        var tether = HeiWireTetherModifier.Of(victim, caster);
+                        if (sim.WasHitCountered(caster, victim, dealt)
+                            || !sim.CanDisplaceAfterHit(caster, victim, preHp, estDmg)
+                            || !Simulation.CanGrabEnemy(sim, caster, victim, level, clampDelta)
+                            || sim.IsSkillControlIntercepted(caster, victim, strikeAbility)
+                            || (tether != null && sim.IsStunBlocked(victim, caster, tether)))
+                        {
+                            q.ClearTether(sim, caster);
+                            return false;
+                        }
+                    }
+                    finally { strikeLevel = prevStrikeLevel; }
                 }
 
+                var spinTether = HeiWireTetherModifier.Of(victim, caster);
                 recast.RipFromHeiWeb(sim, caster, victim);
                 float preDist = Vector2.Distance(caster.Position, victim.Position);
                 float preReelSpeed = MathF.Max(1600f, recast.PullSpeed * 0.45f);
@@ -202,11 +224,11 @@ namespace Fbt.Core
                     victim.AttackWardId = -1;
                     victim.AttackSwingRemaining = 0f;
                     victim.Knockback = null;
-                    if (tether != null)
+                    if (spinTether != null)
                     {
-                        tether.IsTowed = true;
-                        tether.Remaining = preReelDur + TowSpinDurationConst + 0.12f;
-                        sim.NotifyUnitStunned(victim, caster, tether);
+                        spinTether.IsTowed = true;
+                        spinTether.Remaining = preReelDur + TowSpinDurationConst + 0.12f;
+                        sim.NotifyUnitStunned(victim, caster, spinTether);
                     }
                 }
                 q.RecastRemaining = MathF.Max(q.RecastRemaining, TowMinRemaining);
@@ -473,38 +495,45 @@ namespace Fbt.Core
             Vector2 moveDir = Simulation.SafeDirection(prevPos, nextPos, Simulation.SafeForward(caster), out _);
             var units = sim.Units;
             int qIdx = caster.abilities.IndexOf(q);
-            for (int i = 0; i < units.Count; i++)
+            Ability strikeAbility = (Ability)recast ?? this;
+            int level = recast.EffectiveCombatLevel(caster);
+            using (sim.Acting(caster, strikeAbility))
             {
-                var target = units[i];
-                if (target == null || !target.IsAlive || !target.IsTargetable
-                    || target.Kind == UnitKind.Ward)
-                    continue;
-                if (target.Id >= 0 && target.Id < 64 && (ThrownHitMask & (1UL << target.Id)) != 0UL)
-                    continue;
-                var seg = nextPos - prevPos;
-                float segLenSq = seg.LengthSquared();
-                float proj = segLenSq > 1e-4f ? Math.Clamp(Vector2.Dot(target.Position - prevPos, seg) / segLenSq, 0f, 1f) : 0f;
-                var closest = prevPos + seg * proj;
-                if (Vector2.DistanceSquared(closest, target.Position) > hitR2)
-                    continue;
-                if (!sim.CanHitEnemy(caster, target, isDirect: true))
-                    continue;
-                MarkThrownHit(sim, target);
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var target = units[i];
+                    if (target == null || !target.IsAlive || !target.IsTargetable
+                        || target.Kind == UnitKind.Ward)
+                        continue;
+                    if (target.Id >= 0 && target.Id < 64 && (ThrownHitMask & (1UL << target.Id)) != 0UL)
+                        continue;
+                    var seg = nextPos - prevPos;
+                    float segLenSq = seg.LengthSquared();
+                    float proj = segLenSq > 1e-4f ? Math.Clamp(Vector2.Dot(target.Position - prevPos, seg) / segLenSq, 0f, 1f) : 0f;
+                    var closest = prevPos + seg * proj;
+                    if (Vector2.DistanceSquared(closest, target.Position) > hitR2)
+                        continue;
+                    if (!sim.CanHitEnemy(caster, target, isDirect: true))
+                        continue;
+                    MarkThrownHit(sim, target);
 
-                float preHp = target.Health;
-                float estDmg = sim.EstimateHitDamage(caster, target, rawDmg, magical: true);
-                var prevSource = sim.activeDamageSource;
-                sim.activeDamageSource = DamageSourceKind.Ability;
-                float dealt;
-                try { dealt = sim.ApplyMagicalDamage(caster, target, rawDmg, isDirect: true); }
-                finally { sim.activeDamageSource = prevSource; }
-                if (rawDmg > 0f && sim.WasHitCountered(caster, target, dealt)) continue;
-                if (target.IsAlive && target.IsTargetable && stunDur > 0f)
-                    sim.ApplyModifier<StunModifier>(target, caster, stunDur, isDirect: true);
-                if (sim.CanDisplaceAfterHit(caster, target, preHp, dealt > 0f ? dealt : estDmg))
-                    sim.ApplyKnockback(target, caster, moveDir, 140f, 0.18f, height: 24f, isDirect: true, source: recast);
-                if (qIdx >= 0)
-                    sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, qIdx, position: target.Position, secondaryId: HeiQ.CuePropImpact);
+                    float preHp = target.Health;
+                    float estDmg = sim.EstimateHitDamage(caster, target, rawDmg, magical: true);
+                    var prevSource = sim.activeDamageSource;
+                    int prevStrikeLevel = strikeLevel;
+                    sim.activeDamageSource = DamageSourceKind.Ability;
+                    strikeLevel = level;
+                    float dealt;
+                    try { dealt = sim.ApplyMagicalDamage(caster, target, rawDmg, isDirect: true); }
+                    finally { sim.activeDamageSource = prevSource; strikeLevel = prevStrikeLevel; }
+                    if (rawDmg > 0f && sim.WasHitCountered(caster, target, dealt)) continue;
+                    if (target.IsAlive && target.IsTargetable && stunDur > 0f)
+                        sim.ApplyModifier<StunModifier>(target, caster, stunDur, isDirect: true);
+                    if (sim.CanDisplaceAfterHit(caster, target, preHp, dealt > 0f ? dealt : estDmg))
+                        sim.ApplyKnockback(target, caster, moveDir, 140f, 0.18f, height: 24f, isDirect: true, source: strikeAbility);
+                    if (qIdx >= 0)
+                        sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, qIdx, position: target.Position, secondaryId: HeiQ.CuePropImpact);
+                }
             }
         }
 
@@ -579,40 +608,49 @@ namespace Fbt.Core
                 int level = baseLevel > 0 ? Simulation.BoostCombatLevel(caster, baseLevel, out clampDelta) : 0;
                 float rawDmg = caster.Agility * (fromGround ? (recast?.PullDamageAgiMult ?? 0.42f) : TowUnitThrowAgiMult) * HeiQ.EffectiveQDamageScale(caster);
                 float estDmg = sim.EstimateHitDamage(caster, victim, rawDmg, magical: true);
-                var def = sim.ResolveDefense(victim, level, aimDir, caster.Position,
-                    canParry: false, out _, isProjectile: false, blockedDamage: estDmg,
-                    attackerAbility: (Ability)recast ?? this, attacker: caster, attackLevelClampDelta: clampDelta, isUnitTargeted: true);
-                if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return;
-
-                float preHp = victim.Health;
-                float dealt = 0f;
-                if (sim.IsAuthority && rawDmg > 0f)
+                Ability strikeAbility = (Ability)recast ?? this;
+                using (sim.Acting(caster, strikeAbility))
                 {
-                    var prevSource = sim.activeDamageSource;
-                    sim.activeDamageSource = DamageSourceKind.Ability;
+                    var def = sim.ResolveDefense(victim, level, aimDir, caster.Position,
+                        canParry: false, out _, isProjectile: false, blockedDamage: estDmg,
+                        attackerAbility: strikeAbility, attacker: caster, attackLevelClampDelta: clampDelta, isUnitTargeted: true);
+                    if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return;
+
+                    float preHp = victim.Health;
+                    float dealt = 0f;
+                    int prevStrikeLevel = strikeLevel;
                     strikeLevel = level;
-                    try { dealt = sim.ApplyMagicalDamage(caster, victim, rawDmg, isDirect: true); }
-                    finally { sim.activeDamageSource = prevSource; strikeLevel = 0; }
-                }
-                if (sim.WasHitCountered(caster, victim, dealt)) return;
-                if (!sim.CanDisplaceAfterHit(caster, victim, preHp, estDmg)) return;
+                    try
+                    {
+                        if (sim.IsAuthority && rawDmg > 0f)
+                        {
+                            var prevSource = sim.activeDamageSource;
+                            sim.activeDamageSource = DamageSourceKind.Ability;
+                            try { dealt = sim.ApplyMagicalDamage(caster, victim, rawDmg, isDirect: true); }
+                            finally { sim.activeDamageSource = prevSource; }
+                        }
+                        if (sim.WasHitCountered(caster, victim, dealt)) return;
+                        if (!sim.CanDisplaceAfterHit(caster, victim, preHp, estDmg)) return;
 
-                float ground = GroundAt(sim, victim.Position);
-                float aboveGround = MathF.Max(0f, lastTowZ - ground);
-                float throwDur = Math.Clamp(throwDist / TowUnitThrowSpeed, 0.22f, 0.65f);
-                sim.ApplyKnockback(victim, caster, aimDir, throwDist, throwDur,
-                    height: 0f, isDirect: true, source: (Ability)recast ?? this, passThroughTerrain: true);
-                if (victim.Knockback != null)
-                {
-                    ThrownUnitId = victim.Id;
-                    ThrownDir = aimDir;
-                    ThrownExpectedEnd = dest;
-                    ThrownRemaining = throwDur + 0.14f;
-                    ThrownStartHeight = Math.Clamp(aboveGround, 0f, 2500f);
-                    ThrownHitMask = 0UL;
-                    MarkThrownHit(sim, victim);
-                    ThrownHitWall = spinHitWall;
-                    ThrownFromGround = fromGround;
+                        float ground = GroundAt(sim, victim.Position);
+                        float aboveGround = MathF.Max(0f, lastTowZ - ground);
+                        float throwDur = Math.Clamp(throwDist / TowUnitThrowSpeed, 0.22f, 0.65f);
+                        sim.ApplyKnockback(victim, caster, aimDir, throwDist, throwDur,
+                            height: 0f, isDirect: true, source: strikeAbility, passThroughTerrain: true);
+                        if (victim.Knockback != null)
+                        {
+                            ThrownUnitId = victim.Id;
+                            ThrownDir = aimDir;
+                            ThrownExpectedEnd = dest;
+                            ThrownRemaining = throwDur + 0.14f;
+                            ThrownStartHeight = Math.Clamp(aboveGround, 0f, 2500f);
+                            ThrownHitMask = 0UL;
+                            MarkThrownHit(sim, victim);
+                            ThrownHitWall = spinHitWall;
+                            ThrownFromGround = fromGround;
+                        }
+                    }
+                    finally { strikeLevel = prevStrikeLevel; }
                 }
                 return;
             }
@@ -675,6 +713,8 @@ namespace Fbt.Core
 
             ThrownRemaining -= dt;
             var recast = HeiQ.Of(caster)?.Recast;
+            Ability strikeAbility = (Ability)recast ?? this;
+            int level = recast != null ? recast.EffectiveCombatLevel(caster) : 0;
             int idx = caster.abilities.IndexOf(this);
 
             // Bowling collision against other enemies along the thrown hero's flight path.
@@ -682,36 +722,41 @@ namespace Fbt.Core
             {
                 float r2 = TowUnitBowlingRadius * TowUnitBowlingRadius;
                 var units = sim.Units;
-                for (int i = 0; i < units.Count; i++)
+                using (sim.Acting(caster, strikeAbility))
                 {
-                    var other = units[i];
-                    if (other == null || other == victim || !other.IsAlive || !other.IsTargetable
-                        || other.Kind == UnitKind.Ward)
-                        continue;
-                    if (other.Id >= 0 && other.Id < 64 && (ThrownHitMask & (1UL << other.Id)) != 0UL)
-                        continue;
-                    if (Vector2.DistanceSquared(victim.Position, other.Position) > r2)
-                        continue;
-                    if (!sim.CanHitEnemy(caster, other, isDirect: true))
-                        continue;
-
-                    MarkThrownHit(sim, other);
-
-                    float rawDmg = caster.Agility * TowUnitBowlingAgiMult;
-                    var prevSource = sim.activeDamageSource;
-                    sim.activeDamageSource = DamageSourceKind.Ability;
-                    float dealt;
-                    try { dealt = sim.ApplyMagicalDamage(caster, other, rawDmg, isDirect: true); }
-                    finally { sim.activeDamageSource = prevSource; }
-
-                    if (!sim.WasHitCountered(caster, other, dealt) && other.IsAlive && other.IsTargetable)
+                    for (int i = 0; i < units.Count; i++)
                     {
-                        sim.ApplyModifier<StunModifier>(other, caster, TowUnitBowlingStun, isDirect: true);
-                        var pushDir = Simulation.SafeDirection(victim.Position, other.Position, ThrownDir, out _);
-                        sim.ApplyKnockback(other, caster, pushDir, 180f, 0.18f, height: 28f, isDirect: true, source: (Ability)recast ?? this);
+                        var other = units[i];
+                        if (other == null || other == victim || !other.IsAlive || !other.IsTargetable
+                            || other.Kind == UnitKind.Ward)
+                            continue;
+                        if (other.Id >= 0 && other.Id < 64 && (ThrownHitMask & (1UL << other.Id)) != 0UL)
+                            continue;
+                        if (Vector2.DistanceSquared(victim.Position, other.Position) > r2)
+                            continue;
+                        if (!sim.CanHitEnemy(caster, other, isDirect: true))
+                            continue;
+
+                        MarkThrownHit(sim, other);
+
+                        float rawDmg = caster.Agility * TowUnitBowlingAgiMult;
+                        var prevSource = sim.activeDamageSource;
+                        int prevStrikeLevel = strikeLevel;
+                        sim.activeDamageSource = DamageSourceKind.Ability;
+                        strikeLevel = level;
+                        float dealt;
+                        try { dealt = sim.ApplyMagicalDamage(caster, other, rawDmg, isDirect: true); }
+                        finally { sim.activeDamageSource = prevSource; strikeLevel = prevStrikeLevel; }
+
+                        if (!sim.WasHitCountered(caster, other, dealt) && other.IsAlive && other.IsTargetable)
+                        {
+                            sim.ApplyModifier<StunModifier>(other, caster, TowUnitBowlingStun, isDirect: true);
+                            var pushDir = Simulation.SafeDirection(victim.Position, other.Position, ThrownDir, out _);
+                            sim.ApplyKnockback(other, caster, pushDir, 180f, 0.18f, height: 28f, isDirect: true, source: strikeAbility);
+                        }
+                        if (idx >= 0)
+                            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: other.Position, secondaryId: CueTowThrowImpact);
                     }
-                    if (idx >= 0)
-                        sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: other.Position, secondaryId: CueTowThrowImpact);
                 }
             }
 
@@ -727,20 +772,25 @@ namespace Fbt.Core
 
                 if (sim.IsAuthority && victim.IsAlive && victim.IsTargetable && sim.CanAffect(caster, victim, isDirect: true))
                 {
-                    if (slammedWall)
+                    using (sim.Acting(caster, strikeAbility))
                     {
-                        float wallDmg = caster.Agility * EffectiveTowWallSlamBonusAgiMult(caster);
-                        var prevSource = sim.activeDamageSource;
-                        sim.activeDamageSource = DamageSourceKind.Ability;
-                        float dealt;
-                        try { dealt = sim.ApplyMagicalDamage(caster, victim, wallDmg, isDirect: true); }
-                        finally { sim.activeDamageSource = prevSource; }
-                        if (!sim.WasHitCountered(caster, victim, dealt) && victim.IsAlive)
-                            sim.ApplyModifier<StunModifier>(victim, caster, TowUnitWallStun, isDirect: true);
-                    }
-                    else
-                    {
-                        sim.ApplyModifier<StunModifier>(victim, caster, TowUnitLandStun, isDirect: true);
+                        if (slammedWall)
+                        {
+                            float wallDmg = caster.Agility * EffectiveTowWallSlamBonusAgiMult(caster);
+                            var prevSource = sim.activeDamageSource;
+                            int prevStrikeLevel = strikeLevel;
+                            sim.activeDamageSource = DamageSourceKind.Ability;
+                            strikeLevel = level;
+                            float dealt;
+                            try { dealt = sim.ApplyMagicalDamage(caster, victim, wallDmg, isDirect: true); }
+                            finally { sim.activeDamageSource = prevSource; strikeLevel = prevStrikeLevel; }
+                            if (!sim.WasHitCountered(caster, victim, dealt) && victim.IsAlive)
+                                sim.ApplyModifier<StunModifier>(victim, caster, TowUnitWallStun, isDirect: true);
+                        }
+                        else
+                        {
+                            sim.ApplyModifier<StunModifier>(victim, caster, TowUnitLandStun, isDirect: true);
+                        }
                     }
                 }
 
@@ -749,31 +799,36 @@ namespace Fbt.Core
                 {
                     float impactR2 = TowThrowImpactRadius * TowThrowImpactRadius;
                     var units = sim.Units;
-                    for (int i = 0; i < units.Count; i++)
+                    using (sim.Acting(caster, strikeAbility))
                     {
-                        var other = units[i];
-                        if (other == null || other == victim || !other.IsAlive || !other.IsTargetable
-                            || other.Kind == UnitKind.Ward)
-                            continue;
-                        if (other.Id >= 0 && other.Id < 64 && (ThrownHitMask & (1UL << other.Id)) != 0UL)
-                            continue;
-                        if (Vector2.DistanceSquared(victim.Position, other.Position) > impactR2)
-                            continue;
-                        if (!sim.CanHitEnemy(caster, other, isDirect: false))
-                            continue;
-                        MarkThrownHit(sim, other);
-
-                        float splashDmg = caster.Agility * TowUnitBowlingAgiMult;
-                        var prevSource = sim.activeDamageSource;
-                        sim.activeDamageSource = DamageSourceKind.Ability;
-                        float dealt;
-                        try { dealt = sim.ApplyMagicalDamage(caster, other, splashDmg, isDirect: false); }
-                        finally { sim.activeDamageSource = prevSource; }
-                        if (!sim.WasHitCountered(caster, other, dealt) && other.IsAlive && other.IsTargetable)
+                        for (int i = 0; i < units.Count; i++)
                         {
-                            sim.ApplyModifier<StunModifier>(other, caster, TowUnitBowlingStun, isDirect: false);
-                            var pushDir = Simulation.SafeDirection(victim.Position, other.Position, ThrownDir, out _);
-                            sim.ApplyKnockback(other, caster, pushDir, 160f, 0.18f, height: 26f, isDirect: false, source: (Ability)recast ?? this);
+                            var other = units[i];
+                            if (other == null || other == victim || !other.IsAlive || !other.IsTargetable
+                                || other.Kind == UnitKind.Ward)
+                                continue;
+                            if (other.Id >= 0 && other.Id < 64 && (ThrownHitMask & (1UL << other.Id)) != 0UL)
+                                continue;
+                            if (Vector2.DistanceSquared(victim.Position, other.Position) > impactR2)
+                                continue;
+                            if (!sim.CanHitEnemy(caster, other, isDirect: false))
+                                continue;
+                            MarkThrownHit(sim, other);
+
+                            float splashDmg = caster.Agility * TowUnitBowlingAgiMult;
+                            var prevSource = sim.activeDamageSource;
+                            int prevStrikeLevel = strikeLevel;
+                            sim.activeDamageSource = DamageSourceKind.Ability;
+                            strikeLevel = level;
+                            float dealt;
+                            try { dealt = sim.ApplyMagicalDamage(caster, other, splashDmg, isDirect: false); }
+                            finally { sim.activeDamageSource = prevSource; strikeLevel = prevStrikeLevel; }
+                            if (!sim.WasHitCountered(caster, other, dealt) && other.IsAlive && other.IsTargetable)
+                            {
+                                sim.ApplyModifier<StunModifier>(other, caster, TowUnitBowlingStun, isDirect: false);
+                                var pushDir = Simulation.SafeDirection(victim.Position, other.Position, ThrownDir, out _);
+                                sim.ApplyKnockback(other, caster, pushDir, 160f, 0.18f, height: 26f, isDirect: false, source: strikeAbility);
+                            }
                         }
                     }
                 }

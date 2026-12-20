@@ -84,10 +84,22 @@ namespace Fbt.Core
                 var victim = q.GetTetheredTarget(sim, caster);
                 if (victim == null || !victim.IsAlive || victim.Kind == UnitKind.Ward || victim.Id == AnchorUnitId) return;
                 var tether = HeiWireTetherModifier.Of(victim, caster);
+                int towLevel = q.EffectiveCombatLevel(caster);
                 if (!sim.CanHitEnemy(caster, victim, isDirect: true)
-                    || !Simulation.CanGrabEnemy(sim, caster, victim, q.EffectiveCombatLevel(caster))
+                    || !Simulation.CanGrabEnemy(sim, caster, victim, towLevel)
                     || (tether != null && sim.IsStunBlocked(victim, caster, tether)))
                     return;
+                if (sim.IsAuthority)
+                {
+                    int prevStrikeLevel = strikeLevel;
+                    strikeLevel = towLevel;
+                    try
+                    {
+                        if (sim.IsSkillControlIntercepted(caster, victim, this))
+                            return;
+                    }
+                    finally { strikeLevel = prevStrikeLevel; }
+                }
 
                 TowTargetId = victim.Id;
                 TowPropId = -1;

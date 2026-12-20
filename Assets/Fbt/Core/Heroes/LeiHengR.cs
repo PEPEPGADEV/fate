@@ -41,7 +41,7 @@ namespace Fbt.Core
         public Vector2 LeapOrigin { get; private set; }
         public float LeapDistance { get; private set; }
         public float LeapSpeedMult { get; private set; }
-        public int LeapAttackLevel { get; private set; }
+        public int LeapAttackLevel { get; private set; } = -1;
         public sbyte LeapLevelClampDelta { get; private set; }
         public int DeferredOverheatRounds { get; private set; }
 
@@ -139,7 +139,7 @@ namespace Fbt.Core
         }
 
         // The slam lands with the LVL of its leap.
-        internal override int HitLevel(Unit caster) => LeapAttackLevel > 0 ? LeapAttackLevel : EffectiveCombatLevel(caster);
+        internal override int HitLevel(Unit caster) => LeapAttackLevel >= 0 ? LeapAttackLevel : EffectiveCombatLevel(caster);
 
         protected internal override bool CanCast(Simulation sim, Unit caster) => !Leaping;
 
@@ -206,6 +206,8 @@ namespace Fbt.Core
             {
                 Leaping = false;
                 LeapSpeedMult = 0f;
+                LeapAttackLevel = -1;
+                LeapLevelClampDelta = 0;
                 FlushDeferredOverheat(sim, caster);
             }
         }
@@ -226,93 +228,101 @@ namespace Fbt.Core
             Leaping = false;
             float speedMult = LeapSpeedMult > 0f ? LeapSpeedMult : 1f;
             LeapSpeedMult = 0f;
-            if (!caster.IsAlive || (reason != DashEnd.Completed && reason != DashEnd.Duration))
+            try
             {
-                FlushDeferredOverheat(sim, caster);
-                return;
-            }
-
-            var d = LeiHengD.Of(caster);
-            int rounds = Math.Max(0, LeapRoundsSpent);
-            int attackLevel = LeapAttackLevel > 0 ? LeapAttackLevel : EffectiveCombatLevel(caster);
-            int clampDelta = LeapAttackLevel > 0 ? LeapLevelClampDelta : 0;
-            float innerRawDmg = LeiHengD.AttackPower(caster) * SlamDamageMultiplier(caster, LeapAmmo, rounds, speedMult);
-            float outerRawDmg = innerRawDmg * 0.5f;
-            int burnPerRound = LeapAmmo == LeiHengAmmoKind.Savage ? SavageBurnStacks
-                : LeapAmmo == LeiHengAmmoKind.Tigermark ? BurnStacks
-                : 0;
-            int burnStacks = burnPerRound * rounds;
-
-            float slamR = SlamRadius + Simulation.HullRadius;
-            float outerR = BlastOuterRadius + Simulation.HullRadius;
-            float slamR2 = slamR * slamR;
-            float outerR2 = outerR * outerR;
-            bool hasOuterBlast = rounds > 0 && BlastOuterRadius > SlamRadius;
-            float searchR2 = hasOuterBlast ? outerR2 : slamR2;
-            var forward = Simulation.SafeForward(caster);
-            d?.TriggerBladeDeflection(sim, caster, forward, SlamRadius, 360f);
-
-            var units = sim.Units;
-            for (int i = 0; i < units.Count; i++)
-            {
-                var enemy = units[i];
-                if (!sim.CanHitEnemy(caster, enemy)) continue;
-                var seen = sim.SeenPosition(caster, enemy);
-                var delta = seen - caster.Position;
-                float distSq = delta.LengthSquared();
-                if (distSq > searchR2) continue;
-
-                var travel = distSq > 1e-6f ? delta : forward;
-                if (distSq <= slamR2)
+                if (!caster.IsAlive || (reason != DashEnd.Completed && reason != DashEnd.Duration))
                 {
-                    var def = sim.ResolveDefense(enemy, attackLevel, travel, caster.Position, canParry: false, out _, seen,
-                        blockedDamage: sim.EstimateHitDamage(caster, enemy, innerRawDmg, magical: true),
-                        attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
-                    if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
-                        continue;
-
-                    float preHitHp = enemy.Health;
-                    float dealt = sim.ApplyMagicalDamage(caster, enemy, innerRawDmg);
-                    if (sim.WasHitCountered(caster, enemy, dealt)) continue;
-                    if (enemy.IsAlive)
-                    {
-                        d?.AddTremor(sim, caster, enemy, TremorStacks);
-                        if (burnStacks > 0)
-                            d?.ApplyBurn(sim, caster, enemy, burnStacks);
-                        ApplyBlastSlow(sim, caster, enemy);
-                        if (SlamStunDuration > 0f)
-                            sim.ApplyModifier<StunModifier>(enemy, caster, SlamStunDuration);
-                        if (SlamKnockupHeight > 0f && SlamKnockupDuration > 0f && sim.CanDisplaceAfterHit(caster, enemy, preHitHp, dealt))
-                            sim.ApplyKnockback(enemy, caster, travel, 0f, SlamKnockupDuration, height: SlamKnockupHeight, source: this);
-                        d?.TriggerTremorBurst(sim, caster, enemy, isScorch: false);
-                    }
+                    FlushDeferredOverheat(sim, caster);
+                    return;
                 }
-                else if (hasOuterBlast)
-                {
-                    var def = sim.ResolveDefense(enemy, attackLevel, travel, caster.Position, canParry: false, out _, seen,
-                        blockedDamage: sim.EstimateHitDamage(caster, enemy, outerRawDmg, magical: true),
-                        attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
-                    if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
-                        continue;
 
-                    float dealt = sim.ApplyMagicalDamage(caster, enemy, outerRawDmg);
-                    if (sim.WasHitCountered(caster, enemy, dealt)) continue;
-                    if (enemy.IsAlive)
+                var d = LeiHengD.Of(caster);
+                int rounds = Math.Max(0, LeapRoundsSpent);
+                int attackLevel = LeapAttackLevel >= 0 ? LeapAttackLevel : EffectiveCombatLevel(caster);
+                int clampDelta = LeapAttackLevel >= 0 ? LeapLevelClampDelta : 0;
+                float innerRawDmg = LeiHengD.AttackPower(caster) * SlamDamageMultiplier(caster, LeapAmmo, rounds, speedMult);
+                float outerRawDmg = innerRawDmg * 0.5f;
+                int burnPerRound = LeapAmmo == LeiHengAmmoKind.Savage ? SavageBurnStacks
+                    : LeapAmmo == LeiHengAmmoKind.Tigermark ? BurnStacks
+                    : 0;
+                int burnStacks = burnPerRound * rounds;
+
+                float slamR = SlamRadius + Simulation.HullRadius;
+                float outerR = BlastOuterRadius + Simulation.HullRadius;
+                float slamR2 = slamR * slamR;
+                float outerR2 = outerR * outerR;
+                bool hasOuterBlast = rounds > 0 && BlastOuterRadius > SlamRadius;
+                float searchR2 = hasOuterBlast ? outerR2 : slamR2;
+                var forward = Simulation.SafeForward(caster);
+                d?.TriggerBladeDeflection(sim, caster, forward, SlamRadius, 360f);
+
+                var units = sim.Units;
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var enemy = units[i];
+                    if (!sim.CanHitEnemy(caster, enemy)) continue;
+                    var seen = sim.SeenPosition(caster, enemy);
+                    var delta = seen - caster.Position;
+                    float distSq = delta.LengthSquared();
+                    if (distSq > searchR2) continue;
+
+                    var travel = distSq > 1e-6f ? delta : forward;
+                    if (distSq <= slamR2)
                     {
-                        if (TremorStacks > 0)
+                        var def = sim.ResolveDefense(enemy, attackLevel, travel, caster.Position, canParry: false, out _, seen,
+                            blockedDamage: sim.EstimateHitDamage(caster, enemy, innerRawDmg, magical: true),
+                            attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
+                        if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
+                            continue;
+
+                        float preHitHp = enemy.Health;
+                        float dealt = sim.ApplyMagicalDamage(caster, enemy, innerRawDmg);
+                        if (sim.WasHitCountered(caster, enemy, dealt)) continue;
+                        if (enemy.IsAlive)
+                        {
                             d?.AddTremor(sim, caster, enemy, TremorStacks);
-                        if (burnStacks > 0)
-                            d?.ApplyBurn(sim, caster, enemy, burnStacks);
-                        ApplyBlastSlow(sim, caster, enemy);
+                            if (burnStacks > 0)
+                                d?.ApplyBurn(sim, caster, enemy, burnStacks);
+                            ApplyBlastSlow(sim, caster, enemy);
+                            if (SlamStunDuration > 0f)
+                                sim.ApplyModifier<StunModifier>(enemy, caster, SlamStunDuration);
+                            if (SlamKnockupHeight > 0f && SlamKnockupDuration > 0f && sim.CanDisplaceAfterHit(caster, enemy, preHitHp, dealt))
+                                sim.ApplyKnockback(enemy, caster, travel, 0f, SlamKnockupDuration, height: SlamKnockupHeight, source: this);
+                            d?.TriggerTremorBurst(sim, caster, enemy, isScorch: false);
+                        }
+                    }
+                    else if (hasOuterBlast)
+                    {
+                        var def = sim.ResolveDefense(enemy, attackLevel, travel, caster.Position, canParry: false, out _, seen,
+                            blockedDamage: sim.EstimateHitDamage(caster, enemy, outerRawDmg, magical: true),
+                            attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
+                        if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
+                            continue;
+
+                        float dealt = sim.ApplyMagicalDamage(caster, enemy, outerRawDmg);
+                        if (sim.WasHitCountered(caster, enemy, dealt)) continue;
+                        if (enemy.IsAlive)
+                        {
+                            if (TremorStacks > 0)
+                                d?.AddTremor(sim, caster, enemy, TremorStacks);
+                            if (burnStacks > 0)
+                                d?.ApplyBurn(sim, caster, enemy, burnStacks);
+                            ApplyBlastSlow(sim, caster, enemy);
+                        }
                     }
                 }
-            }
 
-            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, caster.abilities.IndexOf(this),
-                position: caster.Position, secondaryId: (int)LeapAmmo);
-            caster.MoveTarget = null;
-            caster.LockRemaining = Math.Max(caster.LockRemaining, 0.30f);
-            FlushDeferredOverheat(sim, caster);
+                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, caster.abilities.IndexOf(this),
+                    position: caster.Position, secondaryId: (int)LeapAmmo);
+                caster.MoveTarget = null;
+                caster.LockRemaining = Math.Max(caster.LockRemaining, 0.30f);
+                FlushDeferredOverheat(sim, caster);
+            }
+            finally
+            {
+                LeapAttackLevel = -1;
+                LeapLevelClampDelta = 0;
+            }
         }
 
         void FlushDeferredOverheat(Simulation sim, Unit caster)
@@ -377,7 +387,7 @@ namespace Fbt.Core
         internal override bool HasSnapshotState =>
             Leaping || LeapAmmo != LeiHengAmmoKind.None || LeapRoundsSpent != 0
             || LeapOrigin != default || LeapDistance != 0f || LeapSpeedMult != 0f
-            || LeapAttackLevel != 0 || LeapLevelClampDelta != 0
+            || LeapAttackLevel >= 0 || LeapLevelClampDelta != 0
             || DeferredOverheatRounds != 0;
 
         internal override void WriteState(BinaryWriter w)
@@ -389,7 +399,7 @@ namespace Fbt.Core
             w.Write(LeapOrigin.Y);
             w.Write(LeapDistance);
             w.Write(LeapSpeedMult);
-            w.Write((byte)Math.Clamp(LeapAttackLevel, 0, 5));
+            w.Write((sbyte)Math.Clamp(LeapAttackLevel, -1, 5));
             w.Write(LeapLevelClampDelta);
             w.Write(DeferredOverheatRounds);
         }
@@ -402,7 +412,7 @@ namespace Fbt.Core
             var origin = new Vector2(r.ReadSingle(), r.ReadSingle());
             LeapDistance = r.ReadSingle();
             float leapSpeedMult = r.ReadSingle();
-            byte leapLevel = r.ReadByte();
+            sbyte leapLevel = r.ReadSByte();
             sbyte leapClamp = r.ReadSByte();
             int deferredOverheat = r.ReadInt32();
 
@@ -411,7 +421,7 @@ namespace Fbt.Core
                 || !Simulation.IsFinite(origin)
                 || !(LeapDistance >= 0f && LeapDistance <= 10000f)
                 || !float.IsFinite(leapSpeedMult) || leapSpeedMult < 0f || leapSpeedMult > 5f
-                || leapLevel > 5
+                || leapLevel < -1 || leapLevel > 5
                 || leapClamp < -5 || leapClamp > 5
                 || deferredOverheat < 0 || deferredOverheat > 20)
                 throw new InvalidDataException("Bad LeiHengR snapshot state.");
@@ -433,7 +443,7 @@ namespace Fbt.Core
             LeapOrigin = default;
             LeapDistance = 0f;
             LeapSpeedMult = 0f;
-            LeapAttackLevel = 0;
+            LeapAttackLevel = -1;
             LeapLevelClampDelta = 0;
             DeferredOverheatRounds = 0;
         }

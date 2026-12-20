@@ -379,5 +379,141 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(server.Open || client.Open);
             Assert.AreEqual(ValencinaD.Of(link.ServerUnit).Drum, ValencinaD.Of(link.Client.OwnUnit).Drum);
         }
+
+        [Test]
+        public void G_ForceEndCombo_ClearsDisposalAndPin_AndTriggersOverheatAtZeroEye()
+        {
+            OpenDisposal();
+            PlayDisposal(4);
+            Assert.IsTrue(Disposal.Running);
+            Assert.Greater(Disposal.RecastRemaining, 0f);
+            Assert.IsTrue(enemy.IsStunned, "G4 must pin the target.");
+            LoseEyeTo(0);
+            Assert.IsFalse(d.Overheated, "Overheat waits while Disposal is running.");
+
+            sim.ForceEndHeroCombos(v);
+
+            Assert.IsFalse(Disposal.Running, "ForceEndCombo must end Disposal.");
+            Assert.AreEqual(0f, Disposal.RecastRemaining);
+            Assert.AreEqual(0, Disposal.NextStrike);
+            Assert.IsFalse(enemy.IsStunned, "ForceEndCombo must release the G4 pin.");
+            Assert.AreEqual(ValencinaRhythmChain.None, d.Rhythm);
+            Assert.IsTrue(d.Overheated, "ForceEndCombo at 0 Eye must allow overheat.");
+        }
+
+        [Test]
+        public void G_ReleasePinned_PreservesUnrelatedStuns()
+        {
+            OpenDisposal();
+            var ally = sim.Spawn(0, new Vector2(0f, 300f), 2000f, 300f);
+            PlayDisposal(4);
+            Assert.IsTrue(enemy.IsStunned);
+            sim.ApplyModifier<StunModifier>(enemy, ally, 2.0f);
+            sim.Step();
+            // Refresh with a longer stun from v herself (e.g., item/Tremor).
+            sim.ApplyModifier<StunModifier>(enemy, v, 2.5f);
+            sim.ForceEndHeroCombos(v);
+            Assert.IsTrue(enemy.IsStunned, "Releasing G4 pin must never wipe unrelated ally or refreshed stuns.");
+        }
+
+        [Test]
+        public void G_MarkAnother_IgnoresBenchedEnemyHeroesInRound8Duel_AndZeroEye()
+        {
+            // 1) Round 8 Duel: killing the active enemy duelist must NEVER mark a benched enemy hero.
+            var duelSim = new Simulation();
+            var val = duelSim.Spawn(0, Vector2.Zero, 2000f, 310f, Loadouts.Valencina);
+            var allyBench = duelSim.Spawn(0, new Vector2(0f, 200f), 2000f, 310f, Loadouts.Proto);
+            var foe1 = duelSim.Spawn(1, new Vector2(500f, 0f), 2000f, 310f, Loadouts.Proto);
+            var foe2 = duelSim.Spawn(1, new Vector2(500f, 200f), 2000f, 310f, Loadouts.Proto);
+            duelSim.StartMatch(Vector2.Zero, new Vector2(500f, 0f), buyTime: 0f);
+            duelSim.StartDuelEventRound(showBriefing: false);
+            // Put Valencina on Team 0's entry seal so she is guaranteed Duelist0.
+            Assert.IsTrue(duelSim.Apply(val, Order.Move(MapNavGrid.DuelLobby0SealCenter)));
+            for (int i = 0; i < Ticks(4); i++) duelSim.Step();
+            Assert.AreEqual(val.Id, duelSim.Rounds.Duel.Candidate0Id);
+            int selTicks = Ticks(duelSim.Rounds.Duel.SelectionRemaining + 0.1f);
+            for (int i = 0; i < selTicks; i++) duelSim.Step();
+            int introTicks = Ticks(duelSim.Rounds.Duel.IntroRemaining + 0.1f);
+            for (int i = 0; i < introTicks; i++) duelSim.Step();
+            Assert.IsTrue(duelSim.Rounds.Duel.IsFighting);
+            Assert.AreEqual(val.Id, duelSim.Rounds.Duel.Duelist0Id);
+            var activeFoe = duelSim.GetUnit(duelSim.Rounds.Duel.Duelist1Id);
+            var benchedFoe = activeFoe == foe1 ? foe2 : foe1;
+            Assert.IsTrue(duelSim.IsBenchedInDuel(benchedFoe));
+            Assert.IsFalse(duelSim.IsBenchedInDuel(activeFoe));
+
+            var g = ValencinaG.Of(val);
+            int gIdx = val.abilities.IndexOf(g);
+            g.Running = true;
+            activeFoe.Health = 1f;
+            using (duelSim.Acting(val, gIdx))
+                duelSim.ApplyDamage(val, activeFoe, 500f);
+            Assert.IsFalse(activeFoe.IsAlive);
+            Assert.AreEqual(-1, ValencinaT.Of(val).PreyId, "MarkAnother must ignore benched enemy heroes in Round 8 Duel.");
+
+            // 2) Zero Eye: killing with G at 0 Eye must not apply a new hunt mark.
+            SetUp();
+            var other = sim.Spawn(1, new Vector2(0f, 900f), 5000f, 300f, Loadouts.Proto);
+            OpenDisposal();
+            LoseEyeTo(1);
+            Press(G);
+            sim.Step();
+            LoseEyeTo(0);
+            Assert.AreEqual(0, d.Eye);
+            enemy.Health = 1f;
+            UntilStrike(0);
+            Assert.IsFalse(enemy.IsAlive);
+            Assert.AreEqual(-1, Hunt.PreyId, "MarkAnother must not mark another hero when Eye is 0.");
+            Assert.IsTrue(other.IsAlive);
+        }
+
+        [Test]
+        public void G_ResetRoundUsageCooldown_Returns300_AndZelretchMidSeriesDoesNotAllowDoubleG()
+        {
+            // 1) Spent G returns 300 s cooldown cost to upgraded Zelretch.
+            sim.StartMatch(Vector2.Zero, new Vector2(500f, 0f), buyTime: 0f);
+            var rin = sim.SpawnMaster(v, Loadouts.Rin);
+            rin.MasterUpgraded = true;
+            Assert.IsTrue(sim.GiveHeroRelic(v));
+            int swordSlot = v.FindItemSlot(ItemId.ZelretchSword);
+            Assert.GreaterOrEqual(swordSlot, 0);
+
+            OpenDisposal();
+            Assert.AreEqual(0f, Disposal.ResetRoundUsageCooldown(), "Unused G must return 0.");
+            Press(G);
+            UntilStrike(2);
+            UntilStrike(0);
+            Assert.IsTrue(Disposal.UsedThisRound && !Disposal.Open && !Disposal.Running);
+
+            Assert.IsTrue(sim.Apply(v, Order.UseItem(swordSlot)));
+            Assert.IsTrue(Disposal.Open && !Disposal.UsedThisRound, "Upgraded Zelretch must re-open spent Disposal.");
+            Assert.GreaterOrEqual(v.Inventory[swordSlot].CooldownRemaining, 300f - 0.1f, "Upgraded Zelretch must pay 300 s for refreshing Disposal.");
+
+            // 2) Casting upgraded Zelretch mid-G2..G5 must NOT allow an immediate second Disposal.
+            SetUp();
+            sim.StartMatch(Vector2.Zero, new Vector2(500f, 0f), buyTime: 0f);
+            var rin2 = sim.SpawnMaster(v, Loadouts.Rin);
+            rin2.MasterUpgraded = true;
+            Assert.IsTrue(sim.GiveHeroRelic(v));
+            int sword2 = v.FindItemSlot(ItemId.ZelretchSword);
+            OpenDisposal();
+            Press(G);
+            UntilStrike(2);
+            Assert.IsTrue(Disposal.Running);
+
+            Assert.IsTrue(sim.Apply(v, Order.UseItem(sword2)));
+            Assert.IsFalse(Disposal.Open, "Zelretch mid-series must not re-open Disposal while Running.");
+            Assert.IsTrue(Disposal.UsedThisRound);
+
+            // Finish G2..G5 without killing enemy.
+            for (int next = 2; next <= 5; next++)
+            {
+                UntilStrike(next);
+                PressGolden(G);
+            }
+            UntilStrike(0);
+            Assert.IsFalse(Disposal.Open, "After finishing Disposal, Zelretch used mid-series must not leave a second G open.");
+            Assert.IsFalse(sim.Apply(v, Order.Cast(G, East)), "Double-G exploit must be blocked.");
+        }
     }
 }

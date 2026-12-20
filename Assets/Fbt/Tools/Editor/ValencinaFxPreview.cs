@@ -164,7 +164,7 @@ namespace Fbt.Tools
             new Skill
             {
                 // Lunge 400 u at 1400 u/s through the target, a turn back, then blows 0.14 / 0.14 / 0.2 s after presses in the golden zones.
-                // The same clip pieces as UnitViews.Valencina poses.
+                // The same clip pieces as ValencinaLoadoutView poses.
                 Clip = "skill_3_d", To = 3.1f, Rate = 1f, Target = 2.6f, Focus = 2.2f,
                 ClipAt = t => t < 0.286f ? Mathf.Lerp(0.20f, 0.34f, t / 0.286f) : t < 0.64f ? 0.34f
                     : t < 0.78f ? Mathf.Lerp(0.60f, 0.79f, (t - 0.64f) / 0.14f) : t < 1.23f ? Out(0.79f, 0.88f, t - 0.78f)
@@ -178,7 +178,7 @@ namespace Fbt.Tools
             new Skill
             {
                 // Cast 0.25 s, thrust at 1900 u/s into a target 5.4 m away, shot, push 150 u; press, the same at 1800 u/s; press, a 450 u pass.
-                // The same clip pieces and rates as UnitViews.Valencina plays. Every shot spends a round, gold needs a press.
+                // The same clip pieces and rates as ValencinaLoadoutView plays. Every shot spends a round, gold needs a press.
                 Clip = "skill_4_f", To = 2.9f, Rate = 1f, Back = 5f, Focus = 0.6f,
                 ClipAt = t => t < 0.25f ? t * 0.68f : t < 0.464f ? 0.17f + (t - 0.25f) * 0.855f : t < 0.884f ? Mathf.Min(0.56f + t - 0.464f, 0.98f)
                     : t < 1.117f ? 0.98f + (t - 0.884f) * 0.943f : t < 1.617f ? Mathf.Min(1.20f + t - 1.117f, 1.66f) : Mathf.Min(1.69f + (t - 1.617f) * 1.553f, 2.70f),
@@ -209,7 +209,7 @@ namespace Fbt.Tools
             new Skill
             {
                 // Cast 0.25 s, 1900 u/s into a target 5.4 m away, push 150 u; casts 0.15 and 0.2 s with the same at 1800 u/s; cast 0.35 s, a 450 u pass.
-                // The same clip pieces and rates as UnitViews.Valencina plays.
+                // The same clip pieces and rates as ValencinaLoadoutView plays.
                 Clip = "skill_5_r", To = 3.9f, Rate = 1f, Back = 6f, Focus = 0.3f,
                 ClipAt = t => t < 0.25f ? t * 0.68f : t < 0.464f ? 0.17f + (t - 0.25f) * 0.507f : t < 0.884f ? Mathf.Min(0.33f + t - 0.464f, 0.50f)
                     : t < 1.117f ? 0.53f + (t - 0.884f) * 0.429f : t < 1.537f ? 0.80f + t - 1.117f : t < 1.820f ? 1.50f + (t - 1.537f) * 1.694f
@@ -329,12 +329,31 @@ namespace Fbt.Tools
         [MenuItem("Fbt/Valencina/FX Preview")]
         static void Open() => GetWindow<ValencinaFxPreview>("Valencina FX");
 
+        void OnEnable() => EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
+
         void OnDisable()
+        {
+            EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
+            StopPreview();
+        }
+
+        void OnPlayModeStateChanged(PlayModeStateChange state)
+        {
+            if (state == PlayModeStateChange.ExitingEditMode || state == PlayModeStateChange.EnteredPlayMode)
+                StopPreview();
+        }
+
+        void StopPreview()
         {
             EditorApplication.update -= Tick;
             rig?.Dispose();
             rig = null;
-            if (view != null) DestroyImmediate(view);
+            if (view != null)
+            {
+                view.Release();
+                DestroyImmediate(view);
+                view = null;
+            }
         }
 
         void OnGUI()
@@ -374,7 +393,7 @@ namespace Fbt.Tools
         void Play(int index)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) return;
-            if (view == null) view = new RenderTexture(1280, 720, 24, RenderTextureFormat.DefaultHDR);
+            if (view == null) view = new RenderTexture(1280, 720, 24, RenderTextureFormat.DefaultHDR) { hideFlags = HideFlags.HideAndDontSave };
             rig ??= new Rig(FindSpot());
             rig.Start(SkillAt(skill = index), strike, yaw);
             last = EditorApplication.timeSinceStartup;
@@ -384,6 +403,11 @@ namespace Fbt.Tools
 
         void Tick()
         {
+            if (EditorApplication.isPlayingOrWillChangePlaymode || rig == null || view == null)
+            {
+                StopPreview();
+                return;
+            }
             float dt = Mathf.Min(0.05f, (float)(EditorApplication.timeSinceStartup - last)) * speed;
             last = EditorApplication.timeSinceStartup;
             rig.Step(dt * SkillAt(skill).Rate);
@@ -399,8 +423,14 @@ namespace Fbt.Tools
         {
             const int samples = 72;
             var main = AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath);
+            if (main == null)
+            {
+                Debug.LogError("Missing Valencina model at " + ModelPath);
+                return;
+            }
             var go = Instantiate(main);
-            go.hideFlags = HideFlags.HideAndDontSave;
+            foreach (var t in go.GetComponentsInChildren<Transform>(true))
+                t.gameObject.hideFlags = HideFlags.HideAndDontSave;
             var made = new List<BladePathSet.Sweep>();
             try
             {
@@ -428,6 +458,7 @@ namespace Fbt.Tools
             set.sweeps = made.ToArray();
             EditorUtility.SetDirty(set);
             AssetDatabase.SaveAssetIfDirty(set);
+            ValencinaFx.DisposeSharedAssets();
             foreach (var s in made) Debug.Log($"Blade path {s.id}: {s.length:0.00} m, centre {s.centre}");
         }
 
@@ -510,8 +541,8 @@ namespace Fbt.Tools
         {
             Directory.CreateDirectory(folder);
             UnityEngine.Random.InitState(7);
-            var rt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 1 };
-            var read = new Texture2D(width, height, TextureFormat.RGB24, false);
+            var rt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 1, hideFlags = HideFlags.HideAndDontSave };
+            var read = new Texture2D(width, height, TextureFormat.RGB24, false) { hideFlags = HideFlags.HideAndDontSave };
             var rig = new Rig(FindSpot()) { WalkFrom = walkFrom, Dragged = dragged };
             int count = 0;
             try
@@ -534,6 +565,7 @@ namespace Fbt.Tools
             finally
             {
                 rig.Dispose();
+                rt.Release();
                 DestroyImmediate(rt);
                 DestroyImmediate(read);
             }
@@ -615,9 +647,13 @@ namespace Fbt.Tools
 
                 var source = Camera.main;
                 var go = source != null ? Instantiate(source.gameObject) : new GameObject("cam", typeof(Camera));
-                foreach (var b in go.GetComponents<MonoBehaviour>())
-                    if (b.GetType().Name != "UniversalAdditionalCameraData") DestroyImmediate(b);
-                go.hideFlags = HideFlags.HideAndDontSave;
+                foreach (var listener in go.GetComponentsInChildren<AudioListener>(true))
+                    DestroyImmediate(listener);
+                foreach (var b in go.GetComponentsInChildren<MonoBehaviour>(true))
+                    if (b != null && (b.gameObject != go || b.GetType().Name != "UniversalAdditionalCameraData"))
+                        DestroyImmediate(b);
+                foreach (var t in go.GetComponentsInChildren<Transform>(true))
+                    t.gameObject.hideFlags = HideFlags.HideAndDontSave;
                 go.tag = "Untagged";
                 made.Add(go);
                 camera = go.GetComponent<Camera>();

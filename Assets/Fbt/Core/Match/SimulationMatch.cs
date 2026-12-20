@@ -96,6 +96,7 @@ namespace Fbt.Core
             Rounds.OvertimeGraceRemaining = 0f;
             Rounds.BaseZoneRadius = RoundState.ComputeZoneRadiusForTeamSize(MaxTeamHeroCount());
             Rounds.SelectZoneForCurrentScore();
+            ClearPendingClashOutcomes();
 
             PrepareRoundHeroes();
             OnRoundStart();
@@ -116,6 +117,7 @@ namespace Fbt.Core
         {
             if (!IsAuthority || !Rounds.Enabled) return;
             projectiles.Clear();
+            ClearPendingClashOutcomes();
             ResetMapProps();
             Rounds.Active = false;
             Rounds.PendingNextRound = false;
@@ -210,7 +212,8 @@ namespace Fbt.Core
             u.ClearBufferedOrders();
             u.ClearPendingItem();
             u.ClearPendingCast();
-            foreach (var a in u.abilities) { a.CooldownRemaining = 0f; a.ResetSnapshotState(); }
+            u.PressLag = 0;
+            foreach (var a in u.abilities) { a.CooldownRemaining = 0f; a.LastCastTick = -1; a.LastCastTargetId = -1; a.ResetSnapshotState(); }
             ResetOncePerRound(u);
             SnapHeroToTeamSpawn(u);
         }
@@ -234,6 +237,7 @@ namespace Fbt.Core
         {
             if (!IsAuthority || !Rounds.Enabled || !Rounds.Active) return;
             projectiles.Clear();
+            ClearPendingClashOutcomes();
             Rounds.Active = false;
             Rounds.BuyTimeRemaining = 0f;
             Rounds.LastEndReason = reason;
@@ -272,6 +276,7 @@ namespace Fbt.Core
         {
             if (!IsAuthority || !Rounds.Enabled) return;
             projectiles.Clear();
+            ClearPendingClashOutcomes();
             Rounds.Active = false;
             Rounds.PendingNextRound = false;
             Rounds.Team0Score = 0;

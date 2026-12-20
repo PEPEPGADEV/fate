@@ -170,7 +170,7 @@ namespace Fbt.View
             ItemId.HeiRelic => LoadIcon("Hud/item_hei_relic") ?? LoadIcon("Hud/item_hero_relic"),
             ItemId.BrunoRelic => LoadIcon("Hud/item_bruno_relic") ?? LoadIcon("Hud/item_hero_relic"),
             ItemId.RohanRelic => LoadIcon("Hud/item_rohan_relic") ?? LoadIcon("Hud/item_hero_relic"),
-            ItemId.ValencinaRelic => LoadIcon("Hud/item_valencina_relic"),
+            ItemId.ValencinaRelic => LoadIcon("Hud/item_valencina_relic") ?? LoadIcon("Hud/item_hero_relic"),
             ItemId.ZelretchSword => LoadIcon("Hud/item_zelretch_sword"),
             ItemId.PigBrick => LoadIcon("Hud/item_pig_brick"),
             ItemId.PigBrickPoint => LoadIcon("Hud/item_pig_brick_point"),
