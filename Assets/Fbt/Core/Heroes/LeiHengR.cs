@@ -138,6 +138,9 @@ namespace Fbt.Core
                 * LeiHengSlashDashBase.DashSpeedDamageFactor(effectiveSpeedMult);
         }
 
+        // The slam lands with the LVL of its leap.
+        internal override int HitLevel(Unit caster) => LeapAttackLevel > 0 ? LeapAttackLevel : EffectiveCombatLevel(caster);
+
         protected internal override bool CanCast(Simulation sim, Unit caster) => !Leaping;
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)

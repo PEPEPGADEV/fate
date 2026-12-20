@@ -737,7 +737,10 @@ namespace Fbt.Core
                     blockedDamage: estDmg, attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
                 if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
 
-                float dealt = dmg > 0f ? sim.ApplyMagicalDamage(caster, u, dmg, isDirect: false) : 0f;
+                strikeLevel = lvl;
+                float dealt;
+                try { dealt = dmg > 0f ? sim.ApplyMagicalDamage(caster, u, dmg, isDirect: false) : 0f; }
+                finally { strikeLevel = 0; }
                 if (sim.WasHitCountered(caster, u, dealt) || !u.IsAlive) continue;
 
                 if (CanTrapMineVictim(sim, caster, u, lvl, clampDelta) && sim.IsAuthority)

@@ -231,7 +231,7 @@ namespace Fbt.Core
                     blockedDamage: sim.EstimateHitDamage(caster, caught, estDmg, magical: true),
                     attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
                 if (def == DefenseResult.Blocked || def == DefenseResult.Parried
-                    || !Simulation.CanGrabEnemy(sim, caster, caught, lvl, clampDelta))
+                    || !Simulation.CanGrabEnemy(sim, caster, caught, lvl, clampDelta) || sim.IsSkillControlIntercepted(caster, caught, this))
                 {
                     End(sim, caster);
                     return;

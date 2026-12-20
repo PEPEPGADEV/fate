@@ -103,10 +103,10 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(5, LeiHengD.Of(lhAmmo).Ammo, "Q dash must spend 1 Tigermark Round.");
 
             StepSeconds(sim, 0.5f);
-            var burn = LeiHengBurnModifier.Of(enemyAmmo);
+            var burn = BurnModifier.Of(enemyAmmo);
             Assert.IsNotNull(burn, "Hit with Tigermark Round must apply Burn.");
             Assert.AreEqual(7f, burn.DpsPerStack, 1e-4f, "Burn DPS per stack must be 7.");
-            Assert.IsNull(LeiHengBurnModifier.Of(enemyDry), "Hit without Tigermark Round must not apply Burn.");
+            Assert.IsNull(BurnModifier.Of(enemyDry), "Hit without Tigermark Round must not apply Burn.");
             Assert.AreEqual(1, TremorModifier.Of(enemyAmmo)?.Stacks ?? 0, "Q dash hit must apply 1 Tremor.");
             Assert.AreEqual(1, TremorModifier.Of(enemyDry)?.Stacks ?? 0, "Dry Q dash hit must still apply 1 Tremor.");
 
@@ -498,7 +498,7 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(r.Leaping);
             Assert.Greater(lh.Position.X, 950f, "R must leap straight through/over the solid building wall.");
             Assert.Less(enemy.Health, 5000f, "R slam must damage enemies on the far side of the building.");
-            Assert.AreEqual(4 * r.BurnStacks, LeiHengBurnModifier.Of(enemy).Stacks, "R Burn stacks must scale with rounds spent.");
+            Assert.AreEqual(4 * r.BurnStacks, BurnModifier.Of(enemy).Stacks, "R Burn stacks must scale with rounds spent.");
         }
 
         [Test]
@@ -1007,14 +1007,14 @@ namespace Fbt.Core.Tests
             // Base Burn cap is 20 stacks; unlocking Red 2 (Tiantui Star) raises cap by +5 to 25 (including existing Burn).
             Assert.AreEqual(20, d.EffectiveBurnMaxStacks(lh));
             d.ApplyBurn(sim, lh, enemy, 25);
-            Assert.AreEqual(20, LeiHengBurnModifier.Of(enemy)?.Stacks, "Base Burn must cap at 20 stacks.");
+            Assert.AreEqual(20, BurnModifier.Of(enemy)?.Stacks, "Base Burn must cap at 20 stacks.");
 
             sim.AddTalentCurrency(lh, TalentTier.Red, 1);
             Assert.IsTrue(sim.UnlockTalent(lh, LeiHengTalents.TiantuiStar));
             Assert.AreEqual(25, d.EffectiveBurnMaxStacks(lh), "Red 2 Tiantui Star must raise Burn cap by +5 (20 -> 25).");
             d.ApplyBurn(sim, lh, enemy, 10);
-            Assert.AreEqual(25, LeiHengBurnModifier.Of(enemy)?.Stacks, "Red 2 Burn must stack up to 25.");
-            Assert.AreEqual(25, LeiHengBurnModifier.Of(enemy)?.MaxStacks);
+            Assert.AreEqual(25, BurnModifier.Of(enemy)?.Stacks, "Red 2 Burn must stack up to 25.");
+            Assert.AreEqual(25, BurnModifier.Of(enemy)?.MaxStacks);
             sim.Dispel(enemy, strong: true, buffs: false, debuffs: true);
             enemy.Health = enemy.MaxHealth;
 
@@ -1039,7 +1039,7 @@ namespace Fbt.Core.Tests
             StepSeconds(sim, 0.55f);
             Assert.IsTrue(sim.Apply(lh, Order.Cast(0, new Vector2(1200f, 0f))));
             StepSeconds(sim, 0.35f);
-            Assert.AreEqual(4, LeiHengBurnModifier.Of(enemy)?.Stacks, "Savage rounds must double Burn stacks (2 -> 4).");
+            Assert.AreEqual(4, BurnModifier.Of(enemy)?.Stacks, "Savage rounds must double Burn stacks (2 -> 4).");
             var oh = LeiHengOverheatModifier.Of(lh);
             Assert.IsNotNull(oh);
             Assert.AreEqual(1, oh.Stacks);
@@ -1150,7 +1150,7 @@ namespace Fbt.Core.Tests
             VespaD.TriggerTremorBurst(sim, vespa, enemy);
             Assert.IsNull(TremorModifier.Of(enemy));
             Assert.Less(enemy.Health, hpBeforeBurst - 50f, "Entangled Scorch must deal Burn-scaled bonus damage even when Vespa bursts.");
-            Assert.AreEqual(6, LeiHengBurnModifier.Of(enemy)?.Stacks, "Tremor - Scorch burst must add +1 Burn without halving.");
+            Assert.AreEqual(6, BurnModifier.Of(enemy)?.Stacks, "Tremor - Scorch burst must add +1 Burn without halving.");
             Assert.IsNotNull(enemy.FindModifier<TremorReverbDebuffModifier>(), "Entangled Reverb must apply stat shred.");
             Assert.Greater(VespaBleedModifier.Of(enemy)?.Stacks ?? 0, 2, "Entangled Hemorrhage must apply bonus Bleed.");
 
@@ -1164,7 +1164,7 @@ namespace Fbt.Core.Tests
             d.TriggerTremorBurst(sim, lh, enemy, isScorch: false);
             Assert.IsNull(TremorModifier.Of(enemy));
             Assert.Less(enemy.Health, hpBeforeLhBurst - 40f, "Lei Heng burst must deal Scorch Burn-scaled damage.");
-            Assert.AreEqual(5, LeiHengBurnModifier.Of(enemy)?.Stacks, "Scorch burst must add +1 Burn.");
+            Assert.AreEqual(5, BurnModifier.Of(enemy)?.Stacks, "Scorch burst must add +1 Burn.");
             Assert.IsNotNull(enemy.FindModifier<TremorReverbDebuffModifier>(), "Lei Heng bursting Vespa's entangled Tremor must trigger Reverb.");
         }
 
@@ -1532,7 +1532,7 @@ namespace Fbt.Core.Tests
             float healed = sim.Heal(enemy, 200f);
             Assert.AreEqual(150f, healed, 0.1f, "Powder Choke Burn must reduce healing by 25%.");
 
-            // Snapshot round-trip preserves PowderChokeActive, ShopDiscountPct, BeastlyInstinctActive, SlashDeflect
+            // Snapshot round-trip preserves ChokeActive, ShopDiscountPct, BeastlyInstinctActive, SlashDeflect
             sim.AddTalentCurrency(lh, TalentTier.White, 2);
             Assert.IsTrue(sim.UnlockTalent(lh, LeiHengTalents.BeastlyInstinct));
             Assert.IsTrue(sim.UnlockTalent(lh, LeiHengTalents.BladeDeflection));
@@ -1551,7 +1551,7 @@ namespace Fbt.Core.Tests
             var mEnemy = mirror.GetUnit(enemy.Id);
             Assert.AreEqual(20f, mLh.BaseShopDiscountPercent, 1e-4f);
             Assert.IsTrue(LeiHengPassiveStatsModifier.Of(mLh).BeastlyInstinctActive);
-            Assert.IsTrue(LeiHengBurnModifier.Of(mEnemy).PowderChokeActive);
+            Assert.IsTrue(BurnModifier.Of(mEnemy).ChokeActive);
             Assert.Greater(LeiHengD.Of(mLh).SlashDeflectRemaining, 0f);
         }
 
@@ -1834,7 +1834,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim2.Apply(atkLh, Order.Cast(IndexOf<LeiHengE>(atkLh), defLh.Position)));
             StepSeconds(sim2, 0.35f);
             Assert.AreEqual(2, TremorModifier.Of(defLh)?.Stacks ?? 0, "Countered melee hit must not add Tremor or detonate it.");
-            Assert.IsNull(LeiHengBurnModifier.Of(defLh), "Countered melee hit must not apply Burn.");
+            Assert.IsNull(BurnModifier.Of(defLh), "Countered melee hit must not apply Burn.");
 
             // 4. Red 1 + Capo IIII + Reload Mastery: counter-only D without ammo refill must NOT trigger Reload Mastery CDR!
             var sim3 = new Simulation();
@@ -2067,7 +2067,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0f, r.LeapSpeedMult, 1e-4f, "LeapSpeedMult must reset after landing.");
             float dealt = enemyHpBefore - enemy.Health;
             Assert.AreEqual(expectedFullDmg, dealt, 0.5f, "R landing slam must deal full non-Overheated speed-scaled Savage AP damage.");
-            Assert.AreEqual(6, LeiHengBurnModifier.Of(enemy)?.Stacks, "Savage R must inflict 6 Burn stacks.");
+            Assert.AreEqual(6, BurnModifier.Of(enemy)?.Stacks, "Savage R must inflict 6 Burn stacks.");
             Assert.AreEqual(1, LeiHengOverheatModifier.Of(lh)?.Stacks, "Deferred Overheat must apply immediately after landing slam.");
             Assert.AreEqual(0, r.DeferredOverheatRounds);
 
@@ -2113,7 +2113,7 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(r.Leaping);
             Assert.AreEqual(0, r.DeferredOverheatRounds);
             Assert.IsNull(LeiHengOverheatModifier.Of(lh));
-            Assert.AreEqual(4 * r.BurnStacks, LeiHengBurnModifier.Of(enemy)?.Stacks);
+            Assert.AreEqual(4 * r.BurnStacks, BurnModifier.Of(enemy)?.Stacks);
 
             // 2. ConsumeAllRounds(deferOverheat: true) defers all 4 rounds until strictly after slam if Red 2 is unlocked mid-leap
             var sim2 = new Simulation();
@@ -2430,7 +2430,7 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(zenD.HasMark(lh.Id), "Zenitsu must not leave a D mark on Lei Heng after being countered.");
             Assert.IsTrue(zenEverStunned, "Capo IIII counter must hit and stun IsDirectOnly Zenitsu.");
             Assert.Less(zenitsu.Health, zenHpBefore, "Capo IIII counter must deal damage through Zenitsu's IsDirectOnly dash.");
-            Assert.IsNotNull(LeiHengBurnModifier.Of(zenitsu), "Capo IIII counter must apply Burn to IsDirectOnly Zenitsu.");
+            Assert.IsNotNull(BurnModifier.Of(zenitsu), "Capo IIII counter must apply Burn to IsDirectOnly Zenitsu.");
             Assert.GreaterOrEqual(TremorModifier.Of(zenitsu)?.Stacks ?? 0, 1, "Capo IIII counter must apply Tremor to IsDirectOnly Zenitsu.");
         }
 

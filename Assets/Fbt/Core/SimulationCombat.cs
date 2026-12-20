@@ -39,12 +39,14 @@ namespace Fbt.Core
             readonly int prevCode;
             readonly bool prevMaster;
             readonly bool prevCombo;
+            readonly ActiveHit prevHit;
             readonly DamageSourceKind prevSource;
             readonly bool restoreSource;
 
             internal DamageAttributionScope(Simulation sim, int code, bool fromMaster, bool isCombo)
             {
                 this.sim = sim;
+                prevHit = sim.activeHit;
                 prevCode = sim.activeDamageAbilityCode;
                 prevMaster = sim.activeDamageFromMaster;
                 prevCombo = sim.activeDamageIsCombo;
@@ -58,6 +60,7 @@ namespace Fbt.Core
             internal DamageAttributionScope(Simulation sim, int code, bool fromMaster, bool isCombo, DamageSourceKind source)
             {
                 this.sim = sim;
+                prevHit = sim.activeHit;
                 prevCode = sim.activeDamageAbilityCode;
                 prevMaster = sim.activeDamageFromMaster;
                 prevCombo = sim.activeDamageIsCombo;
@@ -74,18 +77,50 @@ namespace Fbt.Core
                 sim.activeDamageAbilityCode = prevCode;
                 sim.activeDamageFromMaster = prevMaster;
                 sim.activeDamageIsCombo = prevCombo;
+                sim.activeHit = prevHit;
                 if (restoreSource) sim.activeDamageSource = prevSource;
             }
         }
 
-        internal DamageAttributionScope BeginAbilityDamageScope(Unit owner, int abilityIndex) =>
-            new DamageAttributionScope(this, abilityIndex, owner != null && owner.Kind == UnitKind.Master,
-                owner != null && abilityIndex >= 0 && abilityIndex < owner.abilities.Count && owner.abilities[abilityIndex].IsComboFor(owner));
+        /// <summary>
+        /// Wraps every ability hook: the damage code, the combo flag and <see cref="activeHit"/> name the ability that strikes,
+        /// even when the unit already does something else. A dash or projectile hit of the same ability keeps its LVL and cast.
+        /// </summary>
+        internal DamageAttributionScope BeginAbilityDamageScope(Unit owner, int abilityIndex)
+        {
+            bool isMaster = owner != null && owner.Kind == UnitKind.Master;
+            bool isCombo = owner != null && abilityIndex >= 0 && abilityIndex < owner.abilities.Count
+                && owner.abilities[abilityIndex].IsComboFor(owner);
+            var scope = isMaster
+                ? new DamageAttributionScope(this, abilityIndex, true, isCombo, DamageSourceKind.Master)
+                : new DamageAttributionScope(this, abilityIndex, false, isCombo);
+            ActFor(owner, abilityIndex);
+            return scope;
+        }
 
-        internal DamageAttributionScope BeginAbilityDamageScope(Unit owner, Ability ability) =>
-            new DamageAttributionScope(this, owner != null && ability != null ? owner.abilities.IndexOf(ability) : int.MinValue,
-                owner != null && owner.Kind == UnitKind.Master,
-                ability != null && ability.IsComboFor(owner));
+        internal DamageAttributionScope BeginAbilityDamageScope(Unit owner, Ability ability)
+        {
+            int index = owner != null && ability != null ? owner.abilities.IndexOf(ability) : int.MinValue;
+            bool isMaster = owner != null && owner.Kind == UnitKind.Master;
+            bool isCombo = ability != null && ability.IsComboFor(owner);
+            var scope = isMaster
+                ? new DamageAttributionScope(this, index, true, isCombo, DamageSourceKind.Master)
+                : new DamageAttributionScope(this, index, false, isCombo);
+            ActFor(owner, index);
+            return scope;
+        }
+
+        /// <summary>Same as <see cref="BeginAbilityDamageScope(Unit, int)"/>.</summary>
+        internal DamageAttributionScope Acting(Unit unit, int abilityIndex) => BeginAbilityDamageScope(unit, abilityIndex);
+
+        internal DamageAttributionScope Acting(Unit unit, Ability ability) => BeginAbilityDamageScope(unit, ability);
+
+        void ActFor(Unit owner, int abilityIndex)
+        {
+            if (owner == null || abilityIndex < 0) activeHit = default;
+            else if (!activeHit.IsFrom(owner) || activeHit.AbilityIndex != abilityIndex)
+                activeHit = new ActiveHit(HitVia.Acting, owner.Id, abilityIndex, 0, CastRef.None);
+        }
 
         internal DamageAttributionScope BeginDamageScope(int code, bool fromMaster = false, bool isCombo = false) =>
             new DamageAttributionScope(this, code, fromMaster, isCombo);
@@ -234,6 +269,19 @@ namespace Fbt.Core
             caster != null && target != null && caster != target
             && (caster.Team != target.Team || (caster.SharesOwnerHealth ? GetHero(caster) : caster).IsSkillOpponent(target));
 
+        /// <summary>
+        /// Chance roll in [0, 1) of <paramref name="unit"/> on this tick: the same for the same <paramref name="salt"/>, unrelated for
+        /// another one. Nothing to serialize, but only the authority may act on it and the client learns the result from the snapshot.
+        /// </summary>
+        internal float Roll(Unit unit, int salt)
+        {
+            uint h = unchecked((uint)Tick * 2654435761u ^ (uint)unit.Id * 2246822519u ^ (uint)salt * 3266489917u);
+            h = unchecked((h ^ (h >> 16)) * 2246822507u);
+            h = unchecked((h ^ (h >> 13)) * 3266489909u);
+            h ^= h >> 16;
+            return (h >> 8) * (1f / 16777216f);
+        }
+
         /// <summary>Lua TargetingPolicy:CanAffect — unified filter across combo protection, invulnerability, and direct-only protection.</summary>
         public bool CanAffect(Unit caster, Unit target, bool isDirect = false, bool bypassInvulnerability = false)
         {
@@ -277,7 +325,7 @@ namespace Fbt.Core
             bool isDirect = true, Ability source = null, bool passThroughTerrain = false, bool sweepEnemies = false)
         {
             if ((!IsAuthority && target != caster) || !CanAffect(caster, target, isDirect) || !(duration > 0f) || float.IsInfinity(duration)) return;
-            if (target.IsAnchored || IsKnockbackBlocked(target, caster)) return;
+            if (target.IsAnchored || IsKnockbackBlocked(target, caster) || IsSkillControlIntercepted(caster, target, source)) return;
             if (target.Knockback is KnockbackState prevKb && prevKb.PassThroughTerrain && Nav != null && Nav.IsLoaded)
                 target.Position = SettleOnNav(target.Position, prevKb.StartZone, prevKb.StartComponent);
             // Release vertical/elevated abilities first so they settle inside their safe takeoff component
@@ -304,6 +352,15 @@ namespace Fbt.Core
                 return true;
             for (int a = 0; a < target.abilities.Count; a++)
                 if (target.abilities[a].BlocksSameTickCounterHit(this, target, attacker)) return true;
+            return false;
+        }
+
+        /// <summary>True when an <see cref="IIncomingHitInterceptor"/> of the target evaded or grazed the attacker's hit this tick (authority only).</summary>
+        internal bool WasHitIntercepted(Unit attacker, Unit target)
+        {
+            if (!IsAuthority || target == null) return false;
+            for (int a = 0; a < target.abilities.Count; a++)
+                if (target.abilities[a] is IIncomingHitInterceptor && target.abilities[a].BlocksSameTickCounterHit(this, target, attacker)) return true;
             return false;
         }
 
@@ -502,6 +559,8 @@ namespace Fbt.Core
             var result = ResolveDefenseInternal(target, attackLevel, travel, attackPosition, canParry, isProjectile, out normal, out var resolved, targetPosition, attacker, attackLevelClampDelta, effectiveZeroBlocked, targeted);
             if (result == DefenseResult.Blocked || result == DefenseResult.Parried)
                 NotifyDefenseBlockedDamage(target, resolved, blockedDamage, result == DefenseResult.Parried, attackerAbility, attacker);
+            int attackerIndex = AttackingAbilityIndex(attacker, attackerAbility);
+            ReportDefenseClash(target, resolved, result, attacker, attackerIndex, CastOfAttack(attacker, attackerIndex));
             return result;
         }
 
@@ -530,20 +589,17 @@ namespace Fbt.Core
                 first = persistent;
                 second = regular;
             }
+            // resolvedDefense: the defense that blocked/parried, or the last one pierced (for clash outcome listeners).
             var result = ResolveSingleDefense(target, first, effectiveAttack, attacker, travel, attackPosition, canParry, isProjectile, isUnitTargeted, out normal, targetPosition);
-            if (result == DefenseResult.Blocked || result == DefenseResult.Parried)
-            {
-                resolvedDefense = first;
-                return result;
-            }
+            if (result != DefenseResult.NoDefense) resolvedDefense = first;
+            if (result == DefenseResult.Blocked || result == DefenseResult.Parried) return result;
             if (second != null && (result == DefenseResult.NoDefense || (result == DefenseResult.Pierced && !second.Persistent)))
             {
                 var next = ResolveSingleDefense(target, second, effectiveAttack, attacker, travel, attackPosition, canParry, isProjectile, isUnitTargeted, out var nextNormal, targetPosition);
                 if (next != DefenseResult.NoDefense)
                 {
                     normal = nextNormal;
-                    if (next == DefenseResult.Blocked || next == DefenseResult.Parried)
-                        resolvedDefense = second;
+                    resolvedDefense = second;
                     return next;
                 }
             }
@@ -794,7 +850,8 @@ namespace Fbt.Core
         internal bool CanDisplaceAfterHit(Unit caster, Unit target, float preHitHealth, float finalDamage)
         {
             if (!SurvivedHit(caster, target, preHitHealth, finalDamage) || target.IsAnchored) return false;
-            if (IsAuthority) return true;
+            // A grazed hit still deals damage but cannot grab or launch. Other counters keep their own rules.
+            if (IsAuthority) return !WasHitIntercepted(caster, target);
             if ((target.IsComboProtected || target.IsProtected) && (caster == null || SkillOpponent(caster, target))) return true;
             if (target.Kind == UnitKind.Master)
                 return target.MasterState == MasterState.Active && Math.Max(1f, preHitHealth - finalDamage) > 1.0001f;
@@ -911,7 +968,7 @@ namespace Fbt.Core
             }
             if (existing != null)
             {
-                if (existing.Stuns && IsStunBlocked(target, caster, existing))
+                if (existing.Stuns && (IsStunBlocked(target, caster, existing) || IsSkillControlIntercepted(caster, target, null)))
                     return null;
                 existing.Remaining = Math.Max(existing.Remaining, duration);
                 if (existing is StunModifier existingStun) existingStun.CreatedTick = Tick;
@@ -946,7 +1003,7 @@ namespace Fbt.Core
             }
             var modifier = new T { Parent = target, Caster = caster, Remaining = duration };
             if (modifier is StunModifier stun) stun.CreatedTick = Tick;
-            if (modifier.Stuns && IsStunBlocked(target, caster, modifier))
+            if (modifier.Stuns && (IsStunBlocked(target, caster, modifier) || IsSkillControlIntercepted(caster, target, null)))
                 return null;
             target.modifiers.Add(modifier);
             if (modifier.Roots)
@@ -1461,6 +1518,13 @@ namespace Fbt.Core
                     using (BeginAbilityDamageScope(target, i))
                         if (target.abilities[i].TryInterceptDamage(this, target, source, amount)) return 0f;
                 }
+                // Deferred and redirected damage already met the interceptors (or was never aimed at this unit).
+                if (!inStoredDamageDetonation && !inAllyRedirectDamage)
+                {
+                    float beforeHit = amount;
+                    if (TryInterceptIncomingHit(source, target, ref amount, ref preResistanceAmount)) return 0f;
+                    if (amount != beforeHit) charmAmount *= amount / beforeHit;
+                }
                 if (!inAllyRedirectDamage && source.Team != target.Team && target.Kind == UnitKind.Hero)
                 {
                     for (int i = 0; i < units.Count; i++)
@@ -1617,7 +1681,7 @@ namespace Fbt.Core
                             RecordHeroIncomingDamage(hpUnit, source, attackerHero, extraDealt, extraBarrierDealt, preResistanceAmount);
                         }
                         if (extraDealt > 0f && Dummy.Enabled) Dummy.RecordHit(this, attackerHero, hpUnit, extraDealt);
-                        if (!hpUnit.IsAlive) Kill(hpUnit);
+                        if (!hpUnit.IsAlive) KillWithCredit(hpUnit, attackerHero);
                     }
                     else if (delta < -1e-4f && hpUnit.IsAlive)
                     {
@@ -1689,16 +1753,8 @@ namespace Fbt.Core
                     for (int i = source.modifiers.Count - 1; i >= 0; i--)
                         if (source.modifiers[i].RemovedOnDealDamage)
                             source.modifiers.RemoveAt(i);
-                    bool srcIsMaster = source.Kind == UnitKind.Master;
                     for (int i = 0; i < source.abilities.Count; i++)
-                    {
-                        int prevCode = activeDamageAbilityCode;
-                        bool prevMaster = activeDamageFromMaster;
-                        activeDamageAbilityCode = i;
-                        activeDamageFromMaster = srcIsMaster;
-                        try { source.abilities[i].OnOwnerDealtDamage(this, source, target, dealt); }
-                        finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
-                    }
+                        using (Acting(source, i)) source.abilities[i].OnOwnerDealtDamage(this, source, target, dealt);
                 }
                 if (target.IsAlive)
                 {
@@ -1711,16 +1767,8 @@ namespace Fbt.Core
                             if (i < target.modifiers.Count)
                                 target.modifiers[i].OnParentTookDamage(this, target, source, dealt);
                     }
-                    bool tgtIsMaster = target.Kind == UnitKind.Master;
                     for (int i = 0; target.IsAlive && i < target.abilities.Count; i++)
-                    {
-                        int prevCode = activeDamageAbilityCode;
-                        bool prevMaster = activeDamageFromMaster;
-                        activeDamageAbilityCode = i;
-                        activeDamageFromMaster = tgtIsMaster;
-                        try { target.abilities[i].OnOwnerTookDamage(this, target, source, dealt); }
-                        finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
-                    }
+                        using (Acting(target, i)) target.abilities[i].OnOwnerTookDamage(this, target, source, dealt);
                 }
                 if (hpUnit != target && hpUnit.IsAlive)
                 {
@@ -1751,12 +1799,7 @@ namespace Fbt.Core
                         for (int a = 0; a < ally.abilities.Count; a++)
                             if (ally.abilities[a] is IAllyDamageListener listener)
                             {
-                                int prevCode = activeDamageAbilityCode;
-                                bool prevMaster = activeDamageFromMaster;
-                                activeDamageAbilityCode = a;
-                                activeDamageFromMaster = false;
-                                try { listener.OnAllyHeroDamaged(this, ally, hpUnit, attackerHero, dealt); }
-                                finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
+                                using (Acting(ally, a)) listener.OnAllyHeroDamaged(this, ally, hpUnit, attackerHero, dealt);
                             }
                     }
                 }
@@ -1764,7 +1807,7 @@ namespace Fbt.Core
             }
             if (!hpUnit.IsAlive)
             {
-                if (lethalHit) Kill(hpUnit);
+                if (lethalHit) KillWithCredit(hpUnit, attackerHero);
             }
             else if (triggerReactions && !inContractMirrorDamage && dealt > 0f && activeDamageSource != DamageSourceKind.DamageOverTime
                 && (source == null || source.Team != hpUnit.Team)) OnReactionCharmDamage(source, hpUnit, charmAmount);
@@ -1798,9 +1841,11 @@ namespace Fbt.Core
         /// <summary>
         /// Detonates <see cref="TremorModifier"/> on <paramref name="target"/> and dispatches every entangled
         /// <see cref="TremorFlavor"/> (Hemorrhage, Reverb, Scorch, or any combination) across allied listeners.
+        /// A split burst (<paramref name="part"/>) removes <c>ceil(stacks / parts left)</c> stacks and keeps the rest;
+        /// listeners scale their payload by <see cref="TremorBurstPart.Share"/>. <c>default</c> = whole burst.
         /// </summary>
         internal float DetonateTremorBurst(Unit burster, Unit target, bool allowFriendly, bool forceScorch,
-            float maxStunDuration, out bool triggeredScorch)
+            float maxStunDuration, out bool triggeredScorch, TremorBurstPart part = default)
         {
             triggeredScorch = false;
             if (!IsAuthority || burster == null || target == null) return 0f;
@@ -1817,12 +1862,14 @@ namespace Fbt.Core
             {
                 if (!forceScorch) return 0f;
                 var scorchOnly = TremorFlavor.Scorch;
-                DispatchTremorBurstToUnit(burster, burster, target, stacks: 0, ref scorchOnly, allowFriendly, forceScorch: true);
+                DispatchTremorBurstToUnit(burster, burster, target, stacks: 0, ref scorchOnly, allowFriendly, forceScorch: true, part);
                 triggeredScorch = scorchOnly != TremorFlavor.Scorch;
                 return 0f;
             }
 
-            int stacks = Math.Min(tremor.Stacks, tremor.MaxStacks);
+            int total = Math.Min(tremor.Stacks, tremor.MaxStacks);
+            int stacks = part.PartsLeft <= 1 ? total : Math.Min(total, (total + part.PartsLeft - 1) / part.PartsLeft);
+            bool keepsRest = stacks < total;
             var flavors = tremor.Flavors;
             flavors |= CollectTremorFlavors(burster);
             if (tremor.Caster != null && tremor.Caster != burster && tremor.Caster.Team == burster.Team)
@@ -1838,7 +1885,8 @@ namespace Fbt.Core
             int revId = tremor.ReverbSourceId;
             int scoId = tremor.ScorchSourceId;
 
-            tremorHost.modifiers.Remove(tremor);
+            if (keepsRest) tremor.Stacks = total - stacks;
+            else tremorHost.modifiers.Remove(tremor);
             if (stun > 0f)
                 ApplyModifier<StunModifier>(target, burster, stun, isDirect: true);
 
@@ -1846,12 +1894,12 @@ namespace Fbt.Core
             var remaining = flavors;
             if (remaining != TremorFlavor.None && target.IsAlive)
             {
-                DispatchTremorBurstToUnit(burster, burster, target, stacks, ref remaining, allowFriendly, forceScorch);
+                DispatchTremorBurstToUnit(burster, burster, target, stacks, ref remaining, allowFriendly, forceScorch, part);
                 if (remaining != TremorFlavor.None && tremorCaster != null && tremorCaster != burster && tremorCaster.Team == burster.Team)
-                    DispatchTremorBurstToUnit(tremorCaster, burster, target, stacks, ref remaining, allowFriendly, forceScorch: false);
-                TryDispatchFlavorSource(hemId, burster, tremorCaster, target, stacks, ref remaining, allowFriendly);
-                TryDispatchFlavorSource(revId, burster, tremorCaster, target, stacks, ref remaining, allowFriendly);
-                TryDispatchFlavorSource(scoId, burster, tremorCaster, target, stacks, ref remaining, allowFriendly);
+                    DispatchTremorBurstToUnit(tremorCaster, burster, target, stacks, ref remaining, allowFriendly, forceScorch: false, part);
+                TryDispatchFlavorSource(hemId, burster, tremorCaster, target, stacks, ref remaining, allowFriendly, part);
+                TryDispatchFlavorSource(revId, burster, tremorCaster, target, stacks, ref remaining, allowFriendly, part);
+                TryDispatchFlavorSource(scoId, burster, tremorCaster, target, stacks, ref remaining, allowFriendly, part);
             }
             return stun;
         }
@@ -1867,23 +1915,23 @@ namespace Fbt.Core
         }
 
         void TryDispatchFlavorSource(int sourceId, Unit burster, Unit tremorCaster, Unit target, int stacks,
-            ref TremorFlavor remaining, bool allowFriendly)
+            ref TremorFlavor remaining, bool allowFriendly, TremorBurstPart part)
         {
             if (remaining == TremorFlavor.None || sourceId < 0) return;
             var src = GetUnit(sourceId);
             if (src == null || src == burster || src == tremorCaster || src.Team != burster.Team) return;
-            DispatchTremorBurstToUnit(src, burster, target, stacks, ref remaining, allowFriendly, forceScorch: false);
+            DispatchTremorBurstToUnit(src, burster, target, stacks, ref remaining, allowFriendly, forceScorch: false, part);
         }
 
         void DispatchTremorBurstToUnit(Unit owner, Unit burster, Unit target, int stacks,
-            ref TremorFlavor remaining, bool allowFriendly, bool forceScorch)
+            ref TremorFlavor remaining, bool allowFriendly, bool forceScorch, TremorBurstPart part)
         {
             if (owner == null || remaining == TremorFlavor.None || !target.IsAlive) return;
             for (int i = 0; i < owner.abilities.Count && remaining != TremorFlavor.None; i++)
                 if (owner.abilities[i] is ITremorBurstListener listener)
                 {
                     using (BeginAbilityDamageScope(owner, i))
-                        listener.OnTremorBurst(this, owner, burster, target, stacks, ref remaining, allowFriendly, forceScorch);
+                        listener.OnTremorBurst(this, owner, burster, target, stacks, ref remaining, allowFriendly, forceScorch, part);
                 }
         }
     }

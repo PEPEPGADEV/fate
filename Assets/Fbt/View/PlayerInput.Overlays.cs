@@ -357,6 +357,17 @@ namespace Fbt.View
                     }
                 }
             }
+            // An aimed or inspected range goes first; without one, how far the empowered basic attack reaches.
+            if (!showedRange && caster.Kind == UnitKind.Hero)
+            {
+                float reach = 0f;
+                for (int i = 0; i < caster.Abilities.Count; i++) reach = Mathf.Max(reach, caster.Abilities[i].EmpoweredAttackRange);
+                if (reach > 0f)
+                {
+                    hud.ShowRangeCircle(casterPos, reach, new Color(1f, 0.72f, 0.25f, 0.65f));
+                    showedRange = true;
+                }
+            }
             if (!showedRange)
             {
                 float ambientRange = 0f;
@@ -1297,6 +1308,16 @@ namespace Fbt.View
             return max;
         }
 
+        // An aimed strike that a stun does not prevent keeps its aim.
+        bool StunBreaksAim(Simulation world, Unit unit)
+        {
+            if (!IsHardStunned(unit)) return false;
+            int slot = armedSlot >= 0 ? armedSlot : releaseAimSlot;
+            var slots = Loadouts.Slots(unit.Loadout);
+            return world == null || slot < 0 || slot >= slots.Count || slots[slot] < 0
+                || !Simulation.CanCastThroughControl(unit, world.ActiveForm(unit, slots[slot]));
+        }
+
         bool ValidateSlotBeforeAim(Simulation world, Unit hero, Unit caster, int index, Ability active, int slot)
         {
             var effectiveHero = caster.Kind == UnitKind.Master ? (world.GetMasterTargetHero(caster) ?? hero) : hero;
@@ -1387,8 +1408,9 @@ namespace Fbt.View
             if (world.Rounds.Duel.IsPreFight) { NotifyRejected(slot, "ДО НАЧАЛА ДУЭЛИ"); return false; }
             if (world.IsBenchedInDuel(caster)) { NotifyRejected(slot, "ДУЭЛЬ 1×1"); return false; }
             if (world.Rounds.InBuyPhase && !active.UsableInBuyPhaseFor(caster)) { NotifyRejected(slot, "ФАЗА ЗАКУПКИ"); return false; }
-            if (!active.CanUseWhileStunned && IsHardStunned(hero)) { NotifyRejected(slot, "ОГЛУШЕНИЕ"); return false; }
-            if (IsHardSilenced(hero)) { NotifyRejected(slot, "БЕЗМОЛВИЕ"); return false; }
+            bool throughControl = Simulation.CanCastThroughControl(hero, active);
+            if (!active.CanUseWhileStunned && !throughControl && IsHardStunned(hero)) { NotifyRejected(slot, "ОГЛУШЕНИЕ"); return false; }
+            if (!throughControl && IsHardSilenced(hero)) { NotifyRejected(slot, "БЕЗМОЛВИЕ"); return false; }
             if (hero.IsAbilityDisabled(index, active))
             {
                 world.IsAbilityCastBlockedByModifiers(hero, active, CastTarget.None, out string disableReason);

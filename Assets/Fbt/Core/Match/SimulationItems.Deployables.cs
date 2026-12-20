@@ -153,8 +153,7 @@ namespace Fbt.Core
             hero.AttackWardId = target.Id;
             hero.AttackSwingRemaining = 0f;
             var seen = SeenPosition(hero, target);
-            float attackRange = EffectiveAttackRange(hero);
-            if (Vector2.DistanceSquared(hero.Position, seen) <= attackRange * attackRange)
+            if (InAttackReach(hero, target, seen))
             {
                 hero.MoveTarget = null;
                 Face(hero, seen - hero.Position, instant: false);
@@ -196,28 +195,29 @@ namespace Fbt.Core
                     proxy.KeepBasicAttackProxyAimed(this, hero, target);
                 }
                 Face(hero, seen - hero.Position, instant: false);
-                hero.AttackSwingRemaining = Math.Max(0f, hero.AttackSwingRemaining - dt);
+                var style = BasicAttackOf(hero, target);
+                float before = hero.AttackSwingRemaining, after = before - dt * (style?.BasicAttackRate(hero) ?? 1f);
+                hero.AttackSwingRemaining = after <= Epsilon ? 0f : after;
                 if (proxyUnit != null) proxyUnit.AttackSwingRemaining = hero.AttackSwingRemaining;
-                if (hero.AttackSwingRemaining <= Epsilon)
+                float landRange = attackRange + 60f;
+                bool inRange = Vector2.DistanceSquared(hero.Position, seen) <= landRange * landRange;
+                if (!inRange && proxyUnit != null)
                 {
-                    hero.AttackSwingRemaining = 0f;
-                    if (proxyUnit != null) proxyUnit.AttackSwingRemaining = 0f;
-                    float landRange = attackRange + 60f;
-                    bool inRange = Vector2.DistanceSquared(hero.Position, seen) <= landRange * landRange;
-                    if (!inRange && proxyUnit != null)
-                    {
-                        float standLand = WardAttackRange + 80f;
-                        inRange = Vector2.DistanceSquared(proxyUnit.Position, seen) <= standLand * standLand;
-                    }
-                    if (inRange)
-                    {
-                        LandHeroAttack(hero, target);
-                        proxy?.OnBasicAttackProxyLanded(this, hero, target);
-                    }
+                    float standLand = WardAttackRange + 80f;
+                    inRange = Vector2.DistanceSquared(proxyUnit.Position, seen) <= standLand * standLand;
+                }
+                if (!inRange) return true;
+                float last = BasicHitAt(style, BasicHitCount(style) - 1);
+                for (int hit = 0; hit < BasicHitCount(style) && hero.IsAlive && hero.AttackWardId == target.Id; hit++)
+                {
+                    float left = last - BasicHitAt(style, hit) + Epsilon; // the swing counts down to its last hit
+                    if (!(before > left && after <= left)) continue;
+                    LandHeroAttack(hero, target, style, hit);
+                    proxy?.OnBasicAttackProxyLanded(this, hero, target);
                 }
                 return true;
             }
-            if (Vector2.DistanceSquared(hero.Position, seen) <= attackRange * attackRange)
+            if (InAttackReach(hero, target, seen))
             {
                 hero.MoveTarget = null;
                 Face(hero, seen - hero.Position, instant: false);
@@ -262,12 +262,42 @@ namespace Fbt.Core
                 }
                 return;
             }
-            hero.AttackSwingRemaining = attackPoint;
+            var style = BasicAttackOf(hero, target);
+            if (style?.TryBeginBasic(this, hero, target) == true)
+            {
+                hero.WardAttackCooldown = HeroAttackInterval / style.BasicAttackRate(hero);
+                hero.modifiers.RemoveAll(m => m is InvisibleModifier);
+                return;
+            }
+            hero.AttackSwingRemaining = style != null ? BasicHitAt(style, BasicHitCount(style) - 1) : attackPoint;
             hero.LastAttackTick = Tick;
             hero.modifiers.RemoveAll(m => m is InvisibleModifier);
         }
 
-        void LandHeroAttack(Unit hero, Unit target)
+        static IBasicAttackOverride BasicAttackOf(Unit unit)
+        {
+            if (unit != null)
+                for (int i = 0; i < unit.abilities.Count; i++)
+                    if (unit.abilities[i] is IBasicAttackOverride style) return style;
+            return null;
+        }
+
+        // Wards are struck by the shared rule.
+        static IBasicAttackOverride BasicAttackOf(Unit hero, Unit target) => target.Kind == UnitKind.Ward ? null : BasicAttackOf(hero);
+
+        bool InAttackReach(Unit hero, Unit target, Vector2 seen)
+        {
+            float reach = BasicAttackOf(hero, target)?.BasicReach(hero, target) ?? EffectiveAttackRange(hero);
+            return Vector2.DistanceSquared(hero.Position, seen) <= reach * reach;
+        }
+
+        static int BasicHitCount(IBasicAttackOverride style) => style?.BasicHitCount ?? 1;
+        static float BasicHitAt(IBasicAttackOverride style, int hit) => style?.BasicHitAt(hit) ?? HeroAttackPoint;
+
+        /// <summary>Pace of the hero's basic attack; 1 = one attack in <see cref="HeroAttackInterval"/>.</summary>
+        public static float BasicAttackRate(Unit unit) => BasicAttackOf(unit)?.BasicAttackRate(unit) ?? 1f;
+
+        void LandHeroAttack(Unit hero, Unit target, IBasicAttackOverride style, int hit)
         {
             if (hero.IsDisarmed || IsHarmPrevented(hero, target))
             {
@@ -290,13 +320,18 @@ namespace Fbt.Core
                 TryStrikeWard(hero, target);
                 return;
             }
-            hero.WardAttackCooldown = Math.Max(0f, HeroAttackInterval - HeroAttackPoint);
+            // From the first hit on: breaking off a double attack must not give the next one early.
+            hero.WardAttackCooldown = Math.Max(0f, HeroAttackInterval - BasicHitAt(style, hit)) / (style?.BasicAttackRate(hero) ?? 1f);
             hero.modifiers.RemoveAll(m => m is InvisibleModifier);
             if (!IsAuthority) return;
             using (BeginDamageSourceScope(DamageSourceKind.BasicAttack))
-                ApplyDamage(hero, target, hero.Agility, isDirect: true);
-            if (!target.IsAlive)
-                hero.AttackWardId = -1;
+            {
+                float dealt = ApplyDamage(hero, target, hero.Agility * (style?.BasicHitDamage(hit) ?? 1f), isDirect: true);
+                style?.OnBasicHit(this, hero, target, hit, WasHitCountered(hero, target, dealt));
+            }
+            if (target.IsAlive) return;
+            hero.AttackWardId = -1;
+            hero.AttackSwingRemaining = 0f;
         }
 
         internal void DamageWardHit(Unit hero, Unit ward)

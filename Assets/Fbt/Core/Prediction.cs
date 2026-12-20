@@ -9,7 +9,7 @@ namespace Fbt.Core
     {
         public readonly uint Seq;
         public readonly Order Order;
-        /// <summary>Legacy client view tick (unused under unified server timeline; kept at -1 on wire).</summary>
+        /// <summary>World tick the client was showing when it sent this input, -1 = unknown. Only press timing reads it (<see cref="Unit.PressLag"/>); hits never rewind.</summary>
         public readonly double ViewTick;
 
         public InputFrame(uint seq, Order order, double viewTick = -1)
@@ -133,7 +133,7 @@ namespace Fbt.Core
                 if (pending.Count > 0) return default;
                 if (now >= 0.0 && now - lastSentSec < HeartbeatIntervalSeconds) return default;
             }
-            var frame = new InputFrame(nextSeq++, order);
+            var frame = new InputFrame(nextSeq++, order, IsLocalHost ? -1 : World.Tick);
             if (pending.Count >= MaxPending) EvictOldestExpendable();
             pending.Add(frame);
             lastHeartbeatTransmitSec = double.NaN;

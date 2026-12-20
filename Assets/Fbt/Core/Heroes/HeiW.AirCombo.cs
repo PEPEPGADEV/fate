@@ -789,8 +789,9 @@ namespace Fbt.Core
                     {
                         var prevSource = sim.activeDamageSource;
                         sim.activeDamageSource = DamageSourceKind.Ability;
+                        strikeLevel = level;
                         try { dealt = sim.ApplyMagicalDamage(caster, u, rawDmg, isDirect: isVictim); }
-                        finally { sim.activeDamageSource = prevSource; }
+                        finally { sim.activeDamageSource = prevSource; strikeLevel = 0; }
                     }
                     if (!sim.WasHitCountered(caster, u, dealt) && u.IsAlive && u.IsTargetable && SlamStunDuration > 0f)
                         sim.ApplyModifier<StunModifier>(u, caster, SlamStunDuration, isDirect: isVictim);

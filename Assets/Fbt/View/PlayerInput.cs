@@ -478,7 +478,7 @@ namespace Fbt.View
             var masterAnchorHero = forMaster && controlled != null && world != null
                 ? (world.GetMasterTargetHero(controlled) ?? commandHero)
                 : commandHero;
-            if (controlled == null || !controlled.IsAlive || IsHardStunned(controlled)
+            if (controlled == null || !controlled.IsAlive || StunBreaksAim(world, controlled)
                 || (world != null && world.Rounds.Duel.IsPreFight)
                 || (forMaster && (masterAnchorHero == null || !masterAnchorHero.IsAlive || controlled.MasterState == MasterState.Downed)))
             {

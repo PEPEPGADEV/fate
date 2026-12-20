@@ -49,6 +49,7 @@ namespace Fbt.Core
         BigBob = 43,
         HitogamiRat = 44,
         RohanRelic = 45,
+        ValencinaRelic = 46,
     }
 
     public enum ItemCombineFailReason : byte
@@ -149,6 +150,7 @@ namespace Fbt.Core
         public const string HeiRelicKey = "item_hei_relic";
         public const string BrunoRelicKey = "item_bruno_relic";
         public const string RohanRelicKey = "item_rohan_relic";
+        public const string ValencinaRelicKey = "item_valencina_relic";
         public const string ZelretchSwordKey = "item_zelretch_sword";
         public const string PigBrickKey = "item_pig_brick";
         public const string PigBrickPointKey = "item_pig_brick_point";
@@ -173,7 +175,7 @@ namespace Fbt.Core
         public const string SquashKey = "item_squash";
         public const string HitogamiRatKey = "item_hitogami_rat";
 
-        public const ItemId MaxItemId = ItemId.RohanRelic;
+        public const ItemId MaxItemId = ItemId.ValencinaRelic;
 
         public static bool IsDuelExclusiveItem(ItemId id) =>
             id == ItemId.DuelTagIn || id == ItemId.DuelSquashRain || id == ItemId.DuelSquashSquad
@@ -468,6 +470,7 @@ namespace Fbt.Core
             costs[(int)ItemId.DuelTomato] = DuelState.TomatoCost;
             costs[(int)ItemId.DuelBigBob] = DuelState.BigBobCost;
             costs[(int)ItemId.BigBob] = DuelState.BigBobCost;
+            costs[(int)ItemId.ValencinaRelic] = relicCost;
 
             Array.Clear(castRanges, 0, castRanges.Length);
             castRanges[(int)ItemId.PigBrick] = KvFloat(PigBrickKey, "AbilityCastRange", 585f);
@@ -528,6 +531,7 @@ namespace Fbt.Core
             CacheItemFlags(ItemId.HeiRelic, HeiRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.BrunoRelic, BrunoRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.RohanRelic, RohanRelicKey, defaultDroppable: false);
+            CacheItemFlags(ItemId.ValencinaRelic, ValencinaRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.ZelretchSword, ZelretchSwordKey, defaultDroppable: false);
             CacheItemFlags(ItemId.BlackMarketGuard, BlackMarketGuardKey, defaultDroppable: false);
             for (int i = 0; i < SynthesisRecipes.Length; i++)
@@ -657,7 +661,8 @@ namespace Fbt.Core
         public static bool IsRelic(ItemId id) =>
             id == ItemId.IkkiRelic || id == ItemId.ZenitsuRelic || id == ItemId.VespaRelic || id == ItemId.LiShuwenRelic
             || id == ItemId.LeiHengRelic || id == ItemId.MetalBatRelic || id == ItemId.BillyRelic
-            || id == ItemId.RicardoRelic || id == ItemId.HeiRelic || id == ItemId.BrunoRelic || id == ItemId.RohanRelic;
+            || id == ItemId.RicardoRelic || id == ItemId.HeiRelic || id == ItemId.BrunoRelic || id == ItemId.RohanRelic
+            || id == ItemId.ValencinaRelic;
 
         public static bool GrantsTalentCurrencyOnAcquire(ItemId id) => IsRelic(id);
 
@@ -757,6 +762,7 @@ namespace Fbt.Core
             Loadouts.Hei => ItemId.HeiRelic,
             Loadouts.Bruno => ItemId.BrunoRelic,
             Loadouts.Rohan => ItemId.RohanRelic,
+            Loadouts.Valencina => ItemId.ValencinaRelic,
             _ => ItemId.None,
         };
 

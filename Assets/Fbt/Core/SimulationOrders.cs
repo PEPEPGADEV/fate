@@ -33,6 +33,15 @@ namespace Fbt.Core
             CanAct(unit) || (unit.IsAlive && !unit.IsStunned && unit.Casting == null && unit.LockRemaining <= 0f
                 && !unit.HasActionBlocker && CanCancelDashOnCast(unit));
 
+        // Alive and busy with nothing; a stun is asked about separately.
+        static bool IsFree(Unit unit) =>
+            unit.IsAlive && unit.Casting == null && unit.Dash == null && unit.LockRemaining <= 0f && !unit.HasActionBlocker;
+
+        /// <summary>True when <paramref name="ability"/> may start although <paramref name="unit"/> is stunned or silenced (<see cref="ICastsThroughControl"/>).</summary>
+        public static bool CanCastThroughControl(Unit unit, Ability ability) =>
+            ability is ICastsThroughControl through && through.CastsThroughControl(unit)
+            && !unit.HasModifierActionBlocker && !HasUndispellableStun(unit);
+
         bool IsMasterWithDeadHero(Unit unit) =>
             unit.Kind == UnitKind.Master && (GetMasterTargetHero(unit) is not Unit h || !h.IsAlive);
 
@@ -438,9 +447,9 @@ namespace Fbt.Core
             return true;
         }
 
-        internal static bool CanBufferOrder(Unit unit)
+        internal static bool CanBufferOrder(Unit unit, bool throughControl = false)
         {
-            if (unit == null || !unit.IsAlive || unit.IsStunned || unit.HasModifierActionBlocker) return false;
+            if (unit == null || !unit.IsAlive || (unit.IsStunned && !throughControl) || unit.HasModifierActionBlocker) return false;
             if (unit.Kind == UnitKind.Master && (unit.MasterState != MasterState.Active || unit.MasterCastFacingLocked)) return false;
             if (unit.Casting == null && unit.Dash == null && unit.LockRemaining <= 0f && !unit.HasActionBlocker) return false;
             for (int i = 0; i < unit.abilities.Count; i++)
@@ -463,12 +472,33 @@ namespace Fbt.Core
             return false;
         }
 
+        static bool IsCastDelayed(Unit unit, Ability cast)
+        {
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i].DelaysCast(unit, cast)) return true;
+            return false;
+        }
+
+        bool IsCastThroughControl(Unit unit, Order order) =>
+            order.Kind == OrderKind.Cast && order.AbilityIndex >= 0 && order.AbilityIndex < unit.abilities.Count
+            && CanCastThroughControl(unit, ActiveForm(unit, order.AbilityIndex));
+
+        // A stun drops the queued presses, except those it does not prevent.
+        void DropStunnedOrders(Unit unit)
+        {
+            for (int i = unit.bufferedOrders.Count - 1; i >= 0; i--)
+                if (!IsCastThroughControl(unit, unit.bufferedOrders[i])) unit.bufferedOrders.RemoveAt(i);
+        }
+
         bool ReplayBufferedOrder(Unit unit)
         {
-            while (unit.bufferedOrders.Count > 0 && CanAct(unit))
+            for (int next = 0; next < unit.bufferedOrders.Count && IsFree(unit);)
             {
-                var order = unit.bufferedOrders[0];
-                unit.bufferedOrders.RemoveAt(0);
+                var order = unit.bufferedOrders[next]; // past a delayed cast only a cast that does not wait
+                if ((IsEffectivelyStunned(unit) && !IsCastThroughControl(unit, order)) || (next > 0 && order.Kind != OrderKind.Cast)) return false;
+                if (order.Kind == OrderKind.Cast && order.AbilityIndex >= 0 && order.AbilityIndex < unit.abilities.Count
+                    && IsCastDelayed(unit, ActiveForm(unit, order.AbilityIndex))) { next++; continue; }
+                unit.bufferedOrders.RemoveAt(next);
                 if (Apply(unit, order)) return true;
             }
             return false;
@@ -813,7 +843,8 @@ namespace Fbt.Core
             if (IsSimulationPaused || Rounds.Duel.IsPreFight || IsBenchedInDuel(unit)) return false;
             ability = ability.ResolveCastAbility(this, unit, target);
             if (Rounds.InBuyPhase && !ability.UsableInBuyPhaseFor(unit)) return false;
-            if (!unit.HasAbility(ability) || ability.IsPassiveFor(unit) || unit.IsSilenced) return false;
+            bool controlled = (unit.IsStunned || unit.IsSilenced) && !CanCastThroughControl(unit, ability);
+            if (!unit.HasAbility(ability) || ability.IsPassiveFor(unit) || (unit.IsSilenced && controlled)) return false;
             if (IsAbilityCastBlockedByModifiers(unit, ability, target, out _)) return false;
             bool canFallbackToPoint = target.Unit != null
                 && ability.AllowsOptionalUnitTarget(unit) && ability.AllowsPointTarget(unit);
@@ -860,14 +891,14 @@ namespace Fbt.Core
                 TriggerBleedOnSkillCast(unit);
                 if (!unit.IsAlive) return true;
                 RecordCastExecute(unit, idx);
-                int prevCode = activeDamageAbilityCode;
-                bool prevMaster = activeDamageFromMaster;
-                activeDamageAbilityCode = idx;
-                activeDamageFromMaster = unit.Kind == UnitKind.Master;
-                try { ability.Execute(this, unit, target); }
-                finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
+                using (Acting(unit, idx)) ability.Execute(this, unit, target);
                 NotifyAbilityExecutedModifiers(unit, ability);
                 return true;
+            }
+            if (unit.IsAlive && !(IsEffectivelyStunned(unit) && controlled) && IsCastDelayed(unit, ability))
+            {
+                if (bufferOnBusy) unit.BufferOrder(rawOrder);
+                return bufferOnBusy;
             }
             using (BeginAbilityDamageScope(unit, ability))
                 if (ability.TryInterceptCast(this, unit, target, out bool handled)) return handled;
@@ -895,9 +926,9 @@ namespace Fbt.Core
                     EndDash(unit, DashEnd.Interrupted);
                 }
             }
-            if (!CanAct(unit))
+            if (!IsFree(unit) || (IsEffectivelyStunned(unit) && controlled))
             {
-                if (bufferOnBusy && CanBufferOrder(unit))
+                if (bufferOnBusy && CanBufferOrder(unit, throughControl: !controlled))
                 {
                     unit.BufferOrder(rawOrder);
                     return true;
@@ -968,9 +999,11 @@ namespace Fbt.Core
                         unit.abilities[i].OnOwnerOtherCastStart(this, unit, ability);
                 }
             unit.CastTarget = target;
+            NoteCast(ability, target.Unit);
             using (BeginAbilityDamageScope(unit, startAbIdx))
                 ability.PrepareCast(this, unit, target);
             float castTime = ability.CastTimeFor(unit, target);
+
             // Register before reactions so a counter can interrupt the new cast.
             unit.Casting = ability;
             unit.CastRemaining = castTime;
@@ -1101,6 +1134,7 @@ namespace Fbt.Core
                 : unit.Position;
             if (range <= 0f || Vector2.DistanceSquared(pendingOrigin, SeenPosition(unit, target)) <= range * range)
             {
+                if (IsCastDelayed(unit, ability)) return false;
                 unit.ClearPendingCast();
                 return IssueCastInternal(unit, ability, castTarget, bufferOnBusy: false, rawOrder: Order.None);
             }
@@ -1300,12 +1334,7 @@ namespace Fbt.Core
                         caster.abilities[i].OnOwnerOtherCastExecute(this, caster, ability);
                 }
             var prePos = caster.Position;
-            int prevCode = activeDamageAbilityCode;
-            bool prevMaster = activeDamageFromMaster;
-            activeDamageAbilityCode = execIdx;
-            activeDamageFromMaster = caster.Kind == UnitKind.Master;
-            try { ability.Execute(this, caster, target); }
-            finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
+            using (Acting(caster, execIdx)) ability.Execute(this, caster, target);
             NotifyAbilityExecutedModifiers(caster, ability);
             if (caster.IsRooted && !ability.IsCombo && !caster.IsComboAnchored
                 && caster.LastTeleportTick != Tick && caster.LastBlinkTick != Tick

@@ -158,7 +158,7 @@ namespace Fbt.Core
                 sim.CompleteCast(caster);
                 reacting = false;
             }
-            else { StartSwing(sim, caster); Strike(sim, caster); SetLock(caster); }
+            else { StartSwing(sim, caster); using (sim.Acting(caster, this)) Strike(sim, caster); SetLock(caster); }
         }
 
         internal bool StepSequence(Simulation sim, Unit caster, float dt)

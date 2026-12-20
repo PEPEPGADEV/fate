@@ -424,6 +424,7 @@ namespace Fbt.View
             else if (rem >= 1f) { comboKind = 5; comboVal = Mathf.CeilToInt(rem); }
             else if (rem > 0f) { comboKind = 6; comboFloat = rem; comboVal = Mathf.Max(0, Mathf.CeilToInt(rem * 10f)); }
             else if (canCastNow) comboKind = 7;
+            else if (!ability.IsExhausted(world, unit) && !ability.IsOpen(world, unit)) comboKind = 10;
             else comboKind = 8;
 
             string unavailText = comboKind == 8 ? (look?.UnavailableStatus ?? "недоступно") : null;
@@ -443,6 +444,7 @@ namespace Fbt.View
                     6 => FormatTenthsSec(comboFloat),
                     7 => "комбо",
                     9 => "не в дуэли",
+                    10 => "не открыто",
                     _ => unavailText,
                 };
                 if (cText != shownComboStatus)
@@ -917,6 +919,7 @@ namespace Fbt.View
         void UpdateBuffBar(Simulation world, Unit unit, bool hideWardTimer = false)
         {
             HudModifiers.Collect(world, unit, buffBuffer, includeTooltipText: hoveredBuff != null, viewer: ownHero);
+            if (isInspecting && ownHero != null && unit.Team != ownHero.Team && !(net != null && net.CanPreview)) buffBuffer.RemoveAll(b => b.OwnSideOnly);
             if (hideWardTimer)
             {
                 for (int i = buffBuffer.Count - 1; i >= 0; i--)

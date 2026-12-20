@@ -8,17 +8,6 @@ using UnityEngine;
 
 namespace Fbt.View
 {
-    public enum CombatCalloutKind : byte
-    {
-        Block,
-        Parry,
-        Pierce,
-        Clash,
-        TremorBurst,
-        WardDestroyed,
-        Headshot,
-    }
-
     internal enum FirstPersonLockKind : byte
     {
         None = 0,
@@ -26,21 +15,6 @@ namespace Fbt.View
         Head = 2,
         OutOfRange = 3,
     }
-
-    public readonly struct CombatCallout
-    {
-        public readonly int UnitId;
-        public readonly Vector3 WorldPosition;
-        public readonly CombatCalloutKind Kind;
-
-        public CombatCallout(int unitId, Vector3 worldPosition, CombatCalloutKind kind)
-        {
-            UnitId = unitId;
-            WorldPosition = worldPosition;
-            Kind = kind;
-        }
-    }
-
     [DefaultExecutionOrder(-50)]
     public sealed partial class UnitViews : MonoBehaviour
     {
@@ -70,6 +44,10 @@ namespace Fbt.View
             bool IsComboMusicActive => false;
             bool SuppressesMatchMusic => false;
             bool IsPassiveHeroMusic => false;
+            /// <summary>Poses the model for a running stage of an ability; true keeps idle and run clips out this frame.</summary>
+            bool StepPose(UnitViews owner, Entry e, Unit unit, float unitSpeed, bool hidden) => false;
+            /// <summary>A basic attack has just begun to show: its clip (0 = attack_1, 1 = attack_2) runs at <paramref name="pace"/>.</summary>
+            void OnAttackStart(UnitViews owner, Unit unit, int variant, float pace) { }
         }
 
         internal sealed class Entry
@@ -124,7 +102,7 @@ namespace Fbt.View
         }
 
         // Drawn speed above which the run clip plays, m/s.
-        const float RunThreshold = 0.3f;
+        internal const float RunThreshold = 0.3f;
         // Only smooths the drawn turn: the facing itself turns in Core at the hero's turn rate.
         const float TurnDegreesPerSecond = 1440f;
         // Blend for a model without ClipFades (not imported from a vmdl).
@@ -136,7 +114,7 @@ namespace Fbt.View
         static readonly Color AllyColor = new Color(0.32f, 0.74f, 0.98f, 0.92f);
         static readonly Color EnemyColor = new Color(0.96f, 0.30f, 0.26f, 0.94f);
 
-        [SerializeField] GameNet net;
+        [SerializeField] internal GameNet net;
         [SerializeField] GameObject unitModel;
         [SerializeField] GameObject zenitsuModel;
         [SerializeField] GameObject vespaModel;
@@ -154,6 +132,7 @@ namespace Fbt.View
         [SerializeField] GameObject tohnoShikiModel;
         [SerializeField] GameObject tohnoShikiQiyeModel;
         [SerializeField] GameObject tohnoShikiSajuModel;
+        [SerializeField] GameObject valencinaModel;
         [SerializeField] GameObject kiritsuguModel;
         [SerializeField] GameObject rinModel;
         [SerializeField] GameObject ilyasvielModel;
@@ -163,7 +142,7 @@ namespace Fbt.View
         [SerializeField] GameObject shiroModel;
         PlayerInput playerInput;
 
-        readonly List<Entry> entries = new List<Entry>();
+        internal readonly List<Entry> entries = new List<Entry>();
         readonly MapPropViews mapPropViews = new MapPropViews();
         VfxModelTable modelTable;
         readonly List<CombatCallout> pendingCallouts = new List<CombatCallout>(16);
@@ -187,7 +166,7 @@ namespace Fbt.View
         }
         readonly List<TimedEffect> timedEffects = new List<TimedEffect>();
         readonly VisualSmoothing smoothing = new VisualSmoothing();
-        ClientPrediction boundClient;
+        internal ClientPrediction boundClient;
         int boundUnitId = -1;
         int hoveredUnitId = -1;
         Renderer[] hoveredWorldRenderers;
@@ -195,7 +174,7 @@ namespace Fbt.View
         MaterialPropertyBlock block;
 
         bool pausedFromWorld;
-        bool wasWorldPaused;
+        internal bool wasWorldPaused;
         float pausedTickFrac;
         float frameDt;
         bool otherNonPassiveComboMusicActive;
@@ -478,6 +457,7 @@ namespace Fbt.View
                 Loadouts.Vespa => vespaModel != null ? vespaModel : unitModel,
                 Loadouts.LiShuwen => liShuwenModel != null ? liShuwenModel : unitModel,
                 Loadouts.LeiHeng => leiHengModel != null ? leiHengModel : unitModel,
+                Loadouts.Valencina => valencinaModel != null ? valencinaModel : unitModel,
                 Loadouts.MetalBat => metalBatModel != null ? metalBatModel : unitModel,
                 Loadouts.Billy => billyModel != null ? billyModel : unitModel,
                 Loadouts.Ricardo => ricardoModel != null ? ricardoModel : unitModel,
@@ -524,7 +504,7 @@ namespace Fbt.View
             if (variant != null) return variant;
             return unit.Loadout switch
             {
-                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.BrunoStand or Loadouts.Rohan or Loadouts.RohanStand or Loadouts.TohnoShiki => ResolveHeroPrefab(unit.Loadout),
+                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.Valencina or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.BrunoStand or Loadouts.Rohan or Loadouts.RohanStand or Loadouts.TohnoShiki => ResolveHeroPrefab(unit.Loadout),
                 Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
                 Loadouts.Rin => rinModel != null ? rinModel : unitModel,
                 Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
@@ -587,7 +567,7 @@ namespace Fbt.View
             PauseHeiAirDropAudio(paused);
         }
 
-        static void PauseSource(AudioSource src, bool paused)
+        internal static void PauseSource(AudioSource src, bool paused)
         {
             if (src == null) return;
             if (paused)
@@ -963,10 +943,12 @@ namespace Fbt.View
                         }
                         if (clip != null)
                         {
-                            e.ActionBaseRate = attackRate;
-                            e.ActionRemaining = attackDur;
+                            float pace = Simulation.BasicAttackRate(unit);
+                            e.ActionBaseRate = attackRate * pace;
+                            e.ActionRemaining = attackDur / pace;
                             e.PlayOutRate = -1f;
                             PlayFromStart(e, clip, e.ActionBaseRate * unit.TimeScale, unit.TimeScale);
+                            e.LoadoutView?.OnAttackStart(this, unit, e.AttackAnimToggle ? 0 : 1, pace);
                         }
                     }
                 }
@@ -1050,7 +1032,7 @@ namespace Fbt.View
                 bool interrupted = unit.Casting == null && unit.LastExecuteTick < unit.LastCastTick && unit.LastAttackTick <= unit.LastCastTick;
                 bool isDead = !unit.IsAlive || downedMaster;
                 bool vanishFading = !hidden && !isDead && VanishStepModifier.Of(unit) is VanishStepModifier vsm && !vsm.Hidden;
-                bool specialActing = masterActing || heroActing || strashilkaActing || vanishFading;
+                bool specialActing = masterActing || heroActing || strashilkaActing || e.LoadoutView?.StepPose(this, e, unit, unitSpeed, hidden) == true || vanishFading;
                 bool clipActing = ResolveClipActing(e, unit, isDead, specialActing, interrupted, worldPaused);
                 bool acting = (!isDead && specialActing) || clipActing;
                 bool hasBoundModelFx = e.ParticleModel != null && VfxPlayer.HasBoundModelEffect(e.ParticleModel);

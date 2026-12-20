@@ -251,7 +251,7 @@
     -unity-font-definition: url("Fonts/UnboundedBoldSDF.asset");
 }
 
-Button, .keycap, .cooldown, #health, .resource-label, .gold-label, .attr-pill-val, .stat-val,
+Button, .keycap, .rhythm-streak, .cooldown, #health, .resource-label, .gold-label, .attr-pill-val, .stat-val,
 .unit-bar-name, .unit-bar-hp, .combat-pop, .eyebrow, .lobby-caption, .master-card-name {
     -unity-font-definition: url("Fonts/FiraSansBoldSDF.asset");
 }
@@ -508,6 +508,18 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 .cast-toast { display: none; margin-bottom: 6px; padding: 4px 14px; background-color: rgba(68, 18, 24, 0.95); border-width: 1px; border-color: rgb(238, 72, 82); border-radius: var(--radius-btn); color: rgb(255, 218, 214); font-size: 12px; -unity-font-style: bold; text-shadow: 0 1px 2px black; }
 
 /* Buffs Row */
+/* Fixed lane over one row of effects; a toast climbs over it while it runs. */
+.rhythm-bar { display: none; position: absolute; left: 50%; bottom: 220px; width: 660px; height: 60.2px; translate: -50% 0; }
+.bottom-center.has-rhythm > .rhythm-bar { display: flex; }
+.rhythm-picture { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
+.rhythm-picture.idle { filter: grayscale(100%); opacity: 0.5; }
+.keycap.rhythm-key { display: none; }
+.keycap.rhythm-key.shown { display: flex; }
+.keycap.rhythm-key.upper { top: -3px; bottom: auto; }
+.keycap.rhythm-key.lower { bottom: -3px; }
+.rhythm-streak { position: absolute; left: 100%; top: 0; bottom: 0; margin-left: 4px; -unity-text-align: middle-left; font-size: 26px; -unity-font-style: bold; color: rgba(150, 150, 154, 0.6); text-shadow: 0 2px 4px black; }
+.rhythm-streak.lit { color: rgb(250, 210, 96); }
+.bottom-center.has-rhythm > .cast-toast { position: absolute; bottom: 290px; margin-bottom: 0; }
 .buff-bar { flex-direction: row; justify-content: center; align-items: flex-end; min-height: 0; margin-bottom: 13px; }
 .buff-item { width: 38px; height: 38px; margin-left: 3px; margin-right: 3px; background-color: var(--bg-slot); border-width: 1.5px; border-color: var(--border-gold); border-radius: var(--radius-slot); overflow: visible; }
 .buff-item.kind-shield { border-color: rgb(118, 198, 255); }

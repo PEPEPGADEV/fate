@@ -901,6 +901,41 @@ namespace Fbt.View.Tests
         }
 
         [Test]
+        public void PlayerInput_LetsARunningDisposalThroughControl_ButNotItsFirstPress()
+        {
+            var go = new GameObject("InputTest");
+            try
+            {
+                var input = go.AddComponent<PlayerInput>();
+                var validate = typeof(PlayerInput).GetMethod("ValidateSlotBeforeAim", BindingFlags.NonPublic | BindingFlags.Instance);
+                var sim = new Simulation();
+                var her = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Valencina);
+                sim.Spawn(1, new Vector2(400f, 0f), 5000f, 300f);
+                var g = ValencinaG.Of(her);
+                int index = her.Abilities.ToList().IndexOf(g);
+                bool Passes() => (bool)validate.Invoke(input, new object[] { sim, her, her, index, sim.ActiveForm(her, index), 7 });
+
+                Assert.IsFalse(Passes(), "Closed before her first overheat.");
+                g.Open = true;
+                sim.ApplyModifier<StunModifier>(her, her, 0.1f);
+                Assert.IsFalse(Passes(), "The first press needs her free.");
+                for (int i = 0; i < 12; i++) sim.Step();
+                Assert.IsTrue(Passes());
+                Assert.IsTrue(sim.Apply(her, Order.Cast(index, new Vector2(400f, 0f))));
+                for (int i = 0; i < 60 && her.Dash == null; i++) sim.Step();
+                Assert.IsTrue(Passes(), "The input leaves a press inside the strike to the simulation.");
+                for (int i = 0; i < 60 && g.NextStrike == 0; i++) sim.Step();
+                sim.ApplyModifier<StunModifier>(her, her, 1f);
+                Assert.IsTrue(Passes(), "The running series is pressed through a stun.");
+                Assert.IsFalse((bool)validate.Invoke(input, new object[] { sim, her, her, 0, her.Abilities[0], 0 }), "Other skills are not.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
         public void CodexCatalog_CoversAllHeroesMastersRelationsAndItems()
         {
             foreach (string hero in Loadouts.PlayableHeroes)

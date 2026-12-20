@@ -4,12 +4,13 @@ Snapshot of the project; history is in git. Last update: 2026-12-21.
 
 ## Where we are
 
-Steps 1–7 done: 11 playable Servants (Ikki, Zenitsu, Vespa, Li Shuwen, Lei Heng, Metal Bat, Billy the Kid
+Steps 1–7 done: 12 playable Servants (Ikki, Zenitsu, Vespa, Li Shuwen, Lei Heng, Metal Bat, Billy the Kid
 `Loadouts.Billy`, **Ricardo** `Loadouts.Ricardo` (`ItemId.RicardoRelic`, `StrictRulesPanel`, `TalentCatalog.RicardoTree`),
 **Hei** `Loadouts.Hei` (`HeiDaggerNetwork`, `ItemId.HeiRelic`, `TalentCatalog.HeiTree`), **Bruno Bucciarati**
-`Loadouts.Bruno` (`Loadouts.BrunoStand`, `ItemId.BrunoRelic`, `TalentCatalog.BrunoTree`), and **Kishibe Rohan**
-`Loadouts.Rohan` (`Loadouts.RohanStand`, `CommandBookPanel`, `ItemId.RohanRelic`, `TalentCatalog.RohanTree`)) + sandbox
-**Tohno Shiki** (`Loadouts.TohnoShiki`); all 11 playable Servants have 14-node custom emblem trees via
+`Loadouts.Bruno` (`Loadouts.BrunoStand`, `ItemId.BrunoRelic`, `TalentCatalog.BrunoTree`), **Kishibe Rohan**
+`Loadouts.Rohan` (`Loadouts.RohanStand`, `CommandBookPanel`, `ItemId.RohanRelic`, `TalentCatalog.RohanTree`), and
+**Valencina** `Loadouts.Valencina` (`ItemId.ValencinaRelic`, `TalentCatalog.ValencinaTree`, `TalentVisuals.ValencinaSwords.cs`)) + sandbox
+**Tohno Shiki** (`Loadouts.TohnoShiki`); all 12 playable Servants have 14-node custom emblem trees via
 `TalentCatalog`/`TalentTreePanel`/`TalentVisual`,
 batch-optimized Fuyuki (`Assets/Scenes/Fuyuki.unity`, `FuyukiMapOptimizer`, `FuyukiNavBaker`, `MapNavGrid`,
 `MapNavGrid.DynamicProps.cs`, `MapPropViews`, `CaptureZoneEditorWindow`, `MapNightLight`), 5 Masters & Seals (`Loadouts`,
@@ -30,27 +31,12 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 ## Last session (2026-12-21)
 
-- **Pure Nanaya counter G combo (`PureNanayaCombo`, WC3 A0AW / QY_G2)** (`PureNanayaCombo.cs`, `TohnoShikiD.cs`,
-  `NanayaCombo.cs`, `PureNanayaGComboView.cs`, `PureNanayaGComboCam.cs`, `TohnoComboCloneRig.cs`,
-  `PureNanayaComboTests.cs`): wired onto `TohnoEvolution.PureNanaya` G slot (base Nanaya keeps `NanayaCombo` G4);
-  instant `1.00` s free-movement counter stance (`by_wood_bashenan_juqi_2_2.mdx` + Nanaya_Guse/Kof-P SFX, threshold `75`,
-  LVL 4 defense & combo-protection safe) launching the exact `2.72` s WC3 4-cut execution live on Fuyuki (no black screen),
-  with live `MdxInstance` `nanaya shiki.mdx` opener (`0.74` scale), `by_wood_dange_zhanji_daoguang_2_1.mdx` magenta slash,
-  upside-down Z=230 shoulder press / neck snap, `<= 40%` HP execute / `11×AGI` magic + `2` s stun, and `pure_nanaya_combo` icon.
-
-- **True Tohno form (`TohnoEvolution.TrueTohno`)** (`TohnoShikiD.cs`, `TohnoShikiModifiers.cs`, `TrueTohnoCombo.cs`,
-  `TohnoShikiCombo.cs`, `Ability.cs`, `TrueTohnoGComboView.cs`, `TrueTohnoGComboCam.cs`, `TrueTohnoTests.cs`):
-  disabled D stance-swap into passive deferred Death-Line damage (`TohnoDeferredDamageModifier`, +30% stored on skill
-  hits, gradual detonation on `TohnoShikiR` or Mystic Eyes hits), moved Mystic Eyes onto F via `Ability.IsComboFor`
-  (usable in Duel, no anemia, LVL 2 / 180° slice), and ported WC3 YY_GYC (`TrueTohnoCombo`, 4.20 s, LVL 4 `< 35%`
-  effective-HP execute, sandbox preset, authentic `slash_ref2_e`/`slash_ref4_e`/`deathanimve`/`orgia mode6`/
-  `starcyclenoneshockwave` MDX, `true_tohno_combo` icon, WC3 4:3 Hor+ 5-cut cam).
-- **Nanaya R 1-to-1 WC3 VFX & Nanaya F pinball** (`TohnoShikiLoadoutView.cs`, `NanayaF.cs`, `NanayaFView.cs`,
-  `MapWorld.Buildings.cs`, `GameHud.Overlays.cs`, `war3mapimported/k4.mdx`): exact WC3 30-stack Nanaya R MDX staging,
-  two-beat Wall→Enemy→Wall `NanayaF` bounces with 55°-camera exterior wall-face sampling and bowed route badges.
-- **Nanaya vs Tohno QTE overhaul (`TohnoQteOpponent.EnemyTohno`)** (`TohnoQteTrial.cs`, `TohnoQteTohnoChoreography.cs`,
-  `TohnoQteNanayaG4Finisher.cs`, `TohnoQteDirectorView.cs`, `QteTrialOverlay.cs`): 12-act beat rhythm, 3D `shiki knive.mdx`,
-  HitStop pre-warm/cleanup, and interactive G4 climax.
+- **Valencina PR #1 integrated & audited** (`Loadouts.Valencina`, `CombatHooks.cs`, `SimulationHits.cs`, `SimulationClashes.cs`,
+  `StatusEffects.cs`, `SkillFxLayer.cs`, `ValencinaLoadoutView.cs`): merged PR #1 onto `feat/valencina-integration` with
+  `TrueTohno` + `PureNanaya`, fixing P0/P1 combo/Master/ReactionCharm/Vespa/Stand/Duel/VFX/HUD/audio issues.
+- **Pure Nanaya & True Tohno forms** (`PureNanayaCombo.cs`, `TrueTohnoCombo.cs`, `TohnoShikiD.cs`, `TohnoShikiModifiers.cs`,
+  `Ability.IsComboFor`, `NanayaF.cs`, `TohnoComboCloneRig.cs`, `TohnoQteDirectorView.cs`): WC3 1-to-1 `QY_G2` / `YY_GYC` /
+  Nanaya R/F pinball & 12-act QTE overhaul.
 - **Codebase audit & guardrails** (`StandControllerAbility.cs`, `ChargePool.cs`, `SharedStatusModifiers.cs`,
   `ViewRuntimeUtils.cs`, `HudAssets.cs`, `AuditRefactorRegressionTests.cs`, `DocsFreshnessTests.cs`):
   Core/Net P0 combat & reset fixes, View/HUD/Map GPU-leak cleanup, and zero-impl/`UnitViews` partial ratchets.

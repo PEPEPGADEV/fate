@@ -144,7 +144,8 @@ namespace Fbt.Core
             float dealt = pure
                 ? sim.ApplyDamage(caster, target, raw)
                 : sim.ApplyMagicalDamage(caster, target, raw);
-            if (sim.WasHitCountered(caster, target, dealt)) return;
+            // A counter that stunned him has already ended this dash and the whole skill with it.
+            if (sim.WasHitCountered(caster, target, dealt) || caster.Dash == null) return;
             float finalDamage = damage * caster.OutgoingDamageMultiplier;
             if (!sim.SurvivedHit(caster, target, hpBefore, finalDamage))
             {
@@ -169,7 +170,8 @@ namespace Fbt.Core
             {
                 float stun = Stage == ThunderLaunchStage.Final ? FinalStun : MaxStunDuration * ChargeProgress;
                 if (stun > 0f) sim.ApplyModifier<StunModifier>(target, caster, stun);
-                ZenitsuD.Of(caster)?.MarkTarget(caster, target, ChargeProgress * CastTime);
+                if (!sim.WasHitIntercepted(caster, target))
+                    ZenitsuD.Of(caster)?.MarkTarget(caster, target, ChargeProgress * CastTime);
             }
         }
 

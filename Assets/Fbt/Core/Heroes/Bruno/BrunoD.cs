@@ -107,6 +107,9 @@ namespace Fbt.Core
 
         // W — Sticky Fingers Uppercut exit parameters.
         public int UppercutCombatLevel { get; set; } = 1;
+        // The strikes out of a portal and the mine have a LVL, the other damage of D has none.
+        int strikeLevel;
+        internal override int HitLevel(Unit caster) => strikeLevel;
         public float UppercutWindupDuration { get; set; } = 0.28f;
         public float UppercutExitDuration { get; set; } = 0.72f;
         public float UppercutRadius { get; set; } = 260f;

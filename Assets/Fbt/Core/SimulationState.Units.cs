@@ -324,6 +324,7 @@ namespace Fbt.Core
                     Write(w, d.RouteEndFacing);
                     foreach (var point in d.Waypoints) Write(w, point);
                 }
+                WriteDashHookState(w, d);
             }
 
             w.Write(u.modifiers.Count);
@@ -850,6 +851,7 @@ namespace Fbt.Core
                         dash.Waypoints = null;
                         dash.Segments = null;
                     }
+                    ReadDashHookState(r, u, dash);
                     u.Dash = dash;
                 }
                 catch

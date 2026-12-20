@@ -1456,8 +1456,8 @@ namespace Fbt.Core.Tests
                 lhd.AddTremor(sim, lh, bruno, 3);
                 lhd.AddTremor(sim, lh, stand, 3);
             }
-            Assert.AreEqual(4, LeiHengBurnModifier.Of(bruno)?.Stacks ?? 0, "Same-tick AoE Burn must stack once (4), not twice (8).");
-            Assert.IsNull(LeiHengBurnModifier.Of(stand), "Stand must not hold a separate Burn DoT timer.");
+            Assert.AreEqual(4, BurnModifier.Of(bruno)?.Stacks ?? 0, "Same-tick AoE Burn must stack once (4), not twice (8).");
+            Assert.IsNull(BurnModifier.Of(stand), "Stand must not hold a separate Burn DoT timer.");
             Assert.AreEqual(3, TremorModifier.Of(bruno)?.Stacks ?? 0, "Same-tick AoE Tremor must stack once (3), not twice (6).");
             Assert.IsNull(TremorModifier.Of(stand), "Stand must not hold a separate Tremor pool.");
 

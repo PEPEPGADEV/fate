@@ -126,7 +126,7 @@ namespace Fbt.View
             lv.Audio = null;
         }
 
-        static string PickLeiHengRandom(string[] pool, ref int lastIdx)
+        internal static string PickLeiHengRandom(string[] pool, ref int lastIdx)
         {
             int count = pool.Length, idx = Random.Range(0, count);
             if (count > 1 && idx == lastIdx) idx = (idx + 1 + Random.Range(0, count - 1)) % count;

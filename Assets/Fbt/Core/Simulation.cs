@@ -74,6 +74,7 @@ namespace Fbt.Core
             unit.LastCastAbility = abilityIndex;
             unit.LastCastTick = Tick;
             unit.CastSeq++;
+            if (abilityIndex >= 0 && abilityIndex < unit.abilities.Count) NoteCast(unit.abilities[abilityIndex], null);
             EmitEvent(unit.Id, SimEventKind.CastStart, abilityIndex, secondaryId: unit.CastSeq);
         }
 
@@ -321,16 +322,8 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                bool isMaster = u.Kind == UnitKind.Master;
                 for (int a = 0; a < u.abilities.Count; a++)
-                {
-                    int prevCode = activeDamageAbilityCode;
-                    bool prevMaster = activeDamageFromMaster;
-                    activeDamageAbilityCode = a;
-                    activeDamageFromMaster = isMaster;
-                    try { u.abilities[a].StepAlways(this, u); }
-                    finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
-                }
+                    using (Acting(u, a)) u.abilities[a].StepAlways(this, u);
             }
             for (int i = 0; i < units.Count; i++)
             {
@@ -348,16 +341,8 @@ namespace Fbt.Core
                             && !(Rounds.Duel.IsActive && ab is MasterAbilityBase mab && mab.IsCommonSeal))
                             ab.CooldownRemaining = ab.CooldownRemaining - deadCdDt <= Epsilon ? 0f : ab.CooldownRemaining - deadCdDt;
                     }
-                    bool deadMaster = unit.Kind == UnitKind.Master;
                     for (int a = 0; a < unit.abilities.Count; a++)
-                    {
-                        int prevCode = activeDamageAbilityCode;
-                        bool prevMaster = activeDamageFromMaster;
-                        activeDamageAbilityCode = a;
-                        activeDamageFromMaster = deadMaster;
-                        try { unit.abilities[a].StepWhileDead(this, unit, deadDt); }
-                        finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
-                    }
+                        using (Acting(unit, a)) unit.abilities[a].StepWhileDead(this, unit, deadDt);
                     if (unit.modifiers.Count > 0)
                     {
                         bool deadSync = false;
@@ -690,13 +675,8 @@ namespace Fbt.Core
                     int modAbIdx = m.DamageRecapAbilityIndex(m.Caster);
                     if (modAbIdx >= 0)
                     {
-                        int prevCode = activeDamageAbilityCode;
-                        bool prevMaster = activeDamageFromMaster;
-                        activeDamageAbilityCode = modAbIdx;
-                        activeDamageFromMaster = m.Caster != null && m.Caster.Kind == UnitKind.Master;
                         bool remove;
-                        try { remove = m.StepModifier(this, unit, dt, ref syncTime); }
-                        finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
+                        using (Acting(m.Caster, modAbIdx)) remove = m.StepModifier(this, unit, dt, ref syncTime);
                         if (remove) unit.modifiers.Remove(m);
                     }
                     else if (m.StepModifier(this, unit, dt, ref syncTime))
@@ -718,17 +698,11 @@ namespace Fbt.Core
                 if (i < unit.modifiers.Count) unit.modifiers[i].StepPostCooldown(this, unit);
             if (unit.Kind == UnitKind.Hero && unit.WardAttackCooldown > 0f)
                 unit.WardAttackCooldown = unit.WardAttackCooldown - dt <= Epsilon ? 0f : unit.WardAttackCooldown - dt;
-            bool unitIsMaster = unit.Kind == UnitKind.Master;
             for (int i = 0; i < unit.abilities.Count; i++)
             {
                 var ab = unit.abilities[i];
                 var prePos = unit.Position;
-                int prevCode = activeDamageAbilityCode;
-                bool prevMaster = activeDamageFromMaster;
-                activeDamageAbilityCode = i;
-                activeDamageFromMaster = unitIsMaster;
-                try { ab.StepAbility(this, unit, dt, cdDt); }
-                finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
+                using (Acting(unit, i)) ab.StepAbility(this, unit, dt, cdDt);
                 if (unit.IsRooted && !ab.IsCombo && !unit.IsComboAnchored
                     && unit.LastTeleportTick != Tick && unit.LastBlinkTick != Tick
                     && unit.Position != prePos)
@@ -747,7 +721,7 @@ namespace Fbt.Core
             {
                 // Source rule: a stun-interrupted cast still pays its full cooldown.
                 if (unit.Casting != null) CancelCast(unit, startCooldown: true);
-                unit.ClearBufferedOrders();
+                DropStunnedOrders(unit);
                 unit.ClearPendingItem();
                 unit.ClearPendingCast();
                 unit.MoveTarget = null;
@@ -760,6 +734,7 @@ namespace Fbt.Core
                         unit.abilities[i].OnOwnerStunned(this, unit, subTick: false);
                 }
                 EndDash(unit, DashEnd.Stunned);
+                ReplayBufferedOrder(unit);
                 return;
             }
 
@@ -1323,9 +1298,7 @@ namespace Fbt.Core
         public static bool IsEffectivelyStunned(Unit unit) =>
             unit != null && unit.IsStunned && !IgnoresActiveStun(unit);
 
-        internal static bool CanAct(Unit unit) =>
-            unit.IsAlive && !IsEffectivelyStunned(unit) && unit.Casting == null && unit.Dash == null && unit.LockRemaining <= 0f
-                && !unit.HasActionBlocker;
+        internal static bool CanAct(Unit unit) => !IsEffectivelyStunned(unit) && IsFree(unit);
 
         internal static bool IsMoveableCast(Unit unit) =>
             unit != null && unit.Casting != null && unit.Casting.AllowsMovementDuringCastFor(unit);
@@ -1506,6 +1479,7 @@ namespace Fbt.Core
             if (target.IsAlive)
             {
                 var killerHero = caster == null ? null : (caster.Kind == UnitKind.Hero ? caster : GetHero(caster));
+                bool credited = killerHero != null && killerHero.Team != target.Team;
                 if (killerHero != null && killerHero.Team != target.Team)
                 {
                     target.LastDamageSourceHeroId = killerHero.Id;
@@ -1516,6 +1490,7 @@ namespace Fbt.Core
                             DeathRecapDamageType.Pure, target.Health, 0f, Tick);
                 }
                 ForceKill(target, preventRevive: true);
+                if (credited) NotifyKillListeners(killerHero, target, abilityIndex);
             }
             else if (target.RoundRevivePending)
             {

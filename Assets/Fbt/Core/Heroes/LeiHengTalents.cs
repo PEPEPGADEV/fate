@@ -86,8 +86,8 @@ namespace Fbt.Core
         public const float StaggeringStrengthStunDuration = 0.3f;
         public const int BladeDeflectionMaxLevel = 1;
         public const float BladeDeflectionWindow = 0.12f;
-        public const float PowderChokeMoveSlowPct = 10f;
-        public const float PowderChokeHealReductionPct = 25f;
+        public const float PowderChokeMoveSlowPct = BurnModifier.ChokeMoveSlowPct;
+        public const float PowderChokeHealReductionPct = BurnModifier.ChokeHealReductionPct;
 
         public static bool Has(Unit unit, int index) =>
             unit != null && unit.Loadout == Loadouts.LeiHeng && unit.HasTalent(index);

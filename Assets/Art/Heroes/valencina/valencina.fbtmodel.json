@@ -1,0 +1,152 @@
+{
+  "primaryMeshSource": "valencina.fbx",
+  "scale": 1.1,
+  "materials": [
+    { "from": "Hair", "texture": "valencina_body.png", "twoSided": true, "alphaClip": true },
+    { "from": "Body", "texture": "valencina_body.png", "twoSided": true, "alphaClip": true },
+    { "from": "Badge", "texture": "valencina_badge.png", "twoSided": true, "alphaClip": true },
+    { "from": "Face", "texture": "valencina_face.png", "twoSided": true, "alphaClip": true },
+    { "from": "Weapon1", "texture": "valencina_weapon1.png", "twoSided": false, "alphaClip": false },
+    { "from": "Weapon2", "texture": "valencina_weapon2.png", "twoSided": false, "alphaClip": false },
+    { "from": "Eyepatch", "texture": "valencina_eyepatch.png", "twoSided": false, "alphaClip": false },
+    { "from": "Zippo", "texture": "valencina_zippo.png", "twoSided": false, "alphaClip": false },
+    { "from": "Flask", "texture": "valencina_flask.png", "twoSided": false, "alphaClip": false },
+    { "from": "Cigar", "texture": "valencina_cigar.png", "twoSided": false, "alphaClip": true }
+  ],
+  "hiddenNodes": ["Mesh_Zippo", "Mesh_Flask"],
+  "clips": [
+    {
+      "name": "stand",
+      "source": "valencina.fbx",
+      "startFrame": 0,
+      "endFrame": 240,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.18,
+      "fadeOut": 0.18,
+      "bodygroups": []
+    },
+    {
+      "name": "walk",
+      "source": "valencina.fbx",
+      "startFrame": 260,
+      "endFrame": 284,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.18,
+      "fadeOut": 0.18,
+      "bodygroups": []
+    },
+    {
+      "name": "run",
+      "source": "valencina.fbx",
+      "startFrame": 300,
+      "endFrame": 318,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.18,
+      "fadeOut": 0.18,
+      "bodygroups": []
+    },
+    {
+      "name": "skill_1_q1",
+      "source": "valencina_skills.fbx",
+      "startFrame": 0,
+      "endFrame": 78,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15,
+      "bodygroups": []
+    },
+    {
+      "name": "skill_1_q2",
+      "source": "valencina_skills.fbx",
+      "startFrame": 90,
+      "endFrame": 201,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15,
+      "bodygroups": []
+    },
+    {
+      "name": "skill_2_w",
+      "source": "valencina_skills.fbx",
+      "startFrame": 210,
+      "endFrame": 330,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15,
+      "bodygroups": []
+    },
+    {
+      "name": "skill_3_d",
+      "source": "valencina_skills.fbx",
+      "startFrame": 340,
+      "endFrame": 502,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15,
+      "bodygroups": []
+    },
+    {
+      "name": "skill_4_f",
+      "source": "valencina_skills.fbx",
+      "startFrame": 510,
+      "endFrame": 681,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15,
+      "bodygroups": []
+    },
+    {
+      "name": "skill_5_r",
+      "source": "valencina_skills.fbx",
+      "startFrame": 690,
+      "endFrame": 921,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15,
+      "bodygroups": []
+    },
+    {
+      "name": "skill_6_g",
+      "source": "valencina_skills.fbx",
+      "startFrame": 930,
+      "endFrame": 1272,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15,
+      "bodygroups": []
+    },
+    {
+      "name": "attack_1",
+      "source": "valencina_skills.fbx",
+      "startFrame": 1280,
+      "endFrame": 1337,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15,
+      "bodygroups": []
+    },
+    {
+      "name": "attack_2",
+      "source": "valencina_skills.fbx",
+      "startFrame": 1340,
+      "endFrame": 1397,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15,
+      "bodygroups": []
+    },
+    {
+      "name": "death",
+      "source": "valencina_skills.fbx",
+      "startFrame": 1400,
+      "endFrame": 1520,
+      "looping": false,
+      "fadeIn": 0.08,
+      "fadeOut": 0.15,
+      "bodygroups": []
+    }
+  ]
+}

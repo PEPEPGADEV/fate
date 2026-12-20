@@ -418,7 +418,10 @@ namespace Fbt.Core
                     blockedDamage: estDmg, attackerAbility: (Ability)ExitW ?? this, attacker: caster, attackLevelClampDelta: clampDelta);
                 if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
 
-                float dealt = sim.ApplyMagicalDamage(caster, u, dmg, isDirect: true);
+                strikeLevel = level;
+                float dealt;
+                try { dealt = sim.ApplyMagicalDamage(caster, u, dmg, isDirect: true); }
+                finally { strikeLevel = 0; }
                 if (sim.WasHitCountered(caster, u, dealt) || !u.IsAlive) continue;
 
                 BrunoZipperMarkModifier.ApplyMarks(sim, caster, u, 1);
@@ -474,7 +477,10 @@ namespace Fbt.Core
 
             float holdDur = GrabPullDuration
                 + (BrunoTalents.HasAreYouPrepared(caster) ? BrunoTalents.AreYouPreparedBeatdownDuration + 0.45f : GrabTransitDuration + 0.35f);
-            var hold = sim.ApplyModifier<BrunoZipperGrabModifier>(target, caster, holdDur, isDirect: true);
+            strikeLevel = level;
+            BrunoZipperGrabModifier hold;
+            try { hold = sim.ApplyModifier<BrunoZipperGrabModifier>(target, caster, holdDur, isDirect: true); }
+            finally { strikeLevel = 0; }
             if (hold == null && sim.IsAuthority) return false;
             if (hold != null)
             {

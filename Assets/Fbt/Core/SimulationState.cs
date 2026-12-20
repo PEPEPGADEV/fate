@@ -138,6 +138,7 @@ namespace Fbt.Core
                 w.Write(p.Id);
                 w.Write(p.SourceId);
                 w.Write(p.AbilityIndex);
+                if (p.AbilityIndex >= 0) w.Write(p.Cast.Tick);
                 Write(w, p.Position);
                 Write(w, p.Direction);
                 w.Write(p.Speed);
@@ -422,6 +423,8 @@ namespace Fbt.Core
                 int id = r.ReadInt32();
                 var source = GetUnit(r.ReadInt32()) ?? throw new InvalidDataException("Bad projectile source.");
                 int abilityIndex = ReadAbilityIndex(r, source);
+                int castTick = abilityIndex >= 0 ? r.ReadInt32() : -1;
+                if (castTick < -1) throw new InvalidDataException("Bad projectile cast.");
                 var position = ReadFiniteVector(r, "projectile position");
                 var direction = ReadDirection(r);
                 float speed = r.ReadSingle();
@@ -452,6 +455,7 @@ namespace Fbt.Core
                 p.Id = id;
                 p.SourceId = source.Id;
                 p.AbilityIndex = abilityIndex;
+                p.Cast = castTick >= 0 ? new CastRef(source.Id, abilityIndex, castTick) : CastRef.None;
                 p.Position = position;
                 p.From = position;
                 p.Direction = direction;
@@ -863,6 +867,46 @@ namespace Fbt.Core
             trailerLen = len;
             return true;
         }
+
+        // Combat hook state of a dash (CombatHooks.cs): its cast tick, lost-clash damage scale and resolved clash partners.
+        const byte DashHookCast = 1 << 0, DashHookScale = 1 << 1, DashHookClashed = 1 << 2;
+        const int MaxDashClashedAttacks = 64;
+
+        static void WriteDashHookState(BinaryWriter w, DashState d)
+        {
+            byte flags = 0;
+            if (d.Cast.IsValid) flags |= DashHookCast;
+            if (d.ClashDamageScale != 1f) flags |= DashHookScale;
+            if (d.clashedAttackIds.Count > 0) flags |= DashHookClashed;
+            w.Write(flags);
+            if ((flags & DashHookCast) != 0) w.Write(d.Cast.Tick);
+            if ((flags & DashHookScale) != 0) w.Write(d.ClashDamageScale);
+            if ((flags & DashHookClashed) == 0) return;
+            w.Write((byte)d.clashedAttackIds.Count);
+            foreach (int id in d.clashedAttackIds) w.Write(id);
+        }
+
+        void ReadDashHookState(BinaryReader r, Unit u, DashState d)
+        {
+            byte flags = r.ReadByte();
+            if (flags > (DashHookCast | DashHookScale | DashHookClashed)) throw new InvalidDataException("Bad dash hook flags.");
+            int castTick = (flags & DashHookCast) != 0 ? r.ReadInt32() : -1;
+            if ((flags & DashHookCast) != 0 && (castTick < 0 || d.AbilityIndex < 0)) throw new InvalidDataException("Bad dash cast.");
+            d.Cast = castTick >= 0 ? new CastRef(u.Id, d.AbilityIndex, castTick) : CastRef.None;
+            d.ClashDamageScale = (flags & DashHookScale) != 0 ? r.ReadSingle() : 1f;
+            if (!(d.ClashDamageScale >= 0f && d.ClashDamageScale <= 1f)) throw new InvalidDataException("Bad dash clash scale.");
+            d.clashedAttackIds.Clear();
+            if ((flags & DashHookClashed) == 0) return;
+            int count = r.ReadByte();
+            if (count == 0 || count > MaxDashClashedAttacks) throw new InvalidDataException("Bad dash clash count.");
+            for (int i = 0; i < count; i++)
+            {
+                int id = r.ReadInt32();
+                if (id <= 0 || id >= nextAttackId || d.clashedAttackIds.Contains(id)) throw new InvalidDataException("Bad dash clash id.");
+                d.clashedAttackIds.Add(id);
+            }
+        }
+
 
         /// <summary>Hydrates omitted unit position history on the client mirror from recorded server snapshots.</summary>
         internal void SyncHistoryFrom(RemoteInterpolation remote, int ownUnitId)

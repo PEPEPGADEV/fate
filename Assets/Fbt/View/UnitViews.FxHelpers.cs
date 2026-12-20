@@ -297,6 +297,7 @@ namespace Fbt.View
             Loadouts.Vespa => new VespaLoadoutView(),
             Loadouts.LiShuwen => new LiShuwenLoadoutView(),
             Loadouts.LeiHeng => new LeiHengLoadoutView(),
+            Loadouts.Valencina => new ValencinaLoadoutView(),
             Loadouts.MetalBat => new MetalBatLoadoutView(),
             Loadouts.Hei => new HeiLoadoutView(),
             Loadouts.Billy => new BillyLoadoutView(),
@@ -307,6 +308,7 @@ namespace Fbt.View
             Loadouts.RohanStand => new RohanStandLoadoutView(),
             Loadouts.TohnoShiki => new TohnoShikiLoadoutView(),
             Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.HeraclesSummon => new MasterLoadoutView(),
+
             _ => null,
         };
 
@@ -327,6 +329,7 @@ namespace Fbt.View
             if (unit.Loadout == Loadouts.Rohan || RohanStandController.Of(unit) != null) return new RohanLoadoutView();
             if (unit.Loadout == Loadouts.RohanStand || RohanStandCore.Of(unit) != null) return new RohanStandLoadoutView();
             if (unit.Loadout == Loadouts.TohnoShiki) return new TohnoShikiLoadoutView();
+            if (unit.Loadout == Loadouts.Valencina || ValencinaD.Of(unit) != null) return new ValencinaLoadoutView();
             if (unit.Kind == UnitKind.Master || unit.Loadout == Loadouts.HeraclesSummon) return new MasterLoadoutView();
             return null;
         }
@@ -335,7 +338,7 @@ namespace Fbt.View
 
         internal GameObject GetPreviewPrefab(string loadout) => loadout switch
         {
-            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.Rohan or Loadouts.TohnoShiki => ResolveHeroPrefab(loadout),
+            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.Rohan or Loadouts.TohnoShiki or Loadouts.Valencina => ResolveHeroPrefab(loadout),
             Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
             Loadouts.Rin => rinModel != null ? rinModel : unitModel,
             Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
@@ -343,6 +346,31 @@ namespace Fbt.View
             Loadouts.Shiro => shiroModel != null ? shiroModel : unitModel,
             _ => unitModel,
         };
+
+        /// <summary>Starts an action clip at <paramref name="startSec"/>; it runs for <paramref name="duration"/> unit seconds, then at <paramref name="playOutRate"/> until an order.</summary>
+        internal static void PlayActionClipAt(Entry e, Unit unit, string clip, float startSec, float duration,
+            float rate, float playOutRate, bool ignoresStun = false, bool ignoresInterrupt = false, float fade = 0f)
+        {
+            if (e?.Animation == null || e.Animation[clip] == null) return;
+            var st = e.Animation[clip];
+            float clampedTime = Mathf.Clamp(startSec, 0f, st.length);
+            e.Clip = clip;
+            e.ActionRemaining = duration;
+            e.ActionBaseRate = rate;
+            e.PlayOutRate = playOutRate;
+            e.ActionIgnoresStun = ignoresStun;
+            e.ActionIgnoresInterrupt = ignoresInterrupt;
+            e.Bodygroups?.ApplyAt(st.clip, clampedTime);
+            if (fade > 0f && !e.Animation.IsPlaying(clip)) e.Animation.CrossFade(clip, fade);
+            else
+            {
+                e.Animation.Stop();
+                e.Animation.Play(clip);
+            }
+            st.time = clampedTime;
+            st.speed = rate * unit.TimeScale;
+            e.Animation.Sample();
+        }
 
         const int MaxLightningVoices = 12;
         const float ComboLightningVisualDuration = 0.9f;
@@ -659,7 +687,7 @@ namespace Fbt.View
             }
         }
 
-        static bool ConsumeBasicAttackLanded(Unit unit, bool rollbackEvents, ref float prevAttackCd, ref long seenAttackLandTick)
+        internal static bool ConsumeBasicAttackLanded(Unit unit, bool rollbackEvents, ref float prevAttackCd, ref long seenAttackLandTick)
         {
             if (unit == null || !unit.IsAlive)
             {
@@ -676,7 +704,7 @@ namespace Fbt.View
             return !shifted;
         }
 
-        static void SampleClipAt(Entry e, string clipName, float timeSec)
+        internal static void SampleClipAt(Entry e, string clipName, float timeSec)
         {
             if (e.Animation == null || e.Animation[clipName] == null) return;
             var st = e.Animation[clipName];

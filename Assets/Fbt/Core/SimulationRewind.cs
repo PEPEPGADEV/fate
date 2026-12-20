@@ -12,14 +12,19 @@ namespace Fbt.Core
         public const int MaxRewindTicks = TickRate / 5;
         internal const int HistoryLength = MaxRewindTicks + 2;
         bool applyingInputFrame;
+        /// <summary>Furthest back a timed press is judged (0.4 s): covers a ~300 ms round trip with its interpolation delay.</summary>
+        public const int MaxPressLag = TickRate * 2 / 5;
 
         /// <summary>
         /// Player input for one tick. Under the unified server timeline, lag-compensation rewind is disabled
         /// (<see cref="Unit.ViewLag"/> stays 0) so all clients see identical authoritative hit geometry.
+        /// Only <see cref="Unit.PressLag"/> remembers the frame the player pressed on, for skills that judge the moment of a press.
         /// </summary>
         public bool Apply(Unit unit, InputFrame frame)
         {
             unit.ViewLag = 0f;
+            unit.PressLag = frame.ViewTick >= 0 ? (int)Math.Clamp(Tick - frame.ViewTick, 0, MaxPressLag) : 0;
+            if (unit.PressLag > 0 && IsPressBeforeItsTime(unit, frame.Order)) return false;
             if (GetMaster(unit) is Unit master)
             {
                 master.ViewLag = 0f;
@@ -35,6 +40,14 @@ namespace Fbt.Core
             {
                 applyingInputFrame = false;
             }
+        }
+
+        static bool IsPressBeforeItsTime(Unit unit, Order order)
+        {
+            if (order.Kind != OrderKind.Cast || order.ForMaster || order.AbilityIndex < 0 || order.AbilityIndex >= unit.abilities.Count) return false;
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i] is IPressTiming timing && timing.IsPressBeforeItsTime(unit, unit.abilities[order.AbilityIndex])) return true;
+            return false;
         }
 
         /// <summary>

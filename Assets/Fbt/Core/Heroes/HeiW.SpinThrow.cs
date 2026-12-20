@@ -175,8 +175,9 @@ namespace Fbt.Core
                 {
                     var prevSource = sim.activeDamageSource;
                     sim.activeDamageSource = DamageSourceKind.Ability;
+                    strikeLevel = level;
                     try { dealt = sim.ApplyMagicalDamage(caster, victim, yankRawDmg, isDirect: true); }
-                    finally { sim.activeDamageSource = prevSource; }
+                    finally { sim.activeDamageSource = prevSource; strikeLevel = 0; }
                 }
                 var tether = HeiWireTetherModifier.Of(victim, caster);
                 if (sim.WasHitCountered(caster, victim, dealt)
@@ -589,8 +590,9 @@ namespace Fbt.Core
                 {
                     var prevSource = sim.activeDamageSource;
                     sim.activeDamageSource = DamageSourceKind.Ability;
+                    strikeLevel = level;
                     try { dealt = sim.ApplyMagicalDamage(caster, victim, rawDmg, isDirect: true); }
-                    finally { sim.activeDamageSource = prevSource; }
+                    finally { sim.activeDamageSource = prevSource; strikeLevel = 0; }
                 }
                 if (sim.WasHitCountered(caster, victim, dealt)) return;
                 if (!sim.CanDisplaceAfterHit(caster, victim, preHp, estDmg)) return;

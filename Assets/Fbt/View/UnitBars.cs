@@ -105,6 +105,7 @@ namespace Fbt.View
             public VisualElement SubTrack, SubFill;
             public bool ShownMysteryHp;
             public Bar Double;
+            public EyeStrip Eye;
 
             public float ShownFraction = -1f;
             public int ShownHp = -1;
@@ -484,6 +485,7 @@ namespace Fbt.View
             UpdateAmmoDrum(bar, unit, localOwned, dt);
             UpdateCommandBookBadge(bar, world, remote, own, controlled, unit, dt);
             UpdateSideMarks(bar, drawnSim, unit, own, controlled);
+            bar.Eye.Sync(drawnSim, unit);
         }
 
         static void ApplyBarTeamPalette(Bar bar, int teamStyle, GameSettings settings, bool mysteryHp)
@@ -933,7 +935,7 @@ namespace Fbt.View
                 subFrac = unit.Casting.CastFraction(unit);
                 subStyle = 1;
             }
-            else if (localOwned && sim != null && sim.TryGetResourceBar(unit, out var res) && res.Max > 0f && res.Style != ResourceBarStyle.Seals)
+            else if (localOwned && sim != null && sim.TryGetResourceBar(unit, out var res) && res.Max > 0f && res.Style is not (ResourceBarStyle.Seals or ResourceBarStyle.Eye))
             {
                 subFrac = Mathf.Clamp01(res.Value / res.Max);
                 subStyle = res.Style == ResourceBarStyle.Ink ? 8
@@ -1021,37 +1023,7 @@ namespace Fbt.View
 
             var lbl = pop.Label;
             ResetPopupClasses(lbl);
-            switch (callout.Kind)
-            {
-                case CombatCalloutKind.Parry:
-                    lbl.text = "ПАРИРОВАНИЕ!";
-                    lbl.AddToClassList("pop-parry");
-                    break;
-                case CombatCalloutKind.Block:
-                    lbl.text = "БЛОК";
-                    lbl.AddToClassList("pop-block");
-                    break;
-                case CombatCalloutKind.Pierce:
-                    lbl.text = "ПРОБИТИЕ!";
-                    lbl.AddToClassList("pop-pierce");
-                    break;
-                case CombatCalloutKind.TremorBurst:
-                    lbl.text = "TREMOR BURST!";
-                    lbl.AddToClassList("pop-tremor");
-                    break;
-                case CombatCalloutKind.WardDestroyed:
-                    lbl.text = "!";
-                    lbl.AddToClassList("pop-ward-alert");
-                    break;
-                case CombatCalloutKind.Headshot:
-                    lbl.text = "ХЕДШОТ!";
-                    lbl.AddToClassList("pop-headshot");
-                    break;
-                default:
-                    lbl.text = "КЛЭШ!";
-                    lbl.AddToClassList("pop-clash");
-                    break;
-            }
+            CombatCalloutText.Apply(lbl, callout.Kind);
             pop.ShownOpacity = 1f;
             lbl.style.opacity = 1f;
             SetDisplay(pop.Anchor, DisplayStyle.Flex);
@@ -1231,6 +1203,7 @@ namespace Fbt.View
                 HealthBar = healthBar,
                 SubTrack = subTrack,
                 SubFill = subFill,
+                Eye = new EyeStrip(root),
             };
             InitRoundRuleMark(created);
             InitConditionBar(created);

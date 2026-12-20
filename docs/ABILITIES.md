@@ -779,9 +779,9 @@ their original playback rate.
 Hybrid STR/AGI melee gunblade duelist (`npc_dota_hero_lei_heng_template`: `68` STR, `64` AGI, `45` INT, `2200` HP,
 `315` MS, `25%` MR; attack power `(STR + AGI) * 0.5`).
 
-- **D — Reloading Tiantui Star's Blade** (`LeiHengD`, `LeiHengBurnModifier`): starts with `6` **Tigermark Rounds**.
+- **D — Reloading Tiantui Star's Blade** (`LeiHengD`, `BurnModifier`): starts with `6` **Tigermark Rounds**.
   While loaded (`Ammo > 0`), Lei Heng's dashes are `30%` faster and skills spend `1` round per strike (`LeiHengR` spends
-  all remaining rounds) to inflict stacking `LeiHengBurnModifier` periodic magical damage (`7` DPS/stack, `5` s, unaffected by Red 1/Overheat outgoing penalties via `Modifier.AffectsDamageOverTime`).
+  all remaining rounds) to inflict stacking `BurnModifier` periodic magical damage (`7` DPS/stack, `5` s, unaffected by Red 1/Overheat outgoing penalties via `Modifier.AffectsDamageOverTime`).
   Every skill hit also applies `+1` `TremorModifier` stack (`LeiHengE` Hit 3 and `LeiHengR` inner slam detonate
   `LeiHengD.TriggerTremorBurst`). Active Reload: committed `1.1` s cast (`20` s CD, `reload` clip + live Cylinder_1
   blendshape in `UnitViews.LeiHeng.cs`) refilling all `6` rounds; interrupting/cancelling aborts without partial refill.
@@ -827,7 +827,7 @@ Hybrid STR/AGI melee gunblade duelist (`npc_dota_hero_lei_heng_template`: `68` S
     - **5 — Bigger Weapons** (`LeiHengTalents.BiggerWeapons`): raises cylinder capacity from `6` to `8` rounds (`LeiHengD.EffectiveMaxAmmo`).
     - **6 — Staggering Strength** (`LeiHengTalents.StaggeringStrength`): Q/W dashes stun hit enemies for `0.3` s.
     - **7 — Blade Deflection** (`LeiHengTalents.BladeDeflection`): melee blade strikes (Q/W close flurry, Q2/W2 recasts, E hits 1–3, Capo IIII counter, R slam; NOT dashes) reflect enemy LVL 1 projectiles via `Simulation.ReflectProjectilesInArc` and `IProjectileReflector`.
-    - **8 — Powder Choke** (`LeiHengTalents.PowderChoke`): enemies afflicted by `LeiHengBurnModifier` suffer `-10%` move speed and `-25%` healing received (`Modifier.IncomingHealingReductionPercent`).
+    - **8 — Powder Choke** (`LeiHengTalents.PowderChoke`): enemies afflicted by `BurnModifier` suffer `-10%` move speed and `-25%` healing received (`Modifier.IncomingHealingReductionPercent`).
   - **Yellow 1 — The Thumb's Officer, Capo IIII** (`LeiHengTalents.CapoIIII`): grants LVL 2 projectile-only defense
     (`DefenseModifier.ProjectilesOnly`) and projects a crimson-gold `240` u counter-stance ground ring visible to both teams during `LeiHengD` Reload; if struck by an enemy damaging melee skill of any LVL within `500` u (`LeiHengTalents.CapoCounterTriggerRange`; zero-damage stuns such as `VespaHwandoD` do not proc it), negates the hit (and same-tick follow-ups/debuffs/waves via `Simulation.IsCounterBlocked`), immediately halts any ongoing attacker dash/cast at contact, and launches a base **LVL 3** (`LeiHengTalents.CapoCounterCombatLevel`, piercing LVL 1–2 shields, immune to Red 2's empty `-1` penalty, still adding positive `+1` LVL bonuses via `LeiHengD.EffectiveCounterCombatLevel`) 2-hit Double Slash counter (performing a `3800` u/s tracking gap-close dash via `LeiHengD.IsCounterGapDashing` first if the attacker is `> 240` u away) using live positions before refilling ammo as usual (counter-only casts after `LeiHengTalents.LeiHengRed`'s 1×/round refill do not trigger `LeiHengTalents.ReloadMastery`).
   - **Yellow 2 — Tiantui Star's Blade [天退星刀]** (`LeiHengTalents.TiantuiStarsBlade`): paints `TremorModifier` into
@@ -845,12 +845,106 @@ Hybrid STR/AGI melee gunblade duelist (`npc_dota_hero_lei_heng_template`: `68` S
     and after spending `6` rounds grants `LeiHengShinModifier` (**Shin (心) - Tiantui Star [天退星]**: `-10.5%` incoming damage,
     `14%` skill lifesteal, no combat or defense LVL bonus, and stun-unstoppable Q/W/E strikes, Capo IIII counter, and `LeiHengR` mid-air leap via `Ability.IgnoresStunDuringActive` / `Ability.IgnoresStunDuringDash`; Q/W charge windups and R ground preparation stay stun-interruptible).
   - **Red 2 — Tiantui Star [天退星]** (`LeiHengTalents.TiantuiStar`): `LeiHengD` reloads **Savage Tigermark Rounds**
-    (`+50%` dash speed, `2×` Burn stacks = `4`) and raises max `LeiHengBurnModifier` stacks by `+5` (`20 → 25` via `LeiHengTalents.TiantuiStarBurnMaxStacksBonus` / `LeiHengD.EffectiveBurnMaxStacks`); each spent bullet grants `+1` `LeiHengOverheatModifier` (`-3%` outgoing /
+    (`+50%` dash speed, `2×` Burn stacks = `4`) and raises max `BurnModifier` stacks by `+5` (`20 → 25` via `LeiHengTalents.TiantuiStarBurnMaxStacksBonus` / `LeiHengD.EffectiveBurnMaxStacks`); each spent bullet grants `+1` `LeiHengOverheatModifier` (`-3%` outgoing /
     `+3%` incoming damage per stack, clears after `15` s out of combat; `LeiHengR` spends `1` round and defers Overheat until after landing slam, and bullets spent during `LeiHengCombo` defer Overheat until after Coin 6 Finisher) and reduces Q/W/E/R/F cooldowns by `2` s (excluding D and G); while loaded
     all attack combat levels gain `+1`, while empty all attack levels suffer `-1` (clamped `[1, 5]`; defense levels unaffected).
 - **G — Savage Tigerslayer's Perfected Flurry of Blades** (`LeiHengCombo`, `LeiHengComboHoldModifier`): once-per-round relic combo
   (`0.72` s uninterruptible order/item-locked sprinter crouch windup loading full Savage Tigermark Rounds via `LeiHengD.LoadFullCylinder` and igniting `1` `MangModifier` ring on the blade, `350` s CD) -> `1400` u LVL 3 rush -> marks the primary enemy Hero or active Master with `LeiHengPreyModifier` (`+1` LVL, `6.5` s, `0%` damage amp) and dynamically pulls any enemy Heroes/Masters touched along each pass dash corridor (`LeiHengCombo.TryGetActivePassLine`, half-width `LeiHengCombo.ComboLineHalfWidth` = `150` u, total width `300` u) into `LeiHengComboHoldModifier` through `5` non-lethal (`>= 1` HP / `>= 2` HP on Masters) linear Savage passes (`1` round spent & `+1` Tremor per pass, `0.95×`, `±540` u pass-through dashes, culminating in a wide-sweeping `Coin 5` `skill_2` cleave straight to `820` u away) -> `1.20` s deep `tanglecleaver` re-ignition charge crouch ->
   6th-coin `tanglecleaver` diagonal-launch / steep-plunge guillotine blitz (`0.34` s, `340` u peak at `p = 0.62`, landing `195` u in front of `LeiHengCombo.VictimAnchor`, spending all remaining Savage rounds and cleaving every pinned victim from Coins 1–5 as a guaranteed hit plus any enemy inside `LeiHengCombo.FinisherAoeRadius` `280` u for `4.05×` + `+1` Tremor + **Tremor - Scorch** (`20` raw/Burn); non-lethal knocks survivors upward & back `520` u / `200` u height with a `0.30` s stun independent of Tremor, lethal kills or `MasterState.Downed` emit `SimEventKind.AbilityCue` per slain Hero/Master for 3D vertical half-body bisection in `UnitViews.Bisection.cs` / `MeshBisector.cs` / `MeshBisector.Caps.cs` / `Assets/Fbt/View/Resources/BisectionCut.shader`) -> `1.15` s `tanglecleaver` crater hang & pull-out rise. Projects a crimson-magenta pass corridor on the ground during Coins 1–5 (`UnitViews.GroundDecals.cs`), a dashed `280` u crater preview during ReIgnite, and a blazing `280` u crater + expanding countdown wave during AerialBlitz. Plays unmuffled 2D boss combo music (`Assets/Fbt/View/Resources/Audio/LeiHeng/lei_heng_G_ost.mp3`, `UnitViews.LeiHengAudio.cs`, suppressing match BGM via `GameAudioManager.SuppressMatchMusic`) starting on combo cast start and continuing to the clip's natural end (`22.2` s) after the combo finishes (fading out over `0.45` s only on round change, match end, podium, or death mid-cast).
+
+## Valencina (`Loadouts.Valencina`, `Assets/Data/Resources/npc/heroes/valencina`)
+
+The whole kit and all 14 talents are playable. Damage is magical, `multiplier × AGI`; every damaging hit adds 1 Tremor.
+
+- **Her round**: AF grows to 10, at the peak the eye burns, an empty eye overheats her for 15 s, and the exit gives a full eye, a full drum and an open G for the second lap.
+- **Eye of Precognition** (`ValencinaD.Eye`, 30, only falls; full at round start and after overheat). Not overheated and not disabled, she evades untargeted LVL 0
+  skills from 10 eye up (−1) and grazes LVL 1 skills from 20 up (half damage, no control, −2); a hit taken costs 1, a lost clash 3, a missed press 3.
+  At 10 AF (`ValencinaD.AtPeak`) it burns by 1 a second besides.
+- **Accelerating Future** (`ValencinaD.Future`, up to 10): +1 for the first strike of a skill that hits a hero, +2 for a golden strike that hits one, a won or tied
+  clash and a read (+1 below 20 eye), nothing for a lost clash or a basic attack. A strike counts once, however many it hits. Per stack: 3% faster cooldowns and casts,
+  5% faster rhythm, +25 walk speed and +5% basic attack pace (at ten: 310 → 560 u/s, an attack a second). Speed only, no LVL. Decays by 1 a second after 4 s
+  without a clash and without any damage dealt or taken (basic attacks and Burn ticks count).
+- **Poise** (`ValencinaD.Poise.cs`, up to 20): +2 for a golden strike (before its roll), +2 for a won or tied clash or a read. Each stack is 5% crit chance
+  for her skill strikes: one roll per strike for all its targets, +30% damage, a crit takes half of the stacks (rounded up). Basic attacks, the dash after a read,
+  Burn and Scorch never crit. Melts by 1 a second after 4 s without clashes and damage.
+- **Streak** (`ValencinaD.Streak`): golden presses in a row, counted by presses, not by enemies hit. Only Contrattempo reads it, for the rest it is a picture: the number at the scale (grey below ×2, gold from it), richer effects from
+  3, 6 and 10. Ends by a press outside the zone, overheat, death, or 4 s without clashes and damage.
+- **Scorch**: the Bursts of W's pass back, of the last D hit and of the fifth G strike deal 12 magical damage per Burn stack (hers stacks to 12, 6 a second each) on the target in total, split between the
+  parts, and the last part adds 1 Burn. The Bursts of F, R and the dash after a read are ordinary.
+- **Incision** (`ValencinaD.Incision.cs`, `ValencinaIncisionModifier`): each golden skill hit on an enemy hero leaves a cut for 8 s (a new one renews them), the third opens a mark for 6 s. An open mark is not renewed,
+  a dispel closes it. The third D hit or the fourth lunge of R tears it: +`1.4×` to the multiplier of that strike, so gold and crit count for it too. A strike weakened by a lost clash and overheat
+  do not tear it; those two last hits leave no cuts. Tremor and Burn play no part in it. Cues `ValencinaCue.Incision`, `ValencinaCue.Tear`.
+- **Counter-hit**: an enemy skill that reaches her within 0.12 s before or 0.15 s after her own strike, inside its reach, is
+  compared by LVL: higher goes through, equal cancels both, lower cancels hers. A block of an equal LVL is a tie for her, also in price.
+- **Basic attack** (`ValencinaD.Basic.cs`): two cuts of `0.6 × AGI` (physical) at `0.28` and `0.48` s of a `1.5` s cycle; the first adds 1 Tremor, the
+  second 1 Burn without a round. Leaving after the first loses the second. No clash, no AF, no golden hit. Cues `ValencinaCue.Slash1`, `ValencinaCue.Slash2`;
+  the mark on the target has its own (`ValencinaCue.SlashMark1`, `ValencinaCue.SlashMark2`, `ValencinaCue.ReadSlashMark`) and comes only if damage did.
+- **Drum and rhythm** (`ValencinaD.Drum`, 10 rounds; `ValencinaRhythmChain`): a chain press in the 0.20 s zone of the 0.65 s scale is
+  golden: −1 round, +30% damage, +150% against barriers, +1 LVL (up to 3, her only source of it), 1 Burn. With an empty drum it is golden without the +30% and Burn.
+  - The scale is the window of the press (`ValencinaD.ChainSeconds`): a chain not pressed closes with it, for free.
+  - A press outside the zone (`ValencinaD.PayMiss`) still strikes, as an ordinary one; then the series is cut, AF falls by half (rounded down), −3 eye and a `0.4` s open stance.
+    It costs nothing if control breaks the strike's windup. A press before the scale is there is dropped.
+- **Overheat** at 0 eye, at any AF (after the end of a running D or G): no evasion, rhythm, E, Foresight or G, no Burn or Scorch, −50% damage; her strikes are unbreakable
+  (`IUnbreakableAttack`) and a lost clash does not weaken them, shots spend no rounds, stuns still stop her. The chains have plain windows without a price: `2.5` s for Q
+  and W, `1.5` s for D, F and R. The exit counter runs to 30 (2 a second, +3 per clash), the AF bar shows it as heat going out (`ValencinaD.Heat`).
+- **Beat and chains** (`ValencinaD.SkillBeat`): for `0.2` scale-seconds after each strike no skill but E starts (she may walk; a press waits in the order buffer,
+  one per strike; the next press of the same chain inside it is a miss). A started skill, E excepted, drops every open chain it does not continue.
+  A stun drops the open chains of Q, W, D and F; R waits it out. A skill of unknown LVL cannot be read or evaded.
+  The free pass of E drops nothing: the open chain waits for it and then shares the scale with the pass back (`ValencinaD.RhythmSecond`), each with its own zone.
+  The slash after a read stops the scale and the window of an open chain until it ends. A dash read by E never clashes with her own dashes.
+- **D — Sezionatura di Cervo** (`ValencinaCervoStage`): LVL 1, `17` s CD. A `400` u lunge through enemies (`1.0×`), then up to three D presses,
+  each on its scale: `1.0×`, `1.0×`, `1.5×` (LVL 2, double Tremor Burst, `0.35` s stance). D again in the first `0.25` s of the lunge:
+  −5 eye and **Foresight** (`ValencinaD.Foreseeing`) until the stance: an enemy skill no stronger than the LVL of her strike, targeted ones included, passes her by.
+  Neither side is cancelled, she takes no damage and no control. Each such slip costs 2 eye and gives the third hit +20% damage, three at most (`ValencinaD.Slips`).
+  A stronger or unreadable skill meets her as usual; a defense still stops the lunge.
+- **Q — Colpi di Taglio** (`ValencinaQ`): LVL 1, `8` s CD, `0.23` s windup, `120` u step, `260` u spin, `1.1×`. Opens the scale of
+  **Colpo di Punta** (`ValencinaQRecast`): `0.15` s cast, `350` u pass through enemies, `1.5×`.
+- **W — Sezionatura di Coniglio** (`ValencinaW`): LVL 1, `12` s CD, `0.2` s windup, a `450` u pass through enemies (`1.2×`). Opens the scale of
+  the pass back (`ValencinaWRecast`, golden zone `0.31`–`0.51` s): `0.15` s cast, she turns round, the cursor steers up to 45° off the way back,
+  `450` u, `1.7×` and a Tremor Burst on every enemy hit.
+- **F — I'll Gladly Blast a Hole Through You** (`ValencinaF`): LVL 1, `14` s CD, always forward. `0.25` s windup, an `800` u thrust that stops
+  at the first enemy; the shot spends a round on any press (golden in the zone, still one round), `1.0×` and a `150` u push. Empty drum: the blade only,
+  `0.65×`, no push. Met nobody = the series ends. Then two presses, turning up to 30° toward the nearest enemy in reach (else the cursor):
+  the second thrust (zone `0.31`–`0.51` s, `0.15` s cast, `450` u, the same shot) and the finish (zone `0.39`–`0.59` s, `0.2` s cast, a `450` u
+  saber pass through enemies, `1.4×` and a Tremor Burst, no round of its own), both `ValencinaSeriesStrike`.
+- **R — Sezionatura di Elefante** (`ValencinaR`, a `ValencinaSeries` like F): LVL 2, `23` s CD, four lunges, each fires a round (golden in the zone).
+  `0.25` s windup and `600` u, then three presses, turning up to 30° as in F: `0.15` / `0.2` / `0.35` s windups, `450` u, zones from `0.31` / `0.31` / `0.39` s.
+  The first three stop at the first enemy, `0.95×` and a `150` u push (no push with an empty drum); the fourth passes through, `1.4×` and a double Tremor Burst, then
+  a `0.35` s low stance. A lunge that meets nobody does not end the series. Stuns break neither a lunge nor the later windups, a lost clash only halves the damage and takes the control.
+- **E — Precognition** (`ValencinaE`): `9` s CD, reloads the drum and for `0.4` s reads one skill (targeted ones too) or one thrown item: LVL 2 and below with a
+  clear eye (20+), LVL 1 with a dim one (10+), LVL 0 below. A miss costs 3 eye. Pig Brick is LVL 1; Fate Pig (LVL 3), basic attacks and damage over time are not read. A read starts the first
+  Coniglio pass at once and for free (W's cooldown untouched) when the attacker is visible within `1400` u; the pass stretches to reach them and takes `0.5` s at most.
+  The read also empowers her next basic attack (`ValencinaE.SlashRemaining`, `3` s, standing still during her dashes; its reach is a circle only her player sees, `Ability.EmpoweredAttackRange`): from `600` u she dashes through the target
+  and deals everyone in the way both cuts in one (`1.2 × AGI`), +1 Tremor, +1 Burn, then a Tremor Burst; during a hunt only the prey and the named target. LVL 0: no clash, no defense; wards, stuns and other skills do not use it up, overheat does.
+- **T — Time to Hunt** (`ValencinaT`): `30` s CD, instant, on a visible enemy hero within `1400` u: a Game Target for `10` s, one at a time. Her team sees the prey
+  through fog. Her dashes (Q2, W, F, D, R) and their auto-aim know only the prey and run through everyone else untouched; arcs (Q, the D hits) still hit all.
+  A clash with the prey gives 1 AF more; with any other hero it is a distraction: 1 eye, no AF. A dispel, her or the prey's death, overheat and
+  the round end take the mark; no T while overheated or at 0 eye.
+- **G — Disposal** (`ValencinaG`, a `ValencinaSeries`; needs `ItemId.ValencinaRelic` in rounds): LVL 3, once per round, open from the end of her first overheat.
+  `0.4` s windup (a stun breaks it and spends nothing), a `900` u pass that stops at the first enemy hero and flies through Masters, then four presses: `450` u each, up to 45° toward
+  the nearest hero, windups `0.15` / `0.25` / `0.25` / `0.15` s, zones from `0.31` s. A missed press ends the series, and with it G for the round.
+  - Damage `1.0` / `0.8` / `0.8` / `1.0` / `1.4`×, all × (40% + 2% per point of eye) × (40% + 6% per stack of AF), both as they were at the first press
+    (`ValencinaG.PowerShare`); +50% on a target at 50% HP or less (60% for the prey of T).
+  - Closed during an overheat, but an unused G waits through it.
+  - Strikes 1–3 push `90` u and stagger for `0.3` s; the fourth leaves the blade in and stuns until the end of the fifth (or of the window); the fifth empties the drum, throws the target `400` u
+    and gives a triple Tremor Burst, 1 s of stun at most. Then the drum is full again.
+  - Nothing breaks a started series: a lost clash or a press under a stun or silence halves that strike (`ICastsThroughControl`), once; a press inside a strike is dropped, under control too. Enemy combo holds still stop her. Eye 0 overheats after G.
+  - No hero met = G is lost for the round. A kill (not by her Burn) opens G once more per round and puts a Game Target on a random living enemy hero for `8` s.
+- **White talents** (`ValencinaTalents`, state in `ValencinaD.Talents.cs`):
+  - **Casing**: a crit of a golden strike puts 1 round back, once per strike. **Cool Head**: a lost clash gives 4 Poise. **Red Line**: +12% damage of skill strikes at `ValencinaD.AtPeak` (with Candela only once the eye burns).
+  - **Borrowed Beat**: each enemy skill she slips past under Foresight puts 1 round back. **Deep Cut**: a torn Incision leaves 2 Burn, before the Bursts of the same hit.
+  - **In Step**: a golden strike, hit or not, gives +60 walk speed for `1.5` s. **No Bow**: D or R finished on a golden strike leaves no low stance.
+    **Duelist**: after a won clash the first golden hit on that hero within `3` s is a crit (`ValencinaD.DuelTargetId`); it takes its half of Poise as usual.
+- **Yellow talents** (any of them):
+  - **Fuoco a Volonta**: every fourth golden strike that hits a hero (`ValencinaD.FuocoHits`, a miss does not reset it) empowers her next basic attack like a read of E (`ValencinaE.SlashRemaining`).
+  - **Preda Segnata**: the Incision opens with 2 cuts on the prey of T and with 4 on everyone else, so a golden D or R opens and tears the prey's mark by itself. An open mark stays open when the hunt ends.
+  - **Contrattempo**: after three golden presses in a row the next needle runs right to left (`ValencinaD.RhythmReversed`) and its zone opens at `0.43` s on every chain. A golden strike from it hits twice: the second hit is 50% of the first,
+    bare damage without statuses, cuts or AF (`ValencinaCue.Again`). Then three more golden ones are needed. The streak goes over from skill to skill.
+  - **La Spada di Palermo**: a golden strike that hits a hero heals 1.5% of max HP, once per strike. Each Tremor Burst of her skills (a double one counts twice, the one of the read slash does not) gives +8% skill damage for `4` s, up to three times.
+- **Red talents** (pick one):
+  - **Contrappunto**: E in the golden zone of an open Q, W, D, F or R chain makes its next strike, golden, and reads for `0.4` s while she strikes (`ValencinaE.Chain`). The press itself loads no rounds. A read passes the skill by, gives its usual AF and Poise but no free
+    Coniglio, loads the drum (`ValencinaCue.Reload`), takes E off cooldown so the next scale of the same series may read again, and the series goes on; nothing read costs the 3 eye of E and the series ends with that strike (`ValencinaD.CutPending`). Outside the zone it is a missed press. E pressed inside a strike is dropped like any early press. She no longer evades LVL 0 or grazes LVL 1 by herself.
+  - **Candela**: AF is 10 whenever she is not overheated. A missed press leaves it alone but costs 5 eye. From her first hit on an enemy hero, basic attacks included, the eye burns by 1 a second until overheat, in or out of combat (`ValencinaD.Lit`).
 
 ## Masters and Command Seals
 

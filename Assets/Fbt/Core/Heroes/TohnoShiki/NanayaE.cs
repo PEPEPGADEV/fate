@@ -114,6 +114,8 @@ namespace Fbt.Core
 
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
+        int waveLevel; // of the wave that strikes now: the first one is weaker
+        internal override int HitLevel(Unit caster) => waveLevel > 0 ? waveLevel : EffectiveCombatLevel(caster);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => DashDistance;
         public override float AreaHint => Wave2Radius;
@@ -292,6 +294,7 @@ namespace Fbt.Core
             float rawDamage, float stunDuration, float pushDistance, float pushDuration)
         {
             int attackLvl = Simulation.BoostCombatLevel(caster, baseLevel, out int clampDelta);
+            waveLevel = attackLvl;
             var units = sim.Units;
             for (int i = 0; i < units.Count; i++)
             {

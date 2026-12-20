@@ -622,6 +622,27 @@ namespace Fbt.View.Tests
             }
         }
 
+        [TestCase(778f, 450f)]
+        [TestCase(1100f, 780f)]
+        public void TalentVisual_ValencinaSwordsPutEveryNodeOnItsOwnPartInsideTheStage(float stageW, float stageH)
+        {
+            Assert.IsTrue(TalentVisual.UsesEmblemHitTest(Loadouts.Valencina));
+            Assert.IsTrue(TalentVisual.UsesCompactNodes(Loadouts.Valencina));
+            var stageRect = new Rect(0f, 0f, stageW, stageH);
+            var tree = TalentCatalog.ValencinaTree;
+            var rects = new Rect[tree.Length];
+            for (int i = 0; i < tree.Length; i++)
+            {
+                var pos = TalentVisual.MapNodePosition(Loadouts.Valencina, tree[i], stageW, stageH);
+                Assert.AreEqual(tree[i].Index, TalentVisual.HitTestCustomStage(Loadouts.Valencina, stageRect, pos), $"Valencina node #{tree[i].Index} is off its part.");
+                float size = TalentVisual.NodeSize(Loadouts.Valencina, tree[i].Tier, stageW, stageH);
+                rects[i] = new Rect(pos.x - size * 0.5f, pos.y - size * 0.5f, size, size);
+                Assert.IsTrue(rects[i].xMin >= 0f && rects[i].yMin >= 0f && rects[i].xMax <= stageW && rects[i].yMax <= stageH, $"Valencina node #{i} leaves the stage.");
+                for (int b = 0; b < i; b++) Assert.IsFalse(rects[i].Overlaps(rects[b]), $"Valencina nodes {b} and {i} overlap.");
+            }
+            Assert.AreEqual(-1, TalentVisual.HitTestCustomStage(Loadouts.Valencina, stageRect, new UnityEngine.Vector2(4f, stageH * 0.5f)));
+        }
+
         [Test]
         public void TalentTreePanel_BillyRevolverEmblemLayoutHasNonOverlappingNodesAndHitTesting()
         {
