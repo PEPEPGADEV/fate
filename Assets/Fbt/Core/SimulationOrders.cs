@@ -151,6 +151,11 @@ namespace Fbt.Core
                 }
                 return false;
             }
+            if (order.Kind == OrderKind.RemoveZone)
+            {
+                if (Rounds.Duel.IsPreFight || IsMasterWithDeadHero(unit) || IsBenchedInDuel(unit)) return false;
+                return TryApplyGroundZoneRemove(unit, order.Point);
+            }
             if (order.Kind == OrderKind.QteInput)
             {
                 if (IsMasterWithDeadHero(unit)) return false;
@@ -317,6 +322,40 @@ namespace Fbt.Core
                 }
             }
             return TryApplyAllyGroundZoneInteract(unit, point);
+        }
+
+        bool TryApplyGroundZoneRemove(Unit unit, Vector2 point)
+        {
+            int bestIdx = -1;
+            float bestDistSq = float.PositiveInfinity;
+            for (int i = 0; i < unit.abilities.Count; i++)
+            {
+                if (!(unit.abilities[i] is IGroundZoneRemoveAbility zone) || !zone.CanRemoveZone(this, unit))
+                    continue;
+                float dSq = zone.RemovableZoneDistanceSq(unit, point);
+                if (dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    bestIdx = i;
+                }
+            }
+            if (bestIdx >= 0)
+            {
+                using (BeginAbilityDamageScope(unit, bestIdx))
+                    if (((IGroundZoneRemoveAbility)unit.abilities[bestIdx]).TryRemoveGroundZone(this, unit, point))
+                        return true;
+            }
+            for (int i = 0; i < unit.abilities.Count; i++)
+            {
+                if (i == bestIdx) continue;
+                if (unit.abilities[i] is IGroundZoneRemoveAbility zone && zone.CanRemoveZone(this, unit))
+                {
+                    using (BeginAbilityDamageScope(unit, i))
+                        if (zone.TryRemoveGroundZone(this, unit, point))
+                            return true;
+                }
+            }
+            return false;
         }
 
         bool TryApplyAllyGroundZoneInteract(Unit unit, Vector2 point, bool requireAttackMoveFallback = false)
@@ -778,9 +817,12 @@ namespace Fbt.Core
             if (IsAbilityCastBlockedByModifiers(unit, ability, target, out _)) return false;
             bool canFallbackToPoint = target.Unit != null
                 && ability.AllowsOptionalUnitTarget(unit) && ability.AllowsPointTarget(unit);
+            bool topBarBookCast = ability is ICommandBookAbility topBarBook
+                && topBarBook.CanCastViaTopBar(this, unit)
+                && target.Unit != null && target.Unit.Kind == UnitKind.Hero && unit.IsSkillOpponent(target.Unit);
             bool invalidUnitTarget = target.Unit != null && (
-                (target.Unit != unit && IsCamouflagedFrom(target.Unit, unit))
-                || (unit.IsSkillOpponent(target.Unit) && (target.Unit.IsComboProtected || target.Unit.IsProtected || IsHarmPrevented(unit, target.Unit) || !IsVisibleTo(target.Unit, unit)))
+                (!topBarBookCast && target.Unit != unit && IsCamouflagedFrom(target.Unit, unit))
+                || (unit.IsSkillOpponent(target.Unit) && (target.Unit.IsComboProtected || target.Unit.IsProtected || IsHarmPrevented(unit, target.Unit) || (!topBarBookCast && !IsVisibleTo(target.Unit, unit))))
                 || !ability.CanTarget(this, unit, target));
             if (invalidUnitTarget)
             {

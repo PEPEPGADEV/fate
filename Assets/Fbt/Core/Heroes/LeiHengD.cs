@@ -623,7 +623,8 @@ namespace Fbt.Core
                 return false;
             if (projectile == null || projectile.PendingEnd != null || projectile.Team == owner.Team || projectile.Speed <= 1e-4f)
                 return false;
-            if (projectile.Params.Level < 1 || projectile.Params.Level > LeiHengTalents.BladeDeflectionMaxLevel)
+            if (projectile.Params.Level < 0 || (projectile.Params.Level == 0 && !projectile.Params.CollideWithAttacks)
+                || projectile.Params.Level > LeiHengTalents.BladeDeflectionMaxLevel)
                 return false;
             var dir = Simulation.SafeForwardOr(SlashDeflectDirection, owner.Facing);
             var offset = contact - targetPos;

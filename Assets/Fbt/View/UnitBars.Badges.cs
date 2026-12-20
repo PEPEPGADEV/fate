@@ -14,6 +14,7 @@ namespace Fbt.View
         {
             public VisualElement SideMarks;
             public PersonalMarkBadge PersonalMark;
+            public TargetBlinkBadge TargetBlink;
             public Label CounterPill;
             public VisualElement LightningPill;
             public VisualElement LightningIconLeft, LightningIconRight;
@@ -34,7 +35,7 @@ namespace Fbt.View
             int shownStacks, shownRequired, shownTenths;
             float shownFraction = -1f;
 
-            public PersonalMarkBadge(VisualElement row)
+            public PersonalMarkBadge(VisualElement row, VisualElement insertBefore = null)
             {
                 root.AddToClassList("world-personal-mark");
                 count.AddToClassList("world-personal-count");
@@ -43,7 +44,10 @@ namespace Fbt.View
                 root.Add(count);
                 root.Add(time);
                 root.Add(fill);
-                row.Add(root);
+                if (insertBefore != null && insertBefore.parent == row)
+                    row.Insert(row.IndexOf(insertBefore), root);
+                else
+                    row.Add(root);
             }
 
             public void Hide() => SetDisplay(root, DisplayStyle.None);
@@ -74,19 +78,112 @@ namespace Fbt.View
             }
         }
 
-        static void UpdateSideMarks(Bar bar, Unit unit, Unit own)
+        sealed class TargetBlinkBadge
+        {
+            public readonly VisualElement Root = new VisualElement { pickingMode = PickingMode.Ignore };
+            readonly VisualElement icon = new VisualElement { pickingMode = PickingMode.Ignore };
+            readonly Label label = new Label { pickingMode = PickingMode.Ignore };
+            readonly VisualElement fill = new VisualElement { pickingMode = PickingMode.Ignore };
+            Texture2D shownIcon;
+            string shownText;
+            int shownReady = -1;
+            float shownFraction = -1f;
+
+            public TargetBlinkBadge(VisualElement row)
+            {
+                Root.AddToClassList("world-blink-cd");
+                Root.style.display = DisplayStyle.None;
+                icon.AddToClassList("world-blink-cd-icon");
+                label.AddToClassList("world-blink-cd-label");
+                var serif = HudAssets.LoadSerifFont();
+                if (serif != null)
+                    label.style.unityFontDefinition = FontDefinition.FromSDFFont(serif);
+                fill.AddToClassList("world-blink-cd-fill");
+                Root.Add(icon);
+                Root.Add(label);
+                Root.Add(fill);
+                row.Add(Root);
+            }
+
+            public void Hide()
+            {
+                shownText = null;
+                shownReady = -1;
+                shownFraction = -1f;
+                SetDisplay(Root, DisplayStyle.None);
+            }
+
+            public void Sync(float remaining, float duration, bool ready, Texture2D tex, bool besideOther)
+            {
+                HudChrome.SetClass(Root, "beside-other", besideOther);
+                if (shownIcon != tex)
+                {
+                    shownIcon = tex;
+                    icon.style.backgroundImage = tex != null
+                        ? new StyleBackground(tex)
+                        : new StyleBackground(StyleKeyword.None);
+                    SetDisplay(icon, tex != null ? DisplayStyle.Flex : DisplayStyle.None);
+                }
+
+                int readyKey = ready ? 1 : 0;
+                if (shownReady != readyKey)
+                {
+                    shownReady = readyKey;
+                    HudChrome.SetClass(Root, "blink-ready", ready);
+                    SetDisplay(fill, ready ? DisplayStyle.None : DisplayStyle.Flex);
+                }
+
+                string text = ready
+                    ? "A"
+                    : (remaining >= 1f
+                        ? Mathf.CeilToInt(remaining).ToString()
+                        : remaining.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
+                if (shownText != text)
+                {
+                    shownText = text;
+                    label.text = text;
+                }
+
+                if (!ready)
+                {
+                    float fraction = duration > 0f ? Mathf.Clamp01(remaining / duration) : 0f;
+                    if (Mathf.Abs(fraction - shownFraction) > 0.004f)
+                    {
+                        shownFraction = fraction;
+                        fill.style.scale = new Scale(new Vector2(fraction, 1f));
+                    }
+                }
+                else
+                {
+                    shownFraction = -1f;
+                }
+
+                SetDisplay(Root, DisplayStyle.Flex);
+            }
+        }
+
+        static void UpdateSideMarks(Bar bar, Simulation world, Unit unit, Unit own, Unit controlled)
         {
             bool hasRule = bar.HasBookBadge;
             bool hasMark = HudModifiers.TryGetPersonalMark(unit, own, out int stacks, out int required,
                 out float remaining, out float duration);
             if (hasMark)
             {
-                bar.PersonalMark ??= new PersonalMarkBadge(bar.SideMarks);
+                bar.PersonalMark ??= new PersonalMarkBadge(bar.SideMarks, bar.TargetBlink?.Root);
                 bar.PersonalMark.Sync(stacks, required, remaining, duration, hasRule);
             }
             else bar.PersonalMark?.Hide();
 
-            if (hasRule || hasMark)
+            bool hasBlink = HudModifiers.TryGetTargetBlinkCooldown(unit, own, controlled, world,
+                out float blinkRem, out float blinkDur, out bool blinkReady, out var blinkIcon);
+            if (hasBlink)
+            {
+                bar.TargetBlink ??= new TargetBlinkBadge(bar.SideMarks);
+                bar.TargetBlink.Sync(blinkRem, blinkDur, blinkReady, blinkIcon, hasRule || hasMark);
+            }
+            else bar.TargetBlink?.Hide();
+
+            if (hasRule || hasMark || hasBlink)
                 HudChrome.SetClass(bar.SideMarks, "side-left",
                     bar.AmmoRoot != null && bar.AmmoRoot.style.display == DisplayStyle.Flex);
         }

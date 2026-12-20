@@ -31,6 +31,40 @@ namespace Fbt.View
             return false;
         }
 
+        internal static bool TryGetOverheadRippedPages(Unit unit, Unit viewer,
+            out int stacks, out int maxStacks, out Texture2D icon, out int tier)
+        {
+            stacks = 0;
+            maxStacks = 0;
+            icon = null;
+            tier = 0;
+            if (unit == null || !unit.IsAlive) return false;
+
+            int best = 0;
+            var mods = unit.Modifiers;
+            for (int i = 0; i < mods.Count; i++)
+            {
+                if (mods[i] is not RohanHarmfulArtModifier harmful || harmful.Stacks <= 0)
+                    continue;
+
+                // Visible to the affected enemy themselves, the Rohan who ripped the pages, and spectators.
+                bool visible = viewer == null
+                    || unit.Id == viewer.Id
+                    || (harmful.Caster != null && harmful.Caster.Id == viewer.Id);
+                if (!visible) continue;
+
+                if (harmful.Stacks > best)
+                    best = harmful.Stacks;
+            }
+
+            if (best <= 0) return false;
+            stacks = Mathf.Clamp(best, 1, RohanTalents.HarmfulArtKillStacks);
+            maxStacks = RohanTalents.HarmfulArtKillStacks;
+            icon = AbilityVisual.RohanEIcon;
+            tier = stacks >= 6 ? 2 : stacks >= 3 ? 1 : 0;
+            return true;
+        }
+
         static bool TryCollectRohanModifier(Unit unit, Modifier m, List<HudBuffInfo> results, bool includeTooltipText, Unit viewer = null)
         {
             switch (m)
@@ -562,6 +596,28 @@ namespace Fbt.View
                 }
                 default:
                     return false;
+            }
+        }
+
+        static void CollectRohanAbilityBuffs(Unit unit, List<HudBuffInfo> results, bool includeTooltipText)
+        {
+            var story = RohanStoryAbility.Of(unit);
+            if (story != null && story.InsideObstacleRemaining > 1e-3f)
+            {
+                float rem = story.InsideObstacleRemaining;
+                results.Add(new HudBuffInfo
+                {
+                    Key = "rohan-story-inside-obstacle",
+                    Kind = HudBuffKind.Debuff,
+                    Icon = AbilityVisual.RohanPaperStackIcon,
+                    Glyph = AbilityVisual.RohanPaperStackIcon == null ? "СТЕНА" : null,
+                    Remaining = rem,
+                    Fraction = Mathf.Clamp01(rem / RohanTalents.StoryMaxInsideObstacleDuration),
+                    Title = "Внутри препятствия",
+                    Description = includeTooltipText
+                        ? $"Через {rem:0.0} с Рохана вытолкнет наружу (максимум {RohanTalents.StoryMaxInsideObstacleDuration:0} с внутри здания или стены). Пока Рохан стоит на линии ластика, чернила не восстанавливаются."
+                        : null,
+                });
             }
         }
 

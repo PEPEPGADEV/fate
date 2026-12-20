@@ -744,13 +744,18 @@ namespace Fbt.View
                     case TeterivBeerModifier beer:
                     {
                         var icon = ItemVisual.IconOf(ItemId.TeterivBeer);
+                        bool healBlocked = unit.HealingDisabled;
                         results.Add(new HudBuffInfo
                         {
                             Key = "teteriv-beer", Kind = HudBuffKind.Buff, Icon = icon, Glyph = icon == null ? "ПИВО" : null,
-                            Badge = FormatPlusPerSec(Mathf.RoundToInt(beer.HealPerSecond)), Remaining = beer.Remaining,
+                            Badge = healBlocked ? "0/с" : FormatPlusPerSec(Mathf.RoundToInt(beer.HealPerSecond)), Remaining = beer.Remaining,
                             Fraction = beer.TotalDuration > 0f ? Mathf.Clamp01(beer.Remaining / beer.TotalDuration) : -1f,
                             Title = ItemVisual.TitleOf(ItemId.TeterivBeer),
-                            Description = includeTooltipText ? $"Восстанавливает {beer.HealPerSecond:0} ХП/с. Эффект сбивается при получении урона." : null,
+                            Description = includeTooltipText
+                                ? (healBlocked
+                                    ? $"Восстановление здоровья ({beer.HealPerSecond:0} ХП/с) заблокировано. Эффект сбивается при получении урона."
+                                    : $"Восстанавливает {beer.HealPerSecond:0} ХП/с. Эффект сбивается при получении урона.")
+                                : null,
                         });
                         break;
                     }
@@ -1339,6 +1344,7 @@ namespace Fbt.View
 
             CollectIkkiAbilityBuffs(unit, results, includeTooltipText);
             CollectBillyAbilityBuffs(unit, results, includeTooltipText);
+            CollectRohanAbilityBuffs(unit, results, includeTooltipText);
             CollectRicardoModifiers(unit, results, includeTooltipText);
             CollectMasterModifiers(world, unit, results, includeTooltipText);
             for (int u = 0; u < world.Units.Count; u++)

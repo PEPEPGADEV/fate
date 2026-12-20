@@ -967,12 +967,14 @@ namespace Fbt.View
         void SpawnHeraclesSlamChestHits(Simulation drawnWorld, Unit heracles, HeraclesCharge hc)
         {
             if (drawnWorld == null || hc == null) return;
+            var master = drawnWorld.GetUnit(heracles.OwnerUnitId);
+            var hero = drawnWorld.GetMasterTargetHero(master) ?? heracles;
             float r2 = hc.AoeRadius * hc.AoeRadius;
             var units = drawnWorld.Units;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (!u.IsAlive || !u.IsTargetable || u.Team == heracles.Team) continue;
+                if (!drawnWorld.CanHitEnemy(hero, u, isDirect: false)) continue;
                 if (System.Numerics.Vector2.DistanceSquared(u.Position, hc.HitPosition) > r2) continue;
                 SpawnHeraclesChestHit(heracles, u.Id);
             }

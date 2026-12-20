@@ -397,6 +397,32 @@ namespace Fbt.Core
                 return false;
             }
         }
+        public bool BlocksRoundEnd
+        {
+            get
+            {
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i].BlocksRoundEnd(this)) return true;
+                return false;
+            }
+        }
+        internal void SyncRoundRevivePending()
+        {
+            if (DanteClockModifier.Of(this) != null)
+            {
+                RoundRevivePending = true;
+                return;
+            }
+            for (int i = 0; i < abilities.Count; i++)
+            {
+                if (abilities[i].HasPendingRoundRevive(this))
+                {
+                    RoundRevivePending = true;
+                    return;
+                }
+            }
+            RoundRevivePending = false;
+        }
         /// <summary>True while a combo window anchors the unit against stun and forced movement (modifier_combo_window).</summary>
         public bool IsComboAnchored
         {
@@ -717,6 +743,8 @@ namespace Fbt.Core
         public KnockbackState Knockback { get; internal set; }
         /// <summary>Same-tick marker set while this unit is being moved by an enemy knockback or throw.</summary>
         internal long LastHostileForcedMoveTick { get; set; } = -1;
+        /// <summary>Same-tick marker set when an allied damage interceptor fully absorbed an enemy hit on this unit.</summary>
+        internal long AllyInterceptBlockTick { get; set; } = -1;
         /// <summary>Last cast start and completion, for the view (animation, effects): ability index and tick.</summary>
         public int LastCastAbility { get; internal set; } = -1;
         public long LastCastTick { get; internal set; } = -1;

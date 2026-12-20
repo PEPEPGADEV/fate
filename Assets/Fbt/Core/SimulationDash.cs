@@ -1047,17 +1047,24 @@ namespace Fbt.Core
         public Vector2 FindClearSpace(Unit unit, Vector2 desired)
         {
             var pos = SettleOnNav(desired);
-            if (!HasUnitCollision(unit) || !HasHullOverlap(unit, pos)) return pos;
+            bool hullOverlap = HasUnitCollision(unit) && HasHullOverlap(unit, pos);
+            // Use a tighter core radius so units resting flush against an ink wall after a dash (0.65*HullRadius)
+            // are never treated as embedded inside it; only units spawned squarely on top of a wall are nudged out.
+            bool dynObsBlocked = IsPointBlockedByDynamicObstacle(unit, pos, HullRadius * 0.40f);
+            if (!hullOverlap && !dynObsBlocked) return pos;
 
             var push = Vector2.Zero;
-            float minDist = HullRadius * 2f;
-            float minDistSq = (minDist - 0.5f) * (minDist - 0.5f);
-            for (int i = 0; i < units.Count; i++)
+            if (hullOverlap)
             {
-                var other = units[i];
-                if (other == unit || !HasUnitCollision(other)) continue;
-                var d = pos - other.Position;
-                if (d.LengthSquared() < minDistSq) push += d;
+                float minDist = HullRadius * 2f;
+                float minDistSq = (minDist - 0.5f) * (minDist - 0.5f);
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var other = units[i];
+                    if (other == unit || !HasUnitCollision(other)) continue;
+                    var d = pos - other.Position;
+                    if (d.LengthSquared() < minDistSq) push += d;
+                }
             }
             float baseAngle = push.LengthSquared() > 1e-4f
                 ? MathF.Atan2(push.Y, push.X)
@@ -1076,9 +1083,11 @@ namespace Fbt.Core
                     if (Nav != null && Nav.IsLoaded
                         && (zone == MapNavGrid.ZoneOutside || !Nav.IsTraversableInZone(cand.X, cand.Y, zone) || !Nav.TraceSegment(pos, cand, out _)))
                         continue;
-                    if (TraceDynamicObstacleSegment(unit, pos, cand, HullRadius * 0.72f, out _, out _))
+                    if (dynObsBlocked
+                        ? IsPointBlockedByDynamicObstacle(unit, cand, HullRadius * 0.72f)
+                        : TraceDynamicObstacleSegment(unit, pos, cand, HullRadius * 0.72f, out _, out _))
                         continue;
-                    if (!HasHullOverlap(unit, cand)) return cand;
+                    if (!HasUnitCollision(unit) || !HasHullOverlap(unit, cand)) return cand;
                 }
             }
             return pos;

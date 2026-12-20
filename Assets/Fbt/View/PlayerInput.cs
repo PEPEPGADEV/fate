@@ -619,6 +619,8 @@ namespace Fbt.View
                 return;
 
             bool hasAimPoint = worldInput || (!cursorSampled && combatActive && TryGetCachedGroundCursor(mouse, mousePos, out point));
+            if (TryHandleRemoveZoneBind(world, commandHero, slots, combatActive, forMaster, settings, keyboard, mouse, worldInput, point, mousePos))
+                return;
             var originUnit = forMaster && controlled != null && controlled.MasterState == MasterState.Active ? controlled : masterAnchorHero;
             var castPoint = hasAimPoint ? point : (originUnit != null ? originUnit.Position + MasterCore.SafeForward(originUnit) * 200f : default);
 
@@ -867,7 +869,8 @@ namespace Fbt.View
                     }
                     else if (needsAim && mode == CastMode.Normal)
                     {
-                        if (active is ICommandBookAbility && (armedSlot == i || !active.IsReady))
+                        if (active is ICommandBookAbility && (armedSlot == i || !active.IsReady)
+                            && !IsCommandBookOpenLocked(world, commandHero, active))
                         {
                             OpenCommandBook(world, commandHero);
                             continue;
@@ -888,7 +891,8 @@ namespace Fbt.View
                     }
                     else if (needsAim && mode == CastMode.QuickRelease && !bind.UsesWheel)
                     {
-                        if (active is ICommandBookAbility && !active.IsReady)
+                        if (active is ICommandBookAbility && !active.IsReady
+                            && !IsCommandBookOpenLocked(world, commandHero, active))
                         {
                             OpenCommandBook(world, commandHero);
                             continue;
@@ -1547,7 +1551,8 @@ namespace Fbt.View
                 return;
             }
 
-            if (active is ICommandBookAbility && !active.IsReady)
+            if (active is ICommandBookAbility && !active.IsReady
+                && !IsCommandBookOpenLocked(world, commandHero, active))
             {
                 OpenCommandBook(world, commandHero);
                 return;
@@ -1653,48 +1658,89 @@ namespace Fbt.View
 
             if (active is ICommandBookAbility cmdBook && caster.Casting != active)
             {
-                int directPick = PickUnitByRay(world, commandHero, mousePos, excludeUnitId: -1, includeTargetable: true,
-                    includeEnemyWardsOnly: false, includeAllWards: false, includeProtected: false, preferEnemy: false);
-                bool hoveredSelf = directPick == caster.Id;
-                if (cmdBook.CastsAroundOwner(caster))
+                int topBarTargetId = !selfCast && hud != null ? hud.HoveredTopBarUnitId : -1;
+                if (topBarTargetId >= 0 && cmdBook.CanCastViaTopBar(world, caster)
+                    && world.GetUnit(topBarTargetId) is Unit topBarUnit
+                    && topBarUnit.Kind == UnitKind.Hero && topBarUnit.Team != caster.Team)
                 {
-                    if (hoveredSelf)
+                    float tbCd = world.Wtf ? 0f : cmdBook.TargetCooldownRemaining(topBarUnit.Id);
+                    if (tbCd > 1e-4f)
                     {
-                        OpenCommandBook(world, commandHero);
+                        NotifyRejected(slot, $"КД НА ЦЕЛЬ ({tbCd:0.0} с)");
                         return false;
                     }
-                    if (!cmdBook.HasAnyAreaTargetInRange(world, caster))
+                    if (!ValidateSlotBeforeAim(world, commandHero, caster, index, active, slot))
+                        return false;
+                    if (active.IsValidTarget(world, caster, CastTarget.On(topBarUnit)))
                     {
-                        if (cmdBook.HasAnyAreaEnemyOnCooldownInRange(world, caster, out float minCd))
-                            NotifyRejected(slot, $"КД НА ЦЕЛЬ ({minCd:0.0} с)");
-                        else
-                            NotifyRejected(slot, "НЕТ ЦЕЛЕЙ В РАДИУСЕ");
+                        if (world.IsAbilityCastBlockedByModifiers(caster, active, CastTarget.On(topBarUnit), out string tbBlock))
+                        {
+                            NotifyRejected(slot, tbBlock);
+                            return false;
+                        }
+                        QueueCommandOrder(Order.CastOn(index, topBarUnit.Id, topBarUnit.Position).WithMaster(forMaster));
+                        return true;
+                    }
+                }
+                if (selfCast && active.AllowsSelfTarget(caster))
+                {
+                    float selfCd = world.Wtf ? 0f : cmdBook.TargetCooldownRemaining(caster.Id);
+                    if (selfCd > 1e-4f)
+                    {
+                        NotifyRejected(slot, $"КД НА ЦЕЛЬ ({selfCd:0.0} с)");
                         return false;
                     }
                 }
                 else
                 {
-                    bool allowSelf = active.AllowsSelfTarget(caster);
-                    bool preferAlly = active.PrefersAllyTarget(caster);
-                    if ((!hoveredSelf || allowSelf) && directPick >= 0 && world.GetUnit(directPick) is Unit directUnit
-                        && directUnit.Kind == UnitKind.Hero
-                        && (preferAlly
-                            ? (directUnit.Team == caster.Team && (allowSelf || directUnit.Id != caster.Id))
-                            : (world.CanHitEnemy(caster, directUnit, isDirect: true) && world.IsVisibleTo(directUnit, caster))))
+                    int directPick = PickUnitByRay(world, commandHero, mousePos, excludeUnitId: -1, includeTargetable: true,
+                        includeEnemyWardsOnly: false, includeAllWards: false, includeProtected: false, preferEnemy: false);
+                    bool hoveredSelf = directPick == caster.Id;
+                    if (cmdBook.CastsAroundOwner(caster))
                     {
-                        float targetCd = world.Wtf ? 0f : cmdBook.TargetCooldownRemaining(directUnit.Id);
-                        if (targetCd > 1e-4f)
+                        if (hoveredSelf && !IsCommandBookOpenLocked(world, commandHero, active))
                         {
-                            NotifyRejected(slot, $"КД НА ЦЕЛЬ ({targetCd:0.0} с)");
+                            OpenCommandBook(world, commandHero);
+                            return false;
+                        }
+                        if (!cmdBook.HasAnyAreaTargetInRange(world, caster))
+                        {
+                            if (cmdBook.HasAnyAreaEnemyOnCooldownInRange(world, caster, out float minCd))
+                                NotifyRejected(slot, $"КД НА ЦЕЛЬ ({minCd:0.0} с)");
+                            else
+                                NotifyRejected(slot, "НЕТ ЦЕЛЕЙ В РАДИУСЕ");
                             return false;
                         }
                     }
-                    int pickedTargetId = (hoveredSelf && !allowSelf) ? -1 : TargetUnderCursorForAbility(world, commandHero, caster, active, mousePos);
-                    var pickedTarget = pickedTargetId >= 0 ? world.GetUnit(pickedTargetId) : null;
-                    if ((hoveredSelf && !allowSelf) || pickedTarget == null || !active.IsValidTarget(world, caster, CastTarget.On(pickedTarget)))
+                    else
                     {
-                        OpenCommandBook(world, commandHero);
-                        return false;
+                        bool allowSelf = active.AllowsSelfTarget(caster);
+                        bool preferAlly = active.PrefersAllyTarget(caster);
+                        if ((!hoveredSelf || allowSelf) && directPick >= 0 && world.GetUnit(directPick) is Unit directUnit
+                            && directUnit.Kind == UnitKind.Hero
+                            && (preferAlly
+                                ? (directUnit.Team == caster.Team && (allowSelf || directUnit.Id != caster.Id))
+                                : (world.CanHitEnemy(caster, directUnit, isDirect: true) && world.IsVisibleTo(directUnit, caster))))
+                        {
+                            float targetCd = world.Wtf ? 0f : cmdBook.TargetCooldownRemaining(directUnit.Id);
+                            if (targetCd > 1e-4f)
+                            {
+                                NotifyRejected(slot, $"КД НА ЦЕЛЬ ({targetCd:0.0} с)");
+                                return false;
+                            }
+                        }
+                        int pickedTargetId = (hoveredSelf && !allowSelf) ? -1 : TargetUnderCursorForAbility(world, commandHero, caster, active, mousePos);
+                        var pickedTarget = pickedTargetId >= 0 ? world.GetUnit(pickedTargetId) : null;
+                        if ((hoveredSelf && !allowSelf) || pickedTarget == null || !active.IsValidTarget(world, caster, CastTarget.On(pickedTarget)))
+                        {
+                            if (IsCommandBookOpenLocked(world, commandHero, active))
+                            {
+                                NotifyRejected(slot, "НЕТ ЦЕЛИ");
+                                return false;
+                            }
+                            OpenCommandBook(world, commandHero);
+                            return false;
+                        }
                     }
                 }
             }
@@ -1847,7 +1893,15 @@ namespace Fbt.View
                     point = ResolvePriorityAirPointAim(world, caster, airPoint, mousePos, point);
             }
 
-            if (world.IsAbilityCastBlockedByModifiers(caster, active, CastTarget.At(point), out string areaBlockReason))
+            var areaTarget = CastTarget.At(point);
+            if (caster.Casting != active && !active.IsValidTarget(world, caster, areaTarget))
+            {
+                string ptReject = AbilityVisual.For(active)?.PointRejectReason?.Invoke(world, caster, active, point);
+                NotifyRejected(slot, ptReject ?? "НЕЛЬЗЯ ПРИМЕНИТЬ ЗДЕСЬ");
+                return false;
+            }
+
+            if (world.IsAbilityCastBlockedByModifiers(caster, active, areaTarget, out string areaBlockReason))
             {
                 NotifyRejected(slot, areaBlockReason);
                 return false;

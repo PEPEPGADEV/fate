@@ -57,9 +57,12 @@ namespace Fbt.Core
         public float LookAwayReset { get; private set; } = 0.5f;
         public float DebuffDuration { get; private set; } = 2.0f;
         public float TurnRateScale { get; private set; } = 0.15f;
+        public float CancelDelay { get; private set; } = 0.5f;
 
         public float ActiveRemaining { get; private set; }
         public bool IsShowingArt => ActiveRemaining > 0f;
+        public float ActiveElapsed => IsShowingArt ? Math.Max(0f, Duration - ActiveRemaining) : 0f;
+        public bool CanCancelNow => IsShowingArt && ActiveElapsed >= CancelDelay - Simulation.Epsilon;
 
         Vector2 aimDir = Vector2.UnitX;
         float pushTimer;
@@ -89,6 +92,7 @@ namespace Fbt.Core
                 LookAwayReset = Math.Max(0.05f, Kv1.Float(values, "look_away_reset", 0.5f)),
                 DebuffDuration = Math.Max(0.1f, Kv1.Float(values, "debuff_duration", 2.0f)),
                 TurnRateScale = Math.Clamp(Kv1.Float(values, "turn_rate_scale", 0.15f), 0.02f, 1.0f),
+                CancelDelay = Math.Max(0f, Kv1.Float(values, "cancel_delay", 0.5f)),
             };
         }
 
@@ -104,13 +108,23 @@ namespace Fbt.Core
         public override Vector2 ClampAreaCenter(Simulation sim, Unit caster, Vector2 point) =>
             RohanCombo.IsAwakened(caster) && caster != null ? caster.Position : point;
         public override bool AimOnHudClick => true;
+        public override bool AimOnHudClickFor(Unit caster) => !IsShowingArt;
+        public override bool CanBypassCooldown(Unit caster) => IsShowingArt;
         public override bool CanSteerCast => true;
         public override bool CanSteerActive(Unit caster) => IsShowingArt;
 
         protected internal override bool CanCast(Simulation sim, Unit caster) => !IsShowingArt;
         internal override bool BlocksActions(Unit caster) => IsShowingArt;
-        internal override bool BlocksOrder(Unit caster, Order order) =>
-            IsShowingArt && order.Kind != OrderKind.Aim && order.Kind != OrderKind.Stop;
+        internal override bool BlocksOrder(Unit caster, Order order)
+        {
+            if (!IsShowingArt) return false;
+            if (order.Kind == OrderKind.Aim) return false;
+            if (order.Kind == OrderKind.Stop) return !CanCancelNow;
+            int selfIdx = caster != null ? caster.abilities.IndexOf(this) : -1;
+            if (order.Kind == OrderKind.Cast && selfIdx >= 0 && order.AbilityIndex == selfIdx)
+                return !CanCancelNow;
+            return true;
+        }
         internal override bool AllowsOrderBuffering(Unit caster) => !IsShowingArt;
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
@@ -169,12 +183,14 @@ namespace Fbt.Core
 
         internal override bool OnOwnerOrder(Simulation sim, Unit caster, Order order)
         {
-            if (IsShowingArt && order.Kind == OrderKind.Stop)
-            {
-                EndShowArt(sim, caster, aborted: true);
-                return true;
-            }
-            return false;
+            if (!IsShowingArt) return false;
+            int selfIdx = caster != null ? caster.abilities.IndexOf(this) : -1;
+            bool isCancelOrder = order.Kind == OrderKind.Stop
+                || (order.Kind == OrderKind.Cast && selfIdx >= 0 && order.AbilityIndex == selfIdx);
+            if (!isCancelOrder) return false;
+            if (!CanCancelNow) return true;
+            EndShowArt(sim, caster, aborted: true);
+            return true;
         }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)

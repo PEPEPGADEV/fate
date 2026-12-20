@@ -140,7 +140,28 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(3, rd.Stacks);
             Assert.IsTrue(ric.Inventory[0].IsEmpty);
 
-            // 8. Ikki: no unique resource — safe no-op that consumes the item and still starts 30 s cooldown.
+            // 8. Rohan: without WriteStory it's a safe no-op; with WriteStory it restores +25% Ink (+37.5 of 150).
+            var rohan = sim.Spawn(0, new Vector2(975f, 0f), 1950f, 325f, Loadouts.Rohan);
+            Assert.IsTrue(sim.TryAddItem(rohan, ItemId.CraftBeer));
+            Assert.IsTrue(sim.Apply(rohan, Order.UseItem(0)));
+            Assert.IsTrue(rohan.Inventory[0].IsEmpty);
+
+            var rohanStory = sim.Spawn(0, new Vector2(985f, 0f), 1950f, 325f, Loadouts.Rohan);
+            Assert.IsTrue(TalentCatalog.TryGetNode(rohanStory.Loadout, RohanTalents.WriteStory, out var storyNode));
+            Assert.IsTrue(sim.AddTalentCurrency(rohanStory, storyNode.Tier, storyNode.Cost));
+            Assert.IsTrue(sim.UnlockTalent(rohanStory, RohanTalents.WriteStory));
+            var storyAb = RohanStoryAbility.Of(rohanStory);
+            Assert.IsTrue(sim.Apply(rohanStory, Order.DrawStroke(new Vector2(985f, 100f), RohanStoryAbility.OpWallStart)));
+            Assert.IsTrue(sim.Apply(rohanStory, Order.DrawStroke(new Vector2(985f, 600f), RohanStoryAbility.OpWallMove)));
+            Assert.IsTrue(sim.Apply(rohanStory, Order.DrawStroke(new Vector2(985f, 600f), RohanStoryAbility.OpLift)));
+            float inkBeforeBeer = storyAb.Ink;
+            Assert.Less(inkBeforeBeer, RohanTalents.StoryMaxInk - 40f);
+            Assert.IsTrue(sim.TryAddItem(rohanStory, ItemId.CraftBeer));
+            Assert.IsTrue(sim.Apply(rohanStory, Order.UseItem(0)));
+            Assert.AreEqual(inkBeforeBeer + RohanTalents.StoryMaxInk * 0.25f, storyAb.Ink, 0.05f);
+            Assert.IsTrue(rohanStory.Inventory[0].IsEmpty);
+
+            // 9. Ikki: no unique resource — safe no-op that consumes the item and still starts 30 s cooldown.
             var ikki = sim.Spawn(0, new Vector2(1000f, 0f), 2000f, 350f, Loadouts.Ikki);
             Assert.IsTrue(sim.TryAddItem(ikki, ItemId.CraftBeer));
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0)));

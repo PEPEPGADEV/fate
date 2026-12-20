@@ -31,6 +31,24 @@ namespace Fbt.Core
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) { }
 
+        protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target)
+        {
+            var owner = sim?.GetHero(caster);
+            return RohanR.Of(owner)?.EstimateStandDashHitDamage(sim, owner, caster, dash, target) ?? 0f;
+        }
+
+        protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
+        {
+            var owner = sim?.GetHero(caster);
+            RohanR.Of(owner)?.OnStandDashHit(sim, owner, caster, target);
+        }
+
+        protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
+        {
+            var owner = sim?.GetHero(caster);
+            RohanR.Of(owner)?.OnStandDashFinish(sim, owner, caster, dash, reason);
+        }
+
         internal void SetAction(RohanStandAction action, float duration, Vector2 target)
         {
             Action = action;
@@ -137,9 +155,11 @@ namespace Fbt.Core
         public override bool RequiresUnitTarget => true;
         public override bool RequiresUnitTargetFor(Unit caster) => !IsEnemyAreaAwakened(caster);
         public override bool PrefersAllyTarget(Unit caster) => RohanTalents.HasBeneficialArt(caster);
-        public override bool AllowsSelfTarget(Unit caster) => RohanCombo.IsBeneficialAwakened(caster);
+        public override bool AllowsSelfTarget(Unit caster) => RohanTalents.HasBeneficialArt(caster);
         public override float UnitCastRange => CastRange;
         public override float UnitCastRangeFor(Unit caster) => EffectiveCastRange(caster);
+        public override float UnitCastRangeFor(Simulation sim, Unit caster, Unit target) =>
+            IsHarmfulTopBarCastActive(sim, caster) && !IsEnemyAreaAwakened(caster) ? 0f : EffectiveCastRange(caster);
         public override float RangeHint => CastRange;
         public override float RangeHintFor(Unit caster) => EffectiveCastRange(caster);
         public override float AreaHintFor(Unit caster) => IsEnemyAreaAwakened(caster) ? CastRange : 0f;
@@ -206,6 +226,26 @@ namespace Fbt.Core
         public bool TargetsAllies(Unit caster) => RohanTalents.HasBeneficialArt(caster);
         public bool CastsAroundOwner(Unit caster) => IsEnemyAreaAwakened(caster);
         public int MaxRulesPerTarget(Unit caster) => RohanCombo.IsAwakened(caster) ? 2 : 1;
+
+        public bool IsHarmfulTopBarCastActive(Simulation sim, Unit caster)
+        {
+            if (sim == null || caster == null || !caster.IsAlive) return false;
+            if (!RohanTalents.HasHarmfulArt(caster) || RohanTalents.HasBeneficialArt(caster)) return false;
+            if (!sim.Rounds.Enabled) return true;
+            if (!sim.Rounds.Active || sim.Rounds.InBuyPhase) return false;
+            if (sim.Rounds.Duel.IsActive && !sim.Rounds.Duel.IsFighting) return false;
+            return book.RoundCombatElapsed <= RohanTalents.HarmfulArtTopBarWindowSeconds + 1e-4f;
+        }
+
+        public bool CanCastViaTopBar(Simulation sim, Unit caster) =>
+            book.HasPrepared && IsHarmfulTopBarCastActive(sim, caster) && !IsEnemyAreaAwakened(caster);
+
+        public float TopBarWindowRemaining(Simulation sim, Unit caster)
+        {
+            if (!IsHarmfulTopBarCastActive(sim, caster) || IsEnemyAreaAwakened(caster)) return 0f;
+            if (!sim.Rounds.Enabled) return -1f;
+            return Math.Max(0f, RohanTalents.HarmfulArtTopBarWindowSeconds - book.RoundCombatElapsed);
+        }
 
         bool IsValidAreaEnemy(Simulation sim, Unit caster, Unit u, bool checkCooldown)
         {
@@ -394,17 +434,21 @@ namespace Fbt.Core
                     && !target.Unit.IsHiddenFromMap
                     && target.Unit.Kind == UnitKind.Hero
                     && target.Unit.Team == caster.Team
-                    && (target.Unit != caster || RohanCombo.IsBeneficialAwakened(caster))
+                    && LenSnowstorm.AreInSameArena(sim, caster, target.Unit)
                     && (sim.Wtf || !book.IsTargetOnCooldown(target.Unit.Id));
             }
             if (IsEnemyAreaAwakened(caster))
                 return HasAnyAreaTargetInRange(sim, caster);
-            return target.Unit != null
-                && target.Unit.Kind == UnitKind.Hero && target.Unit.Team != caster.Team
-                && sim.CanHitEnemy(caster, target.Unit, isDirect: true)
-                && sim.IsVisibleTo(target.Unit, caster)
-                && !sim.IsCamouflagedFrom(target.Unit, caster)
-                && (sim.Wtf || !book.IsTargetOnCooldown(target.Unit.Id));
+            if (target.Unit == null || target.Unit.Kind != UnitKind.Hero || target.Unit.Team == caster.Team)
+                return false;
+            if (!sim.CanHitEnemy(caster, target.Unit, isDirect: true))
+                return false;
+            if (!sim.Wtf && book.IsTargetOnCooldown(target.Unit.Id))
+                return false;
+            if (IsHarmfulTopBarCastActive(sim, caster))
+                return !sim.IsBenchedInDuel(target.Unit) && LenSnowstorm.AreInSameArena(sim, caster, target.Unit);
+            return sim.IsVisibleTo(target.Unit, caster)
+                && !sim.IsCamouflagedFrom(target.Unit, caster);
         }
 
         protected internal override bool CanCompleteCast(Simulation sim, Unit caster, CastTarget target)
@@ -413,6 +457,7 @@ namespace Fbt.Core
             if (IsEnemyAreaAwakened(caster)) return true;
             if (!CanTarget(sim, caster, target)) return false;
             if (target.Unit == caster) return true;
+            if (IsHarmfulTopBarCastActive(sim, caster)) return true;
             float leash = EffectiveCastLeashRange(caster);
             return Vector2.DistanceSquared(caster.Position, sim.SeenPosition(caster, target.Unit)) <= leash * leash;
         }
@@ -440,7 +485,7 @@ namespace Fbt.Core
             var unitTarget = caster.CastTarget.Unit;
             if (unitTarget == null) return;
             var faceDir = Simulation.SafeForward(caster);
-            if (unitTarget != caster)
+            if (unitTarget != caster && (unitTarget.Team == caster.Team || sim.IsVisibleTo(unitTarget, caster)))
             {
                 var seen = sim.SeenPosition(caster, unitTarget);
                 faceDir = Simulation.SafeDirection(caster.Position, seen, faceDir, out _);
@@ -475,11 +520,12 @@ namespace Fbt.Core
 
             var victim = target.Unit;
             if (victim == null || !CanTarget(sim, caster, target)) return;
+            bool globalTopBar = IsHarmfulTopBarCastActive(sim, caster);
             float leash = EffectiveCastLeashRange(caster);
             var seen = victim == caster ? caster.Position : sim.SeenPosition(caster, victim);
-            if (victim != caster && Vector2.DistanceSquared(caster.Position, seen) > leash * leash) return;
+            if (!globalTopBar && victim != caster && Vector2.DistanceSquared(caster.Position, seen) > leash * leash) return;
 
-            if (victim != caster)
+            if (victim != caster && (victim.Team == caster.Team || sim.IsVisibleTo(victim, caster)))
             {
                 var dir = Simulation.SafeDirection(caster.Position, seen, caster.Facing, out _);
                 Simulation.Face(caster, dir, instant: true);

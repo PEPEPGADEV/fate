@@ -754,6 +754,8 @@ namespace Fbt.View
             contractPicker.Toggle(heroUnit, slot);
         }
 
+        internal bool IsCommandBookOpen => commandBook?.IsOpen == true;
+        internal int HoveredTopBarUnitId => topBar != null ? topBar.HoveredUnitId : -1;
         internal void ToggleCommandBook(Simulation world, Unit heroUnit)
         {
             if (commandBook == null) return;

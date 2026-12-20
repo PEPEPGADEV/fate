@@ -391,6 +391,17 @@ namespace Fbt.View
             : -1;
         internal PlayerInput Input => playerInput;
 
+        internal bool ShouldSuppressGlobalComboCue(Unit caster, bool hidden)
+        {
+            if (caster == null) return false;
+            var world = boundClient?.World;
+            if (world == null || boundClient.OwnUnitId < 0) return false;
+            var viewer = world.GetUnit(boundClient.OwnUnitId);
+            if (viewer == null || viewer.Id == caster.Id) return false;
+            if (!LenSnowstorm.AreInSameArena(world, viewer, caster)) return true;
+            return hidden && viewer.Team != caster.Team && world.HasLenStealth(caster);
+        }
+
         static bool IsLocalOwned(Simulation world, Unit unit, int ownUnitId) =>
             ownUnitId >= 0 && unit != null && (unit.Id == ownUnitId || world.GetHero(unit)?.Id == ownUnitId);
 
@@ -1081,7 +1092,7 @@ namespace Fbt.View
                 bool showDouble = doubles != null && !isDead && !meshHidden && unit.Kind != UnitKind.Ward;
                 if (disguise)
                 {
-                    if (!meshHidden && !isDead && !hideCamoChrome && !lenStealthEnemy)
+                    if (!meshHidden && !isDead && !hideCamoChrome)
                     {
                         ShowPerceptionCircle(pos, circles.Seed, unit.Id);
                         if (showDouble)

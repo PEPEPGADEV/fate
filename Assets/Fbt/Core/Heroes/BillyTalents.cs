@@ -14,7 +14,7 @@ namespace Fbt.Core
         public const int QuickHands = 2;
         /// <summary>White 4 — Eagle Eye («Орлиный глаз»): +300 hero vision radius (1800 -&gt; 2100).</summary>
         public const int EagleEye = 3;
-        /// <summary>White 5 — Deadeye («Роковой полдень»): +0.40x AGI base R damage (2.40 -&gt; 2.80; max 4x: 9.60 -&gt; 11.20) and +15% Pure damage conversion under D (15% -&gt; 30%).</summary>
+        /// <summary>White 5 — Deadeye («Роковой полдень»): +0.40x AGI base R damage (2.40 -&gt; 2.80; max 3x: 7.20 -&gt; 8.40) and +15% Pure damage conversion under D (15% -&gt; 30%).</summary>
         public const int Deadeye = 4;
         /// <summary>White 6 — Slip Guard («Защитный отскок»): grants a 360° LVL 1 shield for the duration of the E backdash.</summary>
         public const int SlipGuard = 5;
@@ -34,9 +34,9 @@ namespace Fbt.Core
         public const int Wanted = 11;
 
         // Red talents (12..13, mutually exclusive)
-        /// <summary>Red 1 — Gunfighter's Eyes («Глазами стрелка»): permanent first-person mode (no Noir filter), FPS controls, fast non-ricochet no-LVL LMB Q, free D-empowered RMB W, 2 s Reload (10 s Stash ICD), directional Shift-dash, D permanently armed.</summary>
+        /// <summary>Red 1 — Gunfighter's Eyes («Глазами стрелка»): permanent first-person mode (no Noir filter), FPS controls, fast non-ricochet LVL 0 LMB Q, free D-empowered RMB W, 2 s Reload (10 s Stash ICD), directional Shift-dash, D permanently armed.</summary>
         public const int FirstPerson = 12;
-        /// <summary>Red 2 — Quickdraw («Быстрая рука»): removes Q and W cast points (Q damage -15%, W primary bullet +35% faster, W damage -30%, W+D stun 0.15 s/pellet), lets E target an enemy within 650 u to backdash into a 6-shot / 3.2 s rapid-Q stance (0.22 s CD, straight non-ricochet, 50% Q damage, no D bullet spend, exit on movement), and makes R ignore regular stuns.</summary>
+        /// <summary>Red 2 — Quickdraw («Быстрая рука»): removes Q and W cast points (Q damage -15%, W primary bullet +75% faster, W damage -30%, W+D stun 0.15 s/pellet), lets E target an enemy within 750 u to backdash into a 6-shot / 3.2 s rapid-Q stance (instant Q refresh on entry, 0.1 s CD, LVL 0, straight non-ricochet, 55% Q damage, no D bullet spend, exit on movement), and makes R ignore regular stuns.</summary>
         public const int Quickdraw = 13;
 
         // White 1..8 tuning
@@ -120,14 +120,14 @@ namespace Fbt.Core
         public const float QuickdrawQCastTime = 0f;
         public const float QuickdrawQDamageMult = 0.85f;
         public const float QuickdrawWCastTime = 0f;
-        public const float QuickdrawWSpeedMult = 1.35f;
+        public const float QuickdrawWSpeedMult = 1.75f;
         public const float QuickdrawWDamageMult = 0.70f;
         public const float QuickdrawWDStunPerPellet = 0.15f;
-        public const float QuickdrawETargetRange = 650f;
+        public const float QuickdrawETargetRange = 750f;
         public const int QuickdrawStanceMaxShots = 6;
         public const float QuickdrawStanceMaxDuration = 3.2f;
-        public const float QuickdrawStanceQCooldown = 0.22f;
-        public const float QuickdrawStanceQDamageMult = 0.50f;
+        public const float QuickdrawStanceQCooldown = 0.1f;
+        public const float QuickdrawStanceQDamageMult = 0.55f;
 
         public static bool Has(Unit unit, int index) =>
             unit != null && unit.Loadout == Loadouts.Billy && unit.HasTalent(index);

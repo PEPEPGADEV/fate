@@ -181,7 +181,7 @@ namespace Fbt.View
         {
             if (!(a is Core.RicardoDFamily fam)) return null;
             var d = Core.RicardoD.Of(u);
-            float allyRad = d != null ? d.RangeHintFor(u) : 600f;
+            float allyRad = d != null ? d.RangeHintFor(u) : RicardoTalents.TheFamilyAuraRadius;
             float counterMin = Core.RicardoF.Of(u)?.CounterMinDamage ?? Core.RicardoF.DefaultCounterMinDamage;
             var desc = DescriptionBlocks.Create()
                 .Summary($"{DescriptionBlocks.Accent("Активно:")} Рикардо охраняет выбранного союзного героя. При первом вражеском ударе он переносится к союзнику, отталкивает его в сторону и принимает весь урон на себя.")
@@ -256,10 +256,10 @@ namespace Fbt.View
             if (RicardoTalents.HasStrictRules(u))
                 desc.TalentPoints("yellow", "STRICT RULES · ЗАКОН СРЕДНЕГО", "Hud/ricardo_strict_face",
                     $"В начале раунда (закуп и первые {DescriptionBlocks.Val(DescriptionBlocks.Sec(RicardoTalents.StrictRulePickWindow, "0"))}) позволяет выбрать 1 из {DescriptionBlocks.Val($"{RicardoTalents.RuleCount} запретов")} и тайный момент его включения ({DescriptionBlocks.Val($"{RicardoTalents.StrictRuleMinActivationSeconds}–{RicardoTalents.StrictRuleMaxActivationSeconds}\u00A0с")}, действует {DescriptionBlocks.Val(DescriptionBlocks.Sec(RicardoTalents.StrictRuleActiveDuration, "0"))}; каждое нарушение сокращает оставшееся время на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(RicardoTalents.StrictRuleViolationDurationPenalty, "0"))}).",
-                    $"Нарушитель получает раскрытие, {DescriptionBlocks.Ctrl($"{DescriptionBlocks.Num(RicardoTalents.StrictRulePenaltyAllStats, "0")} ко всем характеристикам")} и {DescriptionBlocks.Ctrl($"{Mathf.RoundToInt(RicardoTalents.StrictRulePenaltyMr * 100f)}%")} магического сопротивления на {DescriptionBlocks.Val(DescriptionBlocks.Sec(RicardoTalents.StrictRulePenaltyDuration, "0"))} (враг — также мгновенное оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(RicardoTalents.StrictRuleEnemyStunDuration, "0.#"))}, неснимаемую Метку мести и 1 перенос к нему через {DescriptionBlocks.Val("A")} до {DescriptionBlocks.Val(DescriptionBlocks.Num(RicardoTalents.StrictRuleBlinkRange, "0"))}; сам Рикардо — сброс зарядов и оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(RicardoTalents.StrictRuleSelfStunDuration, "0"))}).");
+                    $"Нарушитель получает раскрытие, {DescriptionBlocks.Ctrl($"{DescriptionBlocks.Num(RicardoTalents.StrictRulePenaltyAllStats, "0")} ко всем характеристикам")} и {DescriptionBlocks.Ctrl($"{Mathf.RoundToInt(RicardoTalents.StrictRulePenaltyMr * 100f)}%")} магического сопротивления на {DescriptionBlocks.Val(DescriptionBlocks.Sec(RicardoTalents.StrictRulePenaltyDuration, "0"))} (враг — также мгновенное оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(RicardoTalents.StrictRuleEnemyStunDuration, "0.#"))}, неснимаемую Метку мести и перенос к нему через {DescriptionBlocks.Val("A")} до {DescriptionBlocks.Val(DescriptionBlocks.Num(RicardoTalents.StrictRuleBlinkRange, "0"))} с перезарядкой {DescriptionBlocks.Val(DescriptionBlocks.Sec(RicardoTalents.StrictRuleBlinkCooldown, "0"))}; сам Рикардо — сброс зарядов и оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(RicardoTalents.StrictRuleSelfStunDuration, "0"))}).");
             if (includeRed && RicardoTalents.HasTheFamily(u))
                 desc.Talent("red", "THE FAMILY · БРАТАААН!",
-                    $"Заменяет D на активную охрану союзника; {DescriptionBlocks.Accent($"×{RicardoTalents.TheFamilyAllyStackMultiplier}")} зарядов от союзников, перенаправление {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(RicardoTalents.TheFamilyPassiveRedirectPct, "0")}%")} их урона и {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(RicardoTalents.TheFamilyAllAlliesStrBonus, "0")} СИЛ")} рядом со всей командой.",
+                    $"Заменяет D на активную охрану союзника и расширяет радиус ауры D до {DescriptionBlocks.Val(DescriptionBlocks.Num(RicardoTalents.TheFamilyAuraRadius, "0"))}; {DescriptionBlocks.Accent($"×{RicardoTalents.TheFamilyAllyStackMultiplier}")} зарядов от союзников, перенаправление {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(RicardoTalents.TheFamilyPassiveRedirectPct, "0")}%")} их урона и {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(RicardoTalents.TheFamilyAllAlliesStrBonus, "0")} СИЛ")} рядом со всей командой.",
                     "Hud/ricardo_family");
             if (includeRed && RicardoTalents.HasTheMiddle(u))
                 desc.Talent("red", "THE MIDDLE · TATOOS OVERLOAD",
@@ -354,7 +354,7 @@ namespace Fbt.View
 
             if (brush)
                 desc.Talent("yellow", "BRUSH IT OFF",
-                    $"Можно применять в точку на земле: быстрый рывок на {DescriptionBlocks.Val(DescriptionBlocks.Num(e.PointDashDistance, "0"))} сквозь стены и препятствия с сокращённой перезарядкой {DescriptionBlocks.Guard(DescriptionBlocks.Sec(RicardoTalents.BrushItOffPointDashCooldown, "0"))}.");
+                    $"Можно применять в точку на земле: быстрый рывок на {DescriptionBlocks.Val(DescriptionBlocks.Num(e.PointDashDistance, "0"))} сквозь стены и препятствия с сокращённой перезарядкой {DescriptionBlocks.Guard(DescriptionBlocks.Sec(RicardoTalents.BrushItOffPointDashCooldown, "0"))}. Если рывок проходит через врага, Рикардо применяет обычную E в первого задетого врага и способность уходит на обычную перезарядку.");
             if (crushing)
                 desc.Talent("white", "СОКРУШИТЕЛЬНЫЙ ВБИВ",
                     $"Урон от удара о стену увеличен на {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(RicardoTalents.CrushingImpactWallDamagePct, "0")}%")}, оглушение о стену — на {DescriptionBlocks.Ctrl($"+{DescriptionBlocks.Sec(RicardoTalents.CrushingImpactWallStunBonus, "0.##")}")}.");

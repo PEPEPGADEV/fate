@@ -39,6 +39,7 @@ namespace Fbt.View
         PauseMatch,
         Ping,
         DrawStory,
+        RemovePortal,
         SelfCast,
     }
 

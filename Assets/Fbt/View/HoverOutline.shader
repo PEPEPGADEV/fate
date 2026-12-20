@@ -140,12 +140,16 @@ Shader "Fbt/HoverOutline"
         }
 
         // Pass 2: Unit status overlay (hit-flash, invulnerability/anti-stun, stun/silence, stealth rim).
+        // Uses hardware ZTest LEqual + slight depth bias against activeDepthTexture so only the visible
+        // frontmost surface of opaque heroes receives the rim/fill (prevents rear/interior mesh layers
+        // from bleeding through as an X-ray/translucent artifact at MOBA camera distances).
         Pass
         {
             Name "UnitStatusOverlay"
             Blend SrcAlpha OneMinusSrcAlpha
             ZWrite Off
-            ZTest Always
+            ZTest LEqual
+            Offset -1, -1
             Cull Off
 
             HLSLPROGRAM
@@ -193,12 +197,9 @@ Shader "Fbt/HoverOutline"
                 if (_HoverUseDepth > 0.5)
                 {
                     float2 uv = GetNormalizedScreenSpaceUV(input.positionCS);
-                    float sceneDepth = SampleSceneDepth(uv);
-                    #if UNITY_REVERSED_Z
-                        if (input.positionCS.z < sceneDepth - 0.0008) discard;
-                    #else
-                        if (input.positionCS.z > sceneDepth + 0.0008) discard;
-                    #endif
+                    float sceneEye = LinearEyeDepth(SampleSceneDepth(uv), _ZBufferParams);
+                    float fragEye = LinearEyeDepth(input.positionCS.z, _ZBufferParams);
+                    if (fragEye > sceneEye + 0.025) discard;
                 }
 
                 float3 n = SafeNormalize(IS_FRONT_VFACE(frontFace, input.normalWS, -input.normalWS));

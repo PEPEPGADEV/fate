@@ -486,6 +486,7 @@ namespace Fbt.Core
             if (stand == null) return;
 
             var dest = FrontPositionOf(sim, owner);
+            sim.DisplaceUnit(stand);
             stand.SnapPosition(dest, sim.Tick);
             stand.Knockback = null;
             stand.MoveTarget = null;

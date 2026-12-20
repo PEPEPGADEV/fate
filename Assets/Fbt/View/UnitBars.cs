@@ -22,6 +22,8 @@ namespace Fbt.View
             public readonly VisualElement Root, Icon;
             public readonly Label Count;
             int shownStacks = -1;
+            int shownMax = -1;
+            int shownTier = -1;
             Texture2D shownIcon;
 
             public StackPill(string baseClass)
@@ -41,7 +43,9 @@ namespace Fbt.View
                 Root.Add(Count);
             }
 
-            public bool Sync(int stacks, Texture2D icon)
+            public bool Sync(int stacks, Texture2D icon) => SyncRatio(stacks, 0, icon, 0);
+
+            public bool SyncRatio(int stacks, int max, Texture2D icon, int tier = 0)
             {
                 if (stacks > 0)
                 {
@@ -51,16 +55,39 @@ namespace Fbt.View
                         Icon.style.backgroundImage = icon != null ? new StyleBackground(icon) : new StyleBackground(StyleKeyword.None);
                         SetDisplay(Icon, icon != null ? DisplayStyle.Flex : DisplayStyle.None);
                     }
-                    if (shownStacks != stacks) { shownStacks = stacks; Count.text = stacks.ToString(); }
+                    if (shownStacks != stacks || shownMax != max)
+                    {
+                        shownStacks = stacks;
+                        shownMax = max;
+                        Count.text = max > 0 ? $"{stacks}/{max}" : stacks.ToString();
+                    }
+                    if (shownTier != tier)
+                    {
+                        shownTier = tier;
+                        HudChrome.SetClass(Root, "tier-warn", tier == 1);
+                        HudChrome.SetClass(Root, "tier-danger", tier >= 2);
+                    }
                     SetDisplay(Root, DisplayStyle.Flex);
                     return true;
                 }
                 shownStacks = 0;
+                shownMax = 0;
+                if (shownTier != 0)
+                {
+                    shownTier = 0;
+                    HudChrome.SetClass(Root, "tier-warn", false);
+                    HudChrome.SetClass(Root, "tier-danger", false);
+                }
                 SetDisplay(Root, DisplayStyle.None);
                 return false;
             }
 
-            public void Reset() => shownStacks = -1;
+            public void Reset()
+            {
+                shownStacks = -1;
+                shownMax = -1;
+                shownTier = -1;
+            }
         }
 
         sealed partial class Bar
@@ -69,7 +96,7 @@ namespace Fbt.View
             public VisualElement Root;
             public VisualElement BadgesRow;
             public Label MarkPill, StatusPill;
-            public StackPill TremorPill, BleedPill, BurnPill, ShredPill;
+            public StackPill TremorPill, BleedPill, BurnPill, ShredPill, PagesPill;
             public VisualElement HeaderRow;
             public Label NameLabel, HpText;
             public VisualElement StunTrack, StunFill;
@@ -361,12 +388,14 @@ namespace Fbt.View
             bar.BleedPill.Reset();
             bar.BurnPill.Reset();
             bar.ShredPill.Reset();
+            bar.PagesPill.Reset();
             bar.ShownPos = new Vector2(float.NaN, float.NaN);
             HideAmmoDrum(bar);
             HideChargeBar(bar);
             HideRoundRuleMark(bar);
             HideCommandBookBadge(bar);
             bar.PersonalMark?.Hide();
+            bar.TargetBlink?.Hide();
             HideConditionBar(bar);
             HideFirstPersonEffects(bar);
             SetDisplay(bar.Anchor, DisplayStyle.None);
@@ -454,7 +483,7 @@ namespace Fbt.View
             UpdateChargeBar(bar, unit, localOwned);
             UpdateAmmoDrum(bar, unit, localOwned, dt);
             UpdateCommandBookBadge(bar, world, remote, own, controlled, unit, dt);
-            UpdateSideMarks(bar, unit, own);
+            UpdateSideMarks(bar, drawnSim, unit, own, controlled);
         }
 
         static void ApplyBarTeamPalette(Bar bar, int teamStyle, GameSettings settings, bool mysteryHp)
@@ -619,9 +648,12 @@ namespace Fbt.View
             bool hasBleed = bar.BleedPill.Sync(bleedStacks, bleedIcon);
             bool hasBurn = bar.BurnPill.Sync(burnStacks, burnIcon);
             bool hasShred = bar.ShredPill.Sync(shredStacks, shredIcon);
+            bool hasPages = HudModifiers.TryGetOverheadRippedPages(unit, own,
+                out int pageStacks, out int pageMax, out var pageIcon, out int pageTier);
+            hasPages = bar.PagesPill.SyncRatio(hasPages ? pageStacks : 0, pageMax, pageIcon, pageTier);
 
             bool hasCounter = UpdateCounterBadge(bar, unit);
-            SetDisplay(bar.BadgesRow, hasMark || statusKind != 0 || hasTremor || hasBleed || hasBurn || hasShred || hasCounter
+            SetDisplay(bar.BadgesRow, hasMark || statusKind != 0 || hasTremor || hasBleed || hasBurn || hasShred || hasPages || hasCounter
                 ? DisplayStyle.Flex : DisplayStyle.None);
         }
 
@@ -1132,8 +1164,9 @@ namespace Fbt.View
             var bleedPill = new StackPill("world-bleed");
             var burnPill = new StackPill("world-burn");
             var shredPill = new StackPill("world-shred");
+            var pagesPill = new StackPill("world-pages");
             badges.Add(mark); badges.Add(status);
-            badges.Add(tremorPill.Root); badges.Add(bleedPill.Root); badges.Add(burnPill.Root); badges.Add(shredPill.Root);
+            badges.Add(tremorPill.Root); badges.Add(bleedPill.Root); badges.Add(burnPill.Root); badges.Add(shredPill.Root); badges.Add(pagesPill.Root);
             badges.style.display = DisplayStyle.None;
 
             var header = new VisualElement { pickingMode = PickingMode.Ignore };
@@ -1186,6 +1219,7 @@ namespace Fbt.View
                 BleedPill = bleedPill,
                 BurnPill = burnPill,
                 ShredPill = shredPill,
+                PagesPill = pagesPill,
                 HeaderRow = header,
                 NameLabel = nameLbl,
                 HpText = hpText,

@@ -64,9 +64,9 @@ namespace Fbt.Core
     /// Interacting (RMB by default, or A-click via Settings) with a zipper walks Bruno to it and dives inside (spell_5).
     /// While hidden (up to 3 s), Bruno chooses an exit via Q (plain), W (Sticky Fingers uppercut), or E (Sticky Fingers grab &amp; pull to entry).
     /// </summary>
-    public sealed partial class BrunoD : Ability, IGroundZoneInteractAbility, IPlacementLinkPreviewAbility,
-        ICaptureZoneExcludedAbility, IChargeAbility, IOverheadChargeBarAbility, IHiddenItemCastOriginAbility,
-        IAllyGroundZoneInteractAbility, ISameTickStunGuardAbility
+    public sealed partial class BrunoD : Ability, IGroundZoneInteractAbility, IGroundZoneRemoveAbility,
+        IPlacementLinkPreviewAbility, ICaptureZoneExcludedAbility, IChargeAbility, IOverheadChargeBarAbility,
+        IHiddenItemCastOriginAbility, IAllyGroundZoneInteractAbility
     {
         public const string Name = "bruno_d";
         public const int MaxPortalsCap = 6;
@@ -96,9 +96,10 @@ namespace Fbt.Core
         public int MaxZippers { get; set; } = 3;
         public float ChargeRestoreTime { get; set; } = 6.0f;
         public float LinkMaxRange { get; set; } = 2000f;
+        public float MinPortalSpacing { get; set; } = 350f;
         public float ClickRadius { get; set; } = 135f;
         public float EnterRange { get; set; } = 115f;
-        public float EnterDuration { get; set; } = 0.36f;
+        public float EnterDuration { get; set; } = 0.50f;
         public float MaxHideDuration { get; set; } = 3.0f;
         public float MinHideDuration { get; set; } = 0.20f;
         public float ExitDuration { get; set; } = 0.46f;
@@ -178,9 +179,10 @@ namespace Fbt.Core
                 Charges = maxZippers,
                 cachedMaxZippers = maxZippers,
                 LinkMaxRange = Math.Max(200f, F("link_max_range", 2000f)),
+                MinPortalSpacing = Math.Max(0f, F("min_portal_spacing", 350f)),
                 ClickRadius = F("click_radius", 135f),
                 EnterRange = F("enter_range", 115f),
-                EnterDuration = F("enter_duration", 0.36f),
+                EnterDuration = F("enter_duration", 0.50f),
                 MaxHideDuration = F("hide_duration", 3.0f),
                 MinHideDuration = F("min_hide_duration", 0.20f),
                 ExitDuration = F("exit_duration", 0.46f),
@@ -293,6 +295,31 @@ namespace Fbt.Core
             return anyLive;
         }
 
+        /// <summary>True when <paramref name="point"/> lies closer than <see cref="MinPortalSpacing"/> to any currently open portal.</summary>
+        public bool IsTooCloseToExistingPortal(Vector2 point)
+        {
+            if (!(MinPortalSpacing > 0f) || portalCount <= 0 || !Simulation.IsFinite(point)) return false;
+            float minSq = MinPortalSpacing * MinPortalSpacing;
+            for (int i = 0; i < portalCount; i++)
+            {
+                if (Vector2.DistanceSquared(portals[i].Position, point) < minSq)
+                    return true;
+            }
+            return false;
+        }
+
+        public Vector2 ResolvePlacementPoint(Simulation sim, Unit caster, CastTarget target, bool fromHidden)
+        {
+            if (caster == null) return target.Point;
+            Vector2 origin = fromHidden
+                ? ResolveHiddenPlacementOrigin(
+                    caster,
+                    Simulation.IsFinite(target.Point) ? target.Point : (HasAimPoint ? AimPoint : new Vector2(float.NaN, float.NaN)))
+                : caster.Position;
+            ResolvePlacement(sim, caster, target, origin, out var entryPos, out _, out _, out _);
+            return entryPos;
+        }
+
         public int GetPlacementLinkAnchors(Unit caster, Span<PlacementLinkAnchor> anchors)
         {
             if (caster == null || !caster.IsAlive
@@ -304,8 +331,13 @@ namespace Fbt.Core
             float linkR = EffectiveLinkMaxRange(caster);
             for (int i = 0; i < portalCount && written < anchors.Length; i++)
             {
-                if (portals[i].IsMineSnapped) continue;
-                anchors[written++] = new PlacementLinkAnchor(portals[i].Position, linkR, willEvict: i < surviveStart, evictMarkerRadius: ClickRadius);
+                bool snapped = portals[i].IsMineSnapped;
+                anchors[written++] = new PlacementLinkAnchor(
+                    portals[i].Position,
+                    snapped ? 0f : linkR,
+                    willEvict: i < surviveStart,
+                    evictMarkerRadius: ClickRadius,
+                    minSpacingRadius: MinPortalSpacing);
             }
             return written;
         }
@@ -353,18 +385,9 @@ namespace Fbt.Core
 
         public bool IsExcludedFromCaptureZone(Unit caster) => IsHiddenFromMapActive(caster);
 
-        internal override bool IgnoresStunDuringActive(Unit caster) =>
-            Phase == BrunoZipperPhase.Entering && BrunoTalents.HasOldOpezdalMemories(caster);
-
-        bool ISameTickStunGuardAbility.BlocksSameTickStun(Simulation sim, Unit target, Modifier stun) =>
-            Phase == BrunoZipperPhase.Entering && BrunoTalents.HasOldOpezdalMemories(target)
-            && (sim == null || !sim.IsComboStun(stun?.Caster, stun))
-            && stun != null && stun.CanDispel(strong: false, buffs: false, debuffs: true);
-
         internal override bool BlocksTargetKnockback(Unit owner, Unit target) =>
-            (Phase == BrunoZipperPhase.Entering && owner != null && owner == target && BrunoTalents.HasOldOpezdalMemories(owner))
-            || ((Phase == BrunoZipperPhase.GrabPulling || Phase == BrunoZipperPhase.GrabTransit || Phase == BrunoZipperPhase.GrabBeatdown)
-                && target != null && target.Id == GrabVictimId);
+            (Phase == BrunoZipperPhase.GrabPulling || Phase == BrunoZipperPhase.GrabTransit || Phase == BrunoZipperPhase.GrabBeatdown)
+            && target != null && target.Id == GrabVictimId;
 
         internal override bool IsHiddenFromMapActive(Unit caster) =>
             Phase == BrunoZipperPhase.Hidden
@@ -459,11 +482,23 @@ namespace Fbt.Core
             return true;
         }
 
+        protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target)
+        {
+            if (caster == null || !caster.IsAlive) return false;
+            bool hidden = Phase == BrunoZipperPhase.Hidden;
+            if (IsZipperMineTarget(sim, caster, target, hidden))
+                return true;
+            if (hidden && !CanPlacePortalWhileHidden(caster))
+                return false;
+            return !IsTooCloseToExistingPortal(ResolvePlacementPoint(sim, caster, target, fromHidden: hidden));
+        }
+
         protected internal override bool CanCompleteCast(Simulation sim, Unit caster, CastTarget target)
         {
             if (caster == null || !caster.IsAlive) return false;
             var standCtrl = BrunoStandController.Of(caster);
-            return standCtrl == null || !standCtrl.IsStandStunned(sim);
+            if (standCtrl != null && standCtrl.IsStandStunned(sim)) return false;
+            return !IsTooCloseToExistingPortal(ResolvePlacementPoint(sim, caster, target, fromHidden: false));
         }
 
         protected internal override void ApplyCompleteCooldown(Simulation sim, Unit caster) =>
@@ -552,6 +587,7 @@ namespace Fbt.Core
                     Simulation.IsFinite(target.Point) ? target.Point : (HasAimPoint ? AimPoint : new Vector2(float.NaN, float.NaN)))
                 : caster.Position;
             ResolvePlacement(sim, caster, target, origin, out var entryPos, out var surfacePos, out var normal, out bool isWall);
+            if (IsTooCloseToExistingPortal(entryPos)) return;
 
             Vector2 oldAnchorPos = TryGetPortalById(ActiveZipperId, out var curActive) ? curActive.Position : EntryPosition;
 
@@ -624,7 +660,7 @@ namespace Fbt.Core
             float dist = (float)Math.Min(rawDist, castRange);
             var desired = dist > 1e-3f ? origin + aimDir * dist : origin + aimDir * 120f;
 
-            if (sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.IsWalkablePoint(desired.X, desired.Y))
+            if (sim != null && sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.IsWalkablePoint(desired.X, desired.Y))
                 desired = sim.SettleOnNav(sim.ClampBlink(origin, desired));
 
             entryPos = desired;
@@ -692,6 +728,97 @@ namespace Fbt.Core
 
         bool IGroundZoneInteractAbility.TryInteractGroundZone(Simulation sim, Unit owner, Vector2 point) =>
             TryCommandEnterZipper(sim, owner, point);
+
+        // ── IGroundZoneRemoveAbility (dedicated keybind, any range, blocked inside portal) ──
+
+        float RemoveClickRadius => ClickRadius + 20f;
+
+        public bool CanRemovePortal(Unit owner) =>
+            owner != null
+            && owner.IsAlive
+            && portalCount > 0
+            && (Phase == BrunoZipperPhase.None || Phase == BrunoZipperPhase.Approaching)
+            && !owner.IsHiddenFromMap
+            && !owner.IsHiddenByItem
+            && !Simulation.IsEffectivelyStunned(owner);
+
+        bool IGroundZoneRemoveAbility.CanRemoveZone(Simulation sim, Unit owner) => CanRemovePortal(owner);
+
+        string IGroundZoneRemoveAbility.RemoveZoneRejectReason(Simulation sim, Unit owner)
+        {
+            if (owner == null || !owner.IsAlive) return null;
+            if (Phase != BrunoZipperPhase.None && Phase != BrunoZipperPhase.Approaching)
+                return "НЕЛЬЗЯ ВНУТРИ ПОРТАЛА";
+            if (Simulation.IsEffectivelyStunned(owner))
+                return "ОГЛУШЁН";
+            return null;
+        }
+
+        bool IGroundZoneRemoveAbility.MatchesRemovableZone(Unit owner, Vector2 point) =>
+            CanRemovePortal(owner) && FindRemovablePortalIndex(point) >= 0;
+
+        float IGroundZoneRemoveAbility.RemovableZoneDistanceSq(Unit owner, Vector2 point)
+        {
+            if (!CanRemovePortal(owner)) return float.PositiveInfinity;
+            float hitR = RemoveClickRadius;
+            float hitR2 = hitR * hitR;
+            float bestDistSq = float.PositiveInfinity;
+            for (int i = 0; i < portalCount; i++)
+            {
+                var p = portals[i];
+                if (p.IsMineSnapped) continue;
+                float d = Math.Min(Vector2.DistanceSquared(point, p.Position), Vector2.DistanceSquared(point, p.SurfacePosition));
+                if (d <= hitR2 && d < bestDistSq)
+                    bestDistSq = d;
+            }
+            return bestDistSq;
+        }
+
+        int IGroundZoneRemoveAbility.GetRemovableZones(Unit owner, Span<Vector4> zones)
+        {
+            if (!CanRemovePortal(owner) || portalCount <= 0) return 0;
+            int written = 0;
+            float hitR = RemoveClickRadius;
+            for (int i = 0; i < portalCount && written < zones.Length; i++)
+            {
+                var p = portals[i];
+                if (p.IsMineSnapped) continue;
+                float zH = p.IsWall ? WallClickHeightUnits : 10f;
+                zones[written++] = new Vector4(p.SurfacePosition.X, p.SurfacePosition.Y, zH, hitR);
+            }
+            return written;
+        }
+
+        bool IGroundZoneRemoveAbility.TryRemoveGroundZone(Simulation sim, Unit owner, Vector2 point)
+        {
+            if (sim == null || !CanRemovePortal(owner)) return false;
+            int idx = FindRemovablePortalIndex(point);
+            if (idx < 0) return false;
+            RemovePortalAt(sim, owner, idx);
+            return true;
+        }
+
+        int FindRemovablePortalIndex(Vector2 point)
+        {
+            if (!Simulation.IsFinite(point)) return -1;
+            float hitR = RemoveClickRadius;
+            float bestDistSq = hitR * hitR;
+            int best = -1;
+            for (int i = 0; i < portalCount; i++)
+            {
+                var p = portals[i];
+                if (p.IsMineSnapped) continue;
+                float dPos = Vector2.DistanceSquared(point, p.Position);
+                float dSurf = Vector2.DistanceSquared(point, p.SurfacePosition);
+                float d = Math.Min(dPos, dSurf);
+                if (d <= bestDistSq)
+                {
+                    bestDistSq = d;
+                    best = i;
+                }
+            }
+            return best;
+        }
 
         public bool CanInitiateZipperEnter(Unit owner) =>
             owner != null && owner.IsAlive && portalCount > 0
@@ -956,11 +1083,8 @@ namespace Fbt.Core
                     break;
 
                 case BrunoZipperPhase.Entering:
-                    bool uninterruptibleEnter = BrunoTalents.HasOldOpezdalMemories(caster);
                     bool enterBroken = !TryGetPortalById(ActiveZipperId, out var enterPortal) || enterPortal.IsMineSnapped
-                        || (uninterruptibleEnter
-                            ? (caster.IsComboProtected || caster.IsComboAnchored || Simulation.HasUndispellableStun(caster))
-                            : (caster.Knockback != null || Simulation.IsEffectivelyStunned(caster)));
+                        || caster.Knockback != null || Simulation.IsEffectivelyStunned(caster);
                     if (enterBroken)
                     {
                         ClearTransientPhase();
@@ -1004,7 +1128,8 @@ namespace Fbt.Core
                                 ClearPendingHiddenPlacement();
                                 if (Charges > 0 && caster.IsAlive
                                     && !Simulation.IsEffectivelyStunned(caster)
-                                    && !caster.IsSilenced)
+                                    && !caster.IsSilenced
+                                    && !IsTooCloseToExistingPortal(ResolvePlacementPoint(sim, caster, hiddenTarget, fromHidden: true)))
                                 {
                                     SpendCastCharge(sim, caster);
                                     ExecutePlacement(sim, caster, hiddenTarget, fromHidden: true);
@@ -1089,11 +1214,10 @@ namespace Fbt.Core
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
         {
-            if (Phase == BrunoZipperPhase.Approaching)
-                ClearTransientPhase();
-            else if (Phase == BrunoZipperPhase.Entering && !BrunoTalents.HasOldOpezdalMemories(caster))
-                ClearTransientPhase();
-            else if (Phase == BrunoZipperPhase.Exiting || Phase == BrunoZipperPhase.UppercutWindup)
+            if (Phase == BrunoZipperPhase.Approaching
+                || Phase == BrunoZipperPhase.Entering
+                || Phase == BrunoZipperPhase.Exiting
+                || Phase == BrunoZipperPhase.UppercutWindup)
                 ClearTransientPhase();
         }
 
@@ -1102,8 +1226,6 @@ namespace Fbt.Core
             if (displaced == owner && source != this
                 && (Phase == BrunoZipperPhase.Entering || Phase == BrunoZipperPhase.Exiting || Phase == BrunoZipperPhase.UppercutWindup))
             {
-                if (Phase == BrunoZipperPhase.Entering && BrunoTalents.HasOldOpezdalMemories(owner) && (source == null || !source.IsCombo))
-                    return;
                 ClearTransientPhase();
             }
             else if (displaced != null && displaced.Id == GrabVictimId && source != this

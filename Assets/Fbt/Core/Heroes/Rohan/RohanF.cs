@@ -80,7 +80,8 @@ namespace Fbt.Core
             if (sim == null || caster == null || !ZealRecastReady || ZealTargetId < 0 || !RohanTalents.HasZeal(caster))
                 return null;
             var ally = sim.GetUnit(ZealTargetId);
-            if (ally == null || ally == caster || !ally.IsAlive || ally.Team != caster.Team || ally.Kind != UnitKind.Hero || ally.IsHiddenFromMap)
+            if (ally == null || ally == caster || !ally.IsAlive || ally.Team != caster.Team || ally.Kind != UnitKind.Hero || ally.IsHiddenFromMap
+                || !LenSnowstorm.AreInSameArena(sim, caster, ally))
                 return null;
             if (sim.IsAuthority && RohanInspirationModifier.Of(ally, caster) == null)
                 return null;
@@ -115,7 +116,8 @@ namespace Fbt.Core
                 && target.Unit.IsAlive
                 && !target.Unit.IsHiddenFromMap
                 && target.Unit.Team == caster.Team
-                && target.Unit.Kind == UnitKind.Hero;
+                && target.Unit.Kind == UnitKind.Hero
+                && LenSnowstorm.AreInSameArena(sim, caster, target.Unit);
         }
 
         protected internal override bool CanCompleteCast(Simulation sim, Unit caster, CastTarget target)
@@ -127,6 +129,7 @@ namespace Fbt.Core
                 && !target.Unit.IsHiddenFromMap
                 && target.Unit.Team == caster.Team
                 && target.Unit.Kind == UnitKind.Hero
+                && LenSnowstorm.AreInSameArena(sim, caster, target.Unit)
                 && Vector2.DistanceSquared(caster.Position, target.Unit.Position) <= LeashRange * LeashRange;
         }
 
@@ -149,7 +152,8 @@ namespace Fbt.Core
             }
 
             var ally = target.Unit;
-            if (ally == null || !ally.IsAlive || ally.IsHiddenFromMap || ally.Team != caster.Team || ally.Kind != UnitKind.Hero) return;
+            if (ally == null || !ally.IsAlive || ally.IsHiddenFromMap || ally.Team != caster.Team || ally.Kind != UnitKind.Hero
+                || !LenSnowstorm.AreInSameArena(sim, caster, ally)) return;
             if (Vector2.DistanceSquared(caster.Position, ally.Position) > LeashRange * LeashRange) return;
 
             if (ally != caster)
@@ -196,7 +200,8 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u == null || !u.IsAlive || u.IsHiddenFromMap || u.Team != caster.Team || u.Kind != UnitKind.Hero)
+                if (u == null || !u.IsAlive || u.IsHiddenFromMap || u.Team != caster.Team || u.Kind != UnitKind.Hero
+                    || !LenSnowstorm.AreInSameArena(sim, caster, u))
                     continue;
                 float dSq = u == caster ? 0f : Vector2.DistanceSquared(caster.Position, u.Position);
                 if (u != caster && dSq > rSq)

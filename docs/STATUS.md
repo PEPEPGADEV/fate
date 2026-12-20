@@ -30,23 +30,24 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 ## Last session (2026-12-20)
 
-- **Full codebase audit, P0 bugfixes & deduplication** (`StandControllerAbility.cs`, `ChargePool.cs`,
+- **Codebase audit fixes, shared abstractions & agent guardrails** (`StandControllerAbility.cs`, `ChargePool.cs`,
   `SharedStatusModifiers.cs`, `ViewRuntimeUtils.cs`, `HudAssets.cs`, `RasterEmblemCompositor.cs`,
   `MeshClusterUtils.cs`, `RohanSharedVfxAssets.cs`, `TohnoQteChoreographyShared.cs`, `SimTest.cs`,
-  `AuditRefactorRegressionTests.cs`, `PatchNotesPanel.ArchiveLegacy.cs`):
-  - Fixed Core/Net bugs: 5× Bruno `Simulation.CanGrabEnemy` LVL checks + `BrunoR` clash guards,
-    `LeiHengD`/`MetalBatT.cs`/`RicardoF` `Simulation.HasBlockingDefense`, `HeiW`/`HeiDaggerNetwork`
-    `IChargeAbility.RefillCharges` Zelretch CD refund, `HeiF` shield source + removal, `RohanStandController` stunned-leash cap,
-    `VespaW` CDR scaling, Duel `Simulation.TryGiveItemToUnit` stacking, `GameNet` session-reset / `GameNet.SpawnTestEnemy` / `GameNet.CanAdjustPreviewSpeed`.
-  - Fixed View/HUD/Map leaks & bugs: `GameHud` `IHudModal` registry + OnDisable glass-shatter leak,
-    per-frame `Resources.Load` in `HudModifiers`/`GameHud.Overlays.cs`, `UnitViews.LeiHengFx.cs` D-proc cache,
-    `UnitViews.Billy3pKnife.cs` mirror-match cache + 10 static GPU disposal hooks in `UnitViews`,
-    `DuelZoneView` shader fallback & `DuelZoneView.Dispose`, `TohnoQteChoreographyShared.cs` hit-stop parity, `MapWorld` 5× raycast dedup,
-    `FuyukiDistrictUtils.KnownDistrictSuffixes` NE suffix + map builder/VFX/dead-code cleanup, `DocsFreshnessTests` (`Loadouts.SandboxHeroes`).
-- **Cumulative counter thresholds (`0.6.16`)** (`LiShuwenF.cs`, `MetalBatT.cs`, `RicardoF.cs`, `PatchNotesPanel.cs`):
-  `LiShuwenF` (`>= 50` / `>= 150`), `MetalBatTUnbroken` & `RicardoF` (`>= 75` / `>= 150`) accumulate sub-threshold hits.
-- **Kishibe Rohan (`0.6.16`), Billy/Big Bob/Hei/`ItemId.HitogamiRat`, Tohno Shiki QTE & Pure Nanaya F/W/Q2/E2**:
-  14 Rohan talents & `MangaDraw.shader`; `ItemId.BigBob` locked in `DuelState`, `ItemId.HitogamiRat`; 12-act QTE & Pure Nanaya kit.
+  `AuditRefactorRegressionTests.cs`, `ApiIndexGenerator.cs`, `DocsFreshnessTests.cs`):
+  fixed Core/Net P0 bugs (Bruno `Simulation.CanGrabEnemy`/clash guards, `Simulation.HasBlockingDefense`, `HeiW`/`HeiDaggerNetwork`
+  `IChargeAbility.RefillCharges`, `HeiF` shield, `StandControllerAbility` stunned-leash cap, `VespaW` CDR, Duel item stacking,
+  `GameNet` session reset & test spawns), View/HUD/Map GPU leaks (`GameHud` `IHudModal`, `HudModifiers`, `UnitViews` disposal,
+  `UnitViews.LeiHengFx.cs`, `UnitViews.Billy3pKnife.cs`, `DuelZoneView`, `MapWorld` raycast dedup), expanded `API_INDEX.md` coverage,
+  and added zero-impl interface + `UnitViews` partial-count guardrails in `DocsFreshnessTests`.
+- **Kishibe Rohan & Bruno (`0.6.17`)** (`RohanR.cs`, `RohanT.cs`, `RohanStand.cs`, `RohanBookCommand.cs`, `CommandBookPanel.cs`,
+  `DuelTopBar.cs`, `GameSettings.cs`, `PlayerInput.cs`, `BrunoD.cs`, `UnitViews.BrunoQ.cs`, `PatchNotesPanel.cs`):
+  non-targeted LVL 2 `RohanR` Stand dash, `RohanT.CancelDelay` (`0.5` s), weighted Command Book hand, `RohanTalents.HarmfulArt`
+  15 s global top-bar D casting, `RohanTalents.BeneficialArtDuration` (`15` s) self-cast, `GameSettings.LockCommandBookWhenFull`;
+  reverted `BrunoD.EnterDuration` `0.50` s, removed enter stun immunity, fixed `UnitViews.BrunoQ.cs` round-reset ring cache.
+- **Counter thresholds, Hei, Kiritsugu & items (`0.6.17`)** (`LiShuwenF.cs`, `MetalBatT.cs`, `RicardoF.cs`,
+  `MasterKiritsugu.cs`, `HitogamiRat.cs`, `SimulationItems.cs`, `PatchNotesPanel.cs`):
+  cumulative counter triggers (`>= 150` total), Kiritsugu kill gold gated to upgraded Master, `ItemId.HitogamiRat` (`4500` g / `5` s poison),
+  and `ItemId.BigBob` team `60` s CD + `30` s lifetime.
 
 ## Not committed
 

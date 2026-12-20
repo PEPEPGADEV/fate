@@ -783,10 +783,35 @@ namespace Fbt.View
             var disconnectedCol = new Color(1.00f, 0.36f, 0.32f, 0.68f);
             var hoverNeutralCol = new Color(1.00f, 0.84f, 0.30f, 0.50f);
             var evictCol = new Color(1.00f, 0.44f, 0.24f, 0.82f);
+            var minSpacingIdleCol = new Color(1.00f, 0.40f, 0.30f, 0.44f);
+            var minSpacingBlockedCol = new Color(1.00f, 0.24f, 0.24f, 0.92f);
+
+            bool anyTooClose = false;
+            if (hasCandidate)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    float minR = anchors[i].MinSpacingRadius;
+                    if (minR > 0f && System.Numerics.Vector2.DistanceSquared(anchors[i].Center, candidateSim) < minR * minR)
+                    {
+                        anyTooClose = true;
+                        break;
+                    }
+                }
+            }
 
             for (int i = 0; i < count; i++)
             {
                 var a = anchors[i];
+                if (a.MinSpacingRadius > 0f)
+                {
+                    bool blocked = hasCandidate
+                        && System.Numerics.Vector2.DistanceSquared(a.Center, candidateSim) < a.MinSpacingRadius * a.MinSpacingRadius;
+                    if (blocked)
+                        hud.AddPlacementLinkCircle(a.Center, a.MinSpacingRadius, minSpacingBlockedCol, 2.4f, dashed: false, drawConnector: false);
+                    else
+                        hud.AddPlacementLinkCircle(a.Center, a.MinSpacingRadius, minSpacingIdleCol, 1.4f, dashed: true, drawConnector: false);
+                }
                 if (a.WillEvict)
                 {
                     if (a.EvictMarkerRadius > 0f)
@@ -802,7 +827,7 @@ namespace Fbt.View
                 else
                 {
                     bool inRange = System.Numerics.Vector2.DistanceSquared(a.Center, candidateSim) <= a.LinkRadius * a.LinkRadius;
-                    if (inRange)
+                    if (inRange && !anyTooClose)
                         hud.AddPlacementLinkCircle(a.Center, a.LinkRadius, connectedCol, 2.2f, dashed: false, drawConnector: true);
                     else
                         hud.AddPlacementLinkCircle(a.Center, a.LinkRadius, disconnectedCol, 1.9f, dashed: true, drawConnector: false);
@@ -1159,6 +1184,54 @@ namespace Fbt.View
             QueueCommandOrder(Order.UseItem(slot, default, targetUnitId));
         }
 
+        internal bool TryCastArmedTopBarAbility(int targetUnitId)
+        {
+            if (armedSlot < 0 || targetUnitId < 0 || net == null || net.Client == null) return false;
+            var world = net.Client.World;
+            var commandHero = ResolveCommandHero(world);
+            if (world == null || commandHero == null || !commandHero.IsAlive) return false;
+            if (controllingMaster && world.GetMaster(commandHero) != null) return false;
+            var slots = Loadouts.Slots(commandHero.Loadout);
+            if (armedSlot >= slots.Count || slots[armedSlot] < 0) return false;
+            int index = slots[armedSlot];
+            if (!world.IsSlotVisible(commandHero, index)) return false;
+            var active = world.ActiveForm(commandHero, index);
+            if (!(active is ICommandBookAbility cmdBook) || !cmdBook.CanCastViaTopBar(world, commandHero))
+                return false;
+            var target = world.GetUnit(targetUnitId);
+            if (target == null || target.Kind != UnitKind.Hero || target.Team == commandHero.Team)
+                return false;
+
+            int slot = armedSlot;
+            float targetCd = world.Wtf ? 0f : cmdBook.TargetCooldownRemaining(target.Id);
+            if (targetCd > 1e-4f)
+            {
+                NotifyRejected(slot, $"КД НА ЦЕЛЬ ({targetCd:0.0} с)");
+                return true;
+            }
+            if (!ValidateSlotBeforeAim(world, commandHero, commandHero, index, active, slot))
+                return true;
+            if (!active.IsValidTarget(world, commandHero, CastTarget.On(target)))
+            {
+                NotifyRejected(slot, "НЕДОСТУПНАЯ ЦЕЛЬ");
+                return true;
+            }
+            if (world.IsAbilityCastBlockedByModifiers(commandHero, active, CastTarget.On(target), out string blockReason))
+            {
+                NotifyRejected(slot, blockReason);
+                return true;
+            }
+
+            armedSlot = -1;
+            QueueCommandOrder(Order.CastOn(index, target.Id, target.Position));
+            return true;
+        }
+
+        static bool IsCommandBookOpenLocked(Simulation world, Unit hero, Ability active) =>
+            GameSettings.Current.LockCommandBookWhenFull
+            && active is ICommandBookAbility book
+            && book.TryGetCommandBookState(world, hero, out var state)
+            && state.AllSlotsConfigured;
         bool TryOpenCommandBook(Simulation world, Unit hero, Unit caster, Ability active)
         {
             if (world == null || hero == null || caster == null || caster.Kind != UnitKind.Hero) return false;
@@ -1170,6 +1243,16 @@ namespace Fbt.View
         internal void OpenCommandBook(Simulation world, Unit hero)
         {
             if (world == null || hero == null) return;
+            if (GameSettings.Current.LockCommandBookWhenFull && hud?.IsCommandBookOpen != true)
+            {
+                for (int i = 0; i < hero.Abilities.Count; i++)
+                {
+                    if (hero.Abilities[i] is ICommandBookAbility book
+                        && book.TryGetCommandBookState(world, hero, out var state)
+                        && state.AllSlotsConfigured)
+                        return;
+                }
+            }
             ClearReadOnlyInspect();
             armedSlot = armedItemSlot = releaseAimSlot = releaseAimKeySlot = releaseAimItemSlot = releaseAimItemKeySlot = -1;
             attackArmed = attackReleaseArmed = false;
@@ -1620,6 +1703,128 @@ namespace Fbt.View
             {
                 QueueCommandOrder(Order.Interact(best3DPoint));
                 ShowPointerClick(mousePos, best3DPoint, fromAttackMove ? GameHud.GroundClickKind.AttackMove : GameHud.GroundClickKind.Move, 0.9f);
+                return true;
+            }
+            return false;
+        }
+
+        bool TryHandleRemoveZoneBind(
+            Simulation world,
+            Unit unit,
+            System.Collections.Generic.IReadOnlyList<int> slots,
+            bool combatActive,
+            bool forMaster,
+            GameSettings settings,
+            Keyboard keyboard,
+            Mouse mouse,
+            bool worldInput,
+            System.Numerics.Vector2 point,
+            Vector2 mousePos)
+        {
+            if (!combatActive || forMaster || unit == null) return false;
+            var removeBind = settings.GetActionBind(ActionBinding.RemovePortal);
+            if (removeBind.IsEmpty || !settings.IsBindPressed(removeBind, keyboard, mouse))
+                return false;
+
+            bool hasRemovableAbility = false;
+            bool anyCanRemove = false;
+            string firstRejectReason = null;
+            int firstRejectAbilityIdx = -1;
+
+            System.Span<System.Numerics.Vector4> zones = stackalloc System.Numerics.Vector4[8];
+            Ray? camRay = worldInput && cam != null ? cam.ScreenPointToRay(mousePos) : (Ray?)null;
+
+            bool hit2D = false;
+            float best2DDistSq = float.PositiveInfinity;
+            bool hit3D = false;
+            float best3DDist = float.MaxValue;
+            System.Numerics.Vector2 best3DPoint = default;
+
+            for (int i = 0; i < unit.Abilities.Count; i++)
+            {
+                if (!(unit.Abilities[i] is IGroundZoneRemoveAbility zone))
+                    continue;
+                hasRemovableAbility = true;
+
+                if (!zone.CanRemoveZone(world, unit))
+                {
+                    if (firstRejectReason == null)
+                    {
+                        string reason = zone.RemoveZoneRejectReason(world, unit);
+                        if (!string.IsNullOrEmpty(reason))
+                        {
+                            firstRejectReason = reason;
+                            firstRejectAbilityIdx = i;
+                        }
+                    }
+                    continue;
+                }
+
+                anyCanRemove = true;
+                if (!worldInput) continue;
+
+                if (zone.MatchesRemovableZone(unit, point))
+                {
+                    float dSq = zone.RemovableZoneDistanceSq(unit, point);
+                    if (!hit2D || dSq < best2DDistSq)
+                    {
+                        hit2D = true;
+                        best2DDistSq = dSq;
+                    }
+                    continue;
+                }
+
+                if (!hit2D && camRay.HasValue)
+                {
+                    int zoneCount = zone.GetRemovableZones(unit, zones);
+                    for (int z = 0; z < zoneCount; z++)
+                    {
+                        var zv = zones[z];
+                        var zSim = new System.Numerics.Vector2(zv.X, zv.Y);
+                        var zWorld = WorldScale.ToWorld(zSim) + Vector3.up * (zv.Z * WorldScale.MetersPerUnit);
+                        float radM = zv.W * WorldScale.MetersPerUnit;
+                        if (RayIntersectsSphere(camRay.Value.origin, camRay.Value.direction, zWorld, radM * radM, out float d) && d < best3DDist)
+                        {
+                            best3DDist = d;
+                            best3DPoint = zSim;
+                            hit3D = true;
+                        }
+                    }
+                }
+            }
+
+            if (!hasRemovableAbility) return false;
+            if (removeBind.UsesWheel) ConsumedWheelThisFrame = true;
+
+            if (!anyCanRemove)
+            {
+                if (!string.IsNullOrEmpty(firstRejectReason))
+                {
+                    int slotIdx = -1;
+                    if (slots != null && firstRejectAbilityIdx >= 0)
+                    {
+                        for (int s = 0; s < slots.Count; s++)
+                        {
+                            if (slots[s] == firstRejectAbilityIdx)
+                            {
+                                slotIdx = s;
+                                break;
+                            }
+                        }
+                    }
+                    NotifyRejected(slotIdx, firstRejectReason);
+                }
+                return true;
+            }
+
+            if (hit2D)
+            {
+                QueueCommandOrder(Order.RemoveZone(point));
+                return true;
+            }
+            if (hit3D)
+            {
+                QueueCommandOrder(Order.RemoveZone(best3DPoint));
                 return true;
             }
             return false;

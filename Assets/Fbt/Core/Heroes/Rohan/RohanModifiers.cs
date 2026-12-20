@@ -535,7 +535,7 @@ namespace Fbt.Core
 
             if (Phase == ThrowPhase.GrabHold)
             {
-                if (IsEnemyGrab && sim.IsAuthority && !Simulation.IsEffectivelyStunned(unit))
+                if (IsEnemyGrab && ((sim.IsAuthority && !Simulation.IsEffectivelyStunned(unit)) || unit.IsProtected || unit.IsComboProtected))
                 {
                     RohanW.EmitCueFromModifier(sim, Caster, SourceAbilityIndex, unit.Id, unit.Position, RohanW.CueAbort);
                     return true;
@@ -753,6 +753,21 @@ namespace Fbt.Core
             bool hostileForcedMove = unit.LastHostileForcedMoveTick == sim.Tick
                 || (throwCarry != null && throwCarry.IsEnemyGrab)
                 || (unit.Knockback != null && sim.GetUnit(unit.Knockback.ClockOwnerId) is Unit kbSrc && kbSrc.Team != unit.Team);
+            if (Condition == RohanBookCondition.FleeFromRohan)
+            {
+                if (!LenSnowstorm.AreInSameArena(sim, Caster, unit))
+                {
+                    FleeArmed = false;
+                    return false;
+                }
+                if (unit.LastTeleportTick == sim.Tick || Caster.LastTeleportTick == sim.Tick)
+                {
+                    if (FleeArmed && !Caster.IsHiddenFromMap
+                        && Vector2.DistanceSquared(Caster.Position, unit.Position) > RohanBookData.FleeArmDistance * RohanBookData.FleeArmDistance)
+                        FleeArmed = false;
+                    return false;
+                }
+            }
             if (Condition == RohanBookCondition.FleeFromRohan && hostileForcedMove)
             {
                 if (FleeArmed && !Caster.IsHiddenFromMap
@@ -768,7 +783,7 @@ namespace Fbt.Core
             {
                 RohanBookCondition.FleeFromRohan => CheckFlee(Caster, unit),
                 RohanBookCondition.ApproachAlly => NearAlly(sim, unit),
-                RohanBookCondition.ShowBack => Sustained(ShowsBack(sim, unit), dt, RohanBookData.BackSeconds),
+                RohanBookCondition.ShowBack => Sustained(IsRohanNearForShowBack(sim, unit) && ShowsBack(sim, unit), dt, RohanBookData.BackSeconds),
                 RohanBookCondition.WatchRohan => Sustained(Facing(sim, unit, Caster, false)
                     || Facing(sim, unit, book.GetActiveStand(sim), false), dt, RohanBookData.WatchSeconds),
                 _ => false
@@ -805,6 +820,12 @@ namespace Fbt.Core
                     return true;
             return false;
         }
+
+        bool IsRohanNearForShowBack(Simulation sim, Unit unit) =>
+            Caster != null && Caster.IsAlive && !Caster.IsHiddenFromMap
+            && LenSnowstorm.AreInSameArena(sim, Caster, unit)
+            && Vector2.DistanceSquared(Caster.Position, unit.Position)
+                <= RohanBookData.ShowBackRohanMaxDistance * RohanBookData.ShowBackRohanMaxDistance;
 
         static bool ShowsBack(Simulation sim, Unit unit)
         {

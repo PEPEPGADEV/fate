@@ -118,7 +118,12 @@ namespace Fbt.Core
             var dir = Simulation.SafeDirection(caster.Position, aimPoint, caster.Facing, out double rawDist);
             float dist = (float)Math.Min(rawDist, CastRange);
             var rawPos = dist > 1e-3f ? caster.Position + dir * dist : caster.Position;
-            return sim != null && sim.Nav != null && sim.Nav.IsLoaded ? sim.SettleOnNav(rawPos) : rawPos;
+            if (sim != null && sim.Nav != null && sim.Nav.IsLoaded)
+            {
+                byte zone = sim.Nav.ZoneId(caster.Position.X, caster.Position.Y);
+                return sim.SettleOnNav(rawPos, zone);
+            }
+            return rawPos;
         }
 
         public bool IsTooCloseToExistingStack(Vector2 point)
@@ -185,6 +190,13 @@ namespace Fbt.Core
 
             if (burstHits.Count > 0 && !HasLiveOwnProjectiles(sim, caster))
                 burstHits.Clear();
+        }
+
+        internal override void ClearInSnowSlot(Simulation sim, Unit caster, int slot)
+        {
+            for (int i = stacks.Count - 1; i >= 0; i--)
+                if (MapNavGrid.SnowArenaSlotOf(stacks[i].Position.X, stacks[i].Position.Y) == slot)
+                    stacks.RemoveAt(i);
         }
 
         internal void OnManuscriptDetonationRemoved()

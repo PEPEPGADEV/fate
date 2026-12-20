@@ -122,7 +122,13 @@ namespace Fbt.Core
         public override bool IsPassive => true;
         internal override bool HasActiveForm => true;
         public override float RangeHint => AllyMarkRadius;
+        public override float RangeHintFor(Unit caster) => EffectiveAllyRadius(caster);
         public override (int current, int max) SlotCounter(Unit caster) => (Stacks, MaxStacks);
+
+        public float EffectiveAllyRadius(Unit caster) =>
+            RicardoTalents.HasTheFamily(caster)
+                ? Math.Max(AllyMarkRadius, RicardoTalents.TheFamilyAuraRadius)
+                : AllyMarkRadius;
 
         protected internal override Ability ActiveForm(Simulation sim, Unit caster)
         {
@@ -384,7 +390,8 @@ namespace Fbt.Core
             // Red 1 (The Family): +20 STR when all living allied heroes are within ally radius
             if (RicardoTalents.HasTheFamily(caster) && caster.IsAlive && !caster.ArePassivesDisabled)
             {
-                float rSq = AllyMarkRadius * AllyMarkRadius;
+                float r = EffectiveAllyRadius(caster);
+                float rSq = r * r;
                 int aliveAllies = 0;
                 bool allIn = true;
                 for (int i = 0; i < sim.Units.Count; i++)
@@ -436,7 +443,8 @@ namespace Fbt.Core
         {
             if (!sim.IsAuthority || owner == null || !owner.IsAlive || owner.ArePassivesDisabled || !(damage > 0f)) return;
             if (allyVictim == null || attacker == null || attacker.Team == owner.Team) return;
-            if (Vector2.DistanceSquared(owner.Position, allyVictim.Position) > AllyMarkRadius * AllyMarkRadius) return;
+            float allyRad = EffectiveAllyRadius(owner);
+            if (Vector2.DistanceSquared(owner.Position, allyVictim.Position) > allyRad * allyRad) return;
 
             float preRedirectDmg = damage;
             if (lastPassiveRedirectTick == sim.Tick && lastPassiveRedirectVictimId == allyVictim.Id)
@@ -478,9 +486,9 @@ namespace Fbt.Core
                 if (attacker != null && Simulation.TryDirection(owner.Position, attacker.Position, out var toAttacker, out _))
                     Simulation.Face(owner, toAttacker, instant: true);
 
-                Vector2 pushDir = Simulation.TryDirection(allyPos, oldPos, out var towardOld, out _) ? towardOld : -Simulation.SafeForward(owner);
                 float pushDist = FamilyForm?.PushDistance ?? RicardoTalents.TheFamilyPushDistance;
                 float pushDur = FamilyForm?.PushDuration ?? RicardoTalents.TheFamilyPushDuration;
+                Vector2 pushDir = ResolveFamilyPushDirection(sim, owner, allyVictim, allyPos, oldPos, attacker, pushDist);
                 sim.ApplyKnockback(allyVictim, owner, pushDir, pushDist, pushDur, height: 65f, isDirect: false, source: FamilyForm ?? (Ability)this);
 
                 float received = 0f;
@@ -497,7 +505,8 @@ namespace Fbt.Core
             // 2) Red 1 passive: redirect 10% of damage taken by allies in range onto Ricardo
             if (RicardoTalents.HasTheFamily(owner) && !owner.ArePassivesDisabled && !owner.IsProtected && !owner.IsComboProtected)
             {
-                if (Vector2.DistanceSquared(owner.Position, allyVictim.Position) <= AllyMarkRadius * AllyMarkRadius)
+                float allyRad = EffectiveAllyRadius(owner);
+                if (Vector2.DistanceSquared(owner.Position, allyVictim.Position) <= allyRad * allyRad)
                 {
                     float share = amount * (RicardoTalents.TheFamilyPassiveRedirectPct / 100f);
                     if (share > 0f)
@@ -544,6 +553,8 @@ namespace Fbt.Core
 
         bool IRoundRuleAbility.TryGetRoundRuleState(Simulation sim, Unit owner, out RoundRuleViewState state) =>
             strictRules.TryGetViewState(sim, owner, out state);
+
+        IReadOnlyList<int> IRoundRuleAbility.RoundRuleViolatorIds => strictRules.ViolatorIds;
 
         void ICastAndItemObserver.OnAnyAbilityCastStarted(Simulation sim, Unit owner, Unit caster, Ability ability) =>
             strictRules.OnAbilityCastStarted(sim, owner, caster, ability, this);
@@ -601,7 +612,7 @@ namespace Fbt.Core
             if (Simulation.TryDirection(dest, target.Position, out var faceDir, out _))
                 Simulation.Face(caster, faceDir, instant: true);
 
-            penalty.BlinkAvailable = false;
+            penalty.BlinkCooldownRemaining = sim.Wtf ? 0f : RicardoTalents.StrictRuleBlinkCooldown;
             EmitCue(sim, caster, oldPos, EncodeStrictRuleBlinkCue(target.Id));
             return true;
         }
@@ -730,6 +741,80 @@ namespace Fbt.Core
             if (source == null || source.Team == owner.Team) return null;
             var hero = source.Kind == UnitKind.Hero ? source : sim.GetHero(source);
             return hero != null && hero.Kind == UnitKind.Hero && hero.Team != owner.Team ? hero : null;
+        }
+
+        static Vector2 ResolveFamilyPushDirection(Simulation sim, Unit owner, Unit ally, Vector2 allyPos, Vector2 oldPos, Unit attacker, float pushDist)
+        {
+            Vector2 awayFromAttacker = Vector2.Zero;
+            bool hasAway = attacker != null && Simulation.TryDirection(attacker.Position, allyPos, out awayFromAttacker, out _);
+            bool hasTowardOld = Simulation.TryDirection(allyPos, oldPos, out var towardOld, out double oldDist);
+
+            // When Ricardo was already right next to the ally, push away from the attacker instead of a noisy short vector.
+            Vector2 preferred = hasTowardOld && oldDist >= 120.0
+                ? towardOld
+                : hasAway
+                    ? awayFromAttacker
+                    : hasTowardOld ? towardOld : -Simulation.SafeForward(owner);
+
+            bool hasNav = sim.Nav != null && sim.Nav.IsLoaded;
+            Vector2 start = hasNav && !sim.Nav.IsWalkablePoint(allyPos.X, allyPos.Y)
+                ? sim.SettleOnNav(allyPos)
+                : allyPos;
+
+            float MeasureClear(Vector2 dir)
+            {
+                var target = start + dir * pushDist;
+                var end = target;
+                if (hasNav && !sim.Nav.TraceDashSegment(start, end, out var navSafe))
+                    end = navSafe;
+                if (sim.TraceDynamicObstacleSegment(ally, start, end, Simulation.HullRadius * 0.65f, out var obsSafe, out _))
+                    end = obsSafe;
+                return Vector2.Distance(start, end);
+            }
+
+            float prefClear = MeasureClear(preferred);
+            if (prefClear >= pushDist * 0.75f)
+                return preferred;
+
+            Vector2 bestDir = preferred;
+            float bestClear = prefClear;
+            float bestScore = prefClear + (hasAway ? Vector2.Dot(preferred, awayFromAttacker) * 40f : 0f);
+
+            if (hasAway)
+            {
+                float awayClear = MeasureClear(awayFromAttacker);
+                float awayScore = awayClear + 40f;
+                if (awayClear > bestClear + 20f || (awayClear >= bestClear - 5f && awayScore > bestScore))
+                {
+                    bestDir = awayFromAttacker;
+                    bestClear = awayClear;
+                    bestScore = awayScore;
+                }
+            }
+
+            float baseAngle = MathF.Atan2(preferred.Y, preferred.X);
+            ReadOnlySpan<float> offsetsDeg = stackalloc float[]
+            {
+                20f, -20f, 40f, -40f, 60f, -60f, 80f, -80f,
+                100f, -100f, 120f, -120f, 145f, -145f, 180f,
+            };
+            for (int i = 0; i < offsetsDeg.Length; i++)
+            {
+                float rad = baseAngle + offsetsDeg[i] * (MathF.PI / 180f);
+                var cand = new Vector2(MathF.Cos(rad), MathF.Sin(rad));
+                float clear = MeasureClear(cand);
+                float awayBonus = hasAway ? Vector2.Dot(cand, awayFromAttacker) * 40f : 0f;
+                float score = clear + awayBonus - MathF.Abs(offsetsDeg[i]) * 0.25f;
+                if (clear > bestClear + 25f || (clear >= bestClear - 5f && score > bestScore))
+                {
+                    bestDir = cand;
+                    bestClear = clear;
+                    bestScore = score;
+                    if (clear >= pushDist * 0.90f && (!hasAway || Vector2.Dot(cand, awayFromAttacker) >= -0.25f))
+                        break;
+                }
+            }
+            return bestDir;
         }
 
         void RecordRoundDamageFrom(int attackerHeroId, float damage)

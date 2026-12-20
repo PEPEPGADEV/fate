@@ -82,6 +82,7 @@ namespace Fbt.Core
         public const float FleeDistance = 800f;
         public const float FleeArmDistance = FleeDistance - 100f;
         public const float FacingMaxDistance = 600f;
+        public const float ShowBackRohanMaxDistance = 1500f;
         public const float BackSeconds = 1f;
         public const float WatchSeconds = 1.5f;
         public const float FacingDot = 0.5f;

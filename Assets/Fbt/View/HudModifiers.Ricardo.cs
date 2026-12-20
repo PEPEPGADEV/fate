@@ -6,6 +6,32 @@ namespace Fbt.View
 {
     public static partial class HudModifiers
     {
+        internal static bool TryGetTargetBlinkCooldown(Unit target, Unit viewer, Unit controlled, Simulation world,
+            out float remaining, out float duration, out bool ready, out Texture2D icon)
+        {
+            remaining = 0f;
+            duration = 0f;
+            ready = false;
+            icon = null;
+            if (target == null || !target.IsAlive || target.Kind != UnitKind.Hero) return false;
+
+            var pen = RicardoStrictRulePenaltyModifier.Of(target);
+            if (pen == null || !pen.HasStrictMark || pen.Remaining <= 0f || pen.Caster == null || pen.Caster.Team == target.Team)
+                return false;
+
+            bool isSpectator = viewer == null;
+            bool visible = isSpectator
+                || viewer.Team == pen.Caster.Team
+                || (controlled != null && controlled.Team == pen.Caster.Team);
+            if (!visible) return false;
+
+            duration = RicardoTalents.StrictRuleBlinkCooldown;
+            remaining = world != null && world.Wtf ? 0f : Mathf.Max(0f, pen.BlinkCooldownRemaining);
+            ready = remaining <= 0.05f;
+            icon = AbilityVisual.RicardoVendettaIcon;
+            return true;
+        }
+
         static void CollectRicardoModifiers(Unit unit, List<HudBuffInfo> results, bool includeTooltipText)
         {
             if (unit == null) return;
@@ -120,8 +146,10 @@ namespace Fbt.View
                                     : sr.RevealsToEnemies
                                         ? " Цель раскрыта в тумане войны для вражеской команды."
                                         : "";
-                            string blinkPart = sr.BlinkAvailable
-                                ? $" Рикардо может 1 раз перенестись к цели через A на расстоянии до {RicardoTalents.StrictRuleBlinkRange:0}."
+                            string blinkPart = sr.HasStrictMark
+                                ? (sr.BlinkAvailable
+                                    ? $" Рикардо может перенестись к цели через A на расстоянии до {RicardoTalents.StrictRuleBlinkRange:0} (перезарядка {RicardoTalents.StrictRuleBlinkCooldown:0} с — готово)."
+                                    : $" Перенос Рикардо через A перезаряжается ({sr.BlinkCooldownRemaining:0.0} с).")
                                 : "";
                             desc = $"−{statLoss} ко всем характеристикам и −{mrLoss}% сопротивления магии (нельзя развеять).{extra}{blinkPart}";
                         }
@@ -219,7 +247,7 @@ namespace Fbt.View
                         Fraction = -1f,
                         Title = "Семья рядом",
                         Description = includeTooltipText
-                            ? $"Рикардо получает +{strBonus} к Силе, пока все живые союзные герои находятся в радиусе {rd.AllyMarkRadius:0}."
+                            ? $"Рикардо получает +{strBonus} к Силе, пока все живые союзные герои находятся в радиусе {rd.EffectiveAllyRadius(unit):0}."
                             : null,
                     });
                 }

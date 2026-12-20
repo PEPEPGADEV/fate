@@ -641,9 +641,12 @@ namespace Fbt.Core
             return false;
         }
 
-        public static bool IsUnitInAnySnowstorm(Simulation sim, int unitId)
+        public static bool IsUnitInAnySnowstorm(Simulation sim, int unitId) =>
+            SnowstormSlotOfUnit(sim, unitId) >= 0;
+
+        public static int SnowstormSlotOfUnit(Simulation sim, int unitId)
         {
-            if (sim == null || unitId < 0) return false;
+            if (sim == null || unitId < 0) return -1;
             var units = sim.Units;
             for (int i = 0; i < units.Count; i++)
             {
@@ -651,10 +654,13 @@ namespace Fbt.Core
                 if (u.Kind != UnitKind.Master) continue;
                 var storm = Of(u);
                 if (storm != null && storm.StormActive && (storm.HeroId == unitId || storm.EnemyId == unitId))
-                    return true;
+                    return storm.ArenaSlot;
             }
-            return false;
+            return -1;
         }
+
+        public static bool AreInSameArena(Simulation sim, Unit a, Unit b) =>
+            a != null && b != null && SnowstormSlotOfUnit(sim, a.Id) == SnowstormSlotOfUnit(sim, b.Id);
 
         public static int FindFreeArenaSlot(Simulation sim)
         {
@@ -699,6 +705,8 @@ namespace Fbt.Core
             && !target.IsHiddenByItem
             && !target.IsComboProtected
             && !target.IsProtected
+            && !target.IsAnchored
+            && !target.IsTeleportLocked
             && (sim == null || !IsUnitInAnySnowstorm(sim, target.Id))
             && LenSleepMarkModifier.Of(target, caster) != null;
 
@@ -818,7 +826,8 @@ namespace Fbt.Core
             if (Stage == LenSnowstormStage.None) return;
             var hero = sim.GetUnit(HeroId);
             var enemy = sim.GetUnit(EnemyId);
-            if (hero == null || !hero.IsAlive || enemy == null || !enemy.IsAlive)
+            if (hero == null || (!hero.IsAlive && !hero.RoundRevivePending)
+                || enemy == null || (!enemy.IsAlive && !enemy.RoundRevivePending))
             {
                 EndStorm(sim, owner, teleportBack: Stage == LenSnowstormStage.Active);
                 return;
@@ -991,6 +1000,10 @@ namespace Fbt.Core
                 sim.CancelCast(unit, startCooldown: true);
             if (unit.Dash != null)
                 sim.EndDash(unit, DashEnd.Interrupted);
+            sim.DisplaceUnit(unit);
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (!unit.abilities[i].IsCombo)
+                    unit.abilities[i].CancelActive(sim, unit);
             unit.Knockback = null;
             unit.MoveTarget = null;
             unit.ClearPendingCast();
@@ -1017,6 +1030,11 @@ namespace Fbt.Core
             InterruptForStorm(sim, unit);
             MasterCore.SnapUnit(sim, unit, destination);
             Simulation.Face(unit, facing, instant: true);
+            if (sim.GetSharedHealthPartner(unit) is Unit partner && partner.IsAlive && !partner.IsHiddenFromMap)
+            {
+                MasterCore.SnapUnit(sim, partner, destination);
+                Simulation.Face(partner, facing, instant: true);
+            }
         }
 
         static void ReturnActiveMasterFromSnow(Simulation sim, Unit hero, int slot)

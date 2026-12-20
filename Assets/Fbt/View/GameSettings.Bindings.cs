@@ -43,6 +43,7 @@ namespace Fbt.View
             ActionBinding.PauseMatch => pauseMatchBind,
             ActionBinding.Ping => pingBind,
             ActionBinding.DrawStory => drawStoryBind,
+            ActionBinding.RemovePortal => removePortalBind,
             ActionBinding.SelfCast => selfCastBind,
             _ => InputBind.Empty,
         };
@@ -195,6 +196,7 @@ namespace Fbt.View
             ActionBinding.PauseMatch => "Пауза матча",
             ActionBinding.Ping => "Пинг на карте",
             ActionBinding.DrawStory => "Режим рисования (Написать историю)",
+            ActionBinding.RemovePortal => "Удалить портал (Бруно)",
             ActionBinding.SelfCast => "Применение на себя",
             _ => action.ToString(),
         };
@@ -337,6 +339,10 @@ namespace Fbt.View
                 case ActionBinding.DrawStory:
                     drawStoryBind = bind;
                     setString(KeyDrawStoryStr, bind.ToString());
+                    break;
+                case ActionBinding.RemovePortal:
+                    removePortalBind = bind;
+                    setString(KeyRemovePortalStr, bind.ToString());
                     break;
                 case ActionBinding.SelfCast:
                     selfCastBind = bind;

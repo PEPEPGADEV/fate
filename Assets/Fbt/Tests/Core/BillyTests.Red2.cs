@@ -130,19 +130,24 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0f, q.CooldownRemaining, 1e-3f, "Entering stance must make stance Q immediately usable.");
             Assert.IsFalse(q.CanVectorCast(billy), "Stance Q must disable vector drag for instant rapid fire.");
             Assert.AreEqual(BillyTalents.QuickdrawStanceQCooldown, q.EffectiveCooldown(billy), 1e-4f);
+            Assert.AreEqual(0, q.EffectiveCombatLevel(billy), "Stance Q must have weak combat LVL 0.");
+            Assert.IsTrue(q.HasCombatLevelFor(billy), "Stance Q must still show its LVL 0 combat badge.");
             int bulletsInStance = d.Bullets;
 
             // Fire stance Q at enemy (passing vector angle +90 deg toward sideDummy to verify NO ricochet occurs).
-            // Immediately move AFTER firing so the bullet hits AFTER Billy exits stance: damage must STILL be 50% stance damage!
+            // Immediately move AFTER firing so the bullet hits AFTER Billy exits stance: damage must STILL be 55% stance damage!
             float hpBeforeStanceQ = enemy.Health;
             float expectedStanceDmg = billy.Agility * q.EffectivePrimaryAgiMult(billy) * BillyTalents.QuickdrawStanceQDamageMult
                 * (1f - enemy.MagicResistance);
             Assert.IsTrue(sim.Apply(billy, Order.CastVector(0, enemy.Position, MathF.PI * 0.5f)));
-            Assert.AreEqual(BillyTalents.QuickdrawStanceQCooldown, q.CooldownRemaining, 1e-3f, "Stance Q must apply QuickdrawStanceQCooldown between shots.");
+            Assert.AreEqual(BillyTalents.QuickdrawStanceQCooldown, q.CooldownRemaining, 1e-3f, "Stance Q must apply 0.1 s cooldown between shots.");
+            Assert.IsFalse(sim.Apply(billy, Order.Cast(0, enemy.Position)), "Stance Q must not fire twice on the same tick during its 0.1 s cooldown.");
             Assert.AreEqual(bulletsInStance, d.Bullets, "Stance Q must not spend D bullets since it does not ricochet.");
             var stanceProj = sim.ProjectileOf(billy, q);
             Assert.IsNotNull(stanceProj);
             Assert.AreEqual(BillyQ.VariantStance, stanceProj.Variant);
+            Assert.AreEqual(0, stanceProj.Params.Level, "Stance Q projectile must be LVL 0.");
+            Assert.IsTrue(stanceProj.Params.CollideWithAttacks, "Stance Q LVL 0 projectile must participate in clashes/blocks.");
 
             // Casting D or F or W while in stance keeps stance; moving immediately exits stance and moves Billy!
             Assert.IsTrue(sim.Apply(billy, Order.Cast(4, Vector2.Zero))); // Reload F
@@ -151,14 +156,15 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(e.InStance, "Move order must immediately exit Quickdraw stance.");
             Assert.IsTrue(billy.MoveTarget.HasValue, "Move order that exits stance must still execute movement.");
             Assert.AreEqual(3.0f, q.CooldownRemaining, 1e-2f, "Exiting stance after firing puts Q on normal 3.0 s cooldown.");
+            Assert.AreEqual(1, q.EffectiveCombatLevel(billy), "Outside stance, normal Q returns to LVL 1.");
 
             Run(sim, 0.35);
             float stanceDealt = hpBeforeStanceQ - enemy.Health;
             Assert.AreEqual(expectedStanceDmg, stanceDealt, 1.5f,
-                "In-flight stance Q bullet must deal 70% primary Q damage even if Billy exited stance before impact.");
+                "In-flight stance Q bullet must deal 55% primary Q damage even if Billy exited stance before impact.");
             Assert.AreEqual(4000f, sideDummy.Health, 0.1f, "Stance Q must not ricochet onto sideDummy.");
 
-            // Verify cadence-capped 6-shot fanning inside stance + auto-exit & normal Q CD on the 6th shot!
+            // Verify 0.1 s-cooldown rapid 6-shot fanning inside stance + auto-exit & normal Q CD on the 6th shot!
             e.CooldownRemaining = 0f;
             q.CooldownRemaining = 0f;
             billy.MoveTarget = null;
@@ -175,22 +181,53 @@ namespace Fbt.Core.Tests
             for (int shot = 1; shot <= BillyTalents.QuickdrawStanceMaxShots; shot++)
             {
                 Assert.IsTrue(e.InStance, $"Stance must remain active before shot {shot}.");
-                Assert.IsTrue(sim.Apply(billy, Order.Cast(0, enemy.Position)), $"Stance shot {shot} must fire once stance CD expires.");
+                Assert.IsTrue(sim.Apply(billy, Order.Cast(0, enemy.Position)), $"Stance shot {shot} must fire once 0.1 s CD expires.");
                 if (shot < BillyTalents.QuickdrawStanceMaxShots)
                 {
                     Assert.IsTrue(e.InStance, $"Stance must remain active after shot {shot} of 6.");
                     Assert.AreEqual(BillyTalents.QuickdrawStanceMaxShots - shot, e.StanceShotsRemaining);
-                    Assert.AreEqual(BillyTalents.QuickdrawStanceQCooldown, q.CooldownRemaining, 1e-3f,
-                        "Stance Q must apply QuickdrawStanceQCooldown between shots.");
-                    Assert.IsFalse(sim.Apply(billy, Order.Cast(0, enemy.Position)),
-                        "Stance Q must not allow instant same-tick spam.");
-                    Run(sim, BillyTalents.QuickdrawStanceQCooldown + 0.02f);
+                    Assert.AreEqual(BillyTalents.QuickdrawStanceQCooldown, q.CooldownRemaining, 1e-4f, "Q must apply 0.1 s CD between stance shots.");
+                    Assert.IsFalse(sim.Apply(billy, Order.Cast(0, enemy.Position)), "Stance Q must stay blocked during 0.1 s CD.");
+                    Run(sim, BillyTalents.QuickdrawStanceQCooldown + 0.02);
                 }
             }
             Assert.IsFalse(e.InStance, "Firing the 6th stance shot must automatically exit Quickdraw stance.");
             Assert.AreEqual(0, e.StanceShotsRemaining);
             Assert.AreEqual((0, 0), q.SlotCounter(billy));
             Assert.AreEqual(3.0f, q.CooldownRemaining, 1e-2f, "Finishing 6th stance shot must put normal Q on 3.0 s CD to prevent accidental 7th full Q.");
+
+            // Verify LVL 0 stance bullets are blocked by LVL 1 frontal shield and lose clashes to LVL 1 dashes.
+            e.CooldownRemaining = 0f;
+            q.CooldownRemaining = 0f;
+            billy.MoveTarget = null;
+            billy.Position = Vector2.Zero;
+            enemy.Position = new Vector2(450f, 0f);
+            Simulation.Face(enemy, -Vector2.UnitX, instant: true);
+            Assert.IsTrue(sim.Apply(billy, Order.CastOn(2, enemy.Id, enemy.Position)));
+            Run(sim, 0.50);
+            Assert.IsTrue(e.InStance);
+            sim.ApplyDefense(enemy, enemy, level: 1, duration: 2f, angle: 180f, ParryKind.None);
+            float shieldedHp = enemy.Health;
+            Assert.IsTrue(sim.Apply(billy, Order.Cast(0, enemy.Position)));
+            Run(sim, 0.20);
+            Assert.AreEqual(shieldedHp, enemy.Health, 1e-3f, "LVL 0 EQ stance bullet must be blocked by LVL 1 shield.");
+
+            var dashParams = new DashParams
+            {
+                Duration = 0.5f,
+                HitRadius = 90f,
+                CollisionRadius = 90f,
+                Level = 1,
+                NoUnitHits = true,
+            };
+            enemy.Position = new Vector2(500f, 0f);
+            sim.StartDash(enemy, enemy.Abilities[0], billy.Position, 1200f, dashParams);
+            Assert.IsTrue(sim.Apply(billy, Order.Cast(0, enemy.Position)));
+            Run(sim, 0.15);
+            Assert.IsNotNull(enemy.Dash, "LVL 0 EQ stance bullet must lose clash to LVL 1 dash without stopping it.");
+            Assert.AreEqual(shieldedHp, enemy.Health, 1e-3f, "LVL 0 EQ stance bullet losing clash must not damage LVL 1 dasher.");
+            Run(sim, 0.45);
+            e.CancelActive(sim, billy);
 
             // Exiting stance with 0 shots fired while Q was ready before E must leave Q ready (no penalty); while Q was on CD must restore SavedNormalQCooldown!
             e.CooldownRemaining = 0f;

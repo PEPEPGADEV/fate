@@ -201,8 +201,9 @@ namespace Fbt.Core
                 ReenterCooldownRemaining = 0f;
                 return;
             }
-            // Pause portal recharge while Bruno is actively inside or emerging from a zipper (matches base post-exit CD).
-            bool pausedInZipper = Phase == BrunoZipperPhase.Hidden
+            // Pause portal recharge while Bruno is entering, hidden inside, or emerging from a zipper (matches base post-exit CD).
+            bool pausedInZipper = Phase == BrunoZipperPhase.Entering
+                || Phase == BrunoZipperPhase.Hidden
                 || Phase == BrunoZipperPhase.Exiting
                 || Phase == BrunoZipperPhase.UppercutWindup
                 || Phase == BrunoZipperPhase.GrabWindup
@@ -564,6 +565,14 @@ namespace Fbt.Core
 
         public bool HasAnyZipperMineTarget(Simulation sim, Unit caster) =>
             FindZipperMinePortalIndex(sim, caster, default, anyPortalFallback: true) >= 0;
+
+        internal bool IsZipperMineTarget(Simulation sim, Unit caster, CastTarget target, bool hidden)
+        {
+            if (!BrunoTalents.HasZipperMine(caster)) return false;
+            var aimPt = Simulation.IsFinite(target.Point) ? target.Point : (HasAimPoint ? AimPoint : caster.Position);
+            bool anyFallback = hidden && !BrunoTalents.HasOldOpezdalMemories(caster);
+            return FindZipperMinePortalIndex(sim, caster, aimPt, anyPortalFallback: anyFallback) >= 0;
+        }
 
         internal int FindZipperMinePortalIndex(Simulation sim, Unit caster, Vector2 clickPoint, bool anyPortalFallback)
         {

@@ -574,6 +574,27 @@ namespace Fbt.Core
             return true;
         }
 
+        internal bool IsPointBlockedByDynamicObstacle(Unit mover, Vector2 point, float moverRadius)
+        {
+            EnsureAbilityCapabilities();
+            if (!anyDynamicTerrain) return false;
+            if (mover != null && (mover.HasFreePathing || mover.IsComboProtected || mover.IsComboAnchored || IsPointInTerrainBypass(mover, point)))
+                return false;
+
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!u.hasDynamicTerrain) continue;
+                for (int a = 0; a < u.abilities.Count; a++)
+                {
+                    if (u.abilities[a] is IDynamicTerrainAbility dt && dt.HasDynamicObstacles
+                        && dt.IsPointInsideDynamicObstacle(u, mover, point, moverRadius))
+                        return true;
+                }
+            }
+            return false;
+        }
+
         internal bool TryBreachDynamicObstacles(Unit mover, Vector2 from, Vector2 to, float moverRadius, int attackLevel, int attackLevelClampDelta = 0)
         {
             if (mover == null || attackLevel <= 0) return false;
@@ -1398,6 +1419,7 @@ namespace Fbt.Core
                 u.Dash = null;
                 u.Knockback = null;
                 u.LastHostileForcedMoveTick = -1;
+                u.AllyInterceptBlockTick = -1;
                 u.LockRemaining = 0f;
                 u.BaseTimeScale = 1f;
                 u.ClearAllChannelMultipliers();

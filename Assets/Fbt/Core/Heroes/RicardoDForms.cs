@@ -225,6 +225,8 @@ namespace Fbt.Core
         readonly List<int> violatorIds = new List<int>(8);
         readonly List<(int unitId, float damage)> ruleDamageTrackers = new List<(int, float)>(8);
 
+        public IReadOnlyList<int> ViolatorIds => violatorIds;
+
         public bool HasSnapshotState =>
             selectedRule != RicardoTalents.RuleNone
             || activationSeconds != 0
@@ -411,7 +413,8 @@ namespace Fbt.Core
                 expired = true;
                 stillTrackers.Clear();
                 ruleDamageTrackers.Clear();
-                violatorIds.Clear();
+                if (violated && violatorIds.Count > 0)
+                    bannerRemaining = Math.Max(bannerRemaining, 3.5f);
                 if (!sim.Rounds.Enabled) sandboxResetRemaining = Math.Max(bannerRemaining, 3.0f);
             }
         }
@@ -437,7 +440,8 @@ namespace Fbt.Core
             if (hero == null || hero.Kind != UnitKind.Hero || HasViolated(hero.Id)) return;
 
             if ((selectedRule == RicardoTalents.RuleNoBeer && (itemId == ItemId.CraftBeer || itemId == ItemId.TeterivBeer))
-                || (selectedRule == RicardoTalents.RuleHaram && (itemId == ItemId.PigBrick || itemId == ItemId.PigBrickPoint || itemId == ItemId.FatePig || itemId == ItemId.MegaPigShroom)))
+                || (selectedRule == RicardoTalents.RuleHaram && (itemId == ItemId.PigBrick || itemId == ItemId.PigBrickPoint || itemId == ItemId.FatePig || itemId == ItemId.MegaPigShroom))
+                || (selectedRule == RicardoTalents.RuleEndure && ItemCatalog.IsCounterOrDefensiveItem(itemId)))
                 TriggerViolation(sim, owner, hero, passive);
         }
 
@@ -508,12 +512,9 @@ namespace Fbt.Core
                 float nextStill = entry.stillSeconds + Simulation.TickDt * u.TimeScale;
                 stillTrackers[idx] = (u.Id, u.Position, nextStill);
                 if (nextStill >= RicardoTalents.StrictRuleStillThreshold - 1e-4f)
-                {
                     TriggerViolation(sim, owner, u, passive);
-                    if (activeRemaining <= 0f || expired) return true;
-                }
             }
-            return false;
+            return activeRemaining <= 0f || expired;
         }
 
         void TriggerViolation(Simulation sim, Unit owner, Unit violatorHero, RicardoD passive)
@@ -539,7 +540,6 @@ namespace Fbt.Core
                 expired = true;
                 stillTrackers.Clear();
                 ruleDamageTrackers.Clear();
-                violatorIds.Clear();
                 bannerRemaining = 4.5f;
                 if (!sim.Rounds.Enabled) sandboxResetRemaining = 5.0f;
             }
@@ -548,7 +548,7 @@ namespace Fbt.Core
                 bannerRemaining = 2.5f;
             }
 
-            var penalty = RicardoStrictRulePenaltyModifier.Of(violatorHero);
+            var penalty = RicardoStrictRulePenaltyModifier.Of(violatorHero, owner);
             if (penalty == null)
             {
                 violatorHero.modifiers.Add(new RicardoStrictRulePenaltyModifier
@@ -559,7 +559,7 @@ namespace Fbt.Core
                     TotalDuration = RicardoTalents.StrictRulePenaltyDuration,
                     HasStrictMark = hasStrictMark,
                     RevealsToEnemies = revealsToEnemies,
-                    BlinkAvailable = hasStrictMark,
+                    BlinkCooldownRemaining = 0f,
                 });
             }
             else
@@ -569,7 +569,7 @@ namespace Fbt.Core
                 penalty.Remaining = Math.Max(penalty.Remaining, RicardoTalents.StrictRulePenaltyDuration);
                 penalty.HasStrictMark |= hasStrictMark;
                 penalty.RevealsToEnemies |= revealsToEnemies;
-                penalty.BlinkAvailable |= hasStrictMark;
+                if (hasStrictMark) penalty.BlinkCooldownRemaining = 0f;
             }
 
             if (isSelf)

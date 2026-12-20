@@ -1112,7 +1112,8 @@ namespace Fbt.View
             }
             bool hiddenInside = ownHeroUnit && d.Phase == BrunoZipperPhase.Hidden && d.PortalCount > 0;
             bool exitWindupActive = ownHeroUnit && (d.Phase == BrunoZipperPhase.UppercutWindup || d.Phase == BrunoZipperPhase.GrabWindup);
-            bool showPortalReach = ownHeroUnit && !hiddenInside && !exitWindupActive && d.PortalCount > 0;
+            bool showPortalReach = ownHeroUnit && d.PortalCount > 0
+                && (d.Phase == BrunoZipperPhase.None || d.Phase == BrunoZipperPhase.Approaching);
             bool attackArmed = GameSettings.Current.GroundZoneInteractByAttackClick
                 && ownHeroUnit && !hiddenInside && !exitWindupActive
                 && (d.PortalCount > 0 || (w != null && w.CanInitiateRide(unit)))

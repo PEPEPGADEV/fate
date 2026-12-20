@@ -83,7 +83,7 @@ namespace Fbt.Core.Tests
         // ── Red 1: Old opezdal memories ──────────────────────────────────────────
 
         [Test]
-        public void OldOpezdalMemories_HealsInsidePortal_LongerHide_AndStunImmuneEntering_NoExtraCharge()
+        public void OldOpezdalMemories_HealsInsidePortal_LongerHide_EnteringInterruptible_NoExtraCharge()
         {
             // Base Bruno: entering IS interrupted by stun, 1 charge, 3 s hide, no hidden heal.
             var simBase = new Simulation();
@@ -100,7 +100,7 @@ namespace Fbt.Core.Tests
             simBase.Step();
             Assert.AreEqual(BrunoZipperPhase.None, dBase.Phase, "Base Bruno entering must be interrupted by stun");
 
-            // Red 1 Bruno: STILL 1 enter charge, 4 s hide, 1.5% Max HP/s regen inside portal, stun-immune entering.
+            // Red 1 Bruno: STILL 1 enter charge, 4 s hide, 1.5% Max HP/s regen inside portal; entering IS interruptible by stun.
             var sim = new Simulation();
             var bruno = SpawnBruno(sim, 0, Vector2.Zero);
             var enemy = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 330f);
@@ -112,28 +112,24 @@ namespace Fbt.Core.Tests
 
             var p = PlacePortal(sim, bruno, new Vector2(60f, 0f));
 
-            // Cannot initiate while already stunned.
-            sim.ApplyModifier<StunModifier>(bruno, enemy, 0.35f);
-            Assert.IsFalse(sim.Apply(bruno, Order.Interact(p.Position)), "Cannot start entering while stunned");
-            StepSeconds(sim, 0.45f);
-
-            // Damage Bruno to 1000 HP so hidden 1.5% Max HP/s regen (= 30 HP/s) is measurable.
-            bruno.Health = 1000f;
-
-            // Once entering starts, stun does NOT cancel it!
+            // Stun during Entering cancels entry without spending the charge.
             Assert.IsTrue(sim.Apply(bruno, Order.Interact(p.Position)));
             StepSeconds(sim, 0.12f);
             Assert.AreEqual(BrunoZipperPhase.Entering, d.Phase);
-            sim.ApplyModifier<StunModifier>(bruno, enemy, 0.50f);
-            for (int i = 0; i < TestTime.Ticks(0.9f); i++)
-            {
-                sim.Step();
-                if (d.Phase == BrunoZipperPhase.Hidden) break;
-            }
-            Assert.AreEqual(BrunoZipperPhase.Hidden, d.Phase, "Red 1 entering must survive stun and finish hiding");
+            sim.ApplyModifier<StunModifier>(bruno, enemy, 0.35f);
+            sim.Step();
+            Assert.AreEqual(BrunoZipperPhase.None, d.Phase, "Red 1 entering must be interrupted by stun");
+            Assert.AreEqual(1, d.EnterCharges, "Interrupted entering must not consume enter charge");
+            Assert.IsFalse(sim.Apply(bruno, Order.Interact(p.Position)), "Cannot start entering while stunned");
+            StepSeconds(sim, 0.45f);
+
+            // Uninterrupted entry completes after 0.50 s and grants 4 s hide + 1.5% Max HP/s regen.
+            EnterPortalUntilHidden(sim, bruno, p);
+            Assert.AreEqual(BrunoZipperPhase.Hidden, d.Phase);
             Assert.AreEqual(0, d.EnterCharges, "Single enter charge spent on entry");
 
-            // Stay hidden 3.25 s -> heals ~3.25 * 2000 * 0.015 = 97.5 HP!
+            // Damage Bruno to 1000 HP once Hidden so 3.25 s of 1.5% Max HP/s regen (= 97.5 HP) is measured cleanly.
+            bruno.Health = 1000f;
             StepSeconds(sim, 3.25f);
             Assert.AreEqual(BrunoZipperPhase.Hidden, d.Phase, "Red 1 must allow staying hidden past 3 s");
             Assert.AreEqual(1097.5f, bruno.Health, 3.0f, "Old opezdal memories must regenerate 1.5% Max HP/s while hidden in portal");
@@ -157,17 +153,30 @@ namespace Fbt.Core.Tests
             var p = PlacePortal(sim, bruno, new Vector2(60f, 0f));
             EnterPortalUntilHidden(sim, bruno, p);
             Assert.AreEqual(1, d.EnterCharges);
-            StepSeconds(sim, 0.25f);
+            Assert.AreEqual(7.0f, d.ReenterCooldownRemaining, 1e-3f);
+            StepSeconds(sim, 0.50f);
+            Assert.AreEqual(7.0f, d.ReenterCooldownRemaining, 1e-3f, "Portal enter charge recharge must pause while Hidden");
             int qIdx = AbilityIndex(bruno, BrunoQ.Of(bruno));
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(qIdx, p.Position)));
             StepSeconds(sim, 0.60f);
             Assert.AreEqual(BrunoZipperPhase.None, d.Phase);
 
-            // Second charge lets Bruno re-enter immediately without waiting 7 s!
+            // Wait 1.0 s outside so charge 1 recharges partway, then dive in with charge 2 -> cooldown must pause during Entering & Hidden!
+            StepSeconds(sim, 1.0f);
+            float cdBeforeSecondEnter = d.ReenterCooldownRemaining;
+            Assert.Less(cdBeforeSecondEnter, 6.2f);
             Assert.AreEqual(1, d.EnterCharges);
             Assert.IsTrue(d.CanInitiateZipperEnter(bruno), "2nd charge allows immediate re-entry");
-            EnterPortalUntilHidden(sim, bruno, p);
+            Assert.IsTrue(sim.Apply(bruno, Order.Interact(p.Position)));
+            Assert.AreEqual(BrunoZipperPhase.Entering, d.Phase);
+            StepSeconds(sim, 0.30f);
+            Assert.AreEqual(BrunoZipperPhase.Entering, d.Phase);
+            Assert.AreEqual(cdBeforeSecondEnter, d.ReenterCooldownRemaining, 1e-3f, "Portal enter charge recharge must pause during Entering");
+            for (int i = 0; i < TestTime.Ticks(0.40f) && d.Phase != BrunoZipperPhase.Hidden; i++) sim.Step();
+            Assert.AreEqual(BrunoZipperPhase.Hidden, d.Phase);
             Assert.AreEqual(0, d.EnterCharges);
+            StepSeconds(sim, 1.0f);
+            Assert.AreEqual(cdBeforeSecondEnter, d.ReenterCooldownRemaining, 1e-3f, "Portal enter charge recharge must stay paused while Hidden");
         }
 
         [Test]
@@ -744,7 +753,7 @@ namespace Fbt.Core.Tests
             Assert.IsNull(BrunoZipperMineModifier.Of(enemy, bruno), "GuardCharm reaction must dispel ZIPPER MINE trap");
 
             // 2. Explicit StunGuardActive ReactionCharm blocks trapping on tick 0.
-            var p2 = PlacePortal(sim, bruno, new Vector2(180f, 0f));
+            var p2 = PlacePortal(sim, bruno, new Vector2(450f, 0f));
             enemy.Position = p2.Position;
             enemy.modifiers.Clear();
             var guard = sim.ApplyModifier<ReactionCharmModifier>(enemy, enemy, 2.0f);
@@ -755,6 +764,45 @@ namespace Fbt.Core.Tests
             Assert.IsNull(BrunoZipperMineModifier.Of(enemy, bruno), "ZIPPER MINE must NOT trap through StunGuardActive");
         }
 
+        [Test]
+        public void ZipperMine_EnlargedTriggerHitbox_AndStillSnapsThroughMinPortalSpacing()
+        {
+            var sim = new Simulation();
+            var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+            var enemy = sim.Spawn(1, new Vector2(265f, 0f), 2000f, 330f);
+            Unlock(sim, bruno, BrunoTalents.ZipperMine);
+            Unlock(sim, bruno, BrunoTalents.OldOpezdalMemories);
+            var d = BrunoD.Of(bruno);
+            int dIdx = AbilityIndex(bruno, d);
+
+            Assert.AreEqual(200f, BrunoTalents.ZipperMineTriggerRadius, 1e-3f);
+            Assert.AreEqual(255f, BrunoTalents.ZipperMineClickRadius, 1e-3f);
+
+            var p1 = PlacePortal(sim, bruno, new Vector2(80f, 0f));
+            d.CooldownRemaining = 0f;
+            d.RefillCharges(bruno);
+
+            // Enemy at 185 u from portal center (> old 140 u, <= new 200 u) must be in ZIPPER MINE hitbox
+            // and pressing F on the enemy/portal must snap the mine rather than failing MinPortalSpacing!
+            Assert.IsTrue(d.HasEnemyStandingOnPortal(sim, bruno, p1), "Enemy at 185 u must trigger enlarged ZIPPER MINE hitbox");
+            float hpBefore = enemy.Health;
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(dIdx, enemy.Position)), "F click on enemy inside enlarged ZIPPER MINE hitbox must snap");
+            Assert.IsNotNull(BrunoZipperMineModifier.Of(enemy, bruno), "Enemy at 185 u must be trapped by ZIPPER MINE");
+            Assert.Less(enemy.Health, hpBefore);
+
+            // Wait for snap to reopen, then verify hidden OldOpezdalMemories placement also enforces MinPortalSpacing.
+            StepSeconds(sim, 1.65f);
+            d.RefillCharges(bruno);
+            d.CooldownRemaining = 0f;
+            EnterPortalUntilHidden(sim, bruno, p1);
+            Assert.IsFalse(sim.Apply(bruno, Order.Cast(dIdx, new Vector2(260f, 0f))),
+                "Hidden placement within MinPortalSpacing (< 350 u) must be rejected");
+            Assert.IsFalse(d.PendingHiddenPlacement);
+            Assert.IsTrue(sim.Apply(bruno, Order.Cast(dIdx, new Vector2(500f, 0f))),
+                "Hidden placement at >= 350 u must start castpoint");
+            Assert.IsTrue(d.PendingHiddenPlacement);
+        }
+
         // ── Snapshot round-trip ──────────────────────────────────────────────────
 
         [Test]
@@ -763,13 +811,13 @@ namespace Fbt.Core.Tests
             var src = new Simulation();
             var bruno = SpawnBruno(src, 0, Vector2.Zero);
             var ally = src.Spawn(0, new Vector2(80f, 0f), 2000f, 330f, Loadouts.Ikki);
-            var enemy = src.Spawn(1, new Vector2(360f, 0f), 2000f, 330f);
+            var enemy = src.Spawn(1, new Vector2(450f, 0f), 2000f, 330f);
             Unlock(src, bruno, BrunoTalents.OldOpezdalMemories);
             Unlock(src, bruno, BrunoTalents.HoleExpert);
             Unlock(src, bruno, BrunoTalents.UnzipYourAss);
 
             var p1 = PlacePortal(src, bruno, new Vector2(80f, 0f));
-            var pMine = PlacePortal(src, bruno, new Vector2(360f, 0f));
+            var pMine = PlacePortal(src, bruno, new Vector2(450f, 0f));
             Unlock(src, bruno, BrunoTalents.ZipperMine);
             var srcD = BrunoD.Of(bruno);
             srcD.RefillCharges(bruno);
@@ -784,7 +832,7 @@ namespace Fbt.Core.Tests
             srcD.RefillCharges(bruno);
             srcD.CooldownRemaining = 0f;
             EnterPortalUntilHidden(src, bruno, p1);
-            Assert.IsTrue(src.Apply(bruno, Order.Cast(dIdx, new Vector2(420f, 120f))));
+            Assert.IsTrue(src.Apply(bruno, Order.Cast(dIdx, new Vector2(80f, 420f))));
             StepSeconds(src, 0.08f);
             Assert.IsTrue(srcD.PendingHiddenPlacement, "Snapshot must capture mid-castpoint PendingHiddenPlacement");
             Assert.IsFalse(srcD.HiddenPlacementPreviewIsWall, "Wall portals are removed");
@@ -907,7 +955,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Audit_OldOpezdalMemories_StunDuringEnterDoesNotLeaveBrunoStunnedInsideHidden()
+        public void Audit_OldOpezdalMemories_StunAndKnockbackInterruptEntering()
         {
             var sim = new Simulation();
             var bruno = SpawnBruno(sim, 0, Vector2.Zero);
@@ -916,24 +964,25 @@ namespace Fbt.Core.Tests
             var d = BrunoD.Of(bruno);
             var p = PlacePortal(sim, bruno, new Vector2(60f, 0f));
 
+            // 1. Stun interrupts Entering and does not consume enter charge.
             Assert.IsTrue(sim.Apply(bruno, Order.Interact(p.Position)));
             StepSeconds(sim, 0.12f);
             Assert.AreEqual(BrunoZipperPhase.Entering, d.Phase);
+            sim.ApplyModifier<StunModifier>(bruno, enemy, 0.40f);
+            sim.Step();
+            Assert.AreEqual(BrunoZipperPhase.None, d.Phase, "Stun must cancel Old opezdal memories Entering");
+            Assert.AreEqual(1, d.EnterCharges);
+            StepSeconds(sim, 0.50f);
 
-            // Apply a long 2.5 s basic stun while entering -> must be blocked so Bruno isn't stunned once Hidden!
-            sim.ApplyModifier<StunModifier>(bruno, enemy, 2.5f);
-            for (int i = 0; i < TestTime.Ticks(0.8f); i++)
-            {
-                sim.Step();
-                if (d.Phase == BrunoZipperPhase.Hidden) break;
-            }
-            Assert.AreEqual(BrunoZipperPhase.Hidden, d.Phase);
-            Assert.IsFalse(bruno.IsStunned, "Basic stun during Old opezdal memories Entering must not persist into Hidden");
-
-            StepSeconds(sim, 0.25f);
-            int qIdx = AbilityIndex(bruno, BrunoQ.Of(bruno));
-            Assert.IsTrue(sim.Apply(bruno, Order.Cast(qIdx, new Vector2(300f, 0f))), "Bruno must be able to exit via Q immediately");
-            Assert.AreEqual(BrunoZipperPhase.Exiting, d.Phase);
+            // 2. Knockback interrupts Entering and displaces Bruno normally.
+            Assert.IsTrue(sim.Apply(bruno, Order.Interact(p.Position)));
+            StepSeconds(sim, 0.12f);
+            Assert.AreEqual(BrunoZipperPhase.Entering, d.Phase);
+            sim.ApplyKnockback(bruno, enemy, Vector2.UnitX, 180f, 0.25f);
+            sim.Step();
+            Assert.AreEqual(BrunoZipperPhase.None, d.Phase, "Knockback must cancel Old opezdal memories Entering");
+            Assert.IsNotNull(bruno.Knockback, "Old opezdal memories must not block knockback during Entering");
+            Assert.AreEqual(1, d.EnterCharges);
         }
 
         [Test]
@@ -982,10 +1031,10 @@ namespace Fbt.Core.Tests
             }
             Assert.AreEqual(BrunoAllyPortalPhase.Hidden, BrunoAllyPortalModifier.Of(ally)?.Phase);
 
-            // Place 3 more portals so p1 is evicted -> ally must be ejected immediately and get cooldown!
-            PlacePortal(sim, bruno, new Vector2(200f, 0f));
-            PlacePortal(sim, bruno, new Vector2(300f, 0f));
-            PlacePortal(sim, bruno, new Vector2(400f, 0f));
+            // Place 3 more portals (spaced >= MinPortalSpacing) so p1 is evicted -> ally must be ejected immediately and get cooldown!
+            PlacePortal(sim, bruno, new Vector2(450f, 0f));
+            PlacePortal(sim, bruno, new Vector2(-300f, 0f));
+            PlacePortal(sim, bruno, new Vector2(80f, 400f));
             Assert.IsNull(BrunoAllyPortalModifier.Of(ally), "Evicting oldest portal must eject Free taxi ally cleanly");
             Assert.IsFalse(ally.IsHiddenFromMap);
             Assert.IsNotNull(BrunoAllyPortalCooldownModifier.Of(ally), "Ejected ally must have cooldown");
@@ -1276,11 +1325,11 @@ namespace Fbt.Core.Tests
             PlacePortal(sim, bruno, new Vector2(2300f, 0f));
             Assert.AreEqual(2, d.Charges);
             Assert.IsTrue(d.ArePortalsLinked(bruno), "DeepPocket must link portals 2300 u apart (<= 2400 u)");
-            bruno.Position = new Vector2(200f, 0f);
-            PlacePortal(sim, bruno, new Vector2(200f, 0f));
+            bruno.Position = new Vector2(600f, 0f);
+            PlacePortal(sim, bruno, new Vector2(650f, 0f));
             Assert.AreEqual(1, d.Charges);
-            bruno.Position = new Vector2(400f, 0f);
-            PlacePortal(sim, bruno, new Vector2(400f, 0f));
+            bruno.Position = new Vector2(1100f, 0f);
+            PlacePortal(sim, bruno, new Vector2(1150f, 0f));
             Assert.AreEqual(0, d.Charges, "Placing 4 portals with DeepPocket spends all 4 charges");
             Assert.AreEqual(4, d.PortalCount, "DeepPocket must allow 4 simultaneous portals");
 

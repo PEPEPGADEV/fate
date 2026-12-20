@@ -71,20 +71,22 @@ namespace Fbt.Core
         bool IsAirPointTargetEnabled(Unit caster) => true;
     }
 
-    /// <summary>Describes an existing anchor whose link radius (or pending eviction marker) should be shown while aiming a new placement.</summary>
+    /// <summary>Describes an existing anchor whose link radius (or pending eviction / min-spacing marker) should be shown while aiming a new placement.</summary>
     public readonly struct PlacementLinkAnchor
     {
         public readonly Vector2 Center;
         public readonly float LinkRadius;
         public readonly float EvictMarkerRadius;
         public readonly bool WillEvict;
+        public readonly float MinSpacingRadius;
 
-        public PlacementLinkAnchor(Vector2 center, float linkRadius, bool willEvict = false, float evictMarkerRadius = 0f)
+        public PlacementLinkAnchor(Vector2 center, float linkRadius, bool willEvict = false, float evictMarkerRadius = 0f, float minSpacingRadius = 0f)
         {
             Center = center;
             LinkRadius = linkRadius;
             WillEvict = willEvict;
             EvictMarkerRadius = evictMarkerRadius;
+            MinSpacingRadius = minSpacingRadius;
         }
     }
 
@@ -198,6 +200,18 @@ namespace Fbt.Core
         /// <summary>Optional 3D interactive hit spheres (X, Y in sim XY; Z = height above ground in sim u; W = radius) for elevated wall portals.</summary>
         int GetInteractiveZones(Unit owner, Span<Vector4> zones) => 0;
         bool TryInteractGroundZone(Simulation sim, Unit owner, Vector2 point);
+    }
+
+    /// <summary>Role interface for abilities whose deployed ground/wall zones can be remotely removed at any range via <see cref="OrderKind.RemoveZone"/>.</summary>
+    public interface IGroundZoneRemoveAbility
+    {
+        bool CanRemoveZone(Simulation sim, Unit owner);
+        string RemoveZoneRejectReason(Simulation sim, Unit owner) => null;
+        bool MatchesRemovableZone(Unit owner, Vector2 point);
+        float RemovableZoneDistanceSq(Unit owner, Vector2 point);
+        /// <summary>Optional 3D removable hit spheres (X, Y in sim XY; Z = height above ground in sim u; W = radius).</summary>
+        int GetRemovableZones(Unit owner, Span<Vector4> zones) => 0;
+        bool TryRemoveGroundZone(Simulation sim, Unit owner, Vector2 point);
     }
 
     public interface IAttackMoveBlinkAbility
@@ -447,6 +461,7 @@ namespace Fbt.Core
     {
         bool TryGetRoundRuleState(Simulation sim, Unit owner, out RoundRuleViewState state);
         bool TrySelectRoundRule(Simulation sim, Unit owner, int ruleId, int activationSeconds);
+        IReadOnlyList<int> RoundRuleViolatorIds { get; }
     }
 
     /// <summary>Role interface for persistent spatial barriers (e.g. Bounded Fields) that intercept moving dashes and projectiles at their perimeter before attack hits/clashes resolve.</summary>
@@ -464,6 +479,7 @@ namespace Fbt.Core
         bool TrySlideAlongTerrainBypass(Unit owner, Unit mover, Vector2 from, Vector2 goal, float budget, out Vector2 next);
         bool TryBuildTerrainBypassPath(Simulation sim, Unit owner, Unit mover, Vector2 from, Vector2 goal, System.Collections.Generic.List<Vector2> outWaypoints);
         bool TraceDynamicObstacle(Simulation sim, Unit owner, Unit mover, Vector2 from, Vector2 to, float moverRadius, out Vector2 safe, out Vector2 normal);
+        bool IsPointInsideDynamicObstacle(Unit owner, Unit mover, Vector2 point, float moverRadius) => false;
         bool TryBreachDynamicObstacle(Simulation sim, Unit owner, Unit mover, Vector2 from, Vector2 to, float moverRadius, int attackLevel, int attackLevelClampDelta = 0) => false;
     }
 
@@ -722,6 +738,9 @@ namespace Fbt.Core
         public int ReadySlotCount =>
             (Slot0.IsReady ? 1 : 0) + (Slot1.IsReady ? 1 : 0) + (Slot2.IsReady ? 1 : 0);
 
+        /// <summary>True once all 3 rule slots in the current hand are already configured (Ready or Spent, none Empty).</summary>
+        public bool AllSlotsConfigured => !Slot0.IsEmpty && !Slot1.IsEmpty && !Slot2.IsEmpty;
+
         public bool HasPrepared => ActiveSlot >= 0 && ActiveSlot < 3 && GetSlot(ActiveSlot).IsReady;
         public sbyte PreparedCondSlot => HasPrepared ? GetSlot(ActiveSlot).CondSlot : (sbyte)-1;
         public sbyte PreparedEffSlot => HasPrepared ? GetSlot(ActiveSlot).EffSlot : (sbyte)-1;
@@ -771,6 +790,10 @@ namespace Fbt.Core
         float GetPowerDuration(byte powerId, Unit owner) => GetPowerDuration(powerId);
         /// <summary>True when this command book inscribes beneficial rules onto allied heroes instead of curses onto enemies.</summary>
         bool TargetsAllies(Unit caster) => false;
+        /// <summary>True when this command book can currently target enemy heroes globally via the top bar (ignoring fog and range).</summary>
+        bool CanCastViaTopBar(Simulation sim, Unit caster) => false;
+        /// <summary>Remaining seconds of the top-bar targeting window (&lt; 0 when unlimited in sandbox, 0 when closed).</summary>
+        float TopBarWindowRemaining(Simulation sim, Unit caster) => 0f;
         /// <summary>True when casting the prepared command book applies to all valid targets around the caster rather than a single hovered unit.</summary>
         bool CastsAroundOwner(Unit caster) => false;
         /// <summary>True when at least one valid target is in area cast range and off per-target cooldown.</summary>

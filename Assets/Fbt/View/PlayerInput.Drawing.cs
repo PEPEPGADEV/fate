@@ -157,9 +157,16 @@ namespace Fbt.View
             for (int keySlot = 0; keySlot < GameSettings.ItemSlotCount; keySlot++)
             {
                 var itemBind = settings.GetItemBind(keySlot);
-                if (itemBind.IsEmpty || !itemBind.WasPressedThisFrame(keyboard, mouse)) continue;
+                if (itemBind.IsEmpty || !settings.IsBindPressed(itemBind, keyboard, mouse)) continue;
                 int actualItemSlot = itemSlotMap != null && keySlot < itemSlotMap.Length ? itemSlotMap[keySlot] : keySlot;
-                if (actualItemSlot < 0 || actualItemSlot >= GameSettings.ItemSlotCount) continue;
+                if (actualItemSlot < 0 || actualItemSlot >= ItemCatalog.MainSlotCount) continue;
+                var item = commandHero.Inventory[actualItemSlot];
+                if (item.IsEmpty || !ItemCatalog.IsActive(item.Id)) continue;
+                if (ItemCatalog.TargetKindOf(item.Id) == ItemTargetKind.NoTarget)
+                {
+                    TriggerItemSlot(actualItemSlot, fromHudClick: false, default, default, itemBind, keySlot);
+                    continue;
+                }
 
                 ExitStoryDrawingMode(sendLift: true);
                 UpdateMangaDrawVisuals();

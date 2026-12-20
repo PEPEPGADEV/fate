@@ -243,19 +243,35 @@ namespace Fbt.View
                 sheetHaloMpb.SetFloat(IgnoreFowId, 0f);
                 sheetHaloMr.SetPropertyBlock(sheetHaloMpb);
 
-                // Soft glow around Rohan's torso ("Рохан начинает немного светиться")
-                bodyAuraTr.position = rohanRoot.position + Vector3.up * 1.12f;
+                // Soft emerald-gold halo pushed behind Rohan along the camera ray so the model stays crisp and opaque in front.
+                Vector3 bodyCenter = rohanRoot.position + Vector3.up * 1.08f;
                 if (cam != null)
-                    bodyAuraTr.rotation = Quaternion.LookRotation(bodyAuraTr.position - cam.transform.position, Vector3.up);
-                float bodyScale = 1.55f + 0.12f * Mathf.Sin(clock * 3.4f);
-                bodyAuraTr.localScale = new Vector3(bodyScale, bodyScale * 1.20f, 1f);
+                {
+                    Vector3 awayFromCam = bodyCenter - cam.transform.position;
+                    if (awayFromCam.sqrMagnitude > 1e-4f)
+                    {
+                        awayFromCam.Normalize();
+                        bodyAuraTr.position = bodyCenter + awayFromCam * 0.58f;
+                        bodyAuraTr.rotation = Quaternion.LookRotation(awayFromCam, Vector3.up);
+                    }
+                    else
+                    {
+                        bodyAuraTr.position = bodyCenter;
+                    }
+                }
+                else
+                {
+                    bodyAuraTr.position = bodyCenter;
+                }
+                float bodyScale = 1.72f + 0.12f * Mathf.Sin(clock * 3.4f);
+                bodyAuraTr.localScale = new Vector3(bodyScale, bodyScale * 1.18f, 1f);
                 bodyAuraMpb.SetTexture(MainTexId, auraTex);
-                bodyAuraMpb.SetColor(ColorId, EmeraldHdr * 0.48f);
-                bodyAuraMpb.SetColor(SecondaryColorId, SoftCreamGoldHdr * 0.55f);
+                bodyAuraMpb.SetColor(ColorId, EmeraldHdr * 0.58f);
+                bodyAuraMpb.SetColor(SecondaryColorId, SoftCreamGoldHdr * 0.62f);
                 bodyAuraMpb.SetFloat(RevealId, 1.2f);
                 bodyAuraMpb.SetFloat(RadialFadeId, 1.0f);
                 bodyAuraMpb.SetFloat(PhaseId, clock);
-                bodyAuraMpb.SetFloat(AlphaId, activeBlend * 0.18f * artPulse);
+                bodyAuraMpb.SetFloat(AlphaId, activeBlend * 0.26f * artPulse);
                 bodyAuraMpb.SetFloat(IgnoreFowId, 0f);
                 bodyAuraMr.SetPropertyBlock(bodyAuraMpb);
 

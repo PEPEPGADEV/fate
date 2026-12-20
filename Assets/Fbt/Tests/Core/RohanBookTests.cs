@@ -668,5 +668,74 @@ namespace Fbt.Core.Tests
             Assert.IsNull(Perception.Find(enemy, PerceptionEffect.Health));
             Assert.IsFalse(RohanWrittenRuleModifier.Of(enemy, rohan).FleeArmed, "Hostile throw past arm radius must disarm FleeFromRohan.");
         }
+
+        [Test]
+        public void ShowBack_RequiresRohanWithin1500Units()
+        {
+            Inscribe(RohanBookCondition.ShowBack, RohanBookEffect.Cursors);
+            var observer = sim.Spawn(rohan.Team, enemy.Position - Vector2.UnitY * 300f, 2500f, 320f, Loadouts.Ikki);
+            Simulation.Face(enemy, Vector2.UnitY, instant: true);
+            Simulation.Face(observer, Vector2.UnitY, instant: true);
+
+            // Move Rohan beyond 1500 u -> ShowBack must not accumulate or trigger even though enemy shows back to observer.
+            rohan.Position = enemy.Position + new Vector2(-1800f, 0f);
+            Step(2.0f);
+            Assert.IsNotNull(RohanWrittenRuleModifier.Of(enemy, rohan),
+                "ShowBack must not trigger while Rohan is further than 1500 u away.");
+
+            // Move Rohan within 1500 u -> ShowBack triggers after 1.0 s.
+            rohan.Position = enemy.Position + new Vector2(-1400f, 0f);
+            Step(1.1f);
+            Assert.IsNull(RohanWrittenRuleModifier.Of(enemy, rohan),
+                "ShowBack must trigger once Rohan is within 1500 u.");
+            Assert.IsNotNull(Perception.Find(enemy, PerceptionEffect.Cursors));
+        }
+
+        [Test]
+        public void PseudoRandomHand_ReducesConsecutiveRepeats()
+        {
+            // Add a second opponent so all 6 conditions and 8 effects are in the pool.
+            sim.Spawn(1, new Vector2(500f, 300f), 2500f, 320f, Loadouts.Ikki);
+
+            var book = RohanStandController.Of(rohan);
+            book.OnRoundReset(sim, rohan);
+            Assert.IsTrue(book.TryGetCommandBookState(sim, rohan, out var prev));
+
+            int condRepeats = 0;
+            int effRepeats = 0;
+            int seenCondMask = 0;
+            int seenEffMask = 0;
+            const int hands = 60;
+
+            for (int h = 0; h < hands; h++)
+            {
+                book.OnRoundReset(sim, rohan);
+                Assert.IsTrue(book.TryGetCommandBookState(sim, rohan, out var cur));
+
+                for (int i = 0; i < 3; i++)
+                {
+                    byte c = cur.GetCondId(i);
+                    byte e = cur.GetEffId(i);
+                    seenCondMask |= 1 << c;
+                    seenEffMask |= 1 << e;
+                    for (int j = 0; j < 3; j++)
+                    {
+                        if (c == prev.GetCondId(j)) condRepeats++;
+                        if (e == prev.GetEffId(j)) effRepeats++;
+                    }
+                }
+                prev = cur;
+            }
+
+            // Uniform expectation for 3-of-6 is 1.50/hand (90 total) and 3-of-8 is 1.125/hand (67.5 total).
+            // With 4x lower weight on previous-hand words, repeats must be substantially below uniform.
+            Assert.Less(condRepeats, 68, $"Expected pseudo-random condition repeats well below uniform 90, got {condRepeats}.");
+            Assert.Less(effRepeats, 45, $"Expected pseudo-random effect repeats well below uniform 67.5, got {effRepeats}.");
+            // All 6 conditions and 8 effects must remain reachable.
+            for (int c = 1; c <= RohanBookData.ConditionCount; c++)
+                Assert.AreNotEqual(0, seenCondMask & (1 << c), $"Condition {c} never dealt.");
+            for (int e = 1; e <= RohanBookData.EffectCount; e++)
+                Assert.AreNotEqual(0, seenEffMask & (1 << e), $"Effect {e} never dealt.");
+        }
     }
 }

@@ -264,7 +264,7 @@ namespace Fbt.Core
                 ForwardRadius = -1f,
                 FrontOnly = true,
                 CollisionRadius = dream.DashRadius,
-                Level = dream.CombatLevel,
+                Level = Simulation.BoostCombatLevel(hero, dream.CombatLevel),
                 StopOnHit = true,
                 TerrainMode = DashTerrainMode.Slide,
             });
@@ -291,6 +291,7 @@ namespace Fbt.Core
             var dream = LenDream.Of(caster);
             var hero = sim.GetMasterTargetHero(caster);
             if (dream == null || hero == null) return;
+            if (!sim.CanHitEnemy(hero, target, isDirect: false)) return;
 
             FirstHit = true;
             CatHitEvent++;
@@ -405,7 +406,7 @@ namespace Fbt.Core
                             ForwardRadius = -1f,
                             FrontOnly = true,
                             CollisionRadius = dream.DashRadius,
-                            Level = dream.SecondDashCombatLevel,
+                            Level = Simulation.BoostCombatLevel(hero, dream.SecondDashCombatLevel),
                             StopOnHit = false,
                             TerrainMode = DashTerrainMode.Slide,
                         });
@@ -430,12 +431,13 @@ namespace Fbt.Core
 
         Projectile SpawnTrap(Simulation sim, Unit master, LenDream dream, Vector2 position)
         {
+            var hero = sim.GetMasterTargetHero(master);
             var p = new ProjectileParams
             {
                 Radius = dream.TrapRadius,
                 ForwardRadius = -1f,
                 CollisionRadius = dream.TrapRadius,
-                Level = dream.CombatLevel,
+                Level = hero != null ? Simulation.BoostCombatLevel(hero, dream.CombatLevel) : dream.CombatLevel,
                 CollideWithAttacks = false,
                 HitUnits = true,
                 DestroyOnHit = false,
@@ -461,6 +463,7 @@ namespace Fbt.Core
             if (dream == null || hero == null) return;
 
             var attacker = sim.EffectiveProjectileAttacker(projectile, hero);
+            if (!sim.CanHitEnemy(attacker, target, isDirect: false)) return;
             LastTrapHitUnitId = target.Id;
             TrapHitEvent++;
 

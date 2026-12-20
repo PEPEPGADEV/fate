@@ -617,6 +617,28 @@ namespace Fbt.Core.Tests
                 Assert.Greater(ric.Position.X, barrierX, "Point-dash E must cross terrain.");
                 Assert.IsTrue(fuyukiNav.IsWalkablePoint(ric.Position.X, ric.Position.Y));
             }
+
+            // 5. BrushItOff point-dash E passing through enemies triggers normal E on the FIRST enemy hit and puts E on normal 14 s cooldown.
+            {
+                var sim = new Simulation();
+                var ric = SpawnRic(sim, Vector2.Zero);
+                var enemy1 = SpawnIkki(sim, new Vector2(180f, 0f), team: 1, hp: 3000f);
+                var enemy2 = SpawnIkki(sim, new Vector2(360f, 0f), team: 1, hp: 3000f);
+                enemy1.Facing = enemy1.FacingGoal = new Vector2(-1f, 0f);
+                enemy2.Facing = enemy2.FacingGoal = new Vector2(-1f, 0f);
+                Unlock(sim, ric, TalentTier.Yellow, RicardoTalents.BrushItOff);
+                var e = RicardoE.Of(ric);
+
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(2, new Vector2(540f, 0f))));
+                Run(sim, 0.80);
+
+                Assert.AreEqual(RicardoEStage.None, e.Stage);
+                Assert.AreEqual(3000f - 72f * e.Hit1DamageMultiplier * (1f - enemy1.MagicResistance), enemy1.Health, 1.0f,
+                    "Point-dash passing through enemy1 must execute normal E on enemy1.");
+                Assert.AreEqual(3000f, enemy2.Health, 0.01f, "Only the first enemy along the point-dash path is hit.");
+                Assert.Greater(e.CooldownRemaining, 12.5f, "Passing through an enemy puts E on its normal 14 s cooldown.");
+                Assert.IsNotNull(VespaBleedModifier.Of(enemy1));
+            }
         }
 
         [Test]
@@ -1199,6 +1221,20 @@ namespace Fbt.Core.Tests
             var mPen = RicardoStrictRulePenaltyModifier.Of(m2.GetUnit(enemy1b.Id));
             Assert.IsTrue(mPen.HasStrictMark && mPen.RevealsToEnemies && mPen.BlinkAvailable);
             Assert.AreEqual(RicardoStrictRulePenaltyModifier.Of(enemy1b).Remaining, mPen.Remaining, 1e-4f);
+            Assert.AreEqual(RicardoStrictRulePenaltyModifier.Of(enemy1b).BlinkCooldownRemaining, mPen.BlinkCooldownRemaining, 1e-4f);
+
+            // Blink onto enemy1b and verify non-zero BlinkCooldownRemaining round-trips across snapshots.
+            ric1.Position = enemy1b.Position - new Vector2(400f, 0f);
+            ric1.MoveTarget = null;
+            ric1.AttackWardId = -1;
+            Assert.IsTrue(sim.Apply(ric1, Order.AttackMove(enemy1b.Position)));
+            Run(sim, 0.10);
+            var m3 = new Simulation(isAuthority: false);
+            Restore(m3, Snapshot(sim));
+            var mPenCd = RicardoStrictRulePenaltyModifier.Of(m3.GetUnit(enemy1b.Id));
+            Assert.IsFalse(mPenCd.BlinkAvailable);
+            Assert.Greater(mPenCd.BlinkCooldownRemaining, 9.5f);
+            Assert.AreEqual(RicardoStrictRulePenaltyModifier.Of(enemy1b).BlinkCooldownRemaining, mPenCd.BlinkCooldownRemaining, 1e-4f);
         }
 
         [Test]

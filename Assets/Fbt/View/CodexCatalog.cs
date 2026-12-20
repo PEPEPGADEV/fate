@@ -870,7 +870,7 @@ namespace Fbt.View
                     }
                     break;
                 case RohanR rr:
-                    node.Tags.Add(new CodexTag($"Оглушение {rr.StunDuration:0.##} с · запрет атаковать Рохана на {rr.LockDuration:0.#} с · LVL {rr.CombatLevel}", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"Рывок Стенда {rr.EffectiveDashDistance(unit):0} · оглушение {rr.StunDuration:0.##} с · запрет атаковать Рохана {rr.LockDuration:0.#} с · LVL {rr.CombatLevel}", CodexTagKind.Combo));
                     node.Tags.Add(new CodexTag("Защищает Рохана и Стенд от атак, направленных и площадных умений цели", CodexTagKind.Synergy));
                     break;
                 case RohanF rf:

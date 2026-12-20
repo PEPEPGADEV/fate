@@ -40,7 +40,7 @@ namespace Fbt.Core
 
         // Yellow «Zeal» tuning
         public const float ZealHealIntMultiplier = 4.0f;
-        public const float ZealDashRange = 1500f;
+        public const float ZealDashRange = 2000f;
         public const float ZealDashSpeed = 2800f;
         public const float ZealDashMinDuration = 0.10f;
         public const float ZealDashStopDistance = 64f;
@@ -68,11 +68,12 @@ namespace Fbt.Core
         public const float ManuscriptChainDelay = 0.14f;
 
         // Yellow «Write Story» tuning
-        public const float StoryMaxInk = 100f;
-        public const float StoryInkRegenPerSec = 7.5f;
+        public const float StoryMaxInk = 150f;
+        public const float StoryInkRegenPerSec = 3.75f;
         public const float StoryInkRegenDelay = 0.55f;
         public const float StoryWallDuration = 6.0f;
         public const float StoryEraserDuration = 6.0f;
+        public const float StoryMaxInsideObstacleDuration = 4.0f;
         public const int StoryWallShieldLevel = 1;
         public const float StoryWallBreachRadius = 110f;
         public const float StoryCanvasRadius = 1000f;
@@ -84,7 +85,7 @@ namespace Fbt.Core
         public const float StoryEraserStartInk = 3.5f;
 
         // Red «Beneficial Art» («Искусство во благо») tuning
-        public const float BeneficialArtDuration = 6.0f;
+        public const float BeneficialArtDuration = 15.0f;
         public const float BeneficialArtHitDamageThreshold = 300f;
         public const float BeneficialArtLowHpFraction = 0.40f;
         public const float BeneficialArtRetreatRange = 700f;
@@ -121,6 +122,7 @@ namespace Fbt.Core
         public const float BeneficialArtWAllyCooldownRefund = 3.0f;
 
         // Red «Harmful Art» («Искусство во вред») tuning
+        public const float HarmfulArtTopBarWindowSeconds = 15.0f;  // First 15 s of round: global D casts via top bar
         public const float HarmfulArtBookDurationBonus = 5.0f;     // D debuffs: 10 s -> 15 s
         public const float HarmfulArtPageMaxHealthPercent = 13f;   // Page rip damage: 10% -> 13% target max HP
         public const float HarmfulArtVisionReduction = 200f;       // 3+ stacks: -200 vision radius

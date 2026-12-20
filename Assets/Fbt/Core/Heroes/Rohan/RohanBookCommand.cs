@@ -39,6 +39,9 @@ namespace Fbt.Core
         bool handDealt;
         bool isAllyHand;
         uint rngState = 0x51A7F3C9u;
+        ushort condHeat;
+        ushort effHeat;
+        float roundCombatElapsed;
 
         byte cond0, cond1, cond2;
         byte eff0, eff1, eff2;
@@ -47,10 +50,17 @@ namespace Fbt.Core
         byte usedEffMask;
         byte usedPowMask;
 
+        struct TargetCooldownEntry
+        {
+            public int UnitId;
+            public float Remaining;
+            public byte RemainingCasts;
+        }
+
         readonly RuleSlotData[] slots = new RuleSlotData[RohanBookData.HandSize];
         sbyte activeSlot;
 
-        readonly List<(int unitId, float remaining)> targetCooldowns = new List<(int, float)>(8);
+        readonly List<TargetCooldownEntry> targetCooldowns = new List<TargetCooldownEntry>(8);
 
         int lastInscribedTargetId = -1;
 
@@ -91,9 +101,11 @@ namespace Fbt.Core
         }
 
         public sbyte ActiveSlot => activeSlot;
+        public float RoundCombatElapsed => roundCombatElapsed;
 
         public bool HasSnapshotState =>
             handDealt || isAllyHand
+            || condHeat != 0 || effHeat != 0 || roundCombatElapsed > 0f
             || usedCondMask != 0 || usedEffMask != 0 || usedPowMask != 0
             || HasAnyNonEmptySlot()
             || targetCooldowns.Count > 0
@@ -155,8 +167,8 @@ namespace Fbt.Core
             isAllyHand = RohanTalents.HasBeneficialArt(owner);
             if (isAllyHand)
             {
-                DealDistinct3(RohanBookData.AllyConditionCount, out cond0, out cond1, out cond2);
-                DealDistinct3(RohanBookData.AllyEffectCount, out eff0, out eff1, out eff2);
+                DealDistinct3Weighted(RohanBookData.AllyConditionCount, ref condHeat, out cond0, out cond1, out cond2);
+                DealDistinct3Weighted(RohanBookData.AllyEffectCount, ref effHeat, out eff0, out eff1, out eff2);
             }
             else
             {
@@ -166,14 +178,14 @@ namespace Fbt.Core
                     foreach (var u in sim.Units)
                         if (Simulation.IsRoundHero(u) && u.Team != owner.Team && ++opponents == 2) break;
                 bool teams = opponents > 1;
-                DealDistinct3(RohanBookData.ConditionCount, out cond0, out cond1, out cond2,
+                DealDistinct3Weighted(RohanBookData.ConditionCount, ref condHeat, out cond0, out cond1, out cond2,
                     teams ? (byte)0 : (byte)RohanBookCondition.ApproachAlly);
-                DealDistinct3(RohanBookData.EffectCount, out eff0, out eff1, out eff2,
+                DealDistinct3Weighted(RohanBookData.EffectCount, ref effHeat, out eff0, out eff1, out eff2,
                     teams ? (byte)0 : (byte)RohanBookEffect.FriendlyFire,
                     teams ? (byte)0 : (byte)RohanBookEffect.Circles);
             }
             if (RohanBookData.PowerChoiceEnabled)
-                DealDistinct3(RohanBookData.PowerCount, out pow0, out pow1, out pow2);
+                DealDistinct3Uniform(RohanBookData.PowerCount, out pow0, out pow1, out pow2);
             else
                 pow0 = pow1 = pow2 = (byte)RohanBookPower.Ink;
             usedCondMask = 0;
@@ -187,6 +199,8 @@ namespace Fbt.Core
         {
             bool wantAlly = RohanTalents.HasBeneficialArt(owner);
             if (handDealt && isAllyHand == wantAlly) return;
+            condHeat = 0;
+            effHeat = 0;
             if (sim != null)
             {
                 for (int i = 0; i < sim.Units.Count; i++)
@@ -211,6 +225,8 @@ namespace Fbt.Core
         {
             handDealt = true;
             isAllyHand = false;
+            condHeat = 0;
+            effHeat = 0;
             cond0 = (byte)c0; cond1 = (byte)c1; cond2 = (byte)c2;
             eff0 = (byte)e0; eff1 = (byte)e1; eff2 = (byte)e2;
             pow0 = (byte)p0; pow1 = (byte)p1; pow2 = (byte)p2;
@@ -226,6 +242,8 @@ namespace Fbt.Core
         {
             handDealt = true;
             isAllyHand = true;
+            condHeat = 0;
+            effHeat = 0;
             cond0 = (byte)c0; cond1 = (byte)c1; cond2 = (byte)c2;
             eff0 = (byte)e0; eff1 = (byte)e1; eff2 = (byte)e2;
             pow0 = (byte)p0; pow1 = (byte)p1; pow2 = (byte)p2;
@@ -234,7 +252,56 @@ namespace Fbt.Core
             activeSlot = 0;
         }
 
-        void DealDistinct3(int poolSize, out byte a, out byte b, out byte c,
+        /// <summary>
+        /// Weighted pseudo-random sampling without replacement: words not dealt in the previous hand have weight 8,
+        /// words dealt in the previous hand have weight 2 (4x less likely), and 2+ consecutive repeats have weight 1 (8x less likely).
+        /// </summary>
+        void DealDistinct3Weighted(int poolSize, ref ushort heatPacked, out byte a, out byte b, out byte c,
+            byte exclude = 0, byte excludeSecond = 0)
+        {
+            Span<byte> pool = stackalloc byte[poolSize];
+            Span<uint> weights = stackalloc uint[poolSize];
+            int count = 0;
+            for (int i = 1; i <= poolSize; i++)
+            {
+                if (i == exclude || i == excludeSecond) continue;
+                int heat = (heatPacked >> ((i - 1) * 2)) & 0x3;
+                pool[count] = (byte)i;
+                weights[count] = heat == 0 ? 8u : (heat == 1 ? 2u : 1u);
+                count++;
+            }
+            for (int i = 0; i < RohanBookData.HandSize; i++)
+            {
+                uint totalWeight = 0u;
+                for (int j = i; j < count; j++) totalWeight += weights[j];
+                uint roll = NextRand() % totalWeight;
+                int pick = i;
+                for (int j = i; j < count; j++)
+                {
+                    if (roll < weights[j]) { pick = j; break; }
+                    roll -= weights[j];
+                }
+                (pool[i], pool[pick]) = (pool[pick], pool[i]);
+                (weights[i], weights[pick]) = (weights[pick], weights[i]);
+            }
+            a = pool[0];
+            b = pool[1];
+            c = pool[2];
+
+            ushort nextHeat = 0;
+            for (int i = 1; i <= poolSize; i++)
+            {
+                if (i == a || i == b || i == c)
+                {
+                    int prev = (heatPacked >> ((i - 1) * 2)) & 0x3;
+                    int next = prev < 3 ? prev + 1 : 3;
+                    nextHeat |= (ushort)(next << ((i - 1) * 2));
+                }
+            }
+            heatPacked = nextHeat;
+        }
+
+        void DealDistinct3Uniform(int poolSize, out byte a, out byte b, out byte c,
             byte exclude = 0, byte excludeSecond = 0)
         {
             Span<byte> pool = stackalloc byte[poolSize];
@@ -258,8 +325,11 @@ namespace Fbt.Core
         {
             if (targetUnitId < 0) return 0f;
             for (int i = 0; i < targetCooldowns.Count; i++)
-                if (targetCooldowns[i].unitId == targetUnitId)
-                    return Math.Max(0f, targetCooldowns[i].remaining);
+            {
+                var entry = targetCooldowns[i];
+                if (entry.UnitId == targetUnitId)
+                    return entry.RemainingCasts == 0 ? Math.Max(0f, entry.Remaining) : 0f;
+            }
             return 0f;
         }
 
@@ -267,20 +337,33 @@ namespace Fbt.Core
 
         public void ClearTargetCooldowns() => targetCooldowns.Clear();
 
-        void SetTargetCooldown(int targetUnitId, float duration)
+        void RecordTargetCast(int targetUnitId, int maxCasts, float duration)
         {
             if (targetUnitId < 0 || !(duration > 0f)) return;
+            int clampedMax = Math.Clamp(maxCasts, 1, 4);
             for (int i = 0; i < targetCooldowns.Count; i++)
             {
-                if (targetCooldowns[i].unitId == targetUnitId)
+                var entry = targetCooldowns[i];
+                if (entry.UnitId == targetUnitId)
                 {
-                    targetCooldowns[i] = (targetUnitId, duration);
+                    byte nextCasts = entry.RemainingCasts > 0 ? (byte)(entry.RemainingCasts - 1) : (byte)0;
+                    targetCooldowns[i] = new TargetCooldownEntry
+                    {
+                        UnitId = targetUnitId,
+                        Remaining = duration,
+                        RemainingCasts = nextCasts,
+                    };
                     return;
                 }
             }
             if (targetCooldowns.Count >= MaxTrackedTargetCooldowns)
                 targetCooldowns.RemoveAt(0);
-            targetCooldowns.Add((targetUnitId, duration));
+            targetCooldowns.Add(new TargetCooldownEntry
+            {
+                UnitId = targetUnitId,
+                Remaining = duration,
+                RemainingCasts = (byte)(clampedMax - 1),
+            });
         }
 
         public void OnRoundReset(Simulation sim, Unit owner)
@@ -293,6 +376,7 @@ namespace Fbt.Core
             targetCooldowns.Clear();
             lastInscribedTargetId = -1;
             triggerBannerRemaining = 0f;
+            roundCombatElapsed = 0f;
             if (sim == null || sim.IsAuthority)
             {
                 if (!handDealt) EnsureHandDealt(sim, owner);
@@ -625,7 +709,7 @@ namespace Fbt.Core
                     SpendSlotAndAdvance(sim, owner, slotIdx, slot);
 
                     if (!sim.Wtf && ctrl.PerTargetCooldown > 0f)
-                        SetTargetCooldown(target.Id, ctrl.PerTargetCooldown);
+                        RecordTargetCast(target.Id, maxRules, ctrl.PerTargetCooldown);
 
                     lastInscribedTargetId = target.Id;
                     var allyCond = (RohanAllyCondition)cond;
@@ -661,7 +745,7 @@ namespace Fbt.Core
                 SpendSlotAndAdvance(sim, owner, slotIdx, slot);
 
                 if (!sim.Wtf && ctrl.PerTargetCooldown > 0f)
-                    SetTargetCooldown(target.Id, ctrl.PerTargetCooldown);
+                    RecordTargetCast(target.Id, maxRules, ctrl.PerTargetCooldown);
 
                 lastInscribedTargetId = target.Id;
                 target.modifiers.Add(new RohanWrittenRuleModifier
@@ -710,7 +794,7 @@ namespace Fbt.Core
                     if (target == null || !target.IsAlive) continue;
                     TrimRuleModifiersToCapacity<RohanWrittenRuleModifier>(target, owner, maxRules);
                     if (!sim.Wtf && ctrl.PerTargetCooldown > 0f)
-                        SetTargetCooldown(target.Id, ctrl.PerTargetCooldown);
+                        RecordTargetCast(target.Id, maxRules, ctrl.PerTargetCooldown);
                     lastInscribedTargetId = target.Id;
                     target.modifiers.Add(new RohanWrittenRuleModifier
                     {
@@ -768,15 +852,22 @@ namespace Fbt.Core
             EnsureHandDealt(sim, owner);
 
             float dt = Simulation.TickDt * sim.GlobalTimeScale;
+            if (sim.Rounds.Enabled && sim.Rounds.Active && !sim.Rounds.InBuyPhase)
+                roundCombatElapsed = Math.Min(3600f, roundCombatElapsed + dt);
             if (triggerBannerRemaining > 0f)
                 triggerBannerRemaining = Math.Max(0f, triggerBannerRemaining - dt);
 
             float cdDt = Simulation.TickDt * owner.TimeScaleFor(TimeChannel.Cooldown);
             for (int i = targetCooldowns.Count - 1; i >= 0; i--)
             {
-                float rem = targetCooldowns[i].remaining - cdDt;
+                var entry = targetCooldowns[i];
+                float rem = entry.Remaining - cdDt;
                 if (rem <= 1e-4f) targetCooldowns.RemoveAt(i);
-                else targetCooldowns[i] = (targetCooldowns[i].unitId, rem);
+                else
+                {
+                    entry.Remaining = rem;
+                    targetCooldowns[i] = entry;
+                }
             }
         }
 
@@ -795,8 +886,7 @@ namespace Fbt.Core
             }
             if (itemId is ItemId.PigBrick or ItemId.PigBrickPoint or ItemId.FatePig or ItemId.MegaPigShroom)
                 CheckUse(sim, owner, user, ctrl, RohanBookCondition.UsePig);
-            else if (ItemCatalog.SharedCooldownGroup(itemId) == "reaction_charm"
-                || itemId is ItemId.GuardCharm or ItemId.MegaShadowGuard or ItemId.BlackMarketGuard)
+            else if (ItemCatalog.IsCounterOrDefensiveItem(itemId))
                 CheckUse(sim, owner, user, ctrl, RohanBookCondition.UseCounter);
         }
 
@@ -823,7 +913,7 @@ namespace Fbt.Core
         void CheckUse(Simulation sim, Unit owner, Unit caster, RohanStandController ctrl, RohanBookCondition condition)
         {
             if (sim == null || !sim.IsAuthority || owner == null || !owner.IsAlive) return;
-            var target = sim.GetHero(caster);
+            var target = caster != null && caster.Kind == UnitKind.Master ? sim.GetMasterTargetHero(caster) : sim.GetHero(caster);
             if (target == null || !target.IsAlive || target.IsHiddenFromMap || target.IsComboProtected || target.IsProtected) return;
             for (int i = target.modifiers.Count - 1; i >= 0; i--)
             {
@@ -856,7 +946,11 @@ namespace Fbt.Core
             triggerBannerRemaining = RohanBookData.TriggerBannerDuration;
 
             float duration = ctrl.GetPowerDuration((byte)pow, owner);
-            var active = eff == RohanBookEffect.Inventory ? Perception.Find(target, PerceptionEffect.Inventory) : null;
+            var active = eff == RohanBookEffect.Inventory
+                ? Perception.Find(target, PerceptionEffect.Inventory)
+                : eff == RohanBookEffect.Doubles
+                    ? Perception.Find(target, PerceptionEffect.Doubles)
+                    : null;
             RohanCommandDebuffModifier applied = eff switch
             {
                 RohanBookEffect.Cursors => sim.ApplyModifier<RohanCursorModifier>(target, owner, duration),
@@ -872,8 +966,8 @@ namespace Fbt.Core
             if (applied != null)
             {
                 applied.TotalDuration = applied.Remaining;
-                if (applied is RohanInventoryModifier inventory && active != null)
-                    inventory.Seed = active.Seed;
+                if ((applied is RohanInventoryModifier || applied is RohanDoublesModifier) && active != null)
+                    applied.Seed = active.Seed;
                 else
                 {
                     applied.Seed = unchecked((int)NextRand());
@@ -1091,6 +1185,7 @@ namespace Fbt.Core
             if (lastInscribedTargetId >= 0) flags |= 1 << 3;
             if (triggerBannerRemaining > 0f || triggerSeq != 0) flags |= 1 << 4;
             if (isAllyHand) flags |= 1 << 5;
+            if (roundCombatElapsed > 0f) flags |= 1 << 6;
             w.Write(flags);
             w.Write(rngState);
 
@@ -1102,6 +1197,8 @@ namespace Fbt.Core
                 w.Write(usedCondMask);
                 w.Write(usedEffMask);
                 w.Write(usedPowMask);
+                w.Write(condHeat);
+                w.Write(effHeat);
             }
 
             if ((flags & (1 << 1)) != 0)
@@ -1126,8 +1223,9 @@ namespace Fbt.Core
                 w.Write((byte)count);
                 for (int i = 0; i < count; i++)
                 {
-                    w.Write(targetCooldowns[i].unitId);
-                    w.Write(targetCooldowns[i].remaining);
+                    w.Write(targetCooldowns[i].UnitId);
+                    w.Write(targetCooldowns[i].Remaining);
+                    w.Write(targetCooldowns[i].RemainingCasts);
                 }
             }
 
@@ -1143,12 +1241,15 @@ namespace Fbt.Core
                 w.Write(triggerBannerRemaining);
                 w.Write(triggerSeq);
             }
+
+            if ((flags & (1 << 6)) != 0)
+                w.Write(roundCombatElapsed);
         }
 
         public void ReadState(BinaryReader r, Simulation sim)
         {
             byte flags = r.ReadByte();
-            if ((flags & ~0x3F) != 0)
+            if ((flags & ~0x7F) != 0)
                 throw new InvalidDataException("Bad RohanBookCommand flags.");
             uint rng = r.ReadUInt32();
 
@@ -1158,15 +1259,19 @@ namespace Fbt.Core
             bool hasLastTgt = (flags & (1 << 3)) != 0;
             bool hasTrig = (flags & (1 << 4)) != 0;
             bool allyHand = (flags & (1 << 5)) != 0;
+            bool hasRoundElapsed = (flags & (1 << 6)) != 0;
 
             byte c0 = 0, c1 = 0, c2 = 0, e0 = 0, e1 = 0, e2 = 0, p0 = 0, p1 = 0, p2 = 0;
             byte uc = 0, ue = 0, up = 0;
+            ushort readCondHeat = 0, readEffHeat = 0;
             if (dealt)
             {
                 c0 = r.ReadByte(); c1 = r.ReadByte(); c2 = r.ReadByte();
                 e0 = r.ReadByte(); e1 = r.ReadByte(); e2 = r.ReadByte();
                 p0 = r.ReadByte(); p1 = r.ReadByte(); p2 = r.ReadByte();
                 uc = r.ReadByte(); ue = r.ReadByte(); up = r.ReadByte();
+                readCondHeat = r.ReadUInt16();
+                readEffHeat = r.ReadUInt16();
                 bool validHand = allyHand
                     ? (RohanBookData.IsValidAllyCondition(c0) && RohanBookData.IsValidAllyCondition(c1) && RohanBookData.IsValidAllyCondition(c2)
                         && RohanBookData.IsValidAllyEffect(e0) && RohanBookData.IsValidAllyEffect(e1) && RohanBookData.IsValidAllyEffect(e2))
@@ -1224,9 +1329,10 @@ namespace Fbt.Core
                 {
                     int uid = r.ReadInt32();
                     float rem = r.ReadSingle();
-                    if (uid < 0 || uid >= sim.Units.Count || !(rem >= 0f && rem <= 30f))
+                    byte remCasts = r.ReadByte();
+                    if (uid < 0 || uid >= sim.Units.Count || !(rem >= 0f && rem <= 30f) || remCasts > 4)
                         throw new InvalidDataException("Bad RohanBookCommand targetCooldown entry.");
-                    targetCooldowns.Add((uid, rem));
+                    targetCooldowns.Add(new TargetCooldownEntry { UnitId = uid, Remaining = rem, RemainingCasts = remCasts });
                 }
             }
 
@@ -1259,9 +1365,20 @@ namespace Fbt.Core
                     throw new InvalidDataException("Bad RohanBookCommand trigger banner.");
             }
 
+            float readRoundElapsed = 0f;
+            if (hasRoundElapsed)
+            {
+                readRoundElapsed = r.ReadSingle();
+                if (!(readRoundElapsed >= 0f && readRoundElapsed <= 7200f))
+                    throw new InvalidDataException("Bad RohanBookCommand roundCombatElapsed.");
+            }
+
             handDealt = dealt;
             isAllyHand = allyHand;
             rngState = rng;
+            condHeat = readCondHeat;
+            effHeat = readEffHeat;
+            roundCombatElapsed = readRoundElapsed;
             cond0 = c0; cond1 = c1; cond2 = c2;
             eff0 = e0; eff1 = e1; eff2 = e2;
             pow0 = p0; pow1 = p1; pow2 = p2;
@@ -1280,6 +1397,9 @@ namespace Fbt.Core
             handDealt = false;
             isAllyHand = false;
             rngState = 0x51A7F3C9u;
+            condHeat = 0;
+            effHeat = 0;
+            roundCombatElapsed = 0f;
             cond0 = cond1 = cond2 = 0;
             eff0 = eff1 = eff2 = 0;
             pow0 = pow1 = pow2 = 0;

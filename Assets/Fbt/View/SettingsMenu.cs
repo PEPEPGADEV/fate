@@ -68,6 +68,7 @@ namespace Fbt.View
             ActionBinding.PauseMatch,
             ActionBinding.Ping,
             ActionBinding.DrawStory,
+            ActionBinding.RemovePortal,
         };
 
         readonly GameSettings settings;

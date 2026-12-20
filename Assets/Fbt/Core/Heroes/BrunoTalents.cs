@@ -54,8 +54,7 @@ namespace Fbt.Core
         /// <summary>
         /// Red 1 — Old opezdal memories: Bruno may place new zipper portals (F) while hidden inside a portal
         /// (originating from the linked portal nearest the cursor, with a 0.26 + 0.20 = 0.46 s enemy-visible forming delay),
-        /// regenerates 1.5% Max HP/s while hidden inside a portal, stays hidden +1.0 s longer, and entering a portal is no longer
-        /// interrupted by stuns (still cannot initiate while stunned).
+        /// regenerates 1.5% Max HP/s while hidden inside a portal, and stays hidden +1.0 s longer.
         /// </summary>
         public const int OldOpezdalMemories = 12;
 
@@ -122,8 +121,8 @@ namespace Fbt.Core
         public const int UnzipMarkMaxStacks = 20;
 
         // Yellow 4 (ZIPPER MINE) tuning
-        public const float ZipperMineTriggerRadius = 140f;
-        public const float ZipperMineClickRadius = 195f;
+        public const float ZipperMineTriggerRadius = 200f;
+        public const float ZipperMineClickRadius = 255f;
         public const float ZipperMineStunDuration = 1.50f;
         public const float ZipperMinePortalCooldown = 10.0f;
         public const float ZipperMineDamageAgiMult = 1.60f;

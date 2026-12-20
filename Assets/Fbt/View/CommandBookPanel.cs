@@ -14,7 +14,7 @@ namespace Fbt.View
     ///   - supports 3 rule slots per hand (Slots I &amp; II composed manually, Slot III auto-assembled from leftover words),
     ///     manual switching via tabs / queue / keys 1-3 (or RMB on D in combat), and sequential auto-advance on D;
     ///   - opens via D (empty draft, or casting D on ground / self) and closes cleanly on ESC / D / backdrop;
-    ///   - displays a dramatic manga-page reveal banner to all players when a hidden inscribed rule triggers.
+    ///   - displays a dramatic manga-page reveal banner to the owner, the triggered target, and spectators.
     /// </summary>
     public sealed class CommandBookPanel : IHudModal
     {
@@ -48,7 +48,7 @@ namespace Fbt.View
         // Keep the draft and wire format for optional tiers, but only expose two choices.
         const bool PowerChoiceEnabled = false;
         const float DefaultEnemyDuration = 10f;
-        const float DefaultAllyDuration = 6f;
+        const float DefaultAllyDuration = 15f;
         const float DefaultArmGraceSeconds = 1.5f;
         const byte DefaultPowerId = 3;
 
@@ -178,7 +178,7 @@ namespace Fbt.View
                 4 => new WordEntry(id, "Под ударом",
                     "Если союзник получит вражеский контроль или 300 и более урона от врагов"),
                 5 => new WordEntry(id, "Плечом к плечу",
-                    "Если союзник окажется в пределах 380 от Рохана или Стенда (задержка проверки 0,4 с)"),
+                    "Если союзник окажется в пределах 380 от Рохана или Стенда, а для самого Рохана — от союзного героя (задержка проверки 0,4 с)"),
                 6 => new WordEntry(id, "Взгляд дуэлянта",
                     "Если союзник будет 1 с подряд смотреть на видимого вражеского героя в пределах 650"),
                 _ => new WordEntry(0, "—", ""),
@@ -186,7 +186,7 @@ namespace Fbt.View
             : id switch
             {
                 1 => new WordEntry(id, "Покажет спину",
-                    "Если цель в пределах 600 будет повёрнута спиной к врагу дольше 1 с"),
+                    "Если цель в пределах 600 будет повёрнута спиной к врагу дольше 1 с (только пока Рохан в радиусе 1500)"),
                 2 => new WordEntry(id, "Отдалится от Рохана",
                     "Если цель войдёт в радиус 700 от Рохана, а затем отойдёт дальше 800"),
                 3 => new WordEntry(id, "Применит свинью",
@@ -206,25 +206,25 @@ namespace Fbt.View
             ? id switch
             {
                 1 => new WordEntry(id, "Сюжетная броня",
-                    "Сильное очищение, барьер 4,5 × ИНТ на 6 с и отталкивание врагов в радиусе 250",
+                    "Сильное очищение, барьер 4,5 × ИНТ на 15 с и отталкивание врагов в радиусе 250",
                     "союзник получит сильное очищение, барьер 4,5 × ИНТ и оттолкнёт врагов в радиусе 250", "БРН"),
                 2 => new WordEntry(id, "Протагонист",
-                    "+15 ко всем характеристикам на 6 с и +1 LVL к следующему боевому умению или рывку",
+                    "+15 ко всем характеристикам на 15 с и +1 LVL к следующему боевому умению или рывку",
                     "союзник получит +15 ко всем характеристикам и +1 LVL к следующему боевому умению или рывку", "+1"),
                 3 => new WordEntry(id, "Монтаж",
-                    "Перезарядка ускорена в 1,6× и +40 к скорости передвижения на 6 с",
+                    "Перезарядка ускорена в 1,6× и +40 к скорости передвижения на 15 с",
                     "перезарядка способностей союзника ускорится в 1,6×, а скорость передвижения вырастет на +40", "×1,6"),
                 4 => new WordEntry(id, "Второе дыхание",
-                    "Лечение на 4 × ИНТ и 30% вампиризма от урона по героям на 6 с",
+                    "Лечение на 4 × ИНТ и 30% вампиризма от урона по героям на 15 с",
                     "союзник восстановит 4 × ИНТ здоровья и получит 30% вампиризма от урона по героям", "ОЗ"),
                 5 => new WordEntry(id, "Авторская неприкосновенность",
-                    "Предохранитель на 4 с на обидчика или ближайшего врага в 700, иначе щит LVL 2 на 6 с",
+                    "Предохранитель на 4 с на обидчика или ближайшего врага в 700, иначе щит LVL 2 на 15 с",
                     "на обидчика или ближайшего врага в радиусе 700 наложится Предохранитель на 4 с, иначе союзник получит щит LVL 2", "ЗАЩ"),
                 6 => new WordEntry(id, "За кадром",
-                    "Невидимость 2,5 с, бегущий двойник, +25% скорости и защита от замедлений на 6 с",
+                    "Невидимость 2,5 с, бегущий двойник, +25% скорости и защита от замедлений на 15 с",
                     "союзник станет невидимым на 2,5 с с бегущим двойником и получит +25% скорости и защиту от замедлений", "НЕВ"),
                 7 => new WordEntry(id, "Всеведущий сценарий",
-                    "Аура истинного зрения 750 и +15% урона по видимым врагам на 6 с",
+                    "Аура истинного зрения 750 и +15% урона по видимым врагам на 15 с",
                     "союзник получит ауру истинного зрения радиусом 750 и +15% к урону по видимым врагам", "ЗРН"),
                 _ => new WordEntry(0, "—", "", "—"),
             }
@@ -271,6 +271,7 @@ namespace Fbt.View
                 return;
             }
             if (!TryFindCommandBook(world, commandHero, out var book, out var state)) return;
+            if (GameSettings.Current.LockCommandBookWhenFull && state.AllSlotsConfigured) return;
             lastWorld = world;
             lastOwner = commandHero;
             lastBook = book;
@@ -958,7 +959,7 @@ namespace Fbt.View
                         && s.TriggerBannerRemaining > bestRem
                         && s.LastTriggeredCondId > 0 && s.LastTriggeredEffId > 0)
                     {
-                        if (!CanSeeTriggeredReveal(world, ownHero, u, s.LastTriggeredTargetId))
+                        if (!CanSeeTriggeredReveal(ownHero, u, s.LastTriggeredTargetId))
                             continue;
                         bestRem = s.TriggerBannerRemaining;
                         bestOwner = u;
@@ -970,14 +971,11 @@ namespace Fbt.View
             return bestOwner != null;
         }
 
-        static bool CanSeeTriggeredReveal(Simulation world, Unit ownHero, Unit owner, int targetId)
+        internal static bool CanSeeTriggeredReveal(Unit ownHero, Unit owner, int targetId)
         {
             if (ownHero == null) return true;
-            if (ownHero.Team == owner.Team) return true;
-            if (targetId < 0) return false;
-            if (targetId == ownHero.Id) return true;
-            var victim = world.GetUnit(targetId);
-            return victim != null && (victim.Team == ownHero.Team || world.IsVisibleTo(victim, ownHero));
+            if (owner != null && ownHero.Id == owner.Id) return true;
+            return targetId >= 0 && targetId == ownHero.Id;
         }
 
         void BuildRevealBanner()

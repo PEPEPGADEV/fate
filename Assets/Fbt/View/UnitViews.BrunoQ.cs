@@ -23,21 +23,6 @@ namespace Fbt.View
             public readonly LineRenderer[] PortalReachRings = new LineRenderer[BrunoD.MaxPortalsCap];
             public readonly LineRenderer[] PortalVectorTargetRings = new LineRenderer[BrunoD.MaxPortalsCap];
             public LineRenderer PortalVectorArc;
-            readonly int[] cachedReachPortalIds = new int[BrunoD.MaxPortalsCap];
-            readonly float[] cachedReachRadii = new float[BrunoD.MaxPortalsCap];
-            readonly int[] cachedTargetPortalIds = new int[BrunoD.MaxPortalsCap];
-            readonly float[] cachedTargetRadii = new float[BrunoD.MaxPortalsCap];
-
-            void ResetBrunoQOverlayCache()
-            {
-                for (int i = 0; i < BrunoD.MaxPortalsCap; i++)
-                {
-                    cachedReachPortalIds[i] = -1;
-                    cachedReachRadii[i] = -1f;
-                    cachedTargetPortalIds[i] = -1;
-                    cachedTargetRadii[i] = -1f;
-                }
-            }
 
             void EnsureBrunoQOverlays()
             {
@@ -48,7 +33,6 @@ namespace Fbt.View
                     PortalVectorTargetRings[i] = CreateBrunoLine(OverlayRoot.transform, $"PortalVectorTargetRing{i}", 0.075f, loop: true);
                 }
                 PortalVectorArc = CreateBrunoLine(OverlayRoot.transform, "PortalVectorArc", 0.065f, loop: false);
-                ResetBrunoQOverlayCache();
             }
 
             void HideBrunoQOverlays()
@@ -76,7 +60,6 @@ namespace Fbt.View
                 ArmVfx?.Hide();
                 PortalArmVfx?.Hide();
                 RestoreHiddenStandForearm();
-                ResetBrunoQOverlayCache();
             }
 
             void CleanupBrunoQ()
@@ -89,15 +72,12 @@ namespace Fbt.View
                 System.Array.Clear(PortalReachRings, 0, PortalReachRings.Length);
                 System.Array.Clear(PortalVectorTargetRings, 0, PortalVectorTargetRings.Length);
                 PortalVectorArc = null;
-                ResetBrunoQOverlayCache();
             }
 
             public void SyncBrunoQPortalOverlays(UnitViews owner, Unit unit, BrunoD d, bool ownHeroUnit)
             {
                 if (!ownHeroUnit || d == null || d.PortalCount <= 0
-                    || d.Phase == BrunoZipperPhase.Hidden
-                    || d.Phase == BrunoZipperPhase.UppercutWindup
-                    || d.Phase == BrunoZipperPhase.GrabWindup)
+                    || (d.Phase != BrunoZipperPhase.None && d.Phase != BrunoZipperPhase.Approaching))
                     return;
 
                 var q = BrunoQ.Of(unit);
@@ -114,6 +94,7 @@ namespace Fbt.View
                 for (int i = 0; i < count; i++)
                 {
                     var p = d.GetPortal(i);
+                    if (p.IsMineSnapped) continue;
                     var lr = PortalReachRings[i];
                     float dPosSq = System.Numerics.Vector2.DistanceSquared(unit.Position, p.Position);
                     float dSurfSq = System.Numerics.Vector2.DistanceSquared(unit.Position, p.SurfacePosition);
@@ -134,14 +115,10 @@ namespace Fbt.View
                         SetLineColor(lr, BrunoPortalReachIdle, BrunoPortalReachIdle);
                     }
 
-                    // Portals are static: sample ground-conformed ring geometry ONCE per portal id (0 raycasts/frame steady state!).
-                    if (cachedReachPortalIds[i] != p.Id || Mathf.Abs(cachedReachRadii[i] - reachM) > 0.01f)
-                    {
-                        Vector3 groundCenter = WorldScale.ToWorld(p.Position);
-                        DrawBrunoCircle(lr, groundCenter, Vector3.up, reachM, 44, 0f, sampleVisualGround: true);
-                        cachedReachPortalIds[i] = p.Id;
-                        cachedReachRadii[i] = reachM;
-                    }
+                    // DrawBrunoCircle caches exact (center, radius, MapWorld) per LineRenderer -> 0 raycasts/frame steady state
+                    // while staying accurate across round resets (portal ID reuse) and prediction reconciliations.
+                    Vector3 groundCenter = WorldScale.ToWorld(p.Position);
+                    DrawBrunoCircle(lr, groundCenter, Vector3.up, reachM, 44, 0f, sampleVisualGround: true);
                 }
 
                 if (hasStandby && qReady)
@@ -153,6 +130,7 @@ namespace Fbt.View
                     for (int j = 0; j < count; j++)
                     {
                         var pExit = d.GetPortal(j);
+                        if (pExit.IsMineSnapped) continue;
                         bool reachableAsExit = false;
                         for (int i = 0; i < count; i++)
                         {
@@ -173,13 +151,8 @@ namespace Fbt.View
                         var targetLr = PortalVectorTargetRings[j];
                         SetLineActive(targetLr, true);
                         SetLineColor(targetLr, goldA, goldB);
-                        if (cachedTargetPortalIds[j] != pExit.Id || Mathf.Abs(cachedTargetRadii[j] - aimM) > 0.01f)
-                        {
-                            Vector3 exitGround = WorldScale.ToWorld(pExit.Position);
-                            DrawBrunoCircle(targetLr, exitGround, Vector3.up, aimM, 36, 0f, sampleVisualGround: true);
-                            cachedTargetPortalIds[j] = pExit.Id;
-                            cachedTargetRadii[j] = aimM;
-                        }
+                        Vector3 exitGround = WorldScale.ToWorld(pExit.Position);
+                        DrawBrunoCircle(targetLr, exitGround, Vector3.up, aimM, 36, 0f, sampleVisualGround: true);
                     }
 
                     int qIdx = IndexOfAbility(unit, q);
@@ -188,17 +161,21 @@ namespace Fbt.View
                             || (unit.Casting == q && unit.CastTarget.IsVector));
                     if (aimingQVector)
                     {
-                        var arcEntry = entryPortal;
-                        var arcExit = exitPortal;
+                        bool resolvedArc = false;
+                        BrunoZipperPortal arcEntry = default;
+                        BrunoZipperPortal arcExit = default;
                         if (unit.Casting == q && unit.CastTarget.IsVector)
-                            q.TryResolvePortalPair(unit, unit.CastTarget.Point, out arcEntry, out arcExit, q.PortalReachRadius + 40f, q.PortalAimRadius + 40f);
+                            resolvedArc = q.TryResolvePortalPair(unit, unit.CastTarget.Point, out arcEntry, out arcExit, q.PortalReachRadius + 40f, q.PortalAimRadius + 40f);
                         else if (owner.playerInput != null && owner.playerInput.TryGetVectorAnchorPoint(out var vecAnchor))
-                            q.TryResolvePortalPair(unit, vecAnchor, out arcEntry, out arcExit);
+                            resolvedArc = q.TryResolvePortalPair(unit, vecAnchor, out arcEntry, out arcExit);
 
-                        GetCachedPortalPose(arcEntry, out Vector3 entryCenter, out _);
-                        GetCachedPortalPose(arcExit, out Vector3 exitCenter, out _);
-                        SetLineActive(PortalVectorArc, true);
-                        DrawBrunoArc(PortalVectorArc, entryCenter, exitCenter, OverlayPhase);
+                        if (resolvedArc)
+                        {
+                            GetCachedPortalPose(arcEntry, out Vector3 entryCenter, out _);
+                            GetCachedPortalPose(arcExit, out Vector3 exitCenter, out _);
+                            SetLineActive(PortalVectorArc, true);
+                            DrawBrunoArc(PortalVectorArc, entryCenter, exitCenter, OverlayPhase);
+                        }
                     }
                 }
             }

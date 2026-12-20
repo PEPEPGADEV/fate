@@ -468,7 +468,11 @@ namespace Fbt.View
             {
                 ClearBeerPs(rig.BubblesPs);
                 ClearBeerPs(rig.PlusesPs);
-                if (active) { rig.BubblesPs.Play(); rig.PlusesPs.Play(); }
+                if (active)
+                {
+                    rig.BubblesPs.Play();
+                    if (!unit.HealingDisabled) rig.PlusesPs.Play();
+                }
             }
 
             float simSpeed = Mathf.Max(0.001f, unit.TimeScale);
@@ -516,6 +520,14 @@ namespace Fbt.View
                     rig.ActiveElapsed = 0f;
                     rig.PopPulse = Mathf.Max(rig.PopPulse, 1f);
                     rig.BubblesPs.Play();
+                    if (!unit.HealingDisabled) rig.PlusesPs.Play();
+                }
+                else if (unit.HealingDisabled && rig.PlusesPs.isEmitting)
+                {
+                    rig.PlusesPs.Stop(true, ParticleSystemStopBehavior.StopEmitting);
+                }
+                else if (!unit.HealingDisabled && !rig.PlusesPs.isEmitting)
+                {
                     rig.PlusesPs.Play();
                 }
                 float dt = frameDt * simSpeed;

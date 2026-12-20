@@ -141,6 +141,10 @@ namespace Fbt.Core
         }
 
         internal override bool IsComboProtectedActive(Unit caster) => Stage == RohanComboStage.Reviving;
+        internal override bool PausesDefeatTimer(Unit caster) => BlocksRoundEnd(caster);
+        internal override bool HasPendingRoundRevive(Unit caster) => Stage == RohanComboStage.DeadDelay;
+        internal override bool BlocksRoundEnd(Unit caster) =>
+            Stage == RohanComboStage.DeadDelay || (Stage == RohanComboStage.Reviving && caster != null && caster.IsAlive);
         internal override bool IgnoresStunDuringActive(Unit caster) => Stage == RohanComboStage.Reviving;
         internal override bool IsComboAnchoredActive(Unit caster) => Stage == RohanComboStage.Reviving;
         internal override bool BlocksActions(Unit caster) => Stage == RohanComboStage.Reviving;
@@ -148,7 +152,7 @@ namespace Fbt.Core
             Stage == RohanComboStage.Reviving && order.Kind != OrderKind.Aim;
         internal override bool AllowsOrderBuffering(Unit caster) => Stage != RohanComboStage.Reviving;
 
-        protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
+        void Arm()
         {
             Stage = RohanComboStage.Armed;
             StageRemaining = ArmWindow;
@@ -157,9 +161,38 @@ namespace Fbt.Core
             timeStopEnded = false;
         }
 
+        protected internal override void PrepareCast(Simulation sim, Unit caster, CastTarget target)
+        {
+            // Arm before start-of-cast listeners (such as skill-triggered Bleed) so dying
+            // to bleed proc'd by pressing G still triggers Daga Kotowaru's resurrection.
+            Arm();
+        }
+
+        protected internal override void OnCastInterrupted(Simulation sim, Unit caster)
+        {
+            if (caster != null && caster.IsAlive && Stage == RohanComboStage.Armed)
+                ResetSnapshotState();
+        }
+
+        protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) => Arm();
+
         internal override void OnOwnerKilled(Simulation sim, Unit caster)
         {
-            if (Stage != RohanComboStage.Armed || caster == null) return;
+            if (caster == null) return;
+            if (Stage == RohanComboStage.Reviving)
+            {
+                ResetSnapshotState();
+                if (sim == null || sim.IsAuthority)
+                    caster.SyncRoundRevivePending();
+                return;
+            }
+            if (Stage == RohanComboStage.DeadDelay)
+            {
+                if (sim == null || sim.IsAuthority)
+                    caster.SyncRoundRevivePending();
+                return;
+            }
+            if (Stage != RohanComboStage.Armed) return;
             Stage = RohanComboStage.DeadDelay;
             StageRemaining = ReviveDelay;
             ReviveStartHealth = 0f;
@@ -171,13 +204,11 @@ namespace Fbt.Core
 
         internal override void OnPreventRevive(Simulation sim, Unit caster)
         {
-            if (Stage == RohanComboStage.Armed || Stage == RohanComboStage.DeadDelay)
+            if (Stage == RohanComboStage.Armed || Stage == RohanComboStage.DeadDelay || Stage == RohanComboStage.Reviving)
             {
-                Stage = RohanComboStage.None;
-                StageRemaining = 0f;
-                ReviveStartHealth = 0f;
-                pushTimer = 0f;
-                timeStopEnded = false;
+                ResetSnapshotState();
+                if (caster != null && (sim == null || sim.IsAuthority))
+                    caster.SyncRoundRevivePending();
             }
         }
 
@@ -223,7 +254,10 @@ namespace Fbt.Core
             float targetHp = Math.Max(1f, caster.MaxHealth * ReviveHealthPercent * 0.01f);
             float desiredHp = ReviveStartHealth + (targetHp - ReviveStartHealth) * progress;
             if (sim.IsAuthority && caster.Health < desiredHp)
+            {
                 caster.Health = Math.Min(caster.MaxHealth, desiredHp);
+                sim.SyncSharedCompanionHealth(caster);
+            }
 
             if (!timeStopEnded)
             {
@@ -269,18 +303,24 @@ namespace Fbt.Core
 
             if (sim.IsAuthority)
             {
-                caster.RoundRevivePending = DanteClockModifier.Of(caster) != null;
+                caster.SyncRoundRevivePending();
                 caster.Health = Math.Min(caster.MaxHealth, ReviveStartHealth);
+                sim.SyncSharedCompanionHealth(caster);
                 if (wasDead)
                 {
-                    var pos = caster.Position;
-                    if (sim.Nav != null && sim.Nav.IsLoaded) pos = sim.Nav.NearestFree(pos, MapNavGrid.ZoneArena);
+                    var pos = sim.ResolveNearestInCurrentZone(caster.Position, caster.Position);
                     caster.Position = sim.FindClearSpace(caster, pos);
                     for (int h = 0; h < caster.history.Length; h++) caster.history[h] = caster.Position;
                     caster.LastTeleportTick = sim.Tick;
                 }
-                caster.Casting = null;
-                caster.Dash = null;
+                if (caster.Casting != null)
+                    sim.CancelCast(caster, startCooldown: false);
+                if (caster.Dash != null)
+                    sim.EndDash(caster, DashEnd.Interrupted);
+                sim.DisplaceUnit(caster);
+                for (int i = 0; i < caster.abilities.Count; i++)
+                    if (caster.abilities[i] != this)
+                        caster.abilities[i].CancelActive(sim, caster);
                 caster.Knockback = null;
                 caster.MoveTarget = null;
                 caster.AttackWardId = -1;
@@ -323,7 +363,10 @@ namespace Fbt.Core
                     sim.SyncTimeScales();
                 float targetHp = Math.Max(1f, caster.MaxHealth * ReviveHealthPercent * 0.01f);
                 if (caster.Health < targetHp)
+                {
                     caster.Health = Math.Min(caster.MaxHealth, targetHp);
+                    sim.SyncSharedCompanionHealth(caster);
+                }
 
                 caster.modifiers.RemoveAll(m => m is RohanComboAwakenedModifier);
                 caster.modifiers.Add(new RohanComboAwakenedModifier
@@ -418,8 +461,7 @@ namespace Fbt.Core
             if (caster == null) return;
             if (sim == null || sim.IsAuthority)
             {
-                if (DanteClockModifier.Of(caster) == null)
-                    caster.RoundRevivePending = false;
+                caster.SyncRoundRevivePending();
                 bool removedTimeStop = caster.modifiers.RemoveAll(m => m is RohanComboTimeStopModifier) > 0;
                 caster.modifiers.RemoveAll(m => m is RohanComboAwakenedModifier);
                 if (removedTimeStop && sim != null)

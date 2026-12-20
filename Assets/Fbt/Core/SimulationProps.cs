@@ -456,7 +456,7 @@ namespace Fbt.Core
         /// <summary>Removes all temporary dynamic props (and their electrification state) inside snow-arena <paramref name="slot"/>.</summary>
         public void RemoveTemporaryPropsInSnowSlot(int slot)
         {
-            if (slot < 0 || slot >= MapNavGrid.MaxSnowArenaSlots || dynamicProps.Count == 0) return;
+            if (slot < 0 || slot >= MapNavGrid.MaxSnowArenaSlots) return;
             for (int i = dynamicProps.Count - 1; i >= 0; i--)
             {
                 var dp = dynamicProps[i];
@@ -467,6 +467,12 @@ namespace Fbt.Core
                 for (int e = electrifiedProps.Count - 1; e >= 0; e--)
                     if (electrifiedProps[e].PropId == propId)
                         electrifiedProps.RemoveAt(e);
+            }
+            for (int u = 0; u < units.Count; u++)
+            {
+                var unit = units[u];
+                for (int a = 0; a < unit.abilities.Count; a++)
+                    unit.abilities[a].ClearInSnowSlot(this, unit, slot);
             }
         }
 

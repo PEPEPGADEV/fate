@@ -17,20 +17,8 @@ namespace Fbt.View
         readonly MaterialPropertyBlock block = new MaterialPropertyBlock();
         readonly List<Material> materials = new List<Material>();
 
-        static readonly float[] CandidateAngleOffsets =
-        {
-            0f,
-            Mathf.PI * 0.5f,
-            -Mathf.PI * 0.5f,
-            Mathf.PI,
-            Mathf.PI * 0.25f,
-            -Mathf.PI * 0.25f,
-            Mathf.PI * 0.75f,
-            -Mathf.PI * 0.75f,
-        };
-        static readonly float[] PullbackScales = { 0.75f, 0.5f, 0.25f };
         const float DefaultOffsetMeters = 1.65f;
-        const float DefaultOffsetSim = DefaultOffsetMeters / WorldScale.MetersPerUnit;
+        const float MaxGroundSnapDeltaMeters = 1.2f;
 
         internal readonly Renderer[] Renderers;
         internal Renderer Ring => ring;
@@ -91,79 +79,31 @@ namespace Fbt.View
         internal static Vector3 Displacement(Vector3 ground, int seed, int unitId, MapNavGrid nav = null, Vec2? simOrigin = null)
         {
             float baseAngle = Mathf.Repeat((seed & 65535) / 65536f + unitId * 0.381966f, 1f) * 2f * Mathf.PI;
+            float dx = Mathf.Cos(baseAngle) * DefaultOffsetMeters;
+            float dz = Mathf.Sin(baseAngle) * DefaultOffsetMeters;
+            float targetWx = ground.x + dx;
+            float targetWz = ground.z + dz;
+            float dy = 0f;
+
             if (nav == null || !nav.IsLoaded)
             {
-                var delta = new Vector3(Mathf.Cos(baseAngle), 0f, Mathf.Sin(baseAngle)) * DefaultOffsetMeters;
-                delta.y = WorldScale.GroundY(ground.x + delta.x, ground.z + delta.z) - ground.y;
-                return delta;
+                dy = WorldScale.GroundY(targetWx, targetWz) - ground.y;
             }
-
-            var origin = simOrigin ?? WorldScale.ToSim(ground);
-            byte originZone = nav.ZoneId(origin.X, origin.Y);
-            ushort originComp = nav.ComponentId(origin.X, origin.Y);
-            float originHeight = nav.GroundHeight(origin.X, origin.Y);
-
-            Vec2 preferredCand = origin + new Vec2(Mathf.Cos(baseAngle), Mathf.Sin(baseAngle)) * DefaultOffsetSim;
-            Vec2 bestFree = origin;
-            float bestDistSq = -1f;
-
-            for (int i = 0; i < CandidateAngleOffsets.Length; i++)
+            else
             {
-                float a = baseAngle + CandidateAngleOffsets[i];
-                var cand = origin + new Vec2(Mathf.Cos(a), Mathf.Sin(a)) * DefaultOffsetSim;
-                if (nav.TraceSegment(origin, cand, out var lastFree))
+                var origin = simOrigin ?? WorldScale.ToSim(ground);
+                var targetSim = new Vec2(targetWx / WorldScale.MetersPerUnit, targetWz / WorldScale.MetersPerUnit);
+                byte originZone = nav.ZoneId(origin.X, origin.Y);
+                if (nav.IsWalkablePoint(targetSim.X, targetSim.Y)
+                    && (originZone == MapNavGrid.ZoneOutside || nav.ZoneId(targetSim.X, targetSim.Y) == originZone))
                 {
-                    if (IsCleanWalkable(nav, cand, originZone, originComp))
-                        return SimTargetToWorldDelta(ground, cand);
-                }
-                else if (IsCleanWalkable(nav, lastFree, originZone, originComp))
-                {
-                    float distSq = Vec2.DistanceSquared(origin, lastFree);
-                    if (distSq > bestDistSq)
-                    {
-                        bestDistSq = distSq;
-                        bestFree = lastFree;
-                    }
+                    float deltaY = WorldScale.GroundY(targetWx, targetWz) - ground.y;
+                    if (Mathf.Abs(deltaY) <= MaxGroundSnapDeltaMeters)
+                        dy = deltaY;
                 }
             }
 
-            if (bestDistSq >= 400f)
-                return SimTargetToWorldDelta(ground, bestFree);
-
-            // Fallback when origin sits on a non-walkable edge where TraceSegment stops immediately:
-            // try pulled-back walkable samples along the candidate directions at matching elevation.
-            for (int s = 0; s < PullbackScales.Length; s++)
-            {
-                float dist = DefaultOffsetSim * PullbackScales[s];
-                for (int i = 0; i < CandidateAngleOffsets.Length; i++)
-                {
-                    float a = baseAngle + CandidateAngleOffsets[i];
-                    var cand = origin + new Vec2(Mathf.Cos(a), Mathf.Sin(a)) * dist;
-                    if (IsCleanWalkable(nav, cand, originZone, originComp)
-                        && Mathf.Abs(nav.GroundHeight(cand.X, cand.Y) - originHeight) <= MapNavGrid.MaxStepHeight)
-                        return SimTargetToWorldDelta(ground, cand);
-                }
-            }
-
-            var settled = originComp != 0
-                ? nav.NearestFreeInComponent(preferredCand, originComp, originZone)
-                : nav.NearestFree(preferredCand, originZone);
-            return SimTargetToWorldDelta(ground, settled);
-        }
-
-        static bool IsCleanWalkable(MapNavGrid nav, Vec2 pt, byte originZone, ushort originComp)
-        {
-            if (!nav.IsWalkablePoint(pt.X, pt.Y)) return false;
-            if (originZone != MapNavGrid.ZoneOutside && nav.ZoneId(pt.X, pt.Y) != originZone) return false;
-            if (originComp != 0 && nav.ComponentId(pt.X, pt.Y) != originComp) return false;
-            return true;
-        }
-
-        static Vector3 SimTargetToWorldDelta(Vector3 ground, Vec2 targetSim)
-        {
-            float wx = targetSim.X * WorldScale.MetersPerUnit;
-            float wz = targetSim.Y * WorldScale.MetersPerUnit;
-            return new Vector3(wx - ground.x, WorldScale.GroundY(wx, wz) - ground.y, wz - ground.z);
+            return new Vector3(dx, dy, dz);
         }
 
         internal void Show(Vector3 offset)

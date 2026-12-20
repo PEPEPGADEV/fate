@@ -147,9 +147,9 @@ namespace Fbt.View
                 string activeSummary = beneficial
                     ? $"{DescriptionBlocks.Val("Активно:")} Выберите {choices} для двух правил. Третье сложится из оставшихся слов. "
                         + (beneficialAwakened
-                            ? $"Примените D на себя или союзника (дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(castRange, "0"))}), чтобы вписать благословение — на одном союзнике может действовать до {DescriptionBlocks.Val("2")} правил одновременно."
-                            : $"Примените D на союзного героя (дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(castRange, "0"))}), чтобы вписать благословение — у полосы здоровья союзника появятся две иконки: условие и благословение.")
-                        + " При выполнении условия союзник мгновенно получает выбранное благословение."
+                            ? $"Примените D на себя или союзника (дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(castRange, "0"))}), чтобы вписать благословение — на одной цели может действовать до {DescriptionBlocks.Val("2")} правил одновременно."
+                            : $"Примените D на союзного героя или на себя (дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(castRange, "0"))}), чтобы вписать благословение — у полосы здоровья цели появятся две иконки: условие и благословение.")
+                        + " При выполнении условия цель мгновенно получает выбранное благословение."
                     : $"{DescriptionBlocks.Val("Активно:")} Выберите {choices} для двух правил. Третье сложится из оставшихся слов. "
                         + (enemyAreaAwakened
                             ? $"Примените D, чтобы вписать правило {DescriptionBlocks.Val($"всем видимым врагам в радиусе {DescriptionBlocks.Num(castRange, "0")}")} — на одной цели может действовать до {DescriptionBlocks.Val("2")} правил одновременно."
@@ -164,11 +164,11 @@ namespace Fbt.View
                         ? $"Пока противник в поле зрения, Рохан и вся его команда при осмотре видят, сколько осталось до готовности его способностей и комбо. При осмотре и в таблице счёта вся команда видит предметы противника, их заряды и время перезарядки {DescriptionBlocks.Val("даже в тумане войны")}."
                         : $"Пока противник в поле зрения, Рохан при осмотре видит, сколько осталось до готовности его способностей и комбо. При осмотре и в таблице счёта Рохан видит предметы противника, их заряды и время перезарядки {DescriptionBlocks.Val("даже в тумане войны")}.")
                     .Stat("Запись правил", (enemyAreaAwakened
-                        ? $"по площади {DescriptionBlocks.Val(DescriptionBlocks.Num(castRange, "0"))} · до 2 правил на цель"
+                        ? $"по площади {DescriptionBlocks.Val(DescriptionBlocks.Num(castRange, "0"))} · до 2 правил на цель (КД после 2-го)"
                         : beneficialAwakened
-                            ? $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(castRange, "0"))} · на себя и союзников · до 2 правил на цель"
+                            ? $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(castRange, "0"))} · на себя и союзников · до 2 правил на цель (КД после 2-го)"
                             : beneficial
-                                ? $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(castRange, "0"))} · на союзных героев"
+                                ? $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(castRange, "0"))} · на себя и союзников"
                                 : $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(castRange, "0"))}") + $" · слотов {DescriptionBlocks.Val("3 (2 + авто)")} · КД на цель {DescriptionBlocks.Val(DescriptionBlocks.Sec(perTargetCd, "0.#"))}")
                     .Stat("Выбор", beneficial
                         ? $"по 3 варианта из {RohanBookData.AllyConditionCount} условий и {RohanBookData.AllyEffectCount} благословений"
@@ -213,9 +213,9 @@ namespace Fbt.View
                     b.Talent("yellow", "Написать историю", $"Режим рисования ({DescriptionBlocks.Val(bindText)}): ЛКМ — чернильные стены на {DescriptionBlocks.Sec(RohanTalents.StoryWallDuration, "0")} (не блокируют союзников; работают как щит LVL {wallLvl} против вражеских снарядов и рывков и разрушаются атаками LVL {wallLvl + 1}+), ПКМ — широкие полосы-ластики для прохода сквозь стены и возвышенности.");
                 }
                 if (beneficial)
-                    b.Talent("red", "Искусство во благо", $"Превращает D в Книгу благословений для союзников ({RohanBookData.AllyConditionCount} условий × {RohanBookData.AllyEffectCount} благословений на {DescriptionBlocks.Val(DescriptionBlocks.Sec(RohanTalents.BeneficialArtDuration, "0"))}) и делится разведкой Рохана (перезарядки, предметы, а с «Редакторским взглядом» — и золото) со всей командой.");
+                    b.Talent("red", "Искусство во благо", $"Превращает D в Книгу благословений для союзников и самого Рохана ({RohanBookData.AllyConditionCount} условий × {RohanBookData.AllyEffectCount} благословений на {DescriptionBlocks.Val(DescriptionBlocks.Sec(RohanTalents.BeneficialArtDuration, "0"))}) и делится разведкой Рохана (перезарядки, предметы, а с «Редакторским взглядом» — и золото) со всей командой.");
                 if (RohanTalents.HasHarmfulArt(u))
-                    b.Talent("red", "Искусство во вред", $"Длительность эффектов D увеличена до {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(RohanBookData.FixedDuration + RohanTalents.HarmfulArtBookDurationBonus, "0"))}, урон вырывания страницы — до {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(RohanTalents.HarmfulArtPageMaxHealthPercent, "0")}% макс. здоровья")}, а каждая вырванная страница копится на враге до конца раунда (пороги 3–8).");
+                    b.Talent("red", "Искусство во вред", $"Длительность эффектов D увеличена до {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(RohanBookData.FixedDuration + RohanTalents.HarmfulArtBookDurationBonus, "0"))}, в первые {DescriptionBlocks.Val(DescriptionBlocks.Sec(RohanTalents.HarmfulArtTopBarWindowSeconds, "0"))} раунда D можно применять глобально через верхнюю панель (клик D по портрету врага), урон вырывания страницы — до {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(RohanTalents.HarmfulArtPageMaxHealthPercent, "0")}% макс. здоровья")}, а каждая вырванная страница копится на враге до конца раунда (пороги 3–8).");
 
                 if (beneficial)
                 {
@@ -373,16 +373,16 @@ namespace Fbt.View
                 float intel = u != null ? u.Intelligence : 0f;
                 float mult = r.EffectiveDamageMultiplier(u);
                 float dmg = intel * mult;
-                float effRange = r.EffectiveCastRange(u);
+                float effDist = r.EffectiveDashDistance(u);
                 bool pure = Core.RohanCombo.IsAwakened(u);
                 var b = DescriptionBlocks.Create()
-                    .Summary("Heaven's Door стремительно врезается в выбранного вражеского героя, отбрасывает и раскрывает его как книгу: наносит урон, оглушает цель и вписывает запрет «Я не могу атаковать Кишибе Рохана». Пока Стенд вписывает запрет, Рохан остаётся на месте.")
+                    .Summary("Ненаправленное применение в точку. Heaven's Door делает стремительный рывок в указанном направлении и врезается в первого встречного врага: наносит урон, оглушает цель, отбрасывает серией ударов и вписывает запрет «Я не могу атаковать Кишибе Рохана». Пока Стенд проводит серию, Рохан остаётся на месте.")
                     .Stat("Урон", DescriptionBlocks.Damage(dmg, $"{DescriptionBlocks.Num(mult, "0.##")} × ИНТ", isPure: pure))
-                    .Stat("Дальность и контроль", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(effRange, "0"))} · оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(r.StunDuration, "0.##"))} · отбрасывание {DescriptionBlocks.Val(DescriptionBlocks.Num(r.KnockbackDistance, "0"))} + серия + {DescriptionBlocks.Val(DescriptionBlocks.Num(r.FinishKnockbackDistance, "0"))} {DescriptionBlocks.Muted($"(LVL {r.EffectiveCombatLevel(u)})")}")
+                    .Stat("Рывок и контроль", $"дальность рывка {DescriptionBlocks.Val(DescriptionBlocks.Num(effDist, "0"))} · скорость {DescriptionBlocks.Val(DescriptionBlocks.Num(r.DashSpeed, "0"))} · оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(r.StunDuration, "0.##"))} · отбрасывание {DescriptionBlocks.Val(DescriptionBlocks.Num(r.KnockbackDistance, "0"))} + серия + {DescriptionBlocks.Val(DescriptionBlocks.Num(r.FinishKnockbackDistance, "0"))} {DescriptionBlocks.Muted($"(LVL {r.EffectiveCombatLevel(u)})")}")
                     .Stat("Запрет на атаки", $"длительность {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(r.LockDuration, "0.#"))} {DescriptionBlocks.Muted("(можно снять развеиванием)")}")
-                    .Note("Запрет защищает Рохана и Heaven's Door от обычных атак, направленных способностей и ударов по площади. Снаряды и рывки цели проходят сквозь обоих. Невосприимчивость к оглушению предотвращает серию ударов, но запрет сохраняется. Оглушение Стенда прерывает серию.");
+                    .Note("Запрет защищает Рохана и Heaven's Door от обычных атак, направленных способностей и ударов по площади. Снаряды и рывки цели проходят сквозь обоих. Во время применения и рывка Стенда Рохан может двигаться. Невосприимчивость к оглушению предотвращает серию ударов, но запрет сохраняется. Оглушение Стенда прерывает рывок и серию.");
                 if (RohanTalents.HasRangeRW(u))
-                    b.Talent("white", "Твёрдая рука", $"Дальность применения увеличена на {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(RohanTalents.BonusRangeRW, "0")}")}.");
+                    b.Talent("white", "Твёрдая рука", $"Дальность рывка увеличена на {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(RohanTalents.BonusRangeRW, "0")}")}.");
                 if (RohanTalents.HasDamageER(u))
                     b.Talent("white", "Острое перо", $"Урон увеличен на {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(RohanTalents.DamageERBonusPercent, "0")}%")}.");
                 if (RohanTalents.HasBeneficialArt(u))
@@ -419,7 +419,7 @@ namespace Fbt.View
                     .Summary("Heaven's Door стремительно переносит Рохана сквозь препятствия прямо к союзнику, на котором действует «Вдохновение».")
                     .Stat("Дальность рывка", DescriptionBlocks.Val(DescriptionBlocks.Num(RohanTalents.ZealDashRange, "0")))
                     .Stat("Защита во время рывка", DescriptionBlocks.Guard($"LVL {defLvl} (360°)"))
-                    .Note("Однократное повторное применение. Не перезапускает перезарядку F. Требует, чтобы Стенд не был оглушён и союзник находился в пределах 1500.")
+                    .Note($"Однократное повторное применение. Не перезапускает перезарядку F. Требует, чтобы Стенд не был оглушён и союзник находился в пределах {DescriptionBlocks.Num(RohanTalents.ZealDashRange, "0")}.")
                     .ToString();
             },
         };
@@ -492,7 +492,7 @@ namespace Fbt.View
                     .Stat("Область и длительность", (fullCircle ? $"круг {DescriptionBlocks.Val("360°")}" : $"сектор {DescriptionBlocks.Val($"{DescriptionBlocks.Num(effAngle, "0")}°")}") + $" · дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(effRange, "0"))} · длительность {DescriptionBlocks.Val(DescriptionBlocks.Sec(t.Duration, "0.#"))}")
                     .Stat("Взгляд на рисунок", $"накопление {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(t.GazeRequired, "0.#"))} · сброс при отведении взгляда {DescriptionBlocks.Val(DescriptionBlocks.Sec(t.LookAwayReset, "0.#"))}")
                     .Stat("Обращение в книгу", $"безмолвие и блокировка предметов на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(t.DebuffDuration, "0.#"))} {DescriptionBlocks.Muted("(снимается развеиванием Мастера)")}")
-                    .Note("Пока Рохан держит рисунок, он остаётся на месте, но вращается за курсором (отмена — команда остановки S). Прерывается оглушением или безмолвием; работает даже когда Heaven's Door оглушён. Каждый враг может быть обращён в книгу один раз за применение.");
+                    .Note($"Пока Рохан держит рисунок, он остаётся на месте, но вращается за курсором (отмена — команда остановки S или повторное T спустя {DescriptionBlocks.Sec(t.CancelDelay, "0.#")}). Прерывается оглушением или безмолвием; работает даже когда Heaven's Door оглушён. Каждый враг может быть обращён в книгу один раз за применение.");
                 if (RohanTalents.HasImmortalArt(u))
                 {
                     var rip = Core.RohanE.Of(u) ?? Core.RohanE.FromData();
@@ -508,7 +508,7 @@ namespace Fbt.View
 
         static readonly AbilityVisual RohanG = new AbilityVisual
         {
-            Icon = "Hud/rohan_manga_emblem",
+            Icon = "Hud/rohan_g",
             Title = "Но я отказываюсь!",
             Clip = null,
             CastFadeIn = 0f,
@@ -525,10 +525,10 @@ namespace Fbt.View
                     .Stat("Отталкивание", $"отбрасывает всех врагов вокруг на дистанцию до {DescriptionBlocks.Val(DescriptionBlocks.Num(g.PushRadius, "0"))}")
                     .Stat("Усиление до конца раунда", $"{DescriptionBlocks.Guard($"+{g.LevelBonus} LVL")} ко всем способностям · {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(g.MoveSpeedBonus, "0")}")} к скорости передвижения · {DescriptionBlocks.Val("чистый урон")} · мгновенный сброс перезарядки " + (beneficial ? "всех способностей, кроме G (включая F)" : "всех способностей, кроме G и F"))
                     .Stat(beneficial ? "Усиленные T, D и F" : "Усиленные T и D", beneficial
-                        ? $"T действует {DescriptionBlocks.Val("вокруг Рохана (360°)")} · D работает {DescriptionBlocks.Val("на себя и союзников")} (дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(Core.RohanCombo.BeneficialBookCastRange, "0"))}, до {DescriptionBlocks.Val("2 правил")}) · F применяется {DescriptionBlocks.Val($"сразу на Рохана и всех союзников в радиусе {DescriptionBlocks.Num(Core.RohanCombo.BeneficialInspirationRadius, "0")}")}"
-                        : $"T действует {DescriptionBlocks.Val("вокруг Рохана (360°)")} · D накладывается на {DescriptionBlocks.Val("всех врагов в радиусе 1000")} и позволяет вешать {DescriptionBlocks.Val("2 правила")} на одну цель");
+                        ? $"T действует {DescriptionBlocks.Val("вокруг Рохана (360°)")} · дальность D вырастает до {DescriptionBlocks.Val(DescriptionBlocks.Num(Core.RohanCombo.BeneficialBookCastRange, "0"))} и можно сразу вписать {DescriptionBlocks.Val("2 правила")} до КД на цель · F применяется {DescriptionBlocks.Val($"сразу на Рохана и всех союзников в радиусе {DescriptionBlocks.Num(Core.RohanCombo.BeneficialInspirationRadius, "0")}")}"
+                        : $"T действует {DescriptionBlocks.Val("вокруг Рохана (360°)")} · D накладывается на {DescriptionBlocks.Val("всех врагов в радиусе 1000")} и позволяет сразу вписать {DescriptionBlocks.Val("2 правила")} на цель до индивидуального КД");
                 if (beneficial)
-                    b.Talent("red", "Искусство во благо", $"Вместо записи по площади на врагов: D можно применять на себя и союзников (дальность {DescriptionBlocks.Num(Core.RohanCombo.BeneficialBookCastRange, "0")}, до 2 правил), пробуждение сбрасывает КД и у F, а F («Вдохновение») действует на Рохана и всех союзников в радиусе {DescriptionBlocks.Num(Core.RohanCombo.BeneficialInspirationRadius, "0")}.");
+                    b.Talent("red", "Искусство во благо", $"Вместо записи по площади на врагов: дальность D вырастает до {DescriptionBlocks.Num(Core.RohanCombo.BeneficialBookCastRange, "0")} и открывается до 2 правил на одну цель, пробуждение сбрасывает КД и у F, а F («Вдохновение») действует на Рохана и всех союзников в радиусе {DescriptionBlocks.Num(Core.RohanCombo.BeneficialInspirationRadius, "0")}.");
                 return b
                     .Note("Активация не прерывает движение, не снимает невидимость и не даёт врагам никаких визуальных или звуковых подсказок. Повторно активировать комбо после пробуждения в текущем раунде нельзя.")
                     .ToString();
