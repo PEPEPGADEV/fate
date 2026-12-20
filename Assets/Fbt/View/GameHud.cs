@@ -97,6 +97,7 @@ namespace Fbt.View
         FirstPersonAimOverlay firstPersonOverlay;
         CutInOverlay cutInOverlay;
         QteTrialOverlay qteTrialOverlay;
+        PepsimanRaceOverlayView pepsimanOverlay;
         UnitBars bars;
         PerfSpikeOverlay perfOverlay;
         MapSky mapSky;
@@ -418,6 +419,7 @@ namespace Fbt.View
             firstPersonOverlay = new FirstPersonAimOverlay(root);
             BuildStoryDrawBanner();
             qteTrialOverlay = new QteTrialOverlay(root, settings);
+            pepsimanOverlay = new PepsimanRaceOverlayView(root);
 
             var topSettings = root.Q<Button>("settings-button");
             if (topSettings != null)
@@ -606,6 +608,8 @@ namespace Fbt.View
             podiumOverlay?.Dispose(HudChrome.MainCamera);
             qteTrialOverlay?.Dispose();
             qteTrialOverlay = null;
+            pepsimanOverlay?.Dispose();
+            pepsimanOverlay = null;
             menu?.DisposeStage(HudChrome.MainCamera);
             cutInOverlay?.Dispose();
             cutInOverlay = null;
@@ -1229,7 +1233,9 @@ namespace Fbt.View
                 }
             }
 
-            var controlled = !minimalHud && playerInput != null && playerInput.ControllingMaster && own != null ? world.GetMaster(own) ?? own : own;
+            var drivenVehicle = own != null ? world?.GetDrivenVehicle(own) : null;
+            var controlled = drivenVehicle != null ? drivenVehicle
+                : !minimalHud && playerInput != null && playerInput.ControllingMaster && own != null ? world.GetMaster(own) ?? own : own;
             Unit inspected = null;
             Simulation inspectedSim = world;
             bool inspectedVisible = true;
@@ -1277,6 +1283,7 @@ namespace Fbt.View
             UpdateRoundHud(world, own);
             UpdateSpectatorColorBar(world, own, hideBar: LobbyBlocking || hideHudChrome);
             podiumOverlay?.UpdateUi(world, own, victoryShown, realMatchEnded);
+            pepsimanOverlay?.Update(world, own, suppressHud: LobbyBlocking || hideHudChrome || victoryShown);
             qteTrialOverlay?.Update(world, own, suppress: LobbyBlocking || victoryShown);
             if (qteTrialOverlay?.IsActive == true)
             {

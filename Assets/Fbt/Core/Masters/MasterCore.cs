@@ -11,6 +11,7 @@ namespace Fbt.Core
         Summon,
         Decoy,
         Ward,
+        Objective,
     }
 
     public enum MasterState : byte

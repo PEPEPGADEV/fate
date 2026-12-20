@@ -66,8 +66,10 @@ namespace Fbt.View
         int shownSpeedHundredths = int.MinValue;
 
         int shownSelectedHeroId = int.MinValue;
-        string shownHeroLoadout, shownMasterLoadout, shownTargetBadgeText, shownMatchTargetText, shownEventDuelStatus;
-        int shownEventDuelSkipEnabled = -1;
+        string shownHeroLoadout, shownMasterLoadout, shownTargetBadgeText, shownMatchTargetText, shownEventDuelStatus, shownEventPepsiStatus;
+        Label eventPepsiStatusLabel;
+        Button eventPepsiSkipBtn;
+        int shownEventDuelSkipEnabled = -1, shownEventPepsiSkipEnabled = -1;
         int shownMasterUpgraded = -1, shownSealsEmpowered = -1, shownTargetIsEnemy = -1, shownMatchTargetIsEnemy = -1, shownVisibleHeroCount = -1;
         int shownTalentMask = -1, shownTalentWhite = -1, shownTalentYellow = -1, shownTalentRed = -1;
         int shownTalentUnlockable = -1, shownTalentTreeOpen = -1;
@@ -93,6 +95,8 @@ namespace Fbt.View
             matchTargetLabel = root.Q<Label>("drawer-match-target");
             eventDuelStatusLabel = root.Q<Label>("event-duel-status");
             eventDuelSkipBtn = root.Q<Button>("event-duel-skip-btn");
+            eventPepsiStatusLabel = root.Q<Label>("event-pepsi-status");
+            eventPepsiSkipBtn = root.Q<Button>("event-pepsi-skip-btn");
             wtf = root.Q<Toggle>("wtf");
             restoreHeroesBtn = root.Q<Button>("restore-heroes");
             openTalentTreeBtn = root.Q<Button>("open-talent-tree-btn");
@@ -168,6 +172,16 @@ namespace Fbt.View
             BindClick(root, "event-duel-gold-btn", () => net?.RequestTestAction(TestActionKind.DuelGold20kAll));
             BindClick(root, "event-duel-briefing-btn", () => { Show(false); previewEventBriefing?.Invoke(RoundEventId.Round8Duel); });
             BindClick(root, "event-duel-encyclopedia-btn", () => { Show(false); openEventEncyclopedia?.Invoke(RoundEventId.Round8Duel); });
+            BindClick(root, "event-pepsi-start-btn", () =>
+            {
+                Show(false);
+                net?.RequestTestAction(TestActionKind.StartPepsimanBriefing);
+            });
+            BindClick(root, "event-pepsi-quick-btn", () => net?.RequestTestAction(TestActionKind.StartPepsimanQuick));
+            BindClick(root, "event-pepsi-skip-btn", () => net?.RequestTestAction(TestActionKind.SkipPepsimanDelay));
+            BindClick(root, "event-pepsi-bigcan-btn", () => net?.RequestTestAction(TestActionKind.GiveBigPepsiCan, targetUnitId: CurrentDrawerTargetHeroId()));
+            BindClick(root, "event-pepsi-briefing-btn", () => { Show(false); previewEventBriefing?.Invoke(RoundEventId.Round12Pepsiman); });
+            BindClick(root, "event-pepsi-encyclopedia-btn", () => { Show(false); openEventEncyclopedia?.Invoke(RoundEventId.Round12Pepsiman); });
             BindClick(root, "win-blue-btn", () => net?.RequestTestAction(TestActionKind.AddRoundWin, arg0: 0));
             BindClick(root, "win-red-btn", () => net?.RequestTestAction(TestActionKind.AddRoundWin, arg0: 1));
             BindClick(root, "give-gold-btn", () => net?.RequestTestAction(TestActionKind.GiveGold10k, targetUnitId: CurrentDrawerTargetHeroId()));
@@ -540,6 +554,24 @@ namespace Fbt.View
             {
                 shownEventDuelSkipEnabled = canSkip;
                 eventDuelSkipBtn?.SetEnabled(canSkip != 0);
+            }
+
+            var pepsi = rounds.PepsimanRace;
+            string pepsiStatus = !rounds.Enabled ? "РАУНДЫ ВЫКЛ."
+                : !pepsi.IsActive ? "НЕ АКТИВЕН"
+                : !pepsi.HasStartedRunning ? $"СТАРТ · {Mathf.CeilToInt(Mathf.Max(0f, pepsi.StartDelayRemaining))} С"
+                : pepsi.WipeFastForwardActive ? "ЗАБЕГ · ×3"
+                : $"СИН {pepsi.ProgressRatio(0) * 100f:0}% / КРС {pepsi.ProgressRatio(1) * 100f:0}%";
+            if (pepsiStatus != shownEventPepsiStatus)
+            {
+                shownEventPepsiStatus = pepsiStatus;
+                if (eventPepsiStatusLabel != null) eventPepsiStatusLabel.text = pepsiStatus;
+            }
+            int canSkipPepsi = rounds.Enabled && pepsi.IsActive && !pepsi.HasStartedRunning ? 1 : 0;
+            if (canSkipPepsi != shownEventPepsiSkipEnabled)
+            {
+                shownEventPepsiSkipEnabled = canSkipPepsi;
+                eventPepsiSkipBtn?.SetEnabled(canSkipPepsi != 0);
             }
         }
 

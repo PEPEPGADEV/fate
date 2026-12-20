@@ -313,8 +313,10 @@ namespace Fbt.Core
             burstSource = source;
             using (sim.Acting(caster, source))
             {
+                bool hadBurn = (BurnModifier.Of(sim.HealthPoolUnit(target))?.Stacks ?? 0) > 0;
                 float stun = sim.DetonateTremorBurst(caster, target, allowFriendly: false, scorch, maxStun, out bool scorched, new TremorBurstPart(part, parts));
                 if (stun > 0f) GainSpada(caster);
+                if (stun > 0f || (scorched && hadBurn)) CueBurst(sim, caster, target, part, scorched);
                 // Scorch goes on with its other parts even when the Tremor ran out early.
                 if ((stun > 0f || (scorch && scorched)) && part + 1 < parts)
                     bursts.Add((target.Id, source, Math.Max(BurstMinGap, stun), part + 1, parts, maxStun, scorch));

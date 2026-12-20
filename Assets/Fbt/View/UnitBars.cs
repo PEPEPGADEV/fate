@@ -351,6 +351,7 @@ namespace Fbt.View
 
         internal static bool ShouldShowUnit(Unit unit, Simulation world = null, int viewerTeam = -1) =>
             unit != null && unit.IsAlive
+            && (unit.Kind != UnitKind.Objective || unit.Loadout == Loadouts.BigPepsiCanVehicle)
             && (unit.IsTargetable || unit.Kind == UnitKind.Ward || IsGroundedSquash(unit) || IsArmedStrashilkaMine(unit))
             && !unit.IsProtected
             && (!unit.IsCamouflaged || (world != null && viewerTeam >= 0 && (unit.Team == viewerTeam || !world.IsCamouflagedFrom(unit, viewerTeam))));
@@ -734,6 +735,8 @@ namespace Fbt.View
                 return SquashAbility.Of(unit)?.IsBigBob == true ? "БОЛЬШОЙ БОБ" : "КАБАЧОК";
             if (unit.Loadout == Loadouts.StrashilkaMine)
                 return StrashilkaMineAbility.Of(unit)?.HasSquashPayload == true ? "СТРАШИЛКА+" : "СТРАШИЛКА";
+            if (unit.Loadout == Loadouts.BigPepsiCanVehicle)
+                return "БАНКА ПЕПСИ";
             if (unit.Kind == UnitKind.Summon)
                 return "";
             string loadout = unit.Loadout == Loadouts.HeroDecoy

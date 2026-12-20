@@ -358,8 +358,9 @@ namespace Fbt.Core
                 if (p.TargetUnitId >= 0)
                 {
                     var target = GetUnit(p.TargetUnitId);
+                    bool isPepsimanCan = p.SourceItem == ItemId.PepsiCan || p.SourceItem == ItemId.ColaCan;
                     var attacker = EffectiveProjectileAttacker(p, GetUnit(p.SourceId));
-                    if (target != null && attacker != null && IsHarmPrevented(attacker, target))
+                    if (!isPepsimanCan && target != null && attacker != null && IsHarmPrevented(attacker, target))
                     {
                         // Harm-prevented tracking projectiles detach and fly straight past harmlessly.
                         p.TargetUnitId = -1;
@@ -367,7 +368,7 @@ namespace Fbt.Core
                     else
                     {
                         bool validTarget = target != null && target.IsAlive
-                            && (target.IsTargetable || (p.Params.CanHitWards && target.Kind == UnitKind.Ward));
+                            && (isPepsimanCan || target.IsTargetable || (p.Params.CanHitWards && target.Kind == UnitKind.Ward));
                         if (!validTarget)
                         {
                             p.PendingEnd = ProjectileEnd.TargetLost;
@@ -377,11 +378,21 @@ namespace Fbt.Core
                         float dist = to.Length();
                         if (dist > 0.001f) p.Direction = to / dist;
                         step = Math.Min(step, dist);
-                        // Absorb/disjoint tracking projectiles on contact with invulnerable or combo-protected targets
-                        // instead of parking at distance 0 until protection expires.
-                        if (dist - step <= p.Params.Radius + target.HullRadius
+                        if (isPepsimanCan)
+                        {
+                            if (dist - step <= p.Params.Radius + target.HullRadius)
+                            {
+                                p.Position = target.Position;
+                                p.Traveled += step;
+                                p.PendingEnd = ProjectileEnd.Hit;
+                                continue;
+                            }
+                        }
+                        else if (dist - step <= p.Params.Radius + target.HullRadius
                             && (target.IsComboProtected || (target.IsProtected && !(p.Params.BypassInvulnerability && target.Kind == UnitKind.Hero))))
                         {
+                            // Absorb/disjoint tracking projectiles on contact with invulnerable or combo-protected targets
+                            // instead of parking at distance 0 until protection expires.
                             p.Position += p.Direction * step;
                             p.Traveled += step;
                             p.PendingEnd = ProjectileEnd.Blocked;

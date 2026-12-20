@@ -208,6 +208,9 @@ namespace Fbt.View
                     controlled = inspectedUnit;
                 }
             }
+            if (world != null && commandHero != null && !(canCommandForeign && inspectedUnit.Kind == UnitKind.Master)
+                && world.GetDrivenVehicle(commandHero) is Unit drivenVehicle)
+                controlled = drivenVehicle;
             CanCommandInspected = canCommandForeign;
             CommandHeroId = commandHero?.Id ?? -1;
             IsCommandingMaster = controlled != null && controlled.Kind == UnitKind.Master;
@@ -1290,7 +1293,9 @@ namespace Fbt.View
         {
             if (world == null || commandHero == null) return null;
             if (CanCommandInspected && inspectedUnitId >= 0 && world.GetUnit(inspectedUnitId) is Unit insp)
-                return insp;
+                return world.GetDrivenVehicle(insp) ?? insp;
+            var driven = world.GetDrivenVehicle(commandHero);
+            if (driven != null) return driven;
             return controllingMaster ? world.GetMaster(commandHero) ?? commandHero : commandHero;
         }
 
@@ -1468,6 +1473,33 @@ namespace Fbt.View
                 }
                 QueueCommandOrder(Order.UseItem(slot, point, target));
                 if (views != null) views.FlashOrderRing(target, isEnemy: true);
+                return;
+            }
+            if (targetKind == ItemTargetKind.PepsimanTarget)
+            {
+                if (!world.Rounds.PepsimanRace.IsActive)
+                {
+                    NotifyRejected(-1, "НЕТ ПЕПСИМЕНА");
+                    return;
+                }
+                int expectedTeam = item.Id == ItemId.PepsiCan ? commandHero.Team : 1 - commandHero.Team;
+                int runnerId = world.Rounds.PepsimanRace.RunnerOf(expectedTeam);
+                var runner = runnerId >= 0 ? world.GetUnit(runnerId) : null;
+                if (runner == null || !runner.IsAlive)
+                {
+                    NotifyRejected(-1, "НЕТ ЦЕЛИ");
+                    return;
+                }
+                // Check click proximity to target Pepsiman (or direct cursor hit).
+                int hovered = HoverUnitUnderCursor(world, commandHero, mousePos);
+                float clickDistSq = System.Numerics.Vector2.DistanceSquared(point, runner.Position);
+                if (hovered != runnerId && clickDistSq > 260f * 260f)
+                {
+                    NotifyRejected(-1, item.Id == ItemId.PepsiCan ? "НАВЕДИТЕ НА СВОЕГО ПЕПСИМЕНА" : "НАВЕДИТЕ НА ВРАЖЕСКОГО ПЕПСИМЕНА");
+                    return;
+                }
+                QueueCommandOrder(Order.UseItem(slot, runner.Position, runnerId));
+                if (views != null) views.FlashOrderRing(runnerId, isEnemy: item.Id == ItemId.ColaCan);
                 return;
             }
             if (targetKind == ItemTargetKind.Building)

@@ -350,6 +350,8 @@ namespace Fbt.Core
             {
                 for (int i = 0; i < abilities.Count; i++)
                     if (abilities[i].GrantsFreePathingActive(this)) return true;
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i].GrantsFreePathing) return true;
                 return false;
             }
         }

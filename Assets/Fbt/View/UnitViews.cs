@@ -328,8 +328,11 @@ namespace Fbt.View
             bool isBigBob = e.CurrentUnit != null && e.CurrentUnit.Loadout == Loadouts.Squash
                 && SquashAbility.Of(e.CurrentUnit)?.IsBigBob == true;
             bool isStrashilkaMine = e.CurrentUnit != null && e.CurrentUnit.Loadout == Loadouts.StrashilkaMine;
+            bool isBigPepsiCan = e.CurrentUnit != null && e.CurrentUnit.Loadout == Loadouts.BigPepsiCanVehicle;
             if (isBigBob)
                 anchorH = 2.75f;
+            else if (isBigPepsiCan)
+                anchorH = BigPepsiCanVehicleModifier.Of(e.CurrentUnit)?.IsSmall == true ? 1.45f : 2.45f;
             else if (isStrashilkaMine)
                 anchorH = 1.45f;
             if (ActiveFirstPersonCamera.Active && e.CurrentUnit != null)
@@ -516,6 +519,10 @@ namespace Fbt.View
                 Loadouts.StrashilkaHunter => FindTableModel("models/items/strashilka/bashenan_hei.vmdl"),
                 Loadouts.Squash => ResolveSquashPrefab() ?? unitModel,
                 Loadouts.HitogamiRat => null,
+                Loadouts.Pepsiman => Resources.Load<GameObject>("Events/Pepsiman/pepsiman") ?? unitModel,
+                Loadouts.PepsiVending or Loadouts.PepsimanTargetMachine => Resources.Load<GameObject>("Events/Pepsiman/Vending/pepsi_vending") ?? unitModel,
+                Loadouts.ColaVending => Resources.Load<GameObject>("Events/Pepsiman/Vending/cola_vending") ?? unitModel,
+                Loadouts.BigPepsiCanVehicle => BigPepsiCanView.LoadPrefab() ?? unitModel,
                 _ => unitModel,
             };
         }
@@ -911,7 +918,7 @@ namespace Fbt.View
                     e.Resync = false;
                 }
                 bool parkedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Parked;
-                bool despawnedCompanion = (unit.Kind == UnitKind.Summon || unit.Kind == UnitKind.Decoy || unit.Kind == UnitKind.Ward) && !unit.IsAlive;
+                bool despawnedCompanion = (unit.Kind == UnitKind.Summon || unit.Kind == UnitKind.Decoy || unit.Kind == UnitKind.Ward || unit.Kind == UnitKind.Objective) && !unit.IsAlive;
                 bool hidden = podiumActive || parkedMaster || despawnedCompanion || unit.IsHiddenFromMap
                     || !IsUnitVisibleInView(drawnWorld, unit, ownUnit);
                 bool downedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Downed;
@@ -1043,7 +1050,7 @@ namespace Fbt.View
                 {
                     if (e.DeathElapsed < 0f) ClearActionClip(e);
                     SyncDeathAnimation(e.Animation, e.Bodygroups, e.Fades, ref e.Clip, ref e.DeathElapsed,
-                        dead: true, stopPlayback: parkedMaster || despawnedCompanion || stopHiddenIdle || unit.Kind == UnitKind.Ward,
+                        dead: true, stopPlayback: parkedMaster || despawnedCompanion || stopHiddenIdle || unit.Kind == UnitKind.Ward || unit.Kind == UnitKind.Objective,
                         wasResync, worldPaused, frameDt, drawnWorld.GlobalTimeScale);
                     if (!worldPaused) ApplyAnimationChannelScale(e, unit, false);
                 }
@@ -1073,7 +1080,7 @@ namespace Fbt.View
                     || (!isDead && e.LoadoutView?.HidesUnitMesh == true)
                     || (!isDead && IsCinematicMeshHidden(unit.Id))
                     || (!isDead && loadout == Loadouts.Zenitsu && ZenitsuE.Of(unit)?.Falling == true);
-                bool showDouble = doubles != null && !isDead && !meshHidden && unit.Kind != UnitKind.Ward;
+                bool showDouble = doubles != null && !isDead && !meshHidden && unit.Kind != UnitKind.Ward && unit.Kind != UnitKind.Objective;
                 if (disguise)
                 {
                     if (!meshHidden && !isDead && !hideCamoChrome)

@@ -50,6 +50,9 @@ namespace Fbt.Core
         HitogamiRat = 44,
         RohanRelic = 45,
         ValencinaRelic = 46,
+        PepsiCan = 47,
+        ColaCan = 48,
+        BigPepsiCan = 49,
     }
 
     public enum ItemCombineFailReason : byte
@@ -103,6 +106,7 @@ namespace Fbt.Core
         UnitEnemy = 3,
         EnemyHeroPicker = 4,
         Building = 5,
+        PepsimanTarget = 6,
     }
 
     public struct ItemSlot
@@ -175,7 +179,9 @@ namespace Fbt.Core
         public const string SquashKey = "item_squash";
         public const string HitogamiRatKey = "item_hitogami_rat";
 
-        public const ItemId MaxItemId = ItemId.ValencinaRelic;
+        public const ItemId MaxItemId = ItemId.BigPepsiCan;
+
+        public static bool IsPepsimanEventCan(ItemId id) => id == ItemId.PepsiCan || id == ItemId.ColaCan;
 
         public static bool IsDuelExclusiveItem(ItemId id) =>
             id == ItemId.DuelTagIn || id == ItemId.DuelSquashRain || id == ItemId.DuelSquashSquad
@@ -559,6 +565,17 @@ namespace Fbt.Core
             sellable[(int)ItemId.BigBob] = true;
             droppable[(int)ItemId.BigBob] = true;
             shareable[(int)ItemId.BigBob] = true;
+            sellable[(int)ItemId.PepsiCan] = false;
+            droppable[(int)ItemId.PepsiCan] = true;
+            shareable[(int)ItemId.PepsiCan] = true;
+            castRanges[(int)ItemId.PepsiCan] = PepsimanRaceState.CanThrowRange;
+            sellable[(int)ItemId.ColaCan] = false;
+            droppable[(int)ItemId.ColaCan] = true;
+            shareable[(int)ItemId.ColaCan] = true;
+            castRanges[(int)ItemId.ColaCan] = PepsimanRaceState.CanThrowRange;
+            sellable[(int)ItemId.BigPepsiCan] = false;
+            droppable[(int)ItemId.BigPepsiCan] = true;
+            shareable[(int)ItemId.BigPepsiCan] = true;
         }
 
         static void CacheItemFlags(ItemId id, string key, bool defaultDroppable, bool? defaultShareable = null)
@@ -588,6 +605,7 @@ namespace Fbt.Core
             ItemId.DuelSquashRain => ItemTargetKind.NoTarget,
             ItemId.DuelSquashSquad => ItemTargetKind.NoTarget,
             ItemId.DuelBigBob => ItemTargetKind.NoTarget,
+            ItemId.BigPepsiCan => ItemTargetKind.NoTarget,
             ItemId.Contract => ItemTargetKind.EnemyHeroPicker,
             ItemId.PigBrickPoint => ItemTargetKind.Point,
             ItemId.VanishStep => ItemTargetKind.Point,
@@ -604,6 +622,8 @@ namespace Fbt.Core
             ItemId.MegaShadowGuard => ItemTargetKind.Point,
             ItemId.DuelTomato => ItemTargetKind.Point,
             ItemId.PigBrick => ItemTargetKind.UnitEnemy,
+            ItemId.PepsiCan => ItemTargetKind.PepsimanTarget,
+            ItemId.ColaCan => ItemTargetKind.PepsimanTarget,
             ItemId.HitogamiRat => ItemTargetKind.Building,
             _ => ItemTargetKind.None,
         };
@@ -628,6 +648,7 @@ namespace Fbt.Core
             ItemId.DuelSquashSquad => true,
             ItemId.DuelTomato => true,
             ItemId.DuelBigBob => true,
+            ItemId.BigPepsiCan => true,
             ItemId.Contract => true,
             _ => false,
         };
@@ -637,7 +658,8 @@ namespace Fbt.Core
 
         /// <summary>Items forbidden from Emiya Shirou's Projection crafting.</summary>
         public static bool IsProjectionForbidden(ItemId id) =>
-            id == ItemId.BlackMarketGuard || id == ItemId.CraftBeer || id == ItemId.Contract || IsDuelExclusiveItem(id);
+            id == ItemId.BlackMarketGuard || id == ItemId.CraftBeer || id == ItemId.Contract || IsDuelExclusiveItem(id)
+            || IsPepsimanEventCan(id) || id == ItemId.BigPepsiCan;
 
         /// <summary>True for items whose Shirou-projected copy is single-use and shatters with sound after one activation.</summary>
         public static bool BreaksAfterSingleUseWhenProjected(ItemId id) =>
@@ -733,7 +755,7 @@ namespace Fbt.Core
         public static bool IsStackable(ItemId id) =>
             id == ItemId.WardObserver || id == ItemId.WardSentry || id == ItemId.DustOfAppearance || id == ItemId.TeterivBeer
             || id == ItemId.PigBrick || id == ItemId.PigBrickPoint || id == ItemId.FatePig || id == ItemId.Squash || id == ItemId.HitogamiRat
-            || id == ItemId.MegaPigShroom || IsDuelExclusiveItem(id);
+            || id == ItemId.MegaPigShroom || IsDuelExclusiveItem(id) || IsPepsimanEventCan(id);
 
         public static ushort MaxStackCharges(ItemId id) => IsStackable(id) ? ushort.MaxValue : InitialCharges(id);
 
@@ -929,6 +951,9 @@ namespace Fbt.Core
             ItemId.DuelSquashSquad => 1,
             ItemId.DuelTomato => DuelState.TomatoCharges,
             ItemId.DuelBigBob => 1,
+            ItemId.PepsiCan => 1,
+            ItemId.ColaCan => 1,
+            ItemId.BigPepsiCan => 1,
             _ => 0,
         };
 

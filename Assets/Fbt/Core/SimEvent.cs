@@ -27,6 +27,7 @@ namespace Fbt.Core
         ItemTransferred,
         ItemCombined,
         DuelCue,
+        PepsimanCue,
     }
 
     /// <summary>

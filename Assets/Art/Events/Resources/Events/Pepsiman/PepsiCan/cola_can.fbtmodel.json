@@ -1,0 +1,24 @@
+{
+  "primaryMeshSource": "cola_can.fbx",
+  "scale": 100.0,
+  "materials": [
+    {
+      "from": "PepsiCanLabel",
+      "texture": "cola_can_albedo.png",
+      "metallic": 0.65,
+      "smoothness": 0.78,
+      "twoSided": false,
+      "alphaClip": false
+    },
+    {
+      "from": "PepsiCanMetal",
+      "baseColor": [0.84, 0.86, 0.89, 1.0],
+      "metallic": 0.92,
+      "smoothness": 0.80,
+      "twoSided": false,
+      "alphaClip": false
+    }
+  ],
+  "hiddenNodes": [],
+  "clips": []
+}

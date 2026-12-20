@@ -397,7 +397,7 @@ const string KawarimiKey = "item_kawarimi"
 const string LeiHengRelicKey = "item_lei_heng_relic"
 const string LiShuwenRelicKey = "item_li_shuwen_relic"
 const int MainSlotCount = 6
-const ItemId MaxItemId = ItemId.ValencinaRelic
+const ItemId MaxItemId = ItemId.BigPepsiCan
 const float MegaShadowGuardCooldown = 25f
 const float MegaShadowGuardDefenseDuration = 4f
 const float MegaStrashilkaSquashPopDuration = 0.3f
@@ -554,6 +554,7 @@ static bool IsDroppable(ItemId id)
 static bool IsDuelExclusiveItem(ItemId id)
 static bool IsImmediate(ItemId id)
 static bool IsMegaItem(ItemId id)
+static bool IsPepsimanEventCan(ItemId id)
 static bool IsProjectionForbidden(ItemId id)
 static bool IsRelic(ItemId id)
 static bool IsSellable(ItemId id)
@@ -571,11 +572,13 @@ static bool UsableInBuyPhase(ItemId id)
 
 ### Loadouts
 ```csharp
+const string BigPepsiCanVehicle = "big_pepsi_can_vehicle"
 const string Billy = "billy"
 const string BillyHero = "npc_dota_hero_billy_template"
 const string Bruno = "bruno"
 const string BrunoHero = "npc_dota_hero_bruno_template"
 const string BrunoStand = "bruno_stand"
+const string ColaVending = "cola_vending"
 const string Hei = "hei"
 const string HeiHero = "npc_dota_hero_hei_template"
 const string HeraclesSummon = "heracles_summon"
@@ -592,6 +595,9 @@ const string LiShuwen = "li_shuwen"
 const string LiShuwenHero = "npc_dota_hero_li_shuwen_template"
 const string MetalBat = "metal_bat"
 const string MetalBatHero = "npc_dota_hero_metal_bat_template"
+const string PepsiVending = "pepsi_vending"
+const string Pepsiman = "pepsiman"
+const string PepsimanTargetMachine = "pepsiman_target_machine"
 static readonly IReadOnlyList<string> PlayableHeroes
 static readonly IReadOnlyList<string> PlayableMasters
 const string Proto = "proto"
@@ -791,9 +797,11 @@ virtual bool DisablesHealing { get; }
 virtual bool DisablesPassives { get; }
 virtual bool DisablesTeleport { get; }
 virtual bool Disarms { get; }
+virtual int DrivenVehicleUnitId { get; }
 virtual bool FakesDeathToEnemies { get; }
 virtual bool GrantsCamouflage { get; }
 virtual bool GrantsComboProtection { get; }
+virtual bool GrantsFreePathing { get; }
 virtual bool GrantsUncancelableInvisibility { get; }
 virtual bool HidesFromMap { get; }
 virtual bool IgnoresMoveSpeedSlows { get; }
@@ -1006,7 +1014,7 @@ readonly int UnitId
 
 ### SimEventKind
 ```csharp
-CastStart, CastExecute, DashEnd, Parry, Blink, DefenseBlocked, DefenseParried, DefensePierced, ItemUse, RelicAcquired, ItemEffect, HeroKilled, CastCancel, AttackClash, DashHit, AbilityCue, FakeHeroKilled, PropShocked, ItemBroken, GoldTransferred, ItemTransferred, ItemCombined, DuelCue
+CastStart, CastExecute, DashEnd, Parry, Blink, DefenseBlocked, DefenseParried, DefensePierced, ItemUse, RelicAcquired, ItemEffect, HeroKilled, CastCancel, AttackClash, DashHit, AbilityCue, FakeHeroKilled, PropShocked, ItemBroken, GoldTransferred, ItemTransferred, ItemCombined, DuelCue, PepsimanCue
 ```
 
 ### Simulation
@@ -1155,6 +1163,7 @@ internal Simulation.DamageAttributionScope BeginDamageSourceScope(DamageSourceKi
 bool BeginEventBriefing(RoundEventId eventId)
 internal Simulation.DamageAttributionScope BeginItemDamageScope(ItemId itemId, DamageSourceKind source = DamageSourceKind.Item)
 internal Simulation.DamageAttributionScope BeginMasterDamageScope(Unit master, Ability ability)
+internal void BeginPepsimanRaceEvent()
 DynamicMapProp BeginPropCarry(int propId, Unit owner)
 void BreakMapProp(int propId)
 bool BuyDuelBlackMarketItem(Unit hero, ItemId item)
@@ -1175,16 +1184,21 @@ internal void CancelAbilityShadow(Unit unit)
 void CancelCast(Unit unit, bool startCooldown)
 internal void CancelHeroActiveState(Unit hero, bool cancelCastWithCooldown)
 internal Vector2 ClampBlink(Vector2 from, Vector2 desired)
+internal Vector2 ClampFreePathToArena(Vector2 from, Vector2 desired)
+internal void CleanupActiveBigPepsiCansOnRoundReset()
+internal void CleanupPepsimanRace(bool keepLastResult)
 internal void ClearAllMasterDuelState()
 internal void ClearDustTrueSightZones()
 internal void ClearPendingClashOutcomes()
 bool CombineItemSlots(Unit hero, int slotA, int slotB)
 void CompleteCast(Unit unit, bool notifyReaction = false)
 int ComputeGoldGain(Unit hero, int baseAmount)
+int CountTeamRoundHeroes(int team)
 CastRef CurrentCast(Unit unit, Ability ability)
 CastRef CurrentCast(Unit unit, int abilityIndex)
 internal void DamageWardHit(Unit hero, Unit ward)
 void DestroyProjectile(Projectile p, bool silent = true, ProjectileEnd reason = ProjectileEnd.Manual)
+internal void DetonateBigPepsiCan(Unit vehicle)
 internal void DetonateHitogamiRat(Unit rat, Vector2 blastPos)
 internal void DetonateSquashImpact(Unit squash, Vector2 landPos)
 internal float DetonateTremorBurst(Unit burster, Unit target, bool allowFriendly, bool forceScorch, float maxStunDuration, out bool triggeredScorch, TremorBurstPart part = default)
@@ -1198,10 +1212,12 @@ internal void EndDash(Unit unit, DashEnd reason)
 void EndRound(int winner, RoundEndReason reason = RoundEndReason.Forced)
 internal float EstimateHitDamage(Unit source, Unit target, float rawAmount, bool magical)
 internal bool EvadesClash(Unit unit, int level, Unit opponent, int opponentAbility, in CastRef opponentCast, int opponentAttackId, int opponentLevel)
+internal bool ExecuteBigPepsiCan(Unit caster, int slot)
 internal bool ExecuteDuelSquashRain(Unit caster, int slot)
 internal bool ExecuteDuelTagIn(Unit ally, int slot)
 internal bool ExecuteDuelTomato(Unit caster, int slot, Vector2 point)
 internal void ExecuteGuaranteedKill(Unit caster, Unit target, int abilityIndex)
+internal bool ExecutePepsimanCanThrow(Unit caster, int slot, ItemId canId, int targetUnitId)
 internal void ExecuteReactionCharm(Unit parent, ReactionCharmModifier charm)
 Vector2 FindClearSpace(Unit unit, Vector2 desired)
 DynamicMapProp FindDynamicProp(int propId)
@@ -1214,6 +1230,7 @@ internal void ForceKill(Unit unit, bool preventRevive = false)
 void GetArenaBounds(Vector2 referencePos, out Vector2 min, out Vector2 max)
 int GetBaseShopBaseCost(Unit hero, ItemId id)
 int GetBaseShopItemCost(Unit hero, ItemId id)
+Unit GetDrivenVehicle(Unit unit)
 Unit GetHero(Unit unit)
 int GetHeroRelicCost(Unit hero)
 MapPropKind GetMapPropKind(int propId)
@@ -1226,10 +1243,13 @@ internal Unit GetSharedHealthPartner(Unit unit)
 int GetShopItemStock(int team, ItemId id, out int maxStock, out float restockRemaining)
 Unit GetUnit(int id)
 VisionProfile GetUnitVision(Unit unit)
+bool GiveBigPepsiCanForTesting(Unit hero)
 bool GiveBlackMarketLot(Unit hero, ItemId item)
 bool GiveHeroRelic(Unit hero)
 internal bool GrantProjectedItem(Unit hero, ItemId id)
+internal void HandlePepsimanVendingHit(Unit machine, Unit source)
 internal bool HasActiveTerrainBypass(Unit mover)
+bool HasDirectTeamVisionOfPoint(Vector2 pos, int viewerTeam)
 bool HasInteractivePropBatter()
 bool HasKiritsuguMaster(Unit hero)
 bool HasLenOrderCancel(Unit unit)
@@ -1280,6 +1300,7 @@ internal bool IsSkillFollowUpBlocked(Unit attacker, Unit target, bool includeGra
 bool IsSlotVisible(Unit unit, int abilityIndex)
 internal bool IsStunBlocked(Unit target, Unit caster, Modifier stunModifier)
 internal bool IsValidAttackTarget(Unit hero, Unit target)
+internal bool IsValidPepsimanCanTarget(Unit caster, ItemId canId, Unit target)
 bool IsVisibleTo(Unit target, Unit viewer)
 bool IsVisibleToAnyEnemy(Unit target)
 bool IsVisibleToTeam(Unit target, int viewerTeam)
@@ -1302,6 +1323,7 @@ internal void NotifyDuelMasterAbilityUsed(Unit casterMaster, MasterAbilityBase a
 internal void NotifyItemUsed(Unit caster, ItemId itemId = ItemId.None)
 internal bool NotifyProjectileLostClash(Projectile losing, Projectile winningProjectile, Unit winningDasher, float contactT)
 internal void NotifyUnitStunned(Unit target, Unit caster, Modifier stunModifier)
+internal void OnPepsimanCanProjectileHit(Unit source, Projectile proj)
 void OnRoundStart()
 internal bool ParryProjectile(Projectile p, int team, Vector2 normal, Unit parrier, Unit redirectTarget = null)
 bool PlaceBlackMarketBid(Unit hero, int lotIndex, int amount)
@@ -1358,7 +1380,9 @@ void SetMasterLoadout(Unit master, string masterLoadout, bool refill = true)
 internal void SettleAfterFreePathing(Unit unit)
 internal Vector2 SettleOnNav(Vector2 pos, byte requiredZone = 0, ushort requiredComponent = 0)
 internal void SettleUnit(Unit unit)
+internal bool ShouldTriggerPepsimanRaceRound()
 bool SkipDuelEventTimer()
+void SkipPepsimanStartDelay()
 internal Vector2 SlidePath(Unit unit, Vector2 start, Vector2 dir, float distance, int attackLevel = 0, int attackLevelClampDelta = 0)
 internal Vector2 SlideStep(Unit unit, Vector2 pos, Vector2 dir, float step, int attackLevel = 0, int attackLevelClampDelta = 0)
 Unit Spawn(int team, Vector2 position, float maxHealth, float moveSpeed, string loadout = null)
@@ -1372,6 +1396,7 @@ internal void StartDash(Unit unit, Ability source, Vector2[] waypoints, float sp
 void StartDash(Unit unit, Ability source, Vector2 destination, float speed, DashParams p, bool slowImmune = false)
 void StartDuelEventRound(bool showBriefing = true)
 void StartMatch(Vector2 team0Spawn, Vector2 team1Spawn, Vector2? captureZoneCenter = null, bool startRoundImmediately = true, float buyTime = 0f, IReadOnlyList<Vector2> captureZoneGrid = null, float zoneActivationDelay = 25f, uint? zoneRngSeed = null)
+void StartPepsimanEventRound(bool showBriefing = true)
 void StartRound()
 internal void StartTeamItemCooldown(Unit caster, ItemId id, float cd)
 void Step()
@@ -1379,7 +1404,9 @@ internal bool StepChaseMove(Unit unit, Vector2 goal)
 internal void StepDustTrueSightZones(float dt)
 internal bool StepFollowToward(Unit unit, Vector2 goal, float speed, float dt, out Vector2 moveDir, bool updateFacing = true)
 internal bool StepFollowToward(Unit unit, Vector2 goal, float speed, float dt, out Vector2 moveDir, ref bool hasCachedWaypoint, ref Vector2 cachedWaypoint, ref Vector2 cachedGoal, ref byte repathTicks, bool updateFacing = true)
+internal void StepPepsimanRace(float dt)
 internal void StripDuelItems()
+internal void StripPepsimanRaceCans()
 internal void SummonStrashilkaHunter(Unit ownerHero, Unit mine, Unit victim)
 internal void SummonStrashilkaSquash(Unit ownerHero, Unit mine, Unit victim)
 internal bool SurvivedHit(Unit caster, Unit target, float preHitHealth, float finalDamage)
@@ -1838,6 +1865,9 @@ bool StartQuickPlay()
 
 ### AbilityVisual
 ```csharp
+static readonly AbilityVisual BigPepsiCanE
+static readonly AbilityVisual BigPepsiCanQ
+static readonly AbilityVisual BigPepsiCanW
 const string HeraclesAppearEffect = "particles/main/masters/ilyasviel/ilyasviel_q/heracles_fire_appereance.vpcf"
 const string HeraclesDashBurstEffect = "war3mapimported/cf.mdx"
 const string HeraclesDashDustEffect = "war3mapimported/dustwindfaster3.mdx"
@@ -2492,6 +2522,7 @@ internal void PlayPositionalSound(string clipPath, Vector3 position, float unitT
 internal int PrewarmAfterimageSlots(GameObject prefab, int count, int maxPerStep = 2147483647)
 internal void PushAoeZoneDecal(Vector3 groundCenter, float simRadius, Color baseTint, Color glowTint, float yawDeg = 0f, bool dashed = false, float height = 3.2f)
 internal void PushGroundConeDecal(Vector3 groundCenter, float simRadius, float coneAngleDeg, float yawDeg, Color baseTint, Color glowTint, float height = 3.2f)
+internal void QueueGroundDecal(HoverOutlineRenderFeature.GroundDecalEntry entry)
 internal void QueueSideComboCamera(in UnitViews.SideComboCamera cam)
 internal void QueueSideComboCamera(Vector3 camPos, Vector3 lookTarget, float smoothRate)
 internal void RequestHeroStencilMask()

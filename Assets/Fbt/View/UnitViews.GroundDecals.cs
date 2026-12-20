@@ -48,6 +48,7 @@ namespace Fbt.View
         bool heroStencilMaskRequested;
 
         internal void RequestHeroStencilMask() => heroStencilMaskRequested = true;
+        internal void QueueGroundDecal(HoverOutlineRenderFeature.GroundDecalEntry entry) => groundDecalDrawList.Add(entry);
 
         void BeginGroundDecalsFrame()
         {

@@ -1824,7 +1824,9 @@ namespace Fbt.Core
             }
             if (!hpUnit.IsAlive)
             {
-                if (lethalHit) KillWithCredit(hpUnit, attackerHero);
+                if (BigPepsiCanVehicleModifier.Of(hpUnit) != null)
+                    DetonateBigPepsiCan(hpUnit);
+                else if (lethalHit) KillWithCredit(hpUnit, attackerHero);
             }
             else if (triggerReactions && !inContractMirrorDamage && dealt > 0f && activeDamageSource != DamageSourceKind.DamageOverTime
                 && (source == null || source.Team != hpUnit.Team)) OnReactionCharmDamage(source, hpUnit, charmAmount);

@@ -25,6 +25,7 @@ namespace Fbt.Core
         Incision, Tear, // the mark opens on an enemy, and the last hit of D or R tears it; both at the target
         Again, // Contrattempo: the second hit of a golden strike, at the target
         Reload, // E loaded the drum: its cast, or with Contrappunto only a read inside a series
+        TremorBurst, // a Tremor Burst (or Scorch Burst) detonated on a target; encodes target id + part in upper bits
     }
 
     /// <summary>
@@ -37,6 +38,7 @@ namespace Fbt.Core
     {
         public const string Name = "valencina_d";
         const int CueMask = 0x3F, CueGolden = 0x40, CueSpent = 0x80;
+        const int BurstPartShift = 8, BurstPartMask = 0x3, BurstTargetShift = 10;
         const float TimeEps = 1e-4f;
 
         /// <summary>One strike as it was started: what it costs, its clash LVL and its damage scale.</summary>
@@ -291,12 +293,35 @@ namespace Fbt.Core
             sim.EmitEvent(owner.Id, SimEventKind.AbilityCue, owner.abilities.IndexOf(this), position: at ?? owner.Position,
                 secondaryId: (int)cue | (golden ? CueGolden : 0) | (spent ? CueSpent : 0));
 
+        internal void CueBurst(Simulation sim, Unit owner, Unit target, int part, bool scorched) =>
+            sim.EmitEvent(owner.Id, SimEventKind.AbilityCue, owner.abilities.IndexOf(this), position: target.Position,
+                secondaryId: EncodeBurstCue(target.Id, part, scorched));
+
+        public static int EncodeBurstCue(int targetId, int part, bool scorched) =>
+            (int)ValencinaCue.TremorBurst
+            | (scorched ? CueSpent : 0)
+            | ((part & BurstPartMask) << BurstPartShift)
+            | (Math.Max(0, targetId) << BurstTargetShift);
+
+        public static bool TryDecodeBurstCue(int secondaryId, out int targetId, out bool scorched)
+        {
+            if ((secondaryId & CueMask) != (int)ValencinaCue.TremorBurst)
+            {
+                targetId = -1;
+                scorched = false;
+                return false;
+            }
+            scorched = (secondaryId & CueSpent) != 0;
+            targetId = (secondaryId & 0xFFFF) >> BurstTargetShift;
+            return true;
+        }
+
         public static ValencinaCue DecodeCue(int secondaryId, out bool golden, out bool spent)
         {
             golden = (secondaryId & CueGolden) != 0;
             spent = (secondaryId & CueSpent) != 0;
             int cue = secondaryId & CueMask;
-            return cue <= (int)ValencinaCue.Reload ? (ValencinaCue)cue : ValencinaCue.None;
+            return cue <= (int)ValencinaCue.TremorBurst ? (ValencinaCue)cue : ValencinaCue.None;
         }
 
         // ---- Rhythm ----

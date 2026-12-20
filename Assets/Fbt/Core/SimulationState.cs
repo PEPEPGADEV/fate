@@ -109,7 +109,7 @@ namespace Fbt.Core
                     w.Write((short)ev.SecondaryId);
                     continue;
                 }
-                if (ev.Kind == SimEventKind.DuelCue)
+                if (ev.Kind == SimEventKind.DuelCue || ev.Kind == SimEventKind.PepsimanCue)
                 {
                     w.Write((short)ev.SecondaryId);
                     Write(w, ev.Position);
@@ -249,7 +249,7 @@ namespace Fbt.Core
                 string hint = i < units.Count ? units[i].Loadout : null;
                 string normLoadout = ReadLoadout(r, hint);
                 float maxHealth = r.ReadSingle();
-                if ((rawKind & ~(UnitKindMask | UnitCompactDeadFlag)) != 0 || kindByte > (byte)UnitKind.Ward)
+                if ((rawKind & ~(UnitKindMask | UnitCompactDeadFlag)) != 0 || kindByte > (byte)UnitKind.Objective)
                     throw new InvalidDataException("Bad unit kind.");
                 if (compactDead && (hasHistory || kindByte == (byte)UnitKind.Hero || kindByte == (byte)UnitKind.Master))
                     throw new InvalidDataException("Bad compact dead unit.");
@@ -306,7 +306,7 @@ namespace Fbt.Core
                 long evTick = Tick - r.ReadUInt16();
                 int unitId = r.ReadUInt16();
                 byte kindByte = r.ReadByte();
-                if (id < 1 || id >= nextEventId || evTick < 0 || unitId >= units.Count || kindByte > (byte)SimEventKind.DuelCue)
+                if (id < 1 || id >= nextEventId || evTick < 0 || unitId >= units.Count || kindByte > (byte)SimEventKind.PepsimanCue)
                     throw new InvalidDataException("Bad event.");
                 var kind = (SimEventKind)kindByte;
                 if (kind == SimEventKind.PropShocked)
@@ -342,10 +342,10 @@ namespace Fbt.Core
                     events.Add(new SimEvent(id, evTick, unitId, kind, payload, default, default, recipientId));
                     continue;
                 }
-                if (kind == SimEventKind.DuelCue)
+                if (kind == SimEventKind.DuelCue || kind == SimEventKind.PepsimanCue)
                 {
                     int cueId = r.ReadInt16();
-                    var cuePos = ReadFiniteVector(r, "duel cue position");
+                    var cuePos = ReadFiniteVector(r, "event cue position");
                     events.Add(new SimEvent(id, evTick, unitId, kind, -1, default, cuePos, cueId));
                     continue;
                 }

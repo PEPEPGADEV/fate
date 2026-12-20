@@ -103,6 +103,8 @@ namespace Fbt.View
                 || unit.Loadout == Loadouts.StrashilkaMine
                 || (unit.Kind == UnitKind.Master && unit.MasterIsLenCat) ? 0.88f
                 : unit.Loadout == Loadouts.Squash ? 1.05f
+                : unit.Loadout == Loadouts.BigPepsiCanVehicle
+                    ? (BigPepsiCanVehicleModifier.Of(unit)?.IsSmall == true ? 1.45f : 2.65f)
                 : unit.Kind == UnitKind.Master ? 1.12f
                 : RingDiameter) * scaleMultiplier;
             bool sameGround = (groundPos - e.LastRingGroundPos).sqrMagnitude < 1e-6f && diameter == e.LastRingDiameter;

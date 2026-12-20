@@ -61,6 +61,12 @@ namespace Fbt.View
                 bodyHeight = 1.45f;
                 radius = 0.65f;
             }
+            else if (unit != null && unit.Loadout == Loadouts.BigPepsiCanVehicle)
+            {
+                bool small = BigPepsiCanVehicleModifier.Of(unit)?.IsSmall == true;
+                bodyHeight = small ? 1.15f : 2.05f;
+                radius = small ? 0.58f : 1.05f;
+            }
             else if (unit != null && unit.Kind == UnitKind.Master && unit.MasterIsLenCat)
             {
                 bodyHeight = 0.90f;
@@ -867,6 +873,9 @@ namespace Fbt.View
                 case SimEventKind.DuelCue:
                     DuelIntroTheaterView.OnDuelCue(this, unit, ev, ResolveHeroPrefab(Loadouts.LiShuwen), own);
                     break;
+                case SimEventKind.PepsimanCue:
+                    PepsimanRaceOverlayView.OnPepsimanCue(this, unit, ev, net?.Client?.World?.GetUnit(net.Client.OwnUnitId));
+                    break;
             }
             e.LoadoutView?.OnSimEvent(this, e, unit, in ev, own, hidden);
         }
@@ -1011,6 +1020,7 @@ namespace Fbt.View
             {
                 var p = projectiles[i];
                 if (p.MapPropId >= 0 && hasMapProps) continue;
+                if (p.SourceItem == ItemId.PepsiCan || p.SourceItem == ItemId.ColaCan) continue;
                 var source = world.GetUnit(p.SourceId);
                 if (IsLocalOwned(world, source, ownUnitId) != own) continue;
                 var visual = source != null ? Visual(source, p.AbilityIndex) : null;

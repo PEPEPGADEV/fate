@@ -15,7 +15,7 @@ Steps 1–7 done: 12 playable Servants (Ikki, Zenitsu, Vespa, Li Shuwen, Lei Hen
 batch-optimized Fuyuki (`Assets/Scenes/Fuyuki.unity`, `FuyukiMapOptimizer`, `FuyukiNavBaker`, `MapNavGrid`,
 `MapNavGrid.DynamicProps.cs`, `MapPropViews`, `CaptureZoneEditorWindow`, `MapNightLight`), 5 Masters & Seals (`Loadouts`,
 Rin `RinBoundedField`, Illya `HeraclesCharge`, Len `LenSleepOrb`/`LenSnowstorm`, Shirou stages 1–7 + 4 mega-items),
-Rounds & Economy (`RoundState` 5×3 capture zones + KOTH overtime/shrink, Grail 3 boons, Round 8/16 `DuelState` event,
+Rounds & Economy (`RoundState` 5×3 capture zones + KOTH overtime/shrink, Grail 3 boons, Round 8/16 `DuelState` & Round 12 `PepsimanRaceState` events,
 Relics, `Simulation.Rematch`, 13 Base Shop items incl. `ItemId.Kaleidoscope`, `ItemId.DustOfAppearance`,
 `ItemId.TeterivBeer` & `ItemId.DoomShroom`, `BlackMarketState` incl. `ItemId.Squash`, `ItemId.HitogamiRat`, `ItemId.BlinkDagger`,
 `ItemId.Contract` & `ItemId.CraftBeer`), unified server-timeline 60 Hz sim / 30 Hz snapshot netcode (`GameNet`, `ClientPrediction`,
@@ -31,15 +31,21 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 ## Last session (2026-12-21)
 
+- **Round 12 Pepsiman Race & Big Pepsi Can (`0.6.17`, local)** (`PepsimanRaceState.cs`, `PepsimanModifiers.cs`,
+  `SimulationMatch.Pepsiman.cs`, `PepsimanUnitView.cs`, `PepsimanVendingView.cs`, `BigPepsiCanView.cs`,
+  `PepsimanRaceOverlayView.cs`, `VmdlModelImporter.cs`, `EventEncyclopediaCatalog.cs`, `MatchMenu.Drawer.cs`,
+  `PepsimanEventTests.cs`):
+  Round 12 `2v2+` race (`10` s delay, equal-length Fuyuki routes), 8 vending machines (`15` s CD in vision),
+  `700` u `ItemId.PepsiCan` / `ItemId.ColaCan`, exact-draw symmetry, `> 10` s wipe `×3` fast-forward, MVP reward
+  `ItemId.BigPepsiCan` (`1200` HP, `0%` MR, stun-immune, `Q/W/E` vehicle skills, `220 → 750` drift, `1000` pure blast),
+  PBR importer, F10 buttons, and briefing/codex entries.
 - **Valencina PR #1 integrated & audited** (`Loadouts.Valencina`, `CombatHooks.cs`, `SimulationHits.cs`, `SimulationClashes.cs`,
-  `StatusEffects.cs`, `SkillFxLayer.cs`, `ValencinaLoadoutView.cs`): merged PR #1 onto `feat/valencina-integration` with
-  `TohnoEvolution.TrueTohno` + `TohnoEvolution.PureNanaya`, fixing P0/P1 combo/Master/ReactionCharm/Vespa/Stand/Duel/VFX/HUD/audio issues.
+  `StatusEffects.cs`, `SkillFxLayer.cs`, `ValencinaLoadoutView.cs`, `ValencinaAudio.cs`): merged PR #1 onto `main` with
+  `TohnoEvolution.TrueTohno` + `TohnoEvolution.PureNanaya`, fixing P0/P1 combo/Master/ReactionCharm/Vespa/Stand/Duel/VFX/HUD/audio issues;
+  added `ValencinaCue.TremorBurst` audio (`eomcapo_1_1-0` / `eomcapo_3_3-2`) and `CombatCalloutKind.TremorBurst` on every burst part (E Read Slash, W2, D3, F3, R4, G5).
 - **Pure Nanaya & True Tohno forms** (`PureNanayaCombo.cs`, `TrueTohnoCombo.cs`, `TohnoShikiD.cs`, `SatsujinkiF.cs`,
-  `TohnoShikiModifiers.cs`, `Modifier.cs`, `Unit.cs`, `HudBars.cs`, `UnitBars.cs`, `HeroPanel.cs`, `TrueTohnoGComboView.cs`,
-  `TrueTohnoGComboCam.cs`, `TohnoShikiStage1View.cs`, `AbilityVisuals.TohnoShiki.cs`, `HeroVisuals.cs`, `NanayaF.cs`,
-  `TohnoComboCloneRig.cs`, `TohnoQteDirectorView.cs`): WC3 QY_G2 / YY_GYC (live over Fuyuki, no black backdrop),
-  neutral grey deferred-damage HP-bar overlay, True Tohno D Eyes + smooth F-F (`spell_slam`, drops beside Tohno; F removed
-  from Satsujinki), 18 `jo_fbt` Tohno/Nanaya HUD icons, Nanaya R/F pinball & 12-act QTE overhaul.
+  `TohnoShikiModifiers.cs`, `HudBars.cs`, `TrueTohnoGComboView.cs`, `TohnoQteDirectorView.cs`): WC3 QY_G2 / YY_GYC (live over Fuyuki),
+  grey deferred-damage HP overlay, True Tohno D Eyes + smooth F-F, 18 `jo_fbt` HUD icons, Nanaya R/F pinball & 12-act QTE overhaul.
 - **Codebase audit & guardrails** (`StandControllerAbility.cs`, `ChargePool.cs`, `SharedStatusModifiers.cs`,
   `ViewRuntimeUtils.cs`, `HudAssets.cs`, `AuditRefactorRegressionTests.cs`, `DocsFreshnessTests.cs`):
   Core/Net P0 combat & reset fixes, View/HUD/Map GPU-leak cleanup, and zero-impl/`UnitViews` partial ratchets.

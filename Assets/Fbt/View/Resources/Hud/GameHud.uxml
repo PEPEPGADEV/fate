@@ -575,6 +575,24 @@
                                 </ui:VisualElement>
                             </ui:VisualElement>
                             <ui:VisualElement class="drawer-card">
+                                <ui:VisualElement class="drawer-card-head">
+                                    <ui:Label text="РАУНД 12 · ЗАБЕГ ПЕПСИМЕНОВ" class="drawer-title" />
+                                    <ui:Label name="event-pepsi-status" text="НЕ АКТИВЕН" class="drawer-meta-pill" tooltip="Текущая стадия забега Пепсименов" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="drawer-btn-row">
+                                    <ui:Button name="event-pepsi-start-btn" text="С БРИФИНГОМ" class="drawer-accent" tooltip="Запустить забег Пепсименов (12 раунд) с экраном брифинга" />
+                                    <ui:Button name="event-pepsi-quick-btn" text="БЫСТРЫЙ СТАРТ" tooltip="Запустить забег Пепсименов сразу без брифинга" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="drawer-btn-row">
+                                    <ui:Button name="event-pepsi-skip-btn" text="ПРОП. 10 С" tooltip="Пропустить 10-секундную задержку старта Пепсименов" />
+                                    <ui:Button name="event-pepsi-bigcan-btn" text="БОЛЬШАЯ БАНКА" tooltip="Выдать предмет «Большая банка Пепси» выбранному герою" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="drawer-btn-row drawer-btn-row-last">
+                                    <ui:Button name="event-pepsi-briefing-btn" text="БРИФИНГ" tooltip="Показать брифинг забега Пепсименов без паузы" />
+                                    <ui:Button name="event-pepsi-encyclopedia-btn" text="ЭНЦИКЛОПЕДИЯ" tooltip="Открыть забег Пепсименов в энциклопедии ивентов" />
+                                </ui:VisualElement>
+                            </ui:VisualElement>
+                            <ui:VisualElement class="drawer-card">
                                 <ui:Label text="СПРАВОЧНИК ИВЕНТОВ" class="drawer-title" />
                                 <ui:Label text="Новые ивентовые раунды для теста добавляются в эту вкладку и в Энциклопедию ивентов слева сверху." class="drawer-hint" />
                             </ui:VisualElement>
