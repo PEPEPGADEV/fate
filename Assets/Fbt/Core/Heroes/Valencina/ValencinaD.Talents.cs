@@ -88,6 +88,7 @@ namespace Fbt.Core
             if (InStepRemaining > 0f) InStepRemaining = Math.Max(0f, InStepRemaining - dt);
             if (SpadaStacks > 0 && (SpadaRemaining -= dt) <= TimeEps) DropSpada();
             if (DuelTargetId >= 0 && (DuelRemaining -= dt) <= TimeEps) CloseDuel();
+            if (ReadCredit > 0f && (ReadCredit -= dt) <= TimeEps) ReadCredit = 0f;
         }
 
         void DropSpada()
@@ -103,6 +104,7 @@ namespace Fbt.Core
             DropSpada();
             CloseDuel();
             PressDoubled = false;
+            ReadCredit = 0f;
         }
 
         internal void DropLostTalents(Unit owner)
@@ -111,9 +113,10 @@ namespace Fbt.Core
             if (!ValencinaTalents.Has(owner, ValencinaTalents.Fuoco)) FuocoHits = 0;
             if (!ValencinaTalents.Has(owner, ValencinaTalents.Spada)) DropSpada();
             if (!ValencinaTalents.Has(owner, ValencinaTalents.Duelist)) CloseDuel();
+            if (!ValencinaTalents.HasContrappunto(owner)) ReadCredit = 0f;
         }
 
-        bool HasTalentState => InStepRemaining != 0f || SpadaStacks != 0 || FuocoHits != 0 || DuelTargetId >= 0 || RhythmReversed || PressDoubled || candle;
+        bool HasTalentState => InStepRemaining != 0f || SpadaStacks != 0 || FuocoHits != 0 || DuelTargetId >= 0 || RhythmReversed || PressDoubled || candle || ReadCredit != 0f;
 
         void WriteTalents(BinaryWriter w)
         {
@@ -124,6 +127,7 @@ namespace Fbt.Core
             w.Write((byte)FuocoHits);
             w.Write(DuelTargetId);
             w.Write(DuelRemaining);
+            w.Write(ReadCredit);
         }
 
         void ReadTalents(BinaryReader r)
@@ -135,8 +139,10 @@ namespace Fbt.Core
             byte fuoco = r.ReadByte();
             int duel = r.ReadInt32();
             float duelLeft = r.ReadSingle();
+            float credit = r.ReadSingle();
             if (flags > 7 || !InRange(inStep, ValencinaTalents.InStepDuration) || spada > ValencinaTalents.SpadaMax || !InRange(spadaLeft, ValencinaTalents.SpadaDuration)
-                || fuoco >= ValencinaTalents.FuocoHits || duel < -1 || !InRange(duelLeft, ValencinaTalents.DuelistDuration))
+                || fuoco >= ValencinaTalents.FuocoHits || duel < -1 || !InRange(duelLeft, ValencinaTalents.DuelistDuration)
+                || !InRange(credit, ValencinaTalents.ContrappuntoCreditSeconds))
                 throw new InvalidDataException("Bad Valencina talent snapshot state.");
             RhythmReversed = (flags & 1) != 0;
             PressDoubled = (flags & 2) != 0;
@@ -147,6 +153,7 @@ namespace Fbt.Core
             FuocoHits = fuoco;
             DuelTargetId = duel;
             DuelRemaining = duelLeft;
+            ReadCredit = credit;
         }
 
         // ---- Candela ----
@@ -173,10 +180,37 @@ namespace Fbt.Core
             if (candle && !Overheated && target.Kind == UnitKind.Hero) Lit = true;
         }
 
+
         // ---- Contrappunto ----
 
         /// <summary>Nothing was read: the strike being made is the last of its series.</summary>
         internal bool CutPending { get; set; }
+
+        /// <summary>Seconds a won or tied clash of her chain strike still counts as a read for the next E of a series.</summary>
+        public float ReadCredit { get; internal set; }
+
+        /// <summary>A clash of her strike. During an E of a series it is that read, whatever its outcome; a won or tied one
+        /// before it is kept for the E that follows (a shot her strike broke would never reach the window).</summary>
+        void CountClashAsRead(Simulation sim, Unit owner, Unit opponent, ClashOutcome outcome)
+        {
+            // Like a read: never a Master, never an enemy G Combo (the callers keep those out where they know the ability).
+            if (!ValencinaTalents.HasContrappunto(owner) || Overheated || opponent == null || opponent.Kind == UnitKind.Master || ValencinaG.Of(owner)?.Running == true) return;
+            var read = owner.FindAbility<ValencinaE>();
+            if (read != null && read.WindowOpen && read.Chain != ValencinaRhythmChain.None) CompleteRead(sim, owner, opponent, read, gains: false);
+            else if (outcome != ClashOutcome.Lost) ReadCredit = ValencinaTalents.ContrappuntoCreditSeconds;
+        }
+
+        /// <summary>She is winding up or making a strike (a cast, her own dash or a D windup).</summary>
+        internal bool IsMakingStrike(Unit owner) => owner.Casting != null || owner.Dash != null || Stage == ValencinaCervoStage.Windup;
+
+        /// <summary>An E pressed in a series right after her strike broke something: read at once.</summary>
+        internal bool TakeReadCredit(Simulation sim, Unit owner, ValencinaE read)
+        {
+            if (ReadCredit <= 0f) return false;
+            ReadCredit = 0f;
+            if (sim.IsAuthority) CompleteRead(sim, owner, null, read, gains: false); // the clash has paid its AF and Poise
+            return true;
+        }
 
         /// <summary>The chain an E pressed now would continue. G is not one of them: there E stays what it is.</summary>
         internal ValencinaRhythmChain CounterpointChain(Unit owner) =>

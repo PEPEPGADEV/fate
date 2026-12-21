@@ -854,9 +854,9 @@ Hybrid STR/AGI melee gunblade duelist (`npc_dota_hero_lei_heng_template`: `68` S
 
 ## Valencina (`Loadouts.Valencina`, `Assets/Data/Resources/npc/heroes/valencina`)
 
-The whole kit and all 14 talents are playable. Damage is magical, `multiplier × AGI`; every damaging hit adds 1 Tremor.
+The whole kit and all 14 talents are playable. Damage is magical, `multiplier × AGI`; every damaging skill hit adds 1 Tremor. 2026-12-21 rework (the admin: too many mechanics): no drum, no Foresight, no T, a weak basic attack. Her T key is empty.
 
-- **Her round**: AF grows to 10, at the peak the eye burns, an empty eye overheats her for 15 s, and the exit gives a full eye, a full drum and an open G for the second lap.
+- **Her round**: AF grows to 10, at the peak the eye burns, an empty eye overheats her for 15 s, and the exit gives a full eye and an open G for the second lap.
 - **Eye of Precognition** (`ValencinaD.Eye`, 30, only falls; full at round start and after overheat). Not overheated and not disabled, she evades untargeted LVL 0
   skills from 10 eye up (−1) and grazes LVL 1 skills from 20 up (half damage, no control, −2); a hit taken costs 1, a lost clash 3, a missed press 3.
   At 10 AF (`ValencinaD.AtPeak`) it burns by 1 a second besides.
@@ -876,75 +876,71 @@ The whole kit and all 14 talents are playable. Damage is magical, `multiplier ×
   do not tear it; those two last hits leave no cuts. Tremor and Burn play no part in it. Cues `ValencinaCue.Incision`, `ValencinaCue.Tear`.
 - **Counter-hit**: an enemy skill that reaches her within 0.12 s before or 0.15 s after her own strike, inside its reach, is
   compared by LVL: higher goes through, equal cancels both, lower cancels hers. A block of an equal LVL is a tie for her, also in price.
-- **Basic attack** (`ValencinaD.Basic.cs`): two cuts of `0.6 × AGI` (physical) at `0.28` and `0.48` s of a `1.5` s cycle; the first adds 1 Tremor, the
-  second 1 Burn without a round. Leaving after the first loses the second. No clash, no AF, no golden hit. Cues `ValencinaCue.Slash1`, `ValencinaCue.Slash2`;
+- **Basic attack** (`ValencinaD.Basic.cs`): two cuts of `0.15 × AGI` (physical) at `0.28` and `0.48` s of a `1.5` s cycle, no Tremor, no Burn (2026-12-21: was `0.6` each
+  with Tremor and Burn). Leaving after the first loses the second. No clash, no AF, no golden hit. Cues `ValencinaCue.Slash1`, `ValencinaCue.Slash2`;
   the mark on the target has its own (`ValencinaCue.SlashMark1`, `ValencinaCue.SlashMark2`, `ValencinaCue.ReadSlashMark`) and comes only if damage did.
-- **Drum and rhythm** (`ValencinaD.Drum`, 10 rounds; `ValencinaRhythmChain`): a chain press in the 0.20 s zone of the 0.65 s scale is
-  golden: −1 round, +30% damage, +150% against barriers, +1 LVL (up to 3, her only source of it), 1 Burn. With an empty drum it is golden without the +30% and Burn.
+- **Rhythm** (`ValencinaRhythmChain`): a chain press in the 0.20 s zone of the 0.65 s scale is
+  golden: +30% damage, +150% against barriers, +1 LVL (up to 3, her only source of it), 1 Burn. No drum since 2026-12-21: a golden strike always fires.
   - The scale is the window of the press (`ValencinaD.ChainSeconds`): a chain not pressed closes with it, for free.
   - A press outside the zone (`ValencinaD.PayMiss`) still strikes, as an ordinary one; then the series is cut, AF falls by half (rounded down), −3 eye and a `0.4` s open stance.
     It costs nothing if control breaks the strike's windup. A press before the scale is there is dropped.
-- **Overheat** at 0 eye, at any AF (after the end of a running D or G): no evasion, rhythm, E, Foresight or G, no Burn or Scorch, −50% damage; her strikes are unbreakable
-  (`IUnbreakableAttack`) and a lost clash does not weaken them, shots spend no rounds, stuns still stop her. The chains have plain windows without a price: `2.5` s for Q
+  - Her own mistakes (a missed press, an empty E read) cost eye only with a visible enemy hero within `1400` u
+    (`ValencinaD.FightRange`, `ValencinaD.LoseEyeInFight`): alone she cannot burn herself into overheat before a fight.
+- **Overheat** at 0 eye, at any AF (after the end of a running D or G): no evasion, rhythm, E or G, no Burn or Scorch, −50% damage; her strikes are unbreakable
+  (`IUnbreakableAttack`) and a lost clash does not weaken them, shots still fire, stuns still stop her. The chains have plain windows without a price: `2.5` s for Q
   and W, `1.5` s for D, F and R. The exit counter runs to 30 (2 a second, +3 per clash), the AF bar shows it as heat going out (`ValencinaD.Heat`).
 - **Beat and chains** (`ValencinaD.SkillBeat`): for `0.2` scale-seconds after each strike no skill but E starts (she may walk; a press waits in the order buffer,
   one per strike; the next press of the same chain inside it is a miss). A started skill, E excepted, drops every open chain it does not continue.
   A stun drops the open chains of Q, W, D and F; R waits it out. A skill of unknown LVL cannot be read or evaded.
   The free pass of E drops nothing: the open chain waits for it and then shares the scale with the pass back (`ValencinaD.RhythmSecond`), each with its own zone.
   The slash after a read stops the scale and the window of an open chain until it ends. A dash read by E never clashes with her own dashes.
-- **D — Sezionatura di Cervo** (`ValencinaCervoStage`): LVL 1, `17` s CD. A `400` u lunge through enemies (`1.0×`), then up to three D presses,
-  each on its scale: `1.0×`, `1.0×`, `1.5×` (LVL 2, double Tremor Burst, `0.35` s stance). D again in the first `0.25` s of the lunge:
-  −5 eye and **Foresight** (`ValencinaD.Foreseeing`) until the stance: an enemy skill no stronger than the LVL of her strike, targeted ones included, passes her by.
-  Neither side is cancelled, she takes no damage and no control. Each such slip costs 2 eye and gives the third hit +20% damage, three at most (`ValencinaD.Slips`).
-  A stronger or unreadable skill meets her as usual; a defense still stops the lunge.
+- **D — Sezionatura di Cervo** (`ValencinaCervoStage`): LVL 1, `17` s CD. A `400` u lunge through enemies (`1.0×`), then up to three D presses toward the cursor,
+  each on its scale: `1.0×`, `1.0×`, `1.5×` (LVL 2, double Tremor Burst, `0.35` s stance). A defense stops the lunge.
+  Foresight (a second D in the lunge for −5 eye, slipping past skills) is gone since 2026-12-21.
 - **Q — Colpi di Taglio** (`ValencinaQ`): LVL 1, `8` s CD, `0.23` s windup, `120` u step, `260` u spin, `1.1×`. Opens the scale of
   **Colpo di Punta** (`ValencinaQRecast`): `0.15` s cast, `350` u pass through enemies, `1.5×`.
-- **W — Sezionatura di Coniglio** (`ValencinaW`): LVL 1, `12` s CD, `0.2` s windup, a `450` u pass through enemies (`1.2×`). Opens the scale of
-  the pass back (`ValencinaWRecast`, golden zone `0.31`–`0.51` s): `0.15` s cast, she turns round, the cursor steers up to 45° off the way back,
+- **W — Sezionatura di Coniglio** (`ValencinaW`): LVL 1, `12` s CD, `0.2` s windup, a `450` u pass through enemies (`1.2×`). Both passes and the free one go through walls and settle on free ground (`DashTerrainMode.PassThroughAndSettle`, 2026-12-21); her other strikes slide along them. Opens the scale of
+  the pass back (`ValencinaWRecast`, golden zone `0.31`–`0.51` s): `0.15` s cast, a pass toward the cursor (`turn_deg` 180; 2026-12-21, was 45° off the way back),
   `450` u, `1.7×` and a Tremor Burst on every enemy hit.
 - **F — I'll Gladly Blast a Hole Through You** (`ValencinaF`): LVL 1, `14` s CD, always forward. `0.25` s windup, an `800` u thrust that stops
-  at the first enemy; the shot spends a round on any press (golden in the zone, still one round), `1.0×` and a `150` u push. Empty drum: the blade only,
-  `0.65×`, no push. Met nobody = the series ends. Then two presses, turning up to 30° toward the nearest enemy in reach (else the cursor):
+  at the first enemy; the shot fires on any press, `1.0×` and a `150` u push. Met nobody, the series still goes on (2026-12-21). Then two presses, each toward its cursor (2026-12-21; was up to 30° toward the nearest enemy):
   the second thrust (zone `0.31`–`0.51` s, `0.15` s cast, `450` u, the same shot) and the finish (zone `0.39`–`0.59` s, `0.2` s cast, a `450` u
-  saber pass through enemies, `1.4×` and a Tremor Burst, no round of its own), both `ValencinaSeriesStrike`.
-- **R — Sezionatura di Elefante** (`ValencinaR`, a `ValencinaSeries` like F): LVL 2, `23` s CD, four lunges, each fires a round (golden in the zone).
-  `0.25` s windup and `600` u, then three presses, turning up to 30° as in F: `0.15` / `0.2` / `0.35` s windups, `450` u, zones from `0.31` / `0.31` / `0.39` s.
-  The first three stop at the first enemy, `0.95×` and a `150` u push (no push with an empty drum); the fourth passes through, `1.4×` and a double Tremor Burst, then
+  saber pass through enemies, `1.4×` and a Tremor Burst, no shot of its own), both `ValencinaSeriesStrike`.
+- **R — Sezionatura di Elefante** (`ValencinaR`, a `ValencinaSeries` like F): LVL 2, `23` s CD, four lunges, each fires.
+  `0.25` s windup and `600` u, then three presses, each toward its cursor as in F: `0.15` / `0.2` / `0.35` s windups, `450` u, zones from `0.31` / `0.31` / `0.39` s.
+  The first three stop at the first enemy, `0.95×` and a `150` u push; the fourth passes through, `1.4×` and a double Tremor Burst, then
   a `0.35` s low stance. A lunge that meets nobody does not end the series. Stuns break neither a lunge nor the later windups, a lost clash only halves the damage and takes the control.
-- **E — Precognition** (`ValencinaE`): `9` s CD, reloads the drum and for `0.4` s reads one skill (targeted ones too) or one thrown item: LVL 2 and below with a
+- **E — Precognition** (`ValencinaE`): `9` s CD, for `0.4` s reads one skill (targeted ones too) or one thrown item: LVL 2 and below with a
   clear eye (20+), LVL 1 with a dim one (10+), LVL 0 below. A miss costs 3 eye. Pig Brick is LVL 1; Fate Pig (LVL 3), basic attacks and damage over time are not read. A read starts the first
-  Coniglio pass at once and for free (W's cooldown untouched) when the attacker is visible within `1400` u; the pass stretches to reach them and takes `0.5` s at most.
+  Coniglio pass at once and for free (W's cooldown untouched), aimed by itself through the attacker within `1400` u, seen or not (2026-12-21); it stretches to reach them and takes `0.5` s at most.
   The read also empowers her next basic attack (`ValencinaE.SlashRemaining`, `3` s, standing still during her dashes; its reach is a circle only her player sees, `Ability.EmpoweredAttackRange`): from `600` u she dashes through the target
-  and deals everyone in the way both cuts in one (`1.2 × AGI`), +1 Tremor, +1 Burn, then a Tremor Burst; during a hunt only the prey and the named target. LVL 0: no clash, no defense; wards, stuns and other skills do not use it up, overheat does.
-- **T — Time to Hunt** (`ValencinaT`): `30` s CD, instant, on a visible enemy hero within `1400` u: a Game Target for `10` s, one at a time. Her team sees the prey
-  through fog. Her dashes (Q2, W, F, D, R) and their auto-aim know only the prey and run through everyone else untouched; arcs (Q, the D hits) still hit all.
-  A clash with the prey gives 1 AF more; with any other hero it is a distraction: 1 eye, no AF. A dispel, her or the prey's death, overheat and
-  the round end take the mark; no T while overheated or at 0 eye.
+  and deals everyone in the way both cuts in one (`1.2 × AGI`), +1 Tremor, +1 Burn, then a Tremor Burst (`ValencinaD.ReadSlashDamage`). LVL 0: no clash, no defense; wards, stuns and other skills do not use it up, overheat does.
 - **G — Disposal** (`ValencinaG`, a `ValencinaSeries`; needs `ItemId.ValencinaRelic` in rounds): LVL 3, once per round, open from the end of her first overheat.
-  `0.4` s windup (a stun breaks it and spends nothing), a `900` u pass that stops at the first enemy hero and flies through Masters, then four presses: `450` u each, up to 45° toward
-  the nearest hero, windups `0.15` / `0.25` / `0.25` / `0.15` s, zones from `0.31` s. A missed press ends the series, and with it G for the round.
-  - Damage `1.0` / `0.8` / `0.8` / `1.0` / `1.4`×, all × (40% + 2% per point of eye) × (40% + 6% per stack of AF), both as they were at the first press
-    (`ValencinaG.PowerShare`); +50% on a target at 50% HP or less (60% for the prey of T).
+  `0.4` s windup (a stun breaks it and spends nothing), a `900` u pass that stops at the first enemy hero and flies through Masters, then four presses: `450` u each, toward
+  the cursor of each press, windups `0.15` / `0.25` / `0.25` / `0.15` s, zones from `0.31` s. A missed press ends the series, and with it G for the round.
+  - Damage `1.0` / `0.8` / `0.8` / `1.0` / `1.4`×, all × (52% + 2.6% per point of eye) × (1 + 4% per stack of AF), both as they were at the first press
+    (`ValencinaG.PowerShare`, `ValencinaG.FutureAtStart`), +50% on a target at 50% HP or less. At 70 AGI with a full eye and G2–G5 golden: about 564 at 0 AF, 790 at 10 (R about 367).
   - Closed during an overheat, but an unused G waits through it.
-  - Strikes 1–3 push `90` u and stagger for `0.3` s; the fourth leaves the blade in and stuns until the end of the fifth (or of the window); the fifth empties the drum, throws the target `400` u
-    and gives a triple Tremor Burst, 1 s of stun at most. Then the drum is full again.
+  - Strikes 1–3 push `90` u and stagger for `0.3` s; the fourth leaves the blade in and stuns until the end of the fifth (or of the window); the fifth fires point-blank (`ValencinaPass.Finale`), throws the target `400` u
+    and gives a triple Tremor Burst, 1 s of stun at most.
   - Nothing breaks a started series: a lost clash or a press under a stun or silence halves that strike (`ICastsThroughControl`), once; a press inside a strike is dropped, under control too. Enemy combo holds still stop her. Eye 0 overheats after G.
-  - No hero met = G is lost for the round. A kill (not by her Burn) opens G once more per round and puts a Game Target on a random living enemy hero for `8` s.
+  - No hero met = G is lost for the round. A kill (not by her Burn) opens G once more per round.
 - **White talents** (`ValencinaTalents`, state in `ValencinaD.Talents.cs`):
-  - **Casing**: a crit of a golden strike puts 1 round back, once per strike. **Cool Head**: a lost clash gives 4 Poise. **Red Line**: +12% damage of skill strikes at `ValencinaD.AtPeak` (with Candela only once the eye burns).
-  - **Borrowed Beat**: each enemy skill she slips past under Foresight puts 1 round back. **Deep Cut**: a torn Incision leaves 2 Burn, before the Bursts of the same hit.
+  - **Incendiary** (was Casing): a crit of a golden strike adds 2 Burn, once per strike. **Cool Head**: a lost clash gives 4 Poise. **Red Line**: +12% damage of skill strikes at `ValencinaD.AtPeak` (with Candela only once the eye burns).
+  - **Borrowed Beat**: every read of E gives 2 more AF. **Deep Cut**: a torn Incision leaves 2 Burn, before the Bursts of the same hit.
   - **In Step**: a golden strike, hit or not, gives +60 walk speed for `1.5` s. **No Bow**: D or R finished on a golden strike leaves no low stance.
     **Duelist**: after a won clash the first golden hit on that hero within `3` s is a crit (`ValencinaD.DuelTargetId`); it takes its half of Poise as usual.
 - **Yellow talents** (any of them):
   - **Fuoco a Volonta**: every fourth golden strike that hits a hero (`ValencinaD.FuocoHits`, a miss does not reset it) empowers her next basic attack like a read of E (`ValencinaE.SlashRemaining`).
-  - **Preda Segnata**: the Incision opens with 2 cuts on the prey of T and with 4 on everyone else, so a golden D or R opens and tears the prey's mark by itself. An open mark stays open when the hunt ends.
+  - **Preda Segnata**: the Incision opens with 2 cuts instead of 3 on every enemy hero (2026-12-21, was only on the prey of T), so a golden D or R opens and tears it by itself.
   - **Contrattempo**: after three golden presses in a row the next needle runs right to left (`ValencinaD.RhythmReversed`) and its zone opens at `0.43` s on every chain. A golden strike from it hits twice: the second hit is 50% of the first,
     bare damage without statuses, cuts or AF (`ValencinaCue.Again`). Then three more golden ones are needed. The streak goes over from skill to skill.
   - **La Spada di Palermo**: a golden strike that hits a hero heals 1.5% of max HP, once per strike. Each Tremor Burst of her skills (a double one counts twice, the one of the read slash does not) gives +8% skill damage for `4` s, up to three times.
 - **Red talents** (pick one):
-  - **Contrappunto**: E in the golden zone of an open Q, W, D, F or R chain makes its next strike, golden, and reads for `0.4` s while she strikes (`ValencinaE.Chain`). The press itself loads no rounds. A read passes the skill by, gives its usual AF and Poise but no free
-    Coniglio, loads the drum (`ValencinaCue.Reload`), takes E off cooldown so the next scale of the same series may read again, and the series goes on; nothing read costs the 3 eye of E and the series ends with that strike (`ValencinaD.CutPending`). Outside the zone it is a missed press. E pressed inside a strike is dropped like any early press. She no longer evades LVL 0 or grazes LVL 1 by herself.
+  - **Contrappunto**: E in the golden zone of an open Q, W, D, F or R chain makes its next strike, golden, and reads for `0.4` s or until that strike ends, whichever is later (`ValencinaE.Chain`, `ValencinaD.IsMakingStrike`). Anything the strike clashes with in that time is read, whatever its LVL. A won or tied clash of her chain strike just before (a shot her lunge broke) is kept `2` s (`ValencinaD.ReadCredit`) and the next E of a series reads it at once. A read passes the skill by, gives its usual AF and Poise but no free
+    Coniglio, takes E off cooldown so the next scale of the same series may read again, and the series goes on; nothing read costs the 3 eye of E and the series ends with that strike (`ValencinaD.CutPending`). Outside the zone it is a missed press. E pressed inside a strike is dropped like any early press. Her passive evasion of LVL 0 and graze of LVL 1 stay.
   - **Candela**: AF is 10 whenever she is not overheated. A missed press leaves it alone but costs 5 eye. From her first hit on an enemy hero, basic attacks included, the eye burns by 1 a second until overheat, in or out of combat (`ValencinaD.Lit`).
+
 
 ## Masters and Command Seals
 

@@ -18,7 +18,7 @@ namespace Fbt.Core.Tests
             Press(F);
             Until(() => Blast.RecastRemaining > 0f);
             Assert.AreEqual(600f - 110f - Simulation.HullRadius, v.Position.X, 1f, "The rapier stays in the target.");
-            Assert.AreEqual(9, d.Drum, "A shot costs a round outside the zone too.");
+            Assert.AreEqual(1, BurnModifier.Of(enemy).Stacks, "A shot fires outside the zone too.");
             Assert.AreEqual(1, TremorModifier.Of(enemy).Stacks);
             Run(0.2);
             Assert.AreEqual(750f, enemy.Position.X, 1f, "Pushed ahead.");
@@ -27,7 +27,7 @@ namespace Fbt.Core.Tests
             Until(() => v.Dash != null);
             Assert.AreEqual(2, v.Dash.Params.Level, "Golden in the zone.");
             Until(() => Blast.NextStrike == 3);
-            Assert.AreEqual(8, d.Drum, "Gold and the shot share one round.");
+            Assert.AreEqual(2, BurnModifier.Of(enemy).Stacks, "Gold and the shot are one shot.");
             Assert.AreEqual(750f - 110f - Simulation.HullRadius, v.Position.X, 1f);
             Run(0.2);
             Assert.AreEqual(900f, enemy.Position.X, 1f);
@@ -38,7 +38,7 @@ namespace Fbt.Core.Tests
             Assert.Less(enemy.Health, health);
             Assert.IsNull(TremorModifier.Of(enemy));
             Until(() => v.Dash == null);
-            Assert.AreEqual(7, d.Drum, "The saber fires nothing, its gold does.");
+            Assert.AreEqual(3, BurnModifier.Of(enemy).Stacks, "The saber fires nothing, its gold does.");
             Assert.AreEqual(5, d.Future, "One for the first strike, two for each golden one.");
             Assert.Greater(v.Position.X, enemy.Position.X);
             Assert.IsFalse(Blast.HasSnapshotState);
@@ -46,34 +46,16 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void F_ThatMeetsNobody_EndsAfterTheFirstThrust()
+        public void F_ThatMeetsNobody_GoesOnAfterTheFirstThrust()
         {
             enemy.Position = new Vector2(0f, 900f);
             Press(F);
             Until(() => v.Dash != null);
             Until(() => v.Dash == null);
             Assert.AreEqual(800f, v.Position.X, 1f);
-            Assert.AreEqual(0f, Blast.RecastRemaining);
-            Assert.AreEqual(9, d.Drum);
-        }
-
-        [Test]
-        public void F_WithAnEmptyDrum_HitsWithTheBladeOnly_AndDoesNotPush()
-        {
-            float Hit(int drum)
-            {
-                SetUp();
-                d.Drum = drum;
-                float health = enemy.Health;
-                Press(F);
-                Until(() => Blast.RecastRemaining > 0f);
-                float dealt = health - enemy.Health;
-                Run(0.2);
-                Assert.AreEqual(drum > 0 ? 350f : 200f, enemy.Position.X, 1f);
-                Assert.AreEqual(0, d.Drum);
-                return dealt;
-            }
-            Assert.AreEqual(1.4f / 0.9f, Hit(1) / Hit(0), 0.02f);
+            Assert.Greater(Blast.RecastRemaining, 0f, "The series stays open.");
+            Assert.AreEqual(2, Blast.NextStrike);
+            Assert.AreEqual(0f, v.LockRemaining, "No stance for an empty thrust.");
         }
 
         [Test]
@@ -86,8 +68,7 @@ namespace Fbt.Core.Tests
             LinkGolden(link, F, East);
             link.Idle(Ticks(1.5));
             Assert.Less(link.MaxCorrection, 0.01f);
-            Assert.AreEqual(7, ValencinaD.Of(link.ServerUnit).Drum);
-            Assert.AreEqual(7, ValencinaD.Of(link.Client.OwnUnit).Drum);
+
             Assert.AreEqual(0, ValencinaF.Of(link.Client.OwnUnit).NextStrike);
             Assert.Greater(link.ServerUnit.Position.X, 800f, "All three strikes ran.");
         }
@@ -106,7 +87,7 @@ namespace Fbt.Core.Tests
             {
                 Until(() => Elefante.NextStrike == strike);
                 Assert.Less(enemy.Health, health, $"strike {strike - 1}");
-                Assert.AreEqual(11 - strike, d.Drum, "Every lunge fires a round.");
+                Assert.AreEqual(strike - 1, BurnModifier.Of(enemy).Stacks, "Every lunge fires.");
                 Assert.AreEqual(strike - 1, TremorModifier.Of(enemy).Stacks);
                 Run(0.2);
                 Assert.AreEqual(500f + 150f * (strike - 1), enemy.Position.X, 1f, "Driven ahead.");
@@ -121,7 +102,7 @@ namespace Fbt.Core.Tests
                 if (enemy.IsStunned) stunned += Simulation.TickDt;
             }
             Assert.Less(enemy.Health, health);
-            Assert.AreEqual(6, d.Drum);
+            Assert.AreEqual(4, BurnModifier.Of(enemy).Stacks);
             Assert.IsTrue(enemy.IsStunned);
             Assert.Greater(v.Position.X, enemy.Position.X);
             Assert.IsFalse(Elefante.HasSnapshotState);
@@ -174,8 +155,7 @@ namespace Fbt.Core.Tests
             for (int i = 0; i < 3; i++) LinkGolden(link, R, East);
             link.Idle(Ticks(2));
             Assert.Less(link.MaxCorrection, 0.01f);
-            Assert.AreEqual(6, ValencinaD.Of(link.ServerUnit).Drum);
-            Assert.AreEqual(6, ValencinaD.Of(link.Client.OwnUnit).Drum);
+
             Assert.AreEqual(0, ValencinaR.Of(link.Client.OwnUnit).NextStrike);
         }
     }

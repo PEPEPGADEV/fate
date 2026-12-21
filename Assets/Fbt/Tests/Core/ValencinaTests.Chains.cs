@@ -30,7 +30,6 @@ namespace Fbt.Core.Tests
         [TestCase(D, Q)]
         [TestCase(Q, D)]
         [TestCase(W, D)]
-        [TestCase(F, T)]
         public void AnotherSkill_DropsTheOpenChain_MovingAndEDoNot(int chain, int other)
         {
             OpenChain(chain);
@@ -42,8 +41,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(v.FindAbility<ValencinaE>().WindowOpen, "E does not wait for the beat.");
             Run(0.42);
             Assert.IsTrue(ChainOpen(chain), "So does E.");
-            if (other == T) MarkPrey(enemy);
-            else Press(other, enemy.Position);
+            Press(other, enemy.Position);
             sim.Step();
             Assert.IsFalse(ChainOpen(chain));
             Assert.AreEqual(ValencinaRhythmChain.None, d.Rhythm);
@@ -59,7 +57,6 @@ namespace Fbt.Core.Tests
             enemy.Position = new Vector2(300f, 0f);
             Press(skill, enemy.Position);
             sim.Step();
-            d.Foreseeing = skill == D; // not what is tested here
             for (int i = 0; i < 120 && !ChainOpen(skill); i++)
             {
                 sim.Apply(v, Order.Cast(skill, enemy.Position));
@@ -108,7 +105,6 @@ namespace Fbt.Core.Tests
             }
             Assert.AreEqual(3, hits);
             Assert.AreEqual(0.35f, d.StageRemaining, 0.02f);
-            Assert.AreEqual(10, d.Drum);
             Until(() => d.Stage == ValencinaCervoStage.None);
             OpenChain(Q);
             Run(2);
@@ -137,31 +133,28 @@ namespace Fbt.Core.Tests
         // ---- Basic attack and the pace of AF ----
 
         [Test]
-        public void BasicAttack_CutsTwice_FirstTremorThenBurn_AndBreakingOffGivesNoEarlyOne()
+        public void BasicAttack_CutsTwice_Weakly_WithoutTremorOrBurn_AndBreakingOffGivesNoEarlyOne()
         {
             enemy.Position = new Vector2(120f, 0f);
             Assert.IsTrue(sim.Apply(v, Order.AttackUnit(enemy.Id, enemy.Position)));
             Run(0.32);
-            float cut = v.Agility * 0.6f;
+            float cut = v.Agility * 0.15f;
             Assert.AreEqual(5000f - cut, enemy.Health, 0.01f);
-            Assert.AreEqual(1, TremorModifier.Of(enemy).Stacks);
-            Assert.IsNull(BurnModifier.Of(enemy));
             Run(0.2);
-            Assert.AreEqual(5000f - 2f * cut, enemy.Health, 0.5f);
-            Assert.AreEqual(1, BurnModifier.Of(enemy).Stacks);
-            Assert.AreEqual(d.DrumMax, d.Drum, "No round is spent.");
+            Assert.AreEqual(5000f - 2f * cut, enemy.Health, 0.01f);
+            Assert.IsNull(TremorModifier.Of(enemy), "A plain cut sets no Tremor.");
+            Assert.IsNull(BurnModifier.Of(enemy), "Nor Burn.");
             Run(1.2); // 1.72: the second swing has made its first cut at 1.78 at the earliest
-            Assert.AreEqual(1, TremorModifier.Of(enemy).Stacks);
+            Assert.AreEqual(5000f - 2f * cut, enemy.Health, 0.01f);
             Run(0.12);
-            Assert.AreEqual(2, TremorModifier.Of(enemy).Stacks);
+            Assert.AreEqual(5000f - 3f * cut, enemy.Health, 0.01f);
 
             // Off after the first cut: the pause still counts from it.
             Assert.IsTrue(sim.Apply(v, Order.Move(v.Position + new Vector2(0f, 20f))));
             sim.Step();
             Assert.IsTrue(sim.Apply(v, Order.AttackUnit(enemy.Id, enemy.Position)));
             Run(1);
-            Assert.AreEqual(2, TremorModifier.Of(enemy).Stacks);
-            Assert.AreEqual(1, BurnModifier.Of(enemy).Stacks);
+            Assert.AreEqual(5000f - 3f * cut, enemy.Health, 0.01f);
         }
 
         [Test]
@@ -177,7 +170,7 @@ namespace Fbt.Core.Tests
                 d.FutureDecayRemaining = 4f;
                 sim.Step();
             }
-            Assert.AreEqual(2, TremorModifier.Of(enemy).Stacks, "One attack a second at ten AF.");
+            Assert.AreEqual(3f, (5000f - enemy.Health) / (v.Agility * 0.15f), 0.01f, "One attack a second at ten AF: the second one has made its first cut.");
         }
 
         [Test]
@@ -198,7 +191,7 @@ namespace Fbt.Core.Tests
             enemy.Position = v.Position + new Vector2(500f, 0f);
             enemy.modifiers.Clear();
             float before = enemy.Health;
-            int eye = d.Eye, drum = d.Drum, future = d.Future;
+            int eye = d.Eye, future = d.Future;
             Until(() => v.Dash != null);
             Assert.AreEqual(0f, read.SlashRemaining);
             Until(() => v.Dash == null);
@@ -207,7 +200,7 @@ namespace Fbt.Core.Tests
             Assert.IsNull(TremorModifier.Of(enemy), "The burst takes the new stack too.");
             Assert.AreEqual(1, BurnModifier.Of(enemy).Stacks);
             Assert.IsTrue(enemy.IsStunned);
-            Assert.AreEqual((eye, drum, future), (d.Eye, d.Drum, d.Future));
+            Assert.AreEqual((eye, future), (d.Eye, d.Future));
             Until(() => v.AttackSwingRemaining > 0f);
             Assert.IsNull(v.Dash, "The next one is an ordinary attack.");
         }
@@ -292,25 +285,52 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(marked && !dying, BurnModifier.Of(enemy) != null, "Nothing else comes through either.");
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void ReadSlash_HitsEveryoneInTheWay_WhileHuntingOnlyThePreyAndTheNamedTarget(bool hunting)
+        [Test]
+        public void ReadSlash_HitsEveryoneInTheWay()
         {
             enemy.Position = new Vector2(500f, 0f);
             var near = SpawnOther(new Vector2(250f, 60f));
-            var prey = SpawnOther(new Vector2(350f, -60f));
+            var far = SpawnOther(new Vector2(350f, -60f));
             var aside = SpawnOther(new Vector2(300f, 500f));
-            if (hunting) MarkPrey(prey);
             v.FindAbility<ValencinaE>().Succeed(sim);
             Assert.IsTrue(sim.Apply(v, Order.AttackUnit(enemy.Id, enemy.Position)));
             Run(0.4);
             float cut = v.Agility * 1.2f;
             Assert.AreEqual(5000f - cut, enemy.Health, 1f);
-            Assert.AreEqual(5000f - cut, prey.Health, 1f);
-            Assert.AreEqual(hunting ? 5000f : 5000f - cut, near.Health, 1f);
-            Assert.AreEqual(hunting ? 0 : 1, BurnModifier.Of(near)?.Stacks ?? 0);
+            Assert.AreEqual(5000f - cut, far.Health, 1f);
+            Assert.AreEqual(5000f - cut, near.Health, 1f, "Nobody in the way is let through.");
+            Assert.AreEqual(1, BurnModifier.Of(near)?.Stacks ?? 0);
             Assert.IsNull(TremorModifier.Of(near));
             Assert.AreEqual(5000f, aside.Health);
+        }
+
+        [TestCase(F)]
+        [TestCase(D)]
+        [TestCase(W)]
+        public void Dashes_HitEveryoneInTheWay(int index)
+        {
+            float targetAt = index == F ? 600f : 350f;
+            enemy.Position = new Vector2(targetAt, 0f);
+            var other = SpawnOther(new Vector2(150f, 0f));
+            Press(index);
+            Until(() => v.Dash != null);
+            Until(() => v.Dash == null);
+            Assert.Less(other.Health, 5000f, "Nobody in the way is let through.");
+            if (index == F) Assert.AreEqual(150f - 110f - Simulation.HullRadius, v.Position.X, 1f, "The first one met stops the thrust.");
+            else Assert.Less(enemy.Health, 5000f);
+        }
+
+        [Test]
+        public void AThrust_StopsInWhoeverIsFirst_AndIsPredicted()
+        {
+            Unit other = null;
+            var link = new SyncTests.Link(Ticks(0.1), (server, _) => other = server.Spawn(1, new Vector2(250f, 0f), 1000f, 300f, Loadouts.Proto),
+                Loadouts.Valencina, new Vector2(600f, 0f));
+            link.Idle(Ticks(0.5));
+            link.Tick(Order.Cast(F, East));
+            link.Idle(Ticks(1));
+            Assert.Less(link.MaxCorrection, 0.01f);
+            Assert.Less(other.Health, 1000f, "The thrust stops in whoever is first.");
         }
 
         [Test]
@@ -336,7 +356,7 @@ namespace Fbt.Core.Tests
             link.Tick(Order.AttackUnit(link.ServerRemote.Id, link.ServerRemote.Position));
             link.Idle(Ticks(3));
             Assert.Less(link.MaxCorrection, 0.01f);
-            Assert.GreaterOrEqual(TremorModifier.Of(link.ServerRemote).Stacks, 1);
+            Assert.Less(link.ServerRemote.Health, link.ServerRemote.MaxHealth);
         }
 
         [Test]
@@ -362,7 +382,7 @@ namespace Fbt.Core.Tests
                 link.Tick(i % 3 == 0 ? Order.Cast(keys[i / 3 % keys.Length], East) : Order.None);
             link.Idle(Ticks(1));
             Assert.Less(link.MaxCorrection, 0.01f);
-            Assert.AreEqual(ValencinaD.Of(link.ServerUnit).Drum, ValencinaD.Of(link.Client.OwnUnit).Drum);
+            Assert.AreEqual(ValencinaD.Of(link.ServerUnit).Eye, ValencinaD.Of(link.Client.OwnUnit).Eye);
         }
 
         // ---- A free pass of E through an open chain: two zones on one scale ----
@@ -393,10 +413,10 @@ namespace Fbt.Core.Tests
         {
             ReadInsideCervo();
             Run(pressAfter);
-            int drum = d.Drum;
+            int eye = d.Eye;
             Press(key, enemy.Position);
-            Until(() => d.Drum < drum || (key == D ? d.Stage == ValencinaCervoStage.Stance : v.Dash != null));
-            Assert.AreEqual(golden ? drum - 1 : drum, d.Drum);
+            Run(0.6);
+            Assert.AreEqual(golden ? eye : eye - d.MissEye, d.Eye, "Only a miss is paid for.");
             if (key == D) Assert.AreEqual(0f, Coniglio.RecastRemaining, "The hit drops the pass back.");
             else Assert.AreEqual(ValencinaCervoStage.None, d.Stage, "The pass back drops the series.");
         }
@@ -439,14 +459,14 @@ namespace Fbt.Core.Tests
                 }
                 Assert.AreEqual(ValencinaRhythmChain.Cervo, client.RhythmSecond);
                 link.Idle(press);
-                int before = ValencinaD.Of(link.ServerUnit).Drum;
+                int before = ValencinaD.Of(link.ServerUnit).Eye;
                 link.Tick(Order.Cast(key, new Vector2(-1000f, 0f)));
                 // What was on the screen when the press left.
                 client = ValencinaD.Of(link.Client.OwnUnit);
                 float into = client.RhythmElapsed - (client.Rhythm == (key == W ? ValencinaRhythmChain.W : ValencinaRhythmChain.Cervo) ? client.RhythmZoneStart : client.RhythmSecondStart);
                 bool seenGolden = into >= -1e-3f && into <= client.RhythmZone + 1e-3f;
                 link.Idle(Ticks(0.6));
-                Assert.AreEqual(seenGolden ? before - 1 : before, ValencinaD.Of(link.ServerUnit).Drum, $"key {key}, press {press}");
+                Assert.AreEqual(seenGolden ? before : before - ValencinaD.Of(link.ServerUnit).MissEye, ValencinaD.Of(link.ServerUnit).Eye, $"key {key}, press {press}");
             }
         }
 

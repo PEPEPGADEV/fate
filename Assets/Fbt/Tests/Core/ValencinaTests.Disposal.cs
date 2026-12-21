@@ -8,7 +8,7 @@ namespace Fbt.Core.Tests
     /// <summary>G, Disposal: five strikes on the rhythm scale, pressed through control too.</summary>
     public sealed partial class ValencinaTests
     {
-        const int G = 14;
+        const int G = 13;
 
         ValencinaG Disposal => ValencinaG.Of(v);
 
@@ -81,7 +81,6 @@ namespace Fbt.Core.Tests
             Run(1.05);
             Assert.IsFalse(enemy.IsStunned, "The triple Burst stuns for a second at most.");
             Assert.AreEqual(400f, enemy.Position.X - at, 30f, "The last strike throws it away.");
-            Assert.AreEqual(d.DrumMax, d.Drum, "The drum is full again.");
             Assert.IsFalse(Disposal.Open);
         }
 
@@ -93,7 +92,6 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(enemy.IsStunned);
             UntilStrike(0);
             Assert.IsFalse(enemy.IsStunned, "The fifth was not pressed.");
-            Assert.AreEqual(d.DrumMax, d.Drum);
 
             SetUp();
             OpenDisposal();
@@ -119,11 +117,9 @@ namespace Fbt.Core.Tests
 
             SetUp();
             OpenDisposal(3000f);
-            d.Drum = 4;
             Press(G);
             UntilStrike(0);
             Assert.AreEqual(0, Disposal.NextStrike);
-            Assert.AreEqual(4, d.Drum, "No reload after a miss.");
             Assert.IsFalse(Disposal.Open);
         }
 
@@ -178,7 +174,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void G_Kill_ResetsItOnce_AndMarksAnotherHero()
+        public void G_Kill_ResetsItOnce()
         {
             var other = sim.Spawn(1, new Vector2(0f, 900f), 5000f, 300f, Loadouts.Proto);
             OpenDisposal();
@@ -187,8 +183,6 @@ namespace Fbt.Core.Tests
             UntilStrike(0);
             Assert.IsFalse(enemy.IsAlive);
             Assert.IsTrue(Disposal.Open);
-            Assert.AreEqual(other.Id, Hunt.PreyId);
-            Assert.AreEqual(d.DrumMax, d.Drum);
 
             other.Position = v.Position + new Vector2(300f, 0f);
             other.Health = 1f;
@@ -259,14 +253,14 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(Disposal.Open);
         }
 
-        // Both scales count at the first press: 100% only on a fresh peak.
-        [TestCase(30, 10, 1f)]
-        [TestCase(30, 0, 0.4f)]
-        [TestCase(30, 5, 0.7f)]
-        [TestCase(20, 10, 0.8f)]
-        [TestCase(5, 10, 0.5f)]
-        public void G_Damage_IsSetByEyeAndFutureAtTheFirstPress(int eye, int future, float share)
+        // Only the eye and AF at the first press count: (52 + 2.6 x eye)% x (1 + 4% x AF), 130% on a whole eye without AF.
+        [TestCase(30, 10, 1.82f)]
+        [TestCase(30, 0, 1.3f)]
+        [TestCase(20, 10, 1.456f)]
+        [TestCase(5, 0, 0.65f)]
+        public void G_Damage_IsSetByTheEyeAndTheFutureAtTheFirstPress(int eye, int future, float share)
         {
+            Assert.AreEqual(share, Disposal.PowerShare(eye, future), 1e-4f);
             OpenDisposal();
             d.Eye = eye;
             d.Future = future;
@@ -280,6 +274,26 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void G_Damage_GrowsWithTheFutureAtTheFirstPress()
+        {
+            float FirstStrike(int future)
+            {
+                SetUp();
+                OpenDisposal();
+                d.Future = future;
+                d.FutureDecayRemaining = 4f;
+                Press(G);
+                sim.Step();
+                Assert.AreEqual((30, future), (Disposal.EyeAtStart, Disposal.FutureAtStart), "Both are taken at the first press.");
+                d.Future = 0; // AF gained or lost later changes nothing
+                UntilStrike(2);
+                return Lost;
+            }
+            float without = FirstStrike(0), with = FirstStrike(10);
+            Assert.AreEqual(1.4f, with / without, 0.01f, "Ten AF: +40%.");
+        }
+
+        [Test]
         public void G_Damage_GrowsOnAWoundedTarget_AndAddsUpToFive()
         {
             OpenDisposal();
@@ -288,7 +302,7 @@ namespace Fbt.Core.Tests
             enemy.Health = 2400f;
             Press(G);
             UntilStrike(2);
-            Assert.AreEqual(sim.EstimateHitDamage(v, enemy, v.Agility * 0.4f * 1.5f, magical: true), 2400f - enemy.Health, 0.5f);
+            Assert.AreEqual(sim.EstimateHitDamage(v, enemy, v.Agility * Disposal.PowerShare(30, 0) * 1.5f, magical: true), 2400f - enemy.Health, 0.5f);
         }
 
         [Test]
@@ -377,7 +391,7 @@ namespace Fbt.Core.Tests
             var client = ValencinaG.Of(link.Client.OwnUnit);
             Assert.IsFalse(server.Running || client.Running);
             Assert.IsFalse(server.Open || client.Open);
-            Assert.AreEqual(ValencinaD.Of(link.ServerUnit).Drum, ValencinaD.Of(link.Client.OwnUnit).Drum);
+            Assert.AreEqual(ValencinaD.Of(link.ServerUnit).Eye, ValencinaD.Of(link.Client.OwnUnit).Eye);
         }
 
         [Test]
@@ -414,57 +428,6 @@ namespace Fbt.Core.Tests
             sim.ApplyModifier<StunModifier>(enemy, v, 2.5f);
             sim.ForceEndHeroCombos(v);
             Assert.IsTrue(enemy.IsStunned, "Releasing G4 pin must never wipe unrelated ally or refreshed stuns.");
-        }
-
-        [Test]
-        public void G_MarkAnother_IgnoresBenchedEnemyHeroesInRound8Duel_AndZeroEye()
-        {
-            // 1) Round 8 Duel: killing the active enemy duelist must NEVER mark a benched enemy hero.
-            var duelSim = new Simulation();
-            var val = duelSim.Spawn(0, Vector2.Zero, 2000f, 310f, Loadouts.Valencina);
-            var allyBench = duelSim.Spawn(0, new Vector2(0f, 200f), 2000f, 310f, Loadouts.Proto);
-            var foe1 = duelSim.Spawn(1, new Vector2(500f, 0f), 2000f, 310f, Loadouts.Proto);
-            var foe2 = duelSim.Spawn(1, new Vector2(500f, 200f), 2000f, 310f, Loadouts.Proto);
-            duelSim.StartMatch(Vector2.Zero, new Vector2(500f, 0f), buyTime: 0f);
-            duelSim.StartDuelEventRound(showBriefing: false);
-            // Put Valencina on Team 0's entry seal so she is guaranteed Duelist0.
-            Assert.IsTrue(duelSim.Apply(val, Order.Move(MapNavGrid.DuelLobby0SealCenter)));
-            for (int i = 0; i < Ticks(4); i++) duelSim.Step();
-            Assert.AreEqual(val.Id, duelSim.Rounds.Duel.Candidate0Id);
-            int selTicks = Ticks(duelSim.Rounds.Duel.SelectionRemaining + 0.1f);
-            for (int i = 0; i < selTicks; i++) duelSim.Step();
-            int introTicks = Ticks(duelSim.Rounds.Duel.IntroRemaining + 0.1f);
-            for (int i = 0; i < introTicks; i++) duelSim.Step();
-            Assert.IsTrue(duelSim.Rounds.Duel.IsFighting);
-            Assert.AreEqual(val.Id, duelSim.Rounds.Duel.Duelist0Id);
-            var activeFoe = duelSim.GetUnit(duelSim.Rounds.Duel.Duelist1Id);
-            var benchedFoe = activeFoe == foe1 ? foe2 : foe1;
-            Assert.IsTrue(duelSim.IsBenchedInDuel(benchedFoe));
-            Assert.IsFalse(duelSim.IsBenchedInDuel(activeFoe));
-
-            var g = ValencinaG.Of(val);
-            int gIdx = val.abilities.IndexOf(g);
-            g.Running = true;
-            activeFoe.Health = 1f;
-            using (duelSim.Acting(val, gIdx))
-                duelSim.ApplyDamage(val, activeFoe, 500f);
-            Assert.IsFalse(activeFoe.IsAlive);
-            Assert.AreEqual(-1, ValencinaT.Of(val).PreyId, "MarkAnother must ignore benched enemy heroes in Round 8 Duel.");
-
-            // 2) Zero Eye: killing with G at 0 Eye must not apply a new hunt mark.
-            SetUp();
-            var other = sim.Spawn(1, new Vector2(0f, 900f), 5000f, 300f, Loadouts.Proto);
-            OpenDisposal();
-            LoseEyeTo(1);
-            Press(G);
-            sim.Step();
-            LoseEyeTo(0);
-            Assert.AreEqual(0, d.Eye);
-            enemy.Health = 1f;
-            UntilStrike(0);
-            Assert.IsFalse(enemy.IsAlive);
-            Assert.AreEqual(-1, Hunt.PreyId, "MarkAnother must not mark another hero when Eye is 0.");
-            Assert.IsTrue(other.IsAlive);
         }
 
         [Test]

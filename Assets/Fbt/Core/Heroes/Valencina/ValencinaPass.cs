@@ -5,7 +5,7 @@ using System.Numerics;
 namespace Fbt.Core
 {
     /// <summary>A blade pass of Valencina: a straight dash through every enemy on the line, struck as one strike of <see cref="ValencinaD"/>.</summary>
-    public abstract class ValencinaPass : Ability, IUnbreakableAttack, IDashTargetFilter, IDashStopFilter
+    public abstract class ValencinaPass : Ability, IUnbreakableAttack, IDashStopFilter
     {
         public int CombatLevel { get; private set; } = 1;
         public float DashDistance { get; private set; } = 350f;
@@ -13,10 +13,8 @@ namespace Fbt.Core
         public float HitRadius { get; private set; } = 110f;
         public float CollisionRadius { get; private set; } = 100f;
         public float DamageMultiplier { get; private set; } = 1.5f;
-        /// <summary>The pass fires a round on any press, golden or not.</summary>
+        /// <summary>The pass fires on any press, golden or not.</summary>
         public bool Shoots { get; private set; }
-        /// <summary>Damage of a shooting pass with an empty drum: only the blade hits.</summary>
-        public float DryDamageMultiplier { get; private set; }
         /// <summary>The pass ends at the first enemy it hits instead of running through.</summary>
         public bool StopsOnHit { get; private set; }
         /// <summary>How far the fired round pushes the target ahead.</summary>
@@ -26,13 +24,13 @@ namespace Fbt.Core
         public int TremorBursts { get; private set; }
         /// <summary>Those Bursts (the triple one of G too) also set off Scorch.</summary>
         public bool Scorch { get; private set; }
-        /// <summary>Neither a lost clash nor a stun ends the pass, with any drum.</summary>
+        /// <summary>Neither a lost clash nor a stun ends the pass.</summary>
         public bool AlwaysUnbreakable { get; private set; }
         /// <summary>The last strike of its skill: it tears an open Incision (<see cref="ValencinaIncisionModifier"/>).</summary>
         public bool Tears { get; private set; }
 
-        /// <summary>The pass fires every round left in the drum; they add no Burn.</summary>
-        public bool EmptiesDrum { get; private set; }
+        /// <summary>The trigger of G: a point-blank shot that throws the target away with a triple Tremor Burst.</summary>
+        public bool Finale { get; private set; }
         /// <summary>The blade stays in the target and holds it stunned until the series ends.</summary>
         public bool Pins { get; private set; }
 
@@ -59,14 +57,13 @@ namespace Fbt.Core
             CollisionRadius = Math.Max(1f, Kv1.Float(v, "collision_radius", CollisionRadius));
             DamageMultiplier = Kv1.Float(v, "damage_multiplier", DamageMultiplier);
             Shoots = Kv1.Float(v, "shoots", 0f) > 0f;
-            DryDamageMultiplier = Kv1.Float(v, "dry_damage_multiplier", DamageMultiplier);
             StopsOnHit = Kv1.Float(v, "stop_on_hit", 0f) > 0f;
             Push = Math.Max(0f, Kv1.Float(v, "push", 0f));
             PushDuration = Math.Max(0.01f, Kv1.Float(v, "push_duration", PushDuration));
             TremorBursts = Math.Clamp((int)Kv1.Float(v, "tremor_bursts", 0f), 0, 2);
             Scorch = Kv1.Float(v, "scorch", 0f) > 0f;
             AlwaysUnbreakable = Kv1.Float(v, "unbreakable", 0f) > 0f;
-            EmptiesDrum = Kv1.Float(v, "empties_drum", 0f) > 0f;
+            Finale = Kv1.Float(v, "finale", 0f) > 0f;
             Pins = Kv1.Float(v, "pins", 0f) > 0f;
             Tears = Kv1.Float(v, "tears_incision", 0f) > 0f;
         }
@@ -80,11 +77,10 @@ namespace Fbt.Core
 
         float StrikeDamage(Unit caster, Unit target)
         {
-            float multiplier = Shoots && !Spent ? DryDamageMultiplier : DamageMultiplier;
-            return OwnSeries?.DamageOf(this, multiplier, caster, target) ?? multiplier;
+            return OwnSeries?.DamageOf(this, DamageMultiplier, caster, target) ?? DamageMultiplier;
         }
 
-        /// <summary>Spends the round and starts the dash; false when she could not move.</summary>
+        /// <summary>Starts the strike and its dash; false when she could not move.</summary>
         private protected bool StartPass(Simulation sim, Unit caster, Vector2 dir, float distance, ValencinaCue cue, float minSpeed = 0f)
         {
             float speed = Math.Max(DashSpeed, minSpeed);
@@ -101,12 +97,11 @@ namespace Fbt.Core
             Doubled = strike.Doubled;
             Unbreakable = strike.Unbreakable || AlwaysUnbreakable;
             caster.Knockback = null;
-            d.Cue(sim, caster, cue, strike.Golden, strike.Spent || (EmptiesDrum && d.Drum > 0));
-            if (EmptiesDrum) d.Drum = 0;
+            d.Cue(sim, caster, cue, strike.Golden, strike.Spent || Finale);
             sim.StartDash(caster, this, caster.Position + dir * distance, speed, new DashParams
             {
                 Duration = distance / speed, HitRadius = HitRadius, ForwardRadius = -1f, CollisionRadius = CollisionRadius,
-                Level = strike.Level, LevelClampDelta = (sbyte)strike.ClampDelta, TerrainMode = DashTerrainMode.Slide,
+                Level = strike.Level, LevelClampDelta = (sbyte)strike.ClampDelta, TerrainMode = Terrain,
                 StopOnHit = StopsOnHit,
             });
             if (caster.Dash == null)
@@ -119,6 +114,9 @@ namespace Fbt.Core
             return true;
         }
 
+        /// <summary>Walls: her strikes slide along them; both passes of W go through (2026-12-21) and settle on free ground.</summary>
+        private protected virtual DashTerrainMode Terrain => DashTerrainMode.Slide;
+
         ValencinaD.Strike PassStrike(Unit caster) => new ValencinaD.Strike
         {
             Level = caster.Dash?.Params.Level ?? CombatLevel, Opener = Opens, Golden = Golden, Spent = Spent, Doubled = Doubled, Unbreakable = Unbreakable, Tears = Tears,
@@ -126,7 +124,6 @@ namespace Fbt.Core
         };
 
         internal override bool IgnoresStunDuringDash(Unit caster, DashState dash) => AlwaysUnbreakable;
-        bool IDashTargetFilter.DashCanHit(Simulation sim, Unit caster, DashState dash, Unit target) => ValencinaT.CanPursue(caster, target);
         bool IDashStopFilter.DashStopsAt(Unit caster, DashState dash, Unit target) => OwnSeries?.HeroesOnly != true || target.Kind == UnitKind.Hero;
         bool IUnbreakableAttack.IsUnbreakable(Unit caster, DashState dash) => Unbreakable;
         float IUnbreakableAttack.LostClashDamageScale(Unit caster, DashState dash) => ValencinaD.Of(caster)?.LostClashScale ?? 1f;

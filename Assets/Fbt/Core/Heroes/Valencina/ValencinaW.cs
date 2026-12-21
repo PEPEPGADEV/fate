@@ -15,12 +15,13 @@ namespace Fbt.Core
         /// <summary>Window of the pass back in overheat; otherwise it is the scale (<see cref="ValencinaD.ChainSeconds"/>).</summary>
         public float RecastWindow { get; private set; } = 2.5f;
         public float RecastZoneStart { get; private set; } = 0.31f;
-        /// <summary>The free pass after a read starts only against an attacker this close.</summary>
+        /// <summary>The free pass after a read starts only against an attacker this close (seen or not).</summary>
         public float CounterRange { get; private set; } = 1400f;
         /// <summary>How far the free pass runs past the attacker.</summary>
         public float CounterOvershoot { get; private set; } = 100f;
         /// <summary>The free pass takes no longer than this: a far one flies faster.</summary>
         public float CounterSeconds { get; private set; } = 0.5f;
+
         public ValencinaWRecast Recast { get; internal set; }
 
         public float RecastRemaining { get; internal set; }
@@ -43,12 +44,14 @@ namespace Fbt.Core
                 CounterRange = Math.Max(0f, Kv1.Float(v, "counter_range", 1400f)),
                 CounterSeconds = Math.Max(0.1f, Kv1.Float(v, "counter_seconds", 0.5f)),
                 CounterOvershoot = Math.Max(0f, Kv1.Float(v, "counter_overshoot", 100f)),
+
             };
             w.LoadPass(kv, v);
             return w;
         }
 
         private protected override bool Opens => true;
+        private protected override DashTerrainMode Terrain => DashTerrainMode.PassThroughAndSettle;
 
         protected internal override Ability ActiveForm(Simulation sim, Unit caster) => RecastRemaining > 0f && Recast != null ? Recast : this;
 
@@ -96,19 +99,18 @@ namespace Fbt.Core
             if (sim.IsAuthority && attacker != null) counterTargetId = attacker.Id;
         }
 
+        // Aimed by itself and all the way: at the attacker's true place, seen or not (2026-12-21), through walls like every W.
         void StepCounter(Simulation sim, Unit caster)
         {
             if (counterTargetId < 0) return;
             var target = sim.GetUnit(counterTargetId);
             counterTargetId = -1;
-            // A hunting pass would run through this attacker: she does not leave the prey for it.
-            if (target == null || !target.IsAlive || !Simulation.CanAct(caster) || !ValencinaT.CanPursue(caster, target)
-                || !sim.CanHitEnemy(caster, target) || !sim.IsVisibleToTeam(target, caster.Team)) return;
-            var seen = sim.SeenPosition(caster, target);
-            var dir = Simulation.SafeDirection(caster.Position, seen, caster.Facing, out _);
-            float distance = Vector2.Distance(caster.Position, seen);
+            if (target == null || !target.IsAlive || !Simulation.CanAct(caster) || !sim.CanHitEnemy(caster, target)) return;
+            var dir = Simulation.SafeDirection(caster.Position, target.Position, caster.Facing, out _);
+            float distance = Vector2.Distance(caster.Position, target.Position);
             if (distance > CounterRange) return;
             LastCastTick = sim.Tick; // a cast of its own: the answer to the previous W does not cover it
+            Simulation.Face(caster, dir, instant: true);
             float length = Math.Max(DashDistance, distance + CounterOvershoot);
             Begin(sim, caster, dir, length, length / CounterSeconds);
         }
@@ -188,6 +190,7 @@ namespace Fbt.Core
         }
 
         protected internal override bool CanCast(Simulation sim, Unit caster) => Primary != null && Primary.RecastRemaining > 0f;
+        private protected override DashTerrainMode Terrain => DashTerrainMode.PassThroughAndSettle;
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {

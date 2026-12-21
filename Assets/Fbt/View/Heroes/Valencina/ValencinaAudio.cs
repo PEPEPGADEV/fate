@@ -19,7 +19,6 @@ namespace Fbt.View
         const string Ignite = Sfx + "thumbfather_3_1-1", LowSpin = Sfx + "thumbfather_3_1-2", Cut = Sfx + "thumbfather_3_2-2";
         const string HeavyCut = Sfx + "thumbfather_3_2-4", GoldenLayer = Sfx + "thumbfather_3_4-1";
         const string ClashWon = Sfx + "thumbfather_p_3", ClashWonTail = Sfx + "thumbfather_w_1", Leap = Sfx + "human_jump";
-        const string Reload = Sfx + "thumbrodion_ad3-2", DryClick = Sfx + "thumbrodion_ad3-1";
         const string Evade = Sfx + "Evade_Win", Graze = Sfx + "Defense_Evasion";
         const string Plunge = Sfx + "thumbfather_3_3", Finale = Sfx + "thumbfather_3_4-2", FinaleTail = GoldenLayer, FinaleStep = Sfx + "thumbfather_3_4-3";
         const string TremorBurst = "LeiHeng/Sfx/eomcapo_1_1-0", TremorBurstScorch = "LeiHeng/Sfx/eomcapo_3_3-2";
@@ -98,7 +97,7 @@ namespace Fbt.View
         int lastClash = -1;
         float prevAttackCooldown;
         long seenAttackTick = -1;
-        bool themeOn, wasOverheated;
+        bool themeOn;
         int themeRound = -1;
         float themeGain;
 
@@ -115,12 +114,12 @@ namespace Fbt.View
             prevAttackCooldown = unit?.WardAttackCooldown ?? 0f;
             seenAttackTick = unit?.LastAttackTick ?? -1;
             if (resetActive || unit == null || !unit.IsAlive) StopVoice();
-            if (resetActive) themeOn = wasOverheated = false;
+            if (resetActive) themeOn = false;
         }
 
         public void Cleanup(Entry e)
         {
-            themeOn = wasOverheated = false;
+            themeOn = false;
             MusicActive = false;
             if (e?.ComboMusic != null) e.ComboMusic.Stop();
             delayed.Clear();
@@ -227,9 +226,7 @@ namespace Fbt.View
             float strike = golden ? UnderGolden : 1f;
             switch (cue)
             {
-                case ValencinaCue.Reload: // E's cast; with Contrappunto only a read inside a series
-                    PlaySound(e, Reload);
-                    break;
+
                 case ValencinaCue.Spin:
                     PlaySound(e, Slash, 0.9f);
                     delayed.Add((SlashBack, 0.9f, SpinSecondSweep * (ValencinaQ.Of(unit)?.CastTimeFor(unit) ?? 0.23f)));
@@ -267,9 +264,7 @@ namespace Fbt.View
                 case ValencinaCue.RhythmMiss:
                     PlaySound(e, Slide);
                     break;
-                case ValencinaCue.Foresight:
-                    PlaySound(e, Ignite, 0.6f);
-                    break;
+
                 case ValencinaCue.Blast1:
                     PlaySound(e, Thrust, 0.95f);
                     Say(owner, e, unit, Strike, priority: 1);
@@ -389,7 +384,7 @@ namespace Fbt.View
                 secondCutArmed = false;
                 if (!hidden) delayed.Add((SlashBack, 0.6f, ability is ValencinaG ? PassSecondCut : StrikeSecondCut));
             }
-            if (!shotArmed || !(ability is ValencinaPass { Shoots: true } or ValencinaPass { EmptiesDrum: true })) return;
+            if (!shotArmed || !(ability is ValencinaPass { Shoots: true } or ValencinaPass { Finale: true })) return;
             if (!hidden) Fire(e);
             else
             {
@@ -398,7 +393,7 @@ namespace Fbt.View
             }
         }
 
-        string ShotClip => !shotSpent ? DryClick : shotCue == ValencinaCue.Disposal5 ? Finale : Shot;
+        string ShotClip => shotCue == ValencinaCue.Disposal5 ? Finale : Shot;
 
         void Fire(Entry e)
         {
@@ -500,13 +495,13 @@ namespace Fbt.View
                 if (!hidden) PlaySound(e, clip, volume);
             }
 
-            // The glint is the golden zone; with an empty drum it is grey and only clicks.
+            // The glint is the golden zone.
             var d = ValencinaD.Of(unit);
             bool inZone = d != null && d.InRhythmZone;
             if (inZone && !wasInZone && zoneGap <= 0f)
             {
                 zoneGap = ZoneSoundGap;
-                if (!hidden) PlaySound(e, d.Drum > 0 ? Draw : DryClick, GlintVolume);
+                if (!hidden) PlaySound(e, Draw, GlintVolume);
             }
             wasInZone = inZone;
 
@@ -520,8 +515,8 @@ namespace Fbt.View
         }
 
         /// <summary>
-        /// Her theme runs from the first overheat of the round, the way to G, until her death. Through the fog it does not start:
-        /// it would tell that she burnt out. It goes silent under the combo music of another hero and stays spatial/muted under Len stealth.
+        /// Her theme runs from the moment G opens (the end of her first overheat of the round), only when G is not locked (in a
+        /// match it needs her relic), until her death or the round's end. Through the fog it does not start: it would tell that G is open. It goes silent under the combo music of another hero and stays spatial/muted under Len stealth.
         /// </summary>
         void StepTheme(UnitViews owner, Entry e, Unit unit, bool hidden, bool lenStealthEnemy)
         {
@@ -548,9 +543,10 @@ namespace Fbt.View
             bool over = !unit.IsAlive || (roundsOn && rounds.MatchEnded);
             if (over || round != themeRound) themeOn = false;
             themeRound = round;
-            bool overheated = ValencinaD.Of(unit)?.Overheated == true;
-            if (overheated && !wasOverheated && !over) themeOn = true;
-            wasOverheated = overheated;
+            // Not the overheat itself: its end, which opens G, and only if G is hers to use (the relic in a match).
+            var g = ValencinaG.Of(unit);
+            bool gReady = g != null && (g.Open || g.Running) && !g.IsLocked(owner.boundClient?.World, unit);
+            if (gReady && !over) themeOn = true;
 
             if (e.ComboMusic != null && (e.ComboMusic.spatialBlend > 0.5f) != lenStealthEnemy)
                 ConfigureAudioSource(e.ComboMusic, spatial: lenStealthEnemy);

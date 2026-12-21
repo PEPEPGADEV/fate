@@ -31,8 +31,11 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 ## Last session (2026-12-21)
 
+- **Valencina playtest fixes & rework (`kazakh-drift`)** (`valencina_abilities.kv.txt`, `ValencinaD.cs`, `ValencinaW.cs`,
+  `ValencinaF.cs`, `ValencinaG.cs`, `ValencinaTalents.cs`, `ValencinaLoadoutView.cs`, `AbilityRoles.cs`):
+  removed drum, Foresight, T, and the unused dash target filter; folded hunt bonus into G (eye + AF scaling), W2 aims toward cursor & both W pass walls, free W after E auto-aims attacker, F continues on miss, mistakes cost eye only near visible enemies (`ValencinaD.InFight`), basic attack 4× weaker without statuses, Contrappunto reads whole strike, new whites `ValencinaTalents.Incendiary` & `ValencinaTalents.BorrowedBeat`.
 - **Tohno vs Nanaya pure non-QTE Last Arc movie** (`TohnoQteTrial.cs`, `TohnoShikiD.cs`, `QteTrialOverlay.cs`, `TohnoNanayaOpenerRig.cs`, `PureNanayaGComboView.cs`, `TohnoQteArenaView.cs`, `TohnoQteDirectorView.cs`, `TohnoLastArcMovieChoreography.cs`, `TohnoLastArcCanvas.shader`, `TohnoShikiTests.cs`):
-  added `TohnoQteOpponent.TohnoLastArcMovie` (`12.20` s + `0.45` s fade, zero QTE prompts/rings, F10 preset `Мувик: Тоно vs Наная`): Pure Nanaya G opener & knife throw → Base Tohno glasses-off mid-air intercept → MBTL Last Arc (`0:09–0:19`: speedlines close-up, cobalt lunar blitz with afterimages, 17-slash cyan storm, crimson Death-Line web, polygonal black-on-crimson shatter, crimson silhouettes, white flash, Nanaya collapse & Tohno stand).
+  added `TohnoQteOpponent.TohnoLastArcMovie` (`12.20` s + `0.45` s fade, zero QTE prompts/rings, F10 preset `Мувик: Тоно vs Наная`).
 - **Token-budget & rule hygiene** (`AGENTS.md`, `.agents/rules/*.md`, `.agents/skills/handoff/SKILL.md`):
   compact `rg` search & filtered `git status`, `unityMCP` arg cheat sheet (no schema re-reads / `editor/state` polling),
   `Model="flash"` for `research` subagents, contact-sheet PNG cap, layer rules switched to `trigger: manual` and `local-visual` to `model_decision`.
@@ -43,9 +46,6 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 - **Wave 1–2 perf & Pure Nanaya / True Tohno** (`Simulation.cs`, `NetPackets.cs`, `SnapshotCompression.cs`, `VfxPlayer.cs`,
   `PureNanayaCombo.cs`, `TrueTohnoCombo.cs`, `SatsujinkiF.cs`, `TohnoQteDirectorView.cs`):
   60 Hz pools/bitmasks, 4v4 snapshot compression, audio/BC7 texture compression, WC3 QY_G2/YY_GYC over Fuyuki, grey deferred-damage bar, and `VfxPlayer.Effect.Scale`.
-- **Round 12 Pepsiman Race & Big Pepsi Can (`0.6.17`, `v0.1.29`)** (`PepsimanRaceState.cs`, `PepsimanModifiers.cs`,
-  `SimulationMatch.Pepsiman.cs`, `PepsimanUnitView.cs`, `PepsimanVendingView.cs`, `BigPepsiCanView.cs`, `PepsimanEventTests.cs`):
-  Round 12 `2v2+` race, 8 vending machines (`ItemId.PepsiCan` / `ItemId.ColaCan`), `ItemId.BigPepsiCan` vehicle reward, and `ValencinaCue.TremorBurst` audio/callouts.
 
 ## Not committed
 

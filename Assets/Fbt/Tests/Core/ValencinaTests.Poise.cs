@@ -29,16 +29,14 @@ namespace Fbt.Core.Tests
 
         // ---- The streak of golden presses ----
 
-        [TestCase(0.45, 10, 5)]
-        [TestCase(0.30, 10, 0)]
-        [TestCase(0.58, 10, 0)]
-        [TestCase(0.45, 0, 5)]
-        public void Streak_GrowsByAGoldenPress_AndEndsByAMiss(double pressAfter, int drum, int expected)
+        [TestCase(0.45, 5)]
+        [TestCase(0.30, 0)]
+        [TestCase(0.58, 0)]
+        public void Streak_GrowsByAGoldenPress_AndEndsByAMiss(double pressAfter, int expected)
         {
             sim.Spawn(1, new Vector2(150f, 60f), 5000f, 300f);
             Press(Q);
             Until(() => ValencinaQ.Of(v).RecastRemaining > 0f);
-            d.Drum = drum;
             d.Streak = 4;
             d.StreakRemaining = d.PoiseDecayDelay;
             Run(pressAfter);
@@ -250,7 +248,7 @@ namespace Fbt.Core.Tests
             Until(() => Coniglio.RecastRemaining > 0f);
             Press(W, enemy.Position);
             Until(() => enemy.IsStunned);
-            Assert.AreEqual(4, BurnModifier.Of(enemy).Stacks, "A plain press spends no round: the stack is Scorch's.");
+            Assert.AreEqual(4, BurnModifier.Of(enemy).Stacks, "A plain press fires nothing: the stack is Scorch's.");
         }
 
         [Test]

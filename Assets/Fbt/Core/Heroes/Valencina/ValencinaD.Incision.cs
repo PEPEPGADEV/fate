@@ -13,7 +13,7 @@ namespace Fbt.Core
         public float IncisionCutDuration { get; private set; } = 8f;
         /// <summary>Seconds an open mark stands.</summary>
         public float IncisionDuration { get; private set; } = 6f;
-        /// <summary>Added to the multiplier of the strike that tears the mark, so gold, crit and slips count for it too.</summary>
+        /// <summary>Added to the multiplier of the strike that tears the mark, so gold and crit count for it too.</summary>
         public float IncisionDamageMultiplier { get; private set; } = 1.4f;
 
         void LoadIncision(Dictionary<string, object> v)
@@ -41,9 +41,9 @@ namespace Fbt.Core
             Cue(sim, caster, ValencinaCue.Tear, at: wounded.Position);
         }
 
-        /// <summary>Cuts that open the mark on this hero; Preda Segnata splits them between the prey of T and the rest.</summary>
-        int CutsNeeded(Unit caster, Unit host) => !ValencinaTalents.Has(caster, ValencinaTalents.Preda) ? IncisionCuts
-            : ValencinaT.Of(caster)?.PreyId == host.Id ? ValencinaTalents.PredaCuts : ValencinaTalents.PredaOtherCuts;
+        /// <summary>Cuts that open the mark on this hero; Preda Segnata needs fewer.</summary>
+        int CutsNeeded(Unit caster, Unit host) => ValencinaTalents.Has(caster, ValencinaTalents.Preda)
+            ? Math.Min(IncisionCuts, ValencinaTalents.PredaCuts) : IncisionCuts;
 
         // The last hits of D and R only tear. An open mark is not renewed: its end stays readable for the one who carries it.
         void CutIncision(Simulation sim, Unit caster, Unit target, in Strike strike)
@@ -55,7 +55,7 @@ namespace Fbt.Core
             mark = sim.ApplyModifier<ValencinaIncisionModifier>(host, caster, IncisionCutDuration);
             if (mark == null) return;
             mark.Needed = CutsNeeded(caster, host);
-            mark.Cuts = Math.Min(mark.Needed, mark.Cuts + 1); // a hero may become prey with more cuts than that takes
+            mark.Cuts = Math.Min(mark.Needed, mark.Cuts + 1); // Preda may be picked up with more cuts than that takes
             mark.LastCutTick = sim.Tick;
             mark.TotalDuration = mark.Remaining = mark.IsOpen ? IncisionDuration : IncisionCutDuration;
             if (mark.IsOpen) Cue(sim, caster, ValencinaCue.Incision, at: host.Position);

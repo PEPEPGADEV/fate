@@ -110,7 +110,6 @@ namespace Fbt.Core.Tests
         public void EmptyEye_Overheats_FifteenSeconds_AndTheExitStartsTheSecondLap()
         {
             d.Future = 3;
-            d.Drum = 4;
             LoseEyeTo(0);
             Assert.IsTrue(d.Overheated);
             Assert.AreEqual(0, d.Future);
@@ -124,7 +123,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(d.Overheated);
             Run(0.3);
             Assert.IsFalse(d.Overheated);
-            Assert.AreEqual((30, 0, 10, true), (d.Eye, d.Future, d.Drum, Disposal.Open));
+            Assert.AreEqual((30, 0, true), (d.Eye, d.Future, Disposal.Open));
         }
 
         [Test]
@@ -138,15 +137,14 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(before + 3f, d.ExitProgress, 0.1f, "A lost clash cools her as well.");
             Run(0.2);
             Assert.AreEqual(sim.EstimateHitDamage(v, enemy, v.Agility * 1.1f * 0.5f, magical: true), 5000f - enemy.Health, 0.5f);
-            Assert.AreEqual((10, 0), (d.Drum, d.Future));
+            Assert.AreEqual(0, d.Future);
             Assert.IsNull(BurnModifier.Of(enemy));
         }
 
-        // A shot goes off without a round, so the thrust keeps its reach and its push; nothing burns or scorches.
+        // The thrust keeps its reach and its push in overheat; nothing burns or scorches.
         [Test]
-        public void InOverheat_ShotsCostNoRound_AndNothingBurnsOrScorches()
+        public void InOverheat_ShotsStillPush_AndNothingBurnsOrScorches()
         {
-            d.Drum = 0;
             LoseEyeTo(0);
             enemy.Position = new Vector2(400f, 0f);
             Press(F);
@@ -154,7 +152,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(sim.EstimateHitDamage(v, enemy, v.Agility * 1f * 0.5f, magical: true), 5000f - enemy.Health, 0.5f);
             Run(0.2);
             Assert.AreEqual(550f, enemy.Position.X, 1f);
-            Assert.AreEqual(0, d.Drum);
             Assert.IsNull(BurnModifier.Of(enemy));
 
             StatusEffects.ApplyBurn(sim, v, enemy, 3, d.Burn);
@@ -162,6 +159,42 @@ namespace Fbt.Core.Tests
             Press(W, enemy.Position);
             Until(() => enemy.IsStunned);
             Assert.AreEqual(3, BurnModifier.Of(enemy).Stacks, "Scorch would have added one.");
+        }
+
+        // Before the fight she cannot burn the eye on purpose (misses, empty reads) and come in with a fresh eye and G open.
+        [Test]
+        public void OwnMistakes_CostEyeOnlyInAFight()
+        {
+            enemy.Position = new Vector2(0f, 3000f);
+            var w = ValencinaW.Of(v);
+            for (int i = 0; i < 2; i++)
+            {
+                Press(E);
+                Run(0.6);
+                Press(W, East);
+                Until(() => w.RecastRemaining > 0f);
+                Run(0.05);
+                Press(W, East); // before the zone: a miss
+                Run(0.8);
+                Assert.AreEqual(i == 0 ? 30 : 24, d.Eye, i == 0 ? "Alone she pays nothing." : "In sight of an enemy: read 3 + press 3.");
+                Assert.IsFalse(d.Overheated);
+                v.Position = Vector2.Zero;
+                foreach (var a in v.abilities) a.CooldownRemaining = 0f;
+                enemy.Position = new Vector2(0f, 1000f);
+            }
+        }
+
+        [Test]
+        public void W2_RunsTowardTheCursor()
+        {
+            enemy.Position = new Vector2(0f, 3000f);
+            var w = ValencinaW.Of(v);
+            Press(W, East);
+            Until(() => w.RecastRemaining > 0f);
+            float x = v.Position.X;
+            Press(W, new Vector2(x + 1000f, 0f)); // straight on, away from the way back
+            Run(0.6);
+            Assert.Greater(v.Position.X, x + 300f);
         }
     }
 }

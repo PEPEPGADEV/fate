@@ -9,7 +9,7 @@ namespace Fbt.View
         {
             title = node.Index switch
             {
-                ValencinaTalents.Casing => "Гильза",
+                ValencinaTalents.Incendiary => "Зажигательный",
                 ValencinaTalents.CoolHead => "Холодная голова",
                 ValencinaTalents.RedLine => "На красной черте",
                 ValencinaTalents.BorrowedBeat => "Чужой такт",
@@ -32,10 +32,10 @@ namespace Fbt.View
         {
             desc = node.Index switch
             {
-                ValencinaTalents.Casing => DescriptionBlocks.Create()
-                    .AbilityIcon("D", "Hud/valencina_round", "Барабан")
-                    .Summary("Критический золотой удар возвращает 1 патрон в барабан.")
-                    .Note("За один удар не больше одного патрона. Критический обычный удар патрон не возвращает.")
+                ValencinaTalents.Incendiary => DescriptionBlocks.Create()
+                    .AbilityIcon("D", "Hud/valencina_poise", "Выдержка")
+                    .Summary($"Критический золотой удар добавляет цели {DescriptionBlocks.Val($"+{ValencinaTalents.IncendiaryBurn}")} Горения.")
+                    .Note("Один раз за удар. Критический обычный удар Горения не добавляет.")
                     .ToString(),
                 ValencinaTalents.CoolHead => DescriptionBlocks.Create()
                     .AbilityIcon("D", "Hud/valencina_poise", "Выдержка")
@@ -48,9 +48,9 @@ namespace Fbt.View
                     .Note("Со «Свечой с двух концов» работает только после того, как глаз загорелся.")
                     .ToString(),
                 ValencinaTalents.BorrowedBeat => DescriptionBlocks.Create()
-                    .AbilityIcon("D", "Hud/valencina_d", "Прозрение")
-                    .Summary("Каждая вражеская способность, мимо которой она прошла под Прозрением, возвращает 1 патрон в барабан.")
-                    .Note("Прозрение включается повторным нажатием D в начале рывка.")
+                    .AbilityIcon("E", "Hud/valencina_e", "Предвидение")
+                    .Summary($"Каждое удачное чтение E даёт ещё {DescriptionBlocks.Val($"+{ValencinaTalents.BorrowedBeatFuture}")} Разгона.")
+                    .Note("С «Контрапунктом» считается и чтение внутри серии.")
                     .ToString(),
                 ValencinaTalents.InStep => DescriptionBlocks.Create()
                     .AbilityIcon("D", "Hud/valencina_golden", "Ритм")
@@ -92,13 +92,10 @@ namespace Fbt.View
                     .Note("Два усиления не складываются: новое обновляет длительность старого. Счётчик сбрасывают смерть и новый раунд.")
                     .ToString(),
                 ValencinaTalents.Preda => DescriptionBlocks.Create()
-                    .AbilityIcon("T", "Hud/valencina_t", "Time to Hunt")
                     .AbilityIcon("D", "Hud/valencina_spada", "Вскрытие")
-                    .Summary("Вскрытие становится оружием охоты: цель охоты открыть легче, остальных труднее.")
+                    .Summary("Вскрытие открывается быстрее на любом вражеском герое.")
                     .TalentPoints("yellow", "PREDA SEGNATA", "Hud/valencina_t",
-                        $"На цели охоты T метка открывается с {ValencinaTalents.PredaCuts} надрезов: полная золотая серия D или R сама открывает её и срывает.",
-                        $"На всех остальных героях нужны {ValencinaTalents.PredaOtherCuts} надреза.")
-                    .Note("Уже открытая метка остаётся открытой, даже если охота закончилась.")
+                        $"Метка Вскрытия открывается с {ValencinaTalents.PredaCuts} надрезов вместо 3: полная золотая серия D или R сама открывает её и срывает.")
                     .ToString(),
                 ValencinaTalents.Spada => DescriptionBlocks.Create()
                     .AbilityIcon("D", "Hud/valencina_d", "Пассивная часть")
@@ -110,13 +107,13 @@ namespace Fbt.View
                     .ToString(),
                 ValencinaTalents.Contrappunto => DescriptionBlocks.Create()
                     .AbilityIcon("E", "Hud/valencina_e", "Предвидение")
-                    .Summary("E внутри серии: нажатое в золотой зоне вместо кнопки способности, само наносит следующий удар серии и читает 1 вражескую способность на ходу.")
+                    .Summary("E внутри серии: нажатое в золотой зоне вместо кнопки способности, само наносит следующий удар серии и читает вражескую способность до конца этого удара.")
                     .Stat("Где работает", "серии Q, W, D, F и R")
                     .TalentPoints("red", "КОНТРАПУНКТ", "Hud/valencina_e",
-                        "Успех: вражеская способность проходит мимо, барабан перезаряжается, перезарядка E сбрасывается и серия идёт дальше (без бесплатного прохода W).",
+                        "Успех: вражеская способность проходит мимо, перезарядка E сбрасывается и серия идёт дальше (без бесплатного прохода W).",
+                        "Всё, с чем столкнулся этот удар, считается прочитанным. Снаряд или рывок, сломанный прошлым ударом серии, засчитывается E, нажатому в следующие 2 с.",
                         "Ничего не прочитала: обычная трата глаза, и серия заканчивается этим ударом.",
-                        "Мимо золотой зоны: обычный штраф промаха, удар ничего не читает.",
-                        "Цена таланта: пассивное уклонение от способностей LVL 0 и смягчение LVL 1 отключены.")
+                        "Мимо золотой зоны: обычный штраф промаха, удар ничего не читает.")
                     .Note("Базовая перезарядка E прежняя. Вне серии и в серии G способность E работает как обычно.")
                     .ToString(),
                 ValencinaTalents.Candela => DescriptionBlocks.Create()

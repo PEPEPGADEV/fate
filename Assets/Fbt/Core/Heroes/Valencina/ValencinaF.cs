@@ -2,7 +2,7 @@ namespace Fbt.Core
 {
     /// <summary>
     /// Valencina F, I'll Gladly Blast a Hole Through You: a long thrust that stops in the first enemy and shoots, a second
-    /// one and a heavy saber pass. The series goes on only when the first thrust met a hero.
+    /// one and a heavy saber pass. The series goes on even when the first thrust met nobody.
     /// </summary>
     public sealed class ValencinaF : ValencinaSeries
     {
@@ -12,7 +12,7 @@ namespace Fbt.Core
 
         internal override ValencinaRhythmChain Chain => ValencinaRhythmChain.F;
         internal override ValencinaCue FirstCue => ValencinaCue.Blast1;
-        private protected override bool EndsOnMiss => true;
+        private protected override bool EndsOnMiss => false;
 
         internal static void AddTo(Unit unit)
         {

@@ -5,16 +5,18 @@ namespace Fbt.Core
     /// </summary>
     public static class ValencinaTalents
     {
-        /// <summary>White 1 — Casing: a crit of a golden strike puts a round back.</summary>
-        public const int Casing = 0;
+        /// <summary>White 1 — Incendiary: a crit of a golden strike sets more Burn.</summary>
+        public const int Incendiary = 0;
+        public const int IncendiaryBurn = 2;
         /// <summary>White 2 — Cool Head: a lost clash gives Poise.</summary>
         public const int CoolHead = 1;
         public const int CoolHeadPoise = 4;
         /// <summary>White 3 — Red Line: her skill strikes hit harder while full AF burns the eye.</summary>
         public const int RedLine = 2;
         public const float RedLineDamagePct = 12f;
-        /// <summary>White 4 — Borrowed Beat: an enemy skill slipped past under Foresight puts a round back.</summary>
+        /// <summary>White 4 — Borrowed Beat: every read of E gives more AF.</summary>
         public const int BorrowedBeat = 3;
+        public const int BorrowedBeatFuture = 2;
         /// <summary>White 5 — In Step: a golden strike speeds up her walk.</summary>
         public const int InStep = 4;
         public const float InStepSpeed = 60f, InStepDuration = 1.5f;
@@ -39,9 +41,9 @@ namespace Fbt.Core
         /// <summary>Yellow 2 — Fuoco a Volonta: every so many golden strikes that hit a hero empower her next basic attack like a read of E.</summary>
         public const int Fuoco = 9;
         public const int FuocoHits = 4;
-        /// <summary>Yellow 3 — Preda Segnata: the Incision opens faster on the prey of T and slower on everyone else.</summary>
+        /// <summary>Yellow 3 — Preda Segnata: the Incision opens with fewer cuts, on everyone.</summary>
         public const int Preda = 10;
-        public const int PredaCuts = 2, PredaOtherCuts = 4;
+        public const int PredaCuts = 2;
         /// <summary>Yellow 4 — La Spada di Palermo: golden hits heal, each Tremor Burst of her skills raises their damage for a while.</summary>
         public const int Spada = 11;
         public const float SpadaHealPct = 1.5f, SpadaDamagePct = 8f, SpadaDuration = 4f;
@@ -49,7 +51,8 @@ namespace Fbt.Core
 
         /// <summary>
         /// Red 1 — Contrappunto: E pressed on an open scale of Q, W, D, F or R makes the next strike of that chain, and a golden
-        /// one reads while she strikes. Nothing read = the usual price of E and the end of the series. Her passive evasion is gone.
+        /// one reads until that strike ends; anything the strike clashes with counts as read, and so does a clash her chain won or
+        /// tied just before. Nothing read = the usual price of E and the end of the series.
         /// </summary>
         public const int Contrappunto = 12;
         /// <summary>
@@ -60,6 +63,9 @@ namespace Fbt.Core
 
         /// <summary>Eye a missed press costs under Candela, instead of <see cref="ValencinaD.MissEye"/>.</summary>
         public const int CandelaMissEye = 5;
+
+        /// <summary>Contrappunto: a clash her chain strike won or tied counts as a read for an E pressed this soon after.</summary>
+        public const float ContrappuntoCreditSeconds = 2f;
 
         public static bool Has(Unit unit, int index) =>
             unit != null && unit.Loadout == Loadouts.Valencina && unit.HasTalent(index);

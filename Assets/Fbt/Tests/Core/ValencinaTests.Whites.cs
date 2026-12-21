@@ -27,30 +27,31 @@ namespace Fbt.Core.Tests
 
         // ---- White ----
 
-        [TestCase(false, 100f, 4)]
-        [TestCase(true, 100f, 5)]
-        [TestCase(true, 0f, 4)]
-        public void Casing_AGoldenCritPutsARoundBack(bool learned, float chance, int drum)
+        // The golden shot sets one Burn; a crit of it with Incendiary sets two more.
+        [TestCase(false, 100f, 1)]
+        [TestCase(true, 100f, 3)]
+        [TestCase(true, 0f, 1)]
+        public void Incendiary_AGoldenCritAddsBurn(bool learned, float chance, int burn)
         {
-            if (learned) Learn(sim, v, ValencinaTalents.Casing);
+            if (learned) Learn(sim, v, ValencinaTalents.Incendiary);
             d.PoiseCritPct = chance;
             d.Poise = 10;
             OpenChain(Q);
-            d.Drum = 5;
+            Assert.IsNull(BurnModifier.Of(enemy));
             GoldenPierce();
-            Assert.AreEqual(drum, d.Drum);
+            Assert.AreEqual(burn, BurnModifier.Of(enemy).Stacks);
         }
 
         [Test]
-        public void Casing_APlainCritGivesNothing()
+        public void Incendiary_APlainCritAddsNothing()
         {
-            Learn(sim, v, ValencinaTalents.Casing);
+            Learn(sim, v, ValencinaTalents.Incendiary);
             d.PoiseCritPct = 100f;
             d.Poise = 10;
             d.PoiseDecayRemaining = d.PoiseDecayDelay;
-            d.Drum = 5;
             OpenChain(Q);
-            Assert.AreEqual((5, 5), (d.Drum, d.Poise), "The spin was a crit.");
+            Assert.AreEqual(5, d.Poise, "The spin was a crit.");
+            Assert.IsNull(BurnModifier.Of(enemy));
         }
 
         [TestCase(false, 0)]
@@ -165,17 +166,16 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(-1, d.DuelTargetId);
         }
 
-        [TestCase(false, 4)]
-        [TestCase(true, 5)]
-        public void BorrowedBeat_ASlippedSkillPutsARoundBack(bool learned, int drum)
+        [TestCase(false, 2)]
+        [TestCase(true, 4)]
+        public void BorrowedBeat_AReadGivesMoreFuture(bool learned, int future)
         {
             if (learned) Learn(sim, v, ValencinaTalents.BorrowedBeat);
-            Press(D, enemy.Position);
-            Until(() => d.Stage == ValencinaCervoStage.Lunge);
-            Press(D, enemy.Position);
-            d.Drum = 4;
-            PokeNow(1);
-            Assert.AreEqual((1, drum), (d.Slips, d.Drum));
+            Press(E);
+            sim.Step();
+            PokeNow(2);
+            Assert.IsFalse(Read.WindowOpen, "Read.");
+            Assert.AreEqual(future, d.Future);
         }
 
         [TestCase(false, 0)]
@@ -228,12 +228,12 @@ namespace Fbt.Core.Tests
 
         // ---- Preda Segnata ----
 
+        // No prey any more: with the talent every enemy hero opens at two cuts.
         [TestCase(true, 2)]
-        [TestCase(false, 4)]
-        public void Preda_OpensThePreyFaster_AndTheRestSlower(bool prey, int needed)
+        [TestCase(false, 3)]
+        public void Preda_OpensEveryHeroWithTwoCuts(bool learned, int needed)
         {
-            Learn(sim, v, ValencinaTalents.Preda);
-            if (prey) ValencinaT.Of(v).Mark(enemy, 60f);
+            if (learned) Learn(sim, v, ValencinaTalents.Preda);
             for (int cut = 1; cut <= needed; cut++)
             {
                 PlayQ(golden: true);
@@ -242,25 +242,9 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Preda_AHeroWithThreeCutsWhoBecomesPrey_OpensAtTheNextOne()
+        public void Preda_AGoldenSeriesOpensAndTearsByItself()
         {
             Learn(sim, v, ValencinaTalents.Preda);
-            OpenMark(1);
-            Mark.Needed = ValencinaTalents.PredaOtherCuts;
-            Mark.Cuts = 3;
-            ValencinaT.Of(v).Mark(enemy, 60f);
-            PlayQ(golden: true);
-            Assert.AreEqual((2, 2, true), (Mark.Cuts, Mark.Needed, Mark.IsOpen));
-            ValencinaT.Of(v).DropMark();
-            sim.Step();
-            Assert.IsTrue(Mark.IsOpen, "The end of the hunt does not close it.");
-        }
-
-        [Test]
-        public void Preda_AGoldenSeriesOpensAndTearsThePreyByItself()
-        {
-            Learn(sim, v, ValencinaTalents.Preda);
-            ValencinaT.Of(v).Mark(enemy, 60f);
             OpenChain(D);
             for (int i = 0; i < 3; i++)
             {

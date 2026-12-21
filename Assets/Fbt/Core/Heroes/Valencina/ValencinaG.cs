@@ -5,31 +5,28 @@ namespace Fbt.Core
 {
     /// <summary>
     /// Valencina G, Disposal: a pass and four strikes after it, each pressed on the rhythm scale itself. The first three push
-    /// the target a little and stagger it, the fourth leaves the blade in it and holds it stunned, the fifth empties the drum
+    /// the target a little and stagger it, the fourth leaves the blade in it and holds it stunned, the fifth fires
     /// point-blank. Once per round, open from the end of her first overheat. No control stops a started series: a strike
     /// pressed under control only deals less.
     /// </summary>
     public sealed class ValencinaG : ValencinaSeries, ICastsThroughControl, IKillListener
     {
         public const string Name = "valencina_g";
-        const int MarkSalt = 2;
 
-        /// <summary>Damage share at an empty eye, and what each point of eye adds to it; the share of AF multiplies it.</summary>
-        public float EyeBasePct { get; private set; } = 40f;
-        public float EyePct { get; private set; } = 2f;
-        public float FutureBasePct { get; private set; } = 40f;
-        public float FuturePct { get; private set; } = 6f;
+        /// <summary>Damage share at an empty eye, and what each point of eye adds to it (130% at a full eye).</summary>
+        public float EyeBasePct { get; private set; } = 52f;
+        public float EyePct { get; private set; } = 2.6f;
+        /// <summary>What each stack of AF at the first press adds on top, in percent of the eye's share.</summary>
+        public float FuturePct { get; private set; } = 4f;
         public float ExecuteHealthPct { get; private set; } = 50f;
-        /// <summary>The same threshold for the Game Target of T.</summary>
-        public float ExecutePreyHealthPct { get; private set; } = 60f;
         public float ExecuteBonusPct { get; private set; } = 50f;
+
         public float Stagger { get; private set; } = 0.3f;
         /// <summary>Total stun of the triple Tremor Burst of the last strike.</summary>
         public float FinaleMaxStun { get; private set; } = 1f;
         /// <summary>The stance after a first pass that met no hero.</summary>
         public float EmptyStance { get; private set; } = 0.35f;
-        /// <summary>Game Target on another enemy hero after a kill.</summary>
-        public float KillMarkDuration { get; private set; } = 8f;
+
         /// <summary>Cooldown cost charged to upgraded Zelretch's Sword when refreshing Disposal.</summary>
         public float ZelretchRefreshCooldown { get; private set; } = 300f;
 
@@ -43,8 +40,9 @@ namespace Fbt.Core
         public bool Running { get; internal set; }
         /// <summary>The pass met a hero, so the series is open.</summary>
         internal bool Met { get; set; }
-        /// <summary>Eye and AF at the first press: the damage of the whole series.</summary>
+        /// <summary>Eye at the first press: the damage of the whole series.</summary>
         public int EyeAtStart { get; internal set; }
+        /// <summary>AF at the first press.</summary>
         public int FutureAtStart { get; internal set; }
 
         // Authority only: who is held on the blade, and a kill that ends the series with the running strike.
@@ -68,18 +66,15 @@ namespace Fbt.Core
             var v = Kv1.Block(kv, "AbilityValues");
             var g = new ValencinaG
             {
-                EyeBasePct = Math.Max(0f, Kv1.Float(v, "eye_base_pct", 40f)),
-                EyePct = Math.Max(0f, Kv1.Float(v, "eye_pct", 2f)),
-                FutureBasePct = Math.Max(0f, Kv1.Float(v, "future_base_pct", 40f)),
-                FuturePct = Math.Max(0f, Kv1.Float(v, "future_pct", 6f)),
+                EyeBasePct = Math.Max(0f, Kv1.Float(v, "eye_base_pct", 52f)),
+                EyePct = Math.Max(0f, Kv1.Float(v, "eye_pct", 2.6f)),
+                FuturePct = Math.Max(0f, Kv1.Float(v, "future_pct", 4f)),
                 ExecuteHealthPct = Math.Clamp(Kv1.Float(v, "execute_health_pct", 50f), 0f, 100f),
-                ExecutePreyHealthPct = Math.Clamp(Kv1.Float(v, "execute_prey_health_pct", 60f), 0f, 100f),
                 ExecuteBonusPct = Math.Max(0f, Kv1.Float(v, "execute_bonus_pct", 50f)),
 
                 Stagger = Math.Clamp(Kv1.Float(v, "stagger", 0.3f), 0f, 5f),
                 FinaleMaxStun = Math.Clamp(Kv1.Float(v, "finale_max_stun", 1f), 0.1f, 5f),
                 EmptyStance = Math.Clamp(Kv1.Float(v, "empty_stance", 0.35f), 0f, 5f),
-                KillMarkDuration = Math.Max(0f, Kv1.Float(v, "kill_mark_duration", 8f)),
                 ZelretchRefreshCooldown = Math.Max(0f, Kv1.Float(v, "zelretch_refresh_cooldown", 300f)),
             };
             g.LoadSeries(kv, v);
@@ -194,31 +189,28 @@ namespace Fbt.Core
             return true;
         }
 
-        /// <summary>The blade leaves the target and the drum is full again, unless the pass met nobody.</summary>
+        /// <summary>The blade leaves the target.</summary>
         internal override void OnSeriesEnd(Simulation sim, Unit caster)
         {
             if (!Running) return;
-            bool reload = (Met || killed) && caster.IsAlive;
             Stop(sim, caster);
-            if (reload) ValencinaD.Of(caster)?.ReloadDrum();
         }
 
         internal override float DamageOf(ValencinaPass strike, float multiplier, Unit caster, Unit target)
         {
             multiplier *= PowerShare(EyeAtStart, FutureAtStart);
-            bool prey = ValencinaT.Of(caster) is ValencinaT hunt && hunt.PreyId == target.Id;
-            if (target.Health <= target.MaxHealth * (prey ? ExecutePreyHealthPct : ExecuteHealthPct) * 0.01f) multiplier *= 1f + ExecuteBonusPct * 0.01f;
+            if (target.Health <= target.MaxHealth * ExecuteHealthPct * 0.01f) multiplier *= 1f + ExecuteBonusPct * 0.01f;
             return multiplier;
         }
 
-        /// <summary>Share of the full damage that G has with this eye and AF: both are needed, so it is best on a fresh peak.</summary>
-        public float PowerShare(int eye, int future) => (EyeBasePct + eye * EyePct) * (FutureBasePct + future * FuturePct) * 1e-4f;
+        /// <summary>Share of the base damage that G has with this eye and AF: 130% on a whole eye, as right after an overheat, and more with AF.</summary>
+        public float PowerShare(int eye, int future) => (EyeBasePct + eye * EyePct) * 0.01f * (1f + future * FuturePct * 0.01f);
 
         // Weakened strikes keep their control: a lost clash and a press under control cost damage only.
         internal override bool OnStrikeLanded(Simulation sim, Unit caster, Unit target, ValencinaPass strike)
         {
             if (target.Kind != UnitKind.Hero) return true;
-            if (strike.EmptiesDrum)
+            if (strike.Finale)
             {
                 ReleasePinned(sim, caster);
                 sim.ApplyKnockback(target, caster, Simulation.SafeForward(caster), strike.Push, strike.PushDuration, source: strike);
@@ -301,31 +293,7 @@ namespace Fbt.Core
             }
             if (ResetGiven) return;
             ResetGiven = Open = true;
-            MarkAnother(sim, owner);
         }
-
-        // Overheat takes the mark of T away, so it gives none here either.
-        void MarkAnother(Simulation sim, Unit owner)
-        {
-            if (KillMarkDuration <= 0f || !(ValencinaT.Of(owner) is ValencinaT hunt) || !(ValencinaD.Of(owner) is ValencinaD d)
-                || d.Overheated || d.Eye <= 0) return;
-            int count = 0;
-            for (int i = 0; i < sim.Units.Count; i++)
-                if (CanMark(sim, owner, sim.Units[i])) count++;
-            if (count == 0) return;
-            int pick = (int)(sim.Roll(owner, MarkSalt) * count);
-            for (int i = 0; i < sim.Units.Count; i++)
-            {
-                var prey = sim.Units[i];
-                if (!CanMark(sim, owner, prey) || pick-- > 0) continue;
-                hunt.Mark(prey, KillMarkDuration);
-                d.Cue(sim, owner, ValencinaCue.Hunt, at: prey.Position);
-                return;
-            }
-        }
-
-        static bool CanMark(Simulation sim, Unit owner, Unit unit) =>
-            unit.IsAlive && unit.Team != owner.Team && Simulation.IsRoundHero(unit) && !sim.IsBenchedInDuel(unit);
 
         // ---- Resets and snapshot ----
 
