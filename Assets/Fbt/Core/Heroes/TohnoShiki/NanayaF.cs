@@ -262,8 +262,6 @@ namespace Fbt.Core
             profile = VisionProfile.Circle(baseRadius, unobstructed: true);
             return true;
         }
-        internal override bool IsDirectOnlyActive(Unit caster) =>
-            Phase == NanayaFPhase.Climbing || Phase == NanayaFPhase.Planning || Phase == NanayaFPhase.Vaulting;
         internal override bool BlocksActions(Unit caster) =>
             Phase == NanayaFPhase.Climbing || Phase == NanayaFPhase.Vaulting
             || Phase == NanayaFPhase.Dashing || Phase == NanayaFPhase.WallKickPause;

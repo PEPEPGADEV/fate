@@ -2317,10 +2317,11 @@ namespace Fbt.Core.Tests
             // Cast F onto West building with 360 u roof height -> climbs and enters Planning.
             Assert.IsTrue(sim.Apply(shiki, Order.CastLine(slots[4], bWest.Center, 360f)));
             Assert.AreEqual(NanayaFPhase.Climbing, nf.Phase);
-            Assert.IsTrue(shiki.IsDirectOnly);
+            Assert.IsFalse(shiki.IsDirectOnly, "Nanaya F must not grant AoE evasion (IsDirectOnly).");
 
             StepSeconds(sim, 0.50f);
             Assert.AreEqual(NanayaFPhase.Planning, nf.Phase);
+            Assert.IsFalse(shiki.IsDirectOnly, "Nanaya F perch must not grant AoE evasion (IsDirectOnly).");
             Assert.Greater(sim.UnitHeight(shiki), 250f, "Nanaya must perch elevated on the roof");
             Assert.AreEqual(1, nf.Nodes.Count);
             Assert.IsInstanceOf<NanayaFRouteOrder>(sim.ActiveForm(shiki, slots[0]));

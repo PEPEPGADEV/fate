@@ -478,8 +478,8 @@ namespace Fbt.View
             float maxFinalMult = f.FinalDamageMult + f.MaxWallBounces * f.DamageBonusPerBounceMult;
             int repeatPct = (int)System.MathF.Round(f.RepeatHitDamageScale * 100f);
             string perchTiming = f.PlanDuration > 0.01f
-                ? $"Окно на здании {DescriptionBlocks.Val(DescriptionBlocks.Sec(f.PlanDuration, "0.#"))}, невидимость и защита от способностей по площади."
-                : "Бессрочная невидимость и защита от способностей по площади.";
+                ? $"Окно на здании {DescriptionBlocks.Val(DescriptionBlocks.Sec(f.PlanDuration, "0.#"))} и невидимость."
+                : "Бессрочная невидимость на здании.";
             return DescriptionBlocks.Create()
                 .Summary("Запрыгивает на здание и скрывается в невидимости. Со стены можно перепрыгивать по крышам, метать нож R или проложить серию рикошетов с пикирующим выпадом по врагам.")
                 .Stat("Подъём и крыши", $"подъём {DescriptionBlocks.Val(DescriptionBlocks.Num(f.ClimbRange, "0"))} · до {DescriptionBlocks.Val(f.MaxVaults.ToString())} перепрыжек на F {DescriptionBlocks.Muted($"({DescriptionBlocks.Num(f.VaultRange, "0")})")}")

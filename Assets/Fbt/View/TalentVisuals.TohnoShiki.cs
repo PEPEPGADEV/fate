@@ -147,7 +147,7 @@ namespace Fbt.View
                 .Stat("Крыши и стены", $"подъём {DescriptionBlocks.Val(DescriptionBlocks.Num(f.ClimbRange, "0"))} · до {DescriptionBlocks.Val(f.MaxVaults.ToString())} перепрыжек на F · до {DescriptionBlocks.Val(f.MaxWallBounces.ToString())} отскоков на Q")
                 .Stat("Чистый урон", $"отскок {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(f.BaseDamageMult, "0.##")} × ЛОВ", isPure: true)} · финал {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(f.FinalDamageMult, "0.##")} → {DescriptionBlocks.Num(maxFinal, "0.##")} × ЛОВ", isPure: true)}")
                 .TalentPoints("yellow", "НА ЗДАНИИ", "Hud/nanaya_f",
-                    "Бессрочная невидимость и защита от способностей по площади; можно метнуть нож R прямо с высоты.",
+                    "Бессрочная невидимость на здании; можно метнуть нож R прямо с высоты.",
                     $"{DescriptionBlocks.Val("Q")} добавляет стены в маршрут ({DescriptionBlocks.Num(f.BounceRange, "0")}), {DescriptionBlocks.Val("W")} запускает пикирующую серию с нарастающим чистым уроном.")
                 .ToString();
         }
