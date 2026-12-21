@@ -55,7 +55,8 @@ Code lives under `Assets/Fbt`, one folder and `.asmdef` per assembly.
   pairs with a `UnitKind.Master` (`MasterCore`, shared Seal economy, `Simulation.GetMasterTargetHero`
   redirection during Round 8 Duel). `RoundState` drives rounds (`120` s, `12` wins, pre-round Buy
   Phase, round-start haste, dynamic `5 × 3` score-shifted capture zones + KOTH overtime/shrink,
-  Holy Grail boons at Round 6, Round 8 1v1 `DuelState` event with `EventBriefingState` start pause,
+  Holy Grail boons at Round 6, Round 8 1v1 `DuelState` event and Round 12 `PepsimanRaceState`
+  (`UnitKind.Objective`) with `EventBriefingState` start pause,
   waiting rooms & allied Master support, Relics, `Simulation.Rematch`).
   `ItemCatalog` / `Unit.Inventory` handle 6+6 slots, base-shop vs `1.5×` remote consumables,
   grace/half-price selling, and `BlackMarketState` auctions. `TalentCatalog` defines 14-node
@@ -94,7 +95,8 @@ Code lives under `Assets/Fbt`, one folder and `.asmdef` per assembly.
 - **World presentation**: `UnitViews` (core lifecycle, `UnitViews.Events.cs`, `UnitViews.FxHelpers.cs`,
   `UnitViews.StatusFx.cs`, `UnitViews.IUnitLoadoutView` + per-hero views; new hero views go in
   standalone non-`partial` classes under `Assets/Fbt/View/Heroes/<Hero>/`), `PredictedEventFilter`,
-  `FogOfWarView`, `BaseZoneView`, `DuelZoneView`, `DuelIntroTheaterView`, `MapPropViews`, `ViewClock`, and `WorldScale` render units,
+  `FogOfWarView`, `BaseZoneView`, `DuelZoneView`, `DuelIntroTheaterView`, `PepsimanRaceOverlayView`,
+  `MapPropViews`, `ViewClock`, and `WorldScale` render units,
   legacy animations, fog visibility, projectiles, 3D audio pitch/muffling, decals, bisection, and
   decapitation on the unified timeline.
 - **URP custom passes (`HoverOutlineRenderFeature`)**: ground decals (stencil depth-projected),

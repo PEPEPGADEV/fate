@@ -417,7 +417,7 @@ namespace Fbt.View
             int comboVal = 0;
             float comboFloat = 0f;
             if (inspectedSkillsFogged) comboKind = 0;
-            else if (blockedInDuel) comboKind = 9;
+            else if (blockedInDuel) comboKind = world.Rounds.PepsimanRace.IsActive ? 11 : 9;
             else if (lockedByRelic) comboKind = 1;
             else if (active)
             {
@@ -454,6 +454,7 @@ namespace Fbt.View
                     7 => "комбо",
                     9 => "не в дуэли",
                     10 => "не открыто",
+                    11 => "не в забеге",
                     _ => unavailText,
                 };
                 if (cText != shownComboStatus)
@@ -485,6 +486,11 @@ namespace Fbt.View
             {
                 heroName.text = "ЧАСОВОЙ";
                 shownPortraitTex = ItemVisual.IconOf(ItemId.WardSentry);
+            }
+            else if (loadout == Loadouts.BigPepsiCanVehicle)
+            {
+                heroName.text = "БАНКА ПЕПСИ";
+                shownPortraitTex = ItemVisual.IconOf(ItemId.BigPepsiCan);
             }
             else
             {

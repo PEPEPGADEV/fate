@@ -68,6 +68,11 @@ namespace Fbt.Core
         public const string StrashilkaHunter = "strashilka_hunter";
         public const string Squash = "squash";
         public const string HitogamiRat = "hitogami_rat";
+        public const string Pepsiman = "pepsiman";
+        public const string PepsiVending = "pepsi_vending";
+        public const string ColaVending = "cola_vending";
+        public const string PepsimanTargetMachine = "pepsiman_target_machine";
+        public const string BigPepsiCanVehicle = "big_pepsi_can_vehicle";
 
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina };
         public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki };
@@ -82,7 +87,9 @@ namespace Fbt.Core
             HeroKey(loadout) != null || IsMaster(loadout)
             || loadout == Proto || loadout == HeraclesSummon || loadout == HeroDecoy || loadout == BrunoStand || loadout == RohanStand
             || loadout == WardObserver || loadout == WardSentry
-            || loadout == StrashilkaMine || loadout == StrashilkaHunter || loadout == Squash || loadout == HitogamiRat;
+            || loadout == StrashilkaMine || loadout == StrashilkaHunter || loadout == Squash || loadout == HitogamiRat
+            || loadout == Pepsiman || loadout == PepsiVending || loadout == ColaVending
+            || loadout == PepsimanTargetMachine || loadout == BigPepsiCanVehicle;
 
         internal const byte WireIdEmpty = 0;
         internal const byte WireIdCustomString = 255;
@@ -358,6 +365,8 @@ namespace Fbt.Core
         static readonly int[] LenSlots = { 0, 1, 2, 3, 4, 10, 5, 6 };
         // Q W E D F R(Provision/Projection) [skip T] G(ManaRestore).
         static readonly int[] ShiroSlots = { 0, 1, 2, 3, 4, 5, -1, 6 };
+        // Q(Detonate), W(Shrink), E(Grow).
+        static readonly int[] BigPepsiCanSlots = { 0, 1, 2 };
 
         /// <summary>Ability index behind each key slot, or -1 for an empty slot.</summary>
         public static System.Collections.Generic.IReadOnlyList<int> Slots(string loadout) => loadout switch
@@ -380,7 +389,7 @@ namespace Fbt.Core
             Ilyasviel => IlyasvielSlots,
             Len => LenSlots,
             Shiro => ShiroSlots,
-
+            BigPepsiCanVehicle => BigPepsiCanSlots,
             _ => NoSlots,
         };
 
@@ -751,6 +760,18 @@ namespace Fbt.Core
                     return;
                 case HitogamiRat:
                     unit.AddAbility(new HitogamiRatAbility());
+                    return;
+                case Pepsiman:
+                case PepsimanTargetMachine:
+                    return;
+                case BigPepsiCanVehicle:
+                    unit.AddAbility(new BigPepsiCanDetonateAbility());
+                    unit.AddAbility(new BigPepsiCanShrinkAbility());
+                    unit.AddAbility(new BigPepsiCanGrowAbility());
+                    return;
+                case PepsiVending:
+                case ColaVending:
+                    unit.AddAbility(new PepsimanVendingAbility());
                     return;
                 default:
                     throw new ArgumentException($"Unknown loadout '{unit.Loadout}'.");

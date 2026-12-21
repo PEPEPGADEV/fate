@@ -481,6 +481,21 @@ namespace Fbt.View
 
         public void OnAbilityCue(UnitViews owner, Entry e, Unit unit, in SimEvent ev, bool own, bool hidden)
         {
+            if (ValencinaD.TryDecodeBurstCue(ev.SecondaryId, out int burstTargetId, out bool scorched))
+            {
+                var targetEntry = (uint)burstTargetId < (uint)owner.entries.Count ? owner.entries[burstTargetId] : null;
+                bool visible = targetEntry?.Transform != null
+                    ? (!targetEntry.HiddenByFog && !targetEntry.MeshHidden)
+                    : owner.IsPointVisible(ev.Position);
+                if (visible)
+                {
+                    var worldPos = targetEntry?.Transform != null ? targetEntry.Transform.position : WorldScale.ToWorld(ev.Position);
+                    audio.OnTremorBurst(owner, targetEntry, worldPos, unit, scorched);
+                    float head = targetEntry != null ? targetEntry.HeadHeight * 0.82f : 2.0f;
+                    owner.AddCallout(burstTargetId, worldPos + Vector3.up * head, CombatCalloutKind.TremorBurst);
+                }
+                return;
+            }
             var cue = ValencinaD.DecodeCue(ev.SecondaryId, out bool golden, out bool spent);
             audio.OnCue(owner, e, unit, cue, golden, spent, hidden);
             bool blast = cue == ValencinaCue.Blast1 || cue == ValencinaCue.Blast2, elefante = cue >= ValencinaCue.Elefante1 && cue <= ValencinaCue.Elefante4;

@@ -41,6 +41,10 @@ namespace Fbt.Net
         SetDummyConfig = 27,
         ResetDummyCombo = 28,
         ApplyHeroSandboxPreset = 29,
+        StartPepsimanBriefing = 30,
+        StartPepsimanQuick = 31,
+        SkipPepsimanDelay = 32,
+        GiveBigPepsiCan = 33,
     }
 
     /// <summary>Reliable sandbox tool action sent by clients in host-enabled Multiplayer Test Mode (strictly rejected when TestMode is off).</summary>
@@ -304,6 +308,20 @@ namespace Fbt.Net
                     return true;
                 case TestActionKind.SkipDuelTimer:
                     return server.SkipDuelEventTimer();
+                case TestActionKind.StartPepsimanBriefing:
+                    if (!server.Rounds.Enabled) return false;
+                    server.StartPepsimanEventRound(showBriefing: true);
+                    return true;
+                case TestActionKind.StartPepsimanQuick:
+                    if (!server.Rounds.Enabled) return false;
+                    server.StartPepsimanEventRound(showBriefing: false);
+                    return true;
+                case TestActionKind.SkipPepsimanDelay:
+                    if (!server.Rounds.PepsimanRace.IsActive) return false;
+                    server.SkipPepsimanStartDelay();
+                    return true;
+                case TestActionKind.GiveBigPepsiCan:
+                    return target != null && server.GiveBigPepsiCanForTesting(target);
                 case TestActionKind.DuelGold20kAll:
                 {
                     bool any = false;

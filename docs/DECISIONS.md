@@ -1350,6 +1350,20 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   - Preda changes only how many cuts a mark needs, at the next cut; a hero who becomes prey with more cuts than that opens at once, never with more cuts than needed.
   - Borrowed Beat pays for each slip, up to the three slips of one Foresight.
   - Measured on a dummy, 30 s, all golden (base 6830): Fuoco 7320, Preda on the prey 7073 (off the prey 6830 at full gold, slightly less below), Deep Cut 6893. All eight whites 8222; with Spada and Contrattempo 9157, with Spada and Fuoco 8859.
+- 2026-12-21 — Round 12 Pepsiman Race & Big Pepsi Can (`PepsimanRaceState`, `SimulationMatch.Pepsiman.cs`,
+  `PepsimanModifiers.cs`, `UnitKind.Objective`, `ItemId.BigPepsiCan`, `PepsimanUnitView`, `PepsimanVendingView`,
+  `BigPepsiCanView`, `PepsimanRaceOverlayView`):
+  - **Canonical progress + sub-interval buff integration for exact tie math**: both Pepsimen advance along equal-length
+    Fuyuki A* routes (`12,631` vs `12,688` u, `< 0.5%` diff) using a canonical `0..15000` distance (`BaseSpeed = 250` u/s,
+    `CanSpeedDelta = ±200` u/s for `4` s = exact `±800` u per can) integrated per sub-interval (`min(effDt, buffRem)`) with
+    `WipeSpeedMultiplier = 3×` applied symmetrically to both runners after `10` s of full team death. Because `BaseSpeed > CanSpeedDelta`,
+    speed never clamps to `0` and equal net cans always finish on the exact same tick as `RoundEndReason.PepsimanDraw`.
+    (Rejected: raw path distance integration — small A* geometry jitter breaks exact ties.)
+  - **Paired `UnitKind.Objective` vehicle + `BigPepsiCanDriverModifier` for Big Pepsi Can**: spawning a real targetable
+    `1000` HP / `0%` MR / stun-immune (`Modifier.Anchors`) `Loadouts.BigPepsiCanVehicle` unit while hiding the riding hero via
+    `Modifier.HidesFromMap` + order interception (`OrderKind.Move`/`OrderKind.Stop` steer & drift; primary Q slot detonates) reuses standard combat,
+    vision, HP bars, and AoE targeting without adding vehicle-mode special cases to `Unit` health or `SimulationCombat.cs`.
+    (Rejected: hero-only shield/buff — cannot give the can independent `1000` HP / `0%` MR while keeping the driver untargetable.)
 
 ## Networking
 

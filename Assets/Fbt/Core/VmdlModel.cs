@@ -94,8 +94,20 @@ namespace Fbt.Core
         public readonly HashSet<string> KeepNodes = new HashSet<string>();
         /// <summary>FBX nodes imported as selectable bodygroup meshes (exclude_by_default = true).</summary>
         public readonly HashSet<string> BodygroupNodes = new HashSet<string>();
+        /// <summary>Optional PBR overrides from a Unity .fbtmodel.json manifest (URP Lit).</summary>
+        public sealed class PbrMaterial
+        {
+            public string NormalMap;
+            public string MetallicGlossMap;
+            public float Metallic = -1f;
+            public float Smoothness = -1f;
+            public float[] BaseColor;
+        }
+
         /// <summary>Lowercase FBX material name ("imported material 1") → vmat file name or direct texture file.</summary>
         public readonly Dictionary<string, string> Materials = new Dictionary<string, string>();
+        /// <summary>Lowercase FBX material names with optional PBR properties in a Unity .fbtmodel.json manifest.</summary>
+        public readonly Dictionary<string, PbrMaterial> PbrMaterials = new Dictionary<string, PbrMaterial>();
         /// <summary>Lowercase FBX material names marked two-sided in a Unity .fbtmodel.json manifest.</summary>
         public readonly HashSet<string> TwoSidedMaterials = new HashSet<string>();
         /// <summary>Lowercase FBX material names marked alpha-clipped (cutout) in a Unity .fbtmodel.json manifest.</summary>

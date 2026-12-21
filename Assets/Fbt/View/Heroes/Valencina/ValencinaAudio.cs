@@ -22,6 +22,7 @@ namespace Fbt.View
         const string Reload = Sfx + "thumbrodion_ad3-2", DryClick = Sfx + "thumbrodion_ad3-1";
         const string Evade = Sfx + "Evade_Win", Graze = Sfx + "Defense_Evasion";
         const string Plunge = Sfx + "thumbfather_3_3", Finale = Sfx + "thumbfather_3_4-2", FinaleTail = GoldenLayer, FinaleStep = Sfx + "thumbfather_3_4-3";
+        const string TremorBurst = "LeiHeng/Sfx/eomcapo_1_1-0", TremorBurstScorch = "LeiHeng/Sfx/eomcapo_3_3-2";
         static readonly string[] Clashes = { Sfx + "thumbfather_p_1", Sfx + "thumbfather_p_2", ClashWon };
 
         // Between the two sweeps of Q1, and from the shot to the slide after it, in seconds of the clips.
@@ -106,6 +107,8 @@ namespace Fbt.View
 
         public void MarkSeen(Unit unit, bool resetActive)
         {
+            LoadClip(TremorBurst);
+            LoadClip(TremorBurstScorch);
             delayed.Clear();
             shotArmed = secondCutArmed = disposalDraw = false;
             wasInZone = ValencinaD.Of(unit)?.InRhythmZone == true;
@@ -366,6 +369,13 @@ namespace Fbt.View
                     PlaySound(e, Draw);
                     break;
             }
+        }
+
+        public void OnTremorBurst(UnitViews owner, Entry targetEntry, Vector3 worldPos, Unit unit, bool scorched)
+        {
+            float timeScale = targetEntry?.CurrentTimeScale ?? unit?.TimeScale ?? 1f;
+            owner.PlayPositionalSound(scorched ? TremorBurstScorch : TremorBurst, worldPos, timeScale, unit?.Id ?? -1,
+                volumeScale: scorched ? 0.78f : 0.72f, minDist: 14f, maxDist: 95f);
         }
 
         /// <summary>The round goes off in the target, once per strike; with an empty drum the hammer only clicks.</summary>

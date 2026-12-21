@@ -106,6 +106,11 @@ namespace Fbt.Core
                 ResolveBlackMarketAuction();
                 BeginDuelEventSelection();
             }
+            else if (forceNextPepsimanRace || ShouldTriggerPepsimanRaceRound())
+            {
+                StartBlackMarketAuction();
+                BeginPepsimanRaceEvent();
+            }
             else
             {
                 StartBlackMarketAuction();
@@ -134,6 +139,12 @@ namespace Fbt.Core
                 Rounds.Duel.EndActive(-1, recordResult: false);
                 ClearAllMasterDuelState();
             }
+            if (Rounds.PepsimanRace.IsActive)
+            {
+                CleanupPepsimanRace(keepLastResult: false);
+                Rounds.NoTimeLimit = false;
+            }
+            CleanupActiveBigPepsiCansOnRoundReset();
             Rounds.EventBriefing.ClearActive();
             ReturnRoundHeroes();
             for (int i = 0; i < units.Count; i++)
@@ -156,6 +167,10 @@ namespace Fbt.Core
             Rounds.BlackMarket.Reset();
             Rounds.Duel.Reset();
             Rounds.EventBriefing.Reset();
+            CleanupPepsimanRace(keepLastResult: false);
+            CleanupActiveBigPepsiCansOnRoundReset();
+            Rounds.PepsimanRace.Reset();
+            Rounds.NoTimeLimit = false;
             Rounds.ResetWardStock();
             ResetAllUnitsForFreshMatch();
             Rounds.RoundNumber = 0;
@@ -258,6 +273,12 @@ namespace Fbt.Core
             }
 
             FinishDuelOnRoundEnd(winner);
+            if (Rounds.PepsimanRace.IsActive)
+            {
+                CleanupPepsimanRace(keepLastResult: false);
+                Rounds.NoTimeLimit = false;
+            }
+            CleanupActiveBigPepsiCansOnRoundReset();
             ReturnRoundHeroes();
 
             bool matchEnded = false;
@@ -300,6 +321,10 @@ namespace Fbt.Core
             Rounds.BlackMarket.Reset();
             Rounds.Duel.Reset();
             Rounds.EventBriefing.Reset();
+            CleanupPepsimanRace(keepLastResult: false);
+            CleanupActiveBigPepsiCansOnRoundReset();
+            Rounds.PepsimanRace.Reset();
+            Rounds.NoTimeLimit = false;
             Rounds.ResetWardStock();
 
             ResetAllUnitsForFreshMatch();
@@ -312,7 +337,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u.Kind == UnitKind.Ward || u.Kind == UnitKind.Summon || u.Kind == UnitKind.Decoy)
+                if (u.Kind == UnitKind.Ward || u.Kind == UnitKind.Summon || u.Kind == UnitKind.Decoy || u.Kind == UnitKind.Objective)
                 {
                     u.Dash = null;
                     u.MoveTarget = null;
@@ -459,7 +484,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u.Kind == UnitKind.Ward || u.Kind == UnitKind.Summon || u.Kind == UnitKind.Decoy)
+                if (u.Kind == UnitKind.Ward || u.Kind == UnitKind.Summon || u.Kind == UnitKind.Decoy || u.Kind == UnitKind.Objective)
                 {
                     u.Dash = null;
                     u.MoveTarget = null;
@@ -545,7 +570,7 @@ namespace Fbt.Core
 
         bool IsTeamDefeated(int team)
         {
-            if (Rounds.Duel.IsPreFight) return false;
+            if (Rounds.Duel.IsPreFight || Rounds.PepsimanRace.IsActive) return false;
             if (Rounds.Duel.IsFighting)
             {
                 int duelistId = Rounds.Duel.DuelistOf(team);
@@ -565,7 +590,7 @@ namespace Fbt.Core
         void NotifyRoundHeroKilled(Unit killed)
         {
             if (!IsAuthority || !Rounds.Enabled || !Rounds.Active || !IsRoundHero(killed)) return;
-            if (Rounds.Duel.IsPreFight) return;
+            if (Rounds.Duel.IsPreFight || Rounds.PepsimanRace.IsActive) return;
             if (Rounds.Duel.IsFighting && !Rounds.Duel.IsDuelist(killed)) return;
             int team = killed.Team;
             if (team == 0) Rounds.Team0HadDeath = true;
@@ -634,6 +659,12 @@ namespace Fbt.Core
                 StepDuelSquashRain(globalDt);
 
             StepBlackMarket(globalDt);
+
+            if (Rounds.PepsimanRace.IsActive)
+            {
+                StepPepsimanRace(globalDt);
+                return;
+            }
 
             // Defeat confirmation windows (7 simulated seconds per team).
             if (Rounds.DefeatRemaining0 >= 0f && !IsTeamDefeated(0))

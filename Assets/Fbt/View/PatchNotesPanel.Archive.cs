@@ -7,6 +7,223 @@ namespace Fbt.View
         static PatchVersion[] BuildArchivedVersions() => new[]
         {
             new PatchVersion(
+                "0.6.17",
+                "2026-12-21",
+                "Новый Слуга Валенсина, ивент 12 раунда «Забег Пепсименов», Истинный Тоно, правки Рохана, Бруно, контрстоек, Хэя, Кирицугу и предметов",
+                new[]
+                {
+                    new PatchGroup(
+                        "Ивент · Забег Пепсименов",
+                        "ИВЕНТ",
+                        "cat-event",
+                        "Hud/event_pepsiman",
+                        isPortrait: false,
+                        new[]
+                        {
+                            new PatchChange(PatchChangeKind.New,
+                                "Раунд 12 (от 2 игроков в каждой команде): на базах появляются неуязвимые Пепсимены и через 10 с бегут (~60 с без банок) по равнозначным маршрутам к целевым автоматам на вражеской половине карты. Зоны раунда и комбо (G) всех героев отключены; при гибели всей команды дольше 10 с оба Пепсимена ускоряются в 3 раза.",
+                                "Hud/event_pepsiman"),
+                            new PatchChange(PatchChangeKind.New,
+                                "8 автоматов на карте (4 Пепси + 4 Колы, перезарядка 15 с, позиции видны сквозь туман, а перезарядка — только при обзоре): любая способность или автоатака выбивает банку в инвентарь (или на землю). Банка Пепси (+200 на 4 с, дальность 700) ускоряет союзного Пепсимена, Банка Колы (−200 на 4 с) замедляет вражеского; при равном числе банок фиксируется ничья.",
+                                "Hud/item_pepsi_can",
+                                affectedItems: new[] { ItemId.PepsiCan, ItemId.ColaCan }),
+                            new PatchChange(PatchChangeKind.New,
+                                "Награда «Большая банка Пепси» (передаваемый одноразовый предмет лучшему бросателю победителей): герой на 20 с садится в неуязвимую к оглушению банку (1200 ХП, 0% маг. резиста) со скилами в нижней панели: Q — взрыв (радиус 500, 1000 чистого урона всем, включая водителя), W — уменьшить вдвое (быстрее разгон и легче повороты, но ×0,5 урона), E — вернуть стандартный гигантский размер (общее КД W/E — 2 с). Едет сквозь здания и возвышенности (220 → 750 за 4,5 с, поворот 90° за 0,5 с с сильным замедлением в заносе), переезжает врагов на скорость/2 чистого урона (КД 3 с).",
+                                "Hud/item_big_pepsi_can",
+                                affectedItems: new[] { ItemId.BigPepsiCan }),
+                        }),
+                    new PatchGroup(
+                        "Валенсина",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/valencina_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(PatchChangeKind.New,
+                                "Новый Слуга — Валенсина (Наставница Большого Пальца): Глаз предвидения, Разгон, барабан на 10 патронов, Выдержка, перегрев и шкала золотого ритма для продолжения серий.",
+                                "Hud/valencina_d"),
+                            new PatchChange(PatchChangeKind.New,
+                                "Способности: Colpi di Taglio / Colpo di Punta (Q), Sezionatura di Coniglio (W), Предвидение (E) с перезарядкой барабана и ответным разрезом, Sezionatura di Cervo (D) с Прозрением и Вскрытием, I'll Gladly Blast a Hole Through You (F), Sezionatura di Elefante (R), Time to Hunt (T) и комбо Disposal (G).",
+                                "Hud/valencina_g_ready"),
+                            new PatchChange(PatchChangeKind.New,
+                                "14 талантов в древе «Два клинка» (8 белых, 4 жёлтых и 2 красных — «Контрапункт» и «Свеча с двух концов»).",
+                                "Hud/valencina_golden"),
+                            new PatchChange(PatchChangeKind.New,
+                                "Реликвия Валенсины: открывает комбо Disposal (G) в раундах.",
+                                "Hud/item_valencina_relic",
+                                affectedItems: new[] { ItemId.ValencinaRelic }),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Valencina }),
+                    new PatchGroup(
+                        "Тоно Сики",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/tohno_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(PatchChangeKind.New,
+                                "Истинный Тоно: смена стойки отключена; на D перенесены Мистические глаза восприятия смерти (не блокируются в Дуэли, без анемии, LVL 2 срез снарядов в 180°); способности Тоно пассивно накладывают +30% отложенного урона (отображается серой полоской на HP-баре), который раскрывается ударами R или любыми способностями под глазами.",
+                                "Hud/tohno_eyes"),
+                            new PatchChange(PatchChangeKind.New,
+                                "Истинный Тоно (F) — «Разлом Смерти» (перенесено от Сацудзинки, у Сацудзинки F убрано): плавный прыжок и пике без телепортаций с анимацией Тоно; враги из разлома всегда падают с неба рядом с Тоно, а урон падения также участвует в отложенном уроне.",
+                                "Hud/tohno_f2"),
+                            new PatchChange(PatchChangeKind.New,
+                                "Истинный Тоно (G) — «Смертельный выпад» (LVL 4, 4,2 с, без чёрного экрана — поверх карты Фуюки): мгновенная казнь цели с эффективным здоровьем ниже 35% (с учётом серой полоски отложенного урона).",
+                                "Hud/true_tohno_combo"),
+                            new PatchChange(PatchChangeKind.New,
+                                "Чистый Наная: на G перенесено контр-комбо «Кёкся · Наная» из WC3 (без чёрного экрана) — мгновенная контрстойка 1 с на удар от 75 урона с поглощением попадания, 2,72 с казнью (11 × ЛОВ магического урона или мгновенное убийство при ≤ 40% здоровья) и оглушением на 2 с.",
+                                "Hud/pure_nanaya_combo"),
+                            new PatchChange(PatchChangeKind.Adjust,
+                                "Перенесены портрет и все иконки способностей Тоно и Нанаи из WC3.",
+                                "Hud/tohno_portrait"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.TohnoShiki }),
+                    new PatchGroup(
+                        "Кишибе Рохан",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/rohan_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(PatchChangeKind.Adjust,
+                                "Предохранитель (R): переведён в ненаправленный рывок Стенда в точку (дальность 440, как у R Бруно); боевой уровень поднят с LVL 1 до LVL 2.",
+                                "Hud/rohan_r"),
+                            new PatchChange(PatchChangeKind.Adjust,
+                                "Behold my beautiful art! (T): отменить удержание рисунка (через S или повторное T) теперь можно спустя 0,5 с после начала действия.",
+                                "Hud/rohan_t"),
+                            new PatchChange(PatchChangeKind.Buff,
+                                "Искусство во благо (D): правила-благословения теперь можно вешать не только на союзников, но и на самого Рохана даже без пробуждения G (условие «Плечом к плечу» на Рохане требует сближения с союзником); длительность всех бафов увеличена с 6 до 15 с.",
+                                "Hud/rohan_d"),
+                            new PatchChange(PatchChangeKind.Buff,
+                                "Искусство во вред (D): в первые 15 с раунда Рохан может вешать правила на врагов глобально через верхнюю панель (нажатие D по портрету или ЛКМ с прицелом D).",
+                                "Hud/rohan_d"),
+                            new PatchChange(PatchChangeKind.Buff,
+                                "Рвение (жёлтый талант F): дальность защитного рывка к союзнику увеличена с 1500 до 2000 (+500).",
+                                "Hud/rohan_f"),
+                            new PatchChange(PatchChangeKind.Adjust,
+                                "Heaven's Door (D): добавлен псевдорандом раздачи слов (условия и эффекты из прошлой раздачи выпадают заметно реже); правило «Покажет спину» теперь срабатывает только пока Рохан находится в радиусе 1500; баннер сработавшего правила показывается только нарушившему игроку, самому Рохану и наблюдателям.",
+                                "Hud/rohan_d"),
+                            new PatchChange(PatchChangeKind.New,
+                                "Настройки → Управление: добавлен переключатель «Не открывать книгу Рохана, если все 3 правила собраны».",
+                                "Hud/rohan_d"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Rohan }),
+                    new PatchGroup(
+                        "Бруно Буччеллати",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/bruno_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(PatchChangeKind.Nerf,
+                                "Open Zipper (F): длительность залезания в портал возвращена к 0,5 с (было 0,36 с).",
+                                "Hud/bruno_d"),
+                            new PatchChange(PatchChangeKind.Nerf,
+                                "Красный талант 1 («Old opezdal memories»): убрана защита начатого входа в портал от прерывания оглушением и отбрасыванием.",
+                                "Hud/bruno_d"),
+                            new PatchChange(PatchChangeKind.Adjust,
+                                "Перезарядка зарядов входа в портал теперь также приостанавливается во время анимации залезания в портал (до этого пауза начиналась только после скрытия внутри).",
+                                "Hud/bruno_d"),
+                            new PatchChange(PatchChangeKind.Adjust,
+                                "Исправлен баг, из-за которого после смены раунда круги радиуса Q через портал оставались на координатах порталов из прошлого раунда.",
+                                "Hud/bruno_q"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Bruno }),
+                    new PatchGroup(
+                        "Хэй",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/hei_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Красный талант 1 («Приговор Контрактора»): убрана невосприимчивость к оглушению во время подготовки R.",
+                                "Hud/hei_r"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Hei }),
+                    new PatchGroup(
+                        "Ли Шувэнь",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/li_shuwen_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Контрстойка F («Ответный поток»): теперь накапливает входящий урон за время стойки и срабатывает при достижении ≥ 150 суммарно (гася решающий удар), помимо прежнего срабатывания от одного удара ≥ 50.",
+                                "Hud/li_shuwen_f"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.LiShuwen }),
+                    new PatchGroup(
+                        "Стальная Бита",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/metal_bat_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Красный талант 1 — T («НЕ УПАЛ»): контрстойка теперь накапливает входящий урон за время стойки и срабатывает при достижении ≥ 150 суммарно (гася решающий удар), помимо прежнего срабатывания от одного удара ≥ 75.",
+                                "Hud/metal_bat_t"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.MetalBat }),
+                    new PatchGroup(
+                        "Рикардо",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/ricardo_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "F («Стойка Среднего»): теперь накапливает прямой входящий урон вражеских героев за время стойки и срабатывает при достижении ≥ 150 суммарно (поглощая решающий удар в радиусе контратаки), помимо прежнего срабатывания от одного удара ≥ 75.",
+                                "Hud/ricardo_f"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Ricardo }),
+                    new PatchGroup(
+                        "Эмия Кирицугу",
+                        "МАСТЕР",
+                        "cat-master",
+                        "Hud/kiritsugu_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Подготовка Кирицугу: бонус +3 000 золота за убийство вражеского Слуги теперь действует только при улучшенном Мастере.",
+                                "Hud/kiritsugu_passive"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Kiritsugu }),
+                    new PatchGroup(
+                        "Предметы",
+                        "ПРЕДМЕТ",
+                        "cat-item",
+                        "Hud/item_hitogami_rat",
+                        isPortrait: false,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Апостол Хитогами: цена снижена с 6000 до 4500 з.; яд теперь длится 5 с вместо 10 с и наносит 35 маг. урона за тик каждые 0.5 с (70/с, всего 350; 26.25 после 25% сопр. магии — сбивает W Хэя).",
+                                "Hud/item_hitogami_rat",
+                                affectedItems: new[] { ItemId.HitogamiRat }),
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Большой Боб: личная перезарядка 30 с заменена на общую на команду перезарядку 60 с, добавлено время жизни 30 с (у Большого Боба, купленного в «Дуэли» у свина-торговца, по-прежнему действует всю битву).",
+                                "Hud/duel_big_bob",
+                                affectedItems: new[] { ItemId.BigBob, ItemId.DuelBigBob }),
+                        }),
+                }),
+            new PatchVersion(
                 "0.6.16",
                 "2026-12-20",
                 "Новый Слуга Рохан Кишибе, переработка «Апостола Хитогами», правки Бруно, Рикардо, Билли и Большого Боба в дуэли",

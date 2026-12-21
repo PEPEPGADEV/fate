@@ -1,0 +1,79 @@
+{
+  "primaryMeshSource": "pepsiman.fbx",
+  "scale": 1.0,
+  "materials": [
+    {
+      "from": "Pepsiman",
+      "texture": "Pepsiman_BaseColor.png",
+      "normalMap": "Pepsiman_Normal.png",
+      "metallicGlossMap": "Pepsiman_MetallicSmoothness.png",
+      "metallic": 1.0,
+      "smoothness": 1.0,
+      "twoSided": false,
+      "alphaClip": false
+    }
+  ],
+  "hiddenNodes": [],
+  "clips": [
+    {
+      "name": "run",
+      "source": "pepsiman.fbx",
+      "startFrame": 0,
+      "endFrame": 16,
+      "framerate": 24.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.12,
+      "fadeOut": 0.12,
+      "bodygroups": []
+    },
+    {
+      "name": "walk",
+      "source": "pepsiman.fbx",
+      "startFrame": 0,
+      "endFrame": 16,
+      "framerate": 24.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.12,
+      "fadeOut": 0.12,
+      "bodygroups": []
+    },
+    {
+      "name": "stand",
+      "source": "pepsiman.fbx",
+      "startFrame": 25,
+      "endFrame": 55,
+      "framerate": 24.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "stand_ready",
+      "source": "pepsiman.fbx",
+      "startFrame": 25,
+      "endFrame": 55,
+      "framerate": 24.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "drink",
+      "source": "pepsiman.fbx",
+      "startFrame": 60,
+      "endFrame": 145,
+      "framerate": 24.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.14,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    }
+  ]
+}

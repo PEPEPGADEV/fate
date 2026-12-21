@@ -7,6 +7,7 @@ namespace Fbt.Core
     {
         None = 0,
         Round8Duel = 1,
+        Round12Pepsiman = 2,
     }
 
     /// <summary>
@@ -103,7 +104,7 @@ namespace Fbt.Core
         {
             byte idByte = r.ReadByte();
             byte seq = r.ReadByte();
-            if (idByte > (byte)RoundEventId.Round8Duel)
+            if (idByte > (byte)RoundEventId.Round12Pepsiman)
                 throw new InvalidDataException("Bad event briefing id.");
             EventId = (RoundEventId)idByte;
             OpenSeq = seq;

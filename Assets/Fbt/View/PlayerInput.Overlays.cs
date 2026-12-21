@@ -1328,7 +1328,7 @@ namespace Fbt.View
             {
                 if (world.IsAbilityBlockedInDuel(caster, active))
                 {
-                    NotifyRejected(slot, "КОМБО ЗАБЛОКИРОВАНО В ДУЭЛИ");
+                    NotifyRejected(slot, world.Rounds.PepsimanRace.IsActive ? "КОМБО ЗАБЛОКИРОВАНО В ЗАБЕГЕ" : "КОМБО ЗАБЛОКИРОВАНО В ДУЭЛИ");
                     return false;
                 }
             }
@@ -1405,21 +1405,22 @@ namespace Fbt.View
                 return true;
             }
 
+            var stateUnit = caster ?? hero;
             if (world.Rounds.Duel.IsPreFight) { NotifyRejected(slot, "ДО НАЧАЛА ДУЭЛИ"); return false; }
             if (world.IsBenchedInDuel(caster)) { NotifyRejected(slot, "ДУЭЛЬ 1×1"); return false; }
             if (world.Rounds.InBuyPhase && !active.UsableInBuyPhaseFor(caster)) { NotifyRejected(slot, "ФАЗА ЗАКУПКИ"); return false; }
-            bool throughControl = Simulation.CanCastThroughControl(hero, active);
-            if (!active.CanUseWhileStunned && !throughControl && IsHardStunned(hero)) { NotifyRejected(slot, "ОГЛУШЕНИЕ"); return false; }
-            if (!throughControl && IsHardSilenced(hero)) { NotifyRejected(slot, "БЕЗМОЛВИЕ"); return false; }
-            if (hero.IsAbilityDisabled(index, active))
+            bool throughControl = Simulation.CanCastThroughControl(stateUnit, active);
+            if (!active.CanUseWhileStunned && !throughControl && IsHardStunned(stateUnit)) { NotifyRejected(slot, "ОГЛУШЕНИЕ"); return false; }
+            if (!throughControl && IsHardSilenced(stateUnit)) { NotifyRejected(slot, "БЕЗМОЛВИЕ"); return false; }
+            if (stateUnit.IsAbilityDisabled(index, active))
             {
-                world.IsAbilityCastBlockedByModifiers(hero, active, CastTarget.None, out string disableReason);
+                world.IsAbilityCastBlockedByModifiers(stateUnit, active, CastTarget.None, out string disableReason);
                 NotifyRejected(slot, disableReason ?? "СТРАНИЦА ВЫРВАНА");
                 return false;
             }
-            if (active.IsLocked(world, hero)) { NotifyRejected(slot, "НУЖНА РЕЛИКВИЯ"); return false; }
-            if (active.IsExhausted(world, hero)) { NotifyRejected(slot, "ИСЧЕРПАНО"); return false; }
-            if (!active.IsReady && !active.CanBypassCooldown(hero) && hero.Casting != active
+            if (active.IsLocked(world, stateUnit)) { NotifyRejected(slot, "НУЖНА РЕЛИКВИЯ"); return false; }
+            if (active.IsExhausted(world, stateUnit)) { NotifyRejected(slot, "ИСЧЕРПАНО"); return false; }
+            if (!active.IsReady && !active.CanBypassCooldown(stateUnit) && stateUnit.Casting != active
                 && (abilityCdLead <= 0f || active.CooldownRemaining > abilityCdLead))
             {
                 NotifyRejected(slot, "ПЕРЕЗАРЯДКА");
@@ -1433,7 +1434,9 @@ namespace Fbt.View
         void ValidateInspectedUnit(Simulation world, Unit own, Unit master)
         {
             if (inspectedUnitId < 0) return;
-            if (world == null || (own != null && inspectedUnitId == own.Id) || (master != null && inspectedUnitId == master.Id))
+            var ownVehicle = own != null && world != null ? world.GetDrivenVehicle(own) : null;
+            if (world == null || (own != null && inspectedUnitId == own.Id) || (master != null && inspectedUnitId == master.Id)
+                || (ownVehicle != null && inspectedUnitId == ownVehicle.Id))
             {
                 SetInspectedUnit(-1);
                 return;

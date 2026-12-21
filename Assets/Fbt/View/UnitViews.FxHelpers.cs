@@ -308,7 +308,9 @@ namespace Fbt.View
             Loadouts.RohanStand => new RohanStandLoadoutView(),
             Loadouts.TohnoShiki => new TohnoShikiLoadoutView(),
             Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.HeraclesSummon => new MasterLoadoutView(),
-
+            Loadouts.Pepsiman => new PepsimanUnitView(),
+            Loadouts.PepsiVending or Loadouts.ColaVending or Loadouts.PepsimanTargetMachine => new PepsimanVendingView(),
+            Loadouts.BigPepsiCanVehicle => new BigPepsiCanView(),
             _ => null,
         };
 
@@ -340,6 +342,10 @@ namespace Fbt.View
             if (unit.Loadout == Loadouts.TohnoShiki) return new TohnoShikiLoadoutView();
             if (unit.Loadout == Loadouts.Valencina || ValencinaD.Of(unit) != null) return new ValencinaLoadoutView();
             if (unit.Kind == UnitKind.Master || unit.Loadout == Loadouts.HeraclesSummon) return new MasterLoadoutView();
+            if (unit.Loadout == Loadouts.Pepsiman) return new PepsimanUnitView();
+            if (unit.Loadout == Loadouts.PepsiVending || unit.Loadout == Loadouts.ColaVending || unit.Loadout == Loadouts.PepsimanTargetMachine)
+                return new PepsimanVendingView();
+            if (unit.Loadout == Loadouts.BigPepsiCanVehicle) return new BigPepsiCanView();
             return null;
         }
 

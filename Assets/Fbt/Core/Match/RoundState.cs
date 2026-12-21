@@ -14,6 +14,8 @@ namespace Fbt.Core
         MutualWipeDraw = 4,
         Forced = 5,
         TimeoutZone = 6,
+        PepsimanWin = 7,
+        PepsimanDraw = 8,
     }
 
     public struct PendingContract
@@ -161,6 +163,7 @@ namespace Fbt.Core
         public BlackMarketState BlackMarket { get; } = new BlackMarketState();
         public DuelState Duel { get; } = new DuelState();
         public EventBriefingState EventBriefing { get; } = new EventBriefingState();
+        public PepsimanRaceState PepsimanRace { get; } = new PepsimanRaceState();
         public IReadOnlyList<PendingContract> PendingContracts => pendingContracts;
 
         public bool MatchEnded => MatchWinner >= 0;
@@ -561,6 +564,7 @@ namespace Fbt.Core
             BlackMarket.Reset();
             Duel.Reset();
             EventBriefing.Reset();
+            PepsimanRace.Reset();
             ResetWardStock();
             pendingContracts.Clear();
         }
@@ -646,12 +650,14 @@ namespace Fbt.Core
             if (writeDuel) flags |= 1 << 7;
             w.Write(flags);
             bool writeBriefing = EventBriefing.HasSnapshotState;
+            bool writePepsiman = PepsimanRace.HasSnapshotState;
             byte deathFlags = 0;
             if (Team0HadDeath) deathFlags |= 1 << 0;
             if (Team1HadDeath) deathFlags |= 1 << 1;
             if (DefeatRemaining0 >= 0f) deathFlags |= 1 << 2;
             if (DefeatRemaining1 >= 0f) deathFlags |= 1 << 3;
             if (writeBriefing) deathFlags |= 1 << 4;
+            if (writePepsiman) deathFlags |= 1 << 5;
             w.Write(deathFlags);
             w.Write((ushort)Math.Clamp(RoundNumber, 0, ushort.MaxValue));
             w.Write(Remaining);
@@ -681,6 +687,7 @@ namespace Fbt.Core
             BlackMarket.Write(w);
             if (writeDuel) Duel.Write(w);
             if (writeBriefing) EventBriefing.Write(w);
+            if (writePepsiman) PepsimanRace.Write(w);
             w.Write(BuyTimeDuration);
             w.Write(BuyTimeRemaining);
             w.Write((byte)LastEndReason);
@@ -721,6 +728,7 @@ namespace Fbt.Core
             bool hasDefeat0 = (deathFlags & (1 << 2)) != 0;
             bool hasDefeat1 = (deathFlags & (1 << 3)) != 0;
             bool hasBriefing = (deathFlags & (1 << 4)) != 0;
+            bool hasPepsiman = (deathFlags & (1 << 5)) != 0;
 
             RoundNumber = r.ReadUInt16();
             Remaining = r.ReadSingle();
@@ -776,6 +784,7 @@ namespace Fbt.Core
             BlackMarket.Read(r);
             if (hasDuel) Duel.Read(r); else Duel.Reset();
             if (hasBriefing) EventBriefing.Read(r); else EventBriefing.Reset();
+            if (hasPepsiman) PepsimanRace.Read(r); else PepsimanRace.Reset();
             BuyTimeDuration = r.ReadSingle();
             BuyTimeRemaining = r.ReadSingle();
             byte endReasonByte = r.ReadByte();
@@ -785,7 +794,7 @@ namespace Fbt.Core
             if (!(Remaining >= 0f && Remaining <= RoundDuration + 1f) || float.IsNaN(Remaining)
                 || !(BuyTimeDuration >= 0f && BuyTimeDuration <= 60f) || float.IsNaN(BuyTimeDuration)
                 || !(BuyTimeRemaining >= 0f && BuyTimeRemaining <= 60f) || float.IsNaN(BuyTimeRemaining)
-                || endReasonByte > (byte)RoundEndReason.TimeoutZone
+                || endReasonByte > (byte)RoundEndReason.PepsimanDraw
                 || lastWinner < -1 || lastWinner > 1
                 || MatchWinner < -1 || MatchWinner > 1
                 || !Simulation.IsFinite(Team0Spawn) || !Simulation.IsFinite(Team1Spawn)

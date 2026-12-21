@@ -352,6 +352,9 @@ namespace Fbt.View
                 ShiroNineLives _ => ShiroNineLivesF,
                 ShiroAzoth _ => ShiroAzothF,
                 ShiroProjection _ => ShiroProjectionVis,
+                BigPepsiCanDetonateAbility _ => BigPepsiCanQ,
+                BigPepsiCanShrinkAbility _ => BigPepsiCanW,
+                BigPepsiCanGrowAbility _ => BigPepsiCanE,
                 _ => null,
             };
             return boosted && visual?.Boosted != null ? visual.Boosted : visual;
@@ -398,6 +401,51 @@ namespace Fbt.View
                 return ValencinaGReady;
             return For(shown, unit);
         }
+
+        public static readonly AbilityVisual BigPepsiCanQ = new AbilityVisual
+        {
+            Icon = "Hud/big_can_q",
+            Title = "Взорвать банку",
+            DescribeWithUnit = (_, u) =>
+            {
+                var vm = BigPepsiCanVehicleModifier.Of(u);
+                float dmg = vm != null ? vm.CurrentExplodeDamage : BigPepsiCanVehicleModifier.ExplodePureDamage;
+                return DescriptionBlocks.Create()
+                    .Summary("Мгновенно подрывает банку Пепси и выбрасывает водителя наружу.")
+                    .Stat("Урон взрыва", DescriptionBlocks.Damage(dmg, null, isPure: true))
+                    .Stat("Радиус", DescriptionBlocks.Val(DescriptionBlocks.Num(BigPepsiCanVehicleModifier.ExplodeRadius, "0")))
+                    .Note("Наносит урон всем живым существам в радиусе, включая союзников и самого водителя. В уменьшенной форме урон снижен вдвое.")
+                    .ToString();
+            },
+        };
+
+        public static readonly AbilityVisual BigPepsiCanW = new AbilityVisual
+        {
+            Icon = "Hud/big_can_w",
+            Title = "Уменьшить банку",
+            RejectReason = (_, _, caster, _) => BigPepsiCanVehicleModifier.Of(caster)?.IsSmall == true ? "УЖЕ УМЕНЬШЕНА" : null,
+            Describe = _ => DescriptionBlocks.Create()
+                .Summary("Сжимает банку Пепси вдвое: она гораздо манёвреннее, быстрее разгоняется и слабее теряет скорость в заносе, но наносит вдвое меньше урона.")
+                .Stat("Размер и радиус наезда", DescriptionBlocks.Val("×0,5"))
+                .Stat("Поворот и разгон", $"{DescriptionBlocks.Guard("+65% поворот")} · {DescriptionBlocks.Guard("+75% разгон")} · {DescriptionBlocks.Guard("−50% потеря скорости в заносе")}")
+                .Stat("Урон наезда и взрыва", DescriptionBlocks.Ctrl("×0,5 (скорость / 4 и 500 чистого)"))
+                .Stat("Перезарядка", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(BigPepsiCanVehicleModifier.SizeToggleCooldown, "0"))} {DescriptionBlocks.Muted("(общая с E)")}")
+                .ToString(),
+        };
+
+        public static readonly AbilityVisual BigPepsiCanE = new AbilityVisual
+        {
+            Icon = "Hud/big_can_e",
+            Title = "Увеличить банку",
+            RejectReason = (_, _, caster, _) => BigPepsiCanVehicleModifier.Of(caster)?.IsSmall == false ? "УЖЕ УВЕЛИЧЕНА" : null,
+            Describe = _ => DescriptionBlocks.Create()
+                .Summary("Возвращает банку Пепси в стандартный гигантский размер с полным уроном от наезда и взрыва.")
+                .Stat("Размер", DescriptionBlocks.Val("Стандартный (×1,0)"))
+                .Stat("Движение", $"{DescriptionBlocks.Val($"{DescriptionBlocks.Num(BigPepsiCanVehicleModifier.MinSpeed, "0")} → {DescriptionBlocks.Num(BigPepsiCanVehicleModifier.MaxSpeed, "0")}")} за {DescriptionBlocks.Val(DescriptionBlocks.Sec(BigPepsiCanVehicleModifier.AccelDuration, "0.#"))} · поворот {DescriptionBlocks.Val("90° / 0,5 с")}")
+                .Stat("Урон наезда и взрыва", $"{DescriptionBlocks.Damage(0, "скорость / 2", isPure: true)} и {DescriptionBlocks.Damage(BigPepsiCanVehicleModifier.ExplodePureDamage, null, isPure: true)}")
+                .Stat("Перезарядка", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(BigPepsiCanVehicleModifier.SizeToggleCooldown, "0"))} {DescriptionBlocks.Muted("(общая с W)")}")
+                .ToString(),
+        };
 
         /// <summary>The Combat Boost look of a unit (its F's visual), or null.</summary>
         public static AbilityVisual BoostOf(Unit unit)

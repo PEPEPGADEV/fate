@@ -637,6 +637,21 @@ namespace Fbt.Core
                         needsTurn = !fp && Vector2.Dot(SafeForward(hero), dir) < ItemCastTurnToleranceCos;
                     return true;
                 }
+                case ItemTargetKind.PepsimanTarget:
+                {
+                    var target = GetUnit(targetUnitId);
+                    if (!IsValidPepsimanCanTarget(hero, id, target))
+                        return false;
+                    float range = ItemCatalog.CastRange(id);
+                    if (range > 0f && Vector2.DistanceSquared(origin, target.Position) > range * range)
+                    {
+                        outOfRange = true;
+                        return true;
+                    }
+                    if (TryDirection(origin, target.Position, out dir, out _))
+                        needsTurn = !fp && Vector2.Dot(SafeForward(hero), dir) < ItemCastTurnToleranceCos;
+                    return true;
+                }
                 case ItemTargetKind.Building:
                 {
                     if (!TryResolveInfestableBuilding(hero, point, out var building))
@@ -672,6 +687,7 @@ namespace Fbt.Core
             switch (ItemCatalog.TargetKindOf(id))
             {
                 case ItemTargetKind.UnitEnemy:
+                case ItemTargetKind.PepsimanTarget:
                 {
                     var target = GetUnit(targetUnitId);
                     if (target == null) return false;
@@ -864,6 +880,8 @@ namespace Fbt.Core
             UnitKind.Hero or UnitKind.Decoy => HeroVisionRange,
             UnitKind.Master when unit.MasterState == MasterState.Active || unit.MasterState == MasterState.LenLastStand => MasterVisionRange,
             UnitKind.Summon when unit.Loadout != Loadouts.StrashilkaMine && unit.Loadout != Loadouts.StrashilkaHunter && unit.Loadout != Loadouts.Squash && unit.Loadout != Loadouts.HitogamiRat => MasterVisionRange,
+            UnitKind.Objective when unit.Loadout == Loadouts.BigPepsiCanVehicle => HeroVisionRange,
+            UnitKind.Objective when unit.Loadout == Loadouts.Pepsiman => 650f,
             UnitKind.Ward when unit.Loadout == Loadouts.WardObserver => ObserverWardVisionRange,
             _ => 0f,
         };

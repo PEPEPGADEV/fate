@@ -203,6 +203,9 @@ namespace Fbt.View
             ItemId.BigBob or ItemId.DuelBigBob => LoadIcon("Hud/duel_big_bob") ?? LoadIcon("Hud/item_squash"),
             ItemId.DuelTomato => LoadIcon("Hud/item_duel_tomato"),
             ItemId.MegaShadowGuard => LoadMegaIcon(ItemId.MegaShadowGuard, ItemId.GuardCharm, ItemId.VanishStep),
+            ItemId.PepsiCan => LoadIcon("Hud/item_pepsi_can"),
+            ItemId.ColaCan => LoadIcon("Hud/item_cola_can"),
+            ItemId.BigPepsiCan => LoadIcon("Hud/item_big_pepsi_can"),
             _ => null,
         };
 
@@ -252,6 +255,9 @@ namespace Fbt.View
             ItemId.DuelSquashSquad => "Кабачковая братва",
             ItemId.BigBob or ItemId.DuelBigBob => "Большой Боб",
             ItemId.DuelTomato => "Помидоры с трибуны",
+            ItemId.PepsiCan => "Банка Пепси",
+            ItemId.ColaCan => "Банка Колы",
+            ItemId.BigPepsiCan => "Большая банка Пепси",
             _ => "Предмет",
         };
 
@@ -576,6 +582,30 @@ namespace Fbt.View
                         .Stat("Край удара", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(DuelState.BigBobImpactRadius, "0"))} · {DescriptionBlocks.Damage(DuelState.BigBobSplashDamage, null, isPure: false)} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(DuelState.BigBobSplashStunDuration, "0.#"))}")
                         .Stat("Преследование", $"дальность прыжка {DescriptionBlocks.Val(DescriptionBlocks.Num(DuelState.BigBobHopRange, "0"))} {DescriptionBlocks.Muted("· без LVL · на всю битву")}")
                         .Note("Авто-бафф из лавки свина (макс. 1 на команду) · не занимает слот инвентаря · не бьёт союзников · исчезает после дуэли.")
+                        .ToString();
+                case ItemId.PepsiCan:
+                    return DescriptionBlocks.Create()
+                        .Summary("Направленный бросок в союзного Пепсимена, резко ускоряющий его бег к целевому автомату.")
+                        .Stat("Дальность броска", DescriptionBlocks.Val(DescriptionBlocks.Num(PepsimanRaceState.CanThrowRange, "0")))
+                        .Stat("Ускорение", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(PepsimanRaceState.CanSpeedDelta, "0")}")} к скорости на {DescriptionBlocks.Val(DescriptionBlocks.Sec(PepsimanRaceState.CanBuffDuration, "0.#"))} {DescriptionBlocks.Muted("(стаки продлевают длительность)")}")
+                        .Note("Добывается из синих автоматов Пепси · передаётся союзникам · исчезает в конце раунда.")
+                        .ToString();
+                case ItemId.ColaCan:
+                    return DescriptionBlocks.Create()
+                        .Summary("Направленный бросок во вражеского Пепсимена, резко замедляющий его движение.")
+                        .Stat("Дальность броска", DescriptionBlocks.Val(DescriptionBlocks.Num(PepsimanRaceState.CanThrowRange, "0")))
+                        .Stat("Замедление", $"{DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(PepsimanRaceState.CanSpeedDelta, "0")}")} к скорости на {DescriptionBlocks.Val(DescriptionBlocks.Sec(PepsimanRaceState.CanBuffDuration, "0.#"))} {DescriptionBlocks.Muted("(стаки продлевают длительность)")}")
+                        .Note("Добывается из красных автоматов Колы · передаётся союзникам · исчезает в конце раунда.")
+                        .ToString();
+                case ItemId.BigPepsiCan:
+                    return DescriptionBlocks.Create()
+                        .Summary("При активации создаёт гигантскую банку Пепси, в которую садится герой. Управление переключается на панель способностей банки (Q — взрыв, W — уменьшить, E — увеличить).")
+                        .Stat("Прочность", $"{DescriptionBlocks.Guard(DescriptionBlocks.Num(BigPepsiCanVehicleModifier.VehicleMaxHealth, "0"))} ХП · {DescriptionBlocks.Muted("0% сопротивления магии · иммунитет к оглушению")}")
+                        .Stat("Движение", $"{DescriptionBlocks.Val($"{DescriptionBlocks.Num(BigPepsiCanVehicleModifier.MinSpeed, "0")} → {DescriptionBlocks.Num(BigPepsiCanVehicleModifier.MaxSpeed, "0")}")} за {DescriptionBlocks.Val(DescriptionBlocks.Sec(BigPepsiCanVehicleModifier.AccelDuration, "0.#"))} · поворот {DescriptionBlocks.Val("90° / 0,5 с")} · время {DescriptionBlocks.Val(DescriptionBlocks.Sec(BigPepsiCanDriverModifier.VehicleDuration, "0"))}")
+                        .Stat("Смена размера (W / E)", $"общее КД {DescriptionBlocks.Val(DescriptionBlocks.Sec(BigPepsiCanVehicleModifier.SizeToggleCooldown, "0"))} · малая форма {DescriptionBlocks.Val("×0,5 размер и урон")}, легче поворачивает и быстрее разгоняется")
+                        .Stat("Переезд врага", $"{DescriptionBlocks.Damage(0, "скорость / 2", isPure: true)} чистого + отбрасывание · перезарядка {DescriptionBlocks.Val(DescriptionBlocks.Sec(BigPepsiCanVehicleModifier.RunOverPerUnitCooldown, "0"))} на цель")
+                        .Stat("Взрыв (Q / гибель / таймер)", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(BigPepsiCanVehicleModifier.ExplodeRadius, "0"))} · {DescriptionBlocks.Damage(BigPepsiCanVehicleModifier.ExplodePureDamage, null, isPure: true)} всем вокруг, включая водителя")
+                        .Note("Одноразовая награда за победу в «Забеге Пепсименов» · можно передать союзнику · пока герой внутри, он неуязвим и не может выйти без взрыва.")
                         .ToString();
                 default:
                     return "";

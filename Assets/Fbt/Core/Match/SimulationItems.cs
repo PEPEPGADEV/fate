@@ -261,6 +261,10 @@ namespace Fbt.Core
                 case ItemId.DuelTomato:
                     executed = ExecuteDuelTomato(unit, slot, point);
                     break;
+                case ItemId.BigPepsiCan:
+                    BreakInvisForItem(unit);
+                    executed = ExecuteBigPepsiCan(unit, slot);
+                    break;
                 default:
                     return false;
             }
@@ -276,6 +280,10 @@ namespace Fbt.Core
             {
                 case ItemId.PigBrick:
                     executed = ExecutePigBrick(unit, slot, targetUnitId, originOverride);
+                    break;
+                case ItemId.PepsiCan:
+                case ItemId.ColaCan:
+                    executed = ExecutePepsimanCanThrow(unit, slot, id, targetUnitId);
                     break;
                 case ItemId.HitogamiRat:
                     executed = ExecuteHitogamiRat(unit, slot, point, originOverride);
@@ -587,6 +595,12 @@ namespace Fbt.Core
         void OnItemProjectileFinish(Unit source, Projectile p, ProjectileEnd reason)
         {
             if (reason == ProjectileEnd.Manual) return;
+            if (p.SourceItem == ItemId.PepsiCan || p.SourceItem == ItemId.ColaCan)
+            {
+                if (reason == ProjectileEnd.Hit)
+                    OnPepsimanCanProjectileHit(source, p);
+                return;
+            }
             if (p.SourceItem == ItemId.DoomShroom)
             {
                 var shroomSource = p.Variant == 1 ? ItemId.MegaBlinkShroom : ItemId.DoomShroom;

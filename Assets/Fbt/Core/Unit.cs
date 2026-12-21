@@ -417,9 +417,13 @@ namespace Fbt.Core
         {
             get
             {
-                if (!hasFreePathingAbility) return false;
-                for (int i = 0; i < abilities.Count; i++)
-                    if (abilities[i].GrantsFreePathingActive(this)) return true;
+                if (hasFreePathingAbility)
+                {
+                    for (int i = 0; i < abilities.Count; i++)
+                        if (abilities[i].GrantsFreePathingActive(this)) return true;
+                }
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i].GrantsFreePathing) return true;
                 return false;
             }
         }

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using NUnit.Framework;
@@ -460,6 +461,59 @@ namespace Fbt.Core.Tests
             d.Reload(sim, v);
             var cue = sim.Events.Last(e => e.Kind == SimEventKind.AbilityCue && e.UnitId == v.Id);
             Assert.AreEqual(ValencinaCue.Reload, ValencinaD.DecodeCue(cue.SecondaryId, out _, out _));
+        }
+
+        [Test]
+        public void TremorBurstCue_EmitsPerPart_WithUniqueKeysAndDecodes()
+        {
+            // No Tremor and no Burn: Scorch burst does not emit a false burst cue
+            d.StartBursts(sim, v, enemy, d, parts: 1, maxStun: d.BurstMaxStun, scorch: true);
+            Assert.IsFalse(sim.Events.Any(e => e.Kind == SimEventKind.AbilityCue && e.UnitId == v.Id
+                && ValencinaD.TryDecodeBurstCue(e.SecondaryId, out _, out _)),
+                "Target with neither Tremor nor Burn must not emit TremorBurst cue.");
+
+            // Double Tremor Burst with Scorch: collect across ticks because EventRetentionTicks prunes older events
+            var seen = new HashSet<uint>();
+            var burstEvents = new List<SimEvent>();
+            void Collect()
+            {
+                foreach (var ev in sim.Events)
+                {
+                    if (ev.Kind == SimEventKind.AbilityCue && ev.UnitId == v.Id
+                        && ValencinaD.TryDecodeBurstCue(ev.SecondaryId, out _, out _) && seen.Add(ev.Id))
+                        burstEvents.Add(ev);
+                }
+            }
+
+            StatusEffects.AddTremor(sim, v, enemy, 6, d.Tremor);
+            d.StartBursts(sim, v, enemy, d, parts: 2, maxStun: d.BurstMaxStun, scorch: true);
+            Collect();
+            for (int t = 0; t < 75; t++)
+            {
+                sim.Step();
+                Collect();
+            }
+
+            Assert.AreEqual(2, burstEvents.Count, "Double Tremor Burst must emit one cue per detonated part.");
+            Assert.AreNotEqual(burstEvents[0].SecondaryId & 0xFFFF, burstEvents[1].SecondaryId & 0xFFFF,
+                "Split burst parts must have distinct low-16-bit keys for PredictedEventFilter.");
+            foreach (var ev in burstEvents)
+            {
+                Assert.AreEqual(ValencinaCue.TremorBurst, ValencinaD.DecodeCue(ev.SecondaryId, out bool g, out bool s));
+                Assert.IsFalse(g);
+                Assert.IsTrue(s);
+                Assert.IsTrue(ValencinaD.TryDecodeBurstCue(ev.SecondaryId, out int tid, out bool sc));
+                Assert.AreEqual(enemy.Id, tid);
+                Assert.IsTrue(sc);
+            }
+
+            // E Read Slash also emits TremorBurst cue
+            burstEvents.Clear();
+            d.StrikeReadSlash(sim, v, enemy);
+            Collect();
+            Assert.AreEqual(1, burstEvents.Count, "Read Slash must emit TremorBurst cue.");
+            Assert.IsTrue(ValencinaD.TryDecodeBurstCue(burstEvents[0].SecondaryId, out int readTid, out _));
+            Assert.AreEqual(enemy.Id, readTid);
         }
     }
 }

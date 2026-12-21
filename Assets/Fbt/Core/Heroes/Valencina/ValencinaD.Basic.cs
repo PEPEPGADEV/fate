@@ -72,7 +72,8 @@ namespace Fbt.Core
             if (!sim.IsAuthority || !target.IsAlive) return;
             StatusEffects.AddTremor(sim, owner, target, basicTremor[0] + basicTremor[1], Tremor, isDirect: true);
             StatusEffects.ApplyBurn(sim, owner, target, basicBurn[0] + basicBurn[1], Burn, isDirect: true, source: this);
-            sim.DetonateTremorBurst(owner, target, allowFriendly: false, forceScorch: false, BurstMaxStun, out _);
+            float stun = sim.DetonateTremorBurst(owner, target, allowFriendly: false, forceScorch: false, BurstMaxStun, out bool scorched);
+            if (stun > 0f) CueBurst(sim, owner, target, part: 0, scorched);
         }
 
         // The Burn of a basic attack costs no round; overheated she burns nobody.

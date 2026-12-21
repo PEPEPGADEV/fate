@@ -15,7 +15,7 @@ Steps 1–7 done: 12 playable Servants (Ikki, Zenitsu, Vespa, Li Shuwen, Lei Hen
 batch-optimized Fuyuki (`Assets/Scenes/Fuyuki.unity`, `FuyukiMapOptimizer`, `FuyukiNavBaker`, `MapNavGrid`,
 `MapNavGrid.DynamicProps.cs`, `MapPropViews`, `CaptureZoneEditorWindow`, `MapNightLight`), 5 Masters & Seals (`Loadouts`,
 Rin `RinBoundedField`, Illya `HeraclesCharge`, Len `LenSleepOrb`/`LenSnowstorm`, Shirou stages 1–7 + 4 mega-items),
-Rounds & Economy (`RoundState` 5×3 capture zones + KOTH overtime/shrink, Grail 3 boons, Round 8/16 `DuelState` event,
+Rounds & Economy (`RoundState` 5×3 capture zones + KOTH overtime/shrink, Grail 3 boons, Round 8/16 `DuelState` & Round 12 `PepsimanRaceState` events,
 Relics, `Simulation.Rematch`, 13 Base Shop items incl. `ItemId.Kaleidoscope`, `ItemId.DustOfAppearance`,
 `ItemId.TeterivBeer` & `ItemId.DoomShroom`, `BlackMarketState` incl. `ItemId.Squash`, `ItemId.HitogamiRat`, `ItemId.BlinkDagger`,
 `ItemId.Contract` & `ItemId.CraftBeer`), unified server-timeline 60 Hz sim / 30 Hz snapshot netcode (`GameNet`, `ClientPrediction`,
@@ -34,14 +34,16 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 - **Token-budget & rule hygiene** (`AGENTS.md`, `.agents/rules/*.md`, `.agents/skills/handoff/SKILL.md`):
   compact `rg` search & filtered `git status`, `unityMCP` arg cheat sheet (no schema re-reads / `editor/state` polling),
   `Model="flash"` for `research` subagents, contact-sheet PNG cap, layer rules switched to `trigger: manual` and `local-visual` to `model_decision`.
-- **Ilyasviel F rework** (`ilyasviel.kv.txt`, `Modifier.cs`, `Unit.cs`, `SimulationCombat.cs`, `PatchNotesPanel.cs`):
-  `IlyasvielBlessing` `+15%/+35%` dmg, `+50%` resource, `+1` LVL capped at `IlyasvielBlessingModifier.UpgradedLevelCap` (`2`), no item scaling.
-- **Hei balance pass** (`hei.kv.txt`, `hei_abilities.kv.txt`, `HeiTalents.cs`, `HeiQ.cs`, `HeiW.cs`, `HeiE.cs`, `HeiD.cs`,
-  `HeiR.cs`, `HeiCombo.cs`, `HeiDaggerNetwork.cs`): `Unit.HullRadius` `40`, Q `14` s / `HeiQ.TargetsProps` `false`, W `15` s,
-  E wall-pass Y1 & invis `2.5` s (`+2` s max), `4` daggers (`9`/`6` s), G `+1` W / `0.5×` CD, surge `600` MS, `HeiTAirDrop` `3.50×`/`0.20×`.
-- **Wave 1–2 perf & Valencina / Pure Nanaya / True Tohno** (`Simulation.cs`, `NetPackets.cs`, `SnapshotCompression.cs`,
-  `VfxPlayer.cs`, `Loadouts.Valencina`, `PureNanayaCombo.cs`, `TrueTohnoCombo.cs`, `SatsujinkiF.cs`, `TohnoQteDirectorView.cs`):
-  60 Hz pools/bitmasks, 4v4 snapshot compression, 431 BC7 textures, WC3 QY_G2/YY_GYC over Fuyuki, grey deferred-damage bar, and `VfxPlayer.Effect.Scale`.
+- **Ilyasviel F rework & Hei balance (`0.6.18`)** (`ilyasviel.kv.txt`, `hei.kv.txt`, `hei_abilities.kv.txt`, `Modifier.cs`,
+  `SimulationCombat.cs`, `HeiTalents.cs`, `HeiQ.cs`, `HeiW.cs`, `HeiE.cs`, `HeiD.cs`, `HeiR.cs`, `HeiCombo.cs`, `PatchNotesPanel.cs`):
+  Illya F `+15%/+35%` dmg, `+50%` resource, `+1` LVL capped at `IlyasvielBlessingModifier.UpgradedLevelCap` (`2`), no item scaling;
+  Hei `Unit.HullRadius` `40`, Q `14` s / `HeiQ.TargetsProps` `false`, W `15` s, E wall-pass Y1 & `2.5` s invis (`+2` s max), `4` daggers (`9`/`6` s), G `+1` W / `0.5×` CD, surge `600` MS, `HeiTAirDrop` `3.50×`/`0.20×`.
+- **Wave 1–2 perf & Pure Nanaya / True Tohno** (`Simulation.cs`, `NetPackets.cs`, `SnapshotCompression.cs`, `VfxPlayer.cs`,
+  `PureNanayaCombo.cs`, `TrueTohnoCombo.cs`, `SatsujinkiF.cs`, `TohnoQteDirectorView.cs`):
+  60 Hz pools/bitmasks, 4v4 snapshot compression, audio/BC7 texture compression, WC3 QY_G2/YY_GYC over Fuyuki, grey deferred-damage bar, and `VfxPlayer.Effect.Scale`.
+- **Round 12 Pepsiman Race & Big Pepsi Can (`0.6.17`, `v0.1.29`)** (`PepsimanRaceState.cs`, `PepsimanModifiers.cs`,
+  `SimulationMatch.Pepsiman.cs`, `PepsimanUnitView.cs`, `PepsimanVendingView.cs`, `BigPepsiCanView.cs`, `PepsimanEventTests.cs`):
+  Round 12 `2v2+` race, 8 vending machines (`ItemId.PepsiCan` / `ItemId.ColaCan`), `ItemId.BigPepsiCan` vehicle reward, and `ValencinaCue.TremorBurst` audio/callouts.
 
 ## Not committed
 

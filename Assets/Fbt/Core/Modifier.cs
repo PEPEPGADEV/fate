@@ -110,6 +110,7 @@ namespace Fbt.Core
         public virtual float BaseShopDiscountPercent => 0f;
         public virtual bool PreventsMasterReturn => false;
         public virtual bool PreventsLethalDamage => false;
+        public virtual bool GrantsFreePathing => false;
         public virtual float BarrierAmount => 0f;
         public virtual float BarrierMaxAmount => 0f;
         internal virtual float BarrierAmountFor(Unit target, Unit source, bool isDamageOverTime, Vector2? attackTravel) => BarrierAmount;
@@ -170,6 +171,8 @@ namespace Fbt.Core
         public virtual bool CanSteerParentActive(Unit parent) => false;
         /// <summary>True when pressing <paramref name="slotIndex"/> must fire an immediate cast order directly to this modifier (bypassing normal aim/cooldown checks, e.g. allied portal Q-exit).</summary>
         public virtual bool InterceptsDirectSlotCast(Unit parent, int slotIndex) => false;
+        /// <summary>Unit id of a controlled rideable vehicle whose skill bar and HP replace the parent's while active, or -1.</summary>
+        public virtual int DrivenVehicleUnitId => -1;
         internal virtual bool OnParentAim(Simulation sim, Unit parent, Vector2 point) => false;
         internal virtual bool OnParentOrder(Simulation sim, Unit parent, Order order) => false;
         internal virtual bool BlocksParentOrder(Unit parent, Order order) => false;
@@ -1098,6 +1101,11 @@ namespace Fbt.Core
             Register<RohanOmniscientModifier>();
             Register<TohnoDeferredDamageModifier>();
             Register<ValencinaIncisionModifier>();
+            Register<PepsimanRunnerModifier>();
+            Register<PepsimanVendingModifier>();
+            Register<PepsimanTargetMachineModifier>();
+            Register<BigPepsiCanDriverModifier>();
+            Register<BigPepsiCanVehicleModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

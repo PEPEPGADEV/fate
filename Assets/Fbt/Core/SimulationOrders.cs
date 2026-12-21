@@ -108,9 +108,10 @@ namespace Fbt.Core
             return false;
         }
 
-        /// <summary>True when hero Combo (G) is blocked by the Duel event (disabled for all heroes during Duel, including duelists and Tag-In allies).</summary>
+        /// <summary>True when hero Combo (G) is blocked by an active round event (Duel or Round 12 Pepsiman Race).</summary>
         public bool IsAbilityBlockedInDuel(Unit unit, Ability ability) =>
-            ability != null && ability.IsComboFor(unit) && unit != null && (Rounds.Duel.IsActive || DuelIntrusionModifier.Of(unit) != null);
+            ability != null && ability.IsComboFor(unit) && unit != null
+            && (Rounds.Duel.IsActive || DuelIntrusionModifier.Of(unit) != null || Rounds.PepsimanRace.IsActive);
 
         public bool Apply(Unit unit, Order order)
         {

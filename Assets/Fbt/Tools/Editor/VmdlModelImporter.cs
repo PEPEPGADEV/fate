@@ -54,6 +54,11 @@ namespace Fbt.Tools
             public string texture;
             public bool twoSided;
             public bool alphaClip;
+            public string normalMap;
+            public string metallicGlossMap;
+            public float metallic = -1f;
+            public float smoothness = -1f;
+            public float[] baseColor;
         }
 
         [System.Serializable]
@@ -143,11 +148,29 @@ namespace Fbt.Tools
             {
                 foreach (var mat in dto.materials)
                 {
-                    if (mat == null || string.IsNullOrWhiteSpace(mat.from) || string.IsNullOrWhiteSpace(mat.texture)) continue;
+                    if (mat == null || string.IsNullOrWhiteSpace(mat.from)) continue;
+                    bool hasTex = !string.IsNullOrWhiteSpace(mat.texture);
+                    bool hasPbr = !string.IsNullOrWhiteSpace(mat.normalMap)
+                        || !string.IsNullOrWhiteSpace(mat.metallicGlossMap)
+                        || mat.metallic >= 0f
+                        || mat.smoothness >= 0f
+                        || (mat.baseColor != null && mat.baseColor.Length >= 3);
+                    if (!hasTex && !hasPbr) continue;
                     string key = mat.from.Trim().ToLowerInvariant();
-                    model.Materials[key] = mat.texture.Trim();
+                    if (hasTex) model.Materials[key] = mat.texture.Trim();
                     if (mat.twoSided) model.TwoSidedMaterials.Add(key);
                     if (mat.alphaClip) model.AlphaClipMaterials.Add(key);
+                    if (hasPbr)
+                    {
+                        model.PbrMaterials[key] = new VmdlModel.PbrMaterial
+                        {
+                            NormalMap = string.IsNullOrWhiteSpace(mat.normalMap) ? null : mat.normalMap.Trim(),
+                            MetallicGlossMap = string.IsNullOrWhiteSpace(mat.metallicGlossMap) ? null : mat.metallicGlossMap.Trim(),
+                            Metallic = mat.metallic,
+                            Smoothness = mat.smoothness,
+                            BaseColor = mat.baseColor,
+                        };
+                    }
                 }
             }
 
@@ -270,15 +293,25 @@ namespace Fbt.Tools
         static System.Collections.Generic.IEnumerable<VmdlModel.Clip> ClipsFrom(VmdlModel model, string fbxPath) =>
             model.Clips.Where(c => string.Equals(c.Source, Path.GetFileName(fbxPath), System.StringComparison.OrdinalIgnoreCase));
 
-        // HUD icons/portraits import crisp without mipmaps or NPOT rescaling.
+        // HUD icons/portraits import crisp without mipmaps or NPOT rescaling; event PBR maps get proper type/color space.
         void OnPreprocessTexture()
         {
-            if (!assetPath.StartsWith("Assets/Fbt/View/Resources/Hud/", System.StringComparison.OrdinalIgnoreCase)) return;
             var ti = (TextureImporter)assetImporter;
-            ti.mipmapEnabled = false;
-            ti.npotScale = TextureImporterNPOTScale.None;
-            ti.alphaIsTransparency = true;
-            ti.textureCompression = TextureImporterCompression.Uncompressed;
+            if (assetPath.StartsWith("Assets/Fbt/View/Resources/Hud/", System.StringComparison.OrdinalIgnoreCase))
+            {
+                ti.mipmapEnabled = false;
+                ti.npotScale = TextureImporterNPOTScale.None;
+                ti.alphaIsTransparency = true;
+                ti.textureCompression = TextureImporterCompression.Uncompressed;
+                return;
+            }
+            if (assetPath.StartsWith("Assets/Art/Events/", System.StringComparison.OrdinalIgnoreCase))
+            {
+                if (assetPath.EndsWith("_Normal.png", System.StringComparison.OrdinalIgnoreCase))
+                    ti.textureType = TextureImporterType.NormalMap;
+                else if (assetPath.EndsWith("_MetallicSmoothness.png", System.StringComparison.OrdinalIgnoreCase))
+                    ti.sRGBTexture = false;
+            }
         }
 
         void OnPreprocessModel()
@@ -1256,14 +1289,63 @@ namespace Fbt.Tools
                 material.EnableKeyword("_ALPHATEST_ON");
                 material.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
             }
-            if (texPath == null) return;
+            bool hasPbr = model.PbrMaterials.TryGetValue(matKey, out var pbr);
+            if (texPath == null && !hasPbr) return;
 
-            context.DependsOnArtifact(texPath);
-            var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
-            if (tex == null) { Debug.LogWarning($"{assetPath}: missing texture {texPath}"); return; }
-            material.SetTexture("_BaseMap", tex);
-            material.SetColor("_BaseColor", Color.white);
-            material.SetFloat("_Smoothness", 0f);
+            string dirPath = Path.GetDirectoryName(assetPath);
+            if (texPath != null)
+            {
+                context.DependsOnArtifact(texPath);
+                var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
+                if (tex == null) { Debug.LogWarning($"{assetPath}: missing texture {texPath}"); if (!hasPbr) return; }
+                else material.SetTexture("_BaseMap", tex);
+            }
+
+            Color baseCol = Color.white;
+            if (hasPbr && pbr.BaseColor != null && pbr.BaseColor.Length >= 3)
+            {
+                float a = pbr.BaseColor.Length >= 4 ? pbr.BaseColor[3] : 1f;
+                baseCol = new Color(pbr.BaseColor[0], pbr.BaseColor[1], pbr.BaseColor[2], a);
+            }
+            material.SetColor("_BaseColor", baseCol);
+            material.SetFloat("_Smoothness", hasPbr && pbr.Smoothness >= 0f ? pbr.Smoothness : 0f);
+
+            if (hasPbr)
+            {
+                if (pbr.Metallic >= 0f)
+                    material.SetFloat("_Metallic", pbr.Metallic);
+                if (!string.IsNullOrEmpty(pbr.NormalMap))
+                {
+                    string nrmPath = Path.Combine(dirPath, Path.GetFileName(pbr.NormalMap)).Replace('\\', '/');
+                    context.DependsOnArtifact(nrmPath);
+                    var nrmTex = AssetDatabase.LoadAssetAtPath<Texture2D>(nrmPath);
+                    if (nrmTex != null)
+                    {
+                        material.SetTexture("_BumpMap", nrmTex);
+                        material.SetFloat("_BumpScale", 1f);
+                        material.EnableKeyword("_NORMALMAP");
+                    }
+                    else
+                    {
+                        Debug.LogWarning($"{assetPath}: missing normal map {nrmPath}");
+                    }
+                }
+                if (!string.IsNullOrEmpty(pbr.MetallicGlossMap))
+                {
+                    string metPath = Path.Combine(dirPath, Path.GetFileName(pbr.MetallicGlossMap)).Replace('\\', '/');
+                    context.DependsOnArtifact(metPath);
+                    var metTex = AssetDatabase.LoadAssetAtPath<Texture2D>(metPath);
+                    if (metTex != null)
+                    {
+                        material.SetTexture("_MetallicGlossMap", metTex);
+                        material.EnableKeyword("_METALLICSPECGLOSSMAP");
+                    }
+                    else
+                    {
+                        Debug.LogWarning($"{assetPath}: missing metallic map {metPath}");
+                    }
+                }
+            }
             ClearEmission(material);
         }
 

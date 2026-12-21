@@ -1,0 +1,24 @@
+{
+  "primaryMeshSource": "pepsi_vending.fbx",
+  "scale": 100.0,
+  "materials": [
+    {
+      "from": "FuyukiVendingCabinet",
+      "texture": "pepsi_vending_cabinet.png",
+      "metallic": 0.28,
+      "smoothness": 0.65,
+      "twoSided": false,
+      "alphaClip": false
+    },
+    {
+      "from": "FuyukiVendingDrinks",
+      "texture": "pepsi_vending_drinks.png",
+      "metallic": 0.20,
+      "smoothness": 0.75,
+      "twoSided": false,
+      "alphaClip": false
+    }
+  ],
+  "hiddenNodes": [],
+  "clips": []
+}
