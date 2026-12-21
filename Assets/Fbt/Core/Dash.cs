@@ -59,6 +59,12 @@ namespace Fbt.Core
             Params = p;
         }
 
+        internal void ResetForLaunch(Vector2 destination, float speed, int abilityIndex, DashParams p)
+        {
+            ResetFromSnapshot(destination, speed, abilityIndex, p, elapsed: 0f, hitSegment: -1);
+            Waypoints = null;
+        }
+
         internal void ResetFromSnapshot(Vector2 destination, float speed, int abilityIndex, DashParams p, float elapsed, int hitSegment)
         {
             Destination = destination;
@@ -198,17 +204,35 @@ namespace Fbt.Core
             SuppressImpactCallback = suppressImpactCallback;
         }
 
+        internal void Reset(Vector2 start, Vector2 end, float duration, int clockOwnerId, float elapsed = 0f, float height = 0f,
+            int sourceAbilityIndex = -1, bool passThroughTerrain = false, byte startZone = 0, ushort startComponent = 0,
+            bool sweepEnemies = false, bool suppressImpactCallback = false)
+        {
+            Start = start;
+            End = end;
+            Duration = duration;
+            ClockOwnerId = clockOwnerId;
+            Elapsed = elapsed;
+            Height = height;
+            SourceAbilityIndex = sourceAbilityIndex;
+            PassThroughTerrain = passThroughTerrain;
+            StartZone = startZone;
+            StartComponent = startComponent;
+            SweepEnemies = sweepEnemies;
+            SuppressImpactCallback = suppressImpactCallback;
+        }
+
         public Vector2 Start { get; internal set; }
         public Vector2 End { get; internal set; }
-        public float Duration { get; }
-        public int ClockOwnerId { get; }
+        public float Duration { get; internal set; }
+        public int ClockOwnerId { get; internal set; }
         public float Elapsed { get; internal set; }
-        public float Height { get; }
-        public int SourceAbilityIndex { get; }
-        public bool PassThroughTerrain { get; }
-        public byte StartZone { get; }
-        public ushort StartComponent { get; }
-        public bool SweepEnemies { get; }
+        public float Height { get; internal set; }
+        public int SourceAbilityIndex { get; internal set; }
+        public bool PassThroughTerrain { get; internal set; }
+        public byte StartZone { get; internal set; }
+        public ushort StartComponent { get; internal set; }
+        public bool SweepEnemies { get; internal set; }
         public bool SuppressImpactCallback { get; internal set; }
 
         public float CurrentHeight

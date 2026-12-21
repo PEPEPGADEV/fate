@@ -1023,10 +1023,12 @@ and `+1` Seal. Empowered Seals (`Unit.MasterEmpowered`) reduce Q/W/E/D Seal cost
 
 - `10` max Seals (`45` s restore) and `-50%` cooldown on Common Seals Q/W/E/D.
 - **F — Ilyasviel's Blessing** (`1.0` s cast, `40` s cooldown, usable while the hero is stunned)
-  grants `IlyasvielBlessingModifier` for `15` / `25` s with `+10%` / `+20%` outgoing damage and
-  `+25%` / `+35%` resource gain via `Unit.ResourceGainMultiplier`. This affects Zenitsu charge and reserve,
-  `VespaD` Shin, `LiShuwenD` Harmony and Destruction, and both damage pools on `RicardoD`.
-  The upgrade also strong-dispels debuffs and adds `+1` Combat LVL up to `5` via `Simulation.BoostCombatLevel`.
+  grants `IlyasvielBlessingModifier` for `15` / `25` s with `+15%` / `+35%` hero outgoing damage
+  (not items) and `+25%` / `+50%` resource gain via `Unit.ResourceGainMultiplier`. This affects Zenitsu
+  charge and reserve, `VespaD` Shin, `LiShuwenD` Harmony and Destruction, and both damage pools on `RicardoD`.
+  The upgrade also strong-dispels debuffs and adds `+1` Combat/Defense LVL capped at `LVL 2`
+  (`IlyasvielBlessingModifier.UpgradedLevelCap`, leaving `LVL 2+` skills and all items untouched) via
+  `Simulation.BoostCombatLevel` / `Simulation.BoostDefenseLevel`.
 - **Upgraded R — Heracles' Charge** (`HeraclesCharge`, unlocked on R while keeping the Q Seal, `1` Seal not discounted by Empowered,
   `30` s cooldown not halved, LVL 3, requires hero unstunned): manifests Ilyasviel (`1.95` s
   lock) and spawns invulnerable `Loadouts.HeraclesSummon` (`HeraclesStage`: `0.75` s

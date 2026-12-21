@@ -752,7 +752,8 @@ namespace Fbt.Core
                 ApplyGroundSlam(sim, caster, caster.Position, HeiTalents.DaggerVolleySlamCombatLevel,
                     primaryVictimId: -1, primaryVictimAgiMult: 0f,
                     radiusBonus: HeiTalents.DaggerVolleySlamRadiusBonus,
-                    bonusSplashAgiMult: diveDaggers * HeiTalents.DaggerVolleySlamBonusAgiMultPerDagger);
+                    bonusSplashAgiMult: diveDaggers * HeiTalents.DaggerVolleySlamBonusAgiMultPerDagger,
+                    splashAgiMultOverride: HeiTalents.DaggerVolleySlamBaseAgiMult);
             }
             else
             {

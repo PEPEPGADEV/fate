@@ -410,9 +410,9 @@ namespace Fbt.Vfx
                 outlineRanges = new Vector4(kv.Float("m_flOutlineStart0", 0.5f), kv.Float("m_flOutlineEnd0", 0.7f),
                     kv.Float("m_flOutlineStart1", 0.6f), kv.Float("m_flOutlineEnd1", 0.8f));
             }
-            else
+            else if (KvAudit.Enabled)
             {
-                foreach (var k in new[] { "m_OutlineColor", "m_nOutlineAlpha", "m_flOutlineStart0", "m_flOutlineEnd0", "m_flOutlineStart1", "m_flOutlineEnd1" })
+                foreach (var k in OutlineIgnoredKeys)
                     kv.Ignore(k, "read only with m_bOutline");
             }
             if (!minSize.IsLiteral || !maxSize.IsLiteral || !startFadeSize.IsLiteral || !endFadeSize.IsLiteral)
@@ -421,6 +421,12 @@ namespace Fbt.Vfx
                 DynamicUniforms |= DynamicUniformFlags.CenterOffset;
             HasStaticUniforms = DynamicUniforms == DynamicUniformFlags.None;
         }
+
+        static readonly string[] OutlineIgnoredKeys =
+        {
+            "m_OutlineColor", "m_nOutlineAlpha", "m_flOutlineStart0",
+            "m_flOutlineEnd0", "m_flOutlineStart1", "m_flOutlineEnd1",
+        };
 
         static float SrgbToLinear(float c) => c > 0.04045f ? MathF.Pow((c + 0.055f) / 1.055f, 2.4f) : c / 12.92f;
 

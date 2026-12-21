@@ -193,16 +193,16 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(Passive.LastProcTick, IkkiD.Of(mirror.GetUnit(0)).LastProcTick);
         }
 
-        [TestCase(5, 0x7fc00000)] // NaN multiplier.
-        [TestCase(9, 4096)] // Missing Ikki owner.
-        [TestCase(21, -1)] // Negative capture count.
-        [TestCase(25, 4096)] // Missing past capture owner.
+        [TestCase(2, 0x7fc00000)] // NaN multiplier.
+        [TestCase(6, 4096)] // Missing Ikki owner.
+        [TestCase(18, -1)] // Invalid capture count.
+        [TestCase(19, 4096)] // Missing past capture owner.
         public void SnapshotRejectsMalformedAttackClock(int fieldOffset, int bits)
         {
-            Marker(enemy);
+            Marker(enemy).Clock.Multiplier = 1.5f;
             var bytes = Snapshot(sim);
-            // The final projectile ends with its 29-byte captured clock and two speed-profile floats.
-            int clockOffset = bytes.Length - 29 - 8;
+            // The final non-combat marker projectile ends directly with its 23-byte captured clock (Id:1 + flags:1 + mult:4 + slow:12 + count:1 + owner:4).
+            int clockOffset = bytes.Length - 23;
             Array.Copy(BitConverter.GetBytes(bits), 0, bytes, clockOffset + fieldOffset, 4);
             Assert.Throws<InvalidDataException>(() => new Simulation(false).ReadState(new BinaryReader(new MemoryStream(bytes))));
         }

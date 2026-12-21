@@ -188,30 +188,38 @@ namespace Fbt.Core
 
         bool IsGroundedNetworkTouchingProp(Simulation sim, Vector2 propPos, float propRadius)
         {
-            int count = daggers.Count;
+            EnsureLinkCache(sim);
+            if (cachedGroundedCount == 0) return false;
+
             float nodeReach = NodeRadius + propRadius;
-            float nodeReachSq = nodeReach * nodeReach;
-            for (int i = 0; i < count; i++)
+            float nodePad = nodeReach + BoundsEpsilon;
+            if (propPos.X >= groundedMinX - nodePad && propPos.X <= groundedMaxX + nodePad
+                && propPos.Y >= groundedMinY - nodePad && propPos.Y <= groundedMaxY + nodePad)
             {
-                var d = daggers[i];
-                if (d.Height >= 95f || d.LaunchDuration > 1e-4f) continue;
-                if (Vector2.DistanceSquared(propPos, d.Position) <= nodeReachSq)
-                    return true;
-            }
-            if (count >= 2)
-            {
-                float wireReach = WireTouchRadius + propRadius;
-                float wireReachSq = wireReach * wireReach;
+                float nodeReachSq = nodeReach * nodeReach;
+                int count = daggers.Count;
                 for (int i = 0; i < count; i++)
                 {
-                    var a = daggers[i];
-                    if (a.Height >= 95f || a.LaunchDuration > 1e-4f) continue;
-                    for (int j = i + 1; j < count; j++)
+                    var d = daggers[i];
+                    if (d.Height >= 95f || d.LaunchDuration > 1e-4f) continue;
+                    if (Vector2.DistanceSquared(propPos, d.Position) <= nodeReachSq)
+                        return true;
+                }
+            }
+            if (groundedLinkedPairs.Count > 0)
+            {
+                float wireReach = WireTouchRadius + propRadius;
+                float wirePad = wireReach + BoundsEpsilon;
+                if (propPos.X >= groundedLinkedMinX - wirePad && propPos.X <= groundedLinkedMaxX + wirePad
+                    && propPos.Y >= groundedLinkedMinY - wirePad && propPos.Y <= groundedLinkedMaxY + wirePad)
+                {
+                    float wireReachSq = wireReach * wireReach;
+                    for (int k = 0; k < groundedLinkedPairs.Count; k++)
                     {
-                        var b = daggers[j];
-                        if (b.Height >= 95f || b.LaunchDuration > 1e-4f) continue;
-                        if (!CanLinkDaggers(sim, a.Position, b.Position)) continue;
-                        var pt = ClosestPointOnSegment(propPos, a.Position, b.Position);
+                        var pair = groundedLinkedPairs[k];
+                        var a = daggers[pair.i].Position;
+                        var b = daggers[pair.j].Position;
+                        var pt = ClosestPointOnSegment(propPos, a, b);
                         if (Vector2.DistanceSquared(propPos, pt) <= wireReachSq)
                             return true;
                     }

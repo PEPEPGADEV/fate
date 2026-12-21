@@ -35,7 +35,7 @@ Check **every** effect in the table — never spot-check only 1–2:
 1. Exact `.mdx` path and textures.
 2. Anchor & origin (caster, victim, world point, bone vs ground, Z offset).
 3. Orientation: WC3 (Z-up, yaw CCW from +X, pitch/roll) → Unity (Y-up, left-handed) — verify yaw sign, 90°/180° forward offset, and pitch/roll tilt direction.
-4. Scale (`VfxPlayer.Wc3UnitScale` vs `VfxPlayer.Effect.SetUniformScale`, matching `SetUnitScale` / `BlzSetSpecialEffectScale`).
+4. Scale: ALWAYS use `VfxPlayer.Effect.Scale` (`MdxInstance.Scale`) for WC3 SetUnitScale / BlzSetSpecialEffectScale, NEVER `VfxPlayer.Effect.SetUniformScale` (which alters `MdxInstance.UnitScale`, inflates/shrinks PRE2 HEAD quads by s² area, and breaks `War3.exe` parity; `VfxPlayer.Effect.SetUniformScale` is strictly for custom non-WC3 particle tuning).
 5. Lifetime, speed (`TimeScale`), fade/death playback, ribbon breaks on teleports, and cleanup on interruption.
 6. Visibility against black-void / custom backdrops (depth test, draw phase, hide runtime map props `"MapPropViews_Runtime"` alongside static arena geometry).
 

@@ -505,7 +505,7 @@ namespace Fbt.View
                     if (sceneVisible)
                     {
                         var bz = owner.SpawnTimed(MdxFinalBoom, unit, -1, null, 1.80f, delayedBaozhaPos, delayedBaozhaRot, destroyImmediate: false);
-                        bz?.SetUniformScale(1.15f);
+                        if (bz != null) bz.Scale = 1.15f;
                     }
                 }
             }
@@ -619,7 +619,7 @@ namespace Fbt.View
                     {
                         owner.PlayPositionalSound(SfxClaHit, victimCenter + Vector3.up * 0.9f, unit.TimeScale, unit.Id, 0.90f);
                         var spark = owner.SpawnTimed(MdxHitSpark, unit, -1, null, 1.00f, victimCenter + Vector3.up * 0.9f, fwdRot, destroyImmediate: false);
-                        spark?.SetUniformScale(1.10f);
+                        if (spark != null) spark.Scale = 1.10f;
                     }
                     if (isParticipant) FollowCamera.Shake(1.6f, 0.09f);
                     break;
@@ -662,8 +662,8 @@ namespace Fbt.View
                     {
                         Play2DOrPositional(owner, unit, SfxSlashHit1, groundVictim, isParticipant, 0.80f);
                         Vector3 chest = groundVictim + Vector3.up * 0.90f;
-                        owner.SpawnTimed(MdxHitSpark, unit, -1, null, 1.00f, chest, fwdRot, destroyImmediate: false)?.SetUniformScale(0.95f);
-                        owner.SpawnTimed(MdxStampedeHit, unit, -1, null, 1.40f, chest, fwdRot, destroyImmediate: false)?.SetUniformScale(1.0f);
+                        SpawnScaled(owner, unit, MdxHitSpark, 1.00f, chest, fwdRot, 0.95f);
+                        SpawnScaled(owner, unit, MdxStampedeHit, 1.40f, chest, fwdRot, 1.0f);
 
                         // Scattered magenta zhanji-blueX-shu (r=10u, h=125..200u, pitch=25..60°, scale=1.0..1.8)
                         SpawnScatteredZhanji(owner, unit, MdxSlashBlue1, groundVictim, 0f, 10f, 10f, 125f, 200f, 25f, 60f, 1.0f, 1.8f);
@@ -729,8 +729,8 @@ namespace Fbt.View
                         float angB = baseAngleRad + (360f + orbitDeltaDeg) * Mathf.Deg2Rad;
                         Vector3 hitOff = new Vector3(fwd.x, 0f, fwd.z) * (10f * Wc3ToMeters);
                         Vector3 hitPos = new Vector3(groundVictim.x + hitOff.x, groundVictim.y + 125f * Wc3ToMeters, groundVictim.z + hitOff.z);
-                        owner.SpawnTimed(MdxStampedeHit, unit, -1, null, 1.80f, hitPos, Wc3E01FRotation(angA * Mathf.Rad2Deg, 0f), destroyImmediate: false)?.SetUniformScale(1.0f);
-                        owner.SpawnTimed(MdxStampedeHit, unit, -1, null, 1.80f, hitPos, Wc3E01FRotation(angB * Mathf.Rad2Deg, 0f), destroyImmediate: false)?.SetUniformScale(1.0f);
+                        SpawnScaled(owner, unit, MdxStampedeHit, 1.80f, hitPos, Wc3E01FRotation(angA * Mathf.Rad2Deg, 0f), 1.0f);
+                        SpawnScaled(owner, unit, MdxStampedeHit, 1.80f, hitPos, Wc3E01FRotation(angB * Mathf.Rad2Deg, 0f), 1.0f);
 
                         // 3x zhanji-blueX-shu (10u, 100-300u, 200-500u) + 1x zhanji-blueX-shu2 (200-500u)
                         SpawnScatteredZhanji(owner, unit, MdxSlashBlue1, groundVictim, 0f, 10f, 10f, 125f, 200f, 25f, 60f, 1.0f, 1.8f);
@@ -799,7 +799,7 @@ namespace Fbt.View
                     {
                         Play2DOrPositional(owner, unit, SfxClaHit, groundVictim, isParticipant, 1.00f);
                         Play2DOrPositional(owner, unit, SfxSlashCut, groundVictim, isParticipant, 1.00f);
-                        owner.SpawnTimed(MdxStarFlash, unit, -1, null, 0.60f, groundVictim + Vector3.up * 0.90f, fwdRot, destroyImmediate: false)?.SetUniformScale(1.0f);
+                        SpawnScaled(owner, unit, MdxStarFlash, 0.60f, groundVictim + Vector3.up * 0.90f, fwdRot, 1.0f);
 
                         // 2x coarse slash zi2 (scale 2.0, pitch 193° at each clone's leap pos & height)
                         SpawnCrossAtClone(owner, unit, orbitCloneA, groundVictim);
@@ -850,8 +850,8 @@ namespace Fbt.View
                     {
                         float vicHeightWc3 = (victimCenter.y - groundVictim.y) / Wc3ToMeters;
                         Vector3 chest = victimCenter + Vector3.up * 0.90f;
-                        owner.SpawnTimed(MdxHitSpark, unit, -1, null, 1.00f, chest, fwdRot, destroyImmediate: false)?.SetUniformScale(0.95f);
-                        owner.SpawnTimed(MdxStarFlash, unit, -1, null, 0.60f, chest, fwdRot, destroyImmediate: false)?.SetUniformScale(1.0f);
+                        SpawnScaled(owner, unit, MdxHitSpark, 1.00f, chest, fwdRot, 0.95f);
+                        SpawnScaled(owner, unit, MdxStarFlash, 0.60f, chest, fwdRot, 1.0f);
 
                         // Scattered magenta zhanji-blueX-shu (10u) + zhanji-blueX-shu2 (200-500u)
                         SpawnScatteredZhanji(owner, unit, MdxSlashBlue1, groundVictim, vicHeightWc3, 10f, 10f, 100f, 200f, 25f, 60f, 1.0f, 1.8f);
@@ -881,7 +881,7 @@ namespace Fbt.View
                             if (xz != null)
                             {
                                 xz.SetSequence(1);
-                                xz.SetUniformScale(sc);
+                                xz.Scale = sc;
                             }
                         }
                     }
@@ -912,13 +912,12 @@ namespace Fbt.View
                     if (posVisible)
                     {
                         Play2DOrPositional(owner, unit, SfxClaHit, victimCenter, isParticipant, 1.00f);
-                        owner.SpawnTimed(MdxStarFlash, unit, -1, null, 0.60f, victimCenter + Vector3.up * 0.90f, fwdRot, destroyImmediate: false)?.SetUniformScale(1.0f);
+                        SpawnScaled(owner, unit, MdxStarFlash, 0.60f, victimCenter + Vector3.up * 0.90f, fwdRot, 1.0f);
                         // GIANT vertical coarse slash zi2 (scale 4.0, yaw base+270°, pitch 270° at victim height)
                         // VRTX spans [-444..+444] around origin, so spawning at victimCenter cleaves from +11.5 m above straight through victim to ground.
                         Quaternion giantRot = Wc3E01FRotation(baseAngleRad * Mathf.Rad2Deg + 270f, 270f);
-                        var giant = owner.SpawnTimed(MdxCrossSlash, unit, -1, null, 0.50f, victimCenter, giantRot, destroyImmediate: false);
-                        giant?.SetUniformScale(4.0f);
-                        owner.SpawnTimed(MdxShockwave, unit, -1, null, 0.85f, revealPos + Vector3.up * 0.05f, fwdRot, destroyImmediate: false)?.SetUniformScale(1.0f);
+                        SpawnScaled(owner, unit, MdxCrossSlash, 0.50f, victimCenter, giantRot, 4.0f);
+                        SpawnScaled(owner, unit, MdxShockwave, 0.85f, revealPos + Vector3.up * 0.05f, fwdRot, 1.0f);
                     }
                     if (isParticipant)
                     {
@@ -960,7 +959,7 @@ namespace Fbt.View
                     if (posVisible)
                     {
                         Play2DOrPositional(owner, unit, SfxClaHit23, groundVictim, isParticipant, 1.00f);
-                        owner.SpawnTimed(MdxShockwave, unit, -1, null, 0.85f, groundVictim + Vector3.up * 0.05f, fwdRot, destroyImmediate: false)?.SetUniformScale(2.0f);
+                        SpawnScaled(owner, unit, MdxShockwave, 0.85f, groundVictim + Vector3.up * 0.05f, fwdRot, 2.0f);
                     }
                     if (isParticipant)
                         FollowCamera.Shake(6.5f, 0.50f);
@@ -1308,7 +1307,7 @@ namespace Fbt.View
             {
                 Vector3 domePos = new Vector3(groundAnchor.x, groundVictim.y + 0.01f, groundAnchor.z);
                 bool spawned = UnitViews.SyncLoopEffect(ref domeFx, true, MdxDome, unit.Id, domePos, Quaternion.identity, destroyOnEnd: false,
-                    onSpawn: fx => fx.SetUniformScale(10.0f));
+                    onSpawn: fx => fx.Scale = 10.0f);
                 if (spawned) domeFrozen = false;
                 // Freeze e01J Birth sequence at 0.94 s (before 1000 ms jump to 0-ms Stand)
                 if (domeFx != null && domeFx.IsAlive && !domeFrozen && total >= DomeFreezeTime)
@@ -1331,7 +1330,7 @@ namespace Fbt.View
             {
                 Vector3 originPos = new Vector3(groundVictim.x, groundVictim.y, groundVictim.z);
                 UnitViews.SyncLoopEffect(ref domeOriginFx, true, MdxDomeOrigin, unit.Id, originPos, Quaternion.identity, destroyOnEnd: false,
-                    onSpawn: fx => fx.SetUniformScale(1.60f));
+                    onSpawn: fx => fx.Scale = 1.60f);
             }
             else if (domeOriginFx != null)
             {
@@ -1404,7 +1403,7 @@ namespace Fbt.View
             var fx = owner.SpawnTimed(mdxPath, unit, -1, null, slashDur, pos, Wc3E01FRotation(slashYaw, pitch), destroyImmediate: false);
             if (fx != null)
             {
-                fx.SetUniformScale(Mathf.Lerp(minScale, maxScale, NextRand01()));
+                fx.Scale = Mathf.Lerp(minScale, maxScale, NextRand01());
                 fx.SetTint(SlashMagenta);
             }
         }
@@ -1422,7 +1421,7 @@ namespace Fbt.View
             if (fx != null)
             {
                 fx.SetSequence(Mathf.Clamp(seq, 0, 2));
-                fx.SetUniformScale(scale);
+                fx.Scale = scale;
             }
         }
 
@@ -1432,34 +1431,39 @@ namespace Fbt.View
             float yaw = clone.LeapDirRad * Mathf.Rad2Deg;
             Vector3 pos = new Vector3(clone.WorldPos.x, groundVictim.y + clone.FlyHeightWc3 * Wc3ToMeters, clone.WorldPos.z);
             Quaternion rot = Wc3E01FRotation(yaw, 193f);
-            var fx = owner.SpawnTimed(MdxCrossSlash, unit, -1, null, 0.42f, pos, rot, destroyImmediate: false);
-            fx?.SetUniformScale(2.0f);
+            SpawnScaled(owner, unit, MdxCrossSlash, 0.42f, pos, rot, 2.0f);
+        }
+
+        static void SpawnScaled(UnitViews owner, Unit unit, string path, float duration, Vector3 pos, Quaternion rot, float scale)
+        {
+            var fx = owner.SpawnTimed(path, unit, -1, null, duration, pos, rot, destroyImmediate: false);
+            if (fx != null) fx.Scale = scale;
         }
 
         static void SpawnAct1BloodBurst(UnitViews owner, Unit unit, Vector3 groundVictim, Quaternion fwdRot)
         {
             float yaw = fwdRot.eulerAngles.y;
-            owner.SpawnTimed(MdxStarFlash, unit, -1, null, 0.60f, groundVictim + Vector3.up * 0.90f, fwdRot, destroyImmediate: false)?.SetUniformScale(1.0f);
-            owner.SpawnTimed(MdxExplosionRing, unit, -1, null, 4.90f, groundVictim + Vector3.up * (100f * Wc3ToMeters), fwdRot, destroyImmediate: false)?.SetUniformScale(3.5f);
-            owner.SpawnTimed(MdxBloodSpray, unit, -1, null, 3.60f, groundVictim + Vector3.up * (180f * Wc3ToMeters), fwdRot, destroyImmediate: false)?.SetUniformScale(2.0f);
-            owner.SpawnTimed(MdxBloodBurst27, unit, -1, null, 2.20f, groundVictim, fwdRot, destroyImmediate: false)?.SetUniformScale(2.0f);
-            owner.SpawnTimed(MdxBloodSpecial2, unit, -1, null, 6.00f, groundVictim, fwdRot, destroyImmediate: false)?.SetUniformScale(1.15f);
-            // WC3 CCW +180/+90/+45 -> Unity CW Euler yaw - 180 / - 90 / - 45
-            owner.SpawnTimed(MdxBloodBoom, unit, -1, null, 5.50f, groundVictim, Quaternion.Euler(0f, yaw - 180f, 0f), destroyImmediate: false)?.SetUniformScale(3.0f);
-            owner.SpawnTimed(MdxBloodBoom, unit, -1, null, 5.50f, groundVictim, Quaternion.Euler(0f, yaw - 90f, 0f), destroyImmediate: false)?.SetUniformScale(3.0f);
-            owner.SpawnTimed(MdxBloodBoom, unit, -1, null, 5.50f, groundVictim, Quaternion.Euler(0f, yaw - 45f, 0f), destroyImmediate: false)?.SetUniformScale(3.0f);
+            SpawnScaled(owner, unit, MdxStarFlash, 0.60f, groundVictim + Vector3.up * 0.90f, fwdRot, 1.0f);
+            SpawnScaled(owner, unit, MdxExplosionRing, 4.90f, groundVictim + Vector3.up * (100f * Wc3ToMeters), fwdRot, 3.5f);
+            SpawnScaled(owner, unit, MdxBloodSpray, 3.60f, groundVictim + Vector3.up * (180f * Wc3ToMeters), fwdRot, 2.0f);
+            SpawnScaled(owner, unit, MdxBloodBurst27, 2.20f, groundVictim, fwdRot, 2.0f);
+            SpawnScaled(owner, unit, MdxBloodSpecial2, 6.00f, groundVictim, fwdRot, 1.15f);
+            // WC3 CCW +180/+90/+45 -> Unity CW Euler yaw - 180 / - 90 / - 45 (exact WC3 SetUnitScale 3.0 via fx.Scale)
+            SpawnScaled(owner, unit, MdxBloodBoom, 5.50f, groundVictim, Quaternion.Euler(0f, yaw - 180f, 0f), 3.0f);
+            SpawnScaled(owner, unit, MdxBloodBoom, 5.50f, groundVictim, Quaternion.Euler(0f, yaw - 90f, 0f), 3.0f);
+            SpawnScaled(owner, unit, MdxBloodBoom, 5.50f, groundVictim, Quaternion.Euler(0f, yaw - 45f, 0f), 3.0f);
         }
 
         static void SpawnAct2BloodBurst(UnitViews owner, Unit unit, Vector3 victimCenter, Quaternion fwdRot)
         {
             float yaw = fwdRot.eulerAngles.y;
-            owner.SpawnTimed(MdxStarFlash, unit, -1, null, 0.60f, victimCenter + Vector3.up * 0.90f, fwdRot, destroyImmediate: false)?.SetUniformScale(1.0f);
-            owner.SpawnTimed(MdxExplosionRing, unit, -1, null, 4.90f, victimCenter + Vector3.up * (100f * Wc3ToMeters), fwdRot, destroyImmediate: false)?.SetUniformScale(3.5f);
-            owner.SpawnTimed(MdxBloodSpray, unit, -1, null, 3.60f, victimCenter + Vector3.up * (180f * Wc3ToMeters), fwdRot, destroyImmediate: false)?.SetUniformScale(2.0f);
-            owner.SpawnTimed(MdxBloodSpecial2, unit, -1, null, 6.00f, victimCenter, fwdRot, destroyImmediate: false)?.SetUniformScale(1.5f);
-            owner.SpawnTimed(MdxBloodBoom, unit, -1, null, 5.50f, victimCenter, Quaternion.Euler(0f, yaw - 180f, 0f), destroyImmediate: false)?.SetUniformScale(3.0f);
-            owner.SpawnTimed(MdxBloodBoom, unit, -1, null, 5.50f, victimCenter, Quaternion.Euler(0f, yaw - 90f, 0f), destroyImmediate: false)?.SetUniformScale(3.0f);
-            owner.SpawnTimed(MdxBloodBoom, unit, -1, null, 5.50f, victimCenter, Quaternion.Euler(0f, yaw - 45f, 0f), destroyImmediate: false)?.SetUniformScale(3.0f);
+            SpawnScaled(owner, unit, MdxStarFlash, 0.60f, victimCenter + Vector3.up * 0.90f, fwdRot, 1.0f);
+            SpawnScaled(owner, unit, MdxExplosionRing, 4.90f, victimCenter + Vector3.up * (100f * Wc3ToMeters), fwdRot, 3.5f);
+            SpawnScaled(owner, unit, MdxBloodSpray, 3.60f, victimCenter + Vector3.up * (180f * Wc3ToMeters), fwdRot, 2.0f);
+            SpawnScaled(owner, unit, MdxBloodSpecial2, 6.00f, victimCenter, fwdRot, 1.5f);
+            SpawnScaled(owner, unit, MdxBloodBoom, 5.50f, victimCenter, Quaternion.Euler(0f, yaw - 180f, 0f), 3.0f);
+            SpawnScaled(owner, unit, MdxBloodBoom, 5.50f, victimCenter, Quaternion.Euler(0f, yaw - 90f, 0f), 3.0f);
+            SpawnScaled(owner, unit, MdxBloodBoom, 5.50f, victimCenter, Quaternion.Euler(0f, yaw - 45f, 0f), 3.0f);
         }
 
         void TriggerCyclicMaskFlash()

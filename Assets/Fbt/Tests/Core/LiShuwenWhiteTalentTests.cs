@@ -634,20 +634,20 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2.3f * 3.75f * 1.25f, d.Destruction, 1e-3f, "Base Ilyasviel F must boost Destruction gain by +25%");
             Assert.AreEqual(Math.Max(0f, harmBeforeHit - 2.3f * 8f), d.Harmony, 1e-2f, "Harmony loss must not scale with ResourceGainMultiplier");
 
-            // Upgraded Ilyasviel F (+25% outgoing damage, +35% resource gain) + YinYangFlow (+15%).
+            // Upgraded Ilyasviel F (+35% outgoing damage, +50% resource gain) + YinYangFlow (+15%).
             ilya.MasterUpgraded = true;
             blessing.CooldownRemaining = 0f;
             Assert.IsTrue(sim.Apply(li, Order.Cast(4, Vector2.Zero).WithMaster()));
             for (int i = 0; i < TestTime.Ticks(blessing.CastTime + 0.05f); i++) sim.Step();
-            Assert.AreEqual(1.35f, li.ResourceGainMultiplier, 1e-4f);
+            Assert.AreEqual(1.50f, li.ResourceGainMultiplier, 1e-4f);
 
             UnlockWhite(sim, li, LiShuwenTalents.YinYangFlow);
-            sim.Dispel(enemy, strong: true, buffs: false, debuffs: true); // clear MR shred from first hit so dealt is exact 250
+            sim.Dispel(enemy, strong: true, buffs: false, debuffs: true); // clear MR shred from first hit so dealt is exact 270
             float destBeforeUp = d.Destruction;
             float dealtUp = LiShuwenTalents.DealSkillDamage(sim, li, enemy, 200f);
-            Assert.AreEqual(250f, dealtUp, 1e-2f);
-            Assert.AreEqual(destBeforeUp + 2.5f * 3.75f * 1.15f * 1.35f, d.Destruction, 1e-3f,
-                "Upgraded Ilyasviel F (+35%) must stack multiplicatively with YinYangFlow (+15%) for Destruction gain");
+            Assert.AreEqual(270f, dealtUp, 1e-2f);
+            Assert.AreEqual(destBeforeUp + 2.7f * 3.75f * 1.15f * 1.50f, d.Destruction, 1e-3f,
+                "Upgraded Ilyasviel F (+50%) must stack multiplicatively with YinYangFlow (+15%) for Destruction gain");
 
             // Taking damage reduces Destruction at unscaled rate (1.25 per 100 damage taken).
             float destBeforeTaken = d.Destruction;
@@ -655,16 +655,16 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(destBeforeTaken - (taken / 100f) * d.DestructionLossPer100DamageTaken, d.Destruction, 1e-2f,
                 "Destruction loss from damage taken must not scale with ResourceGainMultiplier");
 
-            // Upgraded Ilyasviel F (+35%) + YinYangFlow (+15%) Harmony gain: 12.5 * 1.15 * 1.35 = 19.40625/s,
+            // Upgraded Ilyasviel F (+50%) + YinYangFlow (+15%) Harmony gain: 12.5 * 1.15 * 1.50 = 21.5625/s,
             // while Destruction decay during Meditation stays unscaled at 12/s.
             for (int i = 0; i < TestTime.Ticks(1.0f) && !d.IsMeditating; i++) sim.Step();
             Assert.IsTrue(d.IsMeditating);
             float harmUpStart = d.Harmony;
             float destMedStart = d.Destruction;
             for (int i = 0; i < TestTime.Ticks(1.0f); i++) sim.Step();
-            Assert.AreEqual(12.5f * 1.15f * 1.35f, d.Harmony - harmUpStart, 0.3f,
-                "Upgraded Ilyasviel F (+35%) must stack multiplicatively with YinYangFlow (+15%) for Harmony gain");
-            Assert.AreEqual(Math.Max(0f, destMedStart - 12f), d.Destruction, 0.3f,
+            Assert.AreEqual(12.5f * 1.15f * 1.50f, d.Harmony - harmUpStart, 0.3f,
+                "Upgraded Ilyasviel F (+50%) must stack multiplicatively with YinYangFlow (+15%) for Harmony gain");
+            Assert.AreEqual(Math.Max(0f, destMedStart - d.DestructionLossPerSecondMeditation), d.Destruction, 0.3f,
                 "Meditation Destruction decay must not scale with ResourceGainMultiplier");
         }
 

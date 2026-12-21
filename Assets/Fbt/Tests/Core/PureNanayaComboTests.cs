@@ -155,7 +155,7 @@ namespace Fbt.Core.Tests
             Assert.IsNull(sameTickStun, "Same-tick stun from countered hit must be blocked");
             Assert.AreEqual(PureNanayaComboStage.Opener, png.Stage);
             Assert.AreEqual(enemy.Id, png.VictimId);
-            Assert.IsTrue(png.HidesHud(shiki));
+            Assert.IsFalse(png.HidesHud(shiki), "HUD must stay visible during PureNanayaCombo");
             Assert.IsTrue(shiki.IsComboProtected);
             Assert.IsTrue(HasCue(sim, shiki.Id, pngIdx, PureNanayaCombo.CueStart));
 

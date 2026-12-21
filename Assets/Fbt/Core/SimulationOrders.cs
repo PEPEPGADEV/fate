@@ -520,15 +520,30 @@ namespace Fbt.Core
                 if (mh > h) h = mh;
             }
             if (!anyUnitHasHeightAbility) return h;
-            for (int i = 0; i < units.Count; i++)
+            uint selfMask = unit.selfHeightAbilityMask;
+            while (selfMask != 0u)
             {
-                var owner = units[i];
-                if (!owner.hasHeightAbility) continue;
-                for (int j = 0; j < owner.abilities.Count; j++)
+                int idx = TrailingZeroCount32(selfMask);
+                selfMask &= selfMask - 1u;
+                if (idx >= unit.abilities.Count) break;
+                float candidate = unit.abilities[idx].UnitHeight(this, unit, unit);
+                if (candidate > h) h = candidate;
+            }
+            if (unit.hasOverflowAbilities)
+            {
+                for (int j = 32; j < unit.abilities.Count; j++)
                 {
-                    float candidate = owner.abilities[j].UnitHeight(this, owner, unit);
+                    float candidate = unit.abilities[j].UnitHeight(this, unit, unit);
                     if (candidate > h) h = candidate;
                 }
+            }
+            int crossCount = crossUnitHeightSources.Count;
+            for (int i = 0; i < crossCount; i++)
+            {
+                var (owner, ab) = crossUnitHeightSources[i];
+                if (owner == unit) continue;
+                float candidate = ab.UnitHeight(this, owner, unit);
+                if (candidate > h) h = candidate;
             }
             return h;
         }
@@ -572,7 +587,7 @@ namespace Fbt.Core
 
         static IFirstPersonModeAbility ActiveFirstPersonMode(Unit unit)
         {
-            if (unit == null) return null;
+            if (unit == null || !unit.hasFirstPersonAbility) return null;
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i] is IFirstPersonModeAbility fp && fp.IsFirstPersonModeActive(unit))
                     return fp;
@@ -581,7 +596,7 @@ namespace Fbt.Core
 
         public static bool IsFirstPersonSecondaryWeapon(Unit unit)
         {
-            if (unit == null) return false;
+            if (unit == null || !unit.hasFirstPersonAbility) return false;
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i] is IFirstPersonModeAbility fp && fp.IsFirstPersonModeActive(unit) && fp.IsSecondaryWeaponActive(unit))
                     return true;
@@ -590,7 +605,7 @@ namespace Fbt.Core
 
         public static float FirstPersonSecondaryCooldown(Unit unit)
         {
-            if (unit == null) return 0f;
+            if (unit == null || !unit.hasFirstPersonAbility) return 0f;
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i] is IFirstPersonModeAbility fp && fp.IsFirstPersonModeActive(unit))
                     return fp.SecondaryWeaponCooldownRemaining(unit);
@@ -599,7 +614,7 @@ namespace Fbt.Core
 
         static bool UsesDirectFirstPersonMovement(Unit unit)
         {
-            if (unit == null) return false;
+            if (unit == null || !unit.hasFirstPersonAbility) return false;
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i] is IFirstPersonModeAbility fp && fp.UsesDirectFirstPersonMovement(unit))
                     return true;

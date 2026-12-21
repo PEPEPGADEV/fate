@@ -325,11 +325,14 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(DefenseResult.Pierced, sim.ResolveDefense(ikki, 3, -Vector2.UnitX, Vector2.Zero, false, out _));
             Assert.AreEqual(DefenseResult.Blocked, sim.ResolveDefense(ikki, 1, -Vector2.UnitX, Vector2.Zero, false, out _));
 
-            // Under Ilyasviel blessing (+1 LVL), Guard Charm becomes LVL 2.
+            // Ilyasviel blessing no longer affects items: Guard Charm stays LVL 1 (pierced by LVL 2, blocks LVL 1).
             Run(20.5);
             sim.ApplyModifier<IlyasvielBlessingModifier>(ikki, ilya, 10f);
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0)));
-            Assert.AreEqual(DefenseResult.Blocked, sim.ResolveDefense(ikki, 2, Vector2.UnitX, Vector2.Zero, false, out _));
+            Assert.AreEqual(DefenseResult.Pierced, sim.ResolveDefense(ikki, 2, Vector2.UnitX, Vector2.Zero, false, out _),
+                "Ilyasviel blessing must not boost Guard Charm above LVL 1");
+            Assert.AreEqual(DefenseResult.Blocked, sim.ResolveDefense(ikki, 1, Vector2.UnitX, Vector2.Zero, false, out _),
+                "Guard Charm still blocks LVL 1 attacks");
         }
 
         [Test]

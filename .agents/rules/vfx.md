@@ -1,6 +1,5 @@
 ---
-trigger: glob
-globs: "**/Assets/Fbt/Vfx/**, **/Assets/Fbt/View/Vfx/**, **/Assets/Fbt/Tools/Editor/VfxImporter*, **/Assets/Fbt/Tools/Editor/Wc3*, **/Assets/Fbt/Tools/Editor/VfxPreviewEditor.cs"
+trigger: manual
 ---
 # VFX rules
 
@@ -31,8 +30,9 @@ globs: "**/Assets/Fbt/Vfx/**, **/Assets/Fbt/View/Vfx/**, **/Assets/Fbt/Tools/Edi
   `boneAttachment: true` / `VfxPlayer.ToBoneAttachmentControlPoint` (`VfxPlayer.Effect.AttachmentIsBone = true`).
 - WC3 classic `.mdx` (`Assets/Fbt/Vfx/Wc3`, full spec & upstream bug list in `docs/VFX_RUNTIME.md` — never invent rules;
   use `mdx-m3-viewer` as primary MDX/particle spec, cross-check Warsmash for `War3.exe` behavior, `war3map.j` for staging):
-  - `VfxPlayer.Wc3UnitScale` (`MdxInstance.UnitScale`) scales PRE2 HEAD quads (`VfxPlayer.Effect.SetUniformScale` for pure-particle
-    resize), never `MdxInstance.Scale`/KGSC; origin timed effects play full `VfxPlayer.Effect.Stop` Death.
+  - `VfxPlayer.Wc3UnitScale` (`MdxInstance.UnitScale`) scales PRE2 HEAD quads, never `MdxInstance.Scale`/KGSC: **ALWAYS use
+    `VfxPlayer.Effect.Scale` (`MdxInstance.Scale`) for WC3 SetUnitScale ports** and **NEVER `VfxPlayer.Effect.SetUniformScale`**
+    (reserve `VfxPlayer.Effect.SetUniformScale` strictly for custom non-WC3 particle resizing); origin timed effects play full `VfxPlayer.Effect.Stop` Death.
   - `Wc3RibbonStrip.cs` is the single shared ribbon core for `MdxInstance` and `Wc3RibbonTrail` (call
     `MdxInstance.BreakRibbons` / `VfxPlayer.Effect.BreakRibbons` on teleports); `Wc3BlpDecoder` raw BC7 + GetPixels32 preserves top-down order.
   - Keep `Wc3DrawCommand.CompareSortOrder` aligned with `mdx-m3-viewer` `setupgroups.ts` and preserve KGAC BGR vs GEOA/PRE2/RIBB RGB.

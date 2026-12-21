@@ -501,7 +501,7 @@ namespace Fbt.Core
             }
         }
 
-        void DealPropShrapnelSplash(Simulation sim, Unit attacker, Vector2 center, float rawSplashDmg, float stunDur, float radius, int excludeUnitId, System.Collections.Generic.Dictionary<int, float> excludeHitTimes = null)
+        void DealPropShrapnelSplash(Simulation sim, Unit attacker, Vector2 center, float rawSplashDmg, float stunDur, float radius, int excludeUnitId, ProjectileHitTable excludeHitTimes = null)
         {
             if (sim == null || attacker == null || !(rawSplashDmg > 0f)) return;
             int excludePartnerId = excludeUnitId >= 0 && sim.GetUnit(excludeUnitId) is Unit excluded

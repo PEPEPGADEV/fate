@@ -5,11 +5,12 @@ using System.Numerics;
 namespace Fbt.Core
 {
     /// <summary>
-    /// Hei E: quick assassin dash (passing through buildings on the 1st dash) that activates a caster-visible 450 u
-    /// ambush radius (<see cref="HeiAmbushModifier"/>). Right-clicking / attacking an enemy inside the circle
-    /// teleports Hei behind their back and delivers a lethal strike. With <see cref="HeiTalents.ShadowDouble"/>,
-    /// grants a second E dash within the ambush window (stopped by buildings), electrifies conductive street props
-    /// Hei passes near while E (ambush or dash) is active, and spawns an opposite-side shadow clone during backstab strikes.
+    /// Hei E: quick assassin dash (stopped by buildings by default; passes through buildings on the 1st dash with
+    /// <see cref="HeiTalents.ShadowDouble"/>) that activates a caster-visible 450 u ambush radius
+    /// (<see cref="HeiAmbushModifier"/>). Right-clicking / attacking an enemy inside the circle teleports Hei behind
+    /// their back and delivers a lethal strike. With <see cref="HeiTalents.ShadowDouble"/>, grants building pass-through
+    /// on the 1st dash, a second E dash within the ambush window (stopped by buildings), electrifies conductive street
+    /// props Hei passes near while E (ambush or dash) is active, and spawns an opposite-side shadow clone during backstab strikes.
     /// </summary>
     public sealed class HeiE : Ability, IAttackUnitShadowAbility
     {
@@ -26,7 +27,7 @@ namespace Fbt.Core
         public int CombatLevel { get; set; } = 1;
         public float DashDistance { get; set; } = 520f;
         public float DashSpeed { get; set; } = 2100f;
-        public float AmbushWindow { get; set; } = 3.5f;
+        public float AmbushWindow { get; set; } = 2.5f;
         public float AmbushRadius { get; set; } = 450f;
         public float AmbushMoveSpeedBonus { get; set; } = 200f;
         public float StrikeAgiMult { get; set; } = 1.90f;
@@ -78,7 +79,7 @@ namespace Fbt.Core
                 Cooldown = Kv1.Float(v, "custom_cooldown", 15.0f),
                 DashDistance = Math.Max(100f, Kv1.Float(v, "dash_distance", 520f)),
                 DashSpeed = Math.Max(300f, Kv1.Float(v, "dash_speed", 2100f)),
-                AmbushWindow = Math.Max(0.5f, Kv1.Float(v, "ambush_window", 3.5f)),
+                AmbushWindow = Math.Max(0.5f, Kv1.Float(v, "ambush_window", 2.5f)),
                 AmbushRadius = Math.Max(100f, Kv1.Float(v, "ambush_radius", 450f)),
                 AmbushMoveSpeedBonus = Math.Clamp(Kv1.Float(v, "ambush_move_speed_bonus", 200f), 0f, 1000f),
                 StrikeAgiMult = Math.Max(0f, Kv1.Float(v, "strike_agi_mult", 1.90f)),
@@ -266,7 +267,9 @@ namespace Fbt.Core
                 KeepFacing = true,
                 TerrainMode = airborneLaunch
                     ? DashTerrainMode.PassThrough
-                    : (isSecondDash ? DashTerrainMode.Stop : DashTerrainMode.PassThroughAndSettle),
+                    : (!isSecondDash && HeiTalents.HasShadowDouble(caster)
+                        ? DashTerrainMode.PassThroughAndSettle
+                        : DashTerrainMode.Stop),
             };
             caster.Knockback = null;
             sim.StartDash(caster, this, dest, DashSpeed, dash);

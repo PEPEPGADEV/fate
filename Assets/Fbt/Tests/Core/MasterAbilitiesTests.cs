@@ -405,23 +405,26 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void IlyasvielF_CastableWhileHeroStunned_Base15sNoLvl_Upgraded25sPlus1LvlAndDispel()
+        public void IlyasvielF_CastableWhileHeroStunned_Base15sNoLvl_Upgraded25sCappedLvl2AndNoItems()
         {
             var (zen, ilya) = SpawnPair(Loadouts.Zenitsu, Loadouts.Ilyasviel);
             var enemy = sim.Spawn(1, new Vector2(300f, 0f), 2000f, 300f, Loadouts.Ikki);
 
-            // Base Ilyasviel F: 15 s, +10% damage, +25% resource gain, NO +1 Combat LVL, no dispel.
+            // Base Ilyasviel F: 15 s, +15% hero damage (not items), +25% resource gain, NO LVL boost, no dispel.
             Assert.IsTrue(sim.Apply(zen, Order.Cast(4, Vector2.Zero).WithMaster()));
             Run(IlyasvielBlessing.Of(ilya).CastTime + 0.02);
             var baseMod = IlyasvielBlessingModifier.Of(zen);
             Assert.IsNotNull(baseMod);
             Assert.AreEqual(15f, baseMod.TotalDuration, 1e-3f);
-            Assert.AreEqual(1.10f, zen.OutgoingDamageMultiplier, 1e-4f);
+            Assert.AreEqual(1.15f, zen.OutgoingDamageMultiplier, 1e-4f);
             Assert.AreEqual(1.25f, zen.ResourceGainMultiplier, 1e-4f);
-            Assert.AreEqual(0, zen.CombatLevelBonus, "Base Ilyasviel F must not grant +1 LVL");
+            Assert.AreEqual(0, zen.CombatLevelBonus, "Base Ilyasviel F must not grant LVL");
             Assert.AreEqual(3, ZenitsuF.Of(zen).EffectiveCombatLevel(zen), "Zenitsu F stays LVL 3 without Master upgrade");
+            using (sim.BeginItemDamageScope(ItemId.PigBrick))
+                Assert.AreEqual(100f, sim.ApplyDamage(zen, enemy, 100f), 1e-2f, "Base Ilyasviel F must not boost item damage");
 
             ClearCooldowns();
+            sim.Heal(enemy, 2000f);
             sim.ApplyModifier<StunModifier>(zen, enemy, 5f);
             ilya.MasterUpgraded = true;
             Assert.IsTrue(sim.Apply(zen, Order.Cast(4, Vector2.Zero).WithMaster()), "Ilya F usable while hero is stunned");
@@ -431,24 +434,44 @@ namespace Fbt.Core.Tests
             var mod = IlyasvielBlessingModifier.Of(zen);
             Assert.IsNotNull(mod);
             Assert.AreEqual(25f, mod.TotalDuration, 1e-3f);
-            Assert.AreEqual(1.20f, zen.OutgoingDamageMultiplier, 1e-4f);
-            Assert.AreEqual(1.35f, zen.ResourceGainMultiplier, 1e-4f);
-            Assert.AreEqual(1, zen.CombatLevelBonus);
-            Assert.AreEqual(4, ZenitsuF.Of(zen).EffectiveCombatLevel(zen), "Upgraded Zenitsu F boosted from LVL 3 to LVL 4");
+            Assert.AreEqual(1.35f, zen.OutgoingDamageMultiplier, 1e-4f);
+            Assert.AreEqual(1.50f, zen.ResourceGainMultiplier, 1e-4f);
+            Assert.AreEqual(1, zen.CombatLevelBonus, "LVL 1 skills receive +1 LVL");
+            Assert.AreEqual(0, zen.CombatLevelBonusFor(2), "LVL 2 skills receive no LVL bonus");
+            Assert.AreEqual(0, zen.CombatLevelBonusFor(3), "LVL 3 skills receive no LVL bonus");
+            Assert.AreEqual(1, Simulation.BoostWeakCombatLevel(zen, 0), "Weak LVL 0 boosts 0 -> 1");
+            Assert.AreEqual(2, Simulation.BoostCombatLevel(zen, 1), "LVL 1 boosts 1 -> 2");
+            Assert.AreEqual(2, Simulation.BoostCombatLevel(zen, 2), "LVL 2 stays 2");
+            Assert.AreEqual(3, ZenitsuF.Of(zen).EffectiveCombatLevel(zen), "Zenitsu F (LVL 3) must stay LVL 3");
+            Assert.AreEqual(2, Simulation.BoostDefenseLevel(zen, 1), "LVL 1 defense boosts 1 -> 2");
+            Assert.AreEqual(2, Simulation.BoostDefenseLevel(zen, 2), "LVL 2 defense stays 2");
+            Assert.AreEqual(3, Simulation.BoostDefenseLevel(zen, 3), "LVL 3 defense stays 3");
 
-            // Zenitsu Q charges 35% faster (3.0s full charge completes in ~2.23s).
+            // Items get neither LVL nor outgoing damage bonuses from Ilyasviel Blessing.
+            Assert.AreEqual(0, zen.ItemCombatLevelBonus, "Upgraded Ilya must not boost item combat LVL");
+            Assert.AreEqual(0, zen.ItemDefenseLevelBonus, "Upgraded Ilya must not boost item defense LVL");
+            Assert.AreEqual(1, Simulation.BoostItemCombatLevel(zen, 1), "LVL 1 item combat stays LVL 1");
+            Assert.AreEqual(1, Simulation.BoostItemDefenseLevel(zen, 1), "LVL 1 item defense stays LVL 1");
+            using (sim.BeginItemDamageScope(ItemId.PigBrick))
+                Assert.AreEqual(100f, sim.ApplyDamage(zen, enemy, 100f), 1e-2f, "Upgraded Ilya must not boost item damage");
+            using (sim.BeginAbilityDamageScope(zen, 0))
+                Assert.AreEqual(135f, sim.ApplyDamage(zen, enemy, 100f), 1e-2f, "Upgraded Ilya boosts hero ability damage by +35%");
+
+            // Zenitsu Q charges 50% faster (3.0s full charge completes in ~2.00s).
             Assert.IsTrue(sim.Apply(zen, Order.Cast(0, new Vector2(900f, 0f))));
-            Run(2.25);
-            Assert.IsNull(zen.Casting, "3s full charge finished early at 1.35x gain rate");
+            Run(2.05);
+            Assert.IsNull(zen.Casting, "3s full charge finished early at 1.50x gain rate");
             Assert.IsNotNull(zen.Dash);
 
-            // Also check Ikki W boosts 1 -> 2 -> 3, Ikki F-F (base LVL 3) boosts 3 -> 4, and LVL 5 caps at 5.
+            // Stacking with uncapped +1 (Mang) and -1 debuff (Ikki F only boosts Q/W/E, not F-F):
+            // LVL 1 + 1 Mang = 2 (Ilya cap 2 must NOT push it to 3); LVL 3 + 1 Mang = 4 (Ilya must NOT clamp Mang down).
             var (ikki, ilya2) = SpawnPair(Loadouts.Ikki, Loadouts.Ilyasviel, team: 0, x: -1000f);
-            Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, Vector2.Zero)));
-            Run(IkkiF.StanceTime + 0.05);
             sim.ApplyModifier<IlyasvielBlessingModifier>(ikki, ilya2, 20f);
-            Assert.AreEqual(3, ikki.Abilities[1].EffectiveCombatLevel(ikki), "Ikki W boosted 1 + 1 (F) + 1 (Ilya) -> 3");
-            Assert.AreEqual(4, IkkiFF.Of(ikki).EffectiveCombatLevel(ikki), "Ikki F-F base LVL 3 boosted -> 4");
+            Assert.AreEqual(2, ikki.Abilities[1].EffectiveCombatLevel(ikki), "Ikki W base LVL 1 boosted by Ilya -> 2");
+            Assert.AreEqual(3, IkkiFF.Of(ikki).EffectiveCombatLevel(ikki), "Ikki F-F base LVL 3 untouched by Ilya -> 3");
+            sim.ApplyModifier<MangModifier>(ikki, ikki, 20f).Stacks = 1;
+            Assert.AreEqual(2, ikki.Abilities[1].EffectiveCombatLevel(ikki), "Ikki W (1 + 1 Mang = 2) must not exceed LVL 2 via Ilya");
+            Assert.AreEqual(4, IkkiFF.Of(ikki).EffectiveCombatLevel(ikki), "Ikki F-F (3 + 1 Mang = 4) keeps uncapped Mang bonus");
             Assert.AreEqual(5, Simulation.BoostCombatLevel(ikki, 5), "Capped at LVL 5");
             Assert.AreEqual(6, Simulation.BoostCombatLevel(ikki, 6), "LVL 6 untouched");
         }
@@ -559,13 +582,10 @@ namespace Fbt.Core.Tests
             ClearCooldowns();
             var parrier = sim.Spawn(1, new Vector2(220f, 0f), 4000f, 300f, Loadouts.Ikki);
             IkkiD.Of(parrier).Radius = 0f;
-            Assert.IsTrue(sim.Apply(parrier, Order.Cast(4, Vector2.Zero))); // Ikki F -> CombatBoost (+1 LVL)
-            Run(IkkiF.StanceTime + 0.05);
-            sim.ApplyModifier<IlyasvielBlessingModifier>(parrier, enemyMaster, 10f); // +1 LVL -> LVL 3 parry
             Simulation.Face(parrier, -Vector2.UnitX, instant: true);
             Assert.IsTrue(sim.Apply(hero, Order.Cast(8, new Vector2(800f, 0f)).WithMaster()));
             Run(hCharge.HoldTime + HeraclesCharge.RoarTime - 0.05);
-            Assert.IsTrue(sim.Apply(parrier, Order.Cast(1, Vector2.Zero))); // LVL 3 parry
+            sim.ApplyDefense(parrier, parrier, 3, 1.5f, 360f, ParryKind.Reflect); // LVL 3 parry
             Run(0.4);
             Assert.AreNotEqual(hero.Id, hCharge.GrabbedUnitId, "Parried Heracles must never grab its own hero");
             Assert.IsFalse(hero.IsStunned, "Parried Heracles must never stun its own hero");

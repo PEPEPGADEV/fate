@@ -8,6 +8,17 @@ namespace Fbt.Core
     public sealed class AttackClock
     {
         internal AttackClock(int id, bool slowImmune = false) { Id = id; SlowImmune = slowImmune; }
+
+        internal void ResetForLaunch(int id, bool slowImmune = false)
+        {
+            Id = id;
+            SlowImmune = slowImmune;
+            multiplier = 1f;
+            capturedBy?.Clear();
+            SlowOwnerId = -1;
+            SlowRemaining = 0f;
+            SlowFactor = 1f;
+        }
         public int Id { get; private set; }
         public bool SlowImmune { get; private set; }
         float multiplier = 1f;
@@ -20,15 +31,19 @@ namespace Fbt.Core
                 multiplier = value;
             }
         }
-        internal readonly List<int> capturedBy = new List<int>();
+        List<int> capturedBy;
         public int SlowOwnerId { get; internal set; } = -1;
         public float SlowRemaining { get; internal set; }
         public float SlowFactor { get; internal set; } = 1f;
         public float Scale => Multiplier * (SlowOwnerId >= 0 ? SlowFactor : 1f);
 
+        internal bool IsCapturedBy(int ownerId) => capturedBy != null && capturedBy.Contains(ownerId);
+
+        internal void Capture(int ownerId) => (capturedBy ??= new List<int>(2)).Add(ownerId);
+
         internal void ReleaseOwner(int ownerId)
         {
-            capturedBy.Remove(ownerId);
+            capturedBy?.Remove(ownerId);
             if (SlowOwnerId == ownerId)
             {
                 SlowOwnerId = -1;
@@ -61,7 +76,8 @@ namespace Fbt.Core
             if (SlowImmune) flags |= FlagSlowImmune;
             if (multiplier != 1f) flags |= FlagMultiplier;
             if (SlowOwnerId >= 0) flags |= FlagSlowed;
-            if (capturedBy.Count > 0) flags |= FlagCaptured;
+            int capturedCount = capturedBy != null ? capturedBy.Count : 0;
+            if (capturedCount > 0) flags |= FlagCaptured;
             w.Write(flags);
             if ((flags & FlagMultiplier) != 0) w.Write(multiplier);
             if ((flags & FlagSlowed) != 0)
@@ -72,8 +88,8 @@ namespace Fbt.Core
             }
             if ((flags & FlagCaptured) != 0)
             {
-                WriteVarUInt(w, (uint)capturedBy.Count);
-                for (int i = 0; i < capturedBy.Count; i++) w.Write(capturedBy[i]);
+                WriteVarUInt(w, (uint)capturedCount);
+                for (int i = 0; i < capturedCount; i++) w.Write(capturedBy[i]);
             }
         }
 
@@ -112,14 +128,18 @@ namespace Fbt.Core
             clock.SlowOwnerId = slowOwnerId;
             clock.SlowRemaining = slowRemaining;
             clock.SlowFactor = slowFactor;
-            clock.capturedBy.Clear();
-            for (int i = 0; i < count; i++)
+            clock.capturedBy?.Clear();
+            if (count > 0)
             {
-                int owner = r.ReadInt32();
-                if (!HasAttackClockCaptor(sim.GetUnit(owner)) || clock.capturedBy.Contains(owner)) throw new InvalidDataException("Bad attack capture owner.");
-                clock.capturedBy.Add(owner);
+                var list = clock.capturedBy ??= new List<int>(count);
+                for (int i = 0; i < count; i++)
+                {
+                    int owner = r.ReadInt32();
+                    if (!HasAttackClockCaptor(sim.GetUnit(owner)) || list.Contains(owner)) throw new InvalidDataException("Bad attack capture owner.");
+                    list.Add(owner);
+                }
             }
-            if (clock.SlowOwnerId >= 0 && !clock.capturedBy.Contains(clock.SlowOwnerId)) throw new InvalidDataException("Missing attack capture owner.");
+            if (clock.SlowOwnerId >= 0 && !clock.IsCapturedBy(clock.SlowOwnerId)) throw new InvalidDataException("Missing attack capture owner.");
             return clock;
         }
 

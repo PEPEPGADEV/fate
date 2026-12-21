@@ -143,6 +143,7 @@ namespace Fbt.Core
         public override bool CanSteerActive(Unit caster) =>
             Stage == RicardoComboStage.Dashing || Stage == RicardoComboStage.Holding;
         internal override bool AffectsUnitHeight => true;
+        internal override bool CanElevateOtherUnits => true;
         internal override bool CollidesKnockbackWithUnits => true;
 
         public override bool IsLocked(Simulation sim, Unit caster) =>

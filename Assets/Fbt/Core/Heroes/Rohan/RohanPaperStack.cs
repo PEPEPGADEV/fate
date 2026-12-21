@@ -64,6 +64,8 @@ namespace Fbt.Core
 
         readonly List<StackEntry> stacks = new List<StackEntry>(4);
         readonly List<BurstHitEntry> burstHits = new List<BurstHitEntry>(16);
+        readonly List<StackEntry> scratchStacks = new List<StackEntry>(4);
+        readonly List<BurstHitEntry> scratchBurstHits = new List<BurstHitEntry>(16);
         int nextStackId;
         byte nextBurstId;
 
@@ -239,7 +241,7 @@ namespace Fbt.Core
             // 1. Advance armed chain-detonation timers from previous bursts before igniting new chains.
             if (hasDetonation)
             {
-                List<StackEntry> chainReady = null;
+                scratchStacks.Clear();
                 for (int i = stacks.Count - 1; i >= 0; i--)
                 {
                     var st = stacks[i];
@@ -248,20 +250,20 @@ namespace Fbt.Core
                     if (st.ChainRemaining <= Simulation.Epsilon)
                     {
                         stacks.RemoveAt(i);
-                        chainReady ??= new List<StackEntry>(4);
-                        chainReady.Add(st);
+                        scratchStacks.Add(st);
                     }
                     else
                     {
                         stacks[i] = st;
                     }
                 }
-                if (chainReady != null)
+                for (int i = 0; i < scratchStacks.Count; i++)
                 {
-                    for (int i = 0; i < chainReady.Count; i++)
-                        DetonateManuscript(sim, caster, chainReady[i], knockedVictim: null,
-                            aimDir: new Vector2(MathF.Cos(chainReady[i].FacingAngle), MathF.Sin(chainReady[i].FacingAngle)));
+                    var st = scratchStacks[i];
+                    DetonateManuscript(sim, caster, st, knockedVictim: null,
+                        aimDir: new Vector2(MathF.Cos(st.FacingAngle), MathF.Sin(st.FacingAngle)));
                 }
+                scratchStacks.Clear();
                 if (stacks.Count == 0) return;
             }
 
@@ -281,13 +283,12 @@ namespace Fbt.Core
                 {
                     var enemy = units[uIdx];
                     if (enemy == null || !enemy.IsAlive || enemy.Kind == UnitKind.Ward) continue;
+                    float dSq = Vector2.DistanceSquared(stack.Position, enemy.Position);
+                    if (dSq > reachSq) continue;
                     if (!sim.CanHitEnemy(caster, enemy, isDirect: false)) continue;
                     if (RohanThrowCarryModifier.Of(enemy) is RohanThrowCarryModifier carry
                         && carry.Phase == RohanThrowCarryModifier.ThrowPhase.GrabHold)
                         continue;
-
-                    float dSq = Vector2.DistanceSquared(stack.Position, enemy.Position);
-                    if (dSq > reachSq) continue;
 
                     bool knocked = enemy.LastHostileForcedMoveTick == sim.Tick;
                     if (triggerKnocked && !knocked) continue;
@@ -628,7 +629,7 @@ namespace Fbt.Core
             if (stackCount > MaxHardStacks)
                 throw new InvalidDataException("Bad RohanPaperStack stack count.");
 
-            var loadedStacks = stackCount > 0 ? new List<StackEntry>(stackCount) : null;
+            scratchStacks.Clear();
             for (int i = 0; i < stackCount; i++)
             {
                 int id = r.ReadUInt16();
@@ -642,7 +643,7 @@ namespace Fbt.Core
                     || !(rem > 0f && rem <= 120f) || !(dur > 0f && dur <= 120f) || rem > dur + 1e-3f
                     || !float.IsFinite(ang) || !(chain >= 0f && chain <= 10f))
                     throw new InvalidDataException("Bad RohanPaperStack entry.");
-                loadedStacks.Add(new StackEntry
+                scratchStacks.Add(new StackEntry
                 {
                     Id = id,
                     Position = new Vector2(px, py),
@@ -657,22 +658,24 @@ namespace Fbt.Core
             if (hitCount > MaxBurstHitEntries)
                 throw new InvalidDataException("Bad RohanPaperStack burst hit count.");
 
-            var loadedHits = hitCount > 0 ? new List<BurstHitEntry>(hitCount) : null;
+            scratchBurstHits.Clear();
             for (int i = 0; i < hitCount; i++)
             {
                 byte bid = r.ReadByte();
                 int uid = r.ReadInt32();
                 if (bid == 0 || uid < 0 || uid >= sim.Units.Count)
                     throw new InvalidDataException("Bad RohanPaperStack burst hit entry.");
-                loadedHits.Add(new BurstHitEntry { BurstId = bid, UnitId = uid });
+                scratchBurstHits.Add(new BurstHitEntry { BurstId = bid, UnitId = uid });
             }
 
             nextStackId = stackSeq;
             nextBurstId = burstSeq;
             stacks.Clear();
-            if (loadedStacks != null) stacks.AddRange(loadedStacks);
+            for (int i = 0; i < scratchStacks.Count; i++) stacks.Add(scratchStacks[i]);
+            scratchStacks.Clear();
             burstHits.Clear();
-            if (loadedHits != null) burstHits.AddRange(loadedHits);
+            for (int i = 0; i < scratchBurstHits.Count; i++) burstHits.Add(scratchBurstHits[i]);
+            scratchBurstHits.Clear();
         }
 
         internal override void ResetSnapshotState()

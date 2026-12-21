@@ -86,19 +86,12 @@ namespace Fbt.Core
             if (sim == null || !sim.IsAuthority || owner == null || !owner.IsAlive) return;
             float dur = HeiTalents.ElectricPropSurgeDuration
                 + (HeiTalents.HasConductiveOverload(owner) ? HeiTalents.ConductiveOverloadPropSurgeDurationBonus : 0f);
-            var existing = HeiShadowExitHasteModifier.Of(owner);
-            bool keepShadowExit = existing != null
-                && existing.SourceKind == HeiShadowExitHasteModifier.SourceShadowExit
-                && existing.Remaining > dur;
             var haste = sim.ApplyModifier<HeiShadowExitHasteModifier>(owner, owner, dur, isDirect: false);
             if (haste != null)
             {
                 haste.SpeedAbsolute = HeiTalents.ElectricPropSurgeMoveSpeed;
-                if (!keepShadowExit)
-                {
-                    haste.TotalDuration = MathF.Max(haste.Remaining, dur);
-                    haste.SourceKind = HeiShadowExitHasteModifier.SourceElectricSurge;
-                }
+                haste.TotalDuration = MathF.Max(haste.Remaining, dur);
+                haste.SourceKind = HeiShadowExitHasteModifier.SourceElectricSurge;
             }
             HeiE.Of(owner)?.ExtendActiveAmbush(sim, owner, HeiTalents.ElectricPropSurgeExtendEDuration);
         }

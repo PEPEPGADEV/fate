@@ -19,29 +19,72 @@ namespace Fbt.Core
         public const int TimeChannelCount = 5;
         public const int MaxBufferedOrders = 2;
 
-        internal readonly List<Modifier> modifiers = new List<Modifier>();
-        internal readonly List<Modifier> modifierPool = new List<Modifier>(8);
+        internal readonly ModifierList modifiers;
         internal readonly List<Ability> abilities = new List<Ability>();
         internal readonly List<Vector2> moveWaypoints = new List<Vector2>();
         internal long lastPathfindTick = -1;
         internal readonly ItemSlot[] inventory = new ItemSlot[ItemCatalog.TotalSlotCount];
-        internal readonly float[] itemCooldowns = new float[(int)ItemCatalog.MaxItemId + 1];
+        internal readonly ItemCooldownArray itemCooldowns;
+        internal ulong activeItemCooldownMask;
         internal readonly float[] channelScales = { 1f, 1f, 1f, 1f, 1f };
         internal readonly List<Order> bufferedOrders = new List<Order>(MaxBufferedOrders);
         internal Simulation ownerSim;
         internal bool hasHeightAbility;
+        internal bool hasCrossUnitHeightAbility;
         internal bool hasProjectileSpeedModifier;
         internal bool hasSpatialBarrier;
         internal bool hasDynamicTerrain;
         internal bool hasVisionIsolation;
         internal bool hasPropClutterAbility;
         internal bool hasAttackClockCaptor;
+        internal bool hasFirstPersonAbility;
+        internal bool hasFreePathingAbility;
+        internal bool hasCamoAbility;
+        internal bool hasHiddenFromMapAbility;
+        internal bool hasMoveSpeedAbility;
+        internal bool hasSlowImmunityAbility;
+        internal bool hasKnockbackBlocker;
+        internal bool hasTeamVisionSpots;
+        internal bool hasTrueSightAbility;
+        internal bool hasTargetRevealAbility;
+        internal bool hasVisionModifierAbility;
+        internal bool hasComboProtectedAbility;
+        internal bool hasComboAnchoredAbility;
+        internal bool hasPassiveStatsAbility;
+        internal bool hasPersistentInvisAbility;
+        internal bool hasHidesHealthAbility;
+        internal bool hasDirectOnlyAbility;
+        internal bool hasBlocksActionsAbility;
+        internal bool hasIgnoresStunActiveAbility;
+        internal bool hasSharesOwnerHealthAbility;
+        internal bool hasOverflowAbilities;
+        internal uint stepAlwaysMask;
+        internal uint stepWhileDeadMask;
+        internal uint stepAbilityMask;
+        internal uint stepPostTurnMask;
+        internal uint followAfterDashesMask;
+        internal uint selfHeightAbilityMask;
+        internal uint ticksCooldownWhileDeadMask;
+        internal uint knockbackBlockerMask;
+        internal int postCooldownModifierCount;
+        internal int cooldownTickRateModCount;
+        internal float CachedCooldownTimeScale = 1f;
+        internal float cachedModTimeScaleFactor = 1f;
+        internal float cachedCdModFactor = 1f;
+        internal bool hasGlobalTimeSlow;
+        DashState cachedDash;
+        DashState cachedDashAlt;
+        internal DashState finishingDash;
+        bool useAltDash;
+        KnockbackState cachedKnockback;
         Vector2? moveTarget;
         float baseTimeScale = 1f;
         float effectiveTimeScale = 1f;
 
         internal Unit(int id, int team, Vector2 position, float maxHealth, float moveSpeed, string loadout)
         {
+            modifiers = new ModifierList(this);
+            itemCooldowns = new ItemCooldownArray(this, (int)ItemCatalog.MaxItemId + 1);
             Id = id;
             Team = team;
             Loadout = loadout;
@@ -214,17 +257,39 @@ namespace Fbt.Core
             PendingCastAngle = 0f;
         }
         public ReadOnlySpan<ItemSlot> Inventory => inventory;
-        internal void ClearItemCooldowns() => Array.Clear(itemCooldowns, 0, itemCooldowns.Length);
-        public bool IsHiddenByItem => VanishStepModifier.Of(this)?.Hidden == true;
+        internal void ClearItemCooldowns() => itemCooldowns.Clear();
+        internal void RebuildActiveItemCooldownMask() => itemCooldowns.RebuildMask();
+        internal void RebuildModifierCaches()
+        {
+            int postCd = 0;
+            int cdRate = 0;
+            for (int i = 0; i < modifiers.Count; i++)
+            {
+                var m = modifiers[i];
+                m.IsAttached = true;
+                byte caps = GetModifierOverrideCaps(m.GetType());
+                if ((caps & ModCapStepPostCooldown) != 0) postCd++;
+                if ((caps & ModCapCooldownTickRate) != 0) cdRate++;
+            }
+            postCooldownModifierCount = postCd;
+            cooldownTickRateModCount = cdRate;
+            RefreshCooldownTimeScale();
+        }
+        public bool IsHiddenByItem => modifiers.Count > 0 && VanishStepModifier.Of(this)?.Hidden == true;
         public bool IsHiddenFromMap
         {
             get
             {
-                if (IsHiddenByItem) return true;
                 for (int i = 0; i < modifiers.Count; i++)
-                    if (modifiers[i].HidesFromMap) return true;
-                for (int i = 0; i < abilities.Count; i++)
-                    if (abilities[i].IsHiddenFromMapActive(this)) return true;
+                {
+                    var m = modifiers[i];
+                    if (m.HidesFromMap || (m is VanishStepModifier v && v.Hidden)) return true;
+                }
+                if (hasHiddenFromMapAbility)
+                {
+                    for (int i = 0; i < abilities.Count; i++)
+                        if (abilities[i].IsHiddenFromMapActive(this)) return true;
+                }
                 return false;
             }
         }
@@ -232,6 +297,7 @@ namespace Fbt.Core
         {
             get
             {
+                if (!hasSharesOwnerHealthAbility) return false;
                 for (int i = 0; i < abilities.Count; i++)
                     if (abilities[i].SharesOwnerHealth) return true;
                 return false;
@@ -333,8 +399,11 @@ namespace Fbt.Core
             get
             {
                 float bonus = 0f;
-                for (int i = 0; i < abilities.Count; i++)
-                    if (abilities[i] is IPassiveStatsAbility ps) bonus += ps.MaxHealthBonus(this);
+                if (hasPassiveStatsAbility)
+                {
+                    for (int i = 0; i < abilities.Count; i++)
+                        if (abilities[i] is IPassiveStatsAbility ps) bonus += ps.MaxHealthBonus(this);
+                }
                 return Math.Max(1f, BaseMaxHealth + bonus);
             }
             internal set => BaseMaxHealth = value;
@@ -348,6 +417,7 @@ namespace Fbt.Core
         {
             get
             {
+                if (!hasFreePathingAbility) return false;
                 for (int i = 0; i < abilities.Count; i++)
                     if (abilities[i].GrantsFreePathingActive(this)) return true;
                 return false;
@@ -374,6 +444,7 @@ namespace Fbt.Core
             get
             {
                 if (Kind == UnitKind.Master && MasterState == MasterState.LenLastStand) return true;
+                if (!hasDirectOnlyAbility) return false;
                 for (int i = 0; i < abilities.Count; i++)
                     if (abilities[i].IsDirectOnlyActive(this)) return true;
                 return false;
@@ -383,8 +454,11 @@ namespace Fbt.Core
         {
             get
             {
-                for (int i = 0; i < abilities.Count; i++)
-                    if (abilities[i].IsComboProtectedActive(this)) return true;
+                if (hasComboProtectedAbility)
+                {
+                    for (int i = 0; i < abilities.Count; i++)
+                        if (abilities[i].IsComboProtectedActive(this)) return true;
+                }
                 for (int i = 0; i < modifiers.Count; i++)
                     if (modifiers[i].GrantsComboProtection) return true;
                 return false;
@@ -430,6 +504,7 @@ namespace Fbt.Core
         {
             get
             {
+                if (!hasComboAnchoredAbility) return false;
                 for (int i = 0; i < abilities.Count; i++)
                     if (abilities[i].IsComboAnchoredActive(this)) return true;
                 return false;
@@ -491,6 +566,7 @@ namespace Fbt.Core
         {
             get
             {
+                if (!hasPassiveStatsAbility) return 1f;
                 float pct = 0f;
                 for (int i = 0; i < abilities.Count; i++)
                     if (abilities[i] is IPassiveStatsAbility ps) pct += ps.HealingEfficiencyPercent(this);
@@ -503,12 +579,15 @@ namespace Fbt.Core
             get
             {
                 float mr = BaseMagicResistance;
-                for (int i = 0; i < abilities.Count; i++)
+                if (hasPassiveStatsAbility)
                 {
-                    if (abilities[i] is IPassiveStatsAbility ps)
+                    for (int i = 0; i < abilities.Count; i++)
                     {
-                        if (ps.ForcesZeroMagicResistance(this)) return 0f;
-                        mr += ps.MagicResistanceBonus(this);
+                        if (abilities[i] is IPassiveStatsAbility ps)
+                        {
+                            if (ps.ForcesZeroMagicResistance(this)) return 0f;
+                            mr += ps.MagicResistanceBonus(this);
+                        }
                     }
                 }
                 for (int i = 0; i < modifiers.Count; i++)
@@ -532,21 +611,27 @@ namespace Fbt.Core
             get
             {
                 bool ignoreSlows = false;
-                for (int i = 0; i < abilities.Count; i++)
-                    if (abilities[i].IgnoresMoveSpeedSlowsActive(this)) { ignoreSlows = true; break; }
+                if (hasSlowImmunityAbility)
+                {
+                    for (int i = 0; i < abilities.Count; i++)
+                        if (abilities[i].IgnoresMoveSpeedSlowsActive(this)) { ignoreSlows = true; break; }
+                }
                 for (int i = 0; i < modifiers.Count && !ignoreSlows; i++)
                     if (modifiers[i].IgnoresMoveSpeedSlows) { ignoreSlows = true; break; }
                 float absolute = -1f, flat = 0f, percent = 0f;
                 float cap = Math.Max(DefaultMoveSpeedCap, MoveSpeed);
                 float hardCap = -1f;
-                for (int i = 0; i < abilities.Count; i++)
+                if (hasMoveSpeedAbility)
                 {
-                    if (abilities[i] is IPassiveStatsAbility ps)
+                    for (int i = 0; i < abilities.Count; i++)
                     {
-                        float bonus = ps.MoveSpeedBonus(this);
-                        if (!ignoreSlows || bonus > 0f) flat += bonus;
-                        float abCap = ps.MoveSpeedCap(this);
-                        if (abCap > cap) cap = abCap;
+                        if (abilities[i] is IPassiveStatsAbility ps)
+                        {
+                            float bonus = ps.MoveSpeedBonus(this);
+                            if (!ignoreSlows || bonus > 0f) flat += bonus;
+                            float abCap = ps.MoveSpeedCap(this);
+                            if (abCap > cap) cap = abCap;
+                        }
                     }
                 }
                 foreach (var m in modifiers)
@@ -606,11 +691,30 @@ namespace Fbt.Core
             set
             {
                 BaseTimeScale = value;
-                effectiveTimeScale = baseTimeScale;
+                SetEffectiveTimeScale(baseTimeScale);
             }
         }
 
-        internal void SetEffectiveTimeScale(float value) => effectiveTimeScale = Math.Max(value, 0.0001f);
+        internal void SetEffectiveTimeScale(float value)
+        {
+            effectiveTimeScale = Math.Max(value, 0.0001f);
+            CachedCooldownTimeScale = Math.Max(0.0001f, effectiveTimeScale * channelScales[(int)TimeChannel.Cooldown] * cachedCdModFactor);
+        }
+
+        internal void RefreshCooldownTimeScale()
+        {
+            float cdFactor = 1f;
+            if (cooldownTickRateModCount > 0)
+            {
+                for (int i = 0; i < modifiers.Count; i++)
+                {
+                    float c = modifiers[i].CooldownTickRateMultiplier;
+                    if (c != 1f) cdFactor *= Math.Max(0.01f, c);
+                }
+            }
+            cachedCdModFactor = cdFactor;
+            CachedCooldownTimeScale = Math.Max(0.0001f, effectiveTimeScale * channelScales[(int)TimeChannel.Cooldown] * cdFactor);
+        }
 
         internal float ModifierTimeScaleFactor()
         {
@@ -633,16 +737,24 @@ namespace Fbt.Core
             if (float.IsNaN(multiplier) || float.IsInfinity(multiplier))
                 throw new ArgumentOutOfRangeException(nameof(multiplier), multiplier, "Channel multiplier must be finite.");
             channelScales[(int)channel] = Math.Max(multiplier, 0.0001f);
+            if (channel == TimeChannel.Cooldown)
+                CachedCooldownTimeScale = Math.Max(0.0001f, effectiveTimeScale * channelScales[(int)TimeChannel.Cooldown] * cachedCdModFactor);
         }
 
         public void ClearChannelMultiplier(TimeChannel channel)
         {
-            if ((uint)channel < TimeChannelCount) channelScales[(int)channel] = 1f;
+            if ((uint)channel < TimeChannelCount)
+            {
+                channelScales[(int)channel] = 1f;
+                if (channel == TimeChannel.Cooldown)
+                    CachedCooldownTimeScale = Math.Max(0.0001f, effectiveTimeScale * cachedCdModFactor);
+            }
         }
 
         public void ClearAllChannelMultipliers()
         {
             for (int i = 0; i < TimeChannelCount; i++) channelScales[i] = 1f;
+            CachedCooldownTimeScale = Math.Max(0.0001f, effectiveTimeScale * cachedCdModFactor);
         }
 
         public float TimeScaleFor(TimeChannel channel)
@@ -650,6 +762,8 @@ namespace Fbt.Core
             float scale = effectiveTimeScale * GetChannelMultiplier(channel);
             if (channel == TimeChannel.Cooldown)
             {
+                if (cooldownTickRateModCount == 0)
+                    return Math.Max(0.0001f, scale);
                 for (int i = 0; i < modifiers.Count; i++)
                 {
                     float m = modifiers[i].CooldownTickRateMultiplier;
@@ -686,6 +800,7 @@ namespace Fbt.Core
         {
             get
             {
+                if (!hasPassiveStatsAbility) return 0f;
                 float bonus = 0f;
                 for (int i = 0; i < abilities.Count; i++)
                     if (abilities[i] is IPassiveStatsAbility ps) bonus += ps.AllStatsBonus(this);
@@ -699,8 +814,11 @@ namespace Fbt.Core
             get
             {
                 float v = BaseStrength + PassiveAllStatsBonus, pct = 0f;
-                for (int i = 0; i < abilities.Count; i++)
-                    if (abilities[i] is IPassiveStatsAbility ps) v += ps.StrengthBonus(this);
+                if (hasPassiveStatsAbility)
+                {
+                    for (int i = 0; i < abilities.Count; i++)
+                        if (abilities[i] is IPassiveStatsAbility ps) v += ps.StrengthBonus(this);
+                }
                 foreach (var m in modifiers) { v += m.StrengthBonus; pct += m.AllStatsPercent; }
                 return Math.Max(0f, v * Math.Max(0f, 1f + pct / 100f));
             }
@@ -713,8 +831,11 @@ namespace Fbt.Core
             get
             {
                 float agility = BaseAgility + PassiveAllStatsBonus, pct = 0f;
-                for (int i = 0; i < abilities.Count; i++)
-                    if (abilities[i] is IPassiveStatsAbility ps) agility += ps.AgilityBonus(this);
+                if (hasPassiveStatsAbility)
+                {
+                    for (int i = 0; i < abilities.Count; i++)
+                        if (abilities[i] is IPassiveStatsAbility ps) agility += ps.AgilityBonus(this);
+                }
                 foreach (var m in modifiers) { agility += m.AgilityBonus; pct += m.AllStatsPercent; }
                 return Math.Max(0f, agility * Math.Max(0f, 1f + pct / 100f));
             }
@@ -725,8 +846,11 @@ namespace Fbt.Core
             get
             {
                 float v = BaseIntelligence + PassiveAllStatsBonus, pct = 0f;
-                for (int i = 0; i < abilities.Count; i++)
-                    if (abilities[i] is IPassiveStatsAbility ps) v += ps.IntelligenceBonus(this);
+                if (hasPassiveStatsAbility)
+                {
+                    for (int i = 0; i < abilities.Count; i++)
+                        if (abilities[i] is IPassiveStatsAbility ps) v += ps.IntelligenceBonus(this);
+                }
                 foreach (var m in modifiers) { v += m.IntelligenceBonus; pct += m.AllStatsPercent; }
                 return Math.Max(0f, v * Math.Max(0f, 1f + pct / 100f));
             }
@@ -829,8 +953,11 @@ namespace Fbt.Core
             {
                 foreach (var m in modifiers)
                     if (m is InvisibleModifier || m.GrantsUncancelableInvisibility) return true;
-                for (int i = 0; i < abilities.Count; i++)
-                    if (abilities[i] is IPassiveStatsAbility ps && ps.GrantsPersistentInvisibility(this)) return true;
+                if (hasPersistentInvisAbility)
+                {
+                    for (int i = 0; i < abilities.Count; i++)
+                        if (abilities[i] is IPassiveStatsAbility ps && ps.GrantsPersistentInvisibility(this)) return true;
+                }
                 return false;
             }
         }
@@ -840,8 +967,11 @@ namespace Fbt.Core
         {
             get
             {
-                for (int i = 0; i < abilities.Count; i++)
-                    if (abilities[i] is IPassiveStatsAbility ps && ps.GrantsCamouflage(this)) return true;
+                if (hasCamoAbility)
+                {
+                    for (int i = 0; i < abilities.Count; i++)
+                        if (abilities[i] is IPassiveStatsAbility ps && ps.GrantsCamouflage(this)) return true;
+                }
                 for (int i = 0; i < modifiers.Count; i++)
                     if (modifiers[i].GrantsCamouflage) return true;
                 return false;
@@ -853,6 +983,7 @@ namespace Fbt.Core
         {
             get
             {
+                if (!hasHidesHealthAbility) return false;
                 for (int i = 0; i < abilities.Count; i++)
                     if (abilities[i] is IPassiveStatsAbility ps && ps.HidesHealthFromEnemies(this)) return true;
                 return false;
@@ -934,12 +1065,13 @@ namespace Fbt.Core
         public float OutgoingDamageMultiplierFor(Unit target) =>
             OutgoingDamageMultiplierFor(target, isDamageOverTime: false);
 
-        internal float OutgoingDamageMultiplierFor(Unit target, bool isDamageOverTime)
+        internal float OutgoingDamageMultiplierFor(Unit target, bool isDamageOverTime, bool isItem = false)
         {
             float pct = 0f, factor = 1f;
             foreach (var m in modifiers)
             {
                 if (isDamageOverTime && !m.AffectsDamageOverTime) continue;
+                if (isItem && !m.OutgoingDamageAppliesToItems) continue;
                 pct += m.OutgoingDamagePercent;
                 factor *= m.OutgoingDamageFactor;
                 if (target != null) factor *= m.OutgoingDamageFactorAgainst(target);
@@ -999,8 +1131,11 @@ namespace Fbt.Core
                 pct += m.IncomingDamageAmpPercent;
                 if (source != null) factor *= m.IncomingDamageFactorFrom(source, sourceHero);
             }
-            for (int i = 0; i < abilities.Count; i++)
-                if (abilities[i] is IPassiveStatsAbility ps) pct += ps.IncomingDamageAmpPercent(this);
+            if (hasPassiveStatsAbility)
+            {
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i] is IPassiveStatsAbility ps) pct += ps.IncomingDamageAmpPercent(this);
+            }
             return Math.Max(0f, (1f + pct / 100f) * factor);
         }
 
@@ -1081,44 +1216,50 @@ namespace Fbt.Core
             }
         }
 
-        public int CombatLevelBonus
-        {
-            get
-            {
-                int bonus = 0;
-                foreach (var m in modifiers) bonus += m.CombatLevelBonus;
-                return bonus;
-            }
-        }
+        public int CombatLevelBonus => CombatLevelBonusFor(1);
 
-        public int DefenseLevelBonus
-        {
-            get
-            {
-                int bonus = 0;
-                foreach (var m in modifiers) bonus += m.DefenseLevelBonus;
-                return bonus;
-            }
-        }
+        public int DefenseLevelBonus => DefenseLevelBonusFor(1);
 
-        public int ItemCombatLevelBonus
-        {
-            get
-            {
-                int bonus = 0;
-                foreach (var m in modifiers) if (m.CombatLevelAppliesToItems) bonus += m.CombatLevelBonus;
-                return bonus;
-            }
-        }
+        public int ItemCombatLevelBonus => ItemCombatLevelBonusFor(1);
 
-        public int ItemDefenseLevelBonus
+        public int ItemDefenseLevelBonus => ItemDefenseLevelBonusFor(1);
+
+        public int CombatLevelBonusFor(int baseLevel, Modifier exclude = null) =>
+            ComputeLevelBonus(baseLevel, isDefense: false, isItem: false, exclude);
+
+        public int DefenseLevelBonusFor(int baseLevel) =>
+            ComputeLevelBonus(baseLevel, isDefense: true, isItem: false);
+
+        public int ItemCombatLevelBonusFor(int baseLevel) =>
+            ComputeLevelBonus(baseLevel, isDefense: false, isItem: true);
+
+        public int ItemDefenseLevelBonusFor(int baseLevel) =>
+            ComputeLevelBonus(baseLevel, isDefense: true, isItem: true);
+
+        int ComputeLevelBonus(int baseLevel, bool isDefense, bool isItem, Modifier exclude = null)
         {
-            get
+            int uncapped = 0;
+            for (int i = 0; i < modifiers.Count; i++)
             {
-                int bonus = 0;
-                foreach (var m in modifiers) if (m.CombatLevelAppliesToItems) bonus += m.DefenseLevelBonus;
-                return bonus;
+                var m = modifiers[i];
+                if (m == exclude || (isItem && !m.CombatLevelAppliesToItems)) continue;
+                int b = isDefense ? m.DefenseLevelBonus : m.CombatLevelBonus;
+                if (b == 0) continue;
+                int cap = isDefense ? m.DefenseLevelBonusCap : m.CombatLevelBonusCap;
+                if (b < 0 || cap >= 5) uncapped += b;
             }
+            int current = baseLevel + uncapped;
+            for (int i = 0; i < modifiers.Count; i++)
+            {
+                var m = modifiers[i];
+                if (m == exclude || (isItem && !m.CombatLevelAppliesToItems)) continue;
+                int b = isDefense ? m.DefenseLevelBonus : m.CombatLevelBonus;
+                if (b <= 0) continue;
+                int cap = isDefense ? m.DefenseLevelBonusCap : m.CombatLevelBonusCap;
+                if (cap >= 5) continue;
+                if (current < cap) current = Math.Min(cap, current + b);
+            }
+            return current - baseLevel;
         }
 
         public bool AllowsZeroLevelReduction
@@ -1156,6 +1297,7 @@ namespace Fbt.Core
             get
             {
                 if (HasModifierActionBlocker) return true;
+                if (!hasBlocksActionsAbility) return false;
                 for (int i = 0; i < abilities.Count; i++)
                     if (abilities[i].BlocksActions(this)) return true;
                 return false;
@@ -1172,60 +1314,178 @@ namespace Fbt.Core
             }
         }
 
-        const byte CapProjectileSpeed = 1 << 0;
-        const byte CapVisionIsolation = 1 << 1;
-        const byte CapPropClutter = 1 << 2;
-        const int MaxPooledModifiers = 16;
+        const uint CapProjectileSpeed   = 1u << 0;
+        const uint CapVisionIsolation   = 1u << 1;
+        const uint CapPropClutter       = 1u << 2;
+        const uint CapStepAlways        = 1u << 3;
+        const uint CapStepWhileDead     = 1u << 4;
+        const uint CapStepAbility       = 1u << 5;
+        const uint CapStepPostTurn      = 1u << 6;
+        const uint CapFollowAfterDashes = 1u << 7;
+        const uint CapUnitHeight        = 1u << 8;
+        const uint CapFirstPerson       = 1u << 9;
+        const uint CapFreePathing       = 1u << 10;
+        const uint CapCamo              = 1u << 11;
+        const uint CapHiddenFromMap     = 1u << 12;
+        const uint CapMoveSpeed         = 1u << 13;
+        const uint CapSlowImmunity      = 1u << 14;
+        const uint CapKnockbackBlocker  = 1u << 15;
+        const uint CapTeamVisionSpots   = 1u << 16;
+        const uint CapTrueSight         = 1u << 17;
+        const uint CapTargetReveal      = 1u << 18;
+        const uint CapVisionModifier    = 1u << 19;
+        const uint CapDynamicTerrain    = 1u << 20;
+        const uint CapComboProtected    = 1u << 21;
+        const uint CapComboAnchored     = 1u << 22;
+        const uint CapTicksCdWhileDead  = 1u << 23;
+        const uint CapPassiveStats      = 1u << 24;
+        const uint CapPersistentInvis   = 1u << 25;
+        const uint CapHidesHealth       = 1u << 26;
+        const uint CapDirectOnly        = 1u << 27;
+        const uint CapBlocksActions     = 1u << 28;
+        const uint CapIgnoresStunActive = 1u << 29;
+        const uint CapSharesOwnerHealth = 1u << 30;
 
-        static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, byte> AbilityOverrideCaps =
+        internal const byte ModCapStepPostCooldown = 1 << 0;
+        internal const byte ModCapCooldownTickRate = 1 << 1;
+
+        static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, uint> AbilityOverrideCaps =
+            new System.Collections.Concurrent.ConcurrentDictionary<Type, uint>();
+
+        static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, byte> ModifierOverrideCaps =
             new System.Collections.Concurrent.ConcurrentDictionary<Type, byte>();
 
-        static byte GetAbilityOverrideCaps(Type type) => AbilityOverrideCaps.GetOrAdd(type, ComputeAbilityOverrideCaps);
+        static uint GetAbilityOverrideCaps(Type type) => AbilityOverrideCaps.GetOrAdd(type, ComputeAbilityOverrideCaps);
 
-        static byte ComputeAbilityOverrideCaps(Type type)
+        internal static byte GetModifierOverrideCaps(Type type) => ModifierOverrideCaps.GetOrAdd(type, ComputeModifierOverrideCaps);
+
+        static bool MatchesMethodOrIface(string fullName, string simpleName) =>
+            fullName == simpleName
+            || (fullName.Length > simpleName.Length
+                && fullName[fullName.Length - simpleName.Length - 1] == '.'
+                && fullName.EndsWith(simpleName, StringComparison.Ordinal));
+
+        static uint ComputeAbilityOverrideCaps(Type type)
+        {
+            const System.Reflection.BindingFlags DeclaredFlags =
+                System.Reflection.BindingFlags.DeclaredOnly | System.Reflection.BindingFlags.Instance
+                | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+            uint mask = 0u;
+            bool isPassiveStats = typeof(IPassiveStatsAbility).IsAssignableFrom(type);
+            if (isPassiveStats) mask |= CapPassiveStats;
+            if (typeof(IFirstPersonModeAbility).IsAssignableFrom(type)) mask |= CapFirstPerson;
+            if (typeof(INonComboKnockbackGuardAbility).IsAssignableFrom(type)) mask |= CapKnockbackBlocker;
+            if (typeof(ITeamVisionSpotsAbility).IsAssignableFrom(type)) mask |= CapTeamVisionSpots;
+            if (typeof(IDynamicTerrainAbility).IsAssignableFrom(type)) mask |= CapDynamicTerrain;
+
+            var baseType = typeof(Ability);
+            for (var t = type; t != null && t != baseType; t = t.BaseType)
+            {
+                var methods = t.GetMethods(DeclaredFlags);
+                for (int i = 0; i < methods.Length; i++)
+                {
+                    string name = methods[i].Name;
+                    if (name == nameof(Ability.ModifyProjectileSpeedScale)) mask |= CapProjectileSpeed;
+                    else if (name == nameof(Ability.IsolatesEnemyVisionActive)) mask |= CapVisionIsolation;
+                    else if (name == nameof(Ability.EnablesProceduralMapClutter) || name == nameof(Ability.InteractivePropReach)) mask |= CapPropClutter;
+                    else if (name == nameof(Ability.StepAlways)) mask |= CapStepAlways;
+                    else if (name == nameof(Ability.StepWhileDead)) mask |= CapStepWhileDead;
+                    else if (name == nameof(Ability.StepAbility)) mask |= CapStepAbility;
+                    else if (name == nameof(Ability.StepPostTurn)) mask |= CapStepPostTurn;
+                    else if (name == nameof(Ability.FollowAfterDashes)) mask |= CapFollowAfterDashes;
+                    else if (name == nameof(Ability.UnitHeight)) mask |= CapUnitHeight;
+                    else if (name == nameof(Ability.GrantsFreePathingActive)) mask |= CapFreePathing;
+                    else if (name == nameof(Ability.IsHiddenFromMapActive)) mask |= CapHiddenFromMap;
+                    else if (name == nameof(Ability.IgnoresMoveSpeedSlowsActive)) mask |= CapSlowImmunity | CapMoveSpeed;
+                    else if (name == nameof(Ability.BlocksTargetKnockback)) mask |= CapKnockbackBlocker;
+                    else if (name == nameof(Ability.GrantsTrueSightInVision)) mask |= CapTrueSight;
+                    else if (name == nameof(Ability.RevealsTargetWithTrueSight)) mask |= CapTargetReveal;
+                    else if (name == nameof(Ability.TryModifyVision)) mask |= CapVisionModifier;
+                    else if (name == nameof(Ability.IsComboProtectedActive)) mask |= CapComboProtected;
+                    else if (name == nameof(Ability.IsComboAnchoredActive)) mask |= CapComboAnchored;
+                    else if (name == "get_" + nameof(Ability.TicksCooldownWhileDead)) mask |= CapTicksCdWhileDead;
+                    else if (name == nameof(Ability.IsDirectOnlyActive)) mask |= CapDirectOnly;
+                    else if (name == nameof(Ability.BlocksActions)) mask |= CapBlocksActions;
+                    else if (name == nameof(Ability.IgnoresStunDuringActive)) mask |= CapIgnoresStunActive;
+                    else if (name == "get_" + nameof(Ability.SharesOwnerHealth)) mask |= CapSharesOwnerHealth;
+                    else if (isPassiveStats)
+                    {
+                        if (MatchesMethodOrIface(name, nameof(IPassiveStatsAbility.GrantsCamouflage))) mask |= CapCamo;
+                        else if (MatchesMethodOrIface(name, nameof(IPassiveStatsAbility.MoveSpeedBonus))
+                            || MatchesMethodOrIface(name, nameof(IPassiveStatsAbility.MoveSpeedCap))) mask |= CapMoveSpeed;
+                        else if (MatchesMethodOrIface(name, nameof(IPassiveStatsAbility.VisionRadiusBonus))) mask |= CapVisionModifier;
+                        else if (MatchesMethodOrIface(name, nameof(IPassiveStatsAbility.GrantsPersistentInvisibility))) mask |= CapPersistentInvis;
+                        else if (MatchesMethodOrIface(name, nameof(IPassiveStatsAbility.HidesHealthFromEnemies))) mask |= CapHidesHealth;
+                    }
+                }
+            }
+            return mask;
+        }
+
+        static byte ComputeModifierOverrideCaps(Type type)
         {
             const System.Reflection.BindingFlags Flags =
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
             byte mask = 0;
-            var baseType = typeof(Ability);
+            var baseType = typeof(Modifier);
             var methods = type.GetMethods(Flags);
             for (int i = 0; i < methods.Length; i++)
             {
                 var m = methods[i];
                 if (m.DeclaringType == baseType) continue;
                 string name = m.Name;
-                if (name == nameof(Ability.ModifyProjectileSpeedScale)) mask |= CapProjectileSpeed;
-                else if (name == nameof(Ability.IsolatesEnemyVisionActive)) mask |= CapVisionIsolation;
-                else if (name == nameof(Ability.EnablesProceduralMapClutter) || name == nameof(Ability.InteractivePropReach)) mask |= CapPropClutter;
+                if (name == nameof(Modifier.StepPostCooldown)) mask |= ModCapStepPostCooldown;
+                else if (name == "get_" + nameof(Modifier.CooldownTickRateMultiplier)) mask |= ModCapCooldownTickRate;
             }
             return mask;
         }
 
-        internal Modifier RentPooledModifier(int modTypeId)
+        internal DashState ObtainDashForLaunch(Vector2 destination, float speed, int abilityIndex, DashParams p)
         {
-            for (int i = modifierPool.Count - 1; i >= 0; i--)
-            {
-                if (ModifierTypes.IdOf(modifierPool[i]) == modTypeId)
-                {
-                    var m = modifierPool[i];
-                    int last = modifierPool.Count - 1;
-                    modifierPool[i] = modifierPool[last];
-                    modifierPool.RemoveAt(last);
-                    return m;
-                }
-            }
-            return null;
+            useAltDash = !useAltDash;
+            ref var slot = ref (useAltDash ? ref cachedDashAlt : ref cachedDash);
+            if (ReferenceEquals(slot, Dash) || ReferenceEquals(slot, finishingDash))
+                slot = ref (useAltDash ? ref cachedDash : ref cachedDashAlt);
+            if (slot == null)
+                slot = new DashState(destination, speed, abilityIndex, p);
+            else
+                slot.ResetForLaunch(destination, speed, abilityIndex, p);
+            return slot;
         }
 
-        internal void ReturnPooledModifier(Modifier m)
+        internal DashState ObtainDashForSnapshot(Vector2 destination, float speed, int abilityIndex, DashParams p, float elapsed, int hitSegment)
         {
-            if (m == null) return;
-            m.Parent = null;
-            m.Caster = null;
-            m.Remaining = 0f;
-            if (modifierPool.Count < MaxPooledModifiers)
-                modifierPool.Add(m);
+            var target = Dash ?? cachedDash;
+            if (target == null)
+            {
+                target = new DashState(destination, speed, abilityIndex, p) { Elapsed = elapsed, HitSegmentIndex = hitSegment };
+                cachedDash = target;
+            }
+            else
+            {
+                target.ResetFromSnapshot(destination, speed, abilityIndex, p, elapsed, hitSegment);
+            }
+            return target;
         }
+
+        internal KnockbackState ObtainKnockback(Vector2 start, Vector2 end, float duration, int clockOwnerId, float elapsed = 0f, float height = 0f,
+            int sourceAbilityIndex = -1, bool passThroughTerrain = false, byte startZone = 0, ushort startComponent = 0,
+            bool sweepEnemies = false, bool suppressImpactCallback = false)
+        {
+            if (cachedKnockback == null)
+                cachedKnockback = new KnockbackState(start, end, duration, clockOwnerId, elapsed, height, sourceAbilityIndex, passThroughTerrain, startZone, startComponent, sweepEnemies, suppressImpactCallback);
+            else
+                cachedKnockback.Reset(start, end, duration, clockOwnerId, elapsed, height, sourceAbilityIndex, passThroughTerrain, startZone, startComponent, sweepEnemies, suppressImpactCallback);
+            return cachedKnockback;
+        }
+
+        internal KnockbackState ObtainKnockbackForSnapshot(Vector2 start, Vector2 end, float duration, int clockOwnerId, float elapsed, float height,
+            int sourceAbilityIndex, bool passThroughTerrain, byte startZone, ushort startComponent, bool sweepEnemies, bool suppressImpactCallback) =>
+            ObtainKnockback(start, end, duration, clockOwnerId, elapsed, height, sourceAbilityIndex, passThroughTerrain, startZone, startComponent, sweepEnemies, suppressImpactCallback);
+
+        internal Modifier RentPooledModifier(int modTypeId) => ownerSim?.RentPooledModifier(modTypeId);
+
+        internal void ReturnPooledModifier(Modifier m) => ownerSim?.ReturnPooledModifier(m);
 
         internal void SnapPosition(Vector2 position, long teleportTick = -1)
         {
@@ -1238,31 +1498,282 @@ namespace Fbt.Core
         {
             abilities.Clear();
             hasHeightAbility = false;
+            hasCrossUnitHeightAbility = false;
             hasProjectileSpeedModifier = false;
             hasSpatialBarrier = false;
             hasDynamicTerrain = false;
             hasVisionIsolation = false;
             hasPropClutterAbility = false;
             hasAttackClockCaptor = false;
+            hasFirstPersonAbility = false;
+            hasFreePathingAbility = false;
+            hasCamoAbility = false;
+            hasHiddenFromMapAbility = false;
+            hasMoveSpeedAbility = false;
+            hasSlowImmunityAbility = false;
+            hasKnockbackBlocker = false;
+            hasTeamVisionSpots = false;
+            hasTrueSightAbility = false;
+            hasTargetRevealAbility = false;
+            hasVisionModifierAbility = false;
+            hasComboProtectedAbility = false;
+            hasComboAnchoredAbility = false;
+            hasPassiveStatsAbility = false;
+            hasPersistentInvisAbility = false;
+            hasHidesHealthAbility = false;
+            hasDirectOnlyAbility = false;
+            hasBlocksActionsAbility = false;
+            hasIgnoresStunActiveAbility = false;
+            hasSharesOwnerHealthAbility = false;
+            hasOverflowAbilities = false;
+            stepAlwaysMask = 0u;
+            stepWhileDeadMask = 0u;
+            stepAbilityMask = 0u;
+            stepPostTurnMask = 0u;
+            followAfterDashesMask = 0u;
+            selfHeightAbilityMask = 0u;
+            ticksCooldownWhileDeadMask = 0u;
+            knockbackBlockerMask = 0u;
             ClearPendingCast();
             if (ownerSim != null) ownerSim.abilityTopologyVersion++;
         }
 
         public T AddAbility<T>(T ability) where T : Ability
         {
+            int idx = abilities.Count;
             abilities.Add(ability);
-            if (ability.AffectsUnitHeight) hasHeightAbility = true;
+            uint bit = idx < 32 ? (1u << idx) : 0u;
+            if (idx >= 32) hasOverflowAbilities = true;
             if (ability is ISpatialBarrierAbility) hasSpatialBarrier = true;
-            if (ability is IDynamicTerrainAbility) hasDynamicTerrain = true;
             if (ability is IAttackClockCaptor) hasAttackClockCaptor = true;
-            byte caps = GetAbilityOverrideCaps(ability.GetType());
+            uint caps = GetAbilityOverrideCaps(ability.GetType());
             if ((caps & CapProjectileSpeed) != 0) hasProjectileSpeedModifier = true;
             if ((caps & CapVisionIsolation) != 0) hasVisionIsolation = true;
             if ((caps & CapPropClutter) != 0) hasPropClutterAbility = true;
+            if ((caps & CapStepAlways) != 0) stepAlwaysMask |= bit;
+            if ((caps & CapStepWhileDead) != 0) stepWhileDeadMask |= bit;
+            if ((caps & CapStepAbility) != 0) stepAbilityMask |= bit;
+            if ((caps & CapStepPostTurn) != 0) stepPostTurnMask |= bit;
+            if ((caps & CapFollowAfterDashes) != 0) followAfterDashesMask |= bit;
+            if ((caps & CapUnitHeight) != 0 || ability.AffectsUnitHeight || ability.CanElevateOtherUnits)
+            {
+                hasHeightAbility = true;
+                selfHeightAbilityMask |= bit;
+            }
+            if (ability.CanElevateOtherUnits) hasCrossUnitHeightAbility = true;
+            if ((caps & CapFirstPerson) != 0) hasFirstPersonAbility = true;
+            if ((caps & CapFreePathing) != 0) hasFreePathingAbility = true;
+            if ((caps & CapCamo) != 0) hasCamoAbility = true;
+            if ((caps & CapHiddenFromMap) != 0) hasHiddenFromMapAbility = true;
+            if ((caps & CapMoveSpeed) != 0) hasMoveSpeedAbility = true;
+            if ((caps & CapSlowImmunity) != 0) hasSlowImmunityAbility = true;
+            if ((caps & CapKnockbackBlocker) != 0)
+            {
+                hasKnockbackBlocker = true;
+                knockbackBlockerMask |= bit;
+            }
+            if ((caps & CapTeamVisionSpots) != 0) hasTeamVisionSpots = true;
+            if ((caps & CapTrueSight) != 0) hasTrueSightAbility = true;
+            if ((caps & CapTargetReveal) != 0) hasTargetRevealAbility = true;
+            if ((caps & CapVisionModifier) != 0) hasVisionModifierAbility = true;
+            if ((caps & CapDynamicTerrain) != 0) hasDynamicTerrain = true;
+            if ((caps & CapComboProtected) != 0) hasComboProtectedAbility = true;
+            if ((caps & CapComboAnchored) != 0) hasComboAnchoredAbility = true;
+            if ((caps & CapTicksCdWhileDead) != 0 || ability.TicksCooldownWhileDead) ticksCooldownWhileDeadMask |= bit;
+            if ((caps & CapPassiveStats) != 0) hasPassiveStatsAbility = true;
+            if ((caps & CapPersistentInvis) != 0) hasPersistentInvisAbility = true;
+            if ((caps & CapHidesHealth) != 0) hasHidesHealthAbility = true;
+            if ((caps & CapDirectOnly) != 0) hasDirectOnlyAbility = true;
+            if ((caps & CapBlocksActions) != 0) hasBlocksActionsAbility = true;
+            if ((caps & CapIgnoresStunActive) != 0) hasIgnoresStunActiveAbility = true;
+            if ((caps & CapSharesOwnerHealth) != 0 || ability.SharesOwnerHealth) hasSharesOwnerHealthAbility = true;
             if (ownerSim != null) ownerSim.abilityTopologyVersion++;
             return ability;
         }
 
         public bool HasAbility(Ability ability) => abilities.Contains(ability);
+
+        /// <summary>Maintains <see cref="Modifier.IsAttached"/> and per-unit modifier hook counters across all mutations.</summary>
+        internal sealed class ModifierList : IReadOnlyList<Modifier>
+        {
+            readonly Unit owner;
+            readonly List<Modifier> items = new List<Modifier>();
+
+            internal ModifierList(Unit owner) => this.owner = owner;
+
+            public int Count => items.Count;
+
+            public Modifier this[int index]
+            {
+                get => items[index];
+                internal set
+                {
+                    var old = items[index];
+                    if (ReferenceEquals(old, value)) return;
+                    bool cdChanged = false;
+                    if (old != null)
+                    {
+                        byte oldCaps = GetModifierOverrideCaps(old.GetType());
+                        if ((oldCaps & ModCapStepPostCooldown) != 0) owner.postCooldownModifierCount--;
+                        if ((oldCaps & ModCapCooldownTickRate) != 0) { owner.cooldownTickRateModCount--; cdChanged = true; }
+                    }
+                    items[index] = value;
+                    if (value != null)
+                    {
+                        value.IsAttached = true;
+                        byte newCaps = GetModifierOverrideCaps(value.GetType());
+                        if ((newCaps & ModCapStepPostCooldown) != 0) owner.postCooldownModifierCount++;
+                        if ((newCaps & ModCapCooldownTickRate) != 0) { owner.cooldownTickRateModCount++; cdChanged = true; }
+                    }
+                    if (cdChanged) owner.RefreshCooldownTimeScale();
+                }
+            }
+
+            internal void Add(Modifier m)
+            {
+                items.Add(m);
+                m.IsAttached = true;
+                byte caps = GetModifierOverrideCaps(m.GetType());
+                if ((caps & ModCapStepPostCooldown) != 0) owner.postCooldownModifierCount++;
+                if ((caps & ModCapCooldownTickRate) != 0)
+                {
+                    owner.cooldownTickRateModCount++;
+                    owner.RefreshCooldownTimeScale();
+                }
+            }
+
+            internal bool Remove(Modifier m)
+            {
+                if (m == null || !items.Remove(m)) return false;
+                bool cdChanged = false;
+                OnRemoved(m, ref cdChanged);
+                if (cdChanged) owner.RefreshCooldownTimeScale();
+                return true;
+            }
+
+            internal void RemoveAt(int index)
+            {
+                var m = items[index];
+                items.RemoveAt(index);
+                bool cdChanged = false;
+                OnRemoved(m, ref cdChanged);
+                if (cdChanged) owner.RefreshCooldownTimeScale();
+            }
+
+            internal void RemoveRange(int index, int count)
+            {
+                bool cdChanged = false;
+                int end = index + count;
+                for (int i = index; i < end; i++)
+                    OnRemoved(items[i], ref cdChanged);
+                items.RemoveRange(index, count);
+                if (cdChanged) owner.RefreshCooldownTimeScale();
+            }
+
+            internal int RemoveAll(Predicate<Modifier> match)
+            {
+                int freeIndex = 0;
+                int count = items.Count;
+                while (freeIndex < count && !match(items[freeIndex])) freeIndex++;
+                if (freeIndex >= count) return 0;
+
+                bool cdChanged = false;
+                OnRemoved(items[freeIndex], ref cdChanged);
+                int current = freeIndex + 1;
+                while (current < count)
+                {
+                    var item = items[current++];
+                    if (match(item))
+                        OnRemoved(item, ref cdChanged);
+                    else
+                        items[freeIndex++] = item;
+                }
+                int removed = count - freeIndex;
+                items.RemoveRange(freeIndex, removed);
+                if (cdChanged) owner.RefreshCooldownTimeScale();
+                return removed;
+            }
+
+            internal void Clear()
+            {
+                int count = items.Count;
+                if (count == 0) return;
+                bool hadCd = owner.cooldownTickRateModCount > 0;
+                for (int i = 0; i < count; i++)
+                    items[i].IsAttached = false;
+                items.Clear();
+                owner.postCooldownModifierCount = 0;
+                owner.cooldownTickRateModCount = 0;
+                if (hadCd) owner.RefreshCooldownTimeScale();
+            }
+
+            internal bool Contains(Modifier m) => items.Contains(m);
+            internal int IndexOf(Modifier m) => items.IndexOf(m);
+            internal bool Exists(Predicate<Modifier> match) => items.Exists(match);
+
+            internal void CopyTo(List<Modifier> dest)
+            {
+                int count = items.Count;
+                for (int i = 0; i < count; i++)
+                    dest.Add(items[i]);
+            }
+
+            void OnRemoved(Modifier m, ref bool cdChanged)
+            {
+                m.IsAttached = false;
+                byte caps = GetModifierOverrideCaps(m.GetType());
+                if ((caps & ModCapStepPostCooldown) != 0) owner.postCooldownModifierCount--;
+                if ((caps & ModCapCooldownTickRate) != 0) { owner.cooldownTickRateModCount--; cdChanged = true; }
+            }
+
+            public List<Modifier>.Enumerator GetEnumerator() => items.GetEnumerator();
+            IEnumerator<Modifier> IEnumerable<Modifier>.GetEnumerator() => items.GetEnumerator();
+            System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => items.GetEnumerator();
+        }
+
+        /// <summary>Maintains <see cref="activeItemCooldownMask"/> automatically whenever an item cooldown changes.</summary>
+        internal sealed class ItemCooldownArray
+        {
+            readonly Unit owner;
+            readonly float[] values;
+
+            internal ItemCooldownArray(Unit owner, int length)
+            {
+                this.owner = owner;
+                values = new float[length];
+            }
+
+            internal int Length => values.Length;
+
+            internal float this[int index]
+            {
+                get => values[index];
+                set
+                {
+                    values[index] = value;
+                    if ((uint)index < 64u)
+                    {
+                        ulong bit = 1UL << index;
+                        if (value > 0f) owner.activeItemCooldownMask |= bit;
+                        else owner.activeItemCooldownMask &= ~bit;
+                    }
+                }
+            }
+
+            internal void Clear()
+            {
+                Array.Clear(values, 0, values.Length);
+                owner.activeItemCooldownMask = 0UL;
+            }
+
+            internal void RebuildMask()
+            {
+                ulong mask = 0UL;
+                int limit = Math.Min(values.Length, 64);
+                for (int i = 1; i < limit; i++)
+                    if (values[i] > 0f) mask |= 1UL << i;
+                owner.activeItemCooldownMask = mask;
+            }
+        }
     }
 }

@@ -45,9 +45,10 @@ namespace Fbt.View
             public bool ShownBookIsAlly;
             public float BookIconsPopElapsed = 1f;
             public float ShownBookIconsScale = -1f;
+            public float LastBookIcons2Scale = -1f;
             public bool ShownBookCdVisible;
             public Texture2D ShownBookCdIcon;
-            public string ShownBookCdText;
+            public int ShownBookCdTimeKey = int.MinValue;
             public bool HasBookBadge => ShownBookRuleMode != 0
                 || (ShownBookCondId != 0 && ShownBookEffId != 0)
                 || (ShownBookCondId2 != 0 && ShownBookEffId2 != 0)
@@ -59,7 +60,7 @@ namespace Fbt.View
 
         static void InitCommandBookBadge(Bar bar)
         {
-            var root = new VisualElement { pickingMode = PickingMode.Ignore };
+            var root = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicTransform };
             root.AddToClassList("world-book-rule");
             root.style.display = DisplayStyle.None;
 
@@ -74,7 +75,7 @@ namespace Fbt.View
             bar.BookRuleRoot = root;
             bar.BookRuleLabel = label;
 
-            var iconsRoot = new VisualElement { pickingMode = PickingMode.Ignore };
+            var iconsRoot = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicTransform };
             iconsRoot.AddToClassList("world-book-icons");
             iconsRoot.style.display = DisplayStyle.None;
 
@@ -93,7 +94,7 @@ namespace Fbt.View
             bar.BookCondIcon = condIcon;
             bar.BookEffIcon = effIcon;
 
-            var iconsRoot2 = new VisualElement { pickingMode = PickingMode.Ignore };
+            var iconsRoot2 = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicTransform };
             iconsRoot2.AddToClassList("world-book-icons");
             iconsRoot2.AddToClassList("beside-prepared");
             iconsRoot2.style.display = DisplayStyle.None;
@@ -189,6 +190,7 @@ namespace Fbt.View
                 bar.ShownBookIsAlly = false;
                 bar.BookIconsPopElapsed = BookRulePopDuration;
                 bar.ShownBookIconsScale = -1f;
+                bar.LastBookIcons2Scale = -1f;
                 SetDisplay(bar.BookIconsRoot, DisplayStyle.None);
             }
             if (bar.BookIconsRoot2 != null)
@@ -196,7 +198,7 @@ namespace Fbt.View
             if (bar.BookCdRoot != null)
             {
                 bar.ShownBookCdVisible = false;
-                bar.ShownBookCdText = null;
+                bar.ShownBookCdTimeKey = int.MinValue;
                 SetDisplay(bar.BookCdRoot, DisplayStyle.None);
             }
         }
@@ -307,7 +309,7 @@ namespace Fbt.View
                 if (bar.ShownBookCdVisible)
                 {
                     bar.ShownBookCdVisible = false;
-                    bar.ShownBookCdText = null;
+                    bar.ShownBookCdTimeKey = int.MinValue;
                     SetDisplay(bar.BookCdRoot, DisplayStyle.None);
                 }
                 return;
@@ -321,13 +323,15 @@ namespace Fbt.View
                     ? new StyleBackground(icon)
                     : new StyleBackground(StyleKeyword.None);
             }
-            string text = remaining >= 1f
-                ? Mathf.CeilToInt(remaining).ToString()
-                : remaining.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
-            if (text != bar.ShownBookCdText)
+            int timeKey = remaining >= 1f
+                ? 1000 + Mathf.CeilToInt(remaining)
+                : Mathf.Clamp(Mathf.CeilToInt(remaining * 10f - 1e-4f), 0, 10);
+            if (timeKey != bar.ShownBookCdTimeKey)
             {
-                bar.ShownBookCdText = text;
-                bar.BookCdLabel.text = text;
+                bar.ShownBookCdTimeKey = timeKey;
+                bar.BookCdLabel.text = timeKey >= 1000
+                    ? HudFormat.Int(timeKey - 1000)
+                    : HudFormat.Tenth(timeKey * 0.1f);
             }
             bar.ShownBookCdVisible = true;
             SetDisplay(bar.BookCdRoot, DisplayStyle.Flex);
@@ -383,6 +387,7 @@ namespace Fbt.View
                     bar.ShownBookIsAlly = false;
                     bar.BookIconsPopElapsed = BookRulePopDuration;
                     bar.ShownBookIconsScale = -1f;
+                    bar.LastBookIcons2Scale = -1f;
                 }
                 SetDisplay(bar.BookIconsRoot, DisplayStyle.None);
                 if (bar.BookIconsRoot2 != null) SetDisplay(bar.BookIconsRoot2, DisplayStyle.None);
@@ -445,7 +450,15 @@ namespace Fbt.View
                 if (hasSecond)
                 {
                     float scale2 = bar.ShownBookIconsScale > 0f ? bar.ShownBookIconsScale : 1f;
-                    bar.BookIconsRoot2.style.scale = new Scale(new Vector2(scale2, scale2));
+                    if (Mathf.Abs(scale2 - bar.LastBookIcons2Scale) > 1e-4f)
+                    {
+                        bar.LastBookIcons2Scale = scale2;
+                        bar.BookIconsRoot2.style.scale = new Scale(new Vector2(scale2, scale2));
+                    }
+                }
+                else
+                {
+                    bar.LastBookIcons2Scale = -1f;
                 }
                 SetDisplay(bar.BookIconsRoot2, hasSecond ? DisplayStyle.Flex : DisplayStyle.None);
             }

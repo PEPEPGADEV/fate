@@ -40,7 +40,7 @@ Work through the steps in order; skip a step only when nothing changed for it.
 
 5. **`.agents/rules`** — every trap hit this session (a tool quirk, a broken version, an
    ordering rule, an easy mistake) goes into the rule file of the layer it belongs to (keeping
-   its `trigger: glob` frontmatter intact). Editor and tool traps not tied to a layer go into
+   its `trigger: manual` frontmatter intact). Editor and tool traps not tied to a layer go into
    `AGENTS.md` "Unity editor: commands and traps". Keep each rule file ≤ 8000 bytes (enforced
    by `DocsFreshnessTests`); merge or delete stale lines, and never duplicate `AGENTS.md` rules.
 

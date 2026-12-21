@@ -396,11 +396,12 @@ namespace Fbt.View
                     else fwd.Normalize();
                     Vector3 left = new Vector3(-fwd.z, 0f, fwd.x);
                     Quaternion fwdRot = Quaternion.LookRotation(fwd, Vector3.up);
-                    // WC3 L134776-134783: BY_Wood_BaShenAn_JuQi_2_2 KOF super-flash beside caster torso
-                    // (scaled to qiye1.fbx 1.905m chest/knife height & 56° camera readability under Wc3UnitScale=0.65).
-                    Vector3 fxPos = basePos + left * 0.28f + Vector3.up * 1.18f;
-                    var fx = owner.SpawnTimed(MdxStanceFlash, unit, -1, null, 0.70f, fxPos, fwdRot, destroyImmediate: false);
-                    fx?.SetUniformScale(0.36f);
+                    // Exact WC3 L134775-134783: BY_Wood_BaShenAn_JuQi_2_2 KOF super-flash beside caster (+90° left * 30u,
+                    // SetUnitScale 0.20 -> fx.Scale = 0.20f preserves full-size PRE2 concentric rings while scaling geoset/spread;
+                    // Z=100u on 249u WC3 qiye1 maps proportionally to 0.85m chest/waist height on 1.905m qiye1.fbx).
+                    Vector3 fxPos = basePos + left * (30f * Wc3ToMeters) + Vector3.up * 0.85f;
+                    var fx = owner.SpawnTimed(MdxStanceFlash, unit, -1, null, 0.85f, fxPos, fwdRot, destroyImmediate: false);
+                    if (fx != null) fx.Scale = 0.20f;
                     Play2DOrPositional(owner, unit, SfxStanceVoice, basePos, own, 1.00f);
                     Play2DOrPositional(owner, unit, SfxStanceFlash, basePos, own, 0.90f);
                 }
@@ -611,10 +612,11 @@ namespace Fbt.View
                     var slash = owner.SpawnTimed(MdxThrowSlash, unit, -1, null, 0.60f, slashPos, slashRot, destroyImmediate: false);
                     if (slash != null)
                     {
-                        slash.SetUniformScale(1.75f);
+                        slash.Scale = 1.75f;
                         slash.SetTint(SlashMagenta);
                     }
-                    owner.SpawnTimed(MdxHitSpark, unit, -1, null, 0.50f, groundVictim + Vector3.up * 0.90f, fwdRot, destroyImmediate: false)?.SetUniformScale(1.00f);
+                    var spark = owner.SpawnTimed(MdxHitSpark, unit, -1, null, 1.00f, groundVictim + Vector3.up * 1.15f, fwdRot, destroyImmediate: false);
+                    if (spark != null) spark.Scale = 1.00f;
                     Play2DOrPositional(owner, unit, SfxKnifeThrow, groundCaster, isParticipant, 0.95f);
                     Play2DOrPositional(owner, unit, SfxLaunchWhoosh, groundVictim, isParticipant, 0.95f);
                     Play2DOrPositional(owner, unit, SfxImpactZq, groundVictim, isParticipant, 0.95f);
@@ -632,12 +634,19 @@ namespace Fbt.View
                 cueNeckSnapFired = true;
                 if (sceneVisible)
                 {
+                    // Exact WC3 L135042-135074: SetUnitScale (fx.Scale, not SetUniformScale) preserves crisp PRE2 quad
+                    // sizes while scaling blood spread 2x/3x so death_cloud never floods the lens or buries the star/landing.
                     float yaw = fwdRot.eulerAngles.y;
-                    owner.SpawnTimed(MdxBloodSpray, unit, -1, null, 2.20f, groundVictim + Vector3.up * (180f * Wc3ToMeters), fwdRot, destroyImmediate: false)?.SetUniformScale(2.00f);
-                    owner.SpawnTimed(MdxBloodBoom, unit, -1, null, 2.20f, groundVictim, Quaternion.Euler(0f, yaw - 180f, 0f), destroyImmediate: false)?.SetUniformScale(3.00f);
-                    owner.SpawnTimed(MdxBloodBoom, unit, -1, null, 2.20f, groundVictim, Quaternion.Euler(0f, yaw - 90f, 0f), destroyImmediate: false)?.SetUniformScale(3.00f);
-                    owner.SpawnTimed(MdxBloodBoom, unit, -1, null, 2.20f, groundVictim, Quaternion.Euler(0f, yaw - 45f, 0f), destroyImmediate: false)?.SetUniformScale(3.00f);
-                    owner.SpawnTimed(MdxStarFlash, unit, -1, null, 0.65f, groundVictim + Vector3.up * 0.90f, fwdRot, destroyImmediate: false)?.SetUniformScale(1.00f);
+                    var spray = owner.SpawnTimed(MdxBloodSpray, unit, -1, null, 2.20f, groundVictim + Vector3.up * (180f * Wc3ToMeters), fwdRot, destroyImmediate: false);
+                    if (spray != null) spray.Scale = 2.00f;
+                    var boom1 = owner.SpawnTimed(MdxBloodBoom, unit, -1, null, 3.00f, groundVictim, Quaternion.Euler(0f, yaw - 180f, 0f), destroyImmediate: false);
+                    if (boom1 != null) boom1.Scale = 3.00f;
+                    var boom2 = owner.SpawnTimed(MdxBloodBoom, unit, -1, null, 3.00f, groundVictim, Quaternion.Euler(0f, yaw - 90f, 0f), destroyImmediate: false);
+                    if (boom2 != null) boom2.Scale = 3.00f;
+                    var boom3 = owner.SpawnTimed(MdxBloodBoom, unit, -1, null, 3.00f, groundVictim, Quaternion.Euler(0f, yaw - 45f, 0f), destroyImmediate: false);
+                    if (boom3 != null) boom3.Scale = 3.00f;
+                    var star = owner.SpawnTimed(MdxStarFlash, unit, -1, null, 1.40f, groundVictim + Vector3.up * 1.15f, fwdRot, destroyImmediate: false);
+                    if (star != null) star.Scale = 1.00f;
                     Play2DOrPositional(owner, unit, SfxFinishBurst, groundVictim, isParticipant, 1.00f);
                     Play2DOrPositional(owner, unit, SfxFinishVoice, groundVictim, isParticipant, 1.00f);
                     Play2DOrPositional(owner, unit, SfxNeckSnap, groundVictim, isParticipant, 0.95f);
@@ -658,12 +667,15 @@ namespace Fbt.View
                     Play2DOrPositional(owner, unit, SfxFlashExg, groundVictim, isParticipant, 0.95f);
             }
 
-            // 2.12 s (WC3 2.60): Ground landing bbb.mdx burst at landing position (war3map.j:135156-135160).
+            // 2.12 s (WC3 2.60): Ground landing bbb.mdx burst at landing position (war3map.j:135156-135160; +0.04m clears uneven pavement).
             if (!cueLandFired && (combo.Stage >= PureNanayaComboStage.LandFinish || total >= LandStartSec - 1e-4f))
             {
                 cueLandFired = true;
                 if (sceneVisible)
-                    owner.SpawnTimed(MdxLandBurst, unit, -1, null, 1.00f, groundLanding, fwdRot, destroyImmediate: false)?.SetUniformScale(0.98f);
+                {
+                    var landFx = owner.SpawnTimed(MdxLandBurst, unit, -1, null, 1.00f, groundLanding + Vector3.up * 0.04f, fwdRot, destroyImmediate: false);
+                    if (landFx != null) landFx.Scale = 0.98f;
+                }
             }
         }
 

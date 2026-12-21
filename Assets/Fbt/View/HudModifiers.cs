@@ -41,7 +41,9 @@ namespace Fbt.View
         static readonly string RoundStartHasteBadge = $"+{Mathf.RoundToInt(RoundState.RoundStartMoveSpeedBonus)}";
         static readonly string[] PlusBadges = BuildPlusBadges(256);
         static readonly string[] PlusPctBadges = BuildPlusPctBadges(201);
+        static readonly string[] PctBadges = BuildPctBadges(201);
         static readonly string[] MinusPctBadges = BuildMinusPctBadges(101);
+        static readonly string[] PlusLvlBadges = { "+0 LVL", "+1 LVL", "+2 LVL", "+3 LVL", "+4 LVL", "+5 LVL", "+6 LVL" };
         static readonly string[] TimesBadges = BuildTimesBadges(64);
         static readonly string[] InfTimesBadges = BuildInfTimesBadges(16);
         static readonly string[] MinusBadges = BuildMinusBadges(256);
@@ -49,9 +51,14 @@ namespace Fbt.View
         static readonly CachedIntRange IntBadges;
         static readonly string[] ReverbDebuffKeys = BuildIndexedKeys("vespa-reverb-debuff-", 0, 16);
         static readonly string[] ContractKeys = BuildIndexedKeys("contract-", 0, 32);
+        static readonly string[] TohnoDeferredKeys = BuildIndexedKeys("tohno-deferred-dmg-", -1, 32);
+        static readonly string[] ZenitsuStoredKeys = BuildIndexedKeys("zenitsu-stored-dmg-", -1, 32);
         static readonly string[,] StackRatioBadges = BuildStackRatioBadges(11, 11);
         static readonly string[] ReactionKeys = BuildReactionKeys();
         static readonly Dictionary<int, string> LargeIntBadges = new Dictionary<int, string>(64);
+        static readonly Dictionary<(int, int), string> LargeStackRatioCache = new Dictionary<(int, int), string>(64);
+        static readonly Dictionary<int, string> LargeTohnoDeferredKeys = new Dictionary<int, string>(16);
+        static readonly Dictionary<int, string> LargeZenitsuStoredKeys = new Dictionary<int, string>(16);
         static readonly Dictionary<int, string> MinusOneDecimalPctCache = new Dictionary<int, string>(32);
         static readonly Dictionary<int, string> TimesRateCache = new Dictionary<int, string>(16);
         static readonly Dictionary<int, string> SlashSlowKeys = new Dictionary<int, string>(16);
@@ -76,6 +83,13 @@ namespace Fbt.View
         {
             var arr = new string[count];
             for (int i = 0; i < count; i++) arr[i] = "+" + i + "%";
+            return arr;
+        }
+
+        static string[] BuildPctBadges(int count)
+        {
+            var arr = new string[count];
+            for (int i = 0; i < count; i++) arr[i] = i + "%";
             return arr;
         }
 
@@ -142,6 +156,12 @@ namespace Fbt.View
         static string FormatPlusPct(int pct) =>
             (uint)pct < (uint)PlusPctBadges.Length ? PlusPctBadges[pct] : $"+{pct}%";
 
+        static string FormatPct(int pct) =>
+            (uint)pct < (uint)PctBadges.Length ? PctBadges[pct] : $"{pct}%";
+
+        static string FormatPlusLvl(int lvl) =>
+            (uint)lvl < (uint)PlusLvlBadges.Length ? PlusLvlBadges[lvl] : $"+{lvl} LVL";
+
         static string FormatMinusPct(int pct) =>
             (uint)pct < (uint)MinusPctBadges.Length ? MinusPctBadges[pct] : $"-{pct}%";
 
@@ -200,10 +220,24 @@ namespace Fbt.View
             return lastBeerBadge = $"+{val}/с";
         }
 
-        static string FormatStackRatio(int cur, int max) =>
-            cur >= 0 && cur < StackRatioBadges.GetLength(0) && max >= 0 && max < StackRatioBadges.GetLength(1)
-                ? StackRatioBadges[cur, max]
-                : $"{cur}/{max}";
+        static string FormatIndexedKey(string prefix, string[] fastTable, int start, Dictionary<int, string> overflow, int id)
+        {
+            int idx = id - start;
+            if ((uint)idx < (uint)fastTable.Length) return fastTable[idx];
+            if (overflow.TryGetValue(id, out var cached)) return cached;
+            if (overflow.Count >= 128) overflow.Clear();
+            return overflow[id] = prefix + id;
+        }
+
+        static string FormatStackRatio(int cur, int max)
+        {
+            if (cur >= 0 && cur < StackRatioBadges.GetLength(0) && max >= 0 && max < StackRatioBadges.GetLength(1))
+                return StackRatioBadges[cur, max];
+            var pair = (cur, max);
+            if (LargeStackRatioCache.TryGetValue(pair, out var cached)) return cached;
+            if (LargeStackRatioCache.Count >= 128) LargeStackRatioCache.Clear();
+            return LargeStackRatioCache[pair] = $"{cur}/{max}";
+        }
 
         static string FormatReactionKey(ItemId id)
         {
@@ -435,15 +469,15 @@ namespace Fbt.View
                             Key = "ilya-blessing",
                             Kind = HudBuffKind.Buff,
                             Icon = AbilityVisual.IlyaFIcon,
-                            Glyph = AbilityVisual.IlyaFIcon == null ? (hasLvl ? "LVL+1" : "БЛАГ") : null,
-                            Badge = hasLvl ? "LVL +1" : FormatPlusPct(Mathf.RoundToInt(bless.DamagePct)),
+                            Glyph = AbilityVisual.IlyaFIcon == null ? (hasLvl ? $"LVL≤{IlyasvielBlessingModifier.UpgradedLevelCap}" : "БЛАГ") : null,
+                            Badge = hasLvl ? $"LVL ≤{IlyasvielBlessingModifier.UpgradedLevelCap}" : FormatPlusPct(Mathf.RoundToInt(bless.DamagePct)),
                             Remaining = bless.Remaining,
                             Fraction = bless.TotalDuration > 0f ? Mathf.Clamp01(bless.Remaining / bless.TotalDuration) : -1f,
                             Title = "Благословение Иллии",
                             Description = !includeTooltipText ? null
                                 : hasLvl
-                                    ? $"Боевой уровень способностей +{bless.CombatLevelBonus} (до LVL 5), исходящий урон +{bless.DamagePct:0}%, прирост ресурсов (заряд, Shin, Гармония и Разрушение) +{bless.GainPct:0}%."
-                                    : $"Исходящий урон +{bless.DamagePct:0}%, прирост ресурсов (заряд, Shin, Гармония и Разрушение) +{bless.GainPct:0}%.",
+                                    ? $"Боевой уровень способностей и защит +{bless.CombatLevelBonus} (не выше LVL {IlyasvielBlessingModifier.UpgradedLevelCap}), исходящий урон +{bless.DamagePct:0}%, прирост ресурсов (заряд, Shin, Гармония и Разрушение) +{bless.GainPct:0}%. Не действует на предметы."
+                                    : $"Исходящий урон +{bless.DamagePct:0}%, прирост ресурсов (заряд, Shin, Гармония и Разрушение) +{bless.GainPct:0}%. Не действует на предметы.",
                         });
                         break;
                     }
@@ -1019,18 +1053,18 @@ namespace Fbt.View
                         if (includeTooltipText)
                         {
                             string execNote = execReady
-                                ? " Цель в пороге казни G «Смертельный выпад» (<35% эффективного здоровья)!"
-                                : " Учитывается в пороге казни G «Смертельный выпад» (<35% эффективного здоровья).";
+                                ? " Цель в пороге мгновенной казни G «Смертельный выпад» (<35% эффективного здоровья)!"
+                                : " Способность G «Смертельный выпад» взрывает весь этот запас при ударе и мгновенно казнит цель при <35% эффективного здоровья.";
                             desc = tDef.DecayDelayRemaining > 0.05f
-                                ? $"Накоплено {totalDmg} отложенного урона от Истинного Тоно. Попадания R или способностями при открытых Мистических глазах (F) постепенно раскрывают этот урон. Спад начнётся через {tDef.DecayDelayRemaining:0.0} с (нельзя развеять).{execNote}"
-                                : $"Накоплено {totalDmg} отложенного урона от Истинного Тоно (угасает). Попадания R или способностями при открытых Мистических глазах (F) постепенно раскрывают этот урон (нельзя развеять).{execNote}";
+                                ? $"Накоплено {totalDmg} отложенного урона от Истинного Тоно. Попадания R или способностями при открытых Мистических глазах (D) постепенно раскрывают этот урон. Спад начнётся через {tDef.DecayDelayRemaining:0.0} с (нельзя развеять).{execNote}"
+                                : $"Накоплено {totalDmg} отложенного урона от Истинного Тоно (угасает). Попадания R или способностями при открытых Мистических глазах (D) постепенно раскрывают этот урон (нельзя развеять).{execNote}";
                         }
                         results.Add(new HudBuffInfo
                         {
-                            Key = $"tohno-deferred-dmg-{tDef.Caster?.Id ?? -1}",
+                            Key = FormatIndexedKey("tohno-deferred-dmg-", TohnoDeferredKeys, -1, LargeTohnoDeferredKeys, tDef.Caster?.Id ?? -1),
                             Kind = HudBuffKind.Debuff,
                             Glyph = execReady ? "КАЗНЬ" : "ЛИНИИ",
-                            Badge = totalDmg.ToString(),
+                            Badge = FormatInt(totalDmg),
                             Remaining = tDef.DecayDelayRemaining > 0.05f ? tDef.DecayDelayRemaining : 0f,
                             Fraction = frac,
                             Title = execReady ? "Линии смерти · Порог казни" : "Линии смерти (отложенный урон)",
@@ -1051,11 +1085,11 @@ namespace Fbt.View
                         }
                         results.Add(new HudBuffInfo
                         {
-                            Key = $"zenitsu-stored-dmg-{zStored.Caster?.Id ?? -1}",
+                            Key = FormatIndexedKey("zenitsu-stored-dmg-", ZenitsuStoredKeys, -1, LargeZenitsuStoredKeys, zStored.Caster?.Id ?? -1),
                             Kind = HudBuffKind.Debuff,
                             Icon = AbilityVisual.ZenitsuDIcon,
                             Glyph = AbilityVisual.ZenitsuDIcon == null ? "РАЗРЯД" : null,
-                            Badge = dmg.ToString(),
+                            Badge = FormatInt(dmg),
                             Remaining = zStored.EstimatedSecondsRemaining,
                             Fraction = frac,
                             Title = "Громовой отпор",

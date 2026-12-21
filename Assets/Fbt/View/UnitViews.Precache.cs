@@ -56,7 +56,7 @@ namespace Fbt.View
 
         static int AfterimagePrewarmCountForLoadout(string loadout) => loadout switch
         {
-            Loadouts.Ikki or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.Hei or Loadouts.Valencina => 4,
+            Loadouts.Ikki or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.Hei or Loadouts.Valencina or Loadouts.TohnoShiki => 4,
             Loadouts.LeiHeng => 3,
             Loadouts.MetalBat => 2,
             _ => 0,
@@ -93,6 +93,9 @@ namespace Fbt.View
 
         readonly Queue<PrecacheTask> precacheQueue = new Queue<PrecacheTask>(128);
         readonly HashSet<string> runtimeAssetsPrewarmed = new HashSet<string>(System.StringComparer.Ordinal);
+        ClientPrediction activeMatchAudioClient;
+        Material tohnoQteFloorWarmupMat;
+        Material tohnoQteMoonWarmupMat;
         int pendingVfxTasks;
         bool vfxFlushPending;
         bool precacheHeavyBurstPending;
@@ -121,6 +124,15 @@ namespace Fbt.View
                         if (!string.IsNullOrEmpty(slot.MasterLoadout))
                             EnqueueLoadoutPrecache(slot.MasterLoadout);
                     }
+                }
+            }
+            if (world != null)
+            {
+                for (int i = 0; i < world.Units.Count; i++)
+                {
+                    string unitLoadout = world.Units[i].Loadout;
+                    if (!string.IsNullOrEmpty(unitLoadout))
+                        EnqueueLoadoutPrecache(unitLoadout);
                 }
             }
 
@@ -226,14 +238,75 @@ namespace Fbt.View
             }
         }
 
+        void SyncMatchAudioLifecycle(ClientPrediction client)
+        {
+            bool inMatch = client != null && net != null && net.CurrentLobbyPhase == LobbyPhase.InMatch;
+            if (!inMatch)
+            {
+                if (activeMatchAudioClient != null)
+                {
+                    activeMatchAudioClient = null;
+                    ReleasePrewarmedAudio();
+                }
+                return;
+            }
+            if (activeMatchAudioClient != null && activeMatchAudioClient != client)
+                ReleasePrewarmedAudio();
+            activeMatchAudioClient = client;
+        }
+
+        void ReleasePrewarmedAudio()
+        {
+            for (int i = 0; i < prewarmedAudioClips.Count; i++)
+            {
+                var clip = prewarmedAudioClips[i];
+                if (clip != null && clip.loadState == AudioDataLoadState.Loaded)
+                    clip.UnloadAudioData();
+            }
+            prewarmedAudioClips.Clear();
+            prewarmedAudioFolders.Clear();
+            pendingAudioDecode.Clear();
+            precachedLoadouts.Clear();
+            precacheQueue.Clear();
+            pendingVfxTasks = 0;
+            vfxFlushPending = false;
+            precacheHeavyBurstPending = false;
+        }
+
+        void DisposePrecacheWarmupMaterials()
+        {
+            ViewRuntimeUtils.DestroySafe(ref tohnoQteFloorWarmupMat);
+            ViewRuntimeUtils.DestroySafe(ref tohnoQteMoonWarmupMat);
+        }
+
+        void EnsureTohnoPrecacheWarmupMaterials()
+        {
+            if (tohnoQteFloorWarmupMat == null)
+            {
+                var floorShader = Resources.Load<Shader>("QteMindscapeFloor")
+                    ?? ViewRuntimeUtils.ResolveShader(null, "Fbt/QteMindscapeFloor");
+                if (floorShader != null)
+                    tohnoQteFloorWarmupMat = new Material(floorShader) { name = "TohnoQteFloorWarmupMat", hideFlags = HideFlags.HideAndDontSave };
+            }
+            if (tohnoQteMoonWarmupMat == null)
+            {
+                var moonShader = Resources.Load<Shader>("QteMindscapeMoon")
+                    ?? ViewRuntimeUtils.ResolveShader(null, "Fbt/QteMindscapeMoon");
+                if (moonShader != null)
+                    tohnoQteMoonWarmupMat = new Material(moonShader) { name = "TohnoQteMoonWarmupMat", hideFlags = HideFlags.HideAndDontSave };
+            }
+        }
+
         void ResetPrecacheState()
         {
             precacheQueue.Clear();
             runtimeAssetsPrewarmed.Clear();
             precachedLoadouts.Clear();
+            activeMatchAudioClient = null;
             pendingVfxTasks = 0;
             vfxFlushPending = false;
             precacheHeavyBurstPending = false;
+            DisposePrecacheWarmupMaterials();
             DisposeHeiShadowPiecePool();
         }
 
@@ -243,6 +316,7 @@ namespace Fbt.View
 
             precacheQueue.Enqueue(new PrecacheTask { Kind = PrecacheTaskKind.SharedAssets });
             EnqueueVfxList(ItemVisual.Effects, 2);
+            EnqueueVfxTask("war3mapimported/bloodex2.mdx", 2);
             EnqueueVfxTask(DuelIntroTheaterView.HorseModelEffect, 1);
             EnqueueVfxTask(DuelIntroTheaterView.HorseThumbsUpEmoteEffect, 1);
             EnqueueVfxTask(DuelIntroTheaterView.HorseThumbsDownEmoteEffect, 1);
@@ -296,6 +370,21 @@ namespace Fbt.View
             else if (key == Loadouts.BrunoStand && prefab != null)
             {
                 precacheQueue.Enqueue(new PrecacheTask { Kind = PrecacheTaskKind.BrunoDetachedArm, Prefab = prefab });
+            }
+            else if (key == Loadouts.Rohan)
+            {
+                var standPrefab = ResolvePrecachePrefab(Loadouts.RohanStand);
+                if (standPrefab != null)
+                    precacheQueue.Enqueue(new PrecacheTask { Kind = PrecacheTaskKind.PrefabGeometryAndMaterials, Prefab = standPrefab });
+            }
+            else if (key == Loadouts.TohnoShiki)
+            {
+                var qiyePrefab = ResolveTohnoShikiModel(1);
+                if (qiyePrefab != null && qiyePrefab != prefab)
+                    precacheQueue.Enqueue(new PrecacheTask { Kind = PrecacheTaskKind.PrefabGeometryAndMaterials, Prefab = qiyePrefab });
+                var sajuPrefab = ResolveTohnoShikiModel(2);
+                if (sajuPrefab != null && sajuPrefab != prefab && sajuPrefab != qiyePrefab)
+                    precacheQueue.Enqueue(new PrecacheTask { Kind = PrecacheTaskKind.PrefabGeometryAndMaterials, Prefab = sajuPrefab });
             }
             else if (key == Loadouts.Billy)
             {
@@ -372,7 +461,8 @@ namespace Fbt.View
                 Loadouts.Ikki => unitModel,
                 Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng
                     or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo
-                    or Loadouts.Bruno or Loadouts.BrunoStand or Loadouts.TohnoShiki => ResolveHeroPrefab(loadout),
+                    or Loadouts.Bruno or Loadouts.BrunoStand or Loadouts.Rohan or Loadouts.RohanStand
+                    or Loadouts.TohnoShiki => ResolveHeroPrefab(loadout),
                 Loadouts.Valencina => valencinaModel,
                 Loadouts.Kiritsugu => kiritsuguModel,
                 Loadouts.Rin => rinModel,
@@ -474,6 +564,7 @@ namespace Fbt.View
                     break;
 
                 case Loadouts.Billy:
+                    _ = Resources.Load<Shader>("NoirAim");
                     EnsureBillyBulletAssets();
                     EnsureBillyBulletTrailAssets();
                     EnsureBilly3pSlashMaterial();
@@ -496,16 +587,39 @@ namespace Fbt.View
                     VfxPlayer.EnqueueMaterialWarmup(GetBrunoBarrierMaterial());
                     break;
 
+                case Loadouts.Rohan:
+                case Loadouts.RohanStand:
+                    _ = Resources.Load<Shader>("MangaDraw");
+                    _ = Resources.Load<Texture2D>("Vfx/RohanJojoSymbols");
+                    _ = Resources.Load<Texture2D>("Hud/rohan_daga_kotowaru_cutin");
+                    _ = Resources.Load<Material>("Vfx/RohanPage2Ref");
+                    _ = Resources.Load<Material>("Vfx/RohanAuraRef");
+                    _ = Resources.Load<Material>("Vfx/RohanTrailRef");
+                    _ = Resources.Load<Material>("Vfx/RohanParticleRef");
+                    EnqueueMaterials(
+                        RohanSharedVfxAssets.GetMangaPageMaterial(),
+                        RohanSharedVfxAssets.GetSketchAuraMaterial(),
+                        RohanSharedVfxAssets.GetJojoSymbolMaterial(),
+                        Resources.Load<Material>("Vfx/RohanMangaPageRef"),
+                        Resources.Load<Material>("Vfx/RohanSketchAuraRef"),
+                        Resources.Load<Material>("Vfx/RohanInkWallRef"),
+                        Resources.Load<Material>("Vfx/RohanEraserPathRef"));
+                    break;
+
+                case Loadouts.TohnoShiki:
+                    HoverOutlineRenderFeature.PrewarmMysticEyesLut();
+                    _ = Resources.Load<Shader>("MysticEyes");
+                    EnsureTohnoPrecacheWarmupMaterials();
+                    EnqueueMaterials(tohnoQteFloorWarmupMat, tohnoQteMoonWarmupMat);
+                    break;
+
                 case Loadouts.Len:
                     LenSnowTransitionFx.PrewarmAssets();
                     break;
 
                 case Loadouts.Valencina:
                     _ = Resources.Load<BladePathSet>("Vfx/Valencina/blade_paths");
-                    _ = Resources.Load<Shader>("Vfx/SkillSprite");
-                    _ = Resources.Load<Shader>("Vfx/SkillRibbon");
-                    _ = Resources.Load<Shader>("Vfx/SkillFire");
-                    SkillFxLayer.Texture("Valencina/valencina_sprites");
+                    SkillFxLayer.PrewarmMaterials("Valencina/valencina_sprites");
                     SkillFxLayer.Texture("Valencina/Fx_T_Shape_Slash_05_hw_Blur");
                     SkillFxLayer.Texture("Valencina/fx_t_noise_08");
                     SkillFxLayer.Texture("Valencina/fx_t_noise_21_hw");
@@ -522,7 +636,7 @@ namespace Fbt.View
 
                 case Loadouts.Shiro:
                     EnsureShiroWeaponAssets();
-                    EnqueueMaterials(shiroPipeMat, shiroSwordMat, shiroHomingSwordMat, shiroTraceFxMat);
+                    EnqueueMaterials(shiroPipeMat, shiroSwordMat, shiroHomingSwordMat, shiroTraceFxMat, shiroDarkFxMat);
                     break;
             }
         }

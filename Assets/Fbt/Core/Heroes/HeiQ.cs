@@ -52,7 +52,7 @@ namespace Fbt.Core
 
         public HeiQRecast Recast { get; internal set; }
 
-        ChargePool charges = new ChargePool(1, 10.0f);
+        ChargePool charges = new ChargePool(1, 14.0f);
 
         public int Charges => charges.Charges;
         public float ChargeRestoreRemaining => charges.RestoreRemaining;
@@ -64,7 +64,7 @@ namespace Fbt.Core
         public int PullingPropId { get; internal set; } = -1;
         public int PullingPropProjectileId { get; internal set; } = -1;
         public float RecastRemaining { get; internal set; }
-        public bool TargetsProps { get; private set; } = true;
+        public bool TargetsProps { get; private set; } = false;
 
         public bool HasActivePropTether => TetheredPropId >= 0 && RecastRemaining > 1e-4f;
         public bool HasActiveUnitTether => TetheredTargetId >= 0 && RecastRemaining > 1e-4f;
@@ -96,13 +96,13 @@ namespace Fbt.Core
         internal override bool HasSnapshotState =>
             ActiveProjectileId >= 0 || TetheredTargetId >= 0 || TetheredPropId >= 0 || TetheredDaggerSeq > 0
             || PullingPropId >= 0 || PullingPropProjectileId >= 0 || RecastRemaining > 1e-4f
-            || !TargetsProps || charges.HasNonDefaultState(MaxCharges);
+            || TargetsProps || charges.HasNonDefaultState(MaxCharges);
 
         public static HeiQ FromData()
         {
             var data = HeroData.Ability(Name);
             var v = Kv1.Block(data, "AbilityValues");
-            float cd = Kv1.Float(v, "custom_cooldown", 10.0f);
+            float cd = Kv1.Float(v, "custom_cooldown", 14.0f);
             return new HeiQ
             {
                 CastTime = Kv1.Float(v, "custom_cast_time", 0.22f),
@@ -845,7 +845,7 @@ namespace Fbt.Core
             PullingPropId = -1;
             PullingPropProjectileId = -1;
             RecastRemaining = 0f;
-            TargetsProps = true;
+            TargetsProps = false;
             charges.Reset(MaxCharges);
         }
     }

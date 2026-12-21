@@ -1,6 +1,5 @@
 ---
-trigger: glob
-globs: "**/Assets/Fbt/View/**"
+trigger: manual
 ---
 # Fbt.View rules
 

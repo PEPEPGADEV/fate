@@ -13,6 +13,7 @@
 		"MagicalResistance"			"25"
 		"VisionNighttimeRange"		"1100"
 		"MovementSpeed"				"330"
+		"HullRadius"				"40"
 		"AttackRange"				"150"
 	}
 }

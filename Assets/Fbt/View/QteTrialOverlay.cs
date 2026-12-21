@@ -199,6 +199,7 @@ namespace Fbt.View
             // Top cinematic letterbox bar (~7.5% height).
             topBar = HudChrome.Row();
             topBar.name = "qte-letterbox-top";
+            topBar.usageHints |= UsageHints.DynamicColor;
             topBar.style.position = Position.Absolute;
             topBar.style.left = topBar.style.right = topBar.style.top = 0f;
             topBar.style.height = Length.Percent(7.5f);
@@ -232,7 +233,7 @@ namespace Fbt.View
             var beatPipsRow = HudChrome.Row();
             for (int i = 0; i < MaxBeatPips; i++)
             {
-                var pip = new VisualElement { pickingMode = PickingMode.Ignore };
+                var pip = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicColor };
                 pip.style.width = 22f;
                 pip.style.height = 7f;
                 pip.style.marginLeft = i == 0 ? 0f : 5f;
@@ -251,9 +252,10 @@ namespace Fbt.View
             var guardCap = HudChrome.AddLabel(guardGroup, "ЗАЩИТА", 9f, MutedCaption, bold: true, spacing: 1.5f);
             guardCap.style.marginBottom = 3f;
             guardShardsRow = HudChrome.Row();
+            guardShardsRow.usageHints |= UsageHints.DynamicTransform;
             for (int i = 0; i < MaxGuardShards; i++)
             {
-                var shard = new VisualElement { pickingMode = PickingMode.Ignore };
+                var shard = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicTransform | UsageHints.DynamicColor };
                 shard.style.width = 11f;
                 shard.style.height = 15f;
                 shard.style.marginLeft = i == 0 ? 0f : 7f;
@@ -301,6 +303,7 @@ namespace Fbt.View
             keycapWrap.style.display = DisplayStyle.None;
 
             keycapLabel = HudChrome.AddLabel(keycapWrap, "Q", 30f, Color.white, bold: true, center: true, spacing: 0.8f);
+            keycapLabel.usageHints |= UsageHints.DynamicColor;
             keycapLabel.style.unityTextOutlineWidth = 1.4f;
             keycapLabel.style.unityTextOutlineColor = DarkOutline;
 
@@ -339,6 +342,7 @@ namespace Fbt.View
             clashKeycap.style.alignItems = Align.Center;
             clashKeycap.style.marginBottom = 10f;
             clashKeycapText = HudChrome.AddLabel(clashKeycap, "SPACE", 16f, IvoryText, bold: true, center: true, spacing: 2.6f);
+            clashKeycapText.usageHints |= UsageHints.DynamicColor;
             clashKeycapText.style.unityTextOutlineWidth = 1.0f;
             clashKeycapText.style.unityTextOutlineColor = DarkOutline;
             var clashKeySub = HudChrome.AddLabel(clashKeycap, "БЫСТРО ЖМИ!", 9f, RingPerfectGold, bold: true, center: true, spacing: 1.5f);

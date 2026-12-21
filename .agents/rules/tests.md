@@ -1,6 +1,5 @@
 ---
-trigger: glob
-globs: "**/Assets/Fbt/Tests/**"
+trigger: manual
 ---
 # Test rules
 

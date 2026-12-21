@@ -53,7 +53,13 @@ namespace Fbt.Core
         const float MaxSubSegmentLen = 72f;
         const float InitialDabHalfLen = 10f;
 
+        const float BoundsEpsilon = 1e-2f;
         readonly List<RohanStorySegment> segments = new List<RohanStorySegment>(64);
+        bool segmentCacheDirty = true;
+        int wallSegmentCount;
+        int eraserSegmentCount;
+        float wallMinX, wallMaxX, wallMinY, wallMaxY;
+        float eraserMinX, eraserMaxX, eraserMinY, eraserMaxY;
 
         public float Ink { get; private set; } = RohanTalents.StoryMaxInk;
         float regenPauseRemaining;
@@ -71,7 +77,13 @@ namespace Fbt.Core
             insideObstacleTime > 1e-4f ? MathF.Max(0f, RohanTalents.StoryMaxInsideObstacleDuration - insideObstacleTime) : 0f;
         public bool IsPointInEraser(Vector2 point)
         {
+            EnsureSegmentCache();
+            if (eraserSegmentCount == 0) return false;
             float r = RohanTalents.StoryEraserHalfWidth;
+            float pad = r + BoundsEpsilon;
+            if (point.X < eraserMinX - pad || point.X > eraserMaxX + pad
+                || point.Y < eraserMinY - pad || point.Y > eraserMaxY + pad)
+                return false;
             float rSq = r * r;
             for (int i = 0; i < segments.Count; i++)
                 if (segments[i].Kind == RohanStoryStrokeKind.Eraser && segments[i].Remaining > 1e-4f
@@ -123,6 +135,7 @@ namespace Fbt.Core
         {
             bool hadErasers = HasAnyKind(RohanStoryStrokeKind.Eraser);
             segments.Clear();
+            segmentCacheDirty = true;
             LiftPen();
             Ink = RohanTalents.StoryMaxInk;
             regenPauseRemaining = 0f;
@@ -139,12 +152,51 @@ namespace Fbt.Core
             hasLastPoint = false;
         }
 
+        void EnsureSegmentCache()
+        {
+            if (!segmentCacheDirty) return;
+            segmentCacheDirty = false;
+            wallSegmentCount = 0;
+            eraserSegmentCount = 0;
+            float wMinX = float.PositiveInfinity, wMaxX = float.NegativeInfinity;
+            float wMinY = float.PositiveInfinity, wMaxY = float.NegativeInfinity;
+            float eMinX = float.PositiveInfinity, eMaxX = float.NegativeInfinity;
+            float eMinY = float.PositiveInfinity, eMaxY = float.NegativeInfinity;
+
+            for (int i = 0; i < segments.Count; i++)
+            {
+                var seg = segments[i];
+                if (seg.Remaining <= 1e-4f) continue;
+                float sMinX = MathF.Min(seg.A.X, seg.B.X);
+                float sMaxX = MathF.Max(seg.A.X, seg.B.X);
+                float sMinY = MathF.Min(seg.A.Y, seg.B.Y);
+                float sMaxY = MathF.Max(seg.A.Y, seg.B.Y);
+                if (seg.Kind == RohanStoryStrokeKind.Wall)
+                {
+                    wallSegmentCount++;
+                    if (sMinX < wMinX) wMinX = sMinX;
+                    if (sMaxX > wMaxX) wMaxX = sMaxX;
+                    if (sMinY < wMinY) wMinY = sMinY;
+                    if (sMaxY > wMaxY) wMaxY = sMaxY;
+                }
+                else
+                {
+                    eraserSegmentCount++;
+                    if (sMinX < eMinX) eMinX = sMinX;
+                    if (sMaxX > eMaxX) eMaxX = sMaxX;
+                    if (sMinY < eMinY) eMinY = sMinY;
+                    if (sMaxY > eMaxY) eMaxY = sMaxY;
+                }
+            }
+
+            wallMinX = wMinX; wallMaxX = wMaxX; wallMinY = wMinY; wallMaxY = wMaxY;
+            eraserMinX = eMinX; eraserMaxX = eMaxX; eraserMinY = eMinY; eraserMaxY = eMaxY;
+        }
+
         bool HasAnyKind(RohanStoryStrokeKind kind)
         {
-            for (int i = 0; i < segments.Count; i++)
-                if (segments[i].Kind == kind && segments[i].Remaining > 1e-4f)
-                    return true;
-            return false;
+            EnsureSegmentCache();
+            return kind == RohanStoryStrokeKind.Wall ? wallSegmentCount > 0 : eraserSegmentCount > 0;
         }
 
         public bool HandleDrawStroke(Simulation sim, Unit owner, Vector2 point, int op)
@@ -274,6 +326,7 @@ namespace Fbt.Core
                 Kind = kind,
                 StrokeId = strokeId,
             });
+            segmentCacheDirty = true;
 
             if (kind == RohanStoryStrokeKind.Wall)
                 NudgeUnitsOutOfWall(sim, owner, a, b);
@@ -281,6 +334,8 @@ namespace Fbt.Core
 
         void EraseOverlappingWalls(Vector2 eraseA, Vector2 eraseB)
         {
+            EnsureSegmentCache();
+            if (wallSegmentCount == 0) return;
             float clearR = RohanTalents.StoryEraserHalfWidth + RohanTalents.StoryWallHalfWidth * 0.85f;
             float clearRSq = clearR * clearR;
             for (int i = segments.Count - 1; i >= 0; i--)
@@ -293,6 +348,7 @@ namespace Fbt.Core
                     || DistSqPointToSegment(seg.B, eraseA, eraseB, out _) <= clearRSq)
                 {
                     segments.RemoveAt(i);
+                    segmentCacheDirty = true;
                 }
             }
         }
@@ -362,7 +418,13 @@ namespace Fbt.Core
 
         void RemoveEraserStrokesAt(Vector2 point)
         {
+            EnsureSegmentCache();
+            if (eraserSegmentCount == 0) return;
             float r = RohanTalents.StoryEraserHalfWidth + 10f;
+            float pad = r + BoundsEpsilon;
+            if (point.X < eraserMinX - pad || point.X > eraserMaxX + pad
+                || point.Y < eraserMinY - pad || point.Y > eraserMaxY + pad)
+                return;
             float rSq = r * r;
             Span<ushort> hitStrokes = stackalloc ushort[MaxSegments];
             int hitCount = 0;
@@ -393,6 +455,7 @@ namespace Fbt.Core
                     if (hitStrokes[k] == sid)
                     {
                         segments.RemoveAt(i);
+                        segmentCacheDirty = true;
                         break;
                     }
                 }
@@ -413,6 +476,7 @@ namespace Fbt.Core
                 {
                     if (seg.Kind == RohanStoryStrokeKind.Eraser) eraserExpired = true;
                     segments.RemoveAt(i);
+                    segmentCacheDirty = true;
                 }
                 else
                 {
@@ -496,7 +560,10 @@ namespace Fbt.Core
                 var s = segments[i];
                 if (MapNavGrid.SnowArenaSlotOf(s.A.X, s.A.Y) == slot
                     || MapNavGrid.SnowArenaSlotOf(s.B.X, s.B.Y) == slot)
+                {
                     segments.RemoveAt(i);
+                    segmentCacheDirty = true;
+                }
             }
         }
 
@@ -504,6 +571,7 @@ namespace Fbt.Core
         {
             base.OnRoundReset(sim, caster);
             segments.Clear();
+            segmentCacheDirty = true;
             LiftPen();
             Ink = RohanTalents.StoryMaxInk;
             regenPauseRemaining = 0f;
@@ -516,10 +584,8 @@ namespace Fbt.Core
         {
             get
             {
-                for (int i = 0; i < segments.Count; i++)
-                    if (segments[i].Kind == RohanStoryStrokeKind.Wall && segments[i].Remaining > 1e-4f)
-                        return true;
-                return false;
+                EnsureSegmentCache();
+                return wallSegmentCount > 0;
             }
         }
 
@@ -532,7 +598,13 @@ namespace Fbt.Core
         bool IsPointInTerrainBypassInternal(Unit owner, Unit mover, Vector2 point)
         {
             if (owner == null || mover != owner) return false;
+            EnsureSegmentCache();
+            if (eraserSegmentCount == 0) return false;
             float r = RohanTalents.StoryEraserHalfWidth + 10f;
+            float pad = r + BoundsEpsilon;
+            if (point.X < eraserMinX - pad || point.X > eraserMaxX + pad
+                || point.Y < eraserMinY - pad || point.Y > eraserMaxY + pad)
+                return false;
             float rSq = r * r;
             for (int i = 0; i < segments.Count; i++)
             {
@@ -548,12 +620,18 @@ namespace Fbt.Core
         {
             next = from;
             if (owner == null || mover != owner || budget <= 1e-4f) return false;
+            EnsureSegmentCache();
+            if (eraserSegmentCount == 0) return false;
+            float passR = RohanTalents.StoryEraserHalfWidth + 10f;
+            float pad = passR + BoundsEpsilon;
+            if (from.X < eraserMinX - pad || from.X > eraserMaxX + pad
+                || from.Y < eraserMinY - pad || from.Y > eraserMaxY + pad)
+                return false;
             var toGoal = goal - from;
             float goalDistSq = toGoal.LengthSquared();
             if (goalDistSq <= 1e-4f) return false;
             var goalDir = toGoal / MathF.Sqrt(goalDistSq);
 
-            float passR = RohanTalents.StoryEraserHalfWidth + 10f;
             float passRSq = passR * passR;
             Vector2 bestCand = from;
             float bestScore = float.NegativeInfinity;
@@ -704,14 +782,23 @@ namespace Fbt.Core
 
         void BreachWallAt(Vector2 center, float breachRadius)
         {
+            EnsureSegmentCache();
+            if (wallSegmentCount == 0) return;
             float r = breachRadius + RohanTalents.StoryWallHalfWidth;
+            float pad = r + BoundsEpsilon;
+            if (center.X < wallMinX - pad || center.X > wallMaxX + pad
+                || center.Y < wallMinY - pad || center.Y > wallMaxY + pad)
+                return;
             float rSq = r * r;
             for (int i = segments.Count - 1; i >= 0; i--)
             {
                 var seg = segments[i];
                 if (seg.Kind != RohanStoryStrokeKind.Wall) continue;
                 if (DistSqPointToSegment(center, seg.A, seg.B, out _) <= rSq)
+                {
                     segments.RemoveAt(i);
+                    segmentCacheDirty = true;
+                }
             }
         }
 
@@ -719,11 +806,22 @@ namespace Fbt.Core
         {
             hitPos = to;
             hitNormal = Vector2.Zero;
+            EnsureSegmentCache();
+            if (wallSegmentCount == 0) return false;
             var d = to - from;
             float dLenSq = d.LengthSquared();
             if (dLenSq <= 1e-8f) return false;
 
             float radius = RohanTalents.StoryWallHalfWidth + MathF.Max(0f, extraRadius);
+            float pad = radius + BoundsEpsilon;
+            float qMinX = MathF.Min(from.X, to.X);
+            float qMaxX = MathF.Max(from.X, to.X);
+            float qMinY = MathF.Min(from.Y, to.Y);
+            float qMaxY = MathF.Max(from.Y, to.Y);
+            if (qMaxX < wallMinX - pad || qMinX > wallMaxX + pad
+                || qMaxY < wallMinY - pad || qMinY > wallMaxY + pad)
+                return false;
+
             float radiusSq = radius * radius;
             bool hit = false;
             float bestT = 2f;
@@ -738,8 +836,7 @@ namespace Fbt.Core
                 float maxX = MathF.Max(seg.A.X, seg.B.X) + radius;
                 float minY = MathF.Min(seg.A.Y, seg.B.Y) - radius;
                 float maxY = MathF.Max(seg.A.Y, seg.B.Y) + radius;
-                if (MathF.Max(from.X, to.X) < minX || MathF.Min(from.X, to.X) > maxX
-                    || MathF.Max(from.Y, to.Y) < minY || MathF.Min(from.Y, to.Y) > maxY)
+                if (qMaxX < minX || qMinX > maxX || qMaxY < minY || qMinY > maxY)
                     continue;
 
                 if (SweepCircleVsSegment(from, d, seg.A, seg.B, radius, radiusSq, out float t, out var n) && t < bestT)
@@ -782,7 +879,13 @@ namespace Fbt.Core
         {
             if (mover != null && owner != null && mover.Team == owner.Team)
                 return false;
+            EnsureSegmentCache();
+            if (wallSegmentCount == 0) return false;
             float r = RohanTalents.StoryWallHalfWidth + MathF.Max(0f, moverRadius);
+            float pad = r + BoundsEpsilon;
+            if (point.X < wallMinX - pad || point.X > wallMaxX + pad
+                || point.Y < wallMinY - pad || point.Y > wallMaxY + pad)
+                return false;
             float rSq = r * r;
             for (int i = 0; i < segments.Count; i++)
             {
@@ -1098,6 +1201,7 @@ namespace Fbt.Core
                 throw new InvalidDataException("Bad RohanStoryAbility header.");
 
             segments.Clear();
+            segmentCacheDirty = true;
             for (int i = 0; i < count; i++)
             {
                 float ax = r.ReadSingle(), ay = r.ReadSingle();
@@ -1133,6 +1237,7 @@ namespace Fbt.Core
         internal override void ResetSnapshotState()
         {
             segments.Clear();
+            segmentCacheDirty = true;
             Ink = RohanTalents.StoryMaxInk;
             regenPauseRemaining = 0f;
             insideObstacleTime = 0f;

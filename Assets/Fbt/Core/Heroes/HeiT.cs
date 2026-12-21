@@ -29,7 +29,7 @@ namespace Fbt.Core
         public const int CueBarrierBreak = 8;
         public const int CueWebRip = 9;
 
-        public const float WebRipDamageMultiplier = 1.50f;
+        public const float WebRipDamageMultiplier = 1.25f;
         public const float WebRipKnockbackDistance = 440f;
         public const float WebRipKnockbackDuration = 0.28f;
         public const float WebRipKnockbackHeight = 36f;
@@ -46,7 +46,7 @@ namespace Fbt.Core
         public float ConductiveHoldDuration { get; set; } = 0.26f;
         public float BreakRange { get; set; } = 340f;
         public float BaseAgiMult { get; set; } = 2.00f;
-        public float MaxExecuteAgiMult { get; set; } = 2.55f;
+        public float MaxExecuteAgiMult { get; set; } = 2.15f;
         public float ExecuteCapMissingHp { get; set; } = 0.75f;
         public float ConductiveBonusAgiMult { get; set; } = 0.55f;
         public float DetonationStun { get; set; } = 0.45f;
@@ -120,7 +120,7 @@ namespace Fbt.Core
                 ConductiveHoldDuration = Math.Max(0.08f, Kv1.Float(v, "conductive_hold_duration", 0.26f)),
                 BreakRange = Math.Max(160f, Kv1.Float(v, "break_range", 340f)),
                 BaseAgiMult = Math.Max(0f, Kv1.Float(v, "base_agi_mult", 2.00f)),
-                MaxExecuteAgiMult = Math.Max(0f, Kv1.Float(v, "max_execute_agi_mult", 2.55f)),
+                MaxExecuteAgiMult = Math.Max(0f, Kv1.Float(v, "max_execute_agi_mult", 2.15f)),
                 ExecuteCapMissingHp = Math.Clamp(Kv1.Float(v, "execute_cap_missing_hp", 0.75f), 0.10f, 1.0f),
                 ConductiveBonusAgiMult = Math.Max(0f, Kv1.Float(v, "conductive_bonus_agi_mult", 0.55f)),
                 DetonationStun = Math.Max(0f, Kv1.Float(v, "detonation_stun", 0.45f)),

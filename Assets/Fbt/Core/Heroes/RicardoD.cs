@@ -36,7 +36,6 @@ namespace Fbt.Core
 
         readonly List<(int unitId, float damage)> roundDamageToRicardo = new List<(int, float)>(8);
         readonly List<(int unitId, float remaining)> vengeanceCooldowns = new List<(int, float)>(8);
-        readonly List<(int unitId, float remaining)> markedEnemyCache = new List<(int, float)>(8);
         readonly RicardoStrictRules strictRules = new RicardoStrictRules();
 
         float selfDamageAccum, allyDamageAccum;
@@ -156,8 +155,25 @@ namespace Fbt.Core
 
         public override bool HasTargetMark(Unit owner, int targetId, out float remainingSeconds)
         {
-            for (int i = 0; i < markedEnemyCache.Count; i++)
-                if (markedEnemyCache[i].unitId == targetId) { remainingSeconds = markedEnemyCache[i].remaining; return true; }
+            var u = owner?.ownerSim?.GetUnit(targetId);
+            if (u != null && u.IsAlive && owner.IsSkillOpponent(u) && u.Kind == UnitKind.Hero)
+            {
+                float bestRem = -2f;
+                var vendetta = RicardoVendettaModifier.Of(u, owner);
+                if (vendetta != null && vendetta.Stacks > 0)
+                    bestRem = vendetta.PermanentUntilConsumed ? -1f : Math.Max(0f, vendetta.Remaining);
+                var strict = RicardoStrictRulePenaltyModifier.Of(u);
+                if (strict != null && strict.HasStrictMark)
+                {
+                    float sr = Math.Max(0f, strict.Remaining);
+                    if (bestRem < -1.5f || (bestRem >= 0f && sr > bestRem)) bestRem = sr;
+                }
+                if (bestRem >= -1.5f)
+                {
+                    remainingSeconds = bestRem;
+                    return true;
+                }
+            }
             remainingSeconds = 0f;
             return false;
         }
@@ -219,7 +235,6 @@ namespace Fbt.Core
                     if (vendetta.Stacks <= 0) target.modifiers.Remove(vendetta);
                 }
                 EmitCue(sim, caster, target.Position, EncodeMarkConsumedCue(target.Id));
-                RefreshMarkedEnemies(sim, caster);
             }
             return true;
         }
@@ -276,7 +291,6 @@ namespace Fbt.Core
                 });
             }
             EmitCue(sim, caster, target.Position, EncodeMarkAppliedCue(target.Id));
-            RefreshMarkedEnemies(sim, caster);
         }
 
         public void GrantStacks(Simulation sim, Unit caster, int count)
@@ -337,7 +351,6 @@ namespace Fbt.Core
                     }
                 }
             }
-            RefreshMarkedEnemies(sim, caster);
         }
 
         internal void OnStrictRulesUnlocked(Simulation sim, Unit caster) => strictRules.ClearRuleKeepRoundElapsed();
@@ -352,7 +365,6 @@ namespace Fbt.Core
 
         internal override void StepAlways(Simulation sim, Unit caster)
         {
-            RefreshMarkedEnemies(sim, caster);
             strictRules.StepAlways(sim, caster, this);
         }
 
@@ -713,7 +725,6 @@ namespace Fbt.Core
             roundDamageToRicardo.Clear();
             vengeanceCooldowns.Clear();
             strictRules.Reset();
-            markedEnemyCache.Clear();
             inFamilyGuardRedirect = false;
             lastPassiveRedirectTick = -1;
             lastPassiveRedirectVictimId = -1;
@@ -837,27 +848,8 @@ namespace Fbt.Core
             if (idx >= 0) sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: position, secondaryId: secondaryId);
         }
 
-        internal void RefreshMarkedEnemies(Simulation sim, Unit caster)
-        {
-            markedEnemyCache.Clear();
-            if (sim == null || caster == null) return;
-            for (int i = 0; i < sim.Units.Count; i++)
-            {
-                var u = sim.Units[i];
-                if (!u.IsAlive || !caster.IsSkillOpponent(u) || u.Kind != UnitKind.Hero) continue;
-                float bestRem = -2f;
-                var vendetta = RicardoVendettaModifier.Of(u, caster);
-                if (vendetta != null && vendetta.Stacks > 0)
-                    bestRem = vendetta.PermanentUntilConsumed ? -1f : Math.Max(0f, vendetta.Remaining);
-                var strict = RicardoStrictRulePenaltyModifier.Of(u);
-                if (strict != null && strict.HasStrictMark)
-                {
-                    float sr = Math.Max(0f, strict.Remaining);
-                    if (bestRem < -1.5f || (bestRem >= 0f && sr > bestRem)) bestRem = sr;
-                }
-                if (bestRem >= -1.5f) markedEnemyCache.Add((u.Id, bestRem));
-            }
-        }
+        // Retained as a no-op for RicardoDForms; HasTargetMark reads live modifiers directly via ownerSim.
+        internal void RefreshMarkedEnemies(Simulation sim, Unit caster) { }
 
         // --- Snapshot serialization ---
 

@@ -8,6 +8,88 @@ namespace Fbt.View
     public static partial class HudModifiers
     {
         static readonly string[] RohanSlotKeyLabels = { "Q", "W", "E", "D", "F", "R", "T", "G" };
+        static readonly string[,] RohanSlotPairBadges = BuildRohanSlotPairBadges();
+        static readonly string RohanBeneficialSafetyBadge = $"-{RohanTalents.BeneficialArtSafetyLockDamageReductionPercent:0}%";
+        static readonly string[] RohanSafetyLockKeys = BuildIndexedKeys("rohan-safety-lock-", 0, 32);
+        static readonly Dictionary<int, string> LargeRohanSafetyLockKeys = new Dictionary<int, string>(16);
+        static readonly Dictionary<string, string> RohanSafetyLockTitles = new Dictionary<string, string>(16);
+        static readonly Dictionary<(int, byte, byte, int), string> RohanWrittenRuleKeys = new Dictionary<(int, byte, byte, int), string>(32);
+        static readonly Dictionary<(int, byte, byte, int), string> RohanAllyRuleKeys = new Dictionary<(int, byte, byte, int), string>(32);
+        static readonly string[] RohanWrittenSlotTitles = { null, "Запись Heaven's Door · I", "Запись Heaven's Door · II", "Запись Heaven's Door · III" };
+        static readonly string[] RohanAllySlotTitles = { null, "Благословение · I", "Благословение · II", "Благословение · III" };
+        static readonly Dictionary<(byte, byte), string> RohanWrittenRuleTitles = new Dictionary<(byte, byte), string>(32);
+        static readonly Dictionary<(byte, byte), string> RohanAllyRuleTitles = new Dictionary<(byte, byte), string>(32);
+        static readonly string[] RohanCmdKeys = BuildIndexedKeys("rohan-cmd-", 0, 32);
+        static readonly Dictionary<int, string> LargeRohanCmdKeys = new Dictionary<int, string>(16);
+        static readonly string[] RohanHarmfulArtTitles = BuildRohanHarmfulArtTitles();
+
+        static string[,] BuildRohanSlotPairBadges()
+        {
+            int n = RohanSlotKeyLabels.Length;
+            var arr = new string[n, n];
+            for (int a = 0; a < n; a++)
+                for (int b = 0; b < n; b++)
+                    arr[a, b] = RohanSlotKeyLabels[a] + "," + RohanSlotKeyLabels[b];
+            return arr;
+        }
+
+        static string[] BuildRohanHarmfulArtTitles()
+        {
+            int max = RohanTalents.HarmfulArtKillStacks;
+            var arr = new string[max + 1];
+            for (int i = 0; i <= max; i++)
+                arr[i] = $"Искусство во вред · {i}/{max}";
+            return arr;
+        }
+
+        static string FormatRohanSlotPair(int firstHudSlot, int secondHudSlot) =>
+            (uint)firstHudSlot < (uint)RohanSlotKeyLabels.Length && (uint)secondHudSlot < (uint)RohanSlotKeyLabels.Length
+                ? RohanSlotPairBadges[firstHudSlot, secondHudSlot]
+                : $"{FormatRohanSlotKey(firstHudSlot)},{FormatRohanSlotKey(secondHudSlot)}";
+
+        static string FormatRohanSafetyLockTitle(string protectedName)
+        {
+            if (string.IsNullOrEmpty(protectedName)) return "Предохранитель";
+            if (RohanSafetyLockTitles.TryGetValue(protectedName, out var cached)) return cached;
+            if (RohanSafetyLockTitles.Count >= 64) RohanSafetyLockTitles.Clear();
+            return RohanSafetyLockTitles[protectedName] = "Предохранитель · " + protectedName;
+        }
+
+        static string FormatRohanWrittenRuleKey(int casterId, byte cond, byte eff, int ruleSlot)
+        {
+            var key = (casterId, cond, eff, ruleSlot);
+            if (RohanWrittenRuleKeys.TryGetValue(key, out var cached)) return cached;
+            if (RohanWrittenRuleKeys.Count >= 256) RohanWrittenRuleKeys.Clear();
+            return RohanWrittenRuleKeys[key] = $"rohan-written-rule-{casterId}-{cond}-{eff}-{ruleSlot}";
+        }
+
+        static string FormatRohanAllyRuleKey(int casterId, byte cond, byte eff, int ruleSlot)
+        {
+            var key = (casterId, cond, eff, ruleSlot);
+            if (RohanAllyRuleKeys.TryGetValue(key, out var cached)) return cached;
+            if (RohanAllyRuleKeys.Count >= 256) RohanAllyRuleKeys.Clear();
+            return RohanAllyRuleKeys[key] = $"rohan-ally-rule-{casterId}-{cond}-{eff}-{ruleSlot}";
+        }
+
+        static string FormatRohanWrittenRuleTitle(bool isCasterTeam, int ruleSlot, byte condId, byte effId, string condTitle, string effTitle)
+        {
+            if (isCasterTeam && (uint)ruleSlot < (uint)RohanWrittenSlotTitles.Length && RohanWrittenSlotTitles[ruleSlot] != null)
+                return RohanWrittenSlotTitles[ruleSlot];
+            var pair = (condId, effId);
+            if (RohanWrittenRuleTitles.TryGetValue(pair, out var cached)) return cached;
+            if (RohanWrittenRuleTitles.Count >= 128) RohanWrittenRuleTitles.Clear();
+            return RohanWrittenRuleTitles[pair] = $"Правило: {condTitle} → {effTitle}";
+        }
+
+        static string FormatRohanAllyRuleTitle(int ruleSlot, byte condId, byte effId, string condTitle, string effTitle)
+        {
+            if ((uint)ruleSlot < (uint)RohanAllySlotTitles.Length && RohanAllySlotTitles[ruleSlot] != null)
+                return RohanAllySlotTitles[ruleSlot];
+            var pair = (condId, effId);
+            if (RohanAllyRuleTitles.TryGetValue(pair, out var cached)) return cached;
+            if (RohanAllyRuleTitles.Count >= 128) RohanAllyRuleTitles.Clear();
+            return RohanAllyRuleTitles[pair] = $"Благословение: {condTitle} → {effTitle}";
+        }
 
         internal static bool TryGetPersonalMark(Unit target, Unit viewer, out int stacks, out int required,
             out float remaining, out float duration)
@@ -117,7 +199,7 @@ namespace Fbt.View
                     if (count == 1)
                         badge = FormatRohanSlotKey(firstHudSlot);
                     else if (count == 2)
-                        badge = $"{FormatRohanSlotKey(firstHudSlot)},{FormatRohanSlotKey(secondHudSlot)}";
+                        badge = FormatRohanSlotPair(firstHudSlot, secondHudSlot);
                     else
                         badge = FormatTimes(count);
 
@@ -199,18 +281,18 @@ namespace Fbt.View
                     }
                     results.Add(new HudBuffInfo
                     {
-                        Key = protectsOther ? $"rohan-safety-lock-{safetyLock.ProtectedUnitId}" : "rohan-safety-lock",
+                        Key = protectsOther
+                            ? FormatIndexedKey("rohan-safety-lock-", RohanSafetyLockKeys, 0, LargeRohanSafetyLockKeys, safetyLock.ProtectedUnitId)
+                            : "rohan-safety-lock",
                         Kind = HudBuffKind.Debuff,
                         Icon = AbilityVisual.RohanRIcon,
                         Glyph = AbilityVisual.RohanRIcon == null ? "ЗАПР" : null,
-                        Badge = beneficial ? $"-{RohanTalents.BeneficialArtSafetyLockDamageReductionPercent:0}%" : "✕",
+                        Badge = beneficial ? RohanBeneficialSafetyBadge : "✕",
                         Remaining = safetyLock.Remaining,
                         Fraction = safetyLock.TotalDuration > 0f
                             ? Mathf.Clamp01(safetyLock.Remaining / safetyLock.TotalDuration)
                             : -1f,
-                        Title = protectsOther && !string.IsNullOrEmpty(protectedName)
-                            ? $"Предохранитель · {protectedName}"
-                            : "Предохранитель",
+                        Title = protectsOther ? FormatRohanSafetyLockTitle(protectedName) : "Предохранитель",
                         Description = desc,
                     });
                     return true;
@@ -266,7 +348,7 @@ namespace Fbt.View
                         Kind = HudBuffKind.Debuff,
                         Icon = AbilityVisual.RohanTIcon,
                         Glyph = AbilityVisual.RohanTIcon == null ? "ЗАМ" : null,
-                        Badge = $"-{pct}%",
+                        Badge = FormatMinusPct(pct),
                         Remaining = -1f,
                         Fraction = -1f,
                         Title = "Бессмертное искусство",
@@ -285,7 +367,7 @@ namespace Fbt.View
                         Kind = HudBuffKind.Debuff,
                         Icon = AbilityVisual.RohanWIcon,
                         Glyph = AbilityVisual.RohanWIcon == null ? "ЗАМ" : null,
-                        Badge = $"-{pct}%",
+                        Badge = FormatMinusPct(pct),
                         Remaining = throwSlow.Remaining,
                         Fraction = throwSlow.TotalDuration > 0f
                             ? Mathf.Clamp01(throwSlow.Remaining / throwSlow.TotalDuration)
@@ -316,16 +398,14 @@ namespace Fbt.View
                     var condIcon = CommandBookArt.GetConditionIcon((byte)written.Condition) ?? AbilityVisual.RohanDIcon;
                     results.Add(new HudBuffInfo
                     {
-                        Key = $"rohan-written-rule-{written.Caster?.Id ?? 0}-{(byte)written.Condition}-{(byte)written.Effect}-{written.RuleSlot}",
+                        Key = FormatRohanWrittenRuleKey(written.Caster?.Id ?? 0, (byte)written.Condition, (byte)written.Effect, written.RuleSlot),
                         Kind = HudBuffKind.Debuff,
                         Icon = condIcon,
                         Glyph = condIcon == null ? "ТЕТР" : null,
                         Badge = isCasterTeam ? (slotRoman ?? eff.Badge) : eff.Badge,
                         Remaining = -1f,
                         Fraction = -1f,
-                        Title = isCasterTeam && slotRoman != null
-                            ? $"Запись Heaven's Door · {slotRoman}"
-                            : $"Правило: {cond.ShortTitle} → {eff.ShortTitle}",
+                        Title = FormatRohanWrittenRuleTitle(isCasterTeam, written.RuleSlot, (byte)written.Condition, (byte)written.Effect, cond.ShortTitle, eff.ShortTitle),
                         Description = desc,
                     });
                     return true;
@@ -350,16 +430,14 @@ namespace Fbt.View
                     var condIcon = CommandBookArt.GetConditionIcon((byte)allyRule.Condition) ?? AbilityVisual.RohanDIcon;
                     results.Add(new HudBuffInfo
                     {
-                        Key = $"rohan-ally-rule-{allyRule.Caster?.Id ?? 0}-{(byte)allyRule.Condition}-{(byte)allyRule.Effect}-{allyRule.RuleSlot}",
+                        Key = FormatRohanAllyRuleKey(allyRule.Caster?.Id ?? 0, (byte)allyRule.Condition, (byte)allyRule.Effect, allyRule.RuleSlot),
                         Kind = HudBuffKind.Buff,
                         Icon = condIcon,
                         Glyph = condIcon == null ? "БЛАГ" : null,
                         Badge = slotRoman ?? eff.Badge,
                         Remaining = -1f,
                         Fraction = -1f,
-                        Title = slotRoman != null
-                            ? $"Благословение · {slotRoman}"
-                            : $"Благословение: {cond.ShortTitle} → {eff.ShortTitle}",
+                        Title = FormatRohanAllyRuleTitle(allyRule.RuleSlot, (byte)allyRule.Condition, (byte)allyRule.Effect, cond.ShortTitle, eff.ShortTitle),
                         Description = desc,
                     });
                     return true;
@@ -375,7 +453,7 @@ namespace Fbt.View
                         Kind = HudBuffKind.Shield,
                         Icon = icon,
                         Glyph = icon == null ? "БРН" : null,
-                        Badge = cur > 0 ? cur.ToString() : "БРН",
+                        Badge = cur > 0 ? FormatInt(cur) : "БРН",
                         Remaining = plotArmor.Remaining,
                         Fraction = plotArmor.TotalDuration > 0f
                             ? Mathf.Clamp01(plotArmor.Remaining / plotArmor.TotalDuration)
@@ -397,7 +475,7 @@ namespace Fbt.View
                         Kind = HudBuffKind.Shield,
                         Icon = AbilityVisual.RohanWIcon,
                         Glyph = AbilityVisual.RohanWIcon == null ? "БАР" : null,
-                        Badge = cur > 0 ? cur.ToString() : "БАР",
+                        Badge = cur > 0 ? FormatInt(cur) : "БАР",
                         Remaining = wBarrier.Remaining,
                         Fraction = wBarrier.TotalDuration > 0f
                             ? Mathf.Clamp01(wBarrier.Remaining / wBarrier.TotalDuration)
@@ -419,7 +497,7 @@ namespace Fbt.View
                         Kind = HudBuffKind.Buff,
                         Icon = icon,
                         Glyph = icon == null ? "ГЕР" : null,
-                        Badge = protagonist.LevelChargeAvailable ? $"+{protagonist.LevelBonusValue} LVL" : FormatPlus(stats),
+                        Badge = protagonist.LevelChargeAvailable ? FormatPlusLvl(protagonist.LevelBonusValue) : FormatPlus(stats),
                         Remaining = protagonist.Remaining,
                         Fraction = protagonist.TotalDuration > 0f
                             ? Mathf.Clamp01(protagonist.Remaining / protagonist.TotalDuration)
@@ -443,7 +521,7 @@ namespace Fbt.View
                         Kind = HudBuffKind.Buff,
                         Icon = icon,
                         Glyph = icon == null ? "МНТ" : null,
-                        Badge = $"×{montage.CooldownRate:0.#}",
+                        Badge = FormatTimesRate(montage.CooldownRate),
                         Remaining = montage.Remaining,
                         Fraction = montage.TotalDuration > 0f
                             ? Mathf.Clamp01(montage.Remaining / montage.TotalDuration)
@@ -465,7 +543,7 @@ namespace Fbt.View
                         Kind = HudBuffKind.Buff,
                         Icon = icon,
                         Glyph = icon == null ? "ДЫХ" : null,
-                        Badge = $"{pct}%",
+                        Badge = FormatPct(pct),
                         Remaining = secondWind.Remaining,
                         Fraction = secondWind.TotalDuration > 0f
                             ? Mathf.Clamp01(secondWind.Remaining / secondWind.TotalDuration)
@@ -487,7 +565,7 @@ namespace Fbt.View
                         Kind = HudBuffKind.Buff,
                         Icon = icon,
                         Glyph = icon == null ? "КАДР" : null,
-                        Badge = $"+{msPct}%",
+                        Badge = FormatPlusPct(msPct),
                         Remaining = offscreen.Remaining,
                         Fraction = offscreen.TotalDuration > 0f
                             ? Mathf.Clamp01(offscreen.Remaining / offscreen.TotalDuration)
@@ -509,7 +587,7 @@ namespace Fbt.View
                         Kind = HudBuffKind.Buff,
                         Icon = icon,
                         Glyph = icon == null ? "ЗРН" : null,
-                        Badge = $"+{dmgPct}%",
+                        Badge = FormatPlusPct(dmgPct),
                         Remaining = omniscient.Remaining,
                         Fraction = omniscient.TotalDuration > 0f
                             ? Mathf.Clamp01(omniscient.Remaining / omniscient.TotalDuration)
@@ -527,7 +605,7 @@ namespace Fbt.View
                     var effIcon = CommandBookArt.GetEffectIcon((byte)cmdDebuff.Effect) ?? AbilityVisual.RohanDIcon;
                     results.Add(new HudBuffInfo
                     {
-                        Key = $"rohan-cmd-{effect.Id}",
+                        Key = FormatIndexedKey("rohan-cmd-", RohanCmdKeys, 0, LargeRohanCmdKeys, effect.Id),
                         Kind = HudBuffKind.Debuff,
                         Icon = effIcon,
                         Glyph = effIcon == null ? "ТЕТР" : null,
@@ -565,10 +643,10 @@ namespace Fbt.View
                         Kind = HudBuffKind.Debuff,
                         Icon = AbilityVisual.RohanEIcon,
                         Glyph = AbilityVisual.RohanEIcon == null ? "ВРЕД" : null,
-                        Badge = StackRatioBadges[st, RohanTalents.HarmfulArtKillStacks],
+                        Badge = FormatStackRatio(st, RohanTalents.HarmfulArtKillStacks),
                         Remaining = -1f,
                         Fraction = -1f,
-                        Title = $"Искусство во вред · {st}/{RohanTalents.HarmfulArtKillStacks}",
+                        Title = RohanHarmfulArtTitles[st],
                         Description = desc,
                     });
                     return true;
@@ -582,7 +660,7 @@ namespace Fbt.View
                         Kind = HudBuffKind.Buff,
                         Icon = AbilityVisual.RohanGIcon,
                         Glyph = AbilityVisual.RohanGIcon == null ? "NO" : null,
-                        Badge = $"+{awakened.LevelBonus}",
+                        Badge = FormatPlus(awakened.LevelBonus),
                         Remaining = -1f,
                         Fraction = -1f,
                         Title = "Но я отказываюсь!",

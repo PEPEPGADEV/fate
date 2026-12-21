@@ -169,7 +169,7 @@ namespace Fbt.Core
                 var p = m.Projectile;
                 team = p.Team;
                 level = p.Params.Level;
-                return p.PendingEnd == null && projectiles.Contains(p);
+                return p.PendingEnd == null && p.IsActiveInList;
             }
             var u = units[m.Index];
             team = u.Team;

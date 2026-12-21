@@ -12,6 +12,18 @@ namespace Fbt.View
             "Путь Проекции · Этап 0", "Путь Проекции · Этап 1", "Путь Проекции · Этап 2", "Путь Проекции · Этап 3",
             "Путь Проекции · Этап 4", "Путь Проекции · Этап 5", "Путь Проекции · Этап 6", "Путь Проекции · Этап 7",
         };
+        static readonly string[] ShiroRouteSuffixes = { "", " · Fate", " · UBW", " · HF" };
+        static readonly string[,] ShiroStageRouteTitles = BuildShiroStageRouteTitles();
+        static readonly string[] ShiroAvalonTitles = BuildIndexedKeys("Авалон · Щит LVL ", 0, 10);
+
+        static string[,] BuildShiroStageRouteTitles()
+        {
+            var arr = new string[ShiroRouteSuffixes.Length, ShiroStageTitles.Length];
+            for (int r = 0; r < ShiroRouteSuffixes.Length; r++)
+                for (int s = 0; s < ShiroStageTitles.Length; s++)
+                    arr[r, s] = ShiroStageTitles[s] + ShiroRouteSuffixes[r];
+            return arr;
+        }
 
         static void CollectMasterModifiers(Simulation world, Unit unit, List<HudBuffInfo> results, bool includeTooltipText)
         {
@@ -19,13 +31,14 @@ namespace Fbt.View
             {
                 bool netDebuff = evo.AllStatsPercent < 0f || evo.CooldownPercent > 0f || evo.MagicResistanceBonus < 0f;
                 int stage = evo.HighestStage;
-                string routeSuffix = evo.Route switch
+                int routeIdx = evo.Route switch
                 {
-                    ShiroRoute.Fate => " · Fate",
-                    ShiroRoute.Ubw => " · UBW",
-                    ShiroRoute.HeavensFeel => " · HF",
-                    _ => "",
+                    ShiroRoute.Fate => 1,
+                    ShiroRoute.Ubw => 2,
+                    ShiroRoute.HeavensFeel => 3,
+                    _ => 0,
                 };
+                string routeSuffix = ShiroRouteSuffixes[routeIdx];
                 string badge = evo.Route switch
                 {
                     ShiroRoute.Fate => "FATE",
@@ -33,7 +46,9 @@ namespace Fbt.View
                     ShiroRoute.HeavensFeel => "HF",
                     _ => (uint)stage < (uint)ShiroStageBadges.Length ? ShiroStageBadges[stage] : $"ЭТ.{stage}",
                 };
-                string title = ((uint)stage < (uint)ShiroStageTitles.Length ? ShiroStageTitles[stage] : $"Путь Проекции · Этап {stage}") + routeSuffix;
+                string title = (uint)stage < (uint)ShiroStageTitles.Length
+                    ? ShiroStageRouteTitles[routeIdx, stage]
+                    : $"Путь Проекции · Этап {stage}{routeSuffix}";
                 string desc = null;
                 if (includeTooltipText)
                 {
@@ -92,7 +107,9 @@ namespace Fbt.View
                     Remaining = avalon.Remaining,
                     Fraction = avalon.TotalDuration > 0f ? Mathf.Clamp01(avalon.Remaining / avalon.TotalDuration) : -1f,
                     CombatLevel = avalon.DefenseLevel,
-                    Title = $"Авалон · Щит LVL {avalon.DefenseLevel}",
+                    Title = (uint)avalon.DefenseLevel < (uint)ShiroAvalonTitles.Length
+                        ? ShiroAvalonTitles[avalon.DefenseLevel]
+                        : $"Авалон · Щит LVL {avalon.DefenseLevel}",
                     Description = includeTooltipText
                         ? $"Круговой щит LVL {avalon.DefenseLevel} (360°), снижение урона −{Mathf.RoundToInt(avalon.DamageReductionPct)}%, иммунитет к замедлениям и регенерация +{Mathf.RoundToInt(avalon.HealPerSec)} HP/с."
                           + (avalon.CounterArmed ? "\nЗолотая отдача готова: блокирование атаки выпустит ударную волну." : "")

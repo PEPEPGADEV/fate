@@ -1052,14 +1052,12 @@ namespace Fbt.Core
 
         internal override void StepWhileDead(Simulation sim, Unit caster, float dt)
         {
-            SyncCachedPortalLimits(caster);
             StepCastCharges(sim, caster, Simulation.TickDt * caster.TimeScaleFor(TimeChannel.Cooldown));
             StepSnappedPortals(sim, caster, dt);
         }
 
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
         {
-            SyncCachedPortalLimits(caster);
             StepCastCharges(sim, caster, cdDt);
             StepEnterChargeRecharge(sim, caster, cdDt);
             StepSnappedPortals(sim, caster, dt);

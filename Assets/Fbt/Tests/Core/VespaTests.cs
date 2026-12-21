@@ -1057,32 +1057,32 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(200f, taken, 1e-2f);
             Assert.AreEqual(230f * 1.25f + 200f * 1.25f, d.ShinCharge, 1e-2f);
 
-            // Upgraded Ilyasviel F (+25% damage, +35% resource gain).
+            // Upgraded Ilyasviel F (+35% damage, +50% resource gain).
             ilya.MasterUpgraded = true;
             IlyasvielBlessing.Of(ilya).CooldownRemaining = 0f;
             Assert.IsTrue(sim.Apply(v, Order.Cast(4, Vector2.Zero).WithMaster()));
             RunCeil(IlyasvielBlessing.Of(ilya).CastTime + 0.02);
-            Assert.AreEqual(1.35f, v.ResourceGainMultiplier, 1e-4f);
+            Assert.AreEqual(1.50f, v.ResourceGainMultiplier, 1e-4f);
 
             float beforeUpgraded = d.ShinCharge;
             float takenUpgraded = sim.ApplyDamage(enemy, v, 200f);
             Assert.AreEqual(200f, takenUpgraded, 1e-2f);
-            Assert.AreEqual(beforeUpgraded + 200f * 1.35f, d.ShinCharge, 1e-2f);
+            Assert.AreEqual(beforeUpgraded + 200f * 1.50f, d.ShinCharge, 1e-2f);
             Assert.AreEqual(VespaShinPhase.Charging, d.ShinPhase);
 
-            // Reaching 1000 enters ShinActive; draining while ShinActive must NOT scale with ResourceGainMultiplier.
-            sim.ApplyDamage(enemy, v, 300f);
+            // Reaching ShinMax enters ShinActive; draining while ShinActive must NOT scale with ResourceGainMultiplier.
+            sim.ApplyDamage(enemy, v, 500f);
             Assert.AreEqual(VespaShinPhase.ShinActive, d.ShinPhase);
-            Assert.AreEqual(1000f, d.ShinCharge, 1e-2f);
+            Assert.AreEqual(d.ShinMax, d.ShinCharge, 1e-2f);
 
             sim.Heal(v, 2000f);
             sim.Heal(enemy, 2000f);
             sim.ApplyDamage(v, enemy, 200f); // 1 hit -> -50 flat drain
-            Assert.AreEqual(950f, d.ShinCharge, 1e-2f, "Shin hit drain must stay 50 under Ilyasviel blessing");
+            Assert.AreEqual(d.ShinMax - 50f, d.ShinCharge, 1e-2f, "Shin hit drain must stay 50 under Ilyasviel blessing");
 
             float takenInShin = sim.ApplyDamage(enemy, v, 500f); // 10% Shin DR -> 450 taken -> -450 drain
             Assert.AreEqual(450f, takenInShin, 1e-2f);
-            Assert.AreEqual(500f, d.ShinCharge, 1e-2f, "Shin damage drain must stay 1:1 under Ilyasviel blessing");
+            Assert.AreEqual(d.ShinMax - 500f, d.ShinCharge, 1e-2f, "Shin damage drain must stay 1:1 under Ilyasviel blessing");
         }
 
         [Test]

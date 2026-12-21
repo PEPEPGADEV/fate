@@ -31,7 +31,7 @@ namespace Fbt.View
             readonly VisualElement root = new VisualElement { pickingMode = PickingMode.Ignore };
             readonly Label count = new Label { pickingMode = PickingMode.Ignore };
             readonly Label time = new Label { pickingMode = PickingMode.Ignore };
-            readonly VisualElement fill = new VisualElement { pickingMode = PickingMode.Ignore };
+            readonly VisualElement fill = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicTransform };
             int shownStacks, shownRequired, shownTenths;
             float shownFraction = -1f;
 
@@ -50,7 +50,14 @@ namespace Fbt.View
                     row.Add(root);
             }
 
-            public void Hide() => SetDisplay(root, DisplayStyle.None);
+            public void Hide()
+            {
+                shownStacks = 0;
+                shownRequired = 0;
+                shownTenths = 0;
+                shownFraction = -1f;
+                SetDisplay(root, DisplayStyle.None);
+            }
 
             public void Sync(int stacks, int required, float remaining, float duration, bool besideRule)
             {
@@ -83,9 +90,9 @@ namespace Fbt.View
             public readonly VisualElement Root = new VisualElement { pickingMode = PickingMode.Ignore };
             readonly VisualElement icon = new VisualElement { pickingMode = PickingMode.Ignore };
             readonly Label label = new Label { pickingMode = PickingMode.Ignore };
-            readonly VisualElement fill = new VisualElement { pickingMode = PickingMode.Ignore };
+            readonly VisualElement fill = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicTransform };
             Texture2D shownIcon;
-            string shownText;
+            int shownTimeKey = int.MinValue;
             int shownReady = -1;
             float shownFraction = -1f;
 
@@ -107,7 +114,7 @@ namespace Fbt.View
 
             public void Hide()
             {
-                shownText = null;
+                shownTimeKey = int.MinValue;
                 shownReady = -1;
                 shownFraction = -1f;
                 SetDisplay(Root, DisplayStyle.None);
@@ -133,15 +140,19 @@ namespace Fbt.View
                     SetDisplay(fill, ready ? DisplayStyle.None : DisplayStyle.Flex);
                 }
 
-                string text = ready
-                    ? "A"
+                int timeKey = ready
+                    ? -1
                     : (remaining >= 1f
-                        ? Mathf.CeilToInt(remaining).ToString()
-                        : remaining.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
-                if (shownText != text)
+                        ? 1000 + Mathf.CeilToInt(remaining)
+                        : Mathf.Clamp(Mathf.CeilToInt(remaining * 10f - 1e-4f), 0, 10));
+                if (timeKey != shownTimeKey)
                 {
-                    shownText = text;
-                    label.text = text;
+                    shownTimeKey = timeKey;
+                    label.text = ready
+                        ? "A"
+                        : (timeKey >= 1000
+                            ? HudFormat.Int(timeKey - 1000)
+                            : HudFormat.Tenth(timeKey * 0.1f));
                 }
 
                 if (!ready)
@@ -328,7 +339,7 @@ namespace Fbt.View
                         bar.ShownCounterPrefix = prefix;
                         bar.ShownCounterCount = count;
                         bar.ShownCounterMax = max;
-                        bar.LightningLabel.text = count.ToString();
+                        bar.LightningLabel.text = HudFormat.Int(count);
                     }
                     HudChrome.SetDisplay(bar.LightningPill, DisplayStyle.Flex);
                     return true;
@@ -347,13 +358,18 @@ namespace Fbt.View
                 return true;
             }
 
+            HideCounterBadge(bar);
+            return false;
+        }
+
+        static void HideCounterBadge(Bar bar)
+        {
             bar.ShownCounterPrefix = null;
             bar.ShownCounterCount = -1;
             bar.ShownCounterMax = -1;
             HudChrome.SetDisplay(bar.CounterPill, DisplayStyle.None);
             HudChrome.SetDisplay(bar.LightningPill, DisplayStyle.None);
             HudChrome.SetDisplay(bar.SwordStrip, DisplayStyle.None);
-            return false;
         }
 
         static void EnsureSwordPipTextures()

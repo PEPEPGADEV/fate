@@ -8,7 +8,7 @@ namespace Fbt.View
     /// WC3 <c>A04R</c> / <c>Trig_YY_GYC</c>, <c>4.20 s</c>).
     /// Converts WC3 <c>(AoA, Dist, Z, hFoV, Rot, Roll)</c> across all 5 cuts
     /// (<c>0.00</c>, <c>1.00</c>, <c>1.74/1.84</c>, <c>2.30</c>, <c>3.20 s</c>) over the live Fuyuki map
-    /// with <c>HideHud</c> (no black backdrop or short far-clip cutoff).
+    /// (keeping HUD visible, no black backdrop or short far-clip cutoff).
     /// </summary>
     internal sealed class TrueTohnoGComboCam
     {
@@ -58,14 +58,14 @@ namespace Fbt.View
             if (stage == TrueTohnoComboStage.Opener)
             {
                 // Cut 0 (0.00..1.00 s, war3map.j:60882-60908): looking from in front of caster back at Tohno.
-                // At anchor -25u, Dist 310 places cam at +284u (< SeparationWc3 325u), keeping victim behind lens.
+                // Exact WC3 Dist 320, AoA 355°, FoV 70->66°, Rot +180°, Roll +8°; Z adapted +20% for 1.95 m toono_shiki2 height.
                 cutId = 0;
                 float u = Mathf.Clamp01(stageElapsed / 1.00f);
                 anchor = groundAnchor - fwd * (25f * Wc3ToMeters);
                 aoaDeg = 355f;
-                distWc3 = 310f;
+                distWc3 = 320f;
                 hFovDeg = Mathf.Lerp(70f, 66f, u);
-                zWc3 = Mathf.Lerp(150f, 185f, u);
+                zWc3 = Mathf.Lerp(148f, 185f, u);
                 rotOffsetDeg = 180f;
                 rollDeg = 8f;
             }
@@ -86,42 +86,45 @@ namespace Fbt.View
             }
             else if (stage == TrueTohnoComboStage.RushAndSlash1 || stage == TrueTohnoComboStage.Slash2AndKnockdown)
             {
-                // Cut 2 (1.74..2.30 s, war3map.j:60394-60440): opposite side (Rot +270°); frames Shiki + downed victim + Slash #2.
+                // Cut 2 (1.74..2.30 s, war3map.j:60394-60440): opposite side (Rot +270°), anchor shifts to WC3 -20u at 1.84 s
+                // so Shiki, the entire downed victim at caster + 65*left - 85*fwd, and Slash #2 stay cleanly inside frame.
                 cutId = 2;
                 float t = Mathf.Max(0f, total - 1.74f);
                 bool afterSlash2 = stage == TrueTohnoComboStage.Slash2AndKnockdown;
                 anchor = afterSlash2
-                    ? casterRushed + fwd * (20f * Wc3ToMeters)
-                    : casterRushed - fwd * (35f * Wc3ToMeters);
+                    ? casterRushed - fwd * (20f * Wc3ToMeters)
+                    : casterRushed - fwd * (40f * Wc3ToMeters);
                 aoaDeg = 350f;
-                distWc3 = 380f;
+                distWc3 = 385f;
                 hFovDeg = 60f;
-                zWc3 = Mathf.Lerp(118f, 130f, Mathf.Clamp01(t / 0.50f));
+                zWc3 = Mathf.Lerp(112f, 124f, Mathf.Clamp01(t / 0.50f));
                 rotOffsetDeg = 270f;
                 rollDeg = 0f;
             }
             else if (stage == TrueTohnoComboStage.CloseupRaise)
             {
                 // Cut 3 (2.30..3.20 s, war3map.j:60511-60539): tight close-up ("This is--") pulling out to overhead knife glint.
+                // Z adapted cleanly to 1.95 m model height so face is centered at 2.30 s and raised knife + star stay inside frame.
                 cutId = 3;
                 float u = Mathf.Clamp01(stageElapsed / 0.75f);
                 anchor = casterRushed - fwd * (3f * Wc3ToMeters);
                 aoaDeg = 355f;
-                distWc3 = Mathf.Lerp(195f, 230f, u);
-                hFovDeg = Mathf.Lerp(44f, 72f, u);
-                zWc3 = Mathf.Lerp(280f, 315f, u);
+                distWc3 = Mathf.Lerp(192f, 235f, u);
+                hFovDeg = Mathf.Lerp(46f, 80f, u);
+                zWc3 = Mathf.Lerp(248f, 290f, u);
                 rotOffsetDeg = 270f;
                 rollDeg = Mathf.Lerp(0f, 8f, u);
             }
             else
             {
-                // Cut 4 (3.20..4.20 s, war3map.j:60574-60595): execution plunge framing crouch + DeathAnimVE (2.75) + kuriyamaq (1.75).
+                // Cut 4 (3.20..4.20 s, war3map.j:60574-60595): exact WC3 horizontal AoA 0°, Dist 350, hFoV 90°, Rot +270°,
+                // framing Shiki's plunge crouch + DeathAnimVE (2.75) + kuriyamaq (1.75) without crowding the lens.
                 cutId = 4;
                 anchor = casterRushed - fwd * (30f * Wc3ToMeters);
-                aoaDeg = 352f;
-                distWc3 = 320f;
-                hFovDeg = 76f;
-                zWc3 = 95f;
+                aoaDeg = 0f;
+                distWc3 = 350f;
+                hFovDeg = 90f;
+                zWc3 = 105f;
                 rotOffsetDeg = 270f;
                 rollDeg = 0f;
             }
@@ -132,13 +135,13 @@ namespace Fbt.View
             Vector3 lookDir = new Vector3(Mathf.Cos(rotRad), 0f, Mathf.Sin(rotRad));
             float distMeters = distWc3 * Wc3ToMeters;
 
-            float floorY = groundAnchor.y;
+            float floorY = WorldScale.GroundY(anchor.x, anchor.z);
             Vector3 lookTarget = new Vector3(anchor.x, floorY + zWc3 * Wc3ToMeters, anchor.z);
             Vector3 camPos = lookTarget
                 - lookDir * (distMeters * Mathf.Cos(pitchRad))
                 + Vector3.up * (distMeters * Mathf.Sin(pitchRad));
 
-            float minY = floorY + 0.30f;
+            float minY = WorldScale.GroundY(camPos.x, camPos.z) + 0.30f;
             if (camPos.y < minY) camPos.y = minY;
 
             float vFovDeg = 2f * Mathf.Atan(Mathf.Tan(hFovDeg * 0.5f * Mathf.Deg2Rad) / Aspect4x3) * Mathf.Rad2Deg;
@@ -157,7 +160,7 @@ namespace Fbt.View
                 FieldOfView = vFovDeg,
                 DutchRollDegrees = rollDeg,
                 BlackBackdrop = false,
-                HideHud = true,
+                HideHud = false,
             });
         }
     }

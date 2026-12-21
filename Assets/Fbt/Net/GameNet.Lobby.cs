@@ -221,6 +221,7 @@ namespace Fbt.Net
             serverSnapshotSeq = 0;
             lastBroadcastDeathRecapVersion = 0;
             pendingRemoteSnapshotBroadcast = false;
+            InvalidatePausedSnapshotCache();
             ClearPendingDeathRecap();
             if (createServer)
             {
@@ -249,6 +250,8 @@ namespace Fbt.Net
             snapshots = createClient ? new SnapshotAssembler() : null;
             queuedOrders.Clear();
             lastServerSnapshotTick = -1;
+            lastClientSnapshotSeq = 0;
+            ResetRecvSnapshotAccum();
             ClearPendingDeathRecap();
             if (resetEpoch) hasClientMatchEpoch = false;
             if (!createClient)
@@ -559,7 +562,7 @@ namespace Fbt.Net
                         BroadcastLobbyState();
                         if (CurrentLobbyPhase == LobbyPhase.InMatch)
                         {
-                            SendSnapshotChunksToPlayer(existing, SerializeSnapshotChunks());
+                            SendFreshSnapshotToPlayer(existing);
                             if (server.DeathRecapVersion != 0) SendDeathRecapToPlayer(existing);
                         }
                         return;
@@ -579,7 +582,7 @@ namespace Fbt.Net
                 var spectator = CreateSlotPlayer(conn, clientToken, safeName, 2, hero, master, false, false, false, null);
                 players.Add(spectator);
                 BroadcastLobbyState();
-                SendSnapshotChunksToPlayer(spectator, SerializeSnapshotChunks());
+                SendFreshSnapshotToPlayer(spectator);
                 if (server.DeathRecapVersion != 0) SendDeathRecapToPlayer(spectator);
                 return;
             }
@@ -703,6 +706,7 @@ namespace Fbt.Net
                     serverSnapshotSeq = 0;
                     lastBroadcastDeathRecapVersion = 0;
                     pendingRemoteSnapshotBroadcast = false;
+                    InvalidatePausedSnapshotCache();
                     ClearPendingDeathRecap();
                     soloUnitOrders.Clear();
                     for (int i = 0; i < players.Count; i++) players[i].Inputs = new ServerInputQueue();

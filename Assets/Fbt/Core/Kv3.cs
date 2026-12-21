@@ -118,8 +118,24 @@ namespace Fbt.Core
                     i = end + 3;
                     return s.Substring(start, end - start).Trim('\r', '\n');
                 }
-                var sb = new StringBuilder();
                 i++;
+                int startPos = i;
+                while (i < s.Length)
+                {
+                    char c = s[i];
+                    if (c == '"')
+                    {
+                        string plain = s.Substring(startPos, i - startPos);
+                        i++;
+                        return plain;
+                    }
+                    if (c == '\\')
+                        break;
+                    i++;
+                }
+                if (i >= s.Length) throw Error("unclosed string");
+                var sb = new StringBuilder(i - startPos + 16);
+                if (i > startPos) sb.Append(s, startPos, i - startPos);
                 while (i < s.Length && s[i] != '"')
                 {
                     char c = s[i++];

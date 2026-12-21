@@ -386,14 +386,23 @@ namespace Fbt.Core
             }
 
             var left = new Vector2(-AimDir.Y, AimDir.X);
-            marks.Sort((a, b) =>
+            var origin = caster.Position;
+            for (int i = 1; i < marks.Count; i++)
             {
-                var ua = sim.GetUnit(a.UnitId);
-                var ub = sim.GetUnit(b.UnitId);
-                float sa = ua != null ? Vector2.Dot(ua.Position - caster.Position, left) : 0f;
-                float sb = ub != null ? Vector2.Dot(ub.Position - caster.Position, left) : 0f;
-                return sb.CompareTo(sa);
-            });
+                var key = marks[i];
+                var uKey = sim.GetUnit(key.UnitId);
+                float keyScore = uKey != null ? Vector2.Dot(uKey.Position - origin, left) : 0f;
+                int j = i - 1;
+                while (j >= 0)
+                {
+                    var uj = sim.GetUnit(marks[j].UnitId);
+                    float jScore = uj != null ? Vector2.Dot(uj.Position - origin, left) : 0f;
+                    if (keyScore.CompareTo(jScore) <= 0) break;
+                    marks[j + 1] = marks[j];
+                    j--;
+                }
+                marks[j + 1] = key;
+            }
 
             Stage = HighnoonStage.Firing;
             StageElapsed = 0f;

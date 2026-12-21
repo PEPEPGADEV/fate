@@ -503,13 +503,13 @@ namespace Fbt.Core
 
             if (lockedId < 0)
             {
-                if (HeiTalents.HasContractorJudgment(caster))
-                    HeiDaggerNetwork.Of(caster)?.ScatterRingFromAoER(sim, caster, center, HeiTalents.AoERDaggerRingRadius, HeiTalents.AoERDaggerRingCount);
+                if (HeiTalents.HasContractorJudgment(caster) && HeiDaggerNetwork.Of(caster) is HeiDaggerNetwork net)
+                    net.ScatterRingFromAoER(sim, caster, center, HeiTalents.AoERDaggerRingRadius, net.EffectiveMaxCharges(caster));
             }
             else
             {
-                if (stacks >= 3)
-                    HeiDaggerNetwork.Of(caster)?.ScatterRingFromAoER(sim, caster, center, HeiTalents.AoERDaggerRingRadius, HeiTalents.AoERDaggerRingCount);
+                if (stacks >= 3 && HeiDaggerNetwork.Of(caster) is HeiDaggerNetwork net)
+                    net.ScatterRingFromAoER(sim, caster, center, HeiTalents.AoERDaggerRingRadius, net.EffectiveMaxCharges(caster));
                 if (stacks >= 5)
                     ElectrifyAndPullConductiveProps(sim, caster, center);
             }
@@ -542,6 +542,7 @@ namespace Fbt.Core
                 Vector2 emergePos = sim.FindClearSpace(caster, caster.Position);
                 caster.Position = emergePos;
                 caster.LastTeleportTick = sim.Tick;
+                caster.modifiers.RemoveAll(m => m is HeiShadowExitHasteModifier);
                 EmitCue(sim, caster, emergePos, CueShadowBroken);
             }
         }
@@ -561,6 +562,7 @@ namespace Fbt.Core
             Vector2 emergePos = sim.FindClearSpace(caster, caster.Position);
             caster.Position = emergePos;
             caster.LastTeleportTick = sim.Tick;
+            caster.modifiers.RemoveAll(m => m is HeiShadowExitHasteModifier);
             EmitCue(sim, caster, emergePos, CueShadowBroken);
         }
 
@@ -887,6 +889,7 @@ namespace Fbt.Core
 
             ClearStorm();
             caster.Position = emergePos;
+            caster.modifiers.RemoveAll(m => m is HeiShadowExitHasteModifier);
             if (locked != null && locked.IsAlive)
             {
                 var faceDir = Simulation.SafeDirection(emergePos, locked.Position, caster.Facing, out _);
@@ -993,6 +996,7 @@ namespace Fbt.Core
             {
                 caster.Position = emergePos;
                 caster.LastTeleportTick = sim.Tick;
+                caster.modifiers.RemoveAll(m => m is HeiShadowExitHasteModifier);
                 if (ReappearLock > 0f)
                     caster.LockRemaining = MathF.Max(caster.LockRemaining, ReappearLock);
             }

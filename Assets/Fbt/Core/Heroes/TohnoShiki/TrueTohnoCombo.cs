@@ -17,8 +17,10 @@ namespace Fbt.Core
     /// <summary>
     /// True Tohno Shiki G ultimate (<c>true_tohno_combo</c>, WC3 <c>A04R</c> / <c>Trig_YY_GYC</c> —
     /// Direct Strike of the Divine Eye · Fatal Strike): exact 1-to-1 <c>4.20 s</c> unit-targeted LVL 4
-    /// execution available in <see cref="TohnoEvolution.TrueTohno"/> when the target's effective health
-    /// (<c>Health - DeferredDamage</c>) is below <see cref="ExecuteHpPercent"/> (<c>35%</c>) of max health.
+    /// finisher available in <see cref="TohnoEvolution.TrueTohno"/> on any valid enemy.
+    /// Instantly executes targets whose effective health (<c>Health - DeferredDamage</c>) is below
+    /// <see cref="ExecuteHpPercent"/> (<c>35%</c>); above the threshold deals heavy pure damage
+    /// (<see cref="DamageAgiMult"/> × AGI) and detonates the target's entire accumulated deferred-damage pool.
     /// Once per round in round matches (bypassed in WTF).
     /// </summary>
     public sealed class TrueTohnoCombo : Ability, ISlotHighlightAbility
@@ -61,6 +63,7 @@ namespace Fbt.Core
 
         public int CombatLevel { get; private set; } = 4;
         public float CastRange { get; private set; } = 220f;
+        public float DamageAgiMult { get; private set; } = 10.0f;
         public float ExecuteHpPercent { get; private set; } = 35f;
 
         public TrueTohnoComboStage Stage { get; private set; }
@@ -78,6 +81,8 @@ namespace Fbt.Core
         public float TotalDuration =>
             OpenerDuration + RushAndSlash1Duration + Slash2Duration + CloseupRaiseDuration + PlungeDuration; // 4.20 s
 
+        public float RawDamage(Unit caster) => caster != null ? caster.Agility * DamageAgiMult : 0f;
+
         public static TrueTohnoCombo Of(Unit unit) => unit?.FindAbility<TrueTohnoCombo>();
 
         public static TrueTohnoCombo FromData()
@@ -91,6 +96,7 @@ namespace Fbt.Core
                 CastTime = Math.Max(0.02f, F("custom_cast_time", 0.10f)),
                 Cooldown = Math.Max(1f, F("custom_cooldown", 260.0f)),
                 CastRange = Math.Max(80f, F("cast_range", 220f)),
+                DamageAgiMult = Math.Max(0f, F("damage_agi_mult", 10.0f)),
                 ExecuteHpPercent = Math.Clamp(F("execute_hp_percent", 35f), 5f, 95f),
             };
         }
@@ -112,7 +118,6 @@ namespace Fbt.Core
         public override float UnitCastRange => CastRange;
         public override float RangeHint => CastRange;
         public override Ability AltSlotAbility(Simulation sim, Unit caster) => null;
-        public override bool HidesHud(Unit caster) => Active;
 
         public override bool IsExhausted(Simulation sim, Unit caster) =>
             UsedThisRound && !Active && (sim == null || !sim.Wtf);
@@ -149,7 +154,6 @@ namespace Fbt.Core
 
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) =>
             IsValidVictim(caster, target.Unit)
-            && IsExecuteThresholdMet(caster, target.Unit, ExecuteHpPercent)
             && (sim == null || sim.CanAffect(caster, target.Unit, isDirect: true));
 
         protected internal override bool CanCast(Simulation sim, Unit caster)
@@ -162,7 +166,6 @@ namespace Fbt.Core
 
         protected internal override bool CanCompleteCast(Simulation sim, Unit caster, CastTarget target) =>
             IsValidVictim(caster, target.Unit)
-            && IsExecuteThresholdMet(caster, target.Unit, ExecuteHpPercent)
             && (sim == null || sim.CanAffect(caster, target.Unit, isDirect: true));
 
         internal override bool BlocksActions(Unit caster) => Active;
@@ -188,7 +191,6 @@ namespace Fbt.Core
         {
             var victim = target.Unit;
             if (sim == null || caster == null || !caster.IsAlive || !IsValidVictim(caster, victim)
-                || !IsExecuteThresholdMet(caster, victim, ExecuteHpPercent)
                 || !sim.CanAffect(caster, victim, isDirect: true))
             {
                 return;
@@ -196,7 +198,10 @@ namespace Fbt.Core
 
             var dir = Simulation.SafeDirection(caster.Position, victim.Position, caster.Facing, out _);
             int lvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
-            float estDmg = MathF.Max(1f, victim.Health);
+            float deferredNow = TohnoDeferredDamageModifier.TotalOn(victim, caster);
+            float estDmg = IsExecuteThresholdMet(caster, victim, ExecuteHpPercent)
+                ? MathF.Max(1f, victim.Health)
+                : MathF.Max(1f, RawDamage(caster) + deferredNow);
             var def = sim.ResolveDefense(victim, lvl, dir, caster.Position, canParry: false, out _, victim.Position,
                 blockedDamage: estDmg, attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta,
                 isUnitTargeted: true);
@@ -251,6 +256,14 @@ namespace Fbt.Core
 
             if (sim.IsAuthority)
             {
+                // Preserve deferred Death-Line pool across the 4.20 s cutscene so it cannot decay before the finisher.
+                float holdDecay = TotalDuration + 0.50f;
+                for (int i = 0; i < victim.modifiers.Count; i++)
+                {
+                    if (victim.modifiers[i] is TohnoDeferredDamageModifier dm && (dm.Caster == null || dm.Caster == caster))
+                        dm.DecayDelayRemaining = MathF.Max(dm.DecayDelayRemaining, MathF.Max(dm.DecayDelay, holdDecay));
+                }
+
                 TohnoShikiD.RecordTohnoSkillHit(sim, caster, victim);
                 using (sim.BeginAbilityDamageScope(caster, this))
                     sim.ApplyModifier<StunModifier>(victim, caster, TotalDuration + 0.50f, isDirect: true);
@@ -381,23 +394,51 @@ namespace Fbt.Core
             if (sim == null || !sim.IsAuthority || caster == null || victim == null || !victim.IsAlive)
                 return;
 
-            // Clear deferred wounds on the executed target so surviving edge cases (Plot Armor / Dummy) start clean.
+            bool execute = IsExecuteThresholdMet(caster, victim, ExecuteHpPercent);
+
+            // Consume and clear deferred Death-Line pools belonging to caster before applying the finisher.
+            float deferredPool = 0f;
             for (int i = victim.modifiers.Count - 1; i >= 0; i--)
+            {
                 if (victim.modifiers[i] is TohnoDeferredDamageModifier dm && (dm.Caster == null || dm.Caster == caster))
+                {
+                    deferredPool += dm.TotalDeferredDamage;
                     victim.modifiers.RemoveAt(i);
+                }
+            }
 
-            float executeDmg = sim.Dummy.IsInfiniteHpTarget(sim, victim)
-                ? MathF.Max(1f, victim.MaxHealth)
-                : MathF.Max(99999f, victim.MaxHealth * 10f);
+            if (execute)
+            {
+                float executeDmg = sim.Dummy.IsInfiniteHpTarget(sim, victim)
+                    ? MathF.Max(1f, victim.MaxHealth)
+                    : MathF.Max(99999f, victim.MaxHealth * 10f);
 
-            using (sim.BeginAbilityDamageScope(caster, this))
-                sim.ApplyStoredDamage(caster, victim, executeDmg, bypassInvulnerability: true, isDirect: true);
+                using (sim.BeginAbilityDamageScope(caster, this))
+                    sim.ApplyStoredDamage(caster, victim, executeDmg, bypassInvulnerability: true, isDirect: true);
+                return;
+            }
+
+            float baseDmg = RawDamage(caster);
+            if (baseDmg > 0f)
+            {
+                using (sim.BeginAbilityDamageScope(caster, this))
+                    sim.ApplyDamage(caster, victim, baseDmg, isDirect: true, triggerReactions: false);
+            }
+
+            if (deferredPool > 0.5f && victim.IsAlive)
+            {
+                var d = TohnoShikiD.Of(caster);
+                using (sim.BeginAbilityDamageScope(caster, d != null ? (Ability)d : this))
+                    sim.ApplyStoredDamage(caster, victim, deferredPool, isDirect: false, breaksInvisibility: false);
+                TohnoShikiD.EmitDeferredPopCue(sim, caster, victim.Position);
+            }
         }
 
         void End(Simulation sim, Unit caster, bool completedNormally = false)
         {
             var prevStage = Stage;
             int prevVictimId = VictimId;
+            var prevAnchorPos = CasterAnchorPos;
             var prevVictimPos = VictimPos;
             var prevDir = FacingDir;
 
@@ -420,8 +461,11 @@ namespace Fbt.Core
                                 victim.modifiers.RemoveAt(i);
                         }
                     }
+                    // Exact WC3 L60603-60630: plunge anchor at casterRushed + 85*left, then -140*fwd behind facing.
+                    var prevLeft = new Vector2(-prevDir.Y, prevDir.X);
+                    var casterRushed = prevAnchorPos + prevDir * (RushDistWc3 * Wc3ToSim);
                     var desiredVictim = completedNormally
-                        ? prevVictimPos - prevDir * (VictimFinalBackWc3 * Wc3ToSim)
+                        ? casterRushed + prevLeft * (85f * Wc3ToSim) - prevDir * (VictimFinalBackWc3 * Wc3ToSim)
                         : victim.Position;
                     var landedVictim = sim.Nav != null && sim.Nav.IsLoaded
                         ? sim.FindClearSpace(victim, sim.SettleOnNav(desiredVictim))

@@ -39,11 +39,18 @@ namespace Fbt.View
         Color accent = new Color(1.00f, 0.88f, 0.24f, 1f);
         bool visible;
         int ownerUnitId = -1;
+        float layoutSw = -1f;
+        float layoutSh = -1f;
+        float layoutPanelW, layoutPanelH, layoutOuterW, layoutOuterH;
+        float layoutCenterX, layoutCenterY;
+        float layoutBandFullH;
+        int lastFrameIdx = -1;
+        bool layoutDirty = true;
 
         public CutInOverlay(VisualElement parent)
         {
             host = parent;
-            root = new VisualElement { name = "cutin-overlay", pickingMode = PickingMode.Ignore };
+            root = new VisualElement { name = "cutin-overlay", pickingMode = PickingMode.Ignore, usageHints = UsageHints.GroupTransform | UsageHints.DynamicColor };
             root.StretchToParentSize();
             root.style.display = DisplayStyle.None;
             root.style.overflow = Overflow.Hidden;
@@ -53,16 +60,17 @@ namespace Fbt.View
             backdrop.style.backgroundColor = new Color(0.05f, 0.04f, 0.01f, 0.34f);
             root.Add(backdrop);
 
-            speedBand = new VisualElement { pickingMode = PickingMode.Ignore };
+            speedBand = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.GroupTransform | UsageHints.DynamicColor };
             speedBand.style.position = Position.Absolute;
             speedBand.style.left = 0f;
             speedBand.style.right = 0f;
+            speedBand.style.transformOrigin = new TransformOrigin(Length.Percent(50f), Length.Percent(50f));
             speedBand.style.backgroundColor = new Color(0.06f, 0.05f, 0.01f, 0.78f);
             speedBand.style.borderTopWidth = 3f;
             speedBand.style.borderBottomWidth = 3f;
             root.Add(speedBand);
 
-            panelOuter = new VisualElement { pickingMode = PickingMode.Ignore };
+            panelOuter = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.GroupTransform | UsageHints.DynamicColor };
             panelOuter.style.position = Position.Absolute;
             panelOuter.style.backgroundColor = new Color(0.03f, 0.03f, 0.02f, 1f);
             panelOuter.style.borderLeftWidth = 4f;
@@ -83,15 +91,18 @@ namespace Fbt.View
             panelClip.style.backgroundColor = Color.black;
             panelOuter.Add(panelClip);
 
-            frameImage = new VisualElement { pickingMode = PickingMode.Ignore };
+            frameImage = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicTransform };
             frameImage.style.position = Position.Absolute;
+            frameImage.style.left = 0f;
+            frameImage.style.top = 0f;
             frameImage.style.backgroundSize = new BackgroundSize(Length.Percent(100), Length.Percent(100));
             frameImage.style.backgroundRepeat = new BackgroundRepeat(Repeat.NoRepeat, Repeat.NoRepeat);
             panelClip.Add(frameImage);
 
-            flashLayer = new VisualElement { pickingMode = PickingMode.Ignore };
+            flashLayer = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicColor };
             flashLayer.StretchToParentSize();
-            flashLayer.style.backgroundColor = new Color(1.00f, 0.96f, 0.65f, 0f);
+            flashLayer.style.backgroundColor = new Color(1.00f, 0.95f, 0.55f, 1f);
+            flashLayer.style.opacity = 0f;
             panelClip.Add(flashLayer);
 
             captionBox = new VisualElement { pickingMode = PickingMode.Ignore };
@@ -127,13 +138,15 @@ namespace Fbt.View
 
             for (int i = 0; i < SymbolCount; i++)
             {
-                var clip = new VisualElement { pickingMode = PickingMode.Ignore };
+                var clip = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicTransform | UsageHints.DynamicColor };
                 clip.style.position = Position.Absolute;
                 clip.style.overflow = Overflow.Hidden;
                 clip.style.display = DisplayStyle.None;
 
-                var img = new VisualElement { pickingMode = PickingMode.Ignore };
+                var img = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicTransform };
                 img.style.position = Position.Absolute;
+                img.style.left = 0f;
+                img.style.top = 0f;
                 img.style.backgroundSize = new BackgroundSize(Length.Percent(100), Length.Percent(100));
                 img.style.backgroundRepeat = new BackgroundRepeat(Repeat.NoRepeat, Repeat.NoRepeat);
                 clip.Add(img);
@@ -227,6 +240,8 @@ namespace Fbt.View
                 }
             }
 
+            layoutDirty = true;
+            lastFrameIdx = -1;
             HudChrome.SetDisplay(root, DisplayStyle.Flex);
             ApplyFrame(0f);
         }
@@ -263,19 +278,14 @@ namespace Fbt.View
             ApplyFrame(t);
         }
 
-        void ApplyFrame(float t)
+        void EnsureStaticLayout(float sw, float sh)
         {
-            float sw = host != null && host.resolvedStyle.width > 10f ? host.resolvedStyle.width : Screen.width;
-            float sh = host != null && host.resolvedStyle.height > 10f ? host.resolvedStyle.height : Screen.height;
-            if (sw <= 1f || sh <= 1f) return;
+            if (!layoutDirty && Mathf.Abs(sw - layoutSw) <= 0.5f && Mathf.Abs(sh - layoutSh) <= 0.5f)
+                return;
 
-            float inT = Mathf.Clamp01(t / 0.11f);
-            float inEase = 1f - Mathf.Pow(1f - inT, 3f);
-            float outT = t > 0.87f ? Mathf.Clamp01((t - 0.87f) / 0.13f) : 0f;
-            float outEase = outT * outT;
-
-            float alpha = inEase * (1f - outEase);
-            root.style.opacity = alpha;
+            layoutDirty = false;
+            layoutSw = sw;
+            layoutSh = sh;
 
             // Cinema 16:9 panel centered in upper-middle band so the bottom HUD remains readable.
             float panelW = Mathf.Clamp(sw * 0.54f, 420f, 860f);
@@ -287,8 +297,66 @@ namespace Fbt.View
                 panelW = panelH * frameAspect;
             }
 
-            float centerX = sw * 0.50f;
-            float centerY = sh * 0.42f;
+            layoutPanelW = panelW;
+            layoutPanelH = panelH;
+            layoutOuterW = panelW + 14f;
+            layoutOuterH = panelH + 14f;
+            layoutCenterX = sw * 0.50f;
+            layoutCenterY = sh * 0.42f;
+            layoutBandFullH = panelH * 0.68f;
+
+            speedBand.style.top = layoutCenterY - layoutBandFullH * 0.5f;
+            speedBand.style.height = layoutBandFullH;
+
+            panelOuter.style.left = layoutCenterX - layoutOuterW * 0.5f;
+            panelOuter.style.top = layoutCenterY - layoutOuterH * 0.5f;
+            panelOuter.style.width = layoutOuterW;
+            panelOuter.style.height = layoutOuterH;
+
+            frameImage.style.width = layoutPanelW * sheetCols;
+            frameImage.style.height = layoutPanelH * sheetRows;
+            lastFrameIdx = -1;
+
+            for (int i = 0; i < SymbolCount; i++)
+            {
+                bool rightSide = i >= 3;
+                int lane = i % 3;
+                float size = lane == 1 ? layoutOuterH * 0.34f : layoutOuterH * 0.25f;
+                float sideSign = rightSide ? 1f : -1f;
+                float xOff = sideSign * (layoutOuterW * 0.50f + size * (lane == 1 ? 0.38f : 0.08f));
+                float yBase = (lane - 1) * (layoutOuterH * 0.38f) + (rightSide ? -12f : 14f);
+
+                var clip = symbolClips[i];
+                clip.style.left = layoutCenterX + xOff - size * 0.5f;
+                clip.style.top = layoutCenterY + yBase - size * 0.5f;
+                clip.style.width = size;
+                clip.style.height = size;
+
+                int q = symbolQuads[i];
+                int qCol = q & 1;
+                int qRow = (q >> 1) & 1;
+                var img = symbolImages[i];
+                img.style.width = size * 2f;
+                img.style.height = size * 2f;
+                img.style.translate = new Translate(-qCol * size, -qRow * size);
+            }
+        }
+
+        void ApplyFrame(float t)
+        {
+            float sw = host != null && host.resolvedStyle.width > 10f ? host.resolvedStyle.width : Screen.width;
+            float sh = host != null && host.resolvedStyle.height > 10f ? host.resolvedStyle.height : Screen.height;
+            if (sw <= 1f || sh <= 1f) return;
+
+            EnsureStaticLayout(sw, sh);
+
+            float inT = Mathf.Clamp01(t / 0.11f);
+            float inEase = 1f - Mathf.Pow(1f - inT, 3f);
+            float outT = t > 0.87f ? Mathf.Clamp01((t - 0.87f) / 0.13f) : 0f;
+            float outEase = outT * outT;
+
+            float alpha = inEase * (1f - outEase);
+            root.style.opacity = alpha;
 
             // Subtle menacing JoJo tremble while active.
             float tremorAmp = (1f - outEase) * (inT < 1f ? 4.5f : 2.1f);
@@ -297,76 +365,54 @@ namespace Fbt.View
             float slideX = (1f - inEase) * 95f - outEase * 70f;
             float scale = Mathf.Lerp(1.18f, 1.00f, inEase) + outEase * 0.08f;
 
-            float bandH = panelH * 0.68f * (0.25f + 0.75f * inEase);
-            speedBand.style.top = centerY - bandH * 0.5f;
-            speedBand.style.height = bandH;
+            float bandScaleY = 0.25f + 0.75f * inEase;
+            speedBand.style.scale = new Scale(new Vector3(1f, bandScaleY, 1f));
             speedBand.style.opacity = alpha * 0.92f;
 
-            float outerW = panelW + 14f;
-            float outerH = panelH + 14f;
-            panelOuter.style.left = centerX - outerW * 0.5f + slideX + jx;
-            panelOuter.style.top = centerY - outerH * 0.5f + jy;
-            panelOuter.style.width = outerW;
-            panelOuter.style.height = outerH;
+            panelOuter.style.translate = new Translate(slideX + jx, jy);
             panelOuter.style.scale = new Scale(new Vector3(scale, scale, 1f));
 
             // Advance spritesheet frame smoothly across the speech window.
             int totalFrames = sheetCols * sheetRows;
             float frameProgress = Mathf.Clamp01((t - 0.02f) / 0.92f);
             int frameIdx = Mathf.Clamp(Mathf.FloorToInt(frameProgress * totalFrames), 0, totalFrames - 1);
-            int col = frameIdx % sheetCols;
-            int row = frameIdx / sheetCols;
-
-            float innerW = panelW;
-            float innerH = panelH;
-            frameImage.style.width = innerW * sheetCols;
-            frameImage.style.height = innerH * sheetRows;
-            frameImage.style.left = -col * innerW;
-            frameImage.style.top = -row * innerH;
+            if (frameIdx != lastFrameIdx)
+            {
+                lastFrameIdx = frameIdx;
+                int col = frameIdx % sheetCols;
+                int row = frameIdx / sheetCols;
+                frameImage.style.translate = new Translate(-col * layoutPanelW, -row * layoutPanelH);
+            }
 
             // Brief golden impact flash on panel entrance and just before snap-out.
             float flashIn = Mathf.Clamp01(1f - t / 0.13f);
             float flashAlpha = flashIn * flashIn * 0.68f;
-            flashLayer.style.backgroundColor = new Color(1.00f, 0.95f, 0.55f, flashAlpha);
+            flashLayer.style.opacity = flashAlpha;
 
             if (currentSymbols != null)
-                LayoutSymbols(centerX + slideX, centerY, outerW, outerH, alpha, inEase);
+                LayoutSymbols(slideX, alpha, inEase);
         }
 
-        void LayoutSymbols(float cx, float cy, float outerW, float outerH, float alpha, float inEase)
+        void LayoutSymbols(float slideX, float alpha, float inEase)
         {
             // Three menacing symbols on the left edge, three on the right edge, floating and trembling.
             for (int i = 0; i < SymbolCount; i++)
             {
                 bool rightSide = i >= 3;
                 int lane = i % 3;
-                float size = lane == 1 ? outerH * 0.34f : outerH * 0.25f;
                 float sideSign = rightSide ? 1f : -1f;
-                float xOff = sideSign * (outerW * 0.50f + size * (lane == 1 ? 0.38f : 0.08f));
-                float yBase = (lane - 1) * (outerH * 0.38f) + (rightSide ? -12f : 14f);
                 float rise = -elapsed * (24f + lane * 10f);
                 float jitterX = Mathf.Sin(elapsed * (46f + i * 7f) + i * 1.9f) * 3.8f;
                 float jitterY = Mathf.Cos(elapsed * (53f + i * 6f) + i * 2.3f) * 3.4f;
                 float pulse = 0.92f + 0.10f * Mathf.Sin(elapsed * 14f + i * 1.4f);
                 float rotDeg = sideSign * (lane == 1 ? 10f : -9f) + Mathf.Sin(elapsed * 19f + i) * 3.5f;
+                float symScale = pulse * (0.7f + 0.3f * inEase);
 
                 var clip = symbolClips[i];
-                clip.style.left = cx + xOff - size * 0.5f + jitterX;
-                clip.style.top = cy + yBase + rise - size * 0.5f + jitterY;
-                clip.style.width = size;
-                clip.style.height = size;
+                clip.style.translate = new Translate(slideX + jitterX, rise + jitterY);
                 clip.style.opacity = alpha * (0.88f + 0.12f * Mathf.Sin(elapsed * 20f + i));
-                clip.style.scale = new Scale(new Vector3(pulse * (0.7f + 0.3f * inEase), pulse * (0.7f + 0.3f * inEase), 1f));
+                clip.style.scale = new Scale(new Vector3(symScale, symScale, 1f));
                 clip.style.rotate = new Rotate(Angle.Degrees(rotDeg));
-
-                int q = symbolQuads[i];
-                int qCol = q & 1;
-                int qRow = (q >> 1) & 1;
-                var img = symbolImages[i];
-                img.style.width = size * 2f;
-                img.style.height = size * 2f;
-                img.style.left = -qCol * size;
-                img.style.top = -qRow * size;
             }
         }
 

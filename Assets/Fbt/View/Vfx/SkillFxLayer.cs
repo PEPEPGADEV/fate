@@ -137,6 +137,21 @@ namespace Fbt.View
             spriteRenderer.sharedMaterial = GetSpriteMaterial(spriteAtlas);
         }
 
+        internal static void PrewarmMaterials(string spriteAtlas = null)
+        {
+            if (ribbonMaterial == null) ribbonMaterial = NewMaterial("SkillRibbon", "Fbt/SkillRibbon");
+            if (fireMaterial == null) fireMaterial = NewMaterial("SkillFire", "Fbt/SkillFire");
+            VfxPlayer.EnqueueMaterialWarmup(ribbonMaterial);
+            VfxPlayer.EnqueueMaterialWarmup(fireMaterial);
+            if (!string.IsNullOrEmpty(spriteAtlas))
+                VfxPlayer.EnqueueMaterialWarmup(GetSpriteMaterial(spriteAtlas));
+            else
+            {
+                foreach (var mat in spriteMaterials.Values)
+                    VfxPlayer.EnqueueMaterialWarmup(mat);
+            }
+        }
+
         internal static void DisposeSharedAssets()
         {
             ViewRuntimeUtils.DestroySafe(ref ribbonMaterial);

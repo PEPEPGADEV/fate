@@ -39,12 +39,12 @@ namespace Fbt.Core.Tests
             var hei = sim.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Hei);
 
             Assert.AreEqual(150.0f, HeiD.Of(hei).Cooldown, 1e-3f, "D cooldown must be 150 s");
-            Assert.AreEqual(10.0f, HeiQ.Of(hei).Cooldown, 1e-3f, "Q cooldown must be 10 s");
+            Assert.AreEqual(14.0f, HeiQ.Of(hei).Cooldown, 1e-3f, "Q cooldown must be 14 s");
             Assert.AreEqual(1, HeiQ.Of(hei).CombatLevel, "Q cable CombatLevel must be 1");
             Assert.AreEqual(0, HeiQRecast.Of(hei).CombatLevel, "Q2 cable recast must have no CombatLevel (0)");
             Assert.IsFalse(HeiQRecast.Of(hei).HasCombatLevel, "Q2 cable recast must report HasCombatLevel == false");
             Assert.AreEqual(0, HeiQRecast.Of(hei).EffectiveCombatLevel(hei), "Q2 cable recast EffectiveCombatLevel must stay 0");
-            Assert.AreEqual(12.0f, HeiW.Of(hei).ChargeRestoreTime, 1e-3f, "W charge restore must be 12 s");
+            Assert.AreEqual(15.0f, HeiW.Of(hei).ChargeRestoreTime, 1e-3f, "W charge restore must be 15 s");
             Assert.AreEqual(15.0f, HeiE.Of(hei).Cooldown, 1e-3f, "E cooldown must be 15 s");
             Assert.AreEqual(36.0f, HeiR.Of(hei).Cooldown, 1e-3f, "R cooldown must be 36 s");
             Assert.AreEqual(30.0f, HeiF.Of(hei).Cooldown, 1e-3f, "F cooldown must be 30 s");
@@ -146,17 +146,18 @@ namespace Fbt.Core.Tests
             // Basekit 3 electric daggers available from spawn without Yellow 4; never hijacks RMB basic attacks (A-click only).
             Assert.IsFalse(net is IRangedBasicAttackAbility);
             Assert.IsTrue(net.HasGroundAttackReady(sim, hei), "Electric daggers must be basekit without Yellow 4");
-            Assert.AreEqual(3, net.Charges, "Basekit Hei must start with 3 electric dagger charges");
-            Assert.AreEqual(3, net.EffectiveMaxCharges(hei));
+            Assert.AreEqual(4, net.Charges, "Basekit Hei must start with 4 electric dagger charges");
+            Assert.AreEqual(4, net.EffectiveMaxCharges(hei));
+            Assert.AreEqual(9.0f, net.EffectiveChargeRestoreTime(hei), 1e-3f);
             Assert.AreEqual(760f, net.EffectiveRange(hei), 1e-2f);
 
-            // Unlocking Yellow 4 upgrades dagger charges 3 -> 6, speed/range/shock damage!
+            // Unlocking Yellow 4 upgrades dagger charges 4 -> 6, restore 9 -> 6 s, range/shock damage!
             Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Yellow, 1));
             Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.DaggerNetwork));
             Assert.AreEqual(6, net.Charges, "Unlocking Yellow 4 must upgrade electric dagger charges to 6");
             Assert.AreEqual(6, net.EffectiveMaxCharges(hei));
             Assert.AreEqual(880f, net.EffectiveRange(hei), 1e-2f);
-            Assert.AreEqual(3.0f, net.EffectiveChargeRestoreTime(hei), 1e-3f);
+            Assert.AreEqual(6.0f, net.EffectiveChargeRestoreTime(hei), 1e-3f);
             Assert.IsTrue(net.HasGroundAttackReady(sim, hei));
 
             // 1) Throw Dagger #1 via ground Attack-Move to (260, -160).
@@ -799,7 +800,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void ElectrifiedProps_ShockHeiFor700MsSpeedBuff_ZeroDamage_AndWhite6ExtendsDuration()
+        public void ElectrifiedProps_ShockHeiFor600MsSpeedBuff_ZeroDamage_AndWhite6ExtendsDuration()
         {
             var props = new[]
             {
@@ -811,13 +812,14 @@ namespace Fbt.Core.Tests
             var q = HeiQ.Of(hei);
             int qIdx = hei.Abilities.ToList().IndexOf(q);
 
-            // Shoot Q from outside shock range (400 u > 203 u) at the street lamp to electrify it for 6 s.
+            // Enable prop targeting on Q, then shoot Q from outside shock range (400 u > 203 u) at the street lamp to electrify it for 6 s.
+            Assert.IsTrue(sim.ToggleAbilityMode(hei, qIdx));
             Assert.IsTrue(sim.Apply(hei, Order.Cast(qIdx, new Vector2(200f, 0f))));
             Run(sim, 0.35);
             Assert.IsTrue(sim.IsPropElectrified(0), "Q must electrify the StreetLamp");
             Assert.IsNull(HeiShadowExitHasteModifier.Of(hei), "Hei outside shock range must not surge yet");
 
-            // Move Hei next to the electrified lamp -> lamp zaps Hei with PropShocked, 0 dmg, 700 MS for 1.0 s!
+            // Move Hei next to the electrified lamp -> lamp zaps Hei with PropShocked, 0 dmg, 600 MS for 1.0 s!
             hei.Position = new Vector2(140f, 0f);
             int selfPropShockEvents = 0;
             for (int t = 0; t < TestTime.Ticks(0.20); t++)
@@ -834,7 +836,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1, selfPropShockEvents, "electrified prop must emit PropShocked targeting Hei");
             Assert.AreEqual(2000f, hei.Health, 1e-3f, "electrified prop surge must deal zero damage to Hei");
             Assert.IsFalse(hei.IsStunned, "electrified prop surge must NOT stun Hei");
-            Assert.AreEqual(700f, hei.CurrentMoveSpeed, 1e-2f, "electrified prop surge must buff Hei to 700 MS");
+            Assert.AreEqual(600f, hei.CurrentMoveSpeed, 1e-2f, "electrified prop surge must buff Hei to 600 MS");
             var surge = HeiShadowExitHasteModifier.Of(hei);
             Assert.IsNotNull(surge);
             Assert.AreEqual(HeiShadowExitHasteModifier.SourceElectricSurge, surge.SourceKind);
@@ -890,7 +892,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1.65f, HeiW.EffectiveTowWallSlamBonusAgiMult(hei), 1e-4f);
             Assert.AreEqual(520f, e.EffectiveDashDistance(hei), 1e-2f);
             Assert.AreEqual(450f, e.EffectiveAmbushRadius(hei), 1e-2f);
-            Assert.AreEqual(3.5f, e.EffectiveAmbushWindow(hei), 1e-3f);
+            Assert.AreEqual(2.5f, e.EffectiveAmbushWindow(hei), 1e-3f);
             Assert.AreEqual(0.55f, t.EffectiveConductiveBonusAgiMult(hei), 1e-4f);
 
             // Unlock all 8 White Talents!
@@ -913,7 +915,7 @@ namespace Fbt.Core.Tests
             // White 5: E +130 dash, +100 ambush radius, +1.0 s window.
             Assert.AreEqual(650f, e.EffectiveDashDistance(hei), 1e-2f);
             Assert.AreEqual(550f, e.EffectiveAmbushRadius(hei), 1e-2f);
-            Assert.AreEqual(4.5f, e.EffectiveAmbushWindow(hei), 1e-3f);
+            Assert.AreEqual(3.5f, e.EffectiveAmbushWindow(hei), 1e-3f);
             // White 6: T +0.42x conductive bonus (0.55 -> 0.97).
             Assert.AreEqual(0.97f, t.EffectiveConductiveBonusAgiMult(hei), 1e-4f);
             // White 7: F +0.55x lock damage + LVL 1 360° shield while weaving.
@@ -951,31 +953,34 @@ namespace Fbt.Core.Tests
             var q = HeiQ.Of(hei);
             int qIdx = hei.Abilities.ToList().IndexOf(q);
 
-            // Default: targets props + heroes -> Q stops on the StreetLamp at x=260, never reaching enemy at x=540.
-            Assert.IsTrue(q.TargetsProps);
-            Assert.IsFalse(q.IsToggleOn(hei));
-            Assert.IsTrue(sim.Apply(hei, Order.Cast(qIdx, enemy.Position)));
-            Run(sim, 0.40);
-            Assert.IsTrue(sim.IsPropElectrified(0), "default Q must hit and electrify the StreetLamp");
-            Assert.AreEqual(2000f, enemy.Health, 1e-2f, "default Q stopped by lamp must not hit enemy behind it");
-
-            // RMB toggle on Q -> hero-only mode (TargetsProps == false, IsToggleOn == true) & snapshot round-trips!
-            q.CooldownRemaining = 0f;
-            Assert.IsTrue(sim.ToggleAbilityMode(hei, qIdx));
+            // Default: alternative mode ON (TargetsProps == false, IsToggleOn == true) -> bypasses StreetLamp and tethers enemy!
             Assert.IsFalse(q.TargetsProps);
             Assert.IsTrue(q.IsToggleOn(hei));
+            Assert.IsTrue(sim.Apply(hei, Order.Cast(qIdx, enemy.Position)));
+            Run(sim, 0.45);
+            Assert.IsFalse(sim.IsPropElectrified(0), "default Q must bypass the StreetLamp");
+            Assert.IsTrue(q.HasActiveUnitTether, "default Q must bypass the StreetLamp and tether the enemy behind it");
+            Assert.Less(enemy.Health, 2000f);
+
+            // RMB toggle on Q -> enables prop targeting (TargetsProps == true, IsToggleOn == false) & snapshot round-trips!
+            q.ClearTether(sim, hei);
+            q.CooldownRemaining = 0f;
+            enemy.Health = 2000f;
+            Assert.IsTrue(sim.ToggleAbilityMode(hei, qIdx));
+            Assert.IsTrue(q.TargetsProps);
+            Assert.IsFalse(q.IsToggleOn(hei));
 
             var mirror = new Simulation(isAuthority: false, nav: nav);
             var snap = Snapshot(sim);
             Restore(mirror, snap);
             CollectionAssert.AreEqual(snap, Snapshot(mirror));
-            Assert.IsFalse(HeiQ.Of(mirror.GetUnit(hei.Id)).TargetsProps);
+            Assert.IsTrue(HeiQ.Of(mirror.GetUnit(hei.Id)).TargetsProps);
 
-            // With hero-only mode ON, Q passes right past the StreetLamp and hits & tethers the enemy hero!
+            // With prop targeting enabled, Q stops on the StreetLamp at x=260, never reaching enemy at x=540.
             Assert.IsTrue(sim.Apply(hei, Order.Cast(qIdx, enemy.Position)));
-            Run(sim, 0.45);
-            Assert.IsTrue(q.HasActiveUnitTether, "hero-only Q must bypass the StreetLamp and tether the enemy behind it");
-            Assert.Less(enemy.Health, 2000f);
+            Run(sim, 0.40);
+            Assert.IsTrue(sim.IsPropElectrified(0), "toggled Q must hit and electrify the StreetLamp");
+            Assert.AreEqual(2000f, enemy.Health, 1e-2f, "toggled Q stopped by lamp must not hit enemy behind it");
         }
 
         [Test]
@@ -996,7 +1001,8 @@ namespace Fbt.Core.Tests
                 int qIdx = hei.Abilities.ToList().IndexOf(q);
                 int wIdx = hei.Abilities.ToList().IndexOf(w);
 
-                // Tether the car with Q1.
+                // Enable prop targeting on Q, then tether the car with Q1.
+                Assert.IsTrue(sim.ToggleAbilityMode(hei, qIdx));
                 Assert.IsTrue(sim.Apply(hei, Order.Cast(qIdx, new Vector2(-120f, 0f))));
                 Run(sim, 0.35);
                 Assert.IsTrue(q.HasActivePropTether, "Q1 must tether the Car");
@@ -1170,11 +1176,11 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(6, net.Daggers.Count, "all 6 thrown daggers must plant around the target center");
             float expectedBaseSlam = sim.EstimateHitDamage(hei, enemy, w.RawSlamDamage(hei), magical: true);
             float expectedElectricSlam = sim.EstimateHitDamage(hei, enemy,
-                w.RawSlamDamage(hei) + hei.Agility * 6 * HeiTalents.DaggerVolleySlamBonusAgiMultPerDagger, magical: true);
+                hei.Agility * (HeiTalents.DaggerVolleySlamBaseAgiMult + 6 * HeiTalents.DaggerVolleySlamBonusAgiMultPerDagger), magical: true);
             Assert.GreaterOrEqual(hpBefore - enemy.Health, expectedElectricSlam - 1.5f,
-                "6-dagger electric SS slam must include full 6-dagger bonus damage on top of tripled SS slam");
-            Assert.Greater(hpBefore - enemy.Health, expectedBaseSlam * 1.45f,
-                "6-dagger electric SS slam must deal substantially more damage than a normal SS slam");
+                "6-dagger electric SS slam must include base + full 6-dagger bonus damage");
+            Assert.Greater(hpBefore - enemy.Health, expectedBaseSlam * 1.15f,
+                "6-dagger electric SS slam must still deal more damage than a normal SS slam");
 
             // After landing, ground HeiF is unaffected by HeiFAirVolley's cooldown, while re-entering air still enforces HeiFAirVolley CD!
             f.CooldownRemaining = 0f;

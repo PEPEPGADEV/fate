@@ -135,6 +135,7 @@ namespace Fbt.Core
 
         internal override bool PreservesAirArcOnWallHit => true;
         internal override bool AffectsUnitHeight => true;
+        internal override bool CanElevateOtherUnits => true;
 
         internal override bool BlocksActions(Unit caster) =>
             Phase == NanayaQ2Phase.Hit1Slide

@@ -87,6 +87,9 @@ namespace Fbt.View
                 shownStacks = -1;
                 shownMax = -1;
                 shownTier = -1;
+                HudChrome.SetClass(Root, "tier-warn", false);
+                HudChrome.SetClass(Root, "tier-danger", false);
+                SetDisplay(Root, DisplayStyle.None);
             }
         }
 
@@ -135,6 +138,8 @@ namespace Fbt.View
             public int KindStyle = -1;
             public int StatusStyle;
             public int SubStyle;
+            public int BoundUnitId = -1;
+            public int LastSeenUpdate;
         }
 
         sealed class Popup
@@ -166,9 +171,14 @@ namespace Fbt.View
         readonly VisualElement container;
         readonly VisualElement combatTextContainer;
         readonly List<Bar> bars = new List<Bar>();
+        readonly Dictionary<int, Bar> barsByUnitId = new Dictionary<int, Bar>(32);
+        readonly List<Bar> freeBars = new List<Bar>(16);
+        readonly List<int> staleUnitIds = new List<int>(16);
         readonly List<Popup> popups = new List<Popup>(MaxPopups);
         readonly List<CombatCallout> calloutBuffer = new List<CombatCallout>(16);
         readonly List<MarkSource> markSources = new List<MarkSource>(8);
+        Simulation lastWorld;
+        int updateSeq;
         bool markSourcesPrepared;
         int popupCursor;
 
@@ -224,10 +234,15 @@ namespace Fbt.View
                 }
             }
 
+            if (!ReferenceEquals(world, lastWorld))
+            {
+                ReleaseAllBars();
+                lastWorld = world;
+            }
+
             int count = !lobbyHidden && world != null && panel != null && cam != null && views != null ? world.Units.Count : 0;
             bool fakeHealth = Perception.Find(own, PerceptionEffect.Health) != null;
             bool hasDoubles = Perception.Find(own, PerceptionEffect.Doubles) != null;
-            EnsureBarCount(count);
             if (showBars && count > 0)
             {
                 CollectMarkSources(world, remote, own);
@@ -247,17 +262,16 @@ namespace Fbt.View
                 commandBookSourcesPrepared = false;
             }
 
-            for (int i = 0; i < bars.Count; i++)
+            updateSeq++;
+            for (int i = 0; i < count; i++)
             {
-                var bar = bars[i];
-                var predicted = i < count ? world.Units[i] : null;
+                var predicted = world.Units[i];
+                if (predicted == null) continue;
                 var unit = ResolveDrawnUnit(world, remote, own, predicted, out var drawnSim);
                 if (!ShouldShowUnit(unit, drawnSim, own?.Team ?? -1))
-                {
-                    HideBar(bar);
                     continue;
-                }
 
+                var bar = AcquireBar(unit.Id);
                 bool anchored = views.TryGetHudAnchor(unit.Id, out var groundWorld, out var headWorld);
                 if (anchored && showPopups && !fakeHealth)
                 {
@@ -334,6 +348,25 @@ namespace Fbt.View
                     SyncUnitBarCore(target, world, remote, own, controlled, predicted, localPt, showBars: true, showNumbers, dt, inFirstPerson);
                 }
             }
+
+            if (barsByUnitId.Count > 0)
+            {
+                staleUnitIds.Clear();
+                foreach (var kv in barsByUnitId)
+                {
+                    if (kv.Value.LastSeenUpdate != updateSeq)
+                        staleUnitIds.Add(kv.Key);
+                }
+                for (int i = 0; i < staleUnitIds.Count; i++)
+                {
+                    int staleId = staleUnitIds[i];
+                    if (barsByUnitId.TryGetValue(staleId, out var staleBar))
+                    {
+                        barsByUnitId.Remove(staleId);
+                        ReleaseBar(staleBar);
+                    }
+                }
+            }
             markSourcesPrepared = false;
             roundRulePrepared = false;
             commandBookSourcesPrepared = false;
@@ -347,6 +380,66 @@ namespace Fbt.View
         internal void EnsureBarCount(int count)
         {
             while (bars.Count < count) bars.Add(CreateBar());
+        }
+
+        Bar AcquireBar(int unitId)
+        {
+            if (barsByUnitId.TryGetValue(unitId, out var bar))
+            {
+                bar.LastSeenUpdate = updateSeq;
+                return bar;
+            }
+            if (freeBars.Count > 0)
+            {
+                int last = freeBars.Count - 1;
+                bar = freeBars[last];
+                freeBars.RemoveAt(last);
+            }
+            else
+            {
+                bar = CreateBar();
+                bars.Add(bar);
+            }
+            HideBar(bar);
+            bar.BoundUnitId = unitId;
+            bar.LastSeenUpdate = updateSeq;
+            barsByUnitId[unitId] = bar;
+            return bar;
+        }
+
+        void ReleaseBar(Bar bar)
+        {
+            if (bar == null) return;
+            HideBar(bar);
+            bar.BoundUnitId = -1;
+            bar.LastSeenUpdate = 0;
+            freeBars.Add(bar);
+        }
+
+        void ReleaseAllBars()
+        {
+            if (barsByUnitId.Count == 0) return;
+            foreach (var kv in barsByUnitId)
+                ReleaseBar(kv.Value);
+            barsByUnitId.Clear();
+        }
+
+        internal void Clear()
+        {
+            ReleaseAllBars();
+            for (int i = 0; i < bars.Count; i++)
+            {
+                if (bars[i].BoundUnitId < 0)
+                    HideBar(bars[i]);
+            }
+            ClearActivePopups();
+            markSources.Clear();
+            markSourcesPrepared = false;
+            ClearActiveRoundRule();
+            roundRulePrepared = false;
+            ClearCommandBookSources();
+            commandBookSourcesPrepared = false;
+            lastWorld = null;
         }
 
         internal static bool ShouldShowUnit(Unit unit, Simulation world = null, int viewerTeam = -1) =>
@@ -374,23 +467,45 @@ namespace Fbt.View
         static void HideBar(Bar bar)
         {
             if (bar.Double != null) HideBar(bar.Double);
+            bar.LastHp = 0f;
             bar.HasLastHp = false;
             bar.LastDummyDamageTick = -1;
             bar.ShownInfiniteHp = false;
+            bar.ShownFakeHealth = false;
+            bar.ShownMysteryHp = false;
             bar.ShownHp = -1;
             bar.ShownMaxHp = -1f;
             bar.ShownFraction = -1f;
             bar.ShownBarrier = -1;
             bar.ShownWardSec = -1;
             bar.ShownStrashilkaTenths = -1;
+            bar.DamageTrail = 1f;
             bar.PeakStun = 0f;
             bar.ShownStunFraction = -1f;
+            bar.ShownSubFraction = -1f;
+            bar.ShownName = null;
+            bar.ShownMarkTenths = -2;
+            bar.ShownMarkLabel = null;
+            if (!string.IsNullOrEmpty(bar.ShownMarkStyleClass))
+            {
+                bar.MarkPill.RemoveFromClassList(bar.ShownMarkStyleClass);
+                bar.ShownMarkStyleClass = null;
+            }
+            bar.ShownStatusKind = 0;
+            bar.ShownDefLevel = -1;
+            bar.TeamStyle = -1;
+            bar.ShownPaletteVersion = -1;
+            bar.ShownUiStyle = (HudVisualStyle)255;
+            bar.KindStyle = -1;
+            bar.StatusStyle = 0;
+            bar.SubStyle = 0;
             bar.TremorPill.Reset();
             bar.BleedPill.Reset();
             bar.BurnPill.Reset();
             bar.ShredPill.Reset();
             bar.PagesPill.Reset();
             bar.ShownPos = new Vector2(float.NaN, float.NaN);
+            HideCounterBadge(bar);
             HideAmmoDrum(bar);
             HideChargeBar(bar);
             HideRoundRuleMark(bar);
@@ -399,6 +514,7 @@ namespace Fbt.View
             bar.TargetBlink?.Hide();
             HideConditionBar(bar);
             HideFirstPersonEffects(bar);
+            bar.Eye?.Sync(null, null);
             SetDisplay(bar.Anchor, DisplayStyle.None);
         }
 
@@ -1115,7 +1231,7 @@ namespace Fbt.View
 
         Bar CreateBar()
         {
-            var anchor = new VisualElement { pickingMode = PickingMode.Ignore };
+            var anchor = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.GroupTransform };
             anchor.style.position = Position.Absolute;
             anchor.style.left = 0f;
             anchor.style.top = 0f;

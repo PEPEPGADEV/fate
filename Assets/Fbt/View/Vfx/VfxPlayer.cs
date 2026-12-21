@@ -66,6 +66,11 @@ namespace Fbt.View
             internal bool DisableDepthTest;
             public bool MuteSounds;
 
+            /// <summary>
+            /// Exact WC3 <c>SetUnitScale</c> equivalent for MDX effects (<c>Mdx.UnitScale = Wc3UnitScale</c>, <c>Mdx.Scale = value</c>):
+            /// scales geosets, emitter spread/speeds, and PRE2 TAIL width while keeping PRE2 HEAD quads at authentic <c>War3.exe</c> size.
+            /// Always use this (never <see cref="SetUniformScale"/>) for WC3 <c>SetUnitScale</c> ports.
+            /// </summary>
             public float Scale
             {
                 get => effectScale;
@@ -447,7 +452,7 @@ namespace Fbt.View
         readonly Vector4[] scratchVec4 = new Vector4[TextureLayer.MaxLayers];
         readonly float[] scratchFloat = new float[TextureLayer.MaxLayers];
         Texture2D sheetTexture;
-        readonly List<Texture2D> retiredSheets = new List<Texture2D>();
+        readonly List<(Texture2D tex, int releaseFrame)> retiredSheets = new List<(Texture2D, int)>();
         readonly List<(GraphicsBuffer buf, int releaseFrame)> retiredBuffers = new List<(GraphicsBuffer, int)>();
         int sheetVersion = -1;
         int seed = 1;
@@ -536,7 +541,7 @@ namespace Fbt.View
             foreach (var mat in materials.Values) DestroySafe(mat);
             materials.Clear();
             if (sheetTexture != null) { DestroySafe(sheetTexture); sheetTexture = null; }
-            for (int i = 0; i < retiredSheets.Count; i++) DestroySafe(retiredSheets[i]);
+            for (int i = 0; i < retiredSheets.Count; i++) DestroySafe(retiredSheets[i].tex);
             retiredSheets.Clear();
             systemPool.Clear();
             precachedDefs.Clear();
@@ -601,7 +606,7 @@ namespace Fbt.View
             PrewarmBuffer(ref batch.CardBuffer, cardCap, CardStride);
             PrewarmBuffer(ref batch.TrailBuffer, trailCap, TrailStride);
             PrewarmBuffer(ref batch.RopeBuffer, ropeCap, RopeStride);
-            EnsureQuadIndexBuffer(Mathf.Max(cardCap, ropeCap / 2));
+            EnsureQuadIndexBuffer(Mathf.Max(32768, Mathf.Max(cardCap, ropeCap / 2)));
             PrewarmWc3Batch(batch);
             PrewarmProjectedBatch(batch);
         }
@@ -806,8 +811,15 @@ namespace Fbt.View
         {
             if (retiredSheets.Count > 0)
             {
-                for (int i = 0; i < retiredSheets.Count; i++) DestroySafe(retiredSheets[i]);
-                retiredSheets.Clear();
+                int nowFrame = Time.frameCount;
+                for (int i = retiredSheets.Count - 1; i >= 0; i--)
+                {
+                    if (nowFrame >= retiredSheets[i].releaseFrame)
+                    {
+                        DestroySafe(retiredSheets[i].tex);
+                        retiredSheets.RemoveAt(i);
+                    }
+                }
             }
             if (retiredBuffers.Count > 0)
             {

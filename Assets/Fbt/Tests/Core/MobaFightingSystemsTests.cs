@@ -552,7 +552,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(dummy.MaxHealth, dummy.Health, 0.01f);
             Run(0.45);
 
-            // 3. Higher-LVL attack (Combat Boost +1 + Ilyasviel Blessing +1 => LVL 3) pierces LVL 2 dummy defense.
+            // 3. Higher-LVL attack (Combat Boost +1 + Mang +1 => LVL 3) pierces LVL 2 dummy defense.
             Assert.IsTrue(sim.Apply(ikki, Order.Move(Vector2.Zero)));
             Run(0.45);
             Simulation.Face(ikki, dummy.Position - ikki.Position, instant: true);
@@ -560,7 +560,7 @@ namespace Fbt.Core.Tests
             sim.Wtf = false;
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, Vector2.Zero))); // Combat Boost F (+1 LVL)
             Run(1.6);
-            sim.ApplyModifier<IlyasvielBlessingModifier>(ikki, ilya, 15f); // +1 LVL => LVL 3
+            sim.ApplyModifier<MangModifier>(ikki, ikki, 15f).Stacks = 1; // +1 uncapped LVL => LVL 3
             Simulation.Face(ikki, dummy.Position - ikki.Position, instant: true);
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(1, dummy.Position))); // LVL 3 IkkiW
             Run(0.6);

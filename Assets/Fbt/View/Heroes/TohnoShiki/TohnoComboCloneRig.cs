@@ -147,7 +147,7 @@ namespace Fbt.View
             }
         }
 
-        public void SetAlpha(float alpha)
+        public void SetAlpha(float alpha, bool depthPrepass = true)
         {
             alpha = Mathf.Clamp01(alpha);
             if (Root == null || Renderers == null) return;
@@ -160,7 +160,7 @@ namespace Fbt.View
 
             if (alpha < 0.985f)
             {
-                EnsureFadeMaterials();
+                EnsureFadeMaterials(depthPrepass);
                 if (FadeMats == null) return;
                 if (!UsingFade)
                 {
@@ -196,7 +196,7 @@ namespace Fbt.View
             }
         }
 
-        void EnsureFadeMaterials()
+        void EnsureFadeMaterials(bool depthPrepass)
         {
             if (FadeMats != null || Renderers == null) return;
             var shader = ViewRuntimeUtils.ResolveShader(null, "Fbt/ParticleModel");
@@ -211,7 +211,11 @@ namespace Fbt.View
                 {
                     if (src[m] == null) continue;
                     var mat = VfxModelDrawer.CreateParticleModelMaterial(shader, src[m], "TohnoComboFade ");
-                    if (mat != null) mat.hideFlags = HideFlags.DontSave;
+                    if (mat != null)
+                    {
+                        mat.hideFlags = HideFlags.DontSave;
+                        if (!depthPrepass) mat.SetShaderPassEnabled("SRPDefaultUnlit", false);
+                    }
                     dst[m] = mat;
                 }
                 FadeMats[i] = dst;

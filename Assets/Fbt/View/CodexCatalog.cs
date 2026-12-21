@@ -711,11 +711,11 @@ namespace Fbt.View
                     break;
                 case HeiD:
                     node.Tags.Add(new CodexTag("Скрывает здоровье · ночью +200 обзора · базовые кинжалы (A + ЛКМ)", CodexTagKind.Passive));
-                    node.Tags.Add(new CodexTag("Ж2: Притворная смерть, кинжалы сквозь здания + обзор · Ж4: 6 зарядов (3 с) · импульс: скорость 700, +1 с к E", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Ж2: Притворная смерть, кинжалы сквозь здания + обзор · Ж4: 6 зарядов (6 с) · импульс: скорость 600, +1 с к E", CodexTagKind.Synergy));
                     break;
                 case HeiQ hq:
                     node.Tags.Add(new CodexTag($"Привязь {hq.TetherDuration:0.#} с (запрет отхода) · бросок Q2 в точку", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag("Поднимает свои кинжалы в воздух · электризует объекты · ПКМ: фильтр объектов", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag("Поднимает свои кинжалы в воздух · электризует объекты · ПКМ: фильтр объектов (по умолчанию выкл.)", CodexTagKind.Neutral));
                     break;
                 case HeiW hw:
                     node.Tags.Add(new CodexTag($"3D-полёт до {hw.MaxRange:0} · SS падение LVL {hw.SlamCombatLevel} · урон сбивает с оглушением", CodexTagKind.Neutral));
@@ -723,8 +723,8 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag("К2: +1 заряд · зацеп за союзников и врагов · воздушный захват LVL 2", CodexTagKind.Upgrade));
                     break;
                 case HeiE he:
-                    node.Tags.Add(new CodexTag($"Рывок сквозь здания и из воздуха W · невидимость {he.AmbushWindow:0.#} с · выпад ({he.AmbushRadius:0})", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag("Ток по Хэю продлевает E и невидимость (+1 с, до +4 с)", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"Рывок (из воздуха W; Ж1 — сквозь здания) · невидимость {he.AmbushWindow:0.#} с · выпад ({he.AmbushRadius:0})", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Ток по Хэю продлевает E и невидимость (+1 с, до +2 с)", CodexTagKind.Combo));
                     break;
                 case HeiF hf:
                     node.Tags.Add(new CodexTag($"Обездвиживание {hf.RootDuration:0.##} с (Ж2: сквозь стены · Ж4: 2 с) · в полёте W (Ж3): залп кинжалов и SS", CodexTagKind.Combo));
@@ -743,7 +743,7 @@ namespace Fbt.View
                     node.IsOncePerRound = true;
                     node.Tags.Add(new CodexTag("Требует реликвию · 1× за раунд", CodexTagKind.Relic));
                     node.Tags.Add(new CodexTag($"Ночь · обзор вражеских героев ≤ {hg.EnemyVisionCap:0}", CodexTagKind.Combo));
-                    node.Tags.Add(new CodexTag($"Бесконечные заряды W · разряды от проводящих объектов (замедление {hg.PropShockSlowPercent:0}% на {hg.PropShockSlowDuration:0.##} с)", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"+1 заряд W и −50% КД W · разряды от проводящих объектов (замедление {hg.PropShockSlowPercent:0}% на {hg.PropShockSlowDuration:0.##} с)", CodexTagKind.Synergy));
                     break;
                 case RicardoD rd:
                     node.Tags.Add(new CodexTag($"Пассивно · до {rd.MaxStacks} зарядов Мести (+{rd.StrengthPerStack:0} СИЛ / заряд)", CodexTagKind.Passive));
@@ -973,8 +973,8 @@ namespace Fbt.View
                         CodexTagKind.Upgrade));
                     break;
                 case IlyasvielBlessing:
-                    node.Tags.Add(new CodexTag("Работает в оглушении героя", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag(withUpgrade ? "25 с · +1 LVL, +20% урона, +35% ресурсов · сильное развеивание" : "Улучшение: 25 с, +1 LVL, +20% урона и сильное развеивание", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag("Работает в оглушении героя · не действует на предметы", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag(withUpgrade ? "25 с · +1 LVL (до LVL 2), +35% урона, +50% ресурсов · сильное развеивание" : "Улучшение: 25 с, +1 LVL (до LVL 2), +35% урона, +50% ресурсов и сильное развеивание", CodexTagKind.Upgrade));
                     break;
                 case LenDream dream:
                 {

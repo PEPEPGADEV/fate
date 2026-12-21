@@ -59,7 +59,7 @@ namespace Fbt.Core
         const int PhysicsSubSteps = 2;
 
         public int MaxCharges { get; set; } = 1;
-        public float ChargeRestoreTime { get; set; } = 12.0f;
+        public float ChargeRestoreTime { get; set; } = 15.0f;
         public float MaxRange { get; set; } = 1700f;
         public float MinRange { get; set; } = 140f;
         public float ShootDuration { get; set; } = 0.095f;
@@ -89,11 +89,13 @@ namespace Fbt.Core
         public int Charges { get; private set; } = 1;
         public float ChargeRestoreRemaining { get; private set; }
         int lastMaxCharges = 1;
+        float lastChargeRestoreTotal = 15.0f;
 
         public HeiW()
         {
             Charges = MaxCharges;
             lastMaxCharges = MaxCharges;
+            lastChargeRestoreTotal = ChargeRestoreTime;
         }
         public HeiGrappleState State { get; private set; }
         public Vector2 AnchorXY { get; private set; }
@@ -149,7 +151,16 @@ namespace Fbt.Core
         public int EffectiveMaxCharges(Unit caster) =>
             MaxCharges
             + (HeiTalents.HasExtraWireCharge(caster) ? HeiTalents.ExtraWireBonusWCharges : 0)
-            + (HeiTalents.HasSkyReaper(caster) ? HeiTalents.SkyReaperBonusWCharges : 0);
+            + (HeiTalents.HasSkyReaper(caster) ? HeiTalents.SkyReaperBonusWCharges : 0)
+            + (HeiCombo.Of(caster)?.IsActiveFor(caster) == true ? HeiCombo.BlackoutBonusWCharges : 0);
+
+        public float EffectiveChargeRestoreTime(Unit caster)
+        {
+            float baseTime = ChargeRestoreTime;
+            if (HeiCombo.Of(caster)?.IsActiveFor(caster) == true)
+                baseTime *= HeiCombo.BlackoutWCooldownMultiplier;
+            return baseTime * (caster != null ? caster.CooldownMultiplier : 1f);
+        }
 
         public override bool AimOnHudClick => true;
         public override float RangeHint => MaxRange;
@@ -162,11 +173,14 @@ namespace Fbt.Core
             State == HeiGrappleState.Pulling
             || State == HeiGrappleState.Shooting;
         public override (int current, int max) SlotCounter(Unit caster) =>
-            HeiCombo.Of(caster)?.IsActiveFor(caster) == true ? (-1, -1) : (Charges, EffectiveMaxCharges(caster));
+            (Charges, EffectiveMaxCharges(caster));
         public override (float remaining, float total) ChargeCooldown =>
-            ChargeRestoreRemaining > 0f ? (ChargeRestoreRemaining, ChargeRestoreTime) : (0f, 0f);
+            ChargeRestoreRemaining > 0f
+                ? (ChargeRestoreRemaining, lastChargeRestoreTotal > 1e-4f ? lastChargeRestoreTotal : ChargeRestoreTime)
+                : (0f, 0f);
 
         internal override bool AffectsUnitHeight => true;
+        internal override bool CanElevateOtherUnits => true;
         internal override bool PreservesMoveOnCast => true;
         internal override bool BreaksInvisibilityOnCast => false;
         internal override bool BlocksOrder(Unit caster, Order order) => IsAirComboActive;
@@ -189,7 +203,7 @@ namespace Fbt.Core
         public float GrappleMaxRange(Unit caster) => MaxRange;
 
         public bool HasUnlimitedCharges(Simulation sim, Unit caster) =>
-            (sim != null && sim.Wtf) || (HeiCombo.Of(caster)?.IsActiveFor(caster) == true);
+            sim != null && sim.Wtf;
 
         public bool IsGrappleActive(Unit caster) => IsAirborne;
 
@@ -218,7 +232,8 @@ namespace Fbt.Core
                 MaxCharges = maxCh,
                 Charges = maxCh,
                 lastMaxCharges = maxCh,
-                ChargeRestoreTime = Kv1.Float(v, "charge_restore_time", 12.0f),
+                ChargeRestoreTime = Kv1.Float(v, "charge_restore_time", 15.0f),
+                lastChargeRestoreTotal = Kv1.Float(v, "charge_restore_time", 15.0f),
                 MaxRange = Kv1.Float(v, "max_range", 1700f),
                 MinRange = Kv1.Float(v, "min_range", 140f),
                 ShootDuration = Kv1.Float(v, "shoot_duration", 0.095f),
@@ -247,7 +262,8 @@ namespace Fbt.Core
         {
             int cap = EffectiveMaxCharges(caster);
             lastMaxCharges = cap;
-            float total = ChargeRestoreTime * (caster != null ? caster.CooldownMultiplier : 1f);
+            float total = EffectiveChargeRestoreTime(caster);
+            lastChargeRestoreTotal = total;
             int missing = Math.Max(0, cap - Charges);
             float restored = missing > 0
                 ? (ChargeRestoreRemaining > 1e-4f ? ChargeRestoreRemaining : total) + Math.Max(0, missing - 1) * total
@@ -278,7 +294,11 @@ namespace Fbt.Core
             if (Charges >= cap)
                 ChargeRestoreRemaining = 0f;
             else if (ChargeRestoreRemaining <= 0f && caster != null)
-                ChargeRestoreRemaining = ChargeRestoreTime * caster.CooldownMultiplier;
+            {
+                float total = EffectiveChargeRestoreTime(caster);
+                lastChargeRestoreTotal = total;
+                ChargeRestoreRemaining = total;
+            }
         }
 
         public bool IsAirComboTargetOnCooldown(int unitId)
@@ -752,6 +772,8 @@ namespace Fbt.Core
             TickAirComboTargetCooldowns(dt);
             int cap = EffectiveMaxCharges(caster);
             lastMaxCharges = cap;
+            float restoreTotal = EffectiveChargeRestoreTime(caster);
+            lastChargeRestoreTotal = restoreTotal;
             if (Charges > cap)
             {
                 Charges = cap;
@@ -767,13 +789,13 @@ namespace Fbt.Core
                 else
                 {
                     if (ChargeRestoreRemaining <= 0f)
-                        ChargeRestoreRemaining = ChargeRestoreTime * caster.CooldownMultiplier;
+                        ChargeRestoreRemaining = restoreTotal;
                     ChargeRestoreRemaining -= cdDt;
                     if (ChargeRestoreRemaining <= 1e-4f)
                     {
                         Charges++;
                         ChargeRestoreRemaining = Charges < cap
-                            ? ChargeRestoreTime * caster.CooldownMultiplier
+                            ? restoreTotal
                             : 0f;
                     }
                 }

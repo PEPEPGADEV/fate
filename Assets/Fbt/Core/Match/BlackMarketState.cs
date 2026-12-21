@@ -201,16 +201,43 @@ namespace Fbt.Core
 
         internal void SetLot(int index, BlackMarketLot lot) => lots[index] = lot;
 
-        internal void Write(BinaryWriter w)
+        const byte FlagOpen = 1 << 0;
+        const byte FlagFrozen = 1 << 1;
+        const byte FlagCompactClosedLots = 1 << 2;
+        const byte ValidFlagsMask = FlagOpen | FlagFrozen | FlagCompactClosedLots;
+
+        internal bool CompactClosedLotsNextWrite;
+
+        internal void Write(BinaryWriter w) => Write(w, includeHistory: !CompactClosedLotsNextWrite);
+
+        internal void Write(BinaryWriter w, bool includeHistory)
         {
             bool hasData = AuctionId > 0 || Open || Frozen || lots.Count > 0 || RedMissStreak > 0 || PurpleMissStreak > 0;
             w.Write(hasData);
             if (!hasData) return;
+            bool compactClosed = !includeHistory && !Open && !Frozen;
             byte flags = 0;
-            if (Open) flags |= 1 << 0;
-            if (Frozen) flags |= 1 << 1;
+            if (Open) flags |= FlagOpen;
+            if (Frozen) flags |= FlagFrozen;
+            if (compactClosed) flags |= FlagCompactClosedLots;
             w.Write(flags);
             w.Write((ushort)Math.Clamp(AuctionId, 0, ushort.MaxValue));
+            if (compactClosed)
+            {
+                byte soldCount = 0;
+                for (int i = 0; i < lots.Count; i++)
+                    if (lots[i].Sold) soldCount++;
+                w.Write(soldCount);
+                for (int i = 0; i < lots.Count; i++)
+                {
+                    var lot = lots[i];
+                    if (!lot.Sold) continue;
+                    w.Write((byte)lot.Item);
+                    w.Write((byte)((byte)lot.Tier | 0x80));
+                    w.Write((short)lot.LeaderUnitId);
+                }
+                return;
+            }
             w.Write(Remaining);
             w.Write(RngState);
             w.Write((byte)Math.Clamp(RedMissStreak, 0, byte.MaxValue));
@@ -235,9 +262,46 @@ namespace Fbt.Core
                 return;
             }
             byte flags = r.ReadByte();
-            Open = (flags & (1 << 0)) != 0;
-            Frozen = (flags & (1 << 1)) != 0;
+            if ((flags & ~ValidFlagsMask) != 0)
+                throw new InvalidDataException("Bad black market flags.");
+            Open = (flags & FlagOpen) != 0;
+            Frozen = (flags & FlagFrozen) != 0;
+            bool compactClosed = (flags & FlagCompactClosedLots) != 0;
+            if (compactClosed && (Open || Frozen))
+                throw new InvalidDataException("Bad black market state.");
             AuctionId = r.ReadUInt16();
+            if (compactClosed)
+            {
+                Remaining = 0f;
+                RngState = 0x6D2B79F5u;
+                RedMissStreak = 0;
+                PurpleMissStreak = 0;
+                int soldCount = r.ReadByte();
+                if (soldCount > MaxLots)
+                    throw new InvalidDataException("Bad black market state.");
+                lots.Clear();
+                for (int i = 0; i < soldCount; i++)
+                {
+                    byte itemByte = r.ReadByte();
+                    byte tierAndSold = r.ReadByte();
+                    int leader = r.ReadInt16();
+                    byte tierByte = (byte)(tierAndSold & 0x7F);
+                    bool sold = (tierAndSold & 0x80) != 0;
+                    if (itemByte == 0 || itemByte > (byte)ItemCatalog.MaxItemId || tierByte > (byte)BlackMarketTier.Red
+                        || !sold || leader < -1)
+                        throw new InvalidDataException("Bad black market lot.");
+                    lots.Add(new BlackMarketLot
+                    {
+                        Item = (ItemId)itemByte,
+                        Tier = (BlackMarketTier)tierByte,
+                        StartPrice = 0,
+                        Price = 0,
+                        LeaderUnitId = leader,
+                        Sold = true,
+                    });
+                }
+                return;
+            }
             Remaining = r.ReadSingle();
             RngState = r.ReadUInt32();
             RedMissStreak = r.ReadByte();

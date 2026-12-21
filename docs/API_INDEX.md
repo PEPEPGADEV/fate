@@ -15,6 +15,7 @@ virtual float AreaHint { get; }
 virtual int BaseCombatLevel { get; }
 internal virtual bool BreaksInvisibilityOnCast { get; }
 internal virtual bool BypassesOrderBuffer { get; }
+internal virtual bool CanElevateOtherUnits { get; }
 virtual bool CanSteerCast { get; }
 virtual bool CanUseWhileStunned { get; }
 internal virtual bool CancelsOnMoveOrOtherCast { get; }
@@ -782,10 +783,12 @@ virtual float CastSpeedPercent { get; }
 virtual int CasterVsParentLevelBonus { get; }
 virtual bool CombatLevelAppliesToItems { get; }
 virtual int CombatLevelBonus { get; }
+virtual int CombatLevelBonusCap { get; }
 virtual float CooldownPercent { get; }
 virtual float CooldownTickRateMultiplier { get; }
 virtual float DashSpeedPercent { get; }
 virtual int DefenseLevelBonus { get; }
+virtual int DefenseLevelBonusCap { get; }
 virtual float DeferredDamageAmount { get; }
 virtual bool DisablesHealing { get; }
 virtual bool DisablesPassives { get; }
@@ -809,6 +812,7 @@ virtual float MoveSpeedBonus { get; }
 virtual float MoveSpeedCap { get; }
 virtual float MoveSpeedHardCap { get; }
 virtual float MoveSpeedPercent { get; }
+virtual bool OutgoingDamageAppliesToItems { get; }
 virtual float OutgoingDamageFactor { get; }
 virtual float OutgoingDamagePercent { get; }
 virtual bool PreventsLethalDamage { get; }
@@ -1314,6 +1318,7 @@ float ProjectileSpeedScale(Projectile p)
 internal ActiveHit PushActiveHit(HitVia via, int sourceId, int abilityIndex, int level, CastRef cast)
 internal void QueueClashOutcome(Unit a, DashState da, ClashOutcome aOutcome, Unit b, DashState db, bool viaDefense, int defenseLevel = 0)
 internal void QueueClashOutcome(Unit a, int aAbility, CastRef aCast, ClashOutcome aOutcome, Unit b, int bAbility, CastRef bCast, bool viaDefense, int defenseLevel = 0)
+internal void QueueProjectilePoolReturn(Projectile p)
 int QueuedCountForSlot(Unit unit, int abilityIndex)
 void ReadDeathRecaps(BinaryReader r)
 internal void ReadDustTrueSightZones(BinaryReader r)
@@ -1333,6 +1338,8 @@ void Rematch()
 void RemoveDefense(Unit target, Ability source)
 internal void RemoveHeavySlashSlows(Unit caster, int castId)
 void RemoveTemporaryPropsInSnowSlot(int slot)
+internal Modifier RentPooledModifier(int modTypeId)
+internal Projectile RentProjectile()
 internal void RepelEnemyProjectiles(Unit caster, Vector2 center, float radius)
 void ResetFirstRoundForMatchStart()
 internal void ResetMapProps()
@@ -1346,6 +1353,8 @@ internal Vector2 ResolveNearestInCurrentZone(Vector2 origin, Vector2 desired)
 void RestartRound()
 void RestoreTrainingUnits()
 internal void ReturnIntrudingDuelAlly(Unit ally)
+internal void ReturnPooledModifier(Modifier m)
+internal void ReturnProjectile(Projectile p)
 internal float Roll(Unit unit, int salt)
 Vector2 SeenPosition(Unit attacker, Unit target)
 bool SelectBountyTarget(Unit unit, int targetUnitId)
@@ -1562,7 +1571,10 @@ readonly float StunPerStack
 ```csharp
 const float DefaultMoveSpeedCap = 550f
 const int MaxBufferedOrders = 2
+const byte ModCapCooldownTickRate = 2
+const byte ModCapStepPostCooldown = 1
 const int TimeChannelCount = 5
+internal static byte GetModifierOverrideCaps(Type type)
 IReadOnlyList<Ability> Abilities { get; }
 float Agility { get; }
 bool AllowsZeroLevelReduction { get; }
@@ -1652,6 +1664,8 @@ internal void ClearPendingCast()
 internal void ClearPendingItem()
 internal void ClearRollingDamageLog()
 internal void ClearTalents()
+int CombatLevelBonusFor(int baseLevel, Modifier exclude = null)
+int DefenseLevelBonusFor(int baseLevel)
 T FindAbility<T>()
 int FindItemSlot(ItemId id)
 T FindModifier<T>()
@@ -1667,10 +1681,19 @@ bool HasItem(ItemId id)
 bool HasTalent(int index)
 float IncomingDamageMultiplierFor(Unit source, Unit sourceHero = null)
 bool IsAbilityDisabled(int abilityIndex, Ability activeAbility = null)
+int ItemCombatLevelBonusFor(int baseLevel)
+int ItemDefenseLevelBonusFor(int baseLevel)
 internal float ModifierTimeScaleFactor()
+internal DashState ObtainDashForLaunch(Vector2 destination, float speed, int abilityIndex, DashParams p)
+internal DashState ObtainDashForSnapshot(Vector2 destination, float speed, int abilityIndex, DashParams p, float elapsed, int hitSegment)
+internal KnockbackState ObtainKnockback(Vector2 start, Vector2 end, float duration, int clockOwnerId, float elapsed = 0f, float height = 0f, int sourceAbilityIndex = -1, bool passThroughTerrain = false, byte startZone = 0, ushort startComponent = 0, bool sweepEnemies = false, bool suppressImpactCallback = false)
+internal KnockbackState ObtainKnockbackForSnapshot(Vector2 start, Vector2 end, float duration, int clockOwnerId, float elapsed, float height, int sourceAbilityIndex, bool passThroughTerrain, byte startZone, ushort startComponent, bool sweepEnemies, bool suppressImpactCallback)
 float OutgoingDamageMultiplierFor(Unit target)
-internal float OutgoingDamageMultiplierFor(Unit target, bool isDamageOverTime)
+internal float OutgoingDamageMultiplierFor(Unit target, bool isDamageOverTime, bool isItem = false)
+internal void RebuildActiveItemCooldownMask()
+internal void RebuildModifierCaches()
 internal void RecordIncomingDamage(int attackerHeroId, DeathRecapSourceKind sourceKind, short sourceIndex, DeathRecapDamageType damageType, float dealt, float barrierAbsorbed, long tick)
+internal void RefreshCooldownTimeScale()
 internal float RefundBarrierDamage(float amount)
 internal Modifier RentPooledModifier(int modTypeId)
 internal void ReturnPooledModifier(Modifier m)

@@ -1,6 +1,5 @@
 ---
-trigger: glob
-globs: "**/Assets/Fbt/Core/**"
+trigger: manual
 ---
 # Fbt.Core rules
 

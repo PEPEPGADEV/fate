@@ -27,12 +27,13 @@ Hero duels on skills, no creeps: closer to a fighting game than a MOBA. Friends-
 ## Architecture & knowledge map (one place per fact)
 
 - Layers, enforced by asmdef references pointing down: `Fbt.Core` (pure C#, no UnityEngine) → `Fbt.Vfx` (pure C# particle/MDX runtime) & `Fbt.Net` (FishNet glue) → `Fbt.View` (Unity presentation); `Fbt.Tools` holds editor importers; `Fbt.Core.Tests` and `Fbt.View.Tests` hold EditMode tests. Numbers live in data, behavior in C#.
-- At task start: read `docs/STATUS.md` and run `git status --short`.
+- At task start: read `docs/STATUS.md` and run `git status --short -- Assets/Fbt docs .agents | Select-Object -First 40` (unfiltered `git status` dumps 1000+ dirty `.meta` lines).
 - Before planning or editing any layer: explicitly read its `.agents/rules/*.md` file
   (`.agents/rules/core.md`, `.agents/rules/view.md`, `.agents/rules/net.md`, `.agents/rules/vfx.md`,
-  `.agents/rules/map.md`, `.agents/rules/tests.md` — `trigger: glob` rules are NOT loaded before
-  file access or inside subagents) and the matching section of `docs/ARCHITECTURE.md`; search
-  `docs/API_INDEX.md` by layer section when working with shared facades (never read it end-to-end).
+  `.agents/rules/map.md`, `.agents/rules/tests.md` — all layer rules use `trigger: manual` so reading
+  them once never mutates the system prefix or invalidates prompt cache) and the matching section of
+  `docs/ARCHITECTURE.md`; search `docs/API_INDEX.md` with `rg` by class/layer before opening big files
+  (never read it end-to-end).
 - Detailed references (search by section/keyword rather than reading end-to-end): VFX internals in
   `docs/VFX_RUNTIME.md`, architectural rationale in `docs/DECISIONS.md`, plan in `docs/ROADMAP.md`,
   per-ability specs in `docs/ABILITIES.md`. Never rely on agent memory.
@@ -64,9 +65,12 @@ Hero duels on skills, no creeps: closer to a fighting game than a MOBA. Friends-
 
 - Use PowerShell, never the Bash tool (Git Bash is slow and stalls here). Smallest change that solves the task.
 - **Context discipline (token budget)**:
-  - Check `docs/API_INDEX.md` (matching layer section) for shared signatures before opening large Core/Net/View files.
-  - For files >300 lines, locate symbols with `Select-String` first and read only targeted `read_file` line ranges — never bulk-read 800-line files end-to-end in the main chat just for exploration.
-  - For broad cross-layer discovery touching 6+ files, delegate exploration to a `research` subagent asking for a compact summary (paths, line ranges, signatures) instead of pulling full files into the main chat.
+  - Check `docs/API_INDEX.md` (via `rg -n "^### <Class>" docs/API_INDEX.md`) for shared signatures before opening large Core/Net/View files.
+  - **Compact search**: use `rg -n -m 30 <pattern> <dir>` (ripgrep is on PATH) instead of PowerShell `Select-String`; if using `Select-String`, cap and format via `| Select-Object -First 40 | ForEach-Object { "$($_.Filename):$($_.LineNumber): $($_.Line.Trim())" }` — **never** `Format-Table -AutoSize -Wrap`.
+  - **Batch tool calls**: avoid 1-tool turns (every turn re-sends full context); issue independent searches, reads, and edits in parallel.
+  - For files >300 lines, locate symbols with `rg -n` first and read only targeted `read_file` line ranges — never bulk-read 800-line files end-to-end just for exploration. For huge WC3/Dota files (`war3map.j`), slice exact functions via `rg`/Python or extract a reusable hero note (like `docs/WC3_IKKI.md`) instead of paging repeatedly.
+  - **Subagent models**: delegate broad cross-layer discovery (6+ files) to a `research` subagent with `Model="flash"` asking for a compact summary (paths, line ranges, signatures); reserve `inherit` for complex `self` coding subagents.
+  - **Session length & screenshots**: keep sessions focused — suggest `/compact` or a fresh chat around 40–60 turns (~150k context) instead of carrying 300k–512k context across phases. Pack rendered views into 1 compact contact-sheet PNG (≤1024 px wide) rather than reading 6–10 separate PNGs, and isolate heavy visual passes in a short session/subagent.
 - Write EditMode tests only for critical logic: netcode/snapshot sync, prediction, core combat/tick-order invariants, nav/FoW geometry, and complex multi-step Core mechanics prone to silent regressions. Skip new tests for View/HUD/VFX/animation presentation or trivial tweaks unless asked.
 - **Doc sync scaled by task size**:
   - *Small fix or balance tweak*: update `PatchNotesPanel.cs` + Codex/tooltips (if gameplay/balance
@@ -93,8 +97,13 @@ Hero duels on skills, no creeps: closer to a fighting game than a MOBA. Friends-
 ## Unity editor: commands and traps
 
 - Targeted tests (stop Play Mode first):
-  - During edits: batch script edits, run `refresh_unity` (`compile=request`, `scope=scripts`), check `read_console`, and run only directly affected fixtures (`run_tests` with `group_names=["..."]` + `get_test_job`, `wait_timeout=30`, `include_failed_tests=true`). Skip test runs on pure View/VFX/HUD edits.
+  - During edits: batch script edits, run `refresh_unity`, check `read_console`, and run only directly affected fixtures (`run_tests` + `get_test_job`). Skip test runs on pure View/VFX/HUD edits.
   - Before finishing / `/handoff`: run affected critical fixtures + `DocsFreshnessTests` (run full `Fbt.Core.Tests` when shared `Fbt.Core`/netcode plumbing changed; `Fbt/Docs/Regenerate API Index` if facades changed).
+- `unityMCP` exact args (call directly without re-reading schema JSONs; never poll `mcpforunity://editor/state` in a loop — `wait_for_ready: true` waits for readiness):
+  - `refresh_unity`: `{"compile":"request","mode":"if_dirty","scope":"scripts","wait_for_ready":true}`
+  - `read_console`: `{"action":"get","types":["error"],"count":"20","format":"plain","include_stacktrace":false}`
+  - `run_tests`: `{"mode":"EditMode","group_names":["..."],"include_failed_tests":true}` → `get_test_job`: `{"job_id":"...","wait_timeout":30,"include_failed_tests":true}`
+  - `execute_code`: `{"action":"execute","code":"..."}` (keep scripts short & verified; move repeated render/audit harnesses into `Assets/Fbt/Tools/Editor/` instead of retrying large inline C# blocks).
 - Never call `execute_code` (especially `Camera.Render`), `refresh_unity`, and `run_tests` in parallel in the same turn — concurrent shader compile + test runner crashes the editor natively.
 - Recompiling during Play Mode breaks FishNet sockets (`ObjectDisposedException`). Warn the user before `refresh_unity` if they are in Play Mode, then stop Play Mode.
 - MCP `manage_camera` screenshot with `camera` and `view_position` moves that camera permanently; omit `camera` or restore it.

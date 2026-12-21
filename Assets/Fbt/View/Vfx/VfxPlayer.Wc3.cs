@@ -85,7 +85,10 @@ namespace Fbt.View
 
         public sealed partial class Effect
         {
-            /// <summary>Uniformly scales an MDX effect's coordinate space (including PRE2 HEAD quads) when resizing pure-particle effects.</summary>
+            /// <summary>
+            /// Uniformly scales an MDX effect's coordinate space (including PRE2 HEAD quads) for custom non-WC3 particle resizing only.
+            /// NEVER use for WC3 <c>SetUnitScale</c> ports — use <see cref="Scale"/> instead so PRE2 HEAD quads match <c>War3.exe</c>.
+            /// </summary>
             public void SetUniformScale(float value)
             {
                 effectScale = value;

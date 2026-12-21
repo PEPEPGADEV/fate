@@ -12,7 +12,9 @@ namespace Fbt.View
     internal sealed class PureNanayaGComboCam
     {
         const float Wc3ToMeters = PureNanayaCombo.Wc3ToSim * WorldScale.MetersPerUnit; // 0.0065 m/WC3u
-        const float Aspect16x9 = 16f / 9f;
+        // WC3 CAMERA_FIELD_FIELD_OF_VIEW specifies horizontal FoV on a 4:3 frame; widescreen (16:9) uses Hor+,
+        // preserving the 4:3 vertical FoV so aerial upside-down Nanaya and VFX match WC3 framing 1-to-1.
+        const float Aspect4x3 = 4f / 3f;
 
         const float Cut1StartSec = (PureNanayaCombo.OpenerTicks + PureNanayaCombo.ThrowCutRelTicks) * Simulation.TickDt; // 0.817 s (WC3 1.30)
         const float Cut2StartSec = (PureNanayaCombo.OpenerTicks + PureNanayaCombo.ThrowSetupTicks) * Simulation.TickDt;  // 1.033 s (WC3 1.52)
@@ -71,24 +73,29 @@ namespace Fbt.View
             }
             else if (stage == PureNanayaComboStage.ThrowSetup)
             {
-                // Cut 1 (wall 0.82..1.04 s, war3map.j:134897-134903): hard cut behind Nanaya looking toward victim as Clone 2 throws.
+                // Cut 1 (wall 0.82..1.04 s, war3map.j:134897-134903): hard cut behind Nanaya looking toward victim as Clone 2 throws;
+                // WC3 only overrides Rotation and ZOffset here, so Dist/FoV/Roll finish Cut 0's 1.00 s lerp smoothly.
                 cutId = 1;
+                float u0 = Mathf.Clamp01(total / 1.00f);
                 float t = Mathf.Max(0f, total - Cut1StartSec);
                 float u5 = Mathf.Clamp01(t / 5.00f);
+                float cut1StartZ = Mathf.Lerp(190f, 155f, Mathf.Clamp01(Cut1StartSec / 1.00f));
                 anchor = groundCaster + fwd * (10f * Wc3ToMeters);
                 aoaDeg = 345f;
-                distWc3 = 400f;
-                hFovDeg = 82f;
-                zWc3 = Mathf.Lerp(155f, 135f, u5);
+                distWc3 = Mathf.Lerp(500f, 400f, u0);
+                hFovDeg = Mathf.Lerp(90f, 82f, u0);
+                zWc3 = Mathf.Lerp(cut1StartZ, 135f, u5);
                 rotOffsetDeg = Mathf.Lerp(25f, 10f, u5);
-                rollDeg = 0f;
+                rollDeg = Mathf.Lerp(8f, 0f, u0);
             }
             else if (stage == PureNanayaComboStage.AerialHold || stage == PureNanayaComboStage.NeckSnap)
             {
-                // Cut 2 (wall 1.04..2.12 s, war3map.j:134976-135004): starts -245u behind victim and rushes +255u over 0.20 s.
+                // Cut 2 (wall 1.04..2.12 s, war3map.j:134976-135004): starts -245u behind victim and rushes +255u over 0.20 s
+                // via YDWETimerPatternRushSlide quadratic deceleration.
                 cutId = 2;
                 float t = Mathf.Max(0f, total - Cut2StartSec);
-                float rushU = Mathf.Clamp01(t / 0.20f);
+                float rushT = Mathf.Clamp01(t / 0.20f);
+                float rushU = 1f - (1f - rushT) * (1f - rushT);
                 float u5 = Mathf.Clamp01(t / 5.00f);
                 anchor = groundVictim + fwd * (Mathf.Lerp(-245f, 10f, rushU) * Wc3ToMeters);
                 aoaDeg = 355f;
@@ -126,7 +133,7 @@ namespace Fbt.View
             float minY = WorldScale.GroundY(camPos.x, camPos.z) + 0.35f;
             if (camPos.y < minY) camPos.y = minY;
 
-            float vFovDeg = 2f * Mathf.Atan(Mathf.Tan(hFovDeg * 0.5f * Mathf.Deg2Rad) / Aspect16x9) * Mathf.Rad2Deg;
+            float vFovDeg = 2f * Mathf.Atan(Mathf.Tan(hFovDeg * 0.5f * Mathf.Deg2Rad) / Aspect4x3) * Mathf.Rad2Deg;
 
             bool hardCut = cutId != lastCutId;
             lastCutId = cutId;
@@ -143,7 +150,7 @@ namespace Fbt.View
                 DutchRollDegrees = rollDeg,
                 FarClipPlane = 0f,
                 BlackBackdrop = false,
-                HideHud = true,
+                HideHud = false,
             });
         }
     }

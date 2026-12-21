@@ -309,9 +309,11 @@ namespace Fbt.Core.Tests
             enemyNearLamp.Position = new Vector2(460f, 0f);
             enemyNearTree.Position = new Vector2(-380f, 0f);
 
-            // 1) Unlimited W charges during active combo.
-            Assert.IsTrue(w.HasUnlimitedCharges(sim, hei));
-            Assert.AreEqual((-1, -1), w.SlotCounter(hei));
+            // 1) Active combo grants +1 max W charge (1 -> 2) and halves W charge restore time (15 -> 7.5 s), not unlimited charges.
+            Assert.IsFalse(w.HasUnlimitedCharges(sim, hei));
+            Assert.AreEqual(2, w.EffectiveMaxCharges(hei));
+            Assert.AreEqual((2, 2), w.SlotCounter(hei));
+            Assert.AreEqual(7.5f, w.EffectiveChargeRestoreTime(hei), 1e-3f, "HeiCombo must halve W charge restore time (15 -> 7.5 s)");
             Assert.IsTrue(w.CanUseInCurrentState(sim, hei), "W must stay usable during HeiCombo");
 
             // During Buy Phase, props must NOT shock enemies yet.
@@ -340,19 +342,26 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2000f, ally.Health, "conductive props must NOT shock Hei's allies");
             Assert.AreEqual(2000f, hei.Health, "conductive props must NOT shock Hei");
 
-            // Verify repeated W casts (> MaxCharges) do not decrement charges during active combo.
-            int initialCharges = w.Charges;
-            for (int castNum = 0; castNum < w.MaxCharges + 2; castNum++)
-            {
-                hei.Position = new Vector2(180f, 100f);
-                Assert.IsTrue(sim.Apply(hei, Order.CastVector(1, new Vector2(352f, 256f), 260f)),
-                    $"HeiW cast #{castNum + 1} must succeed with unlimited charges during HeiCombo");
-                Run(sim, 0.35);
-                Assert.AreEqual(initialCharges, w.Charges, "HeiW must not spend charges while HeiCombo is active");
-                // Release wire and wait out short 0.25s CD before next cast.
-                sim.Apply(hei, Order.Stop());
-                Run(sim, 0.35);
-            }
+            // Verify W spends charges normally during HeiCombo (+1 max charge = 2 total, halved 7.5 s restore CD).
+            Assert.AreEqual(2, w.Charges, "HeiCombo must grant +1 W charge (1 -> 2)");
+            hei.Position = new Vector2(180f, 100f);
+            Assert.IsTrue(sim.Apply(hei, Order.CastVector(1, new Vector2(352f, 256f), 260f)),
+                "HeiW 1st cast must succeed with 2 charges during HeiCombo");
+            Run(sim, 0.35);
+            Assert.AreEqual(1, w.Charges, "HeiW must spend 1 charge while HeiCombo is active (2 -> 1)");
+            Assert.Greater(w.ChargeRestoreRemaining, 6.5f, "HeiW restore must start from halved 7.5 s CD during HeiCombo");
+            Assert.LessOrEqual(w.ChargeRestoreRemaining, 7.5f, "HeiW restore must not exceed halved 7.5 s CD during HeiCombo");
+            Assert.AreEqual(7.5f, w.ChargeCooldown.total, 1e-3f, "HeiW ChargeCooldown total must report halved 7.5 s");
+            sim.Apply(hei, Order.Stop());
+            Run(sim, 0.35);
+            hei.Position = new Vector2(180f, 100f);
+            Assert.IsTrue(sim.Apply(hei, Order.CastVector(1, new Vector2(352f, 256f), 260f)),
+                "HeiW 2nd cast must use the bonus +1 charge during HeiCombo");
+            Run(sim, 0.35);
+            Assert.AreEqual(0, w.Charges, "HeiW must reach 0 charges after 2 casts (no longer unlimited)");
+            sim.Apply(hei, Order.Stop());
+            Run(sim, 7.0); // finishes the 7.5 s charge restore
+            Assert.AreEqual(1, w.Charges, "HeiW must restore 1 charge after halved 7.5 s CD during HeiCombo");
 
             // Snapshot round-trip with active prop/target cooldowns.
             var mirror = new Simulation(isAuthority: false, nav: nav);
@@ -451,7 +460,8 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(4800f, q.Recast.PullSpeed, 1e-2f, "Q2 unit pull speed must be doubled (4800)");
             Assert.AreEqual(3700f, q.Recast.PropPullSpeed, 1e-2f, "Q2 prop pull speed must be doubled (3700)");
 
-            // Shoot Q south-east? Straight east into Car at (760, 0) while enemyInPath steps aside briefly.
+            // Enable prop targeting on Q (default is heroes + daggers only), then shoot east into Car at (760, 0).
+            Assert.IsTrue(sim.ToggleAbilityMode(hei, 0));
             enemyInPath.Position = new Vector2(420f, 260f);
             Assert.IsTrue(sim.Apply(hei, Order.Cast(0, new Vector2(760f, 0f))));
             Run(sim, 0.65);
@@ -785,7 +795,8 @@ namespace Fbt.Core.Tests
             Run(sim, 0.45);
             Assert.IsTrue(combo.Active);
 
-            // Reset enemy HP cleanly and electrify Car #0 directly via Q; enemy standing in radius must only take ONE shock per ICD.
+            // Reset enemy HP cleanly and electrify Car #0 directly via Q (after enabling prop mode); enemy standing in radius must only take ONE shock per ICD.
+            Assert.IsTrue(sim.ToggleAbilityMode(hei, 0));
             Assert.IsTrue(sim.Apply(hei, Order.Cast(0, new Vector2(0f, 0f))));
             Run(sim, 0.40);
             Assert.IsTrue(sim.IsPropElectrified(0), "Car must be per-prop electrified by Hei Q");
@@ -907,6 +918,7 @@ namespace Fbt.Core.Tests
             enemy.Position = new Vector2(520f, -120f);
             enemy.Health = enemy.MaxHealth;
 
+            Assert.IsTrue(sim.ToggleAbilityMode(hei, 0));
             Assert.IsTrue(sim.Apply(hei, Order.Cast(0, new Vector2(-460f, 0f))));
             Run(sim, 0.40);
             Assert.IsTrue(q.HasActivePropTether, "Car #0 must be tethered by Q");
@@ -1027,6 +1039,7 @@ namespace Fbt.Core.Tests
             var q = HeiQ.Of(hei);
             var w = HeiW.Of(hei);
 
+            Assert.IsTrue(sim.ToggleAbilityMode(hei, 0));
             Assert.IsTrue(sim.Apply(hei, Order.Cast(0, chosen.Position)));
             Run(sim, 0.45);
             Assert.IsTrue(q.HasActivePropTether, "Q must tether the street prop");

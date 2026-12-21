@@ -10,12 +10,14 @@ namespace Fbt.Core
     /// in round matches (usable during Buy Phase to immediately trigger blackout for the entire current round;
     /// in solo/no-buy-phase sandbox activates immediately for <see cref="SandboxDuration"/>). Plunges the entire arena into
     /// night, caps opposing heroes' vision radius to <see cref="EnemyVisionCap"/> via <see cref="HeiBlackoutModifier"/>
-    /// (preserving shared team/ward/base/zone vision), grants <see cref="HeiW"/> unlimited grapple charges, and
-    /// electrifies conductive street props to shock nearby enemies.
+    /// (preserving shared team/ward/base/zone vision), grants <see cref="HeiW"/> +1 max charge and halves its charge
+    /// restore cooldown, and electrifies conductive street props to shock nearby enemies.
     /// </summary>
     public sealed class HeiCombo : Ability
     {
         public const string Name = "hei_combo";
+        public const int BlackoutBonusWCharges = 1;
+        public const float BlackoutWCooldownMultiplier = 0.5f;
 
         public const int CueBlackoutStart = 2;
         public const int CuePropShockBase = 1000;
@@ -51,6 +53,8 @@ namespace Fbt.Core
 
         readonly List<PropCooldown> propCooldowns = new List<PropCooldown>(16);
         readonly List<TargetCooldown> targetCooldowns = new List<TargetCooldown>(8);
+        bool blackoutSynced;
+        ulong lastBlackoutSyncHash;
 
         public static HeiCombo FromData()
         {
@@ -152,7 +156,7 @@ namespace Fbt.Core
             targetCooldowns.Clear();
 
             HeiW.Of(caster)?.RefillCharges(caster);
-            SyncEnemyBlackoutModifiers(sim, caster);
+            SyncEnemyBlackoutModifiers(sim, caster, force: true);
 
             if (sim != null && caster != null)
             {
@@ -166,6 +170,7 @@ namespace Fbt.Core
         {
             Active = false;
             SandboxRemaining = 0f;
+            blackoutSynced = false;
             propCooldowns.Clear();
             targetCooldowns.Clear();
 
@@ -183,10 +188,31 @@ namespace Fbt.Core
             }
         }
 
-        void SyncEnemyBlackoutModifiers(Simulation sim, Unit caster)
+        void SyncEnemyBlackoutModifiers(Simulation sim, Unit caster, bool force = false)
         {
             if (sim == null || !sim.IsAuthority || caster == null) return;
             var units = sim.Units;
+            bool hitsAllies = caster.HitsAllies();
+            bool duelActive = sim.Rounds.Duel.IsActive;
+            ulong stateHash = 14695981039346656037UL;
+            stateHash = (stateHash ^ (uint)units.Count) * 1099511628211UL;
+            stateHash = (stateHash ^ (uint)BitConverter.SingleToInt32Bits(EnemyVisionCap)) * 1099511628211UL;
+            stateHash = (stateHash ^ (hitsAllies ? 1u : 0u)) * 1099511628211UL;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u == null || u.Kind != UnitKind.Hero) continue;
+                uint bits = (uint)u.Id
+                    | (u.IsAlive ? (1u << 16) : 0u)
+                    | ((uint)(u.Team & 3) << 17)
+                    | (duelActive && sim.IsBenchedInDuel(u) ? (1u << 19) : 0u)
+                    | (u.modifiers.Count == 0 ? (1u << 20) : 0u);
+                stateHash = (stateHash ^ bits) * 1099511628211UL;
+            }
+            if (!force && blackoutSynced && stateHash == lastBlackoutSyncHash) return;
+            blackoutSynced = true;
+            lastBlackoutSyncHash = stateHash;
+
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
@@ -547,6 +573,7 @@ namespace Fbt.Core
                     throw new InvalidDataException("Bad HeiCombo target cooldown entry.");
                 targetCooldowns.Add(new TargetCooldown { UnitId = unitId, Remaining = rem });
             }
+            blackoutSynced = false;
         }
 
         internal override void ResetSnapshotState()
@@ -554,6 +581,7 @@ namespace Fbt.Core
             Active = false;
             UsedThisRound = false;
             SandboxRemaining = 0f;
+            blackoutSynced = false;
             propCooldowns.Clear();
             targetCooldowns.Clear();
         }

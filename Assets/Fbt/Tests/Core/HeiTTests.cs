@@ -218,7 +218,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void T_WebRipInteraction_RipsWebTrap_Deals50PctMoreDetonationDamage_AndKnocksBack440u()
+        public void T_WebRipInteraction_RipsWebTrap_Deals25PctMoreDetonationDamage_AndKnocksBack440u()
         {
             var startVictimPos = new Vector2(180f, 0f);
 
@@ -288,7 +288,7 @@ namespace Fbt.Core.Tests
             float detDmgWeb = hpAfterContactWeb - victimWeb.Health;
             float kbDistWeb = victimWeb.Position.X - startVictimPos.X;
             Assert.AreEqual(detDmgCond * HeiT.WebRipDamageMultiplier, detDmgWeb, 1.0f,
-                "web-rip detonation must deal +50% (1.50x) damage compared to conductive non-web target");
+                "web-rip detonation must deal +25% (1.25x) damage compared to conductive non-web target");
             Assert.AreEqual(tCond.KnockbackDistance, kbDistCond, 10f,
                 "conductive non-web detonation must knock back ~240 u");
             Assert.AreEqual(HeiT.WebRipKnockbackDistance, kbDistWeb, 10f,

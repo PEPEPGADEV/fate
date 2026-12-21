@@ -251,8 +251,8 @@ namespace Fbt.Core.Tests
         }
 
         [TestCase(false, 160f)]
-        [TestCase(true, 150f)]
-        public void Ilyasviel_BoostsBothVengeancePools_AndUpgradedGBeatsLevelFourDefense(bool upgraded, float hit)
+        [TestCase(true, 134f)]
+        public void Ilyasviel_BoostsBothVengeancePools_AndCappedLvl2DoesNotBoostComboG(bool upgraded, float hit)
         {
             var (sim, ric, enemy) = Pair();
             var ally = SpawnIkki(sim, new Vector2(0f, 300f), team: 0);
@@ -267,11 +267,14 @@ namespace Fbt.Core.Tests
             sim.ApplyDamage(enemy, ally, hit, isDirect: true);
             Assert.AreEqual(2, d.Stacks);
 
+            // Upgraded Ilyasviel caps LVL boost at LVL 2: LVL 1 skills become LVL 2, while LVL 4 Combo G stays LVL 4.
+            Assert.AreEqual(upgraded ? 2 : 1, RicardoQ.Of(ric).EffectiveCombatLevel(ric));
+            Assert.AreEqual(4, RicardoCombo.Of(ric).EffectiveCombatLevel(ric));
             sim.ApplyDefense(enemy, enemy, 4, 2f, 360f, ParryKind.None);
             Assert.IsTrue(sim.Apply(ric, Order.Cast(7, enemy.Position)));
             Run(sim, 0.30);
-            Assert.AreEqual(upgraded ? RicardoComboStage.Holding : RicardoComboStage.None, RicardoCombo.Of(ric).Stage);
-            Assert.AreEqual(upgraded, RicardoGrabHoldModifier.Of(enemy, ric) != null);
+            Assert.AreEqual(RicardoComboStage.None, RicardoCombo.Of(ric).Stage);
+            Assert.IsNull(RicardoGrabHoldModifier.Of(enemy, ric));
         }
 
         [TestCase(Loadouts.Len, MasterState.LenLastStand)]

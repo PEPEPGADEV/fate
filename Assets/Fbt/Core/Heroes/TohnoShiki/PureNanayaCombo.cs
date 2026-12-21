@@ -120,7 +120,6 @@ namespace Fbt.Core
         public override bool IsCombo => true;
         public override bool IsCounterAbility(Unit caster) => true;
         public override Ability AltSlotAbility(Simulation sim, Unit caster) => null;
-        public override bool HidesHud(Unit caster) => IsCutsceneStage;
 
         public override bool IsExhausted(Simulation sim, Unit caster) =>
             UsedThisRound && !Active && (sim == null || !sim.Wtf);

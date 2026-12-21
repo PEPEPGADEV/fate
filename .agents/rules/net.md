@@ -1,6 +1,5 @@
 ---
-trigger: glob
-globs: "**/Assets/Fbt/Net/**, **/Packages/manifest.json"
+trigger: manual
 ---
 # Fbt.Net rules
 

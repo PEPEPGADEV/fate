@@ -70,6 +70,9 @@ namespace Fbt.View
         VisualElement root, hudRootEl, duelHeader, sessionBar, controlsPanel, worldStaticOverlay, worldOverlay, screenFlash, memeFlashOverlay, roundZoneBar, bottomDock, spectatorColorBar, storyDrawBanner;
         Label storyDrawLabel;
         string shownStoryDrawText;
+        int shownStoryDrawBrush = int.MinValue;
+        InputBind shownStoryDrawBind;
+        bool shownStoryDrawBindSet;
         Button specTeamAllBtn, specTeamBlueBtn, specTeamRedBtn;
         int shownSpectatorTeam = int.MinValue;
         Label clock, roundLabel, phaseLabel, goalLabel, zonePending, zoneAlly, zoneDivider, zoneEnemy, roundCountdown;
@@ -109,6 +112,12 @@ namespace Fbt.View
         bool lastDuelCavernSky;
         int shownDefeatSec = -1, shownDefeatTeam = -1, shownOvertimePct = -1, shownOvertimeGraceTenths = -1, shownZoneOwnTeam = -1, shownZoneActSec = -1, shownZoneMode = -1;
         string shownDuelBannerText;
+        int shownDuelBannerKind; // 0 = none, 1 = selection, 2 = fight intrusion, 3 = result
+        int shownDuelSelRound = -1;
+        int shownDuelSelOwnTeam = -2;
+        int shownDuelSelCand0 = -2, shownDuelSelCand1 = -2;
+        string shownDuelSelLoadout0, shownDuelSelLoadout1;
+        int shownDuelIntrusionTenths = -1;
         byte seenDuelResultSeq;
         float duelResultBannerUntil;
         string duelResultBannerText;
@@ -475,6 +484,9 @@ namespace Fbt.View
             storyDrawLabel.style.unityFontStyleAndWeight = FontStyle.Bold;
             storyDrawBanner.Add(storyDrawLabel);
             host.Add(storyDrawBanner);
+            shownStoryDrawText = null;
+            shownStoryDrawBrush = int.MinValue;
+            shownStoryDrawBindSet = false;
         }
 
         void UpdateStoryDrawBanner(GameSettings settings, bool visible)
@@ -484,21 +496,29 @@ namespace Fbt.View
             HudChrome.SetDisplay(storyDrawBanner, show ? DisplayStyle.Flex : DisplayStyle.None);
             if (!show) return;
             int brush = playerInput.ActiveStoryBrush;
-            string modeTag = brush == 1 ? "ТУШЬ (СТЕНА)" : brush == 2 ? "ЛАСТИК (ПРОХОД)" : "ГОТОВ";
-            string key = settings.GetActionBind(ActionBinding.DrawStory).FormatShort();
-            string text = $"✎ НАПИСАТЬ ИСТОРИЮ · {modeTag}  |  ЛКМ — стена (6 с)  ·  ПКМ — ластик  ·  [{key}] / ESC — выход";
-            if (text != shownStoryDrawText)
+            var bind = settings.GetActionBind(ActionBinding.DrawStory);
+            if (brush != shownStoryDrawBrush || !shownStoryDrawBindSet || bind != shownStoryDrawBind)
             {
-                shownStoryDrawText = text;
-                storyDrawLabel.text = text;
+                bool borderChanged = shownStoryDrawBrush == int.MinValue || (brush == 2) != (shownStoryDrawBrush == 2);
+                shownStoryDrawBrush = brush;
+                shownStoryDrawBind = bind;
+                shownStoryDrawBindSet = true;
+                string modeTag = brush == 1 ? "ТУШЬ (СТЕНА)" : brush == 2 ? "ЛАСТИК (ПРОХОД)" : "ГОТОВ";
+                string key = bind.FormatShort();
+                string text = $"✎ НАПИСАТЬ ИСТОРИЮ · {modeTag}  |  ЛКМ — стена (6 с)  ·  ПКМ — ластик  ·  [{key}] / ESC — выход";
+                if (text != shownStoryDrawText)
+                {
+                    shownStoryDrawText = text;
+                    storyDrawLabel.text = text;
+                }
+                if (borderChanged)
+                {
+                    var border = brush == 2
+                        ? new Color(0.94f, 0.90f, 0.78f, 0.92f)
+                        : new Color(0.86f, 0.72f, 0.34f, 0.88f);
+                    HudChrome.BorderColor(storyDrawBanner, border);
+                }
             }
-            var border = brush == 2
-                ? new Color(0.94f, 0.90f, 0.78f, 0.92f)
-                : new Color(0.86f, 0.72f, 0.34f, 0.88f);
-            storyDrawBanner.style.borderTopColor = border;
-            storyDrawBanner.style.borderBottomColor = border;
-            storyDrawBanner.style.borderLeftColor = border;
-            storyDrawBanner.style.borderRightColor = border;
         }
 
         void BuildSpectatorColorBar()
@@ -609,6 +629,9 @@ namespace Fbt.View
             menu?.DisposeStage(HudChrome.MainCamera);
             cutInOverlay?.Dispose();
             cutInOverlay = null;
+            bars?.Clear();
+            bars = null;
+            ResetDuelBannerCache();
             if (activeHud == this) activeHud = null;
             lastForcedNight = false;
             lastSkyRound = 0;
@@ -1580,13 +1603,13 @@ namespace Fbt.View
                     int sec = Mathf.Max(1, Mathf.CeilToInt(defeatRem));
                     HudChrome.SetDisplay(roundCountdown, DisplayStyle.Flex);
                     HudChrome.SetClass(roundCountdown, "overtime", false);
-                    if (sec != shownDefeatSec || losingTeam != shownDefeatTeam || shownOvertimePct >= 0 || shownDuelBannerText != null)
+                    if (sec != shownDefeatSec || losingTeam != shownDefeatTeam || shownOvertimePct >= 0 || shownDuelBannerKind != 0)
                     {
                         shownDefeatSec = sec;
                         shownDefeatTeam = losingTeam;
                         shownOvertimePct = -1;
                         shownOvertimeGraceTenths = -1;
-                        shownDuelBannerText = null;
+                        ResetDuelBannerCache();
                         roundCountdown.text = losingTeam == 0 ? $"ПОРАЖЕНИЕ СИНИХ: {sec}" : $"ПОРАЖЕНИЕ КРАСНЫХ: {sec}";
                     }
                 }
@@ -1597,12 +1620,12 @@ namespace Fbt.View
                     int graceTenths = burning ? Mathf.Clamp(Mathf.CeilToInt(rounds.OvertimeGraceRemaining * 10f), 0, 15) : -1;
                     HudChrome.SetDisplay(roundCountdown, DisplayStyle.Flex);
                     HudChrome.SetClass(roundCountdown, "overtime", true);
-                    if (bonusPct != shownOvertimePct || graceTenths != shownOvertimeGraceTenths || shownDefeatSec >= 0 || shownDuelBannerText != null)
+                    if (bonusPct != shownOvertimePct || graceTenths != shownOvertimeGraceTenths || shownDefeatSec >= 0 || shownDuelBannerKind != 0)
                     {
                         shownOvertimePct = bonusPct;
                         shownOvertimeGraceTenths = graceTenths;
                         shownDefeatSec = -1;
-                        shownDuelBannerText = null;
+                        ResetDuelBannerCache();
                         if (burning)
                         {
                             string timerText = (graceTenths * 0.1f).ToString("0.0");
@@ -1620,16 +1643,40 @@ namespace Fbt.View
                 }
                 else if (duel.IsSelection && rounds.Active && !rounds.MatchEnded)
                 {
-                    string banner = BuildDuelSelectionBanner(world, own);
                     HudChrome.SetDisplay(roundCountdown, DisplayStyle.Flex);
                     HudChrome.SetClass(roundCountdown, "overtime", true);
-                    if (banner != shownDuelBannerText || shownDefeatSec >= 0 || shownOvertimePct >= 0)
+                    int selOwnTeam = own != null ? own.Team : -1;
+                    int selRound = own == null ? rounds.RoundNumber : 0;
+                    int selC0 = own == null ? duel.Candidate0Id : duel.CandidateOf(own.Team);
+                    int selC1 = own == null ? duel.Candidate1Id : -1;
+                    string selL0 = selC0 >= 0 ? world.GetUnit(selC0)?.Loadout : null;
+                    string selL1 = selC1 >= 0 ? world.GetUnit(selC1)?.Loadout : null;
+                    if (shownDuelBannerKind != 1
+                        || shownDefeatSec >= 0 || shownOvertimePct >= 0
+                        || shownDuelSelOwnTeam != selOwnTeam
+                        || shownDuelSelRound != selRound
+                        || shownDuelSelCand0 != selC0
+                        || shownDuelSelCand1 != selC1
+                        || !string.Equals(shownDuelSelLoadout0, selL0, System.StringComparison.Ordinal)
+                        || !string.Equals(shownDuelSelLoadout1, selL1, System.StringComparison.Ordinal))
                     {
                         shownDefeatSec = -1;
                         shownOvertimePct = -1;
                         shownOvertimeGraceTenths = -1;
-                        shownDuelBannerText = banner;
-                        roundCountdown.text = banner;
+                        shownDuelIntrusionTenths = -1;
+                        shownDuelBannerKind = 1;
+                        shownDuelSelOwnTeam = selOwnTeam;
+                        shownDuelSelRound = selRound;
+                        shownDuelSelCand0 = selC0;
+                        shownDuelSelCand1 = selC1;
+                        shownDuelSelLoadout0 = selL0;
+                        shownDuelSelLoadout1 = selL1;
+                        string banner = BuildDuelSelectionBanner(world, own);
+                        if (banner != shownDuelBannerText)
+                        {
+                            shownDuelBannerText = banner;
+                            roundCountdown.text = banner;
+                        }
                     }
                 }
                 else if (duel.IsIntro && rounds.Active && !rounds.MatchEnded)
@@ -1640,7 +1687,7 @@ namespace Fbt.View
                     shownDefeatSec = -1;
                     shownOvertimePct = -1;
                     shownOvertimeGraceTenths = -1;
-                    shownDuelBannerText = null;
+                    ResetDuelBannerCache();
                 }
                 else if (scoreboard != null && scoreboard.IsBannerActive)
                 {
@@ -1650,22 +1697,29 @@ namespace Fbt.View
                     shownDefeatSec = -1;
                     shownOvertimePct = -1;
                     shownOvertimeGraceTenths = -1;
-                    shownDuelBannerText = null;
+                    ResetDuelBannerCache();
                 }
                 else if (duel.IsFighting && rounds.Active && !rounds.MatchEnded)
                 {
-                    string banner = BuildDuelFightBanner(world, own);
-                    if (!string.IsNullOrEmpty(banner))
+                    var intr = own != null ? DuelIntrusionModifier.Of(own) : null;
+                    if (intr != null)
                     {
                         HudChrome.SetDisplay(roundCountdown, DisplayStyle.Flex);
                         HudChrome.SetClass(roundCountdown, "overtime", true);
-                        if (banner != shownDuelBannerText || shownDefeatSec >= 0 || shownOvertimePct >= 0)
+                        int tenths = Mathf.Max(1, Mathf.RoundToInt(Mathf.Max(0.1f, intr.Remaining) * 10f));
+                        if (shownDuelBannerKind != 2 || shownDuelIntrusionTenths != tenths || shownDefeatSec >= 0 || shownOvertimePct >= 0)
                         {
                             shownDefeatSec = -1;
                             shownOvertimePct = -1;
                             shownOvertimeGraceTenths = -1;
-                            shownDuelBannerText = banner;
-                            roundCountdown.text = banner;
+                            shownDuelBannerKind = 2;
+                            shownDuelIntrusionTenths = tenths;
+                            string banner = BuildDuelFightBanner(tenths);
+                            if (banner != shownDuelBannerText)
+                            {
+                                shownDuelBannerText = banner;
+                                roundCountdown.text = banner;
+                            }
                         }
                     }
                     else
@@ -1675,18 +1729,20 @@ namespace Fbt.View
                         shownDefeatSec = -1;
                         shownOvertimePct = -1;
                         shownOvertimeGraceTenths = -1;
-                        shownDuelBannerText = null;
+                        ResetDuelBannerCache();
                     }
                 }
                 else if (!string.IsNullOrEmpty(duelResultBannerText) && Time.unscaledTime < duelResultBannerUntil)
                 {
                     HudChrome.SetDisplay(roundCountdown, DisplayStyle.Flex);
                     HudChrome.SetClass(roundCountdown, "overtime", true);
-                    if (duelResultBannerText != shownDuelBannerText || shownDefeatSec >= 0 || shownOvertimePct >= 0)
+                    if (shownDuelBannerKind != 3 || duelResultBannerText != shownDuelBannerText || shownDefeatSec >= 0 || shownOvertimePct >= 0)
                     {
                         shownDefeatSec = -1;
                         shownOvertimePct = -1;
                         shownOvertimeGraceTenths = -1;
+                        shownDuelIntrusionTenths = -1;
+                        shownDuelBannerKind = 3;
                         shownDuelBannerText = duelResultBannerText;
                         roundCountdown.text = duelResultBannerText;
                     }
@@ -1698,9 +1754,22 @@ namespace Fbt.View
                     shownDefeatSec = -1;
                     shownOvertimePct = -1;
                     shownOvertimeGraceTenths = -1;
-                    shownDuelBannerText = null;
+                    ResetDuelBannerCache();
                 }
             }
+        }
+
+        void ResetDuelBannerCache()
+        {
+            shownDuelBannerKind = 0;
+            shownDuelBannerText = null;
+            shownDuelSelRound = -1;
+            shownDuelSelOwnTeam = -2;
+            shownDuelSelCand0 = -2;
+            shownDuelSelCand1 = -2;
+            shownDuelSelLoadout0 = null;
+            shownDuelSelLoadout1 = null;
+            shownDuelIntrusionTenths = -1;
         }
 
         static string DuelHeroLabel(Simulation world, int unitId)
@@ -1727,12 +1796,8 @@ namespace Fbt.View
                 : "ВСТАНЬТЕ НА ПЕЧАТЬ ВХОДА (ИНАЧЕ СЛУЧАЙНЫЙ ВЫБОР)";
         }
 
-        static string BuildDuelFightBanner(Simulation world, Unit own)
-        {
-            if (own != null && DuelIntrusionModifier.Of(own) is DuelIntrusionModifier intr)
-                return $"ВРЫВ НА АРЕНУ! ОСТАЛОСЬ {Mathf.Max(0.1f, intr.Remaining):0.0} С";
-            return null;
-        }
+        static string BuildDuelFightBanner(int remainingTenths) =>
+            $"ВРЫВ НА АРЕНУ! ОСТАЛОСЬ {HudFormat.Tenth(remainingTenths * 0.1f)} С";
 
         void LateUpdate()
         {

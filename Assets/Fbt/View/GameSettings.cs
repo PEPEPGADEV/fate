@@ -1009,6 +1009,7 @@ namespace Fbt.View
         static int origTextureMipmapLimit;
         static AnisotropicFiltering origAnisotropicTextures = AnisotropicFiltering.ForceEnable;
         static SimulationMode origPhysicsSimulationMode = SimulationMode.FixedUpdate;
+        static SimulationMode2D origPhysics2DSimulationMode = SimulationMode2D.FixedUpdate;
         static ScriptableRendererFeature ssaoFeature;
         static bool origSsaoActive = true;
         static bool hookRegistered;

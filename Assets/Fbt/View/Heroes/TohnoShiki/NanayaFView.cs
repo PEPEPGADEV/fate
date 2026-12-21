@@ -424,7 +424,7 @@ namespace Fbt.View
                         // jo_fbt QY_F3 takeoff circle (L133038 sprint_cast_base.mdx).
                         var ring = owner.SpawnTimed(MdxSprintRing, unit, -1, null, 0.36f,
                             casterWorld + Vector3.up * 0.06f, Quaternion.identity, destroyImmediate: true);
-                        ring?.SetUniformScale(0.75f);
+                        if (ring != null) ring.Scale = 0.75f;
                         UnitViews.PlaySound(e, SfxHop, 0.50f);
                     }
                     break;
@@ -449,7 +449,7 @@ namespace Fbt.View
 
                         var ring = owner.SpawnTimed(MdxSprintRing, unit, -1, null, 0.34f,
                             takeoffPos, takeoffRot, destroyImmediate: true);
-                        ring?.SetUniformScale(0.85f);
+                        if (ring != null) ring.Scale = 0.85f;
                         SpawnBurstRing(owner, unit, takeoffPos, takeoffRot, 0.42f, 2.60f);
                         UnitViews.PlaySound(e, SfxHop, 0.54f);
                     }
@@ -500,7 +500,7 @@ namespace Fbt.View
 
                         var markRing = owner.SpawnTimed(MdxSprintRing, unit, -1, null, 0.34f,
                             nodeWorld, markerRot, destroyImmediate: true);
-                        markRing?.SetUniformScale(0.75f);
+                        if (markRing != null) markRing.Scale = 0.75f;
                         SpawnBurstRing(owner, unit, nodeWorld, markerRot, 0.38f, 2.80f);
                         if (own)
                         {
@@ -537,7 +537,7 @@ namespace Fbt.View
                         // Spawn sonic cone slightly forward into open street air (never buried behind the wall face).
                         var cone = owner.SpawnTimed(MdxSonicCone, unit, -1, null, 0.26f,
                             casterWorld + dashFwd * 0.18f + Vector3.up * 0.55f, dashRot, destroyImmediate: true);
-                        cone?.SetUniformScale(0.78f * escalate);
+                        if (cone != null) cone.Scale = 0.78f * escalate;
 
                         if (dashSfxCooldown <= 0f)
                         {
@@ -571,7 +571,7 @@ namespace Fbt.View
 
                         var impactRing = owner.SpawnTimed(MdxSprintRing, unit, -1, null, 0.32f,
                             wallFacePos, wallPlaneRot, destroyImmediate: true);
-                        impactRing?.SetUniformScale(0.84f * escalate);
+                        if (impactRing != null) impactRing.Scale = 0.84f * escalate;
                         SpawnBurstRing(owner, unit, wallFacePos + wallNormal * 0.04f, wallPlaneRot, 0.44f * escalate, 2.50f);
 
                         if (wallKickSfxCooldown <= 0f)
@@ -626,11 +626,11 @@ namespace Fbt.View
 
                         var spark = owner.SpawnTimed(MdxHitSpark, unit, -1, null, 0.32f,
                             hitCenter, dashRot, destroyImmediate: true);
-                        spark?.SetUniformScale(1.05f);
+                        if (spark != null) spark.Scale = 1.05f;
 
                         var pa1 = owner.SpawnTimed(MdxPaBlood1, unit, -1, null, 0.44f,
                             hitCenter, dashRot * Quaternion.Euler(0f, -90f, 0f), destroyImmediate: true);
-                        pa1?.SetUniformScale(0.72f);
+                        if (pa1 != null) pa1.Scale = 0.72f;
 
                         // Crisp frozen crouch afterimage right at the strike point as Nanaya rebounds up to the next wall.
                         if (e.ModelPrefab != null && owner != null)
@@ -698,21 +698,21 @@ namespace Fbt.View
 
                         var spark = owner.SpawnTimed(MdxHitSpark, unit, -1, null, 0.38f,
                             hitCenter, dashRot, destroyImmediate: true);
-                        spark?.SetUniformScale(1.30f);
+                        if (spark != null) spark.Scale = 1.30f;
 
                         var pa1 = owner.SpawnTimed(MdxPaBlood1, unit, -1, null, 0.52f,
                             hitCenter, dashRot * Quaternion.Euler(0f, -90f, 0f), destroyImmediate: true);
-                        pa1?.SetUniformScale(0.88f);
+                        if (pa1 != null) pa1.Scale = 0.88f;
                         var pa2 = owner.SpawnTimed(MdxPaBlood2, unit, -1, null, 0.52f,
                             hitCenter, dashRot, destroyImmediate: true);
-                        pa2?.SetUniformScale(0.88f);
+                        if (pa2 != null) pa2.Scale = 0.88f;
 
                         // Flat magenta crescent cut across victim chest (calibrated Nanaya e_basicstrike_blue).
                         var arc = owner.SpawnTimed(MdxSlashArc, unit, -1, null, 0.30f,
                             cueGround - dashFwd * 0.29f + Vector3.up * 0.81f, dashRot, destroyImmediate: true);
                         if (arc != null)
                         {
-                            arc.SetUniformScale(2.65f);
+                            arc.Scale = 2.65f;
                             arc.SetTint(FinalSlashTint);
                             arc.BindClock(unit.Id, 1.75f);
                             arc.TimeScale = 1.75f;
@@ -721,7 +721,7 @@ namespace Fbt.View
 
                         var stomp = owner.SpawnTimed(MdxGroundStomp, unit, -1, null, 0.72f,
                             cueGround + Vector3.up * 0.04f, Quaternion.identity, destroyImmediate: true);
-                        stomp?.SetUniformScale(0.92f);
+                        if (stomp != null) stomp.Scale = 0.92f;
 
                         SpawnBurstRing(owner, unit, cueGround + Vector3.up * 0.06f, Quaternion.identity, 1.10f, 1.85f);
 
@@ -1250,7 +1250,7 @@ namespace Fbt.View
             var fx = owner.SpawnTimed(MdxBurst, unit, -1, null, 0.36f, pos, rot, destroyImmediate: true);
             if (fx != null)
             {
-                fx.SetUniformScale(scale);
+                fx.Scale = scale;
                 fx.BindClock(unit.Id, rate);
                 fx.TimeScale = rate;
             }

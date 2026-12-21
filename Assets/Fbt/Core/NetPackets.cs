@@ -13,23 +13,81 @@ namespace Fbt.Core
     /// </summary>
     public static class InputPacket
     {
-        /// <summary>24 frames (~400 ms at 60 Hz continuous moves, ~697 B): covers high RTT + loss bursts well inside 1 MTU.</summary>
+        /// <summary>24 frames (~400 ms at 60 Hz continuous moves, <= 577 B worst-case Casts): covers high RTT + loss bursts well inside 1 MTU.</summary>
         public const int MaxFrames = 24;
-        const int FrameBytes = 4 + 1 + 8 + 4 + 4 + 4 + 4;
+        const int MaxFrameBytes = 4 + 1 + 8 + 1 + 2 + 4 + 4; // Cast: Seq(4) + Kind(1) + Point(8) + Ability(1) + Target(2) + Angle(4) + ViewTick(4) = 24 B
         /// <summary>Maximum encoded byte size of one <see cref="InputPacket"/>.</summary>
-        public const int MaxEncodedBytes = 1 + MaxFrames * FrameBytes;
+        public const int MaxEncodedBytes = 1 + MaxFrames * MaxFrameBytes;
         const byte MasterFlag = 0x80;
         const byte NoCancelFlag = 0x40;
-        const byte VectorFlag = 0x20;
+        // On Cast: IsVector; on Move: first-person MoveFacing/StandFacing (carries AbilityIndex + Angle);
+        // on AttackMove: AttackUnit (carries AbilityIndex + TargetUnitId). Forbidden on all other kinds.
+        const byte ExtraFlag = 0x20;
         const byte KindMask = 0x1F;
 
         /// <summary>True for discrete player actions that must never be dropped or overwritten by continuous Move/Aim/None frames.</summary>
         internal static bool IsDiscreteOrder(OrderKind k) =>
             k != OrderKind.None && k != OrderKind.Move && k != OrderKind.Aim;
 
+        static bool HasExtraFields(in Order o) => o.Kind switch
+        {
+            OrderKind.Cast => o.IsVector,
+            OrderKind.Move => o.AbilityIndex != -1 || o.Angle != 0f,
+            OrderKind.AttackMove => o.TargetUnitId != -1 || o.AbilityIndex != -1,
+            _ => false,
+        };
+
+        static int FrameByteLength(in Order o) => o.Kind switch
+        {
+            OrderKind.None or OrderKind.Stop => 4 + 1 + 4, // 9 B
+            OrderKind.WeaponSwitch or OrderKind.QteInput => 4 + 1 + 1 + 4, // 10 B
+            OrderKind.Aim or OrderKind.Interact or OrderKind.RemoveZone => 4 + 1 + 8 + 4, // 17 B
+            OrderKind.Move => HasExtraFields(o) ? (4 + 1 + 8 + 1 + 4 + 4) : (4 + 1 + 8 + 4), // 22 B / 17 B
+            OrderKind.AttackMove => HasExtraFields(o) ? (4 + 1 + 8 + 1 + 2 + 4) : (4 + 1 + 8 + 4), // 20 B / 17 B
+            OrderKind.ReleaseCast or OrderKind.DrawStroke => 4 + 1 + 8 + 1 + 4, // 18 B
+            OrderKind.UseItem => 4 + 1 + 8 + 1 + 2 + 4, // 20 B
+            OrderKind.Cast => 4 + 1 + 8 + 1 + 2 + 4 + 4, // 24 B
+            _ => MaxFrameBytes,
+        };
+
+        static ulong SelectWindowMask(IReadOnlyList<InputFrame> frames, out int windowStart, out int windowLen)
+        {
+            windowStart = Math.Max(0, frames.Count - 64);
+            windowLen = frames.Count - windowStart;
+            ulong selectedMask = 0;
+            int selected = 0;
+            for (int i = windowLen - 1; i >= 0 && selected < MaxFrames; i--)
+            {
+                if (!IsDiscreteOrder(frames[windowStart + i].Order.Kind)) continue;
+                selectedMask |= 1UL << i;
+                selected++;
+            }
+            for (int i = windowLen - 1; i >= 0 && selected < MaxFrames; i--)
+            {
+                ulong bit = 1UL << i;
+                if ((selectedMask & bit) != 0) continue;
+                selectedMask |= bit;
+                selected++;
+            }
+            return selectedMask;
+        }
+
         /// <summary>Exact encoded byte length of <paramref name="frames"/> (capped at <see cref="MaxFrames"/>).</summary>
-        public static int EncodedLength(IReadOnlyList<InputFrame> frames) =>
-            1 + Math.Min(frames.Count, MaxFrames) * FrameBytes;
+        public static int EncodedLength(IReadOnlyList<InputFrame> frames)
+        {
+            int len = 1;
+            if (frames.Count <= MaxFrames)
+            {
+                for (int i = 0; i < frames.Count; i++)
+                    len += FrameByteLength(frames[i].Order);
+                return len;
+            }
+            ulong mask = SelectWindowMask(frames, out int windowStart, out int windowLen);
+            for (int i = 0; i < windowLen; i++)
+                if ((mask & (1UL << i)) != 0)
+                    len += FrameByteLength(frames[windowStart + i].Order);
+            return len;
+        }
 
         /// <param name="frames">Oldest first; up to <see cref="MaxFrames"/> are written, prioritizing discrete orders over continuous frames.</param>
         public static byte[] Write(IReadOnlyList<InputFrame> frames)
@@ -48,7 +106,7 @@ namespace Fbt.Core
         public static void WriteTo(IReadOnlyList<InputFrame> frames, byte[] destination)
         {
             int count = Math.Min(frames.Count, MaxFrames);
-            int expectedLen = 1 + count * FrameBytes;
+            int expectedLen = EncodedLength(frames);
             if (destination == null || destination.Length < expectedLen)
                 throw new ArgumentException($"Destination buffer must be at least {expectedLen} bytes.", nameof(destination));
             destination[0] = (byte)count;
@@ -61,23 +119,7 @@ namespace Fbt.Core
                 return;
             }
 
-            int windowStart = Math.Max(0, frames.Count - 64);
-            int windowLen = frames.Count - windowStart;
-            ulong selectedMask = 0;
-            int selected = 0;
-            for (int i = windowLen - 1; i >= 0 && selected < MaxFrames; i--)
-            {
-                if (!IsDiscreteOrder(frames[windowStart + i].Order.Kind)) continue;
-                selectedMask |= 1UL << i;
-                selected++;
-            }
-            for (int i = windowLen - 1; i >= 0 && selected < MaxFrames; i--)
-            {
-                ulong bit = 1UL << i;
-                if ((selectedMask & bit) != 0) continue;
-                selectedMask |= bit;
-                selected++;
-            }
+            ulong selectedMask = SelectWindowMask(frames, out int windowStart, out int windowLen);
             for (int i = 0; i < windowLen; i++)
             {
                 if ((selectedMask & (1UL << i)) != 0)
@@ -85,22 +127,165 @@ namespace Fbt.Core
             }
         }
 
+        static bool IsSupersededByNext(IReadOnlyList<InputFrame> frames, int index)
+        {
+            if (index + 1 >= frames.Count) return false;
+            var cur = frames[index].Order;
+            var k = cur.Kind;
+            if ((k != OrderKind.Move && k != OrderKind.Aim) || cur.RequestsJump) return false;
+            var next = frames[index + 1].Order;
+            return next.Kind == k && next.ForMaster == cur.ForMaster && next.NoCancel == cur.NoCancel;
+        }
+
+        /// <summary>
+        /// Coalesces consecutive identical-kind continuous <see cref="OrderKind.Move"/>/<see cref="OrderKind.Aim"/> frames
+        /// (matching <see cref="Order.ForMaster"/> and <see cref="Order.NoCancel"/>, preserving first-person jump requests and
+        /// all discrete orders) to the newest sequence number, caps at <see cref="MaxFrames"/>, writes into
+        /// <paramref name="destination"/>, and returns the exact byte count written.
+        /// </summary>
+        public static int WriteCoalescedTo(IReadOnlyList<InputFrame> frames, byte[] destination)
+        {
+            if (frames == null) throw new ArgumentNullException(nameof(frames));
+            if (destination == null || destination.Length < 1)
+                throw new ArgumentException("Destination buffer must be at least 1 byte.", nameof(destination));
+            int n = frames.Count;
+            if (n == 0)
+            {
+                destination[0] = 0;
+                return 1;
+            }
+
+            // First count non-superseded frames; fast path when <= MaxFrames (typical steady state: 1-4 frames).
+            int keptCount = 0;
+            int totalBytes = 1;
+            for (int i = 0; i < n; i++)
+            {
+                if (IsSupersededByNext(frames, i)) continue;
+                keptCount++;
+                totalBytes += FrameByteLength(frames[i].Order);
+            }
+
+            var span = destination.AsSpan();
+            if (keptCount <= MaxFrames)
+            {
+                if (destination.Length < totalBytes)
+                    throw new ArgumentException($"Destination buffer must be at least {totalBytes} bytes.", nameof(destination));
+                span[0] = (byte)keptCount;
+                int at = 1;
+                for (int i = 0; i < n; i++)
+                {
+                    if (IsSupersededByNext(frames, i)) continue;
+                    WriteFrame(span, ref at, frames[i]);
+                }
+                return at;
+            }
+
+            // Exceeds MaxFrames: select newest discrete frames first, then newest continuous frames (zero-alloc stack buffer).
+            Span<int> chosen = stackalloc int[MaxFrames];
+            int chosenCount = 0;
+            for (int i = n - 1; i >= 0 && chosenCount < MaxFrames; i--)
+            {
+                if (IsSupersededByNext(frames, i)) continue;
+                if (!IsDiscreteOrder(frames[i].Order.Kind)) continue;
+                chosen[chosenCount++] = i;
+            }
+            for (int i = n - 1; i >= 0 && chosenCount < MaxFrames; i--)
+            {
+                if (IsSupersededByNext(frames, i)) continue;
+                if (IsDiscreteOrder(frames[i].Order.Kind)) continue;
+                chosen[chosenCount++] = i;
+            }
+            // Insertion sort <= 24 indices back into ascending sequence order.
+            for (int i = 1; i < chosenCount; i++)
+            {
+                int key = chosen[i];
+                int j = i - 1;
+                while (j >= 0 && chosen[j] > key)
+                {
+                    chosen[j + 1] = chosen[j];
+                    j--;
+                }
+                chosen[j + 1] = key;
+            }
+
+            int expectedLen = 1;
+            for (int i = 0; i < chosenCount; i++)
+                expectedLen += FrameByteLength(frames[chosen[i]].Order);
+            if (destination.Length < expectedLen)
+                throw new ArgumentException($"Destination buffer must be at least {expectedLen} bytes.", nameof(destination));
+            span[0] = (byte)chosenCount;
+            int outAt = 1;
+            for (int i = 0; i < chosenCount; i++)
+                WriteFrame(span, ref outAt, frames[chosen[i]]);
+            return outAt;
+        }
+
         static void WriteFrame(Span<byte> span, ref int at, in InputFrame f)
         {
+            var o = f.Order;
             BinaryPrimitives.WriteUInt32LittleEndian(span.Slice(at, 4), f.Seq); at += 4;
-            byte kindByte = (byte)f.Order.Kind;
-            if (f.Order.Kind != OrderKind.None)
+            byte kindByte = (byte)o.Kind;
+            bool extra = HasExtraFields(o);
+            if (o.Kind != OrderKind.None)
             {
-                if (f.Order.ForMaster) kindByte |= MasterFlag;
-                if (f.Order.NoCancel && f.Order.Kind != OrderKind.Stop) kindByte |= NoCancelFlag;
-                if (f.Order.IsVector && f.Order.Kind == OrderKind.Cast) kindByte |= VectorFlag;
+                if (o.ForMaster) kindByte |= MasterFlag;
+                if (o.NoCancel && o.Kind != OrderKind.Stop) kindByte |= NoCancelFlag;
+                if (extra) kindByte |= ExtraFlag;
             }
             span[at++] = kindByte;
-            BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(f.Order.Point.X)); at += 4;
-            BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(f.Order.Point.Y)); at += 4;
-            BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), f.Order.AbilityIndex); at += 4;
-            BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), f.Order.TargetUnitId); at += 4;
-            BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(f.Order.Angle)); at += 4;
+            switch (o.Kind)
+            {
+                case OrderKind.None:
+                case OrderKind.Stop:
+                    break;
+                case OrderKind.WeaponSwitch:
+                case OrderKind.QteInput:
+                    span[at++] = (byte)(sbyte)o.AbilityIndex;
+                    break;
+                case OrderKind.Aim:
+                case OrderKind.Interact:
+                case OrderKind.RemoveZone:
+                    BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(o.Point.X)); at += 4;
+                    BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(o.Point.Y)); at += 4;
+                    break;
+                case OrderKind.Move:
+                    BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(o.Point.X)); at += 4;
+                    BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(o.Point.Y)); at += 4;
+                    if (extra)
+                    {
+                        span[at++] = (byte)(sbyte)o.AbilityIndex;
+                        BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(o.Angle)); at += 4;
+                    }
+                    break;
+                case OrderKind.AttackMove:
+                    BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(o.Point.X)); at += 4;
+                    BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(o.Point.Y)); at += 4;
+                    if (extra)
+                    {
+                        span[at++] = (byte)(sbyte)o.AbilityIndex;
+                        BinaryPrimitives.WriteInt16LittleEndian(span.Slice(at, 2), (short)o.TargetUnitId); at += 2;
+                    }
+                    break;
+                case OrderKind.ReleaseCast:
+                case OrderKind.DrawStroke:
+                    BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(o.Point.X)); at += 4;
+                    BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(o.Point.Y)); at += 4;
+                    span[at++] = (byte)(sbyte)o.AbilityIndex;
+                    break;
+                case OrderKind.UseItem:
+                    BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(o.Point.X)); at += 4;
+                    BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(o.Point.Y)); at += 4;
+                    span[at++] = (byte)(sbyte)o.AbilityIndex;
+                    BinaryPrimitives.WriteInt16LittleEndian(span.Slice(at, 2), (short)o.TargetUnitId); at += 2;
+                    break;
+                case OrderKind.Cast:
+                    BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(o.Point.X)); at += 4;
+                    BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(o.Point.Y)); at += 4;
+                    span[at++] = (byte)(sbyte)o.AbilityIndex;
+                    BinaryPrimitives.WriteInt16LittleEndian(span.Slice(at, 2), (short)o.TargetUnitId); at += 2;
+                    BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(o.Angle)); at += 4;
+                    break;
+            }
             BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), f.ViewTick >= 0 && f.ViewTick <= int.MaxValue ? (int)f.ViewTick : -1); at += 4;
         }
 
@@ -115,29 +300,96 @@ namespace Fbt.Core
             if (bytes.Array == null || bytes.Count < 1) return false;
             var span = bytes.Array.AsSpan(bytes.Offset, bytes.Count);
             int count = span[0];
-            if (count > MaxFrames || span.Length != 1 + count * FrameBytes) return false;
+            if (count > MaxFrames) return false;
             int at = 1;
             for (int i = 0; i < count; i++)
             {
+                if (at + 5 > span.Length) { into.Clear(); return false; }
                 uint seq = BinaryPrimitives.ReadUInt32LittleEndian(span.Slice(at, 4)); at += 4;
                 byte rawKind = span[at++];
                 bool forMaster = (rawKind & MasterFlag) != 0;
                 bool noCancel = (rawKind & NoCancelFlag) != 0;
-                bool isVector = (rawKind & VectorFlag) != 0;
+                bool extra = (rawKind & ExtraFlag) != 0;
                 var kind = (OrderKind)(rawKind & KindMask);
-                if (kind > OrderKind.RemoveZone || (kind == OrderKind.None && (forMaster || noCancel || isVector))
-                    || (kind == OrderKind.Stop && noCancel) || (isVector && kind != OrderKind.Cast))
+                bool extraAllowed = kind == OrderKind.Cast || kind == OrderKind.Move || kind == OrderKind.AttackMove;
+                if (kind > OrderKind.RemoveZone || (kind == OrderKind.None && (forMaster || noCancel || extra))
+                    || (kind == OrderKind.Stop && noCancel) || (extra && !extraAllowed))
                 {
                     into.Clear();
                     return false;
                 }
-                float px = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
-                float py = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
-                int ability = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4)); at += 4;
-                int target = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4)); at += 4;
-                float angle = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                float px = 0f, py = 0f, angle = 0f;
+                int ability = kind == OrderKind.None ? 0 : -1;
+                int target = kind == OrderKind.None ? 0 : -1;
+                bool isVector = kind == OrderKind.Cast && extra;
+                switch (kind)
+                {
+                    case OrderKind.None:
+                    case OrderKind.Stop:
+                        break;
+                    case OrderKind.WeaponSwitch:
+                    case OrderKind.QteInput:
+                        if (at + 1 > span.Length) { into.Clear(); return false; }
+                        ability = (sbyte)span[at++];
+                        break;
+                    case OrderKind.Aim:
+                    case OrderKind.Interact:
+                    case OrderKind.RemoveZone:
+                        if (at + 8 > span.Length) { into.Clear(); return false; }
+                        px = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                        py = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                        break;
+                    case OrderKind.Move:
+                        if (at + (extra ? 13 : 8) > span.Length) { into.Clear(); return false; }
+                        px = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                        py = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                        if (extra)
+                        {
+                            ability = (sbyte)span[at++];
+                            angle = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                        }
+                        break;
+                    case OrderKind.AttackMove:
+                        if (at + (extra ? 11 : 8) > span.Length) { into.Clear(); return false; }
+                        px = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                        py = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                        if (extra)
+                        {
+                            ability = (sbyte)span[at++];
+                            target = BinaryPrimitives.ReadInt16LittleEndian(span.Slice(at, 2)); at += 2;
+                        }
+                        break;
+                    case OrderKind.ReleaseCast:
+                    case OrderKind.DrawStroke:
+                        if (at + 9 > span.Length) { into.Clear(); return false; }
+                        px = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                        py = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                        ability = (sbyte)span[at++];
+                        break;
+                    case OrderKind.UseItem:
+                        if (at + 11 > span.Length) { into.Clear(); return false; }
+                        px = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                        py = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                        ability = (sbyte)span[at++];
+                        target = BinaryPrimitives.ReadInt16LittleEndian(span.Slice(at, 2)); at += 2;
+                        break;
+                    case OrderKind.Cast:
+                        if (at + 15 > span.Length) { into.Clear(); return false; }
+                        px = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                        py = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                        ability = (sbyte)span[at++];
+                        target = BinaryPrimitives.ReadInt16LittleEndian(span.Slice(at, 2)); at += 2;
+                        angle = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4))); at += 4;
+                        break;
+                }
+                if (at + 4 > span.Length) { into.Clear(); return false; }
                 int viewTick = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(at, 4)); at += 4;
                 into.Add(new InputFrame(seq, new Order(kind, new Vector2(px, py), ability, target, angle, forMaster, noCancel, isVector), viewTick));
+            }
+            if (at != span.Length)
+            {
+                into.Clear();
+                return false;
             }
             return true;
         }

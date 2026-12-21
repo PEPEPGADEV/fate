@@ -69,7 +69,20 @@ namespace Fbt.Core
         public Vector2 PendingThrowPoint { get; internal set; }
         public float ThrowSwingRemaining { get; internal set; }
 
+        const float BoundsEpsilon = 1e-2f;
         readonly List<PlantedDagger> daggers = new List<PlantedDagger>(8);
+        readonly List<(int i, int j)> linkedPairs = new List<(int, int)>(28);
+        readonly List<(int i, int j)> groundedLinkedPairs = new List<(int, int)>(28);
+        byte[] cachedDaggerZones = new byte[8];
+        bool linksDirty = true;
+        MapNavGrid cachedNav;
+        bool cachedNavLoaded;
+        float cachedMaxLinkRange;
+        int cachedGroundedCount;
+        float allMinX, allMaxX, allMinY, allMaxY;
+        float linkedMinX, linkedMaxX, linkedMinY, linkedMaxY;
+        float groundedMinX, groundedMaxX, groundedMinY, groundedMaxY;
+        float groundedLinkedMinX, groundedLinkedMaxX, groundedLinkedMinY, groundedLinkedMaxY;
         public IReadOnlyList<PlantedDagger> Daggers => daggers;
         int nextDaggerSeq;
         long lastStaticPropScanTick = long.MinValue;
@@ -310,6 +323,7 @@ namespace Fbt.Core
             if (bestIdx < 0) return false;
             consumedPos = daggers[bestIdx].Position;
             daggers.RemoveAt(bestIdx);
+            linksDirty = true;
             if (sim != null && caster != null)
             {
                 int idx = caster.abilities.IndexOf(this);
@@ -344,6 +358,7 @@ namespace Fbt.Core
                     d.Remaining = MathF.Max(d.Remaining, HeiTalents.DaggerAirHoverDuration + 2.5f);
                     d.TotalDuration = MathF.Max(d.TotalDuration, d.Remaining);
                     daggers[i] = d;
+                    linksDirty = true;
                     int abIdx = sim != null && caster != null ? caster.abilities.IndexOf(this) : -1;
                     if (abIdx >= 0)
                         sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, abIdx, position: d.Position, secondaryId: CueDaggerAirHover);
@@ -360,6 +375,7 @@ namespace Fbt.Core
                 d.Remaining = MathF.Max(d.Remaining, dur + HeiTalents.DaggerAirHoverDuration + 2.0f);
                 d.TotalDuration = MathF.Max(d.TotalDuration, d.Remaining);
                 daggers[i] = d;
+                linksDirty = true;
                 return true;
             }
             return false;
@@ -681,10 +697,10 @@ namespace Fbt.Core
         {
             if (sim == null || source == null || projectile == null || projectile.Parried) return;
             if (reason == ProjectileEnd.Distance || reason == ProjectileEnd.Duration)
-                PlantDagger(sim, source, projectile.Position, allowRingCap: projectile.Variant == VariantAoERRing);
+                PlantDagger(sim, source, projectile.Position);
         }
 
-        void PlantDagger(Simulation sim, Unit caster, Vector2 pos, bool allowRingCap = false)
+        void PlantDagger(Simulation sim, Unit caster, Vector2 pos)
         {
             if (sim == null || caster == null || !Simulation.IsFinite(pos)) return;
 
@@ -697,9 +713,7 @@ namespace Fbt.Core
                     pos = nearest;
             }
 
-            int maxCount = allowRingCap
-                ? Math.Max(EffectiveMaxCharges(caster), HeiTalents.DaggerMaxCharges)
-                : Math.Max(1, EffectiveMaxCharges(caster));
+            int maxCount = Math.Max(1, EffectiveMaxCharges(caster));
             while (daggers.Count >= maxCount)
                 daggers.RemoveAt(0);
 
@@ -721,6 +735,7 @@ namespace Fbt.Core
                 TotalDuration = lifetime,
                 Seq = ++nextDaggerSeq,
             });
+            linksDirty = true;
 
             int idx = caster.abilities.IndexOf(this);
             if (idx >= 0)
@@ -810,6 +825,8 @@ namespace Fbt.Core
             for (int i = daggers.Count - 1; i >= 0; i--)
             {
                 var d = daggers[i];
+                var prevPos = d.Position;
+                bool prevGrounded = d.Height < 95f && d.LaunchDuration <= 1e-4f;
                 if (d.LaunchDuration > 1e-4f)
                 {
                     d.LaunchElapsed += dt;
@@ -851,9 +868,17 @@ namespace Fbt.Core
 
                 d.Remaining -= dt;
                 if (d.Remaining <= 1e-4f)
+                {
                     daggers.RemoveAt(i);
+                    linksDirty = true;
+                }
                 else
+                {
+                    bool nowGrounded = d.Height < 95f && d.LaunchDuration <= 1e-4f;
+                    if (d.Position != prevPos || nowGrounded != prevGrounded)
+                        linksDirty = true;
                     daggers[i] = d;
+                }
             }
 
             if (sim == null || caster == null || sim.Rounds.InBuyPhase || daggers.Count == 0)
@@ -922,34 +947,147 @@ namespace Fbt.Core
             return a + ab * t;
         }
 
+        void EnsureLinkCache(Simulation sim)
+        {
+            var nav = sim?.Nav;
+            bool navLoaded = nav != null && nav.IsLoaded;
+            if (!linksDirty && cachedNav == nav && cachedNavLoaded == navLoaded && cachedMaxLinkRange == MaxLinkRange)
+                return;
+
+            linksDirty = false;
+            cachedNav = nav;
+            cachedNavLoaded = navLoaded;
+            cachedMaxLinkRange = MaxLinkRange;
+
+            linkedPairs.Clear();
+            groundedLinkedPairs.Clear();
+            cachedGroundedCount = 0;
+
+            float aMinX = float.PositiveInfinity, aMaxX = float.NegativeInfinity;
+            float aMinY = float.PositiveInfinity, aMaxY = float.NegativeInfinity;
+            float lMinX = float.PositiveInfinity, lMaxX = float.NegativeInfinity;
+            float lMinY = float.PositiveInfinity, lMaxY = float.NegativeInfinity;
+            float gMinX = float.PositiveInfinity, gMaxX = float.NegativeInfinity;
+            float gMinY = float.PositiveInfinity, gMaxY = float.NegativeInfinity;
+            float glMinX = float.PositiveInfinity, glMaxX = float.NegativeInfinity;
+            float glMinY = float.PositiveInfinity, glMaxY = float.NegativeInfinity;
+
+            int count = daggers.Count;
+            if (count > 0)
+            {
+                if (cachedDaggerZones.Length < count)
+                    cachedDaggerZones = new byte[Math.Max(count, cachedDaggerZones.Length * 2)];
+
+                for (int i = 0; i < count; i++)
+                {
+                    var d = daggers[i];
+                    var p = d.Position;
+                    if (p.X < aMinX) aMinX = p.X;
+                    if (p.X > aMaxX) aMaxX = p.X;
+                    if (p.Y < aMinY) aMinY = p.Y;
+                    if (p.Y > aMaxY) aMaxY = p.Y;
+
+                    if (navLoaded)
+                        cachedDaggerZones[i] = nav.ZoneId(p.X, p.Y);
+
+                    if (d.Height < 95f && d.LaunchDuration <= 1e-4f)
+                    {
+                        cachedGroundedCount++;
+                        if (p.X < gMinX) gMinX = p.X;
+                        if (p.X > gMaxX) gMaxX = p.X;
+                        if (p.Y < gMinY) gMinY = p.Y;
+                        if (p.Y > gMaxY) gMaxY = p.Y;
+                    }
+                }
+
+                if (count >= 2)
+                {
+                    float maxRSq = MaxLinkRange * MaxLinkRange;
+                    for (int i = 0; i < count; i++)
+                    {
+                        var di = daggers[i];
+                        var a = di.Position;
+                        bool gi = di.Height < 95f && di.LaunchDuration <= 1e-4f;
+                        byte zi = navLoaded ? cachedDaggerZones[i] : (byte)0;
+                        for (int j = i + 1; j < count; j++)
+                        {
+                            if (navLoaded && zi != cachedDaggerZones[j]) continue;
+                            var dj = daggers[j];
+                            var b = dj.Position;
+                            if (Vector2.DistanceSquared(a, b) > maxRSq) continue;
+
+                            linkedPairs.Add((i, j));
+                            float pMinX = MathF.Min(a.X, b.X);
+                            float pMaxX = MathF.Max(a.X, b.X);
+                            float pMinY = MathF.Min(a.Y, b.Y);
+                            float pMaxY = MathF.Max(a.Y, b.Y);
+                            if (pMinX < lMinX) lMinX = pMinX;
+                            if (pMaxX > lMaxX) lMaxX = pMaxX;
+                            if (pMinY < lMinY) lMinY = pMinY;
+                            if (pMaxY > lMaxY) lMaxY = pMaxY;
+
+                            if (gi && dj.Height < 95f && dj.LaunchDuration <= 1e-4f)
+                            {
+                                groundedLinkedPairs.Add((i, j));
+                                if (pMinX < glMinX) glMinX = pMinX;
+                                if (pMaxX > glMaxX) glMaxX = pMaxX;
+                                if (pMinY < glMinY) glMinY = pMinY;
+                                if (pMaxY > glMaxY) glMaxY = pMaxY;
+                            }
+                        }
+                    }
+                }
+            }
+
+            allMinX = aMinX; allMaxX = aMaxX; allMinY = aMinY; allMaxY = aMaxY;
+            linkedMinX = lMinX; linkedMaxX = lMaxX; linkedMinY = lMinY; linkedMaxY = lMaxY;
+            groundedMinX = gMinX; groundedMaxX = gMaxX; groundedMinY = gMinY; groundedMaxY = gMaxY;
+            groundedLinkedMinX = glMinX; groundedLinkedMaxX = glMaxX; groundedLinkedMinY = glMinY; groundedLinkedMaxY = glMaxY;
+        }
+
         bool TryFindTouchingNetworkPoint(Simulation sim, Vector2 pos, float nodeRadiusSq, out Vector2 closestPoint)
         {
             int count = daggers.Count;
-            float bestDistSq = float.PositiveInfinity;
             closestPoint = default;
+            if (count == 0) return false;
+            EnsureLinkCache(sim);
+
+            float maxPad = MathF.Max(NodeRadius, WireTouchRadius) + BoundsEpsilon;
+            if (!(pos.X >= allMinX - maxPad && pos.X <= allMaxX + maxPad
+                && pos.Y >= allMinY - maxPad && pos.Y <= allMaxY + maxPad))
+                return false;
+
+            float bestDistSq = float.PositiveInfinity;
             bool hit = false;
 
-            for (int i = 0; i < count; i++)
+            float nodePad = NodeRadius + BoundsEpsilon;
+            if (pos.X >= allMinX - nodePad && pos.X <= allMaxX + nodePad
+                && pos.Y >= allMinY - nodePad && pos.Y <= allMaxY + nodePad)
             {
-                var p = daggers[i].Position;
-                float dSq = Vector2.DistanceSquared(pos, p);
-                if (dSq <= nodeRadiusSq && dSq < bestDistSq)
-                {
-                    bestDistSq = dSq;
-                    closestPoint = p;
-                    hit = true;
-                }
-            }
-            if (count >= 2)
-            {
-                float wireRadiusSq = WireTouchRadius * WireTouchRadius;
                 for (int i = 0; i < count; i++)
                 {
-                    var a = daggers[i].Position;
-                    for (int j = i + 1; j < count; j++)
+                    var p = daggers[i].Position;
+                    float dSq = Vector2.DistanceSquared(pos, p);
+                    if (dSq <= nodeRadiusSq && dSq < bestDistSq)
                     {
-                        var b = daggers[j].Position;
-                        if (!CanLinkDaggers(sim, a, b)) continue;
+                        bestDistSq = dSq;
+                        closestPoint = p;
+                        hit = true;
+                    }
+                }
+            }
+            if (linkedPairs.Count > 0)
+            {
+                float wirePad = WireTouchRadius + BoundsEpsilon;
+                if (pos.X >= linkedMinX - wirePad && pos.X <= linkedMaxX + wirePad
+                    && pos.Y >= linkedMinY - wirePad && pos.Y <= linkedMaxY + wirePad)
+                {
+                    float wireRadiusSq = WireTouchRadius * WireTouchRadius;
+                    for (int k = 0; k < linkedPairs.Count; k++)
+                    {
+                        var pair = linkedPairs[k];
+                        var a = daggers[pair.i].Position;
+                        var b = daggers[pair.j].Position;
                         var pt = ClosestPointOnSegment(pos, a, b);
                         float dSq = Vector2.DistanceSquared(pos, pt);
                         if (dSq <= wireRadiusSq && dSq < bestDistSq)
@@ -988,7 +1126,10 @@ namespace Fbt.Core
             {
                 Charges = Math.Min(Charges, cap);
                 while (daggers.Count > cap)
+                {
                     daggers.RemoveAt(0);
+                    linksDirty = true;
+                }
                 if (Charges >= cap) ChargeRestoreRemaining = 0f;
             }
         }
@@ -1001,6 +1142,7 @@ namespace Fbt.Core
         {
             ClearPendingThrow();
             daggers.Clear();
+            linksDirty = true;
             Charges = EffectiveMaxCharges(caster);
             ChargeRestoreRemaining = 0f;
             SelfSurgeCooldown = 0f;
@@ -1016,6 +1158,7 @@ namespace Fbt.Core
             SelfSurgeCooldown = 0f;
             ClearPendingThrow();
             daggers.Clear();
+            linksDirty = true;
             nextDaggerSeq = 0;
             lastStaticPropScanTick = long.MinValue;
             lastStaticPropDynCount = -1;
@@ -1091,6 +1234,7 @@ namespace Fbt.Core
             }
 
             daggers.Clear();
+            linksDirty = true;
             for (int i = 0; i < count; i++)
             {
                 var pos = new Vector2(r.ReadSingle(), r.ReadSingle());

@@ -193,7 +193,7 @@ namespace Fbt.View.Tests
 
             bool FeedAllChunks(byte[] stateBytes, int ownUnit, bool paused, sbyte pauseTeam, double now)
             {
-                var chunks = SnapshotChunks.Split(stateBytes, 180);
+                var chunks = SnapshotChunks.Split(stateBytes, 96);
                 Assert.Greater(chunks.Count, 1, "Test should exercise multi-chunk SnapshotAssembler path.");
                 bool anyApplied = false;
                 for (int i = 0; i < chunks.Count; i++)
@@ -239,7 +239,7 @@ namespace Fbt.View.Tests
             server.Step(); // Odd tick 13 (> lastTick = 12)
             server.Paused = true;
             server.PauseTeam = 0;
-            var oddChunks = SnapshotChunks.Split(WriteSimState(server), 180);
+            var oddChunks = SnapshotChunks.Split(WriteSimState(server), 96);
             Assert.Greater(oddChunks.Count, 1);
             Assert.IsTrue(GameNet.ApplySnapshotPacket(
                 ref client, ref assembler, ref hasEpoch, ref clientEpoch, ref lastTick,
@@ -257,7 +257,7 @@ namespace Fbt.View.Tests
             server.Paused = false; server.PauseTeam = -1;
             client.SetPaused(false);
             server.Step(); // Even tick 14
-            var unpausedChunks14 = SnapshotChunks.Split(WriteSimState(server), 180);
+            var unpausedChunks14 = SnapshotChunks.Split(WriteSimState(server), 96);
             Assert.Greater(unpausedChunks14.Count, 1);
             for (int i = 1; i < unpausedChunks14.Count; i++)
             {
@@ -271,7 +271,7 @@ namespace Fbt.View.Tests
                     3.62, null, out _);
             }
             server.Paused = true; server.PauseTeam = 1;
-            var pausedChunks14 = SnapshotChunks.Split(WriteSimState(server), 180);
+            var pausedChunks14 = SnapshotChunks.Split(WriteSimState(server), 96);
             Assert.IsTrue(GameNet.ApplySnapshotPacket(
                 ref client, ref assembler, ref hasEpoch, ref clientEpoch, ref lastTick,
                 new SnapshotBroadcast
@@ -304,7 +304,7 @@ namespace Fbt.View.Tests
             bool FeedSequencedChunks(byte[] stateBytes, uint overrideSeq = 0)
             {
                 uint packetSeq = overrideSeq != 0 ? overrideSeq : ++seq;
-                var chunks = SnapshotChunks.Split(stateBytes, 180);
+                var chunks = SnapshotChunks.Split(stateBytes, 96);
                 Assert.Greater(chunks.Count, 1, "Multi-chunk path must be exercised.");
                 bool anyApplied = false;
                 for (int i = 0; i < chunks.Count; i++)

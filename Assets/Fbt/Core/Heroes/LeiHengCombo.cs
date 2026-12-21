@@ -139,7 +139,7 @@ namespace Fbt.Core
         {
             if (caster != null && CombatLevel >= 1 && CombatLevel <= 5)
             {
-                int extBonus = caster.CombatLevelBonus - (MangModifier.Of(caster)?.CombatLevelBonus ?? 0);
+                int extBonus = caster.CombatLevelBonusFor(CombatLevel, exclude: MangModifier.Of(caster));
                 if (extBonus != 0)
                 {
                     int raw = CombatLevel + extBonus;

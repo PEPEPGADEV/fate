@@ -176,6 +176,13 @@ namespace Fbt.View
 
             if (IsOpen && hasPicker) UpdateModalSubtitle(pickerState);
 
+            if (!hasPicker && !hasBannerState && slideProgress <= 0f)
+            {
+                HideFloatingButton();
+                if (shownMode != BannerMode.None) SnapHideBanner();
+                return;
+            }
+
             float safeTop = ComputeSafeTopAnchor();
             BannerMode targetMode = hasBannerState ? ClassifyBannerMode(bannerState) : BannerMode.None;
             UpdateBanner(world, targetMode, bannerState, bannerRule, ownHero, safeTop);

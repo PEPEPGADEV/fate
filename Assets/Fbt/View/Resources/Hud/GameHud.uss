@@ -620,7 +620,7 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 .ability.passive-off .ability-image { border-color: rgb(184, 67, 74); -unity-background-image-tint-color: rgb(118, 122, 134); }
 .ability.passive-off .cooldown { font-size: 15px; color: rgb(255, 160, 152); }
 .ability.cooling .ability-image, .ability.spent .ability-image { -unity-background-image-tint-color: rgb(118, 124, 138); border-color: var(--border-dim); }
-.ability.locked .ability-image { -unity-background-image-tint-color: rgb(120, 124, 136); border-color: var(--border-dim); }
+.ability.locked .ability-image { -unity-background-image-tint-color: rgb(112, 116, 128); border-color: var(--border-dim); opacity: 0.72; }
 .ability.silenced .ability-image, .ability.silenced:hover .ability-image, .ability.silenced:focus .ability-image, .ability.silenced:active .ability-image { -unity-background-image-tint-color: rgb(82, 76, 94); border-color: rgba(176, 86, 134, 0.72); border-width: 1.5px; opacity: 0.60; translate: 0 0; scale: 1 1; }
 .ability.silenced .keycap { opacity: 0.38; color: rgb(156, 146, 166); }
 .ability:hover .ability-image, .ability:focus .ability-image { border-color: var(--border-bright); border-width: 2px; translate: 0 -3px; }

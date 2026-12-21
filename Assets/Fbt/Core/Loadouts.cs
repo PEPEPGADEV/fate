@@ -84,6 +84,82 @@ namespace Fbt.Core
             || loadout == WardObserver || loadout == WardSentry
             || loadout == StrashilkaMine || loadout == StrashilkaHunter || loadout == Squash || loadout == HitogamiRat;
 
+        internal const byte WireIdEmpty = 0;
+        internal const byte WireIdCustomString = 255;
+
+        internal static byte WireIdOf(string loadout)
+        {
+            if (string.IsNullOrEmpty(loadout)) return WireIdEmpty;
+            return loadout switch
+            {
+                Proto => 1,
+                Ikki => 2,
+                Zenitsu => 3,
+                Vespa => 4,
+                LiShuwen => 5,
+                LeiHeng => 6,
+                MetalBat => 7,
+                Hei => 8,
+                Billy => 9,
+                Ricardo => 10,
+                Bruno => 11,
+                BrunoStand => 12,
+                Rohan => 13,
+                RohanStand => 14,
+                TohnoShiki => 15,
+                Valencina => 16,
+                Kiritsugu => 17,
+                Rin => 18,
+                Ilyasviel => 19,
+                Len => 20,
+                Shiro => 21,
+                HeraclesSummon => 22,
+                HeroDecoy => 23,
+                WardObserver => 24,
+                WardSentry => 25,
+                StrashilkaMine => 26,
+                StrashilkaHunter => 27,
+                Squash => 28,
+                HitogamiRat => 29,
+                _ => WireIdCustomString,
+            };
+        }
+
+        internal static string FromWireId(byte id) => id switch
+        {
+            WireIdEmpty => "",
+            1 => Proto,
+            2 => Ikki,
+            3 => Zenitsu,
+            4 => Vespa,
+            5 => LiShuwen,
+            6 => LeiHeng,
+            7 => MetalBat,
+            8 => Hei,
+            9 => Billy,
+            10 => Ricardo,
+            11 => Bruno,
+            12 => BrunoStand,
+            13 => Rohan,
+            14 => RohanStand,
+            15 => TohnoShiki,
+            16 => Valencina,
+            17 => Kiritsugu,
+            18 => Rin,
+            19 => Ilyasviel,
+            20 => Len,
+            21 => Shiro,
+            22 => HeraclesSummon,
+            23 => HeroDecoy,
+            24 => WardObserver,
+            25 => WardSentry,
+            26 => StrashilkaMine,
+            27 => StrashilkaHunter,
+            28 => Squash,
+            29 => HitogamiRat,
+            _ => null,
+        };
+
         public static string HeroKey(string loadout) => loadout switch
         {
             Ikki => IkkiHero,

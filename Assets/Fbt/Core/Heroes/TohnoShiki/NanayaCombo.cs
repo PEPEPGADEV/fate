@@ -165,6 +165,7 @@ namespace Fbt.Core
         public override float RangeHint => CastRange;
         public override Ability AltSlotAbility(Simulation sim, Unit caster) => caster?.FindAbility<TohnoShikiCombo>();
         internal override bool AffectsUnitHeight => true;
+        internal override bool CanElevateOtherUnits => true;
 
         public override bool IsExhausted(Simulation sim, Unit caster) =>
             UsedThisRound && !Active && (sim == null || !sim.Wtf);

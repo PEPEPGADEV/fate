@@ -1002,10 +1002,22 @@ namespace Fbt.Core
             {
                 CellOf(from.X, from.Y, out int fc, out int fr);
                 if (IsCellTraversableInMode(fc, fr, forDash))
+                {
                     from = ClampPointInCellMode(fc, fr, from, forDash);
-                else { lastFree = from; hitNormal = fallbackNormal; return false; }
+                    if (!IsPointTraversableInMode(from.X, from.Y, ZoneOutside, forDash))
+                    {
+                        lastFree = from;
+                        hitNormal = fallbackNormal;
+                        return false;
+                    }
+                }
+                else
+                {
+                    lastFree = from;
+                    hitNormal = fallbackNormal;
+                    return false;
+                }
             }
-            if (!IsPointTraversableInMode(from.X, from.Y, ZoneOutside, forDash)) { lastFree = from; hitNormal = fallbackNormal; return false; }
             if (!TryClipSegmentToBox(from, to, OriginX - Cell, OriginY - Cell,
                 OriginX + (Width + 1) * Cell, OriginY + (Height + 1) * Cell, out _, out to))
             {

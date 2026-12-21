@@ -28,6 +28,15 @@ namespace Fbt.Core
         const byte UnitKindMask = 0x07;
         const byte UnitCompactDeadFlag = 0x80;
 
+        const byte ProjFlagCombat = 1 << 0;
+        const byte ProjFlagSlowProfile = 1 << 1;
+        const byte ProjFlagForwardRadius = 1 << 2;
+        const byte ProjFlagCollisionRadius = 1 << 3;
+        const byte ProjFlagRehitDelay = 1 << 4;
+        const byte ProjFlagCustomSender = 1 << 5;
+        const byte ProjFlagTarget = 1 << 6;
+        const byte ProjFlagTurning = 1 << 7;
+
         internal const byte TrailerPausePaused = 1 << 0;
         internal const byte TrailerPauseBriefing = 1 << 1;
         internal const byte TrailerUnitAlive = 1 << 0;
@@ -68,8 +77,10 @@ namespace Fbt.Core
             if (includeInterpTrailer) headerFlags |= HeaderInterpTrailer;
             w.Write(headerFlags);
             // Preserve moving-attack creation order across snapshots.
-            w.Write(nextAttackId);
-            Rounds.Write(w);
+            WriteVarUInt(w, (uint)nextAttackId);
+            Rounds.BlackMarket.CompactClosedLotsNextWrite = !includeHistory;
+            try { Rounds.Write(w); }
+            finally { Rounds.BlackMarket.CompactClosedLotsNextWrite = false; }
             w.Write(units.Count);
             if (compactDeadFlags.Length < units.Count)
                 compactDeadFlags = new bool[Math.Max(units.Count, 32)];
@@ -79,15 +90,18 @@ namespace Fbt.Core
                 bool compactDead = !includeHistory && CanUseCompactDeadTemporaryState(u);
                 compactDeadFlags[i] = compactDead;
                 w.Write(compactDead ? (byte)((byte)u.Kind | UnitCompactDeadFlag) : (byte)u.Kind);
-                w.Write(u.OwnerUnitId);
-                w.Write(u.Team);
-                w.Write(u.Loadout ?? "");
+                w.Write((short)u.OwnerUnitId);
+                w.Write((sbyte)u.Team);
+                byte loadoutWireId = Loadouts.WireIdOf(u.Loadout);
+                w.Write(loadoutWireId);
+                if (loadoutWireId == Loadouts.WireIdCustomString)
+                    w.Write(u.Loadout ?? "");
                 w.Write(u.BaseMaxHealth);
             }
             for (int i = 0; i < units.Count; i++)
                 WriteUnitState(w, units[i], includeHistory, includeDeathRecap, compactDeadFlags[i]);
 
-            w.Write(nextEventId);
+            WriteVarUInt(w, nextEventId);
             w.Write((byte)events.Count);
             for (int i = 0; i < events.Count; i++)
             {
@@ -131,41 +145,62 @@ namespace Fbt.Core
             WriteDynamicProps(w);
             WriteDustTrueSightZones(w);
 
-            w.Write(nextProjectileId);
-            w.Write(projectiles.Count);
-            foreach (var p in projectiles)
+            WriteVarUInt(w, (uint)nextProjectileId);
+            WriteVarUInt(w, (uint)projectiles.Count);
+            for (int i = 0; i < projectiles.Count; i++)
             {
-                w.Write(p.Id);
-                w.Write(p.SourceId);
-                w.Write(p.AbilityIndex);
-                if (p.AbilityIndex >= 0) w.Write(p.Cast.Tick);
+                var p = projectiles[i];
+                WriteVarUInt(w, (uint)p.Id);
+                w.Write((short)p.SourceId);
+                w.Write((sbyte)p.AbilityIndex);
+                if (p.AbilityIndex >= 0) WriteNullableTick(w, p.Cast.Tick);
                 Write(w, p.Position);
-                Write(w, p.Direction);
+                WriteDirection(w, p.Direction, quantize: !includeHistory);
                 w.Write(p.Speed);
                 w.Write(p.Distance);
                 w.Write(p.Duration);
                 w.Write(p.Traveled);
                 w.Write(p.Elapsed);
-                p.Clock.Write(w);
-                w.Write(p.SlowAfter);
-                w.Write(p.SlowSpeed);
                 var pr = p.Params;
-                bool hasDamageScale = System.MathF.Abs(p.DamageScale - 1f) > 1e-5f;
+                bool hasDamageScale = MathF.Abs(p.DamageScale - 1f) > 1e-5f;
                 bool hasVariant = p.Variant != 0;
                 bool hasExtra = pr.StopOnTerrain || pr.StopOnProps || pr.CanHitWards
                     || p.MapPropId >= 0 || p.BatBoostCount > 0 || p.HitEnemy || p.Ricocheted || p.PortalTeleported || hasDamageScale || hasVariant;
+                bool hasForwardRadius = pr.ForwardRadius != -1f;
+                bool hasCollisionRadius = pr.CollisionRadius != -1f;
+                bool hasRehitDelay = pr.RehitDelay != -1f;
+                bool hasCustomSender = p.SenderId != p.SourceId;
+                bool hasTarget = p.TargetUnitId >= 0;
+                bool turning = p.TurnRemaining > 0f;
                 bool combat = pr.HitUnits || pr.CollideWithAttacks || pr.Level != 0 || !pr.DieWithSource
-                    || pr.BypassInvulnerability || p.Parried || p.TargetUnitId >= 0 || p.TurnRemaining > 0f
-                    || p.SourceItem != ItemId.None || hasExtra;
-                w.Write(combat);
+                    || pr.BypassInvulnerability || p.Parried || hasTarget || turning
+                    || p.SourceItem != ItemId.None || hasExtra || pr.Radius != 0f
+                    || hasForwardRadius || hasCollisionRadius || hasRehitDelay || hasCustomSender || p.hitTimes.Count > 0;
+                bool hasSlowProfile = p.SlowAfter != -1f || p.SlowSpeed != 0f;
+                byte pHeaderFlags = 0;
+                if (combat) pHeaderFlags |= ProjFlagCombat;
+                if (hasSlowProfile) pHeaderFlags |= ProjFlagSlowProfile;
+                if (combat && hasForwardRadius) pHeaderFlags |= ProjFlagForwardRadius;
+                if (combat && hasCollisionRadius) pHeaderFlags |= ProjFlagCollisionRadius;
+                if (combat && hasRehitDelay) pHeaderFlags |= ProjFlagRehitDelay;
+                if (combat && hasCustomSender) pHeaderFlags |= ProjFlagCustomSender;
+                if (combat && hasTarget) pHeaderFlags |= ProjFlagTarget;
+                if (combat && turning) pHeaderFlags |= ProjFlagTurning;
+                w.Write(pHeaderFlags);
+                p.Clock.Write(w);
+                if (hasSlowProfile)
+                {
+                    w.Write(p.SlowAfter);
+                    w.Write(p.SlowSpeed);
+                }
                 if (combat)
                 {
                     w.Write((byte)p.SourceItem);
-                    w.Write(p.Team);
+                    w.Write((sbyte)p.Team);
                     w.Write(pr.Radius);
-                    w.Write(pr.ForwardRadius);
-                    w.Write(pr.CollisionRadius);
-                    w.Write((byte)pr.Level);
+                    if (hasForwardRadius) w.Write(pr.ForwardRadius);
+                    if (hasCollisionRadius) w.Write(pr.CollisionRadius);
+                    w.Write((byte)(pr.Level | (hasExtra ? 0x80 : 0)));
                     byte flags = 0;
                     if (pr.FrontOnly) flags |= 1 << 0;
                     if (pr.CollideWithAttacks) flags |= 1 << 1;
@@ -176,13 +211,10 @@ namespace Fbt.Core
                     if (p.Parried) flags |= 1 << 6;
                     if (pr.BypassInvulnerability) flags |= 1 << 7;
                     w.Write(flags);
-                    w.Write(pr.RehitDelay);
-                    w.Write(p.SenderId);
-                    w.Write(p.TargetUnitId);
-                    bool turning = p.TurnRemaining > 0f;
-                    w.Write(turning);
+                    if (hasRehitDelay) w.Write(pr.RehitDelay);
+                    if (hasCustomSender) w.Write((short)p.SenderId);
+                    if (hasTarget) w.Write((short)p.TargetUnitId);
                     if (turning) { w.Write(p.TurnRateRad); w.Write(p.TurnRemaining); }
-                    w.Write(hasExtra);
                     if (hasExtra)
                     {
                         byte exFlags = 0;
@@ -195,13 +227,19 @@ namespace Fbt.Core
                         if (pr.StopOnProps) exFlags |= 1 << 6;
                         if (p.PortalTeleported) exFlags |= 1 << 7;
                         w.Write(exFlags);
-                        w.Write(p.MapPropId);
+                        w.Write((short)p.MapPropId);
                         w.Write(p.BatBoostCount);
                         if (hasDamageScale) w.Write(p.DamageScale);
                         if (hasVariant) w.Write(p.Variant);
                     }
-                    w.Write(p.hitTimes.Count);
-                    foreach (var kv in p.hitTimes) { w.Write(kv.Key); w.Write(kv.Value); }
+                    int hitCount = p.hitTimes.Count;
+                    WriteVarUInt(w, (uint)hitCount);
+                    for (int h = 0; h < hitCount; h++)
+                    {
+                        p.hitTimes.GetAt(h, out int hitId, out float hitTime);
+                        w.Write((short)hitId);
+                        w.Write(hitTime);
+                    }
                 }
             }
             if (includeInterpTrailer)
@@ -231,7 +269,7 @@ namespace Fbt.Core
             bool hasHistory = (headerFlags & HeaderHistory) != 0;
             bool hasDeathRecap = (headerFlags & HeaderDeathRecap) != 0;
             bool hasInterpTrailer = (headerFlags & HeaderInterpTrailer) != 0;
-            nextAttackId = r.ReadInt32();
+            nextAttackId = ReadVarInt32(r, "Bad attack sequence.");
             if (nextAttackId < 1) throw new InvalidDataException("Bad attack sequence.");
             Rounds.Read(r);
             int count = r.ReadInt32();
@@ -244,13 +282,26 @@ namespace Fbt.Core
                 byte rawKind = r.ReadByte();
                 bool compactDead = (rawKind & UnitCompactDeadFlag) != 0;
                 byte kindByte = (byte)(rawKind & UnitKindMask);
-                int ownerId = r.ReadInt32();
-                int team = r.ReadInt32();
-                string hint = i < units.Count ? units[i].Loadout : null;
-                string normLoadout = ReadLoadout(r, hint);
+                int ownerId = r.ReadInt16();
+                int team = r.ReadSByte();
+                byte loadoutWireId = r.ReadByte();
+                string normLoadout;
+                if (loadoutWireId == Loadouts.WireIdCustomString)
+                {
+                    string hint = i < units.Count ? units[i].Loadout : null;
+                    normLoadout = ReadLoadout(r, hint);
+                }
+                else
+                {
+                    string resolved = Loadouts.FromWireId(loadoutWireId);
+                    if (resolved == null) throw new InvalidDataException($"Bad loadout id {loadoutWireId}.");
+                    normLoadout = resolved.Length == 0 ? null : resolved;
+                }
                 float maxHealth = r.ReadSingle();
                 if ((rawKind & ~(UnitKindMask | UnitCompactDeadFlag)) != 0 || kindByte > (byte)UnitKind.Ward)
                     throw new InvalidDataException("Bad unit kind.");
+                if (ownerId < -1) throw new InvalidDataException("Bad unit owner.");
+                if (team < -1) throw new InvalidDataException("Bad unit team.");
                 if (compactDead && (hasHistory || kindByte == (byte)UnitKind.Hero || kindByte == (byte)UnitKind.Master))
                     throw new InvalidDataException("Bad compact dead unit.");
                 if (!(maxHealth > 0f) || float.IsInfinity(maxHealth)) throw new InvalidDataException("Bad max health.");
@@ -295,7 +346,7 @@ namespace Fbt.Core
                     for (int h = 0; h < u.history.Length; h++) u.history[h] = u.Position;
             }
 
-            nextEventId = r.ReadUInt32();
+            nextEventId = ReadVarUInt32(r, "Bad event sequence.");
             if (nextEventId < 1) throw new InvalidDataException("Bad event sequence.");
             events.Clear();
             int eventCount = r.ReadByte();
@@ -416,30 +467,49 @@ namespace Fbt.Core
             ReadDynamicProps(r);
             ReadDustTrueSightZones(r);
 
-            nextProjectileId = r.ReadInt32();
+            nextProjectileId = ReadVarInt32(r, "Bad projectile sequence.");
             if (nextProjectileId < 1) throw new InvalidDataException("Bad projectile sequence.");
-            int projectileCount = CheckCount(r.ReadInt32(), -1);
+            int projectileCount = CheckCount(ReadVarInt32(r, "Bad projectile count."), -1);
             for (int i = 0; i < projectileCount; i++)
             {
-                int id = r.ReadInt32();
-                var source = GetUnit(r.ReadInt32()) ?? throw new InvalidDataException("Bad projectile source.");
-                int abilityIndex = ReadAbilityIndex(r, source);
-                int castTick = abilityIndex >= 0 ? r.ReadInt32() : -1;
+                int id = ReadVarInt32(r, "Bad projectile id.");
+                var source = GetUnit(r.ReadInt16()) ?? throw new InvalidDataException("Bad projectile source.");
+                int abilityIndex = ReadAbilityIndexByte(r, source);
+                int castTick = -1;
+                if (abilityIndex >= 0)
+                {
+                    long castTickLong = ReadNullableTick(r, "Bad projectile cast.");
+                    if (castTickLong > int.MaxValue) throw new InvalidDataException("Bad projectile cast.");
+                    castTick = (int)castTickLong;
+                }
                 if (castTick < -1 || castTick > Tick) throw new InvalidDataException("Bad projectile cast.");
                 var position = ReadFiniteVector(r, "projectile position");
-                var direction = ReadDirection(r);
+                var direction = ReadDirection(r, quantized: !hasHistory);
                 float speed = r.ReadSingle();
                 float distance = r.ReadSingle();
                 float duration = r.ReadSingle();
                 float traveled = r.ReadSingle();
                 float elapsed = r.ReadSingle();
-                AttackClock existingClock = i < projectiles.Count ? projectiles[i].Clock : null;
+                byte pHeaderFlags = r.ReadByte();
+                bool combat = (pHeaderFlags & ProjFlagCombat) != 0;
+                if (!combat && (pHeaderFlags & ~(ProjFlagCombat | ProjFlagSlowProfile)) != 0)
+                    throw new InvalidDataException("Bad projectile flags.");
+                bool hasSlowProfile = (pHeaderFlags & ProjFlagSlowProfile) != 0;
+                bool hasForwardRadius = (pHeaderFlags & ProjFlagForwardRadius) != 0;
+                bool hasCollisionRadius = (pHeaderFlags & ProjFlagCollisionRadius) != 0;
+                bool hasRehitDelay = (pHeaderFlags & ProjFlagRehitDelay) != 0;
+                bool hasCustomSender = (pHeaderFlags & ProjFlagCustomSender) != 0;
+                bool hasTarget = (pHeaderFlags & ProjFlagTarget) != 0;
+                bool turning = (pHeaderFlags & ProjFlagTurning) != 0;
+                AttackClock existingClock = i < projectiles.Count
+                    ? projectiles[i].Clock
+                    : (projectilePool.Count > 0 ? projectilePool[projectilePool.Count - 1].Clock : null);
                 var clock = AttackClock.ReadInto(r, this, nextAttackId, existingClock);
-                float slowAfter = r.ReadSingle();
-                float slowSpeed = r.ReadSingle();
+                float slowAfter = hasSlowProfile ? r.ReadSingle() : -1f;
+                float slowSpeed = hasSlowProfile ? r.ReadSingle() : 0f;
                 if (!(speed >= 0f) || float.IsInfinity(speed) || !(distance >= 0f) || float.IsInfinity(distance)
                     || !(duration >= 0f) || float.IsInfinity(duration) || float.IsNaN(traveled) || float.IsNaN(elapsed)
-                    || float.IsNaN(slowAfter) || float.IsNaN(slowSpeed) || id >= nextProjectileId)
+                    || float.IsNaN(slowAfter) || float.IsNaN(slowSpeed) || id < 1 || id >= nextProjectileId)
                     throw new InvalidDataException("Bad projectile.");
 
                 Projectile p;
@@ -450,9 +520,10 @@ namespace Fbt.Core
                 }
                 else
                 {
-                    p = new Projectile();
+                    p = RentProjectile();
                     projectiles.Add(p);
                 }
+                p.IsActiveInList = true;
                 p.Id = id;
                 p.SourceId = source.Id;
                 p.AbilityIndex = abilityIndex;
@@ -481,18 +552,26 @@ namespace Fbt.Core
                 p.Variant = 0;
                 p.PortalTeleported = false;
 
-                if (r.ReadBoolean())
+                if (combat)
                 {
                     byte srcItemByte = r.ReadByte();
                     if (srcItemByte > (byte)ItemCatalog.MaxItemId) throw new InvalidDataException("Bad projectile item.");
                     p.SourceItem = (ItemId)srcItemByte;
-                    p.Team = r.ReadInt32();
+                    int team = r.ReadSByte();
+                    if (team < -1) throw new InvalidDataException("Bad projectile combat state.");
+                    p.Team = team;
+                    float radius = ReadFiniteNonNegative(r, "projectile radius");
+                    float forwardRadius = hasForwardRadius ? r.ReadSingle() : -1f;
+                    float collisionRadius = hasCollisionRadius ? r.ReadSingle() : -1f;
+                    byte levelAndExtra = r.ReadByte();
+                    bool hasExtra = (levelAndExtra & 0x80) != 0;
+                    int level = levelAndExtra & 0x7F;
                     var pr = new ProjectileParams
                     {
-                        Radius = ReadFiniteNonNegative(r, "projectile radius"),
-                        ForwardRadius = r.ReadSingle(),
-                        CollisionRadius = r.ReadSingle(),
-                        Level = r.ReadByte(),
+                        Radius = radius,
+                        ForwardRadius = forwardRadius,
+                        CollisionRadius = collisionRadius,
+                        Level = level,
                     };
                     byte flags = r.ReadByte();
                     pr.FrontOnly = (flags & (1 << 0)) != 0;
@@ -503,18 +582,18 @@ namespace Fbt.Core
                     pr.DieWithSource = (flags & (1 << 5)) != 0;
                     p.Parried = (flags & (1 << 6)) != 0;
                     pr.BypassInvulnerability = (flags & (1 << 7)) != 0;
-                    pr.RehitDelay = r.ReadSingle();
-                    p.SenderId = r.ReadInt32();
-                    p.TargetUnitId = r.ReadInt32();
+                    pr.RehitDelay = hasRehitDelay ? r.ReadSingle() : -1f;
+                    p.SenderId = hasCustomSender ? r.ReadInt16() : source.Id;
+                    p.TargetUnitId = hasTarget ? r.ReadInt16() : -1;
                     pr.TargetUnitId = p.TargetUnitId;
-                    if (r.ReadBoolean())
+                    if (turning)
                     {
                         p.TurnRateRad = r.ReadSingle();
                         p.TurnRemaining = r.ReadSingle();
                         if (!float.IsFinite(p.TurnRateRad) || !(p.TurnRemaining >= 0f && p.TurnRemaining <= 60f))
                             throw new InvalidDataException("Bad projectile turn.");
                     }
-                    if (r.ReadBoolean())
+                    if (hasExtra)
                     {
                         byte exFlags = r.ReadByte();
                         pr.StopOnTerrain = (exFlags & (1 << 0)) != 0;
@@ -525,7 +604,7 @@ namespace Fbt.Core
                         bool hasVariant = (exFlags & (1 << 5)) != 0;
                         pr.StopOnProps = (exFlags & (1 << 6)) != 0;
                         p.PortalTeleported = (exFlags & (1 << 7)) != 0;
-                        int propId = r.ReadInt32();
+                        int propId = r.ReadInt16();
                         byte batBoost = r.ReadByte();
                         if (propId < -1) throw new InvalidDataException("Bad projectile prop id.");
                         p.MapPropId = propId;
@@ -542,14 +621,15 @@ namespace Fbt.Core
                     if (!float.IsFinite(pr.ForwardRadius) || !float.IsFinite(pr.CollisionRadius) || pr.Level > 6
                         || !float.IsFinite(pr.RehitDelay)
                         || (p.SenderId != -1 && GetUnit(p.SenderId) == null)
+                        || (hasTarget && p.TargetUnitId < 0)
                         || (p.TargetUnitId != -1 && GetUnit(p.TargetUnitId) == null))
                         throw new InvalidDataException("Bad projectile combat state.");
                     p.Params = pr;
-                    int hitCount = CheckCount(r.ReadInt32(), -1);
+                    int hitCount = CheckCount(ReadVarInt32(r, "Bad projectile hit count."), -1);
                     if (hitCount > units.Count) throw new InvalidDataException("Bad projectile hit count.");
                     for (int h = 0; h < hitCount; h++)
                     {
-                        int hitId = r.ReadInt32();
+                        int hitId = r.ReadInt16();
                         float hitTime = ReadFiniteNonNegative(r, "projectile hit time");
                         if (GetUnit(hitId) == null) throw new InvalidDataException("Bad projectile hit unit.");
                         p.hitTimes[hitId] = hitTime;
@@ -565,7 +645,11 @@ namespace Fbt.Core
                 }
             }
             if (projectiles.Count > projectileCount)
+            {
+                for (int i = projectileCount; i < projectiles.Count; i++)
+                    ReturnProjectile(projectiles[i]);
                 projectiles.RemoveRange(projectileCount, projectiles.Count - projectileCount);
+            }
             if (hasInterpTrailer)
                 SkipInterpTrailer(r, units.Count, projectiles.Count);
             SyncTimeScales();
@@ -869,44 +953,7 @@ namespace Fbt.Core
             return true;
         }
 
-        // Combat hook state of a dash (CombatHooks.cs): its cast tick, lost-clash damage scale and resolved clash partners.
-        const byte DashHookCast = 1 << 0, DashHookScale = 1 << 1, DashHookClashed = 1 << 2;
         const int MaxDashClashedAttacks = 64;
-
-        static void WriteDashHookState(BinaryWriter w, DashState d)
-        {
-            byte flags = 0;
-            if (d.Cast.IsValid) flags |= DashHookCast;
-            if (d.ClashDamageScale != 1f) flags |= DashHookScale;
-            if (d.clashedAttackIds.Count > 0) flags |= DashHookClashed;
-            w.Write(flags);
-            if ((flags & DashHookCast) != 0) w.Write(d.Cast.Tick);
-            if ((flags & DashHookScale) != 0) w.Write(d.ClashDamageScale);
-            if ((flags & DashHookClashed) == 0) return;
-            w.Write((byte)d.clashedAttackIds.Count);
-            foreach (int id in d.clashedAttackIds) w.Write(id);
-        }
-
-        void ReadDashHookState(BinaryReader r, Unit u, DashState d)
-        {
-            byte flags = r.ReadByte();
-            if (flags > (DashHookCast | DashHookScale | DashHookClashed)) throw new InvalidDataException("Bad dash hook flags.");
-            int castTick = (flags & DashHookCast) != 0 ? r.ReadInt32() : -1;
-            if ((flags & DashHookCast) != 0 && (castTick < 0 || castTick > Tick || d.AbilityIndex < 0)) throw new InvalidDataException("Bad dash cast.");
-            d.Cast = castTick >= 0 ? new CastRef(u.Id, d.AbilityIndex, castTick) : CastRef.None;
-            d.ClashDamageScale = (flags & DashHookScale) != 0 ? r.ReadSingle() : 1f;
-            if (!(d.ClashDamageScale >= 0f && d.ClashDamageScale <= 1f)) throw new InvalidDataException("Bad dash clash scale.");
-            d.clashedAttackIds.Clear();
-            if ((flags & DashHookClashed) == 0) return;
-            int count = r.ReadByte();
-            if (count == 0 || count > MaxDashClashedAttacks) throw new InvalidDataException("Bad dash clash count.");
-            for (int i = 0; i < count; i++)
-            {
-                int id = r.ReadInt32();
-                if (id <= 0 || id >= nextAttackId || d.clashedAttackIds.Contains(id)) throw new InvalidDataException("Bad dash clash id.");
-                d.clashedAttackIds.Add(id);
-            }
-        }
 
 
         /// <summary>Hydrates omitted unit position history on the client mirror from recorded server snapshots.</summary>

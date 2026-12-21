@@ -56,7 +56,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Q_PassesThroughSolidBuildingWall_AndHas10sCooldown()
+        public void Q_PassesThroughSolidBuildingWall_AndHas14sCooldown()
         {
             var nav = CreateGrid(addWall: true);
             var sim = new Simulation(isAuthority: true, nav: nav);
@@ -64,12 +64,13 @@ namespace Fbt.Core.Tests
             var foe = sim.Spawn(1, new Vector2(520f, 0f), 3000f, 300f, Loadouts.Proto);
             var q = HeiQ.Of(hei);
 
-            Assert.AreEqual(10.0f, q.Cooldown, 1e-3f, "Q base cooldown must be 10 s");
+            Assert.AreEqual(40f, hei.HullRadius, 1e-3f, "Hei HullRadius must be 40 (matching Billy)");
+            Assert.AreEqual(14.0f, q.Cooldown, 1e-3f, "Q base cooldown must be 14 s");
             Assert.IsFalse(nav.TraceDashSegment(hei.Position, foe.Position, out _), "solid building wall must sit between Hei and foe");
 
             Assert.IsTrue(sim.Apply(hei, Order.Cast(0, foe.Position)));
             Run(sim, 0.25);
-            Assert.AreEqual(10.0f, q.CooldownRemaining, 0.15f, "Q must enter 10 s cooldown on execute");
+            Assert.AreEqual(14.0f, q.CooldownRemaining, 0.15f, "Q must enter 14 s cooldown on execute");
             Run(sim, 0.30);
 
             Assert.Less(foe.Health, 3000f, "Q cable must pass straight through the solid building wall and hit enemy behind it");
@@ -124,7 +125,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(q.ChargeRestoreRemaining, mq.ChargeRestoreRemaining, 1e-4f);
 
             // Wait for charge restore to tick back to 2/2, then cast Q at foe and verify +25% damage & 4.0 s tether.
-            Run(sim, 10.0);
+            Run(sim, 14.0);
             Assert.AreEqual(2, q.Charges);
             Assert.AreEqual(0f, q.ChargeRestoreRemaining, 1e-4f);
 
@@ -430,6 +431,7 @@ namespace Fbt.Core.Tests
             var heiC = simC.Spawn(0, new Vector2(-380f, 0f), 2000f, 330f, Loadouts.Hei);
             var qC = HeiQ.Of(heiC);
             var wC = HeiW.Of(heiC);
+            Assert.IsTrue(simC.ToggleAbilityMode(heiC, 0));
             Assert.IsTrue(simC.Apply(heiC, Order.Cast(0, new Vector2(-120f, 0f))));
             Run(simC, 0.40);
             Assert.IsTrue(qC.HasActivePropTether);
@@ -625,15 +627,15 @@ namespace Fbt.Core.Tests
             var net = HeiDaggerNetwork.Of(hei);
             int rIdx = hei.Abilities.ToList().IndexOf(r);
 
-            // 1) WITHOUT Red 1: AoE R refills all 3 dagger charges, but does NOT scatter the 6-dagger ring!
+            // 1) WITHOUT Red 1: AoE R refills all 4 base dagger charges, but does NOT scatter the dagger ring!
             net.Charges = 0;
             net.ChargeRestoreRemaining = 6.5f;
             Assert.IsTrue(sim.Apply(hei, Order.Cast(rIdx, Vector2.Zero)));
             Run(sim, 1.30);
-            Assert.AreEqual(3, net.Charges, "executing R must still refill all dagger charges without Red 1");
-            Assert.AreEqual(0, net.Daggers.Count, "AoE R WITHOUT Red 1 must NOT scatter the 6-dagger ring");
+            Assert.AreEqual(HeiTalents.DaggerBaseMaxCharges, net.Charges, "executing R must still refill all 4 base dagger charges without Red 1");
+            Assert.AreEqual(0, net.Daggers.Count, "AoE R WITHOUT Red 1 must NOT scatter the dagger ring");
 
-            // 2) WITH Red 1: Self-targeted AoE R scatters 6 linked perimeter daggers (ground click rejected; snapshot round-trip)!
+            // 2) WITH Red 1 (without Yellow 4): Self-targeted AoE R scatters 4 linked perimeter daggers (= max dagger charges)!
             Run(sim, 1.80);
             Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Red, 1));
             Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ContractorJudgment));
@@ -642,8 +644,8 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(sim.Apply(hei, Order.Cast(rIdx, Vector2.Zero)));
             Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, hei.Id, Vector2.Zero)));
             Run(sim, 1.10);
-            Assert.AreEqual(HeiTalents.AoERDaggerRingCount, net.Daggers.Count,
-                "AoE R WITH Red 1 must plant all 6 ring daggers even without Yellow 4");
+            Assert.AreEqual(HeiTalents.DaggerBaseMaxCharges, net.Daggers.Count,
+                "AoE R WITH Red 1 must plant ring daggers equal to max dagger charges (4 without Yellow 4)");
 
             for (int i = 0; i < net.Daggers.Count; i++)
             {
@@ -660,9 +662,9 @@ namespace Fbt.Core.Tests
             var snap = Snapshot(sim);
             Restore(mirror, snap);
             CollectionAssert.AreEqual(snap, Snapshot(mirror));
-            Assert.AreEqual(6, HeiDaggerNetwork.Of(mirror.GetUnit(hei.Id)).Daggers.Count);
+            Assert.AreEqual(4, HeiDaggerNetwork.Of(mirror.GetUnit(hei.Id)).Daggers.Count);
 
-            // 3) WITH Red 1: Targeted R at 2 lightnings (< 3) does NOT scatter 6 daggers!
+            // 3) WITH Red 1: Targeted R at 2 lightnings (< 3) does NOT scatter daggers!
             Run(sim, 1.80);
             net.OnRoundReset(sim, hei);
             hei.Position = Vector2.Zero;
@@ -676,9 +678,9 @@ namespace Fbt.Core.Tests
             Run(sim, 1.10);
             Assert.IsTrue(r.IsSingleTargetLock);
             Assert.AreEqual(2, r.StormLightningStacks);
-            Assert.AreEqual(0, net.Daggers.Count, "targeted Red 1 R at < 3 lightnings must NOT scatter the 6-dagger ring");
+            Assert.AreEqual(0, net.Daggers.Count, "targeted Red 1 R at < 3 lightnings must NOT scatter the dagger ring");
 
-            // 4) WITH Red 1: Targeted R at 3 lightnings (low HP + unseen + Cond 5 already targeted!) scatters 6 daggers around target!
+            // 4) WITH Red 1: Targeted R at 3 lightnings scatters 4 daggers (or 6 with Yellow 4 DaggerNetwork)!
             Run(sim, 1.80);
             net.OnRoundReset(sim, hei);
             hei.Position = Vector2.Zero;
@@ -691,9 +693,20 @@ namespace Fbt.Core.Tests
             Run(sim, 1.10);
             Assert.IsTrue(r.IsSingleTargetLock);
             Assert.AreEqual(3, r.StormLightningStacks);
-            Assert.AreEqual(6, net.Daggers.Count, "targeted Red 1 R at 3+ lightnings must scatter the 6-dagger ring around target");
+            Assert.AreEqual(4, net.Daggers.Count, "targeted Red 1 R at 3+ lightnings without Yellow 4 must scatter 4 daggers around target");
             for (int i = 0; i < net.Daggers.Count; i++)
                 Assert.AreEqual(HeiTalents.AoERDaggerRingRadius, Vector2.Distance(foe.Position, net.Daggers[i].Position), 20f);
+
+            // Unlock Yellow 4 (max 6 daggers) -> AoE Red 1 R now scatters 6 daggers!
+            Run(sim, 1.80);
+            net.OnRoundReset(sim, hei);
+            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Yellow, 1));
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.DaggerNetwork));
+            hei.Position = Vector2.Zero;
+            r.CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, hei.Id, Vector2.Zero)));
+            Run(sim, 1.10);
+            Assert.AreEqual(6, net.Daggers.Count, "With Yellow 4 (6 max daggers), Red 1 R must scatter 6 daggers");
         }
 
         [Test]
@@ -1106,8 +1119,9 @@ namespace Fbt.Core.Tests
             Run(sim, 0.80);
             Assert.AreEqual(0, net.Daggers.Count, "Dagger must expire after 7.0 s");
 
-            // Electrify Car via Q -> lasts 6.0 s and shocks nearby enemy with 99% slow (no micro-stun).
+            // Enable prop targeting on Q, then electrify Car via Q -> lasts 6.0 s and shocks nearby enemy with 99% slow (no micro-stun).
             int qIdx = hei.Abilities.ToList().IndexOf(q);
+            Assert.IsTrue(sim.ToggleAbilityMode(hei, qIdx));
             float victimHpBefore = victim.Health;
             Assert.IsTrue(sim.Apply(hei, Order.Cast(qIdx, new Vector2(320f, 0f))));
             bool sawShockStun = false;
@@ -1287,7 +1301,7 @@ namespace Fbt.Core.Tests
             var tAir = HeiTAirDrop.Of(hei);
             int tIdx = hei.Abilities.ToList().IndexOf(t);
             Assert.IsNotNull(tAir);
-            Assert.AreEqual(5.50f, tAir.SlamDamageAgiMult, 1e-4f, "Airborne T close-range slam multiplier must be 5.50x AGI");
+            Assert.AreEqual(3.50f, tAir.SlamDamageAgiMult, 1e-4f, "Airborne T close-range slam multiplier must be 3.50x AGI");
 
             // Launch W into airborne flight WITHOUT Yellow 3 -> T is rejected.
             Assert.IsTrue(sim.Apply(hei, Order.CastVector(1, new Vector2(192f, 0f), 320f)));
@@ -1335,8 +1349,8 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(HeiGrappleState.Idle, w.State);
             Assert.IsFalse(w.AirTDropActive);
             Assert.Less(foe.Health, hpBefore, "Airborne T slam must damage nearby enemy immediately on touchdown");
-            Assert.AreEqual(sim.EstimateHitDamage(hei, foe, hei.Agility * 5.50f, magical: true), hpBefore - foe.Health, 0.5f,
-                "Airborne T close-range slam must deal 5.50x AGI magical damage on touchdown");
+            Assert.AreEqual(sim.EstimateHitDamage(hei, foe, hei.Agility * HeiTalents.AirTDropSlamAgiMult, magical: true), hpBefore - foe.Health, 0.5f,
+                "Airborne T close-range slam must deal 3.50x AGI magical damage on touchdown");
             Assert.IsTrue(foe.IsStunned, "Airborne T slam must stun nearby enemy immediately on touchdown");
             Assert.AreEqual(waveFoeHpBefore, waveFoe.Health, 1e-3f, "Mid-range enemy must NOT take wave damage before the wave reaches them");
             Assert.IsFalse(sim.IsPropElectrified(0), "Far conductive prop (~1800 u) must NOT be electrified before the wave sweeps over it");
@@ -1420,7 +1434,7 @@ namespace Fbt.Core.Tests
             // Yellow 4 (DaggerNetwork) speeds dagger recharge to 3.0 s, but does NOT grant wall-piercing or dagger vision!
             Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Yellow, 2));
             Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.DaggerNetwork));
-            Assert.AreEqual(3.0f, net.EffectiveChargeRestoreTime(hei), 1e-3f, "Yellow 4 dagger recharge must be 3.0 s");
+            Assert.AreEqual(6.0f, net.EffectiveChargeRestoreTime(hei), 1e-3f, "Yellow 4 dagger recharge must be 6.0 s");
 
             Assert.IsTrue(sim.Apply(hei, Order.AttackMove(new Vector2(540f, 0f))));
             Run(sim, 0.45);
@@ -1497,6 +1511,74 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, hei.Id, hei.Position)));
             Assert.IsFalse(r.CastIsTargeted);
             Assert.IsFalse(hei.IsInvisible, "Self-targeted AoE R must still break invisibility on cast start.");
+        }
+
+        [Test]
+        public void Red1R_RingDaggersAndPulledProps_StillGrant600MsElectricSurge_WhileRGrantsNoDirectHaste()
+        {
+            var props = new[]
+            {
+                new MapPropDef(0, MapPropKind.StreetLamp, new Vector2(360f, 0f), 0f, 0f, 32f, 32f, 32f, 390f),
+            };
+            var nav = CreateGrid(addWall: false, props: props);
+            var sim = new Simulation(isAuthority: true, nav: nav);
+            var hei = sim.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Hei);
+            var foe = sim.Spawn(1, new Vector2(220f, 0f), 3000f, 300f, Loadouts.Proto);
+            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ContractorJudgment));
+
+            var r = HeiR.Of(hei);
+            var net = HeiDaggerNetwork.Of(hei);
+            int rIdx = hei.Abilities.ToList().IndexOf(r);
+
+            // 1) Self-targeted AoE R scatters 4 ring daggers (= base max charges) and does NOT directly grant haste at center,
+            //    but stepping onto a scattered dagger grants the 600 MS electric surge!
+            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, hei.Id, hei.Position)));
+            Run(sim, 2.30);
+            Assert.IsFalse(r.Vanished);
+            Assert.AreEqual(HeiTalents.DaggerBaseMaxCharges, net.Daggers.Count, "AoE Red 1 R must plant 4 ring daggers without Yellow 4");
+            Assert.IsNull(HeiShadowExitHasteModifier.Of(hei), "Finishing R at center must not grant direct R haste");
+
+            var ringPos = net.Daggers[0].Position;
+            hei.Position = ringPos;
+            Run(sim, 0.15);
+            Assert.IsNotNull(HeiShadowExitHasteModifier.Of(hei), "Touching R-scattered daggers must grant electric surge");
+            Assert.AreEqual(600f, hei.CurrentMoveSpeed, 1e-2f, "Electric surge must grant 600 MS");
+        }
+
+        [Test]
+        public void HeiR_CastWindup_IsInterruptedByStun_BothBaseAndRed1()
+        {
+            var sim = new Simulation(isAuthority: true, nav: CreateGrid());
+            var hei = sim.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Hei);
+            var foe = sim.Spawn(1, new Vector2(260f, 0f), 3000f, 300f, Loadouts.Proto);
+            var r = HeiR.Of(hei);
+            int rIdx = hei.Abilities.ToList().IndexOf(r);
+
+            // 1) Base R cast windup (1.0 s) interrupted by stun -> cancels cast and starts 36 s cooldown.
+            Assert.IsTrue(sim.Apply(hei, Order.Cast(rIdx, hei.Position)));
+            Run(sim, 0.30);
+            Assert.AreSame(r, hei.Casting);
+            Assert.IsNotNull(sim.ApplyModifier<StunModifier>(hei, foe, 0.5f, isDirect: true));
+            sim.Step();
+            Assert.IsNull(hei.Casting, "Base HeiR cast must be interrupted by stun");
+            Assert.IsFalse(r.Vanished);
+            Assert.Greater(r.CooldownRemaining, 35.0f, "Stun-interrupted base R must go on cooldown");
+
+            // 2) Red 1 targeted R cast windup (0.8 s) interrupted by stun -> cancels cast and starts cooldown.
+            Run(sim, 0.60);
+            r.CooldownRemaining = 0f;
+            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ContractorJudgment));
+            Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, foe.Id, foe.Position)));
+            Run(sim, 0.25);
+            Assert.AreSame(r, hei.Casting);
+            Assert.IsNotNull(sim.ApplyModifier<StunModifier>(hei, foe, 0.5f, isDirect: true));
+            sim.Step();
+            Assert.IsNull(hei.Casting, "Red 1 HeiR cast must be interrupted by stun");
+            Assert.IsFalse(r.Vanished);
+            Assert.IsFalse(r.ShadowActive);
+            Assert.Greater(r.CooldownRemaining, 19.0f, "Stun-interrupted Red 1 R must go on cooldown");
         }
     }
 }

@@ -859,23 +859,28 @@ namespace Fbt.Core
             return false;
         }
 
+        static float BaseUnitVisionRadius(Unit unit) => unit.Kind switch
+        {
+            UnitKind.Hero or UnitKind.Decoy => HeroVisionRange,
+            UnitKind.Master when unit.MasterState == MasterState.Active || unit.MasterState == MasterState.LenLastStand => MasterVisionRange,
+            UnitKind.Summon when unit.Loadout != Loadouts.StrashilkaMine && unit.Loadout != Loadouts.StrashilkaHunter && unit.Loadout != Loadouts.Squash && unit.Loadout != Loadouts.HitogamiRat => MasterVisionRange,
+            UnitKind.Ward when unit.Loadout == Loadouts.WardObserver => ObserverWardVisionRange,
+            _ => 0f,
+        };
+
         public VisionProfile GetUnitVision(Unit unit)
         {
             if (unit == null || !unit.IsAlive || unit.IsHiddenByItem) return default;
-            float baseRadius = unit.Kind switch
-            {
-                UnitKind.Hero or UnitKind.Decoy => HeroVisionRange,
-                UnitKind.Master when unit.MasterState == MasterState.Active || unit.MasterState == MasterState.LenLastStand => MasterVisionRange,
-                UnitKind.Summon when unit.Loadout != Loadouts.StrashilkaMine && unit.Loadout != Loadouts.StrashilkaHunter && unit.Loadout != Loadouts.Squash && unit.Loadout != Loadouts.HitogamiRat => MasterVisionRange,
-                UnitKind.Ward when unit.Loadout == Loadouts.WardObserver => ObserverWardVisionRange,
-                _ => 0f,
-            };
+            float baseRadius = BaseUnitVisionRadius(unit);
             if (baseRadius <= 0f) return default;
             float visionPct = 0f, visionFlat = 0f, visionCap = -1f;
             if (TryGetEnemyVisionIsolation(unit.Team, out float isolatedCap) && isolatedCap >= 0f)
                 visionCap = isolatedCap;
-            for (int i = 0; i < unit.abilities.Count; i++)
-                if (unit.abilities[i] is IPassiveStatsAbility ps) visionFlat += ps.VisionRadiusBonus(this, unit);
+            if (unit.hasVisionModifierAbility)
+            {
+                for (int i = 0; i < unit.abilities.Count; i++)
+                    if (unit.abilities[i] is IPassiveStatsAbility ps) visionFlat += ps.VisionRadiusBonus(this, unit);
+            }
             for (int i = 0; i < unit.modifiers.Count; i++)
             {
                 var m = unit.modifiers[i];
@@ -890,9 +895,12 @@ namespace Fbt.Core
                 baseRadius = Math.Max(0f, baseRadius * Math.Max(0f, 1f + visionPct / 100f));
             if (visionCap >= 0f)
                 baseRadius = Math.Min(baseRadius, visionCap);
-            for (int i = 0; i < unit.abilities.Count; i++)
-                if (unit.abilities[i].TryModifyVision(unit, baseRadius, out var modified))
-                    return visionCap >= 0f ? ClampVisionProfile(modified, visionCap) : modified;
+            if (unit.hasVisionModifierAbility)
+            {
+                for (int i = 0; i < unit.abilities.Count; i++)
+                    if (unit.abilities[i].TryModifyVision(unit, baseRadius, out var modified))
+                        return visionCap >= 0f ? ClampVisionProfile(modified, visionCap) : modified;
+            }
             return VisionProfile.Circle(baseRadius);
         }
 
@@ -978,11 +986,12 @@ namespace Fbt.Core
                 && (Vector2.DistanceSquared(point, Rounds.SpawnOf(viewerTeam)) <= RoundState.BaseShopRadius * RoundState.BaseShopRadius
                     || (Rounds.Duel.IsActive && DuelState.IsInTeamLobby(viewerTeam, point))))
                 return true;
+            EnsureAbilityCapabilities();
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
                 if (u.Team != viewerTeam) continue;
-                if (!ignoreWardsAndZone)
+                if (!ignoreWardsAndZone && u.hasTeamVisionSpots)
                 {
                     for (int a = 0; a < u.abilities.Count; a++)
                         if (u.abilities[a] is ITeamVisionSpotsAbility spots && spots.HasTeamVisionSpotAt(this, u, point))
@@ -990,6 +999,18 @@ namespace Fbt.Core
                 }
                 if (!u.IsAlive || u.IsHiddenByItem) continue;
                 if (ignoreWardsAndZone && u.Kind == UnitKind.Ward) continue;
+                if (!u.hasVisionModifierAbility && u.modifiers.Count == 0)
+                {
+                    float baseR = BaseUnitVisionRadius(u);
+                    if (baseR <= 0f || Vector2.DistanceSquared(u.Position, point) > baseR * baseR)
+                        continue;
+                    if (!anyVisionIsolation)
+                    {
+                        if (Nav.HasLineOfSight(u.Position, point))
+                            return true;
+                        continue;
+                    }
+                }
                 var vision = GetUnitVision(u);
                 if (vision.MaxRadius > 0f && vision.Contains(u.Position, point)
                     && (vision.Unobstructed || Nav.HasLineOfSight(u.Position, point)))
@@ -1005,7 +1026,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (!u.IsAlive || u.Team != viewerTeam) continue;
+                if (!u.IsAlive || u.Team != viewerTeam || !u.hasTargetRevealAbility) continue;
                 for (int a = 0; a < u.abilities.Count; a++)
                     if (u.abilities[a].RevealsTargetWithTrueSight(u, target)) return true;
             }
@@ -1121,6 +1142,7 @@ namespace Fbt.Core
                 float modTsRadius = MaxModifierTrueSightAuraRadius(u);
                 if (modTsRadius > 0f && Vector2.DistanceSquared(u.Position, point) <= modTsRadius * modTsRadius)
                     return true;
+                if (!u.hasTrueSightAbility) continue;
                 bool grantsTrueSight = false;
                 for (int a = 0; a < u.abilities.Count; a++)
                 {
@@ -1167,6 +1189,7 @@ namespace Fbt.Core
                     if (Vector2.DistanceSquared(u.Position, target.Position) <= effTs * effTs)
                         return true;
                 }
+                if (!u.hasTrueSightAbility) continue;
                 bool grantsTrueSight = false;
                 for (int a = 0; a < u.abilities.Count; a++)
                 {
@@ -1235,6 +1258,7 @@ namespace Fbt.Core
                 if (Vector2.DistanceSquared(viewer.Position, target.Position) <= effSelfAura * effSelfAura)
                     return true;
             }
+            if (!viewer.hasTrueSightAbility) return false;
             bool grantsTrueSight = false;
             for (int a = 0; a < viewer.abilities.Count; a++)
             {
@@ -1252,7 +1276,7 @@ namespace Fbt.Core
 
         internal static bool HasUnitTargetReveal(Unit viewer, Unit target)
         {
-            if (viewer == null || !viewer.IsAlive || target == null || !target.IsAlive) return false;
+            if (viewer == null || !viewer.IsAlive || !viewer.hasTargetRevealAbility || target == null || !target.IsAlive) return false;
             for (int a = 0; a < viewer.abilities.Count; a++)
                 if (viewer.abilities[a].RevealsTargetWithTrueSight(viewer, target)) return true;
             return false;

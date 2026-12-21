@@ -100,8 +100,13 @@ namespace Fbt.Core
         void OnSkillStart(Simulation sim, Unit caster, Ability cast)
         {
             if (cast is ValencinaE) return;
-            caster.bufferedOrders.RemoveAll(o => o.Kind == OrderKind.Cast
-                && !(o.AbilityIndex >= 0 && o.AbilityIndex < caster.abilities.Count && caster.abilities[o.AbilityIndex] is ValencinaE));
+            for (int i = caster.bufferedOrders.Count - 1; i >= 0; i--)
+            {
+                var o = caster.bufferedOrders[i];
+                if (o.Kind == OrderKind.Cast
+                    && !(o.AbilityIndex >= 0 && o.AbilityIndex < caster.abilities.Count && caster.abilities[o.AbilityIndex] is ValencinaE))
+                    caster.bufferedOrders.RemoveAt(i);
+            }
             if (cast != this && Stage == ValencinaCervoStage.Open) EndCervo(sim, caster);
             foreach (var ability in caster.abilities)
             {

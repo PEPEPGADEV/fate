@@ -92,12 +92,12 @@ namespace Fbt.Core
         // Electrified prop self-surge & shock slow tuning
         public const float ElectrifiedPropSlowPercent = 99f;
         public const float ElectrifiedPropSlowDuration = 0.45f;
-        public const float ElectricPropSurgeMoveSpeed = 700f;
+        public const float ElectricPropSurgeMoveSpeed = 600f;
         public const float ElectricPropSurgeDuration = 1.0f;
         public const float ElectricPropSurgeIcd = 1.15f;
         public const float ElectricPropSurgeExtendEDuration = 1.0f;
         public const float ElectricPropSurgeExtendEIcd = 1.15f;
-        public const float ElectricPropSurgeExtendEMaxTotal = 4.0f;
+        public const float ElectricPropSurgeExtendEMaxTotal = 2.0f;
 
         public const float ShadowDoubleDamageRatio = 0.45f;
         public const float ShadowDoubleElectrifyRadius = 145f;
@@ -109,8 +109,7 @@ namespace Fbt.Core
         public const float ShadowDoubleQDamageMult = 1.25f;
         public const float ShadowDoubleQTetherDurationBonus = 1.0f;
 
-        // AoE R dagger ring scatter tuning
-        public const int AoERDaggerRingCount = 6;
+        // AoE R dagger ring scatter tuning (ring count equals Hei's max dagger charges: 4 base, 6 with Yellow 4)
         public const float AoERDaggerRingRadius = 330f;
 
         public const float FakeDeathArmDuration = 4.0f;
@@ -150,11 +149,11 @@ namespace Fbt.Core
         public const float RedR5PropShockStun = 0f;
 
         // Basekit Dagger Network + Yellow 4 (Dagger Network) tuning
-        public const int DaggerBaseMaxCharges = 3;
-        public const int DaggerTalentBonusCharges = 3;
+        public const int DaggerBaseMaxCharges = 4;
+        public const int DaggerTalentBonusCharges = 2;
         public const int DaggerMaxCharges = DaggerBaseMaxCharges + DaggerTalentBonusCharges;
-        public const float DaggerChargeRestoreTime = 7.0f;
-        public const float DaggerTalentChargeRestoreTime = 3.0f;
+        public const float DaggerChargeRestoreTime = 9.0f;
+        public const float DaggerTalentChargeRestoreTime = 6.0f;
         public const float DaggerThrowRange = 760f;
         public const float DaggerTalentRangeBonus = 120f;
         public const float DaggerProjectileSpeed = 2800f;
@@ -181,7 +180,8 @@ namespace Fbt.Core
         public const float DaggerVolleyWaitDuration = 0.16f;
         public const float DaggerVolleyRingRadius = 135f;
         public const float DaggerVolleyTeleportHeight = 460f;
-        public const float DaggerVolleySlamBonusAgiMultPerDagger = 0.30f;
+        public const float DaggerVolleySlamBaseAgiMult = 1.85f;
+        public const float DaggerVolleySlamBonusAgiMultPerDagger = 0.25f;
         public const float DaggerVolleySlamRadiusBonus = 50f;
         public const int DaggerVolleySlamCombatLevel = 2;
 
@@ -191,7 +191,7 @@ namespace Fbt.Core
         public const float AirTDropLandLock = 0.14f;
         public const int AirTDropSlamCombatLevel = 2;
         public const float AirTDropSlamRadius = 320f;
-        public const float AirTDropSlamAgiMult = 5.50f;
+        public const float AirTDropSlamAgiMult = 3.50f;
         public const float AirTDropSlamStunDuration = 0.85f;
         public const float AirTDropElectrifyRadius = 2000f;
         public const float AirTDropElectrifyDuration = 6.0f;
@@ -202,7 +202,7 @@ namespace Fbt.Core
         public const float AirTDropWaveBandWidth = 280f;
         public const int AirTDropWaveShockHits = 3;
         public const float AirTDropWaveShockInterval = 0.085f;
-        public const float AirTDropWaveShockAgiMult = 0.26f;
+        public const float AirTDropWaveShockAgiMult = 0.20f;
         public const float AirTDropWaveSlowPercent = 35f;
         public const float AirTDropWaveSlowDuration = 0.30f;
         public const float AirTDropLightsOutDuration = 12.0f;

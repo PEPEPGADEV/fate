@@ -9,13 +9,13 @@ AudioImporter:
     sampleRateSetting: 0
     sampleRateOverride: 48000
     compressionFormat: 0
-    quality: 1
+    quality: 0.7
     conversionMode: 0
     preloadAudioData: 1
   platformSettingOverrides: {}
-  forceToMono: 0
+  forceToMono: 1
   normalize: 1
-  loadInBackground: 0
+  loadInBackground: 1
   ambisonic: 0
   3D: 1
   userData: "Jimmy's foley throw paper by jimmygu3 (CC0) https://freesound.org/people/jimmygu3/sounds/338179/ - trimmed and mixed with Rohan hit"

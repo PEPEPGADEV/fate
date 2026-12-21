@@ -434,20 +434,20 @@ namespace Fbt.View
             float gainPct = upgraded ? bl.UpgradedGainPct : bl.GainPct;
             var b = DescriptionBlocks.Create()
                 .Summary(upgraded
-                    ? "Снимает ослабления с героя и усиливает его боевой уровень, урон и накопление ресурсов."
+                    ? $"Снимает ослабления с героя, усиливает его урон и накопление ресурсов и повышает боевой уровень способностей до LVL {IlyasvielBlessingModifier.UpgradedLevelCap}."
                     : "Усиливает урон и накопление классовых ресурсов героя.")
                 .Stat("Длительность", upgraded
                     ? DescriptionBlocks.Guard(DescriptionBlocks.Sec(duration, "0"))
                     : DescriptionBlocks.Val(DescriptionBlocks.Sec(duration, "0")));
             if (upgraded)
-                b.Stat("Боевой LVL", $"{DescriptionBlocks.Accent("+1 LVL")} {DescriptionBlocks.Muted("(не выше LVL 5)")}");
+                b.Stat("Боевой LVL", $"{DescriptionBlocks.Accent("+1 LVL")} {DescriptionBlocks.Muted($"(не выше LVL {IlyasvielBlessingModifier.UpgradedLevelCap}; способности LVL {IlyasvielBlessingModifier.UpgradedLevelCap}+ усиления не получают)")}");
             b.Stat("Урон героя", upgraded
                     ? DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(dmgPct, "0")}%")
                     : DescriptionBlocks.Val($"+{DescriptionBlocks.Num(dmgPct, "0")}%"))
                 .Stat("Ресурсы героя", $"{(upgraded ? DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(gainPct, "0")}%") : DescriptionBlocks.Val($"+{DescriptionBlocks.Num(gainPct, "0")}%"))} к приросту классовых ресурсов");
             if (upgraded)
                 b.Stat("Развеивание", $"{DescriptionBlocks.Guard("сильное")} {DescriptionBlocks.Muted("(снимает оглушение и ослабления)")}");
-            return b.Note("Можно применять, пока герой оглушён.").ToString();
+            return b.Note("Можно применять, пока герой оглушён. Не действует на предметы.").ToString();
         }
 
         static readonly AbilityVisual IlyaUpgradedR = new AbilityVisual

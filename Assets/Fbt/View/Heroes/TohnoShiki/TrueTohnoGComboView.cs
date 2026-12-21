@@ -8,7 +8,7 @@ namespace Fbt.View
     /// WC3 <c>A04R</c> / <c>Trig_YY_GYC</c>, <c>4.20 s</c> on <c>toono_shiki2.fbx</c>).
     /// Zero speedup, zero invented extras: deterministic clip sampling (<c>sequence_39</c> → <c>spell_two_alternate</c>
     /// with exact <c>0.42</c>/<c>0.58</c>/<c>1.04 s</c> freeze holds), glasses-off geoset enforcement, cloned victim
-    /// with recoil freeze + <c>1.84 s</c> knockdown + <c>3.20 s</c> shatter over the live Fuyuki map (no black backdrop),
+    /// with recoil freeze + <c>1.84 s</c> knockdown + <c>3.20..3.45 s</c> shatter dissolve over the live Fuyuki map (no black backdrop),
     /// WC3 MDX VFX (<c>orgia mode6</c>, <c>slash_ref2_e</c>, <c>slash_ref4_e</c>, <c>re1</c>,
     /// <c>starcyclenoneshockwave</c>, <c>DeathAnimVE</c>, <c>kuriyamaq</c>),
     /// and WC3 SFX/voice lines (<c>YY-F1</c>, <c>YY-FYY</c>, <c>YY-FYY2</c>, <c>YY-F3</c>, <c>YY-F4</c>).
@@ -16,6 +16,8 @@ namespace Fbt.View
     internal sealed class TrueTohnoGComboView
     {
         const float Wc3ToMeters = TrueTohnoCombo.Wc3ToSim * WorldScale.MetersPerUnit; // 0.0065 m/WC3u
+        const float VictimDissolveStartSec = 3.20f;
+        const float VictimDissolveDuration = 0.25f;
 
         const string MdxOrgia = AbilityVisual.TrueTohnoOrgiaMdx;
         const string MdxSlash1 = AbilityVisual.TrueTohnoSlash1Mdx;
@@ -128,13 +130,16 @@ namespace Fbt.View
             Vector3 fwd = ResolveFacing(combo);
             Vector3 left = new Vector3(-fwd.z, 0f, fwd.x);
             Vector3 groundVictim = groundAnchor + fwd * (TrueTohnoCombo.SeparationWc3 * Wc3ToMeters);
+            groundVictim.y = WorldScale.GroundY(groundVictim.x, groundVictim.z);
 
             float rushT = stage == TrueTohnoComboStage.Opener
                 ? 0f
                 : (stage == TrueTohnoComboStage.RushAndSlash1 ? Mathf.Clamp01(combo.StageElapsed / TrueTohnoCombo.RushDuration) : 1f);
             float rushU = 1f - (1f - rushT) * (1f - rushT);
             Vector3 casterNow = groundAnchor + fwd * (TrueTohnoCombo.RushDistWc3 * rushU * Wc3ToMeters);
+            casterNow.y = WorldScale.GroundY(casterNow.x, casterNow.z);
             Vector3 casterRushed = groundAnchor + fwd * (TrueTohnoCombo.RushDistWc3 * Wc3ToMeters);
+            casterRushed.y = WorldScale.GroundY(casterRushed.x, casterRushed.z);
 
             int viewerId = owner.ActiveOwnUnit != null ? owner.ActiveOwnUnit.Id : -1;
             bool isParticipant = ownHeroUnit || (viewerId >= 0 && viewerId == combo.VictimId);
@@ -153,7 +158,7 @@ namespace Fbt.View
             // Spawn & pose caster clone (toono_shiki2.fbx, glasses OFF) and victim clone.
             EnsureClones(owner, combo.VictimId);
             UpdateCasterClone(casterNow, fwd, total, sceneVisible);
-            UpdateVictimClone(groundAnchor.y, groundVictim, casterRushed, fwd, left, total, stage, sceneVisible);
+            UpdateVictimClone(groundVictim, casterRushed, fwd, left, total, stage, combo.StageElapsed, sceneVisible);
 
             // Deterministic timeline cues matching war3map.j:60296-60949.
             TriggerTimelineCues(owner, unit, combo, groundAnchor, groundVictim, casterRushed, fwd, left, total, sceneVisible, isParticipant);
@@ -188,7 +193,7 @@ namespace Fbt.View
                 victimHitClip = null;
                 if (victimRig?.Anim != null)
                 {
-                    victimIdleClip = TohnoComboCloneRig.PickClip(victimRig.Anim, "stand", "stand_ready", "idle");
+                    victimIdleClip = TohnoComboCloneRig.PickClip(victimRig.Anim, "stand", "stand_ready", "lancer2_idle", "lancer2_idle_true", "idle");
                     victimHitClip = TohnoComboCloneRig.PickClip(victimRig.Anim, "stand_hit", "stand_hit_1", "stand_hit_2", "death", victimIdleClip);
                 }
             }
@@ -226,25 +231,41 @@ namespace Fbt.View
         }
 
         void UpdateVictimClone(
-            float floorY,
             Vector3 groundVictim,
             Vector3 casterRushed,
             Vector3 fwd,
             Vector3 left,
             float total,
             TrueTohnoComboStage stage,
+            float stageElapsed,
             bool visible)
         {
             if (victimRig == null || victimRig.Root == null) return;
 
-            bool shattered = stage == TrueTohnoComboStage.PlungeAndKill || total >= 3.20f;
-            bool show = visible && !shattered;
-            if (victimRig.Root.activeSelf != show) victimRig.Root.SetActive(show);
-            if (!show) return;
+            float alpha = 1f;
+            if (!visible)
+            {
+                alpha = 0f;
+            }
+            else if (stage == TrueTohnoComboStage.PlungeAndKill || total >= VictimDissolveStartSec)
+            {
+                float dissolveElapsed = stage == TrueTohnoComboStage.PlungeAndKill
+                    ? stageElapsed
+                    : Mathf.Max(0f, total - VictimDissolveStartSec);
+                alpha = Mathf.Clamp01(1f - dissolveElapsed / VictimDissolveDuration);
+            }
+
+            if (alpha <= 0.01f)
+            {
+                victimRig.SetAlpha(0f);
+                return;
+            }
+
+            if (!victimRig.Root.activeSelf) victimRig.Root.SetActive(true);
 
             if (total < 1.84f)
             {
-                victimRig.Root.transform.position = new Vector3(groundVictim.x, floorY, groundVictim.z);
+                victimRig.Root.transform.position = groundVictim;
                 victimRig.Root.transform.rotation = Quaternion.LookRotation(-fwd, Vector3.up);
                 if (total < 1.20f)
                     victimRig.Sample(victimIdleClip, total % 1.0f, forceGlassesOff: false);
@@ -254,13 +275,18 @@ namespace Fbt.View
             else
             {
                 // Knocked flat onto ground (WC3 e006 pitch -280° at caster + 65*(facing+90°) + 85*(facing+180°), L60468-60487).
-                // WC3 e006 attaches the victim model frozen at Stand frame 0 so every hero lies cleanly on top of the floor.
+                // Sample live terrain height along feet + torso so the downed victim never sinks beneath slopes/curbs.
                 Vector3 liePos = casterRushed + left * (65f * Wc3ToMeters) - fwd * (85f * Wc3ToMeters);
-                liePos.y = floorY + 0.14f;
+                float feetY = WorldScale.GroundY(liePos.x, liePos.z);
+                Vector3 torsoXZ = liePos + fwd * 0.90f;
+                float torsoY = WorldScale.GroundY(torsoXZ.x, torsoXZ.z);
+                liePos.y = Mathf.Max(feetY, torsoY) + 0.16f;
                 victimRig.Root.transform.position = liePos;
-                victimRig.Root.transform.rotation = Quaternion.LookRotation(-fwd, Vector3.up) * Quaternion.Euler(-82f, 0f, 0f);
+                victimRig.Root.transform.rotation = Quaternion.LookRotation(-fwd, Vector3.up) * Quaternion.Euler(-84f, 0f, 0f);
                 victimRig.Sample(victimIdleClip, 0f, forceGlassesOff: false);
             }
+
+            victimRig.SetAlpha(alpha, depthPrepass: false);
         }
 
         void TriggerTimelineCues(
@@ -279,28 +305,29 @@ namespace Fbt.View
             Quaternion fwdRot = Quaternion.LookRotation(fwd, Vector3.up);
             Quaternion leftRot = Quaternion.LookRotation(left, Vector3.up);
 
-            // 0.00 s: Opener orgia mode6.mdx at caster origin (0.50 s, L60810).
+            // 0.00 s: Opener orgia mode6.mdx at caster origin (0.50 s -> Death, caster modelScale 0.95, L60810).
             if (!cueOpenerFired)
             {
                 cueOpenerFired = true;
                 if (sceneVisible)
                 {
                     var fx = owner.SpawnTimed(MdxOrgia, unit, -1, null, 0.50f, groundAnchor, fwdRot, destroyImmediate: false);
-                    fx?.SetUniformScale(1.00f);
+                    if (fx != null) fx.Scale = 0.95f;
                 }
             }
 
-            // 1.20 s: Slash #1 — leg cut (slash_ref2_e at BASE_ANG+90° + re1 at BASE_ANG, Z=135, 0.30 s, red flash 0.10 s, YY-F1, L60345-60384).
+            // 1.20 s: Slash #1 — leg cut (slash_ref2_e at BASE_ANG+90° + re1 at BASE_ANG, Z=135, red flash 0.10 s, YY-F1, L60345-60384).
+            // In WC3 e01F decays for 3s so DestroyEffect(AddSpecialEffectTarget) plays out slash_ref2_e (0.50s taper) and re1's re5 burst (0.50s); clear at Cut 2 (1.74s).
             if (!cueSlash1Fired && (total >= 1.20f - 1e-4f || (combo.PhaseFlags & TrueTohnoCombo.FlagSlash1) != 0))
             {
                 cueSlash1Fired = true;
                 if (sceneVisible)
                 {
-                    Vector3 hitPos = new Vector3(groundVictim.x, groundAnchor.y + 135f * Wc3ToMeters, groundVictim.z);
-                    var slash = owner.SpawnTimed(MdxSlash1, unit, -1, null, 0.30f, hitPos, leftRot, destroyImmediate: true);
-                    slash?.SetUniformScale(1.05f);
-                    var line = owner.SpawnTimed(MdxDeathLine, unit, -1, null, 0.30f, hitPos, fwdRot, destroyImmediate: true);
-                    line?.SetUniformScale(1.25f);
+                    Vector3 hitPos = groundVictim + Vector3.up * (135f * Wc3ToMeters);
+                    var slash = owner.SpawnTimed(MdxSlash1, unit, -1, null, 0.54f, hitPos, leftRot, destroyImmediate: true);
+                    if (slash != null) slash.Scale = 1.05f;
+                    var line = owner.SpawnTimed(MdxDeathLine, unit, -1, null, 0.54f, hitPos, fwdRot, destroyImmediate: true);
+                    if (line != null) line.Scale = 1.25f;
                     Play2DOrPositional(owner, unit, SfxSlash, hitPos, isParticipant, 0.95f);
                 }
                 if (isParticipant)
@@ -310,17 +337,18 @@ namespace Fbt.View
                 }
             }
 
-            // 1.84 s: Slash #2 + knockdown (slash_ref4_e at BASE_ANG+90° + re1 at BASE_ANG, Z=135, 0.30 s, white flash 0.25 s, YY-F1, L60424-60467).
+            // 1.84 s: Slash #2 + knockdown (slash_ref4_e at BASE_ANG+90° + re1 at BASE_ANG, Z=135, white flash 0.25 s, YY-F1, L60424-60467).
+            // Clear cleanly at Cut 3 (2.30 s, 0.46 s life) so slash_ref4_e tapers smoothly and re1 finishes its re5 slash flash.
             if (!cueSlash2Fired && (total >= 1.84f - 1e-4f || combo.Stage >= TrueTohnoComboStage.Slash2AndKnockdown))
             {
                 cueSlash2Fired = true;
                 if (sceneVisible)
                 {
-                    Vector3 hitPos = new Vector3(groundVictim.x, groundAnchor.y + 135f * Wc3ToMeters, groundVictim.z);
-                    var slash = owner.SpawnTimed(MdxSlash2, unit, -1, null, 0.30f, hitPos, leftRot, destroyImmediate: true);
-                    slash?.SetUniformScale(1.05f);
-                    var line = owner.SpawnTimed(MdxDeathLine, unit, -1, null, 0.30f, hitPos, fwdRot, destroyImmediate: true);
-                    line?.SetUniformScale(1.25f);
+                    Vector3 hitPos = groundVictim + Vector3.up * (135f * Wc3ToMeters);
+                    var slash = owner.SpawnTimed(MdxSlash2, unit, -1, null, 0.46f, hitPos, leftRot, destroyImmediate: true);
+                    if (slash != null) slash.Scale = 1.05f;
+                    var line = owner.SpawnTimed(MdxDeathLine, unit, -1, null, 0.46f, hitPos, fwdRot, destroyImmediate: true);
+                    if (line != null) line.Scale = 1.25f;
                     Play2DOrPositional(owner, unit, SfxSlash, hitPos, isParticipant, 0.95f);
                 }
                 if (isParticipant)
@@ -350,10 +378,10 @@ namespace Fbt.View
                 if (sceneVisible)
                 {
                     Vector3 glintPos = casterRig?.RightHandBone != null
-                        ? casterRig.RightHandBone.position + Vector3.up * 0.24f
+                        ? casterRig.RightHandBone.position + Vector3.up * 0.22f
                         : casterRushed + left * (30f * Wc3ToMeters) + fwd * (10f * Wc3ToMeters) + Vector3.up * (287f * Wc3ToMeters);
                     var star = owner.SpawnTimed(MdxStarGlint, unit, -1, null, 0.50f, glintPos, fwdRot, destroyImmediate: false);
-                    star?.SetUniformScale(0.35f);
+                    if (star != null) star.Scale = 0.35f;
                 }
             }
 
@@ -365,21 +393,23 @@ namespace Fbt.View
                     Play2DOrPositional(owner, unit, SfxVoiceKills, casterRushed, isParticipant, 1.00f);
             }
 
-            // 3.20 s: Plunge shatter (DeathAnimVE 2.75 immediate Death + kuriyamaq 1.75 at caster + 85*left Z=35, life 1.50 s, YY-F3 + YY-F4, L60567-60635).
+            // 3.20 s: Plunge shatter (DeathAnimVE SetUnitScale 2.75 immediate Death + kuriyamaq SetUnitScale 1.75 at caster + 85*left Z=35, life 1.50 s, YY-F3 + YY-F4, L60567-60635).
+            // Use fx.Scale (Mdx.Scale, NOT SetUniformScale) to match WC3 SetUnitScale 1-to-1 so kuriyamaq's PRE2 HEAD quads stay crisp instead of inflating 3x in area.
             if (!cuePlungeFired && (total >= 3.20f - 1e-4f || combo.Stage >= TrueTohnoComboStage.PlungeAndKill))
             {
                 cuePlungeFired = true;
                 if (sceneVisible)
                 {
-                    Vector3 plungePos = casterRushed + left * (85f * Wc3ToMeters) + Vector3.up * (35f * Wc3ToMeters);
+                    Vector3 plungeXZ = casterRushed + left * (85f * Wc3ToMeters);
+                    Vector3 plungePos = new Vector3(plungeXZ.x, WorldScale.GroundY(plungeXZ.x, plungeXZ.z) + 35f * Wc3ToMeters, plungeXZ.z);
                     var shatter = owner.SpawnTimed(MdxDeathShatter, unit, -1, null, 1.50f, plungePos, fwdRot, destroyImmediate: true);
                     if (shatter != null)
                     {
-                        shatter.SetUniformScale(2.75f);
+                        shatter.Scale = 2.75f;
                         shatter.Stop(); // Exact WC3 YDWETimerDestroyEffect(0.00): enter SEQ[1] Death shatter immediately.
                     }
                     var mist = owner.SpawnTimed(MdxBloodMist, unit, -1, null, 1.50f, plungePos, fwdRot, destroyImmediate: true);
-                    mist?.SetUniformScale(1.75f);
+                    if (mist != null) mist.Scale = 1.75f;
                     Play2DOrPositional(owner, unit, SfxShatter, plungePos, isParticipant, 1.00f);
                     Play2DOrPositional(owner, unit, SfxPlungeFlash, plungePos, isParticipant, 0.90f);
                 }

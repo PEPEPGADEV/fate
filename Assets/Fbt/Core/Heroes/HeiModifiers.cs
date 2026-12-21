@@ -204,7 +204,7 @@ namespace Fbt.Core
     /// </summary>
     public sealed class HeiAmbushModifier : Modifier
     {
-        public float TotalDuration { get; internal set; } = 3.5f;
+        public float TotalDuration { get; internal set; } = 2.5f;
         public float Radius { get; internal set; } = 450f;
         public float BonusMoveSpeed { get; set; } = 200f;
 
@@ -411,12 +411,11 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Hei surge haste buff: sets exact 700 move speed (ignoring slows) after Red 1 shadow-exit
-    /// (<see cref="SourceShadowExit"/>) or absorbing an electrified street prop arc (<see cref="SourceElectricSurge"/>).
+    /// Hei electric surge haste buff: sets exact 600 move speed (ignoring slows) when absorbing an electrified
+    /// street prop arc or own dagger wire (<see cref="SourceElectricSurge"/>).
     /// </summary>
     public sealed class HeiShadowExitHasteModifier : Modifier
     {
-        public const byte SourceShadowExit = 0;
         public const byte SourceElectricSurge = 1;
 
         public float TotalDuration { get; internal set; } = HeiTalents.ElectricPropSurgeDuration;

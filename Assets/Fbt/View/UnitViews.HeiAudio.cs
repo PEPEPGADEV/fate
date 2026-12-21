@@ -26,7 +26,7 @@ namespace Fbt.View
             0.060f, // BladePlant: crisp sequential metal pins & R hit connects without same-frame stack
             0.145f, // WireLink: single clean electric wire lock per link burst
             0.115f, // ElectricShock: keeps rapid R strikes & Q shocks audible while capping overlap
-            0.260f, // SelfSurge: Hei 700 MS surge feedback
+            0.260f, // SelfSurge: Hei 600 MS surge feedback
             0.060f, // BladeSlash: rapid R / AirCombo cuts without same-frame doubling
             0.085f, // CableMotion: grapple shoot/bite/latch/tow/spin whooshes
             0.080f, // BlinkStep: blinks & shadow teleports

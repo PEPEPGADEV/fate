@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Fbt.Vfx;
+using Unity.Collections;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
@@ -37,19 +38,26 @@ namespace Fbt.View
             int indexCount = capQuads * 6;
             if (quadIndexBuffer != null) retiredBuffers.Add((quadIndexBuffer, Time.frameCount + BufferRetireFrames));
             quadIndexBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Index, indexCount, 4);
-            var indices = new uint[indexCount];
-            for (int q = 0; q < capQuads; q++)
+            var indices = new NativeArray<uint>(indexCount, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
+            try
             {
-                uint v = (uint)(q * 4);
-                int b = q * 6;
-                indices[b] = v;
-                indices[b + 1] = v + 1;
-                indices[b + 2] = v + 2;
-                indices[b + 3] = v + 2;
-                indices[b + 4] = v + 1;
-                indices[b + 5] = v + 3;
+                for (int q = 0; q < capQuads; q++)
+                {
+                    uint v = (uint)(q * 4);
+                    int b = q * 6;
+                    indices[b] = v;
+                    indices[b + 1] = v + 1;
+                    indices[b + 2] = v + 2;
+                    indices[b + 3] = v + 2;
+                    indices[b + 4] = v + 1;
+                    indices[b + 5] = v + 3;
+                }
+                quadIndexBuffer.SetData(indices);
             }
-            quadIndexBuffer.SetData(indices);
+            finally
+            {
+                indices.Dispose();
+            }
         }
 
         Plane[] GetCameraFrameState(Camera camera, out RenderView view)
@@ -890,8 +898,8 @@ namespace Fbt.View
             bool reallocated = false;
             if (sheetTexture == null || sheetTexture.height != height)
             {
-                // Defer destruction until next LateUpdate so earlier cameras' RenderGraph passes keep reading their recorded sheet.
-                if (sheetTexture != null) retiredSheets.Add(sheetTexture);
+                // Defer destruction by BufferRetireFrames so DX12 in-flight GPU frames keep reading their recorded sheet.
+                if (sheetTexture != null) retiredSheets.Add((sheetTexture, Time.frameCount + BufferRetireFrames));
                 sheetTexture = new Texture2D(SheetCache.Columns, height, GraphicsFormat.R16G16B16A16_UNorm, TextureCreationFlags.None)
                 {
                     filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = "VFX sheet cache",

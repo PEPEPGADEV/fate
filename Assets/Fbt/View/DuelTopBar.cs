@@ -164,8 +164,8 @@ namespace Fbt.View
             lastSenderHero = commandHero ?? own;
             if (alliesContainer == null || enemiesContainer == null) return;
 
-            int count = world != null ? world.Units.Count : 0;
-            while (cards.Count < count) cards.Add(CreateCard(cards.Count));
+            var units = world?.Units;
+            int count = units != null ? units.Count : 0;
 
             int ownTeam = own != null ? own.Team : -1;
             int leftTeam = ownTeam >= 0 ? ownTeam : (HudChrome.SpectatorTeam >= 0 ? HudChrome.SpectatorTeam : 0);
@@ -198,29 +198,21 @@ namespace Fbt.View
             UpdateBountyPickBanner(world, ownBounty, ownPickOpen);
             CollectBountyMarks(world, remote, own);
 
-            for (int i = 0; i < cards.Count; i++)
+            int heroCardIdx = 0;
+            for (int u = 0; u < count; u++)
             {
-                var card = cards[i];
-                var predicted = i < count ? world.Units[i] : null;
+                var predicted = units[u];
                 if (predicted == null || predicted.Kind != UnitKind.Hero || string.IsNullOrEmpty(predicted.Loadout))
-                {
-                    if (hoveredUnitId == card.UnitId) hoveredUnitId = -1;
-                    card.CanPickBounty = false;
-                    card.CanCastTopBarBook = false;
-                    HudChrome.SetDisplay(card.Root, DisplayStyle.None);
                     continue;
-                }
 
                 bool isOwn = own != null && predicted.Id == own.Id;
                 var unit = HudChrome.ResolveDrawnUnit(world, remote, own, predicted, out var drawnSim);
                 if (unit == null || drawnSim == null)
-                {
-                    if (hoveredUnitId == card.UnitId) hoveredUnitId = -1;
-                    card.CanPickBounty = false;
-                    card.CanCastTopBarBook = false;
-                    HudChrome.SetDisplay(card.Root, DisplayStyle.None);
                     continue;
-                }
+
+                if (heroCardIdx >= cards.Count)
+                    cards.Add(CreateCard(predicted.Id));
+                var card = cards[heroCardIdx++];
 
                 if (card.UnitId != predicted.Id || freshMatchReset || (card.LastVisTick >= 0 && drawnSim.Tick + 30 < card.LastVisTick))
                 {
@@ -433,6 +425,16 @@ namespace Fbt.View
                 }
 
                 UpdateUltPip(card, drawnSim, own, unit, showUlt: isFriendly || (inspectEnemies && !dead && !fogged));
+            }
+
+            for (int i = heroCardIdx; i < cards.Count; i++)
+            {
+                var card = cards[i];
+                if (hoveredUnitId == card.UnitId) hoveredUnitId = -1;
+                card.UnitId = -1;
+                card.CanPickBounty = false;
+                card.CanCastTopBarBook = false;
+                HudChrome.SetDisplay(card.Root, DisplayStyle.None);
             }
 
             if (aliveAlly != null && (allyAliveCount != shownAllyAlive || enemyAliveCount != shownEnemyAlive))

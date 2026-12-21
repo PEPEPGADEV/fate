@@ -551,6 +551,12 @@ namespace Fbt.Core
             mod.PeakDamage = Math.Max(mod.PeakDamage, mod.TotalDeferredDamage);
         }
 
+        internal static void EmitDeferredPopCue(Simulation sim, Unit caster, Vector2 pos)
+        {
+            var d = Of(caster);
+            d?.EmitCue(sim, caster, CueDeferredPop, pos);
+        }
+
         internal static void RecordTohnoSkillHit(Simulation sim, Unit caster, Unit target, int preTohnoStacks = -1, bool killedByHit = false, int bonusStacks = 0)
         {
             if (sim == null || caster == null || target == null

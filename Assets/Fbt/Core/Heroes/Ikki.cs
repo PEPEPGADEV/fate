@@ -73,6 +73,7 @@ namespace Fbt.Core
             IkkiTalents.ScaleCooldown(caster, Cooldown, IkkiTalents.HasKeenEdge(caster) ? IkkiTalents.KeenEdgeQCooldownReduction : 0f);
         public override float RangeHint => HitRadius;
         public override float RangeHintFor(Unit caster) => EffectiveHitRadius(caster);
+        readonly List<Unit> strikeScratch = new List<Unit>(8);
         public bool CursorAim { get; internal set; }
         public override bool IsToggleOn(Unit caster) => CursorAim;
         public override bool AimOnHudClickFor(Unit caster) => CursorAim;
@@ -115,22 +116,33 @@ namespace Fbt.Core
             raw += IkkiTalents.BonusLostHealthDamage(caster);
             bool magical = !IkkiTalents.HasBladeParry(caster);
             bool comboReduced = false;
-            foreach (var u in IkkiCommon.StrikeTargets(sim, caster, EffectiveHitRadius(caster), HitAngle, bothTeams: false))
-                if (IkkiCommon.Hit(sim, caster, u, forward, raw, StunDuration, KnockbackDistance, KnockbackDuration, magical: magical) > 0f
-                    || (!sim.IsAuthority && raw > 0f && caster.OutgoingDamageMultiplier > 0f && u.IsTargetable && !u.IsProtected && !u.IsComboProtected))
+            IkkiCommon.FillStrikeTargets(sim, caster, EffectiveHitRadius(caster), HitAngle, bothTeams: false, strikeScratch);
+            try
+            {
+                for (int ti = 0; ti < strikeScratch.Count; ti++)
                 {
-                    IkkiTalents.OnSkillHit(caster, isQ: true);
-                    if (!comboReduced && ComboCooldownReduction > 0f && IkkiComboTimeSlowModifier.Of(caster) != null)
+                    var u = strikeScratch[ti];
+                    if (IkkiCommon.Hit(sim, caster, u, forward, raw, StunDuration, KnockbackDistance, KnockbackDuration, magical: magical) > 0f
+                        || (!sim.IsAuthority && raw > 0f && caster.OutgoingDamageMultiplier > 0f && u.IsTargetable && !u.IsProtected && !u.IsComboProtected))
                     {
-                        comboReduced = true;
-                        for (int i = 0; i < caster.abilities.Count; i++)
+                        IkkiTalents.OnSkillHit(caster, isQ: true);
+                        if (!comboReduced && ComboCooldownReduction > 0f && IkkiComboTimeSlowModifier.Of(caster) != null)
                         {
-                            var a = caster.abilities[i];
-                            if (a != this && !a.IsCombo && !a.IsPassiveFor(caster) && a.CooldownRemaining > 0f)
-                                a.CooldownRemaining = Math.Max(0f, a.CooldownRemaining - ComboCooldownReduction);
+                            comboReduced = true;
+                            for (int i = 0; i < caster.abilities.Count; i++)
+                            {
+                                var a = caster.abilities[i];
+                                if (a != this && !a.IsCombo && !a.IsPassiveFor(caster) && a.CooldownRemaining > 0f)
+                                    a.CooldownRemaining = Math.Max(0f, a.CooldownRemaining - ComboCooldownReduction);
+                            }
                         }
                     }
                 }
+            }
+            finally
+            {
+                strikeScratch.Clear();
+            }
         }
     }
 
@@ -224,6 +236,7 @@ namespace Fbt.Core
             IkkiTalents.ScaleCooldown(caster, Cooldown, IkkiTalents.HasPiercingLunge(caster) ? IkkiTalents.PiercingLungeWCooldownReduction : 0f);
         public override float RangeHint => DashDistance;
         public override float RangeHintFor(Unit caster) => EffectiveDashDistance(caster);
+        readonly List<Unit> strikeScratch = new List<Unit>(8);
         public bool CursorAim { get; internal set; }
         public override bool IsToggleOn(Unit caster) => CursorAim;
         public override bool AimOnHudClickFor(Unit caster) => CursorAim;
@@ -287,11 +300,22 @@ namespace Fbt.Core
             if (!(reason == DashEnd.Completed || reason == DashEnd.Hit) || !caster.IsAlive || caster.IsStunned) return;
             var forward = IkkiCommon.Forward(caster);
             float raw = caster.Agility * EffectiveDamageMultiplier(caster) + IkkiTalents.BonusLostHealthDamage(caster);
-            foreach (var u in IkkiCommon.StrikeTargets(sim, caster, HitRadius, HitAngle, bothTeams: dash.Parried))
-                if (!dash.hitIds.Contains(u.Id) && u.Id != dash.IgnoreId)
-                    if (IkkiCommon.Hit(sim, caster, u, forward, raw, StunDuration, KnockbackDistance, KnockbackDuration, magical: true) > 0f
-                        || (!sim.IsAuthority && raw > 0f && caster.OutgoingDamageMultiplier > 0f && sim.CanAffect(caster, u, isDirect: false)))
-                        IkkiTalents.OnSkillHit(caster, isQ: false);
+            IkkiCommon.FillStrikeTargets(sim, caster, HitRadius, HitAngle, bothTeams: dash.Parried, strikeScratch);
+            try
+            {
+                for (int ti = 0; ti < strikeScratch.Count; ti++)
+                {
+                    var u = strikeScratch[ti];
+                    if (!dash.hitIds.Contains(u.Id) && u.Id != dash.IgnoreId)
+                        if (IkkiCommon.Hit(sim, caster, u, forward, raw, StunDuration, KnockbackDistance, KnockbackDuration, magical: true) > 0f
+                            || (!sim.IsAuthority && raw > 0f && caster.OutgoingDamageMultiplier > 0f && sim.CanAffect(caster, u, isDirect: false)))
+                            IkkiTalents.OnSkillHit(caster, isQ: false);
+                }
+            }
+            finally
+            {
+                strikeScratch.Clear();
+            }
             var parry = IkkiTalents.HasBladeParry(caster) ? ParryKind.Deflect : ParryKind.None;
             sim.ApplyDefense(caster, caster, IkkiCommon.DefenseLevel(caster, CombatLevel, parry), EndDefenseDuration, EndDefenseAngle, parry, this);
             caster.LockRemaining = IkkiCommon.Boosted(caster) ? BoostedPostCastLock : PostCastLock;
@@ -776,13 +800,28 @@ namespace Fbt.Core
             return actual > 1e-4f ? baseCastTime / actual : 1f;
         }
 
+        [ThreadStatic] static List<Unit> strikeScratch0;
+        [ThreadStatic] static List<Unit> strikeScratch1;
+        [ThreadStatic] static bool strikeScratchToggle;
+
         /// <summary>
         /// ForEachStrikeTarget: live units within radius of the caster inside angle around his facing (boundary
         /// included), where the caster's player saw them (<see cref="Simulation.SeenPosition"/>).
+        /// Reuses a 2-slot thread-local scratch buffer for synchronous iteration without per-strike allocations.
         /// </summary>
         public static List<Unit> StrikeTargets(Simulation sim, Unit caster, float radius, float angle, bool bothTeams)
         {
-            var result = new List<Unit>(8);
+            strikeScratchToggle = !strikeScratchToggle;
+            List<Unit> result = strikeScratchToggle
+                ? (strikeScratch0 ??= new List<Unit>(8))
+                : (strikeScratch1 ??= new List<Unit>(8));
+            FillStrikeTargets(sim, caster, radius, angle, bothTeams, result);
+            return result;
+        }
+
+        internal static void FillStrikeTargets(Simulation sim, Unit caster, float radius, float angle, bool bothTeams, List<Unit> result)
+        {
+            result.Clear();
             var forward = Forward(caster);
             float minDot = MathF.Cos(angle * MathF.PI / 360f);
             var units = sim.Units;
@@ -796,7 +835,6 @@ namespace Fbt.Core
                 float distance = direction.Length();
                 if (distance <= radius + u.ExtraHullRadius && Vector2.Dot(forward, direction) >= distance * minDot - 1e-6f) result.Add(u);
             }
-            return result;
         }
 
         /// <summary>Damage; a survivor is stunned and pushed along forward (ApplyForwardKnockback, no lift).</summary>

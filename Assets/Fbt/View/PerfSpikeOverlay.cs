@@ -224,9 +224,12 @@ namespace Fbt.View
                 warmupFrames = Math.Max(warmupFrames, 2);
 
             float gpuMs = 0f;
-            FrameTimingManager.CaptureFrameTimings();
-            if (FrameTimingManager.GetLatestTimings(1, frameTimings) > 0)
-                gpuMs = (float)frameTimings[0].gpuFrameTime;
+            if (visible)
+            {
+                FrameTimingManager.CaptureFrameTimings();
+                if (FrameTimingManager.GetLatestTimings(1, frameTimings) > 0)
+                    gpuMs = (float)frameTimings[0].gpuFrameTime;
+            }
 
             int unitCount = world != null ? world.Units.Count : 0;
             bool isHost = net != null && (net.IsHostAuthority || net.IsSoloSandbox);
@@ -312,6 +315,17 @@ namespace Fbt.View
               .Append(PerfSpikeTracker.LastVfxLights).Append("lt");
             if (PerfSpikeTracker.LastVfxRefract) sb.Append(" / REFRACT");
             sb.Append(')');
+            if (PerfSpikeTracker.LastSnapCompBytes > 0)
+            {
+                sb.Append(" · Snap ").Append(PerfSpikeTracker.LastSnapCompBytes)
+                  .Append("B/").Append(PerfSpikeTracker.LastSnapChunks).Append('c');
+                if (PerfSpikeTracker.LastNetStarving)
+                    sb.Append(" STARVE");
+            }
+            else if (PerfSpikeTracker.LastNetStarving)
+            {
+                sb.Append(" · Net STARVE");
+            }
             liveLabel.text = sb.ToString();
 
             sb.Clear();

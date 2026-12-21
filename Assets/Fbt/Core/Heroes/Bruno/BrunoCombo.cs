@@ -171,6 +171,7 @@ namespace Fbt.Core
         public override bool AimOnHudClick => true;
         public override float RangeHint => DashDistance + StandDashStartOffset;
         internal override bool AffectsUnitHeight => true;
+        internal override bool CanElevateOtherUnits => true;
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {

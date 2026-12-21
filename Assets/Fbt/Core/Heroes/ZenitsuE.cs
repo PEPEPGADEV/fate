@@ -54,6 +54,7 @@ namespace Fbt.Core
 
         protected internal override bool CanCast(Simulation sim, Unit caster) => AirRemaining <= 0f;
         internal override bool AffectsUnitHeight => true;
+        internal override bool CanElevateOtherUnits => true;
         internal override bool BlocksOrder(Unit caster, Order order) => Airborne;
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt) => StepAir(sim, caster, dt);
         internal override void FollowAfterDashes(Simulation sim, Unit caster) => FollowDrag(sim, caster);

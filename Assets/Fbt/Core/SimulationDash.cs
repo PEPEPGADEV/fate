@@ -73,25 +73,31 @@ namespace Fbt.Core
                 p.ClashesAtZeroLevel = true;
             unit.MoveTarget = null;
             int sourceIndex = unit.abilities.IndexOf(source);
-            unit.Dash = new DashState(destination, speed, sourceIndex, p) { From = unit.Position, Cast = CurrentCast(unit, sourceIndex) };
+            var dash = unit.ObtainDashForLaunch(destination, speed, sourceIndex, p);
+            dash.From = unit.Position;
+            dash.Cast = CurrentCast(unit, sourceIndex);
             if (Nav != null && Nav.IsLoaded)
             {
                 Nav.ResolveZoneAndComponent(unit.Position, out byte startZone, out ushort startComp);
-                unit.Dash.StartZone = startZone;
-                unit.Dash.StartComponent = startComp;
+                dash.StartZone = startZone;
+                dash.StartComponent = startComp;
             }
             if (waypoints != null)
             {
-                unit.Dash.Waypoints = waypoints;
-                unit.Dash.Segments = new List<DashSegment>();
-                unit.Dash.RouteEndFacing = waypoints[waypoints.Length - 1]
+                dash.Waypoints = waypoints;
+                dash.Segments ??= new List<DashSegment>();
+                dash.RouteEndFacing = waypoints[waypoints.Length - 1]
                     - (waypoints.Length > 1 ? waypoints[waypoints.Length - 2] : unit.Position);
             }
-            unit.Dash.Clock = new AttackClock(nextAttackId++, slowImmune);
-            TrySlowAttack(unit.Dash.Clock, unit.Team, unit.Position);
+            if (dash.Clock == null)
+                dash.Clock = new AttackClock(nextAttackId++, slowImmune);
+            else
+                dash.Clock.ResetForLaunch(nextAttackId++, slowImmune);
+            unit.Dash = dash;
+            TrySlowAttack(dash.Clock, unit.Team, unit.Position);
             if (!p.KeepFacing) Face(unit, destination - unit.Position, instant: true);
-            if (rootedCandidate && !IsRootImmuneDash(unit, unit.Dash))
-                unit.Dash.PendingEnd = DashEnd.Interrupted;
+            if (rootedCandidate && !IsRootImmuneDash(unit, dash))
+                dash.PendingEnd = DashEnd.Interrupted;
         }
 
         void BeginDashTick()
@@ -458,7 +464,7 @@ namespace Fbt.Core
                 }
                 if (!d.Params.NoUnitHits)
                 {
-                    if (d.Segments == null) ResolveDashHits(u, d, d.From, u.Position);
+                    if (!d.IsRouted || d.Segments == null || d.Segments.Count == 0) ResolveDashHits(u, d, d.From, u.Position);
                     else
                         foreach (var segment in d.Segments)
                         {
@@ -749,8 +755,17 @@ namespace Fbt.Core
                     unit.Position = Nav.SettleDashPosition(unit.Position, dash.From, dash.StartZone, dash.StartComponent);
             }
             RecordDashEnd(unit, dash.AbilityIndex, reason);
-            if (dash.AbilityIndex >= 0)
-                using (Acting(unit, dash.AbilityIndex)) unit.abilities[dash.AbilityIndex].OnDashFinish(this, unit, dash, reason);
+            var prevFinishing = unit.finishingDash;
+            unit.finishingDash = dash;
+            try
+            {
+                if (dash.AbilityIndex >= 0)
+                    using (Acting(unit, dash.AbilityIndex)) unit.abilities[dash.AbilityIndex].OnDashFinish(this, unit, dash, reason);
+            }
+            finally
+            {
+                unit.finishingDash = prevFinishing;
+            }
             if (unit.Dash == null) SettleUnit(unit);
         }
 

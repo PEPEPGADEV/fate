@@ -246,8 +246,6 @@ namespace Fbt.Core
         public LenSnowstorm Storm { get; internal set; }
         public Vector2 AimDirection { get; private set; } = Vector2.UnitX;
 
-        readonly List<(int unitId, float remaining)> markedEnemyCache = new List<(int, float)>(4);
-
         public override bool AimOnHudClick => true;
         public override bool AllowsPointTarget(Unit caster) => true;
         public override bool CenterRangeOnOwnerHero => false;
@@ -339,7 +337,6 @@ namespace Fbt.Core
         internal override void CancelActive(Simulation sim, Unit owner)
         {
             if (owner != null) owner.MasterCastFacingLocked = false;
-            markedEnemyCache.Clear();
             ClearMarksBy(sim, owner);
             ClearSightDebuffsBy(sim, owner);
         }
@@ -347,7 +344,6 @@ namespace Fbt.Core
         internal override void OnRoundReset(Simulation sim, Unit owner)
         {
             if (owner != null) owner.MasterCastFacingLocked = false;
-            markedEnemyCache.Clear();
             ClearMarksBy(sim, owner);
             ClearSightDebuffsBy(sim, owner);
         }
@@ -359,9 +355,6 @@ namespace Fbt.Core
             if (hero == null || !hero.IsAlive)
                 sim.CancelCast(master, startCooldown: true);
         }
-
-        internal override void StepAlways(Simulation sim, Unit owner) =>
-            RefreshMarkedEnemyCache(sim, owner);
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
@@ -454,18 +447,19 @@ namespace Fbt.Core
                 }
             }
 
-            RefreshMarkedEnemyCache(sim, source);
             sim.EmitEvent(source.Id, SimEventKind.AbilityCue, source.abilities.IndexOf(this),
                 position: target.Position, secondaryId: CueMarkApplied);
         }
 
         public override bool HasTargetMark(Unit owner, int targetId, out float remainingSeconds)
         {
-            for (int i = 0; i < markedEnemyCache.Count; i++)
+            var target = owner?.ownerSim?.GetUnit(targetId);
+            if (target != null && target.Kind == UnitKind.Hero && target.IsAlive && target.Team != owner.Team)
             {
-                if (markedEnemyCache[i].unitId == targetId)
+                var mark = LenSleepMarkModifier.Of(target, owner);
+                if (mark != null && mark.Remaining > 1e-4f)
                 {
-                    remainingSeconds = markedEnemyCache[i].remaining;
+                    remainingSeconds = mark.Remaining;
                     return true;
                 }
             }
@@ -485,21 +479,6 @@ namespace Fbt.Core
             }
             remainingSeconds = 0f;
             return -1f;
-        }
-
-        internal void RefreshMarkedEnemyCache(Simulation sim, Unit owner)
-        {
-            markedEnemyCache.Clear();
-            if (sim == null || owner == null) return;
-            var units = sim.Units;
-            for (int i = 0; i < units.Count; i++)
-            {
-                var u = units[i];
-                if (u == null || u.Kind != UnitKind.Hero || !u.IsAlive || u.Team == owner.Team) continue;
-                var mark = LenSleepMarkModifier.Of(u, owner);
-                if (mark != null && mark.Remaining > 1e-4f)
-                    markedEnemyCache.Add((u.Id, mark.Remaining));
-            }
         }
 
         internal static void ClearMarksBy(Simulation sim, Unit owner)
@@ -541,13 +520,11 @@ namespace Fbt.Core
             AimDirection = new Vector2(r.ReadSingle(), r.ReadSingle());
             if (!Simulation.IsFinite(AimDirection))
                 throw new InvalidDataException("Bad Len sleep orb state.");
-            RefreshMarkedEnemyCache(sim, caster);
         }
 
         internal override void ResetSnapshotState()
         {
             AimDirection = Vector2.UnitX;
-            markedEnemyCache.Clear();
         }
     }
 
@@ -761,7 +738,6 @@ namespace Fbt.Core
 
             StartMasterCooldown(sim, caster);
             LenSleepOrb.ClearMarksBy(sim, caster);
-            Orb?.RefreshMarkedEnemyCache(sim, caster);
 
             if (caster.Casting != null)
                 sim.CancelCast(caster, startCooldown: false);

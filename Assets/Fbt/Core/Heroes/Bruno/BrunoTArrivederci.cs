@@ -147,6 +147,7 @@ namespace Fbt.Core
         }
         public override bool AimOnHudClick => false;
         internal override bool AffectsUnitHeight => true;
+        internal override bool CanElevateOtherUnits => true;
         internal override bool PreservesAirArcOnWallHit => true;
         internal override bool IgnoresStunDuringCast(Unit caster) => HasActiveCastDefense(caster);
         internal override bool IgnoresStunDuringActive(Unit caster) => Phase != BrunoArrivederciPhase.None;

@@ -120,6 +120,7 @@ namespace Fbt.Core
         public override bool AimOnHudClick => false;
         internal override bool HasActiveForm => ArrivederciForm != null;
         internal override bool AffectsUnitHeight => true;
+        internal override bool CanElevateOtherUnits => true;
         public override (int current, int max) SlotCounter(Unit caster) => (Stacks, MaxStacks);
 
         protected internal override Ability ActiveForm(Simulation sim, Unit caster)

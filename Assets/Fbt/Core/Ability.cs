@@ -343,6 +343,8 @@ namespace Fbt.Core
         internal virtual bool TicksOrdinaryCooldown => true;
         internal virtual float CastRateMultiplier(Unit caster) => 1f;
         internal virtual bool AffectsUnitHeight => false;
+        /// <summary>True when <see cref="UnitHeight"/> can return &gt; 0 for a unit other than its owner.</summary>
+        internal virtual bool CanElevateOtherUnits => false;
         internal virtual int VisualSnapCount => 0;
         internal virtual bool IsDirectOnlyActive(Unit caster) => false;
         internal virtual bool IsHiddenFromMapActive(Unit caster) => false;

@@ -66,6 +66,7 @@ namespace Fbt.Core
             TryComputeVectorBounce(sim, caster, aimPoint, bounceAngle, out firstHit, out hitNormal, out secondEnd);
         protected internal override bool CanCast(Simulation sim, Unit caster) => !Sequencing && AirRemaining <= 0f;
         internal override bool AffectsUnitHeight => true;
+        internal override bool CanElevateOtherUnits => true;
         internal override bool BlocksOrder(Unit caster, Order order) => Sequencing;
         internal override bool BlocksTargetKnockback(Unit owner, Unit target) => TargetId == target.Id && OwnTarget;
         internal override void StepWhileDead(Simulation sim, Unit caster, float dt) => Step(sim, caster, dt);

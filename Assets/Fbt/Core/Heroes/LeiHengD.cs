@@ -57,6 +57,7 @@ namespace Fbt.Core
         long counterProcTick = -1;
         int counterTargetId = -1;
         bool reloadStartedFull;
+        int lastTalentSyncKey = -1;
 
         public float DashSpeedMultiplierWithAmmo => 1f + Math.Max(0f, DashSpeedBonusPct) * 0.01f;
         public float DashSpeedMultiplierWithSavage => 1f + Math.Max(0f, SavageDashSpeedBonusPct) * 0.01f;
@@ -71,7 +72,7 @@ namespace Fbt.Core
         public int EffectiveCounterCombatLevel(Unit caster, out int clampDelta)
         {
             if (caster == null) { clampDelta = 0; return LeiHengTalents.CapoCounterCombatLevel; }
-            int raw = LeiHengTalents.CapoCounterCombatLevel + Math.Max(0, caster.CombatLevelBonus);
+            int raw = LeiHengTalents.CapoCounterCombatLevel + Math.Max(0, caster.CombatLevelBonusFor(LeiHengTalents.CapoCounterCombatLevel));
             int clamped = Math.Clamp(raw, 1, 5);
             clampDelta = raw - clamped;
             return TrainingDummyState.ApplyLevelMode(caster, clamped);
@@ -692,12 +693,21 @@ namespace Fbt.Core
                 Ammo = Math.Min(maxAmmo, Ammo + LeiHengTalents.BiggerWeaponsBonusAmmo);
             else if (Ammo > maxAmmo)
                 Ammo = maxAmmo;
-            if (sim != null) SyncTalentModifiers(sim, caster);
+            if (sim != null) SyncTalentModifiers(sim, caster, force: true);
         }
 
-        internal void SyncTalentModifiers(Simulation sim, Unit caster)
+        internal void SyncTalentModifiers(Simulation sim, Unit caster, bool force = false)
         {
             if (sim == null || !sim.IsAuthority || caster == null) return;
+
+            int syncKey = caster.TalentMask
+                | (Ammo > 0 ? (1 << 16) : 0)
+                | (RoundsSpentThisRound >= LeiHengTalents.ShinRequiredRoundsSpent ? (1 << 17) : 0)
+                | (caster.IsAlive ? (1 << 18) : 0)
+                | (caster.ArePassivesDisabled ? (1 << 19) : 0)
+                | (caster.Loadout == Loadouts.LeiHeng ? (1 << 20) : 0);
+            if (!force && syncKey == lastTalentSyncKey) return;
+            lastTalentSyncKey = syncKey;
 
             bool red1 = LeiHengTalents.HasLeiHengRed(caster);
             bool red2 = LeiHengTalents.HasTiantuiStar(caster);
@@ -733,7 +743,12 @@ namespace Fbt.Core
                 });
             else if (!wantShin && shin != null) caster.modifiers.Remove(shin);
 
-            if (!red2 || !caster.IsAlive) caster.modifiers.RemoveAll(m => m is LeiHengOverheatModifier);
+            if (!red2 || !caster.IsAlive)
+            {
+                for (int i = caster.modifiers.Count - 1; i >= 0; i--)
+                    if (caster.modifiers[i] is LeiHengOverheatModifier)
+                        caster.modifiers.RemoveAt(i);
+            }
         }
 
         void ClearSlashDeflect() { SlashDeflectRemaining = SlashDeflectRadius = SlashDeflectAngle = 0f; SlashDeflectDirection = default; }
@@ -772,7 +787,8 @@ namespace Fbt.Core
         {
             CancelCounter(); ClearSlashDeflect();
             sim?.RemoveDefense(caster, this);
-            SyncTalentModifiers(sim, caster);
+            lastTalentSyncKey = -1;
+            SyncTalentModifiers(sim, caster, force: true);
         }
 
         internal override void CancelActive(Simulation sim, Unit caster)
@@ -792,10 +808,11 @@ namespace Fbt.Core
             ReloadUsedThisRound = false; RoundsSpentThisRound = 0;
             Ammo = EffectiveMaxAmmo(caster); LoadedKind = LeiHengAmmoKind.Tigermark;
             counterProcTick = -1; counterTargetId = -1;
+            lastTalentSyncKey = -1;
             if (sim != null && sim.IsAuthority && caster != null)
             {
                 caster.modifiers.RemoveAll(m => m is LeiHengShinModifier or LeiHengOverheatModifier);
-                SyncTalentModifiers(sim, caster);
+                SyncTalentModifiers(sim, caster, force: true);
             }
         }
 
@@ -842,6 +859,7 @@ namespace Fbt.Core
             SlashDeflectRemaining = deflectRem; SlashDeflectRadius = deflectRad; SlashDeflectAngle = deflectAng;
             SlashDeflectDirection = deflectDir.LengthSquared() > 1e-6f ? Vector2.Normalize(deflectDir) : default;
             counterProcTick = -1; counterTargetId = cTargetId;
+            lastTalentSyncKey = -1;
         }
 
         internal override void ResetSnapshotState()
@@ -851,6 +869,7 @@ namespace Fbt.Core
             CancelCounter(); ClearSlashDeflect();
             CounterDirection = default; counterProcTick = -1; counterTargetId = -1;
             reloadStartedFull = false;
+            lastTalentSyncKey = -1;
         }
     }
 }

@@ -464,17 +464,16 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (!Simulation.IsRoundHero(u) || !u.IsAlive || u.IsHiddenFromMap
+                if (!Simulation.IsRoundHero(u) || !u.IsAlive
+                    || !(Vector2.DistanceSquared(u.Position, ZoneCenter) <= r2)
                     || (Duel.IsFighting && !Duel.IsDuelist(u))
+                    || u.IsHiddenFromMap
                     || (u.IsComboProtected && sim.UnitHeight(u) > ZoneMaxHeight)
                     || IsExcludedByAbility(u))
                     continue;
-                if (Vector2.DistanceSquared(u.Position, ZoneCenter) <= r2)
-                {
-                    u.ZoneContestSeconds += globalDt;
-                    if (u.Team == 0) c0++;
-                    else if (u.Team == 1) c1++;
-                }
+                u.ZoneContestSeconds += globalDt;
+                if (u.Team == 0) c0++;
+                else if (u.Team == 1) c1++;
             }
             team0InZone = c0;
             team1InZone = c1;

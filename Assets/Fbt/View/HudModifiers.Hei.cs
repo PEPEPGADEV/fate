@@ -105,23 +105,20 @@ namespace Fbt.View
                 }
                 case HeiShadowExitHasteModifier haste:
                 {
-                    bool electricSurge = haste.SourceKind == HeiShadowExitHasteModifier.SourceElectricSurge;
                     int speed = Mathf.RoundToInt(haste.SpeedAbsolute);
                     string badge = FormatInt(speed);
                     results.Add(new HudBuffInfo
                     {
-                        Key = electricSurge ? "hei-electric-surge" : "hei-shadow-exit-haste",
+                        Key = "hei-electric-surge",
                         Kind = HudBuffKind.Buff,
-                        Icon = electricSurge ? AbilityVisual.HeiQIcon : AbilityVisual.HeiRIcon,
+                        Icon = AbilityVisual.HeiQIcon,
                         Glyph = badge,
                         Badge = badge,
                         Remaining = haste.Remaining,
                         Fraction = haste.TotalDuration > 0f ? Mathf.Clamp01(haste.Remaining / haste.TotalDuration) : -1f,
-                        Title = electricSurge ? "Электрический импульс" : "Рывок из тени",
+                        Title = "Электрический импульс",
                         Description = includeTooltipText
-                            ? (electricSurge
-                                ? $"Электрический разряд от объекта карты или сети кинжалов разгоняет Хэя до {speed} скорости передвижения."
-                                : $"Скорость передвижения {speed} (неуязвимость к замедлениям).")
+                            ? $"Электрический разряд от объекта карты или сети кинжалов разгоняет Хэя до {speed} скорости передвижения."
                             : null,
                     });
                     return true;

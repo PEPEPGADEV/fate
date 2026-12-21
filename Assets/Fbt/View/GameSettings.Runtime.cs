@@ -40,7 +40,7 @@ namespace Fbt.View
                         _ => AntialiasingMode.None,
                     };
                     data.renderShadows = shadowQuality > 0;
-                    data.renderPostProcessing = postProcessing;
+                    data.renderPostProcessing = postProcessing && (antiAliasing == 1 || antiAliasing == 2 || HasActiveVolumePostFx());
                 }
             }
 
@@ -82,6 +82,21 @@ namespace Fbt.View
                 ssaoFeature.SetActive(ssao);
             QualitySettings.anisotropicFiltering = AnisotropicFiltering.Enable;
             Physics.simulationMode = SimulationMode.Script;
+            Physics2D.simulationMode = SimulationMode2D.Script;
+        }
+
+        static bool HasActiveVolumePostFx()
+        {
+            var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+            var profile = urp != null ? urp.volumeProfile : null;
+            if (profile == null || profile.components == null) return false;
+            for (int i = 0; i < profile.components.Count; i++)
+            {
+                var c = profile.components[i];
+                if (c != null && c.active && c is IPostProcessComponent ppc && ppc.IsActive())
+                    return true;
+            }
+            return false;
         }
 
         static void EnsureUrpSnapshot(UniversalRenderPipelineAsset urp)
@@ -99,6 +114,7 @@ namespace Fbt.View
             origTextureMipmapLimit = QualitySettings.globalTextureMipmapLimit;
             origAnisotropicTextures = QualitySettings.anisotropicFiltering;
             origPhysicsSimulationMode = Physics.simulationMode;
+            origPhysics2DSimulationMode = Physics2D.simulationMode;
 
             ssaoFeature = FindSsaoFeature(urp.scriptableRenderer);
             if (ssaoFeature != null) origSsaoActive = ssaoFeature.isActive;
@@ -152,6 +168,7 @@ namespace Fbt.View
             QualitySettings.globalTextureMipmapLimit = origTextureMipmapLimit;
             QualitySettings.anisotropicFiltering = origAnisotropicTextures;
             Physics.simulationMode = origPhysicsSimulationMode;
+            Physics2D.simulationMode = origPhysics2DSimulationMode;
             if (ssaoFeature != null)
                 ssaoFeature.SetActive(origSsaoActive);
 

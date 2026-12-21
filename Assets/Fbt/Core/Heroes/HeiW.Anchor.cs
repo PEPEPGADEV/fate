@@ -146,8 +146,10 @@ namespace Fbt.Core
                 return;
             }
             if (Charges > 0) Charges--;
+            float restoreTotal = EffectiveChargeRestoreTime(caster);
+            lastChargeRestoreTotal = restoreTotal;
             if (Charges < cap && ChargeRestoreRemaining <= 0f)
-                ChargeRestoreRemaining = ChargeRestoreTime * caster.CooldownMultiplier;
+                ChargeRestoreRemaining = restoreTotal;
             CooldownRemaining = EffectiveCooldown(caster);
         }
 
@@ -682,12 +684,13 @@ namespace Fbt.Core
             if (rawState > (byte)HeiGrappleState.StunFall)
                 throw new InvalidDataException("Bad HeiW state.");
             State = (HeiGrappleState)rawState;
-            int maxAllowedCharges = MaxCharges + HeiTalents.ExtraWireBonusWCharges + HeiTalents.SkyReaperBonusWCharges + 4;
+            int maxAllowedCharges = MaxCharges + HeiTalents.ExtraWireBonusWCharges + HeiTalents.SkyReaperBonusWCharges + HeiCombo.BlackoutBonusWCharges + 4;
             int rawCharges = r.ReadByte();
             if (rawCharges > maxAllowedCharges)
                 throw new InvalidDataException("Bad HeiW charges.");
             Charges = rawCharges;
             lastMaxCharges = EffectiveMaxCharges(caster);
+            lastChargeRestoreTotal = EffectiveChargeRestoreTime(caster);
             ChargeRestoreRemaining = r.ReadSingle();
             if (!(ChargeRestoreRemaining >= 0f && ChargeRestoreRemaining <= 60f))
                 throw new InvalidDataException("Bad HeiW charge restore.");
@@ -915,6 +918,7 @@ namespace Fbt.Core
             State = HeiGrappleState.Idle;
             Charges = MaxCharges;
             lastMaxCharges = MaxCharges;
+            lastChargeRestoreTotal = ChargeRestoreTime;
             ChargeRestoreRemaining = 0f;
             airComboTargetCooldowns.Clear();
             ClearThrownFields();

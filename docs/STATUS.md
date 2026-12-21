@@ -31,18 +31,17 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 ## Last session (2026-12-21)
 
-- **Valencina PR #1 integrated & audited** (`Loadouts.Valencina`, `CombatHooks.cs`, `SimulationHits.cs`, `SimulationClashes.cs`,
-  `StatusEffects.cs`, `SkillFxLayer.cs`, `ValencinaLoadoutView.cs`): merged PR #1 onto `feat/valencina-integration` with
-  `TohnoEvolution.TrueTohno` + `TohnoEvolution.PureNanaya`, fixing P0/P1 combo/Master/ReactionCharm/Vespa/Stand/Duel/VFX/HUD/audio issues.
-- **Pure Nanaya & True Tohno forms** (`PureNanayaCombo.cs`, `TrueTohnoCombo.cs`, `TohnoShikiD.cs`, `SatsujinkiF.cs`,
-  `TohnoShikiModifiers.cs`, `Modifier.cs`, `Unit.cs`, `HudBars.cs`, `UnitBars.cs`, `HeroPanel.cs`, `TrueTohnoGComboView.cs`,
-  `TrueTohnoGComboCam.cs`, `TohnoShikiStage1View.cs`, `AbilityVisuals.TohnoShiki.cs`, `HeroVisuals.cs`, `NanayaF.cs`,
-  `TohnoComboCloneRig.cs`, `TohnoQteDirectorView.cs`): WC3 QY_G2 / YY_GYC (live over Fuyuki, no black backdrop),
-  neutral grey deferred-damage HP-bar overlay, True Tohno D Eyes + smooth F-F (`spell_slam`, drops beside Tohno; F removed
-  from Satsujinki), 18 `jo_fbt` Tohno/Nanaya HUD icons, Nanaya R/F pinball & 12-act QTE overhaul.
-- **Codebase audit & guardrails** (`StandControllerAbility.cs`, `ChargePool.cs`, `SharedStatusModifiers.cs`,
-  `ViewRuntimeUtils.cs`, `HudAssets.cs`, `AuditRefactorRegressionTests.cs`, `DocsFreshnessTests.cs`):
-  Core/Net P0 combat & reset fixes, View/HUD/Map GPU-leak cleanup, and zero-impl/`UnitViews` partial ratchets.
+- **Token-budget & rule hygiene** (`AGENTS.md`, `.agents/rules/*.md`, `.agents/skills/handoff/SKILL.md`):
+  compact `rg` search & filtered `git status`, `unityMCP` arg cheat sheet (no schema re-reads / `editor/state` polling),
+  `Model="flash"` for `research` subagents, contact-sheet PNG cap, layer rules switched to `trigger: manual` and `local-visual` to `model_decision`.
+- **Ilyasviel F rework** (`ilyasviel.kv.txt`, `Modifier.cs`, `Unit.cs`, `SimulationCombat.cs`, `PatchNotesPanel.cs`):
+  `IlyasvielBlessing` `+15%/+35%` dmg, `+50%` resource, `+1` LVL capped at `IlyasvielBlessingModifier.UpgradedLevelCap` (`2`), no item scaling.
+- **Hei balance pass** (`hei.kv.txt`, `hei_abilities.kv.txt`, `HeiTalents.cs`, `HeiQ.cs`, `HeiW.cs`, `HeiE.cs`, `HeiD.cs`,
+  `HeiR.cs`, `HeiCombo.cs`, `HeiDaggerNetwork.cs`): `Unit.HullRadius` `40`, Q `14` s / `HeiQ.TargetsProps` `false`, W `15` s,
+  E wall-pass Y1 & invis `2.5` s (`+2` s max), `4` daggers (`9`/`6` s), G `+1` W / `0.5×` CD, surge `600` MS, `HeiTAirDrop` `3.50×`/`0.20×`.
+- **Wave 1–2 perf & Valencina / Pure Nanaya / True Tohno** (`Simulation.cs`, `NetPackets.cs`, `SnapshotCompression.cs`,
+  `VfxPlayer.cs`, `Loadouts.Valencina`, `PureNanayaCombo.cs`, `TrueTohnoCombo.cs`, `SatsujinkiF.cs`, `TohnoQteDirectorView.cs`):
+  60 Hz pools/bitmasks, 4v4 snapshot compression, 431 BC7 textures, WC3 QY_G2/YY_GYC over Fuyuki, grey deferred-damage bar, and `VfxPlayer.Effect.Scale`.
 
 ## Not committed
 
@@ -51,8 +50,7 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 ## Open threads, in order
 
-1. Playtest **Hei** (base AGI 63, −20% R, `800` u Cond 2, 5-bolt `750`/`1500` u shadow rings, Yellow 3 W+T) and **Master Len**
-   (3 s sleep mark + vision debuff → Snowstorm 1v1).
+1. Playtest **Illya F** (+35% dmg, +50% resource, +1 LVL capped at LVL 2, no item effect), **Hei** (hitbox 40, Q 14 s / alt default, W 15 s, E wall-pass Y1 & 2.5 s invis, 4 daggers 9/6 s, R ring = max, G +1 W / 0.5× CD, 600 MS), and **Master Len**.
 2. Playtest **Round 8/16 Duel Event**, **Bruno Bucciarati**, **Ricardo `RicardoTalents.StrictRules`**, and **4v4 FPS-spike pass** (F8).
 3. MPPM / 2-PC feel check of Unified Server Timeline netcode (click responsiveness at 40–100 ms RTT, honest ping, projectiles).
 4. Design Shirou Stage 7 **Unlimited Blade Works (UBW)** when requested; rework **Vespa F** (`VespaF`) WC3 VFX.

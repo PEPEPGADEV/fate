@@ -18,6 +18,7 @@ namespace Fbt.View
         const int MysticEyesLutSize = 256;
         const int MysticEyesLutPeriod = 6;
         static Texture2D mysticEyesVoronoiLut;
+        static bool mysticEyesReloadHooked;
 
         static float mysticEyesIntensity;
         static float mysticEyesStrain;
@@ -44,6 +45,13 @@ namespace Fbt.View
         static Texture2D EnsureMysticEyesVoronoiLut()
         {
             if (mysticEyesVoronoiLut != null) return mysticEyesVoronoiLut;
+            if (!mysticEyesReloadHooked)
+            {
+                mysticEyesReloadHooked = true;
+#if UNITY_EDITOR
+                UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += DisposeMysticEyesResources;
+#endif
+            }
 
             var format = SystemInfo.SupportsTextureFormat(TextureFormat.RGBAHalf)
                 ? TextureFormat.RGBAHalf
@@ -126,7 +134,12 @@ namespace Fbt.View
             return tex;
         }
 
-        static void DisposeMysticEyesResources()
+        internal static void PrewarmMysticEyesLut()
+        {
+            _ = EnsureMysticEyesVoronoiLut();
+        }
+
+        internal static void DisposeMysticEyesResources()
         {
             if (mysticEyesVoronoiLut != null)
             {

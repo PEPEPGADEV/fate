@@ -18,7 +18,7 @@ namespace Fbt.View
                 Kind = HudBuffKind.Debuff,
                 Icon = icon,
                 Glyph = icon == null ? "РАЗРЕЗ" : null,
-                Badge = mark.IsOpen ? null : $"{mark.Cuts}/{mark.Needed}",
+                Badge = mark.IsOpen ? null : FormatStackRatio(mark.Cuts, mark.Needed),
                 Remaining = mark.Remaining,
                 Fraction = mark.TotalDuration > 0.01f ? Mathf.Clamp01(mark.Remaining / mark.TotalDuration) : -1f,
                 Title = mark.IsOpen ? "Вскрытие" : "Надрезы",
@@ -60,7 +60,7 @@ namespace Fbt.View
                     Kind = HudBuffKind.Debuff,
                     Icon = icon,
                     Glyph = icon == null ? "ЖАР" : null,
-                    Badge = $"{Mathf.FloorToInt(d.ExitProgress)}/{d.OverheatExit:0}",
+                    Badge = FormatStackRatio(Mathf.FloorToInt(d.ExitProgress), Mathf.RoundToInt(d.OverheatExit)),
                     Fraction = Mathf.Clamp01(d.ExitProgress / d.OverheatExit),
                     Title = "Перегрев",
                     Description = !includeTooltipText ? null
@@ -77,7 +77,7 @@ namespace Fbt.View
                     Kind = HudBuffKind.Ready,
                     Icon = icon,
                     Glyph = icon == null ? "УДАР" : null,
-                    Badge = $"{read.SlashRemaining:0.0}",
+                    Badge = FormatTenths(read.SlashRemaining),
                     Fraction = Mathf.Clamp01(read.SlashRemaining / read.SlashWindow),
                     Title = "Ответный разрез",
                     Description = !includeTooltipText ? null
@@ -93,7 +93,7 @@ namespace Fbt.View
                     Kind = HudBuffKind.Ready,
                     Icon = icon,
                     Glyph = icon == null ? "ПРОЗ" : null,
-                    Badge = $"{d.Slips}/{d.SlipMax}",
+                    Badge = FormatStackRatio(d.Slips, d.SlipMax),
                     Fraction = -1f,
                     Title = "Прозрение",
                     Description = !includeTooltipText ? null
@@ -126,7 +126,7 @@ namespace Fbt.View
                     Kind = HudBuffKind.Buff,
                     Icon = icon,
                     Glyph = icon == null ? "FUOCO" : null,
-                    Badge = $"{d.FuocoHits}/{ValencinaTalents.FuocoHits}",
+                    Badge = FormatStackRatio(d.FuocoHits, ValencinaTalents.FuocoHits),
                     Fraction = -1f,
                     Title = "Fuoco a Volontà",
                     Description = !includeTooltipText ? null
@@ -142,7 +142,7 @@ namespace Fbt.View
                     Kind = HudBuffKind.Ready,
                     Icon = icon,
                     Glyph = icon == null ? "ДУЭЛЬ" : null,
-                    Badge = $"{d.DuelRemaining:0.0}",
+                    Badge = FormatTenths(d.DuelRemaining),
                     Fraction = Mathf.Clamp01(d.DuelRemaining / ValencinaTalents.DuelistDuration),
                     Title = "Дуэлянт",
                     Description = !includeTooltipText ? null

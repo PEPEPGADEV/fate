@@ -205,7 +205,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void E_DefaultDash_UsesPassThroughAndSettle_AndPassesThroughBuildingWall()
+        public void E_DefaultDash_StopsAtBuildingWall_WithoutShadowDouble()
         {
             const int w = 64, h = 64;
             const float cell = 64f;
@@ -233,14 +233,14 @@ namespace Fbt.Core.Tests
                 sim.Step();
 
             Assert.IsNotNull(hei.Dash, "E cast must start dash");
-            Assert.AreEqual(DashTerrainMode.PassThroughAndSettle, hei.Dash.Params.TerrainMode,
-                "default E dash must use DashTerrainMode.PassThroughAndSettle");
+            Assert.AreEqual(DashTerrainMode.Stop, hei.Dash.Params.TerrainMode,
+                "default E dash without ShadowDouble must use DashTerrainMode.Stop");
             Assert.IsFalse(e.HasSecondDash);
             Assert.Greater(e.CooldownRemaining, 14.5f, "without ShadowDouble, E must immediately enter 15 s cooldown");
 
             Run(sim, 0.35);
             Assert.IsNull(hei.Dash);
-            Assert.Greater(hei.Position.X, 420f, "default E dash must pass straight through the solid building wall");
+            Assert.Less(hei.Position.X, 140f, "default E dash without ShadowDouble must stop before the solid building wall");
             Assert.IsTrue(nav.IsWalkablePoint(hei.Position.X, hei.Position.Y));
         }
 

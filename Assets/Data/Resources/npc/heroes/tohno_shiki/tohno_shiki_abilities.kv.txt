@@ -458,6 +458,7 @@
 			"custom_cast_time"			"0.10"
 			"custom_cooldown"			"260.0"
 			"cast_range"				"220"
+			"damage_agi_mult"			"10.0"
 			"execute_hp_percent"		"35"
 		}
 	}

@@ -146,7 +146,47 @@ namespace Fbt.Core
 
         public Vector2 From { get; internal set; }
         internal ProjectileEnd? PendingEnd;
-        internal readonly Dictionary<int, float> hitTimes = new Dictionary<int, float>();
+        internal bool IsActiveInList;
+        internal bool IsPooled;
+        internal readonly ProjectileHitTable hitTimes = new ProjectileHitTable();
+
+        internal void ResetForPool()
+        {
+            Id = 0;
+            SourceId = -1;
+            AbilityIndex = -1;
+            SourceItem = ItemId.None;
+            Cast = CastRef.None;
+            Team = 0;
+            Params = default;
+            Position = default;
+            Direction = default;
+            Speed = 0f;
+            Distance = 0f;
+            Duration = 0f;
+            Traveled = 0f;
+            Elapsed = 0f;
+            SlowAfter = -1f;
+            SlowSpeed = 0f;
+            Parried = false;
+            SenderId = -1;
+            TargetUnitId = -1;
+            TurnRateRad = 0f;
+            TurnRemaining = 0f;
+            MapPropId = -1;
+            BatBoostCount = 0;
+            LastBattedTick = -1;
+            HitEnemy = false;
+            Ricocheted = false;
+            DamageScale = 1f;
+            Variant = 0;
+            PortalTeleported = false;
+            From = default;
+            PendingEnd = null;
+            IsActiveInList = false;
+            IsPooled = false;
+            hitTimes.Clear();
+        }
 
         public float EffectiveCollisionRadius => Params.CollisionRadius >= 0f ? Params.CollisionRadius : Params.Radius;
 
@@ -154,11 +194,185 @@ namespace Fbt.Core
         public float CurrentSpeed => SlowAfter >= 0f && Traveled >= SlowAfter ? Math.Min(Speed, Math.Max(0f, SlowSpeed)) : Speed;
     }
 
+    /// <summary>Small lazy-allocated per-projectile hit timestamp table replacing Dictionary&lt;int, float&gt; bucket overhead.</summary>
+    internal sealed class ProjectileHitTable
+    {
+        struct Entry
+        {
+            public int UnitId;
+            public float Time;
+        }
+
+        List<Entry> entries;
+
+        public int Count => entries != null ? entries.Count : 0;
+
+        public void Clear() => entries?.Clear();
+
+        public bool ContainsKey(int unitId)
+        {
+            if (entries == null) return false;
+            for (int i = 0; i < entries.Count; i++)
+                if (entries[i].UnitId == unitId) return true;
+            return false;
+        }
+
+        public bool TryGetValue(int unitId, out float time)
+        {
+            if (entries != null)
+            {
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    if (entries[i].UnitId == unitId)
+                    {
+                        time = entries[i].Time;
+                        return true;
+                    }
+                }
+            }
+            time = 0f;
+            return false;
+        }
+
+        public float this[int unitId]
+        {
+            set
+            {
+                var list = entries ??= new List<Entry>(4);
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if (list[i].UnitId == unitId)
+                    {
+                        list[i] = new Entry { UnitId = unitId, Time = value };
+                        return;
+                    }
+                }
+                list.Add(new Entry { UnitId = unitId, Time = value });
+            }
+        }
+
+        public void GetAt(int index, out int unitId, out float time)
+        {
+            var e = entries[index];
+            unitId = e.UnitId;
+            time = e.Time;
+        }
+    }
+
     public sealed partial class Simulation
     {
-        readonly List<Projectile> projectiles = new List<Projectile>();
+        readonly ProjectileList projectiles;
         readonly List<Projectile> stepProjectiles = new List<Projectile>();
+        readonly List<Projectile> projectilePool = new List<Projectile>(32);
+        readonly List<Projectile> pendingProjectileReturns = new List<Projectile>(16);
+        const int MaxPooledProjectiles = 128;
         int nextProjectileId = 1;
+
+        internal Projectile RentProjectile()
+        {
+            int last = projectilePool.Count - 1;
+            if (last >= 0)
+            {
+                var p = projectilePool[last];
+                projectilePool.RemoveAt(last);
+                p.ResetForPool();
+                return p;
+            }
+            return new Projectile();
+        }
+
+        internal void ReturnProjectile(Projectile p)
+        {
+            if (p == null) return;
+            p.IsActiveInList = false;
+            if (p.IsPooled) return;
+            p.IsPooled = true;
+            if (projectilePool.Count < MaxPooledProjectiles)
+                projectilePool.Add(p);
+        }
+
+        internal void QueueProjectilePoolReturn(Projectile p)
+        {
+            if (p == null || p.IsActiveInList || p.IsPooled) return;
+            p.IsPooled = true;
+            if (projectilePool.Count + pendingProjectileReturns.Count < MaxPooledProjectiles)
+                pendingProjectileReturns.Add(p);
+        }
+
+        void FlushPendingProjectileReturns()
+        {
+            int count = pendingProjectileReturns.Count;
+            if (count == 0) return;
+            for (int i = 0; i < count; i++)
+            {
+                var p = pendingProjectileReturns[i];
+                if (!p.IsActiveInList && projectilePool.Count < MaxPooledProjectiles)
+                    projectilePool.Add(p);
+            }
+            pendingProjectileReturns.Clear();
+        }
+
+        sealed class ProjectileList : IReadOnlyList<Projectile>
+        {
+            readonly Simulation sim;
+            readonly List<Projectile> items = new List<Projectile>();
+
+            internal ProjectileList(Simulation sim) => this.sim = sim;
+
+            public int Count => items.Count;
+            public Projectile this[int index] => items[index];
+
+            internal void Add(Projectile p)
+            {
+                p.IsPooled = false;
+                p.IsActiveInList = true;
+                items.Add(p);
+            }
+
+            internal bool Remove(Projectile p)
+            {
+                if (p == null || !p.IsActiveInList) return false;
+                if (!items.Remove(p)) return false;
+                p.IsActiveInList = false;
+                return true;
+            }
+
+            internal void RemoveAt(int index)
+            {
+                var p = items[index];
+                items.RemoveAt(index);
+                p.IsActiveInList = false;
+            }
+
+            internal void RemoveRange(int index, int count)
+            {
+                int end = index + count;
+                for (int i = index; i < end; i++)
+                    sim.ReturnProjectile(items[i]);
+                items.RemoveRange(index, count);
+            }
+
+            internal void Clear()
+            {
+                int count = items.Count;
+                for (int i = 0; i < count; i++)
+                    sim.ReturnProjectile(items[i]);
+                items.Clear();
+            }
+
+            internal bool Contains(Projectile p) => p != null && p.IsActiveInList;
+
+            internal void CopyTo(List<Projectile> dest)
+            {
+                int count = items.Count;
+                for (int i = 0; i < count; i++)
+                    dest.Add(items[i]);
+            }
+
+            public List<Projectile>.Enumerator GetEnumerator() => items.GetEnumerator();
+            IEnumerator<Projectile> IEnumerable<Projectile>.GetEnumerator() => items.GetEnumerator();
+            System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => items.GetEnumerator();
+        }
 
         public IReadOnlyList<Projectile> Projectiles => projectiles;
 
@@ -182,24 +396,25 @@ namespace Fbt.Core
                     || (sourceItem != ItemId.None && ItemCatalog.CombatLevelOf(sourceItem) > 0)))
                     p.CollideWithAttacks = true;
             }
-            var proj = new Projectile
-            {
-                Id = nextProjectileId++,
-                SourceId = source.Id,
-                AbilityIndex = ability == null ? -1 : source.abilities.IndexOf(ability),
-                SourceItem = sourceItem,
-                Team = source.Team,
-                Params = p,
-                Position = start,
-                From = start,
-                Direction = direction,
-                Speed = float.IsFinite(speed) ? Math.Max(0f, speed) : 0f,
-                Distance = float.IsFinite(distance) ? Math.Max(0f, distance) : 0f,
-                Duration = float.IsFinite(duration) ? Math.Max(0f, duration) : 0f,
-                Clock = new AttackClock(nextAttackId++, slowImmune),
-                SenderId = source.Id,
-                TargetUnitId = p.TargetUnitId,
-            };
+            var proj = RentProjectile();
+            proj.Id = nextProjectileId++;
+            proj.SourceId = source.Id;
+            proj.AbilityIndex = ability == null ? -1 : source.abilities.IndexOf(ability);
+            proj.SourceItem = sourceItem;
+            proj.Team = source.Team;
+            proj.Params = p;
+            proj.Position = start;
+            proj.From = start;
+            proj.Direction = direction;
+            proj.Speed = float.IsFinite(speed) ? Math.Max(0f, speed) : 0f;
+            proj.Distance = float.IsFinite(distance) ? Math.Max(0f, distance) : 0f;
+            proj.Duration = float.IsFinite(duration) ? Math.Max(0f, duration) : 0f;
+            if (proj.Clock == null)
+                proj.Clock = new AttackClock(nextAttackId++, slowImmune);
+            else
+                proj.Clock.ResetForLaunch(nextAttackId++, slowImmune);
+            proj.SenderId = source.Id;
+            proj.TargetUnitId = p.TargetUnitId;
             proj.Cast = sourceItem == ItemId.None ? CurrentCast(source, proj.AbilityIndex) : CastRef.None;
             projectiles.Add(proj);
             // Utility and non-colliding projectiles also trigger D.
@@ -252,6 +467,7 @@ namespace Fbt.Core
         {
             if (p == null || !projectiles.Remove(p)) return;
             if (!silent) NotifyProjectileFinish(p, reason);
+            QueueProjectilePoolReturn(p);
         }
 
         /// <summary>Smoothly rotates a linear projectile by <paramref name="degrees"/> over <paramref name="duration"/> seconds.</summary>
@@ -307,6 +523,7 @@ namespace Fbt.Core
 
         void BeginProjectileTick()
         {
+            FlushPendingProjectileReturns();
             for (int i = 0; i < projectiles.Count; i++)
             {
                 projectiles[i].From = projectiles[i].Position;
@@ -693,11 +910,11 @@ namespace Fbt.Core
         void FinishProjectiles()
         {
             stepProjectiles.Clear();
-            stepProjectiles.AddRange(projectiles);
+            projectiles.CopyTo(stepProjectiles);
             for (int i = 0; i < stepProjectiles.Count; i++)
             {
                 var p = stepProjectiles[i];
-                if (p.PendingEnd != null || !p.Params.HitUnits || !projectiles.Contains(p)) continue;
+                if (p.PendingEnd != null || !p.Params.HitUnits || !p.IsActiveInList) continue;
                 ResolveProjectileHits(p);
             }
 
@@ -718,7 +935,10 @@ namespace Fbt.Core
             {
                 var p = stepProjectiles[i];
                 if (p.PendingEnd is ProjectileEnd reason && projectiles.Remove(p))
+                {
                     NotifyProjectileFinish(p, reason);
+                    QueueProjectilePoolReturn(p);
+                }
             }
             stepProjectiles.Clear();
         }
@@ -896,7 +1116,7 @@ namespace Fbt.Core
                     activeDamageTravelDir = prevProjTravel;
                     activeHit = prevHit;
                 }
-                if (p.PendingEnd != null || !projectiles.Contains(p)) break;
+                if (p.PendingEnd != null || !p.IsActiveInList) break;
                 if (p.Params.DestroyOnHit)
                 {
                     p.PendingEnd = ProjectileEnd.Hit;

@@ -368,8 +368,16 @@ namespace Fbt.Core
         {
             var slot = SlotOf(owner, chain);
             var read = chain != ValencinaRhythmChain.G && ValencinaTalents.HasContrappunto(owner) ? owner.FindAbility<ValencinaE>() : null;
-            owner.bufferedOrders.RemoveAll(o => o.Kind == OrderKind.Cast && o.AbilityIndex >= 0 && o.AbilityIndex < owner.abilities.Count
-                && (owner.abilities[o.AbilityIndex] == slot || (read != null && owner.abilities[o.AbilityIndex] == read)));
+            for (int i = owner.bufferedOrders.Count - 1; i >= 0; i--)
+            {
+                var o = owner.bufferedOrders[i];
+                if (o.Kind == OrderKind.Cast && o.AbilityIndex >= 0 && o.AbilityIndex < owner.abilities.Count)
+                {
+                    var ab = owner.abilities[o.AbilityIndex];
+                    if (ab == slot || (read != null && ab == read))
+                        owner.bufferedOrders.RemoveAt(i);
+                }
+            }
         }
 
         /// <summary>

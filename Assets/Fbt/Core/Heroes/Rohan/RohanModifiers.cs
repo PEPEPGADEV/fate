@@ -813,11 +813,16 @@ namespace Fbt.Core
 
         static bool NearAlly(Simulation sim, Unit unit)
         {
-            foreach (var other in sim.Units)
+            var units = sim.Units;
+            float approachDistSq = RohanBookData.ApproachDistance * RohanBookData.ApproachDistance;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var other = units[i];
                 if (other != unit && other.Kind == UnitKind.Hero && other.Team == unit.Team
                     && other.IsAlive && !other.IsHiddenFromMap
-                    && Vector2.DistanceSquared(unit.Position, other.Position) < RohanBookData.ApproachDistance * RohanBookData.ApproachDistance)
+                    && Vector2.DistanceSquared(unit.Position, other.Position) < approachDistSq)
                     return true;
+            }
             return false;
         }
 
@@ -829,9 +834,13 @@ namespace Fbt.Core
 
         static bool ShowsBack(Simulation sim, Unit unit)
         {
-            foreach (var other in sim.Units)
+            var units = sim.Units;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var other = units[i];
                 if (other.Kind == UnitKind.Hero && other.Team != unit.Team && Facing(sim, unit, other, true))
                     return true;
+            }
             return false;
         }
 

@@ -341,7 +341,7 @@ namespace Fbt.Core
             ushort startComp = 0;
             if (passThroughTerrain && Nav != null && Nav.IsLoaded)
                 Nav.ResolveZoneAndComponent(target.Position, out startZone, out startComp);
-            target.Knockback = new KnockbackState(target.Position, target.Position + direction * safeDist, duration,
+            target.Knockback = target.ObtainKnockback(target.Position, target.Position + direction * safeDist, duration,
                 caster?.Id ?? target.Id, 0f, safeHeight, sourceIdx, passThroughTerrain, startZone, startComp, sweepEnemies);
         }
 
@@ -429,16 +429,34 @@ namespace Fbt.Core
         internal bool IsKnockbackBlocked(Unit target, Unit attacker = null)
         {
             if (IsCounterBlocked(attacker, target) || IsSkillFollowUpBlocked(attacker, target, includeGraze: true)) return true;
+            EnsureAbilityCapabilities();
+            if (!anyKnockbackBlocker) return false;
             for (int i = 0; i < units.Count; i++)
             {
                 var owner = units[i];
-                for (int a = 0; a < owner.abilities.Count; a++)
+                if (!owner.hasKnockbackBlocker) continue;
+                uint mask = owner.knockbackBlockerMask;
+                while (mask != 0u)
                 {
+                    int a = TrailingZeroCount32(mask);
+                    mask &= mask - 1u;
+                    if (a >= owner.abilities.Count) break;
                     var ab = owner.abilities[a];
                     if (ab.BlocksTargetKnockback(owner, target)) return true;
                     if (!activeDamageIsCombo && ab is INonComboKnockbackGuardAbility kbGuard
                         && kbGuard.BlocksNonComboKnockback(this, owner, target))
                         return true;
+                }
+                if (owner.hasOverflowAbilities)
+                {
+                    for (int a = 32; a < owner.abilities.Count; a++)
+                    {
+                        var ab = owner.abilities[a];
+                        if (ab.BlocksTargetKnockback(owner, target)) return true;
+                        if (!activeDamageIsCombo && ab is INonComboKnockbackGuardAbility kbGuard
+                            && kbGuard.BlocksNonComboKnockback(this, owner, target))
+                            return true;
+                    }
                 }
             }
             return false;
@@ -494,7 +512,7 @@ namespace Fbt.Core
             int lo = Math.Clamp(minLevel, 0, 1);
             if (level >= lo && level <= 5 && caster != null)
             {
-                int bonus = caster.CombatLevelBonus;
+                int bonus = caster.CombatLevelBonusFor(level);
                 int effectiveLo = bonus < 0 && caster.AllowsZeroLevelReduction ? 0 : lo;
                 int raw = level + bonus;
                 int clamped = Math.Clamp(raw, effectiveLo, 5);
@@ -509,7 +527,7 @@ namespace Fbt.Core
         {
             if (level >= 1 && level <= 5 && caster != null)
             {
-                int bonus = caster.DefenseLevelBonus;
+                int bonus = caster.DefenseLevelBonusFor(level);
                 int clamped = bonus != 0 ? Math.Clamp(level + bonus, bonus < 0 && caster.AllowsZeroLevelReduction ? 0 : 1, 5) : level;
                 return TrainingDummyState.ApplyLevelMode(caster, clamped);
             }
@@ -520,7 +538,7 @@ namespace Fbt.Core
         {
             if (level >= 1 && level <= 5 && caster != null)
             {
-                int bonus = caster.ItemCombatLevelBonus;
+                int bonus = caster.ItemCombatLevelBonusFor(level);
                 int clamped = bonus != 0 ? Math.Clamp(level + bonus, bonus < 0 && caster.AllowsZeroLevelReduction ? 0 : 1, 5) : level;
                 return TrainingDummyState.ApplyLevelMode(caster, clamped);
             }
@@ -531,7 +549,7 @@ namespace Fbt.Core
         {
             if (level >= 1 && level <= 5 && caster != null)
             {
-                int bonus = caster.ItemDefenseLevelBonus;
+                int bonus = caster.ItemDefenseLevelBonusFor(level);
                 int clamped = bonus != 0 ? Math.Clamp(level + bonus, bonus < 0 && caster.AllowsZeroLevelReduction ? 0 : 1, 5) : level;
                 return TrainingDummyState.ApplyLevelMode(caster, clamped);
             }
@@ -721,9 +739,11 @@ namespace Fbt.Core
             if (target == null || !(rawAmount > 0f)) return 0f;
             float amount = magical ? rawAmount * (1f - target.MagicResistance) : rawAmount;
             var sourceHero = source == null ? null : (source.Kind == UnitKind.Hero ? source : GetHero(source));
-            amount *= source != null ? source.OutgoingDamageMultiplierFor(target) : 1f;
+            bool isDoT = activeDamageSource == DamageSourceKind.DamageOverTime;
+            bool isItem = activeDamageSource == DamageSourceKind.Item;
+            amount *= source != null ? source.OutgoingDamageMultiplierFor(target, isDoT, isItem) : 1f;
             if (source != null && source.SharesOwnerHealth && sourceHero != null && sourceHero != source)
-                amount *= sourceHero.OutgoingDamageMultiplierFor(target);
+                amount *= sourceHero.OutgoingDamageMultiplierFor(target, isDoT, isItem);
             float overtimeMult = Rounds.OvertimeDamageMultiplier;
             if (overtimeMult > 1f) amount *= overtimeMult;
             float dr = target.IncomingDamageReduction;
@@ -876,7 +896,9 @@ namespace Fbt.Core
         /// <summary>Applies damage on authority; on the client mirror predicts whether the hit would deal damage without mutating HP.</summary>
         internal bool PredictDamageHit(Unit caster, Unit target, float amount, float preResistanceAmount = -1f, bool isDirect = true)
         {
-            float scaled = amount * (caster?.OutgoingDamageMultiplierFor(target) ?? 1f);
+            bool isDoT = activeDamageSource == DamageSourceKind.DamageOverTime;
+            bool isItem = activeDamageSource == DamageSourceKind.Item;
+            float scaled = amount * (caster?.OutgoingDamageMultiplierFor(target, isDoT, isItem) ?? 1f);
             if (IsAuthority) return ApplyDamage(caster, target, amount, preResistanceAmount: preResistanceAmount, isDirect: isDirect) > 0f;
             return scaled > 0f && CanAffect(caster, target, isDirect);
         }
@@ -1503,11 +1525,12 @@ namespace Fbt.Core
         {
             if (!(amount > 0f) || !CanAffect(source, target, isDirect, bypassInvulnerability)) return 0f;
             bool isDoT = activeDamageSource == DamageSourceKind.DamageOverTime;
+            bool isItem = activeDamageSource == DamageSourceKind.Item;
             var sourceHeroForMult = source == null ? null : (source.Kind == UnitKind.Hero ? source : GetHero(source));
             bool skipDamageScaling = inContractMirrorDamage || inStoredDamageDetonation;
-            float mult = !skipDamageScaling && source != null ? source.OutgoingDamageMultiplierFor(target, isDoT) : 1f;
+            float mult = !skipDamageScaling && source != null ? source.OutgoingDamageMultiplierFor(target, isDoT, isItem) : 1f;
             if (!skipDamageScaling && source != null && source.SharesOwnerHealth && sourceHeroForMult != null && sourceHeroForMult != source)
-                mult *= sourceHeroForMult.OutgoingDamageMultiplierFor(target, isDoT);
+                mult *= sourceHeroForMult.OutgoingDamageMultiplierFor(target, isDoT, isItem);
             float overtimeMult = !skipDamageScaling ? Rounds.OvertimeDamageMultiplier : 1f;
             if (overtimeMult > 1f) mult *= overtimeMult;
             float charmAmount = (preResistanceAmount >= 0f ? preResistanceAmount : amount) * mult;

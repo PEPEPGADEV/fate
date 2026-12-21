@@ -368,9 +368,9 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2, BillyW.Of(bIlya).EffectiveCombatLevel(bIlya));
             Assert.AreEqual(2, BillyE.Of(bIlya).EffectiveCombatLevel(bIlya));
             Assert.AreEqual(2, BillyE.Of(bIlya).EffectiveDashDefenseLevel(bIlya));
-            Assert.AreEqual(3, BillyR.Of(bIlya).EffectiveCombatLevel(bIlya));
-            Assert.AreEqual(3, BillyT.Of(bIlya).EffectiveCombatLevel(bIlya));
-            Assert.AreEqual(4, BillyCombo.Of(bIlya).EffectiveCombatLevel(bIlya));
+            Assert.AreEqual(2, BillyR.Of(bIlya).EffectiveCombatLevel(bIlya));
+            Assert.AreEqual(2, BillyT.Of(bIlya).EffectiveCombatLevel(bIlya));
+            Assert.AreEqual(3, BillyCombo.Of(bIlya).EffectiveCombatLevel(bIlya));
         }
     }
 }

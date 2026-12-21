@@ -206,7 +206,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (!u.hasAttackClockCaptor || !u.IsAlive || u.ArePassivesDisabled || u.Id == sourceUnitId || u.Team == team || clock.capturedBy.Contains(u.Id)) continue;
+                if (!u.hasAttackClockCaptor || !u.IsAlive || u.ArePassivesDisabled || u.Id == sourceUnitId || u.Team == team || clock.IsCapturedBy(u.Id)) continue;
                 var d = IkkiD.Of(u);
                 if (d == null) continue;
                 float radius = d.EffectiveRadius(u);
@@ -217,7 +217,7 @@ namespace Fbt.Core
                 if (!activeOverdrive && (!d.IsPassiveReady(this, u) || HasSlowedAttack(u.Id))) continue;
 
                 clock.SlowOwnerId = u.Id;
-                clock.capturedBy.Add(u.Id);
+                clock.Capture(u.Id);
                 clock.SlowRemaining = d.EffectiveSlowDuration(u);
                 clock.SlowFactor = 1f - d.SlowPercent / 100f;
                 if (activeOverdrive)
@@ -243,9 +243,14 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                float dt = TickDt * u.TimeScaleFor(TimeChannel.Cooldown);
-                for (int a = 0; a < u.abilities.Count; a++)
+                uint mask = u.ticksCooldownWhileDeadMask;
+                if (mask == 0u && !u.hasOverflowAbilities) continue;
+                float dt = TickDt * u.CachedCooldownTimeScale;
+                while (mask != 0u)
                 {
+                    int a = TrailingZeroCount32(mask);
+                    mask &= mask - 1u;
+                    if (a >= u.abilities.Count) break;
                     var ab = u.abilities[a];
                     if (ab.TicksCooldownWhileDead && ab.CooldownRemaining > 0f)
                         ab.CooldownRemaining = ab.CooldownRemaining - dt <= Epsilon ? 0f : ab.CooldownRemaining - dt;
@@ -253,6 +258,19 @@ namespace Fbt.Core
                         d.PassiveCooldownRemaining = Wtf || d.PassiveCooldownRemaining - dt <= Epsilon
                             ? 0f
                             : d.PassiveCooldownRemaining - dt;
+                }
+                if (u.hasOverflowAbilities)
+                {
+                    for (int a = 32; a < u.abilities.Count; a++)
+                    {
+                        var ab = u.abilities[a];
+                        if (ab.TicksCooldownWhileDead && ab.CooldownRemaining > 0f)
+                            ab.CooldownRemaining = ab.CooldownRemaining - dt <= Epsilon ? 0f : ab.CooldownRemaining - dt;
+                        if (ab is IkkiD d && d.PassiveCooldownRemaining > 0f)
+                            d.PassiveCooldownRemaining = Wtf || d.PassiveCooldownRemaining - dt <= Epsilon
+                                ? 0f
+                                : d.PassiveCooldownRemaining - dt;
+                    }
                 }
             }
         }

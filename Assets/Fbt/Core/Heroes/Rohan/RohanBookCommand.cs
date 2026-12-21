@@ -175,8 +175,14 @@ namespace Fbt.Core
                 // Use the roster, so death and fog do not reroll the hand mid-round.
                 int opponents = 0;
                 if (sim != null && owner != null)
-                    foreach (var u in sim.Units)
+                {
+                    var units = sim.Units;
+                    for (int i = 0; i < units.Count; i++)
+                    {
+                        var u = units[i];
                         if (Simulation.IsRoundHero(u) && u.Team != owner.Team && ++opponents == 2) break;
+                    }
+                }
                 bool teams = opponents > 1;
                 DealDistinct3Weighted(RohanBookData.ConditionCount, ref condHeat, out cond0, out cond1, out cond2,
                     teams ? (byte)0 : (byte)RohanBookCondition.ApproachAlly);

@@ -68,8 +68,15 @@ namespace Fbt.Core
 
                 if (refPos < 0 || pos - refPos > MaxDistance || ReadUInt32(src, refPos) != seq)
                 {
-                    pos++;
+                    pos += 1 + ((pos - anchor) >> 6);
                     continue;
+                }
+
+                // Extend match backward over any bytes skipped during accelerated search.
+                while (pos > anchor && refPos > 0 && src[pos - 1] == src[refPos - 1])
+                {
+                    pos--;
+                    refPos--;
                 }
 
                 // Extend match forward.
@@ -281,6 +288,9 @@ namespace Fbt.Core
         }
 
         static uint ReadUInt32(byte[] buf, int offset) =>
-            BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(offset, 4));
+            (uint)buf[offset]
+            | ((uint)buf[offset + 1] << 8)
+            | ((uint)buf[offset + 2] << 16)
+            | ((uint)buf[offset + 3] << 24);
     }
 }

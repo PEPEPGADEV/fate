@@ -115,6 +115,7 @@ namespace Fbt.Core
         public override bool CanSteerActive(Unit caster) =>
             Stage == RicardoRStage.Dashing || Stage == RicardoRStage.SkyCarry;
         internal override bool AffectsUnitHeight => true;
+        internal override bool CanElevateOtherUnits => true;
 
         protected internal override bool CanCast(Simulation sim, Unit caster) => !Active;
         internal override bool BlocksActions(Unit caster) => Active;

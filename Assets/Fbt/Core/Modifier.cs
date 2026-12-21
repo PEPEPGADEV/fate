@@ -8,6 +8,7 @@ namespace Fbt.Core
     public abstract class Modifier
     {
         internal int CachedTypeId = -1;
+        internal bool IsAttached;
         public Unit Parent { get; internal set; }
         public Unit Caster { get; internal set; }
         /// <summary>Simulated seconds left, on the parent's clock.</summary>
@@ -93,6 +94,8 @@ namespace Fbt.Core
         public virtual float OutgoingDamageFactor => 1f;
         public virtual float OutgoingDamageFactorAgainst(Unit target) => 1f;
         public virtual bool AffectsDamageOverTime => true;
+        /// <summary>True when this modifier's outgoing damage scaling also applies to active items.</summary>
+        public virtual bool OutgoingDamageAppliesToItems => true;
         public virtual float IncomingDamageReductionPercent => 0f;
         public virtual float IncomingDamageAmpPercent => 0f;
         /// <summary>Source-aware incoming damage multiplier (e.g. Contract x2 from partner's allies).</summary>
@@ -119,6 +122,10 @@ namespace Fbt.Core
         public virtual float ResourceGainPercent => 0f;
         public virtual int CombatLevelBonus => 0;
         public virtual int DefenseLevelBonus => CombatLevelBonus;
+        /// <summary>Maximum LVL this modifier's positive combat LVL bonus can raise an ability up to (default 5 = uncapped).</summary>
+        public virtual int CombatLevelBonusCap => 5;
+        /// <summary>Maximum LVL this modifier's positive defense LVL bonus can raise a defense up to (defaults to <see cref="CombatLevelBonusCap"/>).</summary>
+        public virtual int DefenseLevelBonusCap => CombatLevelBonusCap;
         /// <summary>When true, negative level modifiers may reduce LVL 1 skills, items, and shields down to weak LVL 0 (instead of clamping at LVL 1).</summary>
         public virtual bool CanLowerLevelToZero => false;
         /// <summary>True when this modifier's LVL bonuses also apply to active items; hero self-buffs override to false so LVL only boosts skills.</summary>
@@ -385,16 +392,21 @@ namespace Fbt.Core
         }
     }
 
-    /// <summary>Ilyasviel F buff: outgoing damage %, resource gain %, and (when upgraded) +1 Combat LVL (up to 5).</summary>
+    /// <summary>Ilyasviel F buff: hero outgoing damage %, resource gain %, and (when upgraded) +1 Combat/Defense LVL capped at LVL 2; does not affect items.</summary>
     public sealed class IlyasvielBlessingModifier : Modifier
     {
+        public const int UpgradedLevelCap = 2;
+
         public float DamagePct { get; internal set; }
         public float GainPct { get; internal set; }
         public float TotalDuration { get; internal set; } = 15f;
         public int LevelBonus { get; internal set; } = 1;
         public override float OutgoingDamagePercent => DamagePct;
+        public override bool OutgoingDamageAppliesToItems => false;
         public override float ResourceGainPercent => GainPct;
         public override int CombatLevelBonus => LevelBonus;
+        public override int CombatLevelBonusCap => UpgradedLevelCap;
+        public override bool CombatLevelAppliesToItems => false;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs && strong;
 
         public static IlyasvielBlessingModifier Of(Unit unit)

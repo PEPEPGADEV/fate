@@ -103,6 +103,7 @@ namespace Fbt.Vfx
 
         static void IgnoreDisabled(Kv input)
         {
+            if (!KvAudit.Enabled || input.Data == null) return;
             foreach (var key in new List<string>(input.Data.Keys)) input.Ignore(key, "the layer is disabled or is not a colour layer");
         }
 

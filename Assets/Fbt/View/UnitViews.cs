@@ -639,7 +639,9 @@ namespace Fbt.View
             RohanHudTearVfx.DisposeSharedAssets();
             SkillFxLayer.DisposeSharedAssets();
             ValencinaFx.DisposeSharedAssets();
+            HoverOutlineRenderFeature.DisposeMysticEyesResources();
             ViewRuntimeUtils.DisposeSharedAssets();
+            ReleasePrewarmedAudio();
             ResetPrecacheState();
         }
 
@@ -709,6 +711,7 @@ namespace Fbt.View
                 RestoreEnvironmentAudioMuffle();
                 indexedEventsWorld = null;
                 Bind(null);
+                SyncMatchAudioLifecycle(null);
                 ViewClock.GlobalTimeScale = 1f;
                 ViewClock.OwnTimeScale = 1f;
                 ViewClock.ResetEnvironmentMuffle();
@@ -717,6 +720,7 @@ namespace Fbt.View
                 return;
             }
             Bind(client);
+            SyncMatchAudioLifecycle(client);
 
             var world = client.World;
             StepPrecache(world);

@@ -194,7 +194,7 @@ namespace Fbt.View
                 DutchRollDegrees = rollDeg,
                 FarClipPlane = farClipMeters,
                 BlackBackdrop = blackBackdrop,
-                HideHud = true,
+                HideHud = false,
             });
         }
     }

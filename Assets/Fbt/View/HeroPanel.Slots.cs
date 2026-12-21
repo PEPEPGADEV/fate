@@ -7,6 +7,7 @@ namespace Fbt.View
     public sealed partial class HeroPanel
     {
         VisualElement portraitFallback, comboFallback;
+        ulong sealedShakeActiveMask;
 
         void UpdateSlot(Slot slot, float now)
         {
@@ -215,7 +216,12 @@ namespace Fbt.View
                         slot.Image.style.backgroundImage = slot.ShownIcon != null
                             ? new StyleBackground(slot.ShownIcon)
                             : new StyleBackground(StyleKeyword.None);
-                        slot.Root.style.translate = new Translate(0f, 0f);
+                        ulong shakeBit = (uint)slot.SlotIndex < 64u ? (1UL << slot.SlotIndex) : 0UL;
+                        if (shakeBit == 0UL || (sealedShakeActiveMask & shakeBit) != 0UL)
+                        {
+                            sealedShakeActiveMask &= ~shakeBit;
+                            slot.Root.style.translate = new Translate(0f, 0f);
+                        }
                         HudChrome.SetDisplay(slot.SealedFlash, false);
                         HudChrome.SetDisplay(slot.SealedFlyer, false);
                         if (slot.SealedScraps != null)
@@ -253,7 +259,7 @@ namespace Fbt.View
             HudChrome.SetClass(slot.Root, "sealed", sealedSlot);
             HudChrome.SetClass(slot.Root, "passive", passive);
             HudChrome.SetClass(slot.Root, "passive-off", passiveOff);
-            HudChrome.SetClass(slot.Root, "recast", recast && !toggled);
+            HudChrome.SetClass(slot.Root, "recast", recast && !toggled && usable);
             HudChrome.SetClass(slot.Root, "highlighted", slotHighlighted && !toggled);
             HudChrome.SetClass(slot.Root, "toggled", toggled);
             HudChrome.SetClass(slot.Root, "casting", casting);
@@ -266,7 +272,7 @@ namespace Fbt.View
             HudChrome.SetClass(slot.Root, "rejected", !IsReadOnlyInspect && now < slot.RejectUntil);
         }
 
-        static void StepSealedSlotTearFx(Slot slot, bool sealedSlot, float now)
+        void StepSealedSlotTearFx(Slot slot, bool sealedSlot, float now)
         {
             if (!sealedSlot) return;
             float elapsed = now - slot.SealedAnimStart;
@@ -275,15 +281,18 @@ namespace Fbt.View
             const float flyDur = 0.62f;
 
             // 1. Violent slot jolt/shake when torn out
+            ulong shakeBit = (uint)slot.SlotIndex < 64u ? (1UL << slot.SlotIndex) : 0UL;
             if (elapsed >= 0f && elapsed < shakeDur)
             {
                 float k = 1f - elapsed / shakeDur;
                 float sx = Mathf.Sin(elapsed * 88f) * 5.5f * k;
                 float sy = Mathf.Cos(elapsed * 72f) * 3.8f * k;
                 slot.Root.style.translate = new Translate(sx, sy);
+                sealedShakeActiveMask |= shakeBit;
             }
-            else
+            else if (shakeBit == 0UL || (sealedShakeActiveMask & shakeBit) != 0UL)
             {
+                sealedShakeActiveMask &= ~shakeBit;
                 slot.Root.style.translate = new Translate(0f, 0f);
             }
 
@@ -462,6 +471,7 @@ namespace Fbt.View
             shownComboVal = -1;
             abilities.Clear();
             slots.Clear();
+            sealedShakeActiveMask = 0UL;
             comboSlot = null;
 
             var look = HeroVisual.For(loadout);
@@ -580,7 +590,7 @@ namespace Fbt.View
                 slot.Image.Add(slot.SealedOverlay);
 
                 // Moment-of-rip flash + flying ripped-off skill card + paper scraps (hero-agnostic tear animation)
-                slot.SealedFlash = new VisualElement { name = "slot-sealed-flash", pickingMode = PickingMode.Ignore };
+                slot.SealedFlash = new VisualElement { name = "slot-sealed-flash", pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicTransform | UsageHints.DynamicColor };
                 slot.SealedFlash.style.position = Position.Absolute;
                 slot.SealedFlash.style.left = -8;
                 slot.SealedFlash.style.right = -8;
@@ -594,7 +604,7 @@ namespace Fbt.View
                 slot.SealedFlash.style.display = DisplayStyle.None;
                 slot.Image.Add(slot.SealedFlash);
 
-                slot.SealedFlyer = new VisualElement { name = "slot-sealed-flyer", pickingMode = PickingMode.Ignore };
+                slot.SealedFlyer = new VisualElement { name = "slot-sealed-flyer", pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicTransform | UsageHints.DynamicColor };
                 slot.SealedFlyer.style.position = Position.Absolute;
                 slot.SealedFlyer.style.left = 3;
                 slot.SealedFlyer.style.right = 3;
@@ -618,7 +628,7 @@ namespace Fbt.View
                 slot.SealedScraps = new VisualElement[4];
                 for (int s = 0; s < slot.SealedScraps.Length; s++)
                 {
-                    var sc = new VisualElement { name = $"slot-sealed-scrap-{s}", pickingMode = PickingMode.Ignore };
+                    var sc = new VisualElement { name = $"slot-sealed-scrap-{s}", pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicTransform | UsageHints.DynamicColor };
                     sc.style.position = Position.Absolute;
                     sc.style.left = 22;
                     sc.style.top = 22;

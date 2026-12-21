@@ -11,6 +11,7 @@ namespace Fbt.View
         static string cachedIkkiReadyBadge, cachedIkkiReadyCombo;
         static int lastIkkiDrainCenti = int.MinValue;
         static string cachedIkkiDrainBadge;
+        static readonly string IkkiBookEmpowerBadge = $"+{IkkiTalents.BookMasteryEmpoweredQDamageBonusPct:0}%";
 
         static void ResolveIkkiBlinkLabels(out string readyBadge, out string readyCombo)
         {
@@ -159,7 +160,7 @@ namespace Fbt.View
                     Kind = HudBuffKind.Buff,
                     Icon = icon,
                     Glyph = icon == null ? "Q+" : null,
-                    Badge = $"+{IkkiTalents.BookMasteryEmpoweredQDamageBonusPct:0}%",
+                    Badge = IkkiBookEmpowerBadge,
                     Remaining = empower.Remaining,
                     Fraction = IkkiTalents.BookMasteryEmpoweredQDuration > 0f
                         ? Mathf.Clamp01(empower.Remaining / IkkiTalents.BookMasteryEmpoweredQDuration)

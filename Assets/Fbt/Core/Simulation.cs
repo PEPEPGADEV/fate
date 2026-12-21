@@ -24,6 +24,10 @@ namespace Fbt.Core
         readonly List<Unit> units = new List<Unit>();
         readonly List<SimEvent> events = new List<SimEvent>();
         readonly List<Modifier> stepModifiers = new List<Modifier>();
+        readonly List<(Unit owner, IDynamicTerrainAbility ability)> dynamicTerrainSources = new List<(Unit, IDynamicTerrainAbility)>(4);
+        readonly List<(Unit owner, Ability ability)> crossUnitHeightSources = new List<(Unit, Ability)>(8);
+        List<Modifier>[] modifierPools;
+        const int MaxPooledModifiersPerType = 12;
         readonly NavPathfinder pathfinder = new NavPathfinder();
         MapNavGrid baseNav;
         MapNavGrid dynamicNav;
@@ -37,6 +41,45 @@ namespace Fbt.Core
         bool anyDynamicTerrain;
         bool anyVisionIsolation;
         bool anyInteractivePropBatter;
+        bool anyKnockbackBlocker;
+
+        static readonly byte[] DeBruijn32 =
+        {
+            0, 1, 28, 2, 29, 14, 24, 3, 30, 22, 20, 15, 25, 17, 4, 8,
+            31, 27, 13, 23, 21, 19, 16, 7, 26, 12, 18, 6, 11, 5, 10, 9
+        };
+
+        static int TrailingZeroCount32(uint v) =>
+            DeBruijn32[((uint)((int)v & -(int)v) * 0x077CB531u) >> 27];
+
+        internal Modifier RentPooledModifier(int modTypeId)
+        {
+            if (modifierPools == null || (uint)modTypeId >= (uint)modifierPools.Length) return null;
+            var bucket = modifierPools[modTypeId];
+            if (bucket == null || bucket.Count == 0) return null;
+            int last = bucket.Count - 1;
+            var m = bucket[last];
+            bucket.RemoveAt(last);
+            return m;
+        }
+
+        internal void ReturnPooledModifier(Modifier m)
+        {
+            if (m == null) return;
+            m.Parent = null;
+            m.Caster = null;
+            m.Remaining = 0f;
+            m.IsAttached = false;
+            int id = ModifierTypes.IdOf(m);
+            if (id < 0) return;
+            if (modifierPools == null)
+                modifierPools = new List<Modifier>[Math.Max(256, id + 16)];
+            else if (id >= modifierPools.Length)
+                Array.Resize(ref modifierPools, Math.Max(modifierPools.Length * 2, id + 16));
+            var bucket = modifierPools[id] ??= new List<Modifier>(4);
+            if (bucket.Count < MaxPooledModifiersPerType)
+                bucket.Add(m);
+        }
 
         public IReadOnlyList<SimEvent> Events => events;
         public MapNavGrid Nav
@@ -110,6 +153,7 @@ namespace Fbt.Core
 
         public Simulation(bool isAuthority = true, MapNavGrid nav = null)
         {
+            projectiles = new ProjectileList(this);
             IsAuthority = isAuthority;
             Nav = nav;
         }
@@ -183,33 +227,60 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
+                var mods = u.modifiers;
+                int modCount = mods.Count;
                 if (!u.IsAlive)
                 {
+                    float cdFactor = 1f;
+                    if (u.cooldownTickRateModCount > 0)
+                    {
+                        for (int m = 0; m < modCount; m++)
+                        {
+                            float c = mods[m].CooldownTickRateMultiplier;
+                            if (c != 1f) cdFactor *= Math.Max(0.01f, c);
+                        }
+                    }
+                    u.hasGlobalTimeSlow = false;
+                    u.cachedModTimeScaleFactor = 1f;
+                    u.cachedCdModFactor = cdFactor;
                     u.SetEffectiveTimeScale(u.BaseTimeScale);
                     continue;
                 }
-                var mods = u.modifiers;
-                if (mods.Count == 0)
+                if (modCount == 0)
                 {
+                    u.hasGlobalTimeSlow = false;
+                    u.cachedModTimeScaleFactor = 1f;
+                    u.cachedCdModFactor = 1f;
                     u.SetEffectiveTimeScale(u.BaseTimeScale);
                     continue;
                 }
                 IGlobalTimeSlowModifier slow = null;
                 float modFactor = 1f;
-                for (int m = 0; m < mods.Count; m++)
+                float cdModFactor = 1f;
+                bool checkCd = u.cooldownTickRateModCount > 0;
+                for (int m = 0; m < modCount; m++)
                 {
                     var mod = mods[m];
                     if (slow == null && mod is IGlobalTimeSlowModifier g) slow = g;
                     float f = mod.UnitTimeScaleFactor;
                     if (f != 1f) modFactor *= Math.Max(0.0001f, f);
+                    if (checkCd)
+                    {
+                        float c = mod.CooldownTickRateMultiplier;
+                        if (c != 1f) cdModFactor *= Math.Max(0.01f, c);
+                    }
                 }
+                u.cachedModTimeScaleFactor = modFactor;
+                u.cachedCdModFactor = cdModFactor;
                 if (slow != null)
                 {
+                    u.hasGlobalTimeSlow = true;
                     global *= slow.GlobalTimeFactor;
                     u.SetEffectiveTimeScale(slow.PinnedOwnerTimeScale * modFactor);
                 }
                 else
                 {
+                    u.hasGlobalTimeSlow = false;
                     u.SetEffectiveTimeScale(u.BaseTimeScale * modFactor);
                 }
             }
@@ -225,8 +296,8 @@ namespace Fbt.Core
                         u.SetEffectiveTimeScale(u.BaseTimeScale * globalScale);
                         continue;
                     }
-                    if (FindGlobalTimeSlow(u) != null) continue;
-                    u.SetEffectiveTimeScale(u.BaseTimeScale * globalScale * u.ModifierTimeScaleFactor());
+                    if (u.hasGlobalTimeSlow) continue;
+                    u.SetEffectiveTimeScale(u.BaseTimeScale * globalScale * u.cachedModTimeScaleFactor);
                 }
             }
         }
@@ -245,15 +316,32 @@ namespace Fbt.Core
             bool anyDynamic = false;
             bool anyVisIso = false;
             bool anyPropClutter = false;
+            bool anyKbBlocker = false;
+            dynamicTerrainSources.Clear();
+            crossUnitHeightSources.Clear();
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
                 if (u.hasHeightAbility) anyHeight = true;
                 if (u.hasProjectileSpeedModifier) anyProjSpeed = true;
                 if (u.hasSpatialBarrier) anyBarrier = true;
-                if (u.hasDynamicTerrain) anyDynamic = true;
+                if (u.hasDynamicTerrain)
+                {
+                    anyDynamic = true;
+                    for (int a = 0; a < u.abilities.Count; a++)
+                        if (u.abilities[a] is IDynamicTerrainAbility dt)
+                            dynamicTerrainSources.Add((u, dt));
+                }
                 if (u.hasVisionIsolation) anyVisIso = true;
                 if (u.hasPropClutterAbility) anyPropClutter = true;
+                if (u.hasKnockbackBlocker) anyKbBlocker = true;
+                if (u.hasCrossUnitHeightAbility)
+                {
+                    anyHeight = true;
+                    for (int a = 0; a < u.abilities.Count; a++)
+                        if (u.abilities[a].CanElevateOtherUnits)
+                            crossUnitHeightSources.Add((u, u.abilities[a]));
+                }
             }
             anyUnitHasHeightAbility = anyHeight;
             anyProjectileSpeedModifier = anyProjSpeed;
@@ -261,14 +349,8 @@ namespace Fbt.Core
             anyDynamicTerrain = anyDynamic;
             anyVisionIsolation = anyVisIso;
             anyInteractivePropBatter = anyPropClutter;
+            anyKnockbackBlocker = anyKbBlocker;
             cachedTopologyVersion = abilityTopologyVersion;
-        }
-
-        static IGlobalTimeSlowModifier FindGlobalTimeSlow(Unit unit)
-        {
-            for (int i = 0; i < unit.modifiers.Count; i++)
-                if (unit.modifiers[i] is IGlobalTimeSlowModifier slow) return slow;
-            return null;
         }
 
         /// <summary>
@@ -322,8 +404,19 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                for (int a = 0; a < u.abilities.Count; a++)
+                uint mask = u.stepAlwaysMask;
+                while (mask != 0u)
+                {
+                    int a = TrailingZeroCount32(mask);
+                    mask &= mask - 1u;
+                    if (a >= u.abilities.Count) break;
                     using (Acting(u, a)) u.abilities[a].StepAlways(this, u);
+                }
+                if (u.hasOverflowAbilities)
+                {
+                    for (int a = 32; a < u.abilities.Count; a++)
+                        using (Acting(u, a)) u.abilities[a].StepAlways(this, u);
+                }
             }
             for (int i = 0; i < units.Count; i++)
             {
@@ -332,8 +425,8 @@ namespace Fbt.Core
                 {
                     float deadDt = TickDt * unit.TimeScale;
                     float deadCdDt = unit.Kind == UnitKind.Master
-                        ? TickDt * (GetMasterTargetHero(unit)?.TimeScaleFor(TimeChannel.Cooldown) ?? unit.TimeScaleFor(TimeChannel.Cooldown))
-                        : TickDt * unit.TimeScaleFor(TimeChannel.Cooldown);
+                        ? TickDt * (GetMasterTargetHero(unit)?.CachedCooldownTimeScale ?? unit.CachedCooldownTimeScale)
+                        : TickDt * unit.CachedCooldownTimeScale;
                     for (int a = 0; a < unit.abilities.Count; a++)
                     {
                         var ab = unit.abilities[a];
@@ -341,17 +434,28 @@ namespace Fbt.Core
                             && !(Rounds.Duel.IsActive && ab is MasterAbilityBase mab && mab.IsCommonSeal))
                             ab.CooldownRemaining = ab.CooldownRemaining - deadCdDt <= Epsilon ? 0f : ab.CooldownRemaining - deadCdDt;
                     }
-                    for (int a = 0; a < unit.abilities.Count; a++)
+                    uint deadMask = unit.stepWhileDeadMask;
+                    while (deadMask != 0u)
+                    {
+                        int a = TrailingZeroCount32(deadMask);
+                        deadMask &= deadMask - 1u;
+                        if (a >= unit.abilities.Count) break;
                         using (Acting(unit, a)) unit.abilities[a].StepWhileDead(this, unit, deadDt);
+                    }
+                    if (unit.hasOverflowAbilities)
+                    {
+                        for (int a = 32; a < unit.abilities.Count; a++)
+                            using (Acting(unit, a)) unit.abilities[a].StepWhileDead(this, unit, deadDt);
+                    }
                     if (unit.modifiers.Count > 0)
                     {
                         bool deadSync = false;
                         stepModifiers.Clear();
-                        stepModifiers.AddRange(unit.modifiers);
+                        unit.modifiers.CopyTo(stepModifiers);
                         for (int m = stepModifiers.Count - 1; m >= 0; m--)
                         {
                             var mod = stepModifiers[m];
-                            if (!unit.modifiers.Contains(mod)) continue;
+                            if (!mod.IsAttached) continue;
                             if (mod.SurvivesDeath && !mod.InfiniteDuration)
                             {
                                 int modAbIdx = mod.DamageRecapAbilityIndex(mod.Caster);
@@ -390,10 +494,22 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var unit = units[i];
-                for (int a = 0; a < unit.abilities.Count; a++)
+                uint followMask = unit.followAfterDashesMask;
+                while (followMask != 0u)
                 {
+                    int a = TrailingZeroCount32(followMask);
+                    followMask &= followMask - 1u;
+                    if (a >= unit.abilities.Count) break;
                     using (BeginAbilityDamageScope(unit, a))
                         unit.abilities[a].FollowAfterDashes(this, unit);
+                }
+                if (unit.hasOverflowAbilities)
+                {
+                    for (int a = 32; a < unit.abilities.Count; a++)
+                    {
+                        using (BeginAbilityDamageScope(unit, a))
+                            unit.abilities[a].FollowAfterDashes(this, unit);
+                    }
                 }
             }
             int drop = 0;
@@ -428,14 +544,11 @@ namespace Fbt.Core
         {
             if (mover == null) return false;
             EnsureAbilityCapabilities();
-            if (!anyDynamicTerrain) return false;
-            for (int i = 0; i < units.Count; i++)
+            int count = dynamicTerrainSources.Count;
+            for (int i = 0; i < count; i++)
             {
-                var u = units[i];
-                if (!u.hasDynamicTerrain) continue;
-                for (int a = 0; a < u.abilities.Count; a++)
-                    if (u.abilities[a] is IDynamicTerrainAbility dt && dt.HasTerrainBypassFor(u, mover))
-                        return true;
+                var (u, dt) = dynamicTerrainSources[i];
+                if (dt.HasTerrainBypassFor(u, mover)) return true;
             }
             return false;
         }
@@ -444,14 +557,11 @@ namespace Fbt.Core
         {
             if (mover == null) return false;
             EnsureAbilityCapabilities();
-            if (!anyDynamicTerrain) return false;
-            for (int i = 0; i < units.Count; i++)
+            int count = dynamicTerrainSources.Count;
+            for (int i = 0; i < count; i++)
             {
-                var u = units[i];
-                if (!u.hasDynamicTerrain) continue;
-                for (int a = 0; a < u.abilities.Count; a++)
-                    if (u.abilities[a] is IDynamicTerrainAbility dt && dt.IsPointInTerrainBypass(u, mover, point))
-                        return true;
+                var (u, dt) = dynamicTerrainSources[i];
+                if (dt.IsPointInTerrainBypass(u, mover, point)) return true;
             }
             return false;
         }
@@ -461,14 +571,11 @@ namespace Fbt.Core
             next = from;
             if (mover == null) return false;
             EnsureAbilityCapabilities();
-            if (!anyDynamicTerrain) return false;
-            for (int i = 0; i < units.Count; i++)
+            int count = dynamicTerrainSources.Count;
+            for (int i = 0; i < count; i++)
             {
-                var u = units[i];
-                if (!u.hasDynamicTerrain) continue;
-                for (int a = 0; a < u.abilities.Count; a++)
-                    if (u.abilities[a] is IDynamicTerrainAbility dt && dt.TrySlideAlongTerrainBypass(u, mover, from, goal, budget, out next))
-                        return true;
+                var (u, dt) = dynamicTerrainSources[i];
+                if (dt.TrySlideAlongTerrainBypass(u, mover, from, goal, budget, out next)) return true;
             }
             return false;
         }
@@ -477,14 +584,11 @@ namespace Fbt.Core
         {
             if (mover == null) return false;
             EnsureAbilityCapabilities();
-            if (!anyDynamicTerrain) return false;
-            for (int i = 0; i < units.Count; i++)
+            int count = dynamicTerrainSources.Count;
+            for (int i = 0; i < count; i++)
             {
-                var u = units[i];
-                if (!u.hasDynamicTerrain) continue;
-                for (int a = 0; a < u.abilities.Count; a++)
-                    if (u.abilities[a] is IDynamicTerrainAbility dt && dt.TryBuildTerrainBypassPath(this, u, mover, from, goal, outWaypoints))
-                        return true;
+                var (u, dt) = dynamicTerrainSources[i];
+                if (dt.TryBuildTerrainBypassPath(this, u, mover, from, goal, outWaypoints)) return true;
             }
             return false;
         }
@@ -525,7 +629,8 @@ namespace Fbt.Core
             safe = to;
             normal = Vector2.Zero;
             EnsureAbilityCapabilities();
-            if (!anyDynamicTerrain) return false;
+            int count = dynamicTerrainSources.Count;
+            if (count == 0) return false;
             if (mover != null && (mover.HasFreePathing || mover.IsComboProtected || mover.IsComboAnchored || IsPointInTerrainBypass(mover, from) || IsPointInTerrainBypass(mover, to)))
                 return false;
 
@@ -533,23 +638,19 @@ namespace Fbt.Core
             float bestDistSq = float.PositiveInfinity;
             var bestSafe = to;
             var bestNormal = Vector2.Zero;
-            for (int i = 0; i < units.Count; i++)
+            for (int i = 0; i < count; i++)
             {
-                var u = units[i];
-                if (!u.hasDynamicTerrain) continue;
-                for (int a = 0; a < u.abilities.Count; a++)
+                var (u, dt) = dynamicTerrainSources[i];
+                if (dt.HasDynamicObstacles
+                    && dt.TraceDynamicObstacle(this, u, mover, from, to, moverRadius, out var candSafe, out var candNormal))
                 {
-                    if (u.abilities[a] is IDynamicTerrainAbility dt && dt.HasDynamicObstacles
-                        && dt.TraceDynamicObstacle(this, u, mover, from, to, moverRadius, out var candSafe, out var candNormal))
+                    float dSq = Vector2.DistanceSquared(from, candSafe);
+                    if (dSq < bestDistSq)
                     {
-                        float dSq = Vector2.DistanceSquared(from, candSafe);
-                        if (dSq < bestDistSq)
-                        {
-                            bestDistSq = dSq;
-                            bestSafe = candSafe;
-                            bestNormal = candNormal;
-                            hitAny = true;
-                        }
+                        bestDistSq = dSq;
+                        bestSafe = candSafe;
+                        bestNormal = candNormal;
+                        hitAny = true;
                     }
                 }
             }
@@ -562,20 +663,16 @@ namespace Fbt.Core
         internal bool IsPointBlockedByDynamicObstacle(Unit mover, Vector2 point, float moverRadius)
         {
             EnsureAbilityCapabilities();
-            if (!anyDynamicTerrain) return false;
+            int count = dynamicTerrainSources.Count;
+            if (count == 0) return false;
             if (mover != null && (mover.HasFreePathing || mover.IsComboProtected || mover.IsComboAnchored || IsPointInTerrainBypass(mover, point)))
                 return false;
 
-            for (int i = 0; i < units.Count; i++)
+            for (int i = 0; i < count; i++)
             {
-                var u = units[i];
-                if (!u.hasDynamicTerrain) continue;
-                for (int a = 0; a < u.abilities.Count; a++)
-                {
-                    if (u.abilities[a] is IDynamicTerrainAbility dt && dt.HasDynamicObstacles
-                        && dt.IsPointInsideDynamicObstacle(u, mover, point, moverRadius))
-                        return true;
-                }
+                var (u, dt) = dynamicTerrainSources[i];
+                if (dt.HasDynamicObstacles && dt.IsPointInsideDynamicObstacle(u, mover, point, moverRadius))
+                    return true;
             }
             return false;
         }
@@ -584,18 +681,15 @@ namespace Fbt.Core
         {
             if (mover == null || attackLevel <= 0) return false;
             EnsureAbilityCapabilities();
-            if (!anyDynamicTerrain) return false;
+            int count = dynamicTerrainSources.Count;
+            if (count == 0) return false;
             bool breached = false;
-            for (int i = 0; i < units.Count; i++)
+            for (int i = 0; i < count; i++)
             {
-                var u = units[i];
-                if (!u.hasDynamicTerrain) continue;
-                for (int a = 0; a < u.abilities.Count; a++)
-                {
-                    if (u.abilities[a] is IDynamicTerrainAbility dt && dt.HasDynamicObstacles
-                        && dt.TryBreachDynamicObstacle(this, u, mover, from, to, moverRadius, attackLevel, attackLevelClampDelta))
-                        breached = true;
-                }
+                var (u, dt) = dynamicTerrainSources[i];
+                if (dt.HasDynamicObstacles
+                    && dt.TryBreachDynamicObstacle(this, u, mover, from, to, moverRadius, attackLevel, attackLevelClampDelta))
+                    breached = true;
             }
             return breached;
         }
@@ -635,7 +729,7 @@ namespace Fbt.Core
             {
                 var u = units[i];
                 if (u.Kind != UnitKind.Hero) continue;
-                float dt = TickDt * u.TimeScaleFor(TimeChannel.Cooldown);
+                float dt = TickDt * u.CachedCooldownTimeScale;
                 for (int s = 0; s < u.inventory.Length; s++)
                 {
                     if (u.inventory[s].IsEmpty) continue;
@@ -650,10 +744,22 @@ namespace Fbt.Core
                         if (u.inventory[s].RefundRemaining <= 0f) { u.inventory[s].RefundCharges = 0; u.inventory[s].RefundUnitCost = 0; }
                     }
                 }
-                for (int id = 1; id < u.itemCooldowns.Length; id++)
+                ulong cdMask = u.activeItemCooldownMask;
+                while (cdMask != 0UL)
                 {
-                    if (u.itemCooldowns[id] > 0f)
-                        u.itemCooldowns[id] = u.itemCooldowns[id] - dt <= Epsilon ? 0f : u.itemCooldowns[id] - dt;
+                    int id = TrailingZeroCount64(cdMask);
+                    cdMask &= cdMask - 1UL;
+                    float rem = u.itemCooldowns[id];
+                    if (rem > 0f)
+                        u.itemCooldowns[id] = rem - dt <= Epsilon ? 0f : rem - dt;
+                    else
+                        u.activeItemCooldownMask &= ~(1UL << id);
+                }
+                for (int id = 64; id < u.itemCooldowns.Length; id++)
+                {
+                    float rem = u.itemCooldowns[id];
+                    if (rem > 0f)
+                        u.itemCooldowns[id] = rem - dt <= Epsilon ? 0f : rem - dt;
                 }
             }
         }
@@ -667,11 +773,11 @@ namespace Fbt.Core
             {
                 bool syncTime = false;
                 stepModifiers.Clear();
-                stepModifiers.AddRange(unit.modifiers);
+                unit.modifiers.CopyTo(stepModifiers);
                 for (int i = stepModifiers.Count - 1; i >= 0; i--)
                 {
                     var m = stepModifiers[i];
-                    if (m.InfiniteDuration || !unit.modifiers.Contains(m)) continue;
+                    if (m.InfiniteDuration || !m.IsAttached) continue;
                     int modAbIdx = m.DamageRecapAbilityIndex(m.Caster);
                     if (modAbIdx >= 0)
                     {
@@ -687,26 +793,44 @@ namespace Fbt.Core
                 if (!unit.IsAlive) return;
             }
             float cdDt = unit.Kind == UnitKind.Master
-                ? TickDt * (GetMasterTargetHero(unit)?.TimeScaleFor(TimeChannel.Cooldown) ?? unit.TimeScaleFor(TimeChannel.Cooldown))
-                : TickDt * unit.TimeScaleFor(TimeChannel.Cooldown);
+                ? TickDt * (GetMasterTargetHero(unit)?.CachedCooldownTimeScale ?? unit.CachedCooldownTimeScale)
+                : TickDt * unit.CachedCooldownTimeScale;
             foreach (var a in unit.abilities)
                 if (a.TicksOrdinaryCooldown && a.CooldownRemaining > 0f
                     && !(Rounds.Duel.IsActive && a is MasterAbilityBase mab && mab.IsCommonSeal))
                     a.CooldownRemaining = a.CooldownRemaining - cdDt <= Epsilon ? 0f : a.CooldownRemaining - cdDt;
             if (unit.LockRemaining > 0f) unit.LockRemaining = unit.LockRemaining - dt <= Epsilon ? 0f : unit.LockRemaining - dt;
-            for (int i = unit.modifiers.Count - 1; i >= 0; i--)
-                if (i < unit.modifiers.Count) unit.modifiers[i].StepPostCooldown(this, unit);
+            if (unit.postCooldownModifierCount > 0)
+            {
+                for (int i = unit.modifiers.Count - 1; i >= 0; i--)
+                    if (i < unit.modifiers.Count) unit.modifiers[i].StepPostCooldown(this, unit);
+            }
             if (unit.Kind == UnitKind.Hero && unit.WardAttackCooldown > 0f)
                 unit.WardAttackCooldown = unit.WardAttackCooldown - dt <= Epsilon ? 0f : unit.WardAttackCooldown - dt;
-            for (int i = 0; i < unit.abilities.Count; i++)
+            uint stepMask = unit.stepAbilityMask;
+            while (stepMask != 0u)
             {
+                int i = TrailingZeroCount32(stepMask);
+                stepMask &= stepMask - 1u;
+                if (i >= unit.abilities.Count) break;
                 var ab = unit.abilities[i];
                 var prePos = unit.Position;
                 using (Acting(unit, i)) ab.StepAbility(this, unit, dt, cdDt);
-                if (unit.IsRooted && !ab.IsComboFor(unit) && !unit.IsComboAnchored
-                    && unit.LastTeleportTick != Tick && unit.LastBlinkTick != Tick
-                    && unit.Position != prePos)
+                if (unit.Position != prePos && unit.IsRooted && !ab.IsComboFor(unit) && !unit.IsComboAnchored
+                    && unit.LastTeleportTick != Tick && unit.LastBlinkTick != Tick)
                     unit.Position = prePos;
+            }
+            if (unit.hasOverflowAbilities)
+            {
+                for (int i = 32; i < unit.abilities.Count; i++)
+                {
+                    var ab = unit.abilities[i];
+                    var prePos = unit.Position;
+                    using (Acting(unit, i)) ab.StepAbility(this, unit, dt, cdDt);
+                    if (unit.Position != prePos && unit.IsRooted && !ab.IsComboFor(unit) && !unit.IsComboAnchored
+                        && unit.LastTeleportTick != Tick && unit.LastBlinkTick != Tick)
+                        unit.Position = prePos;
+                }
             }
 
             // A knockback moves the unit even while stunned, on its caster's clock.
@@ -741,18 +865,36 @@ namespace Fbt.Core
             if (unit.Kind == UnitKind.Master && unit.MasterState != MasterState.Active) return;
 
             if (!unit.MasterCastFacingLocked) Turn(unit, dt);
-            for (int i = 0; i < unit.abilities.Count; i++)
+            uint postTurnMask = unit.stepPostTurnMask;
+            while (postTurnMask != 0u)
             {
+                int i = TrailingZeroCount32(postTurnMask);
+                postTurnMask &= postTurnMask - 1u;
+                if (i >= unit.abilities.Count) break;
                 var ab = unit.abilities[i];
                 var prePos = unit.Position;
                 bool stopped;
                 using (BeginAbilityDamageScope(unit, i))
                     stopped = ab.StepPostTurn(this, unit, dt);
-                if (unit.IsRooted && !ab.IsComboFor(unit) && !unit.IsComboAnchored
-                    && unit.LastTeleportTick != Tick && unit.LastBlinkTick != Tick
-                    && unit.Position != prePos)
+                if (unit.Position != prePos && unit.IsRooted && !ab.IsComboFor(unit) && !unit.IsComboAnchored
+                    && unit.LastTeleportTick != Tick && unit.LastBlinkTick != Tick)
                     unit.Position = prePos;
                 if (stopped) return;
+            }
+            if (unit.hasOverflowAbilities)
+            {
+                for (int i = 32; i < unit.abilities.Count; i++)
+                {
+                    var ab = unit.abilities[i];
+                    var prePos = unit.Position;
+                    bool stopped;
+                    using (BeginAbilityDamageScope(unit, i))
+                        stopped = ab.StepPostTurn(this, unit, dt);
+                    if (unit.Position != prePos && unit.IsRooted && !ab.IsComboFor(unit) && !unit.IsComboAnchored
+                        && unit.LastTeleportTick != Tick && unit.LastBlinkTick != Tick)
+                        unit.Position = prePos;
+                    if (stopped) return;
+                }
             }
 
             if (ReplayBufferedOrder(unit)) return;
@@ -1236,12 +1378,13 @@ namespace Fbt.Core
                         var carryDir = SafeDirection(k.Start, k.End, SafeForward(owner), out _);
                         float remDist = Math.Max(90f, Vector2.Distance(desired, k.End));
                         float remDur = Math.Max(TickDt * 2f, k.Duration - k.Elapsed);
+                        float sweepHeight = k.Height;
                         using (BeginAbilityDamageScope(owner, k.SourceAbilityIndex))
                             sourceAbility.OnKnockbackUnitHit(this, owner, unit, collidedUnit);
                         if (collidedUnit.IsAlive && !collidedUnit.IsAnchored && CanAffect(owner, collidedUnit, isDirect: true))
                         {
                             ApplyKnockback(collidedUnit, owner, carryDir, remDist, remDur,
-                                height: Math.Min(k.Height, 75f), isDirect: true, source: sourceAbility, sweepEnemies: true);
+                                height: Math.Min(sweepHeight, 75f), isDirect: true, source: sourceAbility, sweepEnemies: true);
                         }
                     }
                     else
@@ -1299,7 +1442,10 @@ namespace Fbt.Core
             if (unit.Dash != null && unit.Dash.AbilityIndex >= 0 && unit.Dash.AbilityIndex < unit.abilities.Count
                 && unit.abilities[unit.Dash.AbilityIndex].IgnoresStunDuringDash(unit, unit.Dash))
                 return true;
-            for (int i = 0; i < unit.abilities.Count; i++) if (unit.abilities[i].IgnoresStunDuringActive(unit)) return true;
+            if (unit.hasIgnoresStunActiveAbility)
+            {
+                for (int i = 0; i < unit.abilities.Count; i++) if (unit.abilities[i].IgnoresStunDuringActive(unit)) return true;
+            }
             return false;
         }
 
@@ -1528,6 +1674,7 @@ namespace Fbt.Core
                 {
                     projectiles.RemoveAt(i);
                     NotifyProjectileFinish(p, ProjectileEnd.SourceLost);
+                    QueueProjectilePoolReturn(p);
                 }
                 else i++;
             }
@@ -1593,7 +1740,14 @@ namespace Fbt.Core
             for (int i = events.Count - 1; i >= 0; i--)
                 if (events[i].UnitId == id) events.RemoveAt(i);
             for (int i = projectiles.Count - 1; i >= 0; i--)
-                if (projectiles[i].SourceId == id) projectiles.RemoveAt(i);
+            {
+                var p = projectiles[i];
+                if (p.SourceId == id)
+                {
+                    projectiles.RemoveAt(i);
+                    QueueProjectilePoolReturn(p);
+                }
+            }
         }
     }
 

@@ -253,7 +253,7 @@ namespace Fbt.View
                     {
                         var ring = owner.SpawnTimed(MdxAirRing, unit, -1, null, 0.28f,
                             casterWorld + Vector3.up * 0.90f, fwd * Quaternion.Euler(-90f, 0f, 0f), destroyImmediate: true);
-                        if (ring != null) { ring.SetUniformScale(0.42f); ring.BindClock(unit.Id, 2.0f); ring.TimeScale = 2.0f; }
+                        if (ring != null) { ring.Scale = 0.42f; ring.BindClock(unit.Id, 2.0f); ring.TimeScale = 2.0f; }
                         if (e.ModelPrefab != null && hasLastCasterWorld)
                         {
                             string clip = PickClip(e.Animation, "walk", "stand_ready", "stand");
@@ -272,11 +272,11 @@ namespace Fbt.View
                     if (!hidden)
                     {
                         var wave = owner.SpawnTimed(MdxBurst, unit, -1, null, 0.50f, casterWorld + Vector3.up * 0.12f, fwd, destroyImmediate: true);
-                        if (wave != null) { wave.SetUniformScale(1.15f); wave.SetTint(CrimsonTint); wave.BindClock(unit.Id, 2.0f); wave.TimeScale = 2.0f; }
+                        if (wave != null) { wave.Scale = 1.15f; wave.SetTint(CrimsonTint); wave.BindClock(unit.Id, 2.0f); wave.TimeScale = 2.0f; }
                         var circle = owner.SpawnTimed(MdxCastCircle, unit, -1, null, 0.48f, casterWorld + Vector3.up * 0.08f, fwd, destroyImmediate: true);
-                        if (circle != null) { circle.SetUniformScale(1.35f); circle.SetTint(CrimsonTint); circle.BindClock(unit.Id, 1.8f); circle.TimeScale = 1.8f; }
+                        if (circle != null) { circle.Scale = 1.35f; circle.SetTint(CrimsonTint); circle.BindClock(unit.Id, 1.8f); circle.TimeScale = 1.8f; }
                         var cut = owner.SpawnTimed(MdxDeathLineCutRed, unit, -1, null, 0.42f, casterWorld + Vector3.up * 0.90f, fwd, destroyImmediate: true);
-                        if (cut != null) { cut.SetUniformScale(2.35f); cut.BindClock(unit.Id, 1.5f); cut.TimeScale = 1.5f; }
+                        if (cut != null) { cut.Scale = 2.35f; cut.BindClock(unit.Id, 1.5f); cut.TimeScale = 1.5f; }
                         UnitViews.PlaySound(e, SfxFlash, 1.00f);
                         UnitViews.PlaySound(e, SfxDeathLineSlice, 0.95f);
                     }
@@ -293,11 +293,11 @@ namespace Fbt.View
                     if (!hidden)
                     {
                         var wave = owner.SpawnTimed(MdxBurst, unit, -1, null, 0.50f, casterWorld + Vector3.up * 0.12f, fwd, destroyImmediate: true);
-                        if (wave != null) { wave.SetUniformScale(1.15f); wave.SetTint(NanayaAuraTint); wave.BindClock(unit.Id, 2.0f); wave.TimeScale = 2.0f; }
+                        if (wave != null) { wave.Scale = 1.15f; wave.SetTint(NanayaAuraTint); wave.BindClock(unit.Id, 2.0f); wave.TimeScale = 2.0f; }
                         var circle = owner.SpawnTimed(MdxCastCircle, unit, -1, null, 0.48f, casterWorld + Vector3.up * 0.08f, fwd, destroyImmediate: true);
-                        if (circle != null) { circle.SetUniformScale(1.35f); circle.SetTint(NanayaRingTint); circle.BindClock(unit.Id, 1.8f); circle.TimeScale = 1.8f; }
+                        if (circle != null) { circle.Scale = 1.35f; circle.SetTint(NanayaRingTint); circle.BindClock(unit.Id, 1.8f); circle.TimeScale = 1.8f; }
                         var cut = owner.SpawnTimed(MdxCutViolet, unit, -1, null, 0.42f, casterWorld + Vector3.up * 0.90f, fwd, destroyImmediate: true);
-                        if (cut != null) { cut.SetUniformScale(2.25f); cut.BindClock(unit.Id, 1.5f); cut.TimeScale = 1.5f; }
+                        if (cut != null) { cut.Scale = 2.25f; cut.BindClock(unit.Id, 1.5f); cut.TimeScale = 1.5f; }
                         UnitViews.PlaySound(e, SfxFlash, 1.00f);
                         UnitViews.PlaySound(e, SfxErupt, 0.90f);
                     }
@@ -314,11 +314,11 @@ namespace Fbt.View
                     if (!hidden)
                     {
                         var wave = owner.SpawnTimed(MdxBurst, unit, -1, null, 0.52f, casterWorld + Vector3.up * 0.12f, fwd, destroyImmediate: true);
-                        if (wave != null) { wave.SetUniformScale(1.20f); wave.SetTint(TrueTohnoCyanTint); wave.BindClock(unit.Id, 2.0f); wave.TimeScale = 2.0f; }
+                        if (wave != null) { wave.Scale = 1.20f; wave.SetTint(TrueTohnoCyanTint); wave.BindClock(unit.Id, 2.0f); wave.TimeScale = 2.0f; }
                         var circle = owner.SpawnTimed(MdxCastCircle, unit, -1, null, 0.50f, casterWorld + Vector3.up * 0.08f, fwd, destroyImmediate: true);
-                        if (circle != null) { circle.SetUniformScale(1.40f); circle.SetTint(TrueTohnoCyanTint); circle.BindClock(unit.Id, 1.8f); circle.TimeScale = 1.8f; }
+                        if (circle != null) { circle.Scale = 1.40f; circle.SetTint(TrueTohnoCyanTint); circle.BindClock(unit.Id, 1.8f); circle.TimeScale = 1.8f; }
                         var cut = owner.SpawnTimed(MdxDeathLineCutRed, unit, -1, null, 0.44f, casterWorld + Vector3.up * 0.90f, fwd, destroyImmediate: true);
-                        if (cut != null) { cut.SetUniformScale(2.40f); cut.BindClock(unit.Id, 1.5f); cut.TimeScale = 1.5f; }
+                        if (cut != null) { cut.Scale = 2.40f; cut.BindClock(unit.Id, 1.5f); cut.TimeScale = 1.5f; }
                         UnitViews.PlaySound(e, SfxFlash, 1.00f);
                         UnitViews.PlaySound(e, SfxDeathLineSlice, 0.95f);
                     }
@@ -337,9 +337,9 @@ namespace Fbt.View
                     if (enterVisible)
                     {
                         var circle = owner.SpawnTimed(MdxCastCircle, unit, -1, null, 0.46f, evPos + Vector3.up * 0.08f, fwd, destroyImmediate: true);
-                        if (circle != null) { circle.SetUniformScale(1.25f); circle.SetTint(CrimsonTint); circle.BindClock(unit.Id, 1.8f); circle.TimeScale = 1.8f; }
+                        if (circle != null) { circle.Scale = 1.25f; circle.SetTint(CrimsonTint); circle.BindClock(unit.Id, 1.8f); circle.TimeScale = 1.8f; }
                         var burst = owner.SpawnTimed(MdxBurst, unit, -1, null, 0.42f, evPos + Vector3.up * 0.12f, fwd, destroyImmediate: true);
-                        if (burst != null) { burst.SetUniformScale(0.95f); burst.SetTint(CrimsonTint); burst.BindClock(unit.Id, 2.0f); burst.TimeScale = 2.0f; }
+                        if (burst != null) { burst.Scale = 0.95f; burst.SetTint(CrimsonTint); burst.BindClock(unit.Id, 2.0f); burst.TimeScale = 2.0f; }
                         if (!own)
                             owner.PlayPositionalSound(SfxFlash, evPos, unit.TimeScale, unit.Id, 0.85f);
                     }
@@ -356,9 +356,9 @@ namespace Fbt.View
                     if (!hidden)
                     {
                         var burst = owner.SpawnTimed(MdxBurst, unit, -1, null, 0.52f, casterWorld + Vector3.up * 0.12f, fwd, destroyImmediate: true);
-                        if (burst != null) { burst.SetUniformScale(1.25f); burst.SetTint(TrueTohnoCyanTint); burst.BindClock(unit.Id, 1.9f); burst.TimeScale = 1.9f; }
+                        if (burst != null) { burst.Scale = 1.25f; burst.SetTint(TrueTohnoCyanTint); burst.BindClock(unit.Id, 1.9f); burst.TimeScale = 1.9f; }
                         var ring = owner.SpawnTimed(MdxAirRing, unit, -1, null, 0.46f, casterWorld + Vector3.up * 0.16f, Quaternion.identity, destroyImmediate: true);
-                        if (ring != null) { ring.SetUniformScale(0.88f); ring.BindClock(unit.Id, 1.8f); ring.TimeScale = 1.8f; }
+                        if (ring != null) { ring.Scale = 0.88f; ring.BindClock(unit.Id, 1.8f); ring.TimeScale = 1.8f; }
                         UnitViews.PlaySound(e, SfxFlash, 0.95f);
                     }
                     return true;
@@ -369,7 +369,7 @@ namespace Fbt.View
                     if (!hidden)
                     {
                         var cut = owner.SpawnTimed(MdxCutViolet, unit, -1, null, 0.44f, casterWorld + Vector3.up * 0.90f, fwd, destroyImmediate: true);
-                        if (cut != null) { cut.SetUniformScale(2.15f); cut.BindClock(unit.Id, 1.5f); cut.TimeScale = 1.5f; }
+                        if (cut != null) { cut.Scale = 2.15f; cut.BindClock(unit.Id, 1.5f); cut.TimeScale = 1.5f; }
                         UnitViews.PlaySound(e, SfxHeavySlam, 0.95f);
                     }
                     if (own)
@@ -389,7 +389,7 @@ namespace Fbt.View
                         var cut = owner.SpawnTimed(MdxDeathLineCut, unit, -1, null, 0.28f, cutPos, fwd, destroyImmediate: false);
                         if (cut != null)
                         {
-                            cut.SetUniformScale(1.15f);
+                            cut.Scale = 1.15f;
                             cut.BindClock(unit.Id, 1.35f);
                             cut.TimeScale = 1.35f;
                         }
@@ -430,9 +430,9 @@ namespace Fbt.View
                             // Exact jo_fbt YY_F2 (L59264-L59291): chongfeng2.mdx @ -200 u behind (scale 1.75, 1.50 s) + bbb.mdx @ caster (scale 1.00, 1.50 s).
                             var backPos = casterWorld - fwd * Vector3.forward * 2.00f;
                             var cone = owner.SpawnTimed(MdxSonicCone, unit, -1, null, 1.50f, backPos + Vector3.up * 0.05f, fwd, destroyImmediate: true);
-                            if (cone != null) { cone.SetUniformScale(1.75f); cone.BindClock(unit.Id, 1.00f); cone.TimeScale = 1.00f; }
+                            if (cone != null) { cone.Scale = 1.75f; cone.BindClock(unit.Id, 1.00f); cone.TimeScale = 1.00f; }
                             var burst = owner.SpawnTimed(MdxBurst, unit, -1, null, 1.50f, casterWorld + Vector3.up * 0.05f, fwd, destroyImmediate: true);
-                            if (burst != null) { burst.SetUniformScale(1.00f); burst.BindClock(unit.Id, 1.00f); burst.TimeScale = 1.00f; }
+                            if (burst != null) { burst.Scale = 1.00f; burst.BindClock(unit.Id, 1.00f); burst.TimeScale = 1.00f; }
                             UnitViews.PlaySound(e, SfxDash, 0.95f);
                         }
                         return true;
@@ -445,8 +445,8 @@ namespace Fbt.View
                             var diveRot = fwd * Quaternion.Euler(45f, 0f, 0f);
                             var diveFx1 = owner.SpawnTimed(MdxDiveRing, unit, -1, null, 1.50f, casterWorld, diveRot, destroyImmediate: true);
                             var diveFx2 = owner.SpawnTimed(MdxDiveRing, unit, -1, null, 1.50f, casterWorld, diveRot, destroyImmediate: true);
-                            if (diveFx1 != null) { diveFx1.SetUniformScale(1.15f); diveFx1.BindClock(unit.Id, 1.75f); diveFx1.TimeScale = 1.75f; }
-                            if (diveFx2 != null) { diveFx2.SetUniformScale(1.15f); diveFx2.BindClock(unit.Id, 1.75f); diveFx2.TimeScale = 1.75f; }
+                            if (diveFx1 != null) { diveFx1.Scale = 1.15f; diveFx1.BindClock(unit.Id, 1.75f); diveFx1.TimeScale = 1.75f; }
+                            if (diveFx2 != null) { diveFx2.Scale = 1.15f; diveFx2.BindClock(unit.Id, 1.75f); diveFx2.TimeScale = 1.75f; }
                             sajuDiveFx1 = diveFx1;
                             sajuDiveFx2 = diveFx2;
                             sajuDiveFxTimer = 0f;
@@ -462,9 +462,9 @@ namespace Fbt.View
                             // 2) tx.mdx (laid flat at scale 2.60 = ~400 u radius so it never turns edge-on to East/West casts) overlays cyan Death Lines.
                             var impactBase = evPos + Vector3.up * 0.05f;
                             var cracks = owner.SpawnTimed(MdxFissureTelegraph, unit, -1, null, 1.00f, impactBase, fissureRot, destroyImmediate: false);
-                            if (cracks != null) { cracks.SetUniformScale(1.85f); cracks.BindClock(unit.Id, 1.00f); cracks.TimeScale = 1.00f; }
+                            if (cracks != null) { cracks.Scale = 1.85f; cracks.BindClock(unit.Id, 1.00f); cracks.TimeScale = 1.00f; }
                             var web = owner.SpawnTimed(MdxImpactWeb, unit, -1, null, 1.00f, evPos + Vector3.up * 0.08f, fissureRot * Quaternion.Euler(90f, 0f, 0f), destroyImmediate: true);
-                            if (web != null) { web.SetUniformScale(2.60f); web.BindClock(unit.Id, 1.00f); web.TimeScale = 1.00f; }
+                            if (web != null) { web.Scale = 2.60f; web.BindClock(unit.Id, 1.00f); web.TimeScale = 1.00f; }
                             owner.PlayPositionalSound(SfxHeavySlam, evPos, unit.TimeScale, unit.Id, 0.72f);
                         }
                         if (own) FollowCamera.Shake(1.35f, 0.14f);
@@ -476,7 +476,7 @@ namespace Fbt.View
                             // Exact jo_fbt YY_F2 (L58544-L58567): cleave.mdx (scale 1.85, exact same fissureRot as cleave2.mdx)
                             // erupts straight upward out of the exact same 11 ground crack branches + positional YY-F4.mp3.
                             var cleave = owner.SpawnTimed(MdxFissureCleave, unit, -1, null, 1.00f, evPos + Vector3.up * 0.05f, fissureRot, destroyImmediate: true);
-                            if (cleave != null) { cleave.SetUniformScale(1.85f); cleave.BindClock(unit.Id, 1.00f); cleave.TimeScale = 1.00f; }
+                            if (cleave != null) { cleave.Scale = 1.85f; cleave.BindClock(unit.Id, 1.00f); cleave.TimeScale = 1.00f; }
                             owner.PlayPositionalSound(SfxErupt, evPos, unit.TimeScale, unit.Id, 1.00f);
                         }
                         // Exact jo_fbt YY_F2 (L58586-L58592): shake local victim's camera (0.16 s) as well as caster's camera.
@@ -495,9 +495,9 @@ namespace Fbt.View
                         if (IsCuePositionVisible(hidden, ev.Position))
                         {
                             var stomp = owner.SpawnTimed(MdxGroundStomp, unit, -1, null, 0.85f, evPos + Vector3.up * 0.08f, Quaternion.identity, destroyImmediate: true);
-                            if (stomp != null) { stomp.SetUniformScale(1.25f); stomp.BindClock(unit.Id, 1.40f); stomp.TimeScale = 1.40f; }
+                            if (stomp != null) { stomp.Scale = 1.25f; stomp.BindClock(unit.Id, 1.40f); stomp.TimeScale = 1.40f; }
                             var burst = owner.SpawnTimed(MdxBurst, unit, -1, null, 0.48f, evPos + Vector3.up * 0.12f, Quaternion.identity, destroyImmediate: true);
-                            if (burst != null) { burst.SetUniformScale(1.00f); burst.BindClock(unit.Id, 2.00f); burst.TimeScale = 2.00f; }
+                            if (burst != null) { burst.Scale = 1.00f; burst.BindClock(unit.Id, 2.00f); burst.TimeScale = 2.00f; }
                             owner.PlayPositionalSound(SfxHeavySlam, evPos, unit.TimeScale, unit.Id, 1.00f);
                         }
                         if (own || (hasOwnUnit && System.Numerics.Vector2.Distance(lastOwnUnitPos, ev.Position) <= 160f))

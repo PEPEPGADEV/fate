@@ -103,6 +103,7 @@ namespace Fbt.Core
 
         internal override bool PreservesAirArcOnWallHit => true;
         internal override bool AffectsUnitHeight => true;
+        internal override bool CanElevateOtherUnits => true;
 
         public float RawLaunchDamage(Unit caster) => (caster?.Agility ?? 0f) * LaunchDamageMult;
         public float RawSlamDamage(Unit caster) => (caster?.Agility ?? 0f) * SlamDamageMult;

@@ -169,7 +169,7 @@ namespace Fbt.View
                     q2DashSlashFx = VfxPlayer.Play(MdxCoarseBlue, slashPos, slashRot);
                     if (q2DashSlashFx != null)
                     {
-                        q2DashSlashFx.SetUniformScale(0.74f);
+                        q2DashSlashFx.Scale = 0.74f;
                         q2DashSlashFx.BindClock(unit.Id);
                     }
                 }
@@ -210,7 +210,7 @@ namespace Fbt.View
                                 var dust = owner.SpawnTimed(MdxSlideDust, unit, -1, null, 0.75f, vPos, Quaternion.identity, destroyImmediate: false);
                                 if (dust != null)
                                 {
-                                    dust.SetUniformScale(1.00f);
+                                    dust.Scale = 1.00f;
                                     dust.Stop();
                                 }
                             }
@@ -378,11 +378,11 @@ namespace Fbt.View
                         // + CF2.MDX behind (-150u=-0.975m, Z=0 since verts sit at +0.66m, scale 0.80).
                         var ring = owner.SpawnTimed(MdxAirRing, unit, -1, null, 0.45f,
                             casterWorld + Vector3.up * 0.65f, fwd * Quaternion.Euler(-90f, 0f, 0f), destroyImmediate: false);
-                        ring?.SetUniformScale(1.10f);
+                        if (ring != null) ring.Scale = 1.10f;
 
                         var cf2 = owner.SpawnTimed(MdxDashCone, unit, -1, null, 0.32f,
                             casterWorld - fwdDir * 0.975f, fwd, destroyImmediate: false);
-                        cf2?.SetUniformScale(0.80f);
+                        if (cf2 != null) cf2.Scale = 0.80f;
                     }
                     break;
                 }
@@ -399,7 +399,7 @@ namespace Fbt.View
                         var hitCenter = cueGround + Vector3.up * 0.95f;
                         owner.PlayPositionalSound(SfxKickHit, hitCenter, unit.TimeScale, unit.Id, 0.84f);
                         var spark = owner.SpawnTimed(MdxHitSpark, unit, -1, null, 0.45f, hitCenter, fwd, destroyImmediate: false);
-                        spark?.SetUniformScale(1.00f);
+                        if (spark != null) spark.Scale = 1.00f;
                     }
                     if (own || victimIsLocal) FollowCamera.Shake(0.65f, 0.10f);
                     break;
@@ -417,7 +417,7 @@ namespace Fbt.View
                         var hitCenter = cueGround + Vector3.up * 0.95f;
                         owner.PlayPositionalSound(SfxKickHit, hitCenter, unit.TimeScale, unit.Id, 0.88f);
                         var spark = owner.SpawnTimed(MdxHitSpark, unit, -1, null, 0.45f, hitCenter, fwd, destroyImmediate: false);
-                        spark?.SetUniformScale(1.00f);
+                        if (spark != null) spark.Scale = 1.00f;
                     }
                     if (own || victimIsLocal) FollowCamera.Shake(0.75f, 0.16f);
                     break;
@@ -436,16 +436,16 @@ namespace Fbt.View
                         UnitViews.PlaySound(e, SfxQ2SlamVoice, 0.86f);
 
                         var spark = owner.SpawnTimed(MdxHitSpark, unit, -1, null, 0.48f, airChest, fwd, destroyImmediate: false);
-                        spark?.SetUniformScale(1.00f);
+                        if (spark != null) spark.Scale = 1.00f;
 
                         // Exact WC3 QY_Q2_Duang L126723-126734: 2x bbb.mdx stacked identically on the same e01F dummy
                         // at (victim - 5u fwd, victimZ - 5u), dummy2 idx 31 (+45.3° UP = Unity Euler(-45f, 0, 0)), scale 0.94.
                         var burstPos = airBase - fwdDir * 0.0325f - Vector3.up * 0.0325f;
                         var burstRot = fwd * Quaternion.Euler(-45f, 0f, 0f);
                         var b1 = owner.SpawnTimed(MdxBurst, unit, -1, null, 0.34f, burstPos, burstRot, destroyImmediate: true);
-                        b1?.SetUniformScale(0.94f);
+                        if (b1 != null) b1.Scale = 0.94f;
                         var b2 = owner.SpawnTimed(MdxBurst, unit, -1, null, 0.34f, burstPos, burstRot, destroyImmediate: true);
-                        b2?.SetUniformScale(0.94f);
+                        if (b2 != null) b2.Scale = 0.94f;
 
                         // Exact WC3 QY_Q2_Duang L126736-126758: single coarse slash blue.mdx centered on victim
                         // at (victim - 20u fwd, victimZ + 10u), facing -fwd + dummy2 idx 151 (+216.7°) = fwd * Euler(+36.7f, 0, 180f),
@@ -453,7 +453,7 @@ namespace Fbt.View
                         var slashPos = airBase - fwdDir * 0.13f + Vector3.up * 0.065f;
                         var slashRot = fwd * Quaternion.Euler(36.7f, 0f, 180f);
                         var slamSlash = owner.SpawnTimed(MdxCoarseBlue, unit, -1, null, 0.42f, slashPos, slashRot, destroyImmediate: false);
-                        slamSlash?.SetUniformScale(0.84f);
+                        if (slamSlash != null) slamSlash.Scale = 0.84f;
                     }
                     if (own || victimIsLocal) FollowCamera.Shake(1.25f, 0.24f);
                     break;
@@ -465,7 +465,7 @@ namespace Fbt.View
                     {
                         var crater = owner.SpawnTimed(MdxGroundStomp, unit, -1, null, 0.86f,
                             cueGround, Quaternion.identity, destroyImmediate: false);
-                        crater?.SetUniformScale(1.00f);
+                        if (crater != null) crater.Scale = 1.00f;
                     }
                     break;
                 }
@@ -484,13 +484,13 @@ namespace Fbt.View
                         // fuzzystomp (Z=0, scale 1.15), bbb (Z=0, scale 1.15, BHwe 0.30s).
                         var feet = WorldScale.ToWorld(unit.Position);
                         var ring = owner.SpawnTimed(MdxAirRing, unit, -1, null, 0.48f, feet + Vector3.up * 0.0325f, Quaternion.identity, destroyImmediate: false);
-                        ring?.SetUniformScale(0.89f);
+                        if (ring != null) ring.Scale = 0.89f;
 
                         var stomp = owner.SpawnTimed(MdxGroundStomp, unit, -1, null, 0.86f, feet, Quaternion.identity, destroyImmediate: false);
-                        stomp?.SetUniformScale(1.15f);
+                        if (stomp != null) stomp.Scale = 1.15f;
 
                         var burst = owner.SpawnTimed(MdxBurst, unit, -1, null, 0.34f, feet, Quaternion.identity, destroyImmediate: true);
-                        burst?.SetUniformScale(1.15f);
+                        if (burst != null) burst.Scale = 1.15f;
                     }
                     break;
                 }
@@ -568,7 +568,7 @@ namespace Fbt.View
                     {
                         var conePos = cueGround - fwdDir * 0.85f + Vector3.up * 0.72f;
                         var cone = owner.SpawnTimed(MdxSonicCone, unit, -1, null, 0.32f, conePos, fwd, destroyImmediate: true);
-                        cone?.SetUniformScale(1.32f);
+                        if (cone != null) cone.Scale = 1.32f;
                     }
                     break;
                 }
@@ -585,7 +585,7 @@ namespace Fbt.View
                         var arc = owner.SpawnTimed(MdxSlashArc, unit, -1, null, 0.30f, slashPos, fwd, destroyImmediate: true);
                         if (arc != null)
                         {
-                            arc.SetUniformScale(2.65f);
+                            arc.Scale = 2.65f;
                             arc.SetTint(E2FinisherSlashTint);
                             arc.BindClock(unit.Id, 1.75f);
                             arc.TimeScale = 1.75f;
@@ -604,12 +604,12 @@ namespace Fbt.View
             owner.PlayPositionalSound(SfxBladeHit, hitCenter, unit.TimeScale, unit.Id, soundVol);
 
             var spark = owner.SpawnTimed(MdxHitSpark, unit, -1, null, 0.36f, hitCenter, fwd, destroyImmediate: true);
-            spark?.SetUniformScale(sparkScale);
+            if (spark != null) spark.Scale = sparkScale;
 
             var pa1 = owner.SpawnTimed(MdxPaBlood1, unit, -1, null, 0.50f, hitCenter, fwd * Quaternion.Euler(0f, -90f, 0f), destroyImmediate: true);
-            pa1?.SetUniformScale(0.75f);
+            if (pa1 != null) pa1.Scale = 0.75f;
             var pa2 = owner.SpawnTimed(MdxPaBlood2, unit, -1, null, 0.50f, hitCenter, fwd, destroyImmediate: true);
-            pa2?.SetUniformScale(0.75f);
+            if (pa2 != null) pa2.Scale = 0.75f;
         }
 
         static void SpawnFrozenAfterimage(

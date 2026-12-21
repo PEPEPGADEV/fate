@@ -26,6 +26,7 @@ namespace Fbt.Core
         public const byte FlagRefract = 1 << 0;
         public const byte FlagHost = 1 << 1;
         public const byte FlagSheetUpload = 1 << 2;
+        public const byte FlagNetStarving = 1 << 3;
 
         public float ElapsedSec;
         public float FrameMs;
@@ -50,12 +51,16 @@ namespace Fbt.Core
         public short VfxDraws;
         public short VfxLights;
         public int VfxParticles;
+        public int SnapRawBytes;
+        public int SnapCompBytes;
+        public byte SnapChunks;
         public byte Flags;
         public byte TopBlame; // 0..8 = PerfScope, 9 = Other, 10 = GPU
 
         public bool HasRefract => (Flags & FlagRefract) != 0;
         public bool IsHost => (Flags & FlagHost) != 0;
         public bool HadSheetUpload => (Flags & FlagSheetUpload) != 0;
+        public bool IsNetStarving => (Flags & FlagNetStarving) != 0;
     }
 
     /// <summary>
@@ -115,13 +120,18 @@ namespace Fbt.Core
         static int curVfxLights;
         static bool curVfxRefract;
         static bool curVfxSheetUpload;
+        static int curSnapRawBytes;
+        static int curSnapCompBytes;
+        static int curSnapChunks;
+        static bool curNetStarving;
 
         static bool gcInitialized;
         static int lastGc0, lastGc1, lastGc2;
         static long lastManagedBytes;
 
         static int lastUnitCount, lastVfxEffects, lastVfxDraws, lastVfxParticles, lastVfxLights;
-        static bool lastVfxRefract, lastIsHost;
+        static int lastSnapRawBytes, lastSnapCompBytes, lastSnapChunks;
+        static bool lastVfxRefract, lastIsHost, lastNetStarving;
         static int lastGc0Delta, lastGc1Delta, lastGc2Delta;
 
         public static int TotalSpikes => totalSpikes;
@@ -142,6 +152,10 @@ namespace Fbt.Core
         public static int LastVfxLights => lastVfxLights;
         public static bool LastVfxRefract => lastVfxRefract;
         public static bool LastIsHost => lastIsHost;
+        public static int LastSnapRawBytes => lastSnapRawBytes;
+        public static int LastSnapCompBytes => lastSnapCompBytes;
+        public static int LastSnapChunks => lastSnapChunks;
+        public static bool LastNetStarving => lastNetStarving;
         public static int LastGcTotalDelta => lastGc0Delta + lastGc1Delta + lastGc2Delta;
 
         public static float GetAvgScopeMs(PerfScope scope)
@@ -222,6 +236,22 @@ namespace Fbt.Core
             if (sheetUploaded) curVfxSheetUpload = true;
         }
 
+        public static void SetNetSnapshotCounters(int rawBytes, int compressedBytes, int chunks, bool starving)
+        {
+            if (rawBytes > 0)
+            {
+                curSnapRawBytes = rawBytes;
+                curSnapCompBytes = compressedBytes;
+                curSnapChunks = chunks;
+            }
+            if (starving) curNetStarving = true;
+        }
+
+        public static void SetNetStarving(bool starving)
+        {
+            if (starving) curNetStarving = true;
+        }
+
         /// <summary>Finalizes the current frame, updates rolling averages, and records a spike if frameMs >= 20 ms.</summary>
         public static void EndFrame(float frameMs, float gpuMs, float elapsedSec, bool ignoreSpike)
         {
@@ -267,6 +297,10 @@ namespace Fbt.Core
             lastVfxLights = curVfxLights;
             lastVfxRefract = curVfxRefract;
             lastIsHost = curIsHost;
+            lastSnapRawBytes = curSnapRawBytes;
+            lastSnapCompBytes = curSnapCompBytes;
+            lastSnapChunks = curSnapChunks;
+            lastNetStarving = curNetStarving;
             lastGc0Delta = d0;
             lastGc1Delta = d1;
             lastGc2Delta = d2;
@@ -313,6 +347,7 @@ namespace Fbt.Core
                 if (curVfxRefract) flags |= PerfSpikeSample.FlagRefract;
                 if (curIsHost) flags |= PerfSpikeSample.FlagHost;
                 if (curVfxSheetUpload) flags |= PerfSpikeSample.FlagSheetUpload;
+                if (curNetStarving) flags |= PerfSpikeSample.FlagNetStarving;
 
                 byte topBlame = ResolveTopBlame(simMs, netWriteMs, netReadMs, unitsMs, fowMs, vfxStepMs, vfxDrawMs, hudMs, mapMs, otherMs, gpuMs);
                 var sample = new PerfSpikeSample
@@ -340,6 +375,9 @@ namespace Fbt.Core
                     VfxDraws = (short)Math.Min(short.MaxValue, curVfxDraws),
                     VfxLights = (short)Math.Min(short.MaxValue, curVfxLights),
                     VfxParticles = curVfxParticles,
+                    SnapRawBytes = curSnapRawBytes,
+                    SnapCompBytes = curSnapCompBytes,
+                    SnapChunks = (byte)Math.Clamp(curSnapChunks, 0, byte.MaxValue),
                     Flags = flags,
                     TopBlame = topBlame,
                 };
@@ -373,6 +411,7 @@ namespace Fbt.Core
 
             curSimTicks = 0;
             curVfxSheetUpload = false;
+            curNetStarving = false;
         }
 
         static byte ResolveTopBlame(
@@ -435,6 +474,14 @@ namespace Fbt.Core
             hasAvg = false;
             curSimTicks = 0;
             curVfxSheetUpload = false;
+            curSnapRawBytes = 0;
+            curSnapCompBytes = 0;
+            curSnapChunks = 0;
+            curNetStarving = false;
+            lastSnapRawBytes = 0;
+            lastSnapCompBytes = 0;
+            lastSnapChunks = 0;
+            lastNetStarving = false;
         }
 
         public static string FormatSpikeLine(in PerfSpikeSample s)
@@ -466,6 +513,8 @@ namespace Fbt.Core
                 sb.Append(" x").Append(s.SimTicks).Append("tick");
             sb.Append(" | u:").Append(s.UnitCount).Append(" dc:").Append(s.VfxDraws).Append(" p:").Append(s.VfxParticles);
             if (s.VfxLights > 0) sb.Append(" lt:").Append(s.VfxLights);
+            if (s.SnapCompBytes > 0) sb.Append(" snap:").Append(s.SnapCompBytes).Append("B/").Append(s.SnapChunks).Append('c');
+            if (s.IsNetStarving) sb.Append(" STARVE");
             if (s.HasRefract) sb.Append(" REFRACT");
             if (s.HadSheetUpload) sb.Append(" SHEET");
             return sb.ToString();

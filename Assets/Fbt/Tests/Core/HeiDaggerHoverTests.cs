@@ -208,7 +208,7 @@ namespace Fbt.Core.Tests
             int daggerSeq = net.Daggers[0].Seq;
 
             // 2) Cast Q1 through the planted dagger -> immediately lifts dagger into air hover AND opens Q2 recast to move it!
-            Assert.IsTrue(q.TargetsProps);
+            Assert.IsFalse(q.TargetsProps);
             Assert.IsTrue(sim.Apply(hei, Order.Cast(qIdx, new Vector2(400f, 0f))));
             Run(sim, 0.30);
             Assert.IsTrue(q.HasActiveDaggerTether, "Q1 must snag Hei's planted dagger");
@@ -383,14 +383,13 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1, net.Daggers.Count);
             int daggerSeq = net.Daggers[0].Seq;
 
-            // Toggle Q to Heroes + Daggers mode (TargetsProps == false -> ignores StreetLamp, still hooks planted dagger!).
-            Assert.IsTrue(sim.ToggleAbilityMode(hei, qIdx));
+            // Default Q is Heroes + Daggers mode (TargetsProps == false -> ignores StreetLamp, still hooks planted dagger!).
             Assert.IsFalse(q.TargetsProps);
 
             Assert.IsTrue(sim.Apply(hei, Order.Cast(qIdx, new Vector2(460f, 0f))));
             Run(sim, 0.35);
-            Assert.IsFalse(q.HasActivePropTether, "RMB-toggled Q must pass right past the StreetLamp");
-            Assert.IsTrue(q.HasActiveDaggerTether, "RMB-toggled Q must STILL hook Hei's planted dagger");
+            Assert.IsFalse(q.HasActivePropTether, "default Q must pass right past the StreetLamp");
+            Assert.IsTrue(q.HasActiveDaggerTether, "default Q must STILL hook Hei's planted dagger");
             Assert.AreEqual(daggerSeq, q.TetheredDaggerSeq);
         }
 
@@ -584,9 +583,9 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(e.AmbushExtendBudget, mirrorE.AmbushExtendBudget, 1e-4f);
             Assert.AreEqual(e.AmbushExtendCooldown, mirrorE.AmbushExtendCooldown, 1e-4f);
 
-            // Standing by the dagger & lamp exhausts the +4.0 s per-E extension cap rather than granting infinite stealth.
+            // Standing by the dagger & lamp exhausts the +2.0 s per-E extension cap rather than granting infinite stealth.
             Run(sim, 5.5);
-            Assert.AreEqual(0f, e.AmbushExtendBudget, 1e-3f, "Extension budget must cap at +4.0 s per E cast");
+            Assert.AreEqual(0f, e.AmbushExtendBudget, 1e-3f, "Extension budget must cap at +2.0 s per E cast");
 
             Run(sim, 4.5);
             Assert.IsNull(HeiAmbushModifier.Of(hei), "E ambush must eventually expire after exhausting extension budget");

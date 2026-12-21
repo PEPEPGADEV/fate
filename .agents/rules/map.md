@@ -1,6 +1,5 @@
 ---
-trigger: glob
-globs: "**/Assets/Fbt/Tools/Editor/Map/**, **/Assets/Fbt/Core/Map/**, **/Assets/Fbt/View/Map/**, **/Assets/Art/Maps/Fuyuki/**, **/Assets/Scenes/Fuyuki.unity"
+trigger: manual
 ---
 # Map editing rules
 

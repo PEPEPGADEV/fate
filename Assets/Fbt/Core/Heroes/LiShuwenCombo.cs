@@ -180,6 +180,9 @@ namespace Fbt.Core
         internal override bool BlocksTargetKnockback(Unit owner, Unit target) =>
             Protected && VictimId >= 0 && target != null && target.Id == VictimId;
 
+        internal override bool AffectsUnitHeight => true;
+        internal override bool CanElevateOtherUnits => true;
+
         internal override float UnitHeight(Simulation sim, Unit owner, Unit unit)
         {
             if (Stage != LiShuwenComboStage.SumiEFreeze || unit == null || unit.Id != VictimId) return 0f;
