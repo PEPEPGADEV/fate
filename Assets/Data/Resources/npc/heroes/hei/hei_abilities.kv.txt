@@ -260,8 +260,8 @@
 		"CombatLevel"					"1"
 		"AbilityValues"
 		{
-			"max_charges"				"4"
-			"charge_restore_time"		"9.0"
+			"max_charges"				"3"
+			"charge_restore_time"		"8.0"
 			"range"						"760"
 			"speed"						"2800"
 			"lifetime"					"7.0"

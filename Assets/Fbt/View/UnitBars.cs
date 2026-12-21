@@ -177,6 +177,7 @@ namespace Fbt.View
         readonly List<Popup> popups = new List<Popup>(MaxPopups);
         readonly List<CombatCallout> calloutBuffer = new List<CombatCallout>(16);
         readonly List<MarkSource> markSources = new List<MarkSource>(8);
+        Bar phantomIllusionBar;
         Simulation lastWorld;
         int updateSeq;
         bool markSourcesPrepared;
@@ -269,6 +270,9 @@ namespace Fbt.View
                 if (predicted == null) continue;
                 var unit = ResolveDrawnUnit(world, remote, own, predicted, out var drawnSim);
                 if (!ShouldShowUnit(unit, drawnSim, own?.Team ?? -1))
+                    continue;
+                if (unit.Loadout == Loadouts.Squash && SquashAbility.Of(unit) is SquashAbility privSq && privSq.IsPrivateHallucination
+                    && (own == null || own.Id != privSq.PrivateTargetUnitId || !Simulation.RevealsInvisibleStalkers(own)))
                     continue;
 
                 var bar = AcquireBar(unit.Id);
@@ -371,6 +375,8 @@ namespace Fbt.View
             roundRulePrepared = false;
             commandBookSourcesPrepared = false;
 
+            SyncPhantomIllusionBar(world, remote, own, panel, cam, showBars, showNumbers);
+
             if (showPopups && cam != null && panel != null)
                 UpdatePopups(panel, cam, dt);
             else if (!showPopups)
@@ -439,6 +445,7 @@ namespace Fbt.View
             roundRulePrepared = false;
             ClearCommandBookSources();
             commandBookSourcesPrepared = false;
+            if (phantomIllusionBar != null) HideBar(phantomIllusionBar);
             lastWorld = null;
         }
 
@@ -530,7 +537,9 @@ namespace Fbt.View
             Unit predicted, Vector2 localPosition, bool showBars, bool showNumbers, float dt, bool inFirstPerson)
         {
             var unit = ResolveDrawnUnit(world, remote, own, predicted, out var drawnSim);
-            if (!showBars || !ShouldShowUnit(unit, drawnSim, own?.Team ?? -1))
+            if (!showBars || !ShouldShowUnit(unit, drawnSim, own?.Team ?? -1)
+                || (unit.Loadout == Loadouts.Squash && SquashAbility.Of(unit) is SquashAbility privSq && privSq.IsPrivateHallucination
+                    && (own == null || own.Id != privSq.PrivateTargetUnitId || !Simulation.RevealsInvisibleStalkers(own))))
             {
                 HideBar(bar);
                 return;
@@ -557,6 +566,8 @@ namespace Fbt.View
                 : isTeamColorMode ? (unit.Team == 0 ? 1 : 2)
                 : isAlly ? (own == null ? 0 : 1)
                 : 2;
+            if (!isOwnBar && IsLocallyDisguisedAsHostile(own, unit.Id))
+                teamStyle = 2;
             bool hideEnemyHp = isWardEnemy && unit.Kind != UnitKind.Ward && unit.HidesHealthFromEnemies;
             var settings = GameSettings.Current;
             var activeStyle = HudStyleEngine.ActiveStyle;
@@ -603,6 +614,124 @@ namespace Fbt.View
             UpdateCommandBookBadge(bar, world, remote, own, controlled, unit, dt);
             UpdateSideMarks(bar, drawnSim, unit, own, controlled);
             bar.Eye.Sync(drawnSim, unit);
+        }
+
+        void SyncPhantomIllusionBar(Simulation world, Simulation remote, Unit own, IPanel panel, Camera cam, bool showBars, bool showNumbers)
+        {
+            if (!showBars || own == null || !own.IsAlive || panel == null || cam == null)
+            {
+                if (phantomIllusionBar != null) HideBar(phantomIllusionBar);
+                return;
+            }
+
+            bool found = false;
+            LocalIllusionState illState = default;
+            var abs = own.Abilities;
+            for (int i = 0; i < abs.Count; i++)
+            {
+                if (abs[i] is ILocalIllusionAbility ill && ill.TryGetLocalIllusionState(own, out illState)
+                    && illState.Active && illState.HasPhantomUnit)
+                {
+                    found = true;
+                    break;
+                }
+            }
+
+            if (!found)
+            {
+                if (phantomIllusionBar != null) HideBar(phantomIllusionBar);
+                return;
+            }
+
+            var simForMimic = remote ?? world;
+            var mimicked = illState.PhantomMimicUnitId >= 0 ? simForMimic?.GetUnit(illState.PhantomMimicUnitId) : null;
+            float phantomHeadH = mimicked != null
+                ? Mathf.Clamp(Loadouts.HeadHeight(mimicked.Loadout) * WorldScale.MetersPerUnit + 0.36f, 1.90f, 2.65f)
+                : 2.25f;
+            var headWorld = WorldScale.ToWorld(illState.PhantomUnitPos) + Vector3.up * phantomHeadH;
+            if (!HudChrome.TryWorldToPanel(panel, cam, headWorld, out var panelPt))
+            {
+                if (phantomIllusionBar != null) SetDisplay(phantomIllusionBar.Anchor, DisplayStyle.None);
+                return;
+            }
+
+            var bar = phantomIllusionBar ??= CreateBar();
+            SetDisplay(bar.Anchor, DisplayStyle.Flex);
+            var localPt = container != null ? container.WorldToLocal(panelPt) : panelPt;
+            if (float.IsNaN(bar.ShownPos.x)
+                || Mathf.Abs(localPt.x - bar.ShownPos.x) >= 0.25f
+                || Mathf.Abs(localPt.y - bar.ShownPos.y) >= 0.25f)
+            {
+                bar.ShownPos = localPt;
+                bar.Anchor.style.translate = new Translate(localPt.x, localPt.y);
+            }
+            bar.Anchor.style.opacity = Mathf.Clamp01(illState.PhantomUnitAlpha);
+
+            var settings = GameSettings.Current;
+            var activeStyle = HudStyleEngine.ActiveStyle;
+            if (bar.TeamStyle != 2 || bar.ShownPaletteVersion != settings.HealthBarPaletteVersion || bar.ShownUiStyle != activeStyle || bar.ShownMysteryHp)
+            {
+                bar.TeamStyle = 2;
+                bar.ShownPaletteVersion = settings.HealthBarPaletteVersion;
+                bar.ShownUiStyle = activeStyle;
+                bar.ShownMysteryHp = false;
+                ApplyBarTeamPalette(bar, 2, settings, mysteryHp: false);
+            }
+            if (bar.KindStyle != 0)
+            {
+                bar.KindStyle = 0;
+                HudChrome.SetClass(bar.Root, "kind-hero", true);
+                HudChrome.SetClass(bar.Root, "kind-master", false);
+                HudChrome.SetClass(bar.Root, "kind-ward", false);
+                HudChrome.SetClass(bar.Root, "kind-squash", false);
+                SetDisplay(bar.HpTrack, DisplayStyle.Flex);
+            }
+
+            string displayName = mimicked != null ? ResolveDisplayName(simForMimic, mimicked) : "НАНАЯ";
+            if (string.IsNullOrEmpty(displayName)) displayName = "ВРАГ";
+            float maxHp = mimicked != null && mimicked.MaxHealth > 1f ? mimicked.MaxHealth : 2000f;
+            float hp = mimicked != null && mimicked.IsAlive ? Mathf.Clamp(mimicked.Health, 1f, maxHp) : maxHp;
+            float frac = Mathf.Clamp01(hp / maxHp);
+
+            if (bar.ShownName != displayName)
+            {
+                bar.ShownName = displayName;
+                bar.NameLabel.text = displayName;
+            }
+            SetDisplay(bar.NameLabel, DisplayStyle.Flex);
+            SetDisplay(bar.HpText, showNumbers ? DisplayStyle.Flex : DisplayStyle.None);
+            int hpInt = Mathf.CeilToInt(hp);
+            if (showNumbers && hpInt != bar.ShownHp)
+            {
+                bar.ShownHp = hpInt;
+                bar.HpText.text = hpInt.ToString();
+            }
+            SetDisplay(bar.HeaderRow, DisplayStyle.Flex);
+            SetDisplay(bar.BadgesRow, DisplayStyle.None);
+            SetDisplay(bar.StunTrack, DisplayStyle.None);
+            SetDisplay(bar.SubTrack, DisplayStyle.None);
+
+            if (!Mathf.Approximately(bar.ShownMaxHp, maxHp))
+            {
+                bar.ShownMaxHp = maxHp;
+                bar.HealthBar.SetHealthTicks(maxHp);
+            }
+            bar.ShownFraction = frac;
+            bar.DamageTrail = frac;
+            bar.HealthBar.SetFill(frac, frac, 0f, 0f, 0f);
+        }
+
+        static bool IsLocallyDisguisedAsHostile(Unit own, int targetUnitId)
+        {
+            if (own == null || !own.IsAlive || targetUnitId < 0) return false;
+            var abs = own.Abilities;
+            for (int i = 0; i < abs.Count; i++)
+            {
+                if (abs[i] is ILocalIllusionAbility ill && ill.TryGetLocalIllusionState(own, out var state)
+                    && state.Active && state.HostileDisguiseUnitId == targetUnitId)
+                    return true;
+            }
+            return false;
         }
 
         static void ApplyBarTeamPalette(Bar bar, int teamStyle, GameSettings settings, bool mysteryHp)
@@ -1234,7 +1363,9 @@ namespace Fbt.View
 
         Bar CreateBar()
         {
-            var anchor = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.GroupTransform };
+            // Never set UsageHints.GroupTransform here: in Unity 6 UI Toolkit it corrupts
+            // GradientBar (generateVisualContent) and nested DynamicTransform children across DisplayStyle toggles.
+            var anchor = new VisualElement { pickingMode = PickingMode.Ignore };
             anchor.style.position = Position.Absolute;
             anchor.style.left = 0f;
             anchor.style.top = 0f;

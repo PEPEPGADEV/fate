@@ -1076,12 +1076,15 @@ namespace Fbt.Core
                 }
                 case RohanAllyEffect.Offscreen:
                 {
+                    int ctrlIdx = owner != null ? owner.abilities.IndexOf(ctrl) : -1;
                     ally.modifiers.RemoveAll(m => m is InvisibleModifier);
                     ally.modifiers.Add(new InvisibleModifier
                     {
                         Parent = ally,
                         Caster = owner,
                         Remaining = RohanTalents.OffscreenStealthDuration,
+                        SourceKind = ctrlIdx >= 0 ? ModifierSourceKind.HeroAbility : ModifierSourceKind.None,
+                        SourceIndex = (short)ctrlIdx,
                     });
 
                     var decoy = sim.SpawnOrReuseCompanion(ally, UnitKind.Decoy, Loadouts.HeroDecoy, ally.MaxHealth, ally.CurrentMoveSpeed);

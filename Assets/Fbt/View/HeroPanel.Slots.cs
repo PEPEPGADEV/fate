@@ -395,7 +395,9 @@ namespace Fbt.View
             bool blockedInDuel = !inspectedSkillsFogged && world.IsAbilityBlockedInDuel(unit, ability);
             float activeRem = 0f;
             float activeWin = hideEnemyDetails ? -1f : ability.ActiveWindowFraction(world, unit, out activeRem);
-            bool active = !inspectedSkillsFogged && (unit.IsComboProtected || activeWin >= 0f);
+            bool comboProtectedByCombo = unit.IsComboProtected
+                && (unit.ComboProtectedSourceAbility == null || unit.ComboProtectedSourceAbility.IsCombo);
+            bool active = !inspectedSkillsFogged && (comboProtectedByCombo || activeWin >= 0f);
             bool silencedCombo = !inspectedSkillsFogged && unit.IsSilenced;
             bool canCastNow = !inspectedSkillsFogged && !lockedByRelic && !blockedInDuel && !silencedCombo && (hideAbilityCooldowns || cooldownsSpoofed || ability.CanUseInCurrentState(world, unit));
             float cdFrac = cdTotal > 0f && rem > 0f ? Mathf.Clamp01(rem / cdTotal) : 0f;
@@ -462,6 +464,26 @@ namespace Fbt.View
             }
         }
 
+        static Texture2D ResolveDisplayedPortrait(string displayLoadout, Unit displayUnit)
+        {
+            if (displayLoadout == Loadouts.WardObserver) return ItemVisual.IconOf(ItemId.WardObserver);
+            if (displayLoadout == Loadouts.WardSentry) return ItemVisual.IconOf(ItemId.WardSentry);
+            if (displayLoadout == Loadouts.BigPepsiCanVehicle) return ItemVisual.IconOf(ItemId.BigPepsiCan);
+            var look = displayUnit != null ? HeroVisual.For(displayUnit) : HeroVisual.For(displayLoadout);
+            return look.PortraitTexture;
+        }
+
+        void ApplyHeroPortrait(Texture2D tex)
+        {
+            if (hasShownHeroPortrait && tex == shownHeroPortrait) return;
+            hasShownHeroPortrait = true;
+            shownHeroPortrait = tex;
+            portrait.style.backgroundImage = tex != null
+                ? new StyleBackground(tex)
+                : new StyleBackground(StyleKeyword.None);
+            HudChrome.SetDisplay(portraitFallback, tex == null);
+        }
+
         void Build(string newLoadout)
         {
             HideTooltip();
@@ -476,31 +498,15 @@ namespace Fbt.View
             comboSlot = null;
 
             var look = HeroVisual.For(loadout);
-            Texture2D shownPortraitTex;
-            if (loadout == Loadouts.WardObserver)
-            {
-                heroName.text = "НАБЛЮДАТЕЛЬ";
-                shownPortraitTex = ItemVisual.IconOf(ItemId.WardObserver);
-            }
-            else if (loadout == Loadouts.WardSentry)
-            {
-                heroName.text = "ЧАСОВОЙ";
-                shownPortraitTex = ItemVisual.IconOf(ItemId.WardSentry);
-            }
-            else if (loadout == Loadouts.BigPepsiCanVehicle)
-            {
-                heroName.text = "БАНКА ПЕПСИ";
-                shownPortraitTex = ItemVisual.IconOf(ItemId.BigPepsiCan);
-            }
-            else
-            {
-                heroName.text = look.ShortName ?? look.Name;
-                shownPortraitTex = look.PortraitTexture;
-            }
-            portrait.style.backgroundImage = shownPortraitTex != null
-                ? new StyleBackground(shownPortraitTex)
-                : new StyleBackground(StyleKeyword.None);
-            HudChrome.SetDisplay(portraitFallback, shownPortraitTex == null);
+            if (loadout == Loadouts.WardObserver) heroName.text = "НАБЛЮДАТЕЛЬ";
+            else if (loadout == Loadouts.WardSentry) heroName.text = "ЧАСОВОЙ";
+            else if (loadout == Loadouts.BigPepsiCanVehicle) heroName.text = "БАНКА ПЕПСИ";
+            else heroName.text = look.ShortName ?? look.Name;
+            var portraitUnit = (isInspecting && inspectedFogged) ? null
+                : (unit?.Kind == UnitKind.Decoy ? (world?.GetMasterTargetHero(unit) ?? unit) : unit);
+            shownHeroPortrait = null;
+            hasShownHeroPortrait = false;
+            ApplyHeroPortrait(ResolveDisplayedPortrait(loadout, portraitUnit));
 
             var topTex = look.TopBannerTexture != null ? look.TopBannerTexture : look.PortraitTexture;
             if (comboArt != null)

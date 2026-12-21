@@ -16,10 +16,10 @@ namespace Fbt.Core
 
     /// <summary>
     /// True Tohno Shiki G ultimate (<c>true_tohno_combo</c>, WC3 <c>A04R</c> / <c>Trig_YY_GYC</c> —
-    /// Direct Strike of the Divine Eye · Fatal Strike): exact 1-to-1 <c>4.20 s</c> unit-targeted LVL 4
+    /// Direct Strike of the Divine Eye · Fatal Strike): exact 1-to-1 <c>4.20 s</c> unit-targeted no-LVL
     /// finisher available in <see cref="TohnoEvolution.TrueTohno"/> on any valid enemy.
     /// Instantly executes targets whose effective health (<c>Health - DeferredDamage</c>) is below
-    /// <see cref="ExecuteHpPercent"/> (<c>35%</c>); above the threshold deals heavy pure damage
+    /// <see cref="ExecuteHpPercent"/> (<c>35%</c>); above the threshold deals pure damage
     /// (<see cref="DamageAgiMult"/> × AGI) and detonates the target's entire accumulated deferred-damage pool.
     /// Once per round in round matches (bypassed in WTF).
     /// </summary>
@@ -39,10 +39,11 @@ namespace Fbt.Core
         public const int CueEnd = 9;         // 4.20 s
         public const int CueBlocked = 10;
 
-        public const uint FlagSlash1 = 1u << 0;      // 1.20 s
-        public const uint FlagCut2 = 1u << 1;        // 1.74 s
-        public const uint FlagKnifeGlint = 1u << 2;  // 2.60 s
-        public const uint FlagVoiceKills = 1u << 3;  // 3.00 s
+        public const uint FlagSlash1 = 1u << 0;         // 1.20 s
+        public const uint FlagCut2 = 1u << 1;           // 1.74 s
+        public const uint FlagKnifeGlint = 1u << 2;     // 2.60 s
+        public const uint FlagVoiceKills = 1u << 3;     // 3.00 s
+        public const uint FlagPlungeExecute = 1u << 4;  // 3.20 s: target met execute threshold at plunge
 
         public const float OpenerDuration = 1.00f;           // 0.00 -> 1.00 s
         public const float RushAndSlash1Duration = 0.84f;    // 1.00 -> 1.84 s
@@ -61,10 +62,10 @@ namespace Fbt.Core
         public const float RushDuration = 0.12f;
         const float VictimFinalBackWc3 = 140f;           // WC3 L60628: final victim landing offset behind facing
 
-        public int CombatLevel { get; private set; } = 4;
+        public int CombatLevel { get; private set; } = 0;
         public float CastRange { get; private set; } = 220f;
-        public float DamageAgiMult { get; private set; } = 10.0f;
-        public float ExecuteHpPercent { get; private set; } = 35f;
+        public float DamageAgiMult { get; private set; } = 5.0f;
+        public float ExecuteHpPercent { get; private set; } = 30f;
 
         public TrueTohnoComboStage Stage { get; private set; }
         public int VictimId { get; private set; } = -1;
@@ -92,16 +93,16 @@ namespace Fbt.Core
             float F(string key, float def) => Kv1.Float(v, key, def);
             return new TrueTohnoCombo
             {
-                CombatLevel = Math.Max(1, (int)MathF.Round(Kv1.Float(kv, "CombatLevel", 4f))),
+                CombatLevel = Math.Max(0, (int)MathF.Round(Kv1.Float(kv, "CombatLevel", 0f))),
                 CastTime = Math.Max(0.02f, F("custom_cast_time", 0.10f)),
                 Cooldown = Math.Max(1f, F("custom_cooldown", 260.0f)),
                 CastRange = Math.Max(80f, F("cast_range", 220f)),
-                DamageAgiMult = Math.Max(0f, F("damage_agi_mult", 10.0f)),
-                ExecuteHpPercent = Math.Clamp(F("execute_hp_percent", 35f), 5f, 95f),
+                DamageAgiMult = Math.Max(0f, F("damage_agi_mult", 5.0f)),
+                ExecuteHpPercent = Math.Clamp(F("execute_hp_percent", 30f), 5f, 95f),
             };
         }
 
-        public static bool IsExecuteThresholdMet(Unit caster, Unit target, float executeHpPercent = 35f)
+        public static bool IsExecuteThresholdMet(Unit caster, Unit target, float executeHpPercent = 30f)
         {
             if (caster == null || target == null || !target.IsAlive || target.MaxHealth <= 1e-3f)
                 return false;
@@ -111,13 +112,16 @@ namespace Fbt.Core
         }
 
         public override int BaseCombatLevel => CombatLevel;
-        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
+        public override int EffectiveCombatLevel(Unit caster) =>
+            CombatLevel > 0 ? Simulation.BoostCombatLevel(caster, CombatLevel) : 0;
         public override DamageKind DamageKind => DamageKind.Pure;
         public override bool IsCombo => true;
         public override bool RequiresUnitTarget => true;
         public override float UnitCastRange => CastRange;
         public override float RangeHint => CastRange;
         public override Ability AltSlotAbility(Simulation sim, Unit caster) => null;
+        internal override bool IsHiddenSlot(Unit caster) =>
+            !(TohnoShikiD.IsTrueTohno(caster) || TohnoShikiD.IsPureNanaya(caster));
 
         public override bool IsExhausted(Simulation sim, Unit caster) =>
             UsedThisRound && !Active && (sim == null || !sim.Wtf);
@@ -197,18 +201,21 @@ namespace Fbt.Core
             }
 
             var dir = Simulation.SafeDirection(caster.Position, victim.Position, caster.Facing, out _);
-            int lvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
-            float deferredNow = TohnoDeferredDamageModifier.TotalOn(victim, caster);
-            float estDmg = IsExecuteThresholdMet(caster, victim, ExecuteHpPercent)
-                ? MathF.Max(1f, victim.Health)
-                : MathF.Max(1f, RawDamage(caster) + deferredNow);
-            var def = sim.ResolveDefense(victim, lvl, dir, caster.Position, canParry: false, out _, victim.Position,
-                blockedDamage: estDmg, attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta,
-                isUnitTargeted: true);
-            if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
+            if (CombatLevel > 0)
             {
-                EmitCue(sim, caster, CueBlocked, victim.Position);
-                return;
+                int lvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
+                float deferredNow = TohnoDeferredDamageModifier.TotalOn(victim, caster);
+                float estDmg = IsExecuteThresholdMet(caster, victim, ExecuteHpPercent)
+                    ? MathF.Max(1f, victim.Health)
+                    : MathF.Max(1f, RawDamage(caster) + deferredNow);
+                var def = sim.ResolveDefense(victim, lvl, dir, caster.Position, canParry: false, out _, victim.Position,
+                    blockedDamage: estDmg, attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta,
+                    isUnitTargeted: true);
+                if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
+                {
+                    EmitCue(sim, caster, CueBlocked, victim.Position);
+                    return;
+                }
             }
 
             StartCombo(sim, caster, victim, dir);
@@ -264,7 +271,6 @@ namespace Fbt.Core
                         dm.DecayDelayRemaining = MathF.Max(dm.DecayDelayRemaining, MathF.Max(dm.DecayDelay, holdDecay));
                 }
 
-                TohnoShikiD.RecordTohnoSkillHit(sim, caster, victim);
                 using (sim.BeginAbilityDamageScope(caster, this))
                     sim.ApplyModifier<StunModifier>(victim, caster, TotalDuration + 0.50f, isDirect: true);
             }
@@ -352,6 +358,8 @@ namespace Fbt.Core
                     {
                         Stage = TrueTohnoComboStage.PlungeAndKill;
                         StageElapsed -= CloseupRaiseDuration;
+                        if (IsExecuteThresholdMet(caster, victim, ExecuteHpPercent))
+                            PhaseFlags |= FlagPlungeExecute;
                         EmitCue(sim, caster, CuePlunge, VictimPos);
                     }
                     break;
@@ -394,7 +402,8 @@ namespace Fbt.Core
             if (sim == null || !sim.IsAuthority || caster == null || victim == null || !victim.IsAlive)
                 return;
 
-            bool execute = IsExecuteThresholdMet(caster, victim, ExecuteHpPercent);
+            bool execute = (PhaseFlags & FlagPlungeExecute) != 0
+                || IsExecuteThresholdMet(caster, victim, ExecuteHpPercent);
 
             // Consume and clear deferred Death-Line pools belonging to caster before applying the finisher.
             float deferredPool = 0f;

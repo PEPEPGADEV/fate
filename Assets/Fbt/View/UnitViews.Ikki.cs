@@ -546,13 +546,22 @@ namespace Fbt.View
             }
         }
 
-        VfxPlayer.Effect SpawnWc3ChestEffect(string effectPath, Unit caster, int victimId, Entry victim, float duration, float scale = Wc3ChestEffectScale)
+        internal VfxPlayer.Effect SpawnWc3ChestEffect(string effectPath, Unit caster, int victimId, Entry victim, float duration, float scale = Wc3ChestEffectScale, bool destroyImmediate = false)
         {
             var chestPos = HitPos(victim);
             var fx = SpawnTimed(effectPath, caster, victimId, victim.HitLocation, duration,
-                chestPos, victim.Transform.rotation, positionOnly: true);
+                chestPos, victim.Transform.rotation, destroyImmediate: destroyImmediate, positionOnly: true);
             if (fx != null) fx.Scale = scale;
             return fx;
+        }
+
+        internal VfxPlayer.Effect SpawnWc3ChestEffect(string effectPath, Unit caster, int victimId, float duration, float scale = Wc3ChestEffectScale, bool destroyImmediate = false)
+        {
+            if ((uint)victimId >= (uint)entries.Count) return null;
+            var victim = entries[victimId];
+            if (victim == null || victim.Transform == null || victim.HiddenByFog || victim.MeshHidden || !victim.Transform.gameObject.activeSelf)
+                return null;
+            return SpawnWc3ChestEffect(effectPath, caster, victimId, victim, duration, scale, destroyImmediate);
         }
 
         void ShowHeavySlash(Entry e, int entryIndex, Unit unit, bool hidden, bool own)

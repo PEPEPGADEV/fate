@@ -5,7 +5,7 @@ using System.Numerics;
 namespace Fbt.Core
 {
     /// <summary>
-    /// Pure Nanaya post-W E follow-up (<c>nanaya_e2</c>, ported 1-to-1 from WC3 <c>QY_F2</c> Phase 1 —
+    /// Pure Nanaya post-Q E follow-up (<c>nanaya_e2</c>, ported 1-to-1 from WC3 <c>QY_F2</c> Phase 1 —
     /// 3 rapid melee strikes by Nanaya himself without the Phase 2 clone):
     /// <c>0.00s</c> cast lock &amp; <c>[12] spell_slam_three @ 2.0x</c> -> <c>0.26s</c> Strike 1 (+knockback) ->
     /// <c>0.46s</c> Afterimage 1 -> <c>0.60s</c> close gap &amp; <c>[13] spell_slam_four @ 2.0x</c> ->
@@ -32,12 +32,12 @@ namespace Fbt.Core
         public float Step3LungeDistance { get; private set; } = 125f;
         public float MaxFollowLeash { get; private set; } = 560f;
 
-        public float InitialStunDuration { get; private set; } = 0.85f;
+        public float InitialStunDuration { get; private set; } = 0.30f;
         public float Strike1DamageMult { get; private set; } = 1.00f;
         public float Strike2DamageMult { get; private set; } = 1.00f;
         public float Strike3DamageMult { get; private set; } = 1.20f;
-        public float StrikeStunDuration { get; private set; } = 0.90f;
-        public float Strike3StunDuration { get; private set; } = 1.20f;
+        public float StrikeStunDuration { get; private set; } = 0.48f;
+        public float Strike3StunDuration { get; private set; } = 0.35f;
         public float Knockback1Distance { get; private set; } = 180f;
         public float Knockback3Distance { get; private set; } = 340f;
         public float KnockbackDuration { get; private set; } = 0.24f;
@@ -74,12 +74,12 @@ namespace Fbt.Core
                 CastLeashBonus = Math.Max(0f, Kv1.Float(values, "cast_leash_bonus", 60f)),
                 CasterOffset = Math.Max(40f, Kv1.Float(values, "caster_offset", 130f)),
                 Step3LungeDistance = Math.Max(20f, Kv1.Float(values, "step3_lunge_distance", 125f)),
-                InitialStunDuration = Math.Max(0f, Kv1.Float(values, "initial_stun_duration", 0.85f)),
+                InitialStunDuration = Math.Max(0f, Kv1.Float(values, "initial_stun_duration", 0.30f)),
                 Strike1DamageMult = Math.Max(0f, Kv1.Float(values, "strike1_damage_mult", 1.00f)),
                 Strike2DamageMult = Math.Max(0f, Kv1.Float(values, "strike2_damage_mult", 1.00f)),
                 Strike3DamageMult = Math.Max(0f, Kv1.Float(values, "strike3_damage_mult", 1.20f)),
-                StrikeStunDuration = Math.Max(0f, Kv1.Float(values, "strike_stun_duration", 0.90f)),
-                Strike3StunDuration = Math.Max(0f, Kv1.Float(values, "strike3_stun_duration", 1.20f)),
+                StrikeStunDuration = Math.Max(0f, Kv1.Float(values, "strike_stun_duration", 0.48f)),
+                Strike3StunDuration = Math.Max(0f, Kv1.Float(values, "strike3_stun_duration", 0.35f)),
                 Knockback1Distance = Math.Max(0f, Kv1.Float(values, "knockback1_distance", 180f)),
                 Knockback3Distance = Math.Max(0f, Kv1.Float(values, "knockback3_distance", 340f)),
                 KnockbackDuration = Math.Max(0.06f, Kv1.Float(values, "knockback_duration", 0.24f)),
@@ -111,11 +111,11 @@ namespace Fbt.Core
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {
-            var nw = NanayaW.Of(caster);
-            if (nw != null && nw.PostWWindowRemaining > 1e-4f && TohnoShikiD.IsPureNanaya(caster))
+            var nq = NanayaQ.Of(caster);
+            if (nq != null && nq.PostQWindowRemaining > 1e-4f && TohnoShikiD.IsPureNanaya(caster))
             {
-                remainingSeconds = nw.PostWWindowRemaining;
-                return Math.Clamp(nw.PostWWindowRemaining / Math.Max(0.1f, nw.PostWWindowDuration), 0f, 1f);
+                remainingSeconds = nq.PostQWindowRemaining;
+                return Math.Clamp(nq.PostQWindowRemaining / Math.Max(0.1f, nq.PostQWindowDuration), 0f, 1f);
             }
             remainingSeconds = 0f;
             return -1f;
@@ -125,8 +125,8 @@ namespace Fbt.Core
         {
             if (caster == null || !caster.IsAlive || !TohnoShikiD.IsPureNanaya(caster))
                 return false;
-            var nw = NanayaW.Of(caster);
-            if (nw == null || nw.PostWWindowRemaining <= 1e-4f)
+            var nq = NanayaQ.Of(caster);
+            if (nq == null || nq.PostQWindowRemaining <= 1e-4f)
                 return false;
             return base.CanUseInCurrentState(sim, caster);
         }
@@ -152,7 +152,7 @@ namespace Fbt.Core
             if (Vector2.Distance(caster.Position, seen) > CastRange + CastLeashBonus)
                 return;
 
-            NanayaW.Of(caster)?.ConsumePostWWindow();
+            NanayaQ.Of(caster)?.ConsumePostQWindow();
 
             var dir = Simulation.SafeDirection(caster.Position, seen, caster.Facing, out _);
             Simulation.Face(caster, dir, instant: true);
@@ -211,7 +211,7 @@ namespace Fbt.Core
             if (Stage < 1 && Timer + 1e-5f >= Strike1Time)
             {
                 Stage = 1;
-                if (!DeliverStrike(sim, caster, target, RawStrike1Damage(caster), StrikeStunDuration, Knockback1Distance, CueStrike1, recordStack: true))
+                if (!DeliverStrike(sim, caster, target, RawStrike1Damage(caster), StrikeStunDuration, Knockback1Distance, CueStrike1))
                     return;
             }
 
@@ -228,7 +228,7 @@ namespace Fbt.Core
             if (Stage < 4 && Timer + 1e-5f >= Strike2Time)
             {
                 Stage = 4;
-                if (!DeliverStrike(sim, caster, target, RawStrike2Damage(caster), StrikeStunDuration, Knockback1Distance, CueStrike2, recordStack: false))
+                if (!DeliverStrike(sim, caster, target, RawStrike2Damage(caster), StrikeStunDuration, Knockback1Distance, CueStrike2))
                     return;
             }
 
@@ -259,7 +259,7 @@ namespace Fbt.Core
             if (Stage < 7 && Timer + 1e-5f >= Strike3Time)
             {
                 Stage = 7;
-                if (!DeliverStrike(sim, caster, target, RawStrike3Damage(caster), Strike3StunDuration, Knockback3Distance, CueStrike3, recordStack: false))
+                if (!DeliverStrike(sim, caster, target, RawStrike3Damage(caster), Strike3StunDuration, Knockback3Distance, CueStrike3))
                     return;
             }
 
@@ -267,7 +267,7 @@ namespace Fbt.Core
                 ResetActiveState();
         }
 
-        bool DeliverStrike(Simulation sim, Unit caster, Unit target, float rawDamage, float stunDur, float kbDist, int cueId, bool recordStack)
+        bool DeliverStrike(Simulation sim, Unit caster, Unit target, float rawDamage, float stunDur, float kbDist, int cueId)
         {
             SnapCasterInFrontOfTarget(sim, caster, target);
             var dir = Simulation.SafeDirection(caster.Position, target.Position, StrikeDir, out _);
@@ -287,9 +287,6 @@ namespace Fbt.Core
                         sim.ApplyKnockback(target, caster, dir, kbDist, KnockbackDuration, isDirect: true, source: this);
                 }
             }
-
-            if (recordStack && !countered)
-                TohnoShikiD.RecordNanayaSkillHit(sim, caster, target);
 
             EmitCue(sim, caster, cueId, target.Position);
 

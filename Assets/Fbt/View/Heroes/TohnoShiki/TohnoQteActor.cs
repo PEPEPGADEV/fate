@@ -41,6 +41,7 @@ namespace Fbt.View
         public Transform RightHandBone;
         public Transform HeadBone;
         public bool ManualClockMode;
+        public bool CustomPoseActive;
         public bool UsingFade;
         public float AppliedAlpha = 1f;
         public string CurrentClip;
@@ -232,6 +233,7 @@ namespace Fbt.View
             float blendSec = 0.10f)
         {
             ManualClockMode = true;
+            CustomPoseActive = false;
             if (Anim != null && Anim.enabled)
                 Anim.enabled = false;
 
@@ -315,9 +317,30 @@ namespace Fbt.View
                 }
             }
 
+            RefreshVisualAnchors();
+        }
+
+        public void RefreshVisualAnchors()
+        {
             VisualChestWorld = ChestBone != null ? ChestBone.position : WorldPos + Vector3.up * 1.15f;
             VisualHandWorld = RightHandBone != null ? RightHandBone.position : VisualChestWorld;
             VisualHeadWorld = HeadBone != null ? HeadBone.position : WorldPos + Vector3.up * 1.56f;
+        }
+
+        public void CopyLiveBonesTo(Transform targetRoot)
+        {
+            if (targetRoot == null || Bones == null || Bones.Length == 0) return;
+            var dst = targetRoot.GetComponentsInChildren<Transform>(true);
+            int count = Mathf.Min(Bones.Length, dst.Length - 1);
+            for (int i = 0; i < count; i++)
+            {
+                var s = Bones[i];
+                var d = dst[i + 1];
+                if (s == null || d == null) continue;
+                d.localPosition = s.localPosition;
+                d.localRotation = s.localRotation;
+                d.localScale = s.localScale;
+            }
         }
 
         public Vector3 GetLocalBonePos(Transform bone, float fallbackY = 1.15f)

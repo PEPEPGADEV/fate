@@ -57,6 +57,7 @@ namespace Fbt.View
         MapSkyPreset currentPreset;
         MapSkyPreset toPreset;
         MapSkyPreset runtimeCavernPreset;
+        MapSkyPreset runtimeMansionPreset;
         float transitionElapsed;
         float transitionDuration;
         float currentNightShare;
@@ -138,6 +139,11 @@ namespace Fbt.View
             {
                 DestroyImmediate(runtimeCavernPreset);
                 runtimeCavernPreset = null;
+            }
+            if (runtimeMansionPreset != null)
+            {
+                DestroyImmediate(runtimeMansionPreset);
+                runtimeMansionPreset = null;
             }
         }
 
@@ -371,7 +377,28 @@ namespace Fbt.View
             }
             if (string.Equals(presetName, "cavern", StringComparison.OrdinalIgnoreCase))
                 return EnsureCavernPreset();
+            if (string.Equals(presetName, "mansion", StringComparison.OrdinalIgnoreCase))
+                return EnsureMansionPreset();
             return presets != null && presets.Length > 0 ? presets[0] : null;
+        }
+
+        MapSkyPreset EnsureMansionPreset()
+        {
+            if (runtimeMansionPreset != null) return runtimeMansionPreset;
+            var p = ScriptableObject.CreateInstance<MapSkyPreset>();
+            p.hideFlags = HideFlags.HideAndDontSave;
+            p.PresetName = "mansion";
+            p.SunAngles = new Vector2(52f, 152f);
+            p.SunColor = new Color(1.00f, 0.96f, 0.89f, 1f);
+            p.SunIntensity = 0.92f;
+            p.AmbientColor = new Color(0.46f, 0.47f, 0.52f, 1f);
+            p.AmbientIntensity = 1.0f;
+            p.BackgroundColor = new Color(0.045f, 0.042f, 0.052f, 1f);
+            p.FogColor = new Color(0.06f, 0.055f, 0.068f, 1f);
+            p.FogDensity = 0.0007f;
+            p.LampShare = 0f;
+            runtimeMansionPreset = p;
+            return p;
         }
 
         MapSkyPreset EnsureCavernPreset()

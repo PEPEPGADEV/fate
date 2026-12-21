@@ -394,7 +394,7 @@ namespace Fbt.View
                         if (!(prevDuelPhase == DuelPhase.Intro && curDuelPhase == DuelPhase.Fighting))
                             SetControllingMaster(false);
                     }
-                    else if (world.IsBenchedInDuel(own) && master != null)
+                    else if (world.IsBenchedInDuel(own) && !world.IsInVoidTrial(own) && master != null)
                     {
                         SetControllingMaster(true);
                     }
@@ -410,7 +410,7 @@ namespace Fbt.View
                 lastOwnDuelIntruding = curIntruding;
                 if (curIntruding)
                     SetControllingMaster(false);
-                else if (curDuelPhase == DuelPhase.Fighting && own != null && world != null && world.IsBenchedInDuel(own) && master != null)
+                else if (curDuelPhase == DuelPhase.Fighting && own != null && world != null && world.IsBenchedInDuel(own) && !world.IsInVoidTrial(own) && master != null)
                     SetControllingMaster(true);
             }
             bool deferSwitchToHero = false;
@@ -481,8 +481,9 @@ namespace Fbt.View
             var masterAnchorHero = forMaster && controlled != null && world != null
                 ? (world.GetMasterTargetHero(controlled) ?? commandHero)
                 : commandHero;
+            bool ownInVoidTrial = controlled != null && world != null && world.IsInVoidTrial(controlled);
             if (controlled == null || !controlled.IsAlive || StunBreaksAim(world, controlled)
-                || (world != null && world.Rounds.Duel.IsPreFight)
+                || (!ownInVoidTrial && world != null && world.Rounds.Duel.IsPreFight)
                 || (forMaster && (masterAnchorHero == null || !masterAnchorHero.IsAlive || controlled.MasterState == MasterState.Downed)))
             {
                 attackArmed = false;
@@ -543,6 +544,31 @@ namespace Fbt.View
                         QueueCommandOrder(Order.QteInput(qteKey));
                 }
                 return;
+            }
+
+            if (combatActive && Application.isFocused && TryFindActiveFieldQte(commandHero, out var fieldQteState))
+            {
+                if (fieldQteState.FieldQteBlocksSkillKeys)
+                {
+                    var pressed = ReadPressedFieldQteKey(settings, keyboard, mouse, fieldQteState.FieldQteExpectedKey);
+                    if (pressed != QteKey.None)
+                    {
+                        QueueCommandOrder(Order.QteInput(pressed));
+                        return;
+                    }
+                }
+                else if (fieldQteState.FieldQteExpectedKey != QteKey.None
+                    && IsFieldQteKeyPressed(settings, keyboard, mouse, fieldQteState.FieldQteExpectedKey))
+                {
+                    QueueCommandOrder(Order.QteInput(fieldQteState.FieldQteExpectedKey));
+                    return;
+                }
+            }
+
+            if (combatActive && !forMaster && Application.isFocused && mouse != null
+                && TryFindLocalIllusionState(commandHero, out var cursorIllusion) && cursorIllusion.CursorPullActive)
+            {
+                mousePos = ApplyIllusionCursorPull(mouse, mousePos, cursorIllusion);
             }
 
             if (combatActive && !forMaster && TryFindFirstPersonAim(commandHero, out var fpAim))
@@ -1260,6 +1286,108 @@ namespace Fbt.View
                 QteKey.W => keyboard.wKey.wasPressedThisFrame,
                 QteKey.E => keyboard.eKey.wasPressedThisFrame,
                 QteKey.R => keyboard.rKey.wasPressedThisFrame,
+                _ => false,
+            };
+        }
+
+        static QteKey ReadPressedFieldQteKey(GameSettings settings, Keyboard keyboard, Mouse mouse, QteKey expectedKey)
+        {
+            // Favor expected key first so same-frame chords never falsely register as WrongKey.
+            if (expectedKey != QteKey.None && IsFieldQteKeyPressed(settings, keyboard, mouse, expectedKey))
+                return expectedKey;
+
+            if (IsFieldQteKeyPressed(settings, keyboard, mouse, QteKey.Q)) return QteKey.Q;
+            if (IsFieldQteKeyPressed(settings, keyboard, mouse, QteKey.W)) return QteKey.W;
+            if (IsFieldQteKeyPressed(settings, keyboard, mouse, QteKey.E)) return QteKey.E;
+            if (IsFieldQteKeyPressed(settings, keyboard, mouse, QteKey.D)) return QteKey.D;
+            if (IsFieldQteKeyPressed(settings, keyboard, mouse, QteKey.F)) return QteKey.F;
+            if (IsFieldQteKeyPressed(settings, keyboard, mouse, QteKey.R)) return QteKey.R;
+            if (IsFieldQteKeyPressed(settings, keyboard, mouse, QteKey.T)) return QteKey.T;
+            return QteKey.None;
+        }
+
+        static bool TryFindLocalIllusionState(Unit unit, out LocalIllusionState state)
+        {
+            if (unit != null && unit.IsAlive)
+            {
+                var abs = unit.Abilities;
+                for (int i = 0; i < abs.Count; i++)
+                {
+                    if (abs[i] is ILocalIllusionAbility ill && ill.TryGetLocalIllusionState(unit, out state) && state.Active)
+                        return true;
+                }
+            }
+            state = default;
+            return false;
+        }
+
+        static Vector2 ApplyIllusionCursorPull(Mouse mouse, Vector2 mousePos, in LocalIllusionState ill)
+        {
+            var cam = Camera.main;
+            if (cam == null) return mousePos;
+            var worldTarget = WorldScale.ToWorld(ill.CursorPullTargetPos) + Vector3.up * 1.10f;
+            var sp = cam.WorldToScreenPoint(worldTarget);
+            if (sp.z <= 0.1f) return mousePos;
+
+            var targetScreen = new Vector2(sp.x, sp.y);
+            var delta = targetScreen - mousePos;
+            float dist = delta.magnitude;
+            if (dist < 10f || dist > 1800f) return mousePos;
+
+            // Strong visceral magnetic pull toward the "17 pieces" ally across the whole screen,
+            // with periodic involuntary knife-hand jerks (still fightable if actively dragging away).
+            float t = Time.unscaledTime;
+            float jerkWave = Mathf.Sin(t * 10.5f) * Mathf.Sin(t * 5.1f);
+            float twitch = jerkWave > 0.45f ? 2.25f : (0.92f + 0.16f * Mathf.Sin(t * 7.4f));
+            float proximityBoost = Mathf.Lerp(1.38f, 0.85f, Mathf.Clamp01(dist / 780f));
+            float strength = Mathf.Clamp01(ill.CursorPullStrength01);
+            float speedPx = (245f + 295f * strength) * proximityBoost * twitch;
+            float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            float step = Mathf.Min(dist - 8f, speedPx * dt);
+            if (step <= 0.05f) return mousePos;
+
+            var next = mousePos + (delta / dist) * step;
+            next.x = Mathf.Clamp(next.x, 4f, Mathf.Max(4f, Screen.width - 4f));
+            next.y = Mathf.Clamp(next.y, 4f, Mathf.Max(4f, Screen.height - 4f));
+            mouse.WarpCursorPosition(next);
+            return next;
+        }
+
+        static bool TryFindActiveFieldQte(Unit unit, out LocalIllusionState state)
+        {
+            if (TryFindLocalIllusionState(unit, out state)
+                && state.FieldQteActive && state.FieldQteExpectedKey != QteKey.None)
+                return true;
+            state = default;
+            return false;
+        }
+
+        static bool IsFieldQteKeyPressed(GameSettings settings, Keyboard keyboard, Mouse mouse, QteKey key)
+        {
+            if (key == QteKey.Q || key == QteKey.W || key == QteKey.E || key == QteKey.R)
+                return IsQteTimingKeyPressed(settings, keyboard, mouse, key);
+            if (settings != null)
+            {
+                return key switch
+                {
+                    QteKey.Space => settings.GetActionBind(ActionBinding.CameraCenter).WasPressedThisFrame(keyboard, mouse)
+                        || (keyboard != null && keyboard.spaceKey.wasPressedThisFrame),
+                    QteKey.D => settings.GetSlotBind(3).WasPressedThisFrame(keyboard, mouse),
+                    QteKey.F => settings.GetSlotBind(4).WasPressedThisFrame(keyboard, mouse),
+                    QteKey.T => settings.GetSlotBind(6).WasPressedThisFrame(keyboard, mouse),
+                    QteKey.C => settings.GetActionBind(ActionBinding.RemovePortal).WasPressedThisFrame(keyboard, mouse)
+                        || (keyboard != null && keyboard.cKey.wasPressedThisFrame),
+                    _ => false,
+                };
+            }
+            if (keyboard == null) return false;
+            return key switch
+            {
+                QteKey.Space => keyboard.spaceKey.wasPressedThisFrame,
+                QteKey.D => keyboard.dKey.wasPressedThisFrame,
+                QteKey.F => keyboard.fKey.wasPressedThisFrame,
+                QteKey.T => keyboard.tKey.wasPressedThisFrame,
+                QteKey.C => keyboard.cKey.wasPressedThisFrame,
                 _ => false,
             };
         }

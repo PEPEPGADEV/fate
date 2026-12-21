@@ -130,6 +130,9 @@ namespace Fbt.Core
         string SandboxSectionTitle { get; }
         int GetSandboxPresets(Unit caster, Span<SandboxPresetInfo> presets);
         void ApplySandboxPreset(Simulation sim, Unit caster, int presetIndex);
+        string SandboxExtraSectionTitle => null;
+        int GetSandboxExtraPresets(Unit caster, Span<SandboxPresetInfo> presets) => 0;
+        void ApplySandboxExtraPreset(Simulation sim, Unit caster, int presetIndex) { }
     }
 
     /// <summary>Role interface for hero-unique resource abilities partially or fully refilled by Black Market Beer.</summary>
@@ -850,6 +853,10 @@ namespace Fbt.Core
         E = 3,
         R = 4,
         Space = 5,
+        F = 6,
+        T = 7,
+        C = 8,
+        D = 9,
     }
 
     /// <summary>Active QTE prompt type shown by the HUD overlay.</summary>
@@ -985,6 +992,147 @@ namespace Fbt.Core
         bool TryHandleQteInput(Simulation sim, Unit caster, QteKey key);
     }
 
+    /// <summary>Semantic hint code for local-only hallucination / perception-distortion overlays (text resolved in View).</summary>
+    public enum LocalIllusionHint : byte
+    {
+        None = 0,
+        Chairs = 1,
+        HeartbeatCalm = 2,
+        HeartbeatCalming = 3,
+        AllyParanoia = 4,
+        FakeGank = 5,
+        PhantomNanaya = 6,
+    }
+
+    /// <summary>Hero-agnostic snapshot of local-only perception hallucinations and non-blocking field QTE prompts.</summary>
+    public readonly struct LocalIllusionState
+    {
+        public readonly bool Active;
+        public readonly bool ReplacePropsWithChairs;
+        public readonly float ChairStrain01;
+        public readonly int ChairsStacksGained;
+        public readonly int ChairsStacksMax;
+        public readonly float AudioMuffle01;
+        public readonly float HeartbeatIntensity01;
+        public readonly bool HeartbeatCalming;
+        public readonly bool HasPhantomMinimap;
+        public readonly Vector2 PhantomMinimapPos;
+        public readonly bool HasPhantomUnit;
+        public readonly Vector2 PhantomUnitPos;
+        public readonly int PhantomMimicUnitId;
+        public readonly float PhantomUnitAlpha;
+        public readonly int HostileDisguiseUnitId;
+        public readonly float ParanoiaStrain01;
+        public readonly bool CursorPullActive;
+        public readonly Vector2 CursorPullTargetPos;
+        public readonly float CursorPullStrength01;
+        public readonly bool CameraFocusActive;
+        public readonly Vector2 CameraFocusPos;
+        public readonly float CameraFocusZoom;
+        public readonly float CameraFocusWeight;
+        public readonly float DeathLinesIntensity01;
+        public readonly bool HasDeathLinesTarget;
+        public readonly Vector2 DeathLinesTargetPos;
+        public readonly bool FieldQteActive;
+        public readonly bool FieldQteBlocksSkillKeys;
+        public readonly QteKey FieldQteExpectedKey;
+        public readonly float FieldQteProgress;
+        public readonly float FieldQteSweetSpot;
+        public readonly QteJudge FieldQteLastJudge;
+        public readonly int FieldQteJudgeSeq;
+        public readonly Vector2 FieldQteWorldAnchor;
+        public readonly bool FieldQteHasWorldAnchor;
+        public readonly LocalIllusionHint Hint;
+        public readonly float HintProgress01;
+
+        public LocalIllusionState(
+            bool active,
+            bool replacePropsWithChairs,
+            float chairStrain01,
+            int chairsStacksGained,
+            int chairsStacksMax,
+            float audioMuffle01,
+            float heartbeatIntensity01,
+            bool heartbeatCalming,
+            bool hasPhantomMinimap,
+            Vector2 phantomMinimapPos,
+            bool hasPhantomUnit,
+            Vector2 phantomUnitPos,
+            int phantomMimicUnitId,
+            float phantomUnitAlpha,
+            int hostileDisguiseUnitId,
+            float paranoiaStrain01,
+            bool cursorPullActive,
+            Vector2 cursorPullTargetPos,
+            float cursorPullStrength01,
+            bool cameraFocusActive,
+            Vector2 cameraFocusPos,
+            float cameraFocusZoom,
+            float cameraFocusWeight,
+            float deathLinesIntensity01,
+            bool hasDeathLinesTarget,
+            Vector2 deathLinesTargetPos,
+            bool fieldQteActive,
+            bool fieldQteBlocksSkillKeys,
+            QteKey fieldQteExpectedKey,
+            float fieldQteProgress,
+            float fieldQteSweetSpot,
+            QteJudge fieldQteLastJudge,
+            int fieldQteJudgeSeq,
+            Vector2 fieldQteWorldAnchor,
+            bool fieldQteHasWorldAnchor,
+            LocalIllusionHint hint,
+            float hintProgress01)
+        {
+            Active = active;
+            ReplacePropsWithChairs = replacePropsWithChairs;
+            ChairStrain01 = chairStrain01;
+            ChairsStacksGained = chairsStacksGained;
+            ChairsStacksMax = chairsStacksMax;
+            AudioMuffle01 = audioMuffle01;
+            HeartbeatIntensity01 = heartbeatIntensity01;
+            HeartbeatCalming = heartbeatCalming;
+            HasPhantomMinimap = hasPhantomMinimap;
+            PhantomMinimapPos = phantomMinimapPos;
+            HasPhantomUnit = hasPhantomUnit;
+            PhantomUnitPos = phantomUnitPos;
+            PhantomMimicUnitId = phantomMimicUnitId;
+            PhantomUnitAlpha = phantomUnitAlpha;
+            HostileDisguiseUnitId = hostileDisguiseUnitId;
+            ParanoiaStrain01 = paranoiaStrain01;
+            CursorPullActive = cursorPullActive;
+            CursorPullTargetPos = cursorPullTargetPos;
+            CursorPullStrength01 = cursorPullStrength01;
+            CameraFocusActive = cameraFocusActive;
+            CameraFocusPos = cameraFocusPos;
+            CameraFocusZoom = cameraFocusZoom;
+            CameraFocusWeight = cameraFocusWeight;
+            DeathLinesIntensity01 = deathLinesIntensity01;
+            HasDeathLinesTarget = hasDeathLinesTarget;
+            DeathLinesTargetPos = deathLinesTargetPos;
+            FieldQteActive = fieldQteActive;
+            FieldQteBlocksSkillKeys = fieldQteBlocksSkillKeys;
+            FieldQteExpectedKey = fieldQteExpectedKey;
+            FieldQteProgress = fieldQteProgress;
+            FieldQteSweetSpot = fieldQteSweetSpot;
+            FieldQteLastJudge = fieldQteLastJudge;
+            FieldQteJudgeSeq = fieldQteJudgeSeq;
+            FieldQteWorldAnchor = fieldQteWorldAnchor;
+            FieldQteHasWorldAnchor = fieldQteHasWorldAnchor;
+            Hint = hint;
+            HintProgress01 = hintProgress01;
+        }
+    }
+
+    /// <summary>Role interface for local-only hallucination states (prop swap, audio muffle, fake minimap dots, hostile ally bars, and field QTE prompts).</summary>
+    public interface ILocalIllusionAbility
+    {
+        bool TryGetLocalIllusionState(Unit caster, out LocalIllusionState state);
+        bool TryHandleFieldQteInput(Simulation sim, Unit caster, QteKey key);
+        void OnHallucinationSquashLanded(Simulation sim, Unit owner, bool hitOwner, bool directHit, bool isBigBob, Vector2 landPos);
+        bool RevealsInvisibleStalkers(Unit caster);
+    }
+
     /// <summary>
     /// Hero-agnostic packing of 3D building surface metadata (walkable roof perch vs. exterior wall-cling/wall-kick,
     /// height above ground in sim units, and outward horizontal wall normal) into <see cref="Order.CastVector"/>'s
@@ -1070,12 +1218,29 @@ namespace Fbt.Core
     {
         bool IsWallChainPlanning(Unit caster);
         bool IsWallChainClosed(Unit caster);
+        /// <summary>True while another wall-bounce node can still be appended before the chain must dive to ground.</summary>
+        bool CanAddWallChainBounce(Unit caster) => !IsWallChainClosed(caster);
+        /// <summary>True when <paramref name="ability"/> is the chain's launch/final-dive order rather than a bounce-append or unrelated skill.</summary>
+        bool IsWallChainReleaseAbility(Unit caster, Ability ability) => false;
         float WallChainBounceRange(Unit caster);
         float WallChainFinalDiveRange(Unit caster) => WallChainBounceRange(caster);
         /// <summary>Writes committed chain nodes into <paramref name="nodes"/> (X/Y = sim XY, Z = height above ground in sim units, W = 1 wall / 0 ground).</summary>
         int GetWallChainNodes(Unit caster, Span<Vector4> nodes);
         /// <summary>Writes per-node outward wall normal (X/Y = sim normal, zero for roof/ground) and wall-cling flag (Z = 1 wall-cling/kick, 0 roof/ground).</summary>
         int GetWallChainNodeNormals(Unit caster, Span<Vector3> normals) => 0;
+        /// <summary>Resolves the actual walkable street landing point for a final dive aimed at <paramref name="aimPoint"/> (clamped and settled outside buildings).</summary>
+        bool TryResolveWallChainGroundLanding(Simulation sim, Unit caster, Vector2 aimPoint, out Vector2 landPoint)
+        {
+            landPoint = aimPoint;
+            return false;
+        }
+        /// <summary>Finds a visible enemy unit that will be auto-targeted/intercepted along a planned wall-bounce or final-dive segment.</summary>
+        bool TryGetWallChainSegmentStrikeTarget(Simulation sim, Unit caster, Vector2 fromPos, Vector2 toPos, bool toWall, out int targetUnitId, out Vector2 targetPos)
+        {
+            targetUnitId = -1;
+            targetPos = default;
+            return false;
+        }
     }
 
     /// <summary>
@@ -1205,5 +1370,66 @@ namespace Fbt.Core
         /// <summary>False at rest; the length, the rounds and the streak are filled anyway.</summary>
         bool TryGetRhythmScale(Unit owner, out RhythmScaleState state);
         Ability StrikingOnBeat(Unit owner);
+    }
+
+    /// <summary>Hero-agnostic view snapshot of a personal black-void trail event (e.g. Round 8 hidden trail).</summary>
+    public readonly struct VoidTrialViewState
+    {
+        public readonly bool Active;
+        public readonly bool RevealTrail;
+        public readonly bool Escaped;
+        public readonly bool Failed;
+        public readonly Vector2 ArenaCenter;
+        public readonly float ArenaRadius;
+        public readonly Vector2 ExitPosition;
+        public readonly float ExitRadius;
+        public readonly float TimeRemaining;
+        public readonly float Duration;
+        public readonly int FurthestWaypointIndex;
+        public readonly int WaypointCount;
+        public readonly int ToggleSlotIndex;
+
+        public VoidTrialViewState(
+            bool active,
+            bool revealTrail,
+            bool escaped,
+            bool failed,
+            Vector2 arenaCenter,
+            float arenaRadius,
+            Vector2 exitPosition,
+            float exitRadius,
+            float timeRemaining,
+            float duration,
+            int furthestWaypointIndex,
+            int waypointCount,
+            int toggleSlotIndex)
+        {
+            Active = active;
+            RevealTrail = revealTrail;
+            Escaped = escaped;
+            Failed = failed;
+            ArenaCenter = arenaCenter;
+            ArenaRadius = arenaRadius;
+            ExitPosition = exitPosition;
+            ExitRadius = exitRadius;
+            TimeRemaining = timeRemaining;
+            Duration = duration;
+            FurthestWaypointIndex = furthestWaypointIndex;
+            WaypointCount = waypointCount;
+            ToggleSlotIndex = toggleSlotIndex;
+        }
+    }
+
+    /// <summary>
+    /// Role interface for heroes with a personal Round 8 black-void trial that isolates them in <see cref="MapNavGrid.ZoneVoid"/>
+    /// while permitting movement and a specific sight-reveal ability (bypassing Duel pre-fight/combo blocks).
+    /// </summary>
+    public interface IVoidTrialAbility
+    {
+        bool IsVoidTrialActive(Unit caster);
+        bool AllowsAbilityDuringVoidTrial(Unit caster, Ability ability);
+        bool TryGetVoidTrialState(Unit caster, out VoidTrialViewState state);
+        int CopyVoidTrailPoints(Unit caster, Span<Vector2> buffer);
+        bool TryEnterRound8Event(Simulation sim, Unit caster);
     }
 }

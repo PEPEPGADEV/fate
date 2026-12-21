@@ -729,7 +729,7 @@ namespace Fbt.View
                 }
                 else if (!VfxPlayer.Paused && zd.CastTimeFor(unit) > zd.CastTime + 0.05f)
                 {
-                    zk.BreathPulseTimer -= Time.deltaTime * unit.TimeScale;
+                    zk.BreathPulseTimer -= Time.deltaTime * unit.TimeScale * ViewClock.GlobalTimeScale;
                     if (zk.BreathPulseTimer <= 0f && unit.CastRemaining > 0.08f)
                     {
                         if (talented) zk.BreathFx.System?.RestartContinuousEmitters();

@@ -40,47 +40,6 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Post-Mystic-Eyes overload debuff from <see cref="TohnoShikiD"/> (Tohno-dominant mind state):
-    /// after keeping Mystic Eyes (G) open continuously past the anemia threshold and putting glasses
-    /// back on, briefly slows Tohno and increases incoming damage taken.
-    /// Must be registered append-only in <see cref="ModifierTypes"/>.
-    /// </summary>
-    public sealed class TohnoAnemiaModifier : Modifier
-    {
-        public float MoveSpeedSlowPct { get; internal set; } = 20f;
-        public float IncomingDamageAmpPct { get; internal set; } = 15f;
-        public float TotalDuration { get; internal set; } = 2.0f;
-
-        public static TohnoAnemiaModifier Of(Unit unit) => unit?.FindModifier<TohnoAnemiaModifier>();
-
-        public override float MoveSpeedPercent => -MoveSpeedSlowPct;
-        public override float IncomingDamageAmpPercent => IncomingDamageAmpPct;
-        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
-        internal override bool RemovedOnCasterLoadoutChange => true;
-
-        internal override void Write(BinaryWriter w)
-        {
-            w.Write(MoveSpeedSlowPct);
-            w.Write(IncomingDamageAmpPct);
-            w.Write(TotalDuration);
-        }
-
-        internal override void Read(BinaryReader r)
-        {
-            float slow = r.ReadSingle();
-            float amp = r.ReadSingle();
-            float totalDur = r.ReadSingle();
-            if (!float.IsFinite(slow) || slow < 0f || slow > 100f
-                || !float.IsFinite(amp) || amp < 0f || amp > 200f
-                || !float.IsFinite(totalDur) || !(totalDur > 0f && totalDur <= 30f))
-                throw new InvalidDataException("Bad TohnoAnemiaModifier.");
-            MoveSpeedSlowPct = slow;
-            IncomingDamageAmpPct = amp;
-            TotalDuration = totalDur;
-        }
-    }
-
-    /// <summary>
     /// Death Fissure void banish &amp; sky-drop state from <see cref="SatsujinkiF"/> (exact <c>jo_fbt YY_F2</c>):
     /// Phase 0 banishes and hides the victim inside the Death Fissure for <see cref="BanishDuration"/>;
     /// Phase 1 reappears the victim high above <see cref="DropPos"/> and plummets straight down over
@@ -93,11 +52,11 @@ namespace Fbt.Core
         public const byte StageFalling = 1;
 
         public byte Stage { get; internal set; } = StageBanished;
-        public float BanishDuration { get; internal set; } = 5.0f;
+        public float BanishDuration { get; internal set; } = 2.0f;
         public float DropDuration { get; internal set; } = 0.50f;
         public float DropStartHeight { get; internal set; } = 1600f;
         public float SlamDamageRaw { get; internal set; }
-        public float SlamStunDuration { get; internal set; } = 2.00f;
+        public float SlamStunDuration { get; internal set; } = 0f;
         public Vector2 DropPos { get; internal set; }
 
         public static TohnoVoidBanishModifier Of(Unit unit) => unit?.FindModifier<TohnoVoidBanishModifier>();
@@ -270,6 +229,7 @@ namespace Fbt.Core
 
         public float TotalDeferredDamage => StoredDamage + PendingDamage;
         public override float DeferredDamageAmount => TotalDeferredDamage;
+        public override float HealCeilingReduction => TotalDeferredDamage;
         public bool IsDecaying => DecayDelayRemaining <= 1e-4f && TotalDeferredDamage > 0.5f;
 
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
@@ -298,25 +258,6 @@ namespace Fbt.Core
                     sum += m.TotalDeferredDamage;
             }
             return sum;
-        }
-
-        public override bool TryGetOverheadBadge(out string prefix, out int count, out int max)
-        {
-            int rounded = (int)MathF.Round(TotalDeferredDamage);
-            if (rounded <= 0)
-            {
-                prefix = null;
-                count = 0;
-                max = 0;
-                return false;
-            }
-
-            var combo = TrueTohnoCombo.Of(Caster);
-            bool execReady = combo != null && TrueTohnoCombo.IsExecuteThresholdMet(Caster, Parent, combo.ExecuteHpPercent);
-            prefix = execReady ? "КАЗНЬ" : "ЛИНИИ";
-            count = rounded;
-            max = 0;
-            return true;
         }
 
         internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)

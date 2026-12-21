@@ -24,11 +24,13 @@ namespace Fbt.View
             bool destructionMode = msSlow > 0.01f || turnSlow > 0.01f || dmgAmp > 0.01f;
             float statLoss = shred.TotalStatReduction;
             float mrLossPct = shred.TotalMagicResistReduction * 100f;
+            var icon = AbilityVisual.LiShuwenShredIconFor(shred.Caster, shred);
             results.Add(new HudBuffInfo
             {
                 Key = "li-shuwen-shred",
                 Kind = HudBuffKind.Debuff,
-                Glyph = destructionMode ? "ТЕНЬ" : "ИСТОЩ",
+                Icon = icon,
+                Glyph = icon == null ? (destructionMode ? "ТЕНЬ" : "ИСТОЩ") : null,
                 Badge = FormatTimes(shred.Stacks),
                 Remaining = shred.Remaining,
                 Fraction = shred.TotalDuration > 0.001f ? Mathf.Clamp01(shred.Remaining / shred.TotalDuration) : -1f,
@@ -44,11 +46,13 @@ namespace Fbt.View
         internal static void AddLiShuwenRVisionBuff(List<HudBuffInfo> results, LiShuwenRVisionModifier vision, bool includeTooltipText)
         {
             int visPct = Mathf.RoundToInt(vision.TotalVisionReductionPercent);
+            var icon = AbilityVisual.LiShuwenRIcon;
             results.Add(new HudBuffInfo
             {
                 Key = "li-shuwen-r-vision",
                 Kind = HudBuffKind.Debuff,
-                Glyph = "СЛЕП",
+                Icon = icon,
+                Glyph = icon == null ? "СЛЕП" : null,
                 Badge = FormatMinusPct(visPct),
                 Remaining = vision.Remaining,
                 Fraction = vision.TotalDuration > 0.001f ? Mathf.Clamp01(vision.Remaining / vision.TotalDuration) : -1f,
@@ -63,11 +67,13 @@ namespace Fbt.View
         {
             int visPct = Mathf.RoundToInt(blind.VisionReductionPercent);
             int slowPct = Mathf.RoundToInt(blind.CurrentSlowPercent);
+            var icon = AbilityVisual.LiShuwenShadowFIcon;
             results.Add(new HudBuffInfo
             {
                 Key = "li-shuwen-shadow-blind",
                 Kind = HudBuffKind.Debuff,
-                Glyph = "МРАК",
+                Icon = icon,
+                Glyph = icon == null ? "МРАК" : null,
                 Badge = slowPct > 0 ? FormatMinusPct(slowPct) : FormatMinusPct(visPct),
                 Remaining = blind.Remaining,
                 Fraction = blind.TotalDuration > 0.001f ? Mathf.Clamp01(blind.Remaining / blind.TotalDuration) : -1f,
@@ -87,11 +93,13 @@ namespace Fbt.View
         static void AddLiShuwenTStanceBuff(List<HudBuffInfo> results, LiShuwenTStanceModifier stance, bool includeTooltipText)
         {
             int drPct = Mathf.RoundToInt(stance.DamageReduction * 100f);
+            var icon = AbilityVisual.LiShuwenTIcon;
             results.Add(new HudBuffInfo
             {
                 Key = "li-shuwen-t-stance",
                 Kind = HudBuffKind.Buff,
-                Glyph = "СТОЙКА",
+                Icon = icon,
+                Glyph = icon == null ? "СТОЙКА" : null,
                 Badge = drPct > 0 ? FormatMinusPct(drPct) : "АНТИСТАН",
                 Remaining = stance.Remaining,
                 Fraction = stance.TotalDuration > 0.001f ? Mathf.Clamp01(stance.Remaining / stance.TotalDuration) : -1f,
@@ -107,11 +115,13 @@ namespace Fbt.View
         static void AddLiShuwenTSlowBuff(List<HudBuffInfo> results, LiShuwenTSlowModifier slow, bool includeTooltipText)
         {
             int slowPct = Mathf.RoundToInt(slow.SlowPercent);
+            var icon = AbilityVisual.LiShuwenTIcon;
             results.Add(new HudBuffInfo
             {
                 Key = "li-shuwen-t-slow",
                 Kind = HudBuffKind.Debuff,
-                Glyph = "ГНЁТ",
+                Icon = icon,
+                Glyph = icon == null ? "ГНЁТ" : null,
                 Badge = FormatMinusPct(slowPct),
                 Remaining = slow.Remaining,
                 Fraction = slow.TotalDuration > 0.001f ? Mathf.Clamp01(slow.Remaining / slow.TotalDuration) : -1f,

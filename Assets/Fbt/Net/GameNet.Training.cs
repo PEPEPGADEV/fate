@@ -45,6 +45,8 @@ namespace Fbt.Net
         StartPepsimanQuick = 31,
         SkipPepsimanDelay = 32,
         GiveBigPepsiCan = 33,
+        ApplyHeroSandboxExtraPreset = 34,
+        TeleportToMansion = 35,
     }
 
     /// <summary>Reliable sandbox tool action sent by clients in host-enabled Multiplayer Test Mode (strictly rejected when TestMode is off).</summary>
@@ -414,6 +416,21 @@ namespace Fbt.Net
                     }
                     return false;
                 }
+                case TestActionKind.ApplyHeroSandboxExtraPreset:
+                {
+                    if (target == null) return false;
+                    for (int i = 0; i < target.Abilities.Count; i++)
+                    {
+                        if (target.Abilities[i] is ISandboxPresetAbility presetAb)
+                        {
+                            presetAb.ApplySandboxExtraPreset(server, target, arg0);
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+                case TestActionKind.TeleportToMansion:
+                    return server.TeleportToMansionSandbox(target, arg0);
                 default:
                     return false;
             }

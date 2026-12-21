@@ -40,6 +40,7 @@ namespace Fbt.View
             public readonly ushort[] Charges = new ushort[ItemCatalog.MainSlotCount];
             public bool HasRelic;
             public byte GrailMask;
+            public Texture2D HeroPortrait;
         }
 
         sealed class ScoreRowView
@@ -57,6 +58,7 @@ namespace Fbt.View
             public readonly int[] ShownItemSeconds = new int[ItemCatalog.MainSlotCount];
             public bool ItemsInitialized;
             public string ShownHeroLoadout, ShownMasterLoadout, ShownPlayerName;
+            public Texture2D ShownHeroPortrait;
             public int ShownKills = -1, ShownDeaths = -1, ShownAssists = -1, ShownDmgRound = -1, ShownDmgTotal = -1, ShownZoneTenths = -1, ShownGold = int.MinValue;
             public bool ShownGoldAlly;
             public int ShownTransferSig = int.MinValue;
@@ -570,7 +572,7 @@ namespace Fbt.View
 
             if (killer != null)
             {
-                var kv = HeroVisual.For(killer.Loadout);
+                var kv = HeroVisual.For(killer);
                 row.Add(MiniPortrait(kv.PortraitTexture, 20f));
                 var kLbl = AddLabel(row, kv.ShortName, 11f, TeamTextColor(killer.Team), bold: true);
                 kLbl.style.marginLeft = 5f; kLbl.style.marginRight = 6f;
@@ -582,7 +584,7 @@ namespace Fbt.View
                 row.Add(icon);
             }
             AddLabel(row, "▸", 12f, HudTheme.Gold, bold: true).style.marginRight = 6f;
-            var vv = HeroVisual.For(victim.Loadout);
+            var vv = HeroVisual.For(victim);
             row.Add(MiniPortrait(vv.PortraitTexture, 20f));
             AddLabel(row, vv.ShortName, 11f, TeamTextColor(victim.Team), bold: true).style.marginLeft = 5f;
             killFeedRoot.Add(row);
@@ -601,7 +603,7 @@ namespace Fbt.View
             row.style.borderRightWidth = 3f;
             row.style.borderRightColor = goldAmount > 0 ? HudTheme.GoldBright : HudTheme.Health;
 
-            var sv = HeroVisual.For(sender.Loadout);
+            var sv = HeroVisual.For(sender);
             row.Add(MiniPortrait(sv.PortraitTexture, 20f));
             var sLbl = AddLabel(row, sv.ShortName, 11f, TeamTextColor(sender.Team), bold: true);
             sLbl.style.marginLeft = 5f; sLbl.style.marginRight = 5f;
@@ -627,7 +629,7 @@ namespace Fbt.View
             }
 
             AddLabel(row, "▸", 11f, HudTheme.Gold, bold: true).style.marginRight = 5f;
-            var rv = HeroVisual.For(recipient.Loadout);
+            var rv = HeroVisual.For(recipient);
             row.Add(MiniPortrait(rv.PortraitTexture, 20f));
             AddLabel(row, rv.ShortName, 11f, TeamTextColor(recipient.Team), bold: true).style.marginLeft = 5f;
 
@@ -705,6 +707,7 @@ namespace Fbt.View
                     for (int s = 0; s < ItemCatalog.MainSlotCount; s++) { snap.Items[s] = unit.Inventory[s].Id; snap.Charges[s] = unit.Inventory[s].Charges; }
                     snap.HasRelic = HasRelic(unit);
                     snap.GrailMask = unit.GrailBoonsMask;
+                    snap.HeroPortrait = HeroVisual.For(unit).PortraitTexture;
                 }
                 var rows = unit.Team == 0 ? team0Rows : team1Rows;
                 var host = unit.Team == 0 ? team0RowsHost : team1RowsHost;
@@ -744,11 +747,12 @@ namespace Fbt.View
             bool heroChanged = row.ShownHeroLoadout != unit.Loadout;
             bool masterChanged = row.ShownMasterLoadout != mLoadout;
             bool playerChanged = row.ShownPlayerName != playerName;
-            if (heroChanged)
+            var heroPortrait = snap?.HeroPortrait ?? HeroVisual.For(unit.Loadout).PortraitTexture;
+            if (heroChanged || row.ShownHeroPortrait != heroPortrait)
             {
                 row.ShownHeroLoadout = unit.Loadout;
-                var hv = HeroVisual.For(unit.Loadout);
-                row.HeroPortrait.style.backgroundImage = hv.PortraitTexture != null ? new StyleBackground(hv.PortraitTexture) : StyleKeyword.None;
+                row.ShownHeroPortrait = heroPortrait;
+                row.HeroPortrait.style.backgroundImage = heroPortrait != null ? new StyleBackground(heroPortrait) : StyleKeyword.None;
             }
             if (row.ShownDead != deadState)
             {

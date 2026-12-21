@@ -1635,5 +1635,70 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sawBillyWState, "Test must exercise BillyW pooled primary/burst state");
             Assert.IsTrue(sawIkkiTState, "Test must exercise IkkiT pooled pending-hit state");
         }
+
+        [Test]
+        public void ModifierSources_CapturedAndRoundTripCleanlyInSnapshots()
+        {
+            TestData.EnsureNpcLoaded();
+            var server = new Simulation();
+            var hei = server.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Hei);
+            var target = server.Spawn(1, new Vector2(120f, 0f), 2000f, 350f, Loadouts.Ikki);
+
+            int heiQIdx = hei.abilities.IndexOf(HeiQ.Of(hei));
+            int heiEIdx = hei.abilities.IndexOf(HeiE.Of(hei));
+            Assert.GreaterOrEqual(heiQIdx, 0);
+            Assert.GreaterOrEqual(heiEIdx, 0);
+
+            using (server.Acting(hei, heiQIdx))
+                server.ApplyModifier<StunModifier>(target, hei, 1.5f);
+            using (server.Acting(hei, heiEIdx))
+                server.ApplyModifier<InvisibleModifier>(hei, hei, 2.0f);
+            using (server.BeginItemDamageScope(ItemId.GuardCharm))
+                server.ApplyDefense(hei, hei, 2, 2.5f, 360f, ParryKind.None, persistent: true);
+            using (server.Acting(hei, heiQIdx))
+            {
+                var slow = server.ApplyModifier<ElectrifiedPropSlowModifier>(target, hei, 1.0f, isDirect: false);
+                Assert.IsNotNull(slow);
+                slow.TotalDuration = 1.0f;
+                slow.SlowPercent = 50f;
+            }
+            using (server.Acting(hei, heiQIdx))
+                server.ElectrifyMapProp(42, hei, 5.0f, 200f, 10f, 0f, shockSlowPercent: 50f, shockSlowDuration: 0.5f);
+
+            var mirror = new Simulation(isAuthority: false);
+            byte[] snap = Snapshot(server);
+            Restore(mirror, snap);
+            CollectionAssert.AreEqual(snap, Snapshot(mirror));
+
+            var mHei = mirror.GetUnit(hei.Id);
+            var mTarget = mirror.GetUnit(target.Id);
+
+            var stun = mTarget.FindModifier<StunModifier>();
+            Assert.IsNotNull(stun);
+            Assert.IsTrue(stun.TryGetSource(out var stunKind, out short stunIdx));
+            Assert.AreEqual(ModifierSourceKind.HeroAbility, stunKind);
+            Assert.AreEqual(heiQIdx, stunIdx);
+
+            var inv = mHei.FindModifier<InvisibleModifier>();
+            Assert.IsNotNull(inv);
+            Assert.IsTrue(inv.TryGetSource(out var invKind, out short invIdx));
+            Assert.AreEqual(ModifierSourceKind.HeroAbility, invKind);
+            Assert.AreEqual(heiEIdx, invIdx);
+
+            var def = mHei.FindModifier<DefenseModifier>();
+            Assert.IsNotNull(def);
+            Assert.IsTrue(def.TryGetSource(out var defKind, out short defIdx));
+            Assert.AreEqual(ModifierSourceKind.Item, defKind);
+            Assert.AreEqual((short)ItemId.GuardCharm, defIdx);
+
+            var propSlow = mTarget.FindModifier<ElectrifiedPropSlowModifier>();
+            Assert.IsNotNull(propSlow);
+            Assert.IsTrue(propSlow.TryGetSource(out var slowKind, out short slowIdx));
+            Assert.AreEqual(ModifierSourceKind.HeroAbility, slowKind);
+            Assert.AreEqual(heiQIdx, slowIdx);
+
+            Assert.IsTrue(mirror.TryGetElectrifiedProp(42, out var mProp));
+            Assert.AreEqual(heiQIdx, mProp.SourceAbilityIndex);
+        }
     }
 }

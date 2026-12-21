@@ -276,12 +276,9 @@ namespace Fbt.View
                 float dashDist = e.EffectiveDashDistance(u);
                 float ambushRadius = e.EffectiveAmbushRadius(u);
                 float ambushWindow = e.EffectiveAmbushWindow(u);
-                bool passesBuildings = HeiTalents.HasShadowDouble(u);
                 var b = DescriptionBlocks.Create()
-                    .Summary(passesBuildings
-                        ? "Рывок к курсору сквозь здания: скрывает Хэя в невидимости, ускоряет и открывает зону выпада — атака по врагу в радиусе мгновенно переносит за спину цели с ударом."
-                        : "Рывок к курсору (останавливается о здания): скрывает Хэя в невидимости, ускоряет и открывает зону выпада — атака по врагу в радиусе мгновенно переносит за спину цели с ударом.")
-                    .Stat("Рывок", $"дистанция {DescriptionBlocks.Val(DescriptionBlocks.Num(dashDist, "0"))} · скорость {DescriptionBlocks.Val(DescriptionBlocks.Num(e.DashSpeed, "0"))} · " + (passesBuildings ? DescriptionBlocks.Guard("сквозь здания и из воздуха W") : DescriptionBlocks.Guard("из воздуха W")))
+                    .Summary("Рывок к курсору (останавливается о стены и здания): скрывает Хэя в невидимости, ускоряет и открывает зону выпада — атака по врагу в радиусе мгновенно переносит за спину цели с ударом.")
+                    .Stat("Рывок", $"дистанция {DescriptionBlocks.Val(DescriptionBlocks.Num(dashDist, "0"))} · скорость {DescriptionBlocks.Val(DescriptionBlocks.Num(e.DashSpeed, "0"))} · {DescriptionBlocks.Guard("из воздуха W")}")
                     .Stat("Невидимость и выпад", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(ambushRadius, "0"))} · {DescriptionBlocks.Guard(DescriptionBlocks.Sec(ambushWindow, "0.#"))} · {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(e.AmbushMoveSpeedBonus, "0")}")} скорости · {DescriptionBlocks.Damage(e.RawStrikeDamage(u), $"{DescriptionBlocks.Num(e.StrikeAgiMult, "0.##")} × ЛОВ", isPure: false)}")
                     .Note($"Трос {DescriptionBlocks.Val("W")} не снимает невидимость. Электрический импульс ({DescriptionBlocks.Val("D")}) продлевает активное {DescriptionBlocks.Val("E")} и невидимость на {DescriptionBlocks.Guard($"+{DescriptionBlocks.Sec(HeiTalents.ElectricPropSurgeExtendEDuration, "0.#")}")} (до {DescriptionBlocks.Val($"+{DescriptionBlocks.Sec(HeiTalents.ElectricPropSurgeExtendEMaxTotal, "0.#")}")}).");
                 if (HeiTalents.HasShadowStep(u))
@@ -295,7 +292,7 @@ namespace Fbt.View
                     float propShockRaw = (u?.Agility ?? 0f) * HeiTalents.ShadowDoubleElectrifyAgiMult;
                     int qBonusPct = Mathf.RoundToInt((HeiTalents.ShadowDoubleQDamageMult - 1f) * 100f);
                     b.TalentPoints("yellow", "ТЕНЕВОЙ ДВОЙНИК", null,
-                        $"Первый рывок {DescriptionBlocks.Val("E")} {DescriptionBlocks.Guard("проходит сквозь здания")}; второй рывок {DescriptionBlocks.Val("E")} в окне выпада {DescriptionBlocks.Muted("(останавливается о здания)")}.",
+                        $"Открывает второй рывок {DescriptionBlocks.Val("E")} в окне выпада.",
                         $"Усиливает {DescriptionBlocks.Val("Q")}: {DescriptionBlocks.Guard("2 заряда")}, урон Q и Q2 {DescriptionBlocks.Accent($"+{qBonusPct}%")}, трос {DescriptionBlocks.Guard($"+{DescriptionBlocks.Sec(HeiTalents.ShadowDoubleQTetherDurationBonus, "0.#")}")}.",
                         $"Под {DescriptionBlocks.Val("E")} электризует ближайшие проводящие объекты (радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(HeiTalents.ShadowDoubleElectrifyRadius, "0"))}) на {DescriptionBlocks.Sec(HeiTalents.ShadowDoubleElectrifyDuration, "0.#")}: врагам {DescriptionBlocks.Damage(propShockRaw, $"{DescriptionBlocks.Num(HeiTalents.ShadowDoubleElectrifyAgiMult, "0.##")} × ЛОВ", isPure: false)} и {DescriptionBlocks.Ctrl($"замедление {Mathf.RoundToInt(HeiTalents.ElectrifiedPropSlowPercent)}% ({DescriptionBlocks.Sec(HeiTalents.ElectrifiedPropSlowDuration, "0.##")})")} в радиусе {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(HeiTalents.ShadowDoubleElectrifyShockRange, "0")}")}, Хэю — импульс ({DescriptionBlocks.Val("D")}).",
                         $"При выпаде за спину клон наносит встречный удар с противоположной стороны на {DescriptionBlocks.Damage(e.RawCloneStrikeDamage(u), $"{pct}%", isPure: false)}.");

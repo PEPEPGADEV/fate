@@ -90,6 +90,14 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   and repeated asset loads per test. Testing every mechanic/presentation detail +
   running all 864 tests on every task: high overhead for visuals/feel the user
   checks directly in Play Mode.)
+- 2026-12-21 — Pruned EditMode test bloat (~101 files / ~54k lines removed across `Fbt.Core.Tests`
+  and `Fbt.View.Tests`) and enforced strict anti-bloat policy: at most one `<Hero>Tests.cs` per hero
+  (backed by roster-wide `HeroSnapshotSyncTests.cs`), zero hardcoded KV/balance mirror tests, zero
+  per-skill `.vpcf` or `*PresentationTests`, and `Fbt.View.Tests` reduced to `DocsFreshnessTests` +
+  `LayerAuditFixTests` (with critical `GameNet`/`PredictedEventFilter` regressions preserved). Why:
+  test volume reached 93k lines (65% of `Fbt.Core`), slowing compiles and turning balance patches
+  into brittle test-number churn without catching real regressions. (Rejected: keeping append-only
+  per-skill/per-rework/presentation suites; deleting all hero tests outright.)
 
 ## Core simulation & combat
 
@@ -442,7 +450,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     `UnitViews.ExtractSeveredHeadMeshes`) that severs and launches the victim's actual 3D head on lethal kills
     (staying headless across the full death animation until respawn) and Training Dummy hits.
 - 2026-12-02 — Vespa R2 (`VespaTReturn`) smooth multi-keyframe procedural animation & in-hand VFX
-  (`UnitViews.VespaHarpoonPose.cs`, `UnitViews.VespaHarpoon.cs`, `VespaPresentationTests`):
+  (`UnitViews.VespaHarpoonPose.cs`, `UnitViews.VespaHarpoon.cs`):
   - Replaced the 3-pose linear/stepped R2 recall/catch snaps with 7 Recall + 8 Catch/Recovery
     keyposes sampled via monotone cubic Hermite (PCHIP) splines across hips, spine, chest, neck,
     head, shoulders, left arm, fingers, and coat (keeping right-hand katana & legs grounded in
@@ -581,7 +589,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
 - 2026-12-01 — Talent Tree scaffold (`Assets/Fbt/Core/Match/Talents.cs`, `TalentTier`,
   `TalentNodeDef`, `TalentCatalog`, `Simulation.AddTalentCurrency`, `Simulation.UnlockTalent`,
   `Simulation.ResetTalents`, `MatchActionKind.UnlockTalent`, `GameNet.RequestUnlockTalent`,
-  `TalentTreePanel`, `TalentVisual`, `TalentTests`, `TalentPresentationTests`):
+  `TalentTreePanel`, `TalentVisual`, `TalentTests`):
   - **Topology & progression**: data-driven 14-node symmetric bottom-up binary skill tree
     (`8` White small bonuses -> `4` Yellow skill-mechanic upgrades -> `2` Red major capstone
     reworks) where each non-root node unlocks once at least one connected parent node is learned
@@ -599,7 +607,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
 - 2026-12-02 — Vespa Crabro emblem talent tree & Vespa talent mechanics (`Talents.cs`,
   `TalentCatalog.VespaTree`, `VespaTalents.cs`, `VespaModifiers.cs`, `TalentNodeDef.ExclusiveGroup`,
   `TalentCatalog.IsExcluded`, `TalentVisuals.cs`, `TalentVisuals.Vespa.cs`, `TalentTreePanel`,
-  `GameHud.uss`, `VespaTalentTests`):
+  `GameHud.uss`):
   - **Free tier unlocks & mutual exclusion**: removed parent prerequisite chains on both
     `TalentCatalog.DefaultTree` and `TalentCatalog.VespaTree` (tier currency alone gates tiers).
     `TalentCatalog.DefaultTree` keeps `TalentCatalog.LeftYellowGroup`, `TalentCatalog.RightYellowGroup`,
@@ -682,7 +690,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     `0.5625 -> 0.25`), kept Pure damage and wall pass-through on `ZenitsuTalents.LightningForm`, and removed AoE
     immunity (`Ability.IsDirectOnlyActive`) from `ZenitsuChargedDash`.
 - 2026-12-07 — Li Shuwen E LVL 2 & round-persistent Harmony/Destruction (`li_shuwen_abilities.kv.txt`,
-  `LiShuwenE.cs`, `LiShuwenD.cs`, `AbilityVisuals.LiShuwen.cs`, `PatchNotesPanel.cs`, `LiShuwenBalanceTests.cs`):
+  `LiShuwenE.cs`, `LiShuwenD.cs`, `AbilityVisuals.LiShuwen.cs`, `PatchNotesPanel.cs`):
   - Raised `LiShuwenE` default combat level (`LiShuwenE.BaseCombatLevel`) from `1` to `2`
     (`LiShuwenTalents.LethalShadow` still caps non-zero skills to `1`).
   - Preserved `LiShuwenD.Harmony`, `LiShuwenD.Destruction`, and matching `LiShuwenD.HarmonyStealthActive` across
@@ -704,7 +712,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     stun (`0.325–1.625 s`).
 - 2026-12-07 — Ikki per-ability RMB cursor-aim toggle & Eternal Shura cleanup (`Ability.cs`, `SimulationOrders.cs`,
   `GameNet.cs`, `HeroPanel.Slots.cs`, `Ikki.cs`, `IkkiBook.cs`, `IkkiT.cs`, `AbilityVisuals.Ikki.cs`,
-  `TalentVisuals.Ikki.cs`, `PatchNotesPanel.cs`, `IkkiTalentTests.cs`):
+  `TalentVisuals.Ikki.cs`, `PatchNotesPanel.cs`):
   - Added hero-agnostic `IRightClickToggleAbility`, `Simulation.ToggleAbilityMode`, and reliable
     `MatchActionKind.ToggleAbilityMode` triggered by RMB on HUD ability slots (`HeroPanel.Slots.cs`).
   - Moved cursor-aiming (`IkkiQ.CursorAim` serialized in snapshots, shown via `.toggled` HUD highlight) from
@@ -792,7 +800,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   `Talents.cs`, `Ability.cs`, `Modifier.cs`, `Unit.cs`, `SimulationItems.Deployables.cs`, `billy_abilities.kv.txt`,
   `BillyQ.cs`, `BillyW.cs`, `BillyE.cs`, `BillyF.cs`, `BillyR.cs`, `BillyD.cs`, `BillyModifiers.cs`,
   `TalentVisuals.Billy.cs`, `AbilityVisuals.Billy.cs`, `HudModifiers.Billy.cs`, `CodexCatalog.cs`,
-  `PatchNotesPanel.cs`, `BillyTests.cs`, `TalentPresentationTests.cs`):
+  `PatchNotesPanel.cs`, `BillyTests.cs`):
   - **Hero-agnostic passive vision & modifier unslow hooks**: added `IPassiveStatsAbility.VisionRadiusBonus` summed into
     `visionFlat` inside `Simulation.GetUnitVision` (before percent modifiers and `Modifier.VisionRadiusCap` clamping),
     and `Modifier.IgnoresMoveSpeedSlows` checked in `Unit.CurrentMoveSpeed` alongside `Ability.IgnoresMoveSpeedSlowsActive`
@@ -807,7 +815,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     unslow for `2` s (`BillyStashHasteModifier`) to Yellow 1 `BillyTalents.Stash` on `BillyF.Execute`.
 - 2026-12-09 — Billy the Kid item, counter & stealth integration audit (`BillyD.cs`, `BillyQ.cs`, `BillyW.cs`,
   `BillyE.cs`, `BillyR.cs`, `BillyT.cs`, `BillyCombo.cs`, `ItemVisuals.cs`, `UnitViews.cs`, `UnitViews.Billy.cs`,
-  `UnitViews.BillyVfx.cs`, `PatchNotesPanel.cs`, `CraftBeerTests.cs`, `BillyIntegrationTests.cs`):
+  `UnitViews.BillyVfx.cs`, `PatchNotesPanel.cs`):
   - **Item & resource hooks**: implemented `IUniqueResourceRefillAbility` on `BillyD` so Black Market `ItemId.CraftBeer`
     refills all `6` bullets with cylinder reload animation; fixed `BillyD.RefillCharges` to animate missing-bullet
     refills and return `0f` (preventing Upgraded Rin `ItemId.ZelretchSword` from adding `+1..+6` s on top of `BillyF`'s
@@ -1101,8 +1109,8 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     scaling/recursion) while freshly generated wounds wait `0.28` s in `TohnoDeferredDamageModifier.PendingDamage` before
     promoting to `TohnoDeferredDamageModifier.StoredDamage`. Exposing neutral `Modifier.DeferredDamageAmount` + `Unit.DeferredDamage` (mirroring
     `Modifier.BarrierAmount`/`Unit.Barrier`) lets shared `HudBars.cs` (`GradientBar`), `UnitBars`, and `HeroPanel` render a steel-grey
-    deferred-damage segment inside the right edge of current HP with zero hero checks, alongside overhead badges
-    (`ЛИНИИ`/`КАЗНЬ`) and `TrueTohnoCombo`'s `< 35%` effective-HP execute check (`Health - TotalDeferredDamage < 0.35 * MaxHealth`).
+    deferred-damage segment inside the right edge of current HP with zero hero checks, alongside HUD debuff badge
+    and `TrueTohnoCombo`'s `< 35%` effective-HP execute check (`Health - TotalDeferredDamage < 0.35 * MaxHealth`).
     (Rejected: dumping 100% deferred damage on a single R slash — felt like instant burst rather than Death-Line unraveling.)
   - **Smooth C1-continuous `SatsujinkiF` (YY_F2) flight & live drop-beside-Tohno**: replaced WC3's exponential `0.8^(t/0.02)`
     dive snap (which teleported 67% of remaining distance in the first `0.10` s) with a C1-matched parabolic climb
@@ -1135,6 +1143,25 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     LVL 4+ defenses and `Unit.IsComboProtected`/`Unit.IsComboAnchored`), finishing with `11.0 × AGI` magical damage or execution at
     `<= 40%` HP (adapted from WC3's `60%` for `2000`-HP duels) plus `2.00` s stun. (Rejected: `qiye1.fbx` `spell_five`
     fallback — loses the iconic backstep-spin knife raise; keeping WC3's `e01J` black dome — hides live Fuyuki.)
+  - **Camera polish on Cut 0 / Cut 2 / Cut 3 (WC3 Cut 1 preserved 1-to-1)**: Cut 1 keeps exact WC3 `0.82–1.03` s timing,
+    Clone 2 `spell_slam_three`, and `1.03` s throw slash (`PureNanayaCombo.OpenerTicks = 31`, `PureNanayaCombo.ThrowSetupTicks = 31`,
+    `PureNanayaCombo.ThrowCutRelTicks = 18`). Camera polish applies to Cut 0 (backstep-tracked `148°` front-3/4 zoom with
+    knife headroom), Cut 2 (`0.21` s low-lag RushSlide, `218→206` Z headroom for upside-down boots, subtle NeckSnap punch),
+    Cut 3 (aerial-ghost headroom settling onto WC3's kneeling pose), monotonic sub-tick `visualElapsed`, and ledge-safe
+    `WorldScale.GroundY` floor clamping.
+- 2026-12-21 — Pure Nanaya awakening visual from jo_fbt QY_G (`TohnoShikiD`, `PureNanayaAwakeningView`):
+  - **1-to-1 `13.50` s (`810`-tick) visual-only awakening with visible-on-map protection**: `TohnoShikiD.PureNanayaAwakeningTicks`
+    drives the exact jo_fbt A0AV / Trig_QY_G timeline (`0.00` s sit + QY-T1 + `dream_filter_mask.png` + 5 s camera orbit,
+    `1.00–11.50` s `orgia mode6.mdx` + 22 `qy_0.png`..`qy_13.png` fullscreen flashes & QY-T2 heartbeats, `11.50` s stand-up reveal as
+    `qiye1.fbx` with `UnitViews.SideComboCamera.SnapOnExit` instant camera reset + QY-T3 + QY-T2 + YY-F3 + QY-T voice line + `2.50` s black fade + `11.60–12.20` s white sitting ghost,
+    `12.50` s `orgia mode6.mdx` `VfxPlayer.Effect.Stop` Death fade, `13.50` s unlock) with zero post-awakening buffs, heals, night override, or
+    49 s QY-CusBGM. Uses `Ability.IsComboProtectedActive` + `Ability.IsComboAnchoredActive` + `Ability.BlocksActions` + `Ability.BlocksOrder` +
+    `ICaptureZoneExcludedAbility` while keeping `Ability.IsHiddenFromMapActive` false so enemies and allies watch the seated awakening
+    (mirroring WC3 Locust A00B); shared HUD (`HeroPanel`, `DuelTopBar`, `HudModifiers`) distinguishes non-combo `Unit.ComboProtectedSourceAbility`
+    from active G combos so awakening never falsely lights up Pure Nanaya's G slot. Auto-evolution defers while stunned, mid-cast/dash/own-skill, or inside an enemy combo so
+    an automatic stack threshold never cancels active skills or breaks enemy CC/combos; `TohnoShikiD.CompleteEvolution` (`playAwakening: false`
+    default) keeps unit-test fixtures instant while live transitions and F10 Preset 7 play the awakening. (Rejected: non-blocking overlay —
+    impossible to fight blindfolded behind 22 opaque fullscreen CGs; keeping QY_G_Duang buff/night/heal — user requested visual only.)
 - 2026-12-18 — Valencina (Limbus Company, Thumb Nursefather) model import (`Assets/Art/Heroes/valencina/valencina.fbx`, `Assets/Art/Heroes/valencina/valencina.fbtmodel.json`):
   - Source is the user's own VRChat avatar bundle (.vrca, Unity 2022.3). UnityPy dumps transforms, skinned meshes (weights, bindposes, blendshapes) and materials; a Blender 5.3 script rebuilds one armature from the saved pose and exports FBX for `VmdlModelImporter` (Legacy, `1 u = 1 cm`). Rig scripts and the .blend live outside git in the local inbox (valencina_limbus/_rig).
   - Rest pose = the avatar's saved T-pose with VRC constraints already solved: both scabbards hang on the hip sheath points (Sheath_1/Sheath_2 under SheathRoot), each blade sits in its scabbard slot (Sword_N under Sword_N_Slot, identity local). Drawing a blade = putting Sword_N onto the hand points Blade.L (rapier, Sword_1, drum bone Sword_1_Drum, blendshapes Open/Shoot) or Blade.R (saber, Sword_2); their held orientation is authored with the animations, because in VRChat it was an aim constraint toward the scabbard. Sword_N_Mang are blade attach points for the Mang ring.
@@ -1208,13 +1235,13 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   - A straight 340 px bar over the status effects, needle left to right, the golden zone twice the height of the track; bright with a white edge while open, grey with an empty drum.
   - It has its own absolute lane over one row of effects, with room for the stun / recovery bar that lifts the panel, so it never moves and pushes nothing. While it runs, the reject toast (`cast-toast`) shows above it.
   - It follows the player's own hero also while they inspect another unit or command the Master, for any ability with `IRhythmScale`. The small overhead eye bar stays.
-- 2026-12-20 — Valencina: a beat between skills, and one skill drops the chains of the others (both at the user's request, after trying her in the game; `ValencinaD.Chains.cs`, `ValencinaTests.Chains.cs`):
+- 2026-12-20 — Valencina: a beat between skills, and one skill drops the chains of the others (both at the user's request, after trying her in the game; `ValencinaD.Chains.cs`):
   - Mashing felt free because two presses waited in the order buffer and fired on the very tick a strike ended. Now `ValencinaD.SkillBeat` (`skill_beat`, 0.2) passes first, and a started skill clears the casts queued behind it.
   - The beat runs in scale seconds, so AF shortens it like the rhythm, and it always ends before the earliest golden zone (0.25): a mashed press is never golden. It holds skills only: she walks meanwhile.
   - `Ability.DelaysCast` is the general hook: the press goes to the buffer and the unit stays free. `Unit.LockRemaining` was rejected, as it also stops movement.
   - A chain drops when the other skill really starts, so a press of a skill on cooldown costs nothing. Items and the Master do not count. T counts.
   - E is outside both rules: it answers an enemy skill, must never wait, and its free Coniglio leaves the open chains alone.
-- 2026-12-20 — Delayed skill hits carry their real ability, LVL and cast (review findings before Valencina's G; `SimulationHits.cs`, `HitAttributionTests.cs`, `ValencinaTests.Attribution.cs`):
+- 2026-12-20 — Delayed skill hits carry their real ability, LVL and cast (review findings before Valencina's G; `SimulationHits.cs`, `HitAttributionTests.cs`):
   - A strike landing after its cast or dash (Li Shuwen R, Lei Heng E and R, Ikki T, the end strike of Ikki W...) had no ability behind it and reached `IIncomingHitInterceptor` as LVL 0, so Valencina evaded LVL 2-3 skills for 1 eye. Now `Simulation.Acting` names the ability around every hook that may strike later, even when the attacker has already started another skill.
   - `Ability.HitLevel` is the LVL of an ability's own strikes where it differs from the button's (Lei Heng E by slash, R in the leap, the counter slashes of his D). `Ability.LastCastTick` keeps the cast of a late strike for 10 s, on the authority only: nothing else reads it.
   - An unknown LVL is `IncomingHit.UnknownLevel`, and Valencina treats it as unreadable. Rejected: remembering the LVL of the last defense check, since some strikes (Ikki T, Zenitsu's finisher) never ask for defense.
@@ -1229,7 +1256,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   - The window of the open chain does not run during the pass and starts anew after it, like after any strike of hers; otherwise there would be nothing left to choose. The needle is off during the pass.
   - The HUD splits the scale into two lanes with the key on each (`RhythmBar`). The glint at her hand and its sound stay one: they only say that some press counts now (`RhythmScaleState.AsOneZone`).
 - 2026-12-20 — Valencina: a D press during the windup of a Cervo hit is dropped, not buffered: the series asks for the beat, not for mashing.
-- 2026-12-20 — Valencina G, Disposal (`ValencinaG`, `ValencinaTests.Disposal.cs`):
+- 2026-12-20 — Valencina G, Disposal (`ValencinaG`):
   - The user's rules: no cutscene and no grab, five strikes like R; the window is the rhythm scale; a press under control counts but strikes like a lost clash; the early strikes must not push the target out of reach; the strike that plunges the blade stuns until the end of G5.
   - Strikes 1–3 push 90 u instead of the kit's 150: the next dash reaches 450 u, so the latest press of the scale still lands. The plunge is strike 4 (the clip leaves the blade in from 4.18 s to the trigger at 4.77 s), so it pins, and the pin goes with the series: last strike, lapsed window, her death, round end.
   - The pin is an ordinary stun, not a hold: a dispel frees the target. Rejected: an undispellable hold, since G has no grab by the user's decision.
@@ -1269,7 +1296,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   - "Outside the zone" is any press of a chain that is not golden: early, late, or after the scale has run out. The first press of a skill is not judged.
   - An empty drum neither grew nor ended it; since v9 gold needs no round, so it counts like any other (the user confirmed the change, 2026-12-20). The window closing without a press does not end it either.
   - It is in the snapshot and predicted with the press, so the tier of her own strike does not wait for the server.
-- 2026-12-20 — Valencina: the passive anew, kit v9 (`ValencinaD`, `ValencinaG`, `ValencinaTests.Loop.cs`; accepted by the user, the numbers in KV are a proposal). The user's: she must hit the golden zone and pays hard for a miss, but the missed strike still lands; hits and clashes build AF; at full AF the eye burns; overheat is much weaker but unbreakable; its end gives the full eye and G; G grows with both the eye and AF; the rhythm speeds up smoothly, not in gears.
+- 2026-12-20 — Valencina: the passive anew, kit v9 (`ValencinaD`, `ValencinaG`; accepted by the user, the numbers in KV are a proposal). The user's: she must hit the golden zone and pays hard for a miss, but the missed strike still lands; hits and clashes build AF; at full AF the eye burns; overheat is much weaker but unbreakable; its end gives the full eye and G; G grows with both the eye and AF; the rhythm speeds up smoothly, not in gears.
   - The AF ceiling of eye / 3 is gone: it made her weaker the longer she fought. Now AF snowballs and the peak itself spends the eye.
   - The window of every chain press is the scale, as G had it: a late press without a price would let the player skip the rhythm. Not pressing is free, else a retreat would cost as much as a mistake.
   - The price comes when the missed strike is over, so it keeps the LVL of its AF and can win its clash. A strike broken by a stun or a silence in its windup costs nothing, broken by her own order (Master Len) it costs all: else a cancel would undo the mistake.
@@ -1311,7 +1338,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     Look: golden images of herself instead of the ring Vespa wears.
   - New heroes went around evasion, fixed on their side: delayed strikes out of an ability without LVL now name theirs (`HeiW`, `BrunoD`, `NanayaE`, `LeiHengD`), Ricardo's W and R ask before they grab.
     Left: the hold of Ricardo's F counter and Hei's point-blank T are still not asked. Balance and bugs of upstream's own heroes are reported, not changed.
-- 2026-12-20 — Valencina: the Incision (`ValencinaD.Incision.cs`, `ValencinaTests.Incision.cs`), a mark torn by the last hit of D or R, at the user's request after I offered it:
+- 2026-12-20 — Valencina: the Incision (`ValencinaD.Incision.cs`), a mark torn by the last hit of D or R, at the user's request after I offered it:
   - Her style is one thrust with the blade left in, so the reward is one large hit and not more hits.
   - Opened by three golden hits on one hero. First it asked for 4 Tremor and 4 Burn; the user rejected that: the stacks are shared by a team, Vespa's and Lei Heng's Bursts would spend them.
     Counting only her own stacks was rejected too. Golden hits depend on nobody but her and reward what the kit is about.
@@ -1584,7 +1611,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
 - 2026-12-03 — Unified WC3 ribbon core & faithful WC3 Classic SD rendering (`Wc3RibbonStrip.cs`,
   `Wc3RibbonTrail`, `MdxDefinition`, `MdxParser`, `MdxInstance`, `MdxInstance.Emitters.cs`,
   `VfxPlayer.Wc3.cs`, `Wc3MdxImporter`, `UnitViews.Ikki.cs`, `UnitViews.Masters.cs`,
-  `Assets/Fbt/View/Vfx/Wc3Mdx.shader`, `Wc3MdxSpecTests`):
+  `Assets/Fbt/View/Vfx/Wc3Mdx.shader`):
   - Merged `Wc3RibbonTrail` and `MdxInstance` ribbon simulation onto shared `Wc3RibbonStrip.cs`
     (constant WC3 vertex alpha across `u = 0..1`, sliding tail cutoff incl. sole-segment live head,
     live-head commit on stop, teleport + `MdxInstance.BreakRibbons` / `VfxPlayer.Effect.BreakRibbons`
@@ -1678,7 +1705,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
 - 2026-12-16 — Time-sliced Draft/Lobby/Buy-Phase precache & D3D12 active-RT GPU PSO warmup
   (`UnitViews.Precache.cs`, `VfxPlayer.Warmup.cs`, `VfxRenderFeature.cs`, `VfxModelDrawer.cs`,
   `BrunoZipperVfx.cs`, `BrunoBodyZipperVfx.cs`, `BrunoZipperArmVfx.cs`, `BrunoKatakanaVfx.cs`,
-  `MeshBisector.cs`, `LenSnowArenaView.cs`, `LenSnowTransitionFx.cs`, `PrecacheWarmupTests.cs`):
+  `MeshBisector.cs`, `LenSnowArenaView.cs`, `LenSnowTransitionFx.cs`):
   drive time-sliced CPU precaching (`.vpcf`/`.mdx` effects, `VfxModelTable`, procedural hero/arena
   assets, summon prefabs, and sliced `AudioClip.LoadAudioData` batches) during Main Menu, Lobby,
   Draft (`GameNet.LobbySlots`), and Round 1 Buy Phase instead of blocking `UnitViews.Create` on
@@ -1804,8 +1831,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     scrolling grid with orphan rows and a narrow bottom text strip.)
 - 2026-12-05 — Shirou F strict unit targeting & sword flight/carry/clash/homing VFX rework
   (`MasterShiroBarrage.cs`, `shiro.kv.txt`, `VespaT.cs`, `PlayerInput.cs`, `PlayerInput.Overlays.cs`,
-  `AbilityVisuals.Masters.cs`, `ShiroTraceFx.shader`, `ShiroWeaponMeshes.cs`, `UnitViews.Shiro.cs`,
-  `MasterShiroTests.cs`):
+  `AbilityVisuals.Masters.cs`, `ShiroTraceFx.shader`, `ShiroWeaponMeshes.cs`, `UnitViews.Shiro.cs`):
   - Make `ShiroSwordBarrage` Self-Orbit (Stage 5+) and Enemy-Homing (Stage 7, `<= 900` u) strictly
     unit-targeted: remove the `180` u self-proximity and `120` u enemy-proximity ground-click fallbacks,
     enable `Ability.AllowsOptionalUnitTarget` from Stage 5+, override `Ability.CanTarget` on
@@ -2074,6 +2100,27 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   - Chosen over virtual realm-ID phasing on the same coordinates (which would require filtering across every
     AoE, projectile, summon, dagger net, portal, FoW, VFX, and 3D audio path) and over baking 6 static nav/3D
     arenas (which would bloat `fuyuki.nav.bytes`, FoW texture size, and memory with zero gameplay benefit).
+- 2026-12-21 — Full-scale 2-story Tohno Mansion on a dedicated `MapNavGrid.MansionSubGrid` & View-driven swinging doors
+  (`MapNavGrid.Mansion.cs`, `MapNavGrid.cs`, `NavPathfinder.cs`, `FogOfWarView.cs`, `HudMinimap.cs`, `MapWorld.cs`,
+  `TohnoMansionDoorController.cs`, `FuyukiTohnoMansionBuilder.cs`):
+  - Host the expanded 115.2×79.4 m (`180×124` nav, `360×248` height) Tohno Mansion (`MapNavGrid.ZoneMansion`) at
+    `MapNavGrid.MansionCenter` (`(0, -24000)`) on an analytically generated `MapNavGrid.MansionSubGrid` delegated by
+    `MapNavGrid`, `NavPathfinder`, `MapWorld`, `FogOfWarView`, and `HudMinimap`, keeping `fuyuki.nav.bytes` strictly
+    at `305×360` with zero binary bloat or overlap with Fuyuki/Snow/UBW/AOTK/Duel/Void zones.
+  - Keep all 24 `MapNavGrid.MansionDoors` openings unconditionally `MapNavGrid.NavWalkable` in `Fbt.Core` while
+    `TohnoMansionDoorController` swings both hinged leaves smoothly away from approaching visible units in `Fbt.View`
+    (respecting `FogOfWarView` for hidden enemies and zero-cost when `ZonesExtra/mansion` is inactive), avoiding
+    door-blocking desyncs or dash snags in fast hero duels.
 - 2026-12-21 — Valencina: two holes found by a review with random fights, closed without new rules:
   - A dash she has read flies on and met the free Coniglio that answers it: an equal LVL cancelled both, a higher one only hers (Lei Heng Q and W, Metal Bat E, D and W of another Valencina). One cast has one outcome, so a read dash no longer clashes with any of her dashes (`ValencinaD` as `IClashEvader`).
   - The slash after a read froze the window of an open chain but not its scale: a press after the scale struck without gold and without a price. The scale now waits through the slash like the window, W's window too, and the slash refills no beat while a scale waits.
+- 2026-12-21 — Local-only hallucination pipeline (`AbilityRoles.cs` `ILocalIllusionAbility` / `LocalIllusionState`,
+  `TohnoSchizophrenia.cs`, `MapPropViews.Chairs.cs`, `ViewClock.cs`, `LocalIllusionOverlay.cs`,
+  `TohnoSchizophreniaView.cs`):
+  - Keep hallucination timing, prop proximity checks, fake-gank positions, QTE judgment, and stack deltas
+    authoritative and snapshot-serialized in `Fbt.Core`, while rendering chairs, phantom clones, hostile ally
+    bars/minimap/rim, audio muffle, and field QTE exclusively on the owner's local client via hero-agnostic
+    `ILocalIllusionAbility`.
+  - Split `ViewClock.EnvironmentMuffle` into independent snowstorm (`ViewClock.StepEnvironmentMuffle`) and mental
+    (`ViewClock.SetMentalMuffle`) channels combined by `Mathf.Max`, preventing `LenSnowArenaView` from clobbering
+    sensory muffle; keep combat-capable `TohnoSchizoKind.PhantomNanaya` QTE bound cleanly without hijacking combat movement.

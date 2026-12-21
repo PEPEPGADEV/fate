@@ -282,6 +282,13 @@ namespace Fbt.Core
         public override bool Stuns => true;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
 
+        public override bool TryGetSource(out ModifierSourceKind kind, out short index)
+        {
+            kind = ModifierSourceKind.Item;
+            index = (short)ItemId.Squash;
+            return true;
+        }
+
         public static SquashFlattenedModifier Of(Unit unit)
         {
             if (unit != null)

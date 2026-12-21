@@ -330,6 +330,15 @@ namespace Fbt.View
                 hasBase = true;
             }
 
+            if (ownUnit != null && ownUnit.Id != unit.Id && IsLocallyDisguisedAsHostile(ownUnit, unit.Id))
+            {
+                float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 7.5f);
+                hasBase = true;
+                baseFill = new Color(0.72f, 0.05f, 0.12f, 0.14f + 0.10f * pulse);
+                baseRim = new Color(1.00f, 0.16f, 0.24f, 0.88f);
+                baseRimPower = 1.85f;
+            }
+
             if (e.HitFlashRemaining > 0f)
             {
                 float t = Mathf.Clamp01(e.HitFlashRemaining / HitFlashDuration);
@@ -777,6 +786,8 @@ namespace Fbt.View
         internal static bool IsUnitVisibleInView(Simulation drawnSim, Unit drawn, Unit viewer)
         {
             if (drawnSim == null || drawn == null) return false;
+            if (drawn.Loadout == Loadouts.Squash && SquashAbility.Of(drawn) is SquashAbility privSq && privSq.IsPrivateHallucination)
+                return drawn.IsAlive && viewer != null && viewer.Id == privSq.PrivateTargetUnitId && drawnSim.IsVisibleTo(drawn, viewer);
             if (viewer == null) return true;
             if (drawn.IsAlive) return drawnSim.IsVisibleTo(drawn, viewer);
             if (drawn.IsHiddenFromMap) return false;

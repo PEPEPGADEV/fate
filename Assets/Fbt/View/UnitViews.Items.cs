@@ -317,7 +317,7 @@ namespace Fbt.View
             squashKatakanaVfx = null;
         }
 
-        void ShowSquash(Entry e, Simulation world, Unit unit, bool hidden, bool friendly)
+        void ShowSquash(Entry e, Simulation world, Unit unit, Unit ownUnit, bool hidden, bool friendly)
         {
             var squash = SquashAbility.Of(unit);
             if (squash == null || !unit.IsAlive || squash.Stage == SquashStage.Idle)
@@ -370,7 +370,7 @@ namespace Fbt.View
                     float ease = cock * cock * (3f - 2f * cock);
                     tiltZDeg = ((unit.Id & 1) == 0 ? 1f : -1f) * 11f * ease;
                     scale = new Vector3(1f + 0.04f * ease, 1f - 0.04f * ease, 1f + 0.04f * ease);
-                    DrawSquashLandingDecal(squash, friendly, hidden, 0f);
+                    DrawSquashLandingDecal(squash, ownUnit, friendly, hidden, 0f);
                     break;
                 }
                 case SquashStage.PreLaunch:
@@ -409,7 +409,7 @@ namespace Fbt.View
                         scale = new Vector3(Mathf.Lerp(1.26f, 0.86f, ease), Mathf.Lerp(0.62f, 1.24f, ease), Mathf.Lerp(1.26f, 0.86f, ease));
                         jumpY = launchLift * (springT * springT);
                     }
-                    DrawSquashLandingDecal(squash, friendly, hidden, p * 0.15f);
+                    DrawSquashLandingDecal(squash, ownUnit, friendly, hidden, p * 0.15f);
                     break;
                 }
                 case SquashStage.Rising:
@@ -420,7 +420,7 @@ namespace Fbt.View
                     jumpY = Mathf.Lerp(launchLift, jumpPeak, ease);
                     float sEase = 1f - inv * inv;
                     scale = new Vector3(Mathf.Lerp(0.86f, 1.06f, sEase), Mathf.Lerp(1.24f, 1.04f, sEase), Mathf.Lerp(0.86f, 1.06f, sEase));
-                    DrawSquashLandingDecal(squash, friendly, hidden, 0.15f + p * 0.55f);
+                    DrawSquashLandingDecal(squash, ownUnit, friendly, hidden, 0.15f + p * 0.55f);
                     break;
                 }
                 case SquashStage.Falling:
@@ -440,7 +440,7 @@ namespace Fbt.View
                         scale = new Vector3(Mathf.Lerp(0.88f, 1f, t), Mathf.Lerp(1.22f, 1f, t), Mathf.Lerp(0.88f, 1f, t));
                     }
                     float decalAlpha = squash.FallingFromSky ? (0.45f + p * 0.55f) : (0.70f + p * 0.30f);
-                    DrawSquashLandingDecal(squash, friendly, hidden, decalAlpha);
+                    DrawSquashLandingDecal(squash, ownUnit, friendly, hidden, decalAlpha);
                     break;
                 }
                 case SquashStage.Slammed:
@@ -518,8 +518,9 @@ namespace Fbt.View
                     if (isBigBob)
                     {
                         bool airborne = squash.Stage == SquashStage.Rising || squash.Stage == SquashStage.Falling;
-                        e.SquashMenacingTimer = airborne ? 0.32f : 0.46f;
-                        kata.SpawnMenacingAura(auraCenter, radius: 1.45f, count: airborne ? 1 : 3, scale: 1.32f,
+                        e.SquashMenacingTimer = airborne ? 0.30f : 0.44f;
+                        int kataCount = squash.IsInvisibleStalker ? (airborne ? 2 : 3) : (airborne ? 1 : 3);
+                        kata.SpawnMenacingAura(auraCenter, radius: 1.45f, count: kataCount, scale: 1.32f,
                             paletteOverride: BrunoKatakanaVfx.Palette.MenacingPurple);
                     }
                     else if (squash.FallingFromSky)
@@ -541,9 +542,23 @@ namespace Fbt.View
             }
         }
 
-        void DrawSquashLandingDecal(SquashAbility squash, bool friendly, bool hidden, float fillProgress)
+        void DrawSquashLandingDecal(SquashAbility squash, Unit ownUnit, bool friendly, bool hidden, float fillProgress)
         {
-            if (hidden && !friendly && !IsPointVisible(squash.LandPosition)) return;
+            if (squash.IsPrivateHallucination
+                && (ownUnit == null || ownUnit.Id != squash.PrivateTargetUnitId || !Simulation.RevealsInvisibleStalkers(ownUnit)))
+                return;
+            if (hidden)
+            {
+                if (squash.IsPrivateHallucination)
+                {
+                    if (!squash.IsBigBob || !IsPointVisible(squash.LandPosition))
+                        return;
+                }
+                else if (!friendly && !IsPointVisible(squash.LandPosition))
+                {
+                    return;
+                }
+            }
             var landWorld = WorldScale.ToWorld(squash.LandPosition);
             float directR = squash.IsBigBob ? DuelState.BigBobDirectRadius : ItemCatalog.SquashDirectRadius;
             float outerR = squash.IsBigBob ? DuelState.BigBobImpactRadius : ItemCatalog.SquashImpactRadius;

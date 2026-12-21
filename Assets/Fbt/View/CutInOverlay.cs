@@ -50,7 +50,8 @@ namespace Fbt.View
         public CutInOverlay(VisualElement parent)
         {
             host = parent;
-            root = new VisualElement { name = "cutin-overlay", pickingMode = PickingMode.Ignore, usageHints = UsageHints.GroupTransform | UsageHints.DynamicColor };
+            // Never use UsageHints.GroupTransform on display-toggled roots/parents with nested DynamicTransform children.
+            root = new VisualElement { name = "cutin-overlay", pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicColor };
             root.StretchToParentSize();
             root.style.display = DisplayStyle.None;
             root.style.overflow = Overflow.Hidden;
@@ -60,7 +61,7 @@ namespace Fbt.View
             backdrop.style.backgroundColor = new Color(0.05f, 0.04f, 0.01f, 0.34f);
             root.Add(backdrop);
 
-            speedBand = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.GroupTransform | UsageHints.DynamicColor };
+            speedBand = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicTransform | UsageHints.DynamicColor };
             speedBand.style.position = Position.Absolute;
             speedBand.style.left = 0f;
             speedBand.style.right = 0f;
@@ -70,7 +71,7 @@ namespace Fbt.View
             speedBand.style.borderBottomWidth = 3f;
             root.Add(speedBand);
 
-            panelOuter = new VisualElement { pickingMode = PickingMode.Ignore, usageHints = UsageHints.GroupTransform | UsageHints.DynamicColor };
+            panelOuter = new VisualElement { pickingMode = PickingMode.Ignore };
             panelOuter.style.position = Position.Absolute;
             panelOuter.style.backgroundColor = new Color(0.03f, 0.03f, 0.02f, 1f);
             panelOuter.style.borderLeftWidth = 4f;

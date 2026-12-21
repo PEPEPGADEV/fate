@@ -479,7 +479,7 @@ namespace Fbt.View
                 return false;
             }
 
-            float dt = (isPaused || VfxPlayer.Paused) ? 0f : Time.deltaTime * unit.TimeScale;
+            float dt = (isPaused || VfxPlayer.Paused) ? 0f : Time.deltaTime * unit.TimeScale * ViewClock.GlobalTimeScale;
 
             float total = combo.TotalElapsed;
             var stage = combo.Stage;

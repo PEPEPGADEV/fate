@@ -155,7 +155,15 @@ namespace Fbt.Core
             caster.MasterIsLenCat = true;
             // Apply on both authority and mirror so local prediction hides the summoned cat immediately.
             caster.modifiers.RemoveAll(m => m is InvisibleModifier);
-            caster.modifiers.Add(new InvisibleModifier { Parent = caster, Caster = caster, Remaining = duration + 10f });
+            int dreamIdx = caster.abilities.IndexOf(this);
+            caster.modifiers.Add(new InvisibleModifier
+            {
+                Parent = caster,
+                Caster = caster,
+                Remaining = duration + 10f,
+                SourceKind = dreamIdx >= 0 ? ModifierSourceKind.MasterAbility : ModifierSourceKind.None,
+                SourceIndex = (short)dreamIdx,
+            });
             SummonEvent++;
         }
 
@@ -663,7 +671,15 @@ namespace Fbt.Core
             MasterCore.ReturnToHolding(sim, caster);
             MasterCore.TryTeleportHero(sim, hero, catPos);
             hero.modifiers.RemoveAll(m => m is InvisibleModifier);
-            hero.modifiers.Add(new InvisibleModifier { Parent = hero, Caster = caster, Remaining = InvisibilityDuration });
+            int swapIdx = caster.abilities.IndexOf(this);
+            hero.modifiers.Add(new InvisibleModifier
+            {
+                Parent = hero,
+                Caster = caster,
+                Remaining = InvisibilityDuration,
+                SourceKind = swapIdx >= 0 ? ModifierSourceKind.MasterAbility : ModifierSourceKind.None,
+                SourceIndex = (short)swapIdx,
+            });
 
             SwapEvent++;
         }

@@ -24,6 +24,8 @@ namespace Fbt.Core
         public override bool DisablesTeleport => true;
         public override bool HidesFromMap => HiddenInZipper;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
+        internal override int DamageRecapAbilityIndex(Unit caster) =>
+            caster != null && caster.FindAbility<BrunoD>() is Ability ab ? caster.abilities.IndexOf(ab) : -1;
 
         public static BrunoZipperGrabModifier Of(Unit unit, Unit caster = null)
         {

@@ -737,8 +737,13 @@ namespace Fbt.View
                         case ItemId.Squash:
                         {
                             var sqAb = SquashAbility.Of(unit);
-                            bool isBigBob = sqAb?.IsBigBob == true;
-                            if (ev.SecondaryId == 3)
+                            SquashAbility.UnpackEventSecondary(ev.SecondaryId, out int squashEvKind, out int evPrivTargetId, out bool evBigBob, out bool evStalkerRevealed);
+                            bool isBigBob = evBigBob || sqAb?.IsBigBob == true;
+                            int privTargetId = evPrivTargetId >= 0 ? evPrivTargetId
+                                : (sqAb?.IsPrivateHallucination == true ? sqAb.PrivateTargetUnitId : -1);
+                            bool isHallucination = privTargetId >= 0;
+                            bool localHallucinationOwner = isHallucination && boundClient != null && boundClient.OwnUnitId == privTargetId;
+                            if (squashEvKind == 3)
                             {
                                 // Stamp any enemy killed by a direct Squash crush flat into a pancake corpse.
                                 var slamSimPos = hasWorldPos ? ev.Position : unit.Position;
@@ -749,6 +754,7 @@ namespace Fbt.View
                                     var ve = entries[ei];
                                     var vu = ve.CurrentUnit;
                                     if (vu == null || vu.IsAlive || vu.Team == unit.Team || vu.Kind != UnitKind.Hero) continue;
+                                    if (isHallucination && vu.Id != privTargetId) continue;
                                     if (System.Numerics.Vector2.DistanceSquared(vu.Position, slamSimPos) <= dr2)
                                     {
                                         ve.SquashFlattenHold = 2.5f;
@@ -756,14 +762,48 @@ namespace Fbt.View
                                     }
                                 }
                             }
+                            if (isHallucination)
+                            {
+                                if (!localHallucinationOwner)
+                                    break;
+                                var privUnit = (uint)privTargetId < (uint)entries.Count
+                                    ? entries[privTargetId].CurrentUnit
+                                    : boundClient?.World?.GetUnit(privTargetId);
+                                bool hallucinationRevealedNow = evStalkerRevealed
+                                    && (privUnit == null || !privUnit.IsAlive || Simulation.RevealsInvisibleStalkers(privUnit));
+                                if (!hallucinationRevealedNow)
+                                    break;
+                            }
+                            bool isInvisibleStalker = isHallucination && isBigBob;
                             if (!posVisible && hidden)
                             {
+                                if (isInvisibleStalker)
+                                {
+                                    // Invisible Big Bob stalking from Fog of War while Mystic Eyes are open: distant "Hm?!" / heavy footsteps + distance-scaled tremor.
+                                    Vector3 refPos = (uint)privTargetId < (uint)entries.Count && entries[privTargetId].Transform != null
+                                        ? entries[privTargetId].Transform.position
+                                        : (Own != null ? Own.position : worldPos);
+                                    float distMeters = Vector3.Distance(worldPos, refPos);
+                                    if (squashEvKind == 0)
+                                    {
+                                        string hmmClip = (ev.Id & 1u) == 0u ? "Items/Squash/squash_hmm" : "Items/Squash/squash_hmm2";
+                                        PlayPositionalSound(hmmClip, worldPos, unit.TimeScale, unit.Id, volumeScale: 1.95f, minDist: 44f, maxDist: 210f);
+                                    }
+                                    else if (squashEvKind == 2 || squashEvKind == 3)
+                                    {
+                                        PlayPositionalSound("Items/Squash/gargantuar_thump", worldPos, unit.TimeScale, unit.Id, volumeScale: 1.65f, minDist: 46f, maxDist: 220f);
+                                        float atten = Mathf.Clamp01(1f - distMeters / 26f);
+                                        float amp = Mathf.Lerp(2.2f, squashEvKind == 3 ? 22f : 18f, atten * atten);
+                                        FollowCamera.Shake(amp, 0.28f);
+                                    }
+                                    break;
+                                }
                                 // Sky-falling Duel Squash Rain & Big Bob slams still rumble the cavern camera even across Fog of War.
-                                if ((ev.SecondaryId == 2 || ev.SecondaryId == 3) && (sqAb?.FallingFromSky == true || isBigBob))
-                                    FollowCamera.Shake(ev.SecondaryId == 3 ? 12f : 8.5f, 0.24f);
+                                if (!isHallucination && (squashEvKind == 2 || squashEvKind == 3) && (sqAb?.FallingFromSky == true || isBigBob))
+                                    FollowCamera.Shake(squashEvKind == 3 ? 12f : 8.5f, 0.24f);
                                 break;
                             }
-                            if (ev.SecondaryId == 0)
+                            if (squashEvKind == 0)
                             {
                                 SpawnTimedAoeRingFlash(
                                     unit.Id, worldPos, isBigBob ? 125f : 72f, 0.35f,
@@ -773,12 +813,12 @@ namespace Fbt.View
                                 string hmmClip = (ev.Id & 1u) == 0u ? "Items/Squash/squash_hmm" : "Items/Squash/squash_hmm2";
                                 PlayPositionalSound(hmmClip, worldPos, unit.TimeScale, unit.Id, volumeScale: isBigBob ? 2.0f : 1.85f, minDist: isBigBob ? 44f : 32f, maxDist: isBigBob ? 160f : 125f);
                             }
-                            else if (ev.SecondaryId == 1)
+                            else if (squashEvKind == 1)
                             {
                                 var dust = SpawnTimed(ItemVisual.SquashDustMdx, unit, -1, null, 0.70f, worldPos, Quaternion.identity);
                                 if (dust != null) { dust.SetUniformScale(isBigBob ? 1.15f : 0.65f); dust.Stop(); }
                             }
-                            else if (ev.SecondaryId == 2)
+                            else if (squashEvKind == 2)
                             {
                                 // Miss / outer-splash impact: clean flat ground crater + crisp shockwave rings.
                                 var crack = SpawnTimed(ItemVisual.SquashCrackMdx, unit, -1, null, 1.8f, worldPos, Quaternion.identity);
@@ -798,7 +838,7 @@ namespace Fbt.View
                                 PlayPositionalSound("Items/Squash/gargantuar_thump", worldPos, unit.TimeScale, unit.Id, volumeScale: isBigBob ? 1.62f : 1.40f, minDist: isBigBob ? 46f : 34f, maxDist: isBigBob ? 170f : 135f);
                                 FollowCamera.Shake(isBigBob ? 18f : 14f, isBigBob ? 0.36f : 0.32f);
                             }
-                            else if (ev.SecondaryId == 3)
+                            else if (squashEvKind == 3)
                             {
                                 // Direct hit pancake crush: no ground impact VFX at all — pure clean pancakes + thump + shake.
                                 PlayPositionalSound("Items/Squash/gargantuar_thump", worldPos, unit.TimeScale, unit.Id, volumeScale: isBigBob ? 1.68f : 1.45f, minDist: isBigBob ? 46f : 34f, maxDist: isBigBob ? 170f : 135f);

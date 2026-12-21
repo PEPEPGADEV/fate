@@ -274,12 +274,26 @@ namespace Fbt.Core
             Rounds.Duel.BeginSelection(DuelState.SelectionDuration);
             ClearAllMasterDuelState();
 
+            bool isFirstEventRound = Rounds.RoundNumber == DuelState.EventRound;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
                 if (!IsRoundHero(u)) continue;
                 u.modifiers.RemoveAll(m => m is RoundStartHasteModifier || m is DuelHorseMotivationModifier || m is DuelKneeBrokenModifier || m is DuelIntrusionModifier);
                 CancelHeroActiveState(u, cancelCastWithCooldown: false);
+                bool enteredVoid = false;
+                if (isFirstEventRound && u.IsAlive)
+                {
+                    for (int a = 0; a < u.abilities.Count; a++)
+                    {
+                        if (u.abilities[a] is IVoidTrialAbility vt && vt.TryEnterRound8Event(this, u))
+                        {
+                            enteredVoid = true;
+                            break;
+                        }
+                    }
+                }
+                if (enteredVoid) continue;
                 SnapHeroToDuelLobby(u);
                 var towardSeal = MapNavGrid.DuelLobbySealCenter(u.Team) - u.Position;
                 Face(u, towardSeal.LengthSquared() > 1f ? towardSeal : new Vector2(u.Team == 1 ? -1f : 1f, 0f), instant: true);
@@ -294,11 +308,42 @@ namespace Fbt.Core
         void StepDuelSelection(float globalDt)
         {
             UpdateDuelSealCandidates();
-            Rounds.Duel.SelectionRemaining = Rounds.Duel.SelectionRemaining - globalDt <= Epsilon
+            float next = Rounds.Duel.SelectionRemaining - globalDt <= Epsilon
                 ? 0f
                 : Rounds.Duel.SelectionRemaining - globalDt;
+            // If a team's only alive hero is still inside a personal Round 8 Void Trial, hold Duel start cleanly until they return.
+            if (next < 1.0f && AnyTeamBlockedByVoidTrial())
+                next = 1.0f;
+            Rounds.Duel.SelectionRemaining = next;
             if (Rounds.Duel.SelectionRemaining <= Epsilon)
                 BeginDuelIntro();
+        }
+
+        bool AnyTeamBlockedByVoidTrial()
+        {
+            for (int team = 0; team < 2; team++)
+            {
+                bool hasVoid = false;
+                bool hasOther = false;
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (!IsRoundHero(u) || u.Team != team || !u.IsAlive) continue;
+                    if (IsInVoidTrial(u)) hasVoid = true;
+                    else hasOther = true;
+                }
+                if (hasVoid && !hasOther) return true;
+            }
+            return false;
+        }
+
+        internal void ReturnHeroToDuelLobbyFromVoid(Unit hero)
+        {
+            if (hero == null || !hero.IsAlive) return;
+            SnapHeroToDuelLobby(hero);
+            var towardSeal = MapNavGrid.DuelLobbySealCenter(hero.Team) - hero.Position;
+            Face(hero, towardSeal.LengthSquared() > 1f ? towardSeal : new Vector2(hero.Team == 1 ? -1f : 1f, 0f), instant: true);
+            if (Rounds.Duel.IsSelection) UpdateDuelSealCandidates();
         }
 
         void BeginDuelIntro()
@@ -337,7 +382,7 @@ namespace Fbt.Core
                         MasterCore.ReturnToHolding(this, u);
                     continue;
                 }
-                if (!IsRoundHero(u)) continue;
+                if (!IsRoundHero(u) || IsInVoidTrial(u)) continue;
                 CancelHeroActiveState(u, cancelCastWithCooldown: false);
                 u.MoveTarget = null;
                 u.moveWaypoints.Clear();
@@ -435,7 +480,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (!IsRoundHero(u) || u.Team != team || !u.IsAlive) continue;
+                if (!IsRoundHero(u) || u.Team != team || !u.IsAlive || IsInVoidTrial(u)) continue;
                 float d2 = Vector2.DistanceSquared(u.Position, seal);
                 if (d2 > maxR2) continue;
                 if (bestId < 0 || d2 < bestDist2 - 1e-3f || (MathF.Abs(d2 - bestDist2) <= 1e-3f && u.Id < bestId))
@@ -453,7 +498,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (IsRoundHero(u) && u.Team == team && u.IsAlive)
+                if (IsRoundHero(u) && u.Team == team && u.IsAlive && !IsInVoidTrial(u))
                     pool.Add(u.Id);
             }
             if (pool.Count == 0) return -1;
@@ -749,9 +794,10 @@ namespace Fbt.Core
             {
                 var u = units[i];
                 if (!u.IsAlive || u.Loadout != Loadouts.Squash) continue;
+                var sq = SquashAbility.Of(u);
+                if (sq != null && sq.IsPrivateHallucination) continue;
                 float d2 = Vector2.DistanceSquared(u.Position, point);
                 if (d2 < minD2) minD2 = d2;
-                var sq = SquashAbility.Of(u);
                 if (sq != null && sq.Stage != SquashStage.Idle)
                 {
                     float ld2 = Vector2.DistanceSquared(sq.LandPosition, point);
@@ -868,7 +914,8 @@ namespace Fbt.Core
             Rounds.EventBriefing.ClearActive();
             Rounds.Duel.EndActive(winnerDuelistId, recordResult: wasFighting);
 
-            if (winnerDuelistId >= 0 && GetUnit(winnerDuelistId) is Unit winnerDuelist)
+            if (winnerDuelistId >= 0 && GetUnit(winnerDuelistId) is Unit winnerDuelist
+                && TalentCatalog.HasManualNodesInTier(winnerDuelist.Loadout, TalentTier.Yellow))
                 AddTalentCurrency(winnerDuelist, TalentTier.Yellow, 1);
         }
 

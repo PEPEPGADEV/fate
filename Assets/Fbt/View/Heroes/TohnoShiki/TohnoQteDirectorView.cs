@@ -23,6 +23,14 @@ namespace Fbt.View
         public Vector3 PromptWorldPos;
         /// <summary>Optional unified choreography time scale (&gt;= 0) for QTE VFX synced to actor sampling.</summary>
         public float VfxTimeScale;
+        /// <summary>0 = normal Mindscape lighting; 0..1 shifts key light to crisp neutral anime studio illumination.</summary>
+        public float StudioKeyBoost;
+        /// <summary>0 = normal crimson moon rim &amp; point accents; 1 = suppress moon rim during anime cut-ins.</summary>
+        public float RimSuppress;
+        /// <summary>Extra neutral ambient fill (0..1) for bright white-speedline anime close-ups.</summary>
+        public float AmbientBoost;
+        /// <summary>0 = normal QTE BGM volume; 1 = silence BGM for dramatic void/extinguish beats.</summary>
+        public float BgmDuck;
     }
 
     /// <summary>
@@ -142,6 +150,7 @@ namespace Fbt.View
         Vector3 liveCamLook;
         float liveCamFov = 44f;
         float liveCamRoll;
+        float bgmDuckSmoothed;
 
         public bool IsActive => active;
         public bool IsMusicActive => active && comboMusicStarted;
@@ -287,6 +296,7 @@ namespace Fbt.View
             hasLiveCam = false;
             liveCamFov = 44f;
             liveCamRoll = 0f;
+            bgmDuckSmoothed = 0f;
         }
 
         public bool Step(
@@ -413,6 +423,14 @@ namespace Fbt.View
             else
                 frameCam = StepInterimChoreography(owner, unit, trial, rawDt, actorRateMult, inHitStop, phaseChanged, branchAccent);
 
+            // Smoothly duck battle BGM on dramatic silence beats (e.g. ref1 pitch-black intercept & MBTL 0:14.7 extinguish beat)
+            float targetDuck = Mathf.Clamp01(frameCam.BgmDuck);
+            bgmDuckSmoothed = rawDt > 0f
+                ? Mathf.MoveTowards(bgmDuckSmoothed, targetDuck, rawDt * (targetDuck > bgmDuckSmoothed ? 6.5f : 2.5f))
+                : targetDuck;
+            if (comboMusicStarted && e?.ComboMusic != null && GameSettings.Current.MusicEnabled)
+                e.ComboMusic.volume = GameSettings.Current.MusicVolume * 0.65f * (1f - bgmDuckSmoothed);
+
             // Re-read inHitStop AFTER choreo.Step (impact frame can trigger HitStop inside Step!)
             bool postStepHitStop = hitStopRemaining > 0f;
             float vfxScale = postStepHitStop
@@ -513,7 +531,10 @@ namespace Fbt.View
                 frameCam.MoonYawDeg,
                 frameCam.MoonPitchDeg > 0.1f ? frameCam.MoonPitchDeg : 8.5f,
                 frameCam.MoonScale > 0.1f ? frameCam.MoonScale : 1.0f,
-                frameCam.MoonDim >= 0f ? frameCam.MoonDim : 1.0f);
+                frameCam.MoonDim >= 0f ? frameCam.MoonDim : 1.0f,
+                frameCam.StudioKeyBoost,
+                frameCam.RimSuppress,
+                frameCam.AmbientBoost);
             return true;
         }
 
@@ -988,18 +1009,24 @@ namespace Fbt.View
             if (owner == null || actor == null || actor.Prefab == null || actor.Root == null || !actor.Root.activeSelf || string.IsNullOrEmpty(actor.CurrentClip))
                 return;
             bool sealsOff = glassesOffActive;
-            System.Action<Transform> fixHead = actor.RigKind == TohnoQteRigKind.Tohno
+            bool copyCustomPose = actor.CustomPoseActive;
+            System.Action<Transform> fixHead = (actor.RigKind == TohnoQteRigKind.Tohno || copyCustomPose)
                 ? root =>
                 {
                     if (root == null) return;
-                    var rs = root.GetComponentsInChildren<Renderer>(true);
-                    for (int i = 0; i < rs.Length; i++)
+                    if (copyCustomPose)
+                        actor.CopyLiveBonesTo(root);
+                    if (actor.RigKind == TohnoQteRigKind.Tohno)
                     {
-                        var r = rs[i];
-                        if (r == null) continue;
-                        if (r.name.IndexOf("Geoset_2", System.StringComparison.OrdinalIgnoreCase) >= 0) r.enabled = !sealsOff;
-                        else if (r.name.IndexOf("Geoset_4", System.StringComparison.OrdinalIgnoreCase) >= 0) r.enabled = sealsOff;
-                        else if (r.name.IndexOf("Geoset_5", System.StringComparison.OrdinalIgnoreCase) >= 0) r.enabled = false;
+                        var rs = root.GetComponentsInChildren<Renderer>(true);
+                        for (int i = 0; i < rs.Length; i++)
+                        {
+                            var r = rs[i];
+                            if (r == null) continue;
+                            if (r.name.IndexOf("Geoset_2", System.StringComparison.OrdinalIgnoreCase) >= 0) r.enabled = !sealsOff;
+                            else if (r.name.IndexOf("Geoset_4", System.StringComparison.OrdinalIgnoreCase) >= 0) r.enabled = sealsOff;
+                            else if (r.name.IndexOf("Geoset_5", System.StringComparison.OrdinalIgnoreCase) >= 0) r.enabled = false;
+                        }
                     }
                 }
                 : null;
@@ -1013,7 +1040,7 @@ namespace Fbt.View
                 ownerEntryIndex: entryIndex,
                 timeScale: 1f,
                 animRate: 0f,
-                freezeDuration: 0.05f,
+                freezeDuration: copyCustomPose ? 0f : 0.05f,
                 startAlpha: alpha,
                 fadeDelay: 0.02f,
                 fadeDuration: duration,

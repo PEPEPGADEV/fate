@@ -15,8 +15,8 @@ namespace Fbt.Core
     /// Nanaya Shiki R (<c>nanaya_r</c>, Sumcho·Palcheon / Gekisha·Nanaya 30-stack finisher):
     /// winds up for 0.36 s and throws a fast LVL 1 knife forward while locked in place.
     /// On hitting an enemy, deals initial magical damage and stuns them for 1.50 s, flashes directly
-    /// in front of the target for a 0.94 s dramatic hold, then delivers a decisive LVL 2 neck-cut
-    /// strike and steps back 165 u with a brief 0.14 s recovery lock.
+    /// in front of the target for a 0.94 s dramatic hold, then delivers a decisive LVL 2 pure neck-cut
+    /// strike (AGI-scaled + 25% of the target's missing HP) and steps back 165 u with a brief 0.14 s recovery lock.
     /// </summary>
     public sealed class NanayaR : Ability
     {
@@ -44,6 +44,7 @@ namespace Fbt.Core
         public float HoldDuration { get; private set; } = 0.94f;
         public float HoldMaxBreakDistance { get; private set; } = 320f;
         public float FinisherDamageMult { get; private set; } = 3.60f;
+        public float FinisherMissingHpPercent { get; private set; } = 25f;
         public float FinisherStunDuration { get; private set; } = 0.40f;
         public float FinisherBackDistance { get; private set; } = 165f;
         public float PostFinisherLock { get; private set; } = 0.14f;
@@ -83,6 +84,7 @@ namespace Fbt.Core
                 HoldDuration = Math.Max(0.05f, Kv1.Float(values, "hold_duration", 0.94f)),
                 HoldMaxBreakDistance = Math.Max(80f, Kv1.Float(values, "hold_max_break_distance", 320f)),
                 FinisherDamageMult = Math.Max(0f, Kv1.Float(values, "finisher_damage_mult", 3.60f)),
+                FinisherMissingHpPercent = Math.Max(0f, Kv1.Float(values, "finisher_missing_hp_percent", 25f)),
                 FinisherStunDuration = Math.Max(0f, Kv1.Float(values, "finisher_stun_duration", 0.40f)),
                 FinisherBackDistance = Math.Max(40f, Kv1.Float(values, "finisher_back_distance", 165f)),
                 PostFinisherLock = Math.Max(0f, Kv1.Float(values, "post_finisher_lock", 0.14f)),
@@ -91,13 +93,17 @@ namespace Fbt.Core
 
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
-        public override DamageKind DamageKind => DamageKind.Magical;
+        public override DamageKind DamageKind => DamageKind.Pure;
         public override float RangeHint => KnifeRange;
         public override bool AimOnHudClick => true;
         public override Ability AltSlotAbility(Simulation sim, Unit caster) => caster?.FindAbility<TohnoShikiR>();
 
         public float RawKnifeDamage(Unit caster) => (caster?.Agility ?? 0f) * KnifeDamageMult;
         public float RawFinisherDamage(Unit caster) => (caster?.Agility ?? 0f) * FinisherDamageMult;
+        public float RawFinisherMissingHpDamage(Unit target) =>
+            target != null ? Math.Max(0f, target.MaxHealth - target.Health) * (FinisherMissingHpPercent * 0.01f) : 0f;
+        public float RawFinisherTotalDamage(Unit caster, Unit target) =>
+            RawFinisherDamage(caster) + RawFinisherMissingHpDamage(target);
         public float RawTotalDamage(Unit caster) => RawKnifeDamage(caster) + RawFinisherDamage(caster);
 
         public float EffectiveKnifeSpeed(Unit caster) =>
@@ -145,8 +151,8 @@ namespace Fbt.Core
             int knifeLvl = Simulation.BoostCombatLevel(caster, KnifeLevel, out _);
             var pp = ProjectileParams.Linear(KnifeRadius, knifeLvl, destroyOnHit: true, dieWithSource: false);
             pp.CollisionRadius = KnifeCollisionRadius;
-            // Thrown from a NanayaF roof/wall perch: clear the perch building footprint cleanly down into the street.
-            pp.StopOnTerrain = !fromHighPerch;
+            // Nanaya's knife always pierces buildings and walls cleanly.
+            pp.StopOnTerrain = false;
 
             float speed = EffectiveKnifeSpeed(caster);
             float flightDuration = Math.Min(KnifeMaxDuration, KnifeRange / Math.Max(1f, speed) + Simulation.TickDt * 2f);
@@ -200,8 +206,6 @@ namespace Fbt.Core
             float raw = RawKnifeDamage(source);
             float dealt = sim.ApplyMagicalDamage(source, target, raw, isDirect: false);
             bool countered = raw > 0f && sim.WasHitCountered(source, target, dealt);
-            if (!countered)
-                TohnoShikiD.RecordNanayaSkillHit(sim, source, target);
             if (target.IsAlive && KnifeStunDuration > 0f && !countered)
                 sim.ApplyModifier<StunModifier>(target, source, KnifeStunDuration, isDirect: false);
 
@@ -331,16 +335,16 @@ namespace Fbt.Core
         {
             var targetPos = target.Position;
             int attackLvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
-            float raw = RawFinisherDamage(caster);
+            float raw = RawFinisherTotalDamage(caster, target);
 
             if (sim.CanHitEnemy(caster, target, isDirect: true))
             {
                 var def = sim.ResolveDefense(target, attackLvl, toTarget, caster.Position, canParry: false, out _, targetPos,
-                    blockedDamage: sim.EstimateHitDamage(caster, target, raw, magical: true),
+                    blockedDamage: sim.EstimateHitDamage(caster, target, raw, magical: false),
                     attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
                 if (def != DefenseResult.Blocked && def != DefenseResult.Parried)
                 {
-                    float dealt = sim.ApplyMagicalDamage(caster, target, raw, isDirect: true);
+                    float dealt = sim.ApplyDamage(caster, target, raw, isDirect: true);
                     if (target.IsAlive && FinisherStunDuration > 0f && (raw <= 0f || !sim.WasHitCountered(caster, target, dealt)))
                         sim.ApplyModifier<StunModifier>(target, caster, FinisherStunDuration, isDirect: true);
                 }

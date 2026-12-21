@@ -106,6 +106,8 @@ namespace Fbt.Core
                 firstTarget = goalPos;
                 return Vector2.DistanceSquared(startPos, firstTarget) > 1e-4f;
             }
+            if (grid.TryGetMansionSubGrid(startPos.X, startPos.Y, out var mSub))
+                grid = mSub;
             if (grid.HasSnowZone && MapNavGrid.TryGetShiftedSnowOffsetX(startPos.X, startPos.Y, out float dx))
             {
                 bool ok = FindPath(grid, new Vector2(startPos.X + dx, startPos.Y), new Vector2(goalPos.X + dx, goalPos.Y),
@@ -139,6 +141,8 @@ namespace Fbt.Core
                 firstTarget = goalPos;
                 return Vector2.DistanceSquared(startPos, firstTarget) > 1e-4f;
             }
+            if (grid.TryGetMansionSubGrid(clampedStart.X, clampedStart.Y, out var mSub))
+                grid = mSub;
             if (grid.HasSnowZone && MapNavGrid.TryGetShiftedSnowOffsetX(clampedStart.X, clampedStart.Y, out float dx))
             {
                 bool ok = FindPathResolved(grid,

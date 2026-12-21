@@ -7,21 +7,22 @@ namespace Fbt.Core
     public enum PureNanayaComboStage : byte
     {
         None = 0,
-        Stance = 1,      // 0.00 -> 1.00 s active counter window (free movement, intercepts single hit >= CounterMinDamage)
-        Opener = 2,      // 0.00 -> 0.52 s wall (WC3 0.00 -> 0.52: e01N backstep-spin-raise knife, QY-G3, Cam Cut 1)
-        ThrowSetup = 3,  // 0.52 -> 1.04 s wall (WC3 1.00 -> 1.52: 0.82s Cam Cut 2 + Clone 2 spell_slam_three + e01N fade)
-        AerialHold = 4,  // 1.04 -> 1.72 s wall (WC3 1.52 -> 2.20: purple slash VFX, aerial upside-down shoulder press Z=230, Cam Cut 3)
+        Stance = 1,      // 0.00 -> 1.00 s active counter window (free movement, intercepts single hit >= CounterMinDamage or accumulated >= CounterAccumulatedDamage)
+        Opener = 2,      // 0.00 -> 0.52 s wall (WC3 0.00 -> 0.52: e01N backstep-spin-raise knife, QY-G3, Cam Cut 0)
+        ThrowSetup = 3,  // 0.52 -> 1.03 s wall (WC3 1.00 -> 1.52: 0.82s Cam Cut 1 + Clone 2 spell_slam_three + e01N fade)
+        AerialHold = 4,  // 1.03 -> 1.72 s wall (WC3 1.52 -> 2.20: purple slash VFX, QQQQQ sparks, aerial upside-down shoulder press Z=230, Cam Cut 2)
         NeckSnap = 5,    // 1.72 -> 2.12 s wall (WC3 2.20 -> 2.60: upside-down neck snap, QY-G4, blood/star burst, victim death, 2.02s YY-EXG)
-        LandFinish = 6,  // 2.12 -> 2.72 s wall (WC3 2.60 -> 3.20: aerial fading ghost, land +200u past victim with bbb.mdx, Cam Cut 4 -> damage/execute)
+        LandFinish = 6,  // 2.12 -> 2.72 s wall (WC3 2.60 -> 3.20: aerial fading ghost, land +200u past victim with bbb.mdx, Cam Cut 4 -> damage)
     }
 
     /// <summary>
     /// Pure Nanaya Shiki G ultimate (<c>pure_nanaya_combo</c>, WC3 <c>A0AW</c> / <c>Trig_QY_G2</c> + <c>Trig_QY_G2_Duang</c> —
-    /// Kyokushi·Nanaya / 极死·七夜): instant <c>1.00 s</c> counter stance unlocked in <see cref="TohnoEvolution.PureNanaya"/>.
-    /// Taking a non-DoT enemy hit of at least <see cref="CounterMinDamage"/> negates that hit and launches the exact
-    /// <c>2.72 s</c> WC3 counter-execution (with WC3's <c>0.52 → 1.00</c> timer jump preserved, no black backdrop),
-    /// finishing with heavy magical damage or an instant execution when target HP is at or below <see cref="ExecuteHpPercent"/>
-    /// plus a <see cref="PostStunDuration"/> stun. Once per round in round matches (bypassed in WTF).
+    /// Kyokushi·Nanaya / 极死·七夜): instant <c>1.00 s</c> no-LVL counter stance unlocked in <see cref="TohnoEvolution.PureNanaya"/>.
+    /// Taking a non-DoT enemy hit of at least <see cref="CounterMinDamage"/> or accumulating at least
+    /// <see cref="CounterAccumulatedDamage"/> non-DoT damage during the stance negates the decisive hit and launches the exact
+    /// <c>2.72 s</c> WC3 counter-finisher (with WC3's <c>0.52 → 1.00</c> timer jump preserved, no black backdrop),
+    /// dealing <see cref="DamageAgiMult"/> × AGI + <see cref="MissingHpDamagePercent"/>% of Nanaya's missing HP as pure damage
+    /// (no instant execute). Once per round in round matches (bypassed in WTF).
     /// </summary>
     public sealed class PureNanayaCombo : Ability
     {
@@ -31,7 +32,7 @@ namespace Fbt.Core
         public const int CueStanceStart = 1; // Counter stance armed
         public const int CueStart = 2;       // 0.00 s wall (WC3 0.00)
         public const int CueThrowSetup = 3;  // 0.82 s wall (WC3 1.30)
-        public const int CueAerialCatch = 4; // 1.04 s wall (WC3 1.52)
+        public const int CueAerialCatch = 4; // 1.03 s wall (WC3 1.52)
         public const int CueNeckSnap = 5;    // 1.72 s wall (WC3 2.20)
         public const int CueFlashSfx = 6;    // 2.02 s wall (WC3 2.50)
         public const int CueLand = 7;        // 2.12 s wall (WC3 2.60)
@@ -58,15 +59,20 @@ namespace Fbt.Core
         public const float AerialHeightWc3 = 230f;          // WC3 L134950: SetUnitFlyHeight(..., 230.00, 0)
         public const float LandingPastVictimWc3 = 200f;     // WC3 L135147: victim + 200 * facing
 
-        public int CombatLevel { get; private set; } = 4;
+        public const float DefaultCounterMinDamage = 75f;
+        public const float DefaultCounterAccumulatedDamage = 150f;
+
+        public int CombatLevel { get; private set; } = 0;
         public float StanceDuration { get; private set; } = 1.00f;
-        public float CounterMinDamage { get; private set; } = 75f;
-        public float DamageAgiMult { get; private set; } = 11.0f;
-        public float ExecuteHpPercent { get; private set; } = 40f;
-        public float PostStunDuration { get; private set; } = 2.00f;
+        public float CounterMinDamage { get; private set; } = DefaultCounterMinDamage;
+        public float CounterAccumulatedDamage { get; private set; } = DefaultCounterAccumulatedDamage;
+        public float DamageAgiMult { get; private set; } = 5.0f;
+        public float MissingHpDamagePercent { get; private set; } = 100f;
+        public float PostStunDuration { get; private set; } = 0.0f;
 
         public PureNanayaComboStage Stage { get; private set; }
         public float StanceRemaining { get; private set; }
+        public float AccumulatedDamage { get; private set; }
         public int VictimId { get; private set; } = -1;
         public int StageTicks { get; private set; }
         public int TotalTicks { get; private set; }
@@ -88,7 +94,10 @@ namespace Fbt.Core
         public float TotalElapsed => TotalTicks * Simulation.TickDt;
         public float TotalDuration => TotalCutsceneTicks * Simulation.TickDt;
 
-        public float RawDamage(Unit caster) => caster != null ? caster.Agility * DamageAgiMult : 0f;
+        public float BaseAgiDamage(Unit caster) => caster != null ? caster.Agility * DamageAgiMult : 0f;
+        public float MissingHpDamage(Unit caster) =>
+            caster != null ? Math.Max(0f, caster.MaxHealth - caster.Health) * (MissingHpDamagePercent * 0.01f) : 0f;
+        public float RawDamage(Unit caster) => BaseAgiDamage(caster) + MissingHpDamage(caster);
 
         public static PureNanayaCombo Of(Unit unit) => unit?.FindAbility<PureNanayaCombo>();
 
@@ -99,24 +108,22 @@ namespace Fbt.Core
             float F(string key, float def) => Kv1.Float(v, key, def);
             return new PureNanayaCombo
             {
-                CombatLevel = Math.Max(1, (int)MathF.Round(Kv1.Float(kv, "CombatLevel", 4f))),
+                CombatLevel = Math.Max(0, (int)MathF.Round(Kv1.Float(kv, "CombatLevel", 0f))),
                 CastTime = Math.Max(0f, F("custom_cast_time", 0.0f)),
-                Cooldown = Math.Max(1f, F("custom_cooldown", 200.0f)),
+                Cooldown = Math.Max(1f, F("custom_cooldown", 260.0f)),
                 StanceDuration = Math.Clamp(F("stance_duration", 1.00f), 0.20f, 5.00f),
-                CounterMinDamage = Math.Max(1f, F("counter_min_damage", 75f)),
-                DamageAgiMult = Math.Max(0f, F("damage_agi_mult", 11.0f)),
-                ExecuteHpPercent = Math.Clamp(F("execute_hp_percent", 40f), 5f, 95f),
-                PostStunDuration = Math.Max(0f, F("post_stun_duration", 2.00f)),
+                CounterMinDamage = Math.Max(0f, F("counter_min_damage", DefaultCounterMinDamage)),
+                CounterAccumulatedDamage = Math.Max(0f, F("counter_accumulated_damage", DefaultCounterAccumulatedDamage)),
+                DamageAgiMult = Math.Max(0f, F("damage_agi_mult", 5.0f)),
+                MissingHpDamagePercent = Math.Max(0f, F("missing_hp_damage_percent", 100f)),
+                PostStunDuration = Math.Max(0f, F("post_stun_duration", 0.0f)),
             };
         }
 
-        public static bool IsExecuteThresholdMet(Unit target, float executeHpPercent = 40f) =>
-            target != null && target.IsAlive && target.MaxHealth > 1e-3f
-            && target.Health <= target.MaxHealth * (executeHpPercent * 0.01f) + 1e-3f;
-
         public override int BaseCombatLevel => CombatLevel;
-        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
-        public override DamageKind DamageKind => DamageKind.Magical;
+        public override int EffectiveCombatLevel(Unit caster) =>
+            CombatLevel > 0 ? Simulation.BoostCombatLevel(caster, CombatLevel) : 0;
+        public override DamageKind DamageKind => DamageKind.Pure;
         public override bool IsCombo => true;
         public override bool IsCounterAbility(Unit caster) => true;
         public override Ability AltSlotAbility(Simulation sim, Unit caster) => null;
@@ -170,6 +177,7 @@ namespace Fbt.Core
 
             Stage = PureNanayaComboStage.Stance;
             StanceRemaining = StanceDuration;
+            AccumulatedDamage = 0f;
             VictimId = -1;
             StageTicks = 0;
             TotalTicks = 0;
@@ -177,7 +185,7 @@ namespace Fbt.Core
             EmitCue(sim, caster, CueStanceStart, caster.Position);
         }
 
-        bool CanCounterIncoming(Simulation sim, Unit owner, Unit source, float amount, out Unit attacker)
+        bool IsEligibleCounterHit(Simulation sim, Unit owner, Unit source, float amount, out Unit attacker)
         {
             attacker = null;
             if (sim == null || owner == null || !owner.IsAlive || Stage != PureNanayaComboStage.Stance)
@@ -188,7 +196,7 @@ namespace Fbt.Core
                 return false;
             if (sim.activeDamageSource == DamageSourceKind.DamageOverTime)
                 return false;
-            if (!(amount >= CounterMinDamage - 1e-4f))
+            if (!(amount > 0f))
                 return false;
 
             Unit candidate = IsValidVictim(owner, source) ? source : null;
@@ -205,14 +213,29 @@ namespace Fbt.Core
             return true;
         }
 
+        bool MeetsCounterDamageThreshold(float amount)
+        {
+            if (!(amount > 0f)) return false;
+            if (CounterMinDamage <= 0f || amount >= CounterMinDamage - 1e-4f) return true;
+            return CounterAccumulatedDamage > 0f && AccumulatedDamage + amount >= CounterAccumulatedDamage - 1e-4f;
+        }
+
         internal override bool WillInterceptDamage(Simulation sim, Unit owner, Unit source, float expectedDamage = float.PositiveInfinity) =>
-            CanCounterIncoming(sim, owner, source, expectedDamage, out _);
+            IsEligibleCounterHit(sim, owner, source, expectedDamage, out _)
+            && MeetsCounterDamageThreshold(expectedDamage);
 
         internal override bool TryInterceptDamage(Simulation sim, Unit owner, Unit source, float amount)
         {
-            if (!CanCounterIncoming(sim, owner, source, amount, out var attacker))
+            if (!IsEligibleCounterHit(sim, owner, source, amount, out var attacker))
                 return false;
+            if (!MeetsCounterDamageThreshold(amount))
+            {
+                if (CounterAccumulatedDamage > 0f)
+                    AccumulatedDamage = Math.Min(CounterAccumulatedDamage, AccumulatedDamage + amount);
+                return false;
+            }
 
+            AccumulatedDamage = 0f;
             counterBlockTick = sim.Tick;
             counterTargetId = attacker.Id;
 
@@ -220,17 +243,18 @@ namespace Fbt.Core
             StanceRemaining = 0f;
 
             var dir = Simulation.SafeDirection(owner.Position, attacker.Position, owner.Facing, out _);
-            int lvl = Simulation.BoostCombatLevel(owner, CombatLevel, out int clampDelta);
-            float estDmg = IsExecuteThresholdMet(attacker, ExecuteHpPercent)
-                ? MathF.Max(1f, attacker.Health)
-                : MathF.Max(1f, RawDamage(owner));
-            var def = sim.ResolveDefense(attacker, lvl, dir, owner.Position, canParry: false, out _, attacker.Position,
-                blockedDamage: estDmg, attackerAbility: this, attacker: owner, attackLevelClampDelta: clampDelta,
-                isUnitTargeted: true);
-            if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
+            if (CombatLevel > 0)
             {
-                EmitCue(sim, owner, CueBlocked, attacker.Position);
-                return true;
+                int lvl = Simulation.BoostCombatLevel(owner, CombatLevel, out int clampDelta);
+                float estDmg = MathF.Max(1f, RawDamage(owner));
+                var def = sim.ResolveDefense(attacker, lvl, dir, owner.Position, canParry: false, out _, attacker.Position,
+                    blockedDamage: estDmg, attackerAbility: this, attacker: owner, attackLevelClampDelta: clampDelta,
+                    isUnitTargeted: true);
+                if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
+                {
+                    EmitCue(sim, owner, CueBlocked, attacker.Position);
+                    return true;
+                }
             }
 
             StartCombo(sim, owner, attacker, dir);
@@ -303,9 +327,17 @@ namespace Fbt.Core
 
             if (sim.IsAuthority)
             {
-                TohnoShikiD.RecordNanayaSkillHit(sim, caster, victim);
                 using (sim.BeginAbilityDamageScope(caster, this))
-                    sim.ApplyModifier<StunModifier>(victim, caster, TotalDuration + 0.50f, isDirect: true);
+                {
+                    float holdDur = TotalDuration + 0.50f;
+                    sim.ApplyModifier<StunModifier>(victim, caster, holdDur, isDirect: true);
+                    var revoke = sim.ApplyModifier<RevokeModifier>(victim, caster, holdDur, isDirect: true);
+                    if (revoke != null)
+                    {
+                        revoke.BlocksMasterAbilities = true;
+                        revoke.TotalDuration = holdDur;
+                    }
+                }
             }
 
             EmitCue(sim, caster, CueStart, victimPos);
@@ -335,7 +367,10 @@ namespace Fbt.Core
                 }
                 StanceRemaining = Math.Max(0f, StanceRemaining - dt);
                 if (StanceRemaining <= 1e-5f)
+                {
                     Stage = PureNanayaComboStage.None;
+                    AccumulatedDamage = 0f;
+                }
                 return;
             }
 
@@ -448,19 +483,9 @@ namespace Fbt.Core
 
             using (sim.BeginAbilityDamageScope(caster, this))
             {
-                if (IsExecuteThresholdMet(victim, ExecuteHpPercent))
-                {
-                    float executeDmg = sim.Dummy.IsInfiniteHpTarget(sim, victim)
-                        ? MathF.Max(1f, victim.MaxHealth)
-                        : MathF.Max(99999f, victim.MaxHealth * 10f);
-                    sim.ApplyStoredDamage(caster, victim, executeDmg, bypassInvulnerability: true, isDirect: true);
-                }
-                else
-                {
-                    float dmg = RawDamage(caster);
-                    if (dmg > 0f)
-                        sim.ApplyMagicalDamage(caster, victim, dmg, isDirect: true, triggerReactions: false);
-                }
+                float dmg = RawDamage(caster);
+                if (dmg > 0f)
+                    sim.ApplyDamage(caster, victim, dmg, isDirect: true, triggerReactions: false);
             }
         }
 
@@ -474,6 +499,7 @@ namespace Fbt.Core
 
             Stage = PureNanayaComboStage.None;
             StanceRemaining = 0f;
+            AccumulatedDamage = 0f;
             VictimId = -1;
             StageTicks = 0;
             TotalTicks = 0;
@@ -491,7 +517,8 @@ namespace Fbt.Core
                     {
                         for (int i = victim.modifiers.Count - 1; i >= 0; i--)
                         {
-                            if (victim.modifiers[i] is StunModifier sm && (caster == null || sm.Caster == caster))
+                            var m = victim.modifiers[i];
+                            if ((m is StunModifier || m is RevokeModifier) && (caster == null || m.Caster == caster))
                                 victim.modifiers.RemoveAt(i);
                         }
                         if (completedNormally && PostStunDuration > 0f && caster != null)
@@ -548,12 +575,13 @@ namespace Fbt.Core
             counterTargetId = -1;
         }
 
-        internal override bool HasSnapshotState => Stage != PureNanayaComboStage.None || UsedThisRound;
+        internal override bool HasSnapshotState => Stage != PureNanayaComboStage.None || AccumulatedDamage > 0f || UsedThisRound;
 
         internal override void ResetSnapshotState()
         {
             Stage = PureNanayaComboStage.None;
             StanceRemaining = 0f;
+            AccumulatedDamage = 0f;
             VictimId = -1;
             StageTicks = 0;
             TotalTicks = 0;
@@ -571,6 +599,7 @@ namespace Fbt.Core
         {
             w.Write((byte)Stage);
             w.Write(StanceRemaining);
+            w.Write(AccumulatedDamage);
             w.Write(VictimId);
             w.Write(StageTicks);
             w.Write(TotalTicks);
@@ -586,6 +615,7 @@ namespace Fbt.Core
         {
             Stage = (PureNanayaComboStage)r.ReadByte();
             StanceRemaining = r.ReadSingle();
+            AccumulatedDamage = r.ReadSingle();
             VictimId = r.ReadInt32();
             StageTicks = r.ReadInt32();
             TotalTicks = r.ReadInt32();
@@ -600,6 +630,7 @@ namespace Fbt.Core
 
             if ((byte)Stage > (byte)PureNanayaComboStage.LandFinish
                 || !float.IsFinite(StanceRemaining) || StanceRemaining < 0f || StanceRemaining > 10f
+                || !float.IsFinite(AccumulatedDamage) || AccumulatedDamage < 0f || AccumulatedDamage > 10000f
                 || VictimId < -1 || VictimId >= sim.Units.Count
                 || StageTicks < 0 || StageTicks > 600
                 || TotalTicks < 0 || TotalTicks > 600

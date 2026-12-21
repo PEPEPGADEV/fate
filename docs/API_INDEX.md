@@ -663,11 +663,46 @@ const float DuelMerchantStallFrontOffset = 96f
 const float DuelMerchantStallHalfWidth = 256f
 const float DuelZoneGroundHeight = 256f
 const int HeaderSize = 40
+const float MansionArchNorthY = -768f
+const float MansionArchSouthY = -1408f
+const float MansionBalconyInnerX = 1280f
+const float MansionBalconyOuterX = 1600f
+const float MansionBalconySouthY = -576f
+const float MansionBayNorthY = 896f
+static readonly Vector2 MansionCenter
+static readonly MansionDoorDef[] MansionDoors
+const float MansionFoyerHalfW = 1216f
+const float MansionFoyerSouthY = -2112f
+const float MansionGardenHalfW = 1856f
+const float MansionGardenStairNorthY = 2880f
+const float MansionGardenStairSouthY = 2112f
+const float MansionGardenTerraceOuterX = 2432f
+const float MansionGroundHeight = 256f
+const float MansionHalfDepth = 3968f
+const float MansionHalfWidth = 5760f
+const float MansionInnerHalfD = 3904f
+const float MansionInnerHalfW = 5696f
+const float MansionMainStairHalfW = 320f
+const float MansionMainStairNorthY = 960f
+const float MansionMainStairRailOuterX = 384f
+const float MansionMainStairSouthY = 192f
+const float MansionMidSplitX = 3904f
+const float MansionNorthLandingTopY = 1600f
+const float MansionNorthWingWallY = 832f
+const float MansionSouthWingWallY = -1664f
+const float MansionTatamiWallX = 3648f
+const float MansionUpperHeight = 576f
+const float MansionUpperSuiteWallY = 1664f
+const float MansionWingInnerX = 1664f
+const float MansionWingStairBotX = 3200f
+const float MansionWingStairNorthY = 1472f
+const float MansionWingStairSouthY = 1024f
+const float MansionWingStairTopX = 2432f
 const int MaxMoveWaypoints = 64
 const int MaxProps = 512
 const int MaxSnowArenaSlots = 6
 const float MaxStepHeight = 48f
-const byte MaxZoneId = 7
+const byte MaxZoneId = 9
 const byte NavDashPassable = 8
 const byte NavRoad = 16
 const byte NavSightBlocked = 4
@@ -681,14 +716,21 @@ const float SnowArenaGroundHeight = 256f
 const float SnowArenaRegionHalfExtent = 2304f
 const float SnowArenaSlotSpacing = 8192f
 const float SnowArenaWalkRadius = 1536f
+static readonly Vector2 VoidArenaCenter
+const float VoidArenaGroundHeight = 256f
+const float VoidArenaWalkRadius = 1536f
 const byte ZoneAotk = 2
 const byte ZoneArena = 1
 const byte ZoneDuel = 5
 const byte ZoneDuelLobby0 = 6
 const byte ZoneDuelLobby1 = 7
+const byte ZoneMansion = 9
 const byte ZoneOutside = 0
 const byte ZoneSnow = 4
 const byte ZoneUbw = 3
+const byte ZoneVoid = 8
+static Vector2 MansionFoyerSpawn { get; }
+static MapNavGrid BuildMansionSubGrid()
 static MapNavGrid Create(int width, int height, float cell, float originX, float originY, int heightWidth, int heightHeight, float heightCell, byte[] flags, byte[] zones, float[] heights)
 static Vector2 DuelLobbyCenter(int team)
 static Vector2 DuelLobbyMerchantCenter(int team)
@@ -698,15 +740,20 @@ static bool IsDuelZone(byte zoneId)
 static bool IsInsideDuelArena(float x, float y, float pad = 0f)
 static bool IsInsideDuelArenaPillar(float x, float y, float extraPad = 0f)
 static bool IsInsideDuelMerchantStall(int team, float x, float y)
+static bool IsInsideMansionBounds(float x, float y, float pad = 0f)
+static Vector2 MansionTeamSpawn(int team)
+static float SampleMansionHeight(float x, float y)
 static Vector2 SnowArenaCenterOf(int slot)
 static int SnowArenaSlotOf(float x, float y)
 static float SnowSlotOffsetX(int slot)
 static bool TryGetShiftedSnowOffsetX(float x, float y, out float offsetX)
+static bool TrySampleMansionNavCell(float x, float y, out byte cellFlags)
 int BuildingCount { get; }
 ReadOnlySpan<MapBuildingDef> Buildings { get; }
 ReadOnlySpan<byte> Flags { get; }
 bool HasSnowZone { get; }
 ReadOnlySpan<float> Heights { get; }
+MapNavGrid MansionSubGrid { get; }
 int PropCount { get; }
 int PropGridCols { get; }
 ReadOnlySpan<int> PropGridIndices { get; }
@@ -806,6 +853,7 @@ virtual bool GrantsCamouflage { get; }
 virtual bool GrantsComboProtection { get; }
 virtual bool GrantsFreePathing { get; }
 virtual bool GrantsUncancelableInvisibility { get; }
+virtual float HealCeilingReduction { get; }
 virtual bool HidesFromMap { get; }
 virtual bool IgnoresMoveSpeedSlows { get; }
 virtual float IncomingDamageAmpPercent { get; }
@@ -876,6 +924,7 @@ internal virtual bool StepModifier(Simulation sim, Unit unit, float dt, ref bool
 internal virtual void StepPostCooldown(Simulation sim, Unit unit)
 virtual bool TryGetOverheadBadge(out string prefix, out int count, out int max)
 virtual bool TryGetPersonalTargetVisionMultiplier(Unit target, out float visionMultiplier)
+virtual bool TryGetSource(out ModifierSourceKind kind, out short index)
 internal virtual bool TryInterceptParentOrder(Simulation sim, Unit parent, Order order)
 internal virtual void Write(BinaryWriter w)
 ```
@@ -1107,6 +1156,7 @@ internal static int ItemDamageCode(ItemId itemId)
 internal static int MatchupLevelBonus(Unit actor, Unit opponent, bool isItem = false)
 internal static Order ReadBufferedOrder(BinaryReader r, Simulation sim, Unit caster, bool allowNone = false, bool allowPassiveCast = false, string errMsg = "Bad buffered order.")
 internal static void ReadTargetIds(BinaryReader r, Simulation sim, List<int> ids, int forbidId = -1, bool unique = false, bool strictLessThanUnitCount = false, string errMsg = "Bad target id.")
+static bool RevealsInvisibleStalkers(Unit viewer)
 internal static float RouteLength(Vector2 from, List<Vector2> points)
 internal static float RouteLength(Vector2 from, ReadOnlySpan<Vector2> points)
 static Vector2 SafeDirection(Vector2 from, Vector2 to, Vector2 fallback, out double distance)
@@ -1145,6 +1195,7 @@ Ability ActiveForm(Unit unit, int index)
 void AddHolyGrailShards(Unit hero, int amount)
 bool AddRoundWin(int team)
 bool AddTalentCurrency(Unit hero, TalentTier tier, int amount)
+bool AllowsAbilityInVoidTrial(Unit unit, Ability ability)
 bool Apply(Unit unit, InputFrame frame)
 bool Apply(Unit unit, Order order)
 float ApplyDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false, float preResistanceAmount = -1f, bool isDirect = true, bool breaksInvisibility = true, bool triggerReactions = true)
@@ -1187,16 +1238,19 @@ bool CanUseItemSynthesis(Unit hero)
 internal void CancelAbilityShadow(Unit unit)
 void CancelCast(Unit unit, bool startCooldown)
 internal void CancelHeroActiveState(Unit hero, bool cancelCastWithCooldown)
+internal void CaptureModifierSource(Unit caster, Ability explicitSource, out ModifierSourceKind kind, out short index)
 internal Vector2 ClampBlink(Vector2 from, Vector2 desired)
 internal Vector2 ClampFreePathToArena(Vector2 from, Vector2 desired)
 internal void CleanupActiveBigPepsiCansOnRoundReset()
 internal void CleanupPepsimanRace(bool keepLastResult)
 internal void ClearAllMasterDuelState()
 internal void ClearDustTrueSightZones()
+internal void ClearHallucinationSquashesFor(int victimUnitId, bool bigBobOnly = false, bool regularOnly = false)
 internal void ClearPendingClashOutcomes()
 bool CombineItemSlots(Unit hero, int slotA, int slotB)
 void CompleteCast(Unit unit, bool notifyReaction = false)
 int ComputeGoldGain(Unit hero, int baseAmount)
+internal int CountActiveHallucinationSquashes(int victimUnitId, bool bigBobOnly = false, bool regularOnly = false)
 int CountTeamRoundHeroes(int team)
 CastRef CurrentCast(Unit unit, Ability ability)
 CastRef CurrentCast(Unit unit, int abilityIndex)
@@ -1252,6 +1306,7 @@ bool GiveBlackMarketLot(Unit hero, ItemId item)
 bool GiveHeroRelic(Unit hero)
 internal bool GrantProjectedItem(Unit hero, ItemId id)
 internal void HandlePepsimanVendingHit(Unit machine, Unit source)
+internal bool HasActiveHallucinationSquash(int victimUnitId, bool bigBobOnly = false, bool regularOnly = false)
 internal bool HasActiveTerrainBypass(Unit mover)
 bool HasDirectTeamVisionOfPoint(Vector2 pos, int viewerTeam)
 bool HasInteractivePropBatter()
@@ -1290,6 +1345,7 @@ bool IsHarmPrevented(Unit attacker, Unit target)
 bool IsInBaseShop(Unit hero)
 bool IsInEnemyBase(Unit hero)
 bool IsInOwnBase(Unit hero)
+bool IsInVoidTrial(Unit unit)
 bool IsItemLockedInDuel(Unit unit, ItemSlot item)
 internal bool IsKnockbackBlocked(Unit target, Unit attacker = null)
 bool IsMapPropAtOrigin(int propId)
@@ -1374,6 +1430,7 @@ internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vect
 internal Vector2 ResolveNearestInCurrentZone(Vector2 origin, Vector2 desired)
 void RestartRound()
 void RestoreTrainingUnits()
+internal void ReturnHeroToDuelLobbyFromVoid(Unit hero)
 internal void ReturnIntrudingDuelAlly(Unit ally)
 internal void ReturnPooledModifier(Modifier m)
 internal void ReturnProjectile(Projectile p)
@@ -1396,6 +1453,8 @@ internal Vector2 SlidePath(Unit unit, Vector2 start, Vector2 dir, float distance
 internal Vector2 SlideStep(Unit unit, Vector2 pos, Vector2 dir, float step, int attackLevel = 0, int attackLevelClampDelta = 0)
 Unit Spawn(int team, Vector2 position, float maxHealth, float moveSpeed, string loadout = null)
 DynamicMapProp SpawnAirborneProp(Unit owner, MapPropKind kind, Vector2 position, float yawRad, float airDuration, float peakHeight, byte shieldLevel)
+internal Unit SpawnHallucinationBigBob(Unit victim, Vector2 pos, float introFallDuration, float lifetime = 0f)
+internal Unit SpawnHallucinationSquash(Unit victim, Vector2 pos, float lifetime)
 Unit SpawnMaster(Unit hero, string masterLoadout)
 internal Unit SpawnOrReuseCompanion(Unit ownerMaster, UnitKind kind, string loadout, float maxHealth, float moveSpeed)
 DynamicMapProp SpawnRestingProp(MapPropKind kind, Vector2 position, float yawRad, DynamicPropFlags flags = DynamicPropFlags.None)
@@ -1428,6 +1487,7 @@ internal void SyncSharedCompanionHealth(Unit owner)
 internal void SyncTimeScales()
 void SyncZelretchSword(Unit master)
 DynamicMapProp TakeMapPropForLaunch(int propId, out bool wasAirborne)
+bool TeleportToMansionSandbox(Unit targetHero, int mode)
 bool ToggleAbilityMode(Unit unit, int abilityIndex)
 bool ToggleMasterPassive(Unit hero)
 internal bool TraceDynamicObstacleSegment(Unit mover, Vector2 from, Vector2 to, float moverRadius, out Vector2 safe, out Vector2 normal)
@@ -1440,6 +1500,7 @@ internal bool TryBreachDynamicObstacles(Unit mover, Vector2 from, Vector2 to, fl
 internal bool TryBuildTerrainBypassPath(Unit mover, Vector2 from, Vector2 goal, List<Vector2> outWaypoints)
 internal bool TryClaimSharedPairDebuff(Unit originalTarget, Unit source, int debuffTag, out Unit hostTarget)
 internal bool TryFindKnockbackPropHit(Vector2 prevPos, Vector2 desired, out int hitPropId, out Vector2 hitPos)
+internal bool TryFindNavPath(Vector2 start, Vector2 goal, List<Vector2> waypoints, out Vector2 firstTarget)
 bool TryFindPropSegmentHit(Vector2 from, Vector2 to, float radius, out int hitPropId, out Vector2 hitPoint, out Vector2 hitNormal)
 bool TryFindPropSegmentHit(Vector2 from, Vector2 to, float radius, Func<int, MapPropKind, bool> filter, out int hitPropId, out Vector2 hitPoint, out Vector2 hitNormal)
 bool TryFindSynthesisSlots(Unit hero, ItemId resultId, out int slotA, out int slotB, out ItemCombineFailReason reason)
@@ -1534,6 +1595,7 @@ const byte RedGroup = 3
 static readonly TalentNodeDef[] RicardoTree
 const byte RightYellowGroup = 2
 static readonly TalentNodeDef[] RohanTree
+static readonly TalentNodeDef[] TohnoShikiTree
 const int TotalCount = 14
 static readonly TalentNodeDef[] ValencinaTree
 const ushort ValidMask = 16383
@@ -1542,18 +1604,26 @@ const int WhiteCount = 8
 const int YellowCount = 4
 static readonly TalentNodeDef[] ZenitsuTree
 static bool ArePrerequisitesMet(string loadout, ushort unlockedMask, int nodeIndex)
+static string AutoUnlockReason(string loadout, int nodeIndex)
 static bool CanUnlock(Unit hero, int nodeIndex)
 static bool CanUnlock(Simulation sim, Unit hero, int nodeIndex)
-static int CountUnlocked(ushort unlockedMask, TalentTier tier, string loadout = null)
-static int CountUnlockedTotal(ushort unlockedMask, string loadout = null)
+static int CountTierNodes(string loadout, TalentTier tier, int variant = 0)
+static int CountUnlocked(ushort unlockedMask, TalentTier tier, string loadout = null, int variant = 0)
+static int CountUnlockedTotal(ushort unlockedMask, string loadout = null, int variant = 0)
+static int CountVisibleNodes(string loadout, int variant = 0)
 static bool HasAnyUnlockable(Unit hero)
 static bool HasAnyUnlockable(Simulation sim, Unit hero)
+static bool HasManualNodesInTier(string loadout, TalentTier tier)
 static bool IsDisabled(string loadout, int nodeIndex)
 static bool IsExcluded(string loadout, ushort unlockedMask, int nodeIndex)
+static bool IsNodeVisibleInVariant(string loadout, int variant, int nodeIndex)
+static int ResolveTreeVariant(Unit hero)
+static int SpendableTalentCurrency(Unit hero)
 static IReadOnlyList<TalentNodeDef> TreeForHero(string loadout)
 static bool TryGetExcludedBy(string loadout, ushort unlockedMask, int nodeIndex, out int chosenIndex)
 static bool TryGetNode(string loadout, int index, out TalentNodeDef node)
 static bool TryGetUnavailableReason(Simulation sim, Unit hero, int nodeIndex, out string reason)
+static bool UsesManualCurrency(string loadout)
 ```
 
 ### TrainingDummyState
@@ -1618,12 +1688,14 @@ IReadOnlyList<Order> BufferedOrders { get; }
 bool CanInspectEnemies { get; }
 bool CanSeeEnemyGold { get; }
 int CombatLevelBonus { get; }
+Ability ComboProtectedSourceAbility { get; }
 float CooldownMultiplier { get; }
 float CurrentMoveSpeed { get; }
 float CurrentTurnRate { get; }
 float DashSpeedMultiplier { get; }
 int DefenseLevelBonus { get; }
 float DeferredDamage { get; }
+Ability DirectOnlySourceAbility { get; }
 float ExtraHullRadius { get; }
 bool GrantsEnemyFogVision { get; }
 bool HasActionBlocker { get; }
@@ -1662,6 +1734,7 @@ int ItemCombatLevelBonus { get; }
 int ItemDefenseLevelBonus { get; }
 float MagicResistance { get; set; }
 float MaxBarrier { get; }
+float MaxHealableHealth { get; }
 float MaxHealth { get; set; }
 float MaxStunRemaining { get; }
 IReadOnlyList<Modifier> Modifiers { get; }
@@ -1772,6 +1845,7 @@ internal interface IIncomingHitInterceptor
 public interface IInkDrawingAbility
 public interface IItemProjectionAbility
 internal interface IKillListener
+public interface ILocalIllusionAbility
 public interface IMasterRouteAbility
 internal interface INonComboKnockbackGuardAbility
 internal interface IOutgoingDamageDeferrer
@@ -1801,6 +1875,7 @@ internal interface IUnbreakableAttack
 public interface IUniqueResourceRefillAbility
 public interface IUnitVectorTargetAbility
 public interface IVectorBounceAbility
+public interface IVoidTrialAbility
 public interface IWallChainPreviewAbility
 ```
 
@@ -2001,7 +2076,7 @@ const string ColorGuard = "#7DE2B8"
 const string ColorMagical = "#7EC8FF"
 const string ColorMuted = "#95A2B8"
 const string ColorPure = "#FFD86E"
-const string ColorValue = "#F2F6FF"
+const string ColorValue = "#F6F9FF"
 static string Accent(string text)
 static string AppendHint(string existing, string hint)
 static VisualElement Build(string text, bool compact = false)
@@ -2216,6 +2291,7 @@ string SetSlotBind(int slot, InputBind bind)
 
 ### HeroVisual
 ```csharp
+static HeroVisual For(Unit unit)
 static HeroVisual For(string loadout)
 Texture2D PortraitTexture { get; }
 Texture2D TopBannerTexture { get; }
@@ -2345,6 +2421,9 @@ const float FadeHoldSeconds = 0.12f
 const float FadeInSpeed = 5.5f
 const float FadeOutSpeed = 10f
 const float FadedAlpha = 0.22f
+const string MansionZone = "mansion"
+static readonly Rect MansionZoneBounds
+static readonly Rect MansionZoneWalkBounds
 const float MinOccluderHeightMeters = 2.2f
 const float OccluderCheckInterval = 0.033f
 const float OccluderPadMeters = 0.12f
@@ -2358,6 +2437,8 @@ const float ViewInsetBottom = 260f
 const float ViewInsetSide = 420f
 const float ViewInsetTop = 300f
 const float ViewSoft = 320f
+const string VoidZone = "void"
+static readonly Rect VoidZoneWalkBounds
 static Rect SnowZoneBoundsOf(int slot)
 static Rect SnowZoneWalkBoundsOf(int slot)
 static string ZoneNameForId(byte zoneId)
@@ -2550,6 +2631,7 @@ internal void QueueSideComboCamera(in UnitViews.SideComboCamera cam)
 internal void QueueSideComboCamera(Vector3 camPos, Vector3 lookTarget, float smoothRate)
 internal void RequestHeroStencilMask()
 internal Unit ResolveDrawnUnit(int unitId)
+internal GameObject ResolveHeroPrefab(string loadout)
 internal void SetFirstPersonInspectHeld(bool held)
 internal void SetHoveredRenderers(Renderer[] renderers, Color outlineColor)
 internal void SetHoveredUnit(int unitId, Color outlineColor)
@@ -2558,6 +2640,8 @@ internal bool ShouldSuppressGlobalComboCue(Unit caster, bool hidden)
 internal void Spawn(UnitViews.Entry e, Unit unit, string path, bool follow, Action<VfxPlayer.Effect, Unit> setControlPoints, float ahead = 0f)
 internal void SpawnAfterimage(GameObject prefab, Vector3 position, Quaternion rotation, string clipName, float clipTime, int entryIndex = -1, float unitTimeScale = 1f, float animRate = -1f, float freezeDuration = 0.1f, float startAlpha = 0.72f, float fadeDelay = 0f, float fadeDuration = 0.95f, Color? tint = null, bool hideHarpoon = false, Color? glow = null)
 internal VfxPlayer.Effect SpawnTimed(string path, Unit owner, int targetId, Transform attachment, float seconds, Vector3 position, Quaternion rotation, bool boneAttachment = false, bool destroyImmediate = false, bool positionOnly = false, bool followDashClock = false)
+internal VfxPlayer.Effect SpawnWc3ChestEffect(string effectPath, Unit caster, int victimId, float duration, float scale = 1.6f, bool destroyImmediate = false)
+internal VfxPlayer.Effect SpawnWc3ChestEffect(string effectPath, Unit caster, int victimId, UnitViews.Entry victim, float duration, float scale = 1.6f, bool destroyImmediate = false)
 internal void TriggerFirstPersonInspect(Unit unit, bool freshPress)
 internal void TriggerFirstPersonKnifeSwing(Unit unit, bool heavy)
 internal void TriggerHitFlash(int unitId, float duration = 0.12f)
@@ -2633,6 +2717,7 @@ void Stop()
 
 ### ViewClock
 ```csharp
+static float EnvironmentMuffle { get; }
 static float EnvironmentMusicScale { get; }
 static float EnvironmentSfxScale { get; }
 static void ApplyBulletTimeAudio(AudioSource primary, AudioSource secondary, AudioLowPassFilter lowPass, float unitTimeScale, bool allowEnvironmentMuffle = true)
@@ -2642,6 +2727,7 @@ static float EffectiveLowPassCutoff(float unitTimeScale, out bool active, bool a
 static void ResetEnvironmentMuffle()
 static void ResetMapShaderClock()
 static float ScaledCrossFade(float baseFade, float unitTimeScale)
+static void SetMentalMuffle(float target01, float dt = -1f)
 static void StepEnvironmentMuffle(bool muffled, float dt)
 static void StepMapShaderClock(float deltaTime, float globalTimeScale, bool paused)
 ```
@@ -2840,10 +2926,12 @@ static Material EnsureAlphaCutoutMaterial(string path, string texPath, Color tin
 static Material EnsureEmissiveMaterial(string path, Color baseColor, Color emission, float smoothness = 0.2f)
 static Material EnsureMaterial(string path, Color baseColor, float metallic, float smoothness)
 static Material EnsureTexturedMaterial(string path, Texture baseTex, Color baseColor, float metallic, float smoothness)
+static Material EnsureUrpLitMat(string fileName, Shader shader, Color baseColor, Texture2D baseMap, Texture2D bumpMap, float bumpScale, Vector2 tiling, float smoothness, float metallic, Color? emission = null, Texture2D emissionMap = null)
 static Transform FindChildByName(Transform root, string targetName)
 static Mesh FindOriginalMesh(Dictionary<string, Mesh> lib, Mesh cur, string origAssetPath, string propName = null, params string[] stripSuffixes)
 static string GetRelativePath(Transform root, Transform t)
 static bool HasTrianglesInRects(Mesh src, Transform xf, Rect[] boxes)
+static float Hash01(int n)
 static Dictionary<string, Mesh> LoadAssetMeshLookup(string assetPath)
 static BotanicalTemplates LoadBotanicalTemplates(string arenaMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/ArenaBase_meshes.asset")
 static NorthCanalLampTemplates LoadNorthCanalLampTemplates(string riverMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/River_meshes.asset")
@@ -2853,6 +2941,9 @@ static bool PatchChunkGridHoles(Mesh mesh, Rect patchXZ, float fallbackY, bool a
 static bool PatchReliefChunks(string reliefPrefabPath, IReadOnlyList<ValueTuple<string, Rect, float>> patchSpecs, bool averageNeighborY = true, Action<GameObject> postPass = null)
 static bool PatchReliefChunks(string reliefPrefabPath, IReadOnlyList<ValueTuple<string, Rect>> patchSpecs, float fallbackY, bool averageNeighborY = true, Action<GameObject> postPass = null)
 static void SaveMeshLibrary(string assetPath, params Mesh[] meshes)
+static void SaveTexturePair(string albPath, string nrmPath, int n, Color32[] albedo, float[] height, float normalStrength, out Texture2D albedoTex, out Texture2D normalTex)
+static float SeamlessFbm(float u, float v, int octaves, int baseFreq, int seed)
+static float SeamlessValueNoise(float u, float v, int period, int seed)
 static string StripDistrictMeshAffixes(string meshName, params string[] extraSuffixes)
 static Mesh TrimMeshOutsideRects(Mesh src, Transform xf, string newName, Rect[] boxes, string suffixIfBasePrefix = null)
 static void UpdateNightLights(string streetLampsPrefabPath, string groupName, string lampPrefix, IReadOnlyList<Vector3> positions, float heightOffset, Color color, float range, float maxIntensity)

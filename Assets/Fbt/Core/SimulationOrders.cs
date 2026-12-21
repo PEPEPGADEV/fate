@@ -111,14 +111,34 @@ namespace Fbt.Core
         /// <summary>True when hero Combo (G) is blocked by an active round event (Duel or Round 12 Pepsiman Race).</summary>
         public bool IsAbilityBlockedInDuel(Unit unit, Ability ability) =>
             ability != null && ability.IsComboFor(unit) && unit != null
-            && (Rounds.Duel.IsActive || DuelIntrusionModifier.Of(unit) != null || Rounds.PepsimanRace.IsActive);
+            && (Rounds.Duel.IsActive || DuelIntrusionModifier.Of(unit) != null || Rounds.PepsimanRace.IsActive)
+            && !AllowsAbilityInVoidTrial(unit, ability);
+
+        public bool IsInVoidTrial(Unit unit)
+        {
+            if (unit == null) return false;
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i] is IVoidTrialAbility vt && vt.IsVoidTrialActive(unit))
+                    return true;
+            return false;
+        }
+
+        public bool AllowsAbilityInVoidTrial(Unit unit, Ability ability)
+        {
+            if (unit == null || ability == null) return false;
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i] is IVoidTrialAbility vt && vt.IsVoidTrialActive(unit))
+                    return vt.AllowsAbilityDuringVoidTrial(unit, ability);
+            return false;
+        }
 
         public bool Apply(Unit unit, Order order)
         {
             if (IsSimulationPaused || unit == null || !IsFinite(order.Point) || !float.IsFinite(order.Angle)) return false;
+            bool inVoidTrial = IsInVoidTrial(unit);
             if (order.Kind == OrderKind.UseItem)
             {
-                if (Rounds.Duel.IsPreFight) return false;
+                if (inVoidTrial || Rounds.Duel.IsPreFight) return false;
                 var itemHero = unit.Kind == UnitKind.Hero ? unit : GetHero(unit);
                 if (IsBenchedInDuel(itemHero))
                 {
@@ -130,7 +150,7 @@ namespace Fbt.Core
             }
             if (order.ForMaster && unit.Kind == UnitKind.Hero)
             {
-                if (Rounds.Duel.IsPreFight) return false;
+                if (inVoidTrial || Rounds.Duel.IsPreFight) return false;
                 var master = GetMaster(unit);
                 if (master == null) return false;
                 master.ViewLag = unit.ViewLag;
@@ -138,7 +158,7 @@ namespace Fbt.Core
                 order = order.WithMaster(false);
             }
             if (Rounds.Duel.IsPreFight && unit.Kind == UnitKind.Master) return false;
-            if (Rounds.Duel.IsIntro && order.Kind != OrderKind.Stop) return false;
+            if (!inVoidTrial && Rounds.Duel.IsIntro && order.Kind != OrderKind.Stop) return false;
             if (order.Kind == OrderKind.Aim)
                 return IssueCastAim(unit, order.Point);
             if (order.Kind == OrderKind.WeaponSwitch)
@@ -171,10 +191,13 @@ namespace Fbt.Core
             if (order.Kind == OrderKind.QteInput)
             {
                 if (IsMasterWithDeadHero(unit)) return false;
-                if (order.AbilityIndex <= (int)QteKey.None || order.AbilityIndex > (int)QteKey.Space) return false;
+                if (order.AbilityIndex <= (int)QteKey.None || order.AbilityIndex > (int)QteKey.D) return false;
                 var qteKey = (QteKey)order.AbilityIndex;
                 for (int i = 0; i < unit.abilities.Count; i++)
                     if (unit.abilities[i] is IQteTrialAbility qte && qte.TryHandleQteInput(this, unit, qteKey))
+                        return true;
+                for (int i = 0; i < unit.abilities.Count; i++)
+                    if (unit.abilities[i] is ILocalIllusionAbility ill && ill.TryHandleFieldQteInput(this, unit, qteKey))
                         return true;
                 return false;
             }
@@ -236,7 +259,7 @@ namespace Fbt.Core
                         facingAngle: order.Angle,
                         jumpRequested: order.RequestsJump);
                 case OrderKind.AttackMove:
-                    if (Rounds.Duel.IsPreFight || IsMasterWithDeadHero(unit) || IsBenchedInDuel(unit)) return false;
+                    if (inVoidTrial || Rounds.Duel.IsPreFight || IsMasterWithDeadHero(unit) || IsBenchedInDuel(unit)) return false;
                     if (!OrderCancelsCurrentAction(unit, null, allowCancel) && CanBufferOrder(unit))
                     {
                         unit.BufferOrder(order);
@@ -253,15 +276,22 @@ namespace Fbt.Core
                     }
                     return IssueAttackMove(unit, order.Point, allowCancel);
                 case OrderKind.Cast:
-                    if (IsBenchedInDuel(unit)) return false;
+                    if (!inVoidTrial && IsBenchedInDuel(unit)) return false;
                     if (order.AbilityIndex < 0 || order.AbilityIndex >= unit.abilities.Count) return false;
                     if (order.TargetUnitId < -1 || (order.TargetUnitId >= 0 && GetUnit(order.TargetUnitId) == null)) return false;
                     var slotAbility = unit.abilities[order.AbilityIndex];
                     var castTarget = new CastTarget(order.Point, GetUnit(order.TargetUnitId), order.Angle, order.IsVector);
                     var activeAbility = ActiveForm(unit, order.AbilityIndex).ResolveCastAbility(this, unit, castTarget);
-                    if (Rounds.Duel.IsPreFight) return false;
-                    if (IsAbilityBlockedInDuel(unit, activeAbility)) return false;
-                    if (Rounds.InBuyPhase && !activeAbility.UsableInBuyPhaseFor(unit)) return false;
+                    if (inVoidTrial)
+                    {
+                        if (!AllowsAbilityInVoidTrial(unit, activeAbility)) return false;
+                    }
+                    else
+                    {
+                        if (Rounds.Duel.IsPreFight) return false;
+                        if (IsAbilityBlockedInDuel(unit, activeAbility)) return false;
+                        if (Rounds.InBuyPhase && !activeAbility.UsableInBuyPhaseFor(unit)) return false;
+                    }
                     if (activeAbility.IsPassiveFor(unit)) return false;
                     return IssueCastInternal(unit, activeAbility,
                         castTarget,
@@ -269,7 +299,7 @@ namespace Fbt.Core
                         rawOrder: order,
                         allowCancel: allowCancel);
                 case OrderKind.ReleaseCast:
-                    if (Rounds.InBuyPhase || Rounds.Duel.IsPreFight || IsBenchedInDuel(unit)) return false;
+                    if (inVoidTrial || Rounds.InBuyPhase || Rounds.Duel.IsPreFight || IsBenchedInDuel(unit)) return false;
                     if (order.AbilityIndex < 0 || order.AbilityIndex >= unit.abilities.Count) return false;
                     var releaseAbility = ActiveForm(unit, order.AbilityIndex);
                     if (unit.Casting != releaseAbility) return false;
@@ -858,9 +888,14 @@ namespace Fbt.Core
 
         bool IssueCastInternal(Unit unit, Ability ability, CastTarget target, bool bufferOnBusy, Order rawOrder, bool allowCancel = true)
         {
-            if (IsSimulationPaused || Rounds.Duel.IsPreFight || IsBenchedInDuel(unit)) return false;
+            if (IsSimulationPaused) return false;
             ability = ability.ResolveCastAbility(this, unit, target);
-            if (Rounds.InBuyPhase && !ability.UsableInBuyPhaseFor(unit)) return false;
+            bool allowedInVoid = IsInVoidTrial(unit) && AllowsAbilityInVoidTrial(unit, ability);
+            if (!allowedInVoid)
+            {
+                if (Rounds.Duel.IsPreFight || IsBenchedInDuel(unit)) return false;
+                if (Rounds.InBuyPhase && !ability.UsableInBuyPhaseFor(unit)) return false;
+            }
             bool controlled = (unit.IsStunned || unit.IsSilenced) && !CanCastThroughControl(unit, ability);
             if (!unit.HasAbility(ability) || ability.IsPassiveFor(unit) || (unit.IsSilenced && controlled)) return false;
             if (IsAbilityCastBlockedByModifiers(unit, ability, target, out _)) return false;

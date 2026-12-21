@@ -144,12 +144,13 @@ Code lives under `Assets/Fbt`, one folder and `.asmdef` per assembly.
   static CSR 512 u prop spatial grid (`MapNavGrid.QueryPropsInRadius`), pooled/prewarmed per-`Simulation`
   dynamic prop nav unblocking (`Simulation.WarmupNavigation`), O(R^2) 8-octant shadowcasting sight/fog
   stamping (`MapNavGrid.StampSightMask`) + DDA `MapNavGrid.HasLineOfSight`, dash/projectile traces,
-  zone ids (`arena`/`aotk`/`ubw`/`snow`/`duel`), and smoothed A* (`NavPathfinder`).
+  zone ids (`arena`/`aotk`/`ubw`/`snow`/`duel`/`void`/`mansion`, with `MapNavGrid.MansionSubGrid`
+  hosting the 115.2×79.4 m 2-story Tohno Mansion outside `fuyuki.nav.bytes`), and smoothed A* (`NavPathfinder`).
 - **Scene & lighting (`Fbt.View`)**: `MapWorld` binds `GameNet.ActiveNav`, ground/obstacle queries,
-  zone switching (incl. procedural `LenSnowArenaView` for `snow`), and occluder dither fades in `Assets/Scenes/Fuyuki.unity` (`Assets/Scenes/SampleScene.unity`
+  zone switching (incl. procedural `LenSnowArenaView` for `snow` and `ZonesExtra/mansion` + `TohnoMansionDoorController` for `mansion`), and occluder dither fades in `Assets/Scenes/Fuyuki.unity` (`Assets/Scenes/SampleScene.unity`
   stays flat fallback); `MapSky` drives round lighting presets alongside `MapNightLight` fixtures.
 - **Editor builders (`Fbt.Tools`)**: deterministic district/stairs/ground builders (`FuyukiImporter`,
-  `FuyukiStairsBuilder`, `FuyukiGroundBaker`, district builders using `FuyukiMeshGen` /
+  `FuyukiStairsBuilder`, `FuyukiGroundBaker`, `FuyukiDuelZoneBuilder`, `FuyukiTohnoMansionBuilder`, district builders using `FuyukiMeshGen` /
   `FuyukiDistrictUtils`), `FuyukiNavBaker`, `FuyukiMapOptimizer` (`FuyukiOrigBindings` preserving
   manual chunk overrides), and `CaptureZoneEditorWindow` (`Fbt/Map/Capture Zone Editor`).
   Editing contracts: `.agents/rules/map.md`.

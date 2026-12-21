@@ -132,6 +132,7 @@ namespace Fbt.Core
         public bool HasTree(float x, float y)
         {
             if (!IsLoaded) return false;
+            if (TryGetMansionSubGrid(x, y, out var mSub)) return mSub.HasTree(x, y);
             if (HasSnowZone && TryGetShiftedSnowOffsetX(x, y, out float dx)) x += dx;
             int idx = CellIndex(x, y);
             return idx >= 0 && (flags[idx] & NavTree) != 0;
@@ -140,6 +141,7 @@ namespace Fbt.Core
         public bool HasSightBlocker(float x, float y)
         {
             if (!IsLoaded) return false;
+            if (TryGetMansionSubGrid(x, y, out var mSub)) return mSub.HasSightBlocker(x, y);
             if (HasSnowZone && TryGetShiftedSnowOffsetX(x, y, out float dx)) x += dx;
             int idx = CellIndex(x, y);
             return idx >= 0 && (flags[idx] & (NavTree | NavSightBlocked)) != 0;
@@ -176,6 +178,14 @@ namespace Fbt.Core
             int w = Width, h = Height;
             if (!IsLoaded || cellHeights.Length < w * h) return true;
             if (!Simulation.IsFinite(from) || !Simulation.IsFinite(to)) return false;
+
+            if (mansionSubGrid != null)
+            {
+                bool fIn = IsInsideMansionBounds(from.X, from.Y, 512f);
+                bool tIn = IsInsideMansionBounds(to.X, to.Y, 512f);
+                if (fIn || tIn)
+                    return fIn && tIn && mansionSubGrid.HasLineOfSight(from, to);
+            }
 
             if (HasSnowZone)
             {

@@ -811,9 +811,9 @@ namespace Fbt.View
                 HeiTalents.ShadowDouble => DescriptionBlocks.Create()
                     .AbilityIcon("E", "Hud/hei_e", "Теневой рывок")
                     .AbilityIcon("Q", "Hud/hei_q", "Стальной трос")
-                    .Summary("Усиливает «Теневой рывок» (E) и «Стальной трос» (Q), добавляя проход сквозь здания и второй рывок E, электризацию объектов и встречный удар клона.")
+                    .Summary("Усиливает «Теневой рывок» (E) и «Стальной трос» (Q), добавляя второй рывок E, электризацию объектов и встречный удар клона.")
                     .TalentPoints("yellow", "ТЕНЕВОЙ ДВОЙНИК (E + Q)", "Hud/hei_e",
-                        $"Первый рывок {DescriptionBlocks.Val("E")} {DescriptionBlocks.Guard("проходит сквозь здания")}; второй рывок {DescriptionBlocks.Val("E")} в окне выпада {DescriptionBlocks.Muted("(останавливается о здания)")}.",
+                        $"Открывает второй рывок {DescriptionBlocks.Val("E")} в окне выпада.",
                         $"«Стальной трос» ({DescriptionBlocks.Val("Q")}): {DescriptionBlocks.Guard("2 заряда")}, урон Q и Q2 {DescriptionBlocks.Accent($"+{qBonusPct}%")}, трос {DescriptionBlocks.Guard($"+{DescriptionBlocks.Sec(HeiTalents.ShadowDoubleQTetherDurationBonus, "0.#")}")} {DescriptionBlocks.Muted("(3.0 → 4.0\u00A0с)")}.",
                         $"Под {DescriptionBlocks.Val("E")} электризует ближайшие проводящие объекты (радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(HeiTalents.ShadowDoubleElectrifyRadius, "0"))}) на {DescriptionBlocks.Sec(HeiTalents.ShadowDoubleElectrifyDuration, "0.#")}: врагам в радиусе {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(HeiTalents.ShadowDoubleElectrifyShockRange, "0")}")} — {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(HeiTalents.ShadowDoubleElectrifyAgiMult, "0.##")} × ЛОВ")} и {DescriptionBlocks.Ctrl($"замедление {Mathf.RoundToInt(HeiTalents.ElectrifiedPropSlowPercent)}% ({DescriptionBlocks.Sec(HeiTalents.ElectrifiedPropSlowDuration, "0.##")})")}; Хэю — электрический импульс ({DescriptionBlocks.Val("D")}).",
                         $"При выпаде за спину клон наносит встречный удар с противоположной стороны на {DescriptionBlocks.Accent($"{clonePct}%")} от урона выпада.")

@@ -160,6 +160,13 @@ namespace Fbt.Core
 
         public const float DefaultArenaHalfSize = 1500f;
 
+        internal bool TryFindNavPath(Vector2 start, Vector2 goal, List<Vector2> waypoints, out Vector2 firstTarget)
+        {
+            waypoints?.Clear();
+            if (Nav == null || !Nav.IsLoaded) { firstTarget = goal; return false; }
+            return pathfinder.FindPath(Nav, start, goal, waypoints, out firstTarget);
+        }
+
         internal Vector2 ClampBlink(Vector2 from, Vector2 desired)
         {
             if (Nav != null && Nav.IsLoaded) return Nav.ClampBlink(from, desired);
@@ -1528,6 +1535,89 @@ namespace Fbt.Core
                     order.Restore(unit);
                     return;
                 }
+        }
+
+        /// <summary>
+        /// F10 sandbox teleport between Fuyuki (<see cref="MapNavGrid.ZoneArena"/>) and the isolated 2-story
+        /// Tohno Mansion interior (<see cref="MapNavGrid.ZoneMansion"/>).
+        /// Mode: 0 = target hero, 1 = all alive heroes, 2 = return heroes in Mansion back to Fuyuki.
+        /// </summary>
+        public bool TeleportToMansionSandbox(Unit targetHero, int mode)
+        {
+            if (!IsAuthority) return false;
+            if (mode == 2)
+            {
+                bool movedAny = false;
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (u.Kind != UnitKind.Hero || !u.IsAlive) continue;
+                    bool inMansion = Nav != null && Nav.IsLoaded
+                        ? Nav.ZoneId(u.Position.X, u.Position.Y) == MapNavGrid.ZoneMansion
+                        : MapNavGrid.IsInsideMansionBounds(u.Position.X, u.Position.Y, 128f);
+                    if (!inMansion) continue;
+                    var dest = Rounds.SpawnOf(u.Team);
+                    if (Nav != null && Nav.IsLoaded) dest = Nav.NearestFree(dest, MapNavGrid.ZoneArena);
+                    dest = FindClearSpace(u, dest);
+                    TeleportHeroWithFollowers(u, dest, new Vector2(u.Team == 1 ? -1f : 1f, 0f), MapNavGrid.ZoneArena);
+                    movedAny = true;
+                }
+                return movedAny;
+            }
+
+            if (mode == 1)
+            {
+                int slot0 = 0, slot1 = 0;
+                bool movedAny = false;
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (u.Kind != UnitKind.Hero || !u.IsAlive) continue;
+                    int slot = u.Team == 1 ? slot1++ : slot0++;
+                    var basePos = MapNavGrid.MansionTeamSpawn(u.Team);
+                    float yOff = (slot % 3 - 1) * 140f;
+                    float xOff = (slot / 3) * (u.Team == 1 ? 140f : -140f);
+                    var dest = basePos + new Vector2(xOff, yOff);
+                    if (Nav != null && Nav.IsLoaded) dest = Nav.NearestFree(dest, MapNavGrid.ZoneMansion);
+                    dest = FindClearSpace(u, dest);
+                    TeleportHeroWithFollowers(u, dest, new Vector2(0f, 1f), MapNavGrid.ZoneMansion);
+                    movedAny = true;
+                }
+                return movedAny;
+            }
+
+            if (targetHero == null || targetHero.Kind != UnitKind.Hero || !targetHero.IsAlive) return false;
+            var singleDest = MapNavGrid.MansionFoyerSpawn;
+            if (Nav != null && Nav.IsLoaded) singleDest = Nav.NearestFree(singleDest, MapNavGrid.ZoneMansion);
+            singleDest = FindClearSpace(targetHero, singleDest);
+            TeleportHeroWithFollowers(targetHero, singleDest, new Vector2(0f, 1f), MapNavGrid.ZoneMansion);
+            return true;
+        }
+
+        void TeleportHeroWithFollowers(Unit hero, Vector2 dest, Vector2 faceDir, byte destZone)
+        {
+            CancelHeroActiveState(hero, cancelCastWithCooldown: false);
+            MasterCore.SnapUnit(this, hero, dest);
+            Face(hero, faceDir, instant: true);
+
+            if (GetMaster(hero) is Unit master && master.IsAlive && master.MasterState == MasterState.Active)
+            {
+                var mDest = dest + new Vector2(hero.Team == 1 ? 120f : -120f, -90f);
+                if (Nav != null && Nav.IsLoaded) mDest = Nav.NearestFree(mDest, destZone);
+                MasterCore.SnapUnit(this, master, mDest);
+                Face(master, faceDir, instant: true);
+            }
+
+            for (int i = 0; i < units.Count; i++)
+            {
+                var follower = units[i];
+                if (!follower.IsAlive || follower.OwnerUnitId != hero.Id) continue;
+                if (follower.Kind == UnitKind.Master || follower.Kind == UnitKind.Ward) continue;
+                var fDest = dest + new Vector2(hero.Team == 1 ? -110f : 110f, 80f);
+                if (Nav != null && Nav.IsLoaded) fDest = Nav.NearestFree(fDest, destZone);
+                MasterCore.SnapUnit(this, follower, fDest);
+                Face(follower, faceDir, instant: true);
+            }
         }
 
         public void RestoreTrainingUnits()

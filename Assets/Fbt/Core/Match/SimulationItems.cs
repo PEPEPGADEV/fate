@@ -702,7 +702,8 @@ namespace Fbt.Core
         void ExecuteGuardCharm(Unit hero, int slot)
         {
             int lvl = BoostItemDefenseLevel(hero, ItemCatalog.GuardCharmLevel);
-            ApplyDefense(hero, hero, lvl, ItemCatalog.GuardCharmDuration, 360f, ParryKind.None, persistent: true);
+            using (BeginItemDamageScope(ItemId.GuardCharm))
+                ApplyDefense(hero, hero, lvl, ItemCatalog.GuardCharmDuration, 360f, ParryKind.None, persistent: true);
             StartItemCooldown(hero, slot, ItemId.GuardCharm, ItemCatalog.GuardCharmCooldown);
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.GuardCharm);
         }
@@ -765,7 +766,8 @@ namespace Fbt.Core
         void ExecuteMegaShadowGuard(Unit hero, int slot, Vector2 point)
         {
             int lvl = BoostItemDefenseLevel(hero, ItemCatalog.GuardCharmLevel);
-            ApplyDefense(hero, hero, lvl, ItemCatalog.MegaShadowGuardDefenseDuration, 360f, ParryKind.None, persistent: true);
+            using (BeginItemDamageScope(ItemId.MegaShadowGuard))
+                ApplyDefense(hero, hero, lvl, ItemCatalog.MegaShadowGuardDefenseDuration, 360f, ParryKind.None, persistent: true);
             StartItemCooldown(hero, slot, ItemId.MegaShadowGuard, ItemCatalog.MegaShadowGuardCooldown);
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.MegaShadowGuard);
             NotifyItemUsed(hero, ItemId.MegaShadowGuard);
@@ -1081,7 +1083,14 @@ namespace Fbt.Core
             if (TryDirection(oldPos, dest, out var dir, out _))
                 Face(hero, dir, instant: true);
             hero.modifiers.RemoveAll(m => m is InvisibleModifier);
-            hero.modifiers.Add(new InvisibleModifier { Parent = hero, Caster = hero, Remaining = ItemCatalog.BlinkDaggerInvisDuration });
+            hero.modifiers.Add(new InvisibleModifier
+            {
+                Parent = hero,
+                Caster = hero,
+                Remaining = ItemCatalog.BlinkDaggerInvisDuration,
+                SourceKind = ModifierSourceKind.Item,
+                SourceIndex = (short)itemId,
+            });
             EmitEvent(hero.Id, SimEventKind.ItemEffect, (int)ItemId.BlinkDagger, position: oldPos);
             return true;
         }

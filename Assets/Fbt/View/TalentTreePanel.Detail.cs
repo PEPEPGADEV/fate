@@ -52,16 +52,17 @@ namespace Fbt.View
             bool showFeedback = !IsPreviewMode && !string.IsNullOrEmpty(feedbackMessage) && Time.unscaledTime < feedbackUntil;
             int inspectedIdx = InspectedNodeIndex;
             string loadout = IsPreviewMode ? previewLoadout : currentHero?.Loadout;
-            bool selectionChanged = inspectedIdx != shownDetailNodeIndex || loadout != shownDetailLoadout;
+            bool selectionChanged = inspectedIdx != shownDetailNodeIndex || loadout != shownDetailLoadout || activeTreeVariant != shownDetailVariant;
             shownDetailNodeIndex = inspectedIdx;
             shownDetailLoadout = loadout;
+            shownDetailVariant = activeTreeVariant;
 
             if (inspectedIdx < 0 || inspectedIdx >= nodeViews.Count)
             {
                 detailTitle.text = "Выберите талант в древе";
                 detailTier.style.display = DisplayStyle.None;
                 detailReq.style.display = DisplayStyle.None;
-                SetDetailDescription(TalentVisual.StageHint(loadout, IsPreviewMode));
+                SetDetailDescription(TalentVisual.StageHint(loadout, IsPreviewMode, activeTreeVariant));
                 detailStatus.EnableInClassList("status-unlocked", false);
                 detailStatus.EnableInClassList("status-available", false);
                 detailStatus.EnableInClassList("status-preview", false);
@@ -87,13 +88,21 @@ namespace Fbt.View
                 detailStatus.EnableInClassList("status-available", false);
                 detailStatus.EnableInClassList("status-error", def.Disabled);
                 detailStatus.EnableInClassList("status-preview", !def.Disabled);
-                detailStatus.text = def.Disabled ? "✕ НЕДОСТУПНО" : $"{def.Cost} ({TalentVisual.CurrencyShort(def.Tier)})";
+                detailStatus.text = def.Disabled ? "✕ НЕДОСТУПНО"
+                    : def.AutoUnlocked ? "АВТО · ЭВОЛЮЦИЯ"
+                    : $"{def.Cost} ({TalentVisual.CurrencyShort(def.Tier)})";
 
                 string siblings = FormatExclusiveSiblings(def, loadout);
                 if (def.Disabled)
                 {
                     detailReq.text = "Выбор отключён";
                     detailReq.EnableInClassList("req-missing", true);
+                    detailReq.style.display = DisplayStyle.Flex;
+                }
+                else if (def.AutoUnlocked)
+                {
+                    detailReq.text = TalentCatalog.AutoUnlockReason(loadout, def.Index);
+                    detailReq.EnableInClassList("req-missing", false);
                     detailReq.style.display = DisplayStyle.Flex;
                 }
                 else if (!string.IsNullOrEmpty(siblings))
@@ -126,15 +135,18 @@ namespace Fbt.View
             bool canUnlock = currentHero != null && TalentCatalog.CanUnlock(currentWorld, currentHero, def.Index);
             bool nodeFeedback = showFeedback && feedbackNodeIndex == def.Index;
 
+            bool autoPending = def.AutoUnlocked && !unlocked && !unavailable && !excluded;
+
             detailStatus.style.display = DisplayStyle.Flex;
-            detailStatus.EnableInClassList("status-preview", false);
+            detailStatus.EnableInClassList("status-preview", !nodeFeedback && autoPending);
             detailStatus.EnableInClassList("status-unlocked", !nodeFeedback && unlocked);
             detailStatus.EnableInClassList("status-available", !nodeFeedback && canUnlock);
-            detailStatus.EnableInClassList("status-error", nodeFeedback || (!unlocked && !canUnlock));
+            detailStatus.EnableInClassList("status-error", nodeFeedback || (!unlocked && !canUnlock && !autoPending));
             detailStatus.text = nodeFeedback ? feedbackMessage
                 : unlocked ? "✓ ИЗУЧЕНО"
                 : unavailable ? "✕ НЕДОСТУПНО"
-                : excluded ? "✕ ВЫБРАН ДРУГОЙ"
+                : excluded ? (def.AutoUnlocked ? "✕ ДРУГАЯ ФОРМА" : "✕ ВЫБРАН ДРУГОЙ")
+                : autoPending ? "АВТО · ЭВОЛЮЦИЯ"
                 : canUnlock ? $"ЛКМ · {def.Cost} ({TalentVisual.CurrencyShort(def.Tier)})"
                 : !prereqs ? "ЗАБЛОКИРОВАНО"
                 : $"НУЖНО: {def.Cost} ({TalentVisual.CurrencyShort(def.Tier)})";
@@ -148,8 +160,17 @@ namespace Fbt.View
             }
             else if (excluded)
             {
-                detailReq.text = $"Недоступно: уже изучен альтернативный талант ({GlyphAt(chosenIdx, loadout)})";
+                detailReq.text = def.AutoUnlocked
+                    ? "Недоступно: активна противоположная форма эволюции"
+                    : $"Недоступно: уже изучен альтернативный талант ({GlyphAt(chosenIdx, loadout)})";
                 detailReq.EnableInClassList("req-missing", true);
+                detailReq.style.display = DisplayStyle.Flex;
+            }
+            else if (def.AutoUnlocked)
+            {
+                string autoReason = TalentCatalog.AutoUnlockReason(loadout, def.Index);
+                detailReq.text = unlocked ? $"{autoReason} · активно" : autoReason;
+                detailReq.EnableInClassList("req-missing", false);
                 detailReq.style.display = DisplayStyle.Flex;
             }
             else if (parents != null && parents.Length > 0)

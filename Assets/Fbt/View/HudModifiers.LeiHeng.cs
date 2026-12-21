@@ -183,11 +183,13 @@ namespace Fbt.View
                 }
                 case LeiHengSlowModifier slow:
                 {
+                    var icon = AbilityVisual.LeiHengRIcon;
                     results.Add(new HudBuffInfo
                     {
                         Key = "lei-heng-slow",
                         Kind = HudBuffKind.Debuff,
-                        Glyph = "ЗАМЕДЛ",
+                        Icon = icon,
+                        Glyph = icon == null ? "ЗАМЕДЛ" : null,
                         Badge = FormatMinusPct(Mathf.RoundToInt(slow.SlowPercent)),
                         Remaining = slow.Remaining,
                         Fraction = slow.TotalDuration > 0.01f ? Mathf.Clamp01(slow.Remaining / slow.TotalDuration) : -1f,
@@ -210,11 +212,13 @@ namespace Fbt.View
             {
                 if (hasTiantuiStar)
                 {
+                    var emptyIcon = AbilityVisual.LeiHengDSavageIcon;
                     results.Add(new HudBuffInfo
                     {
                         Key = "lei-heng-empty-lvl",
                         Kind = HudBuffKind.Debuff,
-                        Glyph = "ПУСТО",
+                        Icon = emptyIcon,
+                        Glyph = emptyIcon == null ? "ПУСТО" : null,
                         Badge = "LVL -1",
                         Remaining = 0f,
                         Fraction = -1f,

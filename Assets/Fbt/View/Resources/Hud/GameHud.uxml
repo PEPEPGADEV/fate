@@ -534,6 +534,19 @@
                             </ui:VisualElement>
                             <ui:VisualElement class="drawer-card">
                                 <ui:VisualElement class="drawer-card-head">
+                                    <ui:Label text="ПОМЕСТЬЕ ТОНО" class="drawer-title" />
+                                    <ui:Label name="mansion-zone-status" text="ФУЮКИ" class="drawer-meta-pill" tooltip="Текущая зона выбранного героя" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="drawer-btn-row">
+                                    <ui:Button name="mansion-enter-btn" text="В ПОМЕСТЬЕ" class="drawer-accent" tooltip="Перенести выбранного героя в главный холл поместья Тоно" />
+                                    <ui:Button name="mansion-enter-all-btn" text="ВСЕХ ТУДА" tooltip="Перенести всех героев в главный холл поместья Тоно" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="drawer-btn-row drawer-btn-row-last">
+                                    <ui:Button name="mansion-return-btn" text="ВЕРНУТЬ В ФУЮКИ" tooltip="Вернуть героев из поместья Тоно обратно в Фуюки" />
+                                </ui:VisualElement>
+                            </ui:VisualElement>
+                            <ui:VisualElement class="drawer-card">
+                                <ui:VisualElement class="drawer-card-head">
                                     <ui:Label text="ЭКОНОМИКА" class="drawer-title" />
                                     <ui:Label name="drawer-match-target" text="→ —" class="drawer-meta-pill" tooltip="Герой, получающий золото, Грааль, реликвию и лоты" />
                                 </ui:VisualElement>

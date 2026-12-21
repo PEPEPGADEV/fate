@@ -609,6 +609,7 @@ namespace Fbt.View
                 case Loadouts.TohnoShiki:
                     HoverOutlineRenderFeature.PrewarmMysticEyesLut();
                     _ = Resources.Load<Shader>("MysticEyes");
+                    PureNanayaAwakeningView.PrewarmMasks();
                     EnsureTohnoPrecacheWarmupMaterials();
                     EnqueueMaterials(tohnoQteFloorWarmupMat, tohnoQteMoonWarmupMat);
                     break;

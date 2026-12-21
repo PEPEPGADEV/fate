@@ -22,6 +22,8 @@ namespace Fbt.Core
         public override bool BlocksActions => true;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
         internal override bool RemovedOnDisplace(Ability source) => !(source is BrunoTArrivederci);
+        internal override int DamageRecapAbilityIndex(Unit caster) =>
+            caster != null && caster.FindAbility<BrunoTArrivederci>() is Ability ab ? caster.abilities.IndexOf(ab) : -1;
 
         public static BrunoArrivederciHoldModifier Of(Unit unit, Unit caster = null)
         {

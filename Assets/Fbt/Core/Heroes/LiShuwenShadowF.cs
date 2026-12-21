@@ -115,12 +115,15 @@ namespace Fbt.Core
 
             if (sim.IsAuthority && InvisDuration > 0f)
             {
+                int shadowIdx = caster.abilities.IndexOf(this);
                 caster.modifiers.RemoveAll(m => m is InvisibleModifier);
                 caster.modifiers.Add(new InvisibleModifier
                 {
                     Parent = caster,
                     Caster = caster,
                     Remaining = InvisDuration,
+                    SourceKind = shadowIdx >= 0 ? ModifierSourceKind.HeroAbility : ModifierSourceKind.None,
+                    SourceIndex = (short)shadowIdx,
                 });
             }
 

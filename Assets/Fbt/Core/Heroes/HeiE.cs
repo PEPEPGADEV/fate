@@ -5,12 +5,11 @@ using System.Numerics;
 namespace Fbt.Core
 {
     /// <summary>
-    /// Hei E: quick assassin dash (stopped by buildings by default; passes through buildings on the 1st dash with
-    /// <see cref="HeiTalents.ShadowDouble"/>) that activates a caster-visible 450 u ambush radius
+    /// Hei E: quick assassin dash (stopped by buildings and walls) that activates a caster-visible 450 u ambush radius
     /// (<see cref="HeiAmbushModifier"/>). Right-clicking / attacking an enemy inside the circle teleports Hei behind
-    /// their back and delivers a lethal strike. With <see cref="HeiTalents.ShadowDouble"/>, grants building pass-through
-    /// on the 1st dash, a second E dash within the ambush window (stopped by buildings), electrifies conductive street
-    /// props Hei passes near while E (ambush or dash) is active, and spawns an opposite-side shadow clone during backstab strikes.
+    /// their back and delivers a lethal strike. With <see cref="HeiTalents.ShadowDouble"/>, grants a second E dash
+    /// within the ambush window, electrifies conductive street props Hei passes near while E (ambush or dash) is
+    /// active, and spawns an opposite-side shadow clone during backstab strikes.
     /// </summary>
     public sealed class HeiE : Ability, IAttackUnitShadowAbility
     {
@@ -267,9 +266,7 @@ namespace Fbt.Core
                 KeepFacing = true,
                 TerrainMode = airborneLaunch
                     ? DashTerrainMode.PassThrough
-                    : (!isSecondDash && HeiTalents.HasShadowDouble(caster)
-                        ? DashTerrainMode.PassThroughAndSettle
-                        : DashTerrainMode.Stop),
+                    : DashTerrainMode.Stop,
             };
             caster.Knockback = null;
             sim.StartDash(caster, this, dest, DashSpeed, dash);

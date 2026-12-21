@@ -144,7 +144,7 @@ namespace Fbt.Core
                 heights = src.heights,
                 cellHeights = src.cellHeights,
                 stepMask = (byte[])src.stepMask.Clone(),
-                exteriorMask = (byte[])src.exteriorMask.Clone(),
+                exteriorMask = (ushort[])src.exteriorMask.Clone(),
                 componentIds = (ushort[])src.componentIds.Clone(),
                 allWalkBounds = src.allWalkBounds,
                 compBounds = src.compBounds,
@@ -155,6 +155,7 @@ namespace Fbt.Core
                 dashZones = src.dashZones,
                 dashStepMask = src.dashStepMask,
                 jumpObstacleTops = src.jumpObstacleTops,
+                mansionSubGrid = src.mansionSubGrid,
                 overlaySource = src,
                 overlaySourceFlagsRef = src.flags,
                 dirtyWalkCells = new List<int>(64),
@@ -227,7 +228,7 @@ namespace Fbt.Core
                     flags[idx] = (byte)(flags[idx] & ~NavTree);
                     if (!wasTraversable && IsCellFlagTraversable(idx) && zones[idx] != ZoneOutside)
                     {
-                        exteriorMask[idx] = (byte)(exteriorMask[idx] & ~(1 << zones[idx]));
+                        exteriorMask[idx] = (ushort)(exteriorMask[idx] & ~(1 << zones[idx]));
                         unblockedScratch.Add(idx);
                     }
                 }
@@ -265,7 +266,7 @@ namespace Fbt.Core
                     RecordWalkDirty(idx);
                     flags[idx] = (byte)(flags[idx] | NavWalkable);
                     zones[idx] = dz;
-                    exteriorMask[idx] = (byte)(exteriorMask[idx] & ~(1 << dz));
+                    exteriorMask[idx] = (ushort)(exteriorMask[idx] & ~(1 << dz));
                     unblockedScratch.Add(idx);
                 }
             }

@@ -10,6 +10,9 @@ namespace Fbt.Core
         public override bool Stuns => true;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
         internal override bool RemovedOnCasterLoadoutChange => true;
+        internal override int DamageRecapAbilityIndex(Unit caster) =>
+            caster != null && (RohanQ.Of(caster)?.Melee is Ability melee ? caster.abilities.IndexOf(melee)
+                : RohanQ.Of(caster) is Ability q ? caster.abilities.IndexOf(q) : -1) is int idx ? idx : -1;
 
         internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
         {

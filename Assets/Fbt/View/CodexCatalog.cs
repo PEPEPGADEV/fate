@@ -934,6 +934,87 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag($"Скрытое окно {rg.ArmWindow:0.#} с → остановка времени {rg.TimeStopDuration:0.#} с и воскрешение ({rg.ReviveHealthPercent:0}% здоровья)", CodexTagKind.Combo));
                     node.Tags.Add(new CodexTag($"До конца раунда: +{rg.LevelBonus} LVL, +{rg.MoveSpeedBonus:0} скорости, чистый урон, T 360° и усиленная D", CodexTagKind.Synergy));
                     break;
+                case TohnoShikiQ tq:
+                    node.Tags.Add(new CodexTag($"С глазами: LVL {tq.CombatLevel + 1}", CodexTagKind.Synergy));
+                    if (NanayaQ.Of(unit) is NanayaQ nq)
+                    {
+                        var nqNode = CreateNode(nq, unit, -1, "Q · Наная", "СТОЙКА НАНАИ · самонаводящийся рывок", CodexLinkKind.StanceForm);
+                        nqNode.Tags.Add(new CodexTag("Чистый Наная: сброс за убийство · открывает E2 на E", CodexTagKind.Synergy));
+                        node.Children.Add(nqNode);
+                        if (nq.FollowUpE2 != null)
+                        {
+                            var e2Node = CreateNode(nq.FollowUpE2, unit, -1, "Q → E", "ЧИСТЫЙ НАНАЯ · продолжение после Q", CodexLinkKind.Recast);
+                            e2Node.Tags.Add(new CodexTag($"Окно {nq.PostQWindowDuration:0.#} с · 3 оглушающих выпада", CodexTagKind.Combo));
+                            node.Children.Add(e2Node);
+                        }
+                    }
+                    break;
+                case TohnoShikiW:
+                    node.Tags.Add(new CodexTag("Истинный Тоно: оглушение на каждом ударе", CodexTagKind.Synergy));
+                    if (NanayaW.Of(unit) is NanayaW nw)
+                    {
+                        var nwNode = CreateNode(nw, unit, -1, "W · Наная", "СТОЙКА НАНАИ · отскок и бросок ножа", CodexLinkKind.StanceForm);
+                        nwNode.Tags.Add(new CodexTag("Чистый Наная: открывает Q2 на Q", CodexTagKind.Synergy));
+                        node.Children.Add(nwNode);
+                        if (nw.FollowUpQ2 != null)
+                        {
+                            var q2Node = CreateNode(nw.FollowUpQ2, unit, -1, "W → Q", "ЧИСТЫЙ НАНАЯ · продолжение после W", CodexLinkKind.Recast);
+                            q2Node.Tags.Add(new CodexTag($"Окно {nw.PostWWindowDuration:0.#} с · подброс и удар о землю", CodexTagKind.Combo));
+                            node.Children.Add(q2Node);
+                        }
+                    }
+                    break;
+                case TohnoShikiE:
+                    node.Tags.Add(new CodexTag("Разбег издалека · подброс и удар сверху", CodexTagKind.Neutral));
+                    if (NanayaE.Of(unit) is NanayaE ne)
+                    {
+                        var neNode = CreateNode(ne, unit, -1, "E · Наная", "СТОЙКА НАНАИ · рывок и серия скольжения", CodexLinkKind.StanceForm);
+                        node.Children.Add(neNode);
+                    }
+                    break;
+                case TohnoShikiR:
+                    node.Tags.Add(new CodexTag("Истинный Тоно: раскрывает отложенный урон", CodexTagKind.Synergy));
+                    if (NanayaR.Of(unit) is NanayaR nr)
+                    {
+                        var nrNode = CreateNode(nr, unit, -1, "R · Наная", "СТОЙКА НАНАИ · нож и чистое добивание", CodexLinkKind.StanceForm);
+                        nrNode.Tags.Add(new CodexTag("Можно метать со стены во время «Сэнсы» (F)", CodexTagKind.Synergy));
+                        node.Children.Add(nrNode);
+                    }
+                    break;
+                case TohnoShikiD td:
+                    node.Tags.Add(new CodexTag($"Эволюция: перевес {td.EvolutionStackDiff} очков или {td.AutoEvolutionRound}-й раунд", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Ночью в Нанае: убийство сбрасывает умения, кроме G", CodexTagKind.Combo));
+                    break;
+                case TohnoShikiCombo:
+                    node.Tags.Add(new CodexTag("Истинный Тоно: переносится на D и усиливается", CodexTagKind.Upgrade));
+                    if (SatsujinkiF.Of(unit) is SatsujinkiF sf)
+                    {
+                        var sfNode = CreateNode(sf, unit, -1, "F · Тоно", "ИСТИННЫЙ ТОНО · заменяет F", CodexLinkKind.StanceForm);
+                        sfNode.Tags.Add(new CodexTag("Изгнание в пустоту и сброс рядом с Тоно", CodexTagKind.Combo));
+                        node.Children.Add(sfNode);
+                    }
+                    if (NanayaF.Of(unit) is NanayaF nf)
+                    {
+                        var nfNode = CreateNode(nf, unit, -1, "F · Наная", "ЧИСТЫЙ НАНАЯ · заменяет F", CodexLinkKind.StanceForm);
+                        nfNode.Tags.Add(new CodexTag("Бессрочная невидимость на здании · до 4 рикошетов", CodexTagKind.Combo));
+                        node.Children.Add(nfNode);
+                        if (nf.RouteQ != null)
+                            node.Children.Add(CreateNode(nf.RouteQ, unit, -1, "F → Q", "СЭНСА · добавить стену", CodexLinkKind.RouteCommand));
+                        if (nf.RouteW != null)
+                            node.Children.Add(CreateNode(nf.RouteW, unit, -1, "F → W", "СЭНСА · запуск цепи", CodexLinkKind.RouteCommand));
+                    }
+                    break;
+                case TrueTohnoCombo:
+                    node.IsOncePerRound = true;
+                    node.Tags.Add(new CodexTag("Истинный Тоно · 1× за раунд · без LVL", CodexTagKind.OncePerRound));
+                    if (PureNanayaCombo.Of(unit) is PureNanayaCombo png)
+                    {
+                        var pngNode = CreateNode(png, unit, -1, "G · Наная", "ЧИСТЫЙ НАНАЯ · контрстойка на G", CodexLinkKind.ComboForm);
+                        pngNode.IsOncePerRound = true;
+                        pngNode.Tags.Add(new CodexTag("Чистый Наная · 1× за раунд при срабатывании · без LVL", CodexTagKind.OncePerRound));
+                        node.Children.Add(pngNode);
+                    }
+                    break;
             }
         }
 

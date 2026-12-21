@@ -42,9 +42,9 @@ namespace Fbt.Core
         public float Hit1DamageMult { get; private set; } = 0.75f;
         public float Hit2DamageMult { get; private set; } = 1.00f;
         public float Hit3DamageMult { get; private set; } = 1.25f;
-        public float Hit1StunDuration { get; private set; } = 1.20f;
-        public float Hit2StunDuration { get; private set; } = 1.20f;
-        public float Hit3StunDuration { get; private set; } = 1.35f;
+        public float Hit1StunDuration { get; private set; } = 0f;
+        public float Hit2StunDuration { get; private set; } = 0f;
+        public float Hit3StunDuration { get; private set; } = 0f;
 
         public float CasterOffset { get; private set; } = 130f;
         public float Hit1SlideDistance { get; private set; } = 80f;
@@ -98,9 +98,9 @@ namespace Fbt.Core
                 Hit1DamageMult = Math.Max(0f, Kv1.Float(values, "hit1_damage_mult", 0.75f)),
                 Hit2DamageMult = Math.Max(0f, Kv1.Float(values, "hit2_damage_mult", 1.00f)),
                 Hit3DamageMult = Math.Max(0f, Kv1.Float(values, "hit3_damage_mult", 1.25f)),
-                Hit1StunDuration = Math.Max(0f, Kv1.Float(values, "hit1_stun_duration", 1.20f)),
-                Hit2StunDuration = Math.Max(0f, Kv1.Float(values, "hit2_stun_duration", 1.20f)),
-                Hit3StunDuration = Math.Max(0f, Kv1.Float(values, "hit3_stun_duration", 1.35f)),
+                Hit1StunDuration = Math.Max(0f, Kv1.Float(values, "hit1_stun_duration", 0f)),
+                Hit2StunDuration = Math.Max(0f, Kv1.Float(values, "hit2_stun_duration", 0f)),
+                Hit3StunDuration = Math.Max(0f, Kv1.Float(values, "hit3_stun_duration", 0f)),
                 CasterOffset = Math.Max(40f, Kv1.Float(values, "caster_offset", 130f)),
                 Hit1SlideDistance = Math.Max(0f, Kv1.Float(values, "hit1_slide_distance", 80f)),
                 Hit1SlideDuration = Math.Max(0.04f, Kv1.Float(values, "hit1_slide_duration", 0.16f)),
@@ -246,9 +246,6 @@ namespace Fbt.Core
                         sim.ApplyKnockback(target, caster, dir, Hit1SlideDistance, Hit1SlideDuration, source: this);
                 }
             }
-
-            if (!countered)
-                TohnoShikiD.RecordNanayaSkillHit(sim, caster, target);
 
             EmitCue(sim, caster, CueHit1, target.Position);
 

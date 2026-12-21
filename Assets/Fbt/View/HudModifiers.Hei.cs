@@ -144,11 +144,13 @@ namespace Fbt.View
                 case HeiDaggerWireSlowModifier wireSlow:
                 {
                     int pct = Mathf.RoundToInt(wireSlow.SlowPercent);
+                    var icon = AbilityVisual.HeiDIcon;
                     results.Add(new HudBuffInfo
                     {
                         Key = "hei-dagger-wire-slow",
                         Kind = HudBuffKind.Debuff,
-                        Glyph = "ТОК",
+                        Icon = icon,
+                        Glyph = icon == null ? "ТОК" : null,
                         Badge = FormatMinusPct(pct),
                         Remaining = wireSlow.Remaining,
                         Fraction = wireSlow.TotalDuration > 0f ? Mathf.Clamp01(wireSlow.Remaining / wireSlow.TotalDuration) : -1f,
@@ -221,11 +223,13 @@ namespace Fbt.View
                 string airExtra = HeiTalents.HasAirVolley(unit)
                     ? " В полёте W нажатие F обрушивает все оставшиеся клинки с телепортом и усиленным падением SS."
                     : "";
+                var daggerIcon = AbilityVisual.HeiDIcon;
                 results.Add(new HudBuffInfo
                 {
                     Key = "hei-dagger-charges",
                     Kind = net.Charges > 0 ? HudBuffKind.Ready : HudBuffKind.Buff,
-                    Glyph = "КИНЖ",
+                    Icon = daggerIcon,
+                    Glyph = daggerIcon == null ? "КИНЖ" : null,
                     Badge = FormatStackRatio(net.Charges, maxCharges),
                     Remaining = restoring ? net.ChargeRestoreRemaining : 0f,
                     Fraction = restoring ? Mathf.Clamp01(1f - net.ChargeRestoreRemaining / restoreTime) : 1f,

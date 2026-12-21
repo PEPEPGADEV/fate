@@ -232,6 +232,21 @@ namespace Fbt.View
                 mapBounds.yMin + (1f - sy) * mapBounds.height);
         }
 
+        static bool TryReadLocalIllusion(Unit own, out LocalIllusionState state)
+        {
+            if (own != null && own.IsAlive)
+            {
+                var abs = own.Abilities;
+                for (int i = 0; i < abs.Count; i++)
+                {
+                    if (abs[i] is ILocalIllusionAbility ill && ill.TryGetLocalIllusionState(own, out state) && state.Active)
+                        return true;
+                }
+            }
+            state = default;
+            return false;
+        }
+
         public void Update(Simulation world, Simulation remote, Unit own, bool visible)
         {
             if (container == null) return;
@@ -263,6 +278,7 @@ namespace Fbt.View
             int ownId = own?.Id ?? -1;
             var circles = Perception.Find(own, PerceptionEffect.Circles);
             var doubles = Perception.Find(own, PerceptionEffect.Doubles);
+            bool hasLocalIllusion = TryReadLocalIllusion(own, out var localIllusion);
             if (doubles != null && views == null)
                 views = UnityEngine.Object.FindFirstObjectByType<UnitViews>();
 
@@ -297,6 +313,8 @@ namespace Fbt.View
                 byte colorKind = isTeamColorMode ? (u.Team == 0 ? (byte)1 : (byte)2)
                     : isAlly ? (byte)0
                     : (byte)2;
+                if (hasLocalIllusion && !isOwn && localIllusion.HostileDisguiseUnitId == u.Id)
+                    colorKind = 2;
                 bool disguised = circles != null && u.Kind != UnitKind.Ward
                     && (u.Kind == UnitKind.Hero || u.Kind == UnitKind.Master || u.Kind == UnitKind.Decoy || u.SharesOwnerHealth);
                 Color32 disguiseColor = disguised ? (Color32)UnitViews.PerceptionCircleColor(circles.Seed, u.Id) : default;
@@ -334,6 +352,20 @@ namespace Fbt.View
                         markers.Add(doubleMarker);
                     }
                 }
+            }
+
+            if (hasLocalIllusion && localIllusion.HasPhantomMinimap)
+            {
+                markers.Add(new Marker
+                {
+                    SimPos = localIllusion.PhantomMinimapPos,
+                    IsSelf = false,
+                    ColorKind = 2,
+                    IsHero = true,
+                    IsMaster = false,
+                    Disguised = false,
+                    DisguiseColor = default,
+                });
             }
 
             hasBaseZones = world.Rounds.Enabled && string.Equals(activeZone, MapWorld.ArenaZone, StringComparison.Ordinal);
@@ -479,6 +511,10 @@ namespace Fbt.View
                     zoneWalks[MapWorld.DuelZone] = MapWorld.DuelZoneWalkBounds;
                 if (!zoneBounds.ContainsKey(MapWorld.DuelZone))
                     zoneBounds[MapWorld.DuelZone] = MapWorld.DuelZoneBounds;
+                if (!zoneWalks.ContainsKey(MapWorld.MansionZone))
+                    zoneWalks[MapWorld.MansionZone] = MapWorld.MansionZoneWalkBounds;
+                if (!zoneBounds.ContainsKey(MapWorld.MansionZone))
+                    zoneBounds[MapWorld.MansionZone] = MapWorld.MansionZoneBounds;
                 zoneWalks[DuelArenaOnlyZone] = MapWorld.DuelArenaOnlyWalkBounds;
             }
             else
@@ -548,6 +584,8 @@ namespace Fbt.View
         {
             if (extraZoneBounds != null)
             {
+                if (extraZoneBounds.TryGetValue(MapWorld.MansionZone, out var mansionBounds) && mansionBounds.Contains(simPt))
+                    return MapWorld.MansionZone;
                 if (extraZoneBounds.TryGetValue(MapWorld.SnowZone, out var snowBounds)
                     && (snowBounds.Contains(simPt) || MapNavGrid.SnowArenaSlotOf(simPt.x, simPt.y) >= 0))
                     return MapWorld.SnowZone;
@@ -626,6 +664,8 @@ namespace Fbt.View
             }
 
             var nav = boundMap != null ? boundMap.Nav : null;
+            if (zoneName == MapWorld.MansionZone && nav?.MansionSubGrid != null)
+                nav = nav.MansionSubGrid;
             if (nav != null && nav.IsLoaded && bounds.width > 0f)
             {
                 int w = 256;
@@ -637,10 +677,13 @@ namespace Fbt.View
                 };
                 var pixels = new Color32[w * h];
                 bool isSnow = zoneName == MapWorld.SnowZone;
+                bool isMansion = zoneName == MapWorld.MansionZone;
                 bool isDuelArenaOnly = zoneName == DuelArenaOnlyZone;
                 bool isDuel = zoneName == MapWorld.DuelZone || isDuelArenaOnly;
-                var cGround = (Color32)(isSnow ? new Color(0.76f, 0.88f, 0.96f, 1f) : isDuel ? new Color(0.32f, 0.30f, 0.28f, 1f) : GroundColor);
-                var cBlocked = (Color32)(isSnow ? new Color(0.08f, 0.14f, 0.22f, 1f) : isDuel ? new Color(0.06f, 0.06f, 0.08f, 1f) : BlockedColor);
+                var cGround = (Color32)(isSnow ? new Color(0.76f, 0.88f, 0.96f, 1f) : isMansion ? new Color(0.50f, 0.14f, 0.17f, 1f) : isDuel ? new Color(0.32f, 0.30f, 0.28f, 1f) : GroundColor);
+                var cMansionStair = (Color32)new Color(0.68f, 0.45f, 0.22f, 1f);
+                var cMansionUpper = (Color32)new Color(0.74f, 0.30f, 0.30f, 1f);
+                var cBlocked = (Color32)(isSnow ? new Color(0.08f, 0.14f, 0.22f, 1f) : isMansion ? new Color(0.11f, 0.08f, 0.07f, 1f) : isDuel ? new Color(0.06f, 0.06f, 0.08f, 1f) : BlockedColor);
                 var cTree = (Color32)TreeColor;
                 for (int py = 0; py < h; py++)
                 {
@@ -652,9 +695,17 @@ namespace Fbt.View
                         bool walkable = isDuelArenaOnly
                             ? nav.ZoneId(simX, simY) == MapNavGrid.ZoneDuel && nav.IsWalkablePoint(simX, simY)
                             : nav.IsWalkablePoint(simX, simY);
-                        pixels[rowOffset + px] = nav.HasTree(simX, simY) ? cTree
-                            : walkable ? cGround
-                            : cBlocked;
+                        if (isMansion && walkable)
+                        {
+                            float gh = nav.GroundHeight(simX, simY);
+                            pixels[rowOffset + px] = gh >= 520f ? cMansionUpper : gh >= 320f ? cMansionStair : cGround;
+                        }
+                        else
+                        {
+                            pixels[rowOffset + px] = nav.HasTree(simX, simY) ? cTree
+                                : walkable ? cGround
+                                : cBlocked;
+                        }
                     }
                 }
                 tex.SetPixels32(pixels);

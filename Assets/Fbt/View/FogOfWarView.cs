@@ -309,6 +309,8 @@ namespace Fbt.View
             }
 
             var nav = world.Nav;
+            if (MapWorld.Current != null && MapWorld.Current.ShownZone == MapWorld.MansionZone && nav.MansionSubGrid != null)
+                nav = nav.MansionSubGrid;
             int w = nav.Width;
             int h = nav.Height;
             int ncells = w * h;

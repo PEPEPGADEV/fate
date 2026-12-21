@@ -197,6 +197,8 @@ namespace Fbt.View
         int shownSecResTenths = -1, shownSecResMaxTenths = -1, shownSecResAuxTenths = -1, shownSecResCompact = -1;
         ResourceBarStyle shownSecResStyle;
         string shownState, shownBadgeText;
+        Texture2D shownHeroPortrait;
+        bool hasShownHeroPortrait;
         Texture2D shownCardPortrait;
         string shownCardState;
         bool lastCardInMaster;
@@ -450,6 +452,8 @@ namespace Fbt.View
                 shownAgi = shownStr = shownInt = shownSpd = shownMr = shownTurn = -1;
                 shownAgiBonus = shownStrBonus = shownIntBonus = -999;
                 shownBadgeText = null;
+                shownHeroPortrait = null;
+                hasShownHeroPortrait = false;
                 shownState = "\0";
             }
 
@@ -464,10 +468,16 @@ namespace Fbt.View
                 seenInspectHasRelic = rId != ItemId.None && srcHero.HasItem(rId);
             }
 
-            string displayLoadout = unit?.Kind == UnitKind.Decoy
-                ? (world?.GetMasterTargetHero(unit)?.Loadout ?? unit.Loadout)
-                : unit?.Loadout;
+            Unit displayHeroUnit = unit?.Kind == UnitKind.Decoy
+                ? (world?.GetMasterTargetHero(unit) ?? unit)
+                : unit;
+            string displayLoadout = displayHeroUnit?.Loadout;
             if (displayLoadout != loadout) Build(displayLoadout);
+            if (!(isInspecting && inspectedFogged && hasSeenInspectData))
+            {
+                var portraitUnit = (isInspecting && inspectedFogged) ? null : displayHeroUnit;
+                ApplyHeroPortrait(ResolveDisplayedPortrait(displayLoadout, portraitUnit));
+            }
 
             float now = Time.unscaledTime;
             if (castToast != null && castToast.style.display == DisplayStyle.Flex && now >= toastUntil)

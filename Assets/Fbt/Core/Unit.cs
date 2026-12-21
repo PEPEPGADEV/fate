@@ -454,6 +454,16 @@ namespace Fbt.Core
                 return false;
             }
         }
+        public Ability DirectOnlySourceAbility
+        {
+            get
+            {
+                if (!hasDirectOnlyAbility) return null;
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i].IsDirectOnlyActive(this)) return abilities[i];
+                return null;
+            }
+        }
         public bool IsComboProtected
         {
             get
@@ -466,6 +476,16 @@ namespace Fbt.Core
                 for (int i = 0; i < modifiers.Count; i++)
                     if (modifiers[i].GrantsComboProtection) return true;
                 return false;
+            }
+        }
+        public Ability ComboProtectedSourceAbility
+        {
+            get
+            {
+                if (!hasComboProtectedAbility) return null;
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i].IsComboProtectedActive(this)) return abilities[i];
+                return null;
             }
         }
         public bool PausesDefeatTimer
@@ -1061,8 +1081,16 @@ namespace Fbt.Core
             }
         }
 
-        public bool AreMasterAbilitiesRevoked =>
-            IsComboProtected || IsComboAnchored || (RevokeModifier.Of(this) is RevokeModifier r && r.BlocksMasterAbilities);
+        public bool AreMasterAbilitiesRevoked
+        {
+            get
+            {
+                if (IsComboProtected || IsComboAnchored) return true;
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i] is RevokeModifier r && r.BlocksMasterAbilities) return true;
+                return false;
+            }
+        }
 
         public float OutgoingDamageMultiplier => OutgoingDamageMultiplierFor(null);
 
@@ -1178,6 +1206,17 @@ namespace Fbt.Core
                 float total = 0f;
                 for (int i = 0; i < modifiers.Count; i++) total += modifiers[i].DeferredDamageAmount;
                 return Math.Max(0f, total);
+            }
+        }
+
+        /// <summary>Maximum health incoming heals may restore this unit up to (<see cref="MaxHealth"/> reduced by active heal-ceiling debuffs).</summary>
+        public float MaxHealableHealth
+        {
+            get
+            {
+                float reduction = 0f;
+                for (int i = 0; i < modifiers.Count; i++) reduction += modifiers[i].HealCeilingReduction;
+                return reduction > 0f ? Math.Max(0f, MaxHealth - reduction) : MaxHealth;
             }
         }
 

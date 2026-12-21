@@ -16,7 +16,7 @@ trigger: manual
   - **GPU resource & `MonoBehaviour` lifecycle hygiene**: never call `Resources.Load`/`Shader.Find` per frame or per proc (use `HudAssets.LoadTexture` / `ViewRuntimeUtils.ResolveShader`); never instantiate `new MaterialPropertyBlock()` in a `MonoBehaviour` field or static initializer (lazy-init on first use); every static `Mesh`/`Material`/`Texture2D` created with `HideFlags.DontSave`/`HideFlags.HideAndDontSave` MUST have a static disposal method (like `ViewRuntimeUtils.DisposeSharedAssets`) hooked to `#if UNITY_EDITOR AssemblyReloadEvents.beforeAssemblyReload` and `UnitViews.OnDestroy`; use `ViewRuntimeUtils.DestroySafe` instead of raw `Object.DestroyImmediate`.
   - Register every new transient HUD modal on `IHudModal` in `GameHud` instead of adding manual open/close checks.
   - Keep hero types out of shared View/HUD (`HeroPanel`, `GameHud`, `UnitBars`, `FollowCamera`, `PlayerInput` — ratcheted in `DocsFreshnessTests`): drive slots from `Loadouts.Slots`, visuals from `AbilityVisual` / `HeroVisual`, and put **new** hero presentation in standalone non-`partial` classes under `Assets/Fbt/View/Heroes/<Hero>/` implementing `internal` `UnitViews.IUnitLoadoutView` (`DocsFreshnessTests.UnitViews_PartialFileCount_DoesNotGrow` blocks new `UnitViews*.cs` files).
-- HUD uses UI Toolkit (`Assets/Fbt/View/Resources/Hud`); ignore WASD directional focus moves during combat at the panel root.
+- HUD uses UI Toolkit (`Assets/Fbt/View/Resources/Hud`); ignore WASD directional focus moves during combat at the panel root. Never set `UsageHints.GroupTransform` on containers with `GradientBar` (`generateVisualContent`), nested `UsageHints.DynamicTransform` children, or `DisplayStyle` toggles (breaks Unity 6 UIR rendering).
 - Models import via `VmdlModelImporter` (`.fbtmodel.json` + `.png`, or `.vmdl`/`.vmat`/`.png` beside FBX; portrait cameras stripped).
   Read FBX take metadata in OnPreprocessAnimation and verify clips move skinned bones; prefer exact vmdl parent name before space fallback.
 - Runtime hero translucency & invisibility use `Assets/Fbt/View/Resources/HeroTranslucent.shader` (2-pass whole-unit
@@ -31,18 +31,16 @@ trigger: manual
   and keep 3D `AudioSource` + `AudioLowPassFilter` on child `"Audio"` so 2D `Entry.ComboMusic` is never muffled.
 - Gate dead/downed enemy inspection (`HeroPanel`, `FollowCamera.CenterOn`), `DuelTopBar` round HP resets, `FogOfWarView`
   summon vision (`Loadouts.StrashilkaMine`/`Loadouts.StrashilkaHunter` give 0), and looping/trail/bone VFX strictly on fog visibility.
-- **Structured descriptions & strict Russian copy (`DescriptionBlocks`, reference: `AbilityVisuals.LiShuwen.cs`, `TalentVisuals.LiShuwen.cs`)**:
-  - Build ability, talent, and item descriptions via `DescriptionBlocks.Create` (rendered uniformly by `HeroPanel`, `KitInspectorView`,
-    and fullscreen right-inspector `TalentTreePanel` with string-cached rebuilds; legacy plain strings still fall back to `Label`).
-  - Layout order: `.AbilityIcon` chips (on talents modifying specific skills) -> `.Summary` (1–2 crisp sentences without repeating
-    header LVL/damage-kind/cast/CD pills; if a skill has both Active and Passive parts, always split them into two separate `.Summary`
-    blocks with highlighted `Активно:` / `Пассивно:`) -> `.Stat` key-value rows (`DescriptionBlocks.Damage`, `DescriptionBlocks.DamageRange`,
-    `DescriptionBlocks.Sec`, `DescriptionBlocks.Num`, `DescriptionBlocks.Ctrl`, `DescriptionBlocks.Guard`; dynamic LVL scaling belongs
-    here uniformly, not mixed between summary and note) -> `.Note` (stance/caveats)
-    -> `.Recast` (blue card inside any primary skill that has a recast/2nd form, pulling live stats from the recast ability so players
-    can read it in combat) -> `.Talent` / `.TalentPoints` (`white`/`yellow`/`red` callouts with optional skill icon; always split
-    multi-effect talent cards into short highlighted `.TalentPoints` bullets instead of multi-sentence prose walls).
-  - Strict Russian prose: no slang or anglicisms in mechanic text (use оглушение, отбрасывание, удар, отскок назад, применение способностей,
-    направленные в цель, по площади — never тычка/стан/отброс/бекдеш/скиллы/прожектайлы/таргетные/AoE/unit `u`); state exact area geometry
-    (e.g. `длина X · ширина A → B`, never vague «конус»); show real KV/Core rates and losses instead of «слегка» or hidden base multipliers;
-    omit self-evident non-effects players already infer visually.
+- **Structured descriptions & strict Russian copy (`DescriptionBlocks`, reference: `AbilityVisuals.TohnoShiki.cs`, `TalentVisuals.TohnoShiki.cs`, `AbilityVisuals.LiShuwen.cs`)**:
+  - Build ability, talent, item, and complex buff descriptions via `DescriptionBlocks.Create` (rendered uniformly in `432px` HUD tooltips,
+    `KitInspectorView`, and `TalentTreePanel` with string-cached rebuilds and inline `\n` encoding; legacy plain strings fall back to `Label`).
+  - Layout order: `.AbilityIcon` chips -> `.Summary` (1–2 crisp combat-scannable sentences without repeating header LVL/damage-kind/cast/CD
+    pills; split Active/Passive into two `.Summary` blocks with `Активно:` / `Пассивно:`) -> `.Stat` rows (1 fact = 1 short row,
+    using `DescriptionBlocks.Damage`, `DescriptionBlocks.DamageRange`, `DescriptionBlocks.Sec`, `DescriptionBlocks.Num`, `DescriptionBlocks.Ctrl`,
+    `DescriptionBlocks.Guard`; omit internal physics trivia like offsets/step intervals/heights)
+    -> `.Note` (brief caveats only; never repeat `TalentTreePanel` header `TalentCatalog.AutoUnlockReason`) -> `.Recast` / `.RecastPoints`
+    (blue card inside primary skills with recasts/follow-ups pulling live stats) -> `.Section` / `.Talent` / `.TalentPoints`
+    (bullet cards for stance/control rules or talent effects — never duplicate the same facts across `.Summary`, `.Stat`, and `.TalentPoints`).
+  - Strict, natural Russian prose: avoid stiff legalese, slang, and anglicisms (use оглушение, отбрасывание, удар, отскок назад,
+    применение способностей, по площади — never тычка/стан/отброс/бекдеш/скиллы/прожектайлы/таргетные/AoE/unit `u`); keep a single
+    glossary (здоровье, не HP/ОЗ/ХП; перезарядка, не КД внутри текста); state exact area geometry and live KV rates.
