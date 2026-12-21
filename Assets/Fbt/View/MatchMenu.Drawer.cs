@@ -36,7 +36,7 @@ namespace Fbt.View
         readonly Button[] drawerTabButtons = new Button[4];
         readonly VisualElement[] drawerPanes = new VisualElement[4];
         ScrollView drawerScroll;
-        Label diagnostics, speedLabel, activeTargetLabel, talentSummaryLabel, matchTargetLabel, eventDuelStatusLabel;
+        Label diagnostics, speedLabel, activeTargetLabel, talentSummaryLabel, matchTargetLabel, eventDuelStatusLabel, mansionZoneStatusLabel;
         Button eventDuelSkipBtn;
         Toggle wtf, masterUpgraded, sealsEmpowered, noTimeLimit, previewPodium;
         DropdownField testHero, testMaster;
@@ -53,11 +53,22 @@ namespace Fbt.View
 
         VisualElement heroSandboxCard, heroSandboxGrid;
         Label heroSandboxTitle;
-        readonly List<Button> heroSandboxButtons = new List<Button>(8);
-        readonly SandboxPresetInfo[] sandboxPresetBuf = new SandboxPresetInfo[12];
+        readonly List<Button> heroSandboxButtons = new List<Button>(12);
+        readonly SandboxPresetInfo[] sandboxPresetBuf = new SandboxPresetInfo[16];
         int shownSandboxPresetCount = -1;
         string shownSandboxTitle;
         int shownSandboxActiveMask = int.MinValue;
+
+        VisualElement heroExtraSandboxCard, heroExtraSandboxGrid;
+        Label heroExtraSandboxTitle;
+        readonly List<Button> heroExtraSandboxButtons = new List<Button>(8);
+        VisualElement eventsExtraSandboxCard, eventsExtraSandboxGrid;
+        Label eventsExtraSandboxTitle;
+        readonly List<Button> eventsExtraSandboxButtons = new List<Button>(8);
+        readonly SandboxPresetInfo[] extraSandboxPresetBuf = new SandboxPresetInfo[12];
+        int shownExtraSandboxCount = -1;
+        string shownExtraSandboxTitle;
+        int shownExtraSandboxActiveMask = int.MinValue;
 
         int activeTab, dummyModeIndex, dummySectorIndex;
         int dummyLevelValue = 2;
@@ -66,7 +77,7 @@ namespace Fbt.View
         int shownSpeedHundredths = int.MinValue;
 
         int shownSelectedHeroId = int.MinValue;
-        string shownHeroLoadout, shownMasterLoadout, shownTargetBadgeText, shownMatchTargetText, shownEventDuelStatus, shownEventPepsiStatus;
+        string shownHeroLoadout, shownMasterLoadout, shownTargetBadgeText, shownMatchTargetText, shownEventDuelStatus, shownEventPepsiStatus, shownMansionZoneStatus;
         Label eventPepsiStatusLabel;
         Button eventPepsiSkipBtn;
         int shownEventDuelSkipEnabled = -1, shownEventPepsiSkipEnabled = -1;
@@ -93,6 +104,7 @@ namespace Fbt.View
             activeTargetLabel = root.Q<Label>("drawer-active-target");
             talentSummaryLabel = root.Q<Label>("drawer-talent-summary");
             matchTargetLabel = root.Q<Label>("drawer-match-target");
+            mansionZoneStatusLabel = root.Q<Label>("mansion-zone-status");
             eventDuelStatusLabel = root.Q<Label>("event-duel-status");
             eventDuelSkipBtn = root.Q<Button>("event-duel-skip-btn");
             eventPepsiStatusLabel = root.Q<Label>("event-pepsi-status");
@@ -121,6 +133,7 @@ namespace Fbt.View
             }
 
             InitHeroSandboxSection(drawerPanes[0]);
+            InitHeroExtraSandboxSection(drawerPanes[0], drawerPanes[3]);
             InitDummyDrawerSection(drawerPanes[1]);
 
             var enemyHero = HeroPicker(root, "enemy-hero", playable);
@@ -162,6 +175,21 @@ namespace Fbt.View
             });
             BindClick(root, "round-end-btn", () => net?.RequestTestAction(TestActionKind.EndRound));
             BindClick(root, "round-restart-btn", () => net?.RequestTestAction(TestActionKind.RestartRound));
+            BindClick(root, "mansion-enter-btn", () =>
+            {
+                net?.RequestTestAction(TestActionKind.TeleportToMansion, targetUnitId: CurrentDrawerTargetHeroId(), arg0: 0);
+                Show(false);
+            });
+            BindClick(root, "mansion-enter-all-btn", () =>
+            {
+                net?.RequestTestAction(TestActionKind.TeleportToMansion, targetUnitId: CurrentDrawerTargetHeroId(), arg0: 1);
+                Show(false);
+            });
+            BindClick(root, "mansion-return-btn", () =>
+            {
+                net?.RequestTestAction(TestActionKind.TeleportToMansion, targetUnitId: CurrentDrawerTargetHeroId(), arg0: 2);
+                Show(false);
+            });
             BindClick(root, "event-duel-start-btn", () =>
             {
                 Show(false);
@@ -268,6 +296,9 @@ namespace Fbt.View
                 shownSandboxPresetCount = -1;
                 shownSandboxTitle = null;
                 shownSandboxActiveMask = int.MinValue;
+                shownExtraSandboxCount = -1;
+                shownExtraSandboxTitle = null;
+                shownExtraSandboxActiveMask = int.MinValue;
                 for (int i = 0; i < heroButtonCaches.Count; i++)
                 {
                     var c = heroButtonCaches[i];
@@ -286,11 +317,15 @@ namespace Fbt.View
             {
                 shownNoTimeLimit = shownPreviewPodium = shownMatchTargetIsEnemy = -1;
                 shownMatchTargetText = null;
+                shownMansionZoneStatus = null;
             }
             else if (tab == 3)
             {
                 shownEventDuelStatus = null;
                 shownEventDuelSkipEnabled = -1;
+                shownExtraSandboxCount = -1;
+                shownExtraSandboxTitle = null;
+                shownExtraSandboxActiveMask = int.MinValue;
             }
         }
 
@@ -423,8 +458,12 @@ namespace Fbt.View
                     shownTalentRed = tr;
                     if (talentSummaryLabel != null)
                     {
-                        int unlocked = TalentCatalog.CountUnlockedTotal(targetHero.TalentMask, targetHero.Loadout);
-                        talentSummaryLabel.text = $"{unlocked}/{TalentCatalog.TotalCount} · Б:{tw} Ж:{ty} К:{tr}";
+                        int variant = TalentCatalog.ResolveTreeVariant(targetHero);
+                        int unlocked = TalentCatalog.CountUnlockedTotal(targetHero.TalentMask, targetHero.Loadout, variant);
+                        int total = TalentCatalog.CountVisibleNodes(targetHero.Loadout, variant);
+                        talentSummaryLabel.text = TalentCatalog.UsesManualCurrency(targetHero.Loadout)
+                            ? $"{unlocked}/{total} · Б:{tw} Ж:{ty} К:{tr}"
+                            : $"{unlocked}/{total} · АВТО";
                     }
                 }
                 int unlockable = TalentCatalog.HasAnyUnlockable(targetHero) ? 1 : 0;
@@ -526,12 +565,26 @@ namespace Fbt.View
             if (text != shownMatchTargetText) { shownMatchTargetText = text; matchTargetLabel.text = text; }
             int enemyFlag = isEnemy ? 1 : 0;
             if (enemyFlag != shownMatchTargetIsEnemy) { shownMatchTargetIsEnemy = enemyFlag; matchTargetLabel.EnableInClassList("target-enemy", isEnemy); }
+            if (mansionZoneStatusLabel != null)
+            {
+                bool inMansion = targetHero != null && world.Nav != null && world.Nav.IsLoaded
+                    && world.Nav.ZoneId(targetHero.Position.X, targetHero.Position.Y) == MapNavGrid.ZoneMansion;
+                string zoneStatus = inMansion ? "В ПОМЕСТЬЕ" : "ФУЮКИ";
+                if (zoneStatus != shownMansionZoneStatus)
+                {
+                    shownMansionZoneStatus = zoneStatus;
+                    mansionZoneStatusLabel.text = zoneStatus;
+                }
+            }
         }
 
         void UpdateEventsDrawerSection()
         {
             if (net.Client == null) return;
             var world = net.Client.World;
+            int ownId = net.Client.OwnUnitId;
+            var eventTargetHero = world.GetUnit(ResolveSelectedHeroId(world, ownId)) ?? world.GetUnit(ownId);
+            UpdateHeroExtraSandboxSectionForUnit(eventTargetHero);
             var rounds = world.Rounds;
             var duel = rounds.Duel;
             string status = !rounds.Enabled ? "РАУНДЫ ВЫКЛ."
@@ -592,6 +645,34 @@ namespace Fbt.View
             pane.Add(heroSandboxCard);
         }
 
+        void InitHeroExtraSandboxSection(VisualElement heroesPane, VisualElement eventsPane)
+        {
+            if (heroesPane != null)
+            {
+                heroExtraSandboxCard = MakeBox(null, "drawer-card");
+                heroExtraSandboxCard.style.display = DisplayStyle.None;
+                heroExtraSandboxTitle = new Label("ИВЕНТЫ ГЕРОЯ");
+                heroExtraSandboxTitle.AddToClassList("drawer-title");
+                heroExtraSandboxCard.Add(heroExtraSandboxTitle);
+                heroExtraSandboxGrid = MakeBox(null, "drawer-btn-row");
+                heroExtraSandboxGrid.style.flexWrap = Wrap.Wrap;
+                heroExtraSandboxCard.Add(heroExtraSandboxGrid);
+                heroesPane.Add(heroExtraSandboxCard);
+            }
+            if (eventsPane != null)
+            {
+                eventsExtraSandboxCard = MakeBox(null, "drawer-card");
+                eventsExtraSandboxCard.style.display = DisplayStyle.None;
+                eventsExtraSandboxTitle = new Label("ИВЕНТЫ ГЕРОЯ");
+                eventsExtraSandboxTitle.AddToClassList("drawer-title");
+                eventsExtraSandboxCard.Add(eventsExtraSandboxTitle);
+                eventsExtraSandboxGrid = MakeBox(null, "drawer-btn-row");
+                eventsExtraSandboxGrid.style.flexWrap = Wrap.Wrap;
+                eventsExtraSandboxCard.Add(eventsExtraSandboxGrid);
+                eventsPane.Insert(0, eventsExtraSandboxCard);
+            }
+        }
+
         void UpdateHeroSandboxSection(Unit targetHero)
         {
             if (heroSandboxCard == null) return;
@@ -618,8 +699,11 @@ namespace Fbt.View
                     shownSandboxActiveMask = int.MinValue;
                     heroSandboxCard.style.display = DisplayStyle.None;
                 }
+                UpdateHeroExtraSandboxSection(null, null);
                 return;
             }
+
+            UpdateHeroExtraSandboxSection(presetAb, targetHero);
 
             int count = presetAb.GetSandboxPresets(targetHero, sandboxPresetBuf);
             if (count <= 0)
@@ -670,6 +754,93 @@ namespace Fbt.View
                 btn.style.display = vis ? DisplayStyle.Flex : DisplayStyle.None;
                 if (!vis) continue;
                 var info = sandboxPresetBuf[i];
+                btn.text = info.Label;
+                btn.tooltip = info.Tooltip;
+                btn.EnableInClassList("drawer-accent", info.IsActive);
+            }
+        }
+
+        void UpdateHeroExtraSandboxSectionForUnit(Unit targetHero)
+        {
+            ISandboxPresetAbility presetAb = null;
+            if (targetHero != null)
+            {
+                for (int i = 0; i < targetHero.Abilities.Count; i++)
+                {
+                    if (targetHero.Abilities[i] is ISandboxPresetAbility ab)
+                    {
+                        presetAb = ab;
+                        break;
+                    }
+                }
+            }
+            UpdateHeroExtraSandboxSection(presetAb, targetHero);
+        }
+
+        void UpdateHeroExtraSandboxSection(ISandboxPresetAbility presetAb, Unit targetHero)
+        {
+            if (heroExtraSandboxCard == null && eventsExtraSandboxCard == null) return;
+            int count = presetAb != null && targetHero != null
+                ? presetAb.GetSandboxExtraPresets(targetHero, extraSandboxPresetBuf)
+                : 0;
+            if (count <= 0)
+            {
+                if (shownExtraSandboxCount != 0)
+                {
+                    shownExtraSandboxCount = 0;
+                    shownExtraSandboxTitle = null;
+                    shownExtraSandboxActiveMask = int.MinValue;
+                    if (heroExtraSandboxCard != null) heroExtraSandboxCard.style.display = DisplayStyle.None;
+                    if (eventsExtraSandboxCard != null) eventsExtraSandboxCard.style.display = DisplayStyle.None;
+                }
+                return;
+            }
+
+            int activeMask = 0;
+            for (int i = 0; i < count; i++)
+                if (extraSandboxPresetBuf[i].IsActive) activeMask |= 1 << i;
+
+            string title = presetAb.SandboxExtraSectionTitle ?? "ИВЕНТЫ ГЕРОЯ";
+            if (count == shownExtraSandboxCount && title == shownExtraSandboxTitle && activeMask == shownExtraSandboxActiveMask)
+                return;
+
+            shownExtraSandboxCount = count;
+            shownExtraSandboxTitle = title;
+            shownExtraSandboxActiveMask = activeMask;
+
+            SyncExtraSandboxCard(heroExtraSandboxCard, heroExtraSandboxTitle, heroExtraSandboxGrid, heroExtraSandboxButtons, title, count);
+            SyncExtraSandboxCard(eventsExtraSandboxCard, eventsExtraSandboxTitle, eventsExtraSandboxGrid, eventsExtraSandboxButtons, title, count);
+        }
+
+        void SyncExtraSandboxCard(VisualElement card, Label titleLabel, VisualElement grid, List<Button> buttons, string title, int count)
+        {
+            if (card == null || grid == null) return;
+            card.style.display = DisplayStyle.Flex;
+            if (titleLabel != null) titleLabel.text = title;
+
+            while (buttons.Count < count)
+            {
+                int idx = buttons.Count;
+                var btn = new Button(() =>
+                {
+                    GameAudioManager.PlayUiClick();
+                    net?.RequestTestAction(TestActionKind.ApplyHeroSandboxExtraPreset, targetUnitId: CurrentDrawerTargetHeroId(), arg0: idx);
+                });
+                btn.AddToClassList("drawer-btn");
+                btn.style.flexGrow = 1;
+                btn.style.flexBasis = new Length(46f, LengthUnit.Percent);
+                btn.style.marginBottom = 4f;
+                buttons.Add(btn);
+                grid.Add(btn);
+            }
+
+            for (int i = 0; i < buttons.Count; i++)
+            {
+                var btn = buttons[i];
+                bool vis = i < count;
+                btn.style.display = vis ? DisplayStyle.Flex : DisplayStyle.None;
+                if (!vis) continue;
+                var info = extraSandboxPresetBuf[i];
                 btn.text = info.Label;
                 btn.tooltip = info.Tooltip;
                 btn.EnableInClassList("drawer-accent", info.IsActive);

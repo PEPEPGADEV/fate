@@ -168,6 +168,7 @@ namespace Fbt.View
         internal static Texture2D ManaRestoreIcon => ManaRestore.IconTexture;
         internal static Texture2D KiritsuguFIcon => KiritsuguF.IconTexture;
         internal static Texture2D IlyaFIcon => IlyaF.IconTexture;
+        internal static Texture2D LenFIcon => LenF.IconTexture;
 
         /// <summary>DashManager:Parry's burst at the deflected dasher.</summary>
         public const string ParryEffect = "particles/main/vfx/parry/parry_ember.vpcf";
@@ -386,8 +387,11 @@ namespace Fbt.View
                 return HeiDActive;
             if (ability is Core.RohanMeleeQ melee && melee.IsEmpoweredFor(caster))
                 return RohanEmpoweredQ;
-            if (ability is Core.TohnoShikiD && Core.TohnoShikiD.IsNanayaStance(caster))
-                return TohnoShikiDNanaya;
+            if (ability is Core.TohnoShikiD)
+            {
+                if (Core.TohnoShikiD.IsPureNanaya(caster)) return TohnoShikiDPureNanaya;
+                if (Core.TohnoShikiD.IsNanayaStance(caster)) return TohnoShikiDNanaya;
+            }
             return For(ability, caster != null && CombatBoostModifier.Of(caster) != null);
         }
 

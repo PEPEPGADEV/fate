@@ -32,6 +32,7 @@ namespace Fbt.View
         Vector3 cinematicPosition;
         bool wasCinematic, wasVespaSide, wasFirstPerson;
         float sideExitRevealZoom, sideExitRevealFov;
+        bool sideSnapOnExit;
         float fpYaw, fpPitch;
         Vector3 fpEntryPos;
         Quaternion fpEntryRot;
@@ -208,6 +209,7 @@ namespace Fbt.View
                 panDrag = false;
                 wasCinematic = false;
                 wasVespaSide = false;
+                sideSnapOnExit = false;
                 wasFirstPerson = false;
                 FirstPersonMouseDelta = Vector2.zero;
                 hasSmoothedFocus = false;
@@ -585,6 +587,7 @@ namespace Fbt.View
                 }
                 sideExitRevealZoom = sc.ExitRevealZoom;
                 sideExitRevealFov = sc.ExitRevealFov;
+                sideSnapOnExit = sc.SnapOnExit;
                 hasSmoothedFocus = false;
 
                 float sideShakeDt = VfxPlayer.Paused ? 0f : Time.deltaTime * ViewClock.OwnTimeScale;
@@ -609,12 +612,37 @@ namespace Fbt.View
             }
             bool justExitedSideReveal = false;
             float exitRevealZoom = 0f;
-            if (wasVespaSide || sideBackdropActive || BlackBackdropActive)
+            bool voidBlack = units != null && units.VoidBlackBackdropActive;
+            if (voidBlack)
+            {
+                wasVespaSide = false;
+                sideSnapOnExit = false;
+                if (cam != null)
+                {
+                    if (!sideBackdropActive)
+                    {
+                        normalClearFlags = cam.clearFlags;
+                        normalBgColor = cam.backgroundColor;
+                        sideBackdropActive = true;
+                    }
+                    cam.clearFlags = CameraClearFlags.SolidColor;
+                    cam.backgroundColor = Color.black;
+                    SetSideBlackBackdrop(true);
+                }
+            }
+            else if (wasVespaSide || sideBackdropActive || BlackBackdropActive)
             {
                 bool exitedSide = wasVespaSide;
                 wasVespaSide = false;
                 RestoreSideBackdrop();
-                if (exitedSide && sideExitRevealZoom > 0.05f)
+                if (exitedSide && sideSnapOnExit)
+                {
+                    baseRotation = normalRotation;
+                    snapInitial = true;
+                    if (cam != null) cam.fieldOfView = normalFov;
+                    if (own != null) focusPosition = own.position;
+                }
+                else if (exitedSide && sideExitRevealZoom > 0.05f)
                 {
                     justExitedSideReveal = true;
                     exitRevealZoom = sideExitRevealZoom;
@@ -625,6 +653,7 @@ namespace Fbt.View
                 }
                 sideExitRevealZoom = 0f;
                 sideExitRevealFov = 0f;
+                sideSnapOnExit = false;
             }
 
             bool cinematic = combo?.Stage >= Fbt.Core.ThunderComboStage.Cinematic;
@@ -663,6 +692,8 @@ namespace Fbt.View
                         walk = MapWorld.DuelArenaOnlyCamera ? MapWorld.DuelArenaOnlyWalkBounds : MapWorld.DuelZoneWalkBounds;
                     else if (zone == MapWorld.SnowZone)
                         walk = MapWorld.SnowZoneWalkBoundsOf(MapWorld.Current.ShownSnowSlot);
+                    else if (zone == MapWorld.MansionZone)
+                        walk = MapWorld.MansionZoneWalkBounds;
                     if (walk.width > 0f && walk.height > 0f)
                     {
                         float halfW = walk.width * 0.5f * WorldScale.MetersPerUnit;
@@ -700,8 +731,16 @@ namespace Fbt.View
                 ? Quaternion.Slerp(baseRotation, normalRotation, rotRate)
                 : normalRotation;
             transform.rotation = baseRotation * disorientRoll;
-            if (cam != null && Mathf.Abs(cam.fieldOfView - normalFov) > 0.02f)
-                cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, normalFov, 1f - Mathf.Exp(-5.5f * camDt));
+            float targetFov = normalFov;
+            if (units != null && units.IllusionCameraFocus.HeartbeatIntensity > 0.02f)
+            {
+                float hb = units.IllusionCameraFocus.HeartbeatIntensity;
+                float beatRate = Mathf.Lerp(5.5f, 10.5f, hb);
+                float thump = Mathf.Pow(0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * beatRate), 4f);
+                targetFov = normalFov - 1.6f * hb * thump;
+            }
+            if (cam != null && Mathf.Abs(cam.fieldOfView - targetFov) > 0.02f)
+                cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, targetFov, 1f - Mathf.Exp(-8.5f * camDt));
             if (MapWorld.Current != null)
             {
                 if (follow || snapInitial || justExitedSideReveal)
@@ -734,8 +773,15 @@ namespace Fbt.View
 
             Vector3 renderFocus = MapWorld.Current != null ? MapWorld.Current.SoftenFocus(focusPosition) : focusPosition;
             renderFocus += flightLead;
-            renderFocus.y = WorldScale.GroundY(renderFocus.x, renderFocus.z);
             float targetZoom = DistancePercent / 100f + flightZoom;
+            if (units != null && units.IllusionCameraFocus.Active)
+            {
+                var icf = units.IllusionCameraFocus;
+                float w = Mathf.Clamp01(icf.Weight);
+                renderFocus = Vector3.Lerp(renderFocus, icf.Position, w * 0.68f);
+                targetZoom *= Mathf.Lerp(1f, icf.ZoomScale, w);
+            }
+            renderFocus.y = WorldScale.GroundY(renderFocus.x, renderFocus.z);
             if (justExitedSideReveal)
             {
                 smoothedFocus = renderFocus;
@@ -779,7 +825,7 @@ namespace Fbt.View
             }
             bool allowShake = settings.CameraShake && shakeRemaining > 0f;
             transform.position = allowShake ? basePosition + shakeOffset : basePosition;
-            if (MapWorld.Current != null)
+            if (MapWorld.Current != null && !BlackBackdropActive)
                 MapWorld.Current.UpdateView(transform.position, own != null && follow ? own.position : renderFocus, own != null, camDt);
         }
 

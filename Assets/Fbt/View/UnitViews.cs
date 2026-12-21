@@ -44,6 +44,7 @@ namespace Fbt.View
             }
             bool IsComboMusicActive => false;
             bool SuppressesMatchMusic => false;
+            bool SuppressesDeathRecap => false;
             bool IsPassiveHeroMusic => false;
             /// <summary>A basic attack has just begun to show: its clip (0 = attack_1, 1 = attack_2) runs at <paramref name="pace"/>.</summary>
             void OnAttackStart(UnitViews owner, Unit unit, int variant, float pace) { }
@@ -231,6 +232,7 @@ namespace Fbt.View
         internal FirstPersonLockKind FirstPersonTargetLock { get; private set; }
         internal float FirstPersonLockedTargetDistance { get; private set; } = -1f;
         internal bool FirstPersonKnifeEquipped { get; private set; }
+        internal bool SuppressesDeathRecap { get; private set; }
 
         internal void SetHoveredUnit(int unitId, Color outlineColor)
         {
@@ -284,6 +286,18 @@ namespace Fbt.View
 
         internal Simulation ActiveWorld => boundClient?.World;
         internal Unit ActiveOwnUnit => boundClient?.OwnUnit;
+        internal bool VoidBlackBackdropActive { get; private set; }
+
+        internal struct IllusionCameraFocusState
+        {
+            public bool Active;
+            public Vector3 Position;
+            public float ZoomScale;
+            public float Weight;
+            public float HeartbeatIntensity;
+        }
+
+        internal IllusionCameraFocusState IllusionCameraFocus { get; private set; }
 
         /// <summary>During Round 8 Duel fight, returns the allied Duelist's drawn transform when the local player is benched in the waiting room.</summary>
         internal Transform DuelistFocusTransform
@@ -419,7 +433,20 @@ namespace Fbt.View
             return found != null ? found : unitModel;
         }
 
-        GameObject ResolveHeroPrefab(string loadout)
+        static bool IsLocallyDisguisedAsHostile(Unit ownUnit, int targetUnitId)
+        {
+            if (ownUnit == null || !ownUnit.IsAlive || targetUnitId < 0) return false;
+            var abs = ownUnit.Abilities;
+            for (int i = 0; i < abs.Count; i++)
+            {
+                if (abs[i] is ILocalIllusionAbility ill && ill.TryGetLocalIllusionState(ownUnit, out var st)
+                    && st.Active && st.HostileDisguiseUnitId == targetUnitId)
+                    return true;
+            }
+            return false;
+        }
+
+        internal GameObject ResolveHeroPrefab(string loadout)
         {
             if (loadout == Loadouts.Hei)
             {
@@ -781,6 +808,7 @@ namespace Fbt.View
             FirstPersonTargetLock = FirstPersonLockKind.None;
             FirstPersonLockedTargetDistance = -1f;
             FirstPersonKnifeEquipped = false;
+            SuppressesDeathRecap = false;
             BeginStatusFxFrame();
             if (client == null)
             {
@@ -795,6 +823,7 @@ namespace Fbt.View
                 FogOfWarView.Clear();
                 BaseZoneView.HideAll();
                 DuelZoneView.HideAll();
+                DuelIntroTheaterView.CleanupAll();
                 RinBoundedFieldView.HideAll();
                 LenSnowArenaView.HideAll();
                 RestoreEnvironmentAudioMuffle();
@@ -1005,8 +1034,11 @@ namespace Fbt.View
                 }
                 bool parkedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Parked;
                 bool despawnedCompanion = (unit.Kind == UnitKind.Summon || unit.Kind == UnitKind.Decoy || unit.Kind == UnitKind.Ward || unit.Kind == UnitKind.Objective) && !unit.IsAlive;
-                bool hidden = podiumActive || parkedMaster || despawnedCompanion || unit.IsHiddenFromMap
-                    || !IsUnitVisibleInView(drawnWorld, unit, ownUnit);
+                bool localVoidTrial = ownUnit != null && drawnWorld != null && drawnWorld.IsInVoidTrial(ownUnit);
+                bool hidden = localVoidTrial
+                    ? (podiumActive || unit.Id != ownUnit.Id)
+                    : (podiumActive || parkedMaster || despawnedCompanion || unit.IsHiddenFromMap
+                        || !IsUnitVisibleInView(drawnWorld, unit, ownUnit));
                 bool downedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Downed;
                 bool sameTeam = ownUnit != null && unit.Team == ownUnit.Team;
                 bool camoShader = unit.IsCamouflaged && (ownUnit == null || sameTeam || drawnWorld.IsCamouflagedFrom(unit, ownUnit));
@@ -1056,7 +1088,7 @@ namespace Fbt.View
                 bool strashilkaActing = (loadout == Loadouts.StrashilkaMine || loadout == Loadouts.StrashilkaHunter)
                     && ShowStrashilka(e, drawnWorld, unit, hidden);
                 if (loadout == Loadouts.Squash)
-                    ShowSquash(e, drawnWorld, unit, hidden, ownUnit == null || sameTeam);
+                    ShowSquash(e, drawnWorld, unit, ownUnit, hidden, ownUnit == null || sameTeam);
                 if (loadout == Loadouts.HitogamiRat)
                     ShowHitogamiRat(e, drawnWorld, unit, hidden, ownUnit == null || sameTeam);
                 bool lenStealthEnemy = !sameTeam && drawnWorld.HasLenStealth(unit);
@@ -1198,6 +1230,7 @@ namespace Fbt.View
                 bool flashingRing = canShowRing && flashAlpha > 0.01f;
                 e.Ring.enabled = steadyRing || flashingRing;
                 bool nonSpatialComboMusic = e.ComboMusic == null || e.ComboMusic.spatialBlend < 0.5f;
+                if (e.LoadoutView?.SuppressesDeathRecap == true) SuppressesDeathRecap = true;
                 bool unitComboMusic = (e.ComboMusic != null && e.ComboMusic.isPlaying && nonSpatialComboMusic)
                     || (e.LoadoutView?.IsComboMusicActive == true && nonSpatialComboMusic)
                     || e.LoadoutView?.SuppressesMatchMusic == true;
@@ -1213,6 +1246,7 @@ namespace Fbt.View
                     var ringColor = unit.Kind == UnitKind.Ward
                         ? (unit.Loadout == Loadouts.WardSentry ? new Color(0.28f, 0.78f, 1f, 0.90f) : new Color(0.96f, 0.80f, 0.28f, 0.90f))
                         : localOwned ? OwnColor
+                        : IsLocallyDisguisedAsHostile(ownUnit, unit.Id) ? EnemyColor
                         : ringTeamColor ? (unit.Team == 0 ? AllyColor : EnemyColor)
                         : ringAlly ? (ownUnit == null ? OwnColor : AllyColor)
                         : EnemyColor;
@@ -1255,7 +1289,10 @@ namespace Fbt.View
                 else e.Double?.Hide();
             }
             CommitSideCamera();
-            bool blackBackdrop = ActiveSideCamera.Active && ActiveSideCamera.BlackBackdrop;
+            SyncIllusionCameraFocus(ownUnit);
+            bool ownVoidTrial = ownUnit != null && world != null && world.IsInVoidTrial(ownUnit);
+            VoidBlackBackdropActive = ownVoidTrial;
+            bool blackBackdrop = (ActiveSideCamera.Active && ActiveSideCamera.BlackBackdrop) || ownVoidTrial;
             MapWorld.Current?.SetBackdropHidden(blackBackdrop);
             mapPropViews.SetBackdropHidden(blackBackdrop);
             if (blackBackdrop)
@@ -1284,6 +1321,7 @@ namespace Fbt.View
                 EnemyVisionConeView.HideAll();
                 BaseZoneView.HideAll();
                 DuelZoneView.HideAll();
+                DuelIntroTheaterView.CleanupAll();
                 RinBoundedFieldView.HideAll();
                 LenSnowArenaView.HideAll();
             }
@@ -1293,11 +1331,12 @@ namespace Fbt.View
                 DuelZoneView.Update(world, ownUnit, this, inMatchWorld, frameDt);
                 RinBoundedFieldView.Update(world, ownUnit, this, inMatchWorld, frameDt);
                 LenSnowArenaView.Update(world, ownUnit, inMatchWorld, frameDt);
+                TohnoMansionDoorController.StepActive(world, ownUnit, frameDt);
             }
-            DuelIntroTheaterView.Update(world, inMatchWorld, frameDt);
+            DuelIntroTheaterView.Update(world, inMatchWorld, frameDt, ownComboMusicPlaying);
             ApplyEnvironmentAudioMuffle();
             otherNonPassiveComboMusicActive = nextNonPassiveComboMusicActive;
-            GameAudioManager.SuppressMatchMusic = ownComboMusicPlaying || DuelIntroTheaterView.IsSquashRainMusicActive;
+            GameAudioManager.SuppressMatchMusic = ownComboMusicPlaying || DuelIntroTheaterView.IsEventMusicActive;
 
             for (int i = timedEffects.Count - 1; i >= 0; i--)
             {
@@ -1334,6 +1373,31 @@ namespace Fbt.View
                 effect.ClockMultiplier = ResolveDrawnUnit(ownerId)?.Dash?.Clock.Scale ?? 1f;
                 effect.SetControlPoint(0, at.position, at.rotation);
             }
+        }
+
+        void SyncIllusionCameraFocus(Unit ownUnit)
+        {
+            if (ownUnit == null || !ownUnit.IsAlive)
+            {
+                IllusionCameraFocus = default;
+                return;
+            }
+            for (int i = 0; i < ownUnit.Abilities.Count; i++)
+            {
+                if (ownUnit.Abilities[i] is ILocalIllusionAbility ill && ill.TryGetLocalIllusionState(ownUnit, out var st) && st.Active)
+                {
+                    IllusionCameraFocus = new IllusionCameraFocusState
+                    {
+                        Active = st.CameraFocusActive,
+                        Position = st.CameraFocusActive ? WorldScale.ToWorld(st.CameraFocusPos) : Vector3.zero,
+                        ZoomScale = st.CameraFocusZoom > 0.2f ? st.CameraFocusZoom : 1f,
+                        Weight = st.CameraFocusWeight,
+                        HeartbeatIntensity = st.HeartbeatIntensity01,
+                    };
+                    return;
+                }
+            }
+            IllusionCameraFocus = default;
         }
     }
 }

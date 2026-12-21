@@ -34,7 +34,7 @@ namespace Fbt.Core
     /// launches (<c>W</c>) through the planned polyline at accelerating speed, slicing every enemy along each
     /// crossing with escalating LVL 2 damage and crisp mid-air wall-kick bursts.
     /// </summary>
-    public sealed class NanayaF : Ability, IBuildingTargetAbility, IWallChainPreviewAbility, ICaptureZoneExcludedAbility
+    public sealed class NanayaF : Ability, IBuildingTargetAbility, IWallChainPreviewAbility, ICaptureZoneExcludedAbility, IPassiveStatsAbility
     {
         public const string Name = "nanaya_f";
         public const int MaxTotalNodes = 6; // perch + up to 4 wall rebounds + final ground landing
@@ -69,7 +69,7 @@ namespace Fbt.Core
         public float DefaultWallKickHeight { get; private set; } = 220f;
         public float MinWallKickHeight { get; private set; } = 150f;
         public float MaxWallKickHeight { get; private set; } = 420f;
-        public float PlanDuration { get; private set; } = 4.0f;
+        public float PlanDuration { get; private set; } = 0f;
         public int MaxWallBounces { get; private set; } = 4;
         public float BounceRange { get; private set; } = 1550f;
         public float FinalDiveRange { get; private set; } = 1050f;
@@ -88,8 +88,8 @@ namespace Fbt.Core
         public float FinalDamageMult { get; private set; } = 2.45f;
         public float DamageBonusPerBounceMult { get; private set; } = 0.50f;
         public float RepeatHitDamageScale { get; private set; } = 0.70f;
-        public float PassStunDuration { get; private set; } = 0.55f;
-        public float FinalStunDuration { get; private set; } = 1.15f;
+        public float PassStunDuration { get; private set; } = 0f;
+        public float FinalStunDuration { get; private set; } = 0f;
         public float PostLandLock { get; private set; } = 0.20f;
 
         public NanayaFPhase Phase { get; internal set; }
@@ -170,7 +170,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)MathF.Round(Kv1.Float(kv, "CombatLevel", 2f))),
                 CastTime = Math.Max(0f, Kv1.Float(values, "custom_cast_time", 0f)),
-                Cooldown = Math.Max(1.0f, Kv1.Float(values, "custom_cooldown", 20.0f)),
+                Cooldown = Math.Max(1.0f, Kv1.Float(values, "custom_cooldown", 30.0f)),
                 CancelCooldown = Math.Max(0.5f, Kv1.Float(values, "cancel_cooldown", 6.0f)),
                 ClimbRange = Math.Max(150f, Kv1.Float(values, "climb_range", 1050f)),
                 ClimbDuration = Math.Clamp(Kv1.Float(values, "climb_duration", 0.26f), 0.06f, 1.2f),
@@ -184,7 +184,7 @@ namespace Fbt.Core
                 DefaultWallKickHeight = Math.Clamp(Kv1.Float(values, "default_wall_kick_height", 220f), minKick, maxKick),
                 MinWallKickHeight = minKick,
                 MaxWallKickHeight = maxKick,
-                PlanDuration = Math.Clamp(Kv1.Float(values, "plan_duration", 4.0f), 0.5f, 12.0f),
+                PlanDuration = Math.Max(0f, Kv1.Float(values, "plan_duration", 0f)),
                 MaxWallBounces = Math.Clamp((int)MathF.Round(Kv1.Float(values, "max_wall_bounces", 4f)), 1, MaxTotalNodes - 2),
                 BounceRange = Math.Max(200f, Kv1.Float(values, "bounce_range", 1550f)),
                 FinalDiveRange = Math.Max(200f, Kv1.Float(values, "final_dive_range", 1050f)),
@@ -203,8 +203,8 @@ namespace Fbt.Core
                 FinalDamageMult = Math.Max(0f, Kv1.Float(values, "final_damage_mult", 2.45f)),
                 DamageBonusPerBounceMult = Math.Max(0f, Kv1.Float(values, "damage_bonus_per_bounce_mult", 0.50f)),
                 RepeatHitDamageScale = Math.Clamp(Kv1.Float(values, "repeat_hit_damage_scale", 0.70f), 0.1f, 1f),
-                PassStunDuration = Math.Max(0f, Kv1.Float(values, "pass_stun_duration", 0.55f)),
-                FinalStunDuration = Math.Max(0f, Kv1.Float(values, "final_stun_duration", 1.15f)),
+                PassStunDuration = Math.Max(0f, Kv1.Float(values, "pass_stun_duration", 0f)),
+                FinalStunDuration = Math.Max(0f, Kv1.Float(values, "final_stun_duration", 0f)),
                 PostLandLock = Math.Max(0f, Kv1.Float(values, "post_land_lock", 0.20f)),
             };
         }
@@ -227,7 +227,7 @@ namespace Fbt.Core
 
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
-        public override DamageKind DamageKind => DamageKind.Magical;
+        public override DamageKind DamageKind => DamageKind.Pure;
         public override float RangeHint => Phase == NanayaFPhase.Planning ? VaultRange : ClimbRange;
         public override bool AimOnHudClick => Phase == NanayaFPhase.None || Phase == NanayaFPhase.Planning;
         public override bool SuppressesDefaultCastClip(Unit caster) => true;
@@ -262,8 +262,6 @@ namespace Fbt.Core
             profile = VisionProfile.Circle(baseRadius, unobstructed: true);
             return true;
         }
-        internal override bool IsDirectOnlyActive(Unit caster) =>
-            Phase == NanayaFPhase.Climbing || Phase == NanayaFPhase.Planning || Phase == NanayaFPhase.Vaulting;
         internal override bool BlocksActions(Unit caster) =>
             Phase == NanayaFPhase.Climbing || Phase == NanayaFPhase.Vaulting
             || Phase == NanayaFPhase.Dashing || Phase == NanayaFPhase.WallKickPause;
@@ -300,6 +298,9 @@ namespace Fbt.Core
         bool ICaptureZoneExcludedAbility.IsExcludedFromCaptureZone(Unit caster) =>
             Phase == NanayaFPhase.Climbing || Phase == NanayaFPhase.Planning || Phase == NanayaFPhase.Vaulting;
 
+        bool IPassiveStatsAbility.GrantsPersistentInvisibility(Unit owner) =>
+            Phase == NanayaFPhase.Planning && owner != null && owner.IsAlive;
+
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {
             if (Phase == NanayaFPhase.Planning && PlanDuration > 0.01f)
@@ -316,9 +317,9 @@ namespace Fbt.Core
 
         public override bool TryGetRangeOrigin(Simulation sim, Unit caster, out Vector2 origin)
         {
-            if (Phase == NanayaFPhase.Planning && nodes.Count > 0)
+            if (Phase == NanayaFPhase.Planning)
             {
-                origin = LastNodePos;
+                origin = PerchPos;
                 return true;
             }
             origin = default;
@@ -398,6 +399,9 @@ namespace Fbt.Core
         // IWallChainPreviewAbility
         public bool IsWallChainPlanning(Unit caster) => Phase == NanayaFPhase.Planning && nodes.Count > 0;
         public bool IsWallChainClosed(Unit caster) => HasGroundEnd;
+        public bool CanAddWallChainBounce(Unit caster) =>
+            Phase == NanayaFPhase.Planning && !HasGroundEnd && WallBouncesPlanned < MaxWallBounces;
+        public bool IsWallChainReleaseAbility(Unit caster, Ability ability) => ability != null && ability == RouteW;
         public float WallChainBounceRange(Unit caster) => BounceRange;
         public float WallChainFinalDiveRange(Unit caster) => FinalDiveRange;
 
@@ -423,6 +427,39 @@ namespace Fbt.Core
                 dest[i] = new Vector3(n.Normal.X, n.Normal.Y, n.IsWallCling ? 1f : 0f);
             }
             return count;
+        }
+
+        public bool TryResolveWallChainGroundLanding(Simulation sim, Unit caster, Vector2 aimPoint, out Vector2 landPoint)
+        {
+            landPoint = default;
+            if (Phase != NanayaFPhase.Planning || nodes.Count == 0 || !Simulation.IsFinite(aimPoint))
+                return false;
+            var origin = LastNodePos;
+            if (!TryResolveGroundLanding(sim, origin, aimPoint, out landPoint))
+                landPoint = ResolveFallbackExitForNode(sim, nodes[nodes.Count - 1]);
+            return Simulation.IsFinite(landPoint);
+        }
+
+        public bool TryGetWallChainSegmentStrikeTarget(
+            Simulation sim,
+            Unit caster,
+            Vector2 fromPos,
+            Vector2 toPos,
+            bool toWall,
+            out int targetUnitId,
+            out Vector2 targetPos)
+        {
+            targetUnitId = -1;
+            targetPos = default;
+            if (Phase != NanayaFPhase.Planning || sim == null || caster == null)
+                return false;
+            var found = toWall
+                ? FindBounceStrikeTarget(sim, caster, fromPos, toPos)
+                : FindHomingTarget(sim, caster, fromPos, toPos);
+            if (found == null) return false;
+            targetUnitId = found.Id;
+            targetPos = found.Position;
+            return true;
         }
 
         internal bool IsNextBounceBuildingValid(Simulation sim, Unit caster, int buildingId, out string rejectReason)
@@ -1160,6 +1197,12 @@ namespace Fbt.Core
             caster.MoveTarget = null;
             CasterHeight = PerchHeight;
 
+            if (PlanDuration <= 0.01f)
+            {
+                Timer = 0f;
+                return;
+            }
+
             // Keep perch alive while casting or waiting for a roof-thrown NanayaR knife.
             bool throwingR = caster.Casting is NanayaR || NanayaR.Of(caster)?.Phase == NanayaRPhase.KnifeFlight;
             if (throwingR)
@@ -1321,7 +1364,7 @@ namespace Fbt.Core
             float rawBase = IsCurrentSegmentFinal
                 ? RawFinalDiveDamage(caster, BouncesCompleted)
                 : RawSegmentDamage(caster, BouncesCompleted);
-            return sim.EstimateHitDamage(caster, target, rawBase * scale, magical: true);
+            return sim.EstimateHitDamage(caster, target, rawBase * scale, magical: false);
         }
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
@@ -1337,14 +1380,11 @@ namespace Fbt.Core
             bool countered = false;
             if (sim.IsAuthority)
             {
-                float dealt = sim.ApplyMagicalDamage(caster, target, raw);
+                float dealt = sim.ApplyDamage(caster, target, raw);
                 countered = sim.WasHitCountered(caster, target, dealt);
                 if (!countered && target.IsAlive && stun > 0f)
                     sim.ApplyModifier<StunModifier>(target, caster, stun);
             }
-
-            if (!countered)
-                TohnoShikiD.RecordNanayaSkillHit(sim, caster, target);
 
             if (!isFinal)
             {
@@ -1371,13 +1411,11 @@ namespace Fbt.Core
                         bool oCountered = false;
                         if (sim.IsAuthority)
                         {
-                            float dealt = sim.ApplyMagicalDamage(caster, other, oRaw);
+                            float dealt = sim.ApplyDamage(caster, other, oRaw);
                             oCountered = sim.WasHitCountered(caster, other, dealt);
                             if (!oCountered && other.IsAlive && stun > 0f)
                                 sim.ApplyModifier<StunModifier>(other, caster, stun);
                         }
-                        if (!oCountered)
-                            TohnoShikiD.RecordNanayaSkillHit(sim, caster, other);
                     }
                 }
 
@@ -1405,13 +1443,11 @@ namespace Fbt.Core
                 bool otherCountered = false;
                 if (sim.IsAuthority)
                 {
-                    float dealt = sim.ApplyMagicalDamage(caster, other, otherRaw);
+                    float dealt = sim.ApplyDamage(caster, other, otherRaw);
                     otherCountered = sim.WasHitCountered(caster, other, dealt);
                     if (!otherCountered && other.IsAlive && stun > 0f)
                         sim.ApplyModifier<StunModifier>(other, caster, stun);
                 }
-                if (!otherCountered)
-                    TohnoShikiD.RecordNanayaSkillHit(sim, caster, other);
             }
 
             if (caster.IsAlive && !caster.IsStunned && !countered)
@@ -2174,6 +2210,7 @@ namespace Fbt.Core
         public override float RangeHint => Owner != null ? (IsRelease ? Owner.FinalDiveRange : Owner.BounceRange) : 0f;
         public override bool AimOnHudClick => !IsRelease || (Owner != null && !Owner.HasGroundEnd);
         public override bool SuppressesDefaultCastClip(Unit caster) => true;
+        internal override bool BreaksInvisibilityOnCast => IsRelease;
 
         public override (int current, int max) SlotCounter(Unit caster) =>
             !IsRelease && Owner != null ? Owner.SlotCounter(caster) : (0, 0);

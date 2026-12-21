@@ -4,9 +4,9 @@ using System.Numerics;
 namespace Fbt.Core
 {
     /// <summary>
-    /// Tohno Shiki Q (<c>tohno_shiki_q</c>): quick crouch-lean windup followed by a linear LVL 1 forward dash
-    /// stopping on the first enemy hit or terrain, ending in a frontal knife slash that deals Agility-scaled
-    /// magical damage, applies brief hitstun, and knocks struck enemies forward.
+    /// Tohno Shiki Q (<c>tohno_shiki_q</c>): quick crouch-lean windup followed by a linear LVL 2 forward dash
+    /// (LVL 3 while Mystic Eyes are open) stopping on the first enemy hit or terrain, ending in a frontal knife
+    /// slash that deals Agility-scaled magical damage and knocks struck enemies forward.
     /// </summary>
     public sealed class TohnoShikiQ : Ability
     {
@@ -14,7 +14,7 @@ namespace Fbt.Core
         public const int CueSlash = 1;
         public const int CueHit = 2;
 
-        public int CombatLevel { get; set; } = 1;
+        public int CombatLevel { get; set; } = 2;
         public float DashDistance { get; private set; } = 620f;
         public float DashSpeed { get; private set; } = 2400f;
         public float DashHitRadius { get; private set; } = 105f;
@@ -23,7 +23,7 @@ namespace Fbt.Core
         public float StrikeRadius { get; private set; } = 185f;
         public float StrikeAngle { get; private set; } = 150f;
         public float DamageMultiplier { get; private set; } = 1.6f;
-        public float StunDuration { get; private set; } = 0.55f;
+        public float StunDuration { get; private set; } = 0f;
         public float KnockbackDistance { get; private set; } = 140f;
         public float KnockbackDuration { get; private set; } = 0.18f;
         public float PostAttackLock { get; private set; } = 0.16f;
@@ -36,9 +36,9 @@ namespace Fbt.Core
             var values = Kv1.Block(kv, "AbilityValues");
             return new TohnoShikiQ
             {
-                CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 1f)),
+                CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
                 CastTime = Math.Max(0.02f, Kv1.Float(values, "custom_cast_time", 0.16f)),
-                Cooldown = Math.Max(0.5f, Kv1.Float(values, "custom_cooldown", 8.0f)),
+                Cooldown = Math.Max(0.5f, Kv1.Float(values, "custom_cooldown", 10.0f)),
                 DashDistance = Math.Max(50f, Kv1.Float(values, "dash_distance", 620f)),
                 DashSpeed = Math.Max(200f, Kv1.Float(values, "dash_speed", 2400f)),
                 DashHitRadius = Math.Max(20f, Kv1.Float(values, "dash_hit_radius", 105f)),
@@ -47,15 +47,18 @@ namespace Fbt.Core
                 StrikeRadius = Math.Max(50f, Kv1.Float(values, "strike_radius", 185f)),
                 StrikeAngle = Math.Clamp(Kv1.Float(values, "strike_angle", 150f), 30f, 360f),
                 DamageMultiplier = Math.Max(0f, Kv1.Float(values, "damage_multiplier", 1.6f)),
-                StunDuration = Math.Max(0f, Kv1.Float(values, "stun_duration", 0.55f)),
+                StunDuration = Math.Max(0f, Kv1.Float(values, "stun_duration", 0f)),
                 KnockbackDistance = Math.Max(0f, Kv1.Float(values, "knockback_distance", 140f)),
                 KnockbackDuration = Math.Max(0f, Kv1.Float(values, "knockback_duration", 0.18f)),
                 PostAttackLock = Math.Max(0f, Kv1.Float(values, "post_attack_lock", 0.16f)),
             };
         }
 
+        public int RawCombatLevel(Unit caster) =>
+            TohnoShikiD.IsTrueTohno(caster) && TohnoShikiCombo.IsActive(caster) ? CombatLevel + 1 : CombatLevel;
+
         public override int BaseCombatLevel => CombatLevel;
-        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
+        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, RawCombatLevel(caster));
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => DashDistance;
         public override bool AimOnHudClick => true;
@@ -77,7 +80,7 @@ namespace Fbt.Core
             caster.MoveTarget = null;
             caster.Knockback = null;
 
-            int level = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
+            int level = Simulation.BoostCombatLevel(caster, RawCombatLevel(caster), out int clampDelta);
             var dp = new DashParams
             {
                 Duration = DashSpeed > 0f ? DashDistance / DashSpeed + Simulation.TickDt : 0.30f,
@@ -109,7 +112,7 @@ namespace Fbt.Core
             var forward = Simulation.SafeForward(caster);
             float minDot = MathF.Cos(StrikeAngle * MathF.PI / 360f);
             float raw = RawDamage(caster);
-            int attackLvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
+            int attackLvl = Simulation.BoostCombatLevel(caster, RawCombatLevel(caster), out int clampDelta);
             bool bothTeams = dash != null && dash.Parried;
 
             var units = sim.Units;
@@ -148,18 +151,13 @@ namespace Fbt.Core
         void ApplyStrikeHit(Simulation sim, Unit caster, Unit target, Vector2 forward)
         {
             float raw = RawDamage(caster);
-            int preTohno = TohnoShikiD.Of(caster)?.TohnoStacks ?? 0;
-            bool wasAlive = target.IsAlive;
             float dealt = sim.ApplyMagicalDamage(caster, target, raw);
             int selfIdx = caster.abilities.IndexOf(this);
             if (selfIdx >= 0)
                 sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: target.Position, secondaryId: CueHit);
             bool countered = raw > 0f && sim.WasHitCountered(caster, target, dealt);
             if (!countered)
-            {
-                TohnoShikiD.RecordTohnoSkillHit(sim, caster, target, preTohno, killedByHit: wasAlive && !target.IsAlive);
                 TohnoShikiD.OnTrueTohnoSkillDamage(sim, caster, target, this, dealt);
-            }
             if (!target.IsAlive || countered) return;
             if (StunDuration > 0f)
                 sim.ApplyModifier<StunModifier>(target, caster, StunDuration);

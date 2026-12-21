@@ -21,8 +21,9 @@ namespace Fbt.Core
         public readonly float LayoutY;
         public readonly byte ExclusiveGroup;
         public readonly bool Disabled;
+        public readonly bool AutoUnlocked;
 
-        public TalentNodeDef(int index, string id, TalentTier tier, int cost, int[] parents, float layoutX, float layoutY, byte exclusiveGroup = 0, bool disabled = false)
+        public TalentNodeDef(int index, string id, TalentTier tier, int cost, int[] parents, float layoutX, float layoutY, byte exclusiveGroup = 0, bool disabled = false, bool autoUnlocked = false)
         {
             Index = index;
             Id = id;
@@ -33,6 +34,7 @@ namespace Fbt.Core
             LayoutY = layoutY;
             ExclusiveGroup = exclusiveGroup;
             Disabled = disabled;
+            AutoUnlocked = autoUnlocked;
         }
     }
 
@@ -452,6 +454,24 @@ namespace Fbt.Core
             new TalentNodeDef(KiraTalents.StrayCatVacuum, "kira_red_vacuum", TalentTier.Red, 1, Array.Empty<int>(), 0.8420f, 0.6880f, RedGroup),
         };
 
+        /// <summary>
+        /// Tohno Shiki / Nanaya Shiki evolution-driven talent tree (6 nodes: 4 Yellow + 2 Red, zero White):
+        /// left emblem is Tohno's Mystic Eye Killer glasses (<see cref="TohnoShikiTalents.DeathFissure"/>,
+        /// <see cref="TohnoShikiTalents.MysticEyesMastery"/>, <see cref="TohnoShikiTalents.TrueTohnoForm"/>),
+        /// right emblem is Nanaya's Nanatsu-Yoru knife (<see cref="TohnoShikiTalents.NanayaFollowUps"/>,
+        /// <see cref="TohnoShikiTalents.NanayaSensa"/>, <see cref="TohnoShikiTalents.PureNanayaForm"/>).
+        /// Nodes are never manually purchased; evolving into True Tohno or Pure Nanaya auto-unlocks its 2 Yellow + 1 Red.
+        /// </summary>
+        public static readonly TalentNodeDef[] TohnoShikiTree =
+        {
+            new TalentNodeDef(TohnoShikiTalents.DeathFissure, "tohno_death_fissure", TalentTier.Yellow, 0, Array.Empty<int>(), 0.190f, 0.520f, NoExclusiveGroup, autoUnlocked: true),
+            new TalentNodeDef(TohnoShikiTalents.MysticEyesMastery, "tohno_mystic_eyes_mastery", TalentTier.Yellow, 0, Array.Empty<int>(), 0.360f, 0.520f, NoExclusiveGroup, autoUnlocked: true),
+            new TalentNodeDef(TohnoShikiTalents.NanayaFollowUps, "nanaya_follow_ups", TalentTier.Yellow, 0, Array.Empty<int>(), 0.768f, 0.432f, NoExclusiveGroup, autoUnlocked: true),
+            new TalentNodeDef(TohnoShikiTalents.NanayaSensa, "nanaya_sensa", TalentTier.Yellow, 0, Array.Empty<int>(), 0.838f, 0.290f, NoExclusiveGroup, autoUnlocked: true),
+            new TalentNodeDef(TohnoShikiTalents.TrueTohnoForm, "tohno_true_tohno", TalentTier.Red, 0, Array.Empty<int>(), 0.275f, 0.455f, RedGroup, autoUnlocked: true),
+            new TalentNodeDef(TohnoShikiTalents.PureNanayaForm, "nanaya_pure_nanaya", TalentTier.Red, 0, Array.Empty<int>(), 0.652f, 0.668f, RedGroup, autoUnlocked: true),
+        };
+
         public static IReadOnlyList<TalentNodeDef> TreeForHero(string loadout) =>
             loadout == Loadouts.Vespa ? VespaTree
             : loadout == Loadouts.LiShuwen ? LiShuwenTree
@@ -465,6 +485,7 @@ namespace Fbt.Core
             : loadout == Loadouts.Bruno ? BrunoTree
             : loadout == Loadouts.Rohan ? RohanTree
             : loadout == Loadouts.Valencina ? ValencinaTree
+            : loadout == Loadouts.TohnoShiki ? TohnoShikiTree
             : loadout == Loadouts.Kira ? KiraTree
             : DefaultTree;
 
@@ -496,6 +517,8 @@ namespace Fbt.Core
         {
             chosenIndex = -1;
             if (!TryGetNode(loadout, nodeIndex, out var node)) return false;
+            if (loadout == Loadouts.TohnoShiki)
+                return TohnoShikiTalents.TryGetExcludedBy(unlockedMask, nodeIndex, out chosenIndex);
             if (node.ExclusiveGroup == NoExclusiveGroup || (unlockedMask & (1 << nodeIndex)) != 0) return false;
             var tree = TreeForHero(loadout);
             for (int i = 0; i < tree.Count; i++)
@@ -515,6 +538,67 @@ namespace Fbt.Core
 
         public static bool IsDisabled(string loadout, int nodeIndex) =>
             TryGetNode(loadout, nodeIndex, out var node) && node.Disabled;
+
+        public static int ResolveTreeVariant(Unit hero) =>
+            hero != null && hero.Loadout == Loadouts.TohnoShiki
+                ? TohnoShikiTalents.ResolveTreeVariant(hero)
+                : 0;
+
+        public static bool IsNodeVisibleInVariant(string loadout, int variant, int nodeIndex) =>
+            loadout == Loadouts.TohnoShiki
+                ? TohnoShikiTalents.IsNodeVisibleInVariant(variant, nodeIndex)
+                : TryGetNode(loadout, nodeIndex, out _);
+
+        public static int CountTierNodes(string loadout, TalentTier tier, int variant = 0)
+        {
+            var tree = TreeForHero(loadout);
+            int count = 0;
+            for (int i = 0; i < tree.Count; i++)
+                if (tree[i].Tier == tier && IsNodeVisibleInVariant(loadout, variant, tree[i].Index))
+                    count++;
+            return count;
+        }
+
+        public static int CountVisibleNodes(string loadout, int variant = 0)
+        {
+            var tree = TreeForHero(loadout);
+            int count = 0;
+            for (int i = 0; i < tree.Count; i++)
+                if (IsNodeVisibleInVariant(loadout, variant, tree[i].Index))
+                    count++;
+            return count;
+        }
+
+        public static bool UsesManualCurrency(string loadout)
+        {
+            var tree = TreeForHero(loadout);
+            for (int i = 0; i < tree.Count; i++)
+                if (!tree[i].AutoUnlocked) return true;
+            return false;
+        }
+
+        public static bool HasManualNodesInTier(string loadout, TalentTier tier)
+        {
+            var tree = TreeForHero(loadout);
+            for (int i = 0; i < tree.Count; i++)
+                if (tree[i].Tier == tier && !tree[i].AutoUnlocked) return true;
+            return false;
+        }
+
+        public static int SpendableTalentCurrency(Unit hero)
+        {
+            if (hero == null || hero.Kind != UnitKind.Hero) return 0;
+            int sum = 0;
+            if (HasManualNodesInTier(hero.Loadout, TalentTier.White)) sum += hero.WhiteTalentCurrency;
+            if (HasManualNodesInTier(hero.Loadout, TalentTier.Yellow)) sum += hero.YellowTalentCurrency;
+            if (HasManualNodesInTier(hero.Loadout, TalentTier.Red)) sum += hero.RedTalentCurrency;
+            return sum;
+        }
+
+        public static string AutoUnlockReason(string loadout, int nodeIndex) =>
+            loadout == Loadouts.TohnoShiki
+                ? TohnoShikiTalents.AutoUnlockRequirement(nodeIndex)
+                : "Открывается автоматически";
 
         public static bool TryGetUnavailableReason(Simulation sim, Unit hero, int nodeIndex, out string reason)
         {
@@ -544,6 +628,7 @@ namespace Fbt.Core
         {
             if (hero == null || hero.Kind != UnitKind.Hero) return false;
             if (!TryGetNode(hero.Loadout, nodeIndex, out var node)) return false;
+            if (node.AutoUnlocked) return false;
             if (TryGetUnavailableReason(sim, hero, nodeIndex, out _)) return false;
             return !hero.HasTalent(nodeIndex)
                 && !IsExcluded(hero.Loadout, hero.TalentMask, nodeIndex)
@@ -562,21 +647,29 @@ namespace Fbt.Core
             return false;
         }
 
-        public static int CountUnlocked(ushort unlockedMask, TalentTier tier, string loadout = null)
+        public static int CountUnlocked(ushort unlockedMask, TalentTier tier, string loadout = null, int variant = 0)
         {
             var tree = TreeForHero(loadout);
             int count = 0;
             for (int i = 0; i < tree.Count; i++)
-                if (tree[i].Tier == tier && (unlockedMask & (1 << i)) != 0) count++;
+            {
+                int idx = tree[i].Index;
+                if (tree[i].Tier == tier && IsNodeVisibleInVariant(loadout, variant, idx) && (unlockedMask & (1 << idx)) != 0)
+                    count++;
+            }
             return count;
         }
 
-        public static int CountUnlockedTotal(ushort unlockedMask, string loadout = null)
+        public static int CountUnlockedTotal(ushort unlockedMask, string loadout = null, int variant = 0)
         {
             var tree = TreeForHero(loadout);
             int count = 0;
             for (int i = 0; i < tree.Count; i++)
-                if ((unlockedMask & (1 << i)) != 0) count++;
+            {
+                int idx = tree[i].Index;
+                if (IsNodeVisibleInVariant(loadout, variant, idx) && (unlockedMask & (1 << idx)) != 0)
+                    count++;
+            }
             return count;
         }
     }
@@ -672,6 +765,7 @@ namespace Fbt.Core
             {
                 var hero = units[i];
                 if (!IsRoundHero(hero) || hero.Team != losingTeam) continue;
+                if (!TalentCatalog.HasManualNodesInTier(hero.Loadout, TalentTier.White)) continue;
                 if (hero.LostRoundWhiteTalentsGranted >= TalentCatalog.MaxLostRoundWhiteTalents) continue;
                 hero.LostRoundWhiteTalentsGranted++;
                 AddTalentCurrency(hero, TalentTier.White, 1);
@@ -681,6 +775,7 @@ namespace Fbt.Core
         void GrantGrailYellowTalent(Unit hero)
         {
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || hero.GrailYellowTalentGranted) return;
+            if (!TalentCatalog.HasManualNodesInTier(hero.Loadout, TalentTier.Yellow)) return;
             hero.GrailYellowTalentGranted = true;
             AddTalentCurrency(hero, TalentTier.Yellow, 1);
         }

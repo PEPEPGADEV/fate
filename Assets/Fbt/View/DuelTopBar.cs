@@ -20,6 +20,7 @@ namespace Fbt.View
             public VisualElement Root, Holder, Art, Fallback, HpFill, UltPip, BountyPoster, BountyHoles;
             public Label Overlay, GoldLabel, BountyPickMark;
             public string ShownLoadout;
+            public Texture2D ShownArt;
             public float LastVisibleHp = 1f;
             public float ShownHp = -1f;
             public int ShownGold = -1;
@@ -218,6 +219,8 @@ namespace Fbt.View
                 {
                     if (hoveredUnitId == card.UnitId && card.UnitId != predicted.Id) hoveredUnitId = -1;
                     card.UnitId = predicted.Id;
+                    card.ShownLoadout = null;
+                    card.ShownArt = null;
                     card.LastVisTick = -1;
                     card.LastVisibleHp = 1f;
                 }
@@ -270,15 +273,19 @@ namespace Fbt.View
                     }
                 }
 
-                if (card.ShownLoadout != unit.Loadout || card.ShownDisconnected != disconnected || card.ShownTopBarBookTip != canCastBook)
+                bool loadoutChanged = card.ShownLoadout != unit.Loadout;
+                var vis = fogged ? HeroVisual.For(unit.Loadout) : HeroVisual.For(unit);
+                var desiredArt = (!fogged || loadoutChanged)
+                    ? (vis.TopBannerTexture != null ? vis.TopBannerTexture : vis.PortraitTexture)
+                    : card.ShownArt;
+                if (loadoutChanged || card.ShownArt != desiredArt || card.ShownDisconnected != disconnected || card.ShownTopBarBookTip != canCastBook)
                 {
-                    var vis = HeroVisual.For(unit.Loadout);
-                    if (card.ShownLoadout != unit.Loadout)
+                    if (loadoutChanged || card.ShownArt != desiredArt)
                     {
                         card.ShownLoadout = unit.Loadout;
-                        var tex = vis.TopBannerTexture != null ? vis.TopBannerTexture : vis.PortraitTexture;
-                        card.Art.style.backgroundImage = tex != null ? new StyleBackground(tex) : StyleKeyword.None;
-                        HudChrome.SetDisplay(card.Fallback, tex == null);
+                        card.ShownArt = desiredArt;
+                        card.Art.style.backgroundImage = desiredArt != null ? new StyleBackground(desiredArt) : StyleKeyword.None;
+                        HudChrome.SetDisplay(card.Fallback, desiredArt == null);
                     }
                     card.ShownTopBarBookTip = canCastBook;
                     string baseTip = disconnected ? $"{vis.Name} · ОТКЛЮЧЁН" : vis.Name;
@@ -502,10 +509,12 @@ namespace Fbt.View
                 return;
             }
 
+            bool comboProtectedByCombo = unit.IsComboProtected
+                && (unit.ComboProtectedSourceAbility == null || unit.ComboProtectedSourceAbility.IsCombo);
             int state; // 1 = cooling/dead, 2 = ready, 3 = active
             if (!unit.IsAlive)
                 state = 1;
-            else if (unit.IsComboProtected || unit.Casting == combo || (sim != null && combo.ActiveWindowFraction(sim, unit, out _) >= 0f))
+            else if (comboProtectedByCombo || unit.Casting == combo || (sim != null && combo.ActiveWindowFraction(sim, unit, out _) >= 0f))
                 state = 3;
             else if (HudPerception.Cooldown(sim, own, unit, combo, combo.EffectiveCooldown(unit)) <= 0f
                 && (sim == null || (!combo.IsExhausted(sim, unit) && !combo.IsLocked(sim, unit) && combo.IsOpen(sim, unit))))

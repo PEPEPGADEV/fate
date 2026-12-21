@@ -163,7 +163,7 @@ namespace Fbt.Core
         public override bool RequiresUnitTarget => true;
         public override float UnitCastRange => CastRange;
         public override float RangeHint => CastRange;
-        public override Ability AltSlotAbility(Simulation sim, Unit caster) => caster?.FindAbility<TohnoShikiCombo>();
+        public override Ability AltSlotAbility(Simulation sim, Unit caster) => null;
         internal override bool AffectsUnitHeight => true;
         internal override bool CanElevateOtherUnits => true;
 
@@ -323,7 +323,6 @@ namespace Fbt.Core
 
             if (sim.IsAuthority)
             {
-                TohnoShikiD.RecordNanayaSkillHit(sim, caster, victim);
                 using (sim.BeginAbilityDamageScope(caster, this))
                     sim.ApplyModifier<StunModifier>(victim, caster, TotalDuration + PostStunDuration, isDirect: true);
             }

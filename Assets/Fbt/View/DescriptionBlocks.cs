@@ -19,10 +19,11 @@ namespace Fbt.View
         const string Header = "@@STRUCT";
         const char Sep = '\u001E';
         const char BulletSep = '\u001D';
+        const char InlineNewline = '\u001F';
 
         static Texture2D LoadIcon(string path) => HudAssets.LoadTexture(path);
 
-        public const string ColorValue = "#F2F6FF";
+        public const string ColorValue = "#F6F9FF";
         public const string ColorMuted = "#95A2B8";
         public const string ColorMagical = "#7EC8FF";
         public const string ColorPure = "#FFD86E";
@@ -78,9 +79,21 @@ namespace Fbt.View
         {
             if (string.IsNullOrEmpty(hint)) return existing ?? "";
             if (IsStructured(existing))
-                return existing + "\nH" + Sep + hint;
+                return existing + "\nH" + Sep + EncodeInline(hint);
             return string.IsNullOrEmpty(existing) ? hint : $"{existing}\n{hint}";
         }
+
+        static string EncodeInline(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return "";
+            if (text.IndexOf('\n') < 0 && text.IndexOf('\r') < 0) return text;
+            return text.Replace("\r\n", "\n").Replace('\r', '\n').Replace('\n', InlineNewline);
+        }
+
+        static string DecodeInline(string text) =>
+            !string.IsNullOrEmpty(text) && text.IndexOf(InlineNewline) >= 0
+                ? text.Replace(InlineNewline, '\n')
+                : text;
 
         public static VisualElement Build(string text, bool compact = false)
         {
@@ -330,7 +343,7 @@ namespace Fbt.View
 
         static Label CreateRichLabel(string text, string className)
         {
-            var lbl = new Label(text)
+            var lbl = new Label(DecodeInline(text))
             {
                 pickingMode = PickingMode.Ignore,
                 enableRichText = true,
@@ -350,55 +363,59 @@ namespace Fbt.View
 
             public Builder AbilityIcon(string key, string iconPath, string name = "")
             {
-                sb.Append('\n').Append('I').Append(Sep).Append(key ?? "").Append(Sep).Append(iconPath ?? "");
+                sb.Append('\n').Append('I').Append(Sep).Append(EncodeInline(key)).Append(Sep).Append(EncodeInline(iconPath));
                 if (!string.IsNullOrEmpty(name))
-                    sb.Append(Sep).Append(name);
+                    sb.Append(Sep).Append(EncodeInline(name));
                 return this;
             }
 
             public Builder Summary(string text)
             {
-                sb.Append('\n').Append('P').Append(Sep).Append(text);
+                sb.Append('\n').Append('P').Append(Sep).Append(EncodeInline(text));
                 return this;
             }
 
             public Builder Stat(string label, string value)
             {
-                sb.Append('\n').Append('S').Append(Sep).Append(label).Append(Sep).Append(value);
+                sb.Append('\n').Append('S').Append(Sep).Append(EncodeInline(label)).Append(Sep).Append(EncodeInline(value));
                 return this;
             }
 
             public Builder Note(string text)
             {
-                sb.Append('\n').Append('N').Append(Sep).Append(text);
+                sb.Append('\n').Append('N').Append(Sep).Append(EncodeInline(text));
                 return this;
             }
 
             public Builder Talent(string tier, string title, string body, string iconPath = null)
             {
-                sb.Append('\n').Append('T').Append(Sep).Append(tier).Append(Sep).Append(title).Append(Sep).Append(body);
+                sb.Append('\n').Append('T').Append(Sep).Append(EncodeInline(tier)).Append(Sep).Append(EncodeInline(title)).Append(Sep).Append(EncodeInline(body));
                 if (!string.IsNullOrEmpty(iconPath))
-                    sb.Append(Sep).Append(iconPath);
+                    sb.Append(Sep).Append(EncodeInline(iconPath));
                 return this;
             }
 
             public Builder TalentPoints(string tier, string title, string iconPath, params string[] points)
             {
-                sb.Append('\n').Append('T').Append(Sep).Append(tier).Append(Sep).Append(title).Append(Sep);
+                sb.Append('\n').Append('T').Append(Sep).Append(EncodeInline(tier)).Append(Sep).Append(EncodeInline(title)).Append(Sep);
                 if (points != null)
                 {
                     for (int i = 0; i < points.Length; i++)
                     {
                         if (i > 0) sb.Append(BulletSep);
-                        sb.Append(points[i]);
+                        sb.Append(EncodeInline(points[i]));
                     }
                 }
                 if (!string.IsNullOrEmpty(iconPath))
-                    sb.Append(Sep).Append(iconPath);
+                    sb.Append(Sep).Append(EncodeInline(iconPath));
                 return this;
             }
 
             public Builder Recast(string title, string body, string iconPath = null) => Talent("recast", title, body, iconPath);
+
+            public Builder RecastPoints(string title, string iconPath, params string[] points) => TalentPoints("recast", title, iconPath, points);
+
+            public Builder Section(string title, string iconPath, params string[] points) => TalentPoints("white", title, iconPath, points);
 
             public override string ToString() => sb.ToString();
         }

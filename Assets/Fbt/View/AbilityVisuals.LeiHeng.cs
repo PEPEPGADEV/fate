@@ -12,6 +12,8 @@ namespace Fbt.View
 
         internal static Texture2D LeiHengBurnIcon =>
             LoadHudIcon(ref leiHengBurnIcon, ref leiHengBurnLoaded, "Hud/lei_heng_burn");
+        internal static Texture2D LeiHengRIcon => LeiHengR.IconTexture;
+        internal static Texture2D LeiHengDSavageIcon => LeiHengDSavage.IconTexture;
 
         static float LhApDmg(Unit u, float mult) =>
             u != null ? Core.LeiHengD.AttackPower(u) * mult : 0f;

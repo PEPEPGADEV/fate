@@ -98,7 +98,7 @@ namespace Fbt.Core
 
         public const float IntroDuration = 1.65f;
         public const float NanayaIntroDuration = 1.25f;
-        public const float PureMovieDuration = 12.20f;
+        public const float PureMovieDuration = 12.00f;
         public const float PureMovieOutroDuration = 0.45f;
         public const float ClashDuration = 2.80f;
         public const float ClashMinFinishTime = 0.55f;

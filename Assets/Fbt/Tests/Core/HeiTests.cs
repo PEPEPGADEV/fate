@@ -205,7 +205,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void E_DefaultDash_StopsAtBuildingWall_WithoutShadowDouble()
+        public void E_Dash_StopsAtBuildingWall_WithAndWithoutShadowDouble()
         {
             const int w = 64, h = 64;
             const float cell = 64f;
@@ -242,6 +242,36 @@ namespace Fbt.Core.Tests
             Assert.IsNull(hei.Dash);
             Assert.Less(hei.Position.X, 140f, "default E dash without ShadowDouble must stop before the solid building wall");
             Assert.IsTrue(nav.IsWalkablePoint(hei.Position.X, hei.Position.Y));
+
+            // With ShadowDouble unlocked, both the 1st and 2nd ground E dashes must also stop at the wall.
+            hei.Position = Vector2.Zero;
+            e.CooldownRemaining = 0f;
+            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Yellow, 1));
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ShadowDouble));
+
+            Assert.IsTrue(sim.Apply(hei, Order.Cast(2, new Vector2(600f, 0f))));
+            for (int t = 0; t < TestTime.Ticks(0.15) && hei.Dash == null; t++)
+                sim.Step();
+
+            Assert.IsNotNull(hei.Dash, "1st ShadowDouble E cast must start dash");
+            Assert.AreEqual(DashTerrainMode.Stop, hei.Dash.Params.TerrainMode,
+                "1st E dash with ShadowDouble must also use DashTerrainMode.Stop");
+            Assert.IsTrue(e.HasSecondDash);
+
+            Run(sim, 0.35);
+            Assert.IsNull(hei.Dash);
+            Assert.Less(hei.Position.X, 140f, "1st E dash with ShadowDouble must stop before the solid building wall");
+
+            hei.Position = Vector2.Zero;
+            Assert.IsTrue(sim.Apply(hei, Order.Cast(2, new Vector2(600f, 0f))));
+            for (int t = 0; t < TestTime.Ticks(0.15) && hei.Dash == null; t++)
+                sim.Step();
+
+            Assert.IsNotNull(hei.Dash, "2nd ShadowDouble E cast must start dash");
+            Assert.AreEqual(DashTerrainMode.Stop, hei.Dash.Params.TerrainMode,
+                "2nd E dash with ShadowDouble must use DashTerrainMode.Stop");
+            Run(sim, 0.35);
+            Assert.Less(hei.Position.X, 140f, "2nd E dash with ShadowDouble must stop before the solid building wall");
         }
 
         [Test]

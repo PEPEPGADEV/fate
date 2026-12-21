@@ -147,18 +147,41 @@ namespace Fbt.View
             }
         }
 
-        public void SetAlpha(float alpha, bool depthPrepass = true)
+        public void SetOpaqueSolid(bool visible)
+        {
+            if (Root == null || Renderers == null) return;
+            if (Root.activeSelf != visible) Root.SetActive(visible);
+            if (!visible) return;
+            AppliedAlpha = 1f;
+            if (UsingFade)
+            {
+                UsingFade = false;
+                for (int i = 0; i < Renderers.Length; i++)
+                {
+                    if (Renderers[i] == null || OpaqueMats[i] == null) continue;
+                    Renderers[i].SetPropertyBlock(null);
+                    Renderers[i].sharedMaterials = OpaqueMats[i];
+                    Renderers[i].shadowCastingMode = ShadowCastingMode.On;
+                }
+            }
+        }
+
+        public void SetAlpha(float alpha, bool depthPrepass = true) =>
+            SetTintedAlpha(alpha, Color.white, Color.clear, depthPrepass, forceFadeMaterial: false);
+
+        public void SetTintedAlpha(float alpha, Color tint, Color glow, bool depthPrepass = true, bool forceFadeMaterial = true)
         {
             alpha = Mathf.Clamp01(alpha);
             if (Root == null || Renderers == null) return;
-            if (Mathf.Abs(alpha - AppliedAlpha) < 0.004f) return;
+            bool needFade = forceFadeMaterial || alpha < 0.985f;
+            if (!forceFadeMaterial && Mathf.Abs(alpha - AppliedAlpha) < 0.004f) return;
             AppliedAlpha = alpha;
 
             bool show = alpha > 0.01f;
             if (Root.activeSelf != show) Root.SetActive(show);
             if (!show) return;
 
-            if (alpha < 0.985f)
+            if (needFade)
             {
                 EnsureFadeMaterials(depthPrepass);
                 if (FadeMats == null) return;
@@ -174,8 +197,8 @@ namespace Fbt.View
                 }
                 if (fadePropBlock == null) fadePropBlock = new MaterialPropertyBlock();
                 fadePropBlock.Clear();
-                fadePropBlock.SetColor(TintId, Color.white);
-                fadePropBlock.SetColor(GlowColorId, Color.clear);
+                fadePropBlock.SetColor(TintId, tint);
+                fadePropBlock.SetColor(GlowColorId, glow);
                 fadePropBlock.SetFloat(AlphaId, alpha);
                 for (int i = 0; i < Renderers.Length; i++)
                 {

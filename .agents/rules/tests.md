@@ -3,15 +3,20 @@ trigger: manual
 ---
 # Test rules
 
-- Scope & targeted runs (policy in `AGENTS.md`): write new tests only for critical invariants (snapshot round-trips,
-  prediction/reconciliation, core combat/tick-order/status/knockback rules, `MapNavGrid`/FoW geometry, complex Core state machines),
-  reusing `SimTest` (`SimTest.Snapshot`, `SimTest.Restore`, `SimTest.RoundTrip`, `SimTest.StepSeconds`, `SimTest.AbilityIndex`) instead of copy-pasting harness helpers.
-  Run affected fixtures via `run_tests` (`group_names=["<Fixture>"]`) + `DocsFreshnessTests`; run full `Fbt.Core.Tests`
-  on shared Core/netcode plumbing changes AND before publishing a release so balance patches never silently rot older suites.
-  Never run full `Fbt.View.Tests` unless asked.
+- Scope & anti-bloat policy (strict): write new tests ONLY for critical invariants (snapshot round-trips,
+  prediction/reconciliation, core combat/clash/tick-order/status/knockback rules, `MapNavGrid`/FoW geometry,
+  and complex Core state machines that could deadlock or desync), reusing `SimTest` (`SimTest.Snapshot`,
+  `SimTest.Restore`, `SimTest.RoundTrip`, `SimTest.StepSeconds`, `SimTest.AbilityIndex`) instead of copy-pasting helpers.
+  - **Hard bans**:
+    - Never assert hardcoded balance numbers from `.kv.txt` (read thresholds from KV/ability fields or assert relative invariants like "buff increases stat / debuff reduces stat") — balance patches must never break tests.
+    - Never create per-hero sprawl files (`*TalentTests`, `*WhiteTalentTests`, `*BalanceTests`, `*ReworkTests`, `*ComboTests`, `*Q/W/E/R/T/FTests`), one-off `*AuditFixTests`, per-item micro-test files, or per-skill `.vpcf` particle tests. Keep at most **one** `<Hero>Tests.cs` per hero; roster-wide spawn/cast/snapshot/reset parity belongs in `HeroSnapshotSyncTests`.
+    - Never add View/HUD/FBX/VFX/animation `*PresentationTests` — the user verifies visuals and feel in Play Mode. Keep `Fbt.View.Tests` strictly to `DocsFreshnessTests` and `LayerAuditFixTests` (net/FoW/event-filter regressions).
+    - When reworking a mechanic, delete obsolete tests instead of stacking new `*ReworkTests` beside them.
+  - Run affected fixtures via `run_tests` (`group_names=["<Fixture>"]`) + `DocsFreshnessTests`; run full `Fbt.Core.Tests`
+    on shared Core/netcode plumbing changes AND before publishing a release.
 - Two EditMode assemblies, run via Unity MCP (stop Play Mode first):
-  - `Fbt.Core.Tests` (`Assets/Fbt/Tests/Core`): pure `Fbt.Core`, `Fbt.Vfx`, `.kv.txt`/`.vpcf.txt` data, and `fuyuki.nav`.
-  - `Fbt.View.Tests` (`Assets/Fbt/Tests/View`): `Fbt.View`, `Fbt.Tools`, HUD, FBX/shaders, and `DocsFreshnessTests`.
+  - `Fbt.Core.Tests` (`Assets/Fbt/Tests/Core`): pure `Fbt.Core`, `Fbt.Vfx` runtime, `.kv.txt` data, and `fuyuki.nav`.
+  - `Fbt.View.Tests` (`Assets/Fbt/Tests/View`): `DocsFreshnessTests` and `LayerAuditFixTests` (`GameNet`/FoW/`PredictedEventFilter`).
   Never use `AppDomain` string reflection to reach `Fbt.View` or `Fbt.Tools` from `Fbt.Core.Tests`; place
   any cross-layer tests in `Fbt.View.Tests` with direct compile-checked type references.
 - Cache shared disk/editor assets (`.vpcf.txt` trees, `.kv.txt`, `fuyuki.nav`, FBX prefabs, `VfxModelTable`)

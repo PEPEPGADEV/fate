@@ -225,7 +225,10 @@ namespace Fbt.View
             float moonYawOffsetDeg = 0f,
             float moonPitchDeg = 8.5f,
             float moonScaleMult = 1.0f,
-            float moonDim = 1.0f)
+            float moonDim = 1.0f,
+            float studioKeyBoost = 0f,
+            float rimSuppress = 0f,
+            float ambientBoost = 0f)
         {
             if (stageRoot == null || !stageRoot.activeSelf)
                 return;
@@ -432,13 +435,28 @@ namespace Fbt.View
             }
 
             // Deterministic 4-light anime key + crimson backlight + per-fighter separation rims
+            float studio = Mathf.Clamp01(studioKeyBoost);
+            float rimKeep = 1f - Mathf.Clamp01(rimSuppress);
+            if (atmosphereApplied)
+            {
+                Color baseAmb = new Color(0.17f, 0.16f, 0.25f, 1f);
+                Color brightAmb = new Color(0.72f, 0.75f, 0.82f, 1f);
+                RenderSettings.ambientLight = Color.Lerp(baseAmb, brightAmb, Mathf.Clamp01(ambientBoost));
+            }
             if (lunarKeyDirLight != null)
             {
-                // Front-upper-left 3/4 lunar key relative to active camera so faces, uniforms & knives always pop cleanly
-                Vector3 keyTravelDir = (horizFwd * 0.72f + moonRight * 0.45f - Vector3.up * 0.52f).normalized;
+                // Front-upper-left 3/4 lunar key relative to active camera so faces, uniforms & knives always pop cleanly.
+                // When studioKeyBoost > 0 (anime close-up / cut-in), aim directly from camera front-3/4 with clean neutral-white key.
+                Vector3 keyTravelDir = studio > 0.01f
+                    ? Vector3.Slerp(
+                        (horizFwd * 0.72f + moonRight * 0.45f - Vector3.up * 0.52f).normalized,
+                        (camFwd * 0.86f + camRight * 0.28f - camUp * 0.22f).normalized,
+                        studio)
+                    : (horizFwd * 0.72f + moonRight * 0.45f - Vector3.up * 0.52f).normalized;
                 lunarKeyDirLight.transform.rotation = Quaternion.LookRotation(keyTravelDir, Vector3.up);
-                lunarKeyDirLight.color = Color.Lerp(new Color(0.84f, 0.90f, 1.00f), new Color(0.74f, 0.94f, 1.00f), mysticFlare ? 0.35f : 0f);
-                lunarKeyDirLight.intensity = bulletTime ? 1.65f : 1.45f;
+                Color lunarCol = Color.Lerp(new Color(0.84f, 0.90f, 1.00f), new Color(0.74f, 0.94f, 1.00f), mysticFlare ? 0.35f : 0f);
+                lunarKeyDirLight.color = Color.Lerp(lunarCol, new Color(0.98f, 0.99f, 1.00f), studio);
+                lunarKeyDirLight.intensity = Mathf.Lerp(bulletTime ? 1.65f : 1.45f, 2.35f, studio);
             }
             if (crimsonRimDirLight != null)
             {
@@ -446,7 +464,7 @@ namespace Fbt.View
                 Vector3 rimTravelDir = (-moonHoriz * 0.85f - Vector3.up * 0.35f).normalized;
                 crimsonRimDirLight.transform.rotation = Quaternion.LookRotation(rimTravelDir, Vector3.up);
                 crimsonRimDirLight.color = isDual ? new Color(1.00f, 0.22f, 0.24f) : new Color(1.00f, 0.22f, 0.34f);
-                crimsonRimDirLight.intensity = (mysticFlare ? 1.30f : 1.05f) * (0.94f + 0.06f * Mathf.Sin(animTime * pulseFreq));
+                crimsonRimDirLight.intensity = (mysticFlare ? 1.30f : 1.05f) * (0.94f + 0.06f * Mathf.Sin(animTime * pulseFreq)) * rimKeep;
             }
             // World-space duel separation axis (Tohno -> Nanaya) so cyan/violet rim lights NEVER swap fighters on -X reverse cameras!
             Vector3 duelAxis = fighterBLocal - fighterALocal;
@@ -469,13 +487,13 @@ namespace Fbt.View
                     tohnoAccentLight.color = g4Void ? new Color(0.92f, 0.26f, 1.00f) : VioletNanaya;
                     float portraitTrim = moonDim < 0.85f ? 0.35f : 1.0f;
                     float visMask = (g4FlankClones || fighterAVisible > 0.02f) ? 1.0f : 0.08f;
-                    tohnoAccentLight.intensity = (phase == TohnoQtePhase.OutroWin ? 13.0f : (g4FlankClones ? 12.2f : 11.5f)) * portraitTrim * visMask;
+                    tohnoAccentLight.intensity = (phase == TohnoQtePhase.OutroWin ? 13.0f : (g4FlankClones ? 12.2f : 11.5f)) * portraitTrim * visMask * rimKeep;
                 }
                 else
                 {
                     tohnoAccentLight.color = mysticFlare ? new Color(0.28f, 0.96f, 1.00f) : new Color(0.42f, 0.88f, 1.00f);
                     float portraitTrim = moonDim < 0.85f ? 0.44f : 1.0f;
-                    tohnoAccentLight.intensity = (mysticFlare ? 12.5f : 8.5f) * portraitTrim;
+                    tohnoAccentLight.intensity = (mysticFlare ? 12.5f : 8.5f) * portraitTrim * rimKeep;
                 }
             }
             if (nanayaAccentLight != null)
@@ -493,13 +511,13 @@ namespace Fbt.View
                     float portraitTrim = moonDim < 0.85f ? 0.22f : 1.0f;
                     float visMask = fighterBVisible > 0.02f ? 1.0f : 0.05f;
                     float baseInt = phase == TohnoQtePhase.OutroWin ? 4.5f : (g4FlankClones ? 7.2f : (mysticFlare ? 11.5f : 9.0f));
-                    nanayaAccentLight.intensity = baseInt * portraitTrim * visMask;
+                    nanayaAccentLight.intensity = baseInt * portraitTrim * visMask * rimKeep;
                 }
                 else
                 {
                     nanayaAccentLight.color = isDual ? ScarletHot : VioletNanaya;
                     float portraitMask = moonDim < 0.85f ? 0.08f : 1.0f;
-                    nanayaAccentLight.intensity = (phase == TohnoQtePhase.OutroWin ? 4.5f : 11.0f) * portraitMask;
+                    nanayaAccentLight.intensity = (phase == TohnoQtePhase.OutroWin ? 4.5f : 11.0f) * portraitMask * rimKeep;
                 }
             }
 

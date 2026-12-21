@@ -146,6 +146,8 @@ namespace Fbt.Core
             IsLoaded = true;
             EnsureDefaultSnowZone();
             EnsureDefaultDuelZone();
+            EnsureDefaultVoidZone();
+            EnsureDefaultMansionZone();
             BuildNavigationCaches();
             return true;
         }
@@ -318,6 +320,83 @@ namespace Fbt.Core
             }
         }
 
+        // Stamps an isolated flat circular black-void arena (ZoneVoid) into the unused south-central pocket
+        // when loading a Fuyuki nav binary that predates ZoneVoid.
+        void EnsureDefaultVoidZone()
+        {
+            for (int i = 0; i < zones.Length; i++)
+                if (zones[i] == ZoneVoid) return;
+
+            float pad = Cell * 2f;
+            float minX = VoidArenaCenter.X - VoidArenaWalkRadius - pad;
+            float maxX = VoidArenaCenter.X + VoidArenaWalkRadius + pad;
+            float minY = VoidArenaCenter.Y - VoidArenaWalkRadius - pad;
+            float maxY = VoidArenaCenter.Y + VoidArenaWalkRadius + pad;
+            if (minX < OriginX || minY < OriginY
+                || maxX > OriginX + Width * Cell || maxY > OriginY + Height * Cell)
+                return;
+
+            float checkR = VoidArenaWalkRadius + Cell;
+            float checkRSq = checkR * checkR;
+            int c0 = Math.Max(0, (int)MathF.Floor((VoidArenaCenter.X - checkR - OriginX) / Cell));
+            int c1 = Math.Min(Width - 1, (int)MathF.Ceiling((VoidArenaCenter.X + checkR - OriginX) / Cell));
+            int r0 = Math.Max(0, (int)MathF.Floor((VoidArenaCenter.Y - checkR - OriginY) / Cell));
+            int r1 = Math.Min(Height - 1, (int)MathF.Ceiling((VoidArenaCenter.Y + checkR - OriginY) / Cell));
+
+            for (int r = r0; r <= r1; r++)
+            {
+                float cy = OriginY + (r + 0.5f) * Cell;
+                float dy = cy - VoidArenaCenter.Y;
+                int rowOff = r * Width;
+                for (int c = c0; c <= c1; c++)
+                {
+                    float cx = OriginX + (c + 0.5f) * Cell;
+                    float dx = cx - VoidArenaCenter.X;
+                    if (dx * dx + dy * dy > checkRSq) continue;
+                    int idx = rowOff + c;
+                    if (zones[idx] != ZoneOutside || (flags[idx] & NavWalkable) != 0)
+                        return;
+                }
+            }
+
+            float walkRSq = VoidArenaWalkRadius * VoidArenaWalkRadius;
+            for (int r = r0; r <= r1; r++)
+            {
+                float cy = OriginY + (r + 0.5f) * Cell;
+                float dy = cy - VoidArenaCenter.Y;
+                int rowOff = r * Width;
+                for (int c = c0; c <= c1; c++)
+                {
+                    float cx = OriginX + (c + 0.5f) * Cell;
+                    float dx = cx - VoidArenaCenter.X;
+                    if (dx * dx + dy * dy > walkRSq) continue;
+                    int idx = rowOff + c;
+                    zones[idx] = ZoneVoid;
+                    flags[idx] = NavWalkable;
+                }
+            }
+
+            float heightR = VoidArenaWalkRadius + 512f;
+            float heightRSq = heightR * heightR;
+            int hc0 = Math.Max(0, (int)MathF.Floor((VoidArenaCenter.X - heightR - OriginX) / HeightCell));
+            int hc1 = Math.Min(HeightWidth - 1, (int)MathF.Ceiling((VoidArenaCenter.X + heightR - OriginX) / HeightCell));
+            int hr0 = Math.Max(0, (int)MathF.Floor((VoidArenaCenter.Y - heightR - OriginY) / HeightCell));
+            int hr1 = Math.Min(HeightHeight - 1, (int)MathF.Ceiling((VoidArenaCenter.Y + heightR - OriginY) / HeightCell));
+            for (int r = hr0; r <= hr1; r++)
+            {
+                float hy = OriginY + (r + 0.5f) * HeightCell;
+                float dy = hy - VoidArenaCenter.Y;
+                int rowOff = r * HeightWidth;
+                for (int c = hc0; c <= hc1; c++)
+                {
+                    float hx = OriginX + (c + 0.5f) * HeightCell;
+                    float dx = hx - VoidArenaCenter.X;
+                    if (dx * dx + dy * dy <= heightRSq)
+                        heights[rowOff + c] = VoidArenaGroundHeight;
+                }
+            }
+        }
+
         // Precompute O(1) neighbor step bitmasks, connected components, and bounding boxes.
         void BuildNavigationCaches()
         {
@@ -331,7 +410,7 @@ namespace Fbt.Core
                     cellHeights[rowOff + c] = GroundHeight(OriginX + (c + 0.5f) * Cell, cy);
             }
             stepMask = new byte[count];
-            exteriorMask = new byte[count];
+            exteriorMask = new ushort[count];
             componentIds = new ushort[count];
             allWalkBounds = default;
             for (int z = 0; z < zoneBounds.Length; z++) zoneBounds[z] = default;
@@ -398,7 +477,7 @@ namespace Fbt.Core
             for (byte z = 1; z < zoneBounds.Length; z++)
             {
                 if (!zoneBounds[z].Valid) continue;
-                byte bit = (byte)(1 << z);
+                ushort bit = (ushort)(1 << z);
                 int qh = 0, qt = 0;
 
                 for (int r = 0; r < Height; r++)

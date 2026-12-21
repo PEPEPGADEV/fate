@@ -48,13 +48,13 @@ namespace Fbt.Core
         public float ImpactStunDuration { get; private set; } = 1.50f;
         public float FissureDelay { get; private set; } = 1.00f;
         public float FissureRadius { get; private set; } = 400f;
-        public float BanishDuration { get; private set; } = 5.00f;
+        public float BanishDuration { get; private set; } = 2.00f;
         public float DropDuration { get; private set; } = 0.50f;
         public float DropStartHeight { get; private set; } = 1600f;
         public float ScatterMinRadius { get; private set; } = 200f;
         public float ScatterMaxRadius { get; private set; } = 850f;
         public float SlamDamageMult { get; private set; } = 4.80f;
-        public float SlamStunDuration { get; private set; } = 2.00f;
+        public float SlamStunDuration { get; private set; } = 0f;
 
         public SatsujinkiFPhase Phase { get; internal set; }
         public float Timer { get; internal set; }
@@ -83,7 +83,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)MathF.Round(Kv1.Float(kv, "CombatLevel", 3f))),
                 CastTime = Math.Max(0f, Kv1.Float(values, "custom_cast_time", 0f)),
-                Cooldown = Math.Max(0.5f, Kv1.Float(values, "custom_cooldown", 26.0f)),
+                Cooldown = Math.Max(0.5f, Kv1.Float(values, "custom_cooldown", 50.0f)),
                 MaxRange = Math.Max(100f, Kv1.Float(values, "max_range", 900f)),
                 WindupDuration = Math.Max(0.05f, Kv1.Float(values, "windup_duration", 0.42f)),
                 AscentDuration = Math.Max(0.05f, Kv1.Float(values, "ascent_duration", 0.50f)),
@@ -95,13 +95,13 @@ namespace Fbt.Core
                 ImpactStunDuration = Math.Max(0f, Kv1.Float(values, "impact_stun_duration", 1.50f)),
                 FissureDelay = Math.Max(0.10f, Kv1.Float(values, "fissure_delay", 1.00f)),
                 FissureRadius = Math.Max(60f, Kv1.Float(values, "fissure_radius", 400f)),
-                BanishDuration = Math.Clamp(Kv1.Float(values, "banish_duration", 5.00f), 0.5f, 15f),
+                BanishDuration = Math.Clamp(Kv1.Float(values, "banish_duration", 2.00f), 0.5f, 15f),
                 DropDuration = Math.Clamp(Kv1.Float(values, "drop_duration", 0.50f), 0.1f, 3f),
                 DropStartHeight = Math.Clamp(Kv1.Float(values, "drop_start_height", 1600f), 200f, 5000f),
                 ScatterMinRadius = scatterMin,
                 ScatterMaxRadius = scatterMax,
                 SlamDamageMult = Math.Max(0f, Kv1.Float(values, "slam_damage_mult", 4.80f)),
-                SlamStunDuration = Math.Max(0f, Kv1.Float(values, "slam_stun_duration", 2.00f)),
+                SlamStunDuration = Math.Max(0f, Kv1.Float(values, "slam_stun_duration", 0f)),
             };
         }
 
@@ -122,9 +122,8 @@ namespace Fbt.Core
 
         public override bool SuppressesDefaultCastClip(Unit caster) => true;
 
-        // Slot F shows Death Fissure in TrueTohno and NanayaF in PureNanaya; hidden in Base and Satsujinki.
-        internal override bool IsHiddenSlot(Unit caster) =>
-            !(TohnoShikiD.IsPureNanaya(caster) || TohnoShikiD.IsTrueTohno(caster));
+        // Slot F shows Death Fissure in TrueTohno (hidden when queried directly outside TrueTohno).
+        internal override bool IsHiddenSlot(Unit caster) => !TohnoShikiD.IsTrueTohno(caster);
 
         protected internal override bool CanCast(Simulation sim, Unit caster) =>
             TohnoShikiD.IsTrueTohno(caster);
@@ -290,7 +289,6 @@ namespace Fbt.Core
             var impactCenter = caster.Position + dir * ImpactForwardOffset;
             int attackLvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
 
-            bool hitAny = false;
             var units = sim.Units;
             for (int i = 0; i < units.Count; i++)
             {
@@ -304,12 +302,9 @@ namespace Fbt.Core
                     blockedDamage: 0f, attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
                 if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
 
-                hitAny = true;
                 if (ImpactStunDuration > 0f && u.IsAlive)
                     sim.ApplyModifier<StunModifier>(u, caster, ImpactStunDuration, isDirect: false);
             }
-            if (hitAny)
-                TohnoShikiD.Of(caster)?.ArmStanceCancel(caster);
 
             FissurePending = true;
             FissureTimer = FissureDelay;

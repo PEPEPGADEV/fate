@@ -170,6 +170,10 @@ namespace Fbt.View
         static readonly AbilityVisual LiShuwenDHarmony = LiShuwenD.With(v => v.Icon = "Hud/li_shuwen_d_harmony");
         static readonly AbilityVisual LiShuwenDDestruction = LiShuwenD.With(v => v.Icon = "Hud/li_shuwen_d_destruction");
 
+        internal static UnityEngine.Texture2D LiShuwenRIcon => LiShuwenR.IconTexture;
+        internal static UnityEngine.Texture2D LiShuwenShadowFIcon => LiShuwenShadowF.IconTexture;
+        internal static UnityEngine.Texture2D LiShuwenTIcon => LiShuwenT.IconTexture;
+
         internal static UnityEngine.Texture2D LiShuwenShredIconFor(Unit caster, LiShuwenShredModifier shred)
         {
             if (LiShuwenTalents.HasLethalShadow(caster) || (shred != null && shred.TotalDamageAmpPercent > 0.01f))

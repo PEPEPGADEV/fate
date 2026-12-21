@@ -328,7 +328,7 @@ namespace Fbt.View
 
             if (killerUnit != null)
             {
-                var kv = HeroVisual.For(killerUnit.Loadout);
+                var kv = HeroVisual.For(killerUnit);
                 killerPortrait.style.backgroundImage = kv.PortraitTexture != null
                     ? new StyleBackground(kv.PortraitTexture)
                     : new StyleBackground(StyleKeyword.None);
@@ -440,7 +440,7 @@ namespace Fbt.View
             if (grp.IsKiller) card.AddToClassList("is-killer");
 
             var attackerUnit = grp.AttackerId >= 0 ? world.GetUnit(grp.AttackerId) : null;
-            var hv = attackerUnit != null ? HeroVisual.For(attackerUnit.Loadout) : null;
+            var hv = attackerUnit != null ? HeroVisual.For(attackerUnit) : null;
 
             var head = new VisualElement();
             head.AddToClassList("death-recap-attacker-head");

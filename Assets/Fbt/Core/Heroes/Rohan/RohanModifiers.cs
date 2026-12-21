@@ -500,6 +500,9 @@ namespace Fbt.Core
         public override bool DisablesTeleport => IsEnemyGrab;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => Stuns && debuffs;
         internal override bool RemovedOnDisplace(Ability source) => source == null || source != RohanW.Of(Caster);
+        internal override int DamageRecapAbilityIndex(Unit caster) =>
+            SourceAbilityIndex >= 0 ? SourceAbilityIndex
+            : caster != null && RohanW.Of(caster) is Ability w ? caster.abilities.IndexOf(w) : -1;
 
         public override float VerticalOffset
         {

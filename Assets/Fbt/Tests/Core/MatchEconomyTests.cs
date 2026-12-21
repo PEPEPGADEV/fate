@@ -574,7 +574,7 @@ namespace Fbt.Core.Tests
             var s0 = new Vector2(-2000f, 0f);
             var s1 = new Vector2(2000f, 0f);
             var (ikki, kiri) = SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Kiritsugu, speed: 300f, maxHp: 2000f);
-            var (zen, rin) = SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Rin, speed: 350f, maxHp: 2000f);
+            var (zen, rin) = SpawnPair(1, s1, Loadouts.Ikki, Loadouts.Rin, speed: 350f, maxHp: 2000f);
 
             // Pre-round chip damage on living heroes is healed to full on Round 1 start.
             sim.ApplyDamage(zen, ikki, 1500f);
@@ -652,11 +652,11 @@ namespace Fbt.Core.Tests
             sim.AddHolyGrailShards(ikki, 1);
             float baseStr = ikki.BaseStrength, baseAgi = ikki.BaseAgility, baseInt = ikki.BaseIntelligence;
 
-            // Boon 1: +25 all stats.
+            // Boon 1: all stats bonus.
             Assert.IsTrue(sim.SpendHolyGrailShard(ikki, RoundState.BoonStats));
-            Assert.AreEqual(baseStr + 25f, ikki.BaseStrength, 0.01f);
-            Assert.AreEqual(baseAgi + 25f, ikki.BaseAgility, 0.01f);
-            Assert.AreEqual(baseInt + 25f, ikki.BaseIntelligence, 0.01f);
+            Assert.AreEqual(baseStr + RoundState.GrailStatBonus, ikki.BaseStrength, 0.01f);
+            Assert.AreEqual(baseAgi + RoundState.GrailStatBonus, ikki.BaseAgility, 0.01f);
+            Assert.AreEqual(baseInt + RoundState.GrailStatBonus, ikki.BaseIntelligence, 0.01f);
             Assert.IsFalse(sim.SpendHolyGrailShard(ikki, RoundState.BoonStats), "Each boon can only be taken once");
 
             // Boon 2: Empowered Seals.

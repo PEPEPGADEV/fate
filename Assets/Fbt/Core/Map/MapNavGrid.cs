@@ -29,7 +29,13 @@ namespace Fbt.Core
         public const byte ZoneDuel = 5;
         public const byte ZoneDuelLobby0 = 6;
         public const byte ZoneDuelLobby1 = 7;
-        public const byte MaxZoneId = ZoneDuelLobby1;
+        public const byte ZoneVoid = 8;
+        public const byte ZoneMansion = 9;
+        public const byte MaxZoneId = ZoneMansion;
+
+        public static readonly Vector2 VoidArenaCenter = new Vector2(3136f, -6400f);
+        public const float VoidArenaWalkRadius = 1536f;
+        public const float VoidArenaGroundHeight = 256f;
 
         public static readonly Vector2 SnowArenaCenter = new Vector2(-5888f, -5120f);
         public const float SnowArenaWalkRadius = 1536f;
@@ -208,7 +214,7 @@ namespace Fbt.Core
         float[] heights = Array.Empty<float>();
         float[] cellHeights = Array.Empty<float>();
         byte[] stepMask = Array.Empty<byte>();
-        byte[] exteriorMask = Array.Empty<byte>();
+        ushort[] exteriorMask = Array.Empty<ushort>();
         ushort[] componentIds = Array.Empty<ushort>();
         readonly CellBounds[] zoneBounds = new CellBounds[MaxZoneId + 1];
         CellBounds allWalkBounds;
@@ -565,6 +571,8 @@ namespace Fbt.Core
 
         public bool TryGetZoneWalkBounds(byte zoneId, out Vector2 min, out Vector2 max)
         {
+            if (zoneId == ZoneMansion && mansionSubGrid != null)
+                return mansionSubGrid.TryGetZoneWalkBounds(zoneId, out min, out max);
             if (IsLoaded && zoneId < zoneBounds.Length && zoneBounds[zoneId].Valid)
             {
                 min = zoneBounds[zoneId].WorldMin;
@@ -579,6 +587,7 @@ namespace Fbt.Core
         public ushort ComponentId(float x, float y)
         {
             if (!IsLoaded) return 1;
+            if (TryGetMansionSubGrid(x, y, out var mSub)) return mSub.ComponentId(x, y);
             if (HasSnowZone && TryGetShiftedSnowOffsetX(x, y, out float dx)) x += dx;
             int idx = CellIndex(x, y);
             return idx >= 0 ? componentIds[idx] : (ushort)0;
@@ -662,6 +671,7 @@ namespace Fbt.Core
         public bool IsTraversable(float x, float y)
         {
             if (!IsLoaded) return true;
+            if (TryGetMansionSubGrid(x, y, out var mSub)) return mSub.IsTraversable(x, y);
             if (HasSnowZone && TryGetShiftedSnowOffsetX(x, y, out float dx)) x += dx;
             int idx = CellIndex(x, y);
             return idx >= 0 && IsCellFlagTraversable(idx);
@@ -672,6 +682,7 @@ namespace Fbt.Core
         public bool IsRoadPoint(float x, float y)
         {
             if (!IsLoaded) return false;
+            if (TryGetMansionSubGrid(x, y, out var mSub)) return mSub.IsRoadPoint(x, y);
             if (HasSnowZone && TryGetShiftedSnowOffsetX(x, y, out float dx)) x += dx;
             int idx = CellIndex(x, y);
             return idx >= 0 && (flags[idx] & NavRoad) != 0;
@@ -724,8 +735,12 @@ namespace Fbt.Core
             y = vy + dy * inv;
         }
 
-        public Vector2 NearestFree(Vector2 pos, byte requiredZone = ZoneOutside, ushort requiredComponent = 0) =>
-            FindNearestCell(pos, requiredComponent: requiredComponent, requiredZone: requiredZone);
+        public Vector2 NearestFree(Vector2 pos, byte requiredZone = ZoneOutside, ushort requiredComponent = 0)
+        {
+            if (mansionSubGrid != null && (requiredZone == ZoneMansion || (requiredZone == ZoneOutside && IsInsideMansionBounds(pos.X, pos.Y, 512f))))
+                return mansionSubGrid.NearestFree(pos, requiredZone, requiredComponent);
+            return FindNearestCell(pos, requiredComponent: requiredComponent, requiredZone: requiredZone);
+        }
 
         internal void ResolveZoneAndComponent(Vector2 pos, out byte zone, out ushort component)
         {
@@ -743,6 +758,8 @@ namespace Fbt.Core
         public Vector2 NearestFreeInComponent(Vector2 pos, ushort requiredComponent, byte fallbackZone = ZoneOutside)
         {
             if (!IsLoaded) return pos;
+            if (mansionSubGrid != null && (fallbackZone == ZoneMansion || IsInsideMansionBounds(pos.X, pos.Y, 512f)))
+                return mansionSubGrid.NearestFreeInComponent(pos, requiredComponent, fallbackZone);
             if (requiredComponent > 0 && requiredComponent < compBounds.Length && compBounds[requiredComponent].Valid)
                 return FindNearestCell(pos, requiredComponent: requiredComponent, requiredZone: fallbackZone);
             return NearestFree(pos, fallbackZone);
@@ -750,6 +767,8 @@ namespace Fbt.Core
 
         public bool IsExterior(float x, float y, byte zone)
         {
+            if (zone == ZoneMansion && mansionSubGrid != null)
+                return mansionSubGrid.IsExterior(x, y, zone);
             if (!IsLoaded || zone == ZoneOutside || zone >= zoneBounds.Length || !zoneBounds[zone].Valid)
                 return false;
             if (zone == ZoneSnow && TryGetShiftedSnowOffsetX(x, y, out float dx)) x += dx;
@@ -762,6 +781,8 @@ namespace Fbt.Core
         {
             isExterior = false;
             if (!IsLoaded) return desired;
+            if (mansionSubGrid != null && (zone == ZoneMansion || IsInsideMansionBounds(start.X, start.Y, 512f)))
+                return mansionSubGrid.ResolveMoveGoal(start, desired, requiredComponent, zone, out isExterior);
             if (HasSnowZone && TryGetShiftedSnowOffsetX(start.X, start.Y, out float dx))
             {
                 var shifted = ResolveMoveGoal(
@@ -818,7 +839,7 @@ namespace Fbt.Core
                 : (stepY < 0 ? MathF.Max(0f, (OriginY + row * Cell - start.Y) / dirY) : float.PositiveInfinity);
             float tDeltaY = stepY != 0 ? MathF.Abs(Cell / dirY) : float.PositiveInfinity;
 
-            byte extBit = (byte)(1 << zone);
+            ushort extBit = (ushort)(1 << zone);
             int lastCol = col, lastRow = row;
             float lastTExit = 0f;
 
@@ -983,6 +1004,8 @@ namespace Fbt.Core
             hitNormal = default;
             if (!Simulation.IsFinite(from) || !Simulation.IsFinite(to)) { lastFree = from; return false; }
             if (!IsLoaded) { lastFree = to; return true; }
+            if (TryGetMansionSubGrid(from.X, from.Y, out var mSub))
+                return mSub.TraceSegmentCore(from, to, wallMargin, cornerBuffer, forDash, computeNormal, out lastFree, out hitNormal);
             if (HasSnowZone && TryGetShiftedSnowOffsetX(from.X, from.Y, out float dx))
             {
                 bool okShifted = TraceSegmentCore(
@@ -1276,6 +1299,8 @@ namespace Fbt.Core
         {
             if (!Simulation.IsFinite(from) || !Simulation.IsFinite(desired)) return from;
             if (!IsLoaded) return desired;
+            if (TryGetMansionSubGrid(from.X, from.Y, out var mSub))
+                return mSub.ClampBlink(from, desired);
             if (HasSnowZone && TryGetShiftedSnowOffsetX(from.X, from.Y, out float dx))
             {
                 var shifted = ClampBlink(new Vector2(from.X + dx, from.Y), new Vector2(desired.X + dx, desired.Y));
@@ -1314,6 +1339,7 @@ namespace Fbt.Core
         public byte ZoneId(float x, float y)
         {
             if (!IsLoaded) return ZoneArena;
+            if (TryGetMansionSubGrid(x, y, out var mSub)) return mSub.ZoneId(x, y);
             if (HasSnowZone && TryGetShiftedSnowOffsetX(x, y, out float dx)) x += dx;
             int idx = CellIndex(x, y);
             return idx >= 0 ? zones[idx] : ZoneOutside;
@@ -1323,6 +1349,7 @@ namespace Fbt.Core
         {
             if (!IsLoaded || HeightWidth < 1 || HeightHeight < 1 || heights.Length != HeightWidth * HeightHeight)
                 return 0f;
+            if (TryGetMansionSubGrid(x, y, out var mSub)) return mSub.GroundHeight(x, y);
             if (HasSnowZone && TryGetShiftedSnowOffsetX(x, y, out float dx)) x += dx;
 
             float fx = (x - OriginX) / HeightCell - 0.5f;

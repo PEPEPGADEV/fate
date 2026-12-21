@@ -34,20 +34,23 @@ namespace Fbt.View
         const string SfxWindup = "TohnoShiki/YY-F2";
         const string SfxErupt = "TohnoShiki/YY-F4";
         const string SfxHeavySlam = "TohnoShiki/Hit-D2";
+        const string SfxTrueTohnoEvolve = "TohnoShiki/true_tohno_evolve";
 
-        // Exact jo_fbt YY_F2 windup (ticks 4, 8, 12, 14 @ 0.03 s, timeScale 0.0/0.3/0.6/0.9) and ascent ghost schedules.
+        // Exact jo_fbt YY_F2 windup (ticks 4, 8, 12, 14 @ 0.03 s) and ascent ghost schedules.
         static readonly float[] SajuWindupGhostTimes = { 0.12f, 0.24f, 0.36f, 0.42f };
-        static readonly float[] SajuWindupGhostRates = { 0.00f, 0.30f, 0.60f, 0.90f };
         static readonly float[] SajuAscentGhostTimes = { 0.08f, 0.18f, 0.28f, 0.36f, 0.42f, 0.50f };
 
         // Exact jo_fbt YY_F2 ghost color: pure white (255, 255, 255), alpha 80/255 windup & 100/255 ascent.
         static readonly Color YYF2GhostTint = Color.white;
         static readonly Color YYF2GhostGlow = new Color(0.14f, 0.22f, 0.34f, 1f);
-        static readonly Color StanceGhostTint = new Color(0.90f, 0.92f, 0.98f, 1f);
         static readonly Color NanayaAuraTint = new Color(1.00f, 0.15f, 1.00f, 1.00f);
         static readonly Color NanayaRingTint = new Color(0.72f, 0.34f, 1.00f, 0.72f);
         static readonly Color CrimsonTint = new Color(1.00f, 0.14f, 0.22f, 1.00f);
         static readonly Color TrueTohnoCyanTint = new Color(0.22f, 0.88f, 1.00f, 1.00f);
+
+        const float DeferredPopVfxCooldown = 0.24f;
+        const float DeferredPopSfxCooldown = 0.42f;
+        const float DeferredPopSfxVolume = 0.42f;
 
         VfxPlayer.Effect sajuDiveFx1;
         VfxPlayer.Effect sajuDiveFx2;
@@ -55,17 +58,19 @@ namespace Fbt.View
         int sajuWindupGhosts;
         int sajuAscentGhosts;
         bool wasSajuLandingFreeze;
-        Vector3 lastCasterWorld;
-        bool hasLastCasterWorld;
+        float lastDeferredPopFxTime = -10f;
         float lastDeferredPopSfxTime = -10f;
+        int deferredPopToggle;
 
         public void Reset(bool destroyImmediate)
         {
             sajuWindupGhosts = 0;
             sajuAscentGhosts = 0;
             wasSajuLandingFreeze = false;
-            hasLastCasterWorld = false;
             sajuDiveFxTimer = 0f;
+            lastDeferredPopFxTime = -10f;
+            lastDeferredPopSfxTime = -10f;
+            deferredPopToggle = 0;
             ReleaseDiveFx(ref sajuDiveFx1, destroyImmediate);
             ReleaseDiveFx(ref sajuDiveFx2, destroyImmediate);
         }
@@ -164,12 +169,11 @@ namespace Fbt.View
                             && sajuWindupGhosts < SajuWindupGhostTimes.Length
                             && sf.Timer >= SajuWindupGhostTimes[sajuWindupGhosts] - 1e-4f)
                         {
-                            float gRate = SajuWindupGhostRates[sajuWindupGhosts];
                             float gTime = anim != null && anim[wClip] is AnimationState wst ? wst.time : 0.18f;
                             sajuWindupGhosts++;
                             owner.SpawnIkkiAfterimage(e.ModelPrefab, casterPos, fwd, wClip, gTime,
-                                ownerEntryIndex: entryIndex, timeScale: unit.TimeScale, animRate: gRate,
-                                freezeDuration: 0.10f, startAlpha: 0.31f, fadeDelay: 0.30f, fadeDuration: 0.24f,
+                                ownerEntryIndex: entryIndex, timeScale: unit.TimeScale, animRate: 0f,
+                                freezeDuration: 0f, startAlpha: 0.31f, fadeDelay: 0.30f, fadeDuration: 0.24f,
                                 tint: YYF2GhostTint, glow: YYF2GhostGlow, hideWithOwner: false);
                         }
                         break;
@@ -195,8 +199,8 @@ namespace Fbt.View
                             float gTime = anim != null && anim[aClip] is AnimationState ast ? ast.time : 0.55f;
                             sajuAscentGhosts++;
                             owner.SpawnIkkiAfterimage(e.ModelPrefab, casterPos, fwd, aClip, gTime,
-                                ownerEntryIndex: entryIndex, timeScale: unit.TimeScale, animRate: 0.85f,
-                                freezeDuration: 0.10f, startAlpha: 0.39f, fadeDelay: 0.30f, fadeDuration: 0.30f,
+                                ownerEntryIndex: entryIndex, timeScale: unit.TimeScale, animRate: 0f,
+                                freezeDuration: 0f, startAlpha: 0.39f, fadeDelay: 0.30f, fadeDuration: 0.30f,
                                 tint: YYF2GhostTint, glow: YYF2GhostGlow, hideWithOwner: false);
                         }
                         break;
@@ -232,8 +236,6 @@ namespace Fbt.View
                 sajuAscentGhosts = 0;
             }
 
-            lastCasterWorld = casterPos;
-            hasLastCasterWorld = true;
             return acting;
         }
 
@@ -244,29 +246,9 @@ namespace Fbt.View
             var fwd = FacingRot(unit.Facing);
             var evPos = ev.Position.LengthSquared() > 1e-4f ? WorldScale.ToWorld(ev.Position) : casterWorld;
 
-            // --- D: Evolution & Stance-Cancel cues ---
+            // --- D: Evolution cues ---
             if (ab is TohnoShikiD)
             {
-                if (ev.SecondaryId == TohnoShikiD.CueStanceCancel)
-                {
-                    if (!hidden)
-                    {
-                        var ring = owner.SpawnTimed(MdxAirRing, unit, -1, null, 0.28f,
-                            casterWorld + Vector3.up * 0.90f, fwd * Quaternion.Euler(-90f, 0f, 0f), destroyImmediate: true);
-                        if (ring != null) { ring.Scale = 0.42f; ring.BindClock(unit.Id, 2.0f); ring.TimeScale = 2.0f; }
-                        if (e.ModelPrefab != null && hasLastCasterWorld)
-                        {
-                            string clip = PickClip(e.Animation, "walk", "stand_ready", "stand");
-                            owner.SpawnIkkiAfterimage(e.ModelPrefab, lastCasterWorld, fwd, clip, 0.05f,
-                                ownerEntryIndex: entryIndex, timeScale: unit.TimeScale, animRate: 0f,
-                                freezeDuration: 0.14f, startAlpha: 0.46f, fadeDelay: 0.04f, fadeDuration: 0.22f,
-                                tint: StanceGhostTint, glow: new Color(0.22f, 0.36f, 0.65f, 1f), hideWithOwner: false);
-                        }
-                        UnitViews.PlaySound(e, SfxDash, 0.78f);
-                    }
-                    return true;
-                }
-
                 if (ev.SecondaryId == TohnoShikiD.CueEvolveSatsujinki)
                 {
                     if (!hidden)
@@ -290,6 +272,9 @@ namespace Fbt.View
 
                 if (ev.SecondaryId == TohnoShikiD.CueEvolvePureNanaya)
                 {
+                    // When Pure Nanaya awakening (jo_fbt QY_G 13.50 s) is active, PureNanayaAwakeningView owns all VFX/SFX/flash.
+                    if (TohnoShikiD.IsPureNanayaAwakeningActive(unit))
+                        return true;
                     if (!hidden)
                     {
                         var wave = owner.SpawnTimed(MdxBurst, unit, -1, null, 0.50f, casterWorld + Vector3.up * 0.12f, fwd, destroyImmediate: true);
@@ -319,8 +304,11 @@ namespace Fbt.View
                         if (circle != null) { circle.Scale = 1.40f; circle.SetTint(TrueTohnoCyanTint); circle.BindClock(unit.Id, 1.8f); circle.TimeScale = 1.8f; }
                         var cut = owner.SpawnTimed(MdxDeathLineCutRed, unit, -1, null, 0.44f, casterWorld + Vector3.up * 0.90f, fwd, destroyImmediate: true);
                         if (cut != null) { cut.Scale = 2.40f; cut.BindClock(unit.Id, 1.5f); cut.TimeScale = 1.5f; }
-                        UnitViews.PlaySound(e, SfxFlash, 1.00f);
-                        UnitViews.PlaySound(e, SfxDeathLineSlice, 0.95f);
+                    }
+                    if (own || !hidden)
+                    {
+                        owner.PlayPositionalSound(SfxTrueTohnoEvolve, casterWorld, unit.TimeScale, unit.Id,
+                            volumeScale: 1.00f, spatial: !own, bypassEnvironmentMuffle: own);
                     }
                     if (own)
                     {
@@ -386,17 +374,27 @@ namespace Fbt.View
                     if (vis)
                     {
                         var cutPos = evPos + Vector3.up * 0.92f;
-                        var cut = owner.SpawnTimed(MdxDeathLineCut, unit, -1, null, 0.28f, cutPos, fwd, destroyImmediate: false);
-                        if (cut != null)
+                        float now = Time.unscaledTime;
+                        if (now - lastDeferredPopFxTime >= DeferredPopVfxCooldown)
                         {
-                            cut.Scale = 1.15f;
-                            cut.BindClock(unit.Id, 1.35f);
-                            cut.TimeScale = 1.35f;
+                            lastDeferredPopFxTime = now;
+                            float yawJitter = ((deferredPopToggle & 1) == 0 ? 18f : -18f);
+                            var cutRot = fwd * Quaternion.Euler(0f, yawJitter, 0f);
+                            var cut = owner.SpawnTimed(MdxDeathLineCut, unit, -1, null, 0.26f, cutPos, cutRot, destroyImmediate: true);
+                            if (cut != null)
+                            {
+                                cut.Scale = 1.05f;
+                                cut.BindClock(unit.Id, 1.50f);
+                                cut.TimeScale = 1.50f;
+                            }
+                            deferredPopToggle++;
                         }
-                        if (Time.unscaledTime - lastDeferredPopSfxTime >= 0.09f)
+                        if (now - lastDeferredPopSfxTime >= DeferredPopSfxCooldown)
                         {
-                            lastDeferredPopSfxTime = Time.unscaledTime;
-                            owner.PlayPositionalSound(SfxDeathLineSlice, cutPos, unit.TimeScale, unit.Id, 0.52f);
+                            lastDeferredPopSfxTime = now;
+                            float pitch = ((deferredPopToggle & 1) == 0) ? 0.96f : 1.04f;
+                            owner.PlayPositionalSound(SfxDeathLineSlice, cutPos, unit.TimeScale, unit.Id,
+                                volumeScale: DeferredPopSfxVolume, pitchScale: pitch);
                         }
                     }
                     return true;

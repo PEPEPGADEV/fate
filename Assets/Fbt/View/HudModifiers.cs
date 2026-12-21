@@ -306,6 +306,45 @@ namespace Fbt.View
             }
         }
 
+        static Texture2D ResolveModifierSourceIcon(Simulation world, Modifier mod)
+        {
+            if (mod == null || !mod.TryGetSource(out var kind, out short index)) return null;
+            return ResolveSourceIcon(world, mod.Caster, kind, index);
+        }
+
+        static Texture2D ResolveSourceIcon(Simulation world, Unit caster, ModifierSourceKind kind, short index)
+        {
+            switch (kind)
+            {
+                case ModifierSourceKind.HeroAbility:
+                {
+                    if (caster == null || index < 0 || index >= caster.Abilities.Count) return null;
+                    var ab = caster.Abilities[index];
+                    var vis = AbilityVisual.For(ab, caster)
+                        ?? (ab.CastFrom != null ? AbilityVisual.For(ab.CastFrom, caster) : null);
+                    return vis?.IconTexture;
+                }
+                case ModifierSourceKind.MasterAbility:
+                {
+                    Unit master = caster == null ? null
+                        : caster.Kind == UnitKind.Master ? caster
+                        : world?.GetMaster(caster);
+                    if (master == null || index < 0 || index >= master.Abilities.Count) return null;
+                    var ab = master.Abilities[index];
+                    var vis = AbilityVisual.For(ab, master)
+                        ?? (ab.CastFrom != null ? AbilityVisual.For(ab.CastFrom, master) : null);
+                    return vis?.IconTexture;
+                }
+                case ModifierSourceKind.Item:
+                {
+                    if (index < 1 || index > (short)ItemCatalog.MaxItemId) return null;
+                    return ItemVisual.IconOf((ItemId)index);
+                }
+                default:
+                    return null;
+            }
+        }
+
         public static void Collect(Simulation world, Unit unit, List<HudBuffInfo> results, bool includeTooltipText = true, Unit viewer = null)
         {
             results.Clear();
@@ -314,26 +353,44 @@ namespace Fbt.View
             if (unit.IsComboProtected)
             {
                 Texture2D icon = null;
-                for (int i = 0; i < unit.Abilities.Count; i++)
+                if (unit.ComboProtectedSourceAbility is Ability comboSrc)
+                    icon = AbilityVisual.For(comboSrc, unit)?.IconTexture;
+                if (icon == null)
                 {
-                    if (unit.Abilities[i].IsCombo)
+                    for (int i = 0; i < unit.Modifiers.Count; i++)
                     {
-                        icon = AbilityVisual.For(unit.Abilities[i])?.IconTexture;
-                        break;
+                        var m = unit.Modifiers[i];
+                        if (!m.GrantsComboProtection) continue;
+                        icon = ResolveModifierSourceIcon(world, m);
+                        if (icon != null) break;
                     }
                 }
+                if (icon == null)
+                {
+                    for (int i = 0; i < unit.Abilities.Count; i++)
+                    {
+                        if (unit.Abilities[i].IsCombo)
+                        {
+                            icon = AbilityVisual.For(unit.Abilities[i], unit)?.IconTexture;
+                            break;
+                        }
+                    }
+                }
+                bool isNonComboProtection = unit.ComboProtectedSourceAbility is Ability srcAbility && !srcAbility.IsCombo;
                 results.Add(new HudBuffInfo
                 {
                     Key = "combo-invuln",
                     Kind = HudBuffKind.Parry,
                     Icon = icon,
-                    Glyph = icon == null ? "КОМБО" : null,
+                    Glyph = icon == null ? (isNonComboProtection ? "НЕУЯЗВ" : "КОМБО") : null,
                     Badge = "НЕУЯЗВ",
                     Remaining = 0f,
                     Fraction = -1f,
-                    Title = "Неуязвимость комбо",
+                    Title = isNonComboProtection ? "Неуязвимость" : "Неуязвимость комбо",
                     Description = includeTooltipText
-                        ? "Герой неуязвим для вражеского урона и эффектов контроля во время комбо."
+                        ? (isNonComboProtection
+                            ? "Герой временно неуязвим и недоступен для эффектов контроля."
+                            : "Герой неуязвим для вражеского урона и эффектов контроля во время комбо.")
                         : null,
                 });
             }
@@ -383,8 +440,9 @@ namespace Fbt.View
                     case DefenseModifier def:
                     {
                         var srcVis = def.SourceAbility >= 0 && def.SourceAbility < unit.Abilities.Count
-                            ? AbilityVisual.For(unit.Abilities[def.SourceAbility])
+                            ? AbilityVisual.For(unit.Abilities[def.SourceAbility], unit)
                             : null;
+                        var icon = srcVis?.IconTexture ?? ResolveModifierSourceIcon(world, def);
                         bool parry = def.Parry != ParryKind.None;
                         string modeDesc = def.Parry == ParryKind.ReflectProjectiles
                             ? "отражает снаряды и блокирует атаки"
@@ -393,8 +451,8 @@ namespace Fbt.View
                         {
                             Key = FormatDefenseKey(def.SourceAbility),
                             Kind = parry ? HudBuffKind.Parry : HudBuffKind.Shield,
-                            Icon = srcVis?.IconTexture,
-                            Glyph = srcVis?.IconTexture == null ? (parry ? "ПАРИР" : "ЩИТ") : null,
+                            Icon = icon,
+                            Glyph = icon == null ? (parry ? "ПАРИР" : "ЩИТ") : null,
                             Badge = FormatLvlBadge(def.Level),
                             Remaining = def.Remaining,
                             Fraction = -1f,
@@ -409,12 +467,13 @@ namespace Fbt.View
                     }
                     case InvisibleModifier inv:
                     {
+                        var icon = ResolveModifierSourceIcon(world, inv) ?? AbilityVisual.InvisibilityIcon;
                         results.Add(new HudBuffInfo
                         {
                             Key = "invisible",
                             Kind = HudBuffKind.Buff,
-                            Icon = AbilityVisual.InvisibilityIcon,
-                            Glyph = AbilityVisual.InvisibilityIcon == null ? "ИНВИЗ" : null,
+                            Icon = icon,
+                            Glyph = icon == null ? "ИНВИЗ" : null,
                             Badge = "ИНВИЗ",
                             Remaining = inv.Remaining,
                             Fraction = -1f,
@@ -815,11 +874,13 @@ namespace Fbt.View
                     case ElectrifiedPropSlowModifier propSlow:
                     {
                         int slowPct = Mathf.RoundToInt(propSlow.SlowPercent);
+                        var icon = ResolveModifierSourceIcon(world, propSlow) ?? AbilityVisual.HeiDIcon;
                         results.Add(new HudBuffInfo
                         {
                             Key = "electrified-prop-slow",
                             Kind = HudBuffKind.Debuff,
-                            Glyph = "ТОК",
+                            Icon = icon,
+                            Glyph = icon == null ? "ТОК" : null,
                             Badge = FormatMinusPct(slowPct),
                             Remaining = propSlow.Remaining,
                             Fraction = propSlow.TotalDuration > 0.001f ? Mathf.Clamp01(propSlow.Remaining / propSlow.TotalDuration) : -1f,
@@ -848,11 +909,13 @@ namespace Fbt.View
                     case LiShuwenDisorientModifier disorient:
                     {
                         bool spinsCamera = Mathf.Abs(disorient.YawDegrees) > 0.1f;
+                        var icon = spinsCamera ? AbilityVisual.LiShuwenRIcon : AbilityVisual.LiShuwenShadowFIcon;
                         results.Add(new HudBuffInfo
                         {
                             Key = "li-shuwen-disorient",
                             Kind = HudBuffKind.Debuff,
-                            Glyph = "ДЕЗОР",
+                            Icon = icon,
+                            Glyph = icon == null ? "ДЕЗОР" : null,
                             Badge = FormatTenths(disorient.Remaining),
                             Remaining = disorient.Remaining,
                             Fraction = disorient.TotalDuration > 0.001f ? Mathf.Clamp01(disorient.Remaining / disorient.TotalDuration) : -1f,
@@ -931,11 +994,13 @@ namespace Fbt.View
                     case TohnoShikiRSlowModifier tsSlow:
                     {
                         int slowPct = Mathf.RoundToInt(tsSlow.SlowPercent);
+                        var icon = AbilityVisual.TohnoShikiRIcon;
                         results.Add(new HudBuffInfo
                         {
                             Key = "tohno-r-slow",
                             Kind = HudBuffKind.Debuff,
-                            Glyph = "ЗАМЕДЛ",
+                            Icon = icon,
+                            Glyph = icon == null ? "ЗАМЕДЛ" : null,
                             Badge = FormatMinusPct(slowPct),
                             Remaining = tsSlow.Remaining,
                             Fraction = tsSlow.TotalDuration > 0.001f ? Mathf.Clamp01(tsSlow.Remaining / tsSlow.TotalDuration) : -1f,
@@ -949,11 +1014,13 @@ namespace Fbt.View
                     case TohnoResonanceModifier tohnoRes:
                     {
                         int dmgPct = Mathf.RoundToInt(tohnoRes.OutgoingDamagePct);
+                        var icon = AbilityVisual.For(TohnoShikiD.Of(unit), unit)?.IconTexture ?? AbilityVisual.TohnoShikiDIcon;
                         results.Add(new HudBuffInfo
                         {
                             Key = "tohno-resonance",
                             Kind = HudBuffKind.Buff,
-                            Glyph = "РИТМ",
+                            Icon = icon,
+                            Glyph = icon == null ? "РИТМ" : null,
                             Badge = FormatPlusPct(dmgPct),
                             Remaining = tohnoRes.Remaining,
                             Fraction = tohnoRes.TotalDuration > 0.001f ? Mathf.Clamp01(tohnoRes.Remaining / tohnoRes.TotalDuration) : -1f,
@@ -964,33 +1031,16 @@ namespace Fbt.View
                         });
                         break;
                     }
-                    case TohnoAnemiaModifier tohnoAnemia:
-                    {
-                        int slowPct = Mathf.RoundToInt(tohnoAnemia.MoveSpeedSlowPct);
-                        int ampPct = Mathf.RoundToInt(tohnoAnemia.IncomingDamageAmpPct);
-                        results.Add(new HudBuffInfo
-                        {
-                            Key = "tohno-anemia",
-                            Kind = HudBuffKind.Debuff,
-                            Glyph = "АНЕМ",
-                            Badge = FormatMinusPct(slowPct),
-                            Remaining = tohnoAnemia.Remaining,
-                            Fraction = tohnoAnemia.TotalDuration > 0.001f ? Mathf.Clamp01(tohnoAnemia.Remaining / tohnoAnemia.TotalDuration) : -1f,
-                            Title = "Анемия",
-                            Description = includeTooltipText
-                                ? $"Перегрузка от Мистических глаз: скорость передвижения снижена на {slowPct}%, получаемый урон увеличен на {ampPct}%."
-                                : null,
-                        });
-                        break;
-                    }
                     case TohnoVoidBanishModifier voidBanish:
                     {
                         bool falling = voidBanish.Stage == TohnoVoidBanishModifier.StageFalling;
+                        var icon = AbilityVisual.SatsujinkiFIcon;
                         results.Add(new HudBuffInfo
                         {
                             Key = "tohno-void-banish",
                             Kind = HudBuffKind.Debuff,
-                            Glyph = "РАЗЛ",
+                            Icon = icon,
+                            Glyph = icon == null ? "РАЗЛ" : null,
                             Badge = falling ? "ПАДЕНИЕ" : "ПУСТОТА",
                             Remaining = voidBanish.Remaining,
                             Fraction = (voidBanish.BanishDuration + voidBanish.DropDuration) > 0.01f
@@ -998,7 +1048,11 @@ namespace Fbt.View
                                 : -1f,
                             Title = "Разлом Смерти",
                             Description = includeTooltipText
-                                ? (falling ? "Сброс с высоты: при приземлении нанесёт тяжёлый урон и оглушит." : "Поглощён разломом земли; после изгнания рухнет с неба.")
+                                ? DescriptionBlocks.Create()
+                                    .Summary(falling
+                                        ? "Сброс с высоты рядом с Тоно: при приземлении нанесёт тяжёлый магический урон."
+                                        : "Поглощён разломом земли; после изгнания рухнет с неба рядом с Тоно с тяжёлым уроном.")
+                                    .ToString()
                                 : null,
                         });
                         break;
@@ -1007,21 +1061,42 @@ namespace Fbt.View
                     {
                         int curVis = Mathf.RoundToInt(mysticEyes.CurrentVisionRadius);
                         int startVis = Mathf.RoundToInt(mysticEyes.StartVisionRadius);
+                        var eyesIcon = AbilityVisual.TohnoShikiEyesIcon;
+                        var eyesAb = TohnoShikiCombo.Of(unit);
+                        int roundRestore = Mathf.RoundToInt(eyesAb?.RoundVisionRestore ?? 25f);
                         if (mysticEyes.Active)
                         {
                             int dmgPct = Mathf.RoundToInt(mysticEyes.OutgoingDamagePct);
                             int msPct = Mathf.RoundToInt(mysticEyes.MoveSpeedPct);
+                            bool trueTohno = TohnoShikiD.IsTrueTohno(unit);
+                            int sliceLvl = eyesAb?.EffectiveProjectileSliceMaxLevel(unit) ?? 1;
+                            int qBoostLvl = (TohnoShikiQ.Of(unit)?.CombatLevel ?? 2) + 1;
+                            string keyLabel = trueTohno ? "D" : "F";
+                            string combatBonus = dmgPct > 0
+                                ? $"+{DescriptionBlocks.Val($"{dmgPct}%")} урона · +{DescriptionBlocks.Val($"{msPct}%")} скорости"
+                                : $"+{DescriptionBlocks.Val($"{msPct}%")} скорости";
+                            if (trueTohno)
+                                combatBonus += $" · Q — {DescriptionBlocks.Guard($"LVL {qBoostLvl}")}";
                             results.Add(new HudBuffInfo
                             {
                                 Key = "tohno-mystic-eyes",
                                 Kind = HudBuffKind.Buff,
-                                Glyph = "ГЛАЗА",
+                                Icon = eyesIcon,
+                                Glyph = eyesIcon == null ? "ГЛАЗА" : null,
                                 Badge = FormatInt(curVis),
                                 Remaining = -1f,
                                 Fraction = 1f - mysticEyes.VisionStrain01,
                                 Title = "Мистические глаза восприятия смерти",
                                 Description = includeTooltipText
-                                    ? $"Очки сняты: +{dmgPct}% исходящего урона, +{msPct}% скорости передвижения; разрезает вражеские снаряды LVL 1 перед собой. Обзор постоянно падает на всю игру (сейчас {curVis} из {startVis}). Нажмите G снова, чтобы надеть очки."
+                                    ? DescriptionBlocks.Create()
+                                        .Summary($"Очки сняты. Повторное нажатие {DescriptionBlocks.Val(keyLabel)} возвращает очки.")
+                                        .Stat("Бонус боя", combatBonus)
+                                        .Stat("Зрение", trueTohno
+                                            ? $"{DescriptionBlocks.Guard("истинное зрение")} · {DescriptionBlocks.Guard("сквозь здания")}"
+                                            : DescriptionBlocks.Guard("истинное зрение (без обзора союзников)"))
+                                        .Stat("Срез снарядов", $"до {DescriptionBlocks.Guard($"LVL {sliceLvl}")} перед собой")
+                                        .Stat("Обзор", $"{DescriptionBlocks.Val($"{curVis} / {startVis}")} {DescriptionBlocks.Muted($"(снижается; +{roundRestore} за раунд)")}")
+                                        .ToString()
                                     : null,
                             });
                         }
@@ -1031,13 +1106,17 @@ namespace Fbt.View
                             {
                                 Key = "tohno-vision-loss",
                                 Kind = HudBuffKind.Debuff,
-                                Glyph = "ЗРЕНИЕ",
+                                Icon = eyesIcon,
+                                Glyph = eyesIcon == null ? "ЗРЕНИЕ" : null,
                                 Badge = FormatInt(curVis),
                                 Remaining = -1f,
                                 Fraction = 1f - mysticEyes.VisionStrain01,
                                 Title = "Ослабленное зрение",
                                 Description = includeTooltipText
-                                    ? $"Нагрузка от Мистических глаз навсегда ограничила радиус обзора до {curVis} из {startVis} до конца игры."
+                                    ? DescriptionBlocks.Create()
+                                        .Summary("Нагрузка от Мистических глаз временно ограничила радиус обзора.")
+                                        .Stat("Текущий обзор", $"{DescriptionBlocks.Val($"{curVis} / {startVis}")} {DescriptionBlocks.Muted($"(+{roundRestore} в новом раунде)")}")
+                                        .ToString()
                                     : null,
                             });
                         }
@@ -1048,22 +1127,28 @@ namespace Fbt.View
                         int totalDmg = Mathf.RoundToInt(tDef.TotalDeferredDamage);
                         float frac = tDef.PeakDamage > 0.5f ? Mathf.Clamp01(tDef.TotalDeferredDamage / tDef.PeakDamage) : 1f;
                         var combo = TrueTohnoCombo.Of(tDef.Caster);
+                        int execPct = Mathf.RoundToInt(combo?.ExecuteHpPercent ?? 30f);
                         bool execReady = combo != null && TrueTohnoCombo.IsExecuteThresholdMet(tDef.Caster, unit, combo.ExecuteHpPercent);
                         string desc = null;
                         if (includeTooltipText)
                         {
-                            string execNote = execReady
-                                ? " Цель в пороге мгновенной казни G «Смертельный выпад» (<35% эффективного здоровья)!"
-                                : " Способность G «Смертельный выпад» взрывает весь этот запас при ударе и мгновенно казнит цель при <35% эффективного здоровья.";
-                            desc = tDef.DecayDelayRemaining > 0.05f
-                                ? $"Накоплено {totalDmg} отложенного урона от Истинного Тоно. Попадания R или способностями при открытых Мистических глазах (D) постепенно раскрывают этот урон. Спад начнётся через {tDef.DecayDelayRemaining:0.0} с (нельзя развеять).{execNote}"
-                                : $"Накоплено {totalDmg} отложенного урона от Истинного Тоно (угасает). Попадания R или способностями при открытых Мистических глазах (D) постепенно раскрывают этот урон (нельзя развеять).{execNote}";
+                            var b = DescriptionBlocks.Create()
+                                .Summary("Отложенный урон линиями смерти от Истинного Тоно (нельзя развеять).")
+                                .Stat("Запас урона", $"{DescriptionBlocks.Accent(totalDmg.ToString())} {DescriptionBlocks.Muted(tDef.DecayDelayRemaining > 0.05f ? $"· угасание через {tDef.DecayDelayRemaining:0.0} с" : "· угасает")}")
+                                .Stat("Потолок лечения", $"здоровье не выше (макс. − {DescriptionBlocks.Val(totalDmg.ToString())})")
+                                .Stat("Раскрытие", "удары R или при открытых глазах (D) добирают запас");
+                            b.Note(execReady
+                                ? $"{DescriptionBlocks.Ctrl("Порог казни достигнут!")} G («Смертельный выпад») мгновенно убьёт цель (<{execPct}% эфф. здоровья)."
+                                : $"G («Смертельный выпад») взрывает весь запас и казнит при эффективном здоровье ниже {execPct}%.");
+                            desc = b.ToString();
                         }
+                        var deferredIcon = execReady ? AbilityVisual.TrueTohnoComboIcon : AbilityVisual.TohnoShikiEyesIcon;
                         results.Add(new HudBuffInfo
                         {
                             Key = FormatIndexedKey("tohno-deferred-dmg-", TohnoDeferredKeys, -1, LargeTohnoDeferredKeys, tDef.Caster?.Id ?? -1),
                             Kind = HudBuffKind.Debuff,
-                            Glyph = execReady ? "КАЗНЬ" : "ЛИНИИ",
+                            Icon = deferredIcon,
+                            Glyph = deferredIcon == null ? (execReady ? "КАЗНЬ" : "ЛИНИИ") : null,
                             Badge = FormatInt(totalDmg),
                             Remaining = tDef.DecayDelayRemaining > 0.05f ? tDef.DecayDelayRemaining : 0f,
                             Fraction = frac,
@@ -1141,7 +1226,6 @@ namespace Fbt.View
             CollectLeiHengAmmoBuff(unit, results, includeTooltipText);
             CollectMetalBatStatusBuffs(unit, results, includeTooltipText);
             CollectHeiStatusBuffs(world, unit, results, includeTooltipText, viewer);
-            CollectTohnoShikiStatusBuffs(unit, results, includeTooltipText);
             AddValencinaBuffs(world, unit, results, includeTooltipText, viewer);
 
             if (!addedYellowHarpoon && VespaE.Of(unit) is VespaE vespaE && vespaE.HarpoonStacks > 0)
@@ -1197,11 +1281,18 @@ namespace Fbt.View
 
             if (unit.IsDirectOnly && !unit.IsComboProtected)
             {
+                var directSrc = unit.DirectOnlySourceAbility;
+                var directIcon = directSrc != null
+                    ? AbilityVisual.For(directSrc, unit)?.IconTexture
+                    : (unit.Kind == UnitKind.Master && unit.MasterState == MasterState.LenLastStand
+                        ? AbilityVisual.LenFIcon
+                        : null);
                 results.Add(new HudBuffInfo
                 {
                     Key = "direct-only",
                     Kind = HudBuffKind.Shield,
-                    Glyph = "УКЛОН",
+                    Icon = directIcon,
+                    Glyph = directIcon == null ? "УКЛОН" : null,
                     Badge = "УКЛОН",
                     Remaining = 0f,
                     Fraction = -1f,
@@ -1216,7 +1307,7 @@ namespace Fbt.View
             {
                 var ability = unit.Abilities[i];
                 if (!ability.IsToggleOn(unit) || ability is IRightClickToggleAbility) continue;
-                var vis = AbilityVisual.For(ability);
+                var vis = AbilityVisual.For(ability, unit);
                 results.Add(new HudBuffInfo
                 {
                     Key = FormatToggleKey(i),
@@ -1235,12 +1326,39 @@ namespace Fbt.View
 
             if (unit.IsStunned)
             {
-                float stunRem = unit.MaxStunRemaining;
+                Modifier stunSource = null;
+                float stunRem = 0f;
+                for (int i = 0; i < unit.Modifiers.Count; i++)
+                {
+                    var m = unit.Modifiers[i];
+                    if (!m.Stuns) continue;
+                    if (m.Remaining > stunRem || (stunSource == null && m.Remaining >= stunRem))
+                    {
+                        stunRem = m.Remaining;
+                        stunSource = m;
+                    }
+                    else if (Mathf.Approximately(m.Remaining, stunRem) && stunSource != null && !(stunSource is StunModifier) && m is StunModifier)
+                    {
+                        stunSource = m;
+                    }
+                }
+                var stunIcon = ResolveModifierSourceIcon(world, stunSource);
+                if (stunIcon == null)
+                {
+                    for (int i = 0; i < unit.Modifiers.Count; i++)
+                    {
+                        var m = unit.Modifiers[i];
+                        if (!m.Stuns || m == stunSource) continue;
+                        stunIcon = ResolveModifierSourceIcon(world, m);
+                        if (stunIcon != null) break;
+                    }
+                }
                 results.Add(new HudBuffInfo
                 {
                     Key = "stun",
                     Kind = HudBuffKind.Debuff,
-                    Glyph = "СТАН",
+                    Icon = stunIcon,
+                    Glyph = stunIcon == null ? "СТАН" : null,
                     Badge = "СТАН",
                     Remaining = stunRem,
                     Fraction = -1f,
@@ -1459,122 +1577,6 @@ namespace Fbt.View
                             : "На герое активна боевая метка врага — при завершении серии последует детонация.",
                     });
                 }
-            }
-        }
-
-        static void CollectTohnoShikiStatusBuffs(Unit unit, List<HudBuffInfo> results, bool includeTooltipText)
-        {
-            if (!(TohnoShikiD.Of(unit) is TohnoShikiD d))
-                return;
-
-            int max = Mathf.Max(1, d.MaxStacks);
-            int tohno = d.TohnoStacks;
-            int nanaya = d.NanayaStacks(unit);
-            int lenFloor = d.NanayaFloor(unit);
-
-            results.Add(new HudBuffInfo
-            {
-                Key = "tohno-stacks",
-                Kind = HudBuffKind.Buff,
-                Glyph = "ТОНО",
-                Badge = FormatInt(tohno),
-                Remaining = 0f,
-                Fraction = Mathf.Clamp01(tohno / (float)max),
-                Title = "Заряды Тоно",
-                Description = includeTooltipText
-                    ? $"Накоплено {tohno} из {max} (сохраняются на весь матч). +{d.SkillHitStacks} за каждого поражённого врага способностями Тоно, +1 каждую секунду при снятых очках (G), −{d.KillTohnoPenalty} за убийство вражеского героя."
-                    : null,
-            });
-
-            string nanayaDesc = null;
-            if (includeTooltipText)
-            {
-                string lenPart = lenFloor > 0
-                    ? $" Мастер Лен даёт постоянный несгораемый бонус +{lenFloor} (не опускается ниже {lenFloor})."
-                    : $" С мастером Лен получает постоянный несгораемый бонус +{d.LenMasterNanayaBonus}.";
-                nanayaDesc = $"Накоплено {nanaya} из {max} (сохраняются на весь матч). +{d.SkillHitStacks} за каждого поражённого врага способностями Нанаи, +{d.KillNanayaGain} за убийство вражеского героя, −{d.DeathNanayaPenalty} за смерть.{lenPart}";
-            }
-
-            results.Add(new HudBuffInfo
-            {
-                Key = "nanaya-stacks",
-                Kind = HudBuffKind.Parry,
-                Glyph = "НАНАЯ",
-                Badge = FormatInt(nanaya),
-                Remaining = 0f,
-                Fraction = Mathf.Clamp01(nanaya / (float)max),
-                Title = "Заряды Нанаи",
-                Description = nanayaDesc,
-            });
-
-            if (d.Evolution != TohnoEvolution.None)
-            {
-                bool saju = d.Evolution == TohnoEvolution.Satsujinki;
-                bool trueTohno = d.Evolution == TohnoEvolution.TrueTohno;
-                results.Add(new HudBuffInfo
-                {
-                    Key = "tohno-evolution",
-                    Kind = (saju || trueTohno) ? HudBuffKind.Buff : HudBuffKind.Parry,
-                    Glyph = trueTohno ? "ИСТ" : (saju ? "САЦУ" : "НАН+"),
-                    Badge = "100",
-                    Remaining = -1f,
-                    Fraction = 1f,
-                    Title = trueTohno
-                        ? "Пробуждение: Истинный Тоно"
-                        : (saju ? "Пробуждение: Сацудзинки" : "Пробуждение: Чистый Наная"),
-                    Description = includeTooltipText
-                        ? (trueTohno
-                            ? "Смена стойки на D отключена: способности накладывают отложенный урон, постепенно раскрывающийся от R или с открытыми глазами. Мистические глаза перенесены на F, а на G открыт «Смертельный выпад» (казнь при эффективном здоровье ниже 35%)."
-                            : (saju
-                                ? "Обе стойки сохранены. Способность F в стойке Тоно заменена на Разлом Смерти; повязка (G) снимается быстрее и медленнее снижает обзор."
-                                : "Стойка Тоно навсегда отключена. Рывки Нанаи быстрее, перехват F оглушает врагов, а убийства сбрасывают Q и F."))
-                        : null,
-                });
-            }
-            else
-            {
-                var mind = d.GetMindState(unit);
-                if (mind != TohnoMindState.Neutral)
-                {
-                    results.Add(new HudBuffInfo
-                    {
-                        Key = "tohno-mind-state",
-                        Kind = mind == TohnoMindState.Balance ? HudBuffKind.Buff : (mind == TohnoMindState.TohnoDominant ? HudBuffKind.Buff : HudBuffKind.Parry),
-                        Glyph = mind == TohnoMindState.Balance ? "БАЛ" : (mind == TohnoMindState.TohnoDominant ? "ГЛАЗ" : "КРОВЬ"),
-                        Badge = mind == TohnoMindState.Balance ? "РИТМ" : (mind == TohnoMindState.TohnoDominant ? "ТОНО" : "НАНАЯ"),
-                        Remaining = -1f,
-                        Fraction = -1f,
-                        Title = mind == TohnoMindState.Balance
-                            ? "Состояние: Равновесие"
-                            : (mind == TohnoMindState.TohnoDominant ? "Состояние: Перекос Тоно" : "Состояние: Кровь Нанаи"),
-                        Description = includeTooltipText
-                            ? (mind == TohnoMindState.Balance
-                                ? "Ритм смены стойки (D) усилен: длиннее шаг, быстрее откат и бонус к урону следующей атаки."
-                                : (mind == TohnoMindState.TohnoDominant
-                                    ? "Шире сектор разреза снарядов в G (на 50+ зарядах — до LVL 2), но удержание G дольше 6 с вызывает анемию после надевания очков."
-                                    : "Рывки Нанаи быстрее, убийства сокращают перезарядку Q/W/E на 40%, но после убийства на 3.5 с фиксируется стойка Нанаи."))
-                            : null,
-                    });
-                }
-            }
-
-            if (d.BloodlustLockRemaining > 0.05f)
-            {
-                results.Add(new HudBuffInfo
-                {
-                    Key = "tohno-bloodlust-lock",
-                    Kind = HudBuffKind.Debuff,
-                    Glyph = "СРЫВ",
-                    Badge = "НАНАЯ",
-                    Remaining = d.BloodlustLockRemaining,
-                    Fraction = d.NanayaBloodlustLockDuration > 0.01f
-                        ? Mathf.Clamp01(d.BloodlustLockRemaining / d.NanayaBloodlustLockDuration)
-                        : -1f,
-                    Title = "Срыв в Нанаю",
-                    Description = includeTooltipText
-                        ? "Кровь убийцы подавляет рассудок: возврат в стойку Тоно временно заблокирован."
-                        : null,
-                });
             }
         }
     }

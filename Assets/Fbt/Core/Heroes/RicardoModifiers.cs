@@ -167,6 +167,23 @@ namespace Fbt.Core
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
         internal override bool RemovedOnCasterLoadoutChange => true;
 
+        internal override int DamageRecapAbilityIndex(Unit caster)
+        {
+            if (caster == null || Parent == null) return -1;
+            int id = Parent.Id;
+            if (RicardoCombo.Of(caster) is RicardoCombo combo && combo.Protected && combo.VictimId == id)
+                return caster.abilities.IndexOf(combo);
+            if (RicardoR.Of(caster) is RicardoR carry && carry.Carrying && carry.VictimId == id)
+                return caster.abilities.IndexOf(carry);
+            if (RicardoF.Of(caster) is RicardoF counterF && counterF.IsCounterLocking(id))
+                return caster.abilities.IndexOf(counterF);
+            if (RicardoE.Of(caster) is RicardoE counterE && counterE.IsCounterLocking(id))
+                return caster.abilities.IndexOf(counterE);
+            if (RicardoT.Of(caster) is RicardoT counterT && counterT.IsCounterLocking(id))
+                return caster.abilities.IndexOf(counterT);
+            return -1;
+        }
+
         public static RicardoGrabHoldModifier Of(Unit unit, Unit caster = null)
         {
             if (unit == null) return null;

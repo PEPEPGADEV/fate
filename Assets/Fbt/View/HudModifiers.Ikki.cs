@@ -113,11 +113,13 @@ namespace Fbt.View
         {
             float msLoss = drain.Stacks * IkkiTalents.CursedShuraMoveSpeedDrainPerStack;
             float castPenalty = drain.CastTimePenalty;
+            var icon = AbilityVisual.IkkiFIcon;
             results.Add(new HudBuffInfo
             {
                 Key = "ikki-shura-drain",
                 Kind = HudBuffKind.Debuff,
-                Glyph = "ИСТОЩ",
+                Icon = icon,
+                Glyph = icon == null ? "ИСТОЩ" : null,
                 Badge = FormatIkkiDrainBadge(drain.StatDrain),
                 Remaining = 0f,
                 Fraction = -1f,

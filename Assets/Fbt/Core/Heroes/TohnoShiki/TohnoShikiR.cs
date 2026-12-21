@@ -35,7 +35,7 @@ namespace Fbt.Core
         public float SlowDuration { get; private set; } = 1.50f;
         public float WindupDuration { get; private set; } = 0.66f;
         public float LeapDistance { get; private set; } = 750f;
-        public float LeapDuration { get; private set; } = 1.60f;
+        public float LeapDuration { get; private set; } = 1.10f;
         public float LeapHeight { get; private set; } = 255f;
         public float HitRadius { get; private set; } = 200f;
         public float CollisionRadius { get; private set; } = 120f;
@@ -44,8 +44,8 @@ namespace Fbt.Core
         public float SlashInterval { get; private set; } = 0.02f;
         public float SlashRadius { get; private set; } = 300f;
         public float DamagePerSlashMult { get; private set; } = 0.26f;
-        public float InitialStunDuration { get; private set; } = 1.50f;
-        public float SlashStunDuration { get; private set; } = 0.70f;
+        public float InitialStunDuration { get; private set; } = 0f;
+        public float SlashStunDuration { get; private set; } = 0f;
         public float MissRecoveryLock { get; private set; } = 0.44f;
 
         public TohnoRPhase Phase { get; internal set; }
@@ -56,8 +56,6 @@ namespace Fbt.Core
         public Vector2 ImpactCenter { get; internal set; }
         public int SlashesDone { get; internal set; }
         public float NextSlashAt { get; internal set; }
-
-        readonly List<int> stackHitIds = new List<int>(4);
 
         public static TohnoShikiR Of(Unit unit) => unit?.FindAbility<TohnoShikiR>();
 
@@ -75,7 +73,7 @@ namespace Fbt.Core
                 SlowDuration = Math.Max(0f, Kv1.Float(values, "slow_duration", 1.50f)),
                 WindupDuration = Math.Max(0f, Kv1.Float(values, "windup_duration", 0.66f)),
                 LeapDistance = Math.Max(50f, Kv1.Float(values, "leap_distance", 750f)),
-                LeapDuration = Math.Max(0.05f, Kv1.Float(values, "leap_duration", 1.60f)),
+                LeapDuration = Math.Max(0.05f, Kv1.Float(values, "leap_duration", 1.10f)),
                 LeapHeight = Math.Max(0f, Kv1.Float(values, "leap_height", 255f)),
                 HitRadius = Math.Max(30f, Kv1.Float(values, "hit_radius", 200f)),
                 CollisionRadius = Math.Max(20f, Kv1.Float(values, "collision_radius", 120f)),
@@ -84,8 +82,8 @@ namespace Fbt.Core
                 SlashInterval = Math.Max(0.005f, Kv1.Float(values, "slash_interval", 0.02f)),
                 SlashRadius = Math.Max(50f, Kv1.Float(values, "slash_radius", 300f)),
                 DamagePerSlashMult = Math.Max(0f, Kv1.Float(values, "damage_per_slash_mult", 0.26f)),
-                InitialStunDuration = Math.Max(0f, Kv1.Float(values, "initial_stun_duration", 1.50f)),
-                SlashStunDuration = Math.Max(0f, Kv1.Float(values, "slash_stun_duration", 0.70f)),
+                InitialStunDuration = Math.Max(0f, Kv1.Float(values, "initial_stun_duration", 0f)),
+                SlashStunDuration = Math.Max(0f, Kv1.Float(values, "slash_stun_duration", 0f)),
                 MissRecoveryLock = Math.Max(0f, Kv1.Float(values, "miss_recovery_lock", 0.44f)),
             };
         }
@@ -153,7 +151,6 @@ namespace Fbt.Core
             ImpactCenter = default;
             SlashesDone = 0;
             NextSlashAt = 0f;
-            stackHitIds.Clear();
             EmitCue(sim, caster, CueWindup, caster.Position);
         }
 
@@ -222,23 +219,9 @@ namespace Fbt.Core
             float u = Math.Clamp(Timer / dur, 0f, 1f);
             var desired = Vector2.Lerp(LeapStart, LeapEnd, u);
 
-            bool hitWall = false;
-            if (sim.Nav != null && sim.Nav.IsLoaded)
-            {
-                if (!sim.Nav.TraceDashSegment(prevPos, desired, out var safePos))
-                {
-                    caster.Position = safePos;
-                    hitWall = true;
-                }
-                else
-                {
-                    caster.Position = desired;
-                }
-            }
-            else
-            {
-                caster.Position = sim.ClampBlink(prevPos, desired);
-            }
+            caster.Position = sim.Nav != null && sim.Nav.IsLoaded
+                ? desired
+                : sim.ClampBlink(prevPos, desired);
 
             int baseAtkLvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
 
@@ -257,23 +240,17 @@ namespace Fbt.Core
                     blockedDamage: estSingle, attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
                 if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
                 {
-                    caster.Position = TohnoShikiD.SettleLanding(sim, caster.Position, prevPos);
+                    caster.Position = SettleInLeapZone(sim, caster.Position, LeapStart);
                     ResetState();
                     return;
                 }
 
                 ImpactCenter = hitTarget.Position;
-                caster.Position = ResolveThroughLanding(sim, caster.Position, hitTarget.Position, dir);
+                caster.Position = ResolveThroughLanding(sim, hitTarget.Position, dir);
                 sim.RecordBlink(caster, prevPos);
 
                 if (InitialStunDuration > 0f && hitTarget.IsAlive)
                     sim.ApplyModifier<StunModifier>(hitTarget, caster, InitialStunDuration, isDirect: false);
-
-                if (!stackHitIds.Contains(hitTarget.Id))
-                {
-                    stackHitIds.Add(hitTarget.Id);
-                    TohnoShikiD.RecordTohnoSkillHit(sim, caster, hitTarget);
-                }
 
                 if (!caster.IsAlive || caster.IsStunned)
                 {
@@ -289,9 +266,9 @@ namespace Fbt.Core
                 return;
             }
 
-            if (u >= 1f - 1e-5f || hitWall)
+            if (u >= 1f - 1e-5f)
             {
-                caster.Position = TohnoShikiD.SettleLanding(sim, caster.Position, prevPos);
+                caster.Position = SettleInLeapZone(sim, caster.Position, LeapStart);
                 if (MissRecoveryLock > 0f)
                 {
                     Phase = TohnoRPhase.MissRecovery;
@@ -362,7 +339,7 @@ namespace Fbt.Core
             // Combos and higher-LVL dashes defeat our leap cleanly without cancelling the enemy dash.
             if (enemyIsCombo || defLvl > atkLvl)
             {
-                caster.Position = TohnoShikiD.SettleLanding(sim, caster.Position, prevPos);
+                caster.Position = SettleInLeapZone(sim, caster.Position, LeapStart);
                 sim.EmitEvent(caster.Id, defLvl == atkLvl ? SimEventKind.AttackClash : SimEventKind.DefensePierced);
                 ResetState();
                 return true;
@@ -373,7 +350,7 @@ namespace Fbt.Core
             {
                 if (defLvl >= atkLvl)
                 {
-                    caster.Position = TohnoShikiD.SettleLanding(sim, caster.Position, prevPos);
+                    caster.Position = SettleInLeapZone(sim, caster.Position, LeapStart);
                     sim.EmitEvent(clashEnemy.Id, SimEventKind.DefenseParried);
                     using (sim.BeginAbilityDamageScope(clashEnemy, enemyDash.AbilityIndex))
                         dashAb.OnDefenseParried(sim, clashEnemy, dir);
@@ -386,7 +363,7 @@ namespace Fbt.Core
             // Equal-LVL clash: end our leap cleanly; only cancel enemy dash if it is not unstoppable.
             if (defLvl == atkLvl)
             {
-                caster.Position = TohnoShikiD.SettleLanding(sim, caster.Position, prevPos);
+                caster.Position = SettleInLeapZone(sim, caster.Position, LeapStart);
                 sim.EmitEvent(caster.Id, SimEventKind.AttackClash);
                 if (!enemyUnstoppable && clashEnemy.Dash == enemyDash)
                 {
@@ -464,15 +441,8 @@ namespace Fbt.Core
                         attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
                     if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
 
-                    int preTohno = TohnoShikiD.Of(caster)?.TohnoStacks ?? 0;
-                    bool wasAlive = u.IsAlive;
                     float dealt = sim.ApplyMagicalDamage(caster, u, raw, isDirect: false);
                     bool countered = raw > 0f && sim.WasHitCountered(caster, u, dealt);
-                    if (!countered && !stackHitIds.Contains(u.Id))
-                    {
-                        stackHitIds.Add(u.Id);
-                        TohnoShikiD.RecordTohnoSkillHit(sim, caster, u, preTohno, killedByHit: wasAlive && !u.IsAlive);
-                    }
                     if (!countered && dealt > 0f)
                         TohnoShikiD.OnTrueTohnoSkillDamage(sim, caster, u, this, dealt);
                     if (u.IsAlive && SlashStunDuration > 0f && !countered)
@@ -502,18 +472,21 @@ namespace Fbt.Core
                 ResetState();
         }
 
-        Vector2 ResolveThroughLanding(Simulation sim, Vector2 casterPos, Vector2 targetPos, Vector2 dir)
+        Vector2 ResolveThroughLanding(Simulation sim, Vector2 targetPos, Vector2 dir)
         {
             var desiredLand = targetPos + dir * ThroughDistance;
+            return SettleInLeapZone(sim, desiredLand, LeapStart);
+        }
+
+        static Vector2 SettleInLeapZone(Simulation sim, Vector2 pos, Vector2 leapStart)
+        {
             if (sim.Nav != null && sim.Nav.IsLoaded)
             {
-                if (sim.Nav.TraceDashSegment(targetPos, desiredLand, out var safe))
-                    return sim.Nav.IsWalkablePoint(desiredLand.X, desiredLand.Y)
-                        ? desiredLand
-                        : sim.Nav.SettleDashPosition(desiredLand, targetPos);
-                return sim.Nav.SettleDashPosition(safe, targetPos);
+                byte startZone = sim.Nav.ZoneId(leapStart.X, leapStart.Y);
+                ushort startComponent = startZone != MapNavGrid.ZoneOutside ? sim.Nav.ComponentId(leapStart.X, leapStart.Y) : (ushort)0;
+                return sim.SettleOnNav(pos, startZone, startComponent);
             }
-            return sim.ClampBlink(casterPos, desiredLand);
+            return sim.ClampBlink(leapStart, pos);
         }
 
         static float SegmentProgress(Vector2 point, Vector2 from, Vector2 delta, float lenSq) =>
@@ -522,9 +495,9 @@ namespace Fbt.Core
         void CancelLeapAndReset(Simulation sim, Unit caster)
         {
             if (Phase == TohnoRPhase.Leaping && caster != null && sim != null
-                && sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.IsWalkablePoint(caster.Position.X, caster.Position.Y))
+                && sim.Nav != null && sim.Nav.IsLoaded)
             {
-                caster.Position = sim.Nav.SettleDashPosition(caster.Position, LeapStart);
+                caster.Position = SettleInLeapZone(sim, caster.Position, LeapStart);
             }
             ResetState();
         }
@@ -539,7 +512,6 @@ namespace Fbt.Core
             ImpactCenter = default;
             SlashesDone = 0;
             NextSlashAt = 0f;
-            stackHitIds.Clear();
         }
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick) => CancelLeapAndReset(sim, caster);
@@ -572,9 +544,6 @@ namespace Fbt.Core
             w.Write(ImpactCenter.Y);
             w.Write(SlashesDone);
             w.Write(NextSlashAt);
-            w.Write((byte)Math.Min(stackHitIds.Count, 64));
-            for (int i = 0; i < Math.Min(stackHitIds.Count, 64); i++)
-                w.Write(stackHitIds[i]);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -587,7 +556,6 @@ namespace Fbt.Core
             var impactCenter = new Vector2(r.ReadSingle(), r.ReadSingle());
             int slashesDone = r.ReadInt32();
             float nextSlashAt = r.ReadSingle();
-            int hitCount = r.ReadByte();
 
             if (phaseRaw > (byte)TohnoRPhase.MissRecovery
                 || !float.IsFinite(timer) || timer < 0f || timer > 60f
@@ -596,18 +564,8 @@ namespace Fbt.Core
                 || !Simulation.IsFinite(leapEnd)
                 || !Simulation.IsFinite(impactCenter)
                 || slashesDone < 0 || slashesDone > 100
-                || !float.IsFinite(nextSlashAt) || nextSlashAt < 0f || nextSlashAt > 60f
-                || hitCount > 64)
+                || !float.IsFinite(nextSlashAt) || nextSlashAt < 0f || nextSlashAt > 60f)
                 throw new InvalidDataException("Bad TohnoShikiR state.");
-
-            stackHitIds.Clear();
-            for (int i = 0; i < hitCount; i++)
-            {
-                int id = r.ReadInt32();
-                if (id < 0 || sim.GetUnit(id) == null)
-                    throw new InvalidDataException("Bad TohnoShikiR stack hit id.");
-                stackHitIds.Add(id);
-            }
 
             Phase = (TohnoRPhase)phaseRaw;
             Timer = timer;

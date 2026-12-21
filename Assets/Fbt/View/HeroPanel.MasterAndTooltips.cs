@@ -121,7 +121,7 @@ namespace Fbt.View
                 && this.ownHero.CanInspectEnemies && !world.IsVisibleTo(cardUnit, this.ownHero);
             if (masterCardSkillsFogged != fogged) nextTooltipRefresh = 0f;
             masterCardSkillsFogged = fogged;
-            var look = HeroVisual.For(cardUnit.Loadout);
+            var look = fogged ? HeroVisual.For(cardUnit.Loadout) : HeroVisual.For(cardUnit);
             var tex = look.PortraitTexture;
             if (tex != shownCardPortrait && masterCardArt != null)
             {
@@ -985,7 +985,7 @@ namespace Fbt.View
             var anchorBounds = GetUnscaledWorldBound(anchor);
             if (rootBounds.width <= 0f || anchorBounds.width <= 0f) return;
 
-            float tooltipWidth = resolvedW > 10f ? resolvedW : 388f;
+            float tooltipWidth = resolvedW > 10f ? resolvedW : 432f;
             float tooltipHeight = resolvedH > 10f ? resolvedH : 200f;
             float left;
             float bottom;

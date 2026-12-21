@@ -41,8 +41,11 @@ namespace Fbt.Core.Tests
             }
         }
 
-        const int Q = 0, D = 2, E = 3, W = 4, F = 6, R = 9;
+        const int Q = 0, D = 2, E = 3, W = 4, F = 6, R = 9, T = 13;
         static readonly Vector2 East = new Vector2(1000f, 0f);
+        ValencinaF Blast => ValencinaF.Of(v);
+        ValencinaR Elefante => ValencinaR.Of(v);
+        void MarkPrey(Unit prey) => Assert.IsTrue(sim.Apply(v, Order.CastOn(T, prey.Id, prey.Position)));
 
         Simulation sim;
         Unit v, enemy;

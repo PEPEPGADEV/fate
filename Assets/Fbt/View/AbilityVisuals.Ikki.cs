@@ -6,6 +6,8 @@ namespace Fbt.View
 {
     public sealed partial class AbilityVisual
     {
+        internal static Texture2D IkkiFIcon => IkkiF.IconTexture;
+
         // Staging from WC3 Trig_YH_Q: attack 2 at 1.25 from the cast, held through the 0.14 s pause, then
         // at rate 1 until an order (SetUnitTimeScale 1 at unpause); camera shake 10.5 for 0.3 s; ikki_slash.
         static readonly AbilityVisual IkkiQ = new AbilityVisual

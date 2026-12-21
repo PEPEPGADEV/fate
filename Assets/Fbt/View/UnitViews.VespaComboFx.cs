@@ -46,6 +46,7 @@ namespace Fbt.View
             public Vector3 LookTarget;
             public float SmoothRate;
             public bool SnapOnEnter;
+            public bool SnapOnExit;
             public bool SnapImmediate;
             public float FieldOfView;
             public float DutchRollDegrees;

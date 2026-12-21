@@ -101,6 +101,7 @@ namespace Fbt.View
         CutInOverlay cutInOverlay;
         QteTrialOverlay qteTrialOverlay;
         PepsimanRaceOverlayView pepsimanOverlay;
+        LocalIllusionOverlay localIllusionOverlay;
         UnitBars bars;
         PerfSpikeOverlay perfOverlay;
         MapSky mapSky;
@@ -111,6 +112,7 @@ namespace Fbt.View
         bool lastForcedNight;
         bool lastNightLightsDisabled;
         bool lastDuelCavernSky;
+        bool lastMansionSky;
         int shownDefeatSec = -1, shownDefeatTeam = -1, shownOvertimePct = -1, shownOvertimeGraceTenths = -1, shownZoneOwnTeam = -1, shownZoneActSec = -1, shownZoneMode = -1;
         string shownDuelBannerText;
         int shownDuelBannerKind; // 0 = none, 1 = selection, 2 = fight intrusion, 3 = result
@@ -132,11 +134,18 @@ namespace Fbt.View
 
         readonly List<System.Numerics.Vector2> dashRouteSimPoints = new List<System.Numerics.Vector2>();
         readonly List<Vector2> projectedRoutePoints = new List<Vector2>();
+        internal struct ElevatedStrikeLock
+        {
+            public System.Numerics.Vector2 SimPos;
+            public bool IsFinal;
+            public bool IsPreview;
+        }
         readonly List<System.Numerics.Vector4> elevatedRouteNodes = new List<System.Numerics.Vector4>(8);
-        readonly List<System.Numerics.Vector3> elevatedRouteNormals = new List<System.Numerics.Vector3>(8);
+        readonly List<ElevatedStrikeLock> elevatedStrikeLocks = new List<ElevatedStrikeLock>(8);
+        readonly System.Numerics.Vector4[] elevatedSegFromScratch = new System.Numerics.Vector4[8];
+        readonly System.Numerics.Vector4[] elevatedSegToScratch = new System.Numerics.Vector4[8];
         bool hasElevatedPreview;
         System.Numerics.Vector4 elevatedPreviewTarget;
-        System.Numerics.Vector3 elevatedPreviewNormal;
         Color elevatedPreviewColor;
 
         internal struct BuildingHighlight
@@ -144,7 +153,6 @@ namespace Fbt.View
             public System.Numerics.Vector2 Min;
             public System.Numerics.Vector2 Max;
             public Bounds WorldBounds;
-            public float RoofHeightUnits;
             public System.Numerics.Vector2 MarkerPos;
             public System.Numerics.Vector2 MarkerNormal;
             public float MarkerHeight;
@@ -154,7 +162,6 @@ namespace Fbt.View
             public bool IsHovered;
             public bool ShowMarker;
             public bool MarkerIsWallCling;
-            public bool DrawMarkerDropLine;
         }
         readonly List<BuildingHighlight> buildingHighlights = new List<BuildingHighlight>(32);
 
@@ -168,6 +175,7 @@ namespace Fbt.View
             public bool IsDiamond;
             public int StepNumber;
             public bool IsActiveOrigin;
+            public bool IsPreview;
         }
         readonly List<ProjectedRouteMarker> projectedRouteMarkers = new List<ProjectedRouteMarker>(16);
         readonly Vector2[] diamondScratch = new Vector2[4];
@@ -429,6 +437,7 @@ namespace Fbt.View
             BuildStoryDrawBanner();
             qteTrialOverlay = new QteTrialOverlay(root, settings);
             pepsimanOverlay = new PepsimanRaceOverlayView(root);
+            localIllusionOverlay = new LocalIllusionOverlay(root, settings);
 
             var topSettings = root.Q<Button>("settings-button");
             if (topSettings != null)
@@ -630,6 +639,8 @@ namespace Fbt.View
             qteTrialOverlay = null;
             pepsimanOverlay?.Dispose();
             pepsimanOverlay = null;
+            localIllusionOverlay?.Dispose();
+            localIllusionOverlay = null;
             menu?.DisposeStage(HudChrome.MainCamera);
             cutInOverlay?.Dispose();
             cutInOverlay = null;
@@ -808,29 +819,26 @@ namespace Fbt.View
 
         internal void ShowElevatedRoute(
             System.ReadOnlySpan<System.Numerics.Vector4> committedNodes,
-            System.ReadOnlySpan<System.Numerics.Vector3> committedNormals = default,
             bool hasPreview = false,
             System.Numerics.Vector4 previewTarget = default,
-            System.Numerics.Vector3 previewNormal = default,
-            Color previewColor = default)
+            Color previewColor = default,
+            System.ReadOnlySpan<ElevatedStrikeLock> strikeLocks = default)
         {
             elevatedRouteNodes.Clear();
-            elevatedRouteNormals.Clear();
+            elevatedStrikeLocks.Clear();
             for (int i = 0; i < committedNodes.Length; i++)
-            {
                 elevatedRouteNodes.Add(committedNodes[i]);
-                elevatedRouteNormals.Add(i < committedNormals.Length ? committedNormals[i] : default);
-            }
+            for (int i = 0; i < strikeLocks.Length; i++)
+                elevatedStrikeLocks.Add(strikeLocks[i]);
             hasElevatedPreview = hasPreview && committedNodes.Length > 0;
             elevatedPreviewTarget = previewTarget;
-            elevatedPreviewNormal = previewNormal;
             elevatedPreviewColor = previewColor;
         }
 
         internal void ClearElevatedRoute()
         {
             elevatedRouteNodes.Clear();
-            elevatedRouteNormals.Clear();
+            elevatedStrikeLocks.Clear();
             hasElevatedPreview = false;
         }
 
@@ -841,7 +849,6 @@ namespace Fbt.View
             System.Numerics.Vector2 max,
             Color color,
             float width = 2.0f,
-            float roofHeightUnits = 0f,
             bool hasWorldBounds = false,
             Bounds worldBounds = default,
             bool isHovered = false,
@@ -849,8 +856,7 @@ namespace Fbt.View
             System.Numerics.Vector2 markerPos = default,
             float markerHeight = 0f,
             bool markerIsWallCling = false,
-            System.Numerics.Vector2 markerNormal = default,
-            bool drawMarkerDropLine = true)
+            System.Numerics.Vector2 markerNormal = default)
         {
             if (buildingHighlights.Count >= 32) return;
             buildingHighlights.Add(new BuildingHighlight
@@ -858,7 +864,6 @@ namespace Fbt.View
                 Min = min,
                 Max = max,
                 WorldBounds = worldBounds,
-                RoofHeightUnits = roofHeightUnits,
                 Color = color,
                 Width = width,
                 HasWorldBounds = hasWorldBounds,
@@ -868,7 +873,6 @@ namespace Fbt.View
                 MarkerNormal = markerNormal,
                 MarkerHeight = markerHeight,
                 MarkerIsWallCling = markerIsWallCling,
-                DrawMarkerDropLine = drawMarkerDropLine,
             });
         }
 
@@ -1177,10 +1181,12 @@ namespace Fbt.View
             bool lobbyOpen = menu?.LobbyShown == true;
             if (lobbyOpen) CloseTransientModals(except: talentTree?.IsPreviewMode == true ? talentTree : null, closeBriefingPreview: true);
             victoryShown = !lobbyOpen && world != null && (realMatchEnded || (net.CanPreview && net.PreviewPodium));
+            bool prevCinematicHideHud = shownCinematicHideHud;
             bool cinematicHideHud = !lobbyOpen && !victoryShown && sideCamHideHud;
             shownCinematicHideHud = cinematicHideHud;
             if (cinematicHideHud)
             {
+                if (!prevCinematicHideHud && menu?.IsOpen == true) menu.Show(false);
                 hero?.ClosePopovers();
                 hero?.HideTooltip();
                 if (scoreboard?.IsOpen == true) scoreboard.Close();
@@ -1291,7 +1297,7 @@ namespace Fbt.View
             HudChrome.SetClass(hudClassTarget, "cinematic-hide-hud", cinematicHideHud);
             HudChrome.SetClass(hudClassTarget, "fp-mode-hud", fpModeHud);
             HudChrome.SetClass(hudClassTarget, "fp-minimap-bottom", fpModeHud && settings.FirstPersonMinimapBottom);
-            UpdateStoryDrawBanner(settings, !lobbyOpen && !victoryShown && !minimalHud);
+            UpdateStoryDrawBanner(settings, !lobbyOpen && !victoryShown && !hideHudChrome);
             if (fpModeHud != shownFpModeHud)
             {
                 shownFpModeHud = fpModeHud;
@@ -1308,6 +1314,7 @@ namespace Fbt.View
             podiumOverlay?.UpdateUi(world, own, victoryShown, realMatchEnded);
             pepsimanOverlay?.Update(world, own, suppressHud: LobbyBlocking || hideHudChrome || victoryShown);
             qteTrialOverlay?.Update(world, own, suppress: LobbyBlocking || victoryShown);
+            localIllusionOverlay?.Update(world, own, suppress: LobbyBlocking || victoryShown || cinematicHideHud || qteTrialOverlay?.IsActive == true);
             if (qteTrialOverlay?.IsActive == true)
             {
                 if (menu?.IsOpen == true) menu.Show(false);
@@ -1330,7 +1337,8 @@ namespace Fbt.View
                 topBar?.Update(world, remote, own, commandHero);
             else
                 topBar?.ClosePopover();
-            minimap?.Update(world, remote, own, visible: !LobbyBlocking && !hideHudChrome);
+            bool hideMinimapForVoid = world != null && own != null && world.IsInVoidTrial(own);
+            minimap?.Update(world, remote, own, visible: !LobbyBlocking && !hideHudChrome && !hideMinimapForVoid);
             hero.Update(inspecting ? inspectedSim : world, own, inspecting ? inspected : controlled,
                 suppressTooltip: LobbyBlocking || cinematicHideHud, inspecting: inspecting, inspectedVisible: inspectedVisible,
                 canCommandInspected: canCommandInspected);
@@ -1364,7 +1372,7 @@ namespace Fbt.View
             deathRecap?.Update(
                 world,
                 own,
-                suppress: LobbyBlocking || victoryShown || hideHudChrome || scoreboard?.IsOpen == true,
+                suppress: LobbyBlocking || victoryShown || hideHudChrome || scoreboard?.IsOpen == true || (views != null && views.SuppressesDeathRecap),
                 drawerOpen: menu?.IsOpen == true,
                 fpTopMinimap: fpModeHud && !settings.FirstPersonMinimapBottom);
             AdjustBottomDockLayout();
@@ -1458,20 +1466,28 @@ namespace Fbt.View
             bool duelCavernSky = MapWorld.Current != null
                 ? string.Equals(MapWorld.Current.ShownZone, MapWorld.DuelZone, System.StringComparison.Ordinal)
                 : (roundsEnabled && world.Rounds.Duel.IsActive);
+            bool mansionSky = MapWorld.Current != null
+                && string.Equals(MapWorld.Current.ShownZone, MapWorld.MansionZone, System.StringComparison.Ordinal);
             bool roundChanged = roundsEnabled && roundNumber > 0 && roundNumber != lastSkyRound;
-            if (forcedNight != lastForcedNight || nightLightsDisabled != lastNightLightsDisabled || duelCavernSky != lastDuelCavernSky || roundChanged)
+            if (forcedNight != lastForcedNight || nightLightsDisabled != lastNightLightsDisabled || duelCavernSky != lastDuelCavernSky || mansionSky != lastMansionSky || roundChanged)
             {
-                bool lightsOnlyChange = forcedNight == lastForcedNight && duelCavernSky == lastDuelCavernSky && !roundChanged && nightLightsDisabled != lastNightLightsDisabled;
+                bool lightsOnlyChange = forcedNight == lastForcedNight && duelCavernSky == lastDuelCavernSky && mansionSky == lastMansionSky && !roundChanged && nightLightsDisabled != lastNightLightsDisabled;
                 lastForcedNight = forcedNight;
                 lastNightLightsDisabled = nightLightsDisabled;
                 lastDuelCavernSky = duelCavernSky;
+                lastMansionSky = mansionSky;
                 if (roundNumber > 0) lastSkyRound = roundNumber;
                 if (mapSky == null) mapSky = FindFirstObjectByType<MapSky>();
                 if (mapSky != null)
                 {
                     float lampScale = nightLightsDisabled ? 0f : (forcedNight ? 0.28f : 1f);
                     float lampFade = nightLightsDisabled ? 0.25f : 1.5f;
-                    if (duelCavernSky)
+                    if (mansionSky)
+                    {
+                        mapSky.SetNightLampScale(0f, 0.35f);
+                        mapSky.Apply("mansion", 0.45f);
+                    }
+                    else if (duelCavernSky)
                     {
                         mapSky.SetNightLampScale(0f, 0.35f);
                         mapSky.Apply("cavern", 0.65f);

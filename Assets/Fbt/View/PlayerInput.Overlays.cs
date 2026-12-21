@@ -16,6 +16,9 @@ namespace Fbt.View
         static readonly Color NeutralHoverRing = new Color(0.84f, 0.86f, 0.90f, 0.82f);
         static readonly Color OptionalTargetHoverRing = new Color(1.00f, 0.82f, 0.26f, 0.98f);
         readonly System.Collections.Generic.List<System.Numerics.Vector2> wPreviewRoute = new System.Collections.Generic.List<System.Numerics.Vector2>(24);
+        readonly System.Numerics.Vector4[] wallChainNodesScratch = new System.Numerics.Vector4[8];
+        readonly GameHud.ElevatedStrikeLock[] wallChainLocksScratch = new GameHud.ElevatedStrikeLock[8];
+        readonly int[] wallChainLockIdsScratch = new int[8];
 
         void UpdateOverlays(Simulation world, Unit commandHero, Unit caster, System.Collections.Generic.IReadOnlyList<int> slots,
             GameSettings settings, Vector2 mousePos, bool overWorld, bool worldInput, System.Numerics.Vector2 point)
@@ -140,31 +143,21 @@ namespace Fbt.View
             bool aimingBuildingItem = aimItemSlot >= 0 && aimItemSlot < ItemCatalog.MainSlotCount
                 && !commandHero.Inventory[aimItemSlot].IsEmpty
                 && ItemCatalog.TargetKindOf(commandHero.Inventory[aimItemSlot].Id) == ItemTargetKind.Building;
-            IBuildingTargetAbility aimingBuildingAbility = null;
-            bool buildingModeExplicit = false;
-            if (!aimingBuildingItem && aimSlot >= 0 && aimSlot < slots.Count && slots[aimSlot] >= 0
-                && world.IsSlotVisible(caster, slots[aimSlot]))
-            {
-                var ab = world.ActiveForm(caster, slots[aimSlot]);
-                if (ab is IBuildingTargetAbility bt && bt.ShouldHighlightBuildings(world, caster))
-                {
-                    aimingBuildingAbility = bt;
-                    buildingModeExplicit = true;
-                }
-            }
-            if (!aimingBuildingItem && aimingBuildingAbility == null && HoveredSlot >= 0 && HoveredSlot < slots.Count
-                && slots[HoveredSlot] >= 0 && world.IsSlotVisible(caster, slots[HoveredSlot]))
-            {
-                var hab = world.ActiveForm(caster, slots[HoveredSlot]);
-                if (hab is IBuildingTargetAbility bt && bt.ShouldHighlightBuildings(world, caster)
-                    && hab.CanUseInCurrentState(world, caster))
-                {
-                    aimingBuildingAbility = bt;
-                    buildingModeExplicit = true;
-                }
-            }
             IWallChainPreviewAbility activeWallChain = FindActiveWallChain(caster);
-            if (!aimingBuildingItem && aimingBuildingAbility == null && activeWallChain != null && !activeWallChain.IsWallChainClosed(caster))
+            Ability aimedAbility = !aimingBuildingItem && aimSlot >= 0 && aimSlot < slots.Count && slots[aimSlot] >= 0
+                && world.IsSlotVisible(caster, slots[aimSlot])
+                ? world.ActiveForm(caster, slots[aimSlot])
+                : null;
+            bool aimingWallChainRelease = activeWallChain != null && aimedAbility != null
+                && activeWallChain.IsWallChainReleaseAbility(caster, aimedAbility);
+
+            IBuildingTargetAbility aimingBuildingAbility = null;
+            if (aimedAbility is IBuildingTargetAbility btAim && btAim.ShouldHighlightBuildings(world, caster))
+                aimingBuildingAbility = btAim;
+
+            if (!aimingBuildingItem && aimingBuildingAbility == null && aimSlot < 0
+                && activeWallChain != null && !activeWallChain.IsWallChainClosed(caster)
+                && activeWallChain.CanAddWallChainBounce(caster))
             {
                 for (int i = 0; i < slots.Count; i++)
                 {
@@ -175,26 +168,6 @@ namespace Fbt.View
                         && ab.CanUseInCurrentState(world, caster))
                     {
                         aimingBuildingAbility = bt;
-                        buildingModeExplicit = true;
-                        break;
-                    }
-                }
-            }
-            // Quickcast / ambient hover: when a building-target ability is ready and the cursor isn't
-            // on a unit, highlight the hovered climbable building so the player immediately sees valid targets.
-            bool ambientBuildingHover = false;
-            if (!aimingBuildingItem && aimingBuildingAbility == null && aimSlot < 0 && aimItemSlot < 0
-                && !IsAttackArmed && hoveredShown == null)
-            {
-                for (int i = 0; i < slots.Count; i++)
-                {
-                    if (slots[i] < 0 || !world.IsSlotVisible(caster, slots[i])) continue;
-                    var ab = world.ActiveForm(caster, slots[i]);
-                    if (ab is IBuildingTargetAbility bt && bt.ShouldHighlightBuildings(world, caster)
-                        && ab.CanUseInCurrentState(world, caster))
-                    {
-                        aimingBuildingAbility = bt;
-                        ambientBuildingHover = true;
                         break;
                     }
                 }
@@ -236,10 +209,10 @@ namespace Fbt.View
             }
             else if (aimingBuildingAbility != null)
             {
-                bool suppressingDuplicateDropLine = activeWallChain != null && !activeWallChain.IsWallChainClosed(caster)
+                bool suppressWallKickMarker = activeWallChain != null && !activeWallChain.IsWallChainClosed(caster)
                     && aimingBuildingAbility.BuildingPrefersWallKick(caster);
-                UpdateBuildingTargetHighlights(world, caster, aimingBuildingAbility, buildingModeExplicit, ambientBuildingHover,
-                    suppressingDuplicateDropLine, hoveredBuildingId, hoveredBuildingRenderers,
+                UpdateBuildingTargetHighlights(world, caster, aimingBuildingAbility,
+                    suppressWallKickMarker, hoveredBuildingId, hoveredBuildingRenderers,
                     worldInput ? point : caster.Position, buildingPickRay);
             }
             else if (hoveredShown != null && (optionalTargetLocked || aimed || settings.HoverHighlight))
@@ -394,14 +367,24 @@ namespace Fbt.View
             }
             if (!showedRange && activeWallChain != null && !activeWallChain.IsWallChainClosed(caster))
             {
-                System.Span<System.Numerics.Vector4> wcNodes = stackalloc System.Numerics.Vector4[8];
-                int wcCount = activeWallChain.GetWallChainNodes(caster, wcNodes);
-                float wcRange = activeWallChain.WallChainBounceRange(caster);
-                if (wcCount > 0 && wcRange > 0f)
+                int wcCount = activeWallChain.GetWallChainNodes(caster, wallChainNodesScratch);
+                if (wcCount > 0)
                 {
-                    var last = wcNodes[wcCount - 1];
-                    hud.ShowRangeCircle(new System.Numerics.Vector2(last.X, last.Y), wcRange, new Color(0.94f, 0.38f, 0.90f, 0.36f));
-                    showedRange = true;
+                    var last = wallChainNodesScratch[wcCount - 1];
+                    var lastOrigin = new System.Numerics.Vector2(last.X, last.Y);
+                    bool canBounce = activeWallChain.CanAddWallChainBounce(caster);
+                    bool showBounceRange = canBounce && !aimingWallChainRelease && hoveredBuildingId >= 0;
+                    float wcRange = showBounceRange
+                        ? activeWallChain.WallChainBounceRange(caster)
+                        : activeWallChain.WallChainFinalDiveRange(caster);
+                    var wcColor = showBounceRange
+                        ? new Color(1.00f, 0.28f, 0.48f, 0.44f)
+                        : new Color(1.00f, 0.76f, 0.20f, 0.50f);
+                    if (wcRange > 0f)
+                    {
+                        hud.ShowRangeCircle(lastOrigin, wcRange, wcColor);
+                        showedRange = true;
+                    }
                 }
             }
             if (!showedRange) hud.ClearRangeCircle();
@@ -491,7 +474,7 @@ namespace Fbt.View
             UpdateGrapplePreviewOverlay(world, caster, slots, mousePos, overWorld, worldInput, point, aimSlot);
             UpdatePlacementLinkOverlays(world, caster, slots, settings, aimSlot, worldInput, point);
             UpdateWallChainPreviewOverlay(world, caster, slots, activeWallChain, aimingBuildingAbility, aimSlot,
-                hoveredBuildingId, overWorld, worldInput, point, buildingPickRay);
+                aimingWallChainRelease, hoveredBuildingId, overWorld, worldInput, point, buildingPickRay);
         }
 
         static IWallChainPreviewAbility FindActiveWallChain(Unit caster)
@@ -510,9 +493,7 @@ namespace Fbt.View
             Simulation world,
             Unit caster,
             IBuildingTargetAbility bt,
-            bool showAllReachable,
-            bool ambientOnly,
-            bool suppressHoveredDropLine,
+            bool suppressWallKickMarker,
             int hoveredBuildingId,
             Renderer[] hoveredBuildingRenderers,
             System.Numerics.Vector2 cursorPoint,
@@ -529,57 +510,43 @@ namespace Fbt.View
             float maxRange = bt.BuildingCastRange(caster);
             bool prefersWallKick = bt.BuildingPrefersWallKick(caster);
 
-            // When explicitly aiming/hovering a building-target ability or perched in a wall chain, show crisp
-            // 3D architectural roof frames on EVERY reachable building in range (including merged static chunks).
-            if (showAllReachable)
+            // Subtle grounded curb highlights on reachable buildings (rendered front-face-culled so no X-ray boxes cross roofs).
+            var roofAvailCol = new Color(0.76f, 0.48f, 1.00f, 0.68f);
+            var wallAvailCol = new Color(0.96f, 0.34f, 0.56f, 0.62f);
+            var buildings = world.Nav.Buildings;
+            for (int i = 0; i < buildings.Length; i++)
             {
-                var roofAvailCol = new Color(0.74f, 0.52f, 1.00f, 0.78f);
-                var wallAvailCol = new Color(0.84f, 0.34f, 0.98f, 0.74f);
-                var buildings = world.Nav.Buildings;
-                for (int i = 0; i < buildings.Length; i++)
-                {
-                    var b = buildings[i];
-                    if (b.Id == hoveredBuildingId) continue;
-                    if (!bt.IsBuildingTargetValid(world, caster, b.Id, out _)) continue;
-                    bool hasBounds = map.TryGetBuildingBounds(b.Id, out var bounds);
-                    float roofH = map.TryGetBuildingRoofHeightUnits(b.Id, out float rh) ? rh : 0f;
-                    bool roofPerchable = !prefersWallKick && map.IsBuildingRoofPerchable(b.Id);
-                    hud.AddBuildingHighlight(
-                        b.Min, b.Max,
-                        roofPerchable ? roofAvailCol : wallAvailCol,
-                        width: 2.0f,
-                        roofHeightUnits: roofH,
-                        hasWorldBounds: hasBounds,
-                        worldBounds: bounds,
-                        isHovered: false);
-                }
+                var b = buildings[i];
+                if (b.Id == hoveredBuildingId) continue;
+                if (!bt.IsBuildingTargetValid(world, caster, b.Id, out _)) continue;
+                bool hasBounds = map.TryGetBuildingBounds(b.Id, out var bounds);
+                bool roofPerchable = !prefersWallKick && map.IsBuildingRoofPerchable(b.Id);
+                hud.AddBuildingHighlight(
+                    b.Min, b.Max,
+                    roofPerchable ? roofAvailCol : wallAvailCol,
+                    width: 1.7f,
+                    hasWorldBounds: hasBounds,
+                    worldBounds: bounds,
+                    isHovered: false);
             }
 
             if (hoveredBuildingId >= 0 && world.Nav.GetBuilding(hoveredBuildingId) is MapBuildingDef hb)
             {
                 bool valid = bt.IsBuildingTargetValid(world, caster, hoveredBuildingId, out string bReason);
-                if (ambientOnly && !valid)
-                {
-                    views?.ClearHoveredUnit();
-                    return;
-                }
 
                 hud.ClearHoverRing();
                 bool hasBounds = map.TryGetBuildingBounds(hoveredBuildingId, out var bounds);
                 BuildingSurfaceSample sample = default;
                 bool hasSample = valid && map.TrySampleBuildingSurface(
                     hoveredBuildingId, origin, cursorPoint, maxRange, prefersWallKick, out sample, pickRay);
-                float roofH = hasSample && sample.RoofTopUnits > 1f
-                    ? sample.RoofTopUnits
-                    : (map.TryGetBuildingRoofHeightUnits(hoveredBuildingId, out float rh) ? rh : 0f);
 
                 Color col = valid
                     ? (hasSample && !sample.IsWallCling
-                        ? new Color(0.84f, 0.56f, 1.00f, 1.00f)
-                        : new Color(1.00f, 0.36f, 0.96f, 1.00f))
+                        ? new Color(0.84f, 0.54f, 1.00f, 1.00f)
+                        : new Color(1.00f, 0.30f, 0.54f, 1.00f))
                     : string.Equals(bReason, "СЛИШКОМ ДАЛЕКО", System.StringComparison.Ordinal)
-                        ? new Color(1.00f, 0.78f, 0.24f, 0.95f)
-                        : new Color(0.98f, 0.28f, 0.22f, 0.95f);
+                        ? new Color(1.00f, 0.78f, 0.24f, 0.96f)
+                        : new Color(1.00f, 0.26f, 0.24f, 0.96f);
 
                 if (hoveredBuildingRenderers != null && hoveredBuildingRenderers.Length > 0)
                     views?.SetHoveredRenderers(hoveredBuildingRenderers, col);
@@ -589,20 +556,19 @@ namespace Fbt.View
                 var markerPos = hasSample
                     ? (sample.IsWallCling ? sample.SurfacePos : sample.Pos)
                     : default;
+                bool showMarker = valid && hasSample && !(suppressWallKickMarker && sample.IsWallCling);
                 hud.AddBuildingHighlight(
                     hb.Min, hb.Max,
                     col,
-                    width: 2.9f,
-                    roofHeightUnits: roofH,
+                    width: 2.5f,
                     hasWorldBounds: hasBounds,
                     worldBounds: bounds,
                     isHovered: true,
-                    showMarker: valid && hasSample,
+                    showMarker: showMarker,
                     markerPos: markerPos,
                     markerHeight: hasSample ? sample.HeightUnits : 0f,
                     markerIsWallCling: hasSample && sample.IsWallCling,
-                    markerNormal: hasSample ? sample.OutwardNormal : default,
-                    drawMarkerDropLine: !(suppressHoveredDropLine && hasSample && sample.IsWallCling));
+                    markerNormal: hasSample ? sample.OutwardNormal : default);
             }
             else
             {
@@ -675,6 +641,7 @@ namespace Fbt.View
             IWallChainPreviewAbility chain,
             IBuildingTargetAbility activeBuildingTarget,
             int aimSlot,
+            bool aimingWallChainRelease,
             int hoveredBuildingId,
             bool overWorld,
             bool worldInput,
@@ -688,33 +655,81 @@ namespace Fbt.View
                 return;
             }
 
-            System.Span<System.Numerics.Vector4> nodes = stackalloc System.Numerics.Vector4[8];
-            System.Span<System.Numerics.Vector3> normals = stackalloc System.Numerics.Vector3[8];
+            var nodes = wallChainNodesScratch;
+            var strikeLocks = wallChainLocksScratch;
+            var lockUnitIds = wallChainLockIdsScratch;
             int count = chain.GetWallChainNodes(caster, nodes);
             if (count <= 0)
             {
                 hud.ClearElevatedRoute();
                 return;
             }
-            int normalCount = chain.GetWallChainNodeNormals(caster, normals);
+            int lockCount = 0;
+
+            static void AddStrikeLock(
+                Simulation sim,
+                PlayerInput input,
+                System.Span<GameHud.ElevatedStrikeLock> locks,
+                System.Span<int> ids,
+                ref int countRef,
+                int unitId,
+                System.Numerics.Vector2 fallbackPos,
+                bool isFinal,
+                bool isPreview)
+            {
+                if (unitId < 0) return;
+                var u = sim.GetUnit(unitId);
+                var simPos = u != null ? input.DrawnSimPos(u) : fallbackPos;
+                for (int k = 0; k < countRef; k++)
+                {
+                    if (ids[k] == unitId)
+                    {
+                        var existing = locks[k];
+                        existing.SimPos = simPos;
+                        existing.IsFinal |= isFinal;
+                        existing.IsPreview &= isPreview;
+                        locks[k] = existing;
+                        return;
+                    }
+                }
+                if (countRef >= locks.Length) return;
+                ids[countRef] = unitId;
+                locks[countRef] = new GameHud.ElevatedStrikeLock
+                {
+                    SimPos = simPos,
+                    IsFinal = isFinal,
+                    IsPreview = isPreview,
+                };
+                countRef++;
+            }
+
+            // Highlight visible enemies already caught inside committed bounce corridors or a committed final dive.
+            for (int i = 0; i < count - 1; i++)
+            {
+                var fromXY = new System.Numerics.Vector2(nodes[i].X, nodes[i].Y);
+                var toXY = new System.Numerics.Vector2(nodes[i + 1].X, nodes[i + 1].Y);
+                bool toWall = nodes[i + 1].W > 0.5f;
+                if (chain.TryGetWallChainSegmentStrikeTarget(world, caster, fromXY, toXY, toWall, out int targetId, out var targetPos))
+                    AddStrikeLock(world, this, strikeLocks, lockUnitIds, ref lockCount, targetId, targetPos, isFinal: !toWall, isPreview: false);
+            }
 
             bool hasPreview = false;
-            System.Numerics.Vector4 previewTarget = default;
-            System.Numerics.Vector3 previewNormal = default;
-            Color previewColor = new Color(1.00f, 0.82f, 0.30f, 0.90f);
+            Vector4 previewTarget = default;
+            Color previewColor = new Color(1.00f, 0.74f, 0.16f, 0.98f);
 
-            // Hide the Q route-extension cursor leg if the player is explicitly aiming a non-wall-kick ability (e.g. roof vault).
-            bool aimingOtherBuildingAbility = aimSlot >= 0 && activeBuildingTarget != null && !activeBuildingTarget.BuildingPrefersWallKick(caster);
-            if (!chain.IsWallChainClosed(caster) && overWorld && !aimingOtherBuildingAbility)
+            // Hide the Q/W cursor leg if the player is explicitly aiming an unrelated ability (e.g. roof vault F or knife throw R).
+            bool aimingWallKick = activeBuildingTarget != null && activeBuildingTarget.BuildingPrefersWallKick(caster);
+            bool aimingOtherAbility = aimSlot >= 0 && !aimingWallChainRelease && !aimingWallKick;
+            if (!chain.IsWallChainClosed(caster) && overWorld && !aimingOtherAbility)
             {
                 var last = nodes[count - 1];
                 var origin = new System.Numerics.Vector2(last.X, last.Y);
                 float maxRange = chain.WallChainBounceRange(caster);
 
-                IBuildingTargetAbility wallKickTarget = activeBuildingTarget != null && activeBuildingTarget.BuildingPrefersWallKick(caster)
+                IBuildingTargetAbility wallKickTarget = !aimingWallChainRelease && aimingWallKick
                     ? activeBuildingTarget
                     : null;
-                if (wallKickTarget == null && slots != null)
+                if (!aimingWallChainRelease && wallKickTarget == null && chain.CanAddWallChainBounce(caster) && slots != null)
                 {
                     for (int i = 0; i < slots.Count; i++)
                     {
@@ -730,39 +745,54 @@ namespace Fbt.View
                     }
                 }
 
-                if (hoveredBuildingId >= 0 && wallKickTarget != null
-                    && wallKickTarget.IsBuildingTargetValid(world, caster, hoveredBuildingId, out _)
-                    && MapWorld.Current != null
-                    && MapWorld.Current.TrySampleBuildingSurface(
-                        hoveredBuildingId, origin, groundPoint, maxRange, forceWallCling: true, out var sample, pickRay))
+                if (!aimingWallChainRelease && hoveredBuildingId >= 0 && wallKickTarget != null)
                 {
-                    previewTarget = new System.Numerics.Vector4(sample.Pos.X, sample.Pos.Y, sample.HeightUnits, 1f);
-                    previewNormal = new System.Numerics.Vector3(sample.OutwardNormal.X, sample.OutwardNormal.Y, sample.IsWallCling ? 1f : 0f);
-                    previewColor = new Color(0.98f, 0.44f, 0.96f, 0.92f);
-                    hasPreview = true;
+                    // Hovering a building while Q bounces remain: preview wall-kick if valid, or suppress bogus ground dive if invalid.
+                    if (wallKickTarget.IsBuildingTargetValid(world, caster, hoveredBuildingId, out _)
+                        && MapWorld.Current != null
+                        && MapWorld.Current.TrySampleBuildingSurface(
+                            hoveredBuildingId, origin, groundPoint, maxRange, forceWallCling: true, out var sample, pickRay))
+                    {
+                        previewTarget = new Vector4(sample.Pos.X, sample.Pos.Y, sample.HeightUnits, 1f);
+                        previewColor = new Color(1.00f, 0.34f, 0.56f, 0.98f);
+                        hasPreview = true;
+                        if (chain.TryGetWallChainSegmentStrikeTarget(world, caster, origin, sample.Pos, toWall: true, out int bounceLockId, out var bounceLockPos))
+                            AddStrikeLock(world, this, strikeLocks, lockUnitIds, ref lockCount, bounceLockId, bounceLockPos, isFinal: false, isPreview: true);
+                    }
                 }
                 else if (worldInput && float.IsFinite(groundPoint.X) && float.IsFinite(groundPoint.Y))
                 {
-                    float diveRange = chain.WallChainFinalDiveRange(caster);
-                    var delta = groundPoint - origin;
-                    float dist = delta.Length();
-                    var land = diveRange > 0f && dist > diveRange && dist > 1e-4f
-                        ? origin + (delta / dist) * diveRange
-                        : groundPoint;
-                    previewTarget = new System.Numerics.Vector4(land.X, land.Y, 0f, 0f);
-                    previewNormal = default;
-                    previewColor = new Color(1.00f, 0.82f, 0.30f, 0.90f);
+                    System.Numerics.Vector2 land;
+                    if (!chain.TryResolveWallChainGroundLanding(world, caster, groundPoint, out land))
+                    {
+                        float diveRange = chain.WallChainFinalDiveRange(caster);
+                        var delta = groundPoint - origin;
+                        float dist = delta.Length();
+                        land = diveRange > 0f && dist > diveRange && dist > 1e-4f
+                            ? origin + (delta / dist) * diveRange
+                            : groundPoint;
+                    }
+
+                    var finalEnd = land;
+                    if (chain.TryGetWallChainSegmentStrikeTarget(world, caster, origin, land, toWall: false, out int diveLockId, out var diveLockPos))
+                    {
+                        var lockUnit = world.GetUnit(diveLockId);
+                        finalEnd = lockUnit != null ? DrawnSimPos(lockUnit) : diveLockPos;
+                        AddStrikeLock(world, this, strikeLocks, lockUnitIds, ref lockCount, diveLockId, diveLockPos, isFinal: true, isPreview: true);
+                    }
+
+                    previewTarget = new Vector4(finalEnd.X, finalEnd.Y, 0f, 0f);
+                    previewColor = new Color(1.00f, 0.74f, 0.16f, 0.98f);
                     hasPreview = true;
                 }
             }
 
             hud.ShowElevatedRoute(
-                nodes.Slice(0, count),
-                normals.Slice(0, System.Math.Min(count, normalCount)),
+                System.MemoryExtensions.AsSpan(nodes, 0, count),
                 hasPreview,
                 previewTarget,
-                previewNormal,
-                previewColor);
+                previewColor,
+                System.MemoryExtensions.AsSpan(strikeLocks, 0, lockCount));
         }
 
         void UpdatePlacementLinkOverlays(
@@ -1515,9 +1545,20 @@ namespace Fbt.View
             }
 
             var stateUnit = caster ?? hero;
-            if (world.Rounds.Duel.IsPreFight) { NotifyRejected(slot, "ДО НАЧАЛА ДУЭЛИ"); return false; }
-            if (world.IsBenchedInDuel(caster)) { NotifyRejected(slot, "ДУЭЛЬ 1×1"); return false; }
-            if (world.Rounds.InBuyPhase && !active.UsableInBuyPhaseFor(caster)) { NotifyRejected(slot, "ФАЗА ЗАКУПКИ"); return false; }
+            if (world.IsInVoidTrial(caster))
+            {
+                if (!world.AllowsAbilityInVoidTrial(caster, active))
+                {
+                    NotifyRejected(slot, "ПУСТОТА");
+                    return false;
+                }
+            }
+            else
+            {
+                if (world.Rounds.Duel.IsPreFight) { NotifyRejected(slot, "ДО НАЧАЛА ДУЭЛИ"); return false; }
+                if (world.IsBenchedInDuel(caster)) { NotifyRejected(slot, "ДУЭЛЬ 1×1"); return false; }
+                if (world.Rounds.InBuyPhase && !active.UsableInBuyPhaseFor(caster)) { NotifyRejected(slot, "ФАЗА ЗАКУПКИ"); return false; }
+            }
             bool throughControl = Simulation.CanCastThroughControl(stateUnit, active);
             if (!active.CanUseWhileStunned && !throughControl && IsHardStunned(stateUnit)) { NotifyRejected(slot, "ОГЛУШЕНИЕ"); return false; }
             if (!throughControl && IsHardSilenced(stateUnit)) { NotifyRejected(slot, "БЕЗМОЛВИЕ"); return false; }

@@ -14,7 +14,7 @@ namespace Fbt.Core
         public const string Name = "nanaya_q";
         public const int CueHit = 1;
 
-        public int CombatLevel { get; set; } = 2;
+        public int CombatLevel { get; set; } = 1;
         public float CastRange { get; private set; } = 650f;
         public float DashSpeedMsMult { get; private set; } = 8.2f;
         public float DashMinSpeed { get; private set; } = 2200f;
@@ -24,16 +24,20 @@ namespace Fbt.Core
         public float DashHitRadius { get; private set; } = 100f;
         public float CollisionRadius { get; private set; } = 95f;
         public float DamageMultiplier { get; private set; } = 1.50f;
-        public float StunDuration { get; private set; } = 0.85f;
+        public float StunDuration { get; private set; } = 0f;
         public float TargetPushDistance { get; private set; } = 55f;
         public float TargetPushDuration { get; private set; } = 0.08f;
         public float PassStartBeforeTarget { get; private set; } = 40f;
         public float PassThroughDistance { get; private set; } = 320f;
         public float PassThroughDuration { get; private set; } = 0.12f;
+        public float PostQWindowDuration { get; private set; } = 3.50f;
 
         public bool PassThroughActive { get; private set; }
         public int HitTargetId { get; private set; } = -1;
         public Vector2 HitDir { get; private set; }
+        public float PostQWindowRemaining { get; internal set; }
+
+        public NanayaE2 FollowUpE2 { get; internal set; }
 
         public static NanayaQ Of(Unit unit) => unit?.FindAbility<NanayaQ>();
 
@@ -45,9 +49,9 @@ namespace Fbt.Core
             float maxSpeed = Math.Max(minSpeed, Kv1.Float(values, "dash_max_speed", 5500f));
             return new NanayaQ
             {
-                CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
+                CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 1f)),
                 CastTime = Math.Max(0.02f, Kv1.Float(values, "custom_cast_time", 0.20f)),
-                Cooldown = Math.Max(0.5f, Kv1.Float(values, "custom_cooldown", 5.0f)),
+                Cooldown = Math.Max(0.5f, Kv1.Float(values, "custom_cooldown", 7.0f)),
                 CastRange = Math.Max(50f, Kv1.Float(values, "cast_range", 750f)),
                 DashSpeedMsMult = Math.Max(0.5f, Kv1.Float(values, "dash_speed_ms_mult", 10.0f)),
                 DashMinSpeed = minSpeed,
@@ -57,12 +61,13 @@ namespace Fbt.Core
                 DashHitRadius = Math.Max(20f, Kv1.Float(values, "dash_hit_radius", 100f)),
                 CollisionRadius = Math.Max(20f, Kv1.Float(values, "collision_radius", 95f)),
                 DamageMultiplier = Math.Max(0f, Kv1.Float(values, "damage_multiplier", 1.50f)),
-                StunDuration = Math.Max(0f, Kv1.Float(values, "stun_duration", 0.85f)),
+                StunDuration = Math.Max(0f, Kv1.Float(values, "stun_duration", 0f)),
                 TargetPushDistance = Math.Max(0f, Kv1.Float(values, "target_push_distance", 60f)),
                 TargetPushDuration = Math.Max(0f, Kv1.Float(values, "target_push_duration", 0.08f)),
                 PassStartBeforeTarget = Math.Max(0f, Kv1.Float(values, "pass_start_before_target", 45f)),
                 PassThroughDistance = Math.Max(20f, Kv1.Float(values, "pass_through_distance", 480f)),
                 PassThroughDuration = Math.Max(0.02f, Kv1.Float(values, "pass_through_duration", 0.08f)),
+                PostQWindowDuration = Math.Clamp(Kv1.Float(values, "post_q_window_duration", 3.50f), 0.5f, 10f),
             };
         }
 
@@ -78,6 +83,35 @@ namespace Fbt.Core
 
         public float EffectiveDashSpeed(Unit caster) =>
             Math.Clamp((caster?.CurrentMoveSpeed ?? 340f) * DashSpeedMsMult * TohnoShikiD.NanayaDashSpeedMultiplier(caster), DashMinSpeed, DashMaxSpeed);
+
+        internal void OpenPostQWindow(Unit caster)
+        {
+            if (caster != null && caster.IsAlive && TohnoShikiD.IsPureNanaya(caster) && PostQWindowDuration > 0f)
+                PostQWindowRemaining = PostQWindowDuration;
+        }
+
+        internal void ConsumePostQWindow() => PostQWindowRemaining = 0f;
+
+        internal Ability OverridePostQSlot(Unit caster, Ability slot)
+        {
+            if (slot == null || !TohnoShikiD.IsPureNanaya(caster))
+                return null;
+            bool windowOpen = PostQWindowRemaining > 1e-4f;
+            if (FollowUpE2 != null && FollowUpE2.CastFrom == slot && (windowOpen || FollowUpE2.IsActive || caster.Casting == FollowUpE2))
+                return FollowUpE2;
+            return null;
+        }
+
+        internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
+        {
+            if (PostQWindowRemaining > 0f)
+            {
+                if (caster == null || !caster.IsAlive || !TohnoShikiD.IsPureNanaya(caster))
+                    PostQWindowRemaining = 0f;
+                else
+                    PostQWindowRemaining = Math.Max(0f, PostQWindowRemaining - dt);
+            }
+        }
 
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) =>
             target.Unit != null && sim.CanHitEnemy(caster, target.Unit, isDirect: true);
@@ -155,8 +189,6 @@ namespace Fbt.Core
             float raw = RawDamage(caster);
             float dealt = sim.ApplyMagicalDamage(caster, target, raw, isDirect: isDirect);
             bool countered = raw > 0f && sim.WasHitCountered(caster, target, dealt);
-            if (!countered)
-                TohnoShikiD.RecordNanayaSkillHit(sim, caster, target);
             if (target.IsAlive && !countered)
             {
                 if (StunDuration > 0f)
@@ -164,6 +196,10 @@ namespace Fbt.Core
                 if (target.IsAlive && TargetPushDistance > 0f && TargetPushDuration > 0f)
                     sim.ApplyKnockback(target, caster, HitDir, TargetPushDistance, TargetPushDuration, isDirect: isDirect, source: this);
             }
+
+            bool pierced = !countered && (raw <= 0f || dealt > 0f);
+            if (pierced && caster.IsAlive && !caster.IsStunned)
+                OpenPostQWindow(caster);
 
             int selfIdx = caster.abilities.IndexOf(this);
             if (selfIdx >= 0)
@@ -174,7 +210,12 @@ namespace Fbt.Core
         {
             if (PassThroughActive)
             {
+                bool finishedCleanly = caster.IsAlive && !caster.IsStunned
+                    && PostQWindowRemaining > 1e-4f
+                    && (reason == DashEnd.Completed || reason == DashEnd.Duration);
                 ClearState();
+                if (finishedCleanly)
+                    OpenPostQWindow(caster);
                 return;
             }
 
@@ -219,14 +260,22 @@ namespace Fbt.Core
         }
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick) => ClearState();
-        internal override void OnOwnerKilled(Simulation sim, Unit caster) => ClearState();
+        internal override void OnOwnerKilled(Simulation sim, Unit caster)
+        {
+            ClearState();
+            PostQWindowRemaining = 0f;
+        }
         internal override void CancelActive(Simulation sim, Unit caster) => ClearState();
-        internal override void OnRoundReset(Simulation sim, Unit caster) => ClearState();
+        internal override void OnRoundReset(Simulation sim, Unit caster) => ResetSnapshotState();
 
         internal override bool HasSnapshotState =>
-            PassThroughActive || HitTargetId != -1 || HitDir != default;
+            PassThroughActive || HitTargetId != -1 || HitDir != default || PostQWindowRemaining > 0f;
 
-        internal override void ResetSnapshotState() => ClearState();
+        internal override void ResetSnapshotState()
+        {
+            ClearState();
+            PostQWindowRemaining = 0f;
+        }
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -234,6 +283,7 @@ namespace Fbt.Core
             w.Write(HitTargetId);
             w.Write(HitDir.X);
             w.Write(HitDir.Y);
+            w.Write(PostQWindowRemaining);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -241,11 +291,14 @@ namespace Fbt.Core
             bool passActive = r.ReadBoolean();
             int hitId = r.ReadInt32();
             var dir = new Vector2(r.ReadSingle(), r.ReadSingle());
-            if ((hitId != -1 && sim.GetUnit(hitId) == null) || !Simulation.IsFinite(dir))
+            float postQWindow = r.ReadSingle();
+            if ((hitId != -1 && sim.GetUnit(hitId) == null) || !Simulation.IsFinite(dir)
+                || !float.IsFinite(postQWindow) || postQWindow < 0f || postQWindow > 20f)
                 throw new InvalidDataException("Bad NanayaQ state.");
             PassThroughActive = passActive;
             HitTargetId = hitId;
             HitDir = dir;
+            PostQWindowRemaining = postQWindow;
         }
     }
 }

@@ -47,7 +47,7 @@ namespace Fbt.Core
         public const string RohanHero = "npc_dota_hero_rohan";
         public const string RohanStand = "rohan_stand";
 
-        /// <summary>Tohno Shiki (Tsukihime): sandbox-only hero with three runtime form models.</summary>
+        /// <summary>Tohno Shiki (Tsukihime): playable hero with three runtime form models (no personal relic; evolution-driven talent tree).</summary>
         public const string TohnoShiki = "tohno_shiki";
         public const string TohnoShikiHero = "npc_dota_hero_tohno_shiki_template";
 
@@ -80,11 +80,11 @@ namespace Fbt.Core
         public const string PepsimanTargetMachine = "pepsiman_target_machine";
         public const string BigPepsiCanVehicle = "big_pepsi_can_vehicle";
 
-        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina };
-        public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, Kira, TohnoShiki };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki, Kira };
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableMasters = new[] { Kiritsugu, Rin, Ilyasviel, Len, Shiro };
 
-        public static bool IsSandboxOnly(string loadout) => loadout == TohnoShiki || loadout == Kira;
+        public static bool IsSandboxOnly(string loadout) => loadout == Kira;
 
         public static bool IsMaster(string loadout) =>
             loadout == Kiritsugu || loadout == Rin || loadout == Ilyasviel || loadout == Len || loadout == Shiro;
@@ -369,9 +369,12 @@ namespace Fbt.Core
         static readonly int[] BrunoSlots = { 6, 7, 15, 13, 0, 14, 11, 2 };
         // Q (6) automatically switches to melee (7). Keep existing ability indices stable.
         static readonly int[] RohanSlots = { 6, 5, 1, 0, 3, 2, 4, 11 };
-        // Tohno Shiki (sandbox): Q(0), W(1), E(2), D(3 = stance swap), F(5 = SatsujinkiF / NanayaF), R(4 = 17·Split), G(10 = Mystic Eyes);
-        // hidden Nanaya stance skills at 6 (Q), 7 (W), 8 (E), 9 (R), 11 (G), 12 (F), 13 (F-Q), 14 (F-W), 15 (Q2 after W), 16 (E2 after W).
-        static readonly int[] TohnoShikiSlots = { 0, 1, 2, 3, 5, 4, -1, 10 };
+        // Tohno Shiki: Q(0), W(1), E(2), D(3 = stance swap; Mystic Eyes in TrueTohno),
+        // F(10 = Mystic Eyes by default in both stances; SatsujinkiF in TrueTohno; NanayaF in PureNanaya),
+        // R(4 = 17·Split), G(17 = TrueTohnoCombo / PureNanayaCombo, hidden before evolution);
+        // hidden abilities at 5 (SatsujinkiF), 6 (NanayaQ), 7 (NanayaW), 8 (NanayaE), 9 (NanayaR), 11 (NanayaCombo),
+        // 12 (NanayaF), 13 (F-Q), 14 (F-W), 15 (Q2 after W), 16 (E2 after W), 18 (PureNanayaCombo), 19 (SchizoImpulse).
+        static readonly int[] TohnoShikiSlots = { 0, 1, 2, 3, 10, 4, -1, 17 };
         // Q(0), W(4), E(3), D(2), F(6), R(9), no T, G(13); hidden recasts at 1 (Q2), 5 (W2), 7-8 (F2, F3), 10-12 (R2-R4), 14-17 (G2-G5).
         static readonly int[] ValencinaSlots = { 0, 4, 3, 2, 6, 9, -1, 13 };
         // Q(1), W(2), E(3), D(4), F(5), R(6), T(7), G(8); hidden KiraStandController at 0.
@@ -678,10 +681,10 @@ namespace Fbt.Core
                     nw.CastFrom = tw;
                     ne.CastFrom = te;
                     nr.CastFrom = tr;
-                    ng.CastFrom = tg;
-                    ttg.CastFrom = tg;
-                    png.CastFrom = tg;
-                    nf.CastFrom = sf;
+                    sf.CastFrom = tg;
+                    nf.CastFrom = tg;
+                    ng.CastFrom = ttg;
+                    png.CastFrom = ttg;
                     nfQ.CastFrom = tq;
                     nfW.CastFrom = tw;
                     nq2.CastFrom = tq;
@@ -689,8 +692,8 @@ namespace Fbt.Core
                     nf.RouteQ = nfQ;
                     nf.RouteW = nfW;
                     nw.FollowUpQ2 = nq2;
-                    nw.FollowUpE2 = ne2;
-                    td.NanayaSkills = new Ability[] { nq, nw, ne, nr, ng, nf };
+                    nq.FollowUpE2 = ne2;
+                    td.NanayaSkills = new Ability[] { nq, nw, ne, nr, nf };
                     return;
                 }
                 case Valencina:

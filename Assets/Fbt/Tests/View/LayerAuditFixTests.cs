@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using Fbt.Core;
@@ -298,6 +299,365 @@ namespace Fbt.View.Tests
             {
                 UnityEngine.Object.DestroyImmediate(go);
             }
+        }
+
+        static byte[] WriteSimState(Simulation sim)
+        {
+            using var ms = new MemoryStream();
+            using (var w = new BinaryWriter(ms)) sim.WriteState(w, includeHistory: false);
+            return ms.ToArray();
+        }
+
+        [Test]
+        public void GameNet_EpochAndPauseInputFilterRejectsStaleOrPausedPackets_AndStablePathHashIsDeterministic()
+        {
+            var queue = new ServerInputQueue();
+            var scratch = new List<InputFrame>();
+            var frames = new[] { new InputFrame(5, Order.Move(new Vector2(100f, 200f)), viewTick: 900.0) };
+            byte[] payload = InputPacket.Write(frames);
+
+            var sim = new Simulation();
+            Assert.IsFalse(GameNet.TryEnqueueEpochInputs(
+                queue, serverEpoch: 2, serverPaused: false,
+                new InputBroadcast { Frames = payload, MatchEpoch = 1 },
+                scratch),
+                "In-flight UDP packet from previous MatchEpoch must be discarded before entering ServerInputQueue.");
+            Assert.IsFalse(GameNet.TryEnqueueEpochInputs(
+                queue, serverEpoch: 2, serverPaused: true,
+                new InputBroadcast { Frames = payload, MatchEpoch = 2 },
+                scratch),
+                "InputBroadcast arriving while server.Paused is true must not enqueue or advance maxViewTick.");
+            queue.ApplyTick(sim, null);
+            Assert.AreEqual(0u, queue.LastApplied);
+
+            Assert.IsTrue(GameNet.TryEnqueueEpochInputs(
+                queue, serverEpoch: 2, serverPaused: false,
+                new InputBroadcast { Frames = payload, MatchEpoch = 2 },
+                scratch));
+            queue.ApplyTick(sim, null);
+            Assert.AreEqual(5u, queue.LastApplied);
+
+            Assert.AreEqual(
+                GameNet.StablePathHash("H:/fbt_unity/Assets"),
+                GameNet.StablePathHash("H:/fbt_unity/Assets"));
+            Assert.AreNotEqual(
+                GameNet.StablePathHash("H:/fbt_unity/Assets"),
+                GameNet.StablePathHash("H:/fbt_unity/Library/VP/mppm1/Assets"));
+        }
+
+        [Test]
+        public void GameNet_SameTickPauseUnpauseAndControlSwitch_ApplyEvenAfterTickSnapshotWasAlreadyAssembled()
+        {
+            var server = new Simulation();
+            var u0 = server.Spawn(0, new Vector2(-300f, 0f), 2000f, 300f, Loadouts.Ikki);
+            var u1 = server.Spawn(1, new Vector2(300f, 0f), 2000f, 320f, Loadouts.Zenitsu);
+            for (int i = 0; i < 12; i++) server.Step();
+
+            var client = new ClientPrediction();
+            var assembler = new SnapshotAssembler();
+            bool hasEpoch = false;
+            byte clientEpoch = 0;
+            long lastTick = -1;
+
+            bool FeedAllChunks(byte[] stateBytes, int ownUnit, bool paused, sbyte pauseTeam, double now)
+            {
+                var chunks = SnapshotChunks.Split(stateBytes, 96);
+                Assert.Greater(chunks.Count, 1, "Test should exercise multi-chunk SnapshotAssembler path.");
+                bool anyApplied = false;
+                for (int i = 0; i < chunks.Count; i++)
+                {
+                    anyApplied |= GameNet.ApplySnapshotPacket(
+                        ref client, ref assembler, ref hasEpoch, ref clientEpoch, ref lastTick,
+                        new SnapshotBroadcast
+                        {
+                            Chunk = chunks[i], Ack = 0, OwnUnit = ownUnit,
+                            ServerPaused = paused, ServerPauseTeam = pauseTeam, MatchEpoch = 1,
+                        },
+                        now, null, out _);
+                }
+                return anyApplied;
+            }
+
+            Assert.IsTrue(FeedAllChunks(WriteSimState(server), u0.Id, paused: false, pauseTeam: -1, now: 0.2));
+            Assert.AreEqual(12L, assembler.CompletedTick);
+            Assert.IsFalse(client.World.Paused);
+
+            server.Paused = true;
+            server.PauseTeam = 1;
+            Assert.IsTrue(FeedAllChunks(WriteSimState(server), u0.Id, paused: true, pauseTeam: 1, now: 0.21),
+                "Same-tick F9/disconnect pause must apply even when that tick's snapshot was already assembled.");
+            Assert.IsTrue(client.World.Paused);
+            Assert.AreEqual((sbyte)1, client.World.PauseTeam);
+
+            server.Paused = false;
+            server.PauseTeam = -1;
+            Assert.IsTrue(FeedAllChunks(WriteSimState(server), u0.Id, paused: false, pauseTeam: -1, now: 3.5),
+                "Same-tick unpause must apply immediately.");
+            Assert.IsFalse(client.World.Paused);
+            Assert.AreEqual((sbyte)-1, client.World.PauseTeam);
+
+            Assert.IsTrue(FeedAllChunks(WriteSimState(server), u1.Id, paused: false, pauseTeam: -1, now: 3.55));
+            Assert.AreEqual(u1.Id, client.OwnUnitId);
+
+            server.Step();
+            server.Paused = true;
+            server.PauseTeam = 0;
+            var oddChunks = SnapshotChunks.Split(WriteSimState(server), 96);
+            Assert.Greater(oddChunks.Count, 1);
+            Assert.IsTrue(GameNet.ApplySnapshotPacket(
+                ref client, ref assembler, ref hasEpoch, ref clientEpoch, ref lastTick,
+                new SnapshotBroadcast
+                {
+                    Chunk = oddChunks[0], Ack = 0, OwnUnit = u1.Id,
+                    ServerPaused = true, ServerPauseTeam = 0, MatchEpoch = 1,
+                },
+                3.60, null, out _),
+                "Odd-tick pause must apply immediately from chunk 0 even when chunk 1 is lost in UDP.");
+            Assert.IsTrue(client.World.Paused);
+            Assert.AreEqual((sbyte)0, client.World.PauseTeam);
+
+            server.Paused = false; server.PauseTeam = -1;
+            client.SetPaused(false);
+            server.Step();
+            var unpausedChunks14 = SnapshotChunks.Split(WriteSimState(server), 96);
+            Assert.Greater(unpausedChunks14.Count, 1);
+            for (int i = 1; i < unpausedChunks14.Count; i++)
+            {
+                GameNet.ApplySnapshotPacket(
+                    ref client, ref assembler, ref hasEpoch, ref clientEpoch, ref lastTick,
+                    new SnapshotBroadcast
+                    {
+                        Chunk = unpausedChunks14[i], Ack = 0, OwnUnit = u1.Id,
+                        ServerPaused = false, ServerPauseTeam = -1, MatchEpoch = 1,
+                    },
+                    3.62, null, out _);
+            }
+            server.Paused = true; server.PauseTeam = 1;
+            var pausedChunks14 = SnapshotChunks.Split(WriteSimState(server), 96);
+            Assert.IsTrue(GameNet.ApplySnapshotPacket(
+                ref client, ref assembler, ref hasEpoch, ref clientEpoch, ref lastTick,
+                new SnapshotBroadcast
+                {
+                    Chunk = pausedChunks14[0], Ack = 0, OwnUnit = u1.Id,
+                    ServerPaused = true, ServerPauseTeam = 1, MatchEpoch = 1,
+                },
+                3.63, null, out _));
+            Assert.IsTrue(client.World.Paused, "Authoritative msg.ServerPaused must win even when an earlier unpaused chunk completed the tick.");
+            Assert.AreEqual((sbyte)1, client.World.PauseTeam);
+        }
+
+        [Test]
+        public void GameNet_Round8And16EventBriefing_SameTickAcksAndCloseSyncToRemoteClientsWithoutDeadlock()
+        {
+            var server = new Simulation();
+            var hostHero = server.Spawn(0, new Vector2(-300f, 0f), 2000f, 300f, Loadouts.Ikki);
+            var remoteHero = server.Spawn(1, new Vector2(300f, 0f), 2000f, 320f, Loadouts.Zenitsu);
+            server.StartMatch(new Vector2(-300f, 0f), new Vector2(300f, 0f), startRoundImmediately: true, buyTime: 0f);
+            server.SyncEventBriefingRequiredMask((1UL << hostHero.Id) | (1UL << remoteHero.Id));
+
+            var client = new ClientPrediction();
+            var assembler = new SnapshotAssembler();
+            bool hasEpoch = false;
+            byte clientEpoch = 0;
+            long lastTick = -1;
+            uint seq = 0;
+            double now = 1.0;
+
+            bool FeedSequencedChunks(byte[] stateBytes, uint overrideSeq = 0)
+            {
+                uint packetSeq = overrideSeq != 0 ? overrideSeq : ++seq;
+                var chunks = SnapshotChunks.Split(stateBytes, 96);
+                Assert.Greater(chunks.Count, 1, "Multi-chunk path must be exercised.");
+                bool anyApplied = false;
+                for (int i = 0; i < chunks.Count; i++)
+                {
+                    anyApplied |= GameNet.ApplySnapshotPacket(
+                        ref client, ref assembler, ref hasEpoch, ref clientEpoch, ref lastTick,
+                        new SnapshotBroadcast
+                        {
+                            Chunk = chunks[i], Ack = 0, OwnUnit = remoteHero.Id,
+                            ServerPaused = server.Paused, ServerPauseTeam = server.Paused ? server.PauseTeam : -1,
+                            MatchEpoch = 1, Sequence = packetSeq,
+                        },
+                        now, null, out _);
+                }
+                return anyApplied;
+            }
+
+            for (int i = 0; i < 6; i++)
+            {
+                server.Step();
+                now += Simulation.TickDt;
+                Assert.IsTrue(FeedSequencedChunks(WriteSimState(server)));
+                if (client.ShouldAdvanceRemote) client.Remote.Advance(now);
+            }
+
+            server.Rounds.RoundNumber = DuelState.EventRound - 1;
+            server.EndRound(0, RoundEndReason.Forced);
+            server.Step();
+            Assert.IsTrue(server.IsEventBriefingPaused);
+            long briefingTick = server.Tick;
+
+            now += Simulation.TickDt;
+            uint initialBriefingSeq = ++seq;
+            var initialBriefingBytes = WriteSimState(server);
+            Assert.IsTrue(FeedSequencedChunks(initialBriefingBytes, initialBriefingSeq));
+            for (int f = 0; f < 10 && client.ShouldAdvanceRemote; f++)
+            {
+                now += Simulation.TickDt;
+                client.Remote.Advance(now);
+            }
+            Assert.IsTrue(client.World.IsEventBriefingPaused);
+            Assert.AreEqual(0, client.World.Rounds.EventBriefing.AcknowledgedCount);
+            Assert.AreEqual(2, client.World.Rounds.EventBriefing.RequiredCount);
+
+            Assert.IsTrue(server.AcknowledgeEventBriefing(remoteHero));
+            now += 0.5;
+            Assert.IsTrue(FeedSequencedChunks(WriteSimState(server)), "Same-tick briefing ack must apply on remote client.");
+            Assert.AreEqual(1, client.World.Rounds.EventBriefing.AcknowledgedCount);
+            Assert.IsTrue(client.World.Rounds.EventBriefing.HasAcknowledged(remoteHero.Id));
+
+            Assert.IsFalse(FeedSequencedChunks(initialBriefingBytes, initialBriefingSeq), "Older same-tick sequence must be rejected.");
+            Assert.AreEqual(1, client.World.Rounds.EventBriefing.AcknowledgedCount);
+
+            Assert.IsTrue(server.AcknowledgeEventBriefing(hostHero));
+            Assert.IsFalse(server.IsEventBriefingPaused);
+            now += 0.5;
+            Assert.IsTrue(FeedSequencedChunks(WriteSimState(server)));
+            Assert.IsFalse(client.World.IsEventBriefingPaused);
+            Assert.IsTrue(client.ShouldAdvanceRemote);
+
+            for (int i = 0; i < 6; i++)
+            {
+                server.Step();
+                now += Simulation.TickDt;
+                Assert.IsTrue(FeedSequencedChunks(WriteSimState(server)));
+                if (client.ShouldAdvanceRemote) client.Remote.Advance(now);
+            }
+            Assert.Greater(client.World.Tick, briefingTick);
+
+            server.Rounds.RoundNumber = DuelState.RepeatEventRound - 1;
+            server.EndRound(1, RoundEndReason.Forced);
+            server.Step();
+            long round16Tick = server.Tick;
+            now += Simulation.TickDt;
+            Assert.IsTrue(FeedSequencedChunks(WriteSimState(server)));
+            for (int f = 0; f < 10 && client.ShouldAdvanceRemote; f++)
+            {
+                now += Simulation.TickDt;
+                client.Remote.Advance(now);
+            }
+            Assert.IsTrue(client.World.IsEventBriefingPaused);
+
+            Assert.IsTrue(server.AcknowledgeEventBriefing(hostHero));
+            Assert.IsTrue(server.AcknowledgeEventBriefing(remoteHero));
+            Assert.IsFalse(server.IsEventBriefingPaused);
+            for (int i = 0; i < 6; i++)
+            {
+                server.Step();
+                now += Simulation.TickDt;
+                Assert.IsTrue(FeedSequencedChunks(WriteSimState(server)));
+                if (client.ShouldAdvanceRemote) client.Remote.Advance(now);
+            }
+            Assert.IsFalse(client.World.IsEventBriefingPaused);
+            Assert.Greater(client.World.Tick, round16Tick);
+        }
+
+        [Test]
+        public void PredictedEventFilter_DeduplicatesRetainedItemsReconciliationAndMarkSeen()
+        {
+            var filter = new PredictedEventFilter();
+            static List<SimEvent> Poll(PredictedEventFilter f, IReadOnlyList<SimEvent> events, long worldTick, int unitId)
+            {
+                var fired = new List<SimEvent>();
+                f.BeginFrame(events, worldTick, unitId);
+                for (int i = 0; i < events.Count; i++)
+                {
+                    var ev = events[i];
+                    if (ev.UnitId == unitId && PredictedEventFilter.IsTracked(ev.Kind) && f.TryConsume(in ev))
+                        fired.Add(ev);
+                }
+                return fired;
+            }
+
+            var sim = new Simulation();
+            var hero = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
+            Assert.IsTrue(sim.TryAddItem(hero, ItemId.GuardCharm));
+            Assert.IsTrue(sim.TryAddItem(hero, ItemId.FatePig));
+            sim.Step();
+            Assert.IsTrue(sim.UseItem(hero, 0));
+            var f1 = Poll(filter, sim.Events, sim.Tick, hero.Id);
+            Assert.AreEqual(1, f1.Count);
+            Assert.AreEqual((int)ItemId.GuardCharm, f1[0].AbilityIndex);
+
+            for (int t = 0; t < 4; t++) sim.Step();
+            Assert.IsTrue(sim.UseItem(hero, 1, new Vector2(400f, 0f)));
+            var f2 = Poll(filter, sim.Events, sim.Tick, hero.Id);
+            Assert.AreEqual(1, f2.Count, "FatePig spawn must fire once, without re-triggering retained GuardCharm.");
+            Assert.AreEqual((int)ItemId.FatePig, f2[0].AbilityIndex);
+
+            for (int frame = 0; frame < 10; frame++)
+            {
+                sim.Step();
+                Assert.AreEqual(0, Poll(filter, sim.Events, sim.Tick, hero.Id).Count,
+                    "Subsequent frames while both ItemUse events remain retained must not replay sounds.");
+            }
+
+            var filterRecon = new PredictedEventFilter();
+            var pred = new List<SimEvent>
+            {
+                new SimEvent(10, 105, 0, SimEventKind.ItemUse, (int)ItemId.FatePig),
+                new SimEvent(11, 107, 0, SimEventKind.ItemEffect, (int)ItemId.FatePig),
+            };
+            Assert.AreEqual(2, Poll(filterRecon, pred, 107, 0).Count);
+            var reconBack = new List<SimEvent>
+            {
+                new SimEvent(90, 104, 0, SimEventKind.ItemUse, (int)ItemId.FatePig),
+                new SimEvent(91, 106, 0, SimEventKind.ItemEffect, (int)ItemId.FatePig),
+            };
+            Assert.AreEqual(0, Poll(filterRecon, reconBack, 107, 0).Count);
+            var reconFwd = new List<SimEvent>
+            {
+                new SimEvent(92, 106, 0, SimEventKind.ItemUse, (int)ItemId.FatePig),
+                new SimEvent(93, 108, 0, SimEventKind.ItemEffect, (int)ItemId.FatePig),
+            };
+            Assert.AreEqual(0, Poll(filterRecon, reconFwd, 108, 0).Count);
+
+            var filterWtf = new PredictedEventFilter();
+            var firstCast = new List<SimEvent> { new SimEvent(1, 200, 0, SimEventKind.ItemUse, (int)ItemId.FatePig) };
+            Assert.AreEqual(1, Poll(filterWtf, firstCast, 200, 0).Count);
+            var secondCast = new List<SimEvent>
+            {
+                new SimEvent(1, 200, 0, SimEventKind.ItemUse, (int)ItemId.FatePig),
+                new SimEvent(2, 202, 0, SimEventKind.ItemUse, (int)ItemId.FatePig),
+            };
+            Assert.AreEqual(1, Poll(filterWtf, secondCast, 202, 0).Count);
+            Assert.AreEqual(0, Poll(filterWtf, secondCast, 203, 0).Count);
+            var reconBoth = new List<SimEvent>
+            {
+                new SimEvent(50, 199, 0, SimEventKind.ItemUse, (int)ItemId.FatePig),
+                new SimEvent(51, 201, 0, SimEventKind.ItemUse, (int)ItemId.FatePig),
+            };
+            Assert.AreEqual(0, Poll(filterWtf, reconBoth, 203, 0).Count);
+
+            var filterMark = new PredictedEventFilter();
+            var existing = new List<SimEvent>
+            {
+                new SimEvent(1, 300, 0, SimEventKind.ItemUse, (int)ItemId.FatePig),
+                new SimEvent(2, 305, 0, SimEventKind.Blink),
+                new SimEvent(3, 306, 0, SimEventKind.DefenseBlocked),
+                new SimEvent(4, 307, 0, SimEventKind.DefenseParried),
+                new SimEvent(5, 308, 0, SimEventKind.Parry),
+                new SimEvent(6, 309, 0, SimEventKind.RelicAcquired, (int)ItemId.ZenitsuRelic),
+            };
+            filterMark.MarkSeen(existing, 310, 0);
+            Assert.AreEqual(0, Poll(filterMark, existing, 310, 0).Count);
+            var shiftedAfterMark = new List<SimEvent>
+            {
+                new SimEvent(70, 299, 0, SimEventKind.ItemUse, (int)ItemId.FatePig),
+                new SimEvent(71, 304, 0, SimEventKind.Blink),
+            };
+            Assert.AreEqual(0, Poll(filterMark, shiftedAfterMark, 311, 0).Count);
         }
     }
 }

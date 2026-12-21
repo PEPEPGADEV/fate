@@ -999,7 +999,7 @@ namespace Fbt.View
 
             if (talentToggleBtn != null)
             {
-                int totalTalentCurrency = hero.TotalTalentCurrency;
+                int totalTalentCurrency = TalentCatalog.SpendableTalentCurrency(hero);
                 bool talentUnlockable = TalentCatalog.HasAnyUnlockable(world, hero);
                 if (totalTalentCurrency != shownTalentCurrency || talentUnlockable != shownTalentUnlockable)
                 {

@@ -41,7 +41,7 @@ namespace Fbt.Core
         public float Wave1ForwardOffset { get; private set; } = 95f;
         public float Wave1Radius { get; private set; } = 165f;
         public float Wave1DamageMult { get; private set; } = 1.10f;
-        public float Wave1StunDuration { get; private set; } = 0.65f;
+        public float Wave1StunDuration { get; private set; } = 0f;
         public float Wave1PushDistance { get; private set; } = 150f;
         public float Wave1PushDuration { get; private set; } = 0.18f;
         public float Wave2StartDelay { get; private set; } = 0.24f;
@@ -53,8 +53,8 @@ namespace Fbt.Core
         public float Wave2ForwardOffset { get; private set; } = 120f;
         public float Wave2Radius { get; private set; } = 165f;
         public float Wave2DamagePerHitMult { get; private set; } = 0.28f;
-        public float Wave2HitStunDuration { get; private set; } = 0.30f;
-        public float Wave2FinalStunDuration { get; private set; } = 0.60f;
+        public float Wave2HitStunDuration { get; private set; } = 0f;
+        public float Wave2FinalStunDuration { get; private set; } = 0f;
         public float Wave2PushDistance { get; private set; } = 42f;
         public float Wave2PushDuration { get; private set; } = 0.08f;
         public float DefenseAngle { get; private set; } = 180f;
@@ -64,8 +64,6 @@ namespace Fbt.Core
         public Vector2 Direction { get; private set; } = Vector2.UnitX;
         public int Wave2HitsDone { get; private set; }
         public float NextWave2HitAt { get; private set; }
-
-        readonly List<int> stackHitIds = new List<int>(4);
 
         public static NanayaE Of(Unit unit) => unit?.FindAbility<NanayaE>();
 
@@ -92,7 +90,7 @@ namespace Fbt.Core
                 Wave1ForwardOffset = Math.Max(0f, Kv1.Float(values, "wave1_forward_offset", 95f)),
                 Wave1Radius = Math.Max(30f, Kv1.Float(values, "wave1_radius", 165f)),
                 Wave1DamageMult = Math.Max(0f, Kv1.Float(values, "wave1_damage_mult", 1.10f)),
-                Wave1StunDuration = Math.Max(0f, Kv1.Float(values, "wave1_stun_duration", 0.65f)),
+                Wave1StunDuration = Math.Max(0f, Kv1.Float(values, "wave1_stun_duration", 0f)),
                 Wave1PushDistance = Math.Max(0f, Kv1.Float(values, "wave1_push_distance", 180f)),
                 Wave1PushDuration = Math.Max(0f, Kv1.Float(values, "wave1_push_duration", 0.20f)),
                 Wave2StartDelay = Math.Max(0.02f, Kv1.Float(values, "wave2_start_delay", 0.24f)),
@@ -104,8 +102,8 @@ namespace Fbt.Core
                 Wave2ForwardOffset = Math.Max(0f, Kv1.Float(values, "wave2_forward_offset", 120f)),
                 Wave2Radius = Math.Max(30f, Kv1.Float(values, "wave2_radius", 165f)),
                 Wave2DamagePerHitMult = Math.Max(0f, Kv1.Float(values, "wave2_damage_per_hit_mult", 0.28f)),
-                Wave2HitStunDuration = Math.Max(0f, Kv1.Float(values, "wave2_hit_stun_duration", 0.30f)),
-                Wave2FinalStunDuration = Math.Max(0f, Kv1.Float(values, "wave2_final_stun_duration", 0.60f)),
+                Wave2HitStunDuration = Math.Max(0f, Kv1.Float(values, "wave2_hit_stun_duration", 0f)),
+                Wave2FinalStunDuration = Math.Max(0f, Kv1.Float(values, "wave2_final_stun_duration", 0f)),
                 Wave2PushDistance = Math.Max(0f, Kv1.Float(values, "wave2_push_distance", 48f)),
                 Wave2PushDuration = Math.Max(0f, Kv1.Float(values, "wave2_push_duration", 0.08f)),
                 DefenseAngle = Math.Clamp(Kv1.Float(values, "defense_angle", 180f), 30f, 360f),
@@ -152,7 +150,6 @@ namespace Fbt.Core
             Timer = 0f;
             Wave2HitsDone = 0;
             NextWave2HitAt = 0f;
-            stackHitIds.Clear();
 
             int level = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
             var dp = new DashParams
@@ -321,11 +318,6 @@ namespace Fbt.Core
                     if (selfIdx >= 0)
                         sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: u.Position, secondaryId: CueHit);
                     bool countered = rawDamage > 0f && sim.WasHitCountered(caster, u, dealt);
-                    if (!countered && !stackHitIds.Contains(u.Id))
-                    {
-                        stackHitIds.Add(u.Id);
-                        TohnoShikiD.RecordNanayaSkillHit(sim, caster, u);
-                    }
                     if (u.IsAlive && !countered)
                     {
                         if (stunDuration > 0f)
@@ -349,7 +341,6 @@ namespace Fbt.Core
             Timer = 0f;
             Wave2HitsDone = 0;
             NextWave2HitAt = 0f;
-            stackHitIds.Clear();
             if (sim != null && caster != null && caster.abilities.IndexOf(this) >= 0)
                 sim.RemoveDefense(caster, this);
         }
@@ -375,8 +366,7 @@ namespace Fbt.Core
             || Timer != 0f
             || Direction != Vector2.UnitX
             || Wave2HitsDone != 0
-            || NextWave2HitAt != 0f
-            || stackHitIds.Count > 0;
+            || NextWave2HitAt != 0f;
 
         internal override void ResetSnapshotState()
         {
@@ -385,7 +375,6 @@ namespace Fbt.Core
             Direction = Vector2.UnitX;
             Wave2HitsDone = 0;
             NextWave2HitAt = 0f;
-            stackHitIds.Clear();
         }
 
         internal override void WriteState(BinaryWriter w)
@@ -396,9 +385,6 @@ namespace Fbt.Core
             w.Write(Direction.Y);
             w.Write((byte)Math.Clamp(Wave2HitsDone, 0, 255));
             w.Write(NextWave2HitAt);
-            w.Write((byte)Math.Min(stackHitIds.Count, 64));
-            for (int i = 0; i < Math.Min(stackHitIds.Count, 64); i++)
-                w.Write(stackHitIds[i]);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -408,25 +394,14 @@ namespace Fbt.Core
             var dir = new Vector2(r.ReadSingle(), r.ReadSingle());
             int hitsDone = r.ReadByte();
             float nextHitAt = r.ReadSingle();
-            int hitCount = r.ReadByte();
 
             if (phase > (byte)NanayaEPhase.Wave2Slide
                 || !(timer >= 0f && timer <= 15f)
                 || !Simulation.IsFinite(dir) || dir.LengthSquared() < 1e-6f
                 || hitsDone > Math.Max(32, Wave2HitCount)
-                || !(nextHitAt >= 0f && nextHitAt <= 15f)
-                || hitCount > 64)
+                || !(nextHitAt >= 0f && nextHitAt <= 15f))
             {
                 throw new InvalidDataException("Bad NanayaE state.");
-            }
-
-            stackHitIds.Clear();
-            for (int i = 0; i < hitCount; i++)
-            {
-                int id = r.ReadInt32();
-                if (id < 0 || sim.GetUnit(id) == null)
-                    throw new InvalidDataException("Bad NanayaE stack hit id.");
-                stackHitIds.Add(id);
             }
 
             Phase = (NanayaEPhase)phase;

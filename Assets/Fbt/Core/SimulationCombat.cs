@@ -316,7 +316,8 @@ namespace Fbt.Core
             float effAmount = amount * target.HealingMultiplier * target.IncomingHealingMultiplier;
             if (!(effAmount > 0f)) return 0f;
             float before = target.Health;
-            target.Health = Math.Min(target.MaxHealth, target.Health + effAmount);
+            float ceiling = Math.Max(before, target.MaxHealableHealth);
+            target.Health = Math.Min(ceiling, target.Health + effAmount);
             SyncSharedCompanionHealth(target);
             return target.Health - before;
         }
@@ -462,6 +463,61 @@ namespace Fbt.Core
             return false;
         }
 
+        internal void CaptureModifierSource(Unit caster, Ability explicitSource, out ModifierSourceKind kind, out short index)
+        {
+            if (explicitSource != null && caster != null)
+            {
+                int explicitIdx = caster.abilities.IndexOf(explicitSource);
+                if (explicitIdx >= 0)
+                {
+                    kind = caster.Kind == UnitKind.Master ? ModifierSourceKind.MasterAbility : ModifierSourceKind.HeroAbility;
+                    index = (short)explicitIdx;
+                    return;
+                }
+            }
+
+            int code = activeDamageAbilityCode;
+            if (code != int.MinValue && code != ElectrifiedPropDamageCode)
+            {
+                if (code <= -2)
+                {
+                    int itemVal = -code - 2;
+                    if (itemVal >= 1 && itemVal <= (int)ItemCatalog.MaxItemId)
+                    {
+                        kind = ModifierSourceKind.Item;
+                        index = (short)itemVal;
+                        return;
+                    }
+                }
+                else if (code >= 0)
+                {
+                    kind = activeDamageFromMaster || activeDamageSource == DamageSourceKind.Master
+                        ? ModifierSourceKind.MasterAbility
+                        : ModifierSourceKind.HeroAbility;
+                    index = (short)code;
+                    return;
+                }
+            }
+
+            if (caster != null)
+            {
+                int fallbackIdx = caster.Dash != null && caster.Dash.AbilityIndex >= 0
+                    ? caster.Dash.AbilityIndex
+                    : caster.LastExecuteTick == Tick && caster.LastExecuteAbility >= 0
+                        ? caster.LastExecuteAbility
+                        : -1;
+                if (fallbackIdx >= 0)
+                {
+                    kind = caster.Kind == UnitKind.Master ? ModifierSourceKind.MasterAbility : ModifierSourceKind.HeroAbility;
+                    index = (short)fallbackIdx;
+                    return;
+                }
+            }
+
+            kind = ModifierSourceKind.None;
+            index = -1;
+        }
+
         /// <summary>
         /// Lua CustomDefense:Apply: replaces the target's regular or persistent defense with a new one. A parry calls
         /// <paramref name="source"/>.OnDefenseParried (Lua on_parry) when the source is the target's own ability.
@@ -474,7 +530,22 @@ namespace Fbt.Core
             for (int i = target.modifiers.Count - 1; i >= 0; i--)
                 if (target.modifiers[i] is DefenseModifier dm && dm.Persistent == persistent)
                     target.modifiers.RemoveAt(i);
-            var d = new DefenseModifier { Parent = target, Caster = caster, Remaining = duration, Level = Math.Min(level, 6), Angle = angle, Parry = parry, SourceAbility = source == null ? -1 : target.abilities.IndexOf(source), Persistent = persistent, ProjectilesOnly = projectilesOnly, BypassedByUnitTarget = bypassedByUnitTarget };
+            CaptureModifierSource(caster, source, out var srcKind, out var srcIndex);
+            var d = new DefenseModifier
+            {
+                Parent = target,
+                Caster = caster,
+                Remaining = duration,
+                Level = Math.Min(level, 6),
+                Angle = angle,
+                Parry = parry,
+                SourceAbility = source == null ? -1 : target.abilities.IndexOf(source),
+                Persistent = persistent,
+                ProjectilesOnly = projectilesOnly,
+                BypassedByUnitTarget = bypassedByUnitTarget,
+                SourceKind = srcKind,
+                SourceIndex = srcIndex,
+            };
             target.modifiers.Add(d);
             return d;
         }
@@ -1009,8 +1080,27 @@ namespace Fbt.Core
             {
                 if (existing.Stuns && (IsStunBlocked(target, caster, existing) || IsSkillControlIntercepted(caster, target, null)))
                     return null;
+                bool extended = duration >= existing.Remaining;
                 existing.Remaining = Math.Max(existing.Remaining, duration);
-                if (existing is StunModifier existingStun) existingStun.CreatedTick = Tick;
+                if (existing is StunModifier existingStun)
+                {
+                    existingStun.CreatedTick = Tick;
+                    if (extended || existingStun.SourceKind == ModifierSourceKind.None)
+                    {
+                        CaptureModifierSource(caster, null, out var srcKind, out var srcIdx);
+                        if (srcKind != ModifierSourceKind.None) { existingStun.SourceKind = srcKind; existingStun.SourceIndex = srcIdx; }
+                    }
+                }
+                else if (existing is InvisibleModifier existingInv && (extended || existingInv.SourceKind == ModifierSourceKind.None))
+                {
+                    CaptureModifierSource(caster, null, out var srcKind, out var srcIdx);
+                    if (srcKind != ModifierSourceKind.None) { existingInv.SourceKind = srcKind; existingInv.SourceIndex = srcIdx; }
+                }
+                else if (existing is ElectrifiedPropSlowModifier existingSlow && (extended || existingSlow.SourceKind == ModifierSourceKind.None))
+                {
+                    CaptureModifierSource(caster, null, out var srcKind, out var srcIdx);
+                    if (srcKind != ModifierSourceKind.None) { existingSlow.SourceKind = srcKind; existingSlow.SourceIndex = srcIdx; }
+                }
                 if (existing.Roots)
                 {
                     target.MoveTarget = null;
@@ -1041,7 +1131,25 @@ namespace Fbt.Core
                 return existing;
             }
             var modifier = new T { Parent = target, Caster = caster, Remaining = duration };
-            if (modifier is StunModifier stun) stun.CreatedTick = Tick;
+            if (modifier is StunModifier stun)
+            {
+                stun.CreatedTick = Tick;
+                CaptureModifierSource(caster, null, out var srcKind, out var srcIdx);
+                stun.SourceKind = srcKind;
+                stun.SourceIndex = srcIdx;
+            }
+            else if (modifier is InvisibleModifier inv)
+            {
+                CaptureModifierSource(caster, null, out var srcKind, out var srcIdx);
+                inv.SourceKind = srcKind;
+                inv.SourceIndex = srcIdx;
+            }
+            else if (modifier is ElectrifiedPropSlowModifier propSlow)
+            {
+                CaptureModifierSource(caster, null, out var srcKind, out var srcIdx);
+                propSlow.SourceKind = srcKind;
+                propSlow.SourceIndex = srcIdx;
+            }
             if (modifier.Stuns && (IsStunBlocked(target, caster, modifier) || IsSkillControlIntercepted(caster, target, null)))
                 return null;
             target.modifiers.Add(modifier);

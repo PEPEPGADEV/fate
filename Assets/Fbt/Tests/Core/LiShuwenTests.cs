@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
@@ -5,7 +6,7 @@ using NUnit.Framework;
 
 namespace Fbt.Core.Tests
 {
-    public sealed partial class LiShuwenTests
+    public sealed class LiShuwenTests
     {
         [OneTimeSetUp]
         public void LoadData() => TestData.EnsureNpcLoaded();
@@ -14,6 +15,37 @@ namespace Fbt.Core.Tests
         {
             var kv = HeroData.Hero(Loadouts.LiShuwenHero);
             return sim.Spawn(team, new Vector2(x, y), Kv1.Float(kv, "StatusHealth"), Kv1.Float(kv, "MovementSpeed"), Loadouts.LiShuwen);
+        }
+
+        static float ExpectedShreddedDamage(Unit li, float startMr, params float[] multipliers) =>
+            ExpectedShreddedDamageFrom(li, li.BaseAgility, startMr, 0f, 0f, multipliers);
+
+        static float ExpectedShreddedStrDamage(Unit li, float startMr, params float[] multipliers) =>
+            ExpectedShreddedDamageFrom(li, li.BaseStrength, startMr, 0f, 0f, multipliers);
+
+        static float ExpectedShreddedDamageFrom(Unit li, float startStat, float startMr, float startDestruction, float startHarmony,
+            params float[] multipliers)
+        {
+            var d = LiShuwenD.Of(li);
+            float mrStep = d?.ShredMagicResistPerTick ?? 0f;
+            bool hasDest = d != null && d.HasDestructionBar(li);
+            bool hasHarm = d != null && d.HasHarmonyBar(li);
+            float dest = startDestruction;
+            float harm = startHarmony;
+            float total = 0f;
+            for (int i = 0; i < multipliers.Length; i++)
+            {
+                float stat = startStat
+                    + (hasDest ? (dest - startDestruction) * d.DestructionStatsPerPoint : 0f)
+                    + (hasHarm ? (harm - startHarmony) * d.HarmonyStatsPerPoint : 0f);
+                float hit = stat * multipliers[i] * (1f - (startMr - i * mrStep));
+                total += hit;
+                if (hasHarm)
+                    harm = Math.Max(0f, harm - (hit / 100f) * d.HarmonyLossPer100Damage);
+                if (hasDest)
+                    dest = Math.Min(d.DestructionMax, dest + (hit / 100f) * d.DestructionGainPer100Damage);
+            }
+            return total;
         }
 
         [Test]

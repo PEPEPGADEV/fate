@@ -752,6 +752,8 @@ namespace Fbt.Core
         public override bool BlocksActions => true;
         public override bool Anchors => true;
         public override float MoveSpeedAbsolute => 0f;
+        internal override int DamageRecapAbilityIndex(Unit caster) =>
+            caster != null && caster.FindAbility<VespaCombo>() is Ability ab ? caster.abilities.IndexOf(ab) : -1;
 
         public static VespaComboHoldModifier Of(Unit target, int sourceUnitId = -1)
         {

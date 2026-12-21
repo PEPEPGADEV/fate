@@ -17,9 +17,19 @@ namespace Fbt.View
         static readonly string[] Numerals = { "I", "II", "III", "IV", "V", "VI", "VII", "VIII" };
         static readonly Color WhiteTierColor = HudTheme.Hex(0xE8ECF4);
 
-        static int LocalIndex(TalentNodeDef node) => node.Tier == TalentTier.White ? node.Index
-            : node.Tier == TalentTier.Yellow ? node.Index - TalentCatalog.WhiteCount
-            : node.Index - TalentCatalog.WhiteCount - TalentCatalog.YellowCount;
+        static int LocalIndex(TalentNodeDef node, string loadout = null)
+        {
+            var tree = TalentCatalog.TreeForHero(loadout);
+            int local = 0;
+            for (int i = 0; i < tree.Count; i++)
+            {
+                if (tree[i].Index == node.Index) return local;
+                if (tree[i].Tier == node.Tier) local++;
+            }
+            return node.Tier == TalentTier.White ? node.Index
+                : node.Tier == TalentTier.Yellow ? Mathf.Max(0, node.Index - TalentCatalog.WhiteCount)
+                : Mathf.Max(0, node.Index - TalentCatalog.WhiteCount - TalentCatalog.YellowCount);
+        }
 
         public static string TitleOf(TalentNodeDef node, string loadout = null)
         {
@@ -35,14 +45,15 @@ namespace Fbt.View
             if (loadout == Loadouts.Bruno && TryGetBrunoTitle(node, out var brunoCustom)) return brunoCustom;
             if (loadout == Loadouts.Rohan && TryGetRohanTitle(node, out var rohanCustom)) return rohanCustom;
             if (loadout == Loadouts.Valencina && TryGetValencinaTitle(node, out var valencinaCustom)) return valencinaCustom;
+            if (loadout == Loadouts.TohnoShiki && TryGetTohnoShikiTitle(node, out var tohnoCustom)) return tohnoCustom;
             if (loadout == Loadouts.Kira && TryGetKiraTitle(node, out var kiraCustom)) return kiraCustom;
-            int local = LocalIndex(node);
+            int local = LocalIndex(node, loadout);
             string num = (uint)local < (uint)Numerals.Length ? Numerals[local] : (local + 1).ToString();
             return $"{TierName(node.Tier)} талант {num}";
         }
 
         public static string GlyphOf(TalentNodeDef node, string loadout = null) =>
-            $"{(node.Tier == TalentTier.Yellow ? "Ж" : node.Tier == TalentTier.Red ? "К" : "Б")}{LocalIndex(node) + 1}";
+            $"{(node.Tier == TalentTier.Yellow ? "Ж" : node.Tier == TalentTier.Red ? "К" : "Б")}{LocalIndex(node, loadout) + 1}";
 
         public static string TierName(TalentTier tier) =>
             tier == TalentTier.Yellow ? "Жёлтый" : tier == TalentTier.Red ? "Красный" : "Белый";
@@ -70,6 +81,7 @@ namespace Fbt.View
             if (loadout == Loadouts.Bruno && TryGetBrunoDescription(node, out var brunoCustom)) return brunoCustom;
             if (loadout == Loadouts.Rohan && TryGetRohanDescription(node, out var rohanCustom)) return rohanCustom;
             if (loadout == Loadouts.Valencina && TryGetValencinaDescription(node, out var valencinaCustom)) return valencinaCustom;
+            if (loadout == Loadouts.TohnoShiki && TryGetTohnoShikiDescription(node, out var tohnoCustom)) return tohnoCustom;
             if (loadout == Loadouts.Kira && TryGetKiraDescription(node, out var kiraCustom)) return kiraCustom;
             return node.Tier switch
             {
@@ -81,8 +93,25 @@ namespace Fbt.View
             };
         }
 
-        public static string StageHint(string loadout = null, bool preview = false)
+        public static string HeroTitleForVariant(string loadout, int variant)
         {
+            if (loadout == Loadouts.TohnoShiki)
+                return TohnoShikiHeroTitleForVariant(variant);
+            return null;
+        }
+
+        public static string HeaderBadgeText(string loadout, int variant, bool preview)
+        {
+            if (preview) return "ОБЗОР";
+            if (loadout == Loadouts.TohnoShiki)
+                return TohnoShikiHeaderBadgeText(variant);
+            return "АВТО";
+        }
+
+        public static string StageHint(string loadout = null, bool preview = false, int variant = 0)
+        {
+            if (loadout == Loadouts.TohnoShiki)
+                return TohnoShikiStageHint(preview, variant);
             string action = preview ? "Наведите или нажмите ЛКМ на талант для просмотра." : "ЛКМ — изучить.";
             if (loadout == Loadouts.Billy)
                 return $"Белые — 8 пуль справа (до 8, +1 за проигранный раунд) · Жёлтые — 4 каморы барабана (Грааль +1, Реликвия +1; любые 2) · Красные — 2 каморы барабана (1 из 2, Реликвия). {action}";
@@ -103,12 +132,12 @@ namespace Fbt.View
             tier == TalentTier.Yellow ? HudTheme.Gold : tier == TalentTier.Red ? HudTheme.Crimson : WhiteTierColor;
 
         public static bool UsesCompactNodes(string loadout) =>
-            loadout == Loadouts.Vespa || loadout == Loadouts.Ikki || loadout == Loadouts.LiShuwen || loadout == Loadouts.Zenitsu || loadout == Loadouts.LeiHeng || loadout == Loadouts.MetalBat || loadout == Loadouts.Billy || loadout == Loadouts.Ricardo || loadout == Loadouts.Hei || loadout == Loadouts.Bruno || loadout == Loadouts.Rohan || loadout == Loadouts.Valencina || loadout == Loadouts.Kira;
+            loadout == Loadouts.Vespa || loadout == Loadouts.Ikki || loadout == Loadouts.LiShuwen || loadout == Loadouts.Zenitsu || loadout == Loadouts.LeiHeng || loadout == Loadouts.MetalBat || loadout == Loadouts.Billy || loadout == Loadouts.Ricardo || loadout == Loadouts.Hei || loadout == Loadouts.Bruno || loadout == Loadouts.Rohan || loadout == Loadouts.Valencina || loadout == Loadouts.TohnoShiki || loadout == Loadouts.Kira;
 
         public static bool UsesEmblemHitTest(string loadout) =>
-            loadout == Loadouts.Vespa || loadout == Loadouts.Ikki || loadout == Loadouts.LiShuwen || loadout == Loadouts.Zenitsu || loadout == Loadouts.LeiHeng || loadout == Loadouts.MetalBat || loadout == Loadouts.Billy || loadout == Loadouts.Ricardo || loadout == Loadouts.Hei || loadout == Loadouts.Bruno || loadout == Loadouts.Rohan || loadout == Loadouts.Valencina || loadout == Loadouts.Kira;
+            loadout == Loadouts.Vespa || loadout == Loadouts.Ikki || loadout == Loadouts.LiShuwen || loadout == Loadouts.Zenitsu || loadout == Loadouts.LeiHeng || loadout == Loadouts.MetalBat || loadout == Loadouts.Billy || loadout == Loadouts.Ricardo || loadout == Loadouts.Hei || loadout == Loadouts.Bruno || loadout == Loadouts.Rohan || loadout == Loadouts.Valencina || loadout == Loadouts.TohnoShiki || loadout == Loadouts.Kira;
 
-        public static int HitTestCustomStage(string loadout, Rect rect, Vector2 localPos)
+        public static int HitTestCustomStage(string loadout, Rect rect, Vector2 localPos, int variant = 0)
         {
             if (loadout == Loadouts.Vespa) return HitTestVespaEmblem(rect, localPos);
             if (loadout == Loadouts.Ikki) return HitTestIkkiEmblem(rect, localPos);
@@ -122,11 +151,12 @@ namespace Fbt.View
             if (loadout == Loadouts.Bruno) return HitTestBrunoEmblem(rect, localPos);
             if (loadout == Loadouts.Rohan) return HitTestRohanEmblem(rect, localPos);
             if (loadout == Loadouts.Valencina) return HitTestValencinaSwords(rect, localPos);
+            if (loadout == Loadouts.TohnoShiki) return HitTestTohnoShikiEmblem(rect, localPos, variant);
             if (loadout == Loadouts.Kira) return HitTestKiraEmblem(rect, localPos);
             return -1;
         }
 
-        public static float NodeSize(string loadout, TalentTier tier, float stageWidth, float stageHeight)
+        public static float NodeSize(string loadout, TalentTier tier, float stageWidth, float stageHeight, int variant = 0)
         {
             if (loadout == Loadouts.Vespa) return EmblemNodeSize(VespaSpace(stageWidth, stageHeight).NodeScaleNorm, tier);
             if (loadout == Loadouts.Ikki) return EmblemNodeSize(IkkiSpace(stageWidth, stageHeight).NodeScaleNorm, tier);
@@ -140,13 +170,14 @@ namespace Fbt.View
             if (loadout == Loadouts.Bruno) return EmblemNodeSize(BrunoSpace(stageWidth, stageHeight).NodeScaleNorm, tier);
             if (loadout == Loadouts.Rohan) return EmblemNodeSize(RohanSpace(stageWidth, stageHeight).NodeScaleNorm, tier);
             if (loadout == Loadouts.Valencina) return EmblemNodeSize(ValencinaSpace(stageWidth, stageHeight).NodeScaleNorm, tier);
+            if (loadout == Loadouts.TohnoShiki) return EmblemNodeSize(TohnoShikiSpace(stageWidth, stageHeight, variant).NodeScaleNorm, tier);
             if (loadout == Loadouts.Kira) return EmblemNodeSize(KiraSpace(stageWidth, stageHeight).NodeScaleNorm, tier);
             return tier == TalentTier.Yellow ? DefaultYellowNodeSize
                 : tier == TalentTier.Red ? DefaultRedNodeSize
                 : DefaultWhiteNodeSize;
         }
 
-        public static Vector2 MapNodePosition(string loadout, TalentNodeDef node, float stageWidth, float stageHeight)
+        public static Vector2 MapNodePosition(string loadout, TalentNodeDef node, float stageWidth, float stageHeight, int variant = 0)
         {
             if (loadout == Loadouts.Vespa) return VespaSpace(stageWidth, stageHeight).Map(node.LayoutX, node.LayoutY);
             if (loadout == Loadouts.Ikki) return IkkiSpace(stageWidth, stageHeight).Map(node.LayoutX, node.LayoutY);
@@ -160,6 +191,7 @@ namespace Fbt.View
             if (loadout == Loadouts.Bruno) return BrunoSpace(stageWidth, stageHeight).Map(node.LayoutX, node.LayoutY);
             if (loadout == Loadouts.Rohan) return RohanSpace(stageWidth, stageHeight).Map(node.LayoutX, node.LayoutY);
             if (loadout == Loadouts.Valencina) return ValencinaSpace(stageWidth, stageHeight).Map(node.LayoutX, node.LayoutY);
+            if (loadout == Loadouts.TohnoShiki) return TohnoShikiMapNode(node.Index, stageWidth, stageHeight, variant);
             if (loadout == Loadouts.Kira) return KiraSpace(stageWidth, stageHeight).Map(node.LayoutX, node.LayoutY);
             return new Vector2(node.LayoutX * stageWidth, node.LayoutY * stageHeight);
         }
@@ -167,7 +199,7 @@ namespace Fbt.View
         public static bool DrawCustomStage(
             Painter2D painter, Rect rect, string loadout,
             IReadOnlyList<TalentNodeDef> tree, ushort unlockedMask, ushort availableMask,
-            int hoveredNodeIndex, int rejectedNodeIndex)
+            int hoveredNodeIndex, int rejectedNodeIndex, int variant = 0)
         {
             if (loadout == Loadouts.Vespa)
             {
@@ -227,6 +259,11 @@ namespace Fbt.View
             if (loadout == Loadouts.Valencina)
             {
                 DrawValencinaSwordsStage(painter, rect, tree, unlockedMask, availableMask, hoveredNodeIndex, rejectedNodeIndex);
+                return true;
+            }
+            if (loadout == Loadouts.TohnoShiki)
+            {
+                DrawTohnoShikiEmblemStage(painter, rect, tree, unlockedMask, availableMask, hoveredNodeIndex, rejectedNodeIndex, variant);
                 return true;
             }
             if (loadout == Loadouts.Kira)

@@ -48,9 +48,10 @@ namespace Fbt.Core
             return min + (max - min) * t;
         }
 
-        internal static void ApplyStrashilkaStunAndRevoke(Simulation sim, Unit target, Unit caster, float duration)
+        internal static void ApplyStrashilkaStunAndRevoke(Simulation sim, Unit target, Unit caster, float duration, ItemId sourceItem = ItemId.Strashilka)
         {
-            sim.ApplyModifier<StunModifier>(target, caster, duration, isDirect: false);
+            using (sim.BeginItemDamageScope(sourceItem))
+                sim.ApplyModifier<StunModifier>(target, caster, duration, isDirect: false);
             if (target.Kind == UnitKind.Hero)
             {
                 var rev = sim.ApplyModifier<RevokeModifier>(target, caster, duration, isDirect: false);
@@ -134,7 +135,7 @@ namespace Fbt.Core
                 var u = sim.Units[i];
                 if (!sim.CanHitEnemy(mine, u, isDirect: false)) continue;
                 if (Vector2.DistanceSquared(u.Position, mine.Position) > radiusSq) continue;
-                ApplyStrashilkaStunAndRevoke(sim, u, ownerHero, stunDur);
+                ApplyStrashilkaStunAndRevoke(sim, u, ownerHero, stunDur, HasSquashPayload ? ItemId.MegaStrashilkaSquash : ItemId.Strashilka);
             }
 
             if (ownerHero != null)

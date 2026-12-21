@@ -15,6 +15,7 @@ namespace Fbt.Core
         public bool IsDashTraversable(float x, float y)
         {
             if (!IsLoaded) return false;
+            if (TryGetMansionSubGrid(x, y, out var mSub)) return mSub.IsDashTraversable(x, y);
             if (HasSnowZone && TryGetShiftedSnowOffsetX(x, y, out float dx)) x += dx;
             int idx = CellIndex(x, y);
             return idx >= 0 && dashZones[idx] != ZoneOutside;
@@ -36,6 +37,9 @@ namespace Fbt.Core
         public Vector2 SettleDashPosition(Vector2 pos, Vector2 fallbackFrom, byte requiredZone = ZoneOutside, ushort requiredComponent = 0)
         {
             if (!IsLoaded || !Simulation.IsFinite(pos)) return pos;
+            if (mansionSubGrid != null && (requiredZone == ZoneMansion || IsInsideMansionBounds(pos.X, pos.Y, 512f)
+                || (Simulation.IsFinite(fallbackFrom) && IsInsideMansionBounds(fallbackFrom.X, fallbackFrom.Y, 512f))))
+                return mansionSubGrid.SettleDashPosition(pos, fallbackFrom, requiredZone, requiredComponent);
             if (HasSnowZone && (TryGetShiftedSnowOffsetX(pos.X, pos.Y, out float dx)
                 || (Simulation.IsFinite(fallbackFrom) && TryGetShiftedSnowOffsetX(fallbackFrom.X, fallbackFrom.Y, out dx))))
             {
@@ -110,6 +114,8 @@ namespace Fbt.Core
         bool IsPointTraversableInMode(float x, float y, byte requiredZone, bool forDash)
         {
             if (!IsLoaded) return true;
+            if (mansionSubGrid != null && (requiredZone == ZoneMansion || IsInsideMansionBounds(x, y, 512f)))
+                return mansionSubGrid.IsPointTraversableInMode(x, y, requiredZone, forDash);
             if (HasSnowZone && TryGetShiftedSnowOffsetX(x, y, out float dx)) x += dx;
             CellOf(x, y, out int col, out int row);
             if (!IsCellTraversableInMode(col, row, forDash)) return false;

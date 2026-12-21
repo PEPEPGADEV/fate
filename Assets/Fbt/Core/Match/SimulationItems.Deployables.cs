@@ -415,12 +415,103 @@ namespace Fbt.Core
             SquashAbility.Of(squash)?.ArmBigBob(squash, pos, DuelState.BigBobIntroFallDuration, ItemCatalog.BigBobLifetime);
         }
 
+        internal Unit SpawnHallucinationSquash(Unit victim, Vector2 pos, float lifetime)
+        {
+            var squash = SpawnOrReuseHallucinationSquashUnit(victim, pos);
+            if (squash == null) return null;
+            var aimDir = TryDirection(pos, victim.Position, out var d, out _) ? d : MasterCore.SafeForward(victim);
+            Face(squash, aimDir, instant: true);
+            SquashAbility.Of(squash)?.ArmHallucination(squash, victim, lifetime);
+            return squash;
+        }
+
+        internal Unit SpawnHallucinationBigBob(Unit victim, Vector2 pos, float introFallDuration, float lifetime = 0f)
+        {
+            var squash = SpawnOrReuseHallucinationSquashUnit(victim, pos);
+            if (squash == null) return null;
+            var aimDir = TryDirection(pos, victim.Position, out var d, out _) ? d : MasterCore.SafeForward(victim);
+            Face(squash, aimDir, instant: true);
+            SquashAbility.Of(squash)?.ArmHallucinationBigBob(squash, victim, pos, introFallDuration, lifetime);
+            return squash;
+        }
+
+        Unit SpawnOrReuseHallucinationSquashUnit(Unit victim, Vector2 pos)
+        {
+            if (!IsAuthority || victim == null || !victim.IsAlive) return null;
+            int enemyTeam = victim.Team == 0 ? 1 : 0;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind == UnitKind.Summon && !u.IsAlive && u.Team == enemyTeam && u.Loadout == Loadouts.Squash)
+                {
+                    u.OwnerUnitId = -1;
+                    u.MaxHealth = 100f;
+                    u.Health = 100f;
+                    u.MoveSpeed = 0f;
+                    u.BaseTimeScale = 1f;
+                    u.modifiers.Clear();
+                    u.Dash = null;
+                    u.Knockback = null;
+                    u.MoveTarget = null;
+                    ResetUnitTransientEventsAndProjectiles(u);
+                    u.SnapPosition(pos, Tick);
+                    for (int a = 0; a < u.abilities.Count; a++) u.abilities[a].ResetSnapshotState();
+                    SyncTimeScales();
+                    return u;
+                }
+            }
+            var spawned = Spawn(enemyTeam, pos, 100f, 0f, Loadouts.Squash);
+            spawned.Kind = UnitKind.Summon;
+            spawned.OwnerUnitId = -1;
+            spawned.LastTeleportTick = Tick;
+            return spawned;
+        }
+
+        internal int CountActiveHallucinationSquashes(int victimUnitId, bool bigBobOnly = false, bool regularOnly = false)
+        {
+            if (victimUnitId < 0) return 0;
+            int count = 0;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!u.IsAlive || u.Loadout != Loadouts.Squash) continue;
+                var sq = SquashAbility.Of(u);
+                if (sq == null || sq.PrivateTargetUnitId != victimUnitId) continue;
+                if (bigBobOnly && !sq.IsBigBob) continue;
+                if (regularOnly && sq.IsBigBob) continue;
+                count++;
+            }
+            return count;
+        }
+
+        internal bool HasActiveHallucinationSquash(int victimUnitId, bool bigBobOnly = false, bool regularOnly = false) =>
+            CountActiveHallucinationSquashes(victimUnitId, bigBobOnly, regularOnly) > 0;
+
+        internal void ClearHallucinationSquashesFor(int victimUnitId, bool bigBobOnly = false, bool regularOnly = false)
+        {
+            if (!IsAuthority || victimUnitId < 0) return;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!u.IsAlive || u.Loadout != Loadouts.Squash) continue;
+                var sq = SquashAbility.Of(u);
+                if (sq == null || sq.PrivateTargetUnitId != victimUnitId) continue;
+                if (bigBobOnly && !sq.IsBigBob) continue;
+                if (regularOnly && sq.IsBigBob) continue;
+                sq.RemoveNow(u);
+            }
+        }
+
         internal void DetonateSquashImpact(Unit squash, Vector2 landPos)
         {
             if (!IsAuthority || squash == null) return;
             var ownerHero = GetHero(squash) ?? squash;
             var squashAb = SquashAbility.Of(squash);
             bool isBigBob = squashAb?.IsBigBob == true;
+            bool isHallucination = squashAb?.IsPrivateHallucination == true;
+            int privateTargetId = isHallucination ? squashAb.PrivateTargetUnitId : -1;
+            var privTargetBefore = isHallucination ? GetUnit(privateTargetId) : null;
+            bool hallucinationRevealed = !isHallucination || RevealsInvisibleStalkers(privTargetBefore);
 
             float directR = isBigBob ? DuelState.BigBobDirectRadius : ItemCatalog.SquashDirectRadius;
             float outerR = isBigBob ? DuelState.BigBobImpactRadius : ItemCatalog.SquashImpactRadius;
@@ -431,6 +522,7 @@ namespace Fbt.Core
             float directR2 = directR * directR;
             float outerR2 = outerR * outerR;
             bool directHitAny = false;
+            bool hitAny = false;
 
             bool fromChest = squashAb?.LaunchedFromChest == true;
             var damageItem = isBigBob ? (Rounds.Duel.IsActive ? ItemId.DuelBigBob : ItemId.BigBob) : fromChest ? ItemId.MegaStrashilkaSquash : ItemId.Squash;
@@ -439,7 +531,10 @@ namespace Fbt.Core
                 for (int i = 0; i < units.Count; i++)
                 {
                     var u = units[i];
+                    if (isHallucination && u.Id != privateTargetId) continue;
                     if (u.Kind == UnitKind.Ward || !CanHitEnemy(squash, u, isDirect: false)) continue;
+                    if (isHallucination && (u.IsComboProtected || u.IsComboAnchored || u.IsProtected || u.IsHiddenFromMap))
+                        continue;
                     float d2 = Vector2.DistanceSquared(u.Position, landPos);
                     if (d2 > outerR2) continue;
 
@@ -447,9 +542,11 @@ namespace Fbt.Core
                     float dmg = direct ? directDmg : splashDmg;
                     float stun = direct ? directStun : splashStun;
 
+                    hitAny = true;
                     if (direct) directHitAny = true;
                     ApplyMagicalDamage(ownerHero, u, dmg);
-                    if (stun > 0f && u.IsAlive && u.IsTargetable)
+                    if (stun > 0f && u.IsAlive && u.IsTargetable
+                        && (!isHallucination || (!IgnoresActiveStun(u) && (u.Casting == null || !u.Casting.IsComboFor(u)))))
                     {
                         if (direct)
                         {
@@ -464,8 +561,29 @@ namespace Fbt.Core
                 }
             }
 
+            if (isHallucination && GetUnit(privateTargetId) is Unit privTarget && privTarget.IsAlive)
+            {
+                for (int a = 0; a < privTarget.abilities.Count; a++)
+                    if (privTarget.abilities[a] is ILocalIllusionAbility ill)
+                        ill.OnHallucinationSquashLanded(this, privTarget, hitAny, directHitAny, isBigBob, landPos);
+            }
+
             // SecondaryId 3 = direct pancake crush (clean, no hit VFX); SecondaryId 2 = miss/splash-only (ground crack + rings).
-            EmitEvent(squash.Id, SimEventKind.ItemEffect, (int)ItemId.Squash, secondaryId: directHitAny ? 3 : 2, position: landPos);
+            // All private hallucination squashes (both FoW squashes and Big Bob) reveal impact effects/sounds/shake ONLY
+            // while their private target has Mystic Eyes open; on a lethal direct crush while eyes are closed, still emit
+            // a silent flag so the victim's corpse flattens cleanly.
+            if (!isHallucination || hallucinationRevealed)
+            {
+                EmitEvent(squash.Id, SimEventKind.ItemEffect, (int)ItemId.Squash,
+                    secondaryId: SquashAbility.PackEventSecondary(directHitAny ? 3 : 2, privateTargetId, isBigBob: isBigBob, stalkerRevealed: isHallucination),
+                    position: landPos);
+            }
+            else if (directHitAny && privTargetBefore != null && !privTargetBefore.IsAlive)
+            {
+                EmitEvent(squash.Id, SimEventKind.ItemEffect, (int)ItemId.Squash,
+                    secondaryId: SquashAbility.PackEventSecondary(3, privateTargetId, isBigBob: isBigBob, stalkerRevealed: false),
+                    position: landPos);
+            }
         }
 
         // ── Apostle of Hitogami ("Апостол Хитогами") ────────────────────────
@@ -1340,10 +1458,28 @@ namespace Fbt.Core
             return false;
         }
 
+        public static bool RevealsInvisibleStalkers(Unit viewer)
+        {
+            if (viewer == null || !viewer.IsAlive) return false;
+            var abs = viewer.Abilities;
+            for (int i = 0; i < abs.Count; i++)
+                if (abs[i] is ILocalIllusionAbility ill && ill.RevealsInvisibleStalkers(viewer))
+                    return true;
+            return false;
+        }
+
         /// <summary>True when <paramref name="target"/> is visible to <paramref name="viewer"/>, enforcing personal-only vision while isolated or per-target sight impairment.</summary>
         public bool IsVisibleTo(Unit target, Unit viewer)
         {
             if (target == null || !target.IsAlive || target.IsHiddenFromMap) return false;
+            if (target.Loadout == Loadouts.Squash && SquashAbility.Of(target) is SquashAbility privSq && privSq.IsPrivateHallucination)
+            {
+                if (viewer == null || viewer.Id != privSq.PrivateTargetUnitId)
+                    return false;
+                if (!RevealsInvisibleStalkers(viewer))
+                    return false;
+                return HasSightFor(viewer, target.Position);
+            }
             if (viewer == null) return true;
             if (target.Team == viewer.Team) return true;
             if (target.Loadout == Loadouts.StrashilkaMine && StrashilkaMineAbility.Of(target)?.Stage != StrashilkaMineStage.Opening)
@@ -1377,6 +1513,8 @@ namespace Fbt.Core
         public bool IsVisibleToTeam(Unit target, int viewerTeam)
         {
             if (target == null || !target.IsAlive || target.IsHiddenFromMap) return false;
+            if (target.Loadout == Loadouts.Squash && SquashAbility.Of(target)?.IsPrivateHallucination == true)
+                return false;
             if (target.Team == viewerTeam) return true;
             if (target.Loadout == Loadouts.StrashilkaMine && StrashilkaMineAbility.Of(target)?.Stage != StrashilkaMineStage.Opening)
                 return false;
@@ -1396,6 +1534,8 @@ namespace Fbt.Core
         public bool IsVisibleToAnyEnemy(Unit target)
         {
             if (target == null || !target.IsAlive || target.IsHiddenByItem)
+                return false;
+            if (target.Loadout == Loadouts.Squash && SquashAbility.Of(target)?.IsPrivateHallucination == true)
                 return false;
             if (Nav != null && Nav.IsLoaded)
             {

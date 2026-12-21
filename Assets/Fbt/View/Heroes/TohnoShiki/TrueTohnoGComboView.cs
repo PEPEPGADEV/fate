@@ -8,7 +8,7 @@ namespace Fbt.View
     /// WC3 <c>A04R</c> / <c>Trig_YY_GYC</c>, <c>4.20 s</c> on <c>toono_shiki2.fbx</c>).
     /// Zero speedup, zero invented extras: deterministic clip sampling (<c>sequence_39</c> → <c>spell_two_alternate</c>
     /// with exact <c>0.42</c>/<c>0.58</c>/<c>1.04 s</c> freeze holds), glasses-off geoset enforcement, cloned victim
-    /// with recoil freeze + <c>1.84 s</c> knockdown + <c>3.20..3.45 s</c> shatter dissolve over the live Fuyuki map (no black backdrop),
+    /// with recoil freeze + <c>1.84 s</c> knockdown + execute-only <c>3.20..3.45 s</c> shatter dissolve over the live Fuyuki map (no black backdrop),
     /// WC3 MDX VFX (<c>orgia mode6</c>, <c>slash_ref2_e</c>, <c>slash_ref4_e</c>, <c>re1</c>,
     /// <c>starcyclenoneshockwave</c>, <c>DeathAnimVE</c>, <c>kuriyamaq</c>),
     /// and WC3 SFX/voice lines (<c>YY-F1</c>, <c>YY-FYY</c>, <c>YY-FYY2</c>, <c>YY-F3</c>, <c>YY-F4</c>).
@@ -156,9 +156,10 @@ namespace Fbt.View
             }
 
             // Spawn & pose caster clone (toono_shiki2.fbx, glasses OFF) and victim clone.
+            bool dissolveOnPlunge = (combo.PhaseFlags & TrueTohnoCombo.FlagPlungeExecute) != 0;
             EnsureClones(owner, combo.VictimId);
             UpdateCasterClone(casterNow, fwd, total, sceneVisible);
-            UpdateVictimClone(groundVictim, casterRushed, fwd, left, total, stage, combo.StageElapsed, sceneVisible);
+            UpdateVictimClone(groundVictim, casterRushed, fwd, left, total, stage, combo.StageElapsed, sceneVisible, dissolveOnPlunge);
 
             // Deterministic timeline cues matching war3map.j:60296-60949.
             TriggerTimelineCues(owner, unit, combo, groundAnchor, groundVictim, casterRushed, fwd, left, total, sceneVisible, isParticipant);
@@ -238,7 +239,8 @@ namespace Fbt.View
             float total,
             TrueTohnoComboStage stage,
             float stageElapsed,
-            bool visible)
+            bool visible,
+            bool dissolveOnPlunge)
         {
             if (victimRig == null || victimRig.Root == null) return;
 
@@ -247,7 +249,7 @@ namespace Fbt.View
             {
                 alpha = 0f;
             }
-            else if (stage == TrueTohnoComboStage.PlungeAndKill || total >= VictimDissolveStartSec)
+            else if (dissolveOnPlunge && (stage == TrueTohnoComboStage.PlungeAndKill || total >= VictimDissolveStartSec))
             {
                 float dissolveElapsed = stage == TrueTohnoComboStage.PlungeAndKill
                     ? stageElapsed

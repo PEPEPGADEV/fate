@@ -283,6 +283,7 @@ namespace Fbt.View
             backdropHidden = hidden;
             if (hidden)
             {
+                if (chairIllusionShown) RestoreFromChairIllusion();
                 if (rootGo != null && rootGo.activeSelf) rootGo.SetActive(false);
                 foreach (var view in flying.Values)
                 {
@@ -539,6 +540,7 @@ namespace Fbt.View
 
             float debrisDt = worldPaused ? 0f : Mathf.Min(0.05f, Time.deltaTime) * ownWorld.GlobalTimeScale;
             StepDebris(debrisDt, inArena: true);
+            SyncChairIllusion(map, ownWorld, ownUnit, activeZone);
 
             // 4. Proximity indicators & cold silver-chrome rim highlights for heroes that bat interactive props.
             float batReach = 0f;
@@ -1010,6 +1012,7 @@ namespace Fbt.View
 
         public void Dispose()
         {
+            DisposeChairIllusion();
             ClearFlyingOnly();
             DisposeDebrisAssets();
 

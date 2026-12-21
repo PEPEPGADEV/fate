@@ -15,11 +15,14 @@ namespace Fbt.View
         public static float GlobalTimeScale { get; set; } = 1f;
         public static float OwnTimeScale { get; set; } = 1f;
 
+        static float snowMuffle;
+        static float mentalMuffle;
+
         /// <summary>
-        /// Environmental audio muffle factor in [0..1] (e.g. inside an isolated roaring snowstorm):
-        /// heavily ducks and low-pass filters all gameplay, unit, VFX, music, and UI audio so the ambient storm drowns them out.
+        /// Environmental audio muffle factor in [0..1] (e.g. inside an isolated roaring snowstorm or sensory hallucination):
+        /// heavily ducks and low-pass filters all gameplay, unit, VFX, music, and UI audio so the foreground cue dominates.
         /// </summary>
-        public static float EnvironmentMuffle { get; private set; }
+        public static float EnvironmentMuffle => Mathf.Max(snowMuffle, mentalMuffle);
         public static float EnvironmentSfxScale => Mathf.Lerp(1f, 0.075f, EnvironmentMuffle);
         public static float EnvironmentMusicScale => Mathf.Lerp(1f, 0.04f, EnvironmentMuffle);
 
@@ -28,14 +31,30 @@ namespace Fbt.View
             float target = muffled ? 1f : 0f;
             if (dt <= 0f)
             {
-                EnvironmentMuffle = target;
+                snowMuffle = target;
                 return;
             }
             float rate = muffled ? 5.0f : 8.5f;
-            EnvironmentMuffle = Mathf.MoveTowards(EnvironmentMuffle, target, dt * rate);
+            snowMuffle = Mathf.MoveTowards(snowMuffle, target, dt * rate);
         }
 
-        public static void ResetEnvironmentMuffle() => EnvironmentMuffle = 0f;
+        public static void SetMentalMuffle(float target01, float dt = -1f)
+        {
+            float target = Mathf.Clamp01(target01);
+            if (dt <= 0f)
+            {
+                mentalMuffle = target;
+                return;
+            }
+            float rate = target > mentalMuffle ? 2.4f : 4.2f;
+            mentalMuffle = Mathf.MoveTowards(mentalMuffle, target, dt * rate);
+        }
+
+        public static void ResetEnvironmentMuffle()
+        {
+            snowMuffle = 0f;
+            mentalMuffle = 0f;
+        }
 
         public static float EffectiveEnvironmentLowPassCutoff() =>
             EnvironmentMuffle <= 0.001f

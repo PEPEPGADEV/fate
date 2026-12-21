@@ -73,6 +73,9 @@ namespace Fbt.View
 
         bool active;
         bool ownsScreenFlash;
+        bool isPaused;
+        int lastTotalTicks = -1;
+        float visualElapsed;
 
         bool cueOpenerFired;
         bool cueAerialCatchFired;
@@ -91,6 +94,8 @@ namespace Fbt.View
             }
             DestroyClones();
             active = false;
+            lastTotalTicks = -1;
+            visualElapsed = 0f;
             cueOpenerFired = false;
             cueAerialCatchFired = false;
             cueNeckSnapFired = false;
@@ -101,6 +106,7 @@ namespace Fbt.View
 
         public void OnPauseChanged(bool paused)
         {
+            isPaused = paused;
             camDirector.SetPaused(paused);
         }
 
@@ -137,8 +143,35 @@ namespace Fbt.View
                 active = true;
             }
 
-            float total = combo.TotalElapsed;
+            float simTotal = combo.TotalElapsed;
+            if (isPaused || lastTotalTicks < 0 || combo.TotalTicks < lastTotalTicks)
+            {
+                visualElapsed = simTotal;
+            }
+            else if (combo.TotalTicks != lastTotalTicks)
+            {
+                // Snap gently if drifted by >1 sim tick, otherwise keep monotonic sub-tick phase across 60 Hz steps.
+                visualElapsed = Mathf.Clamp(visualElapsed + Time.deltaTime * Mathf.Max(0f, unit.TimeScale),
+                    simTotal, simTotal + Simulation.TickDt * 0.99f);
+            }
+            else
+            {
+                visualElapsed = Mathf.Min(simTotal + Simulation.TickDt * 0.99f,
+                    visualElapsed + Time.deltaTime * Mathf.Max(0f, unit.TimeScale));
+            }
+            lastTotalTicks = combo.TotalTicks;
+
+            float total = visualElapsed;
             var stage = combo.Stage;
+            float stageElapsed = stage switch
+            {
+                PureNanayaComboStage.Opener => total,
+                PureNanayaComboStage.ThrowSetup => Mathf.Max(0f, total - PureNanayaCombo.OpenerTicks * Simulation.TickDt),
+                PureNanayaComboStage.AerialHold => Mathf.Max(0f, total - Cut2StartSec),
+                PureNanayaComboStage.NeckSnap => Mathf.Max(0f, total - NeckSnapStartSec),
+                PureNanayaComboStage.LandFinish => Mathf.Max(0f, total - LandStartSec),
+                _ => combo.StageElapsed,
+            };
 
             Vector3 groundCaster = WorldScale.ToWorld(combo.CasterAnchorPos);
             Vector3 groundVictim = WorldScale.ToWorld(combo.VictimPos);
@@ -161,12 +194,12 @@ namespace Fbt.View
             EnsureClones(owner, combo.VictimId);
             UpdateOpenerClone(groundCaster, fwd, total, stage, sceneVisible);
             UpdateThrowClone(groundCaster, fwd, total, stage, combo.PhaseFlags, sceneVisible);
-            UpdateAerialAndLandingClones(groundVictim, groundLanding, fwd, total, stage, combo.StageElapsed, sceneVisible);
+            UpdateAerialAndLandingClones(groundVictim, groundLanding, fwd, total, stage, stageElapsed, sceneVisible);
             UpdateVictimClone(groundVictim, fwd, total, stage, sceneVisible);
 
-            TriggerTimelineCues(owner, unit, combo, groundCaster, groundVictim, groundLanding, fwd, total, sceneVisible, isParticipant);
+            TriggerTimelineCues(owner, unit, combo, groundCaster, groundVictim, groundLanding, fwd, simTotal, sceneVisible, isParticipant);
 
-            camDirector.QueueCamera(owner, combo, groundCaster, groundVictim, groundLanding, fwd, isParticipant);
+            camDirector.QueueCamera(owner, combo, total, groundCaster, groundVictim, groundLanding, fwd, isParticipant);
             return true;
         }
 
@@ -387,7 +420,7 @@ namespace Fbt.View
                 }
             }
 
-            // 1.04 s (WC3 1.52): Purple throw slash VFX + QQQQQ chest sparks + 4D-Q / YY-F2 / ZQ + red flash (war3map.j:134918-134974).
+            // 1.03 s (WC3 1.52): Purple throw slash VFX + QQQQQ chest sparks + 4D-Q / YY-F2 / ZQ + red flash (war3map.j:134918-134974).
             if (!cueAerialCatchFired && (combo.Stage >= PureNanayaComboStage.AerialHold || total >= Cut2StartSec - 1e-4f))
             {
                 cueAerialCatchFired = true;

@@ -27,6 +27,7 @@ namespace Fbt.Tools
             if (GUILayout.Button("Show UBW")) map.ShowZone("ubw");
             if (GUILayout.Button("Show Snow")) map.ShowZone(MapWorld.SnowZone);
             if (GUILayout.Button("Show Duel")) map.ShowZone(MapWorld.DuelZone);
+            if (GUILayout.Button("Show Mansion")) map.ShowZone(MapWorld.MansionZone);
             EditorGUILayout.EndHorizontal();
         }
     }

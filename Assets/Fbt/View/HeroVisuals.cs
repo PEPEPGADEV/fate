@@ -547,9 +547,10 @@ namespace Fbt.View
         {
             Name = "ТОНО ШИКИ",
             ShortName = "ШИКИ",
-            RoleSubtitle = "Мистические глаза восприятия смерти · Полигон",
+            RoleSubtitle = "Две стойки · Мистические глаза и эволюция формы",
             AccentColor = new Color(0.28f, 0.44f, 0.88f, 1f),
             Portrait = "Hud/tohno_portrait",
+            TopBanner = "Hud/tohno_top",
             Effects = new[]
             {
                 AbilityVisual.ParryEffect,
@@ -604,6 +605,7 @@ namespace Fbt.View
                 "war3mapimported/phantomassassin_c3a.mdx",
                 "war3mapimported/qi1.mdx",
                 "war3mapimported/qqqqq.mdx",
+                "war3mapimported/qqqqqr.mdx",
                 "war3mapimported/re1.mdx",
                 "war3mapimported/re211.mdx",
                 "war3mapimported/shiki knive.mdx",
@@ -621,6 +623,16 @@ namespace Fbt.View
                 "war3mapimported/zhanji-bluex-shu.mdx",
                 "war3mapimported/zhanji-bluex-shu2.mdx",
             },
+        };
+        static readonly HeroVisual NanayaShiki = new HeroVisual
+        {
+            Name = TohnoShiki.Name,
+            ShortName = TohnoShiki.ShortName,
+            RoleSubtitle = TohnoShiki.RoleSubtitle,
+            AccentColor = TohnoShiki.AccentColor,
+            Portrait = "Hud/nanaya_portrait",
+            TopBanner = "Hud/nanaya_top",
+            Effects = TohnoShiki.Effects,
         };
         static readonly HeroVisual Valencina = new HeroVisual
         {
@@ -670,6 +682,14 @@ namespace Fbt.View
             TopBanner = "Hud/kira_f",
         };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };
+
+        public static HeroVisual For(Unit unit)
+        {
+            if (unit == null) return Unknown;
+            if (unit.Loadout == Loadouts.TohnoShiki && TohnoShikiD.IsPureNanaya(unit))
+                return NanayaShiki;
+            return For(unit.Loadout);
+        }
 
         public static HeroVisual For(string loadout) => loadout switch
         {

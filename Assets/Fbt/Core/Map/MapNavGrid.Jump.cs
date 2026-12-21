@@ -51,6 +51,8 @@ namespace Fbt.Core
             }
             if (!Simulation.IsFinite(from) || !Simulation.IsFinite(to) || zone == ZoneOutside)
                 return false;
+            if (mansionSubGrid != null && (zone == ZoneMansion || IsInsideMansionBounds(from.X, from.Y, 512f)))
+                return mansionSubGrid.TryTraceJumpSegment(from, to, feetHeight, stepUp, zone, allowedComponent, out endSupport);
             if (HasSnowZone && TryGetShiftedSnowOffsetX(from.X, from.Y, out float dx))
                 return TryTraceJumpSegment(new Vector2(from.X + dx, from.Y), new Vector2(to.X + dx, to.Y),
                     feetHeight, stepUp, zone, allowedComponent, out endSupport);
@@ -107,6 +109,8 @@ namespace Fbt.Core
             }
             if (!Simulation.IsFinite(point) || zone == ZoneOutside)
                 return false;
+            if (mansionSubGrid != null && (zone == ZoneMansion || IsInsideMansionBounds(point.X, point.Y, 512f)))
+                return mansionSubGrid.TrySampleJumpPoint(point, feetHeight, stepUp, zone, allowedComponent, out support);
             if (HasSnowZone && TryGetShiftedSnowOffsetX(point.X, point.Y, out float dx))
                 return TrySampleJumpPoint(new Vector2(point.X + dx, point.Y), feetHeight, stepUp, zone, allowedComponent, out support);
             if (CellIndex(point.X, point.Y) < 0)
@@ -126,6 +130,8 @@ namespace Fbt.Core
             if (!IsLoaded) return true;
             if (!Simulation.IsFinite(point) || zone == ZoneOutside)
                 return false;
+            if (mansionSubGrid != null && (zone == ZoneMansion || IsInsideMansionBounds(point.X, point.Y, 512f)))
+                return mansionSubGrid.TryDepenetrateJumpPoint(point, feetHeight, stepUp, zone, allowedComponent, out resolved);
             if (HasSnowZone && TryGetShiftedSnowOffsetX(point.X, point.Y, out float dx))
             {
                 bool ok = TryDepenetrateJumpPoint(new Vector2(point.X + dx, point.Y), feetHeight, stepUp, zone, allowedComponent, out var shifted);

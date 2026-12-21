@@ -154,6 +154,8 @@ namespace Fbt.Core
         public override bool BlocksActions => true;
         public override bool Anchors => true;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
+        internal override int DamageRecapAbilityIndex(Unit caster) =>
+            caster != null && caster.FindAbility<LeiHengCombo>() is Ability ab ? caster.abilities.IndexOf(ab) : -1;
 
         public static LeiHengComboHoldModifier Of(Unit unit)
         {

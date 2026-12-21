@@ -846,5 +846,175 @@ namespace Fbt.Tools
                 }
             }
         }
+
+        // =========================================================================
+        // Shared procedural PBR texture & URP/Lit material helpers (Duel / Mansion)
+        // =========================================================================
+
+        public static void SaveTexturePair(
+            string albPath, string nrmPath, int n, Color32[] albedo, float[] height, float normalStrength,
+            out Texture2D albedoTex, out Texture2D normalTex)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(albPath) ?? FuyukiPaths.TexturesDir);
+            var albImg = new Texture2D(n, n, TextureFormat.RGBA32, false);
+            albImg.SetPixels32(albedo);
+            File.WriteAllBytes(albPath, albImg.EncodeToPNG());
+            UnityEngine.Object.DestroyImmediate(albImg);
+
+            var nrmPixels = new Color32[n * n];
+            for (int y = 0; y < n; y++)
+            {
+                int ym = (y - 1 + n) % n;
+                int yp = (y + 1) % n;
+                for (int x = 0; x < n; x++)
+                {
+                    int xm = (x - 1 + n) % n;
+                    int xp = (x + 1) % n;
+                    float tl = height[ym * n + xm], tc = height[ym * n + x], tr = height[ym * n + xp];
+                    float ml = height[y * n + xm], mr = height[y * n + xp];
+                    float bl = height[yp * n + xm], bc = height[yp * n + x], br = height[yp * n + xp];
+                    float dx = (tr + 2f * mr + br) - (tl + 2f * ml + bl);
+                    float dy = (bl + 2f * bc + br) - (tl + 2f * tc + tr);
+                    Vector3 nrm = new Vector3(-dx * normalStrength, -dy * normalStrength, 1f).normalized;
+                    nrmPixels[y * n + x] = new Color32(
+                        (byte)Mathf.Clamp(Mathf.RoundToInt((nrm.x * 0.5f + 0.5f) * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt((nrm.y * 0.5f + 0.5f) * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt((nrm.z * 0.5f + 0.5f) * 255f), 0, 255),
+                        255);
+                }
+            }
+
+            var nrmImg = new Texture2D(n, n, TextureFormat.RGBA32, false);
+            nrmImg.SetPixels32(nrmPixels);
+            File.WriteAllBytes(nrmPath, nrmImg.EncodeToPNG());
+            UnityEngine.Object.DestroyImmediate(nrmImg);
+
+            AssetDatabase.ImportAsset(albPath, ImportAssetOptions.ForceSynchronousImport);
+            AssetDatabase.ImportAsset(nrmPath, ImportAssetOptions.ForceSynchronousImport);
+
+            var albImp = AssetImporter.GetAtPath(albPath) as TextureImporter;
+            if (albImp != null)
+            {
+                albImp.textureType = TextureImporterType.Default;
+                albImp.wrapMode = TextureWrapMode.Repeat;
+                albImp.mipmapEnabled = true;
+                albImp.anisoLevel = 8;
+                albImp.SaveAndReimport();
+            }
+
+            var nrmImp = AssetImporter.GetAtPath(nrmPath) as TextureImporter;
+            if (nrmImp != null)
+            {
+                nrmImp.textureType = TextureImporterType.NormalMap;
+                nrmImp.wrapMode = TextureWrapMode.Repeat;
+                nrmImp.mipmapEnabled = true;
+                nrmImp.anisoLevel = 8;
+                nrmImp.SaveAndReimport();
+            }
+
+            albedoTex = AssetDatabase.LoadAssetAtPath<Texture2D>(albPath);
+            normalTex = AssetDatabase.LoadAssetAtPath<Texture2D>(nrmPath);
+        }
+
+        public static Material EnsureUrpLitMat(
+            string fileName, Shader shader, Color baseColor, Texture2D baseMap, Texture2D bumpMap,
+            float bumpScale, Vector2 tiling, float smoothness, float metallic,
+            Color? emission = null, Texture2D emissionMap = null)
+        {
+            string path = FuyukiPaths.MaterialsDir + "/" + fileName;
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null)
+            {
+                mat = new Material(shader) { name = Path.GetFileNameWithoutExtension(fileName) };
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            else if (shader != null && mat.shader != shader)
+            {
+                mat.shader = shader;
+            }
+
+            mat.SetColor("_BaseColor", baseColor);
+            mat.SetColor("_Color", baseColor);
+            mat.SetTexture("_BaseMap", baseMap);
+            mat.SetTexture("_MainTex", baseMap);
+            mat.SetTextureScale("_BaseMap", tiling);
+            mat.SetTextureScale("_MainTex", tiling);
+            mat.SetFloat("_Smoothness", smoothness);
+            mat.SetFloat("_Metallic", metallic);
+
+            if (bumpMap != null)
+            {
+                mat.SetTexture("_BumpMap", bumpMap);
+                mat.SetTextureScale("_BumpMap", tiling);
+                mat.SetFloat("_BumpScale", bumpScale);
+                mat.EnableKeyword("_NORMALMAP");
+            }
+            else
+            {
+                mat.SetTexture("_BumpMap", null);
+                mat.DisableKeyword("_NORMALMAP");
+            }
+
+            if (emission.HasValue)
+            {
+                mat.SetColor("_EmissionColor", emission.Value);
+                mat.SetTexture("_EmissionMap", emissionMap);
+                if (emissionMap != null) mat.SetTextureScale("_EmissionMap", tiling);
+                mat.EnableKeyword("_EMISSION");
+                mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+            }
+            else
+            {
+                mat.SetColor("_EmissionColor", Color.black);
+                mat.DisableKeyword("_EMISSION");
+            }
+
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        public static float SeamlessFbm(float u, float v, int octaves, int baseFreq, int seed)
+        {
+            float sum = 0f, amp = 0.5f, norm = 0f;
+            int freq = baseFreq;
+            for (int o = 0; o < octaves; o++)
+            {
+                sum += amp * SeamlessValueNoise(u, v, freq, seed + o * 59);
+                norm += amp;
+                amp *= 0.5f;
+                freq *= 2;
+            }
+            return sum / Mathf.Max(1e-4f, norm);
+        }
+
+        public static float SeamlessValueNoise(float u, float v, int period, int seed)
+        {
+            float x = u * period;
+            float y = v * period;
+            int x0 = ((Mathf.FloorToInt(x) % period) + period) % period;
+            int y0 = ((Mathf.FloorToInt(y) % period) + period) % period;
+            int x1 = (x0 + 1) % period;
+            int y1 = (y0 + 1) % period;
+            float tx = x - Mathf.Floor(x);
+            float ty = y - Mathf.Floor(y);
+            tx = tx * tx * (3f - 2f * tx);
+            ty = ty * ty * (3f - 2f * ty);
+            float n00 = Hash01(x0 + y0 * 193 + seed * 997);
+            float n10 = Hash01(x1 + y0 * 193 + seed * 997);
+            float n01 = Hash01(x0 + y1 * 193 + seed * 997);
+            float n11 = Hash01(x1 + y1 * 193 + seed * 997);
+            return Mathf.Lerp(Mathf.Lerp(n00, n10, tx), Mathf.Lerp(n01, n11, tx), ty);
+        }
+
+        public static float Hash01(int n)
+        {
+            unchecked
+            {
+                uint x = (uint)n * 747796405u + 2891336453u;
+                x = ((x >> ((int)(x >> 28) + 4)) ^ x) * 277803737u;
+                x = (x >> 22) ^ x;
+                return (x & 0xFFFFu) / 65535f;
+            }
+        }
     }
 }

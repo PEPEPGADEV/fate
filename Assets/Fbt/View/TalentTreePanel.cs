@@ -27,6 +27,7 @@ namespace Fbt.View
 
         readonly GameNet net;
         readonly VisualElement overlay, stageBackdrop, edgeCanvas, nodesLayer, currenciesRow;
+        readonly VisualElement railWhiteTier;
         readonly VisualElement currWhitePill, currYellowPill, currRedPill;
         readonly Label subtitleLabel, previewBadge, currWhiteLabel, currYellowLabel, currRedLabel;
         readonly Label countWhiteLabel, countYellowLabel, countRedLabel;
@@ -38,12 +39,13 @@ namespace Fbt.View
 
         IReadOnlyList<TalentNodeDef> activeTree = TalentCatalog.DefaultTree;
         string activeLoadout, shownHeroLoadout, previewLoadout, feedbackMessage;
+        int activeTreeVariant, shownTreeVariant = -1;
         Simulation currentWorld;
         Unit currentHero;
 
         float stageWidth, stageHeight, feedbackUntil;
         int hoveredNodeIndex = -1, pinnedNodeIndex = -1, lastHoveredNodeIndex = -1, feedbackNodeIndex = -1;
-        int shownDetailNodeIndex = -2, handledWheelFrame = -1;
+        int shownDetailNodeIndex = -2, shownDetailVariant = -1, handledWheelFrame = -1;
         string shownDetailLoadout;
         int shownHeroId = -1, shownWhite = -1, shownYellow = -1, shownRed = -1;
         ushort shownMask, shownUnavailableMask;
@@ -104,7 +106,8 @@ namespace Fbt.View
             var tierRail = El("talent-tier-rail", "talent-tier-rail");
             tierRail.Add(BuildRailTier("rail-red", "orb-red", "КРАСНЫЕ", "talent-count-red", $"0 / {TalentCatalog.RedCount}", out countRedLabel));
             tierRail.Add(BuildRailTier("rail-yellow", "orb-yellow", "ЖЁЛТЫЕ", "talent-count-yellow", $"0 / {TalentCatalog.YellowCount}", out countYellowLabel));
-            tierRail.Add(BuildRailTier("rail-white", "orb-white", "БЕЛЫЕ", "talent-count-white", $"0 / {TalentCatalog.WhiteCount}", out countWhiteLabel));
+            railWhiteTier = BuildRailTier("rail-white", "orb-white", "БЕЛЫЕ", "talent-count-white", $"0 / {TalentCatalog.WhiteCount}", out countWhiteLabel);
+            tierRail.Add(railWhiteTier);
             body.Add(tierRail);
 
             var stage = El("talent-stage", "talent-tree-stage", ignorePick: false);
@@ -131,7 +134,7 @@ namespace Fbt.View
             stage.RegisterCallback<PointerMoveEvent>(e =>
             {
                 if (!TalentVisual.UsesEmblemHitTest(activeLoadout)) return;
-                int defIdx = TalentVisual.HitTestCustomStage(activeLoadout, edgeCanvas.contentRect, e.localPosition);
+                int defIdx = TalentVisual.HitTestCustomStage(activeLoadout, edgeCanvas.contentRect, e.localPosition, activeTreeVariant);
                 SetHovered(FindViewIndex(defIdx));
             });
             stage.RegisterCallback<PointerLeaveEvent>(_ =>
@@ -143,7 +146,7 @@ namespace Fbt.View
                 if (e.button != 0) return;
                 if (TalentVisual.UsesEmblemHitTest(activeLoadout))
                 {
-                    int defIdx = TalentVisual.HitTestCustomStage(activeLoadout, edgeCanvas.contentRect, e.localPosition);
+                    int defIdx = TalentVisual.HitTestCustomStage(activeLoadout, edgeCanvas.contentRect, e.localPosition, activeTreeVariant);
                     int viewIdx = FindViewIndex(defIdx);
                     if (viewIdx < 0)
                     {
@@ -195,7 +198,7 @@ namespace Fbt.View
             // Insert before #menu (above #lobby so Codex/Draft preview renders on top, while #menu F10 drawer stays above in-match).
             HudChrome.MountInHudRoot(root, overlay, anchorBefore: "menu", fallbackAnchorBefore: null);
 
-            RebuildNodes(TalentCatalog.DefaultTree, null);
+            RebuildNodes(TalentCatalog.DefaultTree, null, 0);
             RefreshDetailBar();
         }
 
@@ -211,24 +214,27 @@ namespace Fbt.View
             SetPinned(-1);
             lastHoveredNodeIndex = -1;
             shownDetailNodeIndex = -2;
+            shownDetailVariant = -1;
             shownDetailLoadout = null;
             ClearFeedback();
             forceRefresh = true;
-            currenciesRow.style.display = DisplayStyle.Flex;
-            previewBadge.style.display = DisplayStyle.None;
             overlay.style.display = DisplayStyle.Flex;
             if (currentWorld != null && currentHero != null)
             {
-                if (currentHero.Loadout != activeLoadout)
+                int variant = TalentCatalog.ResolveTreeVariant(currentHero);
+                if (currentHero.Loadout != activeLoadout || variant != activeTreeVariant)
                 {
                     activeLoadout = currentHero.Loadout;
-                    RebuildNodes(TalentCatalog.TreeForHero(activeLoadout), activeLoadout);
+                    activeTreeVariant = variant;
+                    RebuildNodes(TalentCatalog.TreeForHero(activeLoadout), activeLoadout, activeTreeVariant);
                 }
+                SyncHeaderMode(activeLoadout, activeTreeVariant, preview: false);
                 LayoutNodes();
                 RefreshFromHero(currentHero);
             }
             else
             {
+                SyncHeaderMode(activeLoadout, activeTreeVariant, preview: false);
                 LayoutNodes();
                 RefreshDetailBar();
             }
@@ -246,17 +252,18 @@ namespace Fbt.View
             SetPinned(-1);
             lastHoveredNodeIndex = -1;
             shownDetailNodeIndex = -2;
+            shownDetailVariant = -1;
             shownDetailLoadout = null;
             ClearFeedback();
             forceRefresh = true;
-            currenciesRow.style.display = DisplayStyle.None;
-            previewBadge.style.display = DisplayStyle.Flex;
             overlay.style.display = DisplayStyle.Flex;
-            if (loadout != activeLoadout)
+            if (loadout != activeLoadout || activeTreeVariant != 0)
             {
                 activeLoadout = loadout;
-                RebuildNodes(TalentCatalog.TreeForHero(loadout), loadout);
+                activeTreeVariant = 0;
+                RebuildNodes(TalentCatalog.TreeForHero(loadout), loadout, 0);
             }
+            SyncHeaderMode(loadout, 0, preview: true);
             LayoutNodes();
             RefreshForPreview(loadout);
             RepaintStage();
@@ -274,10 +281,29 @@ namespace Fbt.View
             SetPinned(-1);
             lastHoveredNodeIndex = -1;
             shownDetailNodeIndex = -2;
+            shownDetailVariant = -1;
             shownDetailLoadout = null;
             currenciesRow.style.display = DisplayStyle.Flex;
             previewBadge.style.display = DisplayStyle.None;
             overlay.style.display = DisplayStyle.None;
+        }
+
+        void SyncHeaderMode(string loadout, int variant, bool preview)
+        {
+            bool manual = !preview && TalentCatalog.UsesManualCurrency(loadout);
+            currenciesRow.style.display = manual ? DisplayStyle.Flex : DisplayStyle.None;
+            if (manual)
+            {
+                currWhitePill.style.display = TalentCatalog.HasManualNodesInTier(loadout, TalentTier.White) ? DisplayStyle.Flex : DisplayStyle.None;
+                currYellowPill.style.display = TalentCatalog.HasManualNodesInTier(loadout, TalentTier.Yellow) ? DisplayStyle.Flex : DisplayStyle.None;
+                currRedPill.style.display = TalentCatalog.HasManualNodesInTier(loadout, TalentTier.Red) ? DisplayStyle.Flex : DisplayStyle.None;
+                previewBadge.style.display = DisplayStyle.None;
+            }
+            else
+            {
+                previewBadge.text = TalentVisual.HeaderBadgeText(loadout, variant, preview);
+                previewBadge.style.display = DisplayStyle.Flex;
+            }
         }
 
         public void Update(Simulation world, Unit ownHero, bool lobbyHidden = false)
@@ -317,10 +343,12 @@ namespace Fbt.View
                 RefreshDetailBar();
             }
 
-            if (ownHero.Loadout != activeLoadout)
+            int variant = TalentCatalog.ResolveTreeVariant(ownHero);
+            if (ownHero.Loadout != activeLoadout || variant != activeTreeVariant)
             {
                 activeLoadout = ownHero.Loadout;
-                RebuildNodes(TalentCatalog.TreeForHero(activeLoadout), activeLoadout);
+                activeTreeVariant = variant;
+                RebuildNodes(TalentCatalog.TreeForHero(activeLoadout), activeLoadout, activeTreeVariant);
                 forceRefresh = true;
             }
 
@@ -340,7 +368,7 @@ namespace Fbt.View
 
             if (!forceRefresh && hero.Id == shownHeroId && mask == shownMask && unavailableMask == shownUnavailableMask
                 && wCurr == shownWhite && yCurr == shownYellow
-                && rCurr == shownRed && hero.Loadout == shownHeroLoadout)
+                && rCurr == shownRed && hero.Loadout == shownHeroLoadout && activeTreeVariant == shownTreeVariant)
                 return;
 
             forceRefresh = false;
@@ -351,15 +379,24 @@ namespace Fbt.View
             shownYellow = yCurr;
             shownRed = rCurr;
             shownHeroLoadout = hero.Loadout;
+            shownTreeVariant = activeTreeVariant;
 
-            int totalUnlocked = TalentCatalog.CountUnlockedTotal(mask, hero.Loadout);
-            int whiteUnlocked = TalentCatalog.CountUnlocked(mask, TalentTier.White, hero.Loadout);
-            int yellowUnlocked = TalentCatalog.CountUnlocked(mask, TalentTier.Yellow, hero.Loadout);
-            int redUnlocked = TalentCatalog.CountUnlocked(mask, TalentTier.Red, hero.Loadout);
+            SyncHeaderMode(hero.Loadout, activeTreeVariant, preview: false);
+
+            int whiteTotal = TalentCatalog.CountTierNodes(hero.Loadout, TalentTier.White, activeTreeVariant);
+            int yellowTotal = TalentCatalog.CountTierNodes(hero.Loadout, TalentTier.Yellow, activeTreeVariant);
+            int redTotal = TalentCatalog.CountTierNodes(hero.Loadout, TalentTier.Red, activeTreeVariant);
+            int visibleTotal = TalentCatalog.CountVisibleNodes(hero.Loadout, activeTreeVariant);
+
+            int totalUnlocked = TalentCatalog.CountUnlockedTotal(mask, hero.Loadout, activeTreeVariant);
+            int whiteUnlocked = TalentCatalog.CountUnlocked(mask, TalentTier.White, hero.Loadout, activeTreeVariant);
+            int yellowUnlocked = TalentCatalog.CountUnlocked(mask, TalentTier.Yellow, hero.Loadout, activeTreeVariant);
+            int redUnlocked = TalentCatalog.CountUnlocked(mask, TalentTier.Red, hero.Loadout, activeTreeVariant);
 
             var hv = HeroVisual.For(hero.Loadout);
-            string heroLabel = !string.IsNullOrEmpty(hv?.Name) ? hv.Name : (!string.IsNullOrEmpty(hv?.ShortName) ? hv.ShortName : "Герой");
-            subtitleLabel.text = $"{heroLabel} · {totalUnlocked} / {activeTree.Count}";
+            string heroLabel = TalentVisual.HeroTitleForVariant(hero.Loadout, activeTreeVariant)
+                ?? (!string.IsNullOrEmpty(hv?.Name) ? hv.Name : (!string.IsNullOrEmpty(hv?.ShortName) ? hv.ShortName : "Герой"));
+            subtitleLabel.text = $"{heroLabel} · {totalUnlocked} / {visibleTotal}";
 
             currWhiteLabel.text = $"Белая: {wCurr}";
             currYellowLabel.text = $"Жёлтая: {yCurr}";
@@ -368,9 +405,10 @@ namespace Fbt.View
             currYellowPill.EnableInClassList("has-currency", yCurr > 0);
             currRedPill.EnableInClassList("has-currency", rCurr > 0);
 
-            countWhiteLabel.text = $"{whiteUnlocked} / {TalentCatalog.WhiteCount}";
-            countYellowLabel.text = $"{yellowUnlocked} / {TalentCatalog.YellowCount}";
-            countRedLabel.text = $"{redUnlocked} / {TalentCatalog.RedCount}";
+            railWhiteTier.style.display = whiteTotal > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            countWhiteLabel.text = $"{whiteUnlocked} / {whiteTotal}";
+            countYellowLabel.text = $"{yellowUnlocked} / {yellowTotal}";
+            countRedLabel.text = $"{redUnlocked} / {redTotal}";
 
             for (int i = 0; i < nodeViews.Count; i++)
             {
@@ -387,7 +425,7 @@ namespace Fbt.View
                 nv.Root.EnableInClassList("state-available", available);
                 nv.Root.EnableInClassList("state-no-currency", prereqs && !available);
                 nv.Root.EnableInClassList("state-locked", !unlocked && !excluded && !prereqs);
-                nv.Badge.text = unlocked ? "✓" : excluded ? "✕" : def.Cost.ToString();
+                nv.Badge.text = unlocked ? "✓" : excluded ? "✕" : def.AutoUnlocked ? "★" : def.Cost.ToString();
             }
 
             RepaintStage();
@@ -396,13 +434,20 @@ namespace Fbt.View
 
         void RefreshForPreview(string loadout)
         {
-            var hv = HeroVisual.For(loadout);
-            string heroLabel = !string.IsNullOrEmpty(hv?.Name) ? hv.Name : (!string.IsNullOrEmpty(hv?.ShortName) ? hv.ShortName : "Герой");
-            subtitleLabel.text = $"{heroLabel} · Обзор · {activeTree.Count} талантов";
+            int whiteTotal = TalentCatalog.CountTierNodes(loadout, TalentTier.White, activeTreeVariant);
+            int yellowTotal = TalentCatalog.CountTierNodes(loadout, TalentTier.Yellow, activeTreeVariant);
+            int redTotal = TalentCatalog.CountTierNodes(loadout, TalentTier.Red, activeTreeVariant);
+            int visibleTotal = TalentCatalog.CountVisibleNodes(loadout, activeTreeVariant);
 
-            countWhiteLabel.text = TalentCatalog.WhiteCount.ToString();
-            countYellowLabel.text = TalentCatalog.YellowCount.ToString();
-            countRedLabel.text = TalentCatalog.RedCount.ToString();
+            var hv = HeroVisual.For(loadout);
+            string heroLabel = TalentVisual.HeroTitleForVariant(loadout, activeTreeVariant)
+                ?? (!string.IsNullOrEmpty(hv?.Name) ? hv.Name : (!string.IsNullOrEmpty(hv?.ShortName) ? hv.ShortName : "Герой"));
+            subtitleLabel.text = $"{heroLabel} · Обзор · {visibleTotal} талантов";
+
+            railWhiteTier.style.display = whiteTotal > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            countWhiteLabel.text = whiteTotal.ToString();
+            countYellowLabel.text = yellowTotal.ToString();
+            countRedLabel.text = redTotal.ToString();
 
             for (int i = 0; i < nodeViews.Count; i++)
             {
@@ -415,14 +460,14 @@ namespace Fbt.View
                 nv.Root.EnableInClassList("state-available", !disabled);
                 nv.Root.EnableInClassList("state-no-currency", false);
                 nv.Root.EnableInClassList("state-locked", false);
-                nv.Badge.text = disabled ? "✕" : nv.Def.Cost.ToString();
+                nv.Badge.text = disabled ? "✕" : nv.Def.AutoUnlocked ? "★" : nv.Def.Cost.ToString();
             }
 
             RepaintStage();
             RefreshDetailBar();
         }
 
-        void RebuildNodes(IReadOnlyList<TalentNodeDef> tree, string loadout)
+        void RebuildNodes(IReadOnlyList<TalentNodeDef> tree, string loadout, int variant)
         {
             activeTree = tree ?? TalentCatalog.DefaultTree;
             bool emblemHit = TalentVisual.UsesEmblemHitTest(loadout);
@@ -434,17 +479,20 @@ namespace Fbt.View
             pinnedNodeIndex = -1;
             lastHoveredNodeIndex = -1;
             shownDetailNodeIndex = -2;
+            shownDetailVariant = -1;
             shownDetailLoadout = null;
 
             for (int i = 0; i < activeTree.Count; i++)
             {
                 var def = activeTree[i];
+                if (!TalentCatalog.IsNodeVisibleInVariant(loadout, variant, def.Index))
+                    continue;
                 var el = El("talent-node", $"talent-node-{def.Index}", ignorePick: emblemHit);
                 el.AddToClassList(TierClass(def.Tier));
 
                 var pip = El("talent-node-pip");
                 var glyph = Lbl(TalentVisual.GlyphOf(def, loadout), "talent-node-glyph");
-                var badge = Lbl(def.Cost.ToString(), "talent-node-badge");
+                var badge = Lbl(def.AutoUnlocked ? "★" : def.Cost.ToString(), "talent-node-badge");
                 el.Add(pip);
                 el.Add(glyph);
                 el.Add(badge);
@@ -452,7 +500,7 @@ namespace Fbt.View
                 var nv = new NodeView { Root = el, Badge = badge, Def = def };
                 if (!emblemHit)
                 {
-                    int viewIdx = i;
+                    int viewIdx = nodeViews.Count;
                     el.RegisterCallback<PointerEnterEvent>(_ => SetHovered(viewIdx));
                     el.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredNodeIndex == viewIdx) SetHovered(-1); });
                     el.RegisterCallback<PointerDownEvent>(e =>
@@ -523,6 +571,14 @@ namespace Fbt.View
             }
             if (currentHero == null) return;
             var def = nv.Def;
+            if (def.AutoUnlocked)
+            {
+                GameAudioManager.PlayUiClick();
+                ClearFeedback();
+                int viewIdx = FindViewIndex(def.Index);
+                SetPinned(viewIdx == pinnedNodeIndex ? -1 : viewIdx);
+                return;
+            }
             if (TalentCatalog.CanUnlock(currentWorld, currentHero, def.Index))
             {
                 GameAudioManager.PlayUiClick();
@@ -555,8 +611,8 @@ namespace Fbt.View
             for (int i = 0; i < nodeViews.Count; i++)
             {
                 var nv = nodeViews[i];
-                float size = TalentVisual.NodeSize(activeLoadout, nv.Def.Tier, w, h);
-                var pos = TalentVisual.MapNodePosition(activeLoadout, nv.Def, w, h);
+                float size = TalentVisual.NodeSize(activeLoadout, nv.Def.Tier, w, h, activeTreeVariant);
+                var pos = TalentVisual.MapNodePosition(activeLoadout, nv.Def, w, h, activeTreeVariant);
                 nv.Root.style.width = size;
                 nv.Root.style.height = size;
                 nv.Root.style.left = Mathf.Round(pos.x - size * 0.5f);
@@ -632,7 +688,7 @@ namespace Fbt.View
 
             GetStageVisualState(out ushort mask, out ushort availMask, out int hoveredDefIdx, out int rejectedDefIdx);
 
-            if (TalentVisual.DrawCustomStage(p, rect, activeLoadout, activeTree, mask, availMask, hoveredDefIdx, rejectedDefIdx))
+            if (TalentVisual.DrawCustomStage(p, rect, activeLoadout, activeTree, mask, availMask, hoveredDefIdx, rejectedDefIdx, activeTreeVariant))
                 return;
 
             if (IsPreviewMode)

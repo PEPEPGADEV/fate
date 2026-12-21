@@ -23,6 +23,8 @@ namespace Fbt.Core
         public override bool Stuns => true;
         public override bool BlocksActions => true;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
+        internal override int DamageRecapAbilityIndex(Unit caster) =>
+            caster != null && caster.FindAbility<BrunoQ>() is Ability ab ? caster.abilities.IndexOf(ab) : -1;
 
         public static BrunoZipperHookModifier Of(Unit unit, Unit caster = null)
         {

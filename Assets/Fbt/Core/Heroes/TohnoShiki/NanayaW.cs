@@ -40,7 +40,7 @@ namespace Fbt.Core
         public float KnifeRadius { get; private set; } = 105f;
         public float KnifeCollisionRadius { get; private set; } = 75f;
         public float KnifeBackOffset { get; private set; } = 60f;
-        public float KnifeStunDuration { get; private set; } = 1.30f;
+        public float KnifeStunDuration { get; private set; } = 0f;
         public float TeleportBehindDistance { get; private set; } = 135f;
         public float StalkPauseDuration { get; private set; } = 0.22f;
         public float PassDistance { get; private set; } = 580f;
@@ -50,7 +50,7 @@ namespace Fbt.Core
         public float PassHitRadius { get; private set; } = 135f;
         public float PassCollisionRadius { get; private set; } = 95f;
         public float PassDamageMultiplier { get; private set; } = 2.60f;
-        public float PassStunDuration { get; private set; } = 1.15f;
+        public float PassStunDuration { get; private set; } = 0f;
         public float PostPassLock { get; private set; } = 0.12f;
         public float PostWWindowDuration { get; private set; } = 3.50f;
 
@@ -64,7 +64,6 @@ namespace Fbt.Core
         public float PostWWindowRemaining { get; internal set; }
 
         public NanayaQ2 FollowUpQ2 { get; internal set; }
-        public NanayaE2 FollowUpE2 { get; internal set; }
 
         public static NanayaW Of(Unit unit) => unit?.FindAbility<NanayaW>();
 
@@ -88,7 +87,7 @@ namespace Fbt.Core
                 KnifeRadius = Math.Max(10f, Kv1.Float(values, "knife_radius", 105f)),
                 KnifeCollisionRadius = Math.Max(10f, Kv1.Float(values, "knife_collision_radius", 75f)),
                 KnifeBackOffset = Math.Max(0f, Kv1.Float(values, "knife_back_offset", 60f)),
-                KnifeStunDuration = Math.Max(0f, Kv1.Float(values, "knife_stun_duration", 1.30f)),
+                KnifeStunDuration = Math.Max(0f, Kv1.Float(values, "knife_stun_duration", 0f)),
                 TeleportBehindDistance = Math.Max(0f, Kv1.Float(values, "teleport_behind_distance", 135f)),
                 StalkPauseDuration = Math.Max(0f, Kv1.Float(values, "stalk_pause_duration", 0.22f)),
                 PassDistance = Math.Max(50f, Kv1.Float(values, "pass_distance", 580f)),
@@ -98,7 +97,7 @@ namespace Fbt.Core
                 PassHitRadius = Math.Max(20f, Kv1.Float(values, "pass_hit_radius", 145f)),
                 PassCollisionRadius = Math.Max(20f, Kv1.Float(values, "pass_collision_radius", 100f)),
                 PassDamageMultiplier = Math.Max(0f, Kv1.Float(values, "pass_damage_mult", 2.60f)),
-                PassStunDuration = Math.Max(0f, Kv1.Float(values, "pass_stun_duration", 1.20f)),
+                PassStunDuration = Math.Max(0f, Kv1.Float(values, "pass_stun_duration", 0f)),
                 PostPassLock = Math.Max(0f, Kv1.Float(values, "post_pass_lock", 0.12f)),
                 PostWWindowDuration = Math.Clamp(Kv1.Float(values, "post_w_window_duration", 3.50f), 0.5f, 10f),
             };
@@ -136,8 +135,6 @@ namespace Fbt.Core
             bool windowOpen = PostWWindowRemaining > 1e-4f;
             if (FollowUpQ2 != null && FollowUpQ2.CastFrom == slot && (windowOpen || FollowUpQ2.IsActive || caster.Casting == FollowUpQ2))
                 return FollowUpQ2;
-            if (FollowUpE2 != null && FollowUpE2.CastFrom == slot && (windowOpen || FollowUpE2.IsActive || caster.Casting == FollowUpE2))
-                return FollowUpE2;
             return null;
         }
 
@@ -211,7 +208,7 @@ namespace Fbt.Core
             int knifeLvl = Simulation.BoostCombatLevel(caster, KnifeLevel, out _);
             var pp = ProjectileParams.Linear(KnifeRadius, knifeLvl, destroyOnHit: true, dieWithSource: false);
             pp.CollisionRadius = KnifeCollisionRadius;
-            pp.StopOnTerrain = true;
+            pp.StopOnTerrain = false;
 
             float duration = KnifeSpeed > 0f ? KnifeRange / KnifeSpeed + Simulation.TickDt * 2f : 1f;
             sim.LaunchProjectile(caster, this, dir, KnifeSpeed, KnifeRange, duration, pp, origin: startPos);
@@ -281,8 +278,6 @@ namespace Fbt.Core
 
             if (!source.IsAlive || target == source || target.Team == source.Team)
                 return;
-
-            TohnoShikiD.RecordNanayaSkillHit(sim, source, target);
 
             if (KnifeStunDuration > 0f)
                 sim.ApplyModifier<StunModifier>(target, source, KnifeStunDuration, isDirect: false);
@@ -433,8 +428,6 @@ namespace Fbt.Core
             float raw = RawPassDamage(caster);
             float dealt = sim.ApplyMagicalDamage(caster, target, raw);
             bool countered = raw > 0f && sim.WasHitCountered(caster, target, dealt);
-            if (!countered && target.Id != StalkTargetId)
-                TohnoShikiD.RecordNanayaSkillHit(sim, caster, target);
             if (target.IsAlive && PassStunDuration > 0f && !countered)
                 sim.ApplyModifier<StunModifier>(target, caster, PassStunDuration);
 

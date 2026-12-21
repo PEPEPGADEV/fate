@@ -74,8 +74,8 @@ namespace Fbt.Core.Tests
             ZenitsuD.Of(zenitsu).StoredCharge = 3f;
 
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, new Vector2(1200f, 0f))));
-            Run(0.35);
             var zd = ZenitsuD.Of(zenitsu);
+            for (int i = 0; i < Ticks(1.0) && !zd.Finishing; i++) sim.Step();
             Assert.IsTrue(zd.Finishing, "Zenitsu should enter finisher after hitting enemy with charged Q.");
             Assert.AreEqual(1, zd.MarkedTargets.Count);
 

@@ -24,6 +24,34 @@ namespace Fbt.Core
     public sealed class SquashAbility : Ability
     {
         public const float ScanInterval = 0.05f;
+        // Fits inside 15 non-negative bits so SimEventKind.ItemEffect's Int16 wire encoding is lossless:
+        // bits 0..2 = kind (0..7), bits 3..11 = privateTargetUnitId (0..511),
+        // bit 12 = stalkerRevealed, bit 13 = isBigBob, bit 14 = hasPrivateTarget.
+        const int EventKindMask = 0x07;
+        const int StalkerRevealedEventFlag = 1 << 12;
+        const int BigBobEventFlag = 1 << 13;
+        const int PrivateEventFlag = 1 << 14;
+        const int EventFlagMask = PrivateEventFlag | BigBobEventFlag | StalkerRevealedEventFlag;
+
+        public static int PackEventSecondary(int kind, int privateTargetUnitId, bool isBigBob = false, bool stalkerRevealed = false)
+        {
+            int packed = kind & EventKindMask;
+            if (isBigBob) packed |= BigBobEventFlag;
+            if (stalkerRevealed) packed |= StalkerRevealedEventFlag;
+            if (privateTargetUnitId >= 0)
+                packed |= PrivateEventFlag | ((privateTargetUnitId & 0x1FF) << 3);
+            return packed;
+        }
+
+        public static void UnpackEventSecondary(int raw, out int kind, out int privateTargetUnitId, out bool isBigBob, out bool stalkerRevealed)
+        {
+            kind = raw & EventKindMask;
+            isBigBob = (raw & BigBobEventFlag) != 0;
+            stalkerRevealed = (raw & StalkerRevealedEventFlag) != 0;
+            privateTargetUnitId = (raw & PrivateEventFlag) != 0
+                ? (raw & ~EventFlagMask) >> 3
+                : -1;
+        }
 
         public override bool IsPassive => true;
 
@@ -39,6 +67,9 @@ namespace Fbt.Core
         public bool LaunchedFromChest { get; private set; }
         public bool FallingFromSky { get; private set; }
         public bool IsBigBob { get; private set; }
+        public int PrivateTargetUnitId { get; private set; } = -1;
+        public bool IsPrivateHallucination => PrivateTargetUnitId >= 0;
+        public bool IsInvisibleStalker => IsPrivateHallucination && IsBigBob;
 
         public float StageProgress =>
             StageDuration > 1e-4f ? Math.Clamp(StageElapsed / StageDuration, 0f, 1f) : 1f;
@@ -73,6 +104,25 @@ namespace Fbt.Core
             LaunchedFromChest = false;
             FallingFromSky = false;
             IsBigBob = false;
+            PrivateTargetUnitId = -1;
+        }
+
+        internal void ArmHallucination(Unit squash, Unit victim, float lifetime)
+        {
+            float clampedLife = Math.Max(0.5f, lifetime > 0f ? lifetime : ItemCatalog.SquashLifetime);
+            Stage = SquashStage.Armed;
+            StageElapsed = 0f;
+            StageDuration = 0f;
+            LifetimeRemaining = clampedLife;
+            LifetimeDuration = clampedLife;
+            ScanTimer = 0.12f;
+            TargetUnitId = -1;
+            StartPosition = squash.Position;
+            LandPosition = squash.Position;
+            LaunchedFromChest = false;
+            FallingFromSky = false;
+            IsBigBob = false;
+            PrivateTargetUnitId = victim?.Id ?? -1;
         }
 
         internal void ArmFallingFromSky(Unit squash, Vector2 landPos, float fallDuration)
@@ -91,6 +141,7 @@ namespace Fbt.Core
             LaunchedFromChest = false;
             FallingFromSky = true;
             IsBigBob = false;
+            PrivateTargetUnitId = -1;
         }
 
         internal void ArmBigBob(Unit squash, Vector2 landPos, float introFallDuration, float lifetime = 0f)
@@ -110,6 +161,27 @@ namespace Fbt.Core
             LaunchedFromChest = false;
             FallingFromSky = true;
             IsBigBob = true;
+            PrivateTargetUnitId = -1;
+        }
+
+        internal void ArmHallucinationBigBob(Unit squash, Unit victim, Vector2 landPos, float introFallDuration, float lifetime = 0f)
+        {
+            float dur = Math.Max(0.15f, introFallDuration);
+            float life = lifetime > 0f ? Math.Max(0.5f, lifetime) : 0f;
+            squash.Position = landPos;
+            Stage = SquashStage.Falling;
+            StageElapsed = 0f;
+            StageDuration = dur;
+            LifetimeRemaining = life;
+            LifetimeDuration = life;
+            ScanTimer = 0f;
+            TargetUnitId = -1;
+            StartPosition = landPos;
+            LandPosition = landPos;
+            LaunchedFromChest = false;
+            FallingFromSky = true;
+            IsBigBob = true;
+            PrivateTargetUnitId = victim?.Id ?? -1;
         }
 
         internal void ArmFromChest(Simulation sim, Unit squash, Unit target)
@@ -128,6 +200,7 @@ namespace Fbt.Core
             LaunchedFromChest = true;
             FallingFromSky = false;
             IsBigBob = false;
+            PrivateTargetUnitId = -1;
             if (target != null && Simulation.TryDirection(squash.Position, target.Position, out var dir, out _))
                 Simulation.Face(squash, dir, instant: true);
             sim.EmitEvent(squash.Id, SimEventKind.ItemEffect, (int)ItemId.Squash, secondaryId: 0, position: squash.Position);
@@ -145,6 +218,7 @@ namespace Fbt.Core
             LaunchedFromChest = false;
             FallingFromSky = false;
             IsBigBob = false;
+            PrivateTargetUnitId = -1;
             squash.Health = 0f;
         }
 
@@ -154,6 +228,15 @@ namespace Fbt.Core
         internal void Step(Simulation sim, Unit squash, float dt)
         {
             if (!sim.IsAuthority || Stage == SquashStage.Idle || !squash.IsAlive) return;
+            if (IsPrivateHallucination)
+            {
+                var privTarget = sim.GetUnit(PrivateTargetUnitId);
+                if (privTarget == null || !privTarget.IsAlive)
+                {
+                    RemoveNow(squash);
+                    return;
+                }
+            }
             if (IsBigBob && sim.Rounds.Enabled
                 && (sim.Rounds.Duel.IsActive ? !sim.Rounds.Duel.IsFighting : (!sim.Rounds.Active || sim.Rounds.InBuyPhase)))
             {
@@ -180,7 +263,9 @@ namespace Fbt.Core
                         if (ScanTimer > 1e-4f) return;
                         ScanTimer = ScanInterval;
 
-                        var bobTarget = FindBigBobTarget(sim, squash);
+                        var bobTarget = IsPrivateHallucination
+                            ? FindPrivateBigBobTarget(sim, squash)
+                            : FindBigBobTarget(sim, squash);
                         if (bobTarget == null)
                         {
                             TargetUnitId = -1;
@@ -193,11 +278,16 @@ namespace Fbt.Core
                         StageDuration = Math.Max(0.05f, DuelState.BigBobPreLaunchDuration);
                         TargetUnitId = bobTarget.Id;
                         StartPosition = squash.Position;
-                        LandPosition = ClampJumpDestination(sim, StartPosition, bobTarget.Position, DuelState.BigBobHopRange);
+                        LandPosition = ComputeBigBobJumpDestination(sim, StartPosition, bobTarget.Position, DuelState.BigBobHopRange);
                         if (Simulation.TryDirection(squash.Position, bobTarget.Position, out var bDir, out _))
                             Simulation.Face(squash, bDir, instant: true);
-                        if (freshLock)
-                            sim.EmitEvent(squash.Id, SimEventKind.ItemEffect, (int)ItemId.Squash, secondaryId: 0, position: squash.Position);
+                        bool stalkerRevealed = IsInvisibleStalker && Simulation.RevealsInvisibleStalkers(bobTarget);
+                        bool emitHmm = IsInvisibleStalker
+                            ? stalkerRevealed && (freshLock || Vector2.DistanceSquared(squash.Position, bobTarget.Position) <= 950f * 950f)
+                            : freshLock;
+                        if (emitHmm)
+                            sim.EmitEvent(squash.Id, SimEventKind.ItemEffect, (int)ItemId.Squash,
+                                secondaryId: PackEventSecondary(0, PrivateTargetUnitId, isBigBob: true, stalkerRevealed: stalkerRevealed), position: squash.Position);
                         return;
                     }
 
@@ -214,17 +304,32 @@ namespace Fbt.Core
                     float detR = ItemCatalog.SquashDetectionRadius;
                     float detR2 = detR * detR;
                     Unit closest = null;
-                    float bestD2 = float.MaxValue;
-                    for (int i = 0; i < sim.Units.Count; i++)
+                    if (IsPrivateHallucination)
                     {
-                        var u = sim.Units[i];
-                        if (!u.IsAlive || u.Team == squash.Team || (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Decoy)) continue;
-                        float d2 = Vector2.DistanceSquared(u.Position, squash.Position);
-                        if (d2 > detR2 || d2 >= bestD2) continue;
-                        if (!sim.CanHitEnemy(squash, u, isDirect: false)) continue;
-                        if (!sim.IsVisibleToTeam(u, squash.Team)) continue;
-                        bestD2 = d2;
-                        closest = u;
+                        var privTarget = sim.GetUnit(PrivateTargetUnitId);
+                        if (privTarget != null && privTarget.IsAlive && !privTarget.IsHiddenFromMap && !privTarget.IsInvisible
+                            && !sim.IsBenchedInDuel(privTarget) && !privTarget.IsComboAnchored
+                            && (privTarget.Casting == null || !privTarget.Casting.IsComboFor(privTarget))
+                            && Vector2.DistanceSquared(privTarget.Position, squash.Position) <= detR2
+                            && sim.CanHitEnemy(squash, privTarget, isDirect: false))
+                        {
+                            closest = privTarget;
+                        }
+                    }
+                    else
+                    {
+                        float bestD2 = float.MaxValue;
+                        for (int i = 0; i < sim.Units.Count; i++)
+                        {
+                            var u = sim.Units[i];
+                            if (!u.IsAlive || u.Team == squash.Team || (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Decoy)) continue;
+                            float d2 = Vector2.DistanceSquared(u.Position, squash.Position);
+                            if (d2 > detR2 || d2 >= bestD2) continue;
+                            if (!sim.CanHitEnemy(squash, u, isDirect: false)) continue;
+                            if (!sim.IsVisibleToTeam(u, squash.Team)) continue;
+                            bestD2 = d2;
+                            closest = u;
+                        }
                     }
 
                     if (closest == null) return;
@@ -237,7 +342,10 @@ namespace Fbt.Core
                     LandPosition = ClampJumpDestination(sim, StartPosition, closest.Position, ItemCatalog.SquashMaxJumpRange);
                     if (Simulation.TryDirection(squash.Position, closest.Position, out var dir, out _))
                         Simulation.Face(squash, dir, instant: true);
-                    sim.EmitEvent(squash.Id, SimEventKind.ItemEffect, (int)ItemId.Squash, secondaryId: 0, position: squash.Position);
+                    bool emitRegularHmm = !IsPrivateHallucination || Simulation.RevealsInvisibleStalkers(closest);
+                    if (emitRegularHmm)
+                        sim.EmitEvent(squash.Id, SimEventKind.ItemEffect, (int)ItemId.Squash,
+                            secondaryId: PackEventSecondary(0, PrivateTargetUnitId, isBigBob: false, stalkerRevealed: IsPrivateHallucination), position: squash.Position);
                     return;
                 }
 
@@ -263,7 +371,10 @@ namespace Fbt.Core
                     Stage = SquashStage.Rising;
                     StageElapsed = 0f;
                     StageDuration = Math.Max(0.05f, IsBigBob ? DuelState.BigBobRiseDuration : ItemCatalog.SquashRiseDuration);
-                    sim.EmitEvent(squash.Id, SimEventKind.ItemEffect, (int)ItemId.Squash, secondaryId: 1, position: StartPosition);
+                    bool emitJumpDust = !IsPrivateHallucination || Simulation.RevealsInvisibleStalkers(sim.GetUnit(PrivateTargetUnitId));
+                    if (emitJumpDust)
+                        sim.EmitEvent(squash.Id, SimEventKind.ItemEffect, (int)ItemId.Squash,
+                            secondaryId: PackEventSecondary(1, PrivateTargetUnitId, isBigBob: IsBigBob, stalkerRevealed: IsPrivateHallucination), position: StartPosition);
                     return;
                 }
 
@@ -317,6 +428,14 @@ namespace Fbt.Core
             }
         }
 
+        Unit FindPrivateBigBobTarget(Simulation sim, Unit squash)
+        {
+            var priv = sim.GetUnit(PrivateTargetUnitId);
+            if (priv == null || !priv.IsAlive || priv.IsHiddenFromMap || sim.IsBenchedInDuel(priv))
+                return null;
+            return priv;
+        }
+
         static Unit FindBigBobTarget(Simulation sim, Unit squash)
         {
             Unit closest = null;
@@ -343,7 +462,13 @@ namespace Fbt.Core
             {
                 if (sim.IsBenchedInDuel(target))
                     return;
-                LandPosition = ClampJumpDestination(sim, StartPosition, target.Position, DuelState.BigBobHopRange);
+                LandPosition = ComputeBigBobJumpDestination(sim, StartPosition, target.Position, DuelState.BigBobHopRange);
+            }
+            else if (IsPrivateHallucination)
+            {
+                if (target.IsInvisible || sim.IsBenchedInDuel(target))
+                    return;
+                LandPosition = ClampJumpDestination(sim, StartPosition, target.Position, ItemCatalog.SquashMaxJumpRange);
             }
             else
             {
@@ -358,16 +483,51 @@ namespace Fbt.Core
         static Vector2 ClampJumpDestination(Simulation sim, Vector2 origin, Vector2 desired, float maxRange) =>
             sim.ClampBlink(origin, Simulation.ClampPointInRange(origin, desired, Vector2.UnitX, maxRange));
 
+        static Vector2 ComputeBigBobJumpDestination(Simulation sim, Vector2 origin, Vector2 targetPos, float maxRange)
+        {
+            var direct = ClampJumpDestination(sim, origin, targetPos, maxRange);
+            if (Vector2.DistanceSquared(origin, direct) >= 120f * 120f
+                || Vector2.DistanceSquared(origin, targetPos) <= 220f * 220f)
+                return direct;
+
+            // A wide building blocked the direct landing point: pick an angled bypass hop closest to target.
+            if (!Simulation.TryDirection(origin, targetPos, out var dir, out _))
+                return direct;
+            float baseAngle = MathF.Atan2(dir.Y, dir.X);
+            Vector2 best = direct;
+            float bestTargetDistSq = Vector2.DistanceSquared(direct, targetPos);
+            ReadOnlySpan<float> offsets = stackalloc float[] { 0.58f, -0.58f, 1.12f, -1.12f, 1.62f, -1.62f };
+            for (int i = 0; i < offsets.Length; i++)
+            {
+                float a = baseAngle + offsets[i];
+                var stepDir = new Vector2(MathF.Cos(a), MathF.Sin(a));
+                for (int r = 0; r < 2; r++)
+                {
+                    float hop = r == 0 ? maxRange : maxRange * 0.72f;
+                    var cand = sim.ClampBlink(origin, origin + stepDir * hop);
+                    if (Vector2.DistanceSquared(origin, cand) < 120f * 120f) continue;
+                    float d2 = Vector2.DistanceSquared(cand, targetPos);
+                    if (d2 < bestTargetDistSq)
+                    {
+                        bestTargetDistSq = d2;
+                        best = cand;
+                    }
+                }
+            }
+            return best;
+        }
+
         internal override bool HasSnapshotState =>
             Stage != SquashStage.Idle || StageElapsed != 0f || StageDuration != 0f || LifetimeRemaining != 0f
-            || TargetUnitId >= 0 || LaunchedFromChest || FallingFromSky || IsBigBob;
+            || TargetUnitId >= 0 || LaunchedFromChest || FallingFromSky || IsBigBob || PrivateTargetUnitId >= 0;
 
         internal override void WriteState(BinaryWriter w)
         {
             byte flags = (byte)((byte)Stage
                 | (LaunchedFromChest ? 0x80 : 0)
                 | (FallingFromSky ? 0x40 : 0)
-                | (IsBigBob ? 0x20 : 0));
+                | (IsBigBob ? 0x20 : 0)
+                | (IsPrivateHallucination ? 0x10 : 0));
             w.Write(flags);
             w.Write(StageElapsed);
             w.Write(StageDuration);
@@ -379,6 +539,8 @@ namespace Fbt.Core
             w.Write(StartPosition.Y);
             w.Write(LandPosition.X);
             w.Write(LandPosition.Y);
+            if (IsPrivateHallucination)
+                w.Write(PrivateTargetUnitId);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -387,7 +549,8 @@ namespace Fbt.Core
             bool fromChest = (raw & 0x80) != 0;
             bool fromSky = (raw & 0x40) != 0;
             bool bigBob = (raw & 0x20) != 0;
-            byte st = (byte)(raw & 0x1F);
+            bool privHallucination = (raw & 0x10) != 0;
+            byte st = (byte)(raw & 0x0F);
             StageElapsed = r.ReadSingle();
             StageDuration = r.ReadSingle();
             LifetimeRemaining = r.ReadSingle();
@@ -396,6 +559,7 @@ namespace Fbt.Core
             TargetUnitId = r.ReadInt32();
             StartPosition = new Vector2(r.ReadSingle(), r.ReadSingle());
             LandPosition = new Vector2(r.ReadSingle(), r.ReadSingle());
+            int privTargetId = privHallucination ? r.ReadInt32() : -1;
             if (st > (byte)SquashStage.Slammed
                 || !float.IsFinite(StageElapsed) || StageElapsed < 0f || StageElapsed > 60f
                 || !float.IsFinite(StageDuration) || StageDuration < 0f || StageDuration > 60f
@@ -403,12 +567,14 @@ namespace Fbt.Core
                 || !float.IsFinite(LifetimeDuration) || LifetimeDuration < 0f || LifetimeDuration > 600f
                 || !float.IsFinite(ScanTimer) || ScanTimer < -1f || ScanTimer > 10f
                 || TargetUnitId < -1
+                || (privHallucination && privTargetId < 0)
                 || !Simulation.IsFinite(StartPosition) || !Simulation.IsFinite(LandPosition))
                 throw new InvalidDataException("Bad squash state.");
             Stage = (SquashStage)st;
             LaunchedFromChest = fromChest;
             FallingFromSky = fromSky;
             IsBigBob = bigBob;
+            PrivateTargetUnitId = privTargetId;
         }
 
         internal override void ResetSnapshotState()
@@ -425,6 +591,7 @@ namespace Fbt.Core
             LaunchedFromChest = false;
             FallingFromSky = false;
             IsBigBob = false;
+            PrivateTargetUnitId = -1;
         }
     }
 }

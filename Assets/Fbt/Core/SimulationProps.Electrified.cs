@@ -23,6 +23,7 @@ namespace Fbt.Core
         public float ShockCooldown;
         public float ShockIcd;
         public float TargetIcd;
+        public short SourceAbilityIndex;
     }
 
     public sealed partial class Simulation
@@ -83,6 +84,9 @@ namespace Fbt.Core
 
             float clampedSlowPct = Math.Clamp(shockSlowPercent, 0f, 99f);
             float clampedSlowDur = MathF.Max(0f, shockSlowDuration);
+            short sourceAbIdx = activeDamageAbilityCode >= 0 && activeDamageAbilityCode < caster.abilities.Count
+                ? (short)activeDamageAbilityCode
+                : (short)-1;
 
             for (int i = 0; i < electrifiedProps.Count; i++)
             {
@@ -98,6 +102,7 @@ namespace Fbt.Core
                 existing.ShockSlowDuration = MathF.Max(existing.ShockSlowDuration, clampedSlowDur);
                 existing.ShockIcd = MathF.Max(0.25f, shockIcd);
                 existing.TargetIcd = MathF.Max(0.20f, targetIcd);
+                if (sourceAbIdx >= 0) existing.SourceAbilityIndex = sourceAbIdx;
                 electrifiedProps[i] = existing;
                 return;
             }
@@ -119,6 +124,7 @@ namespace Fbt.Core
                 ShockCooldown = 0f,
                 ShockIcd = MathF.Max(0.25f, shockIcd),
                 TargetIcd = MathF.Max(0.20f, targetIcd),
+                SourceAbilityIndex = sourceAbIdx,
             });
         }
 
@@ -226,7 +232,14 @@ namespace Fbt.Core
                                 if (!countered && bestEnemy.IsAlive && bestEnemy.IsTargetable)
                                 {
                                     if (entry.ShockStun > 0f && !bestEnemy.IsAnchored)
-                                        ApplyModifier<StunModifier>(bestEnemy, caster, entry.ShockStun, isDirect: false);
+                                    {
+                                        var shockStun = ApplyModifier<StunModifier>(bestEnemy, caster, entry.ShockStun, isDirect: false);
+                                        if (shockStun != null && entry.SourceAbilityIndex >= 0)
+                                        {
+                                            shockStun.SourceKind = ModifierSourceKind.HeroAbility;
+                                            shockStun.SourceIndex = entry.SourceAbilityIndex;
+                                        }
+                                    }
                                     if (entry.ShockSlowPercent > 0f && entry.ShockSlowDuration > 0f)
                                     {
                                         var slow = ApplyModifier<ElectrifiedPropSlowModifier>(bestEnemy, caster, entry.ShockSlowDuration, isDirect: false);
@@ -234,6 +247,11 @@ namespace Fbt.Core
                                         {
                                             slow.TotalDuration = entry.ShockSlowDuration;
                                             slow.SlowPercent = entry.ShockSlowPercent;
+                                            if (entry.SourceAbilityIndex >= 0)
+                                            {
+                                                slow.SourceKind = ModifierSourceKind.HeroAbility;
+                                                slow.SourceIndex = entry.SourceAbilityIndex;
+                                            }
                                         }
                                     }
                                 }
@@ -312,6 +330,7 @@ namespace Fbt.Core
                 w.Write(e.ShockCooldown);
                 w.Write(e.ShockIcd);
                 w.Write(e.TargetIcd);
+                w.Write(e.SourceAbilityIndex);
             }
 
             w.Write((byte)electrifiedTargetCooldowns.Count);
@@ -342,8 +361,9 @@ namespace Fbt.Core
                 float shockCd = ReadFiniteNonNegative(r, "electrified prop cooldown");
                 float shockIcd = ReadFiniteNonNegative(r, "electrified prop icd");
                 float targetIcd = ReadFiniteNonNegative(r, "electrified prop target icd");
+                short sourceAbIdx = r.ReadInt16();
                 if (propId < 0 || remaining > 120f || shockRange > 2000f || shockStun > 10f
-                    || shockSlowPct > 99f || shockSlowDur > 15f)
+                    || shockSlowPct > 99f || shockSlowDur > 15f || sourceAbIdx < -1 || sourceAbIdx > 512)
                     throw new InvalidDataException("Bad electrified prop entry.");
                 electrifiedProps.Add(new ElectrifiedMapProp
                 {
@@ -359,6 +379,7 @@ namespace Fbt.Core
                     ShockCooldown = shockCd,
                     ShockIcd = shockIcd,
                     TargetIcd = targetIcd,
+                    SourceAbilityIndex = sourceAbIdx,
                 });
             }
 

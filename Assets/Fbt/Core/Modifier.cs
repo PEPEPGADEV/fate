@@ -5,6 +5,14 @@ using System.Numerics;
 
 namespace Fbt.Core
 {
+    public enum ModifierSourceKind : byte
+    {
+        None = 0,
+        HeroAbility = 1,
+        MasterAbility = 2,
+        Item = 3,
+    }
+
     public abstract class Modifier
     {
         internal int CachedTypeId = -1;
@@ -15,6 +23,52 @@ namespace Fbt.Core
         public float Remaining { get; internal set; }
         /// <summary>Optional caster ability index attributed to damage dealt by this modifier (for Death Recap).</summary>
         internal virtual int DamageRecapAbilityIndex(Unit caster) => -1;
+
+        /// <summary>
+        /// Resolves the originating ability or item for HUD presentation. By default derives from
+        /// <see cref="DamageRecapAbilityIndex"/> on <see cref="Caster"/>; multi-source modifiers override this.
+        /// </summary>
+        public virtual bool TryGetSource(out ModifierSourceKind kind, out short index)
+        {
+            int ab = DamageRecapAbilityIndex(Caster);
+            if (ab >= 0)
+            {
+                kind = Caster != null && Caster.Kind == UnitKind.Master
+                    ? ModifierSourceKind.MasterAbility
+                    : ModifierSourceKind.HeroAbility;
+                index = (short)ab;
+                return true;
+            }
+            kind = ModifierSourceKind.None;
+            index = -1;
+            return false;
+        }
+
+        internal static void WriteSource(BinaryWriter w, ModifierSourceKind kind, short index)
+        {
+            if (kind == ModifierSourceKind.None || index < 0
+                || (kind == ModifierSourceKind.Item && (index < 1 || index > (short)ItemCatalog.MaxItemId)))
+            {
+                w.Write((byte)ModifierSourceKind.None);
+                w.Write((short)-1);
+                return;
+            }
+            w.Write((byte)kind);
+            w.Write(index);
+        }
+
+        internal static void ReadSource(BinaryReader r, out ModifierSourceKind kind, out short index)
+        {
+            byte k = r.ReadByte();
+            short idx = r.ReadInt16();
+            if (k > (byte)ModifierSourceKind.Item || idx < -1 || idx > 512
+                || (k == (byte)ModifierSourceKind.None && idx != -1)
+                || (k != (byte)ModifierSourceKind.None && idx < 0)
+                || (k == (byte)ModifierSourceKind.Item && (idx < 1 || idx > (short)ItemCatalog.MaxItemId)))
+                throw new InvalidDataException("Bad modifier source.");
+            kind = (ModifierSourceKind)k;
+            index = idx;
+        }
 
         public virtual bool Stuns => false;
         /// <summary>Blocks movement and dash abilities while active without stunning (targets can still cast non-dash skills, shields, and items).</summary>
@@ -116,6 +170,8 @@ namespace Fbt.Core
         internal virtual float BarrierAmountFor(Unit target, Unit source, bool isDamageOverTime, Vector2? attackTravel) => BarrierAmount;
         /// <summary>Stored deferred-damage wounds currently pending detonation on <see cref="Parent"/> (rendered as a grey HP-bar segment).</summary>
         public virtual float DeferredDamageAmount => 0f;
+        /// <summary>Amount subtracted from <see cref="Unit.MaxHealth"/> when capping incoming heals (never lowers current health).</summary>
+        public virtual float HealCeilingReduction => 0f;
         internal virtual float AbsorbBarrier(float amount) => 0f;
         internal virtual float AbsorbBarrier(Simulation sim, float amount, Unit target, Unit source, bool isDamageOverTime, Vector2? attackTravel) =>
             AbsorbBarrier(amount);
@@ -204,13 +260,30 @@ namespace Fbt.Core
     {
         public override bool Stuns => true;
         public long CreatedTick { get; internal set; }
+        public ModifierSourceKind SourceKind { get; internal set; }
+        public short SourceIndex { get; internal set; } = -1;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
 
-        internal override void Write(BinaryWriter w) => w.Write(CreatedTick);
+        public override bool TryGetSource(out ModifierSourceKind kind, out short index)
+        {
+            kind = SourceKind;
+            index = SourceIndex;
+            return kind != ModifierSourceKind.None && index >= 0;
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(CreatedTick);
+            WriteSource(w, SourceKind, SourceIndex);
+        }
+
         internal override void Read(BinaryReader r)
         {
             CreatedTick = r.ReadInt64();
             if (CreatedTick < 0) throw new InvalidDataException("Bad stun created tick.");
+            ReadSource(r, out var kind, out var idx);
+            SourceKind = kind;
+            SourceIndex = idx;
         }
     }
 
@@ -242,7 +315,25 @@ namespace Fbt.Core
     // shortcut: no true sight (Lua modifier_truesight): nothing reveals an invisible unit.
     public sealed class InvisibleModifier : Modifier
     {
+        public ModifierSourceKind SourceKind { get; internal set; }
+        public short SourceIndex { get; internal set; } = -1;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs;
+
+        public override bool TryGetSource(out ModifierSourceKind kind, out short index)
+        {
+            kind = SourceKind;
+            index = SourceIndex;
+            return kind != ModifierSourceKind.None && index >= 0;
+        }
+
+        internal override void Write(BinaryWriter w) => WriteSource(w, SourceKind, SourceIndex);
+
+        internal override void Read(BinaryReader r)
+        {
+            ReadSource(r, out var kind, out var idx);
+            SourceKind = kind;
+            SourceIndex = idx;
+        }
     }
 
     public enum ParryKind : byte { None, Deflect, Reflect, ReflectProjectiles }
@@ -266,7 +357,16 @@ namespace Fbt.Core
         public bool ProjectilesOnly { get; internal set; }
         /// <summary>When true, unit-targeted skills (and tracking unit-targeted projectiles/dashes) bypass this defense.</summary>
         public bool BypassedByUnitTarget { get; internal set; }
+        public ModifierSourceKind SourceKind { get; internal set; }
+        public short SourceIndex { get; internal set; } = -1;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs && !Persistent;
+
+        public override bool TryGetSource(out ModifierSourceKind kind, out short index)
+        {
+            kind = SourceKind;
+            index = SourceIndex;
+            return kind != ModifierSourceKind.None && index >= 0;
+        }
 
         internal override void OnDispelled(Simulation sim, Unit target)
         {
@@ -283,6 +383,7 @@ namespace Fbt.Core
             w.Write(Persistent);
             w.Write(ProjectilesOnly);
             w.Write(BypassedByUnitTarget);
+            WriteSource(w, SourceKind, SourceIndex);
         }
 
         internal override void Read(BinaryReader r)
@@ -294,10 +395,13 @@ namespace Fbt.Core
             Persistent = r.ReadBoolean();
             ProjectilesOnly = r.ReadBoolean();
             BypassedByUnitTarget = r.ReadBoolean();
+            ReadSource(r, out var kind, out var idx);
             if (Level < 0 || Level > 6 || !(Angle > 0f && Angle <= 360f) || parry > (byte)ParryKind.ReflectProjectiles
                 || SourceAbility < -1 || SourceAbility >= Parent.Abilities.Count)
                 throw new InvalidDataException("Bad defense modifier.");
             Parry = (ParryKind)parry;
+            SourceKind = kind;
+            SourceIndex = idx;
         }
     }
 
@@ -826,10 +930,19 @@ namespace Fbt.Core
     {
         public float TotalDuration { get; internal set; } = 0.45f;
         public float SlowPercent { get; internal set; } = 99f;
+        public ModifierSourceKind SourceKind { get; internal set; }
+        public short SourceIndex { get; internal set; } = -1;
 
         public override float MoveSpeedPercent => -SlowPercent;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
         internal override bool RemovedOnCasterLoadoutChange => true;
+
+        public override bool TryGetSource(out ModifierSourceKind kind, out short index)
+        {
+            kind = SourceKind;
+            index = SourceIndex;
+            return kind != ModifierSourceKind.None && index >= 0;
+        }
 
         public static ElectrifiedPropSlowModifier Of(Unit unit)
         {
@@ -843,14 +956,18 @@ namespace Fbt.Core
         {
             w.Write(TotalDuration);
             w.Write(SlowPercent);
+            WriteSource(w, SourceKind, SourceIndex);
         }
 
         internal override void Read(BinaryReader r)
         {
             TotalDuration = r.ReadSingle();
             SlowPercent = r.ReadSingle();
+            ReadSource(r, out var kind, out var idx);
             if (!(TotalDuration > 0f && TotalDuration <= 15f && SlowPercent >= 0f && SlowPercent <= 99f))
                 throw new InvalidDataException("Bad electrified prop slow modifier.");
+            SourceKind = kind;
+            SourceIndex = idx;
         }
     }
 
@@ -1064,7 +1181,7 @@ namespace Fbt.Core
             Register<TohnoMysticEyesModifier>();
             Register<ShiroAvalonModifier>();
             Register<TohnoResonanceModifier>();
-            Register<TohnoAnemiaModifier>();
+            RegisterRetired("TohnoAnemiaModifier");
             Register<TohnoVoidBanishModifier>();
             Register<HitogamiPoisonModifier>();
             Register<RohanRippedPageModifier>();

@@ -25,9 +25,14 @@ namespace Fbt.View
         const string DisrespectTauntSound = "LiShuwen/K-UW-DHB";
         const string AssassinMemeFlashPath = "Hud/duel_assassin_flash";
         const string SquashRainMusicPath = "Audio/Items/Squash/duel_squash_rain_vdv";
+        const string ArenaZoneMusicPath = "Audio/Events/Duel/duel_arena_zone_music";
         const string SmokePoofEffect = "particles/main/items/kagebunshin/naruto_kagebunshin_poof.vpcf";
         const float SquashRainMusicVolume = 0.78f;
         const float SquashRainFadeOutSeconds = 0.40f;
+        const float ArenaZoneMusicVolume = 0.72f;
+        const float ArenaZoneFadeOutSeconds = 0.60f;
+        const float ArenaZoneDuckFadeSeconds = 0.25f;
+        const float ArenaZoneResumeFadeSeconds = 0.35f;
 
         const float CqqHoldTime = 0.90f;
         const float CqqBurstStart = 2.32f;
@@ -79,9 +84,19 @@ namespace Fbt.View
         static bool rainAudioLoaded;
         static bool rainAudioPaused;
         static float rainAudioFade;
+        static GameObject zoneAudioGo;
+        static AudioSource zoneAudio;
+        static AudioClip zoneAudioClip;
+        static bool zoneAudioLoaded;
+        static bool zoneAudioPaused;
+        static bool zoneAudioDucked;
+        static float zoneAudioFade;
         static bool reloadHooked;
 
         internal static bool IsSquashRainMusicActive => rainAudio != null && rainAudio.isPlaying && rainAudioFade > 0.01f;
+        internal static bool IsArenaZoneMusicActive =>
+            zoneAudio != null && (zoneAudio.isPlaying || zoneAudioPaused) && (zoneAudioFade > 0.01f || zoneAudioDucked);
+        internal static bool IsEventMusicActive => IsSquashRainMusicActive || IsArenaZoneMusicActive;
 
         internal static void OnDuelCue(UnitViews views, Unit subject, SimEvent ev, GameObject assassinPrefab, bool own)
         {
@@ -347,15 +362,25 @@ namespace Fbt.View
             }
         }
 
-        internal static void Update(Simulation world, bool active, float dt)
+        internal static void Update(Simulation world, bool active, float dt, bool suppressByComboMusic = false)
         {
-            if (!active || world == null || !world.Rounds.Enabled || !world.Rounds.Duel.IsActive)
+            if (!active || world == null || !world.Rounds.Enabled)
             {
-                if (horses.Count > 0 || assassins.Count > 0 || rainAudioGo != null) CleanupAll();
+                if (horses.Count > 0 || assassins.Count > 0 || rainAudioGo != null || zoneAudioGo != null) CleanupAll();
                 else DuelTomatoView.CleanupAll();
                 return;
             }
+            if (!world.Rounds.Duel.IsActive)
+            {
+                if (horses.Count > 0) ClearHorses();
+                if (assassins.Count > 0) ClearAssassins();
+                DuelTomatoView.CleanupAll();
+                UpdateSquashRainMusic(world, dt);
+                UpdateArenaZoneMusic(world, dt, suppressByComboMusic);
+                return;
+            }
             UpdateSquashRainMusic(world, dt);
+            UpdateArenaZoneMusic(world, dt, suppressByComboMusic);
             if (world.IsSimulationPaused) return;
             DuelTomatoView.Update(world, dt);
 
@@ -601,6 +626,128 @@ namespace Fbt.View
             }
         }
 
+        static void UpdateArenaZoneMusic(Simulation world, float dt, bool suppressByComboMusic)
+        {
+            var duel = world.Rounds.Duel;
+            bool zoneActive = duel.IsFighting && world.Rounds.IsCaptureZoneActive;
+            bool musicEnabled = GameSettings.Current.MusicEnabled;
+            bool paused = world.IsSimulationPaused;
+
+            if (!musicEnabled)
+            {
+                if (zoneAudio != null && (zoneAudio.isPlaying || zoneAudioPaused))
+                    zoneAudio.Stop();
+                zoneAudioPaused = false;
+                zoneAudioDucked = false;
+                zoneAudioFade = 0f;
+                return;
+            }
+
+            if (zoneActive)
+            {
+                HookReload();
+                if (!zoneAudioLoaded)
+                {
+                    zoneAudioLoaded = true;
+                    zoneAudioClip = Resources.Load<AudioClip>(ArenaZoneMusicPath);
+                }
+                if (zoneAudioClip == null) return;
+
+                if (zoneAudio == null)
+                {
+                    zoneAudioGo = new GameObject("DuelArenaZoneAudio");
+                    zoneAudioGo.hideFlags = HideFlags.DontSave;
+                    zoneAudio = zoneAudioGo.AddComponent<AudioSource>();
+                    zoneAudio.playOnAwake = false;
+                    zoneAudio.spatialBlend = 0f;
+                    zoneAudio.loop = true;
+                    zoneAudio.ignoreListenerPause = true;
+                    zoneAudio.clip = zoneAudioClip;
+                }
+
+                if (paused)
+                {
+                    if (zoneAudio.isPlaying)
+                    {
+                        zoneAudio.Pause();
+                        zoneAudioPaused = true;
+                    }
+                    return;
+                }
+
+                bool previewing = GameAudioManager.Instance != null
+                    && (GameAudioManager.Instance.PreviewActive || GameAudioManager.Instance.PreviewLoading);
+                bool duck = IsSquashRainMusicActive || suppressByComboMusic || previewing;
+                float stepDt = dt > 0f ? dt : Time.unscaledDeltaTime;
+
+                if (duck)
+                {
+                    zoneAudioDucked = true;
+                    if (zoneAudio.isPlaying)
+                    {
+                        zoneAudioFade = Mathf.Max(0f, zoneAudioFade - stepDt / ArenaZoneDuckFadeSeconds);
+                        zoneAudio.volume = GameSettings.Current.MusicVolume * ArenaZoneMusicVolume * ViewClock.EnvironmentMusicScale * zoneAudioFade;
+                        if (zoneAudioFade <= 0.001f)
+                        {
+                            zoneAudio.Pause();
+                            zoneAudioPaused = true;
+                        }
+                    }
+                    return;
+                }
+
+                bool resumingFromDuck = zoneAudioDucked;
+                zoneAudioDucked = false;
+                if (zoneAudioPaused)
+                {
+                    zoneAudioPaused = false;
+                    zoneAudio.UnPause();
+                }
+                else if (!zoneAudio.isPlaying)
+                {
+                    zoneAudio.time = 0f;
+                    zoneAudioFade = 1f;
+                    zoneAudio.Play();
+                }
+
+                zoneAudioFade = resumingFromDuck
+                    ? Mathf.Min(1f, zoneAudioFade + stepDt / ArenaZoneResumeFadeSeconds)
+                    : Mathf.Min(1f, zoneAudioFade <= 0f ? 1f : zoneAudioFade + stepDt / ArenaZoneResumeFadeSeconds);
+                zoneAudio.volume = GameSettings.Current.MusicVolume * ArenaZoneMusicVolume * ViewClock.EnvironmentMusicScale * zoneAudioFade;
+                return;
+            }
+
+            if (zoneAudio == null) return;
+            zoneAudioDucked = false;
+            if (paused)
+            {
+                if (zoneAudio.isPlaying)
+                {
+                    zoneAudio.Pause();
+                    zoneAudioPaused = true;
+                }
+                return;
+            }
+            if (zoneAudioPaused)
+            {
+                zoneAudioPaused = false;
+                if (zoneAudioFade > 0.001f) zoneAudio.UnPause();
+                else zoneAudio.Stop();
+            }
+
+            if (zoneAudio.isPlaying && zoneAudioFade > 0f)
+            {
+                float stepDt = dt > 0f ? dt : Time.unscaledDeltaTime;
+                zoneAudioFade = Mathf.Max(0f, zoneAudioFade - stepDt / ArenaZoneFadeOutSeconds);
+                zoneAudio.volume = GameSettings.Current.MusicVolume * ArenaZoneMusicVolume * ViewClock.EnvironmentMusicScale * zoneAudioFade;
+                if (zoneAudioFade <= 0.001f)
+                {
+                    zoneAudio.Stop();
+                    zoneAudioFade = 0f;
+                }
+            }
+        }
+
         static void CleanupSquashRainMusic()
         {
             if (rainAudio != null)
@@ -610,14 +757,31 @@ namespace Fbt.View
             }
             if (rainAudioGo != null)
             {
-                Object.Destroy(rainAudioGo);
+                ViewRuntimeUtils.DestroySafe(rainAudioGo);
                 rainAudioGo = null;
             }
             rainAudioPaused = false;
             rainAudioFade = 0f;
         }
 
-        internal static void CleanupAll()
+        static void CleanupArenaZoneMusic()
+        {
+            if (zoneAudio != null)
+            {
+                zoneAudio.Stop();
+                zoneAudio = null;
+            }
+            if (zoneAudioGo != null)
+            {
+                ViewRuntimeUtils.DestroySafe(zoneAudioGo);
+                zoneAudioGo = null;
+            }
+            zoneAudioPaused = false;
+            zoneAudioDucked = false;
+            zoneAudioFade = 0f;
+        }
+
+        static void ClearHorses()
         {
             for (int i = 0; i < horses.Count; i++)
             {
@@ -626,8 +790,14 @@ namespace Fbt.View
                 if (h.EmoteFx != null && h.EmoteFx.IsAlive) h.EmoteFx.Destroy();
             }
             horses.Clear();
+        }
+
+        internal static void CleanupAll()
+        {
+            ClearHorses();
             ClearAssassins();
             CleanupSquashRainMusic();
+            CleanupArenaZoneMusic();
             DuelTomatoView.CleanupAll();
         }
 

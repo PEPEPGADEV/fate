@@ -556,5 +556,145 @@ namespace Fbt.Core.Tests
                 return grid.GroundHeight(grid.OriginX + (c + 0.5f) * grid.Cell, grid.OriginY + (r + 0.5f) * grid.Cell) > viewerH + MapNavGrid.CliffSightHeight;
             }
         }
+
+        [Test]
+        public void ZoneMansion_TwoStoryNavigationSightAndSandboxTeleportWork()
+        {
+            var grid = fuyukiGrid;
+            Assert.IsNotNull(grid.MansionSubGrid, "Expanded 115.2×79.4 m Tohno Mansion must host a dedicated MansionSubGrid.");
+            Assert.AreEqual(180, grid.MansionSubGrid.Width);
+            Assert.AreEqual(124, grid.MansionSubGrid.Height);
+
+            var c = MapNavGrid.MansionCenter;
+
+            // Key landmarks across both stories, all wings, forecourt & rear rose garden.
+            var forecourt = c + new System.Numerics.Vector2(0f, -3000f);
+            var foyer = MapNavGrid.MansionFoyerSpawn;
+            var stairMid = c + new System.Numerics.Vector2(0f, 576f);
+            var northLanding = c + new System.Numerics.Vector2(0f, 1280f);
+            var westBalcony = c + new System.Numerics.Vector2(-1440f, 192f);
+            var akihaSalon = c + new System.Numerics.Vector2(-3200f, 2300f);
+            var akihaStudy = c + new System.Numerics.Vector2(-4800f, 2300f);
+            var roseGarden = c + new System.Numerics.Vector2(0f, 2200f);
+            var shikiBedroom = c + new System.Numerics.Vector2(4600f, 2300f);
+            var eastLibrary = c + new System.Numerics.Vector2(4300f, -384f);
+            var eastDining = c + new System.Numerics.Vector2(2200f, -384f);
+            var kohakuTatami = c + new System.Numerics.Vector2(4736f, -2200f);
+            var servantsHall = c + new System.Numerics.Vector2(2200f, -2816f);
+            var swBallroom = c + new System.Numerics.Vector2(-3000f, -2816f);
+            var westConservatory = c + new System.Numerics.Vector2(-4300f, -384f);
+            var westParlor = c + new System.Numerics.Vector2(-2200f, -384f);
+
+            var landmarks = new (string name, System.Numerics.Vector2 pos, float expectedH)[]
+            {
+                ("Forecourt", forecourt, MapNavGrid.MansionGroundHeight),
+                ("Foyer", foyer, MapNavGrid.MansionGroundHeight),
+                ("NorthLanding", northLanding, MapNavGrid.MansionUpperHeight),
+                ("WestBalcony", westBalcony, MapNavGrid.MansionUpperHeight),
+                ("AkihaSalon", akihaSalon, MapNavGrid.MansionUpperHeight),
+                ("AkihaStudy", akihaStudy, MapNavGrid.MansionUpperHeight),
+                ("RoseGarden", roseGarden, MapNavGrid.MansionGroundHeight),
+                ("ShikiBedroom", shikiBedroom, MapNavGrid.MansionUpperHeight),
+                ("EastLibrary", eastLibrary, MapNavGrid.MansionGroundHeight),
+                ("EastDining", eastDining, MapNavGrid.MansionGroundHeight),
+                ("KohakuTatami", kohakuTatami, MapNavGrid.MansionGroundHeight),
+                ("ServantsHall", servantsHall, MapNavGrid.MansionGroundHeight),
+                ("SWBallroom", swBallroom, MapNavGrid.MansionGroundHeight),
+                ("WestConservatory", westConservatory, MapNavGrid.MansionGroundHeight),
+                ("WestParlor", westParlor, MapNavGrid.MansionGroundHeight),
+            };
+
+            for (int i = 0; i < landmarks.Length; i++)
+            {
+                var lm = landmarks[i];
+                Assert.AreEqual(MapNavGrid.ZoneMansion, grid.ZoneId(lm.pos.X, lm.pos.Y), lm.name + " zone");
+                Assert.IsTrue(grid.IsTraversable(lm.pos.X, lm.pos.Y), lm.name + " traversable");
+                Assert.AreEqual(lm.expectedH, grid.GroundHeight(lm.pos.X, lm.pos.Y), 1e-2f, lm.name + " elevation");
+            }
+            Assert.IsTrue(grid.IsTraversable(stairMid.X, stairMid.Y));
+            Assert.AreEqual(416f, grid.GroundHeight(stairMid.X, stairMid.Y), 16f);
+
+            // All 24 swinging double doors must be traversable on ZoneMansion at their exact floor elevation.
+            Assert.AreEqual(24, MapNavGrid.MansionDoors.Length);
+            for (int i = 0; i < MapNavGrid.MansionDoors.Length; i++)
+            {
+                var d = MapNavGrid.MansionDoors[i];
+                float wx = c.X + d.LocalX;
+                float wy = c.Y + d.LocalY;
+                Assert.AreEqual(MapNavGrid.ZoneMansion, grid.ZoneId(wx, wy), $"Door {i} zone");
+                Assert.IsTrue(grid.IsTraversable(wx, wy), $"Door {i} ({d.LocalX},{d.LocalY}) must be traversable.");
+                Assert.AreEqual(d.ElevationY, grid.GroundHeight(wx, wy), 1e-2f, $"Door {i} elevation");
+            }
+
+            // Every walkable pair of orthogonal neighbors on MansionSubGrid must never have a step-height crack > MaxStepHeight.
+            var sub = grid.MansionSubGrid;
+            for (int r = 0; r < sub.Height; r++)
+            {
+                for (int col = 0; col < sub.Width; col++)
+                {
+                    float wx = sub.OriginX + (col + 0.5f) * sub.Cell;
+                    float wy = sub.OriginY + (r + 0.5f) * sub.Cell;
+                    if (!sub.IsTraversable(wx, wy)) continue;
+                    float h = sub.GroundHeight(wx, wy);
+                    if (col + 1 < sub.Width)
+                    {
+                        float nx = wx + sub.Cell;
+                        if (sub.IsTraversable(nx, wy))
+                            Assert.LessOrEqual(System.MathF.Abs(sub.GroundHeight(nx, wy) - h), MapNavGrid.MaxStepHeight + 1f,
+                                $"Walkable height crack between col {col} and {col + 1} at row {r}");
+                    }
+                    if (r + 1 < sub.Height)
+                    {
+                        float ny = wy + sub.Cell;
+                        if (sub.IsTraversable(wx, ny))
+                            Assert.LessOrEqual(System.MathF.Abs(sub.GroundHeight(wx, ny) - h), MapNavGrid.MaxStepHeight + 1f,
+                                $"Walkable height crack between row {r} and {r + 1} at col {col}");
+                    }
+                }
+            }
+
+            // Continuous A* grand tour across both stories, all 5 staircases, rose garden & swinging doors.
+            var finder = new NavPathfinder();
+            var path = new System.Collections.Generic.List<System.Numerics.Vector2>();
+            var tour = new[]
+            {
+                forecourt, foyer, northLanding, akihaSalon, akihaStudy,
+                roseGarden, shikiBedroom, eastLibrary, eastDining,
+                kohakuTatami, servantsHall, swBallroom, westConservatory, westParlor, foyer,
+            };
+            for (int i = 0; i + 1 < tour.Length; i++)
+            {
+                Assert.IsTrue(finder.FindPath(grid, tour[i], tour[i + 1], path, out _),
+                    $"Must pathfind leg {i}: {tour[i]} -> {tour[i + 1]}");
+            }
+
+            // Interior dividing walls & library bookcase stacks block sight; open doorways & grand archways preserve sight.
+            Assert.IsFalse(grid.HasLineOfSight(c + new System.Numerics.Vector2(-2100f, -200f), c + new System.Numerics.Vector2(-800f, -200f)),
+                "Solid interior wall between West Parlor and Foyer must block line of sight.");
+            Assert.IsTrue(grid.HasLineOfSight(c + new System.Numerics.Vector2(-2100f, -1088f), c + new System.Numerics.Vector2(-800f, -1088f)),
+                "Open West Grand Archway must preserve line of sight.");
+            Assert.IsTrue(grid.HasLineOfSight(c + new System.Numerics.Vector2(0f, -2600f), c + new System.Numerics.Vector2(0f, -1700f)),
+                "Open Main Grand Entrance doorway must preserve line of sight.");
+            Assert.IsFalse(grid.HasLineOfSight(c + new System.Numerics.Vector2(4400f, -800f), c + new System.Numerics.Vector2(5300f, -800f)),
+                "Tall Great Library freestanding bookcase stack must block line of sight.");
+
+            // F10 sandbox teleport between Fuyuki and Tohno Mansion.
+            var sim = new Simulation(isAuthority: true, nav: grid);
+            var h0 = sim.Spawn(0, new System.Numerics.Vector2(-5266f, 594f), 2000f, 380f);
+            var h1 = sim.Spawn(1, new System.Numerics.Vector2(7295f, 4160f), 2000f, 380f);
+            sim.Rounds.Team0Spawn = new System.Numerics.Vector2(-5266f, 594f);
+            sim.Rounds.Team1Spawn = new System.Numerics.Vector2(7295f, 4160f);
+
+            Assert.IsTrue(sim.TeleportToMansionSandbox(h0, mode: 0));
+            Assert.AreEqual(MapNavGrid.ZoneMansion, grid.ZoneId(h0.Position.X, h0.Position.Y));
+            Assert.AreEqual(MapNavGrid.ZoneArena, grid.ZoneId(h1.Position.X, h1.Position.Y));
+
+            Assert.IsTrue(sim.TeleportToMansionSandbox(h0, mode: 1));
+            Assert.AreEqual(MapNavGrid.ZoneMansion, grid.ZoneId(h1.Position.X, h1.Position.Y));
+
+            Assert.IsTrue(sim.TeleportToMansionSandbox(h0, mode: 2));
+            Assert.AreEqual(MapNavGrid.ZoneArena, grid.ZoneId(h0.Position.X, h0.Position.Y));
+            Assert.AreEqual(MapNavGrid.ZoneArena, grid.ZoneId(h1.Position.X, h1.Position.Y));
+        }
     }
 }

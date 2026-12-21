@@ -13,74 +13,65 @@ namespace Fbt.Core
         TrueTohno = 3,
     }
 
-    public enum TohnoMindState : byte
-    {
-        Neutral = 0,
-        Balance = 1,
-        TohnoDominant = 2,
-        NanayaDominant = 3,
-    }
-
     /// <summary>
-    /// Tohno Shiki D (<c>tohno_shiki_d</c>): active instant stance toggle swapping Q/W/E/F/R/G between
-    /// the Tohno skillset and the Nanaya skillset, driving:
+    /// Tohno Shiki D (<c>tohno_shiki_d</c>): active instant stance toggle swapping Q/W/E/R between
+    /// the Tohno skillset and the Nanaya skillset (Mystic Eyes live on F in both base stances), driving:
     /// <list type="bullet">
     /// <item>Match-persistent Tohno/Nanaya personality stacks (0–100, +25 non-burnable Len floor).</item>
-    /// <item>Stance-Cancel rhythm: pressing D within 0.28 s after landing a skill hit cancels recovery lock,
-    /// steps toward aim, grants +2 stacks to the target stance, and in Balance triggers <see cref="TohnoResonanceModifier"/>.</item>
-    /// <item>Personality states: Balance (stronger Stance-Cancel), Tohno Dominant (upgraded Mystic Eyes slice + post-G Anemia),
-    /// Nanaya Dominant (faster Nanaya dashes, kill CD refund, post-kill bloodlust stance lock).</item>
-    /// <item>Automatic match-permanent evolution at 100 stacks: 100 Tohno → Satsujinki (<c>tohno_saju.fbx</c>, keeps both stances
-    /// and fast blindfold G); 100 Nanaya → Pure Nanaya (<c>qiye1.fbx</c>, disables Tohno stance, unlocks <see cref="NanayaF"/>
-    /// and <see cref="PureNanayaCombo"/>, empowers Nanaya dashes and kill reset on <see cref="NanayaQ"/>);
-    /// True Tohno (disables stance swap, moves Mystic Eyes to D, unlocks <see cref="SatsujinkiF"/> on F and <see cref="TrueTohnoCombo"/> on G,
-    /// passively stores deferred Death-Line damage).</item>
+    /// <item>Instant match-permanent evolution when one side leads by at least <see cref="EvolutionStackDiff"/> (30) points,
+    /// or automatically at the start of round <see cref="AutoEvolutionRound"/> (6) in favor of whichever side has more points
+    /// (current stance breaks exact ties): True Tohno disables stance swap, moves upgraded Mystic Eyes to D, unlocks
+    /// <see cref="SatsujinkiF"/> on F and <see cref="TrueTohnoCombo"/> on G, and passively stores 50% deferred Death-Line damage;
+    /// Pure Nanaya (<c>qiye1.fbx</c>) disables Tohno stance, unlocks <see cref="NanayaF"/> on F and <see cref="PureNanayaCombo"/> on G,
+    /// empowers Nanaya dashes and kill reset on <see cref="NanayaQ"/>.</item>
     /// </list>
     /// </summary>
-    public sealed class TohnoShikiD : Ability, IHeroKillListener, ISandboxPresetAbility, IQteTrialAbility, ICaptureZoneExcludedAbility
+    public sealed class TohnoShikiD : Ability, IPassiveStatsAbility, IHeroKillListener, ISandboxPresetAbility, IQteTrialAbility, ICaptureZoneExcludedAbility, ILocalIllusionAbility, ICastAndItemObserver, IVoidTrialAbility
     {
         public const string Name = "tohno_shiki_d";
         public const int CueSwapToNanaya = 1;
         public const int CueSwapToTohno = 2;
         public const int CueEvolveSatsujinki = 3;
         public const int CueEvolvePureNanaya = 4;
-        public const int CueStanceCancel = 5;
         public const int CueEvolveTrueTohno = 6;
         public const int CueQteEnter = 7;
         public const int CueQteSuccess = 8;
         public const int CueQteFail = 9;
         public const int CueDeferredPop = 10;
+        public const int CueSchizoStart = 11;
+        public const int CueSchizoQteWin = 12;
+        public const int CueSchizoQteFail = 13;
+        public const int CueSchizoPulse = 14;
+        public const int CueVoidEnter = 15;
+        public const int CueVoidEscape = 16;
+        public const int CueVoidFail = 17;
         public const int DefaultMaxStacks = 100;
+        public const int DefaultEvolutionStackDiff = 30;
+        public const int DefaultAutoEvolutionRound = 6;
+        public const float DefaultBaseVisionRadius = 2100f;
+        // Exact 1-to-1 jo_fbt QY_G (A0AV, Gawol Sipya) visual-only awakening timings at 60 Hz (0.00 -> 13.50 s = 810 ticks).
+        public const int AwakeningMontageStartTick = 60;  // 1.00 s: orgia mode6.mdx attaches + first QY-*.blp CG flash
+        public const int AwakeningStandUpTick = 690;      // 11.50 s: stand up as Pure Nanaya, restore cam/HUD, Black_mask fade, sitting ghost
+        public const int AwakeningAuraEndTick = 750;      // 12.50 s: orgia mode6.mdx stops (plays 0.633 s Death sequence)
+        public const int AwakeningTotalTicks = 810;       // 13.50 s: awakening ends and hero regains control
+        public const float AwakeningTotalDuration = AwakeningTotalTicks * Simulation.TickDt;
 
+        public float BaseVisionRadius { get; private set; } = DefaultBaseVisionRadius;
         public int MaxStacks { get; private set; } = DefaultMaxStacks;
-        public int SkillHitStacks { get; private set; } = 1;
-        public int KillTohnoPenalty { get; private set; } = 15;
-        public int KillNanayaGain { get; private set; } = 15;
-        public int DeathNanayaPenalty { get; private set; } = 15;
+        public int EvolutionStackDiff { get; private set; } = DefaultEvolutionStackDiff;
+        public int AutoEvolutionRound { get; private set; } = DefaultAutoEvolutionRound;
+        public int TohnoCastGain { get; private set; } = 1;
+        public int TohnoCastNanayaPenalty { get; private set; } = 1;
+        public int NanayaCastGain { get; private set; } = 1;
+        public int KillNanayaGain { get; private set; } = 5;
+        public int DeathNanayaPenalty { get; private set; } = 10;
         public float MysticEyesStackInterval { get; private set; } = 1.0f;
+        public float PassiveTohnoStackInterval { get; private set; } = 15.0f;
         public int LenMasterNanayaBonus { get; private set; } = 25;
 
-        public float StanceCancelWindowDuration { get; private set; } = 0.28f;
-        public float StanceCancelStep { get; private set; } = 130f;
-        public float BalanceStanceCancelStep { get; private set; } = 175f;
-        public float BalanceStanceCancelCooldown { get; private set; } = 0.25f;
-        public int StanceCancelBonusStacks { get; private set; } = 2;
-        public int BalanceMinStacks { get; private set; } = 20;
-        public int BalanceMaxDiff { get; private set; } = 15;
-        public int DominanceMinStacks { get; private set; } = 25;
-        public int DominanceMinLead { get; private set; } = 20;
-        public float BalanceResonanceDamagePct { get; private set; } = 12f;
-        public float BalanceResonanceDuration { get; private set; } = 2.5f;
-        public float TohnoAnemiaTriggerTime { get; private set; } = 6.0f;
-        public float TohnoAnemiaDuration { get; private set; } = 2.0f;
-        public float TohnoAnemiaSlowPct { get; private set; } = 20f;
-        public float TohnoAnemiaDamageAmpPct { get; private set; } = 15f;
-        public float NanayaDomDashSpeedPct { get; private set; } = 12f;
         public float PureNanayaDashSpeedPct { get; private set; } = 20f;
-        public float NanayaDomKillCdRefundPct { get; private set; } = 40f;
-        public float NanayaBloodlustLockDuration { get; private set; } = 3.5f;
         public int QteFailStackPenalty { get; private set; } = 25;
-        public float DeferredStorePct { get; private set; } = 30f;
+        public float DeferredStorePct { get; private set; } = 50f;
         public float DeferredPopHitRatio { get; private set; } = 0.60f;
         public float DeferredPopMinFrac { get; private set; } = 0.08f;
         public float DeferredSettleDelay { get; private set; } = 0.28f;
@@ -91,16 +82,22 @@ namespace Fbt.Core
         public int TohnoStacks { get; internal set; }
         public int NanayaBaseStacks { get; internal set; }
         public float MysticEyesStackTimer { get; internal set; }
+        public float PassiveTohnoStackTimer { get; internal set; }
         public TohnoEvolution Evolution { get; internal set; }
-        public float StanceCancelWindow { get; internal set; }
-        public float BloodlustLockRemaining { get; internal set; }
-        public float MysticEyesContinuousTime { get; internal set; }
-        public bool AnemiaArmed { get; internal set; }
+        /// <summary>0 = inactive; 1..AwakeningTotalTicks = active tick (elapsed tick = value - 1).</summary>
+        public ushort PureNanayaAwakeningTicks { get; internal set; }
+        public bool IsPureNanayaAwakening => PureNanayaAwakeningTicks > 0;
+        public int PureNanayaAwakeningElapsedTicks => PureNanayaAwakeningTicks > 0 ? PureNanayaAwakeningTicks - 1 : 0;
+        public float PureNanayaAwakeningElapsed => PureNanayaAwakeningElapsedTicks * Simulation.TickDt;
+        public bool IsPureNanayaAwakeningSeated => PureNanayaAwakeningTicks > 0 && PureNanayaAwakeningElapsedTicks < AwakeningStandUpTick;
         public TohnoQteTrial QteTrial { get; } = new TohnoQteTrial();
+        public TohnoSchizophreniaState Schizophrenia { get; } = new TohnoSchizophreniaState();
+        public TohnoVoidTrial VoidTrial { get; } = new TohnoVoidTrial();
 
         internal Ability[] NanayaSkills { get; set; }
 
         public static TohnoShikiD Of(Unit caster) => caster?.FindAbility<TohnoShikiD>();
+        public static bool IsVoidTrialActive(Unit caster) => Of(caster)?.VoidTrial.IsActive == true;
 
         public static bool IsNanayaStance(Unit caster)
         {
@@ -111,6 +108,8 @@ namespace Fbt.Core
         public static bool IsSatsujinki(Unit caster) => Of(caster)?.Evolution == TohnoEvolution.Satsujinki;
 
         public static bool IsPureNanaya(Unit caster) => Of(caster)?.Evolution == TohnoEvolution.PureNanaya;
+
+        public static bool IsPureNanayaAwakeningActive(Unit caster) => Of(caster)?.IsPureNanayaAwakening == true;
 
         public static bool IsTrueTohno(Unit caster) => Of(caster)?.Evolution == TohnoEvolution.TrueTohno;
 
@@ -126,41 +125,12 @@ namespace Fbt.Core
             return Math.Clamp(NanayaBaseStacks + floor, floor, MaxStacks);
         }
 
-        public TohnoMindState GetMindState(Unit caster)
-        {
-            if (Evolution == TohnoEvolution.PureNanaya)
-                return TohnoMindState.NanayaDominant;
-
-            int tohno = TohnoStacks;
-            int nanaya = NanayaStacks(caster);
-
-            if (Evolution == TohnoEvolution.TrueTohno)
-                return TohnoMindState.TohnoDominant;
-
-            if (Evolution == TohnoEvolution.Satsujinki)
-            {
-                if (tohno >= BalanceMinStacks && nanaya >= BalanceMinStacks && Math.Abs(tohno - nanaya) <= BalanceMaxDiff)
-                    return TohnoMindState.Balance;
-                return TohnoMindState.TohnoDominant;
-            }
-
-            if (tohno >= DominanceMinStacks && tohno >= nanaya + DominanceMinLead)
-                return TohnoMindState.TohnoDominant;
-            if (nanaya >= DominanceMinStacks && nanaya >= tohno + DominanceMinLead)
-                return TohnoMindState.NanayaDominant;
-            if (tohno >= BalanceMinStacks && nanaya >= BalanceMinStacks && Math.Abs(tohno - nanaya) <= BalanceMaxDiff)
-                return TohnoMindState.Balance;
-            return TohnoMindState.Neutral;
-        }
-
         public static float NanayaDashSpeedMultiplier(Unit caster)
         {
             var d = Of(caster);
             if (d == null) return 1f;
             if (d.Evolution == TohnoEvolution.PureNanaya)
                 return 1f + d.PureNanayaDashSpeedPct * 0.01f;
-            if (d.GetMindState(caster) == TohnoMindState.NanayaDominant)
-                return 1f + d.NanayaDomDashSpeedPct * 0.01f;
             return 1f;
         }
 
@@ -169,44 +139,62 @@ namespace Fbt.Core
             var kv = HeroData.Ability(Name);
             var values = Kv1.Block(kv, "AbilityValues");
             int maxStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "max_stacks", DefaultMaxStacks)), 1, 1000);
-            return new TohnoShikiD
+            var d = new TohnoShikiD
             {
                 CastTime = Math.Max(0f, Kv1.Float(values, "custom_cast_time", 0f)),
                 Cooldown = Math.Max(0f, Kv1.Float(values, "custom_cooldown", 0.5f)),
+                BaseVisionRadius = Math.Clamp(Kv1.Float(values, "base_vision_radius", DefaultBaseVisionRadius), 200f, 5000f),
                 MaxStacks = maxStacks,
-                SkillHitStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "skill_hit_stacks", 1f)), 0, maxStacks),
-                KillTohnoPenalty = Math.Clamp((int)MathF.Round(Kv1.Float(values, "kill_tohno_penalty", 15f)), 0, maxStacks),
-                KillNanayaGain = Math.Clamp((int)MathF.Round(Kv1.Float(values, "kill_nanaya_gain", 15f)), 0, maxStacks),
-                DeathNanayaPenalty = Math.Clamp((int)MathF.Round(Kv1.Float(values, "death_nanaya_penalty", 15f)), 0, maxStacks),
+                EvolutionStackDiff = Math.Clamp((int)MathF.Round(Kv1.Float(values, "evolution_stack_diff", DefaultEvolutionStackDiff)), 1, maxStacks),
+                AutoEvolutionRound = Math.Clamp((int)MathF.Round(Kv1.Float(values, "auto_evolution_round", DefaultAutoEvolutionRound)), 1, 99),
+                TohnoCastGain = Math.Clamp((int)MathF.Round(Kv1.Float(values, "tohno_cast_gain", 1f)), 0, maxStacks),
+                TohnoCastNanayaPenalty = Math.Clamp((int)MathF.Round(Kv1.Float(values, "tohno_cast_nanaya_penalty", 1f)), 0, maxStacks),
+                NanayaCastGain = Math.Clamp((int)MathF.Round(Kv1.Float(values, "nanaya_cast_gain", 1f)), 0, maxStacks),
+                KillNanayaGain = Math.Clamp((int)MathF.Round(Kv1.Float(values, "kill_nanaya_gain", 5f)), 0, maxStacks),
+                DeathNanayaPenalty = Math.Clamp((int)MathF.Round(Kv1.Float(values, "death_nanaya_penalty", 10f)), 0, maxStacks),
                 MysticEyesStackInterval = Math.Max(0.1f, Kv1.Float(values, "mystic_eyes_stack_interval", 1.0f)),
+                PassiveTohnoStackInterval = Math.Max(0.5f, Kv1.Float(values, "passive_tohno_stack_interval", 15.0f)),
                 LenMasterNanayaBonus = Math.Clamp((int)MathF.Round(Kv1.Float(values, "len_master_nanaya_bonus", 25f)), 0, maxStacks),
-                StanceCancelWindowDuration = Math.Clamp(Kv1.Float(values, "stance_cancel_window", 0.28f), 0.05f, 2f),
-                StanceCancelStep = Math.Max(0f, Kv1.Float(values, "stance_cancel_step", 130f)),
-                BalanceStanceCancelStep = Math.Max(0f, Kv1.Float(values, "balance_stance_cancel_step", 175f)),
-                BalanceStanceCancelCooldown = Math.Max(0f, Kv1.Float(values, "balance_stance_cancel_cd", 0.25f)),
-                StanceCancelBonusStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "stance_cancel_bonus_stacks", 2f)), 0, 20),
-                BalanceMinStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "balance_min_stacks", 20f)), 0, maxStacks),
-                BalanceMaxDiff = Math.Clamp((int)MathF.Round(Kv1.Float(values, "balance_max_diff", 15f)), 0, maxStacks),
-                DominanceMinStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "dominance_min_stacks", 25f)), 1, maxStacks),
-                DominanceMinLead = Math.Clamp((int)MathF.Round(Kv1.Float(values, "dominance_min_lead", 20f)), 1, maxStacks),
-                BalanceResonanceDamagePct = Math.Max(0f, Kv1.Float(values, "balance_resonance_damage_pct", 12f)),
-                BalanceResonanceDuration = Math.Max(0.2f, Kv1.Float(values, "balance_resonance_duration", 2.5f)),
-                TohnoAnemiaTriggerTime = Math.Max(0.5f, Kv1.Float(values, "tohno_anemia_trigger_time", 6.0f)),
-                TohnoAnemiaDuration = Math.Max(0.2f, Kv1.Float(values, "tohno_anemia_duration", 2.0f)),
-                TohnoAnemiaSlowPct = Math.Clamp(Kv1.Float(values, "tohno_anemia_slow_pct", 20f), 0f, 80f),
-                TohnoAnemiaDamageAmpPct = Math.Clamp(Kv1.Float(values, "tohno_anemia_damage_amp_pct", 15f), 0f, 100f),
-                NanayaDomDashSpeedPct = Math.Clamp(Kv1.Float(values, "nanaya_dom_dash_speed_pct", 12f), 0f, 100f),
                 PureNanayaDashSpeedPct = Math.Clamp(Kv1.Float(values, "pure_nanaya_dash_speed_pct", 20f), 0f, 100f),
-                NanayaDomKillCdRefundPct = Math.Clamp(Kv1.Float(values, "nanaya_dom_kill_cd_refund_pct", 40f), 0f, 100f),
-                NanayaBloodlustLockDuration = Math.Max(0f, Kv1.Float(values, "nanaya_bloodlust_lock_duration", 3.5f)),
                 QteFailStackPenalty = Math.Clamp((int)MathF.Round(Kv1.Float(values, "qte_fail_stack_penalty", 25f)), 1, maxStacks),
-                DeferredStorePct = Math.Clamp(Kv1.Float(values, "deferred_store_pct", 30f), 0f, 100f),
+                DeferredStorePct = Math.Clamp(Kv1.Float(values, "deferred_store_pct", 50f), 0f, 100f),
                 DeferredPopHitRatio = Math.Clamp(Kv1.Float(values, "deferred_pop_hit_ratio", 0.60f), 0.05f, 2f),
                 DeferredPopMinFrac = Math.Clamp(Kv1.Float(values, "deferred_pop_min_frac", 0.08f), 0.01f, 1f),
                 DeferredSettleDelay = Math.Clamp(Kv1.Float(values, "deferred_settle_delay", 0.28f), 0f, 3f),
                 DeferredDecayDelay = Math.Clamp(Kv1.Float(values, "deferred_decay_delay", 5.0f), 0.5f, 30f),
                 DeferredDecayPctPerSec = Math.Clamp(Kv1.Float(values, "deferred_decay_pct_per_sec", 6.0f), 0.5f, 50f),
             };
+            var s = d.Schizophrenia;
+            s.MinNanayaStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_min_nanaya_stacks", 50f)), 1, maxStacks);
+            s.ChairProximityRadius = Math.Max(80f, Kv1.Float(values, "schizo_chair_radius", 260f));
+            s.ChairStackInterval = Math.Max(0.25f, Kv1.Float(values, "schizo_chair_interval", 1.0f));
+            s.ChairMaxStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_chair_max_stacks", 10f)), 1, 50);
+            s.PhantomAloneRadius = Math.Max(150f, Kv1.Float(values, "schizo_phantom_alone_radius", 900f));
+            s.PhantomQteWindow = Math.Clamp(Kv1.Float(values, "schizo_phantom_qte_window", 1.25f), 0.5f, 4.0f);
+            s.PhantomRewardStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_phantom_reward", 3f)), 0, 25);
+            s.PhantomPenaltyStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_phantom_penalty", 3f)), 0, 25);
+            s.PhantomFailDamage = Math.Clamp(Kv1.Float(values, "schizo_phantom_fail_damage", 120f), 0f, 1000f);
+            s.PhantomFailStunDuration = Math.Clamp(Kv1.Float(values, "schizo_phantom_fail_stun", 0.55f), 0f, 3.0f);
+            s.HeartbeatAloneRadius = Math.Max(150f, Kv1.Float(values, "schizo_heartbeat_alone_radius", 750f));
+            s.HeartbeatCalmDuration = Math.Clamp(Kv1.Float(values, "schizo_heartbeat_calm_time", 3.5f), 0.5f, 12f);
+            s.HeartbeatCalmRewardStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_heartbeat_reward", 4f)), 0, 25);
+            s.FakeGankBaitPenaltyStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_fake_gank_penalty", 4f)), 0, 25);
+            s.FakeGankCalmRewardStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_fake_gank_reward", 3f)), 0, 25);
+            s.AllyParanoiaCalmRewardStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_paranoia_reward", 3f)), 0, 25);
+            s.FakeSquashCount = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_squash_count", 3f)), 1, 6);
+            s.FakeSquashMaxActive = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_squash_max_active", 6f)), 1, 12);
+            s.FakeSquashLifetime = Math.Clamp(Kv1.Float(values, "schizo_squash_lifetime", 90.0f), 10f, 180f);
+            s.FakeSquashMinDist = Math.Max(ItemCatalog.SquashDetectionRadius + 130f, Kv1.Float(values, "schizo_squash_min_dist", 520f));
+            s.FakeSquashMaxDist = Math.Max(s.FakeSquashMinDist + 200f, Kv1.Float(values, "schizo_squash_max_dist", 1750f));
+            s.FakeSquashHitPenaltyStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_squash_hit_penalty", 3f)), 0, 25);
+            s.FakeSquashDodgeRewardStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_squash_dodge_reward", 2f)), 0, 25);
+            s.FakeSquashMaxDodgeReward = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_squash_dodge_max_reward", 4f)), 0, 25);
+            s.BigBobMinNanayaStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_bigbob_min_nanaya_stacks", 75f)), 1, maxStacks);
+            s.BigBobSpawnDelay = Math.Clamp(Kv1.Float(values, "schizo_bigbob_spawn_delay", 4.5f), 0.5f, 30f);
+            s.BigBobSpawnMinDist = Math.Max(450f, Kv1.Float(values, "schizo_bigbob_spawn_min_dist", 1350f));
+            s.BigBobSpawnMaxDist = Math.Max(s.BigBobSpawnMinDist + 150f, Kv1.Float(values, "schizo_bigbob_spawn_max_dist", 1950f));
+            s.BigBobHitPenaltyStacks = Math.Clamp((int)MathF.Round(Kv1.Float(values, "schizo_bigbob_hit_penalty", 2f)), 0, 25);
+            return d;
         }
 
         public override bool IsInstantToggle => true;
@@ -215,13 +203,31 @@ namespace Fbt.Core
         public override bool UsableInBuyPhase => true;
         internal override bool BypassesOrderBuffer => Evolution != TohnoEvolution.TrueTohno;
         internal override bool BreaksInvisibilityOnCast => false;
-        internal override bool IsHiddenFromMapActive(Unit caster) => QteTrial.Active;
-        internal override bool IsComboProtectedActive(Unit caster) => QteTrial.Active;
-        internal override bool IsComboAnchoredActive(Unit caster) => QteTrial.Active;
-        internal override bool BlocksActions(Unit caster) => QteTrial.Active;
-        internal override bool BlocksOrder(Unit caster, Order order) => QteTrial.Active && order.Kind != OrderKind.QteInput;
+        internal override bool IsHiddenFromMapActive(Unit caster) => QteTrial.Active || VoidTrial.IsActive;
+        internal override bool IsComboProtectedActive(Unit caster) => QteTrial.Active || VoidTrial.IsActive || IsPureNanayaAwakening;
+        internal override bool IsComboAnchoredActive(Unit caster) => QteTrial.Active || VoidTrial.IsActive || IsPureNanayaAwakening;
+        internal override bool BlocksActions(Unit caster) => QteTrial.Active || IsPureNanayaAwakening;
+        internal override bool BlocksOrder(Unit caster, Order order) =>
+            (QteTrial.Active && order.Kind != OrderKind.QteInput) || IsPureNanayaAwakening;
 
-        bool ICaptureZoneExcludedAbility.IsExcludedFromCaptureZone(Unit caster) => QteTrial.Active;
+        float IPassiveStatsAbility.VisionRadiusBonus(Unit owner) => BaseVisionRadius - Simulation.HeroVisionRange;
+
+        bool ICaptureZoneExcludedAbility.IsExcludedFromCaptureZone(Unit caster) =>
+            QteTrial.Active || VoidTrial.IsActive || IsPureNanayaAwakening;
+
+        bool IVoidTrialAbility.IsVoidTrialActive(Unit caster) => VoidTrial.IsActive;
+
+        bool IVoidTrialAbility.AllowsAbilityDuringVoidTrial(Unit caster, Ability ability) =>
+            VoidTrial.IsSearching && ability is TohnoShikiCombo;
+
+        bool IVoidTrialAbility.TryGetVoidTrialState(Unit caster, out VoidTrialViewState state) =>
+            VoidTrial.TryBuildViewState(caster, this, out state);
+
+        int IVoidTrialAbility.CopyVoidTrailPoints(Unit caster, Span<Vector2> buffer) =>
+            VoidTrial.CopyWaypoints(buffer);
+
+        // Round 8 Void Trial is disabled in live matches until the Satsujinki branch (remains available via F10 sandbox preset).
+        bool IVoidTrialAbility.TryEnterRound8Event(Simulation sim, Unit caster) => false;
 
         bool IQteTrialAbility.IsQteTrialActive(Unit caster) => QteTrial.Active;
 
@@ -243,31 +249,64 @@ namespace Fbt.Core
             return QteTrial.TryHandleInput(key);
         }
 
-        public override bool IsToggleOn(Unit caster) => NanayaStance || Evolution == TohnoEvolution.PureNanaya;
+        bool ILocalIllusionAbility.TryGetLocalIllusionState(Unit caster, out LocalIllusionState state) =>
+            Schizophrenia.TryBuildIllusionState(caster, this, out state);
 
-        public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
+        bool ILocalIllusionAbility.TryHandleFieldQteInput(Simulation sim, Unit caster, QteKey key) =>
+            Schizophrenia.TryHandleFieldQteInput(sim, caster, this, key);
+
+        void ILocalIllusionAbility.OnHallucinationSquashLanded(Simulation sim, Unit owner, bool hitOwner, bool directHit, bool isBigBob, Vector2 landPos) =>
+            Schizophrenia.OnHallucinationSquashLanded(sim, owner, this, hitOwner, directHit, isBigBob, landPos);
+
+        bool ILocalIllusionAbility.RevealsInvisibleStalkers(Unit caster) =>
+            TohnoShikiCombo.IsActive(caster);
+
+        void ICastAndItemObserver.OnAnyAbilityCastStarted(Simulation sim, Unit owner, Unit caster, Ability ability)
         {
-            if (StanceCancelWindow > 1e-4f && Evolution != TohnoEvolution.PureNanaya && Evolution != TohnoEvolution.TrueTohno)
-            {
-                remainingSeconds = StanceCancelWindow;
-                return Math.Clamp(StanceCancelWindow / Math.Max(0.05f, StanceCancelWindowDuration), 0f, 1f);
-            }
-            remainingSeconds = 0f;
-            return -1f;
+            if (owner == null || caster != owner) return;
+            Schizophrenia.OnOwnerAbilityCastStarted(sim, owner, ability, this);
+            if (sim != null && sim.IsAuthority && Evolution == TohnoEvolution.None)
+                RecordCastStacks(sim, owner, ability);
         }
+
+        void RecordCastStacks(Simulation sim, Unit caster, Ability ability)
+        {
+            if (ability == null) return;
+            if (ability is TohnoShikiQ || ability is TohnoShikiW || ability is TohnoShikiE || ability is TohnoShikiR)
+            {
+                if (TohnoCastGain > 0) ModifyTohnoStacks(TohnoCastGain);
+                if (TohnoCastNanayaPenalty > 0) ModifyNanayaStacks(caster, -TohnoCastNanayaPenalty);
+                CheckAutoEvolution(sim, caster);
+                return;
+            }
+            if (ability is NanayaQ || ability is NanayaW || ability is NanayaE || ability is NanayaR
+                || ability is NanayaQ2 || ability is NanayaE2 || ability is NanayaF || ability is NanayaCombo)
+            {
+                if (NanayaCastGain > 0) ModifyNanayaStacks(caster, NanayaCastGain);
+                CheckAutoEvolution(sim, caster);
+            }
+        }
+
+        void ICastAndItemObserver.OnAnyItemUsed(Simulation sim, Unit owner, Unit user, ItemId itemId)
+        {
+            if (owner != null && user == owner)
+                Schizophrenia.OnOwnerItemUsed(sim, owner, itemId, this);
+        }
+
+        public override bool IsToggleOn(Unit caster) =>
+            Evolution != TohnoEvolution.TrueTohno && Evolution != TohnoEvolution.PureNanaya && NanayaStance;
 
         public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
             caster != null && caster.IsAlive && !caster.HasModifierActionBlocker
             && Evolution != TohnoEvolution.PureNanaya
             && Evolution != TohnoEvolution.TrueTohno
-            && BloodlustLockRemaining <= 1e-5f
             && !IsStanceSwapLocked(caster)
             && (sim == null || !sim.IsAbilityBlockedInDuel(caster, this))
             && IsReadyFor(sim, caster) && CanCast(sim, caster);
 
         public override bool TryGetResourceBar(Unit caster, out ResourceBarState state)
         {
-            if (caster == null)
+            if (caster == null || Evolution != TohnoEvolution.None)
             {
                 state = default;
                 return false;
@@ -278,7 +317,7 @@ namespace Fbt.Core
 
         public override bool TryGetSecondaryResourceBar(Unit caster, out ResourceBarState state)
         {
-            if (caster == null)
+            if (caster == null || Evolution != TohnoEvolution.None)
             {
                 state = default;
                 return false;
@@ -302,6 +341,8 @@ namespace Fbt.Core
             int next = Math.Clamp(cur + delta, floor, MaxStacks);
             NanayaBaseStacks = next - floor;
         }
+
+        public static bool IsAnyOwnSkillInFlightPublic(Unit caster) => IsAnyOwnSkillInFlight(caster);
 
         static bool IsAnyOwnSkillInFlight(Unit caster) =>
             TohnoShikiW.Of(caster)?.Active == true
@@ -368,7 +409,7 @@ namespace Fbt.Core
             }
 
             if (TohnoShikiCombo.Of(caster) is TohnoShikiCombo combo && TohnoShikiCombo.IsActive(caster))
-                combo.PutGlassesOn(sim, caster, startCooldown: false, triggerAnemia: false);
+                combo.PutGlassesOn(sim, caster, startCooldown: false);
 
             TohnoShikiW.Of(caster)?.CancelActive(sim, caster);
             TohnoShikiR.Of(caster)?.CancelActive(sim, caster);
@@ -379,23 +420,52 @@ namespace Fbt.Core
             caster.AttackWardId = -1;
             caster.AttackSwingRemaining = 0f;
             caster.ClearBufferedOrders();
-            StanceCancelWindow = 0f;
+            Schizophrenia.Reset(sim: sim, caster: caster);
 
             QteTrial.Start(targetEvolution, opponent, caster.Position, caster.Facing);
             EmitSelfCue(sim, caster, CueQteEnter);
             return true;
         }
 
-        internal void CompleteEvolution(Simulation sim, Unit caster, TohnoEvolution evo)
+        static bool CanStartPureNanayaAwakeningNow(Simulation sim, Unit caster, bool allowWhileDead)
+        {
+            if (sim == null || caster == null || (!allowWhileDead && !caster.IsAlive))
+                return false;
+            if (sim.Rounds.Duel.IsPreFight || sim.Rounds.Duel.IsIntro || sim.IsBenchedInDuel(caster))
+                return false;
+            // Never interrupt enemy combos, stuns, or our own mid-air/mid-dash skills.
+            if (caster.IsHiddenFromMap || caster.IsComboProtected || caster.IsComboAnchored)
+                return false;
+            if (caster.IsStunned || caster.Knockback != null || caster.Dash != null || caster.Casting != null)
+                return false;
+            if (IsStanceSwapLocked(caster) || IsAnyOwnSkillInFlight(caster))
+                return false;
+            return true;
+        }
+
+        void StartPureNanayaAwakening(Unit caster)
+        {
+            caster.ClearPendingItem();
+            caster.ClearPendingCast();
+            caster.MoveTarget = null;
+            caster.AttackWardId = -1;
+            caster.AttackSwingRemaining = 0f;
+            caster.ClearBufferedOrders();
+            PureNanayaAwakeningTicks = 1;
+        }
+
+        internal void CompleteEvolution(Simulation sim, Unit caster, TohnoEvolution evo, bool playAwakening = false)
         {
             if (sim == null || !sim.IsAuthority || caster == null || evo == TohnoEvolution.None)
                 return;
 
             Evolution = evo;
-            BloodlustLockRemaining = 0f;
+            TohnoShikiTalents.SyncEvolutionTalents(caster, evo);
+            Schizophrenia.Reset(sim: sim, caster: caster);
 
             if (evo == TohnoEvolution.Satsujinki)
             {
+                PureNanayaAwakeningTicks = 0;
                 EmitSelfCue(sim, caster, CueEvolveSatsujinki);
                 return;
             }
@@ -403,12 +473,9 @@ namespace Fbt.Core
             if (evo == TohnoEvolution.PureNanaya)
             {
                 NanayaStance = true;
-                StanceCancelWindow = 0f;
-                AnemiaArmed = false;
-                MysticEyesContinuousTime = 0f;
 
                 if (TohnoShikiCombo.Of(caster) is TohnoShikiCombo combo && TohnoShikiCombo.IsActive(caster))
-                    combo.PutGlassesOn(sim, caster, startCooldown: false, triggerAnemia: false);
+                    combo.PutGlassesOn(sim, caster, startCooldown: false);
 
                 NanayaCombo.Of(caster)?.CancelActive(sim, caster);
                 TrueTohnoCombo.Of(caster)?.CancelActive(sim, caster);
@@ -421,16 +488,19 @@ namespace Fbt.Core
                     sim.CancelCast(caster, startCooldown: false);
                 }
 
+                if (playAwakening)
+                    StartPureNanayaAwakening(caster);
+                else
+                    PureNanayaAwakeningTicks = 0;
+
                 EmitSelfCue(sim, caster, CueEvolvePureNanaya);
                 return;
             }
 
             if (evo == TohnoEvolution.TrueTohno)
             {
+                PureNanayaAwakeningTicks = 0;
                 NanayaStance = false;
-                StanceCancelWindow = 0f;
-                AnemiaArmed = false;
-                MysticEyesContinuousTime = 0f;
 
                 NanayaW.Of(caster)?.CancelActive(sim, caster);
                 NanayaE.Of(caster)?.CancelActive(sim, caster);
@@ -449,6 +519,16 @@ namespace Fbt.Core
                     sim.CancelCast(caster, startCooldown: false);
                 }
 
+                if (TohnoShikiCombo.Of(caster) is TohnoShikiCombo eyes)
+                {
+                    eyes.CooldownRemaining = Math.Min(eyes.CooldownRemaining, eyes.EffectiveCooldown(caster));
+                    if (TohnoMysticEyesModifier.Of(caster) is TohnoMysticEyesModifier eyesMod)
+                    {
+                        eyesMod.VisionDecayPerSecond = eyes.EffectiveVisionDecayPerSecond(caster);
+                        eyesMod.MoveSpeedPct = eyes.EffectiveMoveSpeedPercent(caster);
+                    }
+                }
+
                 EmitSelfCue(sim, caster, CueEvolveTrueTohno);
             }
         }
@@ -461,28 +541,47 @@ namespace Fbt.Core
             _ => TohnoQteOpponent.EnemyNanaya,
         };
 
-        internal void CheckAutoEvolution(Simulation sim, Unit caster)
+        internal void CheckAutoEvolution(Simulation sim, Unit caster, bool allowWhileDead = false)
         {
-            if (!CanEnterQteTrial(sim, caster))
+            if (sim == null || !sim.IsAuthority || caster == null || (!allowWhileDead && !caster.IsAlive))
+                return;
+            if (Evolution != TohnoEvolution.None || QteTrial.Active || VoidTrial.IsActive)
                 return;
 
-            if (TohnoStacks >= MaxStacks)
+            int tohno = TohnoStacks;
+            int nanaya = NanayaStacks(caster);
+            int diff = tohno - nanaya;
+
+            if (diff >= EvolutionStackDiff)
             {
-                StartQteTrial(sim, caster, TohnoEvolution.Satsujinki, ResolveQteOpponent(TohnoEvolution.Satsujinki));
+                CompleteEvolution(sim, caster, TohnoEvolution.TrueTohno);
                 return;
             }
 
-            if (NanayaStacks(caster) >= MaxStacks)
+            if (-diff >= EvolutionStackDiff)
             {
-                StartQteTrial(sim, caster, TohnoEvolution.PureNanaya, ResolveQteOpponent(TohnoEvolution.PureNanaya));
-            }
-        }
-
-        internal void ArmStanceCancel(Unit caster)
-        {
-            if (caster == null || !caster.IsAlive || Evolution == TohnoEvolution.PureNanaya || Evolution == TohnoEvolution.TrueTohno)
+                if (CanStartPureNanayaAwakeningNow(sim, caster, allowWhileDead))
+                    CompleteEvolution(sim, caster, TohnoEvolution.PureNanaya, playAwakening: true);
                 return;
-            StanceCancelWindow = StanceCancelWindowDuration;
+            }
+
+            if (sim.Rounds.Enabled && sim.Rounds.RoundNumber >= AutoEvolutionRound)
+            {
+                var evo = tohno > nanaya
+                    ? TohnoEvolution.TrueTohno
+                    : (nanaya > tohno
+                        ? TohnoEvolution.PureNanaya
+                        : (NanayaStance ? TohnoEvolution.PureNanaya : TohnoEvolution.TrueTohno));
+                if (evo == TohnoEvolution.PureNanaya)
+                {
+                    if (CanStartPureNanayaAwakeningNow(sim, caster, allowWhileDead))
+                        CompleteEvolution(sim, caster, TohnoEvolution.PureNanaya, playAwakening: true);
+                }
+                else
+                {
+                    CompleteEvolution(sim, caster, evo);
+                }
+            }
         }
 
         internal static void OnTrueTohnoSkillDamage(Simulation sim, Unit caster, Unit target, Ability sourceAbility, float dealt)
@@ -558,44 +657,6 @@ namespace Fbt.Core
             d?.EmitCue(sim, caster, CueDeferredPop, pos);
         }
 
-        internal static void RecordTohnoSkillHit(Simulation sim, Unit caster, Unit target, int preTohnoStacks = -1, bool killedByHit = false, int bonusStacks = 0)
-        {
-            if (sim == null || caster == null || target == null
-                || target == caster || target.Team == caster.Team || target.Kind == UnitKind.Ward)
-                return;
-            var d = Of(caster);
-            if (d == null) return;
-            d.ArmStanceCancel(caster);
-            if (!sim.IsAuthority) return;
-            int gain = d.SkillHitStacks + Math.Max(0, bonusStacks);
-            if (gain <= 0) return;
-            if (killedByHit && preTohnoStacks >= 0 && Simulation.IsRoundHero(target))
-            {
-                int afterHit = Math.Min(d.MaxStacks, preTohnoStacks + gain);
-                d.TohnoStacks = Math.Clamp(afterHit - d.KillTohnoPenalty, 0, d.MaxStacks);
-            }
-            else
-            {
-                d.ModifyTohnoStacks(gain);
-            }
-            d.CheckAutoEvolution(sim, caster);
-        }
-
-        internal static void RecordNanayaSkillHit(Simulation sim, Unit caster, Unit target, int bonusStacks = 0)
-        {
-            if (sim == null || caster == null || target == null
-                || target == caster || target.Team == caster.Team || target.Kind == UnitKind.Ward)
-                return;
-            var d = Of(caster);
-            if (d == null) return;
-            d.ArmStanceCancel(caster);
-            if (!sim.IsAuthority) return;
-            int gain = d.SkillHitStacks + Math.Max(0, bonusStacks);
-            if (gain <= 0) return;
-            d.ModifyNanayaStacks(caster, gain);
-            d.CheckAutoEvolution(sim, caster);
-        }
-
         internal static void GrantBonusTohnoStacks(Simulation sim, Unit caster, int amount)
         {
             if (sim == null || !sim.IsAuthority || caster == null || amount <= 0) return;
@@ -605,24 +666,9 @@ namespace Fbt.Core
             d.CheckAutoEvolution(sim, caster);
         }
 
-        internal void OnMysticEyesEnded(Simulation sim, Unit caster, bool triggerAnemia)
+        internal void OnMysticEyesEnded()
         {
             MysticEyesStackTimer = 0f;
-            bool shouldTrigger = triggerAnemia && AnemiaArmed && caster != null && caster.IsAlive
-                && Evolution != TohnoEvolution.PureNanaya && Evolution != TohnoEvolution.TrueTohno;
-            MysticEyesContinuousTime = 0f;
-            AnemiaArmed = false;
-
-            if (shouldTrigger && sim != null && sim.IsAuthority && TohnoAnemiaDuration > 0f)
-            {
-                var anemia = sim.ApplyModifier<TohnoAnemiaModifier>(caster, caster, TohnoAnemiaDuration);
-                if (anemia != null)
-                {
-                    anemia.MoveSpeedSlowPct = TohnoAnemiaSlowPct;
-                    anemia.IncomingDamageAmpPct = TohnoAnemiaDamageAmpPct;
-                    anemia.TotalDuration = TohnoAnemiaDuration;
-                }
-            }
         }
 
         static bool IsStanceSwapLocked(Unit caster) =>
@@ -641,83 +687,15 @@ namespace Fbt.Core
         {
             if (caster == null || !caster.IsAlive || caster.HasModifierActionBlocker)
                 return false;
-            if (Evolution == TohnoEvolution.PureNanaya || Evolution == TohnoEvolution.TrueTohno || BloodlustLockRemaining > 1e-5f)
+            if (Evolution == TohnoEvolution.PureNanaya || Evolution == TohnoEvolution.TrueTohno)
                 return false;
             if (IsStanceSwapLocked(caster))
                 return false;
             if (!IsReadyFor(sim, caster) || !CanCast(sim, caster))
                 return false;
 
-            var mindBefore = GetMindState(caster);
-            bool didCancel = StanceCancelWindow > 1e-4f && !caster.IsStunned;
-
             NanayaStance = !NanayaStance;
-
-            if (didCancel)
-            {
-                StanceCancelWindow = 0f;
-                caster.LockRemaining = 0f;
-
-                if (TohnoShikiW.Of(caster) is TohnoShikiW tw && tw.Active && tw.SlashesDone >= 3)
-                    tw.CancelActive(sim, caster);
-                if (TohnoShikiR.Of(caster) is TohnoShikiR tr && tr.Phase == TohnoRPhase.MissRecovery)
-                    tr.CancelActive(sim, caster);
-
-                float stepDist = mindBefore == TohnoMindState.Balance ? BalanceStanceCancelStep : StanceCancelStep;
-                if (stepDist > 0f && !caster.IsRooted && caster.Dash == null && caster.Knockback == null && sim != null)
-                {
-                    var dir = target.Point != default && Vector2.DistanceSquared(caster.Position, target.Point) > 1e-2f
-                        ? Simulation.SafeDirection(caster.Position, target.Point, caster.Facing, out _)
-                        : Simulation.SafeForward(caster);
-                    var prev = caster.Position;
-                    var desired = prev + dir * stepDist;
-                    Vector2 landed;
-                    if (sim.Nav != null && sim.Nav.IsLoaded)
-                    {
-                        landed = sim.Nav.TraceDashSegment(prev, desired, out var safe) ? desired : safe;
-                        if (!sim.Nav.IsWalkablePoint(landed.X, landed.Y))
-                            landed = sim.Nav.SettleDashPosition(landed, prev);
-                    }
-                    else
-                    {
-                        landed = sim.ClampBlink(prev, desired);
-                    }
-                    caster.Position = landed;
-                    Simulation.Face(caster, dir, instant: true);
-                    sim.RecordBlink(caster, prev);
-                }
-
-                if (sim != null && sim.IsAuthority)
-                {
-                    if (StanceCancelBonusStacks > 0)
-                    {
-                        if (NanayaStance) ModifyNanayaStacks(caster, StanceCancelBonusStacks);
-                        else ModifyTohnoStacks(StanceCancelBonusStacks);
-                        CheckAutoEvolution(sim, caster);
-                    }
-                    if (mindBefore == TohnoMindState.Balance && BalanceResonanceDamagePct > 0f)
-                    {
-                        var res = sim.ApplyModifier<TohnoResonanceModifier>(caster, caster, BalanceResonanceDuration);
-                        if (res != null)
-                        {
-                            res.OutgoingDamagePct = BalanceResonanceDamagePct;
-                            res.TotalDuration = BalanceResonanceDuration;
-                        }
-                    }
-                }
-
-                if (mindBefore == TohnoMindState.Balance)
-                    CooldownRemaining = sim != null && sim.Wtf ? 0f : BalanceStanceCancelCooldown * caster.CooldownMultiplier;
-                else
-                    ApplyCompleteCooldown(sim, caster);
-
-                EmitSelfCue(sim, caster, CueStanceCancel);
-            }
-            else
-            {
-                ApplyCompleteCooldown(sim, caster);
-            }
-
+            ApplyCompleteCooldown(sim, caster);
             EmitSelfCue(sim, caster, NanayaStance ? CueSwapToNanaya : CueSwapToTohno);
             return true;
         }
@@ -737,7 +715,7 @@ namespace Fbt.Core
             if (Evolution == TohnoEvolution.TrueTohno)
             {
                 if (slot == this) return TohnoShikiCombo.Of(caster);
-                if (slot is TohnoShikiCombo) return TrueTohnoCombo.Of(caster);
+                if (slot is TohnoShikiCombo) return SatsujinkiF.Of(caster);
                 return null;
             }
 
@@ -747,11 +725,17 @@ namespace Fbt.Core
             if (NanayaW.Of(caster) is NanayaW nw && nw.OverridePostWSlot(caster, slot) is Ability postWSlot)
                 return postWSlot;
 
+            if (NanayaQ.Of(caster) is NanayaQ nq && nq.OverridePostQSlot(caster, slot) is Ability postQSlot)
+                return postQSlot;
+
             bool nanaya = NanayaStance || Evolution == TohnoEvolution.PureNanaya;
             if (nanaya)
             {
-                if (Evolution == TohnoEvolution.PureNanaya && slot is TohnoShikiCombo)
-                    return PureNanayaCombo.Of(caster);
+                if (Evolution == TohnoEvolution.PureNanaya)
+                {
+                    if (slot is TohnoShikiCombo) return NanayaF.Of(caster);
+                    if (slot is TrueTohnoCombo) return PureNanayaCombo.Of(caster);
+                }
                 if (NanayaSkills == null) return null;
                 for (int i = 0; i < NanayaSkills.Length; i++)
                 {
@@ -771,6 +755,30 @@ namespace Fbt.Core
 
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
         {
+            if (IsPureNanayaAwakening)
+            {
+                if (caster == null || !caster.IsAlive
+                    || (sim != null && (sim.Rounds.Duel.IsPreFight || sim.Rounds.Duel.IsIntro || sim.IsBenchedInDuel(caster))))
+                {
+                    PureNanayaAwakeningTicks = 0;
+                    return;
+                }
+                caster.MoveTarget = null;
+                caster.AttackWardId = -1;
+                if (PureNanayaAwakeningTicks >= AwakeningTotalTicks)
+                {
+                    PureNanayaAwakeningTicks = 0;
+                    caster.ClearPendingItem();
+                    caster.ClearPendingCast();
+                    caster.ClearBufferedOrders();
+                }
+                else
+                {
+                    PureNanayaAwakeningTicks++;
+                }
+                return;
+            }
+
             if (QteTrial.Active)
             {
                 if (caster == null || !caster.IsAlive)
@@ -816,14 +824,9 @@ namespace Fbt.Core
                             {
                                 ModifyNanayaStacks(caster, -QteFailStackPenalty);
                             }
-                            else if (targetEvo == TohnoEvolution.Satsujinki)
+                            else if (targetEvo == TohnoEvolution.TrueTohno || targetEvo == TohnoEvolution.Satsujinki)
                             {
                                 ModifyTohnoStacks(-QteFailStackPenalty);
-                            }
-                            else if (targetEvo == TohnoEvolution.TrueTohno)
-                            {
-                                ModifyTohnoStacks(-QteFailStackPenalty);
-                                ModifyNanayaStacks(caster, -QteFailStackPenalty);
                             }
                             EmitSelfCue(sim, caster, CueQteFail);
                         }
@@ -832,16 +835,13 @@ namespace Fbt.Core
                 return;
             }
 
-            if (StanceCancelWindow > 0f)
-                StanceCancelWindow = Math.Max(0f, StanceCancelWindow - dt);
-
-            if (BloodlustLockRemaining > 0f)
-                BloodlustLockRemaining = Math.Max(0f, BloodlustLockRemaining - dt);
-
             if (Evolution == TohnoEvolution.PureNanaya && !NanayaStance)
                 NanayaStance = true;
             else if (Evolution == TohnoEvolution.TrueTohno && NanayaStance)
                 NanayaStance = false;
+
+            if (sim != null && sim.IsAuthority && caster != null)
+                TohnoShikiTalents.SyncEvolutionTalents(caster, Evolution);
 
             if (caster != null && caster.IsAlive && TohnoShikiCombo.IsActive(caster) && MysticEyesStackInterval > 0.01f)
             {
@@ -855,20 +855,42 @@ namespace Fbt.Core
                         CheckAutoEvolution(sim, caster);
                     }
                 }
-
-                if (GetMindState(caster) == TohnoMindState.TohnoDominant
-                    && Evolution != TohnoEvolution.Satsujinki && Evolution != TohnoEvolution.TrueTohno)
-                {
-                    MysticEyesContinuousTime += dt;
-                    if (MysticEyesContinuousTime >= TohnoAnemiaTriggerTime - 1e-5f)
-                        AnemiaArmed = true;
-                }
             }
-            else if (MysticEyesStackTimer != 0f || MysticEyesContinuousTime != 0f)
+            else if (MysticEyesStackTimer != 0f)
             {
                 MysticEyesStackTimer = 0f;
-                MysticEyesContinuousTime = 0f;
             }
+
+            if (VoidTrial.IsActive)
+            {
+                if (Schizophrenia.IsActive) Schizophrenia.Reset(sim: sim, caster: caster);
+                VoidTrial.Step(sim, caster, this, dt);
+                return;
+            }
+
+            if (sim != null && caster != null && caster.IsAlive && Evolution == TohnoEvolution.None
+                && PassiveTohnoStackInterval > 0.1f
+                && (!sim.Rounds.Enabled || (sim.Rounds.Active && !sim.Rounds.InBuyPhase))
+                && !sim.Rounds.Duel.IsPreFight && !sim.Rounds.Duel.IsIntro && !sim.IsBenchedInDuel(caster))
+            {
+                PassiveTohnoStackTimer += dt;
+                while (PassiveTohnoStackTimer + 1e-5f >= PassiveTohnoStackInterval)
+                {
+                    PassiveTohnoStackTimer = Math.Max(0f, PassiveTohnoStackTimer - PassiveTohnoStackInterval);
+                    if (sim.IsAuthority)
+                    {
+                        ModifyTohnoStacks(1);
+                        CheckAutoEvolution(sim, caster);
+                    }
+                }
+            }
+
+            if (sim != null && caster != null && Evolution == TohnoEvolution.None
+                && (Schizophrenia.AutoTriggersEnabled || Schizophrenia.IsActive
+                    || Schizophrenia.HasActiveFakeSquashes || Schizophrenia.HasActiveBigBob))
+                Schizophrenia.Step(sim, caster, this, dt);
+            else if (Schizophrenia.IsActive)
+                Schizophrenia.Reset(sim: sim, caster: caster);
 
             if (sim != null && sim.IsAuthority && caster != null && Evolution == TohnoEvolution.None)
                 CheckAutoEvolution(sim, caster);
@@ -879,31 +901,36 @@ namespace Fbt.Core
             if (sim == null || !sim.IsAuthority || owner == null || victim == null) return;
             if (killer != owner || victim == owner || victim.Team == owner.Team) return;
 
-            ModifyTohnoStacks(-KillTohnoPenalty);
             ModifyNanayaStacks(owner, KillNanayaGain);
             CheckAutoEvolution(sim, owner);
 
-            if (Evolution == TohnoEvolution.PureNanaya)
+            bool isNanaya = Evolution == TohnoEvolution.PureNanaya
+                || (Evolution != TohnoEvolution.TrueTohno && NanayaStance);
+            if (isNanaya && sim.IsNight)
+            {
+                RefreshNanayaAbilities(owner);
+            }
+            else if (Evolution == TohnoEvolution.PureNanaya)
             {
                 if (NanayaQ.Of(owner) is NanayaQ nq) nq.CooldownRemaining = 0f;
-                return;
             }
+        }
 
-            if (GetMindState(owner) == TohnoMindState.NanayaDominant)
+        static void RefreshNanayaAbilities(Unit owner)
+        {
+            if (owner == null) return;
+            for (int i = 0; i < owner.abilities.Count; i++)
             {
-                float keepFactor = Math.Clamp(1f - NanayaDomKillCdRefundPct * 0.01f, 0f, 1f);
-                if (NanayaQ.Of(owner) is NanayaQ nq) nq.CooldownRemaining *= keepFactor;
-                if (NanayaW.Of(owner) is NanayaW nw) nw.CooldownRemaining *= keepFactor;
-                if (NanayaE.Of(owner) is NanayaE ne) ne.CooldownRemaining *= keepFactor;
-                if (NanayaF.Of(owner) is NanayaF nf) nf.CooldownRemaining *= keepFactor;
-
-                if (NanayaBloodlustLockDuration > 0f && owner.IsAlive && !IsStanceSwapLocked(owner))
+                var ab = owner.abilities[i];
+                if (ab == null || ab.IsCombo) continue;
+                if (ab is NanayaQ || ab is NanayaW || ab is NanayaE || ab is NanayaR
+                    || ab is NanayaF || ab is NanayaQ2 || ab is NanayaE2)
                 {
-                    bool wasTohno = !NanayaStance;
-                    NanayaStance = true;
-                    BloodlustLockRemaining = Math.Max(BloodlustLockRemaining, NanayaBloodlustLockDuration);
-                    if (wasTohno)
-                        EmitSelfCue(sim, owner, CueSwapToNanaya);
+                    ab.CooldownRemaining = 0f;
+                }
+                else if (ab is TohnoShikiCombo && !TohnoShikiCombo.IsActive(owner))
+                {
+                    ab.CooldownRemaining = 0f;
                 }
             }
         }
@@ -911,23 +938,30 @@ namespace Fbt.Core
         internal override void OnRoundReset(Simulation sim, Unit caster)
         {
             QteTrial.Reset();
-            NanayaStance = Evolution == TohnoEvolution.PureNanaya;
+            PureNanayaAwakeningTicks = 0;
             MysticEyesStackTimer = 0f;
-            MysticEyesContinuousTime = 0f;
-            AnemiaArmed = false;
-            StanceCancelWindow = 0f;
-            BloodlustLockRemaining = 0f;
+            PassiveTohnoStackTimer = 0f;
+            Schizophrenia.Reset(sim: sim, caster: caster, resetRoundFlags: true);
+            VoidTrial.Reset();
+            if (sim != null && sim.IsAuthority && caster != null && Evolution == TohnoEvolution.None
+                && sim.Rounds.Enabled && sim.Rounds.RoundNumber >= AutoEvolutionRound)
+            {
+                CheckAutoEvolution(sim, caster, allowWhileDead: true);
+            }
+            if (sim != null && sim.IsAuthority && caster != null)
+                TohnoShikiTalents.SyncEvolutionTalents(caster, Evolution);
+            NanayaStance = Evolution == TohnoEvolution.PureNanaya;
         }
 
         internal override void OnOwnerKilled(Simulation sim, Unit caster)
         {
             QteTrial.Reset();
+            PureNanayaAwakeningTicks = 0;
+            Schizophrenia.Reset(sim: sim, caster: caster, resetRoundFlags: sim != null && !sim.Rounds.Enabled);
+            VoidTrial.Reset();
             NanayaStance = Evolution == TohnoEvolution.PureNanaya;
             MysticEyesStackTimer = 0f;
-            MysticEyesContinuousTime = 0f;
-            AnemiaArmed = false;
-            StanceCancelWindow = 0f;
-            BloodlustLockRemaining = 0f;
+            PassiveTohnoStackTimer = 0f;
             if (sim != null && sim.IsAuthority && caster != null)
                 ModifyNanayaStacks(caster, -DeathNanayaPenalty);
         }
@@ -953,11 +987,16 @@ namespace Fbt.Core
             if (caster != null) EmitCue(sim, caster, cueId, caster.Position);
         }
 
+        internal void EmitSchizoCue(Simulation sim, Unit caster, int cueId, Vector2 pos)
+        {
+            if (caster != null) EmitCue(sim, caster, cueId, pos);
+        }
+
         internal override bool HasSnapshotState =>
             NanayaStance || TohnoStacks != 0 || NanayaBaseStacks != 0 || MysticEyesStackTimer != 0f
-            || Evolution != TohnoEvolution.None || StanceCancelWindow != 0f
-            || BloodlustLockRemaining != 0f || MysticEyesContinuousTime != 0f || AnemiaArmed
-            || QteTrial.Active;
+            || PassiveTohnoStackTimer != 0f || Evolution != TohnoEvolution.None
+            || PureNanayaAwakeningTicks != 0
+            || QteTrial.Active || Schizophrenia.HasSnapshotState || VoidTrial.HasSnapshotState;
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -965,12 +1004,12 @@ namespace Fbt.Core
             w.Write(TohnoStacks);
             w.Write(NanayaBaseStacks);
             w.Write(MysticEyesStackTimer);
+            w.Write(PassiveTohnoStackTimer);
             w.Write((byte)Evolution);
-            w.Write(StanceCancelWindow);
-            w.Write(BloodlustLockRemaining);
-            w.Write(MysticEyesContinuousTime);
-            w.Write(AnemiaArmed);
+            w.Write(PureNanayaAwakeningTicks);
             QteTrial.Write(w);
+            Schizophrenia.Write(w);
+            VoidTrial.Write(w);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -979,29 +1018,26 @@ namespace Fbt.Core
             int tohno = r.ReadInt32();
             int nanayaBase = r.ReadInt32();
             float timer = r.ReadSingle();
+            float passiveTimer = r.ReadSingle();
             byte evoRaw = r.ReadByte();
-            float cancelWin = r.ReadSingle();
-            float lockRem = r.ReadSingle();
-            float contTime = r.ReadSingle();
-            bool anemiaArmed = r.ReadBoolean();
+            ushort awakeningTicks = r.ReadUInt16();
             if (tohno < 0 || tohno > MaxStacks
                 || nanayaBase < 0 || nanayaBase > MaxStacks
                 || !float.IsFinite(timer) || timer < 0f || timer > 10f
+                || !float.IsFinite(passiveTimer) || passiveTimer < 0f || passiveTimer > 120f
                 || evoRaw > (byte)TohnoEvolution.TrueTohno
-                || !float.IsFinite(cancelWin) || cancelWin < 0f || cancelWin > 10f
-                || !float.IsFinite(lockRem) || lockRem < 0f || lockRem > 30f
-                || !float.IsFinite(contTime) || contTime < 0f || contTime > 3600f)
+                || awakeningTicks > AwakeningTotalTicks)
                 throw new InvalidDataException("Bad TohnoShikiD state.");
             NanayaStance = stance;
             TohnoStacks = tohno;
             NanayaBaseStacks = nanayaBase;
             MysticEyesStackTimer = timer;
+            PassiveTohnoStackTimer = passiveTimer;
             Evolution = (TohnoEvolution)evoRaw;
-            StanceCancelWindow = cancelWin;
-            BloodlustLockRemaining = lockRem;
-            MysticEyesContinuousTime = contTime;
-            AnemiaArmed = anemiaArmed;
+            PureNanayaAwakeningTicks = awakeningTicks;
             QteTrial.Read(r);
+            Schizophrenia.Read(r);
+            VoidTrial.Read(r);
         }
 
         internal override void ResetSnapshotState()
@@ -1010,34 +1046,89 @@ namespace Fbt.Core
             TohnoStacks = 0;
             NanayaBaseStacks = 0;
             MysticEyesStackTimer = 0f;
+            PassiveTohnoStackTimer = 0f;
             Evolution = TohnoEvolution.None;
-            StanceCancelWindow = 0f;
-            BloodlustLockRemaining = 0f;
-            MysticEyesContinuousTime = 0f;
-            AnemiaArmed = false;
+            PureNanayaAwakeningTicks = 0;
             QteTrial.Reset();
+            Schizophrenia.Reset(resetRoundFlags: true);
+            VoidTrial.Reset();
         }
 
-        string ISandboxPresetAbility.SandboxSectionTitle => "ТОНО / НАНАЯ — СТАКИ, QTE И ЭВОЛЮЦИЯ";
+        string ISandboxPresetAbility.SandboxSectionTitle => "ТОНО / НАНАЯ — СТАКИ И ЭВОЛЮЦИЯ";
 
         int ISandboxPresetAbility.GetSandboxPresets(Unit caster, Span<SandboxPresetInfo> presets)
         {
             if (caster == null || presets.Length < 13) return 0;
-            var mind = GetMindState(caster);
-            presets[0] = new SandboxPresetInfo("Сброс 0/0", "Сбросить стаки, эволюцию, QTE и потерю обзора G", Evolution == TohnoEvolution.None && TohnoStacks == 0 && NanayaBaseStacks == 0 && !QteTrial.Active);
-            presets[1] = new SandboxPresetInfo("+25 Тоно", "Добавить +25 зарядов Тоно (на 100 — QTE-арена Сацудзинки)");
-            presets[2] = new SandboxPresetInfo("+25 Наная", "Добавить +25 зарядов Нанаи (на 100 — QTE-арена Чистого Нанаи)");
-            presets[3] = new SandboxPresetInfo("Баланс 30/30", "Выставить Равновесие (30 Тоно / 30 Наная)", Evolution == TohnoEvolution.None && mind == TohnoMindState.Balance);
-            presets[4] = new SandboxPresetInfo("Тоно 60/10", "Выставить Перекос Тоно (60 / 10)", Evolution == TohnoEvolution.None && mind == TohnoMindState.TohnoDominant);
-            presets[5] = new SandboxPresetInfo("Наная 10/60", "Выставить Кровь Нанаи (10 / 60)", Evolution == TohnoEvolution.None && mind == TohnoMindState.NanayaDominant);
-            presets[6] = new SandboxPresetInfo("Сацудзинки", "Мгновенная эволюция в Сацудзинки (100 Тоно, обе стойки, быстрые глаза, без QTE)", Evolution == TohnoEvolution.Satsujinki);
-            presets[7] = new SandboxPresetInfo("Чистый Наная", "Мгновенная эволюция в Чистого Нанаю (100 Нанаи, F — Сэнса, G — контр Кёкся · Наная)", Evolution == TohnoEvolution.PureNanaya);
+            presets[0] = new SandboxPresetInfo("Сброс 0/0", "Сбросить стаки, эволюцию, QTE и потерю обзора глаз", Evolution == TohnoEvolution.None && TohnoStacks == 0 && NanayaBaseStacks == 0 && !QteTrial.Active);
+            presets[1] = new SandboxPresetInfo("+10 Тоно", $"Добавить +10 зарядов Тоно (эволюция в Истинного Тоно при отрыве ≥{EvolutionStackDiff} или на {AutoEvolutionRound} раунде)");
+            presets[2] = new SandboxPresetInfo("+10 Наная", $"Добавить +10 зарядов Нанаи (эволюция в Чистого Нанаю при отрыве ≥{EvolutionStackDiff} или на {AutoEvolutionRound} раунде)");
+            presets[3] = new SandboxPresetInfo("50 / 50", "Выставить 50 Тоно / 50 Наная (равенство, разница 0)", Evolution == TohnoEvolution.None && TohnoStacks == 50 && NanayaStacks(caster) == 50);
+            presets[4] = new SandboxPresetInfo("Тоно +25", "Выставить 25 Тоно / 0 Наная (за 5 очков до Истинного Тоно)", Evolution == TohnoEvolution.None && TohnoStacks == 25 && NanayaStacks(caster) == 0);
+            presets[5] = new SandboxPresetInfo("Наная +25", "Выставить 0 Тоно / 25 Наная (за 5 очков до Чистого Нанаи)", Evolution == TohnoEvolution.None && TohnoStacks == 0 && NanayaStacks(caster) == 25);
+            presets[6] = new SandboxPresetInfo("Сацудзинки", "Мгновенная эволюция в Сацудзинки (только F10)", Evolution == TohnoEvolution.Satsujinki);
+            presets[7] = new SandboxPresetInfo("Чистый Наная", "Пробуждение в Чистого Нанаю (сцена jo_fbt QY_G · F — Сэнса, G — контр Кёкся · Наная)", Evolution == TohnoEvolution.PureNanaya);
             presets[8] = new SandboxPresetInfo("Истинный Тоно", "Мгновенная эволюция в Истинного Тоно (D — Глаза, F — Разлом Смерти, G — Смертельный выпад)", Evolution == TohnoEvolution.TrueTohno);
             presets[9] = new SandboxPresetInfo("QTE: Тоно vs Наная", "Запустить QTE-битву Тоно против Нанаи (12 актов + финал G2)", QteTrial.Active && QteTrial.TargetEvolution == TohnoEvolution.PureNanaya);
             presets[10] = new SandboxPresetInfo("QTE: Сацу", "Запустить QTE-арену Сацудзинки (бой 1 против 2: Наная и Тоно)", QteTrial.Active && QteTrial.TargetEvolution == TohnoEvolution.Satsujinki);
             presets[11] = new SandboxPresetInfo("QTE: Наная vs Тоно", "Запустить QTE-битву Нанаи против Тоно (12 актов + интерактивная G4)", QteTrial.Active && QteTrial.TargetEvolution == TohnoEvolution.TrueTohno);
             presets[12] = new SandboxPresetInfo("Мувик: Тоно vs Наная", "Запустить чистый мувик без QTE: попытка G Нанаи → перехват ножа Тоно → Last Arc (MBTL)", QteTrial.Active && QteTrial.Opponent == TohnoQteOpponent.TohnoLastArcMovie);
             return 13;
+        }
+
+        // Schizophrenia & Round 8 Void Trial F10 buttons stay hidden in the public drawer until the Satsujinki branch;
+        // ApplySandboxExtraPreset remains wired for automated tests and future re-enabling.
+        string ISandboxPresetAbility.SandboxExtraSectionTitle => null;
+
+        int ISandboxPresetAbility.GetSandboxExtraPresets(Unit caster, Span<SandboxPresetInfo> presets) => 0;
+
+        void ISandboxPresetAbility.ApplySandboxExtraPreset(Simulation sim, Unit caster, int presetIndex)
+        {
+            if (sim == null || !sim.IsAuthority || caster == null) return;
+            if (presetIndex == 7)
+            {
+                Schizophrenia.Reset(sim: sim, caster: caster, resetRoundFlags: false);
+                Schizophrenia.BigBobSpawnedThisRound = true;
+                if (VoidTrial.IsActive) VoidTrial.ExitImmediate(sim, caster);
+                return;
+            }
+            if (presetIndex == 8)
+            {
+                if (VoidTrial.IsActive)
+                    VoidTrial.ExitImmediate(sim, caster);
+                else
+                    VoidTrial.TryEnter(sim, caster, this, forceSandbox: true);
+                return;
+            }
+            if (presetIndex == 6)
+            {
+                if (Schizophrenia.HasActiveBigBob)
+                {
+                    Schizophrenia.StopInvisibleBigBob(sim, caster);
+                    return;
+                }
+                if (VoidTrial.IsActive) VoidTrial.ExitImmediate(sim, caster);
+                QteTrial.Reset();
+                Evolution = TohnoEvolution.None;
+                TohnoShikiTalents.SyncEvolutionTalents(caster, Evolution);
+                if (NanayaStacks(caster) < Schizophrenia.BigBobMinNanayaStacks)
+                    NanayaBaseStacks = Math.Max(0, Schizophrenia.BigBobMinNanayaStacks - NanayaFloor(caster));
+                if (Math.Abs(TohnoStacks - NanayaStacks(caster)) >= EvolutionStackDiff)
+                    TohnoStacks = NanayaStacks(caster);
+                Schizophrenia.TryStartInvisibleBigBob(sim, caster, this, forceSandbox: true);
+                return;
+            }
+            if (presetIndex < 0 || presetIndex > 5) return;
+
+            if (VoidTrial.IsActive) VoidTrial.ExitImmediate(sim, caster);
+            QteTrial.Reset();
+            Evolution = TohnoEvolution.None;
+            TohnoShikiTalents.SyncEvolutionTalents(caster, Evolution);
+            if (NanayaStacks(caster) < Schizophrenia.MinNanayaStacks)
+                NanayaBaseStacks = Math.Max(0, 60 - NanayaFloor(caster));
+            if (Math.Abs(TohnoStacks - NanayaStacks(caster)) >= EvolutionStackDiff)
+                TohnoStacks = NanayaStacks(caster);
+            var kind = (TohnoSchizoKind)(presetIndex + 1);
+            Schizophrenia.TryStartVision(sim, caster, this, kind, ignoreAloneCheck: true, forceSandbox: true);
         }
 
         void ISandboxPresetAbility.ApplySandboxPreset(Simulation sim, Unit caster, int presetIndex)
@@ -1050,7 +1141,7 @@ namespace Fbt.Core
                 case 0: // Reset 0/0
                     if (combo != null)
                     {
-                        combo.PutGlassesOn(sim, caster, startCooldown: false, triggerAnemia: false);
+                        combo.PutGlassesOn(sim, caster, startCooldown: false);
                         combo.ResetSnapshotState();
                     }
                     if (TrueTohnoCombo.Of(caster) is TrueTohnoCombo ttg)
@@ -1063,72 +1154,94 @@ namespace Fbt.Core
                         png.CancelActive(sim, caster);
                         png.ResetSnapshotState();
                     }
+                    Schizophrenia.Reset(sim: sim, caster: caster, resetRoundFlags: true);
                     ResetSnapshotState();
+                    TohnoShikiTalents.SyncEvolutionTalents(caster, Evolution);
                     NanayaF.Of(caster)?.CancelActive(sim, caster);
-                    caster.modifiers.RemoveAll(m => m is TohnoMysticEyesModifier || m is TohnoAnemiaModifier || m is TohnoResonanceModifier);
+                    caster.modifiers.RemoveAll(m => m is TohnoMysticEyesModifier || m is TohnoResonanceModifier);
                     for (int i = 0; i < sim.Units.Count; i++)
                         sim.Units[i].modifiers.RemoveAll(m => m is TohnoDeferredDamageModifier dm && (dm.Caster == null || dm.Caster == caster));
                     break;
 
-                case 1: // +25 Tohno
-                    ModifyTohnoStacks(25);
+                case 1: // +10 Tohno
+                    ModifyTohnoStacks(10);
                     CheckAutoEvolution(sim, caster);
                     break;
 
-                case 2: // +25 Nanaya
-                    ModifyNanayaStacks(caster, 25);
+                case 2: // +10 Nanaya
+                    ModifyNanayaStacks(caster, 10);
                     CheckAutoEvolution(sim, caster);
                     break;
 
-                case 3: // Balance 30/30
+                case 3: // 50 / 50
                     QteTrial.Reset();
                     Evolution = TohnoEvolution.None;
-                    BloodlustLockRemaining = 0f;
-                    TohnoStacks = 30;
-                    NanayaBaseStacks = Math.Max(0, 30 - NanayaFloor(caster));
+                    TohnoShikiTalents.SyncEvolutionTalents(caster, Evolution);
+                    TohnoStacks = 50;
+                    NanayaBaseStacks = Math.Max(0, 50 - NanayaFloor(caster));
                     break;
 
-                case 4: // Tohno 60/10
+                case 4: // Tohno +25 (5 below evolution threshold)
                     QteTrial.Reset();
                     Evolution = TohnoEvolution.None;
-                    BloodlustLockRemaining = 0f;
+                    TohnoShikiTalents.SyncEvolutionTalents(caster, Evolution);
                     NanayaStance = false;
-                    TohnoStacks = 60;
-                    NanayaBaseStacks = Math.Max(0, 10 - NanayaFloor(caster));
+                    TohnoStacks = Math.Max(0, EvolutionStackDiff - 5);
+                    NanayaBaseStacks = 0;
                     break;
 
-                case 5: // Nanaya 10/60
+                case 5: // Nanaya +25 (5 below evolution threshold)
                     QteTrial.Reset();
                     Evolution = TohnoEvolution.None;
-                    BloodlustLockRemaining = 0f;
-                    TohnoStacks = 10;
-                    NanayaBaseStacks = Math.Max(0, 60 - NanayaFloor(caster));
+                    TohnoShikiTalents.SyncEvolutionTalents(caster, Evolution);
+                    TohnoStacks = 0;
+                    NanayaBaseStacks = Math.Max(0, EvolutionStackDiff - 5 - NanayaFloor(caster));
                     break;
 
-                case 6: // Satsujinki (100 Tohno, instant)
+                case 6: // Satsujinki (instant, F10 only)
                     QteTrial.Reset();
                     NanayaStance = false;
                     TohnoStacks = MaxStacks;
                     CompleteEvolution(sim, caster, TohnoEvolution.Satsujinki);
                     break;
 
-                case 7: // Pure Nanaya (100 Nanaya, instant)
+                case 7: // Pure Nanaya (with jo_fbt QY_G awakening visual)
                     QteTrial.Reset();
+                    if (!caster.IsComboProtected && !caster.IsComboAnchored && !caster.IsHiddenFromMap)
+                    {
+                        if (caster.Casting != null) sim.CancelCast(caster, startCooldown: false);
+                        if (caster.Dash != null) sim.EndDash(caster, DashEnd.Interrupted);
+                        caster.Knockback = null;
+                        caster.LockRemaining = 0f;
+                        TohnoShikiW.Of(caster)?.CancelActive(sim, caster);
+                        TohnoShikiE.Of(caster)?.CancelActive(sim, caster);
+                        TohnoShikiR.Of(caster)?.CancelActive(sim, caster);
+                        NanayaW.Of(caster)?.CancelActive(sim, caster);
+                        NanayaE.Of(caster)?.CancelActive(sim, caster);
+                        NanayaR.Of(caster)?.CancelActive(sim, caster);
+                        NanayaF.Of(caster)?.CancelActive(sim, caster);
+                        NanayaQ2.Of(caster)?.CancelActive(sim, caster);
+                        NanayaE2.Of(caster)?.CancelActive(sim, caster);
+                        PureNanayaCombo.Of(caster)?.CancelActive(sim, caster);
+                        SatsujinkiF.Of(caster)?.CancelActive(sim, caster);
+                    }
                     NanayaBaseStacks = Math.Max(0, MaxStacks - NanayaFloor(caster));
-                    CompleteEvolution(sim, caster, TohnoEvolution.PureNanaya);
+                    CompleteEvolution(sim, caster, TohnoEvolution.PureNanaya,
+                        playAwakening: !caster.IsComboProtected && !caster.IsComboAnchored && !caster.IsHiddenFromMap);
                     break;
 
                 case 8: // True Tohno (instant)
                     QteTrial.Reset();
                     NanayaStance = false;
                     TohnoStacks = MaxStacks;
-                    NanayaBaseStacks = Math.Max(0, MaxStacks - NanayaFloor(caster));
                     CompleteEvolution(sim, caster, TohnoEvolution.TrueTohno);
                     break;
 
-                case 9: // QTE: Pure Nanaya vs Enemy Nanaya (7-beat + Clash duel of two selves)
+                case 9: // QTE: Pure Nanaya vs Enemy Nanaya
                     QteTrial.Reset();
                     Evolution = TohnoEvolution.None;
+                    TohnoShikiTalents.SyncEvolutionTalents(caster, Evolution);
+                    TohnoStacks = Math.Max(0, MaxStacks - EvolutionStackDiff);
                     NanayaBaseStacks = Math.Max(0, MaxStacks - NanayaFloor(caster));
                     StartQteTrial(sim, caster, TohnoEvolution.PureNanaya, ResolveQteOpponent(TohnoEvolution.PureNanaya), forceFromSandbox: true);
                     break;
@@ -1136,15 +1249,18 @@ namespace Fbt.Core
                 case 10: // QTE: Satsujinki vs Both (Nanaya & Tohno 2v1)
                     QteTrial.Reset();
                     Evolution = TohnoEvolution.None;
+                    TohnoShikiTalents.SyncEvolutionTalents(caster, Evolution);
                     TohnoStacks = MaxStacks;
+                    NanayaBaseStacks = Math.Max(0, MaxStacks - NanayaFloor(caster));
                     StartQteTrial(sim, caster, TohnoEvolution.Satsujinki, ResolveQteOpponent(TohnoEvolution.Satsujinki), forceFromSandbox: true);
                     break;
 
                 case 11: // QTE: True Tohno vs Enemy Tohno
                     QteTrial.Reset();
                     Evolution = TohnoEvolution.None;
+                    TohnoShikiTalents.SyncEvolutionTalents(caster, Evolution);
                     TohnoStacks = MaxStacks;
-                    NanayaBaseStacks = Math.Max(0, MaxStacks - NanayaFloor(caster));
+                    NanayaBaseStacks = Math.Max(0, MaxStacks - EvolutionStackDiff - NanayaFloor(caster));
                     StartQteTrial(sim, caster, TohnoEvolution.TrueTohno, ResolveQteOpponent(TohnoEvolution.TrueTohno), forceFromSandbox: true);
                     break;
 

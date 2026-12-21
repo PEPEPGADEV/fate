@@ -25,9 +25,9 @@ namespace Fbt.Core
 
         // Yellow talents (8..11)
         /// <summary>
-        /// Yellow 1 — Shadow Double («Теневой двойник»): grants a second E dash within the ambush window
-        /// (blocked by buildings), electrifies conductive street props Hei passes near, and spawns an
-        /// opposite-side shadow clone during E backstab strikes.
+        /// Yellow 1 — Shadow Double («Теневой двойник»): grants a second E dash within the ambush window,
+        /// electrifies conductive street props Hei passes near, and spawns an opposite-side shadow clone
+        /// during E backstab strikes (plus Q charges/damage/tether bonuses).
         /// </summary>
         public const int ShadowDouble = 8;
 
@@ -47,7 +47,7 @@ namespace Fbt.Core
         public const int AirVolley = 10;
 
         /// <summary>
-        /// Yellow 4 — Dagger Network («Сеть клинков»): upgrades electric dagger charges (3 → 6, 3.0 s recharge,
+        /// Yellow 4 — Dagger Network («Сеть клинков»): upgrades electric dagger charges (3 → 6, 6.0 s recharge,
         /// longer range, higher wire shock damage) and buffs ground F (+240 range, +25% projectile speed, 2.0 s web trap).
         /// </summary>
         public const int DaggerNetwork = 11;
@@ -109,7 +109,7 @@ namespace Fbt.Core
         public const float ShadowDoubleQDamageMult = 1.25f;
         public const float ShadowDoubleQTetherDurationBonus = 1.0f;
 
-        // AoE R dagger ring scatter tuning (ring count equals Hei's max dagger charges: 4 base, 6 with Yellow 4)
+        // AoE R dagger ring scatter tuning (ring count equals Hei's max dagger charges: 3 base, 6 with Yellow 4)
         public const float AoERDaggerRingRadius = 330f;
 
         public const float FakeDeathArmDuration = 4.0f;
@@ -149,10 +149,10 @@ namespace Fbt.Core
         public const float RedR5PropShockStun = 0f;
 
         // Basekit Dagger Network + Yellow 4 (Dagger Network) tuning
-        public const int DaggerBaseMaxCharges = 4;
-        public const int DaggerTalentBonusCharges = 2;
+        public const int DaggerBaseMaxCharges = 3;
+        public const int DaggerTalentBonusCharges = 3;
         public const int DaggerMaxCharges = DaggerBaseMaxCharges + DaggerTalentBonusCharges;
-        public const float DaggerChargeRestoreTime = 9.0f;
+        public const float DaggerChargeRestoreTime = 8.0f;
         public const float DaggerTalentChargeRestoreTime = 6.0f;
         public const float DaggerThrowRange = 760f;
         public const float DaggerTalentRangeBonus = 120f;

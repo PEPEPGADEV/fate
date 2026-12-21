@@ -19,6 +19,23 @@ namespace Fbt.View
         public const string ArenaZone = "arena";
         public const string SnowZone = "snow";
         public const string DuelZone = "duel";
+        public const string VoidZone = "void";
+        public const string MansionZone = "mansion";
+        public static readonly Rect MansionZoneWalkBounds = new Rect(
+            MapNavGrid.MansionCenter.X - MapNavGrid.MansionHalfWidth,
+            MapNavGrid.MansionCenter.Y - MapNavGrid.MansionHalfDepth,
+            MapNavGrid.MansionHalfWidth * 2f,
+            MapNavGrid.MansionHalfDepth * 2f);
+        public static readonly Rect MansionZoneBounds = new Rect(
+            MapNavGrid.MansionCenter.X - MapNavGrid.MansionHalfWidth - 192f,
+            MapNavGrid.MansionCenter.Y - MapNavGrid.MansionHalfDepth - 192f,
+            (MapNavGrid.MansionHalfWidth + 192f) * 2f,
+            (MapNavGrid.MansionHalfDepth + 192f) * 2f);
+        public static readonly Rect VoidZoneWalkBounds = new Rect(
+            MapNavGrid.VoidArenaCenter.X - MapNavGrid.VoidArenaWalkRadius,
+            MapNavGrid.VoidArenaCenter.Y - MapNavGrid.VoidArenaWalkRadius,
+            MapNavGrid.VoidArenaWalkRadius * 2f,
+            MapNavGrid.VoidArenaWalkRadius * 2f);
         public static readonly Rect SnowZoneBounds = new Rect(-8192f, -7424f, 4608f, 4608f);
         public static readonly Rect SnowZoneWalkBounds = new Rect(
             MapNavGrid.SnowArenaCenter.X - MapNavGrid.SnowArenaWalkRadius,
@@ -58,6 +75,8 @@ namespace Fbt.View
             MapNavGrid.ZoneDuel => DuelZone,
             MapNavGrid.ZoneDuelLobby0 => DuelZone,
             MapNavGrid.ZoneDuelLobby1 => DuelZone,
+            MapNavGrid.ZoneVoid => VoidZone,
+            MapNavGrid.ZoneMansion => MansionZone,
             _ => ArenaZone,
         };
         public const float FadedAlpha = 0.22f;
@@ -307,10 +326,11 @@ namespace Fbt.View
                 d /= MathF.Sqrt(dSqr);
             var along = new Num.Vector3(d.x, d.z, d.y);
 
-            var heights = nav.Heights;
-            int hw = nav.HeightWidth;
-            int hh = nav.HeightHeight;
-            if (!nav.IsLoaded || hw < 1 || hh < 1 || heights.Length != hw * hh)
+            var activeNav = shownZone == MansionZone && nav.MansionSubGrid != null ? nav.MansionSubGrid : nav;
+            var heights = activeNav.Heights;
+            int hw = activeNav.HeightWidth;
+            int hh = activeNav.HeightHeight;
+            if (!activeNav.IsLoaded || hw < 1 || hh < 1 || heights.Length != hw * hh)
             {
                 if (MathF.Abs(along.Z) < 0.0001f) { simPoint = default; return false; }
                 var flat = start - along * (start.Z / along.Z);
@@ -328,10 +348,10 @@ namespace Fbt.View
 
             if (hw >= 2 && hh >= 2)
             {
-                float invCell = 1f / nav.HeightCell;
+                float invCell = 1f / activeNav.HeightCell;
                 float rayShiftX = shownZone == SnowZone && shownSnowSlot > 0 ? MapNavGrid.SnowSlotOffsetX(shownSnowSlot) : 0f;
-                float fxStart = (start.X + rayShiftX - nav.OriginX) * invCell - 0.5f;
-                float fyStart = (start.Y - nav.OriginY) * invCell - 0.5f;
+                float fxStart = (start.X + rayShiftX - activeNav.OriginX) * invCell - 0.5f;
+                float fyStart = (start.Y - activeNav.OriginY) * invCell - 0.5f;
                 float dfx = along.X * invCell;
                 float dfy = along.Y * invCell;
                 float stepFx = dfx * RayStepUnits;
@@ -598,6 +618,8 @@ namespace Fbt.View
         {
             if (fastHeight)
             {
+                if (grid.MansionSubGrid != null && MapNavGrid.IsInsideMansionBounds(sx, sy, 512f))
+                    return grid.MansionSubGrid.GroundHeight(sx, sy);
                 if (grid.HasSnowZone && MapNavGrid.TryGetShiftedSnowOffsetX(sx, sy, out float sdx))
                     sx += sdx;
                 return SampleHeightSpan(heights, hw, maxCol, maxRow,
@@ -648,6 +670,10 @@ namespace Fbt.View
                     walk = new Rect(walk.x - MapNavGrid.SnowSlotOffsetX(shownSnowSlot), walk.y, walk.width, walk.height);
                 else if (!found && shownZone == DuelZone)
                     walk = DuelArenaOnlyCamera ? DuelArenaOnlyWalkBounds : DuelZoneWalkBounds;
+                else if (!found && shownZone == VoidZone)
+                    walk = VoidZoneWalkBounds;
+                else if (!found && shownZone == MansionZone)
+                    walk = MansionZoneWalkBounds;
             }
             if (walk.width <= 0f || walk.height <= 0f) return focusWorld;
             float s = WorldScale.MetersPerUnit;
@@ -709,7 +735,11 @@ namespace Fbt.View
             string zone = ArenaZone;
             int snowSlot = 0;
             var zonePt = new Vector2(sim.X, sim.Y);
-            if (metadata != null && metadata.Zones != null)
+            if (MansionZoneBounds.Contains(zonePt))
+            {
+                zone = MansionZone;
+            }
+            else if (metadata != null && metadata.Zones != null)
             {
                 for (int i = 0; i < metadata.Zones.Length; i++)
                 {
@@ -730,6 +760,10 @@ namespace Fbt.View
             else if (zone == ArenaZone && DuelZoneBounds.Contains(zonePt))
             {
                 zone = DuelZone;
+            }
+            else if (zone == ArenaZone && VoidZoneWalkBounds.Contains(zonePt))
+            {
+                zone = VoidZone;
             }
             ShowZone(zone, snowSlot);
         }
