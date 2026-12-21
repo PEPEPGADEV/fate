@@ -21,7 +21,7 @@ namespace Fbt.View
     }
 
     /// <summary>
-    /// Reusable CPU pixel compositor for raster Stand/hero talent emblems (shared by Bruno and Rohan)
+    /// Reusable CPU pixel compositor for raster Stand/hero talent emblems (shared by Bruno, Rohan, and Kira)
     /// with zero per-hover array allocations and automatic domain-reload texture disposal.
     /// </summary>
     internal sealed class RasterEmblemCompositor

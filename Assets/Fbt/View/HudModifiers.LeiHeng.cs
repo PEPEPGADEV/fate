@@ -22,6 +22,8 @@ namespace Fbt.View
                 return;
             if (TryCollectRohanModifier(unit, m, results, includeTooltipText, viewer))
                 return;
+            if (TryCollectKiraModifier(unit, m, results, includeTooltipText, viewer))
+                return;
 
             switch (m)
             {

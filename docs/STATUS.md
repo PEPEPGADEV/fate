@@ -4,13 +4,14 @@ Snapshot of the project; history is in git. Last update: 2026-12-21.
 
 ## Where we are
 
-Steps 1–7 done: 12 playable Servants (Ikki, Zenitsu, Vespa, Li Shuwen, Lei Heng, Metal Bat, Billy the Kid
+Steps 1–7 done: 13 playable Servants (Ikki, Zenitsu, Vespa, Li Shuwen, Lei Heng, Metal Bat, Billy the Kid
 `Loadouts.Billy`, **Ricardo** `Loadouts.Ricardo` (`ItemId.RicardoRelic`, `StrictRulesPanel`, `TalentCatalog.RicardoTree`),
 **Hei** `Loadouts.Hei` (`HeiDaggerNetwork`, `ItemId.HeiRelic`, `TalentCatalog.HeiTree`), **Bruno Bucciarati**
 `Loadouts.Bruno` (`Loadouts.BrunoStand`, `ItemId.BrunoRelic`, `TalentCatalog.BrunoTree`), **Kishibe Rohan**
-`Loadouts.Rohan` (`Loadouts.RohanStand`, `CommandBookPanel`, `ItemId.RohanRelic`, `TalentCatalog.RohanTree`), and
-**Valencina** `Loadouts.Valencina` (`ItemId.ValencinaRelic`, `TalentCatalog.ValencinaTree`, `TalentVisuals.ValencinaSwords.cs`)) + sandbox
-**Tohno Shiki** (`Loadouts.TohnoShiki`); all 12 playable Servants have 14-node custom emblem trees via
+`Loadouts.Rohan` (`Loadouts.RohanStand`, `CommandBookPanel`, `ItemId.RohanRelic`, `TalentCatalog.RohanTree`),
+**Valencina** `Loadouts.Valencina` (`ItemId.ValencinaRelic`, `TalentCatalog.ValencinaTree`, `TalentVisuals.ValencinaSwords.cs`), and
+**Yoshikage Kira** `Loadouts.Kira` (`Loadouts.KiraStand`, `Loadouts.SheerHeartAttack`, `ItemId.KiraRelic`, `TalentCatalog.KiraTree`)) + sandbox
+**Tohno Shiki** (`Loadouts.TohnoShiki`); all 13 playable Servants have 14-node custom emblem trees via
 `TalentCatalog`/`TalentTreePanel`/`TalentVisual`,
 batch-optimized Fuyuki (`Assets/Scenes/Fuyuki.unity`, `FuyukiMapOptimizer`, `FuyukiNavBaker`, `MapNavGrid`,
 `MapNavGrid.DynamicProps.cs`, `MapPropViews`, `CaptureZoneEditorWindow`, `MapNightLight`), 5 Masters & Seals (`Loadouts`,
@@ -31,20 +32,14 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 ## Last session (2026-12-21)
 
-- **Valencina playtest fixes & rework (`kazakh-drift`)** (`valencina_abilities.kv.txt`, `ValencinaD.cs`, `ValencinaW.cs`,
-  `ValencinaF.cs`, `ValencinaG.cs`, `ValencinaTalents.cs`, `ValencinaLoadoutView.cs`, `AbilityRoles.cs`):
-  removed drum, Foresight, T, and the unused dash target filter; folded hunt bonus into G (eye + AF scaling), W2 aims toward cursor & both W pass walls, free W after E auto-aims attacker, F continues on miss, mistakes cost eye only near visible enemies (`ValencinaD.InFight`), basic attack 4× weaker without statuses, Contrappunto reads whole strike, new whites `ValencinaTalents.Incendiary` & `ValencinaTalents.BorrowedBeat`.
-- **Rohan D top-bar, 150 u snap & `RohanTalents.DamageER` (`0.6.18`)** (`RohanStand.cs`, `RohanTalents.cs`, `RohanE.cs`, `RohanPaperStack.cs`, `RohanR.cs`, `PatchNotesPanel.cs`, `RohanTalentsTests.cs`):
-  base top-bar D (15 s global through fog on enemies, then visible in range; allies/self with `RohanTalents.BeneficialArt`), `150` u snap (`RohanStandController.ForgivingTargetRadius`), `RohanTalents.DamageER` switched from +20% to INT scaling (`+0.6` E, `+0.2`/`+0.6`/`+0.44` Paper Stack, `+0.4` R); Lei Heng base HP `2200 → 2000` (`lei_heng.kv.txt`).
-- **Tohno vs Nanaya Last Arc movie** (`TohnoQteTrial.cs`, `TohnoShikiD.cs`, `QteTrialOverlay.cs`, `TohnoNanayaOpenerRig.cs`, `PureNanayaGComboView.cs`, `TohnoQteArenaView.cs`, `TohnoQteDirectorView.cs`, `TohnoLastArcMovieChoreography.cs`, `TohnoLastArcCanvas.shader`, `TohnoShikiTests.cs`):
-  added `TohnoQteOpponent.TohnoLastArcMovie` (`12.20` s + `0.45` s fade, zero QTE prompts/rings, F10 preset `Мувик: Тоно vs Наная`).
-- **Token-budget & rule hygiene** (`AGENTS.md`, `.agents/rules/*.md`, `.agents/skills/handoff/SKILL.md`):
-  compact `rg` search & filtered `git status`, `unityMCP` arg cheat sheet (no schema re-reads / `editor/state` polling),
-  `Model="flash"` for `research` subagents, contact-sheet PNG cap, layer rules switched to `trigger: manual` and `local-visual` to `model_decision`.
-- **Ilyasviel F rework & Hei balance (`0.6.18`)** (`ilyasviel.kv.txt`, `hei.kv.txt`, `hei_abilities.kv.txt`, `Modifier.cs`,
-  `SimulationCombat.cs`, `HeiTalents.cs`, `HeiQ.cs`, `HeiW.cs`, `HeiE.cs`, `HeiD.cs`, `HeiR.cs`, `HeiCombo.cs`, `PatchNotesPanel.cs`):
-  Illya F `+15%/+35%` dmg, `+50%` resource, `+1` LVL capped at `IlyasvielBlessingModifier.UpgradedLevelCap` (`2`), no item scaling;
-  Hei `Unit.HullRadius` `40`, Q `14` s / `HeiQ.TargetsProps` `false`, W `15` s, E wall-pass Y1 & `2.5` s invis (`+2` s max), `4` daggers (`9`/`6` s), G `+1` W / `0.5×` CD, surge `600` MS, `HeiTAirDrop` `3.50×`/`0.20×`.
+- **Kira combat, animation, VFX & audio overhaul** (`KiraR.cs`, `KiraT.cs`, `KiraD.cs`, `KiraExplosionVfx.cs`, `KiraRibbonTrail.cs`, `KiraWorldVfx.cs`, `KiraLoadoutView.cs`, `KiraRView.cs`, `KiraTView.cs`, `KiraAudioBank.cs`, `AbilityVisuals.Kira.cs`, `KiraTests.cs`):
+  fixed sideways ASBR clips, `thumb_click` → `spa_05_hit_ed`, `btd_*` stubs + `hha_tie_adjust`; reworked `KiraT` into 3 strictly manual D/T directional-knockback blasts (zero auto-detonation, D/T HUD highlights) and `KiraR` («Шквал Killer Queen», purged Shibobobo) into a 10-hit forward-pushing Stand Rush (`spa_04_lp`, `0.22 s` synced `barrage_end` windup, preserved cast vector + packed cue dir, Heavy grounded 3D finisher blast); added 3D gold `KiraW` coin, `KiraRibbonSystem`, `Bubble.shader`, volumetric `KiraExplosionVfx`, and authentic ASBR audio.
+- **Kira G (`KiraCombo`) 5-act 3D Cosmic Universe cinematic** (`KiraCombo.cs`, `KiraBtdCinematicView.cs`, `BtdCosmos.shader`, `BtdEyePortal.shader`):
+  4.60 s global time-stop (`KiraBtdTimeStopModifier`), pre-cinematic T−4s rewind with temporal trails, and volumetric echoes/cataclysm.
+- **Kira F (`Loadouts.SheerHeartAttack`) rework & VFX** (`KiraF.cs`, `KiraFView.cs`, `ShaBlast.shader`, `ShaReticle.shader`, `KiraFTests.cs`):
+  targetable `UnitKind.Decoy` (`520` HP), rearm standoff, `Windup → Pouncing → Fuse → RecoilHop` jump cycle (`340` blast), punt/intercept/parry flip counterplay (`28%` left-hand slow), volumetric blast & ground reticles.
+- **Pepsiman Race (`0.6.18`) & Kira talent emblem** (`PepsimanRaceState.cs`, `PatchNotesPanel.cs`, `kira_stand_emblem.png`, `TalentVisuals.Kira.cs`):
+  Pepsiman `+200` MS, drop on `200` dmg / `3` s, throw `500` / `2` s CD, R13–15 zone fix; replaced Kira placeholder crest with `960×800` Killer Queen raster emblem (`RasterEmblemCompositor`, 14 parts).
 
 ## Not committed
 

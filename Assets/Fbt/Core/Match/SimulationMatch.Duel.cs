@@ -22,6 +22,9 @@ namespace Fbt.Core
             Rounds.EventBriefing.ClearActive();
             Rounds.Duel.EndActive(-1, recordResult: false);
             ClearAllMasterDuelState();
+            if (Rounds.PepsimanRace.IsActive)
+                CleanupPepsimanRace(keepLastResult: false);
+            CleanupActiveBigPepsiCansOnRoundReset();
             Rounds.Active = false;
             Rounds.PendingNextRound = false;
             Rounds.MatchWinner = -1;

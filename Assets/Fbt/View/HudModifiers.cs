@@ -1388,6 +1388,27 @@ namespace Fbt.View
                 });
             }
 
+            if (PepsimanEventHeroModifier.Of(unit) is PepsimanEventHeroModifier pepsiEventMod)
+            {
+                var pepsiIcon = HudAssets.LoadTexture("Hud/event_pepsiman");
+                results.Add(new HudBuffInfo
+                {
+                    Key = "pepsiman-event-hero",
+                    Kind = HudBuffKind.Buff,
+                    Icon = pepsiIcon,
+                    Glyph = pepsiIcon == null ? "ПЕПСИ" : null,
+                    Badge = FormatPlus(Mathf.RoundToInt(PepsimanRaceState.HeroMoveSpeedBonus)),
+                    Remaining = -1f,
+                    Fraction = pepsiEventMod.RecentDamage > 0.5f
+                        ? Mathf.Clamp01(pepsiEventMod.RecentDamage / PepsimanRaceState.CanDropDamageThreshold)
+                        : -1f,
+                    Title = "Забег Пепсименов",
+                    Description = includeTooltipText
+                        ? $"+{PepsimanRaceState.HeroMoveSpeedBonus:0} к скорости передвижения на время ивента. При получении {PepsimanRaceState.CanDropDamageThreshold:0} урона за {PepsimanRaceState.CanDropDamageWindow:0.#} с из инвентаря выпадает случайная банка ({pepsiEventMod.RecentDamage:0}/{PepsimanRaceState.CanDropDamageThreshold:0})."
+                        : null,
+                });
+            }
+
             if (ZenitsuD.Of(unit) is ZenitsuD zd && ZenitsuTalents.HasThunderRetaliation(unit) && zd.ExecuteCooldownRemaining > 0.05f)
             {
                 results.Add(new HudBuffInfo
@@ -1409,6 +1430,7 @@ namespace Fbt.View
             CollectIkkiAbilityBuffs(unit, results, includeTooltipText);
             CollectBillyAbilityBuffs(unit, results, includeTooltipText);
             CollectRohanAbilityBuffs(unit, results, includeTooltipText);
+            CollectKiraAbilityBuffs(unit, results, includeTooltipText, viewer);
             CollectRicardoModifiers(unit, results, includeTooltipText);
             CollectMasterModifiers(world, unit, results, includeTooltipText);
             for (int u = 0; u < world.Units.Count; u++)

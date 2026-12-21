@@ -2457,7 +2457,7 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 .kit-root.compact .kit-portrait { width: 52px; height: 52px; margin-right: 10px; }
 .kit-header-texts { flex-grow: 1; flex-shrink: 1; min-width: 0; }
 .kit-title-row { flex-direction: row; justify-content: space-between; align-items: flex-start; margin-bottom: 5px; }
-.kit-title { font-size: 18px; color: var(--text-accent-bright); margin: 0; padding: 0; }
+.kit-title { font-size: 18px; color: var(--text-accent-bright); margin: 0; padding: 0; white-space: normal; }
 .kit-root.compact .kit-title { font-size: 15px; }
 .kit-subtitle { font-size: 11px; color: var(--text-muted); margin: 1px 0 0 0; padding: 0; white-space: normal; }
 .kit-toggles-row { flex-direction: row; align-items: center; flex-shrink: 0; margin-left: 8px; }
@@ -2687,7 +2687,7 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 .draft-roster-card {
     flex-direction: row; align-items: center;
     flex-grow: 1; flex-shrink: 1; flex-basis: 0;
-    min-width: 84px; max-width: 196px; height: 44px; padding: 4px 7px 4px 5px; margin-left: 3px; margin-right: 3px;
+    min-width: 64px; max-width: 196px; height: 44px; padding: 4px 7px 4px 5px; margin-left: 3px; margin-right: 3px;
     background-color: rgba(8, 12, 22, 0.82); border-width: 1px; border-color: var(--border-dim);
     border-radius: var(--radius-slot); overflow: hidden;
 }
@@ -2711,23 +2711,23 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 /* Middle Zone: Open 3D Stage + Floating Right Contract Dossier */
 .draft-mid-zone { flex-direction: row; flex-grow: 1; min-height: 0; justify-content: space-between; margin-bottom: 10px; }
 .draft-stage-hit {
-    flex-grow: 1; height: 100%; margin-right: 16px;
+    flex-grow: 1; flex-shrink: 1; min-width: 0; height: 100%; margin-right: 16px;
     flex-direction: row; justify-content: space-between; align-items: flex-end;
     padding-bottom: 6px; padding-left: 4px; padding-right: 8px;
 }
 .draft-stage-nameplate {
-    flex-direction: column; max-width: 480px;
+    flex-direction: column; flex-shrink: 1; min-width: 0; max-width: 480px; margin-right: 10px;
     padding: 8px 14px;
     border-left-width: 3px; border-left-color: var(--border-bright);
     background-color: rgba(6, 9, 16, 0.52);
 }
 .draft-stage-hero-title {
-    font-size: 32px; color: var(--text-main); letter-spacing: 1.2px; margin: 1px 0; padding: 0;
+    font-size: 32px; color: var(--text-main); letter-spacing: 1.2px; margin: 1px 0; padding: 0; white-space: normal;
     text-shadow: 0 3px 12px rgba(0, 0, 0, 0.95);
 }
 #hud-root.theme-chaldea .draft-stage-hero-title { font-size: 26px; }
-.draft-stage-hero-role { font-size: 12px; color: var(--text-muted); margin: 0 0 4px 0; padding: 0; text-shadow: 0 1px 2px black; }
-.draft-stage-master-line { font-size: 10px; -unity-font-style: bold; letter-spacing: 0.9px; color: var(--text-accent-bright); margin: 0; padding: 0; text-shadow: 0 1px 2px black; }
+.draft-stage-hero-role { font-size: 12px; color: var(--text-muted); margin: 0 0 4px 0; padding: 0; white-space: normal; text-shadow: 0 1px 2px black; }
+.draft-stage-master-line { font-size: 10px; -unity-font-style: bold; letter-spacing: 0.9px; color: var(--text-accent-bright); margin: 0; padding: 0; white-space: normal; text-shadow: 0 1px 2px black; }
 
 .draft-dossier-card {
     width: 504px; flex-shrink: 0; min-height: 0; padding: 12px 14px;
@@ -2743,18 +2743,23 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
     background-color: rgba(7, 10, 18, 0.68);
     border-width: 1px; border-color: var(--border-dim); border-radius: var(--radius-card);
 }
-.draft-quick-skill-block { flex-direction: column; flex-shrink: 0; }
+.draft-quick-skill-block { flex-direction: column; flex-shrink: 1; min-width: 0; }
 .draft-quick-sep { width: 1px; height: 34px; background-color: var(--border-dim); margin-left: 6px; margin-right: 8px; margin-top: 4px; flex-shrink: 0; }
 .draft-quick-skill-cap { font-size: 8px; -unity-font-style: bold; letter-spacing: 1.1px; color: var(--text-muted); margin-bottom: 3px; }
-.draft-quick-icons-row { flex-direction: row; flex-wrap: nowrap; }
+.draft-quick-icons-row { flex-direction: row; flex-wrap: wrap; }
 .draft-quick-icons-row .showcase-skill-tile { width: 25px; height: 25px; margin-right: 3px; margin-bottom: 3px; }
 .draft-quick-icons-row .showcase-skill-key { font-size: 7px; height: 10px; min-width: 10px; bottom: -3px; padding: 0 2px; }
 
 /* Bottom Dual Roster Pick Bar & Contract Lock-In Pod */
-.draft-roster-pod { padding: 9px 14px 10px 14px; margin-right: 14px; flex-shrink: 1; }
-.primary-phase-group .lobby-pick-card { width: 74px; height: 68px; margin-right: 6px; }
-.secondary-phase-group .lobby-pick-card { width: 56px; height: 54px; margin-right: 4px; opacity: 0.90; }
-.secondary-phase-group .lobby-pick-name { font-size: 8px; bottom: 3px; left: 2px; right: 2px; }
+.draft-roster-pod { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; max-width: 1180px; padding: 9px 12px 9px 12px; margin-right: 12px; }
+.draft-roster-block-heroes { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; }
+.draft-roster-block-masters { flex-shrink: 0; max-width: 365px; min-width: 0; }
+.draft-cards-grid { flex-wrap: wrap; margin-bottom: -5px; }
+.draft-cards-grid .lobby-pick-card { margin-bottom: 5px; }
+.primary-phase-group .lobby-pick-card { width: 64px; height: 62px; margin-right: 5px; }
+.primary-phase-group .lobby-pick-name { font-size: 9px; bottom: 4px; left: 3px; right: 3px; letter-spacing: 0.2px; }
+.secondary-phase-group .lobby-pick-card { width: 52px; height: 52px; margin-right: 4px; opacity: 0.90; }
+.secondary-phase-group .lobby-pick-name { font-size: 7.5px; bottom: 3px; left: 2px; right: 2px; letter-spacing: 0.1px; }
 .draft-card-badge {
     position: absolute; top: 3px; right: 3px; padding: 1px 4px;
     background-color: rgba(7, 10, 18, 0.92); border-width: 1px; border-color: var(--border-bright); border-radius: 2px;
@@ -2764,7 +2769,8 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 .lobby-pick-card.active.inspecting { border-color: var(--border-bright); border-width: 2px; }
 .lobby-pick-card.draft-taken { border-color: var(--border-dim); opacity: 0.44; }
 
-.draft-lock-pod { width: 386px; flex-shrink: 0; padding: 10px 14px 11px 14px; flex-direction: column; }
+.draft-lock-pod { width: 374px; flex-shrink: 0; padding: 10px 14px 11px 14px; flex-direction: column; }
+.draft-lock-pod .lobby-start-btn { font-size: 13px; letter-spacing: 1.3px; min-width: 0; flex-shrink: 1; }
 .draft-contract-pair-row { flex-direction: row; align-items: center; margin-bottom: 8px; }
 .draft-contract-mini-art {
     width: 34px; height: 34px; flex-shrink: 0;

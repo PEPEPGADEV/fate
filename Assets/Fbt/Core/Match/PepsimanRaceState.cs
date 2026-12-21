@@ -22,6 +22,7 @@ namespace Fbt.Core
         BigCanExplode = 11,
         BigCanShrink = 12,
         BigCanGrow = 13,
+        CanDrop = 14,
     }
 
     public struct PepsimanVendingSlot
@@ -38,6 +39,8 @@ namespace Fbt.Core
         public ItemId ItemId;
         public Vector2 Position;
         public float Remaining;
+        public int DropperUnitId;
+        public float DropperLockoutRemaining;
     }
 
     public struct PepsimanThrowStat
@@ -65,11 +68,18 @@ namespace Fbt.Core
         public const float VendingCooldown = 15f;
         public const float WipeTriggerSeconds = 10f;
         public const float WipeSpeedMultiplier = 3f;
-        public const float CanThrowRange = 700f;
+        public const float CanThrowRange = 500f;
+        public const float CanThrowCooldown = 2f;
         public const float CanProjectileSpeed = 1350f;
         public const float VictoryDuration = 4.2f;
         public const float GroundCanPickupRadius = 140f;
         public const float GroundCanLifetime = 45f;
+        public const float HeroMoveSpeedBonus = 200f;
+        public const float HeroMoveSpeedCap = 1000f;
+        public const float CanDropDamageThreshold = 200f;
+        public const float CanDropDamageWindow = 3f;
+        public const float DroppedCanOwnerPickupLockout = 1.5f;
+        public const float DroppedCanScatterRadius = 190f;
         public const int VendingCount = 8;
         public const int MaxGroundCans = 32;
         public const int MaxThrowStats = 32;
@@ -138,7 +148,25 @@ namespace Fbt.Core
         public sbyte LastWinnerTeam { get; internal set; } = -1;
         public int LastMvpUnitId { get; internal set; } = -1;
 
+        internal bool SavedHasCaptureZone;
+        internal bool SavedNoTimeLimit;
+        internal float SavedZoneActivationDuration;
+        internal Vector2 SavedZoneCenter;
+
         internal int NextGroundCanId = 1;
+        internal uint RngState = 0x5E951CA1u;
+
+        internal uint NextRng()
+        {
+            uint x = RngState == 0u ? 0x5E951CA1u : RngState;
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            RngState = x != 0u ? x : 0x5E951CA1u;
+            return RngState;
+        }
+
+        internal float NextRngFloat() => (NextRng() & 0x00FFFFFFu) / 16777216f;
 
         // Runtime-cached nav polylines (deterministically rebuilt from Start/Target + MapNavGrid).
         internal readonly List<Vector2> Route0 = new List<Vector2>(64);
@@ -211,6 +239,10 @@ namespace Fbt.Core
             Route1.Clear();
             Route0Length = Route1Length = 0f;
             RoutesBuilt = false;
+            SavedHasCaptureZone = false;
+            SavedNoTimeLimit = false;
+            SavedZoneActivationDuration = 0f;
+            SavedZoneCenter = default;
             if (!keepLastResult)
             {
                 LastWinnerTeam = -1;
@@ -226,6 +258,7 @@ namespace Fbt.Core
             Start1Pos = DefaultTeam1Start;
             Target1Pos = DefaultTeam1Goal;
             NextGroundCanId = 1;
+            RngState = 0x5E951CA1u;
         }
 
         internal bool HasSnapshotState => IsActive || LastWinnerTeam >= 0 || LastMvpUnitId >= 0;
@@ -309,10 +342,19 @@ namespace Fbt.Core
             if (IsActive) flags |= 1 << 0;
             if (HasStartedRunning) flags |= 1 << 1;
             if (WipeFastForwardActive) flags |= 1 << 2;
+            if (IsActive && SavedHasCaptureZone) flags |= 1 << 3;
+            if (IsActive && SavedNoTimeLimit) flags |= 1 << 4;
             w.Write(flags);
             w.Write(LastWinnerTeam);
             w.Write((short)LastMvpUnitId);
             if (!IsActive) return;
+
+            if (SavedHasCaptureZone)
+            {
+                w.Write(SavedZoneActivationDuration);
+                w.Write(SavedZoneCenter.X);
+                w.Write(SavedZoneCenter.Y);
+            }
 
             w.Write(StartDelayRemaining);
             w.Write(ElapsedRaceSeconds);
@@ -346,6 +388,7 @@ namespace Fbt.Core
             }
 
             w.Write(NextGroundCanId);
+            w.Write(RngState);
             byte gcCount = (byte)Math.Min(GroundCans.Count, MaxGroundCans);
             w.Write(gcCount);
             for (int i = 0; i < gcCount; i++)
@@ -356,6 +399,8 @@ namespace Fbt.Core
                 w.Write(gc.Position.X);
                 w.Write(gc.Position.Y);
                 w.Write(gc.Remaining);
+                w.Write((short)gc.DropperUnitId);
+                w.Write(gc.DropperLockoutRemaining);
             }
 
             byte tsCount = (byte)Math.Min(ThrowStats.Count, MaxThrowStats);
@@ -370,10 +415,12 @@ namespace Fbt.Core
         internal void Read(BinaryReader r)
         {
             byte flags = r.ReadByte();
-            if ((flags & ~0x07) != 0) throw new InvalidDataException("Bad pepsiman race flags.");
+            if ((flags & ~0x1F) != 0) throw new InvalidDataException("Bad pepsiman race flags.");
             bool active = (flags & (1 << 0)) != 0;
             bool running = (flags & (1 << 1)) != 0;
             bool ff = (flags & (1 << 2)) != 0;
+            bool savedHasCap = (flags & (1 << 3)) != 0;
+            bool savedNoLimit = (flags & (1 << 4)) != 0;
             sbyte lastWinner = r.ReadSByte();
             int lastMvp = r.ReadInt16();
             if (lastWinner < -1 || lastWinner > 1 || lastMvp < -1)
@@ -391,8 +438,24 @@ namespace Fbt.Core
             IsActive = true;
             HasStartedRunning = running;
             WipeFastForwardActive = ff;
+            SavedHasCaptureZone = savedHasCap;
+            SavedNoTimeLimit = savedNoLimit;
             LastWinnerTeam = lastWinner;
             LastMvpUnitId = lastMvp;
+
+            if (savedHasCap)
+            {
+                SavedZoneActivationDuration = r.ReadSingle();
+                SavedZoneCenter = new Vector2(r.ReadSingle(), r.ReadSingle());
+                if (!(SavedZoneActivationDuration >= 0f && SavedZoneActivationDuration <= RoundState.RoundDuration + 1f)
+                    || float.IsNaN(SavedZoneActivationDuration) || !Simulation.IsFinite(SavedZoneCenter))
+                    throw new InvalidDataException("Bad pepsiman saved capture zone state.");
+            }
+            else
+            {
+                SavedZoneActivationDuration = 0f;
+                SavedZoneCenter = default;
+            }
 
             StartDelayRemaining = r.ReadSingle();
             ElapsedRaceSeconds = r.ReadSingle();
@@ -452,6 +515,7 @@ namespace Fbt.Core
             }
 
             NextGroundCanId = r.ReadInt32();
+            RngState = r.ReadUInt32();
             int gcCount = r.ReadByte();
             if (gcCount > MaxGroundCans) throw new InvalidDataException("Bad pepsiman ground can count.");
             GroundCans.Clear();
@@ -461,8 +525,12 @@ namespace Fbt.Core
                 byte itemByte = r.ReadByte();
                 var pos = new Vector2(r.ReadSingle(), r.ReadSingle());
                 float rem = r.ReadSingle();
+                int dropperId = r.ReadInt16();
+                float lockout = r.ReadSingle();
                 if (itemByte > (byte)ItemCatalog.MaxItemId || !Simulation.IsFinite(pos)
-                    || !(rem >= 0f && rem <= GroundCanLifetime + 1f) || float.IsNaN(rem))
+                    || !(rem >= 0f && rem <= GroundCanLifetime + 1f) || float.IsNaN(rem)
+                    || dropperId < -1
+                    || !(lockout >= 0f && lockout <= DroppedCanOwnerPickupLockout + 1f) || float.IsNaN(lockout))
                     throw new InvalidDataException("Bad pepsiman ground can.");
                 GroundCans.Add(new PepsimanGroundCan
                 {
@@ -470,6 +538,8 @@ namespace Fbt.Core
                     ItemId = (ItemId)itemByte,
                     Position = pos,
                     Remaining = rem,
+                    DropperUnitId = dropperId,
+                    DropperLockoutRemaining = lockout,
                 });
             }
 

@@ -137,6 +137,142 @@ namespace Fbt.Core
         }
     }
 
+    public struct PepsimanDamageEntry
+    {
+        public float Amount;
+        public float Remaining;
+    }
+
+    /// <summary>
+    /// Applied to every round hero for the duration of the Round 12 Pepsiman Race:
+    /// grants +200 move speed (raising the cap to 1000) and tracks incoming damage over a 3 s sliding window
+    /// so crossing 200 damage knocks a random Pepsi/Cola can out of the hero's inventory.
+    /// </summary>
+    public sealed class PepsimanEventHeroModifier : Modifier
+    {
+        public const int MaxDamageEntries = 64;
+        const float BucketMergeWindow = 0.05f;
+
+        public readonly List<PepsimanDamageEntry> DamageEntries = new List<PepsimanDamageEntry>(8);
+        public float RecentDamage { get; internal set; }
+
+        public override bool InfiniteDuration => true;
+        public override bool SurvivesDeath => true;
+        public override bool SurvivesRoundReset => false;
+        public override float MoveSpeedBonus => PepsimanRaceState.HeroMoveSpeedBonus;
+        public override float MoveSpeedCap => PepsimanRaceState.HeroMoveSpeedCap;
+
+        public static PepsimanEventHeroModifier Of(Unit u)
+        {
+            if (u == null) return null;
+            for (int i = 0; i < u.modifiers.Count; i++)
+                if (u.modifiers[i] is PepsimanEventHeroModifier m) return m;
+            return null;
+        }
+
+        internal void ClearDamageWindow()
+        {
+            DamageEntries.Clear();
+            RecentDamage = 0f;
+        }
+
+        internal bool RecordDamageAndCheckThreshold(float amount)
+        {
+            if (!(amount > 0f)) return false;
+            float window = PepsimanRaceState.CanDropDamageWindow;
+            if (DamageEntries.Count > 0)
+            {
+                int lastIdx = DamageEntries.Count - 1;
+                var last = DamageEntries[lastIdx];
+                if (window - last.Remaining <= BucketMergeWindow)
+                {
+                    last.Amount += amount;
+                    DamageEntries[lastIdx] = last;
+                }
+                else
+                {
+                    AddEntry(amount, window);
+                }
+            }
+            else
+            {
+                AddEntry(amount, window);
+            }
+
+            RecomputeRecentDamage();
+            if (RecentDamage >= PepsimanRaceState.CanDropDamageThreshold - 1e-4f)
+            {
+                ClearDamageWindow();
+                return true;
+            }
+            return false;
+        }
+
+        void AddEntry(float amount, float remaining)
+        {
+            if (DamageEntries.Count >= MaxDamageEntries)
+            {
+                // Merge the two oldest buckets so we never lose tracked damage or exceed the snapshot cap.
+                var merged = DamageEntries[1];
+                merged.Amount += DamageEntries[0].Amount;
+                DamageEntries[1] = merged;
+                DamageEntries.RemoveAt(0);
+            }
+            DamageEntries.Add(new PepsimanDamageEntry { Amount = amount, Remaining = remaining });
+        }
+
+        void RecomputeRecentDamage()
+        {
+            float sum = 0f;
+            for (int i = 0; i < DamageEntries.Count; i++)
+                sum += DamageEntries[i].Amount;
+            RecentDamage = sum;
+        }
+
+        internal void StepDamageWindow(float dt)
+        {
+            if (DamageEntries.Count == 0 || !(dt > 0f)) return;
+            for (int i = DamageEntries.Count - 1; i >= 0; i--)
+            {
+                var e = DamageEntries[i];
+                e.Remaining -= dt;
+                if (e.Remaining <= 1e-4f) DamageEntries.RemoveAt(i);
+                else DamageEntries[i] = e;
+            }
+            RecomputeRecentDamage();
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            byte cnt = (byte)Math.Min(DamageEntries.Count, MaxDamageEntries);
+            w.Write(cnt);
+            for (int i = 0; i < cnt; i++)
+            {
+                w.Write(DamageEntries[i].Amount);
+                w.Write(DamageEntries[i].Remaining);
+            }
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            int cnt = r.ReadByte();
+            if (cnt > MaxDamageEntries) throw new InvalidDataException("Bad pepsiman event hero damage entry count.");
+            DamageEntries.Clear();
+            float sum = 0f;
+            for (int i = 0; i < cnt; i++)
+            {
+                float amt = r.ReadSingle();
+                float rem = r.ReadSingle();
+                if (!float.IsFinite(amt) || amt <= 0f || amt > 100000f
+                    || !float.IsFinite(rem) || rem < 0f || rem > PepsimanRaceState.CanDropDamageWindow + 1f)
+                    throw new InvalidDataException("Bad pepsiman event hero damage entry.");
+                DamageEntries.Add(new PepsimanDamageEntry { Amount = amt, Remaining = rem });
+                sum += amt;
+            }
+            RecentDamage = sum;
+        }
+    }
+
     /// <summary>Slot 0 (Q) on <see cref="Loadouts.BigPepsiCanVehicle"/>: detonates the can immediately.</summary>
     public sealed class BigPepsiCanDetonateAbility : Ability
     {

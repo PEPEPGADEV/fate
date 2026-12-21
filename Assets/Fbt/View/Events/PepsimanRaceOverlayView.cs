@@ -948,6 +948,12 @@ namespace Fbt.View
                     if (ownUnit != null && unit != null && unit.OwnerUnitId == ownUnit.Id)
                         FollowCamera.Shake(16f, 0.16f);
                     break;
+                case PepsimanCueKind.CanDrop:
+                    Play3D(SfxCanOpen, worldPos, 0.95f);
+                    SpawnTransientRing(worldPos, 1.8f, 0.35f, new Color(1f, 0.78f, 0.22f, 0.95f));
+                    SpawnFizzyBurst(worldPos + Vector3.up * 0.6f, new Color(1f, 0.80f, 0.24f, 0.95f), new Color(0.95f, 0.98f, 1f, 0.95f),
+                        count: 16, minSpeed: 2.2f, maxSpeed: 5.5f, minSize: 0.20f, maxSize: 0.45f, lifetime: 0.35f, radius: 0.45f);
+                    break;
             }
         }
 

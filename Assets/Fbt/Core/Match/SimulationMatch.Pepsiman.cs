@@ -81,11 +81,21 @@ namespace Fbt.Core
         internal void BeginPepsimanRaceEvent()
         {
             var race = Rounds.PepsimanRace;
+            bool prevHasCap = race.IsActive ? race.SavedHasCaptureZone : Rounds.HasCaptureZone;
+            bool prevNoLimit = race.IsActive ? race.SavedNoTimeLimit : Rounds.NoTimeLimit;
+            float prevActDur = race.IsActive ? race.SavedZoneActivationDuration : Rounds.ZoneActivationDuration;
+            Vector2 prevCenter = race.IsActive ? race.SavedZoneCenter : Rounds.ZoneCenter;
             race.ClearActive(keepLastResult: false);
             race.IsActive = true;
+            race.SavedHasCaptureZone = prevHasCap;
+            race.SavedNoTimeLimit = prevNoLimit;
+            race.SavedZoneActivationDuration = prevActDur;
+            race.SavedZoneCenter = prevCenter;
             race.HasStartedRunning = false;
             race.StartDelayRemaining = PepsimanRaceState.StartDelay;
             race.ElapsedRaceSeconds = 0f;
+            uint seed = ((uint)Tick * 2654435761u) ^ 0x5E951CA1u;
+            race.RngState = seed != 0u ? seed : 0x5E951CA1u;
 
             // Disable normal round capture zone during the Pepsiman Race.
             Rounds.HasCaptureZone = false;
@@ -146,8 +156,29 @@ namespace Fbt.Core
                 };
             }
 
+            EnsurePepsimanEventHeroModifiers();
+
             if (!suppressNextPepsimanBriefing)
                 BeginEventBriefing(RoundEventId.Round12Pepsiman);
+        }
+
+        void EnsurePepsimanEventHeroModifiers(float dt = 0f)
+        {
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!IsRoundHero(u)) continue;
+                var mod = PepsimanEventHeroModifier.Of(u);
+                if (mod == null)
+                {
+                    mod = new PepsimanEventHeroModifier { Parent = u, Caster = u };
+                    u.modifiers.Add(mod);
+                }
+                else if (dt > 0f)
+                {
+                    mod.StepDamageWindow(dt);
+                }
+            }
         }
 
         Vector2 ResolveArenaSpot(Vector2 preferred, Vector2 fallback)
@@ -226,6 +257,8 @@ namespace Fbt.Core
                     FinishPepsimanRace(race.VictoryTeam);
                 return;
             }
+
+            EnsurePepsimanEventHeroModifiers(dt);
 
             // 1. Tick 8 vending machine cooldowns and sync their modifier fields.
             for (int i = 0; i < PepsimanRaceState.VendingCount; i++)
@@ -419,6 +452,8 @@ namespace Fbt.Core
                     race.GroundCans.RemoveAt(i);
                     continue;
                 }
+                if (gc.DropperLockoutRemaining > 0f)
+                    gc.DropperLockoutRemaining = gc.DropperLockoutRemaining - dt <= 1e-4f ? 0f : gc.DropperLockoutRemaining - dt;
                 race.GroundCans[i] = gc;
 
                 // Pick up by closest living hero within pickup radius with a free main slot (or matching stack).
@@ -428,6 +463,7 @@ namespace Fbt.Core
                 {
                     var u = units[uIdx];
                     if (!IsRoundHero(u) || !u.IsAlive || u.IsHiddenFromMap) continue;
+                    if (gc.DropperLockoutRemaining > 1e-4f && u.Id == gc.DropperUnitId) continue;
                     float dSq = Vector2.DistanceSquared(u.Position, gc.Position);
                     if (dSq > bestDistSq) continue;
                     if (!CanFitPepsimanCanInMain(u, gc.ItemId)) continue;
@@ -451,6 +487,114 @@ namespace Fbt.Core
                 if (slot.Id == id && !slot.Projected && ItemCatalog.IsStackable(id)) return true;
             }
             return false;
+        }
+
+        static bool HasPepsimanCanInMain(Unit hero, ItemId id)
+        {
+            for (int s = 0; s < ItemCatalog.MainSlotCount; s++)
+                if (hero.inventory[s].Id == id) return true;
+            return false;
+        }
+
+        internal void OnPepsimanHeroTookDamage(Unit hero, Unit source, float dealt)
+        {
+            if (!IsAuthority || !Rounds.PepsimanRace.IsActive || Rounds.PepsimanRace.IsVictoryCelebration) return;
+            if (hero == null || !IsRoundHero(hero) || !(dealt > 0f)) return;
+            if (source != null && source.Team == hero.Team) return;
+
+            var mod = PepsimanEventHeroModifier.Of(hero);
+            if (mod == null)
+            {
+                mod = new PepsimanEventHeroModifier { Parent = hero, Caster = hero };
+                hero.modifiers.Add(mod);
+            }
+
+            bool triggered = mod.RecordDamageAndCheckThreshold(dealt);
+            if (!hero.IsAlive) mod.ClearDamageWindow();
+            if (triggered)
+                TryDropRandomPepsimanCanFromHero(hero);
+        }
+
+        void TryDropRandomPepsimanCanFromHero(Unit hero)
+        {
+            int totalCans = 0;
+            for (int s = 0; s < hero.inventory.Length; s++)
+            {
+                var slot = hero.inventory[s];
+                if (!slot.IsEmpty && ItemCatalog.IsPepsimanEventCan(slot.Id))
+                    totalCans += Math.Max(1, (int)slot.Charges);
+            }
+            if (totalCans <= 0) return;
+
+            var race = Rounds.PepsimanRace;
+            int pick = (int)(race.NextRng() % (uint)totalCans);
+            int pickedSlot = -1;
+            for (int s = 0; s < hero.inventory.Length; s++)
+            {
+                var slot = hero.inventory[s];
+                if (slot.IsEmpty || !ItemCatalog.IsPepsimanEventCan(slot.Id)) continue;
+                int count = Math.Max(1, (int)slot.Charges);
+                if (pick < count)
+                {
+                    pickedSlot = s;
+                    break;
+                }
+                pick -= count;
+            }
+            if (pickedSlot < 0) return;
+
+            ItemId canId = hero.inventory[pickedSlot].Id;
+            int remainingCharges = hero.inventory[pickedSlot].Charges - 1;
+            if (remainingCharges <= 0)
+                hero.inventory[pickedSlot].Clear();
+            else
+                hero.inventory[pickedSlot].Charges = (ushort)remainingCharges;
+
+            if (hero.PendingItemId == canId && !HasPepsimanCanInMain(hero, canId))
+                hero.ClearPendingItem();
+
+            float baseAngle = race.NextRngFloat() * MathF.PI * 2f;
+            Vector2 dropPos = ResolvePepsimanCanDropPosition(hero.Position, baseAngle, PepsimanRaceState.DroppedCanScatterRadius);
+
+            if (race.GroundCans.Count >= PepsimanRaceState.MaxGroundCans)
+            {
+                int oldestIdx = 0;
+                float minRem = race.GroundCans[0].Remaining;
+                for (int i = 1; i < race.GroundCans.Count; i++)
+                {
+                    if (race.GroundCans[i].Remaining < minRem)
+                    {
+                        minRem = race.GroundCans[i].Remaining;
+                        oldestIdx = i;
+                    }
+                }
+                race.GroundCans.RemoveAt(oldestIdx);
+            }
+
+            race.GroundCans.Add(new PepsimanGroundCan
+            {
+                Id = race.NextGroundCanId++,
+                ItemId = canId,
+                Position = dropPos,
+                Remaining = PepsimanRaceState.GroundCanLifetime,
+                DropperUnitId = hero.Id,
+                DropperLockoutRemaining = PepsimanRaceState.DroppedCanOwnerPickupLockout,
+            });
+            EmitEvent(hero.Id, SimEventKind.PepsimanCue, -1, default, dropPos, (int)PepsimanCueKind.CanDrop);
+        }
+
+        Vector2 ResolvePepsimanCanDropPosition(Vector2 origin, float baseAngle, float radius)
+        {
+            Vector2 firstCandidate = origin + new Vector2(MathF.Cos(baseAngle), MathF.Sin(baseAngle)) * radius;
+            if (Nav == null || !Nav.IsLoaded) return firstCandidate;
+            for (int k = 0; k < 8; k++)
+            {
+                float a = baseAngle + k * (MathF.PI * 0.25f);
+                Vector2 cand = origin + new Vector2(MathF.Cos(a), MathF.Sin(a)) * radius;
+                if (Nav.IsWalkablePoint(cand.X, cand.Y) && Nav.ZoneId(cand.X, cand.Y) == MapNavGrid.ZoneArena)
+                    return cand;
+            }
+            return Nav.NearestFree(firstCandidate, MapNavGrid.ZoneArena);
         }
 
         internal void HandlePepsimanVendingHit(Unit machine, Unit source)
@@ -488,6 +632,8 @@ namespace Fbt.Core
                     ItemId = canId,
                     Position = dropPos,
                     Remaining = PepsimanRaceState.GroundCanLifetime,
+                    DropperUnitId = -1,
+                    DropperLockoutRemaining = 0f,
                 });
             }
             EmitEvent(machine.Id, SimEventKind.PepsimanCue, -1, default, machine.Position, (int)PepsimanCueKind.VendingDispense);
@@ -520,19 +666,21 @@ namespace Fbt.Core
             if (!Rounds.PepsimanRace.IsActive) return false;
             var target = GetUnit(targetUnitId);
             if (!IsValidPepsimanCanTarget(caster, canId, target)) return false;
+            if (!TryGetItemCastOrigin(caster, canId, target.Position, out var origin))
+                origin = caster.Position;
 
-            float distSq = Vector2.DistanceSquared(caster.Position, target.Position);
-            float maxR = PepsimanRaceState.CanThrowRange + target.HullRadius + 40f;
+            float distSq = Vector2.DistanceSquared(origin, target.Position);
+            float maxR = PepsimanRaceState.CanThrowRange + 1f;
             if (distSq > maxR * maxR) return false;
 
-            ConsumeItemCharge(caster, slot, canId, cd: 0.25f);
+            ConsumeItemCharge(caster, slot, canId, cd: PepsimanRaceState.CanThrowCooldown);
 
             // Launch an unblockable, unparriable tracking projectile that spins in flight and applies speed on arrival.
             var pp = ProjectileParams.Tracking(target.Id, radius: 48f, level: 0, dieWithSource: false);
             pp.CollideWithAttacks = false;
             var proj = LaunchTrackingProjectile(caster, null, target,
                 speed: PepsimanRaceState.CanProjectileSpeed, duration: 4.5f, pp,
-                distance: 4500f, slowImmune: true, origin: caster.Position, sourceItem: canId);
+                distance: 4500f, slowImmune: true, origin: origin, sourceItem: canId);
             if (proj != null)
             {
                 var updated = proj.Params;
@@ -610,19 +758,36 @@ namespace Fbt.Core
             race.LastWinnerTeam = (sbyte)winnerTeam;
             race.LastMvpUnitId = mvpId;
             CleanupPepsimanRace(keepLastResult: true);
-            Rounds.NoTimeLimit = false;
             EndRound(winnerTeam, winnerTeam >= 0 ? RoundEndReason.PepsimanWin : RoundEndReason.PepsimanDraw);
         }
 
         internal void CleanupPepsimanRace(bool keepLastResult)
         {
             var race = Rounds.PepsimanRace;
+            if (race.IsActive)
+            {
+                Rounds.HasCaptureZone = race.SavedHasCaptureZone;
+                Rounds.NoTimeLimit = race.SavedNoTimeLimit;
+                if (race.SavedHasCaptureZone)
+                {
+                    Rounds.ZoneActivationDuration = race.SavedZoneActivationDuration;
+                    if (!Rounds.HasZoneLayout)
+                        Rounds.ZoneCenter = race.SavedZoneCenter;
+                }
+            }
             KillObjectiveIfAlive(race.Runner0Id);
             KillObjectiveIfAlive(race.Runner1Id);
             KillObjectiveIfAlive(race.TargetMachine0Id);
             KillObjectiveIfAlive(race.TargetMachine1Id);
             for (int i = 0; i < PepsimanRaceState.VendingCount; i++)
                 KillObjectiveIfAlive(race.VendingMachines[i].UnitId);
+            for (int i = 0; i < units.Count; i++)
+            {
+                var mods = units[i].modifiers;
+                for (int m = mods.Count - 1; m >= 0; m--)
+                    if (mods[m] is PepsimanEventHeroModifier)
+                        mods.RemoveAt(m);
+            }
             StripPepsimanRaceCans();
             race.ClearActive(keepLastResult);
         }

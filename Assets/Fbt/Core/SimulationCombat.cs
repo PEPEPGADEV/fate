@@ -1610,6 +1610,20 @@ namespace Fbt.Core
                         using (BeginAbilityDamageScope(source, i))
                             source.abilities[i].OnOwnerDealtDamage(this, source, target, masterDealt);
                     }
+                    var masterAttackerHero = source.Kind == UnitKind.Hero ? source : GetHero(source);
+                    if (masterAttackerHero != null && masterAttackerHero.Team != target.Team)
+                    {
+                        for (int i = 0; i < units.Count; i++)
+                        {
+                            var ally = units[i];
+                            if (ally.Kind != UnitKind.Hero || !ally.IsAlive || ally.Team != target.Team) continue;
+                            for (int a = 0; a < ally.abilities.Count; a++)
+                                if (ally.abilities[a] is IAllyDamageListener listener)
+                                {
+                                    using (Acting(ally, a)) listener.OnAllyHeroDamaged(this, ally, target, masterAttackerHero, masterDealt);
+                                }
+                        }
+                    }
                 }
                 MasterCoreAbility.Of(target)?.OnMasterDamaged(this, target);
                 return masterDealt;
@@ -1721,6 +1735,8 @@ namespace Fbt.Core
                             RecordHeroIncomingDamage(hpUnit, source, attackerHero, extraDealt, extraBarrierDealt, preResistanceAmount);
                         }
                         if (extraDealt > 0f && Dummy.Enabled) Dummy.RecordHit(this, attackerHero, hpUnit, extraDealt);
+                        if (extraDealt > 0f && Rounds.PepsimanRace.IsActive && hpUnit.Kind == UnitKind.Hero)
+                            OnPepsimanHeroTookDamage(hpUnit, source, extraDealt);
                         if (!hpUnit.IsAlive) KillWithCredit(hpUnit, attackerHero);
                     }
                     else if (delta < -1e-4f && hpUnit.IsAlive)
@@ -1844,6 +1860,8 @@ namespace Fbt.Core
                     }
                 }
                 if (Dummy.Enabled) Dummy.RecordHit(this, attackerHero, hpUnit, dealt);
+                if (Rounds.PepsimanRace.IsActive && hpUnit.Kind == UnitKind.Hero)
+                    OnPepsimanHeroTookDamage(hpUnit, source, dealt);
             }
             if (!hpUnit.IsAlive)
             {

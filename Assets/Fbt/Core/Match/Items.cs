@@ -53,6 +53,7 @@ namespace Fbt.Core
         PepsiCan = 47,
         ColaCan = 48,
         BigPepsiCan = 49,
+        KiraRelic = 50,
     }
 
     public enum ItemCombineFailReason : byte
@@ -155,6 +156,7 @@ namespace Fbt.Core
         public const string BrunoRelicKey = "item_bruno_relic";
         public const string RohanRelicKey = "item_rohan_relic";
         public const string ValencinaRelicKey = "item_valencina_relic";
+        public const string KiraRelicKey = "item_kira_relic";
         public const string ZelretchSwordKey = "item_zelretch_sword";
         public const string PigBrickKey = "item_pig_brick";
         public const string PigBrickPointKey = "item_pig_brick_point";
@@ -179,7 +181,7 @@ namespace Fbt.Core
         public const string SquashKey = "item_squash";
         public const string HitogamiRatKey = "item_hitogami_rat";
 
-        public const ItemId MaxItemId = ItemId.BigPepsiCan;
+        public const ItemId MaxItemId = ItemId.KiraRelic;
 
         public static bool IsPepsimanEventCan(ItemId id) => id == ItemId.PepsiCan || id == ItemId.ColaCan;
 
@@ -477,6 +479,7 @@ namespace Fbt.Core
             costs[(int)ItemId.DuelBigBob] = DuelState.BigBobCost;
             costs[(int)ItemId.BigBob] = DuelState.BigBobCost;
             costs[(int)ItemId.ValencinaRelic] = relicCost;
+            costs[(int)ItemId.KiraRelic] = relicCost;
 
             Array.Clear(castRanges, 0, castRanges.Length);
             castRanges[(int)ItemId.PigBrick] = KvFloat(PigBrickKey, "AbilityCastRange", 585f);
@@ -538,6 +541,7 @@ namespace Fbt.Core
             CacheItemFlags(ItemId.BrunoRelic, BrunoRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.RohanRelic, RohanRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.ValencinaRelic, ValencinaRelicKey, defaultDroppable: false);
+            CacheItemFlags(ItemId.KiraRelic, KiraRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.ZelretchSword, ZelretchSwordKey, defaultDroppable: false);
             CacheItemFlags(ItemId.BlackMarketGuard, BlackMarketGuardKey, defaultDroppable: false);
             for (int i = 0; i < SynthesisRecipes.Length; i++)
@@ -684,7 +688,7 @@ namespace Fbt.Core
             id == ItemId.IkkiRelic || id == ItemId.ZenitsuRelic || id == ItemId.VespaRelic || id == ItemId.LiShuwenRelic
             || id == ItemId.LeiHengRelic || id == ItemId.MetalBatRelic || id == ItemId.BillyRelic
             || id == ItemId.RicardoRelic || id == ItemId.HeiRelic || id == ItemId.BrunoRelic || id == ItemId.RohanRelic
-            || id == ItemId.ValencinaRelic;
+            || id == ItemId.ValencinaRelic || id == ItemId.KiraRelic;
 
         public static bool GrantsTalentCurrencyOnAcquire(ItemId id) => IsRelic(id);
 
@@ -763,6 +767,7 @@ namespace Fbt.Core
         {
             ItemId.PigBrick or ItemId.PigBrickPoint => "pig_brick",
             ItemId.TohsakaTokiomi or ItemId.Bat or ItemId.Kawarimi => "reaction_charm",
+            ItemId.PepsiCan or ItemId.ColaCan => "pepsiman_can",
             _ => null,
         };
 
@@ -785,6 +790,7 @@ namespace Fbt.Core
             Loadouts.Bruno => ItemId.BrunoRelic,
             Loadouts.Rohan => ItemId.RohanRelic,
             Loadouts.Valencina => ItemId.ValencinaRelic,
+            Loadouts.Kira => ItemId.KiraRelic,
             _ => ItemId.None,
         };
 
@@ -984,6 +990,8 @@ namespace Fbt.Core
             ItemId.MegaShadowGuard => MegaShadowGuardCooldown,
             ItemId.DuelTagIn => DuelState.TagInTeamCooldown,
             ItemId.DuelTomato => DuelState.TomatoCooldown,
+            ItemId.PepsiCan => PepsimanRaceState.CanThrowCooldown,
+            ItemId.ColaCan => PepsimanRaceState.CanThrowCooldown,
             _ => 0f,
         };
     }

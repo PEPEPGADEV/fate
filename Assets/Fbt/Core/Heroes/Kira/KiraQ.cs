@@ -1,0 +1,656 @@
+using System;
+using System.IO;
+using System.Numerics;
+
+namespace Fbt.Core
+{
+    /// <summary>
+    /// Yoshikage Kira Q (kira_q — First Bomb: Transmutation Touch):
+    /// Kira stays in full movement control while commanding Killer Queen (<see cref="Loadouts.KiraStand"/>)
+    /// to execute a fast LVL 1 Stand lunge forward. Killer Queen plants <see cref="KiraContactBombModifier"/>
+    /// on the first touched enemy (up to <see cref="MaxStacksFromQ"/> = 2, or up to <see cref="KiraContactBombModifier.MaxStacks"/> = 3
+    /// on airborne enemies with <see cref="KiraTalents.DoubleTouch"/> without interrupting their flight),
+    /// kicks hovering Stray Cat air bubbles forward, or stealthily arms the nearest intact street prop on miss.
+    /// </summary>
+    public sealed class KiraQ : Ability, IKiraStandDashOwner
+    {
+        public const string Name = "kira_q";
+        public const int MaxStacksFromQ = 2;
+        public const float StandSpawnOffset = 65f;
+        public const float StandHoldDuration = 0.42f;
+        public const float BubbleKickDetectRadius = 110f;
+        public const float BubbleKickRadius = BubbleKickDetectRadius;
+
+        public int CombatLevel { get; set; } = 1;
+        public float DashDistance { get; set; } = 380f;
+        public float DashSpeed { get; set; } = 2250f;
+        public float HitRadius { get; set; } = 88f;
+        public float PropMineRadius { get; set; } = 175f;
+        public float DamageMultiplier { get; set; } = 1.05f;
+        public float ContactDuration { get; set; } = 7.0f;
+        public int MaxContactStacks { get; set; } = MaxStacksFromQ;
+        public float PropMineDuration { get; set; } = 22.0f;
+        public float PropRevealRadius { get; set; } = 250f;
+        public float BubbleKickSpeed { get; set; } = 1550f;
+        public float BubbleKickDistance { get; set; } = 950f;
+
+        bool activeStandDash;
+        bool touchedEnemy;
+        bool kickedBubble;
+        Vector2 lungeDir = Vector2.UnitX;
+
+        public bool IsStandLunging => activeStandDash;
+
+        public static KiraQ Of(Unit owner) => owner?.FindAbility<KiraQ>();
+
+        public static KiraQ FromData()
+        {
+            var q = new KiraQ
+            {
+                CombatLevel = 1,
+                CastTime = 0.08f,
+                Cooldown = 6.0f,
+            };
+            if (HeroData.HasAbility(Name))
+            {
+                var kv = HeroData.Ability(Name);
+                var v = Kv1.Block(kv, "AbilityValues");
+                q.CombatLevel = Math.Clamp((int)Kv1.Float(kv, "CombatLevel", 1f), 0, 5);
+                q.CastTime = Math.Max(0f, Kv1.Float(v, "custom_cast_time", 0.08f));
+                q.Cooldown = Math.Max(0.25f, Kv1.Float(v, "custom_cooldown", 6.0f));
+                q.DashDistance = Math.Max(60f, Kv1.Float(v, "dash_distance", 380f));
+                q.DashSpeed = Math.Max(2250f, Kv1.Float(v, "dash_speed", 2250f));
+                q.HitRadius = Math.Max(24f, Kv1.Float(v, "hit_radius", 88f));
+                q.PropMineRadius = Math.Max(40f, Kv1.Float(v, "prop_mine_radius", 175f));
+                q.DamageMultiplier = Kv1.Float(v, "damage_multiplier", 1.05f);
+                q.ContactDuration = Math.Max(0.5f, Kv1.Float(v, "contact_duration", 7.0f));
+                q.MaxContactStacks = Math.Clamp((int)Kv1.Float(v, "max_contact_stacks", MaxStacksFromQ), 1, KiraContactBombModifier.MaxStacks);
+                q.PropMineDuration = Math.Max(1f, Kv1.Float(v, "prop_mine_duration", 22.0f));
+                q.PropRevealRadius = Math.Max(50f, Kv1.Float(v, "prop_reveal_radius", 250f));
+                q.BubbleKickSpeed = Math.Max(300f, Kv1.Float(v, "bubble_kick_speed", 1550f));
+                q.BubbleKickDistance = Math.Max(200f, Kv1.Float(v, "bubble_kick_distance", 950f));
+            }
+            return q;
+        }
+
+        public override int BaseCombatLevel => CombatLevel;
+        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostWeakCombatLevel(caster, CombatLevel);
+        public override DamageKind DamageKind => DamageKind.Magical;
+        public override float RangeHint => DashDistance;
+        public override bool AimOnHudClick => true;
+        internal override bool AllowsMovementDuringCast => true;
+        internal override bool PreservesMoveOnCast => true;
+        public override bool SuppressesDefaultCastClip(Unit caster) => caster != null && caster.MoveTarget.HasValue;
+
+        static bool IsStandBlocked(Simulation sim, Unit caster)
+        {
+            if (caster == null) return true;
+            if (KiraCombo.Of(caster)?.LocksStand == true) return true;
+            var ctrl = KiraStandController.Of(caster);
+            var evalSim = sim ?? caster.ownerSim;
+            return ctrl != null && evalSim != null && ctrl.IsStandStunned(evalSim);
+        }
+
+        public override bool IsLocked(Simulation sim, Unit caster) =>
+            IsStandBlocked(sim, caster);
+
+        public override bool IsReadyFor(Unit caster) =>
+            IsReady && !IsStandBlocked(caster?.ownerSim, caster);
+
+        public override bool IsReadyFor(Simulation sim, Unit caster) =>
+            IsReady && !IsStandBlocked(sim, caster);
+
+        protected internal override bool CanCast(Simulation sim, Unit caster) =>
+            !IsStandBlocked(sim, caster);
+
+        protected internal override bool CanCompleteCast(Simulation sim, Unit caster, CastTarget target) =>
+            caster != null && caster.IsAlive && !IsStandBlocked(sim, caster);
+
+        public override float EffectiveCooldown(Unit caster)
+        {
+            float baseCd = Math.Max(
+                0.25f,
+                Cooldown - (caster != null && caster.HasTalent(KiraTalents.QuickTouch) ? KiraTalents.QuickTouchCooldownReduction : 0f));
+            return caster != null ? baseCd * caster.CooldownMultiplier : baseCd;
+        }
+
+        protected internal override void OnCastStart(Simulation sim, Unit caster)
+        {
+            if (caster == null) return;
+            if (!caster.MoveTarget.HasValue && caster.Dash == null
+                && Simulation.TryDirection(caster.Position, caster.CastTarget.Point, out var dir, out _))
+            {
+                Simulation.Face(caster, dir, instant: true);
+            }
+        }
+
+        protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
+        {
+            if (sim == null || caster == null || !caster.IsAlive || IsStandBlocked(sim, caster))
+                return;
+
+            var ctrl = KiraStandController.Of(caster);
+            if (ctrl == null) return;
+
+            var fallbackFwd = Simulation.SafeForward(caster);
+            var dir = Simulation.SafeDirection(caster.Position, target.Point, fallbackFwd, out double aimDist);
+            if (aimDist < 1.0)
+                dir = fallbackFwd;
+            dir = Simulation.SafeForwardOr(dir, Vector2.UnitX);
+
+            if (!caster.MoveTarget.HasValue && caster.Dash == null)
+                Simulation.Face(caster, dir, instant: true);
+
+            // Clean up any overlapping Stand lunge (e.g. under Wtf rapid-fire mode) before launching a new one.
+            var prevStand = ctrl.GetActiveStand(sim);
+            if (activeStandDash && prevStand?.Dash != null)
+            {
+                activeStandDash = false;
+                sim.EndDash(prevStand, DashEnd.Interrupted);
+            }
+
+            var desiredStart = ctrl.ClampToLeash(caster, caster.Position + dir * StandSpawnOffset);
+            if (sim.Nav != null && sim.Nav.IsLoaded)
+                desiredStart = sim.ClampBlink(caster.Position, desiredStart);
+
+            var stand = ctrl.CommandStand(
+                sim,
+                caster,
+                desiredStart,
+                dir,
+                KiraStandAction.TouchStrike,
+                holdDuration: StandHoldDuration,
+                respectLeash: true);
+            if (stand == null || Simulation.IsEffectivelyStunned(stand))
+                return;
+
+            var standCore = KiraStandCore.Of(stand);
+            if (standCore == null) return;
+
+            // Snap Killer Queen cleanly onto the launch spot beside Kira so lunges always project straight forward from Kira.
+            if (Vector2.DistanceSquared(stand.Position, desiredStart) > 64f * 64f)
+                stand.LastTeleportTick = sim.Tick;
+            stand.Position = desiredStart;
+            for (int h = 0; h < stand.history.Length; h++) stand.history[h] = desiredStart;
+            stand.Knockback = null;
+            stand.MoveTarget = null;
+            Simulation.Face(stand, dir, instant: true);
+
+            float maxFromStart = Math.Max(60f, ctrl.EffectiveLeashRange(caster) - StandSpawnOffset - 6f);
+            float effectiveLungeDist = Math.Min(DashDistance, maxFromStart);
+            var standTarget = ctrl.ClampToLeash(caster, desiredStart + dir * effectiveLungeDist);
+            float dashSpeed = Math.Max(200f, DashSpeed);
+            float dashDur = Math.Max(0.10f, effectiveLungeDist / dashSpeed);
+
+            ctrl.Returning = false;
+            ctrl.AnchorPosition = standTarget;
+            ctrl.AnchorFacing = dir;
+            ctrl.AnchorOverrideRemaining = Math.Max(StandHoldDuration, dashDur + 0.22f);
+            ctrl.ActiveRemaining = Math.Max(ctrl.ActiveRemaining, dashDur + 1.8f);
+            standCore.SetAction(KiraStandAction.TouchStrike, Math.Max(StandHoldDuration, dashDur + 0.22f), standTarget);
+
+            activeStandDash = true;
+            touchedEnemy = false;
+            kickedBubble = false;
+            lungeDir = dir;
+
+            EmitCue(sim, caster, KiraCue.TouchLungeStart, stand.Position);
+            TryKickBubbleAlongSegment(sim, caster, caster.Position, stand.Position);
+
+            int effLvl = Simulation.BoostWeakCombatLevel(caster, CombatLevel, out int clampDelta);
+            var dp = new DashParams
+            {
+                Duration = dashDur + 0.08f,
+                HitRadius = HitRadius,
+                ForwardRadius = -1f,
+                CollisionRadius = HitRadius,
+                Level = effLvl,
+                LevelClampDelta = (sbyte)clampDelta,
+                StopOnHit = false,
+                KeepFacing = true,
+                TerrainMode = DashTerrainMode.Stop,
+            };
+
+            sim.StartDash(stand, standCore, standTarget, dashSpeed, dp);
+
+            // Point-blank fallback: if Killer Queen could not start a dash (e.g. flush against a wall or already at target),
+            // immediately resolve point-blank enemy touch / bubble kick / prop arm around stand.Position so Q never fizzles!
+            if (stand.Dash == null)
+            {
+                ResolvePointBlankFallback(sim, caster, ctrl, stand, standCore, dir, effLvl, clampDelta);
+            }
+        }
+
+        internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
+        {
+            if (!activeStandDash) return;
+            var stand = KiraStandController.Of(caster)?.GetActiveStand(sim);
+            if (stand == null || stand.Dash == null)
+                ResetLungeState();
+        }
+
+        // ── IKiraStandDashOwner ─────────────────────────────────────────────
+
+        public bool OwnsActiveStandDash(Unit owner, Unit stand) =>
+            activeStandDash && stand != null;
+
+        public float EstimateStandDashDamage(Simulation sim, Unit owner, Unit stand, DashState dash, Unit target) =>
+            sim != null && owner != null && target != null
+                ? sim.EstimateHitDamage(owner, target, DamageMultiplier * owner.Intelligence, magical: true)
+                : 0f;
+
+        public void OnStandDashStep(Simulation sim, Unit owner, Unit stand, DashState dash, Vector2 fromPos, Vector2 toPos)
+        {
+            if (!activeStandDash || sim == null || owner == null) return;
+            TryKickBubbleAlongSegment(sim, owner, fromPos, toPos);
+        }
+
+        public void OnStandDashHit(Simulation sim, Unit owner, Unit stand, Unit target)
+        {
+            if (!activeStandDash || touchedEnemy || sim == null || owner == null || !owner.IsAlive || stand == null || target == null || !target.IsAlive)
+                return;
+            if (target == owner || target == stand)
+                return;
+            if (stand.Dash?.Parried == true && target.Team == owner.Team)
+                return;
+            if (!sim.CanHitEnemy(owner, target, isDirect: true))
+                return;
+
+            int effLvl = stand.Dash != null
+                ? stand.Dash.Params.Level
+                : Simulation.BoostWeakCombatLevel(owner, CombatLevel, out _);
+            int clampDelta = stand.Dash != null ? stand.Dash.Params.LevelClampDelta : 0;
+
+            // If invoked outside SimulationDash.ResolveDashHits, explicitly check DefenseModifier first.
+            if (stand.Dash == null)
+            {
+                var seen = sim.SeenPosition(owner, target);
+                var strikeDir = Simulation.SafeDirection(stand.Position, seen, lungeDir, out _);
+                var def = sim.ResolveDefense(
+                    target,
+                    effLvl,
+                    strikeDir,
+                    stand.Position,
+                    canParry: false,
+                    out _,
+                    seen,
+                    blockedDamage: EstimateStandDashDamage(sim, owner, stand, null, target),
+                    attackerAbility: this,
+                    attacker: owner,
+                    attackLevelClampDelta: clampDelta);
+                if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
+                    return;
+            }
+
+            ApplyTouchOnTarget(sim, owner, stand, target, effLvl);
+
+            if (stand.Dash != null)
+                sim.EndDash(stand, DashEnd.Hit);
+        }
+
+        public void OnStandDashFinish(Simulation sim, Unit owner, Unit stand, DashState dash, DashEnd reason)
+        {
+            if (!activeStandDash) return;
+
+            if (sim != null && owner != null && owner.IsAlive && stand != null)
+            {
+                var endPos = stand.Position;
+                if (reason != DashEnd.Stunned && reason != DashEnd.Interrupted)
+                    TryKickBubbleAlongSegment(sim, owner, dash != null ? dash.From : endPos, endPos);
+
+                bool blockedOrInterrupted = reason == DashEnd.Stunned
+                    || reason == DashEnd.Blocked
+                    || reason == DashEnd.Parried
+                    || reason == DashEnd.Collide
+                    || reason == DashEnd.Interrupted;
+
+                if (!touchedEnemy && !kickedBubble && !blockedOrInterrupted)
+                {
+                    if (!TryArmNearestIntactProp(sim, owner, endPos))
+                        EmitCue(sim, owner, KiraCue.TouchWhiff, endPos);
+                }
+
+                if (stand.IsAlive && !Simulation.IsEffectivelyStunned(stand) && KiraStandController.Of(owner) is KiraStandController ctrl)
+                {
+                    var holdSpot = ctrl.ClampToLeash(owner, endPos);
+                    ctrl.AnchorPosition = holdSpot;
+                    ctrl.AnchorFacing = lungeDir;
+                    ctrl.AnchorOverrideRemaining = 0.20f;
+                    KiraStandCore.Of(stand)?.SetAction(KiraStandAction.TouchStrike, 0.22f, holdSpot);
+                }
+            }
+
+            ResetLungeState();
+        }
+
+        // ── Shared Touch / Point-Blank / Bubble / Prop Resolution ───────────
+
+        void ResolvePointBlankFallback(
+            Simulation sim,
+            Unit owner,
+            KiraStandController ctrl,
+            Unit stand,
+            KiraStandCore standCore,
+            Vector2 dir,
+            int effLvl,
+            int clampDelta)
+        {
+            var standPos = stand.Position;
+            bool clashed = false;
+            var pointBlankEnemy = FindPointBlankEnemy(sim, owner, stand, dir, effLvl, clampDelta, out clashed);
+            if (pointBlankEnemy != null)
+            {
+                ApplyTouchOnTarget(sim, owner, stand, pointBlankEnemy, effLvl);
+            }
+            else if (!clashed)
+            {
+                TryKickBubbleAlongSegment(sim, owner, owner.Position, standPos);
+                if (!kickedBubble && !TryArmNearestIntactProp(sim, owner, standPos))
+                    EmitCue(sim, owner, KiraCue.TouchWhiff, standPos);
+            }
+
+            var holdSpot = ctrl.ClampToLeash(owner, standPos);
+            ctrl.AnchorPosition = holdSpot;
+            ctrl.AnchorFacing = dir;
+            ctrl.AnchorOverrideRemaining = 0.22f;
+            standCore.SetAction(KiraStandAction.TouchStrike, 0.24f, holdSpot);
+            ResetLungeState();
+        }
+
+        Unit FindPointBlankEnemy(
+            Simulation sim,
+            Unit owner,
+            Unit stand,
+            Vector2 dir,
+            int effLvl,
+            int clampDelta,
+            out bool clashed)
+        {
+            clashed = false;
+            Unit best = null;
+            float bestDistSq = float.PositiveInfinity;
+
+            for (int i = 0; i < sim.Units.Count; i++)
+            {
+                var u = sim.Units[i];
+                if (u == null || u == owner || u == stand || !u.IsAlive || !u.IsTargetable || u.IsProtected || u.IsComboProtected)
+                    continue;
+                if (!sim.CanHitEnemy(owner, u, isDirect: true))
+                    continue;
+
+                var seen = sim.SeenPosition(owner, u);
+                float reach = HitRadius + u.HullRadius;
+                float d2 = Vector2.DistanceSquared(stand.Position, seen);
+                if (d2 > reach * reach || d2 >= bestDistSq)
+                    continue;
+
+                best = u;
+                bestDistSq = d2;
+            }
+
+            if (best == null) return null;
+
+            // Respect active enemy attacking dashes (LVL clash parity; never cancel combo/stun-immune/deflecting dashes).
+            if (best.Dash is DashState td && (td.Params.Level > 0 || td.Params.ClashesAtZeroLevel)
+                && td.PendingEnd == null && !Simulation.IsEffectivelyStunned(best) && !best.IsHiddenFromMap)
+            {
+                int atkLvl = Simulation.BoostLevelAgainst(stand, best, effLvl, clampDelta, minLevel: 1);
+                int defLvl = Simulation.BoostLevelAgainst(best, stand, td.Params.Level, td.Params.LevelClampDelta, minLevel: td.Params.ClashesAtZeroLevel ? 0 : 1);
+                if (defLvl >= atkLvl)
+                {
+                    bool equal = defLvl == atkLvl;
+                    sim.EmitEvent(stand.Id, equal ? SimEventKind.AttackClash : SimEventKind.DefensePierced);
+                    if (equal && best.Dash == td)
+                    {
+                        var dashAb = td.AbilityIndex >= 0 && td.AbilityIndex < best.abilities.Count ? best.abilities[td.AbilityIndex] : null;
+                        bool protectedDash = best.IsComboAnchored
+                            || (dashAb != null && (dashAb.IsCombo || dashAb.IgnoresStunDuringDash(best, td) || dashAb.DeflectsClashingAttacks(best, td)));
+                        if (!protectedDash && !sim.KeepsUnbreakableDash(best, lost: false, -1, opponentIsCombo: false))
+                        {
+                            sim.EndDash(best, DashEnd.Collide);
+                            sim.EmitEvent(best.Id, SimEventKind.AttackClash);
+                        }
+                    }
+                    clashed = true;
+                    return null;
+                }
+            }
+
+            var seenBest = sim.SeenPosition(owner, best);
+            var strikeDir = Simulation.SafeDirection(stand.Position, seenBest, dir, out _);
+            var def = sim.ResolveDefense(
+                best,
+                effLvl,
+                strikeDir,
+                stand.Position,
+                canParry: false,
+                out _,
+                seenBest,
+                blockedDamage: EstimateStandDashDamage(sim, owner, stand, null, best),
+                attackerAbility: this,
+                attacker: owner,
+                attackLevelClampDelta: clampDelta);
+            if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
+            {
+                clashed = true;
+                return null;
+            }
+
+            return best;
+        }
+
+        void ApplyTouchOnTarget(Simulation sim, Unit owner, Unit stand, Unit target, int hitLevel)
+        {
+            touchedEnemy = true;
+
+            // If Killer Queen touched an enemy's shared-health Stand, transfer the planted First Bomb onto its owner hero
+            // while dealing magic damage through the touched target (which shares health with the owner).
+            var bombVictim = target.SharesOwnerHealth && sim.GetHero(target) is Unit standOwner && standOwner.IsAlive && sim.CanHitEnemy(owner, standOwner)
+                ? standOwner
+                : target;
+
+            EmitCue(sim, owner, KiraCue.TouchPlant, target.Position);
+
+            if (!sim.IsAuthority) return;
+
+            int ownerAbilityIdx = owner.abilities.IndexOf(this);
+            var ownerCast = sim.CurrentCast(owner, ownerAbilityIdx);
+            using (sim.Acting(owner, this))
+            {
+                var prevHit = sim.PushActiveHit(HitVia.Dash, owner.Id, ownerAbilityIdx, hitLevel, ownerCast);
+                try
+                {
+                    float raw = DamageMultiplier * owner.Intelligence;
+                    float dealt = sim.ApplyMagicalDamage(owner, target, raw, isDirect: true);
+                    if (sim.WasHitCountered(owner, target, dealt) || sim.WasHitIntercepted(owner, target))
+                        return;
+
+                    if (bombVictim.IsAlive && KiraD.Of(owner) is KiraD d)
+                    {
+                        // DoubleTouch: +1 extra contact stack (cap raised from MaxStacksFromQ=2 to MaxStacks=3)
+                        // on enemies currently airborne in Knockback WITHOUT cancelling or modifying their Knockback!
+                        bool airborneDoubleTouch = bombVictim.Knockback != null && owner.HasTalent(KiraTalents.DoubleTouch);
+                        int stackCap = airborneDoubleTouch
+                            ? KiraContactBombModifier.MaxStacks
+                            : Math.Clamp(MaxContactStacks, 1, KiraContactBombModifier.MaxStacks);
+                        int stacksPerTouch = airborneDoubleTouch ? 2 : 1;
+
+                        var existing = KiraContactBombModifier.Of(bombVictim);
+                        int prevStacks = existing != null ? existing.Stacks : 0;
+                        int desiredStacks = Math.Max(prevStacks, Math.Min(stackCap, prevStacks + stacksPerTouch));
+                        int deltaStacks = desiredStacks - prevStacks;
+
+                        if (deltaStacks > 0 || existing == null)
+                        {
+                            d.ApplyContactStacks(sim, owner, bombVictim, Math.Max(1, deltaStacks), ContactDuration);
+                            if (KiraContactBombModifier.Of(bombVictim) is KiraContactBombModifier mod && mod.Stacks > desiredStacks)
+                                mod.Stacks = desiredStacks;
+                        }
+                        else
+                        {
+                            existing.Remaining = Math.Max(existing.Remaining, ContactDuration);
+                        }
+
+                        d.ApplyHeatMark(sim, owner, bombVictim, isChainLink: false);
+                    }
+                }
+                finally
+                {
+                    sim.activeHit = prevHit;
+                }
+            }
+        }
+
+        void TryKickBubbleAlongSegment(Simulation sim, Unit owner, Vector2 fromPos, Vector2 toPos)
+        {
+            if (kickedBubble) return;
+            var d = KiraD.Of(owner);
+            if (d == null || d.Mines.Count == 0) return;
+
+            int bestMineId = -1;
+            Vector2 bestMinePos = default;
+            float bestDist = float.PositiveInfinity;
+
+            for (int i = 0; i < d.Mines.Count; i++)
+            {
+                var m = d.Mines[i];
+                if (m.Kind != KiraMineKind.AirBubble || m.IsLaunchedProjectile) continue;
+                float segDist = Simulation.DistanceToSegment(m.Position, fromPos, toPos);
+                if (segDist <= BubbleKickRadius && segDist < bestDist)
+                {
+                    bestDist = segDist;
+                    bestMineId = m.Id;
+                    bestMinePos = m.Position;
+                }
+            }
+
+            if (bestMineId >= 0 && d.LaunchHoveringBubble(sim, owner, bestMineId, lungeDir, BubbleKickSpeed, vacuumMode: false, maxDistance: BubbleKickDistance))
+            {
+                kickedBubble = true;
+                EmitCue(sim, owner, KiraCue.BubbleKicked, bestMinePos);
+            }
+        }
+
+        bool TryArmNearestIntactProp(Simulation sim, Unit owner, Vector2 standPos)
+        {
+            var d = KiraD.Of(owner);
+            if (d == null || sim.Nav == null) return false;
+
+            int bestPropId = -1;
+            Vector2 bestPropPos = default;
+            float bestScoreSq = float.PositiveInfinity;
+
+            void ConsiderProp(int propId)
+            {
+                if (!sim.IsMapPropAvailable(propId)) return;
+                if (!sim.TryGetMapPropInfo(propId, out _, out var propPos, out float propRad, out bool isAirborne) || isAirborne)
+                    return;
+
+                float maxReach = PropMineRadius + propRad;
+                float maxReachSq = maxReach * maxReach;
+                float standDistSq = Vector2.DistanceSquared(standPos, propPos);
+                float ownerDistSq = Vector2.DistanceSquared(owner.Position, propPos);
+                if (standDistSq > maxReachSq && ownerDistSq > maxReachSq)
+                    return;
+
+                // Prefer props closest to Killer Queen's touch point, falling back to props right next to Kira.
+                float scoreSq = standDistSq <= maxReachSq ? standDistSq : (maxReachSq + ownerDistSq);
+                if (scoreSq >= bestScoreSq) return;
+                if (!d.CanPlaceMineAt(owner, propPos)) return;
+                if (IsPropAlreadyMined(d, propId)) return;
+
+                bestScoreSq = scoreSq;
+                bestPropId = propId;
+                bestPropPos = propPos;
+            }
+
+            if (sim.Nav.PropCount > 0)
+            {
+                var props = sim.Nav.Props;
+                float queryRad = PropMineRadius + 64f;
+                foreach (int idx in sim.Nav.QueryPropsInRadius(standPos, queryRad))
+                    ConsiderProp(props[idx].Id);
+                if (Vector2.DistanceSquared(standPos, owner.Position) > 32f * 32f)
+                {
+                    foreach (int idx in sim.Nav.QueryPropsInRadius(owner.Position, queryRad))
+                        ConsiderProp(props[idx].Id);
+                }
+            }
+
+            for (int i = 0; i < sim.DynamicProps.Count; i++)
+            {
+                var dp = sim.DynamicProps[i];
+                if (dp != null)
+                    ConsiderProp(dp.Id);
+            }
+
+            if (bestPropId >= 0 && d.TryAddMine(sim, owner, KiraMineKind.Prop, bestPropPos, PropMineDuration, armDelay: 0f, propId: bestPropId) >= 0)
+            {
+                EmitCue(sim, owner, KiraCue.PropArmed, bestPropPos);
+                return true;
+            }
+            return false;
+        }
+
+        static bool IsPropAlreadyMined(KiraD d, int propId)
+        {
+            for (int i = 0; i < d.Mines.Count; i++)
+                if (d.Mines[i].Kind == KiraMineKind.Prop && d.Mines[i].PropId == propId)
+                    return true;
+            return false;
+        }
+
+        void ResetLungeState()
+        {
+            activeStandDash = false;
+            touchedEnemy = false;
+            kickedBubble = false;
+            lungeDir = Vector2.UnitX;
+        }
+
+        internal override void CancelActive(Simulation sim, Unit caster)
+        {
+            if (activeStandDash && sim != null && KiraStandController.Of(caster)?.GetActiveStand(sim) is Unit stand && stand.Dash != null)
+            {
+                activeStandDash = false;
+                sim.EndDash(stand, DashEnd.Interrupted);
+            }
+            ResetLungeState();
+        }
+
+        internal override void OnOwnerKilled(Simulation sim, Unit caster) => CancelActive(sim, caster);
+        internal override void OnRoundReset(Simulation sim, Unit caster) => ResetSnapshotState();
+
+        internal override bool HasSnapshotState =>
+            activeStandDash || touchedEnemy || kickedBubble || lungeDir != Vector2.UnitX;
+
+        internal override void WriteState(BinaryWriter w)
+        {
+            byte flags = 0;
+            if (activeStandDash) flags |= 1 << 0;
+            if (touchedEnemy) flags |= 1 << 1;
+            if (kickedBubble) flags |= 1 << 2;
+            w.Write(flags);
+            w.Write(lungeDir.X);
+            w.Write(lungeDir.Y);
+        }
+
+        internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
+        {
+            byte flags = r.ReadByte();
+            float dx = r.ReadSingle();
+            float dy = r.ReadSingle();
+            if ((flags & ~0x07) != 0 || !float.IsFinite(dx) || !float.IsFinite(dy))
+                throw new InvalidDataException("Bad KiraQ state.");
+            activeStandDash = (flags & (1 << 0)) != 0;
+            touchedEnemy = (flags & (1 << 1)) != 0;
+            kickedBubble = (flags & (1 << 2)) != 0;
+            var rawDir = new Vector2(dx, dy);
+            lungeDir = MathF.Abs(rawDir.LengthSquared() - 1f) < 1e-3f
+                ? rawDir
+                : Simulation.SafeForwardOr(rawDir, Vector2.UnitX);
+        }
+
+        internal override void ResetSnapshotState() => ResetLungeState();
+    }
+}

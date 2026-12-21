@@ -1,0 +1,87 @@
+{
+  "primaryMeshSource": "sheer_heart_attack.fbx",
+  "scale": 100.0,
+  "materials": [
+    {
+      "from": "Mat_SheerHeartAttack",
+      "texture": "sheer_heart_attack.png",
+      "twoSided": true,
+      "alphaClip": false
+    },
+    {
+      "from": "Mat_SheerHeartAttackTread1",
+      "texture": "sheer_heart_attack_tread1.png",
+      "twoSided": true,
+      "alphaClip": false
+    },
+    {
+      "from": "Mat_SheerHeartAttackTread2",
+      "texture": "sheer_heart_attack_tread2.png",
+      "twoSided": true,
+      "alphaClip": false
+    }
+  ],
+  "hiddenNodes": [],
+  "clips": [
+    {
+      "name": "stand",
+      "source": "sheer_heart_attack.fbx",
+      "startFrame": 0,
+      "endFrame": 30,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.12,
+      "fadeOut": 0.12,
+      "bodygroups": []
+    },
+    {
+      "name": "stand_ready",
+      "source": "sheer_heart_attack.fbx",
+      "startFrame": 0,
+      "endFrame": 30,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.12,
+      "fadeOut": 0.12,
+      "bodygroups": []
+    },
+    {
+      "name": "walk",
+      "source": "sheer_heart_attack.fbx",
+      "startFrame": 36,
+      "endFrame": 56,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.1,
+      "fadeOut": 0.1,
+      "bodygroups": []
+    },
+    {
+      "name": "dash",
+      "source": "sheer_heart_attack.fbx",
+      "startFrame": 36,
+      "endFrame": 56,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.08,
+      "fadeOut": 0.08,
+      "bodygroups": []
+    },
+    {
+      "name": "attack_1",
+      "source": "sheer_heart_attack.fbx",
+      "startFrame": 62,
+      "endFrame": 80,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.06,
+      "fadeOut": 0.1,
+      "bodygroups": []
+    }
+  ]
+}

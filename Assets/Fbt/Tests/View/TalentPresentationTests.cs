@@ -1085,6 +1085,109 @@ namespace Fbt.View.Tests
         }
 
         [Test]
+        public void TalentTreePanel_KiraStandEmblemLayoutHasNonOverlappingNodesAndHitTesting()
+        {
+            var uxml = Resources.Load<VisualTreeAsset>("Hud/GameHud");
+            Assert.IsNotNull(uxml);
+            var root = uxml.CloneTree();
+
+            var panel = new TalentTreePanel(root, null);
+            var sim = new Simulation();
+            var kira = sim.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Kira);
+
+            panel.Open();
+            panel.Update(sim, kira);
+
+            var nodesLayer = root.Q("talent-nodes-layer");
+            Assert.IsNotNull(nodesLayer);
+            Assert.IsTrue(nodesLayer.ClassListContains("compact-nodes"), "Kira Stand emblem should enable compact node styling.");
+            Assert.IsTrue(nodesLayer.ClassListContains("emblem-pins"), "Kira Stand emblem should render minimal marker pins with direct shape hit-testing.");
+            Assert.IsTrue(TalentVisual.UsesEmblemHitTest(Loadouts.Kira));
+
+            const float stageW = 778f, stageH = 450f;
+            var stageRect = new Rect(0f, 0f, stageW, stageH);
+            var tree = TalentCatalog.KiraTree;
+            Assert.AreSame(tree, TalentCatalog.TreeForHero(Loadouts.Kira));
+            var rects = new Rect[tree.Length];
+            for (int i = 0; i < tree.Length; i++)
+            {
+                var node = root.Q($"talent-node-{i}");
+                Assert.IsNotNull(node, $"Missing Kira talent node #{i}");
+                Assert.AreEqual(PickingMode.Ignore, node.pickingMode, $"Emblem marker pin {i} should pass pointer events to stage hit-test.");
+                var pos = TalentVisual.MapNodePosition(Loadouts.Kira, tree[i], stageW, stageH);
+                Assert.AreEqual(i, TalentVisual.HitTestCustomStage(Loadouts.Kira, stageRect, pos), $"HitTest should resolve anchor of Kira node #{i}.");
+                float size = TalentVisual.NodeSize(Loadouts.Kira, tree[i].Tier, stageW, stageH);
+                rects[i] = new Rect(pos.x - size * 0.5f, pos.y - size * 0.5f, size, size);
+                Assert.GreaterOrEqual(rects[i].xMin, 0f, $"Kira node {i} overflows left edge.");
+                Assert.LessOrEqual(rects[i].xMax, stageW, $"Kira node {i} overflows right edge.");
+                Assert.GreaterOrEqual(rects[i].yMin, 0f, $"Kira node {i} overflows top edge.");
+                Assert.LessOrEqual(rects[i].yMax, stageH, $"Kira node {i} overflows bottom edge.");
+            }
+            for (int a = 0; a < rects.Length; a++)
+            {
+                for (int b = a + 1; b < rects.Length; b++)
+                    Assert.IsFalse(rects[a].Overlaps(rects[b]), $"Kira talent nodes {a} and {b} overlap ({rects[a]} vs {rects[b]}).");
+            }
+
+            // Mirror symmetry around x = 0.5 across all 7 Killer Queen bust pairs.
+            int[,] mirrorPairs = { { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 }, { 8, 10 }, { 9, 11 }, { 12, 13 } };
+            for (int r = 0; r < mirrorPairs.GetLength(0); r++)
+            {
+                var l = tree[mirrorPairs[r, 0]];
+                var ri = tree[mirrorPairs[r, 1]];
+                Assert.AreEqual(1f, l.LayoutX + ri.LayoutX, 1e-4f, $"Kira bust pair {l.Index}/{ri.Index} should mirror X.");
+                Assert.AreEqual(l.LayoutY, ri.LayoutY, 1e-4f, $"Kira bust pair {l.Index}/{ri.Index} should share Y.");
+            }
+
+            // Verify custom textured backdrop builds cleanly inside stage bounds for Kira.
+            Assert.IsTrue(TalentVisual.TryBuildCustomBackdrop(Loadouts.Kira, stageRect, 0, TalentCatalog.ValidMask, -1, -1, out var kiraTex, out var kiraBounds));
+            Assert.IsNotNull(kiraTex);
+            Assert.Greater(kiraBounds.width, 100f);
+            Assert.Greater(kiraBounds.height, 100f);
+
+            // Direct pixel shape hit-testing away from gem pins: cat ears, chest/abs/belt, feline eyes, skull shoulders, detonator arms, and empty corners.
+            static UnityEngine.Vector2 StandPos(float nx, float ny) =>
+                TalentVisual.MapNodePosition(Loadouts.Kira, new TalentNodeDef(0, "", TalentTier.White, 1, null, nx, ny), stageW, stageH);
+
+            Assert.AreEqual(0, TalentVisual.HitTestCustomStage(Loadouts.Kira, stageRect, StandPos(0.432f, 0.115f)));
+            Assert.AreEqual(4, TalentVisual.HitTestCustomStage(Loadouts.Kira, stageRect, StandPos(0.568f, 0.115f)));
+            Assert.AreEqual(1, TalentVisual.HitTestCustomStage(Loadouts.Kira, stageRect, StandPos(0.388f, 0.505f)));
+            Assert.AreEqual(5, TalentVisual.HitTestCustomStage(Loadouts.Kira, stageRect, StandPos(0.612f, 0.505f)));
+            Assert.AreEqual(2, TalentVisual.HitTestCustomStage(Loadouts.Kira, stageRect, StandPos(0.415f, 0.720f)));
+            Assert.AreEqual(6, TalentVisual.HitTestCustomStage(Loadouts.Kira, stageRect, StandPos(0.585f, 0.720f)));
+            Assert.AreEqual(3, TalentVisual.HitTestCustomStage(Loadouts.Kira, stageRect, StandPos(0.375f, 0.880f)));
+            Assert.AreEqual(7, TalentVisual.HitTestCustomStage(Loadouts.Kira, stageRect, StandPos(0.625f, 0.880f)));
+            Assert.AreEqual(8, TalentVisual.HitTestCustomStage(Loadouts.Kira, stageRect, StandPos(0.464f, 0.252f)));
+            Assert.AreEqual(10, TalentVisual.HitTestCustomStage(Loadouts.Kira, stageRect, StandPos(0.536f, 0.252f)));
+            Assert.AreEqual(9, TalentVisual.HitTestCustomStage(Loadouts.Kira, stageRect, StandPos(0.275f, 0.445f)));
+            Assert.AreEqual(11, TalentVisual.HitTestCustomStage(Loadouts.Kira, stageRect, StandPos(0.725f, 0.445f)));
+            Assert.AreEqual(12, TalentVisual.HitTestCustomStage(Loadouts.Kira, stageRect, StandPos(0.115f, 0.475f)));
+            Assert.AreEqual(12, TalentVisual.HitTestCustomStage(Loadouts.Kira, stageRect, StandPos(0.240f, 0.620f)));
+            Assert.AreEqual(13, TalentVisual.HitTestCustomStage(Loadouts.Kira, stageRect, StandPos(0.885f, 0.475f)));
+            Assert.AreEqual(13, TalentVisual.HitTestCustomStage(Loadouts.Kira, stageRect, StandPos(0.760f, 0.620f)));
+            Assert.AreEqual(-1, TalentVisual.HitTestCustomStage(Loadouts.Kira, stageRect, new UnityEngine.Vector2(8f, 8f)));
+            Assert.AreEqual(-1, TalentVisual.HitTestCustomStage(Loadouts.Kira, stageRect, new UnityEngine.Vector2(stageW - 8f, stageH - 8f)));
+
+            // Verify Yellow non-exclusion and Red arm mutual exclusion in UI classes.
+            Assert.IsTrue(sim.AddTalentCurrency(kira, TalentTier.Yellow, 4));
+            Assert.IsTrue(sim.AddTalentCurrency(kira, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(kira, 8));
+            Assert.IsTrue(sim.UnlockTalent(kira, 12));
+            panel.Update(sim, kira);
+
+            foreach (int availYellowIdx in new[] { 9, 10, 11 })
+            {
+                var el = root.Q($"talent-node-{availYellowIdx}");
+                Assert.IsFalse(el.ClassListContains("state-excluded"), $"Kira yellow {availYellowIdx} must NOT be excluded.");
+                Assert.IsTrue(el.ClassListContains("state-available"), $"Kira yellow {availYellowIdx} should remain state-available.");
+            }
+            var excludedRed = root.Q("talent-node-13");
+            Assert.IsTrue(excludedRed.ClassListContains("state-excluded"), "Kira right Red arm should show state-excluded.");
+            Assert.IsFalse(excludedRed.ClassListContains("state-available"));
+            Assert.AreEqual("✕", excludedRed.Q<Label>(className: "talent-node-badge").text);
+        }
+
+        [Test]
         public void TalentTreePanel_StaysHeroAgnostic()
         {
             string viewDir = Path.GetFullPath(Path.Combine(Application.dataPath, "Fbt/View"));
@@ -1099,6 +1202,7 @@ namespace Fbt.View.Tests
             Assert.IsFalse(Regex.IsMatch(code, @"\bHei\b") || code.Contains("HeiTalents"), "TalentTreePanel.cs must stay hero-agnostic (no Hei references).");
             Assert.IsFalse(code.Contains("Bruno"), "TalentTreePanel.cs must stay hero-agnostic (no Bruno references).");
             Assert.IsFalse(code.Contains("Rohan"), "TalentTreePanel.cs must stay hero-agnostic (no Rohan references).");
+            Assert.IsFalse(code.Contains("Kira"), "TalentTreePanel.cs must stay hero-agnostic (no Kira references).");
         }
     }
 }

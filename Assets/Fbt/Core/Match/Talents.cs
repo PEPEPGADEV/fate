@@ -421,6 +421,37 @@ namespace Fbt.Core
             new TalentNodeDef(ValencinaTalents.Candela, "valencina_candela", TalentTier.Red, 1, Array.Empty<int>(), 0.8315f, 0.1527f, RedGroup),
         };
 
+        /// <summary>
+        /// Yoshikage Kira's Killer Queen Stand bust emblem tree (normalized 1.2:1 emblem space, zero G-combo modifiers):
+        /// 8 symmetric White segments on the Stand's feline head &amp; torso (0/4 cat ears &amp; crown, 1/5 upper pectorals,
+        /// 2/6 sculpted abs, 3/7 studded waist belt), 4 Yellow nodes on the piercing feline eye sockets (8/10) and
+        /// golden skull shoulders (9/11; all learnable), and 2 mutually exclusive Red capstones on the Stand's
+        /// muscular detonator arms (12 left arm, 13 right arm; pick 1).
+        /// </summary>
+        public static readonly TalentNodeDef[] KiraTree =
+        {
+            // Left bust Whites (0..3): cat ear & crown, upper chest pec, mid-torso abs, studded waist belt
+            new TalentNodeDef(KiraTalents.CoinVelocity, "kira_white_coin_speed", TalentTier.White, 1, Array.Empty<int>(), 0.4560f, 0.1480f),
+            new TalentNodeDef(KiraTalents.VectorForce, "kira_white_vector_force", TalentTier.White, 1, Array.Empty<int>(), 0.4150f, 0.5060f),
+            new TalentNodeDef(KiraTalents.BubbleLongevity, "kira_white_bubble_life", TalentTier.White, 1, Array.Empty<int>(), 0.4360f, 0.7060f),
+            new TalentNodeDef(KiraTalents.QuickTouch, "kira_white_quick_touch", TalentTier.White, 1, Array.Empty<int>(), 0.4020f, 0.8780f),
+            // Right bust Whites (4..7): exact symmetric mirror
+            new TalentNodeDef(KiraTalents.Demolitionist, "kira_white_demolition", TalentTier.White, 1, Array.Empty<int>(), 0.5440f, 0.1480f),
+            new TalentNodeDef(KiraTalents.TrackSpeed, "kira_white_sha_speed", TalentTier.White, 1, Array.Empty<int>(), 0.5850f, 0.5060f),
+            new TalentNodeDef(KiraTalents.PinballMomentum, "kira_white_pinball", TalentTier.White, 1, Array.Empty<int>(), 0.5640f, 0.7060f),
+            new TalentNodeDef(KiraTalents.QuietLifeStride, "kira_white_quiet_life", TalentTier.White, 1, Array.Empty<int>(), 0.5980f, 0.8780f),
+
+            // Piercing feline eye sockets (8, 10) & golden cat-skull shoulders (9, 11) Yellows (all learnable)
+            new TalentNodeDef(KiraTalents.PocketChange, "kira_yellow_pocket_change", TalentTier.Yellow, 1, Array.Empty<int>(), 0.4480f, 0.2700f, NoExclusiveGroup),
+            new TalentNodeDef(KiraTalents.ReactiveTailoring, "kira_yellow_tailoring", TalentTier.Yellow, 1, Array.Empty<int>(), 0.3020f, 0.4680f, NoExclusiveGroup),
+            new TalentNodeDef(KiraTalents.HeatTrace, "kira_yellow_heat_trace", TalentTier.Yellow, 1, Array.Empty<int>(), 0.5520f, 0.2700f, NoExclusiveGroup),
+            new TalentNodeDef(KiraTalents.DoubleTouch, "kira_yellow_double_touch", TalentTier.Yellow, 1, Array.Empty<int>(), 0.6980f, 0.4680f, NoExclusiveGroup),
+
+            // Both Stand detonator arms Reds (12..13, pick 1): left arm, right arm
+            new TalentNodeDef(KiraTalents.PerfectKillGeometry, "kira_red_geometry", TalentTier.Red, 1, Array.Empty<int>(), 0.1580f, 0.6880f, RedGroup),
+            new TalentNodeDef(KiraTalents.StrayCatVacuum, "kira_red_vacuum", TalentTier.Red, 1, Array.Empty<int>(), 0.8420f, 0.6880f, RedGroup),
+        };
+
         public static IReadOnlyList<TalentNodeDef> TreeForHero(string loadout) =>
             loadout == Loadouts.Vespa ? VespaTree
             : loadout == Loadouts.LiShuwen ? LiShuwenTree
@@ -434,6 +465,7 @@ namespace Fbt.Core
             : loadout == Loadouts.Bruno ? BrunoTree
             : loadout == Loadouts.Rohan ? RohanTree
             : loadout == Loadouts.Valencina ? ValencinaTree
+            : loadout == Loadouts.Kira ? KiraTree
             : DefaultTree;
 
         public static bool TryGetNode(string loadout, int index, out TalentNodeDef node)

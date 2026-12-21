@@ -1106,6 +1106,15 @@ namespace Fbt.Core
             Register<PepsimanTargetMachineModifier>();
             Register<BigPepsiCanDriverModifier>();
             Register<BigPepsiCanVehicleModifier>();
+            Register<PepsimanEventHeroModifier>();
+            Register<KiraContactBombModifier>();
+            Register<KiraHeatMarkModifier>();
+            Register<KiraLeftHandWeightModifier>();
+            Register<KiraTailoredStrideModifier>();
+            Register<KiraBitesTheDustHostModifier>();
+            Register<KiraFatedExplosionModifier>();
+            Register<KiraRushHoldModifier>();
+            Register<KiraBtdTimeStopModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

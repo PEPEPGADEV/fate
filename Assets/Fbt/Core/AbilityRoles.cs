@@ -1205,4 +1205,14 @@ namespace Fbt.Core
         bool TryGetRhythmScale(Unit owner, out RhythmScaleState state);
         Ability StrikingOnBeat(Unit owner);
     }
+
+    /// <summary>
+    /// Role interface for abilities that record periodic authoritative simulation checkpoints and can rewind
+    /// combat state by several seconds while keeping <see cref="Simulation.Tick"/> monotonic.
+    /// </summary>
+    public interface IWorldRewindProvider
+    {
+        bool ShouldRecordWorldRewind(Simulation sim, Unit owner);
+        void OnWorldRewound(Simulation sim, Unit owner, float rewoundSeconds);
+    }
 }

@@ -171,6 +171,7 @@ namespace Fbt.View
             ItemId.BrunoRelic => LoadIcon("Hud/item_bruno_relic") ?? LoadIcon("Hud/item_hero_relic"),
             ItemId.RohanRelic => LoadIcon("Hud/item_rohan_relic") ?? LoadIcon("Hud/item_hero_relic"),
             ItemId.ValencinaRelic => LoadIcon("Hud/item_valencina_relic") ?? LoadIcon("Hud/item_hero_relic"),
+            ItemId.KiraRelic => LoadIcon("Hud/item_kira_relic") ?? LoadIcon("Hud/item_hero_relic"),
             ItemId.ZelretchSword => LoadIcon("Hud/item_zelretch_sword"),
             ItemId.PigBrick => LoadIcon("Hud/item_pig_brick"),
             ItemId.PigBrickPoint => LoadIcon("Hud/item_pig_brick_point"),
@@ -223,6 +224,7 @@ namespace Fbt.View
             ItemId.BrunoRelic => "Реликвия Бруно",
             ItemId.RohanRelic => "Реликвия Рохана",
             ItemId.ValencinaRelic => "Реликвия Валенсины",
+            ItemId.KiraRelic => "Фотография отца и Стрела",
             ItemId.ZelretchSword => "Меч Зельретча",
             ItemId.PigBrick => "Свиной кирпич (цель)",
             ItemId.PigBrickPoint => "Свиной кирпич (направл.)",
@@ -289,6 +291,8 @@ namespace Fbt.View
                     return DescribeRelic("«Но я отказываюсь!» (G)");
                 case ItemId.ValencinaRelic:
                     return DescribeRelic("Disposal (G)");
+                case ItemId.KiraRelic:
+                    return DescribeRelic("Третья бомба: Bites the Dust (G)");
                 case ItemId.ZelretchSword:
                 {
                     var master = world?.GetMaster(hero);
@@ -588,14 +592,14 @@ namespace Fbt.View
                         .Summary("Направленный бросок в союзного Пепсимена, резко ускоряющий его бег к целевому автомату.")
                         .Stat("Дальность броска", DescriptionBlocks.Val(DescriptionBlocks.Num(PepsimanRaceState.CanThrowRange, "0")))
                         .Stat("Ускорение", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(PepsimanRaceState.CanSpeedDelta, "0")}")} к скорости на {DescriptionBlocks.Val(DescriptionBlocks.Sec(PepsimanRaceState.CanBuffDuration, "0.#"))} {DescriptionBlocks.Muted("(стаки продлевают длительность)")}")
-                        .Note("Добывается из синих автоматов Пепси · передаётся союзникам · исчезает в конце раунда.")
+                        .Note($"Добывается из синих автоматов Пепси · общая перезарядка броска банок {DescriptionBlocks.Sec(PepsimanRaceState.CanThrowCooldown, "0.#")} · передаётся союзникам · исчезает в конце раунда.")
                         .ToString();
                 case ItemId.ColaCan:
                     return DescriptionBlocks.Create()
                         .Summary("Направленный бросок во вражеского Пепсимена, резко замедляющий его движение.")
                         .Stat("Дальность броска", DescriptionBlocks.Val(DescriptionBlocks.Num(PepsimanRaceState.CanThrowRange, "0")))
                         .Stat("Замедление", $"{DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(PepsimanRaceState.CanSpeedDelta, "0")}")} к скорости на {DescriptionBlocks.Val(DescriptionBlocks.Sec(PepsimanRaceState.CanBuffDuration, "0.#"))} {DescriptionBlocks.Muted("(стаки продлевают длительность)")}")
-                        .Note("Добывается из красных автоматов Колы · передаётся союзникам · исчезает в конце раунда.")
+                        .Note($"Добывается из красных автоматов Колы · общая перезарядка броска банок {DescriptionBlocks.Sec(PepsimanRaceState.CanThrowCooldown, "0.#")} · передаётся союзникам · исчезает в конце раунда.")
                         .ToString();
                 case ItemId.BigPepsiCan:
                     return DescriptionBlocks.Create()

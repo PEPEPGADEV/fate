@@ -395,10 +395,11 @@ const float KawarimiGuardDuration = 3.5f
 const float KawarimiGuardMoveSpeedPercent = 30f
 const float KawarimiGuardVisionPercent = 30f
 const string KawarimiKey = "item_kawarimi"
+const string KiraRelicKey = "item_kira_relic"
 const string LeiHengRelicKey = "item_lei_heng_relic"
 const string LiShuwenRelicKey = "item_li_shuwen_relic"
 const int MainSlotCount = 6
-const ItemId MaxItemId = ItemId.BigPepsiCan
+const ItemId MaxItemId = ItemId.KiraRelic
 const float MegaShadowGuardCooldown = 25f
 const float MegaShadowGuardDefenseDuration = 4f
 const float MegaStrashilkaSquashPopDuration = 0.3f
@@ -588,6 +589,9 @@ const string HitogamiRat = "hitogami_rat"
 const string Ikki = "ikki"
 const string IkkiHero = "npc_dota_hero_juggernaut_template"
 const string Ilyasviel = "ilyasviel"
+const string Kira = "kira"
+const string KiraHero = "npc_dota_hero_kira_template"
+const string KiraStand = "kira_stand"
 const string Kiritsugu = "kiritsugu"
 const string LeiHeng = "lei_heng"
 const string LeiHengHero = "npc_dota_hero_lei_heng_template"
@@ -609,6 +613,7 @@ const string Rohan = "rohan"
 const string RohanHero = "npc_dota_hero_rohan"
 const string RohanStand = "rohan_stand"
 static readonly IReadOnlyList<string> SandboxHeroes
+const string SheerHeartAttack = "sheer_heart_attack"
 const string Shiro = "shiro"
 const string Squash = "squash"
 const string StrashilkaHunter = "strashilka_hunter"
@@ -1044,9 +1049,11 @@ const float MasterVisionRange = 1200f
 const int MaxEvents = 64
 const int MaxHeroGold = 10000000
 const int MaxPressLag = 24
+const int MaxRewindCheckpoints = 17
 const int MaxRewindTicks = 12
 const int MaxTemporaryDynamicProps = 96
 const float ObserverWardVisionRange = 1600f
+const int RewindCheckpointIntervalTicks = 15
 const int SharedDebuffTagBleed = 3
 const int SharedDebuffTagBurn = 2
 const int SharedDebuffTagMark = 4
@@ -1106,6 +1113,7 @@ static bool IsRoundHero(Unit u)
 internal static int ItemDamageCode(ItemId itemId)
 internal static int MatchupLevelBonus(Unit actor, Unit opponent, bool isItem = false)
 internal static Order ReadBufferedOrder(BinaryReader r, Simulation sim, Unit caster, bool allowNone = false, bool allowPassiveCast = false, string errMsg = "Bad buffered order.")
+internal static Vector2 ReadFiniteVector(BinaryReader r, string name)
 internal static void ReadTargetIds(BinaryReader r, Simulation sim, List<int> ids, int forbidId = -1, bool unique = false, bool strictLessThanUnitCount = false, string errMsg = "Bad target id.")
 internal static float RouteLength(Vector2 from, List<Vector2> points)
 internal static float RouteLength(Vector2 from, ReadOnlySpan<Vector2> points)
@@ -1120,6 +1128,7 @@ internal static bool TryDirection(Vector2 from, Vector2 to, out Vector2 directio
 internal static bool TryStepEllipseEntry(float hitRadius, float forwardRadius, float along, float perpSq, float stepLength, out float entry, float targetHullRadius = 24f)
 internal static bool TryValidateInterpTrailer(ArraySegment<byte> state, out int trailerOffset, out int trailerLen, out bool paused, out sbyte pauseTeam, out bool briefingPaused)
 static bool UsesInteractiveMapProps(Unit unit)
+internal static void Write(BinaryWriter w, Vector2 v)
 internal static void WriteBufferedOrder(BinaryWriter w, Order o)
 internal static void WriteTargetIds(BinaryWriter w, IReadOnlyList<int> ids)
 bool AreConductivePropsElectrified { get; }
@@ -1194,6 +1203,7 @@ internal void CleanupPepsimanRace(bool keepLastResult)
 internal void ClearAllMasterDuelState()
 internal void ClearDustTrueSightZones()
 internal void ClearPendingClashOutcomes()
+void ClearWorldRewindBuffer()
 bool CombineItemSlots(Unit hero, int slotA, int slotB)
 void CompleteCast(Unit unit, bool notifyReaction = false)
 int ComputeGoldGain(Unit hero, int baseAmount)
@@ -1328,6 +1338,7 @@ internal void NotifyItemUsed(Unit caster, ItemId itemId = ItemId.None)
 internal bool NotifyProjectileLostClash(Projectile losing, Projectile winningProjectile, Unit winningDasher, float contactT)
 internal void NotifyUnitStunned(Unit target, Unit caster, Modifier stunModifier)
 internal void OnPepsimanCanProjectileHit(Unit source, Projectile proj)
+internal void OnPepsimanHeroTookDamage(Unit hero, Unit source, float dealt)
 void OnRoundStart()
 internal bool ParryProjectile(Projectile p, int team, Vector2 normal, Unit parrier, Unit redirectTarget = null)
 bool PlaceBlackMarketBid(Unit hero, int lotIndex, int amount)
@@ -1363,6 +1374,7 @@ void RemoveTemporaryPropsInSnowSlot(int slot)
 internal Modifier RentPooledModifier(int modTypeId)
 internal Projectile RentProjectile()
 internal void RepelEnemyProjectiles(Unit caster, Vector2 center, float radius)
+bool RequestWorldRewind(Unit requester, int abilityIndex, float secondsBack, long referenceTick = -1)
 void ResetFirstRoundForMatchStart()
 internal void ResetMapProps()
 void ResetOncePerRound(Unit hero)
@@ -1523,6 +1535,7 @@ static readonly TalentNodeDef[] BrunoTree
 static readonly TalentNodeDef[] DefaultTree
 static readonly TalentNodeDef[] HeiTree
 static readonly TalentNodeDef[] IkkiTree
+static readonly TalentNodeDef[] KiraTree
 const byte LeftYellowGroup = 1
 static readonly TalentNodeDef[] LeiHengTree
 static readonly TalentNodeDef[] LiShuwenTree
@@ -1771,6 +1784,7 @@ internal interface IIncomingHitInterceptor
 public interface IInkDrawingAbility
 public interface IItemProjectionAbility
 internal interface IKillListener
+public interface IKiraStandDashOwner
 public interface IMasterRouteAbility
 internal interface INonComboKnockbackGuardAbility
 internal interface IOutgoingDamageDeferrer
@@ -1801,6 +1815,7 @@ public interface IUniqueResourceRefillAbility
 public interface IUnitVectorTargetAbility
 public interface IVectorBounceAbility
 public interface IWallChainPreviewAbility
+public interface IWorldRewindProvider
 ```
 
 ## Fbt.Net
@@ -2537,6 +2552,7 @@ internal GameObject GetUnitModelPrefab(int unitId)
 internal void HideCinematicChromeFor(int unitId, bool hideBar = true, bool hideOutline = true)
 internal void HideCinematicMeshFor(int unitId)
 internal bool IsCinematicMeshHidden(int unitId)
+internal bool IsMatchCameraEligibleForCinematic()
 internal bool IsOverheadBarHidden(int unitId)
 internal bool IsPointVisible(Vector2 simPos)
 internal void PlayFirstPersonKnifeCombatSwing(Unit unit, bool heavy, bool backstab = false)
@@ -2549,6 +2565,7 @@ internal void QueueSideComboCamera(in UnitViews.SideComboCamera cam)
 internal void QueueSideComboCamera(Vector3 camPos, Vector3 lookTarget, float smoothRate)
 internal void RequestHeroStencilMask()
 internal Unit ResolveDrawnUnit(int unitId)
+internal GameObject ResolveHeroPrefabForCinematic(string loadout)
 internal void SetFirstPersonInspectHeld(bool held)
 internal void SetHoveredRenderers(Renderer[] renderers, Color outlineColor)
 internal void SetHoveredUnit(int unitId, Color outlineColor)

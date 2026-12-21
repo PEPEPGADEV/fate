@@ -140,10 +140,7 @@ namespace Fbt.Core
                 ClearAllMasterDuelState();
             }
             if (Rounds.PepsimanRace.IsActive)
-            {
                 CleanupPepsimanRace(keepLastResult: false);
-                Rounds.NoTimeLimit = false;
-            }
             CleanupActiveBigPepsiCansOnRoundReset();
             Rounds.EventBriefing.ClearActive();
             ReturnRoundHeroes();
@@ -274,10 +271,7 @@ namespace Fbt.Core
 
             FinishDuelOnRoundEnd(winner);
             if (Rounds.PepsimanRace.IsActive)
-            {
                 CleanupPepsimanRace(keepLastResult: false);
-                Rounds.NoTimeLimit = false;
-            }
             CleanupActiveBigPepsiCansOnRoundReset();
             ReturnRoundHeroes();
 

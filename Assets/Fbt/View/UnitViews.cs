@@ -132,6 +132,9 @@ namespace Fbt.View
         [SerializeField] GameObject tohnoShikiQiyeModel;
         [SerializeField] GameObject tohnoShikiSajuModel;
         [SerializeField] GameObject valencinaModel;
+        [SerializeField] GameObject kiraModel;
+        [SerializeField] GameObject kiraStandModel;
+        [SerializeField] GameObject sheerHeartAttackModel;
         [SerializeField] GameObject kiritsuguModel;
         [SerializeField] GameObject rinModel;
         [SerializeField] GameObject ilyasvielModel;
@@ -372,6 +375,18 @@ namespace Fbt.View
             : -1;
         internal PlayerInput Input => playerInput;
 
+        internal GameObject ResolveHeroPrefabForCinematic(string loadout) => ResolveHeroPrefab(loadout);
+
+        internal bool IsMatchCameraEligibleForCinematic()
+        {
+            if (net == null) return true;
+            if (net.CurrentLobbyPhase != LobbyPhase.InMatch) return false;
+            var world = boundClient?.World;
+            if (world != null && world.Rounds.Enabled && world.Rounds.MatchEnded) return false;
+            if (net.CanPreview && net.PreviewPodium) return false;
+            return true;
+        }
+
         internal bool ShouldSuppressGlobalComboCue(Unit caster, bool hidden)
         {
             if (caster == null) return false;
@@ -451,6 +466,36 @@ namespace Fbt.View
 #endif
                 return unitModel;
             }
+            if (loadout == Loadouts.Kira)
+            {
+                if (kiraModel != null) { hasDedicatedKiraModel = true; return kiraModel; }
+#if UNITY_EDITOR
+                kiraModel = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/kira/kira.fbx");
+                if (kiraModel != null) { hasDedicatedKiraModel = true; return kiraModel; }
+#endif
+                hasDedicatedKiraModel = false;
+                return ResolveKiraProxyFallback(stand: false);
+            }
+            if (loadout == Loadouts.KiraStand)
+            {
+                if (kiraStandModel != null) { hasDedicatedKiraStandModel = true; return kiraStandModel; }
+#if UNITY_EDITOR
+                kiraStandModel = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/kira/kira_stand.fbx");
+                if (kiraStandModel != null) { hasDedicatedKiraStandModel = true; return kiraStandModel; }
+#endif
+                hasDedicatedKiraStandModel = false;
+                return ResolveKiraProxyFallback(stand: true);
+            }
+            if (loadout == Loadouts.SheerHeartAttack)
+            {
+                if (sheerHeartAttackModel != null) { hasDedicatedShaModel = true; return sheerHeartAttackModel; }
+#if UNITY_EDITOR
+                sheerHeartAttackModel = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/kira/sheer_heart_attack.fbx");
+                if (sheerHeartAttackModel != null) { hasDedicatedShaModel = true; return sheerHeartAttackModel; }
+#endif
+                hasDedicatedShaModel = false;
+                return ResolveKiraProxyFallback(stand: false);
+            }
             if (loadout == Loadouts.TohnoShiki)
                 return ResolveTohnoShikiModel(0);
             return loadout switch
@@ -465,6 +510,41 @@ namespace Fbt.View
                 Loadouts.Ricardo => ricardoModel != null ? ricardoModel : unitModel,
                 _ => unitModel,
             };
+        }
+
+        static bool hasDedicatedKiraModel, hasDedicatedKiraStandModel, hasDedicatedShaModel;
+
+        internal static bool HasDedicatedKiraPrefab(string loadout) => loadout switch
+        {
+            Loadouts.Kira => hasDedicatedKiraModel,
+            Loadouts.KiraStand => hasDedicatedKiraStandModel,
+            Loadouts.SheerHeartAttack => hasDedicatedShaModel,
+            _ => false,
+        };
+
+        GameObject ResolveKiraProxyFallback(bool stand)
+        {
+            if (stand)
+            {
+                if (brunoStandModel != null) return brunoStandModel;
+                if (rohanStandModel != null) return rohanStandModel;
+            }
+            if (brunoModel != null) return brunoModel;
+            if (rohanModel != null) return rohanModel;
+#if UNITY_EDITOR
+            if (stand)
+            {
+                brunoStandModel = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/bruno/bruno_stand.fbx");
+                if (brunoStandModel != null) return brunoStandModel;
+                rohanStandModel = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/rohan/rohan_stand.fbx");
+                if (rohanStandModel != null) return rohanStandModel;
+            }
+            brunoModel = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/bruno/bruno.fbx");
+            if (brunoModel != null) return brunoModel;
+            rohanModel = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/rohan/rohan.fbx");
+            if (rohanModel != null) return rohanModel;
+#endif
+            return unitModel;
         }
 
         static GameObject cachedSquashPrefab;
@@ -506,7 +586,7 @@ namespace Fbt.View
             if (variant != null) return variant;
             return unit.Loadout switch
             {
-                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.Valencina or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.BrunoStand or Loadouts.Rohan or Loadouts.RohanStand or Loadouts.TohnoShiki => ResolveHeroPrefab(unit.Loadout),
+                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.Valencina or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.BrunoStand or Loadouts.Rohan or Loadouts.RohanStand or Loadouts.TohnoShiki or Loadouts.Kira or Loadouts.KiraStand or Loadouts.SheerHeartAttack => ResolveHeroPrefab(unit.Loadout),
                 Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
                 Loadouts.Rin => rinModel != null ? rinModel : unitModel,
                 Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
@@ -646,6 +726,8 @@ namespace Fbt.View
             RohanHudTearVfx.DisposeSharedAssets();
             SkillFxLayer.DisposeSharedAssets();
             ValencinaFx.DisposeSharedAssets();
+            KiraWorldVfx.DisposeSharedAssets();
+            KiraBtdCinematicView.DisposeSharedAssets();
             HoverOutlineRenderFeature.DisposeMysticEyesResources();
             ViewRuntimeUtils.DisposeSharedAssets();
             ReleasePrewarmedAudio();

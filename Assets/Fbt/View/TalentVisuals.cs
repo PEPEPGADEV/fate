@@ -35,6 +35,7 @@ namespace Fbt.View
             if (loadout == Loadouts.Bruno && TryGetBrunoTitle(node, out var brunoCustom)) return brunoCustom;
             if (loadout == Loadouts.Rohan && TryGetRohanTitle(node, out var rohanCustom)) return rohanCustom;
             if (loadout == Loadouts.Valencina && TryGetValencinaTitle(node, out var valencinaCustom)) return valencinaCustom;
+            if (loadout == Loadouts.Kira && TryGetKiraTitle(node, out var kiraCustom)) return kiraCustom;
             int local = LocalIndex(node);
             string num = (uint)local < (uint)Numerals.Length ? Numerals[local] : (local + 1).ToString();
             return $"{TierName(node.Tier)} талант {num}";
@@ -69,6 +70,7 @@ namespace Fbt.View
             if (loadout == Loadouts.Bruno && TryGetBrunoDescription(node, out var brunoCustom)) return brunoCustom;
             if (loadout == Loadouts.Rohan && TryGetRohanDescription(node, out var rohanCustom)) return rohanCustom;
             if (loadout == Loadouts.Valencina && TryGetValencinaDescription(node, out var valencinaCustom)) return valencinaCustom;
+            if (loadout == Loadouts.Kira && TryGetKiraDescription(node, out var kiraCustom)) return kiraCustom;
             return node.Tier switch
             {
                 TalentTier.Yellow => node.ExclusiveGroup == TalentCatalog.NoExclusiveGroup
@@ -90,6 +92,8 @@ namespace Fbt.View
                 return $"Белые — 8 сегментов шлема и торса стенда (до 8, +1 за проигранный раунд) · Жёлтые — визор и плечи стенда (Грааль +1, Реликвия +1; любые 2) · Красные — левая и правая руки стенда (1 из 2, Реликвия). {action}";
             if (loadout == Loadouts.Rohan)
                 return $"Белые — 8 фреймов манги (до 8, +1 за проигранный раунд) · Жёлтые — 3 фрейма манги и перьевая ручка (Грааль +1, Реликвия +1; любые 2) · Красные — фреймы со свиньёй и петухом (1 из 2, Реликвия). {action}";
+            if (loadout == Loadouts.Kira)
+                return $"Белые — 8 сегментов головы и торса Killer Queen (до 8, +1 за проигранный раунд) · Жёлтые — глаза и плечи стенда (Грааль +1, Реликвия +1; любые 2) · Красные — левая и правая руки стенда (1 из 2, Реликвия). {action}";
             return loadout == Loadouts.Vespa || loadout == Loadouts.LiShuwen || loadout == Loadouts.Ikki || loadout == Loadouts.Zenitsu || loadout == Loadouts.LeiHeng || loadout == Loadouts.MetalBat || loadout == Loadouts.Hei || loadout == Loadouts.Valencina
                 ? $"Белые (до 8, +1 за проигранный раунд) · Жёлтые (Грааль +1, Реликвия +1; можно оба с одного крыла) · Красные (1 из 2, Реликвия). {action}"
                 : $"Белые (до 8, +1 за проигранный раунд) · Жёлтые (Грааль +1, Реликвия +1; по 1 с крыла) · Красные (1 из 2, Реликвия). {action}";
@@ -99,10 +103,10 @@ namespace Fbt.View
             tier == TalentTier.Yellow ? HudTheme.Gold : tier == TalentTier.Red ? HudTheme.Crimson : WhiteTierColor;
 
         public static bool UsesCompactNodes(string loadout) =>
-            loadout == Loadouts.Vespa || loadout == Loadouts.Ikki || loadout == Loadouts.LiShuwen || loadout == Loadouts.Zenitsu || loadout == Loadouts.LeiHeng || loadout == Loadouts.MetalBat || loadout == Loadouts.Billy || loadout == Loadouts.Ricardo || loadout == Loadouts.Hei || loadout == Loadouts.Bruno || loadout == Loadouts.Rohan || loadout == Loadouts.Valencina;
+            loadout == Loadouts.Vespa || loadout == Loadouts.Ikki || loadout == Loadouts.LiShuwen || loadout == Loadouts.Zenitsu || loadout == Loadouts.LeiHeng || loadout == Loadouts.MetalBat || loadout == Loadouts.Billy || loadout == Loadouts.Ricardo || loadout == Loadouts.Hei || loadout == Loadouts.Bruno || loadout == Loadouts.Rohan || loadout == Loadouts.Valencina || loadout == Loadouts.Kira;
 
         public static bool UsesEmblemHitTest(string loadout) =>
-            loadout == Loadouts.Vespa || loadout == Loadouts.Ikki || loadout == Loadouts.LiShuwen || loadout == Loadouts.Zenitsu || loadout == Loadouts.LeiHeng || loadout == Loadouts.MetalBat || loadout == Loadouts.Billy || loadout == Loadouts.Ricardo || loadout == Loadouts.Hei || loadout == Loadouts.Bruno || loadout == Loadouts.Rohan || loadout == Loadouts.Valencina;
+            loadout == Loadouts.Vespa || loadout == Loadouts.Ikki || loadout == Loadouts.LiShuwen || loadout == Loadouts.Zenitsu || loadout == Loadouts.LeiHeng || loadout == Loadouts.MetalBat || loadout == Loadouts.Billy || loadout == Loadouts.Ricardo || loadout == Loadouts.Hei || loadout == Loadouts.Bruno || loadout == Loadouts.Rohan || loadout == Loadouts.Valencina || loadout == Loadouts.Kira;
 
         public static int HitTestCustomStage(string loadout, Rect rect, Vector2 localPos)
         {
@@ -118,6 +122,7 @@ namespace Fbt.View
             if (loadout == Loadouts.Bruno) return HitTestBrunoEmblem(rect, localPos);
             if (loadout == Loadouts.Rohan) return HitTestRohanEmblem(rect, localPos);
             if (loadout == Loadouts.Valencina) return HitTestValencinaSwords(rect, localPos);
+            if (loadout == Loadouts.Kira) return HitTestKiraEmblem(rect, localPos);
             return -1;
         }
 
@@ -135,6 +140,7 @@ namespace Fbt.View
             if (loadout == Loadouts.Bruno) return EmblemNodeSize(BrunoSpace(stageWidth, stageHeight).NodeScaleNorm, tier);
             if (loadout == Loadouts.Rohan) return EmblemNodeSize(RohanSpace(stageWidth, stageHeight).NodeScaleNorm, tier);
             if (loadout == Loadouts.Valencina) return EmblemNodeSize(ValencinaSpace(stageWidth, stageHeight).NodeScaleNorm, tier);
+            if (loadout == Loadouts.Kira) return EmblemNodeSize(KiraSpace(stageWidth, stageHeight).NodeScaleNorm, tier);
             return tier == TalentTier.Yellow ? DefaultYellowNodeSize
                 : tier == TalentTier.Red ? DefaultRedNodeSize
                 : DefaultWhiteNodeSize;
@@ -154,6 +160,7 @@ namespace Fbt.View
             if (loadout == Loadouts.Bruno) return BrunoSpace(stageWidth, stageHeight).Map(node.LayoutX, node.LayoutY);
             if (loadout == Loadouts.Rohan) return RohanSpace(stageWidth, stageHeight).Map(node.LayoutX, node.LayoutY);
             if (loadout == Loadouts.Valencina) return ValencinaSpace(stageWidth, stageHeight).Map(node.LayoutX, node.LayoutY);
+            if (loadout == Loadouts.Kira) return KiraSpace(stageWidth, stageHeight).Map(node.LayoutX, node.LayoutY);
             return new Vector2(node.LayoutX * stageWidth, node.LayoutY * stageHeight);
         }
 
@@ -222,6 +229,11 @@ namespace Fbt.View
                 DrawValencinaSwordsStage(painter, rect, tree, unlockedMask, availableMask, hoveredNodeIndex, rejectedNodeIndex);
                 return true;
             }
+            if (loadout == Loadouts.Kira)
+            {
+                DrawKiraEmblemStage(painter, rect, tree, unlockedMask, availableMask, hoveredNodeIndex, rejectedNodeIndex);
+                return true;
+            }
             return false;
         }
 
@@ -234,6 +246,8 @@ namespace Fbt.View
                 return TryBuildBrunoBackdrop(rect, unlockedMask, availableMask, hoveredNodeIndex, rejectedNodeIndex, out texture, out bounds);
             if (loadout == Loadouts.Rohan)
                 return TryBuildRohanBackdrop(rect, unlockedMask, availableMask, hoveredNodeIndex, rejectedNodeIndex, out texture, out bounds);
+            if (loadout == Loadouts.Kira)
+                return TryBuildKiraBackdrop(rect, unlockedMask, availableMask, hoveredNodeIndex, rejectedNodeIndex, out texture, out bounds);
             texture = null;
             bounds = default;
             return false;

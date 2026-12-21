@@ -1129,9 +1129,9 @@ namespace Fbt.Core
             return true;
         }
 
-        static void Write(BinaryWriter w, Vector2 v) { w.Write(v.X); w.Write(v.Y); }
+        internal static void Write(BinaryWriter w, Vector2 v) { w.Write(v.X); w.Write(v.Y); }
         static Vector2 ReadVector(BinaryReader r) => new Vector2(r.ReadSingle(), r.ReadSingle());
-        static Vector2 ReadFiniteVector(BinaryReader r, string name) { var v = ReadVector(r); return IsFinite(v) ? v : throw new InvalidDataException($"Bad {name}."); }
+        internal static Vector2 ReadFiniteVector(BinaryReader r, string name) { var v = ReadVector(r); return IsFinite(v) ? v : throw new InvalidDataException($"Bad {name}."); }
         static float ReadFiniteNonNegative(BinaryReader r, string name) { float v = r.ReadSingle(); return v >= 0f && !float.IsInfinity(v) ? v : throw new InvalidDataException($"Bad {name}."); }
 
         static ushort QuantizeDirection(Vector2 dir)

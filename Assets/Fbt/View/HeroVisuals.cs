@@ -637,6 +637,38 @@ namespace Fbt.View
                 AbilityVisual.StunEffect,
             },
         };
+        static readonly HeroVisual Kira = new HeroVisual
+        {
+            Name = "ЙОШИКАГЕ КИРА",
+            ShortName = "КИРА",
+            RoleSubtitle = "Стенд Killer Queen · Векторный подрыв, рикошеты мин и петля судьбы · Полигон",
+            AccentColor = new Color(0.82f, 0.42f, 0.94f, 1f),
+            Portrait = "Hud/kira_portrait",
+            TopBanner = "Hud/kira_top",
+            Effects = new[]
+            {
+                AbilityVisual.ParryEffect,
+                AbilityVisual.StunEffect,
+            },
+        };
+        static readonly HeroVisual KiraStand = new HeroVisual
+        {
+            Name = "KILLER QUEEN",
+            ShortName = "KILLER QUEEN",
+            RoleSubtitle = "Стенд Йошикаге Киры",
+            AccentColor = new Color(0.94f, 0.54f, 0.86f, 1f),
+            Portrait = "Hud/kira_portrait",
+            TopBanner = "Hud/kira_top",
+        };
+        static readonly HeroVisual SheerHeartAttack = new HeroVisual
+        {
+            Name = "SHEER HEART ATTACK",
+            ShortName = "SHEER HEART ATTACK",
+            RoleSubtitle = "Вторая бомба Killer Queen",
+            AccentColor = new Color(0.32f, 0.62f, 0.98f, 1f),
+            Portrait = "Hud/kira_f",
+            TopBanner = "Hud/kira_f",
+        };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };
 
         public static HeroVisual For(string loadout) => loadout switch
@@ -656,6 +688,9 @@ namespace Fbt.View
             Loadouts.RohanStand => RohanStand,
             Loadouts.TohnoShiki => TohnoShiki,
             Loadouts.Valencina => Valencina,
+            Loadouts.Kira => Kira,
+            Loadouts.KiraStand => KiraStand,
+            Loadouts.SheerHeartAttack => SheerHeartAttack,
             Loadouts.Kiritsugu => Kiritsugu,
             Loadouts.Rin => Rin,
             Loadouts.Ilyasviel => Ilyasviel,

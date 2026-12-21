@@ -54,6 +54,12 @@ namespace Fbt.Core
         public const string Valencina = "valencina";
         public const string ValencinaHero = "npc_dota_hero_valencina_template";
 
+        /// <summary>Yoshikage Kira (JoJo Part 4): sandbox-only hero with Killer Queen Stand and Sheer Heart Attack summon.</summary>
+        public const string Kira = "kira";
+        public const string KiraHero = "npc_dota_hero_kira_template";
+        public const string KiraStand = "kira_stand";
+        public const string SheerHeartAttack = "sheer_heart_attack";
+
 
         public const string Kiritsugu = "kiritsugu";
         public const string Rin = "rin";
@@ -75,17 +81,18 @@ namespace Fbt.Core
         public const string BigPepsiCanVehicle = "big_pepsi_can_vehicle";
 
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina };
-        public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, TohnoShiki };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno, Rohan, Valencina, Kira, TohnoShiki };
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableMasters = new[] { Kiritsugu, Rin, Ilyasviel, Len, Shiro };
 
-        public static bool IsSandboxOnly(string loadout) => loadout == TohnoShiki;
+        public static bool IsSandboxOnly(string loadout) => loadout == TohnoShiki || loadout == Kira;
 
         public static bool IsMaster(string loadout) =>
             loadout == Kiritsugu || loadout == Rin || loadout == Ilyasviel || loadout == Len || loadout == Shiro;
 
         public static bool IsKnownLoadout(string loadout) =>
             HeroKey(loadout) != null || IsMaster(loadout)
-            || loadout == Proto || loadout == HeraclesSummon || loadout == HeroDecoy || loadout == BrunoStand || loadout == RohanStand
+            || loadout == Proto || loadout == HeraclesSummon || loadout == HeroDecoy
+            || loadout == BrunoStand || loadout == RohanStand || loadout == KiraStand || loadout == SheerHeartAttack
             || loadout == WardObserver || loadout == WardSentry
             || loadout == StrashilkaMine || loadout == StrashilkaHunter || loadout == Squash || loadout == HitogamiRat
             || loadout == Pepsiman || loadout == PepsiVending || loadout == ColaVending
@@ -128,6 +135,9 @@ namespace Fbt.Core
                 StrashilkaHunter => 27,
                 Squash => 28,
                 HitogamiRat => 29,
+                Kira => 30,
+                KiraStand => 31,
+                SheerHeartAttack => 32,
                 _ => WireIdCustomString,
             };
         }
@@ -164,6 +174,9 @@ namespace Fbt.Core
             27 => StrashilkaHunter,
             28 => Squash,
             29 => HitogamiRat,
+            30 => Kira,
+            31 => KiraStand,
+            32 => SheerHeartAttack,
             _ => null,
         };
 
@@ -182,6 +195,7 @@ namespace Fbt.Core
             Rohan => RohanHero,
             TohnoShiki => TohnoShikiHero,
             Valencina => ValencinaHero,
+            Kira => KiraHero,
             _ => null,
         };
 
@@ -202,6 +216,9 @@ namespace Fbt.Core
             Rohan => 184f,
             RohanStand => 168f,
             TohnoShiki => 184f,
+            Kira => 184f,
+            KiraStand => 192f,
+            SheerHeartAttack => 65f,
             Kiritsugu => 180f,
             Rin => 179f,
             Ilyasviel => 153f,
@@ -357,6 +374,8 @@ namespace Fbt.Core
         static readonly int[] TohnoShikiSlots = { 0, 1, 2, 3, 5, 4, -1, 10 };
         // Q(0), W(4), E(3), D(2), F(6), R(9), no T, G(13); hidden recasts at 1 (Q2), 5 (W2), 7-8 (F2, F3), 10-12 (R2-R4), 14-17 (G2-G5).
         static readonly int[] ValencinaSlots = { 0, 4, 3, 2, 6, 9, -1, 13 };
+        // Q(1), W(2), E(3), D(4), F(5), R(6), T(7), G(8); hidden KiraStandController at 0.
+        static readonly int[] KiraSlots = { 1, 2, 3, 4, 5, 6, 7, 8 };
         // Q W E D F [skip R] + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, 3, 4, -1, 5, 6 };
         // Q W E D F R(HeraclesCharge, unlocked by Master Upgrade) T(Provision) G(ManaRestore).
@@ -384,6 +403,7 @@ namespace Fbt.Core
             Ricardo => RicardoSlots,
             Bruno => BrunoSlots,
             Rohan => RohanSlots,
+            Kira => KiraSlots,
             TohnoShiki => TohnoShikiSlots,
             Kiritsugu or Rin => MasterSlots,
             Ilyasviel => IlyasvielSlots,
@@ -687,6 +707,25 @@ namespace Fbt.Core
                     ValencinaF.AddTo(unit);
                     ValencinaR.AddTo(unit);
                     ValencinaG.AddTo(unit);
+                    return;
+                case Kira:
+                    unit.AddAbility(KiraStandController.FromData());
+                    unit.AddAbility(KiraQ.FromData());
+                    unit.AddAbility(KiraW.FromData());
+                    unit.AddAbility(KiraE.FromData());
+                    unit.AddAbility(KiraD.FromData());
+                    unit.AddAbility(KiraF.FromData());
+                    unit.AddAbility(KiraR.FromData());
+                    unit.AddAbility(KiraT.FromData());
+                    unit.AddAbility(KiraCombo.FromData());
+                    return;
+                case KiraStand:
+                    unit.MagicResistance = 0.30f;
+                    unit.AddAbility(new KiraStandCore());
+                    return;
+                case SheerHeartAttack:
+                    unit.MagicResistance = 0.30f;
+                    unit.AddAbility(new SheerHeartAttackAbility());
                     return;
                 case Kiritsugu:
                 case Rin:

@@ -306,6 +306,9 @@ namespace Fbt.View
             Loadouts.BrunoStand => new BrunoStandLoadoutView(),
             Loadouts.Rohan => new RohanLoadoutView(),
             Loadouts.RohanStand => new RohanStandLoadoutView(),
+            Loadouts.Kira => new KiraLoadoutView(KiraViewRole.Hero),
+            Loadouts.KiraStand => new KiraLoadoutView(KiraViewRole.Stand),
+            Loadouts.SheerHeartAttack => new KiraLoadoutView(KiraViewRole.SheerHeartAttack),
             Loadouts.TohnoShiki => new TohnoShikiLoadoutView(),
             Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.HeraclesSummon => new MasterLoadoutView(),
             Loadouts.Pepsiman => new PepsimanUnitView(),
@@ -339,6 +342,9 @@ namespace Fbt.View
             if (unit.Loadout == Loadouts.BrunoStand || BrunoStandCore.Of(unit) != null) return new BrunoStandLoadoutView();
             if (unit.Loadout == Loadouts.Rohan || RohanStandController.Of(unit) != null) return new RohanLoadoutView();
             if (unit.Loadout == Loadouts.RohanStand || RohanStandCore.Of(unit) != null) return new RohanStandLoadoutView();
+            if (unit.Loadout == Loadouts.Kira || KiraStandController.Of(unit) != null) return new KiraLoadoutView(KiraViewRole.Hero);
+            if (unit.Loadout == Loadouts.KiraStand || KiraStandCore.Of(unit) != null) return new KiraLoadoutView(KiraViewRole.Stand);
+            if (unit.Loadout == Loadouts.SheerHeartAttack) return new KiraLoadoutView(KiraViewRole.SheerHeartAttack);
             if (unit.Loadout == Loadouts.TohnoShiki) return new TohnoShikiLoadoutView();
             if (unit.Loadout == Loadouts.Valencina || ValencinaD.Of(unit) != null) return new ValencinaLoadoutView();
             if (unit.Kind == UnitKind.Master || unit.Loadout == Loadouts.HeraclesSummon) return new MasterLoadoutView();
@@ -353,7 +359,7 @@ namespace Fbt.View
 
         internal GameObject GetPreviewPrefab(string loadout) => loadout switch
         {
-            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.Rohan or Loadouts.TohnoShiki or Loadouts.Valencina => ResolveHeroPrefab(loadout),
+            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.Rohan or Loadouts.TohnoShiki or Loadouts.Valencina or Loadouts.Kira or Loadouts.KiraStand or Loadouts.SheerHeartAttack => ResolveHeroPrefab(loadout),
             Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
             Loadouts.Rin => rinModel != null ? rinModel : unitModel,
             Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,

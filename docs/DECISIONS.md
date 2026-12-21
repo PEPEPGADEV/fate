@@ -238,6 +238,17 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   nav/slide traces so diverging hero copy-paste bugs (LVL grab checks, Zelretch charge refunds,
   stunned-leash hang, CDR scaling) cannot recur. Retired 5 unused `Modifier` slots in-place via
   `ModifierTypes.RegisterRetired` to preserve network IDs.
+- 2026-12-21 — Authoritative world-rewind ring buffer (`SimulationState.RewindBuffer.cs`,
+  `IWorldRewindProvider` in `AbilityRoles.cs`, `Simulation.RequestWorldRewind`): rewinding combat
+  state for time-loop ultimates (`KiraCombo`) executes deferred at the end of `Simulation.Step`
+  before round-end evaluation so active unit/projectile iterators never mutate mid-loop and rewound deaths
+  never falsely trip round defeat timers. Restoring a `Simulation.WriteState` checkpoint keeps
+  `Simulation.Tick`, event/attack sequences, `RoundState.Remaining`, hero `Unit.TalentMask`, and
+  `Simulation.Units` count strictly monotonic (temporary summons spawned during the erased window
+  remain in `Simulation.Units` as dead/inert compact entries, and every unit bumps
+  `Unit.LastTeleportTick` to the current tick) so `RemoteInterpolation` and `SnapshotBroadcast`
+  replicate the rewind over standard 30 Hz snapshots without custom packets or backwards-tick
+  jitter-buffer resets.
 
 ## Heroes, masters & match systems
 

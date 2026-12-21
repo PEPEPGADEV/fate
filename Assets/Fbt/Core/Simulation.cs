@@ -42,6 +42,7 @@ namespace Fbt.Core
         bool anyVisionIsolation;
         bool anyInteractivePropBatter;
         bool anyKnockbackBlocker;
+        bool anyWorldRewind;
 
         static readonly byte[] DeBruijn32 =
         {
@@ -317,6 +318,7 @@ namespace Fbt.Core
             bool anyVisIso = false;
             bool anyPropClutter = false;
             bool anyKbBlocker = false;
+            bool anyRewind = false;
             dynamicTerrainSources.Clear();
             crossUnitHeightSources.Clear();
             for (int i = 0; i < units.Count; i++)
@@ -335,6 +337,7 @@ namespace Fbt.Core
                 if (u.hasVisionIsolation) anyVisIso = true;
                 if (u.hasPropClutterAbility) anyPropClutter = true;
                 if (u.hasKnockbackBlocker) anyKbBlocker = true;
+                if (u.hasWorldRewind) anyRewind = true;
                 if (u.hasCrossUnitHeightAbility)
                 {
                     anyHeight = true;
@@ -350,6 +353,7 @@ namespace Fbt.Core
             anyVisionIsolation = anyVisIso;
             anyInteractivePropBatter = anyPropClutter;
             anyKnockbackBlocker = anyKbBlocker;
+            anyWorldRewind = anyRewind;
             cachedTopologyVersion = abilityTopologyVersion;
         }
 
@@ -515,9 +519,11 @@ namespace Fbt.Core
             int drop = 0;
             while (drop < events.Count && Tick - events[drop].Tick > EventRetentionTicks) drop++;
             if (drop > 0) events.RemoveRange(0, drop);
+            ExecutePendingWorldRewind();
             if (!Rounds.Enabled || !Rounds.MatchEnded) Rounds.StepWardStock(TickDt);
             StepRound();
             if (IsAuthority && (Dummy.Enabled || Dummy.EnemyCombatLevel != TrainingLevelMode.Auto)) Dummy.Step(this);
+            RecordWorldRewindCheckpointIfNeeded();
             RecordHistory();
         }
 

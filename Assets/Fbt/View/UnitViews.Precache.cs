@@ -76,6 +76,7 @@ namespace Fbt.View
             Loadouts.Ricardo => "Ricardo",
             Loadouts.Bruno or Loadouts.BrunoStand => "Bruno",
             Loadouts.Rohan or Loadouts.RohanStand => "Rohan",
+            Loadouts.Kira or Loadouts.KiraStand or Loadouts.SheerHeartAttack => "Kira",
             Loadouts.TohnoShiki => "TohnoShiki",
             Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.HeraclesSummon => "Masters",
             _ => null,
@@ -377,6 +378,15 @@ namespace Fbt.View
                 if (standPrefab != null)
                     precacheQueue.Enqueue(new PrecacheTask { Kind = PrecacheTaskKind.PrefabGeometryAndMaterials, Prefab = standPrefab });
             }
+            else if (key == Loadouts.Kira)
+            {
+                var standPrefab = ResolvePrecachePrefab(Loadouts.KiraStand);
+                if (standPrefab != null)
+                    precacheQueue.Enqueue(new PrecacheTask { Kind = PrecacheTaskKind.PrefabGeometryAndMaterials, Prefab = standPrefab });
+                var shaPrefab = ResolvePrecachePrefab(Loadouts.SheerHeartAttack);
+                if (shaPrefab != null && shaPrefab != standPrefab)
+                    precacheQueue.Enqueue(new PrecacheTask { Kind = PrecacheTaskKind.PrefabGeometryAndMaterials, Prefab = shaPrefab });
+            }
             else if (key == Loadouts.TohnoShiki)
             {
                 var qiyePrefab = ResolveTohnoShikiModel(1);
@@ -462,6 +472,7 @@ namespace Fbt.View
                 Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng
                     or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo
                     or Loadouts.Bruno or Loadouts.BrunoStand or Loadouts.Rohan or Loadouts.RohanStand
+                    or Loadouts.Kira or Loadouts.KiraStand or Loadouts.SheerHeartAttack
                     or Loadouts.TohnoShiki => ResolveHeroPrefab(loadout),
                 Loadouts.Valencina => valencinaModel,
                 Loadouts.Kiritsugu => kiritsuguModel,
@@ -637,6 +648,13 @@ namespace Fbt.View
                 case Loadouts.Shiro:
                     EnsureShiroWeaponAssets();
                     EnqueueMaterials(shiroPipeMat, shiroSwordMat, shiroHomingSwordMat, shiroTraceFxMat, shiroDarkFxMat);
+                    break;
+
+                case Loadouts.Kira:
+                case Loadouts.KiraStand:
+                case Loadouts.SheerHeartAttack:
+                    KiraWorldVfx.PrewarmAssets();
+                    KiraBtdCinematicView.PrewarmAssets();
                     break;
             }
         }

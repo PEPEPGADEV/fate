@@ -88,6 +88,8 @@ namespace Fbt.Core
         readonly int[] senWardStock = { ItemCatalog.SentryWardMaxStock, ItemCatalog.SentryWardMaxStock };
         readonly float[] senWardRestock = new float[2];
         readonly List<PendingContract> pendingContracts = new List<PendingContract>(4);
+        bool configuredCaptureZone;
+        Vector2 configuredFixedZoneCenter;
         internal uint ZoneRngState = 0x9E3779B9u;
 
         public bool Enabled { get; internal set; }
@@ -345,6 +347,8 @@ namespace Fbt.Core
                 ? Math.Clamp(activationDelay, 0f, RoundDuration)
                 : DefaultZoneActivationDelay;
             HasCaptureZone = true;
+            configuredCaptureZone = true;
+            configuredFixedZoneCenter = default;
             BaseZoneRadius = DefaultZoneRadius;
             ZoneActivationRemaining = ZoneActivationDuration;
 
@@ -370,6 +374,7 @@ namespace Fbt.Core
                 var zone = Simulation.IsFinite(fixedCenter.Value) ? fixedCenter.Value : (team0Spawn + team1Spawn) * 0.5f;
                 if (hasNav) zone = nav.NearestFree(zone, MapNavGrid.ZoneArena);
                 ZoneCenter = zone;
+                configuredFixedZoneCenter = zone;
                 ZoneColumn = -1;
                 ZoneRow = -1;
                 return;
@@ -433,7 +438,15 @@ namespace Fbt.Core
             ZoneProgress0 = 0f;
             ZoneProgress1 = 0f;
             ZoneContested = false;
-            if (!HasCaptureZone || !HasZoneLayout) return;
+            if (!HasCaptureZone) return;
+            if (!HasZoneLayout)
+            {
+                ZoneColumn = -1;
+                ZoneRow = -1;
+                if (configuredCaptureZone)
+                    ZoneCenter = configuredFixedZoneCenter;
+                return;
+            }
             int col = ColumnForScoreDiff(Team0Score, Team1Score);
             int row = NextZoneRow();
             ZoneColumn = (sbyte)col;
@@ -543,6 +556,8 @@ namespace Fbt.Core
             MatchWinner = -1;
             HasCaptureZone = false;
             HasZoneLayout = false;
+            configuredCaptureZone = false;
+            configuredFixedZoneCenter = default;
             Array.Clear(zoneSlots, 0, zoneSlots.Length);
             ZoneRngState = 0x9E3779B9u;
             ZoneCenter = default;

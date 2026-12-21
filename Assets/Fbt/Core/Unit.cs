@@ -33,6 +33,7 @@ namespace Fbt.Core
         internal bool hasCrossUnitHeightAbility;
         internal bool hasProjectileSpeedModifier;
         internal bool hasSpatialBarrier;
+        internal bool hasWorldRewind;
         internal bool hasDynamicTerrain;
         internal bool hasVisionIsolation;
         internal bool hasPropClutterAbility;
@@ -1505,6 +1506,7 @@ namespace Fbt.Core
             hasCrossUnitHeightAbility = false;
             hasProjectileSpeedModifier = false;
             hasSpatialBarrier = false;
+            hasWorldRewind = false;
             hasDynamicTerrain = false;
             hasVisionIsolation = false;
             hasPropClutterAbility = false;
@@ -1549,6 +1551,7 @@ namespace Fbt.Core
             uint bit = idx < 32 ? (1u << idx) : 0u;
             if (idx >= 32) hasOverflowAbilities = true;
             if (ability is ISpatialBarrierAbility) hasSpatialBarrier = true;
+            if (ability is IWorldRewindProvider) hasWorldRewind = true;
             if (ability is IAttackClockCaptor) hasAttackClockCaptor = true;
             uint caps = GetAbilityOverrideCaps(ability.GetType());
             if ((caps & CapProjectileSpeed) != 0) hasProjectileSpeedModifier = true;

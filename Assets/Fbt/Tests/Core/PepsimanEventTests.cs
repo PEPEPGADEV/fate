@@ -225,20 +225,48 @@ namespace Fbt.Core.Tests
             StepSeconds(sim, 0.1f);
             Assert.AreEqual(0, race.GroundCans.Count);
 
-            // Throw both Pepsi cans at Team 0 Pepsiman -> h0a becomes MVP (2 throws) and Team 0 wins!
+            // Throw both Pepsi cans at Team 0 Pepsiman -> respects 500 throw range & 2 s throw cooldown, h0a becomes MVP (2 throws) and Team 0 wins!
+            Assert.AreEqual(500f, PepsimanRaceState.CanThrowRange, 1e-3f);
+            Assert.AreEqual(2f, PepsimanRaceState.CanThrowCooldown, 1e-3f);
+            Assert.AreEqual(500f, ItemCatalog.CastRange(ItemId.PepsiCan), 1e-3f);
+            Assert.AreEqual(2f, ItemCatalog.BaseCooldown(ItemId.PepsiCan), 1e-3f);
+
             var runner0 = sim.GetUnit(race.Runner0Id);
-            h0a.Position = runner0.Position + new Vector2(-250f, 0f);
-            h0a.Facing = new Vector2(1f, 0f);
             int slot = FindSlot(h0a, ItemId.PepsiCan);
+
+            // Beyond 500 range: hero chases until <= 500 before throwing (does not throw immediately from 650 u).
+            h0a.Position = runner0.Position + new Vector2(-650f, 0f);
+            h0a.Facing = new Vector2(1f, 0f);
             Assert.IsTrue(sim.UseItem(h0a, slot, runner0.Position, runner0.Id));
-            Assert.IsTrue(HasPepsimanCanProjectile(sim, ItemId.PepsiCan), "Pepsi can must fly as an unblockable projectile.");
-            StepSeconds(sim, 0.4f);
+            Assert.IsFalse(HasPepsimanCanProjectile(sim, ItemId.PepsiCan), "Can must not launch beyond 500 throw range.");
+            h0a.ClearPendingItem();
+            h0a.MoveTarget = null;
+
+            h0a.Position = runner0.Position + new Vector2(-480f, 0f);
+            h0a.Facing = new Vector2(1f, 0f);
+            Assert.IsTrue(sim.UseItem(h0a, slot, runner0.Position, runner0.Id));
+            Assert.IsTrue(HasPepsimanCanProjectile(sim, ItemId.PepsiCan), "Pepsi can must fly as an unblockable projectile within 500 range.");
+
+            // Second throw during 2 s cooldown (including shared cooldown on ColaCan) must be blocked.
+            Assert.IsTrue(sim.TryAddItem(h0a, ItemId.ColaCan));
+            int colaSlot = FindSlot(h0a, ItemId.ColaCan);
+            var runner1 = sim.GetUnit(race.Runner1Id);
+            StepSeconds(sim, 0.8f);
+            h0a.Position = runner0.Position + new Vector2(-250f, 0f);
+            h0a.Facing = new Vector2(1f, 0f);
+            Assert.IsFalse(sim.UseItem(h0a, slot, runner0.Position, runner0.Id), "Second Pepsi throw must be blocked during 2 s cooldown.");
+            h0a.Position = runner1.Position + new Vector2(-250f, 0f);
+            h0a.Facing = new Vector2(1f, 0f);
+            Assert.IsFalse(sim.UseItem(h0a, colaSlot, runner1.Position, runner1.Id), "Cola throw must share the 2 s can throw cooldown.");
+
+            // After full 2 s cooldown expires, second Pepsi throw succeeds.
+            StepSeconds(sim, 1.3f);
             h0a.Position = runner0.Position + new Vector2(-250f, 0f);
             h0a.Facing = new Vector2(1f, 0f);
             Assert.IsTrue(sim.UseItem(h0a, slot, runner0.Position, runner0.Id));
-            StepSeconds(sim, 0.2f);
+            StepSeconds(sim, 0.3f);
             Assert.AreEqual(2, race.GetCansThrown(h0a.Id));
-            Assert.Greater(race.PepsiRemaining0, 7f, "Stacking cans must extend buff duration.");
+            Assert.Greater(race.PepsiRemaining0, 5.2f, "Stacking cans must extend buff duration.");
 
             StepSeconds(sim, 90f);
             Assert.AreEqual(RoundEndReason.PepsimanWin, sim.Rounds.LastEndReason);
@@ -402,6 +430,98 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void EventHeroes_ReceivePlus200MoveSpeed_AndLoseItAfterEvent()
+        {
+            var sim = CreateMatchSim(2);
+            sim.StartPepsimanEventRound(showBriefing: false);
+            sim.SkipPepsimanStartDelay();
+
+            // Wait out the 15 s RoundStartHasteModifier so only the Pepsiman event +200 remains.
+            StepSeconds(sim, RoundState.RoundStartMoveSpeedDuration + 0.5f);
+
+            for (int i = 0; i < sim.Units.Count; i++)
+            {
+                var u = sim.Units[i];
+                if (u.Kind != UnitKind.Hero) continue;
+                Assert.IsNotNull(PepsimanEventHeroModifier.Of(u), "Every hero must have PepsimanEventHeroModifier during event.");
+                Assert.AreEqual(u.MoveSpeed + PepsimanRaceState.HeroMoveSpeedBonus, u.CurrentMoveSpeed, 0.1f,
+                    "Every hero must receive +200 move speed (not clamped by default 550 cap).");
+            }
+
+            // Finish the event (draw after remaining ~75 s) -> buff removed, base 400 speed restored.
+            StepSeconds(sim, 76f);
+            Assert.IsFalse(sim.Rounds.PepsimanRace.IsActive);
+            for (int i = 0; i < sim.Units.Count; i++)
+            {
+                var u = sim.Units[i];
+                if (u.Kind != UnitKind.Hero) continue;
+                Assert.IsNull(PepsimanEventHeroModifier.Of(u), "PepsimanEventHeroModifier must be removed when event ends.");
+            }
+        }
+
+        [Test]
+        public void HeroDamage200Within3Seconds_DropsRandomCanFromInventory_AndSkipsWhenEmpty()
+        {
+            var sim = CreateMatchSim(2);
+            sim.StartPepsimanEventRound(showBriefing: false);
+            sim.SkipPepsimanStartDelay();
+            StepSeconds(sim, 0.2f);
+            var race = sim.Rounds.PepsimanRace;
+
+            var victim = sim.Units[0];
+            var attacker = sim.Units[1];
+            victim.Position = new Vector2(1000f, 1000f);
+            attacker.Position = new Vector2(2000f, 1000f);
+
+            // 1. Without cans in inventory, 250 damage drops nothing.
+            sim.ApplyDamage(attacker, victim, 250f);
+            Assert.AreEqual(0, race.GroundCans.Count, "Hero without cans must drop nothing.");
+
+            // 2. Give 2 Pepsi + 1 Cola (in inventory). 120 dmg -> wait > 3 s -> 100 dmg: window expired, no drop!
+            Assert.IsTrue(sim.TryAddItem(victim, ItemId.PepsiCan));
+            Assert.IsTrue(sim.TryAddItem(victim, ItemId.PepsiCan));
+            Assert.IsTrue(sim.TryAddItem(victim, ItemId.ColaCan));
+            Assert.AreEqual(3, CountEventCans(victim));
+
+            sim.ApplyDamage(attacker, victim, 120f);
+            Assert.AreEqual(0, race.GroundCans.Count);
+            StepSeconds(sim, 3.2f);
+            sim.ApplyDamage(attacker, victim, 100f);
+            Assert.AreEqual(0, race.GroundCans.Count, "Damage older than 3 s must expire from the sliding window.");
+
+            // 3. Another 110 dmg 1 s later -> 210 within 3 s -> drops 1 random can on the ground!
+            StepSeconds(sim, 1.0f);
+            sim.ApplyDamage(attacker, victim, 110f);
+            Assert.AreEqual(1, race.GroundCans.Count, "200+ damage within 3 s must drop a random can.");
+            Assert.AreEqual(2, CountEventCans(victim), "Dropped can must be removed from hero inventory.");
+            var dropped = race.GroundCans[0];
+            Assert.IsTrue(ItemCatalog.IsPepsimanEventCan(dropped.ItemId));
+            Assert.AreEqual(victim.Id, dropped.DropperUnitId);
+            Assert.Greater(dropped.DropperLockoutRemaining, 1f);
+
+            // 4. Victim standing on top of own dropped can cannot immediately vacuum it back during lockout,
+            //    while enemy hero can pick it up immediately.
+            victim.Position = dropped.Position;
+            StepSeconds(sim, 0.2f);
+            Assert.AreEqual(1, race.GroundCans.Count, "Dropper must not immediately re-pickup own dropped can.");
+
+            attacker.Position = dropped.Position;
+            StepSeconds(sim, 0.1f);
+            Assert.AreEqual(0, race.GroundCans.Count, "Enemy hero must be able to pick up dropped can immediately.");
+            Assert.AreEqual(1, CountEventCans(attacker));
+
+            // 5. Drop another can and verify dropper CAN pick it up after the lockout expires.
+            attacker.Position = new Vector2(3000f, 3000f);
+            sim.ApplyDamage(attacker, victim, 220f);
+            Assert.AreEqual(1, race.GroundCans.Count);
+            Assert.AreEqual(1, CountEventCans(victim));
+            victim.Position = race.GroundCans[0].Position;
+            StepSeconds(sim, PepsimanRaceState.DroppedCanOwnerPickupLockout + 0.2f);
+            Assert.AreEqual(0, race.GroundCans.Count, "Dropper should be able to pick up the can once lockout expires.");
+            Assert.AreEqual(2, CountEventCans(victim));
+        }
+
+        [Test]
         public void SnapshotRoundTrip_PreservesPepsimanRaceAndMountedBigPepsiCan()
         {
             var server = CreateMatchSim(2);
@@ -410,12 +530,20 @@ namespace Fbt.Core.Tests
             StepSeconds(server, 2f);
 
             var h0 = server.Units[0];
+            var h1 = server.Units[1];
+            var h0b = server.Units[2];
+            h0b.Position = new Vector2(1500f, 1500f);
+            h1.Position = new Vector2(2500f, 1500f);
+            server.TryAddItem(h0b, ItemId.PepsiCan);
+            server.ApplyDamage(h1, h0b, 220f); // creates dropped ground can with dropper lockout
+            server.ApplyDamage(h1, h0b, 125f); // populates PepsimanEventHeroModifier.RecentDamage
+
             server.GiveBigPepsiCanForTesting(h0);
             int slot = FindSlot(h0, ItemId.BigPepsiCan);
             server.UseItem(h0, slot);
             server.Apply(h0, Order.Cast(1, h0.Position));
             server.Apply(h0, Order.Move(new Vector2(2000f, 2000f)));
-            StepSeconds(server, 1f);
+            StepSeconds(server, 0.2f);
 
             byte[] bytes;
             using (var ms = new MemoryStream())
@@ -433,6 +561,14 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(client.Rounds.PepsimanRace.IsActive);
             Assert.AreEqual(server.Rounds.PepsimanRace.Progress0, client.Rounds.PepsimanRace.Progress0, 1e-3f);
             Assert.AreEqual(server.Rounds.PepsimanRace.Runner0Id, client.Rounds.PepsimanRace.Runner0Id);
+            Assert.AreEqual(server.Rounds.PepsimanRace.GroundCans.Count, client.Rounds.PepsimanRace.GroundCans.Count);
+            Assert.AreEqual(1, client.Rounds.PepsimanRace.GroundCans.Count);
+            Assert.AreEqual(h0b.Id, client.Rounds.PepsimanRace.GroundCans[0].DropperUnitId);
+            Assert.AreEqual(server.Rounds.PepsimanRace.GroundCans[0].DropperLockoutRemaining,
+                client.Rounds.PepsimanRace.GroundCans[0].DropperLockoutRemaining, 1e-3f);
+            var cEventMod = PepsimanEventHeroModifier.Of(client.Units[2]);
+            Assert.IsNotNull(cEventMod);
+            Assert.AreEqual(125f, cEventMod.RecentDamage, 1e-2f);
             var cDriver = BigPepsiCanDriverModifier.Of(client.Units[0]);
             Assert.IsNotNull(cDriver);
             var cVehicle = BigPepsiCanVehicleModifier.Of(client.GetUnit(cDriver.VehicleUnitId));
@@ -441,6 +577,75 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(sVehicle.CurrentSpeed, cVehicle.CurrentSpeed, 1e-3f);
             Assert.AreEqual(sVehicle.IsSmall, cVehicle.IsSmall);
             Assert.AreEqual(sVehicle.SizeToggleCooldownRemaining, cVehicle.SizeToggleCooldownRemaining, 1e-3f);
+        }
+
+        [Test]
+        public void CaptureZones_AreDisabledDuringPepsimanRace_AndRestoredInRounds13Through15()
+        {
+            var sim = new Simulation(isAuthority: true, nav: cachedNav);
+            Vector2 s0 = PepsimanRaceState.DefaultTeam0Start;
+            Vector2 s1 = PepsimanRaceState.DefaultTeam1Start;
+            for (int i = 0; i < 2; i++)
+            {
+                var h0 = sim.Spawn(0, s0 + new Vector2(i * 90f, 0f), 2000f, 400f, Loadouts.Proto);
+                h0.Kind = UnitKind.Hero;
+                var h1 = sim.Spawn(1, s1 + new Vector2(-i * 90f, 0f), 2000f, 400f, Loadouts.Proto);
+                h1.Kind = UnitKind.Hero;
+            }
+            sim.StartMatch(s0, s1, buyTime: 0f, zoneActivationDelay: 10f);
+            Assert.IsTrue(sim.Rounds.HasCaptureZone, "Normal Round 1 must have capture zone enabled.");
+
+            // Advance to Round 12 Pepsiman Race.
+            sim.Rounds.RoundNumber = 11;
+            sim.StartRound();
+            AckAllBriefings(sim);
+            Assert.AreEqual(12, sim.Rounds.RoundNumber);
+            Assert.IsTrue(sim.Rounds.PepsimanRace.IsActive);
+            Assert.IsFalse(sim.Rounds.HasCaptureZone, "Capture zone must be disabled during Round 12 Pepsiman Race.");
+
+            // Snapshot round-trip mid-Pepsiman Race must also preserve saved capture-zone configuration.
+            byte[] snap;
+            using (var ms = new MemoryStream())
+            using (var w = new BinaryWriter(ms))
+            {
+                sim.WriteState(w);
+                snap = ms.ToArray();
+            }
+            var restored = new Simulation(isAuthority: true, nav: cachedNav);
+            restored.Rounds.ConfigureCaptureZone(s0, s1, fixedCenter: null, grid: null, nav: cachedNav, activationDelay: 10f);
+            using (var ms = new MemoryStream(snap))
+            using (var r = new BinaryReader(ms))
+                restored.ReadState(r);
+
+            restored.SkipPepsimanStartDelay();
+            StepSeconds(restored, 91f);
+            Assert.IsFalse(restored.Rounds.PepsimanRace.IsActive);
+            Assert.AreEqual(13, restored.Rounds.RoundNumber);
+            Assert.IsTrue(restored.Rounds.HasCaptureZone, "Round 13 after Pepsiman Race MUST restore HasCaptureZone.");
+            Assert.AreEqual(10f, restored.Rounds.ZoneActivationDuration, 1e-3f);
+            Assert.IsFalse(restored.Rounds.NoTimeLimit, "Normal round time limit must be restored in Round 13.");
+
+            // Verify capture zone activates after 10 s and can win Round 13 -> Round 14 -> Round 15 all still have capture zones!
+            StepSeconds(restored, 10.2f);
+            Assert.IsTrue(restored.Rounds.IsCaptureZoneActive, "Round 13 capture zone must become active after activation delay.");
+            restored.Units[0].Position = restored.Rounds.ZoneCenter;
+            StepSeconds(restored, RoundState.ZoneCaptureTime + 0.5f);
+            Assert.AreEqual(14, restored.Rounds.RoundNumber, "Round 13 must be winnable via capture zone.");
+            Assert.IsTrue(restored.Rounds.HasCaptureZone, "Round 14 must keep capture zone enabled.");
+
+            restored.EndRound(0, RoundEndReason.Elimination);
+            StepSeconds(restored, 0.1f);
+            Assert.AreEqual(15, restored.Rounds.RoundNumber);
+            Assert.IsTrue(restored.Rounds.HasCaptureZone, "Round 15 before Round 16 Duel must also keep capture zone enabled.");
+        }
+
+        static int CountEventCans(Unit u)
+        {
+            int count = 0;
+            for (int s = 0; s < u.Inventory.Length; s++)
+                if (ItemCatalog.IsPepsimanEventCan(u.Inventory[s].Id))
+                    count += Math.Max(1, (int)u.Inventory[s].Charges);
+            return count;
         }
 
         static bool HasItem(Unit u, ItemId id) => FindSlot(u, id) >= 0;

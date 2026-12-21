@@ -248,10 +248,12 @@ namespace Fbt.View
 
             draftHeroGroup = new VisualElement();
             draftHeroGroup.AddToClassList("lobby-roster-block");
+            draftHeroGroup.AddToClassList("draft-roster-block-heroes");
             draftHeroGroupCaption = new Label("ВЫБОР СЛУГИ · ЭТАП 1");
             draftHeroGroupCaption.AddToClassList("lobby-caption");
             draftHeroesGrid = new VisualElement();
             draftHeroesGrid.AddToClassList("lobby-cards-grid");
+            draftHeroesGrid.AddToClassList("draft-cards-grid");
             for (int i = 0; i < playable.Count; i++)
             {
                 string loadout = playable[i];
@@ -267,10 +269,12 @@ namespace Fbt.View
 
             draftMasterGroup = new VisualElement();
             draftMasterGroup.AddToClassList("lobby-roster-block");
+            draftMasterGroup.AddToClassList("draft-roster-block-masters");
             draftMasterGroupCaption = new Label("МАСТЕРА · ОСМОТР");
             draftMasterGroupCaption.AddToClassList("lobby-caption");
             draftMastersGrid = new VisualElement();
             draftMastersGrid.AddToClassList("lobby-cards-grid");
+            draftMastersGrid.AddToClassList("draft-cards-grid");
             for (int i = 0; i < masters.Count; i++)
             {
                 string loadout = masters[i];

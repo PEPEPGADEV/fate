@@ -304,6 +304,9 @@ namespace Fbt.View
                 Core.RohanStandController _ or Core.RohanStandCore _ or Core.RohanE _ or Core.RohanPaperStack _
                     or Core.RohanR _ or Core.RohanF _ or Core.RohanFZealDash _ or Core.RohanW _ or Core.RohanT _
                     or Core.RohanQ _ or Core.RohanMeleeQ _ or Core.RohanCombo _ => ResolveRohanAbility(ability),
+                Core.KiraStandController _ or Core.KiraStandCore _ or Core.KiraQ _ or Core.KiraW _ or Core.KiraE _
+                    or Core.KiraD _ or Core.KiraF _ or Core.SheerHeartAttackAbility _ or Core.KiraR _ or Core.KiraT _
+                    or Core.KiraCombo _ => ResolveKiraAbility(ability),
                 Core.TohnoShikiQ _ => TohnoShikiQ,
                 Core.TohnoShikiW _ => TohnoShikiW,
                 Core.TohnoShikiE _ => TohnoShikiE,
