@@ -33,12 +33,12 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 - **Tohno Shiki / Nanaya release & HUD cleanup** (`Loadouts.cs`, `TohnoShikiD.cs`, `AbilityVisuals.TohnoShiki.cs`, `HudModifiers.cs`, `PatchNotesPanel.cs`, `TohnoSchizophreniaTests.cs`):
   promoted `Loadouts.TohnoShiki` to `Loadouts.PlayableHeroes` (no personal relic), disabled live Round 8 Void Trial & hid F10 schizophrenia/Void section, moved True Tohno passive into D Eyes tooltip, removed post-evolution HUD buffs, set `Hud/nanaya_d` on Pure Nanaya D.
-- **Tohno Shiki R (`TohnoShikiR`) 17·Split VFX overhaul** (`TohnoShikiRView.cs`, `TohnoShikiLoadoutView.cs`, `UnitViews.Ikki.cs`, `HeroVisuals.cs`):
-  extracted `TohnoShikiRView`; centered `slash_sb3`/`bbb`, pass-through ghosts + slash beam, chest-attached (`UnitViews.SpawnWc3ChestEffect`) sparks, Mystic Eyes accents, `YY-F3` glass/blood finish, frozen windup clones & `ViewClock.GlobalTimeScale` slow-mo fixes.
-- **Tooltip layout & Tohno/Nanaya descriptions** (`DescriptionBlocks.cs`, `GameHud.uss`, `HeroPanel.MasterAndTooltips.cs`, `AbilityVisuals.TohnoShiki.cs`, `TalentVisuals.TohnoShiki.cs`, `CodexCatalog.cs`):
-  `432 px` tooltip with dividers, fixed `\n` drops (`RohanStandController`), added `DescriptionBlocks.Builder.Section` / `DescriptionBlocks.Builder.RecastPoints`; rewrote Tohno/Nanaya ability/talent/Codex copy.
-- **Tohno Shiki / Nanaya talents, Mystic Eyes, E run-up & Pure Nanaya awakening** (`TohnoShikiTalents.cs`, `TohnoShikiD.cs`, `TohnoShikiQ.cs`, `TohnoShikiE.cs`, `TohnoShikiCombo.cs`, `NanayaQ.cs`, `NanayaW.cs`, `NanayaE2.cs`, `PureNanayaAwakeningView.cs`, `NanayaKillVideoOverlay.cs`, `TohnoShikiTests.cs`):
-  6-node Glasses/Knife tree (`TalentCatalog.TohnoShikiTree`), True Sight + TrueTohno unobstructed sight, +25/round vision restore, `TohnoShikiQ` LVL 2 (LVL 3 under Eyes), `Modifier.HealCeilingReduction` / `Unit.MaxHealableHealth`, Nanaya night-kill non-G refresh, `TohnoShikiE` run-up dash, `Q→E2`/`W→Q2` follow-ups, kill MP4, and `jo_fbt` QY_G awakening visual.
+- **Tohno Shiki / Nanaya VFX, tooltips, talents & awakening** (`TohnoShikiRView.cs`, `DescriptionBlocks.cs`, `TohnoShikiTalents.cs`, `PureNanayaAwakeningView.cs`, `NanayaKillVideoOverlay.cs`, `TohnoShikiTests.cs`):
+  extracted `TohnoShikiRView` (`UnitViews.SpawnWc3ChestEffect`), `432 px` tooltip with `DescriptionBlocks.Builder.Section` / `DescriptionBlocks.Builder.RecastPoints`, 6-node Glasses/Knife tree (`TalentCatalog.TohnoShikiTree`), True Sight + `+25`/round vision restore, `Modifier.HealCeilingReduction`, `TohnoShikiE` run-up dash, `Q→E2`/`W→Q2` follow-ups, kill MP4, and `jo_fbt` QY_G awakening visual.
+- **Valencina playtest rework (`kazakh-drift`)** (`valencina_abilities.kv.txt`, `ValencinaD.cs`, `ValencinaW.cs`, `ValencinaF.cs`, `ValencinaG.cs`, `ValencinaTalents.cs`, `ValencinaLoadoutView.cs`):
+  removed drum, Foresight, T, and unused dash target filter; folded hunt bonus into G, W2 cursor aim & wall-pass, free W after E auto-aim, F continues on miss, `ValencinaD.InFight` eye cost, new whites `ValencinaTalents.Incendiary` & `ValencinaTalents.BorrowedBeat`.
+- **Rohan D top-bar, 150 u snap, `RohanTalents.DamageER` & Lei Heng HP (`0.6.18`)** (`RohanStand.cs`, `RohanTalents.cs`, `RohanE.cs`, `RohanPaperStack.cs`, `RohanR.cs`, `lei_heng.kv.txt`, `PatchNotesPanel.cs`):
+  base top-bar D (`RohanTalents.BeneficialArt` for allies/self), `150` u snap (`RohanStandController.ForgivingTargetRadius`), `RohanTalents.DamageER` INT scaling, and Lei Heng base HP `2200 → 2000`.
 
 ## Not committed
 

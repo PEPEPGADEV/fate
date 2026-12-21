@@ -15,7 +15,7 @@ namespace Fbt.Core
         public const int RippedPageSlow = 3;       // -5% move speed per active ripped page
         public const int RangeRW = 4;              // +100 cast/leash range on R and W
         public const int MeleeQStun = 5;           // +0.2 s stun on regular melee Q
-        public const int DamageER = 6;             // +20% damage on E (incl. Paper Stack) and R
+        public const int DamageER = 6;             // +INT scaling on E (incl. Paper Stack) and R
         public const int SeeEnemyGold = 7;         // Reveals enemy gold even outside vision
 
         // Yellow featured panels (8..10) + Fountain Pen (11)
@@ -36,7 +36,10 @@ namespace Fbt.Core
         public const float RippedPageSlowPerPage = 5f;
         public const float BonusRangeRW = 100f;
         public const float MeleeQStunDuration = 0.2f;
-        public const float DamageERBonusPercent = 20f;
+        public const float DamageEIntBonus = 0.60f;            // +0.6 x INT on unit-targeted E (equivalent to +2% max HP on 2000 HP hero at 68 INT)
+        public const float DamagePaperStackIntBonus = 0.20f;   // +0.2 x INT per Paper Stack sheet (1.0 -> 1.2 x INT; 3x knockback: 3.0 -> 3.6 x INT)
+        public const float DamageManuscriptIntBonus = 0.44f;   // +0.44 x INT on Manuscript Detonation AoE (2.2 -> 2.64 x INT)
+        public const float DamageRIntBonus = 0.40f;            // +0.4 x INT on R (2.0 -> 2.4 x INT)
 
         // Yellow «Zeal» tuning
         public const float ZealHealIntMultiplier = 4.0f;
@@ -122,7 +125,6 @@ namespace Fbt.Core
         public const float BeneficialArtWAllyCooldownRefund = 3.0f;
 
         // Red «Harmful Art» («Искусство во вред») tuning
-        public const float HarmfulArtTopBarWindowSeconds = 15.0f;  // First 15 s of round: global D casts via top bar
         public const float HarmfulArtBookDurationBonus = 5.0f;     // D debuffs: 10 s -> 15 s
         public const float HarmfulArtPageMaxHealthPercent = 13f;   // Page rip damage: 10% -> 13% target max HP
         public const float HarmfulArtVisionReduction = 200f;       // 3+ stacks: -200 vision radius
@@ -174,8 +176,17 @@ namespace Fbt.Core
         public static float RangeBonusRW(Unit caster) =>
             HasRangeRW(caster) ? BonusRangeRW : 0f;
 
-        public static float DamageMultiplierER(Unit caster) =>
-            HasDamageER(caster) ? 1f + DamageERBonusPercent * 0.01f : 1f;
+        public static float DamageEIntBonusFor(Unit caster) =>
+            HasDamageER(caster) ? DamageEIntBonus : 0f;
+
+        public static float PaperStackIntBonusFor(Unit caster) =>
+            HasDamageER(caster) ? DamagePaperStackIntBonus : 0f;
+
+        public static float ManuscriptIntBonusFor(Unit caster) =>
+            HasDamageER(caster) ? DamageManuscriptIntBonus : 0f;
+
+        public static float DamageRIntBonusFor(Unit caster) =>
+            HasDamageER(caster) ? DamageRIntBonus : 0f;
 
         internal static void RecordRippedPage(Simulation sim, Unit caster, Unit victim, Ability source)
         {

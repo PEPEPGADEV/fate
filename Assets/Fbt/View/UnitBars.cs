@@ -1363,8 +1363,9 @@ namespace Fbt.View
 
         Bar CreateBar()
         {
-            // Never set UsageHints.GroupTransform here: in Unity 6 UI Toolkit it corrupts
-            // GradientBar (generateVisualContent) and nested DynamicTransform children across DisplayStyle toggles.
+            // Do not set UsageHints.GroupTransform here: `.unit-bar` uses percentage `translate: -50% -100%`
+            // over dynamic-height rows (badges/header/sub-bar/Eye) + custom GradientBar meshes; in Unity 6
+            // UI Toolkit, GroupTransform leaves static HpTrack quads stuck at stale Y offsets when height changes.
             var anchor = new VisualElement { pickingMode = PickingMode.Ignore };
             anchor.style.position = Position.Absolute;
             anchor.style.left = 0f;

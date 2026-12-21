@@ -80,6 +80,16 @@ namespace Fbt.View
                 GameCursor.ApplyCopies(layout);
                 hoveredId = highlight;
             }
+            if (!layout.Active && overWorld && hoveredId < 0 && !circlesActive
+                && aimSlot >= 0 && aimSlot < slots.Count && slots[aimSlot] >= 0)
+            {
+                var aimAb = world.ActiveForm(caster, slots[aimSlot]);
+                if (aimAb is ICommandBookAbility aimBook && aimBook.CursorSnapRadius > 0f
+                    && !aimBook.CastsAroundOwner(caster) && aimAb.CanUseInCurrentState(world, caster))
+                {
+                    hoveredId = PickCommandBookTargetNearCursor(world, commandHero, caster, aimAb, aimBook, point, validOnly: true);
+                }
+            }
             Unit hoveredUnit = hoveredId >= 0 ? world.GetUnit(hoveredId) : null;
             Unit hoveredShown = null;
             bool hoveredEnemy = false;
@@ -704,7 +714,7 @@ namespace Fbt.View
             }
 
             bool hasPreview = false;
-            System.Numerics.Vector4 previewTarget = default;
+            Vector4 previewTarget = default;
             Color previewColor = new Color(1.00f, 0.74f, 0.16f, 0.98f);
 
             // Hide the Q/W cursor leg if the player is explicitly aiming an unrelated ability (e.g. roof vault F or knife throw R).
@@ -743,7 +753,7 @@ namespace Fbt.View
                         && MapWorld.Current.TrySampleBuildingSurface(
                             hoveredBuildingId, origin, groundPoint, maxRange, forceWallCling: true, out var sample, pickRay))
                     {
-                        previewTarget = new System.Numerics.Vector4(sample.Pos.X, sample.Pos.Y, sample.HeightUnits, 1f);
+                        previewTarget = new Vector4(sample.Pos.X, sample.Pos.Y, sample.HeightUnits, 1f);
                         previewColor = new Color(1.00f, 0.34f, 0.56f, 0.98f);
                         hasPreview = true;
                         if (chain.TryGetWallChainSegmentStrikeTarget(world, caster, origin, sample.Pos, toWall: true, out int bounceLockId, out var bounceLockPos))
@@ -771,7 +781,7 @@ namespace Fbt.View
                         AddStrikeLock(world, this, strikeLocks, lockUnitIds, ref lockCount, diveLockId, diveLockPos, isFinal: true, isPreview: true);
                     }
 
-                    previewTarget = new System.Numerics.Vector4(finalEnd.X, finalEnd.Y, 0f, 0f);
+                    previewTarget = new Vector4(finalEnd.X, finalEnd.Y, 0f, 0f);
                     previewColor = new Color(1.00f, 0.74f, 0.16f, 0.98f);
                     hasPreview = true;
                 }
@@ -985,6 +995,59 @@ namespace Fbt.View
                     includeEnemyWardsOnly: false, includeAllWards: false, includeProtected: true, preferEnemy: false);
             }
             return fallback;
+        }
+
+        int PickCommandBookTargetNearCursor(
+            Simulation world, Unit commandHero, Unit caster, Ability active, ICommandBookAbility cmdBook,
+            System.Numerics.Vector2 cursorPoint, bool validOnly)
+        {
+            if (world == null || caster == null || active == null || cmdBook == null) return -1;
+            float snapRadius = cmdBook.CursorSnapRadius;
+            if (snapRadius <= 0f) return -1;
+
+            var remote = net != null && net.Client != null ? net.Client.RemoteWorld : null;
+            int ownId = net != null && net.Client != null ? net.Client.OwnUnitId : -1;
+            bool allowSelf = active.AllowsSelfTarget(caster);
+            bool preferAlly = active.PrefersAllyTarget(caster);
+            float maxDistSq = snapRadius * snapRadius;
+
+            int bestId = -1;
+            float bestDistSq = float.MaxValue;
+            var units = world.Units;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var predicted = units[i];
+                if (predicted == null || predicted.Kind != UnitKind.Hero || !predicted.IsAlive || predicted.IsHiddenFromMap)
+                    continue;
+                if (!allowSelf && predicted.Id == caster.Id)
+                    continue;
+
+                var shown = predicted.Id == ownId ? predicted : (remote?.GetUnit(predicted.Id) ?? predicted);
+                if (!shown.IsAlive) continue;
+
+                if (preferAlly)
+                {
+                    if (predicted.Team != caster.Team) continue;
+                }
+                else
+                {
+                    if (predicted.Team == caster.Team) continue;
+                    if (!shown.IsTargetable || shown.IsProtected || predicted.IsComboProtected) continue;
+                    if (!world.CanHitEnemy(caster, predicted, isDirect: true)) continue;
+                    if (!world.IsVisibleTo(predicted, caster) || world.IsCamouflagedFrom(predicted, caster)) continue;
+                }
+
+                if (validOnly && !active.IsValidTarget(world, caster, CastTarget.On(predicted)))
+                    continue;
+
+                float dSq = System.Numerics.Vector2.DistanceSquared(cursorPoint, shown.Position);
+                if (dSq <= maxDistSq && dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    bestId = predicted.Id;
+                }
+            }
+            return bestId;
         }
 
         int PickUnitByRay(Simulation world, Unit own, Vector2 cursor, int excludeUnitId,
@@ -1227,6 +1290,72 @@ namespace Fbt.View
             QueueCommandOrder(Order.UseItem(slot, default, targetUnitId));
         }
 
+        bool TryCastTopBarCommandBook(
+            Simulation world, Unit commandHero, Unit caster, int index, int slot,
+            Ability active, ICommandBookAbility cmdBook, int targetUnitId, bool forMaster, out bool handled)
+        {
+            handled = false;
+            if (world == null || commandHero == null || caster == null || active == null || cmdBook == null
+                || targetUnitId < 0 || !cmdBook.CanCastViaTopBar(world, caster))
+                return false;
+            var target = world.GetUnit(targetUnitId);
+            if (target == null || target.Kind != UnitKind.Hero)
+                return false;
+
+            bool targetsAllies = cmdBook.TargetsAllies(caster);
+            if (targetsAllies)
+            {
+                if (target.Team != caster.Team) return false;
+                if (target.Id == caster.Id && !active.AllowsSelfTarget(caster)) return false;
+            }
+            else
+            {
+                if (target.Team == caster.Team) return false;
+            }
+
+            handled = true;
+            if (!target.IsAlive || target.IsHiddenFromMap)
+            {
+                NotifyRejected(slot, "НЕДОСТУПНАЯ ЦЕЛЬ");
+                return false;
+            }
+
+            bool globalTopBar = cmdBook.CanCastGloballyViaTopBar(world, caster);
+            if (!targetsAllies && !globalTopBar
+                && (!world.IsVisibleTo(target, caster) || world.IsCamouflagedFrom(target, caster)))
+            {
+                NotifyRejected(slot, "НЕДОСТУПНАЯ ЦЕЛЬ");
+                return false;
+            }
+            if (!globalTopBar && !cmdBook.IsTopBarTargetInRange(world, caster, target))
+            {
+                NotifyRejected(slot, "СЛИШКОМ ДАЛЕКО");
+                return false;
+            }
+
+            float targetCd = world.Wtf ? 0f : cmdBook.TargetCooldownRemaining(target.Id);
+            if (targetCd > 1e-4f)
+            {
+                NotifyRejected(slot, $"КД НА ЦЕЛЬ ({targetCd:0.0} с)");
+                return false;
+            }
+            if (!ValidateSlotBeforeAim(world, commandHero, caster, index, active, slot))
+                return false;
+            if (!active.IsValidTarget(world, caster, CastTarget.On(target)))
+            {
+                NotifyRejected(slot, "НЕДОСТУПНАЯ ЦЕЛЬ");
+                return false;
+            }
+            if (world.IsAbilityCastBlockedByModifiers(caster, active, CastTarget.On(target), out string blockReason))
+            {
+                NotifyRejected(slot, blockReason);
+                return false;
+            }
+
+            QueueCommandOrder(Order.CastOn(index, target.Id, target.Position).WithMaster(forMaster));
+            return true;
+        }
+
         internal bool TryCastArmedTopBarAbility(int targetUnitId)
         {
             if (armedSlot < 0 || targetUnitId < 0 || net == null || net.Client == null) return false;
@@ -1239,34 +1368,14 @@ namespace Fbt.View
             int index = slots[armedSlot];
             if (!world.IsSlotVisible(commandHero, index)) return false;
             var active = world.ActiveForm(commandHero, index);
-            if (!(active is ICommandBookAbility cmdBook) || !cmdBook.CanCastViaTopBar(world, commandHero))
-                return false;
-            var target = world.GetUnit(targetUnitId);
-            if (target == null || target.Kind != UnitKind.Hero || target.Team == commandHero.Team)
+            if (!(active is ICommandBookAbility cmdBook))
                 return false;
 
             int slot = armedSlot;
-            float targetCd = world.Wtf ? 0f : cmdBook.TargetCooldownRemaining(target.Id);
-            if (targetCd > 1e-4f)
-            {
-                NotifyRejected(slot, $"КД НА ЦЕЛЬ ({targetCd:0.0} с)");
-                return true;
-            }
-            if (!ValidateSlotBeforeAim(world, commandHero, commandHero, index, active, slot))
-                return true;
-            if (!active.IsValidTarget(world, commandHero, CastTarget.On(target)))
-            {
-                NotifyRejected(slot, "НЕДОСТУПНАЯ ЦЕЛЬ");
-                return true;
-            }
-            if (world.IsAbilityCastBlockedByModifiers(commandHero, active, CastTarget.On(target), out string blockReason))
-            {
-                NotifyRejected(slot, blockReason);
-                return true;
-            }
-
-            armedSlot = -1;
-            QueueCommandOrder(Order.CastOn(index, target.Id, target.Position));
+            bool cast = TryCastTopBarCommandBook(world, commandHero, commandHero, index, slot,
+                active, cmdBook, targetUnitId, forMaster: false, out bool handled);
+            if (!handled) return false;
+            if (cast) armedSlot = -1;
             return true;
         }
 

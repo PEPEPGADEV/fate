@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Fbt.Core
 {
     // Poise: clashes and golden strikes build it, each stack is crit chance for her skill strikes, a crit takes half of it.
-    // Gains of golden strikes are predicted like the drum; clashes, the roll and the crit itself are the authority's.
+    // Gains of golden strikes are predicted with the strike; clashes, the roll and the crit itself are the authority's.
     public sealed partial class ValencinaD
     {
         const int CritSalt = 1;
@@ -68,7 +68,8 @@ namespace Fbt.Core
             {
                 if (critRoll == CritRoll.Crit) critRoll = CritRoll.CritPaid;
                 Poise = Math.Max(0, Poise - (int)MathF.Ceiling(Poise * PoiseCritLossPct * 0.01f));
-                if (strike.Golden && !owner.ArePassivesDisabled && ValencinaTalents.Has(owner, ValencinaTalents.Casing)) Drum = Math.Min(DrumMax, Drum + 1);
+                if (strike.Golden && !owner.ArePassivesDisabled && target.IsAlive && ValencinaTalents.Has(owner, ValencinaTalents.Incendiary))
+                    StatusEffects.ApplyBurn(sim, owner, target, ValencinaTalents.IncendiaryBurn, Burn, source: this);
             }
             Cue(sim, owner, ValencinaCue.Crit, at: target.Position);
         }

@@ -25,14 +25,14 @@ namespace Fbt.Core
         /// <summary>The only full refill of the eye besides leaving overheat.</summary>
         internal override void OnRoundReset(Simulation sim, Unit caster)
         {
-            // An eye burnt out by Foresight is refilled here: no overheat for it.
+            // An eye burnt out at the round end is refilled here: no overheat for it.
             EndCervo(sim, caster, overheats: false);
             ResetSnapshotState();
             if (caster != null) SyncCandle(caster);
         }
 
         internal override bool HasSnapshotState =>
-            Eye != EyeMax || Future != 0 || FutureDecayRemaining != 0f || Drum != DrumMax || Overheated || ExitProgress != 0f
+            Eye != EyeMax || Future != 0 || FutureDecayRemaining != 0f || Overheated || ExitProgress != 0f
             || Rhythm != ValencinaRhythmChain.None || Stage != ValencinaCervoStage.None || PendingScale != 1f || BeatRemaining != 0f
             || Poise != 0 || PoiseDecayRemaining != 0f || Streak != 0 || MissPending || futureGiven || RhythmGrace != 0f || CutPending || Lit || HasTalentState;
 
@@ -42,8 +42,7 @@ namespace Fbt.Core
             w.Write((byte)Future);
             w.Write(FutureDecayRemaining);
             w.Write(PeakElapsed);
-            w.Write((byte)Drum);
-            w.Write((byte)((Overheated ? 1 : 0) | (PressGolden ? 2 : 0) | (Foreseeing ? 4 : 0) | (LungeUnbreakable ? 8 : 0) | (MissPending ? 16 : 0) | (futureGiven ? 32 : 0) | (CutPending ? 64 : 0) | (Lit ? 128 : 0)));
+            w.Write((byte)((Overheated ? 1 : 0) | (PressGolden ? 2 : 0) | (LungeUnbreakable ? 8 : 0) | (MissPending ? 16 : 0) | (futureGiven ? 32 : 0) | (CutPending ? 64 : 0) | (Lit ? 128 : 0)));
             w.Write(ExitProgress);
             w.Write(PendingScale);
             w.Write((byte)Rhythm);
@@ -63,7 +62,6 @@ namespace Fbt.Core
             w.Write((byte)Streak);
             w.Write(StreakRemaining);
             w.Write(RhythmGrace);
-            w.Write((byte)Slips);
             WriteTalents(w);
         }
 
@@ -71,7 +69,7 @@ namespace Fbt.Core
         {
             byte eye = r.ReadByte(), future = r.ReadByte();
             float decay = r.ReadSingle(), peak = r.ReadSingle();
-            byte drum = r.ReadByte(), flags = r.ReadByte();
+            byte flags = r.ReadByte();
             float exit = r.ReadSingle(), scale = r.ReadSingle();
             byte rhythm = r.ReadByte();
             float elapsed = r.ReadSingle(), zone = r.ReadSingle();
@@ -84,23 +82,19 @@ namespace Fbt.Core
             float poiseDecay = r.ReadSingle();
             byte streak = r.ReadByte();
             float streakLeft = r.ReadSingle(), grace = r.ReadSingle();
-            byte slips = r.ReadByte();
-            if (eye > EyeMax || future > FutureMax || drum > DrumMax
+            if (eye > EyeMax || future > FutureMax || (flags & 4) != 0
                 || !InRange(decay, 60f) || !InRange(peak, PeakEyeInterval) || !InRange(exit, OverheatExit) || !InRange(scale, 1f)
                 || rhythm > (byte)ValencinaRhythmChain.G || !InRange(elapsed, RhythmLength + MaxGrace) || !InRange(grace, MaxGrace) || !InRange(zone, RhythmLength) || !InRange(beat, SkillBeat)
                 || second > (byte)ValencinaRhythmChain.G || (second != 0 && (rhythm == 0 || second == rhythm)) || !InRange(secondZone, RhythmLength)
                 || stage > (byte)ValencinaCervoStage.Stance || hit > CervoHits || !InRange(remaining, 30f) || !InRange(cervoElapsed, 60f)
-                || !Simulation.IsFinite(dir) || poise > PoiseMax || !InRange(poiseDecay, 60f) || streak > StreakMax || slips > SlipMax || !InRange(streakLeft, 60f))
+                || !Simulation.IsFinite(dir) || poise > PoiseMax || !InRange(poiseDecay, 60f) || streak > StreakMax || !InRange(streakLeft, 60f))
                 throw new InvalidDataException("Bad ValencinaD snapshot state.");
             Eye = eye;
             Future = future;
             FutureDecayRemaining = decay;
             PeakElapsed = peak;
-            Drum = drum;
             Overheated = (flags & 1) != 0;
             PressGolden = (flags & 2) != 0;
-            Foreseeing = (flags & 4) != 0;
-            Slips = slips;
             LungeUnbreakable = (flags & 8) != 0;
             MissPending = (flags & 16) != 0;
             futureGiven = (flags & 32) != 0;
@@ -133,7 +127,6 @@ namespace Fbt.Core
         {
             Eye = EyeMax;
             DropFuture();
-            Drum = DrumMax;
             Overheated = Lit = candle = false;
             ExitProgress = 0f;
             BeatRemaining = 0f;

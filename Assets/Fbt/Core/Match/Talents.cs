@@ -405,7 +405,7 @@ namespace Fbt.Core
         /// </summary>
         public static readonly TalentNodeDef[] ValencinaTree =
         {
-            new TalentNodeDef(ValencinaTalents.Casing, "valencina_white_1", TalentTier.White, 1, Array.Empty<int>(), 0.3472f, 0.3455f),
+            new TalentNodeDef(ValencinaTalents.Incendiary, "valencina_white_1", TalentTier.White, 1, Array.Empty<int>(), 0.3472f, 0.3455f),
             new TalentNodeDef(ValencinaTalents.CoolHead, "valencina_white_2", TalentTier.White, 1, Array.Empty<int>(), 0.4285f, 0.4277f),
             new TalentNodeDef(ValencinaTalents.RedLine, "valencina_white_3", TalentTier.White, 1, Array.Empty<int>(), 0.5771f, 0.5780f),
             new TalentNodeDef(ValencinaTalents.BorrowedBeat, "valencina_white_4", TalentTier.White, 1, Array.Empty<int>(), 0.6584f, 0.6602f),

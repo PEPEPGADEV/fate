@@ -65,9 +65,19 @@ namespace Fbt.View
 
         static string RohanRipDamage(Core.RohanE e, Unit caster = null, bool fromE = false)
         {
-            float pct = fromE ? e.EffectiveEMaxHealthPercent(caster) : e.EffectivePageMaxHealthPercent(caster);
+            float pct = e.EffectivePageMaxHealthPercent(caster);
+            bool pure = Core.RohanCombo.IsAwakened(caster);
+            float intBonus = fromE ? e.EffectiveEBonusIntMultiplier(caster) : 0f;
+            if (intBonus > 0f)
+            {
+                float intel = caster?.Intelligence ?? 0f;
+                string color = pure ? DescriptionBlocks.ColorPure : DescriptionBlocks.ColorMagical;
+                string intPart = DescriptionBlocks.Damage(intel * intBonus,
+                    $"{DescriptionBlocks.Num(intBonus, "0.##")} × ИНТ", isPure: pure);
+                return $"<b><color={color}>{DescriptionBlocks.Num(pct)}% макс. здоровья цели</color></b> + {intPart}";
+            }
             return DescriptionBlocks.Damage(0f,
-                $"{DescriptionBlocks.Num(pct)}% максимального здоровья цели", isPure: Core.RohanCombo.IsAwakened(caster));
+                $"{DescriptionBlocks.Num(pct)}% максимального здоровья цели", isPure: pure);
         }
 
         static string DescribeRohanQ(Ability ability, Unit caster)
@@ -95,7 +105,10 @@ namespace Fbt.View
             if (RohanTalents.HasMeleeQStun(caster))
                 b.Talent("white", "Резкий штрих", $"Первый удар ближней Q оглушает цель на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(RohanTalents.MeleeQStunDuration, "0.#"))}.");
             if (RohanTalents.HasManuscriptDetonation(caster))
-                b.Talent("yellow", "Взрыв рукописи", $"Лист Q проходит сквозь свои пачки бумаги и подрывает их в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(RohanTalents.ManuscriptExplosionRadius, "0"))} ({DescriptionBlocks.Damage(intel * RohanTalents.ManuscriptDamageMultiplier * RohanTalents.DamageMultiplierER(caster), $"{DescriptionBlocks.Num(RohanTalents.ManuscriptDamageMultiplier * RohanTalents.DamageMultiplierER(caster), "0.##")} × ИНТ", isPure: pure)}, +{RohanTalents.ManuscriptMarkStacks} заряда метки Q и отбрасывание {DescriptionBlocks.Num(RohanTalents.ManuscriptKnockbackDistance, "0")}).");
+            {
+                float detMult = RohanTalents.ManuscriptDamageMultiplier + RohanTalents.ManuscriptIntBonusFor(caster);
+                b.Talent("yellow", "Взрыв рукописи", $"Лист Q проходит сквозь свои пачки бумаги и подрывает их в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(RohanTalents.ManuscriptExplosionRadius, "0"))} ({DescriptionBlocks.Damage(intel * detMult, $"{DescriptionBlocks.Num(detMult, "0.##")} × ИНТ", isPure: pure)}, +{RohanTalents.ManuscriptMarkStacks} заряда метки Q и отбрасывание {DescriptionBlocks.Num(RohanTalents.ManuscriptKnockbackDistance, "0")}).");
+            }
             return b.ToString();
         }
 
@@ -172,8 +185,14 @@ namespace Fbt.View
                                 : $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(castRange, "0"))}") + $" · слотов {DescriptionBlocks.Val("3 (2 + авто)")} · КД на цель {DescriptionBlocks.Val(DescriptionBlocks.Sec(perTargetCd, "0.#"))}")
                     .Stat("Выбор", beneficial
                         ? $"по 3 варианта из {RohanBookData.AllyConditionCount} условий и {RohanBookData.AllyEffectCount} благословений"
-                        : $"по 3 варианта из {RohanBookData.ConditionCount} условий и {RohanBookData.EffectCount} эффектов")
-                    .Stat("Проверка условия", beneficial
+                        : $"по 3 варианта из {RohanBookData.ConditionCount} условий и {RohanBookData.EffectCount} эффектов");
+                if (!enemyAreaAwakened)
+                {
+                    b.Stat("Верхняя панель", beneficial
+                        ? $"в любое время по портрету союзника или Рохана сверху в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(castRange, "0"))}"
+                        : $"первые {DescriptionBlocks.Val(DescriptionBlocks.Sec(Core.RohanStandController.TopBarGlobalWindowSeconds, "0"))} раунда — по любому врагу через портрет сверху (сквозь туман войны и без ограничения дальности); далее — по видимым врагам в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(castRange, "0"))}");
+                }
+                b.Stat("Проверка условия", beneficial
                         ? $"сразу после записи (для «Плечом к плечу» — через {DescriptionBlocks.Val(DescriptionBlocks.Sec(RohanTalents.BeneficialArtRegroupGrace, "0.#"))})"
                         : $"через {DescriptionBlocks.Val(DescriptionBlocks.Sec(RohanBookData.ArmGraceSeconds))} после записи");
                 if (!beneficial)
@@ -215,20 +234,20 @@ namespace Fbt.View
                 if (beneficial)
                     b.Talent("red", "Искусство во благо", $"Превращает D в Книгу благословений для союзников и самого Рохана ({RohanBookData.AllyConditionCount} условий × {RohanBookData.AllyEffectCount} благословений на {DescriptionBlocks.Val(DescriptionBlocks.Sec(RohanTalents.BeneficialArtDuration, "0"))}) и делится разведкой Рохана (перезарядки, предметы, а с «Редакторским взглядом» — и золото) со всей командой.");
                 if (RohanTalents.HasHarmfulArt(u))
-                    b.Talent("red", "Искусство во вред", $"Длительность эффектов D увеличена до {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(RohanBookData.FixedDuration + RohanTalents.HarmfulArtBookDurationBonus, "0"))}, в первые {DescriptionBlocks.Val(DescriptionBlocks.Sec(RohanTalents.HarmfulArtTopBarWindowSeconds, "0"))} раунда D можно применять глобально через верхнюю панель (клик D по портрету врага), урон вырывания страницы — до {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(RohanTalents.HarmfulArtPageMaxHealthPercent, "0")}% макс. здоровья")}, а каждая вырванная страница копится на враге до конца раунда (пороги 3–8).");
+                    b.Talent("red", "Искусство во вред", $"Длительность эффектов D увеличена до {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(RohanBookData.FixedDuration + RohanTalents.HarmfulArtBookDurationBonus, "0"))}, урон вырывания страницы — до {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(RohanTalents.HarmfulArtPageMaxHealthPercent, "0")}% макс. здоровья")}, а каждая вырванная страница копится на враге до конца раунда (пороги 3–8).");
 
                 if (beneficial)
                 {
                     return b
                         .Note("У союзника может быть одно ожидающее правило (до 2 после пробуждения G). Благословение срабатывает один раз и может быть снято развеиванием.")
-                        .Note("D в землю — открыть книгу (ESC или повторное D — закрыть). Alt+D или ПКМ по иконке D переключает активный слот по кругу, если собрано 2+ правила.")
+                        .Note($"D в землю (если рядом с курсором в радиусе {DescriptionBlocks.Num(Core.RohanStandController.ForgivingTargetRadius, "0")} нет цели) — открыть книгу (ESC или повторное D — закрыть). Alt+D или ПКМ по иконке D переключает активный слот по кругу, если собрано 2+ правила.")
                         .ToString();
                 }
 
                 return b
                     .Note("У врага может быть одно ожидающее правило. Оно срабатывает один раз. Разные эффекты действуют одновременно. Их нельзя развеять. Урон страницы от нарушения правила не вызывает срабатывания контратак и амулетов реакции.")
                     .Note("Против одного героя не выпадают «Цветные пятна», «Огонь по своим» и запрет приближаться к союзнику.")
-                    .Note("D в землю или на себя — открыть тетрадь (ESC или повторное D — закрыть). Alt+D или ПКМ по иконке D переключает активный слот по кругу, если собрано 2+ правила.")
+                    .Note($"D в землю (если рядом с курсором в радиусе {DescriptionBlocks.Num(Core.RohanStandController.ForgivingTargetRadius, "0")} нет врага) или на себя — открыть тетрадь (ESC или повторное D — закрыть). Alt+D или ПКМ по иконке D переключает активный слот по кругу, если собрано 2+ правила.")
                     .ToString();
             },
         };
@@ -296,8 +315,7 @@ namespace Fbt.View
             var paperQ = Core.RohanQ.Of(u) ?? Core.RohanQ.FromData();
             float intel = u?.Intelligence ?? 0f;
             bool pure = Core.RohanCombo.IsAwakened(u);
-            float erMult = RohanTalents.DamageMultiplierER(u);
-            float sheetMult = paperQ.DamageMultiplier * erMult;
+            float sheetMult = stack.EffectiveSheetDamageMultiplier(u, paperQ);
             float sheetDmg = intel * sheetMult;
             float knockDmg = sheetDmg * stack.KnockbackDamageMultiplier;
             string sheetDmgText = DescriptionBlocks.Damage(sheetDmg,
@@ -319,10 +337,12 @@ namespace Fbt.View
             if (RohanTalents.HasRippedPageSlow(u))
                 b.Talent("white", "Тяжёлые страницы", $"Каждая действующая вырванная страница замедляет цель на {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(RohanTalents.RippedPageSlowPerPage, "0")}%")}.");
             if (RohanTalents.HasDamageER(u))
-                b.Talent("white", "Острое перо", $"Урон E и пачки бумаги увеличен на {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(RohanTalents.DamageERBonusPercent, "0")}%")}.");
+                b.Talent("white", "Острое перо",
+                    $"Масштабирование от интеллекта увеличено: «Вырвать страницу» {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(RohanTalents.DamageEIntBonus, "0.##")} × ИНТ")}, листы пачки {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(RohanTalents.DamagePaperStackIntBonus, "0.##")} × ИНТ")} (закидывание {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(RohanTalents.DamagePaperStackIntBonus * stack.KnockbackDamageMultiplier, "0.##")} × ИНТ")})"
+                    + (RohanTalents.HasManuscriptDetonation(u) ? $", взрыв рукописи {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(RohanTalents.DamageManuscriptIntBonus, "0.##")} × ИНТ")}." : "."));
             if (RohanTalents.HasManuscriptDetonation(u))
             {
-                float detMult = RohanTalents.ManuscriptDamageMultiplier * erMult;
+                float detMult = stack.EffectiveDetonationDamageMultiplier(u);
                 string detDmgText = DescriptionBlocks.Damage(intel * detMult, $"{DescriptionBlocks.Num(detMult, "0.##")} × ИНТ", isPure: pure);
                 b.TalentPoints("yellow", "Взрыв рукописи", null,
                     $"Максимум пачек увеличен до {DescriptionBlocks.Val(stack.EffectiveMaxStacks(u).ToString())}, перезарядка сокращена на {DescriptionBlocks.Val(DescriptionBlocks.Sec(RohanTalents.ManuscriptCooldownReduction, "0"))}, длительность увеличена на {DescriptionBlocks.Val(DescriptionBlocks.Sec(RohanTalents.ManuscriptDurationBonus, "0"))}.",
@@ -384,7 +404,7 @@ namespace Fbt.View
                 if (RohanTalents.HasRangeRW(u))
                     b.Talent("white", "Твёрдая рука", $"Дальность рывка увеличена на {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(RohanTalents.BonusRangeRW, "0")}")}.");
                 if (RohanTalents.HasDamageER(u))
-                    b.Talent("white", "Острое перо", $"Урон увеличен на {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(RohanTalents.DamageERBonusPercent, "0")}%")}.");
+                    b.Talent("white", "Острое перо", $"Масштабирование урона от интеллекта увеличено на {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(RohanTalents.DamageRIntBonus, "0.##")} × ИНТ")} ({DescriptionBlocks.Num(r.DamageMultiplier, "0.##")} → {DescriptionBlocks.Num(mult, "0.##")} × ИНТ).");
                 if (RohanTalents.HasBeneficialArt(u))
                     b.Talent("red", "Искусство во благо", $"Цель под действием «Предохранителя» наносит на {DescriptionBlocks.Ctrl($"{DescriptionBlocks.Num(RohanTalents.BeneficialArtSafetyLockDamageReductionPercent, "0")}%")} меньше исходящего урона.");
                 return b.ToString();

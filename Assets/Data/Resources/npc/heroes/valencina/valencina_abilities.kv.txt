@@ -1,7 +1,7 @@
 "DOTAAbilities"
 {
-	// D: passive Eye (30, only falls), Accelerating Future (AF, its peak burns the eye), drum, golden presses and their price, overheat.
-	// Active: Sezionatura di Cervo (lunge + three rhythm hits), Foresight on a second press during the lunge.
+	// D: passive Eye (30, only falls), Accelerating Future (AF, its peak burns the eye), golden presses and their price, overheat.
+	// Active: Sezionatura di Cervo (lunge + three rhythm hits).
 	"valencina_d"
 	{
 		"CombatLevel"				"1"
@@ -10,13 +10,14 @@
 			"eye_max"						"30"
 			"eye_clear"						"20"
 			"eye_dim"						"10"
-			"distraction_eye"				"1"
 			"clash_loss_eye"				"3"
 			"hit_taken_eye"					"1"
 			"evade_eye"						"1"
 			"graze_eye"						"2"
 			"graze_damage_reduction_pct"	"50"
 			"read_repeat_window"			"1.0"
+			// her own mistakes (missed press, empty read) cost eye only with a visible enemy hero this close
+			"fight_range"					"1400"
 
 			"future_max"					"10"
 			"future_opener_gain"			"1"
@@ -32,17 +33,15 @@
 			"future_attack_speed_pct"		"5"
 
 			"basic1_at"						"0.28"
-			"basic1_damage_multiplier"		"0.6"
-			"basic1_tremor_stacks"			"1"
-			"basic1_burn_stacks"			"0"
+			"basic1_damage_multiplier"		"0.15"
 			"basic2_at"						"0.48"
-			"basic2_damage_multiplier"		"0.6"
-			"basic2_tremor_stacks"			"0"
-			"basic2_burn_stacks"			"1"
+			"basic2_damage_multiplier"		"0.15"
+			"read_slash_damage_multiplier"	"1.2"
+			"read_slash_tremor_stacks"	"1"
+			"read_slash_burn_stacks"	"1"
 
 			"level_cap"						"3"
 
-			"drum_max"						"10"
 			"rhythm_length"					"0.65"
 			"rhythm_zone"					"0.20"
 			"skill_beat"					"0.2"
@@ -70,7 +69,7 @@
 			"counter_before"				"0.12"
 			"counter_after"					"0.15"
 
-			"burn_stacks_per_round"			"1"
+			"burn_stacks_per_golden"			"1"
 			"burn_dps_per_stack"			"6.0"
 			"burn_max_stacks"				"12"
 			"burn_duration"					"5.0"
@@ -93,15 +92,9 @@
 			"lunge_hit_radius"				"110"
 			"lunge_collision_radius"		"100"
 			"lunge_damage_multiplier"		"1"
-			"foresight_window"				"0.25"
-			"foresight_eye"					"5"
-			"slip_eye"						"2"
-			"slip_max"						"3"
-			"slip_damage_pct"				"20"
 			// Windows of the later strikes here and below count in overheat only: otherwise the window is the scale.
 			"chain_window"					"1.5"
 			"hit_step"						"120"
-			"hit_turn_deg"					"30"
 			"hit_radius"					"250"
 			"hit_angle"						"200"
 			"hit1_damage_multiplier"		"1"
@@ -175,7 +168,7 @@
 		}
 	}
 
-	// W2: turns round and passes back through the target, Tremor Burst.
+	// W2: a pass toward the cursor (turn_deg 180 = any way; less clamps it around the way back), Tremor Burst.
 	"valencina_w_recast"
 	{
 		"CombatLevel"				"1"
@@ -190,12 +183,12 @@
 			"damage_multiplier"				"1.7"
 			"tremor_bursts"					"1"
 			"scorch"						"1"
-			"turn_deg"						"45"
+			"turn_deg"						"180"
 		}
 	}
 
 	// F1 I'll Gladly Blast a Hole Through You: a long thrust that stops in the first enemy, the shot pushes it ahead.
-	// Every thrust spends a round; with an empty drum only the blade hits (dry). Meeting a hero opens the series.
+	// Every thrust fires. The series goes on even after a first thrust that met nobody.
 	"valencina_f"
 	{
 		"CombatLevel"				"1"
@@ -208,13 +201,11 @@
 			"hit_radius"					"110"
 			"collision_radius"				"100"
 			"damage_multiplier"				"1"
-			"dry_damage_multiplier"			"0.65"
 			"push"							"150"
 			"push_duration"					"0.15"
 			"shoots"						"1"
 			"stop_on_hit"					"1"
 			"recast_window"					"1.5"
-			"turn_deg"						"30"
 		}
 	}
 
@@ -231,7 +222,6 @@
 			"hit_radius"					"110"
 			"collision_radius"				"100"
 			"damage_multiplier"				"1"
-			"dry_damage_multiplier"			"0.65"
 			"push"							"150"
 			"push_duration"					"0.15"
 			"shoots"						"1"
@@ -240,7 +230,7 @@
 		}
 	}
 
-	// F3: a heavy saber pass through the target, Tremor Burst; no round of its own.
+	// F3: a heavy saber pass through the target, Tremor Burst; no shot of its own.
 	"valencina_f_finish"
 	{
 		"CombatLevel"				"1"
@@ -258,7 +248,7 @@
 		}
 	}
 
-	// R1 Sezionatura di Elefante: a charge of four lunges, each fires a round. Neither stuns nor lost clashes break it.
+	// R1 Sezionatura di Elefante: a charge of four lunges, each fires. Neither stuns nor lost clashes break it.
 	// The first three stop in the target and the shot drives it ahead. The series goes on after a miss too.
 	"valencina_r"
 	{
@@ -278,7 +268,6 @@
 			"stop_on_hit"					"1"
 			"unbreakable"					"1"
 			"recast_window"					"1.5"
-			"turn_deg"						"30"
 		}
 	}
 
@@ -366,18 +355,15 @@
 			"push_duration"					"0.12"
 			"stop_on_hit"					"1"
 			"unbreakable"					"1"
-			"turn_deg"						"45"
-			"eye_base_pct"					"40"
-			"eye_pct"						"2"
-			"future_base_pct"				"40"
-			"future_pct"					"6"
+			// share of damage = (eye_base_pct + eye x eye_pct)% x (1 + AF x future_pct%), both at the first press
+			"eye_base_pct"					"52"
+			"eye_pct"						"2.6"
+			"future_pct"					"4"
 			"execute_health_pct"			"50"
-			"execute_prey_health_pct"		"60"
 			"execute_bonus_pct"				"50"
 			"stagger"						"0.3"
 			"finale_max_stun"				"1.0"
 			"empty_stance"					"0.35"
-			"kill_mark_duration"			"8.0"
 			"zelretch_refresh_cooldown"		"300"
 		}
 	}
@@ -444,7 +430,7 @@
 		}
 	}
 
-	// G5: the trigger, point-blank: empties the drum, knocks the target away, a triple Tremor Burst.
+	// G5: the trigger, point-blank: a shot that knocks the target away, a triple Tremor Burst.
 	"valencina_g_5"
 	{
 		"CombatLevel"				"3"
@@ -459,7 +445,7 @@
 			"damage_multiplier"				"1.4"
 			"push"							"400"
 			"push_duration"					"0.25"
-			"empties_drum"					"1"
+			"finale"					"1"
 			"scorch"						"1"
 			"stop_on_hit"					"1"
 			"unbreakable"					"1"
@@ -467,7 +453,7 @@
 		}
 	}
 
-	// E Precognition: reads any skill for a moment; the cast itself reloads the drum.
+	// E Precognition: reads any skill for a moment.
 	"valencina_e"
 	{
 		"AbilityValues"
@@ -484,19 +470,6 @@
 			"slash_overshoot"				"100"
 			"slash_speed"					"2000"
 			"slash_hit_radius"				"110"
-		}
-	}
-
-	// T Time to Hunt: marks one enemy hero (Game Target). Her dashes hit only the prey, clashes with it give more AF,
-	// clashes with any other hero give none and cost eye.
-	"valencina_t"
-	{
-		"AbilityValues"
-		{
-			"custom_cooldown"				"30.0"
-			"cast_range"					"1400"
-			"duration"						"10.0"
-			"prey_future_bonus"				"1"
 		}
 	}
 }

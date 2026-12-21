@@ -264,7 +264,6 @@ namespace Fbt.View
                 Core.ValencinaR _ => ValencinaR,
                 Core.ValencinaG _ => ValencinaG,
                 Core.ValencinaSeriesStrike s => (s.Series is Core.ValencinaF ? ValencinaFStrikes : s.Series is Core.ValencinaG ? ValencinaGStrikes : ValencinaRStrikes)[s.Number - 2],
-                Core.ValencinaT _ => ValencinaT,
                 Core.ValencinaD _ => ValencinaD,
                 Core.ValencinaE _ => ValencinaE,
                 Core.IkkiW _ => IkkiW,

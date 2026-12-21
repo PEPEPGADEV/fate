@@ -1816,31 +1816,15 @@ namespace Fbt.View
                 return true;
             }
 
+            Unit resolvedCommandBookTarget = null;
             if (active is ICommandBookAbility cmdBook && caster.Casting != active)
             {
                 int topBarTargetId = !selfCast && hud != null ? hud.HoveredTopBarUnitId : -1;
-                if (topBarTargetId >= 0 && cmdBook.CanCastViaTopBar(world, caster)
-                    && world.GetUnit(topBarTargetId) is Unit topBarUnit
-                    && topBarUnit.Kind == UnitKind.Hero && topBarUnit.Team != caster.Team)
+                if (topBarTargetId >= 0)
                 {
-                    float tbCd = world.Wtf ? 0f : cmdBook.TargetCooldownRemaining(topBarUnit.Id);
-                    if (tbCd > 1e-4f)
-                    {
-                        NotifyRejected(slot, $"КД НА ЦЕЛЬ ({tbCd:0.0} с)");
-                        return false;
-                    }
-                    if (!ValidateSlotBeforeAim(world, commandHero, caster, index, active, slot))
-                        return false;
-                    if (active.IsValidTarget(world, caster, CastTarget.On(topBarUnit)))
-                    {
-                        if (world.IsAbilityCastBlockedByModifiers(caster, active, CastTarget.On(topBarUnit), out string tbBlock))
-                        {
-                            NotifyRejected(slot, tbBlock);
-                            return false;
-                        }
-                        QueueCommandOrder(Order.CastOn(index, topBarUnit.Id, topBarUnit.Position).WithMaster(forMaster));
-                        return true;
-                    }
+                    bool tbCast = TryCastTopBarCommandBook(world, commandHero, caster, index, slot,
+                        active, cmdBook, topBarTargetId, forMaster, out bool tbHandled);
+                    if (tbHandled) return tbCast;
                 }
                 if (selfCast && active.AllowsSelfTarget(caster))
                 {
@@ -1853,8 +1837,11 @@ namespace Fbt.View
                 }
                 else
                 {
-                    int directPick = PickUnitByRay(world, commandHero, mousePos, excludeUnitId: -1, includeTargetable: true,
-                        includeEnemyWardsOnly: false, includeAllWards: false, includeProtected: false, preferEnemy: false);
+                    bool cursorOverWorld = hud == null || !hud.BlocksWorldInput(mousePos);
+                    int directPick = cursorOverWorld
+                        ? PickUnitByRay(world, commandHero, mousePos, excludeUnitId: -1, includeTargetable: true,
+                            includeEnemyWardsOnly: false, includeAllWards: false, includeProtected: false, preferEnemy: false)
+                        : -1;
                     bool hoveredSelf = directPick == caster.Id;
                     if (cmdBook.CastsAroundOwner(caster))
                     {
@@ -1889,8 +1876,32 @@ namespace Fbt.View
                                 return false;
                             }
                         }
-                        int pickedTargetId = (hoveredSelf && !allowSelf) ? -1 : TargetUnderCursorForAbility(world, commandHero, caster, active, mousePos);
+                        int pickedTargetId = (hoveredSelf && !allowSelf) || !cursorOverWorld
+                            ? -1
+                            : TargetUnderCursorForAbility(world, commandHero, caster, active, mousePos);
                         var pickedTarget = pickedTargetId >= 0 ? world.GetUnit(pickedTargetId) : null;
+                        if (!(hoveredSelf && !allowSelf) && cursorOverWorld
+                            && (pickedTarget == null || !active.IsValidTarget(world, caster, CastTarget.On(pickedTarget))))
+                        {
+                            int snappedId = PickCommandBookTargetNearCursor(world, commandHero, caster, active, cmdBook, point, validOnly: true);
+                            if (snappedId >= 0)
+                            {
+                                pickedTarget = world.GetUnit(snappedId);
+                            }
+                            else
+                            {
+                                int nearCdId = PickCommandBookTargetNearCursor(world, commandHero, caster, active, cmdBook, point, validOnly: false);
+                                if (nearCdId >= 0)
+                                {
+                                    float nearCd = world.Wtf ? 0f : cmdBook.TargetCooldownRemaining(nearCdId);
+                                    if (nearCd > 1e-4f)
+                                    {
+                                        NotifyRejected(slot, $"КД НА ЦЕЛЬ ({nearCd:0.0} с)");
+                                        return false;
+                                    }
+                                }
+                            }
+                        }
                         if ((hoveredSelf && !allowSelf) || pickedTarget == null || !active.IsValidTarget(world, caster, CastTarget.On(pickedTarget)))
                         {
                             if (IsCommandBookOpenLocked(world, commandHero, active))
@@ -1901,6 +1912,7 @@ namespace Fbt.View
                             OpenCommandBook(world, commandHero);
                             return false;
                         }
+                        resolvedCommandBookTarget = pickedTarget;
                     }
                 }
             }
@@ -1913,6 +1925,10 @@ namespace Fbt.View
                 if (selfCast)
                 {
                     unitTarget = ResolveSelfCastTarget(world, caster, anchorHero, active, forMaster);
+                }
+                else if (resolvedCommandBookTarget != null)
+                {
+                    unitTarget = resolvedCommandBookTarget;
                 }
                 else
                 {

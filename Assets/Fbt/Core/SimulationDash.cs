@@ -509,7 +509,6 @@ namespace Fbt.Core
             float baseWidth = Math.Max(p.HitRadius, p.ForwardRadius);
             hitCandidates.Clear();
             if (Rounds.Duel.IsPreFight) return false;
-            var filter = dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.abilities.Count ? unit.abilities[dash.AbilityIndex] as IDashTargetFilter : null;
             for (int i = 0; i < units.Count; i++)
             {
                 var other = units[i];
@@ -517,7 +516,6 @@ namespace Fbt.Core
                 if (!dash.Parried && other.Team == unit.Team && (dash.AbilityIndex < 0 || !SkillOpponent(unit, other))) continue;
                 if (!dash.Parried && IsHarmPrevented(unit, other)) continue;
                 if (IsBenchedInDuel(other)) continue;
-                if (filter != null && !filter.DashCanHit(this, unit, dash, other)) continue;
                 // Targets where the dasher's player saw them (lag compensation).
                 var seen = SeenPosition(unit, other);
                 if (DistanceToSegment(seen, from, to) > baseWidth + other.HullRadius) continue;

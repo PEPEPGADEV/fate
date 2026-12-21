@@ -91,7 +91,7 @@ namespace Fbt.Core
         }
 
         public float EffectiveDashDistance(Unit caster) => DashDistance + RohanTalents.RangeBonusRW(caster);
-        public float EffectiveDamageMultiplier(Unit caster) => DamageMultiplier * RohanTalents.DamageMultiplierER(caster);
+        public float EffectiveDamageMultiplier(Unit caster) => DamageMultiplier + RohanTalents.DamageRIntBonusFor(caster);
 
         public override bool RequiresUnitTarget => false;
         public override float RangeHint => DashDistance + StandDashStartOffset;

@@ -192,7 +192,7 @@ namespace Fbt.View
             lastRoundNumber = curRoundNumber;
 
             var ownBounty = FindBountyAbility(own);
-            var topBarBook = FindTopBarBookAbility(world, lastSenderHero, out var topBarBookAbility);
+            var topBarBook = FindTopBarBookAbility(world, lastSenderHero);
             bool inspectEnemies = own?.CanInspectEnemies == true;
             bool seeEnemyGold = own?.CanSeeEnemyGold == true;
             bool ownPickOpen = ownBounty != null && ownBounty.IsBountyPickOpen;
@@ -226,9 +226,8 @@ namespace Fbt.View
                 }
                 HudChrome.SetDisplay(card.Root, DisplayStyle.Flex);
                 bool canPickBounty = ownPickOpen && own != null && ownBounty.CanPickBountyTarget(world, own, predicted);
-                bool canCastBook = topBarBook != null && topBarBookAbility != null && lastSenderHero != null
-                    && predicted.Team != lastSenderHero.Team
-                    && topBarBookAbility.IsValidTarget(world, lastSenderHero, CastTarget.On(predicted));
+                bool canCastBook = topBarBook != null && lastSenderHero != null
+                    && topBarBook.CanCastViaTopBarOn(world, lastSenderHero, predicted);
                 card.CanPickBounty = canPickBounty;
                 card.CanCastTopBarBook = canCastBook;
                 bool canRightClickGold = lastSenderHero != null && unit.Team == lastSenderHero.Team && unit.Id != lastSenderHero.Id;
@@ -290,7 +289,9 @@ namespace Fbt.View
                     }
                     card.ShownTopBarBookTip = canCastBook;
                     string baseTip = disconnected ? $"{vis.Name} · ОТКЛЮЧЁН" : vis.Name;
-                    card.Root.tooltip = canRightClickGold ? $"{baseTip} · ПКМ: передать золото"
+                    card.Root.tooltip = canRightClickGold && canCastBook
+                        ? $"{baseTip} · D по портрету / ЛКМ с D: вписать правило · ПКМ: передать золото"
+                        : canRightClickGold ? $"{baseTip} · ПКМ: передать золото"
                         : canCastBook ? $"{baseTip} · D по портрету / ЛКМ с D: вписать правило"
                         : baseTip;
                 }
@@ -802,18 +803,14 @@ namespace Fbt.View
             return null;
         }
 
-        static ICommandBookAbility FindTopBarBookAbility(Simulation world, Unit unit, out Ability ability)
+        static ICommandBookAbility FindTopBarBookAbility(Simulation world, Unit unit)
         {
-            ability = null;
             if (world == null || unit == null || unit.Kind != UnitKind.Hero || !unit.IsAlive) return null;
             var abilities = unit.Abilities;
             for (int i = 0; i < abilities.Count; i++)
             {
                 if (abilities[i] is ICommandBookAbility book && book.CanCastViaTopBar(world, unit))
-                {
-                    ability = abilities[i];
                     return book;
-                }
             }
             return null;
         }

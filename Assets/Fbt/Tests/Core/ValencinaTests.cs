@@ -7,8 +7,8 @@ using static Fbt.Core.Tests.TestTime;
 namespace Fbt.Core.Tests
 {
     /// <summary>
-    /// Valencina's first slice: rhythm and its prediction, counter-hits, evasion (control and pushes included), Cervo with
-    /// Foresight, the E read and the snapshot. The eye / Accelerating Future / overheat loop is in the Loop part.
+    /// Valencina's first slice: rhythm and its prediction, counter-hits, evasion (control and pushes included), Cervo,
+    /// the E read and the snapshot. The eye / Accelerating Future / overheat loop is in the Loop part.
     /// </summary>
     public sealed partial class ValencinaTests
     {
@@ -103,6 +103,8 @@ namespace Fbt.Core.Tests
         }
 
         void LoseEyeTo(int eye) => d.LoseEye(sim, v, d.Eye - eye);
+
+        Unit SpawnOther(Vector2 at) => sim.Spawn(1, at, 5000f, 300f);
 
         // ---- Evasion ----
 
@@ -326,7 +328,6 @@ namespace Fbt.Core.Tests
             float health = enemy.Health;
             Press(Q);
             Until(() => v.Dash != null);
-            Assert.AreEqual(golden ? 9 : 10, d.Drum);
             Assert.AreEqual(golden ? 2 : 1, v.Dash.Params.Level);
             Assert.AreEqual(30, d.Eye, "The price waits for the strike.");
             Until(() => v.Dash == null);
@@ -343,7 +344,8 @@ namespace Fbt.Core.Tests
             int goldens = 0;
             for (int press = Ticks(0.75); press <= Ticks(1.05); press++)
             {
-                var link = new SyncTests.Link(Ticks(0.1), loadout: Loadouts.Valencina, remoteAt: new Vector2(3000f, 0f));
+                // An enemy in sight but off her line: a miss costs eye only in a fight.
+                var link = new SyncTests.Link(Ticks(0.1), loadout: Loadouts.Valencina, remoteAt: new Vector2(0f, 1000f));
                 link.Idle(Ticks(0.5));
                 link.Tick(Order.Cast(Q, East));
                 link.Idle(press);
@@ -351,7 +353,6 @@ namespace Fbt.Core.Tests
                 bool golden = ValencinaD.Of(link.Client.OwnUnit).InRhythmZone;
                 if (golden) goldens++;
                 link.Idle(Ticks(0.9));
-                Assert.AreEqual(golden ? 9 : 10, ValencinaD.Of(link.ServerUnit).Drum, $"golden on the screen is golden, press {press}");
                 Assert.AreEqual(golden ? 30 : 27, ValencinaD.Of(link.ServerUnit).Eye, $"a miss costs the eye, press {press}");
                 Assert.AreEqual(ValencinaD.Of(link.ServerUnit).Eye, ValencinaD.Of(link.Client.OwnUnit).Eye);
                 Assert.Less(link.MaxCorrection, 0.01f, $"press {press}");
@@ -360,24 +361,23 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void EmptyDrum_KeepsTheGold_WithoutItsDamageAndBurn_AndEReloadsEvenOnAMiss()
+        public void GoldenStrike_AlwaysFires_WithItsDamageAndBurn_AndAMissedReadCostsEye()
         {
-            d.Drum = 0;
             Press(Q);
             Until(() => ValencinaQ.Of(v).RecastRemaining > 0f);
+            Assert.IsNull(BurnModifier.Of(enemy), "The spin is no shot.");
             float health = enemy.Health;
             PressGolden(Q);
             Until(() => v.Dash != null);
             Assert.AreEqual(2, v.Dash.Params.Level);
-            Assert.AreEqual(0, d.Drum);
+            Assert.IsTrue(v.FindAbility<ValencinaQRecast>().Spent, "Gold always fires.");
             Until(() => v.Dash == null);
-            Assert.AreEqual(sim.EstimateHitDamage(v, enemy, v.Agility * 1.5f, magical: true), health - enemy.Health, 0.5f);
-            Assert.IsNull(BurnModifier.Of(enemy));
+            Assert.AreEqual(sim.EstimateHitDamage(v, enemy, v.Agility * 1.5f * 1.3f, magical: true), health - enemy.Health, 0.5f);
+            Assert.IsNotNull(BurnModifier.Of(enemy));
             Assert.AreEqual((3, 2), (d.Future, d.Poise));
 
             Press(E);
             sim.Step();
-            Assert.AreEqual(10, d.Drum);
             Run(0.5);
             Assert.AreEqual(27, d.Eye, "A missed read costs 3 eye.");
         }
@@ -443,14 +443,13 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1, TremorModifier.Of(enemy).Stacks);
             Run(pressAfter);
             float health = enemy.Health;
-            // The cursor still points ahead: the pass back may turn toward it by 45 degrees only.
+            // The cursor points aside: the pass back runs toward it.
             Press(W, v.Position + new Vector2(0f, 500f));
             Until(() => v.Dash != null);
             Assert.AreEqual(golden ? 2 : 1, v.Dash.Params.Level);
-            Assert.AreEqual(golden ? 9 : 10, d.Drum);
             Until(() => v.Dash == null);
-            Assert.AreEqual(450f - 450f * 0.7071f, v.Position.X, 2f);
-            Assert.AreEqual(450f * 0.7071f, v.Position.Y, 2f);
+            Assert.AreEqual(450f, v.Position.X, 2f);
+            Assert.AreEqual(450f, v.Position.Y, 2f);
             Assert.AreEqual(health, enemy.Health, 0.01f, "Steered past the target.");
             Assert.IsFalse(Coniglio.HasSnapshotState);
         }
@@ -470,6 +469,7 @@ namespace Fbt.Core.Tests
             Assert.Greater(Coniglio.CooldownRemaining, 8f);
         }
 
+        // The free pass aims itself at the attacker and runs through it, within range, seen or not.
         [TestCase(200f, 450f)]
         [TestCase(650f, 750f)]
         [TestCase(1300f, 1400f)]
@@ -489,6 +489,32 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(30, d.Eye);
         }
 
+        // A wall across the map: W and the pass back go through it, D slides into it and stops.
+        [Test]
+        public void BothPassesOfW_GoThroughWalls_OtherStrikesDoNot()
+        {
+            const int w = 24, h = 9;
+            const float cell = 64f;
+            var flags = new byte[w * h];
+            var zones = new byte[w * h];
+            for (int i = 0; i < w * h; i++) { flags[i] = MapNavGrid.NavWalkable; zones[i] = MapNavGrid.ZoneArena; }
+            for (int r = 1; r < h; r++) flags[r * w + 8] = 0; // x 512..576; a gap at the bottom keeps the map one piece
+            var nav = MapNavGrid.Create(w, h, cell, 0f, 0f, w * 2, h * 2, cell * 0.5f, flags, zones, new float[w * 2 * h * 2]);
+            var walled = new Simulation(isAuthority: true, nav: nav);
+            var her = walled.Spawn(0, new Vector2(300f, 288f), 2000f, 310f, Loadouts.Valencina);
+            var hd = ValencinaD.Of(her);
+            Assert.IsTrue(walled.Apply(her, Order.Cast(W, new Vector2(1400f, 288f))));
+            for (int i = Ticks(1); i > 0; i--) walled.Step();
+            Assert.Greater(her.Position.X, 576f, $"W passes the wall, at {her.Position}.");
+            for (int i = Ticks(2); i > 0 && !hd.InRhythmZone; i--) walled.Step();
+            Assert.IsTrue(walled.Apply(her, Order.Cast(W, new Vector2(-1000f, 288f))));
+            for (int i = Ticks(1); i > 0; i--) walled.Step();
+            Assert.Less(her.Position.X, 512f, "The pass back passes it too.");
+            for (int i = Ticks(3); i > 0; i--) walled.Step();
+            Assert.IsTrue(walled.Apply(her, Order.Cast(D, new Vector2(1400f, 288f))));
+            for (int i = Ticks(0.6); i > 0; i--) walled.Step();
+            Assert.Less(her.Position.X, 512f, "The lunge of D stops at the wall.");
+        }
         [Test]
         public void SuccessfulReadInsideCervo_KeepsTheSeries()
         {
@@ -514,8 +540,6 @@ namespace Fbt.Core.Tests
             link.Idle(Ticks(1));
             Assert.Less(link.MaxCorrection, 0.01f);
             Assert.AreEqual(0f, link.ServerUnit.Position.X, 1f, "There and back.");
-            Assert.AreEqual(9, ValencinaD.Of(link.ServerUnit).Drum);
-            Assert.AreEqual(9, ValencinaD.Of(link.Client.OwnUnit).Drum);
         }
 
         // ---- Cervo and Foresight ----
@@ -556,7 +580,7 @@ namespace Fbt.Core.Tests
             Press(D);
             sim.Step();
             Assert.IsFalse(d.IsReady);
-            Assert.IsTrue(d.CanBypassCooldown(v), "Foresight.");
+            Assert.IsTrue(d.CanBypassCooldown(v), "The lunge.");
             Until(() => d.Stage == ValencinaCervoStage.Open);
             Assert.IsTrue(d.CanBypassCooldown(v), "The hits.");
             Until(() => d.InRhythmZone);
@@ -568,90 +592,22 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(d.CanBypassCooldown(v));
         }
 
-        [Test]
-        public void Foresight_OnlyEarlyInTheLunge_CostsFive_AndLastsForTheSeries()
-        {
-            Press(D);
-            sim.Step();
-            Press(D);
-            sim.Step();
-            Assert.IsTrue(d.Foreseeing);
-            Assert.AreEqual(25, d.Eye);
-            Assert.AreEqual(1, d.StrikeLevel(v, 1, false, out _));
-            Until(() => d.Stage == ValencinaCervoStage.Open);
-            Run(1.6);
-            Assert.AreEqual(ValencinaCervoStage.None, d.Stage, "The chain window ran out.");
-            Assert.IsFalse(d.Foreseeing);
-        }
-
-        void LungeForeseeing()
-        {
-            Press(D);
-            sim.Step();
-            Press(D);
-            sim.Step();
-            Assert.IsTrue(d.Foreseeing);
-        }
-
-        // D is LVL 1 without gold: a weaker or equal skill passes by and nobody is cancelled, a stronger one is a lost clash.
-        [TestCase(0, 23, 1)]
-        [TestCase(1, 23, 1)]
-        [TestCase(2, 22, 0)]
-        public void Foresight_SlipsPastSkillsNoStrongerThanHerStrike(int level, int eye, int slips)
-        {
-            enemy.Position = new Vector2(260f, 60f);
-            poke.Stun = 0.5f;
-            LungeForeseeing();
-            PokeNow(level);
-            Assert.AreEqual(slips, d.Slips);
-            Assert.AreEqual(eye, d.Eye);
-            Assert.AreEqual(slips > 0, v.Health == 2000f);
-            Assert.AreEqual(slips > 0, v.Dash != null, "The lunge goes on.");
-            Assert.AreEqual(0, d.Future, "A slip is not a won clash.");
-        }
-
-        [Test]
-        public void Foresight_SlipsAreLimited_AndStrengthenTheLastHitOnly()
-        {
-            float LastHit(int slips)
-            {
-                SetUp();
-                LungeForeseeing();
-                for (int i = 0; i < slips; i++) PokeNow(0);
-                Assert.AreEqual(System.Math.Min(slips, d.SlipMax), d.Slips);
-                float before = 0f;
-                for (int hit = 1; hit <= 3; hit++)
-                {
-                    Until(() => d.Stage == ValencinaCervoStage.Open && d.CervoHit == hit);
-                    PressGolden(D, enemy.Position);
-                    before = enemy.Health;
-                    Until(() => d.Stage != ValencinaCervoStage.Windup);
-                }
-                return before - enemy.Health;
-            }
-            float plain = LastHit(0);
-            Assert.AreEqual(1.4f, LastHit(2) / plain, 0.08f); // the hit and a tick of Burn
-            Assert.AreEqual(1.6f, LastHit(4) / plain, 0.08f);
-            Until(() => d.Stage == ValencinaCervoStage.None);
-            Assert.AreEqual(0, d.Slips);
-        }
-
-        // Two dashes of one LVL cancel each other; under Foresight they pass through and the enemy's one cannot hit her.
+        // Two dashes of one LVL cancel each other; a second D press in the lunge changes nothing (no Foresight any more).
         [TestCase(false)]
         [TestCase(true)]
-        public void Foresight_LetsAnEqualDashPass(bool foresees)
+        public void Cervo_AnEqualDashCancelsTheLunge_WhateverTheSecondPress(bool pressedAgain)
         {
             enemy.Position = new Vector2(420f, 0f);
             var rush = enemy.AddAbility(new Rush());
             Press(D);
             sim.Step();
-            if (foresees) Press(D);
+            if (pressedAgain) sim.Apply(v, Order.Cast(D, East));
             Assert.IsTrue(sim.Apply(enemy, Order.Cast(enemy.Abilities.Count - 1, Vector2.Zero)));
             Run(0.45);
-            Assert.AreEqual(foresees, rush.Ended == DashEnd.Completed, rush.Ended.ToString());
+            Assert.AreNotEqual(DashEnd.Completed, rush.Ended);
             Assert.AreEqual(2000f, v.Health);
-            Assert.AreEqual(foresees ? 1 : 0, d.Slips);
-            Assert.AreEqual(foresees, enemy.Health < 5000f, "Her lunge went through.");
+            Assert.AreEqual(30, d.Eye);
+            Assert.AreEqual(5000f, enemy.Health, "Her lunge was cancelled too.");
         }
 
         sealed class Rush : Ability
@@ -686,33 +642,17 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Foresight_OnTheLastEye_OverheatsAfterTheSeries()
-        {
-            LoseEyeTo(5);
-            Press(D);
-            sim.Step();
-            Press(D);
-            sim.Step();
-            Assert.AreEqual(0, d.Eye);
-            Assert.IsFalse(d.Overheated);
-            Until(() => d.Stage == ValencinaCervoStage.Open);
-            Run(1.6);
-            Assert.IsTrue(d.Overheated);
-        }
-
-        [Test]
         public void Cervo_IsPredictedThroughDelay()
         {
-            var link = new SyncTests.Link(Ticks(0.1), loadout: Loadouts.Valencina, remoteAt: new Vector2(3000f, 0f));
+            // An enemy in sight but off her line: a miss would cost eye in a fight.
+            var link = new SyncTests.Link(Ticks(0.1), loadout: Loadouts.Valencina, remoteAt: new Vector2(0f, 1000f));
             link.Idle(Ticks(0.5));
-            link.Tick(Order.Cast(D, East));
-            link.Idle(3);
             link.Tick(Order.Cast(D, East));
             for (int i = 0; i < 3; i++) LinkGolden(link, D, East);
             link.Idle(Ticks(1.6));
             Assert.Less(link.MaxCorrection, 0.01f);
             Assert.Greater(link.ServerUnit.Position.X, 700f, "Lunge and three steps.");
-            Assert.AreEqual(25, ValencinaD.Of(link.Client.OwnUnit).Eye);
+            Assert.AreEqual(30, ValencinaD.Of(link.Client.OwnUnit).Eye);
             Assert.AreEqual(ValencinaCervoStage.None, ValencinaD.Of(link.Client.OwnUnit).Stage);
         }
 
@@ -774,8 +714,6 @@ namespace Fbt.Core.Tests
             Run(0.5);
             Press(D);
             sim.Step();
-            Press(D);
-            sim.Step();
             RoundTrip();
             Until(() => d.Stage == ValencinaCervoStage.Open);
             sim.Step();
@@ -787,7 +725,6 @@ namespace Fbt.Core.Tests
             sim.Step();
             RoundTrip();
             Run(2);
-            MarkPrey(enemy);
             Press(E);
             sim.Step();
             RoundTrip();
@@ -819,10 +756,9 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void RoundReset_RestoresEyeAndDrum_AndDropsTheChain()
+        public void RoundReset_RestoresEye_AndDropsTheChain()
         {
             LoseEyeTo(4);
-            d.Drum = 2;
             d.Future = 10;
             d.FutureDecayRemaining = 4f;
             Run(0.3);
@@ -830,7 +766,7 @@ namespace Fbt.Core.Tests
             sim.Step();
             d.OnRoundReset(sim, v);
             Assert.AreEqual(30, d.Eye);
-            Assert.AreEqual(10, d.Drum);
+            Assert.AreEqual(0, d.Future);
             Assert.AreEqual(ValencinaCervoStage.None, d.Stage);
             Assert.IsFalse(d.HasSnapshotState);
         }

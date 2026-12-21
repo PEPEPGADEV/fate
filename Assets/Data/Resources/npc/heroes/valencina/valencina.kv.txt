@@ -2,7 +2,7 @@
 {
 	//=================================================================================================================
 	// HERO: Valencina (The Thumb, Nursefather). Kit and sources: docs/ABILITIES.md.
-	// First slice: Q = Colpi di Taglio -> Colpo di Punta, W = Coniglio, F = Blast a Hole, R = Elefante, T = Time to Hunt, D = Eye / Accelerating Future + Sezionatura di Cervo, E = Precognition.
+	// First slice: Q = Colpi di Taglio -> Colpo di Punta, W = Coniglio, F = Blast a Hole, R = Elefante, no T (removed 2026-12-21), D = Eye / Accelerating Future + Sezionatura di Cervo, E = Precognition.
 	//=================================================================================================================
 	"npc_dota_hero_valencina_template"
 	{

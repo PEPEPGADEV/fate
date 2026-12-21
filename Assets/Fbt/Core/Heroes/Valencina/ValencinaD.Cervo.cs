@@ -20,7 +20,6 @@ namespace Fbt.Core
         /// <summary>Window of each hit in overheat; otherwise it is the scale (<see cref="ChainSeconds"/>).</summary>
         public float ChainWindow { get; private set; } = 1.5f;
         public float HitStep { get; private set; } = 120f;
-        public float HitTurnDeg { get; private set; } = 30f;
         public float HitRadius { get; private set; } = 250f;
         public float HitAngle { get; private set; } = 200f;
         public int FinalHitLevel { get; private set; } = 2;
@@ -56,10 +55,8 @@ namespace Fbt.Core
             LungeHitRadius = Math.Max(1f, Kv1.Float(v, "lunge_hit_radius", 110f));
             LungeCollisionRadius = Math.Max(1f, Kv1.Float(v, "lunge_collision_radius", 100f));
             LungeDamageMultiplier = Kv1.Float(v, "lunge_damage_multiplier", 1f);
-            LoadForesight(v);
             ChainWindow = Math.Clamp(Kv1.Float(v, "chain_window", 1.5f), 0.1f, 30f);
             HitStep = Math.Max(0f, Kv1.Float(v, "hit_step", 120f));
-            HitTurnDeg = Math.Clamp(Kv1.Float(v, "hit_turn_deg", 30f), 0f, 180f);
             HitRadius = Math.Max(1f, Kv1.Float(v, "hit_radius", 250f));
             HitAngle = Math.Clamp(Kv1.Float(v, "hit_angle", 200f), 1f, 360f);
             FinalHitLevel = Math.Clamp((int)Kv1.Float(v, "hit3_level", 2f), 1, 5);
@@ -85,9 +82,9 @@ namespace Fbt.Core
 
         public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
             Stage == ValencinaCervoStage.None ? base.CanUseInCurrentState(sim, caster)
-            : CanForesee(caster) || (Stage == ValencinaCervoStage.Open && Simulation.CanAct(caster));
+            : Stage == ValencinaCervoStage.Open && Simulation.CanAct(caster);
 
-        // The cooldown runs from the lunge: without this the input refuses Foresight and the three hits.
+        // The cooldown runs from the lunge: without this the input refuses the three hits.
         public override bool CanBypassCooldown(Unit caster) => Stage != ValencinaCervoStage.None;
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
@@ -98,20 +95,15 @@ namespace Fbt.Core
 
         internal override bool BlocksActions(Unit caster) => Stage == ValencinaCervoStage.Windup || Stage == ValencinaCervoStage.Stance;
 
-        internal override bool CanInterceptCast(Simulation sim, Unit caster) => Stage == ValencinaCervoStage.Open || CanForesee(caster);
+        internal override bool CanInterceptCast(Simulation sim, Unit caster) => Stage == ValencinaCervoStage.Open;
 
-        // Further D presses never start a new cast: Foresight early in the lunge, then one press per hit.
+        // Further D presses never start a new cast: one press per hit.
         protected internal override bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled)
         {
             handled = false;
             if (Stage == ValencinaCervoStage.None) return false;
             if (!caster.IsAlive || caster.IsStunned) return true;
-            if (CanForesee(caster))
-            {
-                Foresee(sim, caster);
-                handled = true;
-            }
-            else if (Stage == ValencinaCervoStage.Open && Simulation.CanAct(caster))
+            if (Stage == ValencinaCervoStage.Open && Simulation.CanAct(caster))
             {
                 BeginWindup(sim, caster, target.Point);
                 handled = true;
@@ -140,7 +132,6 @@ namespace Fbt.Core
             else caster.Dash.ClashDamageScale = strike.Scale;
         }
 
-        bool IDashTargetFilter.DashCanHit(Simulation sim, Unit caster, DashState dash, Unit target) => ValencinaT.CanPursue(caster, target);
         bool IUnbreakableAttack.IsUnbreakable(Unit caster, DashState dash) => LungeUnbreakable;
         float IUnbreakableAttack.LostClashDamageScale(Unit caster, DashState dash) => LostClashScale;
 
@@ -168,7 +159,7 @@ namespace Fbt.Core
             AdvanceCervo(sim, caster);
         }
 
-        // The lunge passes through its target: without this turn the 30 degree hits would swing away from it.
+        // The lunge passes through its target: she ends it facing back at it (the hits then aim at the cursor).
         static void FaceLungeTarget(Simulation sim, Unit caster, DashState dash)
         {
             for (int i = 0; i < dash.hitIds.Count; i++)
@@ -212,28 +203,8 @@ namespace Fbt.Core
             caster.AttackSwingRemaining = 0f;
             caster.ClearPendingItem();
             caster.ClearPendingCast();
-            CervoDirection = AimAhead(sim, caster, point, HitRadius + HitStep + Simulation.HullRadius, HitTurnDeg);
+            CervoDirection = Simulation.SafeDirection(caster.Position, point, caster.Facing, out _);
             Simulation.Face(caster, CervoDirection, instant: true);
-        }
-
-        /// <summary>From her facing, at most <paramref name="limitDeg"/> toward the nearest visible enemy in reach (while hunting, only the prey), else toward the cursor.</summary>
-        internal static Vector2 AimAhead(Simulation sim, Unit caster, Vector2 point, float reach, float limitDeg, bool heroesOnly = false)
-        {
-            var forward = Simulation.SafeForward(caster);
-            var goal = point;
-            float best = reach;
-            for (int i = 0; i < sim.Units.Count; i++)
-            {
-                var enemy = sim.Units[i];
-                if (!sim.CanHitEnemy(caster, enemy) || !sim.IsVisibleToTeam(enemy, caster.Team) || !ValencinaT.CanPursue(caster, enemy)
-                    || (heroesOnly && enemy.Kind != UnitKind.Hero)) continue;
-                var seen = sim.SeenPosition(caster, enemy);
-                float dist = Vector2.Distance(caster.Position, seen);
-                if (dist >= best) continue;
-                best = dist;
-                goal = seen;
-            }
-            return Simulation.TryDirection(caster.Position, goal, out var wanted, out _) ? TurnToward(forward, wanted, limitDeg) : forward;
         }
 
         /// <summary><paramref name="forward"/> turned toward <paramref name="wanted"/> by at most <paramref name="limitDeg"/> (both normalized).</summary>
@@ -280,11 +251,7 @@ namespace Fbt.Core
             var dir = CervoDirection;
             bool weakened = PendingScale < 1f;
             var strike = BeginStrike(caster, HitLevel(hit), PressGolden);
-            if (hit >= CervoHits)
-            {
-                strike.Tears = !weakened;
-                strike.Scale *= SlipDamageScale;
-            }
+            if (hit >= CervoHits) strike.Tears = !weakened;
             // The stage moves on first: an answer to this hit must not cancel it a second time.
             AdvanceCervo(sim, caster);
             MeleeStep.Forward(sim, caster, dir, HitStep);
@@ -366,8 +333,7 @@ namespace Fbt.Core
             CervoHit = 0;
             StageRemaining = CervoElapsed = 0f;
             CervoDirection = default;
-            PressGolden = Foreseeing = LungeUnbreakable = MissPending = CutPending = PressDoubled = false;
-            Slips = 0;
+            PressGolden = LungeUnbreakable = MissPending = CutPending = PressDoubled = false;
             PendingScale = 1f;
         }
 

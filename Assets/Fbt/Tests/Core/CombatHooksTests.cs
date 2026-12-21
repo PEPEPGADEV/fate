@@ -7,17 +7,16 @@ namespace Fbt.Core.Tests
 {
     /// <summary>
     /// Generic combat hooks (CombatHooks.cs): clash outcomes for both sides with the opponent's cast, unbreakable
-    /// dashes, incoming-hit interceptors, kill listeners, dash target filters and their snapshot state.
+    /// dashes, incoming-hit interceptors, kill listeners and their snapshot state.
     /// </summary>
     public sealed class CombatHooksTests
     {
         // A plain dash that opts into every hook; behavior per test is set through its fields.
-        sealed class HookDash : Ability, IClashOutcomeListener, IUnbreakableAttack, IIncomingHitInterceptor, IKillListener, IDashTargetFilter
+        sealed class HookDash : Ability, IClashOutcomeListener, IUnbreakableAttack, IIncomingHitInterceptor, IKillListener
         {
             public int Level = 2;
             public float Speed = 1200f, Range = 600f, Damage = 100f;
             public bool Unbreakable, StopOnHit;
-            public int HitOnlyUnitId = -1;
             public bool Evade;
             public float Graze = 1f;
             public int DefenseBlockedCount;
@@ -58,8 +57,6 @@ namespace Fbt.Core.Tests
             void IKillListener.OnOwnerKilledUnit(Simulation sim, Unit owner, Unit victim, int abilityIndex) =>
                 Kills.Add((victim.Id, abilityIndex));
 
-            bool IDashTargetFilter.DashCanHit(Simulation sim, Unit caster, DashState dash, Unit target) =>
-                HitOnlyUnitId < 0 || target.Id == HitOnlyUnitId;
         }
 
         Simulation sim;
@@ -311,24 +308,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1, ha.Kills.Count);
             Assert.AreEqual(b.Id, ha.Kills[0].victimId);
             Assert.AreEqual(0, ha.Kills[0].abilityIndex);
-        }
-
-        // ---- Dash target filter ----
-
-        [Test]
-        public void DashTargetFilter_PassesThroughOthers_StopsOnlyOnTheChosenTarget()
-        {
-            var (a, ha) = Spawn(sim, 0, Vector2.Zero, 2);
-            var (other, _) = Spawn(sim, 1, new Vector2(200f, 0f), 1);
-            var (prey, _) = Spawn(sim, 1, new Vector2(450f, 0f), 1);
-            ha.StopOnHit = true;
-            ha.HitOnlyUnitId = prey.Id;
-            Cast(a, new Vector2(600f, 0f));
-
-            StepUntil(() => a.Dash == null);
-            Assert.AreEqual(other.MaxHealth, other.Health, "The filtered unit is passed through untouched.");
-            Assert.Less(prey.Health, prey.MaxHealth, "The chosen target is hit.");
-            Assert.Less(a.Position.X, 450f, "StopOnHit ends the dash on the chosen target.");
         }
 
         // ---- Snapshot ----

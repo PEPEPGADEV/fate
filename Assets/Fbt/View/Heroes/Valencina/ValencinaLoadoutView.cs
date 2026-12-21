@@ -29,7 +29,7 @@ namespace Fbt.View
         const float Elefante3Hit = 1.98f, Elefante3Hold = 2.12f, Elefante4Hit = 3.13f, ElefanteStance = 3.30f;
         // Disposal: its clip times live with its effects (ValencinaFx.DisposalStart, DisposalHit, DisposalHold). After the trigger
         // she stays in the pose for a moment.
-        const float DisposalEndLock = 0.3f, DisposalShake = 18f, DisposalDryShake = 9f, DisposalShakeSeconds = 0.4f;
+        const float DisposalEndLock = 0.3f, DisposalShake = 18f, DisposalShakeSeconds = 0.4f;
         const float ShotShake = 12f, ShotShakeSeconds = 0.3f;
         const float PoseSettleSeconds = 0.22f;
         // The clips end in a deep lunge: standing up from it takes longer than breaking into a run.
@@ -53,7 +53,7 @@ namespace Fbt.View
         int cervoBlow;
         ValencinaCue pendingShot; // strike of F, R or G whose trigger or landing is not drawn yet
         bool shotDashSeen;
-        float drumShare; // of the drum, what the last strike of G fires
+        float drumShare = 1f; // power of the last shot of G: always the full blast now that the drum is gone
         float tailFrom; // clip time at which the end of the last strike began
         bool cervoShown, deathShown;
         System.Numerics.Vector2 lastTearPos;
@@ -63,7 +63,6 @@ namespace Fbt.View
         ValencinaBones bones;
         bool bonesSearched;
         int seenEye;
-        readonly ValencinaForesight foresight = new ValencinaForesight();
         readonly ValencinaAudio audio = new ValencinaAudio();
 
         public void MarkSeen(Simulation drawnWorld, Unit unit, Entry e, bool resetActive)
@@ -178,8 +177,8 @@ namespace Fbt.View
                 float rate = PlayThrust(e, unit, cut, cast, DisposalClip, ValencinaFx.DisposalStart[i], ValencinaFx.DisposalHit[i]);
                 pendingShot = ValencinaCue.None;
                 var effects = StartFx(owner, unit, rate, cut.Golden);
-                if (!cut.EmptiesDrum) effects?.PlayDisposal(cut.Number, lastStrike, lastSpent);
-                else if (ValencinaD.Of(unit) is ValencinaD d) drumShare = d.Drum / (float)Mathf.Max(1, d.DrumMax);
+                if (!cut.Finale) effects?.PlayDisposal(cut.Number, lastStrike, lastSpent);
+                else drumShare = 1f;
             }
             else if (ability is ValencinaSeriesStrike next)
             {
@@ -209,13 +208,13 @@ namespace Fbt.View
             return rate;
         }
 
-        // The flash comes before the blow is struck, so the round it will spend is read from the drum. In overheat only shots fire, and for free.
+        // The flash comes before the blow is struck. A golden strike fires, so does a shot; in overheat only shots fire.
         ValencinaFx StartFx(UnitViews owner, Unit unit, float rate, bool golden, bool shoots = false)
         {
             var d = ValencinaD.Of(unit);
             if (d == null) return null;
             fxRate = rate;
-            NoteStrike(d, golden, d.Overheated ? shoots : (golden || shoots) && d.Drum > 0);
+            NoteStrike(d, golden, d.Overheated ? shoots : golden || shoots);
             return Fx(owner);
         }
 
@@ -255,12 +254,12 @@ namespace Fbt.View
             if (!flewThrough && (own || (owner.boundClient != null && ev.SecondaryId == owner.boundClient.OwnUnitId)))
             {
                 bool heavy = ability is ValencinaSeriesStrike { TremorBursts: > 0 };
-                if (ability is ValencinaPass { EmptiesDrum: true }) FollowCamera.Shake(drumShare > 0f ? DisposalShake : DisposalDryShake, DisposalShakeSeconds);
+                if (ability is ValencinaPass { Finale: true }) FollowCamera.Shake(DisposalShake, DisposalShakeSeconds);
                 else if (shotFired && ability is ValencinaPass { Shoots: true }) FollowCamera.Shake(heavy ? 15f : ShotShake, ShotShakeSeconds);
                 else if (heavy) FollowCamera.Shake(9f, 0.22f);
             }
             var blow = BlowOf(ability);
-            if (!flewThrough && ability is ValencinaPass { EmptiesDrum: true })
+            if (!flewThrough && ability is ValencinaPass { Finale: true })
                 PlayActionClipAt(e, unit, DisposalClip, ValencinaFx.DisposalHit[4], DisposalEndLock, 1f, -1f, ignoresStun: true);
             if (!flewThrough && blow != ValencinaCue.None && blow == pendingShot) DrawShot(unit, hidden);
             if (hidden || fx == null || ability is ValencinaE) return; // the dash after a read marks its hit by its own cue
@@ -373,7 +372,7 @@ namespace Fbt.View
                     clipTime = Mathf.Lerp(LungeFrom, LungeHold, d.CervoElapsed * d.LungeSpeed / d.LungeDistance);
                     break;
                 case ValencinaCervoStage.Windup:
-                    NoteStrike(d, d.PressGolden, d.PressGolden && d.Drum > 0);
+                    NoteStrike(d, d.PressGolden, d.PressGolden);
                     fx?.Settle(lastStrike, lastSpent);
                     clipTime = Mathf.Lerp(CervoFrom[hit], CervoCut[hit],
                         1f - d.StageRemaining / Mathf.Max(0.01f, d.HitWindup(d.CervoHit)));
@@ -610,7 +609,7 @@ namespace Fbt.View
             }
             CombatCalloutKind? kind = cue switch
             {
-                ValencinaCue.Evade or ValencinaCue.Slip => CombatCalloutKind.Evade,
+                ValencinaCue.Evade => CombatCalloutKind.Evade,
                 ValencinaCue.Graze => CombatCalloutKind.Graze,
                 ValencinaCue.Read => CombatCalloutKind.Read,
                 ValencinaCue.CounterWon => CombatCalloutKind.CounterHit,
@@ -658,17 +657,11 @@ namespace Fbt.View
                     bool overload = outcome != ClashOutcome.Lost && ValencinaD.Of(unit) is ValencinaD d && d.Eye < seenEye;
                     Fx(owner).Counter(between + Vector3.up * 1.2f, between - e.Transform.position, outcome, overload);
                     break;
-                case ValencinaCue.Slip:
-                    foresight.Slip(owner, e, unit);
-                    Fx(owner).EyeFlash(true);
-                    break;
                 case ValencinaCue.Read:
                 case ValencinaCue.OverheatEnd:
-                case ValencinaCue.Foresight:
                     Fx(owner).EyeFlash(true);
                     break;
                 case ValencinaCue.ReadMiss:
-                case ValencinaCue.Overload:
                 case ValencinaCue.RhythmMiss:
                     Fx(owner).EyeFlash(false);
                     break;
@@ -678,7 +671,7 @@ namespace Fbt.View
             }
         }
 
-        /// <summary>Eye, momentum, overheat smoke and the images of Foresight, drawn from her state every frame while she lives and is visible.</summary>
+        /// <summary>Eye, momentum and overheat smoke, drawn from her state every frame while she lives and is visible.</summary>
         void StepStates(UnitViews owner, Entry e, int entryIndex, Unit unit, ValencinaD d, float dt)
         {
             if (!bonesSearched)
@@ -687,24 +680,9 @@ namespace Fbt.View
                 bones = ValencinaBones.Find(e.Transform);
             }
             Fx(owner).States(bones, ValencinaMood.Of(d), dt);
-            foresight.Step(owner, e, entryIndex, unit, d.Foreseeing, dt);
         }
 
-        // The mark hangs on the prey, so it is drawn even while she herself is in the fog.
-        void StepHunt(UnitViews owner, Unit unit, float frameDt, Camera cam, bool backdrop)
-        {
-            var hunt = ValencinaT.Of(unit);
-            int id = hunt != null && hunt.MarkRemaining > 0f ? hunt.PreyId : -1;
-            var prey = id >= 0 && id < owner.entries.Count ? owner.entries[id] : null;
-            bool drawn = prey?.Transform != null && prey.CurrentUnit is { IsAlive: true };
-            bool preyVisible = drawn && !backdrop && !prey.HiddenByFog && !prey.MeshHidden;
-            if (!preyVisible && fx == null) return;
-            float huntDt = frameDt * (drawn ? prey.CurrentTimeScale : ViewClock.GlobalTimeScale);
-            var effects = preyVisible ? Fx(owner) : fx;
-            effects?.Hunt(drawn ? prey.Transform.position + Vector3.up * 1.15f : Vector3.zero, drawn ? hunt.MarkRemaining : 0f, huntDt, cam, preyVisible);
-        }
-
-        // Like the hunt, the mark belongs to the one who carries it: she may be in the fog herself.
+        // The mark belongs to the one who carries it: she may be in the fog herself.
         void StepIncisions(UnitViews owner, Unit unit, float frameDt, Camera cam, bool backdrop)
         {
             bool anyVisible = false;
@@ -763,13 +741,11 @@ namespace Fbt.View
                 {
                     seenEye = d.Eye;
                     if (visible) StepStates(owner, e, entryIndex, unit, d, dt);
-                    else foresight.Step(owner, e, entryIndex, unit, false, dt);
                 }
                 // The glint at her hand is the golden zone itself, seen by everyone.
                 if (visible && RhythmScaleState.TryGet(unit, out var scale)) Fx(owner).Glint(Hand(e).position, scale.AsOneZone());
             }
             StepIncisions(owner, e.CurrentUnit, frameDt, cam, backdrop);
-            StepHunt(owner, e.CurrentUnit, frameDt, cam, backdrop);
             if (fx == null) return;
             var her = e.CurrentUnit;
             fx.Moving(her?.Dash != null, her != null && her.Dash == null && her.Casting == null && e.Clip is "walk" or "run");
